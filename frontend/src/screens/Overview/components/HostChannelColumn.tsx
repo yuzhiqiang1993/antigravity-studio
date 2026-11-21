@@ -14,13 +14,13 @@ import {
 import { useTranslation } from '../../../i18n';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import type { HostDetailedStatus } from '../../../types';
-import type { HostKey } from '../types';
+import type { HostKey } from '../../../domain/topology/types';
 import {
   HOST_ICON_SRC,
   HOST_DOWNLOAD_URL,
   HOST_OFFICIAL_URL,
   CLI_LAUNCH_COMMAND,
-} from '../types';
+} from '../../../domain/topology/types';
 import { DEFAULT_GATEWAY_PORT } from '../../../utils/gatewayPort';
 import { hostBrandColor } from './hostTheme';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';

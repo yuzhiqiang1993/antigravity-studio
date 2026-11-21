@@ -22,15 +22,15 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
-import { fillTemplate, protocolShortLabel } from '../providerUtils';
-import { defaultForCustomModel, isSamePolicy } from '../policyUtils';
+import { fillTemplate, protocolShortLabel } from '../../../domain/model/providerUtils';
+import { defaultForCustomModel, isSamePolicy } from '../../../domain/model/policyUtils';
 import type {
   CompressionPolicyAssignment,
   ModelMetaInfo,
   ModelTestStatus,
   Provider,
   ProviderModelBinding,
-} from '../types';
+} from '../../../domain/model/types';
 
 export interface CustomProviderViewProps {
   provider: Provider;

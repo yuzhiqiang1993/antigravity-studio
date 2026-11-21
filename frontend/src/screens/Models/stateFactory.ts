@@ -1,9 +1,9 @@
 import type { I18nDictionary } from '../../i18n';
 import { resolveModelBrand } from './components/ModelBrand';
-import { resolveGroupPolicy, isGroupDisabled } from './grouping';
-import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils';
+import { resolveGroupPolicy, isGroupDisabled } from '../../domain/model/grouping';
+import { defaultForCustomModel, resolveOfficialContextLimit } from '../../domain/model/policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
-import { formatTokenDisplay } from './providerUtils';
+import { formatTokenDisplay } from '../../domain/model/providerUtils';
 import type {
   CompressionPolicyAssignment,
   GroupedOfficialModel,
@@ -12,7 +12,7 @@ import type {
   ModelTestStatus,
   ProviderModelBinding,
   UniversalModelCardUiState,
-} from './types';
+} from '../../domain/model/types';
 
 /**
  * 通用模型卡片状态工厂。

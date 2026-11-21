@@ -1,10 +1,10 @@
 import type { AccountQuotaSnapshot } from '../../types';
-import { accountCapabilities } from './modelCapabilities.ts';
+import { accountCapabilities } from '../../domain/quota/modelCapabilities.ts';
 import {
   effectiveProChannelTier,
   resolveAccountTier,
   type AccountProChannelTier,
-} from './types.ts';
+} from '../../domain/quota/types.ts';
 
 export interface TierBadgeStyle {
   bg: string;

@@ -1,4 +1,4 @@
-import type { ReasoningLevel } from './types';
+import type { ReasoningLevel } from '../../domain/model/types';
 
 /**
  * 推理映射协议支持层。

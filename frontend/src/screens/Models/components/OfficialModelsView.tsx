@@ -8,7 +8,7 @@ import { SkeletonCard } from '../../../components/StudioDialogScaffold';
 import { StudioSelect, type StudioSelectOption } from '../../../components/StudioMenu';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
-import { fillTemplate } from '../providerUtils';
+import { fillTemplate } from '../../../domain/model/providerUtils';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
 import type {
   CanonicalOfficialHost,
@@ -20,7 +20,7 @@ import type {
   GroupedOfficialModel,
   ModelMetaInfo,
   ModelTestStatus,
-} from '../types';
+} from '../../../domain/model/types';
 
 export interface OfficialModelsViewProps {
   groupedModels: GroupedOfficialModel[];

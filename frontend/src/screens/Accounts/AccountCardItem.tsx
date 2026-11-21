@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
-import type { QuotaRefreshState } from '../../mygo';
+import type { QuotaRefreshState } from '../../types/ipc';
 import type { I18nDictionary } from '../../i18n';
 import { AccountCard } from './AccountCard';
-import { runtimeSchedulingGroup } from './modelCapabilities';
-import type { AccountRuntimeSession } from './accountActivity';
+import { runtimeSchedulingGroup } from '../../domain/quota/modelCapabilities';
+import type { AccountRuntimeSession } from '../../domain/quota/accountActivity';
 import {
   toUiModel,
   resolveAccountAnomaly,
@@ -12,7 +12,7 @@ import {
   type AccountCardActions,
   type AccountCardState,
   type AccountOperationFeedback,
-} from './types';
+} from '../../domain/quota/types';
 
 export const EMPTY_SESSIONS: AccountRuntimeSession[] = [];
 

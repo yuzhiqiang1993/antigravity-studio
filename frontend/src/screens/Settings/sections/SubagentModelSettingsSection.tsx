@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, ChevronDown, Info, RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
-import type { AppConfig } from '../../../mygo';
+import type { AppConfig } from '../../../types/ipc';
 import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
-import { SettingsCard, SettingsDivider, SettingRow } from '../components/SettingRow';
+import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/SettingRow';
 import { StudioPillGroup } from '../components/StudioPillGroup';
 import {
   StudioDropdownMenu,
@@ -11,8 +11,8 @@ import {
   StudioMenuDivider,
   StudioMenuSectionLabel,
 } from '../../../components/StudioMenu';
-import { toFrontendOfficialModel } from '../../Models/catalogModelMapper';
-import type { OfficialCatalogModel } from '../../Models/types';
+import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
+import type { OfficialCatalogModel } from '../../../domain/model/types';
 import {
   resolveHostVisibleSubagentCandidates,
   type SubagentModelMode,

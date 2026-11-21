@@ -19,13 +19,13 @@ import {
   HostComposerCdpDialog,
   HostComposerCdpHeaderControl,
 } from "../../components/HostComposerCdpPanel";
-import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
+import { CustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useModelStore } from "../../stores/useModelStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
 import { useIsDarkTheme } from "../../hooks/useIsDarkTheme";
 import { useTranslation } from "../../i18n";
-import type { HostKey } from "./types";
+import type { HostKey } from "../../domain/topology/types";
 
 interface OverviewScreenProps {
   summary?: SystemSummary | null;

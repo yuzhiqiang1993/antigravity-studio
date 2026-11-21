@@ -1,6 +1,8 @@
 import type React from 'react';
-import type { AccountPoolRelayConfig } from '../mygo';
-import { formatCount } from '../screens/Usage/lib/usageNumberFormatter';
+import type { AccountPoolRelayConfig } from '../types/ipc';
+import { formatCount } from '../domain/usage/usageNumberFormatter';
+import { translateMessage } from '../i18n/lookup';
+import type { I18nKey } from '../i18n/types';
 import {
   DEFAULT_ACCOUNT_POOL_STRATEGY,
   accountPoolStrategyLabel,
@@ -111,29 +113,11 @@ export interface TrayCopy {
   };
 }
 
-/**
- * 100% 对齐 zh_CN.ts / en_US.ts 中 relayDialogStrategy*Tooltip 的标准策略说明，绝不使用历史文案。
- */
-const STRATEGY_SUMMARIES: Record<
-  AccountPoolRelayStrategy,
-  { zh: string; en: string }
-> = {
-  FAILOVER_RELAY: {
-    zh: '优先用主号，限流或低额时切备用号',
-    en: 'Uses primary first; switches to standby on limit or low quota',
-  },
-  RESET_FIRST: {
-    zh: '按周额度重置时间排序，先重置的先用',
-    en: 'Prioritizes accounts whose weekly quota resets soonest',
-  },
-  STICKY_SESSION: {
-    zh: '同一对话固定账号，保持缓存命中',
-    en: 'Pins one account per conversation for cache hits',
-  },
-  ROUND_ROBIN: {
-    zh: '在可用账号间轮流分配，分摊额度消耗',
-    en: 'Rotates requests across available accounts',
-  },
+const STRATEGY_SUMMARY_KEYS: Record<AccountPoolRelayStrategy, I18nKey> = {
+  FAILOVER_RELAY: 'trayStrategySummaryFailoverRelay',
+  RESET_FIRST: 'trayStrategySummaryResetFirst',
+  STICKY_SESSION: 'trayStrategySummaryStickySession',
+  ROUND_ROBIN: 'trayStrategySummaryRoundRobin',
 };
 
 export function normalizePoolStrategy(
@@ -153,237 +137,125 @@ export function resolvePoolStrategyDisplay(
 ): { label: string; summary: string } {
   const normalized = normalizePoolStrategy(strategy);
   const label = accountPoolStrategyLabel(normalized, undefined, language);
-  const entry = STRATEGY_SUMMARIES[normalized];
   return {
     label,
-    summary: language === 'en-US' ? entry.en : entry.zh,
+    summary: translateMessage(language, STRATEGY_SUMMARY_KEYS[normalized]),
   };
 }
 
-const ZH_COPY: TrayCopy = {
-  isEn: false,
-  mainTabs: [
-    { value: 'dispatch', label: '调度' },
-    { value: 'usage', label: '用量' },
-  ],
-  timeRanges: [
-    { value: 'today', label: '当天' },
-    { value: '7d', label: '近 7 天' },
-    { value: '30d', label: '近 30 天' },
-  ],
-  trendMetrics: [
-    { value: 'tokens', label: 'Tokens' },
-    { value: 'calls', label: '请求' },
-    { value: 'cost', label: '成本' },
-  ],
-  header: {
-    inFlight: (n) => `会话 ${n}`,
-    offline: '离线',
-    gatewayTooltip: (port, inFlight) =>
-      `Antigravity 本地网关 :${port}${inFlight > 0 ? ` · 当前 ${inFlight} 个会话` : ' · 运行中'}`,
-    refreshTitle: '刷新',
-    openSettingsTitle: '打开主窗口',
-    mainViewSwitchAria: '切换视图',
-  },
-  usage: {
-    timeRangeAria: '时间范围',
-    trendMetricAria: '趋势指标',
-    totalCost: '总成本',
-    approxUsd: (val) => `约 $${val}`,
-    totalCalls: '总请求数',
-    conversations: (val) => `会话 ${val}`,
-    realTokens: '真实消耗 Tokens',
-    inputOutput: (inp, out) => `输入 ${inp} · 输出 ${out}`,
-    cacheHitRate: '缓存命中率',
-    cacheCreateRead: (write, read) => `创建 ${write} · 命中 ${read}`,
-    trendTitle: (rangeLabel) => `使用趋势 · ${rangeLabel}`,
-    loadingTrend: '加载中…',
-    emptyTrend: '暂无趋势数据',
-    hoverCalls: (val) => `${val} 次`,
-  },
-  dispatch: {
-    schedulingTitle: '账号池调度',
-    poolCountLabel: (count) => `${count} 个账号`,
-    thresholdBadge: (pct) => `阈值 ${pct}%`,
-    disabledBadge: '调度已关闭',
-    disabledSummary: '直接使用各应用当前登录的账号',
-    hostAccountLabel: '宿主账号',
-    noHostAccount: '未登录账号',
-    noPoolQuota: '暂无额度数据',
-    fiveHourPrefix: '5h',
-    weeklyPrefix: '周',
-    argonPrefix: 'Argon',
-    strategyNoteToggle: '点击切换策略说明',
-    recentLogsTitle: '最近调度记录',
-    filterAll: (n) => `全部 (${n})`,
-    filterErrors: (n) => `异常 (${n})`,
-    subagentBadge: '子代理',
-    thirdPartyService: '第三方服务',
-    strategyUnrecorded: '策略未记录',
-    inFlightStatus: '处理中',
-    cacheBadge: (pct) => `缓存 ${pct}%`,
-    emptyLogs: '暂无调度记录',
-    emptyErrorLogs: '暂无异常记录',
-    credentialExpired: '凭据失效',
-    forbidden403: '403 受限',
-    pendingFetch: '额度待确认',
-    fetchError: '拉取异常',
-    detailHost: '宿主账号',
-    detailServing: '调度账号',
-    detailRequested: '请求模型',
-    detailResponse: '实际响应',
-    detailTokens: '消耗 Token',
-    detailDuration: '响应耗时',
-  },
-  footer: {
-    lightweightMode: '轻量模式',
-    lightweightHint: '关闭主窗口释放内存，后台代理与账号调度保持运行',
-    openMainWindow: '打开主窗口',
-    quit: '退出',
-    updateReady: '升级就绪',
-    updateDownloading: '下载中',
-    updateAvailableTooltip: (version) => `发现新版本 v${version}，点击打开更新详情`,
-    updateReadyTooltip: (version) => `v${version} 更新包已就绪，点击打开主窗口安装`,
-    updateDownloadingTooltip: (version, pct) =>
-      pct !== null ? `正在下载 v${version}（${pct}%），点击查看详情` : `正在下载 v${version}，点击查看详情`,
-  },
-  contextMenu: {
-    schedulingTitle: '账号调度',
-    primaryOnly: '仅主账号',
-    needMoreAccountsTooltip: (count, reason) => {
-      if (reason === 'empty_pool') {
-        return '账号池暂无可用账号，请在调度配置中保留有效成员或新增账号后再开启调度';
-      }
-      if (reason === 'host_only_pool') {
-        return '账号池中只有当前宿主自己的账号，请至少再保留或新增 1 个其他账号后再开启调度';
-      }
-      return count === 1
-        ? '账号池仅 1 个账号，需要新增账号到账号池才能开启调度'
-        : '账号池暂无账号，需要新增账号到账号池（至少 2 个账号）才能开启调度';
-    },
-    openTrayPanel: '打开托盘面板',
-    openMainWindow: '打开主窗口',
-    hideMainWindow: '隐藏主窗口',
-    modelDispatchTitle: '模型优先账号',
-    modelDispatchTooltip: '开关优先级高于调度策略：指定模型优先使用选定账号',
-    modelDispatchNeedsConfigHint: '需先给模型选定优先账号，点击开启后将打开配置窗口',
-    quitApp: '退出 Antigravity Studio',
-  },
-};
-
-const EN_COPY: TrayCopy = {
-  isEn: true,
-  mainTabs: [
-    { value: 'dispatch', label: 'Dispatch' },
-    { value: 'usage', label: 'Usage' },
-  ],
-  timeRanges: [
-    { value: 'today', label: 'Today' },
-    { value: '7d', label: '7D' },
-    { value: '30d', label: '30D' },
-  ],
-  trendMetrics: [
-    { value: 'tokens', label: 'Tokens' },
-    { value: 'calls', label: 'Calls' },
-    { value: 'cost', label: 'Cost' },
-  ],
-  header: {
-    inFlight: (n) => `${n} active`,
-    offline: 'Offline',
-    gatewayTooltip: (port, inFlight) =>
-      `Antigravity Gateway :${port}${inFlight > 0 ? ` · ${inFlight} active session(s)` : ' · Online'}`,
-    refreshTitle: 'Refresh',
-    openSettingsTitle: 'Open Studio',
-    mainViewSwitchAria: 'Switch view',
-  },
-  usage: {
-    timeRangeAria: 'Time range',
-    trendMetricAria: 'Metric',
-    totalCost: 'Total Cost',
-    approxUsd: (val) => `≈ $${val}`,
-    totalCalls: 'Total Requests',
-    conversations: (val) => `Sessions ${val}`,
-    realTokens: 'Real Tokens',
-    inputOutput: (inp, out) => `In ${inp} · Out ${out}`,
-    cacheHitRate: 'Cache Hit Rate',
-    cacheCreateRead: (write, read) => `Write ${write} · Hit ${read}`,
-    trendTitle: (rangeLabel) => `Usage Trend · ${rangeLabel}`,
-    loadingTrend: 'Loading…',
-    emptyTrend: 'No trend data',
-    hoverCalls: (val) => `${val} reqs`,
-  },
-  dispatch: {
-    schedulingTitle: 'Pool Scheduling',
-    poolCountLabel: (count) => `${count} accounts`,
-    thresholdBadge: (pct) => `Min ${pct}%`,
-    disabledBadge: 'Off',
-    disabledSummary: 'Uses the signed-in app account directly',
-    hostAccountLabel: 'Host Account',
-    noHostAccount: 'Not signed in',
-    noPoolQuota: 'No quota data',
-    fiveHourPrefix: '5h',
-    weeklyPrefix: 'Wk',
-    argonPrefix: 'Argon',
-    strategyNoteToggle: 'Click to toggle strategy note',
-    recentLogsTitle: 'Recent Dispatches',
-    filterAll: (n) => `All (${n})`,
-    filterErrors: (n) => `Errors (${n})`,
-    subagentBadge: 'Subagent',
-    thirdPartyService: 'Third-party',
-    strategyUnrecorded: 'Strategy not recorded',
-    inFlightStatus: 'In flight',
-    cacheBadge: (pct) => `Cache ${pct}%`,
-    emptyLogs: 'No dispatches yet',
-    emptyErrorLogs: 'No errors',
-    credentialExpired: 'Expired',
-    forbidden403: '403 Restricted',
-    pendingFetch: 'Quota unconfirmed',
-    fetchError: 'Fetch error',
-    detailHost: 'Host Account',
-    detailServing: 'Serving Account',
-    detailRequested: 'Requested Model',
-    detailResponse: 'Response Model',
-    detailTokens: 'Tokens',
-    detailDuration: 'Duration',
-  },
-  footer: {
-    lightweightMode: 'Lightweight Mode',
-    lightweightHint: 'Closes main window to free memory while keeping proxy and scheduling active',
-    openMainWindow: 'Open Studio',
-    quit: 'Quit',
-    updateReady: 'Ready',
-    updateDownloading: 'Downloading',
-    updateAvailableTooltip: (version) => `Update v${version} available — open details`,
-    updateReadyTooltip: (version) => `v${version} ready — open main window to install`,
-    updateDownloadingTooltip: (version, pct) =>
-      pct !== null ? `Downloading v${version} (${pct}%) — click for details` : `Downloading v${version} — click for details`,
-  },
-  contextMenu: {
-    schedulingTitle: 'Pool Dispatch',
-    primaryOnly: 'Primary',
-    needMoreAccountsTooltip: (count, reason) => {
-      if (reason === 'empty_pool') {
-        return 'No available accounts in the pool. Include eligible members or add accounts to enable dispatch.';
-      }
-      if (reason === 'host_only_pool') {
-        return 'Only the active host account is in the pool. Keep or add at least one other account to enable dispatch.';
-      }
-      return count === 1
-        ? 'Only 1 account in the pool. Add another account to the pool to enable dispatch.'
-        : 'No accounts in the pool. Add at least 2 accounts to the pool to enable dispatch.';
-    },
-    openTrayPanel: 'Open Tray Panel',
-    openMainWindow: 'Open Main Window',
-    hideMainWindow: 'Hide Main Window',
-    modelDispatchTitle: 'Model Priority',
-    modelDispatchTooltip: 'Higher priority than strategy: routes configured models to preferred accounts first',
-    modelDispatchNeedsConfigHint: 'Set preferred accounts for at least one model first; toggling on opens setup',
-    quitApp: 'Quit Antigravity Studio',
-  },
-};
-
 export function getTrayCopy(language: TrayLanguage): TrayCopy {
-  return language === 'en-US' ? EN_COPY : ZH_COPY;
+  const t = (key: I18nKey, params?: Record<string, string | number>) =>
+    translateMessage(language, key, params);
+  return {
+    isEn: language === 'en-US',
+    mainTabs: [
+      { value: 'dispatch', label: t('trayTabDispatch') },
+      { value: 'usage', label: t('trayTabUsage') },
+    ],
+    timeRanges: [
+      { value: 'today', label: t('trayRangeToday') },
+      { value: '7d', label: t('trayRange7d') },
+      { value: '30d', label: t('trayRange30d') },
+    ],
+    trendMetrics: [
+      { value: 'tokens', label: t('trayMetricTokens') },
+      { value: 'calls', label: t('trayMetricCalls') },
+      { value: 'cost', label: t('trayMetricCost') },
+    ],
+    header: {
+      inFlight: (n) => t('trayHeaderInFlight', { count: n }),
+      offline: t('trayHeaderOffline'),
+      gatewayTooltip: (port, inFlight) =>
+        inFlight > 0
+          ? t('trayHeaderGatewayActiveTooltip', { port, inFlight })
+          : t('trayHeaderGatewayOnlineTooltip', { port }),
+      refreshTitle: t('trayHeaderRefreshTitle'),
+      openSettingsTitle: t('trayHeaderOpenSettingsTitle'),
+      mainViewSwitchAria: t('trayHeaderMainViewSwitchAria'),
+    },
+    usage: {
+      timeRangeAria: t('trayUsageTimeRangeAria'),
+      trendMetricAria: t('trayUsageTrendMetricAria'),
+      totalCost: t('trayUsageTotalCost'),
+      approxUsd: (val) => t('trayUsageApproxUsd', { val }),
+      totalCalls: t('trayUsageTotalCalls'),
+      conversations: (val) => t('trayUsageConversations', { val }),
+      realTokens: t('trayUsageRealTokens'),
+      inputOutput: (inp, out) => t('trayUsageInputOutput', { inp, out }),
+      cacheHitRate: t('trayUsageCacheHitRate'),
+      cacheCreateRead: (write, read) => t('trayUsageCacheCreateRead', { write, read }),
+      trendTitle: (rangeLabel) => t('trayUsageTrendTitle', { rangeLabel }),
+      loadingTrend: t('trayUsageLoadingTrend'),
+      emptyTrend: t('trayUsageEmptyTrend'),
+      hoverCalls: (val) => t('trayUsageHoverCalls', { val }),
+    },
+    dispatch: {
+      schedulingTitle: t('trayDispatchSchedulingTitle'),
+      poolCountLabel: (count) => t('trayDispatchPoolCountLabel', { count }),
+      thresholdBadge: (pct) => t('trayDispatchThresholdBadge', { pct }),
+      disabledBadge: t('trayDispatchDisabledBadge'),
+      disabledSummary: t('trayDispatchDisabledSummary'),
+      hostAccountLabel: t('trayDispatchHostAccountLabel'),
+      noHostAccount: t('trayDispatchNoHostAccount'),
+      noPoolQuota: t('trayDispatchNoPoolQuota'),
+      fiveHourPrefix: t('trayDispatchFiveHourPrefix'),
+      weeklyPrefix: t('trayDispatchWeeklyPrefix'),
+      argonPrefix: t('trayDispatchArgonPrefix'),
+      strategyNoteToggle: t('trayDispatchStrategyNoteToggle'),
+      recentLogsTitle: t('trayDispatchRecentLogsTitle'),
+      filterAll: (n) => t('trayDispatchFilterAll', { count: n }),
+      filterErrors: (n) => t('trayDispatchFilterErrors', { count: n }),
+      subagentBadge: t('trayDispatchSubagentBadge'),
+      thirdPartyService: t('trayDispatchThirdPartyService'),
+      strategyUnrecorded: t('trayDispatchStrategyUnrecorded'),
+      inFlightStatus: t('trayDispatchInFlightStatus'),
+      cacheBadge: (pct) => t('trayDispatchCacheBadge', { pct }),
+      emptyLogs: t('trayDispatchEmptyLogs'),
+      emptyErrorLogs: t('trayDispatchEmptyErrorLogs'),
+      credentialExpired: t('trayDispatchCredentialExpired'),
+      forbidden403: t('trayDispatchForbidden403'),
+      pendingFetch: t('trayDispatchPendingFetch'),
+      fetchError: t('trayDispatchFetchError'),
+      detailHost: t('trayDispatchDetailHost'),
+      detailServing: t('trayDispatchDetailServing'),
+      detailRequested: t('trayDispatchDetailRequested'),
+      detailResponse: t('trayDispatchDetailResponse'),
+      detailTokens: t('trayDispatchDetailTokens'),
+      detailDuration: t('trayDispatchDetailDuration'),
+    },
+    footer: {
+      lightweightMode: t('trayFooterLightweightMode'),
+      lightweightHint: t('trayFooterLightweightHint'),
+      openMainWindow: t('trayFooterOpenMainWindow'),
+      quit: t('trayFooterQuit'),
+      updateReady: t('trayFooterUpdateReady'),
+      updateDownloading: t('trayFooterUpdateDownloading'),
+      updateAvailableTooltip: (version) => t('trayFooterUpdateAvailableTooltip', { version }),
+      updateReadyTooltip: (version) => t('trayFooterUpdateReadyTooltip', { version }),
+      updateDownloadingTooltip: (version, pct) =>
+        pct !== null
+          ? t('trayFooterUpdateDownloadingPctTooltip', { version, pct })
+          : t('trayFooterUpdateDownloadingTooltip', { version }),
+    },
+    contextMenu: {
+      schedulingTitle: t('trayMenuSchedulingTitle'),
+      primaryOnly: t('trayMenuPrimaryOnly'),
+      needMoreAccountsTooltip: (count, reason) => {
+        if (reason === 'empty_pool') return t('trayMenuNeedMoreEmptyPool');
+        if (reason === 'host_only_pool') return t('trayMenuNeedMoreHostOnlyPool');
+        return count === 1
+          ? t('trayMenuNeedMoreSingleAccount')
+          : t('trayMenuNeedMoreNoAccounts');
+      },
+      openTrayPanel: t('trayMenuOpenTrayPanel'),
+      openMainWindow: t('trayMenuOpenMainWindow'),
+      hideMainWindow: t('trayMenuHideMainWindow'),
+      modelDispatchTitle: t('trayMenuModelDispatchTitle'),
+      modelDispatchTooltip: t('trayMenuModelDispatchTooltip'),
+      modelDispatchNeedsConfigHint: t('trayMenuModelDispatchNeedsConfigHint'),
+      quitApp: t('trayMenuQuitApp'),
+    },
+  };
 }
 
 /**

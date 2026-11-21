@@ -10,7 +10,7 @@ import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import { UsageMultiFilterMenu } from './components/UsageMultiFilterMenu';
 import { ModelPricingOverrideDialog } from '../../components/ModelPricingOverrideDialog';
-import type { ModelPricingTarget } from './lib/pricingOverrideUtils';
+import type { ModelPricingTarget } from '../../domain/usage/pricingOverrideUtils';
 import type { UsageStats, DailyUsageBucket, UsageModelBucket } from '../../types';
 import { useModelStore } from '../../stores/useModelStore';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
@@ -25,13 +25,13 @@ import { useTranslation, type I18nDictionary } from '../../i18n';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useUsageStore } from '../../stores/useUsageStore';
-import { formatShortDate } from './lib/usageNumberFormatter';
+import { formatShortDate } from '../../domain/usage/usageNumberFormatter';
 import {
   UsageStatsController,
   usageQueryKey,
   resolveUsageDisplayState,
   type UsageDisplaySnapshot,
-} from './lib/usageStatsController';
+} from '../../domain/usage/usageStatsController';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 /**

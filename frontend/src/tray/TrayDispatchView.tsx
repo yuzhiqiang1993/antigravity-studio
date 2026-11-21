@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Activity, Info, Layers } from 'lucide-react';
-import { relayCandidateSelectionState } from '../screens/Accounts/dialogs/accountPoolRelayLogic';
-import { resolveAccountTier } from '../screens/Accounts/tierResolver';
-import { calculatePoolQuotaSummaries } from '../screens/Accounts/types';
-import { buildTickerAttributions } from '../screens/Overview/tickerAttribution';
-import { maskOverviewEmail, type TopologySession } from '../screens/Overview/types';
+import { relayCandidateSelectionState } from '../domain/quota/accountPoolRelayLogic';
+import { resolveAccountTier } from '../domain/quota/tierResolver';
+import { calculatePoolQuotaSummaries } from '../domain/quota/types';
+import { buildTickerAttributions } from '../domain/topology/tickerAttribution';
+import { maskOverviewEmail, type TopologySession } from '../domain/topology/types';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,

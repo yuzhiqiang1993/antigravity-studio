@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
-import { fillTemplate, formatTokenDisplay } from '../providerUtils';
+import { fillTemplate, formatTokenDisplay } from '../../../domain/model/providerUtils';
 
 /** 自定义 Token 输入弹窗。 */
 export const CustomTokenInputDialog: React.FC<{

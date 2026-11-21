@@ -1,12 +1,12 @@
 import React, { useMemo } from 'react';
 import type { UsageStats } from '../types';
-import type { UsageModelBucket } from '../mygo';
+import type { UsageModelBucket } from '../types/ipc';
 import {
   formatCnyAmount,
   formatCount,
   formatUsdAmount,
-} from '../screens/Usage/lib/usageNumberFormatter';
-import type { usageTokenColors } from '../screens/Usage/lib/usageTokens';
+} from '../domain/usage/usageNumberFormatter';
+import type { usageTokenColors } from '../domain/usage/usageTokens';
 import {
   compactTokens,
   getTrayLedgerContainerStyle,

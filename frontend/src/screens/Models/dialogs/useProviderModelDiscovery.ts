@@ -1,0 +1,261 @@
+import { useCallback, useState } from 'react';
+import { StudioApi } from '../../../ipc/bindings';
+import { notify } from '../../../stores/useNotificationStore';
+import { fillTemplate } from '../../../domain/model/providerUtils';
+import {
+  createManualCatalogConfigs,
+  mergeDiscoveredCatalogModels,
+} from '../configMapper';
+import type {
+  CatalogModelConfig,
+  Provider,
+  ProviderModelBinding,
+  ProviderProtocol,
+} from '../../../domain/model/types';
+import type { ProviderEditStep } from './ProviderEditorChrome';
+
+export function useProviderModelDiscovery(params: {
+  initialModels: ProviderModelBinding[];
+  editingSingleModel: ProviderModelBinding | null;
+  baseUrl: string;
+  protocol: ProviderProtocol;
+  buildDraftProvider: () => Provider;
+  markDirty: () => void;
+  setCurrentStep: (step: ProviderEditStep) => void;
+  selectionHintTemplate: string;
+  onViewModelCatalog?: (rawBody: string) => void;
+}) {
+  const {
+    initialModels,
+    editingSingleModel,
+    baseUrl,
+    protocol,
+    buildDraftProvider,
+    markDirty,
+    setCurrentStep,
+    selectionHintTemplate,
+    onViewModelCatalog,
+  } = params;
+
+  const [fetchedModelConfigs, setFetchedModelConfigs] = useState<CatalogModelConfig[]>(() =>
+    createManualCatalogConfigs(initialModels)
+  );
+  const [selectedModelIds, setSelectedModelIds] = useState<string[]>(() => {
+    if (editingSingleModel) {
+      return [editingSingleModel.provider_model_id];
+    }
+    return initialModels.map((m) => m.provider_model_id);
+  });
+
+  const [isFetching, setIsFetching] = useState<boolean>(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [isDebugFetching, setIsDebugFetching] = useState<boolean>(false);
+
+  const hasIncompleteSelected = fetchedModelConfigs.some(
+    (config) =>
+      selectedModelIds.includes(config.id) &&
+      (!config.inputTokenLimit ||
+        config.inputTokenLimit <= 0 ||
+        !config.outputTokenLimit ||
+        config.outputTokenLimit <= 0),
+  );
+
+  const handleSkipFetch = useCallback(() => {
+    markDirty();
+    const configs = createManualCatalogConfigs(initialModels);
+    setFetchedModelConfigs(configs);
+    setSelectedModelIds(initialModels.map((m) => m.provider_model_id));
+    setFetchError(null);
+    setCurrentStep('SELECT_MODELS');
+  }, [initialModels, markDirty, setCurrentStep]);
+
+  const handleFetchModels = useCallback(async () => {
+    if (!baseUrl.trim()) {
+      setFetchError('请输入基础接口地址 (Base URL)');
+      return;
+    }
+    setIsFetching(true);
+    setFetchError(null);
+    try {
+      const tempProvider = buildDraftProvider();
+      const result = await StudioApi.fetchProviderModels(tempProvider);
+      if (result?.error_message) {
+        setFetchError(
+          `${result.error_message}${result.endpoint ? `（${result.endpoint}）` : ''}` +
+            (result.error_hint ? ` — ${result.error_hint}` : '')
+        );
+        return;
+      }
+
+      const discovered = (result?.models || []).filter((item) => item.id);
+      if (discovered.length === 0) {
+        setFetchError('上游未返回任何模型，可点击「跳过」手动添加');
+        return;
+      }
+
+      const { models, preservedCount } = mergeDiscoveredCatalogModels(
+        discovered,
+        fetchedModelConfigs,
+        protocol,
+      );
+      setFetchedModelConfigs(models);
+      const hasExistingSelection = selectedModelIds.length > 0;
+      const nextSelectedIds = hasExistingSelection
+        ? selectedModelIds.filter((id) => models.some((m) => m.id === id))
+        : discovered.length <= 8
+          ? discovered.map((item) => item.id)
+          : [];
+      setSelectedModelIds(nextSelectedIds);
+      if (!hasExistingSelection && discovered.length > 8) {
+        notify.info(
+          fillTemplate(selectionHintTemplate, { total: discovered.length })
+        );
+      } else {
+        notify.success(
+          `已从上游拉取 ${discovered.length} 个模型` +
+            (preservedCount > 0 ? `，保留 ${preservedCount} 个本地模型` : '')
+        );
+      }
+      markDirty();
+      setCurrentStep('SELECT_MODELS');
+    } catch (err: any) {
+      setFetchError(err?.message || '拉取模型失败，请检查网络或地址');
+    } finally {
+      setIsFetching(false);
+    }
+  }, [
+    baseUrl,
+    buildDraftProvider,
+    fetchedModelConfigs,
+    protocol,
+    selectedModelIds,
+    selectionHintTemplate,
+    markDirty,
+    setCurrentStep,
+  ]);
+
+  const handleDebugCatalog = useCallback(async () => {
+    if (!onViewModelCatalog) return;
+    setIsDebugFetching(true);
+    try {
+      const result = await StudioApi.fetchProviderModels(buildDraftProvider());
+      const raw = (result as any)?.raw_body;
+      onViewModelCatalog(
+        raw && String(raw).trim() !== ''
+          ? String(raw)
+          : `无法获取模型列表原始响应：${result?.error_message || '未知错误'}`,
+      );
+    } catch (err: any) {
+      onViewModelCatalog(`无法获取模型列表原始响应：${err?.message || '未知错误'}`);
+    } finally {
+      setIsDebugFetching(false);
+    }
+  }, [buildDraftProvider, onViewModelCatalog]);
+
+  const handleTestModel = useCallback(
+    async (modelId: string) => {
+      const startTime = performance.now();
+      try {
+        const res = await StudioApi.testProviderModelInline(buildDraftProvider(), modelId);
+        const elapsed = Math.round(performance.now() - startTime);
+        const success = res?.status !== 'error';
+        return {
+          success,
+          latencyMs: res?.latency_ms || elapsed,
+          error: res?.error,
+          statusCode: res?.status_code || null,
+        };
+      } catch (err: any) {
+        return {
+          success: false,
+          latencyMs: Math.round(performance.now() - startTime),
+          error: err?.message || '连通性测试超时',
+        };
+      }
+    },
+    [buildDraftProvider],
+  );
+
+  const handleUpdateModelConfig = useCallback(
+    (cfg: CatalogModelConfig) => {
+      setFetchedModelConfigs((prev) => prev.map((item) => (item.id === cfg.id ? cfg : item)));
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const handleUpdateModelTest = useCallback(
+    (modelId: string, state: Partial<CatalogModelConfig>) => {
+      setFetchedModelConfigs((prev) =>
+        prev.map((item) => (item.id === modelId ? { ...item, ...state } : item))
+      );
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const handleBatchUpdateModelConfigs = useCallback(
+    (cfgs: CatalogModelConfig[]) => {
+      const map = new Map(cfgs.map((c) => [c.id, c]));
+      setFetchedModelConfigs((prev) => prev.map((item) => map.get(item.id) || item));
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const handleAddNewModel = useCallback(
+    (newCfg: CatalogModelConfig) => {
+      setFetchedModelConfigs((prev) => [...prev, newCfg]);
+      setSelectedModelIds((prev) => [...prev, newCfg.id]);
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const handleRemoveModel = useCallback(
+    (modelId: string) => {
+      setFetchedModelConfigs((prev) => prev.filter((item) => item.id !== modelId));
+      setSelectedModelIds((prev) => prev.filter((id) => id !== modelId));
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const handleConfirmReasoning = useCallback(
+    (modelId: string, draft: NonNullable<CatalogModelConfig['reasoningDraft']>) => {
+      setFetchedModelConfigs((prev) =>
+        prev.map((config) =>
+          config.id === modelId
+            ? { ...config, isReasoning: draft.enabled, reasoningDraft: draft }
+            : config,
+        ),
+      );
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  return {
+    fetchedModelConfigs,
+    selectedModelIds,
+    setSelectedModelIds: (ids: string[]) => {
+      setSelectedModelIds(ids);
+      markDirty();
+    },
+    isFetching,
+    fetchError,
+    setFetchError,
+    isDebugFetching,
+    hasIncompleteSelected,
+    handleSkipFetch,
+    handleFetchModels,
+    handleDebugCatalog,
+    handleTestModel,
+    handleUpdateModelConfig,
+    handleUpdateModelTest,
+    handleBatchUpdateModelConfigs,
+    handleAddNewModel,
+    handleRemoveModel,
+    handleConfirmReasoning,
+  };
+}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   TriangleAlert,
@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { maskEmail } from '../types';
+import { maskEmail } from '../../../domain/quota/types';
 import {
   AccountWakeItemState,
   AccountWakeProgress,
@@ -253,6 +253,48 @@ const FamilyTargetRow: React.FC<{
   );
 };
 
+/** 叶子秒表徽章：独立驱动 100ms 计时，避免触发整个唤醒弹窗重渲染。 */
+const WakeElapsedBadge: React.FC<{
+  isRunning: boolean;
+  startedAtMs?: number;
+  elapsedMs?: number;
+}> = ({ isRunning, startedAtMs, elapsedMs }) => {
+  const [liveElapsedMs, setLiveElapsedMs] = useState<number>(() =>
+    isRunning && startedAtMs && startedAtMs > 0
+      ? Math.max(0, Date.now() - startedAtMs)
+      : elapsedMs ?? 0
+  );
+
+  useEffect(() => {
+    if (!isRunning || !startedAtMs || startedAtMs <= 0) {
+      setLiveElapsedMs(elapsedMs ?? 0);
+      return;
+    }
+    setLiveElapsedMs(Math.max(0, Date.now() - startedAtMs));
+    const timer = window.setInterval(() => {
+      setLiveElapsedMs(Math.max(0, Date.now() - startedAtMs));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [isRunning, startedAtMs, elapsedMs]);
+
+  if (liveElapsedMs <= 0) return null;
+
+  return (
+    <span
+      className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold"
+      style={{
+        backgroundColor:
+          'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
+        borderColor:
+          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+        color: 'var(--studio-text-secondary, #475569)',
+      }}
+    >
+      {(liveElapsedMs / 1000).toFixed(1)}s
+    </span>
+  );
+};
+
 export interface AccountWakeStepResultsViewProps {
   selectedAccounts: AccountInfo[];
   progress: AccountWakeProgress;
@@ -266,6 +308,7 @@ export interface AccountWakeStepResultsViewProps {
   wakeClaude: boolean;
   isSingleMode?: boolean;
   elapsedMs?: number;
+  startedAtMs?: number;
   onToggleExpanded: (accountId: string) => void;
 }
 
@@ -282,6 +325,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
   wakeClaude,
   isSingleMode = false,
   elapsedMs,
+  startedAtMs,
   onToggleExpanded,
 }) => {
   const { t } = useTranslation();
@@ -387,19 +431,12 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {elapsedMs != null && elapsedMs > 0 && (
-              <span
-                className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-                  color: 'var(--studio-text-secondary, #475569)',
-                }}
-              >
-                {(elapsedMs / 1000).toFixed(1)}s
-              </span>
+            {isSingleMode && (
+              <WakeElapsedBadge
+                isRunning={isRunning}
+                startedAtMs={startedAtMs}
+                elapsedMs={elapsedMs}
+              />
             )}
             <span
               className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"

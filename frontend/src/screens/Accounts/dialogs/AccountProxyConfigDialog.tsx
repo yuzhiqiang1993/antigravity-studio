@@ -3,10 +3,11 @@ import { Network, Globe, User, Lock, CheckCircle2, CircleAlert, RefreshCw, Chevr
 import type { AccountInfo } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioTextField, StudioSegmentedControl } from '../StudioForm';
+import { StudioTextField } from '../../../components/StudioTextField';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
-import { AccountProxyConfig } from '../types';
+import { AccountProxyConfig } from '../../../domain/quota/types';
 
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
   { value: 'socks5', label: 'SOCKS5' },
@@ -145,16 +146,17 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
     >
       <div className="flex w-full flex-col gap-3.5">
         {/* 1. 模式分段选择器 */}
-        <StudioSegmentedControl
-          items={[
-            { key: false, label: t('accountsProxyInheritGlobal') },
-            { key: true, label: t('accountsProxyCustomDedicated') },
+        <StudioSegmented<boolean>
+          options={[
+            { value: false, label: t('accountsProxyInheritGlobal') },
+            { value: true, label: t('accountsProxyCustomDedicated') },
           ]}
-          selectedKey={isCustomMode}
-          onSelect={(value) => {
+          value={isCustomMode}
+          onChange={(value) => {
             setIsCustomMode(value);
             setTestResult(null);
           }}
+          size="md"
           height={34}
           equalWidth
           className="w-full"

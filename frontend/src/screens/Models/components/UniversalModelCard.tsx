@@ -27,8 +27,8 @@ import {
 } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
-import { fillTemplate } from '../providerUtils';
-import type { ModelTestStatus, UniversalModelCardUiState } from '../types';
+import { fillTemplate } from '../../../domain/model/providerUtils';
+import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 
 export interface UniversalModelCardProps {
   state: UniversalModelCardUiState;

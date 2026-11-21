@@ -1,11 +1,11 @@
 import React from 'react';
 import { UserSearch } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { StudioCheckbox } from '../StudioForm';
+import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { TierFilterChips, type TierFilterOption, type TierFilterValue } from '../TierFilterChips';
 import { AccountTagSearchField } from '../AccountTagSearchField';
 import { useTranslation } from '../../../i18n';
-import { maskEmail } from '../types';
+import { maskEmail } from '../../../domain/quota/types';
 import {
   AccountWakeProgress,
   AccountWakeQuotaPills,

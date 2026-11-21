@@ -5,10 +5,10 @@ import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import { StudioTooltip } from '../../components/StudioTooltip';
-import type { CustomDateRange } from '../../mygo';
+import type { CustomDateRange } from '../../types/ipc';
 import type { ActivityFilterState } from './ActivityFilterDialog';
-import type { ActivityListDensity, ActivityListMode } from './activityCluster';
-import { ActivityViewMenuButton } from './ActivityViewMenuButton';
+import type { ActivityListDensity, ActivityListMode } from '../../domain/activity/activityCluster';
+import { ActivityViewMenuButton } from '../../components/activity/ActivityViewMenuButton';
 
 /** 统计当前生效的筛选项数量（用于按钮徽标）。 */
 function totalActiveFilterCount(f: ActivityFilterState): number {

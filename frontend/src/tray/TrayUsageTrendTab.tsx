@@ -3,14 +3,14 @@ import type { UsageStats } from '../types';
 import {
   calculateVisibleAxisIndices,
   prepareUsageTrendBuckets,
-} from '../screens/Usage/lib/chartGeometry';
+} from '../domain/usage/chartGeometry';
 import {
   formatCnyAmount,
   formatCount,
   formatShortDate,
   formatUsageAxisLabel,
-} from '../screens/Usage/lib/usageNumberFormatter';
-import type { usageTokenColors } from '../screens/Usage/lib/usageTokens';
+} from '../domain/usage/usageNumberFormatter';
+import type { usageTokenColors } from '../domain/usage/usageTokens';
 import {
   compactTokens,
   formatCompactCnyAxis,

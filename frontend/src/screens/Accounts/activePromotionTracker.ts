@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
-import type { AccountModelActivity } from './accountActivity';
-import type { AccountModelTab } from './types';
+import type { AccountModelActivity } from '../../domain/quota/accountActivity';
+import type { AccountModelTab } from '../../domain/quota/types';
 
 /**
  * 请求释放后卡片留在首屏的热滞留窗口（毫秒）。

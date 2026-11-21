@@ -2,8 +2,8 @@ import React from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
-import { argonQuotaDisplay, standardQuotaGroups } from '../argonQuota';
-import { familyQuotaBuckets, lowestQuota } from '../quotaBuckets';
+import { argonQuotaDisplay, standardQuotaGroups } from '../../../domain/quota/argonQuota';
+import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import {
   proStandardBadgeStyle,
   resolveAccountTierBadge,
@@ -16,7 +16,7 @@ import {
   isSnapshotCredentialExpired,
   normalizedDisplayGroups,
   resolveQuotaPercent,
-} from '../types';
+} from '../../../domain/quota/types';
 export {
   type WakeModelOption,
 } from './accountWakeDefaults';

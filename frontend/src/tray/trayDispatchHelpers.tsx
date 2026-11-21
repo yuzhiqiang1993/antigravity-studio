@@ -1,8 +1,8 @@
 import React from 'react';
-import { familyQuotaBuckets, lowestQuota } from '../screens/Accounts/quotaBuckets';
-import type { ResolvedTier } from '../screens/Accounts/tierResolver';
-import { quotaColorVar, type PoolWindowQuota } from '../screens/Accounts/types';
-import type { TickerAttribution } from '../screens/Overview/tickerAttribution';
+import { familyQuotaBuckets, lowestQuota } from '../domain/quota/quotaBuckets';
+import type { ResolvedTier } from '../domain/quota/tierResolver';
+import { quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
+import type { TickerAttribution } from '../domain/topology/tickerAttribution';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,

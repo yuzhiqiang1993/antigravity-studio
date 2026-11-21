@@ -16,8 +16,8 @@ import {
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../../types';
-import type { HostKey } from '../types';
-import { HOST_ICON_SRC } from '../types';
+import type { HostKey } from '../../../domain/topology/types';
+import { HOST_ICON_SRC } from '../../../domain/topology/types';
 import { hostBrandColor } from './hostTheme';
 import { TopologyPin } from './TopologyPin';
 import { getHostMeta, getCliLaunchCommand } from './HostChannelColumn';

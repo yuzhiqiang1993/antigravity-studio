@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AccountOperationFeedback } from './types';
+import type { AccountOperationFeedback } from '../../domain/quota/types';
 
 export interface UseAccountSwitchFeedbackResult {
   switchingAccountId: string | null;

@@ -6,7 +6,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { maskEmail, type AccountTier } from '../types';
+import { maskEmail, type AccountTier } from '../../../domain/quota/types';
 import { tierBadgeStyle } from '../tierBadge';
 
 export type RestartHostKey = 'ide' | 'app' | 'extension';

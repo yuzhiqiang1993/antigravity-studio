@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Timer } from 'lucide-react';
-import type { QuotaRefreshState } from '../../mygo';
+import type { QuotaRefreshState } from '../../types/ipc';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useTranslation } from '../../i18n';

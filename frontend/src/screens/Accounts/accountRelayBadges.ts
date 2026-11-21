@@ -1,9 +1,9 @@
 import type { AccountInfo } from '../../types';
 import type { TranslationContext } from '../../i18n';
-import type { AccountRuntimeSession } from './accountActivity';
-import { runtimeSchedulingGroup } from './modelCapabilities.ts';
-import { relaySuspensionMessageKeys } from './dialogs/accountPoolRelayLogic.ts';
-import { maskEmail, type AccountCardState, type AccountServingStrategy } from './types.ts';
+import type { AccountRuntimeSession } from '../../domain/quota/accountActivity';
+import { runtimeSchedulingGroup } from '../../domain/quota/modelCapabilities.ts';
+import { relaySuspensionMessageKeys } from '../../domain/quota/accountPoolRelayLogic.ts';
+import { maskEmail, type AccountCardState, type AccountServingStrategy } from '../../domain/quota/types.ts';
 
 const EMPTY_RELAY_MAP = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
 

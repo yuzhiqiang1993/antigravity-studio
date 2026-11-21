@@ -1,7 +1,7 @@
 import React from 'react';
 import type { I18nDictionary } from '../../../i18n';
-import type { ModelMetaInfo as ModelMetaInfoData } from '../types';
-import { formatTokenDisplay } from '../providerUtils';
+import type { ModelMetaInfo as ModelMetaInfoData } from '../../../domain/model/types';
+import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 
 export interface ModelMetaInfoRowsProps {
   meta: ModelMetaInfoData;

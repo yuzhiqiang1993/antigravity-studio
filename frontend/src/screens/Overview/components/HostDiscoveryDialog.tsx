@@ -3,8 +3,8 @@ import { Compass, Download, Folder, CheckCircle2, Circle } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import type { HostDetailedStatus } from '../../../types';
-import type { HostKey } from '../types';
-import { HOST_ICON_SRC } from '../types';
+import type { HostKey } from '../../../domain/topology/types';
+import { HOST_ICON_SRC } from '../../../domain/topology/types';
 
 export interface HostDiscoveryDialogProps {
   hosts: HostDetailedStatus[];

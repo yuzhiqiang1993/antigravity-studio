@@ -7,8 +7,8 @@ import { notify } from '../../stores/useNotificationStore';
 import { useTranslation } from '../../i18n';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { configSaveErrorMessage } from '../../utils/configSave';
-import { resolveActiveHostNamesForAccount } from './accountActivity';
-import { maskEmail } from './types';
+import { resolveActiveHostNamesForAccount } from '../../domain/quota/accountActivity';
+import { maskEmail } from '../../domain/quota/types';
 
 export interface UseAccountActionsParams {
   isPrivacyMode: boolean;

@@ -1,14 +1,14 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
-import { resolveTierGroup } from './tierResolver.ts';
-import { argonQuotaDisplay, isArgonQuota } from './argonQuota.ts';
-import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
-import { normalizedDisplayGroups } from './types.ts';
-import type { SchedulingGroup } from './modelCapabilities';
+import { resolveTierGroup } from '../../domain/quota/tierResolver.ts';
+import { argonQuotaDisplay, isArgonQuota } from '../../domain/quota/argonQuota.ts';
+import { familyQuotaBuckets, lowestQuota } from '../../domain/quota/quotaBuckets.ts';
+import { normalizedDisplayGroups } from '../../domain/quota/types.ts';
+import type { SchedulingGroup } from '../../domain/quota/modelCapabilities';
 import type {
   AccountsSortDirection,
   AccountsSortMode,
   AccountModelTab,
-} from './types';
+} from '../../domain/quota/types';
 
 export interface AccountUrgencyDiagnosis {
   weeklyScore: number | null;

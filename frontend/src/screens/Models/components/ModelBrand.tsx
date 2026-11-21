@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sparkles, Brain, Boxes, Terminal, Cloud, Server } from 'lucide-react';
-import type { ModelBrandDescriptor, ModelBrandId } from '../types';
+import type { ModelBrandDescriptor, ModelBrandId } from '../../../domain/model/types';
 
 /**
  * 模型品牌定义表。

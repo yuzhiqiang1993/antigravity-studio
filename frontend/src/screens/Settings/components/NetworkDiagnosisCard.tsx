@@ -10,10 +10,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
-import type { NetworkCheck, NetworkDiagnosis } from '../../../mygo';
+import type { NetworkCheck, NetworkDiagnosis } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
-import { SettingsCard } from './SettingRow';
+import { SettingsCard } from '../../../components/SettingRow';
 
 /**
  * 网络一键体检。

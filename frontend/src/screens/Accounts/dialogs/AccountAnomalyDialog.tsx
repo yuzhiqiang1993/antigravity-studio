@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Lightbulb, Copy, Check, Code, RefreshCw, TriangleAlert, CircleAlert } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { useTranslation } from '../../../i18n';
-import { AccountAnomaly } from '../types';
+import { AccountAnomaly } from '../../../domain/quota/types';
 
 /**
  * 账号异常详情与操作建议弹窗

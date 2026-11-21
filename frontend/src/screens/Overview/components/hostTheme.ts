@@ -2,7 +2,7 @@
  * 宿主品牌色与拓扑光缆色彩规范，确保明暗双主题下四大宿主色系独立、不近色混淆。
  */
 
-import type { HostKey } from '../types';
+import type { HostKey } from '../../../domain/topology/types';
 
 export interface HostTopologyColors {
   /** 发流穿透期光缆主管道颜色（从左到右） */
