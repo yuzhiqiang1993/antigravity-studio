@@ -14,6 +14,7 @@ export interface TierBadgeStyle {
 
 export type TierBadgeTooltipKey =
   | 'accountsNewModelsHint'
+  | 'accountsNewModelsHistoricalHint'
   | 'accountsTierProGeminiOnlyTooltip';
 
 export type TierBadgeLabelKey =
@@ -79,6 +80,20 @@ export function resolveAccountTierStyle(
   return tierBadgeStyle(tier, isDark);
 }
 
+/**
+ * 仅用于 Pro 徽章视觉区分（金色 vs 普通蓝紫色）：
+ * 正常快照严格以实时模型能力为准；封禁或错误快照缺失模型列表时，回退到后端继承的历史标记。
+ * 绝不用于调度准入或能力筛选。
+ */
+export function hasProAdvancedCohortBadge(
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  capabilities = accountCapabilities(snapshot),
+): boolean {
+  if (capabilities.cohort === 'enabled') return true;
+  if (!snapshot) return false;
+  return (snapshot.isForbidden === true || snapshot.isError === true) && snapshot.hasAdvancedModelsCohort === true;
+}
+
 function resolveAccountTierClassification(
   snapshot: AccountQuotaSnapshot | undefined | null,
   fallbackTier: string | undefined | null,
@@ -97,10 +112,11 @@ function resolveAccountTierClassification(
 
   const capabilities = accountCapabilities(snapshot);
   const channelTier = effectiveProChannelTier(snapshot);
-  const cohortEnabled = tier === 'PRO' && capabilities.cohort === 'enabled';
+  const liveCohortEnabled = tier === 'PRO' && capabilities.cohort === 'enabled';
+  const cohortEnabled = tier === 'PRO' && hasProAdvancedCohortBadge(snapshot, capabilities);
   const isGeminiOnly = tier === 'PRO' && !cohortEnabled && channelTier === 'PROMO_GEMINI_ONLY';
 
-  return { tier, channelTier, cohortEnabled, isGeminiOnly };
+  return { tier, channelTier, cohortEnabled, liveCohortEnabled, isGeminiOnly };
 }
 
 /**
@@ -149,7 +165,7 @@ export function resolveAccountTierBadge(
   fallbackTier: string | undefined | null,
   isDark: boolean,
 ): AccountTierBadgeMeta {
-  const { tier, channelTier, cohortEnabled, isGeminiOnly } = resolveAccountTierClassification(
+  const { tier, channelTier, cohortEnabled, liveCohortEnabled, isGeminiOnly } = resolveAccountTierClassification(
     snapshot,
     fallbackTier,
   );
@@ -163,11 +179,13 @@ export function resolveAccountTierBadge(
           ? 'accountsTierPro'
           : 'accountsTierFree';
 
-  const tooltipKey: TierBadgeTooltipKey | null = cohortEnabled
+  const tooltipKey: TierBadgeTooltipKey | null = liveCohortEnabled
     ? 'accountsNewModelsHint'
-    : isGeminiOnly
-      ? 'accountsTierProGeminiOnlyTooltip'
-      : null;
+    : cohortEnabled
+      ? 'accountsNewModelsHistoricalHint'
+      : isGeminiOnly
+        ? 'accountsTierProGeminiOnlyTooltip'
+        : null;
 
   return {
     tier,

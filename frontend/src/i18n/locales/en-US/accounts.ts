@@ -1,5 +1,6 @@
 export const EN_ACCOUNTS = {
   accountsNewModelsHint: "Gemini 4 Argon and Opus 5.5 enabled",
+  accountsNewModelsHistoricalHint: "Previously supported Gemini 4 Argon and Opus 5.5 (currently unavailable)",
   accountsGlobalScheduling: "Account pool scheduling",
   accountsModelUsing: "In use",
   accountsModelAvailable: "Available",

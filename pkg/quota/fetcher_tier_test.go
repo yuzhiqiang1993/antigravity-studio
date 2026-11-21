@@ -459,3 +459,136 @@ func TestExecuteQuotaFetchPreservesModelsOnStage3Failure(t *testing.T) {
 		}
 	})
 }
+
+func TestPreserveHistoricalCohortEvidenceAcrossSuspension(t *testing.T) {
+	advancedExisting := model.AccountQuotaSnapshot{
+		Tier:           model.TierPro,
+		IsPro:          true,
+		ProChannelTier: model.ProChannelCommercialPaid,
+		PaidTierID:     "g1-pro-tier",
+		PaidTierName:   "Google AI Pro",
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-argon-high"},
+			{ID: "claude-opus-5-5-high"},
+		},
+	}
+	if !advancedExisting.DetectAdvancedModelsCohort() {
+		t.Fatal("expected Argon + Opus 5.5 snapshot to detect advanced cohort")
+	}
+
+	partialExisting := model.AccountQuotaSnapshot{
+		Tier:           model.TierPro,
+		IsPro:          true,
+		ProChannelTier: model.ProChannelCommercialPaid,
+		PaidTierID:     "g1-pro-tier",
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-argon-high"},
+			{ID: "claude-sonnet-5-5-high"},
+		},
+	}
+	if partialExisting.DetectAdvancedModelsCohort() {
+		t.Fatal("Sonnet 5.5 without Opus should not qualify as advanced cohort")
+	}
+
+	// 场景 1：阶段 1 正常、阶段 2/3 返回 403 封禁时，应继承旧快照的高级 Pro 标记。
+	stage2Forbidden := &model.AccountQuotaSnapshot{
+		Tier:           model.TierPro,
+		IsPro:          true,
+		ProChannelTier: model.ProChannelCommercialPaid,
+		PaidTierID:     "g1-pro-tier",
+		IsForbidden:    true,
+	}
+	preserveHistoricalCohortEvidence(stage2Forbidden, advancedExisting)
+	if !stage2Forbidden.HasAdvancedModelsCohort {
+		t.Fatal("expected forbidden snapshot to inherit HasAdvancedModelsCohort from prior models")
+	}
+
+	// 场景 2：阶段 1 loadCodeAssist 直接 403 时，同时沿用旧快照的订阅层级和高级 Pro 标记。
+	stage1Forbidden := &model.AccountQuotaSnapshot{IsForbidden: true}
+	preserveHistoricalCohortEvidence(stage1Forbidden, advancedExisting)
+	if stage1Forbidden.Tier != model.TierPro || !stage1Forbidden.IsPro || stage1Forbidden.PaidTierID != "g1-pro-tier" || !stage1Forbidden.HasAdvancedModelsCohort {
+		t.Fatalf("expected stage-1 forbidden snapshot to preserve tier & cohort evidence, got %+v", stage1Forbidden)
+	}
+
+	// 场景 3：普通 Pro 封禁时不应伪造金色高级 Pro 标记。
+	ordinaryForbidden := &model.AccountQuotaSnapshot{Tier: model.TierPro, IsPro: true, PaidTierID: "g1-pro-tier", IsForbidden: true}
+	preserveHistoricalCohortEvidence(ordinaryForbidden, partialExisting)
+	if ordinaryForbidden.HasAdvancedModelsCohort {
+		t.Fatal("ordinary Pro suspension must not fabricate HasAdvancedModelsCohort")
+	}
+}
+
+func TestManualRefreshBackfillsCohortWithoutClearingConfirmedSuspension(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"},"cloudaicompanionProject":"aicode-consumers"}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"gemini":{"buckets":[{"window":"5h","remainingFraction":1.0}]}}}}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{"gemini-4-argon-high":{"displayName":"Gemini 4 Argon"},"claude-opus-5-5-high":{"displayName":"Claude Opus 5.5"}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	tosMsg := `[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`
+	acc := model.AccountInfo{
+		ID:               "acc-banned-gold",
+		Profile:          model.AccountProfile{Email: "banned-gold@example.com"},
+		Status:           model.AccountStatusError,
+		LastErrorMessage: &tosMsg,
+		Tokens:           model.OAuthTokens{AccessToken: "token"},
+	}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{acc}); err != nil {
+		t.Fatalf("SaveAccounts: %v", err)
+	}
+	if err := accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+		AccountID:    acc.ID,
+		Tier:         model.TierPro,
+		IsPro:        true,
+		PaidTierID:   "g1-pro-tier",
+		IsForbidden:  true,
+		ErrorMessage: &tosMsg,
+	}); err != nil {
+		t.Fatalf("SaveQuotaSnapshot: %v", err)
+	}
+
+	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+	snap, err := refresher.RefreshAccount(context.Background(), acc)
+	if err != nil {
+		t.Fatalf("RefreshAccount: %v", err)
+	}
+	if !snap.HasAdvancedModelsCohort {
+		t.Fatal("expected manual refresh to backfill HasAdvancedModelsCohort from fetchAvailableModels")
+	}
+	if !snap.IsForbidden || len(snap.Models) != 0 || len(snap.Groups) != 0 {
+		t.Fatalf("confirmed suspension must not be cleared by control-plane 200: %+v", snap)
+	}
+	if snap.ErrorMessage == nil || !strings.Contains(*snap.ErrorMessage, "TOS_VIOLATION") {
+		t.Fatalf("expected ToS error message to be preserved, got: %v", snap.ErrorMessage)
+	}
+
+	// 重新登录覆盖保存账号（恢复 ACTIVE 且清除旧错误）后，再次刷新应正常解除封禁态。
+	reauthed := model.AccountInfo{
+		ID:      acc.ID,
+		Profile: acc.Profile,
+		Tokens:  model.OAuthTokens{AccessToken: "new-token"},
+	}
+	if err := accountStore.SaveAccount(reauthed); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	restored, err := refresher.RefreshAccount(context.Background(), reauthed)
+	if err != nil {
+		t.Fatalf("RefreshAccount after reauth: %v", err)
+	}
+	if restored.IsForbidden || !restored.HasAdvancedModelsCohort || len(restored.Models) != 2 {
+		t.Fatalf("expected restored active snapshot after reauth, got: %+v", restored)
+	}
+}

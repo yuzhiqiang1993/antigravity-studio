@@ -122,6 +122,11 @@ export interface AccountQuotaSnapshot {
   ineligibleReason?: string;
   ineligibleMessage?: string;
   proChannelTier: string;
+  /**
+   * HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（Argon 与高阶 Claude Opus）。
+   * 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
+   */
+  hasAdvancedModelsCohort?: boolean;
   aiCredits?: number;
   models: ModelQuotaInfo[];
   groups: QuotaGroup[];

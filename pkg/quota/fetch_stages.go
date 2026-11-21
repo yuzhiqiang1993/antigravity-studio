@@ -254,6 +254,7 @@ func (q *quotaFetch) finish() (*model.AccountQuotaSnapshot, error) {
 		Groups:         q.groups,
 	}
 	applyTierEvidence(snapshot, q.lead)
+	snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()
 	// 模型身份来自上游观测，不依赖账号额度快照是否随后提交。
 	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
 	return snapshot, nil

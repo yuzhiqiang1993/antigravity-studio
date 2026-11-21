@@ -105,7 +105,8 @@ export function resolveTierGroup(
   snapshot?: TierGroupEvidence | null,
   accountStatus?: string | null
 ): TierGroup {
-  if (String(accountStatus || '').trim().toUpperCase() === 'EXPIRED') return 'UNAVAILABLE';
+  const normalizedStatus = String(accountStatus || '').trim().toUpperCase();
+  if (normalizedStatus === 'EXPIRED' || normalizedStatus === 'ERROR') return 'UNAVAILABLE';
   if (!snapshot) return 'UNKNOWN';
 
   if (isCredentialFailureMessage(snapshot.errorMessage)) return 'UNAVAILABLE';
