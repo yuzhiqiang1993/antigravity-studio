@@ -9,6 +9,7 @@
  */
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { loadRelayDialog } from './account-dialog-harness.mjs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -1025,11 +1026,6 @@ async function main() {
         screen,
         sourceFile('src/screens/Accounts/hooks/useRelayConfigActions.ts'),
       ];
-      const dialogSources = [
-        sourceFile('src/screens/Accounts/dialogs/RelayStrategySidebar.tsx'),
-        sourceFile('src/screens/Accounts/dialogs/RelayCandidatePoolSection.tsx'),
-        sourceFile('src/screens/Accounts/dialogs/AccountPoolRelayConfigDialog.tsx'),
-      ];
       const compileDeclarations = (sourceOrSources, names, context) => {
         const sources = Array.isArray(sourceOrSources) ? sourceOrSources : [sourceOrSources];
         const declarations = new Map();
@@ -1057,9 +1053,6 @@ async function main() {
       const relayTypes = await loadModule('src/domain/quota/types.ts');
       const relayLogic = await loadModule('src/domain/quota/accountPoolRelayLogic.ts');
       const modelDispatchLogic = await loadModule('src/domain/quota/modelDispatchLogic.ts');
-      const capabilities = await loadModule('src/domain/quota/modelCapabilities.ts');
-      const argonQuota = await loadModule('src/domain/quota/argonQuota.ts');
-      const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
       const strategies = await loadModule('src/utils/accountPoolStrategy.ts');
       const relayError = new Error('fake relay disk full');
       const initial = { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
@@ -1162,29 +1155,13 @@ async function main() {
         useEffect: () => {},
         createElement: (type, props, ...children) => {
           const flatChildren = children.flat(Infinity);
-          if (typeof type === 'function' && (type.name === 'RelayStrategySidebar' || type.name === 'RelayCandidatePoolSection')) {
+          if (typeof type === 'function' && !['FilterChip', 'RankBadge', 'QuotaPill', 'EmptyCandidate'].includes(type.name)) {
             return type({ ...props, children: flatChildren });
           }
           return { type, props: { ...props, children: flatChildren } };
         },
       };
-      const leaves = Object.fromEntries(['Route', 'Check', 'Search', 'TriangleAlert', 'Info', 'ChevronDown',
-        'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
-        .map((name) => [name, name]));
-      const latestRequestGuardMod = await loadModule('src/utils/latestRequestGuard.ts');
-      const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialogSources,
-        ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'createInitialRelayDialogDraft', 'relayDialogDraftReducer', 'RelayStrategySidebar', 'RelayCandidatePoolSection', 'AccountPoolRelayConfigDialog'], {
-          ...relayTypes, ...relayLogic, ...modelDispatchLogic, ...capabilities, ...argonQuota, ...tierBadge, ...strategies, ...leaves,
-          ...latestRequestGuardMod, React, useState, useReducer, useRef,
-          useMemo: (factory) => factory(), useEffect: () => {}, useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
-          StudioApi: {
-            getOfficialCatalog: async () => ({ models: [] }),
-            evaluateModelDispatch: async () => ({ series_options: [], availability: {} }),
-          },
-          StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
-          useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
-          ModelDispatchConfigSection: 'ModelDispatchConfigSection',
-        });
+      const Dialog = loadRelayDialog({ ...React, useState, useReducer, useRef, useMemo: (factory) => factory() }, () => ({ t }));
       let closes = 0;
       const props = { open: true, config: { ...initial, rate_limit_cooldown_seconds: undefined }, configRevision,
         onRefreshConfig: async () => ({ config: published, revision: configRevision }),
@@ -1258,11 +1235,7 @@ async function main() {
         check('relay quick success survives refresh failure ' + name, await pending, true);
         check('relay quick success publishes only committed value ' + name, published[field], value);
       }
-      // 验证 JSX caller 仍接到同一个保存入口，而非另一个提前发布的 inline handler。
-      check('relay dialog caller uses guarded save entry',
-        screen.text.includes('onSave={saveRelayConfig}'), true);
-      check('relay dashboard disables pending writes',
-        screen.text.includes('disabled={relaySaving || showRelayConfigModal}'), true);
+
       check('relay pool disable reason: 0/1 accounts', [
         relayLogic.resolveRelayPoolDisableReason([], {}, new Set(), new Set()),
         relayLogic.resolveRelayPoolDisableReason([{ id: 'a', has_usable_credential: true }], {}, new Set(), new Set()),

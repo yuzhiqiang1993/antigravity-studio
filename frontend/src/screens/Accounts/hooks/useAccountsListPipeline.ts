@@ -25,7 +25,23 @@ import { useStickyActivePromotion } from '../activePromotionTracker';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from '../useAccountsTransition';
 
-export function useAccountsListPipeline(params: {
+export function useAccountsListPipeline(props: UseAccountsListPipelineOptions) {
+
+
+  const accountScopeState = useAccountScope(props);
+  // 所有可用标签与计数（合并全局自定义标签库与账号已绑定标签）
+  const tagCountsState = useTagCounts(props);
+
+  const relayActivityState = useRelayActivity(props);
+  // 过滤与排序后的展示列表；与在途活跃请求解耦（活跃状态由卡片流光体现），避免选中/释放时卡片反复跳动。
+  const visibleAccountOrderState = useVisibleAccountOrder(props, accountScopeState);
+  // 鼠标悬停在卡片网格上时，冻结一切自动重排与滞留退回，防止刚要点击卡片突然跑位；窗口失焦或列表清空自动复位。
+  const gridTransitionState = useGridTransition(props, relayActivityState, visibleAccountOrderState);
+
+  return { ...accountScopeState, ...tagCountsState, ...relayActivityState, ...visibleAccountOrderState, ...gridTransitionState };
+}
+
+type UseAccountsListPipelineOptions = {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   customTags: string[];
@@ -48,32 +64,12 @@ export function useAccountsListPipeline(params: {
   relayConfig: AccountPoolRelayConfig;
   dashboardHostAccount: AccountInfo | null;
   t: (key: any, vars?: Record<string, any>) => string;
-}) {
-  const {
-    accounts,
-    quotas,
-    customTags,
-    modelTab,
-    setModelTab,
-    searchQuery,
-    selectedTag,
-    tierFilter,
-    setTierFilter,
-    sortMode,
-    setSortMode,
-    sortDirection,
-    setSortDirection,
-    isCompactMode,
-    isPrivacyMode,
-    availabilityNowSeconds,
-    activeSessions,
-    activeRelayAssignments,
-    resolvedHostEmails,
-    relayConfig,
-    dashboardHostAccount,
-    t,
-  } = params;
+};
 
+function useAccountScope(
+  { accounts, quotas, modelTab, t, tierFilter, setTierFilter, setModelTab, sortMode, setSortMode,
+    setSortDirection }: UseAccountsListPipelineOptions
+) {
   const claudeEligibleAccounts = useMemo(
     () => accounts.filter((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])),
     [accounts, quotas]
@@ -148,8 +144,15 @@ export function useAccountsListPipeline(params: {
     },
     [modelTab, sortMode, setModelTab, setSortMode, setSortDirection]
   );
+  return {
+    targetScopeAccounts, claudeEligibleAccounts, claudeCount, geminiCount, tierFilterOptions,
+    handleSelectModelTab
+  };
+}
 
-  // 所有可用标签与计数（合并全局自定义标签库与账号已绑定标签）
+function useTagCounts(
+  { customTags, accounts }: UseAccountsListPipelineOptions
+) {
   const { allAvailableTags, tagCounts } = useMemo(() => {
     const counts: Record<string, number> = {};
     const set = new Set<string>();
@@ -171,7 +174,13 @@ export function useAccountsListPipeline(params: {
     });
     return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
   }, [accounts, customTags]);
+  return { allAvailableTags, tagCounts };
+}
 
+function useRelayActivity(
+  { modelTab, accounts, activeSessions, activeRelayAssignments, resolvedHostEmails, relayConfig,
+    isPrivacyMode, t }: UseAccountsListPipelineOptions
+) {
   const targetFamily = modelTabFamilyKey(modelTab);
 
   const accountActivity = useMemo(
@@ -190,8 +199,14 @@ export function useAccountsListPipeline(params: {
     ),
     [activeTabRelays, accounts, resolvedHostEmails, relayConfig.candidate_min_percent, isPrivacyMode, t]
   );
+  return { accountActivity, targetFamily, activeTabRelays, relayByGroupByAccountId };
+}
 
-  // 过滤与排序后的展示列表；与在途活跃请求解耦（活跃状态由卡片流光体现），避免选中/释放时卡片反复跳动。
+function useVisibleAccountOrder(
+  { searchQuery, sortMode, sortDirection, quotas, selectedTag, modelTab, resolvedHostEmails,
+    relayConfig, dashboardHostAccount, availabilityNowSeconds, tierFilter }: UseAccountsListPipelineOptions,
+  { targetScopeAccounts }: ReturnType<typeof useAccountScope>
+) {
   const displayAccounts = useMemo(() => {
     // 与卡片共用四宿主身份；全部清空时不能把默认主号重新当成运行中的宿主。
     return calculateDisplayAccounts(
@@ -230,8 +245,15 @@ export function useAccountsListPipeline(params: {
       tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter),
     [displayAccounts, tierFilter, quotas]
   );
+  return { visibleAccounts, displayAccounts };
+}
 
-  // 鼠标悬停在卡片网格上时，冻结一切自动重排与滞留退回，防止刚要点击卡片突然跑位；窗口失焦或列表清空自动复位。
+function useGridTransition(
+  { accounts, modelTab, quotas, resolvedHostEmails, dashboardHostAccount, searchQuery, selectedTag,
+    tierFilter, sortMode, sortDirection, isCompactMode }: UseAccountsListPipelineOptions,
+  { accountActivity }: ReturnType<typeof useRelayActivity>,
+  { visibleAccounts }: ReturnType<typeof useVisibleAccountOrder>
+) {
   const [isGridHovered, setIsGridHovered] = useState(false);
   useEffect(() => {
     const clearHover = () => setIsGridHovered(false);
@@ -276,26 +298,5 @@ export function useAccountsListPipeline(params: {
     isCompactMode,
     tierFilter,
   });
-
-  return {
-    claudeEligibleAccounts,
-    claudeCount,
-    geminiCount,
-    targetScopeAccounts,
-    tierFilterOptions,
-    handleSelectModelTab,
-    allAvailableTags,
-    tagCounts,
-    targetFamily,
-    accountActivity,
-    activeTabRelays,
-    relayByGroupByAccountId,
-    displayAccounts,
-    visibleAccounts,
-    isGridHovered,
-    setIsGridHovered,
-    renderedAccounts,
-    gridContainerRef,
-    transitionRef,
-  };
+  return { isGridHovered, setIsGridHovered, renderedAccounts, gridContainerRef, transitionRef };
 }

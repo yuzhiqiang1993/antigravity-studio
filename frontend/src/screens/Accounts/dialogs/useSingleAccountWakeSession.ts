@@ -60,6 +60,46 @@ export function useSingleAccountWakeSession(params: {
   const progressRef = useRef(progress);
   progressRef.current = progress;
 
+  useSingleWakeSubscription(enabled, accountId, progressRef, defaultPrompt, setProgress, setElapsedMs, setStartedAtMs, onEnterResults);
+
+  const startSingleWake = useStartSingleWake(targetAccount, setStartedAtMs, t);
+
+  const stopSingleWake = useCallback(async () => {
+    if (!targetAccount) return;
+    const id = targetAccount.id;
+    try {
+      await StudioApi.stopQuickWakeAccount(id);
+      updateSingleWakeProgress(id, {
+        ...progressRef.current,
+        isRunning: false,
+        finishedCount: 1,
+        failedCount: 1,
+        states: {
+          [id]: {
+            isSelected: true,
+            status: 'FAILED',
+            errorMessage: t('accountsWakeStatusStopped'),
+          },
+        },
+      });
+    } catch (err: any) {
+      notify.error(err?.message || t('accountsWakeStatusFailed'));
+    }
+  }, [targetAccount, t]);
+
+  return {
+    existingSession,
+    resumeRunning,
+    progress,
+    elapsedMs,
+    startedAtMs,
+    startSingleWake,
+    stopSingleWake,
+    initialStep: (resumeRunning ? 'EXECUTION_RESULTS' : 'CONFIGURE_MODELS') as AccountWakeStep,
+  };
+}
+
+function useSingleWakeSubscription(enabled: boolean, accountId: string | null | undefined, progressRef, defaultPrompt: string, setProgress, setElapsedMs, setStartedAtMs, onEnterResults: () => void) {
   useEffect(() => {
     if (!enabled || !accountId) return;
     let session = singleWakeSessions.get(accountId);
@@ -118,8 +158,10 @@ export function useSingleAccountWakeSession(params: {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, accountId]);
+}
 
-  const startSingleWake = useCallback(
+function useStartSingleWake(targetAccount: AccountInfo | null, setStartedAtMs, t: (key: any, vars?: any) => string) {
+  return useCallback(
     async (targets: AccountWakeTarget[], cfg: SingleAccountWakeConfig) => {
       if (!targetAccount) return;
       const id = targetAccount.id;
@@ -162,13 +204,13 @@ export function useSingleAccountWakeSession(params: {
           });
           if (isSuccess) {
             notify.success(t('accountsWakeSingleSuccessNotice'));
-            void useAccountStore.getState().refreshAccountQuota(id).catch(() => {});
+            void useAccountStore.getState().refreshAccountQuota(id).catch(() => { });
           } else if (res.status === 'RATE_LIMITED') {
             notify.warning(t('accountsWakeStatusRateLimited'));
           } else {
             notify.error(res.error_message || t('accountsWakeStatusFailed'));
           }
-          void useAccountStore.getState().fetchAccounts().catch(() => {});
+          void useAccountStore.getState().fetchAccounts().catch(() => { });
         }
       } catch (err: any) {
         if (!singleWakeSessions.get(id)?.progress.isRunning) return;
@@ -183,40 +225,6 @@ export function useSingleAccountWakeSession(params: {
         });
       }
     },
-    [targetAccount, t],
+    [targetAccount, t]
   );
-
-  const stopSingleWake = useCallback(async () => {
-    if (!targetAccount) return;
-    const id = targetAccount.id;
-    try {
-      await StudioApi.stopQuickWakeAccount(id);
-      updateSingleWakeProgress(id, {
-        ...progressRef.current,
-        isRunning: false,
-        finishedCount: 1,
-        failedCount: 1,
-        states: {
-          [id]: {
-            isSelected: true,
-            status: 'FAILED',
-            errorMessage: t('accountsWakeStatusStopped'),
-          },
-        },
-      });
-    } catch (err: any) {
-      notify.error(err?.message || t('accountsWakeStatusFailed'));
-    }
-  }, [targetAccount, t]);
-
-  return {
-    existingSession,
-    resumeRunning,
-    progress,
-    elapsedMs,
-    startedAtMs,
-    startSingleWake,
-    stopSingleWake,
-    initialStep: (resumeRunning ? 'EXECUTION_RESULTS' : 'CONFIGURE_MODELS') as AccountWakeStep,
-  };
 }

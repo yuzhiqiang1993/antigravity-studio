@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Search, TriangleAlert } from 'lucide-react';
 import { StudioSelect } from '../../../components/StudioMenu';
-import { useTranslation } from '../../../i18n';
+import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { formatQuotaPercent, maskEmail } from '../../../domain/quota/types';
 import {
@@ -76,39 +76,7 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
       className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none"
       aria-label={t('relayDialogCandidateSectionTitle')}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        <label
-          className="flex h-7 min-w-[180px] flex-1 items-center gap-1.5 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
-          style={{
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-          }}
-        >
-          <Search size={13} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
-          <input
-            value={searchQuery}
-            onChange={(event) => onSearchQueryChange(event.target.value)}
-            placeholder={t('relayDialogSearchPlaceholder')}
-            aria-label={t('relayDialogSearchPlaceholder')}
-            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
-            style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-          />
-        </label>
-        <FilterChip
-          label={t('relayDialogSelectAll')}
-          selected={visibleSelection.allSelected}
-          disabled={visibleSelection.selectableCount === 0}
-          title={t('relayDialogSelectionScopeHint')}
-          onClick={() => onSetVisibleCandidatesSelected(true)}
-        />
-        <FilterChip
-          label={t('relayDialogDeselectAll')}
-          selected={visibleSelection.noneSelected}
-          disabled={visibleSelection.selectableCount === 0}
-          title={t('relayDialogSelectionScopeHint')}
-          onClick={() => onSetVisibleCandidatesSelected(false)}
-        />
-      </div>
+      {renderCandidateSearch(searchQuery, onSearchQueryChange, t, visibleSelection, onSetVisibleCandidatesSelected)}
 
       {candidateTags.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
@@ -170,97 +138,7 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
         </div>
       )}
 
-      <div
-        className="min-h-0 flex-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_28%,transparent)] overflow-y-auto overscroll-contain rounded-xl border p-1 max-md:h-[320px] max-md:flex-none"
-        tabIndex={0}
-        role="group"
-        aria-label={t('relayDialogCandidateSectionTitle')}
-        style={{
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-          backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-        }}
-      >
-        {candidates.length === 0 ? (
-          <EmptyCandidate text={t('relayDialogCandidateEmptyList')} />
-        ) : filteredCandidates.length === 0 ? (
-          <EmptyCandidate
-            text={
-              selectedTag && searchQuery.trim() === ''
-                ? t('relayDialogEmptyTagCandidate')
-                : t('relayDialogCandidateEmptySearch')
-            }
-          />
-        ) : (
-          filteredCandidates.map((account) => {
-            const snapshot = quotas[account.id];
-            const invalidToken = isRelayTokenInvalid(account, snapshot);
-            const included = !invalidToken && !excludedIDs.has(account.id);
-            const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
-            const rank = relayCandidateRank(account, relayContext, primaryStandbyID);
-            const geminiPercent = relayAccountPercent(account, snapshot, 'gemini');
-            const claudePercent = relayAccountPercent(account, snapshot, 'claude');
-            return (
-              <div
-                key={account.id}
-                data-selected={included}
-                className={`flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] focus-within:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] motion-reduce:transition-none ${included ? '' : 'opacity-70'} ${invalidToken ? 'opacity-50' : ''}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={included}
-                  disabled={invalidToken}
-                  aria-label={
-                    isPrivacyMode
-                      ? maskEmail(account.profile?.email || '')
-                      : account.profile?.email || account.id
-                  }
-                  onChange={(event) => onSetCandidateSelected(account.id, event.target.checked)}
-                  className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed"
-                />
-                <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
-                      className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none tracking-wide"
-                      style={{
-                        backgroundColor: tierBadge.style.bg,
-                        color: tierBadge.style.text,
-                        borderColor: tierBadge.style.border,
-                      }}
-                    >
-                      {t(tierBadge.labelKey)}
-                    </span>
-                    <span
-                      className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
-                      title={
-                        isPrivacyMode
-                          ? maskEmail(account.profile?.email || '')
-                          : account.profile?.email || account.id
-                      }
-                    >
-                      {isPrivacyMode
-                        ? maskEmail(account.profile?.email || '')
-                        : account.profile?.email || account.id}
-                    </span>
-                    {account.custom_note && (
-                      <span
-                        title={account.custom_note}
-                        className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary,#334155)]"
-                      >
-                        {account.custom_note}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <QuotaPill label="Gemini" percent={geminiPercent} />
-                {hasClaudeAccounts && <QuotaPill label="Claude" percent={claudePercent} />}
-                <RankBadge rank={rank} />
-              </div>
-            );
-          })
-        )}
-      </div>
+      {renderPoolMembers(t, candidates, filteredCandidates, selectedTag, searchQuery, quotas, excludedIDs, isDark, relayContext, primaryStandbyID, isPrivacyMode, onSetCandidateSelected, hasClaudeAccounts)}
     </section>
   );
 };
@@ -349,3 +227,121 @@ export const RankBadge: React.FC<{ rank: ReturnType<typeof relayCandidateRank> }
     </span>
   );
 };
+
+function renderCandidateSearch(searchQuery: string, onSearchQueryChange: (query: string) => void, t: (key: I18nKey, params?: TranslationParams) => string, visibleSelection: { selectedCount: number; selectableCount: number; allSelected: boolean; noneSelected: boolean; }, onSetVisibleCandidatesSelected: (selected: boolean) => void) {
+  return <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+    <label
+      className="flex h-7 min-w-[180px] flex-1 items-center gap-1.5 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
+      style={{
+        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+      }}
+    >
+      <Search size={13} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
+      <input
+        value={searchQuery}
+        onChange={(event) => onSearchQueryChange(event.target.value)}
+        placeholder={t('relayDialogSearchPlaceholder')}
+        aria-label={t('relayDialogSearchPlaceholder')}
+        className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
+        style={{ color: 'var(--studio-text-primary, #0F172A)' }} />
+    </label>
+    <FilterChip
+      label={t('relayDialogSelectAll')}
+      selected={visibleSelection.allSelected}
+      disabled={visibleSelection.selectableCount === 0}
+      title={t('relayDialogSelectionScopeHint')}
+      onClick={() => onSetVisibleCandidatesSelected(true)} />
+    <FilterChip
+      label={t('relayDialogDeselectAll')}
+      selected={visibleSelection.noneSelected}
+      disabled={visibleSelection.selectableCount === 0}
+      title={t('relayDialogSelectionScopeHint')}
+      onClick={() => onSetVisibleCandidatesSelected(false)} />
+  </div>;
+}
+
+function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => string, candidates: AccountInfo[], filteredCandidates: AccountInfo[], selectedTag: string | null, searchQuery: string, quotas: Record<string, AccountQuotaSnapshot>, excludedIDs: Set<string>, isDark: boolean, relayContext: RelayCandidateContext, primaryStandbyID: string | null, isPrivacyMode: boolean, onSetCandidateSelected: (accountId: string, selected: boolean) => void, hasClaudeAccounts: boolean) {
+  return <div
+    className="min-h-0 flex-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_28%,transparent)] overflow-y-auto overscroll-contain rounded-xl border p-1 max-md:h-[320px] max-md:flex-none"
+    tabIndex={0}
+    role="group"
+    aria-label={t('relayDialogCandidateSectionTitle')}
+    style={{
+      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+      backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+    }}
+  >
+    {candidates.length === 0 ? (
+      <EmptyCandidate text={t('relayDialogCandidateEmptyList')} />
+    ) : filteredCandidates.length === 0 ? (
+      <EmptyCandidate
+        text={selectedTag && searchQuery.trim() === ''
+          ? t('relayDialogEmptyTagCandidate')
+          : t('relayDialogCandidateEmptySearch')} />
+    ) : (
+      filteredCandidates.map((account) => {
+        const snapshot = quotas[account.id];
+        const invalidToken = isRelayTokenInvalid(account, snapshot);
+        const included = !invalidToken && !excludedIDs.has(account.id);
+        const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+        const rank = relayCandidateRank(account, relayContext, primaryStandbyID);
+        const geminiPercent = relayAccountPercent(account, snapshot, 'gemini');
+        const claudePercent = relayAccountPercent(account, snapshot, 'claude');
+        return (
+          <div
+            key={account.id}
+            data-selected={included}
+            className={`flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] focus-within:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] motion-reduce:transition-none ${included ? '' : 'opacity-70'} ${invalidToken ? 'opacity-50' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={included}
+              disabled={invalidToken}
+              aria-label={isPrivacyMode
+                ? maskEmail(account.profile?.email || '')
+                : account.profile?.email || account.id}
+              onChange={(event) => onSetCandidateSelected(account.id, event.target.checked)}
+              className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed" />
+            <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
+                  className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none tracking-wide"
+                  style={{
+                    backgroundColor: tierBadge.style.bg,
+                    color: tierBadge.style.text,
+                    borderColor: tierBadge.style.border,
+                  }}
+                >
+                  {t(tierBadge.labelKey)}
+                </span>
+                <span
+                  className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
+                  title={isPrivacyMode
+                    ? maskEmail(account.profile?.email || '')
+                    : account.profile?.email || account.id}
+                >
+                  {isPrivacyMode
+                    ? maskEmail(account.profile?.email || '')
+                    : account.profile?.email || account.id}
+                </span>
+                {account.custom_note && (
+                  <span
+                    title={account.custom_note}
+                    className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary,#334155)]"
+                  >
+                    {account.custom_note}
+                  </span>
+                )}
+              </div>
+            </div>
+            <QuotaPill label="Gemini" percent={geminiPercent} />
+            {hasClaudeAccounts && <QuotaPill label="Claude" percent={claudePercent} />}
+            <RankBadge rank={rank} />
+          </div>
+        );
+      })
+    )}
+  </div>;
+}

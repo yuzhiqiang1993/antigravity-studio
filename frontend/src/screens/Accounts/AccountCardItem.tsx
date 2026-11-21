@@ -157,21 +157,7 @@ export const AccountCardItem = React.memo<AccountCardItemProps>(({
     modelTab,
   ]);
 
-  const cardActions = useMemo<AccountCardActions>(() => ({
-    onSetActive: () => handlers.onSetActive(acc),
-    onRefresh: () => handlers.onRefresh(acc.id),
-    onCopyToken: () => handlers.onCopyToken(acc),
-    onDelete: () => handlers.onDelete(acc),
-    onTogglePin: () => handlers.onTogglePin(acc.id),
-    onCopyEmail: () => handlers.onCopyEmail(acc),
-    onConfigureProxy: () => handlers.onConfigureProxy(acc),
-    onConfigureModelDispatch: () => handlers.onConfigureModelDispatch(acc),
-    onWake: () => handlers.onWake(acc.id),
-    onManageTags: () => handlers.onManageTags(acc),
-    onScreenClaude: () => handlers.onScreenClaude(acc.id),
-    onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
-    onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
-  }), [acc, handlers, isDebugMode, hasNavigateToSession]);
+  const cardActions = useAccountCardActions(handlers, acc, hasNavigateToSession, isDebugMode);
 
   const onOpenAnomaly = useMemo(
     () => () => handlers.onOpenAnomaly(acc),
@@ -194,3 +180,21 @@ export const AccountCardItem = React.memo<AccountCardItemProps>(({
   );
 });
 
+
+function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, hasNavigateToSession: boolean, isDebugMode: boolean) {
+  return useMemo<AccountCardActions>(() => ({
+    onSetActive: () => handlers.onSetActive(acc),
+    onRefresh: () => handlers.onRefresh(acc.id),
+    onCopyToken: () => handlers.onCopyToken(acc),
+    onDelete: () => handlers.onDelete(acc),
+    onTogglePin: () => handlers.onTogglePin(acc.id),
+    onCopyEmail: () => handlers.onCopyEmail(acc),
+    onConfigureProxy: () => handlers.onConfigureProxy(acc),
+    onConfigureModelDispatch: () => handlers.onConfigureModelDispatch(acc),
+    onWake: () => handlers.onWake(acc.id),
+    onManageTags: () => handlers.onManageTags(acc),
+    onScreenClaude: () => handlers.onScreenClaude(acc.id),
+    onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
+    onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
+  }), [acc, handlers, isDebugMode, hasNavigateToSession]);
+}

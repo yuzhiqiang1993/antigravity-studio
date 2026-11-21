@@ -1,0 +1,175 @@
+import refresh from 'react-useanimations/lib/refresh';
+import moreVertical from 'react-useanimations/lib/moreVertical';
+import {
+  Zap,
+  Copy,
+  FolderOpen, Trash2,
+  Tags, GitBranch,
+  Gift,
+  Globe
+} from 'lucide-react';
+import {
+  RefreshIcon, MoreVertIcon
+} from '../../components/icons/StudioIcons';
+import { StudioIconButton } from '../../components/StudioIconButton';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../components/StudioMenu';
+import { copyTextToClipboard } from '../../utils/clipboard';
+import type { AccountsTopBarProps, useToolbarState } from './AccountsTopBar';
+
+const ACCOUNT_PUBLIC_LINKS = [
+  {
+    url: 'https://me.developers.google.com/benefits',
+    labelKey: 'accountsClaimProBenefitsMenu',
+    copiedKey: 'accountsClaimProBenefitsCopied',
+    Icon: Gift,
+  },
+  {
+    url: 'https://policies.google.com/country-association-form',
+    labelKey: 'accountsChangeCountryAssociationMenu',
+    copiedKey: 'accountsChangeCountryAssociationCopied',
+    Icon: Globe,
+  },
+] as const;
+
+export function renderMoreTrigger(
+  { isWakeRunning, wakeFinishedCount, wakeTotalCount }: AccountsTopBarProps,
+  { setMoreMenuOpen, t, moreMenuOpen }: ReturnType<typeof useToolbarState>
+) {
+  return (
+    <StudioIconButton
+      variant="text"
+      size={36}
+      onClick={() => setMoreMenuOpen(true)}
+      tooltip={
+        isWakeRunning
+          ? t('accountsWakeStatusRunning', {
+            current: wakeFinishedCount,
+            total: wakeTotalCount,
+          })
+          : t('accountsMoreActionsTooltip')
+      }
+      animation={isWakeRunning ? refresh : moreVertical}
+      interaction={isWakeRunning ? undefined : 'hover-replay'}
+      playing={isWakeRunning}
+      strokeColor={
+        moreMenuOpen || isWakeRunning
+          ? 'var(--md-sys-color-primary, #0284C7)'
+          : 'var(--studio-icon-base, #334155)'
+      }
+      icon={
+        isWakeRunning ? (
+          <RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+        ) : (
+          <MoreVertIcon
+            size={18}
+            style={{
+              color: moreMenuOpen
+                ? 'var(--md-sys-color-primary, #0284C7)'
+                : 'var(--studio-icon-base, #334155)',
+            }}
+          />
+        )
+      }
+    />
+  );
+}
+
+export function renderMoreMenu(
+  { isWakeRunning, wakeFinishedCount, wakeTotalCount, onOpenWakeDialog, onCopyAllAccounts,
+    onExportAccountsToFile, onOpenModelDispatch, onManageTags, onCleanInvalidAccounts }: AccountsTopBarProps,
+  { moreMenuOpen, setMoreMenuOpen, t, validAccountCount }: ReturnType<typeof useToolbarState>
+) {
+  return (
+    <StudioDropdownMenu
+      open={moreMenuOpen}
+      onClose={() => setMoreMenuOpen(false)}
+      align="right"
+      minWidth={240}
+    >
+      <StudioDropdownMenuItem
+        text={t('accountsWakeTitle')}
+        leadingIcon={<Zap size={16} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+        trailingText={
+          isWakeRunning ? `${wakeFinishedCount}/${wakeTotalCount}` : null
+        }
+        onClick={() => {
+          setMoreMenuOpen(false);
+          onOpenWakeDialog();
+        }}
+      />
+
+      <StudioMenuDivider />
+      <StudioMenuSectionLabel text={t('accountsExportSectionHeader')} />
+
+      <StudioDropdownMenuItem
+        text={t('accountsExportCopyToClipboard')}
+        disabled={validAccountCount === 0}
+        trailingText={validAccountCount > 0 ? t('accountsExportCountBadge', { count: validAccountCount }) : null}
+        leadingIcon={<Copy size={16} />}
+        onClick={() => {
+          setMoreMenuOpen(false);
+          onCopyAllAccounts();
+        }}
+      />
+
+      <StudioDropdownMenuItem
+        text={t('accountsExportSaveJson')}
+        disabled={validAccountCount === 0}
+        leadingIcon={<FolderOpen size={16} />}
+        onClick={() => {
+          setMoreMenuOpen(false);
+          onExportAccountsToFile();
+        }}
+      />
+
+      <StudioMenuDivider />
+
+      {onOpenModelDispatch && (
+        <StudioDropdownMenuItem
+          text={t('accountsConfigureModelDispatch')}
+          leadingIcon={<GitBranch size={16} />}
+          onClick={() => {
+            setMoreMenuOpen(false);
+            onOpenModelDispatch();
+          }}
+        />
+      )}
+
+      <StudioDropdownMenuItem
+        text={t('accountsTagManage') || '管理标签库'}
+        leadingIcon={<Tags size={16} />}
+        onClick={() => {
+          setMoreMenuOpen(false);
+          onManageTags();
+        }}
+      />
+
+      {ACCOUNT_PUBLIC_LINKS.map(({ url, labelKey, copiedKey, Icon }) => (
+        <StudioDropdownMenuItem
+          key={url}
+          text={t(labelKey)}
+          leadingIcon={<Icon size={16} />}
+          onClick={() => {
+            setMoreMenuOpen(false);
+            void copyTextToClipboard(url, t(copiedKey));
+          }}
+        />
+      ))}
+
+      {onCleanInvalidAccounts && (
+        <>
+          <StudioMenuDivider />
+          <StudioDropdownMenuItem
+            text="清理失效与过期账号"
+            isDestructive
+            leadingIcon={<Trash2 size={16} />}
+            onClick={() => {
+              setMoreMenuOpen(false);
+              onCleanInvalidAccounts();
+            }}
+          />
+        </>
+      )}
+    </StudioDropdownMenu>
+  );
+}

@@ -1,13 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
-  CheckCircle2,
-  TriangleAlert,
-  CircleAlert,
-  Clock,
-  ChevronUp,
+  CheckCircle2, ChevronUp,
   ChevronDown,
-  Loader2,
-  MinusCircle,
+  Loader2
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
@@ -19,281 +14,7 @@ import {
   AccountWakeStatus,
   AccountWakeTierBadge,
 } from './AccountWakeComponents';
-
-/** 状态徽章 */
-const StatusBadge: React.FC<{
-  status: AccountWakeStatus;
-  itemState: AccountWakeItemState | undefined;
-  progress: AccountWakeProgress;
-  wakeGemini: boolean;
-  wakeArgon: boolean;
-  wakeClaude: boolean;
-}> = ({ status, itemState, progress, wakeGemini, wakeArgon, wakeClaude }) => {
-  const { t } = useTranslation();
-
-  if (status === 'PENDING') {
-    return (
-      <span
-        className="flex h-6 w-6 items-center justify-center"
-        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
-      >
-        <Clock size={16} />
-      </span>
-    );
-  }
-
-  if (status === 'RUNNING') {
-    return (
-      <span
-        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-semibold studio-badge-active"
-      >
-        <Loader2 size={12} className="animate-spin" />
-        {t('accountsWakeStatusRunning', {
-          current: progress.finishedCount + 1,
-          total: progress.totalCount,
-        })}
-      </span>
-    );
-  }
-
-  if (status === 'SUCCESS') {
-    const badges: string[] = [];
-    if (wakeGemini && itemState?.geminiSuccess === true) badges.push('Gemini');
-    if (wakeArgon && itemState?.argonSuccess === true) badges.push('Argon');
-    if (wakeClaude && itemState?.claudeSuccess === true) badges.push('Claude');
-
-    const text =
-      badges.length > 0
-        ? `${t('accountsWakeStatusSuccess')} · ${badges.join(' & ')} ●`
-        : t('accountsWakeStatusSuccess');
-    return (
-      <span
-        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-success"
-      >
-        <CheckCircle2 size={14} />
-        {text}
-      </span>
-    );
-  }
-
-  if (status === 'PARTIAL_SUCCESS') {
-    return (
-      <span
-        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-warning"
-      >
-        <CheckCircle2 size={14} />
-        {t('accountsWakeStatusPartial')}
-      </span>
-    );
-  }
-
-  if (status === 'RATE_LIMITED') {
-    return (
-      <span
-        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-warning"
-      >
-        <TriangleAlert size={14} />
-        {t('accountsWakeStatusRateLimited')}
-      </span>
-    );
-  }
-
-  return (
-    <span
-      className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-error"
-    >
-      <CircleAlert size={14} />
-      {t('accountsWakeStatusFailed')}
-    </span>
-  );
-};
-
-/** 可用性状态小徽章 */
-const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
-  family,
-  status,
-}) => {
-  const { t } = useTranslation();
-  const map: Record<string, { badgeClass: string; key: string }> = {
-    AVAILABLE: {
-      badgeClass: 'studio-badge-success',
-      key: 'accountsWakeSyncAvailable',
-    },
-    RESTRICTED: {
-      badgeClass: 'studio-badge-error',
-      key: 'accountsWakeSyncRestricted',
-    },
-    RATE_LIMITED: {
-      badgeClass: 'studio-badge-warning',
-      key: 'accountsWakeSyncRateLimited',
-    },
-  };
-  const entry = map[status];
-  if (!entry) return null;
-
-  return (
-    <span
-      className={`mt-0.5 inline-flex w-fit rounded border px-1.5 py-0.5 text-[10px] font-bold ${entry.badgeClass}`}
-    >
-      {t('accountsWakeSyncStatus', { family, status: t(entry.key as never) })}
-    </span>
-  );
-};
-
-/** 单模型族实时状态行（统一 M3 表面与文字层次，去除多色混杂） */
-const FamilyTargetRow: React.FC<{
-  label: string;
-  modelName?: string | null;
-  skipped?: boolean | null;
-  success?: boolean | null;
-  text: string;
-  assignedStatus?: string | null;
-  statusFamilyName?: string;
-  isAccountRunning: boolean;
-}> = ({
-  label,
-  modelName,
-  skipped,
-  success,
-  text,
-  assignedStatus,
-  statusFamilyName,
-  isAccountRunning,
-}) => {
-  const { t } = useTranslation();
-  const isFamilyRunning = isAccountRunning && !skipped && success == null;
-
-  return (
-    <div className="flex w-full items-start gap-3">
-      <span
-        className="w-[68px] shrink-0 pt-0.5 text-[12px] font-semibold"
-        style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-      >
-        {label}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {skipped ? (
-          <span
-            className="inline-flex w-fit items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-              color: 'var(--studio-text-muted, #4B5B70)',
-            }}
-          >
-            <MinusCircle size={11} />
-            {text || t('accountsWakeTargetSkippedBadge')}
-          </span>
-        ) : (
-          <>
-            {modelName != null && (
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-                    color: 'var(--studio-text-secondary, #334155)',
-                  }}
-                >
-                  {modelName}
-                </span>
-                {isFamilyRunning && (
-                  <Loader2
-                    size={12}
-                    className="animate-spin"
-                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                  />
-                )}
-                {success === true && (
-                  <CheckCircle2
-                    size={13}
-                    style={{ color: 'var(--studio-status-success, #047857)' }}
-                  />
-                )}
-                {success === false && (
-                  <CircleAlert
-                    size={13}
-                    style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                  />
-                )}
-              </div>
-            )}
-            <div className="flex items-center gap-1.5">
-              {modelName == null && isFamilyRunning && (
-                <Loader2
-                  size={12}
-                  className="shrink-0 animate-spin"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                />
-              )}
-              <span
-                className="break-words text-[12px] leading-snug"
-                style={{
-                  color:
-                    success === false
-                      ? 'var(--md-sys-color-error, #B91C1C)'
-                      : 'var(--studio-text-tertiary, #475569)',
-                }}
-              >
-                {text}
-              </span>
-            </div>
-            {assignedStatus != null && statusFamilyName && (
-              <AssignedStatusBadge family={statusFamilyName} status={assignedStatus} />
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
-/** 叶子秒表徽章：独立驱动 100ms 计时，避免触发整个唤醒弹窗重渲染。 */
-const WakeElapsedBadge: React.FC<{
-  isRunning: boolean;
-  startedAtMs?: number;
-  elapsedMs?: number;
-}> = ({ isRunning, startedAtMs, elapsedMs }) => {
-  const [liveElapsedMs, setLiveElapsedMs] = useState<number>(() =>
-    isRunning && startedAtMs && startedAtMs > 0
-      ? Math.max(0, Date.now() - startedAtMs)
-      : elapsedMs ?? 0
-  );
-
-  useEffect(() => {
-    if (!isRunning || !startedAtMs || startedAtMs <= 0) {
-      setLiveElapsedMs(elapsedMs ?? 0);
-      return;
-    }
-    setLiveElapsedMs(Math.max(0, Date.now() - startedAtMs));
-    const timer = window.setInterval(() => {
-      setLiveElapsedMs(Math.max(0, Date.now() - startedAtMs));
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [isRunning, startedAtMs, elapsedMs]);
-
-  if (liveElapsedMs <= 0) return null;
-
-  return (
-    <span
-      className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold"
-      style={{
-        backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
-        borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-        color: 'var(--studio-text-secondary, #475569)',
-      }}
-    >
-      {(liveElapsedMs / 1000).toFixed(1)}s
-    </span>
-  );
-};
+import { StatusBadge, FamilyTargetRow, WakeElapsedBadge } from './WakeResultPrimitives';
 
 export interface AccountWakeStepResultsViewProps {
   selectedAccounts: AccountInfo[];
@@ -312,22 +33,8 @@ export interface AccountWakeStepResultsViewProps {
   onToggleExpanded: (accountId: string) => void;
 }
 
-export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProps> = ({
-  selectedAccounts,
-  progress,
-  quotas,
-  isPrivacyMode,
-  isDark = false,
-  expandedAccountIds,
-  wakePrompt,
-  wakeGemini,
-  wakeArgon,
-  wakeClaude,
-  isSingleMode = false,
-  elapsedMs,
-  startedAtMs,
-  onToggleExpanded,
-}) => {
+export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProps) {
+  const { selectedAccounts, isSingleMode = false, progress, wakeGemini, wakeArgon, wakeClaude } = props;
   const { t } = useTranslation();
   const isRunning = progress.isRunning;
 
@@ -369,367 +76,410 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
       ? progress.finishedCount / progress.totalCount
       : 0;
   const now = Math.floor(Date.now() / 1000);
-
   return (
     <div className="flex h-full w-full flex-col gap-2.5">
       {/* 1. 实时进度总览面板（批量按账号数推进，单账号按并发模型族推进） */}
-      <div
-        className="flex w-full flex-col gap-2 rounded-xl border px-3.5 py-2.5"
-        style={{
-          backgroundColor: isRunning
-            ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 22%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
-          borderColor: isRunning
-            ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
-        }}
-      >
-        <div className="flex w-full items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            {isRunning ? (
-              <>
-                <Loader2
-                  size={16}
-                  className="shrink-0 animate-spin"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                />
-                <span
-                  className="truncate text-[12px] font-semibold"
-                  style={{ color: 'var(--studio-text-accent, #075985)' }}
-                >
-                  {t('accountsWakeStep3RunningHint')}
-                </span>
-              </>
-            ) : isSingleMode ? (
-              <StatusBadge
-                status={singleStatus}
-                itemState={singleState}
-                progress={progress}
-                wakeGemini={wakeGemini}
-                wakeArgon={wakeArgon}
-                wakeClaude={wakeClaude}
-              />
-            ) : (
-              <>
-                <CheckCircle2
-                  size={16}
-                  className="shrink-0"
-                  style={{ color: 'var(--studio-status-success, #047857)' }}
-                />
-                <span
-                  className="truncate text-[12px] font-semibold"
-                  style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                >
-                  {t('accountsWakeStep3FinishedSummary', {
-                    success: successCount,
-                    failed: failedCount,
-                    total: progress.totalCount,
-                  })}
-                </span>
-              </>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            {isSingleMode && (
-              <WakeElapsedBadge
-                isRunning={isRunning}
-                startedAtMs={startedAtMs}
-                elapsedMs={elapsedMs}
-              />
-            )}
-            <span
-              className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-                color: isRunning
-                  ? 'var(--studio-text-accent, #075985)'
-                  : 'var(--md-sys-color-on-surface, #0F172A)',
-              }}
-            >
-              {isSingleMode
-                ? `${singleTargetFinished} / ${singleTargetTotal}`
-                : `${progress.finishedCount} / ${progress.totalCount}`}
-            </span>
-          </div>
-        </div>
-
-        <div
-          className="h-1.5 w-full overflow-hidden rounded-full"
-          style={{ backgroundColor: 'var(--md-sys-color-surface-variant, #F1F5F9)' }}
-        >
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{
-              width: `${progressRatio * 100}%`,
-              backgroundColor: isRunning
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : isSingleMode && (singleStatus === 'FAILED' || singleStatus === 'RATE_LIMITED')
-                  ? 'var(--md-sys-color-error, #B91C1C)'
-                  : 'var(--studio-status-success, #047857)',
-            }}
-          />
-        </div>
-      </div>
+      {renderWakeProgress(props, { singleState, isRunning, successCount, failedCount, singleStatus, progressRatio, singleTargetTotal, singleTargetFinished, t })}
 
       {/* 2. 结果卡片流 */}
       <div
-        className={`flex w-full flex-1 flex-col gap-1.5 overflow-y-auto ${
-          isSingleMode ? '' : 'rounded-xl border p-2'
-        }`}
+        className={`flex w-full flex-1 flex-col gap-1.5 overflow-y-auto ${isSingleMode ? '' : 'rounded-xl border p-2'
+          }`}
         style={
           isSingleMode
             ? undefined
             : {
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-              }
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+            }
         }
       >
-        {selectedAccounts.map((account) => {
-          const itemState = progress.states[account.id];
-          const status: AccountWakeStatus = itemState?.status ?? 'PENDING';
-          const isExpanded = isSingleMode || expandedAccountIds.includes(account.id);
-          const displayEmail = isPrivacyMode
-            ? maskEmail(account.profile?.email || '')
-            : account.profile?.email || '';
-          const snapshot = quotas[account.id];
-          const customNote = account.custom_note?.trim() || '';
-
-          const cardStyle = (() => {
-            switch (status) {
-              case 'SUCCESS':
-                return {
-                  bg: 'color-mix(in srgb, var(--studio-status-success, #047857) 8%, transparent)',
-                  border: 'color-mix(in srgb, var(--studio-status-success, #047857) 35%, transparent)',
-                };
-              case 'PARTIAL_SUCCESS':
-                return {
-                  bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 8%, transparent)',
-                  border: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-                };
-              case 'RATE_LIMITED':
-                return {
-                  bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 10%, transparent)',
-                  border: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 45%, transparent)',
-                };
-              case 'FAILED':
-                return {
-                  bg: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 8%, transparent)',
-                  border: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
-                };
-              case 'RUNNING':
-                return {
-                  bg: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
-                  border: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)',
-                };
-              default:
-                return {
-                  bg: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 28%, transparent)',
-                  border: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-                };
-            }
-          })();
-
-          const geminiText =
-            itemState?.geminiResponse ||
-            itemState?.geminiMessage ||
-            (status === 'RUNNING'
-              ? t('accountsWakeDetailsCalling')
-              : status === 'PENDING'
-                ? t('accountsWakeDetailsPendingCall')
-                : t('accountsWakeDetailsNoResponse'));
-
-          const argonText =
-            itemState?.argonResponse ||
-            itemState?.argonMessage ||
-            (status === 'RUNNING'
-              ? t('accountsWakeDetailsCalling')
-              : status === 'PENDING'
-                ? t('accountsWakeDetailsPendingCall')
-                : t('accountsWakeDetailsNoResponse'));
-
-          const claudeText =
-            itemState?.claudeResponse ||
-            itemState?.claudeMessage ||
-            (status === 'RUNNING'
-              ? t('accountsWakeDetailsCalling')
-              : status === 'PENDING'
-                ? t('accountsWakeDetailsPendingCall')
-                : t('accountsWakeDetailsNoResponse'));
-
-          const detailsPanel = (
-            <div
-              className={`flex w-full flex-col gap-2.5 rounded-xl border p-3.5 ${
-                isSingleMode ? '' : 'mt-1'
-              }`}
-              style={{
-                backgroundColor: isSingleMode
-                  ? cardStyle.bg
-                  : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 90%, transparent)',
-                borderColor: isSingleMode
-                  ? cardStyle.border
-                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-              }}
-            >
-              {/* 提示词行 */}
-              <div className="flex w-full items-start gap-3 pb-1 border-b" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)' }}>
-                <span
-                  className="w-[68px] shrink-0 text-[12px] font-semibold"
-                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
-                >
-                  {t('accountsWakeDetailsRequest')}
-                </span>
-                <span
-                  className="min-w-0 flex-1 text-[12px]"
-                  style={{ color: 'var(--studio-text-tertiary, #475569)' }}
-                >
-                  {itemState?.prompt ?? wakePrompt}
-                </span>
-              </div>
-
-              {/* Gemini 结果行 */}
-              {wakeGemini && (
-                <FamilyTargetRow
-                  label="Gemini"
-                  modelName={itemState?.geminiModel}
-                  skipped={itemState?.geminiSkipped}
-                  success={itemState?.geminiSuccess}
-                  text={geminiText}
-                  assignedStatus={itemState?.geminiAssignedStatus}
-                  statusFamilyName="Gemini"
-                  isAccountRunning={status === 'RUNNING'}
-                />
-              )}
-
-              {/* Argon 结果行 */}
-              {wakeArgon && (
-                <FamilyTargetRow
-                  label="Argon"
-                  modelName={itemState?.argonModel}
-                  skipped={itemState?.argonSkipped}
-                  success={itemState?.argonSuccess}
-                  text={argonText}
-                  isAccountRunning={status === 'RUNNING'}
-                />
-              )}
-
-              {/* Claude 结果行 */}
-              {wakeClaude && (
-                <FamilyTargetRow
-                  label="Claude"
-                  modelName={itemState?.claudeModel}
-                  skipped={itemState?.claudeSkipped}
-                  success={itemState?.claudeSuccess}
-                  text={claudeText}
-                  assignedStatus={itemState?.claudeAssignedStatus}
-                  statusFamilyName="Claude"
-                  isAccountRunning={status === 'RUNNING'}
-                />
-              )}
-
-              {/* 错误汇总（仅批量或无分项信息时补充） */}
-              {!isSingleMode && itemState?.errorMessage && (
-                <div className="flex w-full items-start gap-2">
-                  <span
-                    className="w-[72px] shrink-0 text-[11px] font-bold"
-                    style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                  >
-                    {t('commonError')}:
-                  </span>
-                  <span
-                    className="min-w-0 flex-1 break-words text-[12px]"
-                    style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
-                  >
-                    {itemState.errorMessage}
-                  </span>
-                </div>
-              )}
-            </div>
-          );
-
-          if (isSingleMode) {
-            return <React.Fragment key={account.id}>{detailsPanel}</React.Fragment>;
-          }
-
-          return (
-            <div
-              key={account.id}
-              className="flex w-full flex-col gap-1.5 rounded-[10px] border px-3.5 py-2 transition-all"
-              style={{ backgroundColor: cardStyle.bg, borderColor: cardStyle.border }}
-            >
-              {/* 行 1：邮箱 + 备注 + 订阅档位徽章 + 状态徽章 + 展开箭头 */}
-              <div
-                role="button"
-                onClick={() => onToggleExpanded(account.id)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span
-                    className="truncate text-[14px] font-semibold"
-                    style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                  >
-                    {displayEmail}
-                  </span>
-                  {customNote && (
-                    <span
-                      className="truncate text-[12px] font-medium"
-                      style={{ color: 'var(--studio-text-secondary, #334155)' }}
-                    >
-                      ({customNote})
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <AccountWakeTierBadge account={account} snapshot={snapshot} isDark={isDark} />
-                  <StatusBadge
-                    status={status}
-                    itemState={itemState}
-                    progress={progress}
-                    wakeGemini={wakeGemini}
-                    wakeArgon={wakeArgon}
-                    wakeClaude={wakeClaude}
-                  />
-                  {isExpanded ? (
-                    <ChevronUp
-                      size={16}
-                      style={{
-                        color: 'var(--studio-text-accent, #075985)',
-                      }}
-                    />
-                  ) : (
-                    <ChevronDown
-                      size={16}
-                      style={{ color: 'var(--studio-icon-base, #334155)' }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* 行 2：配额状态药丸（与 Step 1 共用统一展示组件） */}
-              <div
-                role="button"
-                onClick={() => onToggleExpanded(account.id)}
-                className="flex cursor-pointer items-center gap-2 flex-wrap"
-              >
-                <AccountWakeQuotaPills
-                  account={account}
-                  snapshot={snapshot}
-                  now={now}
-                  showClaude={wakeClaude}
-                />
-              </div>
-
-              {/* 折叠审计面板 */}
-              {isExpanded && detailsPanel}
-            </div>
-          );
-        })}
+        {selectedAccounts.map((account) => <WakeResultCard key={account.id} {...props} account={account} now={now} />)}
       </div>
     </div>
   );
-};
+}
+
+function renderWakeProgress({ wakeGemini, wakeArgon, wakeClaude, isSingleMode, progress, elapsedMs, startedAtMs }: AccountWakeStepResultsViewProps,
+  { singleState, isRunning, successCount, failedCount, singleStatus, progressRatio, singleTargetTotal, singleTargetFinished, t }: {
+    singleState?: AccountWakeItemState; isRunning: boolean; successCount: number; failedCount: number; singleStatus: AccountWakeStatus; progressRatio: number;
+    singleTargetTotal: number; singleTargetFinished: number; t: ReturnType<typeof useTranslation>['t'];
+  }) {
+  return (
+    <div
+      className="flex w-full flex-col gap-2 rounded-xl border px-3.5 py-2.5"
+      style={{
+        backgroundColor: isRunning
+          ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 22%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
+        borderColor: isRunning
+          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+      }}
+    >
+      <div className="flex w-full items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {isRunning ? (
+            <>
+              <Loader2
+                size={16}
+                className="shrink-0 animate-spin"
+                style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+              />
+              <span
+                className="truncate text-[12px] font-semibold"
+                style={{ color: 'var(--studio-text-accent, #075985)' }}
+              >
+                {t('accountsWakeStep3RunningHint')}
+              </span>
+            </>
+          ) : isSingleMode ? (
+            <StatusBadge
+              status={singleStatus}
+              itemState={singleState}
+              progress={progress}
+              wakeGemini={wakeGemini}
+              wakeArgon={wakeArgon}
+              wakeClaude={wakeClaude}
+            />
+          ) : (
+            <>
+              <CheckCircle2
+                size={16}
+                className="shrink-0"
+                style={{ color: 'var(--studio-status-success, #047857)' }}
+              />
+              <span
+                className="truncate text-[12px] font-semibold"
+                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+              >
+                {t('accountsWakeStep3FinishedSummary', {
+                  success: successCount,
+                  failed: failedCount,
+                  total: progress.totalCount,
+                })}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isSingleMode && (
+            <WakeElapsedBadge
+              isRunning={isRunning}
+              startedAtMs={startedAtMs}
+              elapsedMs={elapsedMs}
+            />
+          )}
+          <span
+            className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+              color: isRunning
+                ? 'var(--studio-text-accent, #075985)'
+                : 'var(--md-sys-color-on-surface, #0F172A)',
+            }}
+          >
+            {isSingleMode
+              ? `${singleTargetFinished} / ${singleTargetTotal}`
+              : `${progress.finishedCount} / ${progress.totalCount}`}
+          </span>
+        </div>
+      </div>
+
+      <div
+        className="h-1.5 w-full overflow-hidden rounded-full"
+        style={{ backgroundColor: 'var(--md-sys-color-surface-variant, #F1F5F9)' }}
+      >
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{
+            width: `${progressRatio * 100}%`,
+            backgroundColor: isRunning
+              ? 'var(--md-sys-color-primary, #0284C7)'
+              : isSingleMode && (singleStatus === 'FAILED' || singleStatus === 'RATE_LIMITED')
+                ? 'var(--md-sys-color-error, #B91C1C)'
+                : 'var(--studio-status-success, #047857)',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+type WakeResultCardProps = AccountWakeStepResultsViewProps & { account: AccountInfo; now: number };
+
+function WakeResultCard(props: WakeResultCardProps) {
+  const { isSingleMode = false, account, onToggleExpanded, now, wakeClaude } = props;
+
+  const wakeCardStateState = useWakeCardState(props);
+  const { cardStyle, snapshot, isExpanded } = wakeCardStateState;
+
+  const detailsPanel = (
+    renderTargetDetails(props, wakeCardStateState)
+  );
+
+  if (isSingleMode) {
+    return <React.Fragment key={account.id}>{detailsPanel}</React.Fragment>;
+  }
+
+  return (
+    <div
+      key={account.id}
+      className="flex w-full flex-col gap-1.5 rounded-[10px] border px-3.5 py-2 transition-all"
+      style={{ backgroundColor: cardStyle.bg, borderColor: cardStyle.border }}
+    >
+      {/* 行 1：邮箱 + 备注 + 订阅档位徽章 + 状态徽章 + 展开箭头 */}
+      {renderResultCardHeader(props, wakeCardStateState)}
+
+      {/* 行 2：配额状态药丸（与 Step 1 共用统一展示组件） */}
+      <div
+        role="button"
+        onClick={() => onToggleExpanded(account.id)}
+        className="flex cursor-pointer items-center gap-2 flex-wrap"
+      >
+        <AccountWakeQuotaPills
+          account={account}
+          snapshot={snapshot}
+          now={now}
+          showClaude={wakeClaude}
+        />
+      </div>
+
+      {/* 折叠审计面板 */}
+      {isExpanded && detailsPanel}
+    </div>
+  );
+}
+
+function useWakeCardState(
+  { progress, account, isSingleMode = false, expandedAccountIds, isPrivacyMode, quotas }: WakeResultCardProps
+) {
+  const { t } = useTranslation();
+  const itemState = progress.states[account.id];
+  const status: AccountWakeStatus = itemState?.status ?? 'PENDING';
+  const isExpanded = isSingleMode || expandedAccountIds.includes(account.id);
+  const displayEmail = isPrivacyMode
+    ? maskEmail(account.profile?.email || '')
+    : account.profile?.email || '';
+  const snapshot = quotas[account.id];
+  const customNote = account.custom_note?.trim() || '';
+
+  const cardStyle = (() => {
+    switch (status) {
+      case 'SUCCESS':
+        return {
+          bg: 'color-mix(in srgb, var(--studio-status-success, #047857) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--studio-status-success, #047857) 35%, transparent)',
+        };
+      case 'PARTIAL_SUCCESS':
+        return {
+          bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+        };
+      case 'RATE_LIMITED':
+        return {
+          bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 10%, transparent)',
+          border: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 45%, transparent)',
+        };
+      case 'FAILED':
+        return {
+          bg: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
+        };
+      case 'RUNNING':
+        return {
+          bg: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)',
+        };
+      default:
+        return {
+          bg: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 28%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+        };
+    }
+  })();
+
+  const geminiText =
+    itemState?.geminiResponse ||
+    itemState?.geminiMessage ||
+    (status === 'RUNNING'
+      ? t('accountsWakeDetailsCalling')
+      : status === 'PENDING'
+        ? t('accountsWakeDetailsPendingCall')
+        : t('accountsWakeDetailsNoResponse'));
+
+  const argonText =
+    itemState?.argonResponse ||
+    itemState?.argonMessage ||
+    (status === 'RUNNING'
+      ? t('accountsWakeDetailsCalling')
+      : status === 'PENDING'
+        ? t('accountsWakeDetailsPendingCall')
+        : t('accountsWakeDetailsNoResponse'));
+
+  const claudeText =
+    itemState?.claudeResponse ||
+    itemState?.claudeMessage ||
+    (status === 'RUNNING'
+      ? t('accountsWakeDetailsCalling')
+      : status === 'PENDING'
+        ? t('accountsWakeDetailsPendingCall')
+        : t('accountsWakeDetailsNoResponse'));
+  return {
+    cardStyle, t, itemState, geminiText, status, argonText, claudeText, displayEmail, customNote,
+    snapshot, isExpanded
+  };
+}
+
+function renderTargetDetails(
+  { isSingleMode = false, wakePrompt, wakeGemini, wakeArgon, wakeClaude }: WakeResultCardProps,
+  { cardStyle, t, itemState, geminiText, status, argonText, claudeText }: ReturnType<typeof useWakeCardState>
+) {
+  return (
+    <div
+      className={`flex w-full flex-col gap-2.5 rounded-xl border p-3.5 ${isSingleMode ? '' : 'mt-1'
+        }`}
+      style={{
+        backgroundColor: isSingleMode
+          ? cardStyle.bg
+          : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 90%, transparent)',
+        borderColor: isSingleMode
+          ? cardStyle.border
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+      }}
+    >
+      {/* 提示词行 */}
+      <div className="flex w-full items-start gap-3 pb-1 border-b" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)' }}>
+        <span
+          className="w-[68px] shrink-0 text-[12px] font-semibold"
+          style={{ color: 'var(--studio-text-secondary, #334155)' }}
+        >
+          {t('accountsWakeDetailsRequest')}
+        </span>
+        <span
+          className="min-w-0 flex-1 text-[12px]"
+          style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+        >
+          {itemState?.prompt ?? wakePrompt}
+        </span>
+      </div>
+
+      {/* Gemini 结果行 */}
+      {wakeGemini && (
+        <FamilyTargetRow
+          label="Gemini"
+          modelName={itemState?.geminiModel}
+          skipped={itemState?.geminiSkipped}
+          success={itemState?.geminiSuccess}
+          text={geminiText}
+          assignedStatus={itemState?.geminiAssignedStatus}
+          statusFamilyName="Gemini"
+          isAccountRunning={status === 'RUNNING'}
+        />
+      )}
+
+      {/* Argon 结果行 */}
+      {wakeArgon && (
+        <FamilyTargetRow
+          label="Argon"
+          modelName={itemState?.argonModel}
+          skipped={itemState?.argonSkipped}
+          success={itemState?.argonSuccess}
+          text={argonText}
+          isAccountRunning={status === 'RUNNING'}
+        />
+      )}
+
+      {/* Claude 结果行 */}
+      {wakeClaude && (
+        <FamilyTargetRow
+          label="Claude"
+          modelName={itemState?.claudeModel}
+          skipped={itemState?.claudeSkipped}
+          success={itemState?.claudeSuccess}
+          text={claudeText}
+          assignedStatus={itemState?.claudeAssignedStatus}
+          statusFamilyName="Claude"
+          isAccountRunning={status === 'RUNNING'}
+        />
+      )}
+
+      {/* 错误汇总（仅批量或无分项信息时补充） */}
+      {!isSingleMode && itemState?.errorMessage && (
+        <div className="flex w-full items-start gap-2">
+          <span
+            className="w-[72px] shrink-0 text-[11px] font-bold"
+            style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+          >
+            {t('commonError')}:
+          </span>
+          <span
+            className="min-w-0 flex-1 break-words text-[12px]"
+            style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+          >
+            {itemState.errorMessage}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderResultCardHeader(
+  { onToggleExpanded, account, isDark = false, progress, wakeGemini, wakeArgon, wakeClaude }: WakeResultCardProps,
+  { displayEmail, customNote, snapshot, status, itemState, isExpanded }: ReturnType<typeof useWakeCardState>
+) {
+  return (
+    <div
+      role="button"
+      onClick={() => onToggleExpanded(account.id)}
+      className="flex w-full cursor-pointer items-center justify-between gap-2"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span
+          className="truncate text-[14px] font-semibold"
+          style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+        >
+          {displayEmail}
+        </span>
+        {customNote && (
+          <span
+            className="truncate text-[12px] font-medium"
+            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+          >
+            ({customNote})
+          </span>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <AccountWakeTierBadge account={account} snapshot={snapshot} isDark={isDark} />
+        <StatusBadge
+          status={status}
+          itemState={itemState}
+          progress={progress}
+          wakeGemini={wakeGemini}
+          wakeArgon={wakeArgon}
+          wakeClaude={wakeClaude}
+        />
+        {isExpanded ? (
+          <ChevronUp
+            size={16}
+            style={{
+              color: 'var(--studio-text-accent, #075985)',
+            }}
+          />
+        ) : (
+          <ChevronDown
+            size={16}
+            style={{ color: 'var(--studio-icon-base, #334155)' }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

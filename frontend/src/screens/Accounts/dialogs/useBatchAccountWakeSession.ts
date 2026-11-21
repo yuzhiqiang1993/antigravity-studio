@@ -39,60 +39,7 @@ export function useBatchAccountWakeSession(params: {
   const initialAccountsRef = useRef(accounts);
   progressRef.current = progress;
 
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const applyProgress = (next: AccountWakeProgress) => {
-      if (!active) return;
-      setProgress(next);
-      setSelectedIds(
-        new Set(
-          Object.entries(next.states)
-            .filter(([, state]) => state.isSelected)
-            .map(([accountID]) => accountID),
-        ),
-      );
-    };
-
-    const initialize = async () => {
-      try {
-        const current = await StudioApi.getAccountWakeProgress();
-        if (!active) return;
-        if (current && current.is_running) {
-          applyProgress(mapBackendWakeProgress(current));
-          onEnterResults();
-          return;
-        }
-        const prepared = await StudioApi.prepareAccountWake(
-          initialAccountsRef.current.map((account) => ({
-            account_id: account.id,
-            email: account.profile?.email || '',
-          })),
-        );
-        applyProgress(mapBackendWakeProgress(prepared));
-      } catch (err) {
-        console.error('Failed to prepare account wake:', err);
-      }
-    };
-    void initialize();
-
-    const unbind = StudioEvents.onAccountWakeProgress((next) => {
-      const mapped = mapBackendWakeProgress(next);
-      const wasRunning = progressRef.current.isRunning;
-      applyProgress(mapped);
-      if (wasRunning && !mapped.isRunning) {
-        notify[mapped.successCount > 0 && mapped.failedCount === 0 ? 'success' : 'warning'](
-          t('accountsWakeSuccessNotice', { count: mapped.successCount }),
-        );
-      }
-    });
-
-    return () => {
-      active = false;
-      unbind();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, t]);
+  useBatchWakeSubscription(enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, t);
 
   const setSelection = useCallback(
     (ids: string[], selected: boolean) => {
@@ -175,4 +122,61 @@ export function useBatchAccountWakeSession(params: {
     startBatchWake,
     stopBatchWake,
   };
+}
+
+function useBatchWakeSubscription(enabled: boolean, setProgress, setSelectedIds, onEnterResults: () => void, initialAccountsRef, progressRef, t: (key: any, vars?: any) => string) {
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const applyProgress = (next: AccountWakeProgress) => {
+      if (!active) return;
+      setProgress(next);
+      setSelectedIds(
+        new Set(
+          Object.entries(next.states)
+            .filter(([, state]) => state.isSelected)
+            .map(([accountID]) => accountID)
+        )
+      );
+    };
+
+    const initialize = async () => {
+      try {
+        const current = await StudioApi.getAccountWakeProgress();
+        if (!active) return;
+        if (current && current.is_running) {
+          applyProgress(mapBackendWakeProgress(current));
+          onEnterResults();
+          return;
+        }
+        const prepared = await StudioApi.prepareAccountWake(
+          initialAccountsRef.current.map((account) => ({
+            account_id: account.id,
+            email: account.profile?.email || '',
+          }))
+        );
+        applyProgress(mapBackendWakeProgress(prepared));
+      } catch (err) {
+        console.error('Failed to prepare account wake:', err);
+      }
+    };
+    void initialize();
+
+    const unbind = StudioEvents.onAccountWakeProgress((next) => {
+      const mapped = mapBackendWakeProgress(next);
+      const wasRunning = progressRef.current.isRunning;
+      applyProgress(mapped);
+      if (wasRunning && !mapped.isRunning) {
+        notify[mapped.successCount > 0 && mapped.failedCount === 0 ? 'success' : 'warning'](
+          t('accountsWakeSuccessNotice', { count: mapped.successCount })
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+      unbind();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, t]);
 }

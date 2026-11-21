@@ -11,10 +11,9 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { useTranslation } from '../../../i18n';
+import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
-import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
 import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
 import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
 import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';
@@ -25,94 +24,7 @@ import {
   type AccountWakeStep,
 } from './AccountWakeComponents';
 import { maskEmail } from '../../../domain/quota/types';
-
-export type WakeTranslator = ReturnType<typeof useTranslation>['t'];
-
-/** 统计各账号层级下的账号数量。 */
-export function computeWakeTierCounts(
-  accounts: AccountInfo[],
-  quotas: Record<string, AccountQuotaSnapshot>,
-): Record<TierGroup, number> {
-  const counts: Record<TierGroup, number> = {
-    ULTRA: 0,
-    PRO: 0,
-    FREE: 0,
-    UNAVAILABLE: 0,
-    UNKNOWN: 0,
-  };
-  for (const account of accounts) {
-    counts[resolveTierGroup(quotas[account.id], account.status)] += 1;
-  }
-  return counts;
-}
-
-/** 构造唤醒选择步的层级筛选选项。 */
-export function buildWakeTierFilterOptions(
-  t: WakeTranslator,
-  totalCount: number,
-  tierCounts: Record<TierGroup, number>,
-): TierFilterOption[] {
-  const options: TierFilterOption[] = [
-    { value: 'ALL', label: t('accountsTierFilterAll'), count: totalCount },
-  ];
-  const groups: Array<[TierGroup, string]> = [
-    ['ULTRA', t('accountsTierGroupUltra')],
-    ['PRO', t('accountsTierGroupPro')],
-    ['FREE', t('accountsTierGroupFree')],
-    ['UNAVAILABLE', t('accountsTierGroupUnavailable')],
-    ['UNKNOWN', t('accountsTierGroupUnknown')],
-  ];
-  for (const [group, label] of groups) {
-    if (tierCounts[group] > 0) {
-      options.push({ value: group, label, count: tierCounts[group] });
-    }
-  }
-  return options;
-}
-
-/** 收集可用标签及其账号计数。 */
-export function collectWakeTagStats(accounts: AccountInfo[]): {
-  allAvailableTags: string[];
-  tagCounts: Record<string, number>;
-} {
-  const counts: Record<string, number> = {};
-  const set = new Set<string>();
-  accounts.forEach((acc) => {
-    (acc.tags || []).forEach((tag) => {
-      const trimmed = tag.trim();
-      if (trimmed) {
-        set.add(trimmed);
-        counts[trimmed] = (counts[trimmed] || 0) + 1;
-      }
-    });
-  });
-  return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
-}
-
-/** 按层级、标签与关键字筛选可唤醒账号。 */
-export function filterWakeAccounts(
-  accounts: AccountInfo[],
-  quotas: Record<string, AccountQuotaSnapshot>,
-  tierFilter: TierFilterValue,
-  selectedTagFilter: string | null,
-  searchQuery: string,
-): AccountInfo[] {
-  const query = searchQuery.trim().toLowerCase();
-  return accounts.filter((acc) => {
-    const matchTier =
-      tierFilter === 'ALL' || resolveTierGroup(quotas[acc.id], acc.status) === tierFilter;
-    const matchTag =
-      selectedTagFilter == null || (acc.tags || []).includes(selectedTagFilter);
-    if (query === '') return matchTier && matchTag;
-    const email = (acc.profile?.email || '').toLowerCase();
-    const name = (acc.profile?.name || '').toLowerCase();
-    const note = (acc.custom_note || '').toLowerCase();
-    const tags = (acc.tags || []).join(' ').toLowerCase();
-    const matchSearch =
-      email.includes(query) || name.includes(query) || note.includes(query) || tags.includes(query);
-    return matchTier && matchTag && matchSearch;
-  });
-}
+export { type WakeTranslator, computeWakeTierCounts, buildWakeTierFilterOptions, collectWakeTagStats, filterWakeAccounts } from './wakeSelection';
 
 /** 解析步骤分段控件徽章文案。 */
 export function resolveWakeStepBadge(
@@ -489,50 +401,7 @@ export const AccountWakeDialogFooter: React.FC<AccountWakeDialogFooterProps> = (
       }}
     >
       {/* 左区 */}
-      <div className="flex min-w-0 items-center gap-2">
-        {!isSingleMode && currentStep === 'SELECT_ACCOUNTS' && (
-          <div
-            className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-              color: 'var(--studio-text-secondary, #334155)',
-            }}
-          >
-            <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary,#0F172A)]">
-              <Check size={14} className="text-[var(--studio-text-accent,#075985)]" />
-              {t('accountsWakeSelectedStats', { count: selectedCount })}
-            </span>
-            <span className="text-[var(--studio-text-muted)]">·</span>
-            <span className="text-[var(--studio-text-muted,#4B5B70)]">
-              {t('accountsWakeConcurrencyStats', { count: effectiveConcurrency })}
-            </span>
-          </div>
-        )}
-
-        {!isSingleMode && currentStep === 'CONFIGURE_MODELS' && (
-          <FooterButton
-            label={t('accountsWakePrevStep')}
-            icon={<ArrowLeft size={16} />}
-            variant="tonal"
-            onClick={() => onStepChange('SELECT_ACCOUNTS')}
-          />
-        )}
-
-        {!isSingleMode && currentStep === 'EXECUTION_RESULTS' && isRunning && (
-          <div className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold studio-badge-active">
-            <Loader2 size={14} className="animate-spin" />
-            <span>
-              {t('accountsWakeStatusRunning', {
-                current: Math.min(progress.finishedCount + 1, progress.totalCount),
-                total: progress.totalCount,
-              })}
-            </span>
-          </div>
-        )}
-      </div>
+      {renderWakeSelectionSummary(isSingleMode, currentStep, t, selectedCount, effectiveConcurrency, onStepChange, isRunning, progress)}
 
       {/* 右区 */}
       <div className="flex shrink-0 items-center gap-2">
@@ -598,3 +467,47 @@ export const AccountWakeDialogFooter: React.FC<AccountWakeDialogFooterProps> = (
     </div>
   );
 };
+
+function renderWakeSelectionSummary(isSingleMode: boolean, currentStep: string, t: (key: I18nKey, params?: TranslationParams) => string, selectedCount: number, effectiveConcurrency: number, onStepChange: (step: AccountWakeStep) => void, isRunning: boolean, progress: AccountWakeProgress) {
+  return <div className="flex min-w-0 items-center gap-2">
+    {!isSingleMode && currentStep === 'SELECT_ACCOUNTS' && (
+      <div
+        className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+          color: 'var(--studio-text-secondary, #334155)',
+        }}
+      >
+        <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary,#0F172A)]">
+          <Check size={14} className="text-[var(--studio-text-accent,#075985)]" />
+          {t('accountsWakeSelectedStats', { count: selectedCount })}
+        </span>
+        <span className="text-[var(--studio-text-muted)]">·</span>
+        <span className="text-[var(--studio-text-muted,#4B5B70)]">
+          {t('accountsWakeConcurrencyStats', { count: effectiveConcurrency })}
+        </span>
+      </div>
+    )}
+
+    {!isSingleMode && currentStep === 'CONFIGURE_MODELS' && (
+      <FooterButton
+        label={t('accountsWakePrevStep')}
+        icon={<ArrowLeft size={16} />}
+        variant="tonal"
+        onClick={() => onStepChange('SELECT_ACCOUNTS')} />
+    )}
+
+    {!isSingleMode && currentStep === 'EXECUTION_RESULTS' && isRunning && (
+      <div className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold studio-badge-active">
+        <Loader2 size={14} className="animate-spin" />
+        <span>
+          {t('accountsWakeStatusRunning', {
+            current: Math.min(progress.finishedCount + 1, progress.totalCount),
+            total: progress.totalCount,
+          })}
+        </span>
+      </div>
+    )}
+  </div>;
+}

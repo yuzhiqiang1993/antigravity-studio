@@ -20,7 +20,7 @@ import * as relayLogic from '../src/domain/quota/accountPoolRelayLogic.ts';
 import * as modelDispatchLogic from '../src/domain/quota/modelDispatchLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
-import { createLatestRequestGuard } from '../src/utils/latestRequestGuard.ts';
+import { loadAccountDialog, loadRelayDialog } from './account-dialog-harness.mjs';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 import { enUS } from '../src/i18n/en_US.ts';
 import { resolveTierGroup } from '../src/domain/quota/tierResolver.ts';
@@ -306,6 +306,7 @@ test('Claude cards do not gain the embedded Argon row', () => {
 
 const SCREEN_FILES = [
   'AccountsScreen.tsx',
+  'useAccountsScreenModel.ts',
   'hooks/useAccountsDialogState.ts',
   'hooks/useAccountSwitchAction.ts',
   'hooks/useAccountsRuntimeSync.ts',
@@ -750,7 +751,7 @@ function findAll(root, predicate) {
   const children = React.Children.toArray(root.props?.children).flatMap((child) => findAll(child, predicate));
   return predicate(root) ? [root, ...children] : children;
 }
-function dialogHarness() {
+function dialogRuntime() {
   const slots = [];
   let cursor = 0;
   const useState = (initial) => {
@@ -766,7 +767,7 @@ function dialogHarness() {
   const mockReact = {
     ...React,
     createElement: (type, props, ...children) => {
-      if (typeof type === 'function' && (type.name === 'RelayStrategySidebar' || type.name === 'RelayCandidatePoolSection')) {
+      if (typeof type === 'function' && !['FilterChip', 'QuotaPill', 'RankBadge', 'EmptyCandidate'].includes(type.name)) {
         return type({ ...props, children });
       }
       return React.createElement(type, props, ...children);
@@ -778,26 +779,20 @@ function dialogHarness() {
       if (!previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
     },
   };
-  const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect'].map((key) => [key, key]));
-  const { AccountPoolRelayConfigDialog: Dialog } = compile(
-    [
-      'dialogs/RelayStrategySidebar.tsx',
-      'dialogs/RelayCandidatePoolSection.tsx',
-      'dialogs/AccountPoolRelayConfigDialog.tsx',
-    ],
-    ['AccountPoolRelayConfigDialog'],
-    {
-      ...base, ...leaves, createLatestRequestGuard, React: mockReact, useState, useReducer,
-      useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(), useEffect: () => {},
-      StudioApi: {
-        getOfficialCatalog: async () => ({ models: [] }),
-        evaluateModelDispatch: async () => ({ series_options: [], availability: {} }),
-      },
-      StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
-      useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
-      ModelDispatchConfigSection: () => null,
-    },
-  );
+  const react = { ...mockReact, useState, useReducer,
+    useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn() };
+  function render(Dialog, props) {
+    cursor = 0;
+    const tree = Dialog(props);
+    effects.splice(0).forEach((effect) => effect());
+    return tree;
+  }
+  return { react, render };
+}
+
+function dialogHarness() {
+  const runtime = dialogRuntime();
+  const Dialog = loadRelayDialog(runtime.react, useTranslation);
   const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });
   const props = { open: true, configRevision: 7, previewGroup: 'gemini', onPreviewGroupChange: () => {},
     onRefreshConfig: async () => ({ config: props.config, revision: props.configRevision }),
@@ -806,14 +801,84 @@ function dialogHarness() {
     accounts: [account('argon'), account('hidden-selected', { claude_status: 'RESTRICTED' }), account('hidden-excluded', { claude_status: 'AVAILABLE' }), account('invalid', { has_usable_credential: false })],
     quotas: { argon: independent, invalid: independent, 'hidden-selected': { models: [enabledModels[1]] } }, topRelayAccounts: [], isPrivacyMode: false, isDark: false,
     onSave: async () => {}, onClose: () => {} };
-  const render = () => {
-    cursor = 0;
-    const tree = Dialog(props);
-    effects.splice(0).forEach((effect) => effect());
-    return tree;
-  };
-  return { props, render };
+  return { props, render: () => runtime.render(Dialog, props) };
 }
+test('account screen locks dashboard controls during writes or dialog edits and forwards guarded saves', async () => {
+  let open = false, saving = false;
+  const writes = [];
+  const { AccountsDialogsHost } = compile('dialogs/AccountsDialogsHost.tsx', ['AccountsDialogsHost'], { React, useTranslation });
+  const { AccountsScreen } = compile(['useAccountsScreenModel.ts', 'AccountsScreen.tsx'], ['AccountsScreen'], {
+    ...base, useEffect: () => {}, useRef: (current) => ({ current }), useMemo: (f) => f(),
+    useAccountStore: () => null, useModelStore: () => false, usePrivacyStore: () => false, useAccountViewStore: () => null,
+    useQuotaResetClock: () => 0, useAccountsDialogState: () => ({ showRelayConfigModal: open }),
+    useAccountSwitchAction: () => ({}), useAccountActions: () => ({}),
+    useAccountsRuntimeSync: () => ({ resolvedHostEmails: {} }), useAccountsListPipeline: () => ({ visibleAccounts: [] }),
+    useRelayConfigActions: () => ({ relaySaving: saving, configRevision: 17, saveRelayConfig: async (...args) => writes.push(args) }),
+    dragRegionStyle: {}, noDragStyle: {}, TierFilterChips: 'tiers', AccountsTopBar: 'toolbar',
+    AccountPoolDashboard: 'pool', AccountsDialogsHost,
+  });
+  for ([saving, open] of [[false, false], [true, false], [false, true]]) {
+    const screen = AccountsScreen({ accounts: [], quotas: {} });
+    const toolbar = findAll(screen, (node) => node.type === 'toolbar')[0];
+    const fieldset = toolbar.props.poolRelayContent;
+    assert.equal(fieldset.type, 'fieldset');
+    assert.equal(fieldset.props.children.type, 'pool');
+    assert.equal(fieldset.props.disabled, saving || open);
+    if (open) {
+      const host = findAll(screen, (node) => node.type === AccountsDialogsHost)[0];
+      const [relay] = findAll(AccountsDialogsHost(host.props), (node) => node.props?.open && node.props?.configRevision === 17);
+      await relay.props.onSave({ enabled: false }, relay.props.configRevision);
+      assert.deepEqual(writes, [[{ enabled: false }, 17]]);
+    }
+  }
+});
+
+test('Claude screening preserves the last model, follows live progress and applies results before closing', async () => {
+  const runtime = dialogRuntime();
+  const calls = [];
+  let publish, completeApply;
+  const idle = { total_count: 2, finished_count: 0, success_count: 0, failed_count: 0, is_running: false,
+    states: { a: { is_selected: true }, b: { is_selected: false } } };
+  const api = {
+    getAvailableClaudeModels: async () => ['m1', 'm2'].map((id) => ({ id, display_name: id })),
+    getClaudeScreeningProgress: async () => idle,
+    prepareClaudeScreening: () => assert.fail('existing progress must not be replaced'),
+    startClaudeScreening: async (...args) => calls.push(['start', ...args]),
+    applyClaudeScreeningResults: () => new Promise((resolve) => { completeApply = resolve; }),
+  };
+  const { ClaudeScreeningDialog } = loadAccountDialog('ClaudeScreeningDialog', {
+    react: runtime.react, i18n: { useTranslation: () => ({ t: (key) => key }) }, bindings: { StudioApi: api },
+    events: { StudioEvents: { onClaudeScreeningProgress: (cb) => { publish = cb; return () => {}; } } },
+    useNotificationStore: { notify: { success: () => calls.push('success') } },
+    StudioDialogScaffold: { StudioDialogScaffold: 'dialog' }, StudioButton: { StudioButton: 'button' },
+    StatusBadge: { StatusBadge: 'badge' },
+  });
+  const props = { accounts: [{ id: 'a' }, { id: 'b' }], initialSelectedAccountId: 'b',
+    onApplied: () => calls.push('applied'), onDismiss: () => calls.push('dismiss') };
+  const render = () => runtime.render(ClaudeScreeningDialog, props);
+  const text = (node) => React.isValidElement(node) ? React.Children.toArray(node.props.children).map(text).join('') : String(node);
+  const button = (tree, label) => findAll(tree, (node) => node.type === 'button' && text(node) === label)[0];
+  render();
+  await new Promise((resolve) => setImmediate(resolve));
+  button(render(), 'm1').props.onClick();
+  button(render(), 'm2').props.onClick(); // must leave m2 selected
+  button(render(), '2 轮').props.onClick();
+  button(render(), '4').props.onClick();
+  await button(render(), 'claudeScreeningStart').props.onClick();
+  assert.deepEqual(calls, [['start', ['m2'], 2, 4]]);
+  publish({ ...idle, is_running: true });
+  assert.equal(button(render(), 'm2').props.disabled, true);
+  assert.ok(button(render(), 'claudeScreeningStop'));
+  publish({ ...idle, finished_count: 2 });
+  const apply = button(render(), 'claudeScreeningApplyAndClose').props.onClick();
+  assert.equal(render().props.disableEscapeKey, true);
+  assert.equal(render().props.disableBackdropClose, true);
+  assert.equal(calls.length, 1);
+  completeApply(2);
+  await apply;
+  assert.deepEqual(calls.slice(1), ['success', 'applied', 'dismiss']);
+});
+
 const checks = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.type === 'checkbox');
 const searchInput = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.placeholder)[0];
 const capabilitySelect = (tree) => findAll(tree, (node) => node.type === 'StudioSelect' && node.props.options?.some((option) => option.value === 'argon'))[0];
@@ -1098,7 +1163,7 @@ test('quick relay saves use the revision of their rendered draft, not the latest
 
 test('quota popup shows independent Argon weekly separately, shared source and average semantics', () => {
   dictionary = enUS;
-  const { PoolQuotaRunway: Runway } = compile('AccountPoolDashboard.tsx', ['PoolQuotaRunway'], base);
+  const { PoolQuotaRunway: Runway } = compile(['PoolQuotaRunway.tsx', 'AccountPoolDashboard.tsx'], ['PoolQuotaRunway'], base);
   const accounts = ['independent', 'shared'].map((id) => ({ id }));
   const summaries = accountTypes.calculatePoolQuotaSummaries(accounts, {
     independent, shared: { ...independent, groups: independent.groups.slice(1) },
@@ -1122,7 +1187,7 @@ test('quota popup shows independent Argon weekly separately, shared source and a
 
 test('compact Argon weekly is shown only with independent data; zero remains visible', () => {
   dictionary = enUS;
-  const { PoolQuotaAction: Action } = compile('AccountPoolDashboard.tsx', ['PoolQuotaAction'], {
+  const { PoolQuotaAction: Action } = compile(['PoolQuotaRunway.tsx', 'AccountPoolDashboard.tsx'], ['PoolQuotaAction'], {
     ...base, StudioTooltip: pass, StudioCircularGauge: () => null, ChevronDownIcon: icons.ChevronDown,
   });
   for (const percentage of [0, 75, null]) {
@@ -1141,7 +1206,7 @@ test('compact Argon weekly is shown only with independent data; zero remains vis
 
 test('Gemini dashboard excludes independent Argon quota and retains global controls', () => {
   dictionary = enUS;
-  const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
+  const { AccountPoolDashboard: Dashboard } = compile(['PoolQuotaRunway.tsx', 'AccountPoolDashboard.tsx'], ['AccountPoolDashboard'], {
     ...base, relayStrategyLabel: strategies.accountPoolStrategyLabel, StudioTooltip: pass,
     StudioSwitch: () => null, StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
     StudioCircularGauge: () => null, SettingsIcon: icons.Settings, ChevronDownIcon: icons.ChevronDown,
@@ -1222,7 +1287,7 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
 
   // 3. AccountPoolDashboard 在无 Claude 账号时回退展示单标题与漏斗图标，调度开关收敛到策略下拉菜单顶部
   let toggledTo = null;
-  const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
+  const { AccountPoolDashboard: Dashboard } = compile(['PoolQuotaRunway.tsx', 'AccountPoolDashboard.tsx'], ['AccountPoolDashboard'], {
     ...base,
     relayStrategyLabel: strategies.accountPoolStrategyLabel,
     StudioTooltip: pass,
@@ -1395,7 +1460,7 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
     AccountTagSearchField: ({ placeholder, showTagFilter }) => React.createElement('div', { 'data-testid': 'wake-search', 'data-has-tag-menu': showTagFilter, 'data-placeholder': placeholder }),
   });
 
-  const { AccountWakeStepResultsView } = compile('dialogs/AccountWakeStepResultsView.tsx', ['AccountWakeStepResultsView'], {
+  const { AccountWakeStepResultsView } = compile(['dialogs/WakeResultPrimitives.tsx', 'dialogs/AccountWakeStepResultsView.tsx'], ['AccountWakeStepResultsView'], {
     ...base,
     ...wakeIcons,
     ...wakeComponents,
@@ -1497,7 +1562,7 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
   let stateIndex = 0;
   const setMoreMenuCalls = [];
 
-  const { AccountsTopBar } = compile('AccountsTopBar.tsx', ['AccountsTopBar'], {
+  const { AccountsTopBar } = compile(['AccountMoreMenu.tsx', 'AccountsTopBar.tsx'], ['AccountsTopBar'], {
     ...base,
     ...topBarAnimations,
     ...topBarIcons,
@@ -1629,7 +1694,7 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
 
 test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bulk select to available, keeps removable unavailable chips, and shows empty state', () => {
   dictionary = zhCN;
-  const compileSection = (reactHooks) => compile('dialogs/ModelDispatchConfigSection.tsx', ['ModelDispatchConfigSection'], {
+  const compileSection = (reactHooks) => compile(['dialogs/useDispatchEditor.ts', 'dialogs/ModelDispatchConfigSection.tsx'], ['ModelDispatchConfigSection'], {
     ...base,
     ChevronDown: icons.ChevronDown,
     ChevronUp: icons.ChevronUp,
@@ -1880,7 +1945,7 @@ test('account cards list all short capability badges directly without +N overflo
 
 test('ModelDispatchConfigSection orders available accounts by tier rank and screen sort lock freezes visible order', () => {
   dictionary = zhCN;
-  const { ModelDispatchConfigSection: Section } = compile('dialogs/ModelDispatchConfigSection.tsx', ['ModelDispatchConfigSection'], {
+  const { ModelDispatchConfigSection: Section } = compile(['dialogs/useDispatchEditor.ts', 'dialogs/ModelDispatchConfigSection.tsx'], ['ModelDispatchConfigSection'], {
     ...base,
     ChevronDown: icons.ChevronDown,
     ChevronUp: icons.ChevronUp,
@@ -2019,4 +2084,29 @@ test('in-flight active session toggles do not recompute or reorder displayAccoun
   assert.strictEqual(servingOrder, idleOrder);
   assert.strictEqual(releasedOrder, idleOrder);
   assert.deepEqual(idleOrder.map((acc) => acc.id), ['a-first', 'b-second', 'z-tail']);
+});
+
+test('quota refresh intervals keep independent drafts when hidden and save only after confirmation', async () => {
+  const runtime = dialogRuntime();
+  const { QuotaRefreshConfigDialog } = loadAccountDialog('QuotaRefreshConfigDialog', {
+    react: runtime.react, i18n: { useTranslation }, useNotificationStore: { notify: {} },
+    StudioSwitch: { StudioSwitch: 'switch' }, StudioButton: { StudioButton: 'button' },
+    StudioDialogScaffold: { StudioDialogScaffold: 'dialog' },
+  });
+  const saves = [];
+  const props = { open: true, enabled: true, activeIntervalSeconds: 60, backgroundIntervalSeconds: 1800,
+    onSave: async (config) => saves.push(config), onClose() {} };
+  const render = () => runtime.render(QuotaRefreshConfigDialog, props);
+  const choices = (tree, label) => findAll(tree, (node) => node.type === 'button' &&
+    React.Children.toArray(node.props.children).some((span) => span.props?.children === label));
+  const toggle = (tree, enabled) => findAll(tree, (node) => node.type === 'switch')[0].props.onChange(enabled);
+  choices(render(), '5 分钟')[0].props.onClick();
+  choices(render(), '15 分钟')[1].props.onClick();
+  toggle(render(), false);
+  assert.equal(choices(render(), '5 分钟').length, 0);
+  toggle(render(), true);
+  const tree = render();
+  assert.deepEqual(saves, []);
+  await findAll(tree.props.actions, (node) => node.type === 'button' && 'loading' in node.props)[0].props.onClick();
+  assert.deepEqual(saves, [{ enabled: true, activeIntervalSeconds: 300, backgroundIntervalSeconds: 900 }]);
 });

@@ -44,24 +44,7 @@ export const AccountCardMenu: React.FC<{
               actions.onSetActive();
             }}
           />
-          <StudioDropdownMenuItem
-            text={isRefreshing ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip')}
-            animation={isRefreshing ? undefined : refresh}
-            leadingIcon={
-              <RefreshIcon
-                size={16}
-                className={isRefreshing ? 'animate-spin' : undefined}
-                style={{
-                  color: isRefreshing ? 'var(--md-sys-color-primary, #0284C7)' : undefined,
-                }}
-              />
-            }
-            disabled={isRefreshing}
-            onClick={() => {
-              onClose();
-              actions.onRefresh();
-            }}
-          />
+          {renderRefreshMenuItem(isRefreshing, t, onClose, actions)}
           <StudioMenuDivider />
         </>
       )}
@@ -145,3 +128,20 @@ export const AccountCardMenu: React.FC<{
     </StudioDropdownMenu>
   );
 };
+
+function renderRefreshMenuItem(isRefreshing: boolean, t: any, onClose: () => void, actions: AccountCardActions) {
+  return <StudioDropdownMenuItem
+    text={isRefreshing ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip')}
+    animation={isRefreshing ? undefined : refresh}
+    leadingIcon={<RefreshIcon
+      size={16}
+      className={isRefreshing ? 'animate-spin' : undefined}
+      style={{
+        color: isRefreshing ? 'var(--md-sys-color-primary, #0284C7)' : undefined,
+      }} />}
+    disabled={isRefreshing}
+    onClick={() => {
+      onClose();
+      actions.onRefresh();
+    }} />;
+}
