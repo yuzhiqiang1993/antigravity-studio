@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	cloudCodeDefaultBaseURL       = network.DefaultCloudCodeBaseURL
 	cloudCodeStreamGenerateSuffix = "/v1internal:streamGenerateContent?alt=sse"
 	promptOptimizeMaxOutputTokens = 4096
 )
@@ -21,7 +20,7 @@ const (
 func resolveOptimizeEndpoint(rawEndpoint string) (endpoint string, baseURL string) {
 	endpoint = strings.TrimSpace(rawEndpoint)
 	if endpoint == "" {
-		endpoint = cloudCodeDefaultBaseURL + cloudCodeStreamGenerateSuffix
+		endpoint = network.EffectiveCloudCodeBaseURL() + cloudCodeStreamGenerateSuffix
 	}
 	return endpoint, resolveCloudCodeBaseURL(endpoint)
 }
@@ -29,7 +28,7 @@ func resolveOptimizeEndpoint(rawEndpoint string) (endpoint string, baseURL strin
 func resolveCloudCodeBaseURL(endpoint string) string {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return cloudCodeDefaultBaseURL
+		return network.EffectiveCloudCodeBaseURL()
 	}
 	return u.Scheme + "://" + u.Host
 }
@@ -128,5 +127,5 @@ func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]b
 }
 
 func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string) ([]byte, error) {
-	return postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, token, bodyBytes, sse, lang, "提示词优化", "Prompt optimization", nil)
+	return postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, token, bodyBytes, sse, lang, "提示词优化", "Prompt optimization", "", nil)
 }

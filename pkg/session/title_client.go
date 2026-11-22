@@ -396,6 +396,16 @@ func extractResponseText(body string) string {
 	return body
 }
 
+func appendGeminiSegment(sb *strings.Builder, seg string) {
+	if seg == "" {
+		return
+	}
+	if sb.Len() >= 8 && strings.HasPrefix(seg, sb.String()) {
+		sb.Reset()
+	}
+	sb.WriteString(seg)
+}
+
 // extractGeminiResponseText 按 SSE data: 行、JSON 数组或单个 JSON 响应体聚合候选文本。
 func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (string, bool) {
 	if strings.Contains(trimmed, "data:") {
@@ -410,7 +420,7 @@ func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (s
 			if chunk == "" || chunk == "[DONE]" {
 				continue
 			}
-			sb.WriteString(collectGeminiChunkText(chunk, allowReason))
+			appendGeminiSegment(&sb, collectGeminiChunkText(chunk, allowReason))
 		}
 		if sb.Len() > 0 {
 			return sb.String(), true
@@ -422,7 +432,7 @@ func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (s
 		if json.Unmarshal([]byte(trimmed), &chunks) == nil {
 			var sb strings.Builder
 			for _, chunk := range chunks {
-				sb.WriteString(collectGeminiChunkText(string(chunk), allowReason))
+				appendGeminiSegment(&sb, collectGeminiChunkText(string(chunk), allowReason))
 			}
 			if sb.Len() > 0 {
 				return sb.String(), true
