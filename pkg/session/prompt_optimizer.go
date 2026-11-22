@@ -110,8 +110,8 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	}
 	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
 		return nil, errors.New(optimizeText(req.Language,
-			"待优化的提示词过长（上限 16000 字符 / 32KB），请精简后重试",
-			"Prompt is too long to optimize (limit: 16,000 chars / 32KB); shorten it and retry"))
+			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
+			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
 	}
 
 	modelID := strings.TrimSpace(req.ModelID)

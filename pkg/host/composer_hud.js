@@ -787,7 +787,7 @@
       optDone: "提示词已增强",
       optFailed: "提示词增强失败",
       optTimeout: "提示词优化超时（60 秒），请检查 Studio 连接或稍后重试",
-      optInputTooLong: "提示词过长（上限 16000 字符 / 32KB），请精简后重试",
+      optInputTooLong: "提示词过长（上限 24000 字符 / 32KB），请精简后重试",
       errHudUnmounted: "HUD 已卸载",
       errBridgeNotReady: "Studio Bridge 未就绪",
       errBridgeTimeout: "请求 Studio 后端超时",
@@ -938,7 +938,7 @@
       optDone: "Prompt polished",
       optFailed: "Prompt polish failed",
       optTimeout: "Prompt polish timed out (60s); check Studio connection and retry",
-      optInputTooLong: "Prompt is too long (limit: 16,000 chars / 32KB); shorten it and retry",
+      optInputTooLong: "Prompt is too long (limit: 24,000 chars / 32KB); shorten it and retry",
       errHudUnmounted: "HUD unmounted",
       errBridgeNotReady: "Studio Bridge not ready",
       errBridgeTimeout: "Studio backend request timed out",
@@ -5576,7 +5576,7 @@
     return finishSuccess(Boolean(writeResult));
   }
 
-  var OPT_MAX_CHARS = 16000;
+  var OPT_MAX_CHARS = 24000;
   var OPT_MAX_BYTES = 32768;
 
   function utf8ByteLength(text) {

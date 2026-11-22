@@ -3097,12 +3097,12 @@ test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and 
   assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
   assert.match(toast.textContent, /已足够清晰/);
 
-  // 2. 超长文本（>16000 字符）在前端直接拦截，不发后端请求
-  env.input.textContent = 'a'.repeat(16001);
+  // 2. 超长文本（>24000 字符）在前端直接拦截，不发后端请求
+  env.input.textContent = 'a'.repeat(24001);
   env.document.dispatchEvent({ type: 'input', target: env.input });
   optBtn.click();
   assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
-  assert.match(toast.textContent, /16000/);
+  assert.match(toast.textContent, /24000/);
 
   // 3. 仅有单个 Skill 芯片而无自然语言描述时同样直接短路
   const FakeEl = env.input.constructor;

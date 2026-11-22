@@ -300,7 +300,7 @@
     return finishSuccess(Boolean(writeResult));
   }
 
-  var OPT_MAX_CHARS = 16000;
+  var OPT_MAX_CHARS = 24000;
   var OPT_MAX_BYTES = 32768;
 
   function utf8ByteLength(text) {
