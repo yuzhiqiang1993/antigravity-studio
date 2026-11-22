@@ -38,10 +38,78 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 }
 
 func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
-	if strings.TrimSpace(refreshToken) == "" {
+	trimmed := strings.TrimSpace(refreshToken)
+	if trimmed == "" {
 		return "", 0, fmt.Errorf("refresh_token 为空，无法续期")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
+	if m == nil {
+		m = GetDefaultOAuthManager()
+	}
 
+	key := refreshFlightKey{token: trimmed}
+	if client != nil && client.Transport != nil {
+		if tr, ok := client.Transport.(*http.Transport); ok {
+			key.stdTransport = tr
+		} else {
+			key.fallbackClient = client
+		}
+	}
+
+	m.mu.Lock()
+	if m.inFlightRefreshes == nil {
+		m.inFlightRefreshes = make(map[refreshFlightKey]*tokenRefreshCall)
+	}
+	call, joined := m.inFlightRefreshes[key]
+	if joined && !call.finished {
+		call.waiters++
+		m.mu.Unlock()
+	} else {
+		sharedCtx, cancel := context.WithCancel(context.Background())
+		call = &tokenRefreshCall{
+			done:    make(chan struct{}),
+			cancel:  cancel,
+			waiters: 1,
+		}
+		m.inFlightRefreshes[key] = call
+		m.mu.Unlock()
+
+		go func() {
+			tok, exp, err := m.doRefreshAccessToken(sharedCtx, trimmed, client)
+			m.mu.Lock()
+			call.accessToken, call.expiresAt, call.err = tok, exp, err
+			call.finished = true
+			delete(m.inFlightRefreshes, key)
+			m.mu.Unlock()
+			cancel()
+			close(call.done)
+		}()
+	}
+
+	select {
+	case <-call.done:
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", 0, ctxErr
+		}
+		return call.accessToken, call.expiresAt, call.err
+	case <-ctx.Done():
+		m.mu.Lock()
+		call.waiters--
+		shouldCancel := call.waiters <= 0 && !call.finished
+		m.mu.Unlock()
+		if shouldCancel {
+			call.cancel()
+		}
+		return "", 0, ctx.Err()
+	}
+}
+
+func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
 	form := url.Values{}
 	form.Set("client_id", GoogleClientID)
 	form.Set("client_secret", GoogleClientSecret)

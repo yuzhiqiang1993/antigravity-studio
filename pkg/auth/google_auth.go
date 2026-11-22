@@ -37,15 +37,32 @@ var GoogleOAuthScopes = []string{
 	"https://www.googleapis.com/auth/experimentsandconfigs",
 }
 
+type refreshFlightKey struct {
+	token          string
+	stdTransport   *http.Transport
+	fallbackClient *http.Client
+}
+
+type tokenRefreshCall struct {
+	done        chan struct{}
+	accessToken string
+	expiresAt   int64
+	err         error
+	cancel      context.CancelFunc
+	waiters     int
+	finished    bool
+}
+
 // OAuthFlowManager 管理前台触发的 Google OAuth 流程
 type OAuthFlowManager struct {
-	mu               sync.Mutex
-	activeFlow       *activeOAuthFlow
-	lastFinishedFlow *activeOAuthFlow
-	clientRegistry   *network.Registry
-	openURL          func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
-	tokenURL         string                              // 空时使用 GoogleTokenURL
-	userInfoURL      string                              // 空时使用 GoogleUserInfoURL
+	mu                sync.Mutex
+	activeFlow        *activeOAuthFlow
+	lastFinishedFlow  *activeOAuthFlow
+	inFlightRefreshes map[refreshFlightKey]*tokenRefreshCall
+	clientRegistry    *network.Registry
+	openURL           func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
+	tokenURL          string                              // 空时使用 GoogleTokenURL
+	userInfoURL       string                              // 空时使用 GoogleTokenURL
 }
 
 type activeOAuthFlow struct {
