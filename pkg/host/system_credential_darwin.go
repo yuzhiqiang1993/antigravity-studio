@@ -100,17 +100,39 @@ func (s *DarwinCredentialStore) Capture(ctx context.Context) (*SystemCredentialS
 	return nil, fmt.Errorf("读取 macOS Keychain 凭据失败: %w", err)
 }
 
+func buildDarwinCredentialPayload(account model.AccountInfo) ([]byte, error) {
+	payload := []byte(BuildCredentialPayload(account, true))
+	if _, err := darwinCredentialCommand(payload); err == nil {
+		return payload, nil
+	}
+	if account.Tokens.IDToken != nil {
+		trimmed := account
+		trimmed.Tokens.IDToken = nil
+		clear(payload)
+		payload = []byte(BuildCredentialPayload(trimmed, true))
+		if _, err := darwinCredentialCommand(payload); err == nil {
+			return payload, nil
+		}
+	}
+	clear(payload)
+	return nil, fmt.Errorf("登录信息过长，无法写入 macOS 钥匙串。原有系统登录信息未更改。")
+}
+
 func (s *DarwinCredentialStore) Inject(ctx context.Context, account model.AccountInfo) error {
 	if os.Getenv("ANTIGRAVITY_STUDIO_SKIP_KEYCHAIN") == "1" {
 		return nil
 	}
 
-	secret := BuildCredentialPayload(account, true)
+	secret, err := buildDarwinCredentialPayload(account)
+	if err != nil {
+		return err
+	}
+	defer clear(secret)
 
 	cCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	return writeDarwinCredential(cCtx, []byte(secret))
+	return writeDarwinCredential(cCtx, secret)
 }
 
 func (s *DarwinCredentialStore) Restore(ctx context.Context, snapshot *SystemCredentialSnapshot) error {

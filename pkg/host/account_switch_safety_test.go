@@ -175,6 +175,59 @@ func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
 	if token := findAvailableRefreshToken("target@example.com"); token != "matching" {
 		t.Fatal("matching credential was not recovered")
 	}
+	writeCredentialFixture(t, path, []byte(`{"id_token_email":"target@example.com","token":{"refresh_token":"matching-id-email"}}`))
+	if token := findAvailableRefreshToken("target@example.com"); token != "matching-id-email" {
+		t.Fatal("id_token_email credential was not recovered")
+	}
+	if email, err := readCredentialFileEmail(path); err != nil || email != "target@example.com" {
+		t.Fatalf("readCredentialFileEmail failed on id_token_email: %q %v", email, err)
+	}
+}
+
+func TestSwitchRepairsSharedCredentialsOverwrittenOnHostExit(t *testing.T) {
+	var currentSystemBytes []byte
+	api := &fakeSwitchCredentials{}
+	home := credentialSandbox(t, api)
+	c, account := switchSafetyCoordinator(t, home)
+	primary := resolveJetskiStandaloneTokenFile(home)
+
+	var processes []ProcessSnapshot
+	fixtures, controller := switchRestartFixture(t, home, c, func(context.Context) ([]ProcessSnapshot, error) { return processes, nil })
+	processes = []ProcessSnapshot{fixtures[model.HostTypeApp]}
+
+	// 自定义 SystemCredentialStore，模拟旧宿主退出时将旧凭据反写回系统凭据与共享文件
+	oldAcc := model.AccountInfo{Profile: model.AccountProfile{Email: "old@example.com"}, Tokens: model.OAuthTokens{AccessToken: "old-token", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}}
+	customStore := &WindowsCredentialStore{
+		read: func(target string) (*SystemCredentialSnapshot, error) {
+			if len(currentSystemBytes) == 0 {
+				return nil, errWindowsCredentialNotFound
+			}
+			return &SystemCredentialSnapshot{Backend: "windows", Existed: true, OriginalBytes: bytes.Clone(currentSystemBytes), Windows: &windowsCredentialMetadata{TargetName: target}}, nil
+		},
+		write: func(s *SystemCredentialSnapshot) error {
+			currentSystemBytes = bytes.Clone(s.OriginalBytes)
+			return nil
+		},
+		delete: func(string) error { currentSystemBytes = nil; return nil },
+	}
+	DefaultSystemCredentialStore = customStore
+
+	controller.onTerminate = func(int) {
+		processes = nil
+		// 模拟旧宿主进程退出钩子反写旧账号凭据
+		writeCredentialFixture(t, primary, []byte(`{"id_token_email":"old@example.com","token":{"access_token":"old-token"}}`))
+		currentSystemBytes = []byte(BuildCredentialPayload(oldAcc, true))
+	}
+	repairedBeforeLaunch := false
+	c.processManager.launchHostHook = func(context.Context, model.HostType) error {
+		email, access, _, ok := ParseSystemCredentialPayload(currentSystemBytes)
+		repairedBeforeLaunch = c.verifySharedCredentialToken(account) && ok && email == account.Profile.Email && access == account.Tokens.AccessToken
+		return nil
+	}
+	_, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: true}, nil)
+	if err != nil || !repairedBeforeLaunch {
+		t.Fatalf("expected late credential overwrite by exiting host to be repaired before launch: err=%v repaired=%v", err, repairedBeforeLaunch)
+	}
 }
 
 func TestSwitchSnapshotFailureIsLocal(t *testing.T) {
