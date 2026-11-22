@@ -47,7 +47,9 @@ func (p *AccountPool) SelectAccountWithContext(
 ) (*model.AccountSelectionDecision, error) {
 	decision, err := p.selectAccountWithContext(ctx, dCtx)
 	if decision != nil && decision.SelectedAccount != nil &&
-		(decision.Strategy == model.StrategyStickySession || decision.Strategy == model.StrategyRoundRobin || decision.IsRelayed) {
+		(decision.Strategy == model.StrategyStickySession ||
+			(decision.Strategy == model.StrategyRoundRobin && dCtx.IsSubagent) ||
+			decision.IsRelayed) {
 		p.ScheduleRuntimeStateSave()
 	}
 	return cloneSelectedDecision(decision), err

@@ -297,6 +297,17 @@ func (p *AccountPool) SaveRuntimeState() error {
 	defer p.runtimeSaveMu.Unlock()
 
 	state := p.ExportRuntimeState()
+	comparable := state
+	comparable.SavedAt = 0
+	digest, err := json.Marshal(comparable)
+	if err != nil {
+		return err
+	}
+	if len(p.lastSavedStateDigest) > 0 && string(digest) == string(p.lastSavedStateDigest) {
+		if _, statErr := os.Stat(path); statErr == nil {
+			return nil
+		}
+	}
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
@@ -304,7 +315,11 @@ func (p *AccountPool) SaveRuntimeState() error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return store.WriteFileAtomically(path, data, true)
+	if err := store.WriteFileAtomically(path, data, true); err != nil {
+		return err
+	}
+	p.lastSavedStateDigest = digest
+	return nil
 }
 
 // ScheduleRuntimeStateSave 以防抖方式延迟异步落盘，避免在请求热路径上执行磁盘 I/O。
