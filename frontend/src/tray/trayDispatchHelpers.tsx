@@ -1,6 +1,7 @@
 import React from 'react';
-import { UltraCrownIcon } from '../components/StudioTierBadge';
+import { StudioTierBadge } from '../components/StudioTierBadge';
 import { familyQuotaBuckets, lowestQuota } from '../domain/quota/quotaBuckets';
+import { resolveAccountTierBadge, tierBadgeStyle } from '../domain/quota/tierBadgeStyle';
 import type { ResolvedTier } from '../domain/quota/tierResolver';
 import { quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
 import type { TickerAttribution } from '../domain/topology/tickerAttribution';
@@ -45,28 +46,32 @@ export function formatSlotPercent(slot: ModelQuotaInfo): number {
   return 0;
 }
 
-export function renderTierBadge(tier: ResolvedTier | null) {
-  if (!tier) return null;
-  if (tier === 'ULTRA') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-[1.5px] text-[10px] font-extrabold uppercase tracking-[0.05em] leading-tight shrink-0 whitespace-nowrap studio-badge-ultra">
-        <UltraCrownIcon size={10} className="-mt-[0.5px]" />
-        <span>Ultra</span>
-      </span>
-    );
-  }
-  if (tier === 'PRO' || tier === 'ENTERPRISE') {
-    return (
-      <span className="px-1.5 py-[1px] rounded-full border text-[11px] font-semibold leading-tight shrink-0 whitespace-nowrap studio-badge-active">
-        {tier === 'ENTERPRISE' ? 'Enterprise' : 'Pro'}
-      </span>
-    );
-  }
-  return (
-    <span className="px-1.5 py-[1px] rounded-full border text-[11px] font-medium leading-tight shrink-0 whitespace-nowrap studio-badge-neutral">
-      Free
-    </span>
-  );
+export function renderTierBadge(
+  tier: ResolvedTier | null,
+  options?: {
+    snapshot?: AccountQuotaSnapshot;
+    fallbackTier?: string | null;
+    isDark?: boolean;
+    size?: 'xs' | 'sm' | 'md';
+  },
+) {
+  if (!tier && !options?.snapshot && !options?.fallbackTier) return null;
+  const isDark = options?.isDark === true;
+  const badge = options?.snapshot
+    ? resolveAccountTierBadge(options.snapshot, options.fallbackTier ?? tier, isDark)
+    : null;
+  const finalTier = badge?.tier ?? tier;
+  if (!finalTier) return null;
+  const label =
+    finalTier === 'ULTRA'
+      ? 'Ultra'
+      : finalTier === 'ENTERPRISE'
+        ? 'Enterprise'
+        : finalTier === 'PRO'
+          ? 'Pro'
+          : 'Free';
+  const style = badge?.style ?? tierBadgeStyle(finalTier, isDark);
+  return <StudioTierBadge tier={finalTier} label={label} style={style} size={options?.size ?? 'xs'} />;
 }
 
 export interface QuotaSummaryDisplay {
@@ -219,6 +224,7 @@ export interface TrayDispatchRowItemProps {
   isDark: boolean;
   copy: TrayCopy;
   appConfig: AppConfig | null;
+  accountTierBadge?: React.ReactNode;
   onToggle: () => void;
 }
 
@@ -445,7 +451,7 @@ function DispatchMetrics({ dispatch, copy }: Pick<TrayDispatchRowItemProps, 'dis
 }
 
 function DispatchReceipt({ dispatch, copy, isExpanded, showStrategyText, rawStrategyText, baseReason,
-  hasDifferentHost, accountDisplay, isUpstreamDifferent, modelDisplay, rowUpstreamModel }: DispatchRowView) {
+  hasDifferentHost, accountDisplay, isUpstreamDifferent, modelDisplay, rowUpstreamModel, accountTierBadge }: DispatchRowView) {
   return (
     <div
       aria-hidden={!isExpanded}
@@ -507,6 +513,7 @@ function DispatchReceipt({ dispatch, copy, isExpanded, showStrategyText, rawStra
               <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
                 {accountDisplay}
               </span>
+              {accountTierBadge}
             </div>
 
             {/* 3. 原始请求模型（仅当发生别名映射时呈现，主行已展示实际响应模型，故此处单列展示确保不截断） */}

@@ -10,7 +10,7 @@ export function tierGroupTone(value: TierFilterValue): string {
     case 'ULTRA':
       return 'var(--studio-tier-ultra-accent, #B45309)';
     case 'PRO':
-      return 'var(--studio-text-accent, #075985)';
+      return 'var(--studio-tier-pro-accent, #4338CA)';
     case 'FREE':
       return 'var(--studio-text-secondary, #334155)';
     case 'UNAVAILABLE':

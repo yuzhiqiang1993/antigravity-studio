@@ -148,7 +148,7 @@ function PoolQuotaRows({ copy, geminiPool, argonWeekly, claudePool }: ReturnType
   );
 }
 
-function HostQuotaRow({ copy, isPrivacy, accounts, quotas, hostActiveEmails }: TrayDispatchViewProps) {
+function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEmails }: TrayDispatchViewProps) {
   const maskEmailIfNeeded = (email: string): string =>
     isPrivacy ? maskOverviewEmail(email) : email;
 
@@ -209,7 +209,11 @@ function HostQuotaRow({ copy, isPrivacy, accounts, quotas, hostActiveEmails }: T
             ? maskEmailIfNeeded(hostAccount.profile?.email || hostAccount.id)
             : copy.dispatch.noHostAccount}
         </span>
-        {renderTierBadge(hostTier)}
+        {renderTierBadge(hostTier, {
+          snapshot: hostAccount ? quotas[hostAccount.id] : undefined,
+          fallbackTier: hostAccount?.profile?.tier,
+          isDark,
+        })}
       </div>
 
       {hostQuotaDisplay && (

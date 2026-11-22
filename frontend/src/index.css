@@ -134,6 +134,7 @@
   --studio-badge-warning-border: color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent);
   --studio-badge-warning-dot: var(--studio-status-warning, #92400E);
   --studio-tier-ultra-accent: #B45309;
+  --studio-tier-pro-accent: #4338CA;
 
   --studio-badge-error-bg: color-mix(in srgb, var(--studio-status-error-container, #FDECEC) 88%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
   --studio-badge-error-hover-bg: var(--studio-status-error-container, #FDECEC);
@@ -263,6 +264,7 @@ html.dark {
   --studio-modal-scrim: rgba(8, 12, 22, 0.72);
   --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.12) 0%, transparent 72%);
   --studio-tier-ultra-accent: #FBBF24;
+  --studio-tier-pro-accent: #818CF8;
 }
 
 body {
@@ -353,20 +355,6 @@ html {
   background-color: var(--studio-badge-neutral-bg);
   color: var(--studio-badge-neutral-fg);
   border-color: var(--studio-badge-neutral-border);
-}
-.studio-badge-ultra {
-  background-color: #1C1712;
-  background-image: linear-gradient(135deg, #181411 0%, #2C2113 52%, #422F15 100%);
-  color: #FDE68A;
-  border-color: rgba(217, 164, 65, 0.85);
-  box-shadow: inset 0 1px 0 rgba(255, 248, 220, 0.28), 0 1.5px 4px rgba(146, 92, 14, 0.24);
-}
-html.dark .studio-badge-ultra {
-  background-color: #1A140C;
-  background-image: linear-gradient(135deg, #14100B 0%, #2D2111 52%, #473214 100%);
-  color: #FEF08A;
-  border-color: rgba(251, 191, 36, 0.82);
-  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.34), 0 0 10px rgba(245, 158, 11, 0.25);
 }
 
 /* ==========================================================================

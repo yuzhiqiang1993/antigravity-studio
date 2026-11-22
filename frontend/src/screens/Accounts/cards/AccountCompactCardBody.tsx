@@ -91,7 +91,9 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
             )}
           </button>
         </StudioTooltip>
+      </div>
 
+      <div className="flex shrink-0 items-center gap-1">
         {(state.preferredModels?.length ?? 0) > 0 && (
           <button
             type="button"
@@ -110,34 +112,45 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
         )}
 
         {!isAuthFailed && tier != null && tierStyle && (
-          <StudioTierBadge
-            tier={tier}
-            label={tierLabelMap[tier]}
-            style={tierStyle}
-            size="sm"
-            title={tierTooltip || undefined}
-          />
+          tierTooltip ? (
+            <StudioTooltip text={tierTooltip} position="below">
+              <StudioTierBadge
+                tier={tier}
+                label={tierLabelMap[tier]}
+                style={tierStyle}
+                size="sm"
+                title={tierTooltip}
+              />
+            </StudioTooltip>
+          ) : (
+            <StudioTierBadge
+              tier={tier}
+              label={tierLabelMap[tier]}
+              style={tierStyle}
+              size="sm"
+            />
+          )
         )}
-      </div>
 
-      <div className="relative shrink-0">
-        <CardActionButton
-          animation={moreVertical}
-          icon={<MoreVertIcon size={16} />}
-          size="sm"
-          tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
-          onClick={() => setMenuOpen(true)}
-        />
-        <AccountCardMenu
-          open={menuOpen}
-          onClose={() => setMenuOpen(false)}
-          actions={actions}
-          state={state}
-          s={s}
-          t={t}
-          includeActions={true}
-          isSuspended={isSuspended}
-        />
+        <div className="relative shrink-0">
+          <CardActionButton
+            animation={moreVertical}
+            icon={<MoreVertIcon size={16} />}
+            size="sm"
+            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
+            onClick={() => setMenuOpen(true)}
+          />
+          <AccountCardMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            actions={actions}
+            state={state}
+            s={s}
+            t={t}
+            includeActions={true}
+            isSuspended={isSuspended}
+          />
+        </div>
       </div>
     </div>
   );
