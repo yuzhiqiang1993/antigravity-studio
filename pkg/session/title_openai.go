@@ -113,12 +113,37 @@ func extractChatCompletionContent(raw []byte) string {
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Choices) == 0 {
 		return ""
 	}
-	return strings.TrimSpace(parsed.Choices[0].Message.Content)
+	contentRaw := bytes.TrimSpace(parsed.Choices[0].Message.Content)
+	if len(contentRaw) == 0 || bytes.Equal(contentRaw, []byte("null")) {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(contentRaw, &text) == nil {
+		return strings.TrimSpace(text)
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(contentRaw, &blocks) == nil {
+		var sb strings.Builder
+		for _, block := range blocks {
+			kind := strings.ToLower(strings.TrimSpace(block.Type))
+			if kind == "reasoning" || kind == "thinking" {
+				continue
+			}
+			if block.Text != "" {
+				sb.WriteString(block.Text)
+			}
+		}
+		return strings.TrimSpace(sb.String())
+	}
+	return ""
 }

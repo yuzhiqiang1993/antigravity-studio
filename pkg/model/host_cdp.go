@@ -72,6 +72,13 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 // PromptOptimizeTimeout 是一次提示词优化（含账号重试）的总预算。
 const PromptOptimizeTimeout = 60 * time.Second
 
+// PromptOptimizeMaxRunes 与 PromptOptimizeMaxBytes 限制单次提示词优化输入体积，
+// 防止误粘贴超长日志触发异常大包或阻塞本地编辑体验。
+const (
+	PromptOptimizeMaxRunes = 16000
+	PromptOptimizeMaxBytes = 32 * 1024
+)
+
 // PromptOptimizeRequest 提示词增强优化请求
 type PromptOptimizeRequest struct {
 	Text           string              `json:"text"`

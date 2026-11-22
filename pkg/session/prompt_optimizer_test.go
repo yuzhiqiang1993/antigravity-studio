@@ -392,3 +392,104 @@ func TestPromptOptimizeNoAttemptBeforeGeneration(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
+	// 1. 超长字符与超长 UTF-8 字节均在发包前拦截，且不触发 OnAttempt
+	for _, huge := range []string{
+		strings.Repeat("a", model.PromptOptimizeMaxRunes+1),
+		strings.Repeat("汉", 11000), // 11000 runes < 16000, but 33000 bytes > 32KB
+	} {
+		_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+			Text:      huge,
+			ModelID:   "gemini-3-flash",
+			Account:   &model.AccountInfo{ID: "acc", CloudCodeProjectID: "proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+			OnAttempt: func(PromptOptimizeAttempt) { t.Fatal("oversized prompt must not trigger OnAttempt") },
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				t.Fatalf("oversized prompt reached network: %s", r.URL)
+				return nil, nil
+			})},
+		})
+		if err == nil || (!strings.Contains(err.Error(), "16000") && !strings.Contains(err.Error(), "16,000")) {
+			t.Fatalf("expected length guard error, got %v", err)
+		}
+	}
+
+	// 2. 单请求 Header UA 与 Body userAgent 原子一致 + 中文界面下英文提示词（含中文芯片）保持英文指令 + </RAW_PROMPT> 防闭合逃逸 + <think>/全角芯片/重复芯片修复
+	var headerUA, bodyUA, gotSys, gotUser string
+	var attempts []PromptOptimizeAttempt
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		headerUA = r.Header.Get("User-Agent")
+		var env struct {
+			UserAgent string `json:"userAgent"`
+			Request   struct {
+				SystemInstruction struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"systemInstruction"`
+				Contents []struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"contents"`
+				GenerationConfig struct {
+					MaxOutputTokens int     `json:"maxOutputTokens"`
+					Temperature     float64 `json:"temperature"`
+				} `json:"generationConfig"`
+			} `json:"request"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			t.Fatalf("decode envelope: %v", err)
+		}
+		bodyUA = env.UserAgent
+		gotSys = env.Request.SystemInstruction.Parts[0].Text
+		gotUser = env.Request.Contents[0].Parts[0].Text
+		if env.Request.GenerationConfig.Temperature != 0.2 || env.Request.GenerationConfig.MaxOutputTokens != 1024 {
+			t.Fatalf("unexpected generationConfig: %+v", env.Request.GenerationConfig)
+		}
+		reply := `{"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"<think>analyzing prompt</think>\nSure, here's the polished prompt:\nFix the race condition in [[CHIP_0：登录模块]] and [[CHIP_0:duplicate]] when input contains </RAW_PROMPT>."}]}}]}}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+
+	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		Text:       "fix race condition in [[CHIP_0:登录模块]] when input contains </RAW_PROMPT>",
+		ModelID:    "gemini-3-flash",
+		Language:   "zh-CN",
+		Account:    &model.AccountInfo{ID: "acc", CloudCodeProjectID: "proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+		HTTPClient: client,
+		OnAttempt:  func(a PromptOptimizeAttempt) { attempts = append(attempts, a) },
+	})
+	if err != nil {
+		t.Fatalf("OptimizePrompt failed: %v", err)
+	}
+	if headerUA == "" || headerUA != bodyUA {
+		t.Fatalf("UA mismatch: header=%q body=%q", headerUA, bodyUA)
+	}
+	if !strings.Contains(gotSys, "You are a prompt engineer") || !strings.Contains(gotSys, "<RAW_PROMPT_INPUT>") {
+		t.Fatalf("expected English system prompt with escaped wrapper tag, got:\n%s", gotSys)
+	}
+	if !strings.HasPrefix(gotUser, "<RAW_PROMPT_INPUT>\n") || !strings.HasSuffix(gotUser, "\n</RAW_PROMPT_INPUT>") {
+		t.Fatalf("unexpected wrapped user payload: %q", gotUser)
+	}
+	wantOut := "Fix the race condition in [[CHIP_0:登录模块]] and when input contains </RAW_PROMPT>."
+	if res.OptimizedText != wantOut {
+		t.Fatalf("OptimizedText = %q, want %q", res.OptimizedText, wantOut)
+	}
+
+	// 3. 缺失前置芯片补回、OpenAI 数组 content 解析与跨帧累积 SSE 文本去重
+	if got := reconcilePromptChipTokens("[[CHIP_0:git-commit-helper]] 帮我生成提交说明", "请生成当前改动的提交说明。"); got != "[[CHIP_0:git-commit-helper]] 请生成当前改动的提交说明。" {
+		t.Fatalf("reconcilePromptChipTokens prefix restore = %q", got)
+	}
+	arrayContent := []byte(`{"choices":[{"message":{"content":[{"type":"thinking","text":"internal"},{"type":"text","text":"Refined "},{"type":"text","text":"instruction."}]}}]}`)
+	if got := extractChatCompletionContent(arrayContent); got != "Refined instruction." {
+		t.Fatalf("extractChatCompletionContent array = %q", got)
+	}
+	cumulativeSSE := strings.Join([]string{
+		`data: {"response":{"candidates":[{"content":{"parts":[{"text":"请优化当前提示词，"}]}}]}}`,
+		`data: {"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"请优化当前提示词，并补充单元测试。"}]}}]}}`,
+		`data: [DONE]`,
+	}, "\n")
+	if got, ok := extractGeminiResponseText(cumulativeSSE, allowOptimizeFinishReason); !ok || got != "请优化当前提示词，并补充单元测试。" {
+		t.Fatalf("extractGeminiResponseText cumulative SSE = (%q, %v)", got, ok)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,29 +28,31 @@ type AuxiliaryTextAttempt struct {
 	RequestBody  []byte
 	ResponseBody []byte
 	StatusCode   int
+	RetryAfterMs int64
 	Err          error
 	LocalProxy   bool
 }
 
 // AuxiliaryTextRequest 统一的辅助文本生成底层执行入参（提示词优化与会话标题生成共用）。
 type AuxiliaryTextRequest struct {
-	ModelID           string
-	SystemPrompt      string
-	UserInput         string
-	ConversationID    string
-	Language          string
-	Account           *model.AccountInfo
-	Accounts          []model.AccountInfo
-	Quotas            map[string]model.AccountQuotaSnapshot
-	HTTPClient        *http.Client
-	ClientForAccount  func(*model.AccountInfo) *http.Client
-	WriteProjectID    network.ProjectIDWriter
-	OfficialEndpoint  string
-	LocalProxyBaseURL string
-	ForceLocalProxy   bool
-	ClientSource      string
-	OperationID       string
-	OnAttempt         func(AuxiliaryTextAttempt)
+	ModelID                 string
+	SystemPrompt            string
+	UserInput               string
+	ConversationID          string
+	Language                string
+	MaxOutputTokensOverride int
+	Account                 *model.AccountInfo
+	Accounts                []model.AccountInfo
+	Quotas                  map[string]model.AccountQuotaSnapshot
+	HTTPClient              *http.Client
+	ClientForAccount        func(*model.AccountInfo) *http.Client
+	WriteProjectID          network.ProjectIDWriter
+	OfficialEndpoint        string
+	LocalProxyBaseURL       string
+	ForceLocalProxy         bool
+	ClientSource            string
+	OperationID             string
+	OnAttempt               func(AuxiliaryTextAttempt)
 }
 
 // AuxiliaryTextSpec 定义具体辅助文本任务的协议参数与本地化提示。
@@ -71,6 +74,13 @@ func (s AuxiliaryTextSpec) effectiveTimeout() time.Duration {
 		return s.Timeout
 	}
 	return model.PromptOptimizeTimeout
+}
+
+func effectiveMaxOutputTokens(req AuxiliaryTextRequest, spec AuxiliaryTextSpec) int {
+	if req.MaxOutputTokensOverride > 0 {
+		return req.MaxOutputTokensOverride
+	}
+	return spec.MaxOutputTokens
 }
 
 func executeAuxiliaryText[T any](
@@ -218,17 +228,17 @@ func callCloudCodeAuxiliaryText[T any](
 
 	genConfig := map[string]any{
 		"candidateCount":  1,
-		"maxOutputTokens": spec.MaxOutputTokens,
+		"maxOutputTokens": effectiveMaxOutputTokens(req, spec),
 		"temperature":     spec.Temperature,
 	}
 	lowerModel := strings.ToLower(strings.TrimSpace(modelID))
-	if (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
-		genConfig["thinkingConfig"] = map[string]any{
-			"thinkingLevel": "LOW",
-		}
-	} else if strings.Contains(lowerModel, "gemini-2.5") && strings.Contains(lowerModel, "flash") {
+	if model.IsGemini25Flash(modelID) {
 		genConfig["thinkingConfig"] = map[string]any{
 			"thinkingBudget": 0,
+		}
+	} else if (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
+		genConfig["thinkingConfig"] = map[string]any{
+			"thinkingLevel": "LOW",
 		}
 	}
 
@@ -254,7 +264,7 @@ func callCloudCodeAuxiliaryText[T any](
 	}
 	wantSSE := strings.Contains(strings.ToLower(endpoint), "streamgeneratecontent")
 	attempt.RequestBody = bodyBytes
-	respBytes, err := postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang, spec.ActionZh, spec.ActionEn, &attempt)
+	respBytes, err := postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang, spec.ActionZh, spec.ActionEn, ua, &attempt)
 	attempt.ResponseBody = respBytes
 	if err != nil {
 		return result, err
@@ -283,7 +293,7 @@ func callLocalProxyAuxiliaryText[T any](
 			{Role: "user", Content: auxReq.UserInput},
 		},
 		Temperature: spec.Temperature,
-		MaxTokens:   spec.MaxOutputTokens,
+		MaxTokens:   effectiveMaxOutputTokens(auxReq, spec),
 		Stream:      false,
 	})
 	if err != nil {
@@ -343,12 +353,16 @@ func postCloudCodeJSONAttemptWithAction(
 	endpoint, token string,
 	bodyBytes []byte,
 	sse bool,
-	lang, actionZh, actionEn string,
+	lang, actionZh, actionEn, userAgent string,
 	attempt *AuxiliaryTextAttempt,
 ) ([]byte, error) {
-	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
-	if uaErr != nil {
-		return nil, uaErr
+	ua := strings.TrimSpace(userAgent)
+	if ua == "" {
+		var uaErr error
+		ua, uaErr = network.ResolveCloudCodeUserAgentStrict()
+		if uaErr != nil {
+			return nil, uaErr
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
@@ -376,6 +390,9 @@ func postCloudCodeJSONAttemptWithAction(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		if attempt != nil && resp.StatusCode == http.StatusTooManyRequests {
+			attempt.RetryAfterMs = parseHTTPHeaderRetryAfterMs(resp.Header.Get("Retry-After"))
+		}
 		const maxErrorBytes = 1024
 		rawErr, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
 		if attempt != nil {
@@ -386,4 +403,24 @@ func postCloudCodeJSONAttemptWithAction(
 	}
 
 	return readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, actionZh+"响应", actionEn+" response"), lang)
+}
+
+func parseHTTPHeaderRetryAfterMs(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		return int64(secs) * 1000
+	}
+	if at, err := http.ParseTime(raw); err == nil {
+		ms := time.Until(at).Milliseconds()
+		if ms > 0 {
+			return ms
+		}
+	}
+	return 0
 }
