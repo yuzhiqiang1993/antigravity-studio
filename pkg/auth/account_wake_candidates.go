@@ -176,13 +176,15 @@ func hasWakeTargetPermission(account model.AccountInfo, snap *model.AccountQuota
 			}
 			return false
 		}
-		isPro := strings.EqualFold(account.Profile.Tier, "PRO")
+		isPaidTier := strings.EqualFold(account.Profile.Tier, model.TierPro) ||
+			strings.EqualFold(account.Profile.Tier, model.TierUltra) ||
+			strings.EqualFold(account.Profile.Tier, model.TierEnterprise)
 		for _, tag := range account.Tags {
 			if strings.EqualFold(tag, "jio") {
 				return false
 			}
 		}
-		return isPro
+		return isPaidTier
 	default:
 		return true
 	}

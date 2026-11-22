@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
-import type { AccountInfo, HostDetailedStatus } from '../../../types';
+import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
 
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../../../domain/quota/types';
-import { TierBadgeStyle, tierBadgeStyle } from '../tierBadge';
+import { TierBadgeStyle, resolveAccountTierBadge } from '../tierBadge';
 
 export type RestartHostKey = 'ide' | 'app' | 'extension';
 
@@ -40,6 +40,7 @@ function tierLabel(tier: AccountTier): string {
 
 export interface AccountSwitchDialogProps {
   targetAccount: AccountInfo;
+  snapshot?: AccountQuotaSnapshot;
   tier?: AccountTier | null;
   hosts: HostDetailedStatus[];
   onRefreshHosts: () => Promise<string | null>;
@@ -58,6 +59,7 @@ export interface AccountSwitchDialogProps {
 
 export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   targetAccount,
+  snapshot,
   tier = null,
   hosts,
   onRefreshHosts,
@@ -113,7 +115,9 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   };
   const canConfirm = !isSwitching && !isCheckingHosts;
   const displayEmail = isPrivacyMode ? maskEmail(targetAccount.profile?.email || '') : targetAccount.profile?.email || '';
-  const tierStyle = tier ? tierBadgeStyle(tier, isDark) : null;
+  const tierStyle = (snapshot || tier)
+    ? resolveAccountTierBadge(snapshot, tier ?? targetAccount.profile?.tier, isDark).style
+    : null;
 
   return (
     <StudioDialogScaffold

@@ -202,6 +202,7 @@ function renderSwitchDialog(
         return (
           <AccountSwitchDialog
             targetAccount={accountToSwitch}
+            snapshot={quotas[accountToSwitch.id]}
             tier={resolveAccountTier(quotas[accountToSwitch.id])}
             hosts={hosts}
             onRefreshHosts={refreshSwitchHosts}
