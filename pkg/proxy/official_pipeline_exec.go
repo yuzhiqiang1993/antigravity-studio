@@ -441,7 +441,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 			errMsg = inspection.RawBody
 		}
 		if strings.TrimSpace(errMsg) == "" {
-			errMsg = "账号服务已被封禁或暂停使用 (ToS Violation / Account Suspended)"
+			errMsg = "反重力服务已被封禁或暂停使用 (TOS_VIOLATION / SERVICE_DISABLED)"
 		}
 		_ = s.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 	}
