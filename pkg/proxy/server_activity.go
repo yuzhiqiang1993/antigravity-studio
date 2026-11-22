@@ -110,9 +110,6 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 	if s.activityStore == nil {
 		return
 	}
-	if !s.activityPersistenceEnabled() {
-		return
-	}
 	pending := &model.ActivityLog{
 		ID:                    reqID,
 		Timestamp:             ts,
@@ -196,6 +193,16 @@ func (s *Server) captureActivityPayload(enabled bool, request *http.Request, req
 	return payload
 }
 
+func isSensitiveRequestHeader(lowerKey string) bool {
+	switch lowerKey {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie",
+		"x-api-key", "api-key", "x-goog-api-key", "x-auth-token":
+		return true
+	default:
+		return false
+	}
+}
+
 // collectRequestHeaders 提取需要落库的请求头（过滤敏感与噪音头）。
 func collectRequestHeaders(r *http.Request) map[string]string {
 	headers := make(map[string]string)
@@ -203,8 +210,7 @@ func collectRequestHeaders(r *http.Request) map[string]string {
 		if len(values) == 0 {
 			continue
 		}
-		lower := strings.ToLower(key)
-		if lower == "authorization" || lower == "cookie" || lower == "proxy-authorization" {
+		if isSensitiveRequestHeader(strings.ToLower(key)) {
 			continue
 		}
 		headers[key] = values[0]
@@ -217,7 +223,17 @@ func (s *Server) developerModeEnabled() bool {
 	if s.configStore == nil {
 		return false
 	}
-	return s.configStore.Get().DeveloperMode
+	snap := s.configStore.ReadOnlySnapshot()
+	return snap != nil && snap.DeveloperMode
+}
+
+// collectNonChatLogsEnabled 读取非会话接口日志采集开关（零拷贝）。
+func (s *Server) collectNonChatLogsEnabled() bool {
+	if s.configStore == nil {
+		return false
+	}
+	snap := s.configStore.ReadOnlySnapshot()
+	return snap != nil && snap.CollectNonChatLogs
 }
 
 // activityPersistenceEnabled 读取配置的活动日志持久化开关。
@@ -226,11 +242,8 @@ func (s *Server) activityPersistenceEnabled() bool {
 	if s.configStore == nil {
 		return true
 	}
-	cfg := s.configStore.Get()
-	if !cfg.ActivityPersistenceEnabled {
-		return false
-	}
-	return true
+	snap := s.configStore.ReadOnlySnapshot()
+	return snap == nil || snap.ActivityPersistenceEnabled
 }
 
 // requestLogValue 不让 Studio 辅助请求的错误正文、URL 或响应片段进入普通进程日志。
@@ -242,12 +255,9 @@ func requestLogValue(r *http.Request, value any) any {
 	return value
 }
 
-// enqueueActivity 统一的日志落库入口：受持久化开关门控。
+// enqueueActivity 统一的日志落库入口：关闭持久化时仍走内存广播管线，不写入 SQLite。
 func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.ActivityPayload) {
 	if s.activityStore == nil || log == nil {
-		return
-	}
-	if !s.activityPersistenceEnabled() {
 		return
 	}
 	if log.ErrorMessage != nil {
@@ -258,6 +268,11 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 			message := "Session title generation failed; upstream details omitted"
 			log.ErrorMessage = &message
 		}
+	}
+	if !s.activityPersistenceEnabled() {
+		log.HasPayload = false
+		s.activityStore.EnqueueTransient(log)
+		return
 	}
 	s.activityStore.Enqueue(log, payload)
 }

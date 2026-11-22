@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -398,4 +399,103 @@ func TestSecurityMiddleware(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestActivityHeaderRedactionAndTransientDelivery(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"model":"provider-model","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	}))
+	defer upstream.Close()
+
+	t.Run("developer mode redacts API key headers from persisted payload", func(t *testing.T) {
+		cfgStore, _, activityStore, server := newSandboxServer(t)
+		configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+		if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+			cfg.DeveloperMode = true
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		port := startProxy(t, server)
+		secrets := map[string]string{
+			"Authorization":  "Bearer secret-bearer-val",
+			"X-Api-Key":      "secret-anthropic-val",
+			"Api-Key":        "secret-azure-val",
+			"X-Goog-Api-Key": "secret-gemini-val",
+			"X-Auth-Token":   "secret-auth-val",
+			"X-Trace-Id":     "safe-trace-123",
+		}
+		resp, _ := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+			`{"model":"studio-custom-model","messages":[{"role":"user","content":"hi"}]}`, secrets)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		final := waitActivity(t, activityStore, func(item model.ActivityLog) bool { return item.StatusCode == http.StatusOK })
+		payload, err := activityStore.GetPayload(final.ID)
+		if err != nil || payload == nil || payload.RequestHeadersJSON == nil {
+			t.Fatalf("missing developer payload: payload=%+v err=%v", payload, err)
+		}
+		rawHeaders := *payload.RequestHeadersJSON
+		for name, val := range secrets {
+			if name == "X-Trace-Id" {
+				if !strings.Contains(rawHeaders, val) {
+					t.Fatalf("expected safe header %q in %s", val, rawHeaders)
+				}
+				continue
+			}
+			if strings.Contains(rawHeaders, val) {
+				t.Fatalf("secret header %s=%q leaked into persisted headers: %s", name, val, rawHeaders)
+			}
+		}
+	})
+
+	t.Run("disabled persistence skips SQLite writes while notifying live listener", func(t *testing.T) {
+		cfgStore, _, activityStore, server := newSandboxServer(t)
+		configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+		if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+			cfg.ActivityPersistenceEnabled = false
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		var observedCodes []int
+		done := make(chan struct{})
+		activityStore.SetRecordListener(func(record *model.ActivityLog) {
+			if record == nil {
+				return
+			}
+			mu.Lock()
+			observedCodes = append(observedCodes, record.StatusCode)
+			complete := len(observedCodes) >= 2 && record.StatusCode == http.StatusOK
+			mu.Unlock()
+			if complete {
+				select {
+				case <-done:
+				default:
+					close(done)
+				}
+			}
+		})
+		t.Cleanup(func() { activityStore.SetRecordListener(nil) })
+
+		port := startProxy(t, server)
+		resp, _ := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+			`{"model":"studio-custom-model","messages":[{"role":"user","content":"hi"}]}`, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			mu.Lock()
+			defer mu.Unlock()
+			t.Fatalf("timed out waiting for transient listener notifications, got codes=%v", observedCodes)
+		}
+		rows, err := activityStore.ListRecent(10)
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("expected 0 persisted SQLite rows when persistence disabled, got len=%d err=%v", len(rows), err)
+		}
+	})
 }

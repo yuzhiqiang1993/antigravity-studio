@@ -172,7 +172,7 @@ func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Reques
 	msg := "无法读取请求体: " + err.Error()
 	http.Error(w, msg, statusCode)
 
-	if s.activityStore != nil && (IsGenerationPath(cleanPath) || (s.configStore != nil && s.configStore.Get().CollectNonChatLogs)) {
+	if s.activityStore != nil && (IsGenerationPath(cleanPath) || s.collectNonChatLogsEnabled()) {
 		reqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
 		clientSource := DetectClientSource(r)
 		sessionID := ExtractSessionID(r, nil)

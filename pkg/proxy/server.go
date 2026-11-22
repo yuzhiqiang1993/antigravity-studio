@@ -280,12 +280,29 @@ func (s *Server) effectiveOfficialCatalogHost() model.HostType {
 	return model.HostTypeApp
 }
 
-func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request) {
+func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientSource ...string) {
 	if r == nil {
 		return
 	}
-	detectedHost := model.NormalizeOfficialCatalogHostType(DetectClientSource(r))
-	hostKey, profile, changed := network.ObserveCloudCodeUserAgentForHost(detectedHost, r.UserAgent())
+	ua := r.UserAgent()
+	subclient, canAdvance := network.CanAdvanceOfficialHostUserAgent(ua)
+	if !canAdvance {
+		return
+	}
+	var detectedHost model.HostType
+	if subclient == "cli" {
+		detectedHost = model.HostTypeCLI
+	} else {
+		clientSource := ""
+		if len(knownClientSource) > 0 {
+			clientSource = strings.TrimSpace(knownClientSource[0])
+		}
+		if clientSource == "" {
+			clientSource = DetectClientSource(r)
+		}
+		detectedHost = model.NormalizeOfficialCatalogHostType(clientSource)
+	}
+	hostKey, profile, changed := network.ObserveCloudCodeUserAgentForHost(detectedHost, ua)
 	if !changed {
 		return
 	}
@@ -483,6 +500,7 @@ func (s *Server) Stop() error {
 	s.historyReplay.Clear()
 	s.mainSessionModels.Clear()
 	s.thoughtSignatures.Clear()
+	sessionSourceCache.Clear()
 	return nil
 }
 

@@ -35,9 +35,54 @@ func (d ClientSourceDetectors) ResolvePortClient(remotePort, proxyPort int) stri
 	return d.ResolvePortClientFn(remotePort, proxyPort)
 }
 
+const maxSessionSourceCacheEntries = 4096
+
+type boundedSessionSourceCache struct {
+	mu      sync.RWMutex
+	entries map[string]string
+}
+
+func (c *boundedSessionSourceCache) Load(key string) (string, bool) {
+	if key == "" {
+		return "", false
+	}
+	c.mu.RLock()
+	val, ok := c.entries[key]
+	c.mu.RUnlock()
+	return val, ok && val != ""
+}
+
+func (c *boundedSessionSourceCache) Store(key, val string) {
+	if key == "" || val == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[string]string, 64)
+	}
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= maxSessionSourceCacheEntries {
+		// 达到上界时淘汰约四分之一旧项，避免整表清空造成瞬时端口扫描毛刺。
+		evict := maxSessionSourceCacheEntries / 4
+		for k := range c.entries {
+			delete(c.entries, k)
+			if evict--; evict <= 0 {
+				break
+			}
+		}
+	}
+	c.entries[key] = val
+	c.mu.Unlock()
+}
+
+func (c *boundedSessionSourceCache) Clear() {
+	c.mu.Lock()
+	clear(c.entries)
+	c.mu.Unlock()
+}
+
 // DetectClientSource 精准探测请求发起方宿主身份
 var (
-	sessionSourceCache sync.Map // sessionID (lowercase) -> clientSource
+	sessionSourceCache boundedSessionSourceCache // sessionID (lowercase) -> clientSource
 
 	parentSessionResolverMu     sync.RWMutex
 	globalParentSessionResolver func(string) string = model.ParseParentSessionID
@@ -140,17 +185,13 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 	parentSessionID := ""
 	if sessionID != "" {
 		if cached, ok := sessionSourceCache.Load(sessionID); ok {
-			if s, isStr := cached.(string); isStr && s != "" {
-				return s
-			}
+			return cached
 		}
 		parentSessionID = strings.ToLower(strings.TrimSpace(resolveGlobalParentSession(sessionID)))
 		if parentSessionID != "" {
 			if cached, ok := sessionSourceCache.Load(parentSessionID); ok {
-				if s, isStr := cached.(string); isStr && s != "" {
-					sessionSourceCache.Store(sessionID, s)
-					return s
-				}
+				sessionSourceCache.Store(sessionID, cached)
+				return cached
 			}
 		}
 	}

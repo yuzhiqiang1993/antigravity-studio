@@ -59,9 +59,16 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	var cachedClientSource string
+	resolveCatalogClientSource := func() string {
+		if cachedClientSource == "" {
+			cachedClientSource = DetectClientSource(r)
+		}
+		return cachedClientSource
+	}
 	if respStatus >= 200 && respStatus < 300 && len(respBody) > 0 {
 		rawStr := string(respBody)
-		clientSource := DetectClientSource(r)
+		clientSource := resolveCatalogClientSource()
 		incomingHost := model.NormalizeOfficialCatalogHostType(clientSource)
 		activeCatalogHost := s.effectiveOfficialCatalogHost()
 		isLegacyNodeSubset := strings.Contains(strings.ToLower(r.UserAgent()), "google-api-nodejs-client")
@@ -111,7 +118,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	probe := s.catalogProbe
 	s.mu.RUnlock()
 	cachedRaw := ""
-	if probe != nil && (!scopedCatalog || (catalogAccount != nil && catalogSource.AccountID != "" && catalogAccount.ID == catalogSource.AccountID && model.NormalizeOfficialCatalogHostType(DetectClientSource(r)) == catalogSource.Host)) {
+	if probe != nil && (!scopedCatalog || (catalogAccount != nil && catalogSource.AccountID != "" && catalogAccount.ID == catalogSource.AccountID && model.NormalizeOfficialCatalogHostType(resolveCatalogClientSource()) == catalogSource.Host)) {
 		if scopedCatalog {
 			cachedRaw = strings.TrimSpace(probe.RawBodyForSource(catalogSource))
 		} else {
