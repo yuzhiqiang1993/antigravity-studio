@@ -592,3 +592,77 @@ func TestManualRefreshBackfillsCohortWithoutClearingConfirmedSuspension(t *testi
 		t.Fatalf("expected restored active snapshot after reauth, got: %+v", restored)
 	}
 }
+
+func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testing.T) {
+	var inferenceSuspended atomic.Bool
+	inferenceSuspended.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"},"cloudaicompanionProject":"aicode-consumers"}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"gemini":{"buckets":[{"window":"5h","remainingFraction":1.0}]}}}}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{"gemini-4-argon-high":{"displayName":"Gemini 4 Argon"},"claude-opus-5-5-high":{"displayName":"Claude Opus 5.5"}}}`))
+		case "/v1internal:streamGenerateContent":
+			if inferenceSuspended.Load() {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	acc := model.AccountInfo{
+		ID:      "acc-manual-probe",
+		Profile: model.AccountProfile{Email: "manual-probe@example.com"},
+		Status:  model.AccountStatusActive,
+		Tokens:  model.OAuthTokens{AccessToken: "token"},
+	}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{acc}); err != nil {
+		t.Fatalf("SaveAccounts: %v", err)
+	}
+
+	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+	snap, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), acc)
+	if err != nil {
+		t.Fatalf("RefreshAccount with inference probe (banned): %v", err)
+	}
+	if !snap.IsForbidden || !snap.HasAdvancedModelsCohort || len(snap.Models) != 0 || len(snap.Groups) != 0 {
+		t.Fatalf("expected forbidden snapshot with cohort preserved and cleared models/groups, got: %+v", snap)
+	}
+	gotAcc, err := accountStore.GetAccount(context.Background(), acc.ID)
+	if err != nil {
+		t.Fatalf("GetAccount after ban detection: %v", err)
+	}
+	if gotAcc.Status != model.AccountStatusError || gotAcc.LastErrorMessage == nil || !strings.Contains(*gotAcc.LastErrorMessage, "TOS_VIOLATION") {
+		t.Fatalf("expected account marked ERROR with TOS_VIOLATION, got status=%q err=%v", gotAcc.Status, gotAcc.LastErrorMessage)
+	}
+
+	// 模拟申诉解封：streamGenerateContent 返回 200 OK，手动刷新验证应自动解除 ERROR
+	inferenceSuspended.Store(false)
+	restored, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), *gotAcc)
+	if err != nil {
+		t.Fatalf("RefreshAccount with inference probe (recovered): %v", err)
+	}
+	if restored.IsForbidden || len(restored.Models) != 2 {
+		t.Fatalf("expected restored non-forbidden snapshot with 2 models, got: %+v", restored)
+	}
+	gotRecovered, err := accountStore.GetAccount(context.Background(), acc.ID)
+	if err != nil {
+		t.Fatalf("GetAccount after recovery: %v", err)
+	}
+	if gotRecovered.Status != model.AccountStatusActive || gotRecovered.LastErrorMessage != nil {
+		t.Fatalf("expected account restored to ACTIVE with nil LastErrorMessage, got status=%q err=%v", gotRecovered.Status, gotRecovered.LastErrorMessage)
+	}
+}

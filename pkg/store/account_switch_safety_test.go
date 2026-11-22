@@ -337,3 +337,73 @@ func TestCommitSwitchedAccountReportsCompensationFailure(t *testing.T) {
 		t.Fatal("failed compensation left new in-memory state published")
 	}
 }
+
+func TestSuspendedAccountPreservedAcrossSwitchHostSyncAndTokenRenewal(t *testing.T) {
+	s, target := switchStoreFixture(t)
+	if err := s.SaveQuotaSnapshot(target.ID, model.AccountQuotaSnapshot{
+		AccountID:               target.ID,
+		Email:                   target.Profile.Email,
+		Tier:                    model.TierPro,
+		IsPro:                   true,
+		HasAdvancedModelsCohort: true,
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-argon-high"},
+			{ID: "claude-opus-5-5-high"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveQuotaSnapshot: %v", err)
+	}
+
+	tosMsg := `[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`
+	if err := s.MarkAccountStatus(target.ID, model.AccountStatusError, &tosMsg); err != nil {
+		t.Fatalf("MarkAccountStatus: %v", err)
+	}
+
+	snap, ok := s.GetQuotaSnapshot(target.ID)
+	if !ok || !snap.IsForbidden || !snap.HasAdvancedModelsCohort || len(snap.Models) != 0 {
+		t.Fatalf("MarkAccountStatus should close quota snapshot as forbidden while preserving cohort, got ok=%v snap=%+v", ok, snap)
+	}
+
+	assertStillSuspended := func(stage string) model.AccountInfo {
+		t.Helper()
+		got, err := s.GetAccount(context.Background(), target.ID)
+		if err != nil {
+			t.Fatalf("%s: GetAccount: %v", stage, err)
+		}
+		if got.Status != model.AccountStatusError || got.LastErrorMessage == nil || !strings.Contains(*got.LastErrorMessage, "TOS_VIOLATION") {
+			t.Fatalf("%s: suspension lost, status=%q err=%v", stage, got.Status, got.LastErrorMessage)
+		}
+		return *got
+	}
+
+	// 1. 切号（CommitSwitchedAccount）不能把封禁账号洗白成 ACTIVE
+	if err := s.commitSwitchedAccount(target, func(model.AccountInfo) error { return nil }); err != nil {
+		t.Fatalf("commitSwitchedAccount: %v", err)
+	}
+	accAfterSwitch := assertStillSuspended("CommitSwitchedAccount")
+
+	// 2. 宿主后台同步（ImportHostSyncedAccount）传入 Status=ACTIVE 不能覆盖封禁状态
+	incomingActive := model.AccountInfo{
+		ID:       target.ID,
+		Profile:  target.Profile,
+		Tokens:   target.Tokens,
+		IsActive: true,
+		Status:   model.AccountStatusActive,
+	}
+	if _, err := s.ImportHostSyncedAccount(incomingActive); err != nil {
+		t.Fatalf("ImportHostSyncedAccount: %v", err)
+	}
+	accAfterHostSync := assertStillSuspended("ImportHostSyncedAccount")
+
+	// 3. 后台 OAuth Token 续签（UpdateTokensIfUnchanged）不能覆盖封禁状态
+	committed, err := s.UpdateTokensIfUnchanged(target.ID, accAfterHostSync.Tokens, model.OAuthTokens{
+		AccessToken:     "renewed-access",
+		RefreshToken:    accAfterHostSync.Tokens.RefreshToken,
+		ExpiryTimestamp: 9999999999,
+	})
+	if err != nil || !committed {
+		t.Fatalf("UpdateTokensIfUnchanged: committed=%v err=%v", committed, err)
+	}
+	_ = accAfterSwitch
+	assertStillSuspended("UpdateTokensIfUnchanged")
+}

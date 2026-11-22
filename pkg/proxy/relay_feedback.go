@@ -20,6 +20,7 @@ type replayResponseBody struct {
 type relayResponseInspection struct {
 	FailureKind  string
 	Message      string
+	RawBody      string
 	ContextLimit int64
 	RetryAfterMs int64
 }
@@ -106,7 +107,9 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	if !ok {
 		return inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
 	}
-	return classifyRelayError(resp.StatusCode, payload, headerRetryAfterMs)
+	res := classifyRelayError(resp.StatusCode, payload, headerRetryAfterMs)
+	res.RawBody = strings.TrimSpace(string(prefix))
+	return res
 }
 
 func classifyRelayError(status int, payload officialErrorPayload, headerRetryAfterMs int64) relayResponseInspection {

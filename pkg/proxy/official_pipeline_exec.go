@@ -313,6 +313,9 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 	}
 	if inspection.FailureKind == "account_unavailable" && p.finalAccount != nil && s.accountStore != nil {
 		errMsg := inspection.Message
+		if model.IsAccountSuspendedMessage(inspection.RawBody) {
+			errMsg = inspection.RawBody
+		}
 		if strings.TrimSpace(errMsg) == "" {
 			errMsg = "账号服务已被封禁或暂停使用 (ToS Violation / Account Suspended)"
 		}
@@ -324,8 +327,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
 	if p.isAiChat && p.finalAccount != nil &&
-		(inspection.FailureKind == "model_unsupported" ||
-			(resp.StatusCode == http.StatusForbidden && inspection.FailureKind != "account_unavailable")) {
+		(inspection.FailureKind == "model_unsupported" || resp.StatusCode == http.StatusForbidden) {
 		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)
 	}
 }

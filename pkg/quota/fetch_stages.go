@@ -28,20 +28,22 @@ type quotaFetch struct {
 
 func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 	raw := formatRawErrorResponse(body)
+	hasAdvancedCohort := len(q.models) > 0 && (&model.AccountQuotaSnapshot{Models: q.models}).DetectAdvancedModelsCohort()
 	snapshot := &model.AccountQuotaSnapshot{
-		AccountID:      q.account.ID,
-		Email:          q.account.Profile.Email,
-		FetchedAt:      time.Now().UnixMilli(),
-		TierName:       q.tierName,
-		Tier:           q.lead.Tier,
-		IsPro:          q.lead.IsPro,
-		ProChannelTier: proChannelTierOf(q.lead.IsPro),
-		AICredits:      q.lead.AICredits,
-		Models:         []model.ModelQuotaInfo{},
-		Groups:         []model.QuotaGroup{},
-		IsForbidden:    true,
-		IsError:        false,
-		ErrorMessage:   &raw,
+		AccountID:               q.account.ID,
+		Email:                   q.account.Profile.Email,
+		FetchedAt:               time.Now().UnixMilli(),
+		TierName:                q.tierName,
+		Tier:                    q.lead.Tier,
+		IsPro:                   q.lead.IsPro,
+		ProChannelTier:          proChannelTierOf(q.lead.IsPro),
+		HasAdvancedModelsCohort: hasAdvancedCohort,
+		AICredits:               q.lead.AICredits,
+		Models:                  []model.ModelQuotaInfo{},
+		Groups:                  []model.QuotaGroup{},
+		IsForbidden:             true,
+		IsError:                 false,
+		ErrorMessage:            &raw,
 	}
 	applyTierEvidence(snapshot, q.lead)
 	return snapshot
@@ -222,7 +224,24 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	return nil, nil
 }
 
-func (q *quotaFetch) finish() (*model.AccountQuotaSnapshot, error) {
+func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
+	if shouldProbeInference(ctx) {
+		if probeModel := selectProbeModel(q.models); probeModel != "" {
+			for _, host := range cloudCodeHosts() {
+				probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
+				body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
+				probeCancel()
+				if err == nil && IsFatalAccountProbeError(body, status) {
+					return q.forbidden(body), nil
+				}
+				if status == http.StatusOK {
+					markInferenceProbeVerified(ctx)
+					break
+				}
+			}
+		}
+	}
+
 	if len(q.groups) == 0 {
 		log.Printf("[Quota] retrieveUserQuotaSummary: no parsed summary buckets; retaining %d model quota slots without complete summary evidence", len(q.models))
 	}

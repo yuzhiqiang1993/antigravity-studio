@@ -34,10 +34,14 @@ export function resolveAccountModelAvailability(
 ): AccountModelAvailability {
   if (active) return { state: 'active', reason: 'using' };
   // ERROR also covers transport and persistence failures; require explicit account-level evidence.
+  const lastErr =
+    account.lastErrorMessage ||
+    (account as unknown as { last_error_message?: string | null }).last_error_message ||
+    '';
   const bannedAccount = /\b(?:account|service|project) (?:banned|disabled|suspended|revoked)|tos_violation|terms of service|violation of terms\b/i;
   const confirmedAccountError = account.status === 'ERROR' &&
-    (/\b401\b|unauthorized|invalid_grant|token (?:expired|revoked)|Token 已失效/i.test(account.lastErrorMessage || '') ||
-      bannedAccount.test(account.lastErrorMessage || ''));
+    (/\b401\b|unauthorized|invalid_grant|token (?:expired|revoked)|Token 已失效/i.test(lastErr) ||
+      bannedAccount.test(lastErr));
   // isForbidden is account-wide (including license/region rejection), not a model denial.
   // A bare 403/forbidden message without that flag cannot establish account-wide failure.
   if (account.has_usable_credential !== true || account.status === 'EXPIRED' || isSnapshotCredentialExpired(snapshot) || confirmedAccountError ||

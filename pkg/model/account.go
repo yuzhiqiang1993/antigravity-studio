@@ -173,3 +173,35 @@ type AccountSwitchRequest struct {
 	RestartApp    bool `json:"restartApp"`
 	RestartVSCode bool `json:"restartVsCode"`
 }
+
+// IsAccountSuspendedMessage 判定错误信息是否属于账号级服务条款封禁或服务停用（如 ToS Violation / Project Suspended）。
+func IsAccountSuspendedMessage(body string) bool {
+	lower := strings.ToLower(strings.TrimSpace(body))
+	if lower == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"tos_violation",
+		"terms of service",
+		"violation of terms",
+		"service has been disabled",
+		"project_suspended",
+		"consumer_suspended",
+		"service_disabled",
+		"billing_disabled",
+		"account has been suspended",
+		"project has been suspended",
+		"account_disabled",
+		"account_banned",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSuspended 判定账号当前是否携带已确认的服务封禁/停用记录。
+func (a AccountInfo) IsSuspended() bool {
+	return a.LastErrorMessage != nil && IsAccountSuspendedMessage(*a.LastErrorMessage)
+}

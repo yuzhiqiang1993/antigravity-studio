@@ -269,7 +269,7 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
           results[ids[index]] = result.status === 'fulfilled'
             ? result.value : failedResult(ids[index], result.reason);
         });
-        await get().fetchQuotas();
+        await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
         return results;
       }).finally(() => {
         refreshAllTask = null;
@@ -288,7 +288,9 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
       }
       return trackAccount(accountId, async () => {
         const result = requireResult(accountId, await StudioApi.refreshAccountQuota(accountId));
-        if (result.success && !refreshAllTask) await get().fetchQuotas();
+        if (result.success && !refreshAllTask) {
+          await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
+        }
         return result;
       });
     },
