@@ -57,6 +57,8 @@ export interface AccountInfo {
   gemini_status: string;
   /** AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED */
   claude_status: string;
+  /** CloudCodeProjectID 记录该账号经 loadCodeAssist 返回的真实 cloudaicompanionProject，供跨号接力与主动控制面请求复用。 */
+  cloud_code_project_id?: string;
   /** HasUsableCredential 仅用于 IPC 投影，发送前从真实凭据重算；持久化值不能用于调度判断。 */
   has_usable_credential: boolean;
   /** HasRefreshToken 仅用于 IPC 投影，发送前从真实 Refresh Token 重算；不信任持久化值。 */

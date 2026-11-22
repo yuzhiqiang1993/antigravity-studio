@@ -37,8 +37,9 @@ func (s *AccountStore) Save(ctx context.Context, file *model.AccountStoreFile) e
 	if file == nil {
 		return fmt.Errorf("cannot save nil account store file")
 	}
-	return s.mutateAccountsWithSuppression(func(_ []model.AccountInfo, _ string, _ []string, _ []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
-		return snapshotAccountList(file.Accounts), file.ActiveAccountID, append([]string{}, file.CustomTags...), normalizeSuppressedEmails(file.SuppressedHostSyncEmails), true, nil
+	return s.mutateAccountsWithSuppression(func(old []model.AccountInfo, _ string, _ []string, _ []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
+		next, err := replacementAccountSnapshot(old, file.Accounts)
+		return next, file.ActiveAccountID, append([]string{}, file.CustomTags...), normalizeSuppressedEmails(file.SuppressedHostSyncEmails), true, err
 	})
 }
 
@@ -220,23 +221,22 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	customTags := append([]string{}, s.customTags...)
 	suppressed := slices.Clone(s.suppressedHostSyncEmails)
 	originalBackup := s.requiresInvalidBackup
-	suspendedErrs := make(map[string]*string)
-	for i := range accounts {
-		if accounts[i].ID == acc.ID || (accounts[i].Profile.Email != "" && strings.EqualFold(accounts[i].Profile.Email, acc.Profile.Email)) {
-			if msg := s.suspendedErrorMessageLocked(accounts[i]); msg != nil {
-				suspendedErrs[accounts[i].ID] = msg
-			}
-		}
+	targetIdx, err := importAccountIndex(accounts, acc)
+	var suspendedErr *string
+	if targetIdx >= 0 {
+		suspendedErr = s.suspendedErrorMessageLocked(accounts[targetIdx])
 	}
 	s.mu.RUnlock()
+	if err != nil {
+		return err
+	}
 
 	var target model.AccountInfo
-	var targetIdx = -1
 	for i := range accounts {
-		if accounts[i].ID == acc.ID || (accounts[i].Profile.Email != "" && strings.EqualFold(accounts[i].Profile.Email, acc.Profile.Email)) {
+		if i == targetIdx {
 			accounts[i].IsActive = true
-			if msg := suspendedErrs[accounts[i].ID]; msg != nil {
-				copied := *msg
+			if suspendedErr != nil {
+				copied := *suspendedErr
 				accounts[i].Status = model.AccountStatusError
 				accounts[i].LastErrorMessage = &copied
 			} else {
@@ -254,13 +254,13 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 				accounts[i].Profile.AvatarURL = acc.Profile.AvatarURL
 			}
 			target = accounts[i]
-			targetIdx = i
 		} else {
 			accounts[i].IsActive = false
 		}
 	}
 
 	if targetIdx < 0 {
+		acc.CloudCodeProjectID = ""
 		acc.IsActive = true
 		acc.Status = model.AccountStatusActive
 		target = acc

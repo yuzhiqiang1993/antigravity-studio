@@ -402,14 +402,26 @@ func normalizeActiveAccount(accounts []model.AccountInfo, preferredID string) (s
 
 // SaveAccounts 保存账号列表，并完整保留 activeAccountId 与 customTags；显式保存的账号解除宿主自动同步抑制。
 func (s *AccountStore) SaveAccounts(accounts []model.AccountInfo) error {
-	return s.mutateAccountsWithSuppression(func(_ []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
-		nextActiveID, _ := normalizeActiveAccount(accounts, activeID)
-		emails := make([]string, 0, len(accounts))
-		for _, a := range accounts {
+	var normalized []model.AccountInfo
+	err := s.mutateAccountsWithSuppression(func(old []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
+		next, err := replacementAccountSnapshot(old, accounts)
+		if err != nil {
+			return nil, "", nil, nil, false, err
+		}
+		nextActiveID, _ := normalizeActiveAccount(next, activeID)
+		normalized = next
+		emails := make([]string, 0, len(next))
+		for _, a := range next {
 			emails = append(emails, a.Profile.Email)
 		}
-		return snapshotAccountList(accounts), nextActiveID, customTags, removeSuppressedEmails(suppressedEmails, emails...), true, nil
+		return next, nextActiveID, customTags, removeSuppressedEmails(suppressedEmails, emails...), true, nil
 	})
+	if err == nil {
+		for i := range accounts {
+			accounts[i].IsActive = normalized[i].IsActive
+		}
+	}
+	return err
 }
 
 // SaveAccount 新增或更新单个账号（全程持锁执行 RMW 与持久化）。
@@ -433,6 +445,9 @@ func (s *AccountStore) DeleteAccount(idOrEmail string) error {
 		var removedEmails []string
 		for _, a := range oldAccounts {
 			if a.ID == idOrEmail || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(idOrEmail)) {
+				if len(removedIDs) > 0 {
+					return nil, "", nil, nil, false, fmt.Errorf("标识与多个账号匹配，拒绝删除: %s", idOrEmail)
+				}
 				removedIDs = append(removedIDs, a.ID)
 				if email := strings.TrimSpace(a.Profile.Email); email != "" {
 					removedEmails = append(removedEmails, email)
