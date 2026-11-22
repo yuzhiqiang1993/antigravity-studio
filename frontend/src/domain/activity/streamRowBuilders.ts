@@ -184,6 +184,8 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     isRelayed,
     hostAccount: hostEmail,
     routedAccount: routedEmail,
+    routedAccountId: log.routed_account_id?.trim() || null,
+    routedAccountRaw: (log.routed_account_email?.trim() || log.host_account_email?.trim()) || null,
     accountTooltip,
     routingReason: activityRoutingReason(log) || undefined,
 

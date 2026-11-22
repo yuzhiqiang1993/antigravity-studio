@@ -1,5 +1,6 @@
 import React from 'react';
 import { StudioTooltip } from '../StudioTooltip';
+import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 import {
   ActivityActionBadgeGroup,
@@ -47,6 +48,27 @@ function CompactRouteValue({ tooltip, tone, maxWidth = 480, children }: {
     <StudioTooltip position="above" maxWidth={maxWidth} className="min-w-0 shrink overflow-hidden" text={tooltip}>
       <span className={`truncate font-mono text-[13px] font-semibold ${tone}`}>{children}</span>
     </StudioTooltip>
+  );
+}
+
+function CompactAccountValue({ item, meta, tooltip }: {
+  item: ActivityStreamRowItem;
+  meta: ActivityRowVisualMeta;
+  tooltip: string;
+}) {
+  return (
+    <div className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+      <CompactRouteValue tooltip={tooltip} tone="text-[var(--studio-status-success)]" maxWidth={520}>
+        {meta.accountLabel}
+      </CompactRouteValue>
+      {item.isOfficial && meta.accountLabel && (item.routedAccountId || item.routedAccountRaw) && (
+        <ResolvedAccountTierBadge
+          accountId={item.routedAccountId}
+          email={item.routedAccountRaw}
+          size="xs"
+        />
+      )}
+    </div>
   );
 }
 
@@ -131,9 +153,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
     </CompactRouteValue>
   );
   const compactAccountNode = (
-    <CompactRouteValue tooltip={accountTooltipText} tone="text-[var(--studio-status-success)]" maxWidth={520}>
-      {meta.accountLabel}
-    </CompactRouteValue>
+    <CompactAccountValue item={item} meta={meta} tooltip={accountTooltipText} />
   );
 
   return (

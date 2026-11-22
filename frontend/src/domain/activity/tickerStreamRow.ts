@@ -145,6 +145,10 @@ function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = fals
     isRelayed: hasDifferentHost,
     hostAccount: dispatch.official ? hostDisplay : null,
     routedAccount: dispatch.official ? routedDisplay : null,
+    routedAccountId: dispatch.official ? (dispatch.accountId || rawLog?.routed_account_id?.trim() || null) : null,
+    routedAccountRaw: dispatch.official
+      ? (dispatch.accountRaw || rawLog?.routed_account_email?.trim() || rawLog?.host_account_email?.trim() || null)
+      : null,
     providerName: dispatch.official ? null : (dispatch.provider || '--'),
     accountTooltip,
     routingReason: conciseReason || undefined,

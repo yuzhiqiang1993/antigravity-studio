@@ -6,6 +6,7 @@ import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { SkeletonCard } from '../../../components/StudioDialogScaffold';
 import { StudioSelect, type StudioSelectOption } from '../../../components/StudioMenu';
+import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../domain/model/providerUtils';
@@ -21,6 +22,11 @@ import type {
   ModelMetaInfo,
   ModelTestStatus,
 } from '../../../domain/model/types';
+
+export interface OfficialCatalogAccountOption extends StudioSelectOption<string> {
+  accountId?: string;
+  showBadgeInMenu?: boolean;
+}
 
 export interface OfficialModelsViewProps {
   groupedModels: GroupedOfficialModel[];
@@ -39,7 +45,7 @@ export interface OfficialModelsViewProps {
   isUpdatingHost?: boolean;
   onSelectHost: (host: OfficialCatalogHostPreference) => void;
   selectedAccountID: string;
-  accountOptions: StudioSelectOption<string>[];
+  accountOptions: OfficialCatalogAccountOption[];
   onSelectAccount: (accountID: string) => void;
   onTestConnection: () => void;
   onRefresh: () => void;
@@ -243,13 +249,23 @@ function renderSourceSelectors(props: OfficialModelsViewProps, host: ReturnType<
       <StudioTooltip text={s.modelsOfficialAccountTooltip} position="above">
         <StudioSelect<string>
           value={selectedAccountID}
-          options={accountOptions.map((option) => ({ ...option, triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}` }))}
+          options={accountOptions.map((option) => ({
+            ...option,
+            triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}`,
+            triggerTrailing: option.accountId ? (
+              <ResolvedAccountTierBadge accountId={option.accountId} size="xs" />
+            ) : undefined,
+            trailing:
+              option.showBadgeInMenu && option.accountId ? (
+                <ResolvedAccountTierBadge accountId={option.accountId} size="xs" />
+              ) : undefined,
+          }))}
           onChange={onSelectAccount}
           disabled={isUpdatingHost || isFetching || isTesting}
           size="sm"
           triggerHeight={32}
           align="right"
-          minWidth={260}
+          minWidth={268}
         />
       </StudioTooltip>
     </>

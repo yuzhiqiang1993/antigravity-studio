@@ -28,6 +28,10 @@ export interface TickerAttribution extends TickerQueueItem {
   upstreamModel: string;
   responseModel: string;
   account: string;
+  /** 未脱敏的原始官方账号邮箱（仅用于查找账号等级等内部匹配，不直接渲染） */
+  accountRaw?: string;
+  /** 实际路由账号 ID（用于精准匹配账号池与配额快照） */
+  accountId?: string;
   hostAccount: string;
   provider: string;
   strategyLabel: string;
@@ -309,6 +313,8 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     upstreamModel,
     responseModel,
     account,
+    accountRaw: official && accountKnown ? rawAccount.trim() : undefined,
+    accountId: official ? (log?.routed_account_id?.trim() || undefined) : undefined,
     hostAccount: mask(firstNonBlankText(log?.host_account_email, session?.hostAccountEmail)),
     provider,
     strategyLabel: mask(strategyLabel(strategy, en, rawReason)),

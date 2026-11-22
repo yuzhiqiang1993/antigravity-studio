@@ -13,7 +13,7 @@ import type {
   OfficialCatalogModel,
 } from '../../../domain/model/types';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { resolveAccountTier } from '../../../domain/quota/types';
+import { sortAccountsByTier } from '../../../domain/quota/tierBadgeStyle';
 import {
   resolveOfficialCatalogHostState,
   type OfficialCatalogHostPreference,
@@ -57,45 +57,6 @@ function useCatalogSnapshot() {
     isUpdatingOfficialHost, setIsUpdatingOfficialHost, officialModelsError,
     setOfficialModelsError, officialSourceError, setOfficialSourceError, officialCatalogModels,
   };
-}
-
-function catalogAccountTierRank(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-): number {
-  const tier =
-    resolveAccountTier(snapshot) ??
-    (String(account.profile?.tier || '').trim().toUpperCase() || 'PRO');
-  switch (tier) {
-    case 'ULTRA':
-      return 0;
-    case 'ENTERPRISE':
-      return 1;
-    case 'PRO':
-      return snapshot?.hasAdvancedModelsCohort ? 2 : 3;
-    default:
-      return 4;
-  }
-}
-
-function formatCatalogAccountTierLabel(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  s: Record<string, string>,
-): string {
-  const tier =
-    resolveAccountTier(snapshot) ??
-    (String(account.profile?.tier || '').trim().toUpperCase() || 'PRO');
-  switch (tier) {
-    case 'ULTRA':
-      return s.accountsTierUltra || 'Ultra';
-    case 'ENTERPRISE':
-      return s.accountsTierEnterprise || 'Enterprise';
-    case 'FREE':
-      return s.accountsTierFree || 'Free';
-    default:
-      return s.accountsTierPro || 'Pro';
-  }
 }
 
 function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
@@ -163,28 +124,27 @@ function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnTy
     : null;
 
   const orderedAccounts = useMemo(
-    () =>
-      [...accounts].sort((a, b) => {
-        const diff =
-          catalogAccountTierRank(a, quotas[a.id]) - catalogAccountTierRank(b, quotas[b.id]);
-        if (diff !== 0) return diff;
-        return (a.profile?.email || a.id)
-          .toLowerCase()
-          .localeCompare((b.profile?.email || b.id).toLowerCase());
-      }),
+    () => sortAccountsByTier(accounts, quotas),
     [accounts, quotas]
   );
+
+  const hostMatchedAccount = currentEmail
+    ? accounts.find((a) => a.profile.email.trim().toLowerCase() === currentEmail)
+    : undefined;
 
   const accountOptions = [
     {
       value: '',
-      label: `${s.modelsOfficialAccountCurrent} · ${displayMaskedEmail(currentEmail, isPrivacyMode, s.modelsOfficialAccountNotLoggedIn)}${currentEmail && !accounts.some((a) => a.profile.email.trim().toLowerCase() === currentEmail) ? ` · ${s.modelsOfficialAccountNotImported}` : ''}`,
+      label: `${s.modelsOfficialAccountCurrent} · ${displayMaskedEmail(currentEmail, isPrivacyMode, s.modelsOfficialAccountNotLoggedIn)}${currentEmail && !hostMatchedAccount ? ` · ${s.modelsOfficialAccountNotImported}` : ''}`,
       description: s.modelsOfficialAccountFollowHost,
+      accountId: hostMatchedAccount?.id,
+      showBadgeInMenu: false,
     },
     ...orderedAccounts.map((account) => ({
       value: account.id,
       label: displayMaskedEmail(account.profile.email, isPrivacyMode),
-      description: formatCatalogAccountTierLabel(account, quotas[account.id], s),
+      accountId: account.id,
+      showBadgeInMenu: true,
     })),
     ...(selectedAccountID && !selectedAccount
       ? [{ value: selectedAccountID, label: s.modelsOfficialAccountMissing }]

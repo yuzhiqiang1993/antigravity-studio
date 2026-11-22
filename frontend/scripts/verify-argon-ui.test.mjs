@@ -857,7 +857,7 @@ test('Claude screening preserves the last model, follows live progress and appli
     events: { StudioEvents: { onClaudeScreeningProgress: (cb) => { publish = cb; return () => {}; } } },
     useNotificationStore: { notify: { success: () => calls.push('success') } },
     StudioDialogScaffold: { StudioDialogScaffold: 'dialog' }, StudioButton: { StudioButton: 'button' },
-    StatusBadge: { StatusBadge: 'badge' },
+    StatusBadge: { StatusBadge: 'badge' }, ResolvedAccountTierBadge: { ResolvedAccountTierBadge: 'tier-badge' },
   });
   const props = { accounts: [{ id: 'a' }, { id: 'b' }], initialSelectedAccountId: 'b',
     onApplied: () => calls.push('applied'), onDismiss: () => calls.push('dismiss') };

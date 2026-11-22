@@ -3,8 +3,23 @@ import type { ActivityLog } from '../../types';
 import { formatDateTime } from '../../utils/format';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import { displayActivityEmail } from '../../domain/activity/displayPrivacy';
+import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
 import { SectionCard, DetailRow } from './ActivityDetailPrimitives';
 import { type resolveActivityPurposeMeta, type resolveActivityRouteMeta } from '../../domain/activity/activityDetailHelpers';
+
+function renderAccountValue(
+  displayText: string,
+  isOfficial: boolean,
+  rawEmail: string,
+  accountId?: string | null,
+) {
+  return (
+    <span className="inline-flex max-w-full items-center justify-end gap-1.5">
+      <span className="truncate">{displayText}</span>
+      {isOfficial && <ResolvedAccountTierBadge accountId={accountId} email={rawEmail} size="xs" />}
+    </span>
+  );
+}
 
 /** 3. 路由与调用信息板块 */
 export const ActivityRouteSection: React.FC<{
@@ -83,13 +98,26 @@ export const ActivityRouteSection: React.FC<{
       {isDifferentAccount && log.host_account_email && (
         <DetailRow
           name={label('activityDetailHostAccount', '客户端当前账号')}
-          value={displayEmail(log.host_account_email)}
+          value={renderAccountValue(
+            displayEmail(log.host_account_email),
+            Boolean(log.is_official_passthrough),
+            log.host_account_email,
+          )}
         />
       )}
       {(accountEmail || log.is_official_passthrough) && (
         <DetailRow
           name={label('activityDetailRoutedAccount', '出口账号')}
-          value={accountEmail ? displayEmail(accountEmail) : label('activityDetailOfficialAccount', '官方直连')}
+          value={
+            accountEmail
+              ? renderAccountValue(
+                  displayEmail(accountEmail),
+                  Boolean(log.is_official_passthrough),
+                  accountEmail,
+                  log.routed_account_id,
+                )
+              : label('activityDetailOfficialAccount', '官方直连')
+          }
         />
       )}
       {log.routed_account_id && (
