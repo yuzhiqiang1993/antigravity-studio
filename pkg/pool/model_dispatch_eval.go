@@ -1,7 +1,6 @@
 package pool
 
 import (
-	"context"
 	"strings"
 	"time"
 
@@ -23,12 +22,7 @@ func (p *AccountPool) EvaluateModelDispatch(
 	}
 
 	accounts := p.accountStore.GetAccounts()
-	var quotas map[string]model.AccountQuotaSnapshot
-	if p.quotaStore != nil {
-		if loaded, err := p.quotaStore.GetAllSnapshots(context.Background()); err == nil {
-			quotas = loaded
-		}
-	}
+	quotas := p.getQuotas()
 	if quotas == nil {
 		quotas = map[string]model.AccountQuotaSnapshot{}
 	}

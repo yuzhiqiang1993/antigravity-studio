@@ -150,14 +150,14 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 	}
 	for k, v := range disk.Placeholders {
 		if ph, ok := normalizePlaceholderKey(k); ok {
-			if canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v))); canon != "" && !isPlaceholderOrInternal(canon) {
+			if canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v))); canon != "" && !isPlaceholderOrInternal(canon) && !isQuotaSummaryBucketID(canon) {
 				r.placeholders[ph] = canon
 			}
 		}
 	}
 	for k, v := range disk.CanonicalDisplayNames {
 		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
-		if canon == "" {
+		if canon == "" || isQuotaSummaryBucketID(canon) {
 			continue
 		}
 		if clean, ok := sanitizeLearnedDisplayName(canon, canon, v); ok {
@@ -167,26 +167,26 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 	for k, v := range disk.ModelFamilies {
 		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
 		fam := strings.ToLower(strings.TrimSpace(v))
-		if canon != "" && fam != "" {
+		if canon != "" && fam != "" && !isQuotaSummaryBucketID(canon) {
 			r.modelFamilies[canon] = fam
 		}
 	}
 	for k, v := range disk.ModelContextWindows {
 		key := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
-		if key != "" && v > 0 {
+		if key != "" && v > 0 && !isQuotaSummaryBucketID(key) {
 			r.modelContextWindows[key] = v
 		}
 	}
 	for _, variant := range disk.ArgonVariants {
 		clean := strings.TrimSpace(model.NormalizeModelID(variant))
-		if clean != "" && !isPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) {
+		if clean != "" && !isPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) && !isOrchestratorOrWorkerModelID(clean) {
 			r.argonVariants[clean] = struct{}{}
 		}
 	}
 	for k, v := range disk.Aliases {
 		aliasKey := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
 		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v)))
-		if aliasKey != "" && canon != "" && !isPlaceholderOrInternal(canon) {
+		if aliasKey != "" && canon != "" && !isPlaceholderOrInternal(canon) && !isQuotaSummaryBucketID(aliasKey) && !isQuotaSummaryBucketID(canon) {
 			r.aliases[aliasKey] = canon
 		}
 	}

@@ -35,7 +35,7 @@ func ResolveModelFamily(modelID string) string {
 // Family-only IDs are internal quota/dashboard queries, not concrete model permissions.
 func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	id := model.NormalizeModelID(modelID)
-	routingID, valid := accountRoutingModelID(snap, id)
+	routingID, valid := accountRoutingModelID(snap, id, poolQuotas...)
 	if !valid {
 		return false
 	}
@@ -59,7 +59,11 @@ func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuot
 		}
 		found = true
 	}
-	return found
+	if found {
+		return true
+	}
+	_, ok := ResolveAccountEquivalentModel(snap, id, poolQuotas...)
+	return ok
 }
 
 func modelQuotaMatches(q model.ModelQuotaInfo, id string) bool {
@@ -86,10 +90,15 @@ func matchedRoutingModelID(snap *model.AccountQuotaSnapshot, id string, includeD
 	return resolved, found
 }
 
-func accountRoutingModelID(snap *model.AccountQuotaSnapshot, modelID string) (string, bool) {
+func accountRoutingModelID(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (string, bool) {
 	id := model.NormalizeModelID(modelID)
 	if resolved, found := matchedRoutingModelID(snap, id, true); found {
 		return resolved, resolved != ""
+	}
+	if equiv, ok := ResolveAccountEquivalentModel(snap, id, poolQuotas...); ok {
+		if resolved := model.NormalizeModelID(equiv.ID); resolved != "" {
+			return resolved, true
+		}
 	}
 	return id, true
 }

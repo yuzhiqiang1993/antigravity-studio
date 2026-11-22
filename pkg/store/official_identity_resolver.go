@@ -70,6 +70,39 @@ func (r *OfficialIdentityRegistry) ResolveCanonicalDisplayName(canonicalID strin
 	return FormatOfficialDisplayName(cleaned)
 }
 
+// LookupExactModelDisplayName 查询无思考档位后缀的具体模型或占位符在注册表中已学习的权威展示名。
+// 带 -low/-medium/-high/-xhigh 等推理档位后缀的模型返回 false，避免跨档位误判同义。
+func (r *OfficialIdentityRegistry) LookupExactModelDisplayName(rawID string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	cleaned := strings.TrimSpace(stripModelWrapperPrefix(rawID))
+	if cleaned == "" {
+		return "", false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	lookup := strings.ToLower(cleaned)
+	if ph, ok := normalizePlaceholderKey(cleaned); ok {
+		canon := r.placeholders[ph]
+		if canon == "" {
+			return "", false
+		}
+		lookup = canon
+	} else if canon := r.aliases[lookup]; canon != "" {
+		lookup = canon
+	}
+	if model.ModelSeriesKey(lookup) != lookup {
+		return "", false
+	}
+	disp := strings.TrimSpace(r.canonicalDisplayNames[lookup])
+	if disp == "" {
+		return "", false
+	}
+	return disp, true
+}
+
 // PricingFallbackKeys 为官方内部编排/Worker/安全审查别名推导基础计价规范 ID（不改变统计归类身份）。
 func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []string {
 	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))
@@ -509,4 +542,15 @@ func appendUniqueString(slice []string, item string) []string {
 func isQuotaSummaryBucketID(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
 	return strings.HasSuffix(lower, "-weekly") || strings.HasSuffix(lower, "-5h") || strings.HasSuffix(lower, "-daily")
+}
+
+// IsOrchestratorOrWorkerModelID 判断模型标识是否为编排器或子代理 Worker 包装变体。
+// 此类变体随宿主构建号（cl=）与订阅层级（如 Ultra vs Pro）分化，不作为基础推理档位集合的必选成员。
+func IsOrchestratorOrWorkerModelID(raw string) bool {
+	return isOrchestratorOrWorkerModelID(raw)
+}
+
+func isOrchestratorOrWorkerModelID(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
+	return strings.Contains(lower, "orchestrator") || strings.Contains(lower, "worker")
 }

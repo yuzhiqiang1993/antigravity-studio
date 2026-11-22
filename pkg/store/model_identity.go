@@ -87,8 +87,10 @@ func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 		switch lowerCanon {
 		case "gemini-flash-worker-agy":
 			addOfficialWithVendor("gemini-4-hydrogen")
-		case "gemini-pro-orchestrator-g1-pro":
+		case "gemini-pro-orchestrator-g1-pro", "gemini-pro-orchestrator-argon":
 			addOfficialWithVendor("gemini-4-argon")
+		case "gemini-pro-orchestrator":
+			addOfficialWithVendor("gemini-4-carbon")
 		case "gemini-pro-orchestrator-neon":
 			addOfficialWithVendor("gemini-4-neon")
 		}

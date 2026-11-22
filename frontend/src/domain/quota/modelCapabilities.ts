@@ -355,11 +355,12 @@ export function runtimeSchedulingGroup(record: Record<string, unknown>): Schedul
     record.modelName ||
     ''
   ).toLowerCase();
-  if (/argon/.test(id)) return 'gemini-argon';
+  const display = String(record.display_name || record.displayName || '').toLowerCase();
+  if (/argon/.test(id) || /\bargon\b/.test(display) || id.replace(/^models\//, '') === 'gemini-pro-orchestrator-g1-pro') {
+    return 'gemini-argon';
+  }
   if (id.includes('claude')) return 'claude';
   if (id.includes('gemini')) return 'gemini';
-  const display = String(record.display_name || record.displayName || '').toLowerCase();
-  if (/\bargon\b/.test(display)) return 'gemini-argon';
   if (display.includes('claude')) return 'claude';
   if (display.includes('gemini')) return 'gemini';
   return explicit === 'claude' || explicit === 'gemini' ? explicit : null;
@@ -463,7 +464,10 @@ export function formatFeatureCapabilityTooltip(
  * 在卡片能力区展示时，剥除分区标题已表达的冗余家族/池前缀与括号标识，
  * 保留模型核心代号或版本后缀；完整全称仍在悬浮提示中保留。
  */
-export function formatCompactFeatureLabel(feat: Pick<FeatureModelCapability, 'displayName' | 'family' | 'quotaPool'>): string {
+export function formatCompactFeatureLabel(
+  feat: Pick<FeatureModelCapability, 'displayName' | 'family' | 'quotaPool'>,
+  siblingFeatures?: ReadonlyArray<Pick<FeatureModelCapability, 'displayName'>>,
+): string {
   let label = String(feat.displayName || '').trim();
   if (!label) return '';
 
@@ -485,9 +489,19 @@ export function formatCompactFeatureLabel(feat: Pick<FeatureModelCapability, 'di
   }
 
   if (feat.quotaPool === 'advanced') {
-    const withoutArgonTag = label.replace(/\s*\(Argon\)\s*$/i, '').trim();
-    if (withoutArgonTag) {
-      label = withoutArgonTag;
+    const roleMatch = /^(Orchestrator|Worker)\s*\(/i.exec(label);
+    const hasMultipleSameRole = Boolean(
+      roleMatch &&
+      siblingFeatures &&
+      siblingFeatures.filter((item) =>
+        new RegExp(`^${roleMatch[1]}\\b`, 'i').test(String(item.displayName || '').trim()),
+      ).length > 1,
+    );
+    if (!hasMultipleSameRole) {
+      const withoutArgonTag = label.replace(/\s*\(Argon\)\s*$/i, '').trim();
+      if (withoutArgonTag) {
+        label = withoutArgonTag;
+      }
     }
   }
 

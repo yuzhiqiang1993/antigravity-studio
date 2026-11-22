@@ -29,11 +29,12 @@ type officialPipeline struct {
 	relayEnabled  bool
 	relayCfg      model.AccountPoolRelayConfig
 
-	isAiChat            bool
-	origExplicitModelID string
-	modelID             string
-	wireUpstreamModelID string
-	incomingToken       string
+	isAiChat                bool
+	origExplicitModelID     string
+	modelID                 string
+	wireUpstreamModelID     string
+	baseWireUpstreamModelID string
+	incomingToken           string
 	sess                requestSessionContext
 	dCtx                model.AccountDecisionContext
 

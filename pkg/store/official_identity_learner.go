@@ -143,15 +143,18 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 	for _, id := range nonPlaceholderIDs {
 		lowerID := strings.ToLower(id)
 		aliases = appendUniqueString(aliases, lowerID)
-		if isArgon && !isDisabled && !isInternal {
+		if isArgon && !isDisabled && !isInternal && !isOrchestratorOrWorkerModelID(id) {
 			if !strings.EqualFold(id, explicitCanonical) {
 				argonVars = appendUniqueString(argonVars, id)
 			} else if m.CatalogModelID != "" && !isPlaceholderOrEmpty(m.CatalogModelID) {
-				argonVars = appendUniqueString(argonVars, stripModelWrapperPrefix(m.CatalogModelID))
+				catID := stripModelWrapperPrefix(m.CatalogModelID)
+				if !isOrchestratorOrWorkerModelID(catID) {
+					argonVars = appendUniqueString(argonVars, catID)
+				}
 			}
 		}
 	}
-	if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(nonPlaceholderIDs) > 0 {
+	if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(nonPlaceholderIDs) > 0 && !isOrchestratorOrWorkerModelID(nonPlaceholderIDs[0]) {
 		argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
 	}
 
@@ -284,7 +287,7 @@ func (r *OfficialIdentityRegistry) applyCandidateLocked(
 	}
 
 	for _, variant := range c.variants {
-		if variant == "" || isPlaceholderOrEmpty(variant) || isQuotaSummaryBucketID(variant) {
+		if variant == "" || isPlaceholderOrEmpty(variant) || isQuotaSummaryBucketID(variant) || isOrchestratorOrWorkerModelID(variant) {
 			continue
 		}
 		if _, exists := r.argonVariants[variant]; !exists {
@@ -319,10 +322,10 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 		isArgon := groupIsArgon || m.HasArgonIdentity()
 		if isArgon {
 			fam = model.QuotaGroupGeminiArgon
-			if id != "" && !isPlaceholderOrEmpty(id) && !isQuotaSummaryBucketID(id) && !m.Disabled {
+			if id != "" && !isPlaceholderOrEmpty(id) && !isQuotaSummaryBucketID(id) && !isOrchestratorOrWorkerModelID(id) && !m.Disabled {
 				directArgonVars = appendUniqueString(directArgonVars, id)
 			}
-			if rt != "" && !isPlaceholderOrEmpty(rt) && !isQuotaSummaryBucketID(rt) && !m.Disabled {
+			if rt != "" && !isPlaceholderOrEmpty(rt) && !isQuotaSummaryBucketID(rt) && !isOrchestratorOrWorkerModelID(rt) && !m.Disabled {
 				directArgonVars = appendUniqueString(directArgonVars, rt)
 			}
 			if ph, ok := normalizePlaceholderKey(id); ok {
@@ -475,6 +478,9 @@ func historyModelCandidate(rawModelID, rawJSON string) (learnedModelCandidate, b
 	rawDisp := firstNonEmptyTrimmed(doc.DisplayNameSnk, doc.DisplayName)
 	cleanDisp, _ := sanitizeLearnedDisplayName(rawModelID, canonicalSource, rawDisp)
 	fam := inferFamilyFromCanonical(canonicalSource)
+	if fam != model.QuotaGroupGeminiArgon && strings.Contains(strings.ToLower(cleanDisp), "argon") {
+		fam = model.QuotaGroupGeminiArgon
+	}
 	isArgon := fam == model.QuotaGroupGeminiArgon
 	return learnedModelCandidate{
 		canonical:    canonicalSource,

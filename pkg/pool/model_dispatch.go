@@ -102,6 +102,22 @@ func resolvePreferredAccountsForModel(
 		return nil, false
 	}
 	ids := cfg.PreferredAccountsForModel(seriesKey)
+	if len(ids) == 0 && len(quotas) > 0 {
+		for _, acc := range allAccounts {
+			snap, ok := quotas[acc.ID]
+			if !ok {
+				continue
+			}
+			if equiv, matched := ResolveAccountEquivalentModel(&snap, rawModelID, quotas); matched {
+				if altKey := model.ModelSeriesKey(equiv.ID); altKey != "" && altKey != seriesKey {
+					if altIDs := cfg.PreferredAccountsForModel(altKey); len(altIDs) > 0 {
+						ids = altIDs
+						break
+					}
+				}
+			}
+		}
+	}
 	if len(ids) == 0 {
 		return nil, false
 	}

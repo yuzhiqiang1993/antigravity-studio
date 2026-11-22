@@ -14,6 +14,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 // relayFailoverDelayFn 在跨账号接力/故障转移切换前引入 300~1000ms 随机退避，
@@ -168,6 +169,38 @@ func (e *relayedProjectResolveError) Unwrap() error {
 	return e.err
 }
 
+func (p *officialPipeline) resolveRelayedEquivalentWireModel() string {
+	if !p.isCrossAccountRelay() || p.server == nil || p.server.accountStore == nil || p.finalAccount == nil {
+		return ""
+	}
+	targetSnap, ok := p.server.accountStore.GetQuotaSnapshot(p.finalAccount.ID)
+	if !ok {
+		return ""
+	}
+	srcModelID := strings.TrimSpace(p.baseWireUpstreamModelID)
+	if srcModelID == "" {
+		srcModelID = strings.TrimSpace(p.dCtx.ModelID)
+	}
+	if srcModelID == "" {
+		return ""
+	}
+	equiv, matched := pool.ResolveAccountEquivalentModel(&targetSnap, srcModelID)
+	if !matched {
+		equiv, matched = pool.ResolveAccountEquivalentModel(&targetSnap, srcModelID, p.server.accountStore.QuotasSnapshotReadOnly())
+	}
+	if !matched {
+		return ""
+	}
+	targetWire := strings.TrimSpace(model.NormalizeModelID(equiv.RuntimeModelID))
+	if targetWire == "" {
+		targetWire = strings.TrimSpace(model.NormalizeModelID(equiv.ID))
+	}
+	if targetWire == "" || strings.EqualFold(targetWire, model.NormalizeModelID(srcModelID)) {
+		return ""
+	}
+	return targetWire
+}
+
 func (p *officialPipeline) prepareRelayedUpstreamBody(fullURL string) ([]byte, error) {
 	if !p.isCrossAccountRelay() {
 		return p.bodyBytes, nil
@@ -190,5 +223,9 @@ func (p *officialPipeline) prepareRelayedUpstreamBody(fullURL string) ([]byte, e
 		}
 		targetProjectID = pid
 	}
-	return scopeRelayedUpstreamBody(env, p.finalAccount.ID, targetProjectID)
+	targetWireModel := p.resolveRelayedEquivalentWireModel()
+	if targetWireModel != "" {
+		p.wireUpstreamModelID = targetWireModel
+	}
+	return scopeRelayedUpstreamBody(env, p.finalAccount.ID, targetProjectID, targetWireModel)
 }
