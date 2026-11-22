@@ -453,12 +453,10 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
           playing={isSwitching}
           rotating={switchFeedback?.kind == null && switchFeedback != null}
           tooltip={
-            isSuspended
-              ? t('accountsAnomalySuspendedSwitchDisabled')
-              : switchFeedback?.message ??
-                (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+            switchFeedback?.message ??
+            (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
           }
-          enabled={!isSwitching && !isSuspended}
+          enabled={!isSwitching}
           onClick={actions.onSetActive}
         />
 

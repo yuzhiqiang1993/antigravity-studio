@@ -2223,7 +2223,8 @@ test('account anomaly resolver and cards distinguish suspended, expired, and ver
       assert.ok(!suspendedHtml.includes(dict.accountsQuotaUnknown));
       if (!isCompact) {
         assert.ok(suspendedHtml.includes(dict.accountsAnomalyAppealAction));
-        assert.ok(suspendedHtml.includes(dict.accountsAnomalySuspendedSwitchDisabled));
+        assert.ok(suspendedHtml.includes(dict.accountsSetAsActiveTooltip), 'suspended account still allows switching');
+        assert.ok(!suspendedHtml.includes(dict.accountsAnomalySuspendedSwitchDisabled));
         assert.ok(suspendedHtml.includes('min-h-[251px]'));
         assert.ok(suspendedHtml.includes('justify-center'));
       } else {

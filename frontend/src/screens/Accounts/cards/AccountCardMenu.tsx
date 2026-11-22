@@ -39,7 +39,7 @@ export const AccountCardMenu: React.FC<{
             text={isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip')}
             animation={repeat}
             leadingIcon={<Repeat size={16} />}
-            disabled={isSwitching || isSuspended}
+            disabled={isSwitching}
             onClick={() => {
               onClose();
               actions.onSetActive();
