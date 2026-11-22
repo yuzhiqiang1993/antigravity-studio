@@ -75,7 +75,7 @@ const PromptOptimizeTimeout = 60 * time.Second
 // PromptOptimizeMaxRunes 与 PromptOptimizeMaxBytes 限制单次提示词优化输入体积，
 // 防止误粘贴超长日志触发异常大包或阻塞本地编辑体验。
 const (
-	PromptOptimizeMaxRunes = 16000
+	PromptOptimizeMaxRunes = 24000
 	PromptOptimizeMaxBytes = 32 * 1024
 )
 

@@ -397,7 +397,7 @@ func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
 	// 1. 超长字符与超长 UTF-8 字节均在发包前拦截，且不触发 OnAttempt
 	for _, huge := range []string{
 		strings.Repeat("a", model.PromptOptimizeMaxRunes+1),
-		strings.Repeat("汉", 11000), // 11000 runes < 16000, but 33000 bytes > 32KB
+		strings.Repeat("汉", 11000), // 11000 runes < 24000, but 33000 bytes > 32KB
 	} {
 		_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
 			Text:      huge,
@@ -409,7 +409,7 @@ func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
 				return nil, nil
 			})},
 		})
-		if err == nil || (!strings.Contains(err.Error(), "16000") && !strings.Contains(err.Error(), "16,000")) {
+		if err == nil || (!strings.Contains(err.Error(), "24000") && !strings.Contains(err.Error(), "24,000")) {
 			t.Fatalf("expected length guard error, got %v", err)
 		}
 	}
