@@ -20,6 +20,7 @@ func (s *StudioService) buildComposerHUDMetrics(
 	hostType model.HostType,
 	conversationID string,
 	domContextWindow string,
+	domModelLabel string,
 ) *model.ComposerHUDMetrics {
 	if ctx == nil {
 		ctx = context.Background()
@@ -37,7 +38,11 @@ func (s *StudioService) buildComposerHUDMetrics(
 
 	domLimit := parseDOMContextWindow(domContextWindow)
 	inFlight := s.findActiveInFlightSession(convID)
-	base, sessionAgg := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, lang)
+	hostDirect := inFlight == nil && s.isHUDHostDirect(ctx, hostType, convID)
+	base, sessionAgg := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
+	if hostDirect {
+		s.applyDirectHostHUDOverride(base, domModelLabel, domLimit, lang)
+	}
 	out := base
 	if inFlight != nil {
 		if inFlight.ActionKind == "local_tool" {
@@ -86,30 +91,13 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	style model.PromptOptimizeStyle,
 	domLimit int64,
 	skipSlowRPC bool,
+	hostDirect bool,
 	lang string,
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
 	l1Metrics, l1Agg, l1HasUsage := s.queryHUDGatewaySession(ctx, convID, style, domLimit, lang)
 	dbDetail, dbOK := s.readSessionDBHUDDetail(convID)
-
-	var l1EndMs int64
-	if l1Metrics != nil && l1Metrics.Performance != nil {
-		l1EndMs = l1Metrics.Performance.Timestamp
-		if l1Metrics.Performance.DurationMs != nil && *l1Metrics.Performance.DurationMs > 0 {
-			l1EndMs += *l1Metrics.Performance.DurationMs
-		}
-	}
-
-	l1Stale := false
-	if l1Metrics != nil && l1Metrics.Performance != nil && dbOK {
-		dbAfterL1End := dbDetail.UpdatedAtMs > l1EndMs+8000
-		ctxChanged := l1Metrics.Context == nil || dbDetail.LastContextTokens != l1Metrics.Context.UsedTokens
-		l1SessTok := l1Metrics.Performance.SessionTotalTokens
-		dbHasNewTurnTokens := dbDetail.TotalTokens > l1SessTok+max(int64(512), l1SessTok/20)
-		if dbAfterL1End && ctxChanged && dbHasNewTurnTokens {
-			l1Stale = true
-		}
-	}
+	l1Stale := isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
 
 	dbSteps := 0
 	if dbOK {
@@ -123,7 +111,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 		}
 	}
 
-	if l1Metrics != nil && l1HasUsage && !l1Stale {
+	if l1Metrics != nil && l1HasUsage && !l1Stale && !hostDirect {
 		if l1Metrics.Context != nil && dbOK && (dbDetail.StepCount > 0 || l1Metrics.Context.StepsCount == 0) {
 			l1Metrics.Context.StepsCount = dbSteps
 		}
@@ -136,14 +124,26 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
 	if !skipSlowRPC {
 		if l2aMetrics := s.queryHUDCascadeRPCSnapshot(ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
-			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Agg, dbDetail, dbOK, dbSteps), l1Agg
+			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Agg, dbDetail, dbOK, dbSteps, hostDirect), l1Agg
 		}
+	}
+
+	if l1Metrics != nil && l1HasUsage && !l1Stale {
+		if l1Metrics.Context != nil && dbOK && (dbDetail.StepCount > 0 || l1Metrics.Context.StepsCount == 0) {
+			l1Metrics.Context.StepsCount = dbSteps
+		}
+		if dbOK {
+			applySessionAggregatesToPerf(l1Metrics.Performance, l1Agg, dbSteps)
+		}
+		return l1Metrics, l1Agg
 	}
 
 	// 3. 查询 L2b（宿主物理库 conversations/<id>.db）。
 	if dbOK {
 		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit, lang); dbMetrics != nil {
-			applyDBRouteAttribution(dbMetrics, l1Metrics)
+			if !hostDirect {
+				applyDBRouteAttribution(dbMetrics, l1Metrics)
+			}
 			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
 			applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
 			return dbMetrics, l1Agg
@@ -167,8 +167,8 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	return buildEmptyComposerHUDMetrics(convID, style, lang, time.Now().UnixMilli()), l1Agg
 }
 
-func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1HasUsage bool, l1Agg hudSessionAggregates, dbDetail session.SessionDBHUDDetail, dbOK bool, dbSteps int) *model.ComposerHUDMetrics {
-	if l1Metrics != nil && l1HasUsage && isHUDL2aSameLatestTurn(l1Metrics, l2aMetrics) {
+func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1HasUsage bool, l1Agg hudSessionAggregates, dbDetail session.SessionDBHUDDetail, dbOK bool, dbSteps int, hostDirect bool) *model.ComposerHUDMetrics {
+	if !hostDirect && l1Metrics != nil && l1HasUsage && isHUDL2aSameLatestTurn(l1Metrics, l2aMetrics) {
 		var mergedSteps int
 		if dbOK && dbDetail.StepCount > 0 {
 			mergedSteps = dbDetail.StepCount
@@ -197,7 +197,7 @@ func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1H
 	}
 	applySessionPerfFallback(l2aMetrics.Performance, l1Agg, false)
 	applySessionAggregatesToPerf(l2aMetrics.Performance, l1Agg, l2aSteps)
-	if l1Metrics != nil && l1Metrics.Performance != nil && l1Metrics.Performance.Status != "" &&
+	if !hostDirect && l1Metrics != nil && l1Metrics.Performance != nil && l1Metrics.Performance.Status != "" &&
 		l1Metrics.Performance.Status != "ok" && l1Metrics.Performance.Timestamp > dbDetail.UpdatedAtMs &&
 		l2aMetrics.Performance != nil && (l2aMetrics.Performance.Status == "" || l2aMetrics.Performance.Status == "ok") {
 		l2aMetrics.Performance.Status = l1Metrics.Performance.Status
@@ -259,6 +259,9 @@ func hudAbsDiff(a, b int64) int64 {
 // 防止宿主在轮次结束后延迟落盘 conversations/<id>.db 导致误判 L1 过期并丢失路由与配额信息。
 func isHUDL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
 	if l1 == nil || l2a == nil || l1.Performance == nil || l2a.Performance == nil {
+		return false
+	}
+	if l2aModel := currentHUDMetricsModelID(l2a); l2aModel != "" && currentHUDMetricsModelID(l1) != "" && !hudMatchesGatewayModel(l1, l2aModel) {
 		return false
 	}
 	p1, p2 := l1.Performance, l2a.Performance

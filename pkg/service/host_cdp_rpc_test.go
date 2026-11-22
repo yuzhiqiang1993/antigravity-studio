@@ -2775,3 +2775,137 @@ type roundTripFuncForServiceTest func(*http.Request) (*http.Response, error)
 func (f roundTripFuncForServiceTest) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
+
+func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testing.T) {
+	baseSvc, paths := newTestStudioServiceForCDP(t)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	t.Cleanup(func() { _ = proxySrv.Stop() })
+
+	svc := NewStudioServiceWithDependencies(
+		baseSvc.configStore,
+		baseSvc.accountStore,
+		baseSvc.activityStore,
+		baseSvc.accountPool,
+		proxySrv,
+		StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       baseSvc.eventBus,
+			PricingCatalog: baseSvc.pricing.catalog,
+		},
+	)
+	isolateTestHostProcesses(svc.hostManager)
+	t.Cleanup(func() { CloseStudioService(svc) })
+
+	const convID = "77777777-7777-4777-8777-777777777777"
+	actDB := svc.activityStore.DB()
+	baseTs := time.Now().Add(-30 * time.Second).UnixMilli()
+
+	// 1. 构造超长历史会话（累计 255M+ Token）与最新一轮网关账号池接力记录
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			input_tokens, output_tokens, cache_read_tokens,
+			model_id, is_official_passthrough, session_id, is_subagent, client_source
+		) VALUES ('gw-bulk-hist', ?, 'POST', '/v1/generateContent', 200, 5000,
+			5000000, 200000, 250000000, 'gemini-4-hydrogen-xhigh', 1, ?, 0, 'antigravity_app')
+	`, baseTs-60000, convID); err != nil {
+		t.Fatalf("insert bulk history: %v", err)
+	}
+	extraJSON := `{"requested_model_id":"gemini-4-hydrogen-xhigh","routing_strategy":"RESET_FIRST","decision_reason":"Selected by earliest weekly reset priority"}`
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms, first_token_ms, tokens_per_second,
+			input_tokens, output_tokens, cache_read_tokens,
+			routed_account_id, routed_account_email, host_account_email, routing_strategy, is_relayed,
+			model_id, extra_metadata_json, is_official_passthrough, session_id, is_subagent, client_source
+		) VALUES ('gw-latest-relay', ?, 'POST', '/v1/generateContent', 200, 12000, 7740, 285.0,
+			7000, 10900, 273000,
+			'acc-pool-1', 'demo066@lab.test', 'demo067@lab.test', 'RESET_FIRST', 1,
+			'gemini-4-hydrogen-xhigh', ?, 1, ?, 0, 'antigravity_app')
+	`, baseTs, extraJSON, convID); err != nil {
+		t.Fatalf("insert latest relay row: %v", err)
+	}
+
+	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged)
+	drainHUDPushChan(svc.hud.pushCh)
+
+	rawManaged, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"1M","domModelLabel":"Gemini 4 Hydrogen XHigh"}`)
+	if err != nil {
+		t.Fatalf("get_metrics managed: %v", err)
+	}
+	var mManaged model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawManaged), &mManaged); err != nil {
+		t.Fatalf("unmarshal managed: %v", err)
+	}
+	if mManaged.Routing == nil || mManaged.Routing.StrategyLabel != "重置优先" ||
+		mManaged.Routing.AccountEmail != "demo066@lab.test" || !mManaged.Routing.IsRelayed ||
+		mManaged.Routing.DisplayModel != "gemini-4-hydrogen-xhigh" {
+		t.Fatalf("expected managed pool routing before disconnect, got %+v", mManaged.Routing)
+	}
+
+	// 2. 从 Studio 断开连接（恢复直连）并在宿主切换模型为 Gemini 4 Carbon High：
+	// 应立即触发刷新信标，清除残留策略/池账号/配额，并同步当前选中的模型
+	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect)
+	select {
+	case sig := <-svc.hud.pushCh:
+		if sig != "" {
+			t.Fatalf("expected empty refresh signal on host disconnect, got %q", sig)
+		}
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("expected markHostIntegrationState(DIRECT) to enqueue HUD refresh push")
+	}
+
+	rawDirectIdle, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"512K","domModelLabel":"Gemini 4 Carbon High"}`)
+	if err != nil {
+		t.Fatalf("get_metrics direct after disconnect: %v", err)
+	}
+	var mDirectIdle model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawDirectIdle), &mDirectIdle); err != nil {
+		t.Fatalf("unmarshal mDirectIdle: %v", err)
+	}
+	if mDirectIdle.Routing == nil ||
+		mDirectIdle.Routing.Strategy != "" ||
+		mDirectIdle.Routing.StrategyLabel != "" ||
+		mDirectIdle.Routing.AccountEmail != "" ||
+		mDirectIdle.Routing.QuotaBadge != "" ||
+		mDirectIdle.Routing.IsRelayed ||
+		mDirectIdle.Routing.DisplayModel != "gemini-4-carbon-high" {
+		t.Fatalf("expected stale pool account/strategy cleared and DOM model synced after disconnect, got %+v", mDirectIdle.Routing)
+	}
+	if mDirectIdle.Performance == nil || mDirectIdle.Performance.QuotaBadge != "" || mDirectIdle.Performance.ModelID != "gemini-4-carbon-high" {
+		t.Fatalf("expected performance quota_badge cleared and model updated, got %+v", mDirectIdle.Performance)
+	}
+	if mDirectIdle.SourceKind == "gateway" || mDirectIdle.SourceLabel == "网关实时" {
+		t.Fatalf("expected source kind/label not to claim Gateway Live after disconnect, got %s/%s", mDirectIdle.SourceKind, mDirectIdle.SourceLabel)
+	}
+
+	// 3. 断开后发起单轮直连对话落盘 conversations/<id>.db（单轮仅 +295K Token，远小于 255M/20=12.7M）：
+	// 即便在未收到宿主观测状态时，l1Stale 也必须准确检出新直连轮次而非卡死在旧 L1
+	dbPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", convID+".db")
+	createTestSessionDB(t, dbPath, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-hydrogen-xhigh", 7000, 0, 273000, 0, 10900),
+		encodeTestGenMetadataBlob("gemini-4-carbon-high", 12000, 0, 273000, 0, 4200),
+	}, 47)
+
+	// 清除宿主显式状态以同时验证纯 l1Stale 在 255M 会话下的检测能力
+	svc.hud.localStepMu.Lock()
+	delete(svc.hud.observedHostStates, model.HostTypeApp)
+	svc.hud.localStepMu.Unlock()
+
+	rawAfterDirectTurn, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"512K"}`)
+	if err != nil {
+		t.Fatalf("get_metrics after direct turn in 255M session: %v", err)
+	}
+	var mAfterDirect model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawAfterDirectTurn), &mAfterDirect); err != nil {
+		t.Fatalf("unmarshal mAfterDirect: %v", err)
+	}
+	if mAfterDirect.SourceKind != "session_db" || mAfterDirect.Routing == nil ||
+		mAfterDirect.Routing.AccountEmail != "" || mAfterDirect.Routing.StrategyLabel != "" ||
+		mAfterDirect.Routing.DisplayModel != "gemini-4-carbon-high" {
+		t.Fatalf("expected 255M session to switch from stale L1 to latest direct session_db turn, got source=%q routing=%+v", mAfterDirect.SourceKind, mAfterDirect.Routing)
+	}
+}

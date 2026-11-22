@@ -70,7 +70,11 @@ func (s *StudioService) ensureOfficialCatalog(ctx context.Context) error {
 }
 
 func (s *StudioService) handleHostActiveAccountChanged() {
-	if s == nil || s.catalogProbe == nil {
+	if s == nil {
+		return
+	}
+	s.enqueueHUDPush("")
+	if s.catalogProbe == nil {
 		return
 	}
 	if s.configStore != nil && strings.TrimSpace(s.configStore.Get().OfficialCatalogAccountID) != "" {
