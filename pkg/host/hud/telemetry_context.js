@@ -16,7 +16,9 @@
       e.ctxPopPct.style.color = "";
       setTextIfChanged(e.ctxModelBadge, "");
       setClassFlag(e.ctxModelBadge, "is-hidden", true);
-      setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || tHud("newChat"));
+      var cleanEmptySrc = isHiddenOriginLabel(rootSrcLabel) ? "" : (rootSrcLabel || tHud("newChat"));
+      setTextIfChanged(e.ctxSourceBadge, cleanEmptySrc);
+      setClassFlag(e.ctxSourceBadge, "is-hidden", !cleanEmptySrc);
       applyAlertStyle(e.ctxSourceBadge, "");
       setTextIfChanged(e.usedStat, "-");
       setTextIfChanged(e.limitStat, "-");
@@ -53,7 +55,8 @@
       setTextIfChanged(e.pctLabel, pctDisplay);
 
       var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
-      var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || tHud("boundLabel");
+      var rawCtxSrc = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "";
+      var ctxSrcLabel = isHiddenOriginLabel(rawCtxSrc) ? "" : (rawCtxSrc || tHud("boundLabel"));
       var ctxSummary = limit > 0 ? formatTokens(used) + "/" + formatTokens(limit) : (used > 0 ? formatTokens(used) : "");
       setTextIfChanged(e.capLabel, ctxSummary);
       setClassFlag(e.capSep, "is-hidden", !ctxSummary);
@@ -76,6 +79,7 @@
       setClassFlag(e.ctxModelBadge, "is-hidden", !ctxModel);
       e.ctxModelBadge.title = ctxModel;
       setTextIfChanged(e.ctxSourceBadge, ctxSrcLabel);
+      setClassFlag(e.ctxSourceBadge, "is-hidden", !ctxSrcLabel);
       applyAlertStyle(e.ctxSourceBadge, perfData && pick(perfData, "status") === "streaming" ? "streaming" : "");
       setTextIfChanged(e.usedStat, used > 0 ? formatTokens(used) : "-");
       setTextIfChanged(e.limitStat, limit > 0 ? formatTokens(limit) : "-");

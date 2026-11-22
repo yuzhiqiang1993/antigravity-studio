@@ -6,7 +6,8 @@
     var ctxData = pick(data, "context", "breakdown");
     var perfData = pick(data, "performance", "metrics");
     var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
-    var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
+    var rawRootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
+    var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : rawRootSrcLabel;
 
     var curOptEntry = state.optimizeByConv.size > 0
       ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
@@ -116,7 +117,8 @@
     var { data, perfData, ctxData, rootSrcKind, rootSrcLabel, subagentsData } = view;
     var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
     var perfStatus = pick(perfData, "status") || "ok";
-    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || tHud("currentSession");
+    var rawPerfSrcLabel = pick(perfData, "source_label", "sourceLabel") || pick(data, "source_label", "sourceLabel") || "";
+    var perfSrcLabel = isHiddenOriginLabel(rawPerfSrcLabel) ? "" : (rawPerfSrcLabel || rootSrcLabel || tHud("currentSession"));
     var isStreaming = perfStatus === "streaming";
     var liveStatus = renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming);
     var turn = renderTurnTokens(e, perfData, isStreaming);

@@ -3218,3 +3218,98 @@ test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and 
 
   env.window.__studioHudUnmount();
 });
+
+test('composer_hud forwards domModelLabel and clears stale pool account/model on disconnect refresh or bridge timeout', async () => {
+  const convId = '77777777-7777-4777-8777-777777777777';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const initCall = env.bridgeCalls.findLast((c) => c.action === 'get_metrics');
+  assert.ok(initCall);
+  assert.equal(initCall.domModelLabel, 'Gemini 4 Hydrogen Extra');
+
+  // 1. 模拟接入 Studio 时的账号池调度状态
+  env.window.__studioOnBridgeReply(
+    initCall.reqId,
+    JSON.stringify({
+      conversation_id: convId,
+      source_kind: 'gateway',
+      source_label: '网关实时',
+      updated_at: 1000,
+      context: { used_tokens: 280000, limit_tokens: 1000000, used_percent: 28, model_id: 'gemini-4-hydrogen-xhigh' },
+      performance: {
+        input_tokens: 280000,
+        output_tokens: 10900,
+        session_total_tokens: 255300000,
+        session_cost_usd: 80.92,
+        quota_badge: '5h 40.78%',
+        model_id: 'gemini-4-hydrogen-xhigh',
+        status: 'ok',
+        source_label: '网关实时',
+      },
+      routing: {
+        strategy: 'RESET_FIRST',
+        strategy_label: '重置优先',
+        is_official: true,
+        is_relayed: true,
+        account_email: 'demo066@lab.test',
+        host_account_email: 'demo068@lab.test',
+        quota_badge: '5h 40.78%',
+        requested_model_id: 'gemini-4-hydrogen-xhigh',
+        runtime_model_id: 'gemini-4-hydrogen-xhigh',
+        display_model: 'gemini-4-hydrogen-xhigh',
+      },
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  env.flushRAF();
+
+  const topHud = env.topHud();
+  assert.ok(topHud);
+  assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag')?.textContent, '重置优先');
+  assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'demo066@lab.test');
+  assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 40.78%');
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen-xhigh');
+
+  // 2. 用户切换模型为 Orchestrator Gemini 4 Carbon High，且收到刷新信标或通信超时失联：
+  // 主动携带最新 domModelLabel，并在失联时自动清除残留的策略、池账号与配额，同步当前选中模型
+  const modelBtn = env.footer.querySelector('button[data-testid="model-selector-trigger"]');
+  modelBtn.textContent = 'Orchestrator Gemini 4 Carbon High';
+  env.window.__studioOnMetricsUpdate(JSON.stringify({ request_refresh: true, updated_at: 2000 }));
+  const refreshCall = env.bridgeCalls.findLast((c) => c.action === 'get_metrics');
+  assert.ok(refreshCall);
+  assert.equal(refreshCall.domModelLabel, 'Orchestrator Gemini 4 Carbon High');
+
+  env.window.__studioOnBridgeReply(refreshCall.reqId, JSON.stringify({ ok: false, error: '请求 Studio 后端超时' }));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  env.flushRAF();
+
+  assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-account-pill')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-carbon-high');
+  assert.doesNotMatch(topHud.textContent, /重置优先|ndilehwisley124|40\.78%/);
+
+  // 3. 直连态（source_label: 本地记录）下浮窗不展示冗余的「本地记录」徽章，避免误导用户
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      conversation_id: convId,
+      source_kind: 'session_db',
+      source_label: '本地记录',
+      updated_at: 3000,
+      context: { used_tokens: 227000, limit_tokens: 512000, used_percent: 44, source_label: '本地记录', model_id: 'gemini-4-carbon-high' },
+      performance: {
+        input_tokens: 227000,
+        output_tokens: 166,
+        status: 'ok',
+        source_label: '本地记录',
+        model_id: 'gemini-4-carbon-high',
+      },
+      routing: { is_official: true, display_model: 'gemini-4-carbon-high' },
+    })
+  );
+  env.flushRAF();
+  assert.doesNotMatch(topHud.textContent, /本地记录/);
+  assert.doesNotMatch(env.hud().textContent, /本地记录/);
+  assert.equal(env.hud().querySelector('.agy-studio-hud-pop-src')?.classList.contains('is-hidden'), true);
+
+  env.window.__studioHudUnmount();
+});
