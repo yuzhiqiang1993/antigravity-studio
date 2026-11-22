@@ -24,7 +24,8 @@ export {
   resolveQuotaPercent,
   resolveRawQuotaPercent,
 } from '../../utils/quotaFormat.ts';
-export { resolveAccountTier } from './tierResolver.ts';
+import { isPaidTier } from './tierResolver.ts';
+export { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 export * from './poolQuotaAggregator.ts';
 import type {
@@ -186,7 +187,7 @@ export function toUiModel(account: AccountInfo): AccountCardUiModel {
     ) {
       return 'PROMO_GEMINI_ONLY';
     }
-    if (tier === 'PRO') return 'COMMERCIAL_PAID';
+    if (isPaidTier(tier)) return 'COMMERCIAL_PAID';
     return 'FREE';
   })();
 
@@ -252,7 +253,7 @@ export function isClaudeEligibleAccount(
 
   const tier = normalizeTier(account.profile?.tier);
   const tags = account.tags || [];
-  return tier === 'PRO' && !tags.some((t) => t.toLowerCase() === 'jio');
+  return isPaidTier(tier) && !tags.some((t) => t.toLowerCase() === 'jio');
 }
 
 // ============================================================================

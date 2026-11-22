@@ -56,7 +56,7 @@ export function renderTierBadge(tier: ResolvedTier | null) {
   if (tier === 'PRO' || tier === 'ENTERPRISE') {
     return (
       <span className="px-1.5 py-[1px] rounded-full border text-[11px] font-semibold leading-tight shrink-0 whitespace-nowrap studio-badge-active">
-        Pro
+        {tier === 'ENTERPRISE' ? 'Enterprise' : 'Pro'}
       </span>
     );
   }

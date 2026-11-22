@@ -28,6 +28,7 @@ function useModelsConfig(props: ModelsScreenProps) {
   const storeConfig = useModelStore((state) => state.config);
   const activeConfig = externalConfig || storeConfig;
   const accounts = useAccountStore((state) => state.accounts);
+  const quotas = useAccountStore((state) => state.quotas);
   const hosts = useOverviewStore((state) => state.hosts);
   const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -59,7 +60,7 @@ function useModelsConfig(props: ModelsScreenProps) {
   );
 
   return {
-    s, t, activeConfig, accounts, hosts, hostsLoaded, isPrivacyMode, selectedTabId,
+    s, t, activeConfig, accounts, quotas, hosts, hostsLoaded, isPrivacyMode, selectedTabId,
     setSelectedTabId, providers, providerModelBindings, disabledCatalogModelIds,
     compressionPolicyAssignments,
   };

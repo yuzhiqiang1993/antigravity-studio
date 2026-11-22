@@ -688,3 +688,80 @@ func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testi
 		t.Fatalf("expected account restored to ACTIVE with nil LastErrorMessage, got status=%q err=%v", gotRecovered.Status, gotRecovered.LastErrorMessage)
 	}
 }
+
+func TestRefreshAccountSyncsUltraTierToAccountProfileAndPreservesAcrossHostSync(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{
+				"currentTier":{"id":"free-tier","name":"Antigravity"},
+				"paidTier":{
+					"id":"g1-ultra-lite-tier",
+					"name":"Google AI Ultra",
+					"availableCredits":[{"creditType":"GOOGLE_ONE_AI","minimumCreditAmountForUsage":"50"}]
+				},
+				"cloudaicompanionProject":"ultra-project-id"
+			}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"groups":[{"id":"gemini","family":"gemini","buckets":[{"bucketId":"gemini-5h","window":"5h","remainingFraction":1},{"bucketId":"gemini-weekly","window":"weekly","remainingFraction":1}]}]}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{"gemini-4-carbon-high":{"displayName":"Gemini 4 Carbon (High)","model":"MODEL_PLACEHOLDER_M665","quotaInfo":{"remainingFraction":1}}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	acc := model.AccountInfo{
+		ID:      "acc-ultra-test",
+		Profile: model.AccountProfile{Email: "ultra-fixture@example.com", Tier: model.TierPro},
+		Status:  model.AccountStatusActive,
+		Tokens:  model.OAuthTokens{AccessToken: "token", RefreshToken: "rt"},
+	}
+	if err := accountStore.SaveAccount(acc); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+
+	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+	snap, err := refresher.RefreshAccount(context.Background(), acc)
+	if err != nil {
+		t.Fatalf("RefreshAccount(Ultra): %v", err)
+	}
+	if snap.Tier != model.TierUltra || !snap.IsPro || snap.PaidTierID != "g1-ultra-lite-tier" {
+		t.Fatalf("unexpected Ultra snapshot tier evidence: %+v", snap)
+	}
+	if snap.AICredits != nil {
+		t.Fatalf("minimumCreditAmountForUsage must not be parsed as remaining AI credits: %+v", *snap.AICredits)
+	}
+
+	stored, err := accountStore.GetAccount(context.Background(), acc.ID)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	if stored.Profile.Tier != model.TierUltra || stored.Profile.PlanName == nil || *stored.Profile.PlanName != "Google AI Ultra" {
+		t.Fatalf("expected Profile.Tier=ULTRA & PlanName=Google AI Ultra, got %+v", stored.Profile)
+	}
+
+	// 宿主周期同步仅携带默认未验证 PRO 时，不得覆盖已确认的 ULTRA 层级
+	hostIncoming := model.AccountInfo{
+		ID:      acc.ID,
+		Profile: model.AccountProfile{Email: acc.Profile.Email, Name: "Ultra User", Tier: model.TierPro},
+		Tokens:  model.OAuthTokens{AccessToken: "token-2", RefreshToken: "rt"},
+		Status:  model.AccountStatusActive,
+	}
+	if _, err := accountStore.ImportHostSyncedAccount(hostIncoming); err != nil {
+		t.Fatalf("ImportHostSyncedAccount: %v", err)
+	}
+	afterHostSync, err := accountStore.GetAccount(context.Background(), acc.ID)
+	if err != nil {
+		t.Fatalf("GetAccount after host sync: %v", err)
+	}
+	if afterHostSync.Profile.Tier != model.TierUltra || afterHostSync.Profile.PlanName == nil || *afterHostSync.Profile.PlanName != "Google AI Ultra" {
+		t.Fatalf("host sync overwrote authoritative ULTRA tier: %+v", afterHostSync.Profile)
+	}
+}

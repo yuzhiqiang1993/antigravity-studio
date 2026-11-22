@@ -98,6 +98,7 @@ func NewAccountStore(paths ...*AppDataPaths) (*AccountStore, error) {
 		return nil, err
 	}
 	_ = as.loadQuotas()
+	as.reconcileAccountTiersFromQuotasInMemory()
 
 	return as, nil
 }

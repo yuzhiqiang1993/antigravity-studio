@@ -178,7 +178,8 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 	if strings.TrimSpace(merged.Profile.AvatarURL) == "" {
 		merged.Profile.AvatarURL = existing.Profile.AvatarURL
 	}
-	if merged.Profile.Tier == "" {
+	if merged.Profile.Tier == "" ||
+		(existing.Profile.Tier != "" && incoming.Profile.PlanName == nil && incoming.Profile.Tier == model.TierPro) {
 		merged.Profile.Tier = existing.Profile.Tier
 	}
 	if merged.Profile.PlanName == nil {

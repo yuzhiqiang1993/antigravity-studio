@@ -183,6 +183,13 @@ func (r *Refresher) refreshDelayLocked(accountID string, interval time.Duration,
 }
 
 func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
+	if account.Profile.Tier == "" && r.accountStore != nil {
+		if prev, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok &&
+			!prev.IsError && !prev.IsForbidden && !prev.IsPro &&
+			prev.Tier == model.TierFree && strings.EqualFold(prev.PaidTierID, "free-tier") {
+			account.Profile.Tier = model.TierFree
+		}
+	}
 	snapshot, err := r.fetcher.FetchAccountQuotaContext(ctx, account)
 	if err != nil {
 		r.commitCredentialFailure(ctx, account, err)
@@ -220,6 +227,7 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 		return snapshot, err
 	}
 
+	tierSynced, _ := r.accountStore.SyncAccountTierFromQuota(account.ID, *snapshot)
 	restoredFromSuspension := false
 	if snapshot.IsForbidden && snapshot.ErrorMessage != nil && IsFatalAccountProbeError(*snapshot.ErrorMessage, http.StatusForbidden) {
 		_ = r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusError, snapshot.ErrorMessage)
@@ -236,7 +244,7 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 			Email:     account.Profile.Email,
 			Quota:     *snapshot,
 		})
-		if restoredFromSuspension {
+		if restoredFromSuspension || tierSynced {
 			if b, ok := r.broadcaster.(interface{ EmitAccountStatusChanged() }); ok {
 				b.EmitAccountStatusChanged()
 			}
