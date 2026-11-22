@@ -205,6 +205,33 @@ func (s *ConfigStore) GetComposerConfig() model.ComposerHUDConfig {
 	return s.config.ComposerHUD
 }
 
+// GetOutboundProxy 读取已提交的全局出站代理配置（仅复制可选鉴权指针，避免每请求克隆整棵配置树）。
+func (s *ConfigStore) GetOutboundProxy() model.OutboundProxyConfig {
+	var out model.OutboundProxyConfig
+	if snap := s.snapshot.Load(); snap != nil {
+		out = snap.OutboundProxy
+	} else {
+		s.mu.RLock()
+		out = s.config.OutboundProxy
+		s.mu.RUnlock()
+	}
+	out.Auth = clonePtr(out.Auth)
+	return out
+}
+
+// ReadOnlySnapshot 返回最近已提交的不可变配置快照引用（零拷贝）。
+// 仅供读取标量开关或只读遍历；调用方严禁修改返回结构体及其任何切片/映射字段。
+func (s *ConfigStore) ReadOnlySnapshot() *model.AppConfig {
+	if s == nil {
+		return nil
+	}
+	if snap := s.snapshot.Load(); snap != nil {
+		return snap
+	}
+	cp := s.Get()
+	return &cp
+}
+
 func cloneAccountPoolRelayConfig(src model.AccountPoolRelayConfig) model.AccountPoolRelayConfig {
 	dst := src
 	dst.ExcludedAccountIDs = slices.Clone(src.ExcludedAccountIDs)

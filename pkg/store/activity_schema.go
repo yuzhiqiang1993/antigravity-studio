@@ -114,11 +114,11 @@ const createTablesSQL = `
 
 // 父会话索引跳过历史损坏 JSON；查询须包含 json_valid 才能使用这个部分索引。
 const createIndexesSQL = `
+	DROP INDEX IF EXISTS index_activity_logs_duration_ms;
+	DROP INDEX IF EXISTS index_activity_logs_first_token_ms;
+	DROP INDEX IF EXISTS index_activity_logs_model_id;
 	CREATE INDEX IF NOT EXISTS index_activity_logs_timestamp ON activity_logs (timestamp);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_status_code ON activity_logs (status_code);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_duration_ms ON activity_logs (duration_ms);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_first_token_ms ON activity_logs (first_token_ms);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_model_id ON activity_logs (model_id);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_ts_client ON activity_logs (timestamp DESC, client_source);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);

@@ -20,6 +20,7 @@ import (
 type logItem struct {
 	log        *model.ActivityLog
 	payload    *model.ActivityPayload
+	transient  bool
 	patchLogID string
 	patchMeta  map[string]any
 }
@@ -119,6 +120,15 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 
 // Enqueue 异步投递日志项到写入队列
 func (s *ActivityStore) Enqueue(log *model.ActivityLog, payload *model.ActivityPayload) {
+	s.enqueueItem(log, payload, false)
+}
+
+// EnqueueTransient 仅将日志投递至异步通知管线（触发实时事件与 HUD 唤醒），不写入 SQLite。
+func (s *ActivityStore) EnqueueTransient(log *model.ActivityLog) {
+	s.enqueueItem(log, nil, true)
+}
+
+func (s *ActivityStore) enqueueItem(log *model.ActivityLog, payload *model.ActivityPayload, transient bool) {
 	if log == nil {
 		return
 	}
@@ -128,7 +138,7 @@ func (s *ActivityStore) Enqueue(log *model.ActivityLog, payload *model.ActivityP
 		return
 	}
 	select {
-	case s.queue <- logItem{log: log, payload: payload}:
+	case s.queue <- logItem{log: log, payload: payload, transient: transient}:
 	default:
 		// 队列满丢弃日志，确保主请求转发永不被数据库 I/O 阻塞
 	}
@@ -201,14 +211,54 @@ func (s *ActivityStore) batchWriter() {
 	}
 }
 
+func batchNeedsSQLiteWrite(items []logItem) bool {
+	for _, item := range items {
+		if item.log != nil && !item.transient {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *ActivityStore) notifyRecorded(logs []*model.ActivityLog) {
+	s.mu.RLock()
+	handler := s.recordHandler
+	s.mu.RUnlock()
+	if handler == nil {
+		return
+	}
+	for _, l := range logs {
+		if l != nil {
+			record := *l
+			handler(&record)
+		}
+	}
+}
+
+func boolToSQLiteInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 func (s *ActivityStore) insertBatch(items []logItem) error {
+	if !batchNeedsSQLiteWrite(items) {
+		recorded := make([]*model.ActivityLog, 0, len(items))
+		for _, item := range items {
+			if item.log != nil {
+				recorded = append(recorded, item.log)
+			}
+		}
+		s.notifyRecorded(recorded)
+		return nil
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
-	var recorded []*model.ActivityLog
 
 	logStmt, err := tx.Prepare(`
 		INSERT OR REPLACE INTO activity_logs (
@@ -246,69 +296,48 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	}
 	defer payloadStmt.Close()
 
+	recorded := make([]*model.ActivityLog, 0, len(items))
+	persistedCount := 0
 	for _, item := range items {
 		if item.log == nil {
 			continue
 		}
 		l := item.log
-		isOfficial := 0
-		if l.IsOfficialPassthrough {
-			isOfficial = 1
+		if item.transient {
+			recorded = append(recorded, l)
+			continue
 		}
-		isRelayed := 0
-		if l.IsRelayed {
-			isRelayed = 1
-		}
-		hasPayload := 0
-		if item.payload != nil || l.HasPayload {
-			hasPayload = 1
-		}
-		isSubagent := 0
-		if l.IsSubagent {
-			isSubagent = 1
-		}
-
+		hasPayload := boolToSQLiteInt(item.payload != nil || l.HasPayload)
 		if _, err := logStmt.Exec(
 			l.ID, l.Timestamp, l.Method, l.Path, l.StatusCode, l.DurationMs,
 			l.FirstTokenMs, l.FirstTextMs, l.LastTokenMs, l.GenerationDurationMs, l.TokensPerSecond, l.TimePerOutputTokenMs,
 			l.PerformanceOutputTokens, l.FirstChunkPerformanceTokens, l.SpeedMetricsVersion, l.SpeedUnmeasurableReason,
 			l.MaxChunkGapMs, l.StallCount, l.StallDurationMs,
 			l.InputTokens, l.OutputTokens, l.CacheReadTokens, l.CacheWriteTokens, l.ReasoningTokens, l.UnattributedTokens, l.TotalTokens,
-			l.ModelID, l.ProviderName, l.ClientSource, isOfficial, l.RetryCount,
-			l.SessionID, l.HostAccountEmail, l.RoutedAccountID, l.RoutedAccountEmail, isRelayed,
+			l.ModelID, l.ProviderName, l.ClientSource, boolToSQLiteInt(l.IsOfficialPassthrough), l.RetryCount,
+			l.SessionID, l.HostAccountEmail, l.RoutedAccountID, l.RoutedAccountEmail, boolToSQLiteInt(l.IsRelayed),
 			l.ErrorMessage, l.ErrorSource, hasPayload, l.CompressionState, l.CheckpointIndex,
-			l.ToolCallName, l.ModelIdentityJSON, l.ExtraMetadataJSON, l.RoutingStrategy, isSubagent,
+			l.ToolCallName, l.ModelIdentityJSON, l.ExtraMetadataJSON, l.RoutingStrategy, boolToSQLiteInt(l.IsSubagent),
 		); err != nil {
 			return err
 		}
-
 		if item.payload != nil {
 			p := item.payload
 			if _, err = payloadStmt.Exec(l.ID, p.RequestHeadersJSON, p.RequestBody, p.ResponseHeadersJSON, p.ResponseBody); err != nil {
 				return err
 			}
 		}
-
+		persistedCount++
 		recorded = append(recorded, l)
 	}
 
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if len(recorded) > 0 {
+	if persistedCount > 0 {
 		s.activityVersion.Add(1)
 	}
-
-	// 事务提交成功后逐条广播（pending 与终态都走这条链，前端按 id upsert）
-	s.mu.RLock()
-	handler := s.recordHandler
-	s.mu.RUnlock()
-	if handler != nil {
-		for _, l := range recorded {
-			record := *l
-			handler(&record)
-		}
-	}
+	s.notifyRecorded(recorded)
 	return nil
 }
 
