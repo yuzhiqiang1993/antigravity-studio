@@ -464,3 +464,35 @@ test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini 
     }
   }
 });
+
+test('mixed Ultra and Paid Pro pools deduplicate Orchestrator (Argon) and disambiguate dual Ultra orchestrator badges', () => {
+  const mixedSeries = aggregateDispatchModelSeries([], {
+    ultra: {
+      paidTierId: 'g1-ultra-lite-tier',
+      models: [
+        { id: 'gemini-pro-orchestrator-argon', runtimeModelId: 'MODEL_PLACEHOLDER_M681', displayName: 'Orchestrator (Argon)', family: 'gemini', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 2 },
+        { id: 'gemini-pro-orchestrator', runtimeModelId: 'MODEL_PLACEHOLDER_M667', displayName: 'Orchestrator (Carbon)', family: 'gemini', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 1 },
+      ],
+    },
+    pro: {
+      paidTierId: 'g1-pro-tier',
+      models: [
+        { id: 'gemini-pro-orchestrator-g1-pro', runtimeModelId: 'MODEL_PLACEHOLDER_M668', displayName: 'Orchestrator (Argon)', family: 'gemini', window: 'weekly', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 2 },
+      ],
+    },
+  });
+  const argonOrch = mixedSeries.filter((s) => s.displayName === 'Orchestrator (Argon)');
+  assert.equal(argonOrch.length, 1);
+  assert.equal(argonOrch[0].seriesKey, 'gemini-pro-orchestrator-argon');
+  assert.ok(argonOrch[0].aliases.includes('gemini-pro-orchestrator-g1-pro'));
+
+  const ultraAdvancedSiblings = [
+    { displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced' },
+    { displayName: 'Orchestrator (Carbon)', family: 'gemini', quotaPool: 'advanced' },
+    { displayName: 'Gemini 4 Argon', family: 'gemini', quotaPool: 'advanced' },
+    { displayName: 'Orchestrator (Argon)', family: 'gemini', quotaPool: 'advanced' },
+  ];
+  assert.equal(formatCompactFeatureLabel(ultraAdvancedSiblings[1], ultraAdvancedSiblings), 'Orchestrator (Carbon)');
+  assert.equal(formatCompactFeatureLabel(ultraAdvancedSiblings[3], ultraAdvancedSiblings), 'Orchestrator (Argon)');
+  assert.equal(runtimeSchedulingGroup({ model_id: 'gemini-pro-orchestrator-g1-pro' }), 'gemini-argon');
+});

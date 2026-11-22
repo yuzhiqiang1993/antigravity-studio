@@ -10,8 +10,8 @@ import (
 )
 
 // ResolveQuotaScope resolves the consumed pool, not the model family or scheduling group.
-func ResolveQuotaScope(snap *model.AccountQuotaSnapshot, modelID string) string {
-	routingID, _ := accountRoutingModelID(snap, modelID)
+func ResolveQuotaScope(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) string {
+	routingID, _ := accountRoutingModelID(snap, modelID, poolQuotas...)
 	group := ResolveQuotaFamily(routingID)
 	if group == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
 		return "gemini"
@@ -31,7 +31,7 @@ func modelCooldownScope(modelID string) string {
 	return "model/" + strings.ToLower(model.NormalizeModelID(modelID))
 }
 
-func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker) bool {
+func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, routingIDOpt ...string) bool {
 	if tracker == nil {
 		return true
 	}
@@ -39,9 +39,17 @@ func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, model
 	if tracker.IsCoolingDown(accountID, modelCooldownScope(id)) {
 		return false
 	}
+	routingID := ""
+	if len(routingIDOpt) > 0 {
+		routingID = model.NormalizeModelID(routingIDOpt[0])
+	}
+	if routingID != "" && !strings.EqualFold(routingID, id) && tracker.IsCoolingDown(accountID, modelCooldownScope(routingID)) {
+		return false
+	}
 	if snap != nil {
 		for _, q := range snap.Models {
-			if modelQuotaMatches(q, id) && (tracker.IsCoolingDown(accountID, modelCooldownScope(q.ID)) ||
+			matched := modelQuotaMatches(q, id) || (routingID != "" && modelQuotaMatches(q, routingID))
+			if matched && (tracker.IsCoolingDown(accountID, modelCooldownScope(q.ID)) ||
 				(q.RuntimeModelID != "" && tracker.IsCoolingDown(accountID, modelCooldownScope(q.RuntimeModelID)))) {
 				return false
 			}
@@ -51,7 +59,7 @@ func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, model
 }
 
 func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
-	routingID, valid := accountRoutingModelID(snap, modelID)
+	routingID, valid := accountRoutingModelID(snap, modelID, poolQuotas...)
 	if !valid {
 		return false
 	}
@@ -62,7 +70,8 @@ func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, 
 	if tracker == nil {
 		return true
 	}
-	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID)) || !passModelCooldown(acc.ID, snap, modelID, tracker) {
+	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID, poolQuotas...)) ||
+		!passModelCooldown(acc.ID, snap, modelID, tracker, routingID) {
 		return false
 	}
 	// A group-only dashboard cannot promise a particular permitted variant.
@@ -158,7 +167,7 @@ func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDeci
 	if !p.passDirectModelRouting(decision.SelectedAccount, modelID, quotas) {
 		return false
 	}
-	routingID, _ := accountRoutingModelID(snapshotForAccount(quotas, decision.SelectedAccount.ID), modelID)
+	routingID, _ := accountRoutingModelID(snapshotForAccount(quotas, decision.SelectedAccount.ID), modelID, quotas)
 	return p.reserveDecision(decision, ResolveQuotaFamily(routingID))
 }
 
@@ -178,10 +187,19 @@ type RelayAttempt struct {
 }
 
 func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation ...*model.RelayReservation) *RelayAttempt {
-	// 每次上游尝试前读一次目标账号的快照即可；此前调用 getQuotas() 复制全表只为取一个 key。
+	// 每次上游尝试前读一次目标账号的快照即可；若快照无精确命中且可能发生跨套餐同义映射时才按需查询池快照。
 	snap := p.getQuotaSnapshot(accountID)
-	if routingID, valid := accountRoutingModelID(&snap, modelID); valid {
+	normID := model.NormalizeModelID(modelID)
+	if _, exact := matchedRoutingModelID(&snap, normID, true); exact {
+		if routingID, valid := accountRoutingModelID(&snap, modelID); valid {
+			modelID = routingID
+		}
+	} else if routingID, valid := accountRoutingModelID(&snap, modelID); valid && !strings.EqualFold(routingID, normID) {
 		modelID = routingID
+	} else if p != nil && normID != "" && !isFamilyLevelModelID(normID) {
+		if routingID, valid := accountRoutingModelID(&snap, modelID, p.getQuotas()); valid {
+			modelID = routingID
+		}
 	}
 	configured := time.Duration(p.getRelayConfig().RateLimitCooldownSeconds) * time.Second
 	if configured <= 0 {

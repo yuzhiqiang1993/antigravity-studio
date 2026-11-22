@@ -1,8 +1,10 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,9 +15,38 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
+var officialFailoverJitterFn = defaultOfficialFailoverJitter
+
+func defaultOfficialFailoverJitter(ctx context.Context) bool {
+	delay := time.Duration(150+rand.IntN(201)) * time.Millisecond
+	if ctx == nil {
+		time.Sleep(delay)
+		return true
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func waitOfficialFailoverJitter(ctx context.Context) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if fn := officialFailoverJitterFn; fn != nil {
+		return fn(ctx)
+	}
+	return true
+}
+
 func (p *officialPipeline) initUpstreamState() {
 	p.finalAccount = p.account
 	p.finalRelayed = p.isRelayed
+	p.baseWireUpstreamModelID = p.wireUpstreamModelID
 	effectiveStrategy := p.requestStrategy
 	p.strictPoolReq = p.isAiChat && p.relayEnabled && (effectiveStrategy == model.StrategyFailoverRelay || effectiveStrategy == model.StrategyResetFirst)
 	if p.isAiChat {
@@ -63,11 +94,16 @@ func (p *officialPipeline) isCrossAccountRelay() bool {
 }
 
 func (p *officialPipeline) buildUpstreamRequest(fullURL string) (*http.Request, error) {
+	p.wireUpstreamModelID = p.baseWireUpstreamModelID
 	upstreamBody, err := p.prepareRelayedUpstreamBody(fullURL)
 	if err != nil {
 		return nil, err
 	}
-	upstreamReq, buildErr := newOfficialUpstreamRequest(p.r, fullURL, upstreamBody)
+	attemptURL := fullURL
+	if p.wireUpstreamModelID != "" && p.wireUpstreamModelID != p.baseWireUpstreamModelID {
+		attemptURL = rewriteModelInUpstreamURL(fullURL, p.wireUpstreamModelID)
+	}
+	upstreamReq, buildErr := newOfficialUpstreamRequest(p.r, attemptURL, upstreamBody)
 	if buildErr != nil {
 		p.abortBeforeDelivery(http.StatusInternalServerError, "无法创建上游请求", "STUDIO_PROXY")
 		return nil, errAbortedBeforeDelivery
@@ -159,6 +195,9 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 
 	for attempt := 0; attempt <= maxOfficialRetries; attempt++ {
 		if p.r.Context().Err() != nil {
+			break
+		}
+		if attempt > 0 && p.isAiChat && p.failoverSwitches > 0 && !waitOfficialFailoverJitter(p.r.Context()) {
 			break
 		}
 		if p.poolPolicyChanged() {

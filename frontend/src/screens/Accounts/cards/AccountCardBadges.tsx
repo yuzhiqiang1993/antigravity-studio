@@ -351,7 +351,7 @@ export const FeatureCapabilityBadges: React.FC<{
         const isDisabled = feat.status === 'disabled';
         const isNotice = feat.status === 'notice';
         const tooltip = formatFeatureCapabilityTooltip(feat, resolvedLanguage);
-        const shortLabel = formatCompactFeatureLabel(feat);
+        const shortLabel = formatCompactFeatureLabel(feat, features);
 
         const bg = isDisabled
           ? 'transparent'

@@ -255,6 +255,59 @@ function mergeOfficialSeries(filteredCatalog: OfficialCatalogModel[], catalogHas
   }
 }
 
+function isEntryConfigured(entry: AggregatorEntry, configuredKeys: Set<string>): boolean {
+  if (configuredKeys.has(entry.seriesKey)) return true;
+  for (const alias of entry.aliases) {
+    const key = modelSeriesKey(alias);
+    if (key && configuredKeys.has(key)) return true;
+  }
+  return false;
+}
+
+function mergeEquivalentSeriesEntries(
+  byKey: Map<string, AggregatorEntry>,
+  configuredKeys: Set<string>,
+): AggregatorEntry[] {
+  const entries = Array.from(byKey.values()).sort((a, b) => {
+    const ca = configuredKeys.has(a.seriesKey);
+    const cb = configuredKeys.has(b.seriesKey);
+    if (ca !== cb) return ca ? -1 : 1;
+    const ga = a.seriesKey.toLowerCase().includes('-g1-');
+    const gb = b.seriesKey.toLowerCase().includes('-g1-');
+    if (ga !== gb) return ga ? 1 : -1;
+    return a.seriesKey.localeCompare(b.seriesKey);
+  });
+
+  const merged: AggregatorEntry[] = [];
+  const byDisplay = new Map<string, AggregatorEntry>();
+  for (const entry of entries) {
+    const disp = entry.displayName.trim();
+    const canMerge =
+      entry.family !== 'other' &&
+      disp !== '' &&
+      disp.toLowerCase() !== entry.seriesKey.toLowerCase();
+    if (!canMerge) {
+      merged.push(entry);
+      continue;
+    }
+    const mergeKey = `${entry.family}\0${disp.toLowerCase()}`;
+    const primary = byDisplay.get(mergeKey);
+    if (!primary) {
+      byDisplay.set(mergeKey, entry);
+      merged.push(entry);
+      continue;
+    }
+    primary.hasActive = primary.hasActive || entry.hasActive;
+    primary.hasDisabled = primary.hasDisabled || entry.hasDisabled;
+    primary.minSortOrder = Math.min(primary.minSortOrder, entry.minSortOrder);
+    primary.aliases.add(entry.seriesKey);
+    for (const alias of entry.aliases) {
+      primary.aliases.add(alias);
+    }
+  }
+  return merged;
+}
+
 /**
  * 基于真实账号配额快照中 Antigravity 可选 Agent 模型（辅以官方主目录与已配置保留项），
  * 生成按逻辑模型系列去重后的候选项列表。
@@ -286,8 +339,8 @@ export function aggregateDispatchModelSeries(
     other: 2,
   };
 
-  return Array.from(byKey.values())
-    .filter((entry) => entry.hasActive || configuredKeys.has(entry.seriesKey))
+  return mergeEquivalentSeriesEntries(byKey, configuredKeys)
+    .filter((entry) => entry.hasActive || isEntryConfigured(entry, configuredKeys))
     .map((entry) => ({
       seriesKey: entry.seriesKey,
       displayName: entry.displayName,

@@ -344,10 +344,71 @@ func (index dispatchSeriesIndex) addCatalogSeries(catalogModels []model.Official
 
 }
 
+func isEntryConfigured(entry *dispatchSeriesEntry, configuredKeys map[string]bool) bool {
+	if configuredKeys[entry.seriesKey] {
+		return true
+	}
+	for alias := range entry.aliases {
+		if k := model.ModelSeriesKey(alias); k != "" && configuredKeys[k] {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeEquivalentSeriesEntries(byKey map[string]*dispatchSeriesEntry, configuredKeys map[string]bool) []*dispatchSeriesEntry {
+	entries := make([]*dispatchSeriesEntry, 0, len(byKey))
+	for _, entry := range byKey {
+		entries = append(entries, entry)
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		ci, cj := configuredKeys[entries[i].seriesKey], configuredKeys[entries[j].seriesKey]
+		if ci != cj {
+			return ci
+		}
+		gi := strings.Contains(strings.ToLower(entries[i].seriesKey), "-g1-")
+		gj := strings.Contains(strings.ToLower(entries[j].seriesKey), "-g1-")
+		if gi != gj {
+			return !gi
+		}
+		return entries[i].seriesKey < entries[j].seriesKey
+	})
+
+	merged := make([]*dispatchSeriesEntry, 0, len(entries))
+	byDisplay := make(map[string]*dispatchSeriesEntry, len(entries))
+	for _, entry := range entries {
+		disp := strings.TrimSpace(entry.displayName)
+		canMerge := entry.family != "other" && disp != "" && !strings.EqualFold(disp, entry.seriesKey)
+		if !canMerge {
+			merged = append(merged, entry)
+			continue
+		}
+		mergeKey := entry.family + "\x00" + strings.ToLower(disp)
+		primary, exists := byDisplay[mergeKey]
+		if !exists {
+			byDisplay[mergeKey] = entry
+			merged = append(merged, entry)
+			continue
+		}
+		primary.hasActive = primary.hasActive || entry.hasActive
+		primary.hasDisabled = primary.hasDisabled || entry.hasDisabled
+		if entry.hasSortOrder && (!primary.hasSortOrder || entry.minSortOrder < primary.minSortOrder) {
+			primary.minSortOrder = entry.minSortOrder
+			primary.hasSortOrder = true
+		}
+		primary.aliases[entry.seriesKey] = struct{}{}
+		for alias := range entry.aliases {
+			primary.aliases[alias] = struct{}{}
+		}
+	}
+	return merged
+}
+
 func (index dispatchSeriesIndex) options(configuredKeys map[string]bool) []model.DispatchModelSeriesOption {
-	out := make([]model.DispatchModelSeriesOption, 0, len(index.byKey))
-	for _, entry := range index.byKey {
-		if !entry.hasActive && !configuredKeys[entry.seriesKey] {
+	entries := mergeEquivalentSeriesEntries(index.byKey, configuredKeys)
+	out := make([]model.DispatchModelSeriesOption, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.hasActive && !isEntryConfigured(entry, configuredKeys) {
 			continue
 		}
 		aliases := make([]string, 0, len(entry.aliases))

@@ -30,7 +30,8 @@ func ResolveKnownArgonVariantIDs(quotas ...map[string]model.AccountQuotaSnapshot
 		if norm == "" || lower == model.QuotaGroupGeminiArgon ||
 			strings.HasSuffix(lower, "-disabled") ||
 			strings.HasSuffix(lower, "-weekly") ||
-			strings.HasSuffix(lower, "-5h") {
+			strings.HasSuffix(lower, "-5h") ||
+			store.IsOrchestratorOrWorkerModelID(norm) {
 			return
 		}
 		if _, exists := seen[lower]; exists {
@@ -94,7 +95,7 @@ func hasIndependentArgonQuota(snap *model.AccountQuotaSnapshot) bool {
 }
 
 func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
-	routingID, valid := accountRoutingModelID(snap, modelID)
+	routingID, valid := accountRoutingModelID(snap, modelID, poolQuotas...)
 	if !valid {
 		return false
 	}
@@ -126,6 +127,11 @@ func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poo
 		return usable
 	}
 	if id != model.QuotaGroupGeminiArgon {
+		if equiv, ok := ResolveAccountEquivalentModel(snap, modelID, poolQuotas...); ok {
+			return !equiv.Disabled && !equiv.IsExhausted && isFiniteFraction(equiv.RemainingFraction) &&
+				equiv.RemainingFraction > 0 &&
+				(equiv.Window == model.QuotaWindowWeekly || equiv.Window == model.QuotaWindowFiveHour)
+		}
 		return false
 	}
 	// 仅模型族概览要求全部已知变体可用；为空时不盲目放行模糊组请求，具体模型/placeholder 必须有精确证据。
@@ -178,7 +184,7 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
 		return false
 	}
-	routingID, valid := accountRoutingModelID(&snap, modelID)
+	routingID, valid := accountRoutingModelID(&snap, modelID, quotas)
 	if !valid {
 		return false
 	}

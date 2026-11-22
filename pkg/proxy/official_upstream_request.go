@@ -75,17 +75,21 @@ func upstreamHostOf(rawURL string) string {
 }
 
 // scopeRelayedUpstreamBody 按接力目标账号隔离顶层 project、requestId 中的 UUID 段及 request.sessionId，
-// 避免同一对话会话在多账号接力或故障转移时向 Google 暴露宿主旧 project 或跨账号追踪标识。
-func scopeRelayedUpstreamBody(env *relayedEnvelope, accountID, targetProjectID string) ([]byte, error) {
+// 并在命中跨订阅层级同义变体时同步改写模型选择器，避免向 Google 暴露宿主旧 project 或跨套餐不兼容模型标识。
+func scopeRelayedUpstreamBody(env *relayedEnvelope, accountID, targetProjectID string, targetWireModelOpt ...string) ([]byte, error) {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return nil, fmt.Errorf("无法确认接力账号")
+	}
+	targetWireModel := ""
+	if len(targetWireModelOpt) > 0 {
+		targetWireModel = strings.TrimSpace(targetWireModelOpt[0])
 	}
 	body := env.body
 	hasProject := env.fields["project"] != nil
 	hasReqID := bytes.Contains(body, []byte(`"requestId"`))
 	hasSessionID := bytes.Contains(body, []byte(`"sessionId"`))
-	if !hasProject && !hasReqID && !hasSessionID {
+	if !hasProject && !hasReqID && !hasSessionID && targetWireModel == "" {
 		return body, nil
 	}
 	top := maps.Clone(env.fields)
@@ -115,31 +119,100 @@ func scopeRelayedUpstreamBody(env *relayedEnvelope, accountID, targetProjectID s
 			}
 		}
 	}
-	if hasSessionID {
-		if reqRaw, ok := top["request"]; ok && bytes.Contains(reqRaw, []byte(`"sessionId"`)) {
-			var reqObj map[string]json.RawMessage
-			if json.Unmarshal(reqRaw, &reqObj) == nil && reqObj != nil {
-				if sessRaw, ok := reqObj["sessionId"]; ok {
-					var sessID string
-					if json.Unmarshal(sessRaw, &sessID) == nil && strings.TrimSpace(sessID) != "" {
-						if scoped := deriveScopedSessionID(accountID, sessID); scoped != sessID {
-							if encoded, err := marshalJSONNoEscapeHTML(scoped); err == nil {
-								reqObj["sessionId"] = encoded
-								if reqEncoded, err := marshalJSONNoEscapeHTML(reqObj); err == nil {
-									top["request"] = reqEncoded
-									changed = true
-								}
-							}
-						}
-					}
-				}
-			}
+	if hasSessionID || targetWireModel != "" {
+		if applyRelayedRequestScoping(top, accountID, hasSessionID, targetWireModel) {
+			changed = true
 		}
 	}
 	if !changed {
 		return body, nil
 	}
 	return marshalJSONNoEscapeHTML(top)
+}
+
+func applyRelayedRequestScoping(top map[string]json.RawMessage, accountID string, hasSessionID bool, targetWireModel string) bool {
+	changed := false
+	if targetWireModel != "" {
+		if rewriteModelSelectorsPreservingPrefix(top, targetWireModel) {
+			changed = true
+		}
+	}
+	reqRaw, ok := top["request"]
+	if !ok || len(reqRaw) == 0 {
+		return changed
+	}
+	if !hasSessionID && targetWireModel == "" {
+		return changed
+	}
+	var reqObj map[string]json.RawMessage
+	if json.Unmarshal(reqRaw, &reqObj) != nil || reqObj == nil {
+		return changed
+	}
+	reqChanged := false
+	if hasSessionID {
+		if sessRaw, ok := reqObj["sessionId"]; ok {
+			var sessID string
+			if json.Unmarshal(sessRaw, &sessID) == nil && strings.TrimSpace(sessID) != "" {
+				if scoped := deriveScopedSessionID(accountID, sessID); scoped != sessID {
+					if encoded, err := marshalJSONNoEscapeHTML(scoped); err == nil {
+						reqObj["sessionId"] = encoded
+						reqChanged = true
+					}
+				}
+			}
+		}
+	}
+	if targetWireModel != "" && rewriteModelSelectorsPreservingPrefix(reqObj, targetWireModel) {
+		reqChanged = true
+	}
+	if reqChanged {
+		if reqEncoded, err := marshalJSONNoEscapeHTML(reqObj); err == nil {
+			top["request"] = reqEncoded
+			changed = true
+		}
+	}
+	return changed
+}
+
+func rewriteModelSelectorsPreservingPrefix(obj map[string]json.RawMessage, targetWireModel string) bool {
+	rewrote := false
+	for _, key := range modelSelectorKeys {
+		raw, exists := obj[key]
+		if !exists {
+			continue
+		}
+		var prev string
+		if json.Unmarshal(raw, &prev) != nil {
+			continue
+		}
+		next := targetWireModel
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(prev)), "models/") &&
+			!strings.HasPrefix(strings.ToLower(next), "models/") {
+			next = "models/" + next
+		}
+		if prev == next {
+			continue
+		}
+		if encoded, err := marshalJSONNoEscapeHTML(next); err == nil {
+			obj[key] = encoded
+			rewrote = true
+		}
+	}
+	return rewrote
+}
+
+func rewriteModelInUpstreamURL(fullURL, targetWireModel string) string {
+	parsed, err := url.Parse(fullURL)
+	if err != nil || parsed.Path == "" {
+		return fullURL
+	}
+	rewritten := rewriteModelInURLPath(parsed.Path, targetWireModel)
+	if rewritten == parsed.Path {
+		return fullURL
+	}
+	parsed.Path = rewritten
+	parsed.RawPath = ""
+	return parsed.String()
 }
 
 func scopeRequestIDForAccount(requestID, accountID string) string {

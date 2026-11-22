@@ -265,3 +265,89 @@ func TestCrossAccountRelayProjectResolutionAndAbortOnMissingProject(t *testing.T
 		}
 	})
 }
+
+func TestCrossTierRelayRewritesEquivalentOrchestratorWireModel(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	future5h := time.Now().Add(4 * time.Hour).Unix()
+	futureWeekly := time.Now().Add(72 * time.Hour).Unix()
+
+	ultraPrimary := model.AccountQuotaSnapshot{
+		AccountID: "primary", Tier: model.TierUltra, IsPro: true, PaidTierID: "g1-ultra-lite-tier",
+		Groups: []model.QuotaGroup{{
+			ID: "gemini", Family: "gemini",
+			Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, ResetTimeEpochSeconds: &future5h},
+				{ID: "gemini-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, ResetTimeEpochSeconds: &futureWeekly},
+			},
+		}},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-pro-orchestrator-argon", RuntimeModelID: "MODEL_PLACEHOLDER_M681", DisplayName: "Orchestrator (Argon)", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, ResetTimeEpochSeconds: &future5h},
+		},
+	}
+	proBackup := model.AccountQuotaSnapshot{
+		AccountID: "backup", Tier: model.TierPro, IsPro: true, PaidTierID: "g1-pro-tier",
+		Groups: []model.QuotaGroup{
+			{
+				ID: "gemini", Family: "gemini",
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, ResetTimeEpochSeconds: &future5h},
+					{ID: "gemini-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, ResetTimeEpochSeconds: &futureWeekly},
+				},
+			},
+			{
+				ID: "gemini-argon", Family: "gemini", DisplayName: "Gemini 4 Argon",
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-argon-wtu-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, ResetTimeEpochSeconds: &futureWeekly},
+				},
+			},
+		},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-pro-orchestrator-g1-pro", RuntimeModelID: "MODEL_PLACEHOLDER_M668", DisplayName: "Orchestrator (Argon)", Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, ResetTimeEpochSeconds: &futureWeekly},
+		},
+	}
+	if err := s.accountStore.SaveQuotaSnapshot("primary", ultraPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.accountStore.SaveQuotaSnapshot("backup", proBackup); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.accountStore.UpdateCloudCodeProjectID(model.AccountInfo{ID: "backup", Profile: model.AccountProfile{Email: "backup@example.invalid"}}, "proj-pro-backup")
+
+	var attempts []string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		var env struct {
+			Model   string `json:"model"`
+			Project string `json:"project"`
+		}
+		_ = json.Unmarshal(b, &env)
+		auth := extractBearerToken(r.Header.Get("Authorization"))
+		attempts = append(attempts, auth+":"+env.Project+":"+env.Model+":"+r.URL.Path)
+		if auth == "primary-token" {
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"message":"rate limit"}}`)), Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`)), Request: r}, nil
+	})}
+
+	raw := `{"model":"models/MODEL_PLACEHOLDER_M681","project":"proj-ultra-host","request":{"model":"MODEL_PLACEHOLDER_M681","contents":[{"role":"user","parts":[{"text":"hi"}]}]}}`
+	req := httptest.NewRequest(http.MethodPost, "/v1beta/models/MODEL_PLACEHOLDER_M681:generateContent", strings.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	req.Header.Set("User-Agent", "antigravity/hub/2.34.0 (aidev_client)")
+	rec := httptest.NewRecorder()
+	s.handleOfficialRequest(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	wantFirst := "primary-token:proj-ultra-host:models/MODEL_PLACEHOLDER_M681:/v1beta/models/MODEL_PLACEHOLDER_M681:generateContent"
+	wantSecond := "backup-token:proj-pro-backup:models/MODEL_PLACEHOLDER_M668:/v1beta/models/MODEL_PLACEHOLDER_M668:generateContent"
+	if len(attempts) != 2 || attempts[0] != wantFirst || attempts[1] != wantSecond {
+		t.Fatalf("unexpected cross-tier model rewrite attempts: %v", attempts)
+	}
+}
