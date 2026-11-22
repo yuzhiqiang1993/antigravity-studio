@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AccountInfo } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
@@ -99,7 +99,16 @@ export function useSingleAccountWakeSession(params: {
   };
 }
 
-function useSingleWakeSubscription(enabled: boolean, accountId: string | null | undefined, progressRef, defaultPrompt: string, setProgress, setElapsedMs, setStartedAtMs, onEnterResults: () => void) {
+function useSingleWakeSubscription(
+  enabled: boolean,
+  accountId: string | null | undefined,
+  progressRef: RefObject<AccountWakeProgress>,
+  defaultPrompt: string,
+  setProgress: Dispatch<SetStateAction<AccountWakeProgress>>,
+  setElapsedMs: Dispatch<SetStateAction<number>>,
+  setStartedAtMs: Dispatch<SetStateAction<number>>,
+  onEnterResults: () => void,
+) {
   useEffect(() => {
     if (!enabled || !accountId) return;
     let session = singleWakeSessions.get(accountId);
@@ -160,7 +169,11 @@ function useSingleWakeSubscription(enabled: boolean, accountId: string | null | 
   }, [enabled, accountId]);
 }
 
-function useStartSingleWake(targetAccount: AccountInfo | null, setStartedAtMs, t: (key: any, vars?: any) => string) {
+function useStartSingleWake(
+  targetAccount: AccountInfo | null,
+  setStartedAtMs: Dispatch<SetStateAction<number>>,
+  t: (key: any, vars?: any) => string,
+) {
   return useCallback(
     async (targets: AccountWakeTarget[], cfg: SingleAccountWakeConfig) => {
       if (!targetAccount) return;

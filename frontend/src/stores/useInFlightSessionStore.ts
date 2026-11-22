@@ -35,6 +35,18 @@ export function mapSessionToTrack(s: any): ActiveSessionTrack {
   };
 }
 
+function contextBreakdownsEqual(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (!a || !b) return !a && !b;
+  return (
+    a.context_tokens === b.context_tokens &&
+    a.working_limit === b.working_limit &&
+    a.physical_limit === b.physical_limit &&
+    a.compression_threshold === b.compression_threshold &&
+    a.limit_kind === b.limit_kind
+  );
+}
+
 export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -45,6 +57,9 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.id !== y.id ||
       x.request_id !== y.request_id ||
       x.session_id !== y.session_id ||
+      x.session_title !== y.session_title ||
+      x.parent_session_id !== y.parent_session_id ||
+      x.subagent_task !== y.subagent_task ||
       x.sourceHost !== y.sourceHost ||
       x.modelId !== y.modelId ||
       x.accountEmail !== y.accountEmail ||
@@ -69,6 +84,10 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.action_target !== y.action_target ||
       x.elapsed_seconds !== y.elapsed_seconds ||
       x.tokens !== y.tokens ||
+      x.speedTps !== y.speedTps ||
+      x.time_to_first_token_ms !== y.time_to_first_token_ms ||
+      x.context_tokens !== y.context_tokens ||
+      !contextBreakdownsEqual(x.context_breakdown, y.context_breakdown) ||
       x.exit_alpha !== y.exit_alpha ||
       x.is_retiring !== y.is_retiring ||
       x.quota_badge_text !== y.quota_badge_text ||

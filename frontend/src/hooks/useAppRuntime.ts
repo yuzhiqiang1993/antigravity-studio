@@ -27,14 +27,20 @@ interface AppRuntimeOptions {
   setOpenRelayConfigRequest: (request: RelayConfigRequest) => void;
 }
 
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 function bindStoreEvents() {
-  // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，不触碰 App 或 Overview 顶层渲染态）
+  // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，窗口隐藏时跳过高频重绘）
   const cancelTopology = StudioEvents.onTopologyEvent((event) => {
+    if (isDocumentHidden()) return;
     useInFlightSessionStore.getState().setLatestEvent(event);
   });
 
-  // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染
+  // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染（恢复可见时由 fetchSummary 补齐快照）
   const cancelActiveSessions = StudioEvents.onActiveSessions((sessions) => {
+    if (isDocumentHidden()) return;
     if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions as any);
   });
   const cancelActivityLog = StudioEvents.onActivityLogAppended((log) => {
