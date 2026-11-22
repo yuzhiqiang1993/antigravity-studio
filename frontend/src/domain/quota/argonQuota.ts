@@ -81,14 +81,38 @@ export function isAccountModelArgon(
   });
 }
 
+/** 识别历史快照中因描述文本命中 "argon" 而被误标为 gemini-argon 的普通 Gemini 共享组。 */
+export function isMisclassifiedSharedGeminiGroup(group?: QuotaGroup | null): boolean {
+  if (!group || group.id?.toLowerCase() !== 'gemini-argon') return false;
+  const displayName = String(group.displayName || '').trim();
+  if (!displayName || displayName.toLowerCase().includes('argon')) return false;
+  const buckets = group.buckets || [];
+  return buckets.length > 0 && buckets.every((bucket) => !isArgonQuota(bucket));
+}
+
+/** 判定分组是否为真正的独立 Argon 配额组。 */
+export function isIndependentArgonGroup(group?: QuotaGroup | null): boolean {
+  return group?.id?.toLowerCase() === 'gemini-argon' && !isMisclassifiedSharedGeminiGroup(group);
+}
+
 /** 普通 Gemini/Claude 指标不包含 Argon 独立池或具体档位。 */
 export function standardQuotaGroups(groups: QuotaGroup[] = []): QuotaGroup[] {
   return groups
-    .filter((group) => group.id?.toLowerCase() !== 'gemini-argon')
-    .map((group) => ({
-      ...group,
-      buckets: (group.buckets || []).filter((bucket) => !bucket.disabled && !isArgonQuota(bucket)),
-    }))
+    .filter((group) => !isIndependentArgonGroup(group))
+    .map((group) => {
+      const normalized = isMisclassifiedSharedGeminiGroup(group)
+        ? {
+            ...group,
+            id: 'gemini',
+            family: !group.family || group.family.toLowerCase() === 'gemini-argon' ? 'gemini' : group.family,
+            label: !group.label || group.label.toLowerCase() === 'gemini argon' ? 'Gemini' : group.label,
+          }
+        : group;
+      return {
+        ...normalized,
+        buckets: (normalized.buckets || []).filter((bucket) => !bucket.disabled && !isArgonQuota(bucket)),
+      };
+    })
     .filter((group) => group.buckets.length > 0);
 }
 
@@ -108,7 +132,7 @@ export function argonQuotaDisplay(snapshot?: AccountQuotaSnapshot | null): Argon
   }
   const groups = snapshot.groups || [];
   const independent = groups.flatMap((group) =>
-    group.id?.toLowerCase() === 'gemini-argon'
+    isIndependentArgonGroup(group)
       ? group.buckets || []
       : (group.buckets || []).filter(isArgonQuota),
   );
@@ -117,7 +141,10 @@ export function argonQuotaDisplay(snapshot?: AccountQuotaSnapshot | null): Argon
   const weekly = lowestQuota(buckets.filter((bucket) => bucket.window === 'weekly' && !bucket.disabled));
   if (weekly) return { state: 'independent', weekly };
   if (independent.length > 0) return { state: 'unknown' };
-  const hasEnabledModel = models.some((model) => !model.disabled && model.window === '5h');
+  const hasLegacyMisclassifiedGroup = groups.some(isMisclassifiedSharedGeminiGroup);
+  const hasEnabledModel = models.some(
+    (model) => !model.disabled && (model.window === '5h' || (hasLegacyMisclassifiedGroup && model.window === 'weekly')),
+  );
   const hasSharedQuota = standardQuotaGroups(groups).some((group) => group.family === 'gemini');
   if (hasEnabledModel && hasSharedQuota) return { state: 'shared' };
   return models.length > 0 ? { state: 'unknown' } : null;

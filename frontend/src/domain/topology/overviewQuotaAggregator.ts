@@ -7,6 +7,7 @@ import {
   isAccountModelArgon,
   isArgonModelName,
   isArgonQuota,
+  isIndependentArgonGroup,
   normalizeArgonModelKey,
 } from '../quota/argonQuota.ts';
 import { DISPLAY_LEVEL_TOKENS } from '../quota/modelDispatchLogic.ts';
@@ -101,7 +102,7 @@ export function resolveAccountModelQuota(
     // 1. Argon 模型：优先检查是否有具体 5 小时配额桶（前瞻兼容），其次检查独立周配额
     const groups = snapshot.groups || [];
     const argonBuckets = groups.flatMap((g) =>
-      g.id?.toLowerCase() === 'gemini-argon'
+      isIndependentArgonGroup(g)
         ? g.buckets || []
         : (g.buckets || []).filter((b) => isQuotaModelArgon(b)),
     );
@@ -119,7 +120,7 @@ export function resolveAccountModelQuota(
     const hasEnabledArgon = (snapshot.models || []).some((m) => isQuotaModelArgon(m) && !m.disabled);
     if (hasEnabledArgon) {
       const geminiGroups = groups.filter(
-        (g) => g.family?.toLowerCase() === 'gemini' && g.id?.toLowerCase() !== 'gemini-argon',
+        (g) => g.family?.toLowerCase() === 'gemini' && !isIndependentArgonGroup(g),
       );
       const geminiBuckets = geminiGroups.flatMap((g) =>
         (g.buckets || []).filter((b) => !isQuotaModelArgon(b)),
@@ -135,7 +136,7 @@ export function resolveAccountModelQuota(
   const family = isClaude ? 'claude' : 'gemini';
   const groups = snapshot.groups || [];
   const familyGroups = groups.filter(
-    (g) => (g.family?.toLowerCase() === family || g.id?.toLowerCase() === family) && g.id?.toLowerCase() !== 'gemini-argon',
+    (g) => (g.family?.toLowerCase() === family || g.id?.toLowerCase() === family) && !isIndependentArgonGroup(g),
   );
   const familyBuckets = familyGroups.flatMap((g) => (g.buckets || []).filter((b) => !isQuotaModelArgon(b)));
 

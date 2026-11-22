@@ -12,7 +12,7 @@ import {
 import { aggregateDispatchModelSeries, inferModelFamily } from '../src/domain/quota/modelDispatchLogic.ts';
 import { argonQuotaDisplay } from '../src/domain/quota/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
-import { isServingInCurrentTab, modelTabFamilyKey } from '../src/domain/quota/types.ts';
+import { isServingInCurrentTab, modelTabFamilyKey, normalizedDisplayGroups } from '../src/domain/quota/types.ts';
 import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
 
 const now = 1_800_000_000;
@@ -416,4 +416,51 @@ test('compact feature labels strip redundant family prefixes while keeping disam
   assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Argon)', family: 'gemini', quotaPool: 'advanced' }), 'Orchestrator');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced' }), 'Carbon');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Claude Opus 5.5', family: 'claude', quotaPool: 'standard' }), 'Opus 5.5');
+});
+
+test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini weekly quota and place advanced models below', () => {
+  const fiveHourReset = now + 3 * 3600;
+  const weeklyReset = now + 5 * 86400;
+  const sharedModels = [
+    { id: 'gemini-4-neon-high', displayName: 'Gemini 4 Neon (High)', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false, agentSortOrder: 0 },
+    { id: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false, agentSortOrder: 1 },
+    { id: 'gemini-3.8-flash-medium', displayName: 'Gemini 3.8 Flash (Medium)', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false, agentSortOrder: 2 },
+    { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon (High)', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false, agentSortOrder: 3 },
+    { id: 'gemini-pro-orchestrator-argon', displayName: 'Orchestrator (Argon)', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false, agentSortOrder: 4 },
+    { id: 'gemini-4-carbon-high', displayName: 'Gemini 4 Carbon (High)', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false, agentSortOrder: 5 },
+  ];
+  const sharedBuckets = [
+    { id: 'gemini-5h', displayName: 'Gemini Models', family: 'gemini', window: '5h', remainingFraction: 0.96, percentage: 96, resetTimeEpochSeconds: fiveHourReset, isExhausted: false },
+    { id: 'gemini-weekly', displayName: 'Gemini Models', family: 'gemini', window: 'weekly', remainingFraction: 0.94, percentage: 94, resetTimeEpochSeconds: weeklyReset, isExhausted: false },
+  ];
+
+  const cleanUltra = {
+    paidTierId: 'g1-ultra-tier',
+    groups: [{ id: 'gemini', family: 'gemini', label: 'Gemini', displayName: 'Gemini Models', buckets: sharedBuckets }],
+    models: sharedModels,
+  };
+  const legacyPollutedUltra = {
+    paidTierId: 'g1-ultra-tier',
+    groups: [{ id: 'gemini-argon', family: 'gemini', label: 'Gemini Argon', displayName: 'Gemini Models', buckets: sharedBuckets }],
+    models: sharedModels.map((m) => (m.id.includes('argon') ? { ...m, window: 'weekly' } : m)),
+  };
+
+  for (const [label, snap] of [['cleanUltra', cleanUltra], ['legacyPollutedUltra', legacyPollutedUltra]]) {
+    assert.deepEqual(argonQuotaDisplay(snap), { state: 'shared' }, label);
+    const displayGroups = normalizedDisplayGroups(snap);
+    const geminiGroup = displayGroups.find((g) => g.family === 'gemini');
+    assert.ok(geminiGroup, `${label}: missing standard gemini group`);
+    assert.equal(geminiGroup.buckets.find((b) => b.window === '5h')?.percentage, 96, label);
+    assert.equal(geminiGroup.buckets.find((b) => b.window === 'weekly')?.percentage, 94, label);
+
+    const byName = Object.fromEntries(extractFeatureCapabilities(snap).map((f) => [f.displayName, f]));
+    for (const name of ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash']) {
+      assert.equal(byName[name]?.quotaPool, 'standard', `${label}: ${name}`);
+      assert.equal(byName[name]?.status, 'supported', `${label}: ${name}`);
+    }
+    for (const name of ['Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 4 Carbon']) {
+      assert.equal(byName[name]?.quotaPool, 'advanced', `${label}: ${name}`);
+      assert.equal(byName[name]?.status, 'supported', `${label}: ${name}`);
+    }
+  }
 });

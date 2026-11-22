@@ -123,3 +123,143 @@ func TestEvaluateModelDispatchConsistentWithPoolRules(t *testing.T) {
 	// Claude 独立家族不受普通 gemini 冷却影响。
 	assertReason("claude-opus-4-6", "cooldown-gemini", true, "")
 }
+
+func TestEvaluateModelDispatchUltraSharedAndLegacyMisclassifiedSnapshots(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	quotaStore := store.NewAccountQuotaStore(accStore)
+
+	for _, tc := range []struct {
+		id, email string
+	}{
+		{"ultra-legacy", "ultra-legacy@test.invalid"},
+		{"ultra-shared", "ultra-shared@test.invalid"},
+	} {
+		if err := accStore.SaveAccount(model.AccountInfo{
+			ID:     tc.id,
+			Status: model.AccountStatusActive,
+			Profile: model.AccountProfile{
+				Email: tc.email,
+			},
+			Tokens: model.OAuthTokens{RefreshToken: "refresh-" + tc.id},
+		}); err != nil {
+			t.Fatalf("save account %s: %v", tc.id, err)
+		}
+	}
+
+	fiveHourReset := time.Now().Add(3 * time.Hour).Unix()
+	weeklyReset := time.Now().Add(4 * 24 * time.Hour).Unix()
+	geminiFamily := "gemini"
+
+	// 1. 复现 Issue #37 存量污染快照：共享 Gemini 组被误标为 id=gemini-argon（displayName="Gemini Models"），
+	//    Argon 模型被标为 weekly，其余 Neon/Carbon/Hydrogen 模型为 5h。
+	legacySnap := model.AccountQuotaSnapshot{
+		AccountID:  "ultra-legacy",
+		Tier:       model.TierUltra,
+		PaidTierID: "g1-ultra-tier",
+		IsPro:      true,
+		Groups: []model.QuotaGroup{
+			{
+				ID:          model.QuotaGroupGeminiArgon,
+				Family:      "gemini",
+				Label:       "Gemini Argon",
+				DisplayName: "Gemini Models",
+				Buckets: []model.ModelQuotaInfo{
+					{
+						ID:                    "gemini-5h",
+						DisplayName:           "Gemini Models",
+						Family:                &geminiFamily,
+						Window:                model.QuotaWindowFiveHour,
+						RemainingFraction:     0.96,
+						Percentage:            96,
+						ResetTimeEpochSeconds: &fiveHourReset,
+					},
+					{
+						ID:                    "gemini-weekly",
+						DisplayName:           "Gemini Models",
+						Family:                &geminiFamily,
+						Window:                model.QuotaWindowWeekly,
+						RemainingFraction:     0.94,
+						Percentage:            94,
+						ResetTimeEpochSeconds: &weeklyReset,
+					},
+				},
+			},
+		},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)", Family: &geminiFamily, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.96, Percentage: 96, ResetTimeEpochSeconds: &fiveHourReset},
+			{ID: "gemini-4-argon-high", DisplayName: "Gemini 4 Argon (High)", Family: &geminiFamily, Window: model.QuotaWindowWeekly, RemainingFraction: 0.96, Percentage: 96, ResetTimeEpochSeconds: &fiveHourReset},
+		},
+	}
+
+	// 2. 修复后的正常 Ultra 共享池快照：id=gemini，所有模型（含 Argon）均为 5h。
+	sharedSnap := model.AccountQuotaSnapshot{
+		AccountID:  "ultra-shared",
+		Tier:       model.TierUltra,
+		PaidTierID: "g1-ultra-lite-tier",
+		IsPro:      true,
+		Groups: []model.QuotaGroup{
+			{
+				ID:          "gemini",
+				Family:      "gemini",
+				Label:       "Gemini",
+				DisplayName: "Gemini Models",
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-5h", DisplayName: "Gemini Models", Family: &geminiFamily, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.99, Percentage: 99, ResetTimeEpochSeconds: &fiveHourReset},
+					{ID: "gemini-weekly", DisplayName: "Gemini Models", Family: &geminiFamily, Window: model.QuotaWindowWeekly, RemainingFraction: 0.99, Percentage: 99, ResetTimeEpochSeconds: &weeklyReset},
+				},
+			},
+		},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)", Family: &geminiFamily, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.99, Percentage: 99, ResetTimeEpochSeconds: &fiveHourReset},
+			{ID: "gemini-4-argon-high", DisplayName: "Gemini 4 Argon (High)", Family: &geminiFamily, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.99, Percentage: 99, ResetTimeEpochSeconds: &fiveHourReset},
+		},
+	}
+
+	for _, snap := range []model.AccountQuotaSnapshot{legacySnap, sharedSnap} {
+		if err := quotaStore.UpsertSnapshot(context.Background(), snap); err != nil {
+			t.Fatalf("save quota %s: %v", snap.AccountID, err)
+		}
+	}
+
+	ap := pool.NewAccountPool(accStore, pool.WithQuotaStore(quotaStore))
+	defer ap.Close()
+
+	draft := model.AccountPoolRelayConfig{
+		Enabled:              true,
+		ModelDispatchEnabled: true,
+		Strategy:             model.StrategyFailoverRelay,
+		CandidateMinPercent:  5,
+	}
+	eval := ap.EvaluateModelDispatch(draft, model.OfficialCatalogSnapshot{})
+	for _, series := range []string{"gemini-4-neon", "gemini-4-argon"} {
+		perAcc := eval.Availability[series]
+		if perAcc == nil {
+			t.Fatalf("missing availability map for series %q", series)
+		}
+		for _, accountID := range []string{"ultra-legacy", "ultra-shared"} {
+			got := perAcc[accountID]
+			if !got.Available || got.ReasonCode != "" {
+				t.Fatalf("series=%q account=%q got=(avail=%v, reason=%q), want available", series, accountID, got.Available, got.ReasonCode)
+			}
+		}
+	}
+
+	// 验证重启加载 store 时存量污染快照会自动归一化并写回。
+	reloadedStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("reload AccountStore: %v", err)
+	}
+	reloadedSnap, ok := reloadedStore.GetQuotaSnapshot("ultra-legacy")
+	if !ok || len(reloadedSnap.Groups) != 1 || reloadedSnap.Groups[0].ID != "gemini" {
+		t.Fatalf("expected legacy ultra snapshot normalized on reload, got ok=%v snap=%+v", ok, reloadedSnap)
+	}
+	for _, m := range reloadedSnap.Models {
+		if m.Window != model.QuotaWindowFiveHour {
+			t.Fatalf("expected normalized model %s window=5h, got %q", m.ID, m.Window)
+		}
+	}
+}

@@ -29,7 +29,7 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 	argonWeekly := len(summaries) == 0
 	if len(summaries) > 0 {
 		for _, group := range summaries[0] {
-			if group.ID == model.QuotaGroupGeminiArgon {
+			if group.IsIndependentArgonGroup(nil) {
 				argonWeekly = true
 				break
 			}

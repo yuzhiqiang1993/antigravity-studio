@@ -1,6 +1,6 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import { resolveTierGroup } from '../../domain/quota/tierResolver.ts';
-import { argonQuotaDisplay, isArgonQuota } from '../../domain/quota/argonQuota.ts';
+import { argonQuotaDisplay, isArgonQuota, isIndependentArgonGroup } from '../../domain/quota/argonQuota.ts';
 import { familyQuotaBuckets, lowestQuota } from '../../domain/quota/quotaBuckets.ts';
 import { normalizedDisplayGroups } from '../../domain/quota/types.ts';
 import type { SchedulingGroup } from '../../domain/quota/modelCapabilities';
@@ -497,7 +497,7 @@ function quotaSlotsForFamily(
     if (argon?.state !== 'independent') return [];
     // summary 存在时只读独立池，不拿具体模型的 5h 标记制造窗口。
     const buckets = snapshot.groups?.length
-      ? snapshot.groups.flatMap((group) => group.id?.toLowerCase() === 'gemini-argon'
+      ? snapshot.groups.flatMap((group) => isIndependentArgonGroup(group)
         ? group.buckets || [] : (group.buckets || []).filter(isArgonQuota))
       : (snapshot.models || []).filter(isArgonQuota);
     return buckets.filter((bucket) => !bucket.disabled && bucket.window === window);

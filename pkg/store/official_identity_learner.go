@@ -352,10 +352,13 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 	}
 	for _, g := range snap.Groups {
 		gText := strings.ToLower(g.ID + " " + g.Family + " " + g.Label + " " + g.DisplayName)
-		gIsArgon := strings.EqualFold(strings.TrimSpace(g.ID), model.QuotaGroupGeminiArgon) || strings.Contains(gText, "argon")
+		gIsArgon := !g.IsMisclassifiedSharedGeminiGroup(nil) &&
+			(strings.EqualFold(strings.TrimSpace(g.ID), model.QuotaGroupGeminiArgon) || strings.Contains(gText, "argon"))
 		gFamily := strings.TrimSpace(g.Family)
 		if gIsArgon {
 			gFamily = model.QuotaGroupGeminiArgon
+		} else if g.IsMisclassifiedSharedGeminiGroup(nil) && strings.EqualFold(gFamily, model.QuotaGroupGeminiArgon) {
+			gFamily = "gemini"
 		}
 		for _, b := range g.Buckets {
 			appendQuotaInfo(b, gFamily, gIsArgon)

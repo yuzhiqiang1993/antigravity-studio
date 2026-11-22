@@ -84,14 +84,44 @@ func (q ModelQuotaInfo) HasArgonIdentity() bool {
 		strings.Contains(strings.ToLower(q.ID+" "+q.RuntimeModelID+" "+q.DisplayName), "argon")
 }
 
-// BucketMatchesScope 按桶而非整组匹配，兼容旧快照在普通 Gemini 组内存放独立 Argon 周桶。
+// IsMisclassifiedSharedGeminiGroup 识别历史快照中因描述文本命中 "argon" 而被误标为
+// gemini-argon 的普通 Gemini 共享组。
+func (g QuotaGroup) IsMisclassifiedSharedGeminiGroup(isArgon func(ModelQuotaInfo) bool) bool {
+	if !strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) {
+		return false
+	}
+	displayName := strings.TrimSpace(g.DisplayName)
+	if displayName == "" || strings.Contains(strings.ToLower(displayName), "argon") {
+		return false
+	}
+	if len(g.Buckets) == 0 {
+		return false
+	}
+	for _, b := range g.Buckets {
+		if b.HasArgonIdentity() || (isArgon != nil && isArgon(b)) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsIndependentArgonGroup 判断分组是否为真正的独立 Argon 配额组。
+func (g QuotaGroup) IsIndependentArgonGroup(isArgon func(ModelQuotaInfo) bool) bool {
+	return strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) && !g.IsMisclassifiedSharedGeminiGroup(isArgon)
+}
+
+// BucketMatchesScope 按桶而非整组匹配，兼容旧快照在普通 Gemini 组内存放独立 Argon 周桶，
+// 以及历史快照中被误标为 gemini-argon 的普通 Gemini 共享组。
 func (g QuotaGroup) BucketMatchesScope(b ModelQuotaInfo, scope string, isArgon func(ModelQuotaInfo) bool) bool {
-	if strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) || isArgon(b) {
+	if g.IsIndependentArgonGroup(isArgon) || b.HasArgonIdentity() || (isArgon != nil && isArgon(b)) {
 		return scope == QuotaGroupGeminiArgon
 	}
 	family := strings.TrimSpace(g.Family)
 	if family == "" {
 		family = strings.TrimSpace(g.ID)
+	}
+	if strings.EqualFold(family, QuotaGroupGeminiArgon) {
+		family = "gemini"
 	}
 	return scope != QuotaGroupGeminiArgon && strings.EqualFold(family, scope)
 }
@@ -102,23 +132,58 @@ func (s *AccountQuotaSnapshot) HasIndependentArgonQuota(isArgon func(ModelQuotaI
 		return false
 	}
 	for _, g := range s.Groups {
-		if strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) {
+		if g.IsIndependentArgonGroup(isArgon) {
 			return true
 		}
 		for _, b := range g.Buckets {
-			if isArgon(b) {
+			if b.HasArgonIdentity() || (isArgon != nil && isArgon(b)) {
 				return true
 			}
 		}
 	}
 	if len(s.Groups) == 0 {
 		for _, q := range s.Models {
-			if q.Window == QuotaWindowWeekly && isArgon(q) {
+			if q.Window == QuotaWindowWeekly && (q.HasArgonIdentity() || (isArgon != nil && isArgon(q))) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// NormalizeLegacySharedGeminiPools 修正历史快照中因描述文本含 "argon" 而被误标为
+// gemini-argon 的普通 Gemini 共享分组，并同步修复共享池下 Argon 模型的误判窗口。
+func (s *AccountQuotaSnapshot) NormalizeLegacySharedGeminiPools() bool {
+	if s == nil {
+		return false
+	}
+	changed := false
+	for i := range s.Groups {
+		g := &s.Groups[i]
+		if !g.IsMisclassifiedSharedGeminiGroup(nil) {
+			continue
+		}
+		g.ID = "gemini"
+		if strings.TrimSpace(g.Family) == "" || strings.EqualFold(strings.TrimSpace(g.Family), QuotaGroupGeminiArgon) {
+			g.Family = "gemini"
+		}
+		if strings.TrimSpace(g.Label) == "" || strings.EqualFold(strings.TrimSpace(g.Label), "Gemini Argon") {
+			g.Label = "Gemini"
+		}
+		changed = true
+	}
+	if !changed {
+		return false
+	}
+	if !s.HasIndependentArgonQuota(nil) {
+		for i := range s.Models {
+			m := &s.Models[i]
+			if m.Window == QuotaWindowWeekly && m.HasArgonIdentity() {
+				m.Window = QuotaWindowFiveHour
+			}
+		}
+	}
+	return true
 }
 
 var (

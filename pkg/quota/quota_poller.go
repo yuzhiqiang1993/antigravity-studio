@@ -6,7 +6,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -236,7 +235,7 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 	}
 	if len(snap.Groups) > 0 {
 		for _, g := range snap.Groups {
-			isArgonGroup := strings.EqualFold(strings.TrimSpace(g.ID), model.QuotaGroupGeminiArgon)
+			isArgonGroup := g.IsIndependentArgonGroup(nil)
 			for _, b := range g.Buckets {
 				if b.Window == model.QuotaWindowFiveHour && near(b) {
 					return true

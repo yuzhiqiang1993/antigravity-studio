@@ -330,6 +330,49 @@ func TestParseModelQuotasInternalProviderDisabledVisibleModel(t *testing.T) {
 	}
 }
 
+func TestParseQuotaSummaryAndModelsUltraSharedDescriptionWithArgon(t *testing.T) {
+	summaryJSON := `{
+		"groups": [
+			{
+				"displayName": "Gemini Models",
+				"description": "Shared quota across Gemini 4 Neon, Gemini 4 Hydrogen, and Gemini 4 Argon",
+				"buckets": [
+					{"bucketId": "gemini-5h", "refreshWindowLabel": "5h", "remainingFraction": 0.96, "resetTime": "2030-01-02T03:04:05Z"},
+					{"bucketId": "gemini-weekly", "refreshWindowLabel": "weekly", "remainingFraction": 0.94, "resetTime": "2030-01-07T03:04:05Z"}
+				]
+			},
+			{
+				"displayName": "Claude and GPT models",
+				"buckets": [
+					{"bucketId": "3p-5h", "refreshWindowLabel": "5h", "remainingFraction": 1},
+					{"bucketId": "3p-weekly", "refreshWindowLabel": "weekly", "remainingFraction": 1}
+				]
+			}
+		]
+	}`
+	groups := parseQuotaSummaryGroups(summaryJSON)
+	if len(groups) != 2 {
+		t.Fatalf("expected 2 groups (gemini, claude), got %+v", groups)
+	}
+	if groups[0].ID != "gemini" || groups[0].Family != "gemini" || groups[0].Label != "Gemini" || len(groups[0].Buckets) != 2 {
+		t.Fatalf("shared Ultra gemini group misclassified: %+v", groups[0])
+	}
+
+	modelsJSON := `{
+		"models": {
+			"gemini-4-neon-high": {"displayName": "Gemini 4 Neon (High)", "quotaInfo": {"remainingFraction": 0.96, "resetTime": "2030-01-02T03:04:05Z"}},
+			"gemini-4-argon-high": {"displayName": "Gemini 4 Argon (High)", "quotaInfo": {"remainingFraction": 0.96, "resetTime": "2030-01-02T03:04:05Z"}},
+			"gemini-pro-orchestrator-argon": {"displayName": "Orchestrator (Argon)", "quotaInfo": {"remainingFraction": 0.96, "resetTime": "2030-01-02T03:04:05Z"}}
+		}
+	}`
+	models := parseModelQuotas(modelsJSON, groups)
+	for _, m := range models {
+		if m.Window != model.QuotaWindowFiveHour {
+			t.Fatalf("Ultra shared pool model %s got window %q, want 5h", m.ID, m.Window)
+		}
+	}
+}
+
 func TestRefreshWindowLabelAndFreshDefaultSummaryReconciliation(t *testing.T) {
 	summaryJSON := `{
 		"quotaSummary": {

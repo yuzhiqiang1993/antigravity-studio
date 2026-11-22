@@ -1,5 +1,5 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
-import { isArgonModel } from './argonQuota.ts';
+import { isArgonModel, isIndependentArgonGroup, isMisclassifiedSharedGeminiGroup } from './argonQuota.ts';
 
 export { isArgonModel };
 
@@ -90,14 +90,18 @@ function resolveGeminiQuotaPool(
   snapshot: AccountQuotaSnapshot,
   baselineStdModels: ModelQuotaInfo[],
 ): 'standard' | 'advanced' {
+  // Argon / Carbon / Ultra 专属等高级模型在 Ultra 共享池下仍归入高级配额区，避免因共享 5h 桶退回上方常规区。
+  if (activeItems.some((m) => resolveDisabledGeminiQuotaPool(m, m.displayName || '') === 'advanced')) {
+    return 'advanced';
+  }
   const geminiGroups = (snapshot.groups || []).filter(
     (g) => (g.family || '').toLowerCase() === 'gemini' || (g.id || '').toLowerCase().startsWith('gemini')
   );
   const stdGroup = geminiGroups.find(
-    (g) => (g.id || '').toLowerCase() === 'gemini' || !g.id || !(g.id || '').toLowerCase().includes('-')
+    (g) => isMisclassifiedSharedGeminiGroup(g) || (!isIndependentArgonGroup(g) && ((g.id || '').toLowerCase() === 'gemini' || !g.id || !(g.id || '').toLowerCase().includes('-')))
   );
   const advGroups = geminiGroups.filter(
-    (g) => g.id && g.id.toLowerCase() !== 'gemini' && (stdGroup == null || g.id !== stdGroup.id)
+    (g) => !isMisclassifiedSharedGeminiGroup(g) && (isIndependentArgonGroup(g) || (g.id && g.id.toLowerCase() !== 'gemini' && (stdGroup == null || g.id !== stdGroup.id)))
   );
 
   const stdBuckets = stdGroup?.buckets || [];
