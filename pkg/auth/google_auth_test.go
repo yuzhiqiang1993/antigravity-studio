@@ -586,3 +586,71 @@ func TestGoogleAuthUserInfoRejectsNon200Response(t *testing.T) {
 		t.Fatalf("expected HTTP 401 error message, got %v", err)
 	}
 }
+
+func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
+	var upstreamHits atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	mgr := &OAuthFlowManager{
+		tokenURL: "https://oauth-singleflight.invalid/token",
+	}
+	client := &http.Client{
+		Transport: refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+			if upstreamHits.Add(1) == 1 {
+				close(entered)
+			}
+			select {
+			case <-release:
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"access_token":"coalesced-tok","expires_in":3600}`)),
+				}, nil
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
+		}),
+	}
+
+	cancelCtx, cancelWaiter := context.WithCancel(context.Background())
+	defer cancelWaiter()
+
+	type result struct {
+		tok string
+		err error
+	}
+	canceledRes := make(chan result, 1)
+	okRes1 := make(chan result, 1)
+	okRes2 := make(chan result, 1)
+
+	go func() {
+		tok, _, err := mgr.refreshAccessTokenWithClient(cancelCtx, "1//shared-refresh", client)
+		canceledRes <- result{tok, err}
+	}()
+	<-entered
+	go func() {
+		tok, _, err := mgr.refreshAccessTokenWithClient(context.Background(), "1//shared-refresh", client)
+		okRes1 <- result{tok, err}
+	}()
+	go func() {
+		tok, _, err := mgr.refreshAccessTokenWithClient(context.Background(), "1//shared-refresh", client)
+		okRes2 <- result{tok, err}
+	}()
+
+	time.Sleep(25 * time.Millisecond)
+	cancelWaiter()
+	if r := <-canceledRes; !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("cancelled waiter expected context.Canceled, got tok=%q err=%v", r.tok, r.err)
+	}
+
+	close(release)
+	for i, ch := range []chan result{okRes1, okRes2} {
+		r := <-ch
+		if r.err != nil || r.tok != "coalesced-tok" {
+			t.Fatalf("waiter %d expected coalesced-tok, got tok=%q err=%v", i+1, r.tok, r.err)
+		}
+	}
+	if got := upstreamHits.Load(); got != 1 {
+		t.Fatalf("expected 1 coalesced upstream token refresh, got %d", got)
+	}
+}
