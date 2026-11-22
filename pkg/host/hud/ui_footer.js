@@ -122,69 +122,6 @@
     };
   }
 
-  function buildFoldControl() {
-    // 3. 顶部遥测信息条折叠/展开开关（位于右侧，收放时前序控件水平位置保持静止）
-    var foldBtn = el("button", "agy-studio-hud-fold-btn");
-    foldBtn.type = "button";
-    var foldDot = el("span", "agy-studio-hud-fold-dot");
-    var foldChevron = svgEl("svg", {
-      class: "agy-studio-hud-fold-chevron",
-      width: 12,
-      height: 12,
-      viewBox: "0 0 16 16",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": 1.7,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true"
-    });
-    foldChevron.appendChild(svgEl("path", { d: "M4 6l4 4 4-4" }));
-    foldBtn.appendChild(foldDot);
-    foldBtn.appendChild(foldChevron);
-
-    var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop align-right");
-    var foldPopHead = el("div", "agy-studio-hud-pop-head");
-    foldPopHead.appendChild(bindI18n(el("span", "", ""), "foldTitle"));
-    var foldPopSub = bindI18n(el("span", "agy-studio-hud-fold-tip", ""), "foldClickExpand");
-    foldPopHead.appendChild(foldPopSub);
-    foldPop.appendChild(foldPopHead);
-
-    var foldRouteCard = el("div", "agy-studio-hud-fold-route");
-    var foldRouteTop = el("div", "agy-studio-hud-pipe-row is-hidden");
-    var foldRouteTopLeft = el("div", "agy-studio-hud-pipe-left");
-    var foldRouteStrat = el("span", "agy-studio-hud-hop-node is-strat is-hidden", "");
-    var foldRouteAcc = el("span", "agy-studio-hud-hop-node is-acc is-hidden", "");
-    foldRouteTopLeft.appendChild(foldRouteStrat);
-    foldRouteTopLeft.appendChild(foldRouteAcc);
-    var foldRouteQuota = el("span", "agy-studio-hud-pipe-quota is-hidden", "");
-    foldRouteTop.appendChild(foldRouteTopLeft);
-    foldRouteTop.appendChild(foldRouteQuota);
-    var foldRouteModel = el("span", "agy-studio-hud-fold-route-model is-hidden", "");
-    var foldRouteEmpty = el("span", "agy-studio-hud-fold-route-empty", "-");
-    foldRouteCard.appendChild(foldRouteTop);
-    foldRouteCard.appendChild(foldRouteModel);
-    foldRouteCard.appendChild(foldRouteEmpty);
-    foldPop.appendChild(foldRouteCard);
-
-    var foldGrid2 = el("div", "agy-studio-hud-fold-grid2");
-    var foldSumIO = createFoldSummaryCard("foldIO");
-    var foldSumCache = createFoldSummaryCard("foldCache");
-    var foldSumLatency = createFoldSummaryCard("foldLatency");
-    var foldSumUsage = createFoldSummaryCard("foldUsageCost");
-    foldGrid2.appendChild(foldSumIO.row);
-    foldGrid2.appendChild(foldSumCache.row);
-    foldGrid2.appendChild(foldSumLatency.row);
-    foldGrid2.appendChild(foldSumUsage.row);
-    foldPop.appendChild(foldGrid2);
-    foldBtn.appendChild(foldPop);
-    return {
-      foldPop, foldBtn, foldRouteTop, foldRouteStrat, foldRouteAcc, foldRouteQuota,
-      foldRouteModel, foldRouteEmpty, foldSumIO: foldSumIO.val, foldSumCache: foldSumCache.val,
-      foldSumLatency: foldSumLatency.val, foldSumUsage: foldSumUsage.val
-    };
-  }
-
   function buildHUD() {
     var hud = el("div", "agy-studio-hud is-empty");
     hud.setAttribute(HUD_ATTR, "1");
@@ -192,10 +129,8 @@
 
     var context = buildContextControl();
     var optimize = buildOptimizeControl();
-    var { foldPop, ...fold } = buildFoldControl();
     var { ctxSeg, ctxPop } = context;
     var { optBtn, optTip } = optimize;
-    var { foldBtn } = fold;
 
     var toast = el("div", "agy-studio-hud-toast");
 
@@ -209,29 +144,19 @@
       return item;
     });
 
-    var hudSep = el("span", "agy-studio-hud-sep");
+    var hudSep = el("span", "agy-studio-hud-sep is-hidden");
     hud.appendChild(sessionAvg);
     hud.appendChild(ctxSeg);
     hud.appendChild(hudSep);
     hud.appendChild(optBtn);
-    hud.appendChild(foldBtn);
     hud.appendChild(toast);
 
     // 点击切换上下文详情弹窗（移除 hover 触发，避免无意识悬浮误触）
     var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop, 340); };
     var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 220); };
-    var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 380); };
     bindClickTogglePopover(ctxSeg, ctxPop, ctxSeg, alignCtx);
     optBtn.addEventListener("mouseenter", alignOptTip);
     optBtn.addEventListener("focusin", alignOptTip);
-    foldBtn.addEventListener("mouseenter", alignFold);
-    foldBtn.addEventListener("focusin", alignFold);
-    foldBtn.addEventListener("click", function (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      closeAllHudPopovers();
-      toggleTopBarCollapse();
-    });
     optBtn.addEventListener("mousedown", function (ev) {
       // 阻止按钮按下抢夺输入框焦点，保持编辑器活动选区与撤销栈连续
       ev.preventDefault();
@@ -243,7 +168,7 @@
       handleOptimizeClick();
     });
 
-    state.els = Object.assign(state.els || {}, { hud, sessionAvg, sessionAvgItems }, context, optimize, fold, { toast });
+    state.els = Object.assign(state.els || {}, { hud, hudSep, sessionAvg, sessionAvgItems }, context, optimize, { toast });
     state.hudEl = hud;
     return hud;
   }

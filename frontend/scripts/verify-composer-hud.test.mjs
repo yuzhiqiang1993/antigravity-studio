@@ -587,11 +587,13 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const hud = env.hud();
   const topHud = env.topHud();
-  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+  const foldBtn = topHud.querySelector('.agy-studio-hud-fold-btn');
   const topFoldBtn = topHud.querySelector('.agy-studio-hud-top-fold');
   assert.ok(hud, 'HUD must mount into .agy-composer-footer');
   assert.ok(topHud, 'Top strip must mount above composer card');
-  assert.ok(foldBtn && topFoldBtn, 'Both bottom and top fold buttons must exist');
+  assert.ok(foldBtn && topFoldBtn, 'Top-right expand/collapse fold buttons must exist inside top bar');
+  assert.equal(hud.querySelector('.agy-studio-hud-fold-btn'), null, 'Bottom footer must not carry fold button');
+  assert.equal(hud.querySelector('.agy-studio-hud-sep')?.classList.contains('is-hidden'), true, 'Separator stays hidden while optimize button is hidden');
   assert.equal(hud.getAttribute('data-theme'), 'light');
   assert.equal(topHud.getAttribute('data-theme'), 'light');
   assert.equal(topHud.parentNode, env.convView, 'Top strip should sit inside conversation container');
@@ -1036,7 +1038,7 @@ test('composer_hud restores persisted collapsed preference across reloads', () =
   });
   assert.equal(env.topHud().classList.contains('is-collapsed'), true);
   assert.equal(env.hud().classList.contains('is-collapsed'), true);
-  assert.equal(env.hud().querySelector('.agy-studio-hud-fold-btn').classList.contains('is-expanded'), false);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-fold-btn').classList.contains('is-expanded'), false);
   env.window.__studioHudUnmount();
 });
 
@@ -1125,7 +1127,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   assert.match(modelChain?.textContent || '', /上游实际.*gemini-3-pro-preview-05/);
 
   // Verify collapsed summary includes 调度路由
-  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+  const foldBtn = topHud.querySelector('.agy-studio-hud-fold-btn');
   foldBtn.click();
   assert.match(foldBtn.textContent, /故障转移/);
   assert.match(foldBtn.textContent, /backup@example\.com/);
@@ -1296,7 +1298,7 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(subPop?.querySelector('.agy-studio-hud-sa-list')?.children.length, 1);
   assert.match(subPop?.querySelector('.agy-studio-hud-sa-name')?.textContent || '', /UI Visual Reviewer/);
   assert.match(subPop?.querySelector('.agy-studio-hud-sa-state')?.textContent || '', /查看文件 · 14\.2s/);
-  assert.equal(hud.querySelector('.agy-studio-hud-fold-btn')?.classList.contains('is-live'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-fold-btn')?.classList.contains('is-live'), true);
 
   // 点击子代理胶囊展示详情弹窗，点击弹窗内部保持打开
   assert.equal(subPop.classList.contains('is-open'), false);
@@ -2318,7 +2320,7 @@ test('composer_hud supports en-US initialization and hot language switching with
   const top = env.topHud();
   const optBtn = hud.querySelector('.agy-studio-hud-btn');
   const toast = hud.querySelector('.agy-studio-hud-toast');
-  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+  const foldBtn = top.querySelector('.agy-studio-hud-fold-btn');
 
   assert.equal(hud.querySelector('.agy-studio-hud-opt-tip-title').textContent, '优化提示词');
 
@@ -2532,9 +2534,11 @@ test('composer_hud preserves host left/right footer widths and progressively tri
   env.flushRAF();
 
   const sessionAvg = hud.querySelector('.agy-studio-hud-session-avg');
+  const avgItems = sessionAvg.children;
   const ctxSeg = hud.querySelector('.agy-studio-hud-seg');
   const hudSep = hud.querySelector('.agy-studio-hud-sep');
-  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  assert.equal(hud.querySelector('.agy-studio-hud-fold-btn'), null, 'Bottom footer must not carry fold button');
 
   // 模拟真实盒模型宽度：左侧原生红框自然宽 28 + 160 = 188px（即使被压缩到 110px，span.scrollWidth 仍暴露完整 112px 所需宽度）
   let leftSqueezed = false;
@@ -2549,6 +2553,9 @@ test('composer_hud preserves host left/right footer widths and progressively tri
   permBtn.getBoundingClientRect = () => ({ width: 143, height: 28 });
 
   // 按当前 HUD 生效档位模拟各子块实际宽度（精确对应浏览器 display:none 后的重排宽度）
+  avgItems[0].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') ? { width: 0, height: 0 } : { width: 69, height: 12 });
+  avgItems[1].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') || hud.classList.contains('is-trim-avg-2') ? { width: 0, height: 0 } : { width: 60, height: 12 });
+  avgItems[2].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') || hud.classList.contains('is-trim-avg-1') || hud.classList.contains('is-trim-avg-2') ? { width: 0, height: 0 } : { width: 56, height: 12 });
   sessionAvg.getBoundingClientRect = () => {
     if (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow')) return { width: 0, height: 0 };
     if (hud.classList.contains('is-trim-avg-2')) return { width: 76, height: 24 };
@@ -2561,8 +2568,8 @@ test('composer_hud preserves host left/right footer widths and progressively tri
     if (hud.classList.contains('is-narrow')) return { width: 54, height: 24 };
     return { width: 121, height: 24 };
   };
-  hudSep.getBoundingClientRect = () => (hud.classList.contains('is-minimal') ? { width: 0, height: 0 } : { width: 1, height: 11 });
-  foldBtn.getBoundingClientRect = () => (hud.classList.contains('is-hide-fold') ? { width: 0, height: 0 } : { width: 34, height: 24 });
+  hudSep.getBoundingClientRect = () => (hud.classList.contains('is-minimal') || optBtn.classList.contains('is-hidden') ? { width: 0, height: 0 } : { width: 1, height: 11 });
+  optBtn.getBoundingClientRect = () => (optBtn.classList.contains('is-hidden') ? { width: 0, height: 0 } : { width: hud.classList.contains('is-compact') ? 22 : 24, height: 24 });
 
   const origGetComputedStyle = env.window.getComputedStyle;
   env.window.getComputedStyle = (el) => {
@@ -2581,66 +2588,74 @@ test('composer_hud preserves host left/right footer widths and progressively tri
     }
     if (el === hudSep) {
       return {
-        display: hud.classList.contains('is-minimal') ? 'none' : 'block',
+        display: (hud.classList.contains('is-minimal') || hudSep.classList.contains('is-hidden')) ? 'none' : 'block',
         marginLeft: hud.classList.contains('is-compact') ? '2px' : '4px',
         marginRight: hud.classList.contains('is-compact') ? '2px' : '4px',
       };
     }
     if (el === sessionAvg && (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow'))) return { display: 'none' };
     if (el === ctxSeg && hud.classList.contains('is-minimal')) return { display: 'none' };
-    if (el === foldBtn && hud.classList.contains('is-hide-fold')) return { display: 'none' };
+    if (el === optBtn && optBtn.classList.contains('is-hidden')) return { display: 'none' };
     return origGetComputedStyle(el);
   };
 
-  // hostReserved = 188(left) + 143(right) + 4(footer pad) + 8(2 gaps) + 12(margin) = 355px
-  // 1. 宽底栏（760px -> budget 405px >= 377px）：完整展示全部内容
+  // hostReserved = 188(left) + 143(right) + 4(footer pad) + 8(2 gaps) + 4(margin) = 347px
+  // 1. 宽底栏（760px -> budget 413px >= 331px）：完整展示全部内容
   env.setFooterWidth(760);
   assert.equal(hud.style.display || '', '');
   assert.equal(hud.classList.contains('is-trim-avg-1'), false);
   assert.equal(hud.classList.contains('is-hide-avg'), false);
   assert.equal(hud.classList.contains('is-hud-clipped'), false);
 
-  // 2. 中等底栏（680px -> budget 325px），即使模拟左侧红框当前处于被挤窄状态，仍能准确还原 188px 需求并先裁掉「速率」
+  // 2. 中等底栏（670px -> budget 323px），即使模拟左侧红框当前处于被挤窄状态，仍能准确还原 188px 需求并先裁掉「速率」
   leftSqueezed = true;
-  env.setFooterWidth(680);
+  env.setFooterWidth(670);
   assert.equal(hud.classList.contains('is-trim-avg-1'), true, 'should trim 3rd session avg item first instead of squeezing host left group');
   assert.equal(hud.classList.contains('is-hide-avg'), false);
-  assert.equal(hud.style.maxWidth, '325px');
+  assert.equal(hud.style.maxWidth, '323px');
 
-  // 3. 继续收窄（540px -> budget 185px）：整组隐藏底部均值，保留上下文环+占比+容量+折叠按钮
+  // 3. 继续收窄（540px -> budget 193px < 203px）：整组隐藏底部均值，保留上下文环+占比+容量
   env.setFooterWidth(540);
   assert.equal(hud.classList.contains('is-hide-avg'), true);
   assert.equal(hud.classList.contains('is-narrow'), false);
-  assert.equal(hud.style.maxWidth, '185px');
+  assert.equal(hud.style.maxWidth, '193px');
 
-  // 4. 收窄到 470px（budget 119px）：进入 is-narrow 隐藏容量文本，保留圆环+百分比+折叠按钮
-  env.setFooterWidth(470);
+  // 4. 收窄到 460px（budget 113px < 125px）：进入 is-narrow 隐藏容量文本，保留圆环+百分比
+  env.setFooterWidth(460);
   assert.equal(hud.classList.contains('is-narrow'), true);
   assert.equal(hud.classList.contains('is-compact'), false);
 
-  // 5. 收窄到 430px（budget 79px）：进入 is-compact 隐藏百分比，仅保留圆环+折叠按钮
-  env.setFooterWidth(430);
+  // 5. 收窄到 395px（budget 48px < 58px）：进入 is-compact 隐藏百分比，仅保留圆环
+  env.setFooterWidth(395);
   assert.equal(hud.classList.contains('is-compact'), true);
   assert.equal(hud.classList.contains('is-minimal'), false);
 
-  // 6. 收窄到 398px（budget 47px）：进入 is-minimal 隐藏圆环，仅保留折叠按钮
-  env.setFooterWidth(398);
-  assert.equal(hud.classList.contains('is-minimal'), true);
-  assert.equal(hud.classList.contains('is-hud-clipped'), false);
-
-  // 7. 极端窄（375px -> budget 24px < foldBtn 38px）：彻底隐藏 HUD，100% 保证宿主红框不被挤压
-  env.setFooterWidth(375);
+  // 6. 极端窄（365px -> budget 18px < 23px）：彻底隐藏 HUD，100% 保证宿主红框不被挤压
+  env.setFooterWidth(365);
   assert.equal(hud.classList.contains('is-hud-clipped'), true);
 
-  // 8. 重新拉宽到 760px：自动恢复完整 HUD 展示
+  // 6b. 当用户正在输入文字（optBtn 显示）且宽度 390px（budget 43px < 52px）时，进入 is-minimal 保留优化按钮；低于 22px 才整体隐藏
+  env.input.textContent = 'Check prompt';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(hudSep.classList.contains('is-hidden'), false);
+  env.setFooterWidth(390);
+  assert.equal(hud.classList.contains('is-minimal'), true);
+  assert.equal(hud.classList.contains('is-hud-clipped'), false);
+  env.setFooterWidth(365);
+  assert.equal(hud.classList.contains('is-hud-clipped'), true);
+  env.input.textContent = '';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(hudSep.classList.contains('is-hidden'), true);
+
+  // 7. 重新拉宽到 760px：自动恢复完整 HUD 展示
   leftSqueezed = false;
   env.setFooterWidth(760);
   assert.equal(hud.classList.contains('is-hud-clipped'), false);
   assert.equal(hud.classList.contains('is-hide-avg'), false);
   assert.equal(hud.classList.contains('is-trim-avg-1'), false);
 
-  // 9. 连续逐像素拖拽窗口（含临界点小幅往返抖动）：不得反复切换 display:none 或来回翻动 classList 引起闪烁
-  env.setFooterWidth(675);
+  // 8. 连续逐像素拖拽窗口（含临界点小幅往返抖动）：不得反复切换 display:none 或来回翻动 classList 引起闪烁
+  env.setFooterWidth(665);
   assert.equal(hud.classList.contains('is-trim-avg-1'), true);
   let displayNoneWrites = 0;
   let classMutations = 0;
@@ -2667,23 +2682,126 @@ test('composer_hud preserves host left/right footer widths and progressively tri
     }
     return origRemove(...args);
   };
-  // 9a. 同一档位内逐像素连续拖拽：不得切换 display:none，也不得产生任何 classList 变更
-  for (const dragW of [680, 678, 676, 674, 672, 675, 679, 673]) {
+  // 8a. 同一档位内逐像素连续拖拽：不得切换 display:none，也不得产生任何 classList 变更
+  for (const dragW of [665, 663, 661, 659, 657, 660, 664, 658]) {
     env.setFooterWidth(dragW);
   }
   assert.equal(displayNoneWrites, 0, 'continuous border dragging must never toggle hud display:none');
   assert.equal(classMutations, 0, 'dragging within same tier/hysteresis must not mutate HUD classes or flicker');
 
-  // 9b. 跨越阈值降入 is-trim-avg-2 后在迟滞带内（668~685px）来回抖动，应保持稳定不回弹闪烁
-  env.setFooterWidth(668);
+  // 8b. 跨越阈值降入 is-trim-avg-2 后在迟滞带内（610~628px）来回抖动，应保持稳定不回弹闪烁
+  env.setFooterWidth(610);
   assert.equal(hud.classList.contains('is-trim-avg-2'), true);
   classMutations = 0;
-  for (const jitterW of [670, 674, 680, 685, 676, 669]) {
+  for (const jitterW of [612, 616, 622, 628, 618, 611]) {
     env.setFooterWidth(jitterW);
   }
   assert.equal(displayNoneWrites, 0);
   assert.equal(classMutations, 0, 'jittering inside hysteresis band after downshift must not oscillate');
   assert.equal(hud.classList.contains('is-trim-avg-2'), true);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud utilizes remaining footer space without blank gap for long model names and updates cleanly on model switch', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111', footerWidth: 758 });
+  const FakeEl = env.footer.constructor;
+  const hud = env.hud();
+  const topHud = env.topHud();
+  assert.ok(hud && topHud);
+  assert.ok(topHud.querySelector('.agy-studio-hud-fold-btn'));
+  assert.equal(hud.querySelector('.agy-studio-hud-fold-btn'), null);
+
+  const leftGroup = new FakeEl('div');
+  leftGroup.className = 'flex min-w-0 flex-1 items-center gap-0';
+  const plusBtn = new FakeEl('button');
+  const modelBtn = env.footer.querySelector('button[data-testid="model-selector-trigger"]');
+  modelBtn.textContent = 'Orchestrator Gemini 4 Argon High';
+  leftGroup.appendChild(plusBtn);
+  leftGroup.appendChild(modelBtn);
+
+  const rightGroup = new FakeEl('div');
+  rightGroup.className = 'shrink-0 flex items-center gap-0.5';
+  const permBtn = env.footer.querySelector('button[data-testid="permissions-selector-trigger"]');
+  rightGroup.appendChild(permBtn);
+
+  env.footer.children = [];
+  env.footer.appendChild(leftGroup);
+  env.footer.appendChild(hud);
+  env.footer.appendChild(rightGroup);
+
+  let modelWidth = 222; // Orchestrator Gemini 4 Argon High
+  let rightWidth = 183; // Turbo + mic + stop
+  plusBtn.getBoundingClientRect = () => ({ width: 28, height: 28 });
+  modelBtn.getBoundingClientRect = () => ({ width: modelWidth, height: 28 });
+  leftGroup.getBoundingClientRect = () => ({ width: 325, height: 28 });
+  rightGroup.getBoundingClientRect = () => ({ width: rightWidth, height: 28 });
+  permBtn.getBoundingClientRect = () => ({ width: 79, height: 28 });
+
+  const sessionAvg = hud.querySelector('.agy-studio-hud-session-avg');
+  const avgItems = sessionAvg.children;
+  const ctxSeg = hud.querySelector('.agy-studio-hud-seg');
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+
+  // 真实指标尺寸：首字=56，耗时=62，速率=56（gap 6 + 1px ::after => 63 / 131 / 193）；ctx=121
+  avgItems[0].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') ? { width: 0, height: 0 } : { width: 56, height: 12 });
+  avgItems[1].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') || hud.classList.contains('is-trim-avg-2') ? { width: 0, height: 0 } : { width: 62, height: 12 });
+  avgItems[2].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') || hud.classList.contains('is-trim-avg-1') || hud.classList.contains('is-trim-avg-2') ? { width: 0, height: 0 } : { width: 56, height: 12 });
+  sessionAvg.getBoundingClientRect = () => {
+    if (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow')) return { width: 0, height: 0 };
+    if (hud.classList.contains('is-trim-avg-2')) return { width: 63, height: 24 };
+    if (hud.classList.contains('is-trim-avg-1')) return { width: 131, height: 24 };
+    return { width: 193, height: 24 };
+  };
+  ctxSeg.getBoundingClientRect = () => (hud.classList.contains('is-minimal') ? { width: 0, height: 0 } : { width: 121, height: 24 });
+  optBtn.getBoundingClientRect = () => (optBtn.classList.contains('is-hidden') ? { width: 0, height: 0 } : { width: 24, height: 24 });
+
+  const origGetComputedStyle = env.window.getComputedStyle;
+  env.window.getComputedStyle = (el) => {
+    if (el === env.footer) return { display: 'flex', paddingLeft: '2px', paddingRight: '2px', columnGap: '4px', gap: '4px', backgroundColor: 'rgb(255, 255, 255)' };
+    if (el === leftGroup) return { display: 'flex', flexGrow: '1', paddingLeft: '0px', paddingRight: '0px', columnGap: '0px', gap: '0px' };
+    if (el === rightGroup) return { display: 'flex', flexGrow: '0', paddingLeft: '0px', paddingRight: '0px', columnGap: '2px', gap: '2px' };
+    if (el === hud) return { display: 'inline-flex', paddingLeft: '2px', paddingRight: '2px', columnGap: '2px', gap: '2px' };
+    if (el === sessionAvg && (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow'))) return { display: 'none' };
+    if (el === optBtn && optBtn.classList.contains('is-hidden')) return { display: 'none' };
+    return origGetComputedStyle(el);
+  };
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    context: { used_tokens: 283000, limit_tokens: 512000, used_percent: 55 },
+    performance: {
+      status: 'streaming',
+      session_avg_first_token_ms: 6720,
+      session_avg_duration_ms: 14380,
+      session_avg_tokens_per_second: 191,
+    },
+    updated_at: 6000,
+  });
+  env.flushRAF();
+
+  // 长模型文案下 budget = 758 - (250 + 183 + 4 + 8 + 4) = 309px；移除底栏折叠按钮后可完整容纳「首字 + 耗时 + 上下文环」（258px）
+  assert.equal(hud.classList.contains('is-hide-avg'), false);
+  assert.equal(hud.classList.contains('is-trim-avg-2'), false, 'must not drop down to single avg item and leave blank space');
+  assert.equal(hud.classList.contains('is-trim-avg-1'), true);
+
+  // 先切为超长模型名挤压至仅剩单指标，再切回正常短模型名：签名变更后应立即免迟滞恢复三项全量指标
+  modelBtn.textContent = 'Orchestrator Gemini 4 Argon Ultra Preview';
+  modelWidth = 310; // budget = 758 - 537 = 221px -> is-trim-avg-2 (63 + 121 + 6 = 190px)
+  env.triggerMutations([{ target: modelBtn }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+  assert.equal(hud.classList.contains('is-trim-avg-2'), true);
+
+  modelBtn.textContent = 'Gemini 4 Neon';
+  modelWidth = 140; // budget = 758 - 367 = 391px >= 320px -> 立刻恢复完整三项均值
+  env.triggerMutations([{ target: modelBtn }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+  assert.equal(hud.classList.contains('is-trim-avg-1'), false);
+  assert.equal(hud.classList.contains('is-trim-avg-2'), false);
+  assert.equal(hud.classList.contains('is-hide-avg'), false);
 
   env.window.__studioHudUnmount();
 });

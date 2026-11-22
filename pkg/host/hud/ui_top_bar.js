@@ -180,13 +180,12 @@
       viewBox: "0 0 16 16",
       fill: "none",
       stroke: "currentColor",
-      "stroke-width": 1.7,
+      "stroke-width": 1.65,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "aria-hidden": "true"
     });
-    topFoldSvg.appendChild(svgEl("path", { d: "M4 4.5h8" }));
-    topFoldSvg.appendChild(svgEl("path", { d: "M5 10.5L8 7.5l3 3" }));
+    topFoldSvg.appendChild(svgEl("path", { d: "M4.5 6.25 8 9.75l3.5-3.5" }));
     topFoldBtn.appendChild(topFoldSvg);
 
     topRight.appendChild(usageKV.wrap);
@@ -226,6 +225,69 @@
     };
   }
 
+  function buildFoldControl() {
+    // 顶部遥测信息条折叠态右上角展开耳标（与顶条收起按钮原地对应，带运行态圆点与悬停摘要浮层）
+    var foldBtn = el("button", "agy-studio-hud-fold-btn");
+    foldBtn.type = "button";
+    var foldDot = el("span", "agy-studio-hud-fold-dot");
+    var foldChevron = svgEl("svg", {
+      class: "agy-studio-hud-fold-chevron",
+      width: 12,
+      height: 12,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.65,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    foldChevron.appendChild(svgEl("path", { d: "M4.5 9.75 8 6.25l3.5 3.5" }));
+    foldBtn.appendChild(foldDot);
+    foldBtn.appendChild(foldChevron);
+
+    var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop align-right");
+    var foldPopHead = el("div", "agy-studio-hud-pop-head");
+    foldPopHead.appendChild(bindI18n(el("span", "", ""), "foldTitle"));
+    var foldPopSub = bindI18n(el("span", "agy-studio-hud-fold-tip", ""), "foldClickExpand");
+    foldPopHead.appendChild(foldPopSub);
+    foldPop.appendChild(foldPopHead);
+
+    var foldRouteCard = el("div", "agy-studio-hud-fold-route");
+    var foldRouteTop = el("div", "agy-studio-hud-pipe-row is-hidden");
+    var foldRouteTopLeft = el("div", "agy-studio-hud-pipe-left");
+    var foldRouteStrat = el("span", "agy-studio-hud-hop-node is-strat is-hidden", "");
+    var foldRouteAcc = el("span", "agy-studio-hud-hop-node is-acc is-hidden", "");
+    foldRouteTopLeft.appendChild(foldRouteStrat);
+    foldRouteTopLeft.appendChild(foldRouteAcc);
+    var foldRouteQuota = el("span", "agy-studio-hud-pipe-quota is-hidden", "");
+    foldRouteTop.appendChild(foldRouteTopLeft);
+    foldRouteTop.appendChild(foldRouteQuota);
+    var foldRouteModel = el("span", "agy-studio-hud-fold-route-model is-hidden", "");
+    var foldRouteEmpty = el("span", "agy-studio-hud-fold-route-empty", "-");
+    foldRouteCard.appendChild(foldRouteTop);
+    foldRouteCard.appendChild(foldRouteModel);
+    foldRouteCard.appendChild(foldRouteEmpty);
+    foldPop.appendChild(foldRouteCard);
+
+    var foldGrid2 = el("div", "agy-studio-hud-fold-grid2");
+    var foldSumIO = createFoldSummaryCard("foldIO");
+    var foldSumCache = createFoldSummaryCard("foldCache");
+    var foldSumLatency = createFoldSummaryCard("foldLatency");
+    var foldSumUsage = createFoldSummaryCard("foldUsageCost");
+    foldGrid2.appendChild(foldSumIO.row);
+    foldGrid2.appendChild(foldSumCache.row);
+    foldGrid2.appendChild(foldSumLatency.row);
+    foldGrid2.appendChild(foldSumUsage.row);
+    foldPop.appendChild(foldGrid2);
+    foldBtn.appendChild(foldPop);
+    return {
+      foldPop, foldBtn, foldRouteTop, foldRouteStrat, foldRouteAcc, foldRouteQuota,
+      foldRouteModel, foldRouteEmpty, foldSumIO: foldSumIO.val, foldSumCache: foldSumCache.val,
+      foldSumLatency: foldSumLatency.val, foldSumUsage: foldSumUsage.val
+    };
+  }
+
   function buildTopBar() {
     var top = el("div", "agy-studio-hud-top is-empty");
     top.setAttribute(HUD_TOP_ATTR, "1");
@@ -258,6 +320,10 @@
     topInner.appendChild(subagentPop);
     top.appendChild(topInner);
 
+    var fold = buildFoldControl();
+    var { foldBtn, foldPop } = fold;
+    top.appendChild(foldBtn);
+
     var alignSubagents = function () {
       try {
         var innerRect = topInner.getBoundingClientRect();
@@ -283,8 +349,17 @@
       closeAllHudPopovers();
       toggleTopBarCollapse();
     });
+    var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 380); };
+    foldBtn.addEventListener("mouseenter", alignFold);
+    foldBtn.addEventListener("focusin", alignFold);
+    foldBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeAllHudPopovers();
+      toggleTopBarCollapse();
+    });
 
-    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, details, subagents, metrics);
+    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, details, subagents, metrics, fold);
     state.topEl = top;
     return top;
   }

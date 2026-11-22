@@ -51,10 +51,9 @@
     "is-narrow",
     "is-compact",
     "is-minimal",
-    "is-hide-fold",
     "is-hud-clipped"
   ];
-  var HUD_HOST_SAFE_MARGIN = 12;
+  var HUD_HOST_SAFE_MARGIN = 4;
   var HUD_FIT_HYSTERESIS = 16;
 
   function parsePx(val) {
@@ -299,7 +298,6 @@
     var hasCtx = Boolean(els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
     var hasCap = Boolean(hasCtx && els.capLabel && !els.capLabel.classList.contains("is-hidden"));
     var hasOpt = Boolean(els.optBtn && !els.optBtn.classList.contains("is-hidden"));
-    var hasFold = Boolean(els.foldBtn && !hud.classList.contains("is-empty"));
 
     var tiers = [{ idx: 0, classes: [] }];
     if (hasAvg && avg2 && (avg0 || avg1)) {
@@ -316,13 +314,38 @@
     }
     if (hasCtx) {
       tiers.push({ idx: 5, classes: ["is-hide-avg", "is-narrow", "is-compact"] });
-      tiers.push({ idx: 6, classes: ["is-hide-avg", "is-narrow", "is-compact", "is-minimal"] });
-    }
-    if (hasOpt && hasFold) {
-      tiers.push({ idx: 7, classes: ["is-hide-avg", "is-narrow", "is-compact", "is-minimal", "is-hide-fold"] });
+      if (hasOpt) {
+        tiers.push({ idx: 6, classes: ["is-hide-avg", "is-narrow", "is-compact", "is-minimal"] });
+      }
     }
     tiers.push({ idx: 8, classes: ["is-hide-avg", "is-narrow", "is-compact", "is-minimal", "is-hud-clipped"] });
     return tiers;
+  }
+
+  function countVisibleHostControls(node) {
+    if (!node || typeof node.querySelectorAll !== "function") {
+      return 0;
+    }
+    var count = 0;
+    try {
+      var nodes = node.querySelectorAll('button, [role="button"], svg');
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (!n || isElementOutOfFlowOrHidden(n)) {
+          continue;
+        }
+        if (typeof n.getBoundingClientRect === "function") {
+          var r = n.getBoundingClientRect();
+          if (r && (r.width <= 0 || r.height <= 0)) {
+            continue;
+          }
+        }
+        count += 1;
+      }
+    } catch (_) {
+      // 忽略控件计数异常
+    }
+    return count;
   }
 
   function buildHostLayoutSignature(container, hud) {
@@ -339,15 +362,17 @@
       // 忽略权限按钮文本读取异常
     }
     var sibCount = 0;
+    var ctrlCount = 0;
     if (container && container.children) {
       for (var i = 0; i < container.children.length; i++) {
         var sib = container.children[i];
         if (sib && sib !== hud && !isElementOutOfFlowOrHidden(sib)) {
           sibCount += 1;
+          ctrlCount += countVisibleHostControls(sib);
         }
       }
     }
-    return modelLabel + "|" + permLabel + "|" + sibCount;
+    return modelLabel + "|" + permLabel + "|" + sibCount + "|" + ctrlCount;
   }
 
   function hasClippedDescendant(el, depth) {
