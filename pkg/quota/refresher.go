@@ -201,13 +201,20 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 		preserveAuthoritativeTierEvidence(snapshot, existing)
 		preserveHistoricalCohortEvidence(snapshot, existing)
 	}
-	preserveConfirmedSuspensionState(snapshot, latestAccount, existing, hasExisting)
+	probeVerified := isInferenceProbeVerified(ctx)
+	if !probeVerified {
+		preserveConfirmedSuspensionState(snapshot, latestAccount, existing, hasExisting)
+	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, *snapshot); err != nil {
 		return snapshot, err
 	}
 
 	if snapshot.IsForbidden && snapshot.ErrorMessage != nil && IsFatalAccountProbeError(*snapshot.ErrorMessage, http.StatusForbidden) {
 		_ = r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusError, snapshot.ErrorMessage)
+	} else if probeVerified && !snapshot.IsForbidden && !snapshot.IsError &&
+		latestAccount.Status == model.AccountStatusError && latestAccount.IsSuspended() {
+		// 手动刷新已通过 Stage 4 实测推理返回 200 OK，说明申诉解封生效，同步恢复 ACTIVE。
+		_ = r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil)
 	}
 	if r.broadcaster != nil {
 		r.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
@@ -421,10 +428,10 @@ func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, exis
 	}
 }
 
-// preserveConfirmedSuspensionState 防止已确认 ToS 封禁的账号在手动刷新时被控制面 200 洗白。
+// preserveConfirmedSuspensionState 防止已确认 ToS 封禁的账号在未经过推理实测验证的刷新时被控制面 200 洗白。
 // 控制面（loadCodeAssist / fetchAvailableModels）在封禁后往往仍返回 200，可借此补全订阅层级与
 // HasAdvancedModelsCohort（区分金色/普通 Pro），但仍保持 IsForbidden=true 并清空配额与模型列表，
-// 直到账号通过重新登录等显式操作恢复 ACTIVE 状态。
+// 直到账号通过重新登录或手动刷新推理探针验证恢复。
 func preserveConfirmedSuspensionState(
 	snapshot *model.AccountQuotaSnapshot,
 	account model.AccountInfo,
@@ -447,7 +454,11 @@ func preserveConfirmedSuspensionState(
 	if fatalErr == "" {
 		return
 	}
-	if len(snapshot.Models) == 0 && hasExisting && (existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()) {
+	if len(snapshot.Models) > 0 {
+		if snapshot.DetectAdvancedModelsCohort() {
+			snapshot.HasAdvancedModelsCohort = true
+		}
+	} else if hasExisting && (existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()) {
 		snapshot.HasAdvancedModelsCohort = true
 	}
 	snapshot.IsForbidden = true

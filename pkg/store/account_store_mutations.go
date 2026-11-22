@@ -220,6 +220,14 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	customTags := append([]string{}, s.customTags...)
 	suppressed := slices.Clone(s.suppressedHostSyncEmails)
 	originalBackup := s.requiresInvalidBackup
+	suspendedErrs := make(map[string]*string)
+	for i := range accounts {
+		if accounts[i].ID == acc.ID || (accounts[i].Profile.Email != "" && strings.EqualFold(accounts[i].Profile.Email, acc.Profile.Email)) {
+			if msg := s.suspendedErrorMessageLocked(accounts[i]); msg != nil {
+				suspendedErrs[accounts[i].ID] = msg
+			}
+		}
+	}
 	s.mu.RUnlock()
 
 	var target model.AccountInfo
@@ -227,8 +235,14 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	for i := range accounts {
 		if accounts[i].ID == acc.ID || (accounts[i].Profile.Email != "" && strings.EqualFold(accounts[i].Profile.Email, acc.Profile.Email)) {
 			accounts[i].IsActive = true
-			accounts[i].Status = model.AccountStatusActive
-			accounts[i].LastErrorMessage = nil
+			if msg := suspendedErrs[accounts[i].ID]; msg != nil {
+				copied := *msg
+				accounts[i].Status = model.AccountStatusError
+				accounts[i].LastErrorMessage = &copied
+			} else {
+				accounts[i].Status = model.AccountStatusActive
+				accounts[i].LastErrorMessage = nil
+			}
 			accounts[i].Tokens = MergeOAuthTokens(accounts[i].Tokens, acc.Tokens)
 			if acc.Profile.Tier != "" {
 				accounts[i].Profile.Tier = acc.Profile.Tier
@@ -442,9 +456,13 @@ func applyTokenUpdate(accounts []model.AccountInfo, activeID string, idx int, to
 	if strings.TrimSpace(avatarURL) != "" {
 		acc.Profile.AvatarURL = avatarURL
 	}
-	acc.Status = model.AccountStatusActive
+	if acc.IsSuspended() {
+		acc.Status = model.AccountStatusError
+	} else {
+		acc.Status = model.AccountStatusActive
+		acc.LastErrorMessage = nil
+	}
 	acc.LastRefreshedAt = time.Now().UnixMilli()
-	acc.LastErrorMessage = nil
 	accounts[idx] = acc
 
 	nextActiveID := activeID
@@ -466,11 +484,14 @@ func (s *AccountStore) MarkAccountError(email string, errorMessage string) error
 // MarkAccountStatus 按 ID 或邮箱更新账号状态与错误信息，errorMessage 传 nil 表示清除。
 // 状态未变化时跳过落盘，供配额巡检与续签自愈反复调用。
 func (s *AccountStore) MarkAccountStatus(idOrEmail string, status model.AccountStatus, errorMessage *string) error {
-	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+	var targetID, targetEmail string
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
 		idx := findAccountIndex(accounts, idOrEmail, accountLookupByIDOrTrimmedEmail)
 		if idx < 0 {
 			return nil, "", nil, false, nil
 		}
+		targetID = accounts[idx].ID
+		targetEmail = accounts[idx].Profile.Email
 		if accounts[idx].Status == status && reflect.DeepEqual(accounts[idx].LastErrorMessage, errorMessage) {
 			return nil, "", nil, false, nil
 		}
@@ -483,6 +504,13 @@ func (s *AccountStore) MarkAccountStatus(idOrEmail string, status model.AccountS
 		}
 		return accounts, activeID, customTags, true, nil
 	})
+	if err != nil {
+		return err
+	}
+	if status == model.AccountStatusError && errorMessage != nil && model.IsAccountSuspendedMessage(*errorMessage) && targetID != "" {
+		s.syncSuspendedQuotaSnapshot(targetID, targetEmail, *errorMessage)
+	}
+	return nil
 }
 
 // UpdateAccountNote 更新指定账号的自定义备注（对齐 AccountStore.updateAccountNote）。

@@ -42,6 +42,14 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	oldSuppressed := slices.Clone(s.suppressedHostSyncEmails)
 	requiresBackup := s.requiresInvalidBackup
 	pendingNorm := s.pendingNormalization
+	suspendedByID := make(map[string]string)
+	if authenticationImport && respectHostSyncSuppression {
+		for _, a := range s.accounts {
+			if msg := s.suspendedErrorMessageLocked(a); msg != nil {
+				suspendedByID[a.ID] = *msg
+			}
+		}
+	}
 	s.mu.RUnlock()
 
 	accounts := snapshotAccountList(oldAccounts)
@@ -77,6 +85,11 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		if authenticationImport {
 			merged := mergeImportedAccount(existing, acc)
 			merged.ID = existing.ID
+			if msg, ok := suspendedByID[existing.ID]; ok && respectHostSyncSuppression {
+				merged.Status = model.AccountStatusError
+				copied := msg
+				merged.LastErrorMessage = &copied
+			}
 			accounts[existingIndex] = merged
 		} else {
 			accounts[existingIndex] = acc
@@ -268,11 +281,14 @@ func (s *AccountStore) ImportAuthenticatedAccountsBatch(incoming []model.Account
 // 返回 (changed, error)，供 accountWakeRunner 等批量巡检调度使用。
 func (s *AccountStore) UpdateWakeStatuses(accountID string, status *model.AccountStatus, errorMessage *string, gemini *model.ProviderStatus, claude *model.ProviderStatus) (bool, error) {
 	changed := false
+	var targetID, targetEmail string
 	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
 		idx := findAccountIndex(accounts, accountID, accountLookupByIDOrTrimmedEmail)
 		if idx < 0 {
 			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
 		}
+		targetID = accounts[idx].ID
+		targetEmail = accounts[idx].Profile.Email
 
 		changed = false
 		if status != nil {
@@ -303,6 +319,9 @@ func (s *AccountStore) UpdateWakeStatuses(accountID string, status *model.Accoun
 	})
 	if err != nil {
 		return false, err
+	}
+	if status != nil && *status == model.AccountStatusError && errorMessage != nil && model.IsAccountSuspendedMessage(*errorMessage) && targetID != "" {
+		s.syncSuspendedQuotaSnapshot(targetID, targetEmail, *errorMessage)
 	}
 	return changed, nil
 }

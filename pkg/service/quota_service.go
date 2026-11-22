@@ -87,7 +87,7 @@ func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRe
 			calls[i], owned[i] = s.quotaCallLocked(account.ID)
 			batch.calls[account.ID] = calls[i]
 		}
-		batchCtx, batchCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		batchCtx, batchCancel := context.WithTimeout(quota.WithInferenceProbe(context.WithoutCancel(ctx)), 3*time.Minute)
 		go func() {
 			defer batchCancel()
 			s.runQuotaBatch(batchCtx, batch, accounts, calls, owned)
@@ -197,7 +197,7 @@ func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*m
 		call, owner := s.quotaCallLocked(account.ID)
 		s.refreshMu.Unlock()
 		if owner {
-			callCtx, callCancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+			callCtx, callCancel := context.WithTimeout(quota.WithInferenceProbe(context.WithoutCancel(ctx)), 45*time.Second)
 			go func() {
 				defer callCancel()
 				s.runQuotaCall(callCtx, account, call)
@@ -288,7 +288,13 @@ func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
 	if event.Quota.IsError {
 		return event.Quota.ErrorMessage != nil && quota.IsCredentialFailure(errors.New(*event.Quota.ErrorMessage))
 	}
-	if event.Quota.IsForbidden || account.Status != model.AccountStatusExpired {
+	if event.Quota.IsForbidden {
+		return event.Quota.ErrorMessage != nil && model.IsAccountSuspendedMessage(*event.Quota.ErrorMessage)
+	}
+	if account.Status == model.AccountStatusError && account.IsSuspended() {
+		return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
+	}
+	if account.Status != model.AccountStatusExpired {
 		return false
 	}
 	// 既有失效原因不是凭据问题时不擅自解除，交由对应流程处理。

@@ -174,6 +174,9 @@ func (m *TokenRenewalManager) checkAndRenewTokens(ctx context.Context) {
 
 	var candidates []model.AccountInfo
 	for _, account := range m.accountStore.GetAccounts() {
+		if account.IsSuspended() {
+			continue
+		}
 		if strings.TrimSpace(account.Tokens.RefreshToken) == "" {
 			continue
 		}

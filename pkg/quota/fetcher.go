@@ -186,7 +186,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 	if snapshot, err := q.loadModels(ctx); snapshot != nil || err != nil {
 		return snapshot, err
 	}
-	return q.finish()
+	return q.finish(ctx)
 }
 
 // proChannelTierOf 根据是否存在付费计划选择渠道层级。
