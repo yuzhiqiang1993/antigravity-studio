@@ -311,7 +311,7 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
           : (s.topologyTickerCollapse || (en ? 'Collapse dispatch details' : '折叠调度信息'))
       }
     >
-      <ChevronDown size={14} className={`transition-transform duration-200 ${!isCollapsed ? 'rotate-180' : ''}`} />
+      <ChevronDown size={14} className={`transition-transform duration-200 ${isCollapsed ? 'rotate-180' : ''}`} />
     </button>
   ) : null;
 
