@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
@@ -39,6 +41,11 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	if rawText == "" {
 		return nil, errors.New(hudLocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
 	}
+	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
+		return nil, errors.New(hudLocalizedText(lang,
+			"待优化的提示词过长（上限 16000 字符 / 32KB），请精简后重试",
+			"Prompt is too long to optimize (limit: 16,000 chars / 32KB); shorten it and retry"))
+	}
 	composerCfg := model.NormalizeComposerHUDConfig(appCfg.ComposerHUD)
 
 	style := strings.TrimSpace(string(req.Style))
@@ -62,18 +69,33 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	}
 	selected = opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"
+	if !forceLocalProxy {
+		releaseSlot, guardErr := s.acquireOfficialOptimizeSlot(opCtx, convID, lang)
+		if guardErr != nil {
+			return nil, guardErr
+		}
+		defer releaseSlot()
+	}
 	started := time.Now()
 	operationID := uuid.NewString()
 	clientSource := promptOptimizeClientSource(ctx)
 	attempts := 0
 	onAttempt := func(attempt session.PromptOptimizeAttempt) {
 		attempts++
+		s.reportAuxiliaryUpstreamFeedback(attempt)
 		if shouldRecordPromptOptimizeAttempt(attempt) {
 			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, attempt)
 		}
 	}
 
-	execCtx := s.prepareAuxiliaryExecution(opCtx, forceLocalProxy)
+	execCtx := s.prepareAuxiliaryExecution(opCtx, selected, forceLocalProxy)
+	if !forceLocalProxy && execCtx.Account == nil && len(execCtx.Accounts) == 0 && execCtx.NoAccountReason != "" {
+		cause := errors.New(execCtx.NoAccountReason)
+		s.recordPromptOptimizeAttempt(convID, clientSource, operationID, session.PromptOptimizeAttempt{
+			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
+		})
+		return nil, cause
+	}
 
 	out, err := session.OptimizePrompt(opCtx, session.PromptOptimizeRequest{
 		Text:              rawText,
@@ -111,114 +133,214 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	return out.ToModel(), nil
 }
 
-func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.AccountInfo, []model.AccountInfo, map[string]model.AccountQuotaSnapshot) {
-	var (
-		primary  *model.AccountInfo
-		accounts []model.AccountInfo
-		quotas   map[string]model.AccountQuotaSnapshot
-	)
-	if s.accountStore != nil {
-		accounts = slices.DeleteFunc(s.accountStore.GetAccounts(), func(a model.AccountInfo) bool {
-			return strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Profile.Email) == ""
-		})
-		quotas = s.accountStore.GetQuotas()
-		activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
+func (s *StudioService) prepareOptimizeAccounts(
+	ctx context.Context,
+	modelID string,
+) (*model.AccountInfo, []model.AccountInfo, map[string]model.AccountQuotaSnapshot, string) {
+	if s.accountStore == nil {
+		return nil, nil, nil, ""
+	}
+	quotas := s.accountStore.GetQuotas()
+	accounts := filterOptimizeBaseAccounts(s.accountStore.GetAccounts(), quotas)
+	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
 
-		orderedIdx := optimizeAccountOrder(accounts, activeID)
+	scoped, hostEmail, noAccountReason := s.scopeOptimizeAccounts(ctx, modelID, accounts, quotas, activeID)
+	if len(scoped) == 0 {
+		return nil, nil, quotas, noAccountReason
+	}
+	orderedIdx := optimizeAccountOrder(scoped, hostEmail, activeID)
+	primary, updated := s.refreshAndSelectOptimizePrimary(ctx, scoped, orderedIdx)
+	return primary, updated, quotas, ""
+}
 
-		hasReadyAccessToken := false
-		for _, idx := range orderedIdx {
-			acc := accounts[idx]
-			if acc.Status == model.AccountStatusError || acc.Tokens.ExpiryTimestamp < 0 {
-				continue
-			}
-			if snap, ok := quotas[acc.ID]; ok && (snap.IsForbidden || snap.IsError) {
-				continue
-			}
-			access := strings.TrimSpace(acc.Tokens.AccessToken)
-			if access != "" && !strings.HasPrefix(access, "host:") && !store.IsOAuthTokenExpired(acc.Tokens) {
-				hasReadyAccessToken = true
-				break
+func filterOptimizeBaseAccounts(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) []model.AccountInfo {
+	return slices.DeleteFunc(accounts, func(a model.AccountInfo) bool {
+		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Profile.Email) == "" {
+			return true
+		}
+		if a.Status == model.AccountStatusError || a.Tokens.ExpiryTimestamp < 0 {
+			return true
+		}
+		if snap, ok := quotas[a.ID]; ok && (snap.IsForbidden || snap.IsError) {
+			return true
+		}
+		return false
+	})
+}
+
+func (s *StudioService) scopeOptimizeAccounts(
+	ctx context.Context,
+	modelID string,
+	accounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	activeID string,
+) ([]model.AccountInfo, string, string) {
+	var relayCfg model.AccountPoolRelayConfig
+	lang := "zh-CN"
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		relayCfg = cfg.AccountPoolRelayConfig
+		lang = model.NormalizeHUDLanguage(cfg.Language)
+	}
+	hostType, hostEmail, hostKnown := s.resolveAuxiliaryHostContext(ctx)
+	if !relayCfg.Enabled {
+		scoped, reason := s.filterHostLockedOptimizeAccounts(accounts, hostType, hostEmail, hostKnown, activeID, lang)
+		return scoped, hostEmail, reason
+	}
+
+	excludedIDs := model.NormalizeRelayExcludedAccountIDs(relayCfg.ExcludedAccountIDs, accounts)
+	excludedSet := make(map[string]bool, len(excludedIDs))
+	for _, id := range excludedIDs {
+		excludedSet[id] = true
+	}
+	scoped := make([]model.AccountInfo, 0, len(accounts))
+	for _, acc := range accounts {
+		if excludedSet[acc.ID] || s.isAccountBlockedForAuxiliary(acc.ID, modelID, quotas[acc.ID]) {
+			continue
+		}
+		scoped = append(scoped, acc)
+	}
+	if len(scoped) == 0 {
+		return nil, hostEmail, hudLocalizedText(lang,
+			"当前账号池中所有可用账号已被排除或处于冷却期，请调整排除设置、等待冷却或改用 BYOK 模型",
+			"All accounts in the relay pool are excluded or cooling down; adjust exclusions, wait, or switch to a BYOK model")
+	}
+	return scoped, hostEmail, ""
+}
+
+func (s *StudioService) filterHostLockedOptimizeAccounts(
+	accounts []model.AccountInfo,
+	hostType model.HostType,
+	hostEmail string,
+	hostKnown bool,
+	activeID, lang string,
+) ([]model.AccountInfo, string) {
+	if hostEmail != "" {
+		matched := make([]model.AccountInfo, 0, 1)
+		for _, acc := range accounts {
+			if strings.EqualFold(strings.TrimSpace(acc.Profile.Email), hostEmail) {
+				matched = append(matched, acc)
 			}
 		}
+		if len(matched) == 0 {
+			return nil, hudLocalizedText(lang,
+				fmt.Sprintf("当前宿主账号 %s 未录入或不可用（已关闭账号调度），请同步账号、开启账号调度或切换 BYOK 模型", hostEmail),
+				fmt.Sprintf("Current host account %s is not saved or unavailable (relay disabled); sync the account, enable relay, or switch to a BYOK model", hostEmail))
+		}
+		return matched, ""
+	}
+	if hostKnown {
+		return nil, hudLocalizedText(lang,
+			"当前宿主尚未登录账号（已关闭账号调度），请先在宿主中登录、开启账号调度或切换 BYOK 模型",
+			"No account is signed in to the current host (relay disabled); sign in, enable relay, or switch to a BYOK model")
+	}
 
-		// 若已有立即可用的有效账号，直接跳过过期备选账号的同步续期，避免占用生成请求的时间预算；
-		// 仅在全部候选均过期时，在 2.5s 短超时内最多尝试续期 2 个账号。
-		refreshedCount := 0
-		for _, idx := range orderedIdx {
-			if ctx.Err() != nil {
-				break
-			}
-			acc := accounts[idx]
-			if acc.Status == model.AccountStatusError || acc.Tokens.ExpiryTimestamp < 0 {
-				continue
-			}
-			if snap, ok := quotas[acc.ID]; ok && (snap.IsForbidden || snap.IsError) {
-				continue
-			}
-			access := strings.TrimSpace(acc.Tokens.AccessToken)
-			if strings.HasPrefix(access, "host:") {
-				access = ""
-			}
-			hasAccess := access != ""
-			hasRefresh := strings.TrimSpace(acc.Tokens.RefreshToken) != ""
-			if !hasAccess && !hasRefresh {
-				continue
-			}
-			if (!hasAccess || store.IsOAuthTokenExpired(acc.Tokens)) && hasRefresh {
-				if hasReadyAccessToken || primary != nil || refreshedCount >= 2 {
-					continue
+	matched := make([]model.AccountInfo, 0, len(accounts))
+	if hostType == "" {
+		if hostIDs := s.resolveCurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
+			for _, acc := range accounts {
+				if hostIDs[acc.ID] {
+					matched = append(matched, acc)
 				}
-				refreshedCount++
-				refreshCtx, cancelRefresh := context.WithTimeout(ctx, 2500*time.Millisecond)
-				expected := acc.Tokens
-				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
-				cancelRefresh()
-				refreshed := model.OAuthTokens{
-					AccessToken:     newToken,
-					ExpiryTimestamp: expiresAt,
-				}
-				trimmedNew := strings.TrimSpace(newToken)
-				if err != nil || trimmedNew == "" || strings.HasPrefix(trimmedNew, "host:") || expiresAt < 0 || store.IsOAuthTokenExpired(refreshed) {
-					continue
-				}
-				committed, err := s.accountStore.UpdateTokensIfUnchanged(acc.ID, expected, refreshed)
-				if err != nil {
-					log.Printf("[ComposerHUD] 刷新辅助模型凭据保存失败: %v", err)
-					continue
-				}
-				if committed {
-					acc.Tokens.AccessToken = newToken
-					acc.Tokens.ExpiryTimestamp = expiresAt
-				} else {
-					var latest *model.AccountInfo
-					for _, candidate := range s.accountStore.GetAccounts() {
-						if candidate.ID == acc.ID && strings.EqualFold(strings.TrimSpace(candidate.Profile.Email), strings.TrimSpace(acc.Profile.Email)) {
-							copyCand := candidate
-							latest = &copyCand
-							break
-						}
-					}
-					if latest != nil {
-						acc = *latest
-					} else {
-						acc.Tokens = model.OAuthTokens{}
-					}
-				}
-				accounts[idx] = acc
-			}
-			trimmedAccess := strings.TrimSpace(acc.Tokens.AccessToken)
-			if trimmedAccess != "" && !strings.HasPrefix(trimmedAccess, "host:") && acc.Tokens.ExpiryTimestamp >= 0 && !store.IsOAuthTokenExpired(acc.Tokens) && primary == nil {
-				copyAcc := acc
-				primary = &copyAcc
 			}
 		}
 	}
-
-	return primary, accounts, quotas
+	if len(matched) == 0 {
+		for _, acc := range accounts {
+			if (activeID != "" && acc.ID == activeID) || acc.IsActive {
+				matched = append(matched, acc)
+			}
+		}
+	}
+	if len(matched) == 0 && len(accounts) == 1 {
+		matched = append(matched, accounts[0])
+	}
+	return matched, ""
 }
 
-func optimizeAccountOrder(accounts []model.AccountInfo, activeID string) []int {
+func (s *StudioService) refreshAndSelectOptimizePrimary(
+	ctx context.Context,
+	accounts []model.AccountInfo,
+	orderedIdx []int,
+) (*model.AccountInfo, []model.AccountInfo) {
+	var primary *model.AccountInfo
+	refreshedCount := 0
+	for pos, idx := range orderedIdx {
+		if ctx.Err() != nil {
+			break
+		}
+		acc := accounts[idx]
+		access := strings.TrimSpace(acc.Tokens.AccessToken)
+		if strings.HasPrefix(access, "host:") {
+			access = ""
+		}
+		hasAccess := access != ""
+		hasRefresh := strings.TrimSpace(acc.Tokens.RefreshToken) != ""
+		if !hasAccess && !hasRefresh {
+			continue
+		}
+		if (!hasAccess || store.IsOAuthTokenExpired(acc.Tokens)) && hasRefresh {
+			// 首选宿主账号即使备份号有现成凭据也优先尝试自身 2.5s 短续期，绝不因旁路号未过期而发生静默串号。
+			if primary != nil || refreshedCount >= 2 || (pos > 0 && hasReadyTokenAfter(accounts, orderedIdx, pos+1)) {
+				continue
+			}
+			refreshedCount++
+			acc = s.tryShortRefreshOptimizeAccount(ctx, acc)
+			accounts[idx] = acc
+		}
+		trimmedAccess := strings.TrimSpace(acc.Tokens.AccessToken)
+		if trimmedAccess != "" && !strings.HasPrefix(trimmedAccess, "host:") && acc.Tokens.ExpiryTimestamp >= 0 && !store.IsOAuthTokenExpired(acc.Tokens) && primary == nil {
+			copyAcc := acc
+			primary = &copyAcc
+		}
+	}
+	return primary, accounts
+}
+
+func hasReadyTokenAfter(accounts []model.AccountInfo, orderedIdx []int, startPos int) bool {
+	for i := startPos; i < len(orderedIdx); i++ {
+		acc := accounts[orderedIdx[i]]
+		access := strings.TrimSpace(acc.Tokens.AccessToken)
+		if access != "" && !strings.HasPrefix(access, "host:") && !store.IsOAuthTokenExpired(acc.Tokens) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *StudioService) tryShortRefreshOptimizeAccount(ctx context.Context, acc model.AccountInfo) model.AccountInfo {
+	refreshCtx, cancelRefresh := context.WithTimeout(ctx, 2500*time.Millisecond)
+	expected := acc.Tokens
+	newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
+	cancelRefresh()
+	refreshed := model.OAuthTokens{
+		AccessToken:     newToken,
+		ExpiryTimestamp: expiresAt,
+	}
+	trimmedNew := strings.TrimSpace(newToken)
+	if err != nil || trimmedNew == "" || strings.HasPrefix(trimmedNew, "host:") || expiresAt < 0 || store.IsOAuthTokenExpired(refreshed) {
+		return acc
+	}
+	committed, err := s.accountStore.UpdateTokensIfUnchanged(acc.ID, expected, refreshed)
+	if err != nil {
+		log.Printf("[ComposerHUD] 刷新辅助模型凭据保存失败: %v", err)
+		return acc
+	}
+	if committed {
+		acc.Tokens.AccessToken = newToken
+		acc.Tokens.ExpiryTimestamp = expiresAt
+		return acc
+	}
+	for _, candidate := range s.accountStore.GetAccounts() {
+		if candidate.ID == acc.ID && strings.EqualFold(strings.TrimSpace(candidate.Profile.Email), strings.TrimSpace(acc.Profile.Email)) {
+			return candidate
+		}
+	}
+	acc.Tokens = model.OAuthTokens{}
+	return acc
+}
+
+func optimizeAccountOrder(accounts []model.AccountInfo, hostEmail, activeID string) []int {
 	orderedIdx := make([]int, 0, len(accounts))
 	seenIdx := make(map[int]bool, len(accounts))
 	addIdx := func(i int) {
@@ -227,9 +349,18 @@ func optimizeAccountOrder(accounts []model.AccountInfo, activeID string) []int {
 			orderedIdx = append(orderedIdx, i)
 		}
 	}
-	for i := range accounts {
-		if accounts[i].ID == activeID {
-			addIdx(i)
+	if hostEmail != "" {
+		for i := range accounts {
+			if strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), hostEmail) {
+				addIdx(i)
+			}
+		}
+	}
+	if activeID != "" {
+		for i := range accounts {
+			if accounts[i].ID == activeID {
+				addIdx(i)
+			}
 		}
 	}
 	for i := range accounts {

@@ -22,6 +22,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -2543,4 +2544,234 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	if mZh.Language != "zh-CN" || mZh.SourceLabel != "新会话" {
 		t.Fatalf("expected zh-CN / 新会话 after SaveConfig, got %+v", mZh)
 	}
+}
+
+func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
+	svc, _ := newTestStudioServiceForCDP(t)
+	const selected = "gemini-3.8-flash-low"
+
+	hostEmail := "ide-host@example.com"
+	otherEmail := "backup-pool@example.com"
+	excludedEmail := "excluded-pool@example.com"
+	nowExp := time.Now().Add(time.Hour).UnixMilli()
+
+	for _, acc := range []model.AccountInfo{
+		{ID: "acc-backup", Status: model.AccountStatusActive, IsActive: true, Profile: model.AccountProfile{Email: otherEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-backup", ExpiryTimestamp: nowExp}},
+		{ID: "acc-host", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: hostEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-host", ExpiryTimestamp: nowExp}},
+		{ID: "acc-excluded", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: excludedEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-excluded", ExpiryTimestamp: nowExp}},
+	} {
+		if err := svc.accountStore.SaveAccount(acc); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+			AccountID: acc.ID,
+			Models:    []model.ModelQuotaInfo{{ID: selected, RemainingFraction: 0.9}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{OptimizeModel: selected}); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var authSeen []string
+	statusMode := http.StatusOK
+	errPayload := `{"error":{"code":429,"message":"RESOURCE_EXHAUSTED"}}`
+	blockCh := make(chan struct{})
+	close(blockCh)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-guard"}`)
+			return
+		}
+		mu.Lock()
+		ch := blockCh
+		code := statusMode
+		body := errPayload
+		authSeen = append(authSeen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		<-ch
+		if code != http.StatusOK {
+			if code == http.StatusTooManyRequests {
+				w.Header().Set("Retry-After", "25")
+			}
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, body)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"已安全改写提示词。"}]}}]}}`)
+	}))
+	defer upstream.Close()
+
+	takeAuths := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := authSeen
+		authSeen = nil
+		return out
+	}
+
+	ideCtx := context.WithValue(context.Background(), promptOptimizeHostKey{}, model.HostTypeIDE)
+
+	// 1a. 关闭调度 + 宿主运行中但未登录账号 -> 直接报错，绝不偷用 acc-backup
+	svc.hud.optimizeCooldown = -1
+	svc.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: nil}})
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), "未登录") {
+		t.Fatalf("expected signed-out host rejection when relay disabled, got %v", err)
+	}
+	if got := takeAuths(); len(got) != 0 {
+		t.Fatalf("signed-out host leaked upstream request: %v", got)
+	}
+
+	// 1b. 关闭调度 + 宿主登录未录入邮箱 -> 直接报错，绝不偷用其他号
+	unlistedEmail := "outsider@example.com"
+	svc.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &unlistedEmail}})
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), unlistedEmail) {
+		t.Fatalf("expected unimported host email rejection, got %v", err)
+	}
+	if got := takeAuths(); len(got) != 0 {
+		t.Fatalf("unimported host leaked upstream request: %v", got)
+	}
+
+	// 1c. 关闭调度 + 宿主登录 ide-host@example.com -> 即使 acc-backup 是全局 IsActive 也严格只用 acc-host
+	svc.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &hostEmail}})
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err != nil {
+		t.Fatalf("expected host account optimize to succeed, got %v", err)
+	}
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host"}) {
+		t.Fatalf("expected strict host token Bearer tok-host, got %v", got)
+	}
+
+	// 2a. 开启调度 + 首选宿主号 Token 过期但有 RefreshToken -> 优先续期宿主号而非因备用号未过期静默切号
+	if err := svc.configStore.Update(func(c *model.AppConfig) error {
+		c.AccountPoolRelayConfig.Enabled = true
+		c.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"acc-excluded"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.accountStore.SaveAccount(model.AccountInfo{
+		ID: "acc-host", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: hostEmail},
+		Tokens: model.OAuthTokens{AccessToken: "expired-host", RefreshToken: "refresh-host", ExpiryTimestamp: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	origTransport := svc.clientRegistry.GetAPIClient(&model.AccountInfo{ID: "acc-host"}).Transport
+	svc.clientRegistry.GetAPIClient(&model.AccountInfo{ID: "acc-host"}).Transport = roundTripFuncForServiceTest(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == auth.GoogleTokenURL {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"access_token":"tok-host-renewed","expires_in":3600}`)),
+				Request:    req,
+			}, nil
+		}
+		if origTransport != nil {
+			return origTransport.RoundTrip(req)
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "测试宿主号优先续期"}, upstream.URL); err != nil {
+		t.Fatalf("expected host refresh to succeed: %v", err)
+	}
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host-renewed"}) {
+		t.Fatalf("expected renewed host token instead of silent backup switch, got %v", got)
+	}
+
+	// 2b. 上游 429 与 403(ToS) 回写账号池冷却，且开启调度下自动跳过冷却与排除账号
+	mu.Lock()
+	statusMode = http.StatusTooManyRequests
+	mu.Unlock()
+	_, _ = svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "触发429冷却"}, upstream.URL)
+	_ = takeAuths()
+	if !svc.accountPool.GetCooldownTracker().IsCoolingDown("acc-host", "gemini") && !svc.accountPool.GetCooldownTracker().IsCoolingDown("acc-host", "quota/gemini") {
+		t.Fatal("expected acc-host to enter pool cooldown after 429")
+	}
+
+	mu.Lock()
+	statusMode = http.StatusForbidden
+	errPayload = `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"tos_denied"}}`
+	mu.Unlock()
+	// 此时 acc-host 已冷却、acc-excluded 已排除，唯一可用的是 acc-backup；让 acc-backup 触发 403 ToS 封禁冷却
+	_, _ = svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "触发403冷却"}, upstream.URL)
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-backup"}) {
+		t.Fatalf("expected fallback to non-excluded acc-backup while acc-host cooled down, got %v", got)
+	}
+	if !svc.accountPool.GetCooldownTracker().IsCoolingDown("acc-backup") {
+		t.Fatal("expected acc-backup to enter forbidden cooldown after 403 tos_denied")
+	}
+
+	// 全部候选均被排除或冷却时，不得向已封禁/已排除账号发包
+	mu.Lock()
+	statusMode = http.StatusOK
+	mu.Unlock()
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "池耗尽检查"}, upstream.URL); err == nil {
+		t.Fatal("expected error when all accounts are excluded or cooling down")
+	}
+	if got := takeAuths(); len(got) != 0 {
+		t.Fatalf("excluded/cooling-down accounts must not be called: %v", got)
+	}
+	svc.accountPool.ClearCooldown("acc-host")
+	svc.accountPool.ClearCooldown("acc-backup")
+
+	// 3. 验证 HUD 官方直连 1.5s 冷却与最大 2 路并发门控
+	svc.hud.optimizeCooldown = 200 * time.Millisecond
+	const convThrottle = "22222222-2222-4222-8222-222222222222"
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "首次点击", ConversationID: convThrottle}, upstream.URL); err != nil {
+		t.Fatalf("first HUD optimize failed: %v", err)
+	}
+	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "立即连点", ConversationID: convThrottle}, upstream.URL); err == nil || !strings.Contains(err.Error(), "频繁") {
+		t.Fatalf("expected rapid second HUD click to be throttled, got %v", err)
+	}
+
+	svc.hud.optimizeCooldown = -1
+	gate := make(chan struct{})
+	mu.Lock()
+	blockCh = gate
+	mu.Unlock()
+	var wg sync.WaitGroup
+	errs := make(chan error, 3)
+	for i := range 3 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			_, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+				Text: fmt.Sprintf("并发请求 %d", idx),
+			}, upstream.URL)
+			errs <- err
+		}(i)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		svc.hud.optimizeMu.Lock()
+		inFlight := svc.hud.optimizeInFlight
+		svc.hud.optimizeMu.Unlock()
+		if inFlight == maxOfficialOptimizeInFlight {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(gate)
+	wg.Wait()
+	close(errs)
+	rejected := 0
+	for err := range errs {
+		if err != nil && strings.Contains(err.Error(), "请求较多") {
+			rejected++
+		}
+	}
+	if rejected != 1 {
+		t.Fatalf("expected exactly 1 of 3 concurrent official requests rejected by concurrency cap, got %d", rejected)
+	}
+}
+
+type roundTripFuncForServiceTest func(*http.Request) (*http.Response, error)
+
+func (f roundTripFuncForServiceTest) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
 }

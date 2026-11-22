@@ -37,15 +37,23 @@ func (s *StudioService) promptOptimizeModelOptions(cfg model.AppConfig) []model.
 }
 
 func (s *StudioService) auxiliaryModelOptions(cfg model.AppConfig) []model.TitleModelOption {
+	options, byID := s.officialAuxiliaryModelOptions(cfg)
+	if options == nil {
+		return []model.TitleModelOption{}
+	}
+	return append(options, s.byokAuxiliaryModelOptions(cfg, byID)...)
+}
+
+func (s *StudioService) officialAuxiliaryModelOptions(cfg model.AppConfig) ([]model.TitleModelOption, map[string]model.TitleModelOption) {
 	options := []model.TitleModelOption{}
+	byID := map[string]model.TitleModelOption{}
 	if s == nil {
-		return options
+		return nil, byID
 	}
 	var quotas map[string]model.AccountQuotaSnapshot
 	if s.accountStore != nil {
 		quotas = s.accountStore.GetQuotas()
 	}
-	byID := map[string]model.TitleModelOption{}
 	// 一个账号的禁用/耗尽不是全局否决；只有各有效快照均报告不可用时才隐藏。
 	quotaAvailable := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(quotas)) {
@@ -100,7 +108,15 @@ markDefault:
 			}
 		}
 	}
+	return options, byID
+}
 
+func (s *StudioService) byokAuxiliaryModelOptions(cfg model.AppConfig, officialByID map[string]model.TitleModelOption) []model.TitleModelOption {
+	options := []model.TitleModelOption{}
+	byID := maps.Clone(officialByID)
+	if byID == nil {
+		byID = map[string]model.TitleModelOption{}
+	}
 	// 与本地 /v1/models 一样只公布具体变体的 catalog key。再用代理校验这个确切 ID，
 	// 避免同名 alias 被前面的变体截走；可直连的官方选项优先占用同名 ID。
 	occupied := s.officialRuntimeModelIDs()
@@ -117,26 +133,59 @@ markDefault:
 		if _, checked := listed[route.Provider.ID]; !checked {
 			listed[route.Provider.ID] = s.listedProviderModels(route.Provider)
 		}
-		reported, found := listed[route.Provider.ID][route.ProviderModelID]
-		if !found || reported.input == textUnsupported || reported.output == textUnsupported {
+		opt, valid := s.evaluateBYOKAuxiliaryRoute(id, route, listed[route.Provider.ID])
+		if !valid {
 			continue
 		}
-		if _, err := proxy.BuildUpstreamURL(route.Provider, route.ProviderModelID, false); err != nil {
-			continue
-		}
-		caps := route.Binding.Capabilities
-		if len(caps.OutputModalities) == 0 && reported.output == textSupported {
-			// 明确的文本输出优先于旧绑定缺元数据时的名称猜测，但不能放宽绑定自身的限制。
-			caps.OutputModalities = []string{"text"}
-		}
-		if !optimizeTextCapabilities(caps.Roles, caps.InputModalities, caps.OutputModalities, id, route.ProviderModelID, route.DisplayName, route.CanonicalModelID) {
-			continue
-		}
-		opt := model.TitleModelOption{ID: id, DisplayName: route.ProviderModelID, GroupName: "BYOK"}
 		byID[id] = opt
 		options = append(options, opt)
 	}
 	return options
+}
+
+func (s *StudioService) evaluateBYOKAuxiliaryRoute(
+	id string,
+	route *proxy.BYOKRoute,
+	listed map[string]listedModel,
+) (model.TitleModelOption, bool) {
+	if route == nil || route.Variant == nil || !route.Variant.Enabled || route.Variant.Kind == model.ModelVariantTiered {
+		return model.TitleModelOption{}, false
+	}
+	reported, found := listed[route.ProviderModelID]
+	if !found || reported.input == textUnsupported || reported.output == textUnsupported {
+		return model.TitleModelOption{}, false
+	}
+	if _, err := proxy.BuildUpstreamURL(route.Provider, route.ProviderModelID, false); err != nil {
+		return model.TitleModelOption{}, false
+	}
+	caps := route.Binding.Capabilities
+	if len(caps.OutputModalities) == 0 && reported.output == textSupported {
+		// 明确的文本输出优先于旧绑定缺元数据时的名称猜测，但不能放宽绑定自身的限制。
+		caps.OutputModalities = []string{"text"}
+	}
+	if !optimizeTextCapabilities(caps.Roles, caps.InputModalities, caps.OutputModalities, id, route.ProviderModelID, route.DisplayName, route.CanonicalModelID) {
+		return model.TitleModelOption{}, false
+	}
+	return model.TitleModelOption{ID: id, DisplayName: route.ProviderModelID, GroupName: "BYOK"}, true
+}
+
+func (s *StudioService) resolveSingleBYOKAuxiliaryOption(cfg model.AppConfig, id string) (model.TitleModelOption, bool, error) {
+	if s == nil {
+		return model.TitleModelOption{}, false, nil
+	}
+	route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, s.officialRuntimeModelIDs())
+	if !ok || route.Variant == nil || model.CatalogKey(*route.Variant) != id {
+		return model.TitleModelOption{}, false, nil
+	}
+	listed := s.listedProviderModels(route.Provider)
+	if _, found := listed[route.ProviderModelID]; !found {
+		return model.TitleModelOption{}, false, fmt.Errorf(hudLocalizedText(cfg.Language,
+			"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
+			"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
+			id, firstNonEmpty(route.Provider.Name, route.Provider.ID))
+	}
+	opt, valid := s.evaluateBYOKAuxiliaryRoute(id, route, listed)
+	return opt, valid, nil
 }
 
 func (s *StudioService) selectedOptimizeOption(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
@@ -145,12 +194,13 @@ func (s *StudioService) selectedOptimizeOption(cfg model.AppConfig, id string) (
 
 func (s *StudioService) selectedAuxiliaryModelOption(cfg model.AppConfig, id string, purpose auxiliaryModelPurpose) (model.TitleModelOption, error) {
 	id = strings.TrimSpace(id)
-	for _, opt := range s.auxiliaryModelOptions(cfg) {
-		if opt.ID == id || (id == "" && opt.IsDefault) {
-			return opt, nil
-		}
-	}
+	officialOpts, officialByID := s.officialAuxiliaryModelOptions(cfg)
 	if id == "" {
+		for _, opt := range officialOpts {
+			if opt.IsDefault {
+				return opt, nil
+			}
+		}
 		if purpose == auxiliaryPurposeSessionTitle {
 			return model.TitleModelOption{}, errors.New(hudLocalizedText(cfg.Language,
 				"当前目录没有可用的默认轻量模型，请在设置或修改会话标题弹窗中手动选择会话标题提炼模型",
@@ -160,15 +210,13 @@ func (s *StudioService) selectedAuxiliaryModelOption(cfg model.AppConfig, id str
 			"当前目录没有可用的默认轻量模型，请在客户端界面增强设置中选择提示词优化模型",
 			"No lightweight default is available; choose a prompt optimization model in Client UI Enhancements"))
 	}
-	if s != nil {
-		if route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, s.officialRuntimeModelIDs()); ok && model.CatalogKey(*route.Variant) == id {
-			if _, listed := s.listedProviderModels(route.Provider)[route.ProviderModelID]; !listed {
-				return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
-					"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
-					"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
-					id, firstNonEmpty(route.Provider.Name, route.Provider.ID))
-			}
-		}
+	if opt, ok := officialByID[id]; ok {
+		return opt, nil
+	}
+	if opt, ok, unlistedErr := s.resolveSingleBYOKAuxiliaryOption(cfg, id); unlistedErr != nil {
+		return model.TitleModelOption{}, unlistedErr
+	} else if ok {
+		return opt, nil
 	}
 	if purpose == auxiliaryPurposeSessionTitle {
 		return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
