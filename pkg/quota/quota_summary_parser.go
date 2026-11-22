@@ -252,7 +252,7 @@ func quotaSummaryFamily(raw string) string {
 }
 
 func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
-	if window := normalizeWindow(firstString(obj, "window", "period", "interval")); window != "" {
+	if window := normalizeWindow(firstString(obj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); window != "" {
 		return window
 	}
 	// 不对 ID 使用数字子串推断，避免模型版本号被误认成配额窗口。
@@ -267,4 +267,53 @@ func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
 	default:
 		return model.QuotaWindowUnknown
 	}
+}
+
+// reconcileSummaryGroupsWithModels 防御上游汇总端点偶发返回无 resetTime 的 100% 默认满额（Fresh Default Drift）：
+// 当汇总桶缺失重置时间且比例为 1，而同分组同窗口的具体模型桶已产生真实消耗并带有重置时间时，采用真实最低余量桶修正。
+func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.ModelQuotaInfo) {
+	if len(groups) == 0 || len(models) == 0 {
+		return
+	}
+	for gi := range groups {
+		groupID := groups[gi].ID
+		for bi := range groups[gi].Buckets {
+			bucket := &groups[gi].Buckets[bi]
+			if bucket.RemainingFraction < 1 || hasQuotaResetTime(*bucket) {
+				continue
+			}
+			var matched *model.ModelQuotaInfo
+			for mi := range models {
+				m := &models[mi]
+				if m.IsInternal || m.Disabled || m.Window != bucket.Window || m.RemainingFraction >= 1 || m.RemainingFraction < 0 || !hasQuotaResetTime(*m) {
+					continue
+				}
+				rawFamily := ""
+				if m.Family != nil {
+					rawFamily = *m.Family
+				}
+				meta := rawFamily + " " + m.ID + " " + m.DisplayName
+				if quotaSummaryGroupID(quotaSummaryFamily(meta), meta) != groupID {
+					continue
+				}
+				if matched == nil || m.RemainingFraction < matched.RemainingFraction {
+					matched = m
+				}
+			}
+			if matched != nil {
+				bucket.RemainingFraction = matched.RemainingFraction
+				bucket.Percentage = matched.Percentage
+				bucket.ResetTimeIso = matched.ResetTimeIso
+				bucket.ResetTimeEpochSeconds = matched.ResetTimeEpochSeconds
+				bucket.IsExhausted = matched.IsExhausted
+			}
+		}
+	}
+}
+
+func hasQuotaResetTime(info model.ModelQuotaInfo) bool {
+	if info.ResetTimeEpochSeconds != nil && *info.ResetTimeEpochSeconds > 0 {
+		return true
+	}
+	return info.ResetTimeIso != nil && strings.TrimSpace(*info.ResetTimeIso) != ""
 }

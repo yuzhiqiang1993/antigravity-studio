@@ -329,3 +329,43 @@ func TestParseModelQuotasInternalProviderDisabledVisibleModel(t *testing.T) {
 		t.Fatalf("tab_flash_lite_preview must remain other family: %+v", tab)
 	}
 }
+
+func TestRefreshWindowLabelAndFreshDefaultSummaryReconciliation(t *testing.T) {
+	summaryJSON := `{
+		"quotaSummary": {
+			"groups": [
+				{
+					"displayName": "Gemini Models",
+					"buckets": [
+						{"refreshWindowLabel": "5h", "remainingFraction": 1},
+						{"refreshWindowLabel": "weekly", "remainingFraction": 0.45, "resetTime": "2026-11-27T10:30:00Z"}
+					]
+				}
+			]
+		}
+	}`
+	groups := parseQuotaSummaryGroups(summaryJSON)
+	if len(groups) != 1 || len(groups[0].Buckets) != 2 {
+		t.Fatalf("expected 1 group with 2 buckets from refreshWindowLabel, got: %+v", groups)
+	}
+	if groups[0].Buckets[0].Window != model.QuotaWindowFiveHour || groups[0].Buckets[1].Window != model.QuotaWindowWeekly {
+		t.Fatalf("unexpected bucket windows: %+v", groups[0].Buckets)
+	}
+
+	modelsJSON := `{
+		"models": {
+			"gemini-3-pro": {
+				"displayName": "Gemini 3 Pro",
+				"quotaInfo": {"remainingFraction": 0.62, "resetTime": "2026-11-22T15:00:00Z"}
+			}
+		}
+	}`
+	models := parseModelQuotas(modelsJSON, groups)
+	reconcileSummaryGroupsWithModels(groups, models)
+	if groups[0].Buckets[0].RemainingFraction != 0.62 || groups[0].Buckets[0].ResetTimeIso == nil {
+		t.Fatalf("expected uninitialized fresh summary bucket to reconcile with consumed model bucket, got: %+v", groups[0].Buckets[0])
+	}
+	if groups[0].Buckets[1].RemainingFraction != 0.45 {
+		t.Fatalf("expected weekly bucket with valid resetTime to remain untouched, got: %+v", groups[0].Buckets[1])
+	}
+}

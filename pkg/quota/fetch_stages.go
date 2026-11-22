@@ -237,7 +237,8 @@ func (q *quotaFetch) finish() (*model.AccountQuotaSnapshot, error) {
 		}
 	}
 
-	// 归一化窗口顺序：5h 在前，weekly 在后
+	// 校验修正无重置时间的默认满额汇总桶，并归一化窗口顺序：5h 在前，weekly 在后
+	reconcileSummaryGroupsWithModels(q.groups, q.models)
 	sortQuotaBuckets(q.groups)
 	sortModelQuotaWindows(q.models)
 
