@@ -123,9 +123,10 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 				t.Errorf("missing Accept text/event-stream header, got: %s", r.Header.Get("Accept"))
 			}
 			var payload struct {
-				Project string `json:"project"`
-				Model   string `json:"model"`
-				Request struct {
+				Project   string `json:"project"`
+				Model     string `json:"model"`
+				UserAgent string `json:"userAgent"`
+				Request   struct {
 					Model            string `json:"model"`
 					GenerationConfig struct {
 						MaxOutputTokens int `json:"maxOutputTokens"`
@@ -135,8 +136,11 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Fatalf("decode payload error: %v", err)
 			}
-			if payload.Project != "probe-project" || payload.Model != "gemini-2.5-pro" || payload.Request.GenerationConfig.MaxOutputTokens != 16 {
+			if payload.Project != "probe-project" || payload.Model != "gemini-2.5-pro" || payload.Request.GenerationConfig.MaxOutputTokens != 128 {
 				t.Errorf("unexpected payload: %+v", payload)
+			}
+			if payload.UserAgent != r.UserAgent() {
+				t.Errorf("envelope userAgent %q != header User-Agent %q", payload.UserAgent, r.UserAgent())
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}}`+"\n\n")

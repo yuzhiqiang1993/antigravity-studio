@@ -121,10 +121,18 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					}
 					return fmt.Errorf("未收到完整的成功推理结果")
 				case http.StatusForbidden:
+					if model.IsAccountSuspendedMessage(body) {
+						return fmt.Errorf("%w: %s", errClaudeAccountSuspended, network.SummarizeCloudCodeErrorBody(body, 200))
+					}
 					if claudeModelAccessDenied(body) {
 						return errClaudeModelDenied
 					}
 					return fmt.Errorf("HTTP 403: 请求被拒绝，无法确认 Claude 模型资格")
+				case http.StatusBadRequest:
+					if model.IsAccountSuspendedMessage(body) {
+						return fmt.Errorf("%w: %s", errClaudeAccountSuspended, network.SummarizeCloudCodeErrorBody(body, 200))
+					}
+					lastErr = fmt.Errorf("HTTP 400")
 				case http.StatusTooManyRequests:
 					if rateLimitRetries < claudeRateLimitRetries {
 						rateLimitRetries++
@@ -172,21 +180,7 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 	if uaErr != nil {
 		return 0, "", uaErr
 	}
-	innerReq := map[string]any{
-		"contents": []any{
-			map[string]any{
-				"role": "user",
-				"parts": []any{
-					map[string]any{"text": "hi"},
-				},
-			},
-		},
-		"generationConfig": map[string]any{
-			"candidateCount":  1,
-			"maxOutputTokens": claudeMaxOutputTokens,
-		},
-	}
-	bodyBytes, err := network.BuildOfficialGenerateEnvelope(projectID, candidateModel, innerReq, ua)
+	bodyBytes, err := network.BuildOfficialProbePayload(projectID, candidateModel, "hi", ua)
 	if err != nil {
 		return 0, "", err
 	}

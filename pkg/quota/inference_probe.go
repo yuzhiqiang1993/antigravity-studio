@@ -59,19 +59,7 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 	if err != nil {
 		return "", 0, err
 	}
-	innerReq := map[string]any{
-		"contents": []map[string]any{
-			{
-				"role":  "user",
-				"parts": []map[string]any{{"text": "hi"}},
-			},
-		},
-		"generationConfig": map[string]any{
-			"candidateCount":  1,
-			"maxOutputTokens": 16,
-		},
-	}
-	payloadBytes, err := network.BuildOfficialGenerateEnvelope(projectID, modelID, innerReq, ua)
+	payloadBytes, err := network.BuildOfficialProbePayload(projectID, modelID, "hi", ua)
 	if err != nil {
 		return "", 0, err
 	}
@@ -208,6 +196,8 @@ func probeModelScore(id string) int {
 	}
 	if strings.Contains(lower, "thinking") || strings.Contains(lower, "max") || strings.Contains(lower, "ultra") {
 		score -= 100
+	} else if strings.Contains(lower, "-high") || strings.Contains(lower, "_high") || strings.Contains(lower, "-xhigh") {
+		score -= 30
 	}
 	if !strings.HasPrefix(lower, "model_placeholder_") {
 		score += probeVersionBonus(lower)

@@ -553,3 +553,12 @@ func (r *Registry) CloseAll() {
 
 	closeIdleTransports(transports)
 }
+
+// Close 关闭全局空闲连接并释放全部专有客户端资源。
+func (r *Registry) Close() {
+	if r == nil {
+		return
+	}
+	r.CloseIdleConnections()
+	r.CloseAll()
+}

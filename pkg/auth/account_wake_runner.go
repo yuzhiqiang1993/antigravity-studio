@@ -81,7 +81,9 @@ func (r *AccountWakeRunner) Prepare(accounts []model.AccountInfo) model.AccountW
 		existing, has := r.progress.States[account.ID]
 		isSelected := has && existing.IsSelected
 		if !has {
-			isSelected = hasWakeCredentials(account)
+			isSelected = hasWakeCredentials(account) &&
+				!account.IsSuspended() &&
+				!(account.Status == model.AccountStatusExpired && strings.TrimSpace(account.Tokens.RefreshToken) == "")
 		}
 		if isSelected {
 			selected++
@@ -157,7 +159,7 @@ func (r *AccountWakeRunner) Start(parentCtx context.Context, req model.AccountWa
 	if err != nil {
 		return err
 	}
-	concurrency := min(max(req.Concurrency, 1), len(targetAccounts))
+	concurrency := min(max(req.Concurrency, 1), min(2, len(targetAccounts)))
 	states := r.snapshotLocked().States
 	for _, account := range targetAccounts {
 		state := states[account.ID]
@@ -291,17 +293,20 @@ func (r *AccountWakeRunner) run(
 ) {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
-	for _, account := range accounts {
+	for i, account := range accounts {
 		wg.Add(1)
-		go func(account model.AccountInfo) {
+		go func(idx int, account model.AccountInfo) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			if idx > 0 && len(accounts) > 1 && !waitAuthPacing(ctx, wakeAccountJitterFn) {
+				return
+			}
 			if ctx.Err() != nil {
 				return
 			}
 			r.wakeOne(ctx, runID, account, targets, req)
-		}(account)
+		}(i, account)
 	}
 	wg.Wait()
 	r.mu.Lock()

@@ -32,9 +32,12 @@ func sleepRandomDelay(ctx context.Context, minMs, maxMs int) bool {
 }
 
 var (
-	wakeTargetDelayFn  = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 1500, 4000) }
-	claudeRoundDelayFn = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 1500, 3000) }
-	batchImportJitterFn = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 500, 1500) }
+	wakeTargetDelayFn         = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 1500, 4000) }
+	wakeAccountJitterFn       = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 600, 1600) }
+	wakeCandidateRetryDelayFn = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 400, 900) }
+	claudeRoundDelayFn        = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 1500, 3000) }
+	claudeAccountJitterFn     = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 600, 1600) }
+	batchImportJitterFn       = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 500, 1500) }
 )
 
 func waitAuthPacing(ctx context.Context, fn func(context.Context) bool) bool {

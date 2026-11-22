@@ -21,7 +21,10 @@ import (
 func TestMain(m *testing.M) {
 	network.SetCloudCodeHostVersion("2.34.0")
 	wakeTargetDelayFn = nil
+	wakeAccountJitterFn = nil
+	wakeCandidateRetryDelayFn = nil
 	claudeRoundDelayFn = nil
+	claudeAccountJitterFn = nil
 	batchImportJitterFn = nil
 	os.Exit(m.Run())
 }
@@ -320,6 +323,89 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		}
 		if maxConcurrent.Load() > 2 {
 			t.Fatalf("expected batch import concurrency <= 2, got %d", maxConcurrent.Load())
+		}
+	})
+
+	t.Run("wake and screening skip suspended accounts by default and halt on fatal ToS", func(t *testing.T) {
+		suspendedMsg := "TOS_VIOLATION: service has been disabled in this account"
+		accStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		accounts := []model.AccountInfo{
+			{ID: "ok1", Profile: model.AccountProfile{Email: "ok1@example.com"}, Tokens: model.OAuthTokens{AccessToken: "t1", RefreshToken: "r1", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "ok2", Profile: model.AccountProfile{Email: "ok2@example.com"}, Tokens: model.OAuthTokens{AccessToken: "t2", RefreshToken: "r2", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "ok3", Profile: model.AccountProfile{Email: "ok3@example.com"}, Tokens: model.OAuthTokens{AccessToken: "t3", RefreshToken: "r3", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "sus", Status: model.AccountStatusError, LastErrorMessage: &suspendedMsg, Profile: model.AccountProfile{Email: "sus@example.com"}, Tokens: model.OAuthTokens{AccessToken: "ts", RefreshToken: "rs", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+		}
+		if err := accStore.SaveAccounts(accounts); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range accounts {
+			_ = accStore.SaveQuotaSnapshot(a.ID, model.AccountQuotaSnapshot{AccountID: a.ID, Models: []model.ModelQuotaInfo{{ID: "gemini-3-flash"}}})
+		}
+
+		var wakeActive, wakeMax atomic.Int32
+		runner := NewAccountWakeRunner(accStore, nil, nil, func() []model.OfficialCatalogModel {
+			return []model.OfficialCatalogModel{{CatalogModelID: "gemini-3-flash", Roles: []string{"agent"}}}
+		}, nil, nil)
+		runner.wake = func(_ context.Context, a *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+			cur := wakeActive.Add(1)
+			defer wakeActive.Add(-1)
+			for {
+				prev := wakeMax.Load()
+				if cur <= prev || wakeMax.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			time.Sleep(15 * time.Millisecond)
+			return &AccountWakeResult{AccountID: a.ID, ModelID: cands[0], ExecutedModelID: cands[0], Success: true, ResponseText: "ok"}, nil
+		}
+		prep := runner.Prepare(accounts)
+		if prep.States["sus"].IsSelected || prep.TotalCount != 3 {
+			t.Fatalf("expected suspended account unselected by default, got prep=%+v", prep)
+		}
+		if err := runner.Start(context.Background(), model.AccountWakeRequest{Concurrency: 8, Targets: []model.AccountWakeTarget{model.AccountWakeTargetGemini}}); err != nil {
+			t.Fatal(err)
+		}
+		for runner.GetProgress().IsRunning {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if wakeMax.Load() > 2 {
+			t.Fatalf("expected wake batch concurrency <= 2, got %d", wakeMax.Load())
+		}
+
+		// 验证 Claude 批量筛查默认跳过封禁账号，且探测命中 TOS_VIOLATION 立即中止后续轮次并标记封禁
+		var probeHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			probeHits.Add(1)
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`)
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		var markedSuspended string
+		screenSvc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			MarkAccountSuspended: func(id, reason string) error {
+				markedSuspended = id + ":" + reason
+				return nil
+			},
+		})
+		accToTest := model.AccountInfo{ID: "live-tos", CloudCodeProjectID: "proj-1", Tokens: model.OAuthTokens{AccessToken: "tok", RefreshToken: "rt", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}}
+		screenSvc.PrepareScreening([]model.AccountInfo{accToTest, accounts[3]}, 3, 2)
+		if screenSvc.GetProgress().States["sus"].IsSelected {
+			t.Fatal("expected suspended account unselected in Claude screening")
+		}
+		screenSvc.screenOne(context.Background(), accToTest, []ClaudeModelOption{
+			{ID: "claude-sonnet-4", DisplayName: "Sonnet", CandidateIDs: []string{"claude-sonnet-4", "claude-sonnet-fallback"}},
+			{ID: "claude-opus-4", DisplayName: "Opus", CandidateIDs: []string{"claude-opus-4"}},
+		}, 3, 6)
+		if probeHits.Load() != 1 {
+			t.Fatalf("expected immediate stop on fatal ToS after 1 probe, got %d", probeHits.Load())
+		}
+		if !strings.HasPrefix(markedSuspended, "live-tos:") {
+			t.Fatalf("expected MarkAccountSuspended callback, got %q", markedSuspended)
 		}
 	})
 }

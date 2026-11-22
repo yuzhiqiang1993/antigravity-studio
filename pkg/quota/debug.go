@@ -81,7 +81,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		}
 	}
 
-	request := func(name, body string) (string, error) {
+	request := func(name, body string, fixedUA ...string) (string, error) {
 		for {
 			if err := ctx.Err(); err != nil {
 				return "", err
@@ -90,7 +90,12 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 			if name == "streamGenerateContent" {
 				targetURL += "?alt=sse"
 			}
-			attempt := debugPostJSON(ctx, &client, targetURL, name, token, body, f.userAgentProvider)
+			uaProvider := f.userAgentProvider
+			if len(fixedUA) > 0 && fixedUA[0] != "" {
+				pinned := fixedUA[0]
+				uaProvider = func() string { return pinned }
+			}
+			attempt := debugPostJSON(ctx, &client, targetURL, name, token, body, uaProvider)
 			result.Attempts = append(result.Attempts, attempt)
 			if attempt.StatusCode == http.StatusUnauthorized && !refreshed && ctx.Err() == nil {
 				if err := refresh(); err != nil {
@@ -118,12 +123,14 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = err.Error()
 		return result
 	}
-	requestBody, err := buildDebugRequestBody(endpoint, project, modelID, request, f.userAgentProvider)
+	requestBody, resolvedUA, err := buildDebugRequestBody(endpoint, project, modelID, func(name, reqBody string) (string, error) {
+		return request(name, reqBody)
+	}, f.userAgentProvider)
 	if err != nil {
 		result.Error = err.Error()
 		return result
 	}
-	if _, err := request(endpoint, string(requestBody)); err != nil {
+	if _, err := request(endpoint, string(requestBody), resolvedUA); err != nil {
 		result.Error = endpoint + " 失败: " + err.Error()
 	}
 	return result
@@ -133,40 +140,32 @@ func buildDebugRequestBody(
 	endpoint, project, modelID string,
 	request func(string, string) (string, error),
 	uaProvider func() string,
-) ([]byte, error) {
+) ([]byte, string, error) {
+	if endpoint == "fetchAvailableModels" {
+		return []byte(network.BuildFetchAvailableModelsRequestBody(project)), "", nil
+	}
 	if endpoint != "streamGenerateContent" {
-		return json.Marshal(map[string]string{"project": project})
+		raw, err := json.Marshal(map[string]string{"project": project})
+		return raw, "", err
 	}
 	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(uaProvider)
 	if uaErr != nil {
-		return nil, uaErr
+		return nil, "", uaErr
 	}
 	probeModel := modelID
 	if probeModel == "" {
 		// 未指定目标模型时，前置调用 fetchAvailableModels 动态解析此账号实际可用模型
-		modelsReqBody, _ := json.Marshal(map[string]string{"project": project})
-		modelsRespBody, err := request("fetchAvailableModels", string(modelsReqBody))
+		modelsRespBody, err := request("fetchAvailableModels", network.BuildFetchAvailableModelsRequestBody(project))
 		if err == nil {
 			parsedModels := parseModelQuotas(modelsRespBody)
 			probeModel = selectProbeModel(parsedModels)
 		}
 		if probeModel == "" {
-			return nil, errors.New("未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型")
+			return nil, "", errors.New("未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型")
 		}
 	}
-	innerReq := map[string]any{
-		"contents": []map[string]any{
-			{
-				"role":  "user",
-				"parts": []map[string]any{{"text": "hi"}},
-			},
-		},
-		"generationConfig": map[string]any{
-			"candidateCount":  1,
-			"maxOutputTokens": 16,
-		},
-	}
-	return network.BuildOfficialGenerateEnvelope(project, probeModel, innerReq, ua)
+	payload, err := network.BuildOfficialProbePayload(project, probeModel, "hi", ua)
+	return payload, ua, err
 }
 
 func parseDebugProject(body string) (string, error) {
