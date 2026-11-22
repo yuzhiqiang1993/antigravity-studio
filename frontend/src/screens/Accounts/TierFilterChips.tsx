@@ -2,7 +2,6 @@ import React from 'react';
 import type { TierFilterValue } from '../../domain/quota/tierResolver';
 import { tierGroupTone } from './tierGroupTone';
 import { StudioSegmented } from '../../components/StudioSegmented';
-import { UltraCrownIcon } from '../../components/StudioTierBadge';
 
 export type { TierFilterValue } from '../../domain/quota/tierResolver';
 
@@ -42,13 +41,6 @@ export const TierFilterChips: React.FC<TierFilterChipsProps> = ({
       options={options.map((option) => ({
         value: option.value,
         label: option.label,
-        icon:
-          option.value === 'ULTRA' ? (
-            <UltraCrownIcon
-              size={12}
-              style={{ color: 'var(--studio-tier-ultra-accent, #B45309)' }}
-            />
-          ) : undefined,
         count: option.count,
         activeColor: tierGroupTone(option.value),
         title: `${option.label} ${option.count}`,

@@ -2396,26 +2396,27 @@ async function main() {
 
   const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
   check(
-    'resolveAccountTierBadge distinguishes advanced PRO (champagne), commercial PRO (indigo), Gemini-only PRO (slate) and ULTRA (obsidian-gold)',
+    'resolveAccountTierBadge distinguishes advanced PRO (champagne), commercial PRO (sapphire), Gemini-only PRO (titanium), FREE (mica) and ULTRA (obsidian-gold)',
     [
       tierBadge.resolveAccountTierBadge(
         { paidTierId: 'g1-pro-tier', models: [{ id: 'gemini-4-argon-high' }, { id: 'claude-opus-5-5-high' }] },
         'PRO',
         false,
-      ).style.text,
+      ).style.variant,
       tierBadge.resolveAccountTierBadge(
         { paidTierId: 'g1-pro-tier', models: [{ id: 'gemini-2.5-pro' }, { id: 'claude-sonnet-4-5' }] },
         'PRO',
         false,
-      ).style.text,
+      ).style.variant,
       tierBadge.resolveAccountTierBadge(
         { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY', models: [{ id: 'gemini-2.5-pro' }] },
         'PRO',
         false,
-      ).style.text,
-      tierBadge.resolveAccountTierBadge({ paidTierId: 'g1-ultra-tier', models: [] }, 'ULTRA', false).style.text,
+      ).style.variant,
+      tierBadge.resolveAccountTierBadge({ paidTierId: 'free-tier', models: [] }, 'FREE', false).style.variant,
+      tierBadge.resolveAccountTierBadge({ paidTierId: 'g1-ultra-tier', models: [] }, 'ULTRA', false).style.variant,
     ],
-    ['#806123', '#4338CA', '#475569', '#FDE68A']
+    ['pro-advanced', 'pro-standard', 'pro-gemini', 'free', 'ultra']
   );
 
   // 汇总

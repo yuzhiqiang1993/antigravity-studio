@@ -57,7 +57,11 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter',
   'Timer', 'GitBranch', 'Gift', 'Ban', 'LogIn', 'ShieldAlert', 'ExternalLink']
   .map((name) => [name, icons[name]]));
-const tierBadgeUi = compile(['../../components/StudioTierBadge.tsx'], ['StudioTierBadge', 'UltraCrownIcon'], { React });
+const tierBadgeUi = compile(
+  ['../../components/StudioTierBadge.tsx'],
+  ['StudioTierBadge'],
+  { React },
+);
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
   useTranslation, ...animations, StudioAnimatedIcon, ...tierBadgeUi,
@@ -904,9 +908,10 @@ test('pool dialog omits capability filter, keeps tag/search bulk scope preservin
     props.accounts.flatMap(() => ['Gemini', 'Claude']));
   const listGroup = findAll(tree, (node) => node.props?.role === 'group')[0];
   assert.equal(findAll(listGroup, (node) => node.props?.children === 'pixel').length, 0);
-  const tierPills = findAll(listGroup, (node) => node.type === 'span' && (node.props?.children === enUS.accountsTierPro || node.props?.children === enUS.accountsTierFree));
-  assert.deepEqual(tierPills.map((node) => node.props.children), ['Pro', 'Free', 'Free', 'Pro']);
-  assert.equal(tierPills[0].props.style.text ?? tierPills[0].props.style.color, '#806123');
+  const tierPills = findAll(listGroup, (node) => node.type === 'span' && Boolean(node.props?.['data-tier']));
+  assert.deepEqual(tierPills.map((node) => node.props['data-tier']), ['PRO', 'FREE', 'FREE', 'PRO']);
+  assert.deepEqual(tierPills.map((node) => node.props['data-tier-variant']), ['pro-advanced', 'free', 'free', 'pro-advanced']);
+  assert.equal(tierPills[0].props.style.text ?? tierPills[0].props.style.color, '#714708');
   searchInput(tree).props.onChange({ target: { value: 'argon' } });
   tree = render();
   assert.equal(checks(tree).length, 1);
@@ -1510,9 +1515,12 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
   assert.equal(selectHtml.includes('pixel'), false);
   assert.doesNotMatch(selectHtml, />PRO</);
   assert.equal((selectHtml.match(/>Pro<\/span>/g) || []).length, 3);
-  assert.ok(selectHtml.includes('color:#806123'));
-  assert.ok(selectHtml.includes('color:#4338CA'));
-  assert.ok(selectHtml.includes('color:#475569'));
+  assert.ok(selectHtml.includes('data-tier-variant="pro-advanced"'));
+  assert.ok(selectHtml.includes('data-tier-variant="pro-standard"'));
+  assert.ok(selectHtml.includes('data-tier-variant="pro-gemini"'));
+  assert.ok(selectHtml.includes('color:#714708'));
+  assert.ok(selectHtml.includes('color:#3730A3'));
+  assert.ok(selectHtml.includes('color:#243B53'));
   assert.ok(selectHtml.includes(zhCN.accountsNewModelsHint));
   assert.ok(selectHtml.includes(zhCN.accountsTierProGeminiOnlyTooltip));
   assert.ok(selectHtml.includes('(主力)'));
@@ -1533,7 +1541,7 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
 
   assert.equal(resultsHtml.includes('pixel'), false);
   assert.ok(resultsHtml.includes('>Pro</span>'));
-  assert.ok(resultsHtml.includes('color:#806123'));
+  assert.ok(resultsHtml.includes('color:#714708'));
   assert.equal(resultsHtml.includes('独立池'), false);
   assert.equal(resultsHtml.includes('共用池'), false);
 });
@@ -2267,10 +2275,12 @@ test('account anomaly resolver and cards distinguish suspended, expired, and ver
     };
     const goldHtml = renderCard({ account: baseAccount, quotaSnapshot: suspendedGoldSnap, anomaly: suspended, isDark: false });
     const plainHtml = renderCard({ account: baseAccount, quotaSnapshot: suspendedPlainSnap, anomaly: suspended, isDark: false });
-    assert.ok(goldHtml.includes('#806123'), 'suspended advanced Pro should keep gold badge style');
+    assert.ok(goldHtml.includes('#714708'), 'suspended advanced Pro should keep champagne-gold badge style');
+    assert.ok(goldHtml.includes('data-tier-variant="pro-advanced"'));
     assert.ok(goldHtml.includes(dict.accountsNewModelsHistoricalHint));
     assert.ok(!goldHtml.includes(dict.accountsNewModelsHint));
-    assert.ok(plainHtml.includes('#4338CA'), 'suspended ordinary Pro should keep indigo badge style');
+    assert.ok(plainHtml.includes('#3730A3'), 'suspended ordinary Pro should keep sapphire badge style');
+    assert.ok(plainHtml.includes('data-tier-variant="pro-standard"'));
     assert.ok(!plainHtml.includes(dict.accountsNewModelsHistoricalHint));
     assert.equal(capabilities.matchesCapabilityFilter(suspendedGoldSnap, 'argon'), false);
     assert.equal(capabilities.matchesCapabilityFilter(suspendedGoldSnap, 'opus55'), false);
