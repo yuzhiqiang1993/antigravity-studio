@@ -1541,13 +1541,14 @@ async function main() {
       let deferRead = false;
       let finishRead;
       globalThis.mygo = {
-        call: async (method) => {
+        call: async (method, id) => {
+          if (method === 'StudioService.GetAccounts') return [account('a', 'a@test'), account('b', 'b@test')];
           if (method === 'StudioService.GetQuotas') return deferRead
             ? new Promise((resolve) => { finishRead = resolve; }) : structuredClone(cache);
           if (method === 'StudioService.RefreshAccountQuota') {
             singleCalls++;
             if (rejectSingle) throw transportError;
-            return singleReply;
+            return { ...singleReply, accountId: id };
           }
           if (method === 'StudioService.RefreshQuotas') {
             batchCalls++;
@@ -1613,6 +1614,14 @@ async function main() {
         batchReply = { a: reply('a', true, 31), b: reply('b', true, 1) };
         await state().refreshQuotas();
         check('newer successful batch snapshots clear failure metadata', state().quotaRefreshFailures, {});
+        const overlapSingles = singleCalls, overlapBatches = batchCalls;
+        const singleFirst = state().refreshAccountQuota('a');
+        const batch = state().refreshQuotas();
+        const singleDuringBatch = state().refreshAccountQuota('b');
+        const [first, second, results] = await Promise.all([singleFirst, singleDuringBatch, batch]);
+        check('overlap keeps batch results and uses one batch plus only explicit single RPCs',
+          [first.success, second.success, results, batchCalls - overlapBatches, singleCalls - overlapSingles],
+          [false, false, batchReply, 1, 2]);
       } finally {
         useAccountStore.setState(previousAccountState);
       }

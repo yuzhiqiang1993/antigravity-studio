@@ -40,7 +40,19 @@ func newTestTitleCatalogProbe(t *testing.T, raw string) *catalog.Probe {
 	return probe
 }
 
+func requireAuxiliaryProjectOnDisk(t *testing.T, paths *store.AppDataPaths, email, project string) {
+	t.Helper()
+	reloaded, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account := reloaded.GetAccountByEmail(email); account == nil || account.CloudCodeProjectID != project {
+		t.Fatalf("project %q was not persisted for %s", project, email)
+	}
+}
+
 func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
+	isolateCloudCodeHosts(t, fixtureInstalledApp())
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -83,9 +95,10 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 
 	probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 	registry := network.NewRegistry()
-	calls := 0
+	calls, loads := 0, 0
 	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Path, "loadCodeAssist") {
+			loads++
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     make(http.Header),
@@ -94,6 +107,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 			}, nil
 		}
 		calls++
+		requireAuxiliaryProjectOnDisk(t, paths, "test@example.invalid", "test-project")
 		if req.Header.Get("Authorization") != "Bearer test-token" {
 			t.Fatal("title request did not use the selected account")
 		}
@@ -139,8 +153,8 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	titles, err = svc.GenerateSessionTitles(id, nil)
-	if err == nil || len(titles) != 0 || calls != 1 {
-		t.Fatalf("expected error without local fallback when no account is available, got titles=%v calls=%d err=%v", titles, calls, err)
+	if err == nil || len(titles) != 0 || calls != 1 || loads != 1 {
+		t.Fatalf("expected error without new upstream requests when no account is available, got titles=%v calls=%d loads=%d err=%v", titles, calls, loads, err)
 	}
 	if _, err := svc.GenerateSessionTitles("../escape", nil); err == nil || calls != 1 {
 		t.Fatalf("invalid session accepted: %v, calls = %d", err, calls)
@@ -197,6 +211,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesRefresh(t *testing.T) {
+	isolateCloudCodeHosts(t, fixtureInstalledApp())
 	for _, tc := range []struct {
 		name          string
 		accessToken   string
@@ -339,6 +354,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
+	isolateCloudCodeHosts(t, fixtureInstalledApp())
 	for _, access := range []string{"", "expired-access"} {
 		for _, action := range []string{"reauthorize", "quota-refresh", "colliding-email-before-id", "access-only-change", "id-token-change", "placeholder", "blank-access", "delete", "replace-same-email", "id-matches-other-email"} {
 			t.Run(fmt.Sprintf("access=%t/%s", access != "", action), func(t *testing.T) {
@@ -372,6 +388,10 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 				if err := accounts.SaveAccount(original); err != nil {
 					t.Fatal(err)
 				}
+				// 隔离续签竞态：成功使用最新凭据时也不需要首次写回项目。
+				if err := accounts.UpdateCloudCodeProjectID(original, "test-project"); err != nil {
+					t.Fatal(err)
+				}
 
 				probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 				started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -381,7 +401,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 				calls := make(chan titleCall, 2)
 				latestProxy := &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "proxy.invalid", Port: 8123}
 				registry := network.NewRegistry()
-				latestClient := registry.GetAPIClient(&model.AccountInfo{ProxyConfig: latestProxy})
+				latestClient := registry.GetAPIClient(&model.AccountInfo{ID: original.ID, ProxyConfig: latestProxy})
 				latestClient.Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 					if req.URL.Host != "daily-cloudcode-pa.googleapis.com" {
 						return nil, fmt.Errorf("unexpected latest-client request: %s", req.URL)
@@ -732,6 +752,7 @@ func TestTitleModelOptionsMatchPromptOptimizeAndUpdate(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartErrors(t *testing.T) {
+	isolateCloudCodeHosts(t, fixtureInstalledApp())
 	tempDir := t.TempDir()
 	paths := store.NewAppDataPaths(tempDir)
 
@@ -761,7 +782,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 	writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), `{"type":"USER_INPUT","content":"排查网络连接异常"}`+"\n")
 
 	// 默认模型与提示词优化一致：按轻量角色 commitMessageModelIds 选中 gemini-3.5-flash-lite，
-	// 首号 429 时自动重试第二账号上的同一模型，而不是切到其他重型模型。
+	// 仅尝试最优单号并解析标题；首选账号 429 时直接报错返回，不跨号扫描也不切向重型模型。
 	probe := newTestTitleCatalogProbe(t, `{
 		"response": {
 			"models": {
@@ -778,6 +799,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 	}
 	var calls []callRecord
 	var mu sync.Mutex
+	var returnRateLimit atomic.Bool
 	registry := network.NewRegistry()
 	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Path, "loadCodeAssist") {
@@ -793,7 +815,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 		authHeader := req.Header.Get("Authorization")
 		calls = append(calls, callRecord{token: authHeader, model: env.Model})
 
-		if authHeader == "Bearer token-1" {
+		if returnRateLimit.Load() {
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
 				Header:     make(http.Header),
@@ -828,8 +850,19 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 		t.Fatalf("expected title '排查网络异常', got %+v", titles)
 	}
 	mu.Lock()
-	if len(calls) != 2 || calls[0].model != "gemini-3.5-flash-lite" || calls[1].model != "gemini-3.5-flash-lite" || calls[0].token != "Bearer token-1" || calls[1].token != "Bearer token-2" {
-		t.Fatalf("expected multi-account retry on default lightweight model, got %+v", calls)
+	if len(calls) != 1 || calls[0].model != "gemini-3.5-flash-lite" || calls[0].token != "Bearer token-1" {
+		t.Fatalf("expected single optimal account on default lightweight model, got %+v", calls)
+	}
+	calls = nil
+	mu.Unlock()
+
+	returnRateLimit.Store(true)
+	if failedTitles, err := svc.GenerateSessionTitles(id, nil); err == nil || len(failedTitles) != 0 {
+		t.Fatalf("expected error on primary 429 without multi-account failover, got titles=%v err=%v", failedTitles, err)
+	}
+	mu.Lock()
+	if len(calls) != 1 || calls[0].token != "Bearer token-1" || calls[0].model != "gemini-3.5-flash-lite" {
+		t.Fatalf("expected single attempt without switching to token-2 or heavy model, got %+v", calls)
 	}
 	mu.Unlock()
 

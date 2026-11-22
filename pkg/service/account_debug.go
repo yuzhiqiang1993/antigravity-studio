@@ -26,7 +26,7 @@ func (s *StudioService) debugAccountAPI(accountID, endpoint, targetModel string)
 			continue
 		}
 		ctx := s.operationContext()
-		fetcher := quota.NewFetcher(s.refreshAccountTokenContext, s.clientRegistry, cloudCodeUserAgentProvider())
+		fetcher := quota.NewFetcher(s.refreshAccountTokenContext, s.clientRegistry, s.resolveOfficialCloudCodeUserAgent)
 		return fetcher.DebugAccountAPI(ctx, account, endpoint, targetModel), nil
 	}
 	result.Error = "未找到指定 ID 的账号"

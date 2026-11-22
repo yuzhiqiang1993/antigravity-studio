@@ -365,6 +365,7 @@ func TestSingleAccountRelayGuardAutoDisablesAndBlocksEnable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateCloudCodeHosts(t)
 	restarted := NewStudioService(cs2, as2, nil, pool.NewAccountPool(as2, pool.WithConfigStore(cs2)), nil, paths)
 	t.Cleanup(func() { CloseStudioService(restarted) })
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
@@ -496,6 +497,7 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateCloudCodeHosts(t)
 	restarted := NewStudioService(reloadedCS, reloadedAS, nil, pool.NewAccountPool(reloadedAS, pool.WithConfigStore(reloadedCS)), nil, paths)
 	t.Cleanup(func() { CloseStudioService(restarted) })
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {

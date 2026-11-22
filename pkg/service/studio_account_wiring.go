@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+
 	"maps"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ func (svc *StudioService) wireAccountServices() {
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
 	userAgentProvider := svc.resolveOfficialCloudCodeUserAgent
 	quotaFetcher := quota.NewFetcher(svc.refreshAccountTokenContext, clientRegistry, userAgentProvider)
+	if accountStore != nil {
+		quotaFetcher.SetProjectIDResolvedCallback(accountStore.UpdateCloudCodeProjectID)
+	}
 	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
 	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
 	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
@@ -77,9 +81,21 @@ func (svc *StudioService) wireAccountServices() {
 		UpdateClaudeStatuses:    accountStore.UpdateClaudeStatuses,
 		UpdateTokensIfUnchanged: accountStore.UpdateTokensIfUnchanged,
 		RefreshAccessToken: func(ctx context.Context, refreshToken string) (string, int64, error) {
-			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
+			var matchedAcc *model.AccountInfo
+			if accountStore != nil && strings.TrimSpace(refreshToken) != "" {
+				trimmed := strings.TrimSpace(refreshToken)
+				for _, acc := range accountStore.GetAccounts() {
+					if strings.TrimSpace(acc.Tokens.RefreshToken) == trimmed {
+						cp := acc
+						matchedAcc = &cp
+						break
+					}
+				}
+			}
+			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, matchedAcc, clientRegistry)
 		},
-		ClientRegistry: clientRegistry,
+		ClientRegistry:      clientRegistry,
+		OnProjectIDResolved: accountStore.UpdateCloudCodeProjectID,
 		OnProgress: func(progress auth.ClaudeScreeningProgress) {
 			if eventBus != nil {
 				eventBus.Emit(EventClaudeScreeningProgress, progress)

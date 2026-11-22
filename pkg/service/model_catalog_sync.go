@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,8 +147,12 @@ func (s *StudioService) syncOfficialModelsLocked(ctx context.Context) error {
 	excludedModelIDs := catalog.ExcludedCustomModelIDs(&cfg)
 
 	result, err := s.catalogProbe.Fetch(ctx, catalog.FetchOptions{
-		HTTPClient:       s.clientRegistry.GetAPIClient(active),
-		Source:           source,
+		HTTPClient: s.clientRegistry.GetAPIClient(active),
+		Source:     source,
+		ProjectID:  active.CloudCodeProjectID,
+		OnProjectIDResolved: func(pid string) error {
+			return s.accountStore.UpdateCloudCodeProjectID(*active, pid)
+		},
 		AccessToken:      active.Tokens.AccessToken,
 		RefreshToken:     active.Tokens.RefreshToken,
 		ExpiryTimestamp:  active.Tokens.ExpiryTimestamp,
@@ -256,6 +262,24 @@ func (s *StudioService) handleOfficialHostBuildUpdated(version, buildCL string) 
 	s.refreshAccountsMissingVisibleCatalogModelsAsync(time.Now().Add(-2 * time.Second))
 }
 
+var catalogBackfillJitterFn = defaultCatalogBackfillJitter
+
+func defaultCatalogBackfillJitter(ctx context.Context) bool {
+	delay := time.Duration(500+rand.IntN(1001)) * time.Millisecond
+	if ctx == nil {
+		time.Sleep(delay)
+		return true
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
 func (s *StudioService) refreshAccountsMissingVisibleCatalogModelsAsync(since time.Time) {
 	if s == nil || s.quotaService == nil || s.accountStore == nil {
 		return
@@ -284,8 +308,8 @@ func (s *StudioService) refreshAccountsMissingVisibleCatalogModelsAsync(since ti
 
 	s.spawnBackground(true, false, func(ctx context.Context) {
 		var wg sync.WaitGroup
-		sem := make(chan struct{}, 3)
-		for _, id := range targetIDs {
+		sem := make(chan struct{}, 2)
+		for idx, id := range targetIDs {
 			select {
 			case <-ctx.Done():
 				wg.Wait()
@@ -293,11 +317,16 @@ func (s *StudioService) refreshAccountsMissingVisibleCatalogModelsAsync(since ti
 			case sem <- struct{}{}:
 			}
 			wg.Add(1)
-			go func(accountID string) {
+			go func(i int, accountID string) {
 				defer wg.Done()
 				defer func() { <-sem }()
+				if i > 0 && len(targetIDs) > 1 {
+					if fn := catalogBackfillJitterFn; fn != nil && !fn(ctx) {
+						return
+					}
+				}
 				_, _ = s.quotaService.RefreshAccountSince(ctx, accountID, since)
-			}(id)
+			}(idx, id)
 		}
 		wg.Wait()
 	})

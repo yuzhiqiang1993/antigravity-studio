@@ -271,7 +271,7 @@ func (s *StudioService) refreshQuotaAfterSignIn(acc *model.AccountInfo) {
 	}
 	accountID := acc.ID
 	s.spawnBackground(false, false, func(ctx context.Context) {
-		if _, err := s.quotaService.RefreshAccount(ctx, accountID); err != nil {
+		if _, err := s.quotaService.refreshAccount(ctx, accountID, false); err != nil {
 			log.Printf("[Quota] 账号 %s 登录后首次额度刷新失败: %v", accountID, err)
 		}
 	})
@@ -310,8 +310,17 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 	}
 	if res != nil {
 		if len(res.ImportedAccounts) > 0 {
-			if imported, err := s.accountStore.ImportAuthenticatedAccountsBatch(res.ImportedAccounts); err == nil && len(imported) > 0 {
-				res.ImportedAccounts = imported
+			imported, storeErrors, err := s.accountStore.ImportAuthenticatedAccountsPartial(res.ImportedAccounts)
+			if err != nil {
+				return nil, err
+			}
+			res.ImportedAccounts = imported
+			if len(storeErrors) > 0 {
+				res.Errors = append(res.Errors, storeErrors...)
+			}
+			res.SuccessCount = len(imported)
+			res.FailedCount = len(res.Errors)
+			if len(imported) > 0 {
 				s.emitAccountMutation(true)
 			}
 		}
@@ -414,16 +423,15 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 				}
 			}
 		}
-		var validBatch []model.AccountInfo
-		for _, acc := range fullAccounts {
-			if acc.Profile.Email != "" {
-				if acc.ID == "" {
-					acc.ID = auth.NewAccountID(acc.Profile.Email)
-				}
-				validBatch = append(validBatch, acc)
+		for i := range fullAccounts {
+			if fullAccounts[i].ID == "" && strings.TrimSpace(fullAccounts[i].Profile.Email) != "" {
+				fullAccounts[i].ID = auth.NewAccountID(fullAccounts[i].Profile.Email)
 			}
 		}
-		count, _ := s.accountStore.SaveAccountsBatch(validBatch)
+		count, err := s.accountStore.SaveAccountsBatch(fullAccounts)
+		if err != nil {
+			return 0, err
+		}
 		if count > 0 {
 			s.emitAccountMutation(true)
 		}
@@ -438,7 +446,7 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		return 0, fmt.Errorf("未能从输入中识别出有效的账号凭据")
 	}
 
-	count := 0
+	batch := make([]model.AccountInfo, 0, len(entries))
 	for _, entry := range entries {
 		email := strings.TrimSpace(entry.Email)
 		token := strings.TrimSpace(entry.Token)
@@ -466,11 +474,12 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 			note := entry.CustomNote
 			acc.CustomNote = &note
 		}
-		if err := s.accountStore.SaveAccount(acc); err == nil {
-			count++
-		}
+		batch = append(batch, acc)
 	}
-
+	count, err := s.accountStore.SaveAccountsBatch(batch)
+	if err != nil {
+		return 0, err
+	}
 	if count > 0 {
 		s.emitAccountMutation(true)
 	}

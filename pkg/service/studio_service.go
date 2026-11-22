@@ -181,6 +181,7 @@ func NewStudioServiceWithDependencies(
 	svc.wireProxyRouting()
 	svc.wireHostAccountProviders()
 	svc.initializeProxyCatalog()
+	network.SetDefaultCloudCodeUserAgentProvider(svc.resolveOfficialCloudCodeUserAgent)
 	svc.enforceRelayAccountCountGuard()
 	return svc
 }
@@ -198,9 +199,6 @@ func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry) 
 			HostType: model.HostType(hostKey),
 			Name:     hostKey,
 		})
-	})
-	hostManager.GetVersionChecker().SetVersionResolvedCallback(func(hostKey string, info model.HostVersionInfo) {
-		updateCloudCodeHostVersion(hostKey, info.LatestVersion)
 	})
 	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.GlobalTransport())
 	return hostManager

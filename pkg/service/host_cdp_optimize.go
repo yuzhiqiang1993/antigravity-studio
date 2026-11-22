@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,6 +86,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		Quotas:            execCtx.Quotas,
 		HTTPClient:        execCtx.HTTPClient,
 		ClientForAccount:  execCtx.ClientForAccount,
+		WriteProjectID:    execCtx.WriteProjectID,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
 		ForceLocalProxy:   execCtx.ForceLocalProxy,
@@ -116,7 +118,9 @@ func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.Acc
 		quotas   map[string]model.AccountQuotaSnapshot
 	)
 	if s.accountStore != nil {
-		accounts = append([]model.AccountInfo(nil), s.accountStore.GetAccounts()...)
+		accounts = slices.DeleteFunc(s.accountStore.GetAccounts(), func(a model.AccountInfo) bool {
+			return strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Profile.Email) == ""
+		})
 		quotas = s.accountStore.GetQuotas()
 		activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
 
@@ -189,7 +193,7 @@ func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.Acc
 				} else {
 					var latest *model.AccountInfo
 					for _, candidate := range s.accountStore.GetAccounts() {
-						if acc.ID != "" && candidate.ID == acc.ID {
+						if candidate.ID == acc.ID && strings.EqualFold(strings.TrimSpace(candidate.Profile.Email), strings.TrimSpace(acc.Profile.Email)) {
 							copyCand := candidate
 							latest = &copyCand
 							break

@@ -3,30 +3,18 @@ package service
 import (
 	"context"
 	"strings"
-	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
-
-// cloudCodeUserAgentProvider 动态读取进程级官方宿主 UA。
-// 配额刷新、模型目录与账号唤醒共用内置下限及后台远端版本更新。
-func cloudCodeUserAgentProvider() func() string {
-	return network.DefaultCloudCodeHostUserAgent
-}
-
-// updateCloudCodeHostVersion 使用远端 App 正式版本前移 UA 声明版本。
-// 冷启动、网络失败、其他宿主版本及低版本都保持内置下限或当前更高值。
-func updateCloudCodeHostVersion(hostKey, latestVersion string) bool {
-	return hostKey == "app" && network.AdvanceCloudCodeHostVersion(latestVersion)
-}
 
 func (s *StudioService) updateObservedHosts(hosts []model.HostDetailedStatus) {
 	if s == nil || len(hosts) == 0 {
 		return
 	}
-	cloned := s.hostSup.setObserved(hosts)
-	seedHostVersionsFromStatuses(cloned)
+	s.hostSup.setObserved(hosts)
+	s.syncInstalledHostVersions()
 }
 
 func (s *StudioService) mergeObservedHosts(changed []model.HostDetailedStatus) {
@@ -34,16 +22,14 @@ func (s *StudioService) mergeObservedHosts(changed []model.HostDetailedStatus) {
 		return
 	}
 	s.hostSup.mergeObserved(changed)
-	seedHostVersionsFromStatuses(changed)
+	s.syncInstalledHostVersions()
 }
 
-func seedHostVersionsFromStatuses(hosts []model.HostDetailedStatus) {
-	for _, h := range hosts {
-		if !h.IsInstalled || strings.TrimSpace(h.Version) == "" {
-			continue
-		}
-		network.AdvanceHostBuildProfile(h.Type, "", h.Version, "")
-	}
+func (s *StudioService) syncInstalledHostVersions() {
+	// 全量刷新与 watcher 增量通知可以交错；同步当前快照，而不是重放旧事件。
+	s.hostSup.observedMu.RLock()
+	defer s.hostSup.observedMu.RUnlock()
+	network.SetInstalledCloudCodeHosts(s.hostSup.observedHosts)
 }
 
 func (s *StudioService) observedHostsSnapshot() []model.HostDetailedStatus {
@@ -51,6 +37,21 @@ func (s *StudioService) observedHostsSnapshot() []model.HostDetailedStatus {
 		return nil
 	}
 	return s.hostSup.observedSnapshot()
+}
+
+func (s *StudioService) detectLocalInstalledHosts(ctx context.Context) []model.HostDetailedStatus {
+	if s == nil || shouldSkipAutoBackgroundTasks() {
+		return nil
+	}
+	var customPaths map[string]string
+	if s.configStore != nil {
+		customPaths = s.configStore.Get().CustomHostPaths
+	}
+	localHosts := host.DetectInstalledHostsLocal(ctx, customPaths)
+	if len(localHosts) > 0 {
+		s.updateObservedHosts(localHosts)
+	}
+	return localHosts
 }
 
 func (s *StudioService) effectiveOfficialCatalogHost() model.HostType {
@@ -63,31 +64,58 @@ func (s *StudioService) effectiveOfficialCatalogHost() model.HostType {
 	}
 	hosts := s.observedHostsSnapshot()
 	if len(hosts) == 0 {
-		if s.hostManager == nil {
-			if pref != model.OfficialCatalogHostAuto {
-				return pref
-			}
-			return model.HostTypeApp
-		}
-		ctx, cancel := context.WithTimeout(s.operationContext(), 3*time.Second)
-		detected, err := s.hostManager.DetectAllContext(ctx, s.gatewayPort())
-		cancel()
-		if err == nil && len(detected) > 0 {
-			s.updateObservedHosts(detected)
-			hosts = detected
+		if localHosts := s.detectLocalInstalledHosts(s.operationContext()); len(localHosts) > 0 {
+			hosts = localHosts
 		}
 	}
 	return model.ResolveEffectiveOfficialCatalogHost(pref, hosts)
 }
 
 func (s *StudioService) resolveOfficialCloudCodeUserAgent() string {
-	hostType := s.effectiveOfficialCatalogHost()
-	detectedVersion := ""
-	for _, h := range s.observedHostsSnapshot() {
-		if model.NormalizeOfficialCatalogHostType(h.Type) == hostType && h.IsInstalled {
-			detectedVersion = h.Version
-			break
+	if s == nil {
+		return ""
+	}
+	pref := model.OfficialCatalogHostAuto
+	if s.configStore != nil {
+		pref = model.NormalizeOfficialCatalogHostPreference(s.configStore.Get().OfficialCatalogHost)
+	}
+	hosts := s.observedHostsSnapshot()
+	if len(hosts) == 0 {
+		hosts = s.detectLocalInstalledHosts(s.operationContext())
+	}
+	hostType := model.ResolveEffectiveOfficialCatalogHost(pref, hosts)
+
+	installedVer := make(map[model.HostType]string, len(hosts))
+	for _, h := range hosts {
+		if !h.IsInstalled || strings.TrimSpace(h.Version) == "" {
+			continue
+		}
+		norm := model.NormalizeOfficialCatalogHostType(h.Type)
+		if norm != "" && installedVer[norm] == "" {
+			installedVer[norm] = strings.TrimSpace(h.Version)
 		}
 	}
-	return network.CloudCodeUserAgentForHost(hostType, detectedVersion)
+
+	if ver := installedVer[hostType]; ver != "" {
+		if ua := network.CloudCodeUserAgentForHost(hostType, ver); ua != "" {
+			return ua
+		}
+	}
+	priority := model.OfficialCatalogHostPriority
+	for _, cand := range priority {
+		if ver := installedVer[cand]; ver != "" {
+			if ua := network.CloudCodeUserAgentForHost(cand, ver); ua != "" {
+				return ua
+			}
+		}
+	}
+	if ua := network.CloudCodeUserAgentForHost(hostType, ""); ua != "" {
+		return ua
+	}
+	for _, cand := range priority {
+		if ua := network.CloudCodeUserAgentForHost(cand, ""); ua != "" {
+			return ua
+		}
+	}
+	return ""
 }

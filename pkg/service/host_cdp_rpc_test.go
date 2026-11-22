@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 
 func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPaths) {
 	t.Helper()
+	isolateCloudCodeHosts(t)
 	tmp := t.TempDir()
 	fakeHome := filepath.Join(tmp, "home")
 	fakeAppData := filepath.Join(fakeHome, ".gemini", "antigravity")
@@ -569,7 +571,8 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 
 func TestOptimizePromptViaService(t *testing.T) {
 	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
-	svc, _ := newTestStudioServiceForCDP(t)
+	svc, paths := newTestStudioServiceForCDP(t)
+	svc.updateObservedHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 	const selected = "gemini-3.8-flash-low"
 	const alternative = "gemini-3.5-flash-lite"
 	const prompt = "帮我查一下竞态问题并修掉"
@@ -618,6 +621,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 
 	var mu sync.Mutex
 	var sentModels []string
+	var projectLookups atomic.Int32
 	takeSentModels := func() []string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -628,6 +632,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			projectLookups.Add(1)
 			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-optimize"}`)
 			return
 		}
@@ -663,6 +668,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 	if res == nil {
 		t.Fatal("missing optimization result")
 	}
+	requireAuxiliaryProjectOnDisk(t, paths, "opt@example.com", "proj-optimize")
 	if res.Style != model.PromptOptimizeStyleConcise {
 		t.Fatalf("Style=%q want concise", res.Style)
 	}
@@ -835,6 +841,9 @@ func TestOptimizePromptViaService(t *testing.T) {
 	wantSent("", firstDefault)
 	publishDefault(selected)
 	wantSent("", selected)
+	if got := projectLookups.Load(); got != 1 {
+		t.Fatalf("repeated optimizations made %d project lookups, want 1", got)
+	}
 	_, err = svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: firstDefault}, mockUpstream.URL)
 	if sent := takeSentModels(); err == nil || len(sent) != 0 {
 		t.Fatalf("delisted explicit ID: err=%v models sent=%q", err, sent)
@@ -843,7 +852,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 验证当主账号对显式首选模型返回 429 时，优先在健康备用账号上重试同一 preferredModel 而非切走模型
+	// 验证显式首选模型成功走主号解析 SSE；当主账号返回 429 时直接报错返回，不跨号扫描备用账号也不静默替换模型。
 	if err := svc.accountStore.SaveAccount(model.AccountInfo{
 		ID:     "acc-opt-2",
 		Status: model.AccountStatusActive,
@@ -864,16 +873,16 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, requested string
-		backupFails     bool
+		primaryFails    bool
 	}{
-		{name: "retry_same_model_on_backup", requested: selected},
-		{name: "no_substitution_after_failure", backupFails: true},
+		{name: "primary_succeeds_with_selected_model_and_sse", requested: selected},
+		{name: "single_account_429_does_not_failover_or_substitute", requested: selected, primaryFails: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls []string
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
-					_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-service-failover"}`)
+					_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-service-single"}`)
 					return
 				}
 				auth := r.Header.Get("Authorization")
@@ -884,28 +893,28 @@ func TestOptimizePromptViaService(t *testing.T) {
 					t.Errorf("invalid upstream body: %v", err)
 				}
 				calls = append(calls, auth+"|"+body.Model)
-				// 其他型号会成功，不能靠 mock 一律返回错误来掩盖静默换型。
-				if body.Model == selected && (auth == "Bearer test-access-token" || tc.backupFails) {
+				// 备用账号和其他模型即使可用，也绝不能在 429 后触发跨号扫池或静默换型。
+				if tc.primaryFails && auth == "Bearer test-access-token" && body.Model == selected {
 					w.WriteHeader(http.StatusTooManyRequests)
 					_, _ = io.WriteString(w, `{"error":"RESOURCE_EXHAUSTED"}`)
 					return
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"已完成多账号故障转移优化。\"}]}}]}}\n\n")
+				_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"已完成单账号提示词优化。\"}]}}]}}\n\n")
 			}))
 			res, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
-				Text: "检查多账号切换稳定性", ModelID: tc.requested,
+				Text: "检查单账号稳定边界", ModelID: tc.requested,
 			}, upstream.URL)
 			upstream.Close()
-			if want := []string{"Bearer test-access-token|" + selected, "Bearer backup-access-token|" + selected}; !slices.Equal(calls, want) {
+			if want := []string{"Bearer test-access-token|" + selected}; !slices.Equal(calls, want) {
 				t.Fatalf("upstream calls=%v, want %v", calls, want)
 			}
-			if tc.backupFails {
+			if tc.primaryFails {
 				if err == nil {
-					t.Fatalf("both accounts rejected selected model; got success: %+v", res)
+					t.Fatalf("primary account 429 must fail directly without cross-account failover; got success: %+v", res)
 				}
-			} else if err != nil || res == nil || res.ModelID != selected || res.OptimizedText != "已完成多账号故障转移优化。" {
-				t.Fatalf("unexpected failover result=%+v err=%v", res, err)
+			} else if err != nil || res == nil || res.ModelID != selected || res.OptimizedText != "已完成单账号提示词优化。" {
+				t.Fatalf("unexpected primary result=%+v err=%v", res, err)
 			}
 		})
 	}

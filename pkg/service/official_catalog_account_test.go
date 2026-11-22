@@ -27,6 +27,7 @@ type catalogAccountTransport func(*http.Request) (*http.Response, error)
 func (f catalogAccountTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
+	isolateCloudCodeHosts(t)
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfg, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -49,7 +50,9 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	s := &StudioService{configStore: cfg, accountStore: accounts, catalogProbe: catalog.NewProbe(), clientRegistry: registry, paths: paths}
 	s.catalogProbe.SetSourceProvider(s.officialCatalogSource)
 	staleEmail := "primary@example.com"
-	s.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeApp, IsInstalled: true, IsRunning: true, ActiveEmail: &staleEmail}})
+	app := fixtureInstalledApp()
+	app.IsRunning, app.ActiveEmail = true, &staleEmail
+	s.updateObservedHosts([]model.HostDetailedStatus{app})
 	if source := s.officialCatalogSource(); source.AccountID != "" {
 		t.Fatal("explicit logout was overridden by observed host or primary account")
 	}
@@ -132,6 +135,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 }
 
 func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
+	isolateCloudCodeHosts(t, fixtureInstalledApp())
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfg, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -188,17 +192,19 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []string{raw, `{"response":` + raw + `}`} {
+	for iter, body := range []string{raw, `{"response":` + raw + `}`} {
 		s.catalogProbe.Clear()
-		calls := 0
+		loadCalls, fetchCalls := 0, 0
 		registry.GetAPIClient(account).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
-			calls++
 			if r.Header.Get("Authorization") != "Bearer a-token" {
 				t.Error("host B changed selected fetch identity")
 			}
 			response := body
 			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+				loadCalls++
 				response = `{"cloudaicompanionProject":"a-project"}`
+			} else {
+				fetchCalls++
 			}
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
 		})
@@ -239,8 +245,16 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 				t.Fatal("raw/envelope shape changed")
 			}
 		}
-		if calls != 2 {
-			t.Fatalf("warm request fetched upstream: %d calls", calls)
+		if fetchCalls != 1 {
+			t.Fatalf("warm request fetched upstream: %d fetch calls", fetchCalls)
+		}
+		if iter == 0 {
+			pid, err := accounts.GetCloudCodeProjectID(model.AccountInfo{ID: "a", Profile: model.AccountProfile{Email: "a@example.com"}})
+			if err != nil || loadCalls != 1 || pid != "a-project" {
+				t.Fatalf("first cold fetch expected loadCalls=1 & persisted project a-project, got loadCalls=%d project=%q", loadCalls, pid)
+			}
+		} else if loadCalls != 0 {
+			t.Fatalf("subsequent cold fetch must reuse persisted CloudCodeProjectID, got loadCalls=%d", loadCalls)
 		}
 	}
 	// 已配置 BYOK 也不能把同步失败伪装成完整目录成功。
@@ -303,6 +317,7 @@ func TestOfficialCatalogHostEmailAliasesAndFallback(t *testing.T) {
 }
 
 func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testing.T) {
+	isolateCloudCodeHosts(t)
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfg, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -332,7 +347,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 		eventBus:       NewEventBus(),
 	}
 	s.catalogProbe.SetSourceProvider(s.officialCatalogSource)
-	s.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeApp, IsInstalled: true, IsRunning: false}})
+	s.updateObservedHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 	if err := s.SetOfficialCatalogAccount("selected"); err != nil {
 		t.Fatal(err)
 	}

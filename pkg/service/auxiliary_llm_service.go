@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // auxiliaryExecutionContext 承载提示词优化与会话标题生成共享的账号、配额、HTTP 客户端与本地代理配置。
@@ -14,6 +15,7 @@ type auxiliaryExecutionContext struct {
 	Quotas            map[string]model.AccountQuotaSnapshot
 	HTTPClient        *http.Client
 	ClientForAccount  func(*model.AccountInfo) *http.Client
+	WriteProjectID    network.ProjectIDWriter
 	LocalProxyBaseURL string
 	ForceLocalProxy   bool
 }
@@ -26,8 +28,9 @@ func (s *StudioService) prepareAuxiliaryExecution(ctx context.Context, forceLoca
 	}
 	if forceLocalProxy {
 		execCtx.LocalProxyBaseURL = s.localProxyBaseURL()
-	} else {
+	} else if s.accountStore != nil {
 		execCtx.Account, execCtx.Accounts, execCtx.Quotas = s.prepareOptimizeAccounts(ctx)
+		execCtx.WriteProjectID = s.accountStore.UpdateCloudCodeProjectID
 	}
 
 	if s.clientRegistry != nil {

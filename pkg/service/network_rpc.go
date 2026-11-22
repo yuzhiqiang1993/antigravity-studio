@@ -25,7 +25,7 @@ func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model
 func (s *StudioService) outboundProbe() network.OutboundProbe {
 	probe := network.OutboundProbe{
 		BaseURL:   network.CloudCodeEnvBaseURL(),
-		UserAgent: cloudCodeUserAgentProvider()(),
+		UserAgent: s.resolveOfficialCloudCodeUserAgent(),
 	}
 	if s.accountStore == nil {
 		return probe

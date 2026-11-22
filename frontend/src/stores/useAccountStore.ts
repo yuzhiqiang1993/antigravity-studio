@@ -197,7 +197,9 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
   'refreshQuotas' | 'refreshAccountQuota'
 > = (set, get) => {
   let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
-  const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
+  const singleTasks = new Map<string, Promise<QuotaRefreshResult>>();
+  const batchTasks = new Map<string, Promise<QuotaRefreshResult>>();
+  const updateRefreshingIds = () => set({ refreshingAccountIds: new Set([...singleTasks.keys(), ...batchTasks.keys()]) });
 
   const failedResult = (accountId: string, error: unknown): QuotaRefreshResult => ({
     accountId,
@@ -209,14 +211,14 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
     modelCount: 0,
     isForbidden: false,
   });
-  const trackAccount = (id: string, request: () => Promise<QuotaRefreshResult | null>) => {
-    const existing = accountTasks.get(id);
+  const trackAccount = (tasks: typeof singleTasks, id: string, request: () => Promise<QuotaRefreshResult | null>) => {
+    const existing = tasks.get(id);
     if (existing) return existing;
     const failedVersionAtStart = get().quotaRefreshFailures[id];
     const markFailed = () => set((state) => ({
       quotaRefreshFailures: { ...state.quotaRefreshFailures, [id]: state.quotas[id]?.fetchedAt ?? 0 },
     }));
-    // Register before invoking IPC, so same-tick clicks and batch members share one task.
+    // Deduplicate the same intent only: a batch member cannot stand in for an explicit recheck.
     const task = Promise.resolve().then(request).then((value) => {
       const result = requireResult(id, value);
       if (!result.success) {
@@ -239,11 +241,11 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
       markFailed();
       throw error;
     }).finally(() => {
-      accountTasks.delete(id);
-      set({ refreshingAccountIds: new Set(accountTasks.keys()) });
+      tasks.delete(id);
+      updateRefreshingIds();
     });
-    accountTasks.set(id, task);
-    set({ refreshingAccountIds: new Set(accountTasks.keys()) });
+    tasks.set(id, task);
+    updateRefreshingIds();
     return task;
   };
 
@@ -251,20 +253,11 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
     refreshQuotas: () => {
       if (refreshAllTask) return refreshAllTask;
       const ids = get().accounts.map((account) => account.id);
-      const existingTasks = new Map(accountTasks);
-      const batch = existingTasks.size === 0
-        ? Promise.resolve().then(() => StudioApi.refreshQuotas())
-        : null;
-      // A batch RPC cannot exclude an account. Reuse existing singles and send all
-      // remaining IPCs without a frontend queue; the backend owns HTTP concurrency and reuse.
-      const tasks = ids.map((id) => {
-        if (existingTasks.has(id)) return existingTasks.get(id)!;
-        if (batch) return trackAccount(id, () => batch.then((results) => results[id]));
-        return trackAccount(id, () => StudioApi.refreshAccountQuota(id));
-      });
+      const batch = Promise.resolve().then(() => StudioApi.refreshQuotas());
+      const tasks = ids.map((id) => trackAccount(batchTasks, id, () => batch.then((results) => results[id])));
       refreshAllTask = Promise.allSettled(tasks).then(async (settled) => {
         // Preserve a batch transport rejection rather than reporting an empty success.
-        const results = batch ? { ...await batch } : {};
+        const results = { ...await batch };
         settled.forEach((result, index) => {
           results[ids[index]] = result.status === 'fulfilled'
             ? result.value : failedResult(ids[index], result.reason);
@@ -280,15 +273,9 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
     },
 
     refreshAccountQuota: (accountId) => {
-      const existing = accountTasks.get(accountId);
-      if (existing) return existing;
-      if (refreshAllTask) {
-        const batch = refreshAllTask;
-        return trackAccount(accountId, () => batch.then((results) => requireResult(accountId, results[accountId])));
-      }
-      return trackAccount(accountId, async () => {
+      return trackAccount(singleTasks, accountId, async () => {
         const result = requireResult(accountId, await StudioApi.refreshAccountQuota(accountId));
-        if (result.success && !refreshAllTask) {
+        if (result.success) {
           await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
         }
         return result;
