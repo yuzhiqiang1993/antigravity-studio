@@ -155,6 +155,21 @@ func (pc *PricingCatalog) EstimateCost(model string, input, output, cacheRead, c
 	return est
 }
 
+// LookupOverrideWithKeys 仅在用户显式配置的计费覆盖规则中按候选键优先级解析费率，不回退目录默认匹配。
+func (pc *PricingCatalog) LookupOverrideWithKeys(keys []string) (rate ModelPricingRate, matchedKey string, overrideKey string, ok bool) {
+	if len(keys) == 0 || pc == nil {
+		return ModelPricingRate{}, "", "", false
+	}
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	for _, candidate := range keys {
+		if r, mk, okOvKey, hit := pc.lookupOverrideLocked(candidate); hit {
+			return r, mk, okOvKey, true
+		}
+	}
+	return ModelPricingRate{}, "", "", false
+}
+
 // LookupRateWithKeys 按候选键优先级解析费率，任意命中的用户覆盖规则优先于目录默认匹配。
 func (pc *PricingCatalog) LookupRateWithKeys(keys []string) (rate ModelPricingRate, matchedKey string, overrideKey string, fromOverride bool, ok bool) {
 	if len(keys) == 0 || pc == nil {
