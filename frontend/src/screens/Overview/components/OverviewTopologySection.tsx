@@ -315,7 +315,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
             title="展开调度情报栏"
           >
             <span>{s.topologyTickerExpand || '展开调度信息'}</span>
-            <ChevronDown size={12} />
+            <ChevronDown size={12} className="rotate-180" />
           </button>
         )}
 
