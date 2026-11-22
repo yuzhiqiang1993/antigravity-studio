@@ -2,6 +2,7 @@ package service
 
 import (
 	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -23,6 +24,11 @@ type composerHUDCoordinator struct {
 	localStepCache     localStepCandidateCache
 	observedHostStates map[model.HostType]model.ClientIntegrationState
 	hostRestoredAtMs   map[model.HostType]int64
+
+	optimizeMu       sync.Mutex
+	optimizeInFlight int
+	optimizeLastAt   map[string]time.Time
+	optimizeCooldown time.Duration
 }
 
 func (h *composerHUDCoordinator) ensureChannels() {

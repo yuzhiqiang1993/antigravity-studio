@@ -49,27 +49,8 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 	lang := model.NormalizeHUDLanguage(cfg.Language)
 	isZh := !model.IsEnglishLanguage(lang)
 
-	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
-	cliHistory := filepath.Join(filepath.Dir(root.rootDir), "antigravity-cli", "history.jsonl")
-
 	currentTitle := s.sessionCurrentTitle(sessionID, root)
-	contextText := session.ExtractTitleContext(session.TitleContextOptions{
-		TranscriptPath:     resolveTranscriptPath(brainDir),
-		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", "transcript_full.jsonl"),
-		TaskPath:           filepath.Join(brainDir, "task.md"),
-		PlanPath:           filepath.Join(brainDir, "implementation_plan.md"),
-		WalkthroughPath:    filepath.Join(brainDir, "walkthrough.md"),
-		CLIHistoryPath:     cliHistory,
-		SessionID:          sessionID,
-		WorkspaceName:      s.sessionWorkspaceName(sessionID, root),
-		CurrentTitle:       currentTitle,
-		IsZh:               isZh,
-	})
-
-	// 转录不可用时退回旧口径：steps 里的 user_prompt / 汇总库预览
-	if strings.TrimSpace(contextText) == "" {
-		contextText = s.fallbackSessionPrompt(sessionID)
-	}
+	contextText := s.extractSessionTitleInputContext(sessionID, currentTitle, root, isZh)
 	if strings.TrimSpace(contextText) == "" {
 		return nil, fmt.Errorf("%s", hudLocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
 	}
@@ -89,6 +70,7 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 	attempts := 0
 	onAttempt := func(attempt session.AuxiliaryTextAttempt) {
 		attempts++
+		s.reportAuxiliaryUpstreamFeedback(attempt)
 		if !shouldRecordAuxiliaryAttempt(attempt) {
 			return
 		}
@@ -101,7 +83,7 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 		s.recordSessionTitleAttempt(sessionID, clientSource, operationID, attempt, generatedTitle)
 	}
 
-	execCtx := s.prepareAuxiliaryExecution(opCtx, opt.GroupName == "BYOK")
+	execCtx := s.prepareAuxiliaryExecution(opCtx, selected, opt.GroupName == "BYOK")
 
 	titleReq := session.TitleRequest{
 		Conversation:   contextText,
@@ -153,6 +135,27 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
 	root, _, err := s.sessionMutationTarget(sessionID)
 	return root, err == nil
+}
+
+func (s *StudioService) extractSessionTitleInputContext(sessionID, currentTitle string, root sessionRoot, isZh bool) string {
+	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
+	cliHistory := filepath.Join(filepath.Dir(root.rootDir), "antigravity-cli", "history.jsonl")
+	contextText := session.ExtractTitleContext(session.TitleContextOptions{
+		TranscriptPath:     resolveTranscriptPath(brainDir),
+		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", "transcript_full.jsonl"),
+		TaskPath:           filepath.Join(brainDir, "task.md"),
+		PlanPath:           filepath.Join(brainDir, "implementation_plan.md"),
+		WalkthroughPath:    filepath.Join(brainDir, "walkthrough.md"),
+		CLIHistoryPath:     cliHistory,
+		SessionID:          sessionID,
+		WorkspaceName:      s.sessionWorkspaceName(sessionID, root),
+		CurrentTitle:       currentTitle,
+		IsZh:               isZh,
+	})
+	if strings.TrimSpace(contextText) == "" {
+		contextText = s.fallbackSessionPrompt(sessionID)
+	}
+	return contextText
 }
 
 // sessionCurrentTitle 读取会话当前标题（结合宿主实时注解/索引与自定义标题更新时间裁决）。
