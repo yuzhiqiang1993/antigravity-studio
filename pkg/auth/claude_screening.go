@@ -23,7 +23,6 @@ import (
 const (
 	claudeRateLimitRetries = 3
 	claudeProjectResolveTo = 3 * time.Second
-	claudeMaxOutputTokens  = 16
 )
 
 // ClaudeModelOption 一个可参与筛查的 Claude 族模型候选。
@@ -70,6 +69,8 @@ var errScreeningTokenCommit = errors.New("筛查凭据未保存，未执行探�
 
 var errClaudeModelDenied = errors.New("403 Forbidden: 无 Claude 访问权限")
 
+var errClaudeAccountSuspended = errors.New("403 Forbidden: 账号因违反服务条款或服务停用已被封禁")
+
 // RateLimitedError 表示本轮模型调用限流，不代表账号缺少 Claude 资格。
 type RateLimitedError struct{ Msg string }
 
@@ -91,6 +92,8 @@ type ClaudeScreeningDeps struct {
 	ClientRegistry *network.Registry
 	// OnProjectIDResolved 真实 cloudaicompanionProject 解析回调（可选）。
 	OnProjectIDResolved network.ProjectIDWriter
+	// MarkAccountSuspended 当探测确认账号已被 Google 停用/封禁时同步更新账号状态（可选）。
+	MarkAccountSuspended func(accountID, reason string) error
 	// OnProgress 筛查进度与状态变动回调通知。
 	OnProgress func(progress ClaudeScreeningProgress)
 }
@@ -153,7 +156,7 @@ func (s *ClaudeScreeningService) PrepareScreening(accounts []model.AccountInfo, 
 		existing, has := s.progress.States[acc.ID]
 		isSelected := has && existing.IsSelected
 		if !has {
-			isSelected = strings.TrimSpace(acc.Tokens.RefreshToken) != ""
+			isSelected = strings.TrimSpace(acc.Tokens.RefreshToken) != "" && !acc.IsSuspended()
 		}
 		if isSelected {
 			selectedCount++
@@ -316,18 +319,21 @@ func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.Accoun
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 
-	for _, acc := range targets {
+	for i, acc := range targets {
 		wg.Add(1)
-		go func(acc model.AccountInfo) {
+		go func(idx int, acc model.AccountInfo) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
+			if idx > 0 && len(targets) > 1 && !waitAuthPacing(ctx, claudeAccountJitterFn) {
+				return
+			}
 			if ctx.Err() != nil {
 				return
 			}
 			s.screenOne(ctx, acc, models, rounds, totalSteps)
-		}(acc)
+		}(i, acc)
 	}
 	wg.Wait()
 }
@@ -372,6 +378,9 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 
 	if isClaudeQualification(assigned) && s.deps.UpdateClaudeStatus != nil {
 		_ = s.deps.UpdateClaudeStatus(acc.ID, assigned)
+	}
+	if errors.Is(err, errClaudeAccountSuspended) && s.deps.MarkAccountSuspended != nil {
+		_ = s.deps.MarkAccountSuspended(acc.ID, err.Error())
 	}
 	if err != nil {
 		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {

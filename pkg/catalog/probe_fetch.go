@@ -30,9 +30,13 @@ type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-// userAgent is resolved per request, including retries and debug HTTP doers.
+// userAgent is resolved per request via strict host profile lookup.
 func (p *Probe) userAgent() string {
-	return network.ResolveCloudCodeUserAgent(p.userAgentProvider)
+	ua, err := network.ResolveCloudCodeUserAgentStrict(p.userAgentProvider)
+	if err != nil {
+		return ""
+	}
+	return ua
 }
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。

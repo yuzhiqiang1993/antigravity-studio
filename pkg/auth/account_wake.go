@@ -77,6 +77,10 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 	if len(uniqueCandidates) == 0 {
 		return nil, fmt.Errorf("未指定有效候选模型")
 	}
+	const maxWakeModelCandidates = 2
+	if len(uniqueCandidates) > maxWakeModelCandidates {
+		uniqueCandidates = uniqueCandidates[:maxWakeModelCandidates]
+	}
 
 	client := &http.Client{Timeout: 18 * time.Second}
 	if registry != nil {
@@ -102,21 +106,7 @@ func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Reque
 	if err != nil {
 		return nil, err
 	}
-	innerReq := map[string]any{
-		"contents": []any{
-			map[string]any{
-				"role": "user",
-				"parts": []any{
-					map[string]any{"text": p.prompt},
-				},
-			},
-		},
-		"generationConfig": map[string]any{
-			"candidateCount":  1,
-			"maxOutputTokens": 32,
-		},
-	}
-	bodyBytes, err := network.BuildOfficialGenerateEnvelope(p.projectID, cand, innerReq, ua)
+	bodyBytes, err := network.BuildOfficialProbePayload(p.projectID, cand, p.prompt, ua)
 	if err != nil {
 		return nil, err
 	}
@@ -136,28 +126,41 @@ func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Reque
 	return req, nil
 }
 
+type wakeAttemptFailure struct {
+	modelID     string
+	errMsg      string
+	isRateLimit bool
+}
+
+func recordWakeFailure(current **wakeAttemptFailure, modelID, errMsg string, rateLimited bool) {
+	// 若前序候选已命中 429 限流而回退候选非 429（如无权限 403 / 404），
+	// 保留 429 尝试的模型、报错和限流标记，确保 ExecutedModelID、ErrorMessage 与 IsRateLimited 始终同源。
+	if *current != nil && (*current).isRateLimit && !rateLimited {
+		return
+	}
+	*current = &wakeAttemptFailure{modelID: modelID, errMsg: errMsg, isRateLimit: rateLimited}
+}
+
+func buildFailedWakeResult(account *model.AccountInfo, primaryModel string, startTime time.Time, fallbackModel string, chosen *wakeAttemptFailure) *AccountWakeResult {
+	execModel, lastErr, isRateLimit := fallbackModel, "", false
+	if chosen != nil {
+		execModel, lastErr, isRateLimit = chosen.modelID, chosen.errMsg, chosen.isRateLimit
+	}
+	return &AccountWakeResult{
+		AccountID:       account.ID,
+		Email:           account.Profile.Email,
+		ModelID:         primaryModel,
+		Success:         false,
+		LatencyMs:       time.Since(startTime).Milliseconds(),
+		ErrorMessage:    lastErr,
+		IsRateLimited:   isRateLimit,
+		ExecutedModelID: execModel,
+	}
+}
+
 func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account *model.AccountInfo, uniqueCandidates []string) (*AccountWakeResult, error) {
-	type wakeAttemptFailure struct {
-		modelID     string
-		errMsg      string
-		isRateLimit bool
-	}
 	var chosenFailure *wakeAttemptFailure
-	recordFailure := func(modelID, errMsg string, rateLimited bool) {
-		// 若前序候选已命中 429 限流而回退候选非 429（如无权限 403 / 404），
-		// 保留 429 尝试的模型、报错和限流标记，确保 ExecutedModelID、ErrorMessage 与 IsRateLimited 始终同源。
-		if chosenFailure != nil && chosenFailure.isRateLimit && !rateLimited {
-			return
-		}
-		chosenFailure = &wakeAttemptFailure{
-			modelID:     modelID,
-			errMsg:      errMsg,
-			isRateLimit: rateLimited,
-		}
-	}
-
 	startTime := time.Now()
-
 	cancelled := func(cand string, rateLimited bool, err error) (*AccountWakeResult, error) {
 		return &AccountWakeResult{
 			AccountID:       account.ID,
@@ -169,13 +172,19 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 			ExecutedModelID: cand,
 		}, err
 	}
-	for _, cand := range uniqueCandidates {
+	resolveCancelModel := func(cand string) string {
+		if chosenFailure != nil && chosenFailure.modelID != "" {
+			return chosenFailure.modelID
+		}
+		return cand
+	}
+
+	for i, cand := range uniqueCandidates {
+		if i > 0 && !waitAuthPacing(ctx, wakeCandidateRetryDelayFn) {
+			return cancelled(resolveCancelModel(cand), false, ctx.Err())
+		}
 		if err := ctx.Err(); err != nil {
-			execModel := cand
-			if chosenFailure != nil && chosenFailure.modelID != "" {
-				execModel = chosenFailure.modelID
-			}
-			return cancelled(execModel, false, err)
+			return cancelled(resolveCancelModel(cand), false, err)
 		}
 		if obs, ok := ctx.Value(wakeCandidateObserverKey{}).(func(string)); ok && obs != nil {
 			obs(cand)
@@ -186,7 +195,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 			if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) || errors.Is(err, network.ErrMissingCloudCodeProjectID) {
 				return cancelled(cand, false, err)
 			}
-			recordFailure(cand, err.Error(), false)
+			recordWakeFailure(&chosenFailure, cand, err.Error(), false)
 			continue
 		}
 
@@ -195,7 +204,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return cancelled(cand, false, ctxErr)
 			}
-			recordFailure(cand, err.Error(), false)
+			recordWakeFailure(&chosenFailure, cand, err.Error(), false)
 			continue
 		}
 
@@ -207,11 +216,9 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return cancelled(cand, rateLimited, ctxErr)
 			}
-			recordFailure(cand, fmt.Sprintf("HTTP %d: 读取唤醒响应失败: %v", resp.StatusCode, readErr), rateLimited)
+			recordWakeFailure(&chosenFailure, cand, fmt.Sprintf("HTTP %d: 读取唤醒响应失败: %v", resp.StatusCode, readErr), rateLimited)
 			continue
 		}
-
-		latency := time.Since(startTime).Milliseconds()
 
 		if resp.StatusCode == http.StatusOK {
 			text := extractStreamResponseText(string(respBody))
@@ -223,38 +230,24 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 				Email:           account.Profile.Email,
 				ModelID:         uniqueCandidates[0],
 				Success:         true,
-				LatencyMs:       latency,
+				LatencyMs:       time.Since(startTime).Milliseconds(),
 				ResponseText:    text,
 				ExecutedModelID: cand,
 			}, nil
 		}
 
 		if rateLimited {
-			recordFailure(cand, fmt.Sprintf("429 Too Many Requests (模型 %s 限流)", cand), true)
+			recordWakeFailure(&chosenFailure, cand, fmt.Sprintf("429 Too Many Requests (模型 %s 限流)", cand), true)
 		} else {
-			recordFailure(cand, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody))), false)
+			bodyStr := strings.TrimSpace(string(respBody))
+			recordWakeFailure(&chosenFailure, cand, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, bodyStr), false)
+			if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest) && model.IsAccountSuspendedMessage(bodyStr) {
+				break
+			}
 		}
 	}
 
-	execModel := uniqueCandidates[len(uniqueCandidates)-1]
-	var lastErr string
-	isRateLimit := false
-	if chosenFailure != nil {
-		execModel = chosenFailure.modelID
-		lastErr = chosenFailure.errMsg
-		isRateLimit = chosenFailure.isRateLimit
-	}
-
-	return &AccountWakeResult{
-		AccountID:       account.ID,
-		Email:           account.Profile.Email,
-		ModelID:         uniqueCandidates[0],
-		Success:         false,
-		LatencyMs:       time.Since(startTime).Milliseconds(),
-		ErrorMessage:    lastErr,
-		IsRateLimited:   isRateLimit,
-		ExecutedModelID: execModel,
-	}, nil
+	return buildFailedWakeResult(account, uniqueCandidates[0], startTime, uniqueCandidates[len(uniqueCandidates)-1], chosenFailure), nil
 }
 
 // readWakeStream 按 SSE 事件边界增量读取响应（默认 Background Context）。

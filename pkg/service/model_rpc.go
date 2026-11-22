@@ -307,7 +307,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 
 	// 3. 作为官方模型测试
 	accounts := s.accountStore.GetAccounts()
-	activeAcc, missingAccount := resolveOfficialTestAccount(accounts, req.AccountID)
+	activeAcc, missingAccount := s.resolveOfficialTestAccount(accounts, req.AccountID, cfg.AccountPoolRelayConfig.ExcludedAccountIDs)
 	if missingAccount {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
@@ -321,14 +321,20 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 			BindingID:  modelID,
 			Status:     "error",
 			StatusCode: 401,
-			Error:      "未配置或激活任何 Google 账号，无法测试官方模型",
+			Error:      "未配置或激活任何可用 Google 账号，无法测试官方模型",
 		}, nil
 	}
 
 	probeAcc := *activeAcc
 	if store.IsOAuthTokenExpiringSoon(probeAcc.Tokens, 60) && strings.TrimSpace(probeAcc.Tokens.RefreshToken) != "" {
 		if refreshed, err := s.refreshAccountTokenContext(ctx, probeAcc.Tokens.RefreshToken); err == nil && refreshed != "" {
-			probeAcc.Tokens.AccessToken = refreshed
+			nextTokens := probeAcc.Tokens
+			nextTokens.AccessToken = refreshed
+			nextTokens.ExpiryTimestamp = time.Now().Add(55 * time.Minute).Unix()
+			if s.accountStore != nil {
+				_, _ = s.accountStore.UpdateTokensIfUnchanged(probeAcc.ID, probeAcc.Tokens, nextTokens)
+			}
+			probeAcc.Tokens = nextTokens
 		}
 	}
 
@@ -336,11 +342,15 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	if s.clientRegistry != nil {
 		client = s.clientRegistry.GetAPIClient(&probeAcc)
 	}
-	res := network.TestOfficialModel(ctx, &probeAcc, modelID, client)
+	var writeProject network.ProjectIDWriter
+	if s.accountStore != nil {
+		writeProject = s.accountStore.UpdateCloudCodeProjectID
+	}
+	res := network.TestOfficialModelWithProjectWriter(ctx, &probeAcc, modelID, client, writeProject)
 	return res, nil
 }
 
-func resolveOfficialTestAccount(accounts []model.AccountInfo, requestedID string) (*model.AccountInfo, bool) {
+func (s *StudioService) resolveOfficialTestAccount(accounts []model.AccountInfo, requestedID string, excludedIDs []string) (*model.AccountInfo, bool) {
 	if requestedID != "" {
 		for i := range accounts {
 			if accounts[i].ID == requestedID {
@@ -349,12 +359,35 @@ func resolveOfficialTestAccount(accounts []model.AccountInfo, requestedID string
 		}
 		return nil, true
 	}
+	excluded := make(map[string]bool, len(excludedIDs))
+	for _, id := range excludedIDs {
+		excluded[id] = true
+	}
+	isHealthy := func(acc model.AccountInfo, allowExcluded bool) bool {
+		if acc.IsSuspended() || acc.Status == model.AccountStatusExpired {
+			return false
+		}
+		if !allowExcluded && excluded[acc.ID] {
+			return false
+		}
+		if s.accountStore != nil {
+			if snap, ok := s.accountStore.GetQuotaSnapshot(acc.ID); ok && snap.IsForbidden {
+				return false
+			}
+		}
+		return true
+	}
 	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].IsActive {
+		if (accounts[i].Status == model.AccountStatusActive || accounts[i].IsActive) && isHealthy(accounts[i], false) {
 			return &accounts[i], false
 		}
 	}
-	if len(accounts) > 0 {
+	for i := range accounts {
+		if isHealthy(accounts[i], true) {
+			return &accounts[i], false
+		}
+	}
+	if len(accounts) > 0 && !accounts[0].IsSuspended() {
 		return &accounts[0], false
 	}
 	return nil, false

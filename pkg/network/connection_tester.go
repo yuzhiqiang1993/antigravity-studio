@@ -258,6 +258,16 @@ func providerProbePayload(provider model.Provider, baseURL, modelID string) (str
 
 // TestOfficialModel 真实探测官方模型连通性与延迟。
 func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID string, client *http.Client) *model.ModelTestResult {
+	return TestOfficialModelWithProjectWriter(ctx, account, modelID, client, nil)
+}
+
+func TestOfficialModelWithProjectWriter(
+	ctx context.Context,
+	account *model.AccountInfo,
+	modelID string,
+	client *http.Client,
+	writeProject ProjectIDWriter,
+) *model.ModelTestResult {
 	start := time.Now()
 	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
 		return &model.ModelTestResult{
@@ -285,56 +295,20 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 	}
 
 	if client == nil {
-		var closeIdle func()
-		client, closeIdle = newAutoProxyClient(10 * time.Second)
-		defer closeIdle()
+		reg := NewRegistry()
+		client = reg.GetAPIClient(account)
+		defer reg.Close()
 	}
 
-	loadURL := baseURL + "/v1internal:loadCodeAssist"
-	loadPayload := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loadURL, strings.NewReader(loadPayload))
-	if err != nil {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  0,
-			StatusCode: 0,
-			Error:      err.Error(),
-		}
-	}
-	req.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := client.Do(req)
-	latency := time.Since(start).Milliseconds()
-	if err != nil {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  latency,
-			StatusCode: 0,
-			Error:      "官方网络探测失败: " + err.Error(),
-		}
-	}
-	loadBody, readErr := DrainStreamResponse(ctx, resp.Body, maxLoadCodeAssistResponseBytes)
-	resp.Body.Close()
-	if readErr != nil {
-		return &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: time.Since(start).Milliseconds(), StatusCode: resp.StatusCode, Error: "读取官方接口响应失败: " + readErr.Error()}
+	loadBody, statusCode, errResult := probeLoadCodeAssist(ctx, client, baseURL, account.Tokens.AccessToken, userAgent, modelID, start)
+	if errResult != nil {
+		return errResult
 	}
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		errSnippet := strings.TrimSpace(string(loadBody))
-		if len(errSnippet) > 1024 {
-			errSnippet = errSnippet[:1024]
-		}
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  latency,
-			StatusCode: resp.StatusCode,
-			Error:      fmt.Sprintf("官方接口返回 HTTP %d: %s", resp.StatusCode, errSnippet),
-		}
+	projectID := ParseCloudCodeProjectID(loadBody)
+	if projectID != "" && projectID != strings.TrimSpace(account.CloudCodeProjectID) && writeProject != nil {
+		_ = writeProject(*account, projectID)
+		account.CloudCodeProjectID = projectID
 	}
 
 	targetModel := model.NormalizeModelID(modelID)
@@ -342,13 +316,12 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		return &model.ModelTestResult{
 			BindingID:  modelID,
 			Status:     "success",
-			LatencyMs:  latency,
-			StatusCode: resp.StatusCode,
+			LatencyMs:  time.Since(start).Milliseconds(),
+			StatusCode: statusCode,
 			Message:    "官方服务连通正常",
 		}
 	}
 
-	projectID := ParseCloudCodeProjectID(loadBody)
 	if projectID == "" {
 		projectID = strings.TrimSpace(account.CloudCodeProjectID)
 	}
@@ -356,8 +329,8 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		return &model.ModelTestResult{
 			BindingID:  modelID,
 			Status:     "error",
-			LatencyMs:  latency,
-			StatusCode: resp.StatusCode,
+			LatencyMs:  time.Since(start).Milliseconds(),
+			StatusCode: statusCode,
 			Error:      ErrMissingCloudCodeProjectID.Error(),
 		}
 	}
@@ -365,21 +338,43 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 	return probeOfficialGeneration(ctx, client, account, baseURL, userAgent, modelID, targetModel, projectID, start)
 }
 
+func probeLoadCodeAssist(ctx context.Context, client *http.Client, baseURL, accessToken, userAgent, modelID string, start time.Time) ([]byte, int, *model.ModelTestResult) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:loadCodeAssist", strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`))
+	if err != nil {
+		return nil, 0, &model.ModelTestResult{BindingID: modelID, Status: "error", Error: err.Error()}
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := client.Do(req)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return nil, 0, &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: latency, Error: "官方网络探测失败: " + err.Error()}
+	}
+	loadBody, readErr := DrainStreamResponse(ctx, resp.Body, maxLoadCodeAssistResponseBytes)
+	resp.Body.Close()
+	if readErr != nil {
+		return nil, resp.StatusCode, &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: time.Since(start).Milliseconds(), StatusCode: resp.StatusCode, Error: "读取官方接口响应失败: " + readErr.Error()}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		errSnippet := strings.TrimSpace(string(loadBody))
+		if len(errSnippet) > 1024 {
+			errSnippet = errSnippet[:1024]
+		}
+		return nil, resp.StatusCode, &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  latency,
+			StatusCode: resp.StatusCode,
+			Error:      fmt.Sprintf("官方接口返回 HTTP %d: %s", resp.StatusCode, errSnippet),
+		}
+	}
+	return loadBody, resp.StatusCode, nil
+}
+
 func probeOfficialGeneration(ctx context.Context, client *http.Client, account *model.AccountInfo, baseURL, userAgent, modelID, targetModel, projectID string, start time.Time) *model.ModelTestResult {
-	probePayload, err := BuildOfficialGenerateEnvelope(projectID, targetModel, map[string]any{
-		"contents": []map[string]any{
-			{
-				"role": "user",
-				"parts": []map[string]any{
-					{"text": "hi"},
-				},
-			},
-		},
-		"generationConfig": map[string]any{
-			"candidateCount":  1,
-			"maxOutputTokens": 16,
-		},
-	}, userAgent)
+	probePayload, err := BuildOfficialProbePayload(projectID, targetModel, "hi", userAgent)
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,

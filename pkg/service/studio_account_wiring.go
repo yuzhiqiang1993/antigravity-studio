@@ -96,6 +96,15 @@ func (svc *StudioService) wireAccountServices() {
 		},
 		ClientRegistry:      clientRegistry,
 		OnProjectIDResolved: accountStore.UpdateCloudCodeProjectID,
+		MarkAccountSuspended: func(accountID, reason string) error {
+			if err := accountStore.MarkAccountStatus(accountID, model.AccountStatusError, &reason); err != nil {
+				return err
+			}
+			if eventBus != nil {
+				eventBus.EmitAccountListChanged(accountStore.GetAccounts())
+			}
+			return nil
+		},
 		OnProgress: func(progress auth.ClaudeScreeningProgress) {
 			if eventBus != nil {
 				eventBus.Emit(EventClaudeScreeningProgress, progress)
