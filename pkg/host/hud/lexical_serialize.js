@@ -299,14 +299,22 @@
 
   function normalizeReturnedChipTokens(optimizedText, chips) {
     var out = String(optimizedText || "")
-      .replace(/`(\[\[CHIP_\d+(?::[^\]`\r\n]*)?\]\])`/g, "$1")
+      .replace(/`(\[\[\s*CHIP_\d+(?:\s*[:：][^\]`\r\n]*)?\s*\]\])`/g, "$1")
       .trim();
     if (!chips || chips.length === 0) {
       return out;
     }
     for (var i = 0; i < chips.length; i++) {
-      var re = new RegExp("\\[\\[CHIP_" + i + "(?::[^\\]\\r\\n]*)?\\]\\]");
-      if (!re.test(out)) {
+      var looseRe = new RegExp("`?\\[\\[\\s*CHIP_" + i + "(?:\\s*[:：][^\\]`\\r\\n]*)?\\s*\\]\\]`?", "g");
+      var foundCount = 0;
+      out = out.replace(looseRe, function () {
+        foundCount += 1;
+        return foundCount === 1 ? chips[i].token : "";
+      });
+      if (foundCount > 1) {
+        out = out.replace(/([^\s\n])[ \t]{2,}/g, "$1 ").trim();
+      }
+      if (foundCount === 0) {
         // 若模型意外删掉了原占位符（单 chip 场景下尤为常见），清理末尾可能出现的纯文本残留并补回占位符
         if (chips[i].label) {
           var escaped = chips[i].label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

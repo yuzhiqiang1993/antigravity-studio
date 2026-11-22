@@ -787,6 +787,7 @@
       optDone: "提示词已增强",
       optFailed: "提示词增强失败",
       optTimeout: "提示词优化超时（60 秒），请检查 Studio 连接或稍后重试",
+      optInputTooLong: "提示词过长（上限 16000 字符 / 32KB），请精简后重试",
       errHudUnmounted: "HUD 已卸载",
       errBridgeNotReady: "Studio Bridge 未就绪",
       errBridgeTimeout: "请求 Studio 后端超时",
@@ -937,6 +938,7 @@
       optDone: "Prompt polished",
       optFailed: "Prompt polish failed",
       optTimeout: "Prompt polish timed out (60s); check Studio connection and retry",
+      optInputTooLong: "Prompt is too long (limit: 16,000 chars / 32KB); shorten it and retry",
       errHudUnmounted: "HUD unmounted",
       errBridgeNotReady: "Studio Bridge not ready",
       errBridgeTimeout: "Studio backend request timed out",
@@ -4247,14 +4249,22 @@
 
   function normalizeReturnedChipTokens(optimizedText, chips) {
     var out = String(optimizedText || "")
-      .replace(/`(\[\[CHIP_\d+(?::[^\]`\r\n]*)?\]\])`/g, "$1")
+      .replace(/`(\[\[\s*CHIP_\d+(?:\s*[:：][^\]`\r\n]*)?\s*\]\])`/g, "$1")
       .trim();
     if (!chips || chips.length === 0) {
       return out;
     }
     for (var i = 0; i < chips.length; i++) {
-      var re = new RegExp("\\[\\[CHIP_" + i + "(?::[^\\]\\r\\n]*)?\\]\\]");
-      if (!re.test(out)) {
+      var looseRe = new RegExp("`?\\[\\[\\s*CHIP_" + i + "(?:\\s*[:：][^\\]`\\r\\n]*)?\\s*\\]\\]`?", "g");
+      var foundCount = 0;
+      out = out.replace(looseRe, function () {
+        foundCount += 1;
+        return foundCount === 1 ? chips[i].token : "";
+      });
+      if (foundCount > 1) {
+        out = out.replace(/([^\s\n])[ \t]{2,}/g, "$1 ").trim();
+      }
+      if (foundCount === 0) {
         // 若模型意外删掉了原占位符（单 chip 场景下尤为常见），清理末尾可能出现的纯文本残留并补回占位符
         if (chips[i].label) {
           var escaped = chips[i].label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -5471,6 +5481,45 @@
     return finishSuccess(Boolean(writeResult));
   }
 
+  var OPT_MAX_CHARS = 16000;
+  var OPT_MAX_BYTES = 32768;
+
+  function utf8ByteLength(text) {
+    var str = String(text || "");
+    if (typeof TextEncoder === "function") {
+      try {
+        return new TextEncoder().encode(str).length;
+      } catch (_) {
+        // 忽略沙箱环境 TextEncoder 异常，回退按 UTF-8 码点估算
+      }
+    }
+    var bytes = 0;
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code < 0x80) {
+        bytes += 1;
+      } else if (code < 0x800) {
+        bytes += 2;
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    }
+    return bytes;
+  }
+
+  function isTrivialPromptInput(rawText) {
+    var stripped = String(rawText || "")
+      .replace(/\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]/g, " ")
+      .trim();
+    if (!stripped) {
+      return true;
+    }
+    return /^\/[A-Za-z0-9_.:-]+$/.test(stripped);
+  }
+
   function handleOptimizeClick() {
     if (state.unmounted) {
       return;
@@ -5489,6 +5538,14 @@
     if (!rawText) {
       syncOptimizeButtonVisibility(state.observedFooter);
       showToast(tHud("optEmptyInput"), 2200);
+      return;
+    }
+    if (isTrivialPromptInput(rawText)) {
+      showToast(tHud("optAlreadyClear"), 1800);
+      return;
+    }
+    if (rawText.length > OPT_MAX_CHARS || utf8ByteLength(rawText) > OPT_MAX_BYTES) {
+      showToast(tHud("optInputTooLong"), 2800);
       return;
     }
 
