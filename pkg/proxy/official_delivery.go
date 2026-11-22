@@ -16,19 +16,22 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	msg := "上游服务不可达"
 	statusCode := http.StatusBadGateway
 	errorSource := "UPSTREAM_TRANSPORT"
-	if p.r.Context().Err() != nil {
-		msg = "客户端取消了请求"
-		statusCode = 499
-		errorSource = "REQUEST_CANCELLED"
-	} else if p.lastErr != nil {
+	if p.lastErr != nil {
 		msg += ": " + p.lastErr.Error()
 	}
-	p.attribution.StatusCode = statusCode
 	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
-	http.Error(p.w, msg, statusCode)
-	if p.lastErr == nil && p.r.Context().Err() == nil {
+	if p.lastErr == nil {
 		errorSource = "STUDIO_PROXY"
 	}
+	p.abortBeforeDelivery(statusCode, msg, errorSource)
+}
+
+func (p *officialPipeline) abortBeforeDelivery(statusCode int, msg, errorSource string) {
+	if p.r.Context().Err() != nil {
+		statusCode, msg, errorSource = 499, "客户端取消了请求", "REQUEST_CANCELLED"
+	}
+	p.attribution.StatusCode = statusCode
+	http.Error(p.w, msg, statusCode)
 	p.recordFailure(statusCode, msg, errorSource)
 	if p.isAiChat {
 		p.server.activityRecorder().EmitTopologyEnd(p.reqID, p.modelID, time.Since(p.start).Milliseconds())
@@ -117,6 +120,9 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 	duration := time.Since(p.start).Milliseconds()
 	terminalFailureKind := p.lastInspection.FailureKind
 	if p.r.Context().Err() != nil || statusCode == 499 {
+		// 下游可能已经收到响应头；仅修正日志、在途状态和结算，不重写 HTTP 响应。
+		statusCode, p.attribution.StatusCode = 499, 499
+		p.terminalPhase = model.PhaseCancelled
 		terminalFailureKind = "client_cancelled"
 	} else if p.responseErr != nil {
 		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
@@ -194,6 +200,9 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 }
 
 func (p *officialPipeline) deliveryError(statusCode int, errorCapture *officialErrorCapture) (string, string) {
+	if p.r.Context().Err() != nil {
+		return "客户端取消了请求", "REQUEST_CANCELLED"
+	}
 	errMsg, errSrc := "", ""
 	if statusCode >= 400 {
 		errMsg = fmt.Sprintf("上游返回状态码 %d", statusCode)

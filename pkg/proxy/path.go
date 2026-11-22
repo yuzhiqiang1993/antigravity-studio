@@ -244,10 +244,16 @@ func IsOfficialPassthroughPath(path string) bool {
 
 // IsAiChatOrCompletionPath 判定是否为 AI 生成或代码补全请求。
 func IsAiChatOrCompletionPath(path string, hasExplicitModel bool) bool {
+	lower := strings.ToLower(strings.TrimRight(path, "/"))
+	method := lower[strings.LastIndexAny(lower, "/:")+1:]
+	switch method {
+	case "loadcodeassist", "onboarduser", "retrieveuserquota", "retrieveuserquotasummary", "getuserstatus", "counttokens",
+		"fetchavailablemodels", "getavailablemodels", "listavailablemodels":
+		return false
+	}
 	if hasExplicitModel {
 		return true
 	}
-	lower := strings.ToLower(path)
 	return strings.Contains(lower, "generatecontent") ||
 		strings.Contains(lower, "streamgeneratecontent") ||
 		strings.Contains(lower, "completecode") ||

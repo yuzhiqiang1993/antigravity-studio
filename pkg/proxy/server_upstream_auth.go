@@ -8,7 +8,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -78,6 +77,31 @@ func (s *Server) resolveActiveHostIDs() []string {
 		}
 	}
 	return ids
+}
+
+// controlPlaneAccount 不把请求头、歧义 UA 或会话缓存中的展示来源当作借用本地凭据的授权。
+func (s *Server) controlPlaneAccount(r *http.Request, token string) *model.AccountInfo {
+	if token != "" {
+		return s.findHostAccount(token)
+	}
+	source := s.credentialHostSource(r)
+	if source == "" {
+		return nil
+	}
+	return s.findHostAccount("", source)
+}
+
+func (s *Server) credentialHostSource(r *http.Request) string {
+	resolver := getClientSourceResolver()
+	port := extractRemotePort(r.RemoteAddr)
+	if resolver == nil || port <= 0 {
+		return ""
+	}
+	source := resolver.ResolvePortClient(port, s.GetActualPort())
+	if model.NormalizeOfficialCatalogHostType(source) == "" {
+		return ""
+	}
+	return source
 }
 
 // findHostAccount 非空 Token 只精确匹配；仅无 Token 时按来源取真实宿主，不猜测凭据身份。
@@ -272,8 +296,7 @@ func (s *Server) resolveUpstreamBearerToken(
 		return s.ensureAccountAccessToken(ctx, finalAccount, false)
 	}
 	if !isAiChat && !tokenRefreshed && incomingToken != "" {
-		// 控制面请求：宿主自带的 Token 若确属本地已知账号且已过期，先原地刷新；否则原样放行。
-		// （宿主 Token 未知时的兜底由 controlPlaneAuthTokens 的候选重试承担）
+		// 控制面请求：宿主自带的 Token 若确属本地已知账号且已过期，先原地刷新；否则原样放行，绝不借用池内其它账号。
 		if hostAccount != nil && strings.TrimSpace(hostAccount.Tokens.AccessToken) == incomingToken &&
 			store.IsOAuthTokenExpired(hostAccount.Tokens) {
 			if refreshed := s.ensureAccountAccessToken(ctx, hostAccount, true); refreshed != "" {
@@ -293,20 +316,6 @@ func (s *Server) resolveUpstreamBearerToken(
 	return incomingToken
 }
 
-// controlPlaneAuthTokens 返回控制面请求的鉴权候选（宿主 Token 优先，账号 Token 兜底）。
-func (s *Server) controlPlaneAuthTokens(ctx context.Context, incomingToken string, account *model.AccountInfo) []string {
-	tokens := make([]string, 0, 2)
-	if t := strings.TrimSpace(incomingToken); t != "" {
-		tokens = append(tokens, t)
-	}
-	if account != nil {
-		if t := s.ensureAccountAccessToken(ctx, account, false); t != "" && !slices.Contains(tokens, t) {
-			tokens = append(tokens, t)
-		}
-	}
-	return tokens
-}
-
 func equalOptionalString(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -314,29 +323,15 @@ func equalOptionalString(a, b *string) bool {
 	return *a == *b
 }
 
-// recoverFromUnauthorized 刷新 401 凭据；allowAlternate=false 时绝不遍历其它账号。
-// AI 池请求和单号直通由调用方分别执行选择器准入或保持同号。
-func (s *Server) recoverFromUnauthorized(ctx context.Context, current *model.AccountInfo, allowAlternate ...bool) (*model.AccountInfo, bool) {
-	if current != nil && strings.TrimSpace(current.Tokens.RefreshToken) != "" {
-		cp := *current
-		if tok := s.ensureAccountAccessToken(ctx, &cp, true); tok != "" {
-			return &cp, true
-		}
-	}
-	if ctx.Err() != nil || (len(allowAlternate) > 0 && !allowAlternate[0]) || s.accountStore == nil {
+// recoverFromUnauthorized 仅对 current 当前账号执行原地 401 凭据续签，绝不遍历或借用池内其它账号。
+// allowAlternate 参数仅为兼容旧签名保留，已永久禁用跨账号替代。
+func (s *Server) recoverFromUnauthorized(ctx context.Context, current *model.AccountInfo, _ ...bool) (*model.AccountInfo, bool) {
+	if ctx.Err() != nil || current == nil || strings.TrimSpace(current.Tokens.RefreshToken) == "" {
 		return nil, false
 	}
-	for _, acc := range s.accountStore.GetAccounts() {
-		if current != nil && acc.ID == current.ID {
-			continue
-		}
-		if acc.Status == model.AccountStatusError || strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
-			continue
-		}
-		cp := acc
-		if tok := s.ensureAccountAccessToken(ctx, &cp, true); tok != "" {
-			return &cp, true
-		}
+	cp := *current
+	if tok := s.ensureAccountAccessToken(ctx, &cp, true); tok != "" {
+		return &cp, true
 	}
 	return nil, false
 }

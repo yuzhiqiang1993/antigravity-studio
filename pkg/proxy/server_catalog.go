@@ -37,7 +37,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	fullURL := officialUpstreamURL(r, cleanPath)
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	s.observeIncomingHostAccount(DetectClientSource(r), incomingToken, true)
+	s.observeRequestHostAccount(r, incomingToken)
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
 	// 未手动固定官方目录账号，且当前尚未解析到已录入的宿主活跃账号时（如首次登录、登录新账号或切号重启恢复期），
 	// 若客户端已携带自身 Bearer Token，允许透传给上游，避免 502 导致宿主 GetUserStatus 丢失 email 形成环形死锁。
@@ -45,11 +45,12 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		strings.TrimSpace(cfg.OfficialCatalogAccountID) == "" &&
 		catalogSource.AccountID == "" &&
 		incomingToken != ""
-	if scopedCatalog && !relayDisabled && !bootstrapPassthrough {
+	useHostIdentity := relayDisabled || bootstrapPassthrough || incomingToken == ""
+	if scopedCatalog && !useHostIdentity {
 		s.handleSelectedOfficialCatalog(w, r)
 		return
 	}
-	useHostIdentity := relayDisabled || bootstrapPassthrough
+
 	upstream := catalogFetch{s: s, r: r, fullURL: fullURL, body: bodyBytes, useHostIdentity: useHostIdentity, incomingToken: incomingToken}
 	catalogAccount, activeAppAccount := upstream.selectAccounts()
 	respBody, respStatus, catalogAccount, ok := upstream.fetch(w, catalogAccount)
@@ -95,7 +96,11 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 
-	if useHostIdentity && respStatus > 0 {
+	if useHostIdentity {
+		if respStatus == 0 {
+			http.Error(w, "宿主模型目录不可达", http.StatusBadGateway)
+			return
+		}
 		w.WriteHeader(respStatus)
 		_, _ = w.Write(respBody)
 		return

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -8,21 +9,18 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 func (p *officialPipeline) initUpstreamState() {
-	s := p.server
-	if !p.isAiChat && !p.relayDisabled {
-		p.controlPlaneTokens = s.controlPlaneAuthTokens(p.r.Context(), p.incomingToken, p.account)
-	}
 	p.finalAccount = p.account
 	p.finalRelayed = p.isRelayed
 	effectiveStrategy := p.requestStrategy
 	p.strictPoolReq = p.isAiChat && p.relayEnabled && (effectiveStrategy == model.StrategyFailoverRelay || effectiveStrategy == model.StrategyResetFirst)
 	if p.isAiChat {
-		p.thoughtScopeKey = "official:" + p.modelID
-		p.bodyBytes, _ = s.thoughtSignatures.PrepareRequest(p.sess.SessionID, p.thoughtScopeKey, p.bodyBytes)
+		p.rawBodyBytes = p.bodyBytes
+		p.prepareThoughtSignaturesForAccount()
 	}
 }
 
@@ -64,53 +62,144 @@ func (p *officialPipeline) isCrossAccountRelay() bool {
 	return p.hostAccount != nil && p.finalAccount.ID != p.hostAccount.ID
 }
 
-func (p *officialPipeline) buildUpstreamRequest(fullURL string) (*http.Request, bool) {
-	upstreamBody := p.bodyBytes
-	if p.isCrossAccountRelay() {
-		upstreamBody = scopeRelayedUpstreamBody(p.bodyBytes, p.finalAccount.ID)
+func (p *officialPipeline) buildUpstreamRequest(fullURL string) (*http.Request, error) {
+	upstreamBody, err := p.prepareRelayedUpstreamBody(fullURL)
+	if err != nil {
+		return nil, err
 	}
 	upstreamReq, buildErr := newOfficialUpstreamRequest(p.r, fullURL, upstreamBody)
 	if buildErr != nil {
-		p.attribution.StatusCode = http.StatusInternalServerError
-		p.recordFailure(http.StatusInternalServerError, "无法创建上游请求: "+buildErr.Error(), "STUDIO_PROXY")
-		http.Error(p.w, "无法创建上游请求", http.StatusInternalServerError)
-		return nil, false
+		p.abortBeforeDelivery(http.StatusInternalServerError, "无法创建上游请求", "STUDIO_PROXY")
+		return nil, errAbortedBeforeDelivery
+	}
+	if p.isCrossAccountRelay() {
+		stripCrossAccountTraceHeaders(upstreamReq.Header)
 	}
 	upstreamReq.Header.Set("Host", upstreamReq.Host)
 	if !p.applyUpstreamAuth(upstreamReq) {
-		return nil, false
+		return nil, errAbortedBeforeDelivery
 	}
-	return upstreamReq, true
+	return upstreamReq, nil
+}
+
+var errAbortedBeforeDelivery = errors.New("aborted before delivery")
+
+func (p *officialPipeline) completeProjectResolveAttempt(code int, kind string) {
+	if p.finalAttempt == nil {
+		return
+	}
+	if p.r.Context().Err() != nil {
+		code, kind = 499, "client_cancelled"
+	}
+	p.finalAttempt.Complete(&model.RelayResult{
+		StatusCode:  code,
+		DurationMs:  time.Since(p.attemptStart).Milliseconds(),
+		FailureKind: kind,
+	})
+	p.finalAttempt = nil
+}
+
+func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err error) (retry bool, aborted bool) {
+	var resolveErr *relayedProjectResolveError
+	if !errors.As(err, &resolveErr) || !p.isAiChat || !p.relayEnabled || p.finalAccount == nil ||
+		errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
+		return false, true
+	}
+	var httpErr *network.CloudCodeProjectHTTPError
+	isForbidden := errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusForbidden
+	isSuspended := isForbidden && model.IsAccountSuspendedMessage(httpErr.Body)
+	if isSuspended && p.server.accountStore != nil {
+		errMsg := httpErr.Body
+		_ = p.server.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
+	}
+	if isForbidden && !isSuspended {
+		p.completeProjectResolveAttempt(http.StatusForbidden, "")
+		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
+		return false, true
+	}
+	if (isForbidden || isSuspended) && p.accountUnavailableFailovers >= 1 {
+		p.completeProjectResolveAttempt(http.StatusForbidden, "account_unavailable")
+		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
+		return false, true
+	}
+	if isSuspended {
+		p.completeProjectResolveAttempt(http.StatusForbidden, "account_unavailable")
+	} else {
+		p.completeProjectResolveAttempt(http.StatusBadGateway, "upstream_transport")
+	}
+	p.lastErr = err
+	if p.r.Context().Err() != nil {
+		return false, false
+	}
+	if p.poolPolicyChanged() {
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		return false, true
+	}
+	if attempt < maxOfficialRetries && p.tryFailoverNextAccount() {
+		if isSuspended {
+			p.accountUnavailableFailovers++
+		}
+		return true, false
+	}
+	if p.r.Context().Err() != nil {
+		return false, false
+	}
+	if p.poolPolicyChanged() {
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		return false, true
+	}
+	p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
+	return false, true
 }
 
 func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, aborted bool) {
 	s := p.server
 	fullURL := officialUpstreamURL(p.r, p.cleanPath)
 
-retryLoop:
 	for attempt := 0; attempt <= maxOfficialRetries; attempt++ {
+		if p.r.Context().Err() != nil {
+			break
+		}
+		if p.poolPolicyChanged() {
+			p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+			return nil, true
+		}
 		p.attemptStart = time.Now()
 		p.finalAttempt = nil
 		if !p.relayDisabled && p.isAiChat && p.finalAccount != nil && s.accountPool != nil {
 			p.finalAttempt = s.accountPool.BeginRelayAttempt(p.finalAccount.ID, p.modelID, p.reservation)
 			p.reservation = nil
 		}
+		p.syncAttemptAttribution()
+		upstreamReq, buildErr := p.buildUpstreamRequest(fullURL)
+		if buildErr != nil {
+			if errors.Is(buildErr, errAbortedBeforeDelivery) {
+				return nil, true
+			}
+			retry, didAbort := p.handleRelayedProjectResolveFailure(attempt, buildErr)
+			if didAbort {
+				return nil, true
+			}
+			if retry {
+				continue
+			}
+			break
+		}
 		if p.r.Context().Err() != nil {
 			break
 		}
-		upstreamReq, ok := p.buildUpstreamRequest(fullURL)
-		if !ok {
+		if p.poolPolicyChanged() { // project 查询或凭据续签期间可能已关闭调度。
+			p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
 			return nil, true
 		}
 
-		var client *http.Client
+		client := s.apiHTTPClient(p.finalAccount)
 		if p.isAiChat {
 			client = s.generationHTTPClient(p.finalAccount)
-		} else {
-			client = s.apiHTTPClient(p.finalAccount)
 		}
 		p.attribution.UpstreamModelID = p.wireUpstreamModelID
-		p.syncAttemptAttribution()
+		p.publishAttribution()
 		p.upstreamAttempts++
 
 		resp, doErr := client.Do(upstreamReq)
@@ -118,10 +207,16 @@ retryLoop:
 			if p.handleAttemptTransportError(attempt, resp, doErr) {
 				continue
 			}
-			break retryLoop
+			break
 		}
 
-		if p.handlePayloadSanitizeRetry(attempt, resp) {
+		if p.r.Context().Err() != nil {
+			return resp, false // run 统一关闭响应体并记录取消，不再预读错误体。
+		}
+		p.lastInspection = inspectRelayResponse(resp)
+		if p.r.Context().Err() == nil && resp.StatusCode != http.StatusForbidden &&
+			p.lastInspection.FailureKind != "account_unavailable" && p.handlePayloadSanitizeRetry(attempt, resp) {
+			_ = resp.Body.Close()
 			continue
 		}
 
@@ -135,54 +230,15 @@ retryLoop:
 
 		if p.lastInspection.FailureKind == "context_overflow" || p.lastInspection.FailureKind == "client_cancelled" {
 			if p.lastInspection.FailureKind == "context_overflow" {
-				if p.lastInspection.ContextLimit > 0 {
-					log.Printf("[ProxyServer] 上游返回上下文超限 (status=%d, limit=%d tokens)，禁止故障转移并直接返回客户端",
-						resp.StatusCode, p.lastInspection.ContextLimit)
-				} else {
-					log.Printf("[ProxyServer] 上游返回上下文超限 (status=%d)，禁止故障转移并直接返回客户端",
-						resp.StatusCode)
-				}
+				log.Printf("[ProxyServer] 上游返回上下文超限 (status=%d, limit=%d tokens)，禁止故障转移并直接返回客户端",
+					resp.StatusCode, p.lastInspection.ContextLimit)
 			}
 			upstreamResp = resp
 			break
 		}
 
-		if retry, doneResp := p.handleAuthRetry(attempt, resp); retry {
-			continue
-		} else if doneResp != nil {
-			upstreamResp = doneResp
-			break
-		}
-
-		if !ShouldRetryUpstream(resp.StatusCode) {
-			shouldFailover := resp.StatusCode == http.StatusForbidden ||
-				p.lastInspection.FailureKind == "account_unavailable" ||
-				p.lastInspection.FailureKind == "model_unsupported"
-			if p.isAiChat && p.finalAccount != nil && shouldFailover && attempt < maxOfficialRetries {
-				modelScoped := p.lastInspection.FailureKind == "model_unsupported" ||
-					(resp.StatusCode == http.StatusForbidden && p.lastInspection.FailureKind != "account_unavailable")
-				if nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount, modelScoped); nextAccount != nil && nextAccount.ID != p.finalAccount.ID {
-					reasonSuffix := ""
-					if p.lastInspection.FailureKind != "" {
-						reasonSuffix = " (" + p.lastInspection.FailureKind + ")"
-					}
-					log.Printf("[ProxyServer] 账号 %s 遭遇 %d%s，切换接力至 %s",
-						accountEmailOf(p.finalAccount), resp.StatusCode, reasonSuffix, nextAccount.Profile.Email)
-					_ = resp.Body.Close()
-					p.switchRelayAccount(nextAccount, nextRelayed)
-					continue
-				}
-			}
-			upstreamResp = resp
-			break
-		}
-
-		if attempt >= maxOfficialRetries {
-			upstreamResp = resp
-			break
-		}
-
-		if p.handleRateLimitOrBackoffRetry(attempt, resp) {
+		if p.handlePostResponseRetry(attempt, resp) {
+			_ = resp.Body.Close()
 			continue
 		}
 		upstreamResp = resp
@@ -191,31 +247,62 @@ retryLoop:
 	return upstreamResp, false
 }
 
+func (p *officialPipeline) tryFailoverNextAccount(modelScoped ...bool) bool {
+	nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount, modelScoped...)
+	if nextAccount == nil || (p.finalAccount != nil && nextAccount.ID == p.finalAccount.ID) {
+		return false
+	}
+	return p.waitAndSwitchRelayAccount(nextAccount, nextRelayed)
+}
+
+func (p *officialPipeline) handlePostResponseRetry(attempt int, resp *http.Response) bool {
+	if attempt >= maxOfficialRetries || p.r.Context().Err() != nil {
+		return false
+	}
+	// 单号明确不可用（封禁/停用/ToS）：最多允许 1 次兜底切换绕开旧死号；若切换后再次命中 403/封禁则立即双命中熔断。
+	if p.lastInspection.FailureKind == "account_unavailable" {
+		if p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.accountUnavailableFailovers < 1 && p.tryFailoverNextAccount() {
+			p.accountUnavailableFailovers++
+			return true
+		}
+		return false
+	}
+	// 原因不明的普通 403 / PERMISSION_DENIED / 超限未知错误：绝不盲试换号，防止风控请求连坐全池。
+	if p.lastInspection.stopRetry {
+		return false
+	}
+	if p.lastInspection.FailureKind == "model_unsupported" {
+		return p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.tryFailoverNextAccount(true)
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		retried, refreshFailed := p.retrySameAccountAuth()
+		if retried {
+			return true
+		}
+		// 原地续签成功但池租约/资格复查未通过时必须停手，不得越权换号；仅在账号自身凭据已无法续签时切健康备用号。
+		if refreshFailed && p.isAiChat && p.relayEnabled && p.finalAccount != nil {
+			return p.tryFailoverNextAccount()
+		}
+		return false
+	}
+	if ShouldRetryUpstream(resp.StatusCode) {
+		return p.handleRateLimitOrBackoffRetry(attempt, resp)
+	}
+	return false
+}
+
 func (p *officialPipeline) applyUpstreamAuth(upstreamReq *http.Request) bool {
 	s := p.server
-	if !p.isAiChat && len(p.controlPlaneTokens) > 0 {
-		upstreamReq.Header.Set("Authorization", "Bearer "+p.controlPlaneTokens[p.controlPlaneAuthIndex])
-		return true
-	}
 	overrideToken := s.resolveUpstreamBearerToken(
 		p.r.Context(), p.finalAccount, p.hostAccount, p.incomingToken, p.isAiChat && !p.relayDisabled, p.finalRelayed, p.tokenRefreshed,
 	)
-	if (p.relayDisabled || (p.isAiChat && p.finalAccount != nil)) && overrideToken == "" {
-		statusCode, source := http.StatusBadGateway, "STUDIO_PROXY"
+	if (p.relayDisabled || !p.isAiChat || p.finalAccount != nil) && overrideToken == "" {
+
 		message := "无法获取所选账号的上游凭据，已停止转发"
-		if p.relayDisabled {
+		if p.relayDisabled || !p.isAiChat {
 			message = "宿主未提供可用凭据，已停止转发"
 		}
-		if p.r.Context().Err() != nil {
-			statusCode, source = 499, "REQUEST_CANCELLED"
-			message = "客户端取消了请求"
-		}
-		p.attribution.StatusCode = statusCode
-		p.recordFailure(statusCode, message, source)
-		http.Error(p.w, message, statusCode)
-		if p.isAiChat {
-			s.activityRecorder().EmitTopologyEnd(p.reqID, p.modelID, time.Since(p.start).Milliseconds())
-		}
+		p.abortBeforeDelivery(http.StatusBadGateway, message, "STUDIO_PROXY")
 		return false
 	}
 	if overrideToken != "" {
@@ -245,8 +332,7 @@ func (p *officialPipeline) handleAttemptTransportError(attempt int, resp *http.R
 		return false
 	}
 	if nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount); nextAccount != nil {
-		p.switchRelayAccount(nextAccount, nextRelayed)
-		return true
+		return p.waitAndSwitchRelayAccount(nextAccount, nextRelayed)
 	}
 	select {
 	case <-p.r.Context().Done():
@@ -268,8 +354,8 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 			if p.acquireInPlaceRetry() {
 				log.Printf("[ProxyServer] 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并原地重试",
 					resp.StatusCode, strippedCount, len(p.bodyBytes), len(strippedBody))
-				_ = resp.Body.Close()
 				p.bodyBytes = strippedBody
+				p.rawBodyBytes = strippedBody
 				return true
 			}
 		}
@@ -281,7 +367,6 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 			p.finalAttempt.Cancel()
 			if p.acquireInPlaceRetry() {
 				log.Printf("[ProxyServer] 官方上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并原地重试", sanitizedCount)
-				_ = resp.Body.Close()
 				p.bodyBytes = sanitizedBody
 				return true
 			}
@@ -291,12 +376,12 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 }
 
 func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
-	p.lastInspection = relayResponseInspection{}
+
 	if resp.StatusCode < 400 {
 		return
 	}
 	s := p.server
-	inspection := inspectRelayResponse(resp)
+	inspection := p.lastInspection
 	if p.r.Context().Err() != nil || resp.StatusCode == 499 {
 		inspection.FailureKind = "client_cancelled"
 	}
@@ -332,66 +417,20 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 	}
 }
 
-func (p *officialPipeline) handleAuthRetry(attempt int, resp *http.Response) (retry bool, terminalResp *http.Response) {
-	s := p.server
-	if !p.isAiChat && resp.StatusCode == http.StatusForbidden {
-		log.Printf("[ProxyServer] 控制面 403 path=%s auth_index=%d/%d account=%s",
-			p.cleanPath, p.controlPlaneAuthIndex+1, len(p.controlPlaneTokens), p.accountEmail)
+func (p *officialPipeline) retrySameAccountAuth() (retried bool, refreshFailed bool) {
+	if p.finalAccount == nil || p.refreshedAccounts[p.finalAccount.ID] {
+		return false, false
 	}
-	if !p.isAiChat && resp.StatusCode == http.StatusForbidden && p.controlPlaneAuthIndex+1 < len(p.controlPlaneTokens) {
-		_ = resp.Body.Close()
-		p.controlPlaneAuthIndex++
-		return true, nil
+	p.refreshedAccounts[p.finalAccount.ID] = true
+	account, ok := p.server.recoverFromUnauthorized(p.r.Context(), p.finalAccount)
+	if !ok {
+		return false, true
 	}
-
-	if resp.StatusCode == http.StatusUnauthorized && attempt < maxOfficialRetries {
-		if !p.isAiChat && p.controlPlaneAuthIndex+1 < len(p.controlPlaneTokens) {
-			_ = resp.Body.Close()
-			p.controlPlaneAuthIndex++
-			log.Printf("[ProxyServer] 控制面 401 path=%s，切换候选 Token %d/%d",
-				p.cleanPath, p.controlPlaneAuthIndex+1, len(p.controlPlaneTokens))
-			return true, nil
-		}
-		if (!p.isAiChat && !p.relayDisabled) || (p.finalAccount != nil && !p.refreshedAccounts[p.finalAccount.ID]) {
-			if p.isAiChat || p.relayDisabled {
-				p.refreshedAccounts[p.finalAccount.ID] = true
-			}
-			if refreshedAcc, ok := s.recoverFromUnauthorized(p.r.Context(), p.finalAccount, !p.isAiChat && !p.relayDisabled); ok {
-				if p.isAiChat && p.relayEnabled {
-					if decision := p.selectPoolRetry(nil); decision != nil {
-						p.tokenRefreshed = decision.SelectedAccount.ID == refreshedAcc.ID
-						if p.tokenRefreshed {
-							decision.SelectedAccount.Tokens = refreshedAcc.Tokens
-						}
-						p.onRelayDecision(decision)
-						_ = resp.Body.Close()
-						p.finalAccount, p.finalRelayed = decision.SelectedAccount, decision.IsRelayed
-						return true, nil
-					}
-				}
-				if p.isAiChat && !p.acquireInPlaceRetry() {
-					return false, resp
-				}
-				_ = resp.Body.Close()
-				p.finalAccount = refreshedAcc
-				p.tokenRefreshed = true
-				if !p.isAiChat && p.controlPlaneAuthIndex < len(p.controlPlaneTokens) {
-					if refreshedToken := s.ensureAccountAccessToken(p.r.Context(), refreshedAcc, false); refreshedToken != "" {
-						p.controlPlaneTokens[p.controlPlaneAuthIndex] = refreshedToken
-					}
-				}
-				return true, nil
-			}
-		}
-		if p.isAiChat {
-			if nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount); nextAccount != nil && (p.finalAccount == nil || nextAccount.ID != p.finalAccount.ID) {
-				_ = resp.Body.Close()
-				p.switchRelayAccount(nextAccount, nextRelayed)
-				return true, nil
-			}
-		}
+	if p.isAiChat && !p.acquireInPlaceRetry() {
+		return false, false
 	}
-	return false, nil
+	p.finalAccount, p.tokenRefreshed = account, true
+	return true, false
 }
 
 const (
@@ -435,7 +474,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 		backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
 		log.Printf("[ProxyServer] 上游模型算力暂时不足 (%d, server_overloaded)，%dms 后原地重试 (第 %d/%d 次)",
 			resp.StatusCode, backoffMs, attempt+1, maxServerOverloadedRetries)
-		return p.retryAfterBackoff(resp, backoffMs)
+		return p.retryAfterBackoff(backoffMs)
 	}
 
 	if p.shouldMicroWaitToPreserveCache(resp, retryAfterMs) {
@@ -445,12 +484,10 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 			accountEmailOf(p.finalAccount), p.contextWeights.TotalLen(), retryAfterMs, waitMs)
 		select {
 		case <-p.r.Context().Done():
-			_ = resp.Body.Close()
 			return false
 		case <-time.After(time.Duration(waitMs) * time.Millisecond):
 		}
 		if p.acquireInPlaceRetry() {
-			_ = resp.Body.Close()
 			return true
 		}
 	}
@@ -471,9 +508,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 	if nextAccount != nil && (p.finalAccount == nil || nextAccount.ID != p.finalAccount.ID) {
 		log.Printf("[ProxyServer] 账号 %s 遭遇 %d，切换接力至 %s",
 			accountEmailOf(p.finalAccount), resp.StatusCode, nextAccount.Profile.Email)
-		_ = resp.Body.Close()
-		p.switchRelayAccount(nextAccount, nextRelayed)
-		return true
+		return p.waitAndSwitchRelayAccount(nextAccount, nextRelayed)
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
@@ -493,19 +528,14 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 	backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
 	log.Printf("[ProxyServer] 上游返回 %d，%dms 后原地重试 (第 %d/%d 次)",
 		resp.StatusCode, backoffMs, attempt+1, maxOfficialRetries)
-	return p.retryAfterBackoff(resp, backoffMs)
+	return p.retryAfterBackoff(backoffMs)
 }
 
-func (p *officialPipeline) retryAfterBackoff(resp *http.Response, backoffMs int64) bool {
+func (p *officialPipeline) retryAfterBackoff(backoffMs int64) bool {
 	select {
 	case <-p.r.Context().Done():
-		_ = resp.Body.Close()
 		return false
 	case <-time.After(time.Duration(backoffMs) * time.Millisecond):
 	}
-	if !p.acquireInPlaceRetry() {
-		return false
-	}
-	_ = resp.Body.Close()
-	return true
+	return p.acquireInPlaceRetry()
 }

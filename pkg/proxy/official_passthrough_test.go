@@ -21,6 +21,9 @@ import (
 )
 
 func TestOfficialDisabledHostCredentials(t *testing.T) {
+	previous := getClientSourceResolver()
+	SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "Antigravity IDE" }})
+	t.Cleanup(func() { SetDefaultClientSourceResolver(previous) })
 	for _, entry := range []struct {
 		path   string
 		direct bool
@@ -287,16 +290,29 @@ func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
 	rawBody := []byte(fmt.Sprintf(`{"model":"claude-sonnet-4","project":"aicode-consumers","requestId":%q,"request":{"sessionId":%q,"contents":[{"role":"user","parts":[{"text":"mention \"requestId\":\"agent/%s\""}]}]}}`,
 		origReqID, origSessID, origConvUUID))
 
-	// 1. 同号直通时完全保持原样；接力到不同目标账号时分别派生确定性且相互隔离的 requestId 与 sessionId。
-	scopedB1 := scopeRelayedUpstreamBody(rawBody, "acc-b")
-	scopedB2 := scopeRelayedUpstreamBody(rawBody, "acc-b")
-	scopedC := scopeRelayedUpstreamBody(rawBody, "acc-c")
+	// 1. 同号直通时完全保持原样；接力到不同目标账号时分别派生确定性且相互隔离的 requestId 与 sessionId，并强制改写顶层 project。
+	env, err := parseRelayedEnvelope(rawBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := func(accountID, projectID string) []byte {
+		t.Helper()
+		body, err := scopeRelayedUpstreamBody(env, accountID, projectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	scopedB1 := scope("acc-b", "proj-b")
+	scopedB2 := scope("acc-b", "proj-b")
+	scopedC := scope("acc-c", "proj-c")
 	if string(scopedB1) != string(scopedB2) {
 		t.Fatalf("same account should produce deterministic identifiers")
 	}
 
-	extractMeta := func(data []byte) (reqID, sessID, text string) {
+	extractMeta := func(data []byte) (proj, reqID, sessID, text string) {
 		var parsed struct {
+			Project   string `json:"project"`
 			RequestID string `json:"requestId"`
 			Request   struct {
 				SessionID string `json:"sessionId"`
@@ -310,10 +326,13 @@ func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
 		if err := json.Unmarshal(data, &parsed); err != nil {
 			t.Fatalf("unmarshal scoped body: %v", err)
 		}
-		return parsed.RequestID, parsed.Request.SessionID, parsed.Request.Contents[0].Parts[0].Text
+		return parsed.Project, parsed.RequestID, parsed.Request.SessionID, parsed.Request.Contents[0].Parts[0].Text
 	}
-	reqB, sessB, textB := extractMeta(scopedB1)
-	reqC, sessC, textC := extractMeta(scopedC)
+	projB, reqB, sessB, textB := extractMeta(scopedB1)
+	projC, reqC, sessC, textC := extractMeta(scopedC)
+	if projB != "proj-b" || projC != "proj-c" {
+		t.Fatalf("project not isolated across accounts: b=%q c=%q", projB, projC)
+	}
 	if reqB == origReqID || reqC == origReqID || reqB == reqC {
 		t.Fatalf("requestId not isolated across accounts: orig=%s b=%s c=%s", origReqID, reqB, reqC)
 	}
@@ -324,8 +343,11 @@ func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
 		t.Fatalf("contents text was unexpectedly rewritten: b=%q c=%q", textB, textC)
 	}
 
-	// 2. 端到端故障转移：宿主打 primary 用原始 requestId，429 切换 backup 后必须使用隔离后的 requestId。
+	// 2. 端到端故障转移：宿主打 primary 用原始 requestId/project，429 切换 backup 后必须使用隔离后的 requestId 与 backup 自己的真实 project。
 	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.accountStore.UpdateCloudCodeProjectID(model.AccountInfo{ID: "backup", Profile: model.AccountProfile{Email: "backup@example.invalid"}}, "proj-backup-real"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
 		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
 		return nil
@@ -334,17 +356,20 @@ func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
 	}
 	type recordedAttempt struct {
 		token     string
+		project   string
 		requestID string
 	}
 	var seen []recordedAttempt
 	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 		b, _ := io.ReadAll(r.Body)
 		var env struct {
+			Project   string `json:"project"`
 			RequestID string `json:"requestId"`
 		}
 		_ = json.Unmarshal(b, &env)
 		seen = append(seen, recordedAttempt{
 			token:     extractBearerToken(r.Header.Get("Authorization")),
+			project:   env.Project,
 			requestID: env.RequestID,
 		})
 		if len(seen) == 1 {
@@ -361,11 +386,11 @@ func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
 	if resp.Code != http.StatusOK || len(seen) != 2 {
 		t.Fatalf("status=%d attempts=%+v", resp.Code, seen)
 	}
-	if seen[0].token != "primary-token" || seen[0].requestID != origReqID {
-		t.Fatalf("host primary attempt must preserve original requestId: %+v", seen[0])
+	if seen[0].token != "primary-token" || seen[0].requestID != origReqID || seen[0].project != "aicode-consumers" {
+		t.Fatalf("host primary attempt must preserve original requestId/project: %+v", seen[0])
 	}
-	if seen[1].token != "backup-token" || seen[1].requestID == origReqID || !strings.HasPrefix(seen[1].requestID, "agent/") {
-		t.Fatalf("failover backup attempt must isolate requestId: %+v", seen[1])
+	if seen[1].token != "backup-token" || seen[1].project != "proj-backup-real" || seen[1].requestID == origReqID || !strings.HasPrefix(seen[1].requestID, "agent/") {
+		t.Fatalf("failover backup attempt must isolate requestId and project: %+v", seen[1])
 	}
 }
 
@@ -402,6 +427,10 @@ func TestObserveIncomingHostAccountResolvesExactAndOAuthTokens(t *testing.T) {
 
 	// 2. 非 Google OAuth 令牌（如 BYOK API key）绝不发送到外部 resolver。
 	s.observeIncomingHostAccount("Antigravity App", "sk-secret-byok-key", true)
+	s.observeIncomingHostAccount("Antigravity App", "unverified.eyJlbWFpbCI6ImJhY2t1cEBleGFtcGxlLmludmFsaWQifQ.sig", true)
+	if len(observed) != 1 {
+		t.Fatal("unverified email became an active host credential")
+	}
 	if resolveCalls.Load() != 0 {
 		t.Fatalf("non-ya29 token must not call external resolver, got %d", resolveCalls.Load())
 	}

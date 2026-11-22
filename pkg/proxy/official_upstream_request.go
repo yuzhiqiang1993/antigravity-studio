@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
@@ -54,6 +56,16 @@ func stripInternalRequestHeaders(header http.Header) {
 	}
 }
 
+// stripCrossAccountTraceHeaders 在跨账号接力发送前剥离调用端跨号追踪与客户端实验指纹头。
+func stripCrossAccountTraceHeaders(header http.Header) {
+	for key := range header {
+		switch strings.ToLower(key) {
+		case "traceparent", "tracestate", "x-cloud-trace-context", "x-request-id", "x-client-data":
+			delete(header, key)
+		}
+	}
+}
+
 func upstreamHostOf(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Host == "" {
@@ -62,23 +74,34 @@ func upstreamHostOf(rawURL string) string {
 	return parsed.Host
 }
 
-// scopeRelayedUpstreamBody 按接力目标账号隔离顶层 requestId 中的 UUID 段及 request.sessionId，
-// 避免同一对话会话在多账号接力或故障转移时向 Google 暴露相同的跨账号追踪标识。
-func scopeRelayedUpstreamBody(body []byte, accountID string) []byte {
+// scopeRelayedUpstreamBody 按接力目标账号隔离顶层 project、requestId 中的 UUID 段及 request.sessionId，
+// 避免同一对话会话在多账号接力或故障转移时向 Google 暴露宿主旧 project 或跨账号追踪标识。
+func scopeRelayedUpstreamBody(env *relayedEnvelope, accountID, targetProjectID string) ([]byte, error) {
 	accountID = strings.TrimSpace(accountID)
-	if accountID == "" || len(body) == 0 {
-		return body
+	if accountID == "" {
+		return nil, fmt.Errorf("无法确认接力账号")
 	}
+	body := env.body
+	hasProject := env.fields["project"] != nil
 	hasReqID := bytes.Contains(body, []byte(`"requestId"`))
 	hasSessionID := bytes.Contains(body, []byte(`"sessionId"`))
-	if !hasReqID && !hasSessionID {
-		return body
+	if !hasProject && !hasReqID && !hasSessionID {
+		return body, nil
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(body, &top); err != nil || top == nil {
-		return body
-	}
+	top := maps.Clone(env.fields)
 	changed := false
+	if hasProject {
+		targetProjectID = strings.TrimSpace(targetProjectID)
+		if targetProjectID == "" || !utf8.ValidString(targetProjectID) {
+			return nil, fmt.Errorf("无法确认接力账号的 project")
+		}
+		encoded, err := marshalJSONNoEscapeHTML(targetProjectID)
+		if err != nil {
+			return nil, err
+		}
+		top["project"] = encoded
+		changed = true
+	}
 	if hasReqID {
 		if rawID, ok := top["requestId"]; ok {
 			var reqID string
@@ -114,12 +137,9 @@ func scopeRelayedUpstreamBody(body []byte, accountID string) []byte {
 		}
 	}
 	if !changed {
-		return body
+		return body, nil
 	}
-	if out, err := marshalJSONNoEscapeHTML(top); err == nil {
-		return out
-	}
-	return body
+	return marshalJSONNoEscapeHTML(top)
 }
 
 func scopeRequestIDForAccount(requestID, accountID string) string {
@@ -207,13 +227,16 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil || targetURL.Host == "" {
 		targetURL, _ = url.Parse(network.DefaultCloudCodeBaseURL)
 	}
+	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+	hostAcc := s.controlPlaneAccount(r, incomingToken)
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	if client := s.apiHTTPClient(nil); client != nil && client.Transport != nil {
+	if client := s.apiHTTPClient(hostAcc); client != nil && client.Transport != nil {
 		proxy.Transport = client.Transport
 	}
 	originalDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		originalDirector(req)
+		stripInternalRequestHeaders(req.Header)
 		req.URL.Path = cleanPath
 		req.Host = targetURL.Host
 		req.Header.Set("Host", targetURL.Host)

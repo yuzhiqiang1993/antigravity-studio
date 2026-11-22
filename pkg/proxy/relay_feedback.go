@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 type replayResponseBody struct {
@@ -18,6 +20,7 @@ type replayResponseBody struct {
 
 // relayResponseInspection 描述对上游错误响应体的结构化归因结果。
 type relayResponseInspection struct {
+	stopRetry    bool // 拒绝当前请求不等于永久禁用账号；与池反馈的 FailureKind 分开。
 	FailureKind  string
 	Message      string
 	RawBody      string
@@ -99,17 +102,53 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	body := resp.Body
 	prefix, err := io.ReadAll(io.LimitReader(body, 64*1024+1))
 	resp.Body = &replayResponseBody{Reader: io.MultiReader(bytes.NewReader(prefix), body), Closer: body}
+	res := inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
 	if err != nil || len(prefix) > 64*1024 {
-		return inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
+		res.stopRetry = true // 无法确定拒绝原因，不换身份试探（仅允许原地请求体清洗）。
+		return res
 	}
-
-	payload, ok := parseOfficialErrorPayload(prefix)
-	if !ok {
-		return inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
+	raw := string(prefix)
+	if payload, ok := parseOfficialErrorPayload(prefix); ok {
+		res = classifyRelayError(resp.StatusCode, payload, headerRetryAfterMs)
+		res.RawBody = strings.TrimSpace(raw)
+		code := strings.Trim(string(bytes.TrimSpace(payload.Error.Code)), `"`)
+		errStatus := strings.ToUpper(strings.TrimSpace(payload.Error.Status))
+		if code == "403" || errStatus == "PERMISSION_DENIED" {
+			res.stopRetry = true
+		}
 	}
-	res := classifyRelayError(resp.StatusCode, payload, headerRetryAfterMs)
-	res.RawBody = strings.TrimSpace(string(prefix))
+	if model.IsAccountSuspendedMessage(raw) {
+		res.FailureKind = "account_unavailable"
+		res.stopRetry = true
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		res.stopRetry = true
+	}
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized) && hasAccessDenial(raw) {
+		res.stopRetry = true
+	}
+	if res.FailureKind == "account_unavailable" {
+		res.stopRetry = true
+	}
 	return res
+}
+
+func hasAccessDenial(raw string) bool {
+	text := strings.ToLower(raw)
+	if model.IsAccountSuspendedMessage(text) {
+		return true
+	}
+	for _, marker := range []string{
+		"permission_denied", "permission denied", "permission_error", "insufficient permission", "does not have permission",
+		"access denied", "access_denied", "access to this model", "forbidden", "not authorized", "not permitted",
+		"account disabled", "account is disabled", "account has been disabled", "account suspended", "account is suspended",
+		"tos_rejected", "tos_denied", "tos_not_accepted", "tos violation", "terms_of_service",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func classifyRelayError(status int, payload officialErrorPayload, headerRetryAfterMs int64) relayResponseInspection {

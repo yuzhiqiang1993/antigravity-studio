@@ -194,7 +194,7 @@ func TestClientCancellation499ProtectsCircuitBreaker(t *testing.T) {
 	}
 }
 
-func TestStickySessionModelUnsupportedFailoverAndIsolation(t *testing.T) {
+func TestStickySessionModelUnsupportedStopsAndIsolatesFeedback(t *testing.T) {
 	s := newStickyModelSandbox(t)
 
 	// 同步运行时策略后再预置粘性绑定，模拟运行中同账号已有另一条使用普通 Gemini 档位的健康会话。
@@ -232,19 +232,19 @@ func TestStickySessionModelUnsupportedFailoverAndIsolation(t *testing.T) {
 		return rec
 	}
 
-	// 1. xhigh-session 命中 primary 报 400 Thinking level is unsupported，应自动切往 backup 成功。
+	// 1. 当前请求优先由 primary 尝试；遭遇 model_unsupported 时自动跨号转移至具备能力的 backup 返回 200。
 	rec := send("xhigh-session", "gemini-4-hydrogen-xhigh")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected failover success, got status=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"text":"ok"`) {
+		t.Fatalf("expected failover recovery on model_unsupported, got status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if !reflect.DeepEqual(seenAuths, []string{"Bearer primary-token", "Bearer backup-token"}) {
-		t.Fatalf("seenAuths=%v, want [primary -> backup]", seenAuths)
+		t.Fatalf("unexpected failover auth sequence: %v", seenAuths)
 	}
 	if !reflect.DeepEqual(refreshedAccounts, []string{"primary"}) {
 		t.Fatalf("refreshedAccounts=%v, want [primary]", refreshedAccounts)
 	}
 
-	// 2. primary 仅在 xhigh 单模型冷却，gemini 族与 high 档位健康、断路器零失败；兄弟会话绑定必须保留。
+	// 2. primary 仅在 xhigh 单模型冷却，gemini 族与 high 档位健康、断路器零失败；xhigh 会话已切换至 backup，兄弟会话绑定保留。
 	tracker := s.accountPool.GetCooldownTracker()
 	if !tracker.IsCoolingDown("primary", "model/gemini-4-hydrogen-xhigh") {
 		t.Fatal("primary should be cooled down for model/gemini-4-hydrogen-xhigh")
@@ -256,7 +256,7 @@ func TestStickySessionModelUnsupportedFailoverAndIsolation(t *testing.T) {
 		t.Fatalf("breaker polluted: state=%s failures=%d", state, failures)
 	}
 	if bound, ok := sticky.GetBoundAccount("xhigh-session", "gemini"); !ok || bound != "backup" {
-		t.Fatalf("xhigh-session binding = (%q, %v), want (backup, true)", bound, ok)
+		t.Fatalf("xhigh-session binding after failover = (%q, %v), want (backup, true)", bound, ok)
 	}
 	if bound, ok := sticky.GetBoundAccount("other-high-session", "gemini"); !ok || bound != "primary" {
 		t.Fatalf("sibling session binding was broken: (%q, %v), want (primary, true)", bound, ok)

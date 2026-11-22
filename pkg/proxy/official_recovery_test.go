@@ -158,8 +158,9 @@ func TestOfficialUnauthorizedPoolRecovery(t *testing.T) {
 				wantAttempts := []string{"Bearer primary-token"}
 				if condition == "eligible" {
 					wantStatus = http.StatusOK
-					wantAttempts = append(wantAttempts, "Bearer backup-token")
+					wantAttempts = []string{"Bearer primary-token", "Bearer backup-token"}
 				}
+
 				attemptsMu.Lock()
 				defer attemptsMu.Unlock()
 				if response.Code != wantStatus || !reflect.DeepEqual(attempts, wantAttempts) {
@@ -234,9 +235,7 @@ func TestOfficialUnauthorizedRefreshRechecksEligibility(t *testing.T) {
 				case "eligible":
 					wantStatus = http.StatusOK
 					wantAttempts = append(wantAttempts, "Bearer primary-refreshed")
-				case "eligible-backup":
-					wantStatus = http.StatusOK
-					wantAttempts = append(wantAttempts, "Bearer backup-token")
+
 				}
 				if response.Code != wantStatus || !reflect.DeepEqual(attempts, wantAttempts) {
 					t.Fatalf("status=%d attempts=%v; want %d %v", response.Code, attempts, wantStatus, wantAttempts)
@@ -252,10 +251,10 @@ func TestOfficialRetryExcludesRequestFailures(t *testing.T) {
 		strategy      model.AccountSelectionStrategy
 		want          []string
 	}{
-		{"multiple reselections", "503", model.StrategyFailoverRelay, []string{"primary-token", "backup-token", "reserve-token", "healthy-token"}},
+		{"multiple reselections", "503", model.StrategyFailoverRelay, []string{"primary-token", "backup-token", "healthy-token"}},
 		{"transport failover", "transport", model.StrategyFailoverRelay, []string{"primary-token", "backup-token"}},
-		{"401 after refresh", "401", model.StrategyFailoverRelay, []string{"primary-token", "primary-refreshed", "backup-token"}},
-		{"401 after refresh reset first", "401", model.StrategyResetFirst, []string{"primary-token", "primary-refreshed", "backup-token"}},
+		{"401 after refresh", "401", model.StrategyFailoverRelay, []string{"primary-token", "primary-refreshed"}},
+		{"401 after refresh reset first", "401", model.StrategyResetFirst, []string{"primary-token", "primary-refreshed"}},
 		{"relaxed sticky", "relaxed", model.StrategyStickySession, []string{"primary-token", "backup-token"}},
 		{"relaxed round robin", "relaxed", model.StrategyRoundRobin, []string{"primary-token", "backup-token"}},
 	} {
@@ -263,7 +262,7 @@ func TestOfficialRetryExcludesRequestFailures(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, tc.strategy)
 			accounts := s.accountStore.GetAccounts()
 			if tc.failure == "503" {
-				for _, id := range []string{"reserve", "healthy"} {
+				for _, id := range []string{"healthy"} {
 					acc := accounts[1]
 					acc.ID, acc.Profile.Email = id, id+"@example.invalid"
 					acc.Tokens.AccessToken, acc.Tokens.RefreshToken = id+"-token", id+"-refresh"
@@ -322,14 +321,20 @@ func TestOfficialRetryExcludesRequestFailures(t *testing.T) {
 					return nil, errors.New("isolated primary connection failure")
 				case tc.failure == "503" && token != "healthy-token":
 					status = http.StatusServiceUnavailable
-				case (tc.failure == "401" || tc.failure == "relaxed") && strings.HasPrefix(token, "primary-"):
+				case tc.failure == "relaxed" && token == "primary-token":
+					status = http.StatusServiceUnavailable
+				case tc.failure == "401" && strings.HasPrefix(token, "primary-"):
 					status = http.StatusUnauthorized
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`)), Request: r}, nil
 			})}
 			response := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
-			if response.Code != http.StatusOK || !reflect.DeepEqual(attempts, tc.want) {
-				t.Fatalf("status=%d attempts=%v; want 200 %v", response.Code, attempts, tc.want)
+			wantStatus := http.StatusOK
+			if tc.failure == "401" {
+				wantStatus = http.StatusUnauthorized
+			}
+			if response.Code != wantStatus || !reflect.DeepEqual(attempts, tc.want) {
+				t.Fatalf("status=%d attempts=%v; want %d %v", response.Code, attempts, wantStatus, tc.want)
 			}
 			if tc.failure == "401" && !reflect.DeepEqual(refreshed, []string{"primary"}) {
 				t.Fatalf("401 refreshes=%v; each account may self-heal only once per request", refreshed)

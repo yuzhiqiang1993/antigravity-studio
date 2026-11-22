@@ -12,10 +12,15 @@ func (p *officialPipeline) onRelayDecision(decision *model.AccountSelectionDecis
 	p.pendingDecision = decision
 }
 
-func (p *officialPipeline) switchRelayAccount(nextAccount *model.AccountInfo, nextRelayed bool) {
+func (p *officialPipeline) waitAndSwitchRelayAccount(nextAccount *model.AccountInfo, nextRelayed bool) bool {
+	if !waitRelayFailoverDelay(p.r.Context()) || p.r.Context().Err() != nil || !p.relayModeActive() {
+		return false
+	}
 	p.finalAccount = nextAccount
 	p.finalRelayed = nextRelayed
 	p.tokenRefreshed = false
+	p.prepareThoughtSignaturesForAccount()
+	return true
 }
 
 func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo, modelScoped ...bool) *model.AccountSelectionDecision {
@@ -23,19 +28,15 @@ func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo, modelScope
 	if p.relayDisabled || p.r.Context().Err() != nil || !p.relayModeActive() {
 		return nil
 	}
-	var decision *model.AccountSelectionDecision
-	var err error
+
 	retryContext := p.dCtx
 	retryContext.ActiveHostIDs = s.resolveActiveHostIDs()
 	retryContext.FailedAccountIDs = slices.Clone(p.failedAccountIDs)
 	if len(modelScoped) > 0 && modelScoped[0] {
 		retryContext.ModelScopedFailure = true
 	}
-	if failed == nil {
-		decision, err = s.accountPool.SelectAccountWithContext(p.r.Context(), retryContext)
-	} else {
-		decision, err = s.accountPool.SelectNextAfterFailure(p.r.Context(), failed.ID, retryContext)
-	}
+
+	decision, err := s.accountPool.SelectNextAfterFailure(p.r.Context(), failed.ID, retryContext)
 	if err != nil || decision == nil || decision.SelectedAccount == nil || decision.Strategy != p.requestStrategy ||
 		p.r.Context().Err() != nil || !p.relayModeActive() || slices.Contains(p.failedAccountIDs, decision.SelectedAccount.ID) {
 		if decision != nil {
@@ -47,13 +48,13 @@ func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo, modelScope
 }
 
 func (p *officialPipeline) selectRetryAccount(failed *model.AccountInfo, modelScoped ...bool) (*model.AccountInfo, bool) {
-	if !p.isAiChat || !p.relayEnabled || p.r.Context().Err() != nil {
+	if failed == nil || !p.isAiChat || !p.relayEnabled || p.r.Context().Err() != nil {
 		return nil, false
 	}
 	if p.failoverSwitches >= maxOfficialFailoverSwitches {
 		return nil, false
 	}
-	if failed != nil && !slices.Contains(p.failedAccountIDs, failed.ID) {
+	if !slices.Contains(p.failedAccountIDs, failed.ID) {
 		p.failedAccountIDs = append(p.failedAccountIDs, failed.ID)
 	}
 	if decision := p.selectPoolRetry(failed, modelScoped...); decision != nil {
