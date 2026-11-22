@@ -6,7 +6,6 @@ import (
 	"maps"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -20,6 +19,7 @@ type accountWakeCandidatesFn func(
 	candidates []string,
 	prompt string,
 	registry *network.Registry,
+	writeProject network.ProjectIDWriter,
 ) (*AccountWakeResult, error)
 
 type AccountWakeRunner struct {
@@ -52,18 +52,9 @@ func NewAccountWakeRunner(
 		registry:          registry,
 		refresh:           refresh,
 		getOfficialModels: getOfficialModels,
-		wake: func(
-			ctx context.Context,
-			account *model.AccountInfo,
-			token string,
-			candidates []string,
-			prompt string,
-			registry *network.Registry,
-		) (*AccountWakeResult, error) {
-			return WakeAccountWithCandidatesContext(ctx, account, token, candidates, prompt, registry)
-		},
-		onProgress: onProgress,
-		onChanged:  onChanged,
+		wake:              WakeAccountWithCandidatesContext,
+		onProgress:        onProgress,
+		onChanged:         onChanged,
 		progress: model.AccountWakeProgress{
 			States: map[string]model.AccountWakeItemState{},
 		},
@@ -355,8 +346,7 @@ func (r *AccountWakeRunner) wakeOne(
 }
 
 func (r *AccountWakeRunner) accessToken(account model.AccountInfo, _ model.AccountWakeRequest) string {
-	if strings.TrimSpace(account.Tokens.AccessToken) != "" &&
-		(account.Tokens.ExpiryTimestamp == 0 || account.Tokens.ExpiryTimestamp > time.Now().Unix()+60) {
+	if strings.TrimSpace(account.Tokens.AccessToken) != "" && !store.IsOAuthTokenExpiringSoon(account.Tokens, 60) {
 		return account.Tokens.AccessToken
 	}
 	if r.refresh != nil && strings.TrimSpace(account.Tokens.RefreshToken) != "" {

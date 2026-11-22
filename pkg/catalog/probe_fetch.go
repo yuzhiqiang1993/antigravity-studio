@@ -54,8 +54,10 @@ func cloudCodeHosts() []string {
 
 // FetchOptions 拉取官方模型所需的运行时参数。
 type FetchOptions struct {
-	HTTPClient HTTPDoer
-	Source     Source
+	HTTPClient          HTTPDoer
+	Source              Source
+	ProjectID           string
+	OnProjectIDResolved func(string) error
 	// AccessToken 当前账号的访问令牌
 	AccessToken string
 	// RefreshToken 当前账号的刷新令牌（可选，用于 401 自动续期）
@@ -114,7 +116,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 			client = p.httpClient
 		}
 		worker := NewProbeWithHTTPDoer(client, p.userAgentProvider)
-		result, err := worker.executeFetch(ctx, token, opts.ExcludedModelIDs)
+		result, err := worker.executeFetch(ctx, token, opts.ProjectID, opts.OnProjectIDResolved, opts.ExcludedModelIDs)
 		if err == nil {
 			if _, err := p.applyRawCatalog(worker.RawBody(), opts.ExcludedModelIDs, false, opts.Source); err != nil {
 				return nil, err
@@ -144,31 +146,53 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 }
 
 // executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
-//
-// excludedModelIds)`。
-func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs []string) (*FetchResult, error) {
-	projectID := network.DefaultCloudCodeProjectID
+func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string, onProjectIDResolved func(string) error, excludedModelIDs []string) (*FetchResult, error) {
+	projectID := strings.TrimSpace(initialProjectID)
 	hosts := cloudCodeHosts()
 	var lastErr error
 
-	// 1. 尝试 loadCodeAssist 获取精准 projectId
-	for _, host := range hosts {
-		url := host + "/v1internal:loadCodeAssist"
-		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if status == http.StatusUnauthorized {
-			return nil, errUnauthorized
-		}
-		if status >= 200 && status < 300 {
-			pid, _ := extractLoadCodeAssistMeta(body)
-			if pid != "" {
-				projectID = pid
+	// 1. 缺失真实 projectID 时通过 loadCodeAssist 解析账号的 cloudaicompanionProject
+	if projectID == "" {
+		for _, host := range hosts {
+			url := host + "/v1internal:loadCodeAssist"
+			body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+			if err != nil {
+				if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+					return nil, err
+				}
+				lastErr = err
+				continue
 			}
-			break
+			if status == http.StatusUnauthorized {
+				return nil, errUnauthorized
+			}
+			if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+				lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
+				break
+			}
+			if status >= 200 && status < 300 {
+				pid, _ := extractLoadCodeAssistMeta(body)
+				if pid != "" {
+					projectID = pid
+					if onProjectIDResolved != nil {
+						if err := onProjectIDResolved(pid); err != nil {
+							return nil, err
+						}
+					}
+				} else {
+					lastErr = network.ErrMissingCloudCodeProjectID
+				}
+				break
+			}
+			lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
 		}
+	}
+
+	if projectID == "" {
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return nil, network.ErrMissingCloudCodeProjectID
 	}
 
 	// 2. 请求 fetchAvailableModels 获取官方模型列表（与宿主一致仅传 project，避免 CCPA 返回 400 INVALID_ARGUMENT）
@@ -177,6 +201,9 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
 		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
+			if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+				return nil, err
+			}
 			lastErr = err
 			continue
 		}
@@ -187,6 +214,9 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 			log.Printf("[CatalogProbe] fetchAvailableModels 失败 (%s HTTP %d): %s",
 				host, status, network.SummarizeCloudCodeErrorBody(body, 200))
 			lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
+			if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+				break
+			}
 			continue
 		}
 
@@ -217,12 +247,16 @@ var errUnauthorized = errors.New("HTTP 401 Unauthorized: Access Token 已失效"
 
 // postJSON 向上游发送一次 JSON POST 请求，返回响应体、状态码与错误。
 func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, int, error) {
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(p.userAgentProvider)
+	if uaErr != nil {
+		return "", 0, uaErr
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
 	if err != nil {
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", p.userAgent())
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := p.httpClient.Do(req)

@@ -131,13 +131,13 @@ func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string,
 	}
 
 	token := strings.TrimSpace(probe.AccessToken)
+	userAgent, uaErr := ResolveCloudCodeUserAgentStrict(func() string { return probe.UserAgent })
+	if uaErr != nil {
+		return outboundProbeOutcome{err: uaErr.Error()}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(outboundProbeBody))
 	if err != nil {
 		return outboundProbeOutcome{err: "构造探测请求失败: " + err.Error()}
-	}
-	userAgent := strings.TrimSpace(probe.UserAgent)
-	if userAgent == "" {
-		userAgent = CloudCodeUserAgent("", "")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)

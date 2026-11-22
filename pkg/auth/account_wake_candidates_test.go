@@ -208,6 +208,7 @@ func TestWakeSingleAccount(t *testing.T) {
 		candidates []string,
 		prompt string,
 		registry *network.Registry,
+		_ network.ProjectIDWriter,
 	) (*AccountWakeResult, error) {
 		return &AccountWakeResult{
 			AccountID:       account.ID,
@@ -293,6 +294,7 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 		candidates []string,
 		prompt string,
 		registry *network.Registry,
+		_ network.ProjectIDWriter,
 	) (*AccountWakeResult, error) {
 		if candidates[0] == "gemini-3.8-flash-high" {
 			return &AccountWakeResult{
@@ -339,6 +341,7 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 		candidates []string,
 		prompt string,
 		registry *network.Registry,
+		_ network.ProjectIDWriter,
 	) (*AccountWakeResult, error) {
 		return &AccountWakeResult{
 			AccountID:       account.ID,

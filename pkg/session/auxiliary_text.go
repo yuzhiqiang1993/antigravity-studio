@@ -43,6 +43,7 @@ type AuxiliaryTextRequest struct {
 	Quotas            map[string]model.AccountQuotaSnapshot
 	HTTPClient        *http.Client
 	ClientForAccount  func(*model.AccountInfo) *http.Client
+	WriteProjectID    network.ProjectIDWriter
 	OfficialEndpoint  string
 	LocalProxyBaseURL string
 	ForceLocalProxy   bool
@@ -168,7 +169,11 @@ func executeOfficialAuxiliaryText[T any](
 		}
 		acc := &accounts[i]
 		accClient := resolveAccountAuxiliaryClient(req, fallbackClient, acc, timeout)
-		projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.Language)
+		projectID, projErr := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.WriteProjectID)
+		if projErr != nil {
+			lastErr = projErr
+			break
+		}
 		attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, i+1 < len(accounts))
 		res, err := callCloudCodeAuxiliaryText(attemptCtx, endpoint, acc, projectID, modelID, accClient, req, spec, parseOfficial)
 		cancelAttempt()
@@ -227,27 +232,23 @@ func callCloudCodeAuxiliaryText[T any](
 		}
 	}
 
-	payload := map[string]any{
-		"model": modelID,
-		"request": map[string]any{
-			"model": modelID,
-			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": req.SystemPrompt}},
-			},
-			"contents": []map[string]any{
-				{
-					"role":  "user",
-					"parts": []map[string]string{{"text": req.UserInput}},
-				},
-			},
-			"generationConfig": genConfig,
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	if uaErr != nil {
+		return result, uaErr
+	}
+	innerReq := map[string]any{
+		"systemInstruction": map[string]any{
+			"parts": []map[string]string{{"text": req.SystemPrompt}},
 		},
+		"contents": []map[string]any{
+			{
+				"role":  "user",
+				"parts": []map[string]string{{"text": req.UserInput}},
+			},
+		},
+		"generationConfig": genConfig,
 	}
-	if strings.TrimSpace(projectID) != "" {
-		payload["project"] = strings.TrimSpace(projectID)
-	}
-
-	bodyBytes, err := json.Marshal(payload)
+	bodyBytes, err := network.BuildOfficialGenerateEnvelope(projectID, modelID, innerReq, ua)
 	if err != nil {
 		return result, err
 	}
@@ -345,6 +346,10 @@ func postCloudCodeJSONAttemptWithAction(
 	lang, actionZh, actionEn string,
 	attempt *AuxiliaryTextAttempt,
 ) ([]byte, error) {
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	if uaErr != nil {
+		return nil, uaErr
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
@@ -355,10 +360,6 @@ func postCloudCodeJSONAttemptWithAction(
 		req.Header.Set("Accept", "text/event-stream, application/json")
 	} else {
 		req.Header.Set("Accept", "application/json")
-	}
-	ua := strings.TrimSpace(network.DefaultCloudCodeHostUserAgent())
-	if ua == "" {
-		ua = "antigravity/2.30.0"
 	}
 	req.Header.Set("User-Agent", ua)
 

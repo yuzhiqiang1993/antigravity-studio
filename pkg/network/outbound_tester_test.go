@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -15,6 +16,8 @@ import (
 
 // TestOutboundProxy 必须按真实 Cloud Code 会话的语义判定，而不是"能握手就算通"。
 func TestOutboundProxyValidatesRealSession(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	SetCloudCodeHostVersion("2.34.0")
 	tests := []struct {
 		name        string
 		status      int
@@ -113,6 +116,8 @@ func TestOutboundProxyValidatesRealSession(t *testing.T) {
 
 // 代理不可用时要如实报失败，并把"直连可连通"作为诊断信息，而不是判定测试通过。
 func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	SetCloudCodeHostVersion("2.34.0")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"currentTier":{"id":"standard"}}`))
 	}))
@@ -146,6 +151,8 @@ func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
 
 // 关闭直连回退时，探测不得为诊断而直连，避免账号凭据绕过用户明确配置的代理。
 func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	SetCloudCodeHostVersion("2.34.0")
 	var hits int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
@@ -171,6 +178,8 @@ func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
 
 // 无可用代理且关闭直连回退时，必须在发起任何请求前给出明确原因。
 func TestOutboundProxyBlocksStrictWithoutRoute(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	SetCloudCodeHostVersion("2.34.0")
 	tests := []struct {
 		name string
 		cfg  model.OutboundProxyConfig
@@ -215,7 +224,10 @@ func closedPort(t *testing.T) int {
 }
 
 func TestOfficialModelProbesTargetModel(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	SetCloudCodeHostVersion("2.34.0")
 	var seenModel string
+	var seenBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
@@ -223,14 +235,21 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 			_, _ = w.Write([]byte(`{"cloudaicompanionProject":{"id":"proj-official-probe"}}`))
 		case "/v1internal:streamGenerateContent":
 			var body struct {
-				Project string `json:"project"`
-				Model   string `json:"model"`
+				Project     string `json:"project"`
+				Model       string `json:"model"`
+				RequestID   string `json:"requestId"`
+				RequestType string `json:"requestType"`
+				UserAgent   string `json:"userAgent"`
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			var rawMap map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&rawMap)
+			seenBody = rawMap
+			rawBytes, _ := json.Marshal(rawMap)
+			_ = json.Unmarshal(rawBytes, &body)
 			seenModel = body.Model
-			if body.Project != "proj-official-probe" {
+			if body.Project != "proj-official-probe" || body.RequestID == "" || body.RequestType != "agent" || !strings.HasPrefix(body.UserAgent, "antigravity/hub/2.34.0 ") {
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte("unexpected project: " + body.Project))
+				_, _ = w.Write([]byte("unexpected envelope"))
 				return
 			}
 			if body.Model == "claude-opus-5-5" {
@@ -239,7 +258,11 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n"))
+			if body.Model == "incomplete" {
+				_, _ = w.Write([]byte("data: [DONE]\n\n"))
+				return
+			}
+			_, _ = w.Write([]byte("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}\n\n"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -256,9 +279,48 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 	if okRes.Status != "success" || seenModel != "gemini-3.8-flash-high" || !strings.Contains(okRes.Message, "gemini-3.8-flash-high") {
 		t.Fatalf("expected model probe success, got seen=%q res=%+v", seenModel, okRes)
 	}
+	if reqObj, ok := seenBody["request"].(map[string]any); !ok || fmt.Sprint(reqObj["sessionId"]) == "" {
+		t.Fatalf("expected official sessionId in envelope, got %+v", seenBody)
+	}
+
+	if res := TestOfficialModel(context.Background(), acc, "incomplete", srv.Client()); res.Status != "error" || res.StatusCode != http.StatusOK {
+		t.Fatalf("empty generation must not report model success: %+v", res)
+	}
 
 	denyRes := TestOfficialModel(context.Background(), acc, "claude-opus-5-5", srv.Client())
 	if denyRes.Status != "error" || denyRes.StatusCode != http.StatusForbidden || !strings.Contains(denyRes.Error, "claude-opus-5-5") {
 		t.Fatalf("expected 403 model probe failure, got %+v", denyRes)
+	}
+}
+
+func TestResolveCloudCodeProjectIDRequiresRealProject(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	ResetCloudCodeHostProfilesForTest()
+	SetCloudCodeHostVersion("2.34.0")
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") == "Bearer missing-project" {
+			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"cloudaicompanionProject":"real-proj-%d"}`, n)))
+	}))
+	defer srv.Close()
+
+	// 缺失真实 cloudaicompanionProject 时必须报错阻断，绝不返回假字符串
+	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", nil, nil); err != ErrMissingCloudCodeProjectID || proj != "" {
+		t.Fatalf("missing project = (%q, %v), want ErrMissingCloudCodeProjectID", proj, err)
+	}
+
+	var resolved string
+	proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-real"}, "real-token", nil, func(_ model.AccountInfo, p string) error {
+		resolved = p
+		return nil
+	})
+	if err != nil || proj != "real-proj-2" || resolved != "real-proj-2" {
+		t.Fatalf("real project = (%q, %q, %v)", proj, resolved, err)
 	}
 }

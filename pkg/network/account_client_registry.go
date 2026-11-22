@@ -7,6 +7,7 @@ package network
 
 import (
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -133,7 +134,7 @@ func (r *Registry) IsSelfGatewayURL(rawURL string) bool {
 	}, gatewayPort)
 }
 
-// InvalidateGlobalPool 替换全局客户端与 Transport，并关闭旧连接池的空闲连接。
+// InvalidateGlobalPool 替换全局客户端与 Transport，并关闭全局及所有未绑定专属代理账号的连接池空闲连接。
 //
 // 出站代理目标变化后必须调用，否则旧 Transport 仍持有指向旧代理的空闲连接。
 func (r *Registry) InvalidateGlobalPool() {
@@ -143,10 +144,22 @@ func (r *Registry) InvalidateGlobalPool() {
 	// 已交给调用方的客户端保持不变，避免与在途 Do 并发读写 Transport。
 	r.apiClient = &http.Client{Timeout: APITimeout, Transport: r.globalTransport}
 	r.gatewayClient = &http.Client{Timeout: GatewayTimeout, Transport: r.globalTransport}
+	var stale []*http.Transport
+	for key, tr := range r.transports {
+		if strings.HasSuffix(key, "|global") {
+			delete(r.apiClients, key)
+			delete(r.gatewayClients, key)
+			delete(r.transports, key)
+			if tr != nil {
+				stale = append(stale, tr)
+			}
+		}
+	}
 	r.mu.Unlock()
 	if old != nil {
 		old.CloseIdleConnections()
 	}
+	closeIdleTransports(stale)
 }
 
 func defaultHTTP2Config() *http.HTTP2Config {
@@ -221,69 +234,145 @@ func (r *Registry) GlobalTransport() http.RoundTripper {
 }
 
 // GetAPIClient 返回账号短请求客户端。
-//
-// 账号未配置有效专属代理时直接返回全局单例。
+// 按账号物理隔离 HTTP/2 与 TLS 连接池；未指定账号且无专属代理时回退全局单例。
 func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	cfg := accountProxyConfig(account)
-	if cfg == nil || !IsValidProxyConfig(*cfg) {
-		return r.apiClient
-	}
-	key := CacheKey(*cfg)
-
-	if client, ok := r.apiClients[key]; ok {
-		return client
-	}
-	transport := r.scopedTransportLocked(key, cfg, false)
-	client := &http.Client{
-		Timeout:   APITimeout,
-		Transport: transport,
-	}
-	r.apiClients[key] = client
-	return client
+	return r.getClient(account, false)
 }
 
 // GetGatewayClient 返回账号长流式客户端。
 func (r *Registry) GetGatewayClient(account *model.AccountInfo) *http.Client {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	return r.getClient(account, true)
+}
 
-	cfg := accountProxyConfig(account)
-	if cfg == nil || !IsValidProxyConfig(*cfg) {
-		return r.gatewayClient
+// NewEphemeralAPIClient 构造随全局代理选路的一次性独立短请求客户端，用完须调用返回的清理函数。
+func (r *Registry) NewEphemeralAPIClient(timeout time.Duration) (*http.Client, func()) {
+	if timeout <= 0 {
+		timeout = APITimeout
 	}
-	key := CacheKey(*cfg)
+	if r == nil {
+		return newAutoProxyClient(timeout)
+	}
+	tr := &http.Transport{
+		Proxy:                 r.globalProxyFunc(),
+		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          2,
+		MaxIdleConnsPerHost:   1,
+		MaxConnsPerHost:       2,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   ConnectTimeout,
+		TLSClientConfig:       isolatedAccountTLSConfig(),
+		ForceAttemptHTTP2:     true,
+		HTTP2:                 defaultHTTP2Config(),
+		ResponseHeaderTimeout: timeout,
+	}
+	return &http.Client{Timeout: timeout, Transport: tr}, tr.CloseIdleConnections
+}
 
-	if client, ok := r.gatewayClients[key]; ok {
+func isolatedAccountTLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		ClientSessionCache: tls.NewLRUClientSessionCache(8),
+	}
+}
+
+func clientPoolIdentity(account *model.AccountInfo) (key string, accID string, cfg *model.AccountProxyConfig, isGlobal bool) {
+	if account != nil {
+		accID = strings.TrimSpace(account.ID)
+	}
+	rawCfg := accountProxyConfig(account)
+	hasCustomProxy := rawCfg != nil && IsValidProxyConfig(*rawCfg)
+	if accID == "" {
+		if !hasCustomProxy {
+			return "", "", nil, true
+		}
+		return "anon|" + CacheKey(*rawCfg), "", rawCfg, false
+	}
+	if hasCustomProxy {
+		return "acc:" + accID + "|" + CacheKey(*rawCfg), accID, rawCfg, false
+	}
+	return "acc:" + accID + "|global", accID, nil, true
+}
+
+func (r *Registry) getClient(account *model.AccountInfo, isStreaming bool) *http.Client {
+	r.mu.Lock()
+	key, accID, cfg, isGlobal := clientPoolIdentity(account)
+	if key == "" {
+		client := r.apiClient
+		if isStreaming {
+			client = r.gatewayClient
+		}
+		r.mu.Unlock()
 		return client
 	}
-	transport := r.scopedTransportLocked(key, cfg, true)
-	client := &http.Client{
-		Timeout:   GatewayTimeout,
-		Transport: transport,
+	// 测试通过替换 GlobalAPIClient().Transport / GetGatewayClient(nil).Transport 拦截全局出口流量时尊重其覆盖。
+	if isGlobal {
+		if isStreaming && r.gatewayClient.Transport != r.globalTransport {
+			client := r.gatewayClient
+			r.mu.Unlock()
+			return client
+		}
+		if !isStreaming && r.apiClient.Transport != r.globalTransport {
+			client := r.apiClient
+			r.mu.Unlock()
+			return client
+		}
 	}
-	r.gatewayClients[key] = client
+
+	var stale []*http.Transport
+	if accID != "" {
+		prefix := "acc:" + accID + "|"
+		for existingKey, tr := range r.transports {
+			if strings.HasPrefix(existingKey, prefix) && existingKey != key {
+				delete(r.apiClients, existingKey)
+				delete(r.gatewayClients, existingKey)
+				delete(r.transports, existingKey)
+				if tr != nil {
+					stale = append(stale, tr)
+				}
+			}
+		}
+	}
+
+	clientsMap := r.apiClients
+	timeout := APITimeout
+	if isStreaming {
+		clientsMap = r.gatewayClients
+		timeout = GatewayTimeout
+	}
+	client, ok := clientsMap[key]
+	if !ok {
+		transport := r.scopedTransportLocked(key, cfg, isGlobal, isStreaming)
+		client = &http.Client{
+			Timeout:   timeout,
+			Transport: transport,
+		}
+		clientsMap[key] = client
+	}
+	r.mu.Unlock()
+
+	closeIdleTransports(stale)
 	return client
 }
 
-// scopedTransportLocked 构造专有 Transport（调用方需持有 r.mu）。
-//
-// api 与 gateway 复用同一 Transport 实例，同时承载连接池与单宿主并发上限。
-func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConfig, isStreaming bool) *http.Transport {
+// scopedTransportLocked 构造账号物理隔离 Transport（调用方需持有 r.mu）。
+func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConfig, isGlobal, isStreaming bool) *http.Transport {
 	if transport, ok := r.transports[key]; ok {
 		return transport
 	}
 
+	proxyFn := r.globalProxyFunc()
+	if !isGlobal && cfg != nil {
+		proxyFn = r.scopedProxyFunc(cfg)
+	}
 	transport := &http.Transport{
-		Proxy:               r.scopedProxyFunc(cfg),
+		Proxy:               proxyFn,
 		DialContext:         (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:        ScopedPoolMaxIdleConns,
-		MaxIdleConnsPerHost: ScopedMaxConnsPerHost,
-		MaxConnsPerHost:     ScopedMaxConnsPerHost,
-		IdleConnTimeout:     ScopedPoolKeepAlive,
+		MaxIdleConns:        8,
+		MaxIdleConnsPerHost: 2,
+		MaxConnsPerHost:     4,
+		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: ConnectTimeout,
+		TLSClientConfig:     isolatedAccountTLSConfig(),
 		ForceAttemptHTTP2:   true,
 		HTTP2:               defaultHTTP2Config(),
 	}
@@ -375,18 +464,32 @@ func (r *Registry) ActiveScopedTransportCount() int {
 
 // UnregisterProxyClient 注销指定代理配置对应的客户端与底层连接池。
 func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
-	r.removeKey(CacheKey(cfg))
+	suffix := "|" + CacheKey(cfg)
+	r.mu.Lock()
+	var stale []*http.Transport
+	for key, tr := range r.transports {
+		if key == CacheKey(cfg) || strings.HasSuffix(key, suffix) {
+			delete(r.apiClients, key)
+			delete(r.gatewayClients, key)
+			delete(r.transports, key)
+			if tr != nil {
+				stale = append(stale, tr)
+			}
+		}
+	}
+	r.mu.Unlock()
+	closeIdleTransports(stale)
 }
 
-// PruneUnusedProxyClients 清理不再被任何现存账号引用的专有代理客户端与底层连接池。
+// PruneUnusedProxyClients 清理不再被任何现存账号引用的客户端与底层连接池。
 func (r *Registry) PruneUnusedProxyClients(accounts []model.AccountInfo) int {
 	if r == nil {
 		return 0
 	}
 	activeKeys := make(map[string]struct{}, len(accounts))
 	for i := range accounts {
-		if cfg := accounts[i].ProxyConfig; cfg != nil && IsValidProxyConfig(*cfg) {
-			activeKeys[CacheKey(*cfg)] = struct{}{}
+		if key, _, _, _ := clientPoolIdentity(&accounts[i]); key != "" {
+			activeKeys[key] = struct{}{}
 		}
 	}
 
@@ -404,10 +507,16 @@ func (r *Registry) PruneUnusedProxyClients(accounts []model.AccountInfo) int {
 	}
 	r.mu.Unlock()
 
-	for _, tr := range stale {
-		tr.CloseIdleConnections()
-	}
+	closeIdleTransports(stale)
 	return len(stale)
+}
+
+func closeIdleTransports(list []*http.Transport) {
+	for _, tr := range list {
+		if tr != nil {
+			tr.CloseIdleConnections()
+		}
+	}
 }
 
 // CloseIdleConnections 关闭全局及专有连接池的所有空闲连接，保持实例与连接池配置供后续请求复用。
@@ -427,9 +536,7 @@ func (r *Registry) CloseIdleConnections() {
 	}
 	r.mu.Unlock()
 
-	for _, t := range list {
-		t.CloseIdleConnections()
-	}
+	closeIdleTransports(list)
 }
 
 // CloseAll 释放全部专有资源。
@@ -444,21 +551,5 @@ func (r *Registry) CloseAll() {
 	r.transports = map[string]*http.Transport{}
 	r.mu.Unlock()
 
-	for _, t := range transports {
-		t.CloseIdleConnections()
-	}
-}
-
-// removeKey 移除指定键的全部客户端与连接池。
-func (r *Registry) removeKey(key string) {
-	r.mu.Lock()
-	transport := r.transports[key]
-	delete(r.apiClients, key)
-	delete(r.gatewayClients, key)
-	delete(r.transports, key)
-	r.mu.Unlock()
-
-	if transport != nil {
-		transport.CloseIdleConnections()
-	}
+	closeIdleTransports(transports)
 }

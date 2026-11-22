@@ -575,7 +575,7 @@ func TestManualRefreshBackfillsCohortWithoutClearingConfirmedSuspension(t *testi
 		t.Fatalf("expected ToS error message to be preserved, got: %v", snap.ErrorMessage)
 	}
 
-	// 重新登录覆盖保存账号（恢复 ACTIVE 且清除旧错误）后，再次刷新应正常解除封禁态。
+	// 重新登录即使清除了账号错误，控制面也不能洗掉已有封禁快照。
 	reauthed := model.AccountInfo{
 		ID:      acc.ID,
 		Profile: acc.Profile,
@@ -588,14 +588,17 @@ func TestManualRefreshBackfillsCohortWithoutClearingConfirmedSuspension(t *testi
 	if err != nil {
 		t.Fatalf("RefreshAccount after reauth: %v", err)
 	}
-	if restored.IsForbidden || !restored.HasAdvancedModelsCohort || len(restored.Models) != 2 {
-		t.Fatalf("expected restored active snapshot after reauth, got: %+v", restored)
+	if !restored.IsForbidden || !restored.HasAdvancedModelsCohort || len(restored.Models) != 0 {
+		t.Fatalf("reauth must not clear the restriction without an inference recheck: %+v", restored)
 	}
 }
 
 func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testing.T) {
 	var inferenceSuspended atomic.Bool
 	inferenceSuspended.Store(true)
+	var probeBody atomic.Value
+	var truncated atomic.Bool
+	probeBody.Store("")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -611,7 +614,11 @@ func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testi
 				_, _ = w.Write([]byte(`[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`))
 				return
 			}
-			w.WriteHeader(http.StatusOK)
+			w.Header().Set("Content-Type", "text/event-stream")
+			if truncated.Load() {
+				w.Header().Set("Content-Length", "4096") // io.ErrUnexpectedEOF even after a complete terminal frame
+			}
+			_, _ = w.Write([]byte(probeBody.Load().(string)))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -649,8 +656,23 @@ func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testi
 		t.Fatalf("expected account marked ERROR with TOS_VIOLATION, got status=%q err=%v", gotAcc.Status, gotAcc.LastErrorMessage)
 	}
 
-	// 模拟申诉解封：streamGenerateContent 返回 200 OK，手动刷新验证应自动解除 ERROR
 	inferenceSuspended.Store(false)
+	text := `data: {"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}}` + "\n\n"
+	for _, body := range []string{"", "data: [DONE]\n\n", text, text + `data: {"error":{"code":403}}` + "\n\ndata: [DONE]\n\n", text + "event: error\ndata: {}\n\n", text + "data: [DONE]\n"} {
+		probeBody.Store(body)
+		snap, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), *gotAcc)
+		stored, _ := accountStore.GetAccount(context.Background(), acc.ID)
+		if err != nil || !snap.IsForbidden || !stored.IsSuspended() {
+			t.Fatalf("inconclusive stream %q changed restriction: snap=%+v account=%v err=%v", body, snap, stored.Status, err)
+		}
+	}
+	probeBody.Store(text + "data: [DONE]\n\n")
+	truncated.Store(true)
+	partial, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), *gotAcc)
+	if err != nil || !partial.IsForbidden {
+		t.Fatalf("transport truncation cleared the ban: snapshot=%+v err=%v", partial, err)
+	}
+	truncated.Store(false)
 	restored, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), *gotAcc)
 	if err != nil {
 		t.Fatalf("RefreshAccount with inference probe (recovered): %v", err)

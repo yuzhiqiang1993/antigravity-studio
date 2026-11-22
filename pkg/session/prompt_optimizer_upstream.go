@@ -2,14 +2,11 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -18,11 +15,8 @@ import (
 const (
 	cloudCodeDefaultBaseURL       = network.DefaultCloudCodeBaseURL
 	cloudCodeStreamGenerateSuffix = "/v1internal:streamGenerateContent?alt=sse"
-	cloudCodeDefaultProjectID     = network.DefaultCloudCodeProjectID
 	promptOptimizeMaxOutputTokens = 4096
 )
-
-var optimizeProjectIDCache sync.Map
 
 func resolveOptimizeEndpoint(rawEndpoint string) (endpoint string, baseURL string) {
 	endpoint = strings.TrimSpace(rawEndpoint)
@@ -45,57 +39,20 @@ func resolveOptimizeProjectID(
 	account *model.AccountInfo,
 	baseURL string,
 	client *http.Client,
-	lang string,
-) string {
+	writeProject network.ProjectIDWriter,
+) (string, error) {
 	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
-		return ""
+		return "", fmt.Errorf("解析真实 cloudaicompanionProject 失败: 缺少可用账号或凭据")
 	}
-	accKey := strings.TrimSpace(account.Profile.Email)
-	if accKey == "" {
-		accKey = strings.TrimSpace(account.ID)
-	}
-	cacheKey := strings.TrimRight(baseURL, "/") + "|" + accKey
-	if accKey != "" {
-		if cached, ok := optimizeProjectIDCache.Load(cacheKey); ok {
-			if proj, ok := cached.(string); ok && proj != "" {
-				return proj
-			}
-		}
-	}
-	loadCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	loadRaw, err := postCloudCodeJSON(
-		loadCtx,
+	return network.ResolveCloudCodeProjectID(
+		ctx,
 		client,
-		strings.TrimRight(baseURL, "/")+"/v1internal:loadCodeAssist",
+		baseURL,
+		*account,
 		account.Tokens.AccessToken,
-		[]byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
-		false,
-		lang,
+		nil,
+		writeProject,
 	)
-	if err == nil {
-		var loadResp struct {
-			Project json.RawMessage `json:"cloudaicompanionProject"`
-		}
-		if json.Unmarshal(loadRaw, &loadResp) == nil && len(loadResp.Project) > 0 {
-			var projectID string
-			if json.Unmarshal(loadResp.Project, &projectID) != nil {
-				var projObj struct {
-					ID string `json:"id"`
-				}
-				if json.Unmarshal(loadResp.Project, &projObj) == nil {
-					projectID = projObj.ID
-				}
-			}
-			if projectID = strings.TrimSpace(projectID); projectID != "" {
-				if accKey != "" {
-					optimizeProjectIDCache.Store(cacheKey, projectID)
-				}
-				return projectID
-			}
-		}
-	}
-	return cloudCodeDefaultProjectID
 }
 
 func callCloudCodeOptimize(

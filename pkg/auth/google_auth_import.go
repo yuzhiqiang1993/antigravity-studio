@@ -25,6 +25,19 @@ func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndReg
 }
 
 func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, accountAndRegistry ...any) (string, int64, error) {
+	var acc *model.AccountInfo
+	var reg *network.Registry
+	for _, arg := range accountAndRegistry {
+		if a, ok := arg.(*model.AccountInfo); ok {
+			acc = a
+		} else if r, ok := arg.(*network.Registry); ok {
+			reg = r
+		}
+	}
+	return m.refreshAccessTokenWithClient(ctx, refreshToken, m.resolveHTTPClient(acc, reg))
+}
+
+func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
 	if strings.TrimSpace(refreshToken) == "" {
 		return "", 0, fmt.Errorf("refresh_token 为空，无法续期")
 	}
@@ -35,16 +48,6 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 	form.Set("refresh_token", refreshToken)
 	form.Set("grant_type", "refresh_token")
 
-	var acc *model.AccountInfo
-	var reg *network.Registry
-	for _, arg := range accountAndRegistry {
-		if a, ok := arg.(*model.AccountInfo); ok {
-			acc = a
-		} else if r, ok := arg.(*network.Registry); ok {
-			reg = r
-		}
-	}
-	client := m.resolveHTTPClient(acc, reg)
 	resp, err := doOAuthRequestWithRetry(
 		ctx,
 		client,
@@ -111,18 +114,32 @@ func tokenRefreshError(status int, body []byte) error {
 
 // ImportEntryViaRefreshToken 通过给定的 RefreshTokenEntry 真实向 Google 兑换 access_token 并拉取用户信息
 func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (*model.AccountInfo, error) {
+	return m.importEntryWithClient(entry, m.resolveHTTPClient(nil, nil))
+}
+
+func (m *OAuthFlowManager) newBatchImportClient() (*http.Client, func()) {
+	m.mu.Lock()
+	reg := m.clientRegistry
+	m.mu.Unlock()
+	if reg != nil {
+		return reg.NewEphemeralAPIClient(15 * time.Second)
+	}
+	return m.resolveHTTPClient(nil, nil), func() {}
+}
+
+func (m *OAuthFlowManager) importEntryWithClient(entry RefreshTokenEntry, client *http.Client) (*model.AccountInfo, error) {
 	trimmed := strings.TrimSpace(entry.Token)
 	if trimmed == "" {
 		return nil, fmt.Errorf("refresh_token 为空")
 	}
 
-	accessToken, expiry, err := m.RefreshAccessToken(trimmed)
+	accessToken, expiry, err := m.refreshAccessTokenWithClient(context.Background(), trimmed, client)
 	if err != nil {
 		return nil, fmt.Errorf("使用 refresh_token 换取凭据失败: %w", err)
 	}
 
 	// 拉取用户 Profile
-	userInfo, err := m.fetchGoogleUserInfo(context.Background(), m.resolveHTTPClient(nil, nil), accessToken)
+	userInfo, err := m.fetchGoogleUserInfo(context.Background(), client, accessToken)
 	if err != nil {
 		return nil, err
 	}
@@ -257,14 +274,14 @@ type BatchImportResult struct {
 	Errors           []string            `json:"errors"`
 }
 
-// ImportBatchEntries 并发批量导入多条 RefreshTokenEntry
+// ImportBatchEntries 并发受限（<=2）、连接物理隔离、带随机抖动地批量导入多条 RefreshTokenEntry。
 func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concurrency int) (*BatchImportResult, error) {
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
 	}
 
-	if concurrency <= 0 {
-		concurrency = 6
+	if concurrency <= 0 || concurrency > 2 {
+		concurrency = 2
 	}
 
 	type importResult struct {
@@ -276,16 +293,23 @@ func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concu
 	resultsChan := make(chan importResult, len(entries))
 
 	var wg sync.WaitGroup
-	for _, entry := range entries {
+	for idx, entry := range entries {
 		wg.Add(1)
-		go func(e RefreshTokenEntry) {
+		go func(i int, e RefreshTokenEntry) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			acc, err := m.ImportEntryViaRefreshToken(e)
+			if i > 0 {
+				waitAuthPacing(context.Background(), batchImportJitterFn)
+			}
+			client, cleanup := m.newBatchImportClient()
+			if cleanup != nil {
+				defer cleanup()
+			}
+			acc, err := m.importEntryWithClient(e, client)
 			resultsChan <- importResult{account: acc, err: err}
-		}(entry)
+		}(idx, entry)
 	}
 
 	wg.Wait()
@@ -308,7 +332,7 @@ func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concu
 	return result, nil
 }
 
-// ImportBatchRawText 解析并并发批量导入原始文本
+// ImportBatchRawText 解析并批量导入原始文本
 func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResult, error) {
 	entries, err := ParseWithError(rawText)
 	if err != nil {
@@ -317,5 +341,5 @@ func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResul
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
 	}
-	return m.ImportBatchEntries(entries, 6)
+	return m.ImportBatchEntries(entries, 2)
 }

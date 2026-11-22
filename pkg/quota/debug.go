@@ -86,7 +86,11 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			attempt := debugPostJSON(ctx, &client, cloudCodeHosts()[0]+"/v1internal:"+name, name, token, body, f.userAgentProvider)
+			targetURL := cloudCodeHosts()[0] + "/v1internal:" + name
+			if name == "streamGenerateContent" {
+				targetURL += "?alt=sse"
+			}
+			attempt := debugPostJSON(ctx, &client, targetURL, name, token, body, f.userAgentProvider)
 			result.Attempts = append(result.Attempts, attempt)
 			if attempt.StatusCode == http.StatusUnauthorized && !refreshed && ctx.Err() == nil {
 				if err := refresh(); err != nil {
@@ -114,47 +118,55 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = err.Error()
 		return result
 	}
-	var requestBody []byte
-	if endpoint == "streamGenerateContent" {
-		probeModel := modelID
-		if probeModel == "" {
-			// 未指定目标模型时，前置调用 fetchAvailableModels 动态解析此账号实际可用模型
-			modelsReqBody, _ := json.Marshal(map[string]string{"project": project})
-			modelsRespBody, err := request("fetchAvailableModels", string(modelsReqBody))
-			if err == nil {
-				parsedModels := parseModelQuotas(modelsRespBody)
-				probeModel = selectProbeModel(parsedModels)
-			}
-			if probeModel == "" {
-				result.Error = "未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型"
-				return result
-			}
-		}
-		requestBody, _ = json.Marshal(map[string]any{
-			"project": project,
-			"model":   probeModel,
-			"request": map[string]any{
-				"model": probeModel,
-				"contents": []map[string]any{
-					{
-						"role": "user",
-						"parts": []map[string]any{
-							{"text": "ping"},
-						},
-					},
-				},
-				"generationConfig": map[string]any{
-					"maxOutputTokens": 1,
-				},
-			},
-		})
-	} else {
-		requestBody, _ = json.Marshal(map[string]string{"project": project})
+	requestBody, err := buildDebugRequestBody(endpoint, project, modelID, request, f.userAgentProvider)
+	if err != nil {
+		result.Error = err.Error()
+		return result
 	}
 	if _, err := request(endpoint, string(requestBody)); err != nil {
 		result.Error = endpoint + " 失败: " + err.Error()
 	}
 	return result
+}
+
+func buildDebugRequestBody(
+	endpoint, project, modelID string,
+	request func(string, string) (string, error),
+	uaProvider func() string,
+) ([]byte, error) {
+	if endpoint != "streamGenerateContent" {
+		return json.Marshal(map[string]string{"project": project})
+	}
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(uaProvider)
+	if uaErr != nil {
+		return nil, uaErr
+	}
+	probeModel := modelID
+	if probeModel == "" {
+		// 未指定目标模型时，前置调用 fetchAvailableModels 动态解析此账号实际可用模型
+		modelsReqBody, _ := json.Marshal(map[string]string{"project": project})
+		modelsRespBody, err := request("fetchAvailableModels", string(modelsReqBody))
+		if err == nil {
+			parsedModels := parseModelQuotas(modelsRespBody)
+			probeModel = selectProbeModel(parsedModels)
+		}
+		if probeModel == "" {
+			return nil, errors.New("未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型")
+		}
+	}
+	innerReq := map[string]any{
+		"contents": []map[string]any{
+			{
+				"role":  "user",
+				"parts": []map[string]any{{"text": "hi"}},
+			},
+		},
+		"generationConfig": map[string]any{
+			"candidateCount":  1,
+			"maxOutputTokens": 16,
+		},
+	}
+	return network.BuildOfficialGenerateEnvelope(project, probeModel, innerReq, ua)
 }
 
 func parseDebugProject(body string) (string, error) {
@@ -195,8 +207,13 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 		attempt.URL = req.URL.String()
 		return
 	}
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(provider...)
+	if uaErr != nil {
+		attempt.Error = uaErr.Error()
+		return
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(provider...))
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Content-Type", "application/json")
 	if endpoint == "streamGenerateContent" {
 		req.Header.Set("Accept", "text/event-stream")

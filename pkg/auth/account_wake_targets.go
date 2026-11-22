@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -96,12 +95,10 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 	specs := wakeTargetBindings(&state, &account)
 
 	var (
-		mu              sync.Mutex
 		executedTargets int
 		successCount    int
 		rateLimited     bool
 		errs            []string
-		wg              sync.WaitGroup
 		tasks           []func()
 	)
 
@@ -119,23 +116,16 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 		*spec.model = ptr(candidates[0])
 		spec := spec
 		tasks = append(tasks, func() {
-			defer wg.Done()
 			if ctx.Err() != nil {
 				return
 			}
 			targetCtx := WithWakeCandidateObserver(ctx, func(modelID string) {
-				mu.Lock()
 				if *spec.model == nil || **spec.model != modelID {
 					*spec.model = ptr(modelID)
-					snap := state
-					mu.Unlock()
-					emitUpdate(snap)
-					return
+					emitUpdate(state)
 				}
-				mu.Unlock()
 			})
-			result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry)
-			mu.Lock()
+			result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry, r.account.UpdateCloudCodeProjectID)
 			if err != nil {
 				if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
 					*spec.model = ptr(result.ExecutedModelID)
@@ -160,21 +150,23 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 					*spec.assignedStatus = assignedWakeStatus(*spec.currentStatus, result.IsRateLimited, result.ErrorMessage)
 				}
 			}
-			snap := state
-			mu.Unlock()
-			emitUpdate(snap)
+			emitUpdate(state)
 		})
 	}
 
 	// 启动前立即广播初始候选模型与已跳过目标，使前端 0ms 显示具体模型与跳过状态
 	emitUpdate(state)
 
-	for _, task := range tasks {
-		wg.Add(1)
-		go task()
+	// 单账号多模型族改为串行依次唤醒，且组间插入 1.5~4s 随机间隔，消除单号瞬时 3 路并发脉冲。
+	for i, task := range tasks {
+		if ctx.Err() != nil {
+			break
+		}
+		if i > 0 && !waitAuthPacing(ctx, wakeTargetDelayFn) {
+			break
+		}
+		task()
 	}
-
-	wg.Wait()
 
 	finalizeAccountWakeItemState(ctx.Err(), executedTargets, successCount, rateLimited, errs, &state)
 	return state

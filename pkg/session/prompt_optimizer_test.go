@@ -15,90 +15,94 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-func TestPromptOptimizeAttemptsOfficialFailover(t *testing.T) {
-	var attempts []PromptOptimizeAttempt
-	const selected = "gpt-oss-120b-medium"
-	var generated int
-	started := time.Now()
-	client := &http.Client{Timeout: 30 * time.Second, Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "daily-cloudcode-pa.googleapis.com" {
-			t.Fatalf("official model sent to %s", r.URL)
-		}
-		for _, key := range []string{"X-Session-Id", "X-Client-Source", "X-Studio-Request-Purpose", "X-Studio-Operation-Id", "X-Goog-Api-Client"} {
-			if r.Header.Get(key) != "" {
-				t.Errorf("internal/third-party header sent directly upstream: %s", key)
+func TestPromptOptimizeAttemptsSingleBestOfficialAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		body     string
+		wantText string
+	}{
+		{"success with full official envelope", http.StatusOK, `{"candidates":[{"content":{"parts":[{"text":"optimized prompt"}]},"finishReason":"STOP"}]}`, "optimized prompt"},
+		{"429 stops without scanning second account", http.StatusTooManyRequests, `{"error":"quota exhausted"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts []PromptOptimizeAttempt
+			const selected = "gpt-oss-120b-medium"
+			var generated int
+			var seenAuths []string
+			client := &http.Client{Timeout: 30 * time.Second, Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host != "daily-cloudcode-pa.googleapis.com" {
+					t.Fatalf("official model sent to %s", r.URL)
+				}
+				for _, key := range []string{"X-Session-Id", "X-Client-Source", "X-Studio-Request-Purpose", "X-Studio-Operation-Id", "X-Goog-Api-Client"} {
+					if r.Header.Get(key) != "" {
+						t.Errorf("internal/third-party header sent directly upstream: %s", key)
+					}
+				}
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"project"}`))}, nil
+				case "/v1internal:streamGenerateContent":
+					var payload struct {
+						Project     string `json:"project"`
+						Model       string `json:"model"`
+						UserAgent   string `json:"userAgent"`
+						RequestType string `json:"requestType"`
+						RequestID   string `json:"requestId"`
+						Request     struct {
+							Model     string `json:"model"`
+							SessionID string `json:"sessionId"`
+						} `json:"request"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Model != selected || payload.Request.Model != selected {
+						t.Fatalf("unexpected generation payload: %+v, err=%v", payload, err)
+					}
+					if payload.Project != "project" || payload.UserAgent == "" || payload.RequestType != "agent" || !strings.HasPrefix(payload.RequestID, "agent/") || payload.Request.SessionID == "" {
+						t.Fatalf("incomplete official envelope: %+v", payload)
+					}
+					generated++
+					seenAuths = append(seenAuths, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+					return &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+				default:
+					t.Fatalf("unexpected path: %s", r.URL.Path)
+					return nil, nil
+				}
+			})}
+			group := func(family string, remaining float64) model.QuotaGroup {
+				return model.QuotaGroup{Family: family, Buckets: []model.ModelQuotaInfo{{Window: model.QuotaWindowFiveHour, RemainingFraction: remaining}}}
 			}
-		}
-		status, body := http.StatusOK, ""
-		switch r.URL.Path {
-		case "/v1internal:loadCodeAssist":
-			body = `{"cloudaicompanionProject":"project"}`
-		case "/v1internal:streamGenerateContent":
-			var payload struct {
-				Model   string
-				Request struct{ Model string }
+			result, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+				Text: "improve this", ModelID: selected, Language: "en", ConversationID: "conversation", ClientSource: "Antigravity IDE", OperationID: "operation",
+				Accounts: []model.AccountInfo{
+					{ID: "group-exhausted", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "blocked"}},
+					{ID: "model-exhausted", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "blocked"}},
+					{ID: "first", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "first", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+					{ID: "second", Tokens: model.OAuthTokens{AccessToken: "second", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+				},
+				Quotas: map[string]model.AccountQuotaSnapshot{
+					"group-exhausted": {Groups: []model.QuotaGroup{group("gemini", 1), group("claude", 0)}},
+					"model-exhausted": {Groups: []model.QuotaGroup{group("claude", 1)}, Models: []model.ModelQuotaInfo{{ID: selected, IsExhausted: true}}},
+					"first":           {Groups: []model.QuotaGroup{group("gemini", 0), group("claude", 0.9)}},
+					"second":          {Groups: []model.QuotaGroup{group("gemini", 1), group("claude", 0.8)}},
+				},
+				HTTPClient: client, LocalProxyBaseURL: "http://proxy.invalid",
+				ClientForAccount: func(*model.AccountInfo) *http.Client { return client },
+				OnAttempt:        func(a PromptOptimizeAttempt) { attempts = append(attempts, a) },
+			})
+			if tc.status == http.StatusOK {
+				if err != nil || result.OptimizedText != tc.wantText {
+					t.Fatalf("result=%+v err=%v", result, err)
+				}
+			} else if err == nil {
+				t.Fatalf("expected error on 429 without multi-account sweep, got result=%+v", result)
 			}
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Model != selected || payload.Request.Model != selected {
-				t.Fatalf("unexpected generation payload: %+v, err=%v", payload, err)
+			if client.Timeout != 30*time.Second {
+				t.Fatalf("modified shared account client timeout: %v", client.Timeout)
 			}
-			generated++
-			window := 60 * time.Second
-			if generated == 1 {
-				window = 10 * time.Second
+			if generated != 1 || len(attempts) != 1 || !slices.Equal(seenAuths, []string{"first"}) {
+				t.Fatalf("must attempt only the single top-ranked account once: generated=%d attempts=%d auths=%v", generated, len(attempts), seenAuths)
 			}
-			if d, ok := r.Context().Deadline(); !ok || d.Before(started.Add(window)) || d.After(time.Now().Add(window)) {
-				t.Errorf("attempt %d deadline = %v, want %v budget", generated, d, window)
-			}
-			if generated == 1 {
-				status, body = http.StatusTooManyRequests, `{"error":"quota exhausted"}`
-			} else {
-				body = `{"candidates":[{"content":{"parts":[{"text":"optimized prompt"}]},"finishReason":"STOP"}]}`
-			}
-		default:
-			t.Fatalf("unexpected path: %s", r.URL.Path)
-		}
-		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}
-	group := func(family string, remaining float64) model.QuotaGroup {
-		return model.QuotaGroup{Family: family, Buckets: []model.ModelQuotaInfo{{Window: model.QuotaWindowFiveHour, RemainingFraction: remaining}}}
-	}
-	result, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text: "improve this", ModelID: selected, Language: "en", ConversationID: "conversation", ClientSource: "Antigravity IDE", OperationID: "operation",
-		Accounts: []model.AccountInfo{
-			{ID: "group-exhausted", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "blocked"}},
-			{ID: "model-exhausted", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "blocked"}},
-			{ID: "first", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "first", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
-			{ID: "second", Tokens: model.OAuthTokens{AccessToken: "second", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
-		},
-		Quotas: map[string]model.AccountQuotaSnapshot{
-			"group-exhausted": {Groups: []model.QuotaGroup{group("gemini", 1), group("claude", 0)}},
-			"model-exhausted": {Groups: []model.QuotaGroup{group("claude", 1)}, Models: []model.ModelQuotaInfo{{ID: selected, IsExhausted: true}}},
-			"first":           {Groups: []model.QuotaGroup{group("gemini", 0), group("claude", 0.9)}},
-			"second":          {Groups: []model.QuotaGroup{group("gemini", 1), group("claude", 0.8)}},
-		},
-		HTTPClient: client, LocalProxyBaseURL: "http://proxy.invalid",
-		ClientForAccount: func(*model.AccountInfo) *http.Client { return client },
-		OnAttempt:        func(a PromptOptimizeAttempt) { attempts = append(attempts, a) },
-	})
-	if err != nil || result.OptimizedText != "optimized prompt" {
-		t.Fatalf("result=%+v err=%v", result, err)
-	}
-	if client.Timeout != 30*time.Second {
-		t.Fatalf("modified shared account client timeout: %v", client.Timeout)
-	}
-	if generated != 2 || len(attempts) != 2 {
-		t.Fatalf("generated=%d callbacks=%d", generated, len(attempts))
-	}
-	for i, a := range attempts {
-		if a.StartedAt.IsZero() || a.DurationMs < 0 || a.ModelID != selected || a.Account == nil || a.LocalProxy || !strings.Contains(string(a.RequestBody), "improve this") {
-			t.Fatalf("invalid attempt %d: %+v", i, a)
-		}
-	}
-	if a := attempts[0]; a.Account.ID != "first" || a.StatusCode != 429 || a.Err == nil || string(a.ResponseBody) != `{"error":"quota exhausted"}` {
-		t.Fatalf("failed attempt: %+v", a)
-	}
-	if a := attempts[1]; a.Account.ID != "second" || a.StatusCode != 200 || a.Err != nil || !strings.Contains(string(a.ResponseBody), "optimized prompt") {
-		t.Fatalf("successful attempt: %+v", a)
+		})
 	}
 }
 
@@ -257,13 +261,22 @@ func TestOptimizeModelQuotaIsolation(t *testing.T) {
 	}
 }
 
-// Force every generation to fail so the observed wire order includes every retry.
+// 验证候选排序完整契约，并确保端到端官方直连仅对排首位的单个账号发起 1 次请求。
 func checkOptimizeRequestOrder(t *testing.T, id string, order []string, quotas map[string]model.AccountQuotaSnapshot, want ...string) {
 	t.Helper()
 	var accounts []model.AccountInfo
 	for _, key := range order {
 		accounts = append(accounts, model.AccountInfo{ID: key, Tokens: model.OAuthTokens{AccessToken: key}})
 	}
+	selected := selectUsableOptimizeAccounts(&accounts[0], accounts, quotas, id)
+	var selectedIDs []string
+	for _, acc := range selected {
+		selectedIDs = append(selectedIDs, acc.ID)
+	}
+	if !slices.Equal(selectedIDs, want) {
+		t.Fatalf("selected order = %v, want %v", selectedIDs, want)
+	}
+
 	var got []string
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		status, body := http.StatusOK, `{"cloudaicompanionProject":"test"}`
@@ -286,8 +299,9 @@ func checkOptimizeRequestOrder(t *testing.T, id string, order []string, quotas m
 	})}
 	_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{Text: "test", ModelID: id,
 		Account: &accounts[0], Accounts: accounts, Quotas: quotas, HTTPClient: client, OfficialEndpoint: "https://optimizer.invalid/generate"})
-	if err == nil || !slices.Equal(got, want) {
-		t.Fatalf("generation accounts = %v, want %v (err=%v)", got, want, err)
+	wantWire := want[:min(len(want), 1)]
+	if err == nil || !slices.Equal(got, wantWire) {
+		t.Fatalf("generation accounts = %v, want single top account %v (err=%v)", got, wantWire, err)
 	}
 }
 
@@ -301,7 +315,7 @@ func TestPromptOptimizeSupportBeforeAttemptCap(t *testing.T) {
 		"denied": {Models: []model.ModelQuotaInfo{{ID: id, RemainingFraction: 1}, {ID: id, Disabled: true}}},
 	}
 	checkOptimizeRequestOrder(t, id, []string{"primary", "second", "third", "fourth", "no-snapshot", "denied", "exact"}, quotas,
-		"exact", "primary", "second", "third")
+		"exact", "primary", "second", "third", "fourth", "no-snapshot")
 	checkOptimizeRequestOrder(t, id, []string{"denied", "no-snapshot", "exact"}, quotas, "exact", "no-snapshot")
 }
 

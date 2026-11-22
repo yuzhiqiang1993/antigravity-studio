@@ -424,6 +424,7 @@ func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
 		"tok-1",
 		[]string{"gemini-3.8-flash-high", "gemini-2.5-flash"},
 		"ping",
+		nil, nil,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -442,6 +443,7 @@ func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
 		"tok-1",
 		[]string{"gemini-500-first", "gemini-cancel-second"},
 		"ping",
+		nil, nil,
 	)
 	if !errors.Is(cancelErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", cancelErr)
@@ -483,26 +485,26 @@ func TestClaudeScreeningMessageAndNotFoundLabel(t *testing.T) {
 }
 
 func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
-	streamBlocked := make(chan struct{})
-	defer close(streamBlocked)
-
+	var streamQuery string
+	var streamEnvelope map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"cloudaicompanionProject":{"id":"proj-early-exit"}}`))
 		case "/v1internal:streamGenerateContent":
+			streamQuery = r.URL.RawQuery
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &streamEnvelope)
 			w.Header().Set("Content-Type", "text/event-stream")
 			flusher, _ := w.(http.Flusher)
-			// 发送 CloudCode 标准包裹格式的首帧，随后挂起流模拟长输出
-			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi! I am Gemini.\"}]}}]}}\n\n"))
+			// 发送 CloudCode 标准多帧短流并正常收尾 EOF，不再在首帧处主动断流产生 RST_STREAM。
+			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi! \"}]}}]}}\n\n"))
 			if flusher != nil {
 				flusher.Flush()
 			}
-			select {
-			case <-r.Context().Done():
-			case <-streamBlocked:
-			}
+			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"I am Gemini.\"}]},\"finishReason\":\"STOP\"}]}}\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -515,26 +517,34 @@ func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 		observed = append(observed, modelID)
 	})
 
-	start := time.Now()
 	res, err := WakeAccountWithCandidatesContext(
 		ctx,
 		&model.AccountInfo{ID: "acc-early-exit"},
 		"tok-early",
 		[]string{"gemini-3.8-flash-high"},
 		"ping",
+		nil, nil,
 	)
-	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if !res.Success || res.ResponseText != "Hi! I am Gemini." || res.ExecutedModelID != "gemini-3.8-flash-high" {
 		t.Fatalf("unexpected wake result: %+v", res)
 	}
+	if streamQuery != "alt=sse" {
+		t.Fatalf("wake query = %q, want alt=sse", streamQuery)
+	}
+	for _, field := range []string{"project", "model", "userAgent", "requestType", "requestId", "request"} {
+		if _, ok := streamEnvelope[field]; !ok {
+			t.Fatalf("wake envelope missing %q: %+v", field, streamEnvelope)
+		}
+	}
+	reqObj, _ := streamEnvelope["request"].(map[string]any)
+	if sessID, _ := reqObj["sessionId"].(string); strings.TrimSpace(sessID) == "" {
+		t.Fatalf("wake inner request missing sessionId: %+v", streamEnvelope)
+	}
 	if len(observed) != 1 || observed[0] != "gemini-3.8-flash-high" {
 		t.Fatalf("unexpected candidate observer calls: %v", observed)
-	}
-	if elapsed > 2*time.Second {
-		t.Fatalf("expected early exit on first SSE chunk, took %v", elapsed)
 	}
 
 	// 验证当环境变量误指向本地 Studio 调度网关端口时，唤醒请求强制绕过本地网关直连官方上游，不触发账号池调度策略

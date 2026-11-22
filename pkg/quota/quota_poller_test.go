@@ -2,12 +2,15 @@ package quota
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -52,7 +55,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch req.URL.Path {
 		case "/v1internal:loadCodeAssist":
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"test-project-1"}`))
 		case "/v1internal:retrieveUserQuotaSummary":
 			_, _ = w.Write([]byte(`{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.5},{"bucketId":"gemini-weekly","remainingFraction":0.75,"resetTime":"2030-01-02T03:04:05Z"}]}]}`))
 		case "/v1internal:fetchAvailableModels":
@@ -85,7 +88,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	requestedAt := time.Now()
 	done := make(chan struct{})
 	go func() {
-		poller.refreshBatch(context.Background(), []model.AccountInfo{account}, nil, 1)
+		poller.refreshBatch(context.Background(), []model.AccountInfo{account}, false, false)
 		close(done)
 	}()
 
@@ -95,7 +98,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		t.Fatal("quota refresh did not start")
 	}
 
-	poller.refreshBatch(context.Background(), []model.AccountInfo{account}, nil, 1)
+	poller.refreshBatch(context.Background(), []model.AccountInfo{account}, false, false)
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancelWait()
 	if _, err := refresher.RefreshAccount(waitCtx, account); err != context.DeadlineExceeded {
@@ -153,7 +156,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if err := accountStore.SaveAccounts([]model.AccountInfo{account, failedCommit}); err != nil {
 		t.Fatal(err)
 	}
-	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, nil, 1)
+	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, false, false)
 	if _, ok := accountStore.GetQuotaSnapshot(failedCommit.ID); ok {
 		t.Fatal("failed commit published an in-memory snapshot")
 	}
@@ -164,7 +167,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	beforeCancel := calls.Load()
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	poller.refreshBatch(cancelled, []model.AccountInfo{{ID: "cancelled"}}, nil, 1)
+	poller.refreshBatch(cancelled, []model.AccountInfo{{ID: "cancelled"}}, false, false)
 	if got := calls.Load(); got != beforeCancel {
 		t.Fatalf("cancelled refresh made requests: before=%d after=%d", beforeCancel, got)
 	}
@@ -230,7 +233,7 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	}
 
 	poller.Start(context.Background())
-	waitFor(started, 8, "first generation requests")
+	waitFor(started, 2, "first generation requests")
 
 	restarted := make(chan struct{})
 	go func() {
@@ -242,8 +245,8 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("restart did not wait for the cancelled generation")
 	}
-	waitFor(cancelled, 8, "first generation cancellations")
-	waitFor(started, 8, "second generation requests")
+	waitFor(cancelled, 2, "first generation cancellations")
+	waitFor(started, 2, "second generation requests")
 
 	stopped := make(chan struct{})
 	go func() {
@@ -255,10 +258,9 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("stop did not wait for the cancelled generation")
 	}
-	waitFor(cancelled, 8, "second generation cancellations")
-	// 逐账号计时后，首轮未尝试的第九个账号可先于另外八个到期；它不是取消后的补刷。
-	if got := calls.Load(); got < 16 || got > 17 {
-		t.Fatalf("unexpected requests across two generations: calls=%d, want 16 or 17", got)
+	waitFor(cancelled, 2, "second generation cancellations")
+	if got := calls.Load(); got < 4 || got > 6 {
+		t.Fatalf("unexpected requests across two generations: calls=%d, want within [4, 6]", got)
 	}
 }
 
@@ -325,7 +327,7 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 				}},
 			},
 			activeInterval: 60,
-			wantActiveSec:  15,
+			wantActiveSec:  45,
 		},
 		{
 			name: "independent argon weekly near threshold accelerates active refresh",
@@ -340,7 +342,7 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 				}},
 			},
 			activeInterval: 60,
-			wantActiveSec:  15,
+			wantActiveSec:  45,
 		},
 		{
 			name: "exhausted 5h does not accelerate",
@@ -438,14 +440,44 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 		t.Fatalf("expected diverse deterministic stagger offsets, got %d unique values", len(seenOffsets))
 	}
 
-	// 2. 纯后台批次并发限制不超过 maxBackgroundRefreshConcurrency (4)
-	if got := poller.batchConcurrency(due, map[string]bool{}, cfg); got != maxBackgroundRefreshConcurrency {
-		t.Fatalf("background batchConcurrency = %d, want %d", got, maxBackgroundRefreshConcurrency)
-	}
-	// 包含活跃账号时恢复动态并发度
-	if got := poller.batchConcurrency(due, map[string]bool{due[0].ID: true}, cfg); got <= maxBackgroundRefreshConcurrency {
-		t.Fatalf("active batchConcurrency = %d, want > %d", got, maxBackgroundRefreshConcurrency)
-	}
+	// 每个账号单独成批，限额仍须按整个实例生效。排队期间失效的账号不应访问上游。
+	synctest.Test(t, func(t *testing.T) {
+		poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, configStore, nil, nil)
+		accounts := due[:8]
+		for i := range accounts {
+			accounts[i].Tokens.AccessToken = accounts[i].ID
+		}
+		if err := accountStore.SaveAccounts(accounts); err != nil {
+			t.Fatal(err)
+		}
+		var started atomic.Int32
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		poller.refresher.fetcher.httpClient.Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			started.Add(1)
+			<-release
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		})
+		for i := range accounts {
+			go poller.refreshBatch(context.Background(), accounts[i:i+1], i < 4 || i == 6, false)
+			synctest.Wait()
+			if want := int32(min(i+1, 6)); started.Load() != want {
+				t.Fatalf("batch %d: started %d requests, want %d (4 active + 2 background)", i, started.Load(), want)
+			}
+		}
+		if err := accountStore.MarkAccountStatus(accounts[6].ID, model.AccountStatusExpired, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := accountStore.SaveQuotaSnapshot(accounts[7].ID, model.AccountQuotaSnapshot{AccountID: accounts[7].ID, IsForbidden: true}); err != nil {
+			t.Fatal(err)
+		}
+		unblock()
+		synctest.Wait()
+		if started.Load() != 6 {
+			t.Fatalf("queued restricted accounts reached upstream (%d requests)", started.Load())
+		}
+	})
 }
 
 func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
@@ -478,7 +510,7 @@ func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
 		mu.Unlock()
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"test-project-1"}`))
 		case "/v1internal:retrieveUserQuotaSummary":
 			_, _ = w.Write([]byte(`{"groups":[]}`))
 		case "/v1internal:fetchAvailableModels":

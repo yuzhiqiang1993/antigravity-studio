@@ -1,0 +1,325 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+func TestMain(m *testing.M) {
+	network.SetCloudCodeHostVersion("2.34.0")
+	wakeTargetDelayFn = nil
+	claudeRoundDelayFn = nil
+	batchImportJitterFn = nil
+	os.Exit(m.Run())
+}
+
+func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
+	t.Setenv(network.EnvCloudCodeURL, "https://screening.invalid")
+	previous := defaultHTTPClient
+	t.Cleanup(func() { defaultHTTPClient = previous })
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   model.ProviderStatus
+	}{
+		{"project 429", 429, "", model.ProviderStatusUntested},
+		{"missing credentials", 0, "", model.ProviderStatusUntested},
+		{"expired credentials", 0, "", model.ProviderStatusUntested},
+		{"refresh 429", 0, "", model.ProviderStatusUntested},
+		{"no UA", 0, "", model.ProviderStatusUntested},
+		{"transport", 0, "", model.ProviderStatusUntested},
+		{"model 401", 401, "", model.ProviderStatusUntested},
+		{"generic 403", 403, `{"error":{"message":"project disabled"}}`, model.ProviderStatusUntested},
+		{"model 503", 503, "", model.ProviderStatusUntested},
+		{"invalid response", 200, `{}`, model.ProviderStatusUntested},
+		{"partial SSE", 200, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}}` + "\n\nevent: error\ndata: {}\n\n", model.ProviderStatusUntested},
+		{"empty finish reason", 200, `{"candidates":[{"finishReason":null}]}`, model.ProviderStatusUntested},
+		{"temporary model limit", 429, "", model.ProviderStatusRateLimited},
+		{"model denial", 403, `{"error":{"message":"model not allowed"}}`, model.ProviderStatusRestricted},
+		{"model success", 200, `{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`, model.ProviderStatusAvailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			acc := model.AccountInfo{ID: tc.name, CloudCodeProjectID: "fixture", Tokens: model.OAuthTokens{AccessToken: "fixture"}}
+			persisted := model.ProviderStatusAvailable
+			if tc.want == model.ProviderStatusAvailable {
+				persisted = model.ProviderStatusRestricted
+			}
+			singleWrites, batchWrites, calls := 0, 0, 0
+			svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+				UpdateClaudeStatus: func(id string, status model.ProviderStatus) error {
+					if id != acc.ID {
+						t.Fatalf("unexpected account %q", id)
+					}
+					singleWrites++
+					persisted = status
+					return nil
+				},
+				UpdateClaudeStatuses: func(updates map[string]model.ProviderStatus) error {
+					if len(updates) != 1 || updates[acc.ID] != tc.want {
+						t.Fatalf("unexpected batch: %v", updates)
+					}
+					batchWrites++
+					return nil
+				},
+			})
+			wantCalls := 1
+			switch tc.name {
+			case "project 429":
+				acc.CloudCodeProjectID = ""
+			case "missing credentials":
+				acc.Tokens.AccessToken = ""
+				wantCalls = 0
+			case "expired credentials":
+				acc.Tokens.ExpiryTimestamp = time.Now().Add(-time.Hour).Unix()
+				wantCalls = 0
+			case "refresh 429":
+				acc.Tokens = model.OAuthTokens{RefreshToken: "fixture"}
+				wantCalls = 0
+				svc.deps.RefreshAccessToken = func(context.Context, string) (string, int64, error) { return "", 0, errors.New("HTTP 429") }
+			case "no UA":
+				network.ResetCloudCodeHostProfilesForTest()
+				t.Cleanup(func() { network.SetCloudCodeHostVersion("2.34.0") })
+				wantCalls = 0
+			case "temporary model limit":
+				wantCalls = 1 + claudeRateLimitRetries
+			}
+			defaultHTTPClient = &http.Client{Transport: refreshContextTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if (tc.name == "project 429") != strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+					t.Fatalf("unexpected stage: %s", r.URL.Path)
+				}
+				if tc.name == "transport" {
+					return nil, io.ErrUnexpectedEOF
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}
+			svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
+			run := func(t *testing.T) {
+				svc.screenOne(t.Context(), acc, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1)
+			}
+			if tc.want == model.ProviderStatusRateLimited {
+				synctest.Test(t, run) // 真实执行原有限流分支，退避只推进虚拟时间。
+			} else {
+				run(t)
+			}
+			st := svc.GetProgress().States[acc.ID]
+			if calls != wantCalls || st.AssignedStatus != tc.want || st.IsRateLimited != (tc.want == model.ProviderStatusRateLimited) || (st.Status == ClaudeScreeningSuccess) != (tc.want == model.ProviderStatusAvailable) {
+				t.Fatalf("calls=%d want %d; operation=%+v", calls, wantCalls, st)
+			}
+			n, err := svc.ApplyScreeningResults()
+			wantWrites, wantPersisted := 0, model.ProviderStatusAvailable
+			if tc.want == model.ProviderStatusRestricted || tc.want == model.ProviderStatusAvailable {
+				wantWrites, wantPersisted = 1, tc.want
+			}
+			if err != nil || n != wantWrites || singleWrites != wantWrites || batchWrites != wantWrites || persisted != wantPersisted {
+				t.Fatalf("single=%d batch=%d applied=%d err=%v qualification=%s", singleWrites, batchWrites, n, err, persisted)
+			}
+		})
+	}
+}
+
+func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
+	t.Run("wake and oauth reject empty user-agent without spoofing", func(t *testing.T) {
+		origProfiles := network.HostBuildProfileSnapshot()
+		t.Cleanup(func() {
+			network.ResetCloudCodeHostProfilesForTest()
+			for k, p := range origProfiles {
+				network.AdvanceHostBuildProfile(k, p.Subclient, p.Version, p.BuildCL)
+			}
+		})
+		network.ResetCloudCodeHostProfilesForTest()
+
+		_, wakeErr := WakeAccountWithCandidatesContext(
+			context.Background(),
+			&model.AccountInfo{ID: "acc-no-ua", CloudCodeProjectID: "proj-1"},
+			"tok",
+			[]string{"gemini-3-flash"},
+			"hi",
+			nil, nil,
+		)
+		if !errors.Is(wakeErr, network.ErrCloudCodeUserAgentUnavailable) {
+			t.Fatalf("expected wake ErrCloudCodeUserAgentUnavailable, got %v", wakeErr)
+		}
+
+		mgr := &OAuthFlowManager{tokenURL: "https://oauth.invalid/token"}
+		_, _, oauthErr := mgr.RefreshAccessTokenContext(context.Background(), "rt-1")
+		if !errors.Is(oauthErr, network.ErrCloudCodeUserAgentUnavailable) {
+			t.Fatalf("expected oauth ErrCloudCodeUserAgentUnavailable, got %v", oauthErr)
+		}
+	})
+
+	t.Run("wake and screening reject missing cloudaicompanionProject and avoid fake RESTRICTED", func(t *testing.T) {
+		var streamCalls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+				_, _ = io.WriteString(w, `{}`)
+				return
+			}
+			streamCalls.Add(1)
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		_, wakeErr := WakeAccountWithCandidatesContext(
+			context.Background(),
+			&model.AccountInfo{ID: "acc-no-proj"},
+			"tok",
+			[]string{"gemini-3-flash"},
+			"hi",
+			nil, nil,
+		)
+		if !errors.Is(wakeErr, network.ErrMissingCloudCodeProjectID) {
+			t.Fatalf("expected wake ErrMissingCloudCodeProjectID, got %v", wakeErr)
+		}
+
+		svc := NewClaudeScreeningService(ClaudeScreeningDeps{})
+		acc := model.AccountInfo{
+			ID:     "acc-screen-no-proj",
+			Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+		}
+		svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
+		svc.screenOne(context.Background(), acc, []ClaudeModelOption{{ID: "claude-sonnet", DisplayName: "Claude Sonnet", CandidateIDs: []string{"claude-sonnet"}}}, 1, 1)
+		st := svc.GetProgress().States[acc.ID]
+		if st.Status != ClaudeScreeningFailed || st.AssignedStatus != model.ProviderStatusUntested {
+			t.Fatalf("missing project must keep UNTESTED instead of RESTRICTED: %+v", st)
+		}
+		if streamCalls.Load() != 0 {
+			t.Fatalf("streamGenerateContent must not be called without real project, got %d", streamCalls.Load())
+		}
+	})
+
+	t.Run("wake targets execute serially and runner fixes millisecond expiry check", func(t *testing.T) {
+		paths := store.NewAppDataPaths(t.TempDir())
+		accStore, err := store.NewAccountStore(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 已过期的毫秒级时间戳必须被识别为过期并触发续期，而非误当成未来 50000 年有效。
+		expiredMillis := time.Now().Add(-time.Hour).UnixMilli()
+		acc := model.AccountInfo{
+			ID:      "acc-ms-expiry",
+			Profile: model.AccountProfile{Email: "ms@example.com", Tier: model.TierPro},
+			Tokens:  model.OAuthTokens{AccessToken: "stale-tok", RefreshToken: "rt", ExpiryTimestamp: expiredMillis},
+		}
+		if err := accStore.SaveAccount(acc); err != nil {
+			t.Fatal(err)
+		}
+		_ = accStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+			AccountID: acc.ID,
+			Models:    []model.ModelQuotaInfo{{ID: "gemini-3-flash"}, {ID: "claude-sonnet"}},
+		})
+
+		refreshed := 0
+		runner := NewAccountWakeRunner(
+			accStore,
+			nil,
+			func(string) (string, int64, error) {
+				refreshed++
+				return "fresh-tok", 0, nil
+			},
+			func() []model.OfficialCatalogModel {
+				return []model.OfficialCatalogModel{
+					{CatalogModelID: "gemini-3-flash", Roles: []string{"agent"}},
+					{CatalogModelID: "claude-sonnet", Roles: []string{"agent"}},
+				}
+			},
+			nil,
+			nil,
+		)
+		var maxInFlight atomic.Int32
+		var inFlight atomic.Int32
+		var seenTokens []string
+		runner.wake = func(_ context.Context, a *model.AccountInfo, tok string, candidates []string, _ string, _ *network.Registry, write network.ProjectIDWriter) (*AccountWakeResult, error) {
+			cur := inFlight.Add(1)
+			defer inFlight.Add(-1)
+			if cur > maxInFlight.Load() {
+				maxInFlight.Store(cur)
+			}
+			seenTokens = append(seenTokens, tok)
+			if err := write(*a, "proj-persisted-from-wake"); err != nil {
+				return nil, err
+			}
+			a.CloudCodeProjectID = "proj-persisted-from-wake"
+			return &AccountWakeResult{
+				AccountID:       a.ID,
+				ModelID:         candidates[0],
+				ExecutedModelID: candidates[0],
+				Success:         true,
+				ResponseText:    "ok",
+			}, nil
+		}
+
+		res, err := runner.WakeSingle(context.Background(), acc.ID, []model.AccountWakeTarget{
+			model.AccountWakeTargetGemini,
+			model.AccountWakeTargetClaude,
+		}, "hi")
+		if err != nil {
+			t.Fatalf("WakeSingle failed: %v", err)
+		}
+		if maxInFlight.Load() != 1 || res.Status != model.AccountWakeStatusSuccess {
+			t.Fatalf("expected serial target execution (maxInFlight=%d), status=%s", maxInFlight.Load(), res.Status)
+		}
+		if refreshed != 1 || len(seenTokens) != 2 || seenTokens[0] != "fresh-tok" {
+			t.Fatalf("expected expired millis token refresh once -> fresh-tok, got refreshed=%d tokens=%v", refreshed, seenTokens)
+		}
+		if got, err := accStore.GetCloudCodeProjectID(acc); err != nil || got != "proj-persisted-from-wake" {
+			t.Fatalf("persisted CloudCodeProjectID = %q, want proj-persisted-from-wake", got)
+		}
+	})
+
+	t.Run("batch import caps concurrency at 2 and isolates connections", func(t *testing.T) {
+		var active, maxConcurrent atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cur := active.Add(1)
+			defer active.Add(-1)
+			for {
+				prev := maxConcurrent.Load()
+				if cur <= prev || maxConcurrent.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			time.Sleep(15 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/token":
+				_, _ = w.Write([]byte(`{"access_token":"at","expires_in":3600}`))
+			case "/userinfo":
+				_, _ = w.Write([]byte(`{"email":"u@example.com"}`))
+			}
+		}))
+		defer srv.Close()
+
+		reg := network.NewRegistry()
+		mgr := &OAuthFlowManager{
+			tokenURL:    srv.URL + "/token",
+			userInfoURL: srv.URL + "/userinfo",
+		}
+		mgr.SetClientRegistry(reg)
+
+		entries := make([]RefreshTokenEntry, 5)
+		for i := range entries {
+			entries[i] = RefreshTokenEntry{Token: "rt-" + string(rune('a'+i))}
+		}
+		res, err := mgr.ImportBatchEntries(entries, 6)
+		if err != nil || res.SuccessCount != 5 {
+			t.Fatalf("ImportBatchEntries failed: err=%v res=%+v", err, res)
+		}
+		if maxConcurrent.Load() > 2 {
+			t.Fatalf("expected batch import concurrency <= 2, got %d", maxConcurrent.Load())
+		}
+	})
+}
