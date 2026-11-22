@@ -154,7 +154,7 @@ func hasWakeTargetPermission(account model.AccountInfo, snap *model.AccountQuota
 			}
 		}
 		for _, g := range snap.Groups {
-			if strings.EqualFold(g.ID, model.QuotaGroupGeminiArgon) {
+			if g.IsIndependentArgonGroup(nil) {
 				return true
 			}
 		}

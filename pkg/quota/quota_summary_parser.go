@@ -122,7 +122,9 @@ func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucke
 		if !ok {
 			continue
 		}
-		groupMetadata := firstString(obj, "displayName", "label", "title") + " " + firstString(obj, "description") + " " + firstString(obj, "id", "name")
+		groupTitle := firstString(obj, "displayName", "label", "title")
+		groupIdentity := groupTitle + " " + firstString(obj, "id", "name")
+		groupMetadata := groupIdentity + " " + firstString(obj, "description")
 		metadata := groupMetadata
 		for _, entry := range buckets {
 			if bucket, ok := entry.(map[string]any); ok {
@@ -133,14 +135,19 @@ func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucke
 		if family == "other" || family == "" {
 			continue
 		}
-		displayName := firstString(obj, "displayName", "label", "title")
+		displayName := groupTitle
 		if displayName == "" {
 			displayName = familyLabel(family)
 		}
 		for _, entry := range buckets {
 			if bucket, ok := entry.(map[string]any); ok {
-				// A sibling Argon bucket must not reclassify ordinary Gemini quota.
-				bucketMetadata := groupMetadata + " " + firstString(bucket, "bucketId", "bucket_id", "id")
+				// description 中的模型列举和同组其它 Argon 桶都不得将普通共享 Gemini 桶改判为独立 Argon 池。
+				bucketID := firstString(bucket, "bucketId", "bucket_id", "id")
+				bucketMetadata := groupIdentity + " " + bucketID
+				if groupTitle != "" && !strings.Contains(strings.ToLower(groupTitle), "argon") &&
+					bucketID != "" && !strings.Contains(strings.ToLower(bucketID), "argon") {
+					bucketMetadata = groupTitle + " " + bucketID
+				}
 				out = append(out, parsedQuotaBucket{
 					groupID:     quotaSummaryGroupID(family, bucketMetadata),
 					family:      family,

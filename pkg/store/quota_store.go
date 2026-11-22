@@ -154,6 +154,11 @@ func (s *quotaStoreImpl) load() error {
 	if parsed.Snapshots == nil {
 		parsed.Snapshots = make(map[string]model.AccountQuotaSnapshot)
 	}
+	for id, snap := range parsed.Snapshots {
+		if snap.NormalizeLegacySharedGeminiPools() {
+			parsed.Snapshots[id] = snap
+		}
+	}
 
 	s.mu.Lock()
 	s.data = parsed
