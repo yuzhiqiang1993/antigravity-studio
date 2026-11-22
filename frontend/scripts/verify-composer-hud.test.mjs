@@ -3081,3 +3081,140 @@ test('composer_hud clears stale metrics on new chat home view and keeps prompt o
 
   env.window.__studioHudUnmount();
 });
+
+test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and deduplicates or fixes full-width chip tokens', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  const toast = hud.querySelector('.agy-studio-hud-toast');
+  assert.ok(optBtn && toast);
+
+  // 1. 纯斜杠命令直接零延迟提示“已足够清晰”，不发后端请求
+  env.input.textContent = '/git-commit-helper';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  const beforeSlashCalls = env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length;
+  optBtn.click();
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
+  assert.match(toast.textContent, /已足够清晰/);
+
+  // 2. 超长文本（>16000 字符）在前端直接拦截，不发后端请求
+  env.input.textContent = 'a'.repeat(16001);
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
+  assert.match(toast.textContent, /16000/);
+
+  // 3. 仅有单个 Skill 芯片而无自然语言描述时同样直接短路
+  const FakeEl = env.input.constructor;
+  env.input.textContent = '';
+  env.input.children = [];
+  const onlyChip = new FakeEl('span');
+  onlyChip.setAttribute('data-lexical-decorator', 'true');
+  onlyChip.setAttribute('contenteditable', 'false');
+  onlyChip.textContent = 'humanizer-zh';
+  env.input.appendChild(onlyChip);
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
+  assert.match(toast.textContent, /已足够清晰/);
+
+  // 4. Lexical 芯片回写兼容模型返回的全角冒号与重复芯片引用
+  env.input.children = [];
+  const liveSkill = {
+    __key: 'chip-k1',
+    getKey: () => 'chip-k1',
+    getType: () => 'skill',
+    exportJSON: () => ({ type: 'skill', version: 1, skillName: 'humanizer-zh' }),
+    remove() {},
+  };
+  const liveText = {
+    __key: 'txt-k1',
+    getKey: () => 'txt-k1',
+    getType: () => 'text',
+    getTextContent: () => '帮我润色这段话 ',
+    exportJSON: () => ({ detail: 0, format: 0, mode: 'normal', style: '', text: '帮我润色这段话 ', type: 'text', version: 1 }),
+  };
+  const makePara = (children = []) => ({
+    __children: children,
+    getType: () => 'paragraph',
+    getFirstChild() { return this.__children[0] || null; },
+    getChildren() { return this.__children.slice(); },
+    append(...nodes) { this.__children.push(...nodes); },
+    remove() {},
+    exportJSON: () => ({ children: [], direction: 'ltr', format: '', indent: 0, type: 'paragraph', version: 1, textFormat: 0, textStyle: '' }),
+  });
+  const initPara = makePara([liveText, liveSkill]);
+  liveText.getNextSibling = () => liveSkill;
+  liveSkill.getNextSibling = () => null;
+  initPara.getNextSibling = () => null;
+
+  const root = {
+    __children: [initPara],
+    getFirstChild() { return this.__children[0] || null; },
+    getChildren() { return this.__children.slice(); },
+    append(...nodes) { this.__children.push(...nodes); },
+    selectEnd() {},
+  };
+  const nodeMap = new Map([['root', root], ['chip-k1', liveSkill], ['txt-k1', liveText]]);
+  const domChip = new FakeEl('span');
+  domChip.setAttribute('data-lexical-decorator', 'true');
+  domChip.setAttribute('contenteditable', 'false');
+  domChip.textContent = 'humanizer-zh';
+  env.input.appendChild(domChip);
+
+  class ParagraphKlass {
+    static importJSON() { return makePara([]); }
+  }
+  class TextKlass {
+    static importJSON(json) {
+      return {
+        getType: () => 'text',
+        getTextContent: () => json.text,
+        exportJSON: () => ({ ...json }),
+      };
+    }
+  }
+  const syncChildrenLinks = () => {
+    for (let i = 0; i < root.__children.length; i++) {
+      const p = root.__children[i];
+      p.getNextSibling = () => root.__children[i + 1] || null;
+      if (Array.isArray(p.__children)) {
+        for (let j = 0; j < p.__children.length; j++) {
+          p.__children[j].getNextSibling = () => p.__children[j + 1] || null;
+        }
+      }
+    }
+  };
+  env.input.__lexicalEditor = {
+    _nodes: new Map([['paragraph', { klass: ParagraphKlass }], ['text', { klass: TextKlass }]]),
+    getElementByKey: (k) => (k === 'chip-k1' ? domChip : null),
+    getEditorState: () => ({
+      _nodeMap: nodeMap,
+      read(fn) { syncChildrenLinks(); fn(); },
+    }),
+    update(fn) {
+      root.__children = [];
+      fn();
+      syncChildrenLinks();
+    },
+    focus() {},
+  };
+
+  optBtn.click();
+  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall);
+  env.window.__studioOnBridgeReply(
+    optCall.reqId,
+    JSON.stringify({
+      optimized_text: '请结合 [[CHIP_0：humanizer-zh]] 润色文本，避免重复 [[CHIP_0:humanizer-zh]]。',
+      model_id: 'gemini-3-flash',
+      duration_ms: 90,
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(optBtn.classList.contains('is-success'), true);
+  const chipInstances = root.__children[0].__children.filter((n) => n === liveSkill);
+  assert.equal(chipInstances.length, 1, 'duplicate chip reference must be deduplicated so live chip mounts once');
+
+  env.window.__studioHudUnmount();
+});

@@ -300,6 +300,45 @@
     return finishSuccess(Boolean(writeResult));
   }
 
+  var OPT_MAX_CHARS = 16000;
+  var OPT_MAX_BYTES = 32768;
+
+  function utf8ByteLength(text) {
+    var str = String(text || "");
+    if (typeof TextEncoder === "function") {
+      try {
+        return new TextEncoder().encode(str).length;
+      } catch (_) {
+        // 忽略沙箱环境 TextEncoder 异常，回退按 UTF-8 码点估算
+      }
+    }
+    var bytes = 0;
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code < 0x80) {
+        bytes += 1;
+      } else if (code < 0x800) {
+        bytes += 2;
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    }
+    return bytes;
+  }
+
+  function isTrivialPromptInput(rawText) {
+    var stripped = String(rawText || "")
+      .replace(/\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]/g, " ")
+      .trim();
+    if (!stripped) {
+      return true;
+    }
+    return /^\/[A-Za-z0-9_.:-]+$/.test(stripped);
+  }
+
   function handleOptimizeClick() {
     if (state.unmounted) {
       return;
@@ -318,6 +357,14 @@
     if (!rawText) {
       syncOptimizeButtonVisibility(state.observedFooter);
       showToast(tHud("optEmptyInput"), 2200);
+      return;
+    }
+    if (isTrivialPromptInput(rawText)) {
+      showToast(tHud("optAlreadyClear"), 1800);
+      return;
+    }
+    if (rawText.length > OPT_MAX_CHARS || utf8ByteLength(rawText) > OPT_MAX_BYTES) {
+      showToast(tHud("optInputTooLong"), 2800);
       return;
     }
 
