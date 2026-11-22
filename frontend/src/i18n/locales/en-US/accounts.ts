@@ -451,7 +451,7 @@ export const EN_ACCOUNTS = {
   accountsDebugApiHintLoadCodeAssist: "Reads the current tier, project and Google One AI credits. Single request.",
   accountsDebugApiHintRetrieveUserQuotaSummary: "Reads Gemini / Claude 5-hour and weekly quota. Resolves the project first.",
   accountsDebugApiHintFetchAvailableModels: "Reads the model catalog and per-model quota. Resolves the project first.",
-  accountsDebugApiHintStreamGenerateContent: "Sends a 1-token generation probe to verify GCP inference access and account status (detects ToS violations or suspensions). Resolves the project first.",
+  accountsDebugApiHintStreamGenerateContent: "Sends a lightweight streaming generation probe (with model-matched thinking config and full SSE drain) to verify inference access and account status (detects ToS violations or suspensions). Resolves the project first.",
   accountsDebugApiSend: "Send request",
   accountsDebugApiSending: "Requesting…",
   accountsDebugApiResend: "Send again",

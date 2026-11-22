@@ -152,13 +152,19 @@ function useDebugModelSelection(
   const officialCatalog = useModelStore((state) => state.officialCatalog);
 
   const availableModels = useMemo(() => {
+    const isExcluded = (rawId: string, name = '') => {
+      const lower = rawId.trim().toLowerCase();
+      if (!lower || lower.endsWith('-disabled') || lower.includes('argon') || name.toLowerCase().includes('argon')) return true;
+      if (/^(?:tab_|chat_|internal_)/.test(lower) || lower.includes('checkpointer') || lower.includes('summarizer')) return true;
+      return /(?:image|imagen|audio|tts|embedding|veo|live)/.test(lower);
+    };
     const list = quotaSnapshot?.models || [];
     let valid = list
-      .filter((m) => !m.disabled && m.id?.trim())
+      .filter((m) => !m.disabled && m.id?.trim() && !isExcluded(m.id, m.displayName))
       .map((m) => ({ id: m.id, displayName: m.displayName || m.id }));
     if (valid.length === 0 && officialCatalog?.models) {
       valid = officialCatalog.models
-        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim())
+        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim() && !isExcluded(m.catalog_model_id, m.display_name))
         .map((m) => ({ id: m.catalog_model_id, displayName: m.display_name || m.catalog_model_id }));
     }
     return [...valid].sort((a, b) => {
@@ -167,6 +173,9 @@ function useDebugModelSelection(
         let s = 0;
         if (lower.includes('flash')) s += 1000;
         else if (lower.includes('pro')) s += 500;
+        if (lower.includes('lite')) s += 25;
+        else if (lower.includes('-low') || lower.includes('_low')) s += 10;
+        if (lower.includes('-high') || lower.includes('_high') || lower.includes('thinking') || lower.includes('-max')) s -= 30;
         const clean = lower.replace(/\b\d+b\b/gi, '').replace(/\b20\d{6}\b/g, '');
         const match = clean.match(/(\d+)(?:[._-](\d+))?/);
         if (match) {

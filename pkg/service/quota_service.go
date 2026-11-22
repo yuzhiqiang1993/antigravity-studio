@@ -25,6 +25,7 @@ type QuotaService struct {
 	refreshAll                *quotaRefreshBatch
 	refreshCalls              map[string]*quotaRefreshCall
 	manualSlots               chan struct{}
+	singleSlots               chan struct{}
 	accountStore              *store.AccountStore
 	refresher                 *quota.Refresher
 	proxyServer               *proxy.Server
@@ -51,7 +52,7 @@ type quotaRefreshBatch struct {
 var manualBatchJitterFn = defaultManualBatchJitter
 
 func defaultManualBatchJitter(ctx context.Context) bool {
-	delay := time.Duration(500+rand.IntN(701)) * time.Millisecond
+	delay := time.Duration(120+rand.IntN(161)) * time.Millisecond
 	if ctx == nil {
 		time.Sleep(delay)
 		return true
@@ -86,6 +87,7 @@ func NewQuotaService(
 ) *QuotaService {
 	service := &QuotaService{
 		manualSlots:  make(chan struct{}, 2),
+		singleSlots:  make(chan struct{}, 2),
 		accountStore: accountStore,
 		proxyServer:  proxyServer,
 		accountPool:  accountPool,
@@ -151,13 +153,17 @@ func (s *QuotaService) quotaCallLocked(accountID string, probe bool) (*quotaRefr
 	return call, true
 }
 
-func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, batchJitter bool) {
+func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter bool) {
+	if slots == nil {
+		slots = s.manualSlots
+	}
 	if ctx != nil && ctx.Err() != nil {
 		call.err = ctx.Err()
 	} else {
 		select {
-		case s.manualSlots <- struct{}{}:
-			if batchJitter && !waitManualBatchJitter(ctx) {
+		case slots <- struct{}{}:
+			skipDeadJitter := account.Status == model.AccountStatusExpired && strings.TrimSpace(account.Tokens.RefreshToken) == ""
+			if batchJitter && !skipDeadJitter && !waitManualBatchJitter(ctx) {
 				call.err = ctx.Err()
 			} else {
 				latest, err := s.accountStore.GetAccount(ctx, account.ID)
@@ -172,7 +178,7 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 					call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
 				}
 			}
-			<-s.manualSlots
+			<-slots
 		case <-ctx.Done():
 			call.err = ctx.Err()
 		}
@@ -195,7 +201,7 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 		go func(idx int, account model.AccountInfo, call *quotaRefreshCall, owner bool) {
 			defer wg.Done()
 			if owner {
-				s.runQuotaCall(ctx, account, call, idx > 0 && len(accounts) > 1)
+				s.runQuotaCall(ctx, account, call, s.manualSlots, idx > 0 && len(accounts) > 1)
 			}
 			var result model.QuotaRefreshResult
 			select {
@@ -256,7 +262,7 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 		run := func(parent context.Context) {
 			callCtx, cancel := context.WithTimeout(parent, 45*time.Second)
 			defer cancel()
-			s.runQuotaCall(callCtx, *account, call, false)
+			s.runQuotaCall(callCtx, *account, call, s.singleSlots, false)
 		}
 		if explicit {
 			go run(context.WithoutCancel(ctx)) // RPC 等待者取消不应取消共享任务。
