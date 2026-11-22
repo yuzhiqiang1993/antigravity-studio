@@ -13,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // officialPipeline 封装官方透传请求的状态机与生命周期，消除长函数中的隐式闭包共享。
@@ -139,9 +140,8 @@ func (p *officialPipeline) prepareRequest() bool {
 	}
 	p.bodyBytes = bodyBytes
 	p.cleanPath = NormalizeProxyPath(p.r.URL.Path)
-	s.observeIncomingCloudCodeUserAgent(p.r)
 
-	// 模型目录请求：注入本地自定义模型后返回
+	// 模型目录请求：注入本地自定义模型后返回（内部自行观测 UA）
 	if IsOfficialCatalogPath(p.cleanPath) {
 		s.handleOfficialCatalog(p.w, p.r, p.bodyBytes, p.cleanPath)
 		return true
@@ -156,6 +156,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	p.relayDisabled = s.configStore != nil && !p.requestCfg.AccountPoolRelayConfig.Enabled
 	p.isAiChat = IsAiChatOrCompletionPath(p.cleanPath, explicitModelID != "")
 	p.sess = s.resolveRequestSessionContext(p.r, p.bodyBytes, p.cleanPath, "", explicitModelID)
+	s.observeIncomingCloudCodeUserAgent(p.r, p.sess.ClientSource)
 
 	if s.configStore != nil && p.isAiChat && !p.sess.IsAuxTask {
 		if p.sess.IsSubagent {
@@ -217,9 +218,9 @@ func (p *officialPipeline) selectInitialAccount() bool {
 	}
 	if p.hostAccount == nil && p.incomingToken != "" && s.accountStore != nil {
 		if observedEmail := s.lookupObservedTokenEmail(p.incomingToken); observedEmail != "" {
-			for _, acc := range s.accountStore.GetAccounts() {
+			for _, acc := range s.accountStore.AccountsSnapshotReadOnly() {
 				if strings.EqualFold(acc.Profile.Email, observedEmail) {
-					cp := acc
+					cp := store.SnapshotAccount(acc)
 					p.hostAccount = &cp
 					break
 				}
@@ -259,7 +260,7 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		p.requestStrategy = s.accountPool.GetStrategy()
 	}
 	p.requestModelDispatch = p.relayCfg.IsModelDispatchActive() || (p.relayCfg.Enabled && p.relayCfg.Strategy == model.StrategyModelDispatch)
-	p.relayEnabled = s.accountPool != nil && s.accountStore != nil && p.relayCfg.Enabled && len(s.accountStore.GetAccounts()) >= 2
+	p.relayEnabled = s.accountPool != nil && s.accountStore != nil && p.relayCfg.Enabled && len(s.accountStore.AccountsSnapshotReadOnly()) >= 2
 
 	if p.isAiChat {
 		if p.relayDisabled {

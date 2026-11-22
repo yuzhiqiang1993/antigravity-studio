@@ -461,3 +461,44 @@ func TestObserveIncomingHostAccountResolvesExactAndOAuthTokens(t *testing.T) {
 		t.Fatalf("lookupObservedTokenEmail = %q, want rotated@example.com", got)
 	}
 }
+
+func TestOfficialChatSessionCachesClientSourceWithoutRepeatedPortProbe(t *testing.T) {
+	sessionSourceCache.Clear()
+	t.Cleanup(sessionSourceCache.Clear)
+
+	var portProbes atomic.Int32
+	previous := getClientSourceResolver()
+	SetDefaultClientSourceResolver(ClientSourceDetectors{
+		ResolvePortClientFn: func(int, int) string {
+			portProbes.Add(1)
+			return "Antigravity IDE"
+		},
+	})
+	t.Cleanup(func() { SetDefaultClientSourceResolver(previous) })
+
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	const body = `{"model":"claude-sonnet-4","request":{"sessionId":"sess-cached-port-probe","contents":[{"role":"user","parts":[{"text":"hi"}]}]}}`
+	for i := range 2 {
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("User-Agent", "antigravity/hub/2.35.0 (aidev_client; cl=900444555)")
+		rec := httptest.NewRecorder()
+		s.handleOfficialRequest(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("attempt %d status = %d, body = %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	if got := portProbes.Load(); got != 1 {
+		t.Fatalf("expected cached session source to probe client port once across 2 requests, got %d", got)
+	}
+}

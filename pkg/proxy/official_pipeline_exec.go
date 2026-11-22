@@ -57,7 +57,7 @@ func (p *officialPipeline) initUpstreamState() {
 
 func (p *officialPipeline) recordFailure(statusCode int, message, source string) {
 	s := p.server
-	if s.activityStore == nil || (!p.isAiChat && (s.configStore == nil || !s.configStore.Get().CollectNonChatLogs)) {
+	if s.activityStore == nil || (!p.isAiChat && !s.collectNonChatLogsEnabled()) {
 		return
 	}
 	s.activityRecorder().RecordFailure(terminalActivityParams{

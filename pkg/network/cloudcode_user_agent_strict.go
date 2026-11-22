@@ -56,3 +56,60 @@ func ResolveCloudCodeUserAgentStrict(provider ...func() string) (string, error) 
 	}
 	return "", ErrCloudCodeUserAgentUnavailable
 }
+
+// CanAdvanceOfficialHostUserAgent 无 I/O 预检请求 User-Agent 是否可能推进任一官方宿主的构建档案。
+// 用于网关入口快速短路，避免已知版本或非官方 UA 请求触发无谓的端口进程反查（lsof/netstat）。
+func CanAdvanceOfficialHostUserAgent(ua string) (subclient string, ok bool) {
+	subclient, obsVer, obsCL, parsedOK := parseOfficialHostUserAgent(ua)
+	if !parsedOK {
+		return "", false
+	}
+	candVer, verOK := parseCloudCodeHostVersion(obsVer)
+	if !verOK {
+		return "", false
+	}
+	cleanCL := parseCloudCodeBuildCL(obsCL)
+
+	cloudCodeHostVersionMu.Lock()
+	defer cloudCodeHostVersionMu.Unlock()
+
+	if subclient == "cli" {
+		if wouldAdvanceWireProfileLocked(model.HostTypeCLI, subclient, obsVer, cleanCL, candVer) {
+			return subclient, true
+		}
+		return "", false
+	}
+	for _, hostKey := range []string{model.HostTypeApp, model.HostTypeExtension, model.HostTypeIDE} {
+		if wouldAdvanceWireProfileLocked(hostKey, subclient, obsVer, cleanCL, candVer) {
+			return subclient, true
+		}
+	}
+	return "", false
+}
+
+func wouldAdvanceWireProfileLocked(hostKey, subclient, version, cleanCL string, candVer parsedCloudCodeVersion) bool {
+	cur := cloudCodeHostProfiles[hostKey]
+	exactInstalled := false
+	if entry, known := installedHostVersions[hostKey]; known && entry.installed {
+		if _, instValid := parseCloudCodeHostVersion(entry.version); instValid {
+			if version != entry.version {
+				return false
+			}
+			exactInstalled = true
+		}
+	}
+	next := CloudCodeHostBuildProfile{Subclient: subclient, Version: version, BuildCL: cleanCL}
+	if cur.Version == version {
+		if cleanCL == "" || compareCloudCodeBuildCL(cur.BuildCL, cleanCL) > 0 {
+			next.BuildCL = cur.BuildCL
+		}
+		if subclient == "" || (cur.Subclient != "" && next.BuildCL == cur.BuildCL) {
+			next.Subclient = cur.Subclient
+		}
+	} else if !exactInstalled {
+		if old, ok := parseCloudCodeHostVersion(cur.Version); ok && compareCloudCodeHostVersion(candVer, old) <= 0 {
+			return false
+		}
+	}
+	return next != cur
+}

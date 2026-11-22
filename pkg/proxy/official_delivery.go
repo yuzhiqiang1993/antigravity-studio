@@ -132,7 +132,7 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 		}
 	}
 
-	shouldRecordLog := p.isAiChat || (s.configStore != nil && s.configStore.Get().CollectNonChatLogs)
+	shouldRecordLog := p.isAiChat || s.collectNonChatLogsEnabled()
 	if s.activityStore != nil && shouldRecordLog {
 		errMsg, errSrc := p.deliveryError(statusCode, errorCapture)
 		responseErrorSource, responseErrorMessage := "", ""

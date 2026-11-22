@@ -61,7 +61,7 @@ func (s *Server) resolveActiveHostIDs() []string {
 		return nil
 	}
 
-	accounts := s.accountStore.GetAccounts()
+	accounts := s.accountStore.AccountsSnapshotReadOnly()
 	seen := make(map[string]bool, len(emails))
 	ids := make([]string, 0, len(emails))
 	for _, email := range emails {
@@ -109,7 +109,7 @@ func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string
 	if s.accountStore == nil {
 		return nil
 	}
-	accounts := s.accountStore.GetAccounts()
+	accounts := s.accountStore.AccountsSnapshotReadOnly()
 	if len(accounts) == 0 {
 		return nil
 	}
@@ -117,14 +117,14 @@ func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string
 		// 1. 匹配 AccessToken
 		for i := range accounts {
 			if strings.TrimSpace(accounts[i].Tokens.AccessToken) == incomingToken {
-				cp := accounts[i]
+				cp := store.SnapshotAccount(accounts[i])
 				return &cp
 			}
 		}
 		// 2. 匹配 IDToken
 		for i := range accounts {
 			if accounts[i].Tokens.IDToken != nil && strings.TrimSpace(*accounts[i].Tokens.IDToken) == incomingToken {
-				cp := accounts[i]
+				cp := store.SnapshotAccount(accounts[i])
 				return &cp
 			}
 		}
@@ -139,7 +139,7 @@ func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string
 		if email := strings.TrimSpace(provider(clientSourceOpt[0])); email != "" {
 			for i := range accounts {
 				if strings.EqualFold(accounts[i].Profile.Email, email) {
-					cp := accounts[i]
+					cp := store.SnapshotAccount(accounts[i])
 					return &cp
 				}
 			}
@@ -174,14 +174,14 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 	if s.accountStore == nil {
 		return nil
 	}
-	accounts := s.accountStore.GetAccounts()
+	accounts := s.accountStore.AccountsSnapshotReadOnly()
 	if len(accounts) == 0 {
 		return nil
 	}
 	if jwtEmail := extractEmailFromJWT(incomingToken); jwtEmail != "" {
 		for i := range accounts {
 			if strings.EqualFold(accounts[i].Profile.Email, jwtEmail) {
-				cp := accounts[i]
+				cp := store.SnapshotAccount(accounts[i])
 				return &cp
 			}
 		}
@@ -191,17 +191,17 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 	}
 	for i := range accounts {
 		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
-			cp := accounts[i]
+			cp := store.SnapshotAccount(accounts[i])
 			return &cp
 		}
 	}
 	for i := range accounts {
 		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
-			cp := accounts[i]
+			cp := store.SnapshotAccount(accounts[i])
 			return &cp
 		}
 	}
-	cp := accounts[0]
+	cp := store.SnapshotAccount(accounts[0])
 	return &cp
 }
 
