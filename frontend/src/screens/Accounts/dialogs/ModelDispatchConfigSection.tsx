@@ -10,6 +10,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import type { DispatchAccountAvailability } from '../../../types/ipc';
 import { maskEmail } from '../../../domain/quota/types';
 import { resolveAccountTierBadge } from '../tierBadge';
+import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import {
   type DispatchAccountUnavailableReason,
   type DispatchModelSeriesOption
@@ -433,17 +434,13 @@ function renderEligibleAccounts(
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   {tier && (
-                    <span
+                    <StudioTierBadge
+                      tier={tier.tier}
+                      label={t(tier.labelKey)}
+                      style={tier.style}
+                      size="xs"
                       title={tier.tooltipKey ? t(tier.tooltipKey) : undefined}
-                      className="inline-flex h-4 shrink-0 items-center rounded border px-1 text-[9px] font-bold"
-                      style={{
-                        backgroundColor: tier.style.bg,
-                        color: tier.style.text,
-                        borderColor: tier.style.border,
-                      }}
-                    >
-                      {t(tier.labelKey)}
-                    </span>
+                    />
                   )}
                   <span className="truncate text-[11px] font-medium text-[var(--studio-text-primary)]">
                     {accountDisplayLabel(acc, isPrivacyMode)}

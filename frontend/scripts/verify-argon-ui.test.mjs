@@ -57,9 +57,10 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter',
   'Timer', 'GitBranch', 'Gift', 'Ban', 'LogIn', 'ShieldAlert', 'ExternalLink']
   .map((name) => [name, icons[name]]));
+const tierBadgeUi = compile(['../../components/StudioTierBadge.tsx'], ['StudioTierBadge', 'UltraCrownIcon'], { React });
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
-  useTranslation, ...animations, StudioAnimatedIcon,
+  useTranslation, ...animations, StudioAnimatedIcon, ...tierBadgeUi,
 };
 const { AccountCardComponent: Card } = compile([
   'cards/AccountCardBadges.tsx',

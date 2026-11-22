@@ -4,6 +4,7 @@ import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { RefreshIcon, MoreVertIcon } from '../../../components/icons/StudioIcons';
 import {
   isProxyValid,
@@ -128,20 +129,10 @@ function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
           {!isAuthFailed && tier != null && tierStyle && (
             tierTooltip ? (
               <StudioTooltip text={tierTooltip} position="below">
-                <span
-                  className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
-                  style={{ backgroundColor: tierStyle.bg, color: tierStyle.text, borderColor: tierStyle.border }}
-                >
-                  {tierLabelMap[tier]}
-                </span>
+                <StudioTierBadge tier={tier} label={tierLabelMap[tier]} style={tierStyle} size="md" />
               </StudioTooltip>
             ) : (
-              <span
-                className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
-                style={{ backgroundColor: tierStyle.bg, color: tierStyle.text, borderColor: tierStyle.border }}
-              >
-                {tierLabelMap[tier]}
-              </span>
+              <StudioTierBadge tier={tier} label={tierLabelMap[tier]} style={tierStyle} size="md" />
             )
           )}
         </div>

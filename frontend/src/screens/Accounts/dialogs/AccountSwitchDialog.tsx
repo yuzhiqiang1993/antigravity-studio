@@ -3,6 +3,7 @@ import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
 
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
@@ -194,9 +195,7 @@ function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: Translat
       </StudioTooltip>
     </div>
     {tier != null && tierStyle && (
-      <span className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold" style={{ backgroundColor: tierStyle.bg, color: tierStyle.text, borderColor: tierStyle.border }}>
-        {tierLabel(tier)}
-      </span>
+      <StudioTierBadge tier={tier} label={tierLabel(tier)} style={tierStyle} size="md" />
     )}
   </div>;
 }

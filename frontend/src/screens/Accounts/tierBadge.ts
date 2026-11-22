@@ -8,8 +8,11 @@ import {
 
 export interface TierBadgeStyle {
   bg: string;
+  bgImage?: string;
   text: string;
   border: string;
+  shadow?: string;
+  isUltra?: boolean;
 }
 
 export type TierBadgeTooltipKey =
@@ -52,8 +55,22 @@ export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
   switch (tier) {
     case 'ULTRA':
       return isDark
-        ? { bg: 'rgba(180,83,9,0.22)', text: '#FDE68A', border: 'rgba(251,191,36,0.40)' }
-        : { bg: '#FBF0D9', text: '#92400E', border: 'rgba(146,64,14,0.32)' };
+        ? {
+            bg: '#1A140C',
+            bgImage: 'linear-gradient(135deg, #14100B 0%, #2D2111 52%, #473214 100%)',
+            text: '#FEF08A',
+            border: 'rgba(251,191,36,0.82)',
+            shadow: 'inset 0 1px 0 rgba(255,251,235,0.34), 0 0 12px rgba(245,158,11,0.26)',
+            isUltra: true,
+          }
+        : {
+            bg: '#1C1712',
+            bgImage: 'linear-gradient(135deg, #181411 0%, #2C2113 52%, #422F15 100%)',
+            text: '#FDE68A',
+            border: 'rgba(217,164,65,0.88)',
+            shadow: 'inset 0 1px 0 rgba(255,248,220,0.30), 0 2px 6px -1px rgba(146,92,14,0.28)',
+            isUltra: true,
+          };
     case 'ENTERPRISE':
       return isDark
         ? { bg: 'rgba(12,74,110,0.42)', text: '#BAE6FD', border: 'rgba(56,189,248,0.36)' }
