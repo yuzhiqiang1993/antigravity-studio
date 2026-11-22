@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+
 	"strconv"
 	"strings"
 	"sync"
@@ -253,6 +253,12 @@ func readASARPackageVersion(asarPath string) string {
 	return strings.TrimSpace(pkg.Version)
 }
 
+func setExtensionInstallation(status *model.HostDetailedStatus, custom string) {
+	// InstallPath 是启动编辑器的路径，不是扩展已安装的证据。
+	status.Version = readVsCodeExtensionVersion(custom)
+	status.IsInstalled = status.Version != ""
+}
+
 // readVsCodeExtensionVersion 探测官方 Antigravity VS Code 扩展插件的版本号。
 //
 // 遍历 VS Code Stable / Insiders 扩展目录及显式自定义路径，匹配 google.google-antigravity*
@@ -282,19 +288,9 @@ func readVsCodeExtensionVersion(customPath string) string {
 	}
 
 	for _, baseDir := range candidateDirs {
-		// 若 customPath 直接指向了插件目录本身
-		if fi, err := os.Stat(baseDir); err == nil && fi.IsDir() {
-			pkgPath := filepath.Join(baseDir, "package.json")
-			if data, err := os.ReadFile(pkgPath); err == nil {
-				var pkg struct {
-					Name    string `json:"name"`
-					Version string `json:"version"`
-				}
-				if err := json.Unmarshal(data, &pkg); err == nil && pkg.Version != "" {
-					if strings.Contains(pkg.Name, "antigravity") || strings.Contains(baseDir, "antigravity") {
-						return strings.TrimSpace(pkg.Version)
-					}
-				}
+		if baseDir == customPath {
+			if ver := installedExtensionVersion(baseDir); ver != "" {
+				return ver
 			}
 		}
 
@@ -302,48 +298,49 @@ func readVsCodeExtensionVersion(customPath string) string {
 		if err != nil {
 			continue
 		}
-		var matched []string
+		bestVersion := ""
 		for _, e := range entries {
-			if !e.IsDir() {
+			if !e.IsDir() || !antigravityExtensionDirPattern.MatchString(e.Name()) {
 				continue
 			}
-			name := e.Name()
-			if name == "google.google-antigravity" || strings.HasPrefix(name, "google.google-antigravity-") {
-				matched = append(matched, filepath.Join(baseDir, name))
-			}
-		}
-		if len(matched) == 0 {
-			continue
-		}
-		// 倒序排列以优先读取最新版本
-		sort.Slice(matched, func(i, j int) bool {
-			return matched[i] > matched[j]
-		})
-
-		bestVersion := ""
-		for _, extDir := range matched {
-			ver := ""
-			pkgPath := filepath.Join(extDir, "package.json")
-			if data, err := os.ReadFile(pkgPath); err == nil {
-				var pkg struct {
-					Version string `json:"version"`
-				}
-				if err := json.Unmarshal(data, &pkg); err == nil && pkg.Version != "" {
-					ver = strings.TrimSpace(pkg.Version)
-				}
-			}
-			// 回退：从目录名提取 (e.g. google.google-antigravity-1.8.0)
-			if ver == "" {
-				if rest, ok := strings.CutPrefix(filepath.Base(extDir), "google.google-antigravity-"); ok {
-					ver = strings.TrimSpace(rest)
-				}
-			}
+			ver := installedExtensionVersion(filepath.Join(baseDir, e.Name()))
 			if ver != "" && (bestVersion == "" || model.IsNewer(ver, bestVersion)) {
 				bestVersion = ver
 			}
 		}
 		if bestVersion != "" {
 			return bestVersion
+		}
+	}
+	return ""
+}
+
+// 非标准目录必须有完整的扩展 ID；标准目录也不能覆盖清单中矛盾的身份。
+func installedExtensionVersion(dir string) string {
+	base := filepath.Base(dir)
+	named := antigravityExtensionDirPattern.MatchString(base)
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err == nil {
+		var pkg struct{ Name, Publisher, Version string }
+		if json.Unmarshal(data, &pkg) != nil || (pkg.Name != "" && pkg.Name != "google-antigravity") ||
+			(pkg.Publisher != "" && !strings.EqualFold(pkg.Publisher, "google")) {
+			return ""
+		}
+		if !named && (pkg.Name == "" || pkg.Publisher == "") {
+			return ""
+		}
+		if ver := strings.TrimSpace(pkg.Version); ver != "" {
+			return ver
+		}
+	} else if !os.IsNotExist(err) {
+		return ""
+	}
+	if named {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			if suffix, ok := strings.CutPrefix(base, "google.google-antigravity-"); ok {
+				version, _, _ := strings.Cut(suffix, "-")
+				return version
+			}
 		}
 	}
 	return ""

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -431,7 +432,11 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		return "", err
 	}
 
-	req.Header.Set("User-Agent", "AntigravityStudio")
+	ua := network.DefaultCloudCodeHostUserAgent()
+	if ua == "" {
+		ua = "Mozilla/5.0"
+	}
+	req.Header.Set("User-Agent", ua)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

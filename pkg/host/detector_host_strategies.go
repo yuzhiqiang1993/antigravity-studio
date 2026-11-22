@@ -34,13 +34,6 @@ func (m *HostManager) detectIDEDetail(p hostDetectDetailParams) string {
 }
 
 func (m *HostManager) detectExtensionDetail(p hostDetectDetailParams) string {
-	// 优先读取 Antigravity VS Code 插件自身版本（package.json / 目录名），而非 VS Code 编辑器版本
-	if extVer := readVsCodeExtensionVersion(m.customPath("extension")); extVer != "" {
-		p.status.Version = extVer
-		p.status.IsInstalled = true
-	} else {
-		p.status.Version = readInstalledAppVersion(p.status.InstallPath)
-	}
 	settingsFile, _ := hostSettingsPath(model.HostTypeExtension)
 	store := GetDefaultOwnershipStore()
 	extReceipt, _ := store.ReadExtensionReceipt()
