@@ -28,7 +28,7 @@ func TestProbeRejectsOldAccountRequestAfterSwitch(t *testing.T) {
 	go func() {
 		_, err := probe.Fetch(context.Background(), FetchOptions{AccessToken: "a-token", Source: a, HTTPClient: httpDoerFunc(func(r *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
-				return probeResponse(200, `{}`), nil
+				return probeResponse(200, `{"cloudaicompanionProject":"project-a"}`), nil
 			}
 			close(started)
 			<-release
@@ -225,13 +225,13 @@ func TestProbeFetchPreservesCacheOnFailureOrEmptyCatalog(t *testing.T) {
 		},
 		"empty catalog": func(req *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
-				return probeResponse(http.StatusOK, `{}`), nil
+				return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"test-project-1"}`), nil
 			}
 			return probeResponse(http.StatusOK, `{"response":{"models":{}}}`), nil
 		},
 		"oversized response": func(req *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
-				return probeResponse(http.StatusOK, `{}`), nil
+				return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"test-project-1"}`), nil
 			}
 			return probeResponse(http.StatusOK, strings.Repeat("x", maxCatalogResponseBytes+1)), nil
 		},
@@ -268,7 +268,7 @@ func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
 	var nextBody string
 	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
-			return probeResponse(http.StatusOK, `{}`), nil
+			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"test-project-1"}`), nil
 		}
 		return probeResponse(http.StatusOK, nextBody), nil
 	}))

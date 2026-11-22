@@ -547,11 +547,6 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 				t.Fatalf("expected resolved project proj-sse-failover, got %q", body.Project)
 			}
 			calls = append(calls, auth+"|"+body.Model)
-			if auth == "Bearer tok-429" {
-				w.WriteHeader(http.StatusTooManyRequests)
-				_, _ = io.WriteString(w, `{"error":"RESOURCE_EXHAUSTED"}`)
-				return
-			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"思考过程\"},{\"text\":\"请按模块职责拆分接口，\"}]}}]}}\n\n")
 			_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"text\":\"并补充边界单测。\"}]}}]}}\n\n")
@@ -579,8 +574,8 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 		ModelID: "gemini-3.8-flash-medium",
 		Accounts: []model.AccountInfo{
 			{ID: "acc-forbidden", IsActive: true, Profile: model.AccountProfile{Email: "bad@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-bad", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
-			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-429", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
-			{ID: "acc-backup", Profile: model.AccountProfile{Email: "b@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-ok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-primary", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "acc-backup", Profile: model.AccountProfile{Email: "b@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-backup", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
 		},
 		CandidateModels:  []string{"gemini-3.8-flash-low", "gemini-3.8-flash-medium"},
 		Quotas:           quotas,
@@ -588,7 +583,7 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 		OfficialEndpoint: server.URL + "/v1internal:streamGenerateContent?alt=sse",
 	})
 	if err != nil {
-		t.Fatalf("OptimizePrompt failover failed: %v", err)
+		t.Fatalf("OptimizePrompt failed: %v", err)
 	}
 	if res.ModelID != "gemini-3.8-flash-medium" {
 		t.Fatalf("ModelID = %q, want preserved preferred gemini-3.8-flash-medium", res.ModelID)
@@ -596,15 +591,14 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	if res.OptimizedText != "请按模块职责拆分接口，并补充边界单测。" {
 		t.Fatalf("OptimizedText = %q", res.OptimizedText)
 	}
-	if len(calls) != 2 || calls[0] != "Bearer tok-429|gemini-3.8-flash-medium" || calls[1] != "Bearer tok-ok|gemini-3.8-flash-medium" {
-		t.Fatalf("unexpected failover call sequence (forbidden account must be skipped, preferred preserved across healthy accounts): %v", calls)
+	if len(calls) != 1 || calls[0] != "Bearer tok-primary|gemini-3.8-flash-medium" {
+		t.Fatalf("unexpected call sequence (forbidden account must be skipped, single optimal account used): %v", calls)
 	}
-	if len(loadProjects) != 2 {
-		t.Fatalf("expected loadCodeAssist per healthy account, got %v", loadProjects)
+	if len(loadProjects) != 1 || loadProjects[0] != "Bearer tok-primary" {
+		t.Fatalf("expected 1 loadCodeAssist for selected primary account, got %v", loadProjects)
 	}
 
-	// 指定模型在可用账号均失败时直接报错，绝不回退到其他模型。
-
+	// 首选健康账号 429 时直接报错返回，既不跨号扫描，也绝不回退到其他模型。
 	var fallbackCalls []string
 	allFailSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
@@ -623,7 +617,7 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	defer allFailSrv.Close()
 
 	_, failErr := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text:    "测试指定模型失败不兜底",
+		Text:    "测试指定模型失败不兜底不跨号扫池",
 		ModelID: "gemini-3.8-flash-medium",
 		Accounts: []model.AccountInfo{
 			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-1", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
@@ -637,8 +631,8 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	if failErr == nil || !strings.Contains(failErr.Error(), "gemini-3.8-flash-medium") || !strings.Contains(failErr.Error(), "更换提示词优化模型配置") {
 		t.Fatalf("expected explicit model error prompting model config change, got %v", failErr)
 	}
-	if len(fallbackCalls) != 2 || fallbackCalls[0] != "gemini-3.8-flash-medium" || fallbackCalls[1] != "gemini-3.8-flash-medium" {
-		t.Fatalf("expected no fallback to other models when preferred fails, got calls=%v", fallbackCalls)
+	if len(fallbackCalls) != 1 || fallbackCalls[0] != "gemini-3.8-flash-medium" {
+		t.Fatalf("expected single attempt without failover or model fallback, got calls=%v", fallbackCalls)
 	}
 }
 

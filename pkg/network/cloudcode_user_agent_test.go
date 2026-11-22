@@ -6,11 +6,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 func TestRuntimeCloudCodeHostVersion(t *testing.T) {
-	original := CloudCodeHostVersion()
-	t.Cleanup(func() { SetCloudCodeHostVersion(original) })
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	ResetCloudCodeHostProfilesForTest()
 
 	if !SetCloudCodeHostVersion("2.30.0") {
 		t.Fatal("valid version rejected")
@@ -18,7 +20,13 @@ func TestRuntimeCloudCodeHostVersion(t *testing.T) {
 	if got := DefaultCloudCodeHostUserAgent(); !strings.HasPrefix(got, "antigravity/hub/2.30.0 ") {
 		t.Fatalf("dynamic UA = %q", got)
 	}
-	for _, invalid := range []string{"", "2.31.0\r\nX-Evil: yes", "2.31.0/comment", "999invalid", "3.foo", "2.31.0-rc.1"} {
+	for _, valid := range []string{"1.3", "2.30.0", "2.34.0.1", "2.34.0-insider", "2.31.0-rc.1"} {
+		if !SetCloudCodeHostVersion(valid) {
+			t.Fatalf("valid version rejected: %q", valid)
+		}
+	}
+	SetCloudCodeHostVersion("2.30.0")
+	for _, invalid := range []string{"", "2.31.0\r\nX-Evil: yes", "2.31.0/comment", "999invalid", "3.foo", "2.31.0-", "2.31.0--rc", "2.31.0-rc..1", "1", "1.2.3.4.5"} {
 		if SetCloudCodeHostVersion(invalid) {
 			t.Fatalf("unsafe version accepted: %q", invalid)
 		}
@@ -29,8 +37,8 @@ func TestRuntimeCloudCodeHostVersion(t *testing.T) {
 }
 
 func TestAdvanceCloudCodeHostVersionIsConcurrentAndMonotonic(t *testing.T) {
-	original := CloudCodeHostVersion()
-	t.Cleanup(func() { SetCloudCodeHostVersion(original) })
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	ResetCloudCodeHostProfilesForTest()
 	if !SetCloudCodeHostVersion("2.28.0") {
 		t.Fatal("failed to set baseline")
 	}
@@ -120,6 +128,7 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	if !changed || ver != "2.32.1" || cl != "900123456" {
 		t.Fatalf("ObserveCloudCodeUserAgent = (%q, %q, %v), want (2.32.1, 900123456, true)", ver, cl, changed)
 	}
+	SetCloudCodeHostVersion("2.32.1") // 同版本的无 CL 更新保留真实构建记录。
 	if ua := DefaultCloudCodeHostUserAgent(); !strings.Contains(ua, "antigravity/hub/2.32.1 ") || !strings.Contains(ua, "; cl=900123456)") {
 		t.Fatalf("DefaultCloudCodeHostUserAgent = %q", ua)
 	}
@@ -137,11 +146,19 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	if !cliChanged || cliVer != "1.5.9" || cliCL != "900333444" {
 		t.Fatalf("ObserveCloudCodeUserAgent(CLI) = (%q, %q, %v), want (1.5.9, 900333444, true)", cliVer, cliCL, cliChanged)
 	}
-	if _, seeded := AdvanceHostBuildProfile("cli", "", "1.6.0", ""); seeded {
-		t.Fatal("local version without CL must not overwrite wire-observed CLI profile")
+	// 同版本无 CL 的本地探测不得覆盖已观测到的 wire CL
+	if _, seeded := AdvanceHostBuildProfile("cli", "", "1.5.9", ""); seeded {
+		t.Fatal("same-version local probe without CL must not drop wire-observed CLI CL")
 	}
 	if gotCLI := CloudCodeUserAgentForHost("cli", "1.5.9"); !strings.Contains(gotCLI, "antigravity/cli/1.5.9 ") || !strings.Contains(gotCLI, "; cl=900333444)") {
 		t.Fatalf("CloudCodeUserAgentForHost(cli) = %q", gotCLI)
+	}
+	// 本机安装更高 CLI 版本后，应推进真实版本并清空旧版本的 CL，绝不把 1.5.9 的 CL 混搭到 1.6.0
+	if cliProf, seeded := AdvanceHostBuildProfile("cli", "", "1.6.0", ""); !seeded || cliProf.Version != "1.6.0" || cliProf.BuildCL != "" {
+		t.Fatalf("higher local CLI version should clear stale CL, got %+v seeded=%v", cliProf, seeded)
+	}
+	if gotCLIUp := CloudCodeUserAgentForHost("cli", "1.6.0"); !strings.HasPrefix(gotCLIUp, "antigravity/cli/1.6.0 ") || strings.Contains(gotCLIUp, "cl=") {
+		t.Fatalf("upgraded CLI UA must not carry stale CL = %q", gotCLIUp)
 	}
 	if gotApp := CloudCodeUserAgentForHost("app", ""); !strings.Contains(gotApp, "antigravity/hub/2.32.1 ") || !strings.Contains(gotApp, "; cl=900200000)") {
 		t.Fatalf("CloudCodeUserAgentForHost(app) corrupted by CLI = %q", gotApp)
@@ -151,16 +168,24 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	if key, _, extChanged := ObserveCloudCodeUserAgentForHost("vscode", "antigravity/hub/2.32.0 (aidev_client; cl=900444555)"); !extChanged || key != "extension" {
 		t.Fatalf("ObserveCloudCodeUserAgentForHost(vscode) = (%q, %v)", key, extChanged)
 	}
-	if gotExt := CloudCodeUserAgentForHost("extension", "1.12.0"); !strings.Contains(gotExt, "antigravity/hub/2.32.0 ") || !strings.Contains(gotExt, "; cl=900444555)") {
+	if gotExt := CloudCodeUserAgentForHost("extension", "2.32.0"); !strings.Contains(gotExt, "antigravity/hub/2.32.0 ") || !strings.Contains(gotExt, "; cl=900444555)") {
 		t.Fatalf("CloudCodeUserAgentForHost(extension) = %q", gotExt)
 	}
+	for _, detected := range []string{"2.34.0", "1.12.0"} {
+		if got := CloudCodeUserAgentForHost("extension", detected); got != CloudCodeUserAgent(detected, "") {
+			t.Fatalf("version mismatch (installed %s) retained historical identity: %q", detected, got)
+		}
+	}
+	if got := CloudCodeUserAgentForHost("extension", "not-a-version"); got != "" {
+		t.Fatalf("invalid detection fell back to cache: %q", got)
+	}
 
-	// 同主次版本微调（2.32.1 -> 2.32.2）保留已知 CL，跨主次版本（2.33.0）无 CL 时清空旧 CL
+	// 任意更高版本升级都清空旧 CL；旧版本流量也不得回填高版本的 CL
 	if !AdvanceCloudCodeHostVersion("2.32.2") {
 		t.Fatal("AdvanceCloudCodeHostVersion(2.32.2) failed")
 	}
-	if _, curCL := CloudCodeHostBuild(); curCL != "900200000" {
-		t.Fatalf("patch bump dropped CL: %q", curCL)
+	if _, curCL := CloudCodeHostBuild(); curCL != "" {
+		t.Fatalf("version bump kept stale CL: %q", curCL)
 	}
 	if !AdvanceCloudCodeHostVersion("2.33.0") {
 		t.Fatal("AdvanceCloudCodeHostVersion(2.33.0) failed")
@@ -168,10 +193,96 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	if _, curCL := CloudCodeHostBuild(); curCL != "" {
 		t.Fatalf("minor bump without CL kept stale CL: %q", curCL)
 	}
-	// 当版本已升到 2.33.1 但尚无 CL 时，同主次系列 2.33.0 的 CL 可临时补位
 	AdvanceCloudCodeHostVersion("2.33.1")
-	if ver, cl, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.33.0 (aidev_client; cl=910000001)"); !changed || ver != "2.33.1" || cl != "910000001" {
-		t.Fatalf("same-minor CL adoption = (%q, %q, %v)", ver, cl, changed)
+	if _, _, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.33.0 (aidev_client; cl=910000001)"); changed {
+		t.Fatalf("older version wire CL must not be adopted by newer version")
+	}
+}
+
+func TestStrictUserAgentRejectsUninstalledHost(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	ResetCloudCodeHostProfilesForTest()
+
+	if ua, err := ResolveCloudCodeUserAgentStrict(); err != ErrCloudCodeUserAgentUnavailable || ua != "" {
+		t.Fatalf("expected ErrCloudCodeUserAgentUnavailable without host, got ua=%q err=%v", ua, err)
+	}
+	if got := DefaultCloudCodeHostUserAgent(); got != "" {
+		t.Fatalf("DefaultCloudCodeHostUserAgent without host = %q, want empty", got)
+	}
+	if got := CloudCodeUserAgentForHost("cli", ""); got != "" {
+		t.Fatalf("CloudCodeUserAgentForHost(cli, empty) = %q, want empty", got)
+	}
+
+	// 仅存在 CLI 构建时必须发出 antigravity/cli/... 而非伪造 hub
+	AdvanceHostBuildProfile("cli", "cli", "1.5.14", "")
+	ua, err := ResolveCloudCodeUserAgentStrict()
+	if err != nil || !strings.HasPrefix(ua, "antigravity/cli/1.5.14 ") {
+		t.Fatalf("CLI-only ResolveCloudCodeUserAgentStrict = (%q, %v)", ua, err)
+	}
+}
+
+func TestFallbackCacheAndWireObservationAcrossNonDefaultHosts(t *testing.T) {
+	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	ResetCloudCodeHostProfilesForTest()
+
+	allUninstalled := []model.HostDetailedStatus{
+		{Type: model.HostTypeApp, IsInstalled: false},
+		{Type: model.HostTypeCLI, IsInstalled: false},
+		{Type: model.HostTypeExtension, IsInstalled: false},
+		{Type: model.HostTypeIDE, IsInstalled: false},
+	}
+
+	// 1. 全机默认路径均未探测到时，仍允许加载历史构建缓存并生效
+	SetInstalledCloudCodeHosts(allUninstalled)
+	if !AdvanceCloudCodeHostBuild("2.34.0-insider", "900111222") {
+		t.Fatal("historical cache blocked when all hosts uninstalled")
+	}
+	ua, err := ResolveCloudCodeUserAgentStrict()
+	if err != nil || !strings.Contains(ua, "antigravity/hub/2.34.0-insider ") || !strings.Contains(ua, "; cl=900111222)") {
+		t.Fatalf("expected historical cache fallback, got (%q, %v)", ua, err)
+	}
+
+	// 2. 其他宿主已安装时，不拿未安装宿主的历史缓存顶替；但便携端实时代理观测必须生效
+	ResetCloudCodeHostProfilesForTest()
+	SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{Type: model.HostTypeApp, IsInstalled: true, Version: "2.34.0"},
+		{Type: model.HostTypeCLI, IsInstalled: false},
+	})
+	AdvanceHostBuildProfile("cli", "cli", "1.5.0", "800111")
+	if got := CloudCodeUserAgentForHost("cli", ""); got != "" {
+		t.Fatalf("stale disk cache should not activate uninstalled CLI when App is installed: %q", got)
+	}
+	if _, _, changed := ObserveCloudCodeUserAgentForHost("cli", "antigravity/cli/1.6.2 (aidev_client; cl=900222333)"); !changed {
+		t.Fatal("live proxy observation blocked for non-default CLI path")
+	}
+	if got := CloudCodeUserAgentForHost("cli", ""); !strings.Contains(got, "antigravity/cli/1.6.2 ") || !strings.Contains(got, "; cl=900222333)") {
+		t.Fatalf("wire-observed portable CLI UA not effective: %q", got)
+	}
+	// 周期性宿主快照仍报告 CLI 未在默认路径安装时，不得洗掉实时观测
+	SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{Type: model.HostTypeApp, IsInstalled: true, Version: "2.34.0"},
+		{Type: model.HostTypeCLI, IsInstalled: false},
+	})
+	if got := CloudCodeUserAgentForHost("cli", ""); !strings.Contains(got, "antigravity/cli/1.6.2 ") {
+		t.Fatalf("repeated uninstalled probe wiped wire-observed CLI UA: %q", got)
+	}
+
+	// 3. 已安装但磁盘版本号无法识别（如 unknown）时，允许实时代理流量自学习；卸载后清理
+	ResetCloudCodeHostProfilesForTest()
+	SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{Type: model.HostTypeExtension, IsInstalled: true, Version: "unknown"},
+	})
+	if _, _, changed := ObserveCloudCodeUserAgentForHost("extension", "antigravity/hub/2.35.0 (aidev_client; cl=900444555)"); !changed {
+		t.Fatal("live proxy observation blocked when installed version is unknown")
+	}
+	if got := CloudCodeUserAgentForHost("extension", ""); !strings.Contains(got, "antigravity/hub/2.35.0 ") || !strings.Contains(got, "; cl=900444555)") {
+		t.Fatalf("wire-observed extension UA not effective: %q", got)
+	}
+	SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{Type: model.HostTypeExtension, IsInstalled: false},
+	})
+	if got := CloudCodeUserAgentForHost("extension", ""); got != "" {
+		t.Fatalf("uninstalled host retained wire-observed UA: %q", got)
 	}
 }
 

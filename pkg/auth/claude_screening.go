@@ -16,14 +16,11 @@ import (
 // Claude 资格筛查服务：
 //   - 候选模型从官方目录动态提取 Claude 族；
 //   - 多轮发信 + 并发度受控；
-//   - 四态判定：AVAILABLE / RATE_LIMITED / UNTESTED / RESTRICTED，
-//     网络抖动与 5xx 一律保持 UNTESTED，绝不误判为受限。
+//   - 操作可报告临时限流或未测；只有模型成功或明确拒绝才回写账号资格。
 //
 // 本服务填补 Go 侧"ClaudeStatus 字段已存在但永不被真实填充"的空洞。
 
 const (
-	claudeDefaultProjectID = "aicode-consumers"
-	claudeRoundDelayMs     = 50
 	claudeRateLimitRetries = 3
 	claudeProjectResolveTo = 3 * time.Second
 	claudeMaxOutputTokens  = 16
@@ -71,7 +68,9 @@ type ClaudeScreeningProgress struct {
 
 var errScreeningTokenCommit = errors.New("筛查凭据未保存，未执行探测")
 
-// RateLimitedError 429 限流错误：仅当首轮即失败才判定为 RESTRICTED。
+var errClaudeModelDenied = errors.New("403 Forbidden: 无 Claude 访问权限")
+
+// RateLimitedError 表示本轮模型调用限流，不代表账号缺少 Claude 资格。
 type RateLimitedError struct{ Msg string }
 
 func (e *RateLimitedError) Error() string { return e.Msg }
@@ -90,6 +89,8 @@ type ClaudeScreeningDeps struct {
 	RefreshAccessToken func(ctx context.Context, refreshToken string) (string, int64, error)
 	// ClientRegistry 账号级网络客户端注册表（可为 nil，回退全局客户端）。
 	ClientRegistry *network.Registry
+	// OnProjectIDResolved 真实 cloudaicompanionProject 解析回调（可选）。
+	OnProjectIDResolved network.ProjectIDWriter
 	// OnProgress 筛查进度与状态变动回调通知。
 	OnProgress func(progress ClaudeScreeningProgress)
 }
@@ -252,10 +253,17 @@ func (s *ClaudeScreeningService) StartScreening(ctx context.Context, accounts []
 		s.mu.Unlock()
 		return fmt.Errorf("没有选中任何待筛查账号")
 	}
-	opts.Concurrency = max(opts.Concurrency, 1)
+	opts.Concurrency = min(max(opts.Concurrency, 1), 2)
 	opts.Rounds = max(opts.Rounds, 1)
 
 	totalSteps := len(models) * opts.Rounds
+	// 未执行或排队中的账号没有本轮证据，批量应用不可重放上一轮结果。
+	for id, st := range s.progress.States {
+		s.progress.States[id] = AccountClaudeScreeningState{
+			AccountID: id, Email: st.Email, IsSelected: st.IsSelected,
+			Status: ClaudeScreeningPending, TotalAttempts: totalSteps,
+		}
+	}
 	s.progress.IsRunning = true
 	s.progress.TotalCount = len(targets)
 	s.progress.FinishedCount = 0
@@ -329,31 +337,29 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningTesting
 		st.CurrentAttempt = 0
+		st.IsRateLimited = false
+		st.AssignedStatus = model.ProviderStatusUntested
 		st.TotalAttempts = totalSteps
 		st.Message = "准备测试..."
 		return st
 	})
 
-	screen := func(
-		ctx context.Context,
-		account model.AccountInfo,
-		models []ClaudeModelOption,
-		rounds int,
-		onProgress func(step, total int, message string),
-	) (model.ProviderStatus, error) {
-		if s.deps.ScreenAccount != nil {
-			return model.ProviderStatusUntested, s.deps.ScreenAccount(ctx, account, models, rounds, onProgress)
-		}
-		return s.testAccountClaude(ctx, account, models, rounds, onProgress)
-	}
-	_, err := screen(ctx, acc, models, rounds, func(step, total int, msg string) {
+	onProgress := func(step, total int, msg string) {
 		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 			st.CurrentAttempt = step
 			st.TotalAttempts = total
 			st.Message = msg
 			return st
 		})
-	})
+	}
+	var assigned model.ProviderStatus
+	var err error
+	if s.deps.ScreenAccount == nil {
+		assigned, err = s.testAccountClaude(ctx, acc, models, rounds, onProgress)
+	} else {
+		err = s.deps.ScreenAccount(ctx, acc, models, rounds, onProgress)
+		assigned = claudeModelResult(err)
+	}
 
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
@@ -364,47 +370,20 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 		return
 	}
 
+	if isClaudeQualification(assigned) && s.deps.UpdateClaudeStatus != nil {
+		_ = s.deps.UpdateClaudeStatus(acc.ID, assigned)
+	}
 	if err != nil {
-		var assigned model.ProviderStatus
-		// 四态判定：
-		var rateLimitErr *RateLimitedError
-		isRateLimited := errors.As(err, &rateLimitErr) || strings.Contains(err.Error(), "429")
-		isNetworkOrServer := isNetworkOrServerError(err)
-
-		lastStep := s.currentAttemptOf(acc.ID)
-		switch {
-		case errors.Is(err, errScreeningTokenCommit):
-			assigned = model.ProviderStatusUntested
-		case isRateLimited:
-			// 首轮即 429 视为受限；后续轮次 429 只是临时流控
-			if lastStep <= 1 {
-				assigned = model.ProviderStatusRestricted
-			} else {
-				assigned = model.ProviderStatusRateLimited
-			}
-		case isNetworkOrServer:
-			// 网络抖动保持未测状态，绝不误判为受限
-			assigned = model.ProviderStatusUntested
-		default:
-			assigned = model.ProviderStatusRestricted
-		}
-
-		if s.deps.UpdateClaudeStatus != nil && !errors.Is(err, errScreeningTokenCommit) {
-			_ = s.deps.UpdateClaudeStatus(acc.ID, assigned)
-		}
 		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 			st.Status = ClaudeScreeningFailed
 			st.Message = err.Error()
-			st.IsRateLimited = isRateLimited
+			st.IsRateLimited = assigned == model.ProviderStatusRateLimited
 			st.AssignedStatus = assigned
 			return st
 		})
 		return
 	}
 
-	if s.deps.UpdateClaudeStatus != nil {
-		_ = s.deps.UpdateClaudeStatus(acc.ID, model.ProviderStatusAvailable)
-	}
 	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningSuccess
 		st.CurrentAttempt = totalSteps
@@ -428,10 +407,8 @@ func formatClaudeScreeningSuccessMessage(models []ClaudeModelOption, rounds int)
 	}
 }
 
-func (s *ClaudeScreeningService) currentAttemptOf(accountID string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.progress.States[accountID].CurrentAttempt
+func isClaudeQualification(status model.ProviderStatus) bool {
+	return status == model.ProviderStatusAvailable || status == model.ProviderStatusRestricted
 }
 
 func (s *ClaudeScreeningService) updateState(accountID string, transform func(AccountClaudeScreeningState) AccountClaudeScreeningState) {
@@ -497,10 +474,7 @@ func (s *ClaudeScreeningService) ApplyScreeningResults() (int, error) {
 	s.mu.Lock()
 	updates := map[string]model.ProviderStatus{}
 	for id, state := range s.progress.States {
-		switch state.Status {
-		case ClaudeScreeningSuccess:
-			updates[id] = model.ProviderStatusAvailable
-		case ClaudeScreeningFailed:
+		if (state.Status == ClaudeScreeningSuccess || state.Status == ClaudeScreeningFailed) && isClaudeQualification(state.AssignedStatus) {
 			updates[id] = state.AssignedStatus
 		}
 	}

@@ -3,7 +3,7 @@ package quota
 import (
 	"bytes"
 	"context"
-	"fmt"
+
 	"io"
 	"net/http"
 	"regexp"
@@ -52,19 +52,35 @@ func isInferenceProbeVerified(ctx context.Context) bool {
 	return false
 }
 
-// probeAccountInference 执行一次 1-token 极简推理探测。
-//
-// 只要上游返回 HTTP 200，说明 GCP 与推理服务可用，立即关闭连接提前返回；
-// 若上游返回 403/400 等错误，则读取完整错误报文以供判定是否为 ToS 封禁。
+// probeAccountInference 使用与官方客户端一致的 SSE 请求信封执行轻量短流解封复核，
+// 并完整读取响应体至 EOF，避免半途断流触发服务端 RST_STREAM 统计。
 func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client, host, token, projectID, modelID string) (string, int, error) {
-	payload := fmt.Sprintf(`{"project":%s,"model":%s,"request":{"model":%s,"contents":[{"role":"user","parts":[{"text":"ping"}]}],"generationConfig":{"maxOutputTokens":1}}}`,
-		jsonString(projectID), jsonString(modelID), jsonString(modelID))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/v1internal:streamGenerateContent", bytes.NewBufferString(payload))
+	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider)
+	if err != nil {
+		return "", 0, err
+	}
+	innerReq := map[string]any{
+		"contents": []map[string]any{
+			{
+				"role":  "user",
+				"parts": []map[string]any{{"text": "hi"}},
+			},
+		},
+		"generationConfig": map[string]any{
+			"candidateCount":  1,
+			"maxOutputTokens": 16,
+		},
+	}
+	payloadBytes, err := network.BuildOfficialGenerateEnvelope(projectID, modelID, innerReq, ua)
+	if err != nil {
+		return "", 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/v1internal:streamGenerateContent?alt=sse", bytes.NewReader(payloadBytes))
 	if err != nil {
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(f.userAgentProvider))
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 
@@ -75,7 +91,11 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusOK {
-		return "", resp.StatusCode, nil
+		data, drainErr := network.DrainStreamResponse(ctx, resp.Body, maxQuotaResponseBytes)
+		if drainErr != nil {
+			return string(data), resp.StatusCode, drainErr
+		}
+		return string(data), resp.StatusCode, nil
 	}
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))

@@ -26,7 +26,7 @@ func TestProbeUserAgentProviderResolvedForEveryRequest(t *testing.T) {
 			return probeResponse(http.StatusUnauthorized, `{}`), nil
 		}
 		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
-			return probeResponse(http.StatusOK, `{}`), nil
+			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"test-project-1"}`), nil
 		}
 		return probeResponse(http.StatusOK, `{"models":{"argon":{"displayName":"Argon"}}}`), nil
 	}), provider)

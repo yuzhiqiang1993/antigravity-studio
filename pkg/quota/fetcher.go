@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,6 +28,8 @@ const (
 	maxQuotaResponseBytes = 8 << 20
 )
 
+var errProjectWrite = errors.New("写回账号项目失败")
+
 // TokenRefreshFunc 令牌续期回调：沿用请求 context，返回新的 accessToken。
 type TokenRefreshFunc func(ctx context.Context, refreshToken string) (string, error)
 
@@ -35,9 +38,10 @@ type Fetcher struct {
 	httpClient *http.Client
 	// clientRegistry 账号级专属网络客户端注册表：
 	// 账号配置了专属代理时按代理隔离连接池，否则回退全局单例。
-	clientRegistry    *network.Registry
-	tokenRefresh      TokenRefreshFunc
-	userAgentProvider func() string
+	clientRegistry      *network.Registry
+	tokenRefresh        TokenRefreshFunc
+	userAgentProvider   func() string
+	onProjectIDResolved network.ProjectIDWriter
 }
 
 // NewFetcher 创建配额抓取器实例。
@@ -55,6 +59,13 @@ func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry,
 		f.userAgentProvider = provider[0]
 	}
 	return f
+}
+
+// SetProjectIDResolvedCallback 注册真实 cloudaicompanionProject 解析完成后的持久化回调。
+func (f *Fetcher) SetProjectIDResolvedCallback(fn network.ProjectIDWriter) {
+	if f != nil {
+		f.onProjectIDResolved = fn
+	}
 }
 
 // clientFor 返回该账号生效的 HTTP 客户端。
@@ -131,6 +142,9 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 			return snapshot, nil
 		}
 
+		if errors.Is(err, errProjectWrite) {
+			return nil, err
+		}
 		isUnauthorized := strings.Contains(err.Error(), "401") ||
 			strings.Contains(strings.ToUpper(err.Error()), "UNAUTHENTICATED")
 
@@ -174,7 +188,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		client:    client,
 		account:   account,
 		token:     token,
-		projectID: network.DefaultCloudCodeProjectID,
+		projectID: strings.TrimSpace(account.CloudCodeProjectID),
 		lead:      loadCodeAssistResult{Tier: model.TierFree},
 	}
 	if snapshot, err := q.loadTier(ctx); snapshot != nil || err != nil {
@@ -201,12 +215,16 @@ func proChannelTierOf(isPro bool) model.ProChannelTier {
 //
 // `client` 由 clientFor(account) 提供，使账号级专属代理真实生效。
 func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token, body string) (string, int, error) {
+	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider)
+	if err != nil {
+		return "", 0, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
 	if err != nil {
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(f.userAgentProvider))
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)

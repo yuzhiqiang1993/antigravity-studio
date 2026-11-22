@@ -53,6 +53,7 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 	loadCodeAssistOK := false
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
+hostLoop:
 	for _, host := range cloudCodeHosts() {
 		for attempt := 0; attempt < 2; attempt++ {
 			body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:loadCodeAssist", q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
@@ -71,14 +72,14 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 					return q.forbidden(body), nil
 				}
 				q.lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
-				break
+				break hostLoop
 			}
 			if status < 200 || status >= 300 {
 				q.lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
-				if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+				if status >= http.StatusInternalServerError {
 					continue
 				}
-				break
+				break hostLoop
 			}
 
 			parsed, validJSON := tryParseLoadCodeAssist(body)
@@ -89,7 +90,16 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 			q.lead = parsed
 			loadCodeAssistOK = true
 			if parsed.ProjectID != "" {
+				if write := q.fetcher.onProjectIDResolved; write != nil {
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
+					if err := write(q.account, parsed.ProjectID); err != nil {
+						return nil, fmt.Errorf("%w: %w", errProjectWrite, err)
+					}
+				}
 				q.projectID = parsed.ProjectID
+				q.account.CloudCodeProjectID = parsed.ProjectID
 			}
 			if parsed.TierName != "" {
 				name := parsed.TierName
@@ -99,8 +109,9 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 			}
 			// 消费级账号（含 Google AI Pro）的 currentTier.id 恒为 free-tier，
 			// 真实套餐由 paidTier 决定（Pro 为 g1-pro-tier，Free 为 free-tier）。
-			// 若上游瞬时漏返 paidTier，立即重试一次 loadCodeAssist，避免把 Pro 误判成 Free。
-			if attempt == 0 && strings.EqualFold(parsed.CurrentTierID, "free-tier") &&
+			// 已知 Free 账号不再双发 loadCodeAssist；历史付费或首次未知层级偶发漏返 paidTier 时才复查一次。
+			if q.account.Profile.Tier != model.TierFree && attempt == 0 &&
+				strings.EqualFold(parsed.CurrentTierID, "free-tier") &&
 				parsed.PaidTierID == "" && parsed.PaidTierName == "" && len(parsed.IneligibleTiers) == 0 {
 				continue
 			}
@@ -120,6 +131,9 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 }
 
 func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
+	if strings.TrimSpace(q.projectID) == "" {
+		return nil, fmt.Errorf("拉取账号配额失败: %w", network.ErrMissingCloudCodeProjectID)
+	}
 	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
 	for _, host := range cloudCodeHosts() {
 		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(q.projectID))
@@ -141,11 +155,14 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 				return q.forbidden(body), nil
 			}
 			q.lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
-			continue
+			break
 		}
 		if status < 200 || status >= 300 {
 			q.lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP %d", status)
-			continue
+			if status >= http.StatusInternalServerError {
+				continue
+			}
+			break
 		}
 
 		groups := parseQuotaSummaryGroups(body)
@@ -157,6 +174,9 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 }
 
 func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
+	if strings.TrimSpace(q.projectID) == "" {
+		return nil, fmt.Errorf("拉取账号可用模型列表失败: %w", network.ErrMissingCloudCodeProjectID)
+	}
 	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
 	var stage3Err error
 	stage3OK := false
@@ -185,14 +205,17 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 			q.lastErr = stage3Err
 			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP 403 (%s): %s",
 				q.account.Profile.Email, q.account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
-			continue
+			break
 		}
 		if status < 200 || status >= 300 {
 			stage3Err = fmt.Errorf("fetchAvailableModels HTTP %d", status)
 			q.lastErr = stage3Err
 			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s): %s",
 				q.account.Profile.Email, q.account.ID, status, host, network.SummarizeCloudCodeErrorBody(body, 200))
-			continue
+			if status >= http.StatusInternalServerError {
+				continue
+			}
+			break
 		}
 
 		parsedModels := parseModelQuotas(body, q.groups)
@@ -228,14 +251,19 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 	if shouldProbeInference(ctx) {
 		if probeModel := selectProbeModel(q.models); probeModel != "" {
 			for _, host := range cloudCodeHosts() {
-				probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
+				probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
 				body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
 				probeCancel()
 				if err == nil && IsFatalAccountProbeError(body, status) {
 					return q.forbidden(body), nil
 				}
 				if status == http.StatusOK {
-					markInferenceProbeVerified(ctx)
+					if err == nil && network.CompletedCloudCodeProbe(body) {
+						markInferenceProbeVerified(ctx)
+					}
+					break
+				}
+				if err == nil && status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 					break
 				}
 			}

@@ -28,18 +28,32 @@ func TestAccountClientsAreIsolatedByProxyConfig(t *testing.T) {
 	isolated := &model.AccountInfo{ID: "c", ProxyConfig: &model.AccountProxyConfig{
 		Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "proxy-b.local", Port: 8080,
 	}}
+	globalA := &model.AccountInfo{ID: "g1"}
+	globalB := &model.AccountInfo{ID: "g2"}
 
 	clientA := registry.GetAPIClient(sharedA)
 	clientB := registry.GetAPIClient(sharedB)
 	clientC := registry.GetAPIClient(isolated)
-	if clientA != clientB {
-		t.Fatal("accounts with the same proxy configuration should share a client")
+	clientG1 := registry.GetAPIClient(globalA)
+	clientG2 := registry.GetAPIClient(globalB)
+	if clientA == clientB || clientA.Transport == clientB.Transport {
+		t.Fatal("different accounts with the same proxy configuration must use physically isolated transports")
 	}
 	if clientA == clientC || clientA.Transport == clientC.Transport {
 		t.Fatal("accounts with different proxy configurations must not share a client or transport")
 	}
-	if got := registry.ActiveScopedTransportCount(); got != 2 {
-		t.Fatalf("scoped transport count = %d, want 2", got)
+	if clientG1 == clientG2 || clientG1.Transport == clientG2.Transport {
+		t.Fatal("different accounts using global proxy must not share TCP/TLS/HTTP2 transport")
+	}
+	if clientG1.Transport == registry.GlobalTransport() {
+		t.Fatal("account global transport must be physically isolated from shared global transport")
+	}
+	// 同账号的 API 与 Gateway 客户端复用自己账号的连接池
+	if gwA := registry.GetGatewayClient(sharedA); gwA.Transport != clientA.Transport {
+		t.Fatal("same account API and gateway clients should reuse their own isolated transport")
+	}
+	if got := registry.ActiveScopedTransportCount(); got != 5 {
+		t.Fatalf("scoped transport count = %d, want 5", got)
 	}
 }
 
@@ -412,24 +426,25 @@ func TestPruneUnusedProxyClients(t *testing.T) {
 	accC := model.AccountInfo{ID: "c", ProxyConfig: staleProxy}
 
 	sharedClient := registry.GetAPIClient(&accA)
-	if registry.GetAPIClient(&accB) != sharedClient {
-		t.Fatal("expected accA and accB to share proxy client")
+	clientB := registry.GetAPIClient(&accB)
+	if clientB == sharedClient || clientB.Transport == sharedClient.Transport {
+		t.Fatal("expected accA and accB to use isolated transports even with same proxy")
 	}
 	_ = registry.GetGatewayClient(&accC)
 
-	if count := registry.ActiveScopedTransportCount(); count != 2 {
-		t.Fatalf("ActiveScopedTransportCount = %d, want 2", count)
+	if count := registry.ActiveScopedTransportCount(); count != 3 {
+		t.Fatalf("ActiveScopedTransportCount = %d, want 3", count)
 	}
 
-	// 删除 accC，但 accA 仍引用 sharedProxy
+	// 删除 accB 与 accC，仅保留 accA
 	pruned := registry.PruneUnusedProxyClients([]model.AccountInfo{accA})
-	if pruned != 1 {
-		t.Fatalf("pruned = %d, want 1", pruned)
+	if pruned != 2 {
+		t.Fatalf("pruned = %d, want 2", pruned)
 	}
 	if count := registry.ActiveScopedTransportCount(); count != 1 {
 		t.Fatalf("ActiveScopedTransportCount after prune = %d, want 1", count)
 	}
-	if registry.GetAPIClient(&accB) != sharedClient {
-		t.Fatal("expected shared proxy client to stay active while referenced by accA")
+	if registry.GetAPIClient(&accA) != sharedClient {
+		t.Fatal("expected accA client to stay active while referenced")
 	}
 }

@@ -54,6 +54,7 @@ type SessionTitleGenerationRequest struct {
 	Quotas            map[string]model.AccountQuotaSnapshot
 	HTTPClient        *http.Client
 	ClientForAccount  func(*model.AccountInfo) *http.Client
+	WriteProjectID    network.ProjectIDWriter
 	OfficialEndpoint  string
 	LocalProxyBaseURL string
 	ForceLocalProxy   bool
@@ -118,6 +119,7 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		Quotas:            req.Quotas,
 		HTTPClient:        req.HTTPClient,
 		ClientForAccount:  req.ClientForAccount,
+		WriteProjectID:    req.WriteProjectID,
 		OfficialEndpoint:  req.OfficialEndpoint,
 		LocalProxyBaseURL: req.LocalProxyBaseURL,
 		ForceLocalProxy:   req.ForceLocalProxy,
@@ -173,33 +175,46 @@ func GenerateTitlesWithGemini(
 		return nil, err
 	}
 
-	payload := map[string]any{
-		"model": modelID,
-		"request": map[string]any{
-			"model": modelID,
-			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": BuildTitlePrompt(isZh, request.RequestedCount)}},
-			},
-			"contents": []map[string]any{
-				{
-					"role":  "user",
-					"parts": []map[string]string{{"text": string(requestBody)}},
-				},
-			},
-			"generationConfig": map[string]any{
-				"candidateCount":  1,
-				"maxOutputTokens": titleRequestMaxTokens,
-				"temperature":     0.2,
-			},
-		},
-	}
-
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	if uaErr != nil {
+		return nil, uaErr
+	}
+	baseURL := resolveCloudCodeBaseURL(cloudCodeTitleEndpoint)
+	projectID, projErr := network.ResolveCloudCodeProjectID(
+		ctx,
+		client,
+		baseURL,
+		*account,
+		account.Tokens.AccessToken,
+		nil,
+		nil,
+	)
+	if projErr != nil {
+		return nil, projErr
+	}
+
+	innerReq := map[string]any{
+		"systemInstruction": map[string]any{
+			"parts": []map[string]string{{"text": BuildTitlePrompt(isZh, request.RequestedCount)}},
+		},
+		"contents": []map[string]any{
+			{
+				"role":  "user",
+				"parts": []map[string]string{{"text": string(requestBody)}},
+			},
+		},
+		"generationConfig": map[string]any{
+			"candidateCount":  1,
+			"maxOutputTokens": titleRequestMaxTokens,
+			"temperature":     0.2,
+		},
+	}
+	bodyBytes, err := network.BuildOfficialGenerateEnvelope(projectID, modelID, innerReq, ua)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cloudCodeTitleEndpoint, bytes.NewReader(bodyBytes))
@@ -208,7 +223,7 @@ func GenerateTitlesWithGemini(
 	}
 	req.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
+	req.Header.Set("User-Agent", ua)
 	// streamGenerateContent 必须显式声明 SSE，否则服务端可能一直不返回首帧
 	req.Header.Set("Accept", "text/event-stream")
 

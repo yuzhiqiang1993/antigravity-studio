@@ -273,7 +273,16 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 	if baseURL == "" {
 		baseURL = DefaultCloudCodeBaseURL
 	}
-	userAgent := DefaultCloudCodeHostUserAgent()
+	userAgent, uaErr := ResolveCloudCodeUserAgentStrict()
+	if uaErr != nil {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  0,
+			StatusCode: 0,
+			Error:      uaErr.Error(),
+		}
+	}
 
 	if client == nil {
 		var closeIdle func()
@@ -308,8 +317,11 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 			Error:      "官方网络探测失败: " + err.Error(),
 		}
 	}
-	loadBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	loadBody, readErr := DrainStreamResponse(ctx, resp.Body, maxLoadCodeAssistResponseBytes)
 	resp.Body.Close()
+	if readErr != nil {
+		return &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: time.Since(start).Milliseconds(), StatusCode: resp.StatusCode, Error: "读取官方接口响应失败: " + readErr.Error()}
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		errSnippet := strings.TrimSpace(string(loadBody))
@@ -338,34 +350,47 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 
 	projectID := ParseCloudCodeProjectID(loadBody)
 	if projectID == "" {
-		projectID = DefaultCloudCodeProjectID
+		projectID = strings.TrimSpace(account.CloudCodeProjectID)
+	}
+	if projectID == "" {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  latency,
+			StatusCode: resp.StatusCode,
+			Error:      ErrMissingCloudCodeProjectID.Error(),
+		}
 	}
 
 	return probeOfficialGeneration(ctx, client, account, baseURL, userAgent, modelID, targetModel, projectID, start)
 }
 
 func probeOfficialGeneration(ctx context.Context, client *http.Client, account *model.AccountInfo, baseURL, userAgent, modelID, targetModel, projectID string, start time.Time) *model.ModelTestResult {
-	probePayload, _ := json.Marshal(map[string]any{
-		"project": projectID,
-		"model":   targetModel,
-		"request": map[string]any{
-			"model": targetModel,
-			"contents": []map[string]any{
-				{
-					"role": "user",
-					"parts": []map[string]any{
-						{"text": "ping"},
-					},
+	probePayload, err := BuildOfficialGenerateEnvelope(projectID, targetModel, map[string]any{
+		"contents": []map[string]any{
+			{
+				"role": "user",
+				"parts": []map[string]any{
+					{"text": "hi"},
 				},
 			},
-			"generationConfig": map[string]any{
-				"candidateCount":  1,
-				"maxOutputTokens": 1,
-			},
 		},
-	})
+		"generationConfig": map[string]any{
+			"candidateCount":  1,
+			"maxOutputTokens": 16,
+		},
+	}, userAgent)
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  time.Since(start).Milliseconds(),
+			StatusCode: 0,
+			Error:      err.Error(),
+		}
+	}
 
-	probeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:streamGenerateContent", bytes.NewReader(probePayload))
+	probeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:streamGenerateContent?alt=sse", bytes.NewReader(probePayload))
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
@@ -394,7 +419,14 @@ func probeOfficialGeneration(ctx context.Context, client *http.Client, account *
 	defer probeResp.Body.Close()
 
 	if probeResp.StatusCode >= 200 && probeResp.StatusCode < 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, 4096))
+		data, readErr := DrainStreamResponse(ctx, probeResp.Body, 256<<10)
+		if readErr != nil || !CompletedCloudCodeProbe(string(data)) {
+			message := "模型已连接，但未收到完整的成功推理结果"
+			if readErr != nil {
+				message = "读取模型响应失败: " + readErr.Error()
+			}
+			return &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: time.Since(start).Milliseconds(), StatusCode: probeResp.StatusCode, Error: message}
+		}
 		return &model.ModelTestResult{
 			BindingID:  modelID,
 			Status:     "success",

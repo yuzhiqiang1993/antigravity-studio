@@ -69,9 +69,14 @@ func TestTitleGenerationContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		var envelope struct {
-			Model   string `json:"model"`
-			Request struct {
-				Contents []struct {
+			Project     string `json:"project"`
+			Model       string `json:"model"`
+			UserAgent   string `json:"userAgent"`
+			RequestType string `json:"requestType"`
+			RequestID   string `json:"requestId"`
+			Request     struct {
+				SessionID string `json:"sessionId"`
+				Contents  []struct {
 					Parts []struct {
 						Text string `json:"text"`
 					} `json:"parts"`
@@ -80,6 +85,11 @@ func TestTitleGenerationContract(t *testing.T) {
 		}
 		if err := json.Unmarshal(body, &envelope); err != nil {
 			t.Fatalf("decode title request: %v", err)
+		}
+		if envelope.Project != "proj-title-test" || envelope.RequestType != "agent" ||
+			envelope.UserAgent == "" || !strings.HasPrefix(envelope.RequestID, "agent/") ||
+			envelope.Request.SessionID == "" {
+			t.Fatalf("incomplete official envelope: %+v", envelope)
 		}
 		if envelope.Model != "gemini-test" || len(envelope.Request.Contents) != 1 || len(envelope.Request.Contents[0].Parts) != 1 {
 			t.Fatalf("unexpected title request envelope: %+v", envelope)
@@ -104,7 +114,7 @@ func TestTitleGenerationContract(t *testing.T) {
 
 	titles, err := GenerateTitlesWithGemini(
 		context.Background(),
-		&model.AccountInfo{Tokens: model.OAuthTokens{AccessToken: "access-token"}},
+		&model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "access-token"}},
 		"gemini-test",
 		TitleRequest{
 			Conversation:   "排查代理超时",
@@ -135,7 +145,7 @@ func TestTitleResponseSizeLimit(t *testing.T) {
 		call func(*http.Client) ([]string, error)
 	}{
 		{"gemini", geminiBody, func(client *http.Client) ([]string, error) {
-			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
+			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
 		}},
 		{"chat-completions", chatBody, func(client *http.Client) ([]string, error) {
 			return GenerateTitlesViaChatCompletions(context.Background(), "http://127.0.0.1:1", "test-model", "prompt", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
@@ -192,7 +202,7 @@ func TestTitleResponseErrorLimits(t *testing.T) {
 		call        func(*http.Client) ([]string, error)
 	}{
 		{"gemini", 1024, "错误响应达到 1024 字节上限", func(client *http.Client) ([]string, error) {
-			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时"}, true, client)
+			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时"}, true, client)
 		}},
 		{"chat-completions", (1 << 20) + 1, "标题响应超过 1048576 字节", func(client *http.Client) ([]string, error) {
 			return GenerateTitlesViaChatCompletions(context.Background(), "http://127.0.0.1:1", "test-model", "prompt", TitleRequest{Conversation: "排查代理超时"}, true, client)

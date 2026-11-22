@@ -8,16 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // EnvCloudCodeURL 是覆盖官方 CloudCode 上游基地址的环境变量名。
 const EnvCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
-
-// DefaultCloudCodeProjectID 是官方 CloudCode 默认项目标识。
-const DefaultCloudCodeProjectID = "cloudaicompanion-enterprise"
 
 // DefaultCloudCodeHost 是官方 CloudCode 默认主机名。
 const DefaultCloudCodeHost = "daily-cloudcode-pa.googleapis.com"
@@ -32,10 +28,6 @@ func EffectiveCloudCodeBaseURL() string {
 	}
 	return DefaultCloudCodeBaseURL
 }
-
-// DefaultCloudCodeHostVersion 是官方 CloudCode 请求声明版本的内置下限。
-// 冷启动或远端版本检查失败时使用该值；后台取得更高的 App 正式版本后只升不降。
-const DefaultCloudCodeHostVersion = "2.28.0"
 
 // DefaultCloudCodeHostSubclient 是 App 宿主的 subclient 标识；CLI 宿主不使用。
 const DefaultCloudCodeHostSubclient = "hub"
@@ -93,11 +85,6 @@ func parseCloudCodeProjectField(raw json.RawMessage) string {
 	return ""
 }
 
-type cloudCodeHostBuildState struct {
-	version string
-	buildCL string
-}
-
 // CloudCodeHostBuildProfile 描述单个宿主的 CloudCode 客户端标识（subclient/version/cl）。
 type CloudCodeHostBuildProfile struct {
 	Subclient string
@@ -105,212 +92,191 @@ type CloudCodeHostBuildProfile struct {
 	BuildCL   string
 }
 
-var (
-	cloudCodeHostState     atomic.Value
-	cloudCodeHostVersionMu sync.Mutex
-	cloudCodeHostProfiles  = make(map[string]CloudCodeHostBuildProfile)
-)
-
-func init() {
-	cloudCodeHostState.Store(cloudCodeHostBuildState{version: DefaultCloudCodeHostVersion})
+type installedHostEntry struct {
+	installed bool
+	version   string
 }
 
-func currentCloudCodeHostState() cloudCodeHostBuildState {
-	state, _ := cloudCodeHostState.Load().(cloudCodeHostBuildState)
-	if state.version == "" {
-		state.version = DefaultCloudCodeHostVersion
+type parsedCloudCodeVersion struct {
+	nums       [4]uint64
+	prerelease string
+}
+
+var (
+	cloudCodeHostVersionMu sync.Mutex
+	cloudCodeHostProfiles  = make(map[string]CloudCodeHostBuildProfile)
+	installedHostVersions  = make(map[string]installedHostEntry)
+	wireObservedHosts      = make(map[string]bool)
+)
+
+// SetInstalledCloudCodeHosts 替换当前安装快照，仅对由“已安装”转为“未安装”的宿主清理档案。
+func SetInstalledCloudCodeHosts(hosts []model.HostDetailedStatus) {
+	cloudCodeHostVersionMu.Lock()
+	defer cloudCodeHostVersionMu.Unlock()
+	prev := maps.Clone(installedHostVersions)
+	clear(installedHostVersions)
+	for _, h := range hosts {
+		if key := model.NormalizeOfficialCatalogHostType(h.Type); key != "" {
+			version := ""
+			if h.IsInstalled {
+				version = strings.TrimSpace(h.Version)
+			}
+			installedHostVersions[key] = installedHostEntry{installed: h.IsInstalled, version: version}
+		}
 	}
-	return state
+	for key, prevEntry := range prev {
+		if prevEntry.installed && !installedHostVersions[key].installed {
+			delete(cloudCodeHostProfiles, key)
+			delete(wireObservedHosts, key)
+		}
+	}
+}
+
+func anyInstalledHostLocked() bool {
+	for _, entry := range installedHostVersions {
+		if entry.installed {
+			return true
+		}
+	}
+	return false
 }
 
 // CloudCodeHostVersion 返回当前进程用于官方请求的宿主版本。
 func CloudCodeHostVersion() string {
-	return currentCloudCodeHostState().version
+	version, _ := CloudCodeHostBuild()
+	return version
 }
 
 // CloudCodeHostBuild 返回当前进程用于官方请求的宿主版本与构建 CL。
 func CloudCodeHostBuild() (version, buildCL string) {
-	state := currentCloudCodeHostState()
-	return state.version, state.buildCL
+	p := effectiveHostProfile(model.HostTypeApp, "")
+	return p.Version, p.BuildCL
 }
 
 // SetCloudCodeHostVersion 更新当前进程使用的宿主版本。
-// 仅接受完整的三段数字正式版本；生产代码应优先使用 AdvanceCloudCodeHostVersion。
+// 接受 2~4 段数字版本号及可选合法预发布后缀；生产代码应优先使用 AdvanceCloudCodeHostVersion。
 func SetCloudCodeHostVersion(version string) bool {
 	version = strings.TrimSpace(version)
 	if _, ok := parseCloudCodeHostVersion(version); !ok {
 		return false
 	}
 	cloudCodeHostVersionMu.Lock()
-	cloudCodeHostState.Store(cloudCodeHostBuildState{version: version})
-	cloudCodeHostProfiles[model.HostTypeApp] = CloudCodeHostBuildProfile{
-		Subclient: DefaultCloudCodeHostSubclient,
-		Version:   version,
+	if cloudCodeHostProfiles[model.HostTypeApp].Version != version {
+		cloudCodeHostProfiles[model.HostTypeApp] = CloudCodeHostBuildProfile{
+			Subclient: DefaultCloudCodeHostSubclient, Version: version,
+		}
+		delete(wireObservedHosts, model.HostTypeApp)
 	}
 	cloudCodeHostVersionMu.Unlock()
 	return true
 }
 
-// AdvanceCloudCodeHostVersion 以原子“比较并更新”语义前移版本，绝不降级。
+// AdvanceCloudCodeHostVersion 更新历史版本，不能覆盖当前本机安装的版本。
 func AdvanceCloudCodeHostVersion(version string) bool {
 	return AdvanceCloudCodeHostBuild(version, "")
 }
 
 // AdvanceCloudCodeHostBuild 以原子“比较并更新”语义前移宿主版本与构建 CL。
-// 同主次版本保留或升级更高 CL，避免远程版本号先于本地应用更新时误清空可用 CL。
+// CL 只属于同一宿主的同一完整版本。
 func AdvanceCloudCodeHostBuild(version, buildCL string) bool {
-	version = strings.TrimSpace(version)
-	candidate, ok := parseCloudCodeHostVersion(version)
-	if !ok {
-		return false
-	}
-	cleanCL := parseCloudCodeBuildCL(buildCL)
-
-	cloudCodeHostVersionMu.Lock()
-	defer cloudCodeHostVersionMu.Unlock()
-
-	changed := advanceGlobalHostStateLocked(version, candidate, cleanCL)
-	state := currentCloudCodeHostState()
-	syncAppProfileFromGlobalLocked(state)
+	_, changed := AdvanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, version, buildCL)
 	return changed
 }
 
-func syncAppProfileFromGlobalLocked(state cloudCodeHostBuildState) {
-	cloudCodeHostProfiles[model.HostTypeApp] = CloudCodeHostBuildProfile{
-		Subclient: DefaultCloudCodeHostSubclient,
-		Version:   state.version,
-		BuildCL:   state.buildCL,
-	}
-}
-
-func advanceGlobalHostStateLocked(version string, candidate [3]uint64, cleanCL string) bool {
-	cur := currentCloudCodeHostState()
-	curVer, curOK := parseCloudCodeHostVersion(cur.version)
-	if !curOK {
-		cloudCodeHostState.Store(cloudCodeHostBuildState{version: version, buildCL: cleanCL})
-		return true
-	}
-
-	switch compareCloudCodeHostVersion(candidate, curVer) {
-	case 1:
-		nextCL := cleanCL
-		if nextCL == "" && sameCloudCodeMajorMinor(candidate, curVer) {
-			nextCL = cur.buildCL
-		}
-		cloudCodeHostState.Store(cloudCodeHostBuildState{version: version, buildCL: nextCL})
-		return true
-	case 0:
-		if cleanCL != "" && (cur.buildCL == "" || compareCloudCodeBuildCL(cleanCL, cur.buildCL) > 0) {
-			cloudCodeHostState.Store(cloudCodeHostBuildState{version: cur.version, buildCL: cleanCL})
-			return true
-		}
-		return false
-	default:
-		if cur.buildCL == "" && cleanCL != "" && sameCloudCodeMajorMinor(candidate, curVer) {
-			cloudCodeHostState.Store(cloudCodeHostBuildState{version: cur.version, buildCL: cleanCL})
-			return true
-		}
-		return false
-	}
-}
-
-// AdvanceHostBuildProfile 更新指定宿主的构建参数（app/cli/extension/ide），绝不让无 CL 的本地探针覆盖已观测到的 wire cl。
+// AdvanceHostBuildProfile 更新指定宿主的构建参数（app/cli/extension/ide）；仅同版本绑定真实 wire cl，更高版本清理旧 cl。
 func AdvanceHostBuildProfile(hostType, subclient, version, buildCL string) (CloudCodeHostBuildProfile, bool) {
+	return advanceHostBuildProfile(hostType, subclient, version, buildCL, false)
+}
+
+func advanceHostBuildProfile(hostType, subclient, version, buildCL string, wireObserved bool) (CloudCodeHostBuildProfile, bool) {
 	hostKey := model.NormalizeOfficialCatalogHostType(hostType)
 	if hostKey == "" {
 		return CloudCodeHostBuildProfile{}, false
 	}
 	version = strings.TrimSpace(version)
 	cleanCL := parseCloudCodeBuildCL(buildCL)
-	subclient = strings.ToLower(strings.TrimSpace(cloudCodeUserAgentToken(subclient)))
-	if subclient != "hub" && subclient != "cli" {
-		subclient = ""
+	subclient = strings.ToLower(strings.TrimSpace(subclient))
+	if subclient != "" && subclient != "hub" && subclient != "cli" {
+		return CloudCodeHostBuildProfile{}, false
+	}
+	if (hostKey == model.HostTypeApp && subclient == "cli") || (hostKey == model.HostTypeCLI && subclient == "hub") {
+		return CloudCodeHostBuildProfile{}, false
 	}
 	if hostKey == model.HostTypeApp && subclient == "" {
 		subclient = DefaultCloudCodeHostSubclient
 	}
 
 	candVer, verOK := parseCloudCodeHostVersion(version)
-	if !verOK && cleanCL == "" {
+	if !verOK {
 		return CloudCodeHostBuildProfile{}, false
 	}
 
 	cloudCodeHostVersionMu.Lock()
 	defer cloudCodeHostVersionMu.Unlock()
 
-	if hostKey == model.HostTypeApp && subclient == DefaultCloudCodeHostSubclient && verOK {
-		changed := advanceGlobalHostStateLocked(version, candVer, cleanCL)
-		state := currentCloudCodeHostState()
-		syncAppProfileFromGlobalLocked(state)
-		return cloudCodeHostProfiles[model.HostTypeApp], changed
-	}
-
 	cur := cloudCodeHostProfiles[hostKey]
-	next := cur
-	changed := false
-
-	if cleanCL != "" {
-		// 来自真实代理流量的构建信息：仅当更高（同子客户端更高版本/CL，或无 CL 升级到有 CL）时推进
-		shouldUpdate := cur.BuildCL == "" || compareCloudCodeBuildCL(cleanCL, cur.BuildCL) > 0
-		if !shouldUpdate && cur.Subclient == subclient && verOK {
-			if curVer, ok := parseCloudCodeHostVersion(cur.Version); ok && compareCloudCodeHostVersion(candVer, curVer) > 0 {
-				shouldUpdate = true
+	entry, known := installedHostVersions[hostKey]
+	exactInstalled := false
+	if known && entry.installed {
+		if _, instValid := parseCloudCodeHostVersion(entry.version); instValid {
+			if version != entry.version {
+				return cur, false
 			}
+			exactInstalled = true
+		} else if !wireObserved {
+			return cur, false
 		}
-		if shouldUpdate {
-			if subclient != "" {
-				next.Subclient = subclient
-			}
-			if verOK {
-				next.Version = version
-			}
-			next.BuildCL = cleanCL
-			changed = next != cur
+	}
+	if !wireObserved && wireObservedHosts[hostKey] && !exactInstalled {
+		if old, ok := parseCloudCodeHostVersion(cur.Version); ok && compareCloudCodeHostVersion(candVer, old) <= 0 {
+			return cur, false
 		}
-	} else if verOK {
-		// 本地磁盘探测版本号：不得覆盖已观测到的真实 wire (subclient/cl)
-		if cur.BuildCL == "" {
-			if curVer, ok := parseCloudCodeHostVersion(cur.Version); !ok || compareCloudCodeHostVersion(candVer, curVer) > 0 {
-				next.Version = version
-				if next.Subclient == "" && subclient != "" {
-					next.Subclient = subclient
-				}
-				changed = next != cur
-			}
+		if cur.Version == version && (cleanCL == "" || compareCloudCodeBuildCL(cur.BuildCL, cleanCL) >= 0) {
+			return cur, false
+		}
+		// 若已有实时观测记录（如便携端走代理观测到的真实 1.5.9+CL），历史缓存更高但无 CL 时不能顶替掉实时观测；仅当本地明确升级（cleanCL == "" 且版本更高）时按单调规则推进。
+		if known && !entry.installed {
+			return cur, false
 		}
 	}
 
-	if changed {
-		cloudCodeHostProfiles[hostKey] = next
+	next := CloudCodeHostBuildProfile{Subclient: subclient, Version: version, BuildCL: cleanCL}
+	if cur.Version == version {
+		if cleanCL == "" || compareCloudCodeBuildCL(cur.BuildCL, cleanCL) > 0 {
+			next.BuildCL = cur.BuildCL
+		}
+		if subclient == "" || (cur.Subclient != "" && next.BuildCL == cur.BuildCL) {
+			next.Subclient = cur.Subclient
+		}
+	} else if !exactInstalled {
+		if old, ok := parseCloudCodeHostVersion(cur.Version); ok && compareCloudCodeHostVersion(candVer, old) <= 0 {
+			return cur, false
+		}
 	}
-	return cloudCodeHostProfiles[hostKey], changed
+	cloudCodeHostProfiles[hostKey] = next
+	if wireObserved {
+		wireObservedHosts[hostKey] = true
+	} else if cur.Version != next.Version {
+		delete(wireObservedHosts, hostKey)
+	}
+	return next, next != cur
 }
 
 // ResetCloudCodeHostProfilesForTest 清理进程内分宿主缓存（仅测试隔离使用）。
 func ResetCloudCodeHostProfilesForTest() {
 	cloudCodeHostVersionMu.Lock()
 	clear(cloudCodeHostProfiles)
-	cloudCodeHostState.Store(cloudCodeHostBuildState{version: DefaultCloudCodeHostVersion})
+	clear(installedHostVersions)
+	clear(wireObservedHosts)
 	cloudCodeHostVersionMu.Unlock()
+	SetDefaultCloudCodeUserAgentProvider(nil)
 }
 
 // HostBuildProfileSnapshot 返回当前已记录的所有宿主构建快照副本。
 func HostBuildProfileSnapshot() map[string]CloudCodeHostBuildProfile {
 	cloudCodeHostVersionMu.Lock()
 	defer cloudCodeHostVersionMu.Unlock()
-	out := maps.Clone(cloudCodeHostProfiles)
-	if out == nil {
-		out = make(map[string]CloudCodeHostBuildProfile)
-	}
-	state := currentCloudCodeHostState()
-	if _, ok := out[model.HostTypeApp]; !ok {
-		out[model.HostTypeApp] = CloudCodeHostBuildProfile{
-			Subclient: DefaultCloudCodeHostSubclient,
-			Version:   state.version,
-			BuildCL:   state.buildCL,
-		}
-	}
-	return out
+	return maps.Clone(cloudCodeHostProfiles)
 }
 
 // ObserveCloudCodeUserAgent 从代理经过的官方宿主 User-Agent（antigravity/hub/... 与 antigravity/cli/...）中动态提取并推进版本与构建 CL。
@@ -320,23 +286,15 @@ func ObserveCloudCodeUserAgent(ua string) (version, buildCL string, changed bool
 		return "", "", false
 	}
 	if subclient == "cli" {
-		profile, hostChanged := AdvanceHostBuildProfile(model.HostTypeCLI, subclient, obsVer, obsCL)
-		globalChanged := false
-		if obsCL != "" {
-			cloudCodeHostVersionMu.Lock()
-			cur := currentCloudCodeHostState()
-			if cur.buildCL == "" {
-				cloudCodeHostState.Store(cloudCodeHostBuildState{version: cur.version, buildCL: obsCL})
-				syncAppProfileFromGlobalLocked(currentCloudCodeHostState())
-				globalChanged = true
-			}
-			cloudCodeHostVersionMu.Unlock()
-		}
-		return profile.Version, profile.BuildCL, hostChanged || globalChanged
+		profile, hostChanged := advanceHostBuildProfile(model.HostTypeCLI, subclient, obsVer, obsCL, true)
+		return profile.Version, profile.BuildCL, hostChanged
 	}
-	changed = AdvanceCloudCodeHostBuild(obsVer, obsCL)
-	curVer, curCL := CloudCodeHostBuild()
-	return curVer, curCL, changed
+	profile, hostChanged := advanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, obsVer, obsCL, true)
+	if !hostChanged {
+		curVer, curCL := CloudCodeHostBuild()
+		return curVer, curCL, false
+	}
+	return profile.Version, profile.BuildCL, true
 }
 
 // ObserveCloudCodeUserAgentForHost 按宿主维度提取官方 UA（支持 antigravity/hub/... 与 antigravity/cli/...）。
@@ -353,27 +311,15 @@ func ObserveCloudCodeUserAgentForHost(hostType, ua string) (hostKey string, prof
 			hostKey = model.HostTypeApp
 		}
 	}
-	profile, hostChanged := AdvanceHostBuildProfile(hostKey, subclient, obsVer, obsCL)
-	// 若全局默认 hub 构建尚未拿到 cl=，也一并补齐以保障未绑定具体宿主时的兼容调用方
-	globalChanged := false
-	if subclient == "hub" && hostKey != model.HostTypeApp {
-		globalChanged = AdvanceCloudCodeHostBuild(obsVer, obsCL)
-	} else if subclient == "cli" && obsCL != "" {
-		cloudCodeHostVersionMu.Lock()
-		cur := currentCloudCodeHostState()
-		if cur.buildCL == "" {
-			cloudCodeHostState.Store(cloudCodeHostBuildState{version: cur.version, buildCL: obsCL})
-			globalChanged = true
-		}
-		cloudCodeHostVersionMu.Unlock()
-	}
-	return hostKey, profile, hostChanged || globalChanged
+	profile, changed = advanceHostBuildProfile(hostKey, subclient, obsVer, obsCL, true)
+	return hostKey, profile, changed
 }
 
-func parseCloudCodeHostVersion(version string) ([3]uint64, bool) {
-	var parsed [3]uint64
-	parts := strings.Split(version, ".")
-	if len(parts) != len(parsed) {
+func parseCloudCodeHostVersion(version string) (parsedCloudCodeVersion, bool) {
+	var parsed parsedCloudCodeVersion
+	core, pre, hasPre := strings.Cut(version, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) < 2 || len(parts) > len(parsed.nums) {
 		return parsed, false
 	}
 	for i, part := range parts {
@@ -389,21 +335,58 @@ func parseCloudCodeHostVersion(version string) ([3]uint64, bool) {
 		if err != nil {
 			return parsed, false
 		}
-		parsed[i] = value
+		parsed.nums[i] = value
+	}
+	if hasPre {
+		if !isValidCloudCodePrerelease(pre) {
+			return parsedCloudCodeVersion{}, false
+		}
+		parsed.prerelease = pre
 	}
 	return parsed, true
 }
 
-func compareCloudCodeHostVersion(left, right [3]uint64) int {
-	for i := range left {
-		if left[i] < right[i] {
+func isValidCloudCodePrerelease(pre string) bool {
+	if len(pre) == 0 || len(pre) > 32 {
+		return false
+	}
+	isAlnum := func(b byte) bool {
+		return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+	}
+	if !isAlnum(pre[0]) || !isAlnum(pre[len(pre)-1]) {
+		return false
+	}
+	for i := 0; i < len(pre); i++ {
+		c := pre[i]
+		if !isAlnum(c) && c != '.' && c != '-' {
+			return false
+		}
+		if c == '.' && i > 0 && pre[i-1] == '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func compareCloudCodeHostVersion(left, right parsedCloudCodeVersion) int {
+	for i := range left.nums {
+		if left.nums[i] < right.nums[i] {
 			return -1
 		}
-		if left[i] > right[i] {
+		if left.nums[i] > right.nums[i] {
 			return 1
 		}
 	}
-	return 0
+	if left.prerelease == right.prerelease {
+		return 0
+	}
+	if left.prerelease == "" {
+		return 1
+	}
+	if right.prerelease == "" {
+		return -1
+	}
+	return strings.Compare(left.prerelease, right.prerelease)
 }
 
 // CloudCodeUserAgent formats a native CloudCode UA using the supplied declared version.
@@ -428,25 +411,23 @@ func CloudCodeUserAgentWithBuild(version, subclient, buildCL string) string {
 	return product + " (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + ")"
 }
 
-// DefaultCloudCodeHostUserAgent 返回按当前进程宿主版本与动态观测到的构建 CL 构造的标准 UA。
-// 这是全仓库唯一的官方宿主 UA 来源，调用方不要再自行拼版本号。
+// DefaultCloudCodeHostUserAgent 返回按当前进程宿主版本与动态观测到的构建 CL 构造的标准 UA；
+// 若既无已安装客户端也无本地历史构建记录，则返回空串以阻止伪造 UA。
 func DefaultCloudCodeHostUserAgent() string {
-	state := currentCloudCodeHostState()
-	return CloudCodeUserAgentWithBuild(state.version, DefaultCloudCodeHostSubclient, state.buildCL)
-}
-
-// ResolveCloudCodeUserAgent 解析动态提供的 CloudCode User-Agent；未提供或规范化后为空时回退默认宿主 UA。
-func ResolveCloudCodeUserAgent(provider ...func() string) string {
-	if len(provider) > 0 && provider[0] != nil {
-		if ua := strings.Join(strings.Fields(provider[0]()), " "); ua != "" {
-			return ua
-		}
+	ua, err := ResolveCloudCodeUserAgentStrict()
+	if err != nil {
+		return ""
 	}
-	return DefaultCloudCodeHostUserAgent()
+	return ua
 }
 
-func sameCloudCodeMajorMinor(left, right [3]uint64) bool {
-	return left[0] == right[0] && left[1] == right[1]
+// ResolveCloudCodeUserAgent 解析动态提供的 CloudCode User-Agent；不可用时返回空串。
+func ResolveCloudCodeUserAgent(provider ...func() string) string {
+	ua, err := ResolveCloudCodeUserAgentStrict(provider...)
+	if err != nil {
+		return ""
+	}
+	return ua
 }
 
 func parseCloudCodeBuildCL(raw string) string {
@@ -477,42 +458,63 @@ func compareCloudCodeBuildCL(left, right string) int {
 }
 
 // CloudCodeUserAgentForHost 根据目标宿主（app/cli/extension/ide）构造官方 CloudCode User-Agent。
+// 若该宿主既无真实探测版本也无缓存构建版本，返回空串（绝不输出无版本号的残缺 UA）。
 func CloudCodeUserAgentForHost(hostType, detectedVersion string) string {
 	hostKey := model.NormalizeOfficialCatalogHostType(hostType)
-	if hostKey == "" || hostKey == model.HostTypeApp {
-		state := currentCloudCodeHostState()
-		ver := state.version
-		if cleanDet := strings.TrimSpace(detectedVersion); cleanDet != "" {
-			if cand, ok := parseCloudCodeHostVersion(cleanDet); ok {
-				if cur, curOK := parseCloudCodeHostVersion(ver); !curOK || compareCloudCodeHostVersion(cand, cur) > 0 {
-					ver = cleanDet
-				}
-			}
-		}
-		return CloudCodeUserAgentWithBuild(ver, DefaultCloudCodeHostSubclient, state.buildCL)
+	if hostKey == "" {
+		return ""
 	}
+	p := effectiveHostProfile(hostKey, strings.TrimSpace(detectedVersion))
+	if p.Version == "" {
+		return ""
+	}
+	if hostKey == model.HostTypeApp {
+		p.Subclient = DefaultCloudCodeHostSubclient
+	} else if hostKey == model.HostTypeCLI && p.Subclient == "" {
+		p.Subclient = "cli"
+	}
+	return CloudCodeUserAgentWithBuild(p.Version, p.Subclient, p.BuildCL)
+}
 
+func effectiveHostProfile(hostKey, detectedVersion string) CloudCodeHostBuildProfile {
 	cloudCodeHostVersionMu.Lock()
-	profile := cloudCodeHostProfiles[hostKey]
-	cloudCodeHostVersionMu.Unlock()
-
-	if profile.BuildCL != "" || profile.Version != "" {
-		subclient := profile.Subclient
-		if subclient == "" && hostKey == model.HostTypeCLI {
-			subclient = "cli"
+	defer cloudCodeHostVersionMu.Unlock()
+	cached := cloudCodeHostProfiles[hostKey]
+	if entry, known := installedHostVersions[hostKey]; known {
+		if !entry.installed {
+			if detectedVersion == "" && cached.Version != "" && (wireObservedHosts[hostKey] || !anyInstalledHostLocked()) {
+				return cached
+			}
+			return CloudCodeHostBuildProfile{}
 		}
-		ver := profile.Version
-		if ver == "" {
-			ver = strings.TrimSpace(detectedVersion)
+		if detectedVersion != "" && detectedVersion != entry.version {
+			return CloudCodeHostBuildProfile{}
 		}
-		return CloudCodeUserAgentWithBuild(ver, subclient, profile.BuildCL)
+		targetVer := detectedVersion
+		if targetVer == "" {
+			targetVer = entry.version
+		}
+		if _, valid := parseCloudCodeHostVersion(targetVer); !valid {
+			if detectedVersion == "" && wireObservedHosts[hostKey] && cached.Version != "" {
+				return cached
+			}
+			return CloudCodeHostBuildProfile{}
+		}
+		if cached.Version != targetVer {
+			return CloudCodeHostBuildProfile{Version: targetVer}
+		}
+		return cached
 	}
-
-	subclient := ""
-	if hostKey == model.HostTypeCLI {
-		subclient = "cli"
+	if detectedVersion == "" {
+		return cached
 	}
-	return CloudCodeUserAgentWithBuild(strings.TrimSpace(detectedVersion), subclient, "")
+	if _, valid := parseCloudCodeHostVersion(detectedVersion); !valid {
+		return CloudCodeHostBuildProfile{}
+	}
+	if cached.Version != detectedVersion {
+		return CloudCodeHostBuildProfile{Version: detectedVersion}
+	}
+	return cached
 }
 
 func parseOfficialHostUserAgent(ua string) (subclient, version, buildCL string, ok bool) {

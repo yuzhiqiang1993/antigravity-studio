@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -20,6 +21,7 @@ type EventBroadcaster interface {
 }
 
 type refreshCall struct {
+	probe      bool
 	done       chan struct{}
 	snapshot   *model.AccountQuotaSnapshot
 	err        error
@@ -65,25 +67,31 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 	if r == nil || r.fetcher == nil {
 		return nil, fmt.Errorf("quota fetcher not initialized")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	r.mu.Lock()
-	if call := r.inFlight[account.ID]; call != nil {
+	probe := shouldProbeInference(ctx)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		call := r.inFlight[account.ID]
+		if call == nil {
+			break // 持锁认领下一次抓取
+		}
 		r.mu.Unlock()
 		if interval > 0 {
 			return nil, nil
 		}
-		// 等待者只取消自己的等待；实际请求仍由发起者的生命周期控制。
 		select {
 		case <-call.done:
-			return call.snapshot, call.err
+			if !probe || call.probe {
+				return call.snapshot, call.err
+			}
+			// 控制面刷新不替代显式复核；等它提交后再竞争同号任务。
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
-	if last := r.completed[account.ID]; last != nil && !since.IsZero() && !last.finishedAt.Before(since) {
+	if last := r.completed[account.ID]; last != nil && (!probe || last.probe) && !since.IsZero() && !last.finishedAt.Before(since) {
 		r.mu.Unlock()
 		return last.snapshot, last.err
 	}
@@ -91,11 +99,14 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 		r.mu.Unlock()
 		return nil, nil
 	}
-	call := &refreshCall{done: make(chan struct{})}
+	call := &refreshCall{probe: probe, done: make(chan struct{})}
 	r.inFlight[account.ID] = call
 	r.mu.Unlock()
 	r.emitRefreshState(account.ID)
 
+	if probe {
+		ctx = WithInferenceProbe(ctx) // 验证证据只属于这一次抓取，不能从上一次调用继承。
+	}
 	call.snapshot, call.err = r.fetchAndCommit(ctx, account)
 	r.mu.Lock()
 	// 失败同样计时，不能因快照未更新而在下一次检查时立即重试。
@@ -209,12 +220,15 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 		return snapshot, err
 	}
 
+	restoredFromSuspension := false
 	if snapshot.IsForbidden && snapshot.ErrorMessage != nil && IsFatalAccountProbeError(*snapshot.ErrorMessage, http.StatusForbidden) {
 		_ = r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusError, snapshot.ErrorMessage)
 	} else if probeVerified && !snapshot.IsForbidden && !snapshot.IsError &&
 		latestAccount.Status == model.AccountStatusError && latestAccount.IsSuspended() {
-		// 手动刷新已通过 Stage 4 实测推理返回 200 OK，说明申诉解封生效，同步恢复 ACTIVE。
-		_ = r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil)
+		// 只有本次实测收到成功推理证据才同步恢复 ACTIVE。
+		if r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil {
+			restoredFromSuspension = true
+		}
 	}
 	if r.broadcaster != nil {
 		r.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
@@ -222,6 +236,11 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 			Email:     account.Profile.Email,
 			Quota:     *snapshot,
 		})
+		if restoredFromSuspension {
+			if b, ok := r.broadcaster.(interface{ EmitAccountStatusChanged() }); ok {
+				b.EmitAccountStatusChanged()
+			}
+		}
 	}
 	return snapshot, nil
 }
@@ -241,7 +260,7 @@ func init() {
 
 // IsCredentialFailure 仅识别凭据类刷新错误，不代表 Refresh Token 已撤销。
 func IsCredentialFailure(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, errProjectWrite) {
 		return false
 	}
 	message := strings.ToLower(err.Error())
@@ -265,6 +284,7 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 	}
 	message := cause.Error()
 	failed := model.AccountQuotaSnapshot{
+		IsForbidden:  account.IsSuspended(),
 		AccountID:    account.ID,
 		Email:        account.Profile.Email,
 		FetchedAt:    time.Now().UnixMilli(),
@@ -275,6 +295,8 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 	}
 	// 订阅层级不是凭据结论，沿用已知证据，避免卡片同时误降级。
 	if existing, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
+		// 凭据失效不是之前的推理限制已解除的证据。
+		failed.IsForbidden = failed.IsForbidden || existing.IsForbidden
 		failed.TierName = existing.TierName
 		failed.Tier = existing.Tier
 		failed.IsPro = existing.IsPro
@@ -431,7 +453,7 @@ func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, exis
 // preserveConfirmedSuspensionState 防止已确认 ToS 封禁的账号在未经过推理实测验证的刷新时被控制面 200 洗白。
 // 控制面（loadCodeAssist / fetchAvailableModels）在封禁后往往仍返回 200，可借此补全订阅层级与
 // HasAdvancedModelsCohort（区分金色/普通 Pro），但仍保持 IsForbidden=true 并清空配额与模型列表，
-// 直到账号通过重新登录或手动刷新推理探针验证恢复。
+// 直到显式推理复核验证恢复；单独重新登录不构成推理证据。
 func preserveConfirmedSuspensionState(
 	snapshot *model.AccountQuotaSnapshot,
 	account model.AccountInfo,
@@ -441,17 +463,11 @@ func preserveConfirmedSuspensionState(
 	if snapshot == nil || snapshot.IsForbidden || snapshot.IsError {
 		return
 	}
-	if account.Status != model.AccountStatusError {
-		return
-	}
-	var fatalErr string
-	if account.LastErrorMessage != nil && IsFatalAccountProbeError(*account.LastErrorMessage, http.StatusForbidden) {
-		fatalErr = *account.LastErrorMessage
-	} else if hasExisting && existing.IsForbidden && existing.ErrorMessage != nil &&
-		IsFatalAccountProbeError(*existing.ErrorMessage, http.StatusForbidden) {
-		fatalErr = *existing.ErrorMessage
-	}
-	if fatalErr == "" {
+	if account.IsSuspended() {
+		snapshot.ErrorMessage = account.LastErrorMessage
+	} else if hasExisting && existing.IsForbidden {
+		snapshot.ErrorMessage = existing.ErrorMessage
+	} else {
 		return
 	}
 	if len(snapshot.Models) > 0 {
@@ -463,7 +479,6 @@ func preserveConfirmedSuspensionState(
 	}
 	snapshot.IsForbidden = true
 	snapshot.IsError = false
-	snapshot.ErrorMessage = &fatalErr
 	snapshot.Models = []model.ModelQuotaInfo{}
 	snapshot.Groups = []model.QuotaGroup{}
 }

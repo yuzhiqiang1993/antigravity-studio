@@ -1,11 +1,11 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -43,11 +43,12 @@ func (s *ClaudeScreeningService) testAccountClaude(
 		if err := ctx.Err(); err != nil {
 			return model.ProviderStatusUntested, err
 		}
+		refreshed := model.OAuthTokens{AccessToken: strings.TrimSpace(newToken), ExpiryTimestamp: expiry}
+		if !usableScreeningToken(refreshed) {
+			return model.ProviderStatusUntested, fmt.Errorf("续期未返回可用 Access Token")
+		}
 		if s.deps.UpdateTokensIfUnchanged != nil {
-			committed, err := s.deps.UpdateTokensIfUnchanged(account.ID, account.Tokens, model.OAuthTokens{
-				AccessToken:     newToken,
-				ExpiryTimestamp: expiry,
-			})
+			committed, err := s.deps.UpdateTokensIfUnchanged(account.ID, account.Tokens, refreshed)
 			if err != nil {
 				return model.ProviderStatusUntested, fmt.Errorf("%w: %w", errScreeningTokenCommit, err)
 			}
@@ -55,13 +56,15 @@ func (s *ClaudeScreeningService) testAccountClaude(
 				return model.ProviderStatusUntested, fmt.Errorf("%w: 账号凭据已变化，请重新筛查", errScreeningTokenCommit)
 			}
 		}
-		token = newToken
-	}
-	if token == "" {
+		token = refreshed.AccessToken
+	} else if !usableScreeningToken(account.Tokens) {
 		return model.ProviderStatusUntested, fmt.Errorf("账号缺少可用 Access Token")
 	}
 
-	projectID := s.resolveProjectID(ctx, account, token)
+	projectID, projErr := s.resolveProjectID(ctx, account, token)
+	if projErr != nil {
+		return model.ProviderStatusUntested, projErr
+	}
 
 	total := len(models) * rounds
 	step := 0
@@ -78,13 +81,11 @@ func (s *ClaudeScreeningService) testAccountClaude(
 			onProgress(step, total, msg)
 
 			if err := s.executeRound(ctx, account, m, round, token, projectID); err != nil {
-				return model.ProviderStatusUntested, fmt.Errorf("%s 第 %d 轮测试失败 (%w)", m.DisplayName, round, err)
+				return claudeModelResult(err), fmt.Errorf("%s 第 %d 轮测试失败 (%w)", m.DisplayName, round, err)
 			}
 			if step < total {
-				select {
-				case <-ctx.Done():
+				if !waitAuthPacing(ctx, claudeRoundDelayFn) {
 					return model.ProviderStatusUntested, ctx.Err()
-				case <-time.After(claudeRoundDelayMs * time.Millisecond):
 				}
 			}
 		}
@@ -107,6 +108,9 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 				}
 				status, body, err := s.postClaudeProbe(ctx, client, endpoint, candidateModel, token, projectID)
 				if err != nil {
+					if status != 0 { // 已拿到响应头但未完整读出，不能把它当成未执行再发一次。
+						return fmt.Errorf("读取筛查响应失败 (HTTP %d): %w", status, err)
+					}
 					lastErr = fmt.Errorf("网络异常: %w", err)
 					break
 				}
@@ -115,9 +119,12 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					if isValidClaudeResponse(body) {
 						return nil
 					}
-					lastErr = fmt.Errorf("响应内容异常")
+					return fmt.Errorf("未收到完整的成功推理结果")
 				case http.StatusForbidden:
-					return fmt.Errorf("403 Forbidden: 无 Claude 访问权限")
+					if claudeModelAccessDenied(body) {
+						return errClaudeModelDenied
+					}
+					return fmt.Errorf("HTTP 403: 请求被拒绝，无法确认 Claude 模型资格")
 				case http.StatusTooManyRequests:
 					if rateLimitRetries < claudeRateLimitRetries {
 						rateLimitRetries++
@@ -140,7 +147,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 						lastErr = fmt.Errorf("404: 模型未就绪 (%s)", label)
 					}
 				case http.StatusUnauthorized:
-					lastErr = fmt.Errorf("401: Token 失效")
+					return fmt.Errorf("401: Token 失效")
 				default:
 					lastErr = fmt.Errorf("HTTP %d", status)
 				}
@@ -159,27 +166,27 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 	return lastErr
 }
 
-// postClaudeProbe 发送一次探针请求。
+// postClaudeProbe 使用与官方客户端一致的 SSE 信封发送轻量探针并完整读完响应流。
 func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *http.Client, endpoint, candidateModel, token, projectID string) (int, string, error) {
-	payload := map[string]any{
-		"project": projectID,
-		"model":   candidateModel,
-		"request": map[string]any{
-			"contents": []any{
-				map[string]any{
-					"role": "user",
-					"parts": []any{
-						map[string]any{"text": "ping"},
-					},
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	if uaErr != nil {
+		return 0, "", uaErr
+	}
+	innerReq := map[string]any{
+		"contents": []any{
+			map[string]any{
+				"role": "user",
+				"parts": []any{
+					map[string]any{"text": "hi"},
 				},
 			},
-			"generationConfig": map[string]any{
-				"candidateCount":  1,
-				"maxOutputTokens": claudeMaxOutputTokens,
-			},
+		},
+		"generationConfig": map[string]any{
+			"candidateCount":  1,
+			"maxOutputTokens": claudeMaxOutputTokens,
 		},
 	}
-	bodyBytes, err := json.Marshal(payload)
+	bodyBytes, err := network.BuildOfficialGenerateEnvelope(projectID, candidateModel, innerReq, ua)
 	if err != nil {
 		return 0, "", err
 	}
@@ -187,13 +194,14 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, strings.NewReader(string(bodyBytes)))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Accept", "text/event-stream")
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -201,85 +209,44 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := network.DrainStreamResponse(reqCtx, resp.Body, 2<<20)
 	if err != nil {
 		return resp.StatusCode, "", err
 	}
 	return resp.StatusCode, string(data), nil
 }
 
-// resolveProjectID 解析 CloudCode 项目 ID。
-func (s *ClaudeScreeningService) resolveProjectID(ctx context.Context, account model.AccountInfo, token string) string {
+// resolveProjectID 解析账号真实的 CloudCode 项目 ID，缺失直接返回错误而不回退假值。
+func (s *ClaudeScreeningService) resolveProjectID(ctx context.Context, account model.AccountInfo, token string) (string, error) {
 	client := s.clientFor(&account)
 
 	ctx2, cancel := context.WithTimeout(ctx, claudeProjectResolveTo)
 	defer cancel()
 
-	for _, endpoint := range claudeEndpoints() {
-		host := endpoint
-		if idx := strings.Index(endpoint, "/v1internal"); idx >= 0 {
-			host = endpoint[:idx]
-		}
-		project, err := s.loadCodeAssistProject(ctx2, client, host, token)
-		if err == nil && project != "" {
-			return project
+	host := network.EffectiveCloudCodeBaseURL()
+	if endpoints := claudeEndpoints(); len(endpoints) > 0 {
+		if idx := strings.Index(endpoints[0], "/v1internal"); idx > 0 {
+			host = endpoints[0][:idx]
 		}
 	}
-	return claudeDefaultProjectID
-}
-
-// loadCodeAssistProject 调用 loadCodeAssist 提取项目 ID。
-func (s *ClaudeScreeningService) loadCodeAssistProject(ctx context.Context, client *http.Client, host, token string) (string, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, claudeProjectResolveTo)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, host+"/v1internal:loadCodeAssist",
-		strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	if !json.Valid(data) {
-		return "", fmt.Errorf("invalid loadCodeAssist JSON")
-	}
-	return network.ParseCloudCodeProjectID(data), nil
+	return network.ResolveCloudCodeProjectID(ctx2, client, host, account, token, nil, s.deps.OnProjectIDResolved)
 }
 
 // clientFor 返回账号生效的 HTTP 客户端。
 func (s *ClaudeScreeningService) clientFor(account *model.AccountInfo) *http.Client {
 	if s.deps.ClientRegistry == nil {
-		if defaultHTTPClient == nil {
-			defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
-		}
 		return defaultHTTPClient
 	}
 	return s.deps.ClientRegistry.GetAPIClient(account)
 }
 
-var defaultHTTPClient *http.Client
+var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 // claudeEndpoints 返回待尝试的上游端点。
 func claudeEndpoints() []string {
-	const defaultEndpoint = network.DefaultCloudCodeBaseURL + "/v1internal:streamGenerateContent"
+	const defaultEndpoint = network.DefaultCloudCodeBaseURL + "/v1internal:streamGenerateContent?alt=sse"
 	if envURL := network.CloudCodeEnvBaseURL(); envURL != "" {
-		primary := envURL + "/v1internal:streamGenerateContent"
+		primary := envURL + "/v1internal:streamGenerateContent?alt=sse"
 		if primary != defaultEndpoint {
 			return []string{primary, defaultEndpoint}
 		}
@@ -308,22 +275,7 @@ func isValidClaudeResponse(bodyText string) bool {
 		return hasCandidateContent(element)
 	}
 
-	// SSE 形态：逐行解析 data: 前缀
-	for _, line := range strings.Split(trimmed, "\n") {
-		clean := strings.TrimSpace(line)
-		clean = strings.TrimPrefix(clean, "data:")
-		clean = strings.TrimSpace(clean)
-		if clean == "" || clean == "[DONE]" {
-			continue
-		}
-		var el any
-		if err := json.Unmarshal([]byte(clean), &el); err == nil {
-			if hasCandidateContent(el) {
-				return true
-			}
-		}
-	}
-	return false
+	return network.CompletedCloudCodeProbe(bodyText)
 }
 
 func hasCandidateContent(element any) bool {
@@ -357,9 +309,7 @@ func hasCandidateContent(element any) bool {
 					}
 				}
 			}
-			if _, exists := candObj["finishReason"]; exists {
-				return true
-			}
+
 		}
 	}
 
@@ -371,22 +321,45 @@ func hasCandidateContent(element any) bool {
 	return false
 }
 
-// isNetworkOrServerError 判定网络抖动或服务端偶发错误。
-func isNetworkOrServerError(err error) bool {
-	if err == nil {
-		return false
+func usableScreeningToken(tokens model.OAuthTokens) bool {
+	token := strings.TrimSpace(tokens.AccessToken)
+	return token != "" && !strings.HasPrefix(token, "host:") && !store.IsOAuthTokenExpired(tokens)
+}
+
+func claudeModelResult(err error) model.ProviderStatus {
+	var limited *RateLimitedError
+	switch {
+	case err == nil:
+		return model.ProviderStatusAvailable
+	case errors.Is(err, errClaudeModelDenied):
+		return model.ProviderStatusRestricted
+	case errors.As(err, &limited):
+		return model.ProviderStatusRateLimited
+	default:
+		return model.ProviderStatusUntested
 	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return true
+}
+
+// 项目、凭据和模型权限都可能收到 403；只采信明确针对模型的拒绝。
+func claudeModelAccessDenied(body string) bool {
+	var payload struct {
+		Error struct {
+			Message string                    `json:"message"`
+			Details []struct{ Reason string } `json:"details"`
+		} `json:"error"`
 	}
-	msg := strings.ToLower(err.Error())
-	for _, kw := range []string{"timed out", "timeout", "超时", "connection refused", "no such host",
-		"network is unreachable", "network is down", "eof", "reset by peer",
-		"http 500", "http 502", "http 503", "http 504",
-		"网络异常", "发信未响应"} {
-		if strings.Contains(msg, kw) {
-			return true
+	if json.Unmarshal([]byte(body), &payload) == nil {
+		for _, d := range payload.Error.Details {
+			if d.Reason == "MODEL_ACCESS_DENIED" || d.Reason == "MODEL_NOT_ALLOWED" {
+				return true
+			}
 		}
+		body = payload.Error.Message
+	}
+	msg := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(body)), ".")
+	switch strings.TrimPrefix(msg, "permission_denied: ") {
+	case "model not allowed", "model access denied", "you do not have access to this model", "your account does not have access to this model":
+		return true
 	}
 	return false
 }

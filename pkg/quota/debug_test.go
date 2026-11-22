@@ -135,7 +135,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Fatalf("decode payload error: %v", err)
 			}
-			if payload.Project != "probe-project" || payload.Model != "gemini-2.5-pro" || payload.Request.GenerationConfig.MaxOutputTokens != 1 {
+			if payload.Project != "probe-project" || payload.Model != "gemini-2.5-pro" || payload.Request.GenerationConfig.MaxOutputTokens != 16 {
 				t.Errorf("unexpected payload: %+v", payload)
 			}
 			w.Header().Set("Content-Type", "text/event-stream")

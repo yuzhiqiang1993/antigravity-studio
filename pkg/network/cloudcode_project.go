@@ -1,0 +1,188 @@
+package network
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// ErrMissingCloudCodeProjectID 表示 loadCodeAssist 响应缺少真实 cloudaicompanionProject。
+var ErrMissingCloudCodeProjectID = errors.New("loadCodeAssist 响应缺少有效 cloudaicompanionProject，已中止请求")
+
+// CloudCodeProjectHTTPError 表示 loadCodeAssist 返回了非 2xx HTTP 状态码。
+type CloudCodeProjectHTTPError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *CloudCodeProjectHTTPError) Error() string {
+	return fmt.Sprintf("loadCodeAssist 返回 HTTP %d: %s", e.StatusCode, e.Body)
+}
+
+const maxLoadCodeAssistResponseBytes = 1 << 20
+
+type projectQueryKey struct {
+	base, account, email string
+	credential           [sha256.Size]byte
+	client               *http.Client
+}
+
+type projectQuery struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	project string
+	err     error
+}
+
+var (
+	projectMu       sync.Mutex
+	projectInFlight = make(map[projectQueryKey]*projectQuery)
+)
+
+// ProjectIDWriter 用发起查询时的账号快照校验身份与旧项目；失败时调用方不得继续使用结果。
+type ProjectIDWriter func(model.AccountInfo, string) error
+
+// ResolveCloudCodeProjectID 解析指定账号的真实 cloudaicompanionProject（带 singleflight 并发合并）。
+//
+// 优先使用账号快照中的项目；否则仅共享同一凭据和客户端的在途查询。
+// 每个仍在等待的调用方独立处理结果（含补写），不在后台查询协程中执行其回调。
+// 若无法获取真实项目 ID 则返回明确错误，绝不回退硬编码假项目标识。
+func ResolveCloudCodeProjectID(
+	ctx context.Context,
+	client *http.Client,
+	baseURL string,
+	account model.AccountInfo,
+	token string,
+	uaProvider func() string,
+	onResolved ProjectIDWriter,
+) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	resolved := func(project string) (string, error) {
+		if onResolved != nil {
+			if err := onResolved(account, project); err != nil {
+				return "", err
+			}
+		}
+		return project, nil
+	}
+	if project := strings.TrimSpace(account.CloudCodeProjectID); project != "" {
+		return resolved(project)
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = DefaultCloudCodeBaseURL
+	}
+	id, email := strings.TrimSpace(account.ID), strings.ToLower(strings.TrimSpace(account.Profile.Email))
+	if id == "" && email == "" {
+		return "", fmt.Errorf("解析真实 cloudaicompanionProject 失败: 缺少账号标识")
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return "", fmt.Errorf("解析真实 cloudaicompanionProject 失败: 缺少 Access Token")
+	}
+
+	ua, err := ResolveCloudCodeUserAgentStrict(uaProvider)
+	if err != nil {
+		return "", err
+	}
+	key := projectQueryKey{base, id, email, sha256.Sum256([]byte(token)), client}
+	projectMu.Lock()
+	q := projectInFlight[key]
+	if q == nil {
+		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		q = &projectQuery{done: make(chan struct{}), cancel: cancel}
+		projectInFlight[key] = q
+		go func() {
+			defer cancel()
+			q.project, q.err = fetchCloudCodeProject(reqCtx, client, base, token, ua)
+			projectMu.Lock()
+			if projectInFlight[key] == q {
+				delete(projectInFlight, key)
+			}
+			close(q.done)
+			projectMu.Unlock()
+		}()
+	}
+	q.waiters++
+	projectMu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		projectMu.Lock()
+		q.waiters--
+		if q.waiters == 0 && projectInFlight[key] == q {
+			delete(projectInFlight, key)
+			q.cancel()
+		}
+		projectMu.Unlock()
+		return "", ctx.Err()
+	case <-q.done:
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if q.err != nil {
+			return "", q.err
+		}
+		return resolved(q.project)
+	}
+}
+
+func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token, ua string) (string, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 8 * time.Second}
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		base+"/v1internal:loadCodeAssist",
+		strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
+	)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("loadCodeAssist 请求失败: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxLoadCodeAssistResponseBytes+1))
+	if readErr != nil {
+		return "", fmt.Errorf("读取 loadCodeAssist 响应失败: %w", readErr)
+	}
+	if len(body) > maxLoadCodeAssistResponseBytes {
+		return "", fmt.Errorf("loadCodeAssist 响应超过 %d 字节限制", maxLoadCodeAssistResponseBytes)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", &CloudCodeProjectHTTPError{
+			StatusCode: resp.StatusCode,
+			Body:       SummarizeCloudCodeErrorBody(string(body), 200),
+		}
+	}
+
+	projectID := ParseCloudCodeProjectID(body)
+	if projectID == "" {
+		return "", ErrMissingCloudCodeProjectID
+	}
+
+	return projectID, nil
+}
