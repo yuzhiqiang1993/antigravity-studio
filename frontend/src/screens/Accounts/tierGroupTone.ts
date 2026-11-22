@@ -8,7 +8,7 @@ import type { TierFilterValue } from '../../domain/quota/tierResolver';
 export function tierGroupTone(value: TierFilterValue): string {
   switch (value) {
     case 'ULTRA':
-      return 'var(--studio-text-warning, #78350F)';
+      return 'var(--studio-tier-ultra-accent, #B45309)';
     case 'PRO':
       return 'var(--studio-text-accent, #075985)';
     case 'FREE':

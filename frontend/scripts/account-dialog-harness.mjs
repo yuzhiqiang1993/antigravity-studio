@@ -29,7 +29,7 @@ export function loadAccountDialog(name, mocks) {
       const stub = mocks[basename(path)];
       if (stub) return stub;
       const resolved = [path + '.ts', path + '.tsx', path].find(existsSync);
-      if (!resolved?.startsWith(dialogs)) return require(resolved ?? specifier);
+      if (!resolved?.startsWith(dialogs) && !resolved?.endsWith('.tsx')) return require(resolved ?? specifier);
       return load(resolved);
     }, mocks.react);
     return exports;

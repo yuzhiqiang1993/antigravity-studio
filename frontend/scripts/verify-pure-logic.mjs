@@ -2396,7 +2396,7 @@ async function main() {
 
   const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
   check(
-    'resolveAccountTierBadge distinguishes advanced PRO (black-gold), commercial PRO (indigo), Gemini-only PRO (slate) and ULTRA (amber)',
+    'resolveAccountTierBadge distinguishes advanced PRO (champagne), commercial PRO (indigo), Gemini-only PRO (slate) and ULTRA (obsidian-gold)',
     [
       tierBadge.resolveAccountTierBadge(
         { paidTierId: 'g1-pro-tier', models: [{ id: 'gemini-4-argon-high' }, { id: 'claude-opus-5-5-high' }] },
@@ -2415,7 +2415,7 @@ async function main() {
       ).style.text,
       tierBadge.resolveAccountTierBadge({ paidTierId: 'g1-ultra-tier', models: [] }, 'ULTRA', false).style.text,
     ],
-    ['#806123', '#4338CA', '#475569', '#92400E']
+    ['#806123', '#4338CA', '#475569', '#FDE68A']
   );
 
   // 汇总

@@ -1,4 +1,5 @@
 import React from 'react';
+import { UltraCrownIcon } from '../components/StudioTierBadge';
 import { familyQuotaBuckets, lowestQuota } from '../domain/quota/quotaBuckets';
 import type { ResolvedTier } from '../domain/quota/tierResolver';
 import { quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
@@ -48,8 +49,9 @@ export function renderTierBadge(tier: ResolvedTier | null) {
   if (!tier) return null;
   if (tier === 'ULTRA') {
     return (
-      <span className="px-1.5 py-[1px] rounded-full border text-[11px] font-semibold leading-tight shrink-0 whitespace-nowrap studio-badge-warning">
-        Ultra
+      <span className="inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-[1.5px] text-[10px] font-extrabold uppercase tracking-[0.05em] leading-tight shrink-0 whitespace-nowrap studio-badge-ultra">
+        <UltraCrownIcon size={10} className="-mt-[0.5px]" />
+        <span>Ultra</span>
       </span>
     );
   }

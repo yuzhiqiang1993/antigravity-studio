@@ -12,6 +12,7 @@ import {
 } from '../../../domain/quota/accountPoolRelayLogic';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
 import { resolveAccountTierBadge } from '../tierBadge';
+import { StudioTierBadge } from '../../../components/StudioTierBadge';
 
 export interface RelayCandidatePoolSectionProps {
   candidates: AccountInfo[];
@@ -305,17 +306,13 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
               className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed" />
             <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
               <div className="flex min-w-0 items-center gap-2">
-                <span
+                <StudioTierBadge
+                  tier={tierBadge.tier}
+                  label={t(tierBadge.labelKey)}
+                  style={tierBadge.style}
+                  size="sm"
                   title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
-                  className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none tracking-wide"
-                  style={{
-                    backgroundColor: tierBadge.style.bg,
-                    color: tierBadge.style.text,
-                    borderColor: tierBadge.style.border,
-                  }}
-                >
-                  {t(tierBadge.labelKey)}
-                </span>
+                />
                 <span
                   className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
                   title={isPrivacyMode

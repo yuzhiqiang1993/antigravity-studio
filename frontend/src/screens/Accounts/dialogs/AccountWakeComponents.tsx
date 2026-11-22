@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { useTranslation } from '../../../i18n';
 import { argonQuotaDisplay, standardQuotaGroups } from '../../../domain/quota/argonQuota';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
@@ -119,16 +120,7 @@ export const AccountWakeTierBadge: React.FC<{
   if (!badge) return null;
 
   const pill = (
-    <span
-      className="inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide select-none"
-      style={{
-        backgroundColor: badge.style.bg,
-        color: badge.style.text,
-        borderColor: badge.style.border,
-      }}
-    >
-      {t(badge.labelKey)}
-    </span>
+    <StudioTierBadge tier={badge.tier} label={t(badge.labelKey)} style={badge.style} size="md" />
   );
 
   return badge.tooltipKey ? (

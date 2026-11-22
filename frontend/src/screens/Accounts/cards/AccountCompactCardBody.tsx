@@ -2,6 +2,7 @@ import React from 'react';
 import { Network, TriangleAlert, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert } from 'lucide-react';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { MoreVertIcon } from '../../../components/icons/StudioIcons';
 import {
   isProxyValid,
@@ -109,17 +110,13 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
         )}
 
         {!isAuthFailed && tier != null && tierStyle && (
-          <span
-            className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none whitespace-nowrap select-none"
-            style={{
-              backgroundColor: tierStyle.bg,
-              color: tierStyle.text,
-              borderColor: tierStyle.border,
-            }}
+          <StudioTierBadge
+            tier={tier}
+            label={tierLabelMap[tier]}
+            style={tierStyle}
+            size="sm"
             title={tierTooltip || undefined}
-          >
-            {tierLabelMap[tier]}
-          </span>
+          />
         )}
       </div>
 
