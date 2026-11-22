@@ -281,10 +281,12 @@ export function ModelUsageRow({
   colors,
 }: ModelUsageRowProps) {
   const { s } = useTranslation();
+  const lookupOverride = (key?: string) =>
+    key ? pricingOverrides?.[key] ?? pricingOverrides?.[key.toLowerCase()] : undefined;
   const activeOverride =
-    (b.pricing_override_key && pricingOverrides?.[b.pricing_override_key]) ||
-    (b.pricing_target_key && pricingOverrides?.[b.pricing_target_key]) ||
-    undefined;
+    lookupOverride(b.pricing_override_key) ??
+    lookupOverride(b.pricing_response_key) ??
+    lookupOverride(b.pricing_target_key);
   const overrideBadgeLabel = activeOverride
     ? activeOverride.mode === 'free'
       ? s.usagePricingBadgeFree

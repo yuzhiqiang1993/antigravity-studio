@@ -2030,4 +2030,77 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	if stats.UnpricedCalls != 0 || stats.CostLowerBound {
 		t.Fatalf("expected complete pricing with free override: %+v", stats)
 	}
+
+	// 宿主 gen_metadata (gemini-4-argon-trial) 与 steps 占位符 (gemini-4-argon) 产生身份冲突时：
+	// 未配置覆盖规则保持 unpriced（且不串味吃另一方覆盖），显式配置覆盖规则后立即按规则重算成本。
+	genTrial := ParsedEntry{
+		RecordID: "standalone:c-trial:gen_metadata:0", ResponseID: "resp-trial-1",
+		ConversationID: "c-trial", AppSource: "standalone",
+		ModelID: "gemini-4-argon-trial", DisplayName: "gemini-4-argon-trial",
+		RawModelID: "gemini-4-argon-trial", RawDisplayName: "Gemini 4 Argon (High)",
+		EpochMillis: at, Input: 1_000_000, Output: 100_000, CacheRead: 2_000_000, TotalTokens: 3_100_000,
+	}
+	stepArgon := genTrial
+	stepArgon.RecordID, stepArgon.ModelID, stepArgon.DisplayName = "standalone:c-trial:steps:0", "gemini-4-argon", "Gemini 4 Argon"
+	stepArgon.RawModelID, stepArgon.RawDisplayName = "MODEL_PLACEHOLDER_M419", ""
+	hostConflicted := mergeConversationUsage([]ParsedEntry{genTrial}, []ParsedEntry{stepArgon})
+	if len(hostConflicted) != 1 || !hostConflicted[0].IdentityConflict || !hostConflicted[0].IdentityUncertain {
+		t.Fatalf("expected conflicted trial host entry, got %+v", hostConflicted)
+	}
+	trialCache, err := json.Marshal(UsageDiskCacheFile{
+		Version:       usageDiskCacheVersion,
+		Conversations: []RawConversation{usageScanRawConversation(hostConflicted)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), trialCache, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pricing.ConfigureWithOverrides("", nil, map[string]model.ModelPricingOverride{
+		"p_mvm7111v/group/auto-deepseek":            {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
+		"p_mvm7111v/raccoon/sn-deepseek-v4-1-flash": {Mode: "free"},
+		"gemini-4-argon":                            {Mode: "free"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// o1 因 gemini-4-argon 免费减 $2 -> 6.65；c-trial 未配自身覆盖仍保持 unpriced，不误用 gemini-4-argon 覆盖。
+	assertPricingAmount(t, stats.EstimatedCostUsd, 6.65)
+	if stats.UnpricedCalls != 1 || !stats.CostLowerBound {
+		t.Fatalf("expected conflicted trial entry to stay unpriced without direct override: %+v", stats)
+	}
+
+	if err := pricing.ConfigureWithOverrides("", nil, map[string]model.ModelPricingOverride{
+		"p_mvm7111v/group/auto-deepseek":            {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
+		"p_mvm7111v/raccoon/sn-deepseek-v4-1-flash": {Mode: "free"},
+		"gemini-4-argon-trial":                      {Mode: "alias", AliasKey: "google/gemini-4-argon"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 原 8.65 + c-trial (1M*$2 + 0.1M*$10 + 2M*$0.1 = 3.2) = 11.85
+	assertPricingAmount(t, stats.EstimatedCostUsd, 11.85)
+	if stats.UnpricedCalls != 0 || stats.CostLowerBound {
+		t.Fatalf("expected conflicted trial entry priced after explicit override: %+v", stats)
+	}
+	foundTrial := false
+	for _, b := range stats.ModelBuckets {
+		if b.ID == "gemini-4-argon-trial" {
+			foundTrial = true
+			if !b.PricingMatched || b.PricingStatus != "complete" || b.PricingMatchedKey != "google/gemini-4-argon" || b.PricingOverrideKey != "gemini-4-argon-trial" {
+				t.Fatalf("unexpected trial bucket pricing state: %+v", b)
+			}
+			assertPricingAmount(t, b.CostUsd, 3.2)
+		}
+	}
+	if !foundTrial {
+		t.Fatalf("missing gemini-4-argon-trial bucket: %+v", stats.ModelBuckets)
+	}
 }

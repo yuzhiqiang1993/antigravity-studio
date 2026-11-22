@@ -212,9 +212,28 @@ func resolvedEntryPricingKeys(entry ParsedEntry) []string {
 	return keys
 }
 
-// estimateUsageCost 按条目自带的定价键或模型标识查找单价；查不到时保持零值，不猜价格。
-func estimateUsageCost(entry ParsedEntry, lookupKeys func([]string) cachedPricingLookup) store.PricingEstimate {
-	res := lookupKeys(resolvedEntryPricingKeys(entry))
+func entryOverrideKeys(entry ParsedEntry) []string {
+	targetKey := entry.PricingTargetKey
+	if targetKey == "" {
+		targetKey = entry.ModelID
+	}
+	if entry.PricingResponseKey != "" && entry.PricingResponseKey != targetKey {
+		return []string{entry.PricingResponseKey, targetKey}
+	}
+	if targetKey == "" {
+		return nil
+	}
+	return []string{targetKey}
+}
+
+// estimateUsageCost 按条目自带的定价键或模型标识查找单价；身份不确定时仅应用用户显式计费覆盖，不自动猜测目录价。
+func estimateUsageCost(entry ParsedEntry, lookupPriceKeys, lookupOverrideKeys func([]string) cachedPricingLookup) store.PricingEstimate {
+	var res cachedPricingLookup
+	if entry.IdentityUncertain {
+		res = lookupOverrideKeys(entryOverrideKeys(entry))
+	} else {
+		res = lookupPriceKeys(resolvedEntryPricingKeys(entry))
+	}
 	if !res.ok {
 		return store.PricingEstimate{}
 	}
@@ -254,6 +273,29 @@ func usagePriceLookup(pricing *store.PricingCatalog) func([]string) cachedPricin
 	}
 }
 
+func usageOverrideLookup(pricing *store.PricingCatalog) func([]string) cachedPricingLookup {
+	overrideLookups := map[string]cachedPricingLookup{}
+	return func(keys []string) cachedPricingLookup {
+		if len(keys) == 0 {
+			return cachedPricingLookup{}
+		}
+		sig := strings.Join(keys, "\x00")
+		if res, exists := overrideLookups[sig]; exists {
+			return res
+		}
+		rate, matchedKey, overrideKey, ok := pricing.LookupOverrideWithKeys(keys)
+		res := cachedPricingLookup{
+			rate:         rate,
+			key:          matchedKey,
+			overrideKey:  overrideKey,
+			fromOverride: ok,
+			ok:           ok,
+		}
+		overrideLookups[sig] = res
+		return res
+	}
+}
+
 func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
@@ -262,6 +304,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
 	conversations := map[usageConvKey]bool{}
 	lookupPriceKeys := usagePriceLookup(pricing)
+	lookupOverrideKeys := usageOverrideLookup(pricing)
 	calendar := newUsageCalendar(kind, start, loc)
 	inRange := func(entry ParsedEntry) bool {
 		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
@@ -294,17 +337,15 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		if !matcher.matchModel(entry.ModelID, entry.DisplayName) {
 			continue
 		}
-		var estimate store.PricingEstimate
-		if !entry.IdentityUncertain {
-			estimate = estimateUsageCost(entry, lookupPriceKeys)
-		}
+		estimate := estimateUsageCost(entry, lookupPriceKeys, lookupOverrideKeys)
 		uncertain := entry.IdentityUncertain || entry.UsageIncomplete || entry.TimeEstimated
+		costUncertain := (entry.IdentityUncertain && !estimate.FromOverride) || entry.UsageIncomplete || entry.TimeEstimated
 		unpriced := !estimate.Complete || entry.Unattributed > 0
-		addUsageTotals(stats, entry, estimate, uncertain, unpriced)
+		addUsageTotals(stats, entry, estimate, uncertain, costUncertain, unpriced)
 		if key, ok := makeUsageConvKey(entry); ok {
 			conversations[key] = true
 		}
-		addUsageModel(models, entry, estimate, uncertain, unpriced)
+		addUsageModel(models, entry, estimate, uncertain, costUncertain, unpriced)
 		addUsageSource(sources, entry, estimate)
 		addUsageTime(days, calendar.key(time.UnixMilli(entry.EpochMillis).In(loc)), entry, estimate)
 	}

@@ -5,7 +5,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func addUsageTotals(stats *model.UsageStats, entry ParsedEntry, estimate store.PricingEstimate, uncertain, unpriced bool) {
+func addUsageTotals(stats *model.UsageStats, entry ParsedEntry, estimate store.PricingEstimate, uncertain, costUncertain, unpriced bool) {
 	stats.TotalCalls++
 	stats.TotalTokens += entry.TotalTokens
 	stats.TotalInput += entry.Input
@@ -16,7 +16,7 @@ func addUsageTotals(stats *model.UsageStats, entry ParsedEntry, estimate store.P
 	stats.TotalUnattributed += entry.Unattributed
 	stats.EstimatedCostUsd += estimate.CostUSD
 	stats.EstimatedSavingsUsd += estimate.SavingsUSD
-	stats.CostLowerBound = stats.CostLowerBound || unpriced || uncertain
+	stats.CostLowerBound = stats.CostLowerBound || unpriced || costUncertain
 	if uncertain {
 		stats.UncertainCalls++
 	}
@@ -26,7 +26,7 @@ func addUsageTotals(stats *model.UsageStats, entry ParsedEntry, estimate store.P
 	}
 }
 
-func addUsageModel(models map[string]*model.UsageModelBucket, entry ParsedEntry, estimate store.PricingEstimate, uncertain, unpriced bool) {
+func addUsageModel(models map[string]*model.UsageModelBucket, entry ParsedEntry, estimate store.PricingEstimate, uncertain, costUncertain, unpriced bool) {
 	mb := models[entry.ModelID]
 	if mb == nil {
 		mb = &model.UsageModelBucket{ID: entry.ModelID, DisplayName: entry.DisplayName}
@@ -59,7 +59,7 @@ func addUsageModel(models map[string]*model.UsageModelBucket, entry ParsedEntry,
 	mb.CostUsd += estimate.CostUSD
 	mb.SavingsUsd += estimate.SavingsUSD
 	mb.PricingMatched = mb.PricingMatched || estimate.Matched
-	mb.CostLowerBound = mb.CostLowerBound || unpriced || uncertain
+	mb.CostLowerBound = mb.CostLowerBound || unpriced || costUncertain
 	if unpriced {
 		mb.UnpricedCalls++
 		mb.UnpricedTokens += entry.TotalTokens
