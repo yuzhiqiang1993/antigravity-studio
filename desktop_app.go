@@ -169,10 +169,7 @@ func (a *desktopApp) startBackgroundServices() {
 		log.Printf("✅ Antigravity Studio 代理服务已就绪，端口: %d", actualPort)
 	}
 	service.StartStudioService(a.studioService)
-
-	if !a.isLightweight.Load() {
-		a.sessionBroadcaster.Start()
-	}
+	a.syncSessionBroadcaster()
 
 	trimCtx, cancel := context.WithCancel(context.Background())
 	a.trimCancel = cancel
@@ -294,9 +291,9 @@ func (a *desktopApp) hasVisibleSurface() bool {
 }
 
 func (a *desktopApp) syncSessionBroadcaster() {
-	if a.isWindowVisible.Load() || a.isFlyoutVisible.Load() {
+	if a.isWindowVisible.Load() || a.isFlyoutVisible.Load() || service.NeedsSessionBroadcaster(a.studioService) {
 		a.sessionBroadcaster.Start()
-	} else if a.isLightweight.Load() {
+	} else {
 		a.sessionBroadcaster.Stop()
 	}
 }

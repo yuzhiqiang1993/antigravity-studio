@@ -556,6 +556,11 @@ func firstMarkdownTitle(path string) string {
 	return ""
 }
 
+var (
+	fillerOnlyRegex = regexp.MustCompile(`^(嗯|恩|好|好的|可以|行|开始吧|开始|继续|收到|确认|没问题|ok|okay|yes|go|done|please)+$`)
+	fillerReplacer  = strings.NewReplacer("，", "", ",", "", " ", "", "、", "", "吧", "")
+)
+
 func isTrivialPrompt(text string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(text))
 	normalized = strings.Trim(normalized, "。！？!?.,，、~～ ")
@@ -563,9 +568,7 @@ func isTrivialPrompt(text string) bool {
 		return true
 	}
 	// 「嗯好，开始吧」这类纯寒暄没有信息量，按填充词判定
-	fillerOnly := regexp.MustCompile(`^(嗯|恩|好|好的|可以|行|开始吧|开始|继续|收到|确认|没问题|ok|okay|yes|go|done|please)+$`)
-	compact := strings.NewReplacer("，", "", ",", "", " ", "", "、", "", "吧", "").Replace(normalized)
-	return fillerOnly.MatchString(compact)
+	return fillerOnlyRegex.MatchString(fillerReplacer.Replace(normalized))
 }
 
 func fileNameOf(path string) string {

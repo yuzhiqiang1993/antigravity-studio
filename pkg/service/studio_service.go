@@ -104,9 +104,7 @@ func NewStudioServiceWithDependencies(
 	clientRegistry := network.NewRegistry()
 	if configStore != nil {
 		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
-		clientRegistry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
-			return configStore.Get().OutboundProxy
-		})
+		clientRegistry.SetOutboundProxyProvider(configStore.GetOutboundProxy)
 	}
 	if proxyServer != nil {
 		clientRegistry.SetGatewayPortProvider(proxyServer.GetActualPort)

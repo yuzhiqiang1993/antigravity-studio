@@ -1,7 +1,9 @@
 package service
 
 import (
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
@@ -43,16 +45,19 @@ var (
 
 // EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
 type EventBus struct {
-	mu            sync.RWMutex
-	nextSubID     uint64
-	trayListeners map[uint64]func()
+	mu               sync.RWMutex
+	nextSubID        uint64
+	trayListeners    map[uint64]func()
+	lastTrayInFlight atomic.Int64
 }
 
 // NewEventBus 创建事件总线实例
 func NewEventBus() *EventBus {
-	return &EventBus{
+	eb := &EventBus{
 		trayListeners: make(map[uint64]func()),
 	}
+	eb.lastTrayInFlight.Store(-1)
+	return eb
 }
 
 // SubscribeTrayState 注册进程内系统托盘状态观察者，返回幂等退订闭包。
@@ -111,7 +116,16 @@ func (eb *EventBus) Emit(eventName string, data any) {
 	case EventTopology:
 		if sess, ok := data.([]model.ActiveSessionNodeState); ok {
 			_ = MyGoEventActiveSessions.Broadcast(sess)
-			eb.notifyTrayListeners()
+			var inFlight int64
+			for i := range sess {
+				if !sess[i].IsRetiring && !strings.HasPrefix(sess[i].RequestID, "local_step_") {
+					inFlight++
+				}
+			}
+			// 托盘仅消费非退场网关会话计数；流式 TPS/耗时跳动不唤醒托盘重算。
+			if eb != nil && eb.lastTrayInFlight.Swap(inFlight) != inFlight {
+				eb.notifyTrayListeners()
+			}
 		} else if top, ok := data.(model.TopologyEvent); ok {
 			_ = MyGoEventTopology.Broadcast(top)
 		}

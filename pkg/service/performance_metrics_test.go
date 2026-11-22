@@ -45,10 +45,16 @@ func TestRuntimePerformanceNullableMetrics(t *testing.T) {
 						t.Fatal("unsupported system CPU must not execute ps")
 					}
 					return []byte(tc.systemCPU), tc.commandErr
+				case args[1] == "%cpu=,rss=":
+					if tc.goos != "darwin" {
+						t.Fatal("combined cpu+rss query is darwin-only")
+					}
+					if tc.processCPU == "" && tc.rss == "" {
+						return nil, tc.commandErr
+					}
+					return []byte(tc.processCPU + " " + tc.rss), tc.commandErr
 				case args[1] == "%cpu=":
 					return []byte(tc.processCPU), tc.commandErr
-				case args[1] == "rss=":
-					return []byte(tc.rss), tc.commandErr
 				default:
 					t.Fatalf("unexpected ps arguments: %q", args)
 					return nil, failure
