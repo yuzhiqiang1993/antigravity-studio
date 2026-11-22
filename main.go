@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -40,26 +41,74 @@ func init() {
 	debug.SetGCPercent(service.GCPercentForeground)
 }
 
+const maxAppLogFileBytes = 5 << 20
+
+type rotatingLogWriter struct {
+	mu   sync.Mutex
+	path string
+	file *os.File
+	size int64
+}
+
+func (w *rotatingLogWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		return len(p), nil
+	}
+	if w.size+int64(len(p)) > maxAppLogFileBytes {
+		_ = w.file.Close()
+		_ = os.Rename(w.path, w.path+".1")
+		next, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			w.file = nil
+			return len(p), nil
+		}
+		w.file = next
+		w.size = 0
+	}
+	n, err := w.file.Write(p)
+	w.size += int64(n)
+	return n, err
+}
+
+func (w *rotatingLogWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file = nil
+	return err
+}
+
 // initFileLogging 把日志同时写入数据目录，便于 GUI 启动（open）时排查问题。
 //
-// 路径：<数据目录>/logs/app.log；超过 5MB 时滚动为 app.log.1。
+// 路径：<数据目录>/logs/app.log；超过 5MB 时自动滚动为 app.log.1（含长周期运行期间）。
 func initFileLogging(rootDir string) func() {
 	logDir := filepath.Join(rootDir, "logs")
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return func() {}
 	}
 	logPath := filepath.Join(logDir, "app.log")
-	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 5<<20 {
-		_ = os.Rename(logPath, logPath+".1")
+	var initialSize int64
+	if fi, err := os.Stat(logPath); err == nil {
+		if fi.Size() > maxAppLogFileBytes {
+			_ = os.Rename(logPath, logPath+".1")
+		} else {
+			initialSize = fi.Size()
+		}
 	}
 	file, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return func() {}
 	}
-	log.SetOutput(io.MultiWriter(os.Stderr, file))
+	writer := &rotatingLogWriter{path: logPath, file: file, size: initialSize}
+	log.SetOutput(io.MultiWriter(os.Stderr, writer))
 	return func() {
 		log.SetOutput(os.Stderr)
-		_ = file.Close()
+		_ = writer.Close()
 	}
 }
 

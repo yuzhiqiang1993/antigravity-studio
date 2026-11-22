@@ -139,6 +139,9 @@ func (s *StudioService) close() {
 	if s.accountPool != nil {
 		s.accountPool.Close()
 	}
+	if s.clientRegistry != nil {
+		s.clientRegistry.Close()
+	}
 }
 
 func (s *StudioService) operationContext() context.Context {
@@ -154,6 +157,11 @@ func (s *StudioService) spawnBackground(requireStarted bool, fallbackToBackgroun
 		return false
 	}
 	return s.lifecycle.spawn(requireStarted, fallbackToBackground, fn)
+}
+
+// NeedsSessionBroadcaster 判断后台无可见窗口时是否仍需保持在途与本地工具步骤采样（供宿主 Composer HUD 消费，不暴露为 MyGo RPC）。
+func NeedsSessionBroadcaster(s *StudioService) bool {
+	return s != nil && s.cdpManager != nil && s.cdpManager.NeedsLiveSessionPolling()
 }
 
 // TrimStudioServiceMemory 供桌面宿主或测试调用的内存修剪包级函数，避免注册为 MyGo 前端 RPC。

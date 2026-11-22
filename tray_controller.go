@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
@@ -72,6 +73,11 @@ type trayController struct {
 	lastDarwinTitle  string
 
 	lastToolTip string
+
+	metricsInitialized bool
+	lastMetricsVer     uint64
+	lastMetricsDay     int64
+	lastMetrics        model.TodayTrayMetrics
 
 	linuxHideWinItem       *mygo.MenuItem
 	lastHideWinEnabled     bool
@@ -252,13 +258,41 @@ func (c *trayController) Close() {
 	})
 }
 
+func (c *trayController) resolveCachedTodayMetrics() *model.TodayTrayMetrics {
+	if c.deps.ActivityStore == nil {
+		return nil
+	}
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
+	ver := c.deps.ActivityStore.Version()
+	if c.metricsInitialized && c.lastMetricsVer == ver && c.lastMetricsDay == startOfDay {
+		cached := c.lastMetrics
+		return &cached
+	}
+	metrics, err := c.deps.ActivityStore.GetTodayTrayMetrics()
+	if err == nil {
+		c.metricsInitialized = true
+		c.lastMetricsVer = ver
+		c.lastMetricsDay = startOfDay
+		c.lastMetrics = metrics
+	}
+	return &metrics
+}
+
 // refresh 收集最新状态快照并执行增量刷新。
 func (c *trayController) refresh() {
 	if c.ctx.Err() != nil {
 		return
 	}
 
-	snap := collectTraySnapshot(c.deps.ConfigStore, c.deps.AccountStore, c.deps.ProxyServer, c.deps.AccountPool, c.deps.ActivityStore)
+	snap := collectTraySnapshotWithMetrics(
+		c.deps.ConfigStore,
+		c.deps.AccountStore,
+		c.deps.ProxyServer,
+		c.deps.AccountPool,
+		c.deps.ActivityStore,
+		c.resolveCachedTodayMetrics(),
+	)
 
 	// 1. 四态动态图标更新
 	// 注意：仅在真实 dark 状态或 VisualState 变化时调用 SetIcon。

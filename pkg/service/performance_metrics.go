@@ -23,7 +23,7 @@ func sampleRuntimePerformance(goos string, processors int, output func(string, .
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	processors = max(processors, 1)
-	processCPU := readProcessCPUPercent(goos, output)
+	processCPU, rssBytes := readProcessCPUAndRSS(goos, output, readFile)
 	var normalizedCPU *float64
 	if processCPU != nil {
 		value := *processCPU / float64(processors)
@@ -34,7 +34,7 @@ func sampleRuntimePerformance(goos string, processors int, output func(string, .
 		NormalizedCPUPercent: normalizedCPU,
 		SystemCPUPercent:     readSystemCPUPercent(goos, processors, output),
 		AvailableProcessors:  processors,
-		PhysicalRSSBytes:     readProcessRSSBytes(goos, output, readFile),
+		PhysicalRSSBytes:     rssBytes,
 		HeapAllocBytes:       int64(mem.HeapAlloc),
 		HeapInuseBytes:       int64(mem.HeapInuse),
 		HeapSysBytes:         int64(mem.HeapSys),
@@ -61,26 +61,33 @@ func performanceCommandOutput(name string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
-func readProcessRSSBytes(goos string, output func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) *int64 {
+func readProcessCPUAndRSS(goos string, output func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) (*float64, *int64) {
 	switch goos {
 	case "darwin":
-		out, err := output("ps", "-o", "rss=", "-p", strconv.Itoa(os.Getpid()))
+		// 合并为单次 ps 调用读取当前进程 %cpu 与 rss，减少每轮采样一半的子进程派生。
+		out, err := output("ps", "-o", "%cpu=,rss=", "-p", strconv.Itoa(os.Getpid()))
 		if err != nil {
-			return nil
+			return nil, nil
 		}
-		return parseRSSBytes(strings.TrimSpace(string(out)), 1024)
-	case "linux":
-		data, err := readFile("/proc/self/statm")
-		if err != nil {
-			return nil
-		}
-		fields := strings.Fields(string(data))
+		fields := strings.Fields(string(out))
 		if len(fields) < 2 {
-			return nil
+			return nil, nil
 		}
-		return parseRSSBytes(fields[1], int64(os.Getpagesize()))
+		return parseCPUPercent(fields[0]), parseRSSBytes(fields[1], 1024)
+	case "linux":
+		var cpu *float64
+		if out, err := output("ps", "-o", "%cpu=", "-p", strconv.Itoa(os.Getpid())); err == nil {
+			cpu = parseCPUPercent(strings.TrimSpace(string(out)))
+		}
+		var rss *int64
+		if data, err := readFile("/proc/self/statm"); err == nil {
+			if fields := strings.Fields(string(data)); len(fields) >= 2 {
+				rss = parseRSSBytes(fields[1], int64(os.Getpagesize()))
+			}
+		}
+		return cpu, rss
 	default:
-		return nil
+		return nil, nil
 	}
 }
 
@@ -118,17 +125,6 @@ func readSystemCPUPercent(goos string, processors int, output func(string, ...st
 	}
 	value := total / float64(processors)
 	return &value
-}
-
-func readProcessCPUPercent(goos string, output func(string, ...string) ([]byte, error)) *float64 {
-	if goos != "darwin" && goos != "linux" {
-		return nil
-	}
-	out, err := output("ps", "-o", "%cpu=", "-p", strconv.Itoa(os.Getpid()))
-	if err != nil {
-		return nil
-	}
-	return parseCPUPercent(strings.TrimSpace(string(out)))
 }
 
 func parseCPUPercent(raw string) *float64 {

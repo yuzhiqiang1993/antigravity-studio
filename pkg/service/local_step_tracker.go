@@ -2,9 +2,7 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -44,8 +42,10 @@ type localSessionCandidate struct {
 }
 
 type localStepCandidateCache struct {
-	updatedAt  time.Time
-	candidates []localSessionCandidate
+	updatedAt       time.Time
+	activityVersion uint64
+	hasSnapshot     bool
+	candidates      []localSessionCandidate
 }
 
 func (s *StudioService) readSessionDBLiveStep(convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
@@ -337,16 +337,27 @@ func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[strin
 }
 
 func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionCandidate {
+	nowMs := now.UnixMilli()
+	cutoffMs := nowMs - hudMaxLiveStepAgeMs
+	var currentVer uint64
+	if s.activityStore != nil {
+		currentVer = s.activityStore.Version()
+	}
+
 	s.hud.localStepMu.Lock()
-	if !s.hud.localStepCache.updatedAt.IsZero() && now.Sub(s.hud.localStepCache.updatedAt) < localCandidateCacheTTL {
-		out := slices.Clone(s.hud.localStepCache.candidates)
+	c := &s.hud.localStepCache
+	if c.hasSnapshot && (c.activityVersion == currentVer || (!c.updatedAt.IsZero() && now.Sub(c.updatedAt) < localCandidateCacheTTL)) {
+		out := make([]localSessionCandidate, 0, len(c.candidates))
+		for i := range c.candidates {
+			if c.candidates[i].lastTimestamp >= cutoffMs {
+				out = append(out, c.candidates[i])
+			}
+		}
 		s.hud.localStepMu.Unlock()
 		return out
 	}
 	s.hud.localStepMu.Unlock()
 
-	nowMs := now.UnixMilli()
-	cutoffMs := nowMs - hudMaxLiveStepAgeMs
 	byConv := make(map[string]localSessionCandidate, 16)
 	seen := make(map[string]bool, 16)
 	var order []string
@@ -414,8 +425,10 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 
 	s.hud.localStepMu.Lock()
 	s.hud.localStepCache = localStepCandidateCache{
-		updatedAt:  now,
-		candidates: candidates,
+		updatedAt:       now,
+		activityVersion: currentVer,
+		hasSnapshot:     true,
+		candidates:      candidates,
 	}
 	s.hud.localStepMu.Unlock()
 	return candidates
@@ -469,7 +482,7 @@ func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedSta
 		}
 	}
 	if becameDirect {
-		s.hud.localStepCache.updatedAt = time.Time{}
+		s.hud.localStepCache = localStepCandidateCache{}
 	}
 	s.hud.localStepMu.Unlock()
 
@@ -504,7 +517,7 @@ func (s *StudioService) markHostIntegrationState(hostType model.HostType, state 
 	} else {
 		delete(s.hud.hostRestoredAtMs, norm)
 	}
-	s.hud.localStepCache.updatedAt = time.Time{}
+	s.hud.localStepCache = localStepCandidateCache{}
 	s.hud.localStepMu.Unlock()
 
 	if state != model.IntegrationManaged && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
@@ -538,56 +551,6 @@ func (s *StudioService) invalidateLocalStepCandidates() {
 		return
 	}
 	s.hud.localStepMu.Lock()
-	s.hud.localStepCache.updatedAt = time.Time{}
+	s.hud.localStepCache = localStepCandidateCache{}
 	s.hud.localStepMu.Unlock()
-}
-
-func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel, upModel, respModel, reason string) {
-	if identJSON != "" {
-		var idDoc struct {
-			RequestedModelID string `json:"requested_model_id"`
-			RuntimeModelID   string `json:"runtime_model_id"`
-			UpstreamModelID  string `json:"upstream_model_id"`
-			ResponseModelID  string `json:"response_model_id"`
-		}
-		if err := json.Unmarshal([]byte(identJSON), &idDoc); err == nil {
-			reqModel = strings.TrimSpace(idDoc.RequestedModelID)
-			runModel = strings.TrimSpace(idDoc.RuntimeModelID)
-			upModel = strings.TrimSpace(idDoc.UpstreamModelID)
-			respModel = strings.TrimSpace(idDoc.ResponseModelID)
-		}
-	}
-	if extraJSON != "" {
-		var exDoc struct {
-			DecisionReason string `json:"decision_reason"`
-		}
-		if err := json.Unmarshal([]byte(extraJSON), &exDoc); err == nil {
-			reason = strings.TrimSpace(exDoc.DecisionReason)
-		}
-	}
-	return reqModel, runModel, upModel, respModel, reason
-}
-
-func resolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {
-	lower := strings.ToLower(strings.TrimSpace(clientSource))
-	switch {
-	case strings.Contains(lower, "ide"):
-		return "ide", "Antigravity IDE"
-	case strings.Contains(lower, "vscode") || strings.Contains(lower, "vs code") || strings.Contains(lower, "extension") || strings.Contains(lower, "cockpit"):
-		return "vscode", "VS Code"
-	case strings.Contains(lower, "cli") || strings.Contains(lower, "agy"):
-		return "cli", "Antigravity CLI"
-	case strings.Contains(lower, "app"):
-		return "app", "Antigravity App"
-	}
-	switch srcType {
-	case model.SessionSourceIDE:
-		return "ide", "Antigravity IDE"
-	case model.SessionSourceVSCode:
-		return "vscode", "VS Code"
-	case model.SessionSourceCLI:
-		return "cli", "Antigravity CLI"
-	default:
-		return "app", "Antigravity App"
-	}
 }

@@ -7,6 +7,27 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+// NeedsLiveSessionPolling 判断当前是否开启自动注入或已有存活的 CDP HUD 会话（需保持在途与本地步骤采样）。
+func (m *CDPManager) NeedsLiveSessionPolling() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.closed {
+		return false
+	}
+	if m.autoEnabled {
+		return true
+	}
+	for _, sess := range m.sessions {
+		if sess != nil && sess.isAlive() {
+			return true
+		}
+	}
+	return false
+}
+
 // SetAutoInjectionEnabled 只更新自动策略；关闭不卸载已有 HUD，重新开启清除本次运行的手动暂停。
 // 返回偏好是否变化，供服务在持久化成功后唤醒后台检查。
 func (m *CDPManager) SetAutoInjectionEnabled(enabled bool) bool {

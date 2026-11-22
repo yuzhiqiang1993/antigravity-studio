@@ -54,16 +54,31 @@ func collectTraySnapshot(
 	accountPool *pool.AccountPool,
 	activityStore *store.ActivityStore,
 ) traySnapshot {
+	return collectTraySnapshotWithMetrics(configStore, accountStore, proxyServer, accountPool, activityStore, nil)
+}
+
+func collectTraySnapshotWithMetrics(
+	configStore *store.ConfigStore,
+	accountStore *store.AccountStore,
+	proxyServer *proxy.Server,
+	accountPool *pool.AccountPool,
+	activityStore *store.ActivityStore,
+	precomputedMetrics *model.TodayTrayMetrics,
+) traySnapshot {
 	var cfg model.AppConfig
 	if configStore != nil {
-		cfg = configStore.Get()
+		if snap := configStore.ReadOnlySnapshot(); snap != nil {
+			cfg = *snap
+		} else {
+			cfg = configStore.Get()
+		}
 	}
 
 	var accounts []model.AccountInfo
 	var quotas map[string]model.AccountQuotaSnapshot
 	if accountStore != nil {
-		accounts = accountStore.GetAccounts()
-		quotas = accountStore.GetQuotas()
+		accounts = accountStore.AccountsSnapshotReadOnly()
+		quotas = accountStore.QuotasSnapshotReadOnly()
 	}
 
 	proxyRunning := false
@@ -76,7 +91,9 @@ func collectTraySnapshot(
 	}
 
 	var metrics model.TodayTrayMetrics
-	if activityStore != nil {
+	if precomputedMetrics != nil {
+		metrics = *precomputedMetrics
+	} else if activityStore != nil {
 		metrics, _ = activityStore.GetTodayTrayMetrics()
 	}
 
