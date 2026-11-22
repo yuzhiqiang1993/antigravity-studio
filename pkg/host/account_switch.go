@@ -358,6 +358,9 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 		if stopErr != nil {
 			notes = append(notes, "自动停止未完全完成，请手动重新启动: "+stopErr.Error())
 		}
+		if stopped {
+			c.repairSharedCredentialsAfterHostStop(ctx, account, report)
+		}
 	} else if running {
 		if target.host == model.HostTypeCLI {
 			notes = append(notes, "CLI 未终止，请在终端手动重新启动")

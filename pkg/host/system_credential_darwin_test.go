@@ -3,8 +3,11 @@
 package host
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 func TestDarwinCredentialInputIsBoundedAndDoesNotChangeAccessPolicy(t *testing.T) {
@@ -19,5 +22,32 @@ func TestDarwinCredentialInputIsBoundedAndDoesNotChangeAccessPolicy(t *testing.T
 	}
 	if _, err := darwinCredentialCommand([]byte(strings.Repeat("a", 4096))); err == nil {
 		t.Fatal("oversized input could be truncated by security interactive mode")
+	}
+}
+
+func TestDarwinCredentialTrimsOversizedIDTokenAndPreservesEmail(t *testing.T) {
+	longID := strings.Repeat("i", 3200)
+	acc := model.AccountInfo{
+		Profile: model.AccountProfile{Email: "user@example.com"},
+		Tokens: model.OAuthTokens{
+			AccessToken:     "ya29.access",
+			RefreshToken:    "1//refresh",
+			IDToken:         &longID,
+			ExpiryTimestamp: 1800000000,
+		},
+	}
+	payload, err := buildDarwinCredentialPayload(acc)
+	if err != nil {
+		t.Fatalf("expected oversized IDToken to be trimmed for Keychain limit, got: %v", err)
+	}
+	email, access, refresh, ok := ParseSystemCredentialPayload(payload)
+	if !ok || email != "user@example.com" || access != "ya29.access" || refresh != "1//refresh" {
+		t.Fatalf("unexpected parsed payload: ok=%v email=%q access=%q refresh=%q", ok, email, access, refresh)
+	}
+	// 验证 Hex 编码形式的回读解析兼容
+	hexEncoded := []byte(hex.EncodeToString(payload))
+	email2, access2, _, ok2 := ParseSystemCredentialPayload(hexEncoded)
+	if !ok2 || email2 != "user@example.com" || access2 != "ya29.access" {
+		t.Fatalf("hex payload parse failed: ok=%v email=%q access=%q", ok2, email2, access2)
 	}
 }

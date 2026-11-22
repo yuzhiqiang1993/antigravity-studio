@@ -216,9 +216,9 @@ func parseAppCliCredentialProfile(path string) *model.AccountProfile {
 		return nil
 	}
 	tokenObj, _ := root["token"].(map[string]any)
-	email := stringField(root, "email", "user_email", "antigravity_cockpit_active_email")
+	email := stringField(root, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email")
 	if email == "" && tokenObj != nil {
-		email = stringField(tokenObj, "email", "user_email")
+		email = stringField(tokenObj, "email", "id_token_email", "user_email")
 	}
 	accessToken := nestedStringField(root, tokenObj, "access_token")
 	idToken := nestedStringField(root, tokenObj, "id_token")
@@ -369,8 +369,11 @@ func findAvailableRefreshToken(email string) string {
 		if err := json.Unmarshal(raw, &root); err != nil {
 			continue
 		}
-		fileEmail := stringField(root, "email", "user_email", "antigravity_cockpit_active_email")
+		fileEmail := stringField(root, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email")
 		tokenObj, _ := root["token"].(map[string]any)
+		if fileEmail == "" && tokenObj != nil {
+			fileEmail = stringField(tokenObj, "email", "id_token_email", "user_email")
+		}
 		refresh := nestedStringField(root, tokenObj, "refresh_token")
 		if refresh == "" {
 			continue
@@ -406,8 +409,11 @@ func findAvailableRefreshToken(email string) string {
 	if raw, err := os.ReadFile(jetski); err == nil {
 		var root map[string]any
 		if json.Unmarshal(raw, &root) == nil {
-			fileEmail := stringField(root, "email", "user_email")
+			fileEmail := stringField(root, "email", "id_token_email", "user_email")
 			tokenObj, _ := root["token"].(map[string]any)
+			if fileEmail == "" && tokenObj != nil {
+				fileEmail = stringField(tokenObj, "email", "id_token_email", "user_email")
+			}
 			refresh := nestedStringField(root, tokenObj, "refresh_token")
 			if refresh != "" && fileEmail != "" && strings.EqualFold(fileEmail, target) {
 				return refresh

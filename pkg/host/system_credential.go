@@ -1,8 +1,10 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -98,6 +100,10 @@ func BuildCredentialPayload(account model.AccountInfo, isDarwin bool) string {
 		"auth_method": "consumer",
 	}
 
+	if email := strings.TrimSpace(account.Profile.Email); email != "" {
+		root["id_token_email"] = email
+	}
+
 	if account.Tokens.IDToken != nil && strings.TrimSpace(*account.Tokens.IDToken) != "" {
 		root["id_token"] = strings.TrimSpace(*account.Tokens.IDToken)
 	}
@@ -110,4 +116,52 @@ func BuildCredentialPayload(account model.AccountInfo, isDarwin bool) string {
 	}
 
 	return string(data)
+}
+
+// ParseSystemCredentialPayload 解析系统凭据载荷（支持 Hex、go-keyring-base64: 前缀及原始 JSON）。
+func ParseSystemCredentialPayload(raw []byte) (email, accessToken, refreshToken string, ok bool) {
+	data := bytes.TrimSpace(raw)
+	if len(data) == 0 {
+		return "", "", "", false
+	}
+	if bytes.HasPrefix(data, []byte("0x")) || bytes.HasPrefix(data, []byte("0X")) {
+		if decoded, err := hex.DecodeString(string(data[2:])); err == nil {
+			data = bytes.TrimSpace(decoded)
+		}
+	} else if !bytes.HasPrefix(data, []byte("{")) && !bytes.HasPrefix(data, []byte("go-keyring-base64:")) && len(data)%2 == 0 {
+		if decoded, err := hex.DecodeString(string(data)); err == nil {
+			data = bytes.TrimSpace(decoded)
+		}
+	}
+	const keyringPrefix = "go-keyring-base64:"
+	if bytes.HasPrefix(data, []byte(keyringPrefix)) {
+		b64 := strings.TrimSpace(string(data[len(keyringPrefix):]))
+		decoded, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(b64, "="))
+		}
+		if err != nil {
+			return "", "", "", false
+		}
+		data = bytes.TrimSpace(decoded)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil || root == nil {
+		return "", "", "", false
+	}
+	tokenObj, _ := root["token"].(map[string]any)
+	email = stringField(root, "id_token_email", "email", "user_email", "antigravity_cockpit_active_email")
+	if email == "" && tokenObj != nil {
+		email = stringField(tokenObj, "id_token_email", "email", "user_email")
+	}
+	accessToken = nestedStringField(root, tokenObj, "access_token")
+	refreshToken = nestedStringField(root, tokenObj, "refresh_token")
+	if !model.IsValidAccountEmail(email) {
+		if profile := profileFromCredentialToken(accessToken); profile != nil {
+			email = profile.Email
+		} else if profile := profileFromCredentialToken(nestedStringField(root, tokenObj, "id_token")); profile != nil {
+			email = profile.Email
+		}
+	}
+	return email, accessToken, refreshToken, email != "" || accessToken != "" || refreshToken != ""
 }

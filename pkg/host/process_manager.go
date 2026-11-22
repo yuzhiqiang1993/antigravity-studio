@@ -224,7 +224,9 @@ func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType
 			openArgs = append(openArgs, "--args")
 			openArgs = append(openArgs, args...)
 		}
-		return exec.CommandContext(ctx, "open", openArgs...).Run()
+		openCmd := exec.CommandContext(ctx, "open", openArgs...)
+		openCmd.Env = sanitizedHostLaunchEnv(os.Environ(), "")
+		return openCmd.Run()
 	}
 	cmd := hostLaunchCommandWithArgs(installation.Executable, endpoint, os.Environ(), args...)
 	if err := cmd.Start(); err != nil {
@@ -320,6 +322,9 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 		}
 	}
 	remaining, err := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
+	if switchOnly && len(pids) > 0 && scanErr == nil && len(remaining) == 0 && errors.Is(err, errSwitchProcessUncertain) {
+		remaining, err = p.waitHostLanguageServerSettled(ctx, hostType)
+	}
 	if switchOnly {
 		if err != nil && !errors.Is(err, errSwitchProcessUncertain) {
 			return false, errors.Join(scanErr, err)
@@ -330,6 +335,22 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 		return true, errors.Join(scanErr, err)
 	}
 	return true, nil
+}
+
+func (p *ProcessManager) waitHostLanguageServerSettled(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
+	ctx, cancel := context.WithTimeout(parent, 1500*time.Millisecond)
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return p.findControlHostProcessesContext(parent, hostType, true)
+		case <-time.After(50 * time.Millisecond):
+		}
+		remaining, err := p.findControlHostProcessesContext(ctx, hostType, true)
+		if len(remaining) > 0 || !errors.Is(err, errSwitchProcessUncertain) {
+			return remaining, err
+		}
+	}
 }
 
 func (p *ProcessManager) verifyControlProcess(s ProcessSnapshot) error {
@@ -409,20 +430,25 @@ func launchEnvBlocked(key string) bool {
 	return false
 }
 
-func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, extraArgs ...string) *exec.Cmd {
-	cmd := exec.Command(executable, extraArgs...)
-	cmd.Dir = filepath.Dir(executable)
-	cmd.Env = make([]string, 0, len(inherited)+1)
+func sanitizedHostLaunchEnv(inherited []string, endpoint string) []string {
+	env := make([]string, 0, len(inherited)+1)
 	for _, value := range inherited {
 		key, _, _ := strings.Cut(value, "=")
 		if launchEnvBlocked(key) {
 			continue
 		}
-		cmd.Env = append(cmd.Env, value)
+		env = append(env, value)
 	}
 	if endpoint != "" {
-		cmd.Env = append(cmd.Env, "CLOUD_CODE_URL="+endpoint)
+		env = append(env, "CLOUD_CODE_URL="+endpoint)
 	}
+	return env
+}
+
+func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, extraArgs ...string) *exec.Cmd {
+	cmd := exec.Command(executable, extraArgs...)
+	cmd.Dir = filepath.Dir(executable)
+	cmd.Env = sanitizedHostLaunchEnv(inherited, endpoint)
 	return cmd
 }
 

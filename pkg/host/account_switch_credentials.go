@@ -204,6 +204,7 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 	fields["access_token"] = accessToken
 	fields["refresh_token"] = refreshToken
 	fields["email"] = acc.Profile.Email
+	fields["id_token_email"] = acc.Profile.Email
 	fields["name"] = acc.Profile.Name
 	fields["expiry_timestamp"] = expirySeconds
 	fields["expiry_date"] = expirySeconds * 1000
@@ -300,13 +301,46 @@ func readCredentialFileEmail(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var payload struct {
-		Email string `json:"email"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(payload.Email), nil
+	tokenObj, _ := root["token"].(map[string]any)
+	return nestedStringField(root, tokenObj, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email"), nil
+}
+
+// repairSharedCredentialsAfterHostStop 在宿主进程退出后复核共享凭据，若被旧进程退出钩子反写则立即修复。
+func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport) {
+	if err := ctx.Err(); err != nil || report == nil {
+		return
+	}
+	if report.Targets["shared_file"].Status == model.SwitchTargetConfigured {
+		if home, err := os.UserHomeDir(); err == nil {
+			email, readErr := readCredentialFileEmail(resolveJetskiStandaloneTokenFile(home))
+			if readErr != nil || !strings.EqualFold(email, account.Profile.Email) || !c.verifySharedCredentialToken(account) {
+				res, _ := c.updateSwitchSharedFile(ctx, account)
+				report.Targets["shared_file"] = res
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return
+	}
+	if report.Targets["system"].Status == model.SwitchTargetConfigured && DefaultSystemCredentialStore != nil {
+		snap, err := DefaultSystemCredentialStore.Capture(ctx)
+		if err == nil && snap != nil {
+			defer snap.Clear()
+			if snap.Existed {
+				email, accessToken, _, ok := ParseSystemCredentialPayload(snap.OriginalBytes)
+				if ok && ((email != "" && !strings.EqualFold(email, account.Profile.Email)) ||
+					(accessToken != "" && accessToken != account.Tokens.AccessToken)) {
+					if injectErr := DefaultSystemCredentialStore.Inject(ctx, account); injectErr != nil {
+						report.Targets["system"] = switchTargetResult(model.SwitchTargetFailed, "系统认证防反写修复失败: "+injectErr.Error())
+					}
+				}
+			}
+		}
+	}
 }
 
 func captureFile(path string) (FileSnapshot, error) {
