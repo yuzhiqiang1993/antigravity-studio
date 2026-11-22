@@ -18,12 +18,13 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch req.URL.Path {
 		case "/v1internal:loadCodeAssist":
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"test-project-1"}`))
 		case "/v1internal:retrieveUserQuotaSummary":
 			_, _ = w.Write([]byte(`{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.5},{"bucketId":"gemini-weekly","remainingFraction":0.75,"resetTime":"2030-01-02T03:04:05Z"}]}]}`))
 		case "/v1internal:fetchAvailableModels":
 			_, _ = w.Write([]byte(`{"models":{"gemini-2.5-pro":{"quotaInfo":{"remainingFraction":0.5}}}}`))
 		default:
+			t.Errorf("unexpected post-sign-in request: %s", req.URL.Path)
 			http.NotFound(w, req)
 		}
 	}))
@@ -39,7 +40,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	defer cancel()
 	svc := &StudioService{
 		accountStore: accountStore,
-		quotaService: NewQuotaService(quota.NewFetcher(nil, nil), accountStore, nil, nil, nil),
+		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil),
 		lifecycle:    serviceLifecycle{ctx: ctx},
 	}
 
@@ -52,12 +53,18 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 		t.Fatalf("save account: %v", err)
 	}
 
+	if err := accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{AccountID: acc.ID, IsForbidden: true}); err != nil {
+		t.Fatal(err)
+	}
 	svc.refreshQuotaAfterSignIn(&acc)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if snapshot, ok := accountStore.GetQuotaSnapshot(acc.ID); ok && snapshot.FetchedAt > 0 {
 			svc.lifecycle.wait()
+			if !snapshot.IsForbidden {
+				t.Fatal("post-sign-in control-plane refresh cleared the existing restriction")
+			}
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

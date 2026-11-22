@@ -79,7 +79,6 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 		return nil, err
 	}
 	selected := opt.ID
-	forceLocalProxy := opt.GroupName == "BYOK"
 
 	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
 	defer cancel()
@@ -102,7 +101,7 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 		s.recordSessionTitleAttempt(sessionID, clientSource, operationID, attempt, generatedTitle)
 	}
 
-	execCtx := s.prepareAuxiliaryExecution(opCtx, forceLocalProxy)
+	execCtx := s.prepareAuxiliaryExecution(opCtx, opt.GroupName == "BYOK")
 
 	titleReq := session.TitleRequest{
 		Conversation:   contextText,
@@ -125,6 +124,7 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 		Quotas:            execCtx.Quotas,
 		HTTPClient:        execCtx.HTTPClient,
 		ClientForAccount:  execCtx.ClientForAccount,
+		WriteProjectID:    execCtx.WriteProjectID,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
 		ForceLocalProxy:   execCtx.ForceLocalProxy,

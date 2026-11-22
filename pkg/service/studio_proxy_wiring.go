@@ -32,24 +32,24 @@ func (svc *StudioService) wireProxyRouting() {
 	}
 }
 
+// app_cli 是展示用聚合值，不是任何一个宿主的凭据来源。
+func proxyHostActiveEmail(emails map[string]string, clientSource string) string {
+	hostType := model.NormalizeOfficialCatalogHostType(clientSource)
+	if hostType == "" {
+		return ""
+	}
+	if hostType == model.HostTypeExtension {
+		hostType = model.HostTypeVSCode
+	}
+	return strings.TrimSpace(emails[hostType])
+}
+
 func (svc *StudioService) wireHostAccountProviders() {
 	proxyServer, accountPool, accountStore := svc.proxyServer, svc.accountPool, svc.accountStore
 	if proxyServer != nil && svc.hostAccountSync != nil {
 		hostAccountSync := svc.hostAccountSync
 		proxyServer.SetHostActiveEmailProvider(func(clientSource string) string {
-			emails := hostAccountSync.ActiveHostEmails()
-			switch clientSource {
-			case "Antigravity IDE":
-				return strings.TrimSpace(emails[model.HostTypeIDE])
-			case "Antigravity App", "Antigravity 2.0":
-				return firstNonEmpty(emails[model.HostTypeApp], emails["app_cli"])
-			case "Antigravity CLI":
-				return firstNonEmpty(emails[model.HostTypeCLI], emails["app_cli"])
-			case "VS Code":
-				return firstNonEmpty(emails[model.HostTypeVSCode], emails["app_cli"], emails[model.HostTypeApp])
-			default:
-				return ""
-			}
+			return proxyHostActiveEmail(hostAccountSync.ActiveHostEmails(), clientSource)
 		})
 		proxyServer.SetActiveHostEmailsProvider(func() []string {
 			emails := hostAccountSync.ActiveHostEmails()
@@ -89,12 +89,29 @@ func (svc *StudioService) wireHostAccountProviders() {
 
 func (svc *StudioService) initializeProxyCatalog() {
 	proxyServer := svc.proxyServer
-	// 组合根可能先启动 proxy，再启动 service 的后台任务。
+	// 非测试隔离模式下，启动期同步探测本机磁盘真实安装的宿主版本（不扫进程表、不发外网），
+	// 并仅当磁盘缓存中的 build_cl 与当前真实安装版本一致时才复用，防旧版本 CL 污染。
+	installedVersions := make(map[string]string, 4)
+	if !shouldSkipAutoBackgroundTasks() {
+		for _, h := range svc.detectLocalInstalledHosts(svc.operationContext()) {
+			if h.IsInstalled && strings.TrimSpace(h.Version) != "" {
+				key := string(model.NormalizeOfficialCatalogHostType(h.Type))
+				if key != "" && installedVersions[key] == "" {
+					installedVersions[key] = strings.TrimSpace(h.Version)
+				}
+			}
+		}
+	}
 	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
 		if ver, cl := reg.CloudCodeHostBuild(); ver != "" || cl != "" {
-			network.AdvanceCloudCodeHostBuild(ver, cl)
+			if appInstalled := installedVersions[string(model.HostTypeApp)]; appInstalled == "" || appInstalled == ver {
+				network.AdvanceCloudCodeHostBuild(ver, cl)
+			}
 		}
 		for hostKey, entry := range reg.CloudCodeHostBuilds() {
+			if instVer := installedVersions[hostKey]; instVer != "" && entry.Version != instVer {
+				continue
+			}
 			network.AdvanceHostBuildProfile(hostKey, entry.Subclient, entry.Version, entry.BuildCL)
 		}
 	}

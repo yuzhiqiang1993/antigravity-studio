@@ -17,7 +17,7 @@ func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch req.URL.Path {
 		case "/v1internal:loadCodeAssist":
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"test-project-1"}`))
 		case "/v1internal:retrieveUserQuotaSummary":
 			_, _ = w.Write([]byte(`{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.5,"resetTime":"2030-01-02T03:04:05Z"}]}]}`))
 		case "/v1internal:fetchAvailableModels":
@@ -33,7 +33,7 @@ func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account store: %v", err)
 	}
-	service := NewQuotaService(quota.NewFetcher(nil, nil), accountStore, nil, nil, nil)
+	service := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil)
 
 	expiredReason := "HTTP 401 Unauthorized: Access Token 已失效"
 	account := model.AccountInfo{
