@@ -240,13 +240,21 @@ func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuildForHost(hostType, sub
 	r.mu.Lock()
 	changed := false
 	if hostKey == "" || hostKey == model.HostTypeApp {
-		if (version != "" && r.cloudCodeHostVersion != version) || (buildCL != "" && r.cloudCodeHostCL != buildCL) {
-			if version != "" {
-				r.cloudCodeHostVersion = version
-			}
-			if buildCL != "" {
-				r.cloudCodeHostCL = buildCL
-			}
+		prevVer := r.cloudCodeHostVersion
+		nextVer := prevVer
+		if version != "" {
+			nextVer = version
+		}
+		nextCL := r.cloudCodeHostCL
+		if buildCL != "" {
+			nextCL = buildCL
+		} else if version != "" && prevVer != "" && version != prevVer {
+			// 版本变更而未提供新版本 buildCL 时清空旧 CL，防止不同版本与构建号混搭。
+			nextCL = ""
+		}
+		if nextVer != r.cloudCodeHostVersion || nextCL != r.cloudCodeHostCL {
+			r.cloudCodeHostVersion = nextVer
+			r.cloudCodeHostCL = nextCL
 			changed = true
 		}
 	}
@@ -264,6 +272,8 @@ func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuildForHost(hostType, sub
 		}
 		if buildCL != "" {
 			next.BuildCL = buildCL
+		} else if version != "" && cur.Version != "" && version != cur.Version {
+			next.BuildCL = ""
 		}
 		if next != cur {
 			r.cloudCodeHostBuilds[hostKey] = next

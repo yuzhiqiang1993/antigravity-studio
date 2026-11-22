@@ -27,6 +27,49 @@ func (s *AccountStore) ImportHostSyncedAccount(acc model.AccountInfo) (bool, err
 	return s.saveAccountWithMode(acc, true, true)
 }
 
+// ID 属于另一邮箱时绝不能按邮箱命中后提前返回，包括同一批次刚加入的记录。
+func importAccountIndex(accounts []model.AccountInfo, acc model.AccountInfo) (int, error) {
+	email := strings.TrimSpace(acc.Profile.Email)
+	idx := -1
+	for i, a := range accounts {
+		if email != "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email) {
+			if idx >= 0 {
+				return -1, fmt.Errorf("本机存在多个相同邮箱的账号，无法确认导入身份")
+			}
+			idx = i
+		} else if acc.ID != "" && a.ID == acc.ID {
+			return -1, fmt.Errorf("账号 ID 与其他邮箱冲突，禁止覆盖: %s", acc.ID)
+		}
+	}
+	// 旧备份可能已留下重复 ID；按邮箱合并也必须确认将要保留的本机 ID 唯一。
+	if idx >= 0 && acc.ID != accounts[idx].ID {
+		for i, a := range accounts {
+			if i != idx && a.ID == accounts[idx].ID {
+				return -1, fmt.Errorf("本机账号 ID 不唯一: %s", a.ID)
+			}
+		}
+	}
+	return idx, nil
+}
+
+func prepareImportedAccount(accounts []model.AccountInfo, acc *model.AccountInfo) (int, error) {
+	idx, err := importAccountIndex(accounts, *acc)
+	if err != nil {
+		return -1, err
+	}
+	// 备份、宿主和 IPC 传入的 project 未经本机验证。只继承本机对同一邮箱的结果。
+	if idx >= 0 {
+		acc.ID = accounts[idx].ID
+		acc.CloudCodeProjectID = accounts[idx].CloudCodeProjectID
+	} else {
+		acc.CloudCodeProjectID = ""
+		if acc.ID == "" {
+			acc.ID = "acc_" + uuid.NewString()
+		}
+	}
+	return idx, nil
+}
+
 func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authenticationImport bool, respectHostSyncSuppression bool) (bool, error) {
 	if !model.IsValidAccount(acc) {
 		return false, fmt.Errorf("账号数据不完整或邮箱无效，禁止保存: %s", acc.Profile.Email)
@@ -54,37 +97,20 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 
 	accounts := snapshotAccountList(oldAccounts)
 	email := strings.TrimSpace(acc.Profile.Email)
-	existingIndex := -1
-	conflictingID := false
-	for i, a := range accounts {
-		// 优先按邮箱匹配，ID 仅作为兜底
-		sameEmail := email != "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email)
-		sameID := a.ID == acc.ID
-		if sameEmail {
-			existingIndex = i
-			break
-		}
-		if sameID {
-			conflictingID = true
-		}
+	existingIndex, err := prepareImportedAccount(accounts, &acc)
+	if err != nil {
+		return false, err
 	}
 	if respectHostSyncSuppression && existingIndex < 0 && hasSuppressedEmail(oldSuppressed, email) {
 		return false, nil
 	}
-	if acc.ID == "" {
-		acc.ID = "acc_" + uuid.NewString()
-	}
-	if existingIndex < 0 && conflictingID {
-		return false, fmt.Errorf("账号 ID 与其他邮箱冲突，禁止覆盖: %s", acc.ID)
-	}
 
 	if existingIndex >= 0 {
 		existing := accounts[existingIndex]
-		// 保留已有账号 ID，避免破坏既有数据与外部引用
-		acc.ID = existing.ID
+
 		if authenticationImport {
 			merged := mergeImportedAccount(existing, acc)
-			merged.ID = existing.ID
+
 			if msg, ok := suspendedByID[existing.ID]; ok && respectHostSyncSuppression {
 				merged.Status = model.AccountStatusError
 				copied := msg
@@ -92,6 +118,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 			}
 			accounts[existingIndex] = merged
 		} else {
+
 			accounts[existingIndex] = acc
 		}
 	} else {
@@ -201,28 +228,33 @@ func (s *AccountStore) upsertAccountsBatch(incoming []model.AccountInfo, mergeEx
 	err := s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		processed = nil
 		changed := false
+		skipped := 0
 		importedEmails := make([]string, 0, len(incoming))
+		owners := make(map[string]string, len(incoming))
 
 		for _, acc := range incoming {
 			if !model.IsValidAccount(acc) {
+				skipped++
 				continue
 			}
 			email := strings.TrimSpace(acc.Profile.Email)
 			importedEmails = append(importedEmails, email)
-			existingIndex := -1
-			if email != "" {
-				existingIndex = findAccountIndex(accounts, email, accountLookupByTrimmedEmail)
+			if acc.ID != "" {
+				if owner, ok := owners[acc.ID]; ok && !strings.EqualFold(owner, email) {
+					return nil, "", nil, nil, false, fmt.Errorf("导入数据中同一账号 ID (%s) 对应多个邮箱: %s vs %s", acc.ID, owner, email)
+				}
+				owners[acc.ID] = email
 			}
-			if acc.ID == "" {
-				acc.ID = "acc_" + uuid.NewString()
+			existingIndex, err := prepareImportedAccount(accounts, &acc)
+			if err != nil {
+				return nil, "", nil, nil, false, err
 			}
+
 			if existingIndex >= 0 {
 				existing := accounts[existingIndex]
-				acc.ID = existing.ID
 				next := acc
 				if mergeExisting {
 					next = mergeImportedAccount(existing, acc)
-					next.ID = existing.ID
 				}
 				if !reflect.DeepEqual(existing, next) {
 					accounts[existingIndex] = next
@@ -234,6 +266,10 @@ func (s *AccountStore) upsertAccountsBatch(incoming []model.AccountInfo, mergeEx
 				processed = append(processed, acc)
 				changed = true
 			}
+		}
+
+		if len(processed) == 0 && skipped > 0 {
+			return nil, "", nil, nil, false, fmt.Errorf("账号数据不完整或邮箱无效，无可导入的有效账号")
 		}
 
 		nextSuppressed := removeSuppressedEmails(suppressedEmails, importedEmails...)
@@ -254,6 +290,75 @@ func (s *AccountStore) upsertAccountsBatch(incoming []model.AccountInfo, mergeEx
 		return nil, err
 	}
 	return processed, nil
+}
+
+// ImportAuthenticatedAccountsPartial 逐条导入认证换票账号：残缺或同 ID 异邮箱冲突条目单条跳过并记入 itemErrors，合法条目统一原子落盘。
+func (s *AccountStore) ImportAuthenticatedAccountsPartial(incoming []model.AccountInfo) (imported []model.AccountInfo, itemErrors []string, err error) {
+	if len(incoming) == 0 {
+		return nil, nil, nil
+	}
+
+	var processed []model.AccountInfo
+	err = s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
+		processed = nil
+		itemErrors = nil
+		changed := false
+		importedEmails := make([]string, 0, len(incoming))
+		owners := make(map[string]string, len(incoming))
+
+		for idx, acc := range incoming {
+			email := strings.TrimSpace(acc.Profile.Email)
+			if !model.IsValidAccount(acc) {
+				itemErrors = append(itemErrors, fmt.Sprintf("第 %d 条账号 (%s) 数据不完整或邮箱无效，已跳过", idx+1, email))
+				continue
+			}
+			if acc.ID != "" {
+				if owner, ok := owners[acc.ID]; ok && !strings.EqualFold(owner, email) {
+					itemErrors = append(itemErrors, fmt.Sprintf("%s: 导入数据中账号 ID (%s) 与 %s 冲突，已跳过", email, acc.ID, owner))
+					continue
+				}
+				owners[acc.ID] = email
+			}
+			existingIndex, err := prepareImportedAccount(accounts, &acc)
+			if err != nil {
+				itemErrors = append(itemErrors, fmt.Sprintf("%s: %v", email, err))
+				continue
+			}
+			importedEmails = append(importedEmails, email)
+			if existingIndex >= 0 {
+				existing := accounts[existingIndex]
+				next := mergeImportedAccount(existing, acc)
+				if !reflect.DeepEqual(existing, next) {
+					accounts[existingIndex] = next
+					changed = true
+				}
+				processed = append(processed, accounts[existingIndex])
+			} else {
+				accounts = append(accounts, acc)
+				processed = append(processed, acc)
+				changed = true
+			}
+		}
+
+		if len(processed) == 0 {
+			return nil, "", nil, nil, false, nil
+		}
+		nextSuppressed := removeSuppressedEmails(suppressedEmails, importedEmails...)
+		if !slices.Equal(suppressedEmails, nextSuppressed) {
+			changed = true
+		}
+		nextActiveID := activeID
+		if nextActiveID == "" && len(accounts) > 0 {
+			accounts[0].IsActive = true
+			nextActiveID = accounts[0].ID
+			changed = true
+		}
+		return accounts, nextActiveID, customTags, nextSuppressed, changed, nil
+	})
+	if err != nil {
+		return nil, itemErrors, err
+	}
+	return snapshotAccountList(processed), itemErrors, nil
 }
 
 // SaveAccountsBatch 批量保存或更新账号列表，并在最后统一执行单次落盘。
