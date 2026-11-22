@@ -36,7 +36,7 @@ func (s *recoveryContextSelector) SelectNextAfterFailure(ctx context.Context, fa
 	return s.AccountSelector.SelectNextAfterFailure(ctx, failed, accounts, quotas, dCtx)
 }
 
-func TestOfficialUnauthorizedRetryPreservesContext(t *testing.T) {
+func TestOfficialTransientRetryPreservesContext(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
 	selector := &recoveryContextSelector{AccountSelector: pool.NewSWRRAccountSelector(pool.NewAccountTelemetryTracker(), pool.NewStickySessionAccountSelector())}
 	s.accountPool = pool.NewAccountPool(s.accountStore, pool.WithConfigStore(s.configStore), pool.WithSelector(selector))
@@ -47,7 +47,7 @@ func TestOfficialUnauthorizedRetryPreservesContext(t *testing.T) {
 			if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
 				t.Error(err)
 			}
-			w.WriteHeader(http.StatusUnauthorized)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = io.WriteString(w, `{}`)
@@ -87,7 +87,7 @@ func TestOfficialUnauthorizedRetryPreservesContext(t *testing.T) {
 }
 
 func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
-	for _, mode := range []string{"disabled", "single", "control-token-fallback", "control-alternate-refresh"} {
+	for _, mode := range []string{"disabled", "single", "control-no-token-fallback", "control-no-alternate-refresh", "control-same-account-refresh"} {
 		for _, refreshOK := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/refresh=%t", mode, refreshOK), func(t *testing.T) {
 				s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
@@ -103,7 +103,7 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 				var attempts []string
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					auth := r.Header.Get("Authorization")
-					if auth == "Bearer host-token" || auth == "Bearer primary-token" && mode != "control-token-fallback" {
+					if auth == "Bearer host-token" || auth == "Bearer primary-token" {
 						w.WriteHeader(http.StatusUnauthorized)
 						return
 					}
@@ -122,30 +122,33 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 						t.Error("refresh lost request deadline")
 					}
 					refreshed = append(refreshed, account.ID)
-					if refreshOK || account.ID == "backup" {
+					if refreshOK {
 						return account.ID + "-refreshed", time.Now().Add(time.Hour).Unix(), nil
 					}
 					return "", 0, errors.New("fixture refresh failed")
 				}
 				path, incoming := "/v1internal:generateContent", "primary-token"
-				if strings.HasPrefix(mode, "control-") {
+				switch mode {
+				case "control-no-token-fallback", "control-no-alternate-refresh":
 					path, incoming = "/v1internal:loadCodeAssist", "host-token"
+				case "control-same-account-refresh":
+					path, incoming = "/v1internal:loadCodeAssist", "primary-token"
 				}
 				response := runOfficialRecoveryRequest(t, s, path, incoming)
 				wantStatus := http.StatusOK
 				wantAttempts := []string{"Bearer primary-token"}
 				wantRefreshed := []string{"primary"}
 				switch mode {
-				case "control-token-fallback":
-					wantAttempts = []string{"Bearer host-token", "Bearer primary-token"}
+				case "control-no-token-fallback", "control-no-alternate-refresh":
+					// 控制面使用未知宿主 token 时绝不跨号借用池内 primary-token 或刷新 backup。
+					wantStatus = http.StatusUnauthorized
+					wantAttempts = []string{"Bearer host-token"}
 					wantRefreshed = nil
-				case "control-alternate-refresh":
-					wantAttempts = []string{"Bearer host-token", "Bearer primary-token"}
+				case "control-same-account-refresh":
 					if refreshOK {
 						wantAttempts = append(wantAttempts, "Bearer primary-refreshed")
 					} else {
-						wantAttempts = append(wantAttempts, "Bearer backup-refreshed")
-						wantRefreshed = append(wantRefreshed, "backup")
+						wantStatus = http.StatusUnauthorized
 					}
 				default:
 					if refreshOK {
@@ -174,8 +177,8 @@ func TestControlPlaneForbiddenTokenFallback(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
 	})}
 	response := runOfficialRecoveryRequest(t, s, "/v1internal:loadCodeAssist", "host-token")
-	if response.Code != 200 || !reflect.DeepEqual(attempts, []string{"Bearer host-token", "Bearer primary-token"}) {
-		t.Fatalf("status=%d attempts=%v", response.Code, attempts)
+	if response.Code != http.StatusForbidden || !reflect.DeepEqual(attempts, []string{"Bearer host-token"}) {
+		t.Fatalf("status=%d attempts=%v, want 403 and no cross-account fallback", response.Code, attempts)
 	}
 	if len(s.accountPool.GetActiveRelayAssignments()) != 0 {
 		t.Fatal("control-plane auth fallback created a generation assignment")

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"crypto/sha256"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -165,6 +166,16 @@ func (s *Server) lookupObservedTokenEmail(incomingToken string) string {
 	return email
 }
 
+// 写入的邮箱会用于后续无 token 请求，因此写入与读取必须使用同一份宿主归属证据。
+func (s *Server) observeRequestHostAccount(r *http.Request, token string) {
+	s.mu.RLock()
+	enabled := s.onObservedHostAccount != nil
+	s.mu.RUnlock()
+	if enabled && token != "" {
+		s.observeIncomingHostAccount(s.credentialHostSource(r), token, true)
+	}
+}
+
 // observeIncomingHostAccount 从真实入站官方请求中观测宿主登录账号，
 // 用于适配不再在进程参数暴露 --csrf_token 的新版宿主（如 Antigravity 2.34+）。
 func (s *Server) observeIncomingHostAccount(clientSource string, incomingToken string, isOfficial bool) {
@@ -187,11 +198,7 @@ func (s *Server) observeIncomingHostAccount(clientSource string, incomingToken s
 		s.emitObservedHostAccount(hostType, hostAcc.Profile.Email)
 		return
 	}
-	// 快路径 2：JWT 载荷内含邮箱。
-	if jwtEmail := extractEmailFromJWT(incomingToken); model.IsValidAccountEmail(jwtEmail) {
-		s.emitObservedHostAccount(hostType, jwtEmail)
-		return
-	}
+	// 未验签 JWT 中的邮箱只可展示，不能成为后续请求使用本地凭据的依据。
 	now := time.Now()
 	digest := tokenDigest(incomingToken)
 	// 快路径 3：命中已解析缓存。

@@ -17,23 +17,13 @@ type catalogFetch struct {
 }
 
 func (f *catalogFetch) selectAccounts() (*model.AccountInfo, *model.AccountInfo) {
-	if f.useHostIdentity {
-		f.hostAccount = f.s.findHostAccount(f.incomingToken, DetectClientSource(f.r))
-	} else {
-		f.hostAccount = f.s.findHostOrActiveAccount(f.incomingToken, DetectClientSource(f.r))
-	}
-	// 仅独立无来源代理保留旧主号规则；生产关闭调度或登录引导透传时使用宿主身份。
-	catalogAccount := f.hostAccount
+	f.hostAccount = f.s.controlPlaneAccount(f.r, f.incomingToken)
 	f.catalogIncomingToken = f.incomingToken
 	var activeAppAccount *model.AccountInfo
 	if !f.useHostIdentity {
-		f.catalogIncomingToken = ""
-		if active := f.s.findActiveAppAccount(); active != nil {
-			activeAppAccount = active
-			catalogAccount = active
-		}
+		activeAppAccount = f.s.findActiveAppAccount()
 	}
-	return catalogAccount, activeAppAccount
+	return f.hostAccount, activeAppAccount
 }
 
 func (f *catalogFetch) fetch(w http.ResponseWriter, catalogAccount *model.AccountInfo) ([]byte, int, *model.AccountInfo, bool) {
@@ -60,7 +50,7 @@ func (f *catalogFetch) fetch(w http.ResponseWriter, catalogAccount *model.Accoun
 		}
 		if token != "" {
 			upstreamReq.Header.Set("Authorization", "Bearer "+token)
-			if f.useHostIdentity && token != f.incomingToken {
+			if token != f.incomingToken {
 				tokenRefreshed = true
 			}
 		}
@@ -83,16 +73,9 @@ func (f *catalogFetch) fetch(w http.ResponseWriter, catalogAccount *model.Accoun
 		respBody = data
 
 		if respStatus == http.StatusUnauthorized && attempt == 0 {
-			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount, !f.useHostIdentity); ok {
+			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount, false); ok {
 				catalogAccount = refreshedAcc
 				tokenRefreshed = true
-				continue
-			}
-		}
-		if respStatus == http.StatusForbidden && attempt == 0 && !f.useHostIdentity {
-			if (f.hostAccount != nil && (catalogAccount == nil || f.hostAccount.ID != catalogAccount.ID)) || (f.incomingToken != "" && token != f.incomingToken) {
-				catalogAccount = f.hostAccount
-				catalogIncomingToken = f.incomingToken
 				continue
 			}
 		}

@@ -214,7 +214,7 @@ func TestOfficialPipeline_FailoverSwitchCap(t *testing.T) {
 	if resp.Code != http.StatusTooManyRequests {
 		t.Fatalf("status=%d, want 429", resp.Code)
 	}
-	// 初始账号 + 最多 maxOfficialFailoverSwitches (3) 次跨号切换 = 4 个不同账号
+	// 初始账号 + 最多 maxOfficialFailoverSwitches (2) 次跨号切换 = 3 个不同账号
 	if len(seenTokens) != maxOfficialFailoverSwitches+1 {
 		t.Fatalf("failover attempted %d accounts (%v), want %d", len(seenTokens), seenTokens, maxOfficialFailoverSwitches+1)
 	}

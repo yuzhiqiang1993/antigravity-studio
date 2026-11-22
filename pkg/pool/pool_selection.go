@@ -184,7 +184,6 @@ func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContex
 		return nil, false
 	}
 
-	quotas := p.getQuotas()
 	p.selectorMu.Lock()
 	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(allAccounts)
@@ -192,36 +191,8 @@ func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContex
 		p.selectors.ClearAll()
 		return resolveDisabledHost(allAccounts, dCtx), false
 	}
-	if len(allAccounts) < 2 {
-		return host, false
-	}
 
-	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-	p.cooldownTracker.CleanRecovered(quotas, minPercent)
-
-	// 宿主主号未受限时保持主号，不切换。
-	hostBlocked := p.cooldownTracker.IsCoolingDown(host.ID) ||
-		!p.circuitBreaker.CanAcquireLease(host.ID, "gemini", true) ||
-		!p.circuitBreaker.CanAcquireLease(host.ID, "claude", true)
-	if !hostBlocked {
-		return host, false
-	}
-
-	family := ResolveQuotaFamily(dCtx.ModelID)
-
-	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
-	p.syncBindingStrategyForDispatch(effectiveStrategy, isModelDispatchEnabled(cfg))
-
-	// 控制面模型可能未指定，按当前策略优先，再按注册顺序尝试其它 serving 能力。
-	servingID := p.selectors.FindServingAccount(effectiveStrategy, host.ID, family, "gemini", "claude", "default")
-	if servingID != "" {
-		for i := range allAccounts {
-			if allAccounts[i].ID == servingID {
-				return &allAccounts[i], true
-			}
-		}
-	}
-
+	// 控制面请求必须严格保持宿主自身身份，严禁切号或借用池内其它账号凭据。
 	return host, false
 }
 

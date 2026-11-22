@@ -58,8 +58,6 @@ type officialPipeline struct {
 	responseFailed bool
 	terminalPhase  model.SessionFlowPhase
 
-	controlPlaneTokens      []string
-	controlPlaneAuthIndex   int
 	finalAccount            *model.AccountInfo
 	finalRelayed            bool
 	lastErr                 error
@@ -67,14 +65,17 @@ type officialPipeline struct {
 	tokenRefreshed          bool
 	failedAccountIDs        []string
 	refreshedAccounts       map[string]bool
-	upstreamAttempts        int
-	failoverSwitches        int
-	cachePreservingWaitUsed bool
+	upstreamAttempts            int
+	failoverSwitches            int
+	accountUnavailableFailovers int
+	cachePreservingWaitUsed     bool
 	finalAttempt            *pool.RelayAttempt
 	attemptStart            time.Time
 	inlineMediaStripped     bool
 	thoughtSigSanitized     bool
 	thoughtScopeKey         string
+	rawBodyBytes            []byte
+	relayEnvelope           *relayedEnvelope
 	lastInspection          relayResponseInspection
 }
 
@@ -117,11 +118,13 @@ func (p *officialPipeline) run() {
 	if aborted {
 		return
 	}
-	if upstreamResp == nil {
+	if upstreamResp != nil {
+		defer upstreamResp.Body.Close()
+	}
+	if upstreamResp == nil || p.r.Context().Err() != nil {
 		p.writeNoUpstreamResponse()
 		return
 	}
-	defer upstreamResp.Body.Close()
 
 	p.deliverAndRecord(upstreamResp)
 }
@@ -173,7 +176,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	}
 
 	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理
-	if s.configStore != nil && explicitModelID != "" {
+	if p.isAiChat && s.configStore != nil && explicitModelID != "" {
 		if _, ok := ResolveBYOKRouteWithIntent(p.requestCfg, explicitModelID, RequestWantsImageOutput(p.bodyBytes), s.officialRuntimeModelIDs()); ok {
 			p.r.Body = io.NopCloser(bytes.NewReader(p.bodyBytes))
 			s.handleChatCompletions(p.w, p.r)
@@ -203,8 +206,10 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		IsAuxiliaryTask: p.sess.IsAuxTask,
 	}
 	p.incomingToken = extractBearerToken(p.r.Header.Get("Authorization"))
-	s.observeIncomingHostAccount(p.sess.ClientSource, p.incomingToken, true)
-	if p.relayDisabled {
+	s.observeRequestHostAccount(p.r, p.incomingToken)
+	if !p.isAiChat {
+		p.hostAccount = s.controlPlaneAccount(p.r, p.incomingToken)
+	} else if p.relayDisabled {
 		p.hostAccount = s.findHostAccount(p.incomingToken, p.sess.ClientSource)
 	} else {
 		p.hostAccount = s.findHostOrActiveAccount(p.incomingToken, p.sess.ClientSource)
@@ -284,18 +289,19 @@ func (p *officialPipeline) selectInitialAccount() bool {
 
 		// 账号池预检快速失败拦截
 		if !p.relayDisabled && s.accountPool != nil && (p.routingDenied || p.relayCfg.Enabled || pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon) && p.account == nil {
+			if p.r.Context().Err() != nil || p.poolPolicyChanged() {
+				p.registerInFlightAndPending()
+				p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+				p.finalizeInFlight()
+				return true
+			}
 			p.handlePreflightRejected()
 			return true
 		}
 	} else {
-		// 关闭调度只使用真实宿主；启用时保留控制面复用当前代跑账号的行为。
+		// 控制面请求严格保持宿主自身身份，禁止跨账号切号或借票。
 		p.account = p.hostAccount
-		if !p.relayDisabled && s.accountPool != nil {
-			if cpAccount, cpRelayed := s.accountPool.SelectControlPlaneAccount(p.dCtx); cpAccount != nil {
-				p.account = cpAccount
-				p.isRelayed = cpRelayed
-			}
-		}
+		p.isRelayed = false
 	}
 
 	if p.account != nil {
@@ -475,9 +481,15 @@ func (p *officialPipeline) releaseReservation(token *model.RelayReservation) {
 
 func (p *officialPipeline) relayModeActive() bool {
 	s := p.server
-	if s.accountStore == nil || len(s.accountStore.GetAccounts()) < 2 {
-		return false
-	}
+	return s.accountStore != nil && len(s.accountStore.GetAccounts()) >= 2 && p.relayPolicyCurrent()
+}
+
+func (p *officialPipeline) poolPolicyChanged() bool {
+	return p.isAiChat && !p.relayDisabled && p.server.accountPool != nil && !p.relayPolicyCurrent()
+}
+
+func (p *officialPipeline) relayPolicyCurrent() bool {
+	s := p.server
 	if s.configStore != nil {
 		cfg := s.configStore.Get().AccountPoolRelayConfig
 		activeStrategy := cfg.Strategy
