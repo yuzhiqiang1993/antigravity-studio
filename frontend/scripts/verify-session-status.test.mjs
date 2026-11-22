@@ -7,6 +7,7 @@ import { StudioService } from '../src/mygo.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import { useSessionStore } from '../src/stores/useSessionStore.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
+import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { SessionMasterList } from '../src/screens/Sessions/components/SessionMasterList.tsx';
 import { mapSessionItems } from '../src/screens/Sessions/sessionMapping.ts';
 import { DEFAULT_SESSION_FILTER } from '../src/screens/Sessions/types.ts';
@@ -123,5 +124,40 @@ test('cached sessions show a persistent failure warning until a successful refre
     useSessionStore.setState(previousState);
     useNotificationStore.getState().reset();
     useNotificationStore.setState(previousNotificationState);
+  }
+});
+
+test('useInFlightSessionStore updates when context_tokens, parent_session_id or session_title changes', () => {
+  const prev = useInFlightSessionStore.getState();
+  try {
+    const base = {
+      id: 'sess-1',
+      request_id: 'req-1',
+      session_id: 'sess-1',
+      source_type: 'ide',
+      model_id: 'claude-sonnet-4',
+      flow_phase: 'STREAMING',
+      tokens: 42,
+      tokens_per_second: 12.5,
+      context_tokens: 1024,
+      session_title: 'Initial',
+    };
+    useInFlightSessionStore.getState().setActiveSessions([base]);
+    const ref1 = useInFlightSessionStore.getState().activeSessions;
+    useInFlightSessionStore.getState().setActiveSessions([{ ...base }]);
+    assert.equal(useInFlightSessionStore.getState().activeSessions, ref1);
+
+    useInFlightSessionStore.getState().setActiveSessions([{ ...base, context_tokens: 2048 }]);
+    const ref2 = useInFlightSessionStore.getState().activeSessions;
+    assert.notEqual(ref2, ref1);
+    assert.equal(ref2[0].context_tokens, 2048);
+
+    useInFlightSessionStore.getState().setActiveSessions([{ ...base, context_tokens: 2048, parent_session_id: 'parent-9', session_title: 'Renamed' }]);
+    const ref3 = useInFlightSessionStore.getState().activeSessions;
+    assert.notEqual(ref3, ref2);
+    assert.equal(ref3[0].parent_session_id, 'parent-9');
+    assert.equal(ref3[0].session_title, 'Renamed');
+  } finally {
+    useInFlightSessionStore.setState(prev);
   }
 });

@@ -226,10 +226,12 @@ function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mou
       StudioEvents.onProxyStatusChanged(applyProxyStatusEvent),
       StudioEvents.onActiveSessions((sessions) => {
         if (!Array.isArray(sessions)) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
         setActiveSessions(toNormalizedSessions(sessions));
       }),
       StudioEvents.onAccountPoolServingChanged(() => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         void fetchLatestConfig();
       }),
       StudioEvents.onUpdateAvailable((info) => {

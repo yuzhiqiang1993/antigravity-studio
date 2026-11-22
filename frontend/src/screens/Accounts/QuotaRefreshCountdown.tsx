@@ -1,9 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Timer } from 'lucide-react';
 import type { QuotaRefreshState } from '../../types/ipc';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useTranslation } from '../../i18n';
+
+let sharedSecondNow = Date.now();
+let sharedSecondTimer: ReturnType<typeof setInterval> | null = null;
+const secondTickSubscribers = new Set<() => void>();
+
+function subscribeSecondTick(listener: () => void): () => void {
+  secondTickSubscribers.add(listener);
+  if (secondTickSubscribers.size === 1 && sharedSecondTimer === null && typeof window !== 'undefined') {
+    sharedSecondNow = Date.now();
+    sharedSecondTimer = window.setInterval(() => {
+      sharedSecondNow = Date.now();
+      for (const fn of secondTickSubscribers) fn();
+    }, 1000);
+  }
+  return () => {
+    secondTickSubscribers.delete(listener);
+    if (secondTickSubscribers.size === 0 && sharedSecondTimer !== null) {
+      clearInterval(sharedSecondTimer);
+      sharedSecondTimer = null;
+    }
+  };
+}
+
+function noopSubscribe(): () => void {
+  return () => {};
+}
 
 /** Display-only clock: deadlines and retry timing always come from the backend. */
 export function QuotaRefreshCountdown({ state, isRefreshing }: {
@@ -12,20 +38,13 @@ export function QuotaRefreshCountdown({ state, isRefreshing }: {
 }) {
   const { t, language } = useTranslation();
   const isVisible = usePageVisibility();
-  const [now, setNow] = useState(Date.now);
   const deadline = state?.autoRefreshEnabled && !isRefreshing ? state.nextRefreshAt : 0;
-
-  useEffect(() => {
-    if (!isVisible || !deadline) return;
-    setNow(Date.now());
-    if (deadline <= Date.now()) return;
-    const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNow(current);
-      if (current >= deadline) window.clearInterval(timer);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [deadline, isVisible]);
+  const activeTick = Boolean(isVisible && deadline && deadline > Date.now());
+  const now = useSyncExternalStore(
+    activeTick ? subscribeSecondTick : noopSubscribe,
+    () => (activeTick ? sharedSecondNow : Date.now()),
+    () => Date.now(),
+  );
 
   const seconds = Math.max(0, Math.ceil(((deadline || 0) - now) / 1000));
   const countdown = seconds >= 3600

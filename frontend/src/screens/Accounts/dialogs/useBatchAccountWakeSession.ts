@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
@@ -124,7 +124,15 @@ export function useBatchAccountWakeSession(params: {
   };
 }
 
-function useBatchWakeSubscription(enabled: boolean, setProgress, setSelectedIds, onEnterResults: () => void, initialAccountsRef, progressRef, t: (key: any, vars?: any) => string) {
+function useBatchWakeSubscription(
+  enabled: boolean,
+  setProgress: Dispatch<SetStateAction<AccountWakeProgress>>,
+  setSelectedIds: Dispatch<SetStateAction<Set<string>>>,
+  onEnterResults: () => void,
+  initialAccountsRef: RefObject<AccountInfo[]>,
+  progressRef: RefObject<AccountWakeProgress>,
+  t: (key: any, vars?: any) => string,
+) {
   useEffect(() => {
     if (!enabled) return;
     let active = true;
