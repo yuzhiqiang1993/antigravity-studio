@@ -318,6 +318,15 @@
     }
   }
 
+  function syncHudSepVisibility(els) {
+    var e = els || state.els;
+    if (!e || !e.hudSep || !e.ctxSeg || !e.optBtn) {
+      return;
+    }
+    var showSep = !e.ctxSeg.classList.contains("is-hidden") && !e.optBtn.classList.contains("is-hidden");
+    setClassFlag(e.hudSep, "is-hidden", !showSep);
+  }
+
   function toggleTopBarCollapse() {
     var next = !state.topCollapsed;
     writeCollapsedPref(next);

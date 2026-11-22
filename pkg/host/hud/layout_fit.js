@@ -8,8 +8,7 @@
         ctxNarrow: 0,
         ctxCompact: 0,
         sep: 9,
-        opt: 24,
-        fold: 34
+        opt: 24
       };
     }
     return state.hudPieceWidths;
@@ -31,19 +30,32 @@
     if (els.sessionAvg && !hud.classList.contains("is-hide-avg") && !hud.classList.contains("is-narrow") && !hud.classList.contains("is-hud-clipped")) {
       var avgW = readReasonableChildWidth(els.sessionAvg, bound);
       if (avgW > 0) {
+        var items = els.sessionAvgItems || [];
+        var w0 = items[0] ? readReasonableChildWidth(items[0].wrap, avgW) : 0;
+        var w1 = items[1] ? readReasonableChildWidth(items[1].wrap, avgW) : 0;
         if (hud.classList.contains("is-trim-avg-2")) {
           pw.avgTrim2 = avgW;
+          var baseW2 = Math.max(40, w0 || (avgW - 7));
+          if (!pw.avgTrim1) {
+            pw.avgTrim1 = Math.ceil(baseW2 * 2.05 + 7);
+          }
+          if (!pw.avgFull) {
+            pw.avgFull = Math.ceil(baseW2 * 3.08 + 13);
+          }
         } else if (hud.classList.contains("is-trim-avg-1")) {
           pw.avgTrim1 = avgW;
+          if (w0 > 0) {
+            pw.avgTrim2 = w0 + 7;
+          }
+          if (!pw.avgFull) {
+            pw.avgFull = Math.ceil(avgW * 1.48);
+          }
         } else {
           pw.avgFull = avgW;
-          var items = els.sessionAvgItems || [];
-          var w0 = items[0] ? readReasonableChildWidth(items[0].wrap, avgW) : 0;
-          var w1 = items[1] ? readReasonableChildWidth(items[1].wrap, avgW) : 0;
           if (w0 > 0) {
-            pw.avgTrim2 = w0 + 9;
+            pw.avgTrim2 = w0 + 7;
             if (w1 > 0) {
-              pw.avgTrim1 = w0 + w1 + 17;
+              pw.avgTrim1 = w0 + w1 + 13;
             }
           }
         }
@@ -78,12 +90,6 @@
         pw.opt = optW;
       }
     }
-    if (els.foldBtn && !hud.classList.contains("is-hide-fold") && !hud.classList.contains("is-hud-clipped")) {
-      var foldW = readReasonableChildWidth(els.foldBtn, bound);
-      if (foldW > 0) {
-        pw.fold = foldW;
-      }
-    }
     return pw;
   }
 
@@ -95,7 +101,6 @@
     var hasAvg = Boolean(els.sessionAvg && !els.sessionAvg.classList.contains("is-hidden"));
     var hasCtx = Boolean(els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
     var hasOpt = Boolean(els.optBtn && !els.optBtn.classList.contains("is-hidden"));
-    var hasFold = Boolean(els.foldBtn && !hud.classList.contains("is-empty"));
     var isCompact = tierIdx >= 5;
     var padX = isCompact ? 0 : 4;
     var gap = isCompact ? 1 : 2;
@@ -103,12 +108,12 @@
     var total = 0;
 
     if (hasAvg && tierIdx < 3) {
-      var avgFull = pw.avgFull || 204;
+      var avgFull = pw.avgFull || 192;
       var avgW = avgFull;
       if (tierIdx === 1) {
-        avgW = pw.avgTrim1 || Math.round(avgFull * 0.7);
+        avgW = pw.avgTrim1 || Math.round(avgFull * 0.68);
       } else if (tierIdx === 2) {
-        avgW = pw.avgTrim2 || Math.round(avgFull * 0.38);
+        avgW = pw.avgTrim2 || Math.round(avgFull * 0.34);
       }
       total += avgW;
       parts += 1;
@@ -124,18 +129,14 @@
       }
       total += ctxW;
       parts += 1;
-      // ctxSeg 后紧跟 hudSep
-      total += isCompact ? 5 : (pw.sep || 9);
-      parts += 1;
     }
 
     if (hasOpt) {
+      if (hasCtx && tierIdx < 6) {
+        total += isCompact ? 5 : (pw.sep || 9);
+        parts += 1;
+      }
       total += isCompact ? Math.min(pw.opt || 24, 22) : (pw.opt || 24);
-      parts += 1;
-    }
-
-    if (hasFold && tierIdx !== 7) {
-      total += pw.fold || 34;
       parts += 1;
     }
 
@@ -169,7 +170,9 @@
     }
     var container = (hud.parentElement && readBoxWidth(hud.parentElement) > 0) ? hud.parentElement : footer;
     var containerW = readBoxWidth(container);
+    var prevHostSig = state.hostReservedSig || "";
     var hostReserved = containerW > 0 ? resolveHostReservedWidth(container, hud, Boolean(forceRemeasure)) : 0;
+    var hostSigChanged = prevHostSig !== (state.hostReservedSig || "");
 
     if (hostReserved <= 0) {
       // 无真实子元素盒模型宽度（如无头单测环境）时沿用底栏宽度断点
@@ -207,7 +210,7 @@
         chosenPos = i;
         break;
       }
-      var limit = (state.hudFitInitialized && tier.idx < prevTier)
+      var limit = (!forceRemeasure && !hostSigChanged && state.hudFitInitialized && tier.idx < prevTier)
         ? Math.max(0, hudBudget - HUD_FIT_HYSTERESIS)
         : hudBudget;
       if (estW <= limit) {

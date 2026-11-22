@@ -76,6 +76,7 @@
     var hasValue = Boolean(isCurrentOptimizing || hasComposerInputText(inputEl));
     var wasHidden = state.els.optBtn.classList.contains("is-hidden");
     setClassFlag(state.els.optBtn, "is-hidden", !hasValue);
+    syncHudSepVisibility(state.els);
     if (wasHidden !== !hasValue && targetFooter) {
       updateCompactMode(targetFooter);
     }

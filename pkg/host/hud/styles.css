@@ -94,7 +94,7 @@
   z-index: 30;
 }
 /* 指标顺序不变；单行紧凑展示，宽度不足时按优先级由尾部逐项裁剪隐藏，绝不挤占宿主原生控件。 */
-.agy-studio-hud-session-avg{ display: inline-flex; align-items: center; column-gap: 8px; line-height: 12px; flex-wrap: nowrap; white-space: nowrap; min-width: 0; overflow: hidden; }
+.agy-studio-hud-session-avg{ display: inline-flex; align-items: center; column-gap: 6px; line-height: 12px; flex-wrap: nowrap; white-space: nowrap; min-width: 0; overflow: hidden; }
 .agy-studio-hud-session-avg::after{ content: ''; flex: none; width: 1px; height: 11px; background: var(--hud-border); }
 .agy-studio-hud-session-avg .agy-studio-hud-kv{ flex-wrap: nowrap; white-space: nowrap; flex-shrink: 0; gap: 0 3px; }
 .agy-studio-hud-session-avg.is-hidden, .agy-studio-hud-session-avg .is-hidden{ display: none; }
@@ -121,6 +121,8 @@
 .agy-studio-hud-cap{ font-size: 10.5px; font-weight: 500; color: var(--hud-muted); }
 .agy-studio-hud-cap-sep.is-hidden, .agy-studio-hud-cap.is-hidden{ display: none; }
 .agy-studio-hud-sep{ width: 1px; height: 11px; margin: 0 4px; background: var(--hud-border); flex-shrink: 0; }
+.agy-studio-hud-sep.is-hidden,
+.agy-studio-hud-sep:has(+ .agy-studio-hud-btn.is-hidden){ display: none; }
 .agy-studio-hud-btn{
   position: relative;
   display: inline-flex;
@@ -189,31 +191,44 @@
 .agy-studio-hud-opt-tip-sep.is-hidden, .agy-studio-hud-opt-tip-model.is-hidden{ display: none; }
 .agy-studio-hud-fold-btn{
   position: relative;
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 24px;
-  min-width: 24px;
-  padding: 0 6px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 4px;
   margin: 0;
   border: none;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
+  box-shadow: none;
   color: var(--hud-muted);
+  opacity: 0.68;
   font: inherit;
   cursor: pointer;
   flex-shrink: 0;
   outline: none;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.12s ease;
 }
-.agy-studio-hud-fold-btn:hover, .agy-studio-hud-fold-btn:focus-visible{ background: var(--hud-bg-hover); color: var(--hud-fg); }
-.agy-studio-hud-fold-btn:active{ transform: scale(0.95); }
-.agy-studio-hud-fold-chevron{ display: block; transition: transform 0.2s cubic-bezier(0.34, 1.38, 0.64, 1); }
-.agy-studio-hud-fold-btn.is-expanded .agy-studio-hud-fold-chevron{ transform: rotate(180deg); color: var(--hud-fg); }
-.agy-studio-hud-fold-dot{ display: none; width: 6px; height: 6px; border-radius: 9999px; background: var(--hud-ok); flex-shrink: 0; }
-.agy-studio-hud.is-collapsed .agy-studio-hud-fold-dot, .agy-studio-hud.is-streaming .agy-studio-hud-fold-dot{ display: inline-block; }
-.agy-studio-hud.is-empty .agy-studio-hud-fold-btn,
+.agy-studio-hud-top.is-collapsed:not(.is-empty) .agy-studio-hud-fold-btn{
+  position: absolute;
+  top: 7px;
+  right: 10px;
+  display: inline-flex;
+  z-index: 40;
+}
+.agy-studio-hud-fold-btn:hover, .agy-studio-hud-fold-btn:focus-visible{ background: var(--hud-bg-hover); color: var(--hud-fg); opacity: 1; }
+.agy-studio-hud-fold-btn:active{ transform: scale(0.92); }
+.agy-studio-hud-fold-chevron{ display: block; }
+.agy-studio-hud-fold-dot{ display: none; width: 5.5px; height: 5.5px; border-radius: 9999px; background: var(--hud-ok); flex-shrink: 0; }
+.agy-studio-hud-top.is-streaming .agy-studio-hud-fold-dot,
+.agy-studio-hud-fold-btn.is-live .agy-studio-hud-fold-dot,
+.agy-studio-hud-fold-btn.is-warn .agy-studio-hud-fold-dot,
+.agy-studio-hud-fold-btn.is-danger .agy-studio-hud-fold-dot{ display: inline-block; }
+.agy-studio-hud-fold-btn.is-live,
+.agy-studio-hud-fold-btn.is-warn,
+.agy-studio-hud-fold-btn.is-danger{ opacity: 0.92; }
 .agy-studio-hud-seg.is-hidden,
 .agy-studio-hud-seg.is-hidden + .agy-studio-hud-sep{ display: none; }
 /* 空会话不占底栏位置；提示词按钮和操作反馈独立于遥测。 */
@@ -232,7 +247,7 @@
   padding: 2px 14px 4px;
   opacity: 1;
   animation: agyStudioEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, padding 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1), padding 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .agy-studio-hud-top:hover, .agy-studio-hud-top:focus-within{ z-index: 60; }
 .agy-studio-hud:hover, .agy-studio-hud:focus-within{ z-index: 70; }
@@ -240,10 +255,10 @@
   grid-template-rows: 0fr;
   padding-top: 0;
   padding-bottom: 0;
-  opacity: 0;
-  transform: translateY(-4px);
-  pointer-events: none;
+  overflow: visible;
+  z-index: 35;
 }
+.agy-studio-hud-top.is-collapsed:hover, .agy-studio-hud-top.is-collapsed:focus-within{ z-index: 80; }
 .agy-studio-hud-top-inner{
   position: relative;
   min-width: 0;
@@ -253,8 +268,14 @@
   display: flex;
   flex-direction: column;
   gap: 3.5px;
+  transition: opacity 0.16s ease, transform 0.16s ease;
 }
-.agy-studio-hud-top.is-collapsed .agy-studio-hud-top-inner{ overflow: hidden; }
+.agy-studio-hud-top.is-collapsed .agy-studio-hud-top-inner{
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
 .agy-studio-hud-top.is-empty{ display: none; }
 .agy-studio-hud-route-row{ display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 20px; min-width: 0; max-width: 100%; }
 .agy-studio-hud-top-left{ display: flex; align-items: center; flex-wrap: nowrap; gap: 4px 6px; min-width: 0; flex: 1 1 0; overflow: hidden; }
@@ -364,7 +385,8 @@
 }
 .agy-studio-hud-perf-pop{ width: min(100%, 388px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 12px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }
 .agy-studio-hud-ctx-pop{ width: 336px; padding: 11px 13px 12px; }
-.agy-studio-hud-fold-pop{ width: 376px; padding: 11px 13px 12px; }
+.agy-studio-hud-fold-pop{ width: 376px; padding: 11px 13px 12px; bottom: calc(100% + 11px); }
+.agy-studio-hud-fold-pop::after{ bottom: -13px; height: 13px; }
 .agy-studio-hud-subagent-pop{ width: min(100%, 372px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 10px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }
 .agy-studio-hud-pop-head-l{ display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .agy-studio-hud-pop-head-r{ display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -431,7 +453,7 @@
 .agy-studio-hud-seg.is-open .agy-studio-hud-popover,
 .agy-studio-hud-perf-pop.is-open,
 .agy-studio-hud-subagent-pop.is-open,
-.agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:hover .agy-studio-hud-fold-pop, .agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:focus-within .agy-studio-hud-fold-pop{
+.agy-studio-hud-top.is-collapsed .agy-studio-hud-fold-btn:hover .agy-studio-hud-fold-pop, .agy-studio-hud-top.is-collapsed .agy-studio-hud-fold-btn:focus-within .agy-studio-hud-fold-pop{
   opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto;
 }
 .agy-studio-hud-pop-head{ display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; font-weight: 600; font-size: 11.5px; letter-spacing: -0.01em; }
@@ -529,9 +551,8 @@
 .agy-studio-hud.is-compact .agy-studio-hud-pct{ display: none; }
 .agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 22px; padding: 0; }
 .agy-studio-hud.is-compact .agy-studio-hud-sep{ margin: 0 2px; }
-.agy-studio-hud.is-compact .agy-studio-hud-seg, .agy-studio-hud.is-compact .agy-studio-hud-fold-btn{ padding: 0 5px; }
+.agy-studio-hud.is-compact .agy-studio-hud-seg{ padding: 0 5px; }
 .agy-studio-hud.is-minimal .agy-studio-hud-seg, .agy-studio-hud.is-minimal .agy-studio-hud-sep{ display: none; }
-.agy-studio-hud.is-hide-fold .agy-studio-hud-fold-btn{ display: none; }
 .agy-studio-hud.is-hud-clipped{ display: none !important; }
 @keyframes agyStudioEnter{ from{ opacity: 0; transform: translateY(4px); } to{ opacity: 1; transform: translateY(0); } }
 @keyframes agyStudioSpin{ from{ transform: rotate(0deg); } to{ transform: rotate(360deg); } }

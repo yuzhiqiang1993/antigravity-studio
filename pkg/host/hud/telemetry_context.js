@@ -1,5 +1,6 @@
   function renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel) {
     setClassFlag(e.ctxSeg, "is-hidden", !hasCtx);
+    syncHudSepVisibility(e);
     if (!hasCtx) {
       setClassFlag(e.ctxSeg, "is-open", false);
       e.ringFill.style.strokeDashoffset = e.circumference.toFixed(2);
