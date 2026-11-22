@@ -210,14 +210,18 @@ test('identifies banned accounts and detects streamGenerateContent endpoint', as
   const fromQuota = computeModels({
     models: [
       { id: 'gpt-oss-120b', disabled: false },
+      { id: 'gemini-4-argon-high', disabled: false },
+      { id: 'gemini-3.1-flash-image', disabled: false },
       { id: 'gemini-3.8-pro', disabled: false },
       { id: 'gemini-4.2-flash-lite', disabled: false },
       { id: 'gemini-3.8-flash-high', disabled: false },
+      { id: 'gemini-3.8-flash', disabled: false },
       { id: 'disabled-flash', disabled: true },
     ],
   }, null);
   assert.deepEqual(fromQuota.map((m) => m.id), [
     'gemini-4.2-flash-lite',
+    'gemini-3.8-flash',
     'gemini-3.8-flash-high',
     'gemini-3.8-pro',
     'gpt-oss-120b',

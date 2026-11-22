@@ -451,7 +451,7 @@ export const ZH_ACCOUNTS = {
   accountsDebugApiHintLoadCodeAssist: "读取当前层级、项目与 Google One AI 积分，单次请求。",
   accountsDebugApiHintRetrieveUserQuotaSummary: "读取 Gemini / Claude 的 5 小时与周配额；会先查询该项目。",
   accountsDebugApiHintFetchAvailableModels: "读取模型目录与模型级配额；会先查询该项目。",
-  accountsDebugApiHintStreamGenerateContent: "发送 1-token 极简生成探测，验证 GCP 推理权限与账号状态（识别 ToS 违规/封禁）；会先查询该项目。",
+  accountsDebugApiHintStreamGenerateContent: "发送轻量流式生成探测（自动匹配安全思考档位并完整读完 SSE 流），验证推理权限与账号状态（识别 ToS 违规/封禁）；会先查询该项目。",
   accountsDebugApiSend: "发送请求",
   accountsDebugApiSending: "请求中…",
   accountsDebugApiResend: "重新发送",

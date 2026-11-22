@@ -316,7 +316,7 @@ function renderAccountList(
           >
             {renderedAccounts.map((acc) => {
               const snap = quotas[acc.id] || null;
-              const isSingleRefreshing = quotaRefreshStates[acc.id]?.isRefreshing ?? refreshingAccountIds.has(acc.id);
+              const isSingleRefreshing = Boolean(quotaRefreshStates[acc.id]?.isRefreshing) || refreshingAccountIds.has(acc.id);
               const hostActivity = resolveAccountHostActivity(acc, resolvedHostEmails);
               const activity = accountActivity.get(acc.id);
               const isGeminiActive = activity?.gemini ?? false;

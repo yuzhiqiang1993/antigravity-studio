@@ -146,7 +146,7 @@ function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) =>
   const handleRefreshSingleAccount = useCallback(
     async (accountId: string) => {
       const state = useAccountStore.getState();
-      if (state.refreshingAccountIds.has(accountId) || state.isRefreshingAll) return;
+      if (state.singleRefreshingAccountIds.has(accountId)) return;
       try {
         const result = await state.refreshAccountQuota(accountId);
         if (!result.success) {

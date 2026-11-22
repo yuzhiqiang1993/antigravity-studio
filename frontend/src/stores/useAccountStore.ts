@@ -15,6 +15,7 @@ export interface AccountState {
   loading: boolean;
   isRefreshingAll: boolean;
   refreshingAccountIds: Set<string>;
+  singleRefreshingAccountIds: Set<string>;
   quotaRefreshStates: Record<string, QuotaRefreshState>;
 
   fetchAccounts: () => Promise<void>;
@@ -120,11 +121,19 @@ const createAccountActions: ActionSlice<AccountState,
   };
 };
 
+const batchPendingVisualIds = new Set<string>();
+const batchBaselineAttemptAt = new Map<string, number>();
+
 const createQuotaSnapshotActions: ActionSlice<AccountState,
   'fetchQuotas' | 'fetchQuotaRefreshStates' | 'applyQuotaRefreshState' | 'applyQuotaSnapshot'
 > = (set, get) => {
   const refreshStatesGuard = createLatestRequestGuard();
   let quotaReadTask: Promise<void> | null = null;
+  const releaseBatchVisualId = (accountId: string) => {
+    if (!batchPendingVisualIds.delete(accountId)) return false;
+    batchBaselineAttemptAt.delete(accountId);
+    return true;
+  };
 
   const mergeQuotas = (
     incoming: Record<string, AccountQuotaSnapshot>,
@@ -182,12 +191,29 @@ const createQuotaSnapshotActions: ActionSlice<AccountState,
 
     applyQuotaRefreshState: (next) => {
       if (!next?.accountId) return;
-      set((state) => ({ quotaRefreshStates: { ...state.quotaRefreshStates, [next.accountId]: next } }));
+      const baseline = batchBaselineAttemptAt.get(next.accountId);
+      const released =
+        !next.isRefreshing &&
+        baseline !== undefined &&
+        (next.lastAttemptAt ?? 0) > baseline &&
+        releaseBatchVisualId(next.accountId);
+      set((state) => ({
+        quotaRefreshStates: { ...state.quotaRefreshStates, [next.accountId]: next },
+        ...(released
+          ? { refreshingAccountIds: new Set([...state.singleRefreshingAccountIds, ...batchPendingVisualIds]) }
+          : null),
+      }));
     },
 
     applyQuotaSnapshot: (accountId, snapshot) => {
       if (typeof accountId === 'string' && accountId.trim() && snapshot?.accountId === accountId) {
+        const released = releaseBatchVisualId(accountId);
         mergeQuotas({ [accountId]: snapshot });
+        if (released) {
+          set((state) => ({
+            refreshingAccountIds: new Set([...state.singleRefreshingAccountIds, ...batchPendingVisualIds]),
+          }));
+        }
       }
     },
   };
@@ -199,7 +225,11 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
   let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
   const singleTasks = new Map<string, Promise<QuotaRefreshResult>>();
   const batchTasks = new Map<string, Promise<QuotaRefreshResult>>();
-  const updateRefreshingIds = () => set({ refreshingAccountIds: new Set([...singleTasks.keys(), ...batchTasks.keys()]) });
+  const updateRefreshingIds = () =>
+    set({
+      singleRefreshingAccountIds: new Set(singleTasks.keys()),
+      refreshingAccountIds: new Set([...singleTasks.keys(), ...batchPendingVisualIds]),
+    });
 
   const failedResult = (accountId: string, error: unknown): QuotaRefreshResult => ({
     accountId,
@@ -242,9 +272,17 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
       throw error;
     }).finally(() => {
       tasks.delete(id);
+      if (tasks === batchTasks) {
+        batchPendingVisualIds.delete(id);
+        batchBaselineAttemptAt.delete(id);
+      }
       updateRefreshingIds();
     });
     tasks.set(id, task);
+    if (tasks === batchTasks) {
+      batchPendingVisualIds.add(id);
+      batchBaselineAttemptAt.set(id, get().quotaRefreshStates[id]?.lastAttemptAt ?? 0);
+    }
     updateRefreshingIds();
     return task;
   };
@@ -293,6 +331,7 @@ export const useAccountStore = create<AccountState>()((...args) => ({
   loading: false,
   isRefreshingAll: false,
   refreshingAccountIds: new Set<string>(),
+  singleRefreshingAccountIds: new Set<string>(),
   quotaRefreshStates: {},
   ...createAccountActions(...args),
   ...createQuotaSnapshotActions(...args),

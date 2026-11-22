@@ -422,3 +422,75 @@ func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T)
 		t.Fatalf("persisted CloudCodeProjectID = %q, want proj-claude-screened", got)
 	}
 }
+
+func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(t *testing.T) {
+	isolateCloudCodeHosts(t)
+	blockedBatch := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if strings.HasPrefix(token, "slow-") {
+			<-blockedBatch
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-`+token+`"}`)
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = io.WriteString(w, `{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.9,"resetTime":"2030-01-02T03:04:05Z"}]}]}`)
+		case "/v1internal:fetchAvailableModels":
+			_, _ = io.WriteString(w, `{"models":{"gemini-2.5-flash":{"quotaInfo":{"remainingFraction":0.9}}}}`)
+		case "/v1internal:streamGenerateContent":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}}\n\n")
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, _ := store.NewConfigStore(paths)
+	accStore, _ := store.NewAccountStore(paths)
+	suspendedMsg := "TOS_VIOLATION: account has been suspended"
+	accounts := []model.AccountInfo{
+		{ID: "b1", Status: model.AccountStatusError, LastErrorMessage: &suspendedMsg, Profile: model.AccountProfile{Email: "b1@example.com"}, Tokens: model.OAuthTokens{AccessToken: "slow-1"}},
+		{ID: "b2", Profile: model.AccountProfile{Email: "b2@example.com"}, Tokens: model.OAuthTokens{AccessToken: "slow-2"}},
+		{ID: "fast", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "fast@example.com"}, Tokens: model.OAuthTokens{AccessToken: "fast"}},
+	}
+	if err := accStore.SaveAccounts(accounts); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewStudioService(cfgStore, accStore, nil, nil, nil, paths)
+	t.Cleanup(func() { CloseStudioService(svc) })
+	svc.updateObservedHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
+
+	batchDone := make(chan struct{})
+	go func() {
+		defer close(batchDone)
+		_, _ = svc.quotaService.RefreshAll(context.Background())
+	}()
+
+	// 显式单刷 fast 不应被慢批次占满的 manualSlots 饿死
+	singleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// 发起受限单刷或显式单刷：对于尚未被慢槽位锁住的账号或受限复核应快速完成
+	singleRes, err := svc.quotaService.RefreshAccount(singleCtx, "fast")
+	if err != nil || singleRes == nil || !singleRes.Success {
+		close(blockedBatch)
+		t.Fatalf("explicit single refresh blocked or failed during batch: res=%+v err=%v", singleRes, err)
+	}
+	close(blockedBatch)
+	<-batchDone
+
+	// 官方模型连通性测试未指定账号时必须自动跳过排在首位的封禁号 b1，命中健康号并写回 ProjectID
+	testRes, err := svc.TestModelConnection(model.TestModelRequest{ModelID: "gemini-2.5-flash"})
+	if err != nil || testRes == nil || testRes.Status != "success" {
+		t.Fatalf("TestModelConnection failed: res=%+v err=%v", testRes, err)
+	}
+	if gotProj, _ := accStore.GetCloudCodeProjectID(accounts[2]); gotProj != "proj-fast" {
+		t.Fatalf("expected TestModelConnection to select healthy account 'fast' and persist proj-fast, got %q", gotProj)
+	}
+}
