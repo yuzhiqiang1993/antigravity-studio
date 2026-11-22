@@ -36,6 +36,11 @@
     "Streaming": true
   };
 
+  function isHiddenOriginLabel(label) {
+    var s = String(label || "").trim();
+    return s === "本地记录" || s === "Local History";
+  }
+
   var TOP_ALERT_KEYS = {
     context_overflow: "alertContextOverflow",
     quota_exhausted: "alertQuotaExhausted",
@@ -216,7 +221,7 @@
 
   function resolveTopStatusDisplay(opts) {
     var status = opts.status || "";
-    var srcLabel = opts.srcLabel || "";
+    var srcLabel = isHiddenOriginLabel(opts.srcLabel) ? "" : (opts.srcLabel || "");
     var activeSub = Math.max(0, numVal(opts.activeSubagentCount, 0));
     var hostRunning = Boolean(opts.hostRunning);
     var subLiveText = activeSub === 1 ? tHud("subagentRunning") : tHud("subagentParallel", { count: activeSub });

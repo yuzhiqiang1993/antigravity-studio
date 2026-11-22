@@ -9,14 +9,18 @@
         return;
       }
       if (typeof window.__studioBridge !== "function") {
-        reject(new Error(tHud("errBridgeNotReady")));
+        var notReadyErr = new Error(tHud("errBridgeNotReady"));
+        notReadyErr.code = "BRIDGE_DISCONNECTED";
+        reject(notReadyErr);
         return;
       }
       var reqId = customReqId || nextBridgeReqId();
       var timer = setTimeout(function () {
         if (state.pending.has(reqId)) {
           state.pending.delete(reqId);
-          reject(new Error(tHud("errBridgeTimeout")));
+          var timeoutErr = new Error(tHud("errBridgeTimeout"));
+          timeoutErr.code = "BRIDGE_DISCONNECTED";
+          reject(timeoutErr);
         }
       }, timeoutMs || 15000);
 

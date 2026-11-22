@@ -145,19 +145,27 @@
     e.topSourceChip.title = disp.title;
     applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
     applyAlertStyle(e.foldBtn, alertStatus);
-    var originLabel = String(originText || "").trim() || disp.popBadge || tHud("newChat");
+    var cleanOrigin = String(originText || "").trim();
+    if (isHiddenOriginLabel(cleanOrigin)) {
+      cleanOrigin = "";
+    }
+    var cleanPopBadge = disp.popBadge || "";
+    if (isHiddenOriginLabel(cleanPopBadge)) {
+      cleanPopBadge = "";
+    }
+    var originLabel = cleanOrigin || cleanPopBadge || (disp.showChip ? "" : tHud("newChat"));
     if (e.perfOriginBadge) {
       setTextIfChanged(e.perfOriginBadge, originLabel);
       setClassFlag(e.perfOriginBadge, "is-hidden", !originLabel);
-      e.perfOriginBadge.title = popTitle || originLabel;
+      e.perfOriginBadge.title = originLabel ? (popTitle || originLabel) : "";
     }
-    var showRightBadge = Boolean(alertStatus && disp.popBadge && disp.popBadge !== originLabel);
+    var showRightBadge = Boolean(alertStatus && cleanPopBadge && cleanPopBadge !== originLabel);
     if (e.perfOriginBadge) {
       applyAlertStyle(e.perfOriginBadge, !showRightBadge ? alertStatus : "");
     }
-    setTextIfChanged(e.perfScopeBadge, showRightBadge ? disp.popBadge : "");
+    setTextIfChanged(e.perfScopeBadge, showRightBadge ? cleanPopBadge : "");
     setClassFlag(e.perfScopeBadge, "is-hidden", !showRightBadge);
-    e.perfScopeBadge.title = popTitle || "";
+    e.perfScopeBadge.title = showRightBadge ? (popTitle || "") : "";
     applyAlertStyle(e.perfScopeBadge, showRightBadge ? alertStatus : "");
   }
 
@@ -190,6 +198,67 @@
     return value != null && typeof value === "object" && Object.keys(value).length > 0;
   }
 
+  function normalizeDomModelFallback(rawLabel) {
+    var cleaned = String(rawLabel || "")
+      .replace(/[▾▴⌄⌃∨∧▼▲›‹]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^(?:orchestrator\s+)+/i, "")
+      .trim();
+    if (!cleaned || cleaned.length > 80) {
+      return "";
+    }
+    var lower = cleaned.toLowerCase();
+    if (lower === "model" || lower === "select model" || lower === "choose model" || cleaned === "选择模型" || cleaned === "切换模型") {
+      return "";
+    }
+    var slug = stripModelPrefixFE(cleaned)
+      .replace(/\[[^\]]*\]/g, "")
+      .toLowerCase()
+      .replace(/[\s_()[\]]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "");
+    return /[a-z]/.test(slug) && slug.length >= 3 ? slug : "";
+  }
+
+  function sanitizeMetricsOnBridgeDisconnect(domModelLabel) {
+    var cur = state.metrics;
+    if (!cur || pick(cur, "source_kind", "sourceKind") === "empty") {
+      return;
+    }
+    var domModel = normalizeDomModelFallback(domModelLabel);
+    var prevRouting = pick(cur, "routing");
+    var prevPerf = pick(cur, "performance", "metrics");
+    var prevCtx = pick(cur, "context", "breakdown");
+    var fallbackModel = domModel || stripModelPrefixFE(
+      (prevRouting && pick(prevRouting, "display_model", "displayModel", "requested_model_id", "requestedModelId")) ||
+      (prevCtx && pick(prevCtx, "model_id", "modelId")) ||
+      (prevPerf && pick(prevPerf, "model_id", "modelId")) ||
+      ""
+    );
+    var next = Object.assign({}, cur, {
+      routing: fallbackModel ? {
+        is_official: true,
+        requested_model_id: fallbackModel,
+        runtime_model_id: fallbackModel,
+        display_model: fallbackModel
+      } : null
+    });
+    if (prevPerf && typeof prevPerf === "object") {
+      next.performance = Object.assign({}, prevPerf, {
+        quota_badge: "",
+        quotaBadge: "",
+        model_id: fallbackModel || pick(prevPerf, "model_id", "modelId") || "",
+        status: pick(prevPerf, "status") === "streaming" ? "ok" : (pick(prevPerf, "status") || "ok")
+      });
+    }
+    if (prevCtx && typeof prevCtx === "object" && fallbackModel) {
+      next.context = Object.assign({}, prevCtx, { model_id: fallbackModel });
+    }
+    state.metrics = next;
+    scheduleRenderMetrics(next);
+  }
+
   function requestMetrics(force) {
     if (state.unmounted) {
       return;
@@ -211,7 +280,12 @@
     state.lastConversationId = convId;
     var reqGen = ++state.metricsGen;
     var domCtxWin = detectDOMContextWindow(footer);
-    callBridge("get_metrics", { conversationId: convId, domContextWindow: domCtxWin }, 12000)
+    var domModelLabel = detectModelTriggerLabel(footer);
+    callBridge("get_metrics", {
+      conversationId: convId,
+      domContextWindow: domCtxWin,
+      domModelLabel: domModelLabel
+    }, 12000)
       .then(function (res) {
         if (state.unmounted || !res || reqGen !== state.metricsGen) {
           return;
@@ -235,7 +309,13 @@
         state.metrics = res;
         scheduleRenderMetrics(res);
       })
-      .catch(function () {
-        // 静默忽略后台指标预取失败，避免打扰用户输入
+      .catch(function (err) {
+        if (state.unmounted || reqGen !== state.metricsGen) {
+          return;
+        }
+        var msg = err && err.message ? String(err.message) : "";
+        if ((err && err.code === "BRIDGE_DISCONNECTED") || msg === tHud("errBridgeTimeout") || msg === tHud("errBridgeNotReady")) {
+          sanitizeMetricsOnBridgeDisconnect(domModelLabel);
+        }
       });
   }

@@ -460,7 +460,7 @@
 .agy-studio-hud-pop-head > span:first-child{ white-space: nowrap; flex-shrink: 0; }
 .agy-studio-hud-pop-badges{ display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .agy-studio-hud-pop-badge{ font-size: 10px; font-weight: 500; color: var(--hud-muted); max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agy-studio-hud-pop-badge.is-hidden{ display: none; }
+.agy-studio-hud-pop-badge.is-hidden, .agy-studio-hud-pop-src.is-hidden{ display: none; }
 .agy-studio-hud-pop-src{ font-size: 9.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 9999px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); color: var(--hud-fg); white-space: nowrap; flex-shrink: 0; }
 .agy-studio-hud-pop-src.is-live{ background: var(--hud-accent-soft); border-color: var(--hud-accent-border); }
 .agy-studio-hud-pop-src.is-live, .agy-studio-hud-pop-badge.is-live{ color: var(--hud-accent); }

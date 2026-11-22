@@ -97,8 +97,8 @@
       if (state.metrics) {
         scheduleRenderMetrics(state.metrics);
       }
-      if (conv && curHostRunning && !isActivelyStreamingGateway()) {
-        scheduleLivePulse(160);
+      if (conv && !isActivelyStreamingGateway()) {
+        scheduleLivePulse(curHostRunning ? 160 : 240);
       }
     }
   }
