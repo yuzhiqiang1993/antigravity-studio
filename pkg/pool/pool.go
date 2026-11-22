@@ -88,6 +88,7 @@ type AccountPool struct {
 	bindingModelDispatch  bool
 	runtimeStatePath      string
 	runtimeSaveMu         sync.Mutex
+	lastSavedStateDigest  []byte
 	saveTimerMu           sync.Mutex
 	saveTimer             *time.Timer
 	closed                bool
