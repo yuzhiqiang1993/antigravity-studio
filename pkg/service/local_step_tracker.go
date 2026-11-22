@@ -442,6 +442,7 @@ func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedSta
 	}
 	nowMs := time.Now().UnixMilli()
 	becameDirect := false
+	stateChanged := false
 
 	s.hud.localStepMu.Lock()
 	if s.hud.observedHostStates == nil {
@@ -457,6 +458,9 @@ func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedSta
 		}
 		prev, hadPrev := s.hud.observedHostStates[norm]
 		s.hud.observedHostStates[norm] = item.IntegrationState
+		if hadPrev && prev != item.IntegrationState {
+			stateChanged = true
+		}
 		if hadPrev && prev == model.IntegrationManaged && item.IntegrationState != model.IntegrationManaged {
 			s.hud.hostRestoredAtMs[norm] = nowMs
 			becameDirect = true
@@ -471,6 +475,9 @@ func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedSta
 
 	if becameDirect && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+	}
+	if stateChanged {
+		s.enqueueHUDPush("")
 	}
 }
 
@@ -503,6 +510,7 @@ func (s *StudioService) markHostIntegrationState(hostType model.HostType, state 
 	if state != model.IntegrationManaged && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
 	}
+	s.enqueueHUDPush("")
 }
 
 func (s *StudioService) isObservedHostDisconnectedOrDirect(sourceHost string, turnTimestamp int64) bool {

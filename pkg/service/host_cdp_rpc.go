@@ -267,6 +267,8 @@ func (s *StudioService) handleCDPBridgeRequest(
 		ConversationIDAlt   string `json:"conversation_id"`
 		DOMContextWindow    string `json:"domContextWindow"`
 		DOMContextWindowAlt string `json:"dom_context_window"`
+		DOMModelLabel       string `json:"domModelLabel"`
+		DOMModelLabelAlt    string `json:"dom_model_label"`
 		Text                string `json:"text"`
 		Style               string `json:"style"`
 		ModelID             string `json:"modelId"`
@@ -283,6 +285,10 @@ func (s *StudioService) handleCDPBridgeRequest(
 	if domCtxWin == "" {
 		domCtxWin = strings.TrimSpace(req.DOMContextWindowAlt)
 	}
+	domModelLabel := strings.TrimSpace(req.DOMModelLabel)
+	if domModelLabel == "" {
+		domModelLabel = strings.TrimSpace(req.DOMModelLabelAlt)
+	}
 	modelID := strings.TrimSpace(req.ModelID)
 	if modelID == "" {
 		modelID = strings.TrimSpace(req.ModelIDAlt)
@@ -294,7 +300,7 @@ func (s *StudioService) handleCDPBridgeRequest(
 		if !ok {
 			return "", s.hudLocalizedError("会话 ID 格式非法", "Invalid conversation ID")
 		}
-		metrics := s.buildComposerHUDMetrics(ctx, hostType, convID, domCtxWin)
+		metrics := s.buildComposerHUDMetrics(ctx, hostType, convID, domCtxWin, domModelLabel)
 		raw, err := json.Marshal(metrics)
 		if err != nil {
 			return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)

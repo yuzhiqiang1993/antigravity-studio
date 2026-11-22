@@ -78,7 +78,12 @@ func (s *StudioService) startHUDPushWorker(ctx context.Context) {
 						return
 					}
 					pushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-					metrics := s.buildComposerHUDMetrics(pushCtx, "", convID, "")
+					if s.findActiveInFlightSession(convID) == nil && s.isHUDHostDirect(pushCtx, "", convID) {
+						cancel()
+						hasRefreshSignal = true
+						continue
+					}
+					metrics := s.buildComposerHUDMetrics(pushCtx, "", convID, "", "")
 					cancel()
 					if metrics == nil {
 						continue
@@ -88,6 +93,18 @@ func (s *StudioService) startHUDPushWorker(ctx context.Context) {
 						continue
 					}
 					s.cdpManager.BroadcastMetrics(string(payload))
+				}
+				if hasRefreshSignal {
+					refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
+						Language:       s.currentHUDLanguage(),
+						RequestRefresh: true,
+						OptimizeStyle:  s.currentOptimizeStyle(),
+						OptimizeModel:  s.currentOptimizeModel(),
+						UpdatedAt:      time.Now().UnixMilli(),
+					})
+					if err == nil {
+						s.cdpManager.BroadcastMetrics(string(refreshPayload))
+					}
 				}
 			}
 		}
