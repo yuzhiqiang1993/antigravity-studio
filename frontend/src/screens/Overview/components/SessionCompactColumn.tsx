@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Clock, Route } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
 import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
 import type { TargetCardNode } from '../../../domain/topology/types';
 import {
@@ -255,6 +256,10 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
           >
             {displayAccount}
           </span>
+
+          {card.isOfficial && rawAccountLabel && (
+            <ResolvedAccountTierBadge email={rawAccountLabel} isDark={isDark} size="xs" />
+          )}
 
           {card.isSubagent && (
             <span

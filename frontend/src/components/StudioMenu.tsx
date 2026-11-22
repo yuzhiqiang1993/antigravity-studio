@@ -146,6 +146,7 @@ export interface StudioDropdownMenuItemProps {
   /** 是否处于已激活状态 */
   active?: boolean;
   trailingText?: string | null;
+  trailing?: React.ReactNode;
   disabled?: boolean;
   /** 破坏性操作（错误色文字） */
   isDestructive?: boolean;
@@ -165,6 +166,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
   interaction = 'hover',
   active,
   trailingText,
+  trailing,
   disabled = false,
   isDestructive = false,
   className,
@@ -212,14 +214,16 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
         <span className="flex shrink-0 items-center">{animatedIconNode ?? leadingIcon}</span>
       )}
       <span className="min-w-0 flex-1 truncate">{text}</span>
-      {trailingText != null && trailingText !== '' && (
+      {trailing != null ? (
+        <span className="flex shrink-0 items-center">{trailing}</span>
+      ) : trailingText != null && trailingText !== '' ? (
         <span
           className="shrink-0 font-mono text-[11px]"
           style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
         >
           {trailingText}
         </span>
-      )}
+      ) : null}
     </button>
   );
 
@@ -287,8 +291,10 @@ export interface StudioSelectOption<T> {
   value: T;
   label: React.ReactNode;
   triggerLabel?: React.ReactNode;
+  triggerTrailing?: React.ReactNode;
   icon?: React.ReactNode;
   description?: string;
+  trailing?: React.ReactNode;
   disabled?: boolean;
 }
 
@@ -344,6 +350,9 @@ export function StudioSelect<T>({
         <span className="truncate">
           {selectedOption ? (selectedOption.triggerLabel ?? selectedOption.label) : (placeholder ?? '')}
         </span>
+        {selectedOption?.triggerTrailing && (
+          <span className="flex shrink-0 items-center">{selectedOption.triggerTrailing}</span>
+        )}
       </StudioChipTrigger>
       <StudioDropdownMenu
         open={open}
@@ -358,6 +367,7 @@ export function StudioSelect<T>({
             disabled={opt.disabled}
             isSelected={opt.value === value}
             leadingIcon={opt.icon}
+            trailing={opt.trailing}
             trailingText={opt.description}
             text={opt.label}
             onClick={() => {

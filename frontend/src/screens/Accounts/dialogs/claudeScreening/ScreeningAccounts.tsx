@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Ban, Check, CheckCircle2, Clock, HelpCircle, Loader2, Search } from 'lucide-react';
 import { StatusBadge } from '../../../../components/StatusBadge';
+import { ResolvedAccountTierBadge } from '../../../../components/ResolvedAccountTierBadge';
 import { useTranslation } from '../../../../i18n';
 import { maskEmail } from '../../../../domain/quota/types';
 import type { AccountInfo } from '../../../../types';
@@ -66,6 +67,7 @@ function ScreeningAccountRow({ acc, st, running, isPrivacyMode, toggleAccount }:
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-2">
+            <ResolvedAccountTierBadge account={acc} size="sm" />
             <span className="truncate text-[13px] font-medium text-[var(--studio-text-primary)]">
               {displayEmail}
             </span>

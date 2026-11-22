@@ -1,6 +1,7 @@
 import React from 'react';
 import { Minimize2 } from 'lucide-react';
 import { StudioTooltip } from '../StudioTooltip';
+import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 import {
@@ -374,18 +375,34 @@ function RouteAndUsage(props: ActivityDetailedRowContentProps) {
                       {meta.accountLabel}
                     </span>
                   </StudioTooltip>
+                  {item.isOfficial && (item.routedAccountId || item.routedAccountRaw) && (
+                    <ResolvedAccountTierBadge
+                      accountId={item.routedAccountId}
+                      email={item.routedAccountRaw}
+                      size="xs"
+                    />
+                  )}
                 </>
               ) : (
-                <StudioTooltip
-                  position="above"
-                  maxWidth={520}
-                  className="shrink-0 max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden"
-                  text={buildDetailedAccountTooltip(item, meta.accountLabel)}
-                >
-                  <span className="truncate font-semibold text-[var(--studio-status-success)]">
-                    {meta.accountLabel}
-                  </span>
-                </StudioTooltip>
+                <>
+                  <StudioTooltip
+                    position="above"
+                    maxWidth={520}
+                    className="shrink-0 max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden"
+                    text={buildDetailedAccountTooltip(item, meta.accountLabel)}
+                  >
+                    <span className="truncate font-semibold text-[var(--studio-status-success)]">
+                      {meta.accountLabel}
+                    </span>
+                  </StudioTooltip>
+                  {item.isOfficial && (item.routedAccountId || item.routedAccountRaw) && (
+                    <ResolvedAccountTierBadge
+                      accountId={item.routedAccountId}
+                      email={item.routedAccountRaw}
+                      size="xs"
+                    />
+                  )}
+                </>
               )
             )}
           </>

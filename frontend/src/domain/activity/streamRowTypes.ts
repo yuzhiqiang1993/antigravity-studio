@@ -65,6 +65,9 @@ export interface ActivityStreamRowItem {
   isRelayed?: boolean;
   hostAccount?: string | null;
   routedAccount?: string | null;
+  /** 仅用于跨模块精准查找本地账号订阅等级（绝不直接渲染到界面文本） */
+  routedAccountId?: string | null;
+  routedAccountRaw?: string | null;
   providerName?: string | null;
   accountTooltip?: string;
   routingReason?: string | null;

@@ -383,10 +383,27 @@ function DispatchFilter({ copy, filterMode, setFilterMode, count, errorCount }: 
 }
 
 export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
-  const { copy, isDark, language, isPrivacy, activeSessions, recentLogs, appConfig } = props;
+  const { copy, isDark, language, isPrivacy, accounts, quotas, activeSessions, recentLogs, appConfig } = props;
   const [filterMode, setFilterMode] = useState<'all' | 'error'>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
+
+  const resolveDispatchTierBadge = (dispatch: { official: boolean; accountId?: string; accountRaw?: string }) => {
+    if (!dispatch.official) return null;
+    const rawEmail = dispatch.accountRaw?.trim().toLowerCase();
+    const matched =
+      (dispatch.accountId ? accounts.find((a) => a.id === dispatch.accountId) : undefined) ??
+      (rawEmail ? accounts.find((a) => a.profile?.email?.trim().toLowerCase() === rawEmail) : undefined);
+    if (!matched) return null;
+    const snap = quotas[matched.id];
+    if (!snap && !matched.profile?.tier) return null;
+    return renderTierBadge(resolveAccountTier(snap), {
+      snapshot: snap,
+      fallbackTier: matched.profile?.tier,
+      isDark,
+      size: 'xs',
+    });
+  };
 
   // 复用 Overview 权威调度归因构建器（融合在途会话与最近已完成日志，按时间倒序）
   const allDispatches = useMemo(() => {
@@ -439,6 +456,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
                 isDark={isDark}
                 copy={copy}
                 appConfig={appConfig}
+                accountTierBadge={resolveDispatchTierBadge(dispatch)}
                 onToggle={() => setExpandedId(expandedId === dispatch.id ? null : dispatch.id)}
               />
             ))}
