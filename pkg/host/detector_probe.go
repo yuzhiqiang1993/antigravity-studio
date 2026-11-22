@@ -136,18 +136,26 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		TargetEndpoint:   targetEndpoint,
 		ProxyEndpoint:    targetEndpoint,
 	}
-	if cp := m.customPath(string(hostType)); cp != "" {
-		status.CustomPath = &cp
+	custom := m.customPath(hostType)
+	if custom == "" && hostType == model.HostTypeExtension {
+		custom = m.customPath(model.HostTypeVSCode)
+	}
+	if custom != "" {
+		status.CustomPath = &custom
 	}
 	var configuredEndpoint string
-	installation, installErr := resolveHostInstallation(ctx, hostType, m.customPath(string(hostType)))
+	installation, installErr := resolveHostInstallation(ctx, hostType, custom)
 	if installErr == nil {
 		status.IsInstalled = true
 		status.InstallPath = installation.Executable
 		if runtime.GOOS == "darwin" && hostType != model.HostTypeCLI {
 			status.InstallPath = installation.Root
 		}
-	} else if m.customPath(string(hostType)) != "" || !errors.Is(installErr, os.ErrNotExist) {
+	}
+	if pidHostType == model.HostTypeVSCode {
+		setExtensionInstallation(&status, custom)
+	}
+	if installErr != nil && (custom != "" || !errors.Is(installErr, os.ErrNotExist)) {
 		return status, installErr
 	}
 
