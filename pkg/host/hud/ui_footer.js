@@ -6,13 +6,15 @@
     var circumference = ring.circumference;
     var ringSvg = ring.ringSvg;
     var fill = ring.fill;
+    var segText = el("span", "agy-studio-hud-seg-text");
     var pctLabel = el("span", "agy-studio-hud-pct", "--%");
     var capSep = el("span", "agy-studio-hud-cap-sep is-hidden", "·");
     var capLabel = el("span", "agy-studio-hud-cap is-hidden", "");
+    segText.appendChild(pctLabel);
+    segText.appendChild(capSep);
+    segText.appendChild(capLabel);
     ctxSeg.appendChild(ringSvg);
-    ctxSeg.appendChild(pctLabel);
-    ctxSeg.appendChild(capSep);
-    ctxSeg.appendChild(capLabel);
+    ctxSeg.appendChild(segText);
 
     var ctxPop = el("div", "agy-studio-hud-popover agy-studio-hud-ctx-pop");
     var ctxHead = el("div", "agy-studio-hud-pop-head");
@@ -128,7 +130,6 @@
 
     var sessionAvg = el("span", "agy-studio-hud-session-avg is-hidden");
     sessionAvg.setAttribute("role", "group");
-    bindI18n(sessionAvg, "sessionAvgPrefix", "data-avg-prefix");
     bindI18n(sessionAvg, "sessionAverages", "aria-label");
     bindI18n(sessionAvg, "sessionAverages", "title");
     var sessionAvgItems = ["statTtft", "statDur", "statSpeed"].map(function (key) {

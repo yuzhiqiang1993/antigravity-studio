@@ -2806,6 +2806,115 @@ test('composer_hud utilizes remaining footer space without blank gap for long mo
   env.window.__studioHudUnmount();
 });
 
+test('composer_hud unwraps nested flex spacers, groups ctx seg text baseline, and detects clipped sessionAvg overflow', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111', footerWidth: 753 });
+  const FakeEl = env.footer.constructor;
+  const hud = env.hud();
+
+  const leftOuter = new FakeEl('div');
+  leftOuter.className = 'flex min-w-0 flex-1 items-center gap-0';
+  const leftInner = new FakeEl('div');
+  leftInner.className = 'flex min-w-0 flex-1 items-center';
+  const plusBtn = new FakeEl('button');
+  const modelBtn = env.footer.querySelector('button[data-testid="model-selector-trigger"]');
+  modelBtn.textContent = 'Gemini 4 Hydrogen Extra High';
+  const emptySpacer = new FakeEl('div');
+  emptySpacer.className = 'flex-1';
+  leftInner.appendChild(plusBtn);
+  leftInner.appendChild(modelBtn);
+  leftInner.appendChild(emptySpacer);
+  leftOuter.appendChild(leftInner);
+
+  const rightGroup = new FakeEl('div');
+  rightGroup.className = 'shrink-0 flex items-center';
+  const permBtn = env.footer.querySelector('button[data-testid="permissions-selector-trigger"]');
+  rightGroup.appendChild(permBtn);
+
+  env.footer.children = [];
+  env.footer.appendChild(leftOuter);
+  env.footer.appendChild(hud);
+  env.footer.appendChild(rightGroup);
+
+  plusBtn.getBoundingClientRect = () => ({ width: 28, height: 28 });
+  modelBtn.getBoundingClientRect = () => ({ width: 195, height: 28 });
+  emptySpacer.getBoundingClientRect = () => ({ width: 120, height: 28 });
+  leftInner.getBoundingClientRect = () => ({ width: 343, height: 28 });
+  leftOuter.getBoundingClientRect = () => ({ width: 343, height: 28 });
+  rightGroup.getBoundingClientRect = () => ({ width: 192, height: 28 });
+  permBtn.getBoundingClientRect = () => ({ width: 192, height: 28 });
+
+  const sessionAvg = hud.querySelector('.agy-studio-hud-session-avg');
+  const avgItems = sessionAvg.children;
+  const ctxSeg = hud.querySelector('.agy-studio-hud-seg');
+  const segText = ctxSeg.children[1];
+  assert.ok(segText?.classList.contains('agy-studio-hud-seg-text'), 'context pct and cap should share a baseline-aligned seg-text container');
+  assert.ok(segText.contains(ctxSeg.querySelector('.agy-studio-hud-pct')));
+  assert.ok(segText.contains(ctxSeg.querySelector('.agy-studio-hud-cap')));
+
+  let ctxW = 115;
+  let unclippedAvgW = 197;
+  avgItems[0].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') ? { width: 0, height: 0 } : { width: 60, height: 14 });
+  avgItems[1].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') || hud.classList.contains('is-trim-avg-2') ? { width: 0, height: 0 } : { width: 60, height: 14 });
+  avgItems[2].getBoundingClientRect = () => (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') || hud.classList.contains('is-trim-avg-1') || hud.classList.contains('is-trim-avg-2') ? { width: 0, height: 0 } : { width: 61, height: 14 });
+  sessionAvg.getBoundingClientRect = () => {
+    if (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow')) return { width: 0, height: 0 };
+    if (hud.classList.contains('is-trim-avg-2')) return { width: 66, height: 24 };
+    if (hud.classList.contains('is-trim-avg-1')) return { width: 131, height: 24 };
+    return { width: Math.min(unclippedAvgW, 180), height: 24 };
+  };
+  Object.defineProperty(sessionAvg, 'scrollWidth', {
+    configurable: true,
+    get: () => (hud.classList.contains('is-trim-avg-1') ? 131 : (hud.classList.contains('is-trim-avg-2') ? 66 : unclippedAvgW)),
+  });
+  ctxSeg.getBoundingClientRect = () => ({ width: ctxW, height: 24 });
+
+  const origGetComputedStyle = env.window.getComputedStyle;
+  env.window.getComputedStyle = (el) => {
+    if (el === env.footer) return { display: 'flex', paddingLeft: '0px', paddingRight: '0px', columnGap: '4px', gap: '4px', backgroundColor: 'rgb(255, 255, 255)' };
+    if (el === leftOuter || el === leftInner || el === emptySpacer) return { display: 'flex', flexGrow: '1', paddingLeft: '0px', paddingRight: '0px', columnGap: '0px', gap: '0px' };
+    if (el === rightGroup) return { display: 'flex', flexGrow: '0', paddingLeft: '0px', paddingRight: '0px', columnGap: '2px', gap: '2px' };
+    if (el === hud) return { display: 'inline-flex', paddingLeft: '1px', paddingRight: '1px', columnGap: '2px', gap: '2px' };
+    if (el === sessionAvg) return { display: hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow') ? 'none' : 'inline-flex', columnGap: '5px', gap: '5px' };
+    return origGetComputedStyle(el);
+  };
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    context: { used_tokens: 78400, limit_tokens: 512000, used_percent: 15 },
+    performance: {
+      status: 'streaming',
+      session_avg_first_token_ms: 13480,
+      session_avg_duration_ms: 19400,
+      session_avg_tokens_per_second: 207,
+    },
+    updated_at: 7000,
+  });
+  env.flushRAF();
+
+  assert.equal(hud.classList.contains('is-trim-avg-1'), false, 'nested flex-1 spacer must not hide speed metric');
+  assert.equal(hud.style.maxWidth, '326px');
+
+  ctxW = 140;
+  unclippedAvgW = 210;
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    context: { used_tokens: 512000, limit_tokens: 512000, used_percent: 100 },
+    performance: {
+      status: 'streaming',
+      session_avg_first_token_ms: 13480,
+      session_avg_duration_ms: 19400,
+      session_avg_tokens_per_second: 207,
+    },
+    updated_at: 8000,
+  });
+  env.flushRAF();
+  assert.equal(hud.classList.contains('is-trim-avg-1'), true, 'overflowing tier-0 metrics must downshift instead of visually clipping');
+
+  env.window.__studioHudUnmount();
+});
+
 test('composer_hud ignores red low-quota icon in model selector while keeping compact red stop button fallback', async () => {
   const redNodes = new Set();
   const env = createFakeDOMSandbox({

@@ -151,6 +151,64 @@
     return false;
   }
 
+  function hasTrimmedTextContent(el) {
+    return Boolean(el && typeof el.textContent === "string" && el.textContent.trim().length > 0);
+  }
+
+  function readNodeCssMinWidth(el) {
+    try {
+      if (typeof window.getComputedStyle === "function") {
+        var cs = window.getComputedStyle(el);
+        return cs ? Math.ceil(parsePx(cs.minWidth)) : 0;
+      }
+    } catch (_) {
+      // 忽略样式读取异常
+    }
+    return 0;
+  }
+
+  function measureFlexChildContentWidth(el, depth) {
+    if (!el || isElementOutOfFlowOrHidden(el)) {
+      return 0;
+    }
+    if (!isGrowingFlexNode(el) || depth >= 6) {
+      return measureIntrinsicNodeWidth(el, 0);
+    }
+    if (!el.children || el.children.length === 0) {
+      return hasTrimmedTextContent(el) ? measureIntrinsicNodeWidth(el, 0) : readNodeCssMinWidth(el);
+    }
+    var subPadX = 0;
+    var subGap = 0;
+    try {
+      if (typeof window.getComputedStyle === "function") {
+        var scs = window.getComputedStyle(el);
+        if (scs) {
+          subPadX = parsePx(scs.paddingLeft) + parsePx(scs.paddingRight);
+          subGap = parsePx(scs.columnGap || scs.gap);
+        }
+      }
+    } catch (_) {
+      // 忽略子容器样式读取异常
+    }
+    var childSum = 0;
+    var visCount = 0;
+    for (var j = 0; j < el.children.length; j++) {
+      var sub = el.children[j];
+      if (isElementOutOfFlowOrHidden(sub)) {
+        continue;
+      }
+      var sw = isGrowingFlexNode(sub) ? measureFlexChildContentWidth(sub, depth + 1) : measureIntrinsicNodeWidth(sub, 0);
+      if (sw > 0) {
+        childSum += sw;
+        visCount += 1;
+      }
+    }
+    if (childSum > 0) {
+      return Math.ceil(childSum + subPadX + (visCount > 1 ? subGap * (visCount - 1) : 0));
+    }
+    return hasTrimmedTextContent(el) ? measureIntrinsicNodeWidth(el, 0) : readNodeCssMinWidth(el);
+  }
+
   function measureHostReservedWidth(container, hud) {
     if (!container || !container.children || container.children.length === 0) {
       return 0;
@@ -178,44 +236,7 @@
       if (!sib || sib === hud || isElementOutOfFlowOrHidden(sib)) {
         continue;
       }
-      var sibW = 0;
-      if (isGrowingFlexNode(sib) && sib.children && sib.children.length > 0) {
-        var subPadX = 0;
-        var subGap = 0;
-        try {
-          if (typeof window.getComputedStyle === "function") {
-            var scs = window.getComputedStyle(sib);
-            if (scs) {
-              subPadX = parsePx(scs.paddingLeft) + parsePx(scs.paddingRight);
-              subGap = parsePx(scs.columnGap || scs.gap);
-            }
-          }
-        } catch (_) {
-          // 忽略子容器样式读取异常
-        }
-        var subVis = 0;
-        for (var j = 0; j < sib.children.length; j++) {
-          var sub = sib.children[j];
-          if (isElementOutOfFlowOrHidden(sub)) {
-            continue;
-          }
-          var sw = measureIntrinsicNodeWidth(sub, 0);
-          if (sw > 0) {
-            sibW += sw;
-            subVis += 1;
-          }
-        }
-        if (subVis > 1) {
-          sibW += subGap * (subVis - 1);
-        }
-        if (sibW > 0) {
-          sibW += subPadX;
-        } else {
-          sibW = measureIntrinsicNodeWidth(sib, 0);
-        }
-      } else {
-        sibW = measureIntrinsicNodeWidth(sib, 0);
-      }
+      var sibW = measureFlexChildContentWidth(sib, 0);
       if (sibW > 0) {
         siblingsWidth += sibW;
         visibleSiblingCount += 1;
@@ -227,11 +248,49 @@
     return Math.ceil(siblingsWidth + padX + gap * visibleSiblingCount + HUD_HOST_SAFE_MARGIN);
   }
 
+  function readUnclippedSessionAvgWidth(sessionAvg) {
+    if (!sessionAvg || isElementOutOfFlowOrHidden(sessionAvg)) {
+      return 0;
+    }
+    var boxW = readBoxWidth(sessionAvg);
+    var scrollW = Number.isFinite(sessionAvg.scrollWidth) ? Math.ceil(sessionAvg.scrollWidth) : 0;
+    var gap = 5;
+    try {
+      if (typeof window.getComputedStyle === "function") {
+        var cs = window.getComputedStyle(sessionAvg);
+        if (cs) {
+          var g = parsePx(cs.columnGap || cs.gap);
+          if (g > 0) {
+            gap = g;
+          }
+        }
+      }
+    } catch (_) {
+      // 使用默认间距
+    }
+    var items = (state.els && state.els.sessionAvgItems) || [];
+    var itemSum = 0;
+    var visItems = 0;
+    for (var i = 0; i < items.length; i++) {
+      var wrap = items[i] && items[i].wrap;
+      if (!wrap || isElementOutOfFlowOrHidden(wrap)) {
+        continue;
+      }
+      var iw = readBoxWidth(wrap);
+      if (iw > 0) {
+        itemSum += iw;
+        visItems += 1;
+      }
+    }
+    var unclippedByItems = visItems > 0 ? Math.ceil(itemSum + gap * visItems + 1) : 0;
+    return Math.max(boxW, scrollW, unclippedByItems);
+  }
+
   function measureHudInlineWidth(hud) {
     if (!hud || isElementOutOfFlowOrHidden(hud)) {
       return 0;
     }
-    var padX = 4;
+    var padX = 2;
     var gap = 2;
     try {
       if (typeof window.getComputedStyle === "function") {
@@ -244,6 +303,7 @@
     } catch (_) {
       // 使用默认内边距与间距
     }
+    var sessionAvgEl = state.els && state.els.sessionAvg;
     var total = 0;
     var visibleCount = 0;
     var children = hud.children || [];
@@ -252,7 +312,7 @@
       if (!ch || (ch.classList && ch.classList.contains("agy-studio-hud-toast")) || isElementOutOfFlowOrHidden(ch)) {
         continue;
       }
-      var cw = readBoxWidth(ch);
+      var cw = (sessionAvgEl && ch === sessionAvgEl) ? readUnclippedSessionAvgWidth(ch) : readBoxWidth(ch);
       if (cw <= 0) {
         continue;
       }
