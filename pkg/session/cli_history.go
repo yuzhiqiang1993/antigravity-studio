@@ -3,9 +3,22 @@ package session
 import (
 	"bufio"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+)
+
+type cliHistoryCacheEntry struct {
+	mtimeNano int64
+	size      int64
+	items     map[string]CliConversation
+}
+
+var (
+	cliHistoryCacheMu sync.Mutex
+	cliHistoryCache   = make(map[string]cliHistoryCacheEntry)
 )
 
 // CLI 会话历史读取。
@@ -36,6 +49,16 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 	if err != nil || fi.IsDir() || fi.Size() == 0 {
 		return result
 	}
+	mtimeNano := fi.ModTime().UnixNano()
+	fileSize := fi.Size()
+
+	cliHistoryCacheMu.Lock()
+	if cached, ok := cliHistoryCache[historyFile]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+		cloned := maps.Clone(cached.items)
+		cliHistoryCacheMu.Unlock()
+		return cloned
+	}
+	cliHistoryCacheMu.Unlock()
 
 	fallbackTs := fi.ModTime().UnixMilli()
 	file, err := os.Open(historyFile)
@@ -119,6 +142,16 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 			result[id] = conv
 		}
 	}
+	cliHistoryCacheMu.Lock()
+	if _, exists := cliHistoryCache[historyFile]; !exists && len(cliHistoryCache) >= 16 {
+		clear(cliHistoryCache)
+	}
+	cliHistoryCache[historyFile] = cliHistoryCacheEntry{
+		mtimeNano: mtimeNano,
+		size:      fileSize,
+		items:     maps.Clone(result),
+	}
+	cliHistoryCacheMu.Unlock()
 	return result
 }
 

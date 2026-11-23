@@ -321,8 +321,18 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 	if bd, err := session.AnalyzeSessionContext(ctx, convID, appDataDir); err == nil && hasTranscriptBreakdownData(bd) {
 		breakdown = bd
 	} else {
+		checkedRoots := make(map[string]bool, 3)
+		if cleaned := strings.TrimSpace(appDataDir); cleaned != "" {
+			clean := filepath.Clean(cleaned)
+			checkedRoots[clean] = true
+			if strings.EqualFold(filepath.Base(clean), "antigravity") {
+				parent := filepath.Dir(clean)
+				checkedRoots[filepath.Clean(filepath.Join(parent, "antigravity-ide"))] = true
+				checkedRoots[filepath.Clean(filepath.Join(parent, "antigravity-cli"))] = true
+			}
+		}
 		for _, root := range s.sessionRoots() {
-			if root.rootDir == "" {
+			if root.rootDir == "" || checkedRoots[filepath.Clean(root.rootDir)] {
 				continue
 			}
 			transcriptPath := filepath.Join(root.rootDir, "brain", convID, ".system_generated", "logs", "transcript.jsonl")

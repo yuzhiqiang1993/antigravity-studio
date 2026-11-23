@@ -26,11 +26,21 @@ const (
 )
 
 type workspaceStateCacheEntry struct {
-	mtimeNano  int64
-	size       int64
-	stateBytes int64
-	sessionIDs []string
-	invalid    bool
+	mtimeNano    int64
+	size         int64
+	walMtimeNano int64
+	walSize      int64
+	stateBytes   int64
+	sessionIDs   []string
+	invalid      bool
+}
+
+func statOptionalFileStamp(path string) (int64, int64) {
+	fi, err := os.Stat(path)
+	if err != nil || fi.IsDir() {
+		return 0, 0
+	}
+	return fi.ModTime().UnixNano(), fi.Size()
 }
 
 type sessionReferences struct {
@@ -156,9 +166,15 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 		return fmt.Errorf("invalid state database")
 	}
 
-	if workspace && r.cache != nil {
-		cached, ok := r.cache.getWorkspaceState(path)
-		if ok && cached.mtimeNano == info.ModTime().UnixNano() && cached.size == info.Size() {
+	walMtimeNano, walSize := statOptionalFileStamp(path + "-wal")
+	cacheKey := fmt.Sprintf("%s|src=%s|ws=%t", path, source, workspace)
+	if r.cache != nil {
+		cached, ok := r.cache.getWorkspaceState(cacheKey)
+		if ok &&
+			cached.mtimeNano == info.ModTime().UnixNano() &&
+			cached.size == info.Size() &&
+			cached.walMtimeNano == walMtimeNano &&
+			cached.walSize == walSize {
 			if r.stateBytes+cached.stateBytes > maxSessionStateTotal {
 				return fmt.Errorf("session state size budget exceeded")
 			}
@@ -175,16 +191,18 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 
 	var captured []string
 	prevCapture := r.captureIDs
-	if workspace {
-		r.captureIDs = &captured
+	r.captureIDs = &captured
+	restoreCapture := func() {
+		r.captureIDs = prevCapture
+		if prevCapture != nil && len(captured) > 0 {
+			*prevCapture = append(*prevCapture, captured...)
+		}
 	}
 	startBytes := r.stateBytes
 
 	db, err := openReadOnlySQLite(path)
 	if err != nil {
-		if workspace {
-			r.captureIDs = prevCapture
-		}
+		restoreCapture()
 		return err
 	}
 	defer db.Close()
@@ -195,9 +213,7 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 		WHERE key = ? OR (? AND (key LIKE '%trajectorySummaries%' OR key LIKE '%prioritizedTrajectories%'))`,
 		maxSessionStateBytes, "google.google-antigravity", source == model.SessionSourceIDE)
 	if err != nil {
-		if workspace {
-			r.captureIDs = prevCapture
-		}
+		restoreCapture()
 		return err
 	}
 	defer rows.Close()
@@ -230,24 +246,23 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 		}
 	}
 	if err := rows.Err(); err != nil {
-		if workspace {
-			r.captureIDs = prevCapture
-		}
+		restoreCapture()
 		return err
 	}
 
-	if workspace {
-		r.captureIDs = prevCapture
-		bytesRead := r.stateBytes - startBytes
-		if r.cache != nil {
-			r.cache.putWorkspaceState(path, workspaceStateCacheEntry{
-				mtimeNano:  info.ModTime().UnixNano(),
-				size:       info.Size(),
-				stateBytes: bytesRead,
-				sessionIDs: captured,
-				invalid:    invalid,
-			})
-		}
+	restoreCapture()
+	bytesRead := r.stateBytes - startBytes
+	postWalMtime, postWalSize := statOptionalFileStamp(path + "-wal")
+	if r.cache != nil && postWalMtime == walMtimeNano && postWalSize == walSize {
+		r.cache.putWorkspaceState(cacheKey, workspaceStateCacheEntry{
+			mtimeNano:    info.ModTime().UnixNano(),
+			size:         info.Size(),
+			walMtimeNano: walMtimeNano,
+			walSize:      walSize,
+			stateBytes:   bytesRead,
+			sessionIDs:   captured,
+			invalid:      invalid,
+		})
 	}
 
 	if invalid {
@@ -362,6 +377,17 @@ func (r *sessionReferences) readCLIHistory(ctx context.Context, path string) err
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("invalid CLI history")
 	}
+	if r.cache != nil {
+		if cached, ok := r.cache.getCLIHistoryRefs(path); ok && cached.mtimeNano == info.ModTime().UnixNano() && cached.size == info.Size() {
+			for _, id := range cached.sessionIDs {
+				r.add(id, model.SessionSourceCLI)
+			}
+			if cached.invalid {
+				return fmt.Errorf("invalid CLI history")
+			}
+			return nil
+		}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -374,6 +400,7 @@ func (r *sessionReferences) readCLIHistory(ctx context.Context, path string) err
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("invalid CLI history")
 	}
+	var captured []string
 	// Scan a fixed snapshot so an actively appended history cannot keep the read open indefinitely.
 	scanner := bufio.NewScanner(io.NewSectionReader(f, 0, info.Size()))
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
@@ -409,6 +436,9 @@ func (r *sessionReferences) readCLIHistory(ctx context.Context, path string) err
 				}
 			}
 		}
+		if session.IsValidSessionID(strings.TrimSpace(id)) {
+			captured = append(captured, strings.TrimSpace(id))
+		}
 		r.add(id, model.SessionSourceCLI)
 	}
 	if err := scanner.Err(); err != nil {
@@ -420,6 +450,14 @@ func (r *sessionReferences) readCLIHistory(ctx context.Context, path string) err
 	}
 	if !os.SameFile(info, current) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
 		return fmt.Errorf("CLI history changed during scan")
+	}
+	if r.cache != nil {
+		r.cache.putCLIHistoryRefs(path, cliHistoryRefCacheEntry{
+			mtimeNano:  info.ModTime().UnixNano(),
+			size:       info.Size(),
+			sessionIDs: captured,
+			invalid:    invalid,
+		})
 	}
 	if invalid {
 		return fmt.Errorf("invalid CLI history")

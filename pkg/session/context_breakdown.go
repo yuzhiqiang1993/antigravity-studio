@@ -10,9 +10,23 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+type transcriptBreakdownCacheEntry struct {
+	mtimeNano int64
+	size      int64
+	result    ContextBreakdownResult
+}
+
+var (
+	transcriptBreakdownCacheMu sync.Mutex
+	transcriptBreakdownCache   = make(map[string]transcriptBreakdownCacheEntry)
+)
+
+const maxTranscriptBreakdownCacheSize = 32
 
 const (
 	// 未知/默认模型参考上下文上限（200K / 1M）
@@ -200,6 +214,17 @@ func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcrip
 		res.ApplyBudgetLimit(defaultUnknownContextBudget)
 		return res, nil
 	}
+	mtimeNano := fi.ModTime().UnixNano()
+	fileSize := fi.Size()
+
+	transcriptBreakdownCacheMu.Lock()
+	if cached, ok := transcriptBreakdownCache[res.TranscriptPath]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+		cp := cached.result
+		cp.ConversationID = res.ConversationID
+		transcriptBreakdownCacheMu.Unlock()
+		return &cp, nil
+	}
+	transcriptBreakdownCacheMu.Unlock()
 
 	file, err := os.Open(res.TranscriptPath)
 	if err != nil {
@@ -237,6 +262,16 @@ func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcrip
 		res.AttachmentsTokens
 
 	res.ApplyBudgetLimit(DefaultModelContextBudget(res.ModelID))
+	transcriptBreakdownCacheMu.Lock()
+	if _, exists := transcriptBreakdownCache[res.TranscriptPath]; !exists && len(transcriptBreakdownCache) >= maxTranscriptBreakdownCacheSize {
+		clear(transcriptBreakdownCache)
+	}
+	transcriptBreakdownCache[res.TranscriptPath] = transcriptBreakdownCacheEntry{
+		mtimeNano: mtimeNano,
+		size:      fileSize,
+		result:    *res,
+	}
+	transcriptBreakdownCacheMu.Unlock()
 	return res, nil
 }
 

@@ -50,12 +50,22 @@ type SessionDBGenRow struct {
 	TokensPerSecond     float64
 }
 
+type sessionDBSigCacheEntry struct {
+	dbMtimeNano  int64
+	dbSize       int64
+	walMtimeNano int64
+	walSize      int64
+	sig          int64
+}
+
 var (
 	sessionDBMetaMu    sync.Mutex
 	sessionDBMetaCache = make(map[string]sessionDBMetaCacheEntry)
+	sessionDBSigMu     sync.Mutex
+	sessionDBSigCache  = make(map[string]sessionDBSigCacheEntry)
 )
 
-const maxSessionDBMetaCacheSize = 256
+const maxSessionDBMetaCacheSize = 2048
 
 // 会话级 sqlite 读取。
 //
@@ -216,7 +226,7 @@ func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
 func storeSessionDBMetaCache(dbFile string, entry sessionDBMetaCacheEntry) {
 	sessionDBMetaMu.Lock()
 	defer sessionDBMetaMu.Unlock()
-	if len(sessionDBMetaCache) >= maxSessionDBMetaCacheSize {
+	if _, exists := sessionDBMetaCache[dbFile]; !exists && len(sessionDBMetaCache) >= maxSessionDBMetaCacheSize {
 		for k := range sessionDBMetaCache {
 			delete(sessionDBMetaCache, k)
 			break
@@ -263,7 +273,24 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 	if err != nil || info.IsDir() || info.Size() <= 0 {
 		return 0, false
 	}
-	sig := (int64(17)*31+info.ModTime().UnixNano())*31 + info.Size()
+	dbMtime := info.ModTime().UnixNano()
+	dbSize := info.Size()
+	var walMtime, walSize int64
+	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
+		walMtime = walInfo.ModTime().UnixNano()
+		walSize = walInfo.Size()
+	}
+
+	sessionDBSigMu.Lock()
+	if cached, ok := sessionDBSigCache[dbFile]; ok &&
+		cached.dbMtimeNano == dbMtime && cached.dbSize == dbSize &&
+		cached.walMtimeNano == walMtime && cached.walSize == walSize {
+		sessionDBSigMu.Unlock()
+		return cached.sig, true
+	}
+	sessionDBSigMu.Unlock()
+
+	sig := (int64(17)*31+dbMtime)*31 + dbSize
 	if f, openErr := os.Open(dbFile); openErr == nil {
 		var hdr [4]byte
 		if n, readErr := f.ReadAt(hdr[:], 24); readErr == nil && n == 4 {
@@ -272,11 +299,22 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 		}
 		_ = f.Close()
 	}
-	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
-		sig = (sig*31+walInfo.ModTime().UnixNano())*31 + walInfo.Size()
+	if walMtime != 0 || walSize != 0 {
+		sig = (sig*31+walMtime)*31 + walSize
 	} else {
 		sig = sig * 31 * 31
 	}
+
+	sessionDBSigMu.Lock()
+	if _, exists := sessionDBSigCache[dbFile]; !exists && len(sessionDBSigCache) >= maxSessionDBMetaCacheSize {
+		clear(sessionDBSigCache)
+	}
+	sessionDBSigCache[dbFile] = sessionDBSigCacheEntry{
+		dbMtimeNano: dbMtime, dbSize: dbSize,
+		walMtimeNano: walMtime, walSize: walSize,
+		sig: sig,
+	}
+	sessionDBSigMu.Unlock()
 	return sig, true
 }
 

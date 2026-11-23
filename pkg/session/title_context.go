@@ -1,11 +1,9 @@
 package session
 
 import (
-	"encoding/json"
-	"os"
+	"context"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -26,6 +24,7 @@ const (
 
 // TitleContextOptions 上下文提取入参（路径均为绝对路径，缺省即跳过）。
 type TitleContextOptions struct {
+	Ctx                context.Context
 	TranscriptPath     string
 	TranscriptFullPath string
 	TaskPath           string
@@ -125,12 +124,15 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 	// 1. 遍历 transcript，同时收集诉求、助手结论、涉及文件与提交信息
 	var truncatedSteps []truncatedStep
 	if opts.TranscriptPath != "" {
-		readTranscriptForTitle(opts.TranscriptPath, addUserInput, addAssistantSummary, addTouchedFile, func(commit string) {
+		readTranscriptForTitle(opts.Ctx, opts.TranscriptPath, addUserInput, addAssistantSummary, addTouchedFile, func(commit string) {
 			if commit != "" {
 				latestGitCommit = commit
 				addAssistantSummary("Git提交: " + commit)
 			}
 		}, &truncatedSteps)
+	}
+	if opts.Ctx != nil && opts.Ctx.Err() != nil {
+		return ""
 	}
 
 	// transcript 里被截断的用户输入，用 transcript_full 补原文；
@@ -140,7 +142,10 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 		for _, step := range truncatedSteps {
 			wanted[step.Index] = true
 		}
-		full := readFullUserInputs(opts.TranscriptFullPath, wanted)
+		full := readFullUserInputs(opts.Ctx, opts.TranscriptFullPath, wanted)
+		if opts.Ctx != nil && opts.Ctx.Err() != nil {
+			return ""
+		}
 		for _, step := range truncatedSteps {
 			if content, ok := full[step.Index]; ok {
 				addUserInput(content)
@@ -152,7 +157,10 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 
 	// 2. CLI 历史同样是用户来源
 	if len(userInputs) == 0 && opts.CLIHistoryPath != "" {
-		readCLIHistoryForTitle(opts.CLIHistoryPath, opts.SessionID, addUserInput)
+		readCLIHistoryForTitle(opts.Ctx, opts.CLIHistoryPath, opts.SessionID, addUserInput)
+	}
+	if opts.Ctx != nil && opts.Ctx.Err() != nil {
+		return ""
 	}
 
 	return formatTitleContext(opts, userInputs, assistantSummaries, touchedFiles, latestGitCommit, docTitle)
@@ -242,155 +250,6 @@ func formatTitleContext(opts TitleContextOptions, userInputs, assistantSummaries
 	}
 
 	return TruncateRunes(builder.String(), titleContextTotalBudget)
-}
-
-// readTranscriptForTitle 流式读取 transcript 并回调各类素材。
-func readTranscriptForTitle(
-	path string,
-	onUserInput func(string),
-	onAssistant func(string),
-	onTouchedFile func(string),
-	onGitCommit func(string),
-	truncatedSteps *[]truncatedStep,
-) {
-	file, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-
-	scanner := newTranscriptScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if line == "" {
-			continue
-		}
-
-		switch {
-		case strings.Contains(line, `"USER_INPUT"`):
-			var entry struct {
-				Content         string   `json:"content"`
-				StepIndex       any      `json:"step_index"`
-				TruncatedFields []string `json:"truncated_fields"`
-			}
-			if json.Unmarshal([]byte(line), &entry) != nil {
-				continue
-			}
-			if slices.Contains(entry.TruncatedFields, "content") {
-				if idx := titleStepIndexRe.FindStringSubmatch(line); len(idx) == 2 {
-					*truncatedSteps = append(*truncatedSteps, truncatedStep{Index: idx[1], Content: entry.Content})
-				}
-				continue
-			}
-			onUserInput(entry.Content)
-
-		case strings.Contains(line, `"PLANNER_RESPONSE"`) || strings.Contains(line, `"MODEL"`):
-			var entry struct {
-				Content   string `json:"content"`
-				ToolCalls []struct {
-					Args map[string]any `json:"args"`
-				} `json:"tool_calls"`
-			}
-			if json.Unmarshal([]byte(line), &entry) != nil {
-				continue
-			}
-			if strings.TrimSpace(entry.Content) != "" && !strings.HasPrefix(strings.TrimSpace(entry.Content), "<") {
-				onAssistant(entry.Content)
-			}
-			for _, call := range entry.ToolCalls {
-				if call.Args == nil {
-					continue
-				}
-				for _, key := range []string{"TargetFile", "AbsolutePath", "targetFile", "file", "path"} {
-					if value, ok := call.Args[key].(string); ok && strings.TrimSpace(value) != "" {
-						onTouchedFile(value)
-						break
-					}
-				}
-				if command, ok := call.Args["CommandLine"].(string); ok && command != "" {
-					unescaped := strings.ReplaceAll(command, `\`, "")
-					if match := titleGitCommitRegex.FindStringSubmatch(unescaped); len(match) == 2 {
-						onGitCommit(strings.TrimSpace(match[1]))
-					}
-					for _, match := range titleCodeFileRegex.FindAllStringSubmatch(unescaped, 5) {
-						onTouchedFile(match[1])
-					}
-				}
-			}
-		}
-	}
-}
-
-// truncatedStep transcript 中被截断的用户步骤。
-type truncatedStep struct {
-	Index   string
-	Content string
-}
-
-// readFullUserInputs 从 transcript_full 补读被截断的用户输入。
-func readFullUserInputs(path string, wanted map[string]bool) map[string]string {
-	if path == "" || len(wanted) == 0 {
-		return nil
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-
-	result := make(map[string]string, len(wanted))
-	scanner := newTranscriptScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if line == "" || !strings.Contains(line, `"USER_INPUT"`) {
-			continue
-		}
-		match := titleStepIndexRe.FindStringSubmatch(line)
-		if len(match) != 2 {
-			continue
-		}
-		if !wanted[match[1]] {
-			continue
-		}
-		var entry struct {
-			Content string `json:"content"`
-		}
-		if json.Unmarshal([]byte(line), &entry) == nil && entry.Content != "" {
-			result[match[1]] = entry.Content
-			if len(result) == len(wanted) {
-				break
-			}
-		}
-	}
-	return result
-}
-
-// readCLIHistoryForTitle 读取 CLI 历史中属于本会话的用户输入。
-func readCLIHistoryForTitle(path, sessionID string, onUserInput func(string)) {
-	file, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-
-	scanner := newTranscriptScanner(file)
-	for scanner.Scan() {
-		var entry struct {
-			ConversationID string `json:"conversationId"`
-			SessionID      string `json:"sessionId"`
-			Display        string `json:"display"`
-		}
-		if !DecodeCLIHistoryLine(scanner.Text(), &entry) {
-			continue
-		}
-		id := entry.ConversationID
-		if id == "" {
-			id = entry.SessionID
-		}
-		if id == sessionID {
-			onUserInput(entry.Display)
-		}
-	}
 }
 
 // normalizeUserInput 只保留用户真正说的话：优先取 <USER_REQUEST> 块，
@@ -533,27 +392,6 @@ func summarizeRequest(input string, budget int) string {
 		parts = append(parts, chosen[index])
 	}
 	return strings.Join(parts, "\n")
-}
-
-// firstMarkdownTitle 读取 Markdown 文档的一级标题。
-func firstMarkdownTitle(path string) string {
-	if path == "" {
-		return ""
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) == 0 {
-		return ""
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") {
-			title := strings.TrimSpace(strings.TrimLeft(line, "#"))
-			if title != "" {
-				return TruncateRunes(title, 80)
-			}
-		}
-	}
-	return ""
 }
 
 var (

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,62 +13,145 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState func(string) *hudSubagentWorkState) {
-	for _, root := range s.sessionRoots() {
+func computeHUDSubagentDiskStamp(roots []sessionRoot, convID string) string {
+	var b strings.Builder
+	for _, root := range roots {
 		if root.rootDir == "" {
 			continue
 		}
 		sysDir := filepath.Join(root.rootDir, "brain", convID, ".system_generated")
-
-		// 1a. Swarm 成员清单（提供可读花名与实时 wake_mode 活跃状态）
-		swarmPath := filepath.Join(sysDir, "swarm", "members.json")
-		if raw, err := os.ReadFile(swarmPath); err == nil && len(raw) > 0 {
-			var doc struct {
-				Members map[string]struct {
-					ConversationID string `json:"conversation_id"`
-					Role           string `json:"role"`
-					DesiredState   string `json:"desired_state"`
-					Phase          string `json:"phase"`
-					WakeMode       string `json:"wake_mode"`
-					Model          string `json:"model"`
-					AppliedModel   string `json:"applied_model"`
-					Killed         bool   `json:"killed"`
-				} `json:"members"`
-			}
-			if json.Unmarshal(raw, &doc) == nil {
-				for memberKey, m := range doc.Members {
-					if strings.EqualFold(strings.TrimSpace(m.Role), "coordinator") {
-						continue
-					}
-					st := ensureState(m.ConversationID)
-					if st == nil {
-						continue
-					}
-					if name := strings.TrimSpace(memberKey); name != "" {
-						st.item.Role = name
-					}
-					if t := strings.TrimSpace(m.Role); t != "" && st.item.TypeName == "" {
-						st.item.TypeName = t
-					}
-					if modelID := firstNonEmpty(m.AppliedModel, m.Model); modelID != "" && st.item.ModelID == "" {
-						st.item.ModelID = modelID
-					}
-					if st.item.SourceKind == "" {
-						st.item.SourceKind = "swarm"
-					}
-					killed := m.Killed ||
-						strings.EqualFold(strings.TrimSpace(m.Phase), "KILLED") ||
-						strings.EqualFold(strings.TrimSpace(m.DesiredState), "KILLED")
-					stopped := strings.EqualFold(strings.TrimSpace(m.Phase), "STOPPED")
-					if killed {
-						st.killed = true
-						st.swarmWorking = false
-					} else if !stopped && strings.EqualFold(strings.TrimSpace(m.WakeMode), "working") {
-						st.swarmWorking = true
-					}
+		b.WriteString(root.rootDir)
+		if info, err := os.Stat(filepath.Join(sysDir, "swarm", "members.json")); err == nil {
+			fmt.Fprintf(&b, "|m:%d:%d", info.ModTime().UnixNano(), info.Size())
+		}
+		subDir := filepath.Join(sysDir, "subagents")
+		if entries, err := os.ReadDir(subDir); err == nil {
+			fmt.Fprintf(&b, "|s:%d", len(entries))
+			scanned := 0
+			for _, entry := range entries {
+				if scanned >= hudSubagentMaxDiskScan {
+					break
+				}
+				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+					continue
+				}
+				scanned++
+				if info, iErr := entry.Info(); iErr == nil {
+					fmt.Fprintf(&b, ",%s:%d:%d", entry.Name(), info.ModTime().UnixNano(), info.Size())
 				}
 			}
 		}
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
+func applyHUDSubagentDiskEntries(parsed []hudSubagentDiskParsedEntry, ensureState func(string) *hudSubagentWorkState) {
+	for _, e := range parsed {
+		st := ensureState(e.cid)
+		if st == nil {
+			continue
+		}
+		st.diskModMs = max(st.diskModMs, e.diskModMs)
+		st.spawnStepIndex = max(st.spawnStepIndex, e.spawnStepIndex)
+		if e.sourceKind == "swarm" {
+			if e.role != "" {
+				st.item.Role = e.role
+			}
+			if e.typeName != "" && st.item.TypeName == "" {
+				st.item.TypeName = e.typeName
+			}
+			if e.modelID != "" && st.item.ModelID == "" {
+				st.item.ModelID = e.modelID
+			}
+			if st.item.SourceKind == "" {
+				st.item.SourceKind = "swarm"
+			}
+		} else {
+			if e.typeName != "" && st.item.TypeName == "" {
+				st.item.TypeName = e.typeName
+			}
+			if e.role != "" && st.item.Role == "" {
+				st.item.Role = e.role
+			}
+			if st.item.SourceKind == "" {
+				st.item.SourceKind = "disk"
+			}
+		}
+		if e.killed {
+			st.killed = true
+			st.swarmWorking = false
+		} else if e.swarmWorking {
+			st.swarmWorking = true
+		}
+		if e.finishedOnDisk {
+			st.finishedOnDisk = true
+		}
+		if e.lastErrKind != "" {
+			st.lastErrKind = e.lastErrKind
+			st.lastErrCode = 0
+		}
+	}
+}
+
+func parseHUDSubagentSwarmMembers(swarmPath string) []hudSubagentDiskParsedEntry {
+	raw, err := os.ReadFile(swarmPath)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		Members map[string]struct {
+			ConversationID string `json:"conversation_id"`
+			Role           string `json:"role"`
+			DesiredState   string `json:"desired_state"`
+			Phase          string `json:"phase"`
+			WakeMode       string `json:"wake_mode"`
+			Model          string `json:"model"`
+			AppliedModel   string `json:"applied_model"`
+			Killed         bool   `json:"killed"`
+		} `json:"members"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Members) == 0 {
+		return nil
+	}
+	out := make([]hudSubagentDiskParsedEntry, 0, len(doc.Members))
+	for memberKey, m := range doc.Members {
+		if strings.EqualFold(strings.TrimSpace(m.Role), "coordinator") {
+			continue
+		}
+		killed := m.Killed ||
+			strings.EqualFold(strings.TrimSpace(m.Phase), "KILLED") ||
+			strings.EqualFold(strings.TrimSpace(m.DesiredState), "KILLED")
+		stopped := strings.EqualFold(strings.TrimSpace(m.Phase), "STOPPED")
+		out = append(out, hudSubagentDiskParsedEntry{
+			cid:            m.ConversationID,
+			role:           strings.TrimSpace(memberKey),
+			typeName:       strings.TrimSpace(m.Role),
+			modelID:        firstNonEmpty(m.AppliedModel, m.Model),
+			sourceKind:     "swarm",
+			killed:         killed,
+			finishedOnDisk: stopped,
+			swarmWorking:   !killed && !stopped && strings.EqualFold(strings.TrimSpace(m.WakeMode), "working"),
+		})
+	}
+	return out
+}
+
+func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState func(string) *hudSubagentWorkState) {
+	roots := s.sessionRoots()
+	stamp := computeHUDSubagentDiskStamp(roots, convID)
+	if cached, ok := s.hud.loadSubagentDiskCache(convID, stamp); ok {
+		applyHUDSubagentDiskEntries(cached, ensureState)
+		return
+	}
+
+	var parsed []hudSubagentDiskParsedEntry
+	for _, root := range roots {
+		if root.rootDir == "" {
+			continue
+		}
+		sysDir := filepath.Join(root.rootDir, "brain", convID, ".system_generated")
+		parsed = append(parsed, parseHUDSubagentSwarmMembers(filepath.Join(sysDir, "swarm", "members.json"))...)
 
 		// 1b. 常规子代理描述文件 subagents/<childID>.json
 		subDir := filepath.Join(sysDir, "subagents")
@@ -101,34 +185,37 @@ func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState f
 			if json.Unmarshal(raw, &subDoc) != nil {
 				continue
 			}
-			cid := firstNonEmpty(subDoc.ConversationID, strings.TrimSuffix(entry.Name(), ".json"))
-			st := ensureState(cid)
-			if st == nil {
-				continue
-			}
+			var modMs int64
 			if info, statErr := entry.Info(); statErr == nil {
-				st.diskModMs = max(st.diskModMs, info.ModTime().UnixMilli())
-			}
-			st.spawnStepIndex = max(st.spawnStepIndex, subDoc.SpawnStepIndex)
-			if t := strings.TrimSpace(subDoc.SubagentDescriptor.TypeName); t != "" && st.item.TypeName == "" {
-				st.item.TypeName = t
-			}
-			// 若已被 Swarm 花名（如 cdp-engine）命名，保留紧凑花名；常规子代理采用 descriptor.role
-			if r := strings.TrimSpace(subDoc.SubagentDescriptor.Role); r != "" && st.item.Role == "" {
-				st.item.Role = truncateHUDSubagentRole(r, 32)
-			}
-			if st.item.SourceKind == "" {
-				st.item.SourceKind = "disk"
+				modMs = info.ModTime().UnixMilli()
 			}
 			upperState := strings.ToUpper(strings.TrimSpace(subDoc.State))
-			if strings.Contains(upperState, "FAILED") || strings.Contains(upperState, "ERROR") {
-				st.lastErrKind = "execution_error"
-				st.lastErrCode = 0
-			} else if strings.Contains(upperState, "KILLED") {
-				st.killed = true
+			isErr := strings.Contains(upperState, "FAILED") || strings.Contains(upperState, "ERROR")
+			isKilled := strings.Contains(upperState, "KILLED")
+			isDone := isErr || isKilled ||
+				strings.Contains(upperState, "COMPLETED") ||
+				strings.Contains(upperState, "DONE") ||
+				strings.Contains(upperState, "FINISHED") ||
+				strings.Contains(upperState, "CANCEL")
+			errKind := ""
+			if isErr {
+				errKind = "execution_error"
 			}
+			parsed = append(parsed, hudSubagentDiskParsedEntry{
+				cid:            firstNonEmpty(subDoc.ConversationID, strings.TrimSuffix(entry.Name(), ".json")),
+				role:           truncateHUDSubagentRole(strings.TrimSpace(subDoc.SubagentDescriptor.Role), 32),
+				typeName:       strings.TrimSpace(subDoc.SubagentDescriptor.TypeName),
+				sourceKind:     "disk",
+				diskModMs:      modMs,
+				spawnStepIndex: subDoc.SpawnStepIndex,
+				killed:         isKilled,
+				finishedOnDisk: isDone,
+				lastErrKind:    errKind,
+			})
 		}
 	}
+	s.hud.storeSubagentDiskCache(convID, stamp, parsed)
+	applyHUDSubagentDiskEntries(parsed, ensureState)
 }
 
 func (s *StudioService) mergeHUDSubagentActivityLogs(
@@ -139,10 +226,15 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 	if s.activityStore == nil {
 		return
 	}
-	likePattern := escapeHUDLikePattern(convID) + "::%"
-	rows, err := s.activityStore.ListSubagentActivities(ctx, convID, likePattern)
-	if err != nil {
-		return
+	actVer := s.activityStore.Version()
+	rows, hit := s.hud.loadSubagentActivityCache(convID, actVer)
+	if !hit {
+		var err error
+		rows, err = s.activityStore.ListSubagentActivities(ctx, convID, "")
+		if err != nil {
+			return
+		}
+		s.hud.storeSubagentActivityCache(convID, actVer, rows)
 	}
 
 	for _, row := range rows {

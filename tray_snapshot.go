@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -393,6 +394,9 @@ func hasSchedulableCandidateForFamily(
 
 	if len(accounts) == 1 {
 		acc := accounts[0]
+		if slices.Contains(relayCfg.ExcludedAccountIDs, acc.ID) {
+			return false
+		}
 		var snap *model.AccountQuotaSnapshot
 		if len(quotas) > 0 {
 			if s, ok := quotas[acc.ID]; ok {

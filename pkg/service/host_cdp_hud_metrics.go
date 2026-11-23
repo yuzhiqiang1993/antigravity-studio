@@ -96,7 +96,20 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
 	l1Metrics, l1Agg, l1HasUsage := s.queryHUDGatewaySession(ctx, convID, style, domLimit, lang)
-	dbDetail, dbOK := s.readSessionDBHUDDetail(convID)
+	var dbDetail session.SessionDBHUDDetail
+	var dbOK bool
+	nowMs := time.Now().UnixMilli()
+	if skipSlowRPC && !hostDirect && l1Metrics != nil && l1HasUsage {
+		if cachedDetail, cachedOK, hit := s.hud.loadStreamingDBCache(convID, nowMs); hit {
+			dbDetail, dbOK = cachedDetail, cachedOK
+		} else {
+			dbDetail, dbOK = s.readSessionDBHUDDetail(convID)
+			s.hud.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
+		}
+	} else {
+		dbDetail, dbOK = s.readSessionDBHUDDetail(convID)
+		s.hud.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
+	}
 	l1Stale := isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
 
 	dbSteps := 0
