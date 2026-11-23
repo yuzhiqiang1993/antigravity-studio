@@ -1,5 +1,5 @@
 #!/bin/sh
-# 发布构建：前端自研 chunk + Go 代码混淆，MyGo 照常负责资源嵌入与打包。
+# 发布构建：前端抗反混淆 + 加密资产 VFS + Go 全程序内部导出方法混淆 + garble 联编加固。
 # 普通 `task build` / `task dev` 不受影响。
 # 仅支持 macOS/Linux POSIX 构建宿主，不是 PowerShell/CMD 原生入口。
 set -eu
@@ -17,6 +17,7 @@ platform=${1:-darwin/arm64}
 garble_bin="$root/.mygo/tools/bin/garble"
 shim_dir="$root/.mygo/tools/shim"
 module=github.com/yuzhiqiang1993/antigravity-studio-core-go
+gogarble_scope="$module,github.com/egoist/mygo"
 
 case "$platform" in
 darwin/amd64|darwin/arm64|darwin/universal|linux/amd64|linux/arm64) ;;
@@ -72,16 +73,22 @@ mkdir -p "$shim_dir"
 cp "$root/scripts/garble-go" "$shim_dir/go"
 chmod +x "$shim_dir/go"
 hud_obf="$root/.mygo/tools/composer_hud.obf.js"
+releaseobf_bin="$root/.mygo/tools/releaseobf"
 merged_overlay="$root/.mygo/tools/studio-overlay.json"
+obf_workdir="$root/.mygo/tools/obfwork"
+probe_overlay="$root/.mygo/tools/probe-overlay.json"
+probe_workdir="$root/.mygo/tools/probework"
 probe="$root/.mygo/tools/rpcprobe"
 cleanup_release_temps() {
-	rm -f "$hud_obf" "$merged_overlay" "$probe"
+	rm -rf "$hud_obf" "$releaseobf_bin" "$merged_overlay" "$obf_workdir" "$probe_overlay" "$probe_workdir" "$probe"
 }
 trap cleanup_release_temps EXIT
 
 cd "$root"
 env GOROOT="$go_root" GOTOOLCHAIN=local \
-	"$go_root/bin/go" test ./scripts -run '^Test(AppVersionMatchesPackagingConfig|GarbleShim.*)$' -count=1 -timeout=30s
+	"$go_root/bin/go" test ./scripts ./scripts/releaseobf -run '^Test(AppVersionMatchesPackagingConfig|GarbleShim.*|ReleaseObf.*)$' -count=1 -timeout=60s
+env GOROOT="$go_root" GOTOOLCHAIN=local \
+	"$go_root/bin/go" build -o "$releaseobf_bin" ./scripts/releaseobf
 node "$root/frontend/scripts/build-hud.mjs" --check
 node "$root/frontend/scripts/obfuscate-hud.mjs" "$root/pkg/host/composer_hud.js" "$hud_obf"
 # Validate MyGo's original outputs first; normalize public names only after all checks.
@@ -92,12 +99,15 @@ env \
 	STUDIO_GARBLE=1 \
 	STUDIO_REAL_GO="$go_root/bin/go" \
 	STUDIO_GARBLE_BIN="$garble_bin" \
+	STUDIO_RELEASEOBF_BIN="$releaseobf_bin" \
 	STUDIO_REPO_ROOT="$root" \
+	STUDIO_MODULE="$module" \
 	STUDIO_HUD_OVERLAY="$hud_obf" \
 	STUDIO_MERGED_OVERLAY="$merged_overlay" \
+	STUDIO_OBF_WORKDIR="$obf_workdir" \
 	GOROOT="$go_root" \
 	GOTOOLCHAIN=local \
-	GOGARBLE="$module" \
+	GOGARBLE="$gogarble_scope" \
 	CGO_ENABLED=0 \
 	bunx mygo build -platform "$platform"
 
@@ -134,10 +144,20 @@ esac
 require_file "$bin"
 PATH="$go_root/bin:$PATH" "$root/scripts/check-release-binary.sh" "$bin"
 
-# 混淆后仍要通过反射按原名找到 RPC 服务并维持 JSON 契约，否则前端调用会全部失败。
+# 混淆后（含 releaseobf 全程序方法重命名 + garble）仍要通过反射按原名找到 RPC 服务并维持 JSON 契约。
+# 针对当前构建宿主平台生成一份同构 AST 混淆 overlay，以便跨平台构建时也能在本机执行探针。
+env GOROOT="$go_root" GOTOOLCHAIN=local CGO_ENABLED=0 \
+	"$releaseobf_bin" \
+	-go "$go_root/bin/go" \
+	-repo "$root" \
+	-module "$module" \
+	-out-overlay "$probe_overlay" \
+	-hud "$hud_obf" \
+	-work-dir "$probe_workdir" \
+	-tags "mygo_noinspector,studio_release"
 env GOROOT="$go_root" GOTOOLCHAIN=local PATH="$go_root/bin:$PATH" \
-	GOGARBLE="$module" CGO_ENABLED=0 \
-	"$garble_bin" -tiny -literals -seed=random build -trimpath -ldflags "-s -w" -tags mygo_noinspector -o "$probe" ./test/e2e/rpcprobe
+	GOGARBLE="$gogarble_scope" CGO_ENABLED=0 \
+	"$garble_bin" -tiny -literals -seed=random build -overlay "$probe_overlay" -trimpath -ldflags "-s -w" -tags mygo_noinspector,studio_release -o "$probe" ./test/e2e/rpcprobe
 if [ "$("$probe")" != "StudioService RPC+JSON OK" ]; then
 	echo "[release-check] FAILED: RPC names or JSON contract do not survive obfuscation" >&2
 	exit 1
