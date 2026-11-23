@@ -175,16 +175,20 @@ func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string
 				break
 			}
 			if status >= 200 && status < 300 {
+				trimmed := strings.TrimSpace(body)
+				if !strings.HasPrefix(trimmed, "{") || !json.Valid([]byte(trimmed)) {
+					lastErr = fmt.Errorf("官方接口 loadCodeAssist 响应不是有效 JSON")
+					continue
+				}
 				pid, _ := extractLoadCodeAssistMeta(body)
-				if pid != "" {
-					projectID = pid
-					if onProjectIDResolved != nil {
-						if err := onProjectIDResolved(pid); err != nil {
-							return nil, err
-						}
+				if pid == "" {
+					pid = network.GenerateSyntheticCloudCodeProjectID()
+				}
+				projectID = pid
+				if onProjectIDResolved != nil {
+					if err := onProjectIDResolved(pid); err != nil {
+						return nil, err
 					}
-				} else {
-					lastErr = network.ErrMissingCloudCodeProjectID
 				}
 				break
 			}

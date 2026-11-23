@@ -1,8 +1,11 @@
 package network
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -179,10 +182,46 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 		}
 	}
 
-	projectID := ParseCloudCodeProjectID(body)
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return "", fmt.Errorf("loadCodeAssist 响应不是有效 JSON 对象")
+	}
+
+	projectID := ParseCloudCodeProjectID(trimmed)
 	if projectID == "" {
-		return "", ErrMissingCloudCodeProjectID
+		projectID = GenerateSyntheticCloudCodeProjectID()
 	}
 
 	return projectID, nil
+}
+
+var (
+	syntheticProjectAdjectives = [...]string{
+		"amber", "autumn", "bamboo", "bright", "calm", "cedar", "clear", "cobalt",
+		"coral", "cosmic", "gentle", "golden", "lunar", "misty", "quiet", "velvet",
+	}
+	syntheticProjectNouns = [...]string{
+		"aurora", "beacon", "breeze", "canyon", "comet", "falcon", "forest", "glacier",
+		"harbor", "horizon", "meadow", "orbit", "prism", "river", "summit", "zephyr",
+	}
+)
+
+// GenerateSyntheticCloudCodeProjectID 生成符合 GCP 项目命名规范的随机兜底项目 ID（如 calm-harbor-k7m2p）。
+// 当上游 loadCodeAssist 未返回 cloudaicompanionProject 时生成并持久化至对应账号，后续若上游返回真实项目会自动覆盖。
+func GenerateSyntheticCloudCodeProjectID() string {
+	const digits = "abcdefghijklmnopqrstuvwxyz0123456789"
+	var b [7]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		n := uint64(time.Now().UnixNano())
+		for i := range b {
+			b[i] = byte(n >> (i * 8))
+		}
+	}
+	adj := syntheticProjectAdjectives[int(b[0])%len(syntheticProjectAdjectives)]
+	noun := syntheticProjectNouns[int(b[1])%len(syntheticProjectNouns)]
+	var suffix [5]byte
+	for i := range suffix {
+		suffix[i] = digits[int(b[2+i])%len(digits)]
+	}
+	return adj + "-" + noun + "-" + string(suffix[:])
 }

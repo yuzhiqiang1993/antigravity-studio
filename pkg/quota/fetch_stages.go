@@ -127,6 +127,19 @@ hostLoop:
 		}
 		return nil, fmt.Errorf("拉取账号配额失败: %w", q.lastErr)
 	}
+	if strings.TrimSpace(q.projectID) == "" {
+		synthetic := network.GenerateSyntheticCloudCodeProjectID()
+		if write := q.fetcher.onProjectIDResolved; write != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if err := write(q.account, synthetic); err != nil {
+				return nil, fmt.Errorf("%w: %w", errProjectWrite, err)
+			}
+		}
+		q.projectID = synthetic
+		q.account.CloudCodeProjectID = synthetic
+	}
 	return nil, nil
 }
 
@@ -232,6 +245,13 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	}
 
 	if !stage3OK {
+		if len(q.lead.IneligibleTiers) > 0 && len(q.groups) == 0 {
+			reason := q.lead.IneligibleTiers[0].ReasonMessage
+			if strings.TrimSpace(reason) == "" {
+				reason = q.lead.IneligibleTiers[0].ReasonCode
+			}
+			return q.forbidden(reason), nil
+		}
 		if stage3Err == nil {
 			stage3Err = q.lastErr
 		}

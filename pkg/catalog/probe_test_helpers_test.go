@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -46,21 +47,24 @@ func TestProbeStrictGuardsAndProjectIDResolution(t *testing.T) {
 		}
 	})
 
-	t.Run("missing cloudaicompanionProject returns ErrMissingCloudCodeProjectID", func(t *testing.T) {
-		var paths []string
+	t.Run("missing cloudaicompanionProject synthesizes project and fetches catalog", func(t *testing.T) {
+		var resolved string
+		var seenFetchProj string
 		probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
-			paths = append(paths, req.URL.Path)
-			return probeResponse(http.StatusOK, `{}`), nil
+			if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
+				return probeResponse(http.StatusOK, `{}`), nil
+			}
+			raw, _ := io.ReadAll(req.Body)
+			seenFetchProj = string(raw)
+			return probeResponse(http.StatusOK, `{"models":{"gemini-2.5-flash":{"displayName":"Flash"}}}`), nil
 		}))
-		_, err := probe.Fetch(context.Background(), FetchOptions{
-			AccessToken:     "tok",
-			ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+		res, err := probe.Fetch(context.Background(), FetchOptions{
+			AccessToken:         "tok",
+			ExpiryTimestamp:     time.Now().Add(time.Hour).Unix(),
+			OnProjectIDResolved: func(pid string) error { resolved = pid; return nil },
 		})
-		if !errors.Is(err, network.ErrMissingCloudCodeProjectID) {
-			t.Fatalf("expected ErrMissingCloudCodeProjectID, got %v", err)
-		}
-		if len(paths) != 1 || !strings.HasSuffix(paths[0], "loadCodeAssist") {
-			t.Fatalf("expected only loadCodeAssist call, got %v", paths)
+		if err != nil || res == nil || resolved == "" || res.ProjectID != resolved || !strings.Contains(seenFetchProj, resolved) {
+			t.Fatalf("expected synthesized project for catalog fetch, got res=%+v resolved=%q body=%q err=%v", res, resolved, seenFetchProj, err)
 		}
 	})
 
