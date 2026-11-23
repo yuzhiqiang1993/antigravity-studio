@@ -63,9 +63,14 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
 
 function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
   const { t, displayEmail, account, isAnyActive, hostTooltip, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap } = vm;
+  const hasRightBadges =
+    isAnyActive ||
+    (state.preferredModels?.length ?? 0) > 0 ||
+    (!isAuthFailed && tier != null && tierStyle != null);
+
   return (
-    <div className="flex h-6 w-full items-center justify-between">
-      <div className="flex min-w-0 flex-1 items-center pr-1.5">
+    <div className="flex h-6 w-full items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-1 items-center">
         <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
           <button
             type="button"
@@ -88,24 +93,24 @@ function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
             )}
           </button>
         </StudioTooltip>
-        {isAnyActive && (
-          <StudioTooltip text={hostTooltip} position="below">
-            <span
-              className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) 85%, transparent)',
-                color: 'var(--studio-status-on-success-container, #064E3B)',
-                borderColor: 'color-mix(in srgb, var(--studio-status-success, #065F46) 30%, transparent)',
-              }}
-            >
-              {t('accountsHostBadgeCurrent')}
-            </span>
-          </StudioTooltip>
-        )}
       </div>
 
-      {((state.preferredModels?.length ?? 0) > 0 || (!isAuthFailed && tier != null && tierStyle)) && (
+      {hasRightBadges && (
         <div className="flex shrink-0 items-center gap-1.5">
+          {isAnyActive && (
+            <StudioTooltip text={hostTooltip} position="below">
+              <span
+                className="inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) 85%, transparent)',
+                  color: 'var(--studio-status-on-success-container, #064E3B)',
+                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #065F46) 30%, transparent)',
+                }}
+              >
+                {t('accountsHostBadgeCurrent')}
+              </span>
+            </StudioTooltip>
+          )}
           {(state.preferredModels?.length ?? 0) > 0 && (
             <StudioTooltip
               text={t('accountsModelRestrictedBadgeTooltip', { models: state.preferredModels!.join(' · ') })}

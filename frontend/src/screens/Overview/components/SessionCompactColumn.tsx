@@ -246,9 +246,9 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
   const phaseBadgeClass = phaseBadge(card);
   return (
     <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-3.5 pt-2 pb-1.5">
-      {/* 第 1 行：账号/邮箱 + 子代理微标（左） | 阶段状态标签（右） */}
+      {/* 第 1 行：账号/邮箱（左） | 等级徽章 + 子代理微标 + 阶段状态标签（右） */}
       <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <div className="flex min-w-0 flex-1 items-center overflow-hidden">
           <span
             className="min-w-0 truncate text-[13.5px] font-semibold leading-5"
             style={{ color: 'var(--md-sys-color-on-surface)' }}
@@ -256,7 +256,9 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
           >
             {displayAccount}
           </span>
+        </div>
 
+        <div className="flex shrink-0 items-center gap-1.5">
           {card.isOfficial && rawAccountLabel && (
             <ResolvedAccountTierBadge email={rawAccountLabel} isDark={isDark} size="xs" />
           )}
@@ -273,21 +275,21 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
               {s.topologySubagentBadge}
             </span>
           )}
-        </div>
 
-        <span
-          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
-        >
-          {resolveLiveSessionActionLabel(
-            {
-              phase: card.phase,
-              actionKind: card.actionKind,
-              toolCallName: card.toolCallName,
-              actionLabel: card.actionLabel,
-            },
-            language === 'en-US',
-          )}
-        </span>
+          <span
+            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
+          >
+            {resolveLiveSessionActionLabel(
+              {
+                phase: card.phase,
+                actionKind: card.actionKind,
+                toolCallName: card.toolCallName,
+                actionLabel: card.actionLabel,
+              },
+              language === 'en-US',
+            )}
+          </span>
+        </div>
       </div>
 
       {/* 第 2 行：独占整行展示客户端来源 · 模型名称 */}

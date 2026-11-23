@@ -67,7 +67,6 @@ function ScreeningAccountRow({ acc, st, running, isPrivacyMode, toggleAccount }:
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-2">
-            <ResolvedAccountTierBadge account={acc} size="sm" />
             <span className="truncate text-[13px] font-medium text-[var(--studio-text-primary)]">
               {displayEmail}
             </span>
@@ -85,7 +84,8 @@ function ScreeningAccountRow({ acc, st, running, isPrivacyMode, toggleAccount }:
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center pl-3">
+      <div className="flex shrink-0 items-center gap-2 pl-3">
+        <ResolvedAccountTierBadge account={acc} size="sm" />
         <ScreeningStatus state={st} account={acc} />
       </div>
     </div>

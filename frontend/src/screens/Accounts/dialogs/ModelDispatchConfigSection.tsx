@@ -318,10 +318,16 @@ function renderPreferredAccounts(
               color: 'var(--studio-badge-active-fg)',
             }}
           >
-            {tier && (
-              <span className="font-bold opacity-85">[{t(tier.labelKey)}]</span>
-            )}
             <span className={isUnavailable ? 'line-through' : ''}>{label}</span>
+            {tier && (
+              <StudioTierBadge
+                tier={tier.tier}
+                label={t(tier.labelKey)}
+                style={tier.style}
+                size="xs"
+                title={tier.tooltipKey ? t(tier.tooltipKey) : undefined}
+              />
+            )}
             {reasonText && (
               <span className="opacity-80">· {reasonText}</span>
             )}
@@ -417,7 +423,7 @@ function renderEligibleAccounts(
                   : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
             }}
           >
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 flex-1 items-center gap-2">
               <span
                 className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border"
                 style={{
@@ -431,23 +437,20 @@ function renderEligibleAccounts(
                 {checked && <Check size={10} strokeWidth={3} />}
               </span>
 
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
-                  {tier && (
-                    <StudioTierBadge
-                      tier={tier.tier}
-                      label={t(tier.labelKey)}
-                      style={tier.style}
-                      size="xs"
-                      title={tier.tooltipKey ? t(tier.tooltipKey) : undefined}
-                    />
-                  )}
-                  <span className="truncate text-[11px] font-medium text-[var(--studio-text-primary)]">
-                    {accountDisplayLabel(acc, isPrivacyMode)}
-                  </span>
-                </span>
+              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--studio-text-primary)]">
+                {accountDisplayLabel(acc, isPrivacyMode)}
               </span>
             </span>
+
+            {tier && (
+              <StudioTierBadge
+                tier={tier.tier}
+                label={t(tier.labelKey)}
+                style={tier.style}
+                size="xs"
+                title={tier.tooltipKey ? t(tier.tooltipKey) : undefined}
+              />
+            )}
           </button>
         );
       })}
