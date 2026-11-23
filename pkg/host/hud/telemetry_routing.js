@@ -1,3 +1,31 @@
+  function resolveQuotaTone(quotaText) {
+    var m = String(quotaText || "").match(/(\d+(?:\.\d+)?)\s*%/);
+    if (!m) {
+      return "";
+    }
+    var pct = Number(m[1]);
+    if (!Number.isFinite(pct)) {
+      return "";
+    }
+    if (pct <= 5) {
+      return "danger";
+    }
+    if (pct <= 20) {
+      return "warn";
+    }
+    return "ok";
+  }
+
+  function applyQuotaTone(node, tone) {
+    if (!node || !node.classList) {
+      return;
+    }
+    node.classList.remove("is-ok", "is-warn", "is-danger");
+    if (tone) {
+      node.classList.add("is-" + tone);
+    }
+  }
+
   function renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge) {
     var routing = data ? pick(data, "routing") : null;
     var ctxModelFallback = ctxData ? String(pick(ctxData, "model_id", "modelId", "model") || "").trim() : "";
@@ -53,8 +81,10 @@
     setClassFlag(e.relayMark, "is-hidden", !(isRelayed && carrierText));
     setTextIfChanged(e.accountName, carrierText);
     setClassFlag(e.accountName, "is-hidden", !carrierText);
+    var quotaTone = resolveQuotaTone(quotaText);
     setTextIfChanged(e.quotaPill, quotaText);
     setClassFlag(e.quotaPill, "is-hidden", !quotaText);
+    applyQuotaTone(e.quotaPill, quotaTone);
     setClassFlag(e.accountPill, "is-hidden", !(carrierText || quotaText));
     if (isRelayed && hostEmail && accEmail && hostEmail !== accEmail) {
       e.accountPill.title = tHud("relayAccountTip", { host: hostEmail, acc: accEmail }) + (quotaText ? " · " + quotaText : "");
@@ -69,7 +99,7 @@
 
     renderRouteDetails(e, {
       stratLabel, reqModel, runModel, upModel, respModel, displayModel,
-      decisionReason, carrierText, quotaText, isRelayed, retryCount
+      decisionReason, carrierText, quotaText, quotaTone, isRelayed, retryCount
     });
   }
 
@@ -83,6 +113,9 @@
     setClassFlag(e.accountName, "is-hidden", true);
     setTextIfChanged(e.quotaPill, "");
     setClassFlag(e.quotaPill, "is-hidden", true);
+    applyQuotaTone(e.quotaPill, "");
+    applyQuotaTone(e.hopQuotaNode, "");
+    applyQuotaTone(e.foldRouteQuota, "");
     e.accountPill.title = "";
     setClassFlag(e.accountPill, "is-hidden", true);
     setClassFlag(e.modelArrow, "is-hidden", true);
@@ -107,7 +140,7 @@
 
   function renderRouteDetails(e, route) {
     var { stratLabel, reqModel, runModel, upModel, respModel, displayModel,
-      decisionReason, carrierText, quotaText, isRelayed, retryCount } = route;
+      decisionReason, carrierText, quotaText, quotaTone, isRelayed, retryCount } = route;
     var hopStrat = stratLabel;
     var showReq = Boolean(reqModel);
     var showRun = Boolean(runModel && runModel !== reqModel && runModel !== upModel);
@@ -140,6 +173,7 @@
     setClassFlag(e.hopAccNode, "is-hidden", !carrierText);
     setTextIfChanged(e.hopQuotaNode, quotaText);
     setClassFlag(e.hopQuotaNode, "is-hidden", !quotaText);
+    applyQuotaTone(e.hopQuotaNode, quotaTone);
     setClassFlag(e.pipeRow, "is-hidden", !(hopStrat || carrierText || quotaText));
 
     var inlineShortReason = Boolean(conciseReason && conciseReason.length <= 14 && compactModelText && !hasModelRemap);
@@ -169,6 +203,7 @@
     setClassFlag(e.foldRouteAcc, "is-hidden", !carrierText);
     setTextIfChanged(e.foldRouteQuota, quotaText);
     setClassFlag(e.foldRouteQuota, "is-hidden", !quotaText);
+    applyQuotaTone(e.foldRouteQuota, quotaTone);
     var hasFoldTop = Boolean(stratLabel || carrierText || quotaText);
     setClassFlag(e.foldRouteTop, "is-hidden", !hasFoldTop);
     setTextIfChanged(e.foldRouteModel, displayModel);

@@ -66,6 +66,23 @@
     return { box: box, val: val };
   }
 
+  function createContextRingSvg(r, svgClass) {
+    var circumference = 2 * Math.PI * r;
+    var ringSvg = svgEl("svg", { class: svgClass || "agy-studio-hud-ring-svg", viewBox: "0 0 16 16", "aria-hidden": "true" });
+    var track = svgEl("circle", { class: "agy-studio-hud-ring-track", cx: 8, cy: 8, r: r });
+    var fill = svgEl("circle", {
+      class: "agy-studio-hud-ring-fill",
+      cx: 8,
+      cy: 8,
+      r: r,
+      "stroke-dasharray": circumference.toFixed(2),
+      "stroke-dashoffset": circumference.toFixed(2)
+    });
+    ringSvg.appendChild(track);
+    ringSvg.appendChild(fill);
+    return { ringSvg: ringSvg, fill: fill, circumference: circumference };
+  }
+
   function createRow(labelText, dotColor) {
     var row = el("div", "agy-studio-hud-row");
     var left = el("span", "agy-studio-hud-row-left");
@@ -258,40 +275,57 @@
     }
   }
 
+  function togglePopoverState(ev, popEl, ownerEl, alignFn, canOpenFn) {
+    if (!ownerEl || (popEl && ev && ev.target && typeof popEl.contains === "function" && popEl.contains(ev.target))) {
+      return;
+    }
+    if (ev) {
+      if (typeof ev.preventDefault === "function") ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+    }
+    if (ownerEl.classList.contains("is-open")) {
+      ownerEl.classList.remove("is-open");
+      return;
+    }
+    if (canOpenFn && !canOpenFn()) {
+      return;
+    }
+    closeAllHudPopovers(ownerEl);
+    if (typeof alignFn === "function") {
+      alignFn();
+    }
+    ownerEl.classList.add("is-open");
+  }
+
+  function bindPopoverActivation(triggerEl, handler) {
+    if (!triggerEl) {
+      return;
+    }
+    triggerEl.addEventListener("click", handler);
+    triggerEl.addEventListener("keydown", function (ev) {
+      if (!ev || (ev.key !== "Enter" && ev.key !== " ") || (ev.target && ev.target !== triggerEl)) {
+        return;
+      }
+      handler(ev);
+    });
+  }
+
   function bindClickTogglePopover(triggerEl, popEl, ownerEl, alignFn, canOpenFn) {
     if (!triggerEl || !ownerEl) {
       return;
     }
-    var toggle = function (ev) {
-      if (popEl && ev && ev.target && typeof popEl.contains === "function" && popEl.contains(ev.target)) {
+    bindPopoverActivation(triggerEl, function (ev) {
+      togglePopoverState(ev, popEl, ownerEl, alignFn, canOpenFn);
+    });
+  }
+
+  function bindDeferredContextToggle(triggerEl) {
+    bindPopoverActivation(triggerEl, function (ev) {
+      var els = state.els;
+      if (!els || !els.ctxSeg || !els.ctxPop) {
         return;
       }
-      if (ev) {
-        if (typeof ev.preventDefault === "function") ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-      }
-      if (ownerEl.classList.contains("is-open")) {
-        ownerEl.classList.remove("is-open");
-        return;
-      }
-      if (canOpenFn && !canOpenFn()) {
-        return;
-      }
-      closeAllHudPopovers(ownerEl);
-      if (typeof alignFn === "function") {
-        alignFn();
-      }
-      ownerEl.classList.add("is-open");
-    };
-    triggerEl.addEventListener("click", toggle);
-    triggerEl.addEventListener("keydown", function (ev) {
-      if (!ev || (ev.key !== "Enter" && ev.key !== " ")) {
-        return;
-      }
-      if (ev.target && ev.target !== triggerEl) {
-        return;
-      }
-      toggle(ev);
+      togglePopoverState(ev, els.ctxPop, els.ctxSeg, alignContextPopover);
     });
   }
 
@@ -397,6 +431,59 @@
           popEl.style.left = "";
           popEl.style.right = "";
         }
+      }
+    } catch (_) {
+      // 忽略布局测量异常
+    }
+  }
+
+  function resolveComposerTopAnchor(triggerEl) {
+    var topEl = state.topEl;
+    if (topEl && !topEl.classList.contains("is-empty") && !topEl.classList.contains("is-collapsed") && typeof topEl.getBoundingClientRect === "function") {
+      var topRect = topEl.getBoundingClientRect();
+      if (topRect && topRect.height > 0) {
+        return topRect;
+      }
+    }
+    var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
+      (triggerEl && typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+    return cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
+  }
+
+  function alignContextPopover() {
+    var els = state.els;
+    if (!els || !els.ctxSeg || !els.ctxPop) {
+      return;
+    }
+    var ctxSeg = els.ctxSeg;
+    var ctxPop = els.ctxPop;
+    try {
+      var anchorRect = resolveComposerTopAnchor(ctxSeg);
+      var hud = state.hudEl;
+      var fixedFallback = Boolean(hud && (hud.classList.contains("is-minimal") || hud.classList.contains("is-hud-clipped")));
+      if (fixedFallback && anchorRect && anchorRect.height > 0) {
+        var vw = window.innerWidth || document.documentElement.clientWidth || 800;
+        var vh = window.innerHeight || document.documentElement.clientHeight || 700;
+        var width = Math.min(336, Math.max(240, Math.floor(anchorRect.width || (vw - 20))), vw - 16);
+        var left = Math.max(8, Math.min(Math.round(anchorRect.left + (anchorRect.width - width) / 2), vw - width - 8));
+        var bottom = Math.max(8, Math.round(vh - anchorRect.top + 7));
+        ctxPop.classList.add("is-fixed-anchor");
+        ctxPop.style.setProperty("--hud-ctx-fixed-left", left + "px");
+        ctxPop.style.setProperty("--hud-ctx-fixed-bottom", bottom + "px");
+        ctxPop.style.setProperty("--hud-ctx-fixed-w", width + "px");
+        return;
+      }
+      ctxPop.classList.remove("is-fixed-anchor");
+      adjustPopoverAlign(ctxSeg, ctxPop, 340);
+      var trigRect = typeof ctxSeg.getBoundingClientRect === "function" ? ctxSeg.getBoundingClientRect() : null;
+      if (anchorRect && anchorRect.height > 0 && trigRect && trigRect.height > 0 && trigRect.top > anchorRect.top) {
+        var desiredLift = Math.max(10, Math.round(trigRect.top - anchorRect.top + 7));
+        var popH = typeof ctxPop.offsetHeight === "number" && ctxPop.offsetHeight > 40 ? ctxPop.offsetHeight : 300;
+        var maxLift = Math.max(10, Math.floor(trigRect.top - popH - 8));
+        var lift = trigRect.top - popH - 8 >= 0 ? Math.min(desiredLift, maxLift) : desiredLift;
+        ctxPop.style.setProperty("--hud-ctx-lift", lift + "px");
+      } else {
+        ctxPop.style.removeProperty("--hud-ctx-lift");
       }
     } catch (_) {
       // 忽略布局测量异常

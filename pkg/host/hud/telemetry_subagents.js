@@ -97,6 +97,8 @@
         it.id || k,
         it.role || "",
         pick(it, "type_name", "typeName") || "",
+        pick(it, "role_bucket", "roleBucket") || "",
+        pick(it, "policy_match", "policyMatch") || "",
         it.status || "",
         pick(it, "action_label", "actionLabel") || "",
         pick(it, "action_target", "actionTarget") || "",
@@ -134,8 +136,11 @@
       saNameEl.title = roleName;
       nameWrap.appendChild(saNameEl);
       var kindName = String(pick(sub, "type_name", "typeName") || "").trim();
-      if (kindName && kindName !== roleName) {
-        nameWrap.appendChild(el("span", "agy-studio-hud-sa-kind", "· " + kindName));
+      var roleBucket = String(pick(sub, "role_bucket", "roleBucket") || "").trim();
+      var policyMatch = String(pick(sub, "policy_match", "policyMatch") || "").trim();
+      var tagLabel = kindName && kindName !== roleName ? kindName : (roleBucket && roleBucket !== roleName.toLowerCase() ? roleBucket : "");
+      if (tagLabel) {
+        nameWrap.appendChild(el("span", "agy-studio-hud-sa-kind", "· " + tagLabel));
       }
 
       var actionTxt = String(pick(sub, "action_label", "actionLabel") || tHud(subStatus === "streaming" ? "running" : "subagentStandbyDone"));
@@ -158,7 +163,11 @@
       var subModel = String(pick(sub, "display_model", "displayModel", "model_id", "modelId") || "").trim();
       var subTarget = compactSubagentTarget(pick(sub, "action_target", "actionTarget"));
       var leftSubParts = [];
-      if (subModel) leftSubParts.push(subModel);
+      if (subModel) {
+        leftSubParts.push(policyMatch ? (subModel + " (" + policyMatch + ")") : subModel);
+      } else if (policyMatch) {
+        leftSubParts.push(policyMatch);
+      }
       if (subTarget) leftSubParts.push(subTarget);
       var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
       var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);

@@ -286,6 +286,10 @@
       var cls = HUD_FIT_CLASSES[i];
       setClassFlag(hud, cls, activeClasses.indexOf(cls) !== -1);
     }
+    if (state.topEl) {
+      var footerCtxHidden = activeClasses.indexOf("is-minimal") !== -1 || activeClasses.indexOf("is-hud-clipped") !== -1;
+      setClassFlag(state.topEl, "is-footer-ctx-hidden", footerCtxHidden);
+    }
   }
 
   function buildHudFitTiers(hud) {
