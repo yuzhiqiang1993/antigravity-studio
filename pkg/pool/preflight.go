@@ -12,7 +12,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	if p.accountStore == nil {
 		return model.PreflightNoAccountReasonNoAccounts
 	}
-	allAccounts := p.accountStore.GetAccounts()
+	allAccounts := p.accountStore.AccountsSnapshotReadOnly()
 	if len(allAccounts) == 0 {
 		return model.PreflightNoAccountReasonNoAccounts
 	}
@@ -213,7 +213,7 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 		return 0
 	}
 
-	rawAccounts := accStore.GetAccounts()
+	rawAccounts := accStore.AccountsSnapshotReadOnly()
 	allAccounts := excludeFailedAccounts(rawAccounts, dCtx)
 	if len(allAccounts) == 0 {
 		return 0

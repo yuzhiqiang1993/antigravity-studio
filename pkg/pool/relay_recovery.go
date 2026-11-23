@@ -10,7 +10,7 @@ import (
 func (p *AccountPool) CheckAndRestoreHostRelay() {
 	var accounts []model.AccountInfo
 	if p.accountStore != nil {
-		accounts = p.accountStore.GetAccounts()
+		accounts = p.accountStore.AccountsSnapshotReadOnly()
 	}
 	if _, disabled := p.disabledHostAccount(accounts, model.AccountDecisionContext{}); disabled {
 		return

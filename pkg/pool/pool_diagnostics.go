@@ -66,7 +66,7 @@ func (p *AccountPool) GetCooldownScopesByAccount() map[string][]string {
 
 	var accounts []model.AccountInfo
 	if accStore != nil {
-		accounts = accStore.GetAccounts()
+		accounts = accStore.AccountsSnapshotReadOnly()
 	}
 	quotas := p.getQuotas()
 	cfg := p.getRelayConfigForAccounts(accounts)
