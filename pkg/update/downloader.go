@@ -2,20 +2,14 @@ package update
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -23,11 +17,14 @@ import (
 )
 
 const (
-	manifestSuffix  = ".manifest.json"
-	signatureSuffix = ".manifest.json.sig"
-	maxRedirects    = 5
-	maxSidecarBytes = 1 << 20
+	manifestSuffix          = ".manifest.json"
+	signatureSuffix         = ".manifest.json.sig"
+	maxRedirects            = 5
+	maxSidecarBytes         = 1 << 20
+	downloadReadIdleTimeout = 60 * time.Second
 )
+
+var errDownloadReadIdleTimeout = errors.New("下载更新包读取超时")
 
 var allowedDownloadHosts = map[string]struct{}{
 	"github.com":                            {},
@@ -53,11 +50,12 @@ const (
 
 // Downloader streams a signed GitHub release asset with bounded redirects.
 type Downloader struct {
-	client          *http.Client
-	downloadDir     string
-	allowTest       bool
-	signingKey      string
-	signaturePolicy SignaturePolicy
+	client            *http.Client
+	downloadDir       string
+	allowTest         bool
+	signingKey        string
+	signaturePolicy   SignaturePolicy
+	readIdleTimeout   time.Duration
 }
 
 // NewDownloader creates a strict downloader rooted at downloadsDir (empty -> ~/Downloads or temp).
@@ -86,6 +84,7 @@ func NewDownloaderWithTransport(downloadsDir string, policy SignaturePolicy, tra
 		downloadDir:     downloadsDir,
 		signingKey:      releaseSigningPublicKeyPEM,
 		signaturePolicy: policy,
+		readIdleTimeout: downloadReadIdleTimeout,
 	}
 }
 
@@ -115,7 +114,7 @@ func (d *Downloader) Download(
 	if err != nil {
 		return nil, err
 	}
-	if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() {
+	if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
 		if cached, cacheErr := d.validateFile(ctx, asset, version, target, false); cacheErr == nil && cached != nil {
 			if progress != nil {
 				progress(model.UpdateDownloadProgress{
@@ -124,9 +123,6 @@ func (d *Downloader) Download(
 				})
 			}
 			return cached, nil
-		}
-		if removeErr := os.Remove(target); removeErr != nil {
-			return nil, fmt.Errorf("清理旧更新包失败: %w", removeErr)
 		}
 	}
 
@@ -138,57 +134,21 @@ func (d *Downloader) Download(
 		return nil, fmt.Errorf("创建更新目录失败: %w", err)
 	}
 	partFile := filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+"."+fmt.Sprintf("%d.part", time.Now().UnixNano()))
-	file, err := os.OpenFile(partFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	downloaded, digest, expectedTotal, err := d.streamToPartFile(ctx, partFile, asset, manifest, progress)
 	if err != nil {
-		return nil, fmt.Errorf("创建更新临时文件失败: %w", err)
+		return nil, err
 	}
 	removePart := true
 	defer func() {
-		_ = file.Close()
 		if removePart {
 			_ = os.Remove(partFile)
 		}
 	}()
 
-	downloadStarted := time.Now()
-	resp, err := d.open(ctx, asset.DownloadURL)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	expectedTotal := asset.SizeBytes
-	if manifest != nil && manifest.Size > 0 {
-		expectedTotal = manifest.Size
-	}
-	if expectedTotal <= 0 && resp.ContentLength > 0 {
-		expectedTotal = resp.ContentLength
-	}
-
-	downloaded, err := copyDownload(ctx, file, resp.Body, expectedTotal, downloadStarted, progress)
-	if err != nil {
-		return nil, err
-	}
-	if err := file.Sync(); err != nil {
-		return nil, fmt.Errorf("刷新更新包失败: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return nil, fmt.Errorf("关闭更新包失败: %w", err)
-	}
-	if downloaded <= 0 {
-		return nil, errors.New("下载的更新包为空")
-	}
-	if asset.SizeBytes > 0 && downloaded != asset.SizeBytes {
-		return nil, fmt.Errorf("更新包大小不匹配: 下载 %d，期望 %d", downloaded, asset.SizeBytes)
-	}
 	if manifest != nil {
-		if err := verifyArtifact(partFile, *manifest, asset.Name, true); err != nil {
+		if err := verifyArtifactWithDigest(partFile, digest, *manifest, asset.Name, true); err != nil {
 			return nil, err
 		}
-	}
-	digest, err := fileSHA256(partFile)
-	if err != nil {
-		return nil, err
 	}
 	if err := os.Rename(partFile, target); err != nil {
 		return nil, fmt.Errorf("保存更新包失败: %w", err)
@@ -207,21 +167,110 @@ func (d *Downloader) Download(
 	return artifact, nil
 }
 
-func copyDownload(ctx context.Context, file io.Writer, body io.Reader, expectedTotal int64, downloadStarted time.Time, progress func(model.UpdateDownloadProgress)) (int64, error) {
+func (d *Downloader) streamToPartFile(
+	ctx context.Context,
+	partFile string,
+	asset model.ReleaseAsset,
+	manifest *model.UpdateManifest,
+	progress func(model.UpdateDownloadProgress),
+) (int64, string, int64, error) {
+	file, err := os.OpenFile(partFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return 0, "", 0, fmt.Errorf("创建更新临时文件失败: %w", err)
+	}
+	cleanup := true
+	defer func() {
+		_ = file.Close()
+		if cleanup {
+			_ = os.Remove(partFile)
+		}
+	}()
+
+	readCtx, readCancel := context.WithCancelCause(ctx)
+	defer readCancel(nil)
+
+	downloadStarted := time.Now()
+	resp, err := d.open(readCtx, asset.DownloadURL)
+	if err != nil {
+		return 0, "", 0, err
+	}
+	defer resp.Body.Close()
+
+	expectedTotal := asset.SizeBytes
+	if manifest != nil && manifest.Size > 0 {
+		expectedTotal = manifest.Size
+	}
+	if expectedTotal <= 0 && resp.ContentLength > 0 {
+		expectedTotal = resp.ContentLength
+	}
+
+	hasher := sha256.New()
+	reader := io.Reader(resp.Body)
+	if expectedTotal > 0 {
+		reader = io.LimitReader(resp.Body, expectedTotal+1)
+	}
+	idleTimeout := d.readIdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = downloadReadIdleTimeout
+	}
+
+	downloaded, err := copyDownload(readCtx, readCancel, idleTimeout, io.MultiWriter(file, hasher), reader, expectedTotal, downloadStarted, progress)
+	if err != nil {
+		return 0, "", 0, err
+	}
+	if err := file.Sync(); err != nil {
+		return 0, "", 0, fmt.Errorf("刷新更新包失败: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return 0, "", 0, fmt.Errorf("关闭更新包失败: %w", err)
+	}
+	if downloaded <= 0 {
+		return 0, "", 0, errors.New("下载的更新包为空")
+	}
+	if asset.SizeBytes > 0 && downloaded != asset.SizeBytes {
+		return 0, "", 0, fmt.Errorf("更新包大小不匹配: 下载 %d，期望 %d", downloaded, asset.SizeBytes)
+	}
+	cleanup = false
+	return downloaded, hex.EncodeToString(hasher.Sum(nil)), expectedTotal, nil
+}
+
+func copyDownload(
+	ctx context.Context,
+	cancelIdle context.CancelCauseFunc,
+	idleTimeout time.Duration,
+	dst io.Writer,
+	body io.Reader,
+	expectedTotal int64,
+	downloadStarted time.Time,
+	progress func(model.UpdateDownloadProgress),
+) (int64, error) {
 	buffer := make([]byte, 32*1024)
 	var downloaded int64
 	lastEmit := time.Now().Add(-time.Second)
 	var lastBytes int64
 	lastSpeedAt := downloadStarted
-	var ewmaSpeed float64 // EWMA 平滑速度（bytes/s）
-	const ewmaAlpha = 0.3 // 平滑因子：越小越平滑
+	var ewmaSpeed float64
+	const ewmaAlpha = 0.3
+
+	idleTimer := time.AfterFunc(idleTimeout, func() {
+		cancelIdle(errDownloadReadIdleTimeout)
+	})
+	defer idleTimer.Stop()
+
 	for {
 		if err := ctx.Err(); err != nil {
+			if cause := context.Cause(ctx); errors.Is(cause, errDownloadReadIdleTimeout) {
+				return 0, cause
+			}
 			return 0, err
 		}
+		idleTimer.Reset(idleTimeout)
 		n, readErr := body.Read(buffer)
 		if n > 0 {
-			if _, writeErr := file.Write(buffer[:n]); writeErr != nil {
+			if expectedTotal > 0 && downloaded+int64(n) > expectedTotal {
+				return 0, fmt.Errorf("更新包超出期望大小上限: %d", expectedTotal)
+			}
+			if _, writeErr := dst.Write(buffer[:n]); writeErr != nil {
 				return 0, fmt.Errorf("写入更新包失败: %w", writeErr)
 			}
 			downloaded += int64(n)
@@ -252,6 +301,9 @@ func copyDownload(ctx context.Context, file io.Writer, body io.Reader, expectedT
 			break
 		}
 		if readErr != nil {
+			if cause := context.Cause(ctx); errors.Is(cause, errDownloadReadIdleTimeout) {
+				return 0, cause
+			}
 			return 0, fmt.Errorf("读取更新包失败: %w", readErr)
 		}
 	}
@@ -272,14 +324,14 @@ func (d *Downloader) validateFile(
 	if err != nil {
 		return nil, err
 	}
-	if manifest != nil {
-		if err := verifyArtifact(target, *manifest, asset.Name, false); err != nil {
-			return nil, err
-		}
-	}
 	digest, err := fileSHA256(target)
 	if err != nil {
 		return nil, err
+	}
+	if manifest != nil {
+		if err := verifyArtifactWithDigest(target, digest, *manifest, asset.Name, false); err != nil {
+			return nil, err
+		}
 	}
 	return &model.DownloadedUpdateArtifact{
 		FilePath: target, DownloadSHA: digest, Manifest: manifest,
@@ -370,7 +422,6 @@ func (d *Downloader) open(ctx context.Context, target string) (*http.Response, e
 		req.Header.Set("User-Agent", "AntigravityStudio/UpdateClient")
 		resp, err := d.client.Do(req)
 		if err != nil {
-			// URL 校验或重定向域名拒绝属于不可重试错误
 			if isNonRetryableError(err) {
 				return nil, fmt.Errorf("下载更新失败: %w", err)
 			}
@@ -403,181 +454,4 @@ func isNonRetryableError(err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "不受信任") || strings.Contains(msg, "too many update redirects") ||
 		strings.Contains(msg, "更新包必须使用可信")
-}
-
-func (d *Downloader) resolveTarget(assetName string) (string, error) {
-	assetName = strings.TrimSpace(assetName)
-	if assetName == "" || filepath.Base(assetName) != assetName {
-		return "", fmt.Errorf("非法更新包名称: %q", assetName)
-	}
-	dir := strings.TrimSpace(d.downloadDir)
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err == nil {
-			candidate := filepath.Join(home, "Downloads")
-			if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
-				dir = candidate
-			}
-		}
-		if dir == "" {
-			dir = filepath.Join(os.TempDir(), "antigravity_updates")
-		}
-	}
-	return filepath.Join(dir, assetName), nil
-}
-
-func validateAssetURL(raw string) error {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return fmt.Errorf("非法更新地址: %w", err)
-	}
-	if !strings.EqualFold(parsed.Scheme, "https") || parsed.User != nil {
-		return errors.New("更新包必须使用可信 HTTPS 地址")
-	}
-	if parsed.Port() != "" && parsed.Port() != "443" {
-		return errors.New("更新包地址端口不受信任")
-	}
-	if _, ok := allowedDownloadHosts[strings.ToLower(parsed.Hostname())]; !ok {
-		return fmt.Errorf("不受信任的更新域名: %s", parsed.Hostname())
-	}
-	return nil
-}
-
-func siblingURL(raw, sibling string) string {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	parsed.Path = strings.TrimSuffix(parsed.Path, filepath.Base(parsed.Path)) + sibling
-	parsed.RawPath = ""
-	parsed.RawQuery = ""
-	parsed.Fragment = ""
-	return parsed.String()
-}
-
-func validateManifest(manifest model.UpdateManifest, asset model.ReleaseAsset, version string) error {
-	if manifest.AssetName != asset.Name {
-		return fmt.Errorf("更新清单资产名不匹配: %s", manifest.AssetName)
-	}
-	if normalizeVersion(manifest.Version) != normalizeVersion(version) {
-		return fmt.Errorf("更新清单版本不匹配: %s", manifest.Version)
-	}
-	if manifest.Size < 0 {
-		return errors.New("更新清单大小非法")
-	}
-	decoded, err := hex.DecodeString(manifest.SHA256)
-	if err != nil || len(decoded) != sha256.Size {
-		return errors.New("更新清单 SHA-256 非法")
-	}
-	return nil
-}
-
-func verifyManifestSignature(payload, signature []byte, publicKeyPEM string) error {
-	block, _ := pem.Decode([]byte(publicKeyPEM))
-	if block == nil {
-		return errors.New("缺少更新签名公钥")
-	}
-	publicKey, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return fmt.Errorf("解析更新签名公钥失败: %w", err)
-	}
-	edKey, ok := publicKey.(ed25519.PublicKey)
-	if !ok {
-		return errors.New("更新签名公钥类型错误")
-	}
-	if !ed25519.Verify(edKey, payload, signature) {
-		return errors.New("更新清单签名无效")
-	}
-	return nil
-}
-
-func verifyArtifact(path string, manifest model.UpdateManifest, expectedName string, isPart bool) error {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("更新包不存在")
-	}
-	if !isPart && filepath.Base(path) != expectedName {
-		return errors.New("更新包名称不匹配")
-	}
-	if info.Size() != manifest.Size {
-		return fmt.Errorf("更新包大小不匹配: %d != %d", info.Size(), manifest.Size)
-	}
-	digest, err := fileSHA256(path)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(digest, manifest.SHA256) {
-		return errors.New("更新包 SHA-256 不匹配")
-	}
-	return nil
-}
-
-func fileSHA256(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.CopyBuffer(hash, file, make([]byte, 128*1024)); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func decodeSignature(raw []byte) []byte {
-	text := strings.TrimSpace(string(raw))
-	if decoded, err := base64.StdEncoding.DecodeString(text); err == nil {
-		return decoded
-	}
-	if decoded, err := base64.URLEncoding.DecodeString(text); err == nil {
-		return decoded
-	}
-	return raw
-}
-
-func normalizeVersion(version string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
-}
-
-var linuxUpdateNamePattern = regexp.MustCompile(`^(?:antigravity-studio-` + releaseVersionExpression + `-linux-(?:amd64|arm64)\.tar\.gz|antigravity-studio_[0-9]+\.[0-9]+\.[0-9]+(?:~[0-9A-Za-z.-]+){0,2}_(?:amd64|arm64)\.deb)$`)
-var updatePartNamePattern = regexp.MustCompile(`^\.(.+)\.[0-9]+\.part$`)
-
-// CleanOldUpdateFiles 仅清理已知命名的旧更新包及其临时文件，保留当前资产及其临时文件。
-func (d *Downloader) CleanOldUpdateFiles(currentAssetName string) {
-	dir := strings.TrimSpace(d.downloadDir)
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return
-		}
-		candidate := filepath.Join(home, "Downloads")
-		if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
-			dir = candidate
-		}
-		if dir == "" {
-			dir = filepath.Join(os.TempDir(), "antigravity_updates")
-		}
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		assetName := name
-		if match := updatePartNamePattern.FindStringSubmatch(name); match != nil {
-			assetName = match[1]
-		}
-		if assetName == currentAssetName {
-			continue
-		}
-		_, mygoAsset := mygoInstallerVersion(assetName)
-		if installerNamePattern.MatchString(assetName) || mygoAsset || publishedInstallerNamePattern.MatchString(assetName) || linuxUpdateNamePattern.MatchString(assetName) {
-			_ = os.Remove(filepath.Join(dir, name))
-		}
-	}
 }

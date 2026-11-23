@@ -25,6 +25,7 @@ type updateManager struct {
 	release           *model.ReleaseInfo
 	asset             *model.ReleaseAsset
 	cancel            context.CancelFunc
+	downloadSeq       uint64
 	artifact          *model.DownloadedUpdateArtifact
 	downloadState     model.UpdateDownloadState
 	pendingOpenDialog bool
@@ -74,14 +75,29 @@ func (m *updateManager) CheckForUpdate(
 		}
 	}
 
+	var prevCancel context.CancelFunc
 	m.mu.Lock()
+	prevVersion := ""
+	if m.release != nil {
+		prevVersion = m.release.CleanVersion()
+	}
+	nextVersion := ""
+	if release != nil {
+		nextVersion = release.CleanVersion()
+	}
 	m.release = release
 	m.asset = update.ResolvePlatformAsset(release, runtime.GOOS, runtime.GOARCH)
-	if !result.HasUpdate {
+	if !result.HasUpdate || (prevVersion != "" && prevVersion != nextVersion) {
+		prevCancel = m.cancel
+		m.cancel = nil
+		m.downloadSeq++
 		m.artifact = nil
 		m.downloadState = model.UpdateDownloadState{Status: "idle"}
 	}
 	m.mu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
 
 	if result.HasUpdate && eventBus != nil {
 		eventBus.EmitUpdateAvailable(*result)
@@ -166,6 +182,8 @@ func (m *updateManager) StartDownload(
 		return errors.New("更新版本已变化，请重新检查更新")
 	}
 	ctx, cancel := context.WithCancel(parentCtx)
+	m.downloadSeq++
+	seq := m.downloadSeq
 	m.cancel = cancel
 	m.downloadState = model.UpdateDownloadState{Status: "downloading"}
 	m.wg.Add(1)
@@ -185,48 +203,88 @@ func (m *updateManager) StartDownload(
 				TotalBytes: progress.TotalBytes, ProgressRatio: progress.ProgressRatio,
 				SpeedBytesPerSec: progress.SpeedBytesPerSec,
 			}
-			m.setDownloadState(state, eventBus)
+			m.setDownloadStateIfSeq(seq, state, eventBus)
 		})
 		if err != nil {
 			state := model.UpdateDownloadState{Status: "failed", Error: err.Error()}
 			if errors.Is(err, context.Canceled) {
 				state = model.UpdateDownloadState{Status: "idle"}
 			}
-			m.setDownloadState(state, eventBus)
-		} else {
-			size := artifactSize(artifact.FilePath)
-			state := model.UpdateDownloadState{
-				Status: "completed", BytesDownloaded: size,
-				TotalBytes: size, ProgressRatio: 1,
-				FilePath: artifact.FilePath, FromCache: fromCache,
-			}
-			m.mu.Lock()
-			m.artifact = artifact
-			m.downloadState = state
-			m.mu.Unlock()
-			if asset != nil {
-				downloader.CleanOldUpdateFiles(asset.Name)
-			}
-			if eventBus != nil {
-				eventBus.EmitUpdateDownloadProgress(state)
-			}
+			m.finishDownloadFailed(seq, state, eventBus)
+			return
 		}
-		m.mu.Lock()
-		m.cancel = nil
-		m.mu.Unlock()
+
+		size := artifactSize(artifact.FilePath)
+		state := model.UpdateDownloadState{
+			Status: "completed", BytesDownloaded: size,
+			TotalBytes: size, ProgressRatio: 1,
+			FilePath: artifact.FilePath, FromCache: fromCache,
+		}
+		if !m.finishDownloadCompleted(seq, artifact, state) {
+			return
+		}
+		if asset != nil {
+			downloader.CleanOldUpdateFiles(asset.Name)
+		}
+		if eventBus != nil {
+			eventBus.EmitUpdateDownloadProgress(state)
+		}
 	}()
 	return nil
+}
+
+func (m *updateManager) setDownloadStateIfSeq(seq uint64, state model.UpdateDownloadState, eventBus *EventBus) {
+	m.mu.Lock()
+	if m.downloadSeq != seq {
+		m.mu.Unlock()
+		return
+	}
+	m.downloadState = state
+	m.mu.Unlock()
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(state)
+	}
+}
+
+func (m *updateManager) finishDownloadFailed(seq uint64, state model.UpdateDownloadState, eventBus *EventBus) {
+	m.mu.Lock()
+	if m.downloadSeq != seq {
+		m.mu.Unlock()
+		return
+	}
+	m.cancel = nil
+	m.downloadState = state
+	m.mu.Unlock()
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(state)
+	}
+}
+
+func (m *updateManager) finishDownloadCompleted(seq uint64, artifact *model.DownloadedUpdateArtifact, state model.UpdateDownloadState) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.downloadSeq != seq {
+		return false
+	}
+	m.cancel = nil
+	m.artifact = artifact
+	m.downloadState = state
+	return true
 }
 
 func (m *updateManager) CancelDownload(eventBus *EventBus) {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
+	m.downloadSeq++
+	m.downloadState = model.UpdateDownloadState{Status: "idle"}
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	m.setDownloadState(model.UpdateDownloadState{Status: "idle"}, eventBus)
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(model.UpdateDownloadState{Status: "idle"})
+	}
 }
 
 func (m *updateManager) Install() error {
@@ -273,6 +331,7 @@ func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
+	m.downloadSeq++
 	m.release = nil
 	m.asset = nil
 	m.artifact = nil
@@ -295,15 +354,6 @@ func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
 func (m *updateManager) Close(eventBus *EventBus) {
 	m.CancelDownload(eventBus)
 	m.wg.Wait()
-}
-
-func (m *updateManager) setDownloadState(state model.UpdateDownloadState, eventBus *EventBus) {
-	m.mu.Lock()
-	m.downloadState = state
-	m.mu.Unlock()
-	if eventBus != nil {
-		eventBus.EmitUpdateDownloadProgress(state)
-	}
 }
 
 func artifactSize(path string) int64 {
