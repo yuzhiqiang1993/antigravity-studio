@@ -90,7 +90,9 @@ function summaryEqual(a: SystemSummary | null, b: SystemSummary | null): boolean
     a.relay_pool_disabled_reason === b.relay_pool_disabled_reason &&
     a.active_reqs === b.active_reqs &&
     a.avg_latency === b.avg_latency &&
-    a.strategy === b.strategy
+    a.strategy === b.strategy &&
+    a.model_dispatch_enabled === b.model_dispatch_enabled &&
+    a.has_model_dispatch_rules === b.has_model_dispatch_rules
   );
 }
 

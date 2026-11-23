@@ -47,8 +47,12 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
   useEffect(() => {
     if (!hasUninstalledHosts) return;
     const timer = setInterval(() => {
-      useOverviewStore.getState().fetchHosts(true).catch(() => {});
-    }, 8000);
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      // 复用后端 HostWatcher 缓存，避免每轮强制清空 CLI 版本缓存并重跑外部子进程
+      useOverviewStore.getState().fetchHosts(false).catch(() => {});
+    }, 15000);
     return () => clearInterval(timer);
   }, [hasUninstalledHosts]);
 
