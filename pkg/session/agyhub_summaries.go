@@ -289,7 +289,7 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 		if f := findProtoField(sumFields, 2, 0); f != nil {
 			item.StepCount = int(f.varint)
 		}
-		item.IsSubagent = findProtoField(sumFields, agyHubSubagentField, 0) != nil
+		item.IsSubagent = findProtoField(sumFields, agyHubSubagentField, 0) != nil || hasSummaryAgentName(sumFields, readFields)
 
 		item.WorkspacePaths = decodeSummaryWorkspaces(sumFields, readFields)
 		if len(item.WorkspacePaths) > 0 {
@@ -327,6 +327,25 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 		return result, fmt.Errorf("invalid App summary protobuf")
 	}
 	return result, nil
+}
+
+// hasSummaryAgentName 检查 Summary Protobuf 的 .17.4.1（对应 SQLite agent_name 列）。
+// run_workflow 派发的子代理不写 Field 23（nesting_depth=0），但会写入非空 agent_name（如 research / self）。
+func hasSummaryAgentName(sumFields []protoField, readFields func([]byte) []protoField) bool {
+	f17 := findProtoField(sumFields, 17, 2)
+	if f17 == nil || len(f17.bytes) == 0 {
+		return false
+	}
+	f4 := findProtoField(readFields(f17.bytes), 4, 2)
+	if f4 == nil || len(f4.bytes) == 0 {
+		return false
+	}
+	f1 := findProtoField(readFields(f4.bytes), 1, 2)
+	if f1 == nil || len(f1.bytes) == 0 {
+		return false
+	}
+	name := strings.TrimSpace(SanitizeUTF8(string(f1.bytes)))
+	return name != "" && !strings.EqualFold(name, "coordinator")
 }
 
 func decodeSummaryWorkspaces(sumFields []protoField, readFields func([]byte) []protoField) []string {

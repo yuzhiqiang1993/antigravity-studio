@@ -152,6 +152,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 			strings.Contains(lower, "you are a specialized") ||
 			strings.Contains(lower, "you are an agent") ||
 			strings.Contains(lower, "pipeline coordinator") ||
+			(strings.Contains(lower, "when you are done, call the finish tool with your result.") && strings.Contains(lower, "</user_request>")) ||
 			(strings.Contains(lower, "**task**:") && strings.Contains(lower, "**additional context**:")) {
 			return true
 		}

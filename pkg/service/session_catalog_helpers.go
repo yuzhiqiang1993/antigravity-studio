@@ -245,7 +245,13 @@ func (s *StudioService) sessionCandidateSubagentsWithStatus(candidates []session
 			if !entry.IsDir() {
 				continue
 			}
-			subagentDir := filepath.Join(brainDir, entry.Name(), ".system_generated", "subagents")
+			sysDir := filepath.Join(brainDir, entry.Name(), ".system_generated")
+			for _, member := range parseHUDSubagentSwarmMembers(filepath.Join(sysDir, "swarm", "members.json")) {
+				if cid := strings.TrimSpace(member.cid); cid != "" {
+					children[cid] = true
+				}
+			}
+			subagentDir := filepath.Join(sysDir, "subagents")
 			files, err := os.ReadDir(subagentDir)
 			if err != nil {
 				if !errors.Is(err, os.ErrNotExist) {

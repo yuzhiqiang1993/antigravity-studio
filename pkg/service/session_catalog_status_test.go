@@ -98,3 +98,51 @@ func TestSessionCatalogStatusWithEmptyResults(t *testing.T) {
 		t.Fatalf("filtered result JSON = %s, %v", encoded, err)
 	}
 }
+
+func TestSessionCatalogFiltersWorkflowAndSwarmSubagentsWithoutDroppingMainSessions(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	root := filepath.Join(home, "app")
+	mainID := "main-coord-session"
+	workflowChildID := "workflow-child-session"
+	swarmWorkerID := "swarm-worker-session"
+
+	// 1. 主会话（同时也是 swarm coordinator，且在后续轮次引用过 workflow 提示词，绝不能被误判过滤）
+	writeSessionFixture(t, filepath.Join(root, "conversations", mainID+".pb"), "physical")
+	writeSessionFixture(
+		t,
+		filepath.Join(root, "brain", mainID, ".system_generated", "logs", "transcript.jsonl"),
+		"{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>\\n排查会话重复问题\\n</USER_REQUEST>\"}\n"+
+			"{\"step_index\":1,\"type\":\"GENERIC\",\"content\":\"read line: When you are done, call the finish tool with your result.\\n</USER_REQUEST>\"}\n",
+	)
+	writeSessionFixture(
+		t,
+		filepath.Join(root, "brain", mainID, ".system_generated", "swarm", "members.json"),
+		`{"members":{"coordinator":{"conversation_id":"`+mainID+`","role":"coordinator"},"auditor":{"conversation_id":"`+swarmWorkerID+`","role":"worker"}}}`,
+	)
+
+	// 2. run_workflow 派生的子代理会话（首行 step 0 末尾带官方 finish 指令）
+	writeSessionFixture(t, filepath.Join(root, "conversations", workflowChildID+".pb"), "physical")
+	writeSessionFixture(
+		t,
+		filepath.Join(root, "brain", workflowChildID, ".system_generated", "logs", "transcript.jsonl"),
+		"{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>\\n只读审查仓库子范围\\n\\nWhen you are done, call the finish tool with your result.\\n</USER_REQUEST>\"}\n",
+	)
+
+	// 3. swarm worker 子会话（尚未落入摘要索引，仅存在于父会话 swarm/members.json）
+	writeSessionFixture(t, filepath.Join(root, "conversations", swarmWorkerID+".pb"), "physical")
+
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+	}
+	items, err := svc.GetSessions(model.SessionFilter{})
+	if err != nil {
+		t.Fatalf("GetSessions failed: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != mainID {
+		t.Fatalf("expected only main session %q, got %+v", mainID, items)
+	}
+}

@@ -15,6 +15,10 @@ func transcriptHasSubagentMarker(transcript io.Reader) bool {
 		if err != nil && err != io.EOF {
 			return false
 		}
+		if i == 0 && (strings.Contains(line, `When you are done, call the finish tool with your result.\n</USER_REQUEST>`) ||
+			strings.Contains(line, "When you are done, call the finish tool with your result.\n</USER_REQUEST>")) {
+			return true
+		}
 		if strings.Contains(line, "reply to your parent") ||
 			strings.Contains(line, "You are a specialized") ||
 			strings.Contains(line, "You are an agent") ||
