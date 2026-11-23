@@ -33,6 +33,7 @@ var (
 	checkpointFiveSegmentRegex = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']checkpoint/([0-9a-fA-F\-]{36})/\d+/[0-9a-fA-F\-]{36}/(\d+)`)
 	requestIdStepRegex         = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["'](?:agent|checkpoint)(?:/|\\/)[^"']*(?:/|\\/)(\d+)["']`)
 	subagentTaskRegex          = regexp.MustCompile(`(?m)^\*\*Task\*\*:\s*([^\r\n]+)`)
+	jsonBlockUnescapeReplacer  = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\\`, `\`)
 )
 
 // DetectRequestPurpose 从完整请求报文中深度解析请求用途、目标工具与上下文特征。
@@ -45,8 +46,7 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 		return info
 	}
 
-	snippetLen := min(len(bodyBytes), maxCompressionScanChars)
-	snippet := string(bodyBytes[:snippetLen])
+	snippet := bodyBytes[:min(len(bodyBytes), maxCompressionScanChars)]
 
 	// 1. 优先判定显式 agent_monitoring（安全与护栏审查）
 	if hasExplicitAgentMonitoringMarker(bodyBytes, snippet) {
@@ -60,7 +60,7 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	}
 
 	// 3. 主会话正常请求（requestId 包含 agent/）：不受历史消息正文关键词干扰
-	if agentRequestRegex.MatchString(snippet) || hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent/") {
+	if agentRequestRegex.Match(snippet) || hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent/") {
 		if hasCompressedContextSummary(bodyBytes) {
 			info.CompressionState = CompressionStateCompressed
 			info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
@@ -161,7 +161,7 @@ func populateCompressionTaskInfo(bodyBytes []byte, fiveSegMatch [][]byte) Reques
 			}
 		}
 	}
-	extractStepInfoFromRequest(bodyBytes, "", &info)
+	extractStepInfoFromRequest(bodyBytes, nil, &info)
 	return info
 }
 
@@ -189,16 +189,16 @@ func hasJSONStringFieldPrefix(bodyBytes []byte, fieldLower, prefixLower string) 
 		containsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+prefixLower)
 }
 
-func hasExplicitAgentMonitoringMarker(bodyBytes []byte, snippet string) bool {
-	if agentMonitoringPattern.MatchString(snippet) {
+func hasExplicitAgentMonitoringMarker(bodyBytes, snippet []byte) bool {
+	if agentMonitoringPattern.Match(snippet) {
 		return true
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "agent_monitoring") ||
 		hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent_monitoring/")
 }
 
-func matchFiveSegmentCheckpoint(bodyBytes []byte, snippet string) [][]byte {
-	if m := checkpointFiveSegmentRegex.FindSubmatch([]byte(snippet)); len(m) >= 3 {
+func matchFiveSegmentCheckpoint(bodyBytes, snippet []byte) [][]byte {
+	if m := checkpointFiveSegmentRegex.FindSubmatch(snippet); len(m) >= 3 {
 		return m
 	}
 	if containsFoldASCII(bodyBytes, "checkpoint/") {
@@ -207,8 +207,8 @@ func matchFiveSegmentCheckpoint(bodyBytes []byte, snippet string) [][]byte {
 	return nil
 }
 
-func hasCheckpointMarker(bodyBytes []byte, snippet string) bool {
-	if checkpointRequestRegex.MatchString(snippet) {
+func hasCheckpointMarker(bodyBytes, snippet []byte) bool {
+	if checkpointRequestRegex.Match(snippet) {
 		return true
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "checkpoint") ||
@@ -297,8 +297,8 @@ func matchesSystemInstructionKeyword(bodyBytes []byte, sysInstruction string, ha
 	return false
 }
 
-func isTerminalClassifierRequestFull(bodyBytes []byte, snippet, sysInstruction string, hasJSONSys bool) bool {
-	hasChat := chatPrefixRegex.MatchString(snippet) ||
+func isTerminalClassifierRequestFull(bodyBytes, snippet []byte, sysInstruction string, hasJSONSys bool) bool {
+	hasChat := chatPrefixRegex.Match(snippet) ||
 		hasJSONStringFieldPrefix(bodyBytes, "requestid", "chat/")
 	if !hasChat {
 		return false
@@ -306,13 +306,13 @@ func isTerminalClassifierRequestFull(bodyBytes []byte, snippet, sysInstruction s
 	return matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "actively waiting for the user to type something into stdin")
 }
 
-func isWebSearchRequestFull(bodyBytes []byte, snippet, sysInstruction string, hasJSONSys bool) bool {
+func isWebSearchRequestFull(bodyBytes, snippet []byte, sysInstruction string, hasJSONSys bool) bool {
 	if hasJSONStringFieldExact(bodyBytes, "requesttype", "web_search") {
 		return true
 	}
-	hasSearchOrigin := searchPrefixRegex.MatchString(snippet) ||
+	hasSearchOrigin := searchPrefixRegex.Match(snippet) ||
 		hasCheckpointMarker(bodyBytes, snippet) ||
-		chatPrefixRegex.MatchString(snippet)
+		chatPrefixRegex.Match(snippet)
 	if !hasSearchOrigin {
 		return false
 	}
@@ -339,7 +339,7 @@ func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {
 		if json.Unmarshal([]byte(`"`+blockStr+`"`), &decoded) == nil {
 			block = []byte(decoded)
 		} else {
-			block = []byte(strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\\`, `\`).Replace(blockStr))
+			block = []byte(jsonBlockUnescapeReplacer.Replace(blockStr))
 		}
 	}
 
@@ -448,9 +448,9 @@ func extractDecodedPromptText(bodyBytes []byte) []byte {
 	return []byte(sb.String())
 }
 
-func matchRequestIDStep(bodyBytes []byte, snippet string) []byte {
-	if snippet != "" {
-		if m := requestIdStepRegex.FindSubmatch([]byte(snippet)); len(m) >= 2 {
+func matchRequestIDStep(bodyBytes, snippet []byte) []byte {
+	if len(snippet) > 0 {
+		if m := requestIdStepRegex.FindSubmatch(snippet); len(m) >= 2 {
 			return m[1]
 		}
 	}
@@ -474,7 +474,7 @@ func matchRequestIDStep(bodyBytes []byte, snippet string) []byte {
 	return nil
 }
 
-func extractStepInfoFromRequest(bodyBytes []byte, snippet string, info *RequestPurposeInfo) {
+func extractStepInfoFromRequest(bodyBytes, snippet []byte, info *RequestPurposeInfo) {
 	if info == nil || info.StepNumber != nil {
 		return
 	}

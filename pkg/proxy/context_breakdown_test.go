@@ -331,3 +331,29 @@ func planACatalogProbe(t *testing.T) *catalog.Probe {
 	}
 	return probe
 }
+
+func TestZeroCopyJSONScanAndThoughtSignaturePreservesUntouchedTurns(t *testing.T) {
+	// 覆盖转义引号、反斜杠、Unicode 键名转义 (\u0072equest) 以及不应被重格式化的 user 原始切片
+	const rawUserTurn = `{"role":"user","extra_float":1e20,"parts":[{"text":"quote \" and slash \\ and literal functionCall word"}]}`
+	body := []byte(`{"project":"p1","\u0072equest":{"systemInstruction":"sys <skills>sk</skills>","tools":[{"functionDeclarations":[{"name":"mcp_demo"},{"name":"read_file"}]}],"contents":[` +
+		rawUserTurn + `,` +
+		`{"role":"model","parts":[{"thought":true,"text":"thinking","thoughtSignature":"foreign-sig"},{"functionCall":{"name":"read_file","args":{"path":"a.go"}},"thoughtSignature":"foreign-sig"}]}` +
+		`]}}`)
+
+	weights := AnalyzeRequestContextWeights(body)
+	if weights.SkillsLen == 0 || weights.McpLen == 0 || weights.ToolsLen == 0 || weights.MessagesLen == 0 {
+		t.Fatalf("unexpected zero-copy context weights: %+v", weights)
+	}
+
+	var cache geminiThoughtSignatureCache
+	rewritten, count := cache.SanitizeOnError("sess-zc", "scope-zc", body)
+	if count != 1 {
+		t.Fatalf("expected 1 sanitized model turn, got %d", count)
+	}
+	if !strings.Contains(string(rewritten), rawUserTurn) {
+		t.Fatalf("untouched user turn was mutated during partial replacement:\n%s", string(rewritten))
+	}
+	if strings.Contains(string(rewritten), "foreign-sig") || !strings.Contains(string(rewritten), geminiSkipThoughtSignatureValidatorBase64) {
+		t.Fatalf("model turn signature was not replaced with skip sentinel:\n%s", string(rewritten))
+	}
+}

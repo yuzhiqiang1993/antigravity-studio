@@ -426,10 +426,26 @@ type modelSelectorEnvelope struct {
 	Request *modelSelectorFields `json:"request"`
 }
 
+func parseModelSelectorEnvelope(body []byte) (modelSelectorEnvelope, bool) {
+	var env modelSelectorEnvelope
+	if len(body) == 0 {
+		return env, false
+	}
+	if json.Unmarshal(body, &env) != nil {
+		return modelSelectorEnvelope{}, false
+	}
+	return env, true
+}
+
 // outgoingModelID 检查真正发出的请求，不将默认模型或配置别名当作 wire selector。
 // 多个已知 selector 不一致时保留未知，避免在 URL 与 body 之间擅自选择。
 // 使用轻量结构体解析顶层与 request 标量字段，避免将几十 MB 的 contents 反序列化为 map[string]any。
 func outgoingModelID(body []byte, path string) string {
+	env, ok := parseModelSelectorEnvelope(body)
+	return outgoingModelIDFromEnvelope(env, ok, path)
+}
+
+func outgoingModelIDFromEnvelope(env modelSelectorEnvelope, hasEnv bool, path string) string {
 	selected := ""
 	conflict := false
 	add := func(value string) {
@@ -442,15 +458,12 @@ func outgoingModelID(body []byte, path string) string {
 		}
 		selected = value
 	}
-	if len(body) > 0 {
-		var env modelSelectorEnvelope
-		if json.Unmarshal(body, &env) == nil {
-			for _, candidate := range env.candidates() {
-				add(candidate)
-			}
-			for _, candidate := range env.Request.candidates() {
-				add(candidate)
-			}
+	if hasEnv {
+		for _, candidate := range env.candidates() {
+			add(candidate)
+		}
+		for _, candidate := range env.Request.candidates() {
+			add(candidate)
 		}
 	}
 	if seg := extractPathModelSegment(path); seg != "" && !strings.Contains(seg, "/") {
@@ -492,10 +505,11 @@ func sniffModelFromHeaders(header http.Header) string {
 }
 
 func extractExplicitModelID(bodyBytes []byte, path string) string {
-	var m modelSelectorEnvelope
-	if len(bodyBytes) > 0 {
-		_ = json.Unmarshal(bodyBytes, &m)
-	}
+	env, _ := parseModelSelectorEnvelope(bodyBytes)
+	return extractExplicitModelIDFromEnvelope(env, path)
+}
+
+func extractExplicitModelIDFromEnvelope(m modelSelectorEnvelope, path string) string {
 	for _, candidate := range m.candidates() {
 		if trimmed := strings.TrimPrefix(strings.TrimSpace(candidate), "models/"); trimmed != "" {
 			return trimmed
@@ -522,7 +536,7 @@ func (s *Server) classifyRelayCategory(hostEmail string) string {
 	if s.accountStore == nil || strings.TrimSpace(hostEmail) == "" {
 		return ""
 	}
-	for _, acc := range s.accountStore.GetAccounts() {
+	for _, acc := range s.accountStore.AccountsSnapshotReadOnly() {
 		if !strings.EqualFold(acc.Profile.Email, hostEmail) {
 			continue
 		}

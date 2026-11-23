@@ -293,49 +293,59 @@ func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
 				return sid
 			}
 		}
-		if sid := strings.TrimSpace(r.URL.Query().Get("session_id")); sid != "" {
-			return sid
-		}
-		if sid := strings.TrimSpace(r.URL.Query().Get("sessionId")); sid != "" {
-			return sid
-		}
-		if sid := strings.TrimSpace(r.URL.Query().Get("conversation_id")); sid != "" {
-			return sid
+		if r.URL != nil && r.URL.RawQuery != "" {
+			q := r.URL.Query()
+			for _, key := range []string{"session_id", "sessionId", "conversation_id"} {
+				if sid := strings.TrimSpace(q.Get(key)); sid != "" {
+					return sid
+				}
+			}
 		}
 	}
 
 	if len(bodyBytes) > 0 {
 		const headLimit = 65536
 		const tailLimit = 8192
-		var snippet string
+		var regions [2][]byte
+		regionCount := 1
 		if len(bodyBytes) <= headLimit+tailLimit {
-			snippet = string(bodyBytes)
+			regions[0] = bodyBytes
 		} else {
-			snippet = string(bodyBytes[:headLimit]) + "\n" + string(bodyBytes[len(bodyBytes)-tailLimit:])
+			regions[0] = bodyBytes[:headLimit]
+			regions[1] = bodyBytes[len(bodyBytes)-tailLimit:]
+			regionCount = 2
 		}
 
 		// 1. 最优先：从 agent/chat/5段checkpoint 的 requestId 中提取 36 位会话 UUID
-		if m := requestIdSessionRegex.FindStringSubmatch(snippet); len(m) >= 3 {
-			sid := strings.TrimSpace(m[1])
-			if sid == "" {
-				sid = strings.TrimSpace(m[2])
-			}
-			if sid != "" {
-				return sid
+		for i := range regionCount {
+			if m := requestIdSessionRegex.FindSubmatch(regions[i]); len(m) >= 3 {
+				sid := strings.TrimSpace(string(m[1]))
+				if sid == "" {
+					sid = strings.TrimSpace(string(m[2]))
+				}
+				if sid != "" {
+					return sid
+				}
 			}
 		}
 		// 2. 字段名直取（忽略官方空串 FNV-1a 64 位占位哈希 -3750763034362895579，避免掩盖真实 Conversation ID）
-		for _, m := range sessionIdJsonRegex.FindAllStringSubmatch(snippet, 4) {
-			if len(m) >= 2 {
-				cand := strings.TrimSpace(m[1])
-				if cand != "" && !isPlaceholderSessionID(cand) {
-					return cand
+		for i := range regionCount {
+			for _, m := range sessionIdJsonRegex.FindAllSubmatch(regions[i], 4) {
+				if len(m) >= 2 {
+					cand := strings.TrimSpace(string(m[1]))
+					if cand != "" && !isPlaceholderSessionID(cand) {
+						return cand
+					}
 				}
 			}
 		}
 		// 3. Prompt 内嵌标记
-		if m := conversationPromptRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
-			return strings.TrimSpace(m[1])
+		for i := range regionCount {
+			if m := conversationPromptRegex.FindSubmatch(regions[i]); len(m) >= 2 {
+				if sid := strings.TrimSpace(string(m[1])); sid != "" {
+					return sid
+				}
+			}
 		}
 	}
 
