@@ -32,6 +32,15 @@ function requireSessionWorkspaceSyncStatus(value: unknown, method: string): Sess
   return status;
 }
 
+const titleGenerationInFlight = new Map<string, Promise<string[]>>();
+
+function buildTitleGenerationKey(sessionId: string, rejectedTitles: string[]): string {
+  const normalizedRejected = (rejectedTitles || [])
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return JSON.stringify([sessionId.trim(), normalizedRejected]);
+}
+
 export const sessionApi = {
 
   // Sessions Roaming
@@ -67,7 +76,21 @@ export const sessionApi = {
   },
 
   generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []): Promise<string[]> => {
-    return (await StudioService.generateSessionTitles(sessionId, rejectedTitles)) || [];
+    const key = buildTitleGenerationKey(sessionId, rejectedTitles);
+    let pending = titleGenerationInFlight.get(key);
+    if (!pending) {
+      pending = Promise.resolve()
+        .then(() => StudioService.generateSessionTitles(sessionId, rejectedTitles))
+        .then((items) => (Array.isArray(items) ? items : []))
+        .finally(() => {
+          if (titleGenerationInFlight.get(key) === pending) {
+            titleGenerationInFlight.delete(key);
+          }
+        });
+      titleGenerationInFlight.set(key, pending);
+    }
+    const items = await pending;
+    return [...items];
   },
 
   updateAiTitleModel: async (modelId: string): Promise<void> => {

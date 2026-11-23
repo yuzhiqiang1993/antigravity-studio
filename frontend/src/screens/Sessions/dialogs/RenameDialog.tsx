@@ -142,7 +142,10 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
 
 function useTitleSuggestions(session: SessionSummary) {
   const { t } = useTranslation();
-  const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const [isAiGenerating, setIsAiGenerating] = useState(true);
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [modelOptions, setModelOptions] = useState<TitleModelOption[] | null>([]);
@@ -170,7 +173,7 @@ function useTitleSuggestions(session: SessionSummary) {
         if (suggestions && suggestions.length > 0) {
           setAiSuggestions(suggestions);
         } else {
-          setAiError(t('sessionsAiNoSuggestions' as never) || '未生成有效标题建议');
+          setAiError(tRef.current('sessionsAiNoSuggestions' as never) || '未生成有效标题建议');
         }
       } catch (err: any) {
         if (reqIdRef.current === currentReqId) {
@@ -183,7 +186,7 @@ function useTitleSuggestions(session: SessionSummary) {
         }
       }
     },
-    [session.id, t]
+    [session.id]
   );
 
   // 载入与提示词优化一致的辅助模型目录与当前配置
@@ -206,14 +209,16 @@ function useTitleSuggestions(session: SessionSummary) {
     };
   }, []);
 
-  // 弹窗打开时自动触发一次 AI 标题建议（带清理取消守卫，防止 StrictMode 双挂载或快速切会话导致的重复生成）
+  // 弹窗打开或切换会话时立即开始 AI 标题提炼；配合 IPC 在途去重兼容 StrictMode 双挂载与弹窗重开
   useEffect(() => {
-    triggerAiSuggest([], true);
+    setAiSuggestions([]);
+    setAiError(null);
+    void triggerAiSuggest([], true);
     return () => {
       reqIdRef.current++;
       inFlightRef.current = false;
     };
-  }, [triggerAiSuggest]);
+  }, [session.id, triggerAiSuggest]);
 
   const modelChoices = useMemo(() => buildOptimizeModelChoices(modelOptions ?? []), [modelOptions]);
   const activeModelMatched = modelChoices.some((choice) => choice.value === activeModel.trim());

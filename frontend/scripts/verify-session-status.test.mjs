@@ -229,3 +229,34 @@ test('session title cleaning, context/size sorting and faceted source counts wor
     theme.language = prevLang;
   }
 });
+
+test('generateSessionTitles deduplicates concurrent identical requests and isolates returned arrays', async () => {
+  let calls = 0;
+  let resolveBatch;
+  StudioService.generateSessionTitles = (_id, rejected) => {
+    calls += 1;
+    if (rejected.length > 0) {
+      return Promise.resolve(['换一批标题']);
+    }
+    return new Promise((resolve) => {
+      resolveBatch = resolve;
+    });
+  };
+
+  const first = StudioApi.generateSessionTitles('session-1', []);
+  const second = StudioApi.generateSessionTitles('session-1', ['  ']);
+  await Promise.resolve();
+  assert.equal(calls, 1);
+
+  resolveBatch(['候选一', '候选二']);
+  const [res1, res2] = await Promise.all([first, second]);
+  assert.deepEqual(res1, ['候选一', '候选二']);
+  assert.deepEqual(res2, ['候选一', '候选二']);
+  res1.push('被篡改');
+  assert.deepEqual(res2, ['候选一', '候选二']);
+
+  // 完成后可正常发起换一批或重新生成请求
+  const next = await StudioApi.generateSessionTitles('session-1', ['候选一']);
+  assert.equal(calls, 2);
+  assert.deepEqual(next, ['换一批标题']);
+});

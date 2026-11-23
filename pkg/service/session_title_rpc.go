@@ -40,12 +40,45 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
 	defer cancel()
 
-	releaseSlot, err := s.sessionMgr.acquireTitleSlot(opCtx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer releaseSlot()
+	requestKey := s.buildTitleGenerationRequestKey(sessionID, rejectedTitles, officialEndpoint)
+	return s.sessionMgr.runTitleGeneration(opCtx, sessionID, requestKey, func() ([]string, error) {
+		return s.executeSessionTitleGeneration(opCtx, sessionID, rejectedTitles, officialEndpoint)
+	})
+}
 
+func (s *StudioService) buildTitleGenerationRequestKey(
+	sessionID string,
+	rejectedTitles []string,
+	officialEndpoint string,
+) string {
+	var cfg model.AppConfig
+	if s.configStore != nil {
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			cfg = *snap
+		}
+	}
+	normalizedRejected := make([]string, 0, len(rejectedTitles))
+	for _, item := range rejectedTitles {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			normalizedRejected = append(normalizedRejected, trimmed)
+		}
+	}
+	payload, _ := json.Marshal([]any{
+		strings.TrimSpace(sessionID),
+		model.NormalizeHUDLanguage(cfg.Language),
+		strings.TrimSpace(cfg.AITitleModel),
+		strings.TrimSpace(officialEndpoint),
+		normalizedRejected,
+	})
+	return string(payload)
+}
+
+func (s *StudioService) executeSessionTitleGeneration(
+	opCtx context.Context,
+	sessionID string,
+	rejectedTitles []string,
+	officialEndpoint string,
+) ([]string, error) {
 	root, hasRoot := s.sessionRootFor(sessionID)
 	if !hasRoot {
 		return nil, fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
