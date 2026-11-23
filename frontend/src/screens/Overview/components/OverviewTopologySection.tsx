@@ -14,6 +14,7 @@ import { TopologyTickerBar } from '../TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
 import { useModelStore } from '../../../stores/useModelStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
@@ -41,6 +42,24 @@ export interface OverviewTopologySectionProps {
 }
 
 const EMPTY_RECENT_LOGS: ActivityLog[] = [];
+
+const ConnectedTopologyTickerBar: React.FC<{
+  activeSessions: ReturnType<typeof normalizeTopologySessions>;
+  propRecentLogs?: ActivityLog[];
+  summaryRecentLogs?: ActivityLog[];
+  proxyPort: number;
+  isGatewayRunning?: boolean;
+  isDark: boolean;
+  isPrivacy: boolean;
+  isCollapsed: boolean;
+  onCollapseClick: () => void;
+  onViewAllLogs?: () => void;
+  onLayoutMotion: (durationMs: number) => void;
+}> = React.memo(({ propRecentLogs, summaryRecentLogs, ...rest }) => {
+  const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
+  const recentLogs = propRecentLogs ?? (storeRecentLogs.length > 0 ? storeRecentLogs : summaryRecentLogs) ?? EMPTY_RECENT_LOGS;
+  return <TopologyTickerBar {...rest} recentLogs={recentLogs} />;
+});
 
 interface OverviewTopologyStageProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -255,7 +274,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   const motionSyncRef = useRef<((durationMs: number) => void) | null>(null);
 
   const gatewayPort = resolveGatewayPort(summary?.proxy_port);
-  const stableRecentLogs = recentLogs ?? summary?.recent_logs ?? EMPTY_RECENT_LOGS;
 
   const handleLayoutMotion = useCallback((durationMs: number) => {
     motionSyncRef.current?.(durationMs);
@@ -319,9 +337,10 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           </button>
         )}
 
-        <TopologyTickerBar
+        <ConnectedTopologyTickerBar
           activeSessions={normalizedSessions}
-          recentLogs={stableRecentLogs}
+          propRecentLogs={recentLogs}
+          summaryRecentLogs={summary?.recent_logs}
           proxyPort={gatewayPort}
           isGatewayRunning={summary?.is_running}
           isDark={isDark}

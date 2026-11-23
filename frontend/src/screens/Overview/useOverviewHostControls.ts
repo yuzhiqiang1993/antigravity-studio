@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudioApi } from '../../ipc/bindings';
 import { useOverviewStore } from '../../stores/useOverviewStore';
 import { notify } from '../../stores/useNotificationStore';
@@ -66,18 +66,20 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
     });
     return list;
   }, [hosts]);
-  const handleRefreshHost = async (hostKey: HostKey) => {
+  const detectionCallbacksRef = useRef({ onRefresh, s });
+  detectionCallbacksRef.current = { onRefresh, s };
+  const handleRefreshHost = useCallback(async (hostKey: HostKey) => {
     setRefreshingHost(hostKey);
     try {
       const error = await useOverviewStore.getState().fetchHosts(true);
       if (error !== null) {
-        notify.error(s.hostStatusCheckFailed.replace('$error', () => error));
+        notify.error(detectionCallbacksRef.current.s.hostStatusCheckFailed.replace('$error', () => error));
       } else {
         await useOverviewStore.getState().checkHostVersions(true);
-        onRefresh();
+        detectionCallbacksRef.current.onRefresh();
       }
     } catch (error) {
-      notify.error(s.hostStatusCheckFailed.replace('$error', () =>
+      notify.error(detectionCallbacksRef.current.s.hostStatusCheckFailed.replace('$error', () =>
         error instanceof Error ? error.message : String(error)));
     } finally {
       if (refreshingTimerRef.current !== null) {
@@ -88,14 +90,16 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
         setRefreshingHost(null);
       }, 600);
     }
-  };
+  }, []);
   return { hostMap, externalEndpoints, refreshingHost, handleRefreshHost };
 }
 
 export function useHostOperations({ s, t }: TranslationContext) {
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
   const hostOperationInFlight = useRef(false);
-  const handleToggleProxy = async (hostKey: HostKey, currentActive: boolean) => {
+  const i18nRef = useRef({ s, t });
+  i18nRef.current = { s, t };
+  const handleToggleProxy = useCallback(async (hostKey: HostKey, currentActive: boolean) => {
     if (hostOperationInFlight.current) return;
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
@@ -103,70 +107,74 @@ export function useHostOperations({ s, t }: TranslationContext) {
     try {
       await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
       if (targetEnabled) {
-        notify.success(t('overviewProxyTakeoverSuccess', { host: HOST_DISPLAY_NAME[hostKey] }));
+        notify.success(i18nRef.current.t('overviewProxyTakeoverSuccess', { host: HOST_DISPLAY_NAME[hostKey] }));
       } else {
-        notify.success(t('overviewProxyDirectSuccess', { host: HOST_DISPLAY_NAME[hostKey] }));
+        notify.success(i18nRef.current.t('overviewProxyDirectSuccess', { host: HOST_DISPLAY_NAME[hostKey] }));
       }
     } catch (err: any) {
-      notify.error(t('overviewProxyToggleFailed', { error: err?.message || s.commonUnknownError || "未知错误" }));
+      const cur = i18nRef.current;
+      notify.error(cur.t('overviewProxyToggleFailed', { error: err?.message || cur.s.commonUnknownError || "未知错误" }));
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
     }
-  };
+  }, []);
 
-  const executeControlHost = async (hostKey: HostKey, action: string) => {
+  const executeControlHost = useCallback(async (hostKey: HostKey, action: string) => {
     if (hostOperationInFlight.current) return;
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
     const hostTitle = HOST_DISPLAY_NAME[hostKey];
     try {
       const res = await StudioApi.controlHostProcess(hostKey, action);
+      const curS = i18nRef.current.s;
       if (res?.success) {
         const template =
           action === "restart"
-            ? s.hostRestartSuccess
+            ? curS.hostRestartSuccess
             : action === "terminate" || action === "stop"
-              ? s.hostStopSuccess
-              : s.hostLaunchSuccess;
+              ? curS.hostStopSuccess
+              : curS.hostLaunchSuccess;
         notify.success(template.replace("$hostName", hostTitle));
       } else if (res) {
         notify.error(
-          s.hostActionFailed
+          curS.hostActionFailed
             .replace("$host", hostTitle)
-            .replace("$error", res.message || s.commonUnknownError)
+            .replace("$error", res.message || curS.commonUnknownError)
         );
       }
       await useOverviewStore.getState().fetchHosts();
     } catch (err: any) {
+      const curS = i18nRef.current.s;
       notify.error(
-        s.hostActionFailed
+        curS.hostActionFailed
           .replace("$host", hostTitle)
-          .replace("$error", err?.message || s.commonUnknownError)
+          .replace("$error", err?.message || curS.commonUnknownError)
       );
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
     }
-  };
+  }, []);
 
   // 高危操作二次确认防护
-  const handleControlHost = (hostKey: HostKey, action: string) => {
+  const handleControlHost = useCallback((hostKey: HostKey, action: string) => {
     if (hostOperationInFlight.current) return;
     const hostTitle = HOST_DISPLAY_NAME[hostKey];
+    const curS = i18nRef.current.s;
 
     if (action === "terminate" || action === "stop") {
       notify.confirm({
-        title: (s.hostKillConfirmTitle || "确认终止 $hostName 进程").replace(
+        title: (curS.hostKillConfirmTitle || "确认终止 $hostName 进程").replace(
           "$hostName",
           hostTitle
         ),
         message: (
-          s.hostKillConfirmMessage ||
+          curS.hostKillConfirmMessage ||
           "确定要强制终止 $hostName 进程吗？未保存的工作可能会丢失。是否继续？"
         ).replace("$hostName", hostTitle),
-        confirmLabel: s.hostKill || "强制关闭",
-        cancelLabel: s.commonCancel || "取消",
+        confirmLabel: curS.hostKill || "强制关闭",
+        cancelLabel: curS.commonCancel || "取消",
         isDestructive: true,
         onConfirm: () => executeControlHost(hostKey, action),
       });
@@ -175,23 +183,23 @@ export function useHostOperations({ s, t }: TranslationContext) {
 
     if (action === "restart") {
       notify.confirm({
-        title: (s.hostRestartConfirmTitle || "确认重启 $hostName").replace(
+        title: (curS.hostRestartConfirmTitle || "确认重启 $hostName").replace(
           "$hostName",
           hostTitle
         ),
         message: (
-          s.hostRestartConfirmMessage ||
+          curS.hostRestartConfirmMessage ||
           "确定要重启 $hostName 吗？将关闭当前实例并重新打开。是否继续？"
         ).replace("$hostName", hostTitle),
-        confirmLabel: s.hostRestart || "重启",
-        cancelLabel: s.commonCancel || "取消",
+        confirmLabel: curS.hostRestart || "重启",
+        cancelLabel: curS.commonCancel || "取消",
         isDestructive: false,
         onConfirm: () => executeControlHost(hostKey, action),
       });
       return;
     }
 
-    executeControlHost(hostKey, action);
-  };
+    void executeControlHost(hostKey, action);
+  }, [executeControlHost]);
   return { operatingHost, handleToggleProxy, handleControlHost };
 }

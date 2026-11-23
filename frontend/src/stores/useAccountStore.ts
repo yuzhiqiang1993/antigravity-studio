@@ -42,6 +42,31 @@ const requireResult = (accountId: string, result: QuotaRefreshResult | null | un
   return result;
 };
 
+const isSameAccountRecord = (prev: AccountInfo, next: AccountInfo): boolean => {
+  if (prev === next) return true;
+  if (!prev || !next || prev.id !== next.id) return false;
+  return JSON.stringify(prev) === JSON.stringify(next);
+};
+
+const reconcileAccountsList = (prev: AccountInfo[], incoming: AccountInfo[]): AccountInfo[] => {
+  if (prev.length === 0 || incoming.length === 0) return incoming;
+  const prevById = new Map<string, AccountInfo>();
+  for (const item of prev) {
+    if (item?.id) prevById.set(item.id, item);
+  }
+  let allSameOrderAndRef = prev.length === incoming.length;
+  const reconciled = incoming.map((item, idx) => {
+    const existing = item?.id ? prevById.get(item.id) : undefined;
+    if (existing && isSameAccountRecord(existing, item)) {
+      if (prev[idx] !== existing) allSameOrderAndRef = false;
+      return existing;
+    }
+    allSameOrderAndRef = false;
+    return item;
+  });
+  return allSameOrderAndRef ? prev : reconciled;
+};
+
 const createAccountActions: ActionSlice<AccountState,
   'fetchAccounts' | 'fetchCustomTags' | 'fetchSuppressedHostSyncEmails' | 'markHostSyncSuppressed' | 'applyAccountList' | 'setPrimaryAccount' | 'deleteAccount' | 'saveAccount'
 > = (set, get) => {
@@ -58,7 +83,7 @@ const createAccountActions: ActionSlice<AccountState,
       try {
         const accounts = await StudioApi.getAccounts();
         if (accountsGuard.isCurrent(request) && accountListVersionGuard.isCurrent(version)) {
-          set({ accounts });
+          set((state) => ({ accounts: reconcileAccountsList(state.accounts, accounts) }));
         }
       } catch (error) {
         // 读取失败保留已有账号，不把传输错误当作空快照。
@@ -101,7 +126,7 @@ const createAccountActions: ActionSlice<AccountState,
 
     applyAccountList: (accounts) => {
       accountListVersionGuard.invalidate();
-      set({ accounts });
+      set((state) => ({ accounts: reconcileAccountsList(state.accounts, accounts) }));
     },
 
     setPrimaryAccount: async (id: string) => {
@@ -140,22 +165,30 @@ const createQuotaSnapshotActions: ActionSlice<AccountState,
     quotasAtRead?: Record<string, AccountQuotaSnapshot>,
   ) => {
     set((state) => {
-      const quotas = { ...state.quotas };
-      const quotaRefreshFailures = { ...state.quotaRefreshFailures };
+      let quotas: Record<string, AccountQuotaSnapshot> | null = null;
+      let quotaRefreshFailures: Record<string, number> | null = null;
       for (const [id, snapshot] of Object.entries(incoming)) {
-        const current = quotas[id];
+        const current = (quotas ?? state.quotas)[id];
         if (!snapshot) continue;
         // Millisecond timestamps can tie: a snapshot changed during this read wins ties.
         if (quotasAtRead && current && current !== quotasAtRead[id] && snapshot.fetchedAt <= current.fetchedAt) continue;
         if (!current || snapshot.fetchedAt >= current.fetchedAt) {
-          quotas[id] = snapshot;
-          const failedVersion = quotaRefreshFailures[id];
+          if (current !== snapshot) {
+            if (!quotas) quotas = { ...state.quotas };
+            quotas[id] = snapshot;
+          }
+          const failedVersion = (quotaRefreshFailures ?? state.quotaRefreshFailures)[id];
           if (failedVersion !== undefined && !snapshot.isError && !snapshot.isForbidden && snapshot.fetchedAt > failedVersion) {
+            if (!quotaRefreshFailures) quotaRefreshFailures = { ...state.quotaRefreshFailures };
             delete quotaRefreshFailures[id];
           }
         }
       }
-      return { quotas, quotaRefreshFailures };
+      if (!quotas && !quotaRefreshFailures) return state;
+      return {
+        ...(quotas ? { quotas } : null),
+        ...(quotaRefreshFailures ? { quotaRefreshFailures } : null),
+      };
     });
   };
 
@@ -312,9 +345,20 @@ const createQuotaRefreshActions: ActionSlice<AccountState,
 
     refreshAccountQuota: (accountId) => {
       return trackAccount(singleTasks, accountId, async () => {
+        const snapshotAtStart = get().quotas[accountId];
+        const accountsAtStart = get().accounts;
         const result = requireResult(accountId, await StudioApi.refreshAccountQuota(accountId));
         if (result.success) {
-          await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
+          const currentSnap = get().quotas[accountId];
+          const quotaAlreadyPushed =
+            Boolean(currentSnap) &&
+            currentSnap !== snapshotAtStart &&
+            currentSnap.fetchedAt >= result.fetchedAt;
+          const accountsAlreadyPushed = get().accounts !== accountsAtStart;
+          const followUps: Promise<unknown>[] = [];
+          if (!quotaAlreadyPushed) followUps.push(get().fetchQuotas());
+          if (!accountsAlreadyPushed) followUps.push(get().fetchAccounts());
+          if (followUps.length > 0) await Promise.all(followUps);
         }
         return result;
       });

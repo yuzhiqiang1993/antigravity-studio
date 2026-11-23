@@ -101,7 +101,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
           </>
         )}
 
-        {/* 2. 基底内半圆环 (常规呼吸动效) */}
+        {/* 2. 基底内半圆环 (活跃时伴随常规呼吸动效) */}
         <circle
           cx={cx}
           cy={cy}
@@ -109,7 +109,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
           fill="none"
           stroke={ringColor}
           strokeWidth="1.2"
-          className="studio-topology-pin-ring"
+          className={active ? 'studio-topology-pin-ring' : undefined}
           style={{ transformOrigin: origin }}
         />
 

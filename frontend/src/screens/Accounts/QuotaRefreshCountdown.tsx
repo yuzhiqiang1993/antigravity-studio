@@ -42,8 +42,8 @@ export function QuotaRefreshCountdown({ state, isRefreshing }: {
   const activeTick = Boolean(isVisible && deadline && deadline > Date.now());
   const now = useSyncExternalStore(
     activeTick ? subscribeSecondTick : noopSubscribe,
-    () => (activeTick ? sharedSecondNow : Date.now()),
-    () => Date.now(),
+    () => (activeTick ? sharedSecondNow : deadline),
+    () => deadline,
   );
 
   const seconds = Math.max(0, Math.ceil(((deadline || 0) - now) / 1000));

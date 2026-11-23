@@ -94,7 +94,18 @@ function drawWorkingOrbit(ctx: CanvasRenderingContext2D, now: number, state: Hub
   }
 }
 
-function drawIdleOrbit(ctx: CanvasRenderingContext2D, now: number, state: HubVisualState, themeRgb: ThemeRgb) {
+interface IdleGradientCache {
+  key: string;
+  gradient: CanvasGradient | null;
+}
+
+function drawIdleOrbit(
+  ctx: CanvasRenderingContext2D,
+  now: number,
+  state: HubVisualState,
+  themeRgb: ThemeRgb,
+  gradCache: IdleGradientCache,
+) {
   if (state.idleAlpha > 0.01) {
     const iAlpha = state.idleAlpha;
     const breathT = (now % 4200) / 2100;
@@ -102,19 +113,27 @@ function drawIdleOrbit(ctx: CanvasRenderingContext2D, now: number, state: HubVis
     const idleBreath = fastOutSlowIn(breathProg);
     const idleRotation = ((now % 6000) / 6000) * 360;
 
-    const haloRadius = 34 + 5 * idleBreath + (state.isHovered ? 4 : 0);
-    const peakAlpha = (0.24 + 0.12 * idleBreath + (state.isHovered ? 0.08 : 0)) * iAlpha;
-    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloRadius);
-    grad.addColorStop(0, toRgba(themeRgb, peakAlpha));
-    grad.addColorStop(0.5, toRgba(themeRgb, peakAlpha * 0.40));
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    const haloRadius = Math.round((34 + 5 * idleBreath + (state.isHovered ? 4 : 0)) * 5) / 5;
+    const peakAlpha = Math.round(((0.24 + 0.12 * idleBreath + (state.isHovered ? 0.08 : 0)) * iAlpha) * 100) / 100;
+    const gradKey = `${themeRgb[0]},${themeRgb[1]},${themeRgb[2]}|${haloRadius}|${peakAlpha}`;
+    let grad = gradCache.key === gradKey ? gradCache.gradient : null;
+    if (!grad && typeof ctx.createRadialGradient === 'function') {
+      grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloRadius);
+      grad.addColorStop(0, toRgba(themeRgb, peakAlpha));
+      grad.addColorStop(0.5, toRgba(themeRgb, peakAlpha * 0.40));
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      gradCache.key = gradKey;
+      gradCache.gradient = grad;
+    }
 
-    ctx.save();
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    if (grad) {
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     const orbitRadius = 40;
     ctx.save();
@@ -189,17 +208,50 @@ function advanceHubState(state: HubVisualState, dt: number, allowMotion: boolean
   }
 }
 
+function syncHubDomTransforms(
+  tentacles: NodeListOf<SVGGElement> | undefined,
+  iconElem: HTMLDivElement | null,
+  now: number,
+  allowMotion: boolean,
+  workingAlpha: number,
+  hoverScale: number,
+  domCache: { lastTentacleTime: number; tentaclesSettledZero: boolean; lastTentacleTransforms: string[]; lastIconTransform: string },
+) {
+  const isZeroSwing = !allowMotion || workingAlpha === 0;
+  if ((isZeroSwing && !domCache.tentaclesSettledZero) || (!isZeroSwing && now - domCache.lastTentacleTime >= 32)) {
+    domCache.lastTentacleTime = now;
+    domCache.tentaclesSettledZero = isZeroSwing;
+    tentacles?.forEach((element, index) => {
+      const { period, phase, angle } = HUB_TENTACLES[index];
+      const swing = isZeroSwing ? 0 : Math.sin((now * Math.PI * 2) / period + phase) * angle * workingAlpha;
+      const quantized = Math.abs(swing) < 0.05 ? '0' : swing.toFixed(1);
+      const nextTransform = `translate(540 0) skewY(${quantized}) translate(-540 0)`;
+      if (domCache.lastTentacleTransforms[index] !== nextTransform) {
+        domCache.lastTentacleTransforms[index] = nextTransform;
+        element.setAttribute('transform', nextTransform);
+      }
+    });
+  }
+  if (iconElem) {
+    const finalScale = allowMotion ? hoverScale : 1;
+    const nextIconTransform = `scale(${finalScale.toFixed(4)})`;
+    if (domCache.lastIconTransform !== nextIconTransform) {
+      domCache.lastIconTransform = nextIconTransform;
+      iconElem.style.transform = nextIconTransform;
+    }
+  }
+}
+
 function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, mark: SVGSVGElement | null,
   iconRef: HubCenterVisualProps['iconRef'], stateRef: React.RefObject<HubVisualState>, invalidateRef: React.RefObject<(() => void) | null>) {
   const tentacles = mark?.querySelectorAll<SVGGElement>('[data-hub-tentacle]');
   let disposed = false;
   let rafId = 0;
   let lastTime = performance.now();
-  let lastTentacleTime = 0;
   let lastPrimary = '';
   let cachedThemeRgb = parseHexColor(stateRef.current.primary);
-  const lastTentacleTransforms: string[] = [];
-  let lastIconTransform = '';
+  const gradCache: IdleGradientCache = { key: '', gradient: null };
+  const domCache = { lastTentacleTime: 0, tentaclesSettledZero: false, lastTentacleTransforms: [] as string[], lastIconTransform: '' };
 
   const render = (now: number, force = false) => {
     rafId = 0;
@@ -216,7 +268,7 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
       state.idleAlpha === targetIdle &&
       Math.abs(targetHoverScale - state.hoverScale) < 0.0005 &&
       (blastElapsedCheck < 0 || blastElapsedCheck >= 650);
-    const minFrameInterval = isSteadyIdle ? 32 : 15;
+    const minFrameInterval = isSteadyIdle ? 50 : 15;
     if (allowMotion && !force && now - lastTime < minFrameInterval) {
       rafId = requestAnimationFrame(render);
       return;
@@ -231,6 +283,7 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
     if (canvas.width !== 90 * dpr || canvas.height !== 90 * dpr) {
       canvas.width = 90 * dpr;
       canvas.height = 90 * dpr;
+      gradCache.key = '';
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, 90, 90);
@@ -238,39 +291,16 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
     if (state.primary !== lastPrimary) {
       lastPrimary = state.primary;
       cachedThemeRgb = parseHexColor(state.primary);
+      gradCache.key = '';
     }
     const themeRgb = cachedThemeRgb;
 
     if (allowMotion) {
       drawWorkingOrbit(ctx, now, state, themeRgb);
-      drawIdleOrbit(ctx, now, state, themeRgb);
+      drawIdleOrbit(ctx, now, state, themeRgb, gradCache);
       drawRequestBlast(ctx, now, state, themeRgb);
     }
-    if (!allowMotion || state.workingAlpha === 0 || now - lastTentacleTime >= 32) {
-      lastTentacleTime = now;
-      tentacles?.forEach((element, index) => {
-        const { period, phase, angle } = HUB_TENTACLES[index];
-        const swing = allowMotion
-          ? Math.sin((now * Math.PI * 2) / period + phase) * angle * state.workingAlpha
-          : 0;
-        const quantized = Math.abs(swing) < 0.05 ? '0' : swing.toFixed(1);
-        const nextTransform = `translate(540 0) skewY(${quantized}) translate(-540 0)`;
-        if (lastTentacleTransforms[index] !== nextTransform) {
-          lastTentacleTransforms[index] = nextTransform;
-          element.setAttribute('transform', nextTransform);
-        }
-      });
-    }
-    const finalScale = allowMotion ? state.hoverScale : 1;
-
-    const iconElem = iconRef.current;
-    if (iconElem) {
-      const nextIconTransform = `scale(${finalScale.toFixed(4)})`;
-      if (lastIconTransform !== nextIconTransform) {
-        lastIconTransform = nextIconTransform;
-        iconElem.style.transform = nextIconTransform;
-      }
-    }
+    syncHubDomTransforms(tentacles, iconRef.current, now, allowMotion, state.workingAlpha, state.hoverScale, domCache);
 
     if (allowMotion) rafId = requestAnimationFrame(render);
   };

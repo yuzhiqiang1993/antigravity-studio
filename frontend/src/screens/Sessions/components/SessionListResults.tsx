@@ -56,22 +56,19 @@ const SessionListSkeleton: React.FC = () => (
 
 interface SessionGroupHeadingProps {
   group: SessionGroup;
-  state: SessionUiState;
+  isGroupAllSelected: boolean;
   onToggleGroupExpanded: (groupKey: string) => void;
   isSelectionMode: boolean;
   onToggleSelectGroup: (groupKey: string) => void;
 }
 
-function SessionGroupHeading({
+const SessionGroupHeading = React.memo(function SessionGroupHeading({
   group,
-  state,
+  isGroupAllSelected,
   onToggleGroupExpanded,
   isSelectionMode,
   onToggleSelectGroup,
 }: SessionGroupHeadingProps) {
-  const groupIds = group.items.map((it) => it.id);
-  const isGroupAllSelected =
-    groupIds.length > 0 && groupIds.every((id) => state.selectedSessionIds.has(id));
   const parentPath = formatGroupParentPath(group.fullPath, group.label);
 
   return (
@@ -134,7 +131,7 @@ function SessionGroupHeading({
       )}
     </div>
   );
-}
+});
 
 interface SessionEmptyStateProps {
   emptyIconRef: React.RefObject<SVGSVGElement | null>;
@@ -226,6 +223,10 @@ export function SessionListResults({
           /* 目录分组模式：每组为一张统一承载面，组头与组内分割行层次清晰、零套娃边框 */
           <div ref={listRef} className="flex flex-col gap-3 pb-6">
             {deferredGroups.map((group: SessionGroup) => {
+              const isGroupAllSelected =
+                isSelectionMode &&
+                group.items.length > 0 &&
+                group.items.every((it) => state.selectedSessionIds.has(it.id));
 
               return (
                 <section
@@ -235,7 +236,7 @@ export function SessionListResults({
                   {/* 分组头部 */}
                   <SessionGroupHeading
                     group={group}
-                    state={state}
+                    isGroupAllSelected={isGroupAllSelected}
                     onToggleGroupExpanded={onToggleGroupExpanded}
                     isSelectionMode={isSelectionMode}
                     onToggleSelectGroup={onToggleSelectGroup}

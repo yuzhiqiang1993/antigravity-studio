@@ -42,7 +42,11 @@ export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
   const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
   const { relayDisableReason, poolAccountCount, dashboardHostAccount } = relayMembershipState;
 
-  const relayPreviewState = useRelayPreview(props, relaySettingsSnapshotState, relayMembershipState);
+  const relayPreviewState = useRelayPreview(
+    props,
+    relaySettingsSnapshotState,
+    props.showRelayConfigModal ? relayMembershipState : { ...relayMembershipState, dashboardHostAccount: null },
+  );
   const { relayPreviewGroup, setRelayPreviewGroup, topRelayAccounts } = relayPreviewState;
 
   const saveRelayConfig = async (
@@ -151,6 +155,7 @@ type UseRelayConfigActionsOptions = {
   modelTab: AccountModelTab;
   resolvedHostEmails: Record<string, string>;
   refreshServingState: () => Promise<void>;
+  showRelayConfigModal?: boolean;
   setRelayDialogDraft: (draft: RelayDialogDraftInit | null) => void;
   setShowRelayConfigModal: (open: boolean) => void;
   openModelDispatchDialog: (focusAccountId?: string | null) => void;
@@ -268,7 +273,7 @@ function useRelayMembership(
 function useRelayPreview(
   { modelTab, accounts, quotas }: UseRelayConfigActionsOptions,
   { configRevision, relayConfig }: ReturnType<typeof useRelaySettingsSnapshot>,
-  { dashboardHostAccount }: ReturnType<typeof useRelayMembership>
+  { dashboardHostAccount }: { dashboardHostAccount: AccountInfo | null }
 ) {
   const [relayPreviewGroup, setRelayPreviewGroup] = useState<SchedulingGroup>(modelTabFamilyKey(modelTab));
   const [relayPreview, setRelayPreview] = useState<{

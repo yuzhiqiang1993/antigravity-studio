@@ -414,6 +414,7 @@ export const CardActionButton: React.FC<{
   size = 'md',
 }) => {
   const [hovered, setHovered] = useState(false);
+  const [everHovered, setEverHovered] = useState(false);
   const baseTint = isDestructive
     ? 'var(--studio-status-error, #B91C1C)'
     : 'var(--studio-icon-base, #334155)';
@@ -435,9 +436,13 @@ export const CardActionButton: React.FC<{
         events.onClick?.(e);
         onClick?.();
       }}
+      onFocus={() => {
+        if (animation && !everHovered) setEverHovered(true);
+      }}
       onMouseEnter={(e) => {
         events.onMouseEnter?.(e);
         setHovered(true);
+        if (animation && !everHovered) setEverHovered(true);
       }}
       onMouseLeave={(e) => {
         events.onMouseLeave?.(e);
@@ -452,7 +457,7 @@ export const CardActionButton: React.FC<{
     </button>
   );
 
-  const buttonElement = animation ? (
+  const buttonElement = animation && (playing || everHovered) ? (
     <StudioAnimatedIcon
       animation={animation}
       fallback={icon}
