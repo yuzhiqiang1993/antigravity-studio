@@ -99,26 +99,42 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		}
 	})
 
-	t.Run("missing cloudaicompanionProject fails explicitly without summary or models calls", func(t *testing.T) {
-		var paths []string
+	t.Run("missing cloudaicompanionProject synthesizes fallback project and fetches quota", func(t *testing.T) {
+		var seenSummaryProj, seenModelsProj, persistedProj string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			paths = append(paths, r.URL.Path)
-			_, _ = io.WriteString(w, `{"currentTier":{"id":"free-tier"}}`)
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				_, _ = io.WriteString(w, `{"currentTier":{"id":"free-tier"}}`)
+			case "/v1internal:retrieveUserQuotaSummary":
+				seenSummaryProj = body["project"]
+				_, _ = io.WriteString(w, `{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.85}]}]}`)
+			case "/v1internal:fetchAvailableModels":
+				seenModelsProj = body["project"]
+				_, _ = io.WriteString(w, `{"models":{"gemini-2.5-flash":{"displayName":"Gemini Flash"}}}`)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
 		}))
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
 		fetcher := NewFetcher(nil, nil)
-		_, err := fetcher.FetchAccountQuota(model.AccountInfo{
+		fetcher.SetProjectIDResolvedCallback(func(_ model.AccountInfo, pid string) error {
+			persistedProj = pid
+			return nil
+		})
+		snap, err := fetcher.FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-no-proj",
 			Profile: model.AccountProfile{Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok"},
 		})
-		if !errors.Is(err, network.ErrMissingCloudCodeProjectID) {
-			t.Fatalf("expected ErrMissingCloudCodeProjectID, got %v", err)
+		if err != nil || snap == nil || snap.IsForbidden || len(snap.Models) != 1 {
+			t.Fatalf("expected successful quota fetch with synthetic project, got snap=%+v err=%v", snap, err)
 		}
-		if len(paths) != 1 || paths[0] != "/v1internal:loadCodeAssist" {
-			t.Fatalf("expected only 1 loadCodeAssist call for Free tier without project, got %v", paths)
+		if persistedProj == "" || seenSummaryProj != persistedProj || seenModelsProj != persistedProj {
+			t.Fatalf("expected consistent synthesized project across stages: persisted=%q summary=%q models=%q", persistedProj, seenSummaryProj, seenModelsProj)
 		}
 	})
 

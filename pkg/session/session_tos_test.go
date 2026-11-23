@@ -97,38 +97,44 @@ func TestSessionStrictUserAgentAndProjectIDGuards(t *testing.T) {
 
 	t.Run("missing cloudaicompanionProject rejects auxiliary text and title generation", func(t *testing.T) {
 		var generateHits atomic.Int32
+		var seenProjects []string
 		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+				if r.Header.Get("Authorization") == "Bearer fail-load" {
+					return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(`{"error":"denied"}`))}, nil
+				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 			}
 			generateHits.Add(1)
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			raw, _ := io.ReadAll(r.Body)
+			seenProjects = append(seenProjects, string(raw))
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"response":{"candidates":[{"content":{"parts":[{"text":"refined prompt"}]}}]}}`))}, nil
 		})}
 
-		_, optErr := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		optRes, optErr := OptimizePrompt(context.Background(), PromptOptimizeRequest{
 			Text:             "improve prompt",
 			ModelID:          "gemini-3-flash",
 			Account:          &model.AccountInfo{ID: "acc-no-proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
 			HTTPClient:       client,
 			OfficialEndpoint: "https://session-no-proj.invalid/generate",
 		})
-		if !errors.Is(optErr, network.ErrMissingCloudCodeProjectID) {
-			t.Fatalf("expected OptimizePrompt ErrMissingCloudCodeProjectID, got %v", optErr)
+		if optErr != nil || optRes == nil || optRes.OptimizedText != "refined prompt" || len(seenProjects) != 1 {
+			t.Fatalf("expected OptimizePrompt to succeed with synthesized project, got res=%+v err=%v", optRes, optErr)
 		}
 
 		_, titleErr := GenerateTitlesWithGemini(
 			context.Background(),
-			&model.AccountInfo{ID: "acc-no-proj-title", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+			&model.AccountInfo{ID: "acc-fail-load", Tokens: model.OAuthTokens{AccessToken: "fail-load"}},
 			"gemini-3-flash",
 			TitleRequest{Conversation: "测试对话内容"},
 			true,
 			client,
 		)
-		if !errors.Is(titleErr, network.ErrMissingCloudCodeProjectID) {
-			t.Fatalf("expected GenerateTitlesWithGemini ErrMissingCloudCodeProjectID, got %v", titleErr)
+		if titleErr == nil {
+			t.Fatal("expected GenerateTitlesWithGemini error when loadCodeAssist returns 403")
 		}
-		if generateHits.Load() != 0 {
-			t.Fatalf("generation endpoint must not be called without projectID, got %d", generateHits.Load())
+		if generateHits.Load() != 1 {
+			t.Fatalf("generation endpoint must only be called once for valid JSON loadCodeAssist, got %d", generateHits.Load())
 		}
 	})
 }

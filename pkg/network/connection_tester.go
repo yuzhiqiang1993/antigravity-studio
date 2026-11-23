@@ -326,13 +326,11 @@ func TestOfficialModelWithProjectWriter(
 		projectID = strings.TrimSpace(account.CloudCodeProjectID)
 	}
 	if projectID == "" {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  time.Since(start).Milliseconds(),
-			StatusCode: statusCode,
-			Error:      ErrMissingCloudCodeProjectID.Error(),
+		projectID = GenerateSyntheticCloudCodeProjectID()
+		if writeProject != nil {
+			_ = writeProject(*account, projectID)
 		}
+		account.CloudCodeProjectID = projectID
 	}
 
 	return probeOfficialGeneration(ctx, client, account, baseURL, userAgent, modelID, targetModel, projectID, start)

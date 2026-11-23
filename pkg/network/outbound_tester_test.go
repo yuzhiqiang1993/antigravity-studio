@@ -293,7 +293,7 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 	}
 }
 
-func TestResolveCloudCodeProjectIDRequiresRealProject(t *testing.T) {
+func TestResolveCloudCodeProjectIDSynthesizesFallbackAndPersists(t *testing.T) {
 	t.Cleanup(ResetCloudCodeHostProfilesForTest)
 	ResetCloudCodeHostProfilesForTest()
 	SetCloudCodeHostVersion("2.34.0")
@@ -302,25 +302,39 @@ func TestResolveCloudCodeProjectIDRequiresRealProject(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		if r.Header.Get("Authorization") == "Bearer missing-project" {
+		switch r.Header.Get("Authorization") {
+		case "Bearer missing-project":
 			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"}}`))
-			return
+		case "Bearer html-portal":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html>login</html>`))
+		default:
+			_, _ = w.Write([]byte(fmt.Sprintf(`{"cloudaicompanionProject":"real-proj-%d"}`, n)))
 		}
-		_, _ = w.Write([]byte(fmt.Sprintf(`{"cloudaicompanionProject":"real-proj-%d"}`, n)))
 	}))
 	defer srv.Close()
 
-	// 缺失真实 cloudaicompanionProject 时必须报错阻断，绝不返回假字符串
-	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", nil, nil); err != ErrMissingCloudCodeProjectID || proj != "" {
-		t.Fatalf("missing project = (%q, %v), want ErrMissingCloudCodeProjectID", proj, err)
+	// 非 JSON 响应仍报错阻断，不盲目生成项目 ID
+	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-html"}, "html-portal", nil, nil); err == nil || proj != "" {
+		t.Fatalf("non-JSON response = (%q, %v), want error", proj, err)
+	}
+
+	// 合法 JSON 缺失 cloudaicompanionProject 时自动生成 GCP 风格随机项目 ID 并触发写回
+	var synthSaved string
+	proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", nil, func(_ model.AccountInfo, p string) error {
+		synthSaved = p
+		return nil
+	})
+	if err != nil || proj == "" || synthSaved != proj || strings.Count(proj, "-") != 2 {
+		t.Fatalf("synthesized project = (%q, %q, %v), want valid 3-segment GCP project ID", proj, synthSaved, err)
 	}
 
 	var resolved string
-	proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-real"}, "real-token", nil, func(_ model.AccountInfo, p string) error {
+	proj, err = ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-real"}, "real-token", nil, func(_ model.AccountInfo, p string) error {
 		resolved = p
 		return nil
 	})
-	if err != nil || proj != "real-proj-2" || resolved != "real-proj-2" {
+	if err != nil || proj != "real-proj-3" || resolved != "real-proj-3" {
 		t.Fatalf("real project = (%q, %q, %v)", proj, resolved, err)
 	}
 }
