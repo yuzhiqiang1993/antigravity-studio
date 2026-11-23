@@ -187,8 +187,9 @@ func (a *desktopApp) bindDesktopHooks() {
 				tc.OpenFlyout()
 			}
 		},
-		SetLightweightMode: a.applyLightweightMode,
-		BeforeQuit:         a.armQuitWatchdog,
+		SetLightweightMode:     a.applyLightweightMode,
+		SyncSessionBroadcaster: a.syncSessionBroadcaster,
+		BeforeQuit:             a.armQuitWatchdog,
 	})
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {

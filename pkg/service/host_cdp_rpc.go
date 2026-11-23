@@ -251,6 +251,9 @@ func (s *StudioService) publishCDPStatuses(statuses []model.HostCDPStatus, force
 	if unchanged {
 		return false
 	}
+	if hook := s.desktopHostBridge().SyncSessionBroadcaster; hook != nil {
+		hook()
+	}
 	s.eventBus.EmitHostCDPStatusChanged(statuses)
 	return true
 }
@@ -335,7 +338,10 @@ func (s *StudioService) currentHUDLanguage() string {
 	if s == nil || s.configStore == nil {
 		return "zh-CN"
 	}
-	return model.NormalizeHUDLanguage(s.configStore.Get().Language)
+	if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+		return model.NormalizeHUDLanguage(snap.Language)
+	}
+	return "zh-CN"
 }
 
 func (s *StudioService) hudLocalizedError(zh, en string) error {

@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -104,6 +106,26 @@ func DecodeAgyHubSummaries(file string) map[string]AgyHubSummaryItem {
 	return result
 }
 
+type agyHubSummaryCacheEntry struct {
+	mtimeNano int64
+	size      int64
+	items     map[string]AgyHubSummaryItem
+}
+
+var (
+	agyHubCacheMu sync.Mutex
+	agyHubCache   = make(map[string]agyHubSummaryCacheEntry)
+)
+
+func cloneAgyHubSummaries(src map[string]AgyHubSummaryItem) map[string]AgyHubSummaryItem {
+	out := make(map[string]AgyHubSummaryItem, len(src))
+	for k, v := range src {
+		v.WorkspacePaths = slices.Clone(v.WorkspacePaths)
+		out[k] = v
+	}
+	return out
+}
+
 // DecodeAgyHubSummariesWithStatus 区分不存在的索引和读取或解析失败。
 func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem, error) {
 	result := make(map[string]AgyHubSummaryItem)
@@ -120,6 +142,17 @@ func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem,
 	if !fi.Mode().IsRegular() || fi.Size() > agyHubMaxFileBytes {
 		return result, fmt.Errorf("invalid or oversized App summary")
 	}
+	mtimeNano := fi.ModTime().UnixNano()
+	fileSize := fi.Size()
+
+	agyHubCacheMu.Lock()
+	if cached, ok := agyHubCache[file]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+		cloned := cloneAgyHubSummaries(cached.items)
+		agyHubCacheMu.Unlock()
+		return cloned, nil
+	}
+	agyHubCacheMu.Unlock()
+
 	f, err := os.Open(file)
 	if err != nil {
 		return result, err
@@ -139,7 +172,20 @@ func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem,
 	if len(raw) > agyHubMaxFileBytes {
 		return result, fmt.Errorf("oversized App summary")
 	}
-	return decodeAgyHubSummaries(raw, fi.ModTime().UnixMilli())
+	decoded, decErr := decodeAgyHubSummaries(raw, fi.ModTime().UnixMilli())
+	if decErr == nil {
+		agyHubCacheMu.Lock()
+		if _, exists := agyHubCache[file]; !exists && len(agyHubCache) >= 16 {
+			clear(agyHubCache)
+		}
+		agyHubCache[file] = agyHubSummaryCacheEntry{
+			mtimeNano: fi.ModTime().UnixNano(),
+			size:      fi.Size(),
+			items:     cloneAgyHubSummaries(decoded),
+		}
+		agyHubCacheMu.Unlock()
+	}
+	return decoded, decErr
 }
 
 // DecodeTrajectorySummaryIDs uses the same top-level map entries as the host's

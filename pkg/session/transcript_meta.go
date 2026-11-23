@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,21 +20,45 @@ type TranscriptMeta struct {
 	ContextTokens       int64
 }
 
+type transcriptMetaCacheEntry struct {
+	mtimeNano int64
+	size      int64
+	meta      TranscriptMeta
+}
+
+var (
+	transcriptMetaCacheMu sync.Mutex
+	transcriptMetaCache   = make(map[string]transcriptMetaCacheEntry)
+)
+
 const (
-	transcriptHeadProbeLines  = 100
-	transcriptFullScanLimit   = 5 * 1024 * 1024
-	transcriptEstimateDivisor = 8 * 1024
+	transcriptHeadProbeLines   = 100
+	transcriptFullScanLimit    = 5 * 1024 * 1024
+	transcriptEstimateDivisor  = 8 * 1024
+	maxTranscriptMetaCacheSize = 1024
 )
 
 // ReadTranscriptMeta 流式解析 transcript 日志；文件缺失或损坏时返回 nil。
 func ReadTranscriptMeta(path string) *TranscriptMeta {
-	if strings.TrimSpace(path) == "" {
+	path = strings.TrimSpace(path)
+	if path == "" {
 		return nil
 	}
 	fi, err := os.Stat(path)
 	if err != nil || fi.IsDir() || fi.Size() <= 0 {
 		return nil
 	}
+	mtimeNano := fi.ModTime().UnixNano()
+	fileSize := fi.Size()
+
+	transcriptMetaCacheMu.Lock()
+	if cached, ok := transcriptMetaCache[path]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+		cp := cached.meta
+		transcriptMetaCacheMu.Unlock()
+		return &cp
+	}
+	transcriptMetaCacheMu.Unlock()
+
 	file, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -41,7 +66,6 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	defer file.Close()
 
 	meta := &TranscriptMeta{}
-	fileSize := fi.Size()
 
 	if fileSize <= transcriptFullScanLimit {
 		// 小/中文件：单遍顺序扫描，精准统计步数、标题、Token 与最后时间。
@@ -80,6 +104,7 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 				}
 			}
 		}
+		storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
 		return meta
 	}
 
@@ -107,14 +132,31 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 				meta.Title = extractTranscriptTitle(obj)
 			}
 		}
-		if ts := extractTranscriptTimestamp(obj); ts > 0 && meta.LastTimestampMillis == 0 {
+		if ts := extractTranscriptTimestamp(obj); ts > meta.LastTimestampMillis {
 			meta.LastTimestampMillis = ts
 		}
+	}
+	if modMs := fi.ModTime().UnixMilli(); modMs > meta.LastTimestampMillis {
+		meta.LastTimestampMillis = modMs
 	}
 	if estimate := int(fileSize / transcriptEstimateDivisor); estimate > meta.StepCount {
 		meta.StepCount = estimate
 	}
+	storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
 	return meta
+}
+
+func storeTranscriptMetaCache(path string, mtimeNano, size int64, meta TranscriptMeta) {
+	transcriptMetaCacheMu.Lock()
+	defer transcriptMetaCacheMu.Unlock()
+	if _, exists := transcriptMetaCache[path]; !exists && len(transcriptMetaCache) >= maxTranscriptMetaCacheSize {
+		clear(transcriptMetaCache)
+	}
+	transcriptMetaCache[path] = transcriptMetaCacheEntry{
+		mtimeNano: mtimeNano,
+		size:      size,
+		meta:      meta,
+	}
 }
 
 func newTranscriptScanner(file *os.File) *bufio.Scanner {

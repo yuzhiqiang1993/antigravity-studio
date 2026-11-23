@@ -9,7 +9,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // 会话目录构建：以物理存储根目录为唯一真相来源，每个根目录独立扫描：
@@ -85,12 +84,7 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 		return nil, references.incomplete
 	}
 
-	tokensBySession := map[string]store.SessionTokenStats{}
-	if s.activityStore != nil {
-		if aggregated, err := s.activityStore.QuerySessionTokenStats(); err == nil {
-			tokensBySession = aggregated
-		}
-	}
+	tokensBySession := s.sessionMgr.querySessionTokenStats(s.activityStore)
 
 	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
 

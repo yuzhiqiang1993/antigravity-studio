@@ -22,6 +22,7 @@ type hudSubagentWorkState struct {
 	item              model.ComposerHUDSubagentItem
 	swarmWorking      bool
 	killed            bool
+	finishedOnDisk    bool
 	hasPendingTurn    bool
 	lastPendingTs     int64
 	lastErrKind       string
@@ -264,7 +265,7 @@ func (s *StudioService) activeHUDSubagents(states map[string]*hudSubagentWorkSta
 	hasLiveRegistry := s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil
 	activeList := make([]*hudSubagentWorkState, 0, len(states))
 	for _, st := range states {
-		if !st.hasInFlightActive && !st.swarmWorking && !st.killed {
+		if !st.hasInFlightActive && !st.swarmWorking && !st.killed && !st.finishedOnDisk {
 			if step, _, _, ok := s.findValidLocalLiveStep(st.item.ID, st.lastActivityTs, st.lastActivityTs, true, nowMs); ok && step != nil {
 				_, _, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
 				st.hasInFlightActive = true

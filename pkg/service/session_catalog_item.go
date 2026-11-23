@@ -40,7 +40,7 @@ func (s *StudioService) resolveSessionCandidate(
 	if custom.IsSubagent || subagents[id] || (candidate.index != nil && candidate.index.IsSubagent) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
-	if hasTranscript && transcriptHasSubagentMarkerFile(transcriptPath) {
+	if hasTranscript && s.sessionMgr.transcriptHasSubagentMarker(transcriptPath) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
@@ -66,14 +66,22 @@ func (s *StudioService) resolveSessionCandidate(
 		dbMeta = session.ReadSessionDBMetadata(dbFile, needDBStep, needDBWorkspace, needDBTokens)
 	}
 
-	stepCount, meta := sessionCandidateSteps(candidate, transcriptPath, dbMeta.StepCount)
+	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
+	hasKnownTitle := custom.Title != "" || annotationTitle != "" ||
+		(candidate.index != nil && candidate.index.Title != "") ||
+		sessionCLITitle(candidate) != "" ||
+		sessionRowTitle(candidate.row) != ""
+	needTranscriptTokens := tokensBySession != nil &&
+		(max(st.TotalTokens, dbMeta.TokenStats.TotalTokens) <= 0 || max(st.ContextTokens, dbMeta.TokenStats.ContextTokens) <= 0)
+
+	stepCount, meta := sessionCandidateSteps(candidate, transcriptPath, dbMeta.StepCount, hasKnownTitle && !needTranscriptTokens)
 
 	// 丢弃 CLI 端的空会话（0 步）。
 	if root.sourceType == model.SessionSourceCLI && stepCount <= 0 {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
-	title := sessionCandidateTitle(candidate, custom, meta, brainDir)
+	title := sessionCandidateTitleWithAnnotation(candidate, custom, annotationTitle, annotationModMs, meta, brainDir)
 	workspacePath, workspacePaths := sessionCandidateWorkspace(candidate, custom, dbFile, hasSQLiteDB, needDBWorkspace, dbMeta)
 
 	workspaceName := ""
@@ -117,9 +125,9 @@ func (s *StudioService) resolveSessionCandidate(
 	return item, custom, hasPhysicalDB || hasTranscript, true
 }
 
-func sessionCandidateSteps(candidate sessionCandidate, transcriptPath string, stepCount int) (int, *session.TranscriptMeta) {
+func sessionCandidateSteps(candidate sessionCandidate, transcriptPath string, stepCount int, skipTranscriptForTitle bool) (int, *session.TranscriptMeta) {
 	var meta *session.TranscriptMeta
-	if transcriptPath != "" && (stepCount <= 0 || candidate.index == nil || candidate.index.Title == "") {
+	if transcriptPath != "" && (stepCount <= 0 || !skipTranscriptForTitle) {
 		meta = session.ReadTranscriptMeta(transcriptPath)
 	}
 	if stepCount <= 0 && meta != nil && meta.StepCount > 0 {
@@ -137,8 +145,14 @@ func sessionCandidateSteps(candidate sessionCandidate, transcriptPath string, st
 	return stepCount, meta
 }
 
-func sessionCandidateTitle(candidate sessionCandidate, custom sessionCustomMeta, meta *session.TranscriptMeta, brainDir string) string {
-	annotationTitle, annotationModMs := session.ReadAnnotationTitle(candidate.root.rootDir, candidate.id)
+func sessionCandidateTitleWithAnnotation(
+	candidate sessionCandidate,
+	custom sessionCustomMeta,
+	annotationTitle string,
+	annotationModMs int64,
+	meta *session.TranscriptMeta,
+	brainDir string,
+) string {
 	rowTitle := ""
 	rowModMs := candidate.rowModMs
 	if candidate.row != nil {
