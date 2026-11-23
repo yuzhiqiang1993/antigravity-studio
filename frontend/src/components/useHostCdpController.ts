@@ -6,6 +6,19 @@ import type { ComposerHUDConfig } from '../types/ipc';
 import type { CdpHostKey } from './hostCdpLogic';
 
 /**
+ * 顶栏轻量状态订阅，仅读取宿主连接状态而不触发模型候选列表与配置 RPC。
+ */
+export function useHostCdpHeaderStatus() {
+  const statuses = useHostCdpStore((state) => state.statuses);
+  const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
+  const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
+
+  useEffect(() => acquireHostCdpSubscription({ includeModelOptions: false }), []);
+
+  return { statuses, statusesLoaded, pendingActionHost };
+}
+
+/**
  * 统一连接 `useHostCdpStore` 与用户操作反馈，避免顶栏入口、配置弹窗与设置卡片重复实现逻辑。
  */
 export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => void) {

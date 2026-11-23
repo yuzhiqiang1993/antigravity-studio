@@ -7,7 +7,7 @@ import {
 import { clsx } from 'clsx';
 import { useTranslation } from '../i18n';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { useHostCdpController } from './useHostCdpController';
+import { useHostCdpController, useHostCdpHeaderStatus } from './useHostCdpController';
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
 import { noDragStyle } from '../utils/windowControls';
 import { StatusBadge } from './StatusBadge';
@@ -135,7 +135,7 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
     statuses,
     statusesLoaded,
     pendingActionHost,
-  } = useHostCdpController();
+  } = useHostCdpHeaderStatus();
 
   return (
     <HostComposerCdpHeaderControlView

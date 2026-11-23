@@ -251,10 +251,12 @@ export const useHostCdpStore = create<HostCdpStoreState>()((...args) => ({
 /**
  * 订阅宿主 CDP 状态与配置变更事件（引用计数复用，页面卸载时自动清理监听）。
  */
-export function acquireHostCdpSubscription(): () => void {
+export function acquireHostCdpSubscription(options?: { includeModelOptions?: boolean }): () => void {
   activeSubscribers += 1;
-  // The header stays mounted; reopen the settings/dialog with current catalog and BYOK options.
-  void useHostCdpStore.getState().fetchOptimizeModelOptions();
+  if (options?.includeModelOptions !== false) {
+    // Reopen settings/dialog with current catalog and BYOK options.
+    void useHostCdpStore.getState().fetchOptimizeModelOptions();
+  }
   if (activeSubscribers === 1) {
     const store = useHostCdpStore.getState();
     void store.fetchStatus(store.statusesLoaded);
@@ -263,6 +265,7 @@ export function acquireHostCdpSubscription(): () => void {
       useHostCdpStore.getState().setStatuses(statuses);
     });
     unbindHostEvent = StudioEvents.onHostStatusChanged(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void useHostCdpStore.getState().fetchStatus(true);
     });
     unbindConfigEvent = StudioEvents.onConfigUpdated((nextConfig) => {
@@ -273,7 +276,7 @@ export function acquireHostCdpSubscription(): () => void {
   }
 
   const store = useHostCdpStore.getState();
-  if (!store.configLoaded) void store.fetchConfig();
+  if (options?.includeModelOptions !== false && !store.configLoaded) void store.fetchConfig();
 
   let disposed = false;
   return () => {

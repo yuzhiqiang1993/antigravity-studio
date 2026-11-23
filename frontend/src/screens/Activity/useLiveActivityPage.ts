@@ -14,6 +14,59 @@ interface LivePageOptions {
   hideSafetyReview: boolean;
 }
 
+function useLiveActivityAppendListener(options: {
+  isPageVisible: boolean;
+  canUpsert: boolean;
+  pageSize: number;
+  hideSafetyReview: boolean;
+  pendingQuery: React.RefObject<{ updates: Map<string, ActivityLog>; refresh: boolean } | null>;
+  setPageData: React.Dispatch<React.SetStateAction<ActivityLogPage | null>>;
+  fetchLogsRef: React.RefObject<() => Promise<void>>;
+  liveRefreshTimer: React.MutableRefObject<number | null>;
+}) {
+  const { isPageVisible, canUpsert, pageSize, hideSafetyReview, pendingQuery, setPageData, fetchLogsRef, liveRefreshTimer } = options;
+  const deferredWhileHidden = useRef(false);
+
+  useEffect(() => {
+    if (isPageVisible && deferredWhileHidden.current) {
+      deferredWhileHidden.current = false;
+      void fetchLogsRef.current();
+    }
+  }, [isPageVisible, fetchLogsRef]);
+
+  useEffect(() => {
+    const unsubscribe = StudioEvents.onActivityLogAppended((incoming) => {
+      if (!incoming || !incoming.id) return;
+      if (hideSafetyReview && incoming.compression_state === 'agent_monitoring') return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        deferredWhileHidden.current = true;
+        return;
+      }
+      if (canUpsert) {
+        pendingQuery.current?.updates.set(incoming.id, incoming);
+        setPageData((prev) => (prev ? upsertActivityLogs(prev, [incoming], pageSize) : prev));
+      }
+      if (liveRefreshTimer.current === null) {
+        liveRefreshTimer.current = window.setTimeout(() => {
+          liveRefreshTimer.current = null;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            deferredWhileHidden.current = true;
+            return;
+          }
+          void fetchLogsRef.current();
+        }, 400);
+      }
+    });
+    return () => {
+      unsubscribe();
+      if (liveRefreshTimer.current !== null) {
+        window.clearTimeout(liveRefreshTimer.current);
+        liveRefreshTimer.current = null;
+      }
+    };
+  }, [canUpsert, pageSize, hideSafetyReview, pendingQuery, setPageData, fetchLogsRef, liveRefreshTimer]);
+}
+
 export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hideSafetyReview }: LivePageOptions) {
   const [pageData, setPageData] = useState<ActivityLogPage | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -74,29 +127,16 @@ export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hi
     };
   }, [fetchLogs]);
 
-  useEffect(() => {
-    const unsubscribe = StudioEvents.onActivityLogAppended((incoming) => {
-      if (!incoming || !incoming.id) return;
-      if (hideSafetyReview && incoming.compression_state === 'agent_monitoring') return;
-      if (canUpsert) {
-        pendingQuery.current?.updates.set(incoming.id, incoming);
-        setPageData((prev) => (prev ? upsertActivityLogs(prev, [incoming], pageSize) : prev));
-      }
-      if (liveRefreshTimer.current === null) {
-        liveRefreshTimer.current = window.setTimeout(() => {
-          liveRefreshTimer.current = null;
-          void fetchLogsRef.current();
-        }, 400);
-      }
-    });
-    return () => {
-      unsubscribe();
-      if (liveRefreshTimer.current !== null) {
-        window.clearTimeout(liveRefreshTimer.current);
-        liveRefreshTimer.current = null;
-      }
-    };
-  }, [canUpsert, pageSize, hideSafetyReview]);
+  useLiveActivityAppendListener({
+    isPageVisible,
+    canUpsert,
+    pageSize,
+    hideSafetyReview,
+    pendingQuery,
+    setPageData,
+    fetchLogsRef,
+    liveRefreshTimer,
+  });
 
   const invalidate = useCallback(() => {
     requestSequence.current++;

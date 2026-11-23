@@ -11,6 +11,30 @@ export function enforceTransparentViewport(): void {
   document.body.style.overflow = 'hidden';
 }
 
+function snapshotAndEnforceTransparentViewport(): () => void {
+  const html = document.documentElement;
+  const body = document.body;
+  const saved = {
+    htmlBg: [html.style.getPropertyValue('background'), html.style.getPropertyPriority('background')] as const,
+    htmlBgColor: [html.style.getPropertyValue('background-color'), html.style.getPropertyPriority('background-color')] as const,
+    bodyBg: [body.style.getPropertyValue('background'), body.style.getPropertyPriority('background')] as const,
+    bodyBgColor: [body.style.getPropertyValue('background-color'), body.style.getPropertyPriority('background-color')] as const,
+    overflow: body.style.overflow,
+  };
+  enforceTransparentViewport();
+  const restoreProp = (el: HTMLElement, prop: string, [val, prio]: readonly [string, string]) => {
+    if (val) el.style.setProperty(prop, val, prio);
+    else el.style.removeProperty(prop);
+  };
+  return () => {
+    restoreProp(html, 'background', saved.htmlBg);
+    restoreProp(html, 'background-color', saved.htmlBgColor);
+    restoreProp(body, 'background', saved.bodyBg);
+    restoreProp(body, 'background-color', saved.bodyBgColor);
+    body.style.overflow = saved.overflow;
+  };
+}
+
 export function applyDocumentTheme(
   themeMode: 'system' | 'light' | 'dark',
   palette: string,
@@ -51,37 +75,10 @@ export function useTrayWindowLifecycle({
   // 1. 强制根视口透明并保留卸载时原样式还原
   useLayoutEffect(() => {
     mountedRef.current = true;
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtmlBg = html.style.getPropertyValue('background');
-    const prevHtmlBgPriority = html.style.getPropertyPriority('background');
-    const prevHtmlBgColor = html.style.getPropertyValue('background-color');
-    const prevHtmlBgColorPriority = html.style.getPropertyPriority('background-color');
-    const prevBodyBg = body.style.getPropertyValue('background');
-    const prevBodyBgPriority = body.style.getPropertyPriority('background');
-    const prevBodyBgColor = body.style.getPropertyValue('background-color');
-    const prevBodyBgColorPriority = body.style.getPropertyPriority('background-color');
-    const prevOverflow = body.style.overflow;
-
-    enforceTransparentViewport();
-
+    const restoreStyles = snapshotAndEnforceTransparentViewport();
     return () => {
       mountedRef.current = false;
-      if (prevHtmlBg) html.style.setProperty('background', prevHtmlBg, prevHtmlBgPriority);
-      else html.style.removeProperty('background');
-      if (prevHtmlBgColor) {
-        html.style.setProperty('background-color', prevHtmlBgColor, prevHtmlBgColorPriority);
-      } else {
-        html.style.removeProperty('background-color');
-      }
-      if (prevBodyBg) body.style.setProperty('background', prevBodyBg, prevBodyBgPriority);
-      else body.style.removeProperty('background');
-      if (prevBodyBgColor) {
-        body.style.setProperty('background-color', prevBodyBgColor, prevBodyBgColorPriority);
-      } else {
-        body.style.removeProperty('background-color');
-      }
-      body.style.overflow = prevOverflow;
+      restoreStyles();
     };
   }, []);
 
