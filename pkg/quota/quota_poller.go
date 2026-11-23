@@ -60,8 +60,9 @@ func NewQuotaPollerWithRefresher(
 
 func (qp *QuotaPoller) Start(parent context.Context) {
 	if qp.accountStore != nil {
-		for _, account := range qp.accountStore.GetAccounts() {
-			if snap, ok := qp.accountStore.GetQuotaSnapshot(account.ID); ok {
+		quotas := qp.accountStore.QuotasSnapshotReadOnly()
+		for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
+			if snap, ok := quotas[account.ID]; ok {
 				store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(snap)
 			}
 		}
@@ -194,6 +195,9 @@ func (qp *QuotaPoller) runLoop(ctx context.Context) {
 
 func (qp *QuotaPoller) pollConfig() model.AppConfig {
 	if qp.configStore != nil {
+		if snap := qp.configStore.ReadOnlySnapshot(); snap != nil {
+			return *snap
+		}
 		return qp.configStore.Get()
 	}
 	return store.DefaultAppConfig()
@@ -227,7 +231,7 @@ func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, ac
 	if !active || qp.accountStore == nil || base <= lowQuotaActiveInterval {
 		return base
 	}
-	snap, ok := qp.accountStore.GetQuotaSnapshot(accountID)
+	snap, ok := qp.accountStore.QuotasSnapshotReadOnly()[accountID]
 	if !ok {
 		return base
 	}
@@ -292,7 +296,7 @@ func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
 		return states
 	}
 	cfg, active, now := qp.pollConfig(), qp.activeIDs(), time.Now()
-	for _, account := range qp.accountStore.GetAccounts() {
+	for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
 		states[account.ID] = qp.refreshState(account, account.ID, cfg, active[account.ID], now)
 	}
 	return states
@@ -318,7 +322,7 @@ func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
 		return true
 	}
 	if qp.accountStore != nil {
-		if snap, ok := qp.accountStore.GetQuotaSnapshot(account.ID); ok && snap.IsForbidden {
+		if snap, ok := qp.accountStore.QuotasSnapshotReadOnly()[account.ID]; ok && snap.IsForbidden {
 			if snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden) {
 				return true
 			}
@@ -340,7 +344,7 @@ func (qp *QuotaPoller) nextWait() time.Duration {
 	active := qp.activeIDs()
 	refreshing := qp.refreshingSnapshot()
 	now := time.Now()
-	for _, account := range qp.accountStore.GetAccounts() {
+	for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
 		if !refreshing[account.ID] && !qp.shouldSkipAutoPoll(account) {
 			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now))
 		}
@@ -368,12 +372,12 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 	refreshing := qp.refreshingSnapshot()
 	now := time.Now()
 	var due []model.AccountInfo
-	for _, account := range qp.accountStore.GetAccounts() {
+	for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
 		if refreshing[account.ID] || qp.shouldSkipAutoPoll(account) {
 			continue
 		}
 		if qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now) <= 0 {
-			due = append(due, account)
+			due = append(due, store.SnapshotAccount(account))
 		}
 	}
 	if len(due) == 0 {

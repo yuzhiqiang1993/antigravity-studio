@@ -21,7 +21,7 @@ func (p *AccountPool) EvaluateModelDispatch(
 		return res
 	}
 
-	accounts := p.accountStore.GetAccounts()
+	accounts := p.accountStore.AccountsSnapshotReadOnly()
 	quotas := p.getQuotas()
 	if quotas == nil {
 		quotas = map[string]model.AccountQuotaSnapshot{}

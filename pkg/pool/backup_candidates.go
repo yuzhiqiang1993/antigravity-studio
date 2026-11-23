@@ -4,7 +4,19 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func cloneAccountInfoSlice(in []model.AccountInfo) []model.AccountInfo {
+	if len(in) == 0 {
+		return in
+	}
+	out := make([]model.AccountInfo, len(in))
+	for i := range in {
+		out[i] = store.SnapshotAccount(in[i])
+	}
+	return out
+}
 
 // GetRankedBackupCandidates 返回指定模型族的备用候选预览，不改变当前服务账号与策略绑定。
 //
@@ -19,7 +31,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		return []model.AccountInfo{}
 	}
 
-	accounts := accountStore.GetAccounts()
+	accounts := accountStore.AccountsSnapshotReadOnly()
 	if len(accounts) == 0 {
 		return []model.AccountInfo{}
 	}
@@ -32,7 +44,7 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 		activeHostIDs = provider()
 	}
 	quotas := p.getQuotas()
-	return p.rankedBackupCandidates(hostAccountID, modelID, activeHostIDs, accounts, quotas, cfg)
+	return cloneAccountInfoSlice(p.rankedBackupCandidates(hostAccountID, modelID, activeHostIDs, accounts, quotas, cfg))
 }
 
 func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, activeHostIDs []string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) []model.AccountInfo {
@@ -131,7 +143,7 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 	if accountStore == nil {
 		return nil
 	}
-	accounts := accountStore.GetAccounts()
+	accounts := accountStore.AccountsSnapshotReadOnly()
 	if len(accounts) == 0 {
 		return nil
 	}
@@ -173,15 +185,15 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 			}
 			for _, candidate := range SortAccountsByUtility(candidates, quotas, family, effectiveCandidateMinPercent(cfg.CandidateMinPercent)) {
 				if candidate.ID != effectiveHostID && candidate.ID != servingID {
-					return []model.AccountInfo{candidate}
+					return []model.AccountInfo{store.SnapshotAccount(candidate)}
 				}
 			}
 			return nil
 		}
-		candidates := p.GetRankedBackupCandidates(effectiveHostID, modelID)
+		candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
 		for _, c := range candidates {
 			if c.ID != servingID {
-				return []model.AccountInfo{c}
+				return []model.AccountInfo{store.SnapshotAccount(c)}
 			}
 		}
 		return nil
@@ -223,15 +235,15 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 			}
 		}
 		if standby != nil {
-			return []model.AccountInfo{*standby}
+			return []model.AccountInfo{store.SnapshotAccount(*standby)}
 		}
 		return nil
 
 	default:
-		candidates := p.GetRankedBackupCandidates(effectiveHostID, modelID)
+		candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
 		for _, c := range candidates {
 			if c.ID != servingID {
-				return []model.AccountInfo{c}
+				return []model.AccountInfo{store.SnapshotAccount(c)}
 			}
 		}
 		return nil
