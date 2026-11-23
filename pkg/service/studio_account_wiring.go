@@ -35,10 +35,10 @@ func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.Acti
 	}
 	seen := make(map[string]bool)
 	var active []model.AccountInfo
-	for _, account := range accountStore.GetAccounts() {
+	for _, account := range accountStore.AccountsSnapshotReadOnly() {
 		if !seen[account.ID] && (ids[account.ID] || emails[strings.ToLower(strings.TrimSpace(account.Profile.Email))]) {
 			seen[account.ID] = true
-			active = append(active, account)
+			active = append(active, store.SnapshotAccount(account))
 		}
 	}
 	return active
@@ -84,9 +84,9 @@ func (svc *StudioService) wireAccountServices() {
 			var matchedAcc *model.AccountInfo
 			if accountStore != nil && strings.TrimSpace(refreshToken) != "" {
 				trimmed := strings.TrimSpace(refreshToken)
-				for _, acc := range accountStore.GetAccounts() {
+				for _, acc := range accountStore.AccountsSnapshotReadOnly() {
 					if strings.TrimSpace(acc.Tokens.RefreshToken) == trimmed {
-						cp := acc
+						cp := store.SnapshotAccount(acc)
 						matchedAcc = &cp
 						break
 					}

@@ -33,6 +33,42 @@ func hudLocalizedText(lang, zh, en string) string {
 	return zh
 }
 
+func (s *StudioService) loadOrQueryHUDGatewayData(
+	ctx context.Context,
+	convID string,
+	pricingSnap *store.PricingCatalog,
+) (agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
+	activityVer := s.activityStore.Version()
+	pricingRev := ""
+	if pricingSnap != nil {
+		pricingRev = pricingSnap.Revision()
+	}
+	var identityRev uint64
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		identityRev = reg.IdentityRevision()
+	}
+
+	var cached bool
+	agg, list, stepsCount, cached = s.hud.loadL1SessionCache(convID, activityVer, pricingRev, identityRev)
+	if cached {
+		return agg, list, stepsCount
+	}
+
+	agg, aggOK := s.queryConversationSessionAggregatesWithPricing(ctx, convID, pricingSnap)
+	list, listErr := s.activityStore.ListRecentSessionActivity(ctx, convID)
+	if listErr != nil || len(list) == 0 {
+		if listErr == nil && aggOK && ctx.Err() == nil {
+			s.hud.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, nil, 0)
+		}
+		return agg, nil, 0
+	}
+	stepsCount, stepsErr := s.activityStore.CountHUDCompletedSteps(ctx, convID)
+	if aggOK && stepsErr == nil && ctx.Err() == nil {
+		s.hud.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, list, stepsCount)
+	}
+	return agg, list, stepsCount
+}
+
 func (s *StudioService) queryHUDGatewaySession(
 	ctx context.Context,
 	convID string,
@@ -43,10 +79,9 @@ func (s *StudioService) queryHUDGatewaySession(
 	if s == nil || s.activityStore == nil || convID == "" {
 		return nil, hudSessionAggregates{}, false
 	}
-	agg := s.queryConversationSessionAggregates(ctx, convID)
-
-	list, err := s.activityStore.ListRecentSessionActivity(ctx, convID)
-	if err != nil || len(list) == 0 {
+	pricingSnap := s.currentPricingSnapshot()
+	agg, list, stepsCount := s.loadOrQueryHUDGatewayData(ctx, convID, pricingSnap)
+	if len(list) == 0 {
 		return nil, agg, false
 	}
 
@@ -63,7 +98,7 @@ func (s *StudioService) queryHUDGatewaySession(
 	durPtr, ttftPtr, tpsPtr := hudActivityTiming(anchor)
 
 	modelID, identityJSON, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ModelIdentityJSON), hudStringPtrVal(anchor.ExtraMetadataJSON)
-	costUSD := s.estimateHUDActivityCostWithIdentity(modelID, anchor.IsOfficialPassthrough, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
+	costUSD := estimateHUDActivityCostFromSnapshot(pricingSnap, modelID, anchor.IsOfficialPassthrough, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
 	sessionCostUSD := agg.TotalCostUSD
 	sessionTotalTokens := agg.TotalTokens
 	if sessionCostUSD == 0 && costUSD > 0 {
@@ -127,8 +162,6 @@ func (s *StudioService) queryHUDGatewaySession(
 
 	usedTokens := int64(inVal) + int64(crVal) + int64(cwVal)
 
-	stepsCount, _ := s.activityStore.CountHUDCompletedSteps(ctx, convID)
-
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {
 		hasUsage = true
@@ -189,13 +222,18 @@ func hudActivityTiming(anchor model.ActivityLog) (*int64, *int64, *float64) {
 }
 
 func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, conversationID string) hudSessionAggregates {
+	agg, _ := s.queryConversationSessionAggregatesWithPricing(ctx, conversationID, s.currentPricingSnapshot())
+	return agg
+}
+
+func (s *StudioService) queryConversationSessionAggregatesWithPricing(ctx context.Context, conversationID string, pricingSnap *store.PricingCatalog) (hudSessionAggregates, bool) {
 	var out hudSessionAggregates
 	if s == nil || s.activityStore == nil || conversationID == "" {
-		return out
+		return out, false
 	}
 	rows, err := s.activityStore.ListConversationHUDActivityRows(ctx, conversationID)
 	if err != nil {
-		return out
+		return out, false
 	}
 
 	var (
@@ -205,7 +243,8 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 		tpsCount            int
 	)
 	for _, row := range rows {
-		out.TotalCostUSD += s.estimateHUDActivityCostWithIdentity(
+		out.TotalCostUSD += estimateHUDActivityCostFromSnapshot(
+			pricingSnap,
 			row.ModelID,
 			row.IsOfficialPassthrough,
 			row.ModelIdentityJSON,
@@ -261,7 +300,7 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 		v := math.Round((tpsSum/float64(tpsCount))*10) / 10
 		out.AvgTPS = &v
 	}
-	return out
+	return out, true
 }
 
 func (s *StudioService) estimateHUDActivityCost(
@@ -280,26 +319,35 @@ func (s *StudioService) estimateHUDActivityCostWithIdentity(
 	extraJSON string,
 	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
 ) float64 {
+	return estimateHUDActivityCostFromSnapshot(s.currentPricingSnapshot(), modelID, isOfficial, identityJSON, extraJSON, inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok)
+}
+
+func estimateHUDActivityCostFromSnapshot(
+	snap *store.PricingCatalog,
+	modelID string,
+	isOfficial bool,
+	identityJSON string,
+	extraJSON string,
+	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
+) float64 {
 	// 优先按当前生效费率快照（含最新目录与用户 PricingOverrides）实时重算，
 	// 使免费/自定义单价/目录更新立即反映在 HUD；仅当当前快照无匹配时才回退历史落盘费用。
 	trimmedModel := strings.TrimSpace(modelID)
-	if trimmedModel != "" {
-		if snap := s.currentPricingSnapshot(); snap != nil {
-			var identity *model.ActivityModelIdentity
-			if strings.TrimSpace(identityJSON) != "" {
-				var parsed model.ActivityModelIdentity
-				if json.Unmarshal([]byte(identityJSON), &parsed) == nil {
-					identity = &parsed
-				}
+	if trimmedModel != "" && snap != nil {
+		var identity *model.ActivityModelIdentity
+		if strings.TrimSpace(identityJSON) != "" {
+			var parsed model.ActivityModelIdentity
+			if json.Unmarshal([]byte(identityJSON), &parsed) == nil {
+				identity = &parsed
 			}
-			keys := store.UsagePriceKeys(trimmedModel, isOfficial, identity)
-			est := snap.EstimateCostWithKeys(keys, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
-			if est.Matched {
-				if est.CostUSD > 0 {
-					return est.CostUSD
-				}
-				return 0
+		}
+		keys := store.UsagePriceKeys(trimmedModel, isOfficial, identity)
+		est := snap.EstimateCostWithKeys(keys, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
+		if est.Matched {
+			if est.CostUSD > 0 {
+				return est.CostUSD
 			}
+			return 0
 		}
 	}
 	if extraJSON != "" {

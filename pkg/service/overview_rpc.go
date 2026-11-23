@@ -2,13 +2,89 @@ package service
 
 import (
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+type overviewStatsCache struct {
+	mu            sync.Mutex
+	summaryInit   bool
+	summaryVer    uint64
+	totalRequests int64
+	totalTokens   int64
+
+	todayInit     bool
+	todayVer      uint64
+	todayDayMs    int64
+	todayRequests int64
+	avgLatencySec float64
+}
+
+func (s *StudioService) cachedSummaryStats() (int64, int64) {
+	if s.activityStore == nil {
+		return 0, 0
+	}
+	ver := s.activityStore.Version()
+	s.overviewStats.mu.Lock()
+	if s.overviewStats.summaryInit && s.overviewStats.summaryVer == ver {
+		reqs, toks := s.overviewStats.totalRequests, s.overviewStats.totalTokens
+		s.overviewStats.mu.Unlock()
+		return reqs, toks
+	}
+	s.overviewStats.mu.Unlock()
+
+	reqs, toks, err := s.activityStore.GetSummary()
+	if err == nil {
+		s.overviewStats.mu.Lock()
+		if !s.overviewStats.summaryInit || ver >= s.overviewStats.summaryVer {
+			s.overviewStats.summaryInit = true
+			s.overviewStats.summaryVer = ver
+			s.overviewStats.totalRequests = reqs
+			s.overviewStats.totalTokens = toks
+		}
+		s.overviewStats.mu.Unlock()
+	}
+	return reqs, toks
+}
+
+func (s *StudioService) cachedTodayStats() (int64, float64) {
+	if s.activityStore == nil {
+		return 0, 0
+	}
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
+	ver := s.activityStore.Version()
+
+	s.overviewStats.mu.Lock()
+	if s.overviewStats.todayInit && s.overviewStats.todayVer == ver && s.overviewStats.todayDayMs == startOfDay {
+		reqs, lat := s.overviewStats.todayRequests, s.overviewStats.avgLatencySec
+		s.overviewStats.mu.Unlock()
+		return reqs, lat
+	}
+	s.overviewStats.mu.Unlock()
+
+	reqs, lat, err := s.activityStore.GetTodayStats()
+	if err == nil {
+		s.overviewStats.mu.Lock()
+		if !s.overviewStats.todayInit || ver >= s.overviewStats.todayVer || s.overviewStats.todayDayMs != startOfDay {
+			s.overviewStats.todayInit = true
+			s.overviewStats.todayVer = ver
+			s.overviewStats.todayDayMs = startOfDay
+			s.overviewStats.todayRequests = reqs
+			s.overviewStats.avgLatencySec = lat
+		}
+		s.overviewStats.mu.Unlock()
+	}
+	return reqs, lat
+}
+
 func (s *StudioService) routingStrategySummaryName() string {
-	if s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled {
-		return "调度已关闭"
+	if s.configStore != nil {
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil && !snap.AccountPoolRelayConfig.Enabled {
+			return "调度已关闭"
+		}
 	}
 	if s.accountPool == nil {
 		return "故障转移"
@@ -37,7 +113,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 		activeReqs = s.proxyServer.GetActiveRequestsCount()
 	}
 
-	todayReqs, avgLatencySec, _ := s.activityStore.GetTodayStats()
+	todayReqs, avgLatencySec := s.cachedTodayStats()
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
 		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
@@ -78,12 +154,8 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 
 // GetSummary 获取系统汇总指标。
 func (s *StudioService) GetSummary() model.SystemSummaryDTO {
-	var reqCount, tokenCount, todayReqs int64
-	var avgLatencySec float64
-	if s.activityStore != nil {
-		reqCount, tokenCount, _ = s.activityStore.GetSummary()
-		todayReqs, avgLatencySec, _ = s.activityStore.GetTodayStats()
-	}
+	reqCount, tokenCount := s.cachedSummaryStats()
+	todayReqs, avgLatencySec := s.cachedTodayStats()
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
 		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
@@ -99,23 +171,27 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 
 	strategyName := s.routingStrategySummaryName()
 
-	var accountCount int
+	var accounts []model.AccountInfo
+	if s.accountStore != nil {
+		accounts = s.accountStore.AccountsSnapshotReadOnly()
+	}
+	accountCount := len(accounts)
+
 	var relayStatus relayPoolStatus
 	modelDispatchEnabled := false
 	hasModelDispatchRules := false
 	if s.configStore != nil {
-		relayCfg := s.configStore.Get().AccountPoolRelayConfig
-		if s.accountStore != nil {
-			relayCfg = model.NormalizeRelayConfigWithAccounts(relayCfg, s.accountStore.GetAccounts())
-		}
-		modelDispatchEnabled = relayCfg.ModelDispatchEnabled
-		hasModelDispatchRules = relayCfg.HasModelDispatchRules()
-	}
-	if s.accountStore != nil {
-		accounts := s.accountStore.GetAccounts()
-		accountCount = len(accounts)
-		if s.configStore != nil {
-			relayStatus = s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), s.configStore.Get().AccountPoolRelayConfig)
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			rawRelayCfg := snap.AccountPoolRelayConfig
+			relayCfg := rawRelayCfg
+			if s.accountStore != nil {
+				relayCfg = model.NormalizeRelayConfigWithAccounts(rawRelayCfg, accounts)
+			}
+			modelDispatchEnabled = relayCfg.ModelDispatchEnabled
+			hasModelDispatchRules = relayCfg.HasModelDispatchRules()
+			if s.accountStore != nil {
+				relayStatus = s.evaluateRelayPoolStatus(accounts, s.accountStore.QuotasSnapshotReadOnly(), rawRelayCfg)
+			}
 		}
 	}
 

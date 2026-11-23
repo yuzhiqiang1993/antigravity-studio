@@ -65,6 +65,10 @@ func (svc *StudioService) wireHostAccountProviders() {
 		hostAccountSync := svc.hostAccountSync
 		accountPool.SetActiveHostIDsProvider(func() []string {
 			emails := hostAccountSync.ActiveHostEmails()
+			accounts := accountStore.AccountsSnapshotReadOnly()
+			if len(accounts) == 0 {
+				return nil
+			}
 			var ids []string
 			seen := make(map[string]bool, 4)
 			for _, email := range []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]} {
@@ -72,7 +76,7 @@ func (svc *StudioService) wireHostAccountProviders() {
 				if email == "" {
 					continue
 				}
-				for _, acc := range accountStore.GetAccounts() {
+				for _, acc := range accounts {
 					if acc.ID == "" || seen[acc.ID] {
 						continue
 					}
