@@ -164,12 +164,34 @@ func (s *ActivityStore) PatchExtraMetadata(logID string, patch map[string]any) {
 
 func (s *ActivityStore) batchWriter() {
 	defer s.wg.Done()
-	ticker := time.NewTicker(150 * time.Millisecond)
-	defer ticker.Stop()
+	const flushInterval = 150 * time.Millisecond
+	flushTimer := time.NewTimer(flushInterval)
+	if !flushTimer.Stop() {
+		select {
+		case <-flushTimer.C:
+		default:
+		}
+	}
+	defer flushTimer.Stop()
+	timerActive := false
 
 	var batch []logItem
 
+	stopTimer := func() {
+		if !timerActive {
+			return
+		}
+		if !flushTimer.Stop() {
+			select {
+			case <-flushTimer.C:
+			default:
+			}
+		}
+		timerActive = false
+	}
+
 	flush := func() {
+		stopTimer()
 		if len(batch) == 0 {
 			return
 		}
@@ -204,8 +226,12 @@ func (s *ActivityStore) batchWriter() {
 			batch = append(batch, item)
 			if len(batch) >= 50 {
 				flush()
+			} else if !timerActive {
+				flushTimer.Reset(flushInterval)
+				timerActive = true
 			}
-		case <-ticker.C:
+		case <-flushTimer.C:
+			timerActive = false
 			flush()
 		}
 	}
