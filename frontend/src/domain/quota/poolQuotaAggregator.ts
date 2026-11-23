@@ -136,6 +136,7 @@ export interface AccountAnomaly {
 const TOS_SUSPENSION_RE =
   /tos_violation|terms of service|violation of terms|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|project has been suspended|account_disabled|account_banned/i;
 const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
+const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-association-form';
 
 const VALIDATION_FIELD_RE = /"?(?:validation_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
@@ -310,6 +311,7 @@ function resolveForbiddenAnomaly(
       summary: s.accountsAnomalyRegionSummary,
       rawError: specificError,
       suggestion: s.accountsAnomalyRegionSuggestion,
+      verificationUrl: DEFAULT_COUNTRY_ASSOCIATION_URL,
     };
   }
 

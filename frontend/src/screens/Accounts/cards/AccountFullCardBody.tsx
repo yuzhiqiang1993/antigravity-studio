@@ -165,6 +165,9 @@ function resolveAnomalyPanelAction(
   if (anomaly.kind === 'suspended') {
     return { label: t('accountsAnomalyAppealAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
   }
+  if (anomaly.kind === 'region') {
+    return { label: t('accountsAnomalyChangeRegionAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
+  }
   if (anomaly.kind === 'expired') {
     return {
       label: t('accountsAnomalyReauthAction'),
