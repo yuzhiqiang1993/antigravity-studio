@@ -46,6 +46,10 @@ export interface ActivityStreamRowItem {
   isSubagent?: boolean;
   parentSessionId?: string;
   subagentTask?: string;
+  subagentTypeName?: string;
+  subagentRole?: string;
+  subagentRoleBucket?: string;
+  subagentPolicyMatch?: string;
 
   sessionId?: string;
   sessionTitle?: string;

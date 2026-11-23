@@ -466,6 +466,8 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     previous.hostDetail === next.hostDetail &&
     previous.directoryPath === next.directoryPath &&
     previous.isSubagent === next.isSubagent &&
+    (previous.subagentCount ?? 0) === (next.subagentCount ?? 0) &&
+    (previous.activeSubagentCount ?? 0) === (next.activeSubagentCount ?? 0) &&
     previous.isAbnormal === next.isAbnormal &&
     previous.isEmpty === next.isEmpty &&
     previous.isPinned === next.isPinned

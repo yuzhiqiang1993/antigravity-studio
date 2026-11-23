@@ -10,6 +10,8 @@ import {
   Terminal,
   Loader2,
   AlertTriangle,
+  ChevronDown,
+  GitBranch,
 } from 'lucide-react';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { StudioTooltip } from '../../../components/StudioTooltip';
@@ -201,6 +203,8 @@ interface SessionTitleProps {
   isGeneratingTitle: boolean;
   isActive: boolean;
   activeActionLabel: string | undefined;
+  subagentsExpanded?: boolean;
+  onToggleSubagents?: () => void;
   onRename?: (session: SessionSummary) => void;
 }
 
@@ -210,6 +214,8 @@ export function SessionTitle({
   isGeneratingTitle,
   isActive,
   activeActionLabel,
+  subagentsExpanded = false,
+  onToggleSubagents,
   onRename,
 }: SessionTitleProps) {
   const { t } = useTranslation();
@@ -270,6 +276,33 @@ export function SessionTitle({
           size="sm"
           className="shrink-0"
         />
+      )}
+
+      {(Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) > 0) && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSubagents?.();
+          }}
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            subagentsExpanded
+              ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)]'
+              : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_50%,transparent)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]'
+          }`}
+        >
+          <GitBranch size={11} className="shrink-0" />
+          <span className="tabular-nums">
+            {t('sessionsSubagentBadge', { count: Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) })}
+          </span>
+          {(session.activeSubagentCount ?? 0) > 0 && (
+            <span className="inline-flex items-center gap-1 text-[var(--studio-status-success-fg,#10B981)]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+              <span className="tabular-nums">{t('sessionsSubagentActiveSuffix', { count: session.activeSubagentCount ?? 0 })}</span>
+            </span>
+          )}
+          <ChevronDown size={11} className={`shrink-0 transition-transform duration-150 ${subagentsExpanded ? 'rotate-180' : ''}`} />
+        </button>
       )}
     </div>
   );

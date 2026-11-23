@@ -1,39 +1,31 @@
-import type { SubagentModelCandidate } from '../subagentModelUtils';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, ChevronDown, Info, RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
-import type { AppConfig } from '../../../types/ipc';
+import { Bot, Info, RefreshCw, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react';
+import type { AppConfig, SubagentRoleRule } from '../../../types/ipc';
 import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
 import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/SettingRow';
 import { StudioPillGroup } from '../components/StudioPillGroup';
-import {
-  StudioDropdownMenu,
-  StudioDropdownMenuItem,
-  StudioMenuDivider,
-  StudioMenuSectionLabel,
-} from '../../../components/StudioMenu';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../../domain/model/types';
 import {
+  normalizeSubagentMode,
   resolveHostVisibleSubagentCandidates,
   type SubagentModelMode,
 } from '../subagentModelUtils';
+import { SubagentModelDropdown } from './SubagentModelDropdown';
+import { SubagentRoleRulesSection } from './SubagentRoleRulesSection';
 
 export interface SubagentModelSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }
 
-/** 子代理模型策略设置节。 */
-export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSectionProps> = ({
-  config,
-  onUpdateConfig,
-}) => {
+function useSubagentCatalogCandidates(config: AppConfig | null) {
   const { s } = useTranslation();
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const rawOfficialModels = useModelStore((state) => state.officialCatalog?.models);
   const catalogRefreshing = useModelStore((state) => state.catalogRefreshing);
   const [isEnsuringCatalog, setIsEnsuringCatalog] = useState(false);
+
   const officialModels = useMemo<OfficialCatalogModel[]>(
     () => (rawOfficialModels ? (rawOfficialModels as any[]).map(toFrontendOfficialModel) : []),
     [rawOfficialModels],
@@ -51,18 +43,11 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
     };
   }, []);
 
-  const policy = config?.subagent_model_policy;
-  const selectedMode: SubagentModelMode = policy?.mode === 'custom' ? 'custom' : 'inherit';
-  const selectedModelId = policy?.model_id ?? null;
   const candidates = useMemo(
     () => (config ? resolveHostVisibleSubagentCandidates(config, officialModels, s) : []),
     [config, officialModels, s],
   );
-  const isCurrentModelAvailable =
-    selectedMode !== 'custom' ||
-    !selectedModelId?.trim() ||
-    candidates.some((candidate) => candidate.id === selectedModelId);
-  const activeCandidate = candidates.find((candidate) => candidate.id === selectedModelId);
+
   const groupedCandidates = useMemo(() => {
     const groups = new Map<string, typeof candidates>();
     candidates.forEach((candidate) => {
@@ -73,8 +58,34 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
     return Array.from(groups.entries());
   }, [candidates]);
 
-  const updatePolicy = (mode: SubagentModelMode, modelId: string | null) => {
-    onUpdateConfig({ subagent_model_policy: { mode, model_id: modelId } });
+  const isCatalogLoading = (isEnsuringCatalog || catalogRefreshing) && officialModels.length === 0;
+  return { candidates, groupedCandidates, isCatalogLoading };
+}
+
+/** 子代理模型策略设置节（全局兜底策略 + 分角色/精确类型覆盖规则）。 */
+export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSectionProps> = ({
+  config,
+  onUpdateConfig,
+}) => {
+  const { s } = useTranslation();
+  const { candidates, groupedCandidates, isCatalogLoading } = useSubagentCatalogCandidates(config);
+  const policy = config?.subagent_model_policy;
+  const selectedMode: SubagentModelMode = normalizeSubagentMode(policy?.mode);
+  const selectedModelId = policy?.model_id ?? null;
+  const roleRules = policy?.role_rules ?? [];
+  const isCurrentModelAvailable =
+    selectedMode !== 'custom' ||
+    !selectedModelId?.trim() ||
+    candidates.some((candidate) => candidate.id === selectedModelId);
+
+  const updatePolicy = (
+    mode: SubagentModelMode,
+    modelId: string | null,
+    nextRoleRules: SubagentRoleRule[] = roleRules,
+  ) => {
+    onUpdateConfig({
+      subagent_model_policy: { mode, model_id: modelId, role_rules: nextRoleRules },
+    });
   };
 
   return (
@@ -94,6 +105,7 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
               )
             }
             options={[
+              { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
               { value: 'inherit', label: s.settingsSubagentModeInherit },
               { value: 'custom', label: s.settingsSubagentModeCustom },
             ]}
@@ -103,23 +115,36 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
 
       <PolicyModeBanner
         mode={selectedMode}
-        isModelAvailable={isCurrentModelAvailable || ((isEnsuringCatalog || catalogRefreshing) && officialModels.length === 0)}
+        isModelAvailable={isCurrentModelAvailable || isCatalogLoading}
       />
 
       {selectedMode === 'custom' && (
         <>
           <SettingsDivider />
-          <SubagentModelPicker
-            setModelMenuOpen={setModelMenuOpen}
-            modelMenuOpen={modelMenuOpen}
-            activeCandidate={activeCandidate}
-            selectedModelId={selectedModelId}
-            candidates={candidates}
-            groupedCandidates={groupedCandidates}
-            updatePolicy={updatePolicy}
-          />
+          <div className="py-1">
+            <SettingRow
+              icon={<Bot size={18} />}
+              title={s.settingsSubagentTargetModel}
+              description={s.settingsSubagentTargetModelDesc}
+            >
+              <SubagentModelDropdown
+                selectedModelId={selectedModelId}
+                candidates={candidates}
+                groupedCandidates={groupedCandidates}
+                onSelect={(modelId) => updatePolicy('custom', modelId)}
+              />
+            </SettingRow>
+          </div>
         </>
       )}
+
+      <SettingsDivider />
+      <SubagentRoleRulesSection
+        rules={roleRules}
+        candidates={candidates}
+        groupedCandidates={groupedCandidates}
+        onChangeRules={(nextRules) => updatePolicy(selectedMode, selectedModelId, nextRules)}
+      />
     </SettingsCard>
   );
 };
@@ -149,14 +174,23 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
           border: 'var(--studio-badge-info-border)',
           fg: 'var(--studio-badge-info-fg)',
         }
-      : {
-          icon: <RefreshCw size={18} />,
-          title: s.settingsSubagentModeInherit,
-          desc: s.settingsSubagentModeInheritDesc,
-          bg: 'var(--studio-badge-active-bg)',
-          border: 'var(--studio-badge-active-border)',
-          fg: 'var(--studio-badge-active-fg)',
-        };
+      : mode === 'inherit'
+        ? {
+            icon: <RefreshCw size={18} />,
+            title: s.settingsSubagentModeInherit,
+            desc: s.settingsSubagentModeInheritDesc,
+            bg: 'var(--studio-badge-active-bg)',
+            border: 'var(--studio-badge-active-border)',
+            fg: 'var(--studio-badge-active-fg)',
+          }
+        : {
+            icon: <Sparkles size={18} />,
+            title: s.settingsSubagentModeOfficialDefault,
+            desc: s.settingsSubagentModeOfficialDefaultDesc,
+            bg: 'var(--studio-badge-active-bg)',
+            border: 'var(--studio-badge-active-border)',
+            fg: 'var(--studio-badge-active-fg)',
+          };
 
   return (
     <div
@@ -170,7 +204,9 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
         {meta.icon}
       </span>
       <div className="min-w-0">
-        <div className="text-xs font-semibold" style={{ color: meta.fg }}>{meta.title}</div>
+        <div className="text-xs font-semibold" style={{ color: meta.fg }}>
+          {meta.title}
+        </div>
         <div className="mt-0.5 text-[11px] leading-snug text-[var(--studio-text-secondary)]">
           {meta.desc}
         </div>
@@ -178,101 +214,3 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
     </div>
   );
 };
-
-interface SubagentModelPickerProps {
-  setModelMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  modelMenuOpen: boolean;
-  activeCandidate: SubagentModelCandidate | undefined;
-  selectedModelId: string | null;
-  candidates: SubagentModelCandidate[];
-  groupedCandidates: [string, SubagentModelCandidate[]][];
-  updatePolicy: (mode: SubagentModelMode, modelId: string | null) => void;
-}
-
-function SubagentModelPicker({
-  setModelMenuOpen,
-  modelMenuOpen,
-  activeCandidate,
-  selectedModelId,
-  candidates,
-  groupedCandidates,
-  updatePolicy,
-}: SubagentModelPickerProps) {
-  const { s } = useTranslation();
-
-  return (
-    <div className="py-1">
-      <SettingRow
-        icon={<Bot size={18} />}
-        title={s.settingsSubagentTargetModel}
-        description={s.settingsSubagentTargetModelDesc}
-      >
-        <div className="relative w-[280px]">
-          <button
-            type="button"
-            onClick={() => setModelMenuOpen((open) => !open)}
-            className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors"
-            style={{
-              borderColor: modelMenuOpen
-                ? 'var(--md-sys-color-primary)'
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
-              backgroundColor: modelMenuOpen
-                ? 'var(--md-sys-color-surface-container-high)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
-            }}
-          >
-            <span className="flex min-w-0 items-center gap-1.5">
-              <Bot size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-              <span className="truncate font-mono text-xs text-[var(--md-sys-color-on-surface)]">
-                {activeCandidate
-                  ? `[${activeCandidate.sourceName}] ${activeCandidate.displayName}`
-                  : selectedModelId?.trim()
-                    ? selectedModelId
-                    : s.commonNotSet}
-              </span>
-            </span>
-            <ChevronDown
-              size={13}
-              className={`shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
-                modelMenuOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          <StudioDropdownMenu
-            open={modelMenuOpen}
-            onClose={() => setModelMenuOpen(false)}
-            align="right"
-            minWidth={280}
-            maxHeight={300}
-          >
-            {candidates.length === 0 ? (
-              <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                {s.settingsSubagentCandidateEmpty}
-              </div>
-            ) : (
-              groupedCandidates.map(([sourceName, items], groupIndex) => (
-                <div key={sourceName}>
-                  {groupIndex > 0 && <StudioMenuDivider />}
-                  <StudioMenuSectionLabel text={sourceName} />
-                  {items.map((candidate) => (
-                    <StudioDropdownMenuItem
-                      key={candidate.id}
-                      text={candidate.displayName}
-                      isSelected={candidate.id === selectedModelId}
-                      showCheckSlot
-                      onClick={() => {
-                        updatePolicy('custom', candidate.id);
-                        setModelMenuOpen(false);
-                      }}
-                    />
-                  ))}
-                </div>
-              ))
-            )}
-          </StudioDropdownMenu>
-        </div>
-      </SettingRow>
-    </div>
-  );
-}

@@ -55,6 +55,10 @@ export interface SessionSummary {
   hostDetail?: string;
   /** 是否为子代理会话（子代理会话不进主列表） */
   isSubagent: boolean;
+  /** 关联子代理总数（磁盘与活动日志融合去重后，不含孙代或含全部后代按后端谱系统计） */
+  subagentCount?: number;
+  /** 当前正在执行的活跃子代理数量 */
+  activeSubagentCount?: number;
   /** 是否异常会话 */
   isAbnormal: boolean;
   /** 是否空壳会话（无任何对话内容，仅有会话库） */
