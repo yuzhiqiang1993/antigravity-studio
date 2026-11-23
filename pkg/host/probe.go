@@ -80,6 +80,57 @@ func (p *ProcessProbe) ScanProcesses(ctx context.Context) ([]ProcessSnapshot, er
 	}
 }
 
+func cutLeadingIntField(raw []byte) (val int, rest []byte, ok bool) {
+	i := 0
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
+		i++
+	}
+	if i >= len(raw) {
+		return 0, nil, false
+	}
+	start := i
+	neg := false
+	if raw[i] == '-' {
+		neg = true
+		i++
+	}
+	if i >= len(raw) || raw[i] < '0' || raw[i] > '9' {
+		return 0, nil, false
+	}
+	n := 0
+	for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+		n = n*10 + int(raw[i]-'0')
+		i++
+	}
+	if i < len(raw) && raw[i] != ' ' && raw[i] != '\t' {
+		return 0, nil, false
+	}
+	if neg {
+		n = -n
+	}
+	return n, raw[i:], start < i
+}
+
+func parseDarwinPSLine(rawLine []byte) (pid, ppid int, args string, ok bool) {
+	line := bytes.TrimSpace(rawLine)
+	if len(line) == 0 {
+		return 0, 0, "", false
+	}
+	pid, rest, ok := cutLeadingIntField(line)
+	if !ok || pid <= 0 {
+		return 0, 0, "", false
+	}
+	ppid, rest, ok = cutLeadingIntField(rest)
+	if !ok {
+		return 0, 0, "", false
+	}
+	rest = bytes.TrimSpace(rest)
+	if len(rest) == 0 {
+		return 0, 0, "", false
+	}
+	return pid, ppid, string(rest), true
+}
+
 func (p *ProcessProbe) scanProcessesDarwin(ctx context.Context) ([]ProcessSnapshot, error) {
 	table := p.darwinTable
 	if table == nil {
@@ -91,32 +142,25 @@ func (p *ProcessProbe) scanProcessesDarwin(ctx context.Context) ([]ProcessSnapsh
 		return nil, fmt.Errorf("ps command failed: %w", err)
 	}
 
-	var snapshots []ProcessSnapshot
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+	snapshots := make([]ProcessSnapshot, 0, bytes.Count(out, []byte{'\n'}))
+	for rem := out; len(rem) > 0; {
+		var rawLine []byte
+		if idx := bytes.IndexByte(rem, '\n'); idx >= 0 {
+			rawLine = rem[:idx]
+			rem = rem[idx+1:]
+		} else {
+			rawLine = rem
+			rem = nil
+		}
+		pid, ppid, args, ok := parseDarwinPSLine(rawLine)
+		if !ok {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		pid, err1 := strconv.Atoi(fields[0])
-		ppid, err2 := strconv.Atoi(fields[1])
-		if err1 != nil || err2 != nil || pid <= 0 {
-			continue
-		}
-		args := strings.TrimSpace(line[len(fields[0]):])
-		args = strings.TrimSpace(args[len(fields[1]):])
 		comm := commandExecutable(args)
 		snapshots = append(snapshots, ProcessSnapshot{
 			PID: pid, PPID: ppid, Executable: comm, CommandLine: args,
 			startTimeUnverified: true, executableUnverified: true,
 		})
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
 	}
 	identity := p.darwinIdentity
 	if identity == nil {
