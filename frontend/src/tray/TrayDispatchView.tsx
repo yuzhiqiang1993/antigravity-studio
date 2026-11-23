@@ -209,21 +209,23 @@ function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEma
             ? maskEmailIfNeeded(hostAccount.profile?.email || hostAccount.id)
             : copy.dispatch.noHostAccount}
         </span>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
         {renderTierBadge(hostTier, {
           snapshot: hostAccount ? quotas[hostAccount.id] : undefined,
           fallbackTier: hostAccount?.profile?.tier,
           isDark,
         })}
+        {hostQuotaDisplay && (
+          <span
+            className="text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0"
+            style={hostQuotaColorStyle}
+          >
+            {hostQuotaDisplay.text}
+          </span>
+        )}
       </div>
-
-      {hostQuotaDisplay && (
-        <span
-          className="text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0"
-          style={hostQuotaColorStyle}
-        >
-          {hostQuotaDisplay.text}
-        </span>
-      )}
     </div>
   );
 }

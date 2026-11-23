@@ -306,13 +306,6 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
               className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed" />
             <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
               <div className="flex min-w-0 items-center gap-2">
-                <StudioTierBadge
-                  tier={tierBadge.tier}
-                  label={t(tierBadge.labelKey)}
-                  style={tierBadge.style}
-                  size="sm"
-                  title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
-                />
                 <span
                   className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
                   title={isPrivacyMode
@@ -333,6 +326,13 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
                 )}
               </div>
             </div>
+            <StudioTierBadge
+              tier={tierBadge.tier}
+              label={t(tierBadge.labelKey)}
+              style={tierBadge.style}
+              size="sm"
+              title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
+            />
             <QuotaPill label="Gemini" percent={geminiPercent} />
             {hasClaudeAccounts && <QuotaPill label="Claude" percent={claudePercent} />}
             <RankBadge rank={rank} />
