@@ -1,5 +1,5 @@
 import React from 'react';
-import { Network, TriangleAlert, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert } from 'lucide-react';
+import { Network, TriangleAlert, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
@@ -12,7 +12,7 @@ import {
   type AccountCardState,
 } from '../../../domain/quota/types';
 import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
-import { CardActionButton } from './AccountCardBadges';
+import { AccountEmailCopyButton, CardActionButton } from './AccountCardBadges';
 import { CompactQuotaBar } from './AccountQuotaViews';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
@@ -69,28 +69,13 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
           />
         </StudioTooltip>
 
-        <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
-          <button
-            type="button"
-            onClick={() => actions.onCopyEmail?.()}
-            className="flex min-w-0 shrink cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          >
-            <span
-              className="truncate text-[13px] font-semibold"
-              style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-            >
-              {displayEmail}
-            </span>
-            {account.customNote && account.customNote.trim() !== '' && (
-              <span
-                className="hidden truncate text-[11px] font-medium sm:inline"
-                style={{ color: 'var(--studio-text-secondary, #334155)' }}
-              >
-                ({account.customNote.trim()})
-              </span>
-            )}
-          </button>
-        </StudioTooltip>
+        <AccountEmailCopyButton
+          displayEmail={displayEmail}
+          customNote={account.customNote}
+          tooltip={t('accountsEmailTooltip', { email: displayEmail })}
+          onCopy={() => actions.onCopyEmail?.()}
+          compact
+        />
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
@@ -172,8 +157,11 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
           type="button"
           data-anomaly-kind={anomaly.kind}
           onClick={onOpenAnomaly}
-          className="flex h-full w-full cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-left transition-all hover:brightness-95"
-          style={{ backgroundColor: containerBg, borderColor }}
+          className="group/anom flex h-full w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors hover:brightness-[0.98]"
+          style={{
+            backgroundColor: containerBg,
+            borderColor,
+          }}
         >
           <span
             className={`line-clamp-2 text-[11px] font-medium ${state.modelTab === 'GEMINI' ? 'leading-[16px]' : 'leading-[14px]'}`}
@@ -181,6 +169,11 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
           >
             {anomaly.summary}
           </span>
+          <ChevronDown
+            size={12}
+            className="-rotate-90 shrink-0 opacity-45 transition-transform duration-150 group-hover/anom:translate-x-0.5 group-hover/anom:opacity-85"
+            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+          />
         </button>
       </div>
     );

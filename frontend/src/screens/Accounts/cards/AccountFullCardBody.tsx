@@ -16,6 +16,7 @@ import {
 import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
 import {
   AccountAnomalyBadge,
+  AccountEmailCopyButton,
   CardActionButton,
   FeatureCapabilityBadges,
   ModelStatusDot,
@@ -71,28 +72,12 @@ function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
   return (
     <div className="flex h-6 w-full items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center">
-        <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
-          <button
-            type="button"
-            onClick={() => actions.onCopyEmail?.()}
-            className="flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          >
-            <span
-              className="truncate text-[14px] font-semibold"
-              style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-            >
-              {displayEmail}
-            </span>
-            {account.customNote && account.customNote.trim() !== '' && (
-              <span
-                className="truncate text-[12px] font-medium"
-                style={{ color: 'var(--studio-text-secondary, #334155)' }}
-              >
-                ({account.customNote.trim()})
-              </span>
-            )}
-          </button>
-        </StudioTooltip>
+        <AccountEmailCopyButton
+          displayEmail={displayEmail}
+          customNote={account.customNote}
+          tooltip={t('accountsEmailTooltip', { email: displayEmail })}
+          onCopy={() => actions.onCopyEmail?.()}
+        />
       </div>
 
       {hasRightBadges && (
@@ -228,16 +213,19 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
     <div className={`flex w-full flex-1 flex-col justify-center py-1 ${bodyMinHeight}`}>
       <div
         data-anomaly-kind={anomaly.kind}
-        className="flex w-full flex-col gap-3 rounded-xl border p-4"
-        style={{ backgroundColor: containerBg, borderColor }}
+        className="flex w-full flex-col gap-3 rounded-xl border p-4 transition-colors"
+        style={{
+          backgroundColor: containerBg,
+          borderColor,
+        }}
       >
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-lg"
                 style={{
-                  backgroundColor: `color-mix(in srgb, ${accentColor} ${isDark ? 22 : 12}%, transparent)`,
+                  backgroundColor: `color-mix(in srgb, ${accentColor} ${isDark ? 20 : 12}%, transparent)`,
                   color: accentColor,
                 }}
               >
@@ -259,7 +247,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
           </div>
 
           <p
-            className="m-0 text-[12px] leading-[18px]"
+            className="m-0 text-[12px] leading-[19px]"
             style={{ color: 'var(--studio-text-secondary, #334155)' }}
           >
             {anomaly.summary}
@@ -272,10 +260,10 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
               type="button"
               disabled={primaryAction.disabled}
               onClick={primaryAction.onClick}
-              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-all hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold shadow-2xs transition-all hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-                borderColor: `color-mix(in srgb, ${accentColor} 35%, transparent)`,
+                borderColor: `color-mix(in srgb, ${accentColor} 32%, transparent)`,
                 color: titleColor,
               }}
             >
@@ -286,7 +274,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
           <button
             type="button"
             onClick={() => onOpenAnomaly?.()}
-            className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
             style={{ color: 'var(--studio-text-secondary, #334155)' }}
           >
             {t('accountsAnomalyViewDetails')}
@@ -444,7 +432,13 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
         {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div
+        className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
+          menuOpen || isSwitching || isRefreshingNow
+            ? 'opacity-100'
+            : 'opacity-75 group-hover/card:opacity-100 group-focus-within/card:opacity-100'
+        }`}
+      >
         <CardActionButton
           animation={switchFeedback ? undefined : repeat}
           interaction="click-replay"

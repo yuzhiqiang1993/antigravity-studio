@@ -130,10 +130,6 @@ export const AccountCardItem = React.memo<AccountCardItemProps>((props) => {
     <div
       data-flip-id={acc.id}
       className="flex w-full flex-col"
-      style={{
-        contentVisibility: 'auto',
-        containIntrinsicSize: isCompactMode ? 'auto 168px' : 'auto 248px',
-      }}
     >
       <AccountCard
         account={cardUiModel}

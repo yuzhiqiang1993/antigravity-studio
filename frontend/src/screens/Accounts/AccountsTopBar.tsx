@@ -151,7 +151,17 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
             }}
           >
             {renderRefreshTools(props, toolbarStateState)}
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px shrink-0"
+              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)' }}
+            />
             {renderVisibilityTools(props, toolbarStateState)}
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px shrink-0"
+              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)' }}
+            />
 
             {/* 5. 更多操作 */}
             <div className="relative">
