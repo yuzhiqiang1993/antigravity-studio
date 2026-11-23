@@ -150,11 +150,23 @@ test('STUDIO_OBFUSCATE=1 enforces anonymized asset names and obfuscated chunks',
 
   const { dist: okDist } = await fixture(t, {
     'index.html': '<!doctype html><script type="module" src="/assets/BUnJYbT_.js"></script>',
-    'assets/BUnJYbT_.js': 'const _0x1a2b3c = () => 1; console.log(_0x1a2b3c());',
+    'assets/BUnJYbT_.js': 'function a(b){return b-(0x142e*-0x1+0x2f3e);} console.log(a(1));',
     'assets/DSNiWBz1.css': 'body{margin:0}',
   });
   const okResult = run(okDist, obfEnv);
   assert.equal(okResult.status, 0, okResult.stderr);
+
+  const { dist: i18nKeyLeakDist } = await fixture(t, {
+    'index.html': '<!doctype html>',
+    'assets/BUnJYbT_.js': 'const x = 0x1a*-0x2; const dict = { accountsWakeStep3RunningHint: 1 };',
+  });
+  rejects(i18nKeyLeakDist, /unobfuscated application literal leaked/, obfEnv);
+
+  const { dist: regexLeakDist } = await fixture(t, {
+    'index.html': '<!doctype html>',
+    'assets/BUnJYbT_.js': 'const x = 0x1a*-0x2; const re = /401|invalid_grant|token (?:expired|revoked)/i;',
+  });
+  rejects(regexLeakDist, /unobfuscated application literal leaked/, obfEnv);
 
   const { dist: namedDist } = await fixture(t, {
     'index.html': '<!doctype html>',

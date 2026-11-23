@@ -10,7 +10,10 @@ const plaintextLeakPatterns = [
   /(['"`])StudioService\.[A-Z]/,
   /(['"`])应用偏好与配置\1/,
   /(['"`])\[Events\] Failed to bind /,
+  /\b(?:accountsWakeStep3RunningHint|claudeScreeningProgressOverview|composerHudStopHostBtn|settingsNetworkDiagTitle)\b/,
+  /\/[^/\r\n]*invalid_grant\|token\s*\(\?:expired\|revoked\)/i,
 ];
+const obfuscatedCodeMarkerPattern = /(?:_0x[0-9a-f]{4,}|0x[0-9a-f]+\*-?0x[0-9a-f]+|\(function\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\{(?:let|const|var) [A-Za-z_$][\w$]*=\{(?:[A-Za-z0-9_$]+:(?:\d+|['"`][^'"`]{4}['"`]),){3})/;
 const forbiddenDirectories = new Set([
   '.git', '.svn', '.hg', 'node_modules', '__tests__', '__mocks__',
   '__snapshots__', 'coverage', '.nyc_output', 'test-results', 'playwright-report',
@@ -98,7 +101,7 @@ async function checkReleaseAssets(directory) {
             break;
           }
         }
-        if (/_0x[0-9a-f]{4,}/.test(content)) {
+        if (obfuscatedCodeMarkerPattern.test(content)) {
           hasObfuscatedMarkers = true;
         }
       }
