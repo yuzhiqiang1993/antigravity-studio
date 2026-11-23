@@ -377,3 +377,29 @@ func TestActivityTimeRangesRejectInvalidFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestCorruptExtraMetadataJSONDoesNotBreakQueriesOrIndexes(t *testing.T) {
+	corrupt := "{corrupt-json"
+	validMeta := `{"parent_session_id":"parent-conv"}`
+	sessMain := "parent-conv"
+	sessSub := "parent-conv::sub-1"
+	modelID := "gemini-2.5-pro"
+	reader := persistedActivityLogs(t,
+		&model.ActivityLog{ID: "bad-row", Timestamp: 1000, Method: "POST", Path: "/v1/messages", StatusCode: 200, SessionID: &sessMain, ModelID: &modelID, IsSubagent: true, ExtraMetadataJSON: &corrupt},
+		&model.ActivityLog{ID: "sub-row", Timestamp: 2000, Method: "POST", Path: "/v1/messages", StatusCode: 200, SessionID: &sessSub, ModelID: &modelID, IsSubagent: true, ExtraMetadataJSON: &validMeta},
+	)
+	if _, err := reader.ActivityFilterFacetsForQuery(50, nil); err != nil {
+		t.Fatalf("facets failed on corrupt extra_metadata_json: %v", err)
+	}
+	page, err := reader.QueryLogsFilter(model.ActivityLogFilter{Page: 1, PageSize: 20, Sessions: []string{"parent-conv"}, Models: []string{modelID}})
+	if err != nil || page.Total != 2 {
+		t.Fatalf("session+model filter failed on corrupt extra_metadata_json: page=%+v err=%v", page, err)
+	}
+	if _, err := reader.ListRecentSessionActivity(t.Context(), "parent-conv"); err != nil {
+		t.Fatalf("ListRecentSessionActivity failed on corrupt extra_metadata_json: %v", err)
+	}
+	subs, err := reader.ListSubagentActivities(t.Context(), "parent-conv", "")
+	if err != nil || len(subs) != 1 || subs[0].SessionID != sessSub {
+		t.Fatalf("ListSubagentActivities unexpected result: subs=%+v err=%v", subs, err)
+	}
+}

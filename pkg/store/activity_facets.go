@@ -70,7 +70,7 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 			       row_number() OVER (PARTITION BY session_id ORDER BY timestamp DESC, rowid DESC) AS rn
 			FROM activity_logs
 			WHERE session_id IS NOT NULL AND session_id <> ''
-			  AND status_code >= 200 AND status_code < 400
+			  AND +status_code >= 200 AND +status_code < 400
 			  AND is_subagent = 0
 			  AND coalesce(lower(compression_state), '') NOT IN (` + activityAuxiliaryCompressionStatesSQL + `)
 			  AND (coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)) > 0
@@ -226,7 +226,7 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		UNION ALL
 		SELECT 'model' AS kind, k, c FROM (SELECT coalesce(model_id, '') AS k, count(*) AS c FROM activity_logs %s AND model_id IS NOT NULL AND model_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
 		UNION ALL
-		SELECT 'session' AS kind, k, c FROM (SELECT coalesce(nullif(json_extract(extra_metadata_json, '$.parent_session_id'), ''), session_id) AS k, count(*) AS c FROM activity_logs %s AND session_id IS NOT NULL AND session_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+		SELECT 'session' AS kind, k, c FROM (SELECT coalesce(nullif(CASE WHEN json_valid(extra_metadata_json) THEN json_extract(extra_metadata_json, '$.parent_session_id') END, ''), session_id) AS k, count(*) AS c FROM activity_logs %s AND session_id IS NOT NULL AND session_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
 	`, whereSQL, whereSQL, clientKindCaseSQL(), whereSQL, activityRouteKeySQL(), whereSQL, whereSQL, whereSQL)
 
 	rows, err := s.db.Query(combinedSQL, unionArgs...)

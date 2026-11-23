@@ -113,7 +113,7 @@ func (s *ActivityStore) ListRecentSessionActivity(ctx context.Context, sessionID
 		WHERE session_id = ?
 		  AND (
 		      is_subagent = 0
-		      OR coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') = ''
+		      OR NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')
 		  )
 		  AND lower(coalesce(compression_state, '')) NOT IN (`+activityAuxiliaryCompressionStatesSQL+`)
 		ORDER BY timestamp DESC, rowid DESC

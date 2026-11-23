@@ -148,10 +148,12 @@ func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutof
 }
 
 // ListSubagentActivities 查询指定父会话关联的子代理非辅助活动日志（按时间升序）。
-func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID, sessionLikePattern string) ([]SubagentActivityRow, error) {
+func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID, _ string) ([]SubagentActivityRow, error) {
 	if s == nil || s.db == nil || parentConvID == "" {
 		return nil, nil
 	}
+	rangeStart := parentConvID + "::"
+	rangeEnd := parentConvID + ":;"
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
 		       tokens_per_second, input_tokens, output_tokens, cache_read_tokens,
@@ -161,11 +163,11 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 		FROM activity_logs
 		WHERE (
 			(json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
-			OR (is_subagent = 1 AND session_id LIKE ? ESCAPE '\')
+			OR (is_subagent = 1 AND session_id >= ? COLLATE NOCASE AND session_id < ? COLLATE NOCASE)
 		)
 		AND `+hudNonAuxCompressionWhereSQL+`
 		ORDER BY timestamp ASC, rowid ASC
-	`, parentConvID, sessionLikePattern)
+	`, parentConvID, rangeStart, rangeEnd)
 	if err != nil {
 		return nil, err
 	}

@@ -249,8 +249,11 @@ func (s *quotaStoreImpl) UpsertSnapshot(ctx context.Context, snapshot model.Acco
 	if s.data.Snapshots == nil {
 		s.data.Snapshots = make(map[string]model.AccountQuotaSnapshot)
 	}
-	s.data.Snapshots[snapshot.AccountID] = snapshot
-	fileCopy := s.data
+	s.data.Snapshots[snapshot.AccountID] = cloneQuotaSnapshot(snapshot)
+	fileCopy := model.QuotaSnapshotStoreFile{
+		Version:   s.data.Version,
+		Snapshots: cloneNonNilMap(s.data.Snapshots),
+	}
 	s.mu.Unlock()
 
 	return s.Save(ctx, &fileCopy)

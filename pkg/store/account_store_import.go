@@ -447,7 +447,7 @@ func (s *AccountStore) SaveQuotaSnapshot(accountID string, snapshot model.Accoun
 		draft[k] = v
 	}
 	s.mu.RUnlock()
-	draft[accountID] = snapshot
+	draft[accountID] = cloneQuotaSnapshot(snapshot)
 
 	return s.persistQuotaSnapshots(version, draft)
 }
@@ -489,10 +489,14 @@ func (s *AccountStore) deleteQuotaSnapshots(accountIDs ...string) error {
 func (s *AccountStore) replaceQuotaSnapshots(version int, snapshots map[string]model.AccountQuotaSnapshot) error {
 	s.quotaWriteMu.Lock()
 	defer s.quotaWriteMu.Unlock()
-	return s.persistQuotaSnapshots(version, snapshots)
+	cloned := make(map[string]model.AccountQuotaSnapshot, len(snapshots))
+	for k, v := range snapshots {
+		cloned[k] = cloneQuotaSnapshot(v)
+	}
+	return s.persistQuotaSnapshots(version, cloned)
 }
 
-// persistQuotaSnapshots 先原子落盘，再发布由序列化结果重建的独立内存状态。
+// persistQuotaSnapshots 先原子落盘，再发布独立内存状态（调用方需保证 snapshots 已与外部可变引用隔离）。
 // 调用方必须持有 quotaWriteMu。
 func (s *AccountStore) persistQuotaSnapshots(version int, snapshots map[string]model.AccountQuotaSnapshot) error {
 	if snapshots == nil {
@@ -504,13 +508,6 @@ func (s *AccountStore) persistQuotaSnapshots(version int, snapshots map[string]m
 		return fmt.Errorf("序列化配额数据失败: %w", err)
 	}
 
-	var stored model.QuotasData
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return fmt.Errorf("复制配额数据失败: %w", err)
-	}
-	if stored.Snapshots == nil {
-		stored.Snapshots = make(map[string]model.AccountQuotaSnapshot)
-	}
 	if err := os.MkdirAll(filepath.Dir(s.quotaPath), 0o755); err != nil {
 		return err
 	}
@@ -519,8 +516,40 @@ func (s *AccountStore) persistQuotaSnapshots(version int, snapshots map[string]m
 	}
 
 	s.mu.Lock()
-	s.quotaVersion = stored.Version
-	s.quotas = stored.Snapshots
+	s.quotaVersion = version
+	s.quotas = snapshots
 	s.mu.Unlock()
 	return nil
+}
+
+func cloneModelQuotaSlice(src []model.ModelQuotaInfo) []model.ModelQuotaInfo {
+	if src == nil {
+		return nil
+	}
+	out := make([]model.ModelQuotaInfo, len(src))
+	for i, m := range src {
+		m.Family = clonePtr(m.Family)
+		m.ResetTimeIso = clonePtr(m.ResetTimeIso)
+		m.ResetTimeEpochSeconds = clonePtr(m.ResetTimeEpochSeconds)
+		m.AgentSortOrder = clonePtr(m.AgentSortOrder)
+		m.IsRecommended = clonePtr(m.IsRecommended)
+		out[i] = m
+	}
+	return out
+}
+
+func cloneQuotaSnapshot(snap model.AccountQuotaSnapshot) model.AccountQuotaSnapshot {
+	snap.TierName = clonePtr(snap.TierName)
+	snap.AICredits = clonePtr(snap.AICredits)
+	snap.ErrorMessage = clonePtr(snap.ErrorMessage)
+	snap.Models = cloneModelQuotaSlice(snap.Models)
+	if snap.Groups != nil {
+		groups := make([]model.QuotaGroup, len(snap.Groups))
+		for i, g := range snap.Groups {
+			g.Buckets = cloneModelQuotaSlice(g.Buckets)
+			groups[i] = g
+		}
+		snap.Groups = groups
+	}
+	return snap
 }
