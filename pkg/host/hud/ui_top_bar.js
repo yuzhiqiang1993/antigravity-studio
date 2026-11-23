@@ -77,7 +77,6 @@
     hopBox.appendChild(hopReason);
     hopBox.appendChild(pipeSub);
     hopBox.appendChild(modelChainBox);
-    perfPop.appendChild(hopBox);
     return {
       perfPop, perfOriginBadge, perfScopeBadge, hopBox, pipeRow, hopStratNode, hopAccNode,
       hopQuotaNode, pipeSub, hopModelNode, pipeShortReason, hopReason, modelChainBox,
@@ -85,7 +84,8 @@
     };
   }
 
-  function appendPerformanceDetails(perfPop) {
+  function appendPerformanceDetails(perfPop, hopBox) {
+    var softCard = el("div", "agy-studio-hud-soft-card");
     var heroGrid = el("div", "agy-studio-hud-hero-grid");
     var heroUsageCard = el("div", "agy-studio-hud-hero-card");
     heroUsageCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalUsage"));
@@ -94,7 +94,7 @@
     heroUsageCard.appendChild(popTotalUsage);
     heroUsageCard.appendChild(heroUsageSub);
 
-    var heroCostCard = el("div", "agy-studio-hud-hero-card");
+    var heroCostCard = el("div", "agy-studio-hud-hero-card agy-studio-hud-hero-card-r");
     heroCostCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalCost"));
     var heroSessCost = el("span", "agy-studio-hud-hero-v is-muted", "-");
     var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", tHud("turnCost", { val: "-" }));
@@ -103,7 +103,12 @@
 
     heroGrid.appendChild(heroUsageCard);
     heroGrid.appendChild(heroCostCard);
-    perfPop.appendChild(heroGrid);
+    softCard.appendChild(heroGrid);
+    if (hopBox) {
+      softCard.appendChild(el("div", "agy-studio-hud-soft-divider"));
+      softCard.appendChild(hopBox);
+    }
+    perfPop.appendChild(softCard);
 
     var traceMatrix = el("div", "agy-studio-hud-trace-matrix");
     var tmHead = el("div", "agy-studio-hud-tm-head");
@@ -205,6 +210,7 @@
     outKV.wrap.classList.add("agy-studio-hud-m-out");
     var cacheKV = createKVItem("kvCache", "-");
     cacheKV.wrap.classList.add("agy-studio-hud-m-cache");
+    var mHair = el("span", "agy-studio-hud-hair");
     var ttftKV = createKVItem("kvTtft", "-");
     ttftKV.wrap.classList.add("agy-studio-hud-m-ttft");
     var durKV = createKVItem("kvDur", "-");
@@ -212,16 +218,26 @@
     var tpsKV = createKVItem("kvSpeed", "-");
     tpsKV.wrap.classList.add("agy-studio-hud-m-tps");
     var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
+    var topCtxBtn = el("button", "agy-studio-hud-top-ctx is-hidden");
+    topCtxBtn.type = "button";
+    bindI18n(topCtxBtn, "topCtxTitle", "title");
+    bindI18n(topCtxBtn, "topCtxTitle", "aria-label");
+    var topRing = createContextRingSvg(5.5, "agy-studio-hud-top-ctx-ring");
+    var topCtxPct = el("span", "agy-studio-hud-top-ctx-pct", "--%");
+    topCtxBtn.appendChild(topRing.ringSvg);
+    topCtxBtn.appendChild(topCtxPct);
     metricsRow.appendChild(inKV.wrap);
     metricsRow.appendChild(outKV.wrap);
     metricsRow.appendChild(cacheKV.wrap);
-    metricsRow.appendChild(el("span", "agy-studio-hud-hair"));
+    metricsRow.appendChild(mHair);
     metricsRow.appendChild(ttftKV.wrap);
     metricsRow.appendChild(durKV.wrap);
     metricsRow.appendChild(tpsKV.wrap);
     metricsRow.appendChild(stepsTail);
+    metricsRow.appendChild(topCtxBtn);
     return {
-      metricsRow, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV, stepsTail
+      metricsRow, mHair, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV, stepsTail,
+      topCtxBtn, topCtxRingFill: topRing.fill, topCtxCircumference: topRing.circumference, topCtxPct
     };
   }
 
@@ -299,8 +315,8 @@
     var route = buildRouteTrigger();
     var { topTrigger } = route;
     var popover = buildRoutePopover();
-    var { perfPop } = popover;
-    var details = appendPerformanceDetails(perfPop);
+    var { perfPop, hopBox } = popover;
+    var details = appendPerformanceDetails(perfPop, hopBox);
     topLeft.appendChild(topTrigger);
 
     var subagents = buildSubagentControl();
@@ -342,6 +358,7 @@
     var canOpenPerfPopover = function () { return !state.topCollapsed; };
     bindClickTogglePopover(topTrigger, perfPop, perfPop, null, canOpenPerfPopover);
     bindClickTogglePopover(metricsRow, perfPop, perfPop, null, canOpenPerfPopover);
+    bindDeferredContextToggle(metrics.topCtxBtn);
     bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, alignSubagents);
     topFoldBtn.addEventListener("click", function (ev) {
       ev.preventDefault();

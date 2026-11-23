@@ -67,10 +67,14 @@
     setClassFlag(e.outKV.val, "is-live", false);
     setKVItem(e.cacheKV, "-", "", true);
     setKVItem(e.ttftKV, "-", "", true);
+    setClassFlag(e.ttftKV.wrap, "is-hidden", false);
     setKVItem(e.durKV, "-", "", true);
+    setClassFlag(e.durKV.wrap, "is-hidden", false);
     setClassFlag(e.durKV.val, "is-live", false);
     setKVItem(e.tpsKV, "-", "", true);
+    setClassFlag(e.tpsKV.wrap, "is-hidden", false);
     setClassFlag(e.tpsKV.val, "is-live", false);
+    setClassFlag(e.mHair, "is-hidden", false);
     setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
     setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
 

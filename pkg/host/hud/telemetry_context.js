@@ -1,8 +1,31 @@
+  function syncTopContextControl(e, visible, pct, pctDisplay, color) {
+    if (!e || !e.topCtxBtn) {
+      return;
+    }
+    setClassFlag(e.topCtxBtn, "is-hidden", !visible);
+    if (!visible) {
+      if (e.topCtxRingFill && e.topCtxCircumference) {
+        e.topCtxRingFill.style.strokeDashoffset = e.topCtxCircumference.toFixed(2);
+        e.topCtxRingFill.style.stroke = "var(--hud-ok)";
+      }
+      setTextIfChanged(e.topCtxPct, "--%");
+      e.topCtxBtn.style.color = "";
+      return;
+    }
+    if (e.topCtxRingFill && e.topCtxCircumference) {
+      e.topCtxRingFill.style.strokeDashoffset = (e.topCtxCircumference * (1 - pct / 100)).toFixed(2);
+      e.topCtxRingFill.style.stroke = color;
+    }
+    setTextIfChanged(e.topCtxPct, pctDisplay);
+    e.topCtxBtn.style.color = color === "var(--hud-ok)" ? "" : color;
+  }
+
   function renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel) {
     setClassFlag(e.ctxSeg, "is-hidden", !hasCtx);
     syncHudSepVisibility(e);
     if (!hasCtx) {
       setClassFlag(e.ctxSeg, "is-open", false);
+      syncTopContextControl(e, false, 0, "--%", "var(--hud-ok)");
       e.ringFill.style.strokeDashoffset = e.circumference.toFixed(2);
       e.ringFill.style.stroke = "var(--hud-ok)";
       setTextIfChanged(e.pctLabel, "--%");
@@ -53,6 +76,7 @@
       e.ringFill.style.stroke = color;
       var pctDisplay = (pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + "%";
       setTextIfChanged(e.pctLabel, pctDisplay);
+      syncTopContextControl(e, true, pct, pctDisplay, color);
 
       var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
       var rawCtxSrc = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "";
@@ -67,7 +91,7 @@
       setTextIfChanged(e.ctxPopPct, pctDisplay);
       e.ctxPopPct.style.color = color === "var(--hud-ok)" ? "" : color;
 
-      if (limit > 0 && compThreshold > 0 && compThreshold < limit) {
+      if (limit > 0 && compThreshold > 0 && compThreshold < limit && used < compThreshold) {
         e.ctxBarThreshold.style.left = Math.min(99, Math.max(1, (compThreshold / limit) * 100)).toFixed(1) + "%";
         e.ctxBarThreshold.style.display = "block";
         e.ctxBarThreshold.title = tHud("ctxCompactTip", { val: formatTokens(compThreshold) });
@@ -92,6 +116,13 @@
   function renderContextRows(e, ctxData, perfData, used, compThreshold) {
     var breakdownKind = pick(ctxData, "breakdown_kind", "breakdownKind") || "";
     var items = e.ctxRowItems;
+    var isExact = breakdownKind === "gateway_5" || breakdownKind === "conversation_6";
+    setClassFlag(e.ctxRows, "is-generic", !isExact);
+    for (var m = 0; m < items.length; m++) {
+      if (items[m] && items[m].row) {
+        setClassFlag(items[m].row, "is-meta", !isExact && m >= 3);
+      }
+    }
     if (breakdownKind === "gateway_5") {
       setRowItem(items[0], true, "System", "#5b82b8", formatTokens(numVal(pick(ctxData, "system_prompt_tokens", "systemPromptTokens"), 0)));
       setRowItem(items[1], true, "Tools", "#3a8e7a", formatTokens(numVal(pick(ctxData, "tools_tokens", "toolsTokens"), 0)));
@@ -115,15 +146,21 @@
       setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? tHud("ctxAttachments", { count: attCnt, tok: formatTokens(attTok) }) : formatTokens(attTok));
     } else {
       var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
+      var pUncached = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) : 0;
       var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
-      var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
+      var pCacheWrite = perfData ? numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : 0;
+      var pInTotal = perfData ? (pUncached + pCacheRead + pCacheWrite) : used;
       var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
-      var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
-      setRowItem(items[0], used > 0, tHud("ctxInputLevel"), "#5b82b8", formatTokens(used));
-      setRowItem(items[1], pCacheRead > 0, tHud("ctxCacheHit"), "#4f9478", pHitPctText);
-      setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "#7f76b3", formatTokens(pOutTok));
-      setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "#3a8e7a", formatTurnShortLabel(stepsCount));
-      setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "#b38246", formatTokens(compThreshold));
+      var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " · " + Math.round((pCacheRead / pInTotal) * 100) + "%" : formatTokens(pCacheRead);
+      var hasDetailRows = pCacheRead > 0 || pOutTok > 0 || stepsCount > 0 || compThreshold > 0;
+      setRowItem(items[0], pCacheRead > 0, tHud("ctxCacheHit"), "", pHitPctText);
+      setRowItem(items[1], pUncached > 0 && pCacheRead > 0, tHud("ctxUncachedInput"), "", formatTokens(pUncached));
+      if (!hasDetailRows && used > 0) {
+        setRowItem(items[0], true, tHud("ctxInputLevel"), "", formatTokens(used));
+      }
+      setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "", formatTokens(pOutTok));
+      setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "", formatTurnShortLabel(stepsCount));
+      setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "", formatTokens(compThreshold));
       setRowItem(items[5], false);
     }
   }

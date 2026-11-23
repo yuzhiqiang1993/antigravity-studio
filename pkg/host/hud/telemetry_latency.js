@@ -77,4 +77,13 @@
     if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
     setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
     setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
+
+    // 空闲态当底栏已显示显式会话均值时，顶眉第 2 行不再重复呈现降级兜底的 ~TTFT/~耗时/~速率。
+    var hideIdleTtft = !isStreaming && !liveStatus.isHostLive && ttftFallback && avgTtftNum > 0;
+    var hideIdleDur = !isStreaming && !liveStatus.isHostLive && durFallback && avgDurNum > 0;
+    var hideIdleTps = !isStreaming && !liveStatus.isHostLive && tpsFallback && avgTpsNum > 0;
+    setClassFlag(e.ttftKV.wrap, "is-hidden", hideIdleTtft);
+    setClassFlag(e.durKV.wrap, "is-hidden", hideIdleDur);
+    setClassFlag(e.tpsKV.wrap, "is-hidden", hideIdleTps);
+    setClassFlag(e.mHair, "is-hidden", hideIdleTtft && hideIdleDur && hideIdleTps);
   }

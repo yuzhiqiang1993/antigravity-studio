@@ -2,20 +2,10 @@
     // 1. 底部原生控件：上下文占用环 + 百分比 · 已用/上限（合并于此）
     var ctxSeg = el("div", "agy-studio-hud-seg is-hidden");
     ctxSeg.setAttribute("tabindex", "0");
-    var r = 6;
-    var circumference = 2 * Math.PI * r;
-    var ringSvg = svgEl("svg", { class: "agy-studio-hud-ring-svg", viewBox: "0 0 16 16", "aria-hidden": "true" });
-    var track = svgEl("circle", { class: "agy-studio-hud-ring-track", cx: 8, cy: 8, r: r });
-    var fill = svgEl("circle", {
-      class: "agy-studio-hud-ring-fill",
-      cx: 8,
-      cy: 8,
-      r: r,
-      "stroke-dasharray": circumference.toFixed(2),
-      "stroke-dashoffset": circumference.toFixed(2)
-    });
-    ringSvg.appendChild(track);
-    ringSvg.appendChild(fill);
+    var ring = createContextRingSvg(6, "agy-studio-hud-ring-svg");
+    var circumference = ring.circumference;
+    var ringSvg = ring.ringSvg;
+    var fill = ring.fill;
     var pctLabel = el("span", "agy-studio-hud-pct", "--%");
     var capSep = el("span", "agy-studio-hud-cap-sep is-hidden", "·");
     var capLabel = el("span", "agy-studio-hud-cap is-hidden", "");
@@ -33,6 +23,7 @@
     ctxHead.appendChild(ctxBadges);
     ctxPop.appendChild(ctxHead);
 
+    var ctxSoftCard = el("div", "agy-studio-hud-soft-card agy-studio-hud-ctx-card");
     var ctxMeter = el("div", "agy-studio-hud-ctx-meter");
     var ctxMeterTop = el("div", "agy-studio-hud-ctx-meter-top");
     var ctxModelBadge = el("span", "agy-studio-hud-ctx-model is-hidden", "");
@@ -46,7 +37,7 @@
     ctxBar.appendChild(ctxBarThreshold);
     ctxMeter.appendChild(ctxMeterTop);
     ctxMeter.appendChild(ctxBar);
-    ctxPop.appendChild(ctxMeter);
+    ctxSoftCard.appendChild(ctxMeter);
 
     var ctxGrid = el("div", "agy-studio-hud-grid3");
     var usedStat = createStatBlock("ctxUsed");
@@ -55,7 +46,8 @@
     ctxGrid.appendChild(usedStat.box);
     ctxGrid.appendChild(limitStat.box);
     ctxGrid.appendChild(remStat.box);
-    ctxPop.appendChild(ctxGrid);
+    ctxSoftCard.appendChild(ctxGrid);
+    ctxPop.appendChild(ctxSoftCard);
 
     var ctxSecHead = el("div", "agy-studio-hud-ctx-sec-head");
     ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxBreakdown"));
@@ -80,7 +72,7 @@
     return {
       ctxSeg, ctxPop, circumference, ringFill: fill, pctLabel, capSep, capLabel,
       ctxModelBadge, ctxPopPct, ctxSourceBadge, ctxBarFill, ctxBarThreshold,
-      usedStat: usedStat.val, limitStat: limitStat.val, remStat: remStat.val, ctxRowItems
+      usedStat: usedStat.val, limitStat: limitStat.val, remStat: remStat.val, ctxRows, ctxRowItems
     };
   }
 
@@ -136,6 +128,7 @@
 
     var sessionAvg = el("span", "agy-studio-hud-session-avg is-hidden");
     sessionAvg.setAttribute("role", "group");
+    bindI18n(sessionAvg, "sessionAvgPrefix", "data-avg-prefix");
     bindI18n(sessionAvg, "sessionAverages", "aria-label");
     bindI18n(sessionAvg, "sessionAverages", "title");
     var sessionAvgItems = ["statTtft", "statDur", "statSpeed"].map(function (key) {
@@ -152,9 +145,8 @@
     hud.appendChild(toast);
 
     // 点击切换上下文详情弹窗（移除 hover 触发，避免无意识悬浮误触）
-    var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop, 340); };
     var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 220); };
-    bindClickTogglePopover(ctxSeg, ctxPop, ctxSeg, alignCtx);
+    bindClickTogglePopover(ctxSeg, ctxPop, ctxSeg, alignContextPopover);
     optBtn.addEventListener("mouseenter", alignOptTip);
     optBtn.addEventListener("focusin", alignOptTip);
     optBtn.addEventListener("mousedown", function (ev) {
