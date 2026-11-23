@@ -176,6 +176,10 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 
 // LearnFromCatalogModels 从官方目录模型条目切片动态学习占位符、别名、展示名与窗口。
 func (r *OfficialIdentityRegistry) LearnFromCatalogModels(models []model.OfficialCatalogModel) bool {
+	return r.learnCatalogModels(models, true)
+}
+
+func (r *OfficialIdentityRegistry) learnCatalogModels(models []model.OfficialCatalogModel, persist bool) bool {
 	if r == nil || len(models) == 0 {
 		return false
 	}
@@ -218,7 +222,7 @@ func (r *OfficialIdentityRegistry) LearnFromCatalogModels(models []model.Officia
 	committed := r.commitLocked(changed)
 	r.mu.Unlock()
 
-	if committed {
+	if committed && persist {
 		r.persistSnapshot()
 	}
 	return committed
@@ -370,7 +374,7 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 
 	changed := false
 	if len(modelsToLearn) > 0 {
-		if r.LearnFromCatalogModels(modelsToLearn) {
+		if r.learnCatalogModels(modelsToLearn, false) {
 			changed = true
 		}
 	}
@@ -397,10 +401,12 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 		r.mu.Unlock()
 		if extraCommitted {
 			changed = true
-			r.persistSnapshot()
 		}
 	}
 
+	if changed {
+		r.persistSnapshot()
+	}
 	return changed
 }
 
@@ -502,10 +508,15 @@ func (r *OfficialIdentityRegistry) LearnFromActivityHistory(db *sql.DB) bool {
 	}
 	rows, err := db.Query(`
 		SELECT DISTINCT coalesce(model_id, ''), model_identity_json
-		FROM activity_logs
-		WHERE model_identity_json IS NOT NULL
-		  AND model_identity_json != ''
-		  AND is_official_passthrough = 1`)
+		FROM (
+			SELECT model_id, model_identity_json
+			FROM activity_logs
+			WHERE model_identity_json IS NOT NULL
+			  AND model_identity_json != ''
+			  AND is_official_passthrough = 1
+			ORDER BY timestamp DESC
+			LIMIT 5000
+		)`)
 	if err != nil {
 		return false
 	}

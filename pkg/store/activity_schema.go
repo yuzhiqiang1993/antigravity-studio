@@ -127,12 +127,13 @@ const createIndexesSQL = `
 	CREATE INDEX IF NOT EXISTS index_activity_logs_subagent_session ON activity_logs (session_id COLLATE NOCASE) WHERE is_subagent = 1;`
 
 func (s *ActivityStore) initTables() error {
+	wdb := s.writerHandle()
 	// 显式确保连接外键使能
-	if _, err := s.db.Exec(`PRAGMA foreign_keys = ON;`); err != nil {
+	if _, err := wdb.Exec(`PRAGMA foreign_keys = ON;`); err != nil {
 		return fmt.Errorf("failed to enable foreign_keys: %w", err)
 	}
 
-	if _, err := s.db.Exec(createTablesSQL); err != nil {
+	if _, err := wdb.Exec(createTablesSQL); err != nil {
 		return err
 	}
 
@@ -142,13 +143,13 @@ func (s *ActivityStore) initTables() error {
 		return fmt.Errorf("failed to migrate activity_logs columns: %w", err)
 	}
 
-	if _, err := s.db.Exec(createIndexesSQL); err != nil {
+	if _, err := wdb.Exec(createIndexesSQL); err != nil {
 		return err
 	}
 
 	var userVer int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 10 {
-		_, _ = s.db.Exec(`PRAGMA user_version = 10;`)
+	if err := wdb.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 10 {
+		_, _ = wdb.Exec(`PRAGMA user_version = 10;`)
 	}
 
 	return nil
@@ -156,7 +157,8 @@ func (s *ActivityStore) initTables() error {
 
 // ensureActivityLogColumns 为历史库一次性检查并补齐所有缺失列。
 func (s *ActivityStore) ensureActivityLogColumns() error {
-	rows, err := s.db.Query(`PRAGMA table_info(activity_logs)`)
+	wdb := s.writerHandle()
+	rows, err := wdb.Query(`PRAGMA table_info(activity_logs)`)
 	if err != nil {
 		return err
 	}
@@ -187,7 +189,7 @@ func (s *ActivityStore) ensureActivityLogColumns() error {
 		if existing[col.name] {
 			continue
 		}
-		if _, err := s.db.Exec(`ALTER TABLE activity_logs ADD COLUMN ` + col.name + ` ` + col.decl); err != nil {
+		if _, err := wdb.Exec(`ALTER TABLE activity_logs ADD COLUMN ` + col.name + ` ` + col.decl); err != nil {
 			return fmt.Errorf("add column %s: %w", col.name, err)
 		}
 	}

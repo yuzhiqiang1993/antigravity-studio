@@ -22,6 +22,27 @@ func inClause(column string, values []string) (string, []any) {
 	return column + " IN (" + strings.Join(placeholders, ",") + ")", args
 }
 
+// nullableColumnInClause 对非空值直接使用裸列 IN 谓词以保留复合索引，仅在包含空串时补充 NULL/空串分支。
+func nullableColumnInClause(column string, values []string) (string, []any) {
+	nonEmpty := make([]string, 0, len(values))
+	hasEmpty := false
+	for _, v := range values {
+		if v == "" {
+			hasEmpty = true
+		} else {
+			nonEmpty = append(nonEmpty, v)
+		}
+	}
+	if !hasEmpty {
+		return inClause(column, nonEmpty)
+	}
+	if len(nonEmpty) == 0 {
+		return "(" + column + " IS NULL OR " + column + " = '')", nil
+	}
+	inSQL, args := inClause(column, nonEmpty)
+	return "(" + inSQL + " OR " + column + " IS NULL OR " + column + " = '')", args
+}
+
 // activityRouteKeySQL 归并路由标识：官方直连 / 未知服务商 / 服务商名。
 func activityRouteKeySQL() string {
 	return "(case when is_official_passthrough = 1 then '__official_passthrough__'" +
@@ -331,24 +352,26 @@ func buildActivityWhereInternal(
 			}
 		}
 		if len(filter.CompressionStates) > 0 {
-			clause, clauseArgs := inClause("coalesce(compression_state, '')", filter.CompressionStates)
+			clause, clauseArgs := nullableColumnInClause("compression_state", filter.CompressionStates)
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
 		}
 		if len(filter.ExcludeCompressionStates) > 0 {
-			clause, clauseArgs := inClause("coalesce(compression_state, '')", filter.ExcludeCompressionStates)
+			clause, clauseArgs := nullableColumnInClause("compression_state", filter.ExcludeCompressionStates)
 			whereClauses = append(whereClauses, "NOT ("+clause+")")
 			args = append(args, clauseArgs...)
 		}
 		if len(filter.Models) > 0 {
-			clause, clauseArgs := inClause("coalesce(model_id, '')", filter.Models)
+			clause, clauseArgs := nullableColumnInClause("model_id", filter.Models)
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
 		}
 		if len(filter.Sessions) > 0 {
-			clause, clauseArgs := inClause("coalesce(nullif(json_extract(extra_metadata_json, '$.parent_session_id'), ''), session_id)", filter.Sessions)
-			whereClauses = append(whereClauses, clause)
-			args = append(args, clauseArgs...)
+			parentClause, parentArgs := inClause("json_extract(extra_metadata_json, '$.parent_session_id')", filter.Sessions)
+			sessClause, sessArgs := nullableColumnInClause("session_id", filter.Sessions)
+			whereClauses = append(whereClauses, "((json_valid(extra_metadata_json) AND "+parentClause+") OR ("+sessClause+" AND NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')))")
+			args = append(args, parentArgs...)
+			args = append(args, sessArgs...)
 		}
 		if filter.OnlyAiChat {
 			// Studio 辅助请求（提示词优化、会话标题生成）保留在默认 AI 请求列表；其余宿主后台辅助任务沿用既有排除口径。

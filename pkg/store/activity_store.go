@@ -25,8 +25,14 @@ type logItem struct {
 	patchMeta  map[string]any
 }
 
+const (
+	maxRetainedActivityPayloads = 1500
+	payloadBackpressureQueueCap = 256
+)
+
 type ActivityStore struct {
-	db              *sql.DB
+	db              *sql.DB // 查询连接池（同时兼容单测灌入种子数据）
+	writeDB         *sql.DB // 独立单连接写句柄，避免读查询占满连接池阻塞落盘并稳定维护 WAL 上限
 	path            string
 	queue           chan logItem
 	ctx             context.Context
@@ -63,13 +69,18 @@ func (s *ActivityStore) ShrinkMemory(lightweight bool) {
 	s.mu.RLock()
 	closed := s.closed || s.db == nil
 	db := s.db
+	writeDB := s.writeDB
 	s.mu.RUnlock()
 	if closed {
 		return
 	}
 	if lightweight {
+		db.SetMaxIdleConns(0)
 		db.SetMaxIdleConns(1)
 		_, _ = db.Exec("PRAGMA shrink_memory;")
+		if writeDB != nil {
+			_, _ = writeDB.Exec("PRAGMA shrink_memory;")
+		}
 		return
 	}
 	db.SetMaxIdleConns(2)
@@ -87,25 +98,36 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 		return nil, fmt.Errorf("failed to create db directory: %w", err)
 	}
 
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
+	writeDSN := fmt.Sprintf("%s?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=journal_size_limit(8388608)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=cache_size(-1024)", dbPath)
+	writeDB, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
+		return nil, fmt.Errorf("failed to open sqlite write database: %w", err)
+	}
+	writeDB.SetMaxOpenConns(1)
+	writeDB.SetMaxIdleConns(1)
+	writeDB.SetConnMaxLifetime(0)
+
+	readDSN := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=cache_size(-1024)", dbPath)
+	db, err := sql.Open("sqlite", readDSN)
+	if err != nil {
+		_ = writeDB.Close()
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}
-
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
 	db.SetConnMaxLifetime(time.Hour)
 
 	store := &ActivityStore{
-		db:    db,
-		path:  dbPath,
-		queue: make(chan logItem, 2000),
+		db:      db,
+		writeDB: writeDB,
+		path:    dbPath,
+		queue:   make(chan logItem, 2000),
 	}
 	store.ctx, store.cancel = context.WithCancel(context.Background())
 
 	if err := store.initTables(); err != nil {
-		db.Close()
+		_ = db.Close()
+		_ = writeDB.Close()
 		return nil, fmt.Errorf("failed to init tables: %w", err)
 	}
 
@@ -136,6 +158,12 @@ func (s *ActivityStore) enqueueItem(log *model.ActivityLog, payload *model.Activ
 	defer s.mu.RUnlock()
 	if s.closed {
 		return
+	}
+	if payload != nil && len(s.queue) >= payloadBackpressureQueueCap {
+		cp := *log
+		cp.HasPayload = false
+		log = &cp
+		payload = nil
 	}
 	select {
 	case s.queue <- logItem{log: log, payload: payload, transient: transient}:
@@ -268,6 +296,13 @@ func boolToSQLiteInt(v bool) int {
 	return 0
 }
 
+func (s *ActivityStore) writerHandle() *sql.DB {
+	if s.writeDB != nil {
+		return s.writeDB
+	}
+	return s.db
+}
+
 func (s *ActivityStore) insertBatch(items []logItem) error {
 	if !batchNeedsSQLiteWrite(items) {
 		recorded := make([]*model.ActivityLog, 0, len(items))
@@ -280,7 +315,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 		return nil
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.writerHandle().Begin()
 	if err != nil {
 		return err
 	}
@@ -368,7 +403,8 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 }
 
 func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]any) error {
-	row := s.db.QueryRow(fmt.Sprintf(`SELECT %s FROM activity_logs WHERE id = ?`, fullActivityLogColumns), logID)
+	wdb := s.writerHandle()
+	row := wdb.QueryRow(fmt.Sprintf(`SELECT %s FROM activity_logs WHERE id = ?`, fullActivityLogColumns), logID)
 	updated, err := scanFullActivityLog(row)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -392,7 +428,7 @@ func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]a
 		return err
 	}
 	encoded := string(raw)
-	if _, err := s.db.Exec(`UPDATE activity_logs SET extra_metadata_json = ? WHERE id = ?`, encoded, logID); err != nil {
+	if _, err := wdb.Exec(`UPDATE activity_logs SET extra_metadata_json = ? WHERE id = ?`, encoded, logID); err != nil {
 		return err
 	}
 	updated.ExtraMetadataJSON = &encoded
@@ -408,118 +444,6 @@ func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]a
 	return nil
 }
 
-// PruneLogs 按保留天数清理过期记录并触发 WAL Checkpoint
-func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64, error) {
-	s.mu.RLock()
-	if s.closed || s.db == nil {
-		s.mu.RUnlock()
-		return 0, fmt.Errorf("activity store is closed")
-	}
-	s.mu.RUnlock()
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	if retentionDays < 1 {
-		retentionDays = 7
-	}
-	retentionDays = min(retentionDays, 30)
-
-	cutoffTimestamp := time.Now().UnixMilli() - int64(retentionDays)*24*60*60*1000
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("failed to begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
-	// 1. 删除主表过期日志 (由于外键启用了 CASCADE，对应的 payload 会自动级联删除)
-	res, err := tx.ExecContext(ctx, `DELETE FROM activity_logs WHERE timestamp < ?`, cutoffTimestamp)
-	if err != nil {
-		return 0, fmt.Errorf("failed to prune activity_logs: %w", err)
-	}
-	deletedCount, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-
-	// 2. 兜底清除遗留孤儿报文
-	_, _ = tx.ExecContext(ctx, `DELETE FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs)`)
-
-	commitErr := tx.Commit()
-	if deletedCount > 0 {
-		// On commit error the driver may have already committed the deletion.
-		s.activityVersion.Add(1)
-	}
-	if commitErr != nil {
-		return 0, fmt.Errorf("failed to commit pruning: %w", commitErr)
-	}
-
-	// 3. 截断 WAL 文件以释放物理磁盘占用
-	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
-
-	return deletedCount, nil
-}
-
-// CheckpointWAL 主动执行 WAL 检查点
-func (s *ActivityStore) CheckpointWAL(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
-	return err
-}
-
-// ClearLogs 清理全部日志
-//
-// DELETE 只打空闲页标记，不会缩小 db 文件；WAL 也需要 checkpoint 才能截断。
-// 两步都不做的话，用户清空日志后在文件管理器里看到的体积毫无变化。
-// 必须在 writeMu 互斥保护下与 batchWriter 串行执行，避免并发写入与 VACUUM 冲突。
-func (s *ActivityStore) ClearLogs() error {
-	s.mu.RLock()
-	if s.closed || s.db == nil {
-		s.mu.RUnlock()
-		return fmt.Errorf("activity store is closed")
-	}
-	s.mu.RUnlock()
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	_, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`)
-	// A failed multi-statement execution may still have deleted logs.
-	s.activityVersion.Add(1)
-	if err != nil {
-		return err
-	}
-	// VACUUM 把释放出的页交还操作系统；必须先于 checkpoint，否则 WAL 会重新膨胀。
-	if _, err := s.db.Exec(`VACUUM;`); err != nil {
-		return fmt.Errorf("failed to compact activity db: %w", err)
-	}
-	return s.CheckpointWAL(context.Background())
-}
-
-// DatabaseSizeBytes 返回活动库的物理占用（db + wal + shm）。
-//
-// SQLite 的删除只会打空闲页标记，不计入 WAL 时体积感知会明显偏低，
-// 因此三者一并统计，与用户在文件管理器里看到的总量一致。
-func (s *ActivityStore) DatabaseSizeBytes() (int64, error) {
-	if s.path == "" {
-		return 0, fmt.Errorf("activity db path is unknown")
-	}
-	var total int64
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		info, err := os.Stat(s.path + suffix)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return total, err
-		}
-		if info.Mode().IsRegular() {
-			total += info.Size()
-		}
-	}
-	return total, nil
-}
-
 // Version 返回活动日志单调递增的写入版本号，供下游用量查询缓存感知失效。
 func (s *ActivityStore) Version() uint64 {
 	if s == nil {
@@ -533,11 +457,17 @@ func (s *ActivityStore) Close() error {
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		s.closed = true
-		close(s.queue) // 关闭队列，通知 batchWriter 处理完剩余日志
+		close(s.queue)
 		s.mu.Unlock()
 
-		s.wg.Wait() // 等待 Worker 刷盘完毕
-		_ = s.db.Close()
+		s.wg.Wait()
+		if s.db != nil {
+			_ = s.db.Close()
+		}
+		if s.writeDB != nil {
+			_, _ = s.writeDB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			_ = s.writeDB.Close()
+		}
 	})
 	return nil
 }

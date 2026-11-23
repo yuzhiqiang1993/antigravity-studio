@@ -36,7 +36,9 @@ func (s *StudioService) start() {
 	}
 	s.pricing.commitMu.Unlock()
 	s.loadOfficialCatalogCache()
-	s.learnStoredAccountQuotas()
+	if s.quotaPoller == nil {
+		s.learnStoredAccountQuotas()
+	}
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Start(5 * time.Second)
 	}

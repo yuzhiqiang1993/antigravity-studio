@@ -227,6 +227,10 @@ func summarizeFloat64Metrics(samples []float64) (avgPtr, minPtr, maxPtr *float64
 func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 	statsList := make([]model.ModelLatencyStat, 0, len(a.buckets))
 	for _, b := range a.buckets {
+		slices.Sort(b.firstTokenList)
+		slices.Sort(b.durationList)
+		slices.Sort(b.tpsList)
+		slices.Sort(b.gapList)
 		avgTtft, minTtft, maxTtft := summarizeInt64Metrics(b.firstTokenList)
 		avgDuration, minDuration, maxDuration := summarizeInt64Metrics(b.durationList)
 		avgTpsPtr, minTpsPtr, maxTpsPtr := summarizeFloat64Metrics(b.tpsList)
@@ -238,19 +242,19 @@ func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 			AverageFirstTokenMs:   avgTtft,
 			MinFirstTokenMs:       minTtft,
 			MaxFirstTokenMs:       maxTtft,
-			P50FirstTokenMs:       calculateIntPercentile(b.firstTokenList, 50),
-			P95FirstTokenMs:       calculateIntPercentile(b.firstTokenList, 95),
+			P50FirstTokenMs:       percentileFromSortedInt(b.firstTokenList, 50),
+			P95FirstTokenMs:       percentileFromSortedInt(b.firstTokenList, 95),
 			AverageDurationMs:     avgDuration,
 			MinDurationMs:         minDuration,
 			MaxDurationMs:         maxDuration,
-			P50DurationMs:         calculateIntPercentile(b.durationList, 50),
-			P95DurationMs:         calculateIntPercentile(b.durationList, 95),
+			P50DurationMs:         percentileFromSortedInt(b.durationList, 50),
+			P95DurationMs:         percentileFromSortedInt(b.durationList, 95),
 			AverageTps:            avgTpsPtr,
 			MinTps:                minTpsPtr,
 			MaxTps:                maxTpsPtr,
-			P50Tps:                calculateFloatPercentile(b.tpsList, 50),
+			P50Tps:                percentileFromSortedFloat(b.tpsList, 50),
 			ThroughputSampleCount: len(b.tpsList),
-			P95MaxChunkGapMs:      calculateIntPercentile(b.gapList, 95),
+			P95MaxChunkGapMs:      percentileFromSortedInt(b.gapList, 95),
 			TotalStallCount:       b.totalStallCount,
 			CompletedCount:        b.completedCount,
 			TotalRequests:         b.totalRequests,
@@ -420,14 +424,30 @@ func firstNonInternalModelCandidate(values ...string) string {
 	return ""
 }
 
+func percentileFromSortedInt(sorted []int64, percentile float64) int64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
+	return sorted[idx]
+}
+
+func percentileFromSortedFloat(sorted []float64, percentile float64) *float64 {
+	if len(sorted) == 0 {
+		return nil
+	}
+	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
+	res := sorted[idx]
+	return &res
+}
+
 func calculateIntPercentile(values []int64, percentile float64) int64 {
 	if len(values) == 0 {
 		return 0
 	}
 	sorted := slices.Clone(values)
 	slices.Sort(sorted)
-	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
-	return sorted[idx]
+	return percentileFromSortedInt(sorted, percentile)
 }
 
 func calculateFloatPercentile(values []float64, percentile float64) *float64 {
@@ -436,9 +456,7 @@ func calculateFloatPercentile(values []float64, percentile float64) *float64 {
 	}
 	sorted := slices.Clone(values)
 	slices.Sort(sorted)
-	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
-	res := sorted[idx]
-	return &res
+	return percentileFromSortedFloat(sorted, percentile)
 }
 
 // GetUsageMetrics 聚合用量指标
