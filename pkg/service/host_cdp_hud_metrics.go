@@ -377,8 +377,7 @@ func (s *StudioService) resolveHUDContextProfile(
 ) (limitTokens, physicalLimit, compressionThreshold int64, limitKind string) {
 	var cfg *model.AppConfig
 	if s != nil && s.configStore != nil {
-		c := s.configStore.Get()
-		cfg = &c
+		cfg = s.configStore.ReadOnlySnapshot()
 	}
 	var probe = s.catalogProbe
 	var candidates []string

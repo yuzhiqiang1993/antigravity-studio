@@ -48,9 +48,10 @@ type StudioService struct {
 	pricing      pricingCoordinator
 	catalogState officialCatalogCoordinator
 	hostSup      hostSupervisor
-	hud          composerHUDCoordinator
-	sessionMgr   sessionCoordinator
-	updater      *updateManager
+	hud           composerHUDCoordinator
+	sessionMgr    sessionCoordinator
+	overviewStats overviewStatsCache
+	updater       *updateManager
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
