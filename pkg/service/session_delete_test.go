@@ -421,3 +421,98 @@ func writeSessionFixture(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	root := filepath.Join(home, "runtime")
+	paths := store.NewAppDataPaths(home)
+	actStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("NewActivityStore: %v", err)
+	}
+	t.Cleanup(func() { _ = actStore.Close() })
+
+	const (
+		parentID = "11111111-1111-4111-8111-111111111101"
+		childID  = "22222222-2222-4222-8222-222222222202"
+		nestedID = "33333333-3333-4333-8333-333333333303"
+	)
+	for _, id := range []string{parentID, childID, nestedID} {
+		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "session")
+	}
+	writeSessionFixture(t, filepath.Join(root, "brain", parentID, ".system_generated", "logs", "transcript.jsonl"), `{"type":"USER_INPUT","content":"root"}`+"\n")
+	writeSessionFixture(t, filepath.Join(root, "brain", parentID, ".system_generated", "subagents", childID+".json"), `{"conversationId":"`+childID+`","spawnStepIndex":3,"state":"COMPLETED","subagentDescriptor":{"typeName":"research","role":"Codebase Explorer"}}`)
+	writeSessionFixture(t, filepath.Join(root, "brain", childID, ".system_generated", "subagents", nestedID+".json"), `{"conversationId":"`+nestedID+`","spawnStepIndex":5,"state":"COMPLETED","subagentDescriptor":{"typeName":"DeepCoder","role":"Patch Worker"}}`)
+
+	now := time.Now().UnixMilli()
+	inTok, outTok, totalTok := 1000, 200, 1200
+	subIn, subOut, subTotal := 400, 100, 500
+	mainModel := "gemini-4-argon-medium"
+	subModel := "gemini-3.8-flash-high"
+	actStore.Enqueue(&model.ActivityLog{
+		ID: "act-main-1", Timestamp: now - 3000, Method: "POST", Path: "/v1internal:generateContent",
+		StatusCode: 200, DurationMs: 1200, ModelID: &mainModel, SessionID: strPtr(parentID),
+		IsOfficialPassthrough: true, InputTokens: &inTok, OutputTokens: &outTok, TotalTokens: &totalTok,
+	}, nil)
+	actStore.Enqueue(&model.ActivityLog{
+		ID: "act-child-1", Timestamp: now - 2000, Method: "POST", Path: "/v1internal:generateContent",
+		StatusCode: 200, DurationMs: 800, ModelID: &subModel, SessionID: strPtr(childID),
+		IsOfficialPassthrough: true, IsSubagent: true, InputTokens: &subIn, OutputTokens: &subOut, TotalTokens: &subTotal,
+		ModelIdentityJSON: strPtr(`{"requested_model_id":"gemini-4-argon-medium"}`),
+		ExtraMetadataJSON: strPtr(`{"parent_session_id":"` + parentID + `","subagent_type_name":"research","subagent_role":"Codebase Explorer","subagent_policy_match":"role:research","subagent_task":"Inspect subagents"}`),
+	}, nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if page, err := actStore.QueryLogs(1, 10, "", "", 0); err == nil && page.Total >= 2 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	svc := &StudioService{
+		paths:                paths,
+		activityStore:        actStore,
+		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+	}
+
+	items, err := svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(items) != 1 || items[0].ID != parentID || items[0].SubagentCount != 2 {
+		t.Fatalf("unexpected catalog items = %+v, err=%v", items, err)
+	}
+
+	tree, err := svc.GetSessionSubagents(parentID)
+	if err != nil {
+		t.Fatalf("GetSessionSubagents: %v", err)
+	}
+	if tree.SessionID != parentID || tree.MainCalls != 1 || tree.MainTotalTokens != 1200 ||
+		tree.SubagentCalls != 1 || tree.SubagentTotalTokens != 500 || tree.CombinedTotalTokens != 1700 || len(tree.Nodes) != 2 {
+		t.Fatalf("unexpected tree summary: %+v", tree)
+	}
+	if tree.Nodes[0].ID != childID || tree.Nodes[0].Depth != 1 || tree.Nodes[0].RoleBucket != model.SubagentRoleResearch ||
+		tree.Nodes[0].PolicyMatch != "role:research" || tree.Nodes[0].RequestedModelID != mainModel {
+		t.Fatalf("unexpected child node: %+v", tree.Nodes[0])
+	}
+	if tree.Nodes[1].ID != nestedID || tree.Nodes[1].ParentID != childID || tree.Nodes[1].Depth != 2 || tree.Nodes[1].RoleBucket != model.SubagentRoleCoder {
+		t.Fatalf("unexpected grandchild node: %+v", tree.Nodes[1])
+	}
+
+	deleted, err := svc.DeleteSessions([]string{parentID})
+	if err != nil || deleted != 1 {
+		t.Fatalf("cascade DeleteSessions = (%d, %v), want (1, nil)", deleted, err)
+	}
+	for _, orphan := range []string{
+		filepath.Join(root, "conversations", childID+".pb"),
+		filepath.Join(root, "conversations", nestedID+".pb"),
+		filepath.Join(root, "brain", childID),
+		filepath.Join(root, "brain", nestedID),
+	} {
+		if _, statErr := os.Stat(orphan); !os.IsNotExist(statErr) {
+			t.Fatalf("orphan subagent file not cleaned on parent delete: %s", orphan)
+		}
+	}
+}
+
+func strPtr(v string) *string { return &v }

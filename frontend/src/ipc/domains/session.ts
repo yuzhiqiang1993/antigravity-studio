@@ -1,5 +1,5 @@
 import { StudioService } from "../../mygo";
-import type { SessionCatalogResult, SessionItem, TitleModelOption } from "../../types/ipc";
+import type { SessionCatalogResult, SessionItem, SessionSubagentTree, TitleModelOption } from "../../types/ipc";
 
 export interface SessionQueryFilter {
   query?: string;
@@ -73,6 +73,15 @@ export const sessionApi = {
       throw new Error('StudioService.GetSessionsWithStatus: invalid response');
     }
     return result;
+  },
+
+  getSessionSubagents: async (sessionId: string): Promise<SessionSubagentTree | null> => {
+    try {
+      return (await StudioService.getSessionSubagents(sessionId)) ?? null;
+    } catch (err) {
+      console.error('[IPC] getSessionSubagents failed:', err);
+      throw err;
+    }
   },
 
   generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []): Promise<string[]> => {

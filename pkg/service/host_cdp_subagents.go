@@ -72,18 +72,43 @@ func shortHUDSubagentFallbackName(id, lang string) string {
 	return prefix + " · " + clean
 }
 
-func parseHUDExtraParentAndTask(extraJSON string) (parentID, taskHint string) {
+type parsedHUDSubagentExtra struct {
+	ParentSessionID string
+	SubagentTask    string
+	TypeName        string
+	Role            string
+	RoleBucket      string
+	PolicyMatch     string
+}
+
+func parseHUDExtraSubagentMeta(extraJSON string) parsedHUDSubagentExtra {
 	if strings.TrimSpace(extraJSON) == "" {
-		return "", ""
+		return parsedHUDSubagentExtra{}
 	}
 	var meta struct {
 		ParentSessionID string `json:"parent_session_id"`
 		SubagentTask    string `json:"subagent_task"`
+		TypeName        string `json:"subagent_type_name"`
+		Role            string `json:"subagent_role"`
+		RoleBucket      string `json:"subagent_role_bucket"`
+		PolicyMatch     string `json:"subagent_policy_match"`
 	}
 	if json.Unmarshal([]byte(extraJSON), &meta) != nil {
-		return "", ""
+		return parsedHUDSubagentExtra{}
 	}
-	return strings.TrimSpace(meta.ParentSessionID), strings.TrimSpace(meta.SubagentTask)
+	return parsedHUDSubagentExtra{
+		ParentSessionID: strings.TrimSpace(meta.ParentSessionID),
+		SubagentTask:    strings.TrimSpace(meta.SubagentTask),
+		TypeName:        strings.TrimSpace(meta.TypeName),
+		Role:            strings.TrimSpace(meta.Role),
+		RoleBucket:      strings.TrimSpace(meta.RoleBucket),
+		PolicyMatch:     strings.TrimSpace(meta.PolicyMatch),
+	}
+}
+
+func parseHUDExtraParentAndTask(extraJSON string) (parentID, taskHint string) {
+	extra := parseHUDExtraSubagentMeta(extraJSON)
+	return extra.ParentSessionID, extra.SubagentTask
 }
 
 // resolveHUDParentSessionID 将子代理会话标识（原始 UUID 或 "parent::child" 复合格式）解析为其归属的根父会话 ID，
@@ -301,6 +326,9 @@ func (s *StudioService) summarizeActiveHUDSubagents(activeList []*hudSubagentWor
 				if st.item.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
 					st.item.ModelID = strings.TrimSpace(detail.LastModelID)
 					st.item.DisplayModel = stripHUDModelPrefix(compactHUDModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
+	if st.item.RoleBucket == "" {
+		st.item.RoleBucket = model.ClassifySubagentRoleBucket(st.item.TypeName, st.item.Role)
+	}
 				}
 				if detail.TotalTokens > 0 {
 					st.item.TotalTokens = detail.TotalTokens
@@ -370,6 +398,9 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 		}
 	}
 	st.item.DisplayModel = stripHUDModelPrefix(compactHUDModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
+	if st.item.RoleBucket == "" {
+		st.item.RoleBucket = model.ClassifySubagentRoleBucket(st.item.TypeName, st.item.Role)
+	}
 
 	if st.hasInFlightActive {
 		st.item.Status = "streaming"

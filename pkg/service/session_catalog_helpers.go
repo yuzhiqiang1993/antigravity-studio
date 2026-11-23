@@ -225,51 +225,8 @@ func (s *StudioService) sessionCandidateSubagents(candidates []sessionCandidate)
 
 // sessionCandidateSubagentsWithStatus 预扫描各根的子代理元数据。
 func (s *StudioService) sessionCandidateSubagentsWithStatus(candidates []sessionCandidate) (map[string]bool, bool) {
-	children := make(map[string]bool)
-	incomplete := false
-	for _, candidate := range candidates {
-		if candidate.index != nil && candidate.index.IsSubagent {
-			children[candidate.id] = true
-		}
-	}
-	for _, root := range s.sessionRoots() {
-		brainDir := filepath.Join(root.rootDir, "brain")
-		entries, err := os.ReadDir(brainDir)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				incomplete = true
-			}
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			sysDir := filepath.Join(brainDir, entry.Name(), ".system_generated")
-			for _, member := range parseHUDSubagentSwarmMembers(filepath.Join(sysDir, "swarm", "members.json")) {
-				if cid := strings.TrimSpace(member.cid); cid != "" {
-					children[cid] = true
-				}
-			}
-			subagentDir := filepath.Join(sysDir, "subagents")
-			files, err := os.ReadDir(subagentDir)
-			if err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					incomplete = true
-				}
-				continue
-			}
-			for _, file := range files {
-				if file.IsDir() {
-					continue
-				}
-				if id, ok := strings.CutSuffix(file.Name(), ".json"); ok {
-					children[id] = true
-				}
-			}
-		}
-	}
-	return children, incomplete
+	scan := s.scanSessionSubagentLinks(candidates)
+	return scan.children, scan.incomplete
 }
 
 // listConversationSessionIDs 列出 conversations 目录下的会话 ID（.db / .pb）。

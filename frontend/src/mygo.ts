@@ -272,6 +272,10 @@ export interface ActiveSessionNodeState {
   is_subagent: boolean;
   parent_session_id?: string;
   subagent_task?: string;
+  subagent_type_name?: string;
+  subagent_role?: string;
+  subagent_role_bucket?: string;
+  subagent_policy_match?: string;
   request_id: string;
 }
 
@@ -1400,10 +1404,57 @@ export interface SessionItem {
   is_empty: boolean;
   is_pinned: boolean;
   is_subagent: boolean;
+  subagent_count?: number;
+  active_subagent_count?: number;
   workspace_paths: string[];
   brain_path: string;
   host_detail?: string;
   is_relay: boolean;
+}
+
+/** SessionSubagentNode 描述主会话下单个派生的子代理节点（用于会话详情谱系树与统计拆解）。 */
+export interface SessionSubagentNode {
+  id: string;
+  parent_id?: string;
+  root_id?: string;
+  depth: number;
+  role?: string;
+  type_name?: string;
+  role_bucket?: string;
+  task?: string;
+  model_id?: string;
+  requested_model_id?: string;
+  display_model?: string;
+  policy_match?: string;
+  status: string;
+  action_label?: string;
+  source_kind?: string;
+  spawn_step_index?: number;
+  updated_at_epoch_millis?: number;
+  duration_ms?: number;
+  call_count: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  reasoning_tokens?: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+/** SessionSubagentTree 描述指定主会话关联的完整子代理谱系与父子开销对比汇总。 */
+export interface SessionSubagentTree {
+  session_id: string;
+  main_calls: number;
+  main_total_tokens: number;
+  main_cost_usd: number;
+  subagent_calls: number;
+  subagent_total_tokens: number;
+  subagent_cost_usd: number;
+  combined_total_tokens: number;
+  combined_cost_usd: number;
+  active_count: number;
+  nodes: SessionSubagentNode[];
 }
 
 /** SessionWorkspaceMoveResult separates committed metadata from runtime confirmation. */
@@ -1418,6 +1469,16 @@ export interface SessionWorkspaceMoveResult {
 export interface SubagentModelPolicy {
   mode: string;
   model_id: string | null;
+  role_rules?: SubagentRoleRule[];
+}
+
+export interface SubagentRoleRule {
+  id: string;
+  match: string;
+  label?: string;
+  mode: string;
+  model_id?: string;
+  enabled: boolean;
 }
 
 /** SystemSummaryDTO 系统运行与网关概览汇总强类型契约。 */
@@ -1918,6 +1979,10 @@ export const StudioService = {
   /** GetRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。 */
   getRuntimePerformanceSnapshot(): Promise<RuntimePerformanceSnapshot> {
     return call("StudioService.GetRuntimePerformanceSnapshot");
+  },
+  /** GetSessionSubagents 按需聚合指定主会话下的完整子代理谱系树（含多级子代理、策略模型改写痕迹及父子分摊统计）。 */
+  getSessionSubagents(sessionID: string): Promise<SessionSubagentTree | null> {
+    return call("StudioService.GetSessionSubagents", sessionID);
   },
   /**
    * GetSessions 条件筛选并返回跨端会话列表。
