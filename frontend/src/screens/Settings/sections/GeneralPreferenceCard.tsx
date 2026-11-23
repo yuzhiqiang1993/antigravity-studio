@@ -30,8 +30,13 @@ interface AppearancePreferencesProps {
 
 function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
   const { s, language } = useTranslation();
-  const { themeMode, palette, reduceMotion, setThemeMode, setPalette, setLanguage, setReduceMotion } =
-    useThemeStore();
+  const themeMode = useThemeStore((st) => st.themeMode);
+  const palette = useThemeStore((st) => st.palette);
+  const reduceMotion = useThemeStore((st) => st.reduceMotion);
+  const setThemeMode = useThemeStore((st) => st.setThemeMode);
+  const setPalette = useThemeStore((st) => st.setPalette);
+  const setLanguage = useThemeStore((st) => st.setLanguage);
+  const setReduceMotion = useThemeStore((st) => st.setReduceMotion);
 
   return (
     <>

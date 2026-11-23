@@ -26,6 +26,97 @@ export interface StudioMarqueeBorderProps {
   style?: React.CSSProperties;
 }
 
+function buildMarqueeSvg(params: {
+  enabled: boolean;
+  width: number;
+  height: number;
+  outlinePath: string;
+  perimeter: number;
+  cycleMs: number;
+  beamLength: number;
+  strokeWidth: number;
+  glowWidth: number;
+  primaryColor: string;
+  accentColor: string;
+  secondaryColor: string;
+  dualComet: boolean;
+}): React.ReactElement {
+  const {
+    enabled, width, height, outlinePath, perimeter, cycleMs, beamLength,
+    strokeWidth, glowWidth, primaryColor, accentColor, secondaryColor, dualComet,
+  } = params;
+  const sliceCount = 32;
+  const sliceLength = beamLength / sliceCount;
+  const glowBlurPx = Math.min(2.2, Math.max(1.4, glowWidth / 2));
+
+  return (
+    <svg
+      aria-hidden="true"
+      className="studio-marquee-orbit"
+      width={width}
+      height={height}
+      style={{
+        opacity: enabled && perimeter > 0 ? 1 : 0,
+        '--marquee-perimeter': `${perimeter}px`,
+        '--marquee-cycle': `${cycleMs}ms`,
+      } as React.CSSProperties}
+    >
+      {/* Keep both phases mounted; display:none on inactive second comet halts paint without resetting structure. */}
+      {Array.from({ length: 2 }, (_, comet) => {
+        const cometActive = comet === 0 || dualComet;
+        const color = comet === 0 ? primaryColor : secondaryColor;
+        const tailColor = comet === 0 ? accentColor : secondaryColor;
+        const phase = (comet * perimeter) / 2;
+        const headLength = Math.min(8, perimeter);
+        const headStyle = { '--marquee-start': `${headLength - phase}px` } as React.CSSProperties;
+        return (
+          <g
+            key={comet}
+            fill="none"
+            strokeWidth={strokeWidth}
+            strokeLinejoin="round"
+            data-comet-active={cometActive}
+            style={cometActive ? { color } : { color, display: 'none' }}
+            opacity={cometActive ? 1 : 0}
+          >
+            {Array.from({ length: sliceCount }, (_, index) => {
+              const progress = (index + 1) / sliceCount;
+              const sliceWidth = Number((Math.max(1.0, strokeWidth * 0.6) + strokeWidth * 0.8 * Math.pow(progress, 1.4)).toFixed(2));
+              const sliceColor = progress > 0.8
+                ? `color-mix(in srgb, ${color}, white ${Math.round((progress - 0.8) * 5 * 30)}%)`
+                : `color-mix(in srgb, ${tailColor}, ${color} ${Math.round(progress * 100)}%)`;
+              const sliceOpacity = Number((0.12 + 0.88 * Math.pow(progress, 1.3)).toFixed(3));
+              return (
+                <path
+                  key={index}
+                  d={outlinePath}
+                  className="studio-marquee-slice"
+                  stroke={sliceColor}
+                  strokeWidth={sliceWidth}
+                  strokeOpacity={sliceOpacity}
+                  strokeLinecap={index === 0 || index === sliceCount - 1 ? 'round' : 'butt'}
+                  strokeDasharray={`${sliceLength} ${Math.max(0, perimeter - sliceLength)}`}
+                  style={{ '--marquee-start': `${beamLength - index * sliceLength - phase}px` } as React.CSSProperties}
+                />
+              );
+            })}
+            <path d={outlinePath} className="studio-marquee-slice studio-marquee-head-glow"
+              stroke="currentColor" strokeWidth={strokeWidth + 1.6} strokeOpacity={0.65}
+              strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, perimeter - headLength)}`}
+              style={cometActive ? { ...headStyle, filter: `blur(${glowBlurPx}px)` } : headStyle} />
+            <path d={outlinePath} className="studio-marquee-slice studio-marquee-head"
+              stroke="currentColor" strokeWidth={strokeWidth + 0.6} strokeLinecap="round"
+              strokeDasharray={`${headLength} ${Math.max(0, perimeter - headLength)}`} style={headStyle} />
+            <path d={outlinePath} className="studio-marquee-slice studio-marquee-head-core"
+              stroke="#FFFFFF" strokeWidth={Math.max(1.0, strokeWidth * 0.6)}
+              strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, perimeter - headLength)}`} style={headStyle} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 /** 单条细流光沿真实尺寸的圆角轮廓巡航，不旋转/缩放整张画布。 */
 export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   enabled = true,
@@ -51,76 +142,27 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   const outline = buildMarqueeOutline(size.width, size.height, cornerRadius, strokeWidth);
   const beamLength = calculateMarqueeBeamLength(outline.perimeter, 1, beamRatio);
   const speed = calculateDampedMarqueeSpeed(outline.perimeter, MARQUEE_BASE_PERIMETER, Math.max(100, durationMs) / 1000);
-  const cycleMs = speed > 0 ? outline.perimeter / speed * 1000 : durationMs;
-  const sliceCount = 32;
-  const sliceLength = beamLength / sliceCount;
+  const cycleMs = speed > 0 ? (outline.perimeter / speed) * 1000 : durationMs;
 
   const svgKey = `${enabled}|${size.width}|${size.height}|${cornerRadius}|${strokeWidth}|${glowWidth}|${primaryColor}|${accentColor}|${secondaryColor}|${dualComet}|${durationMs}|${beamRatio ?? ''}`;
   if (!motionEnabled) svgCacheRef.current = null;
   let svgNode = svgCacheRef.current?.key === svgKey ? svgCacheRef.current.node : null;
   if (motionEnabled && !svgNode) {
-    svgNode = (
-      <svg
-        aria-hidden="true"
-        className="studio-marquee-orbit"
-        width={size.width}
-        height={size.height}
-        style={{
-          opacity: enabled && outline.perimeter > 0 ? 1 : 0,
-          '--marquee-perimeter': `${outline.perimeter}px`,
-          '--marquee-cycle': `${cycleMs}ms`,
-        } as React.CSSProperties}
-      >
-        {/* Keep both phases mounted so enabling the second beam does not restart its orbit. */}
-        {Array.from({ length: 2 }, (_, comet) => {
-          const color = comet === 0 ? primaryColor : secondaryColor;
-          const tailColor = comet === 0 ? accentColor : secondaryColor;
-          const phase = comet * outline.perimeter / 2;
-          const headLength = Math.min(8, outline.perimeter);
-          const headStyle = { '--marquee-start': `${headLength - phase}px` } as React.CSSProperties;
-          return (
-            <g key={comet} fill="none" strokeWidth={strokeWidth} strokeLinejoin="round"
-              data-comet-active={comet === 0 || dualComet}
-              style={{ color }} opacity={comet === 0 || dualComet ? 1 : 0}>
-              {Array.from({ length: sliceCount }, (_, index) => {
-                const progress = (index + 1) / sliceCount;
-                // 子弹头流线形（Bullet Streamline）：从极细尾尖向弹身平滑展开，与弹头精密衔接
-                const sliceWidth = Number((Math.max(1.0, strokeWidth * 0.6) + (strokeWidth * 0.8) * Math.pow(progress, 1.4)).toFixed(2));
-                // 靠近头部的 20% 区域混入耀眼的等离子白光，呈现流星内核的高能聚能态
-                const sliceColor = progress > 0.8
-                  ? `color-mix(in srgb, ${color}, white ${Math.round((progress - 0.8) * 5 * 30)}%)`
-                  : `color-mix(in srgb, ${tailColor}, ${color} ${Math.round(progress * 100)}%)`;
-                const sliceOpacity = Number((0.12 + 0.88 * Math.pow(progress, 1.3)).toFixed(3));
-                return (
-                  <path
-                    key={index}
-                    d={outline.path}
-                    className="studio-marquee-slice"
-                    stroke={sliceColor}
-                    strokeWidth={sliceWidth}
-                    strokeOpacity={sliceOpacity}
-                    strokeLinecap={index === 0 || index === sliceCount - 1 ? 'round' : 'butt'}
-                    strokeDasharray={`${sliceLength} ${Math.max(0, outline.perimeter - sliceLength)}`}
-                    style={{ '--marquee-start': `${beamLength - index * sliceLength - phase}px` } as React.CSSProperties}
-                  />
-                );
-              })}
-              {/* 精悍敏捷且严格居中骑缝的流线型子弹头（Symmetrically Coaxial Bullet Nose） */}
-              <path d={outline.path} className="studio-marquee-slice studio-marquee-head-glow"
-                stroke="currentColor" strokeWidth={strokeWidth + 1.6} strokeOpacity={0.65}
-                strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, outline.perimeter - headLength)}`}
-                style={{ ...headStyle, filter: `blur(${Math.max(1.8, glowWidth / 2)}px)` }} />
-              <path d={outline.path} className="studio-marquee-slice studio-marquee-head"
-                stroke="currentColor" strokeWidth={strokeWidth + 0.6} strokeLinecap="round"
-                strokeDasharray={`${headLength} ${Math.max(0, outline.perimeter - headLength)}`} style={headStyle} />
-              <path d={outline.path} className="studio-marquee-slice studio-marquee-head-core"
-                stroke="#FFFFFF" strokeWidth={Math.max(1.0, strokeWidth * 0.6)}
-                strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, outline.perimeter - headLength)}`} style={headStyle} />
-            </g>
-          );
-        })}
-      </svg>
-    );
+    svgNode = buildMarqueeSvg({
+      enabled,
+      width: size.width,
+      height: size.height,
+      outlinePath: outline.path,
+      perimeter: outline.perimeter,
+      cycleMs,
+      beamLength,
+      strokeWidth,
+      glowWidth,
+      primaryColor,
+      accentColor,
+      secondaryColor,
+      dualComet,
+    });
     svgCacheRef.current = { key: svgKey, node: svgNode };
   }
 

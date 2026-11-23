@@ -1,11 +1,15 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../types';
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /** Local snapshot-expiry clock, not quota refresh. Use once per accounts page. */
 export function useQuotaResetClock(quotas: Record<string, AccountQuotaSnapshot>): number {
-  const [nowSeconds, setNowSeconds] = useState(() => Date.now() / 1000);
+  const [, setTick] = useState(0);
+  const snapshotRef = useRef({ quotas, nowSeconds: Date.now() / 1000 });
+  if (snapshotRef.current.quotas !== quotas) {
+    snapshotRef.current = { quotas, nowSeconds: Date.now() / 1000 };
+  }
 
   useLayoutEffect(() => {
     const resets: number[] = [];
@@ -22,6 +26,12 @@ export function useQuotaResetClock(quotas: Record<string, AccountQuotaSnapshot>)
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    const commitNow = (nowMs: number) => {
+      const nextSeconds = nowMs / 1000;
+      if (snapshotRef.current.nowSeconds === nextSeconds) return;
+      snapshotRef.current = { quotas: snapshotRef.current.quotas, nowSeconds: nextSeconds };
+      setTick((v) => v + 1);
+    };
     const schedule = (now: number) => {
       clearTimeout(timer);
       const next = resets.reduce((nearest, reset) => reset > now ? Math.min(nearest, reset) : nearest, Infinity);
@@ -31,20 +41,20 @@ export function useQuotaResetClock(quotas: Record<string, AccountQuotaSnapshot>)
         const current = Date.now();
         // Long waits and early timer delivery only re-arm; they do not render
         // before the boundary. A late wake skips all already-passed resets.
-        if (current >= next) setNowSeconds(current / 1000);
+        if (current >= next) commitNow(current);
         schedule(current);
       }, Math.min(MAX_TIMEOUT_MS, Math.max(1, Math.ceil(next - now))));
     };
     const sync = () => {
       if (disposed) return;
       const now = Date.now();
-      setNowSeconds(now / 1000);
+      commitNow(now);
       schedule(now);
     };
     const onVisible = () => {
       if (document.visibilityState !== 'hidden') sync();
     };
-    sync();
+    schedule(Date.now());
     window.addEventListener('focus', sync);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -55,5 +65,5 @@ export function useQuotaResetClock(quotas: Record<string, AccountQuotaSnapshot>)
     };
   }, [quotas]);
 
-  return nowSeconds;
+  return snapshotRef.current.nowSeconds;
 }

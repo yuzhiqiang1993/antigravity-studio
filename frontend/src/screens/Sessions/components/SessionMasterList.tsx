@@ -131,6 +131,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
 function useActiveSessionMap() {
   const { language } = useTranslation();
   const activeSessions = useInFlightSessionStore((st) => st.activeSessions);
+  const prevMapRef = useRef<Map<string, string>>(new Map());
 
   const activeSessionMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -152,6 +153,18 @@ function useActiveSessionMap() {
       );
       map.set(sid, label);
     }
+    const prev = prevMapRef.current;
+    if (prev.size === map.size) {
+      let identical = true;
+      for (const [k, v] of map) {
+        if (prev.get(k) !== v) {
+          identical = false;
+          break;
+        }
+      }
+      if (identical) return prev;
+    }
+    prevMapRef.current = map;
     return map;
   }, [activeSessions, language]);
 

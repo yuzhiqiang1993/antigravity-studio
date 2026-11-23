@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
+import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import type { QuotaRefreshState } from '../../types/ipc';
 import type { I18nDictionary } from '../../i18n';
 import { AccountCard } from './AccountCard';
@@ -66,52 +66,14 @@ interface AccountCardItemProps {
   s: I18nDictionary;
 }
 
-export const AccountCardItem = React.memo<AccountCardItemProps>(({
-  acc,
-  snap,
-  isSingleRefreshing,
-  quotaRefreshState,
-  quotaRefreshFailed,
-  availabilityNowSeconds,
-  isPrivacyMode,
-  isIdeActive,
-  isAppCliActive,
-  isAppActive,
-  isSwitching,
-  switchFeedback,
-  relayByGroup,
-  rawAccountSessions,
-  isInPool,
-  isActivelyServing,
-  servingModelFamily,
-  isGeminiActive,
-  isArgonActive,
-  isClaudeActive,
-  preferredModels,
-  isDebugMode,
-  modelTab,
-  isDark,
-  isCompactMode,
-  hasNavigateToSession,
-  handlers,
-  s,
-}) => {
-  const cardUiModel = useMemo(() => toUiModel(acc), [acc]);
-  const anomaly = useMemo(
-    () => resolveAccountAnomaly(cardUiModel, snap, s),
-    [cardUiModel, snap, s]
-  );
-  const accSessions = useMemo(() => {
-    if (rawAccountSessions.length === 0) return EMPTY_SESSIONS;
-    const filtered = rawAccountSessions.filter((session) =>
-      modelTab === 'CLAUDE'
-        ? runtimeSchedulingGroup(session) === 'claude'
-        : runtimeSchedulingGroup(session) !== 'claude'
-    );
-    return filtered.length === 0 ? EMPTY_SESSIONS : filtered;
-  }, [rawAccountSessions, modelTab]);
-
-  const cardState = useMemo<AccountCardState>(() => ({
+function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRuntimeSession[]) {
+  const {
+    acc, isSingleRefreshing, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
+    isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
+    relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
+    isArgonActive, isClaudeActive, preferredModels, isDebugMode, modelTab,
+  } = props;
+  return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
     quotaRefreshState,
     quotaRefreshFailed,
@@ -135,39 +97,44 @@ export const AccountCardItem = React.memo<AccountCardItemProps>(({
     isDebugMode,
     modelTab,
   }), [
-    isSingleRefreshing,
-    quotaRefreshState,
-    quotaRefreshFailed,
-    availabilityNowSeconds,
-    isPrivacyMode,
-    isIdeActive,
-    isAppCliActive,
-    isAppActive,
-    isSwitching,
-    switchFeedback,
-    relayByGroup,
-    accSessions,
-    isInPool,
-    isActivelyServing,
-    servingModelFamily,
-    isGeminiActive,
-    isArgonActive,
-    isClaudeActive,
-    acc.is_pinned,
-    preferredModels,
-    isDebugMode,
-    modelTab,
+    isSingleRefreshing, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
+    isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
+    relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
+    isGeminiActive, isArgonActive, isClaudeActive, acc.is_pinned, preferredModels,
+    isDebugMode, modelTab,
   ]);
+}
 
-  const cardActions = useAccountCardActions(handlers, acc, hasNavigateToSession, isDebugMode);
-
-  const onOpenAnomaly = useMemo(
-    () => () => handlers.onOpenAnomaly(acc),
-    [acc, handlers]
+export const AccountCardItem = React.memo<AccountCardItemProps>((props) => {
+  const { acc, snap, rawAccountSessions, modelTab, isDark, isCompactMode, hasNavigateToSession, isDebugMode, handlers, s } = props;
+  const cardUiModel = useMemo(() => toUiModel(acc), [acc]);
+  const anomaly = useMemo(
+    () => resolveAccountAnomaly(cardUiModel, snap, s),
+    [cardUiModel, snap, s]
   );
+  const accSessions = useMemo(() => {
+    if (rawAccountSessions.length === 0) return EMPTY_SESSIONS;
+    const filtered = rawAccountSessions.filter((session) =>
+      modelTab === 'CLAUDE'
+        ? runtimeSchedulingGroup(session) === 'claude'
+        : runtimeSchedulingGroup(session) !== 'claude'
+    );
+    return filtered.length === 0 ? EMPTY_SESSIONS : filtered;
+  }, [rawAccountSessions, modelTab]);
+
+  const cardState = useAccountCardState(props, accSessions);
+  const cardActions = useAccountCardActions(handlers, acc, hasNavigateToSession, isDebugMode);
+  const onOpenAnomaly = useMemo(() => () => handlers.onOpenAnomaly(acc), [acc, handlers]);
 
   return (
-    <div data-flip-id={acc.id} className="flex w-full flex-col">
+    <div
+      data-flip-id={acc.id}
+      className="flex w-full flex-col"
+      style={{
+        contentVisibility: 'auto',
+        containIntrinsicSize: isCompactMode ? 'auto 168px' : 'auto 248px',
+      }}
+    >
       <AccountCard
         account={cardUiModel}
         quotaSnapshot={snap}
@@ -180,7 +147,37 @@ export const AccountCardItem = React.memo<AccountCardItemProps>(({
       />
     </div>
   );
-});
+}, areAccountCardItemPropsEqual);
+
+function didQuotaBoundaryCross(
+  snap: AccountQuotaSnapshot | null,
+  prevNow: number,
+  nextNow: number,
+): boolean {
+  if (!snap || prevNow === nextNow) return false;
+  const low = Math.min(prevNow, nextNow);
+  const high = Math.max(prevNow, nextNow);
+  const crossed = (bucket: ModelQuotaInfo) => {
+    const resetSec = Number.isFinite(bucket.resetTimeEpochSeconds)
+      ? bucket.resetTimeEpochSeconds!
+      : bucket.resetTimeIso
+        ? Date.parse(bucket.resetTimeIso) / 1000
+        : NaN;
+    return Number.isFinite(resetSec) && resetSec > low && resetSec <= high;
+  };
+  if (snap.groups?.some((group) => group.buckets?.some(crossed))) return true;
+  if (snap.models?.some(crossed)) return true;
+  return false;
+}
+
+function areAccountCardItemPropsEqual(prev: AccountCardItemProps, next: AccountCardItemProps): boolean {
+  const keys = Object.keys(prev) as Array<keyof AccountCardItemProps>;
+  for (const key of keys) {
+    if (key === 'availabilityNowSeconds') continue;
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return !didQuotaBoundaryCross(next.snap, prev.availabilityNowSeconds, next.availabilityNowSeconds);
+}
 
 
 function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, hasNavigateToSession: boolean, isDebugMode: boolean) {

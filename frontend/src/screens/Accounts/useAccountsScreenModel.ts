@@ -65,7 +65,7 @@ export function useAccountsView(
 export function useScreenRelay(
   { accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
-  { hosts, setRelayDialogDraft, setShowRelayConfigModal, openModelDispatchDialog }: ReturnType<typeof useAccountDialogActions>
+  { hosts, showRelayConfigModal, setRelayDialogDraft, setShowRelayConfigModal, openModelDispatchDialog }: ReturnType<typeof useAccountDialogActions>
 ) {
   const {
     activeSessions,
@@ -111,6 +111,7 @@ export function useScreenRelay(
     modelTab,
     resolvedHostEmails,
     refreshServingState,
+    showRelayConfigModal,
     setRelayDialogDraft,
     setShowRelayConfigModal,
     openModelDispatchDialog,

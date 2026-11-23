@@ -84,55 +84,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* 下方设置内容独立滚动容器 */}
       <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
-
-        {/* ── Tab 1: 常规偏好 (GeneralSettingsSection) ── */}
-        {activeTab === "general" && (
-          <div className="flex w-full flex-col gap-4">
-            <GeneralSettingsSection
-              config={localConfig}
-              onUpdateConfig={handleUpdateConfig}
-              onConfigureHostPath={(key, title) => {
-                const currentPath = (localConfig?.custom_host_paths as any)?.[key] || "";
-                setCustomHostPathDialogState({ key, title, path: currentPath });
-              }}
-            />
-            <HostComposerCdpPanel
-              variant="settings"
-              onConfigSaved={(cfg) =>
-                setLocalConfig((prev) => (prev ? { ...prev, composer_hud: cfg } : prev))
-              }
-            />
-          </div>
-        )}
-
-        {/* ── Tab 2: 网络代理 (Local Proxy Port & OutboundProxySettingsCard) ── */}
-        {activeTab === "network" && (
-          <NetworkSettingsTab
-            gateway={gateway}
-            outbound={outbound}
-            localConfig={localConfig}
-          />
-        )}
-
-        {/* ── Tab 3: 子代理模型策略 ── */}
-        {activeTab === "subagent" && (
-          <SubagentModelSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />
-        )}
-
-        {/* ── Tab 4: 数据存储与日志 (DataSettingsSection) ── */}
-        {activeTab === "data" && (
-          <DataSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />
-        )}
-
-        {/* ── Tab 5: 性能监控与物理指标诊断 ── */}
-        {activeTab === "performance" && (
-          <PerformanceSettingsSection enabled={Boolean(localConfig?.developer_mode)} />
-        )}
-
-        {/* ── Tab 6: 关于分区 (AboutSettingsSection) ── */}
-        {activeTab === "about" && (
-          <AboutSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />
-        )}
+        <SettingsTabBody
+          activeTab={activeTab}
+          localConfig={localConfig}
+          setLocalConfig={setLocalConfig}
+          handleUpdateConfig={handleUpdateConfig}
+          gateway={gateway}
+          outbound={outbound}
+          onConfigureHostPath={(key, title) => {
+            const currentPath = (localConfig?.custom_host_paths as any)?.[key] || "";
+            setCustomHostPathDialogState({ key, title, path: currentPath });
+          }}
+        />
       </div>
 
       {/* 自定义宿主安装路径对话框 */}
@@ -156,6 +119,55 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     </div>
   );
 };
+
+interface SettingsTabBodyProps {
+  activeTab: SettingsSectionId;
+  localConfig: AppConfig | null;
+  setLocalConfig: React.Dispatch<React.SetStateAction<AppConfig | null>>;
+  handleUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean>;
+  gateway: ReturnType<typeof useGatewayPort>;
+  outbound: ReturnType<typeof useOutboundProxySettings>;
+  onConfigureHostPath: (key: HostPathKey, title: string) => void;
+}
+
+function SettingsTabBody({
+  activeTab,
+  localConfig,
+  setLocalConfig,
+  handleUpdateConfig,
+  gateway,
+  outbound,
+  onConfigureHostPath,
+}: SettingsTabBodyProps) {
+  switch (activeTab) {
+    case "general":
+      return (
+        <div className="flex w-full flex-col gap-4">
+          <GeneralSettingsSection
+            config={localConfig}
+            onUpdateConfig={handleUpdateConfig}
+            onConfigureHostPath={onConfigureHostPath}
+          />
+          <HostComposerCdpPanel
+            variant="settings"
+            onConfigSaved={(cfg) =>
+              setLocalConfig((prev) => (prev ? { ...prev, composer_hud: cfg } : prev))
+            }
+          />
+        </div>
+      );
+    case "network":
+      return <NetworkSettingsTab gateway={gateway} outbound={outbound} localConfig={localConfig} />;
+    case "subagent":
+      return <SubagentModelSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />;
+    case "data":
+      return <DataSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />;
+    case "performance":
+      return <PerformanceSettingsSection enabled={Boolean(localConfig?.developer_mode)} />;
+    case "about":
+      return <AboutSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />;
+  }
+}
 
 interface UseSaveConfigProps {
   localConfig: AppConfig | null;

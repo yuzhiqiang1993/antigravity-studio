@@ -33,11 +33,11 @@ export interface TopologyTickerBarProps {
   onLayoutMotion?: (durationMs: number) => void;
 }
 
-function useTickerLogInspection(recentLogs: ActivityLog[]) {
+function useTickerLogInspection(recentLogs: ActivityLog[], developerMode: boolean) {
   const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
   const { payload: inspectingPayload, loadingPayload } = useActivityLogPayload(
     inspectingLog?.has_payload ? inspectingLog.id : null,
-    true,
+    developerMode,
   );
   const logMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();
@@ -137,7 +137,10 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
   const listMode = useActivityViewStore((st) => st.overviewListMode);
   const setListMode = useActivityViewStore((st) => st.setOverviewListMode);
 
-  const { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect } = useTickerLogInspection(recentLogs);
+  const { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect } = useTickerLogInspection(
+    recentLogs,
+    Boolean(config?.developer_mode),
+  );
   const { copiedSessionId, handleCopySessionId } = useTickerSessionCopy(en);
   const { allDispatches, currentItem, queuedCount } = useDispatchQueue(activeSessions, recentLogs, language, isPrivacy, logMap);
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(

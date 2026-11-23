@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useCallback, useState, useRef } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import type {
   AccountInfo,
@@ -86,17 +86,20 @@ function useHostPathDialog(config: OverviewScreenProps['config'], hostMap: Recor
     path: string;
     detectedPath?: string;
   } | null>(null);
-  const configurePath = (k: HostKey, title = HOST_DISPLAY_NAME[k]) => {
+  const latestRef = useRef({ config, hostMap });
+  latestRef.current = { config, hostMap };
+  const configurePath = useCallback((k: HostKey, title = HOST_DISPLAY_NAME[k]) => {
+    const { config: curConfig, hostMap: curHostMap } = latestRef.current;
     const currentCustomPath =
-      (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
-    const detectedPath = hostMap[k]?.install_path || "";
+      (curConfig?.custom_host_paths as any)?.[k] || curHostMap[k]?.custom_path || "";
+    const detectedPath = curHostMap[k]?.install_path || "";
     setCustomPathDialogState({
       key: k,
       title: title,
       path: currentCustomPath,
       detectedPath,
     });
-  };
+  }, []);
   const dialog = customPathDialogState && (
     <CustomHostPathDialog
       hostKey={customPathDialogState.key}
@@ -133,13 +136,11 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 }) => {
   const storeSummary = useOverviewStore((st) => st.summary);
   const storeHosts = useOverviewStore((st) => st.hosts);
-  const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
   const storeConfig = useModelStore((st) => st.config);
 
   const config = propConfig ?? storeConfig;
   const summary = propSummary ?? storeSummary;
   const hosts = propHosts ?? storeHosts;
-  const recentLogs = propRecentLogs ?? storeRecentLogs;
   const translation = useTranslation();
   const { t, s } = translation;
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -165,15 +166,20 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  const handleCopyAddress = () => {
+  const tRef = useRef(t);
+  tRef.current = t;
+  const handleCopyAddress = useCallback(() => {
     navigator.clipboard.writeText(`http://127.0.0.1:${port}`);
-    notify.success(t('overviewProxyAddressCopied'));
-  };
+    notify.success(tRef.current('overviewProxyAddressCopied'));
+  }, [port]);
+
+  const handleOpenComposerDialog = useCallback(() => setShowComposerCdpDialog(true), []);
+  const handleViewAllLogs = useCallback(() => onNavigateTab?.('activity'), [onNavigateTab]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       {/* 顶部固定 Header 区域: 页面标题 (完全固定在顶部，不参与上下滚动，1:1 对齐 CMP OverviewScreen.kt) */}
-      <OverviewHeader s={s} isPrivacyMode={isPrivacyMode} togglePrivacyMode={togglePrivacyMode} onOpen={() => setShowComposerCdpDialog(true)} />
+      <OverviewHeader s={s} isPrivacyMode={isPrivacyMode} togglePrivacyMode={togglePrivacyMode} onOpen={handleOpenComposerDialog} />
 
       {/* 主体内容滚动容器 */}
       <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
@@ -182,12 +188,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           hosts={hosts}
           activeSessions={propActiveSessions as any}
           summary={summary}
-          recentLogs={recentLogs}
+          recentLogs={propRecentLogs}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
           isTickerCollapsed={tickerCollapsed}
           onTickerCollapseChange={setTickerCollapsed}
-          onViewAllLogs={() => onNavigateTab?.('activity')}
+          onViewAllLogs={handleViewAllLogs}
 
           onCopyAddress={handleCopyAddress}
           actualPort={port}
