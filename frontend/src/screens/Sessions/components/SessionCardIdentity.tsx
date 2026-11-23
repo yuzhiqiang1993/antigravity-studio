@@ -95,10 +95,10 @@ function SessionCopyButton({ onCopySessionId, session, isZh }: SessionCopyButton
         type="button"
         onClick={handleCopyId}
         aria-label={t('sessionsCopySessionId' as never) || '复制会话 ID'}
-        className={`inline-flex min-w-[78px] items-center justify-center gap-1 rounded px-1.5 py-[1px] font-mono text-[11px] transition-colors duration-150 cursor-pointer active:scale-95 ${
+        className={`inline-flex min-w-[74px] items-center gap-1 rounded py-[1px] font-mono text-[11px] transition-colors duration-150 cursor-pointer active:scale-95 ${
           copied
-            ? 'studio-badge-success border font-semibold'
-            : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]'
+            ? 'justify-center px-1.5 studio-badge-success border font-semibold'
+            : 'justify-start px-1 -ml-0.5 text-[var(--studio-text-muted)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]'
         }`}
       >
         <span>{copied ? (isZh ? '已复制' : 'Copied') : `#${session.id.slice(0, 8)}`}</span>
@@ -201,6 +201,7 @@ interface SessionTitleProps {
   isGeneratingTitle: boolean;
   isActive: boolean;
   activeActionLabel: string | undefined;
+  onRename?: (session: SessionSummary) => void;
 }
 
 export function SessionTitle({
@@ -209,12 +210,17 @@ export function SessionTitle({
   isGeneratingTitle,
   isActive,
   activeActionLabel,
+  onRename,
 }: SessionTitleProps) {
   const { t } = useTranslation();
   const displayTitle = useMemo(
-    () => cleanDisplayTitle(session.title, session.id, isZh),
-    [session.title, session.id, isZh]
+    () => cleanDisplayTitle(session.title, session.id, isZh, session.workspacePath),
+    [session.title, session.id, isZh, session.workspacePath]
   );
+
+  const nativeTitle = onRename
+    ? `${session.title}\n(${t('sessionsDoubleClickRenameHint' as never) || '双击修改标题或使用 AI 提炼'})`
+    : session.title;
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -229,12 +235,20 @@ export function SessionTitle({
       )}
 
       <span
+        onDoubleClick={
+          onRename
+            ? (e) => {
+                e.stopPropagation();
+                onRename(session);
+              }
+            : undefined
+        }
         className={`truncate text-[13.5px] leading-snug tracking-[-0.005em] ${
           isActive
             ? 'font-bold text-[var(--studio-text-accent)]'
             : 'font-semibold text-[var(--studio-text-primary)]'
         }`}
-        title={session.title}
+        title={nativeTitle}
       >
         {displayTitle}
       </span>

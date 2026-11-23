@@ -130,6 +130,8 @@ export interface ContextUsageIndicatorProps {
   hideRing?: boolean;
   /** 可选附带标签（如 "Ctx 169.4k"），点击整块区域皆可展开面板 */
   children?: React.ReactNode;
+  /** 悬停提示延迟（ms），默认 120；密集列表可适当调高防止扫读打断 */
+  tooltipDelay?: number;
   className?: string;
 }
 
@@ -143,12 +145,11 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   size = 'sm',
   hideRing = false,
   children,
+  tooltipDelay = 120,
   className = '',
 }) => {
   const { language } = useTranslation();
   const en = language === 'en-US';
-
-
   const validTokens = contextTokens != null && contextTokens > 0 ? contextTokens : 0;
 
   const usage = useMemo(
@@ -180,7 +181,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
 
   return (
     <>
-      <StudioTooltip text={tooltipText} enabled={!open} position="above" delay={120}>
+      <StudioTooltip text={tooltipText} enabled={!open} position="above" delay={tooltipDelay}>
         <button
           ref={triggerRef}
           type="button"

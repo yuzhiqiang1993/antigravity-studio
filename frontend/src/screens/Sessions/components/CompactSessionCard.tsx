@@ -62,7 +62,9 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_9%,var(--md-sys-color-surface))]'
       : session.isAbnormal
         ? 'bg-[color-mix(in_srgb,var(--studio-status-warning-container)_14%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--studio-status-warning-container)_26%,var(--md-sys-color-surface))]'
-        : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_38%,var(--md-sys-color-surface))]';
+        : isSelectionMode || onCardClick
+          ? 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_38%,var(--md-sys-color-surface))]'
+          : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_22%,var(--md-sys-color-surface))]';
 
   return (
     <div
@@ -71,7 +73,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       onMouseLeave={() => {
         if (actionsOpen) setActionsOpen(false);
       }}
-      className={`group relative flex items-center gap-3 py-2.5 select-none transition-colors duration-150 [content-visibility:auto] [contain-intrinsic-size:auto_62px] [contain:layout_style] ${
+      className={`group relative flex items-center gap-3 py-2.5 select-none transition-colors duration-150 ${
         isGroupedChild ? 'pl-10 pr-4' : 'px-4'
       } ${isSelectionMode || onCardClick ? 'cursor-pointer' : ''} ${rowSurfaceClass}`}
     >
@@ -97,6 +99,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             isGeneratingTitle={isGeneratingTitle}
             isActive={isActive}
             activeActionLabel={activeActionLabel}
+            onRename={!isSelectionMode ? onRename : undefined}
           />
 
           {/* 右侧：文档流操作坞（正常态显露轻量 ⋯ 提示，悬停/点击展开 5 项操作，批量模式自动让位）+ 相对时间 */}

@@ -9,6 +9,7 @@ import {
   ListTree,
   ChevronDown,
   CheckSquare,
+  Filter,
 } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioButton } from '../../../components/StudioButton';
@@ -19,11 +20,13 @@ import { sanitizeWorkspacePath, workspaceFileName } from '../filterAndSorter';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 
 /** 排序选项。 */
-const SORT_OPTIONS: SessionSortOrder[] = ['RECENT', 'INTERACTIONS', 'TITLE'];
+const SORT_OPTIONS: SessionSortOrder[] = ['RECENT', 'INTERACTIONS', 'CONTEXT', 'SIZE', 'TITLE'];
 
 const SORT_LABEL_KEYS: Record<SessionSortOrder, string> = {
   RECENT: 'sessionsSortRecent',
   INTERACTIONS: 'sessionsSortInteractions',
+  CONTEXT: 'sessionsSortContext',
+  SIZE: 'sessionsSortSize',
   TITLE: 'sessionsSortTitle',
 };
 
@@ -84,13 +87,13 @@ export function SessionWorkspaceFilter({
   const { t } = useTranslation();
   const [workspaceSearch, setWorkspaceSearch] = useState('');
 
-  // 规范工程当前选中状态
+  // 规范工程当前选中状态（未选时统一文案「全部工程」，避免工程个数与会话条数量纲混淆）
   const selectedWs = state.currentFilter.selectedWorkspace;
   const selectedWsName = selectedWs ? workspaceFileName(selectedWs) || selectedWs : null;
   const selectedWsCount = selectedWs ? workspaceSessionCounts[sanitizeWorkspacePath(selectedWs)] || 0 : 0;
   const wsLabel = selectedWs
     ? `${selectedWsName} (${selectedWsCount})`
-    : `${t('sessionsDimensionWorkspace' as never) || '工程'} (${state.availableWorkspaces.length})`;
+    : t('sessionsAllProjects' as never) || '全部工程';
 
   // 过滤工作区列表
   const filteredWorkspaces = useMemo(() => {
@@ -134,7 +137,7 @@ export function SessionWorkspaceFilter({
 
         {/* 全部工程选项 */}
         <StudioDropdownMenuItem
-          text={t('sessionsFilterAllWorkspaces' as never) || '全部工程'}
+          text={t('sessionsAllProjects' as never) || '全部工程'}
           isSelected={!selectedWs}
           showCheckSlot
           trailingText={String(state.sessions.length)}
@@ -172,6 +175,57 @@ export function SessionWorkspaceFilter({
           );
         })}
       </StudioDropdownMenu>
+    </div>
+  );
+}
+
+interface SessionCleanupFilterButtonProps {
+  state: SessionUiState;
+  onOpenCleanupRuleDialog?: () => void;
+  onResetCleanupRule?: () => void;
+}
+
+export function SessionCleanupFilterButton({
+  state,
+  onOpenCleanupRuleDialog,
+  onResetCleanupRule,
+}: SessionCleanupFilterButtonProps) {
+  const { t } = useTranslation();
+  if (!onOpenCleanupRuleDialog) return null;
+
+  const isActive = state.currentFilter.cleanupRule.isCustomActive;
+  const label = t('sessionsQuickFilter' as never) || '快速筛选';
+
+  return (
+    <div className="inline-flex items-center shrink-0">
+      <StudioTooltip text={t('sessionsQuickFilterTooltip' as never) || '按未活动天数、低轮次、空壳或损坏状态筛选会话'}>
+        <button
+          type="button"
+          onClick={onOpenCleanupRuleDialog}
+          className={`flex h-8 items-center gap-1.5 border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
+            isActive && onResetCleanupRule ? 'rounded-l-lg border-r-0 pr-2' : 'rounded-lg'
+          } ${
+            isActive
+              ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,var(--md-sys-color-surface-container-high))] text-[var(--studio-text-accent)] font-semibold'
+              : `${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`
+          }`}
+        >
+          <Filter size={12.5} className="shrink-0" />
+          <span className="hidden @[860px]:inline">{label}</span>
+        </button>
+      </StudioTooltip>
+      {isActive && onResetCleanupRule && (
+        <StudioTooltip text={t('sessionsClearFilter' as never) || '清除筛选'}>
+          <button
+            type="button"
+            aria-label={t('sessionsClearFilter' as never) || '清除筛选'}
+            onClick={onResetCleanupRule}
+            className="flex h-8 w-6 items-center justify-center rounded-r-lg border border-l-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,var(--md-sys-color-surface-container-high))] text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] cursor-pointer"
+          >
+            <X size={12} />
+          </button>
+        </StudioTooltip>
+      )}
     </div>
   );
 }

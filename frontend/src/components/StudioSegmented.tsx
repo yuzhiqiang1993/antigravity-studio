@@ -23,6 +23,7 @@ export interface StudioSegmentedProps<T extends string | number | boolean = stri
   value?: T | null;
   onChange?: (value: T) => void;
   size?: 'xs' | 'sm' | 'md';
+  variant?: 'track' | 'ghost';
   height?: number;
   equalWidth?: boolean;
   className?: string;
@@ -49,6 +50,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   value,
   onChange,
   size = 'md',
+  variant = 'track',
   height,
   equalWidth = false,
   className,
@@ -59,11 +61,17 @@ export function StudioSegmented<T extends string | number | boolean = string>({
 }: StudioSegmentedProps<T>) {
   const { containerRef, pillRef, buttonRef } = useSegmentPill(options, value);
 
-  const sizeTrackClasses = {
-    xs: 'h-7 p-0.5 rounded-xl text-[11px]',
-    sm: 'h-8 p-1 rounded-xl text-xs',
-    md: 'h-9 p-1 rounded-xl text-xs',
-  }[size];
+  const sizeTrackClasses = variant === 'ghost'
+    ? {
+        xs: 'h-6.5 p-0.5 gap-0.5 rounded-lg text-[11px]',
+        sm: 'h-7 p-0.5 gap-0.5 rounded-lg text-xs',
+        md: 'h-8 p-0.5 gap-1 rounded-lg text-xs',
+      }[size]
+    : {
+        xs: 'h-7 p-0.5 rounded-xl text-[11px]',
+        sm: 'h-8 p-1 rounded-xl text-xs',
+        md: 'h-9 p-1 rounded-xl text-xs',
+      }[size];
 
   const itemSizeClasses = {
     xs: 'px-2 py-0.5 gap-1 h-full text-[11px]',
@@ -89,7 +97,9 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       }}
       className={twMerge(
         clsx(
-          'studio-segmented-track relative items-center border select-none transition-colors overflow-hidden',
+          variant === 'ghost'
+            ? 'relative items-center select-none transition-colors overflow-hidden'
+            : 'studio-segmented-track relative items-center border select-none transition-colors overflow-hidden',
           equalWidth ? 'flex w-full' : 'inline-flex',
           sizeTrackClasses,
           className
@@ -319,7 +329,7 @@ function SegmentOption<T extends string | number | boolean>({ opt, isSelected, e
         color: isSelected ? effectiveActiveColor : undefined,
       }}
       className={clsx(
-        'relative z-10 flex items-center justify-center rounded-lg cursor-pointer transition-colors duration-150',
+        'relative z-10 flex items-center justify-center rounded-lg cursor-pointer outline-none transition-colors duration-150',
         equalWidth && 'flex-1',
         itemSizeClasses,
         opt.disabled && 'opacity-40 cursor-not-allowed',

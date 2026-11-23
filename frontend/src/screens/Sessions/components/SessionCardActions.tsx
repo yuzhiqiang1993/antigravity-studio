@@ -32,7 +32,7 @@ function SessionActionButtons({
     ? isZh ? '取消置顶' : 'Unpin'
     : t('sessionsTogglePin' as never) || '置顶会话';
   const moveLabel = t('sessionsMoveWorkspace' as never) || '迁移工作区';
-  const renameLabel = t('sessionsRename' as never) || '重命名标题';
+  const renameLabel = t('sessionsRenameAiHint' as never) || '重命名 / AI 提炼标题';
   const revealLabel = t('sessionsOpenWorkspace' as never) || '打开所属项目目录';
   const deleteLabel = t('sessionsDelete' as never) || '删除会话';
 
@@ -42,7 +42,7 @@ function SessionActionButtons({
         actionsOpen
           ? 'flex'
           : 'hidden group-hover:flex group-focus-within:flex'
-      } items-center gap-0.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[var(--md-sys-color-surface-container-high)] px-1 py-0.5 shadow-2xs`}
+      } h-6 items-center gap-0.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[var(--md-sys-color-surface-container-high)] px-1 shadow-2xs`}
     >
       {onTogglePin && (
         <StudioTooltip text={pinActionLabel}>
@@ -51,13 +51,13 @@ function SessionActionButtons({
             type="button"
             aria-label={pinActionLabel}
             onClick={() => onTogglePin(session)}
-            className={`flex h-5 w-5 items-center justify-center rounded transition-[scale,background-color,color] duration-150 active:scale-95 cursor-pointer ${
+            className={`flex h-5.5 w-5.5 items-center justify-center rounded transition-[scale,background-color,color] duration-150 active:scale-95 cursor-pointer ${
               session.isPinned
                 ? 'text-[var(--studio-text-accent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)]'
                 : 'text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]'
             }`}
           >
-            <Pin size={12} className={session.isPinned ? 'fill-current' : undefined} />
+            <Pin size={12.5} className={session.isPinned ? 'fill-current' : undefined} />
           </button>
         </StudioTooltip>
       )}
@@ -68,9 +68,9 @@ function SessionActionButtons({
           type="button"
           aria-label={moveLabel}
           onClick={() => onMove(session)}
-          className="flex h-5 w-5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
+          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
         >
-          <FolderInput size={12.5} />
+          <FolderInput size={13} />
         </button>
       </StudioTooltip>
 
@@ -79,9 +79,9 @@ function SessionActionButtons({
           type="button"
           aria-label={renameLabel}
           onClick={() => onRename(session)}
-          className="flex h-5 w-5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
+          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
         >
-          <Pencil size={12} />
+          <Pencil size={12.5} />
         </button>
       </StudioTooltip>
 
@@ -90,20 +90,25 @@ function SessionActionButtons({
           type="button"
           aria-label={revealLabel}
           onClick={() => onReveal(session)}
-          className="flex h-5 w-5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
+          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
         >
-          <ExternalLink size={12} />
+          <ExternalLink size={12.5} />
         </button>
       </StudioTooltip>
+
+      <span
+        aria-hidden="true"
+        className="mx-0.5 h-3 w-px bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)]"
+      />
 
       <StudioTooltip text={deleteLabel}>
         <button
           type="button"
           aria-label={deleteLabel}
           onClick={() => onDelete(session)}
-          className="flex h-5 w-5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-error)] hover:bg-[var(--studio-badge-error-bg)] active:scale-95 cursor-pointer"
+          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-error)] hover:bg-[var(--studio-badge-error-bg)] active:scale-95 cursor-pointer"
         >
-          <Trash2 size={12} />
+          <Trash2 size={12.5} />
         </button>
       </StudioTooltip>
     </div>
@@ -149,7 +154,7 @@ function SessionUpdatedTime({ session, isZh }: SessionUpdatedTimeProps) {
   }, [session.updatedAtEpochMillis, t, isZh]);
 
   return (
-    <StudioTooltip text={absoluteTimeText} className="inline-flex shrink-0">
+    <StudioTooltip text={absoluteTimeText} delay={380} className="inline-flex shrink-0">
       <span className="w-[64px] text-right font-mono text-[11.5px] tabular-nums text-[var(--studio-text-muted)] cursor-default whitespace-nowrap">
         {timeText}
       </span>

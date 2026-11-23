@@ -10,6 +10,7 @@ import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { SessionMasterList } from '../src/screens/Sessions/components/SessionMasterList.tsx';
 import { mapSessionItems } from '../src/screens/Sessions/sessionMapping.ts';
+import { applyFilterAndSort, cleanDisplayTitle, computeSourceCounts } from '../src/screens/Sessions/filterAndSorter.ts';
 import { DEFAULT_SESSION_FILTER } from '../src/screens/Sessions/types.ts';
 
 const originalService = { ...StudioService };
@@ -159,5 +160,72 @@ test('useInFlightSessionStore updates when context_tokens, parent_session_id or 
     assert.equal(ref3[0].session_title, 'Renamed');
   } finally {
     useInFlightSessionStore.setState(prev);
+  }
+});
+
+test('session title cleaning, context/size sorting and faceted source counts work cohesively', () => {
+  const ws = '/Users/fixture/workspace/personal/antigravity-studio-core';
+  const cleaned = cleanDisplayTitle(
+    `你是资深 Go/React 工程师，正在只读审查仓库 ${ws}/pkg/pool 的并发锁与探针边界`,
+    '7c2bd388',
+    true,
+    ws,
+  );
+  assert.equal(cleaned, '只读审查仓库 antigravity-studio-core/pkg/pool 的并发锁与探针边界');
+  assert.equal(cleanDisplayTitle('Ultra UI 优化改进', '8e45ac0c', true, ws), 'Ultra UI 优化改进');
+
+  const summaries = mapSessionItems([
+    { id: 's1', title: 'Small', source_type: 'standalone_app', workspace_path: ws, size_bytes: 1024, context_tokens: 480000, updated_at: 100 },
+    { id: 's2', title: 'Large', source_type: 'vscode', workspace_path: '/Users/fixture/PH_Android', size_bytes: 60 * 1024 * 1024, context_tokens: 120000, updated_at: 200 },
+    { id: 's3', title: 'Pinned', source_type: 'standalone_app', workspace_path: ws, size_bytes: 512, context_tokens: 1000, updated_at: 50, is_pinned: true },
+  ]);
+
+  assert.deepEqual(
+    applyFilterAndSort(summaries, null, { ...DEFAULT_SESSION_FILTER, sortOrder: 'SIZE' }).map((s) => s.id),
+    ['s3', 's2', 's1'],
+  );
+  assert.deepEqual(
+    applyFilterAndSort(summaries, null, { ...DEFAULT_SESSION_FILTER, sortOrder: 'CONTEXT' }).map((s) => s.id),
+    ['s3', 's1', 's2'],
+  );
+
+  const counts = computeSourceCounts(summaries);
+  const theme = useThemeStore.getInitialState();
+  const prevLang = theme.language;
+  theme.language = 'zh-CN';
+  try {
+    const html = renderToStaticMarkup(React.createElement(SessionMasterList, {
+      state: {
+        sessions: summaries,
+        filteredSessions: summaries.filter((s) => s.workspacePath === ws),
+        groups: [],
+        activeSourceTab: null,
+        currentFilter: { ...DEFAULT_SESSION_FILTER, selectedWorkspace: ws },
+        selectedSessionIds: new Set(),
+        collapsedGroupKeys: new Set(),
+        expandedGroupKeys: new Set(),
+        ...counts,
+        generatingTitleSessionIds: new Set(),
+        suggestedTitles: {},
+        titleSuggestionErrors: {},
+        availableWorkspaces: [ws, '/Users/fixture/PH_Android'],
+        isSelectionMode: false,
+        autoRefreshIntervalSeconds: 60,
+      },
+      sourceDetectionIncomplete: false,
+      sessionsError: null,
+      countBadge: '2 / 3',
+      workspaceSessionCounts: { [ws]: 2 },
+      isRefreshing: false,
+      onFilterChange() {}, onSourceTabChange() {}, onRefresh() {}, onToggleBatchMode() {},
+      onToggleAllGroups() {}, onToggleGroupExpanded() {}, onToggleSelectGroup() {},
+      onToggleSelectSession() {}, onSelectAllVisible() {}, onClearSelection() {},
+      onRename() {}, onMove() {}, onBatchMove() {}, onReveal() {}, onDelete() {},
+      onBatchDelete() {}, onOpenCleanupRuleDialog() {},
+    }));
+    assert.match(html, /快速筛选/);
+    assert.match(html, /VS Code.*>0</);
+  } finally {
+    theme.language = prevLang;
   }
 });
