@@ -1,9 +1,56 @@
 package update
 
 import (
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+func TestBuildDarwinUpdateScript_StagingBeforeRemoveAndNoPathInterpolation(t *testing.T) {
+	script := buildDarwinUpdateScript()
+	if !strings.Contains(script, `ditto "$SRC_APP" "$STAGING_APP"`) {
+		t.Fatalf("expected staging ditto before removing existing app: %s", script)
+	}
+	stageIdx := strings.Index(script, `ditto "$SRC_APP" "$STAGING_APP"`)
+	trashIdx := strings.Index(script, `mv "$TARGET_APP" "$TRASH_APP"`)
+	if stageIdx < 0 || trashIdx < 0 || stageIdx > trashIdx {
+		t.Fatalf("expected ditto to staging before moving existing app to Trash")
+	}
+	if !strings.Contains(script, `hdiutil detach "$MOUNT_POINT"`) || !strings.Contains(script, `trap cleanup EXIT`) {
+		t.Fatalf("expected EXIT trap to detach mounted DMG")
+	}
+	if !strings.Contains(script, `"$ANTIGRAVITY_DMG_PATH"`) || !strings.Contains(script, `"${ANTIGRAVITY_INSTALL_DIR}/${ANTIGRAVITY_APP_NAME}"`) {
+		t.Fatalf("expected static darwin script reading paths from env vars: %s", script)
+	}
+}
+
+func TestVerifyDownloadedArtifactRejectsNilManifestAndPreservesCacheOnOfflineError(t *testing.T) {
+	dir := t.TempDir()
+	asset := releaseAsset("Antigravity Studio 1.2.0 arm64.dmg")
+	cachedPath := filepath.Join(dir, asset.Name)
+	original := []byte("intact-cached-installer")
+	if err := os.WriteFile(cachedPath, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyDownloadedArtifact(model.DownloadedUpdateArtifact{FilePath: cachedPath}); err == nil {
+		t.Fatal("expected VerifyDownloadedArtifact to reject nil Manifest")
+	}
+	d := NewDownloader(dir)
+	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		return fakeResponse(r, 429, nil), nil
+	})
+	if _, err := d.Download(t.Context(), asset, "1.2.0", nil); err == nil {
+		t.Fatal("expected Download to fail on upstream 503")
+	}
+	got, err := os.ReadFile(cachedPath)
+	if err != nil || string(got) != string(original) {
+		t.Fatalf("expected cached installer to survive transient manifest failure, err=%v", err)
+	}
+}
 
 func TestBuildWindowsUpdateScript_Contract(t *testing.T) {
 	pid := 12345

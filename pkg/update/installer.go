@@ -27,6 +27,9 @@ func verifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact, publicKey
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
 		return errors.New("更新包不存在或为空")
 	}
+	if artifact.Manifest == nil || len(artifact.ManifestBytes) == 0 || len(artifact.Signature) == 0 {
+		return errors.New("更新签名材料不完整")
+	}
 	digest, err := fileSHA256(artifact.FilePath)
 	if err != nil {
 		return err
@@ -34,22 +37,14 @@ func verifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact, publicKey
 	if artifact.DownloadSHA != "" && !strings.EqualFold(digest, artifact.DownloadSHA) {
 		return errors.New("更新包内容已发生变化")
 	}
-	if artifact.Manifest != nil {
-		if len(artifact.ManifestBytes) == 0 || len(artifact.Signature) == 0 {
-			return errors.New("更新签名材料不完整")
-		}
-		if err := verifyManifestSignature(artifact.ManifestBytes, artifact.Signature, publicKey); err != nil {
-			return err
-		}
-		manifest, err := model.DecodeUpdateManifest(artifact.ManifestBytes)
-		if err != nil || manifest != *artifact.Manifest {
-			return errors.New("更新清单与已签名内容不一致")
-		}
-		if err := verifyArtifact(artifact.FilePath, manifest, manifest.AssetName, false); err != nil {
-			return err
-		}
+	if err := verifyManifestSignature(artifact.ManifestBytes, artifact.Signature, publicKey); err != nil {
+		return err
 	}
-	return nil
+	manifest, err := model.DecodeUpdateManifest(artifact.ManifestBytes)
+	if err != nil || manifest != *artifact.Manifest {
+		return errors.New("更新清单与已签名内容不一致")
+	}
+	return verifyArtifactWithDigest(artifact.FilePath, digest, manifest, manifest.AssetName, false)
 }
 
 // LaunchInstaller requests opening an installer, not successful installation.
@@ -166,15 +161,95 @@ func autoInstall(artifactPath, goos string, pid int) error {
 	}
 }
 
+func buildDarwinUpdateScript() string {
+	return `#!/bin/bash
+set -euo pipefail
+
+MOUNT_POINT=""
+STAGING_APP=""
+cleanup() {
+  if [ -n "${STAGING_APP:-}" ] && [ -e "$STAGING_APP" ]; then
+    rm -rf "$STAGING_APP" 2>/dev/null || true
+  fi
+  if [ -n "${MOUNT_POINT:-}" ]; then
+    hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
+  fi
+  rm -f "$0" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+if [ -z "${ANTIGRAVITY_UPDATE_PID:-}" ] || [ -z "${ANTIGRAVITY_DMG_PATH:-}" ] || \
+   [ -z "${ANTIGRAVITY_INSTALL_DIR:-}" ] || [ -z "${ANTIGRAVITY_APP_NAME:-}" ]; then
+  exit 1
+fi
+
+for _ in $(seq 1 60); do
+  kill -0 "$ANTIGRAVITY_UPDATE_PID" 2>/dev/null || break
+  sleep 0.5
+done
+if kill -0 "$ANTIGRAVITY_UPDATE_PID" 2>/dev/null; then
+  exit 1
+fi
+
+MOUNT_POINT=$(hdiutil attach -nobrowse -readonly -noverify "$ANTIGRAVITY_DMG_PATH" -plist 2>/dev/null | \
+  grep -A1 '<key>mount-point</key>' | grep '<string>' | sed 's/.*<string>\(.*\)<\/string>/\1/')
+if [ -z "$MOUNT_POINT" ]; then
+  exit 1
+fi
+
+SRC_APP=""
+for app in "$MOUNT_POINT"/*.app; do
+  if [ -d "$app" ]; then
+    SRC_APP="$app"
+    break
+  fi
+done
+if [ -z "$SRC_APP" ]; then
+  exit 1
+fi
+
+TARGET_APP="${ANTIGRAVITY_INSTALL_DIR}/${ANTIGRAVITY_APP_NAME}"
+STAGING_APP="${ANTIGRAVITY_INSTALL_DIR}/.${ANTIGRAVITY_APP_NAME}.staging.$$"
+rm -rf "$STAGING_APP" 2>/dev/null || true
+
+# 先完整拷贝至同目录临时包，确认写入权限与磁盘空间充足后再替换旧版本
+ditto "$SRC_APP" "$STAGING_APP"
+
+BACKUP_APP=""
+if [ -d "$TARGET_APP" ]; then
+  TRASH_APP="${HOME}/.Trash/${ANTIGRAVITY_APP_NAME}_$(date +%s)_$$"
+  if mv "$TARGET_APP" "$TRASH_APP" 2>/dev/null; then
+    BACKUP_APP="$TRASH_APP"
+  else
+    BACKUP_APP="${ANTIGRAVITY_INSTALL_DIR}/.${ANTIGRAVITY_APP_NAME}.backup.$$"
+    rm -rf "$BACKUP_APP" 2>/dev/null || true
+    mv "$TARGET_APP" "$BACKUP_APP"
+  fi
+fi
+
+if ! mv "$STAGING_APP" "$TARGET_APP"; then
+  if [ -n "$BACKUP_APP" ] && [ -d "$BACKUP_APP" ] && [ ! -e "$TARGET_APP" ]; then
+    mv "$BACKUP_APP" "$TARGET_APP" 2>/dev/null || true
+  fi
+  exit 1
+fi
+STAGING_APP=""
+if [[ "${BACKUP_APP:-}" == "${ANTIGRAVITY_INSTALL_DIR}/."* ]]; then
+  rm -rf "$BACKUP_APP" 2>/dev/null || true
+fi
+
+hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
+MOUNT_POINT=""
+open "$TARGET_APP"
+`
+}
+
 // autoInstallDarwin 挂载 DMG、查找 .app、写接力脚本并以 detached 进程启动。
 func autoInstallDarwin(dmgPath string, pid int) error {
-	// 获取当前应用所在目录（通常是 /Applications）
 	execPath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("获取当前应用路径失败: %w", err)
 	}
-	// MyGo 打包后 executable 位于 Antigravity Studio.app/Contents/MacOS/xxx
-	// 需要向上找到 .app 目录
 	appBundlePath := execPath
 	for i := 0; i < 4; i++ {
 		appBundlePath = filepath.Dir(appBundlePath)
@@ -188,70 +263,12 @@ func autoInstallDarwin(dmgPath string, pid int) error {
 	installDir := filepath.Dir(appBundlePath)
 	appBundleName := filepath.Base(appBundlePath)
 
-	// 写接力脚本
-	scriptContent := fmt.Sprintf(`#!/bin/bash
-set -e
-trap 'rm -f "$0"' EXIT
-# 等待当前进程退出（最多 30 秒）
-for i in $(seq 1 60); do
-  kill -0 %d 2>/dev/null || break
-  sleep 0.5
-done
-
-# 挂载 DMG（静默、只读）
-MOUNT_POINT=$(hdiutil attach -nobrowse -readonly -noverify "%s" -plist 2>/dev/null | \
-  grep -A1 '<key>mount-point</key>' | grep '<string>' | sed 's/.*<string>\(.*\)<\/string>/\1/')
-
-if [ -z "$MOUNT_POINT" ]; then
-  exit 1
-fi
-
-# 在挂载点查找 .app
-SRC_APP=""
-for app in "$MOUNT_POINT"/*.app; do
-  if [ -d "$app" ]; then
-    SRC_APP="$app"
-    break
-  fi
-done
-
-if [ -z "$SRC_APP" ]; then
-  hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
-  exit 1
-fi
-
-# 旧版本移入回收站（保留回退能力）
-if [ -d "%s/%s" ]; then
-  mv "%s/%s" "$HOME/.Trash/%s_$(date +%%s)" 2>/dev/null || rm -rf "%s/%s"
-fi
-
-# 使用 ditto 拷贝（保留代码签名、扩展属性和权限）
-ditto "$SRC_APP" "%s/%s"
-
-# 卸载 DMG
-hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
-
-# 重新启动应用
-open "%s/%s"
-
-# 自清理
-rm -f "$0"
-`,
-		pid,
-		dmgPath,
-		installDir, appBundleName,
-		installDir, appBundleName, appBundleName,
-		installDir, appBundleName,
-		installDir, appBundleName,
-		installDir, appBundleName,
-	)
-
 	tmpFile, err := os.CreateTemp("", "antigravity_update_install_*.sh")
 	if err != nil {
 		return fmt.Errorf("创建安装脚本失败: %w", err)
 	}
 	scriptPath := tmpFile.Name()
-	if _, err := tmpFile.WriteString(scriptContent); err != nil {
+	if _, err := tmpFile.WriteString(buildDarwinUpdateScript()); err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(scriptPath)
 		return fmt.Errorf("写入安装脚本失败: %w", err)
@@ -267,13 +284,19 @@ rm -f "$0"
 	}
 
 	cmd := exec.Command("/bin/bash", scriptPath)
+	cmd.Env = append(
+		os.Environ(),
+		fmt.Sprintf("ANTIGRAVITY_UPDATE_PID=%d", pid),
+		"ANTIGRAVITY_DMG_PATH="+dmgPath,
+		"ANTIGRAVITY_INSTALL_DIR="+installDir,
+		"ANTIGRAVITY_APP_NAME="+appBundleName,
+	)
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	if err := cmd.Start(); err != nil {
 		_ = os.Remove(scriptPath)
 		return fmt.Errorf("启动安装脚本失败: %w", err)
 	}
-	// 脚本以 detached 进程运行，不等待
 	return cmd.Process.Release()
 }
 
