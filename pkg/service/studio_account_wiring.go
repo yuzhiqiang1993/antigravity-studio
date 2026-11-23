@@ -149,6 +149,10 @@ func (svc *StudioService) wireAccountServices() {
 			}
 		},
 	)
+	svc.accountWake.SetRefreshContext(func(ctx context.Context, refreshToken string) (string, int64, error) {
+		accessToken, err := svc.refreshAccountTokenContext(ctx, refreshToken)
+		return accessToken, 0, err
+	})
 }
 
 func (svc *StudioService) wireTopologyEvents() {

@@ -203,7 +203,7 @@ func probeGateway(ctx context.Context, port int) checkOutcome {
 
 	client := &http.Client{
 		Timeout:   diagnosisGatewayTimeout,
-		Transport: &http.Transport{Proxy: nil},
+		Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/health", port), nil)
 	if err != nil {

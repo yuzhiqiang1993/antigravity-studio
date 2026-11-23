@@ -106,6 +106,7 @@ func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
 	if err := s.accountStore.SaveAccount(acc); err != nil {
 		return err
 	}
+	s.pruneStaleAccountProxyClients()
 	s.emitAccountMutation(true)
 	return nil
 }
@@ -114,7 +115,7 @@ func (s *StudioService) pruneStaleAccountProxyClients() {
 	if s == nil || s.clientRegistry == nil || s.accountStore == nil {
 		return
 	}
-	s.clientRegistry.PruneUnusedProxyClients(s.accountStore.GetAccounts())
+	s.clientRegistry.PruneUnusedProxyClients(s.accountStore.AccountsSnapshotReadOnly())
 }
 
 // DeleteAccount 删除指定账号
@@ -304,7 +305,7 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 
 // ImportBatchInput 批量解析并并发导入输入内容（支持多行 Token、email:token、JSON 及备份数据）
 func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResult, error) {
-	res, err := auth.GetDefaultOAuthManager().ImportBatchRawText(rawText)
+	res, err := auth.GetDefaultOAuthManager().ImportBatchRawTextContext(s.operationContext(), rawText)
 	if err != nil {
 		return nil, err
 	}
@@ -433,6 +434,7 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 			return 0, err
 		}
 		if count > 0 {
+			s.pruneStaleAccountProxyClients()
 			s.emitAccountMutation(true)
 		}
 		return count, nil
@@ -481,6 +483,7 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		return 0, err
 	}
 	if count > 0 {
+		s.pruneStaleAccountProxyClients()
 		s.emitAccountMutation(true)
 	}
 	return count, nil
