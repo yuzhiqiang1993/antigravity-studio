@@ -25,12 +25,14 @@ func (p *officialPipeline) handlePreflightRejected() {
 	} else {
 		familyName = strings.ToUpper(familyName[:1]) + familyName[1:]
 	}
-	reason := s.accountPool.ResolvePreflightNoAccountReason(family, p.modelID)
+	diag := s.accountPool.DiagnosePreflight(family, p.modelID)
+	reason := diag.Reason
 	threshold := 5
 	if p.relayCfg.CandidateMinPercent >= 1 {
 		threshold = p.relayCfg.CandidateMinPercent
 	}
-	errorMessage := formatPreflightErrorMessage(reason, familyName, p.modelID, threshold)
+	errorMessage := formatPreflightErrorMessage(diag, familyName, p.modelID, threshold)
+	errorSource := resolvePreflightErrorSource(diag)
 	log.Printf("[ProxyServer] 预检拦截: 账号池无法为 [%s] 分配可用账号 (原因=%s): %s", familyName, reason, errorMessage)
 
 	recorder := s.activityRecorder()
@@ -73,31 +75,54 @@ func (p *officialPipeline) handlePreflightRejected() {
 		Attribution:      p.attribution,
 		StatusCode:       statusCode,
 		ErrorMessage:     errorMessage,
-		ErrorSource:      "STUDIO_PROXY",
+		ErrorSource:      errorSource,
 	})
 	recorder.EmitTopologyEnd(preReqID, p.modelID, time.Since(p.start).Milliseconds())
 }
 
-func formatPreflightErrorMessage(reason, familyName, modelID string, threshold int) string {
-	switch reason {
+func resolvePreflightErrorSource(diag pool.PreflightDiagnosis) string {
+	if diag.Reason == model.PreflightNoAccountReasonAllCircuitBroken {
+		if diag.BreakerTransportInduced {
+			return "UPSTREAM_TRANSPORT"
+		}
+		return "UPSTREAM_RESPONSE"
+	}
+	return "ACCOUNT_POOL_PREFLIGHT"
+}
+
+func formatPreflightModelScopeNote(diag pool.PreflightDiagnosis, modelID string) string {
+	unsupported := diag.TotalUsableAccounts - diag.ModelSupportedAccounts
+	if modelID == "" || diag.ModelSupportedAccounts <= 0 || unsupported <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("（池内仅 %d 个账号拥有模型 %s 权限，其余 %d 个账号不支持此模型）",
+		diag.ModelSupportedAccounts, modelID, unsupported)
+}
+
+func formatPreflightErrorMessage(diag pool.PreflightDiagnosis, familyName, modelID string, threshold int) string {
+	scopeNote := formatPreflightModelScopeNote(diag, modelID)
+	switch diag.Reason {
 	case model.PreflightNoAccountReasonNoAccounts:
-		return fmt.Sprintf("账号池中没有可用于 %s 的有效账号，已停止重试。", familyName)
+		return fmt.Sprintf("账号池中没有可用于 %s 的有效账号，请先添加或重新登录账号。", familyName)
 	case model.PreflightNoAccountReasonClaudeRestricted:
-		return "账号池中针对 Claude 的账号均处于受限状态，已停止重试。"
+		return "池内所有账号的 Claude 访问权限均被上游限制，已停止重试（非 Studio 故障）。"
 	case model.PreflightNoAccountReasonModelUnsupported:
-		return fmt.Sprintf("账号池中没有已确认支持模型 %s 的账号，请刷新账号额度以更新模型权限，已停止重试。", modelID)
+		return fmt.Sprintf("账号池中没有拥有模型 %s 权限的账号（如套餐等级不支持或权限未同步），请切换模型或刷新账号额度。", modelID)
 	case model.PreflightNoAccountReasonAllTrulyExhausted:
-		return fmt.Sprintf("账号池中针对 %s 的账号额度已耗尽，已停止重试。若页面仍显示有余量，请刷新额度查看最新状态。", familyName)
+		return fmt.Sprintf("支持 %s 的可用账号官方额度已耗尽%s，已停止重试。若页面仍显示有余量，请刷新额度同步最新状态。", familyName, scopeNote)
 	case model.PreflightNoAccountReasonAllRateLimited:
-		return fmt.Sprintf("账号池中针对 %s 的账号当前均处于 429 限流冷却中，已停止重试。若页面仍显示有余量，可刷新额度确认是否已耗尽。", familyName)
+		return fmt.Sprintf("支持 %s 的可用账号当前均处于 Google 官方 429 限流冷却中%s，请稍后重试（非 Studio 故障）。", familyName, scopeNote)
 	case model.PreflightNoAccountReasonAllCircuitBroken:
-		return fmt.Sprintf("上游服务针对 %s 连续返回异常，账号池当前处于熔断保护中，请稍后重试。", familyName)
+		if diag.BreakerTransportInduced {
+			return fmt.Sprintf("[外部网络异常] 支持 %s 的可用账号连接 Google 官方接口时连续断开（如本机代理/VPN 闪断）%s，当前处于熔断保护中并自动重连恢复，请检查网络或稍后重试（非 Studio 故障）。", familyName, scopeNote)
+		}
+		return fmt.Sprintf("[Google 上游异常] Google 官方接口针对 %s 连续返回服务端异常%s，当前处于熔断保护中，请稍后重试（非 Studio 故障）。", familyName, scopeNote)
 	case model.PreflightNoAccountReasonAllBelowThreshold:
-		return fmt.Sprintf("账号池中针对 %s 的账号额度均低于设定门槛（当前 %d%%），已停止重试。", familyName, threshold)
+		return fmt.Sprintf("支持 %s 的可用账号剩余额度均低于设定安全门槛（当前 %d%%）%s，已停止重试。", familyName, threshold, scopeNote)
 	case model.PreflightNoAccountReasonPolicyRestricted:
-		return fmt.Sprintf("当前启用了「模型优先账号」且关闭了不可用时借用其他账号，模型 %s 的优先账号均不可用，已停止重试。", modelID)
+		return fmt.Sprintf("当前启用了「模型优先账号」且关闭了不可用时借用其他账号，模型 %s 的指定优先账号均不可用，已停止重试。", modelID)
 	default:
-		return fmt.Sprintf("账号池中没有符合 %s 调度条件的账号，已停止重试。若页面仍显示有余量，请刷新额度后再试。", familyName)
+		return fmt.Sprintf("账号池中暂无符合 %s 调度条件的账号%s，已停止重试。若页面仍显示有余量，请刷新额度后再试。", familyName, scopeNote)
 	}
 }
 

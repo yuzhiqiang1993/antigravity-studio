@@ -208,6 +208,7 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 		p.finalAttempt = nil
 		if !p.relayDisabled && p.isAiChat && p.finalAccount != nil && s.accountPool != nil {
 			p.finalAttempt = s.accountPool.BeginRelayAttempt(p.finalAccount.ID, p.modelID, p.reservation)
+			p.configureAttemptFeedback()
 			p.reservation = nil
 		}
 		p.syncAttemptAttribution()
@@ -243,6 +244,9 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
+			if p.r.Context().Err() == nil {
+				evictClientIdleConnections(client)
+			}
 			if p.handleAttemptTransportError(attempt, resp, doErr) {
 				continue
 			}
@@ -366,6 +370,9 @@ func (p *officialPipeline) handleAttemptTransportError(attempt int, resp *http.R
 		DurationMs:  time.Since(p.attemptStart).Milliseconds(),
 		FailureKind: kind,
 	})
+	if kind == "upstream_transport" {
+		p.markCurrentAccountBreakerPenalized()
+	}
 	p.lastErr = doErr
 	if p.r.Context().Err() != nil || attempt >= maxOfficialRetries {
 		return false
@@ -378,7 +385,7 @@ func (p *officialPipeline) handleAttemptTransportError(attempt int, resp *http.R
 		return false
 	case <-time.After(time.Duration(CalculateBackoffMs(attempt, 0, false)) * time.Millisecond):
 	}
-	return p.acquireInPlaceRetry()
+	return p.acquireTransportInPlaceRetry(attempt)
 }
 
 func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Response) bool {
@@ -434,6 +441,9 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 			DurationMs:  time.Since(p.attemptStart).Milliseconds(),
 			FailureKind: inspection.FailureKind,
 		})
+		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode <= 599) {
+			p.markCurrentAccountBreakerPenalized()
+		}
 	}
 	if inspection.FailureKind == "account_unavailable" && p.finalAccount != nil && s.accountStore != nil {
 		errMsg := inspection.Message
@@ -564,9 +574,12 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 		}
 	}
 
+	if attempt >= maxSameAccountTransportInPlaceRetries {
+		return false
+	}
 	backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
 	log.Printf("[ProxyServer] 上游返回 %d，%dms 后原地重试 (第 %d/%d 次)",
-		resp.StatusCode, backoffMs, attempt+1, maxOfficialRetries)
+		resp.StatusCode, backoffMs, attempt+1, maxSameAccountTransportInPlaceRetries)
 	return p.retryAfterBackoff(backoffMs)
 }
 

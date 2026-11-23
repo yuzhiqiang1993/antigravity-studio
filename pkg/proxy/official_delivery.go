@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 func (p *officialPipeline) writeNoUpstreamResponse() {
@@ -17,7 +18,11 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	statusCode := http.StatusBadGateway
 	errorSource := "UPSTREAM_TRANSPORT"
 	if p.lastErr != nil {
-		msg += ": " + p.lastErr.Error()
+		var diag pool.PreflightDiagnosis
+		if p.isAiChat && !p.relayDisabled && p.server.accountPool != nil {
+			diag = p.server.accountPool.DiagnosePreflight(pool.ResolveModelFamily(p.modelID), p.modelID)
+		}
+		msg = formatOfficialUpstreamTransportError(p.lastErr, p.modelID, diag)
 	}
 	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
 	if p.lastErr == nil {
@@ -95,8 +100,16 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 				s.inFlightRegistry.SetContextTokens(p.reqID, ctxTokens)
 			}
 		}
+		baseOnChunk := s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT)
 		p.metrics, p.responseErr = StreamSSEThroughWithHooks(p.w, responseBody, p.start, StreamSSEHooks{
-			OnChunk:    s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT),
+			OnChunk: func(tokens int, isFirst bool) {
+				if isFirst && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
+					p.finalAttempt.ConfirmStreamProgress()
+				}
+				if baseOnChunk != nil {
+					baseOnChunk(tokens, isFirst)
+				}
+			},
 			OnContext:  onContext,
 			OnActivity: s.newStreamActivityCallback(p.reqID, p.isAiChat),
 			OnModel:    []func(string){p.onResponseModel},
@@ -127,6 +140,11 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 	} else if p.responseErr != nil {
 		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
 			terminalFailureKind = "upstream_transport"
+			if p.isAiChat {
+				evictClientIdleConnections(s.generationHTTPClient(p.finalAccount))
+			} else {
+				evictClientIdleConnections(s.apiHTTPClient(p.finalAccount))
+			}
 		} else {
 			terminalFailureKind = "downstream_error"
 		}
@@ -139,6 +157,9 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 		if p.responseErr != nil {
 			responseErrorSource = responseBody.errorSource(p.responseErr)
 			responseErrorMessage = p.responseErr.Error()
+			if responseErrorSource == "UPSTREAM_TRANSPORT" && p.r.Context().Err() == nil {
+				responseErrorMessage = formatOfficialStreamTransportError(p.responseErr)
+			}
 		} else if p.responseFailed {
 			responseErrorSource = "UPSTREAM_RESPONSE"
 			responseErrorMessage = "上游响应包含错误"

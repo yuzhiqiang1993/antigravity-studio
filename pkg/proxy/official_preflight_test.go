@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 func TestOfficialPreflightReportsConfiguredThreshold(t *testing.T) {
@@ -89,5 +91,108 @@ func TestOfficialPreflightPreservesActiveHosts(t *testing.T) {
 				t.Fatalf("legal backup status=%d attempts=%v", response.Code, attempts)
 			}
 		})
+	}
+}
+
+func TestTransportCircuitSoftBypassAndEarlyHalfOpenRelease(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 仅 primary 拥有 gemini-4-carbon-high 权限，backup 显式 disabled
+	family, reset := "gemini", time.Now().Add(time.Hour).Unix()
+	for _, id := range []string{"primary", "backup"} {
+		carbonEntry := model.ModelQuotaInfo{ID: "gemini-4-carbon-high", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.8, Percentage: 80}
+		if id == "backup" {
+			carbonEntry = model.ModelQuotaInfo{ID: "gemini-4-carbon-high", Family: &family, Disabled: true}
+		}
+		if err := s.accountStore.SaveQuotaSnapshot(id, model.AccountQuotaSnapshot{
+			AccountID: id, FetchedAt: time.Now().UnixMilli(),
+			Models: []model.ModelQuotaInfo{
+				carbonEntry,
+				{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: 0.8, Percentage: 80, ResetTimeEpochSeconds: &reset},
+				{ID: "gemini-5h", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.8, Percentage: 80, ResetTimeEpochSeconds: &reset},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sendCarbon := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"gemini-4-carbon-high","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		rec := httptest.NewRecorder()
+		s.handleOfficialRequest(rec, req)
+		return rec
+	}
+
+	// 1. 单次请求遭遇连接 unexpected EOF 原地重试失败时：最多记 1 次断路器失败（不自爆 OPEN），且报错写明网络中断与其余账号无权限
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+		return nil, io.ErrUnexpectedEOF
+	})}
+	recEOF := sendCarbon("/v1internal:streamGenerateContent")
+	if recEOF.Code != http.StatusBadGateway ||
+		!strings.Contains(recEOF.Body.String(), "网络传输中断") ||
+		!strings.Contains(recEOF.Body.String(), "非 Studio 内部故障") ||
+		!strings.Contains(recEOF.Body.String(), "其余 1 个账号不支持此模型") {
+		t.Fatalf("unexpected transport error body: status=%d body=%s", recEOF.Code, recEOF.Body.String())
+	}
+	breaker := s.accountPool.GetCircuitBreaker()
+	if state, failures, _ := breaker.GetState("primary", "gemini"); state != model.CircuitBreakerClosed || failures != 1 {
+		t.Fatalf("in-place retries over-penalized breaker: state=%s failures=%d, want CLOSED/1", state, failures)
+	}
+
+	// 2. 即使传输故障累计触发 OPEN (code=502)，下一条请求到达且网络恢复时应软熔断直通成功并主动治愈断路器，不抛 503
+	for range pool.FailuresToTrip {
+		breaker.RecordFailure("primary", "gemini", http.StatusBadGateway)
+	}
+	if state, _, _ := breaker.GetState("primary", "gemini"); state != model.CircuitBreakerOpen {
+		t.Fatalf("expected OPEN before soft-bypass, got %s", state)
+	}
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`)),
+			Request:    r,
+		}, nil
+	})}
+	recRecovered := sendCarbon("/v1internal:generateContent")
+	if recRecovered.Code != http.StatusOK {
+		t.Fatalf("soft-bypass failed to recover session: status=%d body=%s", recRecovered.Code, recRecovered.Body.String())
+	}
+	if state, failures, _ := breaker.GetState("primary", "gemini"); state != model.CircuitBreakerClosed || failures != 0 {
+		t.Fatalf("soft-bypass success did not heal breaker: state=%s failures=%d", state, failures)
+	}
+
+	// 3. HALF_OPEN 探针流式收到首包即提前闭合断路器放行并发，且流尾偶发 unexpected EOF 不会重新跳闸 OPEN
+	for range pool.FailuresToTrip {
+		breaker.RecordFailure("primary", "gemini", http.StatusServiceUnavailable)
+	}
+	_, _, retryAt := breaker.GetState("primary", "gemini")
+	if wait := time.Until(retryAt); wait > 0 {
+		time.Sleep(wait + 5*time.Millisecond)
+	}
+	var midStreamConcurrentlyAdmitted atomic.Bool
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		firstChunk := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}]}}]}}\n\n"
+		body := io.MultiReader(
+			strings.NewReader(firstChunk),
+			officialErrorReaderFunc(func([]byte) (int, error) {
+				midStreamConcurrentlyAdmitted.Store(breaker.CanAcquireLease("primary", "gemini", true))
+				return 0, io.ErrUnexpectedEOF
+			}),
+		)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(body), Request: r}, nil
+	})}
+	recStream := sendCarbon("/v1internal:streamGenerateContent")
+	if recStream.Code != http.StatusOK || !midStreamConcurrentlyAdmitted.Load() {
+		t.Fatalf("expected HALF_OPEN to close on first stream chunk, status=%d midAdmitted=%v", recStream.Code, midStreamConcurrentlyAdmitted.Load())
+	}
+	if state, failures, _ := breaker.GetState("primary", "gemini"); state != model.CircuitBreakerClosed || failures != 1 {
+		t.Fatalf("tail EOF after stream progress tripped breaker: state=%s failures=%d, want CLOSED/1", state, failures)
 	}
 }
