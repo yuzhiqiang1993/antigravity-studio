@@ -64,6 +64,10 @@ interface StreamRowLiveSession {
   actionLabel?: string | null;
   parentSessionId?: string | null;
   subagentTask?: string | null;
+  subagentTypeName?: string | null;
+  subagentRole?: string | null;
+  subagentRoleBucket?: string | null;
+  subagentPolicyMatch?: string | null;
 }
 
 interface LogRowParams {

@@ -37,6 +37,10 @@ interface SessionFieldsInput {
     sessionTitle?: string | null;
     parentSessionId?: string | null;
     subagentTask?: string | null;
+    subagentTypeName?: string | null;
+    subagentRole?: string | null;
+    subagentRoleBucket?: string | null;
+    subagentPolicyMatch?: string | null;
   } | null;
   sessionTitleMap?: Map<string, string>;
   sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
@@ -64,6 +68,10 @@ export function resolveRowSessionFields({
     subagentTask: rawSubagentTask
       ? (isPrivacyMode ? maskActivityTitle(rawSubagentTask, true) : rawSubagentTask)
       : undefined,
+    subagentTypeName: purpose?.subagentTypeName?.trim() || live?.subagentTypeName?.trim() || undefined,
+    subagentRole: purpose?.subagentRole?.trim() || live?.subagentRole?.trim() || undefined,
+    subagentRoleBucket: purpose?.subagentRoleBucket?.trim() || live?.subagentRoleBucket?.trim() || undefined,
+    subagentPolicyMatch: purpose?.subagentPolicyMatch?.trim() || live?.subagentPolicyMatch?.trim() || undefined,
 
     sessionId: sessionId || undefined,
     sessionTitle: isPrivacyMode ? maskActivityTitle(sessionTitle, true) : (sessionTitle || undefined),

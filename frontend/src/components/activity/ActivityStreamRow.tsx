@@ -161,12 +161,16 @@ function RowBody(props: ActivityStreamRowProps) {
   const showSpineOrDot = isClustered || (!isCompact && variant === 'standalone');
   const showModelOnFirstRow = isClustered;
   const showClusteredSubagentBadge = isClustered && Boolean(item.isSubagent);
+  const subTag = item.subagentRoleBucket || item.subagentTypeName;
   const subagentBadgeLabel = isCompact
-    ? (en ? 'Sub' : '子代理')
-    : (labels?.subagent || (en ? 'Subagent' : '子代理'));
+    ? (subTag ? `${en ? 'Sub' : '子'}·${subTag}` : (en ? 'Sub' : '子代理'))
+    : (subTag ? `${labels?.subagent || (en ? 'Subagent' : '子代理')} · ${subTag}` : (labels?.subagent || (en ? 'Subagent' : '子代理')));
   const subagentBadgeTooltip = showClusteredSubagentBadge
     ? [
         labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话'),
+        item.subagentRole && `${en ? 'Role' : '角色'}: ${item.subagentRole}`,
+        item.subagentTypeName && `${en ? 'Type' : '类型'}: ${item.subagentTypeName}`,
+        item.subagentPolicyMatch && `${en ? 'Policy' : '命中策略'}: ${item.subagentPolicyMatch}`,
         item.subagentTask && `${en ? 'Task' : '任务'}: ${item.subagentTask}`,
       ]
         .filter(Boolean)

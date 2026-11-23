@@ -140,6 +140,10 @@ export type ActiveSessionLiveInfo = {
   actionLabel?: string;
   parentSessionId?: string;
   subagentTask?: string;
+  subagentTypeName?: string;
+  subagentRole?: string;
+  subagentRoleBucket?: string;
+  subagentPolicyMatch?: string;
 };
 
 export function buildActiveSessionMap(
@@ -160,6 +164,10 @@ export function buildActiveSessionMap(
       actionLabel: raw.action_label || raw.actionLabel,
       parentSessionId: raw.parent_session_id || raw.parentSessionId || undefined,
       subagentTask: raw.subagent_task || raw.subagentTask || undefined,
+      subagentTypeName: raw.subagent_type_name || raw.subagentTypeName || undefined,
+      subagentRole: raw.subagent_role || raw.subagentRole || undefined,
+      subagentRoleBucket: raw.subagent_role_bucket || raw.subagentRoleBucket || undefined,
+      subagentPolicyMatch: raw.subagent_policy_match || raw.subagentPolicyMatch || undefined,
     });
   }
   return map;

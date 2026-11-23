@@ -50,7 +50,12 @@ export const SessionScreen: React.FC = () => {
   const {
     handleReveal, handleDeleteSession, handleBatchDelete, handleTogglePin,
     handleConfirmRename, handleConfirmMove
-  } = useSessionMutations({ loadSessionsAfterMutation, renameTargetSession, moveTargetSessions });
+  } = useSessionMutations({
+    loadSessionsAfterMutation,
+    renameTargetSession,
+    moveTargetSessions,
+    sessions: uiState.sessions,
+  });
   // 标题总数 Badge
   const countBadge = useMemo(() => {
     const total = uiState.sessions.length;

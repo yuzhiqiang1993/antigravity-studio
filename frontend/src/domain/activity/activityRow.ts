@@ -195,6 +195,10 @@ export interface ActivityPurposeDetail {
   isSecondReview?: boolean;
   parentSessionId?: string;
   subagentTask?: string;
+  subagentTypeName?: string;
+  subagentRole?: string;
+  subagentRoleBucket?: string;
+  subagentPolicyMatch?: string;
   compressionBeforeTokens?: number | null;
   compressionAfterTokens?: number | null;
   compressionSummaryTokens?: number | null;
@@ -348,6 +352,10 @@ export function parseActivityPurposeDetail(
       isSecondReview: raw.is_second_review === true ? true : undefined,
       parentSessionId: str('parent_session_id'),
       subagentTask: str('subagent_task'),
+      subagentTypeName: str('subagent_type_name'),
+      subagentRole: str('subagent_role'),
+      subagentRoleBucket: str('subagent_role_bucket'),
+      subagentPolicyMatch: str('subagent_policy_match'),
       compressionBeforeTokens: num('compression_before_tokens'),
       compressionAfterTokens: num('compression_after_tokens'),
       compressionSummaryTokens: num('compression_summary_tokens'),
@@ -444,8 +452,17 @@ export function activityPurposeSummary(
     return `${en ? 'Terminal verdict: ' : '判定终端状态：'}${detail.verdict}`;
   }
 
-  if (log.is_subagent && detail?.subagentTask) {
-    return `${en ? 'Subtask: ' : '子任务：'}${detail.subagentTask}`;
+  if (log.is_subagent && detail) {
+    const identity = detail.subagentRole || detail.subagentTypeName || '';
+    if (identity && detail.subagentTask) {
+      return `[${identity}] ${detail.subagentTask}`;
+    }
+    if (detail.subagentTask) {
+      return `${en ? 'Subtask: ' : '子任务：'}${detail.subagentTask}`;
+    }
+    if (identity) {
+      return `${en ? 'Subagent: ' : '子代理：'}${identity}`;
+    }
   }
 
   return null;
