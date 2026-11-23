@@ -927,3 +927,60 @@ func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) 
 		t.Fatalf("expected custom-override-model, got %q", resolved)
 	}
 }
+
+func TestSessionCoordinatorCoalescesConcurrentTitleGeneration(t *testing.T) {
+	var coord sessionCoordinator
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var runs atomic.Int32
+
+	errCh := make(chan error, 2)
+	resCh := make(chan []string, 2)
+	for range 2 {
+		go func() {
+			titles, err := coord.runTitleGeneration(t.Context(), "sess-dup", "same-key", func() ([]string, error) {
+				if runs.Add(1) == 1 {
+					close(started)
+				}
+				<-release
+				return []string{"标题 A", "标题 B"}, nil
+			})
+			errCh <- err
+			resCh <- titles
+		}()
+	}
+
+	<-started
+	// 同一会话、不同请求键在途时不立即报错，等待前序完成后按新参数执行
+	nextDone := make(chan []string, 1)
+	go func() {
+		titles, err := coord.runTitleGeneration(t.Context(), "sess-dup", "next-key", func() ([]string, error) {
+			runs.Add(1)
+			return []string{"换一批标题"}, nil
+		})
+		if err != nil {
+			t.Errorf("unexpected error on queued title generation: %v", err)
+		}
+		nextDone <- titles
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+
+	for range 2 {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent same-key generation returned error: %v", err)
+		}
+		got := <-resCh
+		if len(got) != 2 || got[0] != "标题 A" {
+			t.Fatalf("unexpected shared titles: %v", got)
+		}
+		got[0] = "mutated"
+	}
+	if got := <-nextDone; len(got) != 1 || got[0] != "换一批标题" {
+		t.Fatalf("unexpected queued titles: %v", got)
+	}
+	if got := runs.Load(); got != 2 {
+		t.Fatalf("expected 2 underlying runs (1 coalesced + 1 next-key), got %d", got)
+	}
+}

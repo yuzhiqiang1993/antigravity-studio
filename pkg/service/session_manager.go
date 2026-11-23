@@ -2,15 +2,24 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+type titleGenerationFlight struct {
+	key    string
+	done   chan struct{}
+	titles []string
+	err    error
+}
 
 type subagentMarkerCacheEntry struct {
 	mtimeNano int64
@@ -47,7 +56,7 @@ type sessionCoordinator struct {
 
 	titleRunMu          sync.Mutex
 	titleInFlightSem    chan struct{}
-	titleActiveSessions map[string]bool
+	titleActiveSessions map[string]*titleGenerationFlight
 }
 
 func (c *sessionCoordinator) now() time.Time {
@@ -194,44 +203,99 @@ func (c *sessionCoordinator) querySessionTokenStats(activityStore *store.Activit
 	return aggregated
 }
 
-func (c *sessionCoordinator) acquireTitleSlot(ctx context.Context, sessionID string) (func(), error) {
+func (c *sessionCoordinator) runTitleGeneration(
+	ctx context.Context,
+	sessionID string,
+	requestKey string,
+	fn func() ([]string, error),
+) ([]string, error) {
 	trimmed := strings.TrimSpace(sessionID)
-	c.titleRunMu.Lock()
-	if c.titleInFlightSem == nil {
-		c.titleInFlightSem = make(chan struct{}, maxTitleConcurrentRequests)
-	}
-	if c.titleActiveSessions == nil {
-		c.titleActiveSessions = make(map[string]bool)
-	}
-	if trimmed != "" && c.titleActiveSessions[trimmed] {
-		c.titleRunMu.Unlock()
-		return nil, fmt.Errorf("会话 %s 正在生成标题，请稍候", trimmed)
-	}
-	if trimmed != "" {
-		c.titleActiveSessions[trimmed] = true
-	}
-	sem := c.titleInFlightSem
-	c.titleRunMu.Unlock()
-
-	releaseSession := func() {
-		if trimmed == "" {
-			return
+	for {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 		c.titleRunMu.Lock()
-		delete(c.titleActiveSessions, trimmed)
+		if c.titleInFlightSem == nil {
+			c.titleInFlightSem = make(chan struct{}, maxTitleConcurrentRequests)
+		}
+		if c.titleActiveSessions == nil {
+			c.titleActiveSessions = make(map[string]*titleGenerationFlight)
+		}
+		if trimmed != "" {
+			if active := c.titleActiveSessions[trimmed]; active != nil {
+				sameKey := requestKey != "" && active.key == requestKey
+				c.titleRunMu.Unlock()
+				select {
+				case <-active.done:
+					if sameKey && shouldReuseTitleFlightResult(ctx, active.err) {
+						return slices.Clone(active.titles), active.err
+					}
+					continue
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+		}
+		flight := &titleGenerationFlight{key: requestKey, done: make(chan struct{})}
+		if trimmed != "" {
+			c.titleActiveSessions[trimmed] = flight
+		}
+		sem := c.titleInFlightSem
 		c.titleRunMu.Unlock()
+		return c.executeTitleFlight(ctx, trimmed, sem, flight, fn)
+	}
+}
+
+func shouldReuseTitleFlightResult(ctx context.Context, flightErr error) bool {
+	if flightErr == nil || ctx.Err() != nil {
+		return true
+	}
+	return !errors.Is(flightErr, context.Canceled) && !errors.Is(flightErr, context.DeadlineExceeded)
+}
+
+func (c *sessionCoordinator) executeTitleFlight(
+	ctx context.Context,
+	sessionID string,
+	sem chan struct{},
+	flight *titleGenerationFlight,
+	fn func() ([]string, error),
+) ([]string, error) {
+	finish := func(titles []string, err error) ([]string, error) {
+		flight.titles = slices.Clone(titles)
+		flight.err = err
+		c.titleRunMu.Lock()
+		if sessionID != "" && c.titleActiveSessions[sessionID] == flight {
+			delete(c.titleActiveSessions, sessionID)
+		}
+		close(flight.done)
+		c.titleRunMu.Unlock()
+		return slices.Clone(titles), err
 	}
 
 	select {
 	case sem <- struct{}{}:
-		return func() {
-			<-sem
-			releaseSession()
-		}, nil
 	case <-ctx.Done():
-		releaseSession()
-		return nil, ctx.Err()
+		return finish(nil, ctx.Err())
 	}
+
+	releasedSem := false
+	releaseSem := func() {
+		if !releasedSem {
+			releasedSem = true
+			<-sem
+		}
+	}
+	defer func() {
+		releaseSem()
+		if r := recover(); r != nil {
+			_, _ = finish(nil, fmt.Errorf("panic: %v", r))
+			panic(r)
+		}
+	}()
+
+	titles, err := fn()
+	releaseSem()
+	return finish(titles, err)
 }
 
 func (c *sessionCoordinator) trimMemory() {
