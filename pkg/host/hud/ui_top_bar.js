@@ -201,7 +201,7 @@
     };
   }
 
-  function buildMetricsRow() {
+  function buildMetricsRow(subagentTrigger) {
     var metricsRow = el("div", "agy-studio-hud-metrics-row");
     metricsRow.setAttribute("tabindex", "0");
     var inKV = createKVItem("kvInput", "-");
@@ -217,6 +217,7 @@
     durKV.wrap.classList.add("agy-studio-hud-m-dur");
     var tpsKV = createKVItem("kvSpeed", "-");
     tpsKV.wrap.classList.add("agy-studio-hud-m-tps");
+    var metricsRight = el("div", "agy-studio-hud-metrics-right");
     var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
     var topCtxBtn = el("button", "agy-studio-hud-top-ctx is-hidden");
     topCtxBtn.type = "button";
@@ -233,8 +234,12 @@
     metricsRow.appendChild(ttftKV.wrap);
     metricsRow.appendChild(durKV.wrap);
     metricsRow.appendChild(tpsKV.wrap);
-    metricsRow.appendChild(stepsTail);
-    metricsRow.appendChild(topCtxBtn);
+    if (subagentTrigger) {
+      metricsRight.appendChild(subagentTrigger);
+    }
+    metricsRight.appendChild(stepsTail);
+    metricsRight.appendChild(topCtxBtn);
+    metricsRow.appendChild(metricsRight);
     return {
       metricsRow, mHair, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV, stepsTail,
       topCtxBtn, topCtxRingFill: topRing.fill, topCtxCircumference: topRing.circumference, topCtxPct
@@ -321,13 +326,12 @@
 
     var subagents = buildSubagentControl();
     var { subagentTrigger, subagentPop } = subagents;
-    topLeft.appendChild(subagentTrigger);
 
     var { topRight, topFoldBtn, usageKV, costKV } = buildTopSummary();
     routeRow.appendChild(topLeft);
     routeRow.appendChild(topRight);
 
-    var metrics = buildMetricsRow();
+    var metrics = buildMetricsRow(subagentTrigger);
     var { metricsRow } = metrics;
 
     topInner.appendChild(routeRow);
