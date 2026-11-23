@@ -2218,6 +2218,14 @@ test('account anomaly resolver and cards distinguish suspended, expired, and ver
     assert.equal(verify?.badgeLabel, dict.accountsBadgeRestricted);
     assert.equal(verify?.verificationUrl, 'https://accounts.google.com/verify?id=1');
 
+    const regionSnap = { isForbidden: true, ineligibleReason: 'UNSUPPORTED_LOCATION', errorMessage: 'UNSUPPORTED_LOCATION', groups: [] };
+    const region = accountTypes.resolveAccountAnomaly(baseAccount, regionSnap, dict);
+    assert.equal(region?.kind, 'region');
+    assert.equal(region?.verificationUrl, 'https://policies.google.com/country-association-form');
+    const regionHtml = renderCard({ account: baseAccount, quotaSnapshot: regionSnap, anomaly: region, isCompact: false });
+    assert.ok(regionHtml.includes('data-anomaly-kind="region"'));
+    assert.ok(regionHtml.includes(dict.accountsAnomalyChangeRegionAction));
+
     for (const isCompact of [false, true]) {
       const suspendedHtml = renderCard({
         account: baseAccount,

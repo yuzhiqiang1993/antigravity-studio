@@ -156,9 +156,25 @@ function renderAnomalyActions(
     );
   }
 
-  if (anomaly.kind === 'suspended' && anomaly.verificationUrl && onOpenExternalUrl) {
+  if ((anomaly.kind === 'suspended' || anomaly.kind === 'region') && anomaly.verificationUrl && onOpenExternalUrl) {
+    const primaryLabel =
+      anomaly.kind === 'region' ? t('accountsAnomalyChangeRegionAction') : t('accountsAnomalyAppealAction');
     return (
       <>
+        {anomaly.kind === 'region' && onRefresh && (
+          <button
+            type="button"
+            onClick={() => {
+              onRefresh();
+              onDismiss();
+            }}
+            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            style={secondaryButtonStyle}
+          >
+            <RefreshCw size={14} />
+            {t('accountsAnomalyRefreshAccount')}
+          </button>
+        )}
         <button
           type="button"
           onClick={onDismiss}
@@ -174,7 +190,7 @@ function renderAnomalyActions(
           style={primaryButtonStyle}
         >
           <ExternalLink size={14} />
-          {t('accountsAnomalyAppealAction')}
+          {primaryLabel}
         </button>
       </>
     );
