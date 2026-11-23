@@ -458,6 +458,14 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.WindowState.X = clonePtr(cfg.WindowState.X)
 	cfg.WindowState.Y = clonePtr(cfg.WindowState.Y)
 	cfg.SubagentModelPolicy.ModelID = clonePtr(cfg.SubagentModelPolicy.ModelID)
+	if cfg.SubagentModelPolicy.RoleRules != nil {
+		rules := make([]model.SubagentRoleRule, len(cfg.SubagentModelPolicy.RoleRules))
+		for i, r := range cfg.SubagentModelPolicy.RoleRules {
+			r.ModelID = clonePtr(r.ModelID)
+			rules[i] = r
+		}
+		cfg.SubagentModelPolicy.RoleRules = rules
+	}
 	cfg.ModelPresets = slices.Clone(cfg.ModelPresets)
 	return cfg
 }

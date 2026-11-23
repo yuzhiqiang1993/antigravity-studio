@@ -21,9 +21,13 @@ type RequestPurposeInfo struct {
 	StepNumber       *int
 	StepTitle        string
 	SearchQuery      string
-	IsSecondReview   bool
-	ParentSessionID  string
-	SubagentTask     string
+	IsSecondReview      bool
+	ParentSessionID     string
+	SubagentTask        string
+	SubagentTypeName    string
+	SubagentRole        string
+	SubagentRoleBucket  string
+	SubagentPolicyMatch string
 }
 
 var (

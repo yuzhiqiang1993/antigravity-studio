@@ -11,14 +11,36 @@ import (
 
 // requestSessionContext 聚合官方透传与 BYOK 链路共享的会话、客户端来源、意图与子代理上下文。
 type requestSessionContext struct {
-	SessionID        string
-	ClientSource     string
-	Purpose          RequestPurposeInfo
-	CompressionState ContextCompressionState
-	CheckpointIndex  *int
-	IsAuxTask        bool
-	IsSubagent       bool
-	ParentSessionID  string
+	SessionID          string
+	ClientSource       string
+	Purpose            RequestPurposeInfo
+	CompressionState   ContextCompressionState
+	CheckpointIndex    *int
+	IsAuxTask          bool
+	IsSubagent         bool
+	ParentSessionID    string
+	SubagentTypeName   string
+	SubagentRole       string
+	SubagentRoleBucket string
+}
+
+func readSubagentHeaderMeta(r *http.Request) (typeName, role string) {
+	if r == nil {
+		return "", ""
+	}
+	for _, h := range []string{"X-Subagent-Type", "X-Antigravity-Subagent-Type"} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
+			typeName = v
+			break
+		}
+	}
+	for _, h := range []string{"X-Subagent-Role", "X-Antigravity-Subagent-Role"} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
+			role = v
+			break
+		}
+	}
+	return typeName, role
 }
 
 func (s *Server) resolveRequestSessionContext(
@@ -64,30 +86,55 @@ func (s *Server) resolveRequestSessionContext(
 	isMonitoring := compressionState == CompressionStateAgentMonitoring
 	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
+	subTypeName, subRole := readSubagentHeaderMeta(r)
 	if sessionID != "" && !isMonitoring {
-		parentSessionID = s.resolveParentSessionID(sessionID)
+		ident := s.resolveSubagentIdentity(sessionID)
+		parentSessionID = ident.ParentSessionID
+		if ident.IsSubagent {
+			isSubagent = true
+		}
+		if subTypeName == "" {
+			subTypeName = ident.TypeName
+		}
+		if subRole == "" {
+			subRole = ident.Role
+		}
 	}
 	if parentSessionID != "" && !isMonitoring {
 		isSubagent = true
 	}
+	subRoleBucket := ""
 	if isSubagent {
+		subRoleBucket = model.ClassifySubagentRoleBucket(subTypeName, subRole)
 		if purpose.ParentSessionID == "" && parentSessionID != "" {
 			purpose.ParentSessionID = parentSessionID
 		}
 		if purpose.SubagentTask == "" {
 			purpose.SubagentTask = ExtractSubagentTask(bodyBytes)
 		}
+		if purpose.SubagentTypeName == "" && subTypeName != "" {
+			purpose.SubagentTypeName = subTypeName
+		}
+		if purpose.SubagentRole == "" && subRole != "" {
+			purpose.SubagentRole = subRole
+		}
+		if purpose.SubagentRoleBucket == "" && subRoleBucket != "" {
+			purpose.SubagentRoleBucket = subRoleBucket
+		}
 	}
 
 	return requestSessionContext{
-		SessionID:        sessionID,
-		ClientSource:     clientSource,
-		Purpose:          purpose,
-		CompressionState: compressionState,
-		CheckpointIndex:  purpose.CheckpointIndex,
-		IsAuxTask:        isAuxTask,
-		IsSubagent:       isSubagent,
-		ParentSessionID:  parentSessionID,
+		SessionID:          sessionID,
+		ClientSource:       clientSource,
+		Purpose:            purpose,
+		CompressionState:   compressionState,
+		CheckpointIndex:    purpose.CheckpointIndex,
+		IsAuxTask:          isAuxTask,
+		IsSubagent:         isSubagent,
+		ParentSessionID:    parentSessionID,
+		SubagentTypeName:   subTypeName,
+		SubagentRole:       subRole,
+		SubagentRoleBucket: subRoleBucket,
 	}
 }
 

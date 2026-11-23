@@ -121,6 +121,7 @@ func (svc *StudioService) initializeProxyCatalog() {
 	}
 	if proxyServer != nil {
 		proxyServer.SetParentSessionResolver(svc.parentSessionResolver)
+		proxyServer.SetSubagentIdentityResolver(svc.subagentIdentityResolver)
 		proxyServer.SetQuotaRefreshTrigger(svc.refreshAccountQuotaAsync)
 		proxyServer.SetOnOfficialCatalogUpdated(svc.handleProxyOfficialCatalogUpdated)
 		proxyServer.SetOnOfficialHostBuildUpdated(svc.handleOfficialHostBuildUpdated)

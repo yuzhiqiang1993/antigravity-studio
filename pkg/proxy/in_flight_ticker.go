@@ -119,11 +119,15 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 			ToolCallName:       e.toolCallName,
 			ActionTarget:       e.actionTarget,
 			ExitAlpha:          alpha,
-			IsRetiring:         e.isRetiring,
-			IsSubagent:         e.isSubagent,
-			ParentSessionID:    e.parentSessionID,
-			SubagentTask:       e.subagentTask,
-			RequestID:          e.requestID,
+			IsRetiring:          e.isRetiring,
+			IsSubagent:          e.isSubagent,
+			ParentSessionID:     e.parentSessionID,
+			SubagentTask:        e.subagentTask,
+			SubagentTypeName:    e.subagentTypeName,
+			SubagentRole:        e.subagentRole,
+			SubagentRoleBucket:  e.subagentRoleBucket,
+			SubagentPolicyMatch: e.subagentPolicyMatch,
+			RequestID:           e.requestID,
 		})
 	}
 

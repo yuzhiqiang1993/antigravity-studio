@@ -160,18 +160,18 @@ func (p *officialPipeline) prepareRequest() bool {
 
 	if s.configStore != nil && p.isAiChat && !p.sess.IsAuxTask {
 		if p.sess.IsSubagent {
-			if decision := s.resolveSubagentPolicyDecision(p.requestCfg, explicitModelID, p.sess.ParentSessionID); decision.Applied {
-				rewrittenBody, rewrittenPath := rewriteSubagentRequest(
-					p.bodyBytes, p.r.URL.Path, decision.TargetModelID, decision.BYOKRoute != nil, decision.OfficialModel,
-				)
+			rewrittenBody, rewrittenPath, nextModelID, nextReq, applied := s.applySubagentPolicyRewrite(
+				p.r, p.bodyBytes, p.r.URL.Path, p.requestCfg, explicitModelID, &p.sess, false,
+			)
+			if applied {
 				p.bodyBytes = rewrittenBody
 				p.selectorEnv, p.hasSelectorEnv = parseModelSelectorEnvelope(p.bodyBytes)
 				if rewrittenPath != p.r.URL.Path {
-					p.r.URL.Path = rewrittenPath
-					p.cleanPath = NormalizeProxyPath(p.r.URL.Path)
+					nextReq.URL.Path = rewrittenPath
+					p.cleanPath = NormalizeProxyPath(nextReq.URL.Path)
 				}
-				explicitModelID = decision.TargetModelID
-				p.r = withOriginalRequestedModel(p.r, p.origExplicitModelID)
+				explicitModelID = nextModelID
+				p.r = nextReq
 			}
 		} else if p.sess.SessionID != "" && explicitModelID != "" {
 			s.mainSessionModels.Record(p.sess.SessionID, explicitModelID)

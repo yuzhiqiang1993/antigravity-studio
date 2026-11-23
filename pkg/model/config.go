@@ -378,9 +378,19 @@ const (
 	SubagentModelModeCustom          SubagentModelMode = "custom"
 )
 
-type SubagentModelPolicy struct {
+type SubagentRoleRule struct {
+	ID      string            `json:"id"`
+	Match   string            `json:"match"`
+	Label   string            `json:"label,omitempty"`
 	Mode    SubagentModelMode `json:"mode"`
-	ModelID *string           `json:"model_id"`
+	ModelID *string           `json:"model_id,omitempty"`
+	Enabled bool              `json:"enabled"`
+}
+
+type SubagentModelPolicy struct {
+	Mode      SubagentModelMode  `json:"mode"`
+	ModelID   *string            `json:"model_id"`
+	RoleRules []SubagentRoleRule `json:"role_rules,omitempty"`
 }
 
 // GetAppDataDir 获取标准的应用配置存储目录（支持环境变量覆盖）

@@ -40,8 +40,9 @@ type StudioService struct {
 	claudeScreening       *auth.ClaudeScreeningService
 	accountWake           *auth.AccountWakeRunner
 	quotaPoller           *quota.QuotaPoller
-	usageRepo             *usage.UsageRepository
-	parentSessionResolver func(string) string
+	usageRepo                *usage.UsageRepository
+	parentSessionResolver    func(string) string
+	subagentIdentityResolver func(string) model.SubagentIdentity
 
 	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
 	lifecycle    serviceLifecycle
@@ -62,8 +63,9 @@ type StudioServiceDependencies struct {
 	Paths                 *store.AppDataPaths
 	EventBus              *EventBus
 	PricingCatalog        *store.PricingCatalog
-	ParentSessionResolver func(string) string
-	CDPManager            *host.CDPManager
+	ParentSessionResolver    func(string) string
+	SubagentIdentityResolver func(string) model.SubagentIdentity
+	CDPManager               *host.CDPManager
 	DesktopHost           DesktopHostBridge
 }
 
@@ -134,8 +136,13 @@ func NewStudioServiceWithDependencies(
 	}
 
 	resolver := deps.ParentSessionResolver
+	identityResolver := deps.SubagentIdentityResolver
 	if resolver == nil {
-		resolver = host.GetDefaultParentSessionResolver().ResolveParentSessionID
+		defaultRes := host.GetDefaultParentSessionResolver()
+		resolver = defaultRes.ResolveParentSessionID
+		if identityResolver == nil {
+			identityResolver = defaultRes.ResolveSubagentIdentity
+		}
 	}
 
 	cdpManager := deps.CDPManager
@@ -165,7 +172,8 @@ func NewStudioServiceWithDependencies(
 		usageRepo:             usageRepo,
 		desktopHost:           deps.DesktopHost,
 		updater:               newUpdateManager(clientRegistry.GlobalTransport()),
-		parentSessionResolver: resolver,
+		parentSessionResolver:    resolver,
+		subagentIdentityResolver: identityResolver,
 		pricing:               pricingCoordinator{catalog: pricingCatalog},
 		lifecycle:             serviceLifecycle{prunerStopCh: make(chan struct{}), closeDone: make(chan struct{})},
 		hud: composerHUDCoordinator{
