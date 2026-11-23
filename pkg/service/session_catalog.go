@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -78,8 +79,9 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 	summaries := make(map[string]map[string]appSessionRow)
 	references := s.collectSessionReferencesWithSummaries(summaries)
 	candidates, catalogIncomplete := s.collectSessionCandidatesWithSummaries(references, summaries)
-	subagents, subagentIncomplete := s.sessionCandidateSubagentsWithStatus(candidates)
-	references.incomplete = references.incomplete || catalogIncomplete || subagentIncomplete
+	subagentScan := s.scanSessionSubagentLinks(candidates)
+	subagents := subagentScan.children
+	references.incomplete = references.incomplete || catalogIncomplete || subagentScan.incomplete
 	if len(candidates) == 0 {
 		return nil, references.incomplete
 	}
@@ -142,8 +144,46 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 		}
 		item.SourceInferred = len(item.SourceInferredHosts) > 0
 		item.SourceDetectionIncomplete = references.incomplete
+		item.SubagentCount = countDescendantSubagents(item.ID, subagentScan.byParent)
 	}
+	s.applyActiveInFlightSubagentCounts(items)
 	return items, references.incomplete
+}
+
+func (s *StudioService) applyActiveInFlightSubagentCounts(items []model.SessionItem) {
+	if s.proxyServer == nil || s.proxyServer.GetInFlightRegistry() == nil || len(items) == 0 {
+		return
+	}
+	activeByParent := make(map[string]map[string]struct{})
+	for _, sess := range s.proxyServer.GetInFlightRegistry().GetActiveSessions() {
+		if sess.IsRetiring || (!sess.IsSubagent && !strings.Contains(sess.SessionID, "::")) {
+			continue
+		}
+		if model.IsAuxiliaryActionKind(sess.ActionKind) {
+			continue
+		}
+		parentID, childID := s.resolveHUDParentSessionID(sess.SessionID, "")
+		if parentID == "" || childID == "" {
+			continue
+		}
+		set := activeByParent[parentID]
+		if set == nil {
+			set = make(map[string]struct{})
+			activeByParent[parentID] = set
+		}
+		set[childID] = struct{}{}
+	}
+	if len(activeByParent) == 0 {
+		return
+	}
+	for i := range items {
+		if set := activeByParent[items[i].ID]; len(set) > 0 {
+			items[i].ActiveSubagentCount = len(set)
+			if items[i].SubagentCount < len(set) {
+				items[i].SubagentCount = len(set)
+			}
+		}
+	}
 }
 
 // sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。

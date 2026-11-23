@@ -39,9 +39,11 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 
 	structured := s.collectSessionReferences()
 	candidates := s.collectSessionCandidates()
-	subagents := s.sessionCandidateSubagents(candidates)
+	subagentScan := s.scanSessionSubagentLinks(candidates)
+	subagents := subagentScan.children
 	byRoot := make(map[sessionRoot][]string)
 	rootsByID := make(map[string][]sessionRoot, len(cleaned))
+	var mainDeletingIDs []string
 	var failures []error
 
 	for _, id := range cleaned {
@@ -51,12 +53,27 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 			continue
 		}
 		rootsByID[id] = roots
+		mainDeletingIDs = append(mainDeletingIDs, id)
 		for _, r := range roots {
 			byRoot[r] = append(byRoot[r], id)
 		}
 	}
 	if len(rootsByID) == 0 {
 		return 0, errors.Join(failures...)
+	}
+
+	cascadeIDs := s.collectCascadeDeleteSubagentIDs(mainDeletingIDs, candidates, subagentScan)
+	cascadeRootsByID := make(map[string][]sessionRoot, len(cascadeIDs))
+	if len(cascadeIDs) > 0 {
+		allRoots := s.sessionRoots()
+		for cid := range cascadeIDs {
+			for _, r := range allRoots {
+				if hasSessionPresenceInRoot(r.rootDir, cid) {
+					byRoot[r] = append(byRoot[r], cid)
+					cascadeRootsByID[cid] = append(cascadeRootsByID[cid], r)
+				}
+			}
+		}
 	}
 
 	results := make(map[string]sessionDeleteResult, len(cleaned))
@@ -101,6 +118,14 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		deleted++
 		if syncErr != nil {
 			failures = append(failures, fmt.Errorf("会话 %s 本地已删除，但宿主同步未完成: %w", id, syncErr))
+		}
+	}
+	for cid, cRoots := range cascadeRootsByID {
+		if results[cid].err != nil {
+			continue
+		}
+		for _, root := range cRoots {
+			_ = s.syncHostSessionDelete(root, cid, "", s.findIDEScopeForRoot(root))
 		}
 	}
 	if deleted > 0 {

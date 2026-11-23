@@ -247,9 +247,21 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 		if m := strings.TrimSpace(row.ModelID); m != "" {
 			st.item.ModelID = m
 		}
-		if st.subagentTaskHint == "" {
-			if _, hint := parseHUDExtraParentAndTask(row.ExtraMetadataJSON); hint != "" {
-				st.subagentTaskHint = hint
+		if extra := parseHUDExtraSubagentMeta(row.ExtraMetadataJSON); extra.SubagentTask != "" || extra.TypeName != "" || extra.Role != "" || extra.PolicyMatch != "" {
+			if st.subagentTaskHint == "" && extra.SubagentTask != "" {
+				st.subagentTaskHint = extra.SubagentTask
+			}
+			if st.item.TypeName == "" && extra.TypeName != "" {
+				st.item.TypeName = extra.TypeName
+			}
+			if st.item.Role == "" && extra.Role != "" {
+				st.item.Role = extra.Role
+			}
+			if st.item.RoleBucket == "" && extra.RoleBucket != "" {
+				st.item.RoleBucket = extra.RoleBucket
+			}
+			if extra.PolicyMatch != "" {
+				st.item.PolicyMatch = extra.PolicyMatch
 			}
 		}
 		if st.item.SourceKind == "" || st.item.SourceKind == "disk" {
@@ -337,6 +349,21 @@ func (s *StudioService) mergeHUDSubagentInFlight(
 		)
 		if modelID != "" {
 			st.item.ModelID = modelID
+		}
+		if st.item.TypeName == "" && strings.TrimSpace(sess.SubagentTypeName) != "" {
+			st.item.TypeName = strings.TrimSpace(sess.SubagentTypeName)
+		}
+		if st.item.Role == "" && strings.TrimSpace(sess.SubagentRole) != "" {
+			st.item.Role = strings.TrimSpace(sess.SubagentRole)
+		}
+		if st.item.RoleBucket == "" && strings.TrimSpace(sess.SubagentRoleBucket) != "" {
+			st.item.RoleBucket = strings.TrimSpace(sess.SubagentRoleBucket)
+		}
+		if strings.TrimSpace(sess.SubagentPolicyMatch) != "" {
+			st.item.PolicyMatch = strings.TrimSpace(sess.SubagentPolicyMatch)
+		}
+		if st.subagentTaskHint == "" && strings.TrimSpace(sess.SubagentTask) != "" {
+			st.subagentTaskHint = strings.TrimSpace(sess.SubagentTask)
 		}
 		st.item.SourceKind = "gateway"
 		st.killed = false
