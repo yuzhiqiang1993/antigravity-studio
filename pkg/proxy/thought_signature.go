@@ -198,6 +198,12 @@ func mayContainGeminiThoughtState(body []byte) bool {
 		bytes.Contains(body, []byte("function_call"))
 }
 
+type turnByteReplacement struct {
+	start       int
+	end         int
+	replacement []byte
+}
+
 func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 	_ string,
 	scopeKey string,
@@ -205,89 +211,129 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 	forceUnowned bool,
 	ignoreIssued bool,
 ) ([]byte, int) {
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil || root == nil {
+	if !json.Valid(body) {
+		return body, 0
+	}
+	root, ok := indexTopObjectSpans(body, 0)
+	if !ok || len(root) == 0 {
 		return body, 0
 	}
 
 	target := root
-	if reqObj, ok := root["request"].(map[string]any); ok && reqObj != nil {
-		target = reqObj
+	if reqSpan, hasReq := root["request"]; hasReq && len(reqSpan.raw) > 0 {
+		if inner, innerOK := indexTopObjectSpans(reqSpan.raw, reqSpan.start); innerOK {
+			target = inner
+		}
 	}
-	contents, ok := target["contents"].([]any)
-	if !ok || len(contents) == 0 {
+	contentsSpan, ok := target["contents"]
+	if !ok || len(contentsSpan.raw) == 0 {
 		return body, 0
 	}
 
+	var replacements []turnByteReplacement
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	ok = scanJSONArraySpans(contentsSpan.raw, contentsSpan.start, func(absStart, absEnd int, elem []byte) {
+		if updated, changed := c.sanitizeRawGeminiTurnLocked(scopeKey, elem, forceUnowned, ignoreIssued); changed {
+			replacements = append(replacements, turnByteReplacement{
+				start:       absStart,
+				end:         absEnd,
+				replacement: updated,
+			})
+		}
+	})
+	c.mu.Unlock()
 
-	sanitizedTurns := 0
-	for _, item := range contents {
-		msg, ok := item.(map[string]any)
+	if !ok || len(replacements) == 0 {
+		return body, 0
+	}
+	out := make([]byte, 0, len(body))
+	cursor := 0
+	for _, rep := range replacements {
+		out = append(out, body[cursor:rep.start]...)
+		out = append(out, rep.replacement...)
+		cursor = rep.end
+	}
+	out = append(out, body[cursor:]...)
+	return out, len(replacements)
+}
+
+func isModelRoleTurn(turnRaw []byte) bool {
+	fields, ok := indexTopObjectSpans(turnRaw, 0)
+	if !ok {
+		return false
+	}
+	roleSpan, ok := fields["role"]
+	if !ok || len(roleSpan.raw) < 2 {
+		return false
+	}
+	if roleSpan.raw[0] == '"' && roleSpan.raw[len(roleSpan.raw)-1] == '"' &&
+		bytes.IndexByte(roleSpan.raw[1:len(roleSpan.raw)-1], '\\') < 0 {
+		return strings.EqualFold(strings.TrimSpace(string(roleSpan.raw[1:len(roleSpan.raw)-1])), "model")
+	}
+	var role string
+	return json.Unmarshal(roleSpan.raw, &role) == nil && strings.EqualFold(strings.TrimSpace(role), "model")
+}
+
+func (c *geminiThoughtSignatureCache) sanitizeRawGeminiTurnLocked(
+	scopeKey string,
+	turnRaw []byte,
+	forceUnowned bool,
+	ignoreIssued bool,
+) ([]byte, bool) {
+	if !isModelRoleTurn(turnRaw) || !mayContainGeminiThoughtState(turnRaw) {
+		return nil, false
+	}
+	var msg map[string]any
+	if err := json.Unmarshal(turnRaw, &msg); err != nil || msg == nil {
+		return nil, false
+	}
+	parts, ok := msg["parts"].([]any)
+	if !ok || len(parts) == 0 {
+		return nil, false
+	}
+
+	var turnSigs []string
+	hasThoughtOrFuncOrSig := false
+	for _, pItem := range parts {
+		part, ok := pItem.(map[string]any)
 		if !ok {
 			continue
 		}
-		role, _ := msg["role"].(string)
-		if !strings.EqualFold(strings.TrimSpace(role), "model") {
-			continue
-		}
-		parts, ok := msg["parts"].([]any)
-		if !ok || len(parts) == 0 {
-			continue
-		}
-
-		var turnSigs []string
-		hasThoughtOrFuncOrSig := false
-		for _, pItem := range parts {
-			part, ok := pItem.(map[string]any)
-			if !ok {
-				continue
-			}
-			if sig := extractPartThoughtSignature(part); sig != "" {
-				hasThoughtOrFuncOrSig = true
-				if sig != geminiSkipThoughtSignatureValidatorBase64 {
-					turnSigs = append(turnSigs, sig)
-				}
-			}
-			if thought, _ := part["thought"].(bool); thought {
-				hasThoughtOrFuncOrSig = true
-			}
-			if _, hasFC := part["functionCall"].(map[string]any); hasFC {
-				hasThoughtOrFuncOrSig = true
-			}
-			if _, hasFCSnake := part["function_call"].(map[string]any); hasFCSnake {
-				hasThoughtOrFuncOrSig = true
+		if sig := extractPartThoughtSignature(part); sig != "" {
+			hasThoughtOrFuncOrSig = true
+			if sig != geminiSkipThoughtSignatureValidatorBase64 {
+				turnSigs = append(turnSigs, sig)
 			}
 		}
-		if !hasThoughtOrFuncOrSig {
-			continue
+		if thought, _ := part["thought"].(bool); thought {
+			hasThoughtOrFuncOrSig = true
 		}
-
-		// 若该轮次携带的签名全部由当前目标模型自己签发，则 100% 保留原生思考块与签名
-		if !ignoreIssued && len(turnSigs) > 0 && c.allIssuedLocked(scopeKey, turnSigs) {
-			continue
+		if _, hasFC := part["functionCall"].(map[string]any); hasFC {
+			hasThoughtOrFuncOrSig = true
 		}
-
-		shouldSanitize := forceUnowned || c.anyRejectedLocked(scopeKey, turnSigs)
-		if !shouldSanitize {
-			continue
-		}
-
-		c.recordRejectedLocked(scopeKey, turnSigs)
-		if sanitizeGeminiModelTurnParts(msg, parts) {
-			sanitizedTurns++
+		if _, hasFCSnake := part["function_call"].(map[string]any); hasFCSnake {
+			hasThoughtOrFuncOrSig = true
 		}
 	}
-
-	if sanitizedTurns == 0 {
-		return body, 0
+	if !hasThoughtOrFuncOrSig {
+		return nil, false
 	}
-	rewritten, err := json.Marshal(root)
+	if !ignoreIssued && len(turnSigs) > 0 && c.allIssuedLocked(scopeKey, turnSigs) {
+		return nil, false
+	}
+	if !forceUnowned && !c.anyRejectedLocked(scopeKey, turnSigs) {
+		return nil, false
+	}
+
+	c.recordRejectedLocked(scopeKey, turnSigs)
+	if !sanitizeGeminiModelTurnParts(msg, parts) {
+		return nil, false
+	}
+	encodedMsg, err := json.Marshal(msg)
 	if err != nil {
-		return body, 0
+		return nil, false
 	}
-	return rewritten, sanitizedTurns
+	return encodedMsg, true
 }
 
 func extractPartThoughtSignature(part map[string]any) string {

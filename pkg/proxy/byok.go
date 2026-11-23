@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -42,7 +43,7 @@ func ResolveBYOKRouteWithIntent(
 	wantsImageOutput bool,
 	officialOccupiedOpt ...map[string]bool,
 ) (*BYOKRoute, bool) {
-	if requestedModelID == "" {
+	if requestedModelID == "" || len(cfg.ModelRouteVariants) == 0 || len(cfg.ProviderModelBindings) == 0 || len(cfg.Providers) == 0 {
 		return nil, false
 	}
 
@@ -273,6 +274,9 @@ type modalityRequestEnvelope struct {
 // 采用轻量结构体跳过 contents/messages 大数组，避免全量反序列化 map[string]any 导致内存放大。
 func RequestWantsImageOutput(body []byte) bool {
 	if len(body) == 0 {
+		return false
+	}
+	if !containsFoldASCII(body, "modalities") && !bytes.Contains(body, []byte(`\u`)) {
 		return false
 	}
 	var env modalityRequestEnvelope
