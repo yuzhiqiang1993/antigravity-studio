@@ -4,6 +4,7 @@
         avgFull: 0,
         avgTrim1: 0,
         avgTrim2: 0,
+        avgItem2: 0,
         ctxFull: 0,
         ctxNarrow: 0,
         ctxCompact: 0,
@@ -28,34 +29,38 @@
     var bound = containerW > 0 ? containerW : 2000;
 
     if (els.sessionAvg && !hud.classList.contains("is-hide-avg") && !hud.classList.contains("is-narrow") && !hud.classList.contains("is-hud-clipped")) {
-      var avgW = readReasonableChildWidth(els.sessionAvg, bound);
-      if (avgW > 0) {
+      var avgW = readUnclippedSessionAvgWidth(els.sessionAvg);
+      if (avgW > 0 && avgW < bound * 1.5) {
         var items = els.sessionAvgItems || [];
-        var w0 = items[0] ? readReasonableChildWidth(items[0].wrap, avgW) : 0;
-        var w1 = items[1] ? readReasonableChildWidth(items[1].wrap, avgW) : 0;
+        var w0 = items[0] ? readReasonableChildWidth(items[0].wrap, bound) : 0;
+        var w1 = items[1] ? readReasonableChildWidth(items[1].wrap, bound) : 0;
+        var w2 = items[2] ? readReasonableChildWidth(items[2].wrap, bound) : 0;
+        if (w2 > 0) {
+          pw.avgItem2 = w2;
+        }
         if (hud.classList.contains("is-trim-avg-2")) {
           pw.avgTrim2 = avgW;
-          var baseW2 = Math.max(40, w0 || (avgW - 7));
+          var baseW2 = Math.max(40, w0 || (avgW - 6));
           if (!pw.avgTrim1) {
-            pw.avgTrim1 = Math.ceil(baseW2 * 2.05 + 7);
+            pw.avgTrim1 = Math.ceil(baseW2 * 2.02 + 6);
           }
-          if (!pw.avgFull) {
-            pw.avgFull = Math.ceil(baseW2 * 3.08 + 13);
-          }
+          pw.avgFull = (pw.avgTrim1 && pw.avgItem2 > 0)
+            ? Math.ceil(pw.avgTrim1 + 5 + pw.avgItem2)
+            : (pw.avgFull || Math.ceil(baseW2 * 3.02 + 11));
         } else if (hud.classList.contains("is-trim-avg-1")) {
           pw.avgTrim1 = avgW;
           if (w0 > 0) {
-            pw.avgTrim2 = w0 + 7;
+            pw.avgTrim2 = w0 + 6;
           }
-          if (!pw.avgFull) {
-            pw.avgFull = Math.ceil(avgW * 1.48);
-          }
+          pw.avgFull = pw.avgItem2 > 0
+            ? Math.ceil(avgW + 5 + pw.avgItem2)
+            : Math.ceil(avgW + 5 + Math.min(62, Math.max(48, Math.round(avgW * 0.45))));
         } else {
           pw.avgFull = avgW;
           if (w0 > 0) {
-            pw.avgTrim2 = w0 + 7;
+            pw.avgTrim2 = w0 + 6;
             if (w1 > 0) {
-              pw.avgTrim1 = w0 + w1 + 13;
+              pw.avgTrim1 = w0 + w1 + 11;
             }
           }
         }
@@ -73,8 +78,8 @@
           pw.ctxFull = ctxW;
           var capW = els.capLabel ? readReasonableChildWidth(els.capLabel, ctxW) : 0;
           var capSepW = els.capSep ? readReasonableChildWidth(els.capSep, ctxW) : 0;
-          if (capW > 0 && ctxW - capW - capSepW - 7 >= 36) {
-            pw.ctxNarrow = Math.ceil(ctxW - capW - capSepW - 7);
+          if (capW > 0 && ctxW - capW - capSepW - 6 >= 36) {
+            pw.ctxNarrow = Math.ceil(ctxW - capW - capSepW - 6);
           }
           var pctW = els.pctLabel ? readReasonableChildWidth(els.pctLabel, ctxW) : 0;
           if (pctW > 0 && pw.ctxNarrow > 0 && pw.ctxNarrow - pctW - 4 >= 20) {
@@ -93,6 +98,28 @@
     return pw;
   }
 
+  function readHudInlinePadAndGap(hud, isCompact) {
+    var padX = isCompact ? 0 : 2;
+    var gap = isCompact ? 1 : 2;
+    try {
+      if (hud && typeof window.getComputedStyle === "function") {
+        var cs = window.getComputedStyle(hud);
+        if (cs) {
+          if (cs.paddingLeft !== undefined || cs.paddingRight !== undefined) {
+            padX = parsePx(cs.paddingLeft) + parsePx(cs.paddingRight);
+          }
+          var g = parsePx(cs.columnGap || cs.gap);
+          if (g > 0 && !isCompact) {
+            gap = g;
+          }
+        }
+      }
+    } catch (_) {
+      // 使用默认内边距与间距
+    }
+    return { padX: padX, gap: gap };
+  }
+
   function estimateHudWidthForTier(tierIdx, hud, pw) {
     if (tierIdx === 8) {
       return 0;
@@ -102,13 +129,14 @@
     var hasCtx = Boolean(els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
     var hasOpt = Boolean(els.optBtn && !els.optBtn.classList.contains("is-hidden"));
     var isCompact = tierIdx >= 5;
-    var padX = isCompact ? 0 : 4;
-    var gap = isCompact ? 1 : 2;
+    var boxSpacing = readHudInlinePadAndGap(hud, isCompact);
+    var padX = boxSpacing.padX;
+    var gap = boxSpacing.gap;
     var parts = 0;
     var total = 0;
 
     if (hasAvg && tierIdx < 3) {
-      var avgFull = pw.avgFull || 192;
+      var avgFull = pw.avgFull || 184;
       var avgW = avgFull;
       if (tierIdx === 1) {
         avgW = pw.avgTrim1 || Math.round(avgFull * 0.68);
@@ -120,12 +148,12 @@
     }
 
     if (hasCtx && tierIdx < 6) {
-      var ctxFull = pw.ctxFull || 121;
+      var ctxFull = pw.ctxFull || 116;
       var ctxW = ctxFull;
       if (tierIdx === 4) {
-        ctxW = pw.ctxNarrow || Math.min(ctxFull, 56);
+        ctxW = pw.ctxNarrow || Math.min(ctxFull, 54);
       } else if (tierIdx === 5) {
-        ctxW = pw.ctxCompact || 24;
+        ctxW = pw.ctxCompact || 21;
       }
       total += ctxW;
       parts += 1;
@@ -146,23 +174,27 @@
     return Math.ceil(total + padX + gap * (parts - 1));
   }
 
+  function syncTopBarResponsiveBreakpoints(w) {
+    if (!state.topEl) {
+      return;
+    }
+    var cl = state.topEl.classList;
+    var curMedium = Boolean(cl && cl.contains("is-medium"));
+    var curNarrow = Boolean(cl && cl.contains("is-narrow"));
+    var curCompact = Boolean(cl && cl.contains("is-compact"));
+    setClassFlag(state.topEl, "is-medium", w > 0 && (curMedium ? w < MEDIUM_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < MEDIUM_BREAKPOINT));
+    setClassFlag(state.topEl, "is-narrow", w > 0 && (curNarrow ? w < NARROW_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < NARROW_BREAKPOINT));
+    setClassFlag(state.topEl, "is-compact", w > 0 && (curCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT));
+  }
+
   function updateCompactMode(footer, forceRemeasure) {
     if (!footer) {
       return;
     }
     var w = readBoxWidth(footer);
+    var prevFooterW = state.lastCompactFooterW || 0;
     state.lastCompactFooterW = w;
-    var topCurMedium = Boolean(state.topEl && state.topEl.classList && state.topEl.classList.contains("is-medium"));
-    var topCurNarrow = Boolean(state.topEl && state.topEl.classList && state.topEl.classList.contains("is-narrow"));
-    var topCurCompact = Boolean(state.topEl && state.topEl.classList && state.topEl.classList.contains("is-compact"));
-    var topMedium = w > 0 && (topCurMedium ? w < MEDIUM_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < MEDIUM_BREAKPOINT);
-    var topNarrow = w > 0 && (topCurNarrow ? w < NARROW_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < NARROW_BREAKPOINT);
-    var topCompact = w > 0 && (topCurCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT);
-    if (state.topEl) {
-      setClassFlag(state.topEl, "is-medium", topMedium);
-      setClassFlag(state.topEl, "is-narrow", topNarrow);
-      setClassFlag(state.topEl, "is-compact", topCompact);
-    }
+    syncTopBarResponsiveBreakpoints(w);
 
     var hud = state.hudEl;
     if (!hud || !hud.classList) {
@@ -195,6 +227,7 @@
     var pw = recordVisibleHudPieceWidths(hud, containerW);
     var hudBudget = Math.max(0, Math.floor(containerW - hostReserved));
     var prevTier = state.hudFitInitialized ? (state.hudFitTier || 0) : 0;
+    var footerWidthChanged = Boolean(state.hudFitInitialized && prevFooterW > 0 && Math.abs(w - prevFooterW) > 0.5);
     var tiers = buildHudFitTiers(hud);
 
     // 1. 纯数学预算选档（拖拽调整宽度期间零 classList 试探、零 display:none 切换、零布局抖动）
@@ -210,9 +243,8 @@
         chosenPos = i;
         break;
       }
-      var limit = (!forceRemeasure && !hostSigChanged && state.hudFitInitialized && tier.idx < prevTier)
-        ? Math.max(0, hudBudget - HUD_FIT_HYSTERESIS)
-        : hudBudget;
+      var applyHysteresis = !forceRemeasure && !hostSigChanged && footerWidthChanged && state.hudFitInitialized && tier.idx < prevTier;
+      var limit = applyHysteresis ? Math.max(0, hudBudget - HUD_FIT_HYSTERESIS) : hudBudget;
       if (estW <= limit) {
         chosenPos = i;
         break;
@@ -223,17 +255,20 @@
     var tierChanged = !state.hudFitInitialized || chosen.idx !== prevTier;
     if (tierChanged) {
       applyHudFitClasses(hud, chosen.classes);
-      // 仅在档位真实切换时读取一次实测宽度完成自校准，若略超预算则顺延一档，避免拖拽来回跳变
-      while (chosen.idx < 8 && chosenPos + 1 < tiers.length) {
+    }
+    // 若档位切换或文本变宽导致实测未裁剪宽度超预算，则顺延一档，避免文本被 overflow:hidden 截断
+    while (chosen.idx < 8 && chosenPos + 1 < tiers.length) {
+      if (tierChanged) {
         recordVisibleHudPieceWidths(hud, containerW);
-        var actualW = measureHudInlineWidth(hud);
-        if (actualW <= 0 || actualW <= hudBudget) {
-          break;
-        }
-        chosenPos += 1;
-        chosen = tiers[chosenPos];
-        applyHudFitClasses(hud, chosen.classes);
       }
+      var actualW = measureHudInlineWidth(hud);
+      if (actualW <= 0 || actualW <= hudBudget) {
+        break;
+      }
+      chosenPos += 1;
+      chosen = tiers[chosenPos];
+      tierChanged = true;
+      applyHudFitClasses(hud, chosen.classes);
     }
 
     state.hudFitTier = chosen.idx;
