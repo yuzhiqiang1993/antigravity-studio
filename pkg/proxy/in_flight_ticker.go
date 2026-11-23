@@ -150,13 +150,46 @@ func sortActiveSessionNodeStates(states []model.ActiveSessionNodeState) {
 	})
 }
 
+const (
+	inFlightRetiringTickInterval = 30 * time.Millisecond
+	inFlightSteadyTickInterval   = 250 * time.Millisecond
+)
+
+func (r *InFlightRegistry) hasRetiringSessionsLocked() bool {
+	for _, e := range r.sessions {
+		if e.isRetiring {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *InFlightRegistry) nextTickIntervalLocked() time.Duration {
+	if r.hasRetiringSessionsLocked() {
+		return inFlightRetiringTickInterval
+	}
+	return inFlightSteadyTickInterval
+}
+
+func (r *InFlightRegistry) notifyTickerWakeLocked() {
+	if r.tickerRunning && r.wakeTicker != nil {
+		select {
+		case r.wakeTicker <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (r *InFlightRegistry) startTickerIfNeededLocked() {
 	if r.tickerRunning || r.closed {
 		return
 	}
 	r.tickerRunning = true
-	r.stopTicker = make(chan struct{})
-	go r.runTicker(r.stopTicker)
+	stop := make(chan struct{})
+	wake := make(chan struct{}, 1)
+	r.stopTicker = stop
+	r.wakeTicker = wake
+	go r.runTicker(stop, wake)
 }
 
 func (r *InFlightRegistry) checkTickerStopLocked() {
@@ -165,71 +198,103 @@ func (r *InFlightRegistry) checkTickerStopLocked() {
 			close(r.stopTicker)
 			r.stopTicker = nil
 		}
+		r.wakeTicker = nil
 		r.tickerRunning = false
 	}
 }
 
-func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
-	ticker := time.NewTicker(30 * time.Millisecond)
-	defer ticker.Stop()
+func (r *InFlightRegistry) stepTickerLocked(stop <-chan struct{}) (dirty, stillRunning bool, next time.Duration) {
+	if r.closed || r.stopTicker != stop {
+		return false, false, 0
+	}
+	if len(r.sessions) == 0 {
+		r.tickerRunning = false
+		r.stopTicker = nil
+		r.wakeTicker = nil
+		return false, false, 0
+	}
+	now := time.Now()
+	var toDelete []string
+	for reqID, e := range r.sessions {
+		if !e.isRetiring {
+			elapsed := int(now.Sub(e.startTime).Seconds())
+			if elapsed != e.elapsedSeconds {
+				e.elapsedSeconds = elapsed
+				dirty = true
+			}
+		} else {
+			alpha, expired := retiringExitAlpha(e.completedAt, now)
+			if expired {
+				toDelete = append(toDelete, reqID)
+			} else if e.exitAlpha != alpha {
+				e.exitAlpha = alpha
+				dirty = true
+			}
+		}
+	}
+	for _, reqID := range toDelete {
+		if e, exists := r.sessions[reqID]; exists {
+			delete(r.sessions, reqID)
+			if r.bySessionID[e.sessionID] == reqID {
+				delete(r.bySessionID, e.sessionID)
+			}
+			dirty = true
+		}
+	}
+	r.checkTickerStopLocked()
+	stillRunning = r.tickerRunning && r.stopTicker == stop
+	if stillRunning {
+		next = r.nextTickIntervalLocked()
+	}
+	return dirty, stillRunning, next
+}
+
+func (r *InFlightRegistry) runTicker(stop <-chan struct{}, wake <-chan struct{}) {
+	r.mu.RLock()
+	interval := r.nextTickIntervalLocked()
+	r.mu.RUnlock()
+
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+
+	resetTimer := func(d time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(d)
+	}
 
 	for {
 		select {
 		case <-stop:
 			return
-		case <-ticker.C:
+		case <-wake:
+			r.mu.RLock()
+			active := !r.closed && r.stopTicker == stop && len(r.sessions) > 0
+			next := interval
+			if active {
+				next = r.nextTickIntervalLocked()
+			}
+			r.mu.RUnlock()
+			if active && next < interval {
+				interval = next
+				resetTimer(interval)
+			}
+		case <-timer.C:
 			r.mu.Lock()
-			// 已停止的旧 ticker 不得处理重新注册后启动的新一轮会话。
-			if r.closed || r.stopTicker != stop {
-				r.mu.Unlock()
-				return
-			}
-			if len(r.sessions) == 0 {
-				r.tickerRunning = false
-				r.stopTicker = nil
-				r.mu.Unlock()
-				return
-			}
-			now := time.Now()
-			// 只有内容真正变化时才广播：
-			// 1) 整秒 elapsedSeconds 跳变；
-			// 2) 退场透明度跨越 60ms 档位；
-			// 3) 有会话被清理（数量变化）。
-			// 其余 tick 的 payload 与上一次完全相同，广播只会白烧 IPC 与前端渲染。
-			dirty := false
-			var toDelete []string
-			for reqID, e := range r.sessions {
-				if !e.isRetiring {
-					elapsed := int(now.Sub(e.startTime).Seconds())
-					if elapsed != e.elapsedSeconds {
-						e.elapsedSeconds = elapsed
-						dirty = true
-					}
-				} else {
-					alpha, expired := retiringExitAlpha(e.completedAt, now)
-					if expired {
-						toDelete = append(toDelete, reqID)
-					} else if e.exitAlpha != alpha {
-						e.exitAlpha = alpha
-						dirty = true
-					}
-				}
-			}
-			for _, reqID := range toDelete {
-				if e, exists := r.sessions[reqID]; exists {
-					delete(r.sessions, reqID)
-					if r.bySessionID[e.sessionID] == reqID {
-						delete(r.bySessionID, e.sessionID)
-					}
-					dirty = true
-				}
-			}
-			r.checkTickerStopLocked()
+			dirty, stillRunning, next := r.stepTickerLocked(stop)
 			r.mu.Unlock()
-
 			if dirty {
 				r.triggerBroadcast()
 			}
+			if !stillRunning {
+				return
+			}
+			interval = next
+			timer.Reset(interval)
 		}
 	}
 }
@@ -294,6 +359,7 @@ func (r *InFlightRegistry) Close() {
 	if r.tickerRunning && r.stopTicker != nil {
 		close(r.stopTicker)
 		r.stopTicker = nil
+		r.wakeTicker = nil
 		r.tickerRunning = false
 	}
 	for _, e := range r.sessions {

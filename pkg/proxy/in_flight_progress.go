@@ -227,6 +227,7 @@ func (r *InFlightRegistry) CompleteSession(reqID string, totalTokens int64, cont
 	entry.completedAt = time.Now()
 	entry.exitAlpha = 1.0
 	r.startTickerIfNeededLocked()
+	r.notifyTickerWakeLocked()
 	go r.triggerBroadcast()
 }
 
