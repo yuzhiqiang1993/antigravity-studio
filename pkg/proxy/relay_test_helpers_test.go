@@ -216,7 +216,7 @@ func TestCrossAccountRelayProjectResolutionAndAbortOnMissingProject(t *testing.T
 		}
 	})
 
-	t.Run("unresolved project/OK falls back when healthy account exists or aborts at 502 alone", func(t *testing.T) {
+	t.Run("unresolved project/invalid JSON falls back when healthy account exists or aborts at 502 alone", func(t *testing.T) {
 		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 		if err := s.configStore.Update(func(cfg *model.AppConfig) error {
 			cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"primary"}
@@ -227,7 +227,7 @@ func TestCrossAccountRelayProjectResolutionAndAbortOnMissingProject(t *testing.T
 		var calls int
 		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 			calls++
-			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`<html>portal</html>`)), Request: r}, nil
 		})}
 		raw := `{"model":"claude-sonnet-4","project":"proj-host-primary","request":{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}}`
 		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(raw))
@@ -239,7 +239,7 @@ func TestCrossAccountRelayProjectResolutionAndAbortOnMissingProject(t *testing.T
 			t.Fatalf("alone missing project expected 502 with 1 call, got status=%d calls=%d (%s)", rec.Code, calls, rec.Body.String())
 		}
 
-		// 若池内存在其他可用账号，绕开缺 project 的 backup 后正常完成请求。
+		// 若池内存在其他可用账号，绕开 project 解析失败的 backup 后正常完成请求。
 		calls = 0
 		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 			calls++
@@ -249,7 +249,7 @@ func TestCrossAccountRelayProjectResolutionAndAbortOnMissingProject(t *testing.T
 					if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
 						t.Error(err)
 					}
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`<html>portal</html>`)), Request: r}, nil
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"proj-primary"}`)), Request: r}, nil
 			}
