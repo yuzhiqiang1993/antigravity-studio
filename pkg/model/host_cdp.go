@@ -192,6 +192,8 @@ type ComposerHUDSubagentItem struct {
 	ID               string   `json:"id"`
 	Role             string   `json:"role,omitempty"`
 	TypeName         string   `json:"type_name,omitempty"`
+	RoleBucket       string   `json:"role_bucket,omitempty"`
+	PolicyMatch      string   `json:"policy_match,omitempty"`
 	ModelID          string   `json:"model_id,omitempty"`
 	DisplayModel     string   `json:"display_model,omitempty"`
 	Status           string   `json:"status"`

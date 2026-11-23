@@ -59,13 +59,15 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.configStore != nil && !alreadyRewritten && !isAuxTask {
 		if isSubagent {
-			if decision := s.resolveSubagentPolicyDecision(cfg, modelID, parentSessionID); decision.Applied && decision.BYOKRoute != nil {
-				rewrittenBody, rewrittenPath := rewriteSubagentRequest(bodyBytes, r.URL.Path, decision.TargetModelID, true, nil)
+			rewrittenBody, rewrittenPath, nextModelID, _, applied := s.applySubagentPolicyRewrite(
+				r, bodyBytes, r.URL.Path, cfg, modelID, &sess, true,
+			)
+			if applied {
 				bodyBytes = rewrittenBody
 				if rewrittenPath != r.URL.Path {
 					r.URL.Path = rewrittenPath
 				}
-				modelID = decision.TargetModelID
+				modelID = nextModelID
 			}
 		} else if sessionID != "" && requestedModelID != "" {
 			s.mainSessionModels.Record(sessionID, requestedModelID)

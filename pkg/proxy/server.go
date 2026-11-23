@@ -41,6 +41,7 @@ type Server struct {
 	observeCtx                    context.Context
 	observeCancel                 context.CancelFunc
 	parentSessionResolver         func(sessionID string) string
+	subagentIdentityResolver      func(sessionID string) model.SubagentIdentity
 	quotaRefreshTrigger           func(accountID string, since time.Time)
 	onOfficialCatalogUpdated      func(rawBody string, accountID string)
 	onOfficialHostBuildUpdated    func(version string, buildCL string)
@@ -191,6 +192,38 @@ func (s *Server) SetParentSessionResolver(resolver func(string) string) {
 	defer s.mu.Unlock()
 	s.parentSessionResolver = resolver
 	SetDefaultParentSessionResolver(resolver)
+}
+
+// SetSubagentIdentityResolver 注入宿主层子代理身份解析器（同时解析根父会话、TypeName 与 Role）。
+func (s *Server) SetSubagentIdentityResolver(resolver func(string) model.SubagentIdentity) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subagentIdentityResolver = resolver
+}
+
+func (s *Server) resolveSubagentIdentity(sessionID string) model.SubagentIdentity {
+	s.mu.RLock()
+	idResolver := s.subagentIdentityResolver
+	s.mu.RUnlock()
+	if idResolver != nil {
+		if ident := idResolver(sessionID); ident.IsSubagent || ident.ParentSessionID != "" {
+			if ident.ParentSessionID == "" {
+				ident.ParentSessionID = resolveGlobalParentSession(sessionID)
+			}
+			if ident.RoleBucket == "" {
+				ident.RoleBucket = model.ClassifySubagentRoleBucket(ident.TypeName, ident.Role)
+			}
+			return ident
+		}
+	}
+	parentID := s.resolveParentSessionID(sessionID)
+	if parentID == "" {
+		return model.SubagentIdentity{}
+	}
+	return model.SubagentIdentity{
+		IsSubagent:      true,
+		ParentSessionID: parentID,
+	}
 }
 
 func (s *Server) resolveParentSessionID(sessionID string) string {

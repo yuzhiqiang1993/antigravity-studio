@@ -55,11 +55,15 @@ type ActiveSessionNodeState struct {
 	ToolCallName       string            `json:"tool_call_name,omitempty"`
 	ActionTarget       string            `json:"action_target,omitempty"`
 	ExitAlpha          float64           `json:"exit_alpha"`
-	IsRetiring         bool              `json:"is_retiring"`
-	IsSubagent         bool              `json:"is_subagent"`
-	ParentSessionID    string            `json:"parent_session_id,omitempty"`
-	SubagentTask       string            `json:"subagent_task,omitempty"`
-	RequestID          string            `json:"request_id"`
+	IsRetiring          bool              `json:"is_retiring"`
+	IsSubagent          bool              `json:"is_subagent"`
+	ParentSessionID     string            `json:"parent_session_id,omitempty"`
+	SubagentTask        string            `json:"subagent_task,omitempty"`
+	SubagentTypeName    string            `json:"subagent_type_name,omitempty"`
+	SubagentRole        string            `json:"subagent_role,omitempty"`
+	SubagentRoleBucket  string            `json:"subagent_role_bucket,omitempty"`
+	SubagentPolicyMatch string            `json:"subagent_policy_match,omitempty"`
+	RequestID           string            `json:"request_id"`
 }
 
 // ToSessionItem 将在途节点转换为系统统一会话条目，保持与 OverviewData.ActiveSessions 兼容

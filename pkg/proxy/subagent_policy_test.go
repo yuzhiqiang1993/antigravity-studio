@@ -452,3 +452,72 @@ func captureSubagentUpstream(t *testing.T, bodies *[]map[string]any, response st
 	t.Cleanup(upstream.Close)
 	return upstream
 }
+
+func TestSubagentRoleRulesPriorityAndFallback(t *testing.T) {
+	srv, cfgStore, _, _ := newSubagentPolicyTestEnv(t)
+	flashModel := "gemini-3.8-flash-high"
+	proModel := "gemini-2.5-pro"
+	disabledModel := "gemini-disabled-custom"
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.DisabledOfficialCatalogModelIDs = []string{disabledModel}
+		cfg.SubagentModelPolicy = model.SubagentModelPolicy{
+			Mode:    model.SubagentModelModeCustom,
+			ModelID: &flashModel,
+			RoleRules: []model.SubagentRoleRule{
+				{ID: "r1", Match: "role:research", Mode: model.SubagentModelModeInherit, Enabled: true},
+				{ID: "r2", Match: "type:DeepInvestigatorWorkerL0", Mode: model.SubagentModelModeCustom, ModelID: &proModel, Enabled: true},
+				{ID: "r3", Match: "role:browser", Mode: model.SubagentModelModeOfficialDefault, Enabled: true},
+				{ID: "r4", Match: "type:BrokenCustom", Mode: model.SubagentModelModeCustom, ModelID: &disabledModel, Enabled: true},
+			},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv.mainSessionModels.Record("main-conv-1", "gemini-4-argon-medium")
+	srv.SetSubagentIdentityResolver(func(sessionID string) model.SubagentIdentity {
+		switch sessionID {
+		case "child-exact":
+			return model.SubagentIdentity{IsSubagent: true, ParentSessionID: "main-conv-1", TypeName: "DeepInvestigatorWorkerL0", Role: "Deep Research"}
+		case "child-bucket":
+			return model.SubagentIdentity{IsSubagent: true, ParentSessionID: "main-conv-1", TypeName: "research", Role: "Repo Explorer"}
+		case "child-browser":
+			return model.SubagentIdentity{IsSubagent: true, ParentSessionID: "main-conv-1", TypeName: "browser", Role: "Browser"}
+		case "child-broken":
+			return model.SubagentIdentity{IsSubagent: true, ParentSessionID: "main-conv-1", TypeName: "BrokenCustom", Role: "Worker"}
+		default:
+			return model.SubagentIdentity{}
+		}
+	})
+
+	cfg := cfgStore.Get()
+
+	// 1. 精确 type 规则优先于 role:research 桶规则
+	reqExact := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil)
+	sessExact := srv.resolveRequestSessionContext(reqExact, nil, "/v1internal:generateContent", "child-exact", "gemini-3.8-flash-high")
+	decExact := srv.resolveSubagentPolicyDecision(cfg, "gemini-3.8-flash-high", &sessExact)
+	if !decExact.Applied || decExact.TargetModelID != "gemini-2.5-pro" || decExact.PolicyMatch != "type:DeepInvestigatorWorkerL0" {
+		t.Fatalf("exact rule decision = %+v", decExact)
+	}
+
+	// 2. 命中 role:research -> 覆盖全局 custom，执行 inherit 跟随主会话模型
+	sessBucket := srv.resolveRequestSessionContext(httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil), nil, "/v1internal:generateContent", "child-bucket", "gemini-3.8-flash-high")
+	decBucket := srv.resolveSubagentPolicyDecision(cfg, "gemini-3.8-flash-high", &sessBucket)
+	if !decBucket.Applied || decBucket.TargetModelID != "gemini-4-argon-medium" || decBucket.PolicyMatch != "role:research" {
+		t.Fatalf("role bucket inherit decision = %+v", decBucket)
+	}
+
+	// 3. 命中 role:browser -> 显式 official_default 阻止继续下落至全局 custom
+	sessBrowser := srv.resolveRequestSessionContext(httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil), nil, "/v1internal:generateContent", "child-browser", "gemini-2.5-pro")
+	decBrowser := srv.resolveSubagentPolicyDecision(cfg, "gemini-2.5-pro", &sessBrowser)
+	if decBrowser.Applied || decBrowser.PolicyMatch != "role:browser" {
+		t.Fatalf("browser official_default must stop fallback: %+v", decBrowser)
+	}
+
+	// 4. 失效 custom 规则安全回退到全局 custom 兜底策略
+	sessBroken := srv.resolveRequestSessionContext(httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil), nil, "/v1internal:generateContent", "child-broken", "gemini-2.5-pro")
+	decBroken := srv.resolveSubagentPolicyDecision(cfg, "gemini-2.5-pro", &sessBroken)
+	if !decBroken.Applied || decBroken.TargetModelID != "gemini-3.8-flash-high" || decBroken.PolicyMatch != "global:custom" {
+		t.Fatalf("broken rule should fallback to global custom: %+v", decBroken)
+	}
+}

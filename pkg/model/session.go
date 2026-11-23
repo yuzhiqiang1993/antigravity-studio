@@ -50,13 +50,15 @@ type SessionItem struct {
 	SizeBytes                 int64  `json:"size_bytes"`
 	IsAbnormal                bool   `json:"is_abnormal"`
 	// IsEmpty 无对话内容（无转录日志）的空壳会话：IDE 建了会话却从未发过消息。
-	IsEmpty        bool     `json:"is_empty"`
-	IsPinned       bool     `json:"is_pinned"`
-	IsSubagent     bool     `json:"is_subagent"`
-	WorkspacePaths []string `json:"workspace_paths"`
-	BrainPath      string   `json:"brain_path"`
-	HostDetail     *string  `json:"host_detail,omitempty"`
-	IsRelay        bool     `json:"is_relay"`
+	IsEmpty             bool     `json:"is_empty"`
+	IsPinned            bool     `json:"is_pinned"`
+	IsSubagent          bool     `json:"is_subagent"`
+	SubagentCount       int      `json:"subagent_count,omitempty"`
+	ActiveSubagentCount int      `json:"active_subagent_count,omitempty"`
+	WorkspacePaths      []string `json:"workspace_paths"`
+	BrainPath           string   `json:"brain_path"`
+	HostDetail          *string  `json:"host_detail,omitempty"`
+	IsRelay             bool     `json:"is_relay"`
 }
 
 // SessionCatalogResult 携带会话列表和本次来源检测的完整性状态。

@@ -89,69 +89,179 @@ type subagentPolicyDecision struct {
 	TargetModelID string
 	BYOKRoute     *BYOKRoute
 	OfficialModel *model.OfficialCatalogModel
+	PolicyMatch   string
 	Applied       bool
 }
 
+type subagentPolicyCandidate struct {
+	Mode        model.SubagentModelMode
+	ModelID     *string
+	MatchSource string
+}
+
+func collectSubagentPolicyCandidates(cfg model.AppConfig, sess *requestSessionContext) []subagentPolicyCandidate {
+	policy := cfg.SubagentModelPolicy
+	typeName := ""
+	roleBucket := ""
+	if sess != nil {
+		typeName = strings.TrimSpace(sess.SubagentTypeName)
+		roleBucket = strings.TrimSpace(sess.SubagentRoleBucket)
+		if roleBucket == "" {
+			roleBucket = model.ClassifySubagentRoleBucket(typeName, sess.SubagentRole)
+		}
+	}
+	var out []subagentPolicyCandidate
+	if typeName != "" {
+		for _, rule := range policy.RoleRules {
+			if !rule.Enabled {
+				continue
+			}
+			if norm := model.NormalizeSubagentRuleMatch(rule.Match); strings.HasPrefix(norm, "type:") && strings.EqualFold(norm[5:], typeName) {
+				out = append(out, subagentPolicyCandidate{Mode: rule.Mode, ModelID: rule.ModelID, MatchSource: norm})
+				break
+			}
+		}
+	}
+	if roleBucket != "" {
+		for _, rule := range policy.RoleRules {
+			if !rule.Enabled {
+				continue
+			}
+			if norm := model.NormalizeSubagentRuleMatch(rule.Match); norm == "role:"+strings.ToLower(roleBucket) {
+				out = append(out, subagentPolicyCandidate{Mode: rule.Mode, ModelID: rule.ModelID, MatchSource: norm})
+				break
+			}
+		}
+	}
+	globalMode := policy.Mode
+	if globalMode == "" {
+		globalMode = model.SubagentModelModeOfficialDefault
+	}
+	out = append(out, subagentPolicyCandidate{
+		Mode:        globalMode,
+		ModelID:     policy.ModelID,
+		MatchSource: "global:" + globalMode,
+	})
+	return out
+}
+
 // resolveSubagentPolicyDecision 为真实子代理生成请求解析生效的目标模型。
-// 返回 Applied=false 表示保持原请求模型不变（official_default、已一致或目标失效自动回退）。
+// 按「精确 type 规则 -> 角色分类桶规则 -> 全局兜底策略」顺序评估，失效模型自动安全降级。
 func (s *Server) resolveSubagentPolicyDecision(
 	cfg model.AppConfig,
 	currentModelID string,
-	parentSessionID string,
+	sess *requestSessionContext,
 ) subagentPolicyDecision {
-	policy := cfg.SubagentModelPolicy
+	parentSessionID := ""
+	if sess != nil {
+		parentSessionID = sess.ParentSessionID
+	}
+	candidates := collectSubagentPolicyCandidates(cfg, sess)
+	for _, cand := range candidates {
+		dec, stop := s.evaluateSubagentPolicyCandidate(cfg, currentModelID, parentSessionID, cand)
+		if stop {
+			return dec
+		}
+	}
+	return subagentPolicyDecision{}
+}
+
+func (s *Server) evaluateSubagentPolicyCandidate(
+	cfg model.AppConfig,
+	currentModelID string,
+	parentSessionID string,
+	cand subagentPolicyCandidate,
+) (subagentPolicyDecision, bool) {
 	var desired string
-	switch policy.Mode {
+	switch cand.Mode {
 	case model.SubagentModelModeOfficialDefault, "":
-		return subagentPolicyDecision{}
+		return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 	case model.SubagentModelModeInherit:
 		desired = s.mainSessionModels.Lookup(parentSessionID)
 		if desired == "" {
-			return subagentPolicyDecision{}
+			return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, false
 		}
 	case model.SubagentModelModeCustom:
-		if policy.ModelID == nil {
-			return subagentPolicyDecision{}
+		if cand.ModelID == nil {
+			return subagentPolicyDecision{}, false
 		}
-		desired = strings.TrimSpace(*policy.ModelID)
+		desired = strings.TrimSpace(*cand.ModelID)
 		if desired == "" {
-			return subagentPolicyDecision{}
+			return subagentPolicyDecision{}, false
 		}
 	default:
-		return subagentPolicyDecision{}
+		return subagentPolicyDecision{}, false
 	}
 
 	resolvedID, byokRoute, officialModel, ok := s.validateSubagentTargetModel(cfg, desired)
 	if !ok || resolvedID == "" {
-		return subagentPolicyDecision{}
+		return subagentPolicyDecision{}, false
 	}
 
 	normCurrent := model.NormalizeModelID(currentModelID)
 	if byokRoute != nil {
 		if normCurrent != "" {
 			if strings.EqualFold(resolvedID, normCurrent) {
-				return subagentPolicyDecision{}
+				return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 			}
 			if curRoute, curOK := ResolveBYOKRouteWithIntent(cfg, normCurrent, false, s.officialRuntimeModelIDs()); curOK &&
 				curRoute != nil && curRoute.VariantID != "" && curRoute.VariantID == byokRoute.VariantID {
-				return subagentPolicyDecision{}
+				return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 			}
 		}
 		return subagentPolicyDecision{
 			TargetModelID: resolvedID,
 			BYOKRoute:     byokRoute,
+			PolicyMatch:   cand.MatchSource,
 			Applied:       true,
-		}
+		}, true
 	}
 
 	if strings.EqualFold(resolvedID, normCurrent) {
-		return subagentPolicyDecision{}
+		return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 	}
 	return subagentPolicyDecision{
 		TargetModelID: resolvedID,
 		OfficialModel: officialModel,
+		PolicyMatch:   cand.MatchSource,
 		Applied:       true,
+	}, true
+}
+
+// applySubagentPolicyRewrite 统一在官方与 BYOK 入口执行子代理策略判定、无损模型改写及命中规则留痕。
+func (s *Server) applySubagentPolicyRewrite(
+	r *http.Request,
+	bodyBytes []byte,
+	urlPath string,
+	cfg model.AppConfig,
+	currentModelID string,
+	sess *requestSessionContext,
+	byokOnly bool,
+) ([]byte, string, string, *http.Request, bool) {
+	if sess == nil || !sess.IsSubagent {
+		return bodyBytes, urlPath, currentModelID, r, false
 	}
+	decision := s.resolveSubagentPolicyDecision(cfg, currentModelID, sess)
+	if decision.PolicyMatch != "" && sess.Purpose.SubagentPolicyMatch == "" {
+		sess.Purpose.SubagentPolicyMatch = decision.PolicyMatch
+	}
+	if !decision.Applied {
+		return bodyBytes, urlPath, currentModelID, r, false
+	}
+	if byokOnly && decision.BYOKRoute == nil {
+		return bodyBytes, urlPath, currentModelID, r, false
+	}
+	rewrittenBody, rewrittenPath := rewriteSubagentRequest(
+		bodyBytes, urlPath, decision.TargetModelID, decision.BYOKRoute != nil, decision.OfficialModel,
+	)
+	if decision.PolicyMatch != "" {
+		sess.Purpose.SubagentPolicyMatch = decision.PolicyMatch
+	}
+	nextReq := r
+	if !byokOnly {
+		nextReq = withOriginalRequestedModel(r, currentModelID)
+	}
+	return rewrittenBody, rewrittenPath, decision.TargetModelID, nextReq, true
 }
 
 // validateSubagentTargetModel 校验子代理目标模型是否可用（已启用且存在）。

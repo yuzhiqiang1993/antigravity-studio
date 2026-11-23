@@ -43,6 +43,18 @@ func ApplyPurposeToMetadata(meta map[string]any, info RequestPurposeInfo) {
 	if info.SubagentTask != "" {
 		meta["subagent_task"] = info.SubagentTask
 	}
+	if info.SubagentTypeName != "" {
+		meta["subagent_type_name"] = info.SubagentTypeName
+	}
+	if info.SubagentRole != "" {
+		meta["subagent_role"] = info.SubagentRole
+	}
+	if info.SubagentRoleBucket != "" {
+		meta["subagent_role_bucket"] = info.SubagentRoleBucket
+	}
+	if info.SubagentPolicyMatch != "" {
+		meta["subagent_policy_match"] = info.SubagentPolicyMatch
+	}
 }
 
 // ExtractResponsePurpose 解析模型输出的文本/JSON结果并沉淀到 extra_metadata_json。

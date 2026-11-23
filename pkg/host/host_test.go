@@ -631,6 +631,16 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		if got := resolver.ResolveParentSessionID(grandchildID); got != "subagent-parent" {
 			t.Fatalf("nested subagent root parent = %q, want subagent-parent", got)
 		}
+
+		typedChild := "subagent-typed-research"
+		typedFile := filepath.Join(home, ".gemini", "antigravity", "brain", "subagent-parent", ".system_generated", "subagents", typedChild+".json")
+		if err := os.WriteFile(typedFile, []byte(`{"conversationId":"subagent-typed-research","spawnStepIndex":12,"subagentDescriptor":{"typeName":"DeepInvestigatorWorkerL0","role":"Go Proxy and Host Auditor"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ident := resolver.ResolveSubagentIdentity(typedChild)
+		if !ident.IsSubagent || ident.ParentSessionID != "subagent-parent" || ident.TypeName != "DeepInvestigatorWorkerL0" || ident.Role != "Go Proxy and Host Auditor" || ident.RoleBucket != model.SubagentRoleAuditor || ident.SpawnStepIndex != 12 {
+			t.Fatalf("ResolveSubagentIdentity mismatch: %+v", ident)
+		}
 	})
 
 	t.Run("port owner parser skips studio server socket and classifies vscode hub", func(t *testing.T) {

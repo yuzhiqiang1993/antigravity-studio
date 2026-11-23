@@ -33,6 +33,10 @@ type activeEntry struct {
 	isSubagent           bool
 	parentSessionID      string
 	subagentTask         string
+	subagentTypeName     string
+	subagentRole         string
+	subagentRoleBucket   string
+	subagentPolicyMatch  string
 	startTime            time.Time
 	tokens               int64
 	contextTokens        int64
@@ -327,9 +331,15 @@ func (r *InFlightRegistry) RegisterSessionWithParams(params RegisterSessionParam
 		elapsedSeconds:     0,
 		flowPhase:          model.PhaseDispatching,
 		exitAlpha:          1.0,
-		isRetiring:         false,
-		isSubagent:         isSubagent,
-		startTime:          time.Now(),
+		isRetiring:          false,
+		isSubagent:          isSubagent,
+		parentSessionID:     strings.TrimSpace(purpose.ParentSessionID),
+		subagentTask:        strings.TrimSpace(purpose.SubagentTask),
+		subagentTypeName:    strings.TrimSpace(purpose.SubagentTypeName),
+		subagentRole:        strings.TrimSpace(purpose.SubagentRole),
+		subagentRoleBucket:  strings.TrimSpace(purpose.SubagentRoleBucket),
+		subagentPolicyMatch: strings.TrimSpace(purpose.SubagentPolicyMatch),
+		startTime:           time.Now(),
 	}
 
 	if isStudioAux {
