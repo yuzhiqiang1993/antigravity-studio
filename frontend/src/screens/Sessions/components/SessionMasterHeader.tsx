@@ -7,6 +7,7 @@ import { type SessionFilter, type SessionSourceType, type SessionUiState } from 
 import { SessionSourceFacets } from './SessionSourceFacets';
 import {
   SessionWorkspaceFilter,
+  SessionCleanupFilterButton,
   SessionSortFilter,
   SessionViewControls,
 } from './SessionHeaderFilters';
@@ -23,12 +24,13 @@ interface SessionMasterHeaderProps {
   onToggleBatchMode?: () => void;
   onToggleAllGroups: () => void;
   onOpenCleanupRuleDialog?: () => void;
+  onResetCleanupRule?: () => void;
   isRefreshing: boolean;
 }
 
 /**
  * 会话管理主列表顶栏控制台：
- * 1. 上行：全局检索控制台（搜索框 + 工程下拉 + 排序下拉 + 平铺/分组切换 + 批量管理 + 刷新与自动刷新）
+ * 1. 上行：全局检索控制台（搜索框 + 工程下拉 + 快速筛选 + 排序下拉 + 平铺/分组切换 + 批量管理 + 刷新与自动刷新）
  * 2. 下行：极细隔线 + 来源分面滑动胶囊 +（目录分组模式下右侧稳态呈现「全部折叠/展开」按钮，消除上行横跳）
  */
 export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
@@ -41,6 +43,8 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   onAutoRefreshIntervalChange,
   onToggleBatchMode,
   onToggleAllGroups,
+  onOpenCleanupRuleDialog,
+  onResetCleanupRule,
   isRefreshing,
 }) => {
   const { t } = useTranslation();
@@ -89,6 +93,13 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
             workspaceSessionCounts={workspaceSessionCounts}
             {...menuControl('workspace')}
             onFilterChange={onFilterChange}
+          />
+
+          {/* 快速清理筛选入口（直达未活动/低轮次/空壳/损坏筛选） */}
+          <SessionCleanupFilterButton
+            state={state}
+            onOpenCleanupRuleDialog={onOpenCleanupRuleDialog}
+            onResetCleanupRule={onResetCleanupRule}
           />
         </div>
 

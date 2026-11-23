@@ -21,14 +21,14 @@ function SessionCalls({ session, isZh }: SessionCallsProps) {
     let tooltip: string;
     if (steps > 0 && calls > 0 && calls !== steps) {
       tooltip = isZh
-        ? `你发起了 ${steps} 轮对话，后台共调用模型 ${calls} 次（统计自本地会话库与网关记录）`
-        : `${steps} user turns and ${calls} model calls total (from session DB & gateway logs)`;
+        ? `对话 ${steps} 轮 · 模型调用 ${calls} 次`
+        : `${steps} user turns · ${calls} model calls`;
     } else if (steps > 0) {
-      tooltip = isZh ? `你发起了 ${steps} 轮对话（按用户输入轮次统计）` : `${steps} user turns`;
+      tooltip = isZh ? `对话 ${steps} 轮` : `${steps} user turns`;
     } else if (calls > 0) {
-      tooltip = isZh ? `后台共调用模型 ${calls} 次` : `${calls} model calls total`;
+      tooltip = isZh ? `模型调用 ${calls} 次` : `${calls} model calls`;
     } else {
-      tooltip = isZh ? '暂无已记录的用户对话轮次' : 'No recorded user turns yet';
+      tooltip = isZh ? '暂无对话轮次记录' : 'No recorded turns';
     }
 
     let node: React.ReactNode;
@@ -63,7 +63,7 @@ function SessionCalls({ session, isZh }: SessionCallsProps) {
   }, [session.stepCount, session.modelCallCount, isZh]);
 
   return (
-    <StudioTooltip text={callsTooltip} className="inline-flex shrink-0">
+    <StudioTooltip text={callsTooltip} delay={380} className="inline-flex shrink-0">
       <div className="w-auto @[720px]:w-[108px] @[720px]:text-right pr-2.5 border-r border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] truncate cursor-default">
         {callsDisplay}
       </div>
@@ -162,6 +162,7 @@ function SessionContextUsage({ session, isZh }: SessionContextUsageProps) {
             contextLimit={contextProfile}
             breakdown={session.contextBreakdown}
             size="xs"
+            tooltipDelay={380}
             className="flex-row-reverse !px-0.5 !py-0.5 rounded-md hover:bg-[var(--md-sys-color-surface-variant)]/80"
           >
             <span className={`text-[11.5px] font-mono tabular-nums leading-none ${contextToneClass}`}>
@@ -189,6 +190,15 @@ export function SessionCardTelemetry({ session, isZh }: SessionCardTelemetryProp
   const sizeText = useMemo(() => formatBytes(session.sizeBytes), [session.sizeBytes]);
   const hasSize = (session.sizeBytes || 0) > 0;
   const isLargeFile = (session.sizeBytes || 0) >= 50 * 1024 * 1024;
+  const sizeTooltip = hasSize
+    ? isLargeFile
+      ? isZh
+        ? `本地存储：${sizeText}（超过 50 MB，可按需清理）`
+        : `Local storage: ${sizeText} (over 50 MB)`
+      : isZh
+        ? `本地存储：${sizeText}`
+        : `Local storage: ${sizeText}`
+    : '';
 
   return (
     <div className="flex items-center shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
@@ -199,21 +209,23 @@ export function SessionCardTelemetry({ session, isZh }: SessionCardTelemetryProp
       <SessionContextUsage session={session} isZh={isZh} />
 
       {/* 3. 文件体积 */}
-      <div className="w-auto @[720px]:w-[78px] pl-2.5 text-right shrink-0">
-        {hasSize ? (
-          <span
-            className={
-              isLargeFile
-                ? 'font-semibold text-[var(--studio-text-warning)]'
-                : 'text-[var(--studio-text-muted)]'
-            }
-          >
-            {sizeText}
-          </span>
-        ) : (
-          <span className="text-[var(--studio-text-muted)] opacity-60">—</span>
-        )}
-      </div>
+      <StudioTooltip text={sizeTooltip} enabled={hasSize} delay={380} className="inline-flex shrink-0">
+        <div className="w-auto @[720px]:w-[78px] pl-2.5 text-right shrink-0 cursor-default">
+          {hasSize ? (
+            <span
+              className={
+                isLargeFile
+                  ? 'font-semibold text-[var(--studio-text-warning)]'
+                  : 'text-[var(--studio-text-muted)]'
+              }
+            >
+              {sizeText}
+            </span>
+          ) : (
+            <span className="text-[var(--studio-text-muted)] opacity-60">—</span>
+          )}
+        </div>
+      </StudioTooltip>
     </div>
   );
 }

@@ -87,8 +87,10 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
             </span>
           </div>
           <span className="truncate text-xs text-[var(--studio-text-muted,#64748B)]">
-            {t('sessionsRenameOriginalLabel' as never, { original: cleanDisplayTitle(session.title, session.id) }) ||
-              `原标题: ${cleanDisplayTitle(session.title, session.id)}`}
+            {t('sessionsRenameOriginalLabel' as never, {
+              original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
+            }) ||
+              `原标题: ${cleanDisplayTitle(session.title, session.id, true, session.workspacePath)}`}
           </span>
         </div>
 

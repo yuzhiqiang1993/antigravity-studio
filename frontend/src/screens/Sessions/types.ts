@@ -17,7 +17,7 @@ export type SessionSourceType =
   | 'ZED';
 
 /** 会话排序方式。 */
-export type SessionSortOrder = 'RECENT' | 'INTERACTIONS' | 'TITLE';
+export type SessionSortOrder = 'RECENT' | 'INTERACTIONS' | 'CONTEXT' | 'SIZE' | 'TITLE';
 
 /** 会话摘要条目。 */
 export interface SessionSummary {

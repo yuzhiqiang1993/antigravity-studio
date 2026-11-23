@@ -22,15 +22,21 @@ export { normalizeWorkspaceKey, sanitizeWorkspacePath, workspaceFileName };
 
 const MS_PER_DAY = 86_400_000;
 
+const ROLE_PREFIX_ZH_RE =
+  /^你是(?:一位|一名)?[^，,。.！!；;\n]{1,28}(?:工程师|专家|架构师|顾问|助手|设计师|研究员|开发者|审查员)[，,。.；;\s]+/;
+const ROLE_PREFIX_EN_RE = /^(?:You are|Act as) (?:a|an|the) [^\n.,;]{2,42}[.,;\s]+/i;
+const DEEP_ABS_PATH_RE = /\/(?:Users|home)\/[^/\s,，。；;)]+\/(?:[^/\s,，。；;)]+\/)+([^/\s,，。；;)]+\/[^/\s,，。；;)]+)/g;
+
 /**
  * 清洗会话原始标题。
- * 自动剥离 XML 标签（如 <USER_REQUEST>）、Slash 指令（如 /boost）、Markdown 格式符号、冗余问候，
- * 并支持字符超长截断与空值安全兜底。
+ * 自动剥离 XML 标签（如 <USER_REQUEST>）、Slash 指令（如 /boost）、角色套话前缀与本机长路径前缀，
+ * 将视觉宽度截断交给 CSS truncate，仅对超长文本做安全兜底。
  */
 export function cleanDisplayTitle(
   rawTitle: string,
   sessionId: string,
-  isZh = true
+  isZh = true,
+  workspacePath?: string
 ): string {
   if (!rawTitle) {
     return isZh ? `研发任务 ${sessionId.slice(0, 8)}` : `Dev Task ${sessionId.slice(0, 8)}`;
@@ -48,18 +54,39 @@ export function cleanDisplayTitle(
   // 2. 去除前导 Slash 指令，如 /boost, /teamwork-preview 等
   text = text.replace(/^\/(?:boost|teamwork-preview|goal|learn|grill-me|browser|schedule|[a-zA-Z0-9_-]+)\s*/i, '');
 
-  // 3. 去除前导 Task: 任务: Markdown 符号
-  text = text.replace(/^[#*\-`\s]+/, '');
-  text = text.replace(/^\*{0,2}(?:Task|任务)\*{0,2}[:：]\s*/i, '');
-  text = text.replace(/^[【\[].*?[】\]][:：]?\s*/, '');
-
-  // 4. 取首行有效文本
-  const firstLine = text.split('\n')[0].trim();
-  if (firstLine) {
-    text = firstLine;
+  // 3. 提取前两行非空文本；若首行仅为角色设定或引导短句，拼入次行保留区分度
+  const lines = text
+    .split('\n')
+    .map((line) => line.replace(/^[#*\-`\s]+/, '').trim())
+    .filter(Boolean);
+  if (lines.length >= 2 && (ROLE_PREFIX_ZH_RE.test(lines[0] + '，') || ROLE_PREFIX_EN_RE.test(lines[0] + '.') || /[：:]$/.test(lines[0]))) {
+    text = `${lines[0].replace(/[，,。.：:\s]+$/, '')} · ${lines[1]}`;
+  } else if (lines.length > 0) {
+    text = lines[0];
   }
 
-  const maxLength = isZh ? 45 : 60;
+  // 4. 去除前导 Task:/任务:、[标签] 及千篇一律的角色设定套话
+  text = text.replace(/^\*{0,2}(?:Task|任务)\*{0,2}[:：]\s*/i, '');
+  text = text.replace(/^[【\[].*?[】\]][:：]?\s*/, '');
+  const strippedZh = text.replace(ROLE_PREFIX_ZH_RE, '').replace(/^正在/, '');
+  if (strippedZh !== text && strippedZh.trim().length >= 6) {
+    text = strippedZh.trim();
+  } else {
+    const strippedEn = text.replace(ROLE_PREFIX_EN_RE, '');
+    if (strippedEn !== text && strippedEn.trim().length >= 8) {
+      text = strippedEn.trim();
+    }
+  }
+
+  // 5. 折叠与当前工程一致的绝对路径前缀及深层本机目录前缀，露出有辨识度的子路径与任务描述
+  const cleanWs = workspacePath ? sanitizeWorkspacePath(workspacePath) : '';
+  if (cleanWs.length >= 6 && cleanWs.includes('/')) {
+    const wsName = workspaceFileName(cleanWs) || cleanWs;
+    text = text.split(cleanWs).join(wsName);
+  }
+  text = text.replace(DEEP_ABS_PATH_RE, '…/$1');
+
+  const maxLength = 180;
   if (text.length > maxLength) {
     text = text.slice(0, maxLength) + '...';
   }
@@ -143,29 +170,18 @@ export function matchesCleanupRule(
 }
 
 /**
- * 根据来源、工作区、搜索关键字与清理规则过滤并排序会话列表。
- *
- * - 来源分栏过滤（null 代表全部）；
- * - 指定工作区过滤（匹配主路径或任一关联路径）；
- * - 关键字搜索（标题 / 工作区路径 / 工作区名 / 会话 ID，大小写不敏感）；
- * - 自定义清理规则过滤（三条件为「或」关系）；
- * - 排序：置顶优先，其后按 RECENT / INTERACTIONS / TITLE。
+ * 按工作区、搜索关键字与清理规则过滤会话（不含宿主来源分面过滤，供来源分面实时统计联动计数复用）。
  */
-export function applyFilterAndSort(
+export function filterSessionsWithoutSource(
   sessions: SessionSummary[],
-  activeSource: SessionSourceType | null,
-  filter: SessionFilter
+  filter: SessionFilter,
+  now: number = Date.now()
 ): SessionSummary[] {
-  const query = filter.query.trim();
-  const now = Date.now();
+  const query = filter.query.trim().toLowerCase();
   const rule = filter.cleanupRule;
   const cleanFilterWs = filter.selectedWorkspace ? sanitizeWorkspacePath(filter.selectedWorkspace) : null;
 
-  const filtered = sessions.filter((session) => {
-    // 1. 来源分栏过滤
-    if (activeSource !== null && !getSessionSources(session).includes(activeSource)) return false;
-
-    // 2. 指定工作区过滤
+  return sessions.filter((session) => {
     if (cleanFilterWs !== null) {
       const matchesPrimary = sanitizeWorkspacePath(session.workspacePath) === cleanFilterWs;
       const matchesAny = session.workspacePaths.some(
@@ -174,25 +190,43 @@ export function applyFilterAndSort(
       if (!matchesPrimary && !matchesAny) return false;
     }
 
-    // 3. 关键字搜索
     if (query !== '') {
-      const q = query.toLowerCase();
       const matchQuery =
-        session.title.toLowerCase().includes(q) ||
-        session.workspacePath.toLowerCase().includes(q) ||
-        session.workspaceName.toLowerCase().includes(q) ||
-        session.id.toLowerCase().includes(q);
+        session.title.toLowerCase().includes(query) ||
+        session.workspacePath.toLowerCase().includes(query) ||
+        session.workspaceName.toLowerCase().includes(query) ||
+        session.id.toLowerCase().includes(query);
       if (!matchQuery) return false;
     }
 
-    // 4. 自定义清理规则过滤
     if (!matchesCleanupRule(session, rule, now)) return false;
 
     return true;
   });
+}
+
+/**
+ * 根据来源、工作区、搜索关键字与清理规则过滤并排序会话列表。
+ *
+ * - 来源分栏过滤（null 代表全部）；
+ * - 指定工作区过滤（匹配主路径或任一关联路径）；
+ * - 关键字搜索（标题 / 工作区路径 / 工作区名 / 会话 ID，大小写不敏感）；
+ * - 自定义清理规则过滤（条件为「或」关系）；
+ * - 排序：置顶优先，其后按 RECENT / INTERACTIONS / CONTEXT / SIZE / TITLE。
+ */
+export function applyFilterAndSort(
+  sessions: SessionSummary[],
+  activeSource: SessionSourceType | null,
+  filter: SessionFilter
+): SessionSummary[] {
+  const baseFiltered = filterSessionsWithoutSource(sessions, filter);
+  const filtered =
+    activeSource === null
+      ? baseFiltered
+      : baseFiltered.filter((session) => getSessionSources(session).includes(activeSource));
 
   // 排序：置顶优先
-  return filtered.sort((a, b) => {
+  return [...filtered].sort((a, b) => {
     if (a.isPinned !== b.isPinned) {
       return a.isPinned ? -1 : 1;
     }
@@ -200,7 +234,11 @@ export function applyFilterAndSort(
       case 'RECENT':
         return b.updatedAtEpochMillis - a.updatedAtEpochMillis;
       case 'INTERACTIONS':
-        return b.stepCount - a.stepCount;
+        return (b.stepCount - a.stepCount) || ((b.modelCallCount ?? 0) - (a.modelCallCount ?? 0)) || (b.updatedAtEpochMillis - a.updatedAtEpochMillis);
+      case 'CONTEXT':
+        return ((b.contextTokens ?? 0) - (a.contextTokens ?? 0)) || ((b.totalTokens ?? 0) - (a.totalTokens ?? 0)) || (b.updatedAtEpochMillis - a.updatedAtEpochMillis);
+      case 'SIZE':
+        return ((b.sizeBytes ?? 0) - (a.sizeBytes ?? 0)) || (b.updatedAtEpochMillis - a.updatedAtEpochMillis);
       case 'TITLE':
         return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
       default:
