@@ -44,6 +44,7 @@ function bindStoreEvents() {
     if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions as any);
   });
   const cancelActivityLog = StudioEvents.onActivityLogAppended((log) => {
+    if (isDocumentHidden()) return;
     useOverviewStore.getState().applyActivityLog(log);
   });
 
