@@ -82,6 +82,11 @@ type composerHUDCoordinator struct {
 	optimizeInFlight int
 	optimizeLastAt   map[string]time.Time
 	optimizeCooldown time.Duration
+
+	directQuotaMu       sync.Mutex
+	directConvTurnCount map[string]int
+	directQuotaLastAt   map[string]time.Time
+	directQuotaHook     func(accountID string, since time.Time)
 }
 
 func (h *composerHUDCoordinator) loadL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64) (hudSessionAggregates, []model.ActivityLog, int, bool) {
@@ -214,4 +219,60 @@ func (h *composerHUDCoordinator) wakeAutoInject() {
 	case h.autoWakeCh <- struct{}{}:
 	default:
 	}
+}
+
+const (
+	hudDirectQuotaRefreshCooldown = 60 * time.Second
+	hudDirectMissingSnapCooldown  = 90 * time.Second
+	hudMaxDirectQuotaTrackConvs   = 64
+)
+
+func (h *composerHUDCoordinator) shouldTriggerDirectQuotaRefresh(
+	convID string,
+	accountID string,
+	completedTurns int,
+	isStreaming bool,
+	missingSnapshot bool,
+	now time.Time,
+) (bool, time.Time) {
+	if accountID == "" {
+		return false, time.Time{}
+	}
+	h.directQuotaMu.Lock()
+	defer h.directQuotaMu.Unlock()
+
+	newTurnCompleted := false
+	if convID != "" && completedTurns > 0 && !isStreaming {
+		if h.directConvTurnCount == nil {
+			h.directConvTurnCount = make(map[string]int, 16)
+		}
+		prev, seen := h.directConvTurnCount[convID]
+		if !seen {
+			if len(h.directConvTurnCount) >= hudMaxDirectQuotaTrackConvs {
+				clear(h.directConvTurnCount)
+			}
+			h.directConvTurnCount[convID] = completedTurns
+		} else if completedTurns > prev {
+			h.directConvTurnCount[convID] = completedTurns
+			newTurnCompleted = true
+		} else if completedTurns < prev {
+			h.directConvTurnCount[convID] = completedTurns
+		}
+	}
+
+	if !missingSnapshot && !newTurnCompleted {
+		return false, time.Time{}
+	}
+	if h.directQuotaLastAt == nil {
+		h.directQuotaLastAt = make(map[string]time.Time, 8)
+	}
+	cooldown := hudDirectQuotaRefreshCooldown
+	if missingSnapshot && !newTurnCompleted {
+		cooldown = hudDirectMissingSnapCooldown
+	}
+	if lastAt, ok := h.directQuotaLastAt[accountID]; ok && now.Sub(lastAt) < cooldown {
+		return false, time.Time{}
+	}
+	h.directQuotaLastAt[accountID] = now
+	return true, now.Add(-hudDirectQuotaRefreshCooldown)
 }

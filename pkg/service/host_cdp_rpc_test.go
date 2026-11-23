@@ -2908,4 +2908,211 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		mAfterDirect.Routing.DisplayModel != "gemini-4-carbon-high" {
 		t.Fatalf("expected 255M session to switch from stale L1 to latest direct session_db turn, got source=%q routing=%+v", mAfterDirect.SourceKind, mAfterDirect.Routing)
 	}
+
+	// 4. 未接入 Studio 服务但宿主已登录账号时：展示宿主当前登录邮箱与对应模型池额度，
+	// 切换模型时实时联动配额池，并在直连新轮次完成时按节流触发异步配额刷新与落盘唤醒。
+	hostOwner := model.AccountInfo{
+		ID:      "acc-host-owner",
+		Profile: model.AccountProfile{Email: "demo067@lab.test", Name: "Host Owner", Tier: model.TierPro},
+		Tokens:  model.OAuthTokens{AccessToken: "at-owner", RefreshToken: "rt-owner", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+		Status:  model.AccountStatusActive,
+	}
+	if err := svc.accountStore.SaveAccount(hostOwner); err != nil {
+		t.Fatalf("SaveAccount hostOwner: %v", err)
+	}
+	geminiFam := "gemini"
+	argonFam := "argon"
+	if err := svc.accountStore.SaveQuotaSnapshot(hostOwner.ID, model.AccountQuotaSnapshot{
+		AccountID: hostOwner.ID,
+		Groups: []model.QuotaGroup{
+			{
+				ID:     "gemini",
+				Family: geminiFam,
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-5h", Family: &geminiFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.824},
+				},
+			},
+			{
+				ID:          "argon",
+				DisplayName: "Argon",
+				Family:      argonFam,
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-4-argon-5h", DisplayName: "Gemini 4 Argon", Family: &argonFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.355},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveQuotaSnapshot hostOwner: %v", err)
+	}
+	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "demo067@lab.test")
+
+	var refreshTriggered []string
+	svc.hud.directQuotaMu.Lock()
+	svc.hud.directQuotaHook = func(accountID string, _ time.Time) {
+		refreshTriggered = append(refreshTriggered, accountID)
+	}
+	svc.hud.directQuotaMu.Unlock()
+
+	const pureDirectConv = "88888888-8888-4888-8888-888888888888"
+	pureDBPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", pureDirectConv+".db")
+	createTestSessionDB(t, pureDBPath, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-carbon-high", 357000, 0, 355000, 0, 995),
+	}, 5)
+
+	// 首次加载纯直连会话：展示当前登录账号与 Carbon(Gemini 池) 5h 82.40%，不触发额外上游刷新
+	rawDirectCarbon, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Gemini 4 Carbon High"}`)
+	if err != nil {
+		t.Fatalf("get_metrics pureDirectConv carbon: %v", err)
+	}
+	var mDirectCarbon model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawDirectCarbon), &mDirectCarbon); err != nil {
+		t.Fatalf("unmarshal mDirectCarbon: %v", err)
+	}
+	if mDirectCarbon.Routing == nil ||
+		mDirectCarbon.Routing.Strategy != "" ||
+		mDirectCarbon.Routing.StrategyLabel != "" ||
+		mDirectCarbon.Routing.IsRelayed ||
+		mDirectCarbon.Routing.AccountEmail != "demo067@lab.test" ||
+		mDirectCarbon.Routing.QuotaBadge != "5h 82.40%" ||
+		mDirectCarbon.Routing.DisplayModel != "gemini-4-carbon-high" {
+		t.Fatalf("expected direct host account + 5h 82.40%% + carbon model without strategy tag, got %+v", mDirectCarbon.Routing)
+	}
+	if len(refreshTriggered) != 0 {
+		t.Fatalf("opening existing session must not trigger upstream quota refresh, got %v", refreshTriggered)
+	}
+
+	// 直连状态下切换左下角模型为 Orchestrator Gemini 4 Argon High：额度实时联动至 Argon 独立池 5h 35.50%
+	rawDirectArgon, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Orchestrator Gemini 4 Argon High"}`)
+	if err != nil {
+		t.Fatalf("get_metrics pureDirectConv argon: %v", err)
+	}
+	var mDirectArgon model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawDirectArgon), &mDirectArgon); err != nil {
+		t.Fatalf("unmarshal mDirectArgon: %v", err)
+	}
+	if mDirectArgon.Routing == nil ||
+		mDirectArgon.Routing.AccountEmail != "demo067@lab.test" ||
+		mDirectArgon.Routing.QuotaBadge != "5h 35.50%" ||
+		mDirectArgon.Routing.DisplayModel != "gemini-4-argon-high" {
+		t.Fatalf("expected Argon pool quota 5h 35.50%% on model switch, got %+v", mDirectArgon.Routing)
+	}
+	if len(refreshTriggered) != 0 {
+		t.Fatalf("switching model selector must not trigger upstream quota refresh, got %v", refreshTriggered)
+	}
+
+	// 直连新增一轮完成生成（1 轮 -> 2 轮）：触发 1 次按需配额刷新，且 60s 冷却内不重复触发
+	time.Sleep(15 * time.Millisecond)
+	_ = os.Remove(pureDBPath)
+	createTestSessionDB(t, pureDBPath, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-argon-high", 357000, 0, 355000, 0, 995),
+		encodeTestGenMetadataBlob("gemini-4-argon-high", 362000, 0, 358000, 0, 1200),
+	}, 6)
+	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Orchestrator Gemini 4 Argon High"}`); err != nil {
+		t.Fatalf("get_metrics after new direct turn: %v", err)
+	}
+	if len(refreshTriggered) != 1 || refreshTriggered[0] != hostOwner.ID {
+		t.Fatalf("expected exactly 1 on-demand quota refresh for %s after new direct turn, got %v", hostOwner.ID, refreshTriggered)
+	}
+	// 冷却期内再次拉取不重复触发
+	_, _ = svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K"}`)
+	if len(refreshTriggered) != 1 {
+		t.Fatalf("expected cooldown to suppress duplicate direct quota refresh, got %v", refreshTriggered)
+	}
+
+	// 配额刷新提交后自动向 HUD 广播刷新信标
+	drainHUDPushChan(svc.hud.pushCh)
+	svc.quotaService.EmitQuotaUpdated(model.QuotaUpdateEvent{
+		AccountID: hostOwner.ID,
+		Email:     hostOwner.Profile.Email,
+	})
+	if !waitForHUDPush(svc.hud.pushCh, "", 300*time.Millisecond) {
+		t.Fatal("expected EmitQuotaUpdated to enqueue HUD refresh beacon")
+	}
+
+	// 5. Antigravity App 2.34+ 从未经过网关（无 ObservedHostEmail、无 state.vscdb），
+	// 仅在系统凭据库（Keychain / Credential Manager）持有登录凭据时，同样能识别当前账号与额度
+	svc2, paths2 := newTestStudioServiceForCDP(t)
+	proxySrv2 := proxy.NewServer(svc2.configStore, svc2.accountStore, svc2.activityStore, svc2.accountPool, svc2.pricing.catalog, nil)
+	t.Cleanup(func() { _ = proxySrv2.Stop() })
+	appSvc := NewStudioServiceWithDependencies(
+		svc2.configStore,
+		svc2.accountStore,
+		svc2.activityStore,
+		svc2.accountPool,
+		proxySrv2,
+		StudioServiceDependencies{
+			Paths:          paths2,
+			EventBus:       svc2.eventBus,
+			PricingCatalog: svc2.pricing.catalog,
+		},
+	)
+	isolateTestHostProcesses(appSvc.hostManager)
+	t.Cleanup(func() { CloseStudioService(appSvc) })
+
+	if err := appSvc.accountStore.SaveAccount(hostOwner); err != nil {
+		t.Fatalf("appSvc SaveAccount: %v", err)
+	}
+	if err := appSvc.accountStore.SaveQuotaSnapshot(hostOwner.ID, model.AccountQuotaSnapshot{
+		AccountID: hostOwner.ID,
+		Groups: []model.QuotaGroup{{
+			ID:     "gemini",
+			Family: geminiFam,
+			Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-5h", Family: &geminiFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.7615},
+			},
+		}},
+	}); err != nil {
+		t.Fatalf("appSvc SaveQuotaSnapshot: %v", err)
+	}
+
+	origCredStore := host.DefaultSystemCredentialStore
+	host.DefaultSystemCredentialStore = fakeSystemCredStoreForTest{
+		payload: []byte(host.BuildCredentialPayload(hostOwner, true)),
+	}
+	host.InvalidateSystemCredentialEmailCache()
+	t.Cleanup(func() {
+		host.DefaultSystemCredentialStore = origCredStore
+		host.InvalidateSystemCredentialEmailCache()
+	})
+
+	appDBPath := filepath.Join(paths2.SharedRuntimeDir(), "conversations", pureDirectConv+".db")
+	createTestSessionDB(t, appDBPath, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-carbon-high", 120000, 0, 110000, 0, 600),
+	}, 2)
+
+	rawAppKeychain, err := appSvc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Gemini 4 Carbon High"}`)
+	if err != nil {
+		t.Fatalf("get_metrics keychain app: %v", err)
+	}
+	var mAppKeychain model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawAppKeychain), &mAppKeychain); err != nil {
+		t.Fatalf("unmarshal mAppKeychain: %v", err)
+	}
+	if mAppKeychain.Routing == nil ||
+		mAppKeychain.Routing.AccountEmail != "demo067@lab.test" ||
+		mAppKeychain.Routing.QuotaBadge != "5h 76.15%" ||
+		mAppKeychain.Routing.DisplayModel != "gemini-4-carbon-high" {
+		t.Fatalf("expected Antigravity App keychain credential fallback to show demo067@lab.test + 5h 76.15%%, got %+v", mAppKeychain.Routing)
+	}
+}
+
+type fakeSystemCredStoreForTest struct {
+	payload []byte
+}
+
+func (f fakeSystemCredStoreForTest) Capture(context.Context) (*host.SystemCredentialSnapshot, error) {
+	cp := make([]byte, len(f.payload))
+	copy(cp, f.payload)
+	return &host.SystemCredentialSnapshot{Backend: "fake", Existed: len(cp) > 0, OriginalBytes: cp}, nil
+}
+
+func (f fakeSystemCredStoreForTest) Inject(context.Context, model.AccountInfo) error { return nil }
+
+func (f fakeSystemCredStoreForTest) Restore(context.Context, *host.SystemCredentialSnapshot) error {
+	return nil
 }

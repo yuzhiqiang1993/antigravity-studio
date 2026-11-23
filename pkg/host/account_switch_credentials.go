@@ -62,8 +62,10 @@ func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo
 	snapshot.SystemWriteAttempted = true
 	if err := snapshot.credentialStore.Inject(ctx, account); err != nil {
 		err = errors.Join(err, snapshot.Rollback())
+		InvalidateSystemCredentialEmailCache()
 		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), false
 	}
+	InvalidateSystemCredentialEmailCache()
 	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), true
 }
 
