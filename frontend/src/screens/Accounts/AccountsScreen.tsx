@@ -172,7 +172,7 @@ function renderAccountsToolbar(
   { handleRefreshAllQuotas, exportAccountCount, handleCleanInvalidAccounts }: ReturnType<typeof useAccountCommands>
 ) {
   return (
-    <div className="shrink-0 px-8 pt-5 pb-2 space-y-3 z-20">
+    <div className="shrink-0 px-8 pt-5 pb-1.5 space-y-3 z-20">
       <AccountsToolbarHeading title={s.navAccounts || '账号'}>
         <TierFilterChips options={tierFilterOptions} value={tierFilter} onChange={setTierFilter} />
       </AccountsToolbarHeading>
@@ -271,7 +271,7 @@ function renderAccountList(
   { stableHandlers }: ReturnType<typeof useCardHandlers>
 ) {
   return (
-    <div className="flex-1 overflow-y-auto px-8 pb-8 pt-2 min-h-0">
+    <div className="flex-1 overflow-y-auto px-8 pb-8 pt-3.5 min-h-0">
       <div ref={transitionRef} className="w-full min-h-full">
         {unimportedHostEmail && (
           <div

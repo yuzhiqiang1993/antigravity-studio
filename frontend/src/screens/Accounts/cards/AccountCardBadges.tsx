@@ -7,6 +7,7 @@ import {
   Ban,
   LogIn,
   ShieldAlert,
+  Check,
 } from 'lucide-react';
 import type { Animation, Interaction } from 'react-useanimations';
 import { StudioTooltip } from '../../../components/StudioTooltip';
@@ -355,13 +356,13 @@ export const FeatureCapabilityBadges: React.FC<{
 
         const bg = isDisabled
           ? 'transparent'
-          : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 72 : 88}%, transparent)`;
+          : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 56 : 72}%, transparent)`;
         const text = isDisabled
           ? 'var(--studio-text-muted, #4B5B70)'
           : 'var(--md-sys-color-on-surface, #0F172A)';
         const border = isDisabled
-          ? `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 60 : 80}%, transparent)`
-          : 'transparent';
+          ? `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 55 : 75}%, transparent)`
+          : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 24 : 32}%, transparent)`;
         const dotBg = isDisabled
           ? 'var(--studio-badge-error-dot, #B91C1C)'
           : isNotice
@@ -372,7 +373,7 @@ export const FeatureCapabilityBadges: React.FC<{
           <StudioTooltip key={feat.key} text={tooltip} position="below" className="max-w-full">
             <span
               data-feature-status={feat.status}
-              className={`inline-flex h-[21px] max-w-full items-center gap-1.5 rounded-[5px] border px-[7px] text-[11px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-95 ${
+              className={`inline-flex h-[21px] max-w-full items-center gap-1.5 rounded-md border px-1.5 text-[11px] font-medium leading-none whitespace-nowrap select-none cursor-default ${
                 isDisabled ? 'border-dashed' : ''
               }`}
               style={{ backgroundColor: bg, color: text, borderColor: border }}
@@ -473,4 +474,72 @@ export const CardActionButton: React.FC<{
   );
 
   return <StudioTooltip text={tooltip}>{buttonElement}</StudioTooltip>;
+};
+
+/** 账号邮箱复制微按钮（全视图与精简视图共用：悬停显露复制提示，点击即刻反馈） */
+export const AccountEmailCopyButton: React.FC<{
+  displayEmail: string;
+  customNote?: string | null;
+  tooltip: string;
+  onCopy?: () => void;
+  compact?: boolean;
+}> = ({ displayEmail, customNote, tooltip, onCopy, compact = false }) => {
+  const [copied, setCopied] = useState(false);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const handleClick = () => {
+    onCopy?.();
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1200);
+  };
+
+  const trimmedNote = customNote?.trim() ?? '';
+  const iconSize = compact ? 10.5 : 11.5;
+
+  return (
+    <StudioTooltip text={tooltip} position="below">
+      <button
+        type="button"
+        onClick={handleClick}
+        className="group/email flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 -ml-1 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
+      >
+        <span
+          className={`truncate font-semibold ${compact ? 'text-[13px]' : 'text-[14px]'}`}
+          style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+        >
+          {displayEmail}
+        </span>
+        {trimmedNote !== '' && (
+          <span
+            className={`${compact ? 'hidden truncate text-[11px] sm:inline' : 'truncate text-[12px]'} font-medium`}
+            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+          >
+            ({trimmedNote})
+          </span>
+        )}
+        <span
+          aria-hidden="true"
+          className={`inline-flex shrink-0 items-center transition-opacity duration-150 ${
+            copied
+              ? 'opacity-100 text-[var(--studio-status-success,#065F46)]'
+              : 'opacity-0 text-[var(--studio-icon-muted,#4B5B70)] group-hover/email:opacity-85 group-focus-visible/email:opacity-85'
+          }`}
+        >
+          {copied ? (
+            <Check size={compact ? 11 : 12} />
+          ) : (
+            <svg width={iconSize} height={iconSize} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+              <path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
+            </svg>
+          )}
+        </span>
+      </button>
+    </StudioTooltip>
+  );
 };

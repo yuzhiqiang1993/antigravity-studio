@@ -111,19 +111,25 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         isCompact ? 'h-full min-h-[116px]' : 'h-full'
       } w-full flex-col ${
         isCompact ? 'rounded-xl' : 'rounded-2xl'
-      } border transition-all duration-200 select-none ${
-        menuOpen ? 'z-30' : 'z-0'
+      } border transition-[border-color,box-shadow,background-color] duration-200 ease-out select-none ${
+        menuOpen ? 'z-30' : 'z-0 hover:z-20 focus-within:z-20'
       } ${
         vm.isServingNow
-          ? 'hover:-translate-y-0.5'
-          : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] hover:border-[var(--md-sys-color-outline)] shadow-[0_1px_2px_rgba(15,23,42,0.06),0_4px_10px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+          ? 'hover:shadow-[0_6px_22px_-4px_color-mix(in_srgb,var(--marquee-primary)_26%,transparent)]'
+          : isHealthyUltra
+            ? isDark
+              ? 'shadow-[0_2px_14px_-3px_rgba(245,158,11,0.16)] hover:shadow-[0_8px_22px_-4px_rgba(245,158,11,0.28)]'
+              : 'shadow-[0_2px_12px_-2px_rgba(180,120,24,0.14),0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_22px_-4px_rgba(180,120,24,0.22),0_2px_6px_rgba(15,23,42,0.06)]'
+            : vm.isAnomaly
+              ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.1)]'
+              : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.05),0_4px_10px_-2px_rgba(15,23,42,0.07)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_8px_20px_-4px_rgba(15,23,42,0.13),0_2px_6px_rgba(15,23,42,0.06)]'
       }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',
         borderColor: vm.isServingNow
           ? `color-mix(in srgb, ${vm.primaryColor} 45%, transparent)`
           : vm.isSuspended
-            ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 38 : 26}%, var(--md-sys-color-outline-variant))`
+            ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 36 : 24}%, var(--md-sys-color-outline-variant))`
             : isHealthyUltra
               ? isDark
                 ? 'rgba(245, 158, 11, 0.44)'
@@ -131,11 +137,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               : undefined,
         boxShadow: vm.isServingNow
           ? `0 4px 16px color-mix(in srgb, ${vm.primaryColor} 18%, transparent)`
-          : isHealthyUltra
-            ? isDark
-              ? '0 2px 14px -3px rgba(245, 158, 11, 0.16)'
-              : '0 2px 12px -2px rgba(180, 120, 24, 0.14), 0 1px 2px rgba(15, 23, 42, 0.05)'
-            : undefined,
+          : undefined,
       }}
     >
       {renderCardTopSheen(vm.isServingNow, isHealthyUltra, isCompact, isDark, vm.primaryColor)}
