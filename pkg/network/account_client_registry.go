@@ -164,8 +164,9 @@ func (r *Registry) InvalidateGlobalPool() {
 
 func defaultHTTP2Config() *http.HTTP2Config {
 	return &http.HTTP2Config{
-		SendPingTimeout: ScopedGatewayPingInterval,
-		PingTimeout:     ScopedGatewayPingTimeout,
+		SendPingTimeout:  ScopedGatewayPingInterval,
+		PingTimeout:      ScopedGatewayPingTimeout,
+		WriteByteTimeout: ConnectTimeout,
 	}
 }
 

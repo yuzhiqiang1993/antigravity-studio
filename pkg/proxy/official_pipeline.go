@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -65,8 +64,10 @@ type officialPipeline struct {
 	lastErr                 error
 	lastStatusCode          int
 	tokenRefreshed          bool
+	softBreakerBypass       bool
 	failedAccountIDs        []string
 	refreshedAccounts       map[string]bool
+	breakerPenalizedAccounts map[string]bool
 	upstreamAttempts            int
 	failoverSwitches            int
 	accountUnavailableFailovers int
@@ -83,12 +84,13 @@ type officialPipeline struct {
 
 func newOfficialPipeline(s *Server, w http.ResponseWriter, r *http.Request) *officialPipeline {
 	return &officialPipeline{
-		server:            s,
-		w:                 w,
-		r:                 r,
-		start:             time.Now(),
-		terminalPhase:     model.PhaseFailed,
-		refreshedAccounts: make(map[string]bool),
+		server:                   s,
+		w:                        w,
+		r:                        r,
+		start:                    time.Now(),
+		terminalPhase:            model.PhaseFailed,
+		refreshedAccounts:        make(map[string]bool),
+		breakerPenalizedAccounts: make(map[string]bool),
 	}
 }
 
@@ -269,22 +271,7 @@ func (p *officialPipeline) selectInitialAccount() bool {
 			p.account = p.hostAccount
 			p.decisionReason = "Relay disabled; keep host account"
 		} else if s.accountPool != nil {
-			decision, err := s.accountPool.SelectAccountWithContext(p.r.Context(), p.dCtx)
-			p.routingDenied = errors.Is(err, pool.ErrRoutingDenied)
-			if err == nil && (decision == nil || decision.SelectedAccount == nil) && !p.routingDenied {
-				decision, err = s.waitAndReselectTransientRateLimited(p.r.Context(), p.dCtx)
-				p.routingDenied = errors.Is(err, pool.ErrRoutingDenied)
-			}
-			if err == nil && decision != nil {
-				p.reservation = decision.Reservation
-				p.account = decision.SelectedAccount
-				p.isRelayed = decision.IsRelayed
-				if p.relayEnabled {
-					p.routingStrategy = decision.Strategy
-				}
-				p.decisionReason = decision.Reason
-				p.requestStrategy = decision.Strategy
-			}
+			p.selectPoolInitialAccount()
 		}
 
 		p.attribution.RoutingStrategy = p.routingStrategy

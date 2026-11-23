@@ -15,7 +15,7 @@ import (
 
 const (
 	BaseBackoffMs            int64 = 5000            // 5s 基础退避
-	MaxBackoffMs             int64 = 300000          // 5m 最大退避
+	MaxBackoffMs             int64 = 30000           // 30s 最大退避（长周期限流/封禁由 CooldownTracker 独立管控）
 	FailuresToTrip           int   = 3               // 连续 3 次 429/5xx 触发熔断
 	ProbeTimeoutSecs         int64 = 30              // 半开探针超时时间 (秒)
 	FailureResetIdleWindow         = 3 * time.Minute // CLOSED 态超过该时间无新失败则归零连续失败计数
@@ -28,6 +28,7 @@ type breakerEntry struct {
 	state               model.CircuitBreakerState
 	consecutiveFailures int
 	tripCount           int
+	lastFailureCode     int
 	lastFailureTime     time.Time
 	nextRetryTime       time.Time
 	halfOpenProbeLeased bool
@@ -146,6 +147,50 @@ func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generat
 	entry.state = model.CircuitBreakerClosed
 	entry.consecutiveFailures = 0
 	entry.tripCount = 0
+	entry.lastFailureCode = 0
+	entry.lastFailureTime = time.Time{}
+	entry.halfOpenProbeLeased = false
+}
+
+// ConfirmHalfOpenStream 在半开探针收到 HTTP 200 及首个有效流分片时立即将断路器转正为 CLOSED，
+// 避免长流式请求持续独占探针阻塞并发请求，并防止流尾偶发断连将半开探针一击打回翻倍 OPEN。
+func (cb *AccountCircuitBreaker) ConfirmHalfOpenStream(accountID, family string, generation uint64) (uint64, bool) {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	if entry.state != model.CircuitBreakerHalfOpen || entry.generation != generation {
+		return entry.generation, false
+	}
+	entry.generation = cb.nextGeneration.Add(1)
+	entry.state = model.CircuitBreakerClosed
+	entry.consecutiveFailures = 0
+	entry.tripCount = 0
+	entry.lastFailureCode = 0
+	entry.lastFailureTime = time.Time{}
+	entry.halfOpenProbeLeased = false
+	return entry.generation, true
+}
+
+// RecordSoftBypassSuccess 允许在断路器 OPEN 后新发起的软熔断兜底请求在真实成功时主动治愈断路器，
+// 但不抢夺其他并发请求正在持有的半开探针租约，也不允许早于最近失败的迟滞请求冲刷状态。
+func (cb *AccountCircuitBreaker) RecordSoftBypassSuccess(accountID, family string, startedAt time.Time) {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	if !startedAt.IsZero() && !entry.lastFailureTime.IsZero() && startedAt.Before(entry.lastFailureTime) {
+		return
+	}
+	if entry.state == model.CircuitBreakerHalfOpen && entry.halfOpenProbeLeased &&
+		time.Since(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second {
+		return
+	}
+	entry.generation = cb.nextGeneration.Add(1)
+	entry.state = model.CircuitBreakerClosed
+	entry.consecutiveFailures = 0
+	entry.tripCount = 0
+	entry.lastFailureCode = 0
 	entry.lastFailureTime = time.Time{}
 	entry.halfOpenProbeLeased = false
 }
@@ -197,6 +242,7 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 		entry.tripCount = 0
 	}
 	entry.lastFailureTime = now
+	entry.lastFailureCode = statusCode
 	entry.consecutiveFailures++
 
 	if entry.state == model.CircuitBreakerHalfOpen || entry.consecutiveFailures >= FailuresToTrip {
@@ -260,6 +306,14 @@ func (cb *AccountCircuitBreaker) GetState(accountID, family string) (model.Circu
 		entry.halfOpenProbeLeased = false
 	}
 	return entry.state, entry.consecutiveFailures, entry.nextRetryTime
+}
+
+// LastFailureCode 返回该账号在指定调度分组最近一次记录断路器失败的状态码（502 代表上游网络传输中断）。
+func (cb *AccountCircuitBreaker) LastFailureCode(accountID, family string) int {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	return entry.lastFailureCode
 }
 
 // RemainingOpenWait 返回断路器从 OPEN 转入 HALF_OPEN 所需的剩余等待时间。

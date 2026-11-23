@@ -175,10 +175,13 @@ func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDeci
 // including concurrent retry/terminal cleanup, and never consults a newer snapshot.
 type RelayAttempt struct {
 	once                                  sync.Once
+	mu                                    sync.Mutex
 	pool                                  *AccountPool
 	accountID, modelID, group, quotaScope string
 	version                               int64
 	breakerGeneration                     uint64
+	skipBreakerFailure                    bool
+	softBypassStart                       time.Time
 	cooldown                              time.Duration
 	transientCooldown                     time.Duration
 	retryAfter                            time.Duration
@@ -242,12 +245,58 @@ func (a *RelayAttempt) SetRetryAfter(d time.Duration) {
 	}
 }
 
+// SetSkipBreakerFailure 标记同一网关请求对同一账号重复原地重试失败时不再累加断路器失败计数。
+func (a *RelayAttempt) SetSkipBreakerFailure(skip bool) {
+	if a != nil {
+		a.mu.Lock()
+		a.skipBreakerFailure = skip
+		a.mu.Unlock()
+	}
+}
+
+// SetSoftBypassStart 标记本次尝试来自软熔断兜底放行，真实成功时可主动将断路器治愈为 CLOSED。
+func (a *RelayAttempt) SetSoftBypassStart(startedAt time.Time) {
+	if a != nil {
+		a.mu.Lock()
+		a.softBypassStart = startedAt
+		a.mu.Unlock()
+	}
+}
+
+// ConfirmStreamProgress 在 HTTP 200 流式请求收到首个有效分片时提前将半开探针转正闭合，避免长流阻塞并发。
+func (a *RelayAttempt) ConfirmStreamProgress() {
+	if a == nil || a.pool == nil || a.accountID == "" {
+		return
+	}
+	a.mu.Lock()
+	gen := a.breakerGeneration
+	softStart := a.softBypassStart
+	a.mu.Unlock()
+
+	if gen != 0 {
+		if nextGen, ok := a.pool.circuitBreaker.ConfirmHalfOpenStream(a.accountID, a.group, gen); ok {
+			a.mu.Lock()
+			a.breakerGeneration = nextGen
+			a.mu.Unlock()
+			return
+		}
+	}
+	if !softStart.IsZero() {
+		a.pool.circuitBreaker.RecordSoftBypassSuccess(a.accountID, a.group, softStart)
+	}
+}
+
 // Cancel releases an unused reservation without fabricating an upstream result.
 func (a *RelayAttempt) Cancel() {
 	if a == nil {
 		return
 	}
-	a.once.Do(func() { a.pool.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration) })
+	a.once.Do(func() {
+		a.mu.Lock()
+		gen := a.breakerGeneration
+		a.mu.Unlock()
+		a.pool.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
+	})
 }
 
 func (a *RelayAttempt) Complete(result *model.RelayResult) {
@@ -256,8 +305,14 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 	}
 	a.once.Do(func() {
 		p := a.pool
+		a.mu.Lock()
+		gen := a.breakerGeneration
+		skipBreaker := a.skipBreakerFailure
+		softStart := a.softBypassStart
+		a.mu.Unlock()
+
 		if result.StatusCode == 499 || IsNonAccountFailureKind(result.FailureKind) {
-			p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 			return
 		}
 		transportFailure := result.FailureKind == "upstream_transport"
@@ -267,13 +322,18 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			if consecutive := p.telemetryTracker.RecordFailureSignal(a.accountID, "transport"); consecutive >= proxyRiskConsecutiveTransportThreshold {
 				log.Printf("[AccountPool] 账号 %s 连续发生 %d 次上游传输故障，建议检查专属出站代理节点连通性与 TLS 状态", a.accountID, consecutive)
 			}
-			p.circuitBreaker.RecordFailure(a.accountID, a.group, 502, a.breakerGeneration)
-			p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+			if !skipBreaker {
+				p.circuitBreaker.RecordFailure(a.accountID, a.group, 502, gen)
+			}
+			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 			p.ScheduleRuntimeStateSave()
 			return
 		}
 		if result.IsSuccess {
-			p.circuitBreaker.RecordSuccess(a.accountID, a.group, a.breakerGeneration)
+			p.circuitBreaker.RecordSuccess(a.accountID, a.group, gen)
+			if !softStart.IsZero() {
+				p.circuitBreaker.RecordSoftBypassSuccess(a.accountID, a.group, softStart)
+			}
 			return
 		}
 		if result.StatusCode == 401 || result.StatusCode == 403 || result.FailureKind == "account_unavailable" {
@@ -301,8 +361,10 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 		} else if result.StatusCode == 403 {
 			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 30*time.Minute)
 		}
-		p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, result.StatusCode, result.FailureKind, a.breakerGeneration)
-		p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+		if !skipBreaker {
+			p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, result.StatusCode, result.FailureKind, gen)
+		}
+		p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 		p.ScheduleRuntimeStateSave()
 	})
 }
