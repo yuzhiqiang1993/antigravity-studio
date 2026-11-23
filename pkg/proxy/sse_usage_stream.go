@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 var errIncompleteSSE = errors.New("上游 SSE 在协议终止事件前结束")
@@ -38,10 +40,11 @@ func StreamSSEThroughWithStart(
 
 // StreamSSEHooks 定义流式直通观测期间的可选实时回调。
 type StreamSSEHooks struct {
-	OnChunk    func(tokens int, isFirst bool)
-	OnContext  func(contextTokens int64)
-	OnActivity func(kind, toolName, target string)
-	OnModel    []func(string)
+	OnChunk      func(tokens int, isFirst bool)
+	OnContext    func(contextTokens int64)
+	OnActivity   func(kind, toolName, target string)
+	ExternalDone func() bool
+	OnModel      []func(string)
 }
 
 // StreamSSEThroughWithContext 增量直通传输并实时回调上下文 Token 水位（Input + CacheRead + CacheWrite）
@@ -139,6 +142,9 @@ func StreamSSEThroughWithHooks(
 		nil,
 	)
 
+	if hooks.ExternalDone != nil && hooks.ExternalDone() {
+		observer.ObserveDoneMarker()
+	}
 	return observer.finishPassthrough(start, streamErr)
 }
 
@@ -306,6 +312,10 @@ func (o *DefaultStreamObserver) usageComplete() bool {
 }
 
 func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *SSEMetrics {
+	return o.applyUsageWithSpeed(metrics, nil, complete)
+}
+
+func (o *DefaultStreamObserver) applyUsageWithSpeed(metrics *SSEMetrics, speed *model.StreamMetrics, complete bool) *SSEMetrics {
 	if metrics == nil {
 		metrics = &SSEMetrics{}
 	}
@@ -320,6 +330,31 @@ func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *
 	metrics.ToolCalls = o.toolCalls
 	metrics.ThoughtSignatures = o.thoughtSignatures
 	metrics.OutputText = o.outputText.String()
+	if speed != nil && (speed.FirstTokenMs > 0 || speed.PerformanceOutputTokens > 0) {
+		if speed.FirstTokenMs > 0 {
+			metrics.FirstTokenMs = speed.FirstTokenMs
+		}
+		if speed.FirstTextMs > 0 {
+			metrics.FirstTextMs = speed.FirstTextMs
+		}
+		if speed.LastTokenMs > 0 {
+			metrics.LastTokenMs = speed.LastTokenMs
+		}
+		metrics.GenerationDurationMs = speed.GenerationDurationMs
+		if speed.TokensPerSecond != nil {
+			metrics.TokensPerSecond = *speed.TokensPerSecond
+		} else {
+			metrics.TokensPerSecond = 0
+		}
+		metrics.TimePerOutputTokenMs = speed.TimePerOutputTokenMs
+		metrics.PerformanceOutputTokens = speed.PerformanceOutputTokens
+		metrics.FirstChunkPerformanceTokens = speed.FirstChunkPerformanceTokens
+		metrics.SpeedMetricsVersion = speed.SpeedMetricsVersion
+		metrics.SpeedUnmeasurableReason = speed.SpeedUnmeasurableReason
+		metrics.MaxChunkGapMs = speed.MaxChunkGapMs
+		metrics.StallCount = speed.StallCount
+		metrics.StallDurationMs = speed.StallDurationMs
+	}
 	return metrics
 }
 

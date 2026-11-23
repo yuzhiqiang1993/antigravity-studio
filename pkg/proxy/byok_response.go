@@ -79,14 +79,15 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 			upstreamResp.Body,
 			p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.in.start,
 			ConvertStreamHooks{
-				OnChunk:        p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
-				OnPayloadBytes: usageObserver.FeedPayloadBytes,
-				OnDoneMarker:   usageObserver.ObserveDoneMarker,
-				OnModel:        []func(string){p.onResponseModel},
+				OnChunk:         p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
+				OnPayloadBytes:  usageObserver.FeedPayloadBytes,
+				OnDoneMarker:    usageObserver.ObserveDoneMarker,
+				OnTruncatedTail: usageObserver.MarkTruncatedTail,
+				OnModel:         []func(string){p.onResponseModel},
 			},
 		)
-		usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), upstreamResp.StatusCode)
-		metrics = usageObserver.applyUsage(metrics, convertErr == nil)
+		streamMetrics := usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), upstreamResp.StatusCode)
+		metrics = usageObserver.applyUsageWithSpeed(metrics, streamMetrics, convertErr == nil)
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}
@@ -147,9 +148,11 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 
 	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
 	var streamSource io.Reader = responseBody
+	var cloudCodeSSEReader *cloudCodeSSEWrapReader
 	if needsCloudCodeWrap {
 		if isStreaming {
-			streamSource = newCloudCodeSSEWrapReader(responseBody)
+			cloudCodeSSEReader = newCloudCodeSSEWrapReader(responseBody)
+			streamSource = cloudCodeSSEReader
 		} else {
 			streamSource = newCloudCodeJSONWrapReader(responseBody)
 		}
@@ -163,10 +166,11 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 			}
 		}
 		metrics, streamErr := StreamSSEThroughWithHooks(p.in.w, streamSource, p.in.start, StreamSSEHooks{
-			OnChunk:    p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
-			OnContext:  onContext,
-			OnActivity: p.server.newStreamActivityCallback(p.in.reqID, true),
-			OnModel:    []func(string){p.onResponseModel},
+			OnChunk:      p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
+			OnContext:    onContext,
+			OnActivity:   p.server.newStreamActivityCallback(p.in.reqID, true),
+			ExternalDone: cloudCodeSSEReader.SawDoneMarker,
+			OnModel:      []func(string){p.onResponseModel},
 		})
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT

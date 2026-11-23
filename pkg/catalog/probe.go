@@ -23,6 +23,15 @@ type Source struct {
 	Generation uint64 `json:"generation"`
 }
 
+type modifiedCatalogCacheEntry struct {
+	valid          bool
+	source         Source
+	rawBody        string
+	configRevision int64
+	port           int
+	body           string
+}
+
 // Probe 保存真实官方目录；配置来源解析器后，读取和提交都必须匹配当前来源。
 type Probe struct {
 	mu             sync.RWMutex
@@ -43,6 +52,8 @@ type Probe struct {
 
 	// officialRuntimeIDs 已观测到的官方模型运行期槽位集合（如 MODEL_PLACEHOLDER_M403）
 	officialRuntimeIDs map[string]bool
+
+	modifiedCache modifiedCatalogCacheEntry
 
 	// httpClient 上游 HTTP 客户端
 	httpClient HTTPDoer
@@ -114,6 +125,16 @@ func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, po
 	if strings.TrimSpace(raw) == "" {
 		return "", fmt.Errorf("所选来源的官方目录尚未同步或已变更")
 	}
+	canCache := cfg != nil && cfg.ConfigRevision > 0
+	if canCache {
+		p.mu.RLock()
+		c := p.modifiedCache
+		if c.valid && c.source == source && c.rawBody == raw && c.configRevision == cfg.ConfigRevision && c.port == port && p.validSourceLocked() {
+			p.mu.RUnlock()
+			return c.body, nil
+		}
+		p.mu.RUnlock()
+	}
 	body, err := BuildModifiedCatalog(raw, cfg, port, p.OfficialRuntimeModelIDs())
 	if err != nil {
 		return "", err
@@ -121,7 +142,31 @@ func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, po
 	if p.RawBodyForSource(source) == "" {
 		return "", fmt.Errorf("官方目录来源已变更，请重试")
 	}
+	if canCache {
+		p.mu.Lock()
+		if p.source == source && p.rawBody == raw && p.validSourceLocked() {
+			p.modifiedCache = modifiedCatalogCacheEntry{
+				valid:          true,
+				source:         source,
+				rawBody:        raw,
+				configRevision: cfg.ConfigRevision,
+				port:           port,
+				body:           body,
+			}
+		}
+		p.mu.Unlock()
+	}
 	return body, nil
+}
+
+// ModelsAndIdentityModels 单次加锁返回可见模型与完整身份模型切片副本，供上下文画像批量查询复用。
+func (p *Probe) ModelsAndIdentityModels() ([]model.OfficialCatalogModel, []model.OfficialCatalogModel) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if !p.validSourceLocked() {
+		return nil, nil
+	}
+	return slices.Clone(p.models), slices.Clone(p.identityModels)
 }
 
 // Models 返回最近一次解析后的官方模型列表（返回副本，避免调用方修改内部状态）。
@@ -175,6 +220,7 @@ func (p *Probe) Clear() {
 	p.identityModels = nil
 	p.snapshot = model.OfficialCatalogSnapshot{}
 	p.officialRuntimeIDs = nil
+	p.modifiedCache = modifiedCatalogCacheEntry{}
 }
 
 // OfficialRuntimeModelIDs 返回已观测到的官方模型运行期 ID 集合副本。
@@ -214,6 +260,28 @@ func (p *Probe) recordRuntimeIDsLocked(observed map[string]bool) {
 	for k := range observed {
 		p.officialRuntimeIDs[k] = true
 	}
+}
+
+func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
+	if worker == nil || len(worker.models) == 0 {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.sourceProvider != nil && (source.AccountID == "" || source != p.Source()) {
+		return fmt.Errorf("官方目录账号或宿主已变更，请重新同步")
+	}
+	if p.source != source {
+		p.officialRuntimeIDs = nil
+	}
+	p.source = source
+	p.rawBody = worker.rawBody
+	p.models = slices.Clone(worker.models)
+	p.identityModels = slices.Clone(worker.identityModels)
+	p.snapshot = worker.snapshot
+	p.recordRuntimeIDsLocked(worker.officialRuntimeIDs)
+	p.modifiedCache = modifiedCatalogCacheEntry{}
+	return nil
 }
 
 // SetRawCatalog 写入并解析一份原始官方目录报文。
@@ -258,10 +326,7 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	if strings.TrimSpace(body) == "" {
 		return false, nil
 	}
-	snapshot, err := ParseCatalogSnapshot(body)
-	if err != nil {
-		return false, err
-	}
+	snapshot, rawIdentityModels, observedRuntimeIDs := parseCatalogBundle(body, excludedModelIDs...)
 	if len(snapshot.Models) == 0 {
 		return false, nil
 	}
@@ -277,16 +342,15 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	if len(incoming) == 0 {
 		return false, nil
 	}
-	identityModels := filterExcludedModels(ParseCatalogIdentityModels(body), excluded)
+	identityModels := filterExcludedModels(rawIdentityModels, excluded)
 	sortModels(incoming)
 	sortModels(identityModels)
-
-	observedRuntimeIDs := CollectOfficialRuntimeModelIDsFromRaw(body, excludedModelIDs...)
 
 	snapshot.Models = incoming
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.modifiedCache = modifiedCatalogCacheEntry{}
 
 	if p.sourceProvider != nil && (source.AccountID == "" || source != p.Source()) {
 		return false, fmt.Errorf("官方目录账号或宿主已变更，请重新同步")

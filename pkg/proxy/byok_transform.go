@@ -10,19 +10,23 @@ import (
 	"sync"
 )
 
-// rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID。
+// rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID（保留消息与媒体字段零拷贝）。
 func rewriteModelField(body []byte, providerModelID string) []byte {
 	if providerModelID == "" {
 		return body
 	}
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
 		return body
 	}
 	if _, ok := root["model"]; !ok {
 		return body
 	}
-	root["model"] = providerModelID
+	encodedModel, err := json.Marshal(providerModelID)
+	if err != nil {
+		return body
+	}
+	root["model"] = encodedModel
 	rewritten, err := json.Marshal(root)
 	if err != nil {
 		return body
@@ -126,17 +130,22 @@ func prependResponseBody(resp *http.Response, prefix []byte) {
 }
 
 type cloudCodeSSEWrapReader struct {
-	source io.Reader
-	reader *bufio.Reader
-	buf    bytes.Buffer
-	eof    bool
+	source          io.Reader
+	reader          *bufio.Reader
+	buf             bytes.Buffer
+	eof             bool
+	sawDoneComplete bool
 }
 
-func newCloudCodeSSEWrapReader(r io.Reader) io.Reader {
+func newCloudCodeSSEWrapReader(r io.Reader) *cloudCodeSSEWrapReader {
 	return &cloudCodeSSEWrapReader{
 		source: r,
 		reader: bufio.NewReaderSize(r, 64*1024),
 	}
+}
+
+func (c *cloudCodeSSEWrapReader) SawDoneMarker() bool {
+	return c != nil && c.sawDoneComplete
 }
 
 func (c *cloudCodeSSEWrapReader) Close() error {
@@ -151,18 +160,36 @@ func (c *cloudCodeSSEWrapReader) Read(p []byte) (int, error) {
 		if c.eof {
 			return 0, io.EOF
 		}
-		payload, event, done, err := readSSEEvent(c.reader)
+		payload, event, done, completeBoundary, err := readSSEEventBounded(c.reader)
 		if err != nil {
 			if err == io.EOF {
 				c.eof = true
-				if done || strings.TrimSpace(payload) == "" {
-					return 0, io.EOF
-				}
-			} else {
-				return 0, err
+				return 0, io.EOF
 			}
+			return 0, err
+		}
+		if !completeBoundary {
+			c.eof = true
+			if done {
+				c.sawDoneComplete = true
+				return 0, io.EOF
+			}
+			trimmed := strings.TrimSpace(payload)
+			if trimmed == "" {
+				return 0, io.EOF
+			}
+			// 尾帧缺少空行事件边界即 EOF：不补写 \n\n，让下游观测器按无边界尾帧标记 UsageComplete=false。
+			if event != "" {
+				c.buf.WriteString("event: ")
+				c.buf.WriteString(event)
+				c.buf.WriteByte('\n')
+			}
+			c.buf.WriteString("data: ")
+			c.buf.Write(wrapCloudCodeJSONBody([]byte(trimmed)))
+			break
 		}
 		if done {
+			c.sawDoneComplete = true
 			continue
 		}
 		trimmed := strings.TrimSpace(payload)
@@ -261,8 +288,19 @@ func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, bo
 	if !ok {
 		return body
 	}
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
+	hasAny := false
+	paramSet.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok && bytes.Contains(body, []byte(key)) {
+			hasAny = true
+			return false
+		}
+		return true
+	})
+	if !hasAny {
+		return body
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
 		return body
 	}
 	changed := false

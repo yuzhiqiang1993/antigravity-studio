@@ -31,7 +31,9 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	catalogSource, scopedCatalog := s.officialCatalogSource()
 	var cfg model.AppConfig
 	if s.configStore != nil {
-		cfg = s.configStore.Get()
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			cfg = *snap
+		}
 	}
 	proxyPort := s.GetActualPort()
 	fullURL := officialUpstreamURL(r, cleanPath)
@@ -84,13 +86,15 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 			canRefreshAuthoritative = !relayDisabled && allowAuthoritativeClient &&
 				catalogSource.AccountID != "" && catalogAccountID == catalogSource.AccountID && incomingHost == catalogSource.Host
 		}
+		excludedIDs := catalog.ExcludedCustomModelIDs(&cfg)
+		identityModels := catalog.ParseCatalogIdentityModels(rawStr)
 		log.Printf("[ProxyCatalog] path=%s client=%q allowOverwrite=%t ua=%q respModels=%d account=%s",
 			cleanPath, clientSource, canRefreshAuthoritative, r.UserAgent(),
-			len(catalog.ParseCatalogIdentityModels(rawStr)), catalogAccountID)
+			len(identityModels), catalogAccountID)
 		if scopedCatalog {
-			s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID, catalogSource)
+			s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID, catalogSource)
 		} else {
-			s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID)
+			s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
 		}
 		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
 		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
@@ -113,12 +117,27 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 
+	s.writeOfficialCatalogFallback(w, &cfg, proxyPort, cleanPath, respStatus, respBody, scopedCatalog, catalogSource, catalogAccount, resolveCatalogClientSource)
+}
+
+func (s *Server) writeOfficialCatalogFallback(
+	w http.ResponseWriter,
+	cfg *model.AppConfig,
+	proxyPort int,
+	cleanPath string,
+	respStatus int,
+	respBody []byte,
+	scopedCatalog bool,
+	catalogSource catalog.Source,
+	catalogAccount *model.AccountInfo,
+	resolveClientSource func() string,
+) {
 	// 降级兜底：当上游非 2xx 时，若存在缓存的官方目录或已配置 BYOK 自定义模型，以 200 返回可用目录
 	s.mu.RLock()
 	probe := s.catalogProbe
 	s.mu.RUnlock()
 	cachedRaw := ""
-	if probe != nil && (!scopedCatalog || (catalogAccount != nil && catalogSource.AccountID != "" && catalogAccount.ID == catalogSource.AccountID && model.NormalizeOfficialCatalogHostType(resolveCatalogClientSource()) == catalogSource.Host)) {
+	if probe != nil && (!scopedCatalog || (catalogAccount != nil && catalogSource.AccountID != "" && catalogAccount.ID == catalogSource.AccountID && model.NormalizeOfficialCatalogHostType(resolveClientSource()) == catalogSource.Host)) {
 		if scopedCatalog {
 			cachedRaw = strings.TrimSpace(probe.RawBodyForSource(catalogSource))
 		} else {
@@ -126,14 +145,14 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		}
 	}
 	if cachedRaw != "" {
-		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, &cfg, proxyPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
+		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, cfg, proxyPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(modified))
 			return
 		}
 	}
-	if catalog.HasCustomModels(&cfg) {
-		if fallback, fbErr := catalog.BuildFallbackCatalog(&cfg, IsCloudCodeEnvelope(cleanPath)); fbErr == nil && fallback != "" {
+	if catalog.HasCustomModels(cfg) {
+		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, IsCloudCodeEnvelope(cleanPath)); fbErr == nil && fallback != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(fallback))
 			return
@@ -168,8 +187,10 @@ func (s *Server) ensureSelectedOfficialCatalog(ctx context.Context, probe *catal
 	if syncCatalog == nil {
 		return fmt.Errorf("官方目录同步未初始化")
 	}
-	if s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled {
-		return fmt.Errorf("账号调度已关闭，请重试")
+	if s.configStore != nil {
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil && !snap.AccountPoolRelayConfig.Enabled {
+			return fmt.Errorf("账号调度已关闭，请重试")
+		}
 	}
 	return syncCatalog(ctx)
 }
@@ -188,16 +209,26 @@ func (s *Server) handleSelectedOfficialCatalog(w http.ResponseWriter, r *http.Re
 	}
 	// 同步期间选择可能改变，只读取同步完成后的当前来源；绝不回退宿主或内部主号。
 	source, _ := s.officialCatalogSource()
-	var cfg model.AppConfig
+	var cfg *model.AppConfig
 	if s.configStore != nil {
-		cfg = s.configStore.Get()
+		cfg = s.configStore.ReadOnlySnapshot()
 	}
-	body, err := probe.ModifiedCatalogForSource(source, &cfg, s.GetActualPort())
+	if cfg == nil {
+		empty := model.AppConfig{}
+		cfg = &empty
+	}
+	body, err := probe.ModifiedCatalogForSource(source, cfg, s.GetActualPort())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	if current, _ := s.officialCatalogSource(); current != source || (s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled) {
+	relayEnabled := true
+	if s.configStore != nil {
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			relayEnabled = snap.AccountPoolRelayConfig.Enabled
+		}
+	}
+	if current, _ := s.officialCatalogSource(); current != source || !relayEnabled {
 		http.Error(w, "官方目录来源或调度状态已变更，请重试", http.StatusConflict)
 		return
 	}
@@ -216,7 +247,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	// 角色引用与分层档位引用，并按需覆写子代理模型档位。
 	var cfg model.AppConfig
 	if s.configStore != nil {
-		cfg = s.configStore.Get()
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			cfg = *snap
+		}
 	}
 
 	body, err := catalog.BuildLocalCatalogResponse(&cfg)
@@ -237,16 +270,16 @@ func (s *Server) findActiveAppAccount() *model.AccountInfo {
 	if s.accountStore == nil {
 		return nil
 	}
-	accounts := s.accountStore.GetAccounts()
+	accounts := s.accountStore.AccountsSnapshotReadOnly()
 	for i := range accounts {
 		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
-			cp := accounts[i]
+			cp := store.SnapshotAccount(accounts[i])
 			return &cp
 		}
 	}
 	for i := range accounts {
 		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
-			cp := accounts[i]
+			cp := store.SnapshotAccount(accounts[i])
 			return &cp
 		}
 	}
@@ -275,7 +308,14 @@ func (s *Server) learnAndSeedOfficialCatalog(rawBody string, excludedModelIDs []
 	if strings.TrimSpace(rawBody) == "" {
 		return
 	}
-	if identityModels := catalog.ParseCatalogIdentityModels(rawBody); len(identityModels) > 0 {
+	s.learnAndSeedOfficialCatalogWithParsed(rawBody, catalog.ParseCatalogIdentityModels(rawBody), excludedModelIDs, allowOverwrite, accountID, sources...)
+}
+
+func (s *Server) learnAndSeedOfficialCatalogWithParsed(rawBody string, identityModels []model.OfficialCatalogModel, excludedModelIDs []string, allowOverwrite bool, accountID string, sources ...catalog.Source) {
+	if strings.TrimSpace(rawBody) == "" {
+		return
+	}
+	if len(identityModels) > 0 {
 		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
 			reg.LearnFromCatalogModels(identityModels)
 		}

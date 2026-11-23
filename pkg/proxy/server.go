@@ -112,8 +112,7 @@ func (s *Server) ResolveBYOKModelContextProfile(byokRoute *BYOKRoute, modelCandi
 	s.mu.RLock()
 	var cfg *model.AppConfig
 	if s.configStore != nil {
-		c := s.configStore.Get()
-		cfg = &c
+		cfg = s.configStore.ReadOnlySnapshot()
 	}
 	probe := s.catalogProbe
 	s.mu.RUnlock()
@@ -453,6 +452,7 @@ func (s *Server) Start(desiredPort int) (int, error) {
 		Handler:      s.securityMiddleware(mux),
 		ReadTimeout:  120 * time.Second,
 		WriteTimeout: 600 * time.Second, // 适应长上下文思考模型的输出耗时
+		IdleTimeout:  120 * time.Second,
 	}
 
 	s.isRunning.Store(true)

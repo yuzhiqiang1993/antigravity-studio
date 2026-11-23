@@ -122,6 +122,49 @@ func (s *Server) acquireLargeBodySlot(ctx context.Context, contentLength int64) 
 	}
 }
 
+// readBoundedRequestBody 读取请求体并在未知 ContentLength 超越 32 MiB 时动态补拿大请求信号量。
+func (s *Server) readBoundedRequestBody(r *http.Request) ([]byte, func(), error) {
+	if s == nil {
+		b, err := readRequestBody(r)
+		return b, func() {}, err
+	}
+	if r.ContentLength > largeBodyThresholdBytes {
+		release, slotErr := s.acquireLargeBodySlot(r.Context(), r.ContentLength)
+		if slotErr != nil {
+			return nil, func() {}, slotErr
+		}
+		b, err := readRequestBody(r)
+		return b, release, err
+	}
+	if r.ContentLength >= 0 {
+		b, err := readRequestBody(r)
+		return b, func() {}, err
+	}
+
+	limited := http.MaxBytesReader(nil, r.Body, maxRequestBodyBytes)
+	defer limited.Close()
+	head, err := io.ReadAll(io.LimitReader(limited, largeBodyThresholdBytes+1))
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if int64(len(head)) <= largeBodyThresholdBytes {
+		return head, func() {}, nil
+	}
+	release, slotErr := s.acquireLargeBodySlot(r.Context(), largeBodyThresholdBytes+1)
+	if slotErr != nil {
+		return nil, func() {}, slotErr
+	}
+	tail, err := io.ReadAll(limited)
+	if err != nil {
+		release()
+		return nil, func() {}, err
+	}
+	full := make([]byte, len(head)+len(tail))
+	copy(full, head)
+	copy(full[len(head):], tail)
+	return full, release, nil
+}
+
 // readRequestBody 读取请求体并施加上限，避免超大报文打爆内存。
 func readRequestBody(r *http.Request) ([]byte, error) {
 	limited := http.MaxBytesReader(nil, r.Body, maxRequestBodyBytes)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // SetOfficialCatalogAccount 选择官方目录账号；空字符串使用所选宿主当前登录账号。
@@ -14,7 +15,7 @@ func (s *StudioService) SetOfficialCatalogAccount(accountID string) error {
 	if accountID != "" {
 		found := false
 		if s.accountStore != nil {
-			for _, a := range s.accountStore.GetAccounts() {
+			for _, a := range s.accountStore.AccountsSnapshotReadOnly() {
 				if a.ID == accountID {
 					found = true
 					break
@@ -61,21 +62,31 @@ func officialCatalogHostEmail(host string, emails map[string]string, hosts []mod
 }
 
 func (s *StudioService) resolveOfficialCatalogAccount(host string) (*model.AccountInfo, error) {
+	return s.resolveOfficialCatalogAccountWithHosts(host, nil)
+}
+
+func (s *StudioService) resolveOfficialCatalogAccountWithHosts(host string, hosts []model.HostDetailedStatus) (*model.AccountInfo, error) {
 	id := ""
 	if s.configStore != nil {
-		id = s.configStore.Get().OfficialCatalogAccountID
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			id = snap.OfficialCatalogAccountID
+		}
 	}
 	email := ""
 	if id == "" {
-		email = officialCatalogHostEmail(host, s.GetHostActiveEmails(), s.observedHostsSnapshot())
+		if hosts == nil {
+			hosts = s.observedHostsSnapshot()
+		}
+		email = officialCatalogHostEmail(host, s.GetHostActiveEmails(), hosts)
 		if email == "" {
 			return nil, fmt.Errorf("所选宿主当前未登录账号，请登录或选择已录入账号")
 		}
 	}
 	if s.accountStore != nil {
-		for _, a := range s.accountStore.GetAccounts() {
+		for _, a := range s.accountStore.AccountsSnapshotReadOnly() {
 			if (id != "" && a.ID == id) || (id == "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email)) {
-				return &a, nil
+				cp := store.SnapshotAccount(a)
+				return &cp, nil
 			}
 		}
 	}
@@ -89,7 +100,9 @@ func (s *StudioService) resolveOfficialCatalogAccount(host string) (*model.Accou
 func (s *StudioService) officialCatalogSource() catalog.Source {
 	pref := model.OfficialCatalogHostAuto
 	if s.configStore != nil {
-		pref = model.NormalizeOfficialCatalogHostPreference(s.configStore.Get().OfficialCatalogHost)
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
+		}
 	}
 	hosts := s.observedHostsSnapshot()
 	host := model.ResolveEffectiveOfficialCatalogHost(pref, hosts)
@@ -97,7 +110,7 @@ func (s *StudioService) officialCatalogSource() catalog.Source {
 		host = pref
 	}
 	source := catalog.Source{Host: host, Generation: s.catalogState.generation.Load()}
-	if a, err := s.resolveOfficialCatalogAccount(source.Host); err == nil {
+	if a, err := s.resolveOfficialCatalogAccountWithHosts(source.Host, hosts); err == nil {
 		source.AccountID = a.ID
 	}
 	return source

@@ -47,10 +47,25 @@ func ParseCatalogIdentityModels(body string) []model.OfficialCatalogModel {
 }
 
 func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalogSnapshot {
-	response, modelsObject, ok := extractCatalogResponse(body)
+	_, response, modelsObject, ok := extractCatalogRootAndResponse(body)
 	if !ok {
 		return model.OfficialCatalogSnapshot{}
 	}
+	return buildCatalogSnapshotFromObjects(response, modelsObject, includeHidden)
+}
+
+func parseCatalogBundle(body string, excludedModelIDs ...string) (model.OfficialCatalogSnapshot, []model.OfficialCatalogModel, map[string]bool) {
+	root, response, modelsObject, ok := extractCatalogRootAndResponse(body)
+	if !ok {
+		return model.OfficialCatalogSnapshot{}, nil, nil
+	}
+	visible := buildCatalogSnapshotFromObjects(response, modelsObject, false)
+	full := buildCatalogSnapshotFromObjects(response, modelsObject, true)
+	runtimeIDs := CollectOfficialRuntimeModelIDs(root, excludedModelIDs...)
+	return visible, full.Models, runtimeIDs
+}
+
+func buildCatalogSnapshotFromObjects(response, modelsObject map[string]any, includeHidden bool) model.OfficialCatalogSnapshot {
 
 	var hiddenIDs map[string]bool
 	if !includeHidden {
@@ -141,15 +156,15 @@ func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalog
 	}
 }
 
-func extractCatalogResponse(body string) (map[string]any, map[string]any, bool) {
+func extractCatalogRootAndResponse(body string) (map[string]any, map[string]any, map[string]any, bool) {
 	body = strings.TrimSpace(body)
 	if body == "" {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 
 	// 兼容 `{response:{...}}` 包装
@@ -160,9 +175,9 @@ func extractCatalogResponse(body string) (map[string]any, map[string]any, bool) 
 
 	modelsObject, ok := response["models"].(map[string]any)
 	if !ok || len(modelsObject) == 0 {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	return response, modelsObject, true
+	return root, response, modelsObject, true
 }
 
 func collectHiddenCatalogModelIDs(modelsObject map[string]any) map[string]bool {

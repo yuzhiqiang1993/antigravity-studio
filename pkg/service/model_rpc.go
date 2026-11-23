@@ -104,9 +104,9 @@ func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 	}
 	var cfgPtr *model.AppConfig
 	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		cfgPtr = &cfg
+		cfgPtr = s.configStore.ReadOnlySnapshot()
 	}
+	visibleModels, identityModels := s.catalogProbe.ModelsAndIdentityModels()
 	models := make([]model.OfficialCatalogModel, len(snap.Models))
 	copy(models, snap.Models)
 	for i := range models {
@@ -118,7 +118,7 @@ func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 			m.CanonicalModelID,
 			m.BaseModelID,
 		}
-		profile := proxy.ResolveModelContextProfile(candidates, cfgPtr, s.catalogProbe)
+		profile := proxy.ResolveModelContextProfileWithCatalogModels(candidates, cfgPtr, visibleModels, identityModels)
 		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
 			models[i].EffectiveContextProfile = &model.EffectiveContextProfile{
 				WorkingLimit:         profile.WorkingLimit,
@@ -140,8 +140,11 @@ func (s *StudioService) ResolveModelContextProfiles(modelIDs []string) map[strin
 	}
 	var cfgPtr *model.AppConfig
 	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		cfgPtr = &cfg
+		cfgPtr = s.configStore.ReadOnlySnapshot()
+	}
+	var visibleModels, identityModels []model.OfficialCatalogModel
+	if s.catalogProbe != nil {
+		visibleModels, identityModels = s.catalogProbe.ModelsAndIdentityModels()
 	}
 	for _, rawID := range modelIDs {
 		trimmed := strings.TrimSpace(rawID)
@@ -151,7 +154,7 @@ func (s *StudioService) ResolveModelContextProfiles(modelIDs []string) map[strin
 		if _, exists := result[trimmed]; exists {
 			continue
 		}
-		profile := proxy.ResolveModelContextProfile([]string{trimmed}, cfgPtr, s.catalogProbe)
+		profile := proxy.ResolveModelContextProfileWithCatalogModels([]string{trimmed}, cfgPtr, visibleModels, identityModels)
 		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
 			result[trimmed] = model.EffectiveContextProfile{
 				WorkingLimit:         profile.WorkingLimit,

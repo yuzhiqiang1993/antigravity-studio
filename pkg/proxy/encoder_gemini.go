@@ -28,18 +28,25 @@ type geminiPendingStreamTool struct {
 	emitted   bool
 }
 
+const (
+	maxGeminiBufferedToolArgs = 4 << 20
+	maxGeminiPendingTools     = 1024
+)
+
 // GeminiStreamEncoder 把中立分片编码为 Gemini 协议 SSE 帧。
 type GeminiStreamEncoder struct {
 	// cloudCode 为 true 时（/v1internal 路径）输出 {"response": {...}} 信封。
 	cloudCode    bool
 	modelVersion string
 
-	pendingTools  map[int]*geminiPendingStreamTool
-	finishReasons map[int]*string
-	usage         *NeutralUsage
-	finished      bool
-	hasContent    bool
-	toolEmitted   bool
+	pendingTools      map[int]*geminiPendingStreamTool
+	bufferedToolBytes int
+	finishReasons     map[int]*string
+	usage             *NeutralUsage
+	finished          bool
+	hasContent        bool
+	toolEmitted       bool
+	err               error
 }
 
 // NewGeminiStreamEncoder 创建 Gemini 编码器。
@@ -94,6 +101,11 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 	case NeutralChunkToolCall:
 		pending, ok := e.pendingTools[chunk.ToolIndex]
 		if !ok {
+			if len(e.pendingTools) >= maxGeminiPendingTools {
+				e.err = fmt.Errorf("Gemini 流式工具调用条目数超过 %d 上限", maxGeminiPendingTools)
+				e.finished = true
+				return e.errorFrames(NeutralChunk{Kind: NeutralChunkError, ErrMessage: e.err.Error(), ErrStatus: 502})
+			}
 			pending = &geminiPendingStreamTool{}
 			e.pendingTools[chunk.ToolIndex] = pending
 		}
@@ -103,6 +115,12 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if chunk.ToolName != "" {
 			pending.name = chunk.ToolName
 		}
+		if len(chunk.ArgsText) > maxGeminiBufferedToolArgs-e.bufferedToolBytes {
+			e.err = fmt.Errorf("Gemini 流式工具调用参数累计超过 %d 字节上限", maxGeminiBufferedToolArgs)
+			e.finished = true
+			return e.errorFrames(NeutralChunk{Kind: NeutralChunkError, ErrMessage: e.err.Error(), ErrStatus: 502})
+		}
+		e.bufferedToolBytes += len(chunk.ArgsText)
 		pending.arguments.WriteString(chunk.ArgsText)
 		if chunk.IsComplete {
 			return e.flushTools(chunk.Index, chunk.ToolIndex)
@@ -166,6 +184,11 @@ func (e *GeminiStreamEncoder) Finish() []string {
 // Usage 返回聚合后的用量。
 func (e *GeminiStreamEncoder) Usage() *NeutralUsage {
 	return e.usage
+}
+
+// Failure 返回流式编码期间遇到的有界缓冲溢出错误。
+func (e *GeminiStreamEncoder) Failure() error {
+	return e.err
 }
 
 // ---------------------------------------------------------------------------

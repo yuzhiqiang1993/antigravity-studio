@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -143,6 +144,16 @@ func completedWithFinishReason(_ []byte, chunks []NeutralChunk) bool {
 
 func completedByEventType(types ...string) func([]byte, []NeutralChunk) bool {
 	return func(payload []byte, _ []NeutralChunk) bool {
+		matchedHint := false
+		for _, eventType := range types {
+			if bytes.Contains(payload, []byte(eventType)) {
+				matchedHint = true
+				break
+			}
+		}
+		if !matchedHint {
+			return false
+		}
 		var event struct {
 			Type string `json:"type"`
 		}
@@ -264,67 +275,82 @@ func (e *sseProtocolError) Error() string { return e.message }
 
 // readSSEEvent 同时保留事件名；事件名与 data 共用单行及单事件大小限制。
 func readSSEEvent(reader *bufio.Reader) (payload, event string, done bool, err error) {
+	payload, event, done, _, err = readSSEEventBounded(reader)
+	return payload, event, done, err
+}
+
+// readSSEEventBounded 额外返回 completeBoundary，仅在读到标准空行事件分隔符时为 true；
+// 未见空行即遇到 io.EOF 的尾帧返回 completeBoundary=false，供上层识别异常断流。
+func readSSEEventBounded(reader *bufio.Reader) (payload, event string, done, completeBoundary bool, err error) {
 	var eventBytes int
 	var data strings.Builder
 	hasData := false
 	for {
-		line, readErr := readBoundedSSELine(reader)
+		line, completeLine, readErr := readBoundedSSELineWithState(reader)
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) && hasData {
 				payload = data.String()
-				return payload, event, payload == "[DONE]", nil
+				return payload, event, payload == "[DONE]", false, nil
 			}
-			return "", "", false, readErr
+			return "", "", false, false, readErr
 		}
 		if line == "" {
 			if hasData {
 				payload = data.String()
-				return payload, event, payload == "[DONE]", nil
+				return payload, event, payload == "[DONE]", true, nil
 			}
 			event = ""
 			eventBytes = 0
 			continue
 		}
 		if len(line)+1 > maxSSEEventBytes-eventBytes {
-			return "", "", false, &sseProtocolError{message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", maxSSEEventBytes)}
+			return "", "", false, false, &sseProtocolError{message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", maxSSEEventBytes)}
 		}
 		eventBytes += len(line) + 1
 		if after, ok := strings.CutPrefix(line, "event:"); ok {
 			event = strings.TrimPrefix(after, " ")
-			continue
+		} else if rawData, ok := strings.CutPrefix(line, "data:"); ok {
+			if hasData {
+				data.WriteByte('\n')
+			}
+			data.WriteString(strings.TrimSpace(rawData))
+			hasData = true
 		}
-		rawData, ok := strings.CutPrefix(line, "data:")
-		if !ok {
-			continue
+		if !completeLine {
+			if hasData {
+				payload = data.String()
+				return payload, event, payload == "[DONE]", false, nil
+			}
+			return "", "", false, false, io.EOF
 		}
-		if hasData {
-			data.WriteByte('\n')
-		}
-		data.WriteString(strings.TrimSpace(rawData))
-		hasData = true
 	}
 }
 
 func readBoundedSSELine(reader *bufio.Reader) (string, error) {
+	line, _, err := readBoundedSSELineWithState(reader)
+	return line, err
+}
+
+func readBoundedSSELineWithState(reader *bufio.Reader) (string, bool, error) {
 	var line strings.Builder
 	for {
 		fragment, err := reader.ReadSlice('\n')
 		if len(fragment) > maxSSELineBytes-line.Len() {
-			return "", &sseProtocolError{message: fmt.Sprintf("SSE 单行超过 %d 字节上限", maxSSELineBytes)}
+			return "", false, &sseProtocolError{message: fmt.Sprintf("SSE 单行超过 %d 字节上限", maxSSELineBytes)}
 		}
 		line.Write(fragment)
 		switch {
 		case err == nil:
-			return strings.TrimRight(line.String(), "\r\n"), nil
+			return strings.TrimRight(line.String(), "\r\n"), true, nil
 		case errors.Is(err, bufio.ErrBufferFull):
 			continue
 		case errors.Is(err, io.EOF):
 			if line.Len() == 0 {
-				return "", io.EOF
+				return "", false, io.EOF
 			}
-			return strings.TrimRight(line.String(), "\r\n"), nil
+			return strings.TrimRight(line.String(), "\r\n"), false, nil
 		default:
-			return "", err
+			return "", false, err
 		}
 	}
 }
