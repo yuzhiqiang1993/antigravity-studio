@@ -40,8 +40,8 @@ func (s *StudioService) buildComposerHUDMetrics(
 	inFlight := s.findActiveInFlightSession(convID)
 	hostDirect := inFlight == nil && s.isHUDHostDirect(ctx, hostType, convID)
 	base, sessionAgg := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
-	if hostDirect {
-		s.applyDirectHostHUDOverride(base, domModelLabel, domLimit, lang)
+	if inFlight == nil && (hostDirect || isPassiveDirectHUDSnapshot(base)) {
+		s.applyDirectHostHUDOverride(ctx, hostType, convID, base, domModelLabel, domLimit, lang)
 	}
 	out := base
 	if inFlight != nil {

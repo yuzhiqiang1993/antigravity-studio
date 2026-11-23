@@ -264,6 +264,40 @@ func buildPassiveModelHUDRouting(modelID string) *model.ComposerHUDRoutingMetric
 	}
 }
 
+func buildDirectHostHUDRouting(modelID, hostEmail, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
+	m := strings.TrimSpace(modelID)
+	email := strings.TrimSpace(hostEmail)
+	quota := localizeHUDQuotaBadge(quotaBadge, lang)
+	if m == "" && email == "" && quota == "" {
+		return nil
+	}
+	var displayModel string
+	if m != "" {
+		displayModel = compactHUDModelLabel(m, m, "", "", "", m)
+	}
+	return &model.ComposerHUDRoutingMetrics{
+		IsOfficial:       true,
+		IsRelayed:        false,
+		AccountEmail:     email,
+		HostAccountEmail: email,
+		QuotaBadge:       quota,
+		RequestedModelID: m,
+		RuntimeModelID:   m,
+		DisplayModel:     displayModel,
+	}
+}
+
+func localizeHUDQuotaBadge(badge, lang string) string {
+	trimmed := strings.TrimSpace(badge)
+	if trimmed == "" || !model.IsEnglishLanguage(lang) {
+		return trimmed
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "周 "); ok {
+		return "Wk " + rest
+	}
+	return trimmed
+}
+
 type hudModelIdentityPayload struct {
 	RequestedModelID string `json:"requested_model_id"`
 	CatalogModelID   string `json:"catalog_model_id"`

@@ -33,6 +33,7 @@ type QuotaService struct {
 	eventBus                  *EventBus
 	refreshStateProvider      func(string) model.QuotaRefreshState
 	onRelayEligibilityChanged func()
+	onQuotaCommitted          func(string)
 }
 
 type quotaRefreshCall struct {
@@ -327,6 +328,9 @@ func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	credentialStateChanged := s.syncCredentialState(event)
 	if s.onRelayEligibilityChanged != nil {
 		s.onRelayEligibilityChanged()
+	}
+	if s.onQuotaCommitted != nil {
+		s.onQuotaCommitted(event.AccountID)
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitQuotaUpdated(event)

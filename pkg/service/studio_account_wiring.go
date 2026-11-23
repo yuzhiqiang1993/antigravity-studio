@@ -54,6 +54,9 @@ func (svc *StudioService) wireAccountServices() {
 	}
 	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
 	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+	svc.quotaService.onQuotaCommitted = func(string) {
+		svc.enqueueHUDPush("")
+	}
 	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
 	svc.catalogProbe.SetSourceProvider(svc.officialCatalogSource)
 

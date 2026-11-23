@@ -3,10 +3,13 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func (s *StudioService) isHUDHostDirect(ctx context.Context, hostType model.HostType, convID string) bool {
@@ -132,7 +135,13 @@ func hudModelSlug(raw string) string {
 			}
 		}
 	}
-	return strings.Trim(b.String(), "-")
+	slug := strings.Trim(b.String(), "-")
+	if strings.HasSuffix(slug, "-extra-high") {
+		slug = strings.TrimSuffix(slug, "-extra-high") + "-xhigh"
+	} else if strings.HasSuffix(slug, "-x-high") {
+		slug = strings.TrimSuffix(slug, "-x-high") + "-xhigh"
+	}
+	return slug
 }
 
 func hudModelsMatch(a, b string) bool {
@@ -234,7 +243,145 @@ func (s *StudioService) resolveHUDDOMModelID(rawLabel string) string {
 	return targetSlug
 }
 
+func isPassiveDirectHUDSnapshot(m *model.ComposerHUDMetrics) bool {
+	if m == nil || m.SourceKind == "empty" || m.SourceKind == "gateway" {
+		return false
+	}
+	if m.Routing == nil {
+		return true
+	}
+	return m.Routing.IsOfficial &&
+		strings.TrimSpace(m.Routing.Strategy) == "" &&
+		strings.TrimSpace(m.Routing.AccountEmail) == "" &&
+		strings.TrimSpace(m.Routing.ProviderName) == ""
+}
+
+func (s *StudioService) findAccountByEmailReadOnly(email string) *model.AccountInfo {
+	if s == nil || s.accountStore == nil || strings.TrimSpace(email) == "" {
+		return nil
+	}
+	for _, acc := range s.accountStore.AccountsSnapshotReadOnly() {
+		if strings.EqualFold(strings.TrimSpace(acc.Profile.Email), email) {
+			cp := store.SnapshotAccount(acc)
+			return &cp
+		}
+	}
+	return nil
+}
+
+func (s *StudioService) resolveDirectHostHUDAccount(
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
+) (string, *model.AccountInfo) {
+	if s == nil {
+		return "", nil
+	}
+	norm := normalizeObservedHostType(hostType)
+	if norm == "" && convID != "" {
+		if clientSrc := s.latestHUDActivityClientSource(ctx, convID); clientSrc != "" {
+			srcHost, _ := resolveLocalCandidateHost(clientSrc, "")
+			norm = normalizeObservedHostType(model.HostType(srcHost))
+		}
+	}
+	if norm == "" {
+		return "", nil
+	}
+	key := norm
+	if key == model.HostTypeExtension {
+		key = model.HostTypeVSCode
+	}
+
+	if s.hostAccountSync != nil {
+		emails := s.hostAccountSync.ActiveHostEmails()
+		if active := strings.ToLower(strings.TrimSpace(emails[key])); model.IsValidAccountEmail(active) {
+			return active, s.findAccountByEmailReadOnly(active)
+		}
+	}
+
+	seenObserved := false
+	hostRunning := false
+	for _, observed := range s.observedHostsSnapshot() {
+		if normalizeObservedHostType(observed.Type) != norm {
+			continue
+		}
+		seenObserved = true
+		hostRunning = observed.IsRunning
+		if observed.IsRunning && observed.ActiveEmail != nil {
+			if active := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); model.IsValidAccountEmail(active) {
+				return active, s.findAccountByEmailReadOnly(active)
+			}
+		}
+		break
+	}
+
+	if seenObserved && !hostRunning {
+		return "", nil
+	}
+	if strings.TrimSpace(string(hostType)) == "" {
+		return "", nil
+	}
+	// 无命令行 CSRF 令牌的新版宿主（如 Antigravity App 2.34+）在未走网关时通过本地凭据回退，
+	// 仅采用已存在于当前 accountStore 的账号，兼顾真实环境识别与测试沙箱数据隔离。
+	if cand := host.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
+		if acc := s.findAccountByEmailReadOnly(cand); acc != nil {
+			return strings.ToLower(strings.TrimSpace(acc.Profile.Email)), acc
+		}
+	}
+	return "", nil
+}
+
+func hasUsableDirectQuotaToken(acc model.AccountInfo) bool {
+	if acc.Status == model.AccountStatusError {
+		return false
+	}
+	if strings.TrimSpace(acc.Tokens.RefreshToken) != "" {
+		return true
+	}
+	access := strings.TrimSpace(acc.Tokens.AccessToken)
+	return access != "" && !strings.HasPrefix(access, "host:")
+}
+
+func (s *StudioService) maybeRefreshDirectHostQuota(
+	convID string,
+	out *model.ComposerHUDMetrics,
+	acc model.AccountInfo,
+) {
+	if s == nil || s.accountStore == nil || !hasUsableDirectQuotaToken(acc) {
+		return
+	}
+	completedTurns := 0
+	isStreaming := false
+	if out != nil {
+		if out.Performance != nil {
+			completedTurns = max(out.Performance.SessionRequestCount, out.Performance.SessionStepsCount)
+			isStreaming = out.Performance.Status == "streaming"
+		}
+		if completedTurns == 0 && out.Context != nil {
+			completedTurns = out.Context.StepsCount
+		}
+	}
+	_, hasSnap := s.accountStore.GetQuotaSnapshot(acc.ID)
+	shouldRefresh, since := s.hud.shouldTriggerDirectQuotaRefresh(convID, acc.ID, completedTurns, isStreaming, !hasSnap, time.Now())
+	if !shouldRefresh {
+		return
+	}
+	s.hud.directQuotaMu.Lock()
+	hook := s.hud.directQuotaHook
+	s.hud.directQuotaMu.Unlock()
+	if hook != nil {
+		hook(acc.ID, since)
+		return
+	}
+	if !shouldSkipAutoBackgroundTasks() {
+		s.refreshAccountQuotaAsync(acc.ID, since)
+	}
+}
+
 func (s *StudioService) applyDirectHostHUDOverride(
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
 	out *model.ComposerHUDMetrics,
 	domModelLabel string,
 	domLimit int64,
@@ -251,14 +398,24 @@ func (s *StudioService) applyDirectHostHUDOverride(
 		effectiveModel = domModel
 	}
 
-	out.Routing = buildPassiveModelHUDRouting(effectiveModel)
+	hostEmail, hostAcc := s.resolveDirectHostHUDAccount(ctx, hostType, convID)
+	accID := ""
+	if hostAcc != nil {
+		accID = hostAcc.ID
+	}
+	quotaBadge := ""
+	if hostEmail != "" {
+		quotaBadge = localizeHUDQuotaBadge(s.resolveHUDQuotaBadge(accID, hostEmail, true, effectiveModel), lang)
+	}
+
+	out.Routing = buildDirectHostHUDRouting(effectiveModel, hostEmail, quotaBadge, lang)
 	localLabel := hudLocalizedText(lang, "本地记录", "Local History")
 	if wasGateway {
 		out.SourceKind = "session_db"
 		out.SourceLabel = localLabel
 	}
 	if out.Performance != nil {
-		out.Performance.QuotaBadge = ""
+		out.Performance.QuotaBadge = quotaBadge
 		if effectiveModel != "" {
 			out.Performance.ModelID = effectiveModel
 		}
@@ -287,6 +444,9 @@ func (s *StudioService) applyDirectHostHUDOverride(
 				out.Context.RemainingTokens, out.Context.UsedPercent = computeHUDContextPercent(out.Context.UsedTokens, limitTokens)
 			}
 		}
+	}
+	if hostAcc != nil {
+		s.maybeRefreshDirectHostQuota(convID, out, *hostAcc)
 	}
 }
 
