@@ -80,6 +80,7 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		CornerRadius: 18,
 		Hidden:       true,
 		URL:          "/?tray=1",
+		Page:         studioWindowPageOptions(),
 	})
 	flyout.OnClose(func(e *mygo.CloseEvent) {
 		if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
@@ -145,6 +146,7 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		CornerRadius: 16,
 		Hidden:       true,
 		URL:          "/?tray=menu",
+		Page:         studioWindowPageOptions(),
 	})
 
 	var redundant *mygo.Window
