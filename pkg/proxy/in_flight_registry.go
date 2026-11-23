@@ -71,6 +71,7 @@ type InFlightRegistry struct {
 	contextLimitResolver   ContextLimitResolverFunc
 	contextProfileResolver ContextProfileResolverFunc
 	stopTicker             chan struct{}
+	wakeTicker             chan struct{}
 	tickerRunning          bool
 	closed                 bool
 }
