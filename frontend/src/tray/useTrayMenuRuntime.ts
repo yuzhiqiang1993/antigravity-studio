@@ -12,6 +12,10 @@ import {
 import { useTrayCoreState } from './useTrayCoreState';
 import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
+function isTrayDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 function useMenuEvents(
   core: ReturnType<typeof useTrayCoreState>,
   fetchSummary: () => Promise<void>,
@@ -24,28 +28,29 @@ function useMenuEvents(
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
         applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
+        if (isTrayDocumentHidden()) return;
         if (delayedSummaryTimerRef.current) {
           clearTimeout(delayedSummaryTimerRef.current);
         }
         delayedSummaryTimerRef.current = setTimeout(() => {
           delayedSummaryTimerRef.current = null;
-          void fetchSummary();
+          if (!isTrayDocumentHidden()) void fetchSummary();
         }, 80);
       }),
-      StudioEvents.onProxyStatusChanged(applyProxyStatusEvent),
+      StudioEvents.onProxyStatusChanged((evt) => {
+        if (isTrayDocumentHidden()) return;
+        applyProxyStatusEvent(evt);
+      }),
       StudioEvents.onActiveSessions((sessions) => {
-        if (!Array.isArray(sessions)) return;
+        if (isTrayDocumentHidden() || !Array.isArray(sessions)) return;
         setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
       }),
       StudioEvents.onAccountListUpdated((accounts) => {
         setAccountCount(Array.isArray(accounts) ? accounts.length : 0);
-        void fetchSummary();
-      }),
-      StudioEvents.onQuotaUpdated(() => {
-        void fetchSummary();
+        if (!isTrayDocumentHidden()) void fetchSummary();
       }),
       StudioEvents.onHostActiveEmailsChanged(() => {
-        void fetchSummary();
+        if (!isTrayDocumentHidden()) void fetchSummary();
       }),
     ];
 

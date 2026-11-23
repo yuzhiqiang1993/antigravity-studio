@@ -37,8 +37,15 @@ interface UpdateBeaconProps {
  * - 折叠态（56px 净宽）：居中 40×40 纯图标按钮 + 右侧 Tooltip，点击一律进详情弹窗防误重启。
  */
 export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
-
   const activeRelease = useUpdateStore((st) => st.activeRelease);
+  if (!activeRelease?.has_update) return null;
+  return <ActiveUpdateBeacon activeRelease={activeRelease} isCollapsed={isCollapsed} />;
+};
+
+const ActiveUpdateBeacon: React.FC<{
+  activeRelease: UpdateCheckResult;
+  isCollapsed: boolean;
+}> = ({ activeRelease, isCollapsed }) => {
   const downloadState = useUpdateStore((st) => st.downloadState);
   const installing = useUpdateStore((st) => st.installing);
   const beaconMinimized = useUpdateStore((st) => st.beaconMinimized);
@@ -49,14 +56,13 @@ export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
 
   const { liveCount, isSettling, isIdleStable } = useStableInFlightGuard();
 
-
   const asset = useMemo(
-    () => (activeRelease ? getUpdateAssetPresentation(activeRelease, downloadState) : null),
+    () => getUpdateAssetPresentation(activeRelease, downloadState),
     [activeRelease, downloadState],
   );
 
   const isWaitingForRelease = Boolean(
-    activeRelease?.has_update &&
+    activeRelease.has_update &&
       asset &&
       downloadState.status === 'completed' &&
       asset.matchesDownload &&
@@ -65,9 +71,9 @@ export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
       activeRelease.can_auto_install &&
       !isIdleStable,
   );
-  const pulsing = useReleasePulse(isWaitingForRelease, Boolean(activeRelease?.has_update && downloadState.status === 'completed'));
+  const pulsing = useReleasePulse(isWaitingForRelease, Boolean(activeRelease.has_update && downloadState.status === 'completed'));
 
-  if (!activeRelease?.has_update || !asset) return null;
+  if (!asset) return null;
 
   const version = activeRelease.latest_version;
   const status = downloadState.status;

@@ -12,6 +12,8 @@ import {
 } from '../../domain/activity/activityDetailHelpers';
 import { SectionCard } from './ActivityDetailPrimitives';
 
+const MAX_AUTO_PRETTY_CHARS = 256_000;
+
 /** 请求/响应报文块：JSON 美化切换 + 超长截断保护。 */
 export const PayloadBodyBlock: React.FC<{
   label: string;
@@ -22,9 +24,17 @@ export const PayloadBodyBlock: React.FC<{
   const [prettyMode, setPrettyMode] = useState(true);
   const [showFull, setShowFull] = useState(false);
 
-  const pretty = React.useMemo(() => tryPrettyJson(raw), [raw]);
-  const isJson = pretty !== raw;
-  const rendered = prettyMode && isJson ? pretty : raw;
+  const skipEagerPretty = raw.length > MAX_AUTO_PRETTY_CHARS && !showFull;
+  const pretty = React.useMemo(
+    () => (skipEagerPretty || !prettyMode ? raw : tryPrettyJson(raw)),
+    [raw, skipEagerPretty, prettyMode],
+  );
+  const looksLikeJson = React.useMemo(() => {
+    const trimmed = raw.slice(0, 64).trimStart();
+    return trimmed.startsWith('{') || trimmed.startsWith('[');
+  }, [raw]);
+  const isJson = skipEagerPretty ? looksLikeJson : prettyMode ? pretty !== raw : looksLikeJson;
+  const rendered = !skipEagerPretty && prettyMode && isJson ? pretty : raw;
   const truncated = rendered.length > MAX_SAFE_RENDER_CHARS && !showFull;
   const display = truncated ? rendered.slice(0, MAX_SAFE_RENDER_CHARS) : rendered;
   const copyField = `body-${label}`;
@@ -55,7 +65,7 @@ export const PayloadBodyBlock: React.FC<{
             </div>
           )}
           <button
-            onClick={() => onCopy(pretty, copyField)}
+            onClick={() => onCopy(prettyMode && raw.length <= MAX_AUTO_PRETTY_CHARS ? tryPrettyJson(raw) : raw, copyField)}
             className="flex cursor-pointer items-center gap-1 text-[10px]"
             style={{ color: TEXT_TERTIARY }}
             title="复制该段内容"

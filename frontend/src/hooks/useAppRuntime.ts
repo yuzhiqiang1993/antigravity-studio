@@ -62,28 +62,33 @@ function bindStoreEvents() {
     }
   });
   const cancelModelCatalog = StudioEvents.onModelCatalogUpdated(() => {
+    if (isDocumentHidden()) return;
     void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
   });
 
   // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）
   const cancelAccountList = StudioEvents.onAccountListUpdated((next) => {
     useAccountStore.getState().applyAccountList(next);
+    if (isDocumentHidden()) return;
     useAccountStore.getState().fetchCustomTags();
     useAccountStore.getState().fetchSuppressedHostSyncEmails();
   });
 
   // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
   const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged(() => {
+    if (isDocumentHidden()) return;
     useOverviewStore.getState().fetchSummary();
   });
 
   // 宿主代理接管状态变更事件
   const cancelHostStatus = StudioEvents.onHostStatusChanged((event) => {
+    if (isDocumentHidden()) return;
     useOverviewStore.getState().handleHostStatusChanged(event);
   });
 
   // 本地网关代理运行态/端口变更事件
   const cancelProxyStatus = StudioEvents.onProxyStatusChanged(() => {
+    if (isDocumentHidden()) return;
     useOverviewStore.getState().fetchSummary();
   });
 
@@ -123,7 +128,10 @@ function bindWindowActivation() {
     lastFocusTrigger = now;
     StudioApi.syncHostAccounts().catch(() => {});
     void useAccountStore.getState().fetchQuotaRefreshStates();
+    void useAccountStore.getState().fetchCustomTags();
+    void useAccountStore.getState().fetchSuppressedHostSyncEmails();
     // 聚焦恢复时强制刷新宿主缓存与总览快照
+    useOverviewStore.getState().fetchSummary();
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
   };
   const handleVisibilityChange = () => {

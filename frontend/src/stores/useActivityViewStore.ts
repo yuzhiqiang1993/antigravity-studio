@@ -16,6 +16,22 @@ interface ActivityViewState {
   toggleClusterExpanded: (clusterKey: string) => void;
 }
 
+const MAX_CLUSTER_STATE_ENTRIES = 200;
+
+function capClusterStateMap(
+  prev: Record<string, boolean>,
+  clusterKey: string,
+): Record<string, boolean> {
+  const nextVal = !prev[clusterKey];
+  const entries = Object.entries(prev).filter(([k]) => k !== clusterKey);
+  entries.push([clusterKey, nextVal]);
+  const trimmed =
+    entries.length > MAX_CLUSTER_STATE_ENTRIES
+      ? entries.slice(entries.length - MAX_CLUSTER_STATE_ENTRIES)
+      : entries;
+  return Object.fromEntries(trimmed);
+}
+
 /**
  * 调用日志与调度记录列表视图状态管理（持久化到 LocalStorage）
  * 支持在「完整 / 精简」展示密度与「按会话聚合 / 时间流水」组织方式之间自由正交切换。
@@ -33,17 +49,11 @@ export const useActivityViewStore = create<ActivityViewState>()(
       setOverviewListMode: (overviewListMode) => set({ overviewListMode }),
       toggleClusterCollapsed: (clusterKey) =>
         set((state) => ({
-          collapsedClusterKeys: {
-            ...state.collapsedClusterKeys,
-            [clusterKey]: !state.collapsedClusterKeys[clusterKey],
-          },
+          collapsedClusterKeys: capClusterStateMap(state.collapsedClusterKeys, clusterKey),
         })),
       toggleClusterExpanded: (clusterKey) =>
         set((state) => ({
-          expandedClusterKeys: {
-            ...state.expandedClusterKeys,
-            [clusterKey]: !state.expandedClusterKeys[clusterKey],
-          },
+          expandedClusterKeys: capClusterStateMap(state.expandedClusterKeys, clusterKey),
         })),
     }),
     {

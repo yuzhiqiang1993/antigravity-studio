@@ -208,50 +208,56 @@ function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mou
   const { fetchUsageForRange, timeRangeRef, clearLogUsageDebounce, logUsageDebounceRef } = usage;
   const { setUpdateRelease, setUpdateDownloadState } = update;
   useEffect(() => {
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
         applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
       }),
       StudioEvents.onAccountListUpdated((nextAccounts) => {
+        if (isHidden()) return;
         if (Array.isArray(nextAccounts)) setAccounts(nextAccounts);
       }),
       StudioEvents.onQuotaUpdated((evt) => {
-        if (!evt?.account_id || !evt?.quota) return;
+        if (isHidden() || !evt?.account_id || !evt?.quota) return;
         setQuotas((prev) => ({ ...prev, [evt.account_id]: evt.quota }));
       }),
       StudioEvents.onHostActiveEmailsChanged((emails) => {
+        if (isHidden()) return;
         if (emails && typeof emails === 'object') setHostActiveEmails(emails);
       }),
-      StudioEvents.onProxyStatusChanged(applyProxyStatusEvent),
+      StudioEvents.onProxyStatusChanged((evt) => {
+        if (isHidden()) return;
+        applyProxyStatusEvent(evt);
+      }),
       StudioEvents.onActiveSessions((sessions) => {
-        if (!Array.isArray(sessions)) return;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (isHidden() || !Array.isArray(sessions)) return;
         setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
         setActiveSessions(toNormalizedSessions(sessions));
       }),
       StudioEvents.onAccountPoolServingChanged(() => {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (isHidden()) return;
         void fetchLatestConfig();
       }),
       StudioEvents.onUpdateAvailable((info) => {
         setUpdateRelease(info && info.has_update ? info : null);
       }),
       StudioEvents.onUpdateDownloadProgress((state) => {
+        if (isHidden()) return;
         if (state && typeof state === 'object') setUpdateDownloadState(state);
       }),
       StudioEvents.onActivityLogAppended((newLog) => {
+        if (isHidden()) return;
         if (newLog && newLog.id && newLog.status_code !== 0) {
           setRecentLogs((prev) => mergeRecentLogs([newLog, ...prev]));
         }
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         clearLogUsageDebounce();
         logUsageDebounceRef.current = setTimeout(() => {
           logUsageDebounceRef.current = null;
           if (
             mountedRef.current &&
             activeTabRef.current === 'usage' &&
-            (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+            !isHidden()
           ) {
             void fetchUsageForRange(timeRangeRef.current, false);
           }
