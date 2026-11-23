@@ -22,9 +22,23 @@ func applyParamOverrides(upstreamBody []byte, exec *ResolvedExecution, diag *mod
 	}
 	exec.Diagnostics = diag
 
-	root, ok := decodeObject(upstreamBody)
-	if !ok {
+	var rawRoot map[string]json.RawMessage
+	if err := json.Unmarshal(upstreamBody, &rawRoot); err != nil || rawRoot == nil {
 		return upstreamBody
+	}
+
+	preservedRaw := make(map[string]json.RawMessage, 4)
+	root := make(map[string]any, len(rawRoot))
+	for k, rawVal := range rawRoot {
+		if isHeavyConversationField(k) {
+			preservedRaw[k] = rawVal
+			continue
+		}
+		var v any
+		if err := json.Unmarshal(rawVal, &v); err != nil {
+			return upstreamBody
+		}
+		root[k] = v
 	}
 
 	mergeExtraBody(root, exec.ExtraBody)
@@ -40,20 +54,18 @@ func applyParamOverrides(upstreamBody []byte, exec *ResolvedExecution, diag *mod
 		applyOpenAIChatParams(root, exec)
 	}
 
-	marshaled, err := json.Marshal(root)
+	out := make(map[string]any, len(root)+len(preservedRaw))
+	for k, v := range root {
+		out[k] = v
+	}
+	for k, rawVal := range preservedRaw {
+		out[k] = rawVal
+	}
+	marshaled, err := json.Marshal(out)
 	if err != nil {
 		return upstreamBody
 	}
 	return marshaled
-}
-
-// decodeObject 解析请求体为 JSON 对象，失败时返回 false（保持原样透传）。
-func decodeObject(body []byte) (map[string]any, bool) {
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
-		return nil, false
-	}
-	return root, true
 }
 
 // mergeExtraBody 合并自定义扩展字段。

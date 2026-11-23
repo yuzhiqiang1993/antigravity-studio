@@ -93,12 +93,13 @@ func newOfficialPipeline(s *Server, w http.ResponseWriter, r *http.Request) *off
 }
 
 func (p *officialPipeline) run() {
-	releaseLargeBody, slotErr := p.server.acquireLargeBodySlot(p.r.Context(), p.r.ContentLength)
-	if slotErr != nil {
-		p.server.writeRequestBodyReadError(p.w, p.r, p.start, true, slotErr)
+	bodyBytes, releaseLargeBody, readErr := p.server.readBoundedRequestBody(p.r)
+	if readErr != nil {
+		p.server.writeRequestBodyReadError(p.w, p.r, p.start, true, readErr)
 		return
 	}
 	defer releaseLargeBody()
+	p.bodyBytes = bodyBytes
 
 	if handled := p.prepareRequest(); handled {
 		return
@@ -133,12 +134,6 @@ func (p *officialPipeline) run() {
 
 func (p *officialPipeline) prepareRequest() bool {
 	s := p.server
-	bodyBytes, err := readRequestBody(p.r)
-	if err != nil {
-		s.writeRequestBodyReadError(p.w, p.r, p.start, true, err)
-		return true
-	}
-	p.bodyBytes = bodyBytes
 	p.cleanPath = NormalizeProxyPath(p.r.URL.Path)
 
 	// 模型目录请求：注入本地自定义模型后返回（内部自行观测 UA）

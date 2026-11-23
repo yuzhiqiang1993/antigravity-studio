@@ -32,10 +32,11 @@ func currentSSEKeepAliveInterval() time.Duration {
 }
 
 type sseEventReadResult struct {
-	payload string
-	event   string
-	done    bool
-	err     error
+	payload          string
+	event            string
+	done             bool
+	completeBoundary bool
+	err              error
 }
 
 // ConvertStream 把上游 SSE 流转换为下游协议 SSE 流。
@@ -57,10 +58,11 @@ func ConvertStream(
 
 // ConvertStreamHooks 描述协议转换流期间的可选回调，允许上层复用单次 SSE 拆帧做实时观测，避免 TeeReader 二次解析。
 type ConvertStreamHooks struct {
-	OnChunk        func(tokens int, isFirst bool)
-	OnPayloadBytes func(payload []byte)
-	OnDoneMarker   func()
-	OnModel        []func(string)
+	OnChunk         func(tokens int, isFirst bool)
+	OnPayloadBytes  func(payload []byte)
+	OnDoneMarker    func()
+	OnTruncatedTail func()
+	OnModel         []func(string)
 }
 
 // ConvertStreamWithStart 使用请求进入 handler 时的起点统计流式指标。
@@ -116,9 +118,9 @@ func ConvertStreamWithHooks(
 		currentSSEKeepAliveInterval(),
 		func(emit func(sseEventReadResult, bool) bool) {
 			for {
-				payload, event, done, err := readSSEEvent(reader)
-				hasNext := err == nil && !done
-				if !emit(sseEventReadResult{payload: payload, event: event, done: done, err: err}, hasNext) || !hasNext {
+				payload, event, done, completeBoundary, err := readSSEEventBounded(reader)
+				hasNext := err == nil && completeBoundary && !done
+				if !emit(sseEventReadResult{payload: payload, event: event, done: done, completeBoundary: completeBoundary, err: err}, hasNext) || !hasNext {
 					return
 				}
 			}

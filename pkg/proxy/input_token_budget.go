@@ -22,6 +22,22 @@ import (
 // inputBudgetProtectedHeadroomTokens 估算值的固定保护余量。
 const inputBudgetProtectedHeadroomTokens int64 = 256
 
+// NeedsInputTokenBudgetCheck 判断当前 Provider 与模型绑定是否启用了本地输入 Token 预算闸门。
+func NeedsInputTokenBudgetCheck(provider model.Provider, binding model.ProviderModelBinding) bool {
+	if provider.Protocol != model.ProtocolOpenAIChatCompletions &&
+		provider.Protocol != model.ProtocolOpenAIResponses {
+		return false
+	}
+	if binding.TokenLimits.InputTokenLimit == nil {
+		return false
+	}
+	if binding.TokenLimits.InputTokenLimitSource != model.TokenLimitSourceCatalog &&
+		binding.TokenLimits.InputTokenLimitSource != model.TokenLimitSourceConfigured {
+		return false
+	}
+	return bindingSupportsTokenEstimate(binding)
+}
+
 // ValidateInputTokenBudget 校验请求估算 Token 是否超出模型输入上限。
 //
 // 返回的 error 非 nil 表示必须以 400 拒绝该请求；nil 表示放行。
@@ -31,21 +47,10 @@ func ValidateInputTokenBudget(
 	root map[string]any,
 	extraBody map[string]any,
 ) error {
-	if provider.Protocol != model.ProtocolOpenAIChatCompletions &&
-		provider.Protocol != model.ProtocolOpenAIResponses {
+	if !NeedsInputTokenBudgetCheck(provider, binding) {
 		return nil
 	}
 	limit := binding.TokenLimits.InputTokenLimit
-	if limit == nil {
-		return nil
-	}
-	if binding.TokenLimits.InputTokenLimitSource != model.TokenLimitSourceCatalog &&
-		binding.TokenLimits.InputTokenLimitSource != model.TokenLimitSourceConfigured {
-		return nil
-	}
-	if !bindingSupportsTokenEstimate(binding) {
-		return nil
-	}
 	// 含图片内容时无法按字符估算，直接放行交由上游判定
 	if bodyHasImageContent(root) {
 		return nil

@@ -29,6 +29,21 @@ func ResolveModelContextProfile(
 	probe *catalog.Probe,
 	byokRoutes ...*BYOKRoute,
 ) ModelContextProfile {
+	var visibleModels, identityModels []model.OfficialCatalogModel
+	if probe != nil {
+		visibleModels, identityModels = probe.ModelsAndIdentityModels()
+	}
+	return ResolveModelContextProfileWithCatalogModels(modelCandidates, cfg, visibleModels, identityModels, byokRoutes...)
+}
+
+// ResolveModelContextProfileWithCatalogModels 使用预提取的目录模型切片解析上下文画像，避免批量查询时重复加锁与克隆。
+func ResolveModelContextProfileWithCatalogModels(
+	modelCandidates []string,
+	cfg *model.AppConfig,
+	visibleModels []model.OfficialCatalogModel,
+	identityModels []model.OfficialCatalogModel,
+	byokRoutes ...*BYOKRoute,
+) ModelContextProfile {
 	// 1. 优先查当次请求明确命中的 BYOKRoute.Binding；
 	// 若明确走了 BYOK 路由但绑定自身未声明或未探测出上限（且未启用自定义压缩线），不得串读官方同名模型。
 	hasExplicitBYOK := false
@@ -123,7 +138,7 @@ func ResolveModelContextProfile(
 		}
 	}
 
-	return resolveOfficialCandidateProfile(cfg, probe, validCandidates, fallbackOfficialBinding)
+	return resolveOfficialCandidateProfile(cfg, visibleModels, identityModels, validCandidates, fallbackOfficialBinding)
 }
 
 func resolveExplicitBYOKRouteProfile(cfg *model.AppConfig, route *BYOKRoute) ModelContextProfile {
@@ -354,10 +369,10 @@ func matchesCandidate(candidate, target string) bool {
 	return cNorm == tNorm || cNorm == tStripped || cStripped == tNorm || cStripped == tStripped
 }
 
-func resolveOfficialCandidateProfile(cfg *model.AppConfig, probe *catalog.Probe, validCandidates []string, fallbackOfficialBinding *model.ProviderModelBinding) ModelContextProfile {
+func resolveOfficialCandidateProfile(cfg *model.AppConfig, visibleModels, identityModels []model.OfficialCatalogModel, validCandidates []string, fallbackOfficialBinding *model.ProviderModelBinding) ModelContextProfile {
 	// 3. Pass 2：查真实官方模型目录快照 (OfficialCatalogProbe：可见模型与完整身份模型)
-	if probe != nil {
-		for _, models := range [][]model.OfficialCatalogModel{probe.Models(), probe.IdentityModels()} {
+	if len(visibleModels) > 0 || len(identityModels) > 0 {
+		for _, models := range [][]model.OfficialCatalogModel{visibleModels, identityModels} {
 			for _, c := range validCandidates {
 				for _, m := range models {
 					if matchesCandidate(c, m.CatalogModelID) || matchesCandidate(c, m.RuntimeModelID) || matchesCandidate(c, m.ProviderModelID) ||

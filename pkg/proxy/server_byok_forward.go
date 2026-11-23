@@ -196,8 +196,8 @@ func (p *byokPipeline) prepareExecution() bool {
 		return p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", errors.New(msg), msg)
 	}
 
-	root := decodeJSONObject(p.in.bodyBytes)
-	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverridesFromRoot(root, wantsImageOutput))
+	controlRoot := decodeJSONControlRoot(p.in.bodyBytes)
+	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverridesFromRoot(controlRoot, wantsImageOutput))
 	if err != nil {
 		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
 		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "执行参数解析失败: "+err.Error())
@@ -205,10 +205,13 @@ func (p *byokPipeline) prepareExecution() bool {
 	p.exec = exec
 	p.onResolved(route, exec, exec.TargetUpstreamModelID)
 
-	// 输入 Token 本地预检：超出模型声明上限时直接以 400 拒绝，避免上游返回难以归因的上下文超限错误。
-	if budgetErr := ValidateInputTokenBudget(route.Provider, *route.Binding, root, exec.ExtraBody); budgetErr != nil {
-		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(p.in.r, budgetErr))
-		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", budgetErr, budgetErr.Error())
+	// 输入 Token 本地预检：仅在协议与绑定实际开启预算闸门时才解码完整请求体。
+	if NeedsInputTokenBudgetCheck(route.Provider, *route.Binding) {
+		fullRoot := decodeJSONObject(p.in.bodyBytes)
+		if budgetErr := ValidateInputTokenBudget(route.Provider, *route.Binding, fullRoot, exec.ExtraBody); budgetErr != nil {
+			log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(p.in.r, budgetErr))
+			return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", budgetErr, budgetErr.Error())
+		}
 	}
 
 	p.downstream = DetectDownstreamProtocol(p.in.r.URL.Path)
@@ -343,6 +346,43 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 		p.in.r, upstreamResp, p.upstreamBody, p.route, p.exec.TargetUpstreamModelID, p.in.prepared.sessionID, p.thoughtScopeKey, sendUpstream,
 	)
 	return upstreamResp, true
+}
+
+func isHeavyConversationField(key string) bool {
+	switch key {
+	case "messages", "contents", "input", "tools", "system", "systemInstruction", "system_instruction":
+		return true
+	default:
+		return false
+	}
+}
+
+// decodeJSONControlRoot 仅解码请求体顶层（及 request 包装层）的非消息控制字段，跳过大型历史消息与内联媒体切片。
+func decodeJSONControlRoot(body []byte) map[string]any {
+	if !json.Valid(body) {
+		return nil
+	}
+	fields, ok := indexTopObjectSpans(body, 0)
+	if !ok {
+		return nil
+	}
+	out := make(map[string]any, len(fields))
+	for key, span := range fields {
+		if isHeavyConversationField(key) {
+			continue
+		}
+		if key == "request" {
+			if sub := decodeJSONControlRoot(span.raw); sub != nil {
+				out[key] = sub
+				continue
+			}
+		}
+		var v any
+		if json.Unmarshal(span.raw, &v) == nil {
+			out[key] = v
+		}
+	}
+	return out
 }
 
 // decodeJSONObject 解析请求体为 JSON 对象；非对象或解析失败时返回 nil，

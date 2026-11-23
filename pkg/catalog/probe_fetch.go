@@ -122,7 +122,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		worker := NewProbeWithHTTPDoer(client, p.userAgentProvider)
 		result, err := worker.executeFetch(ctx, token, opts.ProjectID, opts.OnProjectIDResolved, opts.ExcludedModelIDs)
 		if err == nil {
-			if _, err := p.applyRawCatalog(worker.RawBody(), opts.ExcludedModelIDs, false, opts.Source); err != nil {
+			if err := p.commitWorkerCatalog(worker, opts.Source); err != nil {
 				return nil, err
 			}
 			result.RefreshedIn = refreshedIn

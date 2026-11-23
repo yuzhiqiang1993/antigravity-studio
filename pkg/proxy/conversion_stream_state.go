@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,6 +88,9 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 		_, failErr := c.failStream("UPSTREAM_TRANSPORT", err)
 		return true, failErr
 	}
+	if !readRes.completeBoundary && !done && payload != "" && c.hooks.OnTruncatedTail != nil {
+		c.hooks.OnTruncatedTail()
+	}
 	c.dataEvents++
 	if done {
 		c.sawDone = true
@@ -126,6 +130,9 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 
 func typedEventPayload(providerProtocol, event string, payloadBytes []byte) []byte {
 	if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
+		if (event == "" || event == "message") && !bytes.Contains(payloadBytes, []byte(`"error"`)) {
+			return payloadBytes
+		}
 		var root map[string]json.RawMessage
 		if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
 			_, hasType := root["type"]
