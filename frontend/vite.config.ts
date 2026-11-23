@@ -22,7 +22,7 @@ export default defineConfig(({ command, mode }) => {
     build: {
       sourcemap: false,
       emptyOutDir: true,
-      chunkSizeWarningLimit: 1000,
+      chunkSizeWarningLimit: obfuscate ? 1600 : 1000,
       rolldownOptions: {
         output: {
           ...(obfuscate ? {
@@ -39,11 +39,11 @@ export default defineConfig(({ command, mode }) => {
               { name: 'vendor-libs', test: /[/\\]node_modules[/\\]/ },
               // 先分出跨页面的领域逻辑，避免它随某一页一起混淆后再次超限。
               { name: 'domain', test: /[/\\]src[/\\]domain[/\\]/, entriesAware: true },
-              // 仅分包，不延迟切页。按入口区分共享依赖，托盘和按需弹窗不会带入整页。
+              // 仅分包，不延迟切页（发布态输出名由 chunkFileNames 匿名化为 [hash].js）。按入口区分共享依赖，托盘不会带入整页。
               {
                 debugName: 'screens',
                 test: /[/\\]src[/\\]screens[/\\][^/\\]+[/\\][^/\\]+Screen\.tsx$/,
-                name: (id) => basename(id, '.tsx'),
+                name: (id: string) => basename(id, '.tsx'),
                 entriesAware: true,
               },
             ],
