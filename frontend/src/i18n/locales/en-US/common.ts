@@ -107,6 +107,7 @@ export const EN_COMMON = {
   activityErrorSourceUpstreamResponse: "Upstream provider response",
   activityErrorSourceUpstreamTransport: "Upstream network transport",
   activityErrorSourceUpstreamProtocol: "Invalid upstream response format",
+  activityErrorSourceAccountPoolPreflight: "Account quota & permission preflight",
   activityErrorSourceStudioAdapter: "Studio protocol adapter",
   activityErrorSourceStudioProxy: "Studio proxy internals",
   activityRequestCancelled: "Request cancelled",

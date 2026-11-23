@@ -107,6 +107,7 @@ export const ZH_COMMON = {
   activityErrorSourceUpstreamResponse: "上游服务响应",
   activityErrorSourceUpstreamTransport: "上游网络传输",
   activityErrorSourceUpstreamProtocol: "上游响应格式异常",
+  activityErrorSourceAccountPoolPreflight: "账号配额与权限预检",
   activityErrorSourceStudioAdapter: "Studio 协议适配",
   activityErrorSourceStudioProxy: "Studio 代理内部",
   activityRequestCancelled: "请求已取消",
