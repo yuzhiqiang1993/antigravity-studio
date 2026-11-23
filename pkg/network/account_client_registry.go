@@ -52,7 +52,7 @@ type OutboundProxyProvider func() model.OutboundProxyConfig
 
 // Registry 账号专属 HTTP 客户端注册表。
 type Registry struct {
-	mu sync.Mutex
+	mu sync.RWMutex
 
 	apiClients     map[string]*http.Client
 	gatewayClients map[string]*http.Client
@@ -105,9 +105,9 @@ func (r *Registry) IsSelfGatewayURL(rawURL string) bool {
 	if r == nil {
 		return false
 	}
-	r.mu.Lock()
+	r.mu.RLock()
 	portProvider := r.gatewayPort
-	r.mu.Unlock()
+	r.mu.RUnlock()
 	if portProvider == nil {
 		return false
 	}
@@ -294,17 +294,41 @@ func clientPoolIdentity(account *model.AccountInfo) (key string, accID string, c
 }
 
 func (r *Registry) getClient(account *model.AccountInfo, isStreaming bool) *http.Client {
-	r.mu.Lock()
 	key, accID, cfg, isGlobal := clientPoolIdentity(account)
+
+	r.mu.RLock()
 	if key == "" {
 		client := r.apiClient
 		if isStreaming {
 			client = r.gatewayClient
 		}
-		r.mu.Unlock()
+		r.mu.RUnlock()
 		return client
 	}
 	// 测试通过替换 GlobalAPIClient().Transport / GetGatewayClient(nil).Transport 拦截全局出口流量时尊重其覆盖。
+	if isGlobal {
+		if isStreaming && r.gatewayClient.Transport != r.globalTransport {
+			client := r.gatewayClient
+			r.mu.RUnlock()
+			return client
+		}
+		if !isStreaming && r.apiClient.Transport != r.globalTransport {
+			client := r.apiClient
+			r.mu.RUnlock()
+			return client
+		}
+	}
+	fastMap := r.apiClients
+	if isStreaming {
+		fastMap = r.gatewayClients
+	}
+	if cached, ok := fastMap[key]; ok {
+		r.mu.RUnlock()
+		return cached
+	}
+	r.mu.RUnlock()
+
+	r.mu.Lock()
 	if isGlobal {
 		if isStreaming && r.gatewayClient.Transport != r.globalTransport {
 			client := r.gatewayClient

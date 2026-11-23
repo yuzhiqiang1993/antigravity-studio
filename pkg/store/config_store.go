@@ -219,6 +219,19 @@ func (s *ConfigStore) GetOutboundProxy() model.OutboundProxyConfig {
 	return out
 }
 
+// GetLightweightMode 读取已提交的轻量模式布尔开关，不触发配置深拷贝。
+func (s *ConfigStore) GetLightweightMode() bool {
+	if s == nil {
+		return false
+	}
+	if snap := s.snapshot.Load(); snap != nil {
+		return snap.LightweightMode
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.config.LightweightMode
+}
+
 // ReadOnlySnapshot 返回最近已提交的不可变配置快照引用（零拷贝）。
 // 仅供读取标量开关或只读遍历；调用方严禁修改返回结构体及其任何切片/映射字段。
 func (s *ConfigStore) ReadOnlySnapshot() *model.AppConfig {
@@ -294,15 +307,11 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	var stored model.AppConfig
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return fmt.Errorf("failed to clone config: %w", err)
-	}
 	if err := WriteFileAtomically(s.filePath, data, true); err != nil {
 		return fmt.Errorf("failed to atomically write config: %w", err)
 	}
 
-	s.publishLocked(stored)
+	s.publishLocked(cloneAppConfigStruct(cfg))
 	return nil
 }
 

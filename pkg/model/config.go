@@ -115,6 +115,24 @@ type OutboundProxyConfig struct {
 	Auth             *ProxyAuth            `json:"auth,omitempty"`
 }
 
+// Equal 按值比较出站代理配置（避免 Auth 指针地址变化误判为配置变更）。
+func (c OutboundProxyConfig) Equal(other OutboundProxyConfig) bool {
+	if c.Mode != other.Mode ||
+		c.Protocol != other.Protocol ||
+		c.Host != other.Host ||
+		c.Port != other.Port ||
+		c.FallbackToDirect != other.FallbackToDirect {
+		return false
+	}
+	if (c.Auth == nil) != (other.Auth == nil) {
+		return false
+	}
+	if c.Auth != nil && *c.Auth != *other.Auth {
+		return false
+	}
+	return true
+}
+
 type OutboundProxyTestResult struct {
 	Success    bool  `json:"success"`
 	LatencyMs  int64 `json:"latency_ms"`

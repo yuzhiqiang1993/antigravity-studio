@@ -27,6 +27,7 @@ type AccountWakeRunner struct {
 	account           *store.AccountStore
 	registry          *network.Registry
 	refresh           func(refreshToken string) (string, int64, error)
+	refreshCtx        func(ctx context.Context, refreshToken string) (string, int64, error)
 	getOfficialModels func() []model.OfficialCatalogModel
 	wake              accountWakeCandidatesFn
 	onProgress        func(model.AccountWakeProgress)
@@ -60,6 +61,13 @@ func NewAccountWakeRunner(
 		},
 		singleCancels: make(map[string]context.CancelFunc),
 	}
+}
+
+// SetRefreshContext 注入支持 context.Context 取消的 Token 续期函数。
+func (r *AccountWakeRunner) SetRefreshContext(fn func(ctx context.Context, refreshToken string) (string, int64, error)) {
+	r.mu.Lock()
+	r.refreshCtx = fn
+	r.mu.Unlock()
 }
 
 func (r *AccountWakeRunner) GetProgress() model.AccountWakeProgress {
@@ -268,7 +276,7 @@ func (r *AccountWakeRunner) WakeSingle(
 		r.singleMu.Unlock()
 	}()
 
-	token := r.accessToken(*targetAccount, model.AccountWakeRequest{})
+	token := r.accessToken(subCtx, *targetAccount, model.AccountWakeRequest{})
 	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt, func(partial model.AccountWakeItemState) {
 		r.mu.Lock()
 		if !r.progress.IsRunning && r.onProgress != nil {
@@ -340,7 +348,7 @@ func (r *AccountWakeRunner) wakeOne(
 	if !r.updateState(runID, account.ID, model.AccountWakeStatusRunning, nil) {
 		return
 	}
-	token := r.accessToken(account, req)
+	token := r.accessToken(ctx, account, req)
 	state := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt, func(partial model.AccountWakeItemState) {
 		r.updateState(runID, account.ID, model.AccountWakeStatusRunning, func(st *model.AccountWakeItemState) {
 			*st = partial
@@ -350,13 +358,28 @@ func (r *AccountWakeRunner) wakeOne(
 	r.applyState(runID, account.ID, state, state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess)
 }
 
-func (r *AccountWakeRunner) accessToken(account model.AccountInfo, _ model.AccountWakeRequest) string {
+func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo, _ model.AccountWakeRequest) string {
 	if strings.TrimSpace(account.Tokens.AccessToken) != "" && !store.IsOAuthTokenExpiringSoon(account.Tokens, 60) {
 		return account.Tokens.AccessToken
 	}
-	if r.refresh != nil && strings.TrimSpace(account.Tokens.RefreshToken) != "" {
-		if token, _, err := r.refresh(account.Tokens.RefreshToken); err == nil && token != "" {
-			return token
+	if ctx != nil && ctx.Err() != nil {
+		return account.Tokens.AccessToken
+	}
+	r.mu.Lock()
+	refreshCtx := r.refreshCtx
+	refresh := r.refresh
+	r.mu.Unlock()
+	if strings.TrimSpace(account.Tokens.RefreshToken) != "" {
+		if refreshCtx != nil {
+			if token, _, err := refreshCtx(ctx, account.Tokens.RefreshToken); err == nil && token != "" {
+				return token
+			}
+			return account.Tokens.AccessToken
+		}
+		if refresh != nil {
+			if token, _, err := refresh(account.Tokens.RefreshToken); err == nil && token != "" {
+				return token
+			}
 		}
 	}
 	return account.Tokens.AccessToken

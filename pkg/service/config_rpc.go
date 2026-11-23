@@ -77,8 +77,8 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 // SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	relayChanged := false
-	previousOutbound := s.configStore.Get().OutboundProxy
-	previousLightweight := s.configStore.Get().LightweightMode
+	previousOutbound := s.configStore.GetOutboundProxy()
+	previousLightweight := s.configStore.GetLightweightMode()
 	if _, err := s.updateConfigWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
@@ -114,13 +114,14 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	if relayChanged {
 		s.applyRelayConfig()
 	}
-	if previousOutbound != s.configStore.Get().OutboundProxy && s.clientRegistry != nil {
+	if !previousOutbound.Equal(s.configStore.GetOutboundProxy()) && s.clientRegistry != nil {
 		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
 		s.clientRegistry.InvalidateGlobalPool()
 	}
-	if previousLightweight != s.configStore.Get().LightweightMode {
+	nextLightweight := s.configStore.GetLightweightMode()
+	if previousLightweight != nextLightweight {
 		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
-			hook(s.configStore.Get().LightweightMode)
+			hook(nextLightweight)
 		}
 	}
 	if s.quotaPoller != nil {
