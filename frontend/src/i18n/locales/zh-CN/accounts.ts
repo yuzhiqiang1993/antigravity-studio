@@ -158,6 +158,8 @@ export const ZH_ACCOUNTS = {
   accountsWakePillArgonWeekly: "周",
   accountsWakePillShared: "共用",
   accountsWakePillExhausted: "耗尽",
+  accountsWakePoolIndependent: "独立池",
+  accountsWakePoolSharedGemini: "共用 Gemini 池",
   accountsWakeSelectedStats: "已选 $count 个账号",
   accountsWakeConcurrencyStats: "并发 $count",
   accountsProxyConfigTitle: "专属网络代理",

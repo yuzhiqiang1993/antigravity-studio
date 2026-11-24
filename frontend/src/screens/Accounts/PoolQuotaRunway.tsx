@@ -146,7 +146,7 @@ const PoolQuotaRunway: React.FC<{
         exhaustedKey: 'accountsPoolQuotaWeeklyExhaustedCount',
       },
     ];
-  if (family === 'gemini') {
+  if (family === 'gemini' && (argon?.weekly?.validAccounts ?? 0) > 0) {
     rows.push({
       label: t('accountsArgonWeekly'),
       quota: argon?.weekly ?? null,

@@ -97,12 +97,12 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
     if (disp?.state === 'independent') {
       const detail = weekly?.displayText ? ` · ${weekly.displayText}` : '';
       return {
-        text: `独立池${detail}`,
+        text: `${t('accountsWakePoolIndependent')}${detail}`,
         tone: weekly?.isExhausted ? 'inactive' : 'active',
       };
     }
     if (disp?.state === 'shared') {
-      return { text: `共用 Gemini 池`, tone: 'active' };
+      return { text: t('accountsWakePoolSharedGemini'), tone: 'active' };
     }
     return { text: t('accountsWakeTargetAutoDetectBadge'), tone: 'inactive' };
   })();

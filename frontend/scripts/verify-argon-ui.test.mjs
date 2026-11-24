@@ -1210,6 +1210,7 @@ test('quota popup shows independent Argon weekly separately, shared source and a
     modelTab: 'GEMINI',
   }));
   assert.ok(sharedOnly.includes(t('accountsPoolArgonSharedCount', { count: 1 })));
+  assert.ok(!sharedOnly.includes(enUS.accountsArgonWeekly));
   assert.doesNotMatch(sharedOnly, />0%</);
 });
 

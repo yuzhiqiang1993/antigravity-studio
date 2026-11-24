@@ -1,5 +1,5 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../types';
-import { isArgonModel, isIndependentArgonGroup, isMisclassifiedSharedGeminiGroup } from './argonQuota.ts';
+import { capabilityModelBaseKey, isArgonModel, isIndependentArgonGroup, isMisclassifiedSharedGeminiGroup } from './argonQuota.ts';
 
 export { isArgonModel };
 
@@ -241,7 +241,7 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
     const key = group.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || sample.id;
 
     if (activeItems.length > 0) {
-      const noticeItem = activeItems.find((m) => m.tagTitle === 'Notice');
+      const noticeItem = activeItems.find((m) => isNoticeTagTitle(m.tagTitle));
       const status: FeatureModelCapability['status'] = noticeItem ? 'notice' : 'supported';
       const quotaPool: 'standard' | 'advanced' = group.family === 'gemini'
         ? resolveGeminiQuotaPool(activeItems, snapshot, baselineStdGeminiModels)
@@ -291,7 +291,7 @@ export function scoreClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): { tier: str
   if (!lowerID || /-weekly$|-5h$/i.test(lowerID) || /^model_placeholder_m\d+$/i.test(lowerID)) {
     return null;
   }
-  const match = /^(?:models\/)?claude-(opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$/i.exec(lowerID);
+  const match = /^(?:models\/)?claude-(opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$/i.exec(lowerID);
   if (!match) return null;
   const tier = match[1].toLowerCase();
   const major = Number(match[2]) || 0;
@@ -301,11 +301,39 @@ export function scoreClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): { tier: str
   return { tier, major, minor, score: tierScore + major * 100 + minor * 10 };
 }
 
+function isNoticeTagTitle(raw?: string | null): boolean {
+  return /^(?:notice|leaving\s+soon|deprecated|retiring\s+soon)$/i.test(String(raw || '').trim());
+}
+
+function isAdvancedGeminiCohortModel(model: ModelQuotaInfo): boolean {
+  if (isArgonModel(model)) return true;
+  const lowerID = String(model.id || '').trim().toLowerCase();
+  if (!lowerID || model.isInternal || isInternalOrSyntheticModel(lowerID) || /^not[-_\s]/i.test(lowerID)) {
+    return false;
+  }
+  const code = extractGeminiFeatureCode(lowerID);
+  if (code === 'neon' || code === 'carbon' || code === 'hydrogen' || code === 'argon') {
+    return true;
+  }
+  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\b(?:neon|carbon|hydrogen|argon)\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$/i.test(lowerID)) {
+    return true;
+  }
+  const display = String(model.displayName || '').trim().toLowerCase();
+  return display !== '' && !/^not[-_\s]/i.test(display) && /\b(?:neon|carbon|hydrogen|argon)\b/i.test(display);
+}
+
 function resolveModelsCapability(models: ModelQuotaInfo[]): Capability {
-  if (models.some((model) => model.disabled && /-disabled$/i.test(model.id))) return 'disabled';
+  if (models.length === 0) return 'unknown';
+  const disabledBases = new Set(
+    models
+      .filter((model) => model.disabled && /-disabled$/i.test(model.id))
+      .map((model) => capabilityModelBaseKey(model.id)),
+  );
   // The model response is permission evidence, not a quota/admission check.
-  if (models.some((model) => !model.disabled)) return 'supported';
-  return models.length > 0 ? 'disabled' : 'unknown';
+  if (models.some((model) => !model.disabled && !disabledBases.has(capabilityModelBaseKey(model.id)))) {
+    return 'supported';
+  }
+  return 'disabled';
 }
 
 function capability(snapshot: AccountQuotaSnapshot | null | undefined, matches: (model: ModelQuotaInfo) => boolean): Capability {
@@ -327,10 +355,11 @@ function highTierClaudeCapability(snapshot: AccountQuotaSnapshot | null | undefi
 
 export function accountCapabilities(snapshot?: AccountQuotaSnapshot | null) {
   const argon = capability(snapshot, isArgonModel);
+  const advancedGemini = capability(snapshot, isAdvancedGeminiCohortModel);
   const opus55 = highTierClaudeCapability(snapshot);
-  const cohort: NewModelCohort = argon === 'supported' && opus55 === 'supported' ? 'enabled'
-    : argon === 'disabled' && opus55 === 'disabled' ? 'unopened'
-    : argon === 'supported' || opus55 === 'supported' ? 'partial' : 'unknown';
+  const cohort: NewModelCohort = advancedGemini === 'supported' && opus55 === 'supported' ? 'enabled'
+    : advancedGemini === 'disabled' && opus55 === 'disabled' ? 'unopened'
+    : advancedGemini === 'supported' || opus55 === 'supported' ? 'partial' : 'unknown';
   return { argon, opus55, cohort };
 }
 export function matchesCapabilityFilter(snapshot: AccountQuotaSnapshot | undefined, filter: CapabilityFilter): boolean {
@@ -411,6 +440,15 @@ function formatLocalizedDate(raw: string): string | null {
   return null;
 }
 
+function extractSuccessorModel(desc: string): string | undefined {
+  const match = /(?:use|switch\s+to|upgrade\s+to|migrate\s+to|replaced\s+by|try)\s+([A-Za-z0-9][A-Za-z0-9\s._()-]{1,60})/i.exec(desc);
+  if (!match?.[1]) return undefined;
+  const beforePunct = match[1].split(/\.(?!\d)|[,;!?]/)[0] || '';
+  const beforePrep = beforePunct.split(/\s+(?:for|with|on|in|to|at|instead|before|after)\b/)[0] || '';
+  const cleaned = beforePrep.replace(/[.!?\s]+$/, '').trim();
+  return cleaned.length >= 2 ? cleaned : undefined;
+}
+
 function localizeFeatureDescription(feat: FeatureModelCapability, language: 'zh-CN' | 'en-US'): string {
   const desc = (feat.tagDescription || '').trim();
   const title = (feat.tagTitle || '').trim();
@@ -424,6 +462,15 @@ function localizeFeatureDescription(feat: FeatureModelCapability, language: 'zh-
   if (/[\u4e00-\u9fff]/.test(desc)) return desc;
 
   const combined = `${title} ${desc}`.trim();
+  if (feat.status === 'notice' || /\b(?:leaving\s+soon|retiring\s+soon|deprecat|retire|sunset|discontinu|remov|shutdown|no\s+longer)\b/i.test(combined)) {
+    const dateLabel = formatLocalizedDate(desc);
+    const successor = extractSuccessorModel(desc);
+    const parts = ['即将停供'];
+    if (dateLabel) parts.push(`预计 ${dateLabel}${dateLabel.endsWith('日') ? '' : ' '}下线`);
+    if (successor) parts.push(`建议改用 ${successor}`);
+    return parts.length > 1 ? `${parts[0]}（${parts.slice(1).join('，')}）` : parts[0];
+  }
+
   const hasUltra = /\bultra\b/i.test(desc);
   const hasPro = /\bpro\b/i.test(desc);
   const hasEnterprise = /\benterprise\b/i.test(desc);
@@ -439,16 +486,6 @@ function localizeFeatureDescription(feat: FeatureModelCapability, language: 'zh-
   }
   if (/\b(?:waitlist|early access|invite)\b/i.test(combined)) {
     return '当前处于受邀或候补测试阶段，暂未开通';
-  }
-
-  if (feat.status === 'notice' || /\b(?:deprecat|retire|sunset|discontinu|remov|shutdown|no longer)\b/i.test(combined)) {
-    const dateLabel = formatLocalizedDate(desc);
-    const successorMatch = /(?:use|switch\s+to|upgrade\s+to|replaced\s+by|try)\s+([A-Za-z0-9][A-Za-z0-9\s._()-]{2,40})/i.exec(desc);
-    const successor = successorMatch?.[1]?.replace(/[.!?\s]+$/, '').trim();
-    const parts = ['即将停供'];
-    if (dateLabel) parts.push(`预计 ${dateLabel}${dateLabel.endsWith('日') ? '' : ' '}下线`);
-    if (successor) parts.push(`建议改用 ${successor}`);
-    return parts.length > 1 ? `${parts[0]}（${parts.slice(1).join('，')}）` : parts[0];
   }
 
   if (feat.status === 'supported') {
