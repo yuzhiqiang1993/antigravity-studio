@@ -3,7 +3,6 @@ package catalog
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,7 +62,7 @@ type FetchOptions struct {
 	AccessToken string
 	// RefreshToken 当前账号的刷新令牌（可选，用于 401 自动续期）
 	RefreshToken string
-	// ExpiryTimestamp 令牌过期时间（Unix 秒）
+	// ExpiryTimestamp 令牌过期时间（兼容 Unix 秒与毫秒）
 	ExpiryTimestamp int64
 	// TokenRefresh 令牌续期回调，沿用请求 context，返回新的 accessToken
 	TokenRefresh func(ctx context.Context, refreshToken string) (string, error)
@@ -92,10 +91,13 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 	attemptedRefresh := false
 	refreshedIn := false
 
-	// 预检：如果 token 为空或即将过期（60 秒内），优先尝试刷新
-	nowSec := time.Now().Unix()
-	isExpired := opts.ExpiryTimestamp <= nowSec+60
-	if (strings.TrimSpace(token) == "" || isExpired) && opts.RefreshToken != "" && opts.TokenRefresh != nil {
+	// 预检：如果 token 为空、为宿主占位令牌或即将过期（60 秒内），优先尝试刷新
+	tokens := model.OAuthTokens{
+		AccessToken:     token,
+		RefreshToken:    opts.RefreshToken,
+		ExpiryTimestamp: opts.ExpiryTimestamp,
+	}
+	if tokens.IsExpiringSoon(60) && opts.RefreshToken != "" && opts.TokenRefresh != nil {
 		attemptedRefresh = true
 		newToken, err := opts.TokenRefresh(ctx, opts.RefreshToken)
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -195,7 +197,7 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 				}
 				continue
 			}
-			pid, _ := extractLoadCodeAssistMeta(body)
+			pid := network.ParseCloudCodeProjectID([]byte(body))
 			if pid == "" {
 				if reason, blocked := extractLoadCodeAssistIneligibleLocation(body); blocked {
 					return "", &network.UpstreamNodeError{
@@ -324,34 +326,6 @@ func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, 
 		return "", resp.StatusCode, fmt.Errorf("官方接口响应超过 %d 字节限制", maxCatalogResponseBytes)
 	}
 	return string(data), resp.StatusCode, nil
-}
-
-// extractLoadCodeAssistMeta 从 loadCodeAssist 响应中提取 projectID 与有效订阅层级 userTier（paidTier 优先）。
-func extractLoadCodeAssistMeta(body string) (projectID, userTier string) {
-	var root map[string]any
-	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return "", ""
-	}
-	if nested, ok := root["response"].(map[string]any); ok {
-		root = nested
-	}
-	projectID = network.ParseCloudCodeProjectID([]byte(body))
-	extractTierID := func(key string) string {
-		obj, ok := root[key].(map[string]any)
-		if !ok {
-			return ""
-		}
-		for _, field := range []string{"id", "tierId"} {
-			if id, ok := obj[field].(string); ok && strings.TrimSpace(id) != "" {
-				return strings.TrimSpace(id)
-			}
-		}
-		return ""
-	}
-	if userTier = extractTierID("paidTier"); userTier == "" {
-		userTier = extractTierID("currentTier")
-	}
-	return projectID, userTier
 }
 
 // envVar 读取环境变量（独立包装便于测试替换）。

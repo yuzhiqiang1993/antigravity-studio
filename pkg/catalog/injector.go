@@ -247,6 +247,12 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 		if policy.Enabled {
 			if resolved := model.ResolveEffectiveCompressionPolicy(&policy, capacity, outputLimit); resolved != nil {
 				effective = resolved
+			} else if capacity == nil && policy.MaxTokenLimit > 0 {
+				cp := policy
+				cp.TokenThreshold = min(max(policy.TokenThreshold, 0), policy.MaxTokenLimit)
+				effective = &cp
+			} else {
+				continue
 			}
 		}
 

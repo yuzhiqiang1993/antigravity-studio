@@ -276,7 +276,7 @@ func (r *AccountWakeRunner) WakeSingle(
 		r.singleMu.Unlock()
 	}()
 
-	token := r.accessToken(subCtx, *targetAccount, model.AccountWakeRequest{})
+	token := r.accessToken(subCtx, *targetAccount)
 	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt, func(partial model.AccountWakeItemState) {
 		r.mu.Lock()
 		if !r.progress.IsRunning && r.onProgress != nil {
@@ -348,7 +348,7 @@ func (r *AccountWakeRunner) wakeOne(
 	if !r.updateState(runID, account.ID, model.AccountWakeStatusRunning, nil) {
 		return
 	}
-	token := r.accessToken(ctx, account, req)
+	token := r.accessToken(ctx, account)
 	state := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt, func(partial model.AccountWakeItemState) {
 		r.updateState(runID, account.ID, model.AccountWakeStatusRunning, func(st *model.AccountWakeItemState) {
 			*st = partial
@@ -358,8 +358,8 @@ func (r *AccountWakeRunner) wakeOne(
 	r.applyState(runID, account.ID, state, state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess)
 }
 
-func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo, _ model.AccountWakeRequest) string {
-	if strings.TrimSpace(account.Tokens.AccessToken) != "" && !store.IsOAuthTokenExpiringSoon(account.Tokens, 60) {
+func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo) string {
+	if strings.TrimSpace(account.Tokens.AccessToken) != "" && !account.Tokens.IsExpiringSoon(60) {
 		return account.Tokens.AccessToken
 	}
 	if ctx != nil && ctx.Err() != nil {

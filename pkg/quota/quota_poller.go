@@ -107,17 +107,6 @@ func (qp *QuotaPoller) Wake() {
 	}
 }
 
-func CalculateConcurrency(accountsCount int) int {
-	dynamic := (accountsCount + 1) / 2
-	if dynamic < 8 {
-		return 8
-	}
-	if dynamic > 32 {
-		return 32
-	}
-	return dynamic
-}
-
 const (
 	maxIdleWait                     = 60 * time.Second
 	disabledIdleWait                = 5 * time.Minute

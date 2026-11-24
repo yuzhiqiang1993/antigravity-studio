@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -508,75 +506,4 @@ func (s *ClaudeScreeningService) ApplyScreeningResults() (int, error) {
 		return 0, err
 	}
 	return len(updates), nil
-}
-
-func (s *ClaudeScreeningService) resolveAccountClaudeModels(account model.AccountInfo, requested []ClaudeModelOption) []ClaudeModelOption {
-	if s.deps.GetQuotaSnapshot == nil {
-		return requested
-	}
-	snap, ok := s.deps.GetQuotaSnapshot(account.ID)
-	if !ok || snap.IsForbidden || snap.IsError || len(snap.Models) == 0 {
-		return requested
-	}
-	allowedByID := make(map[string]model.ModelQuotaInfo)
-	var snapshotOptions []ClaudeModelOption
-	for _, q := range snap.Models {
-		if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
-			continue
-		}
-		opt := buildClaudeOptionFromQuota(q)
-		snapshotOptions = append(snapshotOptions, opt)
-		for _, c := range opt.CandidateIDs {
-			if norm := strings.ToLower(model.NormalizeModelID(c)); norm != "" {
-				allowedByID[norm] = q
-			}
-		}
-	}
-	if len(snapshotOptions) == 0 {
-		return requested
-	}
-	var matched []ClaudeModelOption
-	for _, req := range requested {
-		if q, ok := matchQuotaForClaudeOption(req, allowedByID); ok {
-			merged := req
-			merged.CandidateIDs = mergeClaudeCandidateIDs(q, req.CandidateIDs)
-			matched = append(matched, merged)
-		}
-	}
-	if len(matched) > 0 {
-		return matched
-	}
-	// 请求的模型不在该账号快照可用集中（如普通 Pro 无 5.5 但有 4.6）：优先回退账号自身可用基础款。
-	sort.SliceStable(snapshotOptions, func(i, j int) bool {
-		ri := wakeFallbackModelRank(model.AccountWakeTargetClaude, model.OfficialCatalogModel{CatalogModelID: snapshotOptions[i].ID})
-		rj := wakeFallbackModelRank(model.AccountWakeTargetClaude, model.OfficialCatalogModel{CatalogModelID: snapshotOptions[j].ID})
-		if ri != rj {
-			return ri < rj
-		}
-		return snapshotOptions[i].ID < snapshotOptions[j].ID
-	})
-	return snapshotOptions[:1]
-}
-
-func matchQuotaForClaudeOption(opt ClaudeModelOption, allowed map[string]model.ModelQuotaInfo) (model.ModelQuotaInfo, bool) {
-	if q, ok := allowed[strings.ToLower(model.NormalizeModelID(opt.ID))]; ok {
-		return q, true
-	}
-	for _, c := range opt.CandidateIDs {
-		if q, ok := allowed[strings.ToLower(model.NormalizeModelID(c))]; ok {
-			return q, true
-		}
-	}
-	return model.ModelQuotaInfo{}, false
-}
-
-func mergeClaudeCandidateIDs(q model.ModelQuotaInfo, existing []string) []string {
-	var out []string
-	for _, raw := range append([]string{q.ID, q.RuntimeModelID}, existing...) {
-		v := strings.TrimSpace(raw)
-		if v != "" && !slices.Contains(out, v) {
-			out = append(out, v)
-		}
-	}
-	return out
 }

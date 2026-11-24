@@ -7,14 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // testAccountClaude 对单账号执行多模型多轮发信检测。
@@ -30,7 +27,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 	}
 
 	token := strings.TrimSpace(account.Tokens.AccessToken)
-	expired := store.IsOAuthTokenExpiringSoon(account.Tokens, 60)
+	expired := account.Tokens.IsExpiringSoon(60)
 	if (token == "" || expired) && strings.TrimSpace(account.Tokens.RefreshToken) != "" {
 		onProgress(0, len(models)*rounds, "正在刷新 Access Token...")
 		if s.deps.RefreshAccessToken == nil {
@@ -323,7 +320,7 @@ func hasCandidateContent(element any) bool {
 
 func usableScreeningToken(tokens model.OAuthTokens) bool {
 	token := strings.TrimSpace(tokens.AccessToken)
-	return token != "" && !strings.HasPrefix(token, "host:") && !store.IsOAuthTokenExpired(tokens)
+	return token != "" && !strings.HasPrefix(token, "host:") && !tokens.IsExpired()
 }
 
 func claudeModelResult(err error) model.ProviderStatus {
@@ -362,168 +359,6 @@ func claudeModelAccessDenied(body string) bool {
 		return true
 	}
 	return false
-}
-
-// ExtractClaudeModels 从官方目录模型中提取 Claude 族候选。
-func ExtractClaudeModels(models []model.OfficialCatalogModel) []ClaudeModelOption {
-	if len(models) == 0 {
-		return nil
-	}
-
-	var claudeModels []model.OfficialCatalogModel
-	for _, m := range models {
-		if IsClaudeModel(m) {
-			claudeModels = append(claudeModels, m)
-		}
-	}
-
-	var targets []model.OfficialCatalogModel
-	for _, m := range claudeModels {
-		if !m.IsDeprecated {
-			targets = append(targets, m)
-		}
-	}
-	if len(targets) == 0 {
-		targets = claudeModels
-	}
-
-	sort.SliceStable(targets, func(i, j int) bool {
-		oi, oj := int64(1<<62), int64(1<<62)
-		if targets[i].AgentSortOrder != nil {
-			oi = *targets[i].AgentSortOrder
-		}
-		if targets[j].AgentSortOrder != nil {
-			oj = *targets[j].AgentSortOrder
-		}
-		if oi != oj {
-			return oi < oj
-		}
-		return targets[i].CatalogModelID < targets[j].CatalogModelID
-	})
-
-	seen := map[string]bool{}
-	var out []ClaudeModelOption
-	for _, m := range targets {
-		if seen[m.CatalogModelID] {
-			continue
-		}
-		seen[m.CatalogModelID] = true
-
-		var candidates []string
-		addUnique := func(v string) {
-			v = strings.TrimSpace(v)
-			if v == "" || slices.Contains(candidates, v) {
-				return
-			}
-			candidates = append(candidates, v)
-		}
-		addUnique(m.CatalogModelID)
-		addUnique(m.RuntimeModelID)
-		addUnique(m.CanonicalModelID)
-		addUnique(m.ProviderModelID)
-		if len(candidates) == 0 {
-			candidates = []string{m.CatalogModelID}
-		}
-
-		displayName := m.DisplayName
-		if strings.TrimSpace(displayName) == "" {
-			displayName = m.CatalogModelID
-		}
-
-		out = append(out, ClaudeModelOption{
-			ID:           m.CatalogModelID,
-			DisplayName:  displayName,
-			CandidateIDs: candidates,
-		})
-	}
-	return out
-}
-
-// ExtractClaudeModelsWithQuotas 从官方目录与账号快照中合并提取非禁用 Claude 族候选模型。
-func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas map[string]model.AccountQuotaSnapshot) []ClaudeModelOption {
-	out := ExtractClaudeModels(models)
-	if len(quotas) == 0 {
-		return out
-	}
-	seen := make(map[string]bool, len(out)*2)
-	for _, opt := range out {
-		seen[strings.ToLower(model.NormalizeModelID(opt.ID))] = true
-		for _, c := range opt.CandidateIDs {
-			seen[strings.ToLower(model.NormalizeModelID(c))] = true
-		}
-	}
-	var extra []ClaudeModelOption
-	for _, snap := range quotas {
-		if snap.IsForbidden || snap.IsError {
-			continue
-		}
-		for _, q := range snap.Models {
-			if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
-				continue
-			}
-			norm := strings.ToLower(model.NormalizeModelID(q.ID))
-			if norm == "" || seen[norm] {
-				continue
-			}
-			seen[norm] = true
-			extra = append(extra, buildClaudeOptionFromQuota(q))
-		}
-	}
-	sort.SliceStable(extra, func(i, j int) bool { return extra[i].ID < extra[j].ID })
-	return append(out, extra...)
-}
-
-func isClaudeQuotaModel(q model.ModelQuotaInfo) bool {
-	if q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), "claude") {
-		return true
-	}
-	return isClaudeModelName(q.ID) || (q.RuntimeModelID != "" && isClaudeModelName(q.RuntimeModelID))
-}
-
-func buildClaudeOptionFromQuota(q model.ModelQuotaInfo) ClaudeModelOption {
-	var candidates []string
-	for _, raw := range []string{q.ID, q.RuntimeModelID} {
-		v := strings.TrimSpace(raw)
-		if v != "" && !slices.Contains(candidates, v) {
-			candidates = append(candidates, v)
-		}
-	}
-	display := q.ID
-	if strings.TrimSpace(q.DisplayName) != "" {
-		display = strings.TrimSpace(q.DisplayName)
-	}
-	return ClaudeModelOption{ID: q.ID, DisplayName: display, CandidateIDs: candidates}
-}
-
-// IsClaudeModel 判定模型是否属于 Claude 族。
-func IsClaudeModel(m model.OfficialCatalogModel) bool {
-	if containsFold(m.ProviderVendor, "anthropic") || containsFold(m.CatalogAPIProvider, "anthropic") {
-		return true
-	}
-	keywords := []string{"claude", "sonnet", "opus", "haiku"}
-	matches := func(v string) bool {
-		for _, kw := range keywords {
-			if containsFold(v, kw) {
-				return true
-			}
-		}
-		return false
-	}
-	var title string
-	if m.Tags != nil {
-		title = m.Tags.Title
-	}
-	return matches(m.CatalogModelID) ||
-		matches(m.DisplayName) ||
-		matches(m.CanonicalModelID) ||
-		matches(m.ProviderModelID) ||
-		matches(m.BaseModelID) ||
-		matches(m.RuntimeModelID) ||
-		matches(title)
-}
-
-func containsFold(s, substr string) bool {
-	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
 // claudeNumericFromAny 宽松地把任意 JSON 数值转成 int。

@@ -292,24 +292,25 @@ func normalizeWindow(raw string) model.QuotaWindow {
 	}
 }
 
+func quotaWindowRank(w model.QuotaWindow) int {
+	switch w {
+	case model.QuotaWindowFiveHour:
+		return 0
+	case model.QuotaWindowWeekly:
+		return 1
+	case model.QuotaWindowDaily:
+		return 2
+	default:
+		return 3
+	}
+}
+
 // sortQuotaBuckets 归一化各分组内的窗口顺序：5h 在前，weekly 居中，daily 在后。
 func sortQuotaBuckets(groups []model.QuotaGroup) {
-	rank := func(w model.QuotaWindow) int {
-		switch w {
-		case model.QuotaWindowFiveHour:
-			return 0
-		case model.QuotaWindowWeekly:
-			return 1
-		case model.QuotaWindowDaily:
-			return 2
-		default:
-			return 3
-		}
-	}
 	for i := range groups {
 		buckets := groups[i].Buckets
 		sort.SliceStable(buckets, func(a, b int) bool {
-			return rank(buckets[a].Window) < rank(buckets[b].Window)
+			return quotaWindowRank(buckets[a].Window) < quotaWindowRank(buckets[b].Window)
 		})
 		groups[i].Buckets = buckets
 	}
@@ -317,21 +318,9 @@ func sortQuotaBuckets(groups []model.QuotaGroup) {
 
 // sortModelQuotaWindows 归一化模型池配额列表的窗口顺序。
 func sortModelQuotaWindows(list []model.ModelQuotaInfo) {
-	rank := func(w model.QuotaWindow) int {
-		switch w {
-		case model.QuotaWindowFiveHour:
-			return 0
-		case model.QuotaWindowWeekly:
-			return 1
-		case model.QuotaWindowDaily:
-			return 2
-		default:
-			return 3
-		}
-	}
 	sort.SliceStable(list, func(a, b int) bool {
-		if rank(list[a].Window) != rank(list[b].Window) {
-			return rank(list[a].Window) < rank(list[b].Window)
+		if ra, rb := quotaWindowRank(list[a].Window), quotaWindowRank(list[b].Window); ra != rb {
+			return ra < rb
 		}
 		return list[a].ID < list[b].ID
 	})

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -209,7 +208,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 		}
 
 		// 完整读取短流响应直至 EOF，避免收到首帧即 Close() 发送 RST_STREAM 触发风控统计。
-		respBody, readErr := readWakeStreamContext(ctx, resp.Body)
+		respBody, readErr := network.DrainStreamResponse(ctx, resp.Body, 2<<20)
 		resp.Body.Close()
 		rateLimited := resp.StatusCode == http.StatusTooManyRequests
 		if readErr != nil {
@@ -248,38 +247,6 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 	}
 
 	return buildFailedWakeResult(account, uniqueCandidates[0], startTime, uniqueCandidates[len(uniqueCandidates)-1], chosenFailure), nil
-}
-
-// readWakeStream 按 SSE 事件边界增量读取响应（默认 Background Context）。
-func readWakeStream(body io.Reader) ([]byte, error) {
-	return readWakeStreamContext(context.Background(), body)
-}
-
-// readWakeStreamContext 完整读取 SSE 唤醒短响应流直至 io.EOF；上限 2MB，超限准确停在 limit+1 并返回明确错误。
-func readWakeStreamContext(ctx context.Context, body io.Reader) ([]byte, error) {
-	const maxWakeResponseBytes = 2 * 1024 * 1024
-
-	var buf bytes.Buffer
-	limited := io.LimitReader(body, maxWakeResponseBytes+1)
-	chunk := make([]byte, 4096)
-	for {
-		if err := ctx.Err(); err != nil {
-			return buf.Bytes(), err
-		}
-		n, err := limited.Read(chunk)
-		if n > 0 {
-			buf.Write(chunk[:n])
-			if buf.Len() > maxWakeResponseBytes {
-				return buf.Bytes()[:maxWakeResponseBytes], fmt.Errorf("唤醒响应超过 %d 字节限制", maxWakeResponseBytes)
-			}
-		}
-		if err != nil {
-			if err == io.EOF {
-				return buf.Bytes(), nil
-			}
-			return buf.Bytes(), err
-		}
-	}
 }
 
 func extractStreamResponseText(body string) string {
