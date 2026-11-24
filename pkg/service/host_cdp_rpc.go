@@ -12,6 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 const (
@@ -26,8 +27,8 @@ func (s *StudioService) GetHostCDPStatus() ([]model.HostCDPStatus, error) {
 	if s.cdpManager == nil {
 		return []model.HostCDPStatus{}, errors.New("CDP 管理器未初始化")
 	}
-	s.syncHostCustomPaths()
-	s.syncCDPCustomPaths()
+	syncHostCustomPaths(s)
+	syncCDPCustomPaths(s.cdpManager, s.configStore)
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), 8*time.Second)
 	defer cancel()
@@ -51,13 +52,13 @@ func (s *StudioService) EnableHostCDPDebug(hostType string) error {
 	if !ok {
 		return fmt.Errorf("不支持的宿主类型 %q，仅支持 app / ide / extension(vscode)", hostType)
 	}
-	s.syncHostCustomPaths()
-	s.syncCDPCustomPaths()
+	syncHostCustomPaths(s)
+	syncCDPCustomPaths(s.cdpManager, s.configStore)
 
 	if err := s.cdpManager.EnableHostDebug(ht); err != nil {
 		return err
 	}
-	s.emitCDPStatusChanged(s.operationContext())
+	emitCDPStatusChanged(s, s.operationContext())
 	return nil
 }
 
@@ -70,18 +71,18 @@ func (s *StudioService) InjectHostComposer(hostType string) error {
 	if err != nil {
 		return err
 	}
-	s.syncHostCustomPaths()
-	s.syncCDPCustomPaths()
+	syncHostCustomPaths(s)
+	syncCDPCustomPaths(s.cdpManager, s.configStore)
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), 15*time.Second)
 	defer cancel()
 
 	if err := s.cdpManager.StartInjection(ctx, target); err != nil {
-		s.emitCDPStatusChanged(ctx)
+		emitCDPStatusChanged(s, ctx)
 		return err
 	}
-	s.emitCDPStatusChanged(ctx)
-	s.enqueueHUDPush("")
+	emitCDPStatusChanged(s, ctx)
+	s.hud.enqueuePush(s.cdpManager, "")
 	return nil
 }
 
@@ -97,7 +98,7 @@ func (s *StudioService) StopHostComposer(hostType string) error {
 	if err := s.cdpManager.StopInjection(target); err != nil {
 		return err
 	}
-	s.emitCDPStatusChanged(s.operationContext())
+	emitCDPStatusChanged(s, s.operationContext())
 	return nil
 }
 
@@ -118,7 +119,7 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 	current := s.configStore.Get()
 	// 只校验新选择；旧型号下架不能阻止用户单独关闭 HUD。
 	if normalized.OptimizeModel != "" && normalized.OptimizeModel != current.ComposerHUD.OptimizeModel {
-		if _, err := s.selectedOptimizeOption(current, normalized.OptimizeModel); err != nil {
+		if _, err := selectedOptimizeOption(s, current, normalized.OptimizeModel); err != nil {
 			return err
 		}
 	}
@@ -128,20 +129,19 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 	}); err != nil {
 		return err
 	}
-	// 配置已提交落盘后，若已有注入页面，异步通知最新默认优化风格（不阻塞 RPC）
-	s.enqueueHUDPush("")
+	s.hud.enqueuePush(s.cdpManager, "")
 	return nil
 }
 
-func (s *StudioService) syncCDPCustomPaths() {
-	if s == nil || s.cdpManager == nil || s.configStore == nil {
+func syncCDPCustomPaths(cdpManager *host.CDPManager, configStore *store.ConfigStore) {
+	if cdpManager == nil || configStore == nil {
 		return
 	}
-	s.cdpManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
+	cdpManager.SetCustomPaths(configStore.Get().CustomHostPaths)
 }
 
-func (s *StudioService) startCDPAutoInject(ctx context.Context) {
-	if s.cdpManager == nil || s.configStore == nil {
+func startCDPAutoInject(s *StudioService, ctx context.Context) {
+	if s == nil || s.cdpManager == nil || s.configStore == nil {
 		return
 	}
 	s.hud.ensureChannels()
@@ -200,26 +200,24 @@ func (s *StudioService) startCDPAutoInject(ctx context.Context) {
 			if !model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject {
 				continue
 			}
-			s.syncHostCustomPaths()
-			s.syncCDPCustomPaths()
+			syncHostCustomPaths(s)
+			syncCDPCustomPaths(s.cdpManager, s.configStore)
 			injectCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-			// 各宿主错误保留在 CDP 状态中；下一轮继续恢复，不因一次失败退出。
 			started, statuses, err := s.cdpManager.ReconcileAutoInjectionWithStatus(injectCtx)
 			cancel()
 			if err != nil && len(statuses) == 0 {
-				// 注入超时或探测中断时，在生命周期下使用独立短预算发布最新状态。
-				s.emitCDPStatusChanged(ctx)
+				emitCDPStatusChanged(s, ctx)
 			} else if len(statuses) > 0 {
-				s.publishCDPStatuses(statuses, false)
+				s.hud.publishCDPStatuses(statuses, false, s.desktopHostBridge(), s.eventBus)
 			}
 			if started {
-				s.enqueueHUDPush("")
+				s.hud.enqueuePush(s.cdpManager, "")
 			}
 		}
 	})
 }
 
-func (s *StudioService) emitCDPStatusChanged(ctx context.Context) {
+func emitCDPStatusChanged(s *StudioService, ctx context.Context) {
 	if s == nil || s.cdpManager == nil || s.eventBus == nil {
 		return
 	}
@@ -233,32 +231,33 @@ func (s *StudioService) emitCDPStatusChanged(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	s.publishCDPStatuses(statuses, true)
+	s.hud.publishCDPStatuses(statuses, true, s.desktopHostBridge(), s.eventBus)
 }
 
-func (s *StudioService) publishCDPStatuses(statuses []model.HostCDPStatus, force bool) bool {
-	if s == nil || s.eventBus == nil {
+func (h *composerHUDCoordinator) publishCDPStatuses(statuses []model.HostCDPStatus, force bool, bridge DesktopHostBridge, eventBus *EventBus) bool {
+	if h == nil || eventBus == nil {
 		return false
 	}
 	cloned := slices.Clone(statuses)
-	s.hud.statusMu.Lock()
-	unchanged := !force && s.hud.hasStatuses && slices.Equal(s.hud.lastStatuses, cloned)
+	h.statusMu.Lock()
+	unchanged := !force && h.hasStatuses && slices.Equal(h.lastStatuses, cloned)
 	if !unchanged {
-		s.hud.lastStatuses = cloned
-		s.hud.hasStatuses = true
+		h.lastStatuses = cloned
+		h.hasStatuses = true
 	}
-	s.hud.statusMu.Unlock()
+	h.statusMu.Unlock()
 	if unchanged {
 		return false
 	}
-	if hook := s.desktopHostBridge().SyncSessionBroadcaster; hook != nil {
+	if hook := bridge.SyncSessionBroadcaster; hook != nil {
 		hook()
 	}
-	s.eventBus.EmitHostCDPStatusChanged(statuses)
+	eventBus.EmitHostCDPStatusChanged(statuses)
 	return true
 }
 
-func (s *StudioService) handleCDPBridgeRequest(
+func handleCDPBridgeRequest(
+	s *StudioService,
 	ctx context.Context,
 	hostType model.HostType,
 	_ string,
@@ -280,30 +279,23 @@ func (s *StudioService) handleCDPBridgeRequest(
 	if err := json.Unmarshal([]byte(payloadJSON), &req); err != nil {
 		return "", fmt.Errorf("解析 Bridge 请求失败: %w", err)
 	}
-	rawConvID := strings.TrimSpace(req.ConversationID)
-	if rawConvID == "" {
-		rawConvID = strings.TrimSpace(req.ConversationIDAlt)
-	}
-	domCtxWin := strings.TrimSpace(req.DOMContextWindow)
-	if domCtxWin == "" {
-		domCtxWin = strings.TrimSpace(req.DOMContextWindowAlt)
-	}
-	domModelLabel := strings.TrimSpace(req.DOMModelLabel)
-	if domModelLabel == "" {
-		domModelLabel = strings.TrimSpace(req.DOMModelLabelAlt)
-	}
-	modelID := strings.TrimSpace(req.ModelID)
-	if modelID == "" {
-		modelID = strings.TrimSpace(req.ModelIDAlt)
+	rawConvID := firstNonEmpty(req.ConversationID, req.ConversationIDAlt)
+	domCtxWin := firstNonEmpty(req.DOMContextWindow, req.DOMContextWindowAlt)
+	domModelLabel := firstNonEmpty(req.DOMModelLabel, req.DOMModelLabelAlt)
+	modelID := firstNonEmpty(req.ModelID, req.ModelIDAlt)
+
+	var cfgStore *store.ConfigStore
+	if s != nil {
+		cfgStore = s.configStore
 	}
 
 	switch strings.TrimSpace(req.Action) {
 	case hudBridgeActionGetMetrics:
 		convID, ok := normalizeHUDConversationID(rawConvID)
 		if !ok {
-			return "", s.hudLocalizedError("会话 ID 格式非法", "Invalid conversation ID")
+			return "", hudLocalizedError(cfgStore, "会话 ID 格式非法", "Invalid conversation ID")
 		}
-		metrics := s.buildComposerHUDMetrics(ctx, hostType, convID, domCtxWin, domModelLabel)
+		metrics := buildComposerHUDMetrics(s, ctx, hostType, convID, domCtxWin, domModelLabel)
 		raw, err := json.Marshal(metrics)
 		if err != nil {
 			return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)
@@ -312,7 +304,7 @@ func (s *StudioService) handleCDPBridgeRequest(
 
 	case hudBridgeActionOptimize:
 		ctx = context.WithValue(ctx, promptOptimizeHostKey{}, hostType)
-		out, err := s.optimizePromptWithEndpoint(ctx, model.PromptOptimizeRequest{
+		out, err := optimizePromptWithEndpoint(s, ctx, model.PromptOptimizeRequest{
 			Text:           req.Text,
 			Style:          req.Style,
 			ModelID:        modelID,
@@ -327,25 +319,26 @@ func (s *StudioService) handleCDPBridgeRequest(
 		}
 		return string(raw), nil
 	default:
-		return "", s.hudLocalizedError(
+		return "", hudLocalizedError(
+			cfgStore,
 			fmt.Sprintf("不支持的 Bridge 操作 %q", req.Action),
 			fmt.Sprintf("Unsupported bridge action %q", req.Action),
 		)
 	}
 }
 
-func (s *StudioService) currentHUDLanguage() string {
-	if s == nil || s.configStore == nil {
+func currentHUDLanguage(configStore *store.ConfigStore) string {
+	if configStore == nil {
 		return "zh-CN"
 	}
-	if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+	if snap := configStore.ReadOnlySnapshot(); snap != nil {
 		return model.NormalizeHUDLanguage(snap.Language)
 	}
 	return "zh-CN"
 }
 
-func (s *StudioService) hudLocalizedError(zh, en string) error {
-	if model.IsEnglishLanguage(s.currentHUDLanguage()) {
+func hudLocalizedError(configStore *store.ConfigStore, zh, en string) error {
+	if model.IsEnglishLanguage(currentHUDLanguage(configStore)) {
 		return errors.New(en)
 	}
 	return errors.New(zh)
@@ -368,10 +361,7 @@ func normalizeCDPOperationTarget(raw string) (model.HostType, error) {
 // 含路径穿越、分隔符或超出合法标识规范的非空值返回 ("", false)。
 func normalizeHUDConversationID(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", true
-	}
-	if isHUDPlaceholderConversationID(trimmed) {
+	if trimmed == "" || isHUDPlaceholderConversationID(trimmed) {
 		return "", true
 	}
 	if !session.IsValidSessionID(trimmed) {

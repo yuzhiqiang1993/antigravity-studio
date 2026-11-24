@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
 func stripHUDModelPrefix(raw string) string {
@@ -418,7 +419,8 @@ func parseHUDActivityIdentityAndExtra(r model.ActivityLog) (hudModelIdentityPayl
 	return idDoc, extraDoc
 }
 
-func (s *StudioService) buildComposerHUDRoutingFromActivity(
+func buildComposerHUDRoutingFromActivity(
+	proxyServer *proxy.Server,
 	latest model.ActivityLog,
 	anchor model.ActivityLog,
 	list []model.ActivityLog,
@@ -459,7 +461,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 
 	quota := anchorQuotaBadge
 	if routingRow.ID != anchor.ID || quota == "" {
-		quota = s.resolveHUDQuotaBadge(hudStringPtrVal(routingRow.RoutedAccountID), hudStringPtrVal(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, modelID)
+		quota = resolveHUDQuotaBadge(proxyServer, hudStringPtrVal(routingRow.RoutedAccountID), hudStringPtrVal(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, modelID)
 	}
 
 	return &model.ComposerHUDRoutingMetrics{
@@ -483,15 +485,15 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 	}
 }
 
-func (s *StudioService) resolveHUDQuotaBadge(accountID, accountEmail string, isOfficial bool, modelID string) string {
+func resolveHUDQuotaBadge(proxyServer *proxy.Server, accountID, accountEmail string, isOfficial bool, modelID string) string {
 	if !isOfficial {
 		if strings.TrimSpace(accountID) != "" {
 			return "BYOK"
 		}
 		return ""
 	}
-	if s == nil || s.proxyServer == nil {
+	if proxyServer == nil {
 		return ""
 	}
-	return s.proxyServer.ResolveQuotaBadgeText(strings.TrimSpace(accountID), strings.TrimSpace(accountEmail), strings.TrimSpace(modelID))
+	return proxyServer.ResolveQuotaBadgeText(strings.TrimSpace(accountID), strings.TrimSpace(accountEmail), strings.TrimSpace(modelID))
 }

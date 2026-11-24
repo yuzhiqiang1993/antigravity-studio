@@ -11,7 +11,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
-func (s *StudioService) queryHUDCascadeRPCSnapshot(
+func queryHUDCascadeRPCSnapshot(
+	s *StudioService,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -35,10 +36,10 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		return nil
 	}
 
-	rpcAgg, latestCost := s.cascadeHUDUsage(snap)
+	rpcAgg, latestCost := cascadeHUDUsage(&s.pricing, snap)
 
 	srcLabel := hudLocalizedText(lang, "实时同步", "Live Sync")
-	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(snap.LatestModelID, snap.MaxContextTokens, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, snap.LatestModelID, snap.MaxContextTokens, domLimit)
 	remaining, usedPct := computeHUDContextPercent(snap.LatestContextTokens, limitTokens)
 	ctxMetrics := &model.ComposerHUDContextMetrics{
 		UsedTokens:           snap.LatestContextTokens,
@@ -96,7 +97,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 	}
 }
 
-func (s *StudioService) cascadeHUDUsage(snap *host.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
+func cascadeHUDUsage(pricing *pricingCoordinator, snap *host.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
 	rpcAgg := hudSessionAggregates{
 		RequestCount:    len(snap.Turns),
 		AvgFirstTokenMs: snap.AvgFirstTokenMs,
@@ -123,7 +124,8 @@ func (s *StudioService) cascadeHUDUsage(snap *host.CascadeGeneratorSnapshot) (hu
 		}
 		// EstimateCost 要求 output 与 reasoning 互斥；t.OutputTokens 包含推理 Token，算价时扣除思考部分。
 		outTextTokens := max(int64(0), t.OutputTokens-t.ReasoningTokens)
-		c := s.estimateHUDActivityCost(
+		c := estimateHUDActivityCost(
+			pricing,
 			t.ModelID,
 			true,
 			"",
@@ -143,17 +145,17 @@ func (s *StudioService) cascadeHUDUsage(snap *host.CascadeGeneratorSnapshot) (hu
 	return rpcAgg, latestCost
 }
 
-func (s *StudioService) readSessionDBHUDDetail(convID string) (session.SessionDBHUDDetail, bool) {
+func readSessionDBHUDDetail(s *StudioService, convID string) (session.SessionDBHUDDetail, bool) {
 	if s == nil || convID == "" {
 		return session.SessionDBHUDDetail{}, false
 	}
 	var best session.SessionDBHUDDetail
 	found := false
-	for _, root := range s.sessionRoots() {
+	for _, root := range sessionRoots(s) {
 		if root.rootDir == "" {
 			continue
 		}
-		dbPath := conversationDBPath(root.rootDir, convID)
+		dbPath := session.ConversationDBPath(root.rootDir, convID)
 		detail, ok := session.ReadSessionDBHUDDetail(dbPath)
 		if !ok {
 			continue
@@ -166,7 +168,8 @@ func (s *StudioService) readSessionDBHUDDetail(convID string) (session.SessionDB
 	return best, found
 }
 
-func (s *StudioService) buildHUDMetricsFromSessionDB(
+func buildHUDMetricsFromSessionDB(
+	s *StudioService,
 	convID string,
 	detail session.SessionDBHUDDetail,
 	style model.PromptOptimizeStyle,
@@ -177,14 +180,14 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		return nil
 	}
 
-	dbAgg, latestRow, latestCost := s.sessionDBHUDUsage(detail)
+	dbAgg, latestRow, latestCost := sessionDBHUDUsage(&s.pricing, detail)
 
 	modelID := strings.TrimSpace(detail.LastModelID)
 	if modelID == "" {
 		modelID = strings.TrimSpace(latestRow.ModelID)
 	}
 	usedTokens := detail.LastContextTokens
-	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(modelID, 0, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, modelID, 0, domLimit)
 	remaining, usedPct := computeHUDContextPercent(usedTokens, limitTokens)
 	stepsCount := detail.StepCount
 	if stepsCount == 0 {
@@ -258,7 +261,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 	}
 }
 
-func (s *StudioService) sessionDBHUDUsage(detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {
+func sessionDBHUDUsage(pricing *pricingCoordinator, detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {
 	dbAgg := hudSessionAggregates{
 		RequestCount:    len(detail.Rows),
 		AvgFirstTokenMs: detail.AvgFirstTokenMs,
@@ -288,7 +291,8 @@ func (s *StudioService) sessionDBHUDUsage(detail session.SessionDBHUDDetail) (hu
 			dbAgg.ReasoningTokens += r.Reasoning
 		}
 		// EstimateCost 要求 output 与 reasoning 互斥；r.OutputTotal 已含思考 Token，须传 r.OutputText。
-		c := s.estimateHUDActivityCost(
+		c := estimateHUDActivityCost(
+			pricing,
 			r.ModelID,
 			true,
 			"",
@@ -306,7 +310,8 @@ func (s *StudioService) sessionDBHUDUsage(detail session.SessionDBHUDDetail) (hu
 	return dbAgg, latestRow, latestCost
 }
 
-func (s *StudioService) buildHUDMetricsFromTranscript(
+func buildHUDMetricsFromTranscript(
+	s *StudioService,
 	ctx context.Context,
 	convID string,
 	style model.PromptOptimizeStyle,
@@ -331,7 +336,7 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 				checkedRoots[filepath.Clean(filepath.Join(parent, "antigravity-cli"))] = true
 			}
 		}
-		for _, root := range s.sessionRoots() {
+		for _, root := range sessionRoots(s) {
 			if root.rootDir == "" || checkedRoots[filepath.Clean(root.rootDir)] {
 				continue
 			}
@@ -346,7 +351,7 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 		return nil
 	}
 
-	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(breakdown.ModelID, breakdown.BudgetLimit, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, breakdown.ModelID, breakdown.BudgetLimit, domLimit)
 	if limitTokens > 0 {
 		breakdown.ApplyBudgetLimit(limitTokens)
 	}

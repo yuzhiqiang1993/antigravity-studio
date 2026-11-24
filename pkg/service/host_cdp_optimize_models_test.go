@@ -78,7 +78,7 @@ func TestPromptOptimizeDefaultByCatalogRole(t *testing.T) {
 	var cfg model.AppConfig
 	for _, want := range [][]string{{"z-first"}, {"z-second"}, {"c-query"}, {"b-command"}, {"a-search"}, nil} {
 		var got []string
-		for _, opt := range s.promptOptimizeModelOptions(cfg) {
+		for _, opt := range promptOptimizeModelOptions(s, cfg) {
 			if opt.IsDefault {
 				got = append(got, opt.ID)
 			}
@@ -151,7 +151,7 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 	}
 	cfg := s.configStore.Get()
 	for _, id := range []string{"byok-chat", "official", "v1", "runtime", "BYOK-CHAT", "no-variant", "manual", "other-provider"} {
-		opt, err := s.selectedOptimizeOption(cfg, id)
+		opt, err := selectedOptimizeOption(s, cfg, id)
 		if (err == nil) != (id == "official" || id == "byok-chat") || (opt.GroupName == "BYOK") != (id == "byok-chat") {
 			t.Errorf("wrong selection for %q: opt=%+v, err=%v", id, opt, err)
 		}
@@ -160,14 +160,14 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 	restarted := &StudioService{configStore: s.configStore, accountStore: s.accountStore, catalogProbe: s.catalogProbe}
 	for lang, hint := range map[string]string{"zh-CN": "重新获取模型列表", "en-US": "fetch the model list again"} {
 		cfg.Language = lang
-		if _, err := restarted.selectedOptimizeOption(cfg, "byok-chat"); err == nil || !strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), `"on"`) {
+		if _, err := selectedOptimizeOption(restarted, cfg, "byok-chat"); err == nil || !strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), `"on"`) {
 			t.Fatalf("restart (%s): want provider recovery hint, got %v", lang, err)
 		}
 	}
 	if res := restarted.FetchProviderModels(provider); res.ErrorMessage != "" {
 		t.Fatal(res.ErrorMessage)
 	}
-	if _, err := restarted.selectedOptimizeOption(cfg, "byok-chat"); err != nil {
+	if _, err := selectedOptimizeOption(restarted, cfg, "byok-chat"); err != nil {
 		t.Fatalf("fresh listing did not restore the saved selection: %v", err)
 	}
 	for name, change := range map[string]func(*model.Provider){
@@ -181,7 +181,7 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			changed := s.configStore.Get()
 			change(&changed.Providers[0])
-			if _, err := s.selectedOptimizeOption(changed, "byok-chat"); err == nil {
+			if _, err := selectedOptimizeOption(s, changed, "byok-chat"); err == nil {
 				t.Fatal("BYOK selection accepted after changing catalog source")
 			}
 		})
@@ -257,7 +257,7 @@ func TestPromptOptimizeBYOKRefreshFailsClosed(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := model.Provider{ID: "p", BaseURL: srv.URL, Protocol: model.ProtocolOpenAIChatCompletions}
-	if result := s.FetchProviderModels(p); result.ErrorMessage != "" || !reflect.DeepEqual(s.listedProviderModels(p), map[string]listedModel{"old": {}}) {
+	if result := s.FetchProviderModels(p); result.ErrorMessage != "" || !reflect.DeepEqual(s.catalogState.listedProviderModels(p), map[string]listedModel{"old": {}}) {
 		t.Fatal("expected initial listing")
 	}
 	done := make(chan model.ProviderModelCatalogResult, 1)
@@ -265,13 +265,13 @@ func TestPromptOptimizeBYOKRefreshFailsClosed(t *testing.T) {
 	<-slow
 	failed := s.FetchProviderModels(p)
 	close(release)
-	if older := <-done; older.ErrorMessage != "" || failed.ErrorMessage == "" || len(s.listedProviderModels(p)) != 0 {
+	if older := <-done; older.ErrorMessage != "" || failed.ErrorMessage == "" || len(s.catalogState.listedProviderModels(p)) != 0 {
 		t.Fatal("an older success must not restore the listing after a failed refresh")
 	}
-	if fresh := s.FetchProviderModels(p); fresh.ErrorMessage != "" || !reflect.DeepEqual(s.listedProviderModels(p), map[string]listedModel{"new": {}}) {
+	if fresh := s.FetchProviderModels(p); fresh.ErrorMessage != "" || !reflect.DeepEqual(s.catalogState.listedProviderModels(p), map[string]listedModel{"new": {}}) {
 		t.Fatal("fresh catalog should replace old IDs")
 	}
-	if empty := s.FetchProviderModels(p); empty.ErrorMessage == "" || len(s.listedProviderModels(p)) != 0 {
+	if empty := s.FetchProviderModels(p); empty.ErrorMessage == "" || len(s.catalogState.listedProviderModels(p)) != 0 {
 		t.Fatal("empty catalog should withdraw all IDs")
 	}
 }

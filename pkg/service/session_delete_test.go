@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -96,12 +97,12 @@ func TestSessionCatalogExcludesSubagentMetadata(t *testing.T) {
 		if item.ID != parentID && item.ID != untitledID {
 			t.Fatalf("subagent leaked into catalog: %+v", item)
 		}
-		if _, _, err := svc.sessionMutationTarget(item.ID); err != nil {
+		if _, _, err := sessionMutationTarget(svc, item.ID); err != nil {
 			t.Fatalf("top-level session not addressable: %v", err)
 		}
 	}
 	for _, id := range []string{childID, nestedID} {
-		if _, _, err := svc.sessionMutationTarget(id); err == nil {
+		if _, _, err := sessionMutationTarget(svc, id); err == nil {
 			t.Fatalf("hidden subagent remains a mutation target: %s", id)
 		}
 		if err := svc.DeleteSession(id); err == nil || !strings.Contains(err.Error(), "无可确定的列表目标") {
@@ -161,24 +162,24 @@ func TestSessionMutationPhysicalSource(t *testing.T) {
 				roots = append([]sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: appRoot}}, roots...)
 			}
 			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: roots}
-			resolved, resolvedSource, err := svc.sessionMutationTarget(id)
+			resolved, resolvedSource, err := sessionMutationTarget(svc, id)
 			if err != nil || resolved.rootDir != root || resolvedSource != source {
 				t.Fatalf("target = %+v, %s, %v", resolved, resolvedSource, err)
 			}
-			if svc.sessionCurrentTitle(id, resolved) != "legacy title" || svc.sessionWorkspaceName(id, resolved) != "legacy-workspace" {
+			if sessionCurrentTitle(svc, id, resolved) != "legacy title" || sessionWorkspaceName(svc, id, resolved) != "legacy-workspace" {
 				t.Fatal("AI helpers did not use effective legacy metadata")
 			}
 			if err := svc.TogglePinSession(id); err != nil {
 				t.Fatal(err)
 			}
-			migrated, _ := readSessionCustomMetaFromBrainDir(filepath.Dir(metaPath))
+			migrated, _ := session.ReadCustomMetaFromBrainDir(filepath.Dir(metaPath))
 			if migrated.IsPinned || migrated.Title != "legacy title" || migrated.Workspace != "/legacy-workspace" {
 				t.Fatalf("legacy metadata not preserved while toggling true to false: %+v", migrated)
 			}
 			if err := svc.RenameSession(id, "renamed"); err != nil {
 				t.Fatal(err)
 			}
-			if svc.sessionCurrentTitle(id, resolved) != "renamed" || svc.sessionWorkspaceName(id, resolved) != "legacy-workspace" {
+			if sessionCurrentTitle(svc, id, resolved) != "renamed" || sessionWorkspaceName(svc, id, resolved) != "legacy-workspace" {
 				t.Fatal("rename lost workspace or helpers ignored physical metadata")
 			}
 			newWorkspace := filepath.Join(t.TempDir(), "new-workspace")
@@ -398,7 +399,7 @@ func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Title != "Token 上报" {
 		t.Fatalf("after host annotation rename = %+v, %v", items, err)
 	}
-	if got := svc.sessionCurrentTitle(id, appRoot); got != "Token 上报" {
+	if got := sessionCurrentTitle(svc, id, appRoot); got != "Token 上报" {
 		t.Fatalf("sessionCurrentTitle = %q, want Token 上报", got)
 	}
 

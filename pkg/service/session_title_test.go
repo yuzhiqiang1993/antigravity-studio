@@ -721,7 +721,7 @@ func TestTitleModelOptionsMatchPromptOptimizeAndUpdate(t *testing.T) {
 	if err := svc.SetOfficialCatalogAccount("catalog-account"); err != nil {
 		t.Fatal(err)
 	}
-	svc.persistOfficialCatalogCache(cacheJSON, svc.officialCatalogSource())
+	persistOfficialCatalogCache(svc.paths, cacheJSON, officialCatalogSource(svc))
 
 	titleOpts := svc.GetAiTitleModelOptions()
 	optOpts := svc.GetPromptOptimizeModelOptions()
@@ -903,7 +903,7 @@ func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) 
 	if advice := svc.ExplainNetworkDiagnosis(model.NetworkDiagnosis{}); advice != "" {
 		t.Fatalf("expected empty advice on cold start without models, got %q", advice)
 	}
-	if resolved := svc.resolvePreferredAdviceModelID(""); resolved != "" {
+	if resolved := resolvePreferredAdviceModelID(svc, ""); resolved != "" {
 		t.Fatalf("expected empty resolved advice model on cold start, got %q", resolved)
 	}
 
@@ -918,12 +918,12 @@ func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) 
 		}
 	}`)
 
-	if resolved := svc.resolvePreferredAdviceModelID(""); resolved != "gemini-3.5-flash-lite" {
+	if resolved := resolvePreferredAdviceModelID(svc, ""); resolved != "gemini-3.5-flash-lite" {
 		t.Fatalf("expected gemini-3.5-flash-lite as advice model, got %q", resolved)
 	}
 
 	// 3. 用户显式配置覆盖
-	if resolved := svc.resolvePreferredAdviceModelID("custom-override-model"); resolved != "custom-override-model" {
+	if resolved := resolvePreferredAdviceModelID(svc, "custom-override-model"); resolved != "custom-override-model" {
 		t.Fatalf("expected custom-override-model, got %q", resolved)
 	}
 }

@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -37,17 +35,16 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		return 0, nil
 	}
 
-	structured := s.collectSessionReferences()
-	candidates := s.collectSessionCandidates()
-	subagentScan := s.scanSessionSubagentLinks(candidates)
-	subagents := subagentScan.children
+	structured := collectSessionReferences(s)
+	candidates := collectSessionCandidates(s)
+	subagentScan := scanSessionSubagentLinks(s, candidates)
 	byRoot := make(map[sessionRoot][]string)
 	rootsByID := make(map[string][]sessionRoot, len(cleaned))
 	var mainDeletingIDs []string
 	var failures []error
 
 	for _, id := range cleaned {
-		roots, err := s.sessionMutationRootsWithCandidates(id, candidates, subagents)
+		roots, err := sessionMutationRootsWithCandidates(s, id, candidates, subagentScan.children)
 		if err != nil || len(roots) == 0 {
 			failures = append(failures, fmt.Errorf("会话 %s 无可确定的列表目标", id))
 			continue
@@ -62,13 +59,13 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		return 0, errors.Join(failures...)
 	}
 
-	cascadeIDs := s.collectCascadeDeleteSubagentIDs(mainDeletingIDs, candidates, subagentScan)
+	cascadeIDs := collectCascadeDeleteSubagentIDs(mainDeletingIDs, candidates, subagentScan)
 	cascadeRootsByID := make(map[string][]sessionRoot, len(cascadeIDs))
 	if len(cascadeIDs) > 0 {
-		allRoots := s.sessionRoots()
+		allRoots := sessionRoots(s)
 		for cid := range cascadeIDs {
 			for _, r := range allRoots {
-				if hasSessionPresenceInRoot(r.rootDir, cid) {
+				if session.HasSessionPresenceInRoot(r.rootDir, cid) {
 					byRoot[r] = append(byRoot[r], cid)
 					cascadeRootsByID[cid] = append(cascadeRootsByID[cid], r)
 				}
@@ -76,19 +73,43 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		}
 	}
 
-	results := make(map[string]sessionDeleteResult, len(cleaned))
+	results := executeDeleteFromRoots(byRoot)
+	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, rootsByID, cascadeRootsByID, results, structured)
+	failures = append(failures, syncFailures...)
+	if deleted > 0 {
+		s.sessionMgr.invalidateTitles(cleaned...)
+	}
+	if err := errors.Join(failures...); err != nil {
+		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
+	}
+	return deleted, nil
+}
+
+func executeDeleteFromRoots(byRoot map[sessionRoot][]string) map[string]session.DeleteResult {
+	results := make(map[string]session.DeleteResult)
 	for root, ids := range byRoot {
-		local, rootErr := deleteSessionsFromRoot(root.rootDir, ids)
+		local, rootErr := session.DeleteSessionsFromRoot(root.rootDir, ids, store.WriteFileAtomically)
 		for _, id := range ids {
 			result := results[id]
-			result.found = result.found || local[id].found
-			if err := errors.Join(rootErr, local[id].err); err != nil {
-				result.err = errors.Join(result.err, fmt.Errorf("%s: %w", root.rootDir, err))
+			result.Found = result.Found || local[id].Found
+			if err := errors.Join(rootErr, local[id].Err); err != nil {
+				result.Err = errors.Join(result.Err, fmt.Errorf("%s: %w", root.rootDir, err))
 			}
 			results[id] = result
 		}
 	}
+	return results
+}
 
+func dispatchDeleteHostSyncs(
+	s *StudioService,
+	cleaned []string,
+	rootsByID map[string][]sessionRoot,
+	cascadeRootsByID map[string][]sessionRoot,
+	results map[string]session.DeleteResult,
+	structured sessionReferences,
+) (int, []error) {
+	var failures []error
 	deleted := 0
 	for _, id := range cleaned {
 		roots, ok := rootsByID[id]
@@ -96,13 +117,13 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 			continue
 		}
 		result := results[id]
-		if result.err != nil {
-			failures = append(failures, fmt.Errorf("会话 %s 本地删除未完成（可能已部分清理）: %w", id, result.err))
+		if result.Err != nil {
+			failures = append(failures, fmt.Errorf("会话 %s 本地删除未完成（可能已部分清理）: %w", id, result.Err))
 			continue
 		}
 		var syncErr error
 		for _, root := range roots {
-			ideScope := s.findIDEScopeForRoot(root)
+			ideScope := findIDEScopeForRoot(s, root)
 			targetHost := confirmedSessionDeleteHost(root, id, structured.byID[id])
 			if targetHost == "" {
 				if structured.byID[id][model.SessionSourceIDE] {
@@ -111,7 +132,7 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 					targetHost = renameHostForSource(root.sourceType)
 				}
 			}
-			if err := s.syncHostSessionDelete(root, id, targetHost, ideScope); err != nil {
+			if err := syncHostSessionDelete(s, root, id, targetHost, ideScope); err != nil {
 				syncErr = errors.Join(syncErr, err)
 			}
 		}
@@ -121,149 +142,14 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		}
 	}
 	for cid, cRoots := range cascadeRootsByID {
-		if results[cid].err != nil {
+		if results[cid].Err != nil {
 			continue
 		}
 		for _, root := range cRoots {
-			_ = s.syncHostSessionDelete(root, cid, "", s.findIDEScopeForRoot(root))
+			_ = syncHostSessionDelete(s, root, cid, "", findIDEScopeForRoot(s, root))
 		}
 	}
-	if deleted > 0 {
-		s.invalidateSessionTitleCache(cleaned...)
-	}
-	if err := errors.Join(failures...); err != nil {
-		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
-	}
-	return deleted, nil
-}
-
-type sessionDeleteResult struct {
-	found bool
-	err   error
-}
-
-// 每根只提交一次汇总库事务、一次墓碑；文件错误逐 ID 保留，不阻断其他会话。
-func deleteSessionsFromRoot(rootDir string, sessionIDs []string) (map[string]sessionDeleteResult, error) {
-	session.ConversationFilesMu.Lock()
-	defer session.ConversationFilesMu.Unlock()
-
-	results := make(map[string]sessionDeleteResult, len(sessionIDs))
-	if _, err := os.Stat(rootDir); os.IsNotExist(err) {
-		return results, nil
-	} else if err != nil {
-		return results, err
-	}
-	markerPath := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
-	for _, path := range []string{
-		filepath.Join(rootDir, "conversations"),
-		markerPath,
-	} {
-		if err := checkSessionWritePath(rootDir, path); err != nil {
-			return results, err
-		}
-	}
-	if info, err := os.Lstat(markerPath); err == nil && !info.Mode().IsRegular() {
-		return results, fmt.Errorf("会话墓碑不是普通文件: %s", markerPath)
-	}
-	var completed []string
-	for _, id := range sessionIDs {
-		result := results[id]
-		found, err := deleteSessionFiles(rootDir, id)
-		result.found, result.err = result.found || found, err
-		results[id] = result
-		if err == nil {
-			completed = append(completed, id)
-		}
-	}
-	if len(completed) > 0 {
-		if db, err := openSessionSummary(rootDir); err == nil && db != nil {
-			if tx, txErr := db.Begin(); txErr == nil {
-				for _, id := range completed {
-					if result, execErr := tx.Exec("DELETE FROM conversation_summaries WHERE conversation_id = ?", id); execErr == nil {
-						if rows, rowsErr := result.RowsAffected(); rowsErr == nil && rows > 0 {
-							result := results[id]
-							result.found = true
-							results[id] = result
-						}
-					}
-				}
-				_ = tx.Commit()
-			}
-			_ = db.Close()
-		}
-		if err := markSessionsDeleted(rootDir, completed); err != nil {
-			for _, id := range completed {
-				result := results[id]
-				result.err = fmt.Errorf("写入删除墓碑: %w", err)
-				results[id] = result
-			}
-		}
-	}
-	return results, nil
-}
-
-func deleteSessionFiles(rootDir, sessionID string) (bool, error) {
-	if err := checkSessionWritePath(rootDir, filepath.Join(rootDir, "brain", sessionID)); err != nil {
-		return false, err
-	}
-	found := false
-	for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb"} {
-		path := conversationStoreFilePath(rootDir, sessionID, suffix)
-		err := os.Remove(path)
-		// ERROR_SHARING_VIOLATION 可能在短暂读取结束后解除。
-		const windowsSharingViolation syscall.Errno = 32
-		for attempt := 0; runtime.GOOS == "windows" && errors.Is(err, windowsSharingViolation) && attempt < 5; attempt++ {
-			time.Sleep(100 * time.Millisecond)
-			err = os.Remove(path)
-		}
-		if err == nil {
-			found = true
-		} else if !os.IsNotExist(err) {
-			return found, fmt.Errorf("删除会话文件: %w", err)
-		}
-	}
-	brainDir := filepath.Join(rootDir, "brain", sessionID)
-	if _, err := os.Lstat(brainDir); err == nil {
-		found = true
-	} else if !os.IsNotExist(err) {
-		return found, err
-	}
-	if err := os.RemoveAll(brainDir); err != nil {
-		return found, fmt.Errorf("删除会话 brain: %w", err)
-	}
-	_ = os.Remove(filepath.Join(rootDir, "presence", sessionID+".lock"))
-	return found, nil
-}
-
-// markSessionsDeleted 写入删除墓碑，
-// 防止宿主索引或 brain 目录残留导致会话在下次扫描时死灰复然。
-func markSessionsDeleted(rootDir string, sessionIDs []string) error {
-	markerPath := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
-	raw, err := os.ReadFile(markerPath)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	existing := make(map[string]bool)
-	for _, line := range strings.Split(string(raw), "\n") {
-		if id := strings.TrimSpace(line); id != "" {
-			existing[id] = true
-		}
-	}
-
-	var builder strings.Builder
-	for id := range existing {
-		builder.WriteString(id)
-		builder.WriteString("\n")
-	}
-	for _, id := range sessionIDs {
-		if existing[id] {
-			continue
-		}
-		existing[id] = true
-		builder.WriteString(id)
-		builder.WriteString("\n")
-	}
-	return store.WriteFileAtomically(markerPath, []byte(builder.String()), true)
+	return deleted, failures
 }
 
 func validSessionIDs(sessionIDs []string) []string {
@@ -283,13 +169,16 @@ func validSessionIDs(sessionIDs []string) []string {
 	return out
 }
 
-func (s *StudioService) syncHostSessionDelete(root sessionRoot, sessionID string, target model.HostType, ideScope *host.ScopedSessionIndex) error {
+func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string, target model.HostType, ideScope *host.ScopedSessionIndex) error {
 	scope, indexErr := sessionIndexScope(root)
 	if indexErr == nil {
 		_, indexErr = host.DeleteScopedSessionIndex(scope, sessionID)
 	}
 	if root.sourceType == model.SessionSourceCLI {
-		_ = os.Remove(filepath.Join(root.rootDir, "annotations", sessionID+".pbtxt"))
+		// annotations/<id>.pbtxt 属可选残留文件，仅忽略不存在错误；符号链接等越界拒绝仍通过 indexErr 向上暴露。
+		if err := session.DeleteSessionAnnotationFile(root.rootDir, sessionID); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			indexErr = errors.Join(indexErr, fmt.Errorf("清理会话标注文件失败: %w", err))
+		}
 		_, _ = host.DeleteScopedSessionIndex(host.ScopedSessionIndex{
 			Source:  model.SessionSourceStandaloneApp,
 			RootDir: root.rootDir,
@@ -325,7 +214,7 @@ func confirmedSessionDeleteHost(root sessionRoot, sessionID string, references m
 			source = candidate
 		}
 	}
-	custom, _ := readSessionCustomMetaFromBrainDir(filepath.Join(root.rootDir, "brain", sessionID))
+	custom, _ := session.ReadCustomMetaFromBrainDir(filepath.Join(root.rootDir, "brain", sessionID))
 	declared := declaredSessionSource(custom.HostClient)
 	if strings.TrimSpace(custom.HostClient) != "" && declared == "" {
 		return ""

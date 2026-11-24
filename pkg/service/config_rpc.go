@@ -66,7 +66,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	}
 	s.pricing.commitMu.Unlock()
 	if prevLang != "" && prevLang != nextLang {
-		s.enqueueHUDPush("")
+		s.hud.enqueuePush(s.cdpManager, "")
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitConfigChanged(committed)
@@ -83,7 +83,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
 		}
-		if err := s.validateRelayConfigWithAccounts(accounts, cfg.AccountPoolRelayConfig); err != nil {
+		if err := validateRelayConfigWithAccounts(s, accounts, cfg.AccountPoolRelayConfig); err != nil {
 			return err
 		}
 		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
@@ -95,7 +95,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		cfg.AITitleModel = strings.TrimSpace(cfg.AITitleModel)
 		// 只校验新选择的非空模型；旧型号下架不能阻止用户保存其他设置。
 		if cfg.AITitleModel != "" && cfg.AITitleModel != strings.TrimSpace(current.AITitleModel) {
-			if _, err := s.selectedAuxiliaryModelOption(*current, cfg.AITitleModel, auxiliaryPurposeSessionTitle); err != nil {
+			if _, err := selectedAuxiliaryModelOption(s, *current, cfg.AITitleModel, auxiliaryPurposeSessionTitle); err != nil {
 				return err
 			}
 		}
@@ -109,7 +109,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	}
 	var pricingErr error
 	if s.proxyServer != nil {
-		_, pricingErr = s.pricingSnapshot()
+		_, pricingErr = pricingSnapshot(s)
 	}
 	if relayChanged {
 		s.applyRelayConfig()
@@ -127,7 +127,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	if s.quotaPoller != nil {
 		s.quotaPoller.Wake()
 	}
-	s.pruneActivityLogsNow()
+	pruneActivityLogsNow(s)
 	if pricingErr != nil {
 		return fmt.Errorf("configuration saved, but pricing is unavailable: %w", pricingErr)
 	}
@@ -177,7 +177,7 @@ func (s *StudioService) UpdateSessionAutoRefresh(seconds int) error {
 
 // GetAiTitleModelOptions 返回 AI 标题可选的模型（与提示词优化共用同一数据源与默认轻量模型规则）。
 func (s *StudioService) GetAiTitleModelOptions() []model.TitleModelOption {
-	return s.auxiliaryModelOptionsFromConfig()
+	return auxiliaryModelOptionsFromConfig(s)
 }
 
 // UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。
@@ -188,7 +188,7 @@ func (s *StudioService) UpdateAiTitleModel(modelID string) error {
 		if s.configStore != nil {
 			cfg = s.configStore.Get()
 		}
-		if _, err := s.selectedAuxiliaryModelOption(cfg, trimmed, auxiliaryPurposeSessionTitle); err != nil {
+		if _, err := selectedAuxiliaryModelOption(s, cfg, trimmed, auxiliaryPurposeSessionTitle); err != nil {
 			return err
 		}
 	}
@@ -225,7 +225,7 @@ func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bg
 	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
 		return err
 	}
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		cfg.QuotaAutoRefreshEnabled = enabled
 		cfg.QuotaActiveIntervalSeconds = activeSec
 		cfg.QuotaBackgroundIntervalSeconds = bgSec

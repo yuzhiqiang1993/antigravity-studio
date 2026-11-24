@@ -8,7 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-func (s *StudioService) updateConfigAndWakePoller(mutate func(*model.AppConfig) error) error {
+func updateConfigAndWakePoller(s *StudioService, mutate func(*model.AppConfig) error) error {
 	if _, err := s.updateConfig(mutate); err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func removeBindingsCascade(cfg *model.AppConfig, shouldRemove func(model.Provide
 
 // DeleteProviderConfig 从 config.v2.json 删除指定的 Provider 配置
 func (s *StudioService) DeleteProviderConfig(providerID string) error {
-	err := s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	err := updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		var newProviders []model.ProviderConfig
 		for _, p := range cfg.Providers {
 			if p.ID != providerID {
@@ -156,8 +156,8 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 
 // SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
 func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
-	officialIDs := s.officialRuntimeModelIDs()
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		// 1. 更新或添加 Provider
 		foundProvider := false
 		for i, current := range cfg.Providers {
@@ -260,7 +260,7 @@ func reconcileProviderCompressionAssignments(
 
 // ToggleOfficialModelGroup 批量切换官方模型分组的禁用状态
 func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool) error {
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		disabledMap := make(map[string]bool)
 		for _, id := range cfg.DisabledOfficialCatalogModelIDs {
 			disabledMap[id] = true
@@ -284,20 +284,20 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 // SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。
 func (s *StudioService) SetOfficialCatalogHost(host string) error {
 	normalized := model.NormalizeOfficialCatalogHostPreference(host)
-	err := s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	err := updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		cfg.OfficialCatalogHost = normalized
 		return nil
 	})
 	if err == nil {
 		s.catalogState.generation.Add(1)
-		s.emitUpstreamHealthSnapshot()
+		emitUpstreamHealthSnapshot(s)
 	}
 	return err
 }
 
 // ToggleCustomModel 切换单个自定义模型的启用状态
 func (s *StudioService) ToggleCustomModel(bindingID string) error {
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		var targetEnabled bool
 		found := false
 		for i := range cfg.ProviderModelBindings {
@@ -322,7 +322,7 @@ func (s *StudioService) ToggleCustomModel(bindingID string) error {
 
 // DeleteSingleModel 删除单个自定义模型及其关联路由与压缩策略
 func (s *StudioService) DeleteSingleModel(bindingID string) error {
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		removeBindingsCascade(cfg, func(b model.ProviderModelBinding) bool {
 			return b.BindingID == bindingID
 		})
@@ -354,7 +354,7 @@ func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string
 	if err := validateCompressionPolicyInput(targetType, targetID, policy); err != nil {
 		return err
 	}
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		var retained []model.ModelCompressionPolicyAssignment
 		for _, assignment := range cfg.CompressionPolicyAssignments {
 			if assignment.TargetType == targetType && assignment.TargetID == targetID {

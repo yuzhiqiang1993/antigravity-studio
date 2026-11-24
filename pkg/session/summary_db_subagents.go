@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -145,26 +146,109 @@ func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversatio
 }
 
 func querySummaryDBColumns(db *sql.DB) map[string]bool {
-	cols := make(map[string]bool, 16)
-	rows, err := db.Query("PRAGMA table_info(conversation_summaries)")
-	if err != nil {
-		return cols
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var (
-			cid      int
-			name     string
-			colType  string
-			notNull  int
-			dflt     sql.NullString
-			pk       int
-		)
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err == nil {
-			cols[strings.ToLower(strings.TrimSpace(name))] = true
+	cols, _ := querySummaryDBColumnsWithErr(db)
+	return cols
+}
+
+// IsSummaryRunStatusRunning 判断 conversation_summaries.db 的 status 是否为运行中。
+func IsSummaryRunStatusRunning(status string) bool {
+	return strings.Contains(strings.ToUpper(strings.TrimSpace(status)), "RUNNING")
+}
+
+// LoadMergedSummarySubagentStates 聚合多个物理根目录 conversation_summaries.db 中的子代理运行态。
+func LoadMergedSummarySubagentStates(rootDirs []string) map[string]SummaryDBConversationState {
+	var merged map[string]SummaryDBConversationState
+	for _, rootDir := range rootDirs {
+		if rootDir == "" {
+			continue
+		}
+		rows, ok := ReadSummaryDBSubagentStates(filepath.Join(rootDir, "conversation_summaries.db"))
+		if !ok || len(rows) == 0 {
+			continue
+		}
+		if merged == nil {
+			merged = make(map[string]SummaryDBConversationState, len(rows))
+		}
+		for cid, row := range rows {
+			prev, exists := merged[cid]
+			if !exists || row.UpdatedAtMs > prev.UpdatedAtMs ||
+				(!IsSummaryRunStatusRunning(prev.Status) && IsSummaryRunStatusRunning(row.Status)) ||
+				(prev.ParentID == "" && row.ParentID != "") {
+				merged[cid] = row
+			}
 		}
 	}
-	return cols
+	return merged
+}
+
+// LatestSessionDBModTimeMillis 返回多根目录下会话物理库（含 -wal）的最新修改时间毫秒值。
+func LatestSessionDBModTimeMillis(rootDirs []string, convID string) int64 {
+	if convID == "" {
+		return 0
+	}
+	var latest int64
+	for _, rootDir := range rootDirs {
+		if rootDir == "" {
+			continue
+		}
+		if modMs, ok := SessionDBModTimeMillis(ConversationDBPath(rootDir, convID)); ok && modMs > latest {
+			latest = modMs
+		}
+	}
+	return latest
+}
+
+// CollectSummarySubagentDescendants 从摘要库血缘图按 BFS 收集指定根会话的后代节点及深度。
+func CollectSummarySubagentDescendants(
+	rootID string,
+	seedIDs []string,
+	summaryStates map[string]SummaryDBConversationState,
+	maxDepth int,
+) map[string]int {
+	if len(summaryStates) == 0 || rootID == "" {
+		return nil
+	}
+	if maxDepth <= 0 {
+		maxDepth = 8
+	}
+	byParent := make(map[string][]string)
+	for cid, row := range summaryStates {
+		if row.ParentID == "" || row.ParentID == cid {
+			continue
+		}
+		byParent[row.ParentID] = append(byParent[row.ParentID], cid)
+	}
+	type item struct {
+		id    string
+		depth int
+	}
+	visited := map[string]bool{rootID: true}
+	depths := make(map[string]int)
+	queue := []item{{id: rootID, depth: 0}}
+	for _, sid := range seedIDs {
+		if sid == "" || sid == rootID || visited[sid] {
+			continue
+		}
+		visited[sid] = true
+		depths[sid] = 1
+		queue = append(queue, item{id: sid, depth: 1})
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.depth >= maxDepth {
+			continue
+		}
+		for _, childID := range byParent[cur.id] {
+			if childID == "" || visited[childID] {
+				continue
+			}
+			visited[childID] = true
+			depths[childID] = cur.depth + 1
+			queue = append(queue, item{id: childID, depth: cur.depth + 1})
+		}
+	}
+	return depths
 }
 
 func parseSummaryDBTimestampMs(raw string) int64 {

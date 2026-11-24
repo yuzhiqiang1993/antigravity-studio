@@ -74,7 +74,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 		{ID: "8", SessionID: nil},
 	}
 
-	svc.enrichActivityLogsSessionTitles(logs)
+	enrichActivityLogsSessionTitles(svc, logs)
 
 	checkTitle := func(idx int, want string) {
 		t.Helper()
@@ -97,7 +97,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 
 	// 验证在途会话同步富集
 	active := []model.ActiveSessionNodeState{{SessionID: dbSessionID}, {SessionID: unknownID}}
-	svc.enrichActiveSessionsTitles(active)
+	enrichActiveSessionsTitles(svc, active)
 	if active[0].SessionTitle != "优化调用日志标题" || active[1].SessionTitle != "" {
 		t.Fatalf("unexpected active titles: %+v", active)
 	}
@@ -105,14 +105,14 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 	// 验证缓存与失效：改写 custom-meta 后，TTL 内仍命中缓存；invalidate 后读取最新标题
 	writeSessionFixture(t, filepath.Join(appRoot, "brain", customSessionID, "custom-meta.json"), `{"customTitle":"已重命名标题","titleUpdatedAt":9999999999999}`)
 	cachedLogs := []model.ActivityLog{{ID: "9", SessionID: strPtr(customSessionID)}}
-	svc.enrichActivityLogsSessionTitles(cachedLogs)
+	enrichActivityLogsSessionTitles(svc, cachedLogs)
 	if cachedLogs[0].SessionTitle == nil || *cachedLogs[0].SessionTitle != "自定义会话标题" {
 		t.Fatalf("expected cached title within TTL, got %+v", cachedLogs[0].SessionTitle)
 	}
 
-	svc.invalidateSessionTitleCache(customSessionID)
+	svc.sessionMgr.invalidateTitles(customSessionID)
 	freshLogs := []model.ActivityLog{{ID: "10", SessionID: strPtr(customSessionID)}}
-	svc.enrichActivityLogsSessionTitles(freshLogs)
+	enrichActivityLogsSessionTitles(svc, freshLogs)
 	if freshLogs[0].SessionTitle == nil || *freshLogs[0].SessionTitle != "已重命名标题" {
 		t.Fatalf("expected refreshed title after invalidation, got %+v", freshLogs[0].SessionTitle)
 	}

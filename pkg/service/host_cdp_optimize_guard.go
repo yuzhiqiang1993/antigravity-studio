@@ -35,8 +35,8 @@ func pruneOptimizeCooldownMap(m map[string]time.Time, now time.Time, cooldown ti
 }
 
 // acquireOfficialOptimizeSlot 为官方直连提示词优化施加并发上限与 HUD 来源短冷却防抖。
-func (s *StudioService) acquireOfficialOptimizeSlot(ctx context.Context, convID, lang string) (func(), error) {
-	if s == nil {
+func (h *composerHUDCoordinator) acquireOfficialOptimizeSlot(ctx context.Context, convID, lang string) (func(), error) {
+	if h == nil {
 		return func() {}, nil
 	}
 	rawHost, hasHost := ctx.Value(promptOptimizeHostKey{}).(model.HostType)
@@ -47,51 +47,51 @@ func (s *StudioService) acquireOfficialOptimizeSlot(ctx context.Context, convID,
 		}
 	}
 
-	s.hud.optimizeMu.Lock()
-	if s.hud.optimizeInFlight >= maxOfficialOptimizeInFlight {
-		s.hud.optimizeMu.Unlock()
+	h.optimizeMu.Lock()
+	if h.optimizeInFlight >= maxOfficialOptimizeInFlight {
+		h.optimizeMu.Unlock()
 		return nil, errors.New(hudLocalizedText(lang,
 			"当前提示词优化请求较多，请稍候重试",
 			"Too many prompt optimization requests in progress; try again shortly"))
 	}
-	cooldown := s.hud.optimizeCooldown
+	cooldown := h.optimizeCooldown
 	if cooldown == 0 {
 		cooldown = defaultOfficialOptimizeCooldown
 	}
 	scopeKey := optimizeScopeKey(hostType, convID)
 	if hasHost && cooldown > 0 {
-		if lastAt, ok := s.hud.optimizeLastAt[scopeKey]; ok && time.Since(lastAt) < cooldown {
-			s.hud.optimizeMu.Unlock()
+		if lastAt, ok := h.optimizeLastAt[scopeKey]; ok && time.Since(lastAt) < cooldown {
+			h.optimizeMu.Unlock()
 			return nil, errors.New(hudLocalizedText(lang,
 				"操作过于频繁，请稍候再试",
 				"Please wait a moment before polishing again"))
 		}
 	}
-	s.hud.optimizeInFlight++
-	s.hud.optimizeMu.Unlock()
+	h.optimizeInFlight++
+	h.optimizeMu.Unlock()
 
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			s.hud.optimizeMu.Lock()
-			if s.hud.optimizeInFlight > 0 {
-				s.hud.optimizeInFlight--
+			h.optimizeMu.Lock()
+			if h.optimizeInFlight > 0 {
+				h.optimizeInFlight--
 			}
 			if hasHost && cooldown > 0 {
-				if s.hud.optimizeLastAt == nil {
-					s.hud.optimizeLastAt = make(map[string]time.Time, 8)
+				if h.optimizeLastAt == nil {
+					h.optimizeLastAt = make(map[string]time.Time, 8)
 				}
 				now := time.Now()
-				s.hud.optimizeLastAt[scopeKey] = now
-				pruneOptimizeCooldownMap(s.hud.optimizeLastAt, now, cooldown)
+				h.optimizeLastAt[scopeKey] = now
+				pruneOptimizeCooldownMap(h.optimizeLastAt, now, cooldown)
 			}
-			s.hud.optimizeMu.Unlock()
+			h.optimizeMu.Unlock()
 		})
 	}, nil
 }
 
 // resolveAuxiliaryHostContext 从调用上下文提取归因宿主类型、绑定邮箱及是否明确观测到宿主状态。
-func (s *StudioService) resolveAuxiliaryHostContext(ctx context.Context) (model.HostType, string, bool) {
+func resolveAuxiliaryHostContext(s *StudioService, ctx context.Context) (model.HostType, string, bool) {
 	if ctx == nil || s == nil {
 		return "", "", false
 	}
@@ -111,7 +111,7 @@ func (s *StudioService) resolveAuxiliaryHostContext(ctx context.Context) (model.
 	if email := strings.ToLower(strings.TrimSpace(emails[key])); email != "" {
 		return normalized, email, true
 	}
-	for _, observed := range s.observedHostsSnapshot() {
+	for _, observed := range s.hostSup.observedSnapshot() {
 		if observed.IsRunning && (observed.Type == key || (key == model.HostTypeVSCode && observed.Type == model.HostTypeExtension)) {
 			if observed.ActiveEmail == nil {
 				return normalized, "", true
@@ -122,7 +122,7 @@ func (s *StudioService) resolveAuxiliaryHostContext(ctx context.Context) (model.
 	return normalized, "", false
 }
 
-func (s *StudioService) isAccountBlockedForAuxiliary(accountID, modelID string, snap model.AccountQuotaSnapshot) bool {
+func isAccountBlockedForAuxiliary(s *StudioService, accountID, modelID string, snap model.AccountQuotaSnapshot) bool {
 	if s == nil || s.accountPool == nil || strings.TrimSpace(accountID) == "" {
 		return false
 	}
@@ -154,7 +154,7 @@ func (s *StudioService) isAccountBlockedForAuxiliary(accountID, modelID string, 
 	return false
 }
 
-func (s *StudioService) reportAuxiliaryUpstreamFeedback(attempt session.AuxiliaryTextAttempt) {
+func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt session.AuxiliaryTextAttempt) {
 	if s == nil || s.accountPool == nil || attempt.LocalProxy || attempt.Account == nil {
 		return
 	}

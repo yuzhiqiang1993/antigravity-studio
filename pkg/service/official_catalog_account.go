@@ -26,13 +26,13 @@ func (s *StudioService) SetOfficialCatalogAccount(accountID string) error {
 			return fmt.Errorf("所选官方目录账号不存在，请重新选择")
 		}
 	}
-	err := s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	err := updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
 		cfg.OfficialCatalogAccountID = accountID
 		return nil
 	})
 	if err == nil {
 		s.catalogState.generation.Add(1)
-		s.emitUpstreamHealthSnapshot()
+		emitUpstreamHealthSnapshot(s)
 	}
 	return err
 }
@@ -62,11 +62,11 @@ func officialCatalogHostEmail(host string, emails map[string]string, hosts []mod
 	return ""
 }
 
-func (s *StudioService) resolveOfficialCatalogAccount(host string) (*model.AccountInfo, error) {
-	return s.resolveOfficialCatalogAccountWithHosts(host, nil)
+func resolveOfficialCatalogAccount(s *StudioService, host string) (*model.AccountInfo, error) {
+	return resolveOfficialCatalogAccountWithHosts(s, host, nil)
 }
 
-func (s *StudioService) resolveOfficialCatalogAccountWithHosts(host string, hosts []model.HostDetailedStatus) (*model.AccountInfo, error) {
+func resolveOfficialCatalogAccountWithHosts(s *StudioService, host string, hosts []model.HostDetailedStatus) (*model.AccountInfo, error) {
 	id := ""
 	if s.configStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
@@ -76,7 +76,7 @@ func (s *StudioService) resolveOfficialCatalogAccountWithHosts(host string, host
 	email := ""
 	if id == "" {
 		if hosts == nil {
-			hosts = s.observedHostsSnapshot()
+			hosts = s.hostSup.observedSnapshot()
 		}
 		email = officialCatalogHostEmail(host, s.GetHostActiveEmails(), hosts)
 		if email == "" {
@@ -98,20 +98,20 @@ func (s *StudioService) resolveOfficialCatalogAccountWithHosts(host string, host
 }
 
 // officialCatalogSource 在 probe 锁内用于原子校验，只读取内存状态，不能探测宿主或执行 I/O。
-func (s *StudioService) officialCatalogSource() catalog.Source {
+func officialCatalogSource(s *StudioService) catalog.Source {
 	pref := model.OfficialCatalogHostAuto
 	if s.configStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
 			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
 		}
 	}
-	hosts := s.observedHostsSnapshot()
+	hosts := s.hostSup.observedSnapshot()
 	host := model.ResolveEffectiveOfficialCatalogHost(pref, hosts)
 	if len(hosts) == 0 && pref != model.OfficialCatalogHostAuto {
 		host = pref
 	}
 	source := catalog.Source{Host: host, Generation: s.catalogState.generation.Load()}
-	if a, err := s.resolveOfficialCatalogAccountWithHosts(source.Host, hosts); err == nil {
+	if a, err := resolveOfficialCatalogAccountWithHosts(s, source.Host, hosts); err == nil {
 		source.AccountID = a.ID
 	}
 	return source

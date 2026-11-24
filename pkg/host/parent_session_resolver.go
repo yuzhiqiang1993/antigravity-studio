@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	_ "modernc.org/sqlite"
 )
 
@@ -211,21 +212,11 @@ func (r *ParentSessionResolver) markNoParent(childID string) {
 }
 
 func readSubagentDescriptorMetadata(path string) (typeName, role string, spawnStep int) {
-	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) == 0 {
+	entry, ok := session.ParseSubagentDescriptor(path, filepath.Base(path), 0)
+	if !ok {
 		return "", "", 0
 	}
-	var doc struct {
-		SpawnStepIndex     int `json:"spawnStepIndex"`
-		SubagentDescriptor struct {
-			TypeName string `json:"typeName"`
-			Role     string `json:"role"`
-		} `json:"subagentDescriptor"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return "", "", 0
-	}
-	return strings.TrimSpace(doc.SubagentDescriptor.TypeName), strings.TrimSpace(doc.SubagentDescriptor.Role), doc.SpawnStepIndex
+	return entry.TypeName, entry.Role, entry.SpawnStepIndex
 }
 
 func readSwarmMemberMetadata(path, childID string) (typeName, role string, ok bool) {

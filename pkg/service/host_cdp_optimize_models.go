@@ -21,30 +21,30 @@ const (
 
 // GetPromptOptimizeModelOptions 返回已报告的官方文本生成模型及可路由的 BYOK 目录项，不发起探测。
 func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption {
-	return s.auxiliaryModelOptionsFromConfig()
+	return auxiliaryModelOptionsFromConfig(s)
 }
 
-func (s *StudioService) auxiliaryModelOptionsFromConfig() []model.TitleModelOption {
+func auxiliaryModelOptionsFromConfig(s *StudioService) []model.TitleModelOption {
 	var cfg model.AppConfig
 	if s != nil && s.configStore != nil {
 		cfg = s.configStore.Get()
 	}
-	return s.auxiliaryModelOptions(cfg)
+	return auxiliaryModelOptions(s, cfg)
 }
 
-func (s *StudioService) promptOptimizeModelOptions(cfg model.AppConfig) []model.TitleModelOption {
-	return s.auxiliaryModelOptions(cfg)
+func promptOptimizeModelOptions(s *StudioService, cfg model.AppConfig) []model.TitleModelOption {
+	return auxiliaryModelOptions(s, cfg)
 }
 
-func (s *StudioService) auxiliaryModelOptions(cfg model.AppConfig) []model.TitleModelOption {
-	options, byID := s.officialAuxiliaryModelOptions(cfg)
+func auxiliaryModelOptions(s *StudioService, cfg model.AppConfig) []model.TitleModelOption {
+	options, byID := officialAuxiliaryModelOptions(s, cfg)
 	if options == nil {
 		return []model.TitleModelOption{}
 	}
-	return append(options, s.byokAuxiliaryModelOptions(cfg, byID)...)
+	return append(options, byokAuxiliaryModelOptions(s, cfg, byID)...)
 }
 
-func (s *StudioService) officialAuxiliaryModelOptions(cfg model.AppConfig) ([]model.TitleModelOption, map[string]model.TitleModelOption) {
+func officialAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig) ([]model.TitleModelOption, map[string]model.TitleModelOption) {
 	options := []model.TitleModelOption{}
 	byID := map[string]model.TitleModelOption{}
 	if s == nil {
@@ -72,7 +72,7 @@ func (s *StudioService) officialAuxiliaryModelOptions(cfg model.AppConfig) ([]mo
 	}
 
 	// 目录元数据优先，包括隐藏项：旧额度快照不能重新引入已废弃、非生成或内部模型。
-	snap := s.optimizeCatalogSnapshot()
+	snap := optimizeCatalogSnapshot(s)
 	for _, m := range snap.Models {
 		id := model.NormalizeModelID(m.CatalogModelID)
 		available, reported := quotaAvailable[id]
@@ -111,7 +111,7 @@ markDefault:
 	return options, byID
 }
 
-func (s *StudioService) byokAuxiliaryModelOptions(cfg model.AppConfig, officialByID map[string]model.TitleModelOption) []model.TitleModelOption {
+func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialByID map[string]model.TitleModelOption) []model.TitleModelOption {
 	options := []model.TitleModelOption{}
 	byID := maps.Clone(officialByID)
 	if byID == nil {
@@ -119,7 +119,7 @@ func (s *StudioService) byokAuxiliaryModelOptions(cfg model.AppConfig, officialB
 	}
 	// 与本地 /v1/models 一样只公布具体变体的 catalog key。再用代理校验这个确切 ID，
 	// 避免同名 alias 被前面的变体截走；可直连的官方选项优先占用同名 ID。
-	occupied := s.officialRuntimeModelIDs()
+	occupied := officialRuntimeModelIDs(s.catalogProbe)
 	listed := make(map[string]map[string]listedModel)
 	for _, v := range cfg.ModelRouteVariants {
 		id := model.CatalogKey(v)
@@ -131,9 +131,9 @@ func (s *StudioService) byokAuxiliaryModelOptions(cfg model.AppConfig, officialB
 			continue
 		}
 		if _, checked := listed[route.Provider.ID]; !checked {
-			listed[route.Provider.ID] = s.listedProviderModels(route.Provider)
+			listed[route.Provider.ID] = s.catalogState.listedProviderModels(route.Provider)
 		}
-		opt, valid := s.evaluateBYOKAuxiliaryRoute(id, route, listed[route.Provider.ID])
+		opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed[route.Provider.ID])
 		if !valid {
 			continue
 		}
@@ -143,7 +143,7 @@ func (s *StudioService) byokAuxiliaryModelOptions(cfg model.AppConfig, officialB
 	return options
 }
 
-func (s *StudioService) evaluateBYOKAuxiliaryRoute(
+func evaluateBYOKAuxiliaryRoute(
 	id string,
 	route *proxy.BYOKRoute,
 	listed map[string]listedModel,
@@ -169,32 +169,32 @@ func (s *StudioService) evaluateBYOKAuxiliaryRoute(
 	return model.TitleModelOption{ID: id, DisplayName: route.ProviderModelID, GroupName: "BYOK"}, true
 }
 
-func (s *StudioService) resolveSingleBYOKAuxiliaryOption(cfg model.AppConfig, id string) (model.TitleModelOption, bool, error) {
+func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id string) (model.TitleModelOption, bool, error) {
 	if s == nil {
 		return model.TitleModelOption{}, false, nil
 	}
-	route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, s.officialRuntimeModelIDs())
+	route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, officialRuntimeModelIDs(s.catalogProbe))
 	if !ok || route.Variant == nil || model.CatalogKey(*route.Variant) != id {
 		return model.TitleModelOption{}, false, nil
 	}
-	listed := s.listedProviderModels(route.Provider)
+	listed := s.catalogState.listedProviderModels(route.Provider)
 	if _, found := listed[route.ProviderModelID]; !found {
 		return model.TitleModelOption{}, false, fmt.Errorf(hudLocalizedText(cfg.Language,
 			"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
 			"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
 			id, firstNonEmpty(route.Provider.Name, route.Provider.ID))
 	}
-	opt, valid := s.evaluateBYOKAuxiliaryRoute(id, route, listed)
+	opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed)
 	return opt, valid, nil
 }
 
-func (s *StudioService) selectedOptimizeOption(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
-	return s.selectedAuxiliaryModelOption(cfg, id, auxiliaryPurposePromptOptimize)
+func selectedOptimizeOption(s *StudioService, cfg model.AppConfig, id string) (model.TitleModelOption, error) {
+	return selectedAuxiliaryModelOption(s, cfg, id, auxiliaryPurposePromptOptimize)
 }
 
-func (s *StudioService) selectedAuxiliaryModelOption(cfg model.AppConfig, id string, purpose auxiliaryModelPurpose) (model.TitleModelOption, error) {
+func selectedAuxiliaryModelOption(s *StudioService, cfg model.AppConfig, id string, purpose auxiliaryModelPurpose) (model.TitleModelOption, error) {
 	id = strings.TrimSpace(id)
-	officialOpts, officialByID := s.officialAuxiliaryModelOptions(cfg)
+	officialOpts, officialByID := officialAuxiliaryModelOptions(s, cfg)
 	if id == "" {
 		for _, opt := range officialOpts {
 			if opt.IsDefault {
@@ -213,7 +213,7 @@ func (s *StudioService) selectedAuxiliaryModelOption(cfg model.AppConfig, id str
 	if opt, ok := officialByID[id]; ok {
 		return opt, nil
 	}
-	if opt, ok, unlistedErr := s.resolveSingleBYOKAuxiliaryOption(cfg, id); unlistedErr != nil {
+	if opt, ok, unlistedErr := resolveSingleBYOKAuxiliaryOption(s, cfg, id); unlistedErr != nil {
 		return model.TitleModelOption{}, unlistedErr
 	} else if ok {
 		return opt, nil
@@ -228,16 +228,16 @@ func (s *StudioService) selectedAuxiliaryModelOption(cfg model.AppConfig, id str
 		"The selected optimization model %q is no longer available; select another model"), id)
 }
 
-func (s *StudioService) optimizeCatalogSnapshot() model.OfficialCatalogSnapshot {
+func optimizeCatalogSnapshot(s *StudioService) model.OfficialCatalogSnapshot {
 	if s.catalogProbe != nil && s.catalogProbe.HasData() {
 		snap := s.catalogProbe.Snapshot()
 		snap.Models = s.catalogProbe.IdentityModels() // includes disabled and isInternal
 		return snap
 	}
-	if cached, ok := s.readOfficialCatalogCache(); ok {
+	if cached, ok := readOfficialCatalogCache(s); ok {
 		snap, _ := catalog.ParseCatalogSnapshot(cached.Body)
 		snap.Models = catalog.ParseCatalogIdentityModels(cached.Body)
-		if cached.Source == s.officialCatalogSource() {
+		if cached.Source == officialCatalogSource(s) {
 			return snap
 		}
 	}

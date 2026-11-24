@@ -324,11 +324,11 @@ func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T)
 
 	svc := NewStudioService(cfgStore, accStore, nil, nil, nil, paths)
 	t.Cleanup(func() { CloseStudioService(svc) })
-	svc.updateObservedHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
+	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
 	if err := svc.SetOfficialCatalogAccount(accProxy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.catalogProbe.ApplyRawCatalogForSource(`{"response":{"models":{"claude-sonnet-4":{"displayName":"Claude Sonnet 4"}}}}`, nil, svc.officialCatalogSource()); err != nil {
+	if _, err := svc.catalogProbe.ApplyRawCatalogForSource(`{"response":{"models":{"claude-sonnet-4":{"displayName":"Claude Sonnet 4"}}}}`, nil, officialCatalogSource(svc)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -476,7 +476,7 @@ func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(
 
 	svc := NewStudioService(cfgStore, accStore, nil, nil, nil, paths)
 	t.Cleanup(func() { CloseStudioService(svc) })
-	svc.updateObservedHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
+	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
 
 	batchDone := make(chan struct{})
 	go func() {
@@ -508,7 +508,8 @@ func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(
 	// [P1-5] 辅助请求遇到普通单模型 403 PERMISSION_DENIED 时走模型级局部冷却，不升级为全账号 30 分钟冷却
 	ap := pool.NewAccountPool(accStore)
 	defer ap.Close()
-	(&StudioService{accountPool: ap}).reportAuxiliaryUpstreamFeedback(
+	reportAuxiliaryUpstreamFeedback(
+		&StudioService{accountPool: ap},
 		sessionAttemptFixture("fast", "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`),
 	)
 	ct := ap.GetCooldownTracker()

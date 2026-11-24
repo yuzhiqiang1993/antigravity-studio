@@ -1028,11 +1028,11 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 
 	// 1. 远端同步最新 models.dev 费率目录（含 google/gemini-4-neon）与汇率
 	setCatalogBody(`{"google":{"models":{"gemini-4-neon":{"cost":{"input":3,"output":15,"cache_read":0.15}}}}}`)
-	updated, err := svc.syncPricingCatalog(context.Background(), false)
+	updated, err := syncPricingCatalog(svc, context.Background(), false)
 	if err != nil || !updated {
 		t.Fatalf("syncPricingCatalog = (%v, %v), want (true, nil)", updated, err)
 	}
-	if rate, err := svc.syncExchangeRate(context.Background(), false); err != nil || math.Abs(rate-7.12) > 1e-9 {
+	if rate, err := syncExchangeRate(svc, context.Background(), false); err != nil || math.Abs(rate-7.12) > 1e-9 {
 		t.Fatalf("syncExchangeRate = (%v, %v), want (7.12, nil)", rate, err)
 	}
 
@@ -1047,7 +1047,7 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 
 	// 2. 损坏的远端 JSON 必须被拒绝且不得污染本地已落盘的有效目录
 	setCatalogBody(`{"google":{"models":{"bad":{"cost":{"input":-5}}}}}`)
-	if _, err := svc.syncPricingCatalog(context.Background(), true); err == nil {
+	if _, err := syncPricingCatalog(svc, context.Background(), true); err == nil {
 		t.Fatal("expected invalid remote catalog to fail validation")
 	}
 	stillValid, err := svc.GetUsageStats("24h", nil, nil)

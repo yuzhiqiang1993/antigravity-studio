@@ -6,14 +6,18 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 var hudDOMContextWindowPattern = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([kKmM])$`)
 
-func (s *StudioService) buildGatewayContextMetrics(
+func buildGatewayContextMetrics(
+	cfgStore *store.ConfigStore,
+	catalogProbe *catalog.Probe,
 	modelID string,
 	sourceLabel string,
 	usedTokens int64,
@@ -45,7 +49,7 @@ func (s *StudioService) buildGatewayContextMetrics(
 		}
 	}
 
-	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(modelID, cbLimit, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(cfgStore, catalogProbe, modelID, cbLimit, domLimit)
 	if cbPhysical > 0 && (physicalLimit <= 0 || limitKind == "" || limitKind == "host_reported") {
 		physicalLimit = cbPhysical
 	}
@@ -91,16 +95,17 @@ func buildEmptyComposerHUDMetrics(convID string, style model.PromptOptimizeStyle
 	}
 }
 
-func (s *StudioService) resolveHUDContextProfile(
+func resolveHUDContextProfile(
+	cfgStore *store.ConfigStore,
+	probe *catalog.Probe,
 	modelID string,
 	overrideLimit int64,
 	domLimit int64,
 ) (limitTokens, physicalLimit, compressionThreshold int64, limitKind string) {
 	var cfg *model.AppConfig
-	if s != nil && s.configStore != nil {
-		cfg = s.configStore.ReadOnlySnapshot()
+	if cfgStore != nil {
+		cfg = cfgStore.ReadOnlySnapshot()
 	}
-	var probe = s.catalogProbe
 	var candidates []string
 	if m := strings.TrimSpace(modelID); m != "" {
 		candidates = []string{m}

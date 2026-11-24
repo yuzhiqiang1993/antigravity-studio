@@ -117,7 +117,7 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 	snapDone := make(chan struct{})
 	go func() {
 		_ = svc.GetUpdateSnapshot()
-		svc.getUpdater().wg.Wait()
+		getUpdater(svc).wg.Wait()
 		close(snapDone)
 	}()
 

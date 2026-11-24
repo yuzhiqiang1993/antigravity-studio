@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -15,10 +16,10 @@ func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
 	if s == nil {
 		return
 	}
-	s.notifyActivityLogged(record)
+	notifyActivityLogged(s, record)
 }
 
-func (s *StudioService) startHUDPushWorker(ctx context.Context) {
+func startHUDPushWorker(s *StudioService, ctx context.Context) {
 	s.hud.ensureChannels()
 	ch := s.hud.pushCh
 	s.lifecycle.goTracked(func() {
@@ -27,13 +28,10 @@ func (s *StudioService) startHUDPushWorker(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case firstID := <-ch:
-				// 合并连续推送：精确会话 ID 各自独立推送；仅当队列全为空 ID 时发送配置刷新信标（不附带任何会话遥测）
 				queuedIDs := make([]string, 0, 4)
-
 				seenIDs := make(map[string]struct{}, 4)
 				hasRefreshSignal := false
 				recordQueued := func(raw string) {
-
 					clean, ok := normalizeHUDConversationID(raw)
 					if !ok || clean == "" {
 						hasRefreshSignal = true
@@ -57,19 +55,9 @@ func (s *StudioService) startHUDPushWorker(ctx context.Context) {
 				if ctx.Err() != nil || s.cdpManager == nil {
 					continue
 				}
-
 				if len(queuedIDs) == 0 {
 					if hasRefreshSignal {
-						refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
-							Language:       s.currentHUDLanguage(),
-							RequestRefresh: true,
-							OptimizeStyle:  s.currentOptimizeStyle(),
-							OptimizeModel:  s.currentOptimizeModel(),
-							UpdatedAt:      time.Now().UnixMilli(),
-						})
-						if err == nil {
-							s.cdpManager.BroadcastMetrics(string(refreshPayload))
-						}
+						broadcastHUDRefreshSignal(s)
 					}
 					continue
 				}
@@ -78,49 +66,50 @@ func (s *StudioService) startHUDPushWorker(ctx context.Context) {
 						return
 					}
 					pushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-					if s.findActiveInFlightSession(convID) == nil && s.isHUDHostDirect(pushCtx, "", convID) {
+					if findActiveInFlightSession(s.proxyServer, convID) == nil && isHUDHostDirect(s, pushCtx, "", convID) {
 						cancel()
 						hasRefreshSignal = true
 						continue
 					}
-					metrics := s.buildComposerHUDMetrics(pushCtx, "", convID, "", "")
+					metrics := buildComposerHUDMetrics(s, pushCtx, "", convID, "", "")
 					cancel()
 					if metrics == nil {
 						continue
 					}
-					payload, err := json.Marshal(metrics)
-					if err != nil {
-						continue
+					if payload, err := json.Marshal(metrics); err == nil {
+						s.cdpManager.BroadcastMetrics(string(payload))
 					}
-					s.cdpManager.BroadcastMetrics(string(payload))
 				}
 				if hasRefreshSignal {
-					refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
-						Language:       s.currentHUDLanguage(),
-						RequestRefresh: true,
-						OptimizeStyle:  s.currentOptimizeStyle(),
-						OptimizeModel:  s.currentOptimizeModel(),
-						UpdatedAt:      time.Now().UnixMilli(),
-					})
-					if err == nil {
-						s.cdpManager.BroadcastMetrics(string(refreshPayload))
-					}
+					broadcastHUDRefreshSignal(s)
 				}
 			}
 		}
 	})
 }
 
-func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
+func broadcastHUDRefreshSignal(s *StudioService) {
+	refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
+		Language:       currentHUDLanguage(s.configStore),
+		RequestRefresh: true,
+		OptimizeStyle:  model.PromptOptimizeStyleConcise,
+		OptimizeModel:  currentOptimizeModel(s.configStore),
+		UpdatedAt:      time.Now().UnixMilli(),
+	})
+	if err == nil {
+		s.cdpManager.BroadcastMetrics(string(refreshPayload))
+	}
+}
+
+func notifyActivityLogged(s *StudioService, record *model.ActivityLog) {
 	if s == nil || record == nil {
 		return
 	}
-	s.invalidateLocalStepCandidates()
+	s.hud.invalidateLocalStepCandidates()
 	if s.cdpManager == nil {
 		return
 	}
 	if record.CompressionState != nil && isAuxiliaryHUDCompressionState(*record.CompressionState) {
-
 		return
 	}
 	rawID := ""
@@ -132,9 +121,9 @@ func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
 		if record.ExtraMetadataJSON != nil {
 			extra = *record.ExtraMetadataJSON
 		}
-		parentID, _ := s.resolveHUDParentSessionID(rawID, extra)
+		parentID, _ := resolveHUDParentSessionID(s, rawID, extra)
 		if parentID != "" {
-			s.enqueueHUDPush(parentID)
+			s.hud.enqueuePush(s.cdpManager, parentID)
 			return
 		}
 		if strings.Contains(rawID, "::") {
@@ -145,30 +134,30 @@ func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
 	if !ok || convID == "" {
 		return
 	}
-	s.enqueueHUDPush(convID)
+	s.hud.enqueuePush(s.cdpManager, convID)
 }
 
 type hudInFlightPushState struct {
-	reqID           string
-	phase           model.SessionFlowPhase
-	actionKind      string
-	toolCallName    string
-	actionTarget    string
-	routingStrategy string
-	accountID       string
-	accountEmail    string
+	reqID              string
+	phase              model.SessionFlowPhase
+	actionKind         string
+	toolCallName       string
+	actionTarget       string
+	routingStrategy    string
+	accountID          string
+	accountEmail       string
 	upstreamModelID    string
 	decisionReasonCode model.SelectionReasonCode
 	decisionReason     string
-	quotaBadge      string
-	ttftMs          int64
-	ctxTokens       int64
-	tokenCount      int64
-	tpsDeci         int64
-	subagentSig     string
-	subagentTokens  int64
-	subagentTpsDeci int64
-	pushedAt        time.Time
+	quotaBadge         string
+	ttftMs             int64
+	ctxTokens          int64
+	tokenCount         int64
+	tpsDeci            int64
+	subagentSig        string
+	subagentTokens     int64
+	subagentTpsDeci    int64
+	pushedAt           time.Time
 }
 
 type hudGroupedInFlightSession struct {
@@ -176,12 +165,12 @@ type hudGroupedInFlightSession struct {
 	children []*model.ActiveSessionNodeState
 }
 
-func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeState) {
+func notifyInFlightHUD(s *StudioService, sessions []model.ActiveSessionNodeState) {
 	if s == nil || s.cdpManager == nil || s.hud.pushCh == nil {
 		return
 	}
 	now := time.Now()
-	grouped := s.groupHUDInFlightSessions(sessions)
+	grouped := groupHUDInFlightSessions(s, sessions)
 
 	var toPush []string
 	s.hud.inFlightMu.Lock()
@@ -261,11 +250,11 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 	s.hud.inFlightMu.Unlock()
 
 	for _, convID := range toPush {
-		s.enqueueHUDPush(convID)
+		s.hud.enqueuePush(s.cdpManager, convID)
 	}
 }
 
-func (s *StudioService) groupHUDInFlightSessions(sessions []model.ActiveSessionNodeState) map[string]*hudGroupedInFlightSession {
+func groupHUDInFlightSessions(s *StudioService, sessions []model.ActiveSessionNodeState) map[string]*hudGroupedInFlightSession {
 	grouped := make(map[string]*hudGroupedInFlightSession, len(sessions))
 	ensureGroup := func(convID string) *hudGroupedInFlightSession {
 		g, ok := grouped[convID]
@@ -288,7 +277,7 @@ func (s *StudioService) groupHUDInFlightSessions(sessions []model.ActiveSessionN
 			if model.IsAuxiliaryActionKind(sess.ActionKind) {
 				continue
 			}
-			parentID, _ := s.resolveHUDParentSessionID(sess.SessionID, "")
+			parentID, _ := resolveHUDParentSessionID(s, sess.SessionID, "")
 			if parentID != "" {
 				g := ensureGroup(parentID)
 				g.children = append(g.children, sess)
@@ -303,7 +292,6 @@ func (s *StudioService) groupHUDInFlightSessions(sessions []model.ActiveSessionN
 			continue
 		}
 		g := ensureGroup(convID)
-		// 若同一会话同时存在活跃在途与正在退场的旧请求，优先保留活跃在途快照。
 		if g.parent == nil || (g.parent.IsRetiring && !sess.IsRetiring) {
 			g.parent = sess
 		}
@@ -311,20 +299,20 @@ func (s *StudioService) groupHUDInFlightSessions(sessions []model.ActiveSessionN
 	return grouped
 }
 
-func (s *StudioService) enqueueHUDPush(convID string) {
-	if s == nil || s.cdpManager == nil || s.hud.pushCh == nil {
+func (h *composerHUDCoordinator) enqueuePush(cdpManager *host.CDPManager, convID string) {
+	if h == nil || cdpManager == nil || h.pushCh == nil {
 		return
 	}
 	convID = strings.TrimSpace(convID)
 	select {
-	case s.hud.pushCh <- convID:
+	case h.pushCh <- convID:
 	default:
 		select {
-		case <-s.hud.pushCh:
+		case <-h.pushCh:
 		default:
 		}
 		select {
-		case s.hud.pushCh <- convID:
+		case h.pushCh <- convID:
 		default:
 		}
 	}

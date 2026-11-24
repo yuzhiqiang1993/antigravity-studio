@@ -31,17 +31,7 @@ type sessionRoot struct {
 	rootDir    string
 }
 
-// sessionCustomMeta 定义在 session_rpc.go。
-
-// appSessionRow App 端 conversation_summaries.db 的兜底字段。
-type appSessionRow struct {
-	title       string
-	preview     string
-	source      string
-	stepCount   int
-	lastModTime string
-	workspaces  []string
-}
+type appSessionRow = session.SummaryRow
 
 // sessionCandidate 待解析的会话候选，承载各宿主索引来源。
 type sessionCandidate struct {
@@ -55,31 +45,48 @@ type sessionCandidate struct {
 }
 
 // sessionRoots 返回三端物理根目录。
-func (s *StudioService) sessionRoots() []sessionRoot {
+func sessionRoots(s *StudioService) []sessionRoot {
 	if len(s.sessionRootsOverride) > 0 {
 		return s.sessionRootsOverride
 	}
-	appDir := s.paths.SharedRuntimeDir()
-	baseDir := filepath.Dir(appDir)
-	return []sessionRoot{
-		{sourceType: model.SessionSourceStandaloneApp, rootDir: appDir},
-		{sourceType: model.SessionSourceIDE, rootDir: filepath.Join(baseDir, "antigravity-ide")},
-		{sourceType: model.SessionSourceCLI, rootDir: filepath.Join(baseDir, "antigravity-cli")},
+	defaults := session.DefaultRoots(s.paths.SharedRuntimeDir())
+	out := make([]sessionRoot, len(defaults))
+	for i, r := range defaults {
+		out[i] = sessionRoot{sourceType: r.SourceType, rootDir: r.RootDir}
 	}
+	return out
+}
+
+func toSessionPkgRoots(roots []sessionRoot) []session.Root {
+	out := make([]session.Root, len(roots))
+	for i, r := range roots {
+		out[i] = session.Root{SourceType: r.sourceType, RootDir: r.rootDir}
+	}
+	return out
+}
+
+func sessionRootDirs(roots []sessionRoot) []string {
+	dirs := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if r.rootDir != "" {
+			dirs = append(dirs, r.rootDir)
+		}
+	}
+	return dirs
 }
 
 // buildSessionCatalog 汇总三端会话，返回未经查询条件过滤的完整目录。
-func (s *StudioService) buildSessionCatalog() []model.SessionItem {
-	items, _ := s.buildSessionCatalogWithStatus()
+func buildSessionCatalog(s *StudioService) []model.SessionItem {
+	items, _ := buildSessionCatalogWithStatus(s)
 	return items
 }
 
 // buildSessionCatalogWithStatus 保留同一次来源扫描的完整性状态，即使没有候选会话。
-func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bool) {
+func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool) {
 	summaries := make(map[string]map[string]appSessionRow)
-	references := s.collectSessionReferencesWithSummaries(summaries)
-	candidates, catalogIncomplete := s.collectSessionCandidatesWithSummaries(references, summaries)
-	subagentScan := s.scanSessionSubagentLinks(candidates)
+	references := collectSessionReferencesWithSummaries(s, summaries)
+	candidates, catalogIncomplete := collectSessionCandidatesWithSummaries(s, references, summaries)
+	subagentScan := scanSessionSubagentLinks(s, candidates)
 	subagents := subagentScan.children
 	references.incomplete = references.incomplete || catalogIncomplete || subagentScan.incomplete
 	if len(candidates) == 0 {
@@ -87,7 +94,6 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 	}
 
 	tokensBySession := s.sessionMgr.querySessionTokenStats(s.activityStore)
-
 	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
 
 	items := make([]model.SessionItem, 0, len(candidates))
@@ -96,10 +102,10 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 	fallbackRoot := make(map[string]string, len(candidates))
 	indexOf := make(map[string]int, len(candidates))
 	for _, candidate := range candidates {
-		if _, err := resolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id)); err != nil {
+		if _, err := session.ResolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id)); err != nil {
 			references.incomplete = true
 		}
-		item, custom, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, tokensBySession)
+		item, custom, physical, ok := resolveSessionCandidate(s, candidate, subagents, vsCodeHelper, tokensBySession)
 		if !ok {
 			continue
 		}
@@ -110,11 +116,8 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 			if inferred[item.ID] == nil {
 				inferred[item.ID] = make(map[string]bool)
 			}
-			// Physical roots are hints; legacy source_type may contain a weak UUID fingerprint.
 			inferred[item.ID][candidate.root.sourceType] = true
 		}
-		// 同一 ID 可能在多个根目录同时被索引（如 App 索引里残留的 CLI 记录），
-		// 只有真正持有物理会话文件的根才应宣称归属，否则会让来源分面整体偏移。
 		if existing, seen := indexOf[item.ID]; seen {
 			if physical && !physicalRank[item.ID] {
 				items[existing] = item
@@ -146,11 +149,11 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 		item.SourceDetectionIncomplete = references.incomplete
 		item.SubagentCount = countDescendantSubagents(item.ID, subagentScan.byParent)
 	}
-	s.applyActiveInFlightSubagentCounts(items)
+	applyActiveInFlightSubagentCounts(s, items)
 	return items, references.incomplete
 }
 
-func (s *StudioService) applyActiveInFlightSubagentCounts(items []model.SessionItem) {
+func applyActiveInFlightSubagentCounts(s *StudioService, items []model.SessionItem) {
 	if s.proxyServer == nil || s.proxyServer.GetInFlightRegistry() == nil || len(items) == 0 {
 		return
 	}
@@ -162,7 +165,7 @@ func (s *StudioService) applyActiveInFlightSubagentCounts(items []model.SessionI
 		if model.IsAuxiliaryActionKind(sess.ActionKind) {
 			continue
 		}
-		parentID, childID := s.resolveHUDParentSessionID(sess.SessionID, "")
+		parentID, childID := resolveHUDParentSessionID(s, sess.SessionID, "")
 		if parentID == "" || childID == "" {
 			continue
 		}
@@ -187,13 +190,13 @@ func (s *StudioService) applyActiveInFlightSubagentCounts(items []model.SessionI
 }
 
 // sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。
-func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, model.SessionSourceType, error) {
+func sessionMutationTarget(s *StudioService, sessionID string) (sessionRoot, model.SessionSourceType, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
 	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
 	findTarget := func(candidates []sessionCandidate) (sessionRoot, model.SessionSourceType, bool) {
-		subagents := s.sessionCandidateSubagents(candidates)
+		subagents := sessionCandidateSubagents(s, candidates)
 		var root sessionRoot
 		var sourceType model.SessionSourceType
 		found := false
@@ -201,7 +204,7 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 			if candidate.id != sessionID {
 				continue
 			}
-			item, _, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
+			item, _, physical, ok := resolveSessionCandidate(s, candidate, subagents, vsCodeHelper, nil)
 			if !ok {
 				continue
 			}
@@ -214,145 +217,142 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 		}
 		return root, sourceType, found
 	}
-	// Existing targets are resolved before reading new display references.
-	if root, source, found := findTarget(s.collectSessionCandidates()); found {
+	if root, source, found := findTarget(collectSessionCandidates(s)); found {
 		return root, source, nil
 	}
-	refs := s.collectSessionReferences()
-	if root, source, found := findTarget(s.collectSessionCandidatesWithReferences(refs)); found {
+	refs := collectSessionReferences(s)
+	if root, source, found := findTarget(collectSessionCandidatesWithReferences(s, refs)); found {
 		return root, source, nil
 	}
 	return sessionRoot{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
 }
 
-// collectSessionCandidates 按根目录收集候选会话 ID。
-//
-// 三个物理根各自独立发现 ID，不跨根去重：某个 ID 可能同时
-// 出现在 App 索引与 CLI 历史中，归属由“谁真正持有物理文件”在解析阶段裁定。
-func (s *StudioService) collectSessionCandidates() []sessionCandidate {
-	return s.collectSessionCandidatesWithReferences(sessionReferences{})
+func collectSessionCandidates(s *StudioService) []sessionCandidate {
+	return collectSessionCandidatesWithReferences(s, sessionReferences{})
 }
 
-func (s *StudioService) collectSessionCandidatesWithReferences(references sessionReferences) []sessionCandidate {
-	candidates, _ := s.collectSessionCandidatesWithSummaries(references, nil)
+func collectSessionCandidatesWithReferences(s *StudioService, references sessionReferences) []sessionCandidate {
+	candidates, _ := collectSessionCandidatesWithSummaries(s, references, nil)
 	return candidates
 }
 
-func (s *StudioService) collectSessionCandidatesWithSummaries(references sessionReferences, summaries map[string]map[string]appSessionRow) ([]sessionCandidate, bool) {
+func collectSessionCandidatesWithSummaries(s *StudioService, references sessionReferences, summaries map[string]map[string]appSessionRow) ([]sessionCandidate, bool) {
 	var candidates []sessionCandidate
 	incomplete := false
 	dup := make(map[string]bool)
 
-	for _, root := range s.sessionRoots() {
-		fi, err := os.Stat(root.rootDir)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil || !fi.IsDir() {
+	for _, root := range sessionRoots(s) {
+		rootCandidates, rootIncomplete := collectRootCandidates(root, summaries, dup)
+		candidates = append(candidates, rootCandidates...)
+		if rootIncomplete {
 			incomplete = true
-			continue
 		}
-		if _, err := os.ReadDir(root.rootDir); err != nil {
-			incomplete = true
-			continue
-		}
+	}
+	withRefs, refsIncomplete := appendReferencedCandidates(s, candidates, references, dup)
+	return withRefs, incomplete || refsIncomplete
+}
 
-		var index map[string]session.AgyHubSummaryItem
-		var indexModMs int64
-		if root.sourceType == model.SessionSourceStandaloneApp {
-			pbPath := jetboxSummariesProtoPath(root)
-			indexModMs = latestFileModTimeMillis(pbPath)
-			index, err = session.DecodeAgyHubSummariesWithStatus(pbPath)
-			if err != nil {
-				incomplete = true
-			}
-		} else if root.sourceType == model.SessionSourceCLI {
-			pbPath := jetboxSummariesProtoPath(root)
-			indexModMs = latestFileModTimeMillis(pbPath)
-			index, _ = session.DecodeAgyHubSummariesWithStatus(pbPath)
-		}
-		var cliHistory map[string]session.CliConversation
-		if root.sourceType == model.SessionSourceCLI {
-			cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
-		}
-		dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
-		rowModMs := latestFileModTimeMillis(dbPath, dbPath+"-wal")
-		rows, loaded := summaries[dbPath]
-		if !loaded {
-			rows, err = s.loadAppSessionRows(dbPath)
-		} else {
-			err = nil
-		}
+func collectRootCandidates(root sessionRoot, summaries map[string]map[string]appSessionRow, dup map[string]bool) ([]sessionCandidate, bool) {
+	exists, readable := session.CheckReadableDir(root.rootDir)
+	if !exists {
+		return nil, false
+	}
+	if !readable {
+		return nil, true
+	}
+	var err error
+
+	incomplete := false
+	var index map[string]session.AgyHubSummaryItem
+	var indexModMs int64
+	if root.sourceType == model.SessionSourceStandaloneApp || root.sourceType == model.SessionSourceCLI {
+		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+		indexModMs = session.LatestFileModTimeMillis(pbPath)
+		index, err = session.DecodeAgyHubSummariesWithStatus(pbPath)
 		if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
 			incomplete = true
 		}
-
-		deleted := loadDeletedSessionIDs(root.rootDir)
-		ids := make([]string, 0, len(index)+len(cliHistory)+len(rows))
-		for id := range index {
-			ids = append(ids, id)
-		}
-		for id := range cliHistory {
-			ids = append(ids, id)
-		}
-		for id := range rows {
-			ids = append(ids, id)
-		}
-		physicalIDs, err := listConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			incomplete = true
-		}
-		ids = append(ids, physicalIDs...)
-
-		for _, id := range ids {
-			if id == "" || deleted[id] || !session.IsValidSessionID(id) {
-				continue
-			}
-			// 同一根目录内（索引 + 文件）只保留一条候选。
-			rootKey := root.rootDir + "\x00" + id
-			if dup[rootKey] {
-				continue
-			}
-			dup[rootKey] = true
-			candidate := sessionCandidate{id: id, root: root, indexModMs: indexModMs, rowModMs: rowModMs}
-			if index != nil {
-				if entry, ok := index[id]; ok {
-					copied := entry
-					candidate.index = &copied
-				}
-			}
-			if cliHistory != nil {
-				if entry, ok := cliHistory[id]; ok {
-					copied := entry
-					candidate.cli = &copied
-				}
-			}
-			if rows != nil {
-				if entry, ok := rows[id]; ok {
-					copied := entry
-					candidate.row = &copied
-				}
-			}
-			candidates = append(candidates, candidate)
-		}
 	}
-	withRefs, refsIncomplete := s.appendReferencedCandidates(candidates, references, dup)
-	return withRefs, incomplete || refsIncomplete
+	var cliHistory map[string]session.CliConversation
+	if root.sourceType == model.SessionSourceCLI {
+		cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
+	}
+	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
+	rowModMs := session.LatestFileModTimeMillis(dbPath, dbPath+"-wal")
+	rows, loaded := summaries[dbPath]
+	if !loaded {
+		rows, err = session.LoadSummaryRows(dbPath)
+	} else {
+		err = nil
+	}
+	if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
+		incomplete = true
+	}
+
+	deleted := session.LoadDeletedSessionIDs(root.rootDir)
+	ids := make([]string, 0, len(index)+len(cliHistory)+len(rows))
+	for id := range index {
+		ids = append(ids, id)
+	}
+	for id := range cliHistory {
+		ids = append(ids, id)
+	}
+	for id := range rows {
+		ids = append(ids, id)
+	}
+	physicalIDs, err := session.ListConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		incomplete = true
+	}
+	ids = append(ids, physicalIDs...)
+
+	candidates := make([]sessionCandidate, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || deleted[id] || !session.IsValidSessionID(id) {
+			continue
+		}
+		rootKey := root.rootDir + "\x00" + id
+		if dup[rootKey] {
+			continue
+		}
+		dup[rootKey] = true
+		candidate := sessionCandidate{id: id, root: root, indexModMs: indexModMs, rowModMs: rowModMs}
+		if index != nil {
+			if entry, ok := index[id]; ok {
+				copied := entry
+				candidate.index = &copied
+			}
+		}
+		if cliHistory != nil {
+			if entry, ok := cliHistory[id]; ok {
+				copied := entry
+				candidate.cli = &copied
+			}
+		}
+		if rows != nil {
+			if entry, ok := rows[id]; ok {
+				copied := entry
+				candidate.row = &copied
+			}
+		}
+		candidates = append(candidates, candidate)
+	}
+	return candidates, incomplete
 }
 
 // Append newly discovered transcript-only candidates after all legacy candidates,
 // so additional display evidence cannot redirect an existing mutation target.
-func (s *StudioService) appendReferencedCandidates(candidates []sessionCandidate, references sessionReferences, dup map[string]bool) ([]sessionCandidate, bool) {
+func appendReferencedCandidates(s *StudioService, candidates []sessionCandidate, references sessionReferences, dup map[string]bool) ([]sessionCandidate, bool) {
 	incomplete := false
-	for _, root := range s.sessionRoots() {
-		deleted := loadDeletedSessionIDs(root.rootDir)
+	for _, root := range sessionRoots(s) {
+		deleted := session.LoadDeletedSessionIDs(root.rootDir)
 		for id := range references.byID {
 			rootKey := root.rootDir + "\x00" + id
 			if dup[rootKey] || deleted[id] {
 				continue
 			}
-			if !hasConversationStoreFile(root.rootDir, id) {
-				transcript, err := resolveTranscriptPathWithStatus(filepath.Join(root.rootDir, "brain", id))
+			if !session.HasConversationStoreFile(root.rootDir, id) {
+				transcript, err := session.ResolveTranscriptPathWithStatus(filepath.Join(root.rootDir, "brain", id))
 				if err != nil {
 					incomplete = true
 				}

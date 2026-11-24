@@ -56,7 +56,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	if err := accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{AccountID: acc.ID, IsForbidden: true}); err != nil {
 		t.Fatal(err)
 	}
-	svc.refreshQuotaAfterSignIn(&acc)
+	refreshQuotaAfterSignIn(svc, &acc)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {

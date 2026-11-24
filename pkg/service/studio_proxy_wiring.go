@@ -4,8 +4,10 @@ import (
 	"context"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -13,14 +15,18 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func (svc *StudioService) wireProxyRouting() {
+func wireProxyRouting(svc *StudioService) {
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
 	if proxyServer != nil {
 		if clientRegistry != nil {
 			proxyServer.SetClientRegistry(clientRegistry)
 		}
-		proxyServer.SetOfficialCatalogSourceProvider(svc.officialCatalogSource)
-		proxyServer.SetOfficialCatalogSync(svc.ensureOfficialCatalog)
+		proxyServer.SetOfficialCatalogSourceProvider(func() catalog.Source {
+			return officialCatalogSource(svc)
+		})
+		proxyServer.SetOfficialCatalogSync(func(ctx context.Context) error {
+			return ensureOfficialCatalog(svc, ctx)
+		})
 		proxyServer.SetCatalogProbe(svc.catalogProbe)
 		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
 			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
@@ -44,7 +50,7 @@ func proxyHostActiveEmail(emails map[string]string, clientSource string) string 
 	return strings.TrimSpace(emails[hostType])
 }
 
-func (svc *StudioService) wireHostAccountProviders() {
+func wireHostAccountProviders(svc *StudioService) {
 	proxyServer, accountPool, accountStore := svc.proxyServer, svc.accountPool, svc.accountStore
 	if proxyServer != nil && svc.hostAccountSync != nil {
 		hostAccountSync := svc.hostAccountSync
@@ -91,13 +97,13 @@ func (svc *StudioService) wireHostAccountProviders() {
 	}
 }
 
-func (svc *StudioService) initializeProxyCatalog() {
+func initializeProxyCatalog(svc *StudioService) {
 	proxyServer := svc.proxyServer
 	// 非测试隔离模式下，启动期同步探测本机磁盘真实安装的宿主版本（不扫进程表、不发外网），
 	// 并仅当磁盘缓存中的 build_cl 与当前真实安装版本一致时才复用，防旧版本 CL 污染。
 	installedVersions := make(map[string]string, 4)
 	if !shouldSkipAutoBackgroundTasks() {
-		for _, h := range svc.detectLocalInstalledHosts(svc.operationContext()) {
+		for _, h := range detectLocalInstalledHosts(svc, svc.operationContext()) {
 			if h.IsInstalled && strings.TrimSpace(h.Version) != "" {
 				key := string(model.NormalizeOfficialCatalogHostType(h.Type))
 				if key != "" && installedVersions[key] == "" {
@@ -122,12 +128,22 @@ func (svc *StudioService) initializeProxyCatalog() {
 	if proxyServer != nil {
 		proxyServer.SetParentSessionResolver(svc.parentSessionResolver)
 		proxyServer.SetSubagentIdentityResolver(svc.subagentIdentityResolver)
-		proxyServer.SetQuotaRefreshTrigger(svc.refreshAccountQuotaAsync)
-		proxyServer.SetOnOfficialCatalogUpdated(svc.handleProxyOfficialCatalogUpdated)
-		proxyServer.SetOnOfficialHostBuildUpdated(svc.handleOfficialHostBuildUpdated)
-		proxyServer.SetOnUpstreamHealthSignal(svc.handleProxyUpstreamHealthSignal)
-		proxyServer.SetOfficialCatalogHostProvider(svc.effectiveOfficialCatalogHost)
-		if _, err := svc.pricingSnapshot(); err != nil {
+		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
+			refreshAccountQuotaAsync(svc, accountID, since)
+		})
+		proxyServer.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
+			handleProxyOfficialCatalogUpdated(svc, rawBody, accountID)
+		})
+		proxyServer.SetOnOfficialHostBuildUpdated(func(version, buildCL string) {
+			handleOfficialHostBuildUpdated(svc, version, buildCL)
+		})
+		proxyServer.SetOnUpstreamHealthSignal(func(sig proxy.UpstreamHealthSignal) {
+			handleProxyUpstreamHealthSignal(svc, sig)
+		})
+		proxyServer.SetOfficialCatalogHostProvider(func() model.HostType {
+			return effectiveOfficialCatalogHost(svc)
+		})
+		if _, err := pricingSnapshot(svc); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
 		}
 	}

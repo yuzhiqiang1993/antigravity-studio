@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-func (s *StudioService) getUpdater() *updateManager {
+func getUpdater(s *StudioService) *updateManager {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.updater == nil {
@@ -21,9 +22,9 @@ func (s *StudioService) getUpdater() *updateManager {
 	return s.updater
 }
 
-func (s *StudioService) updateTransport() http.RoundTripper {
-	if s.clientRegistry != nil {
-		return s.clientRegistry.GlobalTransport()
+func updateTransport(clientRegistry *network.Registry) http.RoundTripper {
+	if clientRegistry != nil {
+		return clientRegistry.GlobalTransport()
 	}
 	return nil
 }
@@ -36,9 +37,9 @@ func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 	if s.configStore != nil {
 		ignoredVersion = s.configStore.Get().IgnoredVersion
 	}
-	return s.getUpdater().CheckForUpdate(
+	return getUpdater(s).CheckForUpdate(
 		s.operationContext(),
-		s.updateTransport(),
+		updateTransport(s.clientRegistry),
 		ignoredVersion,
 		func(ts int64) error {
 			_, err := s.updateConfig(func(cfg *model.AppConfig) error {
@@ -53,7 +54,7 @@ func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 
 // GetUpdateDownloadState 返回当前下载状态快照。
 func (s *StudioService) GetUpdateDownloadState() model.UpdateDownloadState {
-	return s.getUpdater().DownloadState()
+	return getUpdater(s).DownloadState()
 }
 
 // GetUpdateSnapshot 返回后端当前缓存的更新检查结果与下载状态（纯只读，无网络请求，不消费待开窗标志）。
@@ -62,18 +63,18 @@ func (s *StudioService) GetUpdateSnapshot() model.UpdateSnapshot {
 	if s.configStore != nil {
 		ignoredVersion = s.configStore.Get().IgnoredVersion
 	}
-	return s.getUpdater().Snapshot(ignoredVersion)
+	return getUpdater(s).Snapshot(ignoredVersion)
 }
 
 // ConsumePendingUpdateDialog 消费并返回是否存在待打开的更新弹窗请求（仅由主窗口调用，托盘不调用）。
 func (s *StudioService) ConsumePendingUpdateDialog() bool {
-	return s.getUpdater().ConsumePendingOpenDialog()
+	return getUpdater(s).ConsumePendingOpenDialog()
 }
 
 // OpenUpdateDialog 呼出主窗口并引导直接打开更新详情弹窗。
 // 同步设置 pendingOpenDialog 以兼容轻量模式下主窗口 WebView 销毁后重建的场景。
 func (s *StudioService) OpenUpdateDialog() {
-	s.getUpdater().MarkPendingOpenDialog()
+	getUpdater(s).MarkPendingOpenDialog()
 	s.ShowWindow()
 	if s.eventBus != nil {
 		s.eventBus.EmitOpenUpdateDialog()
@@ -89,17 +90,17 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 	if closed {
 		return errors.New("服务已关闭")
 	}
-	return s.getUpdater().StartDownload(parentCtx, s.updateTransport(), version, s.eventBus)
+	return getUpdater(s).StartDownload(parentCtx, updateTransport(s.clientRegistry), version, s.eventBus)
 }
 
 // CancelUpdateDownload 取消进行中的下载并回到 idle。
 func (s *StudioService) CancelUpdateDownload() {
-	s.getUpdater().CancelDownload(s.eventBus)
+	getUpdater(s).CancelDownload(s.eventBus)
 }
 
 // InstallUpdate 启动已下载并校验过的安装包。
 func (s *StudioService) InstallUpdate() error {
-	return s.getUpdater().Install()
+	return getUpdater(s).Install()
 }
 
 // QuitAfterUpdate 退出应用；安装器已在 InstallUpdate 中启动。
@@ -109,7 +110,7 @@ func (s *StudioService) QuitAfterUpdate() {
 
 // AutoInstallUpdate 自动覆盖安装并重启应用。
 func (s *StudioService) AutoInstallUpdate() error {
-	if err := s.getUpdater().AutoInstall(); err != nil {
+	if err := getUpdater(s).AutoInstall(); err != nil {
 		return err
 	}
 	s.QuitApp()
@@ -118,7 +119,7 @@ func (s *StudioService) AutoInstallUpdate() error {
 
 // ShowUpdateInFolder 在文件管理器中定位已下载的安装包。
 func (s *StudioService) ShowUpdateInFolder() error {
-	filePath, err := s.getUpdater().ArtifactPath()
+	filePath, err := getUpdater(s).ArtifactPath()
 	if err != nil {
 		return err
 	}
@@ -137,7 +138,7 @@ func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	}); err != nil {
 		return err
 	}
-	s.getUpdater().ResetForIgnoredVersion(s.eventBus)
+	getUpdater(s).ResetForIgnoredVersion(s.eventBus)
 	return nil
 }
 
@@ -151,7 +152,7 @@ func (s *StudioService) ClearIgnoredVersion() error {
 }
 
 // startUpdatePoller 启动后台定时更新检查。间隔默认 6 小时。
-func (s *StudioService) startUpdatePoller(ctx context.Context) {
+func startUpdatePoller(s *StudioService, ctx context.Context) {
 	s.lifecycle.goTracked(func() {
 		ticker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()

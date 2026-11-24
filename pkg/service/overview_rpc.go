@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 type overviewStatsCache struct {
@@ -22,65 +23,65 @@ type overviewStatsCache struct {
 	avgLatencySec float64
 }
 
-func (s *StudioService) cachedSummaryStats() (int64, int64) {
-	if s.activityStore == nil {
+func (c *overviewStatsCache) cachedSummaryStats(activityStore *store.ActivityStore) (int64, int64) {
+	if activityStore == nil {
 		return 0, 0
 	}
-	ver := s.activityStore.Version()
-	s.overviewStats.mu.Lock()
-	if s.overviewStats.summaryInit && s.overviewStats.summaryVer == ver {
-		reqs, toks := s.overviewStats.totalRequests, s.overviewStats.totalTokens
-		s.overviewStats.mu.Unlock()
+	ver := activityStore.Version()
+	c.mu.Lock()
+	if c.summaryInit && c.summaryVer == ver {
+		reqs, toks := c.totalRequests, c.totalTokens
+		c.mu.Unlock()
 		return reqs, toks
 	}
-	s.overviewStats.mu.Unlock()
+	c.mu.Unlock()
 
-	reqs, toks, err := s.activityStore.GetSummary()
+	reqs, toks, err := activityStore.GetSummary()
 	if err == nil {
-		s.overviewStats.mu.Lock()
-		if !s.overviewStats.summaryInit || ver >= s.overviewStats.summaryVer {
-			s.overviewStats.summaryInit = true
-			s.overviewStats.summaryVer = ver
-			s.overviewStats.totalRequests = reqs
-			s.overviewStats.totalTokens = toks
+		c.mu.Lock()
+		if !c.summaryInit || ver >= c.summaryVer {
+			c.summaryInit = true
+			c.summaryVer = ver
+			c.totalRequests = reqs
+			c.totalTokens = toks
 		}
-		s.overviewStats.mu.Unlock()
+		c.mu.Unlock()
 	}
 	return reqs, toks
 }
 
-func (s *StudioService) cachedTodayStats() (int64, float64) {
-	if s.activityStore == nil {
+func (c *overviewStatsCache) cachedTodayStats(activityStore *store.ActivityStore) (int64, float64) {
+	if activityStore == nil {
 		return 0, 0
 	}
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
-	ver := s.activityStore.Version()
+	ver := activityStore.Version()
 
-	s.overviewStats.mu.Lock()
-	if s.overviewStats.todayInit && s.overviewStats.todayVer == ver && s.overviewStats.todayDayMs == startOfDay {
-		reqs, lat := s.overviewStats.todayRequests, s.overviewStats.avgLatencySec
-		s.overviewStats.mu.Unlock()
+	c.mu.Lock()
+	if c.todayInit && c.todayVer == ver && c.todayDayMs == startOfDay {
+		reqs, lat := c.todayRequests, c.avgLatencySec
+		c.mu.Unlock()
 		return reqs, lat
 	}
-	s.overviewStats.mu.Unlock()
+	c.mu.Unlock()
 
-	reqs, lat, err := s.activityStore.GetTodayStats()
+	reqs, lat, err := activityStore.GetTodayStats()
 	if err == nil {
-		s.overviewStats.mu.Lock()
-		if !s.overviewStats.todayInit || ver >= s.overviewStats.todayVer || s.overviewStats.todayDayMs != startOfDay {
-			s.overviewStats.todayInit = true
-			s.overviewStats.todayVer = ver
-			s.overviewStats.todayDayMs = startOfDay
-			s.overviewStats.todayRequests = reqs
-			s.overviewStats.avgLatencySec = lat
+		c.mu.Lock()
+		if !c.todayInit || ver >= c.todayVer || c.todayDayMs != startOfDay {
+			c.todayInit = true
+			c.todayVer = ver
+			c.todayDayMs = startOfDay
+			c.todayRequests = reqs
+			c.avgLatencySec = lat
 		}
-		s.overviewStats.mu.Unlock()
+		c.mu.Unlock()
 	}
 	return reqs, lat
 }
 
-func (s *StudioService) routingStrategySummaryName() string {
+func routingStrategySummaryName(s *StudioService) string {
 	if s.configStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil && !snap.AccountPoolRelayConfig.Enabled {
 			return "调度已关闭"
@@ -113,21 +114,21 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 		activeReqs = s.proxyServer.GetActiveRequestsCount()
 	}
 
-	todayReqs, avgLatencySec := s.cachedTodayStats()
+	todayReqs, avgLatencySec := s.overviewStats.cachedTodayStats(s.activityStore)
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
 		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
 	}
 
-	hosts := s.getHosts(false)
-	strategyName := s.routingStrategySummaryName()
+	hosts := getHosts(s, false)
+	strategyName := routingStrategySummaryName(s)
 
 	// 仅返回实际在途请求。空列表时前端展示「静息待命」待机卡片。
 	var activeSessions []model.SessionItem
 	var topologySessions []model.ActiveSessionNodeState
 	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		topologySessions = s.proxyServer.GetInFlightRegistry().GetActiveSessions()
-		s.enrichActiveSessionsTitles(topologySessions)
+		enrichActiveSessionsTitles(s, topologySessions)
 		activeSessions = make([]model.SessionItem, 0, len(topologySessions))
 		nonRetiring := 0
 		for _, session := range topologySessions {
@@ -154,8 +155,8 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 
 // GetSummary 获取系统汇总指标。
 func (s *StudioService) GetSummary() model.SystemSummaryDTO {
-	reqCount, tokenCount := s.cachedSummaryStats()
-	todayReqs, avgLatencySec := s.cachedTodayStats()
+	reqCount, tokenCount := s.overviewStats.cachedSummaryStats(s.activityStore)
+	todayReqs, avgLatencySec := s.overviewStats.cachedTodayStats(s.activityStore)
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
 		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
@@ -169,7 +170,7 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 		activeReqs = s.proxyServer.GetActiveRequestsCount()
 	}
 
-	strategyName := s.routingStrategySummaryName()
+	strategyName := routingStrategySummaryName(s)
 
 	var accounts []model.AccountInfo
 	if s.accountStore != nil {
@@ -190,7 +191,7 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 			modelDispatchEnabled = relayCfg.ModelDispatchEnabled
 			hasModelDispatchRules = relayCfg.HasModelDispatchRules()
 			if s.accountStore != nil {
-				relayStatus = s.evaluateRelayPoolStatus(accounts, s.accountStore.QuotasSnapshotReadOnly(), rawRelayCfg)
+				relayStatus = evaluateRelayPoolStatus(s, accounts, s.accountStore.QuotasSnapshotReadOnly(), rawRelayCfg)
 			}
 		}
 	}

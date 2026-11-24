@@ -2,11 +2,9 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -25,10 +23,11 @@ import (
 // 并将每次调用（官方直连或 BYOK 代理）同步记录到 Studio 活动日志。
 // 云端不可用、模型不可用或请求失败时直接返回明确错误，不做本地启发式降级。
 func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles []string) ([]string, error) {
-	return s.generateSessionTitlesWithEndpoint(s.operationContext(), sessionID, rejectedTitles, "")
+	return generateSessionTitlesWithEndpoint(s, s.operationContext(), sessionID, rejectedTitles, "")
 }
 
-func (s *StudioService) generateSessionTitlesWithEndpoint(
+func generateSessionTitlesWithEndpoint(
+	s *StudioService,
 	ctx context.Context,
 	sessionID string,
 	rejectedTitles []string,
@@ -40,20 +39,21 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
 	defer cancel()
 
-	requestKey := s.buildTitleGenerationRequestKey(sessionID, rejectedTitles, officialEndpoint)
+	requestKey := buildTitleGenerationRequestKey(s.configStore, sessionID, rejectedTitles, officialEndpoint)
 	return s.sessionMgr.runTitleGeneration(opCtx, sessionID, requestKey, func() ([]string, error) {
-		return s.executeSessionTitleGeneration(opCtx, sessionID, rejectedTitles, officialEndpoint)
+		return executeSessionTitleGeneration(s, opCtx, sessionID, rejectedTitles, officialEndpoint)
 	})
 }
 
-func (s *StudioService) buildTitleGenerationRequestKey(
+func buildTitleGenerationRequestKey(
+	configStore *store.ConfigStore,
 	sessionID string,
 	rejectedTitles []string,
 	officialEndpoint string,
 ) string {
 	var cfg model.AppConfig
-	if s.configStore != nil {
-		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+	if configStore != nil {
+		if snap := configStore.ReadOnlySnapshot(); snap != nil {
 			cfg = *snap
 		}
 	}
@@ -73,13 +73,14 @@ func (s *StudioService) buildTitleGenerationRequestKey(
 	return string(payload)
 }
 
-func (s *StudioService) executeSessionTitleGeneration(
+func executeSessionTitleGeneration(
+	s *StudioService,
 	opCtx context.Context,
 	sessionID string,
 	rejectedTitles []string,
 	officialEndpoint string,
 ) ([]string, error) {
-	root, hasRoot := s.sessionRootFor(sessionID)
+	root, hasRoot := sessionRootFor(s, sessionID)
 	if !hasRoot {
 		return nil, fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
 	}
@@ -93,13 +94,13 @@ func (s *StudioService) executeSessionTitleGeneration(
 	lang := model.NormalizeHUDLanguage(cfg.Language)
 	isZh := !model.IsEnglishLanguage(lang)
 
-	currentTitle := s.sessionCurrentTitle(sessionID, root)
-	contextText := s.extractSessionTitleInputContext(opCtx, sessionID, currentTitle, root, isZh)
+	currentTitle := sessionCurrentTitle(s, sessionID, root)
+	contextText := extractSessionTitleInputContext(s, opCtx, sessionID, currentTitle, root, isZh)
 	if strings.TrimSpace(contextText) == "" {
 		return nil, fmt.Errorf("%s", hudLocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
 	}
 
-	opt, err := s.selectedAuxiliaryModelOption(cfg, cfg.AITitleModel, auxiliaryPurposeSessionTitle)
+	opt, err := selectedAuxiliaryModelOption(s, cfg, cfg.AITitleModel, auxiliaryPurposeSessionTitle)
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +110,9 @@ func (s *StudioService) executeSessionTitleGeneration(
 	operationID := uuid.NewString()
 	clientSource := "Studio"
 	attempts := 0
-	onAttempt := s.newSessionTitleAttemptRecorder(sessionID, clientSource, operationID, &attempts)
+	onAttempt := newSessionTitleAttemptRecorder(s, sessionID, clientSource, operationID, &attempts)
 
-	execCtx := s.prepareAuxiliaryExecution(opCtx, selected, opt.GroupName == "BYOK")
+	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, opt.GroupName == "BYOK")
 
 	titleReq := session.TitleRequest{
 		Conversation:   contextText,
@@ -150,7 +151,7 @@ func (s *StudioService) executeSessionTitleGeneration(
 			if opCtx.Err() != nil {
 				cause = opCtx.Err()
 			}
-			s.recordSessionTitleAttempt(sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
+			recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 			}, "")
 		}
@@ -161,13 +162,14 @@ func (s *StudioService) executeSessionTitleGeneration(
 	return titles, nil
 }
 
-func (s *StudioService) newSessionTitleAttemptRecorder(
+func newSessionTitleAttemptRecorder(
+	s *StudioService,
 	sessionID, clientSource, operationID string,
 	attempts *int,
 ) func(session.AuxiliaryTextAttempt) {
 	return func(attempt session.AuxiliaryTextAttempt) {
 		*attempts++
-		s.reportAuxiliaryUpstreamFeedback(attempt)
+		reportAuxiliaryUpstreamFeedback(s, attempt)
 		if !shouldRecordAuxiliaryAttempt(attempt) {
 			return
 		}
@@ -177,30 +179,30 @@ func (s *StudioService) newSessionTitleAttemptRecorder(
 				generatedTitle = parsed[0]
 			}
 		}
-		s.recordSessionTitleAttempt(sessionID, clientSource, operationID, attempt, generatedTitle)
+		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, attempt, generatedTitle)
 	}
 }
 
 // sessionRootFor 定位会话所在的物理根目录（App / IDE / CLI），优先 O(1) 唯一物理文件直查。
-func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
+func sessionRootFor(s *StudioService, sessionID string) (sessionRoot, bool) {
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, false
 	}
 	var matched sessionRoot
 	matchCount := 0
-	for _, root := range s.sessionRoots() {
-		if root.rootDir == "" || loadDeletedSessionIDs(root.rootDir)[sessionID] {
+	for _, root := range sessionRoots(s) {
+		if root.rootDir == "" || session.LoadDeletedSessionIDs(root.rootDir)[sessionID] {
 			continue
 		}
-		if custom, _ := s.readSessionCustomMeta(sessionID, root); custom.IsSubagent {
+		if custom, _ := readSessionCustomMeta(s, sessionID, root); custom.IsSubagent {
 			continue
 		}
 		brainDir := filepath.Join(root.rootDir, "brain", sessionID)
-		transcriptPath := resolveTranscriptPath(brainDir)
+		transcriptPath := session.ResolveTranscriptPath(brainDir)
 		if transcriptPath != "" && s.sessionMgr.transcriptHasSubagentMarker(transcriptPath) {
 			continue
 		}
-		if hasConversationStoreFile(root.rootDir, sessionID) || transcriptPath != "" {
+		if session.HasConversationStoreFile(root.rootDir, sessionID) || transcriptPath != "" {
 			matched = root
 			matchCount++
 		}
@@ -208,56 +210,44 @@ func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
 	if matchCount == 1 {
 		return matched, true
 	}
-	root, _, err := s.sessionMutationTarget(sessionID)
+	root, _, err := sessionMutationTarget(s, sessionID)
 	return root, err == nil
 }
 
-func (s *StudioService) extractSessionTitleInputContext(ctx context.Context, sessionID, currentTitle string, root sessionRoot, isZh bool) string {
+func extractSessionTitleInputContext(s *StudioService, ctx context.Context, sessionID, currentTitle string, root sessionRoot, isZh bool) string {
 	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
 	cliHistory := filepath.Join(filepath.Dir(root.rootDir), "antigravity-cli", "history.jsonl")
 	contextText := session.ExtractTitleContext(session.TitleContextOptions{
 		Ctx:                ctx,
-		TranscriptPath:     resolveTranscriptPath(brainDir),
+		TranscriptPath:     session.ResolveTranscriptPath(brainDir),
 		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", "transcript_full.jsonl"),
 		TaskPath:           filepath.Join(brainDir, "task.md"),
 		PlanPath:           filepath.Join(brainDir, "implementation_plan.md"),
 		WalkthroughPath:    filepath.Join(brainDir, "walkthrough.md"),
 		CLIHistoryPath:     cliHistory,
 		SessionID:          sessionID,
-		WorkspaceName:      s.sessionWorkspaceName(sessionID, root),
+		WorkspaceName:      sessionWorkspaceName(s, sessionID, root),
 		CurrentTitle:       currentTitle,
 		IsZh:               isZh,
 	})
 	if strings.TrimSpace(contextText) == "" && (ctx == nil || ctx.Err() == nil) {
-		contextText = s.fallbackSessionPrompt(sessionID)
+		contextText = fallbackSessionPrompt(s.paths, sessionID)
 	}
 	return contextText
 }
 
 // sessionCurrentTitle 读取会话当前标题（结合宿主实时注解/索引与自定义标题更新时间裁决）。
-func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) string {
-	custom, _ := s.readSessionCustomMeta(sessionID, root)
+func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) string {
+	custom, _ := readSessionCustomMeta(s, sessionID, root)
 	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, sessionID)
 
-	var rowTitle string
-	var rowModMs int64
-	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
-	if fileExists(dbPath) {
-		rowModMs = latestFileModTimeMillis(dbPath, dbPath+"-wal")
-		if db, err := openReadOnlySQLite(dbPath); err == nil {
-			defer db.Close()
-			var title sql.NullString
-			if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err == nil && title.Valid {
-				rowTitle = strings.TrimSpace(title.String)
-			}
-		}
-	}
+	rowTitle, rowModMs := session.QuerySummaryTitle(filepath.Join(root.rootDir, "conversation_summaries.db"), sessionID)
 
 	var indexTitle string
 	var indexModMs int64
-	pbPath := jetboxSummariesProtoPath(root)
-	if fileExists(pbPath) {
-		indexModMs = latestFileModTimeMillis(pbPath)
+	pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+	if session.FileExists(pbPath) {
+		indexModMs = session.LatestFileModTimeMillis(pbPath)
 		indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
 	}
 
@@ -271,66 +261,37 @@ func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) 
 }
 
 // sessionWorkspaceName 读取会话所属工程名（用于标题上下文里的辅助定位）。
-func (s *StudioService) sessionWorkspaceName(sessionID string, root sessionRoot) string {
-	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
+func sessionWorkspaceName(s *StudioService, sessionID string, root sessionRoot) string {
+	if custom, _ := readSessionCustomMeta(s, sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
 		return filepath.Base(custom.Workspace)
 	}
-	if workspace := session.ReadSessionDBWorkspace(conversationDBPath(root.rootDir, sessionID)); workspace != "" {
+	if workspace := session.ReadSessionDBWorkspace(session.ConversationDBPath(root.rootDir, sessionID)); workspace != "" {
 		return filepath.Base(workspace)
 	}
 	return ""
 }
 
 // fallbackSessionPrompt 旧口径兜底：steps 里的 user_prompt 或汇总库预览。
-func (s *StudioService) fallbackSessionPrompt(sessionID string) string {
-	stepsDir := filepath.Join(s.paths.SharedRuntimeDir(), "brain", sessionID, ".system_generated", "steps")
-	if entries, err := os.ReadDir(stepsDir); err == nil {
-		for _, entry := range entries {
-			if !strings.HasSuffix(entry.Name(), ".json") {
-				continue
-			}
-			raw, readErr := os.ReadFile(filepath.Join(stepsDir, entry.Name()))
-			if readErr != nil {
-				continue
-			}
-			var step map[string]any
-			if json.Unmarshal(raw, &step) == nil {
-				if prompt, ok := step["user_prompt"].(string); ok && strings.TrimSpace(prompt) != "" {
-					return prompt
-				}
-			}
-		}
-	}
-
-	dbPath := filepath.Join(s.paths.SharedRuntimeDir(), "conversation_summaries.db")
-	if !fileExists(dbPath) {
+func fallbackSessionPrompt(paths *store.AppDataPaths, sessionID string) string {
+	if paths == nil {
 		return ""
 	}
-	db, err := openReadOnlySQLite(dbPath)
-	if err != nil {
-		return ""
+	runtimeDir := paths.SharedRuntimeDir()
+	if prompt := session.ReadFirstStepUserPrompt(filepath.Join(runtimeDir, "brain", sessionID)); prompt != "" {
+		return prompt
 	}
-	defer db.Close()
-
-	var preview, title string
-	if err := db.QueryRow("SELECT preview, title FROM conversation_summaries WHERE conversation_id = ?", sessionID).Scan(&preview, &title); err != nil {
-		return ""
-	}
-	if strings.TrimSpace(preview) != "" {
-		return preview
-	}
-	return title
+	return session.QuerySummaryFallbackPrompt(runtimeDir, sessionID)
 }
 
-func (s *StudioService) learnStoredAccountQuotas() {
-	if s == nil || s.accountStore == nil {
+func learnStoredAccountQuotas(accountStore *store.AccountStore) {
+	if accountStore == nil {
 		return
 	}
 	reg := store.DefaultOfficialIdentityRegistry()
 	if reg == nil {
 		return
 	}
-	quotas := s.accountStore.GetQuotas()
+	quotas := accountStore.GetQuotas()
 	if len(quotas) == 0 {
 		return
 	}
@@ -344,15 +305,15 @@ func (s *StudioService) learnStoredAccountQuotas() {
 	}
 }
 
-func (s *StudioService) effectiveOfficialCatalogSnapshot() model.OfficialCatalogSnapshot {
+func effectiveOfficialCatalogSnapshot(s *StudioService) model.OfficialCatalogSnapshot {
 	if s == nil {
 		return model.OfficialCatalogSnapshot{}
 	}
 	if s.catalogProbe != nil && s.catalogProbe.HasData() {
 		return s.catalogProbe.Snapshot()
 	}
-	if cached, ok := s.readOfficialCatalogCache(); ok {
-		if snap, err := catalog.ParseCatalogSnapshot(cached.Body); err == nil && cached.Source == s.officialCatalogSource() {
+	if cached, ok := readOfficialCatalogCache(s); ok {
+		if snap, err := catalog.ParseCatalogSnapshot(cached.Body); err == nil && cached.Source == officialCatalogSource(s) {
 			return snap
 		}
 	}
@@ -360,12 +321,12 @@ func (s *StudioService) effectiveOfficialCatalogSnapshot() model.OfficialCatalog
 }
 
 // resolvePreferredAdviceModelID 动态选取网络诊断 AI 建议使用的模型（复用共享辅助模型目录），无可用模型时返回空串。
-func (s *StudioService) resolvePreferredAdviceModelID(preferred string) string {
+func resolvePreferredAdviceModelID(s *StudioService, preferred string) string {
 	if cleaned := strings.TrimSpace(preferred); cleaned != "" {
 		return cleaned
 	}
 	if s != nil {
-		options := s.auxiliaryModelOptionsFromConfig()
+		options := auxiliaryModelOptionsFromConfig(s)
 		for _, opt := range options {
 			if opt.IsDefault && opt.ID != "" {
 				return opt.ID

@@ -17,11 +17,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func (s *StudioService) loadOfficialCatalogCache() {
+func loadOfficialCatalogCache(s *StudioService) {
 	if s.paths == nil || s.catalogProbe == nil {
 		return
 	}
-	if cached, ok := s.readOfficialCatalogCache(); ok {
+	if cached, ok := readOfficialCatalogCache(s); ok {
 		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
 		if _, err := s.catalogProbe.LoadDiskCatalogForSource(cached.Body, nil, cached.Source); err != nil {
 			return
@@ -29,22 +29,22 @@ func (s *StudioService) loadOfficialCatalogCache() {
 		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
 			reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
 		}
-		s.reconcileCustomRuntimeModelIDs()
+		reconcileCustomRuntimeModelIDs(s)
 	}
 }
 
-func (s *StudioService) officialRuntimeModelIDs() map[string]bool {
-	if s.catalogProbe == nil {
+func officialRuntimeModelIDs(probe *catalog.Probe) map[string]bool {
+	if probe == nil {
 		return nil
 	}
-	return s.catalogProbe.OfficialRuntimeModelIDs()
+	return probe.OfficialRuntimeModelIDs()
 }
 
-func (s *StudioService) reconcileCustomRuntimeModelIDs() {
+func reconcileCustomRuntimeModelIDs(s *StudioService) {
 	if s.configStore == nil {
 		return
 	}
-	officialIDs := s.officialRuntimeModelIDs()
+	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
 	if len(officialIDs) == 0 {
 		return
 	}
@@ -59,11 +59,11 @@ func (s *StudioService) reconcileCustomRuntimeModelIDs() {
 }
 
 // providerHTTPClient 返回复用全局出站代理策略的 HTTP 客户端；未注入 Registry 时回退 nil（使用默认客户端）。
-func (s *StudioService) providerHTTPClient() *http.Client {
-	if s.clientRegistry == nil {
+func providerHTTPClient(clientRegistry *network.Registry) *http.Client {
+	if clientRegistry == nil {
 		return nil
 	}
-	return &http.Client{Transport: s.clientRegistry.GlobalTransport()}
+	return &http.Client{Transport: clientRegistry.GlobalTransport()}
 }
 
 // TestProviderModelInline 用「尚未保存」的供应商配置测试单个模型。
@@ -73,7 +73,7 @@ func (s *StudioService) providerHTTPClient() *http.Client {
 func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID string) *model.ModelTestResult {
 	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
 	defer cancel()
-	return network.TestProviderModelWithClient(ctx, provider, modelID, s.providerHTTPClient())
+	return network.TestProviderModelWithClient(ctx, provider, modelID, providerHTTPClient(s.clientRegistry))
 }
 
 // FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
@@ -83,8 +83,8 @@ func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID
 func (s *StudioService) FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult {
 	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
-	finish := s.beginProviderModelListing(provider)
-	result := catalog.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
+	finish := s.catalogState.beginProviderModelListing(provider)
+	result := catalog.FetchProviderModelsWithClient(ctx, provider, providerHTTPClient(s.clientRegistry))
 	finish(result)
 	return result
 }
@@ -291,7 +291,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 		if b.BindingID == modelID || b.ProviderModelID == modelID {
 			for _, p := range cfg.Providers {
 				if p.ID == b.ProviderConfigID {
-					res := network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, s.providerHTTPClient())
+					res := network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, providerHTTPClient(s.clientRegistry))
 					res.BindingID = b.BindingID
 					return res, nil
 				}
@@ -302,7 +302,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	// 2. 若指定了 Provider 自身 ID（未选定具体模型），直接测试服务商端点健康
 	for _, p := range cfg.Providers {
 		if p.ID == modelID {
-			res := network.TestProviderModelWithClient(ctx, p, "", s.providerHTTPClient())
+			res := network.TestProviderModelWithClient(ctx, p, "", providerHTTPClient(s.clientRegistry))
 			res.BindingID = modelID
 			return res, nil
 		}
@@ -310,7 +310,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 
 	// 3. 作为官方模型测试
 	accounts := s.accountStore.GetAccounts()
-	activeAcc, missingAccount := s.resolveOfficialTestAccount(accounts, req.AccountID, cfg.AccountPoolRelayConfig.ExcludedAccountIDs)
+	activeAcc, missingAccount := resolveOfficialTestAccount(s.accountStore, accounts, req.AccountID, cfg.AccountPoolRelayConfig.ExcludedAccountIDs)
 	if missingAccount {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
@@ -330,7 +330,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 
 	probeAcc := *activeAcc
 	if store.IsOAuthTokenExpiringSoon(probeAcc.Tokens, 60) && strings.TrimSpace(probeAcc.Tokens.RefreshToken) != "" {
-		if refreshed, err := s.refreshAccountTokenContext(ctx, probeAcc.Tokens.RefreshToken); err == nil && refreshed != "" {
+		if refreshed, err := refreshAccountTokenContext(s, ctx, probeAcc.Tokens.RefreshToken); err == nil && refreshed != "" {
 			nextTokens := probeAcc.Tokens
 			nextTokens.AccessToken = refreshed
 			nextTokens.ExpiryTimestamp = time.Now().Add(55 * time.Minute).Unix()
@@ -353,7 +353,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	return res, nil
 }
 
-func (s *StudioService) resolveOfficialTestAccount(accounts []model.AccountInfo, requestedID string, excludedIDs []string) (*model.AccountInfo, bool) {
+func resolveOfficialTestAccount(accountStore *store.AccountStore, accounts []model.AccountInfo, requestedID string, excludedIDs []string) (*model.AccountInfo, bool) {
 	if requestedID != "" {
 		for i := range accounts {
 			if accounts[i].ID == requestedID {
@@ -373,8 +373,8 @@ func (s *StudioService) resolveOfficialTestAccount(accounts []model.AccountInfo,
 		if !allowExcluded && excluded[acc.ID] {
 			return false
 		}
-		if s.accountStore != nil {
-			if snap, ok := s.accountStore.GetQuotaSnapshot(acc.ID); ok && snap.IsForbidden {
+		if accountStore != nil {
+			if snap, ok := accountStore.GetQuotaSnapshot(acc.ID); ok && snap.IsForbidden {
 				return false
 			}
 		}
