@@ -12,8 +12,6 @@ import { useInFlightSessionStore } from './useInFlightSessionStore';
 
 import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
 
-export { RECENT_LOG_LIMIT, mergeRecentLogs };
-
 const summaryGuard = createLatestRequestGuard();
 const recentLogsGuard = createLatestRequestGuard();
 let logsDuringRefresh: ActivityLog[] | null = null;
@@ -117,6 +115,18 @@ export interface OverviewState {
   restartProxy: (desiredPort: number) => Promise<number>;
 }
 
+function commitHosts(
+  set: (updater: (state: OverviewState) => Partial<OverviewState> | OverviewState) => void,
+  hosts: HostDetailedStatus[],
+) {
+  set((state) => {
+    const nextHosts = mergeHostSnapshot(hosts, state.hosts);
+    return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
+      ? state
+      : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
+  });
+}
+
 const createSnapshotActions: ActionSlice<OverviewState,
   'fetchSummary' | 'fetchOverviewData' | 'fetchHosts' | 'checkHostVersions'
 > = (set, get) => ({
@@ -147,12 +157,7 @@ const createSnapshotActions: ActionSlice<OverviewState,
       }
       if (!hostsGuard.isCurrent(request)) return;
       const hosts = requireHostStatuses(data.hosts, 'StudioService.GetOverviewData.hosts');
-      set((state) => {
-        const nextHosts = mergeHostSnapshot(hosts, state.hosts);
-        return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
-          ? state
-          : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
-      });
+      commitHosts(set, hosts);
     } catch (e) {
       console.error('[useOverviewStore] fetchOverviewData error:', e);
       if (hostsGuard.isCurrent(request)) {
@@ -166,12 +171,7 @@ const createSnapshotActions: ActionSlice<OverviewState,
     try {
       const hosts = fresh ? await StudioApi.refreshHosts() : await StudioApi.getHosts();
       if (hostsGuard.isCurrent(request)) {
-        set((state) => {
-          const nextHosts = mergeHostSnapshot(hosts, state.hosts);
-          return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
-            ? state
-            : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
-        });
+        commitHosts(set, hosts);
       }
       return null;
     } catch (e) {
@@ -188,12 +188,7 @@ const createSnapshotActions: ActionSlice<OverviewState,
       const hosts = await StudioApi.checkHostVersions(force);
       if (!Array.isArray(hosts) || hosts.length === 0) return null;
       if (hostsGuard.isCurrent(request)) {
-        set((state) => {
-          const nextHosts = mergeHostSnapshot(hosts, state.hosts);
-          return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
-            ? state
-            : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
-        });
+        commitHosts(set, hosts);
       }
       return null;
     } catch (e) {

@@ -1,4 +1,3 @@
-import type { UniversalModelCardProps, useModelCardState } from './UniversalModelCard';
 import {
   CheckCircle2,
   RefreshCw,
@@ -7,10 +6,22 @@ import {
   RotateCw,
 } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import type { I18nDictionary } from '../../../i18n';
+import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 
-function renderFailedConnection(props: UniversalModelCardProps, card: ReturnType<typeof useModelCardState>) {
+interface ConnectivityCardProps {
+  state: UniversalModelCardUiState;
+}
+
+interface ConnectivityCardState {
+  s: I18nDictionary;
+  effectiveTestStatus: ModelTestStatus | null;
+  hasConnectivitySlot: boolean;
+}
+
+function renderFailedConnection(props: ConnectivityCardProps, card: ConnectivityCardState) {
   const { state } = props;
   const { s, effectiveTestStatus } = card;
 
@@ -75,7 +86,7 @@ function renderFailedConnection(props: UniversalModelCardProps, card: ReturnType
         );
 }
 
-export function renderConnectivityControl(props: UniversalModelCardProps, card: ReturnType<typeof useModelCardState>) {
+export function renderConnectivityControl(props: ConnectivityCardProps, card: ConnectivityCardState) {
   const { state } = props;
   const { s, effectiveTestStatus, hasConnectivitySlot } = card;
 

@@ -1,3 +1,4 @@
+import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog, ActivityLogPage, SessionItem } from '../../types';
 import { workspaceFileName } from '../../utils/path';
 
@@ -75,20 +76,20 @@ export function resolveActivitySummaryMetrics(stats: ActivityStatsSnapshot) {
   return { ttftSplit, durationSplit, generationTps, e2eTps, tpsValue, cacheAvailable };
 }
 
-export function buildActivityStreamLabels(s: any) {
+export function buildActivityStreamLabels(s: I18nDictionary) {
   return {
     statusFailed: s.activityStatusFailed,
-    pending: (s as any).activityPending,
-    cancelled: (s as any).activityRequestCancelled,
-    relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
-    sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
-    roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
-    resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
-    modelDispatch: s.accountsPoolStrategyModelDispatch || (s as any).activityStrategyModelDispatch,
-    subagent: (s as any).activityBadgeSubagent,
-    subagentTitle: (s as any).activityBadgeSubagentTitle,
-    upstreamModelTooltip: (s as any).topologyTickerUpstreamModelTooltip,
-    officialAccount: (s as any).activityDefaultAccount,
+    pending: s.activityPending,
+    cancelled: s.activityRequestCancelled,
+    relay: s.accountsPoolStrategyRelay || s.activityStrategyRelay,
+    sticky: s.accountsPoolStrategySticky || s.activityStrategySticky,
+    roundRobin: s.accountsPoolStrategyRoundRobin || s.activityStrategyRoundRobin,
+    resetFirst: s.accountsPoolStrategyResetFirst || s.activityStrategyResetFirst,
+    modelDispatch: s.accountsPoolStrategyModelDispatch || s.activityStrategyModelDispatch,
+    subagent: s.activityBadgeSubagent,
+    subagentTitle: s.activityBadgeSubagentTitle,
+    upstreamModelTooltip: s.topologyTickerUpstreamModelTooltip,
+    officialAccount: s.activityDefaultAccount,
     colTime: s.activityColTime,
     colAction: s.activityColAction,
     colSession: s.activityColSession,
@@ -153,21 +154,22 @@ export function buildActiveSessionMap(
   if (!hasPendingLog || !liveActiveSessions || liveActiveSessions.length === 0) return null;
   const map = new Map<string, ActiveSessionLiveInfo>();
   for (const item of liveActiveSessions) {
-    const raw: any = item;
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
     if (raw.is_retiring) continue;
     const reqId = String(raw.request_id || raw.id || '').trim();
     if (!reqId) continue;
     map.set(reqId, {
-      phase: raw.flow_phase || raw.phase,
-      actionKind: raw.action_kind || raw.actionKind,
-      toolCallName: raw.tool_call_name || raw.toolCallName,
-      actionLabel: raw.action_label || raw.actionLabel,
-      parentSessionId: raw.parent_session_id || raw.parentSessionId || undefined,
-      subagentTask: raw.subagent_task || raw.subagentTask || undefined,
-      subagentTypeName: raw.subagent_type_name || raw.subagentTypeName || undefined,
-      subagentRole: raw.subagent_role || raw.subagentRole || undefined,
-      subagentRoleBucket: raw.subagent_role_bucket || raw.subagentRoleBucket || undefined,
-      subagentPolicyMatch: raw.subagent_policy_match || raw.subagentPolicyMatch || undefined,
+      phase: (raw.flow_phase || raw.phase) as string | undefined,
+      actionKind: (raw.action_kind || raw.actionKind) as string | undefined,
+      toolCallName: (raw.tool_call_name || raw.toolCallName) as string | undefined,
+      actionLabel: (raw.action_label || raw.actionLabel) as string | undefined,
+      parentSessionId: ((raw.parent_session_id || raw.parentSessionId) as string | undefined) || undefined,
+      subagentTask: ((raw.subagent_task || raw.subagentTask) as string | undefined) || undefined,
+      subagentTypeName: ((raw.subagent_type_name || raw.subagentTypeName) as string | undefined) || undefined,
+      subagentRole: ((raw.subagent_role || raw.subagentRole) as string | undefined) || undefined,
+      subagentRoleBucket: ((raw.subagent_role_bucket || raw.subagentRoleBucket) as string | undefined) || undefined,
+      subagentPolicyMatch: ((raw.subagent_policy_match || raw.subagentPolicyMatch) as string | undefined) || undefined,
     });
   }
   return map;

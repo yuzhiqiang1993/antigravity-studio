@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ActiveSessionTrack, TopologyEvent } from '../types';
+import type { ActiveSessionTrack, SessionContextBreakdownSnapshot, TopologyEvent } from '../types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export function mapSessionToTrack(s: any): ActiveSessionTrack {
@@ -35,7 +35,10 @@ export function mapSessionToTrack(s: any): ActiveSessionTrack {
   };
 }
 
-function contextBreakdownsEqual(a: any, b: any): boolean {
+function contextBreakdownsEqual(
+  a?: SessionContextBreakdownSnapshot | null,
+  b?: SessionContextBreakdownSnapshot | null,
+): boolean {
   if (a === b) return true;
   if (!a || !b) return !a && !b;
   return (
@@ -51,8 +54,8 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
-    const x: any = a[i];
-    const y: any = b[i];
+    const x = a[i];
+    const y = b[i];
     if (
       x.id !== y.id ||
       x.request_id !== y.request_id ||

@@ -1,8 +1,11 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from '../../../../i18n';
 import { configSaveErrorMessage, runConfigSave } from '../../../../utils/configSave';
-import type { AccountPoolRelayConfigDialogProps } from '../AccountPoolRelayConfigDialog';
-import { createInitialRelayDialogDraft, relayDialogDraftReducer } from './relayDraft';
+import {
+  createInitialRelayDialogDraft,
+  relayDialogDraftReducer,
+  type AccountPoolRelayConfigDialogProps,
+} from './relayDraft';
 
 export function useRelayDraft(props: AccountPoolRelayConfigDialogProps) {
   const { config, configRevision, accounts, open, initialModelDispatchEnabled, initialDispatchTab } = props;

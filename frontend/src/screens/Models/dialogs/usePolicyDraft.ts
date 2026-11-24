@@ -1,4 +1,3 @@
-import type { PolicyEditorDialogProps } from './PolicyEditorDialog';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
@@ -9,7 +8,24 @@ import {
   PRESET_TABS,
   resolveThresholdSliderBounds,
 } from '../../../domain/model/policyUtils';
-import type { PolicyInputMode, PolicyPresetTab } from '../../../domain/model/types';
+import type {
+  ModelCompressionPolicy,
+  PolicyInputMode,
+  PolicyPresetTab,
+} from '../../../domain/model/types';
+
+export interface PolicyEditorDialogProps {
+  modelId: string;
+  modelDisplayName?: string | null;
+  initialPolicy?: ModelCompressionPolicy | null;
+  defaultPolicy?: ModelCompressionPolicy | null;
+  hasDefaultPolicy?: boolean;
+  contextWindow?: number | null;
+  outputTokenLimit?: number | null;
+  isCustomModel: boolean;
+  onDismiss: () => void;
+  onSave: (policy: ModelCompressionPolicy | null) => Promise<boolean> | boolean;
+}
 
 export function usePolicyInputs(props: PolicyEditorDialogProps) {
   const { initialPolicy, defaultPolicy, contextWindow, outputTokenLimit } = props;

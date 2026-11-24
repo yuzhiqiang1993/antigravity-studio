@@ -1,5 +1,4 @@
-import type { ProviderModelSelectionStepProps, useModelSelectionFilter, useCatalogAddDialog, useSelectionProbes } from './ProviderModelSelectionStep';
-import { useState } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Search, Plus,
   ChevronDown,
@@ -12,12 +11,44 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
 } from '../../../components/StudioMenu';
+import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
-import type { ModelSelectionFilter } from '../../../domain/model/types';
+import type { CatalogModelConfig, ModelSelectionFilter } from '../../../domain/model/types';
+
+interface SelectionToolbarProps {
+  fetchedModelConfigs: CatalogModelConfig[];
+  selectedModelIds: string[];
+  onSelectedModelIdsChange: (ids: string[]) => void;
+  isSingleModelMode: boolean;
+  onBatchUpdateModelConfigs: (configs: CatalogModelConfig[]) => void;
+}
+
+interface SelectionToolbarFilter {
+  s: I18nDictionary;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  filterTab: ModelSelectionFilter;
+  setFilterTab: Dispatch<SetStateAction<ModelSelectionFilter>>;
+  selectedSet: Set<string>;
+  incompleteModels: CatalogModelConfig[];
+  visibleIds: string[];
+  isAllVisibleSelected: boolean;
+  filterTabs: { filter: ModelSelectionFilter; label: string; isWarning?: boolean }[];
+}
+
+interface SelectionManualAddState {
+  setShowAddDialog: Dispatch<SetStateAction<boolean>>;
+  setAddDialogInitialId: Dispatch<SetStateAction<string>>;
+}
+
+interface SelectionProbesState {
+  batchTest: { running: boolean; done: number; total: number };
+  handleBatchTest: () => void | Promise<void>;
+}
 
 export function useSelectionTokenLimits(
-  props: ProviderModelSelectionStepProps,
-  filter: ReturnType<typeof useModelSelectionFilter>,
+  props: SelectionToolbarProps,
+  filter: SelectionToolbarFilter,
 ) {
   const { fetchedModelConfigs, onBatchUpdateModelConfigs } = props;
   const { selectedSet } = filter;
@@ -48,9 +79,9 @@ export function useSelectionTokenLimits(
 }
 
 export function renderSelectionToolbar(
-  props: ProviderModelSelectionStepProps,
-  filter: ReturnType<typeof useModelSelectionFilter>,
-  manual: ReturnType<typeof useCatalogAddDialog>,
+  props: SelectionToolbarProps,
+  filter: SelectionToolbarFilter,
+  manual: SelectionManualAddState,
 ) {
   const { selectedModelIds, onSelectedModelIdsChange } = props;
   const {
@@ -143,8 +174,8 @@ export function renderSelectionToolbar(
 }
 
 export function renderSelectionWarnings(
-  props: ProviderModelSelectionStepProps,
-  filter: ReturnType<typeof useModelSelectionFilter>,
+  props: SelectionToolbarProps,
+  filter: SelectionToolbarFilter,
 ) {
   const { fetchedModelConfigs, selectedModelIds, isSingleModelMode } = props;
   const { s, setFilterTab, incompleteModels } = filter;
@@ -197,7 +228,7 @@ export function renderSelectionWarnings(
 }
 
 function renderOutputLimitMenu(
-  filter: ReturnType<typeof useModelSelectionFilter>,
+  filter: SelectionToolbarFilter,
   limits: ReturnType<typeof useSelectionTokenLimits>,
 ) {
   const { s } = filter;
@@ -251,10 +282,10 @@ function renderOutputLimitMenu(
 }
 
 export function renderBatchTools(
-  props: ProviderModelSelectionStepProps,
-  filter: ReturnType<typeof useModelSelectionFilter>,
+  props: SelectionToolbarProps,
+  filter: SelectionToolbarFilter,
   limits: ReturnType<typeof useSelectionTokenLimits>,
-  probes: ReturnType<typeof useSelectionProbes>,
+  probes: SelectionProbesState,
 ) {
   const { selectedModelIds } = props;
   const { s } = filter;

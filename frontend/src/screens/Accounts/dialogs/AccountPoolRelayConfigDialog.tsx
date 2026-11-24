@@ -2,9 +2,6 @@ import { useMemo } from 'react';
 import { Route } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { useTranslation } from '../../../i18n';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import type { AccountPoolRelayConfig } from '../../../domain/quota/types';
-import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
 import { relayDisableReasonTooltipKey } from '../../../domain/quota/accountPoolRelayLogic';
 import { hasModelDispatchRules, normalizeModelPreferredAccountsMap } from '../../../domain/quota/modelDispatchLogic';
 import { ModelDispatchConfigSection } from './ModelDispatchConfigSection';
@@ -15,32 +12,13 @@ import { RelayWorkspaceHeader } from './relayConfig/RelayWorkspaceHeader';
 import { useRelayCandidates } from './relayConfig/useRelayCandidates';
 import { useRelayDispatchEvaluation } from './relayConfig/useRelayDispatchEvaluation';
 import { useRelayDraft, useRelayDraftSave } from './relayConfig/useRelayDraft';
+import {
+  normalizeExcludedIDs,
+  type AccountPoolRelayConfigDialogProps,
+} from './relayConfig/relayDraft';
 
 export { STRATEGY_DETAILS, COOLDOWNS } from './RelayStrategySidebar';
-export { normalizeExcludedIDs } from './relayConfig/relayDraft';
-
-export interface AccountPoolRelayConfigDialogProps {
-  open: boolean;
-  onClose: () => void;
-  config: AccountPoolRelayConfig;
-  configRevision: number | null;
-  onRefreshConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
-  accounts: AccountInfo[];
-  quotas: Record<string, AccountQuotaSnapshot>;
-  topRelayAccounts: AccountInfo[];
-  previewGroup: SchedulingGroup;
-  onPreviewGroupChange: (group: SchedulingGroup) => void;
-
-  activeHostEmails?: string[];
-  ideActiveEmail?: string;
-  appCliActiveEmail?: string;
-  isPrivacyMode: boolean;
-  onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
-  isDark: boolean;
-  initialModelDispatchEnabled?: boolean | null;
-  initialDispatchTab?: 'accounts' | 'pool' | null;
-  focusAccountId?: string | null;
-}
+export { normalizeExcludedIDs, type AccountPoolRelayConfigDialogProps };
 
 export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialogProps) {
   const { t } = useTranslation();

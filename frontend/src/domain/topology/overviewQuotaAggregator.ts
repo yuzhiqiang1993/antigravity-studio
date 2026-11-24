@@ -17,8 +17,8 @@ import {
   isValidQuotaItem,
   resolveQuotaPercent,
 } from '../../utils/quotaFormat.ts';
-import type { SessionFlowPhase, TargetCardNode, TopologySession } from './types.ts';
-import { deduplicateClientSourceNames, targetCardKey } from './types.ts';
+import type { SessionFlowPhase, TargetCardNode, TopologySession } from './topologyTypes.ts';
+import { deduplicateClientSourceNames, targetCardKey } from './topologyTypes.ts';
 
 const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
   STREAMING_BACK: 0,
@@ -380,18 +380,31 @@ export function stripDisplayLevelSuffix(displayName: string): string {
   }
 }
 
+export interface ParsedModelIdentity {
+  display_name?: string | null;
+  catalog_model_id?: string | null;
+  runtime_model_id?: string | null;
+  variant_id?: string | null;
+  provider_model_id?: string | null;
+  upstream_model_id?: string | null;
+  response_model_id?: string | null;
+  requested_model_id?: string | null;
+  reasoning_profile?: { level?: string | null } | null;
+}
+
 /** 解析活动日志的 model_identity_json，失败返回 null。 */
-export function parseModelIdentity(raw: unknown): any | null {
+export function parseModelIdentity(raw: unknown): ParsedModelIdentity | null {
   if (!raw) return null;
   try {
-    return typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return parsed && typeof parsed === 'object' ? (parsed as ParsedModelIdentity) : null;
   } catch {
     return null;
   }
 }
 
 /** 由模型身份计算展示名。 */
-export function identityDisplayName(identity: any): string {
+export function identityDisplayName(identity: ParsedModelIdentity | null | undefined): string {
   if (!identity) return '';
   const base = String(identity.display_name ?? '').trim();
   const primary = String(
@@ -402,7 +415,7 @@ export function identityDisplayName(identity: any): string {
   const name = base || primary;
   if (!name) return '';
 
-  const level = String(identity?.reasoning_profile?.level ?? '').toLowerCase();
+  const level = String(identity.reasoning_profile?.level ?? '').toLowerCase();
   const label = REASONING_LEVEL_LABELS[level];
   if (!label || level === 'off') return name;
   if (name.toLowerCase().includes(label.toLowerCase())) return name;

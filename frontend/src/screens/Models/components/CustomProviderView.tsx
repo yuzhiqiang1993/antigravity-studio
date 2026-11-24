@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import settings from 'react-useanimations/lib/settings';
 import trash2 from 'react-useanimations/lib/trash2';
-import { ProviderBatchTestControl } from './ProviderBatchTestControl';
+import { ProviderBatchTestControl, type CustomProviderViewProps } from './ProviderBatchTestControl';
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/StatusBadge';
@@ -16,37 +16,8 @@ import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
 import { protocolShortLabel } from '../../../domain/model/providerUtils';
 import { defaultForCustomModel, isSamePolicy } from '../../../domain/model/policyUtils';
-import type {
-  CompressionPolicyAssignment,
-  ModelMetaInfo,
-  ModelTestStatus,
-  Provider,
-  ProviderModelBinding,
-} from '../../../domain/model/types';
 
-export interface CustomProviderViewProps {
-  provider: Provider;
-  models: ProviderModelBinding[];
-  modelTestStatuses: Record<string, ModelTestStatus>;
-  isProviderTesting: boolean;
-  retryProgress?: { done: number; total: number } | null;
-  compressionPolicyAssignments: CompressionPolicyAssignment[];
-  onEditProvider: () => void;
-  onDeleteProvider: () => void;
-  onTestProvider: () => void;
-  onRetryFailedModels?: (models: ProviderModelBinding[]) => void;
-  onEditSingleModel: (model: ProviderModelBinding) => void;
-  onDeleteSingleModel: (model: ProviderModelBinding) => void;
-  onTestSingleModel: (model: ProviderModelBinding) => void;
-  onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
-  onToggleModelEnabled: (model: ProviderModelBinding) => void;
-  onEditPolicy: (bindingId: string) => void;
-  onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
-  onOpenReasoningDetail: (name: string, levels: string[]) => void;
-  onOpenInfoDetail: (meta: ModelMetaInfo) => void;
-  onCopyNotice: (message: string) => void;
-  className?: string;
-}
+export type { CustomProviderViewProps };
 
 /**
  * 自定义 Provider 模型视图。

@@ -32,6 +32,7 @@ export const EN_ACTIVITY = {
   activityMetricTps: "TPS",
   activityMetricDuration: "Duration",
   activityMetricCacheHit: "Cache",
+  activityMetricCacheHitTooltip: "Share of total input tokens served from cache (including cache writes)",
   activityMetricLatencyDrillTitle: "Click to open model latency drill-down",
   activityStrategyRelay: "Failover",
   activityStrategySticky: "Sticky Session",

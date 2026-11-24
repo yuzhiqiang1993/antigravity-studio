@@ -9,8 +9,12 @@ import {
 } from '../../../../domain/quota/accountPoolRelayLogic';
 import { sortAccountsByTier } from '../../tierBadge';
 import { isClaudeEligibleAccount } from '../../../../domain/quota/types';
-import type { AccountPoolRelayConfigDialogProps } from '../AccountPoolRelayConfigDialog';
-import { relayPreviewMatchesDraft, type RelayDialogDraftState, type RelayDialogDraftAction } from './relayDraft';
+import {
+  relayPreviewMatchesDraft,
+  type AccountPoolRelayConfigDialogProps,
+  type RelayDialogDraftState,
+  type RelayDialogDraftAction,
+} from './relayDraft';
 
 function useRelayHosts({ accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail }: AccountPoolRelayConfigDialogProps) {
   const hostAccountIDs = useMemo(() => {

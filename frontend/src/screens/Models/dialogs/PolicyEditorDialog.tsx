@@ -1,4 +1,10 @@
-import { usePolicyInputs, usePolicyValues, usePolicyValidation, usePolicyInputChanges } from './usePolicyDraft';
+import {
+  usePolicyInputs,
+  usePolicyValues,
+  usePolicyValidation,
+  usePolicyInputChanges,
+  type PolicyEditorDialogProps,
+} from './usePolicyDraft';
 import React, { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, Gauge, RotateCw } from 'lucide-react';
 import { type I18nDictionary } from '../../../i18n';
@@ -16,6 +22,8 @@ import {
   MetricCard,
   ThresholdSliderCard,
 } from './PolicyEditorCards';
+
+export type { PolicyEditorDialogProps };
 
 function presetLabel(tab: PolicyPresetTab, s: I18nDictionary): string {
   switch (tab) {
@@ -36,19 +44,6 @@ function presetLabel(tab: PolicyPresetTab, s: I18nDictionary): string {
     default:
       return s.policyPresetCustom;
   }
-}
-
-export interface PolicyEditorDialogProps {
-  modelId: string;
-  modelDisplayName?: string | null;
-  initialPolicy?: ModelCompressionPolicy | null;
-  defaultPolicy?: ModelCompressionPolicy | null;
-  hasDefaultPolicy?: boolean;
-  contextWindow?: number | null;
-  outputTokenLimit?: number | null;
-  isCustomModel: boolean;
-  onDismiss: () => void;
-  onSave: (policy: ModelCompressionPolicy | null) => Promise<boolean> | boolean;
 }
 
 function usePolicySave(

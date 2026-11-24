@@ -14,7 +14,26 @@ import {
 import { StudioIconButton } from '../../components/StudioIconButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../components/StudioMenu';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import type { AccountsTopBarProps, useToolbarState } from './AccountsTopBar';
+import type { I18nDictionary } from '../../i18n';
+
+export interface AccountMoreMenuProps {
+  isWakeRunning: boolean;
+  wakeFinishedCount: number;
+  wakeTotalCount: number;
+  onOpenWakeDialog: () => void;
+  onCopyAllAccounts: () => void;
+  onExportAccountsToFile: () => void;
+  onOpenModelDispatch?: () => void;
+  onManageTags: () => void;
+  onCleanInvalidAccounts?: () => void;
+}
+
+export interface AccountMoreMenuToolbarState {
+  moreMenuOpen: boolean;
+  setMoreMenuOpen: (open: boolean) => void;
+  t: (key: keyof I18nDictionary, params?: Record<string, string | number>) => string;
+  validAccountCount: number;
+}
 
 const ACCOUNT_PUBLIC_LINKS = [
   {
@@ -32,8 +51,8 @@ const ACCOUNT_PUBLIC_LINKS = [
 ] as const;
 
 export function renderMoreTrigger(
-  { isWakeRunning, wakeFinishedCount, wakeTotalCount }: AccountsTopBarProps,
-  { setMoreMenuOpen, t, moreMenuOpen }: ReturnType<typeof useToolbarState>
+  { isWakeRunning, wakeFinishedCount, wakeTotalCount }: AccountMoreMenuProps,
+  { setMoreMenuOpen, t, moreMenuOpen }: AccountMoreMenuToolbarState
 ) {
   return (
     <StudioIconButton
@@ -76,8 +95,8 @@ export function renderMoreTrigger(
 
 export function renderMoreMenu(
   { isWakeRunning, wakeFinishedCount, wakeTotalCount, onOpenWakeDialog, onCopyAllAccounts,
-    onExportAccountsToFile, onOpenModelDispatch, onManageTags, onCleanInvalidAccounts }: AccountsTopBarProps,
-  { moreMenuOpen, setMoreMenuOpen, t, validAccountCount }: ReturnType<typeof useToolbarState>
+    onExportAccountsToFile, onOpenModelDispatch, onManageTags, onCleanInvalidAccounts }: AccountMoreMenuProps,
+  { moreMenuOpen, setMoreMenuOpen, t, validAccountCount }: AccountMoreMenuToolbarState
 ) {
   return (
     <StudioDropdownMenu

@@ -4,38 +4,20 @@ import type { AppConfig } from '../../../types';
 import type { OutboundProxyInspection } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { StudioPillGroup } from '../components/StudioPillGroup';
-import { OutboundProxyStatusBar } from './OutboundProxyStatusBar';
+import {
+  OutboundProxyStatusBar,
+  type OutboundProxyDraft,
+  type OutboundProxyMode,
+  type OutboundProxyProtocol,
+  type OutboundProxyTestResult,
+} from './OutboundProxyStatusBar';
 
-/** 出站代理连接方式。 */
-export type OutboundProxyMode = 'auto' | 'direct' | 'system' | 'manual';
-
-/** 出站代理协议。 */
-export type OutboundProxyProtocol = 'http' | 'socks5';
-
-/** 出站代理配置。 */
-export interface OutboundProxyDraft {
-  mode: OutboundProxyMode;
-  protocol: OutboundProxyProtocol;
-  host: string;
-  port: number;
-  fallbackToDirect: boolean;
-  /** 代理基础认证（可选），与后端 `outbound_proxy.auth` 一一对应。 */
-  username?: string;
-  password?: string;
-}
-
-/** 连通性测试结果（字段与 Go 端 `OutboundProxyTestResult` 的 json tag 严格对齐）。 */
-export interface OutboundProxyTestResult {
-  success: boolean;
-  latency_ms: number;
-  status_code?: number;
-  direct: boolean;
-  fell_back_to_direct: boolean;
-  endpoint_label?: string;
-  session_verified: boolean;
-  warning?: string;
-  error?: string;
-}
+export type {
+  OutboundProxyDraft,
+  OutboundProxyMode,
+  OutboundProxyProtocol,
+  OutboundProxyTestResult,
+};
 
 const DEFAULT_OUTBOUND_PROXY: OutboundProxyDraft = {
   mode: 'auto',

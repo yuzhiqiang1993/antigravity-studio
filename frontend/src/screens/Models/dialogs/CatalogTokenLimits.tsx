@@ -1,4 +1,3 @@
-import type { CatalogModelRowCardProps } from './CatalogModelRowCard';
 import { useState } from 'react';
 import {
   ChevronDown,
@@ -11,7 +10,20 @@ import {
   StudioMenuDivider,
 } from '../../../components/StudioMenu';
 import { fillTemplate, formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
+import type { CatalogModelConfig, ProviderProtocol } from '../../../domain/model/types';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
+
+export interface CatalogModelRowCardProps {
+  config: CatalogModelConfig;
+  isChecked: boolean;
+  isSingleMode: boolean;
+  protocol: ProviderProtocol;
+  onToggleCheck: () => void;
+  onConfigureReasoning: () => void;
+  onUpdateModelConfig: (config: CatalogModelConfig) => void;
+  onRemoveModel: () => void;
+  onTestModel: () => void;
+}
 
 export function useCatalogTokenInputs(props: CatalogModelRowCardProps) {
   const { config, isChecked } = props;

@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Clock, Eye, EyeOff, SearchX, Trash2, X, Zap } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioTooltip } from '../../components/StudioTooltip';
+import type { I18nDictionary } from '../../i18n';
 import type { CustomDateRange } from '../../types/ipc';
 import { ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityLatencyStrip, ActivityMasterHeader } from './ActivityMasterHeader';
@@ -18,7 +19,7 @@ export interface ActivityTopHeaderProps {
   retentionLabel: string;
   isAllLogsConfirmedEmpty: boolean;
   isPrivacyMode: boolean;
-  s: any;
+  s: I18nDictionary;
   onClearLogs: () => void;
   onTogglePrivacyMode: () => void;
 }
@@ -37,7 +38,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
   onTogglePrivacyMode,
 }) => (
   <PageHeader
-    title={(s as any).activityPageTitle || '调用日志'}
+    title={s.activityPageTitle}
     badge={
       <div className="flex items-center gap-2.5 shrink-0">
         <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
@@ -55,11 +56,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
       <>
         <StudioTooltip
           position="below"
-          text={
-            isAllLogsConfirmedEmpty
-              ? ((s as any).activityClearLogsEmptyHint || '当前暂无可清空的日志')
-              : ((s as any).activityClearLogsButton || '清空日志')
-          }
+          text={isAllLogsConfirmedEmpty ? s.activityClearLogsEmptyHint : s.activityClearLogsButton}
         >
           <button
             type="button"
@@ -72,7 +69,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
             }`}
           >
             <Trash2 size={13.5} className="shrink-0" />
-            <span>{(s as any).activityClearLogsButton || '清空日志'}</span>
+            <span>{s.activityClearLogsButton}</span>
           </button>
         </StudioTooltip>
 
@@ -118,7 +115,7 @@ export interface ActivitySummaryStripProps {
   currentPage: number;
   density: ActivityListDensity;
   listMode: ActivityListMode;
-  s: any;
+  s: I18nDictionary;
   onTimeRangeChange: (next: string) => void;
   onSearchTermChange: (val: string) => void;
   onOpenFilterDialog: () => void;
@@ -194,7 +191,7 @@ export interface ActivityActiveFilterChipsProps {
   filter: ActivityFilterState;
   total: number;
   language: string;
-  s: any;
+  s: I18nDictionary;
   onClearSearch: () => void;
   setFilter: React.Dispatch<React.SetStateAction<ActivityFilterState>>;
   onResetAll: () => void;
@@ -222,16 +219,16 @@ export const ActivityActiveFilterChips: React.FC<ActivityActiveFilterChipsProps>
   onResetAll,
 }) => {
   const statusLabels: Record<string, string> = {
-    success: (s as any).activityFilterSuccess || '成功',
-    failed: (s as any).activityFilterFailedStatus || '失败',
-    pending: (s as any).activityPending || '请求中',
-    retried: (s as any).activityFilterRetried || '有重试',
+    success: s.activityFilterSuccess,
+    failed: s.activityFilterFailedStatus,
+    pending: s.activityPending,
+    retried: s.activityFilterRetried,
   };
   const routeLabel = (key: string) =>
     key === '__official_passthrough__'
-      ? (s as any).activityPassthrough || '官方直连'
+      ? s.activityPassthrough
       : key === '__unknown_provider__'
-        ? (s as any).activityUnknownProvider || '未知服务商'
+        ? s.activityUnknownProvider
         : key;
 
   const compLabels = buildCompressionFilterLabels(language === 'en-US');
@@ -291,7 +288,7 @@ export const ActivityActiveFilterChips: React.FC<ActivityActiveFilterChipsProps>
             label={
               filter.compressionStates.length === 1
                 ? compLabels[filter.compressionStates[0]] || filter.compressionStates[0]
-                : `${(s as any).activityFilterCompressionStates || '任务与上下文'} (${filter.compressionStates.length})`
+                : `${s.activityFilterCompressionStates} (${filter.compressionStates.length})`
             }
             onClear={() => setFilter((prev) => ({ ...prev, compressionStates: [] }))}
           />
@@ -316,7 +313,7 @@ export interface ActivityPaginationBarProps {
   totalPages: number;
   pageSize: number;
   followsNow: boolean;
-  s: any;
+  s: I18nDictionary;
   onPageChange: (nextPage: number) => void;
   onPageSizeChange: (nextSize: number) => void;
 }
@@ -341,7 +338,7 @@ export const ActivityPaginationBar: React.FC<ActivityPaginationBarProps> = ({
           className="ml-2.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold text-[var(--studio-text-accent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] cursor-pointer transition-colors"
         >
           <Zap size={12} />
-          {followsNow ? (s as any).activityBackToLive || '回到实时' : s.activityBackToFirstPage}
+          {followsNow ? s.activityBackToLive : s.activityBackToFirstPage}
         </button>
       )}
     </div>
@@ -389,7 +386,7 @@ export const ActivityPaginationBar: React.FC<ActivityPaginationBarProps> = ({
 
 /** 加载失败告警条 */
 export const ActivityLoadErrorBanner: React.FC<{
-  s: any;
+  s: I18nDictionary;
   onRetry: () => void;
 }> = ({ s, onRetry }) => (
   <div
@@ -412,7 +409,7 @@ export const ActivityEmptyState: React.FC<{
   isLoading: boolean;
   hasActiveQuery: boolean;
   timeRange: string;
-  s: any;
+  s: I18nDictionary;
 }> = ({ isLoading, hasActiveQuery, timeRange, s }) => {
   if (isLoading) {
     return (

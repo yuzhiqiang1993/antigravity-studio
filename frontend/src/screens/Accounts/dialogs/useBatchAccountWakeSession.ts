@@ -38,6 +38,7 @@ export function useBatchAccountWakeSession(params: {
   const progressRef = useRef(progress);
   const initialAccountsRef = useRef(accounts);
   progressRef.current = progress;
+  initialAccountsRef.current = accounts;
 
   useBatchWakeSubscription(enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, t);
 

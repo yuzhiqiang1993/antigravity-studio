@@ -10,6 +10,7 @@ const code = [
   'TopologyFlightPackets.ts',
   'canvasColorUtils.ts',
   'topologyBezierMath.ts',
+  'topologyCablePainter.ts',
   'TopologyCanvas.tsx',
   'HubCenterVisual.tsx',
   'StudioGatewayHub.tsx',

@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { AccountCardItem, EMPTY_SESSIONS } from './AccountCardItem';
@@ -16,7 +15,16 @@ import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { AccountsDialogsHost } from './dialogs/AccountsDialogsHost';
 import { useAccountsDialogState } from './hooks/useAccountsDialogState';
 import { useAccountSwitchAction } from './hooks/useAccountSwitchAction';
-import { useAccountsView, useScreenRelay, useAccountList, useAccountCommands, useCardHandlers } from './useAccountsScreenModel';
+import {
+  useAccountsView,
+  useScreenRelay,
+  useAccountList,
+  useAccountCommands,
+  useCardHandlers,
+  type AccountsScreenProps,
+} from './useAccountsScreenModel';
+
+export type { AccountsScreenProps };
 
 const AccountExportDialog = React.lazy(() =>
   import('./dialogs/AccountExportDialog').then((m) => ({ default: m.AccountExportDialog }))
@@ -29,21 +37,6 @@ const AccountAPIDebugDialog = React.lazy(() =>
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
 
 const EMPTY_PREFERRED_MODELS: string[] = [];
-
-export interface AccountsScreenProps {
-  accounts?: AccountInfo[];
-  quotas?: Record<string, AccountQuotaSnapshot>;
-  onRefresh?: () => void;
-  isDark?: boolean;
-  onNavigateToSession?: (sessionId: string) => void;
-  openRelayConfigRequest?: {
-    nonce: number;
-    modelDispatchEnabled?: boolean;
-    tab?: 'accounts' | 'pool';
-    focusAccountId?: string | null;
-  } | null;
-  onConsumeOpenRelayConfigRequest?: () => void;
-}
 
 export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
 
