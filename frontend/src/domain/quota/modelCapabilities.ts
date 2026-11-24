@@ -1,4 +1,4 @@
-import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
+import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../types';
 import { isArgonModel, isIndependentArgonGroup, isMisclassifiedSharedGeminiGroup } from './argonQuota.ts';
 
 export { isArgonModel };
@@ -81,19 +81,7 @@ function bucketMatchesModel(model: ModelQuotaInfo, bucket: ModelQuotaInfo): bool
   return Math.abs((model.remainingFraction ?? 0) - (bucket.remainingFraction ?? 0)) <= 0.005;
 }
 
-/**
- * 纯基于接口返回的配额分组（groups）与基准模型（models）比对，
- * 动态判定已开通模型属于常规 Gemini 配额池（'standard'）还是独立高级周配额池（'advanced'）。
- */
-function resolveGeminiQuotaPool(
-  activeItems: ModelQuotaInfo[],
-  snapshot: AccountQuotaSnapshot,
-  baselineStdModels: ModelQuotaInfo[],
-): 'standard' | 'advanced' {
-  // Argon / Carbon / Ultra 专属等高级模型在 Ultra 共享池下仍归入高级配额区，避免因共享 5h 桶退回上方常规区。
-  if (activeItems.some((m) => resolveDisabledGeminiQuotaPool(m, m.displayName || '') === 'advanced')) {
-    return 'advanced';
-  }
+function resolveGeminiAdvGroups(snapshot: AccountQuotaSnapshot): { stdGroup?: QuotaGroup; advGroups: QuotaGroup[] } {
   const geminiGroups = (snapshot.groups || []).filter(
     (g) => (g.family || '').toLowerCase() === 'gemini' || (g.id || '').toLowerCase().startsWith('gemini')
   );
@@ -103,6 +91,19 @@ function resolveGeminiQuotaPool(
   const advGroups = geminiGroups.filter(
     (g) => !isMisclassifiedSharedGeminiGroup(g) && (isIndependentArgonGroup(g) || (g.id && g.id.toLowerCase() !== 'gemini' && (stdGroup == null || g.id !== stdGroup.id)))
   );
+  return { stdGroup, advGroups };
+}
+
+/**
+ * 纯基于接口返回的配额分组（groups）与基准模型（models）比对，
+ * 动态判定已开通模型属于常规 Gemini 配额池（'standard'）还是独立高级周配额池（'advanced'）。
+ */
+function resolveGeminiQuotaPool(
+  activeItems: ModelQuotaInfo[],
+  snapshot: AccountQuotaSnapshot,
+  baselineStdModels: ModelQuotaInfo[],
+): 'standard' | 'advanced' {
+  const { stdGroup, advGroups } = resolveGeminiAdvGroups(snapshot);
 
   const stdBuckets = stdGroup?.buckets || [];
   const stdFiveHourBuckets = stdBuckets.filter((b) => b.window === '5h');
@@ -126,11 +127,19 @@ function resolveGeminiQuotaPool(
 }
 
 /**
- * 对未开通模型（无 quotaInfo）按官方订阅/池提示决定展示归属区：
- * - Argon 专属周池或仅限 Ultra 套餐的模型归入下方高级配额区；
- * - 属于 paid Pro 常规 5h/周池体系的模型（如 Hydrogen）留在上方 Gemini 模型区。
+ * 对未开通模型（无 quotaInfo）决定展示归属区：
+ * - 当快照明确处于统一 Gemini 共享池（有 groups 且无独立高级组）时，统一归入 'standard'；
+ * - 仅在存在独立高级周池或纯模型旧快照下，才将 Argon / Carbon 等归入 'advanced'。
  */
-function resolveDisabledGeminiQuotaPool(item: ModelQuotaInfo, displayName: string): 'standard' | 'advanced' {
+function resolveDisabledGeminiQuotaPool(
+  item: ModelQuotaInfo,
+  displayName: string,
+  snapshot: AccountQuotaSnapshot,
+): 'standard' | 'advanced' {
+  const hasGroups = (snapshot.groups || []).length > 0;
+  if (hasGroups && resolveGeminiAdvGroups(snapshot).advGroups.length === 0) {
+    return 'standard';
+  }
   const identity = `${item.id || ''} ${displayName}`;
   if (/\bargon\b/i.test(identity)) {
     return 'advanced';
@@ -253,7 +262,7 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
         displayName: group.displayName,
         family: group.family,
         quotaPool: group.family === 'gemini'
-          ? resolveDisabledGeminiQuotaPool(disabledItem, group.displayName)
+          ? resolveDisabledGeminiQuotaPool(disabledItem, group.displayName, snapshot)
           : 'standard',
         status: 'disabled',
         tagTitle: disabledItem.tagTitle || 'Unavailable',

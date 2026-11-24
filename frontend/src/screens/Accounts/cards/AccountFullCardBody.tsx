@@ -37,7 +37,7 @@ export interface AccountFullCardBodyProps {
 
 export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) => {
   const { modelTab, isDebugMode } = props.state;
-  const { showAnomalyPanel } = props.vm;
+  const { showAnomalyPanel, hasIndependentArgon } = props.vm;
 
   return (
     <div className="flex w-full flex-1 flex-col gap-2 px-4 py-3.5">
@@ -50,7 +50,7 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
       ) : (
         <>
           {renderFamilyQuota(props)}
-          {modelTab === 'GEMINI' && renderArgonQuota(props)}
+          {modelTab === 'GEMINI' && hasIndependentArgon && renderArgonQuota(props)}
           {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
           {isDebugMode && renderQuotaDiagnostics(props)}
         </>
@@ -207,7 +207,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
     );
 
   const primaryAction = resolveAnomalyPanelAction(props);
-  const bodyMinHeight = state.modelTab === 'GEMINI' ? 'min-h-[251px]' : 'min-h-[154px]';
+  const bodyMinHeight = state.modelTab === 'GEMINI' && vm.hasIndependentArgon ? 'min-h-[251px]' : 'min-h-[154px]';
 
   return (
     <div className={`flex w-full flex-1 flex-col justify-center py-1 ${bodyMinHeight}`}>
@@ -286,15 +286,23 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 }
 
 function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCardBodyProps) {
-  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, standardGeminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy } = vm;
+  const { groups, isDark, isRefreshing, geminiAvailability, argonAvailability, claudeAvailability, isGeminiServing, isArgonServing, hasIndependentArgon, isRestricted, quotaSnapshot, isAnomaly, anomaly, standardGeminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy } = vm;
   const { modelTab } = state;
+  const mergedArgonOnlyServing = modelTab === 'GEMINI' && !hasIndependentArgon && isArgonServing && !isGeminiServing;
+  const mergedDualServing = modelTab === 'GEMINI' && !hasIndependentArgon && isGeminiServing && isArgonServing;
   return (
     <RingQuotaMatrixBlock
       groups={groups}
       isDark={isDark}
       modelTab={modelTab}
       isRefreshing={isRefreshing}
-      availability={modelTab === 'GEMINI' ? geminiAvailability : claudeAvailability}
+      availability={modelTab === 'CLAUDE' ? claudeAvailability : mergedArgonOnlyServing ? argonAvailability : geminiAvailability}
+      statusModelFamily={mergedArgonOnlyServing ? 'Argon' : undefined}
+      secondaryStatusDot={
+        mergedDualServing ? (
+          <ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />
+        ) : undefined
+      }
       isForbidden={isRestricted}
       isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
       statusLabel={anomaly?.badgeLabel ?? null}

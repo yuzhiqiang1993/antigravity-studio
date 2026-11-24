@@ -79,6 +79,7 @@ export interface AccountCardViewModel {
   weekly: ModelQuotaInfo | null | undefined;
   argon: ReturnType<typeof argonQuotaDisplay>;
   argonWeekly: ModelQuotaInfo | null | undefined;
+  hasIndependentArgon: boolean;
   geminiAvailability: AccountModelAvailability;
   argonAvailability: AccountModelAvailability;
   claudeAvailability: AccountModelAvailability;
@@ -134,14 +135,14 @@ export function useAccountCardViewModel(params: {
         ? t('accountsHostTooltipIde')
         : t('accountsHostTooltipAppCli');
 
-  const { currentRuntimeBadges, currentFamily, isServingNow, beamCount, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions);
+  const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
+  const { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, hasIndependentArgon, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
+  const { currentRuntimeBadges, isServingNow, beamCount, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions, currentFamily, hasIndependentArgon);
 
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
   const proxy = account.proxyConfig;
   const hasRuntimeBadges = Boolean(currentRuntimeBadges || isProxyValid(proxy) || anomaly != null);
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
-
-  const { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
 
   const { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel } = deriveCardAnomalyState(
     account,
@@ -151,7 +152,7 @@ export function useAccountCardViewModel(params: {
     argonWeekly
   );
 
-  const { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures } = useCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities);
+  const { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures } = useCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities, hasIndependentArgon);
 
   const { isRefreshingNow, operationFeedback, feedbackColor, feedbackIcon, timeStr } = buildCardFeedback(switchFeedback, refreshFeedback, isRefreshing, quotaSnapshot, account);
 
@@ -191,6 +192,7 @@ export function useAccountCardViewModel(params: {
     weekly,
     argon,
     argonWeekly,
+    hasIndependentArgon,
     geminiAvailability,
     argonAvailability,
     claudeAvailability,
@@ -245,10 +247,15 @@ function deriveCardAnomalyState(
   return { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel };
 }
 
-function buildCardRuntimeBadges(state: AccountCardState, isDark: boolean, actions: AccountCardActions) {
+function buildCardRuntimeBadges(
+  state: AccountCardState,
+  isDark: boolean,
+  actions: AccountCardActions,
+  currentFamily: 'gemini' | 'claude',
+  hasIndependentArgon: boolean,
+) {
   const isServingNow = isServingInCurrentTab(state);
   const beamCount = accountMarqueeBeamCount(state);
-  const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
   const activeSessions = (state.activeSessions ?? []).filter(isWorkingAccountSession);
   const sessionLabels = (sessions: typeof activeSessions): [string, string][] => sessions.map((session) => [
     String(session.session_id || session.id || ''),
@@ -258,30 +265,48 @@ function buildCardRuntimeBadges(state: AccountCardState, isDark: boolean, action
     (session) => accountSessionStrategy(session) === 'STICKY_SESSION'
   ).length;
 
-  const relayBadges = (group: SchedulingGroup, active: boolean) => {
-    const status = state.relayByGroup?.[group];
-    const sessions = activeSessions.filter((session) => runtimeSchedulingGroup(session) === group);
-    const servingStrategies = active && status?.isServing ? status.servingStrategies ?? [] : [];
-    const roundRobin = active && sessions.some((session) => accountSessionStrategy(session) === 'ROUND_ROBIN');
-    const stickySessions = active
-      ? sessionLabels(sessions.filter((session) => accountSessionStrategy(session) === 'STICKY_SESSION'))
-      : [];
-    const suspended = status?.suspendedBadgeLabel && status.suspendedTooltip;
-    if (!suspended && servingStrategies.length === 0 && !roundRobin && stickySessions.length === 0) {
+  const renderGroupRelayBadges = (targets: Array<{ group: SchedulingGroup; active: boolean }>) => {
+    const suspendedItems: Array<{ label: string; tooltip: string }> = [];
+    const strategySet = new Set<string>();
+    let roundRobin = false;
+    const stickyMap = new Map<string, [string, string]>();
+
+    for (const { group, active } of targets) {
+      const status = state.relayByGroup?.[group];
+      if (status?.suspendedBadgeLabel && status.suspendedTooltip) {
+        if (!suspendedItems.some((item) => item.label === status.suspendedBadgeLabel)) {
+          suspendedItems.push({ label: status.suspendedBadgeLabel, tooltip: status.suspendedTooltip });
+        }
+      }
+      if (!active) continue;
+      if (status?.isServing) {
+        for (const strat of status.servingStrategies ?? []) strategySet.add(strat);
+      }
+      const sessions = activeSessions.filter((session) => runtimeSchedulingGroup(session) === group);
+      if (sessions.some((session) => accountSessionStrategy(session) === 'ROUND_ROBIN')) {
+        roundRobin = true;
+      }
+      for (const pair of sessionLabels(sessions.filter((session) => accountSessionStrategy(session) === 'STICKY_SESSION'))) {
+        if (!stickyMap.has(pair[0])) stickyMap.set(pair[0], pair);
+      }
+    }
+
+    const stickySessions = Array.from(stickyMap.values());
+    if (suspendedItems.length === 0 && strategySet.size === 0 && !roundRobin && stickySessions.length === 0) {
       return null;
     }
     return (
       <>
-        {status?.suspendedBadgeLabel && status.suspendedTooltip && (
-          <SuspendedBadge label={status.suspendedBadgeLabel} tooltip={status.suspendedTooltip} isDark={isDark} />
-        )}
-        {servingStrategies.includes('FAILOVER_RELAY') && (
+        {suspendedItems.map((item) => (
+          <SuspendedBadge key={item.label} label={item.label} tooltip={item.tooltip} isDark={isDark} />
+        ))}
+        {strategySet.has('FAILOVER_RELAY') && (
           <StrategyServingBadge kind="FAILOVER_RELAY" isDark={isDark} />
         )}
-        {servingStrategies.includes('RESET_FIRST') && (
+        {strategySet.has('RESET_FIRST') && (
           <StrategyServingBadge kind="RESET_FIRST" isDark={isDark} />
         )}
-        {servingStrategies.includes('MODEL_DISPATCH') && (
+        {strategySet.has('MODEL_DISPATCH') && (
           <StrategyServingBadge kind="MODEL_DISPATCH" isDark={isDark} />
         )}
         {roundRobin && <StrategyServingBadge kind="ROUND_ROBIN" isDark={isDark} />}
@@ -296,11 +321,17 @@ function buildCardRuntimeBadges(state: AccountCardState, isDark: boolean, action
     );
   };
 
-  const currentRuntimeBadges = relayBadges(
-    currentFamily,
-    currentFamily === 'gemini' ? effectiveGeminiActive(state) : effectiveClaudeActive(state)
-  );
-  return { currentRuntimeBadges, currentFamily, isServingNow, beamCount, effectiveBoundCount, relayBadges };
+  const relayBadges = (group: SchedulingGroup, active: boolean) => renderGroupRelayBadges([{ group, active }]);
+
+  const currentRuntimeBadges = currentFamily === 'claude'
+    ? relayBadges('claude', effectiveClaudeActive(state))
+    : hasIndependentArgon
+      ? relayBadges('gemini', effectiveGeminiActive(state))
+      : renderGroupRelayBadges([
+          { group: 'gemini', active: effectiveGeminiActive(state) },
+          { group: 'gemini-argon', active: effectiveArgonActive(state) },
+        ]);
+  return { currentRuntimeBadges, isServingNow, beamCount, effectiveBoundCount, relayBadges };
 }
 
 function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, state: AccountCardState, currentFamily: string) {
@@ -319,8 +350,8 @@ function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | u
   const argonAvailability = resolveAvail('gemini-argon', argonActive);
   const claudeAvailability = resolveAvail('claude', effectiveClaudeActive(state));
 
-  const argonWeekly = argon?.weekly ??
-    (argon?.state === 'shared' ? lowestQuota(familyQuotaBuckets(groups, 'gemini', 'weekly')) : undefined);
+  const argonWeekly = argon?.state === 'independent' ? argon.weekly : undefined;
+  const hasIndependentArgon = Boolean(argonWeekly);
   const fiveHour = lowestQuota(familyQuotaBuckets(groups, currentFamily, '5h'));
   const weekly = lowestQuota(familyQuotaBuckets(groups, currentFamily, 'weekly'));
 
@@ -338,10 +369,10 @@ function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | u
     : argonActive && !effectiveGeminiActive(state)
       ? 'var(--studio-model-argon)'
       : 'var(--studio-model-gemini)';
-  return { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis };
+  return { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, hasIndependentArgon, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis };
 }
 
-function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, t: (key: I18nKey, params?: TranslationParams) => string, tier: string | null, isDark: boolean, capabilities: { argon: Capability; opus55: Capability; cohort: NewModelCohort; }) {
+function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, t: (key: I18nKey, params?: TranslationParams) => string, tier: string | null, isDark: boolean, capabilities: { argon: Capability; opus55: Capability; cohort: NewModelCohort; }, hasIndependentArgon: boolean) {
   const channelTier = effectiveProChannelTier(quotaSnapshot) ?? account.proChannelTier;
   const tierLabelMap: Record<string, string> = {
     ULTRA: t('accountsTierUltra'),
@@ -360,12 +391,12 @@ function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | un
 
   const features = useMemo(() => extractFeatureCapabilities(quotaSnapshot), [quotaSnapshot]);
   const standardGeminiFeatures = useMemo(
-    () => features.filter((f) => f.family === 'gemini' && f.quotaPool === 'standard'),
-    [features]
+    () => features.filter((f) => f.family === 'gemini' && (!hasIndependentArgon || f.quotaPool === 'standard')),
+    [features, hasIndependentArgon]
   );
   const advancedGeminiFeatures = useMemo(
-    () => features.filter((f) => f.family === 'gemini' && f.quotaPool === 'advanced'),
-    [features]
+    () => (hasIndependentArgon ? features.filter((f) => f.family === 'gemini' && f.quotaPool === 'advanced') : []),
+    [features, hasIndependentArgon]
   );
   const claudeFeatures = useMemo(() => features.filter((f) => f.family === 'claude'), [features]);
 

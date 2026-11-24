@@ -229,23 +229,44 @@ test('debug scores use render time rather than the frozen expiry-boundary clock'
   assert.match(html, /<td>184\.0<\/td><td>7\.6<\/td><td class="font-bold">283\.6<\/td>/);
 });
 
-test('unknown/disabled card has no fake 0%, supports privacy in email and tooltip', () => {
+test('unknown/disabled card has no fake 0%, omits redundant Argon row when shared, and supports privacy in email and tooltip', () => {
   dictionary = enUS;
-  for (const quotaSnapshot of [undefined, { ...independent, isError: true }, { ...independent,
-    models: [{ id: 'gemini-4-argon-disabled', disabled: true }] }]) {
+  for (const quotaSnapshot of [undefined, { isError: true, groups: [] }]) {
     const html = renderCard({ quotaSnapshot, state: { modelTab: 'GEMINI', isPrivacyMode: true } });
-    assert.doesNotMatch(html, /private-person-with-long-name|>0%</);
+    assert.doesNotMatch(html, /private-person-with-long-name|>0%/);
     assert.ok(!html.includes(enUS.accountsNewModelsHint));
-    assert.match(html, /—/);
+    assert.match(html, /--%|—/);
   }
+  const staleError = renderCard({ quotaSnapshot: { ...independent, isError: true }, state: { modelTab: 'GEMINI', isPrivacyMode: true } });
+  assert.doesNotMatch(staleError, /private-person-with-long-name|>0%/);
+  assert.ok(!staleError.includes(enUS.accountsArgonWeekly));
+  const disabledShared = renderCard({
+    quotaSnapshot: { groups: independent.groups.slice(1), models: [{ id: 'gemini-4-argon-disabled', displayName: 'Gemini 4 Argon', disabled: true }] },
+    state: { modelTab: 'GEMINI', isPrivacyMode: true },
+  });
+  assert.doesNotMatch(disabledShared, /private-person-with-long-name|>0%/);
+  assert.ok(!disabledShared.includes(enUS.accountsArgonWeekly));
+  assert.match(disabledShared, /data-feature-status="disabled"[^>]*>[^]*?>Argon</);
 });
 
-test('shared Argon inline row explicitly refers to the Gemini quota above', () => {
+test('shared Argon collapses duplicate weekly row while merging capabilities and runtime badges into Gemini header', () => {
   dictionary = enUS;
-  const html = renderCard({ quotaSnapshot: { ...independent, groups: independent.groups.slice(1) } });
-  assert.ok(html.includes(enUS.accountsArgonShared));
+  const sharedSnap = { ...independent, groups: independent.groups.slice(1) };
+  const html = renderCard({
+    quotaSnapshot: sharedSnap,
+    state: {
+      modelTab: 'GEMINI',
+      isActivelyServing: true,
+      isGeminiActive: false,
+      isArgonActive: true,
+      relayByGroup: { 'gemini-argon': { isServing: true, servingStrategies: ['FAILOVER_RELAY'] } },
+    },
+  });
+  assert.ok(!html.includes(enUS.accountsArgonWeekly));
   assert.ok(html.includes(enUS.accountsQuotaFiveHour));
-  assert.deepEqual([...html.matchAll(/data-quota="(\d+)"/g)].map((match) => Number(match[1])), [91, 92, 92]);
+  assert.ok(html.includes(`>${enUS.accountsBadgeRelayServing}</span>`));
+  assert.match(html, /aria-label="Argon · In use" data-model-state="active"/);
+  assert.deepEqual([...html.matchAll(/data-quota="(\d+)"/g)].map((match) => Number(match[1])), [91, 92]);
 });
 
 test('Pro capability emphasis requires exact Opus 5.5; one capability and Sonnet 5.5 do not qualify', () => {
@@ -1383,11 +1404,12 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   assert.deepEqual(pills.map((p) => p.props.label), ['Gemini']);
 });
 
-test('compact card renders the Argon row only on the Gemini tab', () => {
+test('compact card renders the Argon row only when an independent Argon pool exists on the Gemini tab', () => {
   dictionary = enUS;
   // 占用条共用同一套结构，按结构计数避免被同名提示文案干扰。
   const barCount = (html) => html.split('h-1.5 flex-1 overflow-hidden rounded-full').length - 1;
   assert.equal(barCount(renderCard({ isCompact: true })), 3);
+  assert.equal(barCount(renderCard({ isCompact: true, quotaSnapshot: { ...independent, groups: independent.groups.slice(1) } })), 2);
   assert.equal(barCount(renderCard({ isCompact: true, state: { ...cardProps.state, modelTab: 'CLAUDE' } })), 2);
 });
 
@@ -1992,8 +2014,8 @@ test('account cards list all short capability badges directly without +N overflo
 
   const emptyHtml = renderCard({ quotaSnapshot: { paidTierId: 'free-tier', groups: [], models: [] } });
   assert.ok(emptyHtml.includes(zhCN.accountsNoFeatureModels));
-  assert.ok(emptyHtml.includes(zhCN.accountsNoAdvancedFeatureModels));
-  assert.equal((emptyHtml.match(/min-h-\[22px\]/g) || []).length, 2);
+  assert.ok(!emptyHtml.includes(zhCN.accountsNoAdvancedFeatureModels));
+  assert.equal((emptyHtml.match(/min-h-\[22px\]/g) || []).length, 1);
   assert.equal((fullHtml.match(/min-h-\[22px\]/g) || []).length, 2);
 
   // Gemini 与 Claude 统一芯片外观：不给即将停供铺黄色警告底色，圆点按 绿=可用 / 警告=即将停供 / 红=不可用 区分
@@ -2242,12 +2264,12 @@ test('account anomaly resolver and cards distinguish suspended, expired, and ver
         assert.ok(suspendedHtml.includes(dict.accountsAnomalyAppealAction));
         assert.ok(suspendedHtml.includes(dict.accountsSetAsActiveTooltip), 'suspended account still allows switching');
         assert.ok(!suspendedHtml.includes(dict.accountsAnomalySuspendedSwitchDisabled));
-        assert.ok(suspendedHtml.includes('min-h-[251px]'));
+        assert.ok(suspendedHtml.includes('min-h-[154px]'));
         assert.ok(suspendedHtml.includes('justify-center'));
       } else {
         assert.ok(suspendedHtml.includes(dict.accountsBadgeSuspendedAccount));
         assert.ok(suspendedHtml.includes('h-full min-h-[116px]'));
-        assert.ok(suspendedHtml.includes('min-h-[60px]'));
+        assert.ok(suspendedHtml.includes('min-h-[40px]'));
       }
 
       const expiredHtml = renderCard({

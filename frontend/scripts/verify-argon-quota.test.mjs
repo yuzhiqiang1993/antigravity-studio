@@ -264,7 +264,7 @@ test('无额度显示待确认而非 0%，不残留重置时间；有无额度�
   }
   const compactBodySource = readFileSync(new URL('../src/screens/Accounts/cards/AccountCompactCardBody.tsx', import.meta.url), 'utf8');
   const vmSource = readFileSync(new URL('../src/screens/Accounts/cards/useAccountCardViewModel.tsx', import.meta.url), 'utf8');
-  assert.match(compactBodySource, /state\.modelTab === 'GEMINI' && \(/);
+  assert.match(compactBodySource, /state\.modelTab === 'GEMINI' && hasIndependentArgon && \(/);
   assert.match(vmSource, /const argonWeekly/);
 });
 

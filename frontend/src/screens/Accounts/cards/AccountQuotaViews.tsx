@@ -158,6 +158,8 @@ export const RingQuotaMatrixBlock: React.FC<{
   modelTab: AccountModelTab;
   isRefreshing: boolean;
   availability: AccountModelAvailability;
+  statusModelFamily?: string;
+  secondaryStatusDot?: React.ReactNode;
   isForbidden: boolean;
   isError: boolean;
   statusLabel?: string | null;
@@ -170,6 +172,8 @@ export const RingQuotaMatrixBlock: React.FC<{
   modelTab,
   isRefreshing,
   availability,
+  statusModelFamily,
+  secondaryStatusDot,
   isForbidden,
   isError,
   statusLabel,
@@ -213,8 +217,9 @@ export const RingQuotaMatrixBlock: React.FC<{
               }`}
             title={modelTab === 'CLAUDE' && onScreenClaude ? t('claudeScreeningTitle') : undefined}
           >
-            <ModelStatusDot availability={availability} modelFamily={familyLabel} isDark={isDark} />
+            <ModelStatusDot availability={availability} modelFamily={statusModelFamily ?? familyLabel} isDark={isDark} />
           </button>
+          {secondaryStatusDot}
         </div>
         {headerTrailing && <div className="flex items-center gap-1">{headerTrailing}</div>}
       </div>
