@@ -74,8 +74,8 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = err.Error()
 		return result
 	}
-	if strings.TrimSpace(token) == "" || (account.Tokens.IsExpiringSoon(60) && strings.TrimSpace(account.Tokens.RefreshToken) != "" && f.tokenRefresh != nil) {
-		if err := refresh(); err != nil && strings.TrimSpace(token) == "" {
+	if trimmed := strings.TrimSpace(token); trimmed == "" || strings.HasPrefix(trimmed, "host:") {
+		if err := refresh(); err != nil {
 			result.Error = err.Error()
 			return result
 		}

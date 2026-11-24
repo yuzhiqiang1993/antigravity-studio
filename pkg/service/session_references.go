@@ -71,7 +71,7 @@ func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) s
 
 func (s *StudioService) collectSessionReferencesWithSummaries(summaries map[string]map[string]appSessionRow, parentCtx ...context.Context) sessionReferences {
 	r := sessionReferences{byID: make(map[string]map[string]bool), cache: &s.sessionMgr}
-	baseCtx := context.Background()
+	baseCtx := s.operationContext()
 	if len(parentCtx) > 0 && parentCtx[0] != nil {
 		baseCtx = parentCtx[0]
 	}

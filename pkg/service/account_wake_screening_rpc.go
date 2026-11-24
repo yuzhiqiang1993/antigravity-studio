@@ -167,7 +167,7 @@ func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurre
 	}
 
 	if ctx == nil {
-		ctx = context.Background()
+		ctx = s.operationContext()
 	}
 	return s.claudeScreening.StartScreening(ctx, s.accountStore.GetAccounts(), opts)
 }
@@ -241,14 +241,12 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
 				return nil, err
 			}
-			defer func() { s.hostAccountSync.EndSwitch(switchErr) }()
+			defer func() {
+				s.hostAccountSync.EndSwitchCommitted(report != nil && report.PrimaryAccountUpdated, switchErr)
+			}()
 		}
 		coordinator := host.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry)
-		return coordinator.ExecuteSwitchContext(ctx, req, func(phase string) {
-			if s.eventBus != nil && ctx.Err() == nil {
-				s.eventBus.Emit("account_switch_progress", map[string]any{"phase": phase})
-			}
-		})
+		return coordinator.ExecuteSwitchContext(ctx, req, nil)
 	}()
 	if report != nil {
 		projected := *report

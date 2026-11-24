@@ -53,7 +53,7 @@ func (s *StudioService) activityRetentionDays() int {
 
 // pruneActivityLogsNow 使用当前配置立即清理一次，保证保留周期修改无需重启即可生效。
 func (s *StudioService) pruneActivityLogsNow() {
-	s.pruneActivityLogsNowContext(context.Background())
+	s.pruneActivityLogsNowContext(s.operationContext())
 }
 
 func (s *StudioService) pruneActivityLogsNowContext(ctx context.Context) {

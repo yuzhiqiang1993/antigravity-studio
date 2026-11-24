@@ -240,6 +240,7 @@ func (s *StudioService) reportUpstreamFailure(
 	}
 	now := time.Now()
 	nowMs := now.UnixMilli()
+	canNotifyDesktop := s.canSendBackgroundDesktopNotice()
 
 	s.upstreamHealth.mu.Lock()
 	if !immediate {
@@ -281,7 +282,7 @@ func (s *StudioService) reportUpstreamFailure(
 	s.upstreamHealth.status = next
 
 	shouldNotifyDesktop := false
-	if s.canSendBackgroundDesktopNotice() &&
+	if canNotifyDesktop &&
 		(wasHealthy || prev.Kind != kind) &&
 		(s.upstreamHealth.lastDesktopNotifyKind != kind || now.Sub(s.upstreamHealth.lastDesktopNotifyAt) >= upstreamDesktopNotifyCooldown) {
 		s.upstreamHealth.lastDesktopNotifyAt = now

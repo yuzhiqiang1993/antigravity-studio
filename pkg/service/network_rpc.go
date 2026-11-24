@@ -17,7 +17,7 @@ import (
 // 单纯 TCP/TLS 握手不再视为成功。
 func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model.OutboundProxyTestResult, error) {
 	network.InvalidateSystemProxyCache()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
 	res := network.TestOutboundProxy(ctx, cfg, s.outboundProbe(), s.gatewayPort())
 	s.observeOutboundTestResult(cfg, res)

@@ -124,6 +124,9 @@ func (s *StudioService) close() {
 	if s.quotaPoller != nil {
 		s.quotaPoller.Stop()
 	}
+	if s.quotaService != nil {
+		s.quotaService.Close()
+	}
 	if s.accountWake != nil {
 		s.accountWake.Stop()
 	}

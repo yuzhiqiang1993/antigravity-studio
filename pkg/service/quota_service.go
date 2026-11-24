@@ -22,6 +22,11 @@ type QuotaService struct {
 	eventMu                   sync.Mutex
 	refreshStateMu            sync.Mutex
 	refreshMu                 sync.Mutex
+	lifecycleMu               sync.Mutex
+	closed                    bool
+	baseCtx                   context.Context
+	cancel                    context.CancelFunc
+	wg                        sync.WaitGroup
 	refreshAll                *quotaRefreshBatch
 	refreshCalls              map[string]*quotaRefreshCall
 	manualSlots               chan struct{}
@@ -87,7 +92,10 @@ func NewQuotaService(
 	accountPool *pool.AccountPool,
 	eventBus *EventBus,
 ) *QuotaService {
+	baseCtx, cancel := context.WithCancel(context.Background())
 	service := &QuotaService{
+		baseCtx:      baseCtx,
+		cancel:       cancel,
 		manualSlots:  make(chan struct{}, 2),
 		singleSlots:  make(chan struct{}, 2),
 		accountStore: accountStore,
@@ -97,6 +105,45 @@ func NewQuotaService(
 	}
 	service.refresher = quota.NewRefresher(fetcher, accountStore, service)
 	return service
+}
+
+// Close 取消手动批量/单账号后台刷新协程并等待其退出。
+func (s *QuotaService) Close() {
+	if s == nil {
+		return
+	}
+	s.lifecycleMu.Lock()
+	if s.closed {
+		s.lifecycleMu.Unlock()
+		s.wg.Wait()
+		return
+	}
+	s.closed = true
+	cancel := s.cancel
+	s.lifecycleMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.wg.Wait()
+}
+
+func (s *QuotaService) spawnSharedRefresh(fn func(parent context.Context)) bool {
+	s.lifecycleMu.Lock()
+	if s.closed {
+		s.lifecycleMu.Unlock()
+		return false
+	}
+	parent := s.baseCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	s.wg.Add(1)
+	s.lifecycleMu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		fn(parent)
+	}()
+	return true
 }
 
 func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRefreshResult, error) {
@@ -123,11 +170,22 @@ func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRe
 			calls[i], owned[i] = s.quotaCallLocked(account.ID, false)
 			batch.calls[account.ID] = calls[i]
 		}
-		batchCtx, batchCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-		go func() {
+		if !s.spawnSharedRefresh(func(parent context.Context) {
+			batchCtx, batchCancel := context.WithTimeout(parent, 3*time.Minute)
 			defer batchCancel()
 			s.runQuotaBatch(batchCtx, batch, accounts, calls, owned)
-		}()
+		}) {
+			s.refreshAll = nil
+			for i, account := range accounts {
+				if owned[i] {
+					close(calls[i].done)
+					delete(s.refreshCalls, account.ID)
+				}
+			}
+			close(batch.done)
+			s.refreshMu.Unlock()
+			return nil, context.Canceled
+		}
 	}
 	s.refreshMu.Unlock()
 
@@ -270,7 +328,16 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 			s.runQuotaCall(callCtx, *account, call, s.singleSlots, false)
 		}
 		if explicit {
-			go run(context.WithoutCancel(ctx)) // RPC 等待者取消不应取消共享任务。
+			// RPC 等待者取消不应取消共享任务，但应用关闭（Close）会统一取消并等待。
+			if !s.spawnSharedRefresh(run) {
+				s.refreshMu.Lock()
+				call.err = context.Canceled
+				close(call.done)
+				if s.refreshCalls[account.ID] == call && (s.refreshAll == nil || s.refreshAll.calls[account.ID] != call) {
+					delete(s.refreshCalls, account.ID)
+				}
+				s.refreshMu.Unlock()
+			}
 		} else {
 			run(ctx) // 登录后台任务由服务统一取消并等待。
 		}

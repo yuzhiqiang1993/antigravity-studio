@@ -211,11 +211,3 @@ func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry) 
 	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.GlobalTransport())
 	return hostManager
 }
-
-// EventBusOf 返回服务关联的事件广播总线（包级函数，避免暴露为 MyGo 前端 RPC）。
-func EventBusOf(s *StudioService) *EventBus {
-	if s == nil {
-		return nil
-	}
-	return s.eventBus
-}

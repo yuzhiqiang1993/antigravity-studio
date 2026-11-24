@@ -16,7 +16,6 @@ const (
 	EventHostActiveEmailsChanged = "host_active_emails_changed"
 	EventModelCatalogUpdate      = "model_catalog_updated"
 	EventClaudeScreeningProgress = "claude_screening_progress"
-	EventAccountWakeProgress     = "account_wake_progress"
 )
 
 // MyGo 强类型桌面事件通道声明
@@ -137,10 +136,6 @@ func (eb *EventBus) Emit(eventName string, data any) {
 	case EventClaudeScreeningProgress:
 		if prog, ok := data.(auth.ClaudeScreeningProgress); ok {
 			_ = MyGoEventClaudeScreeningProgress.Broadcast(prog)
-		}
-	case EventAccountWakeProgress:
-		if prog, ok := data.(model.AccountWakeProgress); ok {
-			_ = MyGoEventAccountWakeProgress.Broadcast(prog)
 		}
 	}
 }
