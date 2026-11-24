@@ -52,6 +52,8 @@ type SessionTitleGenerationRequest struct {
 	Account           *model.AccountInfo
 	Accounts          []model.AccountInfo
 	Quotas            map[string]model.AccountQuotaSnapshot
+	OfficialModels    []model.OfficialCatalogModel
+	LookupPlaceholder func(string) (string, bool)
 	HTTPClient        *http.Client
 	ClientForAccount  func(*model.AccountInfo) *http.Client
 	WriteProjectID    network.ProjectIDWriter
@@ -117,6 +119,8 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		Account:           req.Account,
 		Accounts:          req.Accounts,
 		Quotas:            req.Quotas,
+		OfficialModels:    req.OfficialModels,
+		LookupPlaceholder: req.LookupPlaceholder,
 		HTTPClient:        req.HTTPClient,
 		ClientForAccount:  req.ClientForAccount,
 		WriteProjectID:    req.WriteProjectID,

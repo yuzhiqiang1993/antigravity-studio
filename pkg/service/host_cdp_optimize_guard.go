@@ -204,18 +204,5 @@ func (s *StudioService) reportAuxiliaryUpstreamFeedback(attempt session.Auxiliar
 }
 
 func isAuxiliaryAccountUnavailableBody(raw string) bool {
-	if model.IsAccountSuspendedMessage(raw) {
-		return true
-	}
-	lower := strings.ToLower(raw)
-	for _, marker := range []string{
-		"tos_rejected", "tos_denied", "tos_not_accepted", "tos violation", "terms_of_service",
-		"account disabled", "account is disabled", "account has been disabled",
-		"account suspended", "account is suspended", "permission_denied",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return model.IsAccountSuspendedMessage(raw)
 }

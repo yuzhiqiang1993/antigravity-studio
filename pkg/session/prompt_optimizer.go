@@ -37,6 +37,8 @@ type PromptOptimizeRequest struct {
 	Accounts          []model.AccountInfo                   `json:"-"`
 	CandidateModels   []string                              `json:"-"` // Deprecated: 仅兼容旧调用方；执行只使用 ModelID。
 	Quotas            map[string]model.AccountQuotaSnapshot `json:"-"`
+	OfficialModels    []model.OfficialCatalogModel          `json:"-"`
+	LookupPlaceholder func(string) (string, bool)           `json:"-"`
 	HTTPClient        *http.Client                          `json:"-"`
 	ClientForAccount  func(*model.AccountInfo) *http.Client `json:"-"`
 	WriteProjectID    network.ProjectIDWriter               `json:"-"`
@@ -130,6 +132,8 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 		Account:                 req.Account,
 		Accounts:                req.Accounts,
 		Quotas:                  req.Quotas,
+		OfficialModels:          req.OfficialModels,
+		LookupPlaceholder:       req.LookupPlaceholder,
 		HTTPClient:              req.HTTPClient,
 		ClientForAccount:        req.ClientForAccount,
 		WriteProjectID:          req.WriteProjectID,

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,8 @@ type AuxiliaryTextRequest struct {
 	Account                 *model.AccountInfo
 	Accounts                []model.AccountInfo
 	Quotas                  map[string]model.AccountQuotaSnapshot
+	OfficialModels          []model.OfficialCatalogModel
+	LookupPlaceholder       func(string) (string, bool)
 	HTTPClient              *http.Client
 	ClientForAccount        func(*model.AccountInfo) *http.Client
 	WriteProjectID          network.ProjectIDWriter
@@ -231,15 +234,11 @@ func callCloudCodeAuxiliaryText[T any](
 		"maxOutputTokens": effectiveMaxOutputTokens(req, spec),
 		"temperature":     spec.Temperature,
 	}
-	lowerModel := strings.ToLower(strings.TrimSpace(modelID))
-	if model.IsGemini25Flash(modelID) {
-		genConfig["thinkingConfig"] = map[string]any{
-			"thinkingBudget": 0,
-		}
-	} else if (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
-		genConfig["thinkingConfig"] = map[string]any{
-			"thinkingLevel": "LOW",
-		}
+	if thinkingCfg := auxiliaryThinkingConfig(modelID, account, req.Quotas, auxiliaryThinkingResolveOpts{
+		officialModels:    req.OfficialModels,
+		lookupPlaceholder: req.LookupPlaceholder,
+	}); thinkingCfg != nil {
+		genConfig["thinkingConfig"] = thinkingCfg
 	}
 
 	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
@@ -423,4 +422,152 @@ func parseHTTPHeaderRetryAfterMs(raw string) int64 {
 		}
 	}
 	return 0
+}
+
+var gemini3Or4AuxPattern = regexp.MustCompile(`(?i)(?:^|[/._-])gemini[-_]?[34](?:\D|$)`)
+
+type auxiliaryThinkingResolveOpts struct {
+	officialModels    []model.OfficialCatalogModel
+	lookupPlaceholder func(string) (string, bool)
+}
+
+func auxiliaryThinkingConfig(
+	modelID string,
+	account *model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	opts ...auxiliaryThinkingResolveOpts,
+) map[string]any {
+	norm := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model.NormalizeModelID(modelID))), "models/")
+	if norm == "" {
+		return nil
+	}
+	var opt auxiliaryThinkingResolveOpts
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	resolved := norm
+	if opt.lookupPlaceholder != nil {
+		if canon, ok := opt.lookupPlaceholder(norm); ok && strings.TrimSpace(canon) != "" {
+			resolved = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(canon)), "models/")
+		} else if strings.HasPrefix(norm, "model_placeholder_") {
+			return nil
+		}
+	} else if strings.HasPrefix(norm, "model_placeholder_") {
+		return nil
+	}
+
+	identifiers := collectAuxiliaryModelIdentifiers(norm, resolved, account, quotas, opt.lookupPlaceholder)
+	if isCatalogFixedOrDisabledThinking(identifiers, opt.officialModels) {
+		return nil
+	}
+	for _, id := range identifiers {
+		if hasFixedThinkingTierIdentifier(id) {
+			return nil
+		}
+	}
+	if model.IsGemini25Flash(resolved) && !strings.Contains(resolved, "lite") {
+		return map[string]any{"thinkingBudget": 0}
+	}
+	if gemini3Or4AuxPattern.MatchString(resolved) && !strings.Contains(resolved, "lite") {
+		return map[string]any{"thinkingLevel": "LOW"}
+	}
+	return nil
+}
+
+func collectAuxiliaryModelIdentifiers(
+	norm, resolved string,
+	account *model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	lookupPlaceholder func(string) (string, bool),
+) []string {
+	identifiers := []string{norm}
+	if resolved != norm {
+		identifiers = append(identifiers, resolved)
+	}
+	if quotas == nil {
+		return identifiers
+	}
+	collectFromSnap := func(snap model.AccountQuotaSnapshot) {
+		for _, q := range snap.Models {
+			qID := strings.ToLower(model.NormalizeModelID(q.ID))
+			qRT := strings.ToLower(model.NormalizeModelID(q.RuntimeModelID))
+			if qID != norm && qRT != norm && qID != resolved && qRT != resolved {
+				continue
+			}
+			for _, extra := range []string{qID, qRT} {
+				if extra == "" {
+					continue
+				}
+				identifiers = append(identifiers, extra)
+				if lookupPlaceholder != nil {
+					if canon, ok := lookupPlaceholder(extra); ok && canon != "" {
+						identifiers = append(identifiers, strings.TrimPrefix(strings.ToLower(strings.TrimSpace(canon)), "models/"))
+					}
+				}
+			}
+		}
+	}
+	if account != nil {
+		if snap, ok := quotas[account.ID]; ok {
+			collectFromSnap(snap)
+		}
+		return identifiers
+	}
+	for _, snap := range quotas {
+		collectFromSnap(snap)
+	}
+	return identifiers
+}
+
+func isCatalogFixedOrDisabledThinking(identifiers []string, official []model.OfficialCatalogModel) bool {
+	if len(official) == 0 {
+		return false
+	}
+	matchSet := make(map[string]bool, len(identifiers))
+	for _, id := range identifiers {
+		if clean := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model.NormalizeModelID(id))), "models/"); clean != "" {
+			matchSet[clean] = true
+		}
+	}
+	for _, m := range official {
+		matched := false
+		for _, raw := range []string{m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID} {
+			if clean := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model.NormalizeModelID(raw))), "models/"); clean != "" && matchSet[clean] {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if !m.SupportsReasoning {
+			return true
+		}
+		if m.ReasoningProfile != nil && m.ReasoningProfile.Level != nil {
+			lvl := strings.ToLower(strings.TrimSpace(*m.ReasoningProfile.Level))
+			if lvl != "" && lvl != "adaptive" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasFixedThinkingTierIdentifier(id string) bool {
+	stripped := strings.TrimSpace(model.StripContextWindowSuffix(strings.ToLower(strings.TrimSpace(id))))
+	if stripped == "" {
+		stripped = strings.ToLower(strings.TrimSpace(id))
+	}
+	for _, suffix := range []string{
+		"-low", "_low", "-minimal", "_minimal",
+		"-medium", "_medium", "-mid", "_mid",
+		"-high", "_high", "-xhigh", "_xhigh", "-x-high", "-x_high",
+		"-max", "_max", "-tiered", "_tiered",
+		"-off", "_off", "-none", "_none", "-disabled", "_disabled",
+	} {
+		if strings.HasSuffix(stripped, suffix) {
+			return true
+		}
+	}
+	return false
 }

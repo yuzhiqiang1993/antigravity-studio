@@ -492,4 +492,25 @@ func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
 	if got, ok := extractGeminiResponseText(cumulativeSSE, allowOptimizeFinishReason); !ok || got != "请优化当前提示词，并补充单元测试。" {
 		t.Fatalf("extractGeminiResponseText cumulative SSE = (%q, %v)", got, ok)
 	}
+
+	// 4. [P2-3] 显式带档位后缀或注册表/目录映射为固定档位的模型不再强注冲突的 thinkingLevel="LOW"
+	for _, explicitID := range []string{"gemini-3.8-flash-high", "gemini-4-neon-medium", "gemini-4-carbon-xhigh", "gemini-3-flash-minimal", "MODEL_PLACEHOLDER_M999"} {
+		if cfg := auxiliaryThinkingConfig(explicitID, nil, nil); cfg != nil {
+			t.Fatalf("auxiliaryThinkingConfig(%q) = %+v, want nil", explicitID, cfg)
+		}
+	}
+	fixedLevel := "HIGH"
+	if cfg := auxiliaryThinkingConfig("MODEL_PLACEHOLDER_M777", nil, nil, auxiliaryThinkingResolveOpts{
+		lookupPlaceholder: func(s string) (string, bool) { return "gemini-4-neon-high", s == "model_placeholder_m777" },
+	}); cfg != nil {
+		t.Fatalf("placeholder resolved to explicit high tier got %+v, want nil", cfg)
+	}
+	if cfg := auxiliaryThinkingConfig("gemini-4-custom", nil, nil, auxiliaryThinkingResolveOpts{
+		officialModels: []model.OfficialCatalogModel{{CatalogModelID: "gemini-4-custom", SupportsReasoning: true, ReasoningProfile: &model.ReasoningProfile{Level: &fixedLevel}}},
+	}); cfg != nil {
+		t.Fatalf("catalog fixed reasoning level model got %+v, want nil", cfg)
+	}
+	if cfg := auxiliaryThinkingConfig("gemini-3.8-flash", nil, nil); cfg["thinkingLevel"] != "LOW" {
+		t.Fatalf("auxiliaryThinkingConfig(gemini-3.8-flash) = %+v, want thinkingLevel=LOW", cfg)
+	}
 }

@@ -17,9 +17,20 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func sessionAttemptFixture(accID, modelID string, status int, body string) session.AuxiliaryTextAttempt {
+	return session.AuxiliaryTextAttempt{
+		Account:      &model.AccountInfo{ID: accID},
+		ModelID:      modelID,
+		StatusCode:   status,
+		ResponseBody: []byte(body),
+	}
+}
 
 type serviceRoundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -492,5 +503,16 @@ func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(
 	}
 	if gotProj, _ := accStore.GetCloudCodeProjectID(accounts[2]); gotProj != "proj-fast" {
 		t.Fatalf("expected TestModelConnection to select healthy account 'fast' and persist proj-fast, got %q", gotProj)
+	}
+
+	// [P1-5] 辅助请求遇到普通单模型 403 PERMISSION_DENIED 时走模型级局部冷却，不升级为全账号 30 分钟冷却
+	ap := pool.NewAccountPool(accStore)
+	defer ap.Close()
+	(&StudioService{accountPool: ap}).reportAuxiliaryUpstreamFeedback(
+		sessionAttemptFixture("fast", "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`),
+	)
+	ct := ap.GetCooldownTracker()
+	if !ct.IsCoolingDown("fast", "model/claude-opus-5-5") || ct.IsCoolingDown("fast", "gemini") || ct.IsCoolingDown("fast", "claude") {
+		t.Fatal("ordinary auxiliary 403 PERMISSION_DENIED must only cool down model/claude-opus-5-5, not the whole account")
 	}
 }
