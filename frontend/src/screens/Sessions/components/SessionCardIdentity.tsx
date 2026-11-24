@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   Pin,
   Folder,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import type { SessionSourceType, SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
@@ -50,19 +51,9 @@ interface SessionCopyButtonProps {
 
 function SessionCopyButton({ onCopySessionId, session, isZh }: SessionCopyButtonProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copiedKey, markCopied } = useCopyFeedback<'id'>(1800);
+  const copied = copiedKey === 'id';
   const copyBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const handleCopyId = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -75,15 +66,8 @@ function SessionCopyButton({ onCopySessionId, session, isZh }: SessionCopyButton
         notifySuccess: false,
       });
     }
-    setCopied(true);
+    markCopied('id');
     popElement(copyBtnRef.current, 1.08);
-    if (copyTimerRef.current !== null) {
-      clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = setTimeout(() => {
-      copyTimerRef.current = null;
-      setCopied(false);
-    }, 1800);
   };
 
   return (

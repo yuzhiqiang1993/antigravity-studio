@@ -14,6 +14,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { notify } from '../../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
@@ -50,19 +51,9 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark 
   const { s } = useTranslation();
   const bayRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'cli'>(2000);
+  const copied = copiedKey === 'cli';
   const [showMenu, setShowMenu] = useState(false);
-
-  // 清理复制状态定时器
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, []);
 
   // 点击外部收起菜单
   useEffect(() => {
@@ -105,16 +96,11 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark 
   const handleCopyCliLaunch = (e: React.MouseEvent) => {
     e.stopPropagation();
     const cmd = getCliLaunchCommand(actualPort);
-    navigator.clipboard.writeText(cmd);
-    setCopied(true);
-    notify.success(s.hostCliLaunchCommandCopied || '启动命令已复制，在终端直接粘贴运行即可');
-    if (copyTimerRef.current !== null) {
-      clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = setTimeout(() => {
-      copyTimerRef.current = null;
-      setCopied(false);
-    }, 2000);
+    void triggerCopy('cli', cmd).then((ok) => {
+      if (ok) {
+        notify.success(s.hostCliLaunchCommandCopied || '启动命令已复制，在终端直接粘贴运行即可');
+      }
+    });
   };
   return { s, bayRef, menuRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, needsUpdate,
     version, hasUpdate, latestVersion, brand, meta, updateUrl, handleCopyCliLaunch };

@@ -5,7 +5,12 @@
  * 2. 禁止跨 Screen 互引（screens/A -> screens/B）
  * 3. 禁止 tray/* 直接导入 screens/*
  * 4. 禁止非 ipc/* 与非 types/* 业务文件运行时或类型直引 mygo.ts
- * 5. 禁止前端模块间出现运行时值依赖环（runtimeCycle）或静态类型依赖环（typeCycle）
+ * 5. 禁止 stores -> components（storeToComponent）
+ * 6. 禁止 theme -> ipc/stores/components/hooks/domain/tray（themeLayer）
+ * 7. 禁止 domain -> stores/ipc/hooks/tray 及运行时 components（domainBoundary）
+ * 8. 禁止 utils -> components/ipc/hooks/tray（utilBoundary）
+ * 9. 禁止 types -> 非 types 且非 mygo（typeLayerBoundary）
+ * 10. 禁止前端模块间出现运行时值依赖环（runtimeCycle）或静态类型依赖环（typeCycle）
  *
  * 检查可静态确定的相对模块路径；变量或拼接产生的路径不在检查范围内。
  */
@@ -28,6 +33,11 @@ const BASELINE_LIMITS = {
   trayToScreen: 0,
   directMygoType: 0,
   directMygoRuntime: 0,
+  storeToComponent: 0,
+  themeLayer: 0,
+  domainBoundary: 0,
+  utilBoundary: 0,
+  typeLayerBoundary: 0,
   runtimeCycle: 0,
   typeCycle: 0,
 };
@@ -103,6 +113,24 @@ export function* fileViolations(rel, text) {
     }
     if (top === 'tray' && tTop === 'screens') {
       yield ['trayToScreen', edge];
+    }
+    if (top === 'stores' && tTop === 'components') {
+      yield ['storeToComponent', edge];
+    }
+    if (top === 'theme' && ['ipc', 'stores', 'components', 'hooks', 'domain', 'tray'].includes(tTop)) {
+      yield ['themeLayer', edge];
+    }
+    if (
+      top === 'domain' &&
+      (['stores', 'ipc', 'hooks', 'tray'].includes(tTop) || (tTop === 'components' && !isTypeOnly))
+    ) {
+      yield ['domainBoundary', edge];
+    }
+    if (top === 'utils' && ['components', 'ipc', 'hooks', 'tray'].includes(tTop)) {
+      yield ['utilBoundary', edge];
+    }
+    if (top === 'types' && tTop !== 'types' && !(targetRel === 'mygo' || targetRel === 'mygo.ts')) {
+      yield ['typeLayerBoundary', edge];
     }
     if (targetRel === 'mygo' || targetRel === 'mygo.ts') {
       if (!isTypeOnly && !RUNTIME_MYGO_ALLOWED_PREFIXES.some((prefix) => rel.startsWith(prefix))) {

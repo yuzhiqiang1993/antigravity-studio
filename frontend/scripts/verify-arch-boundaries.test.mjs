@@ -55,3 +55,33 @@ test('区分运行时循环依赖与纯类型循环依赖', () => {
     typeCycle: ['screens/X/View.tsx <-> screens/X/useX.ts'],
   });
 });
+
+test('强化分层守卫拦截跨层越界并放行既有合法边界', () => {
+  for (const [rel, text, rule, target] of [
+    ['stores/s.ts', "import { helper } from '../components/helper';", 'storeToComponent', 'components/helper'],
+    ['theme/applyTheme.ts', "import { StudioApi } from '../ipc/bindings';", 'themeLayer', 'ipc/bindings'],
+    ['theme/applyTheme.ts', "import { useThemeStore } from '../stores/useThemeStore';", 'themeLayer', 'stores/useThemeStore'],
+    ['theme/applyTheme.ts', "import { Box } from '../components/Box';", 'themeLayer', 'components/Box'],
+    ['theme/applyTheme.ts', "import { useFoo } from '../hooks/useFoo';", 'themeLayer', 'hooks/useFoo'],
+    ['theme/applyTheme.ts', "import { x } from '../domain/x';", 'themeLayer', 'domain/x'],
+    ['theme/applyTheme.ts', "import { t } from '../tray/t';", 'themeLayer', 'tray/t'],
+    ['domain/d.ts', "import { useStore } from '../stores/useStore';", 'domainBoundary', 'stores/useStore'],
+    ['domain/d.ts', "import { StudioApi } from '../ipc/bindings';", 'domainBoundary', 'ipc/bindings'],
+    ['domain/d.ts', "import { useHook } from '../hooks/useHook';", 'domainBoundary', 'hooks/useHook'],
+    ['domain/d.ts', "import { trayHelper } from '../tray/helper';", 'domainBoundary', 'tray/helper'],
+    ['domain/d.ts', "import { Badge } from '../components/StatusBadge';", 'domainBoundary', 'components/StatusBadge'],
+    ['utils/u.ts', "import { Badge } from '../components/StatusBadge';", 'utilBoundary', 'components/StatusBadge'],
+    ['utils/u.ts', "import { StudioApi } from '../ipc/bindings';", 'utilBoundary', 'ipc/bindings'],
+    ['utils/u.ts', "import { useHook } from '../hooks/useHook';", 'utilBoundary', 'hooks/useHook'],
+    ['utils/u.ts', "import { trayHelper } from '../tray/helper';", 'utilBoundary', 'tray/helper'],
+    ['types/index.ts', "import type { HostKey } from '../domain/topology/types';", 'typeLayerBoundary', 'domain/topology/types'],
+    ['types/index.ts', "import { x } from '../utils/x';", 'typeLayerBoundary', 'utils/x'],
+  ]) {
+    expect(check(rel, text)).toEqual([[rule, `${rel} -> ${target}`]]);
+  }
+
+  // 允许既有合法边界：domain -> components (type-only)、utils -> stores、types -> types/mygo (type-only)
+  expect(check('domain/activity/activityDetailHelpers.ts', "import type { StatusBadgeVariant } from '../../components/StatusBadge';")).toEqual([]);
+  expect(check('utils/clipboard.ts', "import { notify } from '../stores/useNotificationStore';")).toEqual([]);
+  expect(check('types/index.ts', "import type { ContextBreakdown } from './ipc'; export type * from '../mygo';")).toEqual([]);
+});

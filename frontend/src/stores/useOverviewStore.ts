@@ -6,6 +6,7 @@ import type {
   ActivityLog,
 } from '../types';
 import { StudioApi, requireHostStatuses } from '../ipc/bindings';
+import { normalizeHostKey } from '../domain/topology/types';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useInFlightSessionStore } from './useInFlightSessionStore';
@@ -20,7 +21,7 @@ const hostsGuard = createLatestRequestGuard();
 const hostProxyOperations = new Set<string>();
 
 function hostProxyKey(hostType: string): string {
-  return hostType === 'standalone_app' ? 'app' : hostType === 'vscode' ? 'extension' : hostType;
+  return normalizeHostKey(hostType) ?? String(hostType ?? '').trim().toLowerCase();
 }
 
 function mergeHostSnapshot(hosts: HostDetailedStatus[], current: HostDetailedStatus[]): HostDetailedStatus[] {
@@ -228,7 +229,7 @@ const createHostActions: ActionSlice<OverviewState,
 > = (set, get) => ({
   handleHostStatusChanged: (event: any) => {
     if (!event || !event.host_type) return;
-    const targetType = String(event.host_type).toLowerCase();
+    const targetKey = hostProxyKey(String(event.host_type));
     // 不带状态的事件（如后台版本检查完成）只用于刷新展示，
     // 不能当成已切回直连，否则会把已开启的代理开关误置为关闭。
     const nextState = resolveHostIntegrationState(event);
@@ -239,11 +240,7 @@ const createHostActions: ActionSlice<OverviewState,
     let shouldFetchFull = false;
     set((state) => ({
       hosts: state.hosts.map((h) => {
-        const matches =
-          (targetType === 'app' && (h.type === 'app' || h.type === 'standalone_app')) ||
-          (targetType === 'extension' && (h.type === 'extension' || h.type === 'vscode')) ||
-          (targetType === 'cli' && h.type === 'cli') ||
-          (targetType === 'ide' && h.type === 'ide');
+        const matches = hostProxyKey(h.type) === targetKey;
         if (matches) {
           // 仅当事件明确包含权威安装状态证据时才允许改变 is_installed：
           // 1. event.is_installed 为 true（确认已安装）
@@ -287,9 +284,7 @@ const createHostActions: ActionSlice<OverviewState,
     const key = hostProxyKey(hostType);
     if (hostProxyOperations.has(key)) throw new Error('Host proxy operation already in progress');
     hostProxyOperations.add(key);
-    const matchesHost = (host: HostDetailedStatus) =>
-      host.type === key || (key === 'app' && host.type === 'standalone_app')
-      || (key === 'extension' && host.type === 'vscode');
+    const matchesHost = (host: HostDetailedStatus) => hostProxyKey(host.type) === key;
     const nextState = enabled ? 'MANAGED' : 'DIRECT';
     const previousHosts = get().hosts;
 

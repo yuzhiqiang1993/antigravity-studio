@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import type { Animation, Interaction } from 'react-useanimations';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 
 /** 卡片操作按钮 */
 export const CardActionButton: React.FC<{
@@ -108,21 +109,12 @@ export const AccountEmailCopyButton: React.FC<{
   onCopy?: () => void;
   compact?: boolean;
 }> = ({ displayEmail, customNote, tooltip, onCopy, compact = false }) => {
-  const [copied, setCopied] = useState(false);
-  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  React.useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    },
-    [],
-  );
+  const { copiedKey, markCopied } = useCopyFeedback<'email'>(1200);
+  const copied = copiedKey === 'email';
 
   const handleClick = () => {
     onCopy?.();
-    setCopied(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), 1200);
+    markCopied('email');
   };
 
   const trimmedNote = customNote?.trim() ?? '';

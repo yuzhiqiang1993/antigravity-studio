@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import type { ActivityLog } from '../../types';
 import { ActivityDetailDialog } from '../../components/activity/ActivityDetailDialog';
 import { isPhaseInFlight, type TopologySession } from '../../domain/topology/types';
@@ -10,6 +10,7 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../hooks/useActivityLogPayload';
 import { useActivitySessionMaps } from '../../hooks/useActivitySessionMaps';
+import { useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { copySessionIdToClipboard } from '../../utils/sessionCopy';
 import type { ActivityStreamLabels } from '../../components/activity/ActivityStreamRow';
 import {
@@ -59,32 +60,14 @@ function useTickerLogInspection(recentLogs: ActivityLog[], developerMode: boolea
 }
 
 function useTickerSessionCopy(en: boolean) {
-  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
-  const copiedSessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copiedSessionTimerRef.current !== null) {
-        clearTimeout(copiedSessionTimerRef.current);
-        copiedSessionTimerRef.current = null;
-      }
-    };
-  }, []);
+  const { copiedKey: copiedSessionId, markCopied } = useCopyFeedback<string>(1500);
 
   const handleCopySessionId = useCallback((sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
-      if (!ok) return;
-      setCopiedSessionId(sessionId);
-      if (copiedSessionTimerRef.current !== null) {
-        clearTimeout(copiedSessionTimerRef.current);
-      }
-      copiedSessionTimerRef.current = setTimeout(() => {
-        copiedSessionTimerRef.current = null;
-        setCopiedSessionId((cur) => (cur === sessionId ? null : cur));
-      }, 1500);
+      if (ok) markCopied(sessionId);
     });
-  }, [en]);
+  }, [en, markCopied]);
   return { copiedSessionId, handleCopySessionId };
 }
 

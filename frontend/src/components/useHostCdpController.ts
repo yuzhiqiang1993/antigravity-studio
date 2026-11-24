@@ -3,7 +3,7 @@ import { useTranslation } from '../i18n';
 import { notify } from '../stores/useNotificationStore';
 import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
 import type { ComposerHUDConfig } from '../types/ipc';
-import type { CdpHostKey } from './hostCdpLogic';
+import type { CdpHostKey } from '../domain/host/cdpLogic';
 
 /**
  * 顶栏轻量状态订阅，仅读取宿主连接状态而不触发模型候选列表与配置 RPC。

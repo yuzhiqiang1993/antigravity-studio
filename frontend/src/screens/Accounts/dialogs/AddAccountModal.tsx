@@ -3,6 +3,7 @@ import { Key } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { useTranslation } from '../../../i18n';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
@@ -77,17 +78,8 @@ function useAccountEntryDraft(
   const [mode, setMode] = useState<AddAccountMode>('BROWSER_OAUTH');
   const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
-  const [urlCopied, setUrlCopied] = useState(false);
-  const urlCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (urlCopyTimerRef.current !== null) {
-        clearTimeout(urlCopyTimerRef.current);
-        urlCopyTimerRef.current = null;
-      }
-    };
-  }, []);
+  const { copiedKey, triggerCopy, clear: clearUrlCopied } = useCopyFeedback<'url'>(2000);
+  const urlCopied = copiedKey === 'url';
   const [manualCallback, setManualCallback] = useState('');
   const [isSubmittingCallback, setIsSubmittingCallback] = useState(false);
 
@@ -106,7 +98,7 @@ function useAccountEntryDraft(
     setMode('BROWSER_OAUTH');
     setIsAuthorizing(false);
     setAuthUrl(null);
-    setUrlCopied(false);
+    clearUrlCopied();
     setManualCallback('');
     setIsSubmittingCallback(false);
     setTokenInput('');
@@ -119,7 +111,7 @@ function useAccountEntryDraft(
     onClose();
   };
   return {
-    setIsAuthorizing, setAuthUrl, setUrlCopied, urlCopyTimerRef, t, authUrl, manualCallback,
+    setIsAuthorizing, setAuthUrl, triggerUrlCopy: triggerCopy, t, authUrl, manualCallback,
     setIsSubmittingCallback, resetAll, recognizedCount, isSubmittingManual, setIsSubmittingManual,
     tokenInput, setTokenInput, parsedEntries, handleClose, isAuthorizing, setMode, mode, urlCopied,
     setManualCallback, isSubmittingCallback, fileInputRef, tokenInputError
@@ -128,7 +120,7 @@ function useAccountEntryDraft(
 
 function useAuthorizationFlow(
   { isOpen, onSuccess, onClose }: AddAccountModalProps,
-  { setIsAuthorizing, setAuthUrl, setUrlCopied, urlCopyTimerRef, t, authUrl, manualCallback,
+  { setIsAuthorizing, setAuthUrl, triggerUrlCopy, t, authUrl, manualCallback,
     setIsSubmittingCallback, resetAll }: ReturnType<typeof useAccountEntryDraft>
 ) {
   useOAuthCompletion(isOpen, onSuccess, onClose, setIsAuthorizing);
@@ -141,18 +133,9 @@ function useAuthorizationFlow(
         setIsAuthorizing(true);
 
         if (!openBrowser) {
-          try {
-            await navigator.clipboard.writeText(res.auth_url);
-            setUrlCopied(true);
-            if (urlCopyTimerRef.current !== null) {
-              clearTimeout(urlCopyTimerRef.current);
-            }
-            urlCopyTimerRef.current = setTimeout(() => {
-              urlCopyTimerRef.current = null;
-              setUrlCopied(false);
-            }, 2000);
+          if (await triggerUrlCopy('url', res.auth_url)) {
             notify.success(t('noticeAuthLinkCopiedBrowser') || '授权链接已复制到剪贴板，请在浏览器中打开');
-          } catch {
+          } else {
             notify.info(t('noticeAuthLinkCopied') || '授权链接已生成，请点击复制');
           }
         }
@@ -186,18 +169,9 @@ function useAuthorizationFlow(
 
   const handleCopyAuthUrl = async () => {
     if (authUrl && authUrl.trim() !== '') {
-      try {
-        await navigator.clipboard.writeText(authUrl);
-        setUrlCopied(true);
-        if (urlCopyTimerRef.current !== null) {
-          clearTimeout(urlCopyTimerRef.current);
-        }
-        urlCopyTimerRef.current = setTimeout(() => {
-          urlCopyTimerRef.current = null;
-          setUrlCopied(false);
-        }, 2000);
+      if (await triggerUrlCopy('url', authUrl)) {
         notify.success('授权链接已复制到剪贴板');
-      } catch {
+      } else {
         notify.error('复制失败，请手动选择复制');
       }
     } else {

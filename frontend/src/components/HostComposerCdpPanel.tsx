@@ -17,7 +17,7 @@ import {
   type CdpHostKey,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
-} from './hostCdpLogic';
+} from '../domain/host/cdpLogic';
 import {
   HostCdpAutoInjectControl,
   HostCdpEndpointList,

@@ -20,6 +20,7 @@ import * as relayLogic from '../src/domain/quota/accountPoolRelayLogic.ts';
 import * as modelDispatchLogic from '../src/domain/quota/modelDispatchLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
+import * as copyFeedback from '../src/hooks/useCopyFeedback.ts';
 import { loadAccountDialog, loadRelayDialog } from './account-dialog-harness.mjs';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 import { enUS } from '../src/i18n/en_US.ts';
@@ -63,7 +64,7 @@ const tierBadgeUi = compile(
   { React },
 );
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave, ...copyFeedback,
   useTranslation, ...animations, StudioAnimatedIcon, ...tierBadgeUi,
 };
 const { AccountCardComponent: Card } = compile([

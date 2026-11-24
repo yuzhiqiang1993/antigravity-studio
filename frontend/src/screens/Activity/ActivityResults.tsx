@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useEffect, useCallback, useMemo, useRef } from 'react';
 import { buildStreamRowFromActivityLog } from '../../components/activity/ActivityStreamRow';
 import { ActivityClusterList } from '../../components/activity/ActivityClusterList';
 import { ActivityEmptyState, ActivityLoadErrorBanner } from './ActivitySummaryStrip';
 import type { ActivityLog } from '../../types';
+import { useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../hooks/useSmoothListMotion';
 import { useActivitySessionMaps } from '../../hooks/useActivitySessionMaps';
@@ -99,28 +100,11 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
 }
 
 function useSessionCopy(en: boolean) {
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (copiedTimerRef.current !== null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    };
-  }, []);
+  const { copiedKey: copiedId, markCopied } = useCopyFeedback<string>(1500);
   const handleCopy = (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
-      if (!ok) return;
-      setCopiedId(sessionId);
-      if (copiedTimerRef.current !== null) {
-        clearTimeout(copiedTimerRef.current);
-      }
-      copiedTimerRef.current = setTimeout(() => {
-        copiedTimerRef.current = null;
-        setCopiedId((cur) => (cur === sessionId ? null : cur));
-      }, 1500);
+      if (ok) markCopied(sessionId);
     });
   };
   return { copiedId, handleCopy };

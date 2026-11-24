@@ -4,7 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
-import { HOST_ICON_SRC } from '../../../domain/topology/types';
+import { HOST_ICON_SRC, normalizeHostKey } from '../../../domain/topology/types';
 
 export interface HostDiscoveryDialogProps {
   hosts: HostDetailedStatus[];
@@ -57,7 +57,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
   const { s } = useTranslation();
 
   const isHostInstalled = (key: HostKey) => {
-    return hosts.some((h) => (h.type === key || (key === 'extension' && h.type === 'vscode') || (key === 'app' && h.type === 'standalone_app')) && h.is_installed);
+    return hosts.some((h) => normalizeHostKey(h.type) === key && h.is_installed);
   };
 
   return (

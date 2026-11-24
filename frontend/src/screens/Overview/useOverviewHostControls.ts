@@ -6,7 +6,7 @@ import { useModelStore } from '../../stores/useModelStore';
 import { notify } from '../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../types';
 import type { HostLaunchPreflightResult } from '../../types/ipc';
-import { HOST_DISPLAY_NAME, type HostKey } from '../../domain/topology/types';
+import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../../domain/topology/types';
 import type { TranslationContext } from '../../i18n/types';
 
 export interface HostLaunchPreflightPrompt {
@@ -23,10 +23,8 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
   const hostMap = useMemo(() => {
     const map: Record<string, HostDetailedStatus | undefined> = {};
     hosts.forEach((h) => {
-      if (h.type === "app" || h.type === "standalone_app") map["app"] = h;
-      else if (h.type === "extension" || h.type === "vscode") map["extension"] = h;
-      else if (h.type === "cli") map["cli"] = h;
-      else if (h.type === "ide") map["ide"] = h;
+      const key = normalizeHostKey(h.type);
+      if (key) map[key] = h;
     });
     return map;
   }, [hosts]);

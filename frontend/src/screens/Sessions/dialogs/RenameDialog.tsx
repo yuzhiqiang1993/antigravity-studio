@@ -13,7 +13,7 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
-import { buildOptimizeModelChoices } from '../../../components/hostCdpLogic';
+import { buildOptimizeModelChoices } from '../../../domain/host/cdpLogic';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import type { TitleModelOption } from '../../../types/ipc';

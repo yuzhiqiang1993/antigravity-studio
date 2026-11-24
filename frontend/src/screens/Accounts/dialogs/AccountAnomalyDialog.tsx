@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
 import {
   Lightbulb,
   Copy,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { AccountAnomaly } from '../../../domain/quota/types';
 
 /**
@@ -42,16 +43,9 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   onOpenExternalUrl,
 }) => {
   const { t } = useTranslation();
-  const [errorCopied, setErrorCopied] = useState(false);
-  const [urlCopied, setUrlCopied] = useState(false);
-  const timersRef = useRef<Map<any, number>>(new Map());
-
-  useEffect(() => {
-    return () => {
-      timersRef.current.forEach((timer) => window.clearTimeout(timer));
-      timersRef.current.clear();
-    };
-  }, []);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'url' | 'error'>(2000);
+  const urlCopied = copiedKey === 'url';
+  const errorCopied = copiedKey === 'error';
 
   const headerIcon =
     anomaly.kind === 'suspended' ? (
@@ -65,25 +59,6 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
     ) : (
       <CircleAlert size={18} />
     );
-
-  const copyWithFeedback = async (
-    text: string,
-    setter: React.Dispatch<React.SetStateAction<boolean>>
-  ) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setter(true);
-      const existing = timersRef.current.get(setter);
-      if (existing) window.clearTimeout(existing);
-      const timer = window.setTimeout(() => {
-        timersRef.current.delete(setter);
-        setter(false);
-      }, 2000);
-      timersRef.current.set(setter, timer);
-    } catch {
-      // 剪贴板不可用时静默失败，用户仍可手动选中文本
-    }
-  };
 
   return (
     <StudioDialogScaffold
@@ -99,14 +74,13 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
         {renderVerificationLink(
           t,
           anomaly,
-          copyWithFeedback,
-          setUrlCopied,
+          () => void triggerCopy('url', anomaly.verificationUrl!),
           urlCopied,
           onOpenExternalUrl
         )}
 
         {/* 2. 接口原始报错框 */}
-        {renderRawAnomaly(t, copyWithFeedback, anomaly, setErrorCopied, errorCopied)}
+        {renderRawAnomaly(t, () => void triggerCopy('error', anomaly.rawError), anomaly, errorCopied)}
       </div>
     </StudioDialogScaffold>
   );
@@ -228,8 +202,7 @@ function renderAnomalyActions(
 function renderVerificationLink(
   t: (key: I18nKey, params?: TranslationParams) => string,
   anomaly: AccountAnomaly,
-  copyWithFeedback: (text: string, setter: React.Dispatch<React.SetStateAction<boolean>>) => Promise<void>,
-  setUrlCopied: React.Dispatch<React.SetStateAction<boolean>>,
+  onCopyUrl: () => void,
   urlCopied: boolean,
   onOpenExternalUrl?: ((url: string) => void) | null
 ) {
@@ -312,7 +285,7 @@ function renderVerificationLink(
         )}
         <button
           type="button"
-          onClick={() => copyWithFeedback(anomaly.verificationUrl!, setUrlCopied)}
+          onClick={onCopyUrl}
           className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
           style={{
             backgroundColor: urlCopied
@@ -331,7 +304,7 @@ function renderVerificationLink(
   </div>;
 }
 
-function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => string, copyWithFeedback: (text: string, setter: React.Dispatch<React.SetStateAction<boolean>>) => Promise<void>, anomaly: AccountAnomaly, setErrorCopied: React.Dispatch<React.SetStateAction<boolean>>, errorCopied: boolean) {
+function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => string, onCopyError: () => void, anomaly: AccountAnomaly, errorCopied: boolean) {
   return <div
     className="flex w-full flex-col overflow-hidden rounded-[10px] border"
     style={{
@@ -357,7 +330,7 @@ function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => strin
 
       <button
         type="button"
-        onClick={() => copyWithFeedback(anomaly.rawError, setErrorCopied)}
+        onClick={onCopyError}
         className="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors"
         style={{
           backgroundColor: errorCopied

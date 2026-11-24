@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Server, Settings,
   Trash2,
@@ -12,6 +12,7 @@ import { ProviderBatchTestControl, type CustomProviderViewProps } from './Provid
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/StatusBadge';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
 import { protocolShortLabel } from '../../../domain/model/providerUtils';
@@ -31,36 +32,22 @@ function useProviderUrlCopy(props: CustomProviderViewProps) {
   const { provider, onCopyNotice } = props;
 
   const { s } = useTranslation();
-  const [urlCopied, setUrlCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
+  const { copiedKey, markCopied, clear } = useCopyFeedback<'url'>(1600);
 
   useEffect(() => {
-    setUrlCopied(false);
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, [provider.id]);
+    clear();
+  }, [provider.id, clear]);
   const baseUrl = provider.base_url?.trim() ?? '';
   const handleCopyUrl = () => {
     if (!baseUrl) return;
-    const markCopied = () => {
-      setUrlCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setUrlCopied(false);
-      }, 1600);
+    const notifyCopied = () => {
+      markCopied('url');
       onCopyNotice(s.modelsCopiedProviderUrl);
     };
-    navigator.clipboard.writeText(baseUrl).then(markCopied, markCopied);
+    navigator.clipboard.writeText(baseUrl).then(notifyCopied, notifyCopied);
   };
 
-  return { s, urlCopied, baseUrl, handleCopyUrl };
+  return { s, urlCopied: copiedKey === 'url', baseUrl, handleCopyUrl };
 }
 
 function useProviderModelCards(props: CustomProviderViewProps) {

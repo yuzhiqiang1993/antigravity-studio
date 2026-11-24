@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
 import { AlertCircle, Copy, Check, RefreshCw } from 'lucide-react';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 
@@ -21,28 +22,11 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   onRetryTest,
 }) => {
   const { s } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, []);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(2000);
+  const copied = copiedKey === 'err';
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(errorMessage);
-    setCopied(true);
-    if (copyTimerRef.current !== null) {
-      clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = setTimeout(() => {
-      copyTimerRef.current = null;
-      setCopied(false);
-    }, 2000);
+    void triggerCopy('err', errorMessage);
   };
 
   return (

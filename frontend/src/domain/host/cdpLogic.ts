@@ -1,4 +1,5 @@
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
+import { normalizeHostKey } from '../topology/topologyTypes';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
@@ -26,12 +27,8 @@ export const DEFAULT_COMPOSER_HUD_CONFIG: ComposerHUDConfig = {
 
 /** 将宿主类型（含 vscode/antigravity 等别名）归一化为三端标准 CDP 宿主键。 */
 export function normalizeCdpHostKey(raw: string | undefined | null): CdpHostKey | null {
-  const val = String(raw ?? '').trim().toLowerCase();
-  if (!val) return null;
-  if (val === 'app' || val === 'antigravity' || val === 'standalone_app') return 'app';
-  if (val === 'ide') return 'ide';
-  if (val === 'extension' || val === 'vscode' || val === 'vs-code') return 'extension';
-  return null;
+  const key = normalizeHostKey(raw);
+  return key === 'app' || key === 'ide' || key === 'extension' ? key : null;
 }
 
 /** 归一化提示词优化风格（当前统一收敛为 concise 简洁明了）。 */

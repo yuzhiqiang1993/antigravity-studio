@@ -336,6 +336,20 @@ test('attribution-only events are not suppressed by the in-flight progress compa
   }
 });
 
+test('in-flight session host resolution skips empty or whitespace source_host', () => {
+  const inFlight = useInFlightSessionStore.getState();
+  inFlight.setActiveSessions([
+    { id: 's1', session_id: 's1', source_host: '', source_type: 'cli', client: 'Antigravity CLI' },
+    { id: 's2', session_id: 's2', source_host: '   ', client: 'VS Code' },
+    { id: 's3', session_id: 's3', source_host: '', sourceHost: 'ide' },
+    { id: 's4', session_id: 's4', source_host: 'my_cursor_ide', source_type: 'cli' },
+  ]);
+  assert.deepEqual(
+    useInFlightSessionStore.getState().activeSessions.map((item) => item.sourceHost),
+    ['cli', 'extension', 'ide', null],
+  );
+});
+
 test('host email RPC and events preserve all host keys, including future keys and legacy app_cli', async () => {
   const emails = {
     ide: 'ide@example.invalid', app: 'app@example.invalid', cli: 'cli@example.invalid',

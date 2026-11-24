@@ -7,6 +7,8 @@ export type {
 
 export type NavTab = 'overview' | 'accounts' | 'models' | 'sessions' | 'usage' | 'activity' | 'settings';
 
+export type HostKey = 'app' | 'extension' | 'cli' | 'ide';
+
 export interface SessionContextBreakdownSnapshot extends Partial<ContextBreakdown> {
   context_tokens?: number;
   working_limit?: number;
@@ -17,7 +19,7 @@ export interface SessionContextBreakdownSnapshot extends Partial<ContextBreakdow
 
 export interface ActiveSessionTrack {
   id: string;
-  sourceHost: 'ide' | 'cursor' | 'vscode' | 'cli' | 'app';
+  sourceHost: HostKey | null;
   modelId: string;
   accountEmail: string;
   startTime: number;

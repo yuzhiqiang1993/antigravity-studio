@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ActiveSessionTrack, SessionContextBreakdownSnapshot, TopologyEvent } from '../types';
+import { firstNonEmpty, normalizeHostKey } from '../domain/topology/types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export function mapSessionToTrack(s: any): ActiveSessionTrack {
@@ -9,15 +10,8 @@ export function mapSessionToTrack(s: any): ActiveSessionTrack {
   else if (fp === 'STREAMING_BACK' || fp === 'STREAMING') phase = 'streaming';
   else if (fp === 'COMPLETED' || fp === 'FINISHED') phase = 'completed';
 
-  let host: 'ide' | 'cursor' | 'vscode' | 'cli' | 'app' = 'app';
-  // `source_type` 是后端权威字段（source_host 在部分载荷里不存在）
-  const sh = String(s.source_host || s.source_type || s.client || '').toLowerCase();
-  // 展示名 "Antigravity App" 与历史值 "Antigravity 2.0" 都要归到 app
-  if (sh.includes('antigravity app') || sh.includes('antigravity 2.0') || sh === 'app' || sh === 'standalone_app') host = 'app';
-  else if (sh.includes('ide')) host = 'ide';
-  else if (sh.includes('cursor')) host = 'cursor';
-  else if (sh.includes('vscode') || sh.includes('vs code') || sh.includes('extension') || sh.includes('cockpit')) host = 'vscode';
-  else if (sh.includes('cli') || sh.includes('agy')) host = 'cli';
+  // `source_type` 是后端权威字段（source_host 在部分载荷里不存在或为空串）
+  const host = normalizeHostKey(firstNonEmpty(s.source_host, s.source_type, s.client, s.sourceHost));
 
   return {
     ...s,

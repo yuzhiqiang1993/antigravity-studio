@@ -10,50 +10,71 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
   const seqRef = useRef(0);
   const mountedRef = useRef(true);
 
-  const clear = useCallback(() => {
-    seqRef.current += 1;
+  const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+  }, []);
+
+  const scheduleCopied = useCallback(
+    (key: K, token: number): boolean => {
+      if (!mountedRef.current || token !== seqRef.current) return false;
+      setCopiedKey(key);
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        if (mountedRef.current && token === seqRef.current) {
+          setCopiedKey(null);
+        }
+      }, durationMs);
+      return true;
+    },
+    [clearTimer, durationMs],
+  );
+
+  const clear = useCallback(() => {
+    seqRef.current += 1;
+    clearTimer();
     if (mountedRef.current) {
       setCopiedKey(null);
     }
-  }, []);
+  }, [clearTimer]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       seqRef.current += 1;
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      clearTimer();
     };
-  }, []);
+  }, [clearTimer]);
+
+  const markCopied = useCallback(
+    (key: K) => {
+      const token = ++seqRef.current;
+      scheduleCopied(key, token);
+    },
+    [scheduleCopied],
+  );
 
   const triggerCopy = useCallback(
     async (key: K, text: string): Promise<boolean> => {
       const token = ++seqRef.current;
+      clearTimer();
       try {
         await navigator.clipboard.writeText(text);
-        if (!mountedRef.current || token !== seqRef.current) return false;
-        setCopiedKey(key);
-        if (timerRef.current !== null) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => {
-          timerRef.current = null;
-          if (mountedRef.current && token === seqRef.current) {
-            setCopiedKey(null);
-          }
-        }, durationMs);
-        return true;
+        return scheduleCopied(key, token);
       } catch {
+        if (mountedRef.current && token === seqRef.current) {
+          clearTimer();
+          setCopiedKey(null);
+        }
         return false;
       }
     },
-    [durationMs],
+    [clearTimer, scheduleCopied],
   );
 
-  return { copiedKey, triggerCopy, clear };
+  return { copiedKey, triggerCopy, markCopied, clear };
 }

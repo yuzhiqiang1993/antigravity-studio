@@ -764,10 +764,50 @@ async function main() {
   // 展示名必须能归一化成宿主键（后端 source_host 现下发 "Antigravity App"，历史数据仍可能是 "Antigravity 2.0"）
   check('hostkey display app', topo.normalizeHostKey('Antigravity App'), 'app');
   check('hostkey legacy app display', topo.normalizeHostKey('Antigravity 2.0'), 'app');
+  check('hostkey standalone_app alias', topo.normalizeHostKey('standalone_app'), 'app');
   check('hostkey display cli', topo.normalizeHostKey('Antigravity CLI'), 'cli');
   check('hostkey display ide', topo.normalizeHostKey('Antigravity IDE'), 'ide');
+  check('hostkey codeium ua feature', topo.normalizeHostKey('Codeium Language Server'), 'ide');
   check('hostkey display vscode', topo.normalizeHostKey('Antigravity for VS Code'), 'extension');
+  check('hostkey antigravity extension', topo.normalizeHostKey('Antigravity Extension'), 'extension');
+  check('hostkey vscode alias', topo.normalizeHostKey('vscode'), 'extension');
+  check('hostkey rejects cursor', topo.normalizeHostKey('cursor'), null);
+  check('hostkey rejects windsurf', topo.normalizeHostKey('windsurf'), null);
+  check('hostkey rejects jetbrains', topo.normalizeHostKey('jetbrains'), null);
+  check('hostkey rejects zed', topo.normalizeHostKey('zed'), null);
+  check('hostkey rejects xcode', topo.normalizeHostKey('xcode'), null);
+  for (const thirdParty of [
+    'my_cursor_ide',
+    'cursor-ide',
+    'Cursor IDE',
+    'windsurf ide',
+    'jetbrains_ide',
+    'zed_cli',
+    'chrome-extension',
+    'browser_extension',
+    'foo-extension',
+    'antigravity-cursor',
+    'trae-ide',
+    'vscodium',
+  ]) {
+    check(`hostkey rejects compound ${thirdParty}`, topo.normalizeHostKey(thirdParty), null);
+  }
+  check('hostkey does not confuse customized with zed', topo.normalizeHostKey('customized antigravity'), 'app');
   check('hostkey other', topo.normalizeHostKey('Other Client'), null);
+
+  const emptySourceHostSessions = topo.normalizeTopologySessions(
+    [
+      { session_id: 's-empty-1', source_host: '', source_type: 'cli', client: 'Antigravity CLI' },
+      { session_id: 's-blank-2', source_host: '   ', client: 'VS Code' },
+      { session_id: 's-fallback-3', source_host: '', sourceHost: 'ide' },
+    ],
+    () => 0,
+  );
+  check(
+    'normalizeTopologySessions falls back past empty source_host',
+    emptySourceHostSessions.map((item) => item.sourceHost),
+    ['cli', 'extension', 'ide'],
+  );
 
   // ---------- 配置保存：失败不发布/不提示成功/不关闭，成功链只在确认后执行 ----------
   const { runConfigSave, configSaveErrorMessage } = await loadModule('src/utils/configSave.ts');
