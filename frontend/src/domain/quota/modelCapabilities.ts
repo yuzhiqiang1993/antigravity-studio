@@ -291,7 +291,7 @@ export function scoreClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): { tier: str
   if (!lowerID || /-weekly$|-5h$/i.test(lowerID) || /^model_placeholder_m\d+$/i.test(lowerID)) {
     return null;
   }
-  const match = /^(?:models\/)?claude-(opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$/i.exec(lowerID);
+  const match = /^(?:models\/)?claude-(opus|sonnet|haiku)-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$/i.exec(lowerID);
   if (!match) return null;
   const tier = match[1].toLowerCase();
   const major = Number(match[2]) || 0;
@@ -305,21 +305,26 @@ function isNoticeTagTitle(raw?: string | null): boolean {
   return /^(?:notice|leaving\s+soon|deprecated|retiring\s+soon)$/i.test(String(raw || '').trim());
 }
 
+const ADVANCED_GEMINI_COHORT_ID_RE =
+  /^(?:models\/)?(?:gemini-(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$/i;
+
+const MIN_ADVANCED_OPUS_SCORE = 1550; // Claude Opus 5.5+（排除旧世代 Claude Opus 4.x）
+
 function isAdvancedGeminiCohortModel(model: ModelQuotaInfo): boolean {
   if (isArgonModel(model)) return true;
   const lowerID = String(model.id || '').trim().toLowerCase();
   if (!lowerID || model.isInternal || isInternalOrSyntheticModel(lowerID) || /^not[-_\s]/i.test(lowerID)) {
     return false;
   }
-  const code = extractGeminiFeatureCode(lowerID);
-  if (code === 'neon' || code === 'carbon' || code === 'hydrogen' || code === 'argon') {
+  if (ADVANCED_GEMINI_COHORT_ID_RE.test(lowerID)) {
     return true;
   }
-  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\b(?:neon|carbon|hydrogen|argon)\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$/i.test(lowerID)) {
-    return true;
-  }
+  const normalizedID = lowerID.replace(/^models\//, '');
   const display = String(model.displayName || '').trim().toLowerCase();
-  return display !== '' && !/^not[-_\s]/i.test(display) && /\b(?:neon|carbon|hydrogen|argon)\b/i.test(display);
+  if (!display || display === normalizedID || /^not[-_\s]/i.test(display) || /\bsonar\b/i.test(display)) {
+    return false;
+  }
+  return /\b(?:neon|carbon|hydrogen|argon)\b/i.test(display);
 }
 
 function resolveModelsCapability(models: ModelQuotaInfo[]): Capability {
@@ -343,14 +348,11 @@ function capability(snapshot: AccountQuotaSnapshot | null | undefined, matches: 
 
 function highTierClaudeCapability(snapshot: AccountQuotaSnapshot | null | undefined): Capability {
   if (!snapshot || snapshot.isError || snapshot.isForbidden) return 'unknown';
-  const scored = (snapshot.models || [])
-    .map((model) => ({ model, parsed: scoreClaudeModel(model) }))
-    .filter((item): item is { model: ModelQuotaInfo; parsed: NonNullable<ReturnType<typeof scoreClaudeModel>> } =>
-      item.parsed !== null && item.parsed.tier === 'opus' && item.parsed.score >= 1000
-    );
-  if (scored.length === 0) return 'unknown';
-  const maxScore = Math.max(...scored.map((item) => item.parsed.score));
-  return resolveModelsCapability(scored.filter((item) => item.parsed.score === maxScore).map((item) => item.model));
+  const highTierModels = (snapshot.models || []).filter((model) => {
+    const parsed = scoreClaudeModel(model);
+    return parsed !== null && parsed.tier === 'opus' && parsed.score >= MIN_ADVANCED_OPUS_SCORE;
+  });
+  return resolveModelsCapability(highTierModels);
 }
 
 export function accountCapabilities(snapshot?: AccountQuotaSnapshot | null) {

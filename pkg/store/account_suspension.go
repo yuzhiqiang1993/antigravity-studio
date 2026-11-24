@@ -59,7 +59,7 @@ func (s *AccountStore) syncSuspendedQuotaSnapshot(accountID, email, fatalErr str
 		snapshot.PaidTierID = existing.PaidTierID
 		snapshot.PaidTierName = existing.PaidTierName
 		snapshot.ProChannelTier = existing.ProChannelTier
-		snapshot.HasAdvancedModelsCohort = existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()
+		snapshot.HasAdvancedModelsCohort = existing.EffectiveAdvancedModelsCohort()
 		snapshot.AICredits = existing.AICredits
 		if snapshot.Email == "" {
 			snapshot.Email = existing.Email

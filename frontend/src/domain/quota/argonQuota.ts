@@ -19,8 +19,8 @@ export function normalizeArgonModelKey(raw?: string | null): string {
 
 export function capabilityModelBaseKey(raw?: string | null): string {
   let lower = normalizeArgonModelKey(raw);
-  while (/-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)$/i.test(lower)) {
-    lower = lower.replace(/-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)$/i, '');
+  while (/(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$/i.test(lower)) {
+    lower = lower.replace(/(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$/i, '');
   }
   return lower;
 }
@@ -64,13 +64,17 @@ export function isArgonModel(model: ArgonCandidate): boolean {
   if (group === 'gemini-argon' || family === 'gemini-argon') {
     return true;
   }
-  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$/i.test(lowerID)) {
+  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$/i.test(lowerID)) {
     return true;
   }
+  const normalizedID = lowerID.replace(/^models\//, '');
   const display = String(
     model.displayName || model.display_name || model.modelName || model.model_name || '',
   ).trim().toLowerCase();
-  return display !== '' && !/^not[-_\s]/i.test(display) && /\bargon\b/i.test(display);
+  if (!display || display === normalizedID || /^not[-_\s]/i.test(display) || /\bsonar\b/i.test(display)) {
+    return false;
+  }
+  return /\bargon\b/i.test(display);
 }
 
 /** 根据快照、模型名与显式调度组判断某次请求/会话是否属于 Argon。 */

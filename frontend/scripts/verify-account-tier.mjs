@@ -128,7 +128,18 @@ test('sortAccountsByTier orders Ultra > Enterprise > high Pro > regular Pro > Ge
       ],
     },
     'pro-regular-a': { paidTierId: 'g1-pro-tier', proChannelTier: 'COMMERCIAL_PAID' },
-    'pro-regular-b': { paidTierId: 'g1-pro-tier' },
+    'pro-regular-b': {
+      paidTierId: 'g1-pro-tier',
+      hasAdvancedModelsCohort: true, // 历史脏标记不得覆盖正常快照实时模型结论
+      models: [
+        { id: 'gemini-4-hydrogen-sonar', displayName: 'gemini-4-hydrogen-sonar', disabled: false },
+        { id: 'gemini-4-argon-disabled', displayName: 'Gemini 4 Argon', disabled: true },
+        { id: 'gemini-4-carbon-disabled', displayName: 'Gemini 4 Carbon', disabled: true },
+        { id: 'gemini-4-hydrogen-disabled', displayName: 'Gemini 4 Hydrogen', disabled: true },
+        { id: 'gemini-4-neon-disabled', displayName: 'Gemini 4 Neon', disabled: true },
+        { id: 'claude-opus-4-6-thinking', displayName: 'Claude Opus 4.6 (Thinking)', disabled: false },
+      ],
+    },
     'pro-gemini-only': { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY' },
     'free-a': { paidTierId: 'free-tier' },
     'free-b': { paidTierId: 'free-tier' },
@@ -137,6 +148,7 @@ test('sortAccountsByTier orders Ultra > Enterprise > high Pro > regular Pro > Ge
   assert.equal(resolveAccountTierSortRank(quotas.enterprise), 1);
   assert.equal(resolveAccountTierSortRank(quotas['pro-cohort']), 2);
   assert.equal(resolveAccountTierSortRank(quotas['pro-regular-a']), 3);
+  assert.equal(resolveAccountTierSortRank(quotas['pro-regular-b']), 3);
   assert.equal(resolveAccountTierSortRank(quotas['pro-gemini-only']), 4);
   assert.equal(resolveAccountTierSortRank(quotas['free-a']), 5);
 
