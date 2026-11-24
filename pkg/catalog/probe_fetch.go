@@ -39,21 +39,18 @@ func (p *Probe) userAgent() string {
 	return ua
 }
 
-// cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
-func cloudCodeHosts() []string {
-	defaultHosts := network.DefaultCloudCodeHosts()
-	envURL := strings.TrimSpace(envVar(network.EnvCloudCodeURL))
-	envURL = strings.TrimRight(envURL, "/")
-	if envURL == "" {
-		return defaultHosts
+// cloudCodeBaseURL 返回待请求的单一官方基地址（环境变量优先，回退默认 daily 地址）。
+func cloudCodeBaseURL() string {
+	if envURL := strings.TrimRight(strings.TrimSpace(envVar(network.EnvCloudCodeURL)), "/"); envURL != "" {
+		return envURL
 	}
-	hosts := []string{envURL}
-	for _, h := range defaultHosts {
-		if !strings.EqualFold(h, envURL) {
-			hosts = append(hosts, h)
-		}
+	return network.DefaultCloudCodeBaseURL
+}
+
+func evictDoerIdleConnections(doer HTTPDoer) {
+	if closer, ok := doer.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
 	}
-	return hosts
 }
 
 // FetchOptions 拉取官方模型所需的运行时参数。
@@ -152,18 +149,22 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 // executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
 func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string, onProjectIDResolved func(string) error, excludedModelIDs []string) (*FetchResult, error) {
 	projectID := strings.TrimSpace(initialProjectID)
-	hosts := cloudCodeHosts()
+	host := cloudCodeBaseURL()
 	var lastErr error
 
 	// 1. 缺失真实 projectID 时通过 loadCodeAssist 解析账号的 cloudaicompanionProject
 	if projectID == "" {
-		for _, host := range hosts {
-			url := host + "/v1internal:loadCodeAssist"
+		url := host + "/v1internal:loadCodeAssist"
+		for attempt := 0; attempt < 2; attempt++ {
 			body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 			if err != nil {
 				if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
 					return nil, err
 				}
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
+				evictDoerIdleConnections(p.httpClient)
 				lastErr = err
 				continue
 			}
@@ -204,14 +205,18 @@ func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string
 	}
 
 	// 2. 请求 fetchAvailableModels 获取官方模型列表（与宿主一致仅传 project，避免 CCPA 返回 400 INVALID_ARGUMENT）
-	for _, host := range hosts {
-		url := host + "/v1internal:fetchAvailableModels"
-		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
+	url := host + "/v1internal:fetchAvailableModels"
+	reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
+	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
 			if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
 				return nil, err
 			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			evictDoerIdleConnections(p.httpClient)
 			lastErr = err
 			continue
 		}
@@ -219,8 +224,8 @@ func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string
 			return nil, errUnauthorized
 		}
 		if status < 200 || status >= 300 {
-			log.Printf("[CatalogProbe] fetchAvailableModels 失败 (%s HTTP %d): %s",
-				host, status, network.SummarizeCloudCodeErrorBody(body, 200))
+			log.Printf("[CatalogProbe] fetchAvailableModels 失败 (%s HTTP %d, attempt=%d): %s",
+				host, status, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
 			lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
 			if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 				break

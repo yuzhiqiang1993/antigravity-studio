@@ -49,77 +49,79 @@ func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 	return snapshot
 }
 
+func evictIdleConnections(client *http.Client) {
+	if client != nil {
+		client.CloseIdleConnections()
+	}
+}
+
 func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	loadCodeAssistOK := false
+	host := cloudCodeBaseURL()
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
-hostLoop:
-	for _, host := range cloudCodeHosts() {
-		for attempt := 0; attempt < 2; attempt++ {
-			body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:loadCodeAssist", q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return nil, ctxErr
-				}
-				q.lastErr = err
+	for attempt := 0; attempt < 2; attempt++ {
+		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:loadCodeAssist", q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			evictIdleConnections(q.client)
+			q.lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+		}
+		if status == http.StatusForbidden {
+			if isGoogleValidationChallenge(body) {
+				return q.forbidden(body), nil
+			}
+			q.lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
+			break
+		}
+		if status < 200 || status >= 300 {
+			q.lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
+			if status >= http.StatusInternalServerError {
 				continue
 			}
-			if status == http.StatusUnauthorized {
-				return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
-			}
-			if status == http.StatusForbidden {
-				if isGoogleValidationChallenge(body) {
-					return q.forbidden(body), nil
-				}
-				q.lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
-				break hostLoop
-			}
-			if status < 200 || status >= 300 {
-				q.lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
-				if status >= http.StatusInternalServerError {
-					continue
-				}
-				break hostLoop
-			}
+			break
+		}
 
-			parsed, validJSON := tryParseLoadCodeAssist(body)
-			if !validJSON {
-				q.lastErr = fmt.Errorf("loadCodeAssist 响应不是有效 JSON")
-				continue
-			}
-			q.lead = parsed
-			loadCodeAssistOK = true
-			if parsed.ProjectID != "" {
-				if write := q.fetcher.onProjectIDResolved; write != nil {
-					if err := ctx.Err(); err != nil {
-						return nil, err
-					}
-					if err := write(q.account, parsed.ProjectID); err != nil {
-						return nil, fmt.Errorf("%w: %w", errProjectWrite, err)
-					}
+		parsed, validJSON := tryParseLoadCodeAssist(body)
+		if !validJSON {
+			q.lastErr = fmt.Errorf("loadCodeAssist 响应不是有效 JSON")
+			continue
+		}
+		q.lead = parsed
+		loadCodeAssistOK = true
+		if parsed.ProjectID != "" {
+			if write := q.fetcher.onProjectIDResolved; write != nil {
+				if err := ctx.Err(); err != nil {
+					return nil, err
 				}
-				q.projectID = parsed.ProjectID
-				q.account.CloudCodeProjectID = parsed.ProjectID
+				if err := write(q.account, parsed.ProjectID); err != nil {
+					return nil, fmt.Errorf("%w: %w", errProjectWrite, err)
+				}
 			}
-			if parsed.TierName != "" {
-				name := parsed.TierName
-				q.tierName = &name
-			} else {
-				q.tierName = nil
-			}
-			// 消费级账号（含 Google AI Pro）的 currentTier.id 恒为 free-tier，
-			// 真实套餐由 paidTier 决定（Pro 为 g1-pro-tier，Free 为 free-tier）。
-			// 已知 Free 账号不再双发 loadCodeAssist；历史付费或首次未知层级偶发漏返 paidTier 时才复查一次。
-			if q.account.Profile.Tier != model.TierFree && attempt == 0 &&
-				strings.EqualFold(parsed.CurrentTierID, "free-tier") &&
-				parsed.PaidTierID == "" && parsed.PaidTierName == "" && len(parsed.IneligibleTiers) == 0 {
-				continue
-			}
-			break
+			q.projectID = parsed.ProjectID
+			q.account.CloudCodeProjectID = parsed.ProjectID
 		}
-		if loadCodeAssistOK {
-			break
+		if parsed.TierName != "" {
+			name := parsed.TierName
+			q.tierName = &name
+		} else {
+			q.tierName = nil
 		}
+		// 消费级账号（含 Google AI Pro）的 currentTier.id 恒为 free-tier，
+		// 真实套餐由 paidTier 决定（Pro 为 g1-pro-tier，Free 为 free-tier）。
+		// 已知 Free 账号不再双发 loadCodeAssist；历史付费或首次未知层级偶发漏返 paidTier 时才复查一次。
+		if q.account.Profile.Tier != model.TierFree && attempt == 0 &&
+			strings.EqualFold(parsed.CurrentTierID, "free-tier") &&
+			parsed.PaidTierID == "" && parsed.PaidTierName == "" && len(parsed.IneligibleTiers) == 0 {
+			continue
+		}
+		break
 	}
 	if !loadCodeAssistOK {
 		if q.lastErr == nil {
@@ -148,13 +150,15 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 		return nil, fmt.Errorf("拉取账号配额失败: %w", network.ErrMissingCloudCodeProjectID)
 	}
 	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
-	for _, host := range cloudCodeHosts() {
-		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(q.projectID))
+	host := cloudCodeBaseURL()
+	reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(q.projectID))
+	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:retrieveUserQuotaSummary", q.token, reqBody)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
+			evictIdleConnections(q.client)
 			q.lastErr = err
 			continue
 		}
@@ -193,17 +197,19 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
 	var stage3Err error
 	stage3OK := false
+	host := cloudCodeBaseURL()
 	reqBody := network.BuildFetchAvailableModelsRequestBody(q.projectID)
-	for _, host := range cloudCodeHosts() {
+	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:fetchAvailableModels", q.token, reqBody)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
+			evictIdleConnections(q.client)
 			stage3Err = err
 			q.lastErr = err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels 请求异常 (%s): %v",
-				q.account.Profile.Email, q.account.ID, host, err)
+			log.Printf("[Quota] %s (%s) fetchAvailableModels 请求异常 (%s, attempt=%d): %v",
+				q.account.Profile.Email, q.account.ID, host, attempt+1, err)
 			continue
 		}
 		if status == http.StatusUnauthorized {
@@ -223,8 +229,8 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 		if status < 200 || status >= 300 {
 			stage3Err = fmt.Errorf("fetchAvailableModels HTTP %d", status)
 			q.lastErr = stage3Err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s): %s",
-				q.account.Profile.Email, q.account.ID, status, host, network.SummarizeCloudCodeErrorBody(body, 200))
+			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s, attempt=%d): %s",
+				q.account.Profile.Email, q.account.ID, status, host, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
 			if status >= http.StatusInternalServerError {
 				continue
 			}
@@ -235,8 +241,8 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 		if parsedModels == nil {
 			stage3Err = fmt.Errorf("fetchAvailableModels 响应格式异常，缺少有效的 models 字段")
 			q.lastErr = stage3Err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels 响应缺少 models (%s): %s",
-				q.account.Profile.Email, q.account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
+			log.Printf("[Quota] %s (%s) fetchAvailableModels 响应缺少 models (%s, attempt=%d): %s",
+				q.account.Profile.Email, q.account.ID, host, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
 			continue
 		}
 		q.models = parsedModels
@@ -270,20 +276,28 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	if shouldProbeInference(ctx) {
 		if probeModel := selectProbeModel(q.models); probeModel != "" {
-			for _, host := range cloudCodeHosts() {
+			host := cloudCodeBaseURL()
+			for attempt := 0; attempt < 2; attempt++ {
 				probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
 				body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
 				probeCancel()
-				if err == nil && IsFatalAccountProbeError(body, status) {
+				if err != nil {
+					if ctx.Err() != nil {
+						break
+					}
+					evictIdleConnections(q.client)
+					continue
+				}
+				if IsFatalAccountProbeError(body, status) {
 					return q.forbidden(body), nil
 				}
 				if status == http.StatusOK {
-					if err == nil && network.CompletedCloudCodeProbe(body) {
+					if network.CompletedCloudCodeProbe(body) {
 						markInferenceProbeVerified(ctx)
 					}
 					break
 				}
-				if err == nil && status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+				if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 					break
 				}
 			}

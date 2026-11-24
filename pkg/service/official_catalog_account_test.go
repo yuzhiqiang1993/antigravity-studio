@@ -187,7 +187,7 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = gateway.Stop() })
-	const raw = `{"models":{"a-model":{"displayName":"Account A","model":"MODEL_PLACEHOLDER_M401","endpoint":"https://cloudcode-pa.googleapis.com"},"disabled":{"displayName":"Disabled"}}}`
+	const raw = `{"models":{"a-model":{"displayName":"Account A","model":"MODEL_PLACEHOLDER_M401","endpoint":"https://daily-cloudcode-pa.googleapis.com"},"disabled":{"displayName":"Disabled"}}}`
 	account, err := s.resolveOfficialCatalogAccount("app")
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 			if !reflect.DeepEqual(actual, expected) {
 				t.Fatalf("gateway differs from Studio: %s", got)
 			}
-			if !strings.Contains(string(got), "byok-custom") || strings.Contains(string(got), `"disabled"`) || !strings.Contains(string(got), "12345") || strings.Contains(string(got), "https://cloudcode-pa.googleapis.com") {
+			if !strings.Contains(string(got), "byok-custom") || strings.Contains(string(got), `"disabled"`) || !strings.Contains(string(got), "12345") || strings.Contains(string(got), "https://daily-cloudcode-pa.googleapis.com") {
 				t.Fatalf("missing transformations: %s", got)
 			}
 			_, enveloped := actual.(map[string]any)["response"]
