@@ -13,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -91,10 +92,19 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		log.Printf("[ProxyCatalog] path=%s client=%q allowOverwrite=%t ua=%q respModels=%d account=%s",
 			cleanPath, clientSource, canRefreshAuthoritative, r.UserAgent(),
 			len(identityModels), catalogAccountID)
+		var catalogIncomplete bool
 		if scopedCatalog {
-			s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID, catalogSource)
+			catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID, catalogSource)
 		} else {
-			s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
+			catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
+		}
+		if !catalogIncomplete && s.usesGlobalOutboundRoute(catalogAccount) && len(identityModels) > 0 {
+			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+				Healthy:     true,
+				Kind:        model.UpstreamHealthHealthy,
+				Source:      "proxy_catalog",
+				GlobalRoute: true,
+			})
 		}
 		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
 		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
@@ -106,6 +116,8 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		_, _ = w.Write(respBody)
 		return
 	}
+
+	s.reportCatalogFetchFailure(catalogAccount, respStatus, respBody)
 
 	if useHostIdentity {
 		if respStatus == 0 {
@@ -153,6 +165,15 @@ func (s *Server) writeOfficialCatalogFallback(
 	}
 	if catalog.HasCustomModels(cfg) {
 		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, IsCloudCodeEnvelope(cleanPath)); fbErr == nil && fallback != "" {
+			if s.usesGlobalOutboundRoute(catalogAccount) {
+				s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+					Healthy:     false,
+					Kind:        model.UpstreamHealthCatalogIncomplete,
+					Source:      "proxy_catalog",
+					Message:     "官方模型目录不可达，当前仅向宿主下发自定义 BYOK 模型（官方模型缺失）",
+					GlobalRoute: true,
+				})
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(fallback))
 			return
@@ -302,18 +323,45 @@ var (
 	officialDefaultPlaceholderRegex = regexp.MustCompile(`(?i)\bm\d+\b`)
 )
 
+func (s *Server) reportCatalogFetchFailure(catalogAccount *model.AccountInfo, respStatus int, respBody []byte) {
+	if !s.usesGlobalOutboundRoute(catalogAccount) {
+		return
+	}
+	if respStatus == 0 {
+		s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+			Healthy:     false,
+			Kind:        model.UpstreamHealthNetworkUnreachable,
+			Source:      "proxy_catalog",
+			Message:     "拉取官方模型目录连接失败，请检查代理节点",
+			GlobalRoute: true,
+		})
+		return
+	}
+	if nodeErr := network.DescribeUpstreamHTTPFailure("fetchAvailableModels", respStatus, string(respBody)); nodeErr != nil {
+		if typed, ok := network.AsUpstreamNodeError(nodeErr); ok {
+			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+				Healthy:     false,
+				Kind:        typed.Kind,
+				Source:      "proxy_catalog",
+				Message:     typed.Error(),
+				GlobalRoute: true,
+			})
+		}
+	}
+}
+
 // learnAndSeedOfficialCatalog 从上游 2xx 官方目录响应学习完整身份映射（含内部占位符）；
 // 注入来源时仅允许匹配当前选择的响应刷新；未配置来源的独立代理保留旧播种行为。
 func (s *Server) learnAndSeedOfficialCatalog(rawBody string, excludedModelIDs []string, allowOverwrite bool, accountID string, sources ...catalog.Source) {
 	if strings.TrimSpace(rawBody) == "" {
 		return
 	}
-	s.learnAndSeedOfficialCatalogWithParsed(rawBody, catalog.ParseCatalogIdentityModels(rawBody), excludedModelIDs, allowOverwrite, accountID, sources...)
+	_ = s.learnAndSeedOfficialCatalogWithParsed(rawBody, catalog.ParseCatalogIdentityModels(rawBody), excludedModelIDs, allowOverwrite, accountID, sources...)
 }
 
-func (s *Server) learnAndSeedOfficialCatalogWithParsed(rawBody string, identityModels []model.OfficialCatalogModel, excludedModelIDs []string, allowOverwrite bool, accountID string, sources ...catalog.Source) {
+func (s *Server) learnAndSeedOfficialCatalogWithParsed(rawBody string, identityModels []model.OfficialCatalogModel, excludedModelIDs []string, allowOverwrite bool, accountID string, sources ...catalog.Source) bool {
 	if strings.TrimSpace(rawBody) == "" {
-		return
+		return false
 	}
 	if len(identityModels) > 0 {
 		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
@@ -325,15 +373,27 @@ func (s *Server) learnAndSeedOfficialCatalogWithParsed(rawBody string, identityM
 	onUpdated := s.onOfficialCatalogUpdated
 	s.mu.RUnlock()
 	if probe == nil {
-		return
+		return false
 	}
 	updated := false
 	if len(sources) > 0 {
 		if !allowOverwrite {
-			return
+			return false
 		}
-		if changed, err := probe.ApplyRawCatalogForSource(rawBody, excludedModelIDs, sources[0]); err == nil {
+		changed, err := probe.ApplyRawCatalogForSource(rawBody, excludedModelIDs, sources[0])
+		if err == nil {
 			updated = changed
+		} else if typed, ok := network.AsUpstreamNodeError(err); ok {
+			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+				Healthy:       false,
+				Kind:          typed.Kind,
+				Source:        "proxy_catalog",
+				Message:       typed.Error(),
+				ExpectedCount: typed.ExpectedCount,
+				ObservedCount: typed.ObservedCount,
+				GlobalRoute:   true,
+			})
+			return true
 		}
 	} else if allowOverwrite {
 		if changed, err := probe.ApplyRawCatalogIfChanged(rawBody, excludedModelIDs); err == nil {
@@ -347,6 +407,7 @@ func (s *Server) learnAndSeedOfficialCatalogWithParsed(rawBody string, identityM
 	if updated && onUpdated != nil {
 		onUpdated(rawBody, accountID)
 	}
+	return false
 }
 
 // resolveOfficialDefaultModelID 按动态优先级解析缺失 model 时的官方默认模型：

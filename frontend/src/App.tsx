@@ -32,13 +32,23 @@ export default function App() {
     currentTab, setCurrentTab, setIsSidebarCollapsed, setOpenRelayConfigRequest, preloadDefaultUsageStats,
   });
 
+  const openNetworkSettings = () => {
+    setSettingsInitialSection('network');
+    setCurrentTab('settings');
+  };
+
   return (
     <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] select-none font-sans">
       <StudioAmbientBackground>
         {/* Left Navigation Sidebar */}
         <Sidebar
           currentTab={currentTab}
-          onSelectTab={setCurrentTab}
+          onSelectTab={(tab) => {
+            if (tab === 'settings') {
+              setSettingsInitialSection(undefined);
+            }
+            setCurrentTab(tab);
+          }}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         />
@@ -53,7 +63,11 @@ export default function App() {
                   重载可重新拉取 index.html 与最新 hash 分包（升级后旧缓存引用的典型场景）。 */}
               <ErrorBoundary fallbackTitle="页面加载异常" onReset={() => window.location.reload()}>
                 {currentTab === 'overview' && (
-                  <OverviewScreen onRefresh={loadData} onNavigateTab={setCurrentTab} />
+                  <OverviewScreen
+                    onRefresh={loadData}
+                    onNavigateTab={setCurrentTab}
+                    onOpenNetworkSettings={openNetworkSettings}
+                  />
                 )}
 
                 {currentTab === 'accounts' && (
@@ -71,6 +85,7 @@ export default function App() {
                 {currentTab === 'models' && (
                   <ModelsScreen
                     onNavigateToAccounts={() => setCurrentTab('accounts')}
+                    onOpenNetworkSettings={openNetworkSettings}
                   />
                 )}
 
@@ -85,10 +100,7 @@ export default function App() {
                 {currentTab === 'activity' && (
                   <ActivityScreen
                     onRefresh={loadData}
-                    onOpenNetworkSettings={() => {
-                      setSettingsInitialSection('network');
-                      setCurrentTab('settings');
-                    }}
+                    onOpenNetworkSettings={openNetworkSettings}
                   />
                 )}
 

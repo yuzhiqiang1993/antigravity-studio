@@ -41,6 +41,7 @@ var (
 	MyGoEventOpenRelayConfigDialog     = mygo.NewEvent[string]("open_relay_config_dialog")
 	MyGoEventOpenUpdateDialog          = mygo.NewEvent[bool]("open_update_dialog")
 	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")
+	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
 )
 
 // EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
@@ -237,4 +238,9 @@ func (eb *EventBus) EmitHostCDPStatusChanged(statuses []model.HostCDPStatus) {
 		statuses = []model.HostCDPStatus{}
 	}
 	_ = MyGoEventHostCDPStatusChanged.Broadcast(statuses)
+}
+
+// EmitUpstreamHealthChanged 广播上游代理节点与官方模型目录健康态变化事件。
+func (eb *EventBus) EmitUpstreamHealthChanged(status model.UpstreamHealthStatus) {
+	_ = MyGoEventUpstreamHealthChanged.Broadcast(status)
 }

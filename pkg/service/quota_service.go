@@ -34,6 +34,7 @@ type QuotaService struct {
 	refreshStateProvider      func(string) model.QuotaRefreshState
 	onRelayEligibilityChanged func()
 	onQuotaCommitted          func(string)
+	onUpstreamOutcome         func(*model.AccountInfo, error)
 }
 
 type quotaRefreshCall struct {
@@ -177,6 +178,9 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 						ctx = quota.WithInferenceProbe(ctx)
 					}
 					call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
+					if s.onUpstreamOutcome != nil && ctx.Err() == nil {
+						s.onUpstreamOutcome(latest, call.err)
+					}
 				}
 			}
 			<-slots
@@ -331,6 +335,11 @@ func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	}
 	if s.onQuotaCommitted != nil {
 		s.onQuotaCommitted(event.AccountID)
+	}
+	if s.onUpstreamOutcome != nil && !event.Quota.IsError && !event.Quota.IsForbidden && s.accountStore != nil {
+		if acc, err := s.accountStore.GetAccount(context.Background(), event.AccountID); err == nil && acc != nil {
+			s.onUpstreamOutcome(acc, nil)
+		}
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitQuotaUpdated(event)

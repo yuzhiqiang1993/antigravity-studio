@@ -63,7 +63,9 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			_ = s.syncOfficialModels(ctx)
+			if err := s.syncOfficialModels(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("[CatalogSync] 启动自动同步官方模型失败: %v", err)
+			}
 		}
 	})
 

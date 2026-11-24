@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Activity, RefreshCw, Code2, FileCode2, CircleUserRound, Layers, LogIn } from 'lucide-react';
+import { Activity, RefreshCw, Code2, FileCode2, CircleUserRound, Layers, LogIn, WifiOff } from 'lucide-react';
 import refresh from 'react-useanimations/lib/refresh';
 import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
@@ -9,6 +9,7 @@ import { StudioSelect, type StudioSelectOption } from '../../../components/Studi
 import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
+import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
 import type {
@@ -57,6 +58,7 @@ export interface OfficialModelsViewProps {
   onOpenReasoningDetail: (name: string, levels: string[]) => void;
   onOpenInfoDetail: (meta: ModelMetaInfo) => void;
   onNavigateToAccounts?: () => void;
+  onOpenNetworkSettings?: () => void;
   className?: string;
 }
 
@@ -275,12 +277,16 @@ function renderSourceSelectors(props: OfficialModelsViewProps, host: ReturnType<
 function OfficialCatalogStatus(props: OfficialModelsViewProps) {
   const {
     groupedModels, isFetching, testSummary, isTestSuccess, fetchError, isTesting, hasAccounts,
+    onOpenNetworkSettings,
   } = props;
 
   const { s } = useTranslation();
-  const hasError = fetchError !== null || (testSummary !== null && !isTestSuccess);
+  const upstreamHealth = useUpstreamHealthStore((st) => st.status);
+  const hasNodeIssue = isUpstreamHealthIssue(upstreamHealth);
+  const hasError = fetchError !== null || (testSummary !== null && !isTestSuccess) || hasNodeIssue;
   const statusText = (fetchError !== null ? fillTemplate(s.modelsOfficialSyncFailed, { error: fetchError }) : null)
     ?? testSummary
+    ?? (hasNodeIssue && upstreamHealth?.message ? fillTemplate(s.modelsOfficialSyncFailed, { error: upstreamHealth.message }) : null)
     ?? (isFetching
       ? s.modelsOfficialSyncing
       : !hasAccounts
@@ -308,6 +314,16 @@ function OfficialCatalogStatus(props: OfficialModelsViewProps) {
       >
         {statusText}
       </span>
+      {hasNodeIssue && onOpenNetworkSettings && (
+        <button
+          type="button"
+          onClick={onOpenNetworkSettings}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-semibold transition-colors studio-badge-warning hover:bg-[var(--studio-badge-warning-hover-bg)]"
+        >
+          <WifiOff size={12} />
+          <span>{s.modelsCheckNetwork}</span>
+        </button>
+      )}
     </div>
   );
 }

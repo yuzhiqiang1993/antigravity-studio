@@ -433,6 +433,19 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		inspection.FailureKind != "server_overloaded" {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
+	if inspection.FailureKind == "location_unsupported" && s.usesGlobalOutboundRoute(p.finalAccount) {
+		msg := strings.TrimSpace(inspection.Message)
+		if msg == "" {
+			msg = "当前代理节点所在地区不支持反重力服务"
+		}
+		s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+			Healthy:     false,
+			Kind:        model.UpstreamHealthLocationUnsupported,
+			Source:      "proxy_request",
+			Message:     msg,
+			GlobalRoute: true,
+		})
+	}
 	if p.isAiChat && p.finalAccount != nil && inspection.FailureKind != "location_unsupported" &&
 		(inspection.FailureKind == "model_unsupported" || resp.StatusCode == http.StatusForbidden) {
 		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)

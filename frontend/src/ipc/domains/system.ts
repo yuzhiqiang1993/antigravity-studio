@@ -9,6 +9,7 @@ import type {
   OutboundProxyTestResult,
   OverviewData,
   RuntimePerformanceSnapshot,
+  UpstreamHealthStatus,
 } from "../../types/ipc";
 import type { SystemSummary } from "../../types";
 
@@ -76,6 +77,24 @@ export const systemApi = {
 
   testOutboundProxy: async (cfg: OutboundProxyConfig): Promise<OutboundProxyTestResult | null> => {
     return await StudioService.testOutboundProxy(cfg);
+  },
+
+  /** 获取当前上游代理节点与官方模型目录健康状态快照。 */
+  getUpstreamHealth: async (): Promise<UpstreamHealthStatus> => {
+    try {
+      const status = await StudioService.getUpstreamHealth();
+      if (status && typeof status.status === 'string') {
+        return status;
+      }
+    } catch (err) {
+      console.warn('[IPC] getUpstreamHealth fallback:', err);
+    }
+    return { status: 'healthy', kind: 'healthy', cached_model_count: 0 };
+  },
+
+  /** 清理系统代理缓存与空闲连接后重新同步官方目录，返回最新节点健康态。 */
+  retryUpstreamSync: async (): Promise<UpstreamHealthStatus> => {
+    return await StudioService.retryUpstreamSync();
   },
 
   // App Configuration

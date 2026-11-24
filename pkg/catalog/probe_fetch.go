@@ -148,65 +148,88 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 
 // executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
 func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string, onProjectIDResolved func(string) error, excludedModelIDs []string) (*FetchResult, error) {
-	projectID := strings.TrimSpace(initialProjectID)
 	host := cloudCodeBaseURL()
-	var lastErr error
+	projectID, err := p.resolveProjectID(ctx, host, token, strings.TrimSpace(initialProjectID), onProjectIDResolved)
+	if err != nil {
+		return nil, err
+	}
+	return p.fetchCatalogModels(ctx, host, token, projectID, excludedModelIDs)
+}
 
-	// 1. 缺失真实 projectID 时通过 loadCodeAssist 解析账号的 cloudaicompanionProject
-	if projectID == "" {
-		url := host + "/v1internal:loadCodeAssist"
-		for attempt := 0; attempt < 2; attempt++ {
-			body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-			if err != nil {
-				if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
-					return nil, err
+func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjectID string, onProjectIDResolved func(string) error) (string, error) {
+	if initialProjectID != "" {
+		return initialProjectID, nil
+	}
+	url := host + "/v1internal:loadCodeAssist"
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		if err != nil {
+			if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+				return "", err
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", ctxErr
+			}
+			evictDoerIdleConnections(p.httpClient)
+			lastErr = err
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return "", errUnauthorized
+		}
+		if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+			if nodeErr := network.DescribeUpstreamHTTPFailure("loadCodeAssist", status, body); nodeErr != nil {
+				lastErr = nodeErr
+			} else {
+				lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
+			}
+			break
+		}
+		if status >= 200 && status < 300 {
+			if !network.IsLikelyJSONObject(body) {
+				lastErr = &network.UpstreamNodeError{
+					Kind:       model.UpstreamHealthProxyIntercepted,
+					StatusCode: status,
+					Detail:     "官方接口 loadCodeAssist 响应不是有效 JSON，当前代理可能存在拦截",
 				}
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return nil, ctxErr
-				}
-				evictDoerIdleConnections(p.httpClient)
-				lastErr = err
 				continue
 			}
-			if status == http.StatusUnauthorized {
-				return nil, errUnauthorized
-			}
-			if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
-				lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
-				break
-			}
-			if status >= 200 && status < 300 {
-				trimmed := strings.TrimSpace(body)
-				if !strings.HasPrefix(trimmed, "{") || !json.Valid([]byte(trimmed)) {
-					lastErr = fmt.Errorf("官方接口 loadCodeAssist 响应不是有效 JSON")
-					continue
-				}
-				pid, _ := extractLoadCodeAssistMeta(body)
-				if pid == "" {
-					pid = network.GenerateSyntheticCloudCodeProjectID()
-				}
-				projectID = pid
-				if onProjectIDResolved != nil {
-					if err := onProjectIDResolved(pid); err != nil {
-						return nil, err
+			pid, _ := extractLoadCodeAssistMeta(body)
+			if pid == "" {
+				if reason, blocked := extractLoadCodeAssistIneligibleLocation(body); blocked {
+					return "", &network.UpstreamNodeError{
+						Kind:       model.UpstreamHealthLocationUnsupported,
+						StatusCode: status,
+						Detail:     fmt.Sprintf("当前代理节点所在地区不支持反重力服务（%s）", reason),
 					}
 				}
-				break
+				pid = network.GenerateSyntheticCloudCodeProjectID()
 			}
+			if onProjectIDResolved != nil {
+				if err := onProjectIDResolved(pid); err != nil {
+					return "", err
+				}
+			}
+			return pid, nil
+		}
+		if nodeErr := network.DescribeUpstreamHTTPFailure("loadCodeAssist", status, body); nodeErr != nil {
+			lastErr = nodeErr
+		} else {
 			lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
 		}
 	}
-
-	if projectID == "" {
-		if lastErr != nil {
-			return nil, lastErr
-		}
-		return nil, network.ErrMissingCloudCodeProjectID
+	if lastErr != nil {
+		return "", lastErr
 	}
+	return "", network.ErrMissingCloudCodeProjectID
+}
 
-	// 2. 请求 fetchAvailableModels 获取官方模型列表（与宿主一致仅传 project，避免 CCPA 返回 400 INVALID_ARGUMENT）
+func (p *Probe) fetchCatalogModels(ctx context.Context, host, token, projectID string, excludedModelIDs []string) (*FetchResult, error) {
+	// 请求 fetchAvailableModels 获取官方模型列表（与宿主一致仅传 project，避免 CCPA 返回 400 INVALID_ARGUMENT）
 	url := host + "/v1internal:fetchAvailableModels"
 	reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
+	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
@@ -226,9 +249,21 @@ func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string
 		if status < 200 || status >= 300 {
 			log.Printf("[CatalogProbe] fetchAvailableModels 失败 (%s HTTP %d, attempt=%d): %s",
 				host, status, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
-			lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
+			if nodeErr := network.DescribeUpstreamHTTPFailure("fetchAvailableModels", status, body); nodeErr != nil {
+				lastErr = nodeErr
+			} else {
+				lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
+			}
 			if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 				break
+			}
+			continue
+		}
+		if !network.IsLikelyJSONObject(body) {
+			lastErr = &network.UpstreamNodeError{
+				Kind:       model.UpstreamHealthProxyIntercepted,
+				StatusCode: status,
+				Detail:     "官方接口 fetchAvailableModels 返回非 JSON 响应，当前代理可能存在拦截",
 			}
 			continue
 		}
@@ -239,7 +274,10 @@ func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string
 			continue
 		}
 		if !applied {
-			lastErr = fmt.Errorf("官方接口未返回任何可用模型")
+			lastErr = &network.UpstreamNodeError{
+				Kind:   model.UpstreamHealthCatalogIncomplete,
+				Detail: "官方接口未返回任何可用模型",
+			}
 			continue
 		}
 

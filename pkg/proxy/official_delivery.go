@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
@@ -27,6 +28,16 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
 	if p.lastErr == nil {
 		errorSource = "STUDIO_PROXY"
+	} else if p.r.Context().Err() == nil && p.server.usesGlobalOutboundRoute(p.finalAccount) {
+		if kind, ok := network.ClassifyUpstreamError(p.lastErr); ok {
+			p.server.emitUpstreamHealthSignal(UpstreamHealthSignal{
+				Healthy:     false,
+				Kind:        kind,
+				Source:      "proxy_request",
+				Message:     p.lastErr.Error(),
+				GlobalRoute: true,
+			})
+		}
 	}
 	p.abortBeforeDelivery(statusCode, msg, errorSource)
 }
@@ -53,6 +64,14 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 	if upstreamResp.StatusCode < 400 {
 		p.terminalPhase = model.PhaseCompleted
+		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && s.usesGlobalOutboundRoute(p.finalAccount) {
+			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+				Healthy:     true,
+				Kind:        model.UpstreamHealthHealthy,
+				Source:      "proxy_request",
+				GlobalRoute: true,
+			})
+		}
 	}
 	if p.isAiChat && upstreamResp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil {
 		switch p.lastInspection.FailureKind {

@@ -732,6 +732,23 @@ export interface HostDetailedStatus {
   last_checked_at: number;
 }
 
+/** HostLaunchPreflightResult Studio 拉起或重启已接管宿主前的模型目录预检回执。 */
+export interface HostLaunchPreflightResult {
+  host_type: string;
+  status: string;
+  skip_reason?: string;
+  error_kind?: UpstreamHealthKind;
+  /** node, catalog, account, unknown */
+  error_category?: string;
+  message?: string;
+  model_count: number;
+  has_cached_catalog: boolean;
+  expected_model_count?: number;
+  observed_model_count?: number;
+  outbound_endpoint?: string;
+  reused_recent_sync?: boolean;
+}
+
 /** HostStatusEvent 宿主状态变更事件（推送至前端宿主卡片） */
 export interface HostStatusEvent {
   host_type: string;
@@ -1584,6 +1601,26 @@ export interface UpdateSnapshot {
   download_state: UpdateDownloadState;
 }
 
+/** UpstreamHealthKind 描述上游节点与官方目录链路的归因类别。 */
+export type UpstreamHealthKind = "healthy" | "location_unsupported" | "proxy_intercepted" | "network_unreachable" | "catalog_incomplete";
+
+/** UpstreamHealthStatus 向前端广播的上游节点与官方模型目录健康快照。 */
+export interface UpstreamHealthStatus {
+  status: string;
+  kind: UpstreamHealthKind;
+  source?: string;
+  message?: string;
+  outbound_endpoint?: string;
+  detected_at?: number;
+  last_checked_at?: number;
+  last_healthy_at?: number;
+  cached_model_count: number;
+  expected_model_count?: number;
+  observed_model_count?: number;
+  from_disk_cache?: boolean;
+  consecutive_failures?: number;
+}
+
 /**
  * UsageFilter 用量统计的筛选条件。
  *
@@ -2018,6 +2055,10 @@ export const StudioService = {
   getUpdateSnapshot(): Promise<UpdateSnapshot> {
     return call("StudioService.GetUpdateSnapshot");
   },
+  /** GetUpstreamHealth 返回当前上游节点与官方模型目录健康状态快照。 */
+  getUpstreamHealth(): Promise<UpstreamHealthStatus> {
+    return call("StudioService.GetUpstreamHealth");
+  },
   /**
    * GetUsageStats 聚合指定时间跨度的用量统计实体。
    *
@@ -2122,6 +2163,13 @@ export const StudioService = {
   prepareClaudeScreening(defaultRounds: number, modelCount: number): Promise<ClaudeScreeningProgress> {
     return call("StudioService.PrepareClaudeScreening", defaultRounds, modelCount);
   },
+  /**
+   * PrepareHostLaunch 在从 Studio 启动或重启宿主前执行官方模型目录实时校验，
+   * 防止因代理节点不可用或地区受限导致宿主启动后注入缺失或错误的模型列表。
+   */
+  prepareHostLaunch(hostType: string): Promise<HostLaunchPreflightResult> {
+    return call("StudioService.PrepareHostLaunch", hostType);
+  },
   /** QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。 */
   quickWakeAccount(accountID: string, targets: AccountWakeTarget[], prompt: string): Promise<AccountWakeItemState | null> {
     return call("StudioService.QuickWakeAccount", accountID, targets, prompt);
@@ -2172,6 +2220,10 @@ export const StudioService = {
   /** RestoreHostProxy 恢复宿主为直连；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
   restoreHostProxy(hostType: string): Promise<void> {
     return call("StudioService.RestoreHostProxy", hostType);
+  },
+  /** RetryUpstreamSync 刷新系统代理缓存并驱逐空闲连接后，重新同步官方模型目录并返回最新节点健康状态。 */
+  retryUpstreamSync(): Promise<UpstreamHealthStatus> {
+    return call("StudioService.RetryUpstreamSync");
   },
   /** RevealInFileManager 在操作系统文件管理器中高亮定位文件或目录 */
   revealInFileManager(targetPath: string): Promise<void> {
@@ -2431,4 +2483,5 @@ export const events = {
   openRelayConfigDialog: event<string>("open_relay_config_dialog"),
   openUpdateDialog: event<boolean>("open_update_dialog"),
   hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),
+  upstreamHealthChanged: event<UpstreamHealthStatus>("upstream_health_changed"),
 } as const;

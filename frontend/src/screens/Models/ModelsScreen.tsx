@@ -16,11 +16,13 @@ export interface ModelsScreenProps {
   config?: AppConfig | null;
   onSaveConfig?: (config: AppConfig) => void;
   onNavigateToAccounts?: () => void;
+  onOpenNetworkSettings?: () => void;
 }
 
 function renderOfficialCatalog(
   { config, tests, source, dialogs }: ModelsScreenState,
   onNavigateToAccounts: ModelsScreenProps['onNavigateToAccounts'],
+  onOpenNetworkSettings: ModelsScreenProps['onOpenNetworkSettings'],
 ) {
   const { s, activeConfig, accounts, disabledCatalogModelIds, compressionPolicyAssignments } = config;
   const {
@@ -84,6 +86,7 @@ function renderOfficialCatalog(
         setActiveModelMetaInfo(meta);
       }}
       onNavigateToAccounts={onNavigateToAccounts}
+      onOpenNetworkSettings={onOpenNetworkSettings}
     />
   );
 }
@@ -248,7 +251,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
 
       <div ref={tabContentRef} className="flex-1 overflow-y-auto pr-1">
         {selectedTabId === 'official' ? (
-          renderOfficialCatalog(page, props.onNavigateToAccounts)
+          renderOfficialCatalog(page, props.onNavigateToAccounts, props.onOpenNetworkSettings)
         ) : currentProvider ? (
           renderCustomProvider(page)
         ) : (
