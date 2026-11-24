@@ -19,6 +19,7 @@ import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
 import { HOST_ICON_SRC } from '../../../domain/topology/types';
 import { hostBrandColor } from './hostTheme';
+import { HostUpdateBadge } from './HostUpdateBadge';
 import { TopologyPin } from './TopologyPin';
 import { getHostMeta, getCliLaunchCommand } from '../../../domain/overview/hostMeta';
 
@@ -157,16 +158,7 @@ function bayIdentity({ hostKey, host, missingHostStatus, isDark }: HostChannelBa
               <span className="hidden xl:block min-w-0 truncate text-[9.5px] text-[var(--studio-text-muted)]">
                 {meta.desc}
               </span>
-              <a
-                href={updateUrl}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                title={s.hostNewVersionAvailableTitle.replace('$version', latestVersion.replace(/^v/, ''))}
-              >
-                <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-              </a>
+              <HostUpdateBadge hostKey={hostKey} latestVersion={latestVersion} updateUrl={updateUrl} />
             </div>
           ) : (
             <div className="hidden xl:block text-[9.5px] text-[var(--studio-text-muted)] truncate mt-0.5">

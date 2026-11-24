@@ -28,6 +28,7 @@ import { resolveHostTraffic } from '../src/domain/overview/hostTraffic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
+import { getCliUpgradeCommands } from '../src/domain/overview/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
@@ -632,6 +633,37 @@ test('CLI install command is POSIX-only and unknown platform renders official ma
     assert.ok(!html.includes(zhCN.hostCliInstallPosix));
     assert.doesNotMatch(html, /curl|install\.sh|复制代码/);
   }
+});
+
+test('CLI upgrade badge offers platform-specific copy commands and menu trigger', () => {
+  assert.deepEqual(
+    getCliUpgradeCommands('darwin').map((item) => item.command),
+    ['curl -fsSL https://antigravity.google/cli/install.sh | bash'],
+  );
+  assert.deepEqual(
+    getCliUpgradeCommands('windows').map((item) => item.command),
+    [
+      'irm https://antigravity.google/cli/install.ps1 | iex',
+      'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
+    ],
+  );
+
+  const html = renderToStaticMarkup(React.createElement(HostChannelColumn, {
+    hosts: [
+      { type: 'cli', is_installed: true, version: '1.5.14', has_update: true, latest_version: '1.5.16' },
+      { type: 'app', is_installed: true, version: '2.35.0', has_update: true, latest_version: '2.36.0' },
+    ],
+    activeSessionCounts: {},
+    actualPort: 8321,
+    isDark: false,
+    onToggleProxy() {},
+    onControlHost() {},
+    onRefreshHost() {},
+    onAnchorPositioned() {},
+  }));
+  assert.match(html, /aria-haspopup="menu"[^>]*title="[^"]*1\.5\.16[^"]*"/);
+  assert.match(html, /↑ v1\.5\.16/);
+  assert.match(html, /<a href="https:\/\/antigravity\.google\/download#antigravity-2"[^>]*><span>↑ v2\.36\.0<\/span><\/a>/);
 });
 
 test('dispatch table defaults to at most 20 items and keeps dedicated collapse controls', () => {

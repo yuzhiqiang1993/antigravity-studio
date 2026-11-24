@@ -17,6 +17,7 @@ import { SORTED_HOST_KEYS, classifyHostChannels } from '../../../domain/overview
 import { hostBrandColor } from './hostTheme';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 import { HostChannelBayItem } from './HostChannelBayItem';
+import { HostUpdateBadge } from './HostUpdateBadge';
 import { IdleHostDrawer } from './IdleHostDrawer';
 
 export { SORTED_HOST_KEYS };
@@ -256,16 +257,7 @@ function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
         )}
       </div>
       {hasUpdate && latestVersion && (
-        <a
-          href={updateUrl}
-          target="_blank"
-          rel="noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-          title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
-        >
-          <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-        </a>
+        <HostUpdateBadge hostKey={hostKey} latestVersion={latestVersion} updateUrl={updateUrl} />
       )}
     </div>
   );
