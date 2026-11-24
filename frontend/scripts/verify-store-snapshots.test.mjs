@@ -217,6 +217,32 @@ test('config RPCs and events never roll back a newer revision or its JSON projec
   assert.equal(useModelStore.getState().config.theme_mode, undefined);
 });
 
+test('initial config hydration preserves concurrent official catalog load, while later source edits invalidate it', async () => {
+  const pendingCatalog = deferred();
+  StudioApi.getOfficialCatalog = () => pendingCatalog.promise;
+  StudioApi.getConfig = async () => ({
+    ...config(1),
+    official_catalog_host: 'app',
+    official_catalog_account_id: 'acc-1',
+  });
+
+  const catalogRead = useModelStore.getState().fetchOfficialCatalog();
+  await useConfigStore.getState().fetchConfig();
+  pendingCatalog.resolve(catalog('initial-model'));
+  await catalogRead;
+  assert.deepEqual(useModelStore.getState().officialCatalog, catalog('initial-model'));
+
+  // 已有配置后真正切换来源账号，必须清空旧目录并递增版本。
+  const prevVersion = useModelStore.getState().catalogVersion;
+  useConfigStore.getState().applyConfig({
+    ...config(2),
+    official_catalog_host: 'app',
+    official_catalog_account_id: 'acc-2',
+  });
+  assert.equal(useModelStore.getState().officialCatalog, null);
+  assert.equal(useModelStore.getState().catalogVersion, prevVersion + 1);
+});
+
 test('account events, including empty lists, win over pending reads; only the latest read owns loading', async () => {
   const store = useAccountStore.getState();
   for (const accounts of [[{ id: 'new' }], []]) {

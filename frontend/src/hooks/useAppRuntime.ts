@@ -65,6 +65,10 @@ function bindStoreEvents() {
       useConfigStore.getState().applyConfig(nextConfig as any);
       if (!isDocumentHidden()) {
         void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+        const modelState = useModelStore.getState();
+        if (!modelState.officialCatalog && !modelState.catalogSuspended) {
+          void modelState.fetchOfficialCatalog().catch(() => {});
+        }
       }
     }
   });
@@ -148,6 +152,7 @@ function bindWindowActivation() {
     // 聚焦恢复时强制刷新宿主缓存、总览快照与目录来源状态
     useOverviewStore.getState().fetchSummary();
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
+    void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
     // 若当前处于代理节点异常态，窗口回前台时自动静默复检一次（10s 防抖），切好节点即可自动恢复
     void useUpstreamHealthStore

@@ -230,13 +230,23 @@ export const useModelStore = create<ModelState>()((...args) => ({
 }));
 
 // 单向订阅唯一真源 useConfigStore：同步配置镜像并在官方目录来源变化时使目录缓存失效。
+// 冷启动未绑定显式 catalogSource 时首次拉取配置不清空并发加载的官方目录；若已选定来源且与新配置冲突则正常失效。
 useConfigStore.subscribe((nextState, prevState) => {
   const nextCfg = nextState.config;
   if (nextCfg === prevState.config) return;
   useModelStore.setState((state) => {
     const changed =
-      state.config?.official_catalog_host !== nextCfg?.official_catalog_host ||
-      state.config?.official_catalog_account_id !== nextCfg?.official_catalog_account_id;
+      state.config !== null
+        ? state.config.official_catalog_host !== nextCfg?.official_catalog_host ||
+          state.config.official_catalog_account_id !== nextCfg?.official_catalog_account_id
+        : state.catalogSource !== '' &&
+          Boolean(
+            (nextCfg?.official_catalog_account_id &&
+              nextCfg.official_catalog_account_id !== state.catalogSource) ||
+              (nextCfg?.official_catalog_host &&
+                nextCfg.official_catalog_host !== 'auto' &&
+                !state.catalogSource.startsWith(`${nextCfg.official_catalog_host}:`)),
+          );
     return changed
       ? {
           config: nextCfg,
