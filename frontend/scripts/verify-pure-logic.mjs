@@ -1817,6 +1817,76 @@ async function main() {
     true
   );
 
+  // 浅交互判定以模型调用次数为主，并具备高价值防误杀护栏、置顶保护与且/或模式切换
+  const lowCallRule = {
+    ...emptyRule,
+    emptySessionsEnabled: false,
+    lowInteractionEnabled: true,
+    maxInteractions: 3,
+  };
+  check(
+    'single-turn heavy model-call session is not flagged as low interaction',
+    matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 60 }), lowCallRule, nowMs),
+    false
+  );
+  check(
+    'session with subagents is exempt from low-interaction cleanup',
+    matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 2, subagentCount: 1 }), lowCallRule, nowMs),
+    false
+  );
+  check(
+    'high-token or high-context single-turn session is exempt from low-interaction cleanup',
+    [
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 2, totalTokens: 60_000 }), lowCallRule, nowMs),
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 2, contextTokens: 35_000 }), lowCallRule, nowMs),
+    ],
+    [false, false]
+  );
+  check(
+    'large-size session without call telemetry is exempt from low-interaction cleanup',
+    matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 0, sizeBytes: 2 * 1024 * 1024 }), lowCallRule, nowMs),
+    false
+  );
+  check(
+    'partial call telemetry falls back to max(modelCallCount, stepCount)',
+    matchesCleanupRule(mkCleanupSession({ stepCount: 6, modelCallCount: 1 }), lowCallRule, nowMs),
+    false
+  );
+  check(
+    'non-empty session with missing zero telemetry is skipped conservatively',
+    matchesCleanupRule(mkCleanupSession({ stepCount: 0, modelCallCount: 0, isEmpty: false }), lowCallRule, nowMs),
+    false
+  );
+  check(
+    'genuine shallow test session matches low-interaction rule',
+    matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 2, totalTokens: 3_000, sizeBytes: 40_000 }), lowCallRule, nowMs),
+    true
+  );
+  check(
+    'pinned and active-subagent sessions are excluded by default and included when protection is off',
+    [
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 1, isPinned: true }), lowCallRule, nowMs),
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 1, activeSubagentCount: 1 }), lowCallRule, nowMs),
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 1, isPinned: true }), { ...lowCallRule, excludeProtected: false }, nowMs),
+    ],
+    [false, false, true]
+  );
+  const staleAndShallowRule = {
+    ...lowCallRule,
+    matchMode: 'all',
+    inactiveDaysEnabled: true,
+    inactiveDays: 30,
+  };
+  check(
+    'AND matchMode requires both stale and shallow conditions',
+    [
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 2, updatedAtEpochMillis: nowMs }), staleAndShallowRule, nowMs),
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 2, updatedAtEpochMillis: nowMs - 31 * 86_400_000 }), staleAndShallowRule, nowMs),
+      matchesCleanupRule(mkCleanupSession({ stepCount: 1, modelCallCount: 40, updatedAtEpochMillis: nowMs - 31 * 86_400_000 }), staleAndShallowRule, nowMs),
+    ],
+    [false, true, false]
+  );
+
   // ---------- 多宿主引用、旧载荷及刷新复用 ----------
   const { mapSessionItemToSummary, mapSessionItems } = await loadModule('src/screens/Sessions/sessionMapping.ts');
   const { computeSourceCounts, applyFilterAndSort, isSameSessionSummary } = await loadModule('src/screens/Sessions/filterAndSorter.ts');

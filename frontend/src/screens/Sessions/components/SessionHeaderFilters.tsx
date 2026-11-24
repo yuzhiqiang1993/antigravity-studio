@@ -198,7 +198,7 @@ export function SessionCleanupFilterButton({
 
   return (
     <div className="inline-flex items-center shrink-0">
-      <StudioTooltip text={t('sessionsQuickFilterTooltip' as never) || '按未活动天数、低轮次、空壳或损坏状态筛选会话'}>
+      <StudioTooltip text={t('sessionsQuickFilterTooltip' as never) || '按未活动天数、模型调用深度、空壳或损坏状态筛选会话'}>
         <button
           type="button"
           onClick={onOpenCleanupRuleDialog}

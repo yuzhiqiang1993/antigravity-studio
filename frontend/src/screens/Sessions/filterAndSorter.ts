@@ -22,6 +22,11 @@ export { normalizeWorkspaceKey, sanitizeWorkspacePath, workspaceFileName };
 
 const MS_PER_DAY = 86_400_000;
 
+/** 浅交互测试会话的防误杀豁免阈值：达到任一指标视为深度工作会话。 */
+export const LOW_INTERACTION_GUARD_TOTAL_TOKENS = 50_000;
+export const LOW_INTERACTION_GUARD_CONTEXT_TOKENS = 30_000;
+export const LOW_INTERACTION_GUARD_SIZE_BYTES = 1024 * 1024;
+
 const ROLE_PREFIX_ZH_RE =
   /^你是(?:一位|一名)?[^，,。.！!；;\n]{1,28}(?:工程师|专家|架构师|顾问|助手|设计师|研究员|开发者|审查员)[，,。.；;\s]+/;
 const ROLE_PREFIX_EN_RE = /^(?:You are|Act as) (?:a|an|the) [^\n.,;]{2,42}[.,;\s]+/i;
@@ -145,6 +150,52 @@ export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
   return counts;
 }
 
+/** 判断会话是否受清理保护（已置顶或存在运行中的子代理）。 */
+export function isProtectedCleanupSession(session: SessionSummary): boolean {
+  return Boolean(session.isPinned) || (session.activeSubagentCount ?? 0) > 0;
+}
+
+/**
+ * 判断会话是否属于“浅交互测试会话”。
+ *
+ * - 以真实模型调用次数为主，并与用户轮次取最大值避免日志不完整导致低估；
+ * - 派生过子代理、累计 Token ≥ 50K、上下文水位 ≥ 30K 或物理体积 ≥ 1MB 的深度会话自动豁免；
+ * - 非空会话若两项交互统计均缺失（为 0），保守跳过防止误判。
+ */
+export function isLowInteractionSession(
+  session: SessionSummary,
+  maxModelCalls: number
+): boolean {
+  if ((session.subagentCount ?? 0) > 0 || (session.activeSubagentCount ?? 0) > 0) {
+    return false;
+  }
+  if (
+    (session.totalTokens ?? 0) >= LOW_INTERACTION_GUARD_TOTAL_TOKENS ||
+    (session.contextTokens ?? 0) >= LOW_INTERACTION_GUARD_CONTEXT_TOKENS
+  ) {
+    return false;
+  }
+  if ((session.sizeBytes ?? 0) >= LOW_INTERACTION_GUARD_SIZE_BYTES) {
+    return false;
+  }
+
+  const effectiveCalls = Math.max(session.modelCallCount ?? 0, session.stepCount ?? 0);
+  if (effectiveCalls <= 0 && !session.isEmpty) {
+    return false;
+  }
+  return effectiveCalls <= maxModelCalls;
+}
+
+/** 判定会话是否超过长期未活动天数阈值。 */
+export function isInactiveCleanupSession(
+  session: SessionSummary,
+  inactiveDays: number,
+  now: number = Date.now()
+): boolean {
+  const days = (now - session.updatedAtEpochMillis) / MS_PER_DAY;
+  return days >= inactiveDays;
+}
+
 /** 判定会话是否命中清理规则。 */
 export function matchesCleanupRule(
   session: SessionSummary,
@@ -152,21 +203,28 @@ export function matchesCleanupRule(
   now: number = Date.now()
 ): boolean {
   if (!rule.isCustomActive) return true;
+  if ((rule.excludeProtected ?? true) && isProtectedCleanupSession(session)) {
+    return false;
+  }
 
-  // 空壳会话优先判定：没有任何对话内容，清理时应当一并带走。
-  if (rule.emptySessionsEnabled && session.isEmpty) return true;
-
+  const checks: boolean[] = [];
+  if (rule.emptySessionsEnabled) {
+    checks.push(Boolean(session.isEmpty));
+  }
   if (rule.inactiveDaysEnabled) {
-    const days = (now - session.updatedAtEpochMillis) / MS_PER_DAY;
-    if (days >= rule.inactiveDays) return true;
+    checks.push(isInactiveCleanupSession(session, rule.inactiveDays, now));
   }
   if (rule.lowInteractionEnabled) {
-    if (session.stepCount <= rule.maxInteractions) return true;
+    checks.push(isLowInteractionSession(session, rule.maxInteractions));
   }
   if (rule.abnormalEnabled) {
-    if (session.isAbnormal) return true;
+    checks.push(Boolean(session.isAbnormal));
   }
-  return false;
+
+  if (checks.length === 0) return false;
+  return (rule.matchMode ?? 'any') === 'all'
+    ? checks.every(Boolean)
+    : checks.some(Boolean);
 }
 
 /**

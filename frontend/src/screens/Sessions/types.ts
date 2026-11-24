@@ -69,24 +69,33 @@ export interface SessionSummary {
   directoryPath?: string;
 }
 
+/** 会话清理规则条件组合模式。 */
+export type SessionCleanupMatchMode = 'any' | 'all';
+
 /**
  * 会话清理规则。
  *
- * 三个条件之间是 **或** 关系（命中任意一条即纳入清理候选）。
+ * 默认采用 **或** 关系（`matchMode: 'any'`），可切换为 **且** 关系（`matchMode: 'all'`）；
+ * 默认排除已置顶与运行中子代理的受保护会话。
  */
 export interface SessionCleanupRule {
   /** 是否启用非默认规则 */
   isCustomActive: boolean;
+  /** 条件组合模式：'any' = 满足任一条件，'all' = 同时满足已启用的条件（缺省为 'any'） */
+  matchMode?: SessionCleanupMatchMode;
   /** 长期未活动：天数阈值 */
   inactiveDaysEnabled: boolean;
   inactiveDays: number;
-  /** 低交互：步数阈值 */
+  /** 浅交互测试会话：按模型调用次数阈值判定（含子代理/Token/体积防误杀豁免） */
   lowInteractionEnabled: boolean;
+  /** 最大模型调用次数阈值 */
   maxInteractions: number;
   /** 异常会话 */
   abnormalEnabled: boolean;
   /** 空壳会话（无对话内容，仅建了会话库从未发消息） */
   emptySessionsEnabled: boolean;
+  /** 是否自动跳过已置顶与运行中的会话（缺省为 true） */
+  excludeProtected?: boolean;
 }
 
 /** 会话过滤条件。 */
@@ -160,12 +169,14 @@ export { UNCATEGORIZED_WORKSPACE_KEY } from '../../utils/path';
 /** 默认清理规则。 */
 export const DEFAULT_CLEANUP_RULE: SessionCleanupRule = {
   isCustomActive: false,
+  matchMode: 'any',
   inactiveDaysEnabled: false,
   inactiveDays: 30,
   lowInteractionEnabled: false,
   maxInteractions: 3,
   abnormalEnabled: false,
   emptySessionsEnabled: false,
+  excludeProtected: true,
 };
 
 /** 默认过滤条件。 */
