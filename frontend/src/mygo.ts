@@ -1619,6 +1619,10 @@ export interface UpstreamHealthStatus {
   observed_model_count?: number;
   from_disk_cache?: boolean;
   consecutive_failures?: number;
+  catalog_host?: string;
+  catalog_account_id?: string;
+  catalog_account_email?: string;
+  catalog_last_online_sync_at?: number;
 }
 
 /**

@@ -28,11 +28,15 @@ type UpstreamHealthStatus struct {
 	DetectedAt          int64              `json:"detected_at,omitempty"`
 	LastCheckedAt       int64              `json:"last_checked_at,omitempty"`
 	LastHealthyAt       int64              `json:"last_healthy_at,omitempty"`
-	CachedModelCount    int                `json:"cached_model_count"`
-	ExpectedModelCount  int                `json:"expected_model_count,omitempty"`
-	ObservedModelCount  int                `json:"observed_model_count,omitempty"`
-	FromDiskCache       bool               `json:"from_disk_cache,omitempty"`
-	ConsecutiveFailures int                `json:"consecutive_failures,omitempty"`
+	CachedModelCount        int                `json:"cached_model_count"`
+	ExpectedModelCount      int                `json:"expected_model_count,omitempty"`
+	ObservedModelCount      int                `json:"observed_model_count,omitempty"`
+	FromDiskCache           bool               `json:"from_disk_cache,omitempty"`
+	ConsecutiveFailures     int                `json:"consecutive_failures,omitempty"`
+	CatalogHost             string             `json:"catalog_host,omitempty"`
+	CatalogAccountID        string             `json:"catalog_account_id,omitempty"`
+	CatalogAccountEmail     string             `json:"catalog_account_email,omitempty"`
+	CatalogLastOnlineSyncAt int64              `json:"catalog_last_online_sync_at,omitempty"`
 }
 
 // HostLaunchPreflightStatus 宿主拉起前模型目录预检结果状态。
