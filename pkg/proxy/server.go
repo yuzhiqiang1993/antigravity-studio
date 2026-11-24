@@ -20,6 +20,17 @@ import (
 
 var reqCounter atomic.Int64
 
+// UpstreamHealthSignal 描述代理转发过程中观测到的上游节点与官方目录健康信号。
+type UpstreamHealthSignal struct {
+	Healthy       bool
+	Kind          model.UpstreamHealthKind
+	Source        string
+	Message       string
+	ExpectedCount int
+	ObservedCount int
+	GlobalRoute   bool
+}
+
 type Server struct {
 	catalogSyncMu       sync.Mutex
 	syncOfficialCatalog func(context.Context) error
@@ -45,6 +56,7 @@ type Server struct {
 	quotaRefreshTrigger           func(accountID string, since time.Time)
 	onOfficialCatalogUpdated      func(rawBody string, accountID string)
 	onOfficialHostBuildUpdated    func(version string, buildCL string)
+	onUpstreamHealthSignal        func(signal UpstreamHealthSignal)
 	officialCatalogHostProvider   func() model.HostType
 	officialCatalogSourceProvider func() catalog.Source
 	listener                      net.Listener
@@ -257,6 +269,32 @@ func (s *Server) SetOnOfficialCatalogUpdated(callback func(rawBody string, accou
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onOfficialCatalogUpdated = callback
+}
+
+// SetOnUpstreamHealthSignal 注入上游节点健康信号观测回调（只读通知，不阻塞请求）。
+func (s *Server) SetOnUpstreamHealthSignal(callback func(signal UpstreamHealthSignal)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onUpstreamHealthSignal = callback
+}
+
+func (s *Server) emitUpstreamHealthSignal(signal UpstreamHealthSignal) {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	cb := s.onUpstreamHealthSignal
+	s.mu.RUnlock()
+	if cb != nil {
+		cb(signal)
+	}
+}
+
+func (s *Server) usesGlobalOutboundRoute(account *model.AccountInfo) bool {
+	if account == nil || account.ProxyConfig == nil {
+		return true
+	}
+	return !network.IsValidProxyConfig(*account.ProxyConfig)
 }
 
 // SetOnOfficialHostBuildUpdated 注入观测到更高官方宿主版本或构建 CL 时的回调。

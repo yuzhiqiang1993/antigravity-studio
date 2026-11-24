@@ -23,7 +23,7 @@ func (s *StudioService) loadOfficialCatalogCache() {
 	}
 	if cached, ok := s.readOfficialCatalogCache(); ok {
 		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
-		if _, err := s.catalogProbe.ApplyRawCatalogForSource(cached.Body, nil, cached.Source); err != nil {
+		if _, err := s.catalogProbe.LoadDiskCatalogForSource(cached.Body, nil, cached.Source); err != nil {
 			return
 		}
 		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {

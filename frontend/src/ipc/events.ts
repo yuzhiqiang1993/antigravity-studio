@@ -15,6 +15,7 @@ import type {
   TopologyEvent,
   UpdateCheckResult,
   UpdateDownloadState,
+  UpstreamHealthStatus,
 } from '../types/ipc';
 
 export type EventCallback<T = unknown> = (data: T) => void;
@@ -86,4 +87,6 @@ export const StudioEvents = {
     bindEvent<HostCDPStatus[] | null | undefined, HostCDPStatus[]>('hostCdpStatusChanged', cb, (list) =>
       Array.isArray(list) ? list : [],
     ),
+  onUpstreamHealthChanged: (cb: EventCallback<UpstreamHealthStatus>) =>
+    bindEvent('upstreamHealthChanged', cb),
 };

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -55,6 +56,13 @@ type Probe struct {
 
 	modifiedCache modifiedCatalogCacheEntry
 
+	// lastOnlineSyncAt 最近一次在线实时拉取成功的时间（不计磁盘缓存加载）
+	lastOnlineSyncAt time.Time
+	// fromDiskCache 当前目录是否仅从磁盘缓存加载、尚未经过本次在线校验
+	fromDiskCache bool
+	// baselines 按同源 host|accountID 记录上次健康快照的可见非废弃模型数，用于检测残缺目录
+	baselines map[string]catalogHealthyBaseline
+
 	// httpClient 上游 HTTP 客户端
 	httpClient HTTPDoer
 
@@ -95,7 +103,42 @@ func (p *Probe) validSourceLocked() bool {
 }
 
 func (p *Probe) ApplyRawCatalogForSource(body string, excluded []string, source Source) (bool, error) {
-	return p.applyRawCatalog(body, excluded, true, source)
+	return p.applyRawCatalogWithMode(body, excluded, true, false, source)
+}
+
+// LoadDiskCatalogForSource 加载本地磁盘快照缓存；记录同源初始基线但不刷新在线同步时间。
+func (p *Probe) LoadDiskCatalogForSource(body string, excluded []string, source Source) (bool, error) {
+	return p.applyRawCatalogWithMode(body, excluded, true, true, source)
+}
+
+// LastOnlineSyncAt 返回指定来源最近一次在线实时同步成功时间；不匹配当前来源或仅来自磁盘缓存时返回零值。
+func (p *Probe) LastOnlineSyncAt(source Source) time.Time {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.source != source || !p.validSourceLocked() || p.fromDiskCache {
+		return time.Time{}
+	}
+	return p.lastOnlineSyncAt
+}
+
+// IsFromDiskCache 判断指定来源的当前目录是否仅来自磁盘缓存。
+func (p *Probe) IsFromDiskCache(source Source) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.source != source || !p.validSourceLocked() {
+		return false
+	}
+	return p.fromDiskCache
+}
+
+// VisibleModelCount 返回指定来源当前缓存中的非废弃可见官方模型数量。
+func (p *Probe) VisibleModelCount(source Source) int {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.source != source || !p.validSourceLocked() {
+		return 0
+	}
+	return countActiveOfficialModels(p.models)
 }
 
 // RawBody 返回最近一次成功拉取的原始 JSON 报文。
@@ -221,6 +264,33 @@ func (p *Probe) Clear() {
 	p.snapshot = model.OfficialCatalogSnapshot{}
 	p.officialRuntimeIDs = nil
 	p.modifiedCache = modifiedCatalogCacheEntry{}
+	p.lastOnlineSyncAt = time.Time{}
+	p.fromDiskCache = false
+	p.baselines = nil
+}
+
+func (p *Probe) baselineLocked(source Source) (catalogHealthyBaseline, bool) {
+	key := catalogBaselineKey(source)
+	if key == "" || p.baselines == nil {
+		return catalogHealthyBaseline{}, false
+	}
+	b, ok := p.baselines[key]
+	return b, ok
+}
+
+func (p *Probe) recordBaselineLocked(source Source, models []model.OfficialCatalogModel) {
+	key := catalogBaselineKey(source)
+	if key == "" {
+		return
+	}
+	activeCount := countActiveOfficialModels(models)
+	if activeCount == 0 {
+		return
+	}
+	if p.baselines == nil {
+		p.baselines = make(map[string]catalogHealthyBaseline)
+	}
+	p.baselines[key] = catalogHealthyBaseline{visibleCount: activeCount}
 }
 
 // OfficialRuntimeModelIDs 返回已观测到的官方模型运行期 ID 集合副本。
@@ -271,6 +341,10 @@ func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
 	if p.sourceProvider != nil && (source.AccountID == "" || source != p.Source()) {
 		return fmt.Errorf("官方目录账号或宿主已变更，请重新同步")
 	}
+	baseline, hasBaseline := p.baselineLocked(source)
+	if err := validateCatalogCompleteness(worker.models, baseline, hasBaseline); err != nil {
+		return err
+	}
 	if p.source != source {
 		p.officialRuntimeIDs = nil
 	}
@@ -281,6 +355,9 @@ func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
 	p.snapshot = worker.snapshot
 	p.recordRuntimeIDsLocked(worker.officialRuntimeIDs)
 	p.modifiedCache = modifiedCatalogCacheEntry{}
+	p.lastOnlineSyncAt = time.Now()
+	p.fromDiskCache = false
+	p.recordBaselineLocked(source, worker.models)
 	return nil
 }
 
@@ -319,6 +396,10 @@ func ExcludedCustomModelIDs(cfg *model.AppConfig) []string {
 }
 
 func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfChanged bool, sources ...Source) (bool, error) {
+	return p.applyRawCatalogWithMode(body, excludedModelIDs, onlyIfChanged, false, sources...)
+}
+
+func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, onlyIfChanged bool, fromDisk bool, sources ...Source) (bool, error) {
 	var source Source
 	if len(sources) > 0 {
 		source = sources[0]
@@ -355,17 +436,30 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	if p.sourceProvider != nil && (source.AccountID == "" || source != p.Source()) {
 		return false, fmt.Errorf("官方目录账号或宿主已变更，请重新同步")
 	}
+	if !fromDisk && source.AccountID != "" {
+		baseline, hasBaseline := p.baselineLocked(source)
+		if err := validateCatalogCompleteness(incoming, baseline, hasBaseline); err != nil {
+			return false, err
+		}
+	}
 	if p.source != source {
 		p.rawBody = ""
 		p.models = nil
 		p.identityModels = nil
 		p.officialRuntimeIDs = nil
+		p.lastOnlineSyncAt = time.Time{}
+		p.fromDiskCache = false
 	}
 	p.source = source
 	if onlyIfChanged && len(p.models) > 0 &&
 		reflect.DeepEqual(p.models, incoming) &&
 		reflect.DeepEqual(p.identityModels, identityModels) &&
 		sameCatalogSnapshotContent(p.snapshot, snapshot) {
+		if !fromDisk {
+			p.lastOnlineSyncAt = time.Now()
+			p.fromDiskCache = false
+			p.recordBaselineLocked(source, incoming)
+		}
 		return false, nil
 	}
 
@@ -385,6 +479,16 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	p.models = incoming
 	p.identityModels = identityModels
 	p.snapshot = snapshot
+	if fromDisk {
+		p.fromDiskCache = true
+		if _, hasBaseline := p.baselineLocked(source); !hasBaseline {
+			p.recordBaselineLocked(source, incoming)
+		}
+	} else {
+		p.lastOnlineSyncAt = time.Now()
+		p.fromDiskCache = false
+		p.recordBaselineLocked(source, incoming)
+	}
 	return true, nil
 }
 

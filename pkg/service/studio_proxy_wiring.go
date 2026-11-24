@@ -125,6 +125,7 @@ func (svc *StudioService) initializeProxyCatalog() {
 		proxyServer.SetQuotaRefreshTrigger(svc.refreshAccountQuotaAsync)
 		proxyServer.SetOnOfficialCatalogUpdated(svc.handleProxyOfficialCatalogUpdated)
 		proxyServer.SetOnOfficialHostBuildUpdated(svc.handleOfficialHostBuildUpdated)
+		proxyServer.SetOnUpstreamHealthSignal(svc.handleProxyUpstreamHealthSignal)
 		proxyServer.SetOfficialCatalogHostProvider(svc.effectiveOfficialCatalogHost)
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)

@@ -5,11 +5,15 @@ import { useOverviewStore } from '../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useModelStore } from '../stores/useModelStore';
+import { useThemeStore } from '../stores/useThemeStore';
+import { useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
+import { notify } from '../stores/useNotificationStore';
 import { StudioEvents } from '../ipc/events';
 import { StudioApi } from '../ipc/bindings';
 import { useAppKeyboardShortcuts } from './useAppKeyboardShortcuts';
 import { useReducedMotion } from './useReducedMotion';
 import { useUpdateStore } from '../stores/useUpdateStore';
+import { EN_DICT, ZH_DICT } from '../i18n';
 
 
 export interface RelayConfigRequest {
@@ -102,6 +106,10 @@ function bindStoreEvents() {
     useUpdateStore.getState().setDownloadState(state);
   });
 
+  const cancelUpstreamHealth = StudioEvents.onUpstreamHealthChanged((status) => {
+    useUpstreamHealthStore.getState().applyStatus(status);
+  });
+
   return () => {
     cancelTopology();
     cancelActiveSessions();
@@ -116,6 +124,7 @@ function bindStoreEvents() {
     cancelProxyStatus();
     cancelUpdate();
     cancelUpdateDownload();
+    cancelUpstreamHealth();
   };
 }
 
@@ -133,6 +142,17 @@ function bindWindowActivation() {
     // 聚焦恢复时强制刷新宿主缓存与总览快照
     useOverviewStore.getState().fetchSummary();
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
+    // 若当前处于代理节点异常态，窗口回前台时自动静默复检一次（10s 防抖），切好节点即可自动恢复
+    void useUpstreamHealthStore
+      .getState()
+      .maybeAutoRetryOnFocus()
+      .then((recovered) => {
+        if (recovered) {
+          const dict = useThemeStore.getState().language === 'en-US' ? EN_DICT : ZH_DICT;
+          notify.success(dict.upstreamHealthRecoveredNotice);
+        }
+      })
+      .catch(() => {});
   };
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'visible') {
@@ -220,6 +240,7 @@ export function useAppRuntime({
     // 配置读取唯一真源：applyConfig 内部自动同步 useThemeStore，彻底消除启动双发 getConfig RPC。
     void useConfigStore.getState().fetchConfig();
     void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
+    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
   }, []);
 
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新

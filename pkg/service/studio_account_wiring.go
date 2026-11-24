@@ -57,6 +57,7 @@ func (svc *StudioService) wireAccountServices() {
 	svc.quotaService.onQuotaCommitted = func(string) {
 		svc.enqueueHUDPush("")
 	}
+	svc.quotaService.onUpstreamOutcome = svc.observeQuotaUpstreamOutcome
 	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
 	svc.catalogProbe.SetSourceProvider(svc.officialCatalogSource)
 

@@ -150,6 +150,13 @@ var (
 	systemProxyDetectPending *systemProxyDetectCall
 )
 
+// InvalidateSystemProxyCache 立即清空系统代理探测缓存，用于用户切换代理或重试同步前强制重新读取。
+func InvalidateSystemProxyCache() {
+	systemProxyCacheMu.Lock()
+	systemProxyCacheTime = time.Time{}
+	systemProxyCacheMu.Unlock()
+}
+
 // detectNativeSystemProxiesCached 带 TTL 缓存与在途合并的系统代理探测，不在持锁期间执行外部子进程。
 func detectNativeSystemProxiesCached() []model.NetworkProxyEndpoint {
 	systemProxyCacheMu.Lock()

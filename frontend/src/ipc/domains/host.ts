@@ -4,6 +4,7 @@ import type {
   HostCDPStatus,
   HostControlResult,
   HostDetailedStatus,
+  HostLaunchPreflightResult,
   PromptOptimizeRequest,
   PromptOptimizeResult,
   TitleModelOption,
@@ -69,6 +70,25 @@ export const hostApi = {
       console.warn('[IPC] controlHostProcess fallback:', err);
       return { success: false, message: String(err), host_type: hostType, action };
     }
+  },
+
+  /** 启动或重启已接管宿主前的模型目录实时预检。 */
+  prepareHostLaunch: async (hostType: string): Promise<HostLaunchPreflightResult> => {
+    try {
+      const res = await StudioService.prepareHostLaunch(hostType);
+      if (res && typeof res.status === 'string') {
+        return res;
+      }
+    } catch (err) {
+      console.warn('[IPC] prepareHostLaunch fallback:', err);
+    }
+    return {
+      host_type: hostType,
+      status: 'skipped',
+      skip_reason: 'ipc_unavailable',
+      model_count: 0,
+      has_cached_catalog: false,
+    };
   },
 
   migrateSharedHostEnvironment: async (): Promise<void> => {

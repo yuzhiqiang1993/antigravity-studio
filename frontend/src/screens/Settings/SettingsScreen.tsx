@@ -47,6 +47,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsSectionId>(initialSection);
   const [localConfig, setLocalConfig] = useState<AppConfig | null>(activeConfig);
 
+  useEffect(() => {
+    setActiveTab(initialSection);
+  }, [initialSection]);
+
   const handleUpdateConfig = useSaveConfig({ localConfig, setLocalConfig });
   const gateway = useGatewayPort(activeConfig, handleUpdateConfig);
   const outbound = useOutboundProxySettings({ activeTab, localConfig, setLocalConfig, onRefresh });

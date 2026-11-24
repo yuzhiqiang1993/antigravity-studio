@@ -45,10 +45,11 @@ type StudioService struct {
 	subagentIdentityResolver func(string) model.SubagentIdentity
 
 	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
-	lifecycle    serviceLifecycle
-	pricing      pricingCoordinator
-	catalogState officialCatalogCoordinator
-	hostSup      hostSupervisor
+	lifecycle      serviceLifecycle
+	pricing        pricingCoordinator
+	catalogState   officialCatalogCoordinator
+	upstreamHealth upstreamHealthMonitor
+	hostSup        hostSupervisor
 	hud           composerHUDCoordinator
 	sessionMgr    sessionCoordinator
 	overviewStats overviewStatsCache

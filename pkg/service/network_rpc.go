@@ -16,9 +16,12 @@ import (
 // 探测沿用网关相同的上游地址、UA 与主账号凭据：只有拿到 Google 的 2xx 会话响应才算通过，
 // 单纯 TCP/TLS 握手不再视为成功。
 func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model.OutboundProxyTestResult, error) {
+	network.InvalidateSystemProxyCache()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return network.TestOutboundProxy(ctx, cfg, s.outboundProbe(), s.gatewayPort()), nil
+	res := network.TestOutboundProxy(ctx, cfg, s.outboundProbe(), s.gatewayPort())
+	s.observeOutboundTestResult(cfg, res)
+	return res, nil
 }
 
 // outboundProbe 构造真实会话探测上下文。

@@ -25,6 +25,7 @@ import (
 //   - 调用 `/v1internal:fetchAvailableModels` 拉取并解析官方模型；
 //   - 成功后广播事件，让前端刷新模型矩阵并持久化到本地磁盘快照缓存。
 func (s *StudioService) SyncOfficialModels() error {
+	s.refreshOutboundNetworkRoutes()
 	return s.syncOfficialModels(s.operationContext())
 }
 
@@ -164,8 +165,10 @@ func (s *StudioService) syncOfficialModelsLocked(ctx context.Context) error {
 		ExcludedModelIDs: excludedModelIDs,
 	})
 	if err != nil {
+		s.observeUpstreamError("catalog_sync", active, err, true)
 		return fmt.Errorf("同步官方模型失败: %w", err)
 	}
+	s.reportUpstreamHealthy("catalog_sync")
 	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
 		reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
 	}

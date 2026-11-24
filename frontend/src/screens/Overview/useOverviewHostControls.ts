@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudioApi } from '../../ipc/bindings';
 import { useOverviewStore } from '../../stores/useOverviewStore';
+import { useUpstreamHealthStore } from '../../stores/useUpstreamHealthStore';
+import { useModelStore } from '../../stores/useModelStore';
 import { notify } from '../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../types';
+import type { HostLaunchPreflightResult } from '../../types/ipc';
 import { HOST_DISPLAY_NAME, type HostKey } from '../../domain/topology/types';
 import type { TranslationContext } from '../../i18n/types';
+
+export interface HostLaunchPreflightPrompt {
+  hostKey: HostKey;
+  hostTitle: string;
+  action: string;
+  result: HostLaunchPreflightResult;
+}
 
 export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => void, s: TranslationContext['s']) {
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
@@ -94,11 +104,131 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
   return { hostMap, externalEndpoints, refreshingHost, handleRefreshHost };
 }
 
+type HostProcessRunner = (
+  hostKey: HostKey,
+  action: string,
+  noticeOverride?: { kind: 'success' | 'warning'; message: string },
+) => Promise<void>;
+
+function useHostLaunchPreflightActions(
+  i18nRef: React.MutableRefObject<Pick<TranslationContext, 's' | 't'>>,
+  hostOperationInFlight: React.MutableRefObject<boolean>,
+  setOperatingHost: React.Dispatch<React.SetStateAction<string | null>>,
+  runHostProcessControl: HostProcessRunner,
+) {
+  const [preflightPrompt, setPreflightPrompt] = useState<HostLaunchPreflightPrompt | null>(null);
+  const [isRetryingPreflight, setIsRetryingPreflight] = useState(false);
+
+  const handleRetryPreflightAndLaunch = useCallback(async () => {
+    if (!preflightPrompt || isRetryingPreflight || hostOperationInFlight.current) return;
+    const { hostKey, hostTitle, action } = preflightPrompt;
+    setIsRetryingPreflight(true);
+    hostOperationInFlight.current = true;
+    setOperatingHost(hostKey);
+    try {
+      const next = await StudioApi.prepareHostLaunch(hostKey);
+      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+      if (next.status === 'failed') {
+        setPreflightPrompt({ hostKey, hostTitle, action, result: next });
+        notify.warning(i18nRef.current.s.upstreamHealthStillIssueNotice);
+        return;
+      }
+      setPreflightPrompt(null);
+      void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+      await runHostProcessControl(hostKey, action, {
+        kind: 'success',
+        message: i18nRef.current.t('hostLaunchPreflightRecoveredLaunchedNotice', { hostName: hostTitle }),
+      });
+    } catch (err: any) {
+      const curS = i18nRef.current.s;
+      notify.error(
+        curS.hostActionFailed
+          .replace("$host", hostTitle)
+          .replace("$error", err?.message || curS.commonUnknownError),
+      );
+    } finally {
+      setIsRetryingPreflight(false);
+      hostOperationInFlight.current = false;
+      setOperatingHost(null);
+    }
+  }, [preflightPrompt, isRetryingPreflight, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
+
+  const handleForceLaunchFromPreflight = useCallback(async () => {
+    if (!preflightPrompt || isRetryingPreflight || hostOperationInFlight.current) return;
+    const { hostKey, hostTitle, action } = preflightPrompt;
+    setPreflightPrompt(null);
+    hostOperationInFlight.current = true;
+    setOperatingHost(hostKey);
+    try {
+      await runHostProcessControl(hostKey, action, {
+        kind: 'warning',
+        message: i18nRef.current.t('hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle }),
+      });
+    } catch (err: any) {
+      const curS = i18nRef.current.s;
+      notify.error(
+        curS.hostActionFailed
+          .replace("$host", hostTitle)
+          .replace("$error", err?.message || curS.commonUnknownError),
+      );
+    } finally {
+      hostOperationInFlight.current = false;
+      setOperatingHost(null);
+    }
+  }, [preflightPrompt, isRetryingPreflight, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
+
+  const dismissPreflightPrompt = useCallback(() => {
+    if (!isRetryingPreflight) setPreflightPrompt(null);
+  }, [isRetryingPreflight]);
+
+  return {
+    preflightPrompt,
+    setPreflightPrompt,
+    isRetryingPreflight,
+    handleRetryPreflightAndLaunch,
+    handleForceLaunchFromPreflight,
+    dismissPreflightPrompt,
+  };
+}
+
+function confirmHostControlAction(
+  hostKey: HostKey,
+  action: string,
+  curS: TranslationContext['s'],
+  execute: (hostKey: HostKey, action: string, skipPreflight?: boolean) => Promise<void>,
+) {
+  const hostTitle = HOST_DISPLAY_NAME[hostKey];
+  if (action === "terminate" || action === "stop") {
+    notify.confirm({
+      title: (curS.hostKillConfirmTitle || "确认终止 $hostName 进程").replace("$hostName", hostTitle),
+      message: (curS.hostKillConfirmMessage || "确定要强制终止 $hostName 进程吗？未保存的工作可能会丢失。是否继续？").replace("$hostName", hostTitle),
+      confirmLabel: curS.hostKill || "强制关闭",
+      cancelLabel: curS.commonCancel || "取消",
+      isDestructive: true,
+      onConfirm: () => execute(hostKey, action, true),
+    });
+    return;
+  }
+  if (action === "restart") {
+    notify.confirm({
+      title: (curS.hostRestartConfirmTitle || "确认重启 $hostName").replace("$hostName", hostTitle),
+      message: (curS.hostRestartConfirmMessage || "确定要重启 $hostName 吗？将关闭当前实例并重新打开。是否继续？").replace("$hostName", hostTitle),
+      confirmLabel: curS.hostRestart || "重启",
+      cancelLabel: curS.commonCancel || "取消",
+      isDestructive: false,
+      onConfirm: () => execute(hostKey, action),
+    });
+    return;
+  }
+  void execute(hostKey, action);
+}
+
 export function useHostOperations({ s, t }: TranslationContext) {
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
   const hostOperationInFlight = useRef(false);
   const i18nRef = useRef({ s, t });
   i18nRef.current = { s, t };
+
   const handleToggleProxy = useCallback(async (hostKey: HostKey, currentActive: boolean) => {
     if (hostOperationInFlight.current) return;
     hostOperationInFlight.current = true;
@@ -106,11 +236,12 @@ export function useHostOperations({ s, t }: TranslationContext) {
     const targetEnabled = !currentActive;
     try {
       await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
-      if (targetEnabled) {
-        notify.success(i18nRef.current.t('overviewProxyTakeoverSuccess', { host: HOST_DISPLAY_NAME[hostKey] }));
-      } else {
-        notify.success(i18nRef.current.t('overviewProxyDirectSuccess', { host: HOST_DISPLAY_NAME[hostKey] }));
-      }
+      notify.success(
+        i18nRef.current.t(
+          targetEnabled ? 'overviewProxyTakeoverSuccess' : 'overviewProxyDirectSuccess',
+          { host: HOST_DISPLAY_NAME[hostKey] },
+        ),
+      );
     } catch (err: any) {
       const cur = i18nRef.current;
       notify.error(cur.t('overviewProxyToggleFailed', { error: err?.message || cur.s.commonUnknownError || "未知错误" }));
@@ -120,15 +251,15 @@ export function useHostOperations({ s, t }: TranslationContext) {
     }
   }, []);
 
-  const executeControlHost = useCallback(async (hostKey: HostKey, action: string) => {
-    if (hostOperationInFlight.current) return;
-    hostOperationInFlight.current = true;
-    setOperatingHost(hostKey);
+  const runHostProcessControl = useCallback<HostProcessRunner>(async (hostKey, action, noticeOverride) => {
     const hostTitle = HOST_DISPLAY_NAME[hostKey];
-    try {
-      const res = await StudioApi.controlHostProcess(hostKey, action);
-      const curS = i18nRef.current.s;
-      if (res?.success) {
+    const res = await StudioApi.controlHostProcess(hostKey, action);
+    const curS = i18nRef.current.s;
+    if (res?.success) {
+      if (noticeOverride) {
+        if (noticeOverride.kind === 'warning') notify.warning(noticeOverride.message);
+        else notify.success(noticeOverride.message);
+      } else {
         const template =
           action === "restart"
             ? curS.hostRestartSuccess
@@ -136,70 +267,61 @@ export function useHostOperations({ s, t }: TranslationContext) {
               ? curS.hostStopSuccess
               : curS.hostLaunchSuccess;
         notify.success(template.replace("$hostName", hostTitle));
-      } else if (res) {
-        notify.error(
-          curS.hostActionFailed
-            .replace("$host", hostTitle)
-            .replace("$error", res.message || curS.commonUnknownError)
-        );
       }
-      await useOverviewStore.getState().fetchHosts();
+    } else if (res) {
+      notify.error(
+        curS.hostActionFailed
+          .replace("$host", hostTitle)
+          .replace("$error", res.message || curS.commonUnknownError),
+      );
+    }
+    await useOverviewStore.getState().fetchHosts();
+  }, []);
+
+  const preflight = useHostLaunchPreflightActions(
+    i18nRef,
+    hostOperationInFlight,
+    setOperatingHost,
+    runHostProcessControl,
+  );
+  const { setPreflightPrompt } = preflight;
+
+  const executeControlHost = useCallback(async (hostKey: HostKey, action: string, skipPreflight = false) => {
+    if (hostOperationInFlight.current) return;
+    hostOperationInFlight.current = true;
+    setOperatingHost(hostKey);
+    const hostTitle = HOST_DISPLAY_NAME[hostKey];
+    const isLaunchAction = action === "start" || action === "launch" || action === "restart";
+    try {
+      if (isLaunchAction && !skipPreflight) {
+        const check = await StudioApi.prepareHostLaunch(hostKey);
+        void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+        if (check.status === 'failed') {
+          setPreflightPrompt({ hostKey, hostTitle, action, result: check });
+          return;
+        }
+        if (check.status === 'ok' && !check.reused_recent_sync) {
+          void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+        }
+      }
+      await runHostProcessControl(hostKey, action);
     } catch (err: any) {
       const curS = i18nRef.current.s;
       notify.error(
         curS.hostActionFailed
           .replace("$host", hostTitle)
-          .replace("$error", err?.message || curS.commonUnknownError)
+          .replace("$error", err?.message || curS.commonUnknownError),
       );
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
     }
-  }, []);
+  }, [runHostProcessControl, setPreflightPrompt]);
 
-  // 高危操作二次确认防护
   const handleControlHost = useCallback((hostKey: HostKey, action: string) => {
     if (hostOperationInFlight.current) return;
-    const hostTitle = HOST_DISPLAY_NAME[hostKey];
-    const curS = i18nRef.current.s;
-
-    if (action === "terminate" || action === "stop") {
-      notify.confirm({
-        title: (curS.hostKillConfirmTitle || "确认终止 $hostName 进程").replace(
-          "$hostName",
-          hostTitle
-        ),
-        message: (
-          curS.hostKillConfirmMessage ||
-          "确定要强制终止 $hostName 进程吗？未保存的工作可能会丢失。是否继续？"
-        ).replace("$hostName", hostTitle),
-        confirmLabel: curS.hostKill || "强制关闭",
-        cancelLabel: curS.commonCancel || "取消",
-        isDestructive: true,
-        onConfirm: () => executeControlHost(hostKey, action),
-      });
-      return;
-    }
-
-    if (action === "restart") {
-      notify.confirm({
-        title: (curS.hostRestartConfirmTitle || "确认重启 $hostName").replace(
-          "$hostName",
-          hostTitle
-        ),
-        message: (
-          curS.hostRestartConfirmMessage ||
-          "确定要重启 $hostName 吗？将关闭当前实例并重新打开。是否继续？"
-        ).replace("$hostName", hostTitle),
-        confirmLabel: curS.hostRestart || "重启",
-        cancelLabel: curS.commonCancel || "取消",
-        isDestructive: false,
-        onConfirm: () => executeControlHost(hostKey, action),
-      });
-      return;
-    }
-
-    void executeControlHost(hostKey, action);
+    confirmHostControlAction(hostKey, action, i18nRef.current.s, executeControlHost);
   }, [executeControlHost]);
-  return { operatingHost, handleToggleProxy, handleControlHost };
+
+  return { operatingHost, handleToggleProxy, handleControlHost, ...preflight };
 }

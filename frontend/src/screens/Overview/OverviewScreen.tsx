@@ -19,6 +19,8 @@ import {
   HostComposerCdpDialog,
   HostComposerCdpHeaderControl,
 } from "../../components/HostComposerCdpPanel";
+import { UpstreamHealthHeaderControl } from "../../components/UpstreamHealthHeaderControl";
+import { HostLaunchPreflightDialog } from "../../components/HostLaunchPreflightDialog";
 import { CustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useModelStore } from "../../stores/useModelStore";
@@ -36,11 +38,20 @@ interface OverviewScreenProps {
   config?: any;
   onRefresh?: () => void;
   onNavigateTab?: (tab: any) => void;
+  onOpenNetworkSettings?: () => void;
 }
-import { useHostDetection, useHostOperations } from './useOverviewHostControls';
+import {
+  useHostDetection,
+  useHostOperations,
+  type HostLaunchPreflightPrompt,
+} from './useOverviewHostControls';
 
-function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen }: {
-  s: ReturnType<typeof useTranslation>['s']; isPrivacyMode: boolean; togglePrivacyMode: () => void; onOpen: () => void;
+function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNetworkSettings }: {
+  s: ReturnType<typeof useTranslation>['s'];
+  isPrivacyMode: boolean;
+  togglePrivacyMode: () => void;
+  onOpen: () => void;
+  onOpenNetworkSettings?: () => void;
 }) {
   return (
     <div
@@ -55,6 +66,7 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen }: {
           data-app-region="no-drag"
           style={noDragStyle}
         >
+          <UpstreamHealthHeaderControl onOpenNetworkSettings={onOpenNetworkSettings} />
           <HostComposerCdpHeaderControl
             onOpenDialog={onOpen}
           />
@@ -125,6 +137,62 @@ function useHostPathDialog(config: OverviewScreenProps['config'], hostMap: Recor
   return { configurePath, dialog };
 }
 
+function OverviewDialogs({
+  isDark,
+  hosts,
+  showComposerCdpDialog,
+  onCloseComposerCdp,
+  showDiscoveryDialog,
+  onCloseDiscovery,
+  configurePath,
+  customPathDialog,
+  preflightPrompt,
+  isRetryingPreflight,
+  onRetryPreflight,
+  onForceLaunch,
+  onDismissPreflight,
+  onOpenNetworkSettings,
+  onNavigateTab,
+}: {
+  isDark: boolean;
+  hosts: HostDetailedStatus[];
+  showComposerCdpDialog: boolean;
+  onCloseComposerCdp: () => void;
+  showDiscoveryDialog: boolean;
+  onCloseDiscovery: () => void;
+  configurePath: (k: HostKey, title?: string) => void;
+  customPathDialog: React.ReactNode;
+  preflightPrompt: HostLaunchPreflightPrompt | null;
+  isRetryingPreflight: boolean;
+  onRetryPreflight: () => void;
+  onForceLaunch: () => void;
+  onDismissPreflight: () => void;
+  onOpenNetworkSettings?: () => void;
+  onNavigateTab?: (tab: any) => void;
+}) {
+  return (
+    <>
+      {showComposerCdpDialog && <HostComposerCdpDialog isDark={isDark} onDismiss={onCloseComposerCdp} />}
+      {showDiscoveryDialog && (
+        <HostDiscoveryDialog hosts={hosts} onDismiss={onCloseDiscovery} onConfigurePath={configurePath} />
+      )}
+      {customPathDialog}
+      {preflightPrompt && (
+        <HostLaunchPreflightDialog
+          hostName={preflightPrompt.hostTitle}
+          result={preflightPrompt.result}
+          isRetrying={isRetryingPreflight}
+          onRetryAndLaunch={onRetryPreflight}
+          onForceLaunch={onForceLaunch}
+          onOpenNetworkSettings={onOpenNetworkSettings}
+          onOpenAccounts={onNavigateTab ? () => onNavigateTab('accounts') : undefined}
+          onDismiss={onDismissPreflight}
+        />
+      )}
+    </>
+  );
+}
+
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   summary: propSummary,
   recentLogs: propRecentLogs,
@@ -133,6 +201,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   config: propConfig,
   onRefresh = () => {},
   onNavigateTab,
+  onOpenNetworkSettings,
 }) => {
   const storeSummary = useOverviewStore((st) => st.summary);
   const storeHosts = useOverviewStore((st) => st.hosts);
@@ -154,7 +223,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
   const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
   const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, s);
-  const { operatingHost, handleToggleProxy, handleControlHost } = useHostOperations(translation);
+  const hostOps = useHostOperations(translation);
   const { configurePath, dialog } = useHostPathDialog(config, hostMap, onRefresh, t);
   const handleMigrateEnvironment = async () => {
     try {
@@ -179,7 +248,13 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       {/* 顶部固定 Header 区域: 页面标题 (完全固定在顶部，不参与上下滚动，1:1 对齐 CMP OverviewScreen.kt) */}
-      <OverviewHeader s={s} isPrivacyMode={isPrivacyMode} togglePrivacyMode={togglePrivacyMode} onOpen={handleOpenComposerDialog} />
+      <OverviewHeader
+        s={s}
+        isPrivacyMode={isPrivacyMode}
+        togglePrivacyMode={togglePrivacyMode}
+        onOpen={handleOpenComposerDialog}
+        onOpenNetworkSettings={onOpenNetworkSettings}
+      />
 
       {/* 主体内容滚动容器 */}
       <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
@@ -197,10 +272,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
           onCopyAddress={handleCopyAddress}
           actualPort={port}
-          operatingHost={operatingHost}
+          operatingHost={hostOps.operatingHost}
           refreshingHost={refreshingHost}
-          onToggleProxy={handleToggleProxy}
-          onControlHost={handleControlHost}
+          onToggleProxy={hostOps.handleToggleProxy}
+          onControlHost={hostOps.handleControlHost}
           onRefreshHost={handleRefreshHost}
           onConfigurePath={configurePath}
         />
@@ -216,25 +291,23 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         ))}
       </div>
 
-      {/* 宿主界面增强配置与状态弹窗 */}
-      {showComposerCdpDialog && (
-        <HostComposerCdpDialog
-          isDark={isDark}
-          onDismiss={() => setShowComposerCdpDialog(false)}
-        />
-      )}
-
-      {/* 宿主生态全景发现对话框 */}
-      {showDiscoveryDialog && (
-        <HostDiscoveryDialog
-          hosts={hosts}
-          onDismiss={() => setShowDiscoveryDialog(false)}
-          onConfigurePath={configurePath}
-        />
-      )}
-
-      {/* 自定义宿主安装路径对话框 */}
-      {dialog}
+      <OverviewDialogs
+        isDark={isDark}
+        hosts={hosts}
+        showComposerCdpDialog={showComposerCdpDialog}
+        onCloseComposerCdp={() => setShowComposerCdpDialog(false)}
+        showDiscoveryDialog={showDiscoveryDialog}
+        onCloseDiscovery={() => setShowDiscoveryDialog(false)}
+        configurePath={configurePath}
+        customPathDialog={dialog}
+        preflightPrompt={hostOps.preflightPrompt}
+        isRetryingPreflight={hostOps.isRetryingPreflight}
+        onRetryPreflight={() => { void hostOps.handleRetryPreflightAndLaunch(); }}
+        onForceLaunch={() => { void hostOps.handleForceLaunchFromPreflight(); }}
+        onDismissPreflight={hostOps.dismissPreflightPrompt}
+        onOpenNetworkSettings={onOpenNetworkSettings}
+        onNavigateTab={onNavigateTab}
+      />
     </div>
   );
 };
