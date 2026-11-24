@@ -88,28 +88,6 @@ func CanAdvanceOfficialHostUserAgent(ua string) (subclient string, ok bool) {
 }
 
 func wouldAdvanceWireProfileLocked(hostKey, subclient, version, cleanCL string, candVer parsedCloudCodeVersion) bool {
-	cur := cloudCodeHostProfiles[hostKey]
-	exactInstalled := false
-	if entry, known := installedHostVersions[hostKey]; known && entry.installed {
-		if _, instValid := parseCloudCodeHostVersion(entry.version); instValid {
-			if version != entry.version {
-				return false
-			}
-			exactInstalled = true
-		}
-	}
-	next := CloudCodeHostBuildProfile{Subclient: subclient, Version: version, BuildCL: cleanCL}
-	if cur.Version == version {
-		if cleanCL == "" || compareCloudCodeBuildCL(cur.BuildCL, cleanCL) > 0 {
-			next.BuildCL = cur.BuildCL
-		}
-		if subclient == "" || (cur.Subclient != "" && next.BuildCL == cur.BuildCL) {
-			next.Subclient = cur.Subclient
-		}
-	} else if !exactInstalled {
-		if old, ok := parseCloudCodeHostVersion(cur.Version); ok && compareCloudCodeHostVersion(candVer, old) <= 0 {
-			return false
-		}
-	}
-	return next != cur
+	next, ok := mergeNextHostBuildProfileLocked(hostKey, subclient, version, cleanCL, candVer, true)
+	return ok && next != cloudCodeHostProfiles[hostKey]
 }

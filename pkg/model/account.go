@@ -3,6 +3,7 @@ package model
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 var accountEmailPattern = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$`)
@@ -105,6 +106,28 @@ type OAuthTokens struct {
 	ExpiryTimestamp int64   `json:"expiry_timestamp"`
 	TokenType       string  `json:"token_type"`
 	IDToken         *string `json:"id_token,omitempty"`
+}
+
+// IsExpiringSoon 判断凭据是否将在 bufferSeconds 内过期。
+// 兼容秒级与毫秒级 ExpiryTimestamp，并识别空值或 "host:" 宿主占位令牌。
+func (t OAuthTokens) IsExpiringSoon(bufferSeconds int64) bool {
+	access := strings.TrimSpace(t.AccessToken)
+	if (access == "" || strings.HasPrefix(access, "host:")) && strings.TrimSpace(t.RefreshToken) != "" {
+		return true
+	}
+	expirySec := t.ExpiryTimestamp
+	if expirySec > 100_000_000_000 {
+		expirySec /= 1000
+	}
+	if expirySec <= 0 {
+		return false
+	}
+	return expirySec-time.Now().Unix() <= bufferSeconds
+}
+
+// IsExpired 判断凭据是否已完全过期。
+func (t OAuthTokens) IsExpired() bool {
+	return t.IsExpiringSoon(0)
 }
 
 // AccountProxyConfig 账号专属网络代理配置

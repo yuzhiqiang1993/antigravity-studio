@@ -106,14 +106,6 @@ func verifyManifestSignature(payload, signature []byte, publicKeyPEM string) err
 	return nil
 }
 
-func verifyArtifact(path string, manifest model.UpdateManifest, expectedName string, isPart bool) error {
-	digest, err := fileSHA256(path)
-	if err != nil {
-		return err
-	}
-	return verifyArtifactWithDigest(path, digest, manifest, expectedName, isPart)
-}
-
 func verifyArtifactWithDigest(path, digest string, manifest model.UpdateManifest, expectedName string, isPart bool) error {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {

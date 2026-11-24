@@ -21,7 +21,6 @@ type ProChannelTier = string
 
 const (
 	ProChannelCommercialPaid ProChannelTier = "COMMERCIAL_PAID"
-	ProChannelPromoExpiring  ProChannelTier = "PROMO_EXPIRING"
 	ProChannelPromoGemini    ProChannelTier = "PROMO_GEMINI_ONLY"
 	ProChannelFree           ProChannelTier = "FREE"
 )
@@ -321,6 +320,31 @@ func (s *AccountQuotaSnapshot) EffectiveAdvancedModelsCohort() bool {
 		return s.DetectAdvancedModelsCohort()
 	}
 	return s.HasAdvancedModelsCohort
+}
+
+// InheritTierMetadata 从已有快照继承订阅层级与配额附属元数据（指针字段创建独立副本）。
+// includeCohort 为 true 时同步继承 EffectiveAdvancedModelsCohort，适用于模型列表被清空的封禁或错误快照。
+func (s *AccountQuotaSnapshot) InheritTierMetadata(existing AccountQuotaSnapshot, includeCohort bool) {
+	if s == nil {
+		return
+	}
+	s.Tier = existing.Tier
+	s.IsPro = existing.IsPro
+	s.CurrentTierID = existing.CurrentTierID
+	s.PaidTierID = existing.PaidTierID
+	s.PaidTierName = existing.PaidTierName
+	s.ProChannelTier = existing.ProChannelTier
+	if s.TierName == nil && existing.TierName != nil {
+		name := *existing.TierName
+		s.TierName = &name
+	}
+	if s.AICredits == nil && existing.AICredits != nil {
+		credits := *existing.AICredits
+		s.AICredits = &credits
+	}
+	if includeCohort {
+		s.HasAdvancedModelsCohort = existing.EffectiveAdvancedModelsCohort()
+	}
 }
 
 // QuotaRefreshResult 单个账号配额刷新的结果明细。

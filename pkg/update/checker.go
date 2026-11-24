@@ -75,11 +75,15 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 			_ = resp.Body.Close()
 			return nil, fmt.Errorf("更新元数据返回 HTTP %d", resp.StatusCode)
 		}
-		body, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		const maxReleaseMetadataBytes = 4 << 20
+		body, err = io.ReadAll(io.LimitReader(resp.Body, maxReleaseMetadataBytes+1))
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("读取更新元数据失败: %w", err)
 			continue
+		}
+		if len(body) > maxReleaseMetadataBytes {
+			return nil, fmt.Errorf("更新元数据超过 %d 字节限制", maxReleaseMetadataBytes)
 		}
 		lastErr = nil
 		break

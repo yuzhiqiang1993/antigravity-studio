@@ -97,7 +97,7 @@ func (d *Downloader) FindCached(ctx context.Context, asset model.ReleaseAsset, v
 	if info, statErr := os.Stat(target); statErr != nil || info.IsDir() || info.Size() <= 0 {
 		return nil, nil
 	}
-	return d.validateFile(ctx, asset, version, target, false)
+	return d.validateFile(ctx, asset, version, target)
 }
 
 // Download fetches the asset, emitting progress at most every 250ms, then verifies and atomically moves it.
@@ -115,7 +115,7 @@ func (d *Downloader) Download(
 		return nil, err
 	}
 	if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
-		if cached, cacheErr := d.validateFile(ctx, asset, version, target, false); cacheErr == nil && cached != nil {
+		if cached, cacheErr := d.validateFile(ctx, asset, version, target); cacheErr == nil && cached != nil {
 			if progress != nil {
 				progress(model.UpdateDownloadProgress{
 					BytesDownloaded: info.Size(), TotalBytes: info.Size(), ProgressRatio: 1,
@@ -315,7 +315,6 @@ func (d *Downloader) validateFile(
 	asset model.ReleaseAsset,
 	version string,
 	target string,
-	_ bool,
 ) (*model.DownloadedUpdateArtifact, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -29,7 +29,6 @@ const (
 	DiagnosticClaudeBudgetClamped         = "CLAUDE_BUDGET_CLAMPED"
 	DiagnosticGeminiBudgetClamped         = "GEMINI_BUDGET_CLAMPED"
 	DiagnosticResponsesNamespaceFlattened = "RESPONSES_NAMESPACE_FLATTENED"
-	DiagnosticOrphanToolResultSynthesized = "ORPHAN_TOOL_RESULT_SYNTHESIZED"
 	DiagnosticToolSchemaSanitized         = "TOOL_SCHEMA_SANITIZED"
 	DiagnosticUnsupportedToolType         = "UNSUPPORTED_TOOL_TYPE"
 	DiagnosticUnsupportedInputContent     = "UNSUPPORTED_INPUT_CONTENT"

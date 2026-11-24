@@ -524,7 +524,7 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			t.Fatal("VS Code must remain an alias of the extension host")
 		}
 		manager := NewHostManager()
-		for _, unsupported := range []model.HostType{model.HostTypeCursor, model.HostTypeWindsurf, model.HostTypeTrae, "vscodium", "code-oss"} {
+		for _, unsupported := range []model.HostType{"cursor", "windsurf", "trae", "vscodium", "code-oss"} {
 			if _, ok := registeredHostAdapter(unsupported); ok {
 				t.Fatalf("unrelated host %q is registered", unsupported)
 			}

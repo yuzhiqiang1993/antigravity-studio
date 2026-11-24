@@ -3,6 +3,8 @@ package network
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,60 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+// ProxyURL 组装账号专属代理 URL，含可选的 Basic 鉴权。
+func ProxyURL(cfg model.AccountProxyConfig) *url.URL {
+	scheme := "http"
+	if cfg.Protocol == model.OutboundProxyProtocolSOCKS5 {
+		scheme = "socks5"
+	}
+	host := strings.Trim(strings.TrimSpace(cfg.Host), "[]")
+
+	userInfo := ""
+	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
+		userInfo = url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String() + "@"
+	}
+
+	raw := fmt.Sprintf("%s://%s%s:%d", scheme, userInfo, host, cfg.Port)
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		parsed = &url.URL{Scheme: scheme, Host: fmt.Sprintf("%s:%d", host, cfg.Port)}
+	}
+	return parsed
+}
+
+// IsValidProxyConfig 判定专属代理配置是否可用（enabled && host 非空 && 端口在 1..65535）。
+func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
+	return cfg.Enabled &&
+		strings.TrimSpace(cfg.Host) != "" &&
+		cfg.Port >= 1 && cfg.Port <= 65535
+}
+
+// CacheKey 生成代理配置的缓存键（凭据取 SHA-256 摘要，不落明文；host 统一小写）。
+func CacheKey(cfg model.AccountProxyConfig) string {
+	authPart := ""
+	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
+		credential := url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String()
+		sum := sha256.Sum256([]byte(credential))
+		authPart = hex.EncodeToString(sum[:]) + "@"
+	}
+	host := strings.ToLower(strings.TrimSpace(cfg.Host))
+	return fmt.Sprintf("%s://%s%s:%d", cfg.Protocol, authPart, host, cfg.Port)
+}
+
+func accountProxyConfig(account *model.AccountInfo) *model.AccountProxyConfig {
+	if account == nil {
+		return nil
+	}
+	return account.ProxyConfig
+}
+
+func derefOr(v *string, fallback string) string {
+	if v == nil {
+		return fallback
+	}
+	return *v
+}
 
 // OutboundProbe 真实会话探测所需的上下文。
 //

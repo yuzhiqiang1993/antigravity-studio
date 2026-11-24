@@ -55,24 +55,16 @@ type CanonicalModel struct {
 type ModelRole = string
 
 const (
-	ModelRoleAgent              ModelRole = "agent"
-	ModelRoleCommand            ModelRole = "command"
-	ModelRoleTab                ModelRole = "tab"
-	ModelRoleImageGeneration    ModelRole = "image_generation"
-	ModelRoleMQuery             ModelRole = "mquery"
-	ModelRoleWebSearch          ModelRole = "web_search"
-	ModelRoleCommitMessage      ModelRole = "commit_message"
-	ModelRoleAudioTranscription ModelRole = "audio_transcription"
+	ModelRoleAgent           ModelRole = "agent"
+	ModelRoleImageGeneration ModelRole = "image_generation"
 )
 
 type ModelModality = string
 
 const (
-	ModelModalityText     ModelModality = "text"
-	ModelModalityImage    ModelModality = "image"
-	ModelModalityAudio    ModelModality = "audio"
-	ModelModalityVideo    ModelModality = "video"
-	ModelModalityDocument ModelModality = "document"
+	ModelModalityImage ModelModality = "image"
+	ModelModalityAudio ModelModality = "audio"
+	ModelModalityVideo ModelModality = "video"
 )
 
 type ReasoningLevel = string
@@ -110,8 +102,6 @@ type TokenLimitSource = string
 const (
 	TokenLimitSourceCatalog    TokenLimitSource = "catalog"
 	TokenLimitSourceConfigured TokenLimitSource = "configured"
-	TokenLimitSourceEstimated  TokenLimitSource = "estimated"
-	TokenLimitSourceUnknown    TokenLimitSource = "unknown"
 )
 
 type ModelTokenLimits struct {

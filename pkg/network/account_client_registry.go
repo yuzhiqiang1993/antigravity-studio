@@ -6,11 +6,8 @@
 package network
 
 import (
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -192,10 +189,10 @@ func (r *Registry) buildGlobalTransport() *http.Transport {
 // globalProxyFunc 返回全局出站代理的动态选路函数。
 func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
-		r.mu.Lock()
+		r.mu.RLock()
 		provider := r.outboundProvider
 		portProvider := r.gatewayPort
-		r.mu.Unlock()
+		r.mu.RUnlock()
 
 		cfg := model.OutboundProxyConfig{Mode: model.OutboundProxyModeAuto}
 		if provider != nil {
@@ -220,8 +217,8 @@ func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 
 // GlobalAPIClient 返回全局 apiClient 单例，供测试与需要显式走全局链路的调用方使用。
 func (r *Registry) GlobalAPIClient() *http.Client {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return r.apiClient
 }
 
@@ -229,8 +226,8 @@ func (r *Registry) GlobalAPIClient() *http.Client {
 // 更新检查等非账号请求可用此 Transport 构建自定义 Client，
 // 无需自行处理代理和连接池。
 func (r *Registry) GlobalTransport() http.RoundTripper {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return r.globalTransport
 }
 
@@ -419,71 +416,10 @@ func (r *Registry) scopedProxyFunc(cfg *model.AccountProxyConfig) func(*http.Req
 	}
 }
 
-// ProxyURL 组装代理 URL，含可选的 Basic 鉴权。
-func ProxyURL(cfg model.AccountProxyConfig) *url.URL {
-	scheme := "http"
-	if cfg.Protocol == model.OutboundProxyProtocolSOCKS5 {
-		scheme = "socks5"
-	}
-	host := strings.TrimSpace(cfg.Host)
-	host = strings.Trim(host, "[]")
-
-	userInfo := ""
-	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
-		userInfo = url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String() + "@"
-	}
-
-	raw := fmt.Sprintf("%s://%s%s:%d", scheme, userInfo, host, cfg.Port)
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		// 端口与主机已由 IsValidProxyConfig 校验，理论上不可达。
-		parsed = &url.URL{Scheme: scheme, Host: fmt.Sprintf("%s:%d", host, cfg.Port)}
-	}
-	return parsed
-}
-
-// IsValidProxyConfig 判定专属代理配置是否可用。
-//
-// enabled && host 非空 && 端口在 1..65535。
-func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
-	return cfg.Enabled &&
-		strings.TrimSpace(cfg.Host) != "" &&
-		cfg.Port >= 1 && cfg.Port <= 65535
-}
-
-// CacheKey 生成代理配置的缓存键。
-//
-// 用户名及密码按 ProxyURL 的实际鉴权信息编码后参与摘要，不落明文；host 统一小写。
-func CacheKey(cfg model.AccountProxyConfig) string {
-	authPart := ""
-	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
-		credential := url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String()
-		sum := sha256.Sum256([]byte(credential))
-		authPart = hex.EncodeToString(sum[:]) + "@"
-	}
-	host := strings.ToLower(strings.TrimSpace(cfg.Host))
-	return fmt.Sprintf("%s://%s%s:%d", cfg.Protocol, authPart, host, cfg.Port)
-}
-
-// accountProxyConfig 提取账号的专属代理配置，账号为空时返回 nil。
-func accountProxyConfig(account *model.AccountInfo) *model.AccountProxyConfig {
-	if account == nil {
-		return nil
-	}
-	return account.ProxyConfig
-}
-
-func derefOr(v *string, fallback string) string {
-	if v == nil {
-		return fallback
-	}
-	return *v
-}
-
 // ActiveScopedTransportCount 返回当前专有 Transport 数量（对齐 activeScopedPoolCount）。
 func (r *Registry) ActiveScopedTransportCount() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return len(r.transports)
 }
 
@@ -549,7 +485,7 @@ func (r *Registry) CloseIdleConnections() {
 	if r == nil {
 		return
 	}
-	r.mu.Lock()
+	r.mu.RLock()
 	var list []*http.Transport
 	if r.globalTransport != nil {
 		list = append(list, r.globalTransport)
@@ -559,7 +495,7 @@ func (r *Registry) CloseIdleConnections() {
 			list = append(list, t)
 		}
 	}
-	r.mu.Unlock()
+	r.mu.RUnlock()
 
 	closeIdleTransports(list)
 }

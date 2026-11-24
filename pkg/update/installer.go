@@ -192,7 +192,7 @@ if kill -0 "$ANTIGRAVITY_UPDATE_PID" 2>/dev/null; then
 fi
 
 MOUNT_POINT=$(hdiutil attach -nobrowse -readonly -noverify "$ANTIGRAVITY_DMG_PATH" -plist 2>/dev/null | \
-  grep -A1 '<key>mount-point</key>' | grep '<string>' | sed 's/.*<string>\(.*\)<\/string>/\1/')
+  grep -A1 '<key>mount-point</key>' | grep '<string>' | sed 's/.*<string>\(.*\)<\/string>/\1/' | head -n 1)
 if [ -z "$MOUNT_POINT" ]; then
   exit 1
 fi
