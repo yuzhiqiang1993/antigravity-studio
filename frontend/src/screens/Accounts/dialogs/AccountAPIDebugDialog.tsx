@@ -9,6 +9,7 @@ import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioInlineAlert } from '../../../components/StudioInlineAlert';
 import { useTranslation } from '../../../i18n';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useModelStore } from '../../../stores/useModelStore';
@@ -208,10 +209,9 @@ function useDebugRequest(
   const [attemptIndex, setAttemptIndex] = useState(0);
   const [detailTab, setDetailTab] = useState<'response' | 'request'>('response');
   const [formatted, setFormatted] = useState(true);
-  const [copied, setCopied] = useState<'body' | 'trace' | null>(null);
+  const { copiedKey: copied, markCopied, clear: clearCopied } = useCopyFeedback<'body' | 'trace'>(1800);
   const requestSequence = useRef(0);
   const busy = useRef(false);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
 
@@ -219,9 +219,9 @@ function useDebugRequest(
   useEffect(() => {
     return () => {
       requestSequence.current += 1;
-      if (copyTimer.current) clearTimeout(copyTimer.current);
+      clearCopied();
     };
-  }, []);
+  }, [clearCopied]);
 
   const attempt: AccountAPIDebugAttempt | undefined = result?.attempts[attemptIndex];
   const banned = isBannedAttempt(attempt);
@@ -242,7 +242,7 @@ function useDebugRequest(
     const sequence = ++requestSequence.current;
     setLoading(true);
     setFailure('');
-    setCopied(null);
+    clearCopied();
     try {
       const targetModel = endpoint === 'streamGenerateContent' ? selectedModelRef.current : '';
       const next = targetModel
@@ -285,9 +285,7 @@ function useDebugRequest(
     const text = kind === 'trace' ? JSON.stringify(result, null, 2) : detailBody;
     if (await copyTextToClipboard(text)) {
       if (sequence !== requestSequence.current) return;
-      setCopied(kind);
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(null), 1800);
+      markCopied(kind);
     }
   };
 
@@ -297,7 +295,7 @@ function useDebugRequest(
     setEndpoint(next);
     setResult(null);
     setFailure('');
-    setCopied(null);
+    clearCopied();
     setAttemptIndex(0);
     setDetailTab('response');
   };
@@ -306,7 +304,7 @@ function useDebugRequest(
   const attemptError = attempt && attempt.error && !attempt.error.startsWith('HTTP ') ? attempt.error : '';
   return {
     copied, canCopy, copyResult, loading, changeEndpoint, sendRequest, result, error, attemptIndex,
-    setAttemptIndex, setCopied, attempt, isPreflight, banned, appealUrl, attemptError, detailTab,
+    setAttemptIndex, clearCopied, attempt, isPreflight, banned, appealUrl, attemptError, detailTab,
     formatted, isStructuredBody, detailBody, setDetailTab, setFormatted
   };
 }
@@ -370,7 +368,7 @@ function renderDebugForm(
 }
 
 function renderDebugAttempts(
-  { result, loading, attemptIndex, setAttemptIndex, setCopied, attempt, isPreflight, banned, appealUrl,
+  { result, loading, attemptIndex, setAttemptIndex, clearCopied, attempt, isPreflight, banned, appealUrl,
     attemptError, detailTab, formatted, isStructuredBody, detailBody, copied, setDetailTab,
     setFormatted, copyResult, sendRequest }: ReturnType<typeof useDebugRequest>
 ) {
@@ -383,7 +381,7 @@ function renderDebugAttempts(
         isBannedAttempt={isBannedAttempt}
         onSelectAttempt={(index) => {
           setAttemptIndex(index);
-          setCopied(null);
+          clearCopied();
         }}
       />
       <DebugResponseInspector
@@ -400,7 +398,7 @@ function renderDebugAttempts(
         loading={loading}
         onChangeDetailTab={(next) => {
           setDetailTab(next);
-          setCopied(null);
+          clearCopied();
         }}
         onChangeFormatted={setFormatted}
         onCopyBody={() => void copyResult('body')}

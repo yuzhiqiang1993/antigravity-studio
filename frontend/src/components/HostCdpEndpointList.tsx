@@ -11,7 +11,7 @@ import {
   type CdpHostKey,
   type CdpHostState,
   supportsArgvDebugEnable,
-} from './hostCdpLogic';
+} from '../domain/host/cdpLogic';
 
 export type OrderedHostItem = HostCDPStatus & { hostKey: CdpHostKey; resolvedState: CdpHostState };
 

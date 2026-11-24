@@ -4,7 +4,7 @@ import { ChevronDown, Zap } from 'lucide-react';
 import type { TitleModelOption } from '../types/ipc';
 import { useTranslation } from '../i18n';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from './StudioMenu';
-import { buildOptimizeModelChoices, type OptimizeModelChoice } from './hostCdpLogic';
+import { buildOptimizeModelChoices, type OptimizeModelChoice } from '../domain/host/cdpLogic';
 
 export interface AuxiliaryModelSelectorProps {
   activeModel: string;

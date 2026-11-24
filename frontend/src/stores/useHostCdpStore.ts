@@ -7,7 +7,7 @@ import {
   DEFAULT_COMPOSER_HUD_CONFIG,
   normalizeCdpHostKey,
   normalizeComposerConfig,
-} from '../components/hostCdpLogic';
+} from '../domain/host/cdpLogic';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export interface HostCdpActionResult {

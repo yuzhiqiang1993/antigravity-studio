@@ -3,12 +3,11 @@
  */
 
 import type { ContextBreakdown } from '../../types/ipc';
+import type { HostKey } from '../../types';
 
 // =============================================================================
 // 1. 宿主类型（严格限定 4 种：app / extension / cli / ide，绝不引入第三方 IDE）
 // =============================================================================
-
-export type HostKey = 'app' | 'extension' | 'cli' | 'ide';
 
 /** 宿主官方下载页（1:1 对齐 HostType.officialUrl） */
 export const HOST_OFFICIAL_URL: Record<HostKey, string> = {
@@ -44,11 +43,34 @@ export const CLI_LAUNCH_COMMAND = 'agy-studio --dangerously-skip-permissions';
  * 后端 `DetectClientSource` 返回的是展示名，若直接当作 `source_host` 下发，
  * 早期实现会因为匹配不到宿主而丢掉整条光缆。
  */
+const THIRD_PARTY_HOST_SUBSTRINGS = [
+  'cursor',
+  'windsurf',
+  'jetbrains',
+  'intellij',
+  'vscodium',
+  'xcode',
+  'chrome',
+  'browser',
+] as const;
+const THIRD_PARTY_HOST_WORDS = ['zed', 'trae', 'firefox', 'safari', 'sublime', 'neovim'] as const;
+
 export function normalizeHostKey(raw: unknown): HostKey | null {
   const value = String(raw ?? '')
     .trim()
     .toLowerCase();
   if (!value) return null;
+
+  const words = value.split(/[^a-z0-9]+/).filter(Boolean);
+  const wordSet = new Set(words);
+  const hasWord = (word: string) => wordSet.has(word);
+
+  if (
+    THIRD_PARTY_HOST_SUBSTRINGS.some((kw) => value.includes(kw)) ||
+    THIRD_PARTY_HOST_WORDS.some((word) => wordSet.has(word))
+  ) {
+    return null;
+  }
 
   // App：Antigravity App 桌面端
   if (
@@ -69,26 +91,18 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
     value.includes('vs-code') ||
     value.includes('visual studio code') ||
     value.includes('cockpit') ||
-    value.includes('extension')
+    (hasWord('extension') && hasWord('antigravity'))
   ) {
     return 'extension';
   }
-  // CLI / IDE 用单词边界判断，避免 "Other Client" 里的 client 被误判成 cli
-  const words = value.split(/[^a-z0-9]+/).filter(Boolean);
-  const hasWord = (word: string) => words.includes(word);
 
   // CLI
   if (value === 'cli' || hasWord('cli') || value.startsWith('agy')) return 'cli';
-  // IDE：Antigravity IDE / Cursor / JetBrains / Zed / Xcode
+  // IDE：Antigravity IDE（含 codeium UA 特征）
   if (
     value === 'ide' ||
     value === 'antigravity_ide' ||
     hasWord('ide') ||
-    value.includes('cursor') ||
-    value.includes('jetbrains') ||
-    value.includes('intellij') ||
-    value.includes('zed') ||
-    value.includes('xcode') ||
     value.includes('codeium')
   ) {
     return 'ide';
@@ -320,7 +334,7 @@ export interface TargetCardNode {
 // 5. 后端载荷归一化（同时兼容 ActiveSessionNodeState 与 SessionItem 两种形状）
 // =============================================================================
 
-function firstNonEmpty(...values: unknown[]): string {
+export function firstNonEmpty(...values: unknown[]): string {
   for (const value of values) {
     if (value === null || value === undefined) continue;
     const text = String(value).trim();
@@ -394,7 +408,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
   // 宿主判定优先级：后端权威字段 `source_host` / `source_type` 优先，
   // 前端派生字段 `sourceHost` 仅作兜底（它可能被上游 map 逻辑统一写成 app）。
   const sourceHost = normalizeHostKey(
-    raw.source_host ?? raw.source_type ?? raw.sourceType ?? raw.sourceHost ?? raw.client,
+    firstNonEmpty(raw.source_host, raw.source_type, raw.sourceType, raw.sourceHost, raw.client),
   );
 
   const isOfficial =

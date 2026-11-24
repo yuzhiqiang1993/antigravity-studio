@@ -1,7 +1,5 @@
-import { StudioTextColors, normalizePaletteId, type ThemePaletteId } from './tokens';
+import { StudioTextColors, normalizePaletteId, type MD3ColorScheme, type ThemePaletteId } from './tokens';
 import { Palettes } from './palettes';
-import { StudioApi } from '../ipc/bindings';
-import { isMyGo } from 'mygo-runtime';
 
 const DARK_TEXT_ACCENT: Record<ThemePaletteId, string> = {
   white: '#38BDF8',
@@ -10,13 +8,20 @@ const DARK_TEXT_ACCENT: Record<ThemePaletteId, string> = {
   red: '#FB7185',
 };
 
-/**
- * Apply Material 3 Theme CSS Custom Properties & Dark Mode Class
- */
-export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string): void {
-  if (typeof document === 'undefined') return;
+export interface ThemeAppearance {
+  isDark: boolean;
+  paletteId: ThemePaletteId;
+  scheme: MD3ColorScheme;
+  surfaceColor: string;
+}
 
-  const root = document.documentElement;
+/**
+ * 解析当前主题模式与调色板对应的深浅态及 MD3 色彩方案。
+ */
+export function resolveThemeAppearance(
+  mode: 'system' | 'light' | 'dark',
+  paletteId: string,
+): ThemeAppearance {
   const isDark =
     mode === 'dark' ||
     (mode === 'system' &&
@@ -24,18 +29,36 @@ export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string)
       window.matchMedia &&
       window.matchMedia('(prefers-color-scheme: dark)').matches);
 
+  const normalizedId = normalizePaletteId(paletteId);
+  const palette = Palettes[normalizedId] || Palettes.white;
+  const scheme = isDark ? palette.dark : palette.light;
+
+  return {
+    isDark,
+    paletteId: normalizedId,
+    scheme,
+    surfaceColor: scheme.surface,
+  };
+}
+
+/**
+ * Apply Material 3 Theme CSS Custom Properties & Dark Mode Class
+ */
+export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string): string | null {
+  if (typeof document === 'undefined') return null;
+
+  const root = document.documentElement;
+  const { isDark, paletteId: normalizedId, scheme, surfaceColor } = resolveThemeAppearance(mode, paletteId);
+
   if (isDark) {
     root.classList.add('dark');
   } else {
     root.classList.remove('dark');
   }
 
-  const normalizedId = normalizePaletteId(paletteId);
   root.dataset.theme = isDark ? 'dark' : 'light';
   root.dataset.palette = normalizedId;
 
-  const palette = Palettes[normalizedId] || Palettes.white;
-  const scheme = isDark ? palette.dark : palette.light;
   const textColors = isDark ? StudioTextColors.dark : StudioTextColors.light;
 
   // Primary
@@ -102,13 +125,5 @@ export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string)
     isDark ? DARK_TEXT_ACCENT[normalizedId] : scheme.onPrimaryContainer,
   );
 
-  const isTrayPopover =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('tray') === '1';
-
-  if (isMyGo() && !isTrayPopover) {
-    void StudioApi.setWindowBackgroundColor(scheme.surface).catch((error) => {
-      console.warn('[Theme] Failed to sync window background:', error);
-    });
-  }
+  return surfaceColor;
 }

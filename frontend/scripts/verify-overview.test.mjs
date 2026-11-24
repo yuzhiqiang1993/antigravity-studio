@@ -22,7 +22,7 @@ import {
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
   supportsArgvDebugEnable,
-} from '../src/components/hostCdpLogic.ts';
+} from '../src/domain/host/cdpLogic.ts';
 import { OverviewTopologySection } from '../src/screens/Overview/components/OverviewTopologySection.tsx';
 import { resolveHostTraffic } from '../src/domain/overview/hostTraffic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';

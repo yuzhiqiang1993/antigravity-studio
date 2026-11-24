@@ -39,7 +39,8 @@ function harness(accountId = 'target-id', endpoint = 'loadCodeAssist', selectedM
     selectedModelRef: { current: selectedModel },
     t: (key) => key,
     StudioApi: { debugAccountAPI: (...args) => { calls.push(args); return pending.promise; } },
-    ...Object.fromEntries(Object.keys(state).map((key) => [
+    clearCopied: () => { state.copied = null; },
+    ...Object.fromEntries(Object.keys(state).filter((key) => key !== 'copied').map((key) => [
       `set${key[0].toUpperCase()}${key.slice(1)}`, (value) => { state[key] = value; },
     ])),
   };
@@ -115,7 +116,7 @@ test('actual unmount cleanup invalidates late replies; reopening has independent
   assert.ok(effect, 'lifecycle effect exists');
   const cleanup = compile(effect, {
     document: { activeElement: null }, HTMLElement: class {},
-    contentRef: { current: null }, copyTimer: { current: null }, requestSequence: h.context.requestSequence,
+    contentRef: { current: null }, clearCopied: () => {}, requestSequence: h.context.requestSequence,
   })();
   cleanup();
   const afterUnmount = { ...h.state };
@@ -135,7 +136,7 @@ test('late clipboard completion cannot set feedback for another request', async 
   const copy = compile(initializer('copyResult'), {
     result: response(), detailBody: '{"ok":true}', requestSequence: sequence,
     copyTextToClipboard: (text) => { copiedText = text; return clipboard.promise; },
-    setCopied: (value) => feedback.push(value), copyTimer: { current: null },
+    markCopied: (value) => feedback.push(value),
   });
   const run = copy('trace');
   sequence.current += 1;

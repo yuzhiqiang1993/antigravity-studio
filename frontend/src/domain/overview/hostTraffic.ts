@@ -30,11 +30,8 @@ export function resolveHostTraffic(hosts: HostDetailedStatus[], sessions: Topolo
 export function classifyHostChannels(hosts: HostDetailedStatus[], activeSessionCounts: Record<string, number>) {
   const hostMap: Partial<Record<HostKey, HostDetailedStatus>> = {};
   (hosts ?? []).forEach((h) => {
-    const type = (h.type || '').toLowerCase();
-    if (type === 'app' || type === 'standalone_app' || type.includes('app')) hostMap.app = h;
-    else if (type === 'extension' || type === 'vscode' || type.includes('extension')) hostMap.extension = h;
-    else if (type === 'cli') hostMap.cli = h;
-    else if (type === 'ide') hostMap.ide = h;
+    const key = normalizeHostKey(h.type);
+    if (key) hostMap[key] = h;
   });
   const connectedKeys = SORTED_HOST_KEYS.filter((key) => isManagedTopologyHost(hostMap[key]) || activeSessionCounts[key] > 0);
   const idleKeys = SORTED_HOST_KEYS.filter((key) => !connectedKeys.includes(key));

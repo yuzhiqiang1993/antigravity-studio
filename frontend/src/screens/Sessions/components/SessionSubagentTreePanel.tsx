@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Bot, Copy, GitBranch, Loader2, RefreshCw } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
 import type { SessionSubagentNode, SessionSubagentTree } from '../../../types/ipc';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { formatDuration, formatTokensCompact } from '../../../utils/format';
@@ -161,8 +162,8 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id:
   onCopyId,
 }) => {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copiedKey, markCopied, triggerCopy } = useCopyFeedback<'id'>(1200);
+  const copied = copiedKey === 'id';
   const indentPx = Math.max(0, Math.min(node.depth - 1, 5)) * 16;
   const title = node.role?.trim() || node.type_name?.trim() || node.id.slice(0, 8);
   const actualModel = node.display_model?.trim() || node.model_id?.trim() || '';
@@ -170,16 +171,13 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id:
   const isRewritten = Boolean(requestedModel && node.model_id && requestedModel !== node.model_id);
   const statusBadge = resolveSubagentStatusBadge(node.status, node.action_label, t);
 
-  useEffect(() => () => {
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-  }, []);
-
   const handleCopy = () => {
-    if (onCopyId) onCopyId(node.id);
-    else void navigator.clipboard?.writeText(node.id);
-    setCopied(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopied(false), 1200);
+    if (onCopyId) {
+      onCopyId(node.id);
+      markCopied('id');
+    } else {
+      void triggerCopy('id', node.id);
+    }
   };
 
   return (

@@ -10,7 +10,7 @@ import { StudioButton } from './StudioButton';
 import { StudioIconButton } from './StudioIconButton';
 import { StudioSwitch } from './StudioSwitch';
 import { StudioTooltip } from './StudioTooltip';
-import type { HostCdpOverviewSummary } from './hostCdpLogic';
+import type { HostCdpOverviewSummary } from '../domain/host/cdpLogic';
 import {
   HostCdpEndpointList,
   type HostCdpEndpointListProps,

@@ -98,7 +98,10 @@ export const systemApi = {
   },
 
   // App Configuration
-  setWindowBackgroundColor: (color: string): Promise<void> => StudioService.setWindowBackgroundColor(color),
+  setWindowBackgroundColor: async (color: string): Promise<void> => {
+    if (!isMyGo()) return;
+    await StudioService.setWindowBackgroundColor(color);
+  },
 
   getConfig: async (): Promise<AppConfig> => {
     return await StudioService.getConfig();

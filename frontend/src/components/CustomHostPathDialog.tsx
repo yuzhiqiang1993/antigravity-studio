@@ -5,6 +5,7 @@ import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { notify } from '../stores/useNotificationStore';
 import { configSaveErrorMessage, runConfigSave } from '../utils/configSave';
 import { StudioApi } from '../ipc/bindings';
+import { normalizeHostKey } from '../domain/topology/types';
 import { StudioTextField } from './StudioTextField';
 import { StudioButton } from './StudioButton';
 
@@ -123,12 +124,8 @@ function useDetectedHostPath(hostKey: string, detectedPath?: string) {
     StudioApi.getHosts()
       .then((hosts) => {
         if (cancelled) return;
-        const target = hosts.find((h) => {
-          const type = (h.type || '').toLowerCase();
-          if (hostKey === 'app' && (type === 'app' || type === 'standalone_app')) return true;
-          if (hostKey === 'extension' && (type === 'extension' || type === 'vscode')) return true;
-          return type === hostKey;
-        });
+        const targetKey = normalizeHostKey(hostKey) ?? hostKey.toLowerCase();
+        const target = hosts.find((h) => (normalizeHostKey(h.type) ?? (h.type || '').toLowerCase()) === targetKey);
         if (target?.install_path) {
           setActiveDetectedPath(target.install_path);
         }

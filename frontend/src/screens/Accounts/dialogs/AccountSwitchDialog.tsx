@@ -6,8 +6,10 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../../../domain/quota/types';
+import { normalizeHostKey } from '../../../domain/topology/types';
 import { TierBadgeStyle, resolveAccountTierBadge } from '../tierBadge';
 
 export type RestartHostKey = 'ide' | 'app' | 'extension';
@@ -16,11 +18,9 @@ export function buildSwitchConfirmPayload(
   hosts: HostDetailedStatus[],
   restartSelection: Record<RestartHostKey, boolean>,
 ) {
-  const ideRunning = hosts.some((host) => host.type === 'ide' && host.is_running === true);
-  const appRunning = hosts.some((host) => host.type === 'app' && host.is_running === true);
-  const vsCodeRunning = hosts.some(
-    (host) => (host.type === 'extension' || host.type === 'vscode') && host.is_running === true,
-  );
+  const ideRunning = hosts.some((host) => normalizeHostKey(host.type) === 'ide' && host.is_running === true);
+  const appRunning = hosts.some((host) => normalizeHostKey(host.type) === 'app' && host.is_running === true);
+  const vsCodeRunning = hosts.some((host) => normalizeHostKey(host.type) === 'extension' && host.is_running === true);
   return {
     applyToIde: true,
     applyToAppCli: true,
@@ -71,12 +71,13 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   isDark,
 }) => {
   const { t } = useTranslation();
-  const ide = hosts.find((host) => host.type === 'ide');
-  const app = hosts.find((host) => host.type === 'app');
-  const extension = hosts.find((host) => host.type === 'extension' || host.type === 'vscode');
-  const cli = hosts.find((host) => host.type === 'cli');
+  const ide = hosts.find((host) => normalizeHostKey(host.type) === 'ide');
+  const app = hosts.find((host) => normalizeHostKey(host.type) === 'app');
+  const extension = hosts.find((host) => normalizeHostKey(host.type) === 'extension');
+  const cli = hosts.find((host) => normalizeHostKey(host.type) === 'cli');
 
-  const [emailCopied, setEmailCopied] = useState(false);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(2000);
+  const emailCopied = copiedKey === 'email';
   const [isCheckingHosts, setIsCheckingHosts] = useState(true);
   const [hostCheckFailed, setHostCheckFailed] = useState(false);
   const [hostCheckAttempt, setHostCheckAttempt] = useState(0);
@@ -96,12 +97,6 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
     ).finally(() => { if (!disposed) setIsCheckingHosts(false); });
     return () => { disposed = true; };
   }, [onRefreshHosts, hostCheckAttempt]);
-
-  useEffect(() => {
-    if (!emailCopied) return;
-    const timer = window.setTimeout(() => setEmailCopied(false), 2000);
-    return () => window.clearTimeout(timer);
-  }, [emailCopied]);
 
   const runningHosts = [
     { key: 'ide' as const, title: 'Antigravity IDE', running: ide?.is_running === true },
@@ -156,14 +151,14 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
         </>
       }
     >
-      {renderSwitchTarget(isDark, t, displayEmail, targetAccount, setEmailCopied, emailCopied, tier, tierStyle)}
+      {renderSwitchTarget(isDark, t, displayEmail, () => void triggerCopy('email', targetAccount.profile?.email || ''), emailCopied, tier, tierStyle)}
 
       {renderHostRestartOptions(t, isCheckingHosts, hostCheckFailed, hasRunningClients, isSwitching, setIsCheckingHosts, setHostCheckAttempt, runningHosts, restartSelection, setRestartHostSelected, extension, cli)}
     </StudioDialogScaffold>
   );
 };
 
-function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: TranslationParams) => string, displayEmail: string, targetAccount: AccountInfo, setEmailCopied: React.Dispatch<React.SetStateAction<boolean>>, emailCopied: boolean, tier: AccountTier | null, tierStyle: TierBadgeStyle | null) {
+function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: TranslationParams) => string, displayEmail: string, onCopyEmail: () => void, emailCopied: boolean, tier: AccountTier | null, tierStyle: TierBadgeStyle | null) {
   return <div
     className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
     style={{
@@ -178,14 +173,7 @@ function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: Translat
       <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })}>
         <button
           type="button"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(targetAccount.profile?.email || '');
-              setEmailCopied(true);
-            } catch {
-              // 剪贴板不可用不影响切号。
-            }
-          }}
+          onClick={onCopyEmail}
           className="flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
         >
           <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{displayEmail}</span>
