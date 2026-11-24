@@ -42,7 +42,7 @@ func readTranscriptForTitle(
 		if ctx != nil && ctx.Err() != nil {
 			return
 		}
-		rawLine, oversized, readErr := readJSONLLine(reader, maxTranscriptLineBytes)
+		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
 		if !oversized && len(rawLine) > 0 {
 			trimmed := bytes.TrimSpace(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf")))
 			if len(trimmed) > 0 {
@@ -134,7 +134,7 @@ func readFullUserInputs(ctx context.Context, path string, wanted map[string]bool
 		if ctx != nil && ctx.Err() != nil {
 			return result
 		}
-		rawLine, oversized, readErr := readJSONLLine(reader, maxTranscriptLineBytes)
+		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
 		if !oversized && len(rawLine) > 0 {
 			line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
 			if line != "" && strings.Contains(line, `"USER_INPUT"`) {
@@ -174,7 +174,7 @@ func readCLIHistoryForTitle(ctx context.Context, path, sessionID string, onUserI
 		if ctx != nil && ctx.Err() != nil {
 			return
 		}
-		rawLine, oversized, readErr := readJSONLLine(reader, maxTranscriptLineBytes)
+		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
 		if !oversized && len(rawLine) > 0 {
 			var entry struct {
 				ConversationID string `json:"conversationId"`
@@ -199,7 +199,12 @@ func readCLIHistoryForTitle(ctx context.Context, path, sessionID string, onUserI
 
 // firstMarkdownTitle 流式读取 Markdown 文档的首个标题行，避免整份读入内存。
 func firstMarkdownTitle(path string) string {
-	if path == "" {
+	return FirstMarkdownTitleWithLimit(path, 80, false)
+}
+
+// FirstMarkdownTitleWithLimit 流式提取 Markdown 首行标题（fallbackFirstNonEmpty 为 true 时兼容无 # 前缀的非空首行）。
+func FirstMarkdownTitleWithLimit(path string, maxRunes int, fallbackFirstNonEmpty bool) string {
+	if path == "" || maxRunes <= 0 {
 		return ""
 	}
 	file, err := os.Open(path)
@@ -210,14 +215,15 @@ func firstMarkdownTitle(path string) string {
 
 	reader := bufio.NewReaderSize(file, 8*1024)
 	for lineCount := 0; lineCount < 200; lineCount++ {
-		rawLine, oversized, readErr := readJSONLLine(reader, 64*1024)
+		rawLine, oversized, readErr := ReadJSONLLine(reader, 64*1024)
 		if !oversized && len(rawLine) > 0 {
 			line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
 			if strings.HasPrefix(line, "#") {
-				title := strings.TrimSpace(strings.TrimLeft(line, "#"))
-				if title != "" {
-					return TruncateRunes(title, 80)
+				if title := strings.TrimSpace(strings.TrimLeft(line, "#")); title != "" {
+					return TruncateRunes(title, maxRunes)
 				}
+			} else if fallbackFirstNonEmpty && line != "" {
+				return TruncateRunes(line, maxRunes)
 			}
 		}
 		if readErr != nil {

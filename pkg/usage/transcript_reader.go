@@ -2,10 +2,10 @@ package usage
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"io"
 	"math"
 	"os"
@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // ReadTranscriptEntries 从 brain/<id>/.system_generated/logs/transcript.jsonl (或 transcript_full.jsonl)
@@ -43,15 +46,25 @@ func ReadTranscriptEntries(transcriptPath string, conversationID string, appSour
 	var rawEntries []ParsedEntry
 	lineNum := 0
 	for {
-		line, readErr := reader.ReadString('\n')
+		rawLine, oversized, readErr := session.ReadJSONLLine(reader, session.MaxTranscriptLineBytes)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return nil, title, readErr
 		}
-		lineNum++
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "{") && containsTranscriptUsageKeyword(trimmed) {
-			extracted := parseTranscriptUsageLine(trimmed, conversationID, resolvedSource, fallbackTs, lineNum)
-			rawEntries = append(rawEntries, extracted...)
+		if len(rawLine) > 0 || oversized {
+			lineNum++
+		}
+		if !oversized && len(rawLine) > 0 {
+			trimmedBytes := bytes.TrimSpace(rawLine)
+			if lineNum == 1 {
+				trimmedBytes = bytes.TrimSpace(bytes.TrimPrefix(trimmedBytes, []byte("\xef\xbb\xbf")))
+			}
+			if len(trimmedBytes) > 0 && trimmedBytes[0] == '{' {
+				trimmed := string(trimmedBytes)
+				if containsTranscriptUsageKeyword(trimmed) {
+					extracted := parseTranscriptUsageLine(trimmed, conversationID, resolvedSource, fallbackTs, lineNum)
+					rawEntries = append(rawEntries, extracted...)
+				}
+			}
 		}
 		if errors.Is(readErr, io.EOF) {
 			break

@@ -1,13 +1,9 @@
 package usage
 
 import (
-	"bufio"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,36 +11,13 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	_ "modernc.org/sqlite"
 )
 
 // parseTimestampMessage 解析 google.protobuf.Timestamp 消息 (field 1: seconds, field 2: nanos)。
 func parseTimestampMessage(timestampBytes []byte) (int64, string) {
-	if len(timestampBytes) == 0 {
-		return 0, ""
-	}
-	fields, err := store.ReadProtoFields(timestampBytes)
-	if err != nil {
-		return 0, ""
-	}
-	secField := store.FindProtoField(fields, 1, store.WireVarint)
-	if secField == nil || secField.Varint == 0 {
-		return 0, ""
-	}
-	seconds := int64(secField.Varint)
-	if seconds <= 0 {
-		return 0, ""
-	}
-	var nanos int64
-	if nanoField := store.FindProtoField(fields, 2, store.WireVarint); nanoField != nil {
-		nanos = int64(nanoField.Varint)
-	}
-	if nanos < 0 || nanos > 999999999 {
-		nanos = 0
-	}
-	epochMillis := seconds*1000 + nanos/1000000
-	iso := time.Unix(seconds, nanos).UTC().Format(time.RFC3339Nano)
-	return epochMillis, iso
+	return session.ParseProtoTimestamp(timestampBytes)
 }
 
 // parseDurationMillis 解析 google.protobuf.Duration 消息 (field 1: seconds, field 2: nanos) 为毫秒。
@@ -200,30 +173,8 @@ func resolveBrainTitleAndSourceFromBrainDir(brainDir, conversationID, defaultApp
 
 	// 2. 检查 task.md 提取第一行作为标题
 	if title == defaultTitle {
-		taskPath := filepath.Join(brainDir, "task.md")
-		if file, err := os.Open(taskPath); err == nil {
-			defer file.Close()
-			reader := bufio.NewReader(file)
-			for {
-				line, err := reader.ReadString('\n')
-				if err != nil && !errors.Is(err, io.EOF) {
-					break
-				}
-				line = strings.TrimSpace(line)
-				line = strings.TrimPrefix(line, "#")
-				line = strings.TrimSpace(line)
-				if line != "" {
-					if len([]rune(line)) > 40 {
-						title = string([]rune(line)[:40])
-					} else {
-						title = strings.Clone(line)
-					}
-					break
-				}
-				if err != nil {
-					break
-				}
-			}
+		if extracted := session.FirstMarkdownTitleWithLimit(filepath.Join(brainDir, "task.md"), 40, true); extracted != "" {
+			title = extracted
 		}
 	}
 
@@ -247,20 +198,7 @@ func resolveEffectiveBrainAppSource(brainDir, defaultAppSource string) string {
 }
 
 func resolveBrainTranscriptPath(brainConvoDir string) (string, os.FileInfo, bool) {
-	logsDir := filepath.Join(brainConvoDir, ".system_generated", "logs")
-	transcript0 := filepath.Join(logsDir, "transcript.jsonl")
-	transcript1 := filepath.Join(logsDir, "transcript_full.jsonl")
-	info0, err0 := os.Stat(transcript0)
-	if err0 == nil && info0.Mode().IsRegular() && info0.Size() > 0 {
-		return transcript0, info0, true
-	}
-	if info1, err1 := os.Stat(transcript1); err1 == nil && info1.Mode().IsRegular() {
-		return transcript1, info1, true
-	}
-	if err0 == nil && info0.Mode().IsRegular() {
-		return transcript0, info0, true
-	}
-	return "", nil, false
+	return session.ResolveBrainTranscriptPath(brainConvoDir)
 }
 
 func resolveConversationFallbackTranscriptPath(dbPath, conversationID string) (string, bool) {

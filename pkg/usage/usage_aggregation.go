@@ -250,50 +250,34 @@ func compareUsageTokensDescID(aTokens int64, aID string, bTokens int64, bID stri
 	return cmp.Compare(aID, bID)
 }
 
-func usagePriceLookup(pricing *store.PricingCatalog) func([]string) cachedPricingLookup {
-	priceKeyLookups := map[string]cachedPricingLookup{}
+func memoizePricingLookup(resolve func([]string) cachedPricingLookup) func([]string) cachedPricingLookup {
+	cache := map[string]cachedPricingLookup{}
 	return func(keys []string) cachedPricingLookup {
 		if len(keys) == 0 {
 			return cachedPricingLookup{}
 		}
 		sig := strings.Join(keys, "\x00")
-		if res, exists := priceKeyLookups[sig]; exists {
+		if res, exists := cache[sig]; exists {
 			return res
 		}
-		rate, matchedKey, overrideKey, fromOverride, ok := pricing.LookupRateWithKeys(keys)
-		res := cachedPricingLookup{
-			rate:         rate,
-			key:          matchedKey,
-			overrideKey:  overrideKey,
-			fromOverride: fromOverride,
-			ok:           ok,
-		}
-		priceKeyLookups[sig] = res
+		res := resolve(keys)
+		cache[sig] = res
 		return res
 	}
 }
 
+func usagePriceLookup(pricing *store.PricingCatalog) func([]string) cachedPricingLookup {
+	return memoizePricingLookup(func(keys []string) cachedPricingLookup {
+		rate, matchedKey, overrideKey, fromOverride, ok := pricing.LookupRateWithKeys(keys)
+		return cachedPricingLookup{rate: rate, key: matchedKey, overrideKey: overrideKey, fromOverride: fromOverride, ok: ok}
+	})
+}
+
 func usageOverrideLookup(pricing *store.PricingCatalog) func([]string) cachedPricingLookup {
-	overrideLookups := map[string]cachedPricingLookup{}
-	return func(keys []string) cachedPricingLookup {
-		if len(keys) == 0 {
-			return cachedPricingLookup{}
-		}
-		sig := strings.Join(keys, "\x00")
-		if res, exists := overrideLookups[sig]; exists {
-			return res
-		}
+	return memoizePricingLookup(func(keys []string) cachedPricingLookup {
 		rate, matchedKey, overrideKey, ok := pricing.LookupOverrideWithKeys(keys)
-		res := cachedPricingLookup{
-			rate:         rate,
-			key:          matchedKey,
-			overrideKey:  overrideKey,
-			fromOverride: ok,
-			ok:           ok,
-		}
-		overrideLookups[sig] = res
-		return res
-	}
+		return cachedPricingLookup{rate: rate, key: matchedKey, overrideKey: overrideKey, fromOverride: ok, ok: ok}
+	})
 }
 
 func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
@@ -310,7 +294,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
 	}
 	for _, entry := range excluded {
-		if inRange(entry) && matcher.matchModel(entry.ModelID, entry.DisplayName) {
+		if inRange(entry) && matcher.matchModel(entry.ModelID) {
 			stats.ExcludedCalls++
 			stats.ExcludedTokens += entry.TotalTokens
 		}
@@ -334,7 +318,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		}
 		candidate.CallCount++
 		candidate.TotalTokens += entry.TotalTokens
-		if !matcher.matchModel(entry.ModelID, entry.DisplayName) {
+		if !matcher.matchModel(entry.ModelID) {
 			continue
 		}
 		estimate := estimateUsageCost(entry, lookupPriceKeys, lookupOverrideKeys)
@@ -443,7 +427,7 @@ func newUsageFilterMatcher(filters *model.UsageFilter) *usageFilterMatcher {
 func (m *usageFilterMatcher) matchSource(source string) bool {
 	return m == nil || m.allowAllSources || m.sources[normalizeSource(source)]
 }
-func (m *usageFilterMatcher) matchModel(id, display string) bool {
+func (m *usageFilterMatcher) matchModel(id string) bool {
 	return m == nil || m.allowAllModels || m.models[usageModelFilterKey(id)]
 }
 
