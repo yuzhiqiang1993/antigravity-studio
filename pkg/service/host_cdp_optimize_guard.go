@@ -133,11 +133,17 @@ func (s *StudioService) isAccountBlockedForAuxiliary(accountID, modelID string, 
 		scope = pool.ResolveQuotaScope(&snap, modelID)
 	}
 	if ct := s.accountPool.GetCooldownTracker(); ct != nil {
-		if ct.IsCoolingDown(accountID) {
-			return true
-		}
-		if modelID != "" && (ct.IsCoolingDown(accountID, family) || ct.IsCoolingDown(accountID, "quota/"+scope)) {
-			return true
+		if modelID == "" {
+			if ct.IsCoolingDown(accountID) {
+				return true
+			}
+		} else {
+			modelScope := "model/" + strings.ToLower(model.NormalizeModelID(modelID))
+			if ct.IsCoolingDown(accountID, family) ||
+				ct.IsCoolingDown(accountID, "quota/"+scope) ||
+				ct.IsCoolingDown(accountID, modelScope) {
+				return true
+			}
 		}
 	}
 	if cb := s.accountPool.GetCircuitBreaker(); cb != nil && modelID != "" {

@@ -94,6 +94,10 @@ func hasIndependentArgonQuota(snap *model.AccountQuotaSnapshot) bool {
 	return snap.HasIndependentArgonQuota(isArgonQuota)
 }
 
+func isIndependentArgonPool(quotaFamily string, snap *model.AccountQuotaSnapshot) bool {
+	return quotaFamily == model.QuotaGroupGeminiArgon && snap != nil && hasIndependentArgonQuota(snap)
+}
+
 func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	routingID, valid := accountRoutingModelID(snap, modelID, poolQuotas...)
 	if !valid {
