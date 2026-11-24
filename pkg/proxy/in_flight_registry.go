@@ -46,7 +46,6 @@ type activeEntry struct {
 	contextWeights       ContextWeights
 	contextBreakdown     *model.ContextBreakdown
 	completedAt          time.Time
-	cancelRetirement     chan struct{}
 }
 
 // QuotaResolverFunc 动态解析在途会话账号与模型的实时配额徽章文案
@@ -300,10 +299,6 @@ func (r *InFlightRegistry) RegisterSessionWithParams(params RegisterSessionParam
 	// Studio 辅助请求（提示词优化、会话标题生成）沿用会话归属，但不能替换主会话节点或中断其退场。
 	if oldReqID, ok := r.bySessionID[sessID]; ok && !isStudioAux {
 		if oldEntry, exists := r.sessions[oldReqID]; exists && oldEntry.isRetiring {
-			if oldEntry.cancelRetirement != nil {
-				close(oldEntry.cancelRetirement)
-				oldEntry.cancelRetirement = nil
-			}
 			delete(r.sessions, oldReqID)
 		}
 	}

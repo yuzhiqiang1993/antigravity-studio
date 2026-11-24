@@ -486,7 +486,6 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 func TestTrayContextMenuIcons(t *testing.T) {
 	sdfs := []func(float64, float64) float64{
 		drawFlyoutIconSDF,
-		drawLayersIconSDF,
 		drawWindowShowIconSDF,
 		drawWindowHideIconSDF,
 		drawFeatherIconSDF,

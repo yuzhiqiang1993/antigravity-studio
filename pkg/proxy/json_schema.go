@@ -1,9 +1,12 @@
 package proxy
 
 import (
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // 工具 JSON Schema 规范化。
@@ -237,6 +240,27 @@ func schemaHasArrayType(schemaType any) bool {
 // SchemaChanged 判断规范化前后是否发生变化（用于记录有损转换诊断）。
 func SchemaChanged(before, after any) bool {
 	return !reflect.DeepEqual(before, after)
+}
+
+func defaultObjectToolSchema() map[string]any {
+	return map[string]any{"type": "object", "properties": map[string]any{}}
+}
+
+func normalizeToolParameters(toolName string, params map[string]any, protocol string, diag *model.DiagnosticCollector) map[string]any {
+	if params == nil {
+		return defaultObjectToolSchema()
+	}
+	if normalized, ok := NormalizeJSONSchema(params).(map[string]any); ok {
+		if diag != nil && protocol != "" && SchemaChanged(params, normalized) {
+			diag.RecordWarning(
+				model.DiagnosticToolSchemaSanitized,
+				fmt.Sprintf("工具 '%s' 参数 Schema 被规范化清理", toolName),
+				protocol,
+			)
+		}
+		return normalized
+	}
+	return params
 }
 
 func normalizeSchemaType(child any) any {

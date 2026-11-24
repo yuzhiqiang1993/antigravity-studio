@@ -56,7 +56,6 @@ func (p *officialPipeline) handlePreflightRejected() {
 		p.attribution.StatusCode = statusCode
 		s.inFlightRegistry.UpdateAttribution(preReqID, "", "", true, p.attribution)
 		s.inFlightRegistry.FailSession(preReqID, model.PhaseFailed)
-		s.inFlightRegistry.CompleteSession(preReqID, 0)
 	}
 
 	recorder.RecordFailure(terminalActivityParams{
@@ -157,7 +156,7 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 		p.w.Header().Set("X-Accel-Buffering", "no")
 		p.w.WriteHeader(http.StatusOK)
 		// Cloud Code 逐帧按 protobuf JSON 解析，不能混入 OpenAI 的 [DONE] 标记。
-		encoder := NewGeminiStreamEncoder(IsCloudCodeEnvelope(p.cleanPath))
+		encoder := NewGeminiStreamEncoder(IsCloudCodeEnvelope(p.r.URL.Path) || IsCloudCodeEnvelope(p.cleanPath))
 		for _, frame := range encoder.Encode(NeutralChunk{
 			Kind: NeutralChunkError, ErrMessage: errorMessage, ErrStatus: statusCode,
 		}) {

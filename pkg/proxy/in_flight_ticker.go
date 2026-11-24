@@ -366,12 +366,6 @@ func (r *InFlightRegistry) Close() {
 		r.wakeTicker = nil
 		r.tickerRunning = false
 	}
-	for _, e := range r.sessions {
-		if e.cancelRetirement != nil {
-			close(e.cancelRetirement)
-			e.cancelRetirement = nil
-		}
-	}
 	r.sessions = make(map[string]*activeEntry)
 	r.bySessionID = make(map[string]string)
 }

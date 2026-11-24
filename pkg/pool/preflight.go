@@ -190,8 +190,9 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 		if res.Rejection != AdmissionRejectedRoutingBlock {
 			continue
 		}
-		quotaScope := "quota/" + ResolveQuotaScope(snap, modelID)
-		modelBlocked := p.cooldownTracker != nil && !passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker)
+		accRoutingID, _ := accountRoutingModelID(snap, modelID, opts.PoolQuotas)
+		quotaScope := "quota/" + ResolveQuotaScope(snap, modelID, opts.PoolQuotas)
+		modelBlocked := p.cooldownTracker != nil && !passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker, accRoutingID)
 		cooldownBlocked := p.cooldownTracker != nil &&
 			(p.cooldownTracker.IsCoolingDown(acc.ID, quotaFamily) || p.cooldownTracker.IsCoolingDown(acc.ID, quotaScope))
 		breakerBlocked := p.circuitBreaker != nil && !p.circuitBreaker.CanAcquireLease(acc.ID, quotaFamily, true)
@@ -304,61 +305,70 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 		if hasPreferredRule && !relayCfg.AllowModelPriorityFallback() && !preferredMap[acc.ID] {
 			continue
 		}
-		res := EvaluateAccountAdmission(acc, opts)
-		snap := res.Snapshot
-		eligibleQuota := res.Eligible
-		if !eligibleQuota && allowRelaxed && res.Rejection == AdmissionRejectedQuota {
-			eligibleQuota = HasFiveHourQuotaRemaining(snap, quotaFamily, false)
-		}
-		if !eligibleQuota {
-			continue
-		}
-		// 排除带配额耗尽锁或 403 模型长冷却的账号
-		if p.cooldownTracker != nil {
-			if p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, dCtx.ModelID)) || !passModelCooldown(acc.ID, snap, dCtx.ModelID, p.cooldownTracker) {
-				continue
-			}
-		}
-		accRoutingID, ok := accountRoutingModelID(snap, dCtx.ModelID)
-		if !ok {
-			continue
-		}
-		group := ResolveQuotaFamily(accRoutingID)
-		if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(dCtx.ModelID) == group && p.cooldownTracker != nil {
-			variants := ResolveKnownArgonVariantIDs(quotas)
-			variantBlocked := len(variants) == 0
-			for _, variant := range variants {
-				if p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
-					variantBlocked = true
-					break
-				}
-			}
-			if variantBlocked {
-				continue
-			}
-		}
-
-		var cdWait, cbWait time.Duration
-		if p.cooldownTracker != nil {
-			var cdOK bool
-			cdWait, cdOK = p.cooldownTracker.RemainingTransientCooldown(acc.ID, group)
-			if !cdOK {
-				continue
-			}
-		}
-		if p.circuitBreaker != nil {
-			var cbOK bool
-			cbWait, cbOK = p.circuitBreaker.RemainingOpenWait(acc.ID, group)
-			if !cbOK {
-				continue
-			}
-		}
-		wait := max(cdWait, cbWait)
+		wait := p.accountTransientRateLimitWait(acc, opts, quotas, dCtx.ModelID, quotaFamily, allowRelaxed)
 		if wait > 0 && (minWait == 0 || wait < minWait) {
 			minWait = wait
 		}
 	}
 	return minWait
+}
+
+func (p *AccountPool) accountTransientRateLimitWait(
+	acc model.AccountInfo,
+	opts AdmissionOptions,
+	quotas map[string]model.AccountQuotaSnapshot,
+	modelID, quotaFamily string,
+	allowRelaxed bool,
+) time.Duration {
+	res := EvaluateAccountAdmission(acc, opts)
+	snap := res.Snapshot
+	eligibleQuota := res.Eligible
+	if !eligibleQuota && allowRelaxed && res.Rejection == AdmissionRejectedQuota {
+		eligibleQuota = HasFiveHourQuotaRemaining(snap, quotaFamily, false)
+	}
+	if !eligibleQuota {
+		return 0
+	}
+	accRoutingID, ok := accountRoutingModelID(snap, modelID, quotas)
+	if !ok {
+		return 0
+	}
+	// 排除带配额耗尽锁或 403 模型长冷却的账号
+	if p.cooldownTracker != nil {
+		if p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID, quotas)) ||
+			!passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker, accRoutingID) {
+			return 0
+		}
+	}
+	group := ResolveQuotaFamily(accRoutingID)
+	if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(modelID) == group && p.cooldownTracker != nil {
+		variants := ResolveKnownArgonVariantIDs(quotas)
+		if len(variants) == 0 {
+			return 0
+		}
+		for _, variant := range variants {
+			if p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
+				return 0
+			}
+		}
+	}
+
+	var cdWait, cbWait time.Duration
+	if p.cooldownTracker != nil {
+		var cdOK bool
+		cdWait, cdOK = p.cooldownTracker.RemainingTransientCooldown(acc.ID, group)
+		if !cdOK {
+			return 0
+		}
+	}
+	if p.circuitBreaker != nil {
+		var cbOK bool
+		cbWait, cbOK = p.circuitBreaker.RemainingOpenWait(acc.ID, group)
+		if !cbOK {
+			return 0
+		}
+	}
+	return max(cdWait, cbWait)
 }
 
 func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.AccountQuotaSnapshot, modelID string, quotas map[string]model.AccountQuotaSnapshot) (string, bool) {

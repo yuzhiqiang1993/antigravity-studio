@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -142,7 +143,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 	upstreamErrorMessage := forwardRes.errorMessage
 	a.metrics = metrics
 	a.attribution.StatusCode = statusCode
-	if r.Context().Err() == context.Canceled {
+	if errors.Is(r.Context().Err(), context.Canceled) {
 		a.phase = model.PhaseCancelled
 	} else if statusCode < 400 {
 		if upstreamErrorSource == nil && (metrics == nil || !metrics.ResponseError) {

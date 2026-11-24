@@ -90,14 +90,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 		}
 	}
 
-	for k, vv := range upstreamResp.Header {
-		if isHopByHopHeader(k) || strings.EqualFold(k, "Content-Length") {
-			continue
-		}
-		for _, v := range vv {
-			p.w.Header().Add(k, v)
-		}
-	}
+	copyUpstreamResponseHeaders(p.w.Header(), upstreamResp.Header)
 	p.w.WriteHeader(upstreamResp.StatusCode)
 
 	contentType := strings.ToLower(upstreamResp.Header.Get("Content-Type"))
@@ -113,12 +106,6 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 	responseBody := &responseTransportReader{Reader: upstreamBody}
 	if isStreaming {
-		var onContext func(int64)
-		if p.isAiChat && s.inFlightRegistry != nil {
-			onContext = func(ctxTokens int64) {
-				s.inFlightRegistry.SetContextTokens(p.reqID, ctxTokens)
-			}
-		}
 		baseOnChunk := s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT)
 		p.metrics, p.responseErr = StreamSSEThroughWithHooks(p.w, responseBody, p.start, StreamSSEHooks{
 			OnChunk: func(tokens int, isFirst bool) {
@@ -129,7 +116,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 					baseOnChunk(tokens, isFirst)
 				}
 			},
-			OnContext:  onContext,
+			OnContext:  s.newStreamContextCallback(p.reqID, p.isAiChat),
 			OnActivity: s.newStreamActivityCallback(p.reqID, p.isAiChat),
 			OnModel:    []func(string){p.onResponseModel},
 		})

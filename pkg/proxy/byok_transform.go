@@ -242,9 +242,6 @@ type gzipReadCloser struct {
 }
 
 func (g *gzipReadCloser) Close() error {
-	if c, ok := g.Reader.(io.Closer); ok {
-		_ = c.Close()
-	}
 	if g.underlying != nil {
 		return g.underlying.Close()
 	}

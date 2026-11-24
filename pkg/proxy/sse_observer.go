@@ -301,47 +301,6 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 	o.parsePayloadValue(anyVal, now)
 }
 
-// stripLargeInlineDataFields 在观测超大生图 SSE 帧前将 inlineData.data 置空，避免在观测分支重复分配数 MB Base64 字符串。
-func stripLargeInlineDataFields(payload []byte) []byte {
-	const dataKey = `"data"`
-	idx := bytes.Index(payload, []byte(dataKey))
-	if idx < 0 || !json.Valid(payload) {
-		return nil
-	}
-	var out bytes.Buffer
-	out.Grow(min(len(payload), 16*1024))
-	cursor := 0
-	for cursor < len(payload) {
-		rel := bytes.Index(payload[cursor:], []byte(dataKey))
-		if rel < 0 {
-			out.Write(payload[cursor:])
-			break
-		}
-		pos := cursor + rel
-		valStart := skipJSONSpaces(payload, pos+len(dataKey))
-		if valStart >= len(payload) || payload[valStart] != ':' {
-			out.Write(payload[cursor : pos+len(dataKey)])
-			cursor = pos + len(dataKey)
-			continue
-		}
-		strStart := skipJSONSpaces(payload, valStart+1)
-		if strStart < len(payload) && payload[strStart] == '"' {
-			if strEnd := skipJSONString(payload, strStart); strEnd > 0 && strEnd-strStart > 4096 {
-				out.Write(payload[cursor:strStart])
-				out.WriteString(`""`)
-				cursor = strEnd
-				continue
-			}
-		}
-		out.Write(payload[cursor : pos+len(dataKey)])
-		cursor = pos + len(dataKey)
-	}
-	if !json.Valid(out.Bytes()) {
-		return nil
-	}
-	return out.Bytes()
-}
-
 type sseFrameObservation struct {
 	chunkTokens     int
 	hasText         bool

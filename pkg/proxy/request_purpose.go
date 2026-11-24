@@ -3,11 +3,9 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // RequestPurposeInfo 聚合网关在请求与响应两侧提取出的结构化用途与动作信息。
@@ -32,12 +30,8 @@ type RequestPurposeInfo struct {
 
 var (
 	agentMonitoringPattern     = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']agent_monitoring(?:[/"'])`)
-	pendingToolRegex           = regexp.MustCompile(`(?i)Tool:\s*([^\r\n]+)`)
-	stepTagRegex               = regexp.MustCompile(`(?i)<STEP_(\d+)>([^\r\n<]*)`)
 	checkpointFiveSegmentRegex = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']checkpoint/([0-9a-fA-F\-]{36})/\d+/[0-9a-fA-F\-]{36}/(\d+)`)
-	requestIdStepRegex         = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["'](?:agent|checkpoint)(?:/|\\/)[^"']*(?:/|\\/)(\d+)["']`)
 	subagentTaskRegex          = regexp.MustCompile(`(?m)^\*\*Task\*\*:\s*([^\r\n]+)`)
-	jsonBlockUnescapeReplacer  = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\\`, `\`)
 )
 
 // DetectRequestPurpose 从完整请求报文中深度解析请求用途、目标工具与上下文特征。
@@ -321,218 +315,6 @@ func isWebSearchRequestFull(bodyBytes, snippet []byte, sysInstruction string, ha
 		return false
 	}
 	return matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "search engine bot")
-}
-
-func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {
-	startIdx := bytes.LastIndex(promptBytes, []byte("<PENDING_TOOL_CALL>"))
-	if startIdx == -1 {
-		return
-	}
-	endIdx := bytes.Index(promptBytes[startIdx:], []byte("</PENDING_TOOL_CALL>"))
-	var block []byte
-	if endIdx != -1 {
-		block = promptBytes[startIdx : startIdx+endIdx]
-	} else {
-		block = promptBytes[startIdx:min(len(promptBytes), startIdx+4096)]
-	}
-
-	// 若未经 JSON 解码而直接命中原生 JSON 字符串（含 \n 与 \" 转义），尝试就地反转义。
-	if !bytes.Contains(block, []byte("\n")) && bytes.Contains(block, []byte(`\n`)) {
-		blockStr := string(block)
-		var decoded string
-		if json.Unmarshal([]byte(`"`+blockStr+`"`), &decoded) == nil {
-			block = []byte(decoded)
-		} else {
-			block = []byte(jsonBlockUnescapeReplacer.Replace(blockStr))
-		}
-	}
-
-	if m := pendingToolRegex.FindSubmatch(block); len(m) >= 2 {
-		info.PendingTool = strings.TrimSpace(string(m[1]))
-	}
-
-	argsIdx := bytes.Index(block, []byte("Arguments:"))
-	if argsIdx != -1 {
-		argsContent := block[argsIdx+len("Arguments:"):]
-		jsonStart := bytes.IndexByte(argsContent, '{')
-		if jsonStart != -1 {
-			jsonEnd := bytes.LastIndexByte(argsContent, '}')
-			if jsonEnd > jsonStart {
-				var args map[string]any
-				if json.Unmarshal(argsContent[jsonStart:jsonEnd+1], &args) == nil {
-					info.PendingTarget = extractTargetFromArgs(info.PendingTool, args)
-				}
-			}
-		}
-	}
-}
-
-func extractTargetFromArgs(tool string, args map[string]any) string {
-	switch strings.ToLower(tool) {
-	case "run_command", "bash", "execute_command":
-		for _, key := range []string{"CommandLine", "command", "cmd"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				cmd := strings.TrimSpace(val)
-				if idx := strings.IndexAny(cmd, "\r\n"); idx != -1 {
-					cmd = cmd[:idx]
-				}
-				return truncateRunes(cmd, 56)
-			}
-		}
-	case "edit_file", "write_file", "read_file", "replace_file_content", "view_file", "write_to_file":
-		for _, key := range []string{"Path", "path", "file_path", "target_file", "TargetFile"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				return truncateRunes(filepath.Base(strings.TrimSpace(val)), 40)
-			}
-		}
-	case "search_web", "web_search":
-		for _, key := range []string{"query", "q", "search_term"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				return truncateRunes(strings.TrimSpace(val), 48)
-			}
-		}
-	case "send_message", "invoke_subagent", "manage_subagents":
-		for _, key := range []string{"Role", "role", "TypeName", "typeName", "Recipient", "recipient"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				return truncateRunes(strings.TrimSpace(val), 40)
-			}
-		}
-	}
-
-	for _, key := range []string{"name", "target", "title", "query", "TaskId"} {
-		if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-			return truncateRunes(strings.TrimSpace(val), 40)
-		}
-	}
-	return ""
-}
-
-type promptContentItem struct {
-	Role  string `json:"role"`
-	Parts []struct {
-		Text string `json:"text"`
-	} `json:"parts"`
-}
-
-func extractContentsItems(bodyBytes []byte) []promptContentItem {
-	var root struct {
-		Request struct {
-			Contents []promptContentItem `json:"contents"`
-		} `json:"request"`
-		Contents []promptContentItem `json:"contents"`
-	}
-	if json.Unmarshal(bodyBytes, &root) != nil {
-		return nil
-	}
-	if len(root.Request.Contents) > 0 {
-		return root.Request.Contents
-	}
-	return root.Contents
-}
-
-func extractDecodedPromptText(bodyBytes []byte) []byte {
-	contents := extractContentsItems(bodyBytes)
-	if len(contents) == 0 {
-		return nil
-	}
-	var sb strings.Builder
-	for _, c := range contents {
-		for _, p := range c.Parts {
-			if p.Text != "" {
-				if sb.Len() > 0 {
-					sb.WriteByte('\n')
-				}
-				sb.WriteString(p.Text)
-			}
-		}
-	}
-	if sb.Len() == 0 {
-		return nil
-	}
-	return []byte(sb.String())
-}
-
-func matchRequestIDStep(bodyBytes, snippet []byte) []byte {
-	if len(snippet) > 0 {
-		if m := requestIdStepRegex.FindSubmatch(snippet); len(m) >= 2 {
-			return m[1]
-		}
-	}
-	if len(bodyBytes) > 0 {
-		head := bodyBytes[:min(len(bodyBytes), 32768)]
-		if m := requestIdStepRegex.FindSubmatch(head); len(m) >= 2 {
-			return m[1]
-		}
-		if len(bodyBytes) > 32768 {
-			tail := bodyBytes[max(0, len(bodyBytes)-16384):]
-			if m := requestIdStepRegex.FindSubmatch(tail); len(m) >= 2 {
-				return m[1]
-			}
-			if containsFoldASCII(bodyBytes, "requestid") {
-				if m := requestIdStepRegex.FindSubmatch(bodyBytes); len(m) >= 2 {
-					return m[1]
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func extractStepInfoFromRequest(bodyBytes, snippet []byte, info *RequestPurposeInfo) {
-	if info == nil || info.StepNumber != nil {
-		return
-	}
-	if stepBytes := matchRequestIDStep(bodyBytes, snippet); len(stepBytes) > 0 {
-		if stepNum, err := strconv.Atoi(string(stepBytes)); err == nil {
-			info.StepNumber = &stepNum
-		}
-	}
-}
-
-func extractStepInfo(promptBytes []byte, info *RequestPurposeInfo) {
-	allMatches := stepTagRegex.FindAllSubmatch(promptBytes, -1)
-	if len(allMatches) == 0 {
-		return
-	}
-	lastMatch := allMatches[len(allMatches)-1]
-	if stepNum, err := strconv.Atoi(string(lastMatch[1])); err == nil {
-		info.StepNumber = &stepNum
-	}
-	if len(lastMatch) >= 3 {
-		if title := strings.TrimSpace(string(lastMatch[2])); title != "" {
-			if idx := strings.Index(title, `\n`); idx != -1 {
-				title = strings.TrimSpace(title[:idx])
-			}
-			if title != "" {
-				info.StepTitle = truncateRunes(title, 48)
-			}
-		}
-	}
-}
-
-func extractSearchQuery(bodyBytes []byte, info *RequestPurposeInfo) {
-	for _, c := range extractContentsItems(bodyBytes) {
-		if c.Role != "" && !strings.EqualFold(c.Role, "user") {
-			continue
-		}
-		for _, p := range c.Parts {
-			if t := strings.TrimSpace(p.Text); t != "" {
-				info.SearchQuery = truncateRunes(t, 72)
-				return
-			}
-		}
-	}
-}
-
-func truncateRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
-		return s
-	}
-	runes := []rune(s)
-	if maxRunes <= 3 {
-		return string(runes[:maxRunes])
-	}
-	return string(runes[:maxRunes-3]) + "..."
 }
 
 // containsFoldASCII 以零额外内存分配实现纯 ASCII 大小写不敏感子串匹配。

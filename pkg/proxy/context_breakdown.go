@@ -239,13 +239,3 @@ func firstRawSpan(spans ...jsonFieldSpan) []byte {
 	}
 	return nil
 }
-
-func firstRawJSON(values ...json.RawMessage) json.RawMessage {
-	for _, v := range values {
-		trimmed := bytes.TrimSpace(v)
-		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
-			return trimmed
-		}
-	}
-	return nil
-}

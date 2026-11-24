@@ -2,7 +2,10 @@ package proxy
 
 import (
 	"errors"
+	"log"
+	"net/http"
 	"slices"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -203,4 +206,130 @@ func (p *officialPipeline) acquireInPlaceRetry() bool {
 		return false
 	}
 	return admitted
+}
+
+func (p *officialPipeline) retrySameAccountAuth() (retried bool, refreshFailed bool) {
+	if p.finalAccount == nil || p.refreshedAccounts[p.finalAccount.ID] {
+		return false, false
+	}
+	p.refreshedAccounts[p.finalAccount.ID] = true
+	account, ok := p.server.recoverFromUnauthorized(p.r.Context(), p.finalAccount)
+	if !ok {
+		return false, true
+	}
+	if p.isAiChat && !p.acquireInPlaceRetry() {
+		return false, false
+	}
+	p.finalAccount, p.tokenRefreshed = account, true
+	return true, false
+}
+
+const (
+	maxServerOverloadedRetries   = 2
+	cachePreserveMinContextChars = 32768
+	maxCachePreserveRetryAfterMs = 3000
+	cachePreserveJitterMs        = 100
+)
+
+func (p *officialPipeline) shouldMicroWaitToPreserveCache(resp *http.Response, retryAfterMs int64) bool {
+	if !p.isAiChat || p.relayDisabled || p.cachePreservingWaitUsed || resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	if p.lastInspection.FailureKind != "rate_limited" || retryAfterMs <= 0 || retryAfterMs > maxCachePreserveRetryAfterMs {
+		return false
+	}
+	if p.requestStrategy != model.StrategyStickySession && p.requestStrategy != model.StrategyFailoverRelay {
+		return false
+	}
+	return p.contextWeights.TotalLen() >= cachePreserveMinContextChars
+}
+
+func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http.Response) bool {
+	s := p.server
+	retryAfterMs := p.lastInspection.RetryAfterMs
+	hasRetryAfter := retryAfterMs > 0
+	if headerRetryAfterMs, hasHeader := ParseRetryAfterMs(resp.Header); hasHeader {
+		if headerRetryAfterMs > retryAfterMs {
+			retryAfterMs = headerRetryAfterMs
+		}
+		hasRetryAfter = true
+	}
+
+	// 服务端模型级算力过载属于上游全局拥塞而非单账号故障：禁止遍历扫池连坐健康备用号，
+	// 仅做有限次短退避原地重试；仍过载则透传真实 503/429 由客户端原生重试接管。
+	if p.lastInspection.FailureKind == "server_overloaded" {
+		if attempt >= maxServerOverloadedRetries || retryAfterMs > 10*maxInPlaceBackoffMs {
+			log.Printf("[ProxyServer] 上游模型算力暂时不足 (%d, server_overloaded)，结束本地重试并透传客户端", resp.StatusCode)
+			return false
+		}
+		backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
+		log.Printf("[ProxyServer] 上游模型算力暂时不足 (%d, server_overloaded)，%dms 后原地重试 (第 %d/%d 次)",
+			resp.StatusCode, backoffMs, attempt+1, maxServerOverloadedRetries)
+		return p.retryAfterBackoff(backoffMs)
+	}
+
+	if p.shouldMicroWaitToPreserveCache(resp, retryAfterMs) {
+		p.cachePreservingWaitUsed = true
+		waitMs := min(retryAfterMs+cachePreserveJitterMs, maxInPlaceBackoffMs)
+		log.Printf("[ProxyServer] 账号 %s 命中高上下文短时限流 (context_chars=%d, retry_after=%dms)，原地微等 %dms 以保护 Prompt Cache",
+			accountEmailOf(p.finalAccount), p.contextWeights.TotalLen(), retryAfterMs, waitMs)
+		select {
+		case <-p.r.Context().Done():
+			return false
+		case <-time.After(time.Duration(waitMs) * time.Millisecond):
+		}
+		if p.acquireInPlaceRetry() {
+			return true
+		}
+	}
+
+	nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount)
+	if nextAccount == nil && resp.StatusCode == http.StatusTooManyRequests && p.isAiChat && p.relayEnabled {
+		retryCtx := p.dCtx
+		retryCtx.ActiveHostIDs = s.resolveActiveHostIDs()
+		retryCtx.FailedAccountIDs = slices.Clone(p.failedAccountIDs)
+		if decision, err := s.waitAndReselectTransientRateLimited(p.r.Context(), retryCtx); err == nil && decision != nil && decision.SelectedAccount != nil &&
+			decision.Strategy == p.requestStrategy && !slices.Contains(p.failedAccountIDs, decision.SelectedAccount.ID) && p.relayModeActive() {
+			p.onRelayDecision(decision)
+			nextAccount, nextRelayed = decision.SelectedAccount, decision.IsRelayed
+		} else if decision != nil {
+			p.releaseReservation(decision.Reservation)
+		}
+	}
+	if nextAccount != nil && (p.finalAccount == nil || nextAccount.ID != p.finalAccount.ID) {
+		log.Printf("[ProxyServer] 账号 %s 遭遇 %d，切换接力至 %s",
+			accountEmailOf(p.finalAccount), resp.StatusCode, nextAccount.Profile.Email)
+		return p.waitAndSwitchRelayAccount(nextAccount, nextRelayed)
+	}
+
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if !p.relayDisabled && (p.strictPoolReq || (p.isAiChat && pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon)) {
+			return false
+		}
+		if p.lastInspection.FailureKind == "quota_exhausted" {
+			log.Printf("[ProxyServer] 账号 %s 遭遇 429 配额耗尽 (quota_exhausted)，跳过无效原地重试", accountEmailOf(p.finalAccount))
+			return false
+		}
+		if p.lastInspection.FailureKind == "rate_limited" && retryAfterMs > 10*maxInPlaceBackoffMs {
+			log.Printf("[ProxyServer] 上游 429 建议退避 %dms 超过单次请求等待上限，结束原地重试", retryAfterMs)
+			return false
+		}
+	}
+
+	if attempt >= maxSameAccountTransportInPlaceRetries {
+		return false
+	}
+	backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
+	log.Printf("[ProxyServer] 上游返回 %d，%dms 后原地重试 (第 %d/%d 次)",
+		resp.StatusCode, backoffMs, attempt+1, maxSameAccountTransportInPlaceRetries)
+	return p.retryAfterBackoff(backoffMs)
+}
+
+func (p *officialPipeline) retryAfterBackoff(backoffMs int64) bool {
+	select {
+	case <-p.r.Context().Done():
+		return false
+	case <-time.After(time.Duration(backoffMs) * time.Millisecond):
+	}
+	return p.acquireInPlaceRetry()
 }
