@@ -225,16 +225,10 @@ func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bg
 	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
 		return err
 	}
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		cfg.QuotaAutoRefreshEnabled = enabled
 		cfg.QuotaActiveIntervalSeconds = activeSec
 		cfg.QuotaBackgroundIntervalSeconds = bgSec
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }

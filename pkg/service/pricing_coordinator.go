@@ -43,15 +43,3 @@ func (p *pricingCoordinator) currentSnapshot() *store.PricingCatalog {
 	}
 	return catalog.Snapshot()
 }
-
-func (p *pricingCoordinator) setCatalog(catalog *store.PricingCatalog) {
-	p.commitMu.Lock()
-	p.catalog = catalog
-	p.commitMu.Unlock()
-}
-
-func (p *pricingCoordinator) getCatalog() *store.PricingCatalog {
-	p.commitMu.Lock()
-	defer p.commitMu.Unlock()
-	return p.catalog
-}

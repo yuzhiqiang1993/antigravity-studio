@@ -71,7 +71,7 @@ func (s *StudioService) providerHTTPClient() *http.Client {
 // 供「添加供应商」向导使用：此时 Provider 还没落库，无法按 ID 查找，
 // 因此直接接受内联配置并复用 network.TestProviderModelWithClient 的真实探测。
 func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID string) *model.ModelTestResult {
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
 	defer cancel()
 	return network.TestProviderModelWithClient(ctx, provider, modelID, s.providerHTTPClient())
 }
@@ -81,7 +81,7 @@ func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID
 // 按协议选择端点与鉴权头，
 // 返回上游真实返回的模型及其元数据；失败时在结果里带回原因与原始报文。
 func (s *StudioService) FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
 	finish := s.beginProviderModelListing(provider)
 	result := catalog.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
@@ -277,7 +277,7 @@ func (s *StudioService) TestProviderModels(providerID string) ([]model.ModelTest
 
 // TestModelConnection 真实测试模型连通性与往返延迟
 func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
 	defer cancel()
 
 	modelID := req.BindingID

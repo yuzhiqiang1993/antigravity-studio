@@ -20,6 +20,7 @@ import (
 type updateManager struct {
 	mu                sync.RWMutex
 	wg                sync.WaitGroup
+	closed            bool
 	checker           *update.Checker
 	downloader        *update.Downloader
 	release           *model.ReleaseInfo
@@ -77,6 +78,10 @@ func (m *updateManager) CheckForUpdate(
 
 	var prevCancel context.CancelFunc
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, context.Canceled
+	}
 	prevVersion := ""
 	if m.release != nil {
 		prevVersion = m.release.CleanVersion()
@@ -163,6 +168,10 @@ func (m *updateManager) StartDownload(
 		parentCtx = context.Background()
 	}
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return errors.New("服务已关闭")
+	}
 	if m.downloader == nil {
 		m.downloader = update.NewDownloaderWithTransport("", update.SignatureRequired, transport)
 	}
@@ -352,7 +361,19 @@ func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
 }
 
 func (m *updateManager) Close(eventBus *EventBus) {
-	m.CancelDownload(eventBus)
+	m.mu.Lock()
+	m.closed = true
+	cancel := m.cancel
+	m.cancel = nil
+	m.downloadSeq++
+	m.downloadState = model.UpdateDownloadState{Status: "idle"}
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(model.UpdateDownloadState{Status: "idle"})
+	}
 	m.wg.Wait()
 }
 

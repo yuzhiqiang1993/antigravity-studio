@@ -108,12 +108,17 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 	return hosts
 }
 
-// startHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。
-func (s *StudioService) startHostWatcher() {
-	if s == nil {
-		return
+func toHostStatusEvent(item model.HostDetailedStatus, port int) model.HostStatusEvent {
+	return model.HostStatusEvent{
+		HostType:         item.Type,
+		Name:             item.Name,
+		IsInstalled:      item.IsInstalled,
+		InstallPath:      item.InstallPath,
+		Version:          item.Version,
+		IsRunning:        item.IsRunning,
+		IntegrationState: string(item.IntegrationState),
+		Port:             port,
 	}
-	s.startHostWatcherWithParent(s.operationContext())
 }
 
 func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
@@ -140,7 +145,7 @@ func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
 			if s.eventBus == nil {
 				return
 			}
-			port := s.proxyServer.GetActualPort()
+			port := s.gatewayPort()
 			for _, item := range changed {
 				log.Printf("[Host] watch host=%s state=%s config=%s running=%v", item.Type, item.IntegrationState, item.ConfigurationState, item.IsRunning)
 				// 宿主（及其 Language Server）重新启动后，接管必须重新下发，
@@ -151,16 +156,7 @@ func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-					HostType:         item.Type,
-					Name:             item.Name,
-					IsInstalled:      item.IsInstalled,
-					InstallPath:      item.InstallPath,
-					Version:          item.Version,
-					IsRunning:        item.IsRunning,
-					IntegrationState: string(item.IntegrationState),
-					Port:             port,
-				})
+				s.eventBus.EmitHostStatusChanged(toHostStatusEvent(item, port))
 			}
 		},
 	)
@@ -288,7 +284,7 @@ func (s *StudioService) stopHostWatcher() {
 // InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。
 func (s *StudioService) InjectHostProxy(hostType string) error {
 	start := time.Now()
-	port := s.proxyServer.GetActualPort()
+	port := s.gatewayPort()
 	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
 	s.syncHostCustomPaths()
 	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
@@ -328,20 +324,11 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	if err == nil {
 		if s.hostManager != nil {
 			s.hostManager.InvalidateDetectCache()
-			port := s.proxyServer.GetActualPort()
+			port := s.gatewayPort()
 			status := s.hostManager.DetectHost(model.HostType(hostType), port)
 			s.recordObservedHostStatuses([]model.HostDetailedStatus{status})
 			if s.eventBus != nil {
-				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-					HostType:         status.Type,
-					Name:             status.Name,
-					IsInstalled:      status.IsInstalled,
-					InstallPath:      status.InstallPath,
-					Version:          status.Version,
-					IsRunning:        status.IsRunning,
-					IntegrationState: string(status.IntegrationState),
-					Port:             port,
-				})
+				s.eventBus.EmitHostStatusChanged(toHostStatusEvent(status, port))
 			}
 		}
 	}
@@ -356,7 +343,7 @@ func (s *StudioService) MigrateSharedHostEnvironment() error {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:         "env",
 			IntegrationState: "MIGRATED",
-			Port:             s.proxyServer.GetActualPort(),
+			Port:             s.gatewayPort(),
 		})
 	}
 	return err

@@ -41,7 +41,13 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 		return nil, err
 	}
 
-	projectID, _ := s.resolveWorkspaceProject(roots[0].rootDir, sessionID, workspace)
+	var projectID string
+	for _, root := range roots {
+		if resolved, _ := s.resolveWorkspaceProject(root.rootDir, sessionID, workspace); resolved != "" {
+			projectID = resolved
+			break
+		}
+	}
 
 	var moveErrors []error
 	updated := 0
@@ -64,10 +70,18 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 		PendingHosts: []string{},
 		Warnings:     []string{},
 	}
-	if status, _ := s.checkSessionWorkspace(sessionID, workspace, projectID); status != nil {
+	for _, moveErr := range moveErrors {
+		result.Warnings = append(result.Warnings, moveErr.Error())
+	}
+	if status, checkErr := s.checkSessionWorkspace(sessionID, workspace, projectID); status != nil {
 		result.SyncedHosts = status.SyncedHosts
 		result.PendingHosts = status.PendingHosts
-		result.Warnings = status.Warnings
+		result.Warnings = append(result.Warnings, status.Warnings...)
+		if checkErr != nil {
+			result.Warnings = append(result.Warnings, checkErr.Error())
+		}
+	} else if checkErr != nil {
+		result.Warnings = append(result.Warnings, checkErr.Error())
 	}
 	return result, nil
 }
@@ -116,9 +130,14 @@ func normalizeMoveWorkspace(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if info, err := os.Stat(dir); os.IsNotExist(err) {
-		_ = os.MkdirAll(dir, 0755)
-	} else if err == nil && !info.IsDir() {
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
+			return "", fmt.Errorf("创建目标工作区目录失败: %w", mkErr)
+		}
+	} else if err != nil {
+		return "", fmt.Errorf("检查目标工作区失败: %w", err)
+	} else if !info.IsDir() {
 		return "", fmt.Errorf("目标工作区必须是目录: %s", dir)
 	}
 	return dir, nil
@@ -149,55 +168,15 @@ func (s *StudioService) resolveWorkspaceProject(rootDir, id, workspace string) (
 		}
 	}
 	if rootDir != "" {
-		var multiRootFallback string
-		db, err := openSessionSummary(rootDir)
-		if err == nil && db != nil {
-			defer db.Close()
-			if columns, err := sessionSummaryColumns(db); err == nil && columns["project_id"] && columns["workspace_uris"] {
-				query := "SELECT conversation_id, workspace_uris, project_id FROM conversation_summaries WHERE project_id IS NOT NULL AND project_id NOT IN ('', 'outside-of-project')"
-				if columns["last_modified_time"] {
-					query += " ORDER BY last_modified_time DESC"
-				}
-				rows, err := db.Query(query)
-				if err == nil {
-					defer rows.Close()
-					for rows.Next() {
-						var rowID, urisJSON, projectID string
-						if err := rows.Scan(&rowID, &urisJSON, &projectID); err == nil {
-							if rowID == id {
-								continue
-							}
-							var uris []string
-							if json.Unmarshal([]byte(urisJSON), &uris) == nil {
-								matched := false
-								uniqueDirs := make(map[string]bool, len(uris))
-								for _, uri := range uris {
-									if dir, err := normalizeWorkspaceValue(uri); err == nil {
-										uniqueDirs[dir] = true
-										if dir == workspace {
-											matched = true
-										}
-									}
-								}
-								if matched {
-									if len(uniqueDirs) == 1 {
-										return projectID, nil
-									}
-									if multiRootFallback == "" {
-										multiRootFallback = projectID
-									}
-								}
-							}
-						}
-					}
-				}
-			}
+		singleMatch, multiFallback := resolveProjectFromSummaryDB(rootDir, id, workspace)
+		if singleMatch != "" {
+			return singleMatch, nil
 		}
 		if projectID := resolveProjectFromConfigDir(rootDir, workspace); projectID != "" {
 			return projectID, nil
 		}
-		if multiRootFallback != "" {
-			return multiRootFallback, nil
+		if multiFallback != "" {
+			return multiFallback, nil
 		}
 		custom, _ := readSessionCustomMetaFromBrainDir(filepath.Join(rootDir, "brain", id))
 		if custom.ProjectID != "" {
@@ -207,6 +186,56 @@ func (s *StudioService) resolveWorkspaceProject(rootDir, id, workspace string) (
 		}
 	}
 	return "", nil
+}
+
+func resolveProjectFromSummaryDB(rootDir, id, workspace string) (singleMatch, multiRootFallback string) {
+	db, err := openSessionSummary(rootDir)
+	if err != nil || db == nil {
+		return "", ""
+	}
+	defer db.Close()
+	columns, err := sessionSummaryColumns(db)
+	if err != nil || !columns["project_id"] || !columns["workspace_uris"] {
+		return "", ""
+	}
+	query := "SELECT conversation_id, workspace_uris, project_id FROM conversation_summaries WHERE project_id IS NOT NULL AND project_id NOT IN ('', 'outside-of-project')"
+	if columns["last_modified_time"] {
+		query += " ORDER BY last_modified_time DESC"
+	}
+	rows, err := db.Query(query)
+	if err != nil {
+		return "", ""
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rowID, urisJSON, projectID string
+		if err := rows.Scan(&rowID, &urisJSON, &projectID); err != nil || rowID == id {
+			continue
+		}
+		var uris []string
+		if json.Unmarshal([]byte(urisJSON), &uris) != nil {
+			continue
+		}
+		matched := false
+		uniqueDirs := make(map[string]bool, len(uris))
+		for _, uri := range uris {
+			if dir, err := normalizeWorkspaceValue(uri); err == nil {
+				uniqueDirs[dir] = true
+				if dir == workspace {
+					matched = true
+				}
+			}
+		}
+		if matched {
+			if len(uniqueDirs) == 1 {
+				return projectID, ""
+			}
+			if multiRootFallback == "" {
+				multiRootFallback = projectID
+			}
+		}
+	}
+	return "", multiRootFallback
 }
 
 func resolveProjectFromConfigDir(rootDir, workspace string) string {

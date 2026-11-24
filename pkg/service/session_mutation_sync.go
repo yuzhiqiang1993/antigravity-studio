@@ -39,10 +39,10 @@ func (s *StudioService) TogglePinSession(sessionID string) error {
 		}
 		updated++
 	}
-	if updated == 0 && len(errs) > 0 {
-		return errors.Join(errs...)
+	if len(errs) > 0 && updated > 0 {
+		return fmt.Errorf("会话 %s 置顶状态已部分更新（%d/%d 个目录），但部分位置更新失败: %w", sessionID, updated, len(roots), errors.Join(errs...))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
