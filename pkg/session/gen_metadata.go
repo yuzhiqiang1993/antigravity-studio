@@ -3,7 +3,35 @@ package session
 import (
 	"math"
 	"strings"
+	"time"
 )
+
+// ParseProtoTimestamp 解析 google.protobuf.Timestamp 消息（field 1: seconds, field 2: nanos）。
+func ParseProtoTimestamp(timestampBytes []byte) (int64, string) {
+	if len(timestampBytes) == 0 {
+		return 0, ""
+	}
+	fields, valid := readProtoFieldsWithStatus(timestampBytes)
+	if !valid {
+		return 0, ""
+	}
+	secField := findProtoField(fields, 1, 0)
+	if secField == nil || secField.varint == 0 || secField.varint > math.MaxInt64 {
+		return 0, ""
+	}
+	seconds := int64(secField.varint)
+	if seconds <= 0 {
+		return 0, ""
+	}
+	var nanos int64
+	if nanoField := findProtoField(fields, 2, 0); nanoField != nil && nanoField.varint <= math.MaxInt64 {
+		nanos = int64(nanoField.varint)
+	}
+	if nanos < 0 || nanos > 999_999_999 {
+		nanos = 0
+	}
+	return seconds*1000 + nanos/1_000_000, time.Unix(seconds, nanos).UTC().Format(time.RFC3339Nano)
+}
 
 // GenMetadataFields 保留宿主 gen_metadata 的原始字段，不解释模型身份或计算用量。
 // 字节切片引用输入，nil 表示字段缺失，空切片表示字段显式存在但为空。

@@ -331,8 +331,6 @@ func (r *UsageRepository) commitUsageSnapshot(
 	} else {
 		r.diskCacheMtimes = nil
 	}
-	r.diskCacheFileModTime = fi.ModTime()
-	r.diskCacheFileSize = fi.Size()
 	r.diskCacheFileInfo = fi
 	r.cacheLoadErr = nil
 	r.mu.Unlock()

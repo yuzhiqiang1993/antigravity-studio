@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -141,6 +143,54 @@ func DefaultModelContextBudget(modelID string) int64 {
 	default:
 		return defaultUnknownContextBudget
 	}
+}
+
+const (
+	// 混合启发式 Token 系数：CJK 约 1.2 tok/字，非 CJK 约 0.25 tok/char
+	cjkTokenWeight    = 1.2
+	nonCJKTokenWeight = 0.25
+)
+
+type tokenBucket struct {
+	cjkChars    int64
+	nonCJKChars int64
+}
+
+func (b *tokenBucket) addText(text string) {
+	for _, r := range text {
+		if isCJKRune(r) {
+			b.cjkChars++
+		} else {
+			b.nonCJKChars++
+		}
+	}
+}
+
+func (b *tokenBucket) addRawJSON(raw json.RawMessage) {
+	if trimmed, ok := isMeaningfulJSON(raw); ok {
+		b.addText(string(trimmed))
+	}
+}
+
+func (b *tokenBucket) totalChars() int64 { return b.cjkChars + b.nonCJKChars }
+
+func (b *tokenBucket) tokens() int64 {
+	if b.cjkChars == 0 && b.nonCJKChars == 0 {
+		return 0
+	}
+	est := int64(math.Round(float64(b.cjkChars)*cjkTokenWeight + float64(b.nonCJKChars)*nonCJKTokenWeight))
+	if est <= 0 {
+		return 1
+	}
+	return est
+}
+
+func isCJKRune(r rune) bool {
+	if r < 0x2E80 {
+		return false
+	}
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) ||
+		(r >= 0x3000 && r <= 0x303F) || (r >= 0xFF00 && r <= 0xFFEF)
 }
 
 // EstimateTextTokens 使用高效的 CJK 与非 CJK 混合启发式算法估算文本 Token 数及总字符数。
@@ -282,26 +332,44 @@ func hasPathTraversal(id string) bool {
 	return filepath.Base(id) != id
 }
 
+// ResolveBrainTranscriptPath 在 brain/<id> 目录下按非空优先回退规则解析 transcript.jsonl 或 transcript_full.jsonl。
+func ResolveBrainTranscriptPath(brainConvoDir string) (string, os.FileInfo, bool) {
+	logsDir := filepath.Join(brainConvoDir, ".system_generated", "logs")
+	transcript0 := filepath.Join(logsDir, "transcript.jsonl")
+	transcript1 := filepath.Join(logsDir, "transcript_full.jsonl")
+	info0, err0 := os.Stat(transcript0)
+	if err0 == nil && info0.Mode().IsRegular() && info0.Size() > 0 {
+		return transcript0, info0, true
+	}
+	if info1, err1 := os.Stat(transcript1); err1 == nil && info1.Mode().IsRegular() {
+		return transcript1, info1, true
+	}
+	if err0 == nil && info0.Mode().IsRegular() {
+		return transcript0, info0, true
+	}
+	return "", nil, false
+}
+
 func resolveSessionTranscriptPath(conversationID, appDataDir string) string {
 	for _, root := range candidateSessionDataRoots(appDataDir) {
-		candidates := []string{
-			filepath.Join(root, "brain", conversationID, ".system_generated", "logs", "transcript.jsonl"),
-			filepath.Join(root, "brain", conversationID, ".system_generated", "logs", "transcript_full.jsonl"),
-			filepath.Join(root, conversationID, ".system_generated", "logs", "transcript.jsonl"),
-			filepath.Join(root, conversationID, ".system_generated", "logs", "transcript_full.jsonl"),
-			filepath.Join(root, "brain", conversationID, "transcript.jsonl"),
-		}
 		var emptyFallback string
-		for _, path := range candidates {
-			fi, err := os.Stat(path)
-			if err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
-				continue
+		for _, dir := range []string{filepath.Join(root, "brain", conversationID), filepath.Join(root, conversationID)} {
+			if p, fi, ok := ResolveBrainTranscriptPath(dir); ok {
+				if fi.Size() > 0 {
+					return p
+				}
+				if emptyFallback == "" {
+					emptyFallback = p
+				}
 			}
+		}
+		legacy := filepath.Join(root, "brain", conversationID, "transcript.jsonl")
+		if fi, err := os.Stat(legacy); err == nil && fi.Mode().IsRegular() {
 			if fi.Size() > 0 {
-				return path
+				return legacy
 			}
 			if emptyFallback == "" {
-				emptyFallback = path
+				emptyFallback = legacy
 			}
 		}
 		if emptyFallback != "" {

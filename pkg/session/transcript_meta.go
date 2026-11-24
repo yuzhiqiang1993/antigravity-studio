@@ -2,7 +2,10 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -36,7 +39,43 @@ const (
 	transcriptFullScanLimit    = 5 * 1024 * 1024
 	transcriptEstimateDivisor  = 8 * 1024
 	maxTranscriptMetaCacheSize = 1024
+
+	transcriptReaderBufSize = 64 * 1024
+	// MaxTranscriptLineBytes 流式 JSONL 单行读取上限；超出该上限的单行会被流式丢弃而不中断后续行。
+	MaxTranscriptLineBytes = 64 * 1024 * 1024
 )
+
+// ReadJSONLLine 有界流式读取单行 JSONL；单行超过 maxBytes 时丢弃超长内容并标记 oversized=true。
+func ReadJSONLLine(r *bufio.Reader, maxBytes int) ([]byte, bool, error) {
+	var line []byte
+	oversized := false
+	for {
+		frag, err := r.ReadSlice('\n')
+		if !oversized {
+			if len(line)+len(frag) > maxBytes {
+				oversized = true
+				line = nil
+			} else if len(line) == 0 && !errors.Is(err, bufio.ErrBufferFull) {
+				line = frag
+			} else {
+				line = append(line, frag...)
+			}
+		}
+		if err == nil {
+			return line, oversized, nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			if len(line) == 0 && !oversized {
+				return nil, false, io.EOF
+			}
+			return line, oversized, nil
+		}
+		return nil, oversized, err
+	}
+}
 
 // ReadTranscriptMeta 流式解析 transcript 日志；文件缺失或损坏时返回 nil。
 func ReadTranscriptMeta(path string) *TranscriptMeta {
@@ -67,41 +106,19 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 
 	meta := &TranscriptMeta{}
 
+	reader := bufio.NewReaderSize(file, transcriptReaderBufSize)
 	if fileSize <= transcriptFullScanLimit {
 		// 小/中文件：单遍顺序扫描，精准统计步数、标题、Token 与最后时间。
-		scanner := newTranscriptScanner(file)
-		for scanner.Scan() {
-			line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-			if line == "" {
-				continue
-			}
-			isUserInput := strings.Contains(line, `"USER_INPUT"`)
-			hasTokens := strings.Contains(line, "tokens") || strings.Contains(line, "usage")
-			hasTimestamp := strings.Contains(line, "created_at") || strings.Contains(line, "timestamp")
-			if !isUserInput && !hasTokens && !hasTimestamp {
-				continue
-			}
-			var obj map[string]any
-			if json.Unmarshal([]byte(line), &obj) != nil {
-				continue
-			}
-			if isUserInput {
-				meta.StepCount++
-				if meta.Title == "" {
-					meta.Title = extractTranscriptTitle(obj)
+		for {
+			rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
+			if !oversized && len(rawLine) > 0 {
+				line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
+				if line != "" {
+					scanTranscriptMetaLine(line, meta, true)
 				}
 			}
-			if hasTimestamp {
-				if ts := extractTranscriptTimestamp(obj); ts > meta.LastTimestampMillis {
-					meta.LastTimestampMillis = ts
-				}
-			}
-			if hasTokens {
-				tokens, ctx := extractTranscriptTokens(obj)
-				meta.TotalTokens += tokens
-				if ctx > 0 {
-					meta.ContextTokens = ctx
-				}
+			if readErr != nil {
+				break
 			}
 		}
 		storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
@@ -109,31 +126,16 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	}
 
 	// 超大文件：只探测头部 100 行，步数按体积估算。
-	scanner := newTranscriptScanner(file)
-	scanned := 0
-	for scanned < transcriptHeadProbeLines && scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		scanned++
-		if line == "" {
-			continue
-		}
-		if !strings.Contains(line, `"USER_INPUT"`) &&
-			!strings.Contains(line, "created_at") &&
-			!strings.Contains(line, "timestamp") {
-			continue
-		}
-		var obj map[string]any
-		if json.Unmarshal([]byte(line), &obj) != nil {
-			continue
-		}
-		if strings.Contains(line, `"USER_INPUT"`) {
-			meta.StepCount++
-			if meta.Title == "" {
-				meta.Title = extractTranscriptTitle(obj)
+	for scanned := 0; scanned < transcriptHeadProbeLines; scanned++ {
+		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
+		if !oversized && len(rawLine) > 0 {
+			line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
+			if line != "" {
+				scanTranscriptMetaLine(line, meta, false)
 			}
 		}
-		if ts := extractTranscriptTimestamp(obj); ts > meta.LastTimestampMillis {
-			meta.LastTimestampMillis = ts
+		if readErr != nil {
+			break
 		}
 	}
 	if modMs := fi.ModTime().UnixMilli(); modMs > meta.LastTimestampMillis {
@@ -144,6 +146,37 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	}
 	storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
 	return meta
+}
+
+func scanTranscriptMetaLine(line string, meta *TranscriptMeta, includeTokens bool) {
+	isUserInput := strings.Contains(line, `"USER_INPUT"`)
+	hasTokens := includeTokens && (strings.Contains(line, "tokens") || strings.Contains(line, "usage"))
+	hasTimestamp := strings.Contains(line, "created_at") || strings.Contains(line, "timestamp")
+	if !isUserInput && !hasTokens && !hasTimestamp {
+		return
+	}
+	var obj map[string]any
+	if json.Unmarshal([]byte(line), &obj) != nil {
+		return
+	}
+	if isUserInput {
+		meta.StepCount++
+		if meta.Title == "" {
+			meta.Title = extractTranscriptTitle(obj)
+		}
+	}
+	if hasTimestamp {
+		if ts := extractTranscriptTimestamp(obj); ts > meta.LastTimestampMillis {
+			meta.LastTimestampMillis = ts
+		}
+	}
+	if hasTokens {
+		tokens, ctx := extractTranscriptTokens(obj)
+		meta.TotalTokens += tokens
+		if ctx > 0 {
+			meta.ContextTokens = ctx
+		}
+	}
 }
 
 func storeTranscriptMetaCache(path string, mtimeNano, size int64, meta TranscriptMeta) {
@@ -157,12 +190,6 @@ func storeTranscriptMetaCache(path string, mtimeNano, size int64, meta Transcrip
 		size:      size,
 		meta:      meta,
 	}
-}
-
-func newTranscriptScanner(file *os.File) *bufio.Scanner {
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	return scanner
 }
 
 func extractTranscriptTitle(obj map[string]any) string {

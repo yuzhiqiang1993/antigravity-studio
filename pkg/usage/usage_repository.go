@@ -98,8 +98,6 @@ type UsageRepository struct {
 	paths                 *store.AppDataPaths
 	pricingCatalog        *store.PricingCatalog
 	sharedDB, roDB        *sql.DB
-	diskCacheFileModTime  time.Time
-	diskCacheFileSize     int64
 	diskCacheFileInfo     os.FileInfo
 	diskCacheUpdatedAt    int64
 	diskCacheVersion      int
@@ -430,7 +428,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	} else {
 		r.diskCacheMtimes = nil
 	}
-	r.diskCacheFileModTime, r.diskCacheFileSize, r.cacheLoadErr = fi.ModTime(), fi.Size(), nil
+	r.cacheLoadErr = nil
 	r.diskCacheFileInfo = fi
 	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
 }

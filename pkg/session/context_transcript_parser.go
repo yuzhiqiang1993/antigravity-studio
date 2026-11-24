@@ -8,19 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"strings"
-	"unicode"
-)
-
-const (
-	// 混合启发式 Token 系数：CJK 约 1.2 tok/字，非 CJK 约 0.25 tok/char
-	cjkTokenWeight    = 1.2
-	nonCJKTokenWeight = 0.25
-
-	// 流式解析缓冲区与单行容错上限（远超 bufio.Scanner 的 64KB 限制）
-	transcriptReaderBufSize = 64 * 1024
-	maxTranscriptLineBytes  = 64 * 1024 * 1024
 )
 
 type transcriptBuckets struct {
@@ -42,7 +30,7 @@ func parseTranscriptStream(ctx context.Context, r io.Reader, res *ContextBreakdo
 		if err := ctx.Err(); err != nil {
 			return buckets, err
 		}
-		rawLine, oversized, readErr := readJSONLLine(reader, maxTranscriptLineBytes)
+		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return buckets, fmt.Errorf("流式读取会话转录第 %d 行失败: %w", lineIdx+1, readErr)
 		}
@@ -60,48 +48,6 @@ func parseTranscriptStream(ctx context.Context, r io.Reader, res *ContextBreakdo
 		}
 	}
 	return buckets, nil
-}
-
-type tokenBucket struct {
-	cjkChars    int64
-	nonCJKChars int64
-}
-
-func (b *tokenBucket) addText(text string) {
-	for _, r := range text {
-		if isCJKRune(r) {
-			b.cjkChars++
-		} else {
-			b.nonCJKChars++
-		}
-	}
-}
-
-func (b *tokenBucket) addRawJSON(raw json.RawMessage) {
-	if trimmed, ok := isMeaningfulJSON(raw); ok {
-		b.addText(string(trimmed))
-	}
-}
-
-func (b *tokenBucket) totalChars() int64 { return b.cjkChars + b.nonCJKChars }
-
-func (b *tokenBucket) tokens() int64 {
-	if b.cjkChars == 0 && b.nonCJKChars == 0 {
-		return 0
-	}
-	est := int64(math.Round(float64(b.cjkChars)*cjkTokenWeight + float64(b.nonCJKChars)*nonCJKTokenWeight))
-	if est <= 0 {
-		return 1
-	}
-	return est
-}
-
-func isCJKRune(r rune) bool {
-	if r < 0x2E80 {
-		return false
-	}
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) ||
-		(r >= 0x3000 && r <= 0x303F) || (r >= 0xFF00 && r <= 0xFFEF)
 }
 
 type transcriptEvent struct {
@@ -541,35 +487,4 @@ func extractEventReportedTokens(ev *transcriptEvent) int64 {
 		return sum
 	}
 	return 0
-}
-
-func readJSONLLine(r *bufio.Reader, maxBytes int) ([]byte, bool, error) {
-	var line []byte
-	oversized := false
-	for {
-		frag, err := r.ReadSlice('\n')
-		if !oversized {
-			if len(line)+len(frag) > maxBytes {
-				oversized = true
-				line = nil
-			} else if len(line) == 0 && !errors.Is(err, bufio.ErrBufferFull) {
-				line = frag
-			} else {
-				line = append(line, frag...)
-			}
-		}
-		if err == nil {
-			return line, oversized, nil
-		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
-		}
-		if errors.Is(err, io.EOF) {
-			if len(line) == 0 && !oversized {
-				return nil, false, io.EOF
-			}
-			return line, oversized, nil
-		}
-		return nil, oversized, err
-	}
 }

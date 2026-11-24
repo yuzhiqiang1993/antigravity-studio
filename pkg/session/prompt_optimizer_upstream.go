@@ -125,7 +125,3 @@ func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]b
 	}
 	return raw, err
 }
-
-func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string) ([]byte, error) {
-	return postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, token, bodyBytes, sse, lang, "提示词优化", "Prompt optimization", "", nil)
-}

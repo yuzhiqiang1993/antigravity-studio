@@ -342,10 +342,6 @@ func selectRawPromptTag(rawText string) string {
 	}
 }
 
-func buildOptimizeUserPayload(rawText string) string {
-	return buildOptimizeUserPayloadWithTag(rawText, "RAW_PROMPT")
-}
-
 func buildOptimizeUserPayloadWithTag(rawText, tag string) string {
 	t := strings.TrimSpace(tag)
 	if t == "" {

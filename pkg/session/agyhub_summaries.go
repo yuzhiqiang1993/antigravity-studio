@@ -302,17 +302,8 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 			if tf == nil || tf.bytes == nil {
 				continue
 			}
-			tfFields := readFields(tf.bytes)
-			sec := uint64(0)
-			nano := uint64(0)
-			if f := findProtoField(tfFields, 1, 0); f != nil {
-				sec = f.varint
-			}
-			if f := findProtoField(tfFields, 2, 0); f != nil {
-				nano = f.varint
-			}
-			if sec > 0 {
-				timestamp = int64(sec)*1000 + int64(nano/1_000_000)
+			if epochMs, _ := ParseProtoTimestamp(tf.bytes); epochMs > 0 {
+				timestamp = epochMs
 				break
 			}
 		}
