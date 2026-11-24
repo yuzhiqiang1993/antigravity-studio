@@ -182,13 +182,13 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 	}
 	for _, variant := range disk.ArgonVariants {
 		clean := strings.TrimSpace(model.NormalizeModelID(variant))
-		if clean != "" && !isPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) && !isOrchestratorOrWorkerModelID(clean) {
+		if clean != "" && !IsPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) && !IsOrchestratorOrWorkerModelID(clean) {
 			r.argonVariants[clean] = struct{}{}
 		}
 	}
 	for _, variant := range disk.ArgonOrchestratorVariants {
 		clean := strings.TrimSpace(model.NormalizeModelID(variant))
-		if clean != "" && !isPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) && isOrchestratorNonWorkerModelID(clean) {
+		if clean != "" && !IsPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) && isOrchestratorNonWorkerModelID(clean) {
 			r.argonOrchestratorVariants[clean] = struct{}{}
 		}
 	}

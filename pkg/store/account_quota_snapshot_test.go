@@ -108,7 +108,7 @@ func TestAccountConfigAndQuotaPersistenceIsConsistent(t *testing.T) {
 		t.Fatalf("reloaded tags = %v", got)
 	}
 
-	all, err := store.NewQuotaStore(paths).GetAllSnapshots(context.Background())
+	all, err := store.NewAccountQuotaStore(reloadedAccounts).GetAllSnapshots(context.Background())
 	if err != nil {
 		t.Fatalf("reload quotas: %v", err)
 	}

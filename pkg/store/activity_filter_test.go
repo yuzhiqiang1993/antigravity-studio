@@ -148,8 +148,8 @@ func TestActivityQueriesReportClosedDatabase(t *testing.T) {
 	if _, _, err := reader.GetTodayStats(); err == nil {
 		t.Fatal("today stats hid database failure")
 	}
-	if _, err := reader.GetUsageMetrics(); err == nil {
-		t.Fatal("usage metrics hid database failure")
+	if _, _, err := reader.GetSummary(); err == nil {
+		t.Fatal("summary hid database failure")
 	}
 }
 

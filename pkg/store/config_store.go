@@ -259,14 +259,6 @@ func cloneAccountPoolRelayConfig(src model.AccountPoolRelayConfig) model.Account
 	return dst
 }
 
-// SaveConfig Clean Architecture 上下文保存
-func (s *ConfigStore) SaveConfig(ctx context.Context, config *model.AppConfig) error {
-	if config == nil {
-		return fmt.Errorf("cannot save nil config")
-	}
-	return s.Save(*config)
-}
-
 // Save 原子落盘配置，并仅在持久化成功后发布独立副本。
 func (s *ConfigStore) Save(cfg model.AppConfig) error {
 	s.mu.Lock()

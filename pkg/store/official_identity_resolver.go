@@ -181,26 +181,32 @@ func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []str
 		}
 	}
 	if len(out) == 0 && strings.Contains(strings.ToLower(cleaned+" "+disp), "orchestrator") {
-		isArgon := strings.Contains(cleaned, "argon") || strings.Contains(strings.ToLower(disp), "argon") || r.modelFamilies[cleaned] == model.QuotaGroupGeminiArgon
-		if isArgon {
-			var argonBases []string
-			for otherID, fam := range r.modelFamilies {
-				if fam == model.QuotaGroupGeminiArgon && otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) {
-					argonBases = append(argonBases, otherID)
-				}
-			}
-			for otherID, otherDisp := range r.canonicalDisplayNames {
-				if otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) && strings.Contains(strings.ToLower(otherDisp), "argon") {
-					argonBases = appendUniqueString(argonBases, otherID)
-				}
-			}
-			sort.Strings(argonBases)
-			for _, candidate := range argonBases {
-				out = appendUniqueString(out, candidate)
-			}
-		}
+		out = r.argonOrchestratorFallbacksLocked(cleaned, disp)
 	}
 	r.mu.RUnlock()
+	return out
+}
+
+func (r *OfficialIdentityRegistry) argonOrchestratorFallbacksLocked(cleaned, disp string) []string {
+	if !strings.Contains(cleaned, "argon") && !strings.Contains(strings.ToLower(disp), "argon") && r.modelFamilies[cleaned] != model.QuotaGroupGeminiArgon {
+		return nil
+	}
+	var argonBases []string
+	for otherID, fam := range r.modelFamilies {
+		if fam == model.QuotaGroupGeminiArgon && otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) {
+			argonBases = append(argonBases, otherID)
+		}
+	}
+	for otherID, otherDisp := range r.canonicalDisplayNames {
+		if otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) && strings.Contains(strings.ToLower(otherDisp), "argon") {
+			argonBases = appendUniqueString(argonBases, otherID)
+		}
+	}
+	sort.Strings(argonBases)
+	var out []string
+	for _, candidate := range argonBases {
+		out = appendUniqueString(out, candidate)
+	}
 	return out
 }
 
@@ -380,10 +386,6 @@ func normalizePlaceholderKey(raw string) (string, bool) {
 
 // IsPlaceholderOrEmpty 判断模型标识是否为空或官方占位符（如 MODEL_PLACEHOLDER_*）。
 func IsPlaceholderOrEmpty(raw string) bool {
-	return isPlaceholderOrEmpty(raw)
-}
-
-func isPlaceholderOrEmpty(raw string) bool {
 	cleaned := stripModelWrapperPrefix(raw)
 	if cleaned == "" {
 		return true
@@ -392,7 +394,7 @@ func isPlaceholderOrEmpty(raw string) bool {
 }
 
 func isPlaceholderOrInternal(raw string) bool {
-	if isPlaceholderOrEmpty(raw) {
+	if IsPlaceholderOrEmpty(raw) {
 		return true
 	}
 	lower := strings.ToLower(stripModelWrapperPrefix(raw))
@@ -525,10 +527,6 @@ func isCatalogModelDisabled(m model.OfficialCatalogModel) bool {
 
 // IsTruncatedResponseModelID 判断是否为被截断的单字母档位后缀模型名（如 -h/-l/-m）。
 func IsTruncatedResponseModelID(lowerOrCleaned string) bool {
-	return isTruncatedResponseModelID(lowerOrCleaned)
-}
-
-func isTruncatedResponseModelID(lowerOrCleaned string) bool {
 	lower := strings.ToLower(strings.TrimSpace(lowerOrCleaned))
 	// 防止类似 "-h" / "-l" / "-m" 这种单字母截断后缀污染历史自愈学习
 	if idx := strings.LastIndex(lower, "-"); idx > 0 && len(lower)-idx == 2 {
@@ -565,17 +563,8 @@ func isQuotaSummaryBucketID(id string) bool {
 // IsOrchestratorOrWorkerModelID 判断模型标识是否为编排器或子代理 Worker 包装变体。
 // 此类变体随宿主构建号（cl=）与订阅层级（如 Ultra vs Pro）分化，不作为基础推理档位集合的必选成员。
 func IsOrchestratorOrWorkerModelID(raw string) bool {
-	return isOrchestratorOrWorkerModelID(raw)
-}
-
-func isOrchestratorOrWorkerModelID(raw string) bool {
 	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
 	return strings.Contains(lower, "orchestrator") || strings.Contains(lower, "worker")
-}
-
-func isArgonOrchestratorModelID(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
-	return strings.Contains(lower, "argon") && isOrchestratorNonWorkerModelID(lower)
 }
 
 func isOrchestratorNonWorkerModelID(raw string) bool {
