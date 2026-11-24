@@ -2719,6 +2719,16 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	svc.accountPool.ClearCooldown("acc-host")
 	svc.accountPool.ClearCooldown("acc-backup")
 
+	// 2c. 跨族隔离：Claude 冷却不得误杀 Gemini / 共享池 Argon 辅助请求
+	svc.accountPool.MarkCooldown("acc-host", 5*time.Minute, "claude")
+	if !svc.isAccountBlockedForAuxiliary("acc-host", "claude-sonnet-5-5-medium", model.AccountQuotaSnapshot{}) {
+		t.Fatal("expected claude auxiliary request to be blocked during claude cooldown")
+	}
+	if svc.isAccountBlockedForAuxiliary("acc-host", "gemini-4-argon-medium", model.AccountQuotaSnapshot{}) {
+		t.Fatal("claude cooldown must not block shared-pool argon auxiliary request")
+	}
+	svc.accountPool.ClearCooldown("acc-host")
+
 	// 3. 验证 HUD 官方直连 1.5s 冷却与最大 2 路并发门控
 	svc.hud.optimizeCooldown = 200 * time.Millisecond
 	const convThrottle = "22222222-2222-4222-8222-222222222222"

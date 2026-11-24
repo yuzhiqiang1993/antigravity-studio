@@ -232,9 +232,9 @@ func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnap
 	quotaFamily := ResolveQuotaFamily(modelID)
 
 	if family == "gemini" {
-		// Gemini 受限账号不得参与普通 Gemini 模型调度
-		// （Argon 独立配额池按独立规则判定，不直接受普通 Gemini 状态连带影响）。
-		if quotaFamily != model.QuotaGroupGeminiArgon && acc.GeminiStatus == model.ProviderStatusRestricted {
+		// Gemini 受限账号不得参与普通 Gemini 与共享池 Argon 调度；
+		// 仅当快照确认存在独立 Argon 配额池时，才不受普通 Gemini 受限状态连带影响。
+		if !isIndependentArgonPool(quotaFamily, snap) && acc.GeminiStatus == model.ProviderStatusRestricted {
 			return false
 		}
 	}

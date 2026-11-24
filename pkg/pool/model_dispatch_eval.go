@@ -112,14 +112,14 @@ func (p *AccountPool) evaluateAccountForSeries(
 			return model.DispatchAccountAvailability{Available: false, ReasonCode: "model_unsupported"}
 		}
 	} else {
-		isIndependentArgon := quotaFamily == model.QuotaGroupGeminiArgon && snap != nil && hasIndependentArgonQuota(snap)
+		isIndependentArgon := isIndependentArgonPool(quotaFamily, snap)
 		if !isIndependentArgon && acc.GeminiStatus == model.ProviderStatusRateLimited {
 			return model.DispatchAccountAvailability{Available: false, ReasonCode: "rate_limited"}
 		}
 		if acc.GeminiStatus == model.ProviderStatusError {
 			return model.DispatchAccountAvailability{Available: false, ReasonCode: "error"}
 		}
-		if quotaFamily != model.QuotaGroupGeminiArgon && acc.GeminiStatus == model.ProviderStatusRestricted {
+		if !isIndependentArgon && acc.GeminiStatus == model.ProviderStatusRestricted {
 			return model.DispatchAccountAvailability{Available: false, ReasonCode: "model_unsupported"}
 		}
 	}

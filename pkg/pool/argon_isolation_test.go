@@ -831,3 +831,35 @@ func TestCircuitBreakerIdleDecayAndPreflightDistinction(t *testing.T) {
 		t.Fatalf("rate-limited preflight reason = %q, want %q", got, model.PreflightNoAccountReasonAllRateLimited)
 	}
 }
+
+func TestGeminiRestrictedBlocksSharedArgonOnly(t *testing.T) {
+	for _, shared := range []bool{true, false} {
+		acc := relayTestAccount("a", true)
+		acc.GeminiStatus = model.ProviderStatusRestricted
+		snap := argonTestQuota(acc.ID, .8, time.Hour)
+		if shared {
+			snap = sharedArgonTestQuota(acc.ID)
+		}
+		quotas := map[string]model.AccountQuotaSnapshot{acc.ID: snap}
+		p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, quotas))
+		got := FilterEligibleCandidates([]model.AccountInfo{acc}, quotas, model.AccountDecisionContext{ModelID: argonHigh}, model.AccountPoolRelayConfig{CandidateMinPercent: 5}, p.cooldownTracker, p.circuitBreaker)
+		if (len(got) == 0) != shared {
+			t.Fatalf("shared=%v FilterEligibleCandidates len=%d, want blocked=%v", shared, len(got), shared)
+		}
+		eval := p.EvaluateModelDispatch(model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyModelDispatch}, model.OfficialCatalogSnapshot{})
+		var argonOpt *model.DispatchModelSeriesOption
+		for i := range eval.SeriesOptions {
+			if eval.SeriesOptions[i].SeriesKey == "gemini-4-argon" {
+				argonOpt = &eval.SeriesOptions[i]
+				break
+			}
+		}
+		if argonOpt == nil {
+			t.Fatalf("shared=%v missing gemini-4-argon series option", shared)
+		}
+		avail := eval.Availability[argonOpt.SeriesKey][acc.ID]
+		if avail.Available == shared {
+			t.Fatalf("shared=%v dispatch availability=%+v", shared, avail)
+		}
+	}
+}
