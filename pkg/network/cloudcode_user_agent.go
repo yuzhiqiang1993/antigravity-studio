@@ -1,7 +1,6 @@
 package network
 
 import (
-	"encoding/json"
 	"maps"
 	"os"
 	"runtime"
@@ -42,46 +41,6 @@ func DefaultCloudCodeHosts() []string {
 // CloudCodeEnvBaseURL 返回环境变量配置的自定义 CloudCode 基地址（已去除首尾空白与末尾斜杠）。
 func CloudCodeEnvBaseURL() string {
 	return strings.TrimRight(strings.TrimSpace(os.Getenv(EnvCloudCodeURL)), "/")
-}
-
-// ParseCloudCodeProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject。
-// 兼容顶层与 {"response": ...} 包装，支持字符串与 {"id": "..."} 对象格式。
-func ParseCloudCodeProjectID(body []byte) string {
-	var root struct {
-		Project  json.RawMessage `json:"cloudaicompanionProject"`
-		Response json.RawMessage `json:"response"`
-	}
-	if err := json.Unmarshal(body, &root); err != nil {
-		return ""
-	}
-	if len(root.Response) > 0 {
-		var nested struct {
-			Project json.RawMessage `json:"cloudaicompanionProject"`
-		}
-		if json.Unmarshal(root.Response, &nested) == nil {
-			if id := parseCloudCodeProjectField(nested.Project); id != "" {
-				return id
-			}
-		}
-	}
-	return parseCloudCodeProjectField(root.Project)
-}
-
-func parseCloudCodeProjectField(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var project string
-	if json.Unmarshal(raw, &project) == nil {
-		return strings.TrimSpace(project)
-	}
-	var obj struct {
-		ID string `json:"id"`
-	}
-	if json.Unmarshal(raw, &obj) == nil {
-		return strings.TrimSpace(obj.ID)
-	}
-	return ""
 }
 
 // CloudCodeHostBuildProfile 描述单个宿主的 CloudCode 客户端标识（subclient/version/cl）。
@@ -215,30 +174,47 @@ func advanceHostBuildProfile(hostType, subclient, version, buildCL string, wireO
 
 	cur := cloudCodeHostProfiles[hostKey]
 	entry, known := installedHostVersions[hostKey]
-	exactInstalled := false
-	if known && entry.installed {
-		if _, instValid := parseCloudCodeHostVersion(entry.version); instValid {
-			if version != entry.version {
-				return cur, false
-			}
-			exactInstalled = true
-		} else if !wireObserved {
-			return cur, false
-		}
+	next, ok := mergeNextHostBuildProfileLocked(hostKey, subclient, version, cleanCL, candVer, wireObserved)
+	if !ok {
+		return cur, false
 	}
-	if !wireObserved && wireObservedHosts[hostKey] && !exactInstalled {
-		if old, ok := parseCloudCodeHostVersion(cur.Version); ok && compareCloudCodeHostVersion(candVer, old) <= 0 {
+	if !wireObserved && wireObservedHosts[hostKey] && !(known && entry.installed && entry.version == version) {
+		if old, parsedOK := parseCloudCodeHostVersion(cur.Version); parsedOK && compareCloudCodeHostVersion(candVer, old) <= 0 {
 			return cur, false
 		}
 		if cur.Version == version && (cleanCL == "" || compareCloudCodeBuildCL(cur.BuildCL, cleanCL) >= 0) {
 			return cur, false
 		}
-		// 若已有实时观测记录（如便携端走代理观测到的真实 1.5.9+CL），历史缓存更高但无 CL 时不能顶替掉实时观测；仅当本地明确升级（cleanCL == "" 且版本更高）时按单调规则推进。
 		if known && !entry.installed {
 			return cur, false
 		}
 	}
+	cloudCodeHostProfiles[hostKey] = next
+	if wireObserved {
+		wireObservedHosts[hostKey] = true
+	} else if cur.Version != next.Version {
+		delete(wireObservedHosts, hostKey)
+	}
+	return next, next != cur
+}
 
+func mergeNextHostBuildProfileLocked(
+	hostKey, subclient, version, cleanCL string,
+	candVer parsedCloudCodeVersion,
+	allowInvalidInstalled bool,
+) (CloudCodeHostBuildProfile, bool) {
+	cur := cloudCodeHostProfiles[hostKey]
+	exactInstalled := false
+	if entry, known := installedHostVersions[hostKey]; known && entry.installed {
+		if _, instValid := parseCloudCodeHostVersion(entry.version); instValid {
+			if version != entry.version {
+				return cur, false
+			}
+			exactInstalled = true
+		} else if !allowInvalidInstalled {
+			return cur, false
+		}
+	}
 	next := CloudCodeHostBuildProfile{Subclient: subclient, Version: version, BuildCL: cleanCL}
 	if cur.Version == version {
 		if cleanCL == "" || compareCloudCodeBuildCL(cur.BuildCL, cleanCL) > 0 {
@@ -252,13 +228,7 @@ func advanceHostBuildProfile(hostType, subclient, version, buildCL string, wireO
 			return cur, false
 		}
 	}
-	cloudCodeHostProfiles[hostKey] = next
-	if wireObserved {
-		wireObservedHosts[hostKey] = true
-	} else if cur.Version != next.Version {
-		delete(wireObservedHosts, hostKey)
-	}
-	return next, next != cur
+	return next, true
 }
 
 // ResetCloudCodeHostProfilesForTest 清理进程内分宿主缓存（仅测试隔离使用）。
@@ -414,15 +384,6 @@ func CloudCodeUserAgentWithBuild(version, subclient, buildCL string) string {
 // 若既无已安装客户端也无本地历史构建记录，则返回空串以阻止伪造 UA。
 func DefaultCloudCodeHostUserAgent() string {
 	ua, err := ResolveCloudCodeUserAgentStrict()
-	if err != nil {
-		return ""
-	}
-	return ua
-}
-
-// ResolveCloudCodeUserAgent 解析动态提供的 CloudCode User-Agent；不可用时返回空串。
-func ResolveCloudCodeUserAgent(provider ...func() string) string {
-	ua, err := ResolveCloudCodeUserAgentStrict(provider...)
 	if err != nil {
 		return ""
 	}

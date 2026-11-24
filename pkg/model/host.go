@@ -6,36 +6,28 @@ type HostType = string
 
 const (
 	HostTypeIDE       HostType = "ide"
-	HostTypeCursor    HostType = "cursor"
 	HostTypeVSCode    HostType = "vscode"
 	HostTypeCLI       HostType = "cli"
 	HostTypeApp       HostType = "app"
 	HostTypeExtension HostType = "extension"
-	HostTypeWindsurf  HostType = "windsurf"
-	HostTypeTrae      HostType = "trae"
 )
 
 type ClientIntegrationState = string
 
 const (
-	IntegrationOfficial    ClientIntegrationState = "OFFICIAL"
 	IntegrationManaged     ClientIntegrationState = "MANAGED"
 	IntegrationDirect      ClientIntegrationState = "DIRECT"
-	IntegrationExternal    ClientIntegrationState = "EXTERNAL"
-	IntegrationMismatch    ClientIntegrationState = "MISMATCH"
-	IntegrationConflict    ClientIntegrationState = "CONFLICT"
 	IntegrationUnavailable ClientIntegrationState = "UNAVAILABLE"
 )
 
 type ClientConfigurationState = string
 
 const (
-	ConfigStateNotEnabled     ClientConfigurationState = "NOT_ENABLED"
-	ConfigStateMatched        ClientConfigurationState = "MATCHED"
-	ConfigStateNotRunning     ClientConfigurationState = "NOT_RUNNING"
-	ConfigStateServiceStopped ClientConfigurationState = "SERVICE_STOPPED"
-	ConfigStateNeedsUpdate    ClientConfigurationState = "NEEDS_UPDATE"
-	ConfigStateUnavailable    ClientConfigurationState = "UNAVAILABLE"
+	ConfigStateNotEnabled  ClientConfigurationState = "NOT_ENABLED"
+	ConfigStateMatched     ClientConfigurationState = "MATCHED"
+	ConfigStateNotRunning  ClientConfigurationState = "NOT_RUNNING"
+	ConfigStateNeedsUpdate ClientConfigurationState = "NEEDS_UPDATE"
+	ConfigStateUnavailable ClientConfigurationState = "UNAVAILABLE"
 )
 
 type HostDetailedStatus struct {

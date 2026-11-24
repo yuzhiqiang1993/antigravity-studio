@@ -32,6 +32,46 @@ func (e *CloudCodeProjectHTTPError) Error() string {
 
 const maxLoadCodeAssistResponseBytes = 1 << 20
 
+// ParseCloudCodeProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject。
+// 兼容顶层与 {"response": ...} 包装，支持字符串与 {"id": "..."} 对象格式。
+func ParseCloudCodeProjectID(body []byte) string {
+	var root struct {
+		Project  json.RawMessage `json:"cloudaicompanionProject"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(body, &root); err != nil {
+		return ""
+	}
+	if len(root.Response) > 0 {
+		var nested struct {
+			Project json.RawMessage `json:"cloudaicompanionProject"`
+		}
+		if json.Unmarshal(root.Response, &nested) == nil {
+			if id := parseCloudCodeProjectField(nested.Project); id != "" {
+				return id
+			}
+		}
+	}
+	return parseCloudCodeProjectField(root.Project)
+}
+
+func parseCloudCodeProjectField(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var project string
+	if json.Unmarshal(raw, &project) == nil {
+		return strings.TrimSpace(project)
+	}
+	var obj struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &obj) == nil {
+		return strings.TrimSpace(obj.ID)
+	}
+	return ""
+}
+
 type projectQueryKey struct {
 	base, account, email string
 	credential           [sha256.Size]byte
