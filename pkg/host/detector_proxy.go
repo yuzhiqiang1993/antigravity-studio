@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -47,7 +48,7 @@ func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType mod
 	return adapter.inject(m, ctx, port)
 }
 
-func prepareProxyInjectionContext(ctx context.Context, port int) (context.Context, context.CancelFunc, *HostOwnershipStore, error) {
+func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int) (context.Context, context.CancelFunc, *HostOwnershipStore, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	if err := ctx.Err(); err != nil {
 		cancel()
@@ -57,11 +58,11 @@ func prepareProxyInjectionContext(ctx context.Context, port int) (context.Contex
 		cancel()
 		return nil, nil, nil, fmt.Errorf("invalid proxy port %d", port)
 	}
-	return ctx, cancel, GetDefaultOwnershipStore(), nil
+	return ctx, cancel, m.ownership(), nil
 }
 
 func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) error {
-	ctx, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
 		return err
 	}
@@ -77,7 +78,7 @@ func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) error
 }
 
 func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int) error {
-	ctx, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
 		return err
 	}
@@ -94,7 +95,7 @@ func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int)
 }
 
 func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) error {
-	_, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	_, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
 		return err
 	}
@@ -103,7 +104,7 @@ func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) error
 }
 
 func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) error {
-	ctx, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
 		return err
 	}
@@ -123,7 +124,10 @@ func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) error
 }
 
 func activeIntegrationHosts() ([]model.HostType, error) {
-	store := GetDefaultOwnershipStore()
+	return activeIntegrationHostsFrom(GetDefaultOwnershipStore())
+}
+
+func activeIntegrationHostsFrom(store *HostOwnershipStore) ([]model.HostType, error) {
 	launch, _ := store.ReadLaunchReceipt()
 	ext, _ := store.ReadExtensionReceipt()
 	ide, _ := store.ReadIdeReceipt()
@@ -148,7 +152,7 @@ func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port
 		return err
 	}
 	defer m.integrationMu.Unlock()
-	hosts, err := activeIntegrationHosts()
+	hosts, err := activeIntegrationHostsFrom(m.ownership())
 	if err != nil {
 		return err
 	}
@@ -245,7 +249,7 @@ func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, 
 		return 0, err
 	}
 	defer m.integrationMu.Unlock()
-	hosts, err := activeIntegrationHosts()
+	hosts, err := activeIntegrationHostsFrom(m.ownership())
 	if err != nil {
 		return 0, err
 	}
@@ -292,7 +296,7 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	store := GetDefaultOwnershipStore()
+	store := m.ownership()
 
 	var restoreErr error
 	switch hostType {
@@ -353,7 +357,7 @@ func checkProxyInSettings(file string, port int) bool {
 	if err != nil {
 		return false
 	}
-	endpoint, ok := extractJetskiEndpoint(string(data))
+	endpoint, ok := ownership.ExtractJetskiEndpoint(string(data))
 	return ok && port > 0 && port <= 65535 && endpoint == fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 

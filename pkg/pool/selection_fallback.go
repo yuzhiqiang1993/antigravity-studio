@@ -55,27 +55,10 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 		Breaker:            p.circuitBreaker,
 		ExcludeActiveHosts: true,
 	}
-	usableSnapshot := func(acc model.AccountInfo, requireRefresh bool) (*model.AccountQuotaSnapshot, bool) {
-		if subsetIDs != nil && !subsetIDs[acc.ID] {
-			return nil, false
-		}
-		if accountFailed(acc.ID, dCtx) {
-			return nil, false
-		}
-		if requireRefresh && strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
-			return nil, false
-		}
-		res := EvaluateAccountAdmission(acc, opts)
-		if !res.PassedStage3 || res.Rejection == AdmissionRejectedExcluded {
-			return nil, false
-		}
-		return res.Snapshot, HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false)
-	}
-
 	activeStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 
 	if host != nil {
-		if _, ok := usableSnapshot(*host, false); ok {
+		if _, ok := lastGaspUsableSnapshot(*host, opts, dCtx, subsetIDs, false); ok {
 			decision := &model.AccountSelectionDecision{
 				SelectedAccount: host,
 				Strategy:        activeStrategy,
@@ -89,43 +72,9 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 		}
 	}
 
-	type fallbackCandidate struct {
-		account  model.AccountInfo
-		fraction float64
-	}
-	var fallbackCandidates []fallbackCandidate
-	for i := range allAccounts {
-		acc := &allAccounts[i]
-		if host != nil && acc.ID == host.ID {
-			continue
-		}
-		snap, ok := usableSnapshot(*acc, true)
-		if !ok {
-			continue
-		}
-		fallbackCandidates = append(fallbackCandidates, fallbackCandidate{
-			account:  *acc,
-			fraction: lastGaspFraction(snap, quotaFamily),
-		})
-	}
-	if len(fallbackCandidates) == 0 {
-		return nil
-	}
-
-	// 备选按剩余额度比例从大到小稳定排序；若首选处于 HALF_OPEN 且单探针已被并发抢占，
-	// 顺延尝试次优备用号，避免单次抢占失败导致绝境保底直接弃权。
-	slices.SortStableFunc(fallbackCandidates, func(a, b fallbackCandidate) int {
-		if a.fraction != b.fraction {
-			if a.fraction > b.fraction {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.account.ID, b.account.ID)
-	})
-
-	for i := range fallbackCandidates {
-		cand := &fallbackCandidates[i].account
+	candidates := rankLastGaspBackupCandidates(allAccounts, hostID, opts, dCtx, subsetIDs)
+	for i := range candidates {
+		cand := &candidates[i]
 		decision := &model.AccountSelectionDecision{
 			SelectedAccount: cand,
 			Strategy:        activeStrategy,
@@ -138,6 +87,76 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 		}
 	}
 	return nil
+}
+
+func lastGaspUsableSnapshot(
+	acc model.AccountInfo,
+	opts AdmissionOptions,
+	dCtx model.AccountDecisionContext,
+	subsetIDs map[string]bool,
+	requireRefresh bool,
+) (*model.AccountQuotaSnapshot, bool) {
+	if subsetIDs != nil && !subsetIDs[acc.ID] {
+		return nil, false
+	}
+	if accountFailed(acc.ID, dCtx) {
+		return nil, false
+	}
+	if requireRefresh && strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
+		return nil, false
+	}
+	res := EvaluateAccountAdmission(acc, opts)
+	if !res.PassedStage3 || res.Rejection == AdmissionRejectedExcluded {
+		return nil, false
+	}
+	return res.Snapshot, HasFiveHourQuotaRemaining(res.Snapshot, opts.QuotaFamily, false)
+}
+
+func rankLastGaspBackupCandidates(
+	allAccounts []model.AccountInfo,
+	hostID string,
+	opts AdmissionOptions,
+	dCtx model.AccountDecisionContext,
+	subsetIDs map[string]bool,
+) []model.AccountInfo {
+	type fallbackCandidate struct {
+		account  model.AccountInfo
+		fraction float64
+	}
+	var fallbackCandidates []fallbackCandidate
+	for i := range allAccounts {
+		acc := &allAccounts[i]
+		if hostID != "" && acc.ID == hostID {
+			continue
+		}
+		snap, ok := lastGaspUsableSnapshot(*acc, opts, dCtx, subsetIDs, true)
+		if !ok {
+			continue
+		}
+		fallbackCandidates = append(fallbackCandidates, fallbackCandidate{
+			account:  *acc,
+			fraction: lastGaspFraction(snap, opts.QuotaFamily),
+		})
+	}
+	if len(fallbackCandidates) == 0 {
+		return nil
+	}
+	// 备选按剩余额度比例从大到小稳定排序；若首选处于 HALF_OPEN 且单探针已被并发抢占，
+	// 顺延尝试次优备用号，避免单次抢占失败导致绝境保底直接弃权。
+	slices.SortStableFunc(fallbackCandidates, func(a, b fallbackCandidate) int {
+		if a.fraction != b.fraction {
+			if a.fraction > b.fraction {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.account.ID, b.account.ID)
+	})
+	ranked := make([]model.AccountInfo, len(fallbackCandidates))
+	for i := range fallbackCandidates {
+		ranked[i] = fallbackCandidates[i].account
+	}
+	return ranked
 }
 
 func lastGaspFraction(snap *model.AccountQuotaSnapshot, family string) float64 {

@@ -119,63 +119,7 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	}
 
 	if runtime.GOOS == "linux" {
-		icons := getTrayMenuIcons()
-		winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
-		ctrl.linuxHideWinItem = &mygo.MenuItem{
-			Label:    "隐藏主窗口",
-			Icon:     icons.WindowHide,
-			Disabled: !winVisible,
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				if deps.OnHideWindow != nil {
-					deps.OnHideWindow()
-				}
-			},
-		}
-		ctrl.lastHideWinEnabled = winVisible
-		ctrl.linuxLightweightItem = &mygo.MenuItem{
-			Label:   "轻量模式",
-			Icon:    icons.Lightweight,
-			Type:    mygo.MenuItemCheckbox,
-			Checked: lightweight,
-			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
-				if deps.OnSetLightweightMode != nil {
-					deps.OnSetLightweightMode(item.Checked)
-				}
-			},
-		}
-		ctrl.lastLightweightChecked = lightweight
-		menu := mygo.NewMenu([]*mygo.MenuItem{
-			{
-				Label: "打开托盘面板",
-				Icon:  icons.Flyout,
-				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-					ctrl.ToggleFlyout()
-				},
-			},
-			{
-				Label: "打开主窗口",
-				Icon:  icons.WindowShow,
-				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-					if deps.OnShowWindow != nil {
-						deps.OnShowWindow()
-					}
-				},
-			},
-			ctrl.linuxHideWinItem,
-			mygo.Separator(),
-			ctrl.linuxLightweightItem,
-			mygo.Separator(),
-			{
-				Label: "退出 Antigravity Studio",
-				Icon:  icons.Quit,
-				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-					if deps.OnQuitApp != nil {
-						deps.OnQuitApp()
-					}
-				},
-			},
-		})
-		tray.SetMenu(menu)
+		ctrl.setupLinuxTrayMenu(deps, lightweight)
 	} else {
 		ctrl.offClick = tray.OnClick(func() {
 			ctrl.ToggleFlyout()
@@ -200,6 +144,66 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	go ctrl.runLoop()
 
 	return ctrl, nil
+}
+
+func (c *trayController) setupLinuxTrayMenu(deps trayControllerDeps, lightweight bool) {
+	icons := getTrayMenuIcons()
+	winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
+	c.linuxHideWinItem = &mygo.MenuItem{
+		Label:    "隐藏主窗口",
+		Icon:     icons.WindowHide,
+		Disabled: !winVisible,
+		Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+			if deps.OnHideWindow != nil {
+				deps.OnHideWindow()
+			}
+		},
+	}
+	c.lastHideWinEnabled = winVisible
+	c.linuxLightweightItem = &mygo.MenuItem{
+		Label:   "轻量模式",
+		Icon:    icons.Lightweight,
+		Type:    mygo.MenuItemCheckbox,
+		Checked: lightweight,
+		Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+			if deps.OnSetLightweightMode != nil {
+				deps.OnSetLightweightMode(item.Checked)
+			}
+		},
+	}
+	c.lastLightweightChecked = lightweight
+	menu := mygo.NewMenu([]*mygo.MenuItem{
+		{
+			Label: "打开托盘面板",
+			Icon:  icons.Flyout,
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				c.ToggleFlyout()
+			},
+		},
+		{
+			Label: "打开主窗口",
+			Icon:  icons.WindowShow,
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				if deps.OnShowWindow != nil {
+					deps.OnShowWindow()
+				}
+			},
+		},
+		c.linuxHideWinItem,
+		mygo.Separator(),
+		c.linuxLightweightItem,
+		mygo.Separator(),
+		{
+			Label: "退出 Antigravity Studio",
+			Icon:  icons.Quit,
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				if deps.OnQuitApp != nil {
+					deps.OnQuitApp()
+				}
+			},
+		},
+	})
+	c.tray.SetMenu(menu)
 }
 
 // RequestRefresh 外部及主线程非阻塞请求托盘刷新，具有尾随合并防抖能力。

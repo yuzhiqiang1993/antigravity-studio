@@ -13,6 +13,9 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -55,11 +58,11 @@ func TestBYOKThinkingOverridePrecedence(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var got RequestParameterOverrides
+			var got codec.RequestParameterOverrides
 			if tc.root != nil {
-				got = extractParameterOverridesFromRoot(tc.root, false)
+				got = byok.ExtractParameterOverridesFromRoot(tc.root, false)
 			} else {
-				got = extractParameterOverrides([]byte(tc.body))
+				got = byok.ExtractParameterOverrides([]byte(tc.body))
 			}
 			if got.ReasoningLevel == nil || got.ReasoningBudget == nil || got.IncludeThoughts == nil {
 				t.Fatalf("missing thinking overrides: %+v", got)
@@ -70,7 +73,7 @@ func TestBYOKThinkingOverridePrecedence(t *testing.T) {
 		})
 	}
 
-	got := extractParameterOverrides([]byte(`{"reasoning":{"effort":"high","includeThoughts":true}}`))
+	got := byok.ExtractParameterOverrides([]byte(`{"reasoning":{"effort":"high","includeThoughts":true}}`))
 	if got.ReasoningLevel == nil || *got.ReasoningLevel != model.ReasoningLevelHigh || got.ReasoningBudget != nil ||
 		got.IncludeThoughts == nil || !*got.IncludeThoughts {
 		t.Fatalf("reasoning fallback = %+v", got)
@@ -155,7 +158,7 @@ func TestGenerationUsesGatewayTimeout(t *testing.T) {
 				} else {
 					req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 					body := []byte(`{"model":"custom","messages":[{"role":"user","content":"hi"}]}`)
-					prepared := prepareBYOKRequest(s.configStore.Get(), body, "custom", ExtractSessionID(req, body), s.officialRuntimeModelIDs())
+					prepared := prepareBYOKRequest(s.configStore.Get(), body, "custom", requestctx.ExtractSessionID(req, body), s.officialRuntimeModelIDs())
 					status, _ = s.forwardBYOK(recorder, req, body, "custom", stream, "test", "", &source, &message, time.Now(), prepared)
 				}
 				if calls != 1 || status != http.StatusOK || source != nil || !strings.Contains(recorder.Body.String(), "ok") {

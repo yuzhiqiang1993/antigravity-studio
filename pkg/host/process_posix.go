@@ -23,11 +23,30 @@ func sendGracefulSignal(ctx context.Context, pid int) error {
 	return err
 }
 
+func InspectProcessStatus(pid int64) ProcessState {
+	// kill 的 pid_t 是有符号 32 位；禁止溢出后探测到另一个进程或进程组。
+	if pid <= 0 || pid > 1<<31-1 {
+		return ProcessStateUnknown
+	}
+	return inspectSignalStatus(syscall.Kill(int(pid), 0))
+}
+
+func inspectSignalStatus(err error) ProcessState {
+	switch {
+	case err == nil, errors.Is(err, syscall.EPERM):
+		return ProcessStateAlive
+	case errors.Is(err, syscall.ESRCH):
+		return ProcessStateExited
+	default:
+		return ProcessStateUnknown
+	}
+}
+
 func forceKillProcessTree(ctx context.Context, pid int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
+	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
 		return nil
 	}
 	descendants := collectDescendantPids(ctx, pid)

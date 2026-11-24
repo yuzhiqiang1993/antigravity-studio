@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -126,6 +125,7 @@ func optimizePromptWithEndpoint(
 		HTTPClient:        execCtx.HTTPClient,
 		ClientForAccount:  execCtx.ClientForAccount,
 		WriteProjectID:    execCtx.WriteProjectID,
+		UserAgentProvider: s.officialUserAgentProvider,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
 		ForceLocalProxy:   execCtx.ForceLocalProxy,
@@ -332,7 +332,7 @@ func hasReadyTokenAfter(accounts []model.AccountInfo, orderedIdx []int, startPos
 func tryShortRefreshOptimizeAccount(s *StudioService, ctx context.Context, acc model.AccountInfo) model.AccountInfo {
 	refreshCtx, cancelRefresh := context.WithTimeout(ctx, 2500*time.Millisecond)
 	expected := acc.Tokens
-	newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
+	newToken, expiresAt, err := s.oauthFlowManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
 	cancelRefresh()
 	refreshed := model.OAuthTokens{
 		AccessToken:     newToken,

@@ -15,12 +15,22 @@ type hostRuntimePolicy struct {
 var (
 	runtimePolicyMu sync.RWMutex
 	runtimePolicy   = hostRuntimePolicy{
-		switchVerifyTimeout:      switchVerifyTimeout,
+		switchVerifyTimeout:      6 * time.Second,
 		switchVerifyPollInterval: 400 * time.Millisecond,
 		enableAutoVersionCheck:   true,
 		enableSystemAdminProbe:   true,
 	}
 )
+
+// SwitchVerifyTimeout 返回当前运行策略的切号验证超时。
+func SwitchVerifyTimeout() time.Duration {
+	return currentRuntimePolicy().switchVerifyTimeout
+}
+
+// SwitchVerifyPollInterval 返回当前运行策略的切号验证轮询间隔。
+func SwitchVerifyPollInterval() time.Duration {
+	return currentRuntimePolicy().switchVerifyPollInterval
+}
 
 func currentRuntimePolicy() hostRuntimePolicy {
 	runtimePolicyMu.RLock()

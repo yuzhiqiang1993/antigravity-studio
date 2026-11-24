@@ -356,6 +356,21 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
 		return nil, 0, 0
 	}
+	entries := expandUsageCacheEntries(cache)
+	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
+	r.cachedIdentityVersion = idVer
+	r.diskCacheVersion = cache.Version
+	if cache.Version == usageDiskCacheVersion && len(cache.ScannedMtimes) > 0 {
+		r.diskCacheMtimes = maps.Clone(cache.ScannedMtimes)
+	} else {
+		r.diskCacheMtimes = nil
+	}
+	r.cacheLoadErr = nil
+	r.diskCacheFileInfo = fi
+	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
+}
+
+func expandUsageCacheEntries(cache UsageDiskCacheFile) []ParsedEntry {
 	totalEntries := 0
 	for _, conv := range cache.Conversations {
 		totalEntries += len(conv.Entries)
@@ -420,15 +435,5 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 			entries = append(entries, entry)
 		}
 	}
-	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
-	r.cachedIdentityVersion = idVer
-	r.diskCacheVersion = cache.Version
-	if cache.Version == usageDiskCacheVersion && len(cache.ScannedMtimes) > 0 {
-		r.diskCacheMtimes = maps.Clone(cache.ScannedMtimes)
-	} else {
-		r.diskCacheMtimes = nil
-	}
-	r.cacheLoadErr = nil
-	r.diskCacheFileInfo = fi
-	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
+	return entries
 }

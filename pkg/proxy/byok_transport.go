@@ -12,6 +12,9 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
 func sendBYOKUpstreamRequest(
@@ -32,10 +35,10 @@ func sendBYOKUpstreamRequest(
 	req.Header.Del("Content-Length")
 	req.Header.Del("Connection")
 	// /v1internal 入站携带的是宿主访问官方 Cloud Code 的 OAuth 令牌，禁止透传给 BYOK 上游
-	if IsCloudCodeEnvelope(r.URL.Path) {
+	if codec.IsCloudCodeEnvelope(r.URL.Path) {
 		req.Header.Del("Authorization")
 	}
-	ApplyProviderAuth(req.Header, route.Provider)
+	byok.ApplyProviderAuth(req.Header, route.Provider)
 	network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
 	stripInternalRequestHeaders(req.Header)
 	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
@@ -102,8 +105,8 @@ func (s *Server) executeBYOKWithRetries(
 	}
 
 	// 当上游返回 413（或 400 请求体体积超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
-	if isPayloadTooLargeResponse(upstreamResp) {
-		if strippedBody, strippedCount := tryStripHistoricalInlineMedia(upstreamBody); strippedCount > 0 {
+	if requestctx.IsPayloadTooLargeResponse(upstreamResp) {
+		if strippedBody, strippedCount := requestctx.TryStripHistoricalInlineMedia(upstreamBody); strippedCount > 0 {
 			log.Printf("[ProxyServer] BYOK 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并重试 provider=%s model=%s",
 				upstreamResp.StatusCode, strippedCount, len(upstreamBody), len(strippedBody), route.Provider.Name, targetUpstreamModelID)
 			attemptRetry(strippedBody)

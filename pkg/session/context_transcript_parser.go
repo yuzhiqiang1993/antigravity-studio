@@ -147,6 +147,19 @@ func parseTranscriptEventLine(
 		buckets.summaries.addText(summaryText)
 	}
 
+	targetBucket, nextSawToolCalls := classifyTranscriptEventBucket(&ev, res, buckets, hasToolCalls, prevSawToolCalls)
+
+	consumeContentPayload(ev.Content, targetBucket, buckets)
+	targetBucket.addText(ev.Text)
+	return nextSawToolCalls
+}
+
+func classifyTranscriptEventBucket(
+	ev *transcriptEvent,
+	res *ContextBreakdownResult,
+	buckets *transcriptBuckets,
+	hasToolCalls, prevSawToolCalls bool,
+) (*tokenBucket, bool) {
 	eventType := strings.ToUpper(strings.TrimSpace(ev.Type))
 	source := strings.ToUpper(strings.TrimSpace(ev.Source))
 	role := strings.ToLower(strings.TrimSpace(ev.Role))
@@ -203,10 +216,7 @@ func parseTranscriptEventLine(
 			targetBucket = &buckets.summaries
 		}
 	}
-
-	consumeContentPayload(ev.Content, targetBucket, buckets)
-	targetBucket.addText(ev.Text)
-	return nextSawToolCalls
+	return targetBucket, nextSawToolCalls
 }
 
 func isSummaryEventType(eventType string) bool {

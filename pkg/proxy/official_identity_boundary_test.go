@@ -12,6 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -28,9 +29,9 @@ func TestControlPlaneModelCannotOverrideHostIdentity(t *testing.T) {
 		return ""
 	})
 	source := ""
-	previous := getClientSourceResolver()
-	SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return source }})
-	t.Cleanup(func() { SetDefaultClientSourceResolver(previous) })
+	previous := requestctx.GetClientSourceResolver()
+	requestctx.SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return source }})
+	t.Cleanup(func() { requestctx.SetDefaultClientSourceResolver(previous) })
 	const body = `{"model":"byok-deepseek-v3","request":{"model":"claude-sonnet-4"}}`
 	for _, path := range []string{"/v1internal:loadCodeAssist", "/v1internal/hash/retrieveUserQuotaSummary", "/v1internal:fetchAvailableModels"} {
 		for _, owner := range []string{"", "Antigravity CLI", "VS Code"} {
@@ -38,7 +39,7 @@ func TestControlPlaneModelCannotOverrideHostIdentity(t *testing.T) {
 			calls := 0
 			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 				calls++
-				if r.Header.Get("Authorization") != "Bearer backup-token" || r.URL.Path != NormalizeProxyPath(path) {
+				if r.Header.Get("Authorization") != "Bearer backup-token" || r.URL.Path != requestctx.NormalizeProxyPath(path) {
 					t.Fatalf("wrong control-plane identity or path: %s", r.URL.Path)
 				}
 				return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader("denied"))}, nil

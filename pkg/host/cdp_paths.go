@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -86,53 +88,10 @@ func SupportsArgvDebug(hostType model.HostType) bool {
 	return ok && (norm == model.HostTypeIDE || norm == model.HostTypeExtension)
 }
 
-func resolveHostUserDataDirForOS(goos, home, appData, configHome string, hostType model.HostType) (string, error) {
-	norm, ok := NormalizeCDPHostType(hostType)
-	if !ok {
-		return "", fmt.Errorf("不支持 CDP 的宿主类型: %q", hostType)
-	}
-
-	var dirName string
-	switch norm {
-	case model.HostTypeApp:
-		dirName = "Antigravity"
-	case model.HostTypeIDE:
-		dirName = "Antigravity IDE"
-	case model.HostTypeExtension:
-		dirName = "Code"
-	}
-
-	switch goos {
-	case "darwin":
-		if home == "" {
-			return "", fmt.Errorf("无法获取用户主目录")
-		}
-		return filepath.Join(home, "Library", "Application Support", dirName), nil
-	case "windows":
-		base := strings.TrimSpace(appData)
-		if base == "" {
-			if home == "" {
-				return "", fmt.Errorf("无法获取 APPDATA 或用户主目录")
-			}
-			base = filepath.Join(home, "AppData", "Roaming")
-		}
-		return filepath.Join(base, dirName), nil
-	default:
-		base := strings.TrimSpace(configHome)
-		if base == "" {
-			if home == "" {
-				return "", fmt.Errorf("无法获取 XDG_CONFIG_HOME 或用户主目录")
-			}
-			base = filepath.Join(home, ".config")
-		}
-		return filepath.Join(base, dirName), nil
-	}
-}
-
 // ResolveHostDevToolsActivePortPath 解析指定宿主的 DevToolsActivePort 跨平台路径。
 func ResolveHostDevToolsActivePortPath(hostType model.HostType) (string, error) {
 	home, _ := os.UserHomeDir()
-	userDataDir, err := resolveHostUserDataDirForOS(
+	userDataDir, err := statedb.ResolveHostUserDataDirForOS(
 		runtime.GOOS,
 		home,
 		os.Getenv("APPDATA"),
@@ -269,12 +228,12 @@ func InspectArgvDebugFile(filePath string) (ArgvDebugStatus, error) {
 	if err != nil {
 		return status, err
 	}
-	_, body := splitUTF8BOM(string(raw))
-	if strings.TrimSpace(string(sanitizeJSONCForOffsets([]byte(body)))) == "" {
+	_, body := ownership.SplitUTF8BOM(string(raw))
+	if strings.TrimSpace(string(ownership.SanitizeJSONCForOffsets([]byte(body)))) == "" {
 		return status, nil
 	}
 
-	fields, err := parseOwnershipSettings(body)
+	fields, err := ownership.ParseOwnershipSettings(body)
 	if err != nil {
 		return status, fmt.Errorf("解析 argv.json 失败: %w", err)
 	}
@@ -284,9 +243,9 @@ func InspectArgvDebugFile(filePath string) (ArgvDebugStatus, error) {
 	}
 
 	var strVal string
-	if err := json.Unmarshal(field.value, &strVal); err != nil {
+	if err := json.Unmarshal(field.Value, &strVal); err != nil {
 		// 非字符串类型（如数字 0）在 VS Code 白名单中无效，记录原值但标记未正确配置
-		status.RawValue = strings.TrimSpace(string(field.value))
+		status.RawValue = strings.TrimSpace(string(field.Value))
 		status.Configured = false
 		return status, nil
 	}
@@ -357,10 +316,30 @@ func EnableArgvRemoteDebugFile(filePath string) (bool, string, error) {
 		return false, "", fmt.Errorf("读取 argv.json 失败: %w", err)
 	}
 
-	bom, body := splitUTF8BOM(string(origBytes))
-	var updatedBody string
+	bom, body := ownership.SplitUTF8BOM(string(origBytes))
+	updatedBody, changed, err := updateArgvDebugBody(body, key, targetVal)
+	if err != nil {
+		return false, "", err
+	}
+	if !changed {
+		return false, "", nil
+	}
 
-	if strings.TrimSpace(string(sanitizeJSONCForOffsets([]byte(body)))) == "" {
+	backupWritten, err := ensureArgvDebugBackup(filePath, origBytes)
+	if err != nil {
+		return false, "", err
+	}
+
+	finalBytes := []byte(bom + updatedBody)
+	if err := store.WriteFileAtomically(filePath, finalBytes, true); err != nil {
+		return false, backupWritten, fmt.Errorf("原子写入 argv.json 失败: %w", err)
+	}
+	return true, backupWritten, nil
+}
+
+func updateArgvDebugBody(body, key, targetVal string) (string, bool, error) {
+	var updatedBody string
+	if strings.TrimSpace(string(ownership.SanitizeJSONCForOffsets([]byte(body)))) == "" {
 		// 空文件或纯注释文件：保留原有注释并追加空对象或最小配置
 		if strings.TrimSpace(body) == "" {
 			updatedBody = "{\n\t\"remote-debugging-port\": \"0\"\n}\n"
@@ -372,55 +351,51 @@ func EnableArgvRemoteDebugFile(filePath string) (bool, string, error) {
 			updatedBody = body + sep + "{\n\t\"remote-debugging-port\": \"0\"\n}\n"
 		}
 	} else {
-		fields, parseErr := parseOwnershipSettings(body)
+		fields, parseErr := ownership.ParseOwnershipSettings(body)
 		if parseErr != nil {
-			return false, "", fmt.Errorf("argv.json 格式异常，为保护原有配置已拒绝写入: %w", parseErr)
+			return "", false, fmt.Errorf("argv.json 格式异常，为保护原有配置已拒绝写入: %w", parseErr)
 		}
 		if field, exists := fields[key]; exists {
 			var existingStr string
-			if json.Unmarshal(field.value, &existingStr) == nil && existingStr == targetVal {
-				return false, "", nil
+			if json.Unmarshal(field.Value, &existingStr) == nil && existingStr == targetVal {
+				return "", false, nil
 			}
 		}
-		updatedBody, err = upsertJSONCStringField(body, key, targetVal, fields)
+		var err error
+		updatedBody, err = ownership.UpsertJSONCStringField(body, key, targetVal, fields)
 		if err != nil {
-			return false, "", fmt.Errorf("更新 argv.json 字段失败: %w", err)
+			return "", false, fmt.Errorf("更新 argv.json 字段失败: %w", err)
 		}
 	}
 
 	// 二次校验写入前的内容仍然能正确解析且保留有效字段
-	verifiedFields, verifyErr := parseOwnershipSettings(updatedBody)
+	verifiedFields, verifyErr := ownership.ParseOwnershipSettings(updatedBody)
 	if verifyErr != nil {
-		return false, "", fmt.Errorf("更新后 argv.json 校验失败，已中止写入: %w", verifyErr)
+		return "", false, fmt.Errorf("更新后 argv.json 校验失败，已中止写入: %w", verifyErr)
 	}
 	verifiedField, ok := verifiedFields[key]
 	if !ok {
-		return false, "", fmt.Errorf("更新后 argv.json 缺少 %s 字段", key)
+		return "", false, fmt.Errorf("更新后 argv.json 缺少 %s 字段", key)
 	}
 	var verifiedStr string
-	if json.Unmarshal(verifiedField.value, &verifiedStr) != nil || verifiedStr != targetVal {
-		return false, "", fmt.Errorf("更新后 %s 字段值校验失败", key)
+	if json.Unmarshal(verifiedField.Value, &verifiedStr) != nil || verifiedStr != targetVal {
+		return "", false, fmt.Errorf("更新后 %s 字段值校验失败", key)
 	}
+	return updatedBody, true, nil
+}
 
+func ensureArgvDebugBackup(filePath string, origBytes []byte) (string, error) {
 	// 首次修改前保留原始配置备份
 	backupPath := filePath + ".studio.bak"
-	backupWritten := ""
 	if bInfo, bErr := os.Lstat(backupPath); errors.Is(bErr, os.ErrNotExist) {
 		if err := store.WriteFileAtomically(backupPath, origBytes, true); err != nil {
-			return false, "", fmt.Errorf("创建 argv.json 备份失败: %w", err)
+			return "", fmt.Errorf("创建 argv.json 备份失败: %w", err)
 		}
-		backupWritten = backupPath
+		return backupPath, nil
 	} else if bErr != nil {
-		return false, "", fmt.Errorf("检查 argv.json 备份失败: %w", bErr)
+		return "", fmt.Errorf("检查 argv.json 备份失败: %w", bErr)
 	} else if bInfo.Mode()&os.ModeSymlink != 0 {
-		return false, "", fmt.Errorf("argv.json 备份路径存在异常软链接: %s", backupPath)
-	} else {
-		backupWritten = backupPath
+		return "", fmt.Errorf("argv.json 备份路径存在异常软链接: %s", backupPath)
 	}
-
-	finalBytes := []byte(bom + updatedBody)
-	if err := store.WriteFileAtomically(filePath, finalBytes, true); err != nil {
-		return false, backupWritten, fmt.Errorf("原子写入 argv.json 失败: %w", err)
-	}
-	return true, backupWritten, nil
+	return backupPath, nil
 }

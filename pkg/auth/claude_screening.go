@@ -92,6 +92,8 @@ type ClaudeScreeningDeps struct {
 	GetQuotaSnapshot func(accountID string) (model.AccountQuotaSnapshot, bool)
 	// ClientRegistry 账号级网络客户端注册表（可为 nil，回退全局客户端）。
 	ClientRegistry *network.Registry
+	// UserAgentProvider 解析发往 CloudCode 的宿主 User-Agent（可选，默认走进程级兜底）。
+	UserAgentProvider func() string
 	// OnProjectIDResolved 真实 cloudaicompanionProject 解析回调（可选）。
 	OnProjectIDResolved network.ProjectIDWriter
 	// MarkAccountSuspended 当探测确认账号已被 Google 停用/封禁时同步更新账号状态（可选）。

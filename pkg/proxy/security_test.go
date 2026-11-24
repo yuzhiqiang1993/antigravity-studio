@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 func TestStreamingCompletionAndCancellation(t *testing.T) {
@@ -23,7 +24,7 @@ func TestStreamingCompletionAndCancellation(t *testing.T) {
 			"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"total_tokens\":5}}\n\n" +
 			"data: [DONE]\n\n")
 		recorder := httptest.NewRecorder()
-		metrics, err := proxy.ConvertStream(recorder, upstream, model.ProtocolOpenAIChatCompletions, proxy.DownstreamOpenAIResponses, false, "client-model", nil)
+		metrics, err := sse.ConvertStream(recorder, upstream, model.ProtocolOpenAIChatCompletions, codec.DownstreamOpenAIResponses, false, "client-model", nil)
 		if err != nil {
 			t.Fatalf("convert stream: %v", err)
 		}
@@ -90,11 +91,11 @@ func TestStreamingCompletionAndCancellation(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				recorder := httptest.NewRecorder()
-				_, err := proxy.ConvertStream(
+				_, err := sse.ConvertStream(
 					recorder,
 					strings.NewReader(tc.stream),
 					tc.protocol,
-					proxy.DownstreamOpenAIResponses,
+					codec.DownstreamOpenAIResponses,
 					false,
 					"client-model",
 					nil,
@@ -211,7 +212,7 @@ func TestSSEObservationAndConversionBounds(t *testing.T) {
 			"data: [DONE]\n\n"
 		writer := &countingFlushingWriter{}
 		observedChunks := 0
-		metrics, err := proxy.StreamSSEThrough(
+		metrics, err := sse.StreamSSEThrough(
 			writer,
 			io.MultiReader(
 				strings.NewReader(prefix),
@@ -234,7 +235,7 @@ func TestSSEObservationAndConversionBounds(t *testing.T) {
 	t.Run("conversion rejects oversized SSE line as upstream protocol", func(t *testing.T) {
 		const oversized = (8 << 20) + 1
 		writer := &countingFlushingWriter{}
-		_, err := proxy.ConvertStream(
+		_, err := sse.ConvertStream(
 			writer,
 			io.MultiReader(
 				strings.NewReader("data: "),
@@ -242,7 +243,7 @@ func TestSSEObservationAndConversionBounds(t *testing.T) {
 				strings.NewReader("\n\n"),
 			),
 			model.ProtocolOpenAIChatCompletions,
-			proxy.DownstreamOpenAIResponses,
+			codec.DownstreamOpenAIResponses,
 			false,
 			"client-model",
 			nil,
@@ -258,7 +259,7 @@ func TestSSEObservationAndConversionBounds(t *testing.T) {
 	t.Run("conversion rejects oversized SSE event as upstream protocol", func(t *testing.T) {
 		const linePayload = 6 << 20
 		writer := &countingFlushingWriter{}
-		_, err := proxy.ConvertStream(
+		_, err := sse.ConvertStream(
 			writer,
 			io.MultiReader(
 				strings.NewReader("data: "), io.LimitReader(repeatingXReader{}, linePayload), strings.NewReader("\n"),
@@ -266,7 +267,7 @@ func TestSSEObservationAndConversionBounds(t *testing.T) {
 				strings.NewReader("data: "), io.LimitReader(repeatingXReader{}, linePayload), strings.NewReader("\n\n"),
 			),
 			model.ProtocolOpenAIChatCompletions,
-			proxy.DownstreamOpenAIResponses,
+			codec.DownstreamOpenAIResponses,
 			false,
 			"client-model",
 			nil,

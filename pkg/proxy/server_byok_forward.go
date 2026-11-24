@@ -13,6 +13,10 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // upstreamErrorKind 强类型标识上游发送阶段的错误类别，取代字符串前缀判断。
@@ -59,7 +63,7 @@ type byokForwardInput struct {
 
 type byokForwardResult struct {
 	statusCode   int
-	metrics      *SSEMetrics
+	metrics      *sse.SSEMetrics
 	errorSource  *string
 	errorMessage *string
 }
@@ -70,9 +74,9 @@ type byokPipeline struct {
 
 	// 运行时阶段状态
 	route            *BYOKRoute
-	exec             *ResolvedExecution
+	exec             *codec.ResolvedExecution
 	diag             *model.DiagnosticCollector
-	downstream       DownstreamProtocol
+	downstream       codec.DownstreamProtocol
 	convertProtocol  bool
 	imageIntent      bool
 	upstreamURL      string
@@ -99,7 +103,7 @@ func (s *Server) forwardBYOK(
 	w http.ResponseWriter, r *http.Request, bodyBytes []byte, requestedModelID string,
 	stream bool, reqID, clientSource string, errorSource, errorMessage **string,
 	start time.Time, prepared byokPrepared, observations ...byokObservation,
-) (int, *SSEMetrics) {
+) (int, *sse.SSEMetrics) {
 	res := s.runBYOKPipeline(byokForwardInput{
 		w: w, r: r, bodyBytes: bodyBytes, requestedModelID: requestedModelID,
 		stream: stream, reqID: reqID, clientSource: clientSource, start: start,
@@ -142,7 +146,7 @@ func (p *byokPipeline) onResponseModel(modelID string) {
 	}
 }
 
-func (p *byokPipeline) onResolved(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
+func (p *byokPipeline) onResolved(route *BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
 	for _, obs := range p.in.observations {
 		if obs.onResolved != nil {
 			obs.onResolved(route, exec, upstreamModelID)
@@ -197,7 +201,7 @@ func (p *byokPipeline) prepareExecution() bool {
 	}
 
 	controlRoot := decodeJSONControlRoot(p.in.bodyBytes)
-	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverridesFromRoot(controlRoot, wantsImageOutput))
+	exec, err := codec.ResolveExecution(cfg, route.Variant, byok.ExtractParameterOverridesFromRoot(controlRoot, wantsImageOutput))
 	if err != nil {
 		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
 		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "执行参数解析失败: "+err.Error())
@@ -206,17 +210,17 @@ func (p *byokPipeline) prepareExecution() bool {
 	p.onResolved(route, exec, exec.TargetUpstreamModelID)
 
 	// 输入 Token 本地预检：仅在协议与绑定实际开启预算闸门时才解码完整请求体。
-	if NeedsInputTokenBudgetCheck(route.Provider, *route.Binding) {
+	if requestctx.NeedsInputTokenBudgetCheck(route.Provider, *route.Binding) {
 		fullRoot := decodeJSONObject(p.in.bodyBytes)
-		if budgetErr := ValidateInputTokenBudget(route.Provider, *route.Binding, fullRoot, exec.ExtraBody); budgetErr != nil {
+		if budgetErr := requestctx.ValidateInputTokenBudget(route.Provider, *route.Binding, fullRoot, exec.ExtraBody); budgetErr != nil {
 			log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(p.in.r, budgetErr))
 			return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", budgetErr, budgetErr.Error())
 		}
 	}
 
-	p.downstream = DetectDownstreamProtocol(p.in.r.URL.Path)
-	p.convertProtocol = NeedsConversion(p.downstream, route.Provider.Protocol) &&
-		CanConvert(p.downstream, route.Provider.Protocol)
+	p.downstream = codec.DetectDownstreamProtocol(p.in.r.URL.Path)
+	p.convertProtocol = codec.NeedsConversion(p.downstream, route.Provider.Protocol) &&
+		codec.CanConvert(p.downstream, route.Provider.Protocol)
 
 	releaseReplay, replayGeneration, replayErr := p.server.historyReplay.Acquire(p.in.r.Context(), p.in.prepared.sessionID)
 	if replayErr != nil {
@@ -231,7 +235,7 @@ func (p *byokPipeline) prepareExecution() bool {
 
 	scopeJSON, _ := json.Marshal(struct {
 		Provider  model.Provider
-		Execution *ResolvedExecution
+		Execution *codec.ResolvedExecution
 	}{route.Provider, exec})
 	p.replayScope = sha256.Sum256(scopeJSON)
 	p.thoughtScopeKey = "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
@@ -245,7 +249,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 
 	if p.convertProtocol {
 		_, _ = p.server.thoughtSignatures.PrepareRequest(sessionID, p.thoughtScopeKey, nil)
-		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(p.in.bodyBytes, p.in.stream, p.diag, p.downstream)
+		neutralReq, parseErr := codec.ParseInboundRequestWithDiagnostics(p.in.bodyBytes, p.in.stream, p.diag, p.downstream)
 		if parseErr != nil {
 			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, parseErr))
 			status := http.StatusBadRequest
@@ -267,8 +271,8 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 			p.server.historyReplay.Store(sessionID, p.replayScope, nil, p.replayGeneration)
 		}
 
-		if IsImageIntent(neutralReq) && route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
-			if imageURL, urlErr := BuildOpenAIImageEndpoint(route.Provider); urlErr == nil {
+		if codec.IsImageIntent(neutralReq) && route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
+			if imageURL, urlErr := codec.BuildOpenAIImageEndpoint(route.Provider); urlErr == nil {
 				p.upstreamURL = imageURL
 				p.imageIntent = true
 			}
@@ -276,9 +280,9 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 
 		var err error
 		if p.imageIntent {
-			p.upstreamBody, err = BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
+			p.upstreamBody, err = codec.BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
 		} else {
-			p.upstreamBody, err = BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, p.diag)
+			p.upstreamBody, err = codec.BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, p.diag)
 			if err == nil && route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
 				p.upstreamBody, _ = p.server.thoughtSignatures.PrepareRequest(sessionID, p.thoughtScopeKey, p.upstreamBody)
 			}
@@ -362,7 +366,7 @@ func decodeJSONControlRoot(body []byte) map[string]any {
 	if !json.Valid(body) {
 		return nil
 	}
-	fields, ok := indexTopObjectSpans(body, 0)
+	fields, ok := codec.IndexTopObjectSpans(body, 0)
 	if !ok {
 		return nil
 	}
@@ -372,13 +376,13 @@ func decodeJSONControlRoot(body []byte) map[string]any {
 			continue
 		}
 		if key == "request" {
-			if sub := decodeJSONControlRoot(span.raw); sub != nil {
+			if sub := decodeJSONControlRoot(span.Raw); sub != nil {
 				out[key] = sub
 				continue
 			}
 		}
 		var v any
-		if json.Unmarshal(span.raw, &v) == nil {
+		if json.Unmarshal(span.Raw, &v) == nil {
 			out[key] = v
 		}
 	}

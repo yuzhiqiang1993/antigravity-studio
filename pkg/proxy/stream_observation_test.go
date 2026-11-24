@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -138,7 +140,7 @@ func TestStreamObserverFirstText(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			obs := NewStreamObserver(nil)
+			obs := sse.NewStreamObserver(nil)
 			if err := obs.FeedBytes([]byte(tc.stream)); err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +161,7 @@ func TestStreamObserverFirstText(t *testing.T) {
 func TestStreamObserverTTFTDetection(t *testing.T) {
 	t.Run("Gemini ToolCall detects TTFT", func(t *testing.T) {
 		reqStart := time.Now().Add(-500 * time.Millisecond) // 500ms 前发起请求
-		obs := NewStreamObserverWithStartTime(reqStart, nil)
+		obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
 		toolCallChunk := `data: {"response":{"candidates":[{"content":{"parts":[{"functionCall":{"name":"edit_file","args":{"Path":"test.go"}}}]}}]}}` + "\n\n"
 		if err := obs.FeedBytes([]byte(toolCallChunk)); err != nil {
 			t.Fatal(err)
@@ -172,7 +174,7 @@ func TestStreamObserverTTFTDetection(t *testing.T) {
 
 	t.Run("Anthropic content_block_delta detects TTFT", func(t *testing.T) {
 		reqStart := time.Now().Add(-300 * time.Millisecond)
-		obs := NewStreamObserverWithStartTime(reqStart, nil)
+		obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
 		anthropicChunk := `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hello world"}}` + "\n\n"
 		if err := obs.FeedBytes([]byte(anthropicChunk)); err != nil {
 			t.Fatal(err)
@@ -185,7 +187,7 @@ func TestStreamObserverTTFTDetection(t *testing.T) {
 
 	t.Run("Fast buffered first chunk is bounded to at least 1ms", func(t *testing.T) {
 		// 即便没有传 startTime，首块也至少被保底为 1ms，绝不产出 0ms
-		obs := NewStreamObserver(nil)
+		obs := sse.NewStreamObserver(nil)
 		chunk := `data: {"choices":[{"delta":{"content":"hi"}}]}` + "\n\n"
 		_ = obs.FeedBytes([]byte(chunk))
 		metrics := obs.Finalize(50, http.StatusOK)
@@ -199,7 +201,7 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 	t.Run("2-chunk thinking plus tool call preserves reasoning tokens and avoids false single_chunk or buffered_burst", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			reqStart := time.Now()
-			obs := NewStreamObserverWithStartTime(reqStart, nil)
+			obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
 			time.Sleep(1000 * time.Millisecond)
 
 			thoughtChunk1 := strings.Repeat("initial step ", 18) // ~78 est tokens > candidatesTokenCount(64), triggering bug without fix
@@ -216,8 +218,8 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 			}
 
 			metrics := obs.Finalize(3600, http.StatusOK)
-			if metrics.SpeedMetricsVersion != SpeedMetricsVersionGeneration {
-				t.Fatalf("SpeedMetricsVersion = %d, want %d", metrics.SpeedMetricsVersion, SpeedMetricsVersionGeneration)
+			if metrics.SpeedMetricsVersion != sse.SpeedMetricsVersionGeneration {
+				t.Fatalf("SpeedMetricsVersion = %d, want %d", metrics.SpeedMetricsVersion, sse.SpeedMetricsVersionGeneration)
 			}
 			if metrics.SpeedUnmeasurableReason != nil {
 				t.Fatalf("SpeedUnmeasurableReason = %q, want nil", *metrics.SpeedUnmeasurableReason)
@@ -238,7 +240,7 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 	t.Run("UTF-8 first chunk overestimation calibrates cleanly when multiple chunks span >= 150ms", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			reqStart := time.Now()
-			obs := NewStreamObserverWithStartTime(reqStart, nil)
+			obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
 			time.Sleep(200 * time.Millisecond)
 
 			// 60 个汉字占 180 字节 -> 本地 bytes/3 粗估 60 tokens，高于上游真实总数 50 tokens
@@ -266,15 +268,15 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 	t.Run("Single chunk remains single_chunk", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			reqStart := time.Now()
-			obs := NewStreamObserverWithStartTime(reqStart, nil)
+			obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
 			time.Sleep(300 * time.Millisecond)
 			onlyChunk := `data: {"response":{"candidates":[{"content":{"parts":[{"functionCall":{"name":"run_command","args":{"CommandLine":"ls"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":40,"thoughtsTokenCount":120,"totalTokenCount":260}}}` + "\n\n"
 			if err := obs.FeedBytes([]byte(onlyChunk)); err != nil {
 				t.Fatal(err)
 			}
 			metrics := obs.Finalize(400, http.StatusOK)
-			if metrics.SpeedUnmeasurableReason == nil || *metrics.SpeedUnmeasurableReason != ReasonSingleChunk {
-				t.Fatalf("SpeedUnmeasurableReason = %v, want %q", metrics.SpeedUnmeasurableReason, ReasonSingleChunk)
+			if metrics.SpeedUnmeasurableReason == nil || *metrics.SpeedUnmeasurableReason != sse.ReasonSingleChunk {
+				t.Fatalf("SpeedUnmeasurableReason = %v, want %q", metrics.SpeedUnmeasurableReason, sse.ReasonSingleChunk)
 			}
 			if metrics.TokensPerSecond != nil {
 				t.Fatalf("TokensPerSecond = %v, want nil", metrics.TokensPerSecond)
@@ -284,7 +286,7 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 }
 
 func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
-	t.Cleanup(func() { SetDefaultParentSessionResolver(nil) })
+	t.Cleanup(func() { requestctx.SetDefaultParentSessionResolver(nil) })
 
 	catalog := store.NewPricingCatalogFromJSON([]byte(`{"custom-model":{"input":5}}`))
 	srv := NewServer(nil, nil, nil, nil, catalog, nil)
@@ -310,16 +312,16 @@ func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
 	if got := srv.resolveParentSessionID("sub-001"); got != "main-001" {
 		t.Fatalf("resolveParentSessionID injected failed: got %q, want 'main-001'", got)
 	}
-	if got := resolveGlobalParentSession("sub-001"); got != "main-001" {
-		t.Fatalf("resolveGlobalParentSession failed: got %q, want 'main-001'", got)
+	if got := requestctx.ResolveGlobalParentSession("sub-001"); got != "" {
+		t.Fatalf("instance SetParentSessionResolver leaked to global resolver: got %q, want empty", got)
 	}
 
 	// 3. 自定义解析器未命中的 parent::child 格式，必须能够正确降级回退到默认解析
 	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
 		t.Fatalf("resolveParentSessionID fallback failed when injected: got %q, want 'parent-123'", got)
 	}
-	if got := resolveGlobalParentSession("parent-123::child-456"); got != "parent-123" {
-		t.Fatalf("resolveGlobalParentSession fallback failed when injected: got %q, want 'parent-123'", got)
+	if got := requestctx.ResolveGlobalParentSession("parent-123::child-456"); got != "parent-123" {
+		t.Fatalf("ResolveGlobalParentSession fallback failed: got %q, want 'parent-123'", got)
 	}
 
 	// 4. 重置为 nil 时正确恢复默认解析器
@@ -327,8 +329,8 @@ func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
 	if got := srv.resolveParentSessionID("sub-001"); got != "" {
 		t.Fatalf("resolveParentSessionID after reset should be empty, got %q", got)
 	}
-	if got := resolveGlobalParentSession("sub-001"); got != "" {
-		t.Fatalf("resolveGlobalParentSession after reset should be empty, got %q", got)
+	if got := requestctx.ResolveGlobalParentSession("sub-001"); got != "" {
+		t.Fatalf("ResolveGlobalParentSession after reset should be empty, got %q", got)
 	}
 	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
 		t.Fatalf("resolveParentSessionID default after reset failed: got %q, want 'parent-123'", got)

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
 // geminiSkipThoughtSignatureValidatorBase64 是 Google Gemini / Vertex AI 官方内置的
@@ -214,25 +216,25 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 	if !json.Valid(body) {
 		return body, 0
 	}
-	root, ok := indexTopObjectSpans(body, 0)
+	root, ok := codec.IndexTopObjectSpans(body, 0)
 	if !ok || len(root) == 0 {
 		return body, 0
 	}
 
 	target := root
-	if reqSpan, hasReq := root["request"]; hasReq && len(reqSpan.raw) > 0 {
-		if inner, innerOK := indexTopObjectSpans(reqSpan.raw, reqSpan.start); innerOK {
+	if reqSpan, hasReq := root["request"]; hasReq && len(reqSpan.Raw) > 0 {
+		if inner, innerOK := codec.IndexTopObjectSpans(reqSpan.Raw, reqSpan.Start); innerOK {
 			target = inner
 		}
 	}
 	contentsSpan, ok := target["contents"]
-	if !ok || len(contentsSpan.raw) == 0 {
+	if !ok || len(contentsSpan.Raw) == 0 {
 		return body, 0
 	}
 
 	var replacements []turnByteReplacement
 	c.mu.Lock()
-	ok = scanJSONArraySpans(contentsSpan.raw, contentsSpan.start, func(absStart, absEnd int, elem []byte) {
+	ok = codec.ScanJSONArraySpans(contentsSpan.Raw, contentsSpan.Start, func(absStart, absEnd int, elem []byte) {
 		if updated, changed := c.sanitizeRawGeminiTurnLocked(scopeKey, elem, forceUnowned, ignoreIssued); changed {
 			replacements = append(replacements, turnByteReplacement{
 				start:       absStart,
@@ -258,20 +260,20 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 }
 
 func isModelRoleTurn(turnRaw []byte) bool {
-	fields, ok := indexTopObjectSpans(turnRaw, 0)
+	fields, ok := codec.IndexTopObjectSpans(turnRaw, 0)
 	if !ok {
 		return false
 	}
 	roleSpan, ok := fields["role"]
-	if !ok || len(roleSpan.raw) < 2 {
+	if !ok || len(roleSpan.Raw) < 2 {
 		return false
 	}
-	if roleSpan.raw[0] == '"' && roleSpan.raw[len(roleSpan.raw)-1] == '"' &&
-		bytes.IndexByte(roleSpan.raw[1:len(roleSpan.raw)-1], '\\') < 0 {
-		return strings.EqualFold(strings.TrimSpace(string(roleSpan.raw[1:len(roleSpan.raw)-1])), "model")
+	if roleSpan.Raw[0] == '"' && roleSpan.Raw[len(roleSpan.Raw)-1] == '"' &&
+		bytes.IndexByte(roleSpan.Raw[1:len(roleSpan.Raw)-1], '\\') < 0 {
+		return strings.EqualFold(strings.TrimSpace(string(roleSpan.Raw[1:len(roleSpan.Raw)-1])), "model")
 	}
 	var role string
-	return json.Unmarshal(roleSpan.raw, &role) == nil && strings.EqualFold(strings.TrimSpace(role), "model")
+	return json.Unmarshal(roleSpan.Raw, &role) == nil && strings.EqualFold(strings.TrimSpace(role), "model")
 }
 
 func (c *geminiThoughtSignatureCache) sanitizeRawGeminiTurnLocked(

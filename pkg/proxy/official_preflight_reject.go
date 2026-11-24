@@ -11,6 +11,8 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 )
 
 func (p *officialPipeline) handlePreflightRejected() {
@@ -38,7 +40,7 @@ func (p *officialPipeline) handlePreflightRejected() {
 	recorder := s.activityRecorder()
 	preReqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
 	if s.inFlightRegistry != nil {
-		preReqID = s.inFlightRegistry.RegisterSessionWithParams(RegisterSessionParams{
+		preReqID = s.inFlightRegistry.RegisterSessionWithParams(inflight.RegisterSessionParams{
 			Request:     p.r,
 			SessionID:   p.sess.SessionID,
 			Host:        p.sess.ClientSource,
@@ -156,9 +158,9 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 		p.w.Header().Set("X-Accel-Buffering", "no")
 		p.w.WriteHeader(http.StatusOK)
 		// Cloud Code 逐帧按 protobuf JSON 解析，不能混入 OpenAI 的 [DONE] 标记。
-		encoder := NewGeminiStreamEncoder(IsCloudCodeEnvelope(p.r.URL.Path) || IsCloudCodeEnvelope(p.cleanPath))
-		for _, frame := range encoder.Encode(NeutralChunk{
-			Kind: NeutralChunkError, ErrMessage: errorMessage, ErrStatus: statusCode,
+		encoder := codec.NewGeminiStreamEncoder(codec.IsCloudCodeEnvelope(p.r.URL.Path) || codec.IsCloudCodeEnvelope(p.cleanPath))
+		for _, frame := range encoder.Encode(codec.NeutralChunk{
+			Kind: codec.NeutralChunkError, ErrMessage: errorMessage, ErrStatus: statusCode,
 		}) {
 			_, _ = io.WriteString(p.w, frame)
 		}

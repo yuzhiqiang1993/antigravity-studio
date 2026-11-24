@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -169,17 +169,17 @@ func validSessionIDs(sessionIDs []string) []string {
 	return out
 }
 
-func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string, target model.HostType, ideScope *host.ScopedSessionIndex) error {
+func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string, target model.HostType, ideScope *sessionrpc.ScopedSessionIndex) error {
 	scope, indexErr := sessionIndexScope(root)
 	if indexErr == nil {
-		_, indexErr = host.DeleteScopedSessionIndex(scope, sessionID)
+		_, indexErr = sessionrpc.DeleteScopedSessionIndex(scope, sessionID)
 	}
 	if root.sourceType == model.SessionSourceCLI {
 		// annotations/<id>.pbtxt 属可选残留文件，仅忽略不存在错误；符号链接等越界拒绝仍通过 indexErr 向上暴露。
 		if err := session.DeleteSessionAnnotationFile(root.rootDir, sessionID); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			indexErr = errors.Join(indexErr, fmt.Errorf("清理会话标注文件失败: %w", err))
 		}
-		_, _ = host.DeleteScopedSessionIndex(host.ScopedSessionIndex{
+		_, _ = sessionrpc.DeleteScopedSessionIndex(sessionrpc.ScopedSessionIndex{
 			Source:  model.SessionSourceStandaloneApp,
 			RootDir: root.rootDir,
 		}, sessionID)
@@ -188,7 +188,7 @@ func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string,
 		indexErr = fmt.Errorf("宿主索引更新失败: %w", indexErr)
 	}
 	if ideScope != nil {
-		if _, err := host.DeleteScopedSessionIndex(*ideScope, sessionID); err != nil {
+		if _, err := sessionrpc.DeleteScopedSessionIndex(*ideScope, sessionID); err != nil {
 			indexErr = errors.Join(indexErr, fmt.Errorf("IDE 宿主索引更新失败: %w", err))
 		}
 	}
@@ -197,7 +197,7 @@ func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string,
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
 	defer cancel()
-	if delivered, err := s.hostManager.GetConnectRPCHandler().BroadcastDeleteCascadeForHost(ctx, sessionID, target); err != nil {
+	if delivered, err := sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastDeleteCascadeForHost(ctx, sessionID, target); err != nil {
 		return errors.Join(indexErr, fmt.Errorf("实时删除通知尽力发送未完成，%d 个端点确认成功: %w", delivered, err))
 	}
 	return indexErr

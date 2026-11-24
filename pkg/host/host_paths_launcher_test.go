@@ -349,7 +349,7 @@ func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
 	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
 		t.Fatal(err)
 	}
-	script, err := buildCliLauncher("linux", exe, ownership.launchFile, 8321)
+	script, err := buildCliLauncher("linux", exe, ownership.LaunchFile(), 8321)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,17 +381,17 @@ func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	compact, _ := json.Marshal(receipt)
-	pathFixture(t, ownership.launchFile, compact, 0600)
+	pathFixture(t, ownership.LaunchFile(), compact, 0600)
 	if _, err := run(); !errors.As(err, &exitErr) || exitErr.ExitCode() != 23 {
 		t.Fatalf("unrelated receipt update disabled CLI: %v", err)
 	}
 	for _, bad := range []string{"{\n\"schema_version\":1,\n\"cliEndpoint\":\"http://127.0.0.1:8321\"\n", `{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321","cliEndpoint":""}`, `{"schema_version":1,"cliEndpoint":""}`} {
-		pathFixture(t, ownership.launchFile, []byte(bad), 0600)
+		pathFixture(t, ownership.LaunchFile(), []byte(bad), 0600)
 		if out, err := run(); err == nil || strings.Contains(string(out), "unset") {
 			t.Fatalf("disabled/corrupt receipt launched CLI: %v %s", err, out)
 		}
 	}
-	if err := os.Remove(ownership.launchFile); err != nil {
+	if err := os.Remove(ownership.LaunchFile()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := run(); err == nil {
@@ -537,15 +537,15 @@ func TestHostLauncherReceiptFailureRollback(t *testing.T) {
 	originalReceipt := []byte(`{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321"}`)
 	target := filepath.Join(dir, "receipt-target.json")
 	pathFixture(t, target, originalReceipt, 0600)
-	if err := os.MkdirAll(filepath.Dir(ownership.launchFile), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(ownership.LaunchFile()), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, ownership.launchFile); err != nil {
+	if err := os.Symlink(target, ownership.LaunchFile()); err != nil {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "agy")
 	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
-	originalScript, err := buildCliLauncher(runtime.GOOS, exe, ownership.launchFile, 8321)
+	originalScript, err := buildCliLauncher(runtime.GOOS, exe, ownership.LaunchFile(), 8321)
 	if err != nil {
 		t.Fatal(err)
 	}

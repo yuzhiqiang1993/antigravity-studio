@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
 func TestHistoryPrivateStateLossPolicy(t *testing.T) {
@@ -19,7 +19,7 @@ func TestHistoryPrivateStateLossPolicy(t *testing.T) {
 		`{"input":[{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}]},{"role":"user","content":"continue"}]}`,
 	} {
 		diag := model.NewDiagnosticCollector()
-		if _, err := proxy.ParseInboundRequestWithDiagnostics([]byte(body), false, diag); err != nil {
+		if _, err := codec.ParseInboundRequestWithDiagnostics([]byte(body), false, diag); err != nil {
 			t.Fatal(err)
 		}
 		if err := diag.CheckLossPolicy(model.ToolLossPolicySafe); err != nil {
@@ -46,36 +46,36 @@ func TestHistoryParseSkipsOpaqueReasoning(t *testing.T) {
 	]}`
 	for _, tc := range []struct {
 		name     string
-		protocol proxy.DownstreamProtocol
+		protocol codec.DownstreamProtocol
 		state    string
 	}{
-		{"Anthropic signed", proxy.DownstreamAnthropic, `{"type":"thinking","thinking":"private","signature":"opaque"}`},
-		{"Anthropic redacted", proxy.DownstreamAnthropic, `{"type":"redacted_thinking","data":"opaque"}`},
-		{"Responses encrypted", proxy.DownstreamOpenAIResponses, `{"type":"reasoning","encrypted_content":"opaque","content":[{"type":"reasoning_text","text":"private"}]}`},
-		{"Responses summary", proxy.DownstreamOpenAIResponses, `{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}]}`},
-		{"Responses summary with empty content", proxy.DownstreamOpenAIResponses, `{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}],"content":[]}`},
+		{"Anthropic signed", codec.DownstreamAnthropic, `{"type":"thinking","thinking":"private","signature":"opaque"}`},
+		{"Anthropic redacted", codec.DownstreamAnthropic, `{"type":"redacted_thinking","data":"opaque"}`},
+		{"Responses encrypted", codec.DownstreamOpenAIResponses, `{"type":"reasoning","encrypted_content":"opaque","content":[{"type":"reasoning_text","text":"private"}]}`},
+		{"Responses summary", codec.DownstreamOpenAIResponses, `{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}]}`},
+		{"Responses summary with empty content", codec.DownstreamOpenAIResponses, `{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}],"content":[]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(responsesHistory, tc.state)
-			if tc.protocol == proxy.DownstreamAnthropic {
+			if tc.protocol == codec.DownstreamAnthropic {
 				body = fmt.Sprintf(anthropicHistory, tc.state, tc.state)
 			}
-			req, err := proxy.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, tc.protocol)
+			req, err := codec.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, tc.protocol)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var contents []proxy.NeutralContent
+			var contents []codec.NeutralContent
 			for _, message := range req.Messages {
 				if len(message.Contents) == 0 {
 					t.Fatalf("opaque-only history left an empty message: %+v", req.Messages)
 				}
 				contents = append(contents, message.Contents...)
 			}
-			want := []proxy.NeutralContent{
-				{Kind: proxy.NeutralContentText, Text: "run"},
-				{Kind: proxy.NeutralContentText, Text: "answer"},
-				{Kind: proxy.NeutralContentToolCall, ToolCallID: "A", ToolName: "lookup", Arguments: "{}"},
-				{Kind: proxy.NeutralContentToolResult, ToolCallID: "A", ToolName: "lookup", Text: "ok"},
+			want := []codec.NeutralContent{
+				{Kind: codec.NeutralContentText, Text: "run"},
+				{Kind: codec.NeutralContentText, Text: "answer"},
+				{Kind: codec.NeutralContentToolCall, ToolCallID: "A", ToolName: "lookup", Arguments: "{}"},
+				{Kind: codec.NeutralContentToolResult, ToolCallID: "A", ToolName: "lookup", Text: "ok"},
 			}
 			if !reflect.DeepEqual(contents, want) {
 				t.Fatalf("portable history = %+v, want %+v", contents, want)
@@ -89,7 +89,7 @@ func TestHistoryParseKeepsVisibleThinking(t *testing.T) {
 		`{"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"visible"}]}]}`,
 		`{"input":[{"type":"reasoning","summary":[{"type":"summary_text","text":"summary"}],"content":[{"type":"reasoning_text","text":"visible"}]}]}`,
 	} {
-		req, err := proxy.ParseInboundRequest([]byte(body), false)
+		req, err := codec.ParseInboundRequest([]byte(body), false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestHistoryParseKeepsVisibleThinking(t *testing.T) {
 			t.Fatalf("visible thinking messages = %+v", req.Messages)
 		}
 		block := req.Messages[0].Contents[0]
-		if block.Kind != proxy.NeutralContentThinking || block.Text != "visible" || block.Signature != nil {
+		if block.Kind != codec.NeutralContentThinking || block.Text != "visible" || block.Signature != nil {
 			t.Fatalf("visible thinking = %+v", block)
 		}
 	}
@@ -109,11 +109,11 @@ func TestHistoryParseGeminiResultsBeforeUserText(t *testing.T) {
 		`{"functionResponse":{"id":"B","name":"lookup","response":{"ok":true}}},{"functionResponse":{"id":"A","name":"lookup","response":{"ok":true}}},{"text":"continue"}`,
 	} {
 		body := `{"contents":[{"role":"model","parts":[{"functionCall":{"id":"A","name":"lookup","args":{}}},{"functionCall":{"id":"B","name":"lookup","args":{}}}]},{"role":"user","parts":[` + parts + `]}]}`
-		req, err := proxy.ParseInboundRequest([]byte(body), false)
+		req, err := codec.ParseInboundRequest([]byte(body), false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := proxy.BuildOpenAIChatRequestBody(req, nil, nil)
+		raw, err := codec.BuildOpenAIChatRequestBody(req, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,13 +159,13 @@ func TestHistoryParseExplicitToolResultDequeuesByID(t *testing.T) {
 				{"functionCall":{"id":"C","name":"lookup","args":{}}},
 				{"functionCall":{"id":"X","name":"other","args":{}}}
 			]},{"role":"user","parts":[` + results + `]}]}`
-			req, err := proxy.ParseInboundRequest([]byte(body), false)
+			req, err := codec.ParseInboundRequest([]byte(body), false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var ids []string
 			for _, message := range req.Messages {
-				if message.Role == proxy.NeutralRoleTool {
+				if message.Role == codec.NeutralRoleTool {
 					ids = append(ids, message.ToolCallID)
 				}
 			}
@@ -190,7 +190,7 @@ func TestHistoryParseResponsesRequiresSelfContainedHistory(t *testing.T) {
 		{"envelope payload dependency", `{"request":{"previous_response_id":"resp_A","input":"continue"}}`, "previous_response_id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := proxy.ParseInboundRequestWithDiagnostics([]byte(tc.body), false, nil, proxy.DownstreamOpenAIResponses)
+			_, err := codec.ParseInboundRequestWithDiagnostics([]byte(tc.body), false, nil, codec.DownstreamOpenAIResponses)
 			if err == nil || !strings.Contains(err.Error(), tc.key) || !strings.Contains(err.Error(), "完整历史") {
 				t.Fatalf("dependency error = %v", err)
 			}
@@ -201,7 +201,7 @@ func TestHistoryParseResponsesRequiresSelfContainedHistory(t *testing.T) {
 		`{"previous_response_id":null,"conversation":null,"input":"self-contained"}`,
 		`{"previous_response_id":"","conversation":"","input":"self-contained"}`,
 	} {
-		if _, err := proxy.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, proxy.DownstreamOpenAIResponses); err != nil {
+		if _, err := codec.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, codec.DownstreamOpenAIResponses); err != nil {
 			t.Fatalf("self-contained input rejected: %v", err)
 		}
 	}

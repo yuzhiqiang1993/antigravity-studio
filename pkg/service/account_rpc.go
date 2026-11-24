@@ -234,12 +234,12 @@ func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.A
 
 // StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL
 func (s *StudioService) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error) {
-	return auth.GetDefaultOAuthManager().StartOAuthFlow(openBrowser)
+	return s.oauthFlowManager().StartOAuthFlow(openBrowser)
 }
 
 // CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程
 func (s *StudioService) CancelOAuthFlow() {
-	auth.GetDefaultOAuthManager().CancelAuthorization()
+	s.oauthFlowManager().CancelAuthorization()
 }
 
 // WaitForOAuthResult 供前端显式挂起等待 OAuth 结果
@@ -247,7 +247,7 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 120
 	}
-	acc, err := auth.GetDefaultOAuthManager().WaitForOAuthResult(time.Duration(timeoutSeconds) * time.Second)
+	acc, err := s.oauthFlowManager().WaitForOAuthResult(time.Duration(timeoutSeconds) * time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 	if err != nil {
 		return nil, err
 	}
-	manager := auth.GetDefaultOAuthManager()
+	manager := s.oauthFlowManager()
 	acc, err := manager.ExchangeTokenAndFetchProfile(code)
 	if err != nil {
 		return nil, err
@@ -305,7 +305,7 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 
 // ImportBatchInput 批量解析并并发导入输入内容（支持多行 Token、email:token、JSON 及备份数据）
 func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResult, error) {
-	res, err := auth.GetDefaultOAuthManager().ImportBatchRawTextContext(s.operationContext(), rawText)
+	res, err := s.oauthFlowManager().ImportBatchRawTextContext(s.operationContext(), rawText)
 	if err != nil {
 		return nil, err
 	}

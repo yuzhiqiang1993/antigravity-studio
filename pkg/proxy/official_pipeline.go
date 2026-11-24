@@ -10,6 +10,10 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -35,8 +39,8 @@ type officialPipeline struct {
 	wireUpstreamModelID     string
 	baseWireUpstreamModelID string
 	incomingToken           string
-	sess                requestSessionContext
-	dCtx                model.AccountDecisionContext
+	sess                    requestSessionContext
+	dCtx                    model.AccountDecisionContext
 
 	hostAccount          *model.AccountInfo
 	account              *model.AccountInfo
@@ -55,32 +59,32 @@ type officialPipeline struct {
 	routingDenied        bool
 
 	contextWeights ContextWeights
-	metrics        *SSEMetrics
+	metrics        *sse.SSEMetrics
 	responseErr    error
 	responseFailed bool
 	terminalPhase  model.SessionFlowPhase
 
-	finalAccount            *model.AccountInfo
-	finalRelayed            bool
-	lastErr                 error
-	lastStatusCode          int
-	tokenRefreshed          bool
-	softBreakerBypass       bool
-	failedAccountIDs        []string
-	refreshedAccounts       map[string]bool
-	breakerPenalizedAccounts map[string]bool
+	finalAccount                *model.AccountInfo
+	finalRelayed                bool
+	lastErr                     error
+	lastStatusCode              int
+	tokenRefreshed              bool
+	softBreakerBypass           bool
+	failedAccountIDs            []string
+	refreshedAccounts           map[string]bool
+	breakerPenalizedAccounts    map[string]bool
 	upstreamAttempts            int
 	failoverSwitches            int
 	accountUnavailableFailovers int
 	cachePreservingWaitUsed     bool
-	finalAttempt            *pool.RelayAttempt
-	attemptStart            time.Time
-	inlineMediaStripped     bool
-	thoughtSigSanitized     bool
-	thoughtScopeKey         string
-	rawBodyBytes            []byte
-	relayEnvelope           *relayedEnvelope
-	lastInspection          relayResponseInspection
+	finalAttempt                *pool.RelayAttempt
+	attemptStart                time.Time
+	inlineMediaStripped         bool
+	thoughtSigSanitized         bool
+	thoughtScopeKey             string
+	rawBodyBytes                []byte
+	relayEnvelope               *relayedEnvelope
+	lastInspection              relayResponseInspection
 }
 
 func newOfficialPipeline(s *Server, w http.ResponseWriter, r *http.Request) *officialPipeline {
@@ -137,7 +141,7 @@ func (p *officialPipeline) run() {
 
 func (p *officialPipeline) prepareRequest() bool {
 	s := p.server
-	p.cleanPath = NormalizeProxyPath(p.r.URL.Path)
+	p.cleanPath = requestctx.NormalizeProxyPath(p.r.URL.Path)
 
 	// 模型目录请求：注入本地自定义模型后返回（内部自行观测 UA）
 	if IsOfficialCatalogPath(p.cleanPath) {
@@ -155,7 +159,7 @@ func (p *officialPipeline) prepareRequest() bool {
 		}
 	}
 	p.relayDisabled = s.configStore != nil && !p.requestCfg.AccountPoolRelayConfig.Enabled
-	p.isAiChat = IsAiChatOrCompletionPath(p.cleanPath, explicitModelID != "")
+	p.isAiChat = requestctx.IsAiChatOrCompletionPath(p.cleanPath, explicitModelID != "")
 	p.sess = s.resolveRequestSessionContext(p.r, p.bodyBytes, p.cleanPath, "", explicitModelID)
 	s.observeIncomingCloudCodeUserAgent(p.r, p.sess.ClientSource)
 
@@ -169,7 +173,7 @@ func (p *officialPipeline) prepareRequest() bool {
 				p.selectorEnv, p.hasSelectorEnv = parseModelSelectorEnvelope(p.bodyBytes)
 				if rewrittenPath != p.r.URL.Path {
 					nextReq.URL.Path = rewrittenPath
-					p.cleanPath = NormalizeProxyPath(nextReq.URL.Path)
+					p.cleanPath = requestctx.NormalizeProxyPath(nextReq.URL.Path)
 				}
 				explicitModelID = nextModelID
 				p.r = nextReq
@@ -184,7 +188,7 @@ func (p *officialPipeline) prepareRequest() bool {
 		len(p.requestCfg.ModelRouteVariants) > 0 &&
 		len(p.requestCfg.ProviderModelBindings) > 0 &&
 		len(p.requestCfg.Providers) > 0 {
-		if _, ok := ResolveBYOKRouteWithIntent(p.requestCfg, explicitModelID, RequestWantsImageOutput(p.bodyBytes), s.officialRuntimeModelIDs()); ok {
+		if _, ok := byok.ResolveBYOKRouteWithIntent(p.requestCfg, explicitModelID, byok.RequestWantsImageOutput(p.bodyBytes), s.officialRuntimeModelIDs()); ok {
 			p.r.Body = io.NopCloser(bytes.NewReader(p.bodyBytes))
 			s.handleChatCompletions(p.w, p.r)
 			return true
@@ -202,7 +206,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	return false
 }
 
-func (p *officialPipeline) selectInitialAccount() bool {
+func (p *officialPipeline) resolveHostAccountContext() {
 	s := p.server
 	p.dCtx = model.AccountDecisionContext{
 		ModelID:         p.modelID,
@@ -252,6 +256,11 @@ func (p *officialPipeline) selectInitialAccount() bool {
 	} else if p.modelID != "" {
 		p.attribution.UpstreamModelID = p.modelID
 	}
+}
+
+func (p *officialPipeline) selectInitialAccount() bool {
+	s := p.server
+	p.resolveHostAccountContext()
 
 	p.relayCfg = model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 5}
 	if s.configStore != nil {
@@ -281,7 +290,6 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		p.attribution.DecisionReason = p.decisionReason
 		p.attribution.IsRelayed = p.isRelayed
 
-		// 账号池预检快速失败拦截
 		if !p.relayDisabled && s.accountPool != nil && (p.routingDenied || p.relayCfg.Enabled || pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon) && p.account == nil {
 			if p.r.Context().Err() != nil || p.poolPolicyChanged() {
 				p.registerInFlightAndPending()
@@ -293,7 +301,6 @@ func (p *officialPipeline) selectInitialAccount() bool {
 			return true
 		}
 	} else {
-		// 控制面请求严格保持宿主自身身份，禁止跨账号切号或借票。
 		p.account = p.hostAccount
 		p.isRelayed = false
 	}
@@ -308,10 +315,10 @@ func (p *officialPipeline) selectInitialAccount() bool {
 func (p *officialPipeline) registerInFlightAndPending() {
 	s := p.server
 	if p.isAiChat {
-		p.contextWeights = AnalyzeRequestContextWeights(p.bodyBytes)
+		p.contextWeights = requestctx.AnalyzeRequestContextWeights(p.bodyBytes)
 	}
 	if p.isAiChat && s.inFlightRegistry != nil {
-		p.reqID = s.inFlightRegistry.RegisterSessionWithParams(RegisterSessionParams{
+		p.reqID = s.inFlightRegistry.RegisterSessionWithParams(inflight.RegisterSessionParams{
 			Request:     p.r,
 			SessionID:   p.sess.SessionID,
 			Host:        p.sess.ClientSource,

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 const (
@@ -103,7 +104,7 @@ func formatOfficialStreamTransportError(err error) string {
 		return ""
 	}
 	raw := err.Error()
-	if errors.Is(err, errIncompleteSSE) {
+	if errors.Is(err, sse.ErrIncompleteSSE) {
 		return "[网络流中断] 上游响应流在正常结束前断开，通常由代理/网络长连接中断引起（非 Studio 内部故障）: " + raw
 	}
 	lower := strings.ToLower(raw)

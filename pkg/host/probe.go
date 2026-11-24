@@ -36,6 +36,29 @@ type ProcessSnapshot struct {
 	executableUnverified bool
 }
 
+// NewTestProcessSnapshot 构造供跨包单元测试使用的 ProcessSnapshot。
+func NewTestProcessSnapshot(pid int, executablePath, commandLine string) ProcessSnapshot {
+	return ProcessSnapshot{
+		PID:            pid,
+		Executable:     executablePath,
+		CommandLine:    commandLine,
+		executablePath: executablePath,
+	}
+}
+
+// DiscoverListeningPorts 查询指定 PID 监听的本地 TCP 端口列表。
+func DiscoverListeningPorts(ctx context.Context, pid int) ([]int, error) {
+	return discoverListeningPorts(ctx, runtime.GOOS, pid, runProbeCommand)
+}
+
+// IsTrustedComposerOwner 判断进程快照是否属于受信任的宿主语言服务或 App 主进程。
+func IsTrustedComposerOwner(hostType model.HostType, p ProcessSnapshot) bool {
+	if p.executablePath == "" || p.executableUnverified {
+		return false
+	}
+	return matchesLanguageServerHost(hostType, p) || (hostType == model.HostTypeApp && trustedAppMain(p))
+}
+
 // ProcessProbe 跨平台进程探针实现
 type processIdentity struct {
 	ppid  int

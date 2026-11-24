@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
@@ -231,7 +231,7 @@ func mergeSubagentTreeActivities(
 		wn.hasPending = false
 		isOK := row.StatusCode >= 200 && row.StatusCode < 400 && strings.TrimSpace(row.ErrorSource) == "" && strings.TrimSpace(row.ErrorMessage) == ""
 		if !isOK {
-			wn.lastErrKind = host.ClassifyHUDErrorStatus(row.StatusCode, row.ErrorSource, row.ErrorMessage)
+			wn.lastErrKind = sessionrpc.ClassifyHUDErrorStatus(row.StatusCode, row.ErrorSource, row.ErrorMessage)
 			wn.lastErrCode = row.StatusCode
 			continue
 		}

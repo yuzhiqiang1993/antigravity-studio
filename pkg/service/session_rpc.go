@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
@@ -180,7 +180,7 @@ func sessionMutationRootsWithCandidates(s *StudioService, sessionID string, cach
 	return roots, nil
 }
 
-func findIDEScopeForRoot(s *StudioService, root sessionRoot) *host.ScopedSessionIndex {
+func findIDEScopeForRoot(s *StudioService, root sessionRoot) *sessionrpc.ScopedSessionIndex {
 	if root.sourceType == model.SessionSourceIDE {
 		if sc, err := sessionIndexScope(root); err == nil {
 			return &sc

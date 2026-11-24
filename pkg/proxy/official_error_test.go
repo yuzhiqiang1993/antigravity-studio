@@ -14,6 +14,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -190,8 +191,8 @@ func TestOfficialErrorCaptureStreaming(t *testing.T) {
 			return 0, io.EOF
 		}
 	})}
-	_, err := StreamSSEThroughWithStart(w, capture, time.Now(), nil)
-	if !errors.Is(err, errIncompleteSSE) || w.Body.String() != `{"error":{"message":"stream failure"}}` || capture.message() != "stream failure" {
+	_, err := sse.StreamSSEThroughWithStart(w, capture, time.Now(), nil)
+	if !errors.Is(err, sse.ErrIncompleteSSE) || w.Body.String() != `{"error":{"message":"stream failure"}}` || capture.message() != "stream failure" {
 		t.Fatalf("body=%q error=%v message=%q", w.Body.String(), err, capture.message())
 	}
 }
@@ -201,7 +202,7 @@ func TestOfficialErrorCaptureCancellation(t *testing.T) {
 		return 0, context.Canceled
 	})}
 	transport := &responseTransportReader{Reader: capture}
-	_, err := StreamSSEThroughWithStart(httptest.NewRecorder(), transport, time.Now(), nil)
+	_, err := sse.StreamSSEThroughWithStart(httptest.NewRecorder(), transport, time.Now(), nil)
 	if !errors.Is(err, context.Canceled) || transport.errorSource(err) != "UPSTREAM_TRANSPORT" || capture.message() != "" {
 		t.Fatalf("error=%v source=%q message=%q", err, transport.errorSource(err), capture.message())
 	}
@@ -261,7 +262,7 @@ func TestStreamSSEThroughCloseDelegationAndEOFTail(t *testing.T) {
 	transport := &responseTransportReader{Reader: capture}
 
 	w := httptest.NewRecorder()
-	metrics, err := StreamSSEThroughWithStart(w, transport, time.Now(), nil)
+	metrics, err := sse.StreamSSEThroughWithStart(w, transport, time.Now(), nil)
 	if err != nil || metrics == nil || !strings.Contains(w.Body.String(), `"ok"`) || metrics.OutputText != "ok" {
 		t.Fatalf("unexpected result on single-read EOF tail: err=%v body=%q metrics=%+v", err, w.Body.String(), metrics)
 	}
@@ -273,7 +274,7 @@ func TestStreamSSEThroughCloseDelegationAndEOFTail(t *testing.T) {
 	}
 	captureFail := &officialErrorCapture{reader: rcFail}
 	transportFail := &responseTransportReader{Reader: captureFail}
-	_, err = StreamSSEThroughWithStart(&failingResponseWriter{}, transportFail, time.Now(), nil)
+	_, err = sse.StreamSSEThroughWithStart(&failingResponseWriter{}, transportFail, time.Now(), nil)
 	if err == nil || !rcFail.closed {
 		t.Fatalf("err=%v closed=%v; want downstream error and underlying Close() called", err, rcFail.closed)
 	}

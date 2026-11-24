@@ -333,29 +333,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		return stickyDecision(chosen, host, reasonCode, reason), nil
 	}
 
-	reuseBinding := func() *model.AccountSelectionDecision {
-		if effectiveSessionID == "" {
-			return nil
-		}
-		boundID, ok := s.getBoundAccountLocked(effectiveSessionID, family)
-		if !ok {
-			return nil
-		}
-		if chosen := findAccountByID(accounts, boundID); chosen != nil {
-			reasonCode := model.ReasonStickyReusedBinding
-			reason := "Reused existing sticky session binding"
-			if isSubagent && effectiveSessionID != sessionID {
-				reasonCode = model.ReasonStickyInheritedParent
-				reason = "Inherited parent sticky session binding: " + effectiveSessionID
-			}
-			return stickyDecision(chosen, host, reasonCode, reason)
-		}
-		if !dCtx.PreserveStickyOnModelMismatch {
-			s.invalidateSessionLocked(effectiveSessionID, family)
-		}
-		return nil
-	}
-	if decision := reuseBinding(); decision != nil {
+	if decision := s.reuseStickyBindingLocked(effectiveSessionID, sessionID, family, accounts, host, isSubagent, dCtx.PreserveStickyOnModelMismatch); decision != nil {
 		s.mu.Unlock()
 		return decision, nil
 	}
@@ -368,11 +346,48 @@ func (s *StickySessionAccountSelector) SelectAccount(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if decision := reuseBinding(); decision != nil {
+	if decision := s.reuseStickyBindingLocked(effectiveSessionID, sessionID, family, accounts, host, isSubagent, dCtx.PreserveStickyOnModelMismatch); decision != nil {
 		return decision, nil
 	}
 
-	// 2. 全新绑定：独占优先（counts == 0）与最少绑定平滑分摊，直接从已排序列表中取首个最小负载账号
+	return s.allocateStickyBindingLocked(sorted, effectiveSessionID, family, host, dCtx.PreserveStickyOnModelMismatch), nil
+}
+
+func (s *StickySessionAccountSelector) reuseStickyBindingLocked(
+	effectiveSessionID, rawSessionID, family string,
+	accounts []model.AccountInfo,
+	host *model.AccountInfo,
+	isSubagent, preserve bool,
+) *model.AccountSelectionDecision {
+	if effectiveSessionID == "" {
+		return nil
+	}
+	boundID, ok := s.getBoundAccountLocked(effectiveSessionID, family)
+	if !ok {
+		return nil
+	}
+	if chosen := findAccountByID(accounts, boundID); chosen != nil {
+		reasonCode := model.ReasonStickyReusedBinding
+		reason := "Reused existing sticky session binding"
+		if isSubagent && effectiveSessionID != rawSessionID {
+			reasonCode = model.ReasonStickyInheritedParent
+			reason = "Inherited parent sticky session binding: " + effectiveSessionID
+		}
+		return stickyDecision(chosen, host, reasonCode, reason)
+	}
+	if !preserve {
+		s.invalidateSessionLocked(effectiveSessionID, family)
+	}
+	return nil
+}
+
+func (s *StickySessionAccountSelector) allocateStickyBindingLocked(
+	sorted []model.AccountInfo,
+	effectiveSessionID, family string,
+	host *model.AccountInfo,
+	preserve bool,
+) *model.AccountSelectionDecision {
+	// 全新绑定：独占优先（counts == 0）与最少绑定平滑分摊，直接从已排序列表中取首个最小负载账号
 	counts := s.countBindingsLocked(family)
 	minCount := int(^uint(0) >> 1)
 	var chosen model.AccountInfo
@@ -387,18 +402,17 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		}
 	}
 
-	if effectiveSessionID != "" && !dCtx.PreserveStickyOnModelMismatch {
+	if effectiveSessionID != "" && !preserve {
 		s.bindSessionLocked(effectiveSessionID, family, chosen.ID)
 	}
 
 	reasonCode := model.ReasonStickyBoundNew
 	reason := "Bound new sticky session to account"
-	if dCtx.PreserveStickyOnModelMismatch {
+	if preserve {
 		reasonCode = model.ReasonStickyTempModelPermission
 		reason = "Temporary account for model-scoped permission; sticky binding preserved"
 	}
-
-	return stickyDecision(&chosen, host, reasonCode, reason), nil
+	return stickyDecision(&chosen, host, reasonCode, reason)
 }
 
 func stickyDecision(chosen, host *model.AccountInfo, reasonCode model.SelectionReasonCode, reason string) *model.AccountSelectionDecision {

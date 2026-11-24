@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -174,7 +174,7 @@ func mergeHUDSubagentActivityLogs(
 		st.hasPendingTurn = false
 		isOK := row.StatusCode >= 200 && row.StatusCode < 400 && strings.TrimSpace(row.ErrorSource) == "" && strings.TrimSpace(row.ErrorMessage) == ""
 		if !isOK {
-			st.lastErrKind = host.ClassifyHUDErrorStatus(row.StatusCode, row.ErrorSource, row.ErrorMessage)
+			st.lastErrKind = sessionrpc.ClassifyHUDErrorStatus(row.StatusCode, row.ErrorSource, row.ErrorMessage)
 			st.lastErrCode = row.StatusCode
 			continue
 		}

@@ -153,7 +153,7 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := make(map[string]string)
-	for _, file := range []string{ownership.ideFile, ownership.launchFile, settings} {
+	for _, file := range []string{ownership.IdeFile(), ownership.LaunchFile(), settings} {
 		before[file] = readOwnershipTestFile(t, file)
 	}
 	snapshots = append(snapshots, ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100})

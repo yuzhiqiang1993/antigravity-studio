@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
@@ -94,7 +93,7 @@ func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool)
 	}
 
 	tokensBySession := s.sessionMgr.querySessionTokenStats(s.activityStore)
-	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
+	vsCodeHelper := s.vsCodeHelper()
 
 	items := make([]model.SessionItem, 0, len(candidates))
 	physicalRank := make(map[string]bool, len(candidates))
@@ -194,7 +193,7 @@ func sessionMutationTarget(s *StudioService, sessionID string) (sessionRoot, mod
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
+	vsCodeHelper := s.vsCodeHelper()
 	findTarget := func(candidates []sessionCandidate) (sessionRoot, model.SessionSourceType, bool) {
 		subagents := sessionCandidateSubagents(s, candidates)
 		var root sessionRoot

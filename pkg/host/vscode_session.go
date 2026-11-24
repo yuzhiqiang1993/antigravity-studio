@@ -26,8 +26,13 @@ type VsCodeSessionStorageHelper struct {
 	cachedSession map[string]bool
 }
 
-var defaultVsCodeSessionHelper = &VsCodeSessionStorageHelper{
-	cachedSession: make(map[string]bool),
+var defaultVsCodeSessionHelper = NewVsCodeSessionStorageHelper()
+
+// NewVsCodeSessionStorageHelper 创建独立的 VS Code 会话探测助手。
+func NewVsCodeSessionStorageHelper() *VsCodeSessionStorageHelper {
+	return &VsCodeSessionStorageHelper{
+		cachedSession: make(map[string]bool),
+	}
 }
 
 // GetDefaultVsCodeSessionHelper 获取全局单例

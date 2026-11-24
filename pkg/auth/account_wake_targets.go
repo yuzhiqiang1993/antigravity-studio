@@ -185,6 +185,7 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 					emitUpdate(state)
 				}
 			})
+			targetCtx = WithWakeUserAgentProvider(targetCtx, r.getUserAgentProvider())
 			result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry, r.account.UpdateCloudCodeProjectID)
 			applyWakeTargetOutcome(spec, result, err, hasSnapshotModels, &successCount, &rateLimited, &errs)
 			emitUpdate(state)

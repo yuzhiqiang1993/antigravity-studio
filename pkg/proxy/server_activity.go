@@ -8,14 +8,17 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-const StudioSessionTitlePurposeSubtype = "studio_session_title"
-
-func isStudioAuxiliaryPurposeInfo(info RequestPurposeInfo) bool {
-	return info.CompressionState == CompressionStatePromptOptimize ||
-		(info.CompressionState == CompressionStateTitleGeneration && info.PurposeSubtype == StudioSessionTitlePurposeSubtype)
+func nonEmptyString(value string) *string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
 }
 
 func isStudioAuxiliaryHeader(r *http.Request) (string, bool) {
@@ -45,7 +48,7 @@ func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
 
 // applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
 // 普通请求保持历史零值语义；Studio 辅助请求（提示词优化、会话标题生成）的缺失上游用量保持 nil。
-func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
+func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, preserveUnknownOpt ...bool) {
 	preserveUnknown := (log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize)) ||
 		isStudioSessionTitleActivityLog(log)
 	totalTokens := 0
@@ -77,7 +80,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
 	reasoning := metrics.ReasoningTokens
 	log.ReasoningTokens = &reasoning
 	if preserveUnknown {
-		usage := metrics.upstreamUsage
+		usage := metrics.UpstreamUsage
 		if usage == nil {
 			usage = &NeutralUsage{}
 		}
@@ -106,7 +109,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
 
 // recordPendingActivity 在请求进入转发前即时投递一条半成品日志（status_code=0），
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
-func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute, purpose *RequestPurposeInfo) {
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState requestctx.ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute, purpose *requestctx.RequestPurposeInfo) {
 	if s.activityStore == nil {
 		return
 	}
@@ -145,7 +148,7 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 	}
 	metaMap := s.activityUsageMetadata(modelID, nil, false, false)
 	if purpose != nil {
-		ApplyPurposeToMetadata(metaMap, *purpose)
+		requestctx.ApplyPurposeToMetadata(metaMap, *purpose)
 	}
 	metadata, _ := json.Marshal(metaMap)
 	encoded := string(metadata)
@@ -278,11 +281,11 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 }
 
 // activityUsageMetadata prices one observed attempt, never an aggregate across retries.
-func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, complete, official bool) map[string]any {
-	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official, RequestPurposeInfo{})
+func (s *Server) activityUsageMetadata(modelID string, metrics *sse.SSEMetrics, complete, official bool) map[string]any {
+	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official, requestctx.RequestPurposeInfo{})
 }
 
-func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *SSEMetrics, complete, official bool, purpose RequestPurposeInfo) map[string]any {
+func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *sse.SSEMetrics, complete, official bool, purpose requestctx.RequestPurposeInfo) map[string]any {
 	usageComplete := metrics != nil && metrics.UsageComplete && complete
 	metadata := map[string]any{
 		"usage_semantics_version": 1,
@@ -296,11 +299,11 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 	if len(metrics.ToolCalls) > 0 {
 		metadata["tool_calls"] = metrics.ToolCalls
 	}
-	if id := safeResponseID(metrics.ResponseID); id != "" {
+	if id := sse.SafeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
 	}
-	if isStudioAuxiliaryPurposeInfo(purpose) {
-		usage := metrics.upstreamUsage
+	if requestctx.IsStudioAuxiliaryPurposeInfo(purpose) {
+		usage := metrics.UpstreamUsage
 		// 空 usage 或仅有总量不能计价；字段指针非 nil 的显式零仍是已知用量。
 		if usage == nil || (usage.InputTokens == nil && usage.OutputTokens == nil &&
 			usage.CacheReadTokens == nil && usage.CacheWriteTokens == nil && usage.ReasoningTokens == nil) {

@@ -3,7 +3,7 @@ package service
 import (
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"strings"
@@ -24,7 +24,7 @@ func normalizeObservedHostType(hostType model.HostType) model.HostType {
 	}
 }
 
-func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *host.CDPManager) {
+func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
 	if h == nil || len(hosts) == 0 {
 		return
 	}
@@ -69,7 +69,7 @@ func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDe
 	}
 }
 
-func (h *composerHUDCoordinator) markHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState, proxyServer *proxy.Server, cdpManager *host.CDPManager) {
+func (h *composerHUDCoordinator) markHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
 	if h == nil {
 		return
 	}

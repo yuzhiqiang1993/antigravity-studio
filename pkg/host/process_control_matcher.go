@@ -169,44 +169,8 @@ func (p *ProcessManager) findControlHostProcessesContext(parent context.Context,
 
 	hostType = canonicalHostType(hostType)
 	custom := p.customHostPath(hostType)
-	var resolvedExecutable string
-	var configuredCandidates []string
-	if custom != "" || hostType == model.HostTypeCLI || runtime.GOOS == "linux" {
-		resolve := p.resolveInstallation
-		if resolve == nil {
-			resolve = resolveHostInstallation
-		}
-		installation, err := resolve(ctx, hostType, custom)
-		if err != nil {
-			if custom != "" || !errors.Is(err, os.ErrNotExist) {
-				return nil, fmt.Errorf("resolve %s control installation: %w", hostType, err)
-			}
-		} else {
-			resolvedExecutable, err = filepath.EvalSymlinks(installation.Executable)
-			if err != nil {
-				return nil, fmt.Errorf("resolve %s control executable: %w", hostType, err)
-			}
-			configuredCandidates = []string{custom, installation.Executable, resolvedExecutable}
-		}
-	}
-	probe := p.probe
-	if probe == nil {
-		probe = NewProcessProbe()
-	}
-	scan := p.scanProcesses
-	if scan == nil {
-		if runtime.GOOS == "darwin" && len(configuredCandidates) > 0 {
-			copy := *probe
-			copy.darwinCandidates = configuredCandidates
-			probe = &copy
-		}
-		scan = probe.ScanProcesses
-	}
-	snapshots, err := scan(ctx)
+	snapshots, resolvedExecutable, configuredCandidates, err := p.scanControlHostSnapshots(ctx, hostType, custom)
 	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var cliCandidates []string
@@ -267,6 +231,50 @@ func (p *ProcessManager) findControlHostProcessesContext(parent context.Context,
 		return processes, fmt.Errorf("%w: %w", errSwitchProcessUncertain, errors.Join(warnings...))
 	}
 	return processes, nil
+}
+
+func (p *ProcessManager) scanControlHostSnapshots(ctx context.Context, hostType model.HostType, custom string) ([]ProcessSnapshot, string, []string, error) {
+	var resolvedExecutable string
+	var configuredCandidates []string
+	if custom != "" || hostType == model.HostTypeCLI || runtime.GOOS == "linux" {
+		resolve := p.resolveInstallation
+		if resolve == nil {
+			resolve = resolveHostInstallation
+		}
+		installation, err := resolve(ctx, hostType, custom)
+		if err != nil {
+			if custom != "" || !errors.Is(err, os.ErrNotExist) {
+				return nil, "", nil, fmt.Errorf("resolve %s control installation: %w", hostType, err)
+			}
+		} else {
+			resolvedExecutable, err = filepath.EvalSymlinks(installation.Executable)
+			if err != nil {
+				return nil, "", nil, fmt.Errorf("resolve %s control executable: %w", hostType, err)
+			}
+			configuredCandidates = []string{custom, installation.Executable, resolvedExecutable}
+		}
+	}
+	probe := p.probe
+	if probe == nil {
+		probe = NewProcessProbe()
+	}
+	scan := p.scanProcesses
+	if scan == nil {
+		if runtime.GOOS == "darwin" && len(configuredCandidates) > 0 {
+			copy := *probe
+			copy.darwinCandidates = configuredCandidates
+			probe = &copy
+		}
+		scan = probe.ScanProcesses
+	}
+	snapshots, err := scan(ctx)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", nil, err
+	}
+	return snapshots, resolvedExecutable, configuredCandidates, nil
 }
 
 func sameControlPath(a, b string) bool {

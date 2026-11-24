@@ -14,19 +14,19 @@ func TestCrossProcessAccountSwitchLockWindowsProcessQuery(t *testing.T) {
 		openErr error
 		result  uint32
 		waitErr error
-		want    accountSwitchProcessState
+		want    ProcessState
 	}{
-		{"alive", nil, uint32(windows.WAIT_TIMEOUT), nil, accountSwitchProcessAlive},
-		{"exited", nil, windows.WAIT_OBJECT_0, nil, accountSwitchProcessExited},
-		{"missing", windows.ERROR_INVALID_PARAMETER, 0, nil, accountSwitchProcessExited},
-		{"denied", windows.ERROR_ACCESS_DENIED, 0, nil, accountSwitchProcessUnknown},
-		{"open-failure", windows.ERROR_NOT_ENOUGH_MEMORY, 0, nil, accountSwitchProcessUnknown},
-		{"wait-failure", nil, windows.WAIT_FAILED, windows.ERROR_INVALID_HANDLE, accountSwitchProcessUnknown},
-		{"unexpected-wait", nil, windows.WAIT_ABANDONED, nil, accountSwitchProcessUnknown},
+		{"alive", nil, uint32(windows.WAIT_TIMEOUT), nil, ProcessStateAlive},
+		{"exited", nil, windows.WAIT_OBJECT_0, nil, ProcessStateExited},
+		{"missing", windows.ERROR_INVALID_PARAMETER, 0, nil, ProcessStateExited},
+		{"denied", windows.ERROR_ACCESS_DENIED, 0, nil, ProcessStateUnknown},
+		{"open-failure", windows.ERROR_NOT_ENOUGH_MEMORY, 0, nil, ProcessStateUnknown},
+		{"wait-failure", nil, windows.WAIT_FAILED, windows.ERROR_INVALID_HANDLE, ProcessStateUnknown},
+		{"unexpected-wait", nil, windows.WAIT_ABANDONED, nil, ProcessStateUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opened, waited, closed := 0, 0, 0
-			got := queryAccountSwitchWindowsProcess(42,
+			got := queryWindowsProcessState(42,
 				func(access uint32, inherit bool, pid uint32) (windows.Handle, error) {
 					opened++
 					if access != windows.SYNCHRONIZE || inherit || pid != 42 {

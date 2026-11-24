@@ -30,6 +30,7 @@ type AccountWakeRunner struct {
 	refreshCtx        func(ctx context.Context, refreshToken string) (string, int64, error)
 	getOfficialModels func() []model.OfficialCatalogModel
 	wake              accountWakeCandidatesFn
+	userAgentProvider func() string
 	onProgress        func(model.AccountWakeProgress)
 	onChanged         func()
 	progress          model.AccountWakeProgress
@@ -68,6 +69,19 @@ func (r *AccountWakeRunner) SetRefreshContext(fn func(ctx context.Context, refre
 	r.mu.Lock()
 	r.refreshCtx = fn
 	r.mu.Unlock()
+}
+
+// SetUserAgentProvider 注入可选宿主 User-Agent 解析器。
+func (r *AccountWakeRunner) SetUserAgentProvider(fn func() string) {
+	r.mu.Lock()
+	r.userAgentProvider = fn
+	r.mu.Unlock()
+}
+
+func (r *AccountWakeRunner) getUserAgentProvider() func() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.userAgentProvider
 }
 
 func (r *AccountWakeRunner) GetProgress() model.AccountWakeProgress {

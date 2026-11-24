@@ -536,7 +536,7 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 	if err := ownership.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}
-	before := readOwnershipTestFile(t, ownership.launchFile)
+	before := readOwnershipTestFile(t, ownership.LaunchFile())
 	gui := filepath.Join(home, "antigravity")
 	if runtime.GOOS == "darwin" {
 		gui = filepath.Join(home, "Antigravity.app", "Contents", "MacOS", "Antigravity")
@@ -565,7 +565,7 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 	if legacy.IntegrationState != model.IntegrationManaged || !legacy.CanDisable {
 		t.Fatalf("compatibility API lost managed state: %+v", legacy)
 	}
-	if readOwnershipTestFile(t, ownership.launchFile) != before {
+	if readOwnershipTestFile(t, ownership.LaunchFile()) != before {
 		t.Fatal("account probe changed recovery evidence")
 	}
 }

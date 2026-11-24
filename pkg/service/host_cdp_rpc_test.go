@@ -24,6 +24,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -3079,14 +3080,14 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("appSvc SaveQuotaSnapshot: %v", err)
 	}
 
-	origCredStore := host.DefaultSystemCredentialStore
-	host.DefaultSystemCredentialStore = fakeSystemCredStoreForTest{
-		payload: []byte(host.BuildCredentialPayload(hostOwner, true)),
+	origCredStore := account.DefaultSystemCredentialStore
+	account.DefaultSystemCredentialStore = fakeSystemCredStoreForTest{
+		payload: []byte(account.BuildCredentialPayload(hostOwner, true)),
 	}
-	host.InvalidateSystemCredentialEmailCache()
+	account.InvalidateSystemCredentialEmailCache()
 	t.Cleanup(func() {
-		host.DefaultSystemCredentialStore = origCredStore
-		host.InvalidateSystemCredentialEmailCache()
+		account.DefaultSystemCredentialStore = origCredStore
+		account.InvalidateSystemCredentialEmailCache()
 	})
 
 	appDBPath := filepath.Join(paths2.SharedRuntimeDir(), "conversations", pureDirectConv+".db")
@@ -3115,15 +3116,15 @@ type fakeSystemCredStoreForTest struct {
 	payload []byte
 }
 
-func (f fakeSystemCredStoreForTest) Capture(context.Context) (*host.SystemCredentialSnapshot, error) {
+func (f fakeSystemCredStoreForTest) Capture(context.Context) (*account.SystemCredentialSnapshot, error) {
 	cp := make([]byte, len(f.payload))
 	copy(cp, f.payload)
-	return &host.SystemCredentialSnapshot{Backend: "fake", Existed: len(cp) > 0, OriginalBytes: cp}, nil
+	return &account.SystemCredentialSnapshot{Backend: "fake", Existed: len(cp) > 0, OriginalBytes: cp}, nil
 }
 
 func (f fakeSystemCredStoreForTest) Inject(context.Context, model.AccountInfo) error { return nil }
 
-func (f fakeSystemCredStoreForTest) Restore(context.Context, *host.SystemCredentialSnapshot) error {
+func (f fakeSystemCredStoreForTest) Restore(context.Context, *account.SystemCredentialSnapshot) error {
 	return nil
 }
 

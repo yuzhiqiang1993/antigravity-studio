@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -41,9 +43,9 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 				},
 			},
 		})
-		info := DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
-		if info.CompressionState != CompressionStateCompressionTask {
-			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, CompressionStateCompressionTask)
+		info := requestctx.DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
+		if info.CompressionState != requestctx.CompressionStateCompressionTask {
+			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, requestctx.CompressionStateCompressionTask)
 		}
 		if info.ParentSessionID != sessionID {
 			t.Fatalf("ParentSessionID = %q, want %q", info.ParentSessionID, sessionID)
@@ -67,9 +69,9 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 				},
 			},
 		})
-		info := DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
-		if info.CompressionState != CompressionStateCompressed {
-			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, CompressionStateCompressed)
+		info := requestctx.DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
+		if info.CompressionState != requestctx.CompressionStateCompressed {
+			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, requestctx.CompressionStateCompressed)
 		}
 		if info.StepNumber == nil || *info.StepNumber != 457 {
 			t.Fatalf("StepNumber = %v, want 457", info.StepNumber)
@@ -91,8 +93,8 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 				},
 			},
 		})
-		info := DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
-		if info.CompressionState == CompressionStateTitleGeneration || info.CompressionState == CompressionStateChapterTitle {
+		info := requestctx.DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
+		if info.CompressionState == CompressionStateTitleGeneration || info.CompressionState == requestctx.CompressionStateChapterTitle {
 			t.Fatalf("unexpected title classification when systemInstruction is absent: %q", info.CompressionState)
 		}
 	})
@@ -112,9 +114,9 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 				},
 			},
 		})
-		info := DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
-		if info.CompressionState != CompressionStateAgentMonitoring {
-			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, CompressionStateAgentMonitoring)
+		info := requestctx.DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
+		if info.CompressionState != requestctx.CompressionStateAgentMonitoring {
+			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, requestctx.CompressionStateAgentMonitoring)
 		}
 		if info.PendingTool != "run_command" || info.PendingTarget != "git status" {
 			t.Fatalf("unexpected pending tool details: %+v", info)
@@ -161,12 +163,12 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 
 	// 4. 紧接着的首条成功压缩续接请求应立即记录 before/after 并异步回填压缩任务
 	afterMeta := map[string]any{}
-	afterState := string(CompressionStateCompressed)
+	afterState := string(requestctx.CompressionStateCompressed)
 	backfill := srv.applySessionCompressionMetadata(
 		afterMeta, "req_after_1",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressed},
+		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressed},
 		sessionID, false, false,
-		&SSEMetrics{InputTokens: 33833, OutputTokens: 124}, true,
+		&sse.SSEMetrics{InputTokens: 33833, OutputTokens: 124}, true,
 	)
 	if backfill == nil || backfill.logID != "req_compress_1" {
 		t.Fatalf("expected backfill patch for req_compress_1, got %+v", backfill)
@@ -197,9 +199,9 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	turn2Meta := map[string]any{}
 	if p := srv.applySessionCompressionMetadata(
 		turn2Meta, "req_after_2",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressed},
+		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressed},
 		sessionID, false, false,
-		&SSEMetrics{InputTokens: 45000}, true,
+		&sse.SSEMetrics{InputTokens: 45000}, true,
 	); p != nil {
 		t.Fatalf("second turn after compression must not emit backfill patch: %+v", p)
 	}
@@ -219,14 +221,14 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	// 1. 失败的压缩任务仅参考上一次已知上下文，不误登记挂起压缩
 	_ = srv.applySessionCompressionMetadata(
 		map[string]any{}, "req_main_pre",
-		RequestPurposeInfo{CompressionState: CompressionStateNone},
+		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateNone},
 		sessionID, false, false,
-		&SSEMetrics{InputTokens: 200000, CacheReadTokens: 47955}, true,
+		&sse.SSEMetrics{InputTokens: 200000, CacheReadTokens: 47955}, true,
 	)
 	failedMeta := map[string]any{}
 	patch := srv.applySessionCompressionMetadata(
 		failedMeta, "req_compress_fail",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressionTask, ParentSessionID: sessionID},
+		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressionTask, ParentSessionID: sessionID},
 		sessionID, true, false, nil, false,
 	)
 	if patch != nil {
@@ -238,12 +240,12 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 
 	// 2. 真实成功的压缩任务执行，写入 compression_before_tokens 并入库
 	compMeta := map[string]any{"purpose_subtype": "compression"}
-	compState := string(CompressionStateCompressionTask)
+	compState := string(requestctx.CompressionStateCompressionTask)
 	compPatch := srv.applySessionCompressionMetadata(
 		compMeta, "req_compress_1",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressionTask, ParentSessionID: sessionID},
+		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressionTask, ParentSessionID: sessionID},
 		sessionID, true, false,
-		&SSEMetrics{InputTokens: 15073, CacheReadTokens: 244000, OutputTokens: 5121}, true,
+		&sse.SSEMetrics{InputTokens: 15073, CacheReadTokens: 244000, OutputTokens: 5121}, true,
 	)
 	if compPatch != nil {
 		t.Fatalf("initial compression task should not have after patch yet")
@@ -271,7 +273,7 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	zeroMeta := map[string]any{}
 	if p := srv.applySessionCompressionMetadata(
 		zeroMeta, "req_zero_err",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressed},
+		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressed},
 		sessionID, false, false, nil, false,
 	); p != nil {
 		t.Fatalf("zero-usage request must not consume pending compression")

@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +33,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	modelID := reqMeta.Model
 	if modelID == "" {
-		modelID = extractExplicitModelID(bodyBytes, NormalizeProxyPath(r.URL.Path))
+		modelID = extractExplicitModelID(bodyBytes, requestctx.NormalizeProxyPath(r.URL.Path))
 	}
 	alreadyRewritten := r != nil && r.Context().Value(originalRequestedModelKey{}) != nil
 	requestedModelID := originalRequestedModelFromRequest(r, modelID)
@@ -107,12 +110,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 }
 
 type byokObservation struct {
-	onResolved      func(*BYOKRoute, *ResolvedExecution, string)
+	onResolved      func(*BYOKRoute, *codec.ResolvedExecution, string)
 	onResponseModel func(string)
 	onStatusCode    func(int)
 }
 
-func resolvedBYOKModelIdentity(route *BYOKRoute, exec *ResolvedExecution, requestedModelID string) *model.ActivityModelIdentity {
+func resolvedBYOKModelIdentity(route *BYOKRoute, exec *codec.ResolvedExecution, requestedModelID string) *model.ActivityModelIdentity {
 	identity := &model.ActivityModelIdentity{
 		RequestedModelID: nonEmptyString(requestedModelID),
 		VariantID:        nonEmptyString(route.Variant.VariantID),
@@ -143,7 +146,7 @@ type byokPrepared struct {
 
 func prepareBYOKRequest(cfg model.AppConfig, bodyBytes []byte, modelID, sessionID string, officialIDs map[string]bool) byokPrepared {
 	// 请求体中的显式生图意图使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
-	wantsImageOutput := RequestWantsImageOutput(bodyBytes)
+	wantsImageOutput := byok.RequestWantsImageOutput(bodyBytes)
 	route, _ := ResolveBYOKRouteWithIntent(cfg, modelID, wantsImageOutput, officialIDs)
 	return byokPrepared{cfg: cfg, route: route, wantsImageOutput: wantsImageOutput, sessionID: sessionID}
 }
@@ -152,7 +155,7 @@ func prepareBYOKRequest(cfg model.AppConfig, bodyBytes []byte, modelID, sessionI
 func (s *Server) buildBYOKPassthroughBody(
 	bodyBytes []byte,
 	route *BYOKRoute,
-	exec *ResolvedExecution,
+	exec *codec.ResolvedExecution,
 	diag *model.DiagnosticCollector,
 	sessionID, thoughtScopeKey string,
 ) []byte {
@@ -168,5 +171,5 @@ func (s *Server) buildBYOKPassthroughBody(
 		upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
 	}
 	// 应用生效参数（温度 / topP / topK / maxTokens / extraBody）
-	return applyParamOverrides(upstreamBody, exec, diag)
+	return byok.ApplyParamOverrides(upstreamBody, exec, diag)
 }

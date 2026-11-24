@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
 func (p *officialPipeline) initUpstreamState() {
@@ -162,44 +163,15 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 	fullURL := officialUpstreamURL(p.r, p.cleanPath)
 
 	for attempt := 0; attempt <= maxOfficialRetries; attempt++ {
-		if p.r.Context().Err() != nil {
-			break
-		}
-		if attempt > 0 && p.isAiChat && p.failoverSwitches > 0 && !waitOfficialFailoverJitter(p.r.Context()) {
-			break
-		}
-		if p.poolPolicyChanged() {
-			p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		upstreamReq, retry, shouldStop, didAbort := p.prepareRetryAttempt(attempt, fullURL)
+		if didAbort {
 			return nil, true
 		}
-		p.attemptStart = time.Now()
-		p.finalAttempt = nil
-		if !p.relayDisabled && p.isAiChat && p.finalAccount != nil && s.accountPool != nil {
-			p.finalAttempt = s.accountPool.BeginRelayAttempt(p.finalAccount.ID, p.modelID, p.reservation)
-			p.configureAttemptFeedback()
-			p.reservation = nil
+		if retry {
+			continue
 		}
-		p.syncAttemptAttribution()
-		upstreamReq, buildErr := p.buildUpstreamRequest(fullURL)
-		if buildErr != nil {
-			if errors.Is(buildErr, errAbortedBeforeDelivery) {
-				return nil, true
-			}
-			retry, didAbort := p.handleRelayedProjectResolveFailure(attempt, buildErr)
-			if didAbort {
-				return nil, true
-			}
-			if retry {
-				continue
-			}
+		if shouldStop {
 			break
-		}
-		if p.r.Context().Err() != nil {
-			break
-		}
-		if p.poolPolicyChanged() { // project 查询或凭据续签期间可能已关闭调度。
-			p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
-			return nil, true
 		}
 
 		client := s.apiHTTPClient(p.finalAccount)
@@ -222,7 +194,7 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 		}
 
 		if p.r.Context().Err() != nil {
-			return resp, false // run 统一关闭响应体并记录取消，不再预读错误体。
+			return resp, false
 		}
 		p.lastInspection = inspectRelayResponse(resp)
 		if p.r.Context().Err() == nil && resp.StatusCode != http.StatusForbidden &&
@@ -256,6 +228,50 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 		break
 	}
 	return upstreamResp, false
+}
+
+func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (req *http.Request, retry, stop, abort bool) {
+	s := p.server
+	if p.r.Context().Err() != nil {
+		return nil, false, true, false
+	}
+	if attempt > 0 && p.isAiChat && p.failoverSwitches > 0 && !waitOfficialFailoverJitter(p.r.Context()) {
+		return nil, false, true, false
+	}
+	if p.poolPolicyChanged() {
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		return nil, false, false, true
+	}
+	p.attemptStart = time.Now()
+	p.finalAttempt = nil
+	if !p.relayDisabled && p.isAiChat && p.finalAccount != nil && s.accountPool != nil {
+		p.finalAttempt = s.accountPool.BeginRelayAttempt(p.finalAccount.ID, p.modelID, p.reservation)
+		p.configureAttemptFeedback()
+		p.reservation = nil
+	}
+	p.syncAttemptAttribution()
+	upstreamReq, buildErr := p.buildUpstreamRequest(fullURL)
+	if buildErr != nil {
+		if errors.Is(buildErr, errAbortedBeforeDelivery) {
+			return nil, false, false, true
+		}
+		doRetry, didAbort := p.handleRelayedProjectResolveFailure(attempt, buildErr)
+		if didAbort {
+			return nil, false, false, true
+		}
+		if doRetry {
+			return nil, true, false, false
+		}
+		return nil, false, true, false
+	}
+	if p.r.Context().Err() != nil {
+		return nil, false, true, false
+	}
+	if p.poolPolicyChanged() {
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		return nil, false, false, true
+	}
+	return upstreamReq, false, false, false
 }
 
 func (p *officialPipeline) tryFailoverNextAccount(modelScoped ...bool) bool {
@@ -364,9 +380,9 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 		return false
 	}
 	// 上游返回 413（或 400 请求体超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
-	if !p.inlineMediaStripped && isPayloadTooLargeResponse(resp) {
+	if !p.inlineMediaStripped && requestctx.IsPayloadTooLargeResponse(resp) {
 		p.inlineMediaStripped = true
-		if strippedBody, strippedCount := tryStripHistoricalInlineMedia(p.bodyBytes); strippedCount > 0 {
+		if strippedBody, strippedCount := requestctx.TryStripHistoricalInlineMedia(p.bodyBytes); strippedCount > 0 {
 			p.finalAttempt.Cancel()
 			if p.acquireInPlaceRetry() {
 				log.Printf("[ProxyServer] 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并原地重试",

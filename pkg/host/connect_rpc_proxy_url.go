@@ -32,7 +32,7 @@ func (c *ConnectRPCHandler) reloadProxyURL(ctx context.Context, lspPort int, csr
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		statusCode, _, err := doLanguageServerConnectRPC(ctx, c.httpClient, proto, lspPort, "SetCloudCodeURL", csrfToken, body, 0)
+		statusCode, _, err := DoLanguageServerConnectRPC(ctx, c.httpClient, proto, lspPort, "SetCloudCodeURL", csrfToken, body, 0)
 		if err != nil {
 			lastErr = err
 			continue
@@ -187,4 +187,56 @@ func (c *ConnectRPCHandler) NotifyProxyPortChanged(newPort int) error {
 	defer cancel()
 	_, err := c.BroadcastProxyURL(ctx, newPort)
 	return err
+}
+
+// DiscoverLanguageServersForHost 按目标宿主过滤并扫描运行中的语言服务进程。
+func (c *ConnectRPCHandler) DiscoverLanguageServersForHost(ctx context.Context, targetHost model.HostType) ([]LSCandidate, error) {
+	return c.discoverLanguageServers(ctx, targetHost)
+}
+
+// ResolveOrCachedEndpoint 优先验证并复用缓存的语言服务端点，失效时重新探活并回填缓存。
+func (c *ConnectRPCHandler) ResolveOrCachedEndpoint(ctx context.Context, cand LSCandidate) (*ActiveLSEndpoint, error) {
+	endpoint, err := c.verifiedCachedEndpoint(ctx, cand, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if endpoint != nil {
+		return endpoint, nil
+	}
+	resolved, err := c.ResolveActiveEndpoint(ctx, cand)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.endpointCache[cand.PID] = *resolved
+	c.mu.Unlock()
+	return resolved, nil
+}
+
+// BroadcastSessionRPC 向指定候选语言服务端点切片并发广播会话 RPC。
+func (c *ConnectRPCHandler) BroadcastSessionRPC(ctx context.Context, candidates []LSCandidate, method string, payload any) (int, error) {
+	return c.broadcastSessionRPC(ctx, candidates, method, payload)
+}
+
+// SendConnectRPC 向指定语言服务端点发送 ConnectRPC JSON 请求。
+func (c *ConnectRPCHandler) SendConnectRPC(ctx context.Context, protocol string, lspPort int, csrfToken, method string, payload any) error {
+	return c.sendConnectRPC(ctx, protocol, lspPort, csrfToken, method, payload)
+}
+
+// HTTPClient 返回用于与本地语言服务通信的 HTTP 客户端。
+func (c *ConnectRPCHandler) HTTPClient() *http.Client {
+	return c.httpClient
+}
+
+// SetTestTransportHooks 允许跨包单元测试替换进程扫描、端口查询与 HTTP 客户端。
+func (c *ConnectRPCHandler) SetTestTransportHooks(
+	scan func(context.Context) ([]ProcessSnapshot, error),
+	findPorts func(context.Context, int) ([]int, error),
+	client *http.Client,
+) {
+	c.scanProcesses = scan
+	c.findListeningPorts = findPorts
+	if client != nil {
+		c.httpClient = client
+	}
 }

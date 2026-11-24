@@ -61,6 +61,24 @@ func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversatio
 	}
 	defer db.Close()
 
+	states, ok := scanSummaryDBSubagentStates(db)
+	if !ok {
+		return nil, false
+	}
+
+	summaryDBSubagentMu.Lock()
+	if _, exists := summaryDBSubagentCache[dbFile]; !exists && len(summaryDBSubagentCache) >= maxSummaryDBSubagentCacheSize {
+		clear(summaryDBSubagentCache)
+	}
+	summaryDBSubagentCache[dbFile] = summaryDBSubagentCacheEntry{
+		sig:    sig,
+		states: cloneSummaryDBSubagentStates(states),
+	}
+	summaryDBSubagentMu.Unlock()
+	return states, true
+}
+
+func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationState, bool) {
 	cols := querySummaryDBColumns(db)
 	if !cols["conversation_id"] {
 		return nil, false
@@ -132,16 +150,6 @@ func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversatio
 	if rows.Err() != nil {
 		return nil, false
 	}
-
-	summaryDBSubagentMu.Lock()
-	if _, exists := summaryDBSubagentCache[dbFile]; !exists && len(summaryDBSubagentCache) >= maxSummaryDBSubagentCacheSize {
-		clear(summaryDBSubagentCache)
-	}
-	summaryDBSubagentCache[dbFile] = summaryDBSubagentCacheEntry{
-		sig:    sig,
-		states: cloneSummaryDBSubagentStates(states),
-	}
-	summaryDBSubagentMu.Unlock()
 	return states, true
 }
 

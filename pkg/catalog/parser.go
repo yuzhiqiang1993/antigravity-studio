@@ -209,31 +209,7 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 	catalogAPIProvider := itemString(item, "apiProvider")
 	providerVendor := itemString(item, "modelProvider")
 
-	thinkingBudget := itemInt(item, "thinkingBudget")
-	minThinkingBudget := itemInt(item, "minThinkingBudget")
-	reasoningLevel := itemReasoningLevel(item, "thinkingLevel", "reasoningLevel")
-
-	var reasoningProfile *model.ReasoningProfile
-	if thinkingBudget != nil || minThinkingBudget != nil || reasoningLevel != nil {
-		reasoningProfile = &model.ReasoningProfile{
-			Level:           reasoningLevel,
-			BudgetTokens:    thinkingBudget,
-			MinBudgetTokens: minThinkingBudget,
-			Source:          string(model.IdentitySourceOfficialProviderModel),
-		}
-	}
-
-	maxTokens := itemInt64(item, "maxTokens")
-	contextWindow := maxOf(
-		itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
-		maxTokens,
-	)
-	inputTokenLimit := maxOf(
-		itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
-		contextWindow,
-		maxTokens,
-	)
-	outputTokenLimit := itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+	reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit := parseCatalogReasoningAndLimits(item)
 
 	// 替换关系：优先取条目内的 replacement，其次取全局 deprecated 映射
 	itemReplacement := normalizeOptional(firstNonEmpty(parseReplacementValue(item["replacement"]), itemString(item, "replacementModelId")))
@@ -307,6 +283,35 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 		Confidence: confidence,
 	}
 	return m, replacementCatalogModelID
+}
+
+func parseCatalogReasoningAndLimits(item map[string]any) (
+	reasoningProfile *model.ReasoningProfile,
+	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit *int64,
+) {
+	thinkingBudget := itemInt(item, "thinkingBudget")
+	minThinkingBudget := itemInt(item, "minThinkingBudget")
+	reasoningLevel := itemReasoningLevel(item, "thinkingLevel", "reasoningLevel")
+	if thinkingBudget != nil || minThinkingBudget != nil || reasoningLevel != nil {
+		reasoningProfile = &model.ReasoningProfile{
+			Level:           reasoningLevel,
+			BudgetTokens:    thinkingBudget,
+			MinBudgetTokens: minThinkingBudget,
+			Source:          string(model.IdentitySourceOfficialProviderModel),
+		}
+	}
+	maxTokens = itemInt64(item, "maxTokens")
+	contextWindow = maxOf(
+		itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
+		maxTokens,
+	)
+	inputTokenLimit = maxOf(
+		itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
+		contextWindow,
+		maxTokens,
+	)
+	outputTokenLimit = itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+	return reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit
 }
 
 // parseDeprecatedModelIDs 解析 `deprecatedModelIds` 得到「旧模型 → 新模型」映射。

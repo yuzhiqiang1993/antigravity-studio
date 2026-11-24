@@ -65,7 +65,12 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 	}
 	pricingCatalog := store.NewPricingCatalog(paths)
 
-	parentSessionResolver := host.GetDefaultParentSessionResolver().ResolveParentSessionID
+	parentResolver := host.NewParentSessionResolver("")
+	parentSessionResolver := parentResolver.ResolveParentSessionID
+	ownershipStore := host.GetDefaultOwnershipStore()
+	processManager := host.NewProcessManager(ownershipStore)
+	vsCodeHelper := host.NewVsCodeSessionStorageHelper()
+	portTracker := host.NewPortHostTracker()
 	accountPool := pool.NewAccountPool(
 		accountStore,
 		pool.WithConfigStore(configStore),
@@ -113,12 +118,18 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		accountPool,
 		proxyServer,
 		service.StudioServiceDependencies{
-			Paths:                 paths,
-			EventBus:              app.eventBus,
-			PricingCatalog:        pricingCatalog,
-			ParentSessionResolver: parentSessionResolver,
+			Paths:                    paths,
+			EventBus:                 app.eventBus,
+			PricingCatalog:           pricingCatalog,
+			ParentSessionResolver:    parentSessionResolver,
+			SubagentIdentityResolver: parentResolver.ResolveSubagentIdentity,
+			ProcessManager:           processManager,
+			OwnershipStore:           ownershipStore,
+			VsCodeSessionHelper:      vsCodeHelper,
+			PortHostTracker:          portTracker,
 		},
 	)
+	service.RegisterProcessDefaultUserAgentProvider(app.studioService)
 
 	app.sessionBroadcaster = service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), app.eventBus)
 	app.trimmer = newMemoryTrimmer(app.isQuitting.Load, app.hasVisibleSurface)
@@ -268,6 +279,7 @@ func (a *desktopApp) Close() {
 	}
 	close(a.recordCh)
 	a.recordWg.Wait()
+	service.RegisterProcessDefaultUserAgentProvider(nil)
 	if a.studioService != nil {
 		service.CloseStudioService(a.studioService)
 	}

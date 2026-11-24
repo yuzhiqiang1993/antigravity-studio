@@ -9,6 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -100,15 +101,34 @@ func (s *Server) SetTokenRefresher(fn TokenRefresherFunc) {
 
 // SetClientSourceResolver 注入宿主来源探测器（VS Code 会话判定与本地端口反查）。
 func (s *Server) SetClientSourceResolver(resolver ClientSourceResolver) {
-	SetDefaultClientSourceResolver(resolver)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clientSourceResolver = resolver
+}
+
+func (s *Server) getClientSourceResolver() ClientSourceResolver {
+	if s != nil {
+		s.mu.RLock()
+		resolver := s.clientSourceResolver
+		s.mu.RUnlock()
+		if resolver != nil {
+			return resolver
+		}
+	}
+	return requestctx.GetClientSourceResolver()
 }
 
 // SetParentSessionResolver 注入宿主层父会话解析器
 func (s *Server) SetParentSessionResolver(resolver func(string) string) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.parentSessionResolver = resolver
-	SetDefaultParentSessionResolver(resolver)
 }
 
 // SetSubagentIdentityResolver 注入宿主层子代理身份解析器（同时解析根父会话、TypeName 与 Role）。
@@ -125,7 +145,7 @@ func (s *Server) resolveSubagentIdentity(sessionID string) model.SubagentIdentit
 	if idResolver != nil {
 		if ident := idResolver(sessionID); ident.IsSubagent || ident.ParentSessionID != "" {
 			if ident.ParentSessionID == "" {
-				ident.ParentSessionID = resolveGlobalParentSession(sessionID)
+				ident.ParentSessionID = s.resolveParentSessionID(sessionID)
 			}
 			if ident.RoleBucket == "" {
 				ident.RoleBucket = model.ClassifySubagentRoleBucket(ident.TypeName, ident.Role)
@@ -144,15 +164,35 @@ func (s *Server) resolveSubagentIdentity(sessionID string) model.SubagentIdentit
 }
 
 func (s *Server) resolveParentSessionID(sessionID string) string {
-	s.mu.RLock()
-	resolver := s.parentSessionResolver
-	s.mu.RUnlock()
-	if resolver != nil {
-		if res := strings.TrimSpace(resolver(sessionID)); res != "" {
-			return res
+	if s != nil {
+		s.mu.RLock()
+		resolver := s.parentSessionResolver
+		s.mu.RUnlock()
+		if resolver != nil {
+			if res := strings.TrimSpace(resolver(sessionID)); res != "" {
+				return res
+			}
 		}
 	}
-	return resolveGlobalParentSession(sessionID)
+	return requestctx.ResolveGlobalParentSession(sessionID)
+}
+
+func (s *Server) detectClientSource(r *http.Request, sessionIDOpt ...string) string {
+	sessionID := ""
+	if len(sessionIDOpt) > 0 {
+		sessionID = sessionIDOpt[0]
+	}
+	if s == nil {
+		return requestctx.DetectClientSource(r, sessionID)
+	}
+	return requestctx.DetectClientSourceWithResolvers(r, sessionID, s.getClientSourceResolver(), s.resolveParentSessionID)
+}
+
+func (s *Server) detectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool {
+	if s == nil {
+		return requestctx.DetectIsSubagent(r, sessionID, bodyBytes)
+	}
+	return requestctx.DetectIsSubagentWithParentResolver(r, sessionID, bodyBytes, s.resolveParentSessionID)
 }
 
 // SetCatalogProbe 注入官方模型目录探针，用于 fetchAvailableModels 缓存更新与降级兜底
@@ -273,7 +313,7 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 			clientSource = strings.TrimSpace(knownClientSource[0])
 		}
 		if clientSource == "" {
-			clientSource = DetectClientSource(r)
+			clientSource = s.detectClientSource(r)
 		}
 		detectedHost = model.NormalizeOfficialCatalogHostType(clientSource)
 	}
