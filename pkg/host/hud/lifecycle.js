@@ -383,15 +383,7 @@
     stopLiveDurationTimer();
     state.liveTimerAnchor = null;
     state.liveLatencyBase = null;
-    if (state.rafId) {
-      if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
-        window.cancelAnimationFrame(state.rafId);
-      } else {
-        clearTimeout(state.rafId);
-      }
-      state.rafId = 0;
-    }
-    state.pendingRenderData = null;
+    cancelPendingRenderRaf();
   }
 
   function detachHudObserversAndEvents() {

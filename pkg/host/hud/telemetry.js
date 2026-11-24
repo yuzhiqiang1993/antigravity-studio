@@ -77,6 +77,18 @@
     state.liveDurationTimer = setInterval(renderLiveDurationTick, 50);
   }
 
+  function cancelPendingRenderRaf() {
+    state.pendingRenderData = null;
+    if (state.rafId) {
+      if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(state.rafId);
+      } else {
+        clearTimeout(state.rafId);
+      }
+      state.rafId = 0;
+    }
+  }
+
   function resetHUDToEmpty(convId) {
     stopLiveDurationTimer();
     syncOptimizeBtnForCurrentConv(state.observedFooter);
@@ -87,15 +99,7 @@
     state.lastHostRunning = false;
     state.hudFitTier = 0;
     state.hudFitInitialized = false;
-    state.pendingRenderData = null;
-    if (state.rafId) {
-      if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
-        window.cancelAnimationFrame(state.rafId);
-      } else {
-        clearTimeout(state.rafId);
-      }
-      state.rafId = 0;
-    }
+    cancelPendingRenderRaf();
     state.metrics = {
       conversation_id: convId || "",
       optimize_model: pick(state.metrics, "optimize_model", "optimizeModel"),

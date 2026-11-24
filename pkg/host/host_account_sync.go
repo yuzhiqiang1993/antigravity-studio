@@ -29,7 +29,8 @@ type hostAccountActivity struct {
 type HostAccountSyncService struct {
 	mu              sync.Mutex
 	syncMu          contextMutex
-	syncBlockedErr  error // 由 syncMu 保护；Start/Stop 和 BeginSwitch 均不能解除。
+	syncBlockedErr  error // 由 mu 保护；Start/Stop 和 BeginSwitch 均不能解除。
+	switching       bool  // 由 mu 保护；切号事务进行中阻止在途流量回写旧账号。
 	accountStore    *store.AccountStore
 	hostManager     *HostManager
 	onQuotaRefresh  func(accountID string)
@@ -126,11 +127,14 @@ func (s *HostAccountSyncService) Stop() {
 }
 
 // BeginSwitch 等待本轮同步完成，并在切号及回滚期间阻止新的同步。
-// 成功后必须调用 EndSwitch；需同步切号结果时，应先 EndSwitch 再 SyncContext。
+// 成功后必须调用 EndSwitch 或 EndSwitchCommitted；需同步切号结果时，应先结束切号事务再 SyncContext。
 func (s *HostAccountSyncService) BeginSwitch(ctx context.Context, appCli, ide bool) error {
 	if err := s.lockSync(ctx); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.switching = true
+	s.mu.Unlock()
 	s.PrepareForSwitch(appCli, ide)
 	return nil
 }
@@ -138,13 +142,21 @@ func (s *HostAccountSyncService) BeginSwitch(ctx context.Context, appCli, ide bo
 // EndSwitch 释放切号互斥并丢弃事务期间缓存的探测结果。
 // 回滚不完整后持续拒绝同步，只有后续切号成功才解除；无参数兼容旧的成功调用。
 func (s *HostAccountSyncService) EndSwitch(switchErrors ...error) {
+	s.EndSwitchCommitted(errors.Join(switchErrors...) == nil, switchErrors...)
+}
+
+// EndSwitchCommitted 按主账号是否真实提交与切号错误结算同步阻塞状态。
+func (s *HostAccountSyncService) EndSwitchCommitted(committed bool, switchErrors ...error) {
 	defer s.syncMu.Unlock()
 	switchErr := errors.Join(switchErrors...)
+	s.mu.Lock()
+	s.switching = false
 	if errors.Is(switchErr, ErrSwitchRollbackIncomplete) {
 		s.syncBlockedErr = switchErr
-	} else if switchErr == nil {
+	} else if committed && switchErr == nil {
 		s.syncBlockedErr = nil
 	}
+	s.mu.Unlock()
 	clearLanguageServerPortCache()
 	if s.hostManager != nil {
 		s.hostManager.InvalidateDetectCache()
@@ -219,7 +231,7 @@ func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType
 	}
 	now := time.Now()
 	s.mu.Lock()
-	if s.syncBlockedErr != nil {
+	if s.syncBlockedErr != nil || s.switching {
 		s.mu.Unlock()
 		return
 	}
@@ -311,16 +323,17 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		return err
 	}
 	defer s.syncMu.Unlock()
-	if s.syncBlockedErr != nil {
-		return fmt.Errorf("宿主账号同步已暂停，须成功完成后续切号后恢复: %w", s.syncBlockedErr)
+
+	s.mu.Lock()
+	blockedErr := s.syncBlockedErr
+	generation := s.generation
+	s.mu.Unlock()
+	if blockedErr != nil {
+		return fmt.Errorf("宿主账号同步已暂停，须成功完成后续切号后恢复: %w", blockedErr)
 	}
 	if s.accountStore == nil {
 		return nil
 	}
-
-	s.mu.Lock()
-	generation := s.generation
-	s.mu.Unlock()
 
 	var hosts []model.HostDetailedStatus
 	var detectErr error
@@ -342,19 +355,37 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		return err
 	}
 
+	nextIDE, nextAppCli, activeChanged, validGen := s.applySyncedActiveState(generation, ideEvidence, appCliEvidence, runtimeEmails)
+	if !validGen {
+		return nil
+	}
+	s.importSyncedHostProfiles(ideEvidence, appCliEvidence, runtimeEmails)
+	if activeChanged && s.onActiveChanged != nil {
+		s.onActiveChanged(nextIDE, nextAppCli)
+	}
+	if detectErr != nil && !allRunningHostsHaveActiveEmail(hosts) {
+		return fmt.Errorf("sync host accounts: %w", detectErr)
+	}
+	return nil
+}
+
+func (s *HostAccountSyncService) applySyncedActiveState(
+	generation int64,
+	ideEvidence HostAccountEvidence,
+	appCliEvidence HostAccountEvidence,
+	runtimeEmails map[model.HostType]string,
+) (nextIDE, nextAppCli string, activeChanged, validGen bool) {
 	now := time.Now()
 	s.mu.Lock()
 	if generation != s.generation {
 		s.mu.Unlock()
-		return nil
+		return "", "", false, false
 	}
 	wasIDEWithinGrace := s.ideActiveEmail != "" &&
 		(s.ideActiveAt.IsZero() || now.Sub(s.ideActiveAt) <= hostActiveGracePeriod)
 	wasAppCliWithinGrace := s.appCliActiveEmail != "" &&
 		(s.appCliActiveAt.IsZero() || now.Sub(s.appCliActiveAt) <= hostActiveGracePeriod)
-	// 活跃态更新（带 60s 宽限期防抖）
 	previousIDE, previousAppCli := s.ideActiveEmail, s.appCliActiveEmail
-	activeChanged := false
 	if s.activeByHost == nil {
 		s.activeByHost = make(map[model.HostType]hostAccountActivity)
 	}
@@ -384,13 +415,19 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		(s.appCliActiveAt.IsZero() || now.Sub(s.appCliActiveAt) > hostActiveGracePeriod) {
 		s.appCliActiveEmail = ""
 	}
-	nextIDE, nextAppCli := s.ideActiveEmail, s.appCliActiveEmail
+	nextIDE, nextAppCli = s.ideActiveEmail, s.appCliActiveEmail
 	s.mu.Unlock()
 	activeChanged = activeChanged || previousIDE != nextIDE || previousAppCli != nextAppCli ||
 		(!wasIDEWithinGrace && ideEvidence.RuntimeProfile != nil) ||
 		(!wasAppCliWithinGrace && appCliEvidence.RuntimeProfile != nil)
+	return nextIDE, nextAppCli, activeChanged, true
+}
 
-	// 自动导入宿主账号
+func (s *HostAccountSyncService) importSyncedHostProfiles(
+	ideEvidence HostAccountEvidence,
+	appCliEvidence HostAccountEvidence,
+	runtimeEmails map[model.HostType]string,
+) {
 	if profile := ideEvidence.Profile(); profile != nil {
 		s.importHostProfile(*profile, ideEvidence.RuntimeProfile != nil)
 	}
@@ -411,13 +448,6 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		}
 		s.importHostProfile(model.AccountProfile{Email: email}, true)
 	}
-	if activeChanged && s.onActiveChanged != nil {
-		s.onActiveChanged(nextIDE, nextAppCli)
-	}
-	if detectErr != nil && !allRunningHostsHaveActiveEmail(hosts) {
-		return fmt.Errorf("sync host accounts: %w", detectErr)
-	}
-	return nil
 }
 
 // reconcileObservedHosts 根据进程扫描结果清理已退出宿主的观测态，并在运行中宿主无 LS 邮箱时补全已观测邮箱。

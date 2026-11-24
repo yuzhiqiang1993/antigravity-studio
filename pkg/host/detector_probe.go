@@ -178,26 +178,10 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	if configuredEndpoint != "" {
 		status.ConfiguredEndpoint = &configuredEndpoint
 	}
-
-	// 检查系统全局环境变量残留（如 launchctl / Windows 用户环境残留旧端口）
-	externalUrl, envErr := scan.readExternalSystemUrl(ctx)
-	if envErr != nil && ctx.Err() != nil {
+	var envErr error
+	configuredEndpoint, envErr = resolveHostExternalEndpoints(ctx, scan, &status, hostType, configuredEndpoint, targetEndpoint)
+	if envErr != nil {
 		return status, envErr
-	}
-	// 检查 Antigravity 2.0 外部企业网关覆盖（admin_settings.json / AGY_LLM_GATEWAY_URL / ~/.antigravity/settings.json）
-	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-		if enterpriseUrl := detectExternalEnterpriseGateway(hostType, targetEndpoint); enterpriseUrl != "" {
-			if externalUrl == "" {
-				externalUrl = enterpriseUrl
-			}
-			if status.IntegrationState == "MANAGED" {
-				configuredEndpoint = enterpriseUrl
-				status.ConfiguredEndpoint = &configuredEndpoint
-			}
-		}
-	}
-	if externalUrl != "" && externalUrl != targetEndpoint {
-		status.ExternalEndpoint = &externalUrl
 	}
 
 	setHostConfigurationState(&status, hostType, actualPort, configuredEndpoint, targetEndpoint, scan.pidsUnavailable)
@@ -224,6 +208,37 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	}
 
 	return status, ctx.Err()
+}
+
+func resolveHostExternalEndpoints(
+	ctx context.Context,
+	scan *hostScan,
+	status *model.HostDetailedStatus,
+	hostType model.HostType,
+	configuredEndpoint string,
+	targetEndpoint string,
+) (string, error) {
+	// 检查系统全局环境变量残留（如 launchctl / Windows 用户环境残留旧端口）
+	externalUrl, envErr := scan.readExternalSystemUrl(ctx)
+	if envErr != nil && ctx.Err() != nil {
+		return configuredEndpoint, envErr
+	}
+	// 检查 Antigravity 2.0 外部企业网关覆盖（admin_settings.json / AGY_LLM_GATEWAY_URL / ~/.antigravity/settings.json）
+	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
+		if enterpriseUrl := detectExternalEnterpriseGateway(hostType, targetEndpoint); enterpriseUrl != "" {
+			if externalUrl == "" {
+				externalUrl = enterpriseUrl
+			}
+			if status.IntegrationState == "MANAGED" {
+				configuredEndpoint = enterpriseUrl
+				status.ConfiguredEndpoint = &configuredEndpoint
+			}
+		}
+	}
+	if externalUrl != "" && externalUrl != targetEndpoint {
+		status.ExternalEndpoint = &externalUrl
+	}
+	return configuredEndpoint, nil
 }
 
 func setHostConfigurationState(status *model.HostDetailedStatus, hostType model.HostType, actualPort int, configuredEndpoint, targetEndpoint string, pidsUnavailable bool) {

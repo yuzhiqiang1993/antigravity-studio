@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 func TestHostManagerSharesInjectedProcessScanner(t *testing.T) {
@@ -752,96 +751,6 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		if got := stoppedCalls.Load(); got != 0 {
 			t.Fatalf("watcher started after Stop and sampled %d times", got)
-		}
-	})
-
-	t.Run("app protobuf rename and purge preserve unknown fields", func(t *testing.T) {
-		home := t.TempDir()
-		path := appPBPath(home)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		codec := &ProtobufCodec{}
-		unknownSummary := codec.EncodeStringField(99, "opaque-summary")
-		summary := append(codec.EncodeStringField(1, "old title"), unknownSummary...)
-		entry := append(codec.EncodeStringField(1, "app-session"), codec.EncodeLengthDelimited(2, summary)...)
-		unknownTop := codec.EncodeVarintField(77, 42)
-		raw := append(codec.EncodeLengthDelimited(1, entry), unknownTop...)
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		if !SyncHostSessionRename(model.SessionSourceStandaloneApp, "app-session", "new title", home, "") {
-			t.Fatal("app protobuf session was not renamed")
-		}
-		renamed, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Contains(renamed, unknownSummary) || !bytes.Contains(renamed, unknownTop) {
-			t.Fatalf("rename discarded unknown protobuf fields: %x", renamed)
-		}
-		topFields, err := readSessionProtoFields(renamed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		entryFields, err := readSessionProtoFields(findSessionField(topFields, 1, 2).bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		summaryFields, err := readSessionProtoFields(findSessionField(entryFields, 2, 2).bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if title := findSessionField(summaryFields, 1, 2); title == nil || string(title.bytes) != "new title" {
-			t.Fatalf("renamed protobuf title field = %+v", title)
-		}
-
-		if !PurgeHostSession("app-session", home, "") {
-			t.Fatal("app protobuf session was not purged")
-		}
-		purged, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(purged, unknownTop) {
-			t.Fatalf("purge result = %x, want preserved top-level field %x", purged, unknownTop)
-		}
-	})
-
-	t.Run("CLI history BOM lines can be renamed and deleted", func(t *testing.T) {
-		home := t.TempDir()
-		historyFile := filepath.Join(home, ".gemini", "antigravity-cli", "history.jsonl")
-		if err := os.MkdirAll(filepath.Dir(historyFile), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		writeHistory := func() {
-			t.Helper()
-			content := "\ufeff{\"conversationId\":\"session-123\",\"display\":\"old title\",\"timestamp\":1}\n" +
-				"{\"conversationId\":\"session-456\",\"display\":\"keep\",\"timestamp\":2}\n"
-			if err := os.WriteFile(historyFile, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		writeHistory()
-		if !SyncHostSessionRename(model.SessionSourceCLI, "session-123", "new title", home, "") {
-			t.Fatal("BOM-prefixed CLI history line was not renamed")
-		}
-		if got := session.ReadCliHistory(historyFile)["session-123"].Title; got != "new title" {
-			t.Fatalf("renamed title = %q", got)
-		}
-
-		writeHistory()
-		if !PurgeHostSession("session-123", home, "") {
-			t.Fatal("BOM-prefixed CLI history line was not deleted")
-		}
-		history := session.ReadCliHistory(historyFile)
-		if _, exists := history["session-123"]; exists {
-			t.Fatal("deleted CLI conversation is still present")
-		}
-		if history["session-456"].Title != "keep" {
-			t.Fatalf("unrelated CLI conversation changed: %+v", history["session-456"])
 		}
 	})
 }

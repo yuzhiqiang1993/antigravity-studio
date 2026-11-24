@@ -31,34 +31,17 @@ func NewSQLiteStateDbInjector() *SQLiteStateDbInjector {
 // ResolveStateDbPath 根据宿主类型解析其 canonical state.vscdb 路径
 func ResolveStateDbPath(hostType model.HostType) (string, error) {
 	home, _ := os.UserHomeDir()
-	appData := os.Getenv("APPDATA")
-	if appData == "" {
-		appData = filepath.Join(home, "AppData/Roaming")
-	}
-	configHome := os.Getenv("XDG_CONFIG_HOME")
-	if configHome == "" {
-		configHome = filepath.Join(home, ".config")
-	}
-
-	var relPath string
-	switch hostType {
-	case model.HostTypeIDE:
-		relPath = "Antigravity IDE/User/globalStorage/state.vscdb"
-	case model.HostTypeApp:
-		relPath = "Antigravity/User/globalStorage/state.vscdb"
-	case model.HostTypeExtension, model.HostTypeVSCode:
-		relPath = "Code/User/globalStorage/state.vscdb"
-	default:
+	userDataDir, err := resolveHostUserDataDirForOS(
+		runtime.GOOS,
+		home,
+		os.Getenv("APPDATA"),
+		os.Getenv("XDG_CONFIG_HOME"),
+		hostType,
+	)
+	if err != nil {
 		return "", fmt.Errorf("unsupported host type for state.vscdb: %s", hostType)
 	}
-
-	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Library/Application Support", relPath), nil
-	} else if runtime.GOOS == "windows" {
-		return filepath.Join(appData, relPath), nil
-	} else {
-		return filepath.Join(configHome, relPath), nil
-	}
+	return filepath.Join(userDataDir, "User", "globalStorage", "state.vscdb"), nil
 }
 
 // InjectOAuthCredentials 将凭据与状态写入 state.vscdb

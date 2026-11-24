@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -109,7 +110,20 @@ func (s *WindowsCredentialStore) Inject(ctx context.Context, account model.Accou
 		Windows:       &windowsCredentialMetadata{TargetName: CredentialTarget, UserName: CredentialAccount, Persist: credPersistLocalMachine},
 	}
 	defer snapshot.Clear()
-	return s.write(snapshot)
+	if err := s.write(snapshot); err != nil {
+		return err
+	}
+	if s.read != nil {
+		verified, verifyErr := s.captureTarget(ctx, CredentialTarget)
+		if verifyErr != nil {
+			return fmt.Errorf("Windows 凭据写后回读失败: %w", verifyErr)
+		}
+		defer verified.Clear()
+		if !verified.Existed || !bytes.Equal(verified.OriginalBytes, payload) {
+			return errors.New("Windows 凭据写后回读校验不一致")
+		}
+	}
+	return nil
 }
 
 func (s *WindowsCredentialStore) Restore(ctx context.Context, snapshot *SystemCredentialSnapshot) error {
