@@ -80,6 +80,7 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 				SelectedAccount: host,
 				Strategy:        activeStrategy,
 				IsRelayed:       false,
+				ReasonCode:      model.ReasonLastGaspHost,
 				Reason:          "Last-gasp fallback to host account with remaining 5h quota",
 			}
 			if p.reserveDecision(decision, quotaFamily) {
@@ -129,6 +130,7 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 			SelectedAccount: cand,
 			Strategy:        activeStrategy,
 			IsRelayed:       true,
+			ReasonCode:      model.ReasonLastGaspBackup,
 			Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
 		}
 		if p.reserveDecision(decision, quotaFamily) {

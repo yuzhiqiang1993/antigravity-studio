@@ -1,25 +1,27 @@
-package model
+package catalog
 
 import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // ProviderSyncResult 是替换指定服务商绑定和变体后的完整列表。
 type ProviderSyncResult struct {
-	ProviderModelBindings []ProviderModelBinding
-	ModelRouteVariants    []ModelRouteVariant
+	ProviderModelBindings []model.ProviderModelBinding
+	ModelRouteVariants    []model.ModelRouteVariant
 }
 
 // SynchronizeProviderModels 根据配置快照、所选绑定和已知的官方占用集计算新列表，不修改输入。
 func SynchronizeProviderModels(
-	cfg *AppConfig,
-	provider Provider,
-	selectedBindings []ProviderModelBinding,
+	cfg *model.AppConfig,
+	provider model.Provider,
+	selectedBindings []model.ProviderModelBinding,
 	officialOccupiedOpt ...map[string]bool,
 ) (ProviderSyncResult, error) {
-	var currentBindings, bindings []ProviderModelBinding
+	var currentBindings, bindings []model.ProviderModelBinding
 	currentBindingIDs := make(map[string]bool)
 	for _, b := range cfg.ProviderModelBindings {
 		if b.ProviderConfigID == provider.ID {
@@ -30,9 +32,9 @@ func SynchronizeProviderModels(
 		}
 	}
 
-	variantsByBinding := make(map[string][]ModelRouteVariant)
-	synchronizedVariants := []ModelRouteVariant{}
-	pinnedRuntimeIDs := normalizeIDSet(officialOccupiedOpt...)
+	variantsByBinding := make(map[string][]model.ModelRouteVariant)
+	synchronizedVariants := []model.ModelRouteVariant{}
+	pinnedRuntimeIDs := model.NormalizeModelIDSet(officialOccupiedOpt...)
 	occupiedVariantIDs := make(map[string]bool, len(cfg.ModelRouteVariants))
 	occupiedCatalogIDs := make(map[string]bool, len(cfg.ModelRouteVariants))
 	for _, v := range cfg.ModelRouteVariants {
@@ -43,17 +45,17 @@ func SynchronizeProviderModels(
 			continue
 		}
 		synchronizedVariants = append(synchronizedVariants, v)
-		if norm := NormalizeModelID(EffectiveRuntimeModelID(v)); norm != "" {
+		if norm := model.NormalizeModelID(model.EffectiveRuntimeModelID(v)); norm != "" {
 			pinnedRuntimeIDs[norm] = true
 		}
 	}
 
 	selectedBindings = dedupeByProviderModelID(selectedBindings)
-	occupiedRuntimeIDs := normalizeIDSet(pinnedRuntimeIDs)
+	occupiedRuntimeIDs := model.NormalizeModelIDSet(pinnedRuntimeIDs)
 	reserveSelectedRuntimeIDs(currentBindings, selectedBindings, variantsByBinding, occupiedRuntimeIDs)
 
 	for _, selected := range selectedBindings {
-		var existingVariants []ModelRouteVariant
+		var existingVariants []model.ModelRouteVariant
 		for _, current := range currentBindings {
 			if current.ProviderModelID == selected.ProviderModelID {
 				selected.BindingID = current.BindingID
@@ -63,7 +65,7 @@ func SynchronizeProviderModels(
 		}
 		// 释放该绑定旧变体的预占（官方与其它服务商占用的槽位绝不释放），稍后按需重新分配
 		for _, v := range existingVariants {
-			norm := NormalizeModelID(EffectiveRuntimeModelID(v))
+			norm := model.NormalizeModelID(model.EffectiveRuntimeModelID(v))
 			if !pinnedRuntimeIDs[norm] {
 				delete(occupiedRuntimeIDs, norm)
 			}
@@ -72,7 +74,7 @@ func SynchronizeProviderModels(
 		// 新绑定才需要主 runtimeId
 		var primaryRuntimeID string
 		if len(existingVariants) == 0 {
-			id, err := resolveRuntimeModelID(
+			id, err := model.ResolveCustomRuntimeModelID(
 				provider.ID+"\x00"+selected.ProviderModelID,
 				"",
 				occupiedRuntimeIDs,
@@ -103,7 +105,7 @@ func SynchronizeProviderModels(
 }
 
 // reserveSelectedRuntimeIDs 在分配新槽位前，按配置顺序预占所选存量绑定的合规槽位。
-func reserveSelectedRuntimeIDs(current, selected []ProviderModelBinding, variantsByBinding map[string][]ModelRouteVariant, occupied map[string]bool) {
+func reserveSelectedRuntimeIDs(current, selected []model.ProviderModelBinding, variantsByBinding map[string][]model.ModelRouteVariant, occupied map[string]bool) {
 	selectedModels := make(map[string]bool, len(selected))
 	for _, b := range selected {
 		selectedModels[b.ProviderModelID] = true
@@ -113,8 +115,8 @@ func reserveSelectedRuntimeIDs(current, selected []ProviderModelBinding, variant
 			continue
 		}
 		for _, v := range variantsByBinding[b.BindingID] {
-			norm := NormalizeModelID(EffectiveRuntimeModelID(v))
-			if isReusableCustomRuntimeID(norm, occupied) {
+			norm := model.NormalizeModelID(model.EffectiveRuntimeModelID(v))
+			if model.IsReusableCustomRuntimeID(norm, occupied) {
 				occupied[norm] = true
 			}
 		}
@@ -123,17 +125,17 @@ func reserveSelectedRuntimeIDs(current, selected []ProviderModelBinding, variant
 
 // synchronizeVariants 依据期望档位同步单绑定的变体集合。
 func synchronizeVariants(
-	protocol ProviderProtocol,
-	binding ProviderModelBinding,
-	existingVariants []ModelRouteVariant,
+	protocol model.ProviderProtocol,
+	binding model.ProviderModelBinding,
+	existingVariants []model.ModelRouteVariant,
 	primaryRuntimeID string,
 	occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs map[string]bool,
-) ([]ModelRouteVariant, error) {
+) ([]model.ModelRouteVariant, error) {
 	desired := desiredReasoningLevels(protocol, binding, existingVariants)
 
 	// 无存量变体：按期望档位全量创建
 	if len(existingVariants) == 0 {
-		var out []ModelRouteVariant
+		var out []model.ModelRouteVariant
 		for idx, level := range desired {
 			preferred := ""
 			if idx == 0 {
@@ -153,7 +155,7 @@ func synchronizeVariants(
 	for _, l := range desired {
 		desiredSet[levelKeyOrEmpty(l)] = true
 	}
-	var retained []ModelRouteVariant
+	var retained []model.ModelRouteVariant
 	for _, v := range existingVariants {
 		key := ""
 		if v.ReasoningProfile != nil && v.ReasoningProfile.Level != nil {
@@ -164,7 +166,7 @@ func synchronizeVariants(
 		}
 	}
 
-	var out []ModelRouteVariant
+	var out []model.ModelRouteVariant
 	existingLevels := map[string]bool{}
 	for _, v := range retained {
 		key := ""
@@ -173,17 +175,17 @@ func synchronizeVariants(
 		}
 		existingLevels[key] = true
 
-		runtimeID, err := resolveRuntimeModelID(
+		runtimeID, err := model.ResolveCustomRuntimeModelID(
 			binding.BindingID+"\x00"+v.VariantID,
-			EffectiveRuntimeModelID(v),
+			model.EffectiveRuntimeModelID(v),
 			occupiedRuntimeIDs,
 		)
 		if err != nil {
 			return nil, err
 		}
-		occupiedRuntimeIDs[NormalizeModelID(runtimeID)] = true
+		occupiedRuntimeIDs[model.NormalizeModelID(runtimeID)] = true
 
-		level := (*ReasoningLevel)(nil)
+		level := (*model.ReasoningLevel)(nil)
 		if v.ReasoningProfile != nil {
 			level = v.ReasoningProfile.Level
 		}
@@ -212,25 +214,25 @@ func synchronizeVariants(
 
 // createVariant 创建单个路由变体。
 func createVariant(
-	binding ProviderModelBinding,
-	level *ReasoningLevel,
+	binding model.ProviderModelBinding,
+	level *model.ReasoningLevel,
 	occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs map[string]bool,
 	preferredRuntimeID string,
-) (ModelRouteVariant, error) {
+) (model.ModelRouteVariant, error) {
 	variantID := createModelRouteVariantID(binding, occupiedVariantIDs, level)
 	catalogModelID := createCatalogModelID(binding, occupiedCatalogIDs, level)
 
-	runtimeID := NormalizeModelID(preferredRuntimeID)
+	runtimeID := model.NormalizeModelID(preferredRuntimeID)
 	if runtimeID == "" {
-		id, err := allocateRuntimeModelID(occupiedRuntimeIDs)
+		id, err := model.AllocateCustomRuntimeModelID(occupiedRuntimeIDs)
 		if err != nil {
-			return ModelRouteVariant{}, err
+			return model.ModelRouteVariant{}, err
 		}
 		runtimeID = id
 	}
 	occupiedRuntimeIDs[runtimeID] = true
 
-	variant := ModelRouteVariant{
+	variant := model.ModelRouteVariant{
 		VariantID:      variantID,
 		BindingID:      &binding.BindingID,
 		CatalogModelID: catalogModelID,
@@ -240,20 +242,18 @@ func createVariant(
 		Enabled:        binding.Enabled,
 	}
 	if level != nil {
-		src := IdentitySourceProviderCatalog()
-		variant.ReasoningProfile = &ReasoningProfile{
+		variant.ReasoningProfile = &model.ReasoningProfile{
 			Level:  level,
-			Source: src,
+			Source: identitySourceProviderCatalog,
 		}
 	}
 	return variant, nil
 }
 
-// IdentitySourceProviderCatalog 返回档位来源标识。
-func IdentitySourceProviderCatalog() string { return "PROVIDER_CATALOG" }
+const identitySourceProviderCatalog = "PROVIDER_CATALOG"
 
 // reasoningDisplayName 生成展示名。
-func reasoningDisplayName(binding ProviderModelBinding, level *ReasoningLevel) string {
+func reasoningDisplayName(binding model.ProviderModelBinding, level *model.ReasoningLevel) string {
 	base := strings.TrimSpace(binding.DisplayName)
 	if base == "" {
 		base = binding.ProviderModelID
@@ -261,44 +261,32 @@ func reasoningDisplayName(binding ProviderModelBinding, level *ReasoningLevel) s
 	if level == nil {
 		return base
 	}
-	return fmt.Sprintf("%s (%s)", base, ReasoningLevelLabel(*level))
-}
-
-// ReasoningLevelLabel 返回档位的人类可读标签。
-func ReasoningLevelLabel(level ReasoningLevel) string {
-	switch level {
-	case ReasoningLevelXHigh:
-		return "Extra High"
-	case ReasoningLevelOff:
-		return "Off"
-	default:
-		return strings.ToUpper(string(level))
-	}
+	return fmt.Sprintf("%s (%s)", base, model.ReasoningLevelLabel(*level))
 }
 
 // kindFor 按是否带档位决定变体类型。
-func kindFor(level *ReasoningLevel) ModelVariantKind {
+func kindFor(level *model.ReasoningLevel) model.ModelVariantKind {
 	if level == nil {
-		return ModelVariantDirect
+		return model.ModelVariantDirect
 	}
-	return ModelVariantReasoningVariant
+	return model.ModelVariantReasoningVariant
 }
 
 // desiredReasoningLevels 依据能力协商期望档位集合。
-func desiredReasoningLevels(protocol ProviderProtocol, binding ProviderModelBinding, existingVariants []ModelRouteVariant) []*ReasoningLevel {
+func desiredReasoningLevels(protocol model.ProviderProtocol, binding model.ProviderModelBinding, existingVariants []model.ModelRouteVariant) []*model.ReasoningLevel {
 	reasoning := binding.Capabilities.Reasoning
 
 	// 1. 能力表显式配置的档位优先（剔除 off）
-	var configured []ReasoningLevel
+	var configured []model.ReasoningLevel
 	for raw := range reasoning.Levels {
-		if level, ok := parseReasoningLevelKey(raw); ok && level != ReasoningLevelOff {
+		if level, ok := model.ParseReasoningLevelKey(raw); ok && level != model.ReasoningLevelOff {
 			configured = append(configured, level)
 		}
 	}
 	if len(configured) == 0 {
 		// 仅配置了 off 等被剔除项时，退化为"无档位直连"
 		if len(reasoning.Levels) > 0 {
-			return []*ReasoningLevel{nil}
+			return []*model.ReasoningLevel{nil}
 		}
 	}
 	if len(configured) > 0 {
@@ -308,16 +296,16 @@ func desiredReasoningLevels(protocol ProviderProtocol, binding ProviderModelBind
 
 	// 2. 仅有思考预算：直连
 	if reasoning.ThinkingBudget != nil || reasoning.MinThinkingBudget != nil {
-		return []*ReasoningLevel{nil}
+		return []*model.ReasoningLevel{nil}
 	}
 	// 3. 明确不支持推理：直连
 	if reasoning.Supported != nil && !*reasoning.Supported {
-		return []*ReasoningLevel{nil}
+		return []*model.ReasoningLevel{nil}
 	}
 	// 4. 沿用存量变体的档位分布
 	if len(existingVariants) > 0 {
 		seen := map[string]bool{}
-		var out []*ReasoningLevel
+		var out []*model.ReasoningLevel
 		for _, v := range existingVariants {
 			if v.ReasoningProfile == nil || v.ReasoningProfile.Level == nil {
 				if !seen[""] {
@@ -336,53 +324,53 @@ func desiredReasoningLevels(protocol ProviderProtocol, binding ProviderModelBind
 	}
 	// 5. 完全未声明推理能力：直连
 	if reasoning.Supported == nil && len(reasoning.Levels) == 0 {
-		return []*ReasoningLevel{nil}
+		return []*model.ReasoningLevel{nil}
 	}
 	// 6. 声明了档位表但不支持推理：直连
 	if (reasoning.Supported != nil && !*reasoning.Supported) && len(reasoning.Levels) > 0 {
-		return []*ReasoningLevel{nil}
+		return []*model.ReasoningLevel{nil}
 	}
 	// 7. 回退到协议默认档位
 	return toLevelPointers(defaultReasoningLevels(protocol))
 }
 
 // defaultReasoningLevels 协议默认档位（1:1 对齐 ReasoningMappingSupport.defaultLevels）。
-func defaultReasoningLevels(protocol ProviderProtocol) []ReasoningLevel {
+func defaultReasoningLevels(protocol model.ProviderProtocol) []model.ReasoningLevel {
 	switch protocol {
-	case ProtocolGeminiGenerateContent:
-		return []ReasoningLevel{ReasoningLevelLow, ReasoningLevelMedium, ReasoningLevelHigh}
-	case ProtocolAnthropicMessages:
-		return []ReasoningLevel{
-			ReasoningLevelLow, ReasoningLevelMedium, ReasoningLevelHigh,
-			ReasoningLevelXHigh, ReasoningLevelMax, ReasoningLevelAdaptive,
+	case model.ProtocolGeminiGenerateContent:
+		return []model.ReasoningLevel{model.ReasoningLevelLow, model.ReasoningLevelMedium, model.ReasoningLevelHigh}
+	case model.ProtocolAnthropicMessages:
+		return []model.ReasoningLevel{
+			model.ReasoningLevelLow, model.ReasoningLevelMedium, model.ReasoningLevelHigh,
+			model.ReasoningLevelXHigh, model.ReasoningLevelMax, model.ReasoningLevelAdaptive,
 		}
 	default:
-		return []ReasoningLevel{
-			ReasoningLevelLow, ReasoningLevelMedium, ReasoningLevelHigh,
-			ReasoningLevelXHigh, ReasoningLevelMax,
+		return []model.ReasoningLevel{
+			model.ReasoningLevelLow, model.ReasoningLevelMedium, model.ReasoningLevelHigh,
+			model.ReasoningLevelXHigh, model.ReasoningLevelMax,
 		}
 	}
 }
 
 // sortReasoningLevels 按 ReasoningLevelPriority 排序。
-func sortReasoningLevels(levels []ReasoningLevel) {
-	priority := map[ReasoningLevel]int{
-		ReasoningLevelHigh:     0,
-		ReasoningLevelMedium:   1,
-		ReasoningLevelLow:      2,
-		ReasoningLevelXHigh:    3,
-		ReasoningLevelMax:      4,
-		ReasoningLevelAdaptive: 5,
-		ReasoningLevelAuto:     6,
-		ReasoningLevelOff:      7,
+func sortReasoningLevels(levels []model.ReasoningLevel) {
+	priority := map[model.ReasoningLevel]int{
+		model.ReasoningLevelHigh:     0,
+		model.ReasoningLevelMedium:   1,
+		model.ReasoningLevelLow:      2,
+		model.ReasoningLevelXHigh:    3,
+		model.ReasoningLevelMax:      4,
+		model.ReasoningLevelAdaptive: 5,
+		model.ReasoningLevelAuto:     6,
+		model.ReasoningLevelOff:      7,
 	}
 	sort.SliceStable(levels, func(i, j int) bool {
 		return priority[levels[i]] < priority[levels[j]]
 	})
 }
 
-func toLevelPointers(levels []ReasoningLevel) []*ReasoningLevel {
-	out := make([]*ReasoningLevel, 0, len(levels))
+func toLevelPointers(levels []model.ReasoningLevel) []*model.ReasoningLevel {
+	out := make([]*model.ReasoningLevel, 0, len(levels))
 	for i := range levels {
 		lv := levels[i]
 		out = append(out, &lv)
@@ -390,51 +378,28 @@ func toLevelPointers(levels []ReasoningLevel) []*ReasoningLevel {
 	return out
 }
 
-// parseReasoningLevelKey 解析能力表 key 为档位。
-func parseReasoningLevelKey(raw string) (ReasoningLevel, bool) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "off":
-		return ReasoningLevelOff, true
-	case "low":
-		return ReasoningLevelLow, true
-	case "medium":
-		return ReasoningLevelMedium, true
-	case "high":
-		return ReasoningLevelHigh, true
-	case "x_high", "xhigh":
-		return ReasoningLevelXHigh, true
-	case "max":
-		return ReasoningLevelMax, true
-	case "adaptive":
-		return ReasoningLevelAdaptive, true
-	case "auto":
-		return ReasoningLevelAuto, true
-	}
-	return "", false
-}
-
-// levelKeyOrEmpty 档位的稳定键（与 parseReasoningLevelKey 对称）。
-func levelKeyOrEmpty(level *ReasoningLevel) string {
+// levelKeyOrEmpty 档位的稳定键（与 model.ParseReasoningLevelKey 对称）。
+func levelKeyOrEmpty(level *model.ReasoningLevel) string {
 	if level == nil {
 		return ""
 	}
-	if *level == ReasoningLevelXHigh {
+	if *level == model.ReasoningLevelXHigh {
 		return "x_high"
 	}
 	return string(*level)
 }
 
 // reasoningSlug 档位在 ID 中的短横线形式。
-func reasoningSlug(level ReasoningLevel) string {
-	if level == ReasoningLevelXHigh {
+func reasoningSlug(level model.ReasoningLevel) string {
+	if level == model.ReasoningLevelXHigh {
 		return "x-high"
 	}
 	return string(level)
 }
 
-func dedupeByProviderModelID(bindings []ProviderModelBinding) []ProviderModelBinding {
+func dedupeByProviderModelID(bindings []model.ProviderModelBinding) []model.ProviderModelBinding {
 	seen := map[string]bool{}
-	var out []ProviderModelBinding
+	var out []model.ProviderModelBinding
 	for _, b := range bindings {
 		if seen[b.ProviderModelID] {
 			continue
@@ -446,7 +411,7 @@ func dedupeByProviderModelID(bindings []ProviderModelBinding) []ProviderModelBin
 }
 
 // createModelRouteVariantID 分配唯一变体 ID（1:1 对齐 ModelIdentity.createModelRouteVariantId）。
-func createModelRouteVariantID(binding ProviderModelBinding, occupied map[string]bool, level *ReasoningLevel) string {
+func createModelRouteVariantID(binding model.ProviderModelBinding, occupied map[string]bool, level *model.ReasoningLevel) string {
 	levelSuffix := ""
 	if level != nil {
 		levelSuffix = "-" + reasoningSlug(*level)
@@ -455,7 +420,7 @@ func createModelRouteVariantID(binding ProviderModelBinding, occupied map[string
 }
 
 // createCatalogModelID 分配唯一目录模型 ID（1:1 对齐 ModelIdentity.createCatalogModelId）。
-func createCatalogModelID(binding ProviderModelBinding, occupied map[string]bool, level *ReasoningLevel) string {
+func createCatalogModelID(binding model.ProviderModelBinding, occupied map[string]bool, level *model.ReasoningLevel) string {
 	readable := slugify(binding.ProviderModelID)
 	if readable == "" {
 		readable = "model"
@@ -501,18 +466,5 @@ func reserveUnique(base string, occupied map[string]bool) string {
 
 // stableHash 稳定 8 位十六进制摘要（1:1 对齐 ModelIdentity.stableHash）。
 func stableHash(value string) string {
-	return fmt.Sprintf("%08x", fnv1a(value))
-}
-
-// fnv1a 计算 FNV-1a 32 位散列（1:1 对齐 ModelIdentity.fnv1a）。
-func fnv1a(value string) uint32 {
-	const (
-		offset32 = 2166136261
-		prime32  = 16777619
-	)
-	hash := uint32(offset32)
-	for i := 0; i < len(value); i++ {
-		hash = (hash ^ uint32(value[i])) * prime32
-	}
-	return hash
+	return fmt.Sprintf("%08x", model.FNV1a32(value))
 }

@@ -157,8 +157,9 @@ type hudInFlightPushState struct {
 	routingStrategy string
 	accountID       string
 	accountEmail    string
-	upstreamModelID string
-	decisionReason  string
+	upstreamModelID    string
+	decisionReasonCode model.SelectionReasonCode
+	decisionReason     string
 	quotaBadge      string
 	ttftMs          int64
 	ctxTokens       int64
@@ -212,6 +213,7 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 				prev.accountID != sess.AccountID ||
 				prev.accountEmail != sess.AccountEmail ||
 				prev.upstreamModelID != sess.UpstreamModelID ||
+				prev.decisionReasonCode != sess.DecisionReasonCode ||
 				prev.decisionReason != sess.DecisionReason ||
 				prev.quotaBadge != sess.QuotaBadgeText ||
 				(prev.ttftMs == 0 && sess.TimeToFirstTokenMs > 0) ||
@@ -231,6 +233,7 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 			nextState.accountID = sess.AccountID
 			nextState.accountEmail = sess.AccountEmail
 			nextState.upstreamModelID = sess.UpstreamModelID
+			nextState.decisionReasonCode = sess.DecisionReasonCode
 			nextState.decisionReason = sess.DecisionReason
 			nextState.quotaBadge = sess.QuotaBadgeText
 			nextState.ttftMs = sess.TimeToFirstTokenMs

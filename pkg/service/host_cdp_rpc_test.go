@@ -61,7 +61,7 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 	t.Cleanup(func() {
 		_ = actStore.Close()
 	})
-	accountPool := pool.NewAccountPool(accStore)
+	accountPool := pool.NewAccountPool(accStore, pool.WithConfigStore(cfgStore))
 
 	svc := NewStudioServiceWithDependencies(
 		cfgStore,
@@ -3345,5 +3345,89 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 	}
 	if mDone.Subagents != nil {
 		t.Fatalf("expected nil Subagents once direct subagents finish, got %+v", mDone.Subagents)
+	}
+}
+
+func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
+	svc, _ := newTestStudioServiceForCDP(t)
+
+	// 1. 携带 [模型优先账号 · 优先] 前缀且同时带 decision_reason_code 时，应优先按 ReasonCode 翻译
+	zhReason := formatHUDDecisionReason(
+		model.ReasonPrimaryUnavailableFailover,
+		"[模型优先账号 · 优先] Primary unavailable; failover relayed to optimal backup account",
+		"backup@example.com",
+		true,
+		"",
+		0,
+		true,
+		"zh-CN",
+	)
+	if zhReason != "主账号暂不可用，切至备用账号：backup@example.com" {
+		t.Fatalf("zhReason = %q", zhReason)
+	}
+	enReason := formatHUDDecisionReason(
+		model.ReasonPrimaryUnavailableFailover,
+		"[模型优先账号 · 优先] arbitrary changed raw reason",
+		"backup@example.com",
+		true,
+		"",
+		1,
+		true,
+		"en-US",
+	)
+	if enReason != "Primary unavailable, failed over to: backup@example.com (retried 1 time)" {
+		t.Fatalf("enReason = %q", enReason)
+	}
+
+	// 2. ReasonRelayDisabledKeepHost 应识别为官方直连（不依赖英文前缀）
+	if label := formatHUDRoutingStrategyLabel("", true, "", model.ReasonRelayDisabledKeepHost, "custom raw", "zh-CN"); label != "官方直连" {
+		t.Fatalf("relay disabled zh label = %q", label)
+	}
+	if label := formatHUDRoutingStrategyLabel("", false, "", model.ReasonRelayDisabledKeepHost, "custom raw", "en-US"); label != "Official Direct" {
+		t.Fatalf("relay disabled en label = %q", label)
+	}
+
+	// 3. 在途会话结构化 DecisionReasonCode 透传到 buildComposerHUDRoutingFromSession
+	sessRouting := buildComposerHUDRoutingFromSession(&model.ActiveSessionNodeState{
+		AccountEmail: "pref@example.com",
+		IsOfficial:   true,
+		SessionAttribution: model.SessionAttribution{
+			IsRelayed:          true,
+			RoutingStrategy:    model.StrategyStickySession,
+			DecisionReasonCode: model.ReasonStickyTempModelPermission,
+			DecisionReason:     "[模型优先账号 · 优先] Temporary account for model-scoped permission; sticky binding preserved",
+		},
+	}, "", "gemini-3-pro", "zh-CN")
+	if sessRouting == nil || sessRouting.DecisionReason != "当前模型权限临时切号（保留原绑定）：pref@example.com" {
+		t.Fatalf("unexpected session routing: %+v", sessRouting)
+	}
+
+	// 4. Activity JSON 中同时包含 decision_reason_code 与前缀文案时，优先按 code 映射
+	const convCode = "conv-reason-code-01"
+	extraJSON := `{"decision_reason_code":"RESET_FIRST_EARLIEST_WEEKLY","decision_reason":"[模型优先账号 · 优先] Selected by earliest weekly reset priority"}`
+	if _, err := svc.activityStore.DB().Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			model_id, is_official_passthrough, session_id, is_subagent,
+			routed_account_id, routed_account_email, routing_strategy, is_relayed,
+			extra_metadata_json
+		) VALUES (
+			'reason-code-turn-1', ?, 'POST', '/v1/generateContent', 200, 1200,
+			'gemini-3-pro', 1, ?, 0,
+			'acc-1', 'urgent@example.com', 'RESET_FIRST', 1, ?
+		)
+	`, time.Now().UnixMilli(), convCode, extraJSON); err != nil {
+		t.Fatalf("insert reason code row: %v", err)
+	}
+	rawResp, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-code", `{"action":"get_metrics","conversationId":"`+convCode+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics convCode: %v", err)
+	}
+	var mCode model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawResp), &mCode); err != nil {
+		t.Fatalf("unmarshal mCode: %v", err)
+	}
+	if mCode.Routing == nil || mCode.Routing.DecisionReason != "按周额度重置时间优先分配给 urgent@example.com" {
+		t.Fatalf("unexpected activity reason-code routing: %+v", mCode.Routing)
 	}
 }

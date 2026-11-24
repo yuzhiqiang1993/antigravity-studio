@@ -2,7 +2,6 @@ package session
 
 import (
 	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // AgyHubSummaryItem App 端 `agyhub_summaries_proto.pb` 索引中的单条会话摘要。
@@ -212,24 +213,24 @@ func DecodeTrajectorySummaryIDs(encoded string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields, valid := readProtoFieldsWithStatus(raw)
+	fields, valid := model.ReadProtoFieldsWithStatus(raw)
 	var ids []string
 	for _, field := range fields {
-		if field.number != 1 {
+		if field.Number != 1 {
 			continue
 		}
-		if field.wire != 2 {
+		if field.WireType != model.WireLengthDelim {
 			valid = false
 			continue
 		}
-		entry, ok := readProtoFieldsWithStatus(field.bytes)
+		entry, ok := model.ReadProtoFieldsWithStatus(field.Bytes)
 		valid = valid && ok
-		idField := findProtoField(entry, 1, 2)
+		idField := model.FindProtoField(entry, 1, model.WireLengthDelim)
 		if idField == nil {
 			valid = false
 			continue
 		}
-		if id := strings.TrimSpace(string(idField.bytes)); IsValidSessionID(id) {
+		if id := strings.TrimSpace(string(idField.Bytes)); IsValidSessionID(id) {
 			ids = append(ids, id)
 		}
 	}
@@ -242,22 +243,22 @@ func DecodeTrajectorySummaryIDs(encoded string) ([]string, error) {
 func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSummaryItem, error) {
 	result := make(map[string]AgyHubSummaryItem)
 	valid := true
-	readFields := func(raw []byte) []protoField {
-		fields, ok := readProtoFieldsWithStatus(raw)
+	readFields := func(raw []byte) []model.ProtoField {
+		fields, ok := model.ReadProtoFieldsWithStatus(raw)
 		valid = valid && ok
 		return fields
 	}
 	for _, field := range readFields(raw) {
-		if field.wire != 2 {
-			if field.number == 1 {
+		if field.WireType != model.WireLengthDelim {
+			if field.Number == 1 {
 				valid = false
 			}
 			continue
 		}
-		entryFields, entryValid := readProtoFieldsWithStatus(field.bytes)
-		idField := findProtoField(entryFields, 1, 2)
-		summaryField := findProtoField(entryFields, 2, 2)
-		if field.number != 1 && (idField == nil || summaryField == nil) {
+		entryFields, entryValid := model.ReadProtoFieldsWithStatus(field.Bytes)
+		idField := model.FindProtoField(entryFields, 1, model.WireLengthDelim)
+		summaryField := model.FindProtoField(entryFields, 2, model.WireLengthDelim)
+		if field.Number != 1 && (idField == nil || summaryField == nil) {
 			continue
 		}
 		valid = valid && entryValid
@@ -265,31 +266,31 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 			valid = false
 			continue
 		}
-		id := strings.TrimSpace(string(idField.bytes))
+		id := strings.TrimSpace(string(idField.Bytes))
 		if id == "" {
-			if field.number == 1 {
+			if field.Number == 1 {
 				valid = false
 			}
 			continue
 		}
 
-		sumFields := readFields(summaryField.bytes)
+		sumFields := readFields(summaryField.Bytes)
 		var item AgyHubSummaryItem
 		item.ID = id
-		if annotations := findProtoField(sumFields, 15, 2); annotations != nil {
-			if f := findProtoField(readFields(annotations.bytes), 1, 2); f != nil {
-				item.Title = SanitizeUTF8(string(f.bytes))
+		if annotations := model.FindProtoField(sumFields, 15, model.WireLengthDelim); annotations != nil {
+			if f := model.FindProtoField(readFields(annotations.Bytes), 1, model.WireLengthDelim); f != nil {
+				item.Title = SanitizeUTF8(string(f.Bytes))
 			}
 		}
 		if item.Title == "" {
-			if f := findProtoField(sumFields, 1, 2); f != nil {
-				item.Title = SanitizeUTF8(string(f.bytes))
+			if f := model.FindProtoField(sumFields, 1, model.WireLengthDelim); f != nil {
+				item.Title = SanitizeUTF8(string(f.Bytes))
 			}
 		}
-		if f := findProtoField(sumFields, 2, 0); f != nil {
-			item.StepCount = int(f.varint)
+		if f := model.FindProtoField(sumFields, 2, model.WireVarint); f != nil {
+			item.StepCount = int(f.Varint)
 		}
-		item.IsSubagent = findProtoField(sumFields, agyHubSubagentField, 0) != nil || hasSummaryAgentName(sumFields, readFields)
+		item.IsSubagent = model.FindProtoField(sumFields, agyHubSubagentField, model.WireVarint) != nil || hasSummaryAgentName(sumFields, readFields)
 
 		item.WorkspacePaths = decodeSummaryWorkspaces(sumFields, readFields)
 		if len(item.WorkspacePaths) > 0 {
@@ -298,11 +299,11 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 
 		var timestamp int64
 		for _, num := range agyHubTimeFields {
-			tf := findProtoField(sumFields, num, 2)
-			if tf == nil || tf.bytes == nil {
+			tf := model.FindProtoField(sumFields, num, model.WireLengthDelim)
+			if tf == nil || tf.Bytes == nil {
 				continue
 			}
-			if epochMs, _ := ParseProtoTimestamp(tf.bytes); epochMs > 0 {
+			if epochMs, _ := ParseProtoTimestamp(tf.Bytes); epochMs > 0 {
 				timestamp = epochMs
 				break
 			}
@@ -322,55 +323,55 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 
 // hasSummaryAgentName 检查 Summary Protobuf 的 .17.4.1（对应 SQLite agent_name 列）。
 // run_workflow 派发的子代理不写 Field 23（nesting_depth=0），但会写入非空 agent_name（如 research / self）。
-func hasSummaryAgentName(sumFields []protoField, readFields func([]byte) []protoField) bool {
-	f17 := findProtoField(sumFields, 17, 2)
-	if f17 == nil || len(f17.bytes) == 0 {
+func hasSummaryAgentName(sumFields []model.ProtoField, readFields func([]byte) []model.ProtoField) bool {
+	f17 := model.FindProtoField(sumFields, 17, model.WireLengthDelim)
+	if f17 == nil || len(f17.Bytes) == 0 {
 		return false
 	}
-	f4 := findProtoField(readFields(f17.bytes), 4, 2)
-	if f4 == nil || len(f4.bytes) == 0 {
+	f4 := model.FindProtoField(readFields(f17.Bytes), 4, model.WireLengthDelim)
+	if f4 == nil || len(f4.Bytes) == 0 {
 		return false
 	}
-	f1 := findProtoField(readFields(f4.bytes), 1, 2)
-	if f1 == nil || len(f1.bytes) == 0 {
+	f1 := model.FindProtoField(readFields(f4.Bytes), 1, model.WireLengthDelim)
+	if f1 == nil || len(f1.Bytes) == 0 {
 		return false
 	}
-	name := strings.TrimSpace(SanitizeUTF8(string(f1.bytes)))
+	name := strings.TrimSpace(SanitizeUTF8(string(f1.Bytes)))
 	return name != "" && !strings.EqualFold(name, "coordinator")
 }
 
-func decodeSummaryWorkspaces(sumFields []protoField, readFields func([]byte) []protoField) []string {
+func decodeSummaryWorkspaces(sumFields []model.ProtoField, readFields func([]byte) []model.ProtoField) []string {
 	var workspaces []string
 	for _, sf := range sumFields {
-		if sf.wire != 2 || sf.bytes == nil {
+		if sf.WireType != model.WireLengthDelim || sf.Bytes == nil {
 			continue
 		}
-		switch sf.number {
+		switch sf.Number {
 		case 9:
-			for _, sub := range readFields(sf.bytes) {
-				if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
+			for _, sub := range readFields(sf.Bytes) {
+				if sub.WireType != model.WireLengthDelim || (sub.Number != 1 && sub.Number != 2) {
 					continue
 				}
-				if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
+				if uri := strings.TrimSpace(string(sub.Bytes)); isValidWorkspaceURI(uri) {
 					workspaces = append(workspaces, SanitizeWorkspacePath(uri))
 				}
 			}
 		case 17:
-			for _, f17 := range readFields(sf.bytes) {
-				if f17.wire != 2 || f17.bytes == nil {
+			for _, f17 := range readFields(sf.Bytes) {
+				if f17.WireType != model.WireLengthDelim || f17.Bytes == nil {
 					continue
 				}
-				switch f17.number {
+				switch f17.Number {
 				case 7:
-					if uri := strings.TrimSpace(string(f17.bytes)); isValidWorkspaceURI(uri) {
+					if uri := strings.TrimSpace(string(f17.Bytes)); isValidWorkspaceURI(uri) {
 						workspaces = append(workspaces, SanitizeWorkspacePath(uri))
 					}
 				case 1:
-					for _, sub := range readFields(f17.bytes) {
-						if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
+					for _, sub := range readFields(f17.Bytes) {
+						if sub.WireType != model.WireLengthDelim || (sub.Number != 1 && sub.Number != 2) {
 							continue
 						}
-						if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
+						if uri := strings.TrimSpace(string(sub.Bytes)); isValidWorkspaceURI(uri) {
 							workspaces = append(workspaces, SanitizeWorkspacePath(uri))
 						}
 					}
@@ -382,13 +383,13 @@ func decodeSummaryWorkspaces(sumFields []protoField, readFields func([]byte) []p
 	// 兜底：规范字段未命中时，从其它字节字段里正则捞取合规 URI（跳过标题/快照/子代理标记）。
 	if len(workspaces) == 0 {
 		for _, sf := range sumFields {
-			if sf.wire != 2 || sf.bytes == nil {
+			if sf.WireType != model.WireLengthDelim || sf.Bytes == nil {
 				continue
 			}
-			if sf.number == 1 || sf.number == 15 || sf.number == agyHubSubagentField {
+			if sf.Number == 1 || sf.Number == 15 || sf.Number == agyHubSubagentField {
 				continue
 			}
-			text := strings.TrimSpace(string(sf.bytes))
+			text := strings.TrimSpace(string(sf.Bytes))
 			if match := workspaceURIRegex.FindString(text); match != "" {
 				workspaces = append(workspaces, SanitizeWorkspacePath(match))
 			} else if isValidWorkspaceURI(text) && (strings.HasPrefix(text, "file://") || strings.HasPrefix(text, "/")) {
@@ -450,82 +451,7 @@ func dedupePaths(paths []string) []string {
 	return out
 }
 
-// ──────────────────────────────────────────────
-// 极简 Protobuf wire-format 读取
-// ──────────────────────────────────────────────
-
-type protoField struct {
-	number int
-	wire   int
-	varint uint64
-	bytes  []byte
-}
-
-func readProtoFields(buffer []byte) []protoField {
-	fields, _ := readProtoFieldsWithStatus(buffer)
+func readProtoFields(buffer []byte) []model.ProtoField {
+	fields, _ := model.ReadProtoFieldsWithStatus(buffer)
 	return fields
-}
-
-func readProtoFieldsWithStatus(buffer []byte) ([]protoField, bool) {
-	var fields []protoField
-	offset := 0
-	for offset < len(buffer) {
-		tag, next, ok := readProtoVarint(buffer, offset)
-		if !ok || tag>>3 == 0 || tag>>3 > (1<<29)-1 {
-			return fields, false
-		}
-		offset = next
-		field := protoField{number: int(tag >> 3), wire: int(tag & 0x7)}
-		switch field.wire {
-		case 0:
-			value, nextOffset, ok := readProtoVarint(buffer, offset)
-			if !ok {
-				return fields, false
-			}
-			field.varint = value
-			offset = nextOffset
-		case 1:
-			if offset+8 > len(buffer) {
-				return fields, false
-			}
-			offset += 8
-		case 2:
-			length, nextOffset, ok := readProtoVarint(buffer, offset)
-			if !ok || length > uint64(len(buffer)-nextOffset) {
-				return fields, false
-			}
-			end := nextOffset + int(length)
-			field.bytes = buffer[nextOffset:end]
-			offset = end
-		case 5:
-			if offset+4 > len(buffer) {
-				return fields, false
-			}
-			offset += 4
-		default:
-			return fields, false
-		}
-		fields = append(fields, field)
-	}
-	return fields, true
-}
-
-func readProtoVarint(buffer []byte, offset int) (uint64, int, bool) {
-	if offset < 0 || offset >= len(buffer) {
-		return 0, offset, false
-	}
-	v, n := binary.Uvarint(buffer[offset:])
-	if n <= 0 {
-		return 0, offset, false
-	}
-	return v, offset + n, true
-}
-
-func findProtoField(fields []protoField, number, wire int) *protoField {
-	for i := range fields {
-		if fields[i].number == number && fields[i].wire == wire {
-			return &fields[i]
-		}
-	}
-	return nil
 }

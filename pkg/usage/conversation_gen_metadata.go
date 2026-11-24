@@ -3,12 +3,13 @@ package usage
 import (
 	"database/sql"
 	"fmt"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"hash/fnv"
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // 重复响应整条选优，不能从不同快照拼接 token 分量制造一条不存在的调用。
@@ -171,7 +172,7 @@ func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 	out.topStepID = strings.TrimSpace(metadata.StepID)
 
 	// 缺失 usage 时保留调用，不能把缺失当作完整的零值。
-	usageFields, usageErr := store.ReadProtoFields(metadata.Usage)
+	usageFields, usageErr := model.ReadProtoFields(metadata.Usage)
 	entry := readConversationUsage(usageFields)
 	entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
 	if entry.ResponseID == "" {

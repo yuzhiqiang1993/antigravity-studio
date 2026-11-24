@@ -74,7 +74,7 @@ func usageTestVarint(number int, value uint64) []byte {
 }
 
 func usageTestBytes(number int, value []byte) []byte {
-	data := binary.AppendUvarint(nil, uint64(number<<3|store.WireLengthDelim))
+	data := binary.AppendUvarint(nil, uint64(number<<3|model.WireLengthDelim))
 	data = binary.AppendUvarint(data, uint64(len(value)))
 	return append(data, value...)
 }
@@ -102,7 +102,7 @@ func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			usage := usageTestJoin(usageTestVarint(2, 10), tc.fields)
-			fields, err := store.ReadProtoFields(usage)
+			fields, err := model.ReadProtoFields(usage)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
 			}
 		})
 	}
-	if entry := readConversationUsage([]store.ProtoField{{Number: 10, WireType: store.WireVarint, Varint: 1}}); !entry.UsageIncomplete {
+	if entry := readConversationUsage([]model.ProtoField{{Number: 10, WireType: model.WireVarint, Varint: 1}}); !entry.UsageIncomplete {
 		t.Fatal("missing input was treated as complete")
 	}
 }

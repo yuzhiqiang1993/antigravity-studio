@@ -19,16 +19,17 @@ const (
 
 // SessionAttribution 只记录请求执行链路已知的归因，模型展示名不作为执行身份。
 type SessionAttribution struct {
-	RequestedModelID string `json:"requested_model_id,omitempty"`
-	RuntimeModelID   string `json:"runtime_model_id,omitempty"`
-	UpstreamModelID  string `json:"upstream_model_id,omitempty"`
-	ResponseModelID  string `json:"response_model_id,omitempty"`
-	RoutingStrategy  string `json:"routing_strategy,omitempty"`
-	DecisionReason   string `json:"decision_reason,omitempty"`
-	HostAccountEmail string `json:"host_account_email,omitempty"`
-	ProviderName     string `json:"provider_name,omitempty"`
-	IsRelayed        bool   `json:"is_relayed,omitempty"`
-	StatusCode       int    `json:"status_code,omitempty"`
+	RequestedModelID   string              `json:"requested_model_id,omitempty"`
+	RuntimeModelID     string              `json:"runtime_model_id,omitempty"`
+	UpstreamModelID    string              `json:"upstream_model_id,omitempty"`
+	ResponseModelID    string              `json:"response_model_id,omitempty"`
+	RoutingStrategy    string              `json:"routing_strategy,omitempty"`
+	DecisionReasonCode SelectionReasonCode `json:"decision_reason_code,omitempty"`
+	DecisionReason     string              `json:"decision_reason,omitempty"`
+	HostAccountEmail   string              `json:"host_account_email,omitempty"`
+	ProviderName       string              `json:"provider_name,omitempty"`
+	IsRelayed          bool                `json:"is_relayed,omitempty"`
+	StatusCode         int                 `json:"status_code,omitempty"`
 }
 
 // ActiveSessionNodeState 表示展示在拓扑上的单条在途会话状态

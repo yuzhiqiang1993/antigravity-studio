@@ -130,7 +130,6 @@ func NewStudioServiceWithDependencies(
 	}
 
 	if accountPool != nil && configStore != nil {
-		accountPool.SetConfigStore(configStore)
 		if strategy := configStore.Get().AccountPoolRelayConfig.Strategy; strategy != "" {
 			accountPool.SetStrategy(strategy)
 		}

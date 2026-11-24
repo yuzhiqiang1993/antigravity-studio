@@ -127,8 +127,10 @@ func (p *AccountPool) selectAccountWithContext(
 					matchedBound = true
 					reservation, admitted := p.circuitBreaker.AcquireLease(c.ID, family)
 					if admitted {
+						reasonCode := model.ReasonStickyReusedBinding
 						reason := "Reused sticky session binding"
 						if isInherited {
+							reasonCode = model.ReasonStickyInheritedParent
 							reason = "Inherited parent sticky session binding: " + lookupID
 						}
 						if pipe.dispatchActive {
@@ -138,6 +140,7 @@ func (p *AccountPool) selectAccountWithContext(
 							SelectedAccount: &c,
 							Strategy:        selectorStrategy,
 							IsRelayed:       IsRelayedAccount(&c, host),
+							ReasonCode:      reasonCode,
 							Reason:          reason,
 							Reservation:     reservation,
 						}, nil

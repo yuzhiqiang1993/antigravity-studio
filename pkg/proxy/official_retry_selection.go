@@ -36,6 +36,7 @@ func (p *officialPipeline) selectPoolInitialAccount() {
 		if p.relayEnabled {
 			p.routingStrategy = decision.Strategy
 		}
+		p.decisionReasonCode = decision.ReasonCode
 		p.decisionReason = decision.Reason
 		p.requestStrategy = decision.Strategy
 	}
@@ -158,11 +159,12 @@ func (p *officialPipeline) syncAttemptAttribution() {
 	}
 	accountChanged := p.accountID != nextID || p.accountEmail != nextEmail
 	if accountChanged {
-		p.routingStrategy, p.decisionReason = "", ""
+		p.routingStrategy, p.decisionReasonCode, p.decisionReason = "", "", ""
 		p.finalRelayed = pool.IsRelayedAccount(p.finalAccount, p.hostAccount)
 	}
 	if p.pendingDecision != nil && p.pendingDecision.SelectedAccount != nil && p.pendingDecision.SelectedAccount.ID == nextID {
 		p.routingStrategy = p.pendingDecision.Strategy
+		p.decisionReasonCode = p.pendingDecision.ReasonCode
 		p.decisionReason = p.pendingDecision.Reason
 		p.finalRelayed = p.pendingDecision.IsRelayed
 	}
@@ -170,6 +172,7 @@ func (p *officialPipeline) syncAttemptAttribution() {
 	p.accountID, p.accountEmail = nextID, nextEmail
 	p.isRelayed = p.finalRelayed
 	p.attribution.RoutingStrategy = p.routingStrategy
+	p.attribution.DecisionReasonCode = p.decisionReasonCode
 	p.attribution.DecisionReason = p.decisionReason
 	p.attribution.IsRelayed = p.isRelayed
 	p.publishAttribution()

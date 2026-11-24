@@ -110,11 +110,13 @@ func (p *AccountPool) selectSingleAccount(accounts []model.AccountInfo, quotas m
 	dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig, strategy model.AccountSelectionStrategy, host *model.AccountInfo, retry bool,
 ) selectionPipelineResult {
 	chosen := host
+	reasonCode := model.ReasonSingleAccountAdmitted
 	reason := "Single account; scheduling admission enforced"
 	if retry {
 		if host == nil || accountFailed(host.ID, dCtx) {
 			return selectionPipelineResult{}
 		}
+		reasonCode = model.ReasonSingleAccountKeepAdmitted
 		reason = "Single account; keep admitted host account"
 	} else {
 		p.selectors.ClearAll()
@@ -129,7 +131,7 @@ func (p *AccountPool) selectSingleAccount(accounts []model.AccountInfo, quotas m
 		}
 		reason = formatModelDispatchReason(reason, comment, strategy)
 	}
-	decision := &model.AccountSelectionDecision{SelectedAccount: chosen, Strategy: strategy, Reason: reason}
+	decision := &model.AccountSelectionDecision{SelectedAccount: chosen, Strategy: strategy, ReasonCode: reasonCode, Reason: reason}
 	if accountFailed(chosen.ID, dCtx) || !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
 		return selectionPipelineResult{err: ErrRoutingDenied}
 	}

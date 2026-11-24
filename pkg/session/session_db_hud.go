@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // SessionDBLiveStep 宿主会话库 steps 表尾部正在执行的活跃步骤快照。
@@ -391,8 +393,8 @@ func extractStepMetadataCreatedMs(meta []byte) int64 {
 		return 0
 	}
 	fields := readProtoFields(meta)
-	if f1 := findProtoField(fields, 1, 2); f1 != nil && len(f1.bytes) > 0 {
-		return parseProtoDurationMillis(f1.bytes)
+	if f1 := model.FindProtoField(fields, 1, model.WireLengthDelim); f1 != nil && len(f1.Bytes) > 0 {
+		return parseProtoDurationMillis(f1.Bytes)
 	}
 	return 0
 }
@@ -403,25 +405,25 @@ func extractStepMetadataLiveInfo(meta []byte) (toolName, target string, startedM
 	}
 	fields := readProtoFields(meta)
 	var createdMs, queuedMs, execStartedMs int64
-	if f1 := findProtoField(fields, 1, 2); f1 != nil && len(f1.bytes) > 0 {
-		createdMs = parseProtoDurationMillis(f1.bytes)
+	if f1 := model.FindProtoField(fields, 1, model.WireLengthDelim); f1 != nil && len(f1.Bytes) > 0 {
+		createdMs = parseProtoDurationMillis(f1.Bytes)
 	}
-	if f6 := findProtoField(fields, 6, 2); f6 != nil && len(f6.bytes) > 0 {
-		queuedMs = parseProtoDurationMillis(f6.bytes)
+	if f6 := model.FindProtoField(fields, 6, model.WireLengthDelim); f6 != nil && len(f6.Bytes) > 0 {
+		queuedMs = parseProtoDurationMillis(f6.Bytes)
 	}
-	if f8 := findProtoField(fields, 8, 2); f8 != nil && len(f8.bytes) > 0 {
-		completedMs = parseProtoDurationMillis(f8.bytes)
+	if f8 := model.FindProtoField(fields, 8, model.WireLengthDelim); f8 != nil && len(f8.Bytes) > 0 {
+		completedMs = parseProtoDurationMillis(f8.Bytes)
 	}
-	if f32 := findProtoField(fields, 32, 2); f32 != nil && len(f32.bytes) > 0 {
-		execStartedMs = parseProtoDurationMillis(f32.bytes)
+	if f32 := model.FindProtoField(fields, 32, model.WireLengthDelim); f32 != nil && len(f32.Bytes) > 0 {
+		execStartedMs = parseProtoDurationMillis(f32.Bytes)
 	}
-	if f4 := findProtoField(fields, 4, 2); f4 != nil && len(f4.bytes) > 0 {
-		subFields := readProtoFields(f4.bytes)
-		if tf := findProtoField(subFields, 2, 2); tf != nil && len(tf.bytes) > 0 {
-			toolName = strings.TrimSpace(string(tf.bytes))
+	if f4 := model.FindProtoField(fields, 4, model.WireLengthDelim); f4 != nil && len(f4.Bytes) > 0 {
+		subFields := readProtoFields(f4.Bytes)
+		if tf := model.FindProtoField(subFields, 2, model.WireLengthDelim); tf != nil && len(tf.Bytes) > 0 {
+			toolName = strings.TrimSpace(string(tf.Bytes))
 		}
-		if af := findProtoField(subFields, 3, 2); af != nil && len(af.bytes) > 0 && toolName != "" {
-			target = extractLiveStepTarget(toolName, string(af.bytes))
+		if af := model.FindProtoField(subFields, 3, model.WireLengthDelim); af != nil && len(af.Bytes) > 0 && toolName != "" {
+			target = extractLiveStepTarget(toolName, string(af.Bytes))
 		}
 	}
 	switch {
@@ -481,11 +483,11 @@ func storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEntry) {
 func parseProtoDurationMillis(blob []byte) int64 {
 	fields := readProtoFields(blob)
 	var secs, nanos int64
-	if sf := findProtoField(fields, 1, 0); sf != nil && sf.varint <= math.MaxInt64 {
-		secs = int64(sf.varint)
+	if sf := model.FindProtoField(fields, 1, model.WireVarint); sf != nil && sf.Varint <= math.MaxInt64 {
+		secs = int64(sf.Varint)
 	}
-	if nf := findProtoField(fields, 2, 0); nf != nil && nf.varint <= math.MaxInt64 {
-		nanos = int64(nf.varint)
+	if nf := model.FindProtoField(fields, 2, model.WireVarint); nf != nil && nf.Varint <= math.MaxInt64 {
+		nanos = int64(nf.Varint)
 	}
 	if secs < 0 || nanos < 0 || secs > math.MaxInt64/1000 {
 		return 0

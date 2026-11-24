@@ -28,8 +28,9 @@ type localSessionCandidate struct {
 	accountID        string
 	accountEmail     string
 	hostAccountEmail string
-	routingStrategy  string
-	decisionReason   string
+	routingStrategy    string
+	decisionReasonCode model.SelectionReasonCode
+	decisionReason     string
 	isRelayed        bool
 	providerName     string
 	isOfficial       bool
@@ -278,16 +279,17 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 
 		result = append(result, model.ActiveSessionNodeState{
 			SessionAttribution: model.SessionAttribution{
-				RequestedModelID: firstNonEmpty(cand.requestedModelID, modelID),
-				RuntimeModelID:   firstNonEmpty(cand.runtimeModelID, modelID),
-				UpstreamModelID:  firstNonEmpty(cand.upstreamModelID, modelID),
-				ResponseModelID:  cand.responseModelID,
-				RoutingStrategy:  cand.routingStrategy,
-				DecisionReason:   cand.decisionReason,
-				HostAccountEmail: cand.hostAccountEmail,
-				ProviderName:     cand.providerName,
-				IsRelayed:        cand.isRelayed,
-				StatusCode:       200,
+				RequestedModelID:   firstNonEmpty(cand.requestedModelID, modelID),
+				RuntimeModelID:     firstNonEmpty(cand.runtimeModelID, modelID),
+				UpstreamModelID:    firstNonEmpty(cand.upstreamModelID, modelID),
+				ResponseModelID:    cand.responseModelID,
+				RoutingStrategy:    cand.routingStrategy,
+				DecisionReasonCode: cand.decisionReasonCode,
+				DecisionReason:     cand.decisionReason,
+				HostAccountEmail:   cand.hostAccountEmail,
+				ProviderName:       cand.providerName,
+				IsRelayed:          cand.isRelayed,
+				StatusCode:         200,
 			},
 			SessionID:        cand.convID,
 			SourceHost:       sourceHost,
@@ -388,20 +390,21 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 				if row.StatusCode < 200 || row.StatusCode >= 400 {
 					continue
 				}
-				reqModel, runModel, upModel, respModel, reason := parseHUDCandidateIdentity(row.ModelIdentityJSON, row.ExtraMetadataJSON)
+				reqModel, runModel, upModel, respModel, reasonCode, reason := parseHUDCandidateIdentity(row.ModelIdentityJSON, row.ExtraMetadataJSON)
 				byConv[norm] = localSessionCandidate{
-					convID:           norm,
-					clientSource:     row.ClientSource,
-					modelID:          row.ModelID,
-					requestedModelID: reqModel,
-					runtimeModelID:   runModel,
-					upstreamModelID:  upModel,
-					responseModelID:  respModel,
-					accountID:        row.RoutedAccountID,
-					accountEmail:     row.RoutedAccountEmail,
-					hostAccountEmail: row.HostAccountEmail,
-					routingStrategy:  row.RoutingStrategy,
-					decisionReason:   reason,
+					convID:             norm,
+					clientSource:       row.ClientSource,
+					modelID:            row.ModelID,
+					requestedModelID:   reqModel,
+					runtimeModelID:     runModel,
+					upstreamModelID:    upModel,
+					responseModelID:    respModel,
+					accountID:          row.RoutedAccountID,
+					accountEmail:       row.RoutedAccountEmail,
+					hostAccountEmail:   row.HostAccountEmail,
+					routingStrategy:    row.RoutingStrategy,
+					decisionReasonCode: reasonCode,
+					decisionReason:     reason,
 					isRelayed:        row.IsRelayed,
 					providerName:     row.ProviderName,
 					isOfficial:       row.IsOfficialPassthrough,

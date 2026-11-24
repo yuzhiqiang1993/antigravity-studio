@@ -322,14 +322,15 @@ func (s *StickySessionAccountSelector) SelectAccount(
 
 	// 辅助任务（标题生成 / 终端分类器）：只复用已有绑定，绝不占用新的会话账号。
 	if dCtx.IsAuxiliaryTask {
-		chosen, reason := s.auxiliaryBindingLocked(effectiveSessionID, family, accounts)
+		chosen, reasonCode, reason := s.auxiliaryBindingLocked(effectiveSessionID, family, accounts)
 		s.mu.Unlock()
 		if chosen == nil {
 			best := SortAccountsByUtility(accounts, quotas, family, threshold)[0]
 			chosen = &best
+			reasonCode = model.ReasonAuxiliaryWithoutBinding
 			reason = "Auxiliary task selected without occupying a new session binding"
 		}
-		return stickyDecision(chosen, host, reason), nil
+		return stickyDecision(chosen, host, reasonCode, reason), nil
 	}
 
 	reuseBinding := func() *model.AccountSelectionDecision {
@@ -341,11 +342,13 @@ func (s *StickySessionAccountSelector) SelectAccount(
 			return nil
 		}
 		if chosen := findAccountByID(accounts, boundID); chosen != nil {
+			reasonCode := model.ReasonStickyReusedBinding
 			reason := "Reused existing sticky session binding"
 			if isSubagent && effectiveSessionID != sessionID {
+				reasonCode = model.ReasonStickyInheritedParent
 				reason = "Inherited parent sticky session binding: " + effectiveSessionID
 			}
-			return stickyDecision(chosen, host, reason)
+			return stickyDecision(chosen, host, reasonCode, reason)
 		}
 		if !dCtx.PreserveStickyOnModelMismatch {
 			s.invalidateSessionLocked(effectiveSessionID, family)
@@ -388,36 +391,38 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		s.bindSessionLocked(effectiveSessionID, family, chosen.ID)
 	}
 
+	reasonCode := model.ReasonStickyBoundNew
 	reason := "Bound new sticky session to account"
 	if dCtx.PreserveStickyOnModelMismatch {
+		reasonCode = model.ReasonStickyTempModelPermission
 		reason = "Temporary account for model-scoped permission; sticky binding preserved"
 	}
 
-	return stickyDecision(&chosen, host, reason), nil
+	return stickyDecision(&chosen, host, reasonCode, reason), nil
 }
 
-func stickyDecision(chosen, host *model.AccountInfo, reason string) *model.AccountSelectionDecision {
-	return &model.AccountSelectionDecision{SelectedAccount: chosen, Strategy: model.StrategyStickySession, IsRelayed: IsRelayedAccount(chosen, host), Reason: reason}
+func stickyDecision(chosen, host *model.AccountInfo, reasonCode model.SelectionReasonCode, reason string) *model.AccountSelectionDecision {
+	return &model.AccountSelectionDecision{SelectedAccount: chosen, Strategy: model.StrategyStickySession, IsRelayed: IsRelayedAccount(chosen, host), ReasonCode: reasonCode, Reason: reason}
 }
 
-func (s *StickySessionAccountSelector) auxiliaryBindingLocked(sessionID, family string, accounts []model.AccountInfo) (*model.AccountInfo, string) {
+func (s *StickySessionAccountSelector) auxiliaryBindingLocked(sessionID, family string, accounts []model.AccountInfo) (*model.AccountInfo, model.SelectionReasonCode, string) {
 	if sessionID == "" {
-		return nil, ""
+		return nil, "", ""
 	}
 	if id, ok := s.getBoundAccountLocked(sessionID, family); ok {
 		if chosen := findAccountByID(accounts, id); chosen != nil {
-			return chosen, "Auxiliary task reused existing sticky session binding"
+			return chosen, model.ReasonAuxiliaryReusedSameFamily, "Auxiliary task reused existing sticky session binding"
 		}
 	}
 	// Preserve legacy Gemini/Claude auxiliary reuse, without crossing the Argon group.
 	if family != model.QuotaGroupGeminiArgon {
 		if id, ok := s.findBoundAccountBySessionPrefixLocked(sessionID, model.QuotaGroupGeminiArgon); ok {
 			if chosen := findAccountByID(accounts, id); chosen != nil {
-				return chosen, "Auxiliary task reused session binding from another family"
+				return chosen, model.ReasonAuxiliaryReusedOtherFamily, "Auxiliary task reused session binding from another family"
 			}
 		}
 	}
-	return nil, ""
+	return nil, "", ""
 }
 
 func (s *StickySessionAccountSelector) SelectNextAfterFailure(
