@@ -158,6 +158,8 @@ export const EN_ACCOUNTS = {
   accountsWakePillArgonWeekly: "W",
   accountsWakePillShared: "Shared",
   accountsWakePillExhausted: "Exhausted",
+  accountsWakePoolIndependent: "Independent pool",
+  accountsWakePoolSharedGemini: "Shared Gemini pool",
   accountsWakeSelectedStats: "$count accounts selected",
   accountsWakeConcurrencyStats: "Concurrency $count",
   accountsProxyConfigTitle: "Dedicated Network Proxy",

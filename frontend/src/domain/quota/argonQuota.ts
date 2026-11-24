@@ -17,6 +17,14 @@ export function normalizeArgonModelKey(raw?: string | null): string {
   return String(raw || '').trim().toLowerCase().replace(/^models\//, '');
 }
 
+export function capabilityModelBaseKey(raw?: string | null): string {
+  let lower = normalizeArgonModelKey(raw);
+  while (/-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)$/i.test(lower)) {
+    lower = lower.replace(/-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)$/i, '');
+  }
+  return lower;
+}
+
 /** 通用 Argon 名称匹配（统一单词边界，避免把 jargon 等无关词误判为 Argon）。 */
 export function isArgonModelName(modelName?: string | null): boolean {
   const raw = String(modelName || '').trim();
@@ -56,7 +64,7 @@ export function isArgonModel(model: ArgonCandidate): boolean {
   if (group === 'gemini-argon' || family === 'gemini-argon') {
     return true;
   }
-  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$/i.test(lowerID)) {
+  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$/i.test(lowerID)) {
     return true;
   }
   const display = String(
@@ -124,10 +132,15 @@ export interface ArgonQuotaDisplay {
 export function argonQuotaDisplay(snapshot?: AccountQuotaSnapshot | null): ArgonQuotaDisplay | null {
   if (!snapshot || snapshot.isError || snapshot.isForbidden) return null;
   const models = (snapshot.models || []).filter(isArgonQuota);
-  if (
-    models.some((model) => model.disabled && /-disabled$/i.test(model.id)) ||
-    (models.length > 0 && models.every((model) => model.disabled))
-  ) {
+  const disabledBases = new Set(
+    models
+      .filter((model) => model.disabled && /-disabled$/i.test(model.id))
+      .map((model) => capabilityModelBaseKey(model.id)),
+  );
+  const activeModels = models.filter(
+    (model) => !model.disabled && !disabledBases.has(capabilityModelBaseKey(model.id)),
+  );
+  if (models.length > 0 && activeModels.length === 0) {
     return { state: 'disabled' };
   }
   const groups = snapshot.groups || [];
@@ -137,13 +150,13 @@ export function argonQuotaDisplay(snapshot?: AccountQuotaSnapshot | null): Argon
       : (group.buckets || []).filter(isArgonQuota),
   );
   // 有 summary 时以 summary 为准，不能把旧模型的 weekly 标记当成独立池。
-  const buckets = groups.length > 0 ? independent : models;
+  const buckets = groups.length > 0 ? independent : activeModels;
   const weekly = lowestQuota(buckets.filter((bucket) => bucket.window === 'weekly' && !bucket.disabled));
   if (weekly) return { state: 'independent', weekly };
   if (independent.length > 0) return { state: 'unknown' };
   const hasLegacyMisclassifiedGroup = groups.some(isMisclassifiedSharedGeminiGroup);
-  const hasEnabledModel = models.some(
-    (model) => !model.disabled && (model.window === '5h' || (hasLegacyMisclassifiedGroup && model.window === 'weekly')),
+  const hasEnabledModel = activeModels.some(
+    (model) => model.window === '5h' || (hasLegacyMisclassifiedGroup && model.window === 'weekly'),
   );
   const hasSharedQuota = standardQuotaGroups(groups).some((group) => group.family === 'gemini');
   if (hasEnabledModel && hasSharedQuota) return { state: 'shared' };

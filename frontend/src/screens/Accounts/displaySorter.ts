@@ -186,6 +186,7 @@ function isAccountDisplayUnavailable(
     Boolean(snapshot?.isError) ||
     String(account.status || '').trim().toUpperCase() === 'ERROR' ||
     (targetFamily === 'claude' && account.claude_status === 'RESTRICTED') ||
+    (targetFamily === 'gemini' && account.gemini_status === 'RESTRICTED') ||
     account.has_usable_credential !== true ||
     (weeklySlots.length > 0 && weeklySlots.every(isSlotExhausted)) ||
     (fiveHourSlots.length > 0 && fiveHourSlots.every(isSlotExhausted))

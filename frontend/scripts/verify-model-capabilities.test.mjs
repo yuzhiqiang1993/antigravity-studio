@@ -492,3 +492,46 @@ test('mixed Ultra and Paid Pro pools deduplicate Orchestrator (Argon) and disamb
   assert.equal(formatCompactFeatureLabel(ultraAdvancedSiblings[3], ultraAdvancedSiblings), 'Orchestrator (Argon)');
   assert.equal(runtimeSchedulingGroup({ model_id: 'gemini-pro-orchestrator-g1-pro' }), 'gemini-argon');
 });
+
+test('post-sunset Argon cohort, Leaving Soon notice priority, successor truncation, and Gemini RESTRICTED sink', () => {
+  // 1. [P2-2] 基础 gemini-4-argon-disabled 存在时，活跃的新一代 Gemini 4 主力或编排器 Argon + Opus 5.5 仍识别 cohort='enabled'
+  const sunsetDisabled = disabled(model('gemini-4-argon-disabled'));
+  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-neon-high'), opus)).cohort, 'enabled');
+  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-carbon-xhigh'), model('claude-opus-5-5-max'))).cohort, 'enabled');
+  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).argon, 'supported');
+  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).cohort, 'enabled');
+
+  // 2. [P2-7] Leaving Soon / Retiring Soon / Deprecated 标签识别为 notice；停供提示含 Pro/Ultra 字样时优先走停供语义且在句号/小写介词处干净截断继任模型
+  const leavingSnap = {
+    groups: [],
+    models: [
+      { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon (High)', family: 'gemini', window: '5h', remainingFraction: 0.9, percentage: 90, isExhausted: false, tagTitle: 'Leaving Soon', tagDescription: 'Leaving soon on 2026-11-30. Switch to Gemini 4 Neon for agent tasks.', agentSortOrder: 0 },
+      { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6', family: 'claude', window: '5h', remainingFraction: 0.9, percentage: 90, isExhausted: false, tagTitle: 'Notice', tagDescription: 'Claude Sonnet 4.6 is retiring soon for Pro and Ultra subscribers. Upgrade to Claude Sonnet 4.7 instead of 4.6.', agentSortOrder: 1 },
+    ],
+  };
+  const feats = extractFeatureCapabilities(leavingSnap);
+  assert.equal(feats[0].status, 'notice');
+  assert.equal(feats[1].status, 'notice');
+  assert.equal(
+    formatFeatureCapabilityTooltip(feats[0], 'zh-CN'),
+    'Gemini 4 Argon：即将停供（预计 2026-11-30 下线，建议改用 Gemini 4 Neon）',
+  );
+  assert.equal(
+    formatFeatureCapabilityTooltip(feats[1], 'zh-CN'),
+    'Claude Sonnet 4.6：即将停供（建议改用 Claude Sonnet 4.7）',
+  );
+
+  // 3. [P3-1] gemini_status === 'RESTRICTED' 在 GEMINI 页签下沉底不可用层
+  const accounts = [
+    { id: 'a-restricted', profile: { email: 'a@test' }, has_usable_credential: true, gemini_status: 'RESTRICTED' },
+    { id: 'b-healthy', profile: { email: 'b@test' }, has_usable_credential: true, gemini_status: 'AVAILABLE' },
+  ];
+  const quotas = {
+    'a-restricted': { groups: [pool('gemini', 95)] },
+    'b-healthy': { groups: [pool('gemini', 40)] },
+  };
+  assert.deepEqual(
+    calculateDisplayAccounts(accounts, '', 'DEFAULT', 'ASC', quotas, null, 'GEMINI', now, { pinActive: false }).map((acc) => acc.id),
+    ['b-healthy', 'a-restricted'],
+  );
+});
