@@ -32,11 +32,10 @@ func EffectiveCloudCodeBaseURL() string {
 // DefaultCloudCodeHostSubclient 是 App 宿主的 subclient 标识；CLI 宿主不使用。
 const DefaultCloudCodeHostSubclient = "hub"
 
-// DefaultCloudCodeHosts 返回官方 CloudCode 默认主机列表。
+// DefaultCloudCodeHosts 返回官方 CloudCode 默认主机列表（保持单一权威 daily 端点）。
 func DefaultCloudCodeHosts() []string {
 	return []string{
 		DefaultCloudCodeBaseURL,
-		"https://cloudcode-pa.googleapis.com",
 	}
 }
 

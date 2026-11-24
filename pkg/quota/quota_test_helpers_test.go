@@ -225,4 +225,39 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 			t.Fatalf("expected 429 loadCodeAssist to abort immediately without host fallback, got %d calls", calls.Load())
 		}
 	})
+
+	t.Run("transient fetchAvailableModels failure retries same daily host without switching host", func(t *testing.T) {
+		t.Setenv(network.EnvCloudCodeURL, "")
+		okResp := func(body string) *http.Response {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
+		}
+		var modelCalls atomic.Int32
+		fetcher := NewFetcher(nil, nil)
+		fetcher.httpClient = &http.Client{Transport: quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != network.DefaultCloudCodeHost {
+				t.Fatalf("unexpected upstream host %q, want %q", r.URL.Host, network.DefaultCloudCodeHost)
+			}
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				return okResp(`{"cloudaicompanionProject":"proj-daily","paidTier":{"id":"g1-ultra-tier"}}`), nil
+			case "/v1internal:retrieveUserQuotaSummary":
+				return okResp(`{"groups":[` + ordinaryGeminiSummary + `]}`), nil
+			case "/v1internal:fetchAvailableModels":
+				if modelCalls.Add(1) == 1 {
+					return nil, io.ErrUnexpectedEOF
+				}
+				return okResp(`{"models":{"gemini-4-neon-xhigh":{"displayName":"Gemini 4 Neon (XHigh)","quotaInfo":{"remainingFraction":0.8,"resetTimeEpochSeconds":4102444800}},"gemini-3.5-flash-lite":{"displayName":"Gemini 3.5 Flash Lite","quotaInfo":{"remainingFraction":0.8,"resetTimeEpochSeconds":4102444800}}}}`), nil
+			default:
+				t.Fatalf("unexpected path %q", r.URL.Path)
+				return nil, nil
+			}
+		})}
+		snap, err := fetcher.FetchAccountQuota(model.AccountInfo{
+			ID:     "acc-daily-retry",
+			Tokens: model.OAuthTokens{AccessToken: "tok"},
+		})
+		if err != nil || snap == nil || len(snap.Models) != 2 || modelCalls.Load() != 2 {
+			t.Fatalf("expected same-host retry to recover 2 models in 2 attempts, got snap=%+v err=%v calls=%d", snap, err, modelCalls.Load())
+		}
+	})
 }

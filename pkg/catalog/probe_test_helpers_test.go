@@ -125,4 +125,29 @@ func TestProbeStrictGuardsAndProjectIDResolution(t *testing.T) {
 			t.Fatalf("expected 403 fetchAvailableModels to stop without fallback host replay, got %d", calls.Load())
 		}
 	})
+
+	t.Run("transient fetchAvailableModels failure retries same daily host only", func(t *testing.T) {
+		t.Setenv(network.EnvCloudCodeURL, "")
+		if hosts := network.DefaultCloudCodeHosts(); len(hosts) != 1 || hosts[0] != network.DefaultCloudCodeBaseURL {
+			t.Fatalf("DefaultCloudCodeHosts() = %v, want [%s]", hosts, network.DefaultCloudCodeBaseURL)
+		}
+		var calls atomic.Int32
+		probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host != network.DefaultCloudCodeHost {
+				t.Fatalf("unexpected upstream host %q, want %q", req.URL.Host, network.DefaultCloudCodeHost)
+			}
+			if calls.Add(1) == 1 {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return probeResponse(http.StatusOK, `{"models":{"gemini-4-neon-xhigh":{"displayName":"Gemini 4 Neon (XHigh)"}}}`), nil
+		}))
+		res, err := probe.Fetch(context.Background(), FetchOptions{
+			AccessToken:     "tok",
+			ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+			ProjectID:       "proj-real",
+		})
+		if err != nil || res == nil || len(res.Models) != 1 || calls.Load() != 2 || res.UsedHost != network.DefaultCloudCodeBaseURL {
+			t.Fatalf("expected same-host retry recovery on daily endpoint, got res=%+v err=%v calls=%d", res, err, calls.Load())
+		}
+	})
 }
