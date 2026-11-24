@@ -241,6 +241,7 @@ export interface ActiveSessionNodeState {
   upstream_model_id?: string;
   response_model_id?: string;
   routing_strategy?: string;
+  decision_reason_code?: string;
   decision_reason?: string;
   host_account_email?: string;
   provider_name?: string;

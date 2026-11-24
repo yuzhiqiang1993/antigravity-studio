@@ -1,19 +1,16 @@
-package store
+package model
 
 import (
 	"encoding/binary"
 	"fmt"
 )
 
-// ProtobufWireType 定义 Protobuf 线路类型。
+// Protobuf wire types.
 const (
 	WireVarint      = 0
+	WireFixed64     = 1
 	WireLengthDelim = 2
-
-	wireVarint      = WireVarint
-	wireFixed64     = 1
-	wireLengthDelim = WireLengthDelim
-	wireFixed32     = 5
+	WireFixed32     = 5
 )
 
 // ProtoField 代表从二进制 Protobuf blob 中解出的一个字段。
@@ -43,60 +40,84 @@ func DecodeVarint(data []byte, pos, end int) (uint64, int, bool) {
 // ReadProtoFields 严格解析一段二进制 Protobuf 数据，提取所有顶层字段。
 // 格式损坏或被截断时返回错误。
 func ReadProtoFields(data []byte) ([]ProtoField, error) {
+	fields, err := readProtoFieldsInternal(data, false)
+	if err != nil {
+		return nil, err
+	}
+	return fields, nil
+}
+
+// ReadProtoFieldsWithStatus 解析二进制 Protobuf 数据，并返回格式是否完整有效。
+// 遇到非法 tag、未知 wireType 或截断越界时，保留已成功解析的前缀字段切片并返回 false。
+func ReadProtoFieldsWithStatus(data []byte) ([]ProtoField, bool) {
+	fields, err := readProtoFieldsInternal(data, true)
+	return fields, err == nil
+}
+
+func readProtoFieldsInternal(data []byte, strictStatus bool) ([]ProtoField, error) {
 	var fields []ProtoField
 	pos := 0
 	end := len(data)
 
 	for pos < end {
 		tag, nextPos, ok := DecodeVarint(data, pos, end)
-		if !ok || tag == 0 {
-			break
+		if strictStatus {
+			if !ok || tag>>3 == 0 || tag>>3 > (1<<29)-1 {
+				return fields, fmt.Errorf("invalid protobuf tag at %d", pos)
+			}
+		} else {
+			if !ok || tag == 0 {
+				break
+			}
 		}
 		pos = nextPos
 		fieldNum := int(tag >> 3)
 		wireType := int(tag & 0x7)
-		if fieldNum <= 0 {
+		if !strictStatus && fieldNum <= 0 {
 			break
 		}
 
 		switch wireType {
-		case wireVarint:
+		case WireVarint:
 			val, nextPos, ok := DecodeVarint(data, pos, end)
 			if !ok {
-				return nil, fmt.Errorf("truncated varint at %d", pos)
+				return fields, fmt.Errorf("truncated varint at %d", pos)
 			}
 			pos = nextPos
 			fields = append(fields, ProtoField{Number: fieldNum, WireType: wireType, Varint: val})
 
-		case wireLengthDelim:
+		case WireLengthDelim:
 			length, nextPos, ok := DecodeVarint(data, pos, end)
 			if !ok {
-				return nil, fmt.Errorf("truncated length-delimited at %d", pos)
+				return fields, fmt.Errorf("truncated length-delimited at %d", pos)
 			}
 			pos = nextPos
-			l := int(length)
-			if l < 0 || pos+l > end {
-				return nil, fmt.Errorf("length out of bounds: %d", l)
+			if length > uint64(end-pos) {
+				return fields, fmt.Errorf("length out of bounds: %d", length)
 			}
+			l := int(length)
 			body := data[pos : pos+l]
 			pos += l
 			fields = append(fields, ProtoField{Number: fieldNum, WireType: wireType, Bytes: body})
 
-		case wireFixed64:
+		case WireFixed64:
 			if pos+8 > end {
-				return nil, fmt.Errorf("truncated fixed64 at %d", pos)
+				return fields, fmt.Errorf("truncated fixed64 at %d", pos)
 			}
 			pos += 8
 			fields = append(fields, ProtoField{Number: fieldNum, WireType: wireType})
 
-		case wireFixed32:
+		case WireFixed32:
 			if pos+4 > end {
-				return nil, fmt.Errorf("truncated fixed32 at %d", pos)
+				return fields, fmt.Errorf("truncated fixed32 at %d", pos)
 			}
 			pos += 4
 			fields = append(fields, ProtoField{Number: fieldNum, WireType: wireType})
 
 		default:
+			if strictStatus {
+				return fields, fmt.Errorf("unknown wire type %d at %d", wireType, pos)
+			}
 			// 未知 wireType，无法继续准确跳转，截断退出
 			return fields, nil
 		}

@@ -7,7 +7,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel, upModel, respModel, reason string) {
+func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel, upModel, respModel, reasonCode, reason string) {
 	if identJSON != "" {
 		var idDoc struct {
 			RequestedModelID string `json:"requested_model_id"`
@@ -24,13 +24,15 @@ func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel,
 	}
 	if extraJSON != "" {
 		var exDoc struct {
-			DecisionReason string `json:"decision_reason"`
+			DecisionReasonCode string `json:"decision_reason_code"`
+			DecisionReason     string `json:"decision_reason"`
 		}
 		if err := json.Unmarshal([]byte(extraJSON), &exDoc); err == nil {
+			reasonCode = strings.TrimSpace(exDoc.DecisionReasonCode)
 			reason = strings.TrimSpace(exDoc.DecisionReason)
 		}
 	}
-	return reqModel, runModel, upModel, respModel, reason
+	return reqModel, runModel, upModel, respModel, reasonCode, reason
 }
 
 func resolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {

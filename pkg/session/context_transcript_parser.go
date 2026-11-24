@@ -1,12 +1,9 @@
 package session
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"strings"
 )
@@ -25,29 +22,11 @@ func parseTranscriptStream(ctx context.Context, r io.Reader, res *ContextBreakdo
 		buckets      transcriptBuckets
 		sawToolCalls bool
 	)
-	reader := bufio.NewReaderSize(r, transcriptReaderBufSize)
-	for lineIdx := 0; ; lineIdx++ {
-		if err := ctx.Err(); err != nil {
-			return buckets, err
-		}
-		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return buckets, fmt.Errorf("流式读取会话转录第 %d 行失败: %w", lineIdx+1, readErr)
-		}
-		if !oversized {
-			trimmed := bytes.TrimSpace(rawLine)
-			if lineIdx == 0 {
-				trimmed = bytes.TrimSpace(bytes.TrimPrefix(trimmed, []byte("\xef\xbb\xbf")))
-			}
-			if len(trimmed) > 0 && trimmed[0] == '{' {
-				sawToolCalls = parseTranscriptEventLine(trimmed, res, &buckets, sawToolCalls)
-			}
-		}
-		if errors.Is(readErr, io.EOF) {
-			break
-		}
-	}
-	return buckets, nil
+	err := ForEachTranscriptJSONLine(ctx, r, func(_ int, trimmed []byte) error {
+		sawToolCalls = parseTranscriptEventLine(trimmed, res, &buckets, sawToolCalls)
+		return nil
+	})
+	return buckets, err
 }
 
 type transcriptEvent struct {

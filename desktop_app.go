@@ -104,11 +104,6 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 			app.eventBus.EmitTopologyEvent(event)
 		},
 	)
-	proxyServer.SetParentSessionResolver(parentSessionResolver)
-	proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
-		IsKnownVsCodeSessionFn: host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession,
-		ResolvePortClientFn:    host.GetDefaultPortHostTracker().ResolveClient,
-	})
 	app.proxyServer = proxyServer
 
 	app.studioService = service.NewStudioServiceWithDependencies(

@@ -46,6 +46,7 @@ type officialPipeline struct {
 	routingStrategy      model.AccountSelectionStrategy
 	requestStrategy      model.AccountSelectionStrategy
 	requestModelDispatch bool
+	decisionReasonCode   model.SelectionReasonCode
 	decisionReason       string
 	strictPoolReq        bool
 	attribution          model.SessionAttribution
@@ -269,12 +270,14 @@ func (p *officialPipeline) selectInitialAccount() bool {
 	if p.isAiChat {
 		if p.relayDisabled {
 			p.account = p.hostAccount
+			p.decisionReasonCode = model.ReasonRelayDisabledKeepHost
 			p.decisionReason = "Relay disabled; keep host account"
 		} else if s.accountPool != nil {
 			p.selectPoolInitialAccount()
 		}
 
 		p.attribution.RoutingStrategy = p.routingStrategy
+		p.attribution.DecisionReasonCode = p.decisionReasonCode
 		p.attribution.DecisionReason = p.decisionReason
 		p.attribution.IsRelayed = p.isRelayed
 

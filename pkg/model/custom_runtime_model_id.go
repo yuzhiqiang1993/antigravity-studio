@@ -24,7 +24,7 @@ func MigrateCustomRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[str
 	if cfg == nil || len(cfg.ModelRouteVariants) == 0 {
 		return false
 	}
-	return migrateVariantRuntimeModelIDs(cfg.ModelRouteVariants, normalizeIDSet(officialOccupiedOpt...))
+	return migrateVariantRuntimeModelIDs(cfg.ModelRouteVariants, NormalizeModelIDSet(officialOccupiedOpt...))
 }
 
 // ResolveEffectiveRuntimeModelIDs 在不改动原切片的前提下返回各变体经冲突避让与槽位迁移后的生效运行期 ID。
@@ -33,7 +33,7 @@ func ResolveEffectiveRuntimeModelIDs(variants []ModelRouteVariant, officialOccup
 		return nil
 	}
 	copied := append([]ModelRouteVariant(nil), variants...)
-	migrateVariantRuntimeModelIDs(copied, normalizeIDSet(officialOccupiedOpt...))
+	migrateVariantRuntimeModelIDs(copied, NormalizeModelIDSet(officialOccupiedOpt...))
 	out := make(map[string]string, len(copied))
 	for _, v := range copied {
 		if v.VariantID != "" {
@@ -44,7 +44,7 @@ func ResolveEffectiveRuntimeModelIDs(variants []ModelRouteVariant, officialOccup
 }
 
 func migrateVariantRuntimeModelIDs(variants []ModelRouteVariant, officialOccupied map[string]bool) bool {
-	occupied := normalizeIDSet(officialOccupied)
+	occupied := NormalizeModelIDSet(officialOccupied)
 	locked := make([]bool, len(variants))
 	changed := false
 
@@ -97,7 +97,7 @@ func migrateVariantRuntimeModelIDs(variants []ModelRouteVariant, officialOccupie
 		if locked[i] {
 			continue
 		}
-		nextID, err := resolveRuntimeModelID(variantRuntimeSeed(variants[i]), "", occupied)
+		nextID, err := ResolveCustomRuntimeModelID(variantRuntimeSeed(variants[i]), "", occupied)
 		if err != nil {
 			continue
 		}
@@ -116,7 +116,8 @@ func variantRuntimeSeed(v ModelRouteVariant) string {
 	return v.CatalogModelID + "\x00" + v.VariantID
 }
 
-func normalizeIDSet(sets ...map[string]bool) map[string]bool {
+// NormalizeModelIDSet 归一化模型 ID 集合，过滤空值与 false 条目。
+func NormalizeModelIDSet(sets ...map[string]bool) map[string]bool {
 	out := make(map[string]bool)
 	for _, s := range sets {
 		for k, v := range s {
@@ -166,7 +167,8 @@ func hasAvailableHighSlot(occupied map[string]bool) bool {
 	return false
 }
 
-func isReusableCustomRuntimeID(id string, occupied map[string]bool) bool {
+// IsReusableCustomRuntimeID 判断运行期模型 ID 在当前占用集下是否可直接沿用。
+func IsReusableCustomRuntimeID(id string, occupied map[string]bool) bool {
 	norm := NormalizeModelID(id)
 	if norm == "" || occupied[norm] {
 		return false
@@ -181,10 +183,10 @@ func isReusableCustomRuntimeID(id string, occupied map[string]bool) bool {
 	return isValidPlaceholderSlot(slot) && !hasAvailableHighSlot(occupied)
 }
 
-// resolveRuntimeModelID 解析运行期模型 ID（优先保留合规存量，否则散列至高位段并动态避让）。
-func resolveRuntimeModelID(seed, configured string, occupied map[string]bool) (string, error) {
+// ResolveCustomRuntimeModelID 解析运行期模型 ID（优先保留合规存量，否则散列至高位段并动态避让）。
+func ResolveCustomRuntimeModelID(seed, configured string, occupied map[string]bool) (string, error) {
 	candidate := NormalizeModelID(configured)
-	if isReusableCustomRuntimeID(candidate, occupied) {
+	if IsReusableCustomRuntimeID(candidate, occupied) {
 		occupied[candidate] = true
 		return candidate, nil
 	}
@@ -193,18 +195,18 @@ func resolveRuntimeModelID(seed, configured string, occupied map[string]bool) (s
 		occupied[hashed] = true
 		return hashed, nil
 	}
-	return allocateRuntimeModelID(occupied)
+	return AllocateCustomRuntimeModelID(occupied)
 }
 
 // hashedRuntimeModelID 基于 FNV-1a 在首选高位段 [800, 1000) 内计算槽位。
 func hashedRuntimeModelID(seed string) string {
 	slotCount := uint32(customRuntimeIDPreferredEnd - customRuntimeIDPreferredStart)
-	slot := customRuntimeIDPreferredStart + int(fnv1a(seed)%slotCount)
+	slot := customRuntimeIDPreferredStart + int(FNV1a32(seed)%slotCount)
 	return fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)
 }
 
-// allocateRuntimeModelID 按高位倒序分配空闲槽位（999->800, 1650->1000, 799->51）。
-func allocateRuntimeModelID(occupied map[string]bool) (string, error) {
+// AllocateCustomRuntimeModelID 按高位倒序分配空闲槽位（999->800, 1650->1000, 799->51）。
+func AllocateCustomRuntimeModelID(occupied map[string]bool) (string, error) {
 	ranges := [][2]int{
 		{customRuntimeIDPreferredEnd - 1, customRuntimeIDPreferredStart},
 		{customRuntimeIDMaxSlot, customRuntimeIDPreferredEnd},
@@ -220,4 +222,17 @@ func allocateRuntimeModelID(occupied map[string]bool) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("自定义模型 Runtime Model ID 槽位已耗尽")
+}
+
+// FNV1a32 计算 FNV-1a 32 位散列（1:1 对齐 ModelIdentity.fnv1a）。
+func FNV1a32(value string) uint32 {
+	const (
+		offset32 = 2166136261
+		prime32  = 16777619
+	)
+	hash := uint32(offset32)
+	for i := 0; i < len(value); i++ {
+		hash = (hash ^ uint32(value[i])) * prime32
+	}
+	return hash
 }

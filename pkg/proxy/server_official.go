@@ -47,6 +47,11 @@ func applyOfficialActivityAttribution(log *model.ActivityLog, attribution model.
 	metadata["upstream_model_id"] = attribution.UpstreamModelID
 	metadata["response_model_id"] = attribution.ResponseModelID
 	metadata["routing_strategy"] = attribution.RoutingStrategy
+	if attribution.DecisionReasonCode != "" {
+		metadata["decision_reason_code"] = attribution.DecisionReasonCode
+	} else {
+		delete(metadata, "decision_reason_code")
+	}
 	metadata["decision_reason"] = attribution.DecisionReason
 	delete(metadata, "relay_category")
 	raw, _ := json.Marshal(metadata)

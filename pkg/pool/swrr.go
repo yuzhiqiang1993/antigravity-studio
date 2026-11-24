@@ -171,6 +171,7 @@ func (s *SWRRAccountSelector) SelectAccount(
 		SelectedAccount: chosen,
 		Strategy:        model.StrategyRoundRobin,
 		IsRelayed:       IsRelayedAccount(chosen, host),
+		ReasonCode:      model.ReasonSWRRSelected,
 		Reason:          fmt.Sprintf("Selected by SWRR (weight=%d)", weights[chosen.ID]),
 	}, nil
 }
@@ -245,6 +246,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 		SelectedAccount: chosen,
 		Strategy:        model.StrategyRoundRobin,
 		IsRelayed:       IsRelayedAccount(chosen, host),
+		ReasonCode:      model.ReasonSWRRSelectedAfterFailure,
 		Reason:          fmt.Sprintf("Selected by SWRR after failure (weight=%d)", weights[chosen.ID]),
 	}, nil
 }

@@ -173,7 +173,7 @@ func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMap
 func ParseReasoningMappings(levels map[string]any) (map[ReasoningLevel]ReasoningMapping, error) {
 	out := make(map[ReasoningLevel]ReasoningMapping, len(levels))
 	for rawLevel, rawMapping := range levels {
-		level, ok := parseReasoningLevelKey(rawLevel)
+		level, ok := ParseReasoningLevelKey(rawLevel)
 		if !ok {
 			return nil, fmt.Errorf("未知 reasoning level：%s", rawLevel)
 		}
@@ -233,4 +233,27 @@ var controlledExtraBodyKeys = map[string]bool{
 // IsControlledExtraBodyKey 判定 extra_body 键是否受协议保护（不得被客户端覆盖）。
 func IsControlledExtraBodyKey(key string) bool {
 	return controlledExtraBodyKeys[strings.ToLower(strings.TrimSpace(key))]
+}
+
+// ParseReasoningLevelKey 解析能力表 key 为档位。
+func ParseReasoningLevelKey(raw string) (ReasoningLevel, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off":
+		return ReasoningLevelOff, true
+	case "low":
+		return ReasoningLevelLow, true
+	case "medium":
+		return ReasoningLevelMedium, true
+	case "high":
+		return ReasoningLevelHigh, true
+	case "x_high", "xhigh":
+		return ReasoningLevelXHigh, true
+	case "max":
+		return ReasoningLevelMax, true
+	case "adaptive":
+		return ReasoningLevelAdaptive, true
+	case "auto":
+		return ReasoningLevelAuto, true
+	}
+	return "", false
 }

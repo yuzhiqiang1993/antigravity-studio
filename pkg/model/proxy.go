@@ -111,11 +111,43 @@ type RelayReservation struct {
 	Generation      uint64
 }
 
+// SelectionReasonCode 账号调度决策的结构化原因码。
+type SelectionReasonCode = string
+
+const (
+	ReasonSelectedPrimaryHost           SelectionReasonCode = "SELECTED_PRIMARY_HOST"
+	ReasonKeepCurrentRelayServing       SelectionReasonCode = "KEEP_CURRENT_RELAY_SERVING"
+	ReasonTempBackupModelPermission     SelectionReasonCode = "TEMP_BACKUP_MODEL_PERMISSION"
+	ReasonPrimaryUnavailableFailover    SelectionReasonCode = "PRIMARY_UNAVAILABLE_FAILOVER"
+	ReasonKeepRelayServingAfterFailure  SelectionReasonCode = "KEEP_RELAY_SERVING_AFTER_FAILURE"
+	ReasonFailoverNextBackup            SelectionReasonCode = "FAILOVER_NEXT_BACKUP"
+	ReasonFailoverNextBackupKeepMapping SelectionReasonCode = "FAILOVER_NEXT_BACKUP_KEEP_MAPPING"
+	ReasonRestoredPrimaryAfterFailure   SelectionReasonCode = "RESTORED_PRIMARY_AFTER_FAILURE"
+	ReasonResetFirstEarliestWeekly      SelectionReasonCode = "RESET_FIRST_EARLIEST_WEEKLY"
+	ReasonAuxiliaryWithoutBinding       SelectionReasonCode = "AUXILIARY_WITHOUT_BINDING"
+	ReasonStickyReusedBinding           SelectionReasonCode = "STICKY_REUSED_BINDING"
+	ReasonStickyInheritedParent         SelectionReasonCode = "STICKY_INHERITED_PARENT"
+	ReasonStickyBoundNew                SelectionReasonCode = "STICKY_BOUND_NEW"
+	ReasonStickyTempModelPermission     SelectionReasonCode = "STICKY_TEMP_MODEL_PERMISSION"
+	ReasonAuxiliaryReusedSameFamily     SelectionReasonCode = "AUXILIARY_REUSED_SAME_FAMILY"
+	ReasonAuxiliaryReusedOtherFamily    SelectionReasonCode = "AUXILIARY_REUSED_OTHER_FAMILY"
+	ReasonSWRRSelected                  SelectionReasonCode = "SWRR_SELECTED"
+	ReasonSWRRSelectedAfterFailure      SelectionReasonCode = "SWRR_SELECTED_AFTER_FAILURE"
+	ReasonLastGaspHost                  SelectionReasonCode = "LAST_GASP_HOST"
+	ReasonLastGaspBackup                SelectionReasonCode = "LAST_GASP_BACKUP"
+	ReasonCircuitBreakerSoftBypass      SelectionReasonCode = "CIRCUIT_BREAKER_SOFT_BYPASS"
+	ReasonSingleAccountAdmitted         SelectionReasonCode = "SINGLE_ACCOUNT_ADMITTED"
+	ReasonSingleAccountKeepAdmitted     SelectionReasonCode = "SINGLE_ACCOUNT_KEEP_ADMITTED"
+	ReasonPoolDisabledUseHost           SelectionReasonCode = "POOL_DISABLED_USE_HOST"
+	ReasonRelayDisabledKeepHost         SelectionReasonCode = "RELAY_DISABLED_KEEP_HOST"
+)
+
 // AccountSelectionDecision 调度决策结果
 type AccountSelectionDecision struct {
 	SelectedAccount *AccountInfo             `json:"selected_account"`
 	Strategy        AccountSelectionStrategy `json:"strategy"`
 	IsRelayed       bool                     `json:"is_relayed"`
+	ReasonCode      SelectionReasonCode      `json:"reason_code,omitempty"`
 	Reason          string                   `json:"reason"`
 	Reservation     *RelayReservation        `json:"-"`
 }

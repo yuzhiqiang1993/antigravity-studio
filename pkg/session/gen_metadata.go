@@ -4,6 +4,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // ParseProtoTimestamp 解析 google.protobuf.Timestamp 消息（field 1: seconds, field 2: nanos）。
@@ -11,21 +13,21 @@ func ParseProtoTimestamp(timestampBytes []byte) (int64, string) {
 	if len(timestampBytes) == 0 {
 		return 0, ""
 	}
-	fields, valid := readProtoFieldsWithStatus(timestampBytes)
+	fields, valid := model.ReadProtoFieldsWithStatus(timestampBytes)
 	if !valid {
 		return 0, ""
 	}
-	secField := findProtoField(fields, 1, 0)
-	if secField == nil || secField.varint == 0 || secField.varint > math.MaxInt64 {
+	secField := model.FindProtoField(fields, 1, model.WireVarint)
+	if secField == nil || secField.Varint == 0 || secField.Varint > math.MaxInt64 {
 		return 0, ""
 	}
-	seconds := int64(secField.varint)
+	seconds := int64(secField.Varint)
 	if seconds <= 0 {
 		return 0, ""
 	}
 	var nanos int64
-	if nanoField := findProtoField(fields, 2, 0); nanoField != nil && nanoField.varint <= math.MaxInt64 {
-		nanos = int64(nanoField.varint)
+	if nanoField := model.FindProtoField(fields, 2, model.WireVarint); nanoField != nil && nanoField.Varint <= math.MaxInt64 {
+		nanos = int64(nanoField.Varint)
 	}
 	if nanos < 0 || nanos > 999_999_999 {
 		nanos = 0
@@ -50,41 +52,41 @@ type GenMetadataFields struct {
 // usage、Duration 和 Timestamp 保留原始字节，由各调用方按自己的统计口径解释。
 func DecodeGenMetadata(blob []byte) (GenMetadataFields, bool) {
 	var out GenMetadataFields
-	topFields, topValid := readProtoFieldsWithStatus(blob)
+	topFields, topValid := model.ReadProtoFieldsWithStatus(blob)
 	out.StepID = string(genMetadataBytes(topFields, 4))
 	chatModel := genMetadataBytes(topFields, 1)
 	if len(chatModel) == 0 {
 		return out, false
 	}
-	chatFields, chatValid := readProtoFieldsWithStatus(chatModel)
+	chatFields, chatValid := model.ReadProtoFieldsWithStatus(chatModel)
 	out.ModelID = string(genMetadataBytes(chatFields, 19))
 	out.DisplayName = string(genMetadataBytes(chatFields, 21))
 	out.Usage = genMetadataBytes(chatFields, 4)
 	out.FirstTokenDuration = genMetadataBytes(chatFields, 11)
 	out.StreamingDuration = genMetadataBytes(chatFields, 12)
 
-	if timeFields, valid := readProtoFieldsWithStatus(genMetadataBytes(chatFields, 9)); valid {
+	if timeFields, valid := model.ReadProtoFieldsWithStatus(genMetadataBytes(chatFields, 9)); valid {
 		out.CreatedAt = genMetadataBytes(timeFields, 4)
 	}
 	for _, field := range chatFields {
-		if field.number != 20 || field.wire != 2 {
+		if field.Number != 20 || field.WireType != model.WireLengthDelim {
 			continue
 		}
-		pair, valid := readProtoFieldsWithStatus(field.bytes)
+		pair, valid := model.ReadProtoFieldsWithStatus(field.Bytes)
 		if !valid || string(genMetadataBytes(pair, 1)) != "model_enum" {
 			continue
 		}
-		if value := findProtoField(pair, 2, 2); value != nil {
-			out.ModelEnum = strings.TrimSpace(string(value.bytes))
+		if value := model.FindProtoField(pair, 2, model.WireLengthDelim); value != nil {
+			out.ModelEnum = strings.TrimSpace(string(value.Bytes))
 			break
 		}
 	}
 	return out, topValid && chatValid
 }
 
-func genMetadataBytes(fields []protoField, number int) []byte {
-	if field := findProtoField(fields, number, 2); field != nil {
-		return field.bytes
+func genMetadataBytes(fields []model.ProtoField, number int) []byte {
+	if field := model.FindProtoField(fields, number, model.WireLengthDelim); field != nil {
+		return field.Bytes
 	}
 	return nil
 }
@@ -117,17 +119,17 @@ func extractGenMetadataRow(blob []byte) SessionDBGenRow {
 	}
 	uFields := readProtoFields(metadata.Usage)
 	readCount := func(num int) int64 {
-		f := findProtoField(uFields, num, 0)
-		if f == nil || f.varint > math.MaxInt64 {
+		f := model.FindProtoField(uFields, num, model.WireVarint)
+		if f == nil || f.Varint > math.MaxInt64 {
 			return 0
 		}
-		return int64(f.varint)
+		return int64(f.Varint)
 	}
 	row.InputTokens = readCount(2)
 	row.CacheWrite = readCount(4)
 	row.CacheRead = readCount(5)
 	row.Reasoning = readCount(9)
-	if findProtoField(uFields, 10, 0) != nil {
+	if model.FindProtoField(uFields, 10, model.WireVarint) != nil {
 		row.OutputText = readCount(10)
 		row.OutputTotal = row.OutputText + row.Reasoning
 	} else {

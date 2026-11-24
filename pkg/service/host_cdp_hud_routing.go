@@ -28,7 +28,7 @@ func compactHUDModelLabel(requested, runtime, upstream, response, displayName, f
 	return stripHUDModelPrefix(firstNonEmpty(upstream, response, runtime, requested, displayName, fallback))
 }
 
-func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, rawReason, lang string) string {
+func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, reasonCode, rawReason, lang string) string {
 	isEn := model.IsEnglishLanguage(lang)
 	key := strings.ToUpper(strings.TrimSpace(strategy))
 	switch key {
@@ -63,7 +63,9 @@ func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerNam
 	if !isOfficial && (strings.TrimSpace(providerName) != "" || key == "BYOK") {
 		return "BYOK"
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") || isOfficial {
+	if strings.TrimSpace(reasonCode) == model.ReasonRelayDisabledKeepHost ||
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") ||
+		isOfficial {
 		if isEn {
 			return "Official Direct"
 		}
@@ -82,57 +84,132 @@ func appendHUDReasonTarget(prefix, target string) string {
 	return prefix + ": " + target
 }
 
-func formatHUDDecisionReason(rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
+func legacyReasonCodeFromRaw(raw string) model.SelectionReasonCode {
+	switch raw {
+	case "Selected by earliest weekly reset priority":
+		return model.ReasonResetFirstEarliestWeekly
+	case "Reused sticky session binding", "Reused existing sticky session binding":
+		return model.ReasonStickyReusedBinding
+	case "Auxiliary task reused existing sticky session binding":
+		return model.ReasonAuxiliaryReusedSameFamily
+	case "Auxiliary task reused session binding from another family":
+		return model.ReasonAuxiliaryReusedOtherFamily
+	case "Bound new sticky session to account":
+		return model.ReasonStickyBoundNew
+	case "Temporary account for model-scoped permission; sticky binding preserved":
+		return model.ReasonStickyTempModelPermission
+	case "Selected primary host account":
+		return model.ReasonSelectedPrimaryHost
+	case "Relay disabled; keep host account":
+		return model.ReasonRelayDisabledKeepHost
+	case "Account scheduling disabled; use current host account":
+		return model.ReasonPoolDisabledUseHost
+	case "Single account; scheduling admission enforced":
+		return model.ReasonSingleAccountAdmitted
+	case "Single account; keep admitted host account":
+		return model.ReasonSingleAccountKeepAdmitted
+	case "Primary unavailable; failover relayed to optimal backup account":
+		return model.ReasonPrimaryUnavailableFailover
+	case "Keep current relay serving account":
+		return model.ReasonKeepCurrentRelayServing
+	case "Keep current relay serving account after failure":
+		return model.ReasonKeepRelayServingAfterFailure
+	case "Temporary backup for model-scoped permission; serving mapping preserved":
+		return model.ReasonTempBackupModelPermission
+	case "Failover relayed to next optimal backup account":
+		return model.ReasonFailoverNextBackup
+	case "Failover relayed to next optimal backup account; serving mapping preserved":
+		return model.ReasonFailoverNextBackupKeepMapping
+	case "Restored primary host account after failure":
+		return model.ReasonRestoredPrimaryAfterFailure
+	case "Auxiliary task selected without occupying a new session binding":
+		return model.ReasonAuxiliaryWithoutBinding
+	case "Last-gasp fallback while all accounts are cooling down or circuit-open",
+		"Last-gasp fallback to backup with largest remaining 5h quota":
+		return model.ReasonLastGaspBackup
+	case "Last-gasp fallback to host account with remaining 5h quota":
+		return model.ReasonLastGaspHost
+	case "Circuit breaker soft-bypass; best-effort upstream attempt":
+		return model.ReasonCircuitBreakerSoftBypass
+	default:
+		switch {
+		case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
+			return model.ReasonStickyInheritedParent
+		case strings.HasPrefix(raw, "Selected by SWRR after failure"):
+			return model.ReasonSWRRSelectedAfterFailure
+		case strings.HasPrefix(raw, "Selected by SWRR"):
+			return model.ReasonSWRRSelected
+		default:
+			return ""
+		}
+	}
+}
+
+func formatHUDDecisionReason(reasonCode, rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
+	code := strings.TrimSpace(reasonCode)
 	raw := strings.TrimSpace(rawReason)
+	if code == "" && raw != "" {
+		code = legacyReasonCodeFromRaw(raw)
+	}
 	t := strings.TrimSpace(target)
 	if t == "" {
 		t = strings.TrimSpace(providerName)
 	}
 	if model.IsEnglishLanguage(lang) {
-		return englishHUDDecisionReason(raw, t, isOfficial, providerName, retryCount, isRelayed)
+		return englishHUDDecisionReason(code, raw, t, isOfficial, providerName, retryCount, isRelayed)
 	}
 
 	var translated string
-	switch raw {
-	case "Selected by earliest weekly reset priority":
+	switch code {
+	case model.ReasonResetFirstEarliestWeekly:
 		translated = "按周额度重置时间优先分配给 " + t
-	case "Reused sticky session binding",
-		"Reused existing sticky session binding",
-		"Auxiliary task reused existing sticky session binding",
-		"Auxiliary task reused session binding from another family":
+	case model.ReasonStickyReusedBinding,
+		model.ReasonAuxiliaryReusedSameFamily,
+		model.ReasonAuxiliaryReusedOtherFamily:
 		translated = "沿用当前会话绑定账号：" + t
-	case "Bound new sticky session to account":
+	case model.ReasonStickyBoundNew:
 		translated = "已为当前会话绑定账号：" + t
-	case "Selected primary host account":
+	case model.ReasonStickyTempModelPermission,
+		model.ReasonTempBackupModelPermission:
+		translated = "当前模型权限临时切号（保留原绑定）：" + t
+	case model.ReasonSelectedPrimaryHost:
 		translated = "优先使用客户端登录账号：" + t
-	case "Relay disabled or single account":
-		translated = "单账号或未开启轮换，使用 " + t
-	case "Relay disabled; keep host account":
+	case model.ReasonRelayDisabledKeepHost:
 		translated = "未开启账号轮换，直连宿主账号：" + t
-	case "Primary unavailable; failover relayed to optimal backup account":
+	case model.ReasonPoolDisabledUseHost:
+		translated = "账号调度已关闭，使用宿主账号：" + t
+	case model.ReasonSingleAccountAdmitted,
+		model.ReasonSingleAccountKeepAdmitted:
+		translated = "单账号准入通过，使用账号：" + t
+	case model.ReasonPrimaryUnavailableFailover:
 		translated = "主账号暂不可用，切至备用账号：" + t
-	case "Keep current relay serving account", "Keep current relay serving account after failure":
+	case model.ReasonKeepCurrentRelayServing,
+		model.ReasonKeepRelayServingAfterFailure:
 		translated = "继续使用当前接力备用账号：" + t
-	case "Failover relayed to next optimal backup account":
+	case model.ReasonFailoverNextBackup,
+		model.ReasonFailoverNextBackupKeepMapping:
 		translated = "请求异常自动重试，切换至下一备用账号：" + t
-	case "Restored primary host account after failure":
+	case model.ReasonRestoredPrimaryAfterFailure:
 		translated = "主账号已恢复可用，切回宿主账号：" + t
-	case "Auxiliary task selected without occupying a new session binding":
+	case model.ReasonAuxiliaryWithoutBinding:
 		translated = "辅助轻量请求，免占绑定分配给 " + t
-	case "Fallback to first eligible candidate":
-		translated = "按候选顺序分配给可用账号：" + t
-	case "Last-gasp fallback while all accounts are cooling down or circuit-open",
-		"Last-gasp fallback to host account with remaining 5h quota",
-		"Last-gasp fallback to backup with largest remaining 5h quota":
+	case model.ReasonStickyInheritedParent:
+		translated = "继承父会话绑定账号：" + t
+	case model.ReasonSWRRSelected:
+		translated = "按负载均衡分配给 " + t
+	case model.ReasonSWRRSelectedAfterFailure:
+		translated = "遇到错误重试，按负载均衡分配给 " + t
+	case model.ReasonLastGaspHost,
+		model.ReasonLastGaspBackup:
 		translated = "全部账号冷却中，启用保底账号：" + t
+	case model.ReasonCircuitBreakerSoftBypass:
+		translated = "断路器软放行试探：" + t
 	default:
 		switch {
-		case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
-			translated = "继承父会话绑定账号：" + t
-		case strings.HasPrefix(raw, "Selected by SWRR after failure"):
-			translated = "遇到错误重试，按负载均衡分配给 " + t
-		case strings.HasPrefix(raw, "Selected by SWRR"):
-			translated = "按负载均衡分配给 " + t
+		case raw == "Relay disabled or single account":
+			translated = "单账号或未开启轮换，使用 " + t
+		case raw == "Fallback to first eligible candidate":
+			translated = "按候选顺序分配给可用账号：" + t
 		case raw != "":
 			translated = raw
 		case !isOfficial && strings.TrimSpace(providerName) != "":
@@ -149,52 +226,62 @@ func formatHUDDecisionReason(rawReason, target string, isOfficial bool, provider
 	return translated
 }
 
-func englishHUDDecisionReason(raw, t string, isOfficial bool, providerName string, retryCount int, isRelayed bool) string {
+func englishHUDDecisionReason(code model.SelectionReasonCode, raw, t string, isOfficial bool, providerName string, retryCount int, isRelayed bool) string {
 	var translated string
-	switch raw {
-	case "Selected by earliest weekly reset priority":
+	switch code {
+	case model.ReasonResetFirstEarliestWeekly:
 		translated = appendHUDReasonTarget("Prioritized by earliest weekly reset", t)
-	case "Reused sticky session binding",
-		"Reused existing sticky session binding",
-		"Auxiliary task reused existing sticky session binding",
-		"Auxiliary task reused session binding from another family":
+	case model.ReasonStickyReusedBinding,
+		model.ReasonAuxiliaryReusedSameFamily,
+		model.ReasonAuxiliaryReusedOtherFamily:
 		translated = appendHUDReasonTarget("Reused session account", t)
-	case "Bound new sticky session to account":
+	case model.ReasonStickyBoundNew:
 		translated = appendHUDReasonTarget("Bound session account", t)
-	case "Selected primary host account":
+	case model.ReasonStickyTempModelPermission,
+		model.ReasonTempBackupModelPermission:
+		translated = appendHUDReasonTarget("Temporary model-scoped account (binding preserved)", t)
+	case model.ReasonSelectedPrimaryHost:
 		translated = appendHUDReasonTarget("Preferred client account", t)
-	case "Relay disabled or single account":
-		if t != "" {
-			translated = "Single account or relay off, using " + t
-		} else {
-			translated = "Single account or relay off"
-		}
-	case "Relay disabled; keep host account":
+	case model.ReasonRelayDisabledKeepHost:
 		translated = appendHUDReasonTarget("Relay off, using host account", t)
-	case "Primary unavailable; failover relayed to optimal backup account":
+	case model.ReasonPoolDisabledUseHost:
+		translated = appendHUDReasonTarget("Scheduling off, using host account", t)
+	case model.ReasonSingleAccountAdmitted,
+		model.ReasonSingleAccountKeepAdmitted:
+		translated = appendHUDReasonTarget("Single account admitted", t)
+	case model.ReasonPrimaryUnavailableFailover:
 		translated = appendHUDReasonTarget("Primary unavailable, failed over to", t)
-	case "Keep current relay serving account", "Keep current relay serving account after failure":
+	case model.ReasonKeepCurrentRelayServing,
+		model.ReasonKeepRelayServingAfterFailure:
 		translated = appendHUDReasonTarget("Keeping backup relay account", t)
-	case "Failover relayed to next optimal backup account":
+	case model.ReasonFailoverNextBackup,
+		model.ReasonFailoverNextBackupKeepMapping:
 		translated = appendHUDReasonTarget("Retrying on next backup account", t)
-	case "Restored primary host account after failure":
+	case model.ReasonRestoredPrimaryAfterFailure:
 		translated = appendHUDReasonTarget("Primary restored, switched back to", t)
-	case "Auxiliary task selected without occupying a new session binding":
+	case model.ReasonAuxiliaryWithoutBinding:
 		translated = appendHUDReasonTarget("Auxiliary task routed without binding", t)
-	case "Fallback to first eligible candidate":
-		translated = appendHUDReasonTarget("Fallback to eligible candidate", t)
-	case "Last-gasp fallback while all accounts are cooling down or circuit-open",
-		"Last-gasp fallback to host account with remaining 5h quota",
-		"Last-gasp fallback to backup with largest remaining 5h quota":
+	case model.ReasonStickyInheritedParent:
+		translated = appendHUDReasonTarget("Inherited parent session account", t)
+	case model.ReasonSWRRSelected:
+		translated = appendHUDReasonTarget("Routed via round robin", t)
+	case model.ReasonSWRRSelectedAfterFailure:
+		translated = appendHUDReasonTarget("Retried via round robin", t)
+	case model.ReasonLastGaspHost,
+		model.ReasonLastGaspBackup:
 		translated = appendHUDReasonTarget("All accounts cooling down, fallback", t)
+	case model.ReasonCircuitBreakerSoftBypass:
+		translated = appendHUDReasonTarget("Circuit breaker soft-bypass attempt", t)
 	default:
 		switch {
-		case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
-			translated = appendHUDReasonTarget("Inherited parent session account", t)
-		case strings.HasPrefix(raw, "Selected by SWRR after failure"):
-			translated = appendHUDReasonTarget("Retried via round robin", t)
-		case strings.HasPrefix(raw, "Selected by SWRR"):
-			translated = appendHUDReasonTarget("Routed via round robin", t)
+		case raw == "Relay disabled or single account":
+			if t != "" {
+				translated = "Single account or relay off, using " + t
+			} else {
+				translated = "Single account or relay off"
+			}
+		case raw == "Fallback to first eligible candidate":
+			translated = appendHUDReasonTarget("Fallback to eligible candidate", t)
 		case raw != "":
 			translated = raw
 		case !isOfficial && strings.TrimSpace(providerName) != "":
@@ -230,10 +317,11 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
 	provider := strings.TrimSpace(sess.ProviderName)
 	target := firstNonEmpty(accEmail, provider, hostEmail)
+	reasonCode := strings.TrimSpace(sess.DecisionReasonCode)
 	rawReason := strings.TrimSpace(sess.DecisionReason)
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strings.TrimSpace(sess.RoutingStrategy),
-		StrategyLabel:    formatHUDRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, rawReason, lang),
+		StrategyLabel:    formatHUDRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, reasonCode, rawReason, lang),
 		IsOfficial:       sess.IsOfficial,
 		IsRelayed:        sess.IsRelayed,
 		AccountEmail:     accEmail,
@@ -245,7 +333,7 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
 		DisplayModel:     compactHUDModelLabel(reqModel, runModel, upModel, respModel, "", fallbackModel),
-		DecisionReason:   formatHUDDecisionReason(rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
+		DecisionReason:   formatHUDDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		StatusCode:       sess.StatusCode,
 	}
@@ -309,12 +397,13 @@ type hudModelIdentityPayload struct {
 }
 
 type hudExtraMetaPayload struct {
-	ContextBreakdown *model.ContextBreakdown `json:"context_breakdown"`
-	RequestedModelID string                  `json:"requested_model_id"`
-	UpstreamModelID  string                  `json:"upstream_model_id"`
-	ResponseModelID  string                  `json:"response_model_id"`
-	RoutingStrategy  string                  `json:"routing_strategy"`
-	DecisionReason   string                  `json:"decision_reason"`
+	ContextBreakdown   *model.ContextBreakdown   `json:"context_breakdown"`
+	RequestedModelID   string                    `json:"requested_model_id"`
+	UpstreamModelID    string                    `json:"upstream_model_id"`
+	ResponseModelID    string                    `json:"response_model_id"`
+	RoutingStrategy    string                    `json:"routing_strategy"`
+	DecisionReasonCode model.SelectionReasonCode `json:"decision_reason_code"`
+	DecisionReason     string                    `json:"decision_reason"`
 }
 
 func parseHUDActivityIdentityAndExtra(r model.ActivityLog) (hudModelIdentityPayload, hudExtraMetaPayload) {
@@ -364,6 +453,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 	upModel := firstNonEmpty(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
 	respModel := firstNonEmpty(idDoc.ResponseModelID, extraDoc.ResponseModelID)
 	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, modelID)
+	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := firstNonEmpty(accEmail, provider, hostEmail)
 
@@ -374,7 +464,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strategy,
-		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, rawReason, lang),
+		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, reasonCode, rawReason, lang),
 		IsOfficial:       routingRow.IsOfficialPassthrough,
 		IsRelayed:        routingRow.IsRelayed,
 		AccountEmail:     accEmail,
@@ -386,7 +476,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
 		DisplayModel:     displayModel,
-		DecisionReason:   formatHUDDecisionReason(rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
+		DecisionReason:   formatHUDDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		RetryCount:       routingRow.RetryCount,
 		StatusCode:       routingRow.StatusCode,

@@ -211,3 +211,15 @@ func AcceptedIDs(variant ModelRouteVariant) []string {
 	appendUnique(CatalogKey(variant))
 	return out
 }
+
+// ReasoningLevelLabel 返回档位的人类可读标签。
+func ReasoningLevelLabel(level ReasoningLevel) string {
+	switch level {
+	case ReasoningLevelXHigh:
+		return "Extra High"
+	case ReasoningLevelOff:
+		return "Off"
+	default:
+		return strings.ToUpper(string(level))
+	}
+}

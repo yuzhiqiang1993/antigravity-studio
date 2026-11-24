@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	_ "modernc.org/sqlite"
 )
 
@@ -174,14 +175,14 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 
 func parseWorkspaceFromBlob(blob []byte) string {
 	fields := readProtoFields(blob)
-	if field := findProtoField(fields, 7, 2); field != nil && field.bytes != nil {
-		return SanitizeWorkspacePath(string(field.bytes))
+	if field := model.FindProtoField(fields, 7, model.WireLengthDelim); field != nil && field.Bytes != nil {
+		return SanitizeWorkspacePath(string(field.Bytes))
 	}
-	if field := findProtoField(fields, 1, 2); field != nil && field.bytes != nil {
-		subFields := readProtoFields(field.bytes)
+	if field := model.FindProtoField(fields, 1, model.WireLengthDelim); field != nil && field.Bytes != nil {
+		subFields := readProtoFields(field.Bytes)
 		for _, number := range []int{1, 2} {
-			if sub := findProtoField(subFields, number, 2); sub != nil && sub.bytes != nil {
-				return SanitizeWorkspacePath(string(sub.bytes))
+			if sub := model.FindProtoField(subFields, number, model.WireLengthDelim); sub != nil && sub.Bytes != nil {
+				return SanitizeWorkspacePath(string(sub.Bytes))
 			}
 		}
 	}

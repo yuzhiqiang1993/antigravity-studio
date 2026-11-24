@@ -454,6 +454,7 @@ func disabledHostDecision(host *model.AccountInfo) (*model.AccountSelectionDecis
 	}
 	return &model.AccountSelectionDecision{
 		SelectedAccount: host,
+		ReasonCode:      model.ReasonPoolDisabledUseHost,
 		Reason:          "Account scheduling disabled; use current host account",
 	}, nil
 }

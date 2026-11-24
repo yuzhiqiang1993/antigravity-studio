@@ -198,6 +198,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 			SelectedAccount: host,
 			Strategy:        model.StrategyFailoverRelay,
 			IsRelayed:       false,
+			ReasonCode:      model.ReasonSelectedPrimaryHost,
 			Reason:          "Selected primary host account",
 		}, nil
 	}
@@ -220,6 +221,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 						SelectedAccount: &accounts[i],
 						Strategy:        model.StrategyFailoverRelay,
 						IsRelayed:       true,
+						ReasonCode:      model.ReasonKeepCurrentRelayServing,
 						Reason:          "Keep current relay serving account",
 					}, nil
 				}
@@ -231,6 +233,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 						SelectedAccount: temp,
 						Strategy:        model.StrategyFailoverRelay,
 						IsRelayed:       true,
+						ReasonCode:      model.ReasonTempBackupModelPermission,
 						Reason:          "Temporary backup for model-scoped permission; serving mapping preserved",
 					}, nil
 				}
@@ -251,6 +254,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 		SelectedAccount: backup,
 		Strategy:        model.StrategyFailoverRelay,
 		IsRelayed:       true,
+		ReasonCode:      model.ReasonPrimaryUnavailableFailover,
 		Reason:          "Primary unavailable; failover relayed to optimal backup account",
 	}, nil
 }
@@ -287,6 +291,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 						SelectedAccount: &remaining[i],
 						Strategy:        model.StrategyFailoverRelay,
 						IsRelayed:       true,
+						ReasonCode:      model.ReasonKeepRelayServingAfterFailure,
 						Reason:          "Keep current relay serving account after failure",
 					}, nil
 				}
@@ -309,14 +314,17 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 		if hostID != "" && !preserveMapping {
 			s.setServingAccountLocked(hostID, family, next.ID)
 		}
+		reasonCode := model.ReasonFailoverNextBackup
 		reason := "Failover relayed to next optimal backup account"
 		if preserveMapping {
+			reasonCode = model.ReasonFailoverNextBackupKeepMapping
 			reason = "Failover relayed to next optimal backup account; serving mapping preserved"
 		}
 		return &model.AccountSelectionDecision{
 			SelectedAccount: next,
 			Strategy:        model.StrategyFailoverRelay,
 			IsRelayed:       true,
+			ReasonCode:      reasonCode,
 			Reason:          reason,
 		}, nil
 	}
@@ -327,6 +335,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 			SelectedAccount: host,
 			Strategy:        model.StrategyFailoverRelay,
 			IsRelayed:       false,
+			ReasonCode:      model.ReasonRestoredPrimaryAfterFailure,
 			Reason:          "Restored primary host account after failure",
 		}, nil
 	}

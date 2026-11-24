@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -172,7 +173,7 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 
 		// 2. 同步 Provider 与其绑定：重建路由变体，使 BYOK 模型可被
 		// 目录注入与代理路由解析真实消费。
-		syncResult, err := model.SynchronizeProviderModels(cfg, provider, bindings, officialIDs)
+		syncResult, err := catalog.SynchronizeProviderModels(cfg, provider, bindings, officialIDs)
 		if err != nil {
 			return err
 		}
@@ -192,7 +193,7 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 
 func reconcileProviderCompressionAssignments(
 	cfg *model.AppConfig,
-	syncResult model.ProviderSyncResult,
+	syncResult catalog.ProviderSyncResult,
 ) ([]model.ModelCompressionPolicyAssignment, error) {
 	oldBindings := make(map[string]model.ProviderModelBinding, len(cfg.ProviderModelBindings))
 	for _, binding := range cfg.ProviderModelBindings {

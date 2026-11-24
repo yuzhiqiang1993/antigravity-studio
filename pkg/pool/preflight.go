@@ -466,6 +466,7 @@ func (p *AccountPool) selectSingleSoftBypassAccount(
 		SelectedAccount: cloneSelectedAccountPtr(&acc),
 		Strategy:        strategy,
 		IsRelayed:       IsRelayedAccount(&acc, host),
+		ReasonCode:      model.ReasonCircuitBreakerSoftBypass,
 		Reason:          "Circuit breaker soft-bypass; best-effort upstream attempt",
 	}
 }
@@ -537,6 +538,7 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 		SelectedAccount: cloneSelectedAccountPtr(&chosen),
 		Strategy:        strategy,
 		IsRelayed:       IsRelayedAccount(&chosen, host),
+		ReasonCode:      model.ReasonCircuitBreakerSoftBypass,
 		Reason:          "Circuit breaker soft-bypass; best-effort upstream attempt",
 	}
 }

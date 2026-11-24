@@ -185,6 +185,7 @@ func (s *ResetFirstAccountSelector) SelectAccount(
 		SelectedAccount: &chosen,
 		Strategy:        model.StrategyResetFirst,
 		IsRelayed:       isRelayed,
+		ReasonCode:      model.ReasonResetFirstEarliestWeekly,
 		Reason:          "Selected by earliest weekly reset priority",
 	}, nil
 }
