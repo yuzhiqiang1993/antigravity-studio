@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 type capturedUpstreamRequest struct {
@@ -246,12 +247,12 @@ func TestFailedResponsesNeverCompleteConversion(t *testing.T) {
 	for _, status := range []string{"failed", "incomplete"} {
 		t.Run(status, func(t *testing.T) {
 			input := fmt.Sprintf(`{"status":%q,"incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}]}`, status)
-			if output, _, err := proxy.ConvertNonStream([]byte(input), model.ProtocolOpenAIResponses, proxy.DownstreamOpenAIChat, false, "client-model"); err == nil {
+			if output, _, err := sse.ConvertNonStream([]byte(input), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIChat, false, "client-model"); err == nil {
 				t.Errorf("%s converted into successful Chat response: %s", status, output)
 			}
 			w := httptest.NewRecorder()
 			stream := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\ndata: {\"type\":\"response.%s\",\"response\":{\"status\":%q}}\n\n", status, status)
-			_, err := proxy.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIResponses, proxy.DownstreamOpenAIResponses, false, "client-model", nil)
+			_, err := sse.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIResponses, false, "client-model", nil)
 			var errorsSeen int
 			for _, event := range conversionEvents(t, w.Body.String()) {
 				if event["type"] == "response.completed" {
@@ -284,7 +285,7 @@ func TestFailedResponsesUpstreamReturnsGatewayError(t *testing.T) {
 }
 
 func TestInclusiveChatCacheUsageToGemini(t *testing.T) {
-	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, proxy.DownstreamGemini,
+	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, codec.DownstreamGemini,
 		`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":40},"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":5},"total_tokens":120}}`)
 	usage := objectField(t, output["usageMetadata"], "usageMetadata")
 	if usage["promptTokenCount"] != float64(100) || usage["cachedContentTokenCount"] != float64(40) || usage["candidatesTokenCount"] != float64(15) || usage["thoughtsTokenCount"] != float64(5) || usage["totalTokenCount"] != float64(120) {
@@ -294,16 +295,16 @@ func TestInclusiveChatCacheUsageToGemini(t *testing.T) {
 
 func TestUnknownProviderProtocolIsNotTreatedAsOpenAI(t *testing.T) {
 	const unknown = "unknown_protocol"
-	if proxy.CanConvert(proxy.DownstreamAnthropic, unknown) {
+	if codec.CanConvert(codec.DownstreamAnthropic, unknown) {
 		t.Fatal("unknown protocol must not be convertible")
 	}
-	if proxy.NeedsConversion(proxy.DownstreamAnthropic, unknown) {
+	if codec.NeedsConversion(codec.DownstreamAnthropic, unknown) {
 		t.Fatal("unknown protocol must not claim a conversion path")
 	}
-	_, _, err := proxy.ConvertNonStream(
+	_, _, err := sse.ConvertNonStream(
 		[]byte(`{"choices":[{"message":{"content":"must not decode"},"finish_reason":"stop"}]}`),
 		unknown,
-		proxy.DownstreamAnthropic,
+		codec.DownstreamAnthropic,
 		false,
 		"client-model",
 	)
@@ -316,12 +317,12 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 	for _, cloudCode := range []bool{false, true} {
 		for _, flush := range []string{"tool", "completed", "finish"} {
 			t.Run(fmt.Sprintf("cloudCode=%t/%s", cloudCode, flush), func(t *testing.T) {
-				encoder := proxy.NewGeminiStreamEncoder(cloudCode)
-				for _, chunk := range []proxy.NeutralChunk{
-					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 2, ToolID: "call_2", ToolName: "empty"},
-					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_0", ToolName: "lookup", ArgsText: `{"q":"`},
-					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 1, ToolID: "call_1", ToolName: "raw", ArgsText: `{"bad":`},
-					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, ArgsText: `zed"}`},
+				encoder := codec.NewGeminiStreamEncoder(cloudCode)
+				for _, chunk := range []codec.NeutralChunk{
+					{Kind: codec.NeutralChunkToolCall, ToolIndex: 2, ToolID: "call_2", ToolName: "empty"},
+					{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_0", ToolName: "lookup", ArgsText: `{"q":"`},
+					{Kind: codec.NeutralChunkToolCall, ToolIndex: 1, ToolID: "call_1", ToolName: "raw", ArgsText: `{"bad":`},
+					{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ArgsText: `zed"}`},
 				} {
 					if frames := encoder.Encode(chunk); len(frames) != 0 {
 						t.Fatalf("incomplete tool emitted early: %v", frames)
@@ -331,7 +332,7 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 				switch flush {
 				case "tool":
 					for _, index := range []int{2, 0, 1} {
-						toolFrames := encoder.Encode(proxy.NeutralChunk{Kind: proxy.NeutralChunkToolCall, ToolIndex: index, IsComplete: true})
+						toolFrames := encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: index, IsComplete: true})
 						if len(toolFrames) != 1 {
 							t.Fatalf("completed tool %d emitted %d frames", index, len(toolFrames))
 						}
@@ -339,7 +340,7 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 					}
 				case "completed":
 					reason := "tool_calls"
-					frames = encoder.Encode(proxy.NeutralChunk{Kind: proxy.NeutralChunkCompleted, FinishReason: &reason})
+					frames = encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkCompleted, FinishReason: &reason})
 					if len(frames) != 3 {
 						t.Fatalf("normal completion emitted %d tool frames", len(frames))
 					}
@@ -371,7 +372,7 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 				if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 					t.Fatalf("tool calls = %v, want %v", calls, want)
 				}
-				if len(encoder.Finish()) != 0 || len(encoder.Encode(proxy.NeutralChunk{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, IsComplete: true})) != 0 {
+				if len(encoder.Finish()) != 0 || len(encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, IsComplete: true})) != 0 {
 					t.Fatal("finished encoder emitted more frames")
 				}
 			})
@@ -383,10 +384,10 @@ func BenchmarkGeminiStreamToolArguments(b *testing.B) {
 	arguments := `{"code":"` + strings.Repeat("x", 16<<10) + `"}`
 	for _, fragmentBytes := range []int{1024, 64, 16} {
 		b.Run(fmt.Sprintf("fragment_%dB", fragmentBytes), func(b *testing.B) {
-			var chunks []proxy.NeutralChunk
+			var chunks []codec.NeutralChunk
 			for offset := 0; offset < len(arguments); offset += fragmentBytes {
-				chunks = append(chunks, proxy.NeutralChunk{
-					Kind: proxy.NeutralChunkToolCall, ArgsText: arguments[offset:min(offset+fragmentBytes, len(arguments))],
+				chunks = append(chunks, codec.NeutralChunk{
+					Kind: codec.NeutralChunkToolCall, ArgsText: arguments[offset:min(offset+fragmentBytes, len(arguments))],
 				})
 			}
 			chunks[0].ToolID, chunks[0].ToolName = "call_0", "write_file"
@@ -395,7 +396,7 @@ func BenchmarkGeminiStreamToolArguments(b *testing.B) {
 			b.SetBytes(int64(len(arguments)))
 			b.ResetTimer()
 			for range b.N {
-				encoder := proxy.NewGeminiStreamEncoder(false)
+				encoder := codec.NewGeminiStreamEncoder(false)
 				for _, chunk := range chunks {
 					encoder.Encode(chunk)
 				}
@@ -408,25 +409,25 @@ func BenchmarkGeminiStreamToolArguments(b *testing.B) {
 func TestToolCallEncodingAcrossProtocols(t *testing.T) {
 	finish := "tool_calls"
 	inputTokens, outputTokens, totalTokens := int64(3), int64(2), int64(5)
-	chunks := []proxy.NeutralChunk{
-		{Kind: proxy.NeutralChunkMetadata, ModelID: "provider-model"},
-		{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_1", ToolName: "lookup", ArgsText: `{"q":`},
-		{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_1", ToolName: "lookup", ArgsText: `"zed"}`, IsComplete: true},
-		{Kind: proxy.NeutralChunkCompleted, FinishReason: &finish, Usage: &proxy.NeutralUsage{InputTokens: &inputTokens, OutputTokens: &outputTokens, TotalTokens: &totalTokens}},
+	chunks := []codec.NeutralChunk{
+		{Kind: codec.NeutralChunkMetadata, ModelID: "provider-model"},
+		{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_1", ToolName: "lookup", ArgsText: `{"q":`},
+		{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_1", ToolName: "lookup", ArgsText: `"zed"}`, IsComplete: true},
+		{Kind: codec.NeutralChunkCompleted, FinishReason: &finish, Usage: &codec.NeutralUsage{InputTokens: &inputTokens, OutputTokens: &outputTokens, TotalTokens: &totalTokens}},
 	}
 
 	for _, tc := range []struct {
 		name   string
-		format proxy.DownstreamProtocol
+		format codec.DownstreamProtocol
 		marker string
 	}{
-		{"Gemini", proxy.DownstreamGemini, `"functionCall"`},
-		{"OpenAI Chat", proxy.DownstreamOpenAIChat, `"tool_calls"`},
-		{"Anthropic", proxy.DownstreamAnthropic, `"tool_use"`},
-		{"OpenAI Responses", proxy.DownstreamOpenAIResponses, `"function_call"`},
+		{"Gemini", codec.DownstreamGemini, `"functionCall"`},
+		{"OpenAI Chat", codec.DownstreamOpenAIChat, `"tool_calls"`},
+		{"Anthropic", codec.DownstreamAnthropic, `"tool_use"`},
+		{"OpenAI Responses", codec.DownstreamOpenAIResponses, `"function_call"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw, metrics, err := proxy.EncodeNeutralNonStream(chunks, tc.format, false, "client-model")
+			raw, metrics, err := sse.EncodeNeutralNonStream(chunks, tc.format, false, "client-model")
 			if err != nil {
 				t.Fatalf("encode: %v", err)
 			}
@@ -490,7 +491,7 @@ func TestNormalizeJSONSchemaForStrictUpstreams(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawSchema), &input); err != nil {
 		t.Fatalf("unmarshal input schema: %v", err)
 	}
-	normalized := objectField(t, proxy.NormalizeJSONSchema(input), "normalized root")
+	normalized := objectField(t, codec.NormalizeJSONSchema(input), "normalized root")
 	props := objectField(t, normalized["properties"], "properties")
 
 	bareArray := objectField(t, props["bareArray"], "bareArray")

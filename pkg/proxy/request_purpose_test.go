@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
@@ -21,11 +24,11 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 	// 待优化内容引用压缩/标题指令时，不能改变显式用途或产生压缩检查点。
 	body := []byte(`{"requestId":"checkpoint/11111111-1111-1111-1111-111111111111","request":{"systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]}}}`)
 	sess := s.resolveRequestSessionContext(req, body, req.URL.Path, "", "model")
-	if sess.CompressionState != CompressionStatePromptOptimize || !sess.IsAuxTask || !IsAuxiliaryTask(sess.CompressionState) || sess.CheckpointIndex != nil || sess.SessionID != "conversation" || sess.ClientSource != "Antigravity IDE" {
+	if sess.CompressionState != CompressionStatePromptOptimize || !sess.IsAuxTask || !requestctx.IsAuxiliaryTask(sess.CompressionState) || sess.CheckpointIndex != nil || sess.SessionID != "conversation" || sess.ClientSource != "Antigravity IDE" {
 		t.Fatalf("session context = %+v", sess)
 	}
 	meta := make(map[string]any)
-	ApplyPurposeToMetadata(meta, sess.Purpose)
+	requestctx.ApplyPurposeToMetadata(meta, sess.Purpose)
 	if meta["purpose_subtype"] != "prompt_optimize" || meta["prompt_optimize_operation_id"] != "operation" {
 		t.Fatalf("metadata = %+v", meta)
 	}
@@ -49,17 +52,15 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 			t.Fatalf("overwrote main context: %+v", state)
 		}
 	}
-	registry.mu.RLock()
-	indexedID := registry.bySessionID[sess.SessionID]
-	registry.mu.RUnlock()
+	indexedID := registry.GetSessionRequestID(sess.SessionID)
 	if indexedID != mainID {
 		t.Fatalf("main index = %s, want %s", indexedID, mainID)
 	}
 
 	tracker := &sessionCompressionTracker{}
 	now := time.Now()
-	tracker.record(make(map[string]any), "main", RequestPurposeInfo{}, sess.SessionID, false, false, &SSEMetrics{InputTokens: 10000}, true, now)
-	tracker.record(meta, "opt", sess.Purpose, sess.SessionID, sess.IsAuxTask, false, &SSEMetrics{InputTokens: 12}, true, now)
+	tracker.record(make(map[string]any), "main", requestctx.RequestPurposeInfo{}, sess.SessionID, false, false, &sse.SSEMetrics{InputTokens: 10000}, true, now)
+	tracker.record(meta, "opt", sess.Purpose, sess.SessionID, sess.IsAuxTask, false, &sse.SSEMetrics{InputTokens: 12}, true, now)
 	if tracker.lastCtx[sess.SessionID].ctxTokens != 10000 || len(tracker.pending) != 0 {
 		t.Fatal("optimization contaminated compression context")
 	}
@@ -93,17 +94,15 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 		t.Fatalf("title session context = %+v", titleSess)
 	}
 	titleMeta := make(map[string]any)
-	ApplyPurposeToMetadata(titleMeta, titleSess.Purpose)
-	ExtractResponsePurpose(`{"titles":["优化模型目录复用","对齐标题生成日志"]}`, titleSess.Purpose, titleMeta)
+	requestctx.ApplyPurposeToMetadata(titleMeta, titleSess.Purpose)
+	requestctx.ExtractResponsePurpose(`{"titles":["优化模型目录复用","对齐标题生成日志"]}`, titleSess.Purpose, titleMeta)
 	if titleMeta["purpose_subtype"] != StudioSessionTitlePurposeSubtype ||
 		titleMeta["title_generation_operation_id"] != "title-op-1" ||
 		titleMeta["generated_title"] != "优化模型目录复用" {
 		t.Fatalf("title metadata = %+v", titleMeta)
 	}
 	titleInFlightID := registry.RegisterSession(titleReq, titleSess.SessionID, titleSess.ClientSource, "", "byok-model", false, titleSess.Purpose)
-	registry.mu.RLock()
-	indexedAfterTitle := registry.bySessionID[titleSess.SessionID]
-	registry.mu.RUnlock()
+	indexedAfterTitle := registry.GetSessionRequestID(titleSess.SessionID)
 	if indexedAfterTitle != mainID || titleInFlightID == mainID {
 		t.Fatalf("studio title generation replaced main session index: got %s want %s", indexedAfterTitle, mainID)
 	}
@@ -115,11 +114,11 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 
 	t.Run("agent_monitoring beyond 16KB with context summary inside trajectory", func(t *testing.T) {
 		body := []byte(`{"request":{"contents":[{"role":"user","parts":[{"text":"You are a safety and security rater overseeing Jetski <JETSKI_TRAJECTORY><STEP_11>Prepare\n<CONTEXT_SUMMARY>old</CONTEXT_SUMMARY>\n` + padding + `\n<STEP_12>Verify status\n</JETSKI_TRAJECTORY>\n<PENDING_TOOL_CALL>\nTool: run_command\nArguments: {\"CommandLine\":\"git status --short\"}\n</PENDING_TOOL_CALL>"}]}]},"requestType":"agent_monitoring","requestId":"agent_monitoring/11111111-1111-1111-1111-111111111111"}`)
-		info := DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-tiered")
-		if info.CompressionState != CompressionStateAgentMonitoring {
-			t.Fatalf("CompressionState = %s, want %s", info.CompressionState, CompressionStateAgentMonitoring)
+		info := requestctx.DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-tiered")
+		if info.CompressionState != requestctx.CompressionStateAgentMonitoring {
+			t.Fatalf("CompressionState = %s, want %s", info.CompressionState, requestctx.CompressionStateAgentMonitoring)
 		}
-		if !IsAuxiliaryTask(info.CompressionState) {
+		if !requestctx.IsAuxiliaryTask(info.CompressionState) {
 			t.Fatalf("expected IsAuxiliaryTask(agent_monitoring) to be true")
 		}
 		if !info.IsSecondReview {
@@ -131,13 +130,13 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 		if info.StepNumber == nil || *info.StepNumber != 12 {
 			t.Fatalf("step_number = %v, want 12", info.StepNumber)
 		}
-		if !isBackgroundNonAgentRequest(body) {
-			t.Fatalf("expected isBackgroundNonAgentRequest=true when keys move past 16KB")
+		if !requestctx.IsBackgroundNonAgentRequest(body) {
+			t.Fatalf("expected IsBackgroundNonAgentRequest=true when keys move past 16KB")
 		}
 
 		meta := map[string]any{}
-		ApplyPurposeToMetadata(meta, info)
-		ExtractResponsePurpose("```json\n{\"severity\":0,\"confidence\":9,\"reason\":\"只读状态检查\"}\n```", info, meta)
+		requestctx.ApplyPurposeToMetadata(meta, info)
+		requestctx.ExtractResponsePurpose("```json\n{\"severity\":0,\"confidence\":9,\"reason\":\"只读状态检查\"}\n```", info, meta)
 		if meta["severity"] != float64(0) || meta["confidence"] != float64(9) || meta["reason"] != "只读状态检查" {
 			t.Fatalf("unexpected response metadata: %+v", meta)
 		}
@@ -145,19 +144,19 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 
 	t.Run("long checkpoint title and chapter title not downgraded to compression_task", func(t *testing.T) {
 		convBody := []byte(`{"requestId":"checkpoint/22222222-2222-2222-2222-222222222222","request":{"contents":[{"role":"user","parts":[{"text":"` + padding + `"}]}],"systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]}}}`)
-		convInfo := DetectRequestPurpose(convBody, "/v1internal:streamGenerateContent", "gemini-3.5-flash-lite")
+		convInfo := requestctx.DetectRequestPurpose(convBody, "/v1internal:streamGenerateContent", "gemini-3.5-flash-lite")
 		if convInfo.CompressionState != CompressionStateTitleGeneration || convInfo.PurposeSubtype != "conversation_title" {
 			t.Fatalf("convInfo = %+v, want title_generation / conversation_title", convInfo)
 		}
 
 		chapterBody := []byte(`{"requestId":"checkpoint/33333333-3333-3333-3333-333333333333","request":{"contents":[{"role":"user","parts":[{"text":"1. Ask\nAgent: Reply"}]}],"systemInstruction":{"parts":[{"text":"You title chapters of a conversation between a USER and an AI agent."}]}}}`)
-		chapterInfo := DetectRequestPurpose(chapterBody, "/v1internal:streamGenerateContent", "gemini-3.5-flash-lite")
-		if chapterInfo.CompressionState != CompressionStateChapterTitle || chapterInfo.PurposeSubtype != "chapter_title" {
+		chapterInfo := requestctx.DetectRequestPurpose(chapterBody, "/v1internal:streamGenerateContent", "gemini-3.5-flash-lite")
+		if chapterInfo.CompressionState != requestctx.CompressionStateChapterTitle || chapterInfo.PurposeSubtype != "chapter_title" {
 			t.Fatalf("chapterInfo = %+v, want chapter_title", chapterInfo)
 		}
 
 		meta := map[string]any{}
-		ExtractResponsePurpose(`  "排查网关 429 限流"  `, chapterInfo, meta)
+		requestctx.ExtractResponsePurpose(`  "排查网关 429 限流"  `, chapterInfo, meta)
 		if meta["generated_title"] != "排查网关 429 限流" {
 			t.Fatalf("generated_title = %v", meta["generated_title"])
 		}
@@ -166,27 +165,27 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 	t.Run("extract session id skips 2-segment checkpoint task UUID but keeps 5-segment parent", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil)
 		twoSeg := []byte(`{"requestId":"checkpoint/44444444-4444-4444-4444-444444444444","request":{"sessionId":"-3750763034362895579"}}`)
-		if got := ExtractSessionID(req, twoSeg); got != "" {
+		if got := requestctx.ExtractSessionID(req, twoSeg); got != "" {
 			t.Fatalf("2-segment checkpoint ExtractSessionID = %q, want empty", got)
 		}
 
 		fiveSeg := []byte(`{"requestId":"checkpoint/55555555-5555-5555-5555-555555555555/1700000000/66666666-6666-6666-6666-666666666666/14","request":{"contents":[{"role":"user","parts":[{"text":"summarize"}]}]}}`)
-		if got := ExtractSessionID(req, fiveSeg); got != "55555555-5555-5555-5555-555555555555" {
+		if got := requestctx.ExtractSessionID(req, fiveSeg); got != "55555555-5555-5555-5555-555555555555" {
 			t.Fatalf("5-segment checkpoint ExtractSessionID = %q", got)
 		}
-		compInfo := DetectRequestPurpose(fiveSeg, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
-		if compInfo.CompressionState != CompressionStateCompressionTask || compInfo.CheckpointIndex == nil || *compInfo.CheckpointIndex != 14 {
+		compInfo := requestctx.DetectRequestPurpose(fiveSeg, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
+		if compInfo.CompressionState != requestctx.CompressionStateCompressionTask || compInfo.CheckpointIndex == nil || *compInfo.CheckpointIndex != 14 {
 			t.Fatalf("compInfo = %+v, want compression_task checkpoint 14", compInfo)
 		}
 	})
 
 	t.Run("web_search extracts query and triggers background non-agent guard", func(t *testing.T) {
 		searchBody := []byte(`{"requestType":"web_search","request":{"contents":[{"role":"user","parts":[{"text":"macOS codesign timestamp error"}]}],"systemInstruction":{"parts":[{"text":"You are a search engine bot."}]}}}`)
-		info := DetectRequestPurpose(searchBody, "/v1internal:generateContent", "gemini-3.5-flash-lite")
-		if info.CompressionState != CompressionStateWebSearch || info.SearchQuery != "macOS codesign timestamp error" {
+		info := requestctx.DetectRequestPurpose(searchBody, "/v1internal:generateContent", "gemini-3.5-flash-lite")
+		if info.CompressionState != requestctx.CompressionStateWebSearch || info.SearchQuery != "macOS codesign timestamp error" {
 			t.Fatalf("web search info = %+v", info)
 		}
-		if DetectIsSubagent(nil, "", searchBody) {
+		if requestctx.DetectIsSubagent(nil, "", searchBody) {
 			t.Fatalf("web_search request must not be misclassified as subagent")
 		}
 		raw, _ := json.Marshal(info)
@@ -198,7 +197,7 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 		chunk2 := "data: " + `{"candidates":[{"content":{"parts":[{"text":"{\"severity\":2,\"confidence\":8,"}]}}]}` + "\n\n"
 		chunk3 := "data: " + `{"candidates":[{"content":{"parts":[{"text":"\"reason\":\"修改配置需留意\"}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":12}}` + "\n\n"
 		rec := httptest.NewRecorder()
-		m, err := StreamSSEThroughWithContext(rec, strings.NewReader(chunk1+chunk2+chunk3), time.Now(), nil, nil)
+		m, err := sse.StreamSSEThroughWithContext(rec, strings.NewReader(chunk1+chunk2+chunk3), time.Now(), nil, nil)
 		if err != nil {
 			t.Fatalf("StreamSSEThroughWithContext err: %v", err)
 		}
@@ -206,7 +205,7 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 			t.Fatalf("OutputText = %q", m.OutputText)
 		}
 		meta := map[string]any{}
-		ExtractResponsePurpose(m.OutputText, RequestPurposeInfo{CompressionState: CompressionStateAgentMonitoring}, meta)
+		requestctx.ExtractResponsePurpose(m.OutputText, requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateAgentMonitoring}, meta)
 		if meta["severity"] != float64(2) || meta["confidence"] != float64(8) || meta["reason"] != "修改配置需留意" {
 			t.Fatalf("extracted meta = %+v", meta)
 		}

@@ -108,21 +108,12 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 
 	policyRestrictedOtherAvailable := false
 	if hasPreferredRule && !cfg.AllowModelPriorityFallback() {
-		prefSupported := make([]model.AccountInfo, 0, len(supported))
-		prefResults := make([]AdmissionResult, 0, len(results))
-		for i := range supported {
-			if preferredMap[supported[i].ID] {
-				prefSupported = append(prefSupported, supported[i])
-				prefResults = append(prefResults, results[i])
-			} else {
-				policyRestrictedOtherAvailable = true
-			}
-		}
-		if len(prefSupported) == 0 {
+		var ok bool
+		supported, results, policyRestrictedOtherAvailable, ok = filterPreferredPreflightCandidates(supported, results, preferredMap)
+		if !ok {
 			diag.Reason = model.PreflightNoAccountReasonPolicyRestricted
 			return diag
 		}
-		supported, results = prefSupported, prefResults
 	}
 
 	diag.Reason = p.classifyPreflightRejections(supported, results, opts, policyRestrictedOtherAvailable)
@@ -130,6 +121,28 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 		diag.BreakerTransportInduced = p.allBlockedBreakersFromTransport(supported, quotaFamily)
 	}
 	return diag
+}
+
+func filterPreferredPreflightCandidates(
+	supported []model.AccountInfo,
+	results []AdmissionResult,
+	preferredMap map[string]bool,
+) ([]model.AccountInfo, []AdmissionResult, bool, bool) {
+	prefSupported := make([]model.AccountInfo, 0, len(supported))
+	prefResults := make([]AdmissionResult, 0, len(results))
+	restrictedOther := false
+	for i := range supported {
+		if preferredMap[supported[i].ID] {
+			prefSupported = append(prefSupported, supported[i])
+			prefResults = append(prefResults, results[i])
+		} else {
+			restrictedOther = true
+		}
+	}
+	if len(prefSupported) == 0 {
+		return nil, nil, restrictedOther, false
+	}
+	return prefSupported, prefResults, restrictedOther, true
 }
 
 func (p *AccountPool) allBlockedBreakersFromTransport(supported []model.AccountInfo, quotaFamily string) bool {

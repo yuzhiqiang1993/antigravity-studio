@@ -242,6 +242,15 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 		}
 	}
 
+	if kind, ok := classifyExplicitErrorMessage(status, lowerMsg); ok {
+		result.FailureKind = kind
+		return result
+	}
+
+	return result
+}
+
+func classifyExplicitErrorMessage(status int, lowerMsg string) (string, bool) {
 	if status == 403 || status == 400 {
 		for _, explicit := range []string{
 			"violation of terms of service",
@@ -252,8 +261,7 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 			"tos_violation",
 		} {
 			if strings.Contains(lowerMsg, explicit) {
-				result.FailureKind = "account_unavailable"
-				return result
+				return "account_unavailable", true
 			}
 		}
 	}
@@ -269,13 +277,12 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 			"unsupported model",
 		} {
 			if strings.Contains(lowerMsg, explicit) {
-				result.FailureKind = "model_unsupported"
-				return result
+				return "model_unsupported", true
 			}
 		}
 	}
 
-	return result
+	return "", false
 }
 
 func normalizeJSONErrorCode(raw json.RawMessage) string {

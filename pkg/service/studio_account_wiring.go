@@ -9,7 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -78,7 +78,7 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 func wireHostAndAuthServices(svc *StudioService) {
 	accountStore, eventBus := svc.accountStore, svc.eventBus
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
-	svc.hostAccountSync = host.NewHostAccountSyncService(
+	svc.hostAccountSync = account.NewHostAccountSyncService(
 		accountStore,
 		svc.hostManager,
 		nil,
@@ -110,10 +110,11 @@ func wireHostAndAuthServices(svc *StudioService) {
 					}
 				}
 			}
-			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, matchedAcc, clientRegistry)
+			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, matchedAcc, clientRegistry)
 		},
 		GetQuotaSnapshot:    accountStore.GetQuotaSnapshot,
 		ClientRegistry:      clientRegistry,
+		UserAgentProvider:   svc.officialUserAgentProvider,
 		OnProjectIDResolved: accountStore.UpdateCloudCodeProjectID,
 		MarkAccountSuspended: func(accountID, reason string) error {
 			if err := accountStore.MarkAccountStatus(accountID, model.AccountStatusError, &reason); err != nil {
@@ -172,6 +173,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 		accessToken, err := refreshAccountTokenContext(svc, ctx, refreshToken)
 		return accessToken, 0, err
 	})
+	svc.accountWake.SetUserAgentProvider(svc.officialUserAgentProvider)
 }
 
 func wireTopologyEvents(svc *StudioService) {

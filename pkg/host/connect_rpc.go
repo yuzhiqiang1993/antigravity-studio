@@ -1,12 +1,14 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"runtime"
@@ -16,6 +18,69 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
+
+const languageServerServicePathPrefix = "/exa.language_server_pb.LanguageServerService/"
+
+// sharedLoopbackLSClient 供本地环回 Language Server ConnectRPC 探活复用的共享客户端，
+// 避免每次探测都新建 http.Transport 连接池。
+var sharedLoopbackLSClient = &http.Client{
+	Timeout: lsProbeTimeout,
+	Transport: &http.Transport{
+		Proxy:               nil,
+		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // 仅本地环回 127.0.0.1
+		DialContext:         (&net.Dialer{Timeout: lsProbeTimeout}).DialContext,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     30 * time.Second,
+	},
+}
+
+// ErrConnectRPCResponseTooLarge 表示 ConnectRPC 响应超出大小上限。
+var ErrConnectRPCResponseTooLarge = errors.New("connect rpc response exceeds limit")
+
+// DoLanguageServerConnectRPC 向本地 127.0.0.1 Language Server 发送统一的 Connect-Protocol JSON 请求。
+// maxResponseBytes <= 0 时不读取响应体（仍排空关闭以复用连接）；> 0 时有界读取。
+func DoLanguageServerConnectRPC(
+	ctx context.Context, client *http.Client, scheme string, port int,
+	method, csrfToken string, body []byte, maxResponseBytes int64,
+) (int, []byte, error) {
+	if client == nil {
+		client = sharedLoopbackLSClient
+	}
+	if scheme == "" {
+		scheme = "http"
+	}
+	targetURL := fmt.Sprintf("%s://127.0.0.1:%d%s%s", scheme, port, languageServerServicePathPrefix, method)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if csrfToken != "" {
+		req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
+		req.Header.Set("X-CSRF-Token", csrfToken)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+
+	if maxResponseBytes <= 0 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return resp.StatusCode, nil, nil
+	}
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if readErr != nil {
+		return resp.StatusCode, nil, readErr
+	}
+	if int64(len(data)) > maxResponseBytes {
+		return resp.StatusCode, nil, ErrConnectRPCResponseTooLarge
+	}
+	return resp.StatusCode, data, nil
+}
 
 var (
 	htmlCsrfRegex = regexp.MustCompile(`["']csrfToken["']\s*:\s*["']([A-Za-z0-9\-_]+)["']`)
@@ -191,7 +256,7 @@ func (c *ConnectRPCHandler) probePortEndpoint(ctx context.Context, protocol stri
 			return errors.Join(append(failures, err)...)
 		}
 		start := time.Now()
-		statusCode, _, err := doLanguageServerConnectRPC(ctx, c.httpClient, protocol, port, method, csrfToken, []byte("{}"), 0)
+		statusCode, _, err := DoLanguageServerConnectRPC(ctx, c.httpClient, protocol, port, method, csrfToken, []byte("{}"), 0)
 		elapsed := time.Since(start).Round(time.Millisecond)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s port=%d %s after %s: %w", protocol, port, method, elapsed, err))
@@ -315,7 +380,7 @@ func (c *ConnectRPCHandler) sendConnectRPC(
 	if err != nil {
 		return err
 	}
-	statusCode, _, err := doLanguageServerConnectRPC(ctx, c.httpClient, protocol, lspPort, method, csrfToken, body, 0)
+	statusCode, _, err := DoLanguageServerConnectRPC(ctx, c.httpClient, protocol, lspPort, method, csrfToken, body, 0)
 	if err != nil {
 		return err
 	}

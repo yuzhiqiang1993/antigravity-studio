@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
@@ -31,7 +31,7 @@ func queryHUDCascadeRPCSnapshot(
 	rpcCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
 
-	snap, err := rpcHandler.QueryCascadeGeneratorMetadata(rpcCtx, hostType, convID)
+	snap, err := sessionrpc.NewClient(rpcHandler).QueryCascadeGeneratorMetadata(rpcCtx, hostType, convID)
 	if err != nil || snap == nil || (len(snap.Turns) == 0 && snap.LatestContextTokens == 0 && snap.Status == "") {
 		return nil
 	}
@@ -97,7 +97,7 @@ func queryHUDCascadeRPCSnapshot(
 	}
 }
 
-func cascadeHUDUsage(pricing *pricingCoordinator, snap *host.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
+func cascadeHUDUsage(pricing *pricingCoordinator, snap *sessionrpc.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
 	rpcAgg := hudSessionAggregates{
 		RequestCount:    len(snap.Turns),
 		AvgFirstTokenMs: snap.AvgFirstTokenMs,

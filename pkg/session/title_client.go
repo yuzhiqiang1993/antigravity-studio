@@ -57,6 +57,7 @@ type SessionTitleGenerationRequest struct {
 	HTTPClient        *http.Client
 	ClientForAccount  func(*model.AccountInfo) *http.Client
 	WriteProjectID    network.ProjectIDWriter
+	UserAgentProvider func() string
 	OfficialEndpoint  string
 	LocalProxyBaseURL string
 	ForceLocalProxy   bool
@@ -124,6 +125,7 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		HTTPClient:        req.HTTPClient,
 		ClientForAccount:  req.ClientForAccount,
 		WriteProjectID:    req.WriteProjectID,
+		UserAgentProvider: req.UserAgentProvider,
 		OfficialEndpoint:  req.OfficialEndpoint,
 		LocalProxyBaseURL: req.LocalProxyBaseURL,
 		ForceLocalProxy:   req.ForceLocalProxy,
@@ -158,6 +160,7 @@ func GenerateTitlesWithGemini(
 	request TitleRequest,
 	isZh bool,
 	client *http.Client,
+	userAgentProvider ...func() string,
 ) ([]string, error) {
 	if account == nil || account.Tokens.AccessToken == "" {
 		return nil, fmt.Errorf("没有可用的登录账号")
@@ -182,7 +185,7 @@ func GenerateTitlesWithGemini(
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(userAgentProvider...)
 	if uaErr != nil {
 		return nil, uaErr
 	}
@@ -221,11 +224,27 @@ func GenerateTitlesWithGemini(
 		return nil, err
 	}
 
+	respBody, err := postGeminiTitleRequest(ctx, client, account.Tokens.AccessToken, ua, bodyBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	titles := sanitizeTitleCandidates(ParseLlmTitleResponse(string(respBody)), isZh, request.CurrentTitle, request.RejectedTitles)
+	if len(titles) == 0 {
+		return nil, fmt.Errorf("未能从大模型响应中解析出有效标题")
+	}
+	if len(titles) > request.RequestedCount {
+		titles = titles[:request.RequestedCount]
+	}
+	return titles, nil
+}
+
+func postGeminiTitleRequest(ctx context.Context, client *http.Client, accessToken, ua string, bodyBytes []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cloudCodeTitleEndpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", ua)
 	// streamGenerateContent 必须显式声明 SSE，否则服务端可能一直不返回首帧
@@ -246,19 +265,7 @@ func GenerateTitlesWithGemini(
 		return nil, fmt.Errorf("上游返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawErr)))
 	}
 
-	respBody, err := readTitleResponse(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	titles := sanitizeTitleCandidates(ParseLlmTitleResponse(string(respBody)), isZh, request.CurrentTitle, request.RejectedTitles)
-	if len(titles) == 0 {
-		return nil, fmt.Errorf("未能从大模型响应中解析出有效标题")
-	}
-	if len(titles) > request.RequestedCount {
-		titles = titles[:request.RequestedCount]
-	}
-	return titles, nil
+	return readTitleResponse(resp.Body)
 }
 
 func readTitleResponse(body io.Reader) ([]byte, error) {

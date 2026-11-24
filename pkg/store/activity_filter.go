@@ -324,31 +324,8 @@ func buildActivityWhereInternal(
 			args = append(args, clauseArgs...)
 		}
 		if includeStatus && len(filter.Statuses) > 0 {
-			var bands []string
-			for _, st := range filter.Statuses {
-				switch st {
-				case "success":
-					bands = append(bands, activitySuccessSQL)
-				case "failed":
-					bands = append(bands, activityFailedSQL)
-				case "pending":
-					bands = append(bands, activityPendingSQL)
-				case "retried":
-					// 重试：发生过重试
-					bands = append(bands, "(retry_count > 0)")
-				// 兼容旧筛选值与外部调用方
-				case "2xx":
-					bands = append(bands, "(status_code >= 200 AND status_code < 300)")
-				case "3xx":
-					bands = append(bands, "(status_code >= 300 AND status_code < 400)")
-				case "4xx":
-					bands = append(bands, "(status_code >= 400 AND status_code < 500)")
-				case "5xx":
-					bands = append(bands, "(status_code >= 500 AND status_code < 600)")
-				}
-			}
-			if len(bands) > 0 {
-				whereClauses = append(whereClauses, "("+strings.Join(bands, " OR ")+")")
+			if bandClause := buildActivityStatusBandsClause(filter.Statuses); bandClause != "" {
+				whereClauses = append(whereClauses, bandClause)
 			}
 		}
 		if len(filter.CompressionStates) > 0 {
@@ -380,4 +357,34 @@ func buildActivityWhereInternal(
 	}
 
 	return " WHERE " + strings.Join(whereClauses, " AND "), args
+}
+
+func buildActivityStatusBandsClause(statuses []string) string {
+	var bands []string
+	for _, st := range statuses {
+		switch st {
+		case "success":
+			bands = append(bands, activitySuccessSQL)
+		case "failed":
+			bands = append(bands, activityFailedSQL)
+		case "pending":
+			bands = append(bands, activityPendingSQL)
+		case "retried":
+			// 重试：发生过重试
+			bands = append(bands, "(retry_count > 0)")
+		// 兼容旧筛选值与外部调用方
+		case "2xx":
+			bands = append(bands, "(status_code >= 200 AND status_code < 300)")
+		case "3xx":
+			bands = append(bands, "(status_code >= 300 AND status_code < 400)")
+		case "4xx":
+			bands = append(bands, "(status_code >= 400 AND status_code < 500)")
+		case "5xx":
+			bands = append(bands, "(status_code >= 500 AND status_code < 600)")
+		}
+	}
+	if len(bands) == 0 {
+		return ""
+	}
+	return "(" + strings.Join(bands, " OR ") + ")"
 }

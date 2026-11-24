@@ -269,84 +269,14 @@ func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCa
 		return nil
 	}
 
-	type scoredCandidate struct {
-		candidate model.PricingCatalogCandidate
-		score     int
-	}
-	var matches []scoredCandidate
+	var matches []scoredPricingCandidate
 	for key, rate := range pc.data.rates {
 		if strings.HasPrefix(key, "models/") {
 			continue
 		}
-		provider, modelID, hasSlash := strings.Cut(key, "/")
-		if !hasSlash {
-			provider, modelID = "", key
+		if cand, ok := scorePricingCandidate(key, rate, rawQuery, normQuery, tokens, hasQuerySlash, hasQuerySpace); ok {
+			matches = append(matches, cand)
 		}
-		normKey := normalizePricingSearchText(key)
-		normModelID := normalizePricingSearchText(modelID)
-		matched := len(tokens) == 0
-		modelDirectMatch := false
-		if !matched {
-			if hasQuerySlash {
-				matched = containsAllPricingTokens(key, normKey, tokens)
-			} else if containsAllPricingTokens(modelID, normModelID, tokens) {
-				matched = true
-				modelDirectMatch = true
-			} else if provider != "" {
-				normProvider := normalizePricingSearchText(provider)
-				if len(tokens) == 1 {
-					matched = strings.Contains(provider, tokens[0]) || strings.Contains(normProvider, tokens[0])
-				} else if hasQuerySpace && (provider == tokens[0] || strings.HasPrefix(provider, tokens[0]) || normProvider == tokens[0]) {
-					matched = containsAllPricingTokens(modelID, normModelID, tokens[1:])
-				}
-			}
-		}
-		if !matched {
-			continue
-		}
-
-		score := majorPricingProviders[provider]
-		if modelDirectMatch {
-			score += 40
-		}
-		if rawQuery != "" {
-			if key == rawQuery || modelID == rawQuery {
-				score += 500
-			} else if strings.HasSuffix(key, "/"+rawQuery) || normModelID == normQuery {
-				score += 320
-			} else if strings.HasPrefix(modelID, rawQuery) {
-				score += 180
-			} else if strings.Contains(modelID, rawQuery) {
-				score += 100
-			}
-		}
-		if strings.Contains(key, ":") || strings.Contains(key, "@") {
-			score -= 25
-		}
-		if rate.present&(pricingInput|pricingOutput) == pricingInput|pricingOutput {
-			score += 15
-		}
-
-		matches = append(matches, scoredCandidate{
-			score: score,
-			candidate: model.PricingCatalogCandidate{
-				Key:                 key,
-				Provider:            provider,
-				ModelID:             modelID,
-				Input:               rate.Input,
-				Output:              rate.Output,
-				CacheRead:           rate.CacheRead,
-				CacheWrite:          rate.CacheWrite,
-				Reasoning:           rate.Reasoning,
-				HasInput:            rate.present&pricingInput != 0,
-				HasOutput:           rate.present&pricingOutput != 0,
-				HasCacheRead:        rate.present&pricingCacheRead != 0,
-				HasCacheWrite:       rate.present&pricingCacheWrite != 0,
-				HasReasoning:        rate.present&pricingReasoning != 0,
-				ReasoningFromOutput: rate.reasoningFromOutput,
-				HasTiers:            len(rate.tiers) > 0,
-			},
-		})
 	}
 
 	sort.Slice(matches, func(i, j int) bool {
@@ -366,6 +296,89 @@ func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCa
 		out[i] = matches[i].candidate
 	}
 	return out
+}
+
+type scoredPricingCandidate struct {
+	candidate model.PricingCatalogCandidate
+	score     int
+}
+
+func scorePricingCandidate(
+	key string,
+	rate ModelPricingRate,
+	rawQuery, normQuery string,
+	tokens []string,
+	hasQuerySlash, hasQuerySpace bool,
+) (scoredPricingCandidate, bool) {
+	provider, modelID, hasSlash := strings.Cut(key, "/")
+	if !hasSlash {
+		provider, modelID = "", key
+	}
+	normKey := normalizePricingSearchText(key)
+	normModelID := normalizePricingSearchText(modelID)
+	matched := len(tokens) == 0
+	modelDirectMatch := false
+	if !matched {
+		if hasQuerySlash {
+			matched = containsAllPricingTokens(key, normKey, tokens)
+		} else if containsAllPricingTokens(modelID, normModelID, tokens) {
+			matched = true
+			modelDirectMatch = true
+		} else if provider != "" {
+			normProvider := normalizePricingSearchText(provider)
+			if len(tokens) == 1 {
+				matched = strings.Contains(provider, tokens[0]) || strings.Contains(normProvider, tokens[0])
+			} else if hasQuerySpace && (provider == tokens[0] || strings.HasPrefix(provider, tokens[0]) || normProvider == tokens[0]) {
+				matched = containsAllPricingTokens(modelID, normModelID, tokens[1:])
+			}
+		}
+	}
+	if !matched {
+		return scoredPricingCandidate{}, false
+	}
+
+	score := majorPricingProviders[provider]
+	if modelDirectMatch {
+		score += 40
+	}
+	if rawQuery != "" {
+		if key == rawQuery || modelID == rawQuery {
+			score += 500
+		} else if strings.HasSuffix(key, "/"+rawQuery) || normModelID == normQuery {
+			score += 320
+		} else if strings.HasPrefix(modelID, rawQuery) {
+			score += 180
+		} else if strings.Contains(modelID, rawQuery) {
+			score += 100
+		}
+	}
+	if strings.Contains(key, ":") || strings.Contains(key, "@") {
+		score -= 25
+	}
+	if rate.present&(pricingInput|pricingOutput) == pricingInput|pricingOutput {
+		score += 15
+	}
+
+	return scoredPricingCandidate{
+		score: score,
+		candidate: model.PricingCatalogCandidate{
+			Key:                 key,
+			Provider:            provider,
+			ModelID:             modelID,
+			Input:               rate.Input,
+			Output:              rate.Output,
+			CacheRead:           rate.CacheRead,
+			CacheWrite:          rate.CacheWrite,
+			Reasoning:           rate.Reasoning,
+			HasInput:            rate.present&pricingInput != 0,
+			HasOutput:           rate.present&pricingOutput != 0,
+			HasCacheRead:        rate.present&pricingCacheRead != 0,
+			HasCacheWrite:       rate.present&pricingCacheWrite != 0,
+			HasReasoning:        rate.present&pricingReasoning != 0,
+			ReasoningFromOutput: rate.reasoningFromOutput,
+			HasTiers:            len(rate.tiers) > 0,
+		},
+	}, true
 }
 
 func EstimateCostWithRate(rate ModelPricingRate, key string, ok bool, input, output, cacheRead, cacheWrite, reasoning int64) PricingEstimate {

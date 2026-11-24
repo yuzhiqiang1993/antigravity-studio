@@ -42,6 +42,7 @@ type PromptOptimizeRequest struct {
 	HTTPClient        *http.Client                          `json:"-"`
 	ClientForAccount  func(*model.AccountInfo) *http.Client `json:"-"`
 	WriteProjectID    network.ProjectIDWriter               `json:"-"`
+	UserAgentProvider func() string                         `json:"-"`
 	OfficialEndpoint  string                                `json:"-"`
 	LocalProxyBaseURL string                                `json:"-"`
 	ForceLocalProxy   bool                                  `json:"-"` // 调用方已将 ModelID 解析为 BYOK。
@@ -137,6 +138,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 		HTTPClient:              req.HTTPClient,
 		ClientForAccount:        req.ClientForAccount,
 		WriteProjectID:          req.WriteProjectID,
+		UserAgentProvider:       req.UserAgentProvider,
 		OfficialEndpoint:        req.OfficialEndpoint,
 		LocalProxyBaseURL:       req.LocalProxyBaseURL,
 		ForceLocalProxy:         req.ForceLocalProxy,

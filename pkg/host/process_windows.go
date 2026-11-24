@@ -7,17 +7,55 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"golang.org/x/sys/windows"
 )
+
+func InspectProcessStatus(pid int64) ProcessState {
+	return queryWindowsProcessState(pid, windows.OpenProcess, windows.WaitForSingleObject, windows.CloseHandle)
+}
+
+func queryWindowsProcessState(
+	pid int64,
+	open func(uint32, bool, uint32) (windows.Handle, error),
+	wait func(windows.Handle, uint32) (uint32, error),
+	closeHandle func(windows.Handle) error,
+) ProcessState {
+	if pid <= 0 || pid > 1<<32-1 {
+		return ProcessStateUnknown
+	}
+	handle, err := open(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			return ProcessStateExited
+		}
+		return ProcessStateUnknown
+	}
+	defer closeHandle(handle)
+
+	result, err := wait(handle, 0)
+	if err != nil {
+		return ProcessStateUnknown
+	}
+	switch result {
+	case windows.WAIT_OBJECT_0:
+		return ProcessStateExited
+	case uint32(windows.WAIT_TIMEOUT):
+		return ProcessStateAlive
+	default:
+		return ProcessStateUnknown
+	}
+}
 
 func sendGracefulSignal(ctx context.Context, pid int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
+	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
 		return nil
 	}
 	_, err := runProbeCommand(ctx, "taskkill.exe", "/PID", strconv.Itoa(pid))
-	if err != nil && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited {
+	if err != nil && InspectProcessStatus(int64(pid)) != ProcessStateExited {
 		return fmt.Errorf("taskkill PID %d: %w", pid, err)
 	}
 	return nil
@@ -27,7 +65,7 @@ func forceKillProcessTree(ctx context.Context, pid int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
+	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
 		return nil
 	}
 	_, err := runProbeCommand(ctx, "taskkill.exe", "/F", "/T", "/PID", strconv.Itoa(pid))

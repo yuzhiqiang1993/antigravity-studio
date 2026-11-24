@@ -49,6 +49,7 @@ type AuxiliaryTextRequest struct {
 	HTTPClient              *http.Client
 	ClientForAccount        func(*model.AccountInfo) *http.Client
 	WriteProjectID          network.ProjectIDWriter
+	UserAgentProvider       func() string
 	OfficialEndpoint        string
 	LocalProxyBaseURL       string
 	ForceLocalProxy         bool
@@ -240,7 +241,7 @@ func callCloudCodeAuxiliaryText[T any](
 		genConfig["thinkingConfig"] = thinkingCfg
 	}
 
-	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(req.UserAgentProvider)
 	if uaErr != nil {
 		return result, uaErr
 	}

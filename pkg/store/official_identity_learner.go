@@ -135,7 +135,31 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 		ctxWin = parseContextWindowFromBracketTag(id)
 	}
 
-	var aliases, argonVars, argonOrchVars []string
+	aliases, argonVars, argonOrchVars := collectArgonVariants(m, explicitCanonical, nonPlaceholderIDs, isArgon, isDisabled, isInternal)
+
+	displayName, _ := sanitizeLearnedDisplayName(strings.Join(nonPlaceholderIDs, ","), explicitCanonical, m.DisplayName)
+	return learnedModelCandidate{
+		canonical:    explicitCanonical,
+		rawID:        strings.Join(nonPlaceholderIDs, ","),
+		displayName:  displayName,
+		family:       family,
+		contextWin:   ctxWin,
+		isArgon:      isArgon,
+		isInternal:   isInternal,
+		disabled:     isDisabled,
+		placeholders: placeholders,
+		aliases:      aliases,
+		variants:     argonVars,
+		orchVariants: argonOrchVars,
+	}, true
+}
+
+func collectArgonVariants(
+	m model.OfficialCatalogModel,
+	explicitCanonical string,
+	nonPlaceholderIDs []string,
+	isArgon, isDisabled, isInternal bool,
+) (aliases, argonVars, argonOrchVars []string) {
 	for _, id := range nonPlaceholderIDs {
 		aliases = appendUniqueString(aliases, strings.ToLower(id))
 		if !isArgon || isDisabled || isInternal {
@@ -158,22 +182,7 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 			argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
 		}
 	}
-
-	displayName, _ := sanitizeLearnedDisplayName(strings.Join(nonPlaceholderIDs, ","), explicitCanonical, m.DisplayName)
-	return learnedModelCandidate{
-		canonical:    explicitCanonical,
-		rawID:        strings.Join(nonPlaceholderIDs, ","),
-		displayName:  displayName,
-		family:       family,
-		contextWin:   ctxWin,
-		isArgon:      isArgon,
-		isInternal:   isInternal,
-		disabled:     isDisabled,
-		placeholders: placeholders,
-		aliases:      aliases,
-		variants:     argonVars,
-		orchVariants: argonOrchVars,
-	}, true
+	return aliases, argonVars, argonOrchVars
 }
 
 // LearnFromCatalogModels 从官方目录模型条目切片动态学习占位符、别名、展示名与窗口。

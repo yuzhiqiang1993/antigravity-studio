@@ -123,6 +123,7 @@ func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToke
 		m.resolveTokenURL(),
 		form.Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		m.resolveUserAgentProvider(),
 	)
 	if err != nil {
 		return "", 0, model.MarkTransientTokenRefreshError(fmt.Errorf("请求 Google Token 续期失败: %w", err))
@@ -279,6 +280,7 @@ func (m *OAuthFlowManager) fetchGoogleUserInfo(ctx context.Context, client *http
 		m.resolveUserInfoURL(),
 		"",
 		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", accessToken)},
+		m.resolveUserAgentProvider(),
 	)
 	if err != nil {
 		return googleUserInfo{}, fmt.Errorf("获取用户信息失败: %w", err)

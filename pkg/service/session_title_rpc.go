@@ -138,6 +138,7 @@ func executeSessionTitleGeneration(
 		HTTPClient:        execCtx.HTTPClient,
 		ClientForAccount:  execCtx.ClientForAccount,
 		WriteProjectID:    execCtx.WriteProjectID,
+		UserAgentProvider: s.officialUserAgentProvider,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
 		ForceLocalProxy:   execCtx.ForceLocalProxy,

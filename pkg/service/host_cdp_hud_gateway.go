@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -195,7 +195,7 @@ func hudGatewayStatus(latest model.ActivityLog, lang string) (string, string) {
 	status := "ok"
 	errorHint := ""
 	if !hudActivitySucceeded(latest) {
-		status = host.ClassifyHUDErrorStatus(latest.StatusCode, hudStringPtrVal(latest.ErrorSource), hudStringPtrVal(latest.ErrorMessage))
+		status = sessionrpc.ClassifyHUDErrorStatus(latest.StatusCode, hudStringPtrVal(latest.ErrorSource), hudStringPtrVal(latest.ErrorMessage))
 		errorHint = truncateHUDErrorText(hudStringPtrVal(latest.ErrorMessage))
 		if errorHint == "" {
 			errorHint = defaultHUDErrorHint(status, latest.StatusCode, lang)

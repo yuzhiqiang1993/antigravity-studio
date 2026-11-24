@@ -15,6 +15,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -169,7 +172,7 @@ func TestBYOKRouteResolution(t *testing.T) {
 		{"unknown route", "missing", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			route, ok := proxy.ResolveBYOKRoute(cfg, tc.requested)
+			route, ok := byok.ResolveBYOKRoute(cfg, tc.requested)
 			if ok != tc.wantOK {
 				t.Fatalf("resolved = %v, want %v (route=%+v)", ok, tc.wantOK, route)
 			}
@@ -351,8 +354,8 @@ func TestBYOKFirstTokenUsesHandlerStart(t *testing.T) {
 func TestConvertedEmptyToolMetadataDoesNotStartTTFT(t *testing.T) {
 	metadata := "data: " + `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1"}]}}]}` + "\n\n"
 	var metadataChunks int
-	metadataMetrics, _ := proxy.ConvertStreamWithStart(httptest.NewRecorder(), strings.NewReader(metadata), model.ProtocolOpenAIChatCompletions,
-		proxy.DownstreamGemini, false, "studio-custom-model", time.Now().Add(-200*time.Millisecond), func(_ int, _ bool) { metadataChunks++ })
+	metadataMetrics, _ := sse.ConvertStreamWithStart(httptest.NewRecorder(), strings.NewReader(metadata), model.ProtocolOpenAIChatCompletions,
+		codec.DownstreamGemini, false, "studio-custom-model", time.Now().Add(-200*time.Millisecond), func(_ int, _ bool) { metadataChunks++ })
 	if metadataChunks != 0 || metadataMetrics.FirstTokenMs != 0 {
 		t.Fatalf("metadata-only first token = %d, callbacks = %d", metadataMetrics.FirstTokenMs, metadataChunks)
 	}
@@ -361,8 +364,8 @@ func TestConvertedEmptyToolMetadataDoesNotStartTTFT(t *testing.T) {
 		"data: " + `{"choices":[{"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
 	var firstChunks int
 	start := time.Now().Add(-200 * time.Millisecond)
-	metrics, err := proxy.ConvertStreamWithStart(httptest.NewRecorder(), strings.NewReader(stream), model.ProtocolOpenAIChatCompletions,
-		proxy.DownstreamGemini, false, "studio-custom-model", start, func(_ int, isFirst bool) {
+	metrics, err := sse.ConvertStreamWithStart(httptest.NewRecorder(), strings.NewReader(stream), model.ProtocolOpenAIChatCompletions,
+		codec.DownstreamGemini, false, "studio-custom-model", start, func(_ int, isFirst bool) {
 			if isFirst {
 				firstChunks++
 			}

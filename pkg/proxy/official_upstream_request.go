@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
 func officialUpstreamBaseURL() string {
@@ -286,12 +287,12 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 		s.handleHealth(w, r)
 		return
 	}
-	cleanPath := NormalizeProxyPath(r.URL.Path)
-	if IsOfficialCatalogFetchPath(r.URL.Path) || IsOfficialCatalogFetchPath(cleanPath) {
+	cleanPath := requestctx.NormalizeProxyPath(r.URL.Path)
+	if requestctx.IsOfficialCatalogFetchPath(r.URL.Path) || requestctx.IsOfficialCatalogFetchPath(cleanPath) {
 		s.handleOfficialCatalogRequest(w, r, cleanPath)
 		return
 	}
-	if IsOfficialPassthroughPath(r.URL.Path) || IsOfficialPassthroughPath(cleanPath) {
+	if requestctx.IsOfficialPassthroughPath(r.URL.Path) || requestctx.IsOfficialPassthroughPath(cleanPath) {
 		s.handleOfficialRequest(w, r)
 		return
 	}

@@ -29,7 +29,12 @@ type portProcessCache struct {
 	expires time.Time
 }
 
-var defaultPortHostTracker = &PortHostTracker{}
+var defaultPortHostTracker = NewPortHostTracker()
+
+// NewPortHostTracker 创建独立的本地 TCP 端口反查追踪器。
+func NewPortHostTracker() *PortHostTracker {
+	return &PortHostTracker{}
+}
 
 func GetDefaultPortHostTracker() *PortHostTracker {
 	return defaultPortHostTracker

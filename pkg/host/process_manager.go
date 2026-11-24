@@ -19,10 +19,74 @@ import (
 // errSwitchProcessUncertain 只标记切号扫描跳过的候选；扫描失败仍是硬控制错误。
 var errSwitchProcessUncertain = errors.New("切号扫描跳过无法安全控制的进程")
 
+// HostProcessController 进程生命周期控制契约
+type HostProcessController interface {
+	GracefulTerminate(ctx context.Context, pid int) error
+	ForceKillTree(ctx context.Context, pid int) error
+}
+
+type ProcessController struct{}
+
+func NewProcessController() *ProcessController {
+	return &ProcessController{}
+}
+
+// GracefulTerminate 第一阶段：尝试优雅退出目标进程，并在 3 秒内轮询检测
+func (p *ProcessController) GracefulTerminate(ctx context.Context, pid int) error {
+	if pid <= 0 {
+		return fmt.Errorf("invalid pid: %d", pid)
+	}
+	if err := sendGracefulSignal(ctx, pid); err != nil {
+		return fmt.Errorf("graceful terminate signal failed: %w", err)
+	}
+
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timeout:
+			if checkPidAlive(pid) {
+				return fmt.Errorf("pid %d did not terminate gracefully within 3 seconds", pid)
+			}
+			return nil
+		case <-ticker.C:
+			if !checkPidAlive(pid) {
+				return nil
+			}
+		}
+	}
+}
+
+// ForceKillTree 第二阶段：超时未退出的情况下强制杀死整棵进程树
+func (p *ProcessController) ForceKillTree(ctx context.Context, pid int) error {
+	if pid <= 0 {
+		return fmt.Errorf("invalid pid: %d", pid)
+	}
+	return forceKillProcessTree(ctx, pid)
+}
+
+// ProcessState 表示目标 PID 的跨平台存活探测状态。
+type ProcessState uint8
+
+const (
+	ProcessStateUnknown ProcessState = iota
+	ProcessStateAlive
+	ProcessStateExited
+)
+
+func checkPidAlive(pid int) bool {
+	// Unknown (including access denied) must never be interpreted as confirmed exit.
+	return pid > 0 && InspectProcessStatus(int64(pid)) != ProcessStateExited
+}
+
 // ProcessManager 提供跨平台的宿主进程启动、终止与重启控制
 type ProcessManager struct {
 	probe               *ProcessProbe
 	controller          HostProcessController
+	ownershipStore      *HostOwnershipStore
 	customPathsMu       sync.RWMutex
 	customPaths         map[string]string
 	remoteDebugLaunchMu sync.RWMutex
@@ -185,7 +249,7 @@ func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType
 	if err != nil {
 		return fmt.Errorf("resolve %s installation: %w", hostType, err)
 	}
-	store := GetDefaultOwnershipStore()
+	store := p.ownership()
 	receipt, _ := store.ReadLaunchReceipt()
 	endpoint := ""
 	if receipt != nil {
@@ -458,10 +522,10 @@ func waitHostProcessesExited(ctx context.Context, pids []int) error {
 	for {
 		allExited := true
 		for _, pid := range pids {
-			switch accountSwitchProcessStatus(int64(pid)) {
-			case accountSwitchProcessUnknown:
+			switch InspectProcessStatus(int64(pid)) {
+			case ProcessStateUnknown:
 				return fmt.Errorf("cannot confirm exit of PID %d", pid)
-			case accountSwitchProcessAlive:
+			case ProcessStateAlive:
 				allExited = false
 			}
 		}

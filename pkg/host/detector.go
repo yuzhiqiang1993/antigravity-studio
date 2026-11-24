@@ -19,6 +19,7 @@ type HostManager struct {
 	probe             *ProcessProbe
 	connectRPCHandler *ConnectRPCHandler
 	versionChecker    *HostVersionChecker
+	ownershipStore    *HostOwnershipStore
 	// customPathsMu 保护 customPaths：GetHosts 会写入，而宿主监视器/账号同步
 	// 会在后台协程里并发读取（历史 race：SetCustomPaths vs DetectHost）。
 	customPathsMu sync.RWMutex
@@ -142,7 +143,24 @@ func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersi
 // 传入 nil 恢复默认的系统扫描。
 func (m *HostManager) SetProcessScanner(scan func(context.Context) ([]ProcessSnapshot, error)) {
 	m.scanProcessesHook = scan
-	m.connectRPCHandler.scanProcesses = scan
+	if m.connectRPCHandler != nil {
+		m.connectRPCHandler.scanProcesses = scan
+	}
+}
+
+// SetOwnershipStore 显式注入宿主接管仓储（nil 时在查询期回退默认全局仓储以兼容旧测试）。
+func (m *HostManager) SetOwnershipStore(store *HostOwnershipStore) {
+	if m == nil {
+		return
+	}
+	m.ownershipStore = store
+}
+
+func (m *HostManager) ownership() *HostOwnershipStore {
+	if m != nil && m.ownershipStore != nil {
+		return m.ownershipStore
+	}
+	return GetDefaultOwnershipStore()
 }
 
 // GetVersionChecker 获取宿主版本检测器实例
@@ -207,6 +225,19 @@ func (m *HostManager) configuredEditorExecutables() map[model.HostType]string {
 	return configured
 }
 
+// CustomPath 线程安全地读取指定宿主的自定义安装路径。
+func (m *HostManager) CustomPath(hostType string) string {
+	return m.customPath(hostType)
+}
+
+// ScanProcessesContext 优先使用测试注入的进程扫描钩子，否则执行系统进程表扫描。
+func (m *HostManager) ScanProcessesContext(ctx context.Context) ([]ProcessSnapshot, error) {
+	if m != nil && m.scanProcessesHook != nil {
+		return m.scanProcessesHook(ctx)
+	}
+	return NewProcessProbe().ScanProcesses(ctx)
+}
+
 // customPath 线程安全地读取指定宿主的自定义安装路径。
 func (m *HostManager) customPath(hostType string) string {
 	m.customPathsMu.RLock()
@@ -243,15 +274,21 @@ type hostScan struct {
 	launchReceiptRead bool
 	launchReceipt     *model.LaunchReceipt
 	launchReceiptErr  error
+
+	ownershipStore *HostOwnershipStore
 }
 
 func (s *hostScan) readExternalSystemUrl(ctx context.Context) (string, error) {
+	store := GetDefaultOwnershipStore()
+	if s != nil && s.ownershipStore != nil {
+		store = s.ownershipStore
+	}
 	if s == nil {
-		url, _, err := GetDefaultOwnershipStore().ReadExternalSystemUrlCheckedContext(ctx)
+		url, _, err := store.ReadExternalSystemUrlCheckedContext(ctx)
 		return url, err
 	}
 	if !s.externalEnvRead {
-		s.externalUrl, _, s.externalEnvErr = GetDefaultOwnershipStore().ReadExternalSystemUrlCheckedContext(ctx)
+		s.externalUrl, _, s.externalEnvErr = store.ReadExternalSystemUrlCheckedContext(ctx)
 		s.externalEnvRead = true
 	}
 	return s.externalUrl, s.externalEnvErr
@@ -333,9 +370,10 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	}
 	snapshots = resolveProcessAncestry(snapshots, configured)
 	scan := &hostScan{
-		ctx:        parent,
-		pidsByType: make(map[model.HostType][]int, 4),
-		processes:  snapshots,
+		ctx:            parent,
+		pidsByType:     make(map[model.HostType][]int, 4),
+		processes:      snapshots,
+		ownershipStore: m.ownership(),
 	}
 	for _, snapshot := range snapshots {
 		if snapshot.PID <= 0 {
@@ -449,6 +487,7 @@ func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, 
 		// 与 ps 无关。这里降级为「运行态未知」而不是把四个宿主整体短路成
 		// UNAVAILABLE，否则已安装的宿主会被误报成未安装。
 		scan = degradedHostScan(ctx)
+		scan.ownershipStore = m.ownership()
 	}
 
 	results := make([]model.HostDetailedStatus, 0, len(hostAdapters))

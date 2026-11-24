@@ -7,7 +7,7 @@ import (
 	"unicode"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -323,7 +323,7 @@ func resolveDirectHostHUDAccount(
 	if strings.TrimSpace(string(hostType)) == "" {
 		return "", nil
 	}
-	if cand := host.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
+	if cand := account.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
 		if acc := findAccountByEmailReadOnly(s.accountStore, cand); acc != nil {
 			return strings.ToLower(strings.TrimSpace(acc.Profile.Email)), acc
 		}

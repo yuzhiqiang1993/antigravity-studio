@@ -174,71 +174,9 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 	servingID := p.selectors.FindServingAccount(effectiveStrategy, effectiveHostID, family)
 	switch effectiveStrategy {
 	case model.StrategyStickySession, model.StrategyRoundRobin:
-		if family == model.QuotaGroupGeminiArgon {
-			quotas := p.getQuotas()
-			dCtx := model.AccountDecisionContext{HostAccountID: effectiveHostID, ModelID: modelID, ActiveHostIDs: activeHostIDs}
-			candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
-			var blocked bool
-			candidates, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, modelID, cfg, candidates)
-			if blocked {
-				return nil
-			}
-			for _, candidate := range SortAccountsByUtility(candidates, quotas, family, effectiveCandidateMinPercent(cfg.CandidateMinPercent)) {
-				if candidate.ID != effectiveHostID && candidate.ID != servingID {
-					return []model.AccountInfo{store.SnapshotAccount(candidate)}
-				}
-			}
-			return nil
-		}
-		candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
-		for _, c := range candidates {
-			if c.ID != servingID {
-				return []model.AccountInfo{store.SnapshotAccount(c)}
-			}
-		}
-		return nil
+		return p.selectStickyTopRelayBackup(accounts, activeHostIDs, cfg, effectiveHostID, modelID, family, servingID)
 	case model.StrategyResetFirst:
-		quotas := p.getQuotas()
-		dCtx := model.AccountDecisionContext{
-			HostAccountID: effectiveHostID,
-			ModelID:       modelID,
-		}
-		candidates := filterEligibleCandidates(
-			accounts,
-			quotas,
-			dCtx,
-			cfg,
-			p.cooldownTracker,
-			p.circuitBreaker,
-			false,
-			false,
-		)
-		var blocked bool
-		candidates, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, modelID, cfg, candidates)
-		if blocked {
-			return nil
-		}
-		sorted := SortAccountsByResetPriority(candidates, quotas, ResolveQuotaFamily(modelID))
-		var standby *model.AccountInfo
-		for i := range sorted {
-			if sorted[i].ID != servingID && sorted[i].ID != effectiveHostID {
-				standby = &sorted[i]
-				break
-			}
-		}
-		if standby == nil && family != model.QuotaGroupGeminiArgon {
-			for i := range sorted {
-				if sorted[i].ID != servingID {
-					standby = &sorted[i]
-					break
-				}
-			}
-		}
-		if standby != nil {
-			return []model.AccountInfo{store.SnapshotAccount(*standby)}
-		}
-		return nil
-
+		return p.selectResetFirstTopRelayBackup(accounts, cfg, effectiveHostID, modelID, family, servingID)
 	default:
 		candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
 		for _, c := range candidates {
@@ -248,4 +186,82 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 		}
 		return nil
 	}
+}
+
+func (p *AccountPool) selectStickyTopRelayBackup(
+	accounts []model.AccountInfo,
+	activeHostIDs []string,
+	cfg model.AccountPoolRelayConfig,
+	effectiveHostID, modelID, family, servingID string,
+) []model.AccountInfo {
+	if family == model.QuotaGroupGeminiArgon {
+		quotas := p.getQuotas()
+		dCtx := model.AccountDecisionContext{HostAccountID: effectiveHostID, ModelID: modelID, ActiveHostIDs: activeHostIDs}
+		candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
+		var blocked bool
+		candidates, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, modelID, cfg, candidates)
+		if blocked {
+			return nil
+		}
+		for _, candidate := range SortAccountsByUtility(candidates, quotas, family, effectiveCandidateMinPercent(cfg.CandidateMinPercent)) {
+			if candidate.ID != effectiveHostID && candidate.ID != servingID {
+				return []model.AccountInfo{store.SnapshotAccount(candidate)}
+			}
+		}
+		return nil
+	}
+	candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
+	for _, c := range candidates {
+		if c.ID != servingID {
+			return []model.AccountInfo{store.SnapshotAccount(c)}
+		}
+	}
+	return nil
+}
+
+func (p *AccountPool) selectResetFirstTopRelayBackup(
+	accounts []model.AccountInfo,
+	cfg model.AccountPoolRelayConfig,
+	effectiveHostID, modelID, family, servingID string,
+) []model.AccountInfo {
+	quotas := p.getQuotas()
+	dCtx := model.AccountDecisionContext{
+		HostAccountID: effectiveHostID,
+		ModelID:       modelID,
+	}
+	candidates := filterEligibleCandidates(
+		accounts,
+		quotas,
+		dCtx,
+		cfg,
+		p.cooldownTracker,
+		p.circuitBreaker,
+		false,
+		false,
+	)
+	var blocked bool
+	candidates, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, modelID, cfg, candidates)
+	if blocked {
+		return nil
+	}
+	sorted := SortAccountsByResetPriority(candidates, quotas, ResolveQuotaFamily(modelID))
+	var standby *model.AccountInfo
+	for i := range sorted {
+		if sorted[i].ID != servingID && sorted[i].ID != effectiveHostID {
+			standby = &sorted[i]
+			break
+		}
+	}
+	if standby == nil && family != model.QuotaGroupGeminiArgon {
+		for i := range sorted {
+			if sorted[i].ID != servingID {
+				standby = &sorted[i]
+				break
+			}
+		}
+	}
+	if standby != nil {
+		return []model.AccountInfo{store.SnapshotAccount(*standby)}
+	}
+	return nil
 }

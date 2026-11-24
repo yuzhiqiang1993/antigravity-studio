@@ -6,9 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -29,11 +27,11 @@ func wireProxyRouting(svc *StudioService) {
 		})
 		proxyServer.SetCatalogProbe(svc.catalogProbe)
 		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
-			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
+			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
 		})
 		proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
-			IsKnownVsCodeSessionFn: host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession,
-			ResolvePortClientFn:    host.GetDefaultPortHostTracker().ResolveClient,
+			IsKnownVsCodeSessionFn: svc.vsCodeHelper().IsKnownVsCodeSession,
+			ResolvePortClientFn:    svc.portTracker().ResolveClient,
 		})
 	}
 }
@@ -62,7 +60,7 @@ func wireHostAccountProviders(svc *StudioService) {
 			return []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]}
 		})
 		proxyServer.SetOnObservedHostAccount(hostAccountSync.RecordObservedHostEmail)
-		proxyServer.SetTokenEmailResolver(auth.GetDefaultOAuthManager().ResolveUserEmailContext)
+		proxyServer.SetTokenEmailResolver(svc.oauthFlowManager().ResolveUserEmailContext)
 	}
 
 	// 备用候选预览与真实选号共用同一份「其它宿主登录账号」证据，避免界面显示

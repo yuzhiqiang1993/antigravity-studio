@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -299,7 +299,7 @@ func groupHUDInFlightSessions(s *StudioService, sessions []model.ActiveSessionNo
 	return grouped
 }
 
-func (h *composerHUDCoordinator) enqueuePush(cdpManager *host.CDPManager, convID string) {
+func (h *composerHUDCoordinator) enqueuePush(cdpManager *cdp.CDPManager, convID string) {
 	if h == nil || cdpManager == nil || h.pushCh == nil {
 		return
 	}

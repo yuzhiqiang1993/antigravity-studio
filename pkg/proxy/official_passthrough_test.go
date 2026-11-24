@@ -18,12 +18,13 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
 func TestOfficialDisabledHostCredentials(t *testing.T) {
-	previous := getClientSourceResolver()
-	SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "Antigravity IDE" }})
-	t.Cleanup(func() { SetDefaultClientSourceResolver(previous) })
+	previous := requestctx.GetClientSourceResolver()
+	requestctx.SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "Antigravity IDE" }})
+	t.Cleanup(func() { requestctx.SetDefaultClientSourceResolver(previous) })
 	for _, entry := range []struct {
 		path   string
 		direct bool
@@ -463,18 +464,18 @@ func TestObserveIncomingHostAccountResolvesExactAndOAuthTokens(t *testing.T) {
 }
 
 func TestOfficialChatSessionCachesClientSourceWithoutRepeatedPortProbe(t *testing.T) {
-	sessionSourceCache.Clear()
-	t.Cleanup(sessionSourceCache.Clear)
+	requestctx.ClearSessionSourceCache()
+	t.Cleanup(requestctx.ClearSessionSourceCache)
 
 	var portProbes atomic.Int32
-	previous := getClientSourceResolver()
-	SetDefaultClientSourceResolver(ClientSourceDetectors{
+	previous := requestctx.GetClientSourceResolver()
+	requestctx.SetDefaultClientSourceResolver(ClientSourceDetectors{
 		ResolvePortClientFn: func(int, int) string {
 			portProbes.Add(1)
 			return "Antigravity IDE"
 		},
 	})
-	t.Cleanup(func() { SetDefaultClientSourceResolver(previous) })
+	t.Cleanup(func() { requestctx.SetDefaultClientSourceResolver(previous) })
 
 	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {

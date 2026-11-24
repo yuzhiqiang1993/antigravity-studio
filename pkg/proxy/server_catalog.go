@@ -11,6 +11,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -62,60 +63,16 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	var cachedClientSource string
 	resolveCatalogClientSource := func() string {
 		if cachedClientSource == "" {
-			cachedClientSource = DetectClientSource(r)
+			cachedClientSource = s.detectClientSource(r)
 		}
 		return cachedClientSource
 	}
 	if respStatus >= 200 && respStatus < 300 && len(respBody) > 0 {
-		rawStr := string(respBody)
-		clientSource := resolveCatalogClientSource()
-		incomingHost := model.NormalizeOfficialCatalogHostType(clientSource)
-		activeCatalogHost := s.effectiveOfficialCatalogHost()
-		isLegacyNodeSubset := strings.Contains(strings.ToLower(r.UserAgent()), "google-api-nodejs-client")
-		allowAuthoritativeClient := (!isLegacyNodeSubset && incomingHost != "" && incomingHost == activeCatalogHost) ||
-			(strings.TrimSpace(r.UserAgent()) == "" && clientSource == "Other Client")
-		canRefreshAuthoritative := !relayDisabled && allowAuthoritativeClient &&
-			activeAppAccount != nil && catalogAccount != nil && catalogAccount.ID == activeAppAccount.ID
-		catalogAccountID := ""
-		if catalogAccount != nil {
-			catalogAccountID = catalogAccount.ID
-		}
-		if scopedCatalog {
-			canRefreshAuthoritative = !relayDisabled && allowAuthoritativeClient &&
-				catalogSource.AccountID != "" && catalogAccountID == catalogSource.AccountID && incomingHost == catalogSource.Host
-		}
-		excludedIDs := catalog.ExcludedCustomModelIDs(&cfg)
-		identityModels := catalog.ParseCatalogIdentityModels(rawStr)
-		log.Printf("[ProxyCatalog] path=%s client=%q allowOverwrite=%t ua=%q respModels=%d account=%s",
-			cleanPath, clientSource, canRefreshAuthoritative, r.UserAgent(),
-			len(identityModels), catalogAccountID)
-		var catalogIncomplete bool
-		if scopedCatalog {
-			catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID, catalogSource)
-		} else {
-			catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
-		}
-		if !catalogIncomplete && s.usesGlobalOutboundRoute(catalogAccount) && len(identityModels) > 0 {
-			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
-				Healthy:     true,
-				Kind:        model.UpstreamHealthHealthy,
-				Source:      "proxy_catalog",
-				GlobalRoute: true,
-			})
-		}
-		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
-		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(modified))
-			return
-		}
-		w.WriteHeader(respStatus)
-		_, _ = w.Write(respBody)
+		s.writeOfficialCatalogSuccess(w, r, &cfg, proxyPort, cleanPath, respBody, respStatus, scopedCatalog, catalogSource, catalogAccount, activeAppAccount, relayDisabled, resolveCatalogClientSource())
 		return
 	}
 
 	s.reportCatalogFetchFailure(catalogAccount, respStatus, respBody)
-
 	if useHostIdentity {
 		if respStatus == 0 {
 			http.Error(w, "宿主模型目录不可达", http.StatusBadGateway)
@@ -125,8 +82,67 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		_, _ = w.Write(respBody)
 		return
 	}
-
 	s.writeOfficialCatalogFallback(w, &cfg, proxyPort, r.URL.Path, respStatus, respBody, scopedCatalog, catalogSource, catalogAccount, resolveCatalogClientSource)
+}
+
+func (s *Server) writeOfficialCatalogSuccess(
+	w http.ResponseWriter,
+	r *http.Request,
+	cfg *model.AppConfig,
+	proxyPort int,
+	cleanPath string,
+	respBody []byte,
+	respStatus int,
+	scopedCatalog bool,
+	catalogSource catalog.Source,
+	catalogAccount *model.AccountInfo,
+	activeAppAccount *model.AccountInfo,
+	relayDisabled bool,
+	clientSource string,
+) {
+	rawStr := string(respBody)
+	incomingHost := model.NormalizeOfficialCatalogHostType(clientSource)
+	activeCatalogHost := s.effectiveOfficialCatalogHost()
+	isLegacyNodeSubset := strings.Contains(strings.ToLower(r.UserAgent()), "google-api-nodejs-client")
+	allowAuthoritativeClient := (!isLegacyNodeSubset && incomingHost != "" && incomingHost == activeCatalogHost) ||
+		(strings.TrimSpace(r.UserAgent()) == "" && clientSource == "Other Client")
+	canRefreshAuthoritative := !relayDisabled && allowAuthoritativeClient &&
+		activeAppAccount != nil && catalogAccount != nil && catalogAccount.ID == activeAppAccount.ID
+	catalogAccountID := ""
+	if catalogAccount != nil {
+		catalogAccountID = catalogAccount.ID
+	}
+	if scopedCatalog {
+		canRefreshAuthoritative = !relayDisabled && allowAuthoritativeClient &&
+			catalogSource.AccountID != "" && catalogAccountID == catalogSource.AccountID && incomingHost == catalogSource.Host
+	}
+	excludedIDs := catalog.ExcludedCustomModelIDs(cfg)
+	identityModels := catalog.ParseCatalogIdentityModels(rawStr)
+	log.Printf("[ProxyCatalog] path=%s client=%q allowOverwrite=%t ua=%q respModels=%d account=%s",
+		cleanPath, clientSource, canRefreshAuthoritative, r.UserAgent(),
+		len(identityModels), catalogAccountID)
+	var catalogIncomplete bool
+	if scopedCatalog {
+		catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID, catalogSource)
+	} else {
+		catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
+	}
+	if !catalogIncomplete && s.usesGlobalOutboundRoute(catalogAccount) && len(identityModels) > 0 {
+		s.emitUpstreamHealthSignal(UpstreamHealthSignal{
+			Healthy:     true,
+			Kind:        model.UpstreamHealthHealthy,
+			Source:      "proxy_catalog",
+			GlobalRoute: true,
+		})
+	}
+	officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, cfg)
+	if modified, modErr := catalog.BuildModifiedCatalog(rawStr, cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(modified))
+		return
+	}
+	w.WriteHeader(respStatus)
+	_, _ = w.Write(respBody)
 }
 
 func (s *Server) writeOfficialCatalogFallback(
@@ -161,7 +177,7 @@ func (s *Server) writeOfficialCatalogFallback(
 		}
 	}
 	if catalog.HasCustomModels(cfg) {
-		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, IsCloudCodeEnvelope(rawPath)); fbErr == nil && fallback != "" {
+		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, codec.IsCloudCodeEnvelope(rawPath)); fbErr == nil && fallback != "" {
 			if s.usesGlobalOutboundRoute(catalogAccount) {
 				s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 					Healthy:     false,

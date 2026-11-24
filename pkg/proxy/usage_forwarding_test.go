@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -89,8 +91,8 @@ func TestUsageActivityForwarding(t *testing.T) {
 			if w.Code != 200 {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
-			downstream := DetectDownstreamProtocol(tc.path)
-			if tc.official || !NeedsConversion(downstream, tc.protocol) {
+			downstream := codec.DetectDownstreamProtocol(tc.path)
+			if tc.official || !codec.NeedsConversion(downstream, tc.protocol) {
 				if w.Body.String() != tc.payload {
 					t.Fatal("passthrough wire changed")
 				}
@@ -98,12 +100,12 @@ func TestUsageActivityForwarding(t *testing.T) {
 				var baseline string
 				if tc.stream {
 					recorder := httptest.NewRecorder()
-					if _, err := ConvertStream(recorder, strings.NewReader(tc.payload), tc.protocol, downstream, false, "custom", nil); err != nil {
+					if _, err := sse.ConvertStream(recorder, strings.NewReader(tc.payload), tc.protocol, downstream, false, "custom", nil); err != nil {
 						t.Fatal(err)
 					}
 					baseline = recorder.Body.String()
 				} else {
-					payload, _, err := ConvertNonStream([]byte(tc.payload), tc.protocol, downstream, false, "custom")
+					payload, _, err := sse.ConvertNonStream([]byte(tc.payload), tc.protocol, downstream, false, "custom")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -219,17 +221,17 @@ func TestUsagePricingMetadata(t *testing.T) {
 			body := fmt.Sprintf(`{"responseId":"upstream-id","response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"cachedContentTokenCount":30,"thoughtsTokenCount":10,"totalTokenCount":%d}}}`, total)
 			for _, stream := range []bool{false, true} {
 				t.Run(fmt.Sprintf("total=%d/stream=%v", total, stream), func(t *testing.T) {
-					var metrics *SSEMetrics
+					var metrics *sse.SSEMetrics
 					if stream {
 						// The first snapshot cannot yet account for the reported total.
 						wire := "data: " + `{"usageMetadata":{"promptTokenCount":100,"totalTokenCount":140}}` + "\n\ndata: " + body + "\n\n"
 						var err error
-						metrics, err = StreamSSEThrough(httptest.NewRecorder(), strings.NewReader(wire), nil)
+						metrics, err = sse.StreamSSEThrough(httptest.NewRecorder(), strings.NewReader(wire), nil)
 						if err != nil {
 							t.Fatal(err)
 						}
 					} else {
-						metrics = observeNonStreamUsage([]byte(body), nil)
+						metrics = sse.ObserveNonStreamUsage([]byte(body), nil)
 					}
 					complete := total == 140
 					got := []int{metrics.InputTokens, metrics.OutputTokens, metrics.CacheReadTokens, metrics.CacheWriteTokens, metrics.ReasoningTokens, metrics.TotalTokens}
@@ -263,7 +265,7 @@ func TestUsagePricingMetadata(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				wire := fmt.Sprintf("data: {\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40,\"total_tokens\":%d}}\n\ndata: {\"usage\":%s}\n\ndata: [DONE]\n\n", tc.initialTotal, tc.usage)
 				w := httptest.NewRecorder()
-				metrics, err := StreamSSEThrough(w, strings.NewReader(wire), nil)
+				metrics, err := sse.StreamSSEThrough(w, strings.NewReader(wire), nil)
 				if err != nil || metrics.ResponseError || w.Body.String() != wire {
 					t.Fatalf("usage changed forwarding or response classification: metrics=%+v err=%v", metrics, err)
 				}
@@ -279,7 +281,7 @@ func TestUsagePricingMetadata(t *testing.T) {
 			})
 		}
 	})
-	m := &SSEMetrics{InputTokens: 70, OutputTokens: 30, CacheReadTokens: 30, CacheWriteTokens: 5, ReasoningTokens: 10, UsageComplete: true, ResponseID: "upstream-id"}
+	m := &sse.SSEMetrics{InputTokens: 70, OutputTokens: 30, CacheReadTokens: 30, CacheWriteTokens: 5, ReasoningTokens: 10, UsageComplete: true, ResponseID: "upstream-id"}
 	for _, tc := range []struct {
 		key                      string
 		complete, matched, lower bool

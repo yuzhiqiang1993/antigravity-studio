@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -235,7 +235,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	}
 	defer release()
 
-	syncHostLaunchConfig(s.configStore)
+	syncHostLaunchConfig(s.processMgr(), s.configStore)
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.hostAccountSync != nil {
 			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
@@ -245,7 +245,10 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 				s.hostAccountSync.EndSwitchCommitted(report != nil && report.PrimaryAccountUpdated, switchErr)
 			}()
 		}
-		coordinator := host.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry)
+		coordinator := account.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry)
+		coordinator.SetOAuthManager(s.oauthFlowManager())
+		coordinator.SetProcessManager(s.processMgr())
+		coordinator.SetOwnershipStore(s.ownership())
 		return coordinator.ExecuteSwitchContext(ctx, req, nil)
 	}()
 	if report != nil {
@@ -273,11 +276,11 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	if ctx.Err() != nil {
 		return report, err
 	}
-	if err == nil || (report != nil && report.PrimaryAccountUpdated && errors.Is(err, host.ErrSwitchRollbackIncomplete)) {
+	if err == nil || (report != nil && report.PrimaryAccountUpdated && errors.Is(err, account.ErrSwitchRollbackIncomplete)) {
 		handleHostActiveAccountChanged(s)
 	}
 	rpcErr := err
-	if report != nil && errors.Is(err, host.ErrSwitchRollbackIncomplete) {
+	if report != nil && errors.Is(err, account.ErrSwitchRollbackIncomplete) {
 		rpcErr = nil
 	}
 	s.enforceRelayAccountCountGuard()
@@ -362,7 +365,7 @@ func refreshAccountTokenContext(s *StudioService, ctx context.Context, refreshTo
 			}
 		}
 	}
-	accessToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, acc, s.clientRegistry)
+	accessToken, expiresAt, err := s.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, s.clientRegistry)
 	if err != nil {
 		return "", err
 	}

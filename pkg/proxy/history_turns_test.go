@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
-func assertHistoryTurns(t *testing.T, req *proxy.NeutralRequest, anthropic, gemini string) {
+func assertHistoryTurns(t *testing.T, req *codec.NeutralRequest, anthropic, gemini string) {
 	t.Helper()
 	for _, tc := range []struct {
 		protocol string
@@ -20,7 +20,7 @@ func assertHistoryTurns(t *testing.T, req *proxy.NeutralRequest, anthropic, gemi
 		{model.ProtocolGeminiGenerateContent, "contents", gemini},
 	} {
 		t.Run(tc.protocol, func(t *testing.T) {
-			raw, err := proxy.BuildUpstreamBody(tc.protocol, req, nil, nil)
+			raw, err := codec.BuildUpstreamBody(tc.protocol, req, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,10 +43,10 @@ func assertHistoryTurns(t *testing.T, req *proxy.NeutralRequest, anthropic, gemi
 func TestHistoryTurnsParallelTools(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		protocol proxy.DownstreamProtocol
+		protocol codec.DownstreamProtocol
 		body     string
 	}{
-		{"Chat", proxy.DownstreamOpenAIChat, `{"messages":[
+		{"Chat", codec.DownstreamOpenAIChat, `{"messages":[
 			{"role":"user","content":"run"},
 			{"role":"assistant","content":"plan","tool_calls":[
 				{"id":"A","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"a\"}"}},
@@ -57,7 +57,7 @@ func TestHistoryTurnsParallelTools(t *testing.T) {
 			{"role":"user","content":"continue"},
 			{"role":"assistant","content":"done"}
 		]}`},
-		{"Responses", proxy.DownstreamOpenAIResponses, `{"input":[
+		{"Responses", codec.DownstreamOpenAIResponses, `{"input":[
 			{"role":"user","content":"run"},
 			{"role":"assistant","content":[{"type":"output_text","text":"plan"}]},
 			{"type":"function_call","call_id":"A","name":"lookup","arguments":"{\"q\":\"a\"}"},
@@ -69,7 +69,7 @@ func TestHistoryTurnsParallelTools(t *testing.T) {
 		]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req, err := proxy.ParseInboundRequestWithDiagnostics([]byte(tc.body), false, nil, tc.protocol)
+			req, err := codec.ParseInboundRequestWithDiagnostics([]byte(tc.body), false, nil, tc.protocol)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,32 +99,32 @@ func TestHistoryTurnsParallelTools(t *testing.T) {
 }
 
 func TestHistoryTurnsPreserveBlocksAndSkipEmpty(t *testing.T) {
-	empty := func(role proxy.NeutralRole) proxy.NeutralMessage {
-		return proxy.NeutralMessage{Role: role, Contents: []proxy.NeutralContent{{Kind: proxy.NeutralContentText}}}
+	empty := func(role codec.NeutralRole) codec.NeutralMessage {
+		return codec.NeutralMessage{Role: role, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText}}}
 	}
-	req := &proxy.NeutralRequest{Messages: []proxy.NeutralMessage{
-		empty(proxy.NeutralRoleAssistant),
-		{Role: proxy.NeutralRoleUser, Contents: []proxy.NeutralContent{{Kind: proxy.NeutralContentText, Text: "first"}}},
-		empty(proxy.NeutralRoleAssistant),
-		{Role: proxy.NeutralRoleUser, Contents: []proxy.NeutralContent{
-			{Kind: proxy.NeutralContentImage, MimeType: "image/png", Data: "aW1hZ2U="},
-			{Kind: proxy.NeutralContentText, Text: "second"},
+	req := &codec.NeutralRequest{Messages: []codec.NeutralMessage{
+		empty(codec.NeutralRoleAssistant),
+		{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "first"}}},
+		empty(codec.NeutralRoleAssistant),
+		{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{
+			{Kind: codec.NeutralContentImage, MimeType: "image/png", Data: "aW1hZ2U="},
+			{Kind: codec.NeutralContentText, Text: "second"},
 		}},
-		{Role: proxy.NeutralRoleAssistant, Contents: []proxy.NeutralContent{
-			{Kind: proxy.NeutralContentToolCall, ToolCallID: "A", ToolName: "lookup"},
-			{Kind: proxy.NeutralContentToolCall, ToolCallID: "B", ToolName: "lookup"},
+		{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{
+			{Kind: codec.NeutralContentToolCall, ToolCallID: "A", ToolName: "lookup"},
+			{Kind: codec.NeutralContentToolCall, ToolCallID: "B", ToolName: "lookup"},
 		}},
-		empty(proxy.NeutralRoleUser),
-		{Role: proxy.NeutralRoleTool, Contents: []proxy.NeutralContent{
-			{Kind: proxy.NeutralContentToolResult, ToolCallID: "A", ToolName: "lookup"},
-			{Kind: proxy.NeutralContentText, Text: "between"},
-			{Kind: proxy.NeutralContentToolResult, ToolCallID: "B", ToolName: "lookup", Text: "plain result"},
+		empty(codec.NeutralRoleUser),
+		{Role: codec.NeutralRoleTool, Contents: []codec.NeutralContent{
+			{Kind: codec.NeutralContentToolResult, ToolCallID: "A", ToolName: "lookup"},
+			{Kind: codec.NeutralContentText, Text: "between"},
+			{Kind: codec.NeutralContentToolResult, ToolCallID: "B", ToolName: "lookup", Text: "plain result"},
 		}},
-		empty(proxy.NeutralRoleAssistant),
-		{Role: proxy.NeutralRoleUser, Contents: []proxy.NeutralContent{{Kind: proxy.NeutralContentText, Text: "continue"}}},
-		{Role: proxy.NeutralRoleAssistant, Contents: []proxy.NeutralContent{{Kind: proxy.NeutralContentText, Text: "done"}}},
-		empty(proxy.NeutralRoleUser),
-		{Role: proxy.NeutralRoleTool},
+		empty(codec.NeutralRoleAssistant),
+		{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "continue"}}},
+		{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "done"}}},
+		empty(codec.NeutralRoleUser),
+		{Role: codec.NeutralRoleTool},
 	}}
 	assertHistoryTurns(t, req, `[
 		{"role":"user","content":[{"type":"text","text":"first"},
@@ -154,8 +154,8 @@ func TestHistoryTurnsPreserveBlocksAndSkipEmpty(t *testing.T) {
 		{"role":"model","parts":[{"text":"done"}]}
 	]`)
 	t.Run("all empty", func(t *testing.T) {
-		assertHistoryTurns(t, &proxy.NeutralRequest{Messages: []proxy.NeutralMessage{
-			empty(proxy.NeutralRoleUser), empty(proxy.NeutralRoleAssistant), {Role: proxy.NeutralRoleTool},
+		assertHistoryTurns(t, &codec.NeutralRequest{Messages: []codec.NeutralMessage{
+			empty(codec.NeutralRoleUser), empty(codec.NeutralRoleAssistant), {Role: codec.NeutralRoleTool},
 		}}, `[]`, `[]`)
 	})
 }

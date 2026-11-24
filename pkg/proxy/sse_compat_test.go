@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 type sseCompatErrorReader struct{ err error }
@@ -19,7 +20,7 @@ func (r sseCompatErrorReader) Read([]byte) (int, error) { return 0, r.err }
 func TestSSECompatTransportErrors(t *testing.T) {
 	for _, readErr := range []error{io.ErrUnexpectedEOF, context.Canceled} {
 		w := httptest.NewRecorder()
-		metrics, err := proxy.ConvertStream(w, io.MultiReader(strings.NewReader("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n"), sseCompatErrorReader{readErr}), model.ProtocolOpenAIResponses, proxy.DownstreamOpenAIResponses, false, "client", nil)
+		metrics, err := sse.ConvertStream(w, io.MultiReader(strings.NewReader("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n"), sseCompatErrorReader{readErr}), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIResponses, false, "client", nil)
 		if err == nil || !strings.Contains(err.Error(), readErr.Error()) || !metrics.ResponseError {
 			t.Fatalf("transport failure: %v %+v", err, metrics)
 		}
@@ -37,7 +38,7 @@ func TestSSECompatErrorPayloadWinsOverEvent(t *testing.T) {
 			event = "message_stop"
 		}
 		w := httptest.NewRecorder()
-		_, err := proxy.ConvertStream(w, strings.NewReader("event: "+event+"\ndata: {\"error\":{\"message\":\"history rejected\"}}\n\n"), protocol, proxy.DownstreamOpenAIResponses, false, "client", nil)
+		_, err := sse.ConvertStream(w, strings.NewReader("event: "+event+"\ndata: {\"error\":{\"message\":\"history rejected\"}}\n\n"), protocol, codec.DownstreamOpenAIResponses, false, "client", nil)
 		if err == nil || !strings.Contains(err.Error(), "history rejected") || strings.Contains(w.Body.String(), `"type":"response.completed"`) {
 			t.Fatalf("error masked: err=%v body=%s", err, w.Body.String())
 		}
@@ -53,7 +54,7 @@ func TestSSECompatEventNames(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			_, err := proxy.ConvertStream(w, strings.NewReader(tc.stream), tc.protocol, proxy.DownstreamOpenAIResponses, false, "client", nil)
+			_, err := sse.ConvertStream(w, strings.NewReader(tc.stream), tc.protocol, codec.DownstreamOpenAIResponses, false, "client", nil)
 			if err != nil || !strings.Contains(w.Body.String(), "answer") || !strings.Contains(w.Body.String(), `"type":"response.completed"`) {
 				t.Fatalf("event-only stream: err=%v body=%s", err, w.Body.String())
 			}
@@ -80,7 +81,7 @@ func TestSSECompatFailuresRemainFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			metrics, err := proxy.ConvertStream(w, strings.NewReader(tc.stream), model.ProtocolOpenAIResponses, proxy.DownstreamOpenAIResponses, false, "client", nil)
+			metrics, err := sse.ConvertStream(w, strings.NewReader(tc.stream), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIResponses, false, "client", nil)
 			if err == nil || !strings.Contains(err.Error(), tc.wantError) || metrics == nil || !metrics.ResponseError {
 				t.Fatalf("failure: err=%v metrics=%+v", err, metrics)
 			}
@@ -101,10 +102,10 @@ func TestSSECompatFailuresRemainFailures(t *testing.T) {
 }
 
 func TestSSECompatFailureAcrossDownstreams(t *testing.T) {
-	for _, downstream := range []proxy.DownstreamProtocol{proxy.DownstreamGemini, proxy.DownstreamOpenAIChat, proxy.DownstreamAnthropic, proxy.DownstreamOpenAIResponses} {
+	for _, downstream := range []codec.DownstreamProtocol{codec.DownstreamGemini, codec.DownstreamOpenAIChat, codec.DownstreamAnthropic, codec.DownstreamOpenAIResponses} {
 		t.Run(string(downstream), func(t *testing.T) {
 			w := httptest.NewRecorder()
-			_, err := proxy.ConvertStream(w, strings.NewReader("data: [DONE]\n\n"), model.ProtocolOpenAIResponses, downstream, downstream == proxy.DownstreamGemini, "client", nil)
+			_, err := sse.ConvertStream(w, strings.NewReader("data: [DONE]\n\n"), model.ProtocolOpenAIResponses, downstream, downstream == codec.DownstreamGemini, "client", nil)
 			if err == nil || !strings.Contains(w.Body.String(), "协议终止事件前结束") {
 				t.Fatalf("missing protocol error: err=%v body=%s", err, w.Body.String())
 			}
@@ -118,7 +119,7 @@ func TestSSECompatFailureAcrossDownstreams(t *testing.T) {
 }
 
 func TestSSEKeepAliveDuringSlowUpstream(t *testing.T) {
-	restore := proxy.SetSSEKeepAliveIntervalForTest(15 * time.Millisecond)
+	restore := sse.SetSSEKeepAliveIntervalForTest(15 * time.Millisecond)
 	defer restore()
 
 	t.Run("ConvertStream", func(t *testing.T) {
@@ -130,7 +131,7 @@ func TestSSEKeepAliveDuringSlowUpstream(t *testing.T) {
 		}()
 
 		w := httptest.NewRecorder()
-		_, err := proxy.ConvertStream(w, pr, model.ProtocolOpenAIChatCompletions, proxy.DownstreamOpenAIChat, false, "client-model", nil)
+		_, err := sse.ConvertStream(w, pr, model.ProtocolOpenAIChatCompletions, codec.DownstreamOpenAIChat, false, "client-model", nil)
 		if err != nil {
 			t.Fatalf("ConvertStream error = %v", err)
 		}
@@ -152,7 +153,7 @@ func TestSSEKeepAliveDuringSlowUpstream(t *testing.T) {
 		}()
 
 		w := httptest.NewRecorder()
-		_, err := proxy.StreamSSEThrough(w, pr, nil)
+		_, err := sse.StreamSSEThrough(w, pr, nil)
 		if err != nil {
 			t.Fatalf("StreamSSEThrough error = %v", err)
 		}

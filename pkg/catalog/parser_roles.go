@@ -113,32 +113,7 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 	}
 
 	// 4. clientModelRoles (支持 map 或 array)
-	if clientRoles, ok := response["clientModelRoles"].(map[string]any); ok {
-		for role, ids := range clientRoles {
-			add(strings.ToLower(role), parseStringValues(ids))
-		}
-	} else if clientRolesArr, ok := response["clientModelRoles"].([]any); ok {
-		for _, elem := range clientRolesArr {
-			if roleObj, ok := elem.(map[string]any); ok {
-				role := strings.ToLower(firstNonEmpty(
-					itemString(roleObj, "role"),
-					itemString(roleObj, "name"),
-					itemString(roleObj, "id"),
-				))
-				if role != "" {
-					var rawList any
-					if v, ok := roleObj["modelIds"]; ok {
-						rawList = v
-					} else if v, ok := roleObj["models"]; ok {
-						rawList = v
-					} else if v, ok := roleObj["ids"]; ok {
-						rawList = v
-					}
-					add(role, parseStringValues(rawList))
-				}
-			}
-		}
-	}
+	parseClientModelRoles(response["clientModelRoles"], add)
 
 	// 5. 兼容历史 roleModelIds 与 roles 字典
 	for _, field := range []string{"roleModelIds", "roles"} {
@@ -160,6 +135,42 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 	}
 
 	return out, hasMetadata
+}
+
+func parseClientModelRoles(raw any, add func(string, []string)) {
+	if clientRoles, ok := raw.(map[string]any); ok {
+		for role, ids := range clientRoles {
+			add(strings.ToLower(role), parseStringValues(ids))
+		}
+		return
+	}
+	clientRolesArr, ok := raw.([]any)
+	if !ok {
+		return
+	}
+	for _, elem := range clientRolesArr {
+		roleObj, ok := elem.(map[string]any)
+		if !ok {
+			continue
+		}
+		role := strings.ToLower(firstNonEmpty(
+			itemString(roleObj, "role"),
+			itemString(roleObj, "name"),
+			itemString(roleObj, "id"),
+		))
+		if role == "" {
+			continue
+		}
+		var rawList any
+		if v, ok := roleObj["modelIds"]; ok {
+			rawList = v
+		} else if v, ok := roleObj["models"]; ok {
+			rawList = v
+		} else if v, ok := roleObj["ids"]; ok {
+			rawList = v
+		}
+		add(role, parseStringValues(rawList))
+	}
 }
 
 // parseTierGroups 解析 `tieredModelIds` 得到 (分组 → 模型列表) 与 (模型 → 分组列表)。

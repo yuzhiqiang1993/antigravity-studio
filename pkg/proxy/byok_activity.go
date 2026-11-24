@@ -9,6 +9,11 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // BYOK requests never reserve a Google account. A missing route is logged without a pool attempt.
@@ -21,7 +26,7 @@ type byokActivity struct {
 	attribution    model.SessionAttribution
 	identity       *model.ActivityModelIdentity
 	weights        ContextWeights
-	metrics        *SSEMetrics
+	metrics        *sse.SSEMetrics
 	phase          model.SessionFlowPhase
 }
 
@@ -44,14 +49,14 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 			a.attribution.UpstreamModelID = modelID
 		}
 	}
-	a.weights = AnalyzeRequestContextWeights(bodyBytes)
+	a.weights = requestctx.AnalyzeRequestContextWeights(bodyBytes)
 	if s.inFlightRegistry != nil {
 		// 拓扑卡片展示可读模型名（含推理档位），而不是内部 variant/catalog ID
 		topologyLabel := modelID
 		if s.configStore != nil {
-			topologyLabel = ResolveTopologyModelLabel(cfg, modelID, bodyBytes, officialIDs)
+			topologyLabel = byok.ResolveTopologyModelLabel(cfg, modelID, bodyBytes, officialIDs)
 		}
-		a.reqID = s.inFlightRegistry.RegisterSessionWithParams(RegisterSessionParams{
+		a.reqID = s.inFlightRegistry.RegisterSessionWithParams(inflight.RegisterSessionParams{
 			Request:     r,
 			SessionID:   sess.SessionID,
 			Host:        sess.ClientSource,
@@ -85,7 +90,7 @@ func (a *byokActivity) publish() {
 
 func (a *byokActivity) observation() byokObservation {
 	return byokObservation{
-		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
+		onResolved: func(route *BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
 			a.route = route
 			a.attribution.RuntimeModelID = route.Variant.RuntimeModelID
 			if upstreamModelID != "" {

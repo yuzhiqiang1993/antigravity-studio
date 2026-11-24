@@ -12,6 +12,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -92,8 +93,8 @@ func (s *Server) controlPlaneAccount(r *http.Request, token string) *model.Accou
 }
 
 func (s *Server) credentialHostSource(r *http.Request) string {
-	resolver := getClientSourceResolver()
-	port := extractRemotePort(r.RemoteAddr)
+	resolver := s.getClientSourceResolver()
+	port := requestctx.ExtractRemotePort(r.RemoteAddr)
 	if resolver == nil || port <= 0 {
 		return ""
 	}

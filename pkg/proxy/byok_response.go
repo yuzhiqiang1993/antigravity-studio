@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // 阶段 4：回写响应头、按生图/协议转换/直通分支交付流式或非流式响应。
@@ -51,23 +53,23 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 	p.deliverPassthroughResponse(upstreamResp, isStreaming)
 }
 
-func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isStreaming bool) (int, *SSEMetrics) {
-	cloudCode := IsCloudCodeEnvelope(p.in.r.URL.Path)
+func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isStreaming bool) (int, *sse.SSEMetrics) {
+	cloudCode := codec.IsCloudCodeEnvelope(p.in.r.URL.Path)
 	if isStreaming {
-		setSSEHeaders(p.in.w)
+		sse.SetSSEHeaders(p.in.w)
 		emitDiagnostics(p.in.w, p.diag)
 		p.in.w.WriteHeader(upstreamResp.StatusCode)
 
 		var recordedTTFT int64
-		usageObserver := NewStreamObserverWithStartTime(p.in.start, nil)
-		usageObserver.onContext = p.server.newStreamContextCallback(p.in.reqID, true)
+		usageObserver := sse.NewStreamObserverWithStartTime(p.in.start, nil)
+		usageObserver.SetContextCallback(p.server.newStreamContextCallback(p.in.reqID, true))
 		usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
 		// 复用 ConvertStreamWithHooks 的单次 SSE 拆帧，直接向 usageObserver 投喂 JSON 帧，彻底消除 TeeReader 二次 SSE 拆帧。
-		metrics, convertErr := ConvertStreamWithHooks(
+		metrics, convertErr := sse.ConvertStreamWithHooks(
 			p.in.w,
 			upstreamResp.Body,
 			p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.in.start,
-			ConvertStreamHooks{
+			sse.ConvertStreamHooks{
 				OnChunk:         p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
 				OnPayloadBytes:  usageObserver.FeedPayloadBytes,
 				OnDoneMarker:    usageObserver.ObserveDoneMarker,
@@ -76,19 +78,19 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 			},
 		)
 		streamMetrics := usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), upstreamResp.StatusCode)
-		metrics = usageObserver.applyUsageWithSpeed(metrics, streamMetrics, convertErr == nil)
+		metrics = usageObserver.ApplyUsageWithSpeed(metrics, streamMetrics, convertErr == nil)
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}
 		if convertErr != nil {
 			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
-			source := conversionFailureSource(convertErr)
+			source := codec.ConversionFailureSource(convertErr)
 			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
 				source = "REQUEST_CANCELLED"
 			}
 			p.markFailure(source, convertErr)
 		} else {
-			p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.historyReplay, p.replayGeneration)
+			p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.HistoryReplay, p.replayGeneration)
 		}
 		return upstreamResp.StatusCode, metrics
 	}
@@ -105,11 +107,11 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 		http.Error(p.in.w, "读取上游响应失败", http.StatusBadGateway)
 		return http.StatusBadGateway, nil
 	}
-	converted, metrics, convertErr := ConvertNonStream(rawBody, p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.onResponseModel)
-	metrics = observeNonStreamUsage(rawBody, metrics)
+	converted, metrics, convertErr := sse.ConvertNonStream(rawBody, p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.onResponseModel)
+	metrics = sse.ObserveNonStreamUsage(rawBody, metrics)
 	if convertErr != nil {
 		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
-		p.markFailure(conversionFailureSource(convertErr), convertErr)
+		p.markFailure(codec.ConversionFailureSource(convertErr), convertErr)
 		emitDiagnostics(p.in.w, p.diag)
 		http.Error(p.in.w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)
 		metrics.ResponseError = true
@@ -117,20 +119,20 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 		return http.StatusBadGateway, metrics
 	}
 	if writeJSONPayloadWithDiagnostics(p.in.w, upstreamResp.StatusCode, converted, p.diag, p.markFailure) {
-		p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.historyReplay, p.replayGeneration)
+		p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.HistoryReplay, p.replayGeneration)
 	}
 	return upstreamResp.StatusCode, metrics
 }
 
 func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, isStreaming bool) {
 	needsCloudCodeWrap := p.route.Provider.Protocol == model.ProtocolGeminiGenerateContent &&
-		IsCloudCodeEnvelope(p.in.r.URL.Path) &&
+		codec.IsCloudCodeEnvelope(p.in.r.URL.Path) &&
 		upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300
 	if needsCloudCodeWrap {
 		p.in.w.Header().Del("Content-Length")
 	}
 	if isStreaming {
-		setSSEHeaders(p.in.w)
+		sse.SetSSEHeaders(p.in.w)
 	}
 	emitDiagnostics(p.in.w, p.diag)
 	p.in.w.WriteHeader(upstreamResp.StatusCode)
@@ -148,7 +150,7 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 	}
 	if isStreaming {
 		var recordedTTFT int64
-		metrics, streamErr := StreamSSEThroughWithHooks(p.in.w, streamSource, p.in.start, StreamSSEHooks{
+		metrics, streamErr := sse.StreamSSEThroughWithHooks(p.in.w, streamSource, p.in.start, sse.StreamSSEHooks{
 			OnChunk:      p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
 			OnContext:    p.server.newStreamContextCallback(p.in.reqID, true),
 			OnActivity:   p.server.newStreamActivityCallback(p.in.reqID, true),
@@ -161,7 +163,7 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
 			p.server.thoughtSignatures.RecordIssued(p.thoughtScopeKey, metrics.ThoughtSignatures)
 		}
-		if !(upstreamResp.StatusCode >= 400 && errors.Is(streamErr, errIncompleteSSE)) {
+		if !(upstreamResp.StatusCode >= 400 && errors.Is(streamErr, sse.ErrIncompleteSSE)) {
 			p.markFailure(responseBody.errorSource(streamErr), streamErr)
 		}
 		p.result.statusCode = upstreamResp.StatusCode
@@ -169,7 +171,7 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 		return
 	}
 
-	metrics, copyErr := copyResponseWithUsageObservation(p.in.w, streamSource, p.onResponseModel)
+	metrics, copyErr := sse.CopyResponseWithUsageObservation(p.in.w, streamSource, p.onResponseModel)
 	if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
 		p.server.thoughtSignatures.RecordIssued(p.thoughtScopeKey, metrics.ThoughtSignatures)
 	}
@@ -196,9 +198,9 @@ func writeJSONPayloadWithDiagnostics(
 
 func deliverBYOKImageResponse(
 	w http.ResponseWriter, r *http.Request, upstreamResp *http.Response,
-	downstream DownstreamProtocol, requestedModelID string, diag *model.DiagnosticCollector,
+	downstream codec.DownstreamProtocol, requestedModelID string, diag *model.DiagnosticCollector,
 	onResponseModel func(string), markFailure func(string, error),
-) (int, *SSEMetrics) {
+) (int, *sse.SSEMetrics) {
 	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 	if readErr != nil {
 		markFailure("UPSTREAM_TRANSPORT", readErr)
@@ -206,8 +208,8 @@ func deliverBYOKImageResponse(
 		w.WriteHeader(upstreamResp.StatusCode)
 		return upstreamResp.StatusCode, nil
 	}
-	observeResponseModel(rawBody, onResponseModel)
-	chunks, decodeErr := DecodeOpenAIImageResponse(rawBody)
+	sse.ObserveResponseModel(rawBody, onResponseModel)
+	chunks, decodeErr := codec.DecodeOpenAIImageResponse(rawBody)
 	if decodeErr != nil {
 		markFailure("UPSTREAM_PROTOCOL", decodeErr)
 		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogValue(r, decodeErr))
@@ -217,9 +219,9 @@ func deliverBYOKImageResponse(
 		_, _ = w.Write(rawBody)
 		return upstreamResp.StatusCode, nil
 	}
-	payload, metrics, encodeErr := EncodeNeutralNonStream(
-		chunks, downstream, IsCloudCodeEnvelope(r.URL.Path), requestedModelID)
-	metrics = observeNonStreamUsage(rawBody, metrics)
+	payload, metrics, encodeErr := sse.EncodeNeutralNonStream(
+		chunks, downstream, codec.IsCloudCodeEnvelope(r.URL.Path), requestedModelID)
+	metrics = sse.ObserveNonStreamUsage(rawBody, metrics)
 	if encodeErr != nil {
 		markFailure("STUDIO_ADAPTER", encodeErr)
 		emitDiagnostics(w, diag)

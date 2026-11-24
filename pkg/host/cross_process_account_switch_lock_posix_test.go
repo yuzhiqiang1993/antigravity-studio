@@ -11,14 +11,14 @@ import (
 func TestCrossProcessAccountSwitchLockSignalStatus(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
-		want accountSwitchProcessState
+		want ProcessState
 	}{
-		{nil, accountSwitchProcessAlive},
-		{syscall.EPERM, accountSwitchProcessAlive},
-		{fmt.Errorf("wrapped: %w", syscall.ESRCH), accountSwitchProcessExited},
-		{syscall.EINVAL, accountSwitchProcessUnknown},
+		{nil, ProcessStateAlive},
+		{syscall.EPERM, ProcessStateAlive},
+		{fmt.Errorf("wrapped: %w", syscall.ESRCH), ProcessStateExited},
+		{syscall.EINVAL, ProcessStateUnknown},
 	} {
-		if got := accountSwitchSignalStatus(tc.err); got != tc.want {
+		if got := inspectSignalStatus(tc.err); got != tc.want {
 			t.Errorf("error=%v: state=%v want=%v", tc.err, got, tc.want)
 		}
 	}

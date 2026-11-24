@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID（保留消息与媒体字段零拷贝）。
@@ -160,7 +162,7 @@ func (c *cloudCodeSSEWrapReader) Read(p []byte) (int, error) {
 		if c.eof {
 			return 0, io.EOF
 		}
-		payload, event, done, completeBoundary, err := readSSEEventBounded(c.reader)
+		payload, event, done, completeBoundary, err := sse.ReadSSEEventBounded(c.reader)
 		if err != nil {
 			if err == io.EOF {
 				c.eof = true

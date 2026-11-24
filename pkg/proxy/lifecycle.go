@@ -7,14 +7,16 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // requestSessionContext 聚合官方透传与 BYOK 链路共享的会话、客户端来源、意图与子代理上下文。
 type requestSessionContext struct {
 	SessionID          string
 	ClientSource       string
-	Purpose            RequestPurposeInfo
-	CompressionState   ContextCompressionState
+	Purpose            requestctx.RequestPurposeInfo
+	CompressionState   requestctx.ContextCompressionState
 	CheckpointIndex    *int
 	IsAuxTask          bool
 	IsSubagent         bool
@@ -52,39 +54,38 @@ func (s *Server) resolveRequestSessionContext(
 ) requestSessionContext {
 	sessionID := explicitSessionID
 	if sessionID == "" {
-		sessionID = ExtractSessionID(r, bodyBytes)
+		sessionID = requestctx.ExtractSessionID(r, bodyBytes)
 	}
 
-	purpose := DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
-	// 显式内部用途优先于待处理正文中的标题、压缩等指令；仅影响归类，不授予请求权限。
+	purpose := requestctx.DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
 	if r != nil {
 		switch strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) {
 		case string(CompressionStatePromptOptimize):
-			purpose = RequestPurposeInfo{
+			purpose = requestctx.RequestPurposeInfo{
 				CompressionState: CompressionStatePromptOptimize,
 				PurposeSubtype:   "prompt_optimize",
 				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
 			}
 		case string(CompressionStateTitleGeneration):
-			purpose = RequestPurposeInfo{
+			purpose = requestctx.RequestPurposeInfo{
 				CompressionState: CompressionStateTitleGeneration,
-				PurposeSubtype:   "studio_session_title",
+				PurposeSubtype:   StudioSessionTitlePurposeSubtype,
 				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
 			}
 		}
 	}
 	compressionState := purpose.CompressionState
-	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
+	isAuxTask := requestctx.IsAuxiliaryTask(compressionState) || requestctx.IsBackgroundNonAgentRequest(bodyBytes)
 
 	clientSource := ""
-	if isStudioAuxiliaryPurposeInfo(purpose) && r != nil {
-		clientSource = normalizeClientName(r.Header.Get("X-Client-Source"))
+	if requestctx.IsStudioAuxiliaryPurposeInfo(purpose) && r != nil {
+		clientSource = requestctx.NormalizeClientName(r.Header.Get("X-Client-Source"))
 	}
 	if clientSource == "" {
-		clientSource = DetectClientSource(r, sessionID)
+		clientSource = s.detectClientSource(r, sessionID)
 	}
-	isMonitoring := compressionState == CompressionStateAgentMonitoring
-	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
+	isMonitoring := compressionState == requestctx.CompressionStateAgentMonitoring
+	isSubagent := !isMonitoring && s.detectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
 	subTypeName, subRole := readSubagentHeaderMeta(r)
 	if sessionID != "" && !isMonitoring {
@@ -110,7 +111,7 @@ func (s *Server) resolveRequestSessionContext(
 			purpose.ParentSessionID = parentSessionID
 		}
 		if purpose.SubagentTask == "" {
-			purpose.SubagentTask = ExtractSubagentTask(bodyBytes)
+			purpose.SubagentTask = requestctx.ExtractSubagentTask(bodyBytes)
 		}
 		if purpose.SubagentTypeName == "" && subTypeName != "" {
 			purpose.SubagentTypeName = subTypeName
@@ -169,7 +170,7 @@ type terminalActivityParams struct {
 	ByokProviderName    string
 	ByokRelayCategory   string
 	StatusCode          int
-	Metrics             *SSEMetrics
+	Metrics             *sse.SSEMetrics
 	UsageComplete       bool
 	RequestSucceeded    bool
 	RecordedTTFT        int64
@@ -284,7 +285,7 @@ func (ar ActivityRecorder) RecordFailure(p terminalActivityParams) {
 	}
 
 	purposeMeta := make(map[string]any)
-	ApplyPurposeToMetadata(purposeMeta, p.Session.Purpose)
+	requestctx.ApplyPurposeToMetadata(purposeMeta, p.Session.Purpose)
 	if len(purposeMeta) > 0 {
 		if raw, err := json.Marshal(purposeMeta); err == nil {
 			encoded := string(raw)
@@ -307,7 +308,6 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 	}
 
 	metaMap := s.terminalActivityMetadata(p)
-
 	compressionPatch := s.applySessionCompressionMetadata(
 		metaMap,
 		p.ReqID,
@@ -319,6 +319,16 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		p.RequestSucceeded,
 	)
 
+	finalLog := buildTerminalActivityLog(p, metaMap)
+	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
+	if p.IsOfficial {
+		applyOfficialActivityAttribution(finalLog, p.Attribution)
+	}
+	s.enqueueActivity(finalLog, payload)
+	s.commitCompressionTaskPatch(compressionPatch)
+}
+
+func buildTerminalActivityLog(p terminalActivityParams, metaMap map[string]any) *model.ActivityLog {
 	var extraMetaJSON *string
 	if p.IsOfficial || len(metaMap) > 0 {
 		if meta, err := json.Marshal(metaMap); err == nil {
@@ -326,7 +336,6 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 			extraMetaJSON = &mStr
 		}
 	}
-
 	var identityJSON *string
 	if !p.IsOfficial && p.Identity != nil {
 		if raw, err := json.Marshal(p.Identity); err == nil {
@@ -369,7 +378,6 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		finalLog.FirstTokenMs = &ttft
 	}
 	finalLog.CheckpointIndex = p.Session.CheckpointIndex
-
 	if p.Session.SessionID != "" {
 		sid := p.Session.SessionID
 		finalLog.SessionID = &sid
@@ -386,8 +394,7 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		finalLog.ProviderName = nonEmptyString(strings.TrimSpace(p.ByokProviderName))
 	}
 	if p.ErrorMessage != "" || p.ErrorSource != "" {
-		msg := p.ErrorMessage
-		src := p.ErrorSource
+		msg, src := p.ErrorMessage, p.ErrorSource
 		if msg == "" {
 			msg = "上游返回错误"
 		}
@@ -398,13 +405,7 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		finalLog.ErrorSource = &src
 	}
 	applyTerminalActivityError(finalLog, p.Request.Context().Err(), p.ResponseErrorSource, p.ResponseErrorMsg)
-
-	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
-	if p.IsOfficial {
-		applyOfficialActivityAttribution(finalLog, p.Attribution)
-	}
-	s.enqueueActivity(finalLog, payload)
-	s.commitCompressionTaskPatch(compressionPatch)
+	return finalLog
 }
 
 // newStreamChunkCallback 构造流式分片回调：记录首包 TTFT，并在 observe 为真时登记在途分片与首包拓扑事件。
@@ -443,19 +444,19 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 		s.inFlightRegistry.SetSessionHierarchy(reqID, sess.ParentSessionID, sess.Purpose.SubagentTask)
 	}
 	switch sess.CompressionState {
-	case CompressionStateCompressionTask:
+	case requestctx.CompressionStateCompressionTask:
 		s.inFlightRegistry.SetLiveAction(reqID, "compression_task", "", "", true)
-	case CompressionStateAgentMonitoring:
+	case requestctx.CompressionStateAgentMonitoring:
 		actionKind := "agent_monitoring"
 		if sess.Purpose.IsSecondReview {
 			actionKind = "agent_review"
 		}
 		s.inFlightRegistry.SetLiveAction(reqID, actionKind, sess.Purpose.PendingTool, sess.Purpose.PendingTarget, true)
-	case CompressionStateWebSearch:
+	case requestctx.CompressionStateWebSearch:
 		s.inFlightRegistry.SetLiveAction(reqID, "web_search", "", "", true)
-	case CompressionStateTerminalClassifier:
+	case requestctx.CompressionStateTerminalClassifier:
 		s.inFlightRegistry.SetLiveAction(reqID, "terminal_classifier", "", "", true)
-	case CompressionStateChapterTitle:
+	case requestctx.CompressionStateChapterTitle:
 		s.inFlightRegistry.SetLiveAction(reqID, "chapter_title", "", "", true)
 	case CompressionStateTitleGeneration:
 		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
@@ -501,19 +502,19 @@ func (s *Server) terminalActivityMetadata(p terminalActivityParams) map[string]a
 		}
 	}
 	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
-	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
+	requestctx.ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {
-			ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
+			requestctx.ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
 		}
 		if ctxTokens := int64(p.Metrics.InputTokens) + int64(p.Metrics.CacheReadTokens) + int64(p.Metrics.CacheWriteTokens); ctxTokens > 0 {
-			if cb := BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
+			if cb := requestctx.BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
 				metaMap["context_breakdown"] = cb
 			}
 		}
 	}
 	if !p.IsOfficial {
-		if p.ByokRelayCategory != "" {
+		if p.ByokProviderName != "" {
 			metaMap["relay_category"] = p.ByokRelayCategory
 		}
 		if p.DecisionReason != "" {

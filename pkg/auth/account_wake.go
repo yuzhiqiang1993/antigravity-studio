@@ -15,6 +15,7 @@ import (
 )
 
 type wakeCandidateObserverKey struct{}
+type wakeUserAgentProviderKey struct{}
 
 // WithWakeCandidateObserver 注入候选模型尝试回调，用于在开始请求或回退候选时实时通知当前执行的模型 ID。
 func WithWakeCandidateObserver(ctx context.Context, fn func(modelID string)) context.Context {
@@ -22,6 +23,22 @@ func WithWakeCandidateObserver(ctx context.Context, fn func(modelID string)) con
 		return ctx
 	}
 	return context.WithValue(ctx, wakeCandidateObserverKey{}, fn)
+}
+
+// WithWakeUserAgentProvider 注入可选宿主 User-Agent 提供者，避免依赖进程级全局变量。
+func WithWakeUserAgentProvider(ctx context.Context, fn func() string) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, wakeUserAgentProviderKey{}, fn)
+}
+
+func wakeUserAgentProviderFromContext(ctx context.Context) func() string {
+	if ctx == nil {
+		return nil
+	}
+	fn, _ := ctx.Value(wakeUserAgentProviderKey{}).(func() string)
+	return fn
 }
 
 // AccountWakeResult 账号唤醒探测结果
@@ -101,7 +118,7 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 type wakeProbeRequest struct{ baseURL, projectID, token, prompt string }
 
 func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Request, error) {
-	ua, err := network.ResolveCloudCodeUserAgentStrict()
+	ua, err := network.ResolveCloudCodeUserAgentStrict(wakeUserAgentProviderFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}

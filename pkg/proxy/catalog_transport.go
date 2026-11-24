@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 )
 
 type catalogFetch struct {
@@ -185,7 +186,7 @@ func isEligibleOfficialDefaultModel(m model.OfficialCatalogModel) bool {
 		strings.HasPrefix(norm, "tab_") ||
 		strings.HasPrefix(norm, "chat_") ||
 		strings.HasPrefix(norm, "internal_") ||
-		isOfficialImageModelID(norm) ||
+		byok.IsOfficialImageModelID(norm) ||
 		strings.Contains(norm, "tts") ||
 		strings.Contains(norm, "whisper") ||
 		strings.Contains(norm, "embedding") {

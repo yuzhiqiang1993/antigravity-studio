@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // conversionEvents decodes data frames so assertions check protocol payloads, not JSON escaping.
@@ -28,7 +29,7 @@ func conversionEvents(t *testing.T, raw string) []map[string]any {
 	return events
 }
 
-func convertTestStream(t *testing.T, protocol model.ProviderProtocol, downstream proxy.DownstreamProtocol, payloads ...string) []map[string]any {
+func convertTestStream(t *testing.T, protocol model.ProviderProtocol, downstream codec.DownstreamProtocol, payloads ...string) []map[string]any {
 	t.Helper()
 	var input strings.Builder
 	for _, payload := range payloads {
@@ -37,15 +38,15 @@ func convertTestStream(t *testing.T, protocol model.ProviderProtocol, downstream
 		input.WriteString("\n\n")
 	}
 	w := httptest.NewRecorder()
-	if _, err := proxy.ConvertStream(w, strings.NewReader(input.String()), protocol, downstream, false, "client-model", nil); err != nil {
+	if _, err := sse.ConvertStream(w, strings.NewReader(input.String()), protocol, downstream, false, "client-model", nil); err != nil {
 		t.Fatalf("convert stream: %v; downstream: %s", err, w.Body.String())
 	}
 	return conversionEvents(t, w.Body.String())
 }
 
-func convertTestNonStream(t *testing.T, protocol model.ProviderProtocol, downstream proxy.DownstreamProtocol, input string) map[string]any {
+func convertTestNonStream(t *testing.T, protocol model.ProviderProtocol, downstream codec.DownstreamProtocol, input string) map[string]any {
 	t.Helper()
-	raw, _, err := proxy.ConvertNonStream([]byte(input), protocol, downstream, false, "client-model")
+	raw, _, err := sse.ConvertNonStream([]byte(input), protocol, downstream, false, "client-model")
 	if err != nil {
 		t.Fatalf("convert response: %v", err)
 	}
@@ -58,7 +59,7 @@ func convertTestNonStream(t *testing.T, protocol model.ProviderProtocol, downstr
 
 func TestReasoningResponseConversions(t *testing.T) {
 	responses := `{"status":"completed","model":"reasoner","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"plan"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}`
-	chat := convertTestNonStream(t, model.ProtocolOpenAIResponses, proxy.DownstreamOpenAIChat, responses)
+	chat := convertTestNonStream(t, model.ProtocolOpenAIResponses, codec.DownstreamOpenAIChat, responses)
 	message := objectField(t, arrayField(t, chat["choices"], "choices")[0], "choice")
 	assistant := objectField(t, message["message"], "message")
 	if assistant["reasoning_content"] != "plan" || assistant["content"] != "answer" {
@@ -66,10 +67,10 @@ func TestReasoningResponseConversions(t *testing.T) {
 	}
 
 	chatResponse := `{"model":"reasoner","choices":[{"message":{"role":"assistant","reasoning_content":"think","content":"answer","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":1}"}}]},"finish_reason":"tool_calls"}]}`
-	for _, downstream := range []proxy.DownstreamProtocol{proxy.DownstreamGemini, proxy.DownstreamOpenAIChat} {
+	for _, downstream := range []codec.DownstreamProtocol{codec.DownstreamGemini, codec.DownstreamOpenAIChat} {
 		t.Run(string(downstream), func(t *testing.T) {
 			output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, downstream, chatResponse)
-			if downstream == proxy.DownstreamOpenAIChat {
+			if downstream == codec.DownstreamOpenAIChat {
 				choice := objectField(t, arrayField(t, output["choices"], "choices")[0], "choice")
 				msg := objectField(t, choice["message"], "message")
 				if msg["reasoning_content"] != "think" || msg["content"] != "answer" || len(arrayField(t, msg["tool_calls"], "tool_calls")) != 1 {
@@ -114,12 +115,12 @@ func TestResponsesStreamReasoningAcrossDownstreams(t *testing.T) {
 			`{"type":"response.output_text.delta","delta":"answer"}`,
 			`{"type":"response.completed","response":{"status":"completed"}}`,
 		}
-		for _, downstream := range []proxy.DownstreamProtocol{proxy.DownstreamGemini, proxy.DownstreamOpenAIChat} {
+		for _, downstream := range []codec.DownstreamProtocol{codec.DownstreamGemini, codec.DownstreamOpenAIChat} {
 			t.Run(kind.event+"/"+string(downstream), func(t *testing.T) {
 				events := convertTestStream(t, model.ProtocolOpenAIResponses, downstream, payloads...)
 				var thoughts, texts int
 				for _, event := range events {
-					if downstream == proxy.DownstreamOpenAIChat {
+					if downstream == codec.DownstreamOpenAIChat {
 						for _, value := range arrayField(t, event["choices"], "choices") {
 							delta := objectField(t, objectField(t, value, "choice")["delta"], "delta")
 							if delta["reasoning_content"] == "plan" {
@@ -153,14 +154,14 @@ func TestResponsesStreamReasoningAcrossDownstreams(t *testing.T) {
 
 func TestCrossVendorReasoningSignaturesAreNotForged(t *testing.T) {
 	anthropic := `{"content":[{"type":"thinking","thinking":"plan","signature":"anthropic-only"},{"type":"text","text":"answer"}],"stop_reason":"end_turn"}`
-	gemini := convertTestNonStream(t, model.ProtocolAnthropicMessages, proxy.DownstreamGemini, anthropic)
+	gemini := convertTestNonStream(t, model.ProtocolAnthropicMessages, codec.DownstreamGemini, anthropic)
 	candidate := objectField(t, arrayField(t, gemini["candidates"], "candidates")[0], "candidate")
 	content := objectField(t, candidate["content"], "content")
 	parts := arrayField(t, content["parts"], "parts")
 	if thought := objectField(t, parts[0], "thought"); thought["text"] != "plan" || thought["thoughtSignature"] != nil {
 		t.Errorf("Anthropic signature leaked as Gemini thoughtSignature: %+v", thought)
 	}
-	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, proxy.DownstreamAnthropic,
+	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, codec.DownstreamAnthropic,
 		`{"choices":[{"message":{"reasoning_content":"plan","content":"answer","tool_calls":[{"id":"A","type":"function","function":{"name":"lookup","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
 	blocks := arrayField(t, output["content"], "content")
 	if len(blocks) != 2 || objectField(t, blocks[0], "answer")["text"] != "answer" || objectField(t, blocks[1], "tool")["id"] != "A" {
@@ -168,13 +169,13 @@ func TestCrossVendorReasoningSignaturesAreNotForged(t *testing.T) {
 	}
 	stream := "data: " + `{"choices":[{"delta":{"reasoning_content":"plan"}}]}` + "\n\ndata: " + `{"choices":[{"delta":{"content":"answer"}}]}` + "\n\ndata: " + `{"choices":[{"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
 	w := httptest.NewRecorder()
-	if _, err := proxy.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIChatCompletions, proxy.DownstreamAnthropic, false, "client-model", nil); err != nil || !strings.Contains(w.Body.String(), `"type":"message_stop"`) || !strings.Contains(w.Body.String(), "answer") || strings.Contains(w.Body.String(), "thinking") {
+	if _, err := sse.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIChatCompletions, codec.DownstreamAnthropic, false, "client-model", nil); err != nil || !strings.Contains(w.Body.String(), `"type":"message_stop"`) || !strings.Contains(w.Body.String(), "answer") || strings.Contains(w.Body.String(), "thinking") {
 		t.Fatalf("unsigned reasoning must be omitted without blocking the stream: err=%v body=%s", err, w.Body.String())
 	}
 }
 
 func TestAnthropicStreamReasoningToResponses(t *testing.T) {
-	events := convertTestStream(t, model.ProtocolAnthropicMessages, proxy.DownstreamOpenAIResponses,
+	events := convertTestStream(t, model.ProtocolAnthropicMessages, codec.DownstreamOpenAIResponses,
 		`{"type":"message_start","message":{"model":"claude"}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}`,
@@ -213,7 +214,7 @@ func TestAnthropicStreamReasoningToResponses(t *testing.T) {
 }
 
 func TestResponsesReasoningSegmentsAreNotDropped(t *testing.T) {
-	events := convertTestStream(t, model.ProtocolOpenAIResponses, proxy.DownstreamOpenAIChat,
+	events := convertTestStream(t, model.ProtocolOpenAIResponses, codec.DownstreamOpenAIChat,
 		`{"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"first"}`,
 		`{"type":"response.reasoning_summary_text.done","output_index":0,"summary_index":0,"text":"first"}`,
 		`{"type":"response.reasoning_summary_text.done","output_index":0,"summary_index":1,"text":"second"}`,
@@ -244,7 +245,7 @@ func TestChatToolStreamToResponsesCompletesOnlyValidArguments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			input := fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"lookup\",\"arguments\":%q}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", tc.arguments, tc.finish)
 			w := httptest.NewRecorder()
-			_, err := proxy.ConvertStream(w, strings.NewReader(input), model.ProtocolOpenAIChatCompletions, proxy.DownstreamOpenAIResponses, false, "client-model", nil)
+			_, err := sse.ConvertStream(w, strings.NewReader(input), model.ProtocolOpenAIChatCompletions, codec.DownstreamOpenAIResponses, false, "client-model", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +268,7 @@ func TestChatToolStreamToResponsesCompletesOnlyValidArguments(t *testing.T) {
 }
 
 func TestResponsesFunctionArgumentsNotDuplicated(t *testing.T) {
-	events := convertTestStream(t, model.ProtocolOpenAIResponses, proxy.DownstreamGemini,
+	events := convertTestStream(t, model.ProtocolOpenAIResponses, codec.DownstreamGemini,
 		`{"type":"response.output_item.added","item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"lookup","arguments":""}}`,
 		`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":"}`,
 		`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"\"zed\"}"}`,

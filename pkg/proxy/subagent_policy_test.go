@@ -15,6 +15,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -48,7 +49,7 @@ func TestDetectIsSubagentIgnoresBackgroundMonitoringAndCompression(t *testing.T)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", strings.NewReader(tc.body))
-			if got := DetectIsSubagent(req, "", []byte(tc.body)); got != tc.want {
+			if got := requestctx.DetectIsSubagent(req, "", []byte(tc.body)); got != tc.want {
 				t.Fatalf("DetectIsSubagent() = %v, want %v", got, tc.want)
 			}
 		})
@@ -63,7 +64,7 @@ func TestDetectIsSubagentIgnoresBackgroundMonitoringAndCompression(t *testing.T)
 		}
 		body := `{"request":{"contents":[{"role":"user","parts":[{"text":"Please check pipeline coordinator and message from parent agent"}]}]}}`
 		req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", strings.NewReader(body))
-		if DetectIsSubagent(req, rootConv, []byte(body)) {
+		if requestctx.DetectIsSubagent(req, rootConv, []byte(body)) {
 			t.Fatal("expected root conversation owning subagents dir to return isSubagent=false")
 		}
 	})

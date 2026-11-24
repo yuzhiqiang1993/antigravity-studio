@@ -2,7 +2,6 @@ package host
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -220,22 +219,9 @@ func readSubagentDescriptorMetadata(path string) (typeName, role string, spawnSt
 }
 
 func readSwarmMemberMetadata(path, childID string) (typeName, role string, ok bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) == 0 {
-		return "", "", false
-	}
-	var doc struct {
-		Members map[string]struct {
-			ConversationID string `json:"conversation_id"`
-			Role           string `json:"role"`
-		} `json:"members"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return "", "", false
-	}
-	for memberKey, member := range doc.Members {
-		if strings.TrimSpace(member.ConversationID) == childID {
-			return strings.TrimSpace(member.Role), strings.TrimSpace(memberKey), true
+	for _, entry := range session.ParseSwarmMembers(path) {
+		if strings.TrimSpace(entry.ChildID) == childID {
+			return entry.TypeName, entry.Role, true
 		}
 	}
 	return "", "", false

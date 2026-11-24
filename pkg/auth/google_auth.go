@@ -60,6 +60,7 @@ type OAuthFlowManager struct {
 	lastFinishedFlow  *activeOAuthFlow
 	inFlightRefreshes map[refreshFlightKey]*tokenRefreshCall
 	clientRegistry    *network.Registry
+	userAgentProvider func() string
 	openURL           func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
 	tokenURL          string                              // 空时使用 GoogleTokenURL
 	userInfoURL       string                              // 空时使用 GoogleUserInfoURL
@@ -86,6 +87,17 @@ var (
 	oauthOnce           sync.Once
 )
 
+// NewOAuthFlowManager 创建独立的 OAuth 流程与令牌续期管理器。
+func NewOAuthFlowManager(clientRegistry *network.Registry, userAgentProvider ...func() string) *OAuthFlowManager {
+	m := &OAuthFlowManager{
+		clientRegistry: clientRegistry,
+	}
+	if len(userAgentProvider) > 0 && userAgentProvider[0] != nil {
+		m.userAgentProvider = userAgentProvider[0]
+	}
+	return m
+}
+
 func GetDefaultOAuthManager() *OAuthFlowManager {
 	oauthOnce.Do(func() {
 		defaultOAuthManager = &OAuthFlowManager{}
@@ -98,6 +110,19 @@ func (m *OAuthFlowManager) SetClientRegistry(reg *network.Registry) {
 	m.mu.Lock()
 	m.clientRegistry = reg
 	m.mu.Unlock()
+}
+
+// SetUserAgentProvider 注入可选宿主 User-Agent 解析器。
+func (m *OAuthFlowManager) SetUserAgentProvider(provider func() string) {
+	m.mu.Lock()
+	m.userAgentProvider = provider
+	m.mu.Unlock()
+}
+
+func (m *OAuthFlowManager) resolveUserAgentProvider() func() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.userAgentProvider
 }
 
 func (m *OAuthFlowManager) resolveHTTPClient(acc *model.AccountInfo, reg *network.Registry) *http.Client {
@@ -155,6 +180,7 @@ func doOAuthRequestWithRetry(
 	targetURL string,
 	body string,
 	headers map[string]string,
+	userAgentProvider ...func() string,
 ) (*http.Response, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		var bodyReader io.Reader
@@ -169,7 +195,7 @@ func doOAuthRequestWithRetry(
 			req.Header.Set(k, v)
 		}
 		if req.Header.Get("User-Agent") == "" {
-			ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+			ua, uaErr := network.ResolveCloudCodeUserAgentStrict(userAgentProvider...)
 			if uaErr != nil {
 				return nil, uaErr
 			}
@@ -394,6 +420,7 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 		m.resolveTokenURL(),
 		form.Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		m.resolveUserAgentProvider(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("请求 Google Token 失败: %w", err)

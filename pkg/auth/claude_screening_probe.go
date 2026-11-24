@@ -179,7 +179,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 
 // postClaudeProbe 使用与官方客户端一致的 SSE 信封发送轻量探针并完整读完响应流。
 func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *http.Client, endpoint, candidateModel, token, projectID string) (int, string, error) {
-	ua, uaErr := network.ResolveCloudCodeUserAgentStrict()
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(s.deps.UserAgentProvider)
 	if uaErr != nil {
 		return 0, "", uaErr
 	}

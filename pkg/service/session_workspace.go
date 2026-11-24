@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
@@ -84,13 +84,13 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 	return result, nil
 }
 
-func checkSessionWorkspace(s *StudioService, id, workspace, projectID string) (*host.SessionWorkspaceSyncStatus, error) {
+func checkSessionWorkspace(s *StudioService, id, workspace, projectID string) (*sessionrpc.SessionWorkspaceSyncStatus, error) {
 	if s.hostManager == nil {
-		return &host.SessionWorkspaceSyncStatus{SyncedHosts: []string{}, PendingHosts: []string{}, Warnings: []string{}}, nil
+		return &sessionrpc.SessionWorkspaceSyncStatus{SyncedHosts: []string{}, PendingHosts: []string{}, Warnings: []string{}}, nil
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 12*time.Second)
 	defer cancel()
-	return s.hostManager.GetConnectRPCHandler().CheckSessionWorkspace(ctx, id, workspace, projectID)
+	return sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).CheckSessionWorkspace(ctx, id, workspace, projectID)
 }
 
 func normalizeWorkspaceValue(raw string) (string, error) {
@@ -161,7 +161,7 @@ func resolveWorkspaceProject(s *StudioService, rootDir, id, workspace string) (s
 	if s.hostManager != nil {
 		ctx, cancel := context.WithTimeout(s.operationContext(), 3*time.Second)
 		defer cancel()
-		if projectID, err := s.hostManager.GetConnectRPCHandler().ResolveSessionWorkspaceProject(ctx, id, workspace); err == nil && projectID != "" {
+		if projectID, err := sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).ResolveSessionWorkspaceProject(ctx, id, workspace); err == nil && projectID != "" {
 			return projectID, nil
 		}
 	}

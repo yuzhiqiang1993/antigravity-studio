@@ -209,11 +209,11 @@ func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidat
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		statusCode, body, err := doLanguageServerConnectRPC(
+		statusCode, body, err := DoLanguageServerConnectRPC(
 			ctx, client, scheme, port, "GetUserStatus", c.CSRFToken, []byte(lsRequestBody), lsMaxResponse,
 		)
 		if err != nil {
-			if errors.Is(err, errConnectRPCResponseTooLarge) {
+			if errors.Is(err, ErrConnectRPCResponseTooLarge) {
 				failures = append(failures, fmt.Errorf("LS user status exceeds response limit"))
 			} else if statusCode > 0 {
 				failures = append(failures, fmt.Errorf("read LS user status: %w", err))

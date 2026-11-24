@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 // securityMiddleware 本地代理安全拦截。
@@ -208,17 +210,17 @@ func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Reques
 		errorSource = "REQUEST_CANCELLED"
 	}
 
-	cleanPath := NormalizeProxyPath(r.URL.Path)
+	cleanPath := requestctx.NormalizeProxyPath(r.URL.Path)
 	log.Printf("[ProxyServer] 读取请求体失败 status=%d path=%s content_length=%d: %v",
 		statusCode, cleanPath, r.ContentLength, err)
 
 	msg := "无法读取请求体: " + err.Error()
 	http.Error(w, msg, statusCode)
 
-	if s.activityStore != nil && (IsGenerationPath(cleanPath) || s.collectNonChatLogsEnabled()) {
+	if s.activityStore != nil && (requestctx.IsGenerationPath(cleanPath) || s.collectNonChatLogsEnabled()) {
 		reqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
-		clientSource := DetectClientSource(r)
-		sessionID := ExtractSessionID(r, nil)
+		clientSource := s.detectClientSource(r)
+		sessionID := requestctx.ExtractSessionID(r, nil)
 		modelID := extractExplicitModelID(nil, cleanPath)
 		failedLog := &model.ActivityLog{
 			ID:                    reqID,
@@ -295,7 +297,7 @@ func (r *responseTransportReader) errorSource(err error) string {
 	if err == nil {
 		return ""
 	}
-	if errors.Is(err, errIncompleteSSE) || (r.readErr != nil && errors.Is(err, r.readErr)) {
+	if errors.Is(err, sse.ErrIncompleteSSE) || (r.readErr != nil && errors.Is(err, r.readErr)) {
 		return "UPSTREAM_TRANSPORT"
 	}
 	return "DOWNSTREAM_TRANSPORT"

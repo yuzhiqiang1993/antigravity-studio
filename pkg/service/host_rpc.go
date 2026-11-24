@@ -310,18 +310,22 @@ func (s *StudioService) RestoreHostProxy(hostType string) error {
 	return err
 }
 
-func syncHostLaunchConfig(configStore *store.ConfigStore) {
+func syncHostLaunchConfig(pm *host.ProcessManager, configStore *store.ConfigStore) {
+	if pm == nil {
+		pm = host.DefaultProcessManager
+	}
 	if configStore != nil {
 		cfg := configStore.Get()
-		host.DefaultProcessManager.SetCustomPaths(cfg.CustomHostPaths)
-		host.DefaultProcessManager.SetRemoteDebugLaunch(model.HostTypeApp, model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
+		pm.SetCustomPaths(cfg.CustomHostPaths)
+		pm.SetRemoteDebugLaunch(model.HostTypeApp, model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 	}
 }
 
 // ControlHostProcess 真实启动、终止或重启宿主进程
 func (s *StudioService) ControlHostProcess(hostType string, action string) (*model.HostControlResult, error) {
-	syncHostLaunchConfig(s.configStore)
-	res, err := host.DefaultProcessManager.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
+	pm := s.processMgr()
+	syncHostLaunchConfig(pm, s.configStore)
+	res, err := pm.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil {
 		if s.hostManager != nil {
 			s.hostManager.InvalidateDetectCache()
@@ -338,7 +342,7 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 
 // MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。
 func (s *StudioService) MigrateSharedHostEnvironment() error {
-	store := host.GetDefaultOwnershipStore()
+	store := s.ownership()
 	err := store.MigrateLegacyEnvironment()
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{

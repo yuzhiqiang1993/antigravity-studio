@@ -35,14 +35,8 @@ func TestHostManagerSharesInjectedProcessScanner(t *testing.T) {
 	if candidates, err := manager.GetConnectRPCHandler().DiscoverLanguageServers(ctx); err != nil || len(candidates) != 0 {
 		t.Fatalf("injected RPC discovery = %v, %v", candidates, err)
 	}
-	cdp := NewCDPManager()
-	defer cdp.Close()
-	cdp.SetHostManager(manager)
-	if running := cdp.detectRunningHosts(ctx); len(running) != 0 {
-		t.Fatalf("injected CDP discovery = %v", running)
-	}
-	if scans != 3 {
-		t.Fatalf("process scanner calls = %d, want host, RPC and CDP", scans)
+	if scans != 2 {
+		t.Fatalf("process scanner calls = %d, want host and RPC", scans)
 	}
 }
 

@@ -97,13 +97,13 @@ func TestHostLauncherWindowsNative(t *testing.T) {
 				entry = filepath.Join(special, "real agy.cmd")
 				pathFixture(t, entry, []byte("@echo off\r\n\"%~dp0real agy.exe\" %*\r\nexit /b %errorlevel%\r\n"), 0700)
 			}
-			content, err := buildCliLauncher("windows", entry, ownership.launchFile, 8321)
+			content, err := buildCliLauncher("windows", entry, ownership.LaunchFile(), 8321)
 			if err != nil {
 				t.Fatal(err)
 			}
 			launcher := filepath.Join(dir, "launcher.cmd")
 			pathFixture(t, launcher, []byte(content), 0700)
-			pathFixture(t, launcher+".ps1", []byte(buildWindowsCliLauncherHelper(entry, ownership.launchFile, 8321)), 0700)
+			pathFixture(t, launcher+".ps1", []byte(buildWindowsCliLauncherHelper(entry, ownership.LaunchFile(), 8321)), 0700)
 			runner := filepath.Join(dir, "runner.cmd")
 			// CALL is only in the test's parent, to verify setlocal is unwound.
 			// Production uses no CALL or delayed expansion.

@@ -8,6 +8,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -32,12 +34,18 @@ type StudioService struct {
 	accountPool           *pool.AccountPool
 	proxyServer           *proxy.Server
 	hostManager           *host.HostManager
-	cdpManager            *host.CDPManager
+	cdpManager            *cdp.CDPManager
+	processManager        *host.ProcessManager
+	ownershipStore        *host.HostOwnershipStore
+	vsCodeSessionHelper   *host.VsCodeSessionStorageHelper
+	portHostTracker       *host.PortHostTracker
+	oauthManager          *auth.OAuthFlowManager
+	userAgentProvider     func() string
 	eventBus              *EventBus
 	catalogProbe          *catalog.Probe
 	quotaService          *QuotaService
 	clientRegistry        *network.Registry
-	hostAccountSync       *host.HostAccountSyncService
+	hostAccountSync       *account.HostAccountSyncService
 	claudeScreening       *auth.ClaudeScreeningService
 	accountWake           *auth.AccountWakeRunner
 	quotaPoller           *quota.QuotaPoller
@@ -67,8 +75,64 @@ type StudioServiceDependencies struct {
 	PricingCatalog        *store.PricingCatalog
 	ParentSessionResolver    func(string) string
 	SubagentIdentityResolver func(string) model.SubagentIdentity
-	CDPManager               *host.CDPManager
-	DesktopHost           DesktopHostBridge
+	CDPManager               *cdp.CDPManager
+	OAuthManager             *auth.OAuthFlowManager
+	ProcessManager           *host.ProcessManager
+	OwnershipStore           *host.HostOwnershipStore
+	VsCodeSessionHelper      *host.VsCodeSessionStorageHelper
+	PortHostTracker          *host.PortHostTracker
+	DesktopHost              DesktopHostBridge
+}
+
+func (s *StudioService) oauthFlowManager() *auth.OAuthFlowManager {
+	if s != nil && s.oauthManager != nil {
+		return s.oauthManager
+	}
+	return auth.GetDefaultOAuthManager()
+}
+
+func (s *StudioService) processMgr() *host.ProcessManager {
+	if s != nil && s.processManager != nil {
+		return s.processManager
+	}
+	return host.DefaultProcessManager
+}
+
+func (s *StudioService) ownership() *host.HostOwnershipStore {
+	if s != nil && s.ownershipStore != nil {
+		return s.ownershipStore
+	}
+	return host.GetDefaultOwnershipStore()
+}
+
+func (s *StudioService) vsCodeHelper() *host.VsCodeSessionStorageHelper {
+	if s != nil && s.vsCodeSessionHelper != nil {
+		return s.vsCodeSessionHelper
+	}
+	return host.GetDefaultVsCodeSessionHelper()
+}
+
+func (s *StudioService) portTracker() *host.PortHostTracker {
+	if s != nil && s.portHostTracker != nil {
+		return s.portHostTracker
+	}
+	return host.GetDefaultPortHostTracker()
+}
+
+func (s *StudioService) officialUserAgentProvider() string {
+	if s != nil && s.userAgentProvider != nil {
+		return s.userAgentProvider()
+	}
+	return resolveOfficialCloudCodeUserAgent(s)
+}
+
+// RegisterProcessDefaultUserAgentProvider 由应用组合根在启动与退出时设置/清空进程级宿主 User-Agent 兜底。
+func RegisterProcessDefaultUserAgentProvider(s *StudioService) {
+	if s == nil {
+		network.SetDefaultCloudCodeUserAgentProvider(nil)
+		return
+	}
+	network.SetDefaultCloudCodeUserAgentProvider(s.officialUserAgentProvider)
 }
 
 // NewStudioService 创建 StudioService 统一外观实例。
@@ -96,7 +160,7 @@ func initStudioHostAndUsage(
 	accountPool *pool.AccountPool,
 	proxyServer *proxy.Server,
 	deps StudioServiceDependencies,
-) (*network.Registry, *host.HostManager, *host.CDPManager, *store.PricingCatalog, *usage.UsageRepository, func(string) string, func(string) model.SubagentIdentity) {
+) (*network.Registry, *host.HostManager, *cdp.CDPManager, *store.PricingCatalog, *usage.UsageRepository, func(string) string, func(string) model.SubagentIdentity) {
 	clientRegistry := network.NewRegistry()
 	if configStore != nil {
 		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
@@ -105,8 +169,12 @@ func initStudioHostAndUsage(
 	if proxyServer != nil {
 		clientRegistry.SetGatewayPortProvider(proxyServer.GetActualPort)
 	}
-	auth.GetDefaultOAuthManager().SetClientRegistry(clientRegistry)
 	hostManager := newStudioHostManager(eventBus, clientRegistry)
+	ownershipStore := deps.OwnershipStore
+	if ownershipStore == nil {
+		ownershipStore = host.GetDefaultOwnershipStore()
+	}
+	hostManager.SetOwnershipStore(ownershipStore)
 
 	pricingCatalog := deps.PricingCatalog
 	if pricingCatalog == nil && proxyServer != nil {
@@ -130,7 +198,7 @@ func initStudioHostAndUsage(
 	resolver := deps.ParentSessionResolver
 	identityResolver := deps.SubagentIdentityResolver
 	if resolver == nil {
-		defaultRes := host.GetDefaultParentSessionResolver()
+		defaultRes := host.NewParentSessionResolver("")
 		resolver = defaultRes.ResolveParentSessionID
 		if identityResolver == nil {
 			identityResolver = defaultRes.ResolveSubagentIdentity
@@ -139,7 +207,7 @@ func initStudioHostAndUsage(
 
 	cdpManager := deps.CDPManager
 	if cdpManager == nil {
-		cdpManager = host.NewCDPManager()
+		cdpManager = cdp.NewCDPManager(host.ComposerHUDJS)
 	}
 	cdpManager.SetHostManager(hostManager)
 	if configStore != nil {
@@ -173,29 +241,56 @@ func NewStudioServiceWithDependencies(
 		p, eventBus, configStore, activityStore, accountPool, proxyServer, deps,
 	)
 
+	ownershipStore := deps.OwnershipStore
+	if ownershipStore == nil {
+		ownershipStore = host.GetDefaultOwnershipStore()
+	}
+	processManager := deps.ProcessManager
+	if processManager == nil {
+		processManager = host.NewProcessManager(ownershipStore)
+	}
+	vsCodeHelper := deps.VsCodeSessionHelper
+	if vsCodeHelper == nil {
+		vsCodeHelper = host.NewVsCodeSessionStorageHelper()
+	}
+	portTracker := deps.PortHostTracker
+	if portTracker == nil {
+		portTracker = host.NewPortHostTracker()
+	}
+
 	// 先实例化门面对象，再完成跨组件回调连线，避免 var svc + atomic.Pointer 循环回指。
 	svc := &StudioService{
-		configStore:           configStore,
-		accountStore:          accountStore,
-		activityStore:         activityStore,
-		accountPool:           accountPool,
-		proxyServer:           proxyServer,
-		hostManager:           hostManager,
-		cdpManager:            cdpManager,
-		eventBus:              eventBus,
-		paths:                 p,
-		clientRegistry:        clientRegistry,
-		usageRepo:             usageRepo,
-		desktopHost:           deps.DesktopHost,
-		updater:               newUpdateManager(clientRegistry.GlobalTransport()),
+		configStore:              configStore,
+		accountStore:             accountStore,
+		activityStore:            activityStore,
+		accountPool:              accountPool,
+		proxyServer:              proxyServer,
+		hostManager:              hostManager,
+		cdpManager:               cdpManager,
+		processManager:           processManager,
+		ownershipStore:           ownershipStore,
+		vsCodeSessionHelper:      vsCodeHelper,
+		portHostTracker:          portTracker,
+		eventBus:                 eventBus,
+		paths:                    p,
+		clientRegistry:           clientRegistry,
+		usageRepo:                usageRepo,
+		desktopHost:              deps.DesktopHost,
+		updater:                  newUpdateManager(clientRegistry.GlobalTransport()),
 		parentSessionResolver:    resolver,
 		subagentIdentityResolver: identityResolver,
-		pricing:               pricingCoordinator{catalog: pricingCatalog},
-		lifecycle:             serviceLifecycle{prunerStopCh: make(chan struct{}), closeDone: make(chan struct{})},
+		pricing:                  pricingCoordinator{catalog: pricingCatalog},
+		lifecycle:                serviceLifecycle{prunerStopCh: make(chan struct{}), closeDone: make(chan struct{})},
 		hud: composerHUDCoordinator{
 			autoWakeCh: make(chan struct{}, 1),
 			pushCh:     make(chan string, 16),
 		},
+	}
+	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
+	if deps.OAuthManager != nil {
+		svc.oauthManager = deps.OAuthManager
+	} else {
+		svc.oauthManager = auth.NewOAuthFlowManager(clientRegistry, svc.userAgentProvider)
 	}
 
 	wireAccountServices(svc)
@@ -206,9 +301,6 @@ func NewStudioServiceWithDependencies(
 	wireProxyRouting(svc)
 	wireHostAccountProviders(svc)
 	initializeProxyCatalog(svc)
-	network.SetDefaultCloudCodeUserAgentProvider(func() string {
-		return resolveOfficialCloudCodeUserAgent(svc)
-	})
 	svc.enforceRelayAccountCountGuard()
 	return svc
 }

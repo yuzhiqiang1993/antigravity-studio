@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
 func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	const inbound = `{"model":"client","system":[{"type":"text","text":"use tools carefully"}],"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"look it up"},{"type":"text","text":"searching"},{"type":"tool_use","id":"call_1","name":"lookup","input":{"q":"zed"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":[{"type":"text","text":"found"}]}]}],"tools":[{"name":"lookup","input_schema":{"type":"object","properties":{"q":{"type":"string"}}}}]}`
-	req, err := proxy.ParseInboundRequest([]byte(inbound), false)
+	req, err := codec.ParseInboundRequest([]byte(inbound), false)
 	if err != nil {
 		t.Fatalf("parse Anthropic history: %v", err)
 	}
@@ -22,13 +22,13 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	}
 	thinking, text, call := req.Messages[0].Contents[0], req.Messages[0].Contents[1], req.Messages[0].Contents[2]
 	result := req.Messages[1].Contents[0]
-	if thinking.Kind != proxy.NeutralContentThinking || thinking.Text != "look it up" || text.Text != "searching" || call.Kind != proxy.NeutralContentToolCall || call.ToolCallID != "call_1" || call.ToolName != "lookup" || result.Kind != proxy.NeutralContentToolResult || result.ToolCallID != "call_1" || result.ToolName != "lookup" || result.Text != "found" {
+	if thinking.Kind != codec.NeutralContentThinking || thinking.Text != "look it up" || text.Text != "searching" || call.Kind != codec.NeutralContentToolCall || call.ToolCallID != "call_1" || call.ToolName != "lookup" || result.Kind != codec.NeutralContentToolResult || result.ToolCallID != "call_1" || result.ToolName != "lookup" || result.Text != "found" {
 		t.Fatalf("Anthropic history blocks: %+v; result: %+v", req.Messages[0].Contents, result)
 	}
 	req.TargetModelID = "upstream"
 	for _, protocol := range []model.ProviderProtocol{model.ProtocolOpenAIChatCompletions, model.ProtocolGeminiGenerateContent} {
 		t.Run(string(protocol), func(t *testing.T) {
-			raw, err := proxy.BuildUpstreamBody(protocol, req, nil, nil)
+			raw, err := codec.BuildUpstreamBody(protocol, req, nil, nil)
 			if err != nil {
 				t.Fatalf("encode history: %v", err)
 			}
@@ -54,7 +54,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 			}
 		})
 	}
-	responsesRaw, err := proxy.BuildUpstreamBody(model.ProtocolOpenAIResponses, req, nil, nil)
+	responsesRaw, err := codec.BuildUpstreamBody(model.ProtocolOpenAIResponses, req, nil, nil)
 	if err != nil {
 		t.Fatalf("encode Responses history with thinking: %v", err)
 	}
@@ -67,12 +67,12 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 		t.Fatalf("Responses input must preserve answer/tools without foreign reasoning: %+v", responsesItems)
 	}
 	withoutThinking := strings.Replace(inbound, `{"type":"thinking","thinking":"look it up"},`, "", 1)
-	req, err = proxy.ParseInboundRequest([]byte(withoutThinking), false)
+	req, err = codec.ParseInboundRequest([]byte(withoutThinking), false)
 	if err != nil {
 		t.Fatalf("parse tool-only history: %v", err)
 	}
 	req.TargetModelID = "upstream"
-	raw, err := proxy.BuildUpstreamBody(model.ProtocolOpenAIResponses, req, nil, nil)
+	raw, err := codec.BuildUpstreamBody(model.ProtocolOpenAIResponses, req, nil, nil)
 	if err != nil {
 		t.Fatalf("encode tool-only history: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	if output["instructions"] != "use tools carefully" || len(items) != 3 || objectField(t, items[1], "call")["call_id"] != "call_1" || objectField(t, items[2], "result")["call_id"] != "call_1" || objectField(t, items[2], "result")["output"] != "found" {
 		t.Errorf("Anthropic tool round trip -> Responses = %+v", output)
 	}
-	signed, err := proxy.ParseInboundRequest([]byte(strings.Replace(inbound, `"thinking":"look it up"`, `"thinking":"look it up","signature":"opaque"`, 1)), false)
+	signed, err := codec.ParseInboundRequest([]byte(strings.Replace(inbound, `"thinking":"look it up"`, `"thinking":"look it up","signature":"opaque"`, 1)), false)
 	if err != nil || len(signed.Messages) != 2 || len(signed.Messages[0].Contents) != 2 {
 		t.Fatalf("signed private thinking must not block portable history: req=%+v err=%v", signed, err)
 	}
@@ -100,7 +100,7 @@ func TestGeminiSignedHistoryAcrossUpstreams(t *testing.T) {
 		]},
 		{"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"run","response":{"output":"ok"}}}]}
 	]}`
-	req, err := proxy.ParseInboundRequest([]byte(inbound), false)
+	req, err := codec.ParseInboundRequest([]byte(inbound), false)
 	if err != nil {
 		t.Fatalf("parse signed Gemini history: %v", err)
 	}
@@ -108,18 +108,18 @@ func TestGeminiSignedHistoryAcrossUpstreams(t *testing.T) {
 	if len(assistant.Contents) != 3 {
 		t.Fatalf("assistant contents = %+v", assistant.Contents)
 	}
-	if assistant.Contents[0].Kind != proxy.NeutralContentThinking || assistant.Contents[0].Text != "think" {
+	if assistant.Contents[0].Kind != codec.NeutralContentThinking || assistant.Contents[0].Text != "think" {
 		t.Errorf("signed thought = %+v", assistant.Contents[0])
 	}
-	if assistant.Contents[1].Kind != proxy.NeutralContentText || assistant.Contents[1].Text != "done" {
+	if assistant.Contents[1].Kind != codec.NeutralContentText || assistant.Contents[1].Text != "done" {
 		t.Errorf("signed text must stay text: %+v", assistant.Contents[1])
 	}
-	if assistant.Contents[2].Kind != proxy.NeutralContentToolCall || assistant.Contents[2].ToolCallID != "call_1" {
+	if assistant.Contents[2].Kind != codec.NeutralContentToolCall || assistant.Contents[2].ToolCallID != "call_1" {
 		t.Errorf("signed function call = %+v", assistant.Contents[2])
 	}
 
 	req.TargetModelID = "upstream"
-	raw, err := proxy.BuildUpstreamBody(model.ProtocolOpenAIResponses, req, nil, nil)
+	raw, err := codec.BuildUpstreamBody(model.ProtocolOpenAIResponses, req, nil, nil)
 	if err != nil {
 		t.Fatalf("encode signed Gemini history -> Responses: %v", err)
 	}
@@ -146,13 +146,13 @@ func TestGeminiSignedHistoryAcrossUpstreams(t *testing.T) {
 }
 
 func TestResponsesToolHistoryAcrossUpstreams(t *testing.T) {
-	req, err := proxy.ParseInboundRequestWithDiagnostics([]byte(`{"model":"client","input":[{"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"zed\"}"},{"type":"function_call_output","call_id":"call_1","output":"found"}]}`), false, nil, proxy.DownstreamOpenAIResponses)
+	req, err := codec.ParseInboundRequestWithDiagnostics([]byte(`{"model":"client","input":[{"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"zed\"}"},{"type":"function_call_output","call_id":"call_1","output":"found"}]}`), false, nil, codec.DownstreamOpenAIResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.TargetModelID = "upstream"
 	for _, protocol := range []model.ProviderProtocol{model.ProtocolAnthropicMessages, model.ProtocolGeminiGenerateContent} {
-		body, err := proxy.BuildUpstreamBody(protocol, req, nil, nil)
+		body, err := codec.BuildUpstreamBody(protocol, req, nil, nil)
 		if err != nil {
 			t.Fatalf("Responses tool history -> %s: %v", protocol, err)
 		}
@@ -167,22 +167,22 @@ func TestResponsesToolHistoryAcrossUpstreams(t *testing.T) {
 
 func TestInboundProtocolUsesEndpointNotOnlyBodyShape(t *testing.T) {
 	body := []byte(`{"model":"client","messages":[{"role":"user","content":[{"type":"input_text","text":"Chat-only block"}]}]}`)
-	if _, err := proxy.ParseInboundRequestWithDiagnostics(body, false, nil, proxy.DownstreamAnthropic); err == nil {
+	if _, err := codec.ParseInboundRequestWithDiagnostics(body, false, nil, codec.DownstreamAnthropic); err == nil {
 		t.Fatal("Messages endpoint must reject a Chat-only input_text block")
 	}
-	if _, err := proxy.ParseInboundRequestWithDiagnostics(body, false, nil, proxy.DownstreamOpenAIChat); err != nil {
+	if _, err := codec.ParseInboundRequestWithDiagnostics(body, false, nil, codec.DownstreamOpenAIChat); err != nil {
 		t.Fatalf("Chat endpoint should accept input_text: %v", err)
 	}
 }
 
 func TestChatToolResultWithoutOptionalNameToGemini(t *testing.T) {
 	body := `{"model":"client","messages":[{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":1}"}}]},{"role":"tool","tool_call_id":"call_1","content":"found"}]}`
-	req, err := proxy.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, proxy.DownstreamOpenAIChat)
+	req, err := codec.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, codec.DownstreamOpenAIChat)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.TargetModelID = "upstream"
-	output, err := proxy.BuildUpstreamBody(model.ProtocolGeminiGenerateContent, req, nil, nil)
+	output, err := codec.BuildUpstreamBody(model.ProtocolGeminiGenerateContent, req, nil, nil)
 	if err != nil {
 		t.Fatalf("encode tool result: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestChatToolResultWithoutOptionalNameToGemini(t *testing.T) {
 func TestGeminiUnsupportedPartDoesNotDisappear(t *testing.T) {
 	for _, part := range []string{`{"fileData":{"mimeType":"application/pdf","fileUri":"gs://file"}}`, `{"text":123}`} {
 		body := `{"model":"client","contents":[{"role":"user","parts":[` + part + `]}]}`
-		if req, err := proxy.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, proxy.DownstreamGemini); err == nil {
+		if req, err := codec.ParseInboundRequestWithDiagnostics([]byte(body), false, nil, codec.DownstreamGemini); err == nil {
 			t.Fatalf("unsupported Gemini part was silently accepted: %s -> %+v", part, req)
 		}
 	}
@@ -223,13 +223,13 @@ func TestUnsupportedCrossProtocolInputReportsDiagnostic(t *testing.T) {
 }
 
 func TestChatSystemToAnthropicAndGemini(t *testing.T) {
-	req, err := proxy.ParseInboundRequest([]byte(`{"model":"client","messages":[{"role":"system","content":"first"},{"role":"developer","content":"second"},{"role":"user","content":"hello"}]}`), false)
+	req, err := codec.ParseInboundRequest([]byte(`{"model":"client","messages":[{"role":"system","content":"first"},{"role":"developer","content":"second"},{"role":"user","content":"hello"}]}`), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.TargetModelID = "upstream"
 	for _, protocol := range []model.ProviderProtocol{model.ProtocolAnthropicMessages, model.ProtocolGeminiGenerateContent} {
-		raw, err := proxy.BuildUpstreamBody(protocol, req, nil, nil)
+		raw, err := codec.BuildUpstreamBody(protocol, req, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", protocol, err)
 		}

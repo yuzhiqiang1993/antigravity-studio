@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -133,7 +134,7 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 	return nil
 }
 
-func syncCDPCustomPaths(cdpManager *host.CDPManager, configStore *store.ConfigStore) {
+func syncCDPCustomPaths(cdpManager *cdp.CDPManager, configStore *store.ConfigStore) {
 	if cdpManager == nil || configStore == nil {
 		return
 	}

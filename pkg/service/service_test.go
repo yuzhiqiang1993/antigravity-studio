@@ -19,6 +19,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -145,7 +146,7 @@ func TestAccountIPCProjectionCredentials(t *testing.T) {
 }
 
 func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
-	syncer := host.NewHostAccountSyncService(nil, nil, nil)
+	syncer := account.NewHostAccountSyncService(nil, nil, nil)
 	if err := syncer.BeginSwitch(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}

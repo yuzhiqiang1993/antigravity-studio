@@ -118,10 +118,28 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 	}
 	cliHistoryCacheMu.Unlock()
 
-	fallbackTs := fi.ModTime().UnixMilli()
+	result, ok := parseCliHistoryFile(historyFile, fi.ModTime().UnixMilli())
+	if !ok {
+		return result
+	}
+	cliHistoryCacheMu.Lock()
+	if _, exists := cliHistoryCache[historyFile]; !exists && len(cliHistoryCache) >= 16 {
+		clear(cliHistoryCache)
+	}
+	cliHistoryCache[historyFile] = cliHistoryCacheEntry{
+		mtimeNano: mtimeNano,
+		size:      fileSize,
+		items:     maps.Clone(result),
+	}
+	cliHistoryCacheMu.Unlock()
+	return result
+}
+
+func parseCliHistoryFile(historyFile string, fallbackTs int64) (map[string]CliConversation, bool) {
+	result := make(map[string]CliConversation)
 	file, err := os.Open(historyFile)
 	if err != nil {
-		return result
+		return result, false
 	}
 	defer file.Close()
 
@@ -184,13 +202,12 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 		if ws == "" && workspace != "" {
 			ws = workspace
 		}
-		updated := max(existing.TimestampMillis, ts)
 		result[cid] = CliConversation{
 			ID:              cid,
 			Title:           title,
 			WorkspacePath:   ws,
 			StepCount:       steps,
-			TimestampMillis: updated,
+			TimestampMillis: max(existing.TimestampMillis, ts),
 		}
 	}
 
@@ -200,17 +217,7 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 			result[id] = conv
 		}
 	}
-	cliHistoryCacheMu.Lock()
-	if _, exists := cliHistoryCache[historyFile]; !exists && len(cliHistoryCache) >= 16 {
-		clear(cliHistoryCache)
-	}
-	cliHistoryCache[historyFile] = cliHistoryCacheEntry{
-		mtimeNano: mtimeNano,
-		size:      fileSize,
-		items:     maps.Clone(result),
-	}
-	cliHistoryCacheMu.Unlock()
-	return result
+	return result, true
 }
 
 // ReadCLIHistoryRefs 读取 CLI history.jsonl 中的合法会话引用 ID（按固定文件快照扫描并支持缓存）。

@@ -14,6 +14,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -50,6 +52,7 @@ type Server struct {
 	observedTokenEmails           hostTokenEmailCache
 	observeCtx                    context.Context
 	observeCancel                 context.CancelFunc
+	clientSourceResolver          requestctx.ClientSourceResolver
 	parentSessionResolver         func(sessionID string) string
 	subagentIdentityResolver      func(sessionID string) model.SubagentIdentity
 	quotaRefreshTrigger           func(accountID string, since time.Time)
@@ -66,7 +69,7 @@ type Server struct {
 	isRunning                     atomic.Bool
 	onEvent                       func(event model.TopologyEvent) // 拓扑图事件回调
 	activeReqs                    atomic.Int64
-	historyReplay                 historyReplayCache
+	historyReplay                 codec.HistoryReplayCache
 	mainSessionModels             mainSessionModelTracker
 	thoughtSignatures             geminiThoughtSignatureCache
 	sessionCompressions           sessionCompressionTracker
@@ -102,6 +105,9 @@ func NewServer(
 	})
 	inFlight.SetContextProfileResolver(func(modelCandidates ...string) ModelContextProfile {
 		return srv.ResolveModelContextProfile(modelCandidates...)
+	})
+	inFlight.SetClientSourceDetector(func(r *http.Request, sessionID string) string {
+		return srv.detectClientSource(r, sessionID)
 	})
 	return srv
 }
@@ -266,7 +272,7 @@ func (s *Server) Stop() error {
 	s.historyReplay.Clear()
 	s.mainSessionModels.Clear()
 	s.thoughtSignatures.Clear()
-	sessionSourceCache.Clear()
+	requestctx.ClearSessionSourceCache()
 	return nil
 }
 

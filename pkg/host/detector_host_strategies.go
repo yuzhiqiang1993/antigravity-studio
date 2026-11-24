@@ -9,7 +9,7 @@ import (
 func (m *HostManager) detectIDEDetail(p hostDetectDetailParams) string {
 	p.status.Version = readInstalledAppVersion(p.status.InstallPath)
 	settingsFile, _ := hostSettingsPath(model.HostTypeIDE)
-	store := GetDefaultOwnershipStore()
+	store := m.ownership()
 	envReceipt, _ := p.scan.readEnvironmentReceipt(store)
 	launchReceipt, _ := p.scan.readLaunchReceipt(store)
 	ideReceipt, _ := store.ReadIdeReceipt()
@@ -35,7 +35,7 @@ func (m *HostManager) detectIDEDetail(p hostDetectDetailParams) string {
 
 func (m *HostManager) detectExtensionDetail(p hostDetectDetailParams) string {
 	settingsFile, _ := hostSettingsPath(model.HostTypeExtension)
-	store := GetDefaultOwnershipStore()
+	store := m.ownership()
 	extReceipt, _ := store.ReadExtensionReceipt()
 	if extReceipt != nil {
 		p.status.IntegrationState = "MANAGED"
@@ -53,7 +53,7 @@ func (m *HostManager) detectCLIDetail(p hostDetectDetailParams) string {
 		// 真实执行 `agy --version` 读取版本；读不到即留空（前端隐藏版本徽章）
 		p.status.Version = readCliVersionContext(p.ctx, p.status.InstallPath)
 	}
-	store := GetDefaultOwnershipStore()
+	store := m.ownership()
 	envReceipt, _ := p.scan.readEnvironmentReceipt(store)
 	launchReceipt, _ := p.scan.readLaunchReceipt(store)
 	if (envReceipt != nil && envReceipt.CliOwner) || (launchReceipt != nil && launchReceipt.CliEndpoint != "") {
@@ -85,7 +85,7 @@ func (m *HostManager) detectAppDetail(p hostDetectDetailParams) string {
 		marked, _ := isShim(bin)
 		shimInstalled = marked
 	}
-	store := GetDefaultOwnershipStore()
+	store := m.ownership()
 	envReceipt, _ := p.scan.readEnvironmentReceipt(store)
 	launchReceipt, _ := p.scan.readLaunchReceipt(store)
 	if shimInstalled || (envReceipt != nil && envReceipt.AppOwner) || (launchReceipt != nil && launchReceipt.AppEndpoint != "") {

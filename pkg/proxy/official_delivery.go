@@ -12,6 +12,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 func (p *officialPipeline) writeNoUpstreamResponse() {
@@ -95,7 +97,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 
 	contentType := strings.ToLower(upstreamResp.Header.Get("Content-Type"))
 	isStreaming := strings.Contains(contentType, "event-stream") ||
-		(upstreamResp.StatusCode < 400 && IsGenerationPath(p.cleanPath) && strings.Contains(strings.ToLower(p.cleanPath), "stream"))
+		(upstreamResp.StatusCode < 400 && requestctx.IsGenerationPath(p.cleanPath) && strings.Contains(strings.ToLower(p.cleanPath), "stream"))
 
 	var recordedTTFT int64
 	var errorCapture *officialErrorCapture
@@ -107,7 +109,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	responseBody := &responseTransportReader{Reader: upstreamBody}
 	if isStreaming {
 		baseOnChunk := s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT)
-		p.metrics, p.responseErr = StreamSSEThroughWithHooks(p.w, responseBody, p.start, StreamSSEHooks{
+		p.metrics, p.responseErr = sse.StreamSSEThroughWithHooks(p.w, responseBody, p.start, sse.StreamSSEHooks{
 			OnChunk: func(tokens int, isFirst bool) {
 				if isFirst && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
 					p.finalAttempt.ConfirmStreamProgress()
@@ -121,9 +123,9 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 			OnModel:    []func(string){p.onResponseModel},
 		})
 	} else {
-		p.metrics, p.responseErr = copyResponseWithUsageObservation(p.w, responseBody, p.onResponseModel)
+		p.metrics, p.responseErr = sse.CopyResponseWithUsageObservation(p.w, responseBody, p.onResponseModel)
 	}
-	if upstreamResp.StatusCode >= 400 && errors.Is(p.responseErr, errIncompleteSSE) {
+	if upstreamResp.StatusCode >= 400 && errors.Is(p.responseErr, sse.ErrIncompleteSSE) {
 		p.responseErr = nil
 	}
 	p.responseFailed = p.metrics != nil && p.metrics.ResponseError

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -133,9 +134,9 @@ func broadcastSessionRename(s *StudioService, id, title string) error {
 	if err != nil {
 		return nil
 	}
-	expected := make([]host.SessionTitleWorkspace, len(rawExpected))
+	expected := make([]sessionrpc.SessionTitleWorkspace, len(rawExpected))
 	for i, w := range rawExpected {
-		expected[i] = host.SessionTitleWorkspace{
+		expected[i] = sessionrpc.SessionTitleWorkspace{
 			WorkspaceURIs: w.WorkspaceURIs,
 			ProjectID:     w.ProjectID,
 			HasProjectID:  w.HasProjectID,
@@ -143,23 +144,23 @@ func broadcastSessionRename(s *StudioService, id, title string) error {
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
 	defer cancel()
-	_, err = s.hostManager.GetConnectRPCHandler().RenameSharedSessionTitle(ctx, id, title, expected...)
+	_, err = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).RenameSharedSessionTitle(ctx, id, title, expected...)
 	return err
 }
 
-func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
-	if _, err := host.UpdateSessionDatabaseWorkspace(root.rootDir, sessionID, newWorkspace, projectID); err != nil {
+func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
+	if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(root.rootDir, sessionID, newWorkspace, projectID); err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，底层会话数据库更新失败: %w", sessionID, err)
 	}
 	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
-		if _, err := host.UpdateSessionDatabaseWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
+		if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
 			return err
 		}
 	}
 
 	workspaceURIsJSON, _ := json.Marshal([]string{workspaceFileURI(newWorkspace)})
 	rewriteRaw := func(raw []byte) ([]byte, error) {
-		return host.RewriteSessionRawSummary(raw, newWorkspace, projectID)
+		return sessionrpc.RewriteSessionRawSummary(raw, newWorkspace, projectID)
 	}
 	rawSummary, err := session.UpdateSummaryWorkspace(root.rootDir, sessionID, string(workspaceURIsJSON), projectID, rewriteRaw)
 	if err != nil {
@@ -177,11 +178,11 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *host.
 		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，宿主索引更新失败: %w", sessionID, err)
 	}
 	if len(rawSummary) == 0 {
-		rawSummary = host.ReadScopedAppSessionSummary(root.rootDir, sessionID)
+		rawSummary = sessionrpc.ReadScopedAppSessionSummary(root.rootDir, sessionID)
 	}
 	if s.hostManager != nil && len(rawSummary) > 0 {
 		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
-		_ = s.hostManager.GetConnectRPCHandler().BroadcastSessionSummaryUpdate(ctx, sessionID, rawSummary)
+		_ = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, sessionID, rawSummary)
 		cancel()
 	}
 
@@ -192,33 +193,33 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *host.
 	})
 }
 
-func sessionIndexScope(root sessionRoot) (host.ScopedSessionIndex, error) {
+func sessionIndexScope(root sessionRoot) (sessionrpc.ScopedSessionIndex, error) {
 	rootDir, err := filepath.Abs(root.rootDir)
 	if err != nil {
-		return host.ScopedSessionIndex{}, err
+		return sessionrpc.ScopedSessionIndex{}, err
 	}
-	scope := host.ScopedSessionIndex{Source: root.sourceType, RootDir: filepath.Clean(rootDir)}
+	scope := sessionrpc.ScopedSessionIndex{Source: root.sourceType, RootDir: filepath.Clean(rootDir)}
 	if root.sourceType == model.SessionSourceIDE {
 		scope.IDEStateDB, err = host.ResolveStateDbPath(model.HostTypeIDE)
 	}
 	return scope, err
 }
 
-func syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID string, newTitle string) error {
+func syncHostSessionRename(root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newTitle string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
 	}
-	_, indexErr := host.RenameScopedSessionIndex(scope, sessionID, newTitle)
+	_, indexErr := sessionrpc.RenameScopedSessionIndex(scope, sessionID, newTitle)
 	if root.sourceType == model.SessionSourceCLI {
-		_, err := host.RenameScopedSessionIndex(host.ScopedSessionIndex{
+		_, err := sessionrpc.RenameScopedSessionIndex(sessionrpc.ScopedSessionIndex{
 			Source:  model.SessionSourceStandaloneApp,
 			RootDir: root.rootDir,
 		}, sessionID, newTitle)
 		indexErr = errors.Join(indexErr, err)
 	}
 	if ideScope != nil {
-		_, err := host.RenameScopedSessionIndex(*ideScope, sessionID, newTitle)
+		_, err := sessionrpc.RenameScopedSessionIndex(*ideScope, sessionID, newTitle)
 		indexErr = errors.Join(indexErr, err)
 	}
 	if indexErr != nil {
@@ -232,21 +233,21 @@ func syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, 
 		if ideScope != nil && path == ideScope.IDEStateDB {
 			continue
 		}
-		if _, err := host.SyncHostStateDBTitle(path, sessionID, newTitle); err != nil {
+		if _, err := sessionrpc.SyncHostStateDBTitle(path, sessionID, newTitle); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func syncHostSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
+func syncHostSessionWorkspace(root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
 	}
-	_, indexErr := host.MoveScopedSessionIndexWorkspace(scope, sessionID, newWorkspace, projectID...)
+	_, indexErr := sessionrpc.MoveScopedSessionIndexWorkspace(scope, sessionID, newWorkspace, projectID...)
 	if ideScope != nil {
-		_, err := host.MoveScopedSessionIndexWorkspace(*ideScope, sessionID, newWorkspace, projectID...)
+		_, err := sessionrpc.MoveScopedSessionIndexWorkspace(*ideScope, sessionID, newWorkspace, projectID...)
 		indexErr = errors.Join(indexErr, err)
 	}
 
@@ -255,7 +256,7 @@ func syncHostSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionInde
 			if ideScope != nil && ideScope.IDEStateDB == statePath {
 				continue
 			}
-			_, err := host.SyncHostStateDBWorkspace(statePath, sessionID, newWorkspace, projectID...)
+			_, err := sessionrpc.SyncHostStateDBWorkspace(statePath, sessionID, newWorkspace, projectID...)
 			indexErr = errors.Join(indexErr, err)
 		}
 	}
