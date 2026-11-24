@@ -249,30 +249,9 @@ func restoreLegacyShim(ctx context.Context, root, goos string, ensureStopped fun
 	}
 	var residues []string
 	if goos == "windows" {
-		cmdPath := filepath.Join(filepath.Dir(bin), "language_server.cmd")
-		if marked, err := isLegacyWindowsShim(cmdPath); err == nil {
-			if !marked {
-				return fmt.Errorf("unrecognized legacy CMD wrapper; manual recovery required")
-			}
-			residues = append(residues, cmdPath)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		endpointPath := filepath.Join(filepath.Dir(bin), "language_server_endpoint.txt")
-		if fi, err := os.Lstat(endpointPath); err == nil {
-			if !fi.Mode().IsRegular() || fi.Size() > 256 {
-				return fmt.Errorf("unrecognized shim endpoint file")
-			}
-			data, err := os.ReadFile(endpointPath)
-			if err != nil {
-				return err
-			}
-			value := strings.TrimSpace(string(data))
-			if !legacyCliPort.MatchString(value) || legacyCliPort.FindString(value) != value {
-				return fmt.Errorf("unrecognized shim endpoint; manual recovery required")
-			}
-			residues = append(residues, endpointPath)
-		} else if !errors.Is(err, os.ErrNotExist) {
+		var err error
+		residues, err = collectWindowsLegacyShimResidues(bin)
+		if err != nil {
 			return err
 		}
 	}
@@ -324,4 +303,35 @@ func restoreLegacyShim(ctx context.Context, root, goos string, ensureStopped fun
 		}
 	}
 	return nil
+}
+
+func collectWindowsLegacyShimResidues(bin string) ([]string, error) {
+	var residues []string
+	cmdPath := filepath.Join(filepath.Dir(bin), "language_server.cmd")
+	if marked, err := isLegacyWindowsShim(cmdPath); err == nil {
+		if !marked {
+			return nil, fmt.Errorf("unrecognized legacy CMD wrapper; manual recovery required")
+		}
+		residues = append(residues, cmdPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	endpointPath := filepath.Join(filepath.Dir(bin), "language_server_endpoint.txt")
+	if fi, err := os.Lstat(endpointPath); err == nil {
+		if !fi.Mode().IsRegular() || fi.Size() > 256 {
+			return nil, fmt.Errorf("unrecognized shim endpoint file")
+		}
+		data, err := os.ReadFile(endpointPath)
+		if err != nil {
+			return nil, err
+		}
+		value := strings.TrimSpace(string(data))
+		if !legacyCliPort.MatchString(value) || legacyCliPort.FindString(value) != value {
+			return nil, fmt.Errorf("unrecognized shim endpoint; manual recovery required")
+		}
+		residues = append(residues, endpointPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return residues, nil
 }

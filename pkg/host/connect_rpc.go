@@ -175,7 +175,7 @@ func (c *ConnectRPCHandler) ScrapeCsrfTokenFromHTML(ctx context.Context, protoco
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
 		if m := htmlCsrfRegex.FindStringSubmatch(string(body)); len(m) > 1 {
 			return m[1]
 		}

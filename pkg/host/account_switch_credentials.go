@@ -335,17 +335,23 @@ func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx cont
 	}
 	if report.Targets["system"].Status == model.SwitchTargetConfigured && DefaultSystemCredentialStore != nil {
 		snap, err := DefaultSystemCredentialStore.Capture(ctx)
-		if err == nil && snap != nil {
+		if snap != nil {
 			defer snap.Clear()
-			if snap.Existed {
-				email, accessToken, _, ok := ParseSystemCredentialPayload(snap.OriginalBytes)
-				if ok && ((email != "" && !strings.EqualFold(email, account.Profile.Email)) ||
-					(accessToken != "" && accessToken != account.Tokens.AccessToken)) {
-					if injectErr := DefaultSystemCredentialStore.Inject(ctx, account); injectErr != nil {
-						report.Targets["system"] = switchTargetResult(model.SwitchTargetFailed, "系统认证防反写修复失败: "+injectErr.Error())
-						rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: %w", ErrSwitchRollbackIncomplete, injectErr))
-					}
-				}
+		}
+		needsRepair := err != nil || snap == nil || !snap.Existed
+		if err == nil && snap != nil && snap.Existed {
+			email, accessToken, _, ok := ParseSystemCredentialPayload(snap.OriginalBytes)
+			if ok && ((email != "" && !strings.EqualFold(email, account.Profile.Email)) ||
+				(accessToken != "" && accessToken != account.Tokens.AccessToken)) {
+				needsRepair = true
+			}
+		}
+		if needsRepair {
+			injectErr := DefaultSystemCredentialStore.Inject(ctx, account)
+			InvalidateSystemCredentialEmailCache()
+			if injectErr != nil {
+				report.Targets["system"] = switchTargetResult(model.SwitchTargetFailed, "系统认证防反写修复失败: "+injectErr.Error())
+				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: %w", ErrSwitchRollbackIncomplete, injectErr))
 			}
 		}
 	}
