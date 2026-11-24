@@ -265,7 +265,7 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
           ? resolveDisabledGeminiQuotaPool(disabledItem, group.displayName, snapshot)
           : 'standard',
         status: 'disabled',
-        tagTitle: disabledItem.tagTitle || 'Unavailable',
+        tagTitle: disabledItem.tagTitle || undefined,
         tagDescription: disabledItem.tagDescription || undefined,
         sortOrder: group.minSortOrder,
       });
@@ -406,106 +406,14 @@ export function runtimeSchedulingGroup(record: Record<string, unknown>): Schedul
   return explicit === 'claude' || explicit === 'gemini' ? explicit : null;
 }
 
-const MONTH_NAME_TO_NUMBER: Record<string, number> = {
-  jan: 1, january: 1,
-  feb: 2, february: 2,
-  mar: 3, march: 3,
-  apr: 4, april: 4,
-  may: 5,
-  jun: 6, june: 6,
-  jul: 7, july: 7,
-  aug: 8, august: 8,
-  sep: 9, sept: 9, september: 9,
-  oct: 10, october: 10,
-  nov: 11, november: 11,
-  dec: 12, december: 12,
-};
-
-function formatLocalizedDate(raw: string): string | null {
-  const isoMatch = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(raw);
-  if (isoMatch) {
-    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
-  }
-  const slashMatch = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(raw);
-  if (slashMatch) {
-    const year = slashMatch[3] ? `${slashMatch[3].length === 2 ? '20' : ''}${slashMatch[3]} 年 ` : '';
-    return `${year}${Number(slashMatch[1])} 月 ${Number(slashMatch[2])} 日`;
-  }
-  const textMatch = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:,\s*(\d{4}))?\b/i.exec(raw);
-  if (textMatch) {
-    const month = MONTH_NAME_TO_NUMBER[textMatch[1].toLowerCase()];
-    if (month) {
-      const year = textMatch[3] ? `${textMatch[3]} 年 ` : '';
-      return `${year}${month} 月 ${Number(textMatch[2])} 日`;
-    }
-  }
-  return null;
-}
-
-function extractSuccessorModel(desc: string): string | undefined {
-  const match = /(?:use|switch\s+to|upgrade\s+to|migrate\s+to|replaced\s+by|try)\s+([A-Za-z0-9][A-Za-z0-9\s._()-]{1,60})/i.exec(desc);
-  if (!match?.[1]) return undefined;
-  const beforePunct = match[1].split(/\.(?!\d)|[,;!?]/)[0] || '';
-  const beforePrep = beforePunct.split(/\s+(?:for|with|on|in|to|at|instead|before|after)\b/)[0] || '';
-  const cleaned = beforePrep.replace(/[.!?\s]+$/, '').trim();
-  return cleaned.length >= 2 ? cleaned : undefined;
-}
-
-function localizeFeatureDescription(feat: FeatureModelCapability, language: 'zh-CN' | 'en-US'): string {
-  const desc = (feat.tagDescription || '').trim();
-  const title = (feat.tagTitle || '').trim();
-
-  if (language === 'en-US') {
-    if (feat.status === 'supported') return desc || 'Available';
-    if (feat.status === 'notice') return desc || title || 'Retiring soon';
-    return desc || title || 'Unavailable';
-  }
-
-  if (/[\u4e00-\u9fff]/.test(desc)) return desc;
-
-  const combined = `${title} ${desc}`.trim();
-  if (feat.status === 'notice' || /\b(?:leaving\s+soon|retiring\s+soon|deprecat|retire|sunset|discontinu|remov|shutdown|no\s+longer)\b/i.test(combined)) {
-    const dateLabel = formatLocalizedDate(desc);
-    const successor = extractSuccessorModel(desc);
-    const parts = ['即将停供'];
-    if (dateLabel) parts.push(`预计 ${dateLabel}${dateLabel.endsWith('日') ? '' : ' '}下线`);
-    if (successor) parts.push(`建议改用 ${successor}`);
-    return parts.length > 1 ? `${parts[0]}（${parts.slice(1).join('，')}）` : parts[0];
-  }
-
-  const hasUltra = /\bultra\b/i.test(desc);
-  const hasPro = /\bpro\b/i.test(desc);
-  const hasEnterprise = /\benterprise\b/i.test(desc);
-  if (desc && (hasUltra || hasPro || hasEnterprise) && /(?:available\s+to|subscribers|tier|plan|only)/i.test(desc)) {
-    if (hasPro && hasUltra) return '当前仅向付费 Pro 和 Ultra 订阅用户开放';
-    if (hasUltra) return '当前仅向 Ultra 订阅用户开放';
-    if (hasPro) return '当前仅向付费 Pro 订阅用户开放';
-    if (hasEnterprise) return '当前仅向 Enterprise 订阅用户开放';
-  }
-
-  if (/\b(?:region|country|location|eligible|ineligible)\b/i.test(desc)) {
-    return '当前账号所在地区或资格暂不支持';
-  }
-  if (/\b(?:waitlist|early access|invite)\b/i.test(combined)) {
-    return '当前处于受邀或候补测试阶段，暂未开通';
-  }
-
-  if (feat.status === 'supported') {
-    if (/^new$/i.test(title)) return '新上线 · 当前可用';
-    if (/^(?:preview|beta|experimental)$/i.test(title)) return '预览版 · 当前可用';
-    return '当前可用';
-  }
-  if (/[\u4e00-\u9fff]/.test(title)) return title;
-  return '暂未开通';
-}
-
-/** 格式化模型特性微徽标的悬浮提示，中英文下均避免界面语言混杂。 */
+/** 原样展示接口返回的模型标签与提示文本（tagDescription / tagTitle），不做硬编码翻译或改写。 */
 export function formatFeatureCapabilityTooltip(
-  feat: FeatureModelCapability,
-  language: 'zh-CN' | 'en-US' = 'zh-CN',
+  feat: Pick<FeatureModelCapability, 'displayName' | 'tagTitle' | 'tagDescription'>,
 ): string {
-  const detail = localizeFeatureDescription(feat, language);
-  return language === 'en-US' ? `${feat.displayName}: ${detail}` : `${feat.displayName}：${detail}`;
+  const desc = String(feat.tagDescription || '').trim();
+  const title = String(feat.tagTitle || '').trim();
+  const detail = desc || title;
+  return detail ? `${feat.displayName}: ${detail}` : feat.displayName;
 }
 
 /**

@@ -328,7 +328,7 @@ test('feature capabilities derive pool placement and versions dynamically from A
   assert.equal(disabledByName['Gemini 4 Carbon'].quotaPool, 'advanced');
 });
 
-test('formatFeatureCapabilityTooltip localizes upstream descriptions in zh-CN and preserves English in en-US', () => {
+test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagTitle without hardcoded translation', () => {
   const carbon = {
     key: 'gemini-4-carbon',
     displayName: 'Gemini 4 Carbon',
@@ -338,36 +338,34 @@ test('formatFeatureCapabilityTooltip localizes upstream descriptions in zh-CN an
     tagTitle: 'Unavailable',
     tagDescription: 'Gemini 4 Carbon is currently available to Ultra plan subscribers.',
   };
-  assert.equal(formatFeatureCapabilityTooltip(carbon, 'zh-CN'), 'Gemini 4 Carbon：当前仅向 Ultra 订阅用户开放');
   assert.equal(
-    formatFeatureCapabilityTooltip(carbon, 'en-US'),
+    formatFeatureCapabilityTooltip(carbon),
     'Gemini 4 Carbon: Gemini 4 Carbon is currently available to Ultra plan subscribers.',
   );
 
-  const argonFeature = {
-    key: 'gemini-4-argon',
-    displayName: 'Gemini 4 Argon',
+  const leavingFlash = {
+    key: 'gemini-3-8-flash',
+    displayName: 'Gemini 3.8 Flash',
     family: 'gemini',
-    quotaPool: 'advanced',
-    status: 'disabled',
-    tagTitle: 'Unavailable',
-    tagDescription: 'Gemini 4 Argon is currently available to Ultra and paid Pro plan subscribers.',
-  };
-  assert.equal(formatFeatureCapabilityTooltip(argonFeature, 'zh-CN'), 'Gemini 4 Argon：当前仅向付费 Pro 和 Ultra 订阅用户开放');
-
-  const noticeFeature = {
-    key: 'claude-opus-4-6',
-    displayName: 'Claude Opus 4.6',
-    family: 'claude',
     quotaPool: 'standard',
     status: 'notice',
-    tagTitle: 'Notice',
-    tagDescription: 'Deprecated on Nov 18, 2026. Use Claude Opus 5.5.',
+    tagTitle: 'Leaving Soon',
+    tagDescription: 'Use Hydrogen for better quality with lower quota usage. Leaving on Nov 30.',
   };
   assert.equal(
-    formatFeatureCapabilityTooltip(noticeFeature, 'zh-CN'),
-    'Claude Opus 4.6：即将停供（预计 2026 年 11 月 18 日下线，建议改用 Claude Opus 5.5）',
+    formatFeatureCapabilityTooltip(leavingFlash),
+    'Gemini 3.8 Flash: Use Hydrogen for better quality with lower quota usage. Leaving on Nov 30.',
   );
+
+  const titleOnly = {
+    key: 'gemini-4-neon',
+    displayName: 'Gemini 4 Neon',
+    family: 'gemini',
+    quotaPool: 'standard',
+    status: 'supported',
+    tagTitle: 'New',
+  };
+  assert.equal(formatFeatureCapabilityTooltip(titleOnly), 'Gemini 4 Neon: New');
 
   const supportedPlain = {
     key: 'gemini-4-hydrogen',
@@ -376,8 +374,7 @@ test('formatFeatureCapabilityTooltip localizes upstream descriptions in zh-CN an
     quotaPool: 'standard',
     status: 'supported',
   };
-  assert.equal(formatFeatureCapabilityTooltip(supportedPlain, 'zh-CN'), 'Gemini 4 Hydrogen：当前可用');
-  assert.equal(formatFeatureCapabilityTooltip(supportedPlain, 'en-US'), 'Gemini 4 Hydrogen: Available');
+  assert.equal(formatFeatureCapabilityTooltip(supportedPlain), 'Gemini 4 Hydrogen');
 });
 
 test('non-gemini prefixed Argon models and Google protocol metadata classify dynamically', () => {
@@ -527,15 +524,15 @@ test('post-sunset Argon cohort, low-end Pro sonar/4.6 exclusion, raw notice tool
   assert.equal(feats[0].status, 'notice');
   assert.equal(feats[1].status, 'notice');
   assert.equal(
-    formatFeatureCapabilityTooltip(feats[0], 'zh-CN'),
-    'Gemini 4 Argon：即将停供（预计 2026-11-30 下线，建议改用 Gemini 4 Neon）',
+    formatFeatureCapabilityTooltip(feats[0]),
+    'Gemini 4 Argon: Leaving soon on 2026-11-30. Switch to Gemini 4 Neon for agent tasks.',
   );
   assert.equal(
-    formatFeatureCapabilityTooltip(feats[1], 'zh-CN'),
-    'Claude Sonnet 4.6：即将停供（建议改用 Claude Sonnet 4.7）',
+    formatFeatureCapabilityTooltip(feats[1]),
+    'Claude Sonnet 4.6: Claude Sonnet 4.6 is retiring soon for Pro and Ultra subscribers. Upgrade to Claude Sonnet 4.7 instead of 4.6.',
   );
 
-  // 3. [P3-1] gemini_status === 'RESTRICTED' 在 GEMINI 页签下沉底不可用层
+  // 4. gemini_status === 'RESTRICTED' 在 GEMINI 页签下沉底不可用层
   const accounts = [
     { id: 'a-restricted', profile: { email: 'a@test' }, has_usable_credential: true, gemini_status: 'RESTRICTED' },
     { id: 'b-healthy', profile: { email: 'b@test' }, has_usable_credential: true, gemini_status: 'AVAILABLE' },
