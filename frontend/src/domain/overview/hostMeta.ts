@@ -8,6 +8,58 @@ export function getCliInstallCommand(platform?: string): string | null {
     : null;
 }
 
+export const CLI_UPGRADE_COMMANDS = {
+  mac: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+  windowsPowerShell: 'irm https://antigravity.google/cli/install.ps1 | iex',
+  windowsCmd: 'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
+} as const;
+
+export interface CliUpgradeCommandOption {
+  id: 'bash' | 'powershell' | 'cmd';
+  labelKey: 'hostCliUpgradeCopyCommand' | 'hostCliUpgradeCopyPowerShell' | 'hostCliUpgradeCopyCmd';
+  badge: string;
+  command: string;
+}
+
+export function isWindowsPlatform(platform?: string): boolean {
+  const normalized = (platform ?? '').trim().toLowerCase();
+  if (normalized) {
+    return normalized === 'windows' || normalized.startsWith('win');
+  }
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const hint = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`.toLowerCase();
+  return hint.includes('win');
+}
+
+export function getCliUpgradeCommands(platform?: string): CliUpgradeCommandOption[] {
+  if (isWindowsPlatform(platform)) {
+    return [
+      {
+        id: 'powershell',
+        labelKey: 'hostCliUpgradeCopyPowerShell',
+        badge: 'PowerShell',
+        command: CLI_UPGRADE_COMMANDS.windowsPowerShell,
+      },
+      {
+        id: 'cmd',
+        labelKey: 'hostCliUpgradeCopyCmd',
+        badge: 'CMD',
+        command: CLI_UPGRADE_COMMANDS.windowsCmd,
+      },
+    ];
+  }
+  return [
+    {
+      id: 'bash',
+      labelKey: 'hostCliUpgradeCopyCommand',
+      badge: 'bash',
+      command: CLI_UPGRADE_COMMANDS.mac,
+    },
+  ];
+}
+
 export function getCliLaunchCommand(actualPort: number): string {
   return actualPort > 0 && actualPort !== DEFAULT_GATEWAY_PORT
     ? `CLOUD_CODE_URL=http://127.0.0.1:${actualPort} agy-studio --dangerously-skip-permissions`
