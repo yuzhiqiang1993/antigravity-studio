@@ -271,6 +271,12 @@ func IsCredentialFailure(err error) bool {
 	if err == nil || errors.Is(err, errProjectWrite) {
 		return false
 	}
+	if model.IsPermanentTokenRefreshError(err) {
+		return true
+	}
+	if model.IsTransientTokenRefreshError(err) {
+		return false
+	}
 	message := strings.ToLower(err.Error())
 	for _, marker := range credentialFailureMarkers {
 		if strings.Contains(message, marker) {
@@ -290,21 +296,35 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 	if r.accountStore == nil || ctx.Err() != nil || !IsCredentialFailure(cause) {
 		return
 	}
+	latestAccount := account
+	if stored, err := r.accountStore.GetAccount(ctx, account.ID); err == nil && stored != nil {
+		latestAccount = *stored
+	}
+	existing, hasExisting := r.accountStore.GetQuotaSnapshot(account.ID)
+	wasSuspended := latestAccount.IsSuspended() || account.IsSuspended() || (hasExisting && existing.IsForbidden)
+
 	message := cause.Error()
+	snapshotErrMsg := &message
+	accountErrMsg := &message
+	if wasSuspended {
+		preserved := preservedSuspendedErrorMessage(latestAccount, account, existing, hasExisting)
+		accountErrMsg = preserved
+		if preserved != nil {
+			snapshotErrMsg = preserved
+		}
+	}
 	failed := model.AccountQuotaSnapshot{
-		IsForbidden:  account.IsSuspended(),
+		IsForbidden:  wasSuspended,
 		AccountID:    account.ID,
-		Email:        account.Profile.Email,
+		Email:        latestAccount.Profile.Email,
 		FetchedAt:    time.Now().UnixMilli(),
 		IsError:      true,
-		ErrorMessage: &message,
+		ErrorMessage: snapshotErrMsg,
 		Models:       []model.ModelQuotaInfo{},
 		Groups:       []model.QuotaGroup{},
 	}
 	// 订阅层级不是凭据结论，沿用已知证据，避免卡片同时误降级。
-	if existing, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
-		// 凭据失效不是之前的推理限制已解除的证据。
-		failed.IsForbidden = failed.IsForbidden || existing.IsForbidden
+	if hasExisting {
 		failed.TierName = existing.TierName
 		failed.Tier = existing.Tier
 		failed.IsPro = existing.IsPro
@@ -319,22 +339,54 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 		return
 	}
 	status := model.AccountStatusExpired
-	if strings.TrimSpace(account.Tokens.RefreshToken) != "" && !isRefreshTokenRevoked(cause) {
-		status = account.Status
+	if strings.TrimSpace(latestAccount.Tokens.RefreshToken) != "" && !isRefreshTokenRevoked(cause) {
+		status = latestAccount.Status
 	}
-	_ = r.accountStore.MarkAccountStatus(account.ID, status, &message)
+	_ = r.accountStore.MarkAccountStatus(account.ID, status, accountErrMsg)
 	if r.broadcaster != nil {
 		r.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
 			AccountID: account.ID,
-			Email:     account.Profile.Email,
+			Email:     latestAccount.Profile.Email,
 			Quota:     failed,
 		})
 	}
 }
 
+func preservedSuspendedErrorMessage(
+	latestAccount model.AccountInfo,
+	account model.AccountInfo,
+	existing model.AccountQuotaSnapshot,
+	hasExisting bool,
+) *string {
+	if latestAccount.IsSuspended() && latestAccount.LastErrorMessage != nil {
+		msg := *latestAccount.LastErrorMessage
+		return &msg
+	}
+	if account.IsSuspended() && account.LastErrorMessage != nil {
+		msg := *account.LastErrorMessage
+		return &msg
+	}
+	if hasExisting && existing.IsForbidden && existing.ErrorMessage != nil &&
+		strings.TrimSpace(*existing.ErrorMessage) != "" && !IsCredentialFailure(errors.New(*existing.ErrorMessage)) {
+		msg := *existing.ErrorMessage
+		return &msg
+	}
+	if latestAccount.LastErrorMessage != nil && !IsCredentialFailure(errors.New(*latestAccount.LastErrorMessage)) {
+		msg := *latestAccount.LastErrorMessage
+		return &msg
+	}
+	return nil
+}
+
 // isRefreshTokenRevoked 判定错误是否说明 Refresh Token 本身已不可用（而非可续签的 Access Token 过期）。
 func isRefreshTokenRevoked(err error) bool {
 	if err == nil {
+		return false
+	}
+	if model.IsPermanentTokenRefreshError(err) {
+		return true
+	}
+	if model.IsTransientTokenRefreshError(err) {
 		return false
 	}
 	return isRefreshTokenRevokedMessage(err.Error())

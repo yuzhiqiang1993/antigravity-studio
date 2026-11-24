@@ -65,18 +65,33 @@ func isAccountEligiblePoolMember(
 	if excludedMap[account.ID] {
 		return false
 	}
-	if account.Status == model.AccountStatusExpired || account.Status == model.AccountStatusError {
+	if account.Status == model.AccountStatusExpired || account.Status == model.AccountStatusError || account.IsSuspended() {
 		return false
 	}
 	if !pool.HasUsableCredential(account) {
 		return false
 	}
 	if quotas != nil {
-		if snap, ok := quotas[account.ID]; ok && (snap.IsForbidden || snap.IsError) {
-			return false
+		if snap, ok := quotas[account.ID]; ok {
+			if snap.IsForbidden {
+				return false
+			}
+			if snap.IsError && isPermanentCredentialSnapshotFailure(account, snap) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+func isPermanentCredentialSnapshotFailure(account model.AccountInfo, snap model.AccountQuotaSnapshot) bool {
+	if strings.TrimSpace(account.Tokens.RefreshToken) == "" {
+		return pool.CredentialExpired(account, &snap)
+	}
+	if snap.ErrorMessage == nil {
+		return false
+	}
+	return model.IsPermanentTokenRefreshError(errors.New(*snap.ErrorMessage))
 }
 
 func (s *StudioService) evaluateRelayPoolStatus(

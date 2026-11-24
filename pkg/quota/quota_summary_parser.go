@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -282,17 +283,29 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 	if len(groups) == 0 || len(models) == 0 {
 		return
 	}
+	nowSec := time.Now().Unix()
+	hasIndependentArgon := false
+	for i := range groups {
+		if groups[i].IsIndependentArgonGroup(nil) {
+			hasIndependentArgon = true
+			break
+		}
+	}
 	for gi := range groups {
-		groupID := groups[gi].ID
-		for bi := range groups[gi].Buckets {
-			bucket := &groups[gi].Buckets[bi]
+		group := &groups[gi]
+		groupID := group.ID
+		for bi := range group.Buckets {
+			bucket := &group.Buckets[bi]
 			if bucket.RemainingFraction < 1 || hasQuotaResetTime(*bucket) {
 				continue
 			}
 			var matched *model.ModelQuotaInfo
 			for mi := range models {
 				m := &models[mi]
-				if m.IsInternal || m.Disabled || m.Window != bucket.Window || m.RemainingFraction >= 1 || m.RemainingFraction < 0 || !hasQuotaResetTime(*m) {
+				if m.IsInternal || m.Disabled || m.RemainingFraction >= 1 || m.RemainingFraction < 0 || !hasQuotaResetTime(*m) {
+					continue
+				}
+				if effectiveModelReconcileWindow(*m, *group, nowSec) != bucket.Window {
 					continue
 				}
 				rawFamily := ""
@@ -300,7 +313,11 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 					rawFamily = *m.Family
 				}
 				meta := rawFamily + " " + m.ID + " " + m.DisplayName
-				if quotaSummaryGroupID(quotaSummaryFamily(meta), meta) != groupID {
+				targetGroupID := quotaSummaryGroupID(quotaSummaryFamily(meta), meta)
+				if targetGroupID == model.QuotaGroupGeminiArgon && !hasIndependentArgon {
+					targetGroupID = "gemini"
+				}
+				if targetGroupID != groupID {
 					continue
 				}
 				if matched == nil || m.RemainingFraction < matched.RemainingFraction {
@@ -316,6 +333,35 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 			}
 		}
 	}
+}
+
+func effectiveModelReconcileWindow(m model.ModelQuotaInfo, group model.QuotaGroup, nowSec int64) model.QuotaWindow {
+	epoch := m.ResetTimeEpochSeconds
+	if epoch == nil && m.ResetTimeIso != nil && strings.TrimSpace(*m.ResetTimeIso) != "" {
+		if ts, err := time.Parse(time.RFC3339, strings.TrimSpace(*m.ResetTimeIso)); err == nil {
+			sec := ts.Unix()
+			epoch = &sec
+		}
+	}
+	if epoch != nil && *epoch > 0 {
+		if *epoch-nowSec > 6*3600 {
+			return model.QuotaWindowWeekly
+		}
+		if group.IsIndependentArgonGroup(nil) && !groupHasWindow(group, model.QuotaWindowFiveHour) && m.Window == model.QuotaWindowWeekly {
+			return model.QuotaWindowWeekly
+		}
+		return model.QuotaWindowFiveHour
+	}
+	return m.Window
+}
+
+func groupHasWindow(group model.QuotaGroup, window model.QuotaWindow) bool {
+	for _, b := range group.Buckets {
+		if b.Window == window {
+			return true
+		}
+	}
+	return false
 }
 
 func hasQuotaResetTime(info model.ModelQuotaInfo) bool {

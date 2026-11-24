@@ -130,6 +130,9 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 
 	if strings.TrimSpace(token) == "" {
 		if preflightRefreshErr != nil {
+			if !model.IsPermanentTokenRefreshError(preflightRefreshErr) {
+				return nil, model.MarkTransientTokenRefreshError(fmt.Errorf("Access Token 续签暂不可用: %w", preflightRefreshErr))
+			}
 			// 保留续签失败的原始原因（如 invalid_grant），供上层判定凭据是否真的失效。
 			return nil, fmt.Errorf("Access Token 续签失败: %w", preflightRefreshErr)
 		}
@@ -167,6 +170,9 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 			}
 		}
 		if refreshErr != nil {
+			if !model.IsPermanentTokenRefreshError(refreshErr) {
+				return nil, model.MarkTransientTokenRefreshError(fmt.Errorf("Access Token 续签暂不可用: %w", refreshErr))
+			}
 			return nil, fmt.Errorf("%w；续签失败: %w", err, refreshErr)
 		}
 		return nil, err
