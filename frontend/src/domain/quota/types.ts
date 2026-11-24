@@ -29,6 +29,18 @@ export { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 export * from './poolQuotaAggregator.ts';
 import type {
+  AccountCardUiModel,
+  AccountProChannelTier,
+  AccountStatus,
+  AccountTier,
+  ModelAvailabilityStatus,
+} from './accountAnomaly.ts';
+export type {
+  AccountStatus,
+  AccountTier,
+  ModelAvailabilityStatus,
+} from './accountAnomaly.ts';
+import type {
   AccountInfo,
   AccountQuotaSnapshot,
   ModelQuotaInfo,
@@ -105,45 +117,9 @@ export const DEFAULT_CANDIDATE_MIN_PERCENT = 5;
 export const PRESET_CANDIDATE_MIN_PERCENTS = [1, 3, 5, 10, 15, 20];
 export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60;
 
-/** 模型可用性状态（1:1 对齐 ModelAvailabilityStatus / ClaudeStatus） */
-export type ModelAvailabilityStatus = 'AVAILABLE' | 'RATE_LIMITED' | 'RESTRICTED' | 'UNTESTED';
-
-/** 账号状态 */
-export type AccountStatus = 'ACTIVE' | 'STANDBY' | 'EXPIRED' | 'ERROR';
-
-/** 账号等级 */
-export type AccountTier = 'FREE' | 'PRO' | 'ULTRA' | 'ENTERPRISE';
-
-/** Pro 渠道层级 */
-export type AccountProChannelTier =
-  | 'FREE'
-  | 'PROMO_EXPIRING'
-  | 'PROMO_GEMINI_ONLY'
-  | 'COMMERCIAL_PAID';
-
 // ============================================================================
-// 2. 卡片 UI 模型（1:1 对齐 AccountCardUiModel）
+// 2. 卡片 UI 模型映射（基础类型定义见 ./accountAnomaly.ts）
 // ============================================================================
-
-export interface AccountCardUiModel {
-  id: string;
-  email: string;
-  name: string;
-  avatarUrl?: string | null;
-  tier: AccountTier;
-  claudeStatus: ModelAvailabilityStatus;
-  tags: string[];
-  lastUpdated: number;
-  weight: number;
-  customNote?: string | null;
-  proxyConfig?: AccountProxyConfig | null;
-  geminiStatus: ModelAvailabilityStatus;
-  status: AccountStatus;
-  has_usable_credential: boolean;
-  lastErrorMessage?: string | null;
-  proChannelTier: AccountProChannelTier;
-  isPinned?: boolean;
-}
 
 export { maskEmail } from '../../utils/privacy.ts';
 

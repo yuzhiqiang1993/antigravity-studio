@@ -67,6 +67,7 @@ const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: 
   useTranslation, ...animations, StudioAnimatedIcon, ...tierBadgeUi,
 };
 const { AccountCardComponent: Card } = compile([
+  'cards/AccountCardActionButtons.tsx',
   'cards/AccountCardBadges.tsx',
   'cards/AccountQuotaViews.tsx',
   'cards/AccountCardMenu.tsx',

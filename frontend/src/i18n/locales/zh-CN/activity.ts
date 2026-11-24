@@ -32,6 +32,7 @@ export const ZH_ACTIVITY = {
   activityMetricTps: "速率",
   activityMetricDuration: "耗时",
   activityMetricCacheHit: "缓存",
+  activityMetricCacheHitTooltip: "缓存读取占总输入的比例（含缓存写入）",
   activityMetricLatencyDrillTitle: "点击查看模型延迟统计下钻",
   activityStrategyRelay: "故障转移",
   activityStrategySticky: "粘性会话",

@@ -1,4 +1,10 @@
-import { useEditorDraft, useEditorDiscovery } from './useProviderEditorDraft';
+import {
+  resolveEditorOptions,
+  useEditorDraft,
+  useEditorDiscovery,
+  type EditorOptions,
+  type ProviderEditorDialogProps,
+} from './useProviderEditorDraft';
 import { usePresetAndEndpointChanges, useProviderSave, useEditorDismiss } from './useProviderEditorActions';
 import React from 'react';
 import { ReasoningConfigDialog } from './ReasoningConfigDialog';
@@ -9,26 +15,8 @@ import { ProviderEditorChrome } from './ProviderEditorChrome';
 import {
   vendorLabelOf,
 } from '../configMapper';
-import type {
-  Provider,
-  ProviderModelBinding,
-} from '../../../domain/model/types';
 
-export interface ProviderEditorDialogProps {
-  initialProvider?: Provider | null;
-  initialModels?: ProviderModelBinding[];
-  editingSingleModel?: ProviderModelBinding | null;
-  isDebugMode?: boolean;
-  onDismiss: () => void;
-  onSave: (provider: Provider, models: ProviderModelBinding[]) => Promise<string | null>;
-  onViewModelCatalog?: (rawBody: string) => void;
-}
-
-function resolveEditorOptions(input: ProviderEditorDialogProps) {
-  const { initialProvider = null, initialModels = [], editingSingleModel = null, isDebugMode = false } = input;
-  return { ...input, initialProvider, initialModels, editingSingleModel, isDebugMode };
-}
-export type EditorOptions = ReturnType<typeof resolveEditorOptions>;
+export { resolveEditorOptions, type EditorOptions, type ProviderEditorDialogProps };
 
 function renderConnectionStep(
   form: ReturnType<typeof useEditorDraft>,

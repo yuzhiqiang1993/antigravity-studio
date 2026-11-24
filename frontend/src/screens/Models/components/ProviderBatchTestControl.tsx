@@ -1,4 +1,3 @@
-import type { CustomProviderViewProps } from './CustomProviderView';
 import { useMemo } from 'react';
 import {
   Activity, CheckCircle2,
@@ -12,6 +11,37 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../../../domain/model/providerUtils';
+import type {
+  CompressionPolicyAssignment,
+  ModelMetaInfo,
+  ModelTestStatus,
+  Provider,
+  ProviderModelBinding,
+} from '../../../domain/model/types';
+
+export interface CustomProviderViewProps {
+  provider: Provider;
+  models: ProviderModelBinding[];
+  modelTestStatuses: Record<string, ModelTestStatus>;
+  isProviderTesting: boolean;
+  retryProgress?: { done: number; total: number } | null;
+  compressionPolicyAssignments: CompressionPolicyAssignment[];
+  onEditProvider: () => void;
+  onDeleteProvider: () => void;
+  onTestProvider: () => void;
+  onRetryFailedModels?: (models: ProviderModelBinding[]) => void;
+  onEditSingleModel: (model: ProviderModelBinding) => void;
+  onDeleteSingleModel: (model: ProviderModelBinding) => void;
+  onTestSingleModel: (model: ProviderModelBinding) => void;
+  onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
+  onToggleModelEnabled: (model: ProviderModelBinding) => void;
+  onEditPolicy: (bindingId: string) => void;
+  onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
+  onOpenReasoningDetail: (name: string, levels: string[]) => void;
+  onOpenInfoDetail: (meta: ModelMetaInfo) => void;
+  onCopyNotice: (message: string) => void;
+  className?: string;
+}
 
 function useProviderTestSummary(props: CustomProviderViewProps) {
   const { models, modelTestStatuses, isProviderTesting } = props;

@@ -265,17 +265,19 @@ function useDebugRequest(
     }
   };
 
+  const sendRequestRef = useRef(sendRequest);
+  sendRequestRef.current = sendRequest;
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
         event.preventDefault();
-        void sendRequest();
+        void sendRequestRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [endpoint]);
+  }, []);
 
   const copyResult = async (kind: 'body' | 'trace') => {
     if (!result) return;

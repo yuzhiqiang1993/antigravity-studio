@@ -3,7 +3,6 @@ import { StudioApi } from '../../../../ipc/bindings';
 import { useTranslation } from '../../../../i18n';
 import { notify } from '../../../../stores/useNotificationStore';
 import type { AccountInfo } from '../../../../types';
-import type { ClaudeScreeningDialogProps } from '../ClaudeScreeningDialog';
 import type { ScreeningSession } from './useClaudeScreeningSession';
 import { isUntested, setScreeningAccountSelected } from './selection';
 
@@ -49,7 +48,7 @@ export function useScreeningSelection(accounts: AccountInfo[], { progress, setPr
 
 export function useScreeningActions(
   { progress, selectedModelIds, rounds, concurrency }: ScreeningSession,
-  { onDismiss, onApplied }: Pick<ClaudeScreeningDialogProps, 'onDismiss' | 'onApplied'>,
+  { onDismiss, onApplied }: { onDismiss: () => void; onApplied?: () => void },
 ) {
   const { t } = useTranslation();
   const [isApplying, setIsApplying] = useState(false);

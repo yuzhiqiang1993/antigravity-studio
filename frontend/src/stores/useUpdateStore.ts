@@ -25,6 +25,16 @@ const IDLE_DOWNLOAD_STATE: UpdateDownloadState = {
   speed_bytes_per_sec: 0,
 };
 
+function resolveErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'string' && err) return err;
+  return fallback;
+}
+
+function stripUpdateErrorTag(message: string): string {
+  return message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
+}
+
 interface UpdateStore {
   activeRelease: UpdateCheckResult | null;
   downloadState: UpdateDownloadState;
@@ -143,8 +153,12 @@ const createDialogActions: ActionSlice<UpdateStore,
           hasNewVersionBadge: true,
           showUpdateDialog: true,
         });
-      } catch (err: any) {
-        set({ updateRestrictedError: err?.message || storeMessage('storeUpdateCheckFailed') });
+      } catch (err: unknown) {
+        set({
+          updateRestrictedError: stripUpdateErrorTag(
+            resolveErrorMessage(err, storeMessage('storeUpdateCheckFailed')),
+          ),
+        });
       }
     })();
   },
@@ -213,17 +227,17 @@ const createDownloadActions: ActionSlice<UpdateStore,
     if (downloadState.status === 'completed' && asset.matchesDownload) return;
     try {
       await StudioApi.startUpdateDownload(activeRelease.latest_version);
-    } catch (err: any) {
-      notify.error(err?.message || storeMessage('storeUpdateStartDownloadFailed'));
+    } catch (err: unknown) {
+      notify.error(resolveErrorMessage(err, storeMessage('storeUpdateStartDownloadFailed')));
     }
   },
 });
 
 const createCheckActions: ActionSlice<UpdateStore,
   'checkForUpdates' | 'checkForUpdatesOnStartup' | 'reset'
-> = (set, get) => ({
-  checkForUpdates: async (isManual) => {
-    set({ isChecking: true });
+> = (set, get) => {
+  const executeUpdateCheck = async (options: { isManual: boolean; preserveBadgeOnError?: boolean }) => {
+    const { isManual, preserveBadgeOnError = false } = options;
     try {
       const result = await StudioApi.checkForUpdate();
       set({ updateRestrictedError: null });
@@ -247,11 +261,14 @@ const createCheckActions: ActionSlice<UpdateStore,
         hasNewVersionBadge: true,
         ...(isManual ? { showUpdateDialog: true } : {}),
       });
-    } catch (err: any) {
-      const message = err?.message || storeMessage('storeUpdateCheckFailed');
+    } catch (err: unknown) {
+      const message = resolveErrorMessage(err, storeMessage('storeUpdateCheckFailed'));
       const isRateLimited = message.includes('[rate_limited]');
-      const displayMessage = message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
-      set({ updateRestrictedError: displayMessage });
+      const displayMessage = stripUpdateErrorTag(message);
+      set({
+        updateRestrictedError: displayMessage,
+        ...(preserveBadgeOnError ? { hasNewVersionBadge: Boolean(get().activeRelease?.has_update) } : {}),
+      });
       if (isManual) {
         set({ showUpdateRestrictedDialog: isRateLimited });
         notify.error(storeMessage('storeUpdateCheckFailedDetail', { error: displayMessage }));
@@ -259,54 +276,35 @@ const createCheckActions: ActionSlice<UpdateStore,
     } finally {
       set({ isChecking: false });
     }
-  },
+  };
 
-  checkForUpdatesOnStartup: async () => {
-    if (get().startupCheckStarted) return;
-    set({ startupCheckStarted: true, isChecking: true });
-    try {
-      const result = await StudioApi.checkForUpdate();
-      set({ updateRestrictedError: null });
-      if (!result?.has_update) {
-        set({
-          activeRelease: null,
-          downloadState: IDLE_DOWNLOAD_STATE,
-          hasNewVersionBadge: false,
-        });
-        return;
-      }
+  return {
+    checkForUpdates: async (isManual) => {
+      set({ isChecking: true });
+      await executeUpdateCheck({ isManual });
+    },
 
-      const downloadState = await StudioApi.getUpdateDownloadState();
-      const nextDownload = downloadState?.status ? downloadState : IDLE_DOWNLOAD_STATE;
+    checkForUpdatesOnStartup: async () => {
+      if (get().startupCheckStarted) return;
+      set({ startupCheckStarted: true, isChecking: true });
+      await executeUpdateCheck({ isManual: false, preserveBadgeOnError: true });
+    },
+
+    reset: () =>
       set({
-        activeRelease: result,
-        downloadState: nextDownload,
-        hasNewVersionBadge: true,
-      });
-    } catch (err: any) {
-      set({
-        updateRestrictedError: err?.message || storeMessage('storeUpdateCheckFailed'),
-        hasNewVersionBadge: Boolean(get().activeRelease?.has_update),
-      });
-    } finally {
-      set({ isChecking: false });
-    }
-  },
-
-  reset: () =>
-    set({
-      activeRelease: null,
-      downloadState: IDLE_DOWNLOAD_STATE,
-      isChecking: false,
-      installing: false,
-      showUpdateDialog: false,
-      hasNewVersionBadge: false,
-      beaconMinimized: false,
-      updateRestrictedError: null,
-      showUpdateRestrictedDialog: false,
-      startupCheckStarted: false,
-    }),
-});
+        activeRelease: null,
+        downloadState: IDLE_DOWNLOAD_STATE,
+        isChecking: false,
+        installing: false,
+        showUpdateDialog: false,
+        hasNewVersionBadge: false,
+        beaconMinimized: false,
+        updateRestrictedError: null,
+        showUpdateRestrictedDialog: false,
+        startupCheckStarted: false,
+      }),
+  };
+};
 
 export const useUpdateStore = create<UpdateStore>()((...args) => ({
   activeRelease: null,

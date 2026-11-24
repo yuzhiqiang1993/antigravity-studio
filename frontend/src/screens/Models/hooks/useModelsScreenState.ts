@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  AppConfig,
   CompressionPolicyTargetType,
   ModelMetaInfo,
   Provider,
@@ -18,7 +19,12 @@ import { useModelConnectionTests } from '../useModelConnectionTests';
 import { useOfficialCatalogSource } from './useOfficialCatalogSource';
 import { useProviderCrudActions } from './useProviderCrudActions';
 
-import type { ModelsScreenProps } from '../ModelsScreen';
+export interface ModelsScreenProps {
+  config?: AppConfig | null;
+  onSaveConfig?: (config: AppConfig) => void;
+  onNavigateToAccounts?: () => void;
+  onOpenNetworkSettings?: () => void;
+}
 
 function useModelsConfig(props: ModelsScreenProps) {
   const { config: externalConfig } = props;

@@ -10,6 +10,7 @@ import {
   type TopologySession,
 } from '../domain/topology/types';
 import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { usePrivacyStore } from '../stores/usePrivacyStore';
 import type {
   AccountInfo,
@@ -82,7 +83,7 @@ function useUsageData(mountedRef: RefObject<boolean>) {
   const [timeRange, setTimeRange] = useState<TrayTimeRange>('today');
   const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
   const [usageLoading, setUsageLoading] = useState<boolean>(false);
-  const usageReqSeqRef = useRef<number>(0);
+  const usageGuardRef = useRef(createLatestRequestGuard());
   const timeRangeRef = useRef<TrayTimeRange>(timeRange);
   timeRangeRef.current = timeRange;
   const logUsageDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -95,19 +96,19 @@ function useUsageData(mountedRef: RefObject<boolean>) {
 
   const fetchUsageForRange = useCallback(
     async (targetRange: TrayTimeRange, forceRefresh = false) => {
-      const seq = ++usageReqSeqRef.current;
+      const seq = usageGuardRef.current.next();
       setUsageLoading(true);
       try {
         const result = forceRefresh
           ? await StudioApi.refreshUsageStats(targetRange, null, null)
           : await StudioApi.getUsageStats(targetRange, null, null);
-        if (mountedRef.current && seq === usageReqSeqRef.current && result) {
+        if (mountedRef.current && usageGuardRef.current.isCurrent(seq) && result) {
           setUsageStats(result);
         }
       } catch (err) {
         console.warn('[TrayPopover] Failed to load usage stats:', err);
       } finally {
-        if (mountedRef.current && seq === usageReqSeqRef.current) {
+        if (mountedRef.current && usageGuardRef.current.isCurrent(seq)) {
           setUsageLoading(false);
         }
       }

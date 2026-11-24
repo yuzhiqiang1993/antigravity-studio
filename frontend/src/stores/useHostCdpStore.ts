@@ -8,6 +8,7 @@ import {
   normalizeCdpHostKey,
   normalizeComposerConfig,
 } from '../components/hostCdpLogic';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export interface HostCdpActionResult {
   ok: boolean;
@@ -37,9 +38,9 @@ interface HostCdpStoreState {
   saveConfig: (patch: Partial<ComposerHUDConfig>) => Promise<{ ok: boolean; config: ComposerHUDConfig; error?: string; writtenButUnconfirmed?: boolean }>;
 }
 
-let probeGeneration = 0;
-let configGeneration = 0;
-let modelOptionsGeneration = 0;
+const probeGuard = createLatestRequestGuard();
+const configGuard = createLatestRequestGuard();
+const modelOptionsGuard = createLatestRequestGuard();
 let activeSubscribers = 0;
 let unbindStatusEvent: (() => void) | null = null;
 let unbindHostEvent: (() => void) | null = null;
@@ -72,13 +73,13 @@ const createStatusActions: ActionSlice<HostCdpStoreState,
   'fetchStatus' | 'setStatuses' | 'enableDebug' | 'injectHost' | 'stopHost'
 > = (set, get) => ({
   fetchStatus: async (silent = false) => {
-    const gen = ++probeGeneration;
+    const gen = probeGuard.next();
     if (!silent) {
       set({ isProbing: true, lastError: null });
     }
     try {
       const next = await StudioApi.getHostCDPStatus();
-      if (gen !== probeGeneration) return;
+      if (!probeGuard.isCurrent(gen)) return;
       set((state) => ({
         statuses: Array.isArray(next) ? next : [],
         statusesLoaded: true,
@@ -87,7 +88,7 @@ const createStatusActions: ActionSlice<HostCdpStoreState,
         restartNoticeHosts: pruneResolvedRestartNotices(state.restartNoticeHosts, next ?? []),
       }));
     } catch (err) {
-      if (gen !== probeGeneration) return;
+      if (!probeGuard.isCurrent(gen)) return;
       set({
         isProbing: false,
         statusesLoaded: true,
@@ -97,7 +98,7 @@ const createStatusActions: ActionSlice<HostCdpStoreState,
   },
 
   setStatuses: (statuses) => {
-    probeGeneration += 1;
+    probeGuard.invalidate();
     const list = Array.isArray(statuses) ? statuses : [];
     set((state) => ({
       statuses: list,
@@ -167,33 +168,33 @@ const createComposerActions: ActionSlice<HostCdpStoreState,
 > = (set, get) => ({
   fetchConfig: async () => {
     if (get().isSavingConfig) return;
-    const gen = ++configGeneration;
+    const gen = configGuard.next();
     try {
       const raw = await StudioApi.getComposerConfig();
-      if (gen !== configGeneration) return;
+      if (!configGuard.isCurrent(gen)) return;
       set({
         config: normalizeComposerConfig(raw),
         configLoaded: true,
       });
     } catch (err) {
-      if (gen !== configGeneration) return;
+      if (!configGuard.isCurrent(gen)) return;
       set({ configLoaded: false, lastError: extractErrorMessage(err) });
     }
   },
 
   fetchOptimizeModelOptions: async () => {
-    const gen = ++modelOptionsGeneration;
+    const gen = modelOptionsGuard.next();
     try {
       const next = await StudioApi.getPromptOptimizeModelOptions();
-      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
+      if (modelOptionsGuard.isCurrent(gen)) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
     } catch {
-      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: null });
+      if (modelOptionsGuard.isCurrent(gen)) set({ optimizeModelOptions: null });
     }
   },
 
   applyComposerConfig: (cfg) => {
     if (!cfg) return;
-    configGeneration += 1;
+    configGuard.invalidate();
     set({
       config: normalizeComposerConfig(cfg),
       configLoaded: true,
@@ -206,7 +207,7 @@ const createComposerActions: ActionSlice<HostCdpStoreState,
       return { ok: false, config: prevConfig, error: 'Composer HUD configuration is not ready for editing' };
     }
     const nextConfig = normalizeComposerConfig({ ...prevConfig, ...patch });
-    configGeneration += 1;
+    configGuard.invalidate();
     // HUD 使用后端已保存的模型；写入完成前不要将新 ID 展示为已选。
     set({ isSavingConfig: true, lastError: null });
     let written = false;

@@ -6,8 +6,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import type { DispatchAccountAvailability } from '../../../types/ipc';
+import type { AccountInfo } from '../../../types';
 import { maskEmail } from '../../../domain/quota/types';
 import { resolveAccountTierBadge } from '../tierBadge';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
@@ -15,21 +14,14 @@ import {
   type DispatchAccountUnavailableReason,
   type DispatchModelSeriesOption
 } from '../../../domain/quota/modelDispatchLogic';
-import { useDispatchEditor, DispatchSeriesProps, seriesSelection } from './useDispatchEditor';
+import {
+  useDispatchEditor,
+  type DispatchSeriesProps,
+  type ModelDispatchConfigSectionProps,
+  seriesSelection,
+} from './useDispatchEditor';
 
-export interface ModelDispatchConfigSectionProps {
-  accounts: AccountInfo[];
-  quotas: Record<string, AccountQuotaSnapshot>;
-  excludedIDs: Set<string>;
-  /** 后端 `EvaluateModelDispatch` 返回的权威 `(seriesKey -> accountId -> availability)` 映射。 */
-  availabilityBySeries?: Record<string, Record<string, DispatchAccountAvailability>>;
-  modelOptions: DispatchModelSeriesOption[];
-  preferredAccounts: Record<string, string[]>;
-  focusAccountId?: string | null;
-  isPrivacyMode: boolean;
-  isDark: boolean;
-  onChangePreferredAccounts: (next: Record<string, string[]>) => void;
-}
+export type { ModelDispatchConfigSectionProps };
 
 function accountDisplayLabel(account: AccountInfo, isPrivacyMode: boolean): string {
   const email = account.profile?.email || account.id;

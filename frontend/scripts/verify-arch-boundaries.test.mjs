@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fileViolations } from './check-arch-boundaries.mjs';
+import { detectModuleCycles, fileViolations } from './check-arch-boundaries.mjs';
 
 function check(rel, text) {
   return [...fileViolations(rel, text)];
@@ -40,4 +40,18 @@ test('不把注释、字符串、非字面量动态导入或合法依赖算作�
     export * from './model';
     import 'some-package';
   `)).toEqual([]);
+});
+
+test('区分运行时循环依赖与纯类型循环依赖', () => {
+  expect(
+    detectModuleCycles([
+      ['domain/a.ts', "import { b } from './b'; export const a = b;"],
+      ['domain/b.ts', "export * from './a'; export const b = 1;"],
+      ['screens/X/View.tsx', "import { useX } from './useX'; export interface ViewProps { n: number }"],
+      ['screens/X/useX.ts', "import type { ViewProps } from './View'; export const useX = (p: ViewProps) => p.n;"],
+    ]),
+  ).toEqual({
+    runtimeCycle: ['domain/a.ts <-> domain/b.ts'],
+    typeCycle: ['screens/X/View.tsx <-> screens/X/useX.ts'],
+  });
 });

@@ -1,9 +1,10 @@
-import { useModelsScreenState, type ModelsScreenState } from './hooks/useModelsScreenState';
+import {
+  useModelsScreenState,
+  type ModelsScreenProps,
+  type ModelsScreenState,
+} from './hooks/useModelsScreenState';
 import React from 'react';
 import { Plus, AlertTriangle } from 'lucide-react';
-import type {
-  AppConfig,
-} from '../../domain/model/types';
 import { notify } from '../../stores/useNotificationStore';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
@@ -12,12 +13,7 @@ import { OfficialModelsView } from './components/OfficialModelsView';
 import { CustomProviderView } from './components/CustomProviderView';
 import { ModelsDialogsHost } from './dialogs/ModelsDialogsHost';
 
-export interface ModelsScreenProps {
-  config?: AppConfig | null;
-  onSaveConfig?: (config: AppConfig) => void;
-  onNavigateToAccounts?: () => void;
-  onOpenNetworkSettings?: () => void;
-}
+export type { ModelsScreenProps };
 
 function renderOfficialCatalog(
   { config, tests, source, dialogs }: ModelsScreenState,

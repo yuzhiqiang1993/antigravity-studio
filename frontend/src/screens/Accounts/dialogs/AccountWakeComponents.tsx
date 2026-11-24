@@ -19,72 +19,14 @@ import {
   resolveQuotaPercent,
 } from '../../../domain/quota/types';
 export {
+  EMPTY_WAKE_PROGRESS,
+  type AccountWakeItemState,
+  type AccountWakeProgress,
+  type AccountWakeStatus,
+  type AccountWakeStep,
+  type AccountWakeTarget,
   type WakeModelOption,
 } from './accountWakeDefaults';
-
-/**
- * 一键唤醒向导共享类型与工具
- */
-
-/** 唤醒目标模型族 */
-export type AccountWakeTarget = 'GEMINI' | 'ARGON' | 'CLAUDE';
-
-/** 单账号唤醒执行状态 */
-export type AccountWakeStatus =
-  | 'PENDING'
-  | 'RUNNING'
-  | 'SUCCESS'
-  | 'PARTIAL_SUCCESS'
-  | 'RATE_LIMITED'
-  | 'FAILED';
-
-/** 单账号唤醒明细状态 */
-export interface AccountWakeItemState {
-  isSelected: boolean;
-  status: AccountWakeStatus;
-  prompt?: string | null;
-  geminiModel?: string | null;
-  geminiMessage?: string | null;
-  geminiResponse?: string | null;
-  geminiSuccess?: boolean | null;
-  geminiAssignedStatus?: string | null;
-  geminiSkipped?: boolean | null;
-  argonModel?: string | null;
-  argonMessage?: string | null;
-  argonResponse?: string | null;
-  argonSuccess?: boolean | null;
-  argonAssignedStatus?: string | null;
-  argonSkipped?: boolean | null;
-  claudeModel?: string | null;
-  claudeMessage?: string | null;
-  claudeResponse?: string | null;
-  claudeSuccess?: boolean | null;
-  claudeAssignedStatus?: string | null;
-  claudeSkipped?: boolean | null;
-  errorMessage?: string | null;
-}
-
-/** 唤醒整体进度 */
-export interface AccountWakeProgress {
-  isRunning: boolean;
-  totalCount: number;
-  finishedCount: number;
-  successCount: number;
-  failedCount: number;
-  states: Record<string, AccountWakeItemState>;
-}
-
-export const EMPTY_WAKE_PROGRESS: AccountWakeProgress = {
-  isRunning: false,
-  totalCount: 0,
-  finishedCount: 0,
-  successCount: 0,
-  failedCount: 0,
-  states: {},
-};
-
-/** 向导步骤 */
-export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
 
 /** 解析与账号卡片一致的 Tier 徽章元数据；认证失效或既无快照又无资料档位时不展示 */
 export function resolveWakeAccountTierBadge(

@@ -1,4 +1,5 @@
-import type { AccountInfo } from '../../../../types';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../../../types';
+import type { SchedulingGroup } from '../../../../domain/quota/modelCapabilities';
 import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
@@ -11,6 +12,28 @@ import {
   resolveModelDispatchEnabled,
   resolveModelPriorityFallback,
 } from '../../../../domain/quota/modelDispatchLogic';
+
+export interface AccountPoolRelayConfigDialogProps {
+  open: boolean;
+  onClose: () => void;
+  config: AccountPoolRelayConfig;
+  configRevision: number | null;
+  onRefreshConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
+  accounts: AccountInfo[];
+  quotas: Record<string, AccountQuotaSnapshot>;
+  topRelayAccounts: AccountInfo[];
+  previewGroup: SchedulingGroup;
+  onPreviewGroupChange: (group: SchedulingGroup) => void;
+  activeHostEmails?: string[];
+  ideActiveEmail?: string;
+  appCliActiveEmail?: string;
+  isPrivacyMode: boolean;
+  onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
+  isDark: boolean;
+  initialModelDispatchEnabled?: boolean | null;
+  initialDispatchTab?: 'accounts' | 'pool' | null;
+  focusAccountId?: string | null;
+}
 
 export function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
   const byEmail = new Map(

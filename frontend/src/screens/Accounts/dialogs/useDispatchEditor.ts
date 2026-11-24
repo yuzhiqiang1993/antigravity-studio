@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import type { AccountInfo } from '../../../types';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import type { DispatchAccountAvailability } from '../../../types/ipc';
 import { sortAccountsByTier } from '../tierBadge';
 import {
   modelSeriesKey,
@@ -8,7 +9,20 @@ import {
   type DispatchAccountUnavailableReason,
   type DispatchModelSeriesOption,
 } from '../../../domain/quota/modelDispatchLogic';
-import type { ModelDispatchConfigSectionProps } from './ModelDispatchConfigSection';
+
+export interface ModelDispatchConfigSectionProps {
+  accounts: AccountInfo[];
+  quotas: Record<string, AccountQuotaSnapshot>;
+  excludedIDs: Set<string>;
+  /** 后端 `EvaluateModelDispatch` 返回的权威 `(seriesKey -> accountId -> availability)` 映射。 */
+  availabilityBySeries?: Record<string, Record<string, DispatchAccountAvailability>>;
+  modelOptions: DispatchModelSeriesOption[];
+  preferredAccounts: Record<string, string[]>;
+  focusAccountId?: string | null;
+  isPrivacyMode: boolean;
+  isDark: boolean;
+  onChangePreferredAccounts: (next: Record<string, string[]>) => void;
+}
 
 function matchesAccountSearch(account: AccountInfo, query: string): boolean {
   if (!query) return true;

@@ -1,4 +1,5 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
+import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useModelStore } from '../../stores/useModelStore';
@@ -11,7 +12,48 @@ import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import { useAccountsRuntimeSync } from './hooks/useAccountsRuntimeSync';
 import { useRelayConfigActions } from './hooks/useRelayConfigActions';
 import { useAccountsListPipeline } from './hooks/useAccountsListPipeline';
-import type { AccountsScreenProps, useAccountDialogActions } from './AccountsScreen';
+import type { RelayDialogDraftInit } from './hooks/useAccountsDialogState';
+
+export interface AccountsScreenProps {
+  accounts?: AccountInfo[];
+  quotas?: Record<string, AccountQuotaSnapshot>;
+  onRefresh?: () => void;
+  isDark?: boolean;
+  onNavigateToSession?: (sessionId: string) => void;
+  openRelayConfigRequest?: {
+    nonce: number;
+    modelDispatchEnabled?: boolean;
+    tab?: 'accounts' | 'pool';
+    focusAccountId?: string | null;
+  } | null;
+  onConsumeOpenRelayConfigRequest?: () => void;
+}
+
+export interface AccountRelayDialogBridge {
+  hosts: HostDetailedStatus[];
+  showRelayConfigModal: boolean;
+  setRelayDialogDraft: Dispatch<SetStateAction<RelayDialogDraftInit | null>>;
+  setShowRelayConfigModal: Dispatch<SetStateAction<boolean>>;
+  openModelDispatchDialog: (focusAccountId?: string | null) => void;
+}
+
+export interface AccountCardDialogBridge {
+  setAccountToSwitch: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowSwitchModal: Dispatch<SetStateAction<boolean>>;
+  setAccountForProxy: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowProxyModal: Dispatch<SetStateAction<boolean>>;
+  openModelDispatchDialog: (focusAccountId?: string | null) => void;
+  setWakeAccountId: Dispatch<SetStateAction<string | null>>;
+  setShowWakeModal: Dispatch<SetStateAction<boolean>>;
+  setAccountForTags: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowTagsModal: Dispatch<SetStateAction<boolean>>;
+  setClaudeScreeningAccountId: Dispatch<SetStateAction<string | null>>;
+  setShowClaudeScreeningModal: Dispatch<SetStateAction<boolean>>;
+  setDebugAccount: Dispatch<SetStateAction<{ id: string; email: string } | null>>;
+  setAccountForAnomaly: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowAnomalyModal: Dispatch<SetStateAction<boolean>>;
+  setShowAddModal: Dispatch<SetStateAction<boolean>>;
+}
 
 export function useAccountsView(
   { accounts: propAccounts, quotas: propQuotas }: AccountsScreenProps
@@ -65,7 +107,7 @@ export function useAccountsView(
 export function useScreenRelay(
   { accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
-  { hosts, showRelayConfigModal, setRelayDialogDraft, setShowRelayConfigModal, openModelDispatchDialog }: ReturnType<typeof useAccountDialogActions>
+  { hosts, showRelayConfigModal, setRelayDialogDraft, setShowRelayConfigModal, openModelDispatchDialog }: AccountRelayDialogBridge
 ) {
   const {
     activeSessions,
@@ -184,7 +226,7 @@ export function useAccountList(
 export function useAccountCommands(
   { onRefresh = () => { } }: AccountsScreenProps,
   { accounts, isPrivacyMode }: ReturnType<typeof useAccountsView>,
-  { exportMode }: ReturnType<typeof useAccountDialogActions>,
+  { exportMode }: { exportMode: 'copy' | 'file' | null },
   { resolvedHostEmails }: ReturnType<typeof useScreenRelay>
 ) {
   const exportAccountCount = accounts.filter((account) => account.has_refresh_token === true).length;
@@ -215,7 +257,7 @@ export function useCardHandlers(
   { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
     openModelDispatchDialog, setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
-    setShowAnomalyModal, setShowAddModal }: ReturnType<typeof useAccountDialogActions>,
+    setShowAnomalyModal, setShowAddModal }: AccountCardDialogBridge,
   { handleRefreshSingleAccount, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);

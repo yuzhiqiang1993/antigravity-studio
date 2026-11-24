@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * 前端架构分层边界门禁：
- * 1. 禁止反向分层（stores / utils / components / hooks / ipc / types / domain -> screens）
+ * 前端架构分层与模块循环依赖门禁：
+ * 1. 禁止反向分层（stores / utils / components / hooks / ipc / types / domain / theme -> screens）
  * 2. 禁止跨 Screen 互引（screens/A -> screens/B）
  * 3. 禁止 tray/* 直接导入 screens/*
  * 4. 禁止非 ipc/* 与非 types/* 业务文件运行时或类型直引 mygo.ts
+ * 5. 禁止前端模块间出现运行时值依赖环（runtimeCycle）或静态类型依赖环（typeCycle）
  *
  * 检查可静态确定的相对模块路径；变量或拼接产生的路径不在检查范围内。
  */
@@ -20,13 +21,15 @@ const STRICT = process.argv.includes('--strict');
 const RUNTIME_MYGO_ALLOWED_PREFIXES = ['ipc/'];
 const TYPE_MYGO_ALLOWED_PREFIXES = ['ipc/', 'types/'];
 
-// 全部前端架构边界违规边已清零并永久锁死为 0。
+// 全部前端架构边界违规边与循环依赖均已清零并永久锁死为 0。
 const BASELINE_LIMITS = {
   reverseLayer: 0,
   crossScreen: 0,
   trayToScreen: 0,
   directMygoType: 0,
   directMygoRuntime: 0,
+  runtimeCycle: 0,
+  typeCycle: 0,
 };
 
 function walk(dir, acc = []) {
@@ -114,15 +117,118 @@ export function* fileViolations(rel, text) {
   }
 }
 
+function resolveLocalModule(fromRel, spec, knownFiles) {
+  if (!spec.startsWith('.')) return null;
+  const baseRel = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
+  const candidates = [
+    baseRel,
+    `${baseRel}.ts`,
+    `${baseRel}.tsx`,
+    `${baseRel}/index.ts`,
+    `${baseRel}/index.tsx`,
+  ];
+  for (const candidate of candidates) {
+    if (knownFiles.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+function findStronglyConnectedCycles(adjacency) {
+  let index = 0;
+  const indices = new Map();
+  const lowlink = new Map();
+  const stack = [];
+  const onStack = new Set();
+  const sccs = [];
+
+  function strongConnect(v) {
+    indices.set(v, index);
+    lowlink.set(v, index);
+    index += 1;
+    stack.push(v);
+    onStack.add(v);
+
+    for (const w of adjacency.get(v) ?? []) {
+      if (!indices.has(w)) {
+        strongConnect(w);
+        lowlink.set(v, Math.min(lowlink.get(v), lowlink.get(w)));
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v), indices.get(w)));
+      }
+    }
+
+    if (lowlink.get(v) === indices.get(v)) {
+      const comp = [];
+      let w;
+      do {
+        w = stack.pop();
+        onStack.delete(w);
+        comp.push(w);
+      } while (w !== v);
+      if (comp.length > 1) {
+        comp.sort();
+        sccs.push(comp);
+      }
+    }
+  }
+
+  for (const node of [...adjacency.keys()].sort()) {
+    if (!indices.has(node)) strongConnect(node);
+  }
+  return sccs;
+}
+
+/**
+ * 在一组 `[rel, sourceText]` 条目上检测模块级循环依赖：
+ * - `runtimeCycle`：仅由运行时值导入/重导出构成的强连通环；
+ * - `typeCycle`：包含 `import type` / `export type` 才闭合的类型依赖环。
+ */
+export function detectModuleCycles(entries) {
+  const knownFiles = new Set(entries.map(([rel]) => rel));
+  const runtimeAdj = new Map();
+  const allAdj = new Map();
+  for (const [rel] of entries) {
+    runtimeAdj.set(rel, new Set());
+    allAdj.set(rel, new Set());
+  }
+
+  for (const [rel, text] of entries) {
+    for (const { spec, isTypeOnly } of dependencies(rel, text)) {
+      const target = resolveLocalModule(rel, spec, knownFiles);
+      if (!target || target === rel) continue;
+      allAdj.get(rel).add(target);
+      if (!isTypeOnly) runtimeAdj.get(rel).add(target);
+    }
+  }
+
+  const runtimeSccs = findStronglyConnectedCycles(runtimeAdj);
+  const allSccs = findStronglyConnectedCycles(allAdj);
+  const runtimeNodes = new Set(runtimeSccs.flat());
+
+  const runtimeCycle = runtimeSccs.map((comp) => `${comp.join(' <-> ')}`);
+  const typeCycle = allSccs
+    .filter((comp) => !comp.every((node) => runtimeNodes.has(node)))
+    .map((comp) => `${comp.join(' <-> ')}`);
+
+  return { runtimeCycle, typeCycle };
+}
+
 function main() {
   const violations = Object.fromEntries(Object.keys(BASELINE_LIMITS).map((key) => [key, []]));
+  const entries = [];
   for (const filePath of walk(SRC_ROOT)) {
     const rel = path.relative(SRC_ROOT, filePath).split(path.sep).join('/');
     if (rel === 'mygo.ts') continue;
-    for (const [category, edge] of fileViolations(rel, fs.readFileSync(filePath, 'utf8'))) {
+    const text = fs.readFileSync(filePath, 'utf8');
+    entries.push([rel, text]);
+    for (const [category, edge] of fileViolations(rel, text)) {
       violations[category].push(edge);
     }
   }
+
+  const cycles = detectModuleCycles(entries);
+  violations.runtimeCycle.push(...cycles.runtimeCycle);
+  violations.typeCycle.push(...cycles.typeCycle);
 
   let failed = false;
   for (const [category, list] of Object.entries(violations)) {
@@ -130,7 +236,7 @@ function main() {
     if (list.length > limit) {
       failed = true;
       console.error(
-        `[arch] ✗ ${category} 超出允许基线（当前 ${list.length} > 上限 ${limit}）：`
+        `[arch] ✗ ${category} 超出允许基线（当前 ${list.length} > 上限 ${limit}）：`,
       );
       for (const item of list.slice(0, 15)) {
         console.error(`  - ${item}`);

@@ -1,4 +1,3 @@
-import type { EditorOptions } from './ProviderEditorDialog';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
@@ -11,11 +10,30 @@ import {
 } from '../../../domain/model/providerUtils';
 import { parseServiceAccountJson } from '../serviceAccountParser';
 import type {
-  Provider, ProviderProtocol,
+  Provider,
+  ProviderModelBinding,
+  ProviderProtocol,
   PresetProviderTemplate,
 } from '../../../domain/model/types';
 import { useVertexCredentials } from './useVertexCredentials';
 import { useProviderModelDiscovery } from './useProviderModelDiscovery';
+
+export interface ProviderEditorDialogProps {
+  initialProvider?: Provider | null;
+  initialModels?: ProviderModelBinding[];
+  editingSingleModel?: ProviderModelBinding | null;
+  isDebugMode?: boolean;
+  onDismiss: () => void;
+  onSave: (provider: Provider, models: ProviderModelBinding[]) => Promise<string | null>;
+  onViewModelCatalog?: (rawBody: string) => void;
+}
+
+export function resolveEditorOptions(input: ProviderEditorDialogProps) {
+  const { initialProvider = null, initialModels = [], editingSingleModel = null, isDebugMode = false } = input;
+  return { ...input, initialProvider, initialModels, editingSingleModel, isDebugMode };
+}
+
+export type EditorOptions = ReturnType<typeof resolveEditorOptions>;
 
 interface ProviderFormDraft {
   currentStep: ProviderEditStep;

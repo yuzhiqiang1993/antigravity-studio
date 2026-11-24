@@ -1,4 +1,10 @@
-import { useCatalogTokenInputs, renderInputLimit, renderOutputLimit, renderTokenDialog } from './CatalogTokenLimits';
+import {
+  useCatalogTokenInputs,
+  renderInputLimit,
+  renderOutputLimit,
+  renderTokenDialog,
+  type CatalogModelRowCardProps,
+} from './CatalogTokenLimits';
 import React, { useEffect, useState } from 'react';
 import {
   Trash2,
@@ -6,21 +12,8 @@ import {
   Check,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import type { CatalogModelConfig, ProviderProtocol } from '../../../domain/model/types';
 
-/** 模型目录行卡片。 */
-
-export interface CatalogModelRowCardProps {
-  config: CatalogModelConfig;
-  isChecked: boolean;
-  isSingleMode: boolean;
-  protocol: ProviderProtocol;
-  onToggleCheck: () => void;
-  onConfigureReasoning: () => void;
-  onUpdateModelConfig: (config: CatalogModelConfig) => void;
-  onRemoveModel: () => void;
-  onTestModel: () => void;
-}
+export type { CatalogModelRowCardProps };
 
 function CatalogModelName(props: CatalogModelRowCardProps) {
   const { config, onUpdateModelConfig } = props;

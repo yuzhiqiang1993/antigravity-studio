@@ -5,6 +5,7 @@ import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import { StudioTooltip } from '../../components/StudioTooltip';
+import type { I18nDictionary } from '../../i18n';
 import type { CustomDateRange } from '../../types/ipc';
 import type { ActivityFilterState } from './ActivityFilterDialog';
 import type { ActivityListDensity, ActivityListMode } from '../../domain/activity/activityCluster';
@@ -56,7 +57,7 @@ export interface ActivityMasterHeaderProps {
   onDensityChange: (density: ActivityListDensity) => void;
   listMode: ActivityListMode;
   onListModeChange: (mode: ActivityListMode) => void;
-  s: any;
+  s: I18nDictionary;
 }
 
 export interface ActivityLatencyStripProps {
@@ -70,7 +71,7 @@ export interface ActivityLatencyStripProps {
   durationSplit: { value: string; unit: string } | null;
   cacheAvailable: boolean;
   onOpenLatencyStats: () => void;
-  s: any;
+  s: I18nDictionary;
 }
 
 /**
@@ -89,7 +90,7 @@ export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
   <div className="inline-flex h-8 items-center rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden text-xs max-w-full">
     <StudioTooltip
       position="below"
-      text={(s as any).activityMetricLatencyDrillTitle || '点击查看模型延迟统计下钻'}
+      text={s.activityMetricLatencyDrillTitle}
       className="h-full flex items-center"
     >
       <button
@@ -100,7 +101,7 @@ export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
         <div className="flex items-center gap-1">
           <Zap size={12} className="text-[var(--studio-badge-warning-dot)] shrink-0" />
           <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-            {(s as any).activityMetricFirstToken || '首字'}
+            {s.activityMetricFirstToken}
           </span>
           <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
             {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : '--'}
@@ -111,7 +112,7 @@ export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
 
         <div className="flex items-center gap-1">
           <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-            {(s as any).activityMetricTps || '速率'}
+            {s.activityMetricTps}
           </span>
           <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
             {tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : '--'}
@@ -130,7 +131,7 @@ export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
 
         <div className="flex items-center gap-1">
           <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-            {(s as any).activityMetricDuration || '耗时'}
+            {s.activityMetricDuration}
           </span>
           <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
             {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : '--'}
@@ -148,16 +149,13 @@ export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
 
     <StudioTooltip
       position="below"
-      text={
-        (s as any).activityMetricCacheHitTooltip ||
-        '缓存读取占总输入的比例（含缓存写入）'
-      }
+      text={s.activityMetricCacheHitTooltip}
       className="h-full flex items-center"
     >
       <div className="flex h-full items-center gap-1.5 px-2.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] shrink-0 whitespace-nowrap">
         <Database size={12} className="text-[var(--studio-badge-success-dot)] shrink-0" />
         <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-          {(s as any).activityMetricCacheHit || '缓存'}
+          {s.activityMetricCacheHit}
         </span>
         <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-status-success)]">
           {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : '--'}
@@ -229,7 +227,7 @@ function LogSearch({ searchTerm, onSearchTermChange, s }: ActivityMasterHeaderPr
         type="text"
         value={searchTerm}
         onChange={(e) => onSearchTermChange(e.target.value)}
-        placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型或错误..."}
+        placeholder={s.activitySearchPlaceholder}
         className="flex-1 min-w-0 bg-transparent text-[13px] font-medium outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
       />
       {searchTerm !== "" && (
@@ -273,7 +271,7 @@ function FilterButton({ filter, onOpenFilterDialog, s }: ActivityMasterHeaderPro
           }`}
         >
           {animatedIcon}
-          <span>{(s as any).activityFilterButton || "筛选"}</span>
+          <span>{s.activityFilterButton}</span>
           {hasModalFilter && (
             <span className="rounded-full px-1.5 py-0.5 text-[11px] font-mono font-bold leading-none bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--studio-text-accent)]">
               {filterCount}
@@ -327,12 +325,12 @@ function AutoScrollButton({ canAutoScroll = true, isFirstPage = true, autoScroll
         />
         <span>
           {!canAutoScroll
-            ? ((s as any).activityAutoScrollButton || '自动滚动')
+            ? s.activityAutoScrollButton
             : !isFirstPage
-              ? (s.activityAutoScrollResumeFirstPage || '回第 1 页跟随')
+              ? s.activityAutoScrollResumeFirstPage
               : autoScroll
-                ? ((s as any).activityAutoScrollButton || '自动滚动')
-                : (s.activityAutoScrollPaused || '已暂停滚动')}
+                ? s.activityAutoScrollButton
+                : s.activityAutoScrollPaused}
         </span>
       </button>
     </StudioTooltip>

@@ -1,5 +1,4 @@
-import type { useEditorDraft, useEditorDiscovery } from './useProviderEditorDraft';
-import type { EditorOptions } from './ProviderEditorDialog';
+import type { EditorOptions, useEditorDraft, useEditorDiscovery } from './useProviderEditorDraft';
 import { useCallback, useState } from 'react';
 import { notify } from '../../../stores/useNotificationStore';
 import {
