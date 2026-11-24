@@ -64,6 +64,49 @@ func wakeTargetBindings(state *model.AccountWakeItemState, account *model.Accoun
 	}
 }
 
+func applyWakeTargetOutcome(
+	spec wakeTargetStateBindings,
+	result *AccountWakeResult,
+	err error,
+	hasSnapshotModels bool,
+	successCount *int,
+	rateLimited *bool,
+	errs *[]string,
+) {
+	if err != nil {
+		if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
+			*spec.model = ptr(result.ExecutedModelID)
+		}
+		*spec.success = ptr(false)
+		*spec.message = ptr(err.Error())
+		*errs = append(*errs, spec.errorPrefix+err.Error())
+		return
+	}
+	if result.Success {
+		*successCount++
+		*spec.success = ptr(true)
+		*spec.message = ptr(spec.successMessage)
+		*spec.response = ptr(result.ResponseText)
+		*spec.model = ptr(result.ExecutedModelID)
+		*spec.assignedStatus = ptr(model.ProviderStatusAvailable)
+		return
+	}
+	*rateLimited = *rateLimited || result.IsRateLimited
+	*spec.success = ptr(false)
+	*spec.message = ptr(result.ErrorMessage)
+	*spec.model = ptr(result.ExecutedModelID)
+	*errs = append(*errs, spec.errorPrefix+result.ErrorMessage)
+	if spec.currentStatus != nil {
+		*spec.assignedStatus = assignedWakeStatus(
+			*spec.currentStatus,
+			result.IsRateLimited,
+			hasSnapshotModels,
+			result.ExecutedModelID,
+			result.ErrorMessage,
+		)
+	}
+}
+
 func (r *AccountWakeRunner) executeSingleAccountWake(
 	ctx context.Context,
 	account model.AccountInfo,
@@ -92,17 +135,26 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 		}
 	}
 
-	specs := wakeTargetBindings(&state, &account)
+	var snap *model.AccountQuotaSnapshot
+	if r.account != nil {
+		if s, ok := r.account.GetQuotaSnapshot(account.ID); ok {
+			snap = &s
+		}
+	}
+	hasSnapshotModels := snap != nil && !snap.IsForbidden && !snap.IsError && len(snap.Models) > 0
+	confirmedSharedArgonPool := snap != nil && !snap.IsForbidden && !snap.IsError &&
+		len(snap.Groups) > 0 && !snap.HasIndependentArgonQuota(nil)
 
 	var (
 		executedTargets int
 		successCount    int
 		rateLimited     bool
+		geminiQueued    bool
 		errs            []string
 		tasks           []func()
 	)
 
-	for _, spec := range specs {
+	for _, spec := range wakeTargetBindings(&state, &account) {
 		if !targets[spec.target] {
 			continue
 		}
@@ -111,6 +163,14 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 			*spec.skipped = ptr(true)
 			*spec.message = ptr(spec.skipMessage)
 			continue
+		}
+		if spec.target == model.AccountWakeTargetArgon && geminiQueued && confirmedSharedArgonPool {
+			*spec.skipped = ptr(true)
+			*spec.message = ptr("与 Gemini 共用配额池，已随 Gemini 激活跳过")
+			continue
+		}
+		if spec.target == model.AccountWakeTargetGemini {
+			geminiQueued = true
 		}
 		executedTargets++
 		*spec.model = ptr(candidates[0])
@@ -126,48 +186,18 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 				}
 			})
 			result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry, r.account.UpdateCloudCodeProjectID)
-			if err != nil {
-				if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
-					*spec.model = ptr(result.ExecutedModelID)
-				}
-				*spec.success = ptr(false)
-				*spec.message = ptr(err.Error())
-				errs = append(errs, spec.errorPrefix+err.Error())
-			} else if result.Success {
-				successCount++
-				*spec.success = ptr(true)
-				*spec.message = ptr(spec.successMessage)
-				*spec.response = ptr(result.ResponseText)
-				*spec.model = ptr(result.ExecutedModelID)
-				*spec.assignedStatus = ptr(model.ProviderStatusAvailable)
-			} else {
-				rateLimited = rateLimited || result.IsRateLimited
-				*spec.success = ptr(false)
-				*spec.message = ptr(result.ErrorMessage)
-				*spec.model = ptr(result.ExecutedModelID)
-				errs = append(errs, spec.errorPrefix+result.ErrorMessage)
-				if spec.currentStatus != nil {
-					*spec.assignedStatus = assignedWakeStatus(*spec.currentStatus, result.IsRateLimited, result.ErrorMessage)
-				}
-			}
+			applyWakeTargetOutcome(spec, result, err, hasSnapshotModels, &successCount, &rateLimited, &errs)
 			emitUpdate(state)
 		})
 	}
 
-	// 启动前立即广播初始候选模型与已跳过目标，使前端 0ms 显示具体模型与跳过状态
 	emitUpdate(state)
-
-	// 单账号多模型族改为串行依次唤醒，且组间插入 1.5~4s 随机间隔，消除单号瞬时 3 路并发脉冲。
 	for i, task := range tasks {
-		if ctx.Err() != nil {
-			break
-		}
-		if i > 0 && !waitAuthPacing(ctx, wakeTargetDelayFn) {
+		if ctx.Err() != nil || (i > 0 && !waitAuthPacing(ctx, wakeTargetDelayFn)) {
 			break
 		}
 		task()
 	}
-
 	finalizeAccountWakeItemState(ctx.Err(), executedTargets, successCount, rateLimited, errs, &state)
 	return state
 }

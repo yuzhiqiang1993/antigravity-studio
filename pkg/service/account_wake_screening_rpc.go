@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -94,8 +95,15 @@ func (s *StudioService) GetAvailableClaudeModels() []auth.ClaudeModelOption {
 	if s.claudeScreening == nil {
 		return nil
 	}
-	officialModels := s.catalogProbe.Models()
-	models := auth.ExtractClaudeModels(officialModels)
+	var officialModels []model.OfficialCatalogModel
+	if s.catalogProbe != nil {
+		officialModels = s.catalogProbe.Models()
+	}
+	var quotas map[string]model.AccountQuotaSnapshot
+	if s.accountStore != nil {
+		quotas = s.accountStore.GetQuotas()
+	}
+	models := auth.ExtractClaudeModelsWithQuotas(officialModels, quotas)
 	s.claudeScreening.SetAvailableModels(models)
 	return models
 }
@@ -267,8 +275,12 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	if ctx.Err() != nil {
 		return report, err
 	}
-	if err == nil {
+	if err == nil || (report != nil && report.PrimaryAccountUpdated && errors.Is(err, host.ErrSwitchRollbackIncomplete)) {
 		s.handleHostActiveAccountChanged()
+	}
+	rpcErr := err
+	if report != nil && errors.Is(err, host.ErrSwitchRollbackIncomplete) {
+		rpcErr = nil
 	}
 	s.enforceRelayAccountCountGuard()
 	if s.accountPool != nil {
@@ -279,8 +291,8 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		s.eventBus.Emit(EventHostActiveEmailsChanged, s.GetHostActiveEmails())
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
-	s.notifySwitchResult(report, err)
-	return report, err
+	s.notifySwitchResult(report, rpcErr)
+	return report, rpcErr
 }
 
 // notifySwitchResult 在开启桌面通知时汇报切号结果。

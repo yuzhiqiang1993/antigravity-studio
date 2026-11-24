@@ -68,6 +68,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 
 	total := len(models) * rounds
 	step := 0
+	anyModelSucceeded := false
 	for _, m := range models {
 		for round := 1; round <= rounds; round++ {
 			if ctx.Err() != nil {
@@ -81,7 +82,11 @@ func (s *ClaudeScreeningService) testAccountClaude(
 			onProgress(step, total, msg)
 
 			if err := s.executeRound(ctx, account, m, round, token, projectID); err != nil {
-				return claudeModelResult(err), fmt.Errorf("%s 第 %d 轮测试失败 (%w)", m.DisplayName, round, err)
+				resStatus := claudeModelResult(err)
+				if anyModelSucceeded && resStatus == model.ProviderStatusRestricted {
+					resStatus = model.ProviderStatusAvailable
+				}
+				return resStatus, fmt.Errorf("%s 第 %d 轮测试失败 (%w)", m.DisplayName, round, err)
 			}
 			if step < total {
 				if !waitAuthPacing(ctx, claudeRoundDelayFn) {
@@ -89,6 +94,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 				}
 			}
 		}
+		anyModelSucceeded = true
 	}
 	return model.ProviderStatusAvailable, nil
 }
@@ -433,6 +439,62 @@ func ExtractClaudeModels(models []model.OfficialCatalogModel) []ClaudeModelOptio
 	return out
 }
 
+// ExtractClaudeModelsWithQuotas 从官方目录与账号快照中合并提取非禁用 Claude 族候选模型。
+func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas map[string]model.AccountQuotaSnapshot) []ClaudeModelOption {
+	out := ExtractClaudeModels(models)
+	if len(quotas) == 0 {
+		return out
+	}
+	seen := make(map[string]bool, len(out)*2)
+	for _, opt := range out {
+		seen[strings.ToLower(model.NormalizeModelID(opt.ID))] = true
+		for _, c := range opt.CandidateIDs {
+			seen[strings.ToLower(model.NormalizeModelID(c))] = true
+		}
+	}
+	var extra []ClaudeModelOption
+	for _, snap := range quotas {
+		if snap.IsForbidden || snap.IsError {
+			continue
+		}
+		for _, q := range snap.Models {
+			if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
+				continue
+			}
+			norm := strings.ToLower(model.NormalizeModelID(q.ID))
+			if norm == "" || seen[norm] {
+				continue
+			}
+			seen[norm] = true
+			extra = append(extra, buildClaudeOptionFromQuota(q))
+		}
+	}
+	sort.SliceStable(extra, func(i, j int) bool { return extra[i].ID < extra[j].ID })
+	return append(out, extra...)
+}
+
+func isClaudeQuotaModel(q model.ModelQuotaInfo) bool {
+	if q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), "claude") {
+		return true
+	}
+	return isClaudeModelName(q.ID) || (q.RuntimeModelID != "" && isClaudeModelName(q.RuntimeModelID))
+}
+
+func buildClaudeOptionFromQuota(q model.ModelQuotaInfo) ClaudeModelOption {
+	var candidates []string
+	for _, raw := range []string{q.ID, q.RuntimeModelID} {
+		v := strings.TrimSpace(raw)
+		if v != "" && !slices.Contains(candidates, v) {
+			candidates = append(candidates, v)
+		}
+	}
+	display := q.ID
+	if strings.TrimSpace(q.DisplayName) != "" {
+		display = strings.TrimSpace(q.DisplayName)
+	}
+	return ClaudeModelOption{ID: q.ID, DisplayName: display, CandidateIDs: candidates}
+}
+
 // IsClaudeModel 判定模型是否属于 Claude 族。
 func IsClaudeModel(m model.OfficialCatalogModel) bool {
 	if containsFold(m.ProviderVendor, "anthropic") || containsFold(m.CatalogAPIProvider, "anthropic") {
@@ -447,10 +509,9 @@ func IsClaudeModel(m model.OfficialCatalogModel) bool {
 		}
 		return false
 	}
-	var title, desc string
+	var title string
 	if m.Tags != nil {
 		title = m.Tags.Title
-		desc = m.Tags.Description
 	}
 	return matches(m.CatalogModelID) ||
 		matches(m.DisplayName) ||
@@ -458,8 +519,7 @@ func IsClaudeModel(m model.OfficialCatalogModel) bool {
 		matches(m.ProviderModelID) ||
 		matches(m.BaseModelID) ||
 		matches(m.RuntimeModelID) ||
-		matches(title) ||
-		matches(desc)
+		matches(title)
 }
 
 func containsFold(s, substr string) bool {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -355,5 +356,167 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 	}
 	if errRes.GeminiModel == nil || *errRes.GeminiModel != "gemini-3.8-pro" {
 		t.Fatalf("expected GeminiModel updated to gemini-3.8-pro on error, got %v", errRes.GeminiModel)
+	}
+}
+
+func TestWakeFallbackOrderModelDenialRuntimeFallbackAndSharedArgonSkip(t *testing.T) {
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	order1, order2 := int64(1), int64(2)
+	officialModels := []model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-4-neon", RuntimeModelID: "gemini-4-neon-rt", Roles: []string{"agent"}, AgentSortOrder: &order1},
+		{CatalogModelID: "gemini-3.8-flash", RuntimeModelID: "gemini-3.8-flash-rt", Roles: []string{"agent"}, AgentSortOrder: &order2},
+		{CatalogModelID: "claude-opus-5-5", Roles: []string{"agent"}, AgentSortOrder: &order1},
+		{CatalogModelID: "claude-sonnet-4-6", Roles: []string{"agent"}, AgentSortOrder: &order2},
+		{CatalogModelID: "gemini-4-argon", RuntimeModelID: "gemini-4-argon", Roles: []string{"agent"}, AgentSortOrder: &order1},
+	}
+
+	blindAcc := model.AccountInfo{
+		ID:      "blind-acc",
+		Profile: model.AccountProfile{Email: "blind@test.com", Tier: model.TierPro},
+		Tokens:  model.OAuthTokens{AccessToken: "tok"},
+	}
+	sharedAcc := model.AccountInfo{
+		ID:      "shared-acc",
+		Profile: model.AccountProfile{Email: "shared@test.com", Tier: model.TierPro},
+		Tokens:  model.OAuthTokens{AccessToken: "tok"},
+	}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{blindAcc, sharedAcc}); err != nil {
+		t.Fatal(err)
+	}
+	_ = accountStore.SaveQuotaSnapshot(sharedAcc.ID, model.AccountQuotaSnapshot{
+		AccountID: sharedAcc.ID,
+		Groups:    []model.QuotaGroup{{ID: "gemini", Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 1}}}},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-3.8-flash", RuntimeModelID: "gemini-3.8-flash-rt"},
+			{ID: "gemini-4-argon"},
+			{ID: "claude-sonnet-4-6"},
+		},
+	})
+
+	runner := NewAccountWakeRunner(accountStore, nil, nil, func() []model.OfficialCatalogModel { return officialModels }, nil, nil)
+
+	// 1. 无快照盲测优先基础通用模型（flash 先于 neon，sonnet 先于 opus），并在每个 CatalogModelID 紧随其后追加 RuntimeModelID（不被 maxWakeModelCandidates=2 截断）
+	gotGeminiBlind := runner.resolveAccountWakeCandidates(blindAcc, model.AccountWakeTargetGemini)
+	wantGeminiBlind := []string{"gemini-3.8-flash", "gemini-3.8-flash-rt", "gemini-4-neon", "gemini-4-neon-rt"}
+	if !reflect.DeepEqual(gotGeminiBlind, wantGeminiBlind) {
+		t.Fatalf("blind Gemini candidates = %v, want %v", gotGeminiBlind, wantGeminiBlind)
+	}
+	gotClaudeBlind := runner.resolveAccountWakeCandidates(blindAcc, model.AccountWakeTargetClaude)
+	wantClaudeBlind := []string{"claude-sonnet-4-6", "claude-opus-5-5"}
+	if !reflect.DeepEqual(gotClaudeBlind, wantClaudeBlind) {
+		t.Fatalf("blind Claude candidates = %v, want %v", gotClaudeBlind, wantClaudeBlind)
+	}
+	gotSharedGemini := runner.resolveAccountWakeCandidates(sharedAcc, model.AccountWakeTargetGemini)
+	if !reflect.DeepEqual(gotSharedGemini, []string{"gemini-3.8-flash", "gemini-3.8-flash-rt"}) {
+		t.Fatalf("shared Gemini candidates with RuntimeModelID fallback = %v", gotSharedGemini)
+	}
+
+	// 2. 无快照盲测 403 与有快照单模型 MODEL_ACCESS_DENIED 403 均不写死族级 RESTRICTED
+	runner.wake = func(_ context.Context, acc *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+		return &AccountWakeResult{
+			AccountID: acc.ID, ModelID: cands[0], ExecutedModelID: cands[0],
+			ErrorMessage: `HTTP 403: {"error":{"message":"You do not have access to this model.","details":[{"reason":"MODEL_ACCESS_DENIED"}]}}`,
+		}, nil
+	}
+	blindRes, err := runner.WakeSingle(context.Background(), blindAcc.ID, []model.AccountWakeTarget{model.AccountWakeTargetGemini}, "hi")
+	if err != nil || blindRes.GeminiAssignedStatus != nil {
+		t.Fatalf("blind 403 must not assign RESTRICTED: err=%v assigned=%v", err, blindRes.GeminiAssignedStatus)
+	}
+	modelDenyRes, err := runner.WakeSingle(context.Background(), sharedAcc.ID, []model.AccountWakeTarget{model.AccountWakeTargetClaude}, "hi")
+	if err != nil || modelDenyRes.ClaudeAssignedStatus != nil {
+		t.Fatalf("single-model 403 MODEL_ACCESS_DENIED must not assign RESTRICTED: err=%v assigned=%v", err, modelDenyRes.ClaudeAssignedStatus)
+	}
+
+	// 3. Gemini + Argon 同勾且确认共享池时跳过重复 Argon 请求；单独勾选 Argon 时仍正常执行
+	wakeCalls := 0
+	runner.wake = func(_ context.Context, acc *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+		wakeCalls++
+		return &AccountWakeResult{AccountID: acc.ID, ModelID: cands[0], ExecutedModelID: cands[0], Success: true, ResponseText: "ok"}, nil
+	}
+	bothRes, err := runner.WakeSingle(context.Background(), sharedAcc.ID, []model.AccountWakeTarget{model.AccountWakeTargetGemini, model.AccountWakeTargetArgon}, "hi")
+	if err != nil || wakeCalls != 1 || bothRes.ArgonSkipped == nil || !*bothRes.ArgonSkipped {
+		t.Fatalf("expected Argon skipped under shared Gemini pool: calls=%d skipped=%v err=%v", wakeCalls, bothRes.ArgonSkipped, err)
+	}
+	onlyArgonRes, err := runner.WakeSingle(context.Background(), sharedAcc.ID, []model.AccountWakeTarget{model.AccountWakeTargetArgon}, "hi")
+	if err != nil || wakeCalls != 2 || onlyArgonRes.ArgonSuccess == nil || !*onlyArgonRes.ArgonSuccess {
+		t.Fatalf("expected standalone Argon wake to execute: calls=%d res=%+v err=%v", wakeCalls, onlyArgonRes, err)
+	}
+
+	// 4. fatalAccountWakeError 复用 model.IsAccountSuspendedMessage
+	msg := "HTTP 403: billing_disabled on project"
+	if fatalMsg, ok := fatalAccountWakeError(model.AccountWakeItemState{GeminiMessage: &msg}); !ok || fatalMsg != msg {
+		t.Fatalf("fatalAccountWakeError failed on billing_disabled: ok=%v msg=%q", ok, fatalMsg)
+	}
+}
+
+func TestClaudeScreeningPerAccountSnapshotAndDescriptionGuard(t *testing.T) {
+	if IsClaudeModel(model.OfficialCatalogModel{
+		CatalogModelID: "gemini-4-neon",
+		DisplayName:    "Gemini 4 Neon",
+		Tags:           &model.OfficialModelTags{Title: "New", Description: "Performance comparable to Claude Opus"},
+	}) {
+		t.Fatal("IsClaudeModel must not match Tags.Description mentioning Claude/Opus")
+	}
+
+	snaps := map[string]model.AccountQuotaSnapshot{
+		"pro-acc": {
+			AccountID: "pro-acc",
+			Models: []model.ModelQuotaInfo{
+				{ID: "claude-sonnet-4-6", Disabled: false},
+				{ID: "claude-opus-5-5", Disabled: true},
+			},
+		},
+		"ultra-acc": {
+			AccountID: "ultra-acc",
+			Models: []model.ModelQuotaInfo{
+				{ID: "claude-opus-5-5", Disabled: false},
+			},
+		},
+	}
+	executed := map[string][]string{}
+	statuses := map[string]model.ProviderStatus{}
+	svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+		GetQuotaSnapshot: func(id string) (model.AccountQuotaSnapshot, bool) {
+			s, ok := snaps[id]
+			return s, ok
+		},
+		ScreenAccount: func(_ context.Context, acc model.AccountInfo, models []ClaudeModelOption, _ int, _ func(int, int, string)) error {
+			for _, m := range models {
+				executed[acc.ID] = append(executed[acc.ID], m.ID)
+			}
+			return nil
+		},
+		UpdateClaudeStatus: func(id string, status model.ProviderStatus) error {
+			statuses[id] = status
+			return nil
+		},
+	})
+	accounts := []model.AccountInfo{
+		{ID: "pro-acc", Profile: model.AccountProfile{Email: "pro@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "rt-1"}},
+		{ID: "ultra-acc", Profile: model.AccountProfile{Email: "ultra@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "rt-2"}},
+	}
+	svc.PrepareScreening(accounts, 1, 1)
+	if err := svc.StartScreening(context.Background(), accounts, ScreeningOptions{
+		Models:      []ClaudeModelOption{{ID: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", CandidateIDs: []string{"claude-opus-5-5"}}},
+		Rounds:      1,
+		Concurrency: 1,
+	}); err != nil {
+		t.Fatalf("StartScreening: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for svc.GetProgress().IsRunning && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !reflect.DeepEqual(executed["pro-acc"], []string{"claude-sonnet-4-6"}) {
+		t.Fatalf("pro-acc executed models = %v, want [claude-sonnet-4-6]", executed["pro-acc"])
+	}
+	if !reflect.DeepEqual(executed["ultra-acc"], []string{"claude-opus-5-5"}) {
+		t.Fatalf("ultra-acc executed models = %v, want [claude-opus-5-5]", executed["ultra-acc"])
+	}
+	if statuses["pro-acc"] != model.ProviderStatusAvailable || statuses["ultra-acc"] != model.ProviderStatusAvailable {
+		t.Fatalf("statuses = %+v, want both AVAILABLE", statuses)
 	}
 }

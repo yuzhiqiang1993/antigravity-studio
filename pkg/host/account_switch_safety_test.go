@@ -283,8 +283,8 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 	}
 	c, account := switchSafetyCoordinator(t, home)
 	report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true}, nil)
-	if !errors.Is(err, context.Canceled) || report.OverallStatus != model.SwitchOverallWarning {
-		t.Fatalf("cancellation cause lost: %v", err)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrSwitchRollbackIncomplete) || report.OverallStatus != model.SwitchOverallWarning {
+		t.Fatalf("cancellation or rollback incomplete cause lost: %v", err)
 	}
 	message := report.Targets["system"].Message
 	if message == nil || !strings.Contains(*message, "partial injection failed") || !strings.Contains(*message, api.restoreErr.Error()) {
@@ -479,7 +479,7 @@ func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
 		t.Fatal("unreadable existing file became an empty snapshot")
 	}
 	c := &AccountSwitchCoordinator{}
-	result, written := c.updateSwitchSharedFile(context.Background(), model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}})
+	result, written, _ := c.updateSwitchSharedFile(context.Background(), model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}})
 	if written || result.Status != model.SwitchTargetFailed {
 		t.Fatal("unreadable file was not rejected locally")
 	}
