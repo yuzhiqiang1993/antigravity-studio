@@ -165,16 +165,23 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 		return model.PreflightNoAccountReasonAllTrulyExhausted
 	}
 
-	// 2. 在仍有非零额度的账号中，区分「模型级拒绝冷却」「429 冷却」「断路器熔断」与「全部低于安全门槛」
+	// 2. 在仍有非零额度的账号中，区分「模型级拒绝冷却」「429 冷却」「断路器熔断」「低于安全门槛」与「提供商/模型不支持」
 	hasRateLimitedEligible := false
 	hasCircuitBrokenEligible := false
 	hasModelRejectedEligible := false
 	hasAnyCooldownBlock := false
 	hasAnyBreakerBlock := false
+	hasProviderOrModelRejected := false
+	hasSupportedNonZeroCandidate := false
 	allNonZeroBelowThreshold := true
 	for _, idx := range nonZeroIndices {
 		acc := supported[idx]
 		res := results[idx]
+		if res.Rejection == AdmissionRejectedProviderOrModel {
+			hasProviderOrModelRejected = true
+			continue
+		}
+		hasSupportedNonZeroCandidate = true
 		snap := res.Snapshot
 		belowThreshold := snap != nil && IsAccountBelowThreshold(snap, quotaFamily, opts.MinPercent)
 		if !belowThreshold {
@@ -219,7 +226,7 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 	if policyRestrictedOtherAvailable {
 		return model.PreflightNoAccountReasonPolicyRestricted
 	}
-	if allNonZeroBelowThreshold {
+	if hasSupportedNonZeroCandidate && allNonZeroBelowThreshold {
 		return model.PreflightNoAccountReasonAllBelowThreshold
 	}
 	if hasAnyCooldownBlock {
@@ -227,6 +234,9 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 	}
 	if hasAnyBreakerBlock {
 		return model.PreflightNoAccountReasonAllCircuitBroken
+	}
+	if hasProviderOrModelRejected {
+		return model.PreflightNoAccountReasonModelUnsupported
 	}
 
 	return model.PreflightNoAccountReasonGeneric

@@ -1,10 +1,8 @@
 package proxy
 
 import (
-	"context"
 	"errors"
 	"log"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,34 +12,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
-
-var officialFailoverJitterFn = defaultOfficialFailoverJitter
-
-func defaultOfficialFailoverJitter(ctx context.Context) bool {
-	delay := time.Duration(150+rand.IntN(201)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
-
-func waitOfficialFailoverJitter(ctx context.Context) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	if fn := officialFailoverJitterFn; fn != nil {
-		return fn(ctx)
-	}
-	return true
-}
 
 func (p *officialPipeline) initUpstreamState() {
 	p.finalAccount = p.account
@@ -314,6 +284,9 @@ func (p *officialPipeline) handlePostResponseRetry(attempt int, resp *http.Respo
 	if p.lastInspection.stopRetry {
 		return false
 	}
+	if p.lastInspection.FailureKind == "location_unsupported" {
+		return p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.tryFailoverNextAccount()
+	}
 	if p.lastInspection.FailureKind == "model_unsupported" {
 		return p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.tryFailoverNextAccount(true)
 	}
@@ -460,7 +433,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		inspection.FailureKind != "server_overloaded" {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
-	if p.isAiChat && p.finalAccount != nil &&
+	if p.isAiChat && p.finalAccount != nil && inspection.FailureKind != "location_unsupported" &&
 		(inspection.FailureKind == "model_unsupported" || resp.StatusCode == http.StatusForbidden) {
 		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)
 	}

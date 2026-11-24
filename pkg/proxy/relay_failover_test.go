@@ -455,3 +455,78 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 		t.Fatalf("truly exhausted stream preflight: status=%d body=%s", recExhausted.Code, recExhausted.Body.String())
 	}
 }
+
+func TestLocationUnsupportedFailoverAndDirectHostEquivalentModelRewrite(t *testing.T) {
+	// 1. [P1-4] HTTP 400/403 "User location is not supported for the API use." 触发排除当前号跨号接力重试并施加短冷却、清理粘性绑定
+	s := newStickyModelSandbox(t)
+	s.accountPool.SetStrategy(model.StrategyStickySession)
+	s.accountPool.GetStickySelector().BindSession("loc-sess", "gemini", "primary")
+	var seenAuths []string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		auth := r.Header.Get("Authorization")
+		seenAuths = append(seenAuths, auth)
+		if auth == "Bearer primary-token" {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"code":403,"status":"PERMISSION_DENIED","message":"User location is not supported for the API use."}}`)),
+				Request:    r,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"text/event-stream"}},
+			Body:       io.NopCloser(strings.NewReader("data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n")),
+			Request:    r,
+		}, nil
+	})}
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", strings.NewReader(`{"model":"gemini-4-hydrogen-high","session_id":"loc-sess","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	rec := httptest.NewRecorder()
+	s.handleOfficialRequest(rec, req)
+	if rec.Code != http.StatusOK || !reflect.DeepEqual(seenAuths, []string{"Bearer primary-token", "Bearer backup-token"}) {
+		t.Fatalf("location_unsupported failover failed: status=%d auths=%v body=%s", rec.Code, seenAuths, rec.Body.String())
+	}
+	if !s.accountPool.GetCooldownTracker().IsCoolingDown("primary", "gemini") {
+		t.Fatal("expected primary short account cooldown after location_unsupported")
+	}
+	if bound, ok := s.accountPool.GetStickySelector().GetBoundAccount("loc-sess", "gemini"); !ok || bound != "backup" {
+		t.Fatalf("sticky binding after location_unsupported = (%q, %v), want (backup, true)", bound, ok)
+	}
+
+	// 2. [P2-4] 开启调度且选中当前宿主主号自身（!isCrossAccountRelay）时，仍对跨套餐同义模型执行请求体与 URL 改写，且保持主号 project 不变
+	s2 := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	primarySnap, _ := s2.accountStore.GetQuotaSnapshot("primary")
+	backupSnap, _ := s2.accountStore.GetQuotaSnapshot("backup")
+	claudeFam := "claude"
+	primarySnap.Models = append(primarySnap.Models, model.ModelQuotaInfo{
+		ID: "claude-sonnet-4-6-pro-id", DisplayName: "Claude Sonnet 4.6", Family: &claudeFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9,
+	})
+	backupSnap.Models = append(backupSnap.Models, model.ModelQuotaInfo{
+		ID: "claude-sonnet-4-6-ultra-id", DisplayName: "Claude Sonnet 4.6", Family: &claudeFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9,
+	})
+	_ = s2.accountStore.SaveQuotaSnapshot("primary", primarySnap)
+	_ = s2.accountStore.SaveQuotaSnapshot("backup", backupSnap)
+
+	var seenPath, seenBody string
+	s2.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		seenPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		seenBody = string(b)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`)), Request: r}, nil
+	})}
+	req2 := httptest.NewRequest(http.MethodPost, "/v1beta/models/claude-sonnet-4-6-ultra-id:generateContent", strings.NewReader(`{"project":"host-own-proj","model":"models/claude-sonnet-4-6-ultra-id","request":{"model":"claude-sonnet-4-6-ultra-id","sessionId":"host-sess"}}`))
+	req2.Header.Set("Authorization", "Bearer primary-token")
+	rec2 := httptest.NewRecorder()
+	s2.handleOfficialRequest(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("same-host equivalent model request failed: status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if seenPath != "/v1beta/models/claude-sonnet-4-6-pro-id:generateContent" {
+		t.Fatalf("seenPath = %q, want rewritten primary model path", seenPath)
+	}
+	if !strings.Contains(seenBody, `"project":"host-own-proj"`) || !strings.Contains(seenBody, `"sessionId":"host-sess"`) ||
+		!strings.Contains(seenBody, `"models/claude-sonnet-4-6-pro-id"`) || strings.Contains(seenBody, "claude-sonnet-4-6-ultra-id") {
+		t.Fatalf("unexpected rewritten body on host self selection: %s", seenBody)
+	}
+}

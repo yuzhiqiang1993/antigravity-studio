@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/url"
 	"strings"
@@ -16,6 +17,34 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
+
+var officialFailoverJitterFn = defaultOfficialFailoverJitter
+
+func defaultOfficialFailoverJitter(ctx context.Context) bool {
+	delay := time.Duration(150+rand.IntN(201)) * time.Millisecond
+	if ctx == nil {
+		time.Sleep(delay)
+		return true
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func waitOfficialFailoverJitter(ctx context.Context) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if fn := officialFailoverJitterFn; fn != nil {
+		return fn(ctx)
+	}
+	return true
+}
 
 // relayFailoverDelayFn 在跨账号接力/故障转移切换前引入 300~1000ms 随机退避，
 // 降低上游边缘网关识别为瞬时连发号池探针的风险；测试可在 TestMain 中置 nil。
@@ -170,7 +199,7 @@ func (e *relayedProjectResolveError) Unwrap() error {
 }
 
 func (p *officialPipeline) resolveRelayedEquivalentWireModel() string {
-	if !p.isCrossAccountRelay() || p.server == nil || p.server.accountStore == nil || p.finalAccount == nil {
+	if p.relayDisabled || !p.isAiChat || p.server == nil || p.server.accountStore == nil || p.finalAccount == nil {
 		return ""
 	}
 	targetSnap, ok := p.server.accountStore.GetQuotaSnapshot(p.finalAccount.ID)
@@ -201,9 +230,35 @@ func (p *officialPipeline) resolveRelayedEquivalentWireModel() string {
 	return targetWire
 }
 
+func rewriteDirectEquivalentModelBody(body []byte, targetWireModel string) ([]byte, error) {
+	if len(body) == 0 || strings.TrimSpace(targetWireModel) == "" {
+		return body, nil
+	}
+	if env, err := parseRelayedEnvelope(body); err == nil {
+		top := maps.Clone(env.fields)
+		if !applyRelayedRequestScoping(top, "", false, targetWireModel) {
+			return body, nil
+		}
+		return marshalJSONNoEscapeHTML(top)
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(body, &root) != nil || len(root) == 0 {
+		return body, nil
+	}
+	if !applyRelayedRequestScoping(root, "", false, targetWireModel) {
+		return body, nil
+	}
+	return marshalJSONNoEscapeHTML(root)
+}
+
 func (p *officialPipeline) prepareRelayedUpstreamBody(fullURL string) ([]byte, error) {
 	if !p.isCrossAccountRelay() {
-		return p.bodyBytes, nil
+		targetWireModel := p.resolveRelayedEquivalentWireModel()
+		if targetWireModel == "" {
+			return p.bodyBytes, nil
+		}
+		p.wireUpstreamModelID = targetWireModel
+		return rewriteDirectEquivalentModelBody(p.bodyBytes, targetWireModel)
 	}
 	// 正文清洗会替换切片。仅在仍使用同一份不可变正文时复用顶层字段。
 	env := p.relayEnvelope

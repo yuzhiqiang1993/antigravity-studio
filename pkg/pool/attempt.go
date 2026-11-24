@@ -336,7 +336,7 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			}
 			return
 		}
-		if result.StatusCode == 401 || result.StatusCode == 403 || result.FailureKind == "account_unavailable" {
+		if result.StatusCode == 401 || (result.StatusCode == 403 && result.FailureKind != "location_unsupported") || result.FailureKind == "account_unavailable" {
 			p.telemetryTracker.RecordFailureSignal(a.accountID, "auth")
 		}
 		if result.FailureKind == "account_unavailable" {
@@ -356,6 +356,8 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 				}
 				p.cooldownTracker.MarkCooldown(a.accountID, cooldown, a.group)
 			}
+		} else if result.FailureKind == "location_unsupported" {
+			p.MarkCooldown(a.accountID, max(a.transientCooldown, time.Minute))
 		} else if result.FailureKind == "model_unsupported" {
 			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 15*time.Minute)
 		} else if result.StatusCode == 403 {
