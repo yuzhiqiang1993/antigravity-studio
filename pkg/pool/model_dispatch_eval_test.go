@@ -122,6 +122,25 @@ func TestEvaluateModelDispatchConsistentWithPoolRules(t *testing.T) {
 
 	// Claude 独立家族不受普通 gemini 冷却影响。
 	assertReason("claude-opus-4-6", "cooldown-gemini", true, "")
+
+	// [P3-1] 持久化的历史唤醒状态 RATE_LIMITED / ERROR 不误拦可用账号，仅 RESTRICTED 与 passStage1ProviderMatch 一致判为 model_unsupported。
+	makeAcc("stale-provider-rl", "stalerl@test.invalid", func(a *model.AccountInfo) {
+		a.GeminiStatus = model.ProviderStatusRateLimited
+		a.ClaudeStatus = model.ProviderStatusError
+	})
+	makeAcc("gem-restricted", "gemrest@test.invalid", func(a *model.AccountInfo) {
+		a.GeminiStatus = model.ProviderStatusRestricted
+	})
+	for _, id := range []string{"stale-provider-rl", "gem-restricted"} {
+		if err := quotaStore.UpsertSnapshot(context.Background(), dispatchTestQuota(id, []string{"gemini-3-flash", "gemini-4-argon-high", "claude-opus-4-6-thinking"}, 24*time.Hour, 0.8, 0.8)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eval = ap.EvaluateModelDispatch(draft, model.OfficialCatalogSnapshot{})
+	assertReason("gemini-3-flash", "stale-provider-rl", true, "")
+	assertReason("claude-opus-4-6", "stale-provider-rl", true, "")
+	assertReason("gemini-3-flash", "gem-restricted", false, "model_unsupported")
+	assertReason("gemini-4-argon", "gem-restricted", true, "")
 }
 
 func TestEvaluateModelDispatchUltraSharedAndLegacyMisclassifiedSnapshots(t *testing.T) {

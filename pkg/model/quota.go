@@ -187,13 +187,25 @@ func (s *AccountQuotaSnapshot) NormalizeLegacySharedGeminiPools() bool {
 }
 
 var (
-	argonWordRe       = regexp.MustCompile(`(?i)\bargon\b`)
-	argonNegatedRe    = regexp.MustCompile(`(?i)^not[-_\s]`)
-	windowSuffixRe    = regexp.MustCompile(`(?i)(?:-weekly|-5h|-daily)$`)
-	placeholderIDRe   = regexp.MustCompile(`(?i)^model_placeholder_m\d+$`)
-	argonModelIDRe    = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$`)
-	claudeOpusModelRe = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$`)
+	argonWordRe          = regexp.MustCompile(`(?i)\bargon\b`)
+	advancedGeminiWordRe = regexp.MustCompile(`(?i)\b(?:neon|carbon|hydrogen|argon)\b`)
+	argonNegatedRe       = regexp.MustCompile(`(?i)^not[-_\s]`)
+	windowSuffixRe       = regexp.MustCompile(`(?i)(?:-weekly|-5h|-daily)$`)
+	placeholderIDRe      = regexp.MustCompile(`(?i)^model_placeholder_m\d+$`)
+	capabilityTierTailRe = regexp.MustCompile(`(?i)-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)$`)
+	argonModelIDRe       = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$`)
+	advancedGeminiIDRe   = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\b(?:neon|carbon|hydrogen|argon)\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$`)
+	claudeOpusModelRe    = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$`)
 )
+
+// CapabilityModelBaseKey 剥离 models/ 前缀及思考档位/-disabled 后缀，提取具体基础模型键。
+func CapabilityModelBaseKey(rawID string) string {
+	lower := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(rawID)), "models/")
+	for capabilityTierTailRe.MatchString(lower) {
+		lower = capabilityTierTailRe.ReplaceAllString(lower, "")
+	}
+	return lower
+}
 
 func isArgonCapabilityModel(q ModelQuotaInfo) bool {
 	lowerID := strings.ToLower(strings.TrimSpace(q.ID))
@@ -210,27 +222,53 @@ func isArgonCapabilityModel(q ModelQuotaInfo) bool {
 	return display != "" && !argonNegatedRe.MatchString(display) && argonWordRe.MatchString(display)
 }
 
+func isAdvancedGeminiCohortModel(q ModelQuotaInfo) bool {
+	if isArgonCapabilityModel(q) {
+		return true
+	}
+	lowerID := strings.ToLower(strings.TrimSpace(q.ID))
+	if lowerID == "" || q.IsInternal || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) || argonNegatedRe.MatchString(lowerID) {
+		return false
+	}
+	if advancedGeminiIDRe.MatchString(lowerID) {
+		return true
+	}
+	display := strings.ToLower(strings.TrimSpace(q.DisplayName))
+	return display != "" && !argonNegatedRe.MatchString(display) && advancedGeminiWordRe.MatchString(display)
+}
+
 func isModelsCapabilitySupported(models []ModelQuotaInfo) bool {
-	hasEnabled := false
+	if len(models) == 0 {
+		return false
+	}
+	disabledBases := make(map[string]bool)
 	for _, m := range models {
 		lowerID := strings.ToLower(strings.TrimSpace(m.ID))
 		if m.Disabled && strings.HasSuffix(lowerID, "-disabled") {
-			return false
-		}
-		if !m.Disabled {
-			hasEnabled = true
+			if base := CapabilityModelBaseKey(lowerID); base != "" {
+				disabledBases[base] = true
+			}
 		}
 	}
-	return hasEnabled
+	for _, m := range models {
+		if m.Disabled {
+			continue
+		}
+		base := CapabilityModelBaseKey(m.ID)
+		if !disabledBases[base] {
+			return true
+		}
+	}
+	return false
 }
 
-// DetectAdvancedModelsCohort 判断有效模型列表是否同时开放 Argon 与最高阶 Claude Opus 能力。
+// DetectAdvancedModelsCohort 判断有效模型列表是否同时开放新一代 Gemini 4+ 主力模型与最高阶 Claude Opus 能力。
 // 与前端 accountCapabilities().cohort === 'enabled' 保持同口径；封禁或错误快照始终返回 false。
 func (s *AccountQuotaSnapshot) DetectAdvancedModelsCohort() bool {
 	if s == nil || s.IsForbidden || s.IsError || len(s.Models) == 0 {
 		return false
 	}
-	var argonModels []ModelQuotaInfo
+	var advancedGeminiModels []ModelQuotaInfo
 	maxOpusScore := 0
 	type scoredOpus struct {
 		model ModelQuotaInfo
@@ -239,8 +277,8 @@ func (s *AccountQuotaSnapshot) DetectAdvancedModelsCohort() bool {
 	var opusCandidates []scoredOpus
 
 	for _, m := range s.Models {
-		if isArgonCapabilityModel(m) {
-			argonModels = append(argonModels, m)
+		if isAdvancedGeminiCohortModel(m) {
+			advancedGeminiModels = append(advancedGeminiModels, m)
 		}
 		lowerID := strings.ToLower(strings.TrimSpace(m.ID))
 		if lowerID == "" || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) {
@@ -265,7 +303,7 @@ func (s *AccountQuotaSnapshot) DetectAdvancedModelsCohort() bool {
 		opusCandidates = append(opusCandidates, scoredOpus{model: m, score: score})
 	}
 
-	if !isModelsCapabilitySupported(argonModels) || maxOpusScore == 0 {
+	if !isModelsCapabilitySupported(advancedGeminiModels) || maxOpusScore == 0 {
 		return false
 	}
 	var topOpus []ModelQuotaInfo

@@ -116,6 +116,10 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		if code == "403" || errStatus == "PERMISSION_DENIED" {
 			res.stopRetry = true
 		}
+	} else if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden) &&
+		isLocationUnsupportedMessage(raw) {
+		res.FailureKind = "location_unsupported"
+		res.RawBody = strings.TrimSpace(raw)
 	}
 	if model.IsAccountSuspendedMessage(raw) {
 		res.FailureKind = "account_unavailable"
@@ -127,10 +131,32 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized) && hasAccessDenial(raw) {
 		res.stopRetry = true
 	}
+	if res.FailureKind == "location_unsupported" {
+		res.stopRetry = false
+	}
 	if res.FailureKind == "account_unavailable" {
 		res.stopRetry = true
 	}
 	return res
+}
+
+func isLocationUnsupportedMessage(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"user location is not supported",
+		"location is not supported for the api use",
+		"unsupported_location",
+		"user_location_not_supported",
+		"location_not_supported",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasAccessDenial(raw string) bool {
@@ -170,6 +196,9 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 			"SERVICE_DISABLED", "BILLING_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "USER_PROJECT_DENIED":
 			result.FailureKind = "account_unavailable"
 			return result
+		case "UNSUPPORTED_LOCATION", "USER_LOCATION_NOT_SUPPORTED", "LOCATION_NOT_SUPPORTED":
+			result.FailureKind = "location_unsupported"
+			return result
 		}
 	}
 
@@ -177,6 +206,12 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 	errorCode := normalizeJSONErrorCode(payload.Error.Code)
 	errorType := strings.ToLower(strings.TrimSpace(payload.Error.Type))
 	errorStatus := strings.ToUpper(strings.TrimSpace(payload.Error.Status))
+
+	if (status == http.StatusBadRequest || status == http.StatusForbidden) &&
+		!model.IsAccountSuspendedMessage(lowerMsg) && isLocationUnsupportedMessage(lowerMsg) {
+		result.FailureKind = "location_unsupported"
+		return result
+	}
 
 	// 上下文超限识别（显式排除网络/流超时，防止误拦截正常故障转移）
 	if isContextOverflowStatus(status) && !isTimeoutExclusion(lowerMsg, errorCode, errorStatus) {

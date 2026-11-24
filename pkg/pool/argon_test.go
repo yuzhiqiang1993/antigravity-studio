@@ -808,3 +808,88 @@ func TestDynamicArgonVariantDiscoveryAndUnknownBoundary(t *testing.T) {
 		t.Fatalf("ResolveKnownArgonVariantIDs = %v, want %v", variants, want)
 	}
 }
+
+func TestArgonPostSunsetOrchestratorFallbackLocationCooldownAndPreflight(t *testing.T) {
+	cachePath := t.TempDir() + "/identity_cache.json"
+	preSunsetReg := store.NewOfficialIdentityRegistry(cachePath)
+	preSunsetReg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-4-argon-thinking", CanonicalModelID: "gemini-4-argon-thinking", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
+		{CatalogModelID: "gemini-pro-orchestrator-argon", CanonicalModelID: "gemini-pro-orchestrator-argon", RuntimeModelID: "MODEL_PLACEHOLDER_M888"},
+	})
+	// 模拟重启加载停供前的磁盘缓存（含旧 gemini-4-argon-thinking）
+	reg := store.NewOfficialIdentityRegistry(cachePath)
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	// 1. 基础 gemini-4-argon-* 完全缺席（无 -disabled 哨兵）或保留 disabled 哨兵时，
+	//    ResolveKnownArgonVariantIDs 均忽略陈旧磁盘缓存并回退纳入活跃编排器，且目录刷新后自动清除陈旧基础变体。
+	reset := time.Now().Add(24 * time.Hour).Unix()
+	fam := "gemini"
+	absentSnap := model.AccountQuotaSnapshot{
+		AccountID: "post-sunset-absent",
+		Groups: []model.QuotaGroup{{
+			ID: model.QuotaGroupGeminiArgon, Family: "gemini",
+			Buckets: []model.ModelQuotaInfo{{ID: "gemini-argon-weekly", Family: &fam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, Percentage: 85, ResetTimeEpochSeconds: &reset}},
+		}},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-pro-orchestrator-g1-pro", DisplayName: "Orchestrator (Argon)", RuntimeModelID: "MODEL_PLACEHOLDER_M668", Family: &fam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, Percentage: 85, ResetTimeEpochSeconds: &reset},
+		},
+	}
+	absentQuotas := map[string]model.AccountQuotaSnapshot{"post-sunset-absent": absentSnap}
+	if got := ResolveKnownArgonVariantIDs(absentQuotas); !passArgonModelSupport(&absentSnap, model.QuotaGroupGeminiArgon, absentQuotas) || len(got) == 0 {
+		t.Fatalf("stale persisted gemini-4-argon-thinking poisoned post-sunset absent snapshot: variants=%v", got)
+	}
+
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-pro-orchestrator-argon", CanonicalModelID: "gemini-pro-orchestrator-argon", RuntimeModelID: "MODEL_PLACEHOLDER_M888"},
+	})
+	if got := ResolveKnownArgonVariantIDs(); strings.Join(got, ",") != "gemini-pro-orchestrator-argon" {
+		t.Fatalf("catalog refresh did not prune sunset base Argon variants: got %v", got)
+	}
+
+	sunsetSnap := model.AccountQuotaSnapshot{
+		AccountID: "post-sunset",
+		Groups: []model.QuotaGroup{{
+			ID: model.QuotaGroupGeminiArgon, Family: "gemini",
+			Buckets: []model.ModelQuotaInfo{{ID: "gemini-argon-weekly", Family: &fam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, Percentage: 85, ResetTimeEpochSeconds: &reset}},
+		}},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-argon-disabled", Disabled: true},
+			{ID: "gemini-pro-orchestrator-argon", RuntimeModelID: "MODEL_PLACEHOLDER_M888", Family: &fam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, Percentage: 85, ResetTimeEpochSeconds: &reset},
+		},
+	}
+	quotas := map[string]model.AccountQuotaSnapshot{"post-sunset": sunsetSnap}
+	if got := ResolveKnownArgonVariantIDs(quotas); strings.Join(got, ",") != "gemini-pro-orchestrator-argon" {
+		t.Fatalf("post-sunset ResolveKnownArgonVariantIDs = %v, want [gemini-pro-orchestrator-argon]", got)
+	}
+	if !passArgonModelSupport(&sunsetSnap, "gemini-pro-orchestrator-argon", quotas) || !passArgonModelSupport(&sunsetSnap, model.QuotaGroupGeminiArgon, quotas) {
+		t.Fatal("post-sunset active gemini-pro-orchestrator-argon rejected by stale gemini-4-argon-disabled")
+	}
+
+	// 2. location_unsupported 施加短时全账号级冷却并清理粘性会话绑定，不写永久封禁。
+	acc := relayTestAccount("loc-acc", true)
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, quotas))
+	p.GetStickySelector().BindSession("sess-loc", "gemini", acc.ID)
+	p.BeginRelayAttempt(acc.ID, "gemini-pro-orchestrator-argon").Complete(&model.RelayResult{
+		StatusCode:  400,
+		FailureKind: "location_unsupported",
+	})
+	if !p.cooldownTracker.IsCoolingDown(acc.ID, "gemini") || !p.cooldownTracker.IsCoolingDown(acc.ID, "claude") {
+		t.Fatal("expected account-wide short cooldown on location_unsupported")
+	}
+	if _, bound := p.GetStickySelector().GetBoundAccount("sess-loc", "gemini"); bound {
+		t.Fatal("expected sticky session binding invalidated on location_unsupported")
+	}
+	if p.accountStore.GetAccounts()[0].IsSuspended() {
+		t.Fatal("location_unsupported must not mark account suspended")
+	}
+
+	// 3. [P3-2] 无可恢复账号时，AdmissionRejectedProviderOrModel（如 GeminiStatus=RESTRICTED）准确归入 MODEL_UNSUPPORTED。
+	restricted := relayTestAccount("gem-restricted", true)
+	restricted.GeminiStatus = model.ProviderStatusRestricted
+	ordSnap := relayTestQuota(restricted.ID, "gemini", 0.9, 0.9)
+	ordSnap.Models = []model.ModelQuotaInfo{{ID: "gemini-2.5-pro", Window: model.QuotaWindowUnknown}}
+	p2 := NewAccountPool(relayTestStore(t, []model.AccountInfo{restricted}, map[string]model.AccountQuotaSnapshot{restricted.ID: ordSnap}))
+	if got := p2.ResolvePreflightNoAccountReason("gemini", "gemini-2.5-pro"); got != model.PreflightNoAccountReasonModelUnsupported {
+		t.Fatalf("preflight reason for GeminiStatus=RESTRICTED = %q, want %q", got, model.PreflightNoAccountReasonModelUnsupported)
+	}
+}

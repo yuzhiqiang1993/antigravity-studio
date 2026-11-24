@@ -28,6 +28,7 @@ type learnedModelCandidate struct {
 	placeholders []string
 	aliases      []string
 	variants     []string
+	orchVariants []string
 }
 
 func recordIdentityTargets(dst map[string]map[string]struct{}, keys []string, canonical string) {
@@ -110,15 +111,13 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 		return learnedModelCandidate{}, false
 	}
 
-	isArgon := strings.Contains(strings.ToLower(explicitCanonical), "argon")
+	isArgon := strings.Contains(strings.ToLower(explicitCanonical), "argon") ||
+		strings.Contains(strings.ToLower(m.DisplayName), "argon")
 	for _, id := range nonPlaceholderIDs {
 		if strings.Contains(strings.ToLower(id), "argon") {
 			isArgon = true
 			break
 		}
-	}
-	if strings.Contains(strings.ToLower(m.DisplayName), "argon") {
-		isArgon = true
 	}
 
 	family := strings.ToLower(strings.TrimSpace(m.ProviderVendor))
@@ -129,33 +128,35 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 	}
 
 	ctxWin := extractCatalogContextWindow(m)
-	if ctxWin <= 0 {
-		for _, id := range nonPlaceholderIDs {
-			if parsed := parseContextWindowFromBracketTag(id); parsed > 0 {
-				ctxWin = parsed
-				break
-			}
+	for _, id := range nonPlaceholderIDs {
+		if ctxWin > 0 {
+			break
 		}
+		ctxWin = parseContextWindowFromBracketTag(id)
 	}
 
-	var aliases []string
-	var argonVars []string
+	var aliases, argonVars, argonOrchVars []string
 	for _, id := range nonPlaceholderIDs {
-		lowerID := strings.ToLower(id)
-		aliases = appendUniqueString(aliases, lowerID)
-		if isArgon && !isDisabled && !isInternal && !isOrchestratorOrWorkerModelID(id) {
+		aliases = appendUniqueString(aliases, strings.ToLower(id))
+		if !isArgon || isDisabled || isInternal {
+			continue
+		}
+		if isOrchestratorNonWorkerModelID(id) {
+			argonOrchVars = appendUniqueString(argonOrchVars, id)
+		} else if !isOrchestratorOrWorkerModelID(id) {
 			if !strings.EqualFold(id, explicitCanonical) {
 				argonVars = appendUniqueString(argonVars, id)
-			} else if m.CatalogModelID != "" && !isPlaceholderOrEmpty(m.CatalogModelID) {
-				catID := stripModelWrapperPrefix(m.CatalogModelID)
-				if !isOrchestratorOrWorkerModelID(catID) {
-					argonVars = appendUniqueString(argonVars, catID)
-				}
+			} else if catID := stripModelWrapperPrefix(m.CatalogModelID); catID != "" && !isPlaceholderOrEmpty(m.CatalogModelID) && !isOrchestratorOrWorkerModelID(catID) {
+				argonVars = appendUniqueString(argonVars, catID)
 			}
 		}
 	}
-	if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(nonPlaceholderIDs) > 0 && !isOrchestratorOrWorkerModelID(nonPlaceholderIDs[0]) {
-		argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
+	if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(argonOrchVars) == 0 && len(nonPlaceholderIDs) > 0 {
+		if isOrchestratorNonWorkerModelID(nonPlaceholderIDs[0]) {
+			argonOrchVars = appendUniqueString(argonOrchVars, nonPlaceholderIDs[0])
+		} else if !isOrchestratorOrWorkerModelID(nonPlaceholderIDs[0]) {
+			argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
+		}
 	}
 
 	displayName, _ := sanitizeLearnedDisplayName(strings.Join(nonPlaceholderIDs, ","), explicitCanonical, m.DisplayName)
@@ -171,6 +172,7 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 		placeholders: placeholders,
 		aliases:      aliases,
 		variants:     argonVars,
+		orchVariants: argonOrchVars,
 	}, true
 }
 
@@ -217,6 +219,9 @@ func (r *OfficialIdentityRegistry) learnCatalogModels(models []model.OfficialCat
 				changed = true
 			}
 		}
+	}
+	if persist && r.pruneSunsetArgonVariantsLocked(candidates) {
+		changed = true
 	}
 
 	committed := r.commitLocked(changed)
@@ -299,6 +304,15 @@ func (r *OfficialIdentityRegistry) applyCandidateLocked(
 			changed = true
 		}
 	}
+	for _, orch := range c.orchVariants {
+		if orch == "" || isPlaceholderOrEmpty(orch) || isQuotaSummaryBucketID(orch) || !isOrchestratorNonWorkerModelID(orch) {
+			continue
+		}
+		if _, exists := r.argonOrchestratorVariants[orch]; !exists {
+			r.argonOrchestratorVariants[orch] = struct{}{}
+			changed = true
+		}
+	}
 
 	return changed
 }
@@ -311,6 +325,7 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 
 	var modelsToLearn []model.OfficialCatalogModel
 	var directArgonVars []string
+	var directArgonOrchVars []string
 	var directArgonPlaceholders []string
 
 	appendQuotaInfo := func(m model.ModelQuotaInfo, groupFamily string, groupIsArgon bool) {
@@ -326,11 +341,15 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 		isArgon := groupIsArgon || m.HasArgonIdentity()
 		if isArgon {
 			fam = model.QuotaGroupGeminiArgon
-			if id != "" && !isPlaceholderOrEmpty(id) && !isQuotaSummaryBucketID(id) && !isOrchestratorOrWorkerModelID(id) && !m.Disabled {
-				directArgonVars = appendUniqueString(directArgonVars, id)
-			}
-			if rt != "" && !isPlaceholderOrEmpty(rt) && !isQuotaSummaryBucketID(rt) && !isOrchestratorOrWorkerModelID(rt) && !m.Disabled {
-				directArgonVars = appendUniqueString(directArgonVars, rt)
+			for _, candidate := range []string{id, rt} {
+				if candidate == "" || isPlaceholderOrEmpty(candidate) || isQuotaSummaryBucketID(candidate) || m.Disabled {
+					continue
+				}
+				if isOrchestratorNonWorkerModelID(candidate) {
+					directArgonOrchVars = appendUniqueString(directArgonOrchVars, candidate)
+				} else if !isOrchestratorOrWorkerModelID(candidate) {
+					directArgonVars = appendUniqueString(directArgonVars, candidate)
+				}
 			}
 			if ph, ok := normalizePlaceholderKey(id); ok {
 				directArgonPlaceholders = appendUniqueString(directArgonPlaceholders, ph)
@@ -379,12 +398,18 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 		}
 	}
 
-	if len(directArgonVars) > 0 || len(directArgonPlaceholders) > 0 {
+	if len(directArgonVars) > 0 || len(directArgonOrchVars) > 0 || len(directArgonPlaceholders) > 0 {
 		r.mu.Lock()
 		extraChanged := false
 		for _, v := range directArgonVars {
 			if _, exists := r.argonVariants[v]; !exists {
 				r.argonVariants[v] = struct{}{}
+				extraChanged = true
+			}
+		}
+		for _, orch := range directArgonOrchVars {
+			if _, exists := r.argonOrchestratorVariants[orch]; !exists {
+				r.argonOrchestratorVariants[orch] = struct{}{}
 				extraChanged = true
 			}
 		}

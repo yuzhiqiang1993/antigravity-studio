@@ -98,33 +98,8 @@ func (p *AccountPool) evaluateAccountForSeries(
 
 	probeModelID := pickSeriesProbeModelID(snap, opt)
 	quotaFamily := ResolveQuotaFamily(probeModelID)
-	modelFamily := ResolveModelFamily(probeModelID)
 
-	// 账号级提供商状态诊断（保持与真实调度和唤醒状态语义一致）
-	if modelFamily == "claude" {
-		if acc.ClaudeStatus == model.ProviderStatusRateLimited {
-			return model.DispatchAccountAvailability{Available: false, ReasonCode: "rate_limited"}
-		}
-		if acc.ClaudeStatus == model.ProviderStatusError {
-			return model.DispatchAccountAvailability{Available: false, ReasonCode: "error"}
-		}
-		if acc.ClaudeStatus == model.ProviderStatusRestricted {
-			return model.DispatchAccountAvailability{Available: false, ReasonCode: "model_unsupported"}
-		}
-	} else {
-		isIndependentArgon := isIndependentArgonPool(quotaFamily, snap)
-		if !isIndependentArgon && acc.GeminiStatus == model.ProviderStatusRateLimited {
-			return model.DispatchAccountAvailability{Available: false, ReasonCode: "rate_limited"}
-		}
-		if acc.GeminiStatus == model.ProviderStatusError {
-			return model.DispatchAccountAvailability{Available: false, ReasonCode: "error"}
-		}
-		if !isIndependentArgon && acc.GeminiStatus == model.ProviderStatusRestricted {
-			return model.DispatchAccountAvailability{Available: false, ReasonCode: "model_unsupported"}
-		}
-	}
-
-	// Stage 1: 提供商资格与具体模型系列权限（复用后端权威实现）
+	// Stage 1: 提供商资格与具体模型系列权限（对齐真实选号 passStage1ProviderMatch，不因历史 ProviderStatusRateLimited/Error 误拦）
 	if !passStage1ProviderMatch(acc, snap, probeModelID) {
 		return model.DispatchAccountAvailability{Available: false, ReasonCode: "model_unsupported"}
 	}

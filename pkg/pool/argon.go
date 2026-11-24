@@ -19,12 +19,17 @@ func ResolveQuotaFamily(modelID string) string {
 }
 
 // ResolveKnownArgonVariantIDs 聚合全池快照与动态身份注册表中的已知可用 Argon 模型变体。
-// 不含任何硬编码模型列表；若快照与注册表均未发现具体变体，返回 nil。
+// 不含任何硬编码模型列表；当基础 Argon 变体缺席或全池已禁用时，回退纳入活跃的编排器 Argon 变体。
 func ResolveKnownArgonVariantIDs(quotas ...map[string]model.AccountQuotaSnapshot) []string {
 	reg := store.DefaultOfficialIdentityRegistry()
+	disabledBases := collectPoolDisabledArgonBases(quotas...)
+	snapBase, snapOrch := collectActiveSnapshotArgonVariants(disabledBases, quotas...)
+
 	seen := make(map[string]struct{})
-	var out []string
-	add := func(raw string) {
+	seenOrch := make(map[string]struct{})
+	var out, orchOut []string
+
+	addBase := func(raw string, fromSnapshot bool) {
 		norm := strings.TrimSpace(model.NormalizeModelID(raw))
 		lower := strings.ToLower(norm)
 		if norm == "" || lower == model.QuotaGroupGeminiArgon ||
@@ -34,18 +39,70 @@ func ResolveKnownArgonVariantIDs(quotas ...map[string]model.AccountQuotaSnapshot
 			store.IsOrchestratorOrWorkerModelID(norm) {
 			return
 		}
-		if _, exists := seen[lower]; exists {
+		if !fromSnapshot && disabledBases[model.CapabilityModelBaseKey(norm)] {
 			return
 		}
-		seen[lower] = struct{}{}
-		out = append(out, norm)
+		if _, exists := seen[lower]; !exists {
+			seen[lower] = struct{}{}
+			out = append(out, norm)
+		}
+	}
+	addOrch := func(raw string, fromSnapshot bool) {
+		norm := strings.TrimSpace(model.NormalizeModelID(raw))
+		lower := strings.ToLower(norm)
+		if norm == "" || lower == model.QuotaGroupGeminiArgon ||
+			strings.HasSuffix(lower, "-disabled") ||
+			strings.HasSuffix(lower, "-weekly") ||
+			strings.HasSuffix(lower, "-5h") ||
+			!strings.Contains(lower, "orchestrator") ||
+			strings.Contains(lower, "worker") {
+			return
+		}
+		if !fromSnapshot && disabledBases[model.CapabilityModelBaseKey(norm)] {
+			return
+		}
+		if _, exists := seenOrch[lower]; !exists {
+			seenOrch[lower] = struct{}{}
+			orchOut = append(orchOut, norm)
+		}
 	}
 
-	for _, variant := range reg.KnownArgonVariants() {
-		add(variant)
+	// 当池内快照明确不存在活跃基础 Argon、仅有活跃编排器 Argon 时，忽略注册表残留的历史基础变体直接回退编排器。
+	skipStaleRegistryBase := len(snapBase) == 0 && len(snapOrch) > 0
+	if !skipStaleRegistryBase {
+		for _, variant := range reg.KnownArgonVariants() {
+			addBase(variant, false)
+		}
 	}
+	for _, orch := range reg.KnownArgonOrchestratorVariants() {
+		addOrch(orch, false)
+	}
+	for _, v := range snapBase {
+		addBase(v, true)
+	}
+	for _, o := range snapOrch {
+		addOrch(o, true)
+	}
+	if len(out) > 0 {
+		sort.Strings(out)
+		return out
+	}
+	if len(orchOut) > 0 {
+		sort.Strings(orchOut)
+		return orchOut
+	}
+	return nil
+}
+
+func collectActiveSnapshotArgonVariants(
+	disabledBases map[string]bool,
+	quotas ...map[string]model.AccountQuotaSnapshot,
+) (baseOut []string, orchOut []string) {
 	for _, qmap := range quotas {
 		for _, snap := range qmap {
+			if snap.IsForbidden || snap.IsError {
+				continue
+			}
 			bucketIDs := make(map[string]bool)
 			for _, g := range snap.Groups {
 				for _, b := range g.Buckets {
@@ -57,19 +114,65 @@ func ResolveKnownArgonVariantIDs(quotas ...map[string]model.AccountQuotaSnapshot
 			for _, q := range snap.Models {
 				norm := strings.TrimSpace(model.NormalizeModelID(q.ID))
 				lower := strings.ToLower(norm)
-				if norm == "" || q.Disabled || bucketIDs[lower] {
+				if norm == "" || q.Disabled || bucketIDs[lower] || disabledBases[model.CapabilityModelBaseKey(norm)] {
 					continue
 				}
 				if isArgonQuota(q) ||
 					(q.RuntimeModelID != "" && ResolveQuotaFamily(q.RuntimeModelID) == model.QuotaGroupGeminiArgon) ||
-					(q.Family != nil && strings.EqualFold(*q.Family, model.QuotaGroupGeminiArgon)) {
-					add(norm)
+					(q.Family != nil && strings.EqualFold(*q.Family, model.QuotaGroupGeminiArgon)) ||
+					q.HasArgonIdentity() {
+					if store.IsOrchestratorOrWorkerModelID(norm) {
+						orchOut = append(orchOut, norm)
+					} else {
+						baseOut = append(baseOut, norm)
+					}
 				}
 			}
 		}
 	}
-	sort.Strings(out)
-	return out
+	return baseOut, orchOut
+}
+
+func collectPoolDisabledArgonBases(quotas ...map[string]model.AccountQuotaSnapshot) map[string]bool {
+	hasAnyModels := false
+	enabledBases := make(map[string]bool)
+	disabledBases := make(map[string]bool)
+	for _, qmap := range quotas {
+		for _, snap := range qmap {
+			if snap.IsForbidden || snap.IsError || len(snap.Models) == 0 {
+				continue
+			}
+			hasAnyModels = true
+			snapDisabled := make(map[string]bool)
+			for _, q := range snap.Models {
+				lower := strings.ToLower(strings.TrimSpace(model.NormalizeModelID(q.ID)))
+				if q.Disabled && strings.HasSuffix(lower, "-disabled") {
+					snapDisabled[model.CapabilityModelBaseKey(lower)] = true
+				}
+			}
+			for _, q := range snap.Models {
+				norm := strings.TrimSpace(model.NormalizeModelID(q.ID))
+				if norm == "" {
+					continue
+				}
+				base := model.CapabilityModelBaseKey(norm)
+				if q.Disabled {
+					if strings.HasSuffix(strings.ToLower(norm), "-disabled") {
+						disabledBases[base] = true
+					}
+				} else if !snapDisabled[base] {
+					enabledBases[base] = true
+				}
+			}
+		}
+	}
+	if !hasAnyModels {
+		return nil
+	}
+	for base := range enabledBases {
+		delete(disabledBases, base)
+	}
+	return disabledBases
 }
 
 func resolveArgonVariantsForScope(snap *model.AccountQuotaSnapshot, poolQuotas ...map[string]model.AccountQuotaSnapshot) []string {
@@ -110,10 +213,16 @@ func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poo
 		return false
 	}
 	id := strings.ToLower(model.NormalizeModelID(modelID))
+	targetBase := model.CapabilityModelBaseKey(routingID)
+	if targetBase == "" {
+		targetBase = model.CapabilityModelBaseKey(id)
+	}
 	found, usable := false, false
 	for _, q := range snap.Models {
-		// 上游的 disabled 占位条目表示该账号尚未开放 Argon。
-		if isArgonQuota(q) && q.Disabled && strings.HasSuffix(strings.ToLower(q.ID), "-disabled") {
+		// 仅同基础模型的 -disabled 哨兵否决该模型，不被同组其他已下线变体的 -disabled 条目连坐否决。
+		if id != model.QuotaGroupGeminiArgon && isArgonQuota(q) && q.Disabled &&
+			strings.HasSuffix(strings.ToLower(q.ID), "-disabled") &&
+			model.CapabilityModelBaseKey(q.ID) == targetBase {
 			return false
 		}
 		if !strings.EqualFold(model.NormalizeModelID(q.ID), id) &&
@@ -138,17 +247,31 @@ func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poo
 		}
 		return false
 	}
-	// 仅模型族概览要求全部已知变体可用；为空时不盲目放行模糊组请求，具体模型/placeholder 必须有精确证据。
-	variants := resolveArgonVariantsForScope(snap, poolQuotas...)
+	// 仅模型族概览要求全部已知基础变体可用；若已整体回退至编排器变体（跨套餐 ID 不同），命中任一可用编排器即可。
+	return passArgonGroupVariants(snap, resolveArgonVariantsForScope(snap, poolQuotas...), poolQuotas...)
+}
+
+func passArgonGroupVariants(snap *model.AccountQuotaSnapshot, variants []string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	if len(variants) == 0 {
 		return false
 	}
+	allOrchestrator := true
+	for _, v := range variants {
+		if !store.IsOrchestratorOrWorkerModelID(v) {
+			allOrchestrator = false
+			break
+		}
+	}
 	for _, variant := range variants {
-		if !passArgonModelSupport(snap, variant) {
+		ok := passArgonModelSupport(snap, variant, poolQuotas...)
+		if allOrchestrator && ok {
+			return true
+		}
+		if !allOrchestrator && !ok {
 			return false
 		}
 	}
-	return true
+	return !allOrchestrator
 }
 
 // Argon 缺少有效周槽或重置时间时等待刷新；独立池可以只有 weekly，共用池仍要求 5h。

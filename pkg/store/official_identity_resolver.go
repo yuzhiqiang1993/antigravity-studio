@@ -297,6 +297,24 @@ func (r *OfficialIdentityRegistry) KnownArgonVariants() []string {
 	return out
 }
 
+// KnownArgonOrchestratorVariants 返回注册表中动态学习到的活跃 Argon 编排器变体列表（有序去重）。
+func (r *OfficialIdentityRegistry) KnownArgonOrchestratorVariants() []string {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.argonOrchestratorVariants) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(r.argonOrchestratorVariants))
+	for v := range r.argonOrchestratorVariants {
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // IsOfficialCanonical 判断规范 ID 是否已收录在动态官方注册表或匹配纯结构官方命名文法。
 func (r *OfficialIdentityRegistry) IsOfficialCanonical(canonicalID string) bool {
 	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))
@@ -553,4 +571,14 @@ func IsOrchestratorOrWorkerModelID(raw string) bool {
 func isOrchestratorOrWorkerModelID(raw string) bool {
 	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
 	return strings.Contains(lower, "orchestrator") || strings.Contains(lower, "worker")
+}
+
+func isArgonOrchestratorModelID(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
+	return strings.Contains(lower, "argon") && isOrchestratorNonWorkerModelID(lower)
+}
+
+func isOrchestratorNonWorkerModelID(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
+	return strings.Contains(lower, "orchestrator") && !strings.Contains(lower, "worker")
 }

@@ -39,42 +39,45 @@ type OfficialIdentityCacheFile struct {
 	Placeholders          map[string]string                  `json:"placeholders"`
 	CanonicalDisplayNames map[string]string                  `json:"canonical_display_names"`
 	ModelFamilies         map[string]string                  `json:"model_families"`
-	ModelContextWindows   map[string]int64                   `json:"model_context_windows"`
-	ArgonVariants         []string                           `json:"argon_variants"`
-	Aliases               map[string]string                  `json:"aliases"`
+	ModelContextWindows       map[string]int64                   `json:"model_context_windows"`
+	ArgonVariants             []string                           `json:"argon_variants"`
+	ArgonOrchestratorVariants []string                           `json:"argon_orchestrator_variants,omitempty"`
+	Aliases                   map[string]string                  `json:"aliases"`
 }
 
 // OfficialIdentityRegistry 维护运行期动态学习到的官方模型占位符、展示名、家族与上下文窗口。
 type OfficialIdentityRegistry struct {
-	mu                    sync.RWMutex
-	diskMu                sync.Mutex // 串行化缓存快照写盘，避免持有读写锁 r.mu 时执行磁盘 I/O
-	savedRevision         uint64     // 仅在 diskMu 内读写，防止乱序落盘旧快照覆盖新版本
-	cacheFile             string
-	revision              atomic.Uint64
-	cloudCodeHostVersion  string
-	cloudCodeHostCL       string
-	cloudCodeHostBuilds   map[string]CloudCodeHostBuildCache
-	placeholders          map[string]string
-	canonicalDisplayNames map[string]string
-	modelFamilies         map[string]string
-	modelContextWindows   map[string]int64
-	argonVariants         map[string]struct{}
-	aliases               map[string]string
-	internalIdentifiers   map[string]struct{}
+	mu                        sync.RWMutex
+	diskMu                    sync.Mutex // 串行化缓存快照写盘，避免持有读写锁 r.mu 时执行磁盘 I/O
+	savedRevision             uint64     // 仅在 diskMu 内读写，防止乱序落盘旧快照覆盖新版本
+	cacheFile                 string
+	revision                  atomic.Uint64
+	cloudCodeHostVersion      string
+	cloudCodeHostCL           string
+	cloudCodeHostBuilds       map[string]CloudCodeHostBuildCache
+	placeholders              map[string]string
+	canonicalDisplayNames     map[string]string
+	modelFamilies             map[string]string
+	modelContextWindows       map[string]int64
+	argonVariants             map[string]struct{}
+	argonOrchestratorVariants map[string]struct{}
+	aliases                   map[string]string
+	internalIdentifiers       map[string]struct{}
 }
 
 // NewOfficialIdentityRegistry 创建动态模型身份注册表；若 cacheFile 非空且磁盘已有缓存则立即加载。
 func NewOfficialIdentityRegistry(cacheFile string) *OfficialIdentityRegistry {
 	reg := &OfficialIdentityRegistry{
-		cacheFile:             strings.TrimSpace(cacheFile),
-		cloudCodeHostBuilds:   make(map[string]CloudCodeHostBuildCache),
-		placeholders:          make(map[string]string),
-		canonicalDisplayNames: make(map[string]string),
-		modelFamilies:         make(map[string]string),
-		modelContextWindows:   make(map[string]int64),
-		argonVariants:         make(map[string]struct{}),
-		aliases:               make(map[string]string),
-		internalIdentifiers:   make(map[string]struct{}),
+		cacheFile:                 strings.TrimSpace(cacheFile),
+		cloudCodeHostBuilds:       make(map[string]CloudCodeHostBuildCache),
+		placeholders:              make(map[string]string),
+		canonicalDisplayNames:     make(map[string]string),
+		modelFamilies:             make(map[string]string),
+		modelContextWindows:       make(map[string]int64),
+		argonVariants:             make(map[string]struct{}),
+		argonOrchestratorVariants: make(map[string]struct{}),
+		aliases:                   make(map[string]string),
+		internalIdentifiers:       make(map[string]struct{}),
 	}
 	if reg.cacheFile != "" {
 		reg.loadFromDisk()
@@ -183,6 +186,12 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 			r.argonVariants[clean] = struct{}{}
 		}
 	}
+	for _, variant := range disk.ArgonOrchestratorVariants {
+		clean := strings.TrimSpace(model.NormalizeModelID(variant))
+		if clean != "" && !isPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) && isOrchestratorNonWorkerModelID(clean) {
+			r.argonOrchestratorVariants[clean] = struct{}{}
+		}
+	}
 	for k, v := range disk.Aliases {
 		aliasKey := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
 		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v)))
@@ -200,23 +209,30 @@ func (r *OfficialIdentityRegistry) snapshotLocked() OfficialIdentityCacheFile {
 	}
 	sort.Strings(argon)
 
+	argonOrch := make([]string, 0, len(r.argonOrchestratorVariants))
+	for v := range r.argonOrchestratorVariants {
+		argonOrch = append(argonOrch, v)
+	}
+	sort.Strings(argonOrch)
+
 	var buildsCopy map[string]CloudCodeHostBuildCache
 	if len(r.cloudCodeHostBuilds) > 0 {
 		buildsCopy = maps.Clone(r.cloudCodeHostBuilds)
 	}
 
 	return OfficialIdentityCacheFile{
-		SchemaVersion:         officialIdentityCacheSchemaVersion,
-		UpdatedAt:             time.Now().UTC().Format(time.RFC3339),
-		CloudCodeHostVersion:  r.cloudCodeHostVersion,
-		CloudCodeHostCL:       r.cloudCodeHostCL,
-		CloudCodeHostBuilds:   buildsCopy,
-		Placeholders:          cloneNonNilMap(r.placeholders),
-		CanonicalDisplayNames: cloneNonNilMap(r.canonicalDisplayNames),
-		ModelFamilies:         cloneNonNilMap(r.modelFamilies),
-		ModelContextWindows:   cloneNonNilMap(r.modelContextWindows),
-		ArgonVariants:         argon,
-		Aliases:               cloneNonNilMap(r.aliases),
+		SchemaVersion:             officialIdentityCacheSchemaVersion,
+		UpdatedAt:                 time.Now().UTC().Format(time.RFC3339),
+		CloudCodeHostVersion:      r.cloudCodeHostVersion,
+		CloudCodeHostCL:           r.cloudCodeHostCL,
+		CloudCodeHostBuilds:       buildsCopy,
+		Placeholders:              cloneNonNilMap(r.placeholders),
+		CanonicalDisplayNames:     cloneNonNilMap(r.canonicalDisplayNames),
+		ModelFamilies:             cloneNonNilMap(r.modelFamilies),
+		ModelContextWindows:       cloneNonNilMap(r.modelContextWindows),
+		ArgonVariants:             argon,
+		ArgonOrchestratorVariants: argonOrch,
+		Aliases:                   cloneNonNilMap(r.aliases),
 	}
 }
 
@@ -326,6 +342,55 @@ func (r *OfficialIdentityRegistry) commitLocked(changed bool) bool {
 	}
 	r.revision.Add(1)
 	return true
+}
+
+func (r *OfficialIdentityRegistry) pruneSunsetArgonVariantsLocked(candidates []learnedModelCandidate) bool {
+	activeBases := make(map[string]bool)
+	activeOrchBases := make(map[string]bool)
+	deprecatedBases := make(map[string]bool)
+	for _, c := range candidates {
+		if !c.isArgon || c.isInternal {
+			continue
+		}
+		if c.disabled {
+			if base := model.CapabilityModelBaseKey(c.canonical); base != "" {
+				deprecatedBases[base] = true
+			}
+			for _, ak := range c.aliases {
+				if base := model.CapabilityModelBaseKey(ak); base != "" {
+					deprecatedBases[base] = true
+				}
+			}
+			continue
+		}
+		for _, v := range c.variants {
+			if base := model.CapabilityModelBaseKey(v); base != "" {
+				activeBases[base] = true
+			}
+		}
+		for _, o := range c.orchVariants {
+			if base := model.CapabilityModelBaseKey(o); base != "" {
+				activeOrchBases[base] = true
+			}
+		}
+	}
+	changed := false
+	baseAbsentWithOrchPresent := len(activeBases) == 0 && len(activeOrchBases) > 0
+	for v := range r.argonVariants {
+		base := model.CapabilityModelBaseKey(v)
+		if (deprecatedBases[base] && !activeBases[base]) || baseAbsentWithOrchPresent {
+			delete(r.argonVariants, v)
+			changed = true
+		}
+	}
+	for o := range r.argonOrchestratorVariants {
+		base := model.CapabilityModelBaseKey(o)
+		if deprecatedBases[base] && !activeOrchBases[base] {
+			delete(r.argonOrchestratorVariants, o)
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (r *OfficialIdentityRegistry) persistSnapshot() {
