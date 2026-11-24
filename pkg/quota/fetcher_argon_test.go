@@ -458,15 +458,36 @@ func TestReconcileSummaryGroupsWindowMatchingAndSharedArgon(t *testing.T) {
 		t.Fatalf("5h Argon model contaminated weekly bucket: %+v", groupsShared[0].Buckets[1])
 	}
 
-	// 3. DetectAdvancedModelsCohort 支持新一代 Gemini 4 主力模型且不被已下线的 gemini-4-argon-disabled 一票否决。
+	// 3. DetectAdvancedModelsCohort 支持新一代 Gemini 4 主力模型且不被已下线的 gemini-4-argon-disabled 或更高代禁用哨兵一票否决。
 	snapCohort := model.AccountQuotaSnapshot{
 		Models: []model.ModelQuotaInfo{
 			{ID: "gemini-4-argon-disabled", Disabled: true},
 			{ID: "gemini-4-neon-high", Disabled: false},
 			{ID: "claude-opus-5-5-thinking", Disabled: false},
+			{ID: "claude-opus-6-0-disabled", Disabled: true},
 		},
 	}
 	if !snapCohort.DetectAdvancedModelsCohort() {
-		t.Fatal("expected DetectAdvancedModelsCohort=true with active gemini-4-neon + claude-opus-5-5 despite gemini-4-argon-disabled")
+		t.Fatal("expected DetectAdvancedModelsCohort=true with active gemini-4-neon + claude-opus-5-5 despite disabled sentinels")
+	}
+
+	// 4. 低端 Pro 含内部辅助模型 gemini-4-hydrogen-sonar 与旧代 claude-opus-4-6-thinking 时，不得误判为高阶 Pro 队列，且自动修正脏缓存。
+	lowEndPro := model.AccountQuotaSnapshot{
+		HasAdvancedModelsCohort: true,
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-hydrogen-sonar", DisplayName: "gemini-4-hydrogen-sonar", Disabled: false},
+			{ID: "gemini-4-argon-disabled", DisplayName: "Gemini 4 Argon", Disabled: true},
+			{ID: "gemini-4-carbon-disabled", DisplayName: "Gemini 4 Carbon", Disabled: true},
+			{ID: "gemini-4-hydrogen-disabled", DisplayName: "Gemini 4 Hydrogen", Disabled: true},
+			{ID: "gemini-4-neon-disabled", DisplayName: "Gemini 4 Neon", Disabled: true},
+			{ID: "gemini-3.8-flash-high", DisplayName: "Gemini 3.8 Flash (High)", Disabled: false},
+			{ID: "claude-opus-4-6-thinking", DisplayName: "Claude Opus 4.6 (Thinking)", Disabled: false},
+		},
+	}
+	if lowEndPro.DetectAdvancedModelsCohort() {
+		t.Fatal("expected DetectAdvancedModelsCohort=false for low-end Pro with hydrogen-sonar and opus-4.6")
+	}
+	if lowEndPro.EffectiveAdvancedModelsCohort() {
+		t.Fatal("expected EffectiveAdvancedModelsCohort=false to self-heal stale HasAdvancedModelsCohort on live snapshot")
 	}
 }

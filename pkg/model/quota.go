@@ -186,16 +186,19 @@ func (s *AccountQuotaSnapshot) NormalizeLegacySharedGeminiPools() bool {
 	return true
 }
 
+const minAdvancedOpusScore = 1550 // Claude Opus 5.5+（排除旧世代 Claude Opus 4.x）
+
 var (
 	argonWordRe          = regexp.MustCompile(`(?i)\bargon\b`)
 	advancedGeminiWordRe = regexp.MustCompile(`(?i)\b(?:neon|carbon|hydrogen|argon)\b`)
+	sonarWordRe          = regexp.MustCompile(`(?i)\bsonar\b`)
 	argonNegatedRe       = regexp.MustCompile(`(?i)^not[-_\s]`)
 	windowSuffixRe       = regexp.MustCompile(`(?i)(?:-weekly|-5h|-daily)$`)
 	placeholderIDRe      = regexp.MustCompile(`(?i)^model_placeholder_m\d+$`)
-	capabilityTierTailRe = regexp.MustCompile(`(?i)-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)$`)
-	argonModelIDRe       = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$`)
-	advancedGeminiIDRe   = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\b(?:neon|carbon|hydrogen|argon)\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$`)
-	claudeOpusModelRe    = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled))?$`)
+	capabilityTierTailRe = regexp.MustCompile(`(?i)(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$`)
+	argonModelIDRe       = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
+	advancedGeminiIDRe   = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini-(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
+	claudeOpusModelRe    = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
 )
 
 // CapabilityModelBaseKey 剥离 models/ 前缀及思考档位/-disabled 后缀，提取具体基础模型键。
@@ -218,8 +221,12 @@ func isArgonCapabilityModel(q ModelQuotaInfo) bool {
 	if argonModelIDRe.MatchString(lowerID) {
 		return true
 	}
+	normalizedID := strings.TrimPrefix(lowerID, "models/")
 	display := strings.ToLower(strings.TrimSpace(q.DisplayName))
-	return display != "" && !argonNegatedRe.MatchString(display) && argonWordRe.MatchString(display)
+	if display == "" || display == normalizedID || argonNegatedRe.MatchString(display) || sonarWordRe.MatchString(display) {
+		return false
+	}
+	return argonWordRe.MatchString(display)
 }
 
 func isAdvancedGeminiCohortModel(q ModelQuotaInfo) bool {
@@ -233,8 +240,12 @@ func isAdvancedGeminiCohortModel(q ModelQuotaInfo) bool {
 	if advancedGeminiIDRe.MatchString(lowerID) {
 		return true
 	}
+	normalizedID := strings.TrimPrefix(lowerID, "models/")
 	display := strings.ToLower(strings.TrimSpace(q.DisplayName))
-	return display != "" && !argonNegatedRe.MatchString(display) && advancedGeminiWordRe.MatchString(display)
+	if display == "" || display == normalizedID || argonNegatedRe.MatchString(display) || sonarWordRe.MatchString(display) {
+		return false
+	}
+	return advancedGeminiWordRe.MatchString(display)
 }
 
 func isModelsCapabilitySupported(models []ModelQuotaInfo) bool {
@@ -262,19 +273,14 @@ func isModelsCapabilitySupported(models []ModelQuotaInfo) bool {
 	return false
 }
 
-// DetectAdvancedModelsCohort 判断有效模型列表是否同时开放新一代 Gemini 4+ 主力模型与最高阶 Claude Opus 能力。
+// DetectAdvancedModelsCohort 判断有效模型列表是否同时开放新一代 Gemini 4+ 主力模型与高阶 Claude Opus（5.5+）能力。
 // 与前端 accountCapabilities().cohort === 'enabled' 保持同口径；封禁或错误快照始终返回 false。
 func (s *AccountQuotaSnapshot) DetectAdvancedModelsCohort() bool {
 	if s == nil || s.IsForbidden || s.IsError || len(s.Models) == 0 {
 		return false
 	}
 	var advancedGeminiModels []ModelQuotaInfo
-	maxOpusScore := 0
-	type scoredOpus struct {
-		model ModelQuotaInfo
-		score int
-	}
-	var opusCandidates []scoredOpus
+	var highTierOpusModels []ModelQuotaInfo
 
 	for _, m := range s.Models {
 		if isAdvancedGeminiCohortModel(m) {
@@ -296,23 +302,25 @@ func (s *AccountQuotaSnapshot) DetectAdvancedModelsCohort() bool {
 		if major <= 0 || major >= 20 || minor >= 20 {
 			continue
 		}
-		score := 1000 + major*100 + minor*10
-		if score > maxOpusScore {
-			maxOpusScore = score
+		if score := 1000 + major*100 + minor*10; score >= minAdvancedOpusScore {
+			highTierOpusModels = append(highTierOpusModels, m)
 		}
-		opusCandidates = append(opusCandidates, scoredOpus{model: m, score: score})
 	}
 
-	if !isModelsCapabilitySupported(advancedGeminiModels) || maxOpusScore == 0 {
+	return isModelsCapabilitySupported(advancedGeminiModels) && isModelsCapabilitySupported(highTierOpusModels)
+}
+
+// EffectiveAdvancedModelsCohort 返回快照的高阶模型队列归属：
+// 正常且含模型列表的快照以实时 DetectAdvancedModelsCohort 为准（自动修正历史误标缓存）；
+// 仅在封禁、报错或模型列表为空时回退到持久化的 HasAdvancedModelsCohort 标记。
+func (s *AccountQuotaSnapshot) EffectiveAdvancedModelsCohort() bool {
+	if s == nil {
 		return false
 	}
-	var topOpus []ModelQuotaInfo
-	for _, c := range opusCandidates {
-		if c.score == maxOpusScore {
-			topOpus = append(topOpus, c.model)
-		}
+	if !s.IsForbidden && !s.IsError && len(s.Models) > 0 {
+		return s.DetectAdvancedModelsCohort()
 	}
-	return isModelsCapabilitySupported(topOpus)
+	return s.HasAdvancedModelsCohort
 }
 
 // QuotaRefreshResult 单个账号配额刷新的结果明细。

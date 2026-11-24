@@ -493,15 +493,29 @@ test('mixed Ultra and Paid Pro pools deduplicate Orchestrator (Argon) and disamb
   assert.equal(runtimeSchedulingGroup({ model_id: 'gemini-pro-orchestrator-g1-pro' }), 'gemini-argon');
 });
 
-test('post-sunset Argon cohort, Leaving Soon notice priority, successor truncation, and Gemini RESTRICTED sink', () => {
-  // 1. [P2-2] 基础 gemini-4-argon-disabled 存在时，活跃的新一代 Gemini 4 主力或编排器 Argon + Opus 5.5 仍识别 cohort='enabled'
+test('post-sunset Argon cohort, low-end Pro sonar/4.6 exclusion, raw notice tooltips, and Gemini RESTRICTED sink', () => {
+  // 1. 基础 gemini-4-argon-disabled 存在时，活跃的新一代 Gemini 4 主力或编排器 Argon + Opus 5.5 仍识别 cohort='enabled'
   const sunsetDisabled = disabled(model('gemini-4-argon-disabled'));
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-neon-high'), opus)).cohort, 'enabled');
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-carbon-xhigh'), model('claude-opus-5-5-max'))).cohort, 'enabled');
+  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-neon-high'), opus, disabled(model('claude-opus-6-0-disabled')))).cohort, 'enabled');
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).argon, 'supported');
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).cohort, 'enabled');
 
-  // 2. [P2-7] Leaving Soon / Retiring Soon / Deprecated 标签识别为 notice；停供提示含 Pro/Ultra 字样时优先走停供语义且在句号/小写介词处干净截断继任模型
+  // 2. 低端 Pro 含内部辅助模型 gemini-4-hydrogen-sonar 与旧代 claude-opus-4-6-thinking 时，不得误判为高阶 Pro 队列
+  const lowEndProSnap = snapshot(
+    { ...model('gemini-4-hydrogen-sonar'), displayName: 'gemini-4-hydrogen-sonar' },
+    { ...model('gemini-4-argon-sonar'), displayName: 'gemini-4-argon-sonar' },
+    disabled(model('gemini-4-argon-disabled')),
+    disabled(model('gemini-4-carbon-disabled')),
+    disabled(model('gemini-4-hydrogen-disabled')),
+    disabled(model('gemini-4-neon-disabled')),
+    model('gemini-3.8-flash-high'),
+    model('claude-opus-4-6-thinking'),
+  );
+  assert.deepEqual(accountCapabilities(lowEndProSnap), { argon: 'disabled', opus55: 'unknown', cohort: 'unknown' });
+
+  // 3. Leaving Soon / Retiring Soon / Deprecated 标签识别为 notice，且悬浮提示原样保留上游英文文案
   const leavingSnap = {
     groups: [],
     models: [

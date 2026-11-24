@@ -332,7 +332,7 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 		failed.PaidTierID = existing.PaidTierID
 		failed.PaidTierName = existing.PaidTierName
 		failed.ProChannelTier = existing.ProChannelTier
-		failed.HasAdvancedModelsCohort = existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()
+		failed.HasAdvancedModelsCohort = existing.EffectiveAdvancedModelsCohort()
 		failed.AICredits = existing.AICredits
 	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, failed); err != nil {
@@ -470,7 +470,7 @@ func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, exis
 	if snapshot == nil || (!snapshot.IsForbidden && !snapshot.IsError) {
 		return
 	}
-	if existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort() {
+	if existing.EffectiveAdvancedModelsCohort() {
 		snapshot.HasAdvancedModelsCohort = true
 	}
 	if !snapshot.IsForbidden {
@@ -531,10 +531,8 @@ func preserveConfirmedSuspensionState(
 		return
 	}
 	if len(snapshot.Models) > 0 {
-		if snapshot.DetectAdvancedModelsCohort() {
-			snapshot.HasAdvancedModelsCohort = true
-		}
-	} else if hasExisting && (existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()) {
+		snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()
+	} else if hasExisting && existing.EffectiveAdvancedModelsCohort() {
 		snapshot.HasAdvancedModelsCohort = true
 	}
 	snapshot.IsForbidden = true
