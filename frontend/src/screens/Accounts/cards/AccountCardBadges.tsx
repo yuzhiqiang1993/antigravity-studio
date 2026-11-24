@@ -332,10 +332,6 @@ export const FeatureCapabilityBadges: React.FC<{
   isDark: boolean;
   emptyLabel: string;
 }> = ({ features, isDark, emptyLabel }) => {
-  const { language, t } = useTranslation();
-  const resolvedLanguage: 'zh-CN' | 'en-US' =
-    language === 'en-US' || (!language && t('navAccounts') === 'Accounts') ? 'en-US' : 'zh-CN';
-
   if (features.length === 0) {
     return (
       <div className="flex min-h-[22px] w-full items-center">
@@ -351,7 +347,7 @@ export const FeatureCapabilityBadges: React.FC<{
       {features.map((feat) => {
         const isDisabled = feat.status === 'disabled';
         const isNotice = feat.status === 'notice';
-        const tooltip = formatFeatureCapabilityTooltip(feat, resolvedLanguage);
+        const tooltip = formatFeatureCapabilityTooltip(feat);
         const shortLabel = formatCompactFeatureLabel(feat, features);
 
         const bg = isDisabled

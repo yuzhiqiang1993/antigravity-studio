@@ -2009,7 +2009,8 @@ test('account cards list all short capability badges directly without +N overflo
   assert.ok(!fullHtml.includes('>+1<'));
   assert.ok(!fullHtml.includes('>+2<'));
   assert.ok(fullHtml.includes('flex-wrap'));
-  assert.ok(fullHtml.includes('Gemini 4 Nebula：当前可用'));
+  assert.ok(fullHtml.includes('Gemini 4 Nebula'));
+  assert.ok(!fullHtml.includes('Gemini 4 Nebula：当前可用'));
   assert.ok(!fullHtml.includes('>Gemini 4 Argon<'));
   assert.ok(!fullHtml.includes('>Orchestrator (Argon)<'));
 
@@ -2042,6 +2043,8 @@ test('account cards list all short capability badges directly without +N overflo
     assert.match(html, /data-feature-status="notice"[^>]*>[^]*?--studio-badge-warning-dot/);
     assert.match(html, /data-feature-status="disabled"[^>]*border-dashed[^>]*>[^]*?--studio-badge-error-dot/);
   }
+  const geminiStatusHtml = renderCard({ quotaSnapshot: statusSnap, state: { modelTab: 'GEMINI' } });
+  assert.ok(geminiStatusHtml.includes('Gemini 4 Legacy: Deprecated soon.'));
 });
 
 test('ModelDispatchConfigSection orders available accounts by tier rank and screen sort lock freezes visible order', () => {
