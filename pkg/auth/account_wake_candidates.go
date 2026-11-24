@@ -190,6 +190,70 @@ func hasWakeTargetPermission(account model.AccountInfo, snap *model.AccountQuota
 	}
 }
 
+func wakeFallbackModelRank(target model.AccountWakeTarget, m model.OfficialCatalogModel) int {
+	combined := strings.ToLower(m.CatalogModelID + " " + m.CanonicalModelID + " " + m.RuntimeModelID)
+	switch target {
+	case model.AccountWakeTargetGemini:
+		for _, advanced := range []string{"neon", "carbon", "hydrogen", "argon", "orchestrator", "ultra"} {
+			if strings.Contains(combined, advanced) {
+				return 3
+			}
+		}
+		if strings.Contains(combined, "flash") {
+			return 0
+		}
+		if strings.Contains(combined, "pro") {
+			return 1
+		}
+		return 2
+	case model.AccountWakeTargetClaude:
+		if strings.Contains(combined, "opus") {
+			return 3
+		}
+		isGen5Plus := strings.Contains(combined, "-5") || strings.Contains(combined, "5.")
+		if strings.Contains(combined, "haiku") || strings.Contains(combined, "sonnet") {
+			if isGen5Plus {
+				return 1
+			}
+			return 0
+		}
+		return 2
+	case model.AccountWakeTargetArgon:
+		if strings.Contains(combined, "orchestrator") {
+			return 1
+		}
+		return 0
+	default:
+		return 0
+	}
+}
+
+func sortWakeOfficialModels(target model.AccountWakeTarget, models []model.OfficialCatalogModel, hasSnapshotModels bool) {
+	sort.SliceStable(models, func(i, j int) bool {
+		if !hasSnapshotModels {
+			ri, rj := wakeFallbackModelRank(target, models[i]), wakeFallbackModelRank(target, models[j])
+			if ri != rj {
+				return ri < rj
+			}
+		}
+		ai, aj := hasAgentRole(models[i]), hasAgentRole(models[j])
+		if ai != aj {
+			return ai
+		}
+		vi, vj := int64(999999), int64(999999)
+		if models[i].AgentSortOrder != nil {
+			vi = *models[i].AgentSortOrder
+		}
+		if models[j].AgentSortOrder != nil {
+			vj = *models[j].AgentSortOrder
+		}
+		if vi != vj {
+			return vi < vj
+		}
+		return models[i].CatalogModelID < models[j].CatalogModelID
+	})
+}
+
 // resolveAccountWakeCandidates 动态获取账号在特定目标族下实际可用的候选模型链（拒绝硬编码模型）
 func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 	account model.AccountInfo,
@@ -206,46 +270,9 @@ func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 		official = r.getOfficialModels()
 	}
 
-	// 1. 权限准入前置检查
 	if !hasWakeTargetPermission(account, snap, target) {
 		return nil
 	}
-
-	// 2. 收集官方目录中符合该族的模型并排序
-	knownOfficial := make(map[string]bool, len(official))
-	var familyOfficial []model.OfficialCatalogModel
-	for _, m := range official {
-		if norm := strings.ToLower(model.NormalizeModelID(m.CatalogModelID)); norm != "" {
-			knownOfficial[norm] = true
-		}
-		if normRuntime := strings.ToLower(model.NormalizeModelID(m.RuntimeModelID)); normRuntime != "" {
-			knownOfficial[normRuntime] = true
-		}
-		if m.IsDeprecated || !isWakeEligibleOfficialModel(m) {
-			continue
-		}
-		if matchesWakeTargetIDs(target, m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID) {
-			familyOfficial = append(familyOfficial, m)
-		}
-	}
-
-	sort.SliceStable(familyOfficial, func(i, j int) bool {
-		ai, aj := hasAgentRole(familyOfficial[i]), hasAgentRole(familyOfficial[j])
-		if ai != aj {
-			return ai
-		}
-		vi, vj := int64(999999), int64(999999)
-		if familyOfficial[i].AgentSortOrder != nil {
-			vi = *familyOfficial[i].AgentSortOrder
-		}
-		if familyOfficial[j].AgentSortOrder != nil {
-			vj = *familyOfficial[j].AgentSortOrder
-		}
-		if vi != vj {
-			return vi < vj
-		}
-		return familyOfficial[i].CatalogModelID < familyOfficial[j].CatalogModelID
-	})
 
 	accountAllowed := make(map[string]bool)
 	hasSnapshotModels := false
@@ -262,31 +289,49 @@ func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 		}
 	}
 
+	knownOfficial := make(map[string]bool, len(official))
+	var familyOfficial []model.OfficialCatalogModel
+	for _, m := range official {
+		if norm := strings.ToLower(model.NormalizeModelID(m.CatalogModelID)); norm != "" {
+			knownOfficial[norm] = true
+		}
+		if normRuntime := strings.ToLower(model.NormalizeModelID(m.RuntimeModelID)); normRuntime != "" {
+			knownOfficial[normRuntime] = true
+		}
+		if !m.IsDeprecated && isWakeEligibleOfficialModel(m) &&
+			matchesWakeTargetIDs(target, m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID) {
+			familyOfficial = append(familyOfficial, m)
+		}
+	}
+	sortWakeOfficialModels(target, familyOfficial, hasSnapshotModels)
+
 	var candidates []string
 	seen := make(map[string]bool)
 	addCandidate := func(id string) {
-		if !seen[id] {
-			seen[id] = true
-			candidates = append(candidates, id)
+		trimmed := strings.TrimSpace(id)
+		if norm := strings.ToLower(model.NormalizeModelID(trimmed)); norm != "" && !seen[norm] {
+			seen[norm] = true
+			candidates = append(candidates, trimmed)
 		}
 	}
 
 	for _, om := range familyOfficial {
 		norm := strings.ToLower(model.NormalizeModelID(om.CatalogModelID))
-		if hasSnapshotModels && !accountAllowed[norm] {
+		normRuntime := strings.ToLower(model.NormalizeModelID(om.RuntimeModelID))
+		if hasSnapshotModels && !accountAllowed[norm] && (normRuntime == "" || !accountAllowed[normRuntime]) {
 			continue
 		}
 		addCandidate(om.CatalogModelID)
+		addCandidate(om.RuntimeModelID)
 	}
 
-	// 补入快照中有但官方目录未收录的可用模型（新发布模型）
 	if snap != nil {
 		for _, q := range snap.Models {
-			if isWakeModelDisabled(q.ID, q.Disabled) || knownOfficial[strings.ToLower(model.NormalizeModelID(q.ID))] {
-				continue
-			}
-			if matchesWakeTargetIDs(target, q.ID, "", q.RuntimeModelID) {
+			normID := strings.ToLower(model.NormalizeModelID(q.ID))
+			if !isWakeModelDisabled(q.ID, q.Disabled) && !knownOfficial[normID] &&
+				matchesWakeTargetIDs(target, q.ID, "", q.RuntimeModelID) {
 				addCandidate(q.ID)
+				addCandidate(q.RuntimeModelID)
 			}
 		}
 	}
@@ -294,13 +339,52 @@ func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 	if len(candidates) == 0 && !hasSnapshotModels {
 		for _, om := range familyOfficial {
 			addCandidate(om.CatalogModelID)
+			addCandidate(om.RuntimeModelID)
 		}
 	}
-
 	return candidates
 }
 
-func assignedWakeStatus(current model.ProviderStatus, rateLimited bool, message string) *model.ProviderStatus {
+func isModelSpecificWakeDenial(executedModelID, message string) bool {
+	if claudeModelAccessDenied(message) {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(message))
+	if strings.Contains(lower, "讀取喚醒響應失敗") || strings.Contains(lower, "读取唤醒响应失败") {
+		return true
+	}
+	for _, marker := range []string{
+		"model_access_denied",
+		"model_not_allowed",
+		"model not allowed",
+		"model access denied",
+		"do not have access to this model",
+		"does not have access to this model",
+		"not available for your",
+		"user location is not supported",
+		"unsupported_location",
+		"location_not_supported",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	execLower := strings.ToLower(strings.TrimSpace(executedModelID))
+	for _, exclusive := range []string{"opus", "neon", "carbon", "hydrogen", "argon", "orchestrator"} {
+		if strings.Contains(execLower, exclusive) {
+			return true
+		}
+	}
+	return false
+}
+
+func assignedWakeStatus(
+	current model.ProviderStatus,
+	rateLimited bool,
+	hasSnapshotModels bool,
+	executedModelID string,
+	message string,
+) *model.ProviderStatus {
 	lower := strings.ToLower(strings.TrimSpace(message))
 	if rateLimited || strings.Contains(lower, "429") || strings.Contains(lower, "toomanyrequests") || strings.Contains(lower, "too many requests") {
 		if current == model.ProviderStatusAvailable {
@@ -313,6 +397,9 @@ func assignedWakeStatus(current model.ProviderStatus, rateLimited bool, message 
 		strings.Contains(lower, "permission_denied") ||
 		strings.Contains(lower, "permission denied") ||
 		strings.Contains(lower, "forbidden") {
+		if !hasSnapshotModels || isModelSpecificWakeDenial(executedModelID, message) {
+			return nil
+		}
 		return ptr(model.ProviderStatusRestricted)
 	}
 	return nil
@@ -366,28 +453,9 @@ func (r *AccountWakeRunner) persistWakeAccountStatuses(accountID string, state m
 }
 
 func fatalAccountWakeError(state model.AccountWakeItemState) (string, bool) {
-	candidates := []string{}
-	if state.GeminiMessage != nil {
-		candidates = append(candidates, *state.GeminiMessage)
-	}
-	if state.ArgonMessage != nil {
-		candidates = append(candidates, *state.ArgonMessage)
-	}
-	if state.ClaudeMessage != nil {
-		candidates = append(candidates, *state.ClaudeMessage)
-	}
-	if state.ErrorMessage != nil {
-		candidates = append(candidates, *state.ErrorMessage)
-	}
-	for _, raw := range candidates {
-		lower := strings.ToLower(raw)
-		if strings.Contains(lower, "tos_violation") ||
-			strings.Contains(lower, "violation of terms of service") ||
-			strings.Contains(lower, "service has been disabled in this account") ||
-			strings.Contains(lower, "account has been suspended") ||
-			strings.Contains(lower, "project has been suspended") ||
-			strings.Contains(lower, "consumer_suspended") {
-			return raw, true
+	for _, ptrMsg := range []*string{state.GeminiMessage, state.ArgonMessage, state.ClaudeMessage, state.ErrorMessage} {
+		if ptrMsg != nil && model.IsAccountSuspendedMessage(*ptrMsg) {
+			return *ptrMsg, true
 		}
 	}
 	return "", false

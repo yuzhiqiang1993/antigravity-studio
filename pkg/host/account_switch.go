@@ -188,6 +188,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 	report = initSwitchReport(account, req)
 	// 只有独立写入项的成功才能触发主账号提交，运行态/共享回退不重复计数。
 	updated := false
+	var rollbackErr, interruptErr error
 	defer func() {
 		report.IDE = report.Targets["ide"]
 		if req.ApplyToAppCli {
@@ -195,7 +196,8 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 		} else {
 			report.AppCli = switchTargetResult(model.SwitchTargetNotRequested, "")
 		}
-		finalizeSwitchReport(report, updated, resultErr)
+		finalizeSwitchReport(report, updated, interruptErr)
+		resultErr = errors.Join(rollbackErr, interruptErr)
 	}()
 
 	progress("2/4 正在更新共享认证...")
@@ -206,14 +208,17 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 		report.AppWasRunning = req.ApplyToAppCli && len(initial.pidsFor(model.HostTypeApp)) > 0
 	}
 	if err := ctx.Err(); err != nil {
-		return report, err
+		interruptErr = err
+		return report, nil
 	}
 
 	// 先写一次共享凭据，再逐宿主停止 -> 原生 DB -> 重开，避免新进程读到旧共享认证。
-	sharedWritten, err := c.applySharedSwitchCredentials(ctx, req, account, report)
+	sharedWritten, sharedRollbackErr, err := c.applySharedSwitchCredentials(ctx, req, account, report)
 	updated = updated || sharedWritten
+	rollbackErr = errors.Join(rollbackErr, sharedRollbackErr)
 	if err != nil {
-		return report, err
+		interruptErr = err
+		return report, nil
 	}
 	shared := switchTargetUpdated(report.Targets["shared_file"]) || switchTargetUpdated(report.Targets["system"])
 
@@ -228,24 +233,29 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 		if !target.apply {
 			continue
 		}
-		targetWritten, targetErr := c.processSwitchHostTarget(ctx, target, account, shared, initialErr, report, progress)
+		targetWritten, targetRollbackErr, targetErr := c.processSwitchHostTarget(ctx, target, account, shared, initialErr, report, progress)
 		updated = updated || targetWritten
+		rollbackErr = errors.Join(rollbackErr, targetRollbackErr)
 		if targetErr != nil {
-			return report, targetErr
+			interruptErr = targetErr
+			return report, nil
 		}
 	}
 
 	if err := ctx.Err(); err != nil {
-		return report, err
+		interruptErr = err
+		return report, nil
 	}
 	progress("4/4 正在汇总结果并保存主账号...")
 	if err := ctx.Err(); err != nil {
-		return report, err
+		interruptErr = err
+		return report, nil
 	}
 	if updated {
 		c.commitSwitchedPrimaryAccount(ctx, account, report)
 	}
-	return report, ctx.Err()
+	interruptErr = ctx.Err()
+	return report, nil
 }
 
 func (c *AccountSwitchCoordinator) prepareSwitchAccount(ctx context.Context, req model.AccountSwitchRequest, progress func(string)) (model.AccountInfo, error) {
@@ -311,18 +321,18 @@ func (c *AccountSwitchCoordinator) applySharedSwitchCredentials(
 	req model.AccountSwitchRequest,
 	account model.AccountInfo,
 	report *model.AccountSwitchReport,
-) (bool, error) {
+) (bool, error, error) {
 	if !req.ApplyToAppCli {
-		return false, nil
+		return false, nil, nil
 	}
-	fileRes, fileWritten := c.updateSwitchSharedFile(ctx, account)
+	fileRes, fileWritten, fileRbErr := c.updateSwitchSharedFile(ctx, account)
 	report.Targets["shared_file"] = fileRes
 	if err := ctx.Err(); err != nil {
-		return fileWritten, err
+		return fileWritten, fileRbErr, err
 	}
-	sysRes, sysWritten := updateSwitchSystemCredential(ctx, account)
+	sysRes, sysWritten, sysRbErr := updateSwitchSystemCredential(ctx, account)
 	report.Targets["system"] = sysRes
-	return fileWritten || sysWritten, nil
+	return fileWritten || sysWritten, errors.Join(fileRbErr, sysRbErr), nil
 }
 
 func (c *AccountSwitchCoordinator) processSwitchHostTarget(
@@ -333,9 +343,9 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	initialErr error,
 	report *model.AccountSwitchReport,
 	progress func(string),
-) (bool, error) {
+) (bool, error, error) {
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	progress("3/4 正在处理 " + hostTypeLabel(target.host) + "...")
 	processes, controlErr := c.processManager.findSwitchHostProcessesContext(ctx, target.host)
@@ -351,6 +361,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	if err := errors.Join(initialErr, scanErr, controlErr); err != nil {
 		notes = append(notes, "进程状态/归属无法完全确认，未知进程未终止，请手动重新启动: "+err.Error())
 	}
+	var rollbackErr error
 	stopped := false
 	if target.restart && len(processes) > 0 {
 		var stopErr error
@@ -359,7 +370,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 			notes = append(notes, "自动停止未完全完成，请手动重新启动: "+stopErr.Error())
 		}
 		if stopped {
-			c.repairSharedCredentialsAfterHostStop(ctx, account, report)
+			rollbackErr = c.repairSharedCredentialsAfterHostStop(ctx, account, report)
 		}
 	} else if running {
 		if target.host == model.HostTypeCLI {
@@ -369,7 +380,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return false, rollbackErr, err
 	}
 
 	item := switchTargetResult(model.SwitchTargetNotAvailable, "此宿主无单独认证库")
@@ -387,7 +398,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	}
 	report.Targets[target.key] = item
 	if err := ctx.Err(); err != nil {
-		return written, err
+		return written, rollbackErr, err
 	}
 	if stopped {
 		// 仅重开本次确实安全停止的宿主；停止失败或未运行的应用不启动。
@@ -396,7 +407,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return written, err
+		return written, rollbackErr, err
 	}
 	if len(notes) > 0 && (shared || written) {
 		if item.Status != model.SwitchTargetFailed {
@@ -413,7 +424,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 		item.Message = &message
 	}
 	report.Targets[target.key] = item
-	return written, nil
+	return written, rollbackErr, nil
 }
 
 // verifySwitchHostRuntime 只认独立运行态证据，刚重启的宿主在 verifyCtx 窗口内轮询等待就绪。

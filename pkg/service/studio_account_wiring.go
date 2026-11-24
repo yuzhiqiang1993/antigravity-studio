@@ -97,6 +97,7 @@ func (svc *StudioService) wireAccountServices() {
 			}
 			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, matchedAcc, clientRegistry)
 		},
+		GetQuotaSnapshot:    accountStore.GetQuotaSnapshot,
 		ClientRegistry:      clientRegistry,
 		OnProjectIDResolved: accountStore.UpdateCloudCodeProjectID,
 		MarkAccountSuspended: func(accountID, reason string) error {

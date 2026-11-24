@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -88,6 +90,8 @@ type ClaudeScreeningDeps struct {
 	UpdateTokensIfUnchanged func(accountID string, expected, tokens model.OAuthTokens) (bool, error)
 	// RefreshAccessToken 令牌续期。
 	RefreshAccessToken func(ctx context.Context, refreshToken string) (string, int64, error)
+	// GetQuotaSnapshot 读取被测账号的配额快照，用于优先选取该账号自身可用的 Claude 模型探测（可选）。
+	GetQuotaSnapshot func(accountID string) (model.AccountQuotaSnapshot, bool)
 	// ClientRegistry 账号级网络客户端注册表（可为 nil，回退全局客户端）。
 	ClientRegistry *network.Registry
 	// OnProjectIDResolved 真实 cloudaicompanionProject 解析回调（可选）。
@@ -340,12 +344,17 @@ func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.Accoun
 
 // screenOne 筛查单个账号并回写真实状态。
 func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int) {
+	effectiveModels := s.resolveAccountClaudeModels(acc, models)
+	effectiveTotalSteps := max(len(effectiveModels)*rounds, 1)
+	if len(models) == 0 {
+		effectiveTotalSteps = totalSteps
+	}
 	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningTesting
 		st.CurrentAttempt = 0
 		st.IsRateLimited = false
 		st.AssignedStatus = model.ProviderStatusUntested
-		st.TotalAttempts = totalSteps
+		st.TotalAttempts = effectiveTotalSteps
 		st.Message = "准备测试..."
 		return st
 	})
@@ -361,9 +370,9 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 	var assigned model.ProviderStatus
 	var err error
 	if s.deps.ScreenAccount == nil {
-		assigned, err = s.testAccountClaude(ctx, acc, models, rounds, onProgress)
+		assigned, err = s.testAccountClaude(ctx, acc, effectiveModels, rounds, onProgress)
 	} else {
-		err = s.deps.ScreenAccount(ctx, acc, models, rounds, onProgress)
+		err = s.deps.ScreenAccount(ctx, acc, effectiveModels, rounds, onProgress)
 		assigned = claudeModelResult(err)
 	}
 
@@ -395,9 +404,9 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 
 	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningSuccess
-		st.CurrentAttempt = totalSteps
-		st.TotalAttempts = totalSteps
-		st.Message = formatClaudeScreeningSuccessMessage(models, rounds)
+		st.CurrentAttempt = effectiveTotalSteps
+		st.TotalAttempts = effectiveTotalSteps
+		st.Message = formatClaudeScreeningSuccessMessage(effectiveModels, rounds)
 		st.AssignedStatus = model.ProviderStatusAvailable
 		return st
 	})
@@ -499,4 +508,75 @@ func (s *ClaudeScreeningService) ApplyScreeningResults() (int, error) {
 		return 0, err
 	}
 	return len(updates), nil
+}
+
+func (s *ClaudeScreeningService) resolveAccountClaudeModels(account model.AccountInfo, requested []ClaudeModelOption) []ClaudeModelOption {
+	if s.deps.GetQuotaSnapshot == nil {
+		return requested
+	}
+	snap, ok := s.deps.GetQuotaSnapshot(account.ID)
+	if !ok || snap.IsForbidden || snap.IsError || len(snap.Models) == 0 {
+		return requested
+	}
+	allowedByID := make(map[string]model.ModelQuotaInfo)
+	var snapshotOptions []ClaudeModelOption
+	for _, q := range snap.Models {
+		if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
+			continue
+		}
+		opt := buildClaudeOptionFromQuota(q)
+		snapshotOptions = append(snapshotOptions, opt)
+		for _, c := range opt.CandidateIDs {
+			if norm := strings.ToLower(model.NormalizeModelID(c)); norm != "" {
+				allowedByID[norm] = q
+			}
+		}
+	}
+	if len(snapshotOptions) == 0 {
+		return requested
+	}
+	var matched []ClaudeModelOption
+	for _, req := range requested {
+		if q, ok := matchQuotaForClaudeOption(req, allowedByID); ok {
+			merged := req
+			merged.CandidateIDs = mergeClaudeCandidateIDs(q, req.CandidateIDs)
+			matched = append(matched, merged)
+		}
+	}
+	if len(matched) > 0 {
+		return matched
+	}
+	// 请求的模型不在该账号快照可用集中（如普通 Pro 无 5.5 但有 4.6）：优先回退账号自身可用基础款。
+	sort.SliceStable(snapshotOptions, func(i, j int) bool {
+		ri := wakeFallbackModelRank(model.AccountWakeTargetClaude, model.OfficialCatalogModel{CatalogModelID: snapshotOptions[i].ID})
+		rj := wakeFallbackModelRank(model.AccountWakeTargetClaude, model.OfficialCatalogModel{CatalogModelID: snapshotOptions[j].ID})
+		if ri != rj {
+			return ri < rj
+		}
+		return snapshotOptions[i].ID < snapshotOptions[j].ID
+	})
+	return snapshotOptions[:1]
+}
+
+func matchQuotaForClaudeOption(opt ClaudeModelOption, allowed map[string]model.ModelQuotaInfo) (model.ModelQuotaInfo, bool) {
+	if q, ok := allowed[strings.ToLower(model.NormalizeModelID(opt.ID))]; ok {
+		return q, true
+	}
+	for _, c := range opt.CandidateIDs {
+		if q, ok := allowed[strings.ToLower(model.NormalizeModelID(c))]; ok {
+			return q, true
+		}
+	}
+	return model.ModelQuotaInfo{}, false
+}
+
+func mergeClaudeCandidateIDs(q model.ModelQuotaInfo, existing []string) []string {
+	var out []string
+	for _, raw := range append([]string{q.ID, q.RuntimeModelID}, existing...) {
+		v := strings.TrimSpace(raw)
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }

@@ -14,18 +14,18 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool) {
+func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false
+		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false
+		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, nil
 	}
 	path := resolveJetskiStandaloneTokenFile(home)
 	file, err := captureFile(path)
 	if err != nil {
-		return switchTargetResult(model.SwitchTargetFailed, "共享认证未覆盖: "+err.Error()), false
+		return switchTargetResult(model.SwitchTargetFailed, "共享认证未覆盖: "+err.Error()), false, nil
 	}
 	snapshot := &SwitchOriginalState{Files: []FileSnapshot{file}}
 	defer snapshot.clear()
@@ -37,36 +37,39 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 		}
 	}
 	if err != nil {
+		var rollbackErr error
 		// 原子文件写入失败不会留下半文件；仅回读失败等确实写入过的情况需要恢复。
 		if snapshot.Files[0].WriteAttempted {
-			err = errors.Join(err, snapshot.Rollback())
+			rollbackErr = snapshot.Rollback()
+			err = errors.Join(err, rollbackErr)
 		}
-		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false
+		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, rollbackErr
 	}
 	item := switchTargetResult(model.SwitchTargetConfigured, "共享文件认证已更新并回读校验，运行账号尚未确认")
 	item.ActualEmail = &account.Profile.Email
-	return item, true
+	return item, true, nil
 }
 
-func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool) {
+func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool, error) {
 	snapshot := &SwitchOriginalState{credentialStore: DefaultSystemCredentialStore}
 	defer snapshot.clear()
 	var err error
 	snapshot.SystemCredential, err = snapshot.credentialStore.Capture(ctx)
 	if err != nil || snapshot.SystemCredential == nil {
-		return switchTargetResult(model.SwitchTargetFailed, fmt.Sprintf("系统凭据快照不可用，仅跳过系统项: %v", err)), false
+		return switchTargetResult(model.SwitchTargetFailed, fmt.Sprintf("系统凭据快照不可用，仅跳过系统项: %v", err)), false, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false
+		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, nil
 	}
 	snapshot.SystemWriteAttempted = true
 	if err := snapshot.credentialStore.Inject(ctx, account); err != nil {
-		err = errors.Join(err, snapshot.Rollback())
+		rollbackErr := snapshot.Rollback()
+		err = errors.Join(err, rollbackErr)
 		InvalidateSystemCredentialEmailCache()
-		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), false
+		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), false, rollbackErr
 	}
 	InvalidateSystemCredentialEmailCache()
-	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), true
+	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), true, nil
 }
 
 func (c *AccountSwitchCoordinator) updateSwitchStateDB(ctx context.Context, host model.HostType, account model.AccountInfo) (model.AccountSwitchTargetResult, bool) {
@@ -312,21 +315,23 @@ func readCredentialFileEmail(path string) (string, error) {
 }
 
 // repairSharedCredentialsAfterHostStop 在宿主进程退出后复核共享凭据，若被旧进程退出钩子反写则立即修复。
-func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport) {
+func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport) error {
 	if err := ctx.Err(); err != nil || report == nil {
-		return
+		return nil
 	}
+	var rollbackErr error
 	if report.Targets["shared_file"].Status == model.SwitchTargetConfigured {
 		if home, err := os.UserHomeDir(); err == nil {
 			email, readErr := readCredentialFileEmail(resolveJetskiStandaloneTokenFile(home))
 			if readErr != nil || !strings.EqualFold(email, account.Profile.Email) || !c.verifySharedCredentialToken(account) {
-				res, _ := c.updateSwitchSharedFile(ctx, account)
+				res, _, rbErr := c.updateSwitchSharedFile(ctx, account)
 				report.Targets["shared_file"] = res
+				rollbackErr = errors.Join(rollbackErr, rbErr)
 			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return
+		return rollbackErr
 	}
 	if report.Targets["system"].Status == model.SwitchTargetConfigured && DefaultSystemCredentialStore != nil {
 		snap, err := DefaultSystemCredentialStore.Capture(ctx)
@@ -338,11 +343,13 @@ func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx cont
 					(accessToken != "" && accessToken != account.Tokens.AccessToken)) {
 					if injectErr := DefaultSystemCredentialStore.Inject(ctx, account); injectErr != nil {
 						report.Targets["system"] = switchTargetResult(model.SwitchTargetFailed, "系统认证防反写修复失败: "+injectErr.Error())
+						rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: %w", ErrSwitchRollbackIncomplete, injectErr))
 					}
 				}
 			}
 		}
 	}
+	return rollbackErr
 }
 
 func captureFile(path string) (FileSnapshot, error) {
