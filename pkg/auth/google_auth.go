@@ -62,7 +62,7 @@ type OAuthFlowManager struct {
 	clientRegistry    *network.Registry
 	openURL           func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
 	tokenURL          string                              // 空时使用 GoogleTokenURL
-	userInfoURL       string                              // 空时使用 GoogleTokenURL
+	userInfoURL       string                              // 空时使用 GoogleUserInfoURL
 }
 
 type activeOAuthFlow struct {
@@ -351,66 +351,6 @@ func (m *OAuthFlowManager) finishFlow(flow *activeOAuthFlow) {
 			m.lastFinishedFlow = flow
 		}
 	}
-}
-
-// ExtractAuthCode 从完整回调 URL、查询串或纯授权码中提取 code。
-//
-// 浏览器回调页的地址原样粘贴进来时，直接把它当作 code 提交会被 Google 判为
-// invalid_grant / Malformed auth code，因此所有入口都必须先走这里。
-func ExtractAuthCode(rawInput string) (string, error) {
-	trimmed := strings.TrimSpace(rawInput)
-	if trimmed == "" {
-		return "", fmt.Errorf("授权代码或回调 URL 不能为空")
-	}
-
-	if u, err := url.Parse(trimmed); err == nil {
-		if code := u.Query().Get("code"); code != "" {
-			return code, nil
-		}
-	}
-
-	// 退化为文本截取，兼容只粘贴了 ?code=... 或带额外空白的输入
-	if idx := strings.Index(trimmed, "code="); idx >= 0 {
-		code := trimmed[idx+len("code="):]
-		if end := strings.IndexAny(code, "&#\n\r\t "); end >= 0 {
-			code = code[:end]
-		}
-		if unescaped, err := url.QueryUnescape(code); err == nil {
-			code = unescaped
-		}
-		if code != "" {
-			return code, nil
-		}
-		return "", fmt.Errorf("无法从输入中提取有效的授权码 code")
-	}
-
-	// 纯授权码本身不含空白与查询分隔符
-	if !strings.ContainsAny(trimmed, " \n\r\t&") {
-		return trimmed, nil
-	}
-
-	return "", fmt.Errorf("无法从输入中提取有效的授权码 code")
-}
-
-// SubmitManualCode 支持手动粘贴完整回调 URL 或 code
-func (m *OAuthFlowManager) SubmitManualCode(rawInput string) (string, error) {
-	code, err := ExtractAuthCode(rawInput)
-	if err != nil {
-		return "", err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.activeFlow != nil {
-		if m.activeFlow.codeChan != nil {
-			trySend(m.activeFlow.codeChan, code)
-		}
-		if m.activeFlow.manualCodeChan != nil {
-			trySend(m.activeFlow.manualCodeChan, code)
-		}
-	}
-
-	return code, nil
 }
 
 // ExchangeTokenAndFetchProfile 用 code 换取 tokens 并获取用户信息

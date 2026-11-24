@@ -167,13 +167,13 @@ func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
 }
 
 func isProbeExcludedModel(lower string) bool {
-	for _, prefix := range []string{"tab_", "chat_", "internal_", "checkpointer", "summarizer"} {
-		if strings.HasPrefix(lower, prefix) || strings.Contains(lower, "checkpointer") || strings.Contains(lower, "summarizer") {
+	for _, prefix := range []string{"tab_", "chat_", "internal_"} {
+		if strings.HasPrefix(lower, prefix) {
 			return true
 		}
 	}
-	for _, media := range []string{"image", "imagen", "audio", "tts", "embedding", "veo", "live"} {
-		if strings.Contains(lower, media) {
+	for _, keyword := range []string{"checkpointer", "summarizer", "image", "imagen", "audio", "tts", "embedding", "veo", "live"} {
+		if strings.Contains(lower, keyword) {
 			return true
 		}
 	}

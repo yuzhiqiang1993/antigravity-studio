@@ -104,15 +104,9 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	token := account.Tokens.AccessToken
 	attemptedRefresh := false
 
-	// 预检：如果 token 为空或即将过期（60 秒内），优先续期
-	nowSec := time.Now().Unix()
-	expirySec := account.Tokens.ExpiryTimestamp
-	if expirySec > 100000000000 { // 毫秒级时间戳归一化为秒
-		expirySec = expirySec / 1000
-	}
-	isExpired := expirySec > 0 && expirySec <= nowSec+60
+	// 预检：如果 token 为空、为宿主占位令牌或即将过期（60 秒内），优先续期
 	var preflightRefreshErr error
-	if (strings.TrimSpace(token) == "" || isExpired) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
+	if account.Tokens.IsExpiringSoon(60) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
 		attemptedRefresh = true
 		newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
 		if err == nil && newToken != "" {

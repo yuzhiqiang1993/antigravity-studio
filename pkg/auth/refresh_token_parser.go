@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // NewAccountID 生成确定性账号 ID
@@ -29,7 +31,6 @@ type RefreshTokenEntry struct {
 
 var (
 	tokenRegex = regexp.MustCompile(`1//[a-zA-Z0-9_\-]+`)
-	emailRegex = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$`)
 	separators = []string{"----", "---", "::", ":", ",", "\t", " "}
 
 	// 无法仅凭字符判断这是 Token 续行还是备注，不允许静默拼接或丢弃。
@@ -220,8 +221,8 @@ func credentialString(values ...any) string {
 }
 
 func validCredentialEmail(email string) string {
-	if emailRegex.MatchString(email) {
-		return email
+	if model.IsValidAccountEmail(email) {
+		return strings.TrimSpace(email)
 	}
 	return ""
 }
@@ -299,10 +300,10 @@ func splitLineEntry(line string) (email, token string) {
 		first := strings.Trim(strings.TrimSpace(parts[0]), `"'`)
 		second := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
 
-		if emailRegex.MatchString(first) && tokenRegex.MatchString(second) {
+		if model.IsValidAccountEmail(first) && tokenRegex.MatchString(second) {
 			return first, tokenRegex.FindString(second)
 		}
-		if tokenRegex.MatchString(first) && emailRegex.MatchString(second) {
+		if tokenRegex.MatchString(first) && model.IsValidAccountEmail(second) {
 			return second, tokenRegex.FindString(first)
 		}
 	}

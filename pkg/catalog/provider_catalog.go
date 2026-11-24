@@ -21,14 +21,6 @@ import (
 
 const providerCatalogTimeout = 15 * time.Second
 
-// FetchProviderModels 拉取上游模型列表。
-//
-// 纯探测：不写入任何配置，失败时通过 ErrorMessage 返回原因（不抛错），
-// 便于前端在「添加供应商」向导里即时展示。
-func FetchProviderModels(ctx context.Context, provider model.Provider) model.ProviderModelCatalogResult {
-	return FetchProviderModelsWithClient(ctx, provider, nil)
-}
-
 // FetchProviderModelsWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）拉取上游模型列表。
 func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider, baseClient *http.Client) model.ProviderModelCatalogResult {
 	endpoint := network.ResolveModelsEndpoint(provider)

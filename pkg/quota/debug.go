@@ -74,8 +74,8 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = err.Error()
 		return result
 	}
-	if strings.TrimSpace(token) == "" {
-		if err := refresh(); err != nil {
+	if strings.TrimSpace(token) == "" || (account.Tokens.IsExpiringSoon(60) && strings.TrimSpace(account.Tokens.RefreshToken) != "" && f.tokenRefresh != nil) {
+		if err := refresh(); err != nil && strings.TrimSpace(token) == "" {
 			result.Error = err.Error()
 			return result
 		}
@@ -169,22 +169,10 @@ func buildDebugRequestBody(
 }
 
 func parseDebugProject(body string) (string, error) {
-	var root struct {
-		Project json.RawMessage `json:"cloudaicompanionProject"`
-	}
-	if err := json.Unmarshal([]byte(body), &root); err != nil {
+	if !json.Valid([]byte(body)) {
 		return "", errors.New("loadCodeAssist 前置响应不是有效 JSON，无法解析 cloudaicompanionProject")
 	}
-	var project string
-	if json.Unmarshal(root.Project, &project) != nil {
-		var object struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(root.Project, &object) == nil {
-			project = object.ID
-		}
-	}
-	project = strings.TrimSpace(project)
+	project := network.ParseCloudCodeProjectID([]byte(body))
 	if project == "" {
 		return "", errors.New("loadCodeAssist 前置响应缺少有效 cloudaicompanionProject，未请求目标端点")
 	}

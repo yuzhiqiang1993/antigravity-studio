@@ -41,8 +41,8 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 	officialOccupied := mergeRuntimeIDMaps(
 		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root, customCatalogKeys(cfg)...)}, officialOccupiedOpt...)...,
 	)
-	entries, needsOverride := buildLocalCatalogEntries(cfg, officialOccupied)
-	if len(entries) == 0 && !needsOverride {
+	entries := buildLocalCatalogEntries(cfg, officialOccupied)
+	if len(entries) == 0 {
 		return
 	}
 
@@ -89,16 +89,15 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 	if cfg == nil {
 		return false
 	}
-	entries, needsOverride := buildLocalCatalogEntries(cfg)
-	return len(entries) > 0 || needsOverride
+	return len(buildLocalCatalogEntries(cfg)) > 0
 }
 
 func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (string, error) {
 	// 先按官方目录口径应用压缩策略指派。
 	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
 
-	entries, needsOverride := buildLocalCatalogEntries(cfg)
-	if len(entries) == 0 && !needsOverride {
+	entries := buildLocalCatalogEntries(cfg)
+	if len(entries) == 0 {
 		return marshalIndent(root)
 	}
 
@@ -119,10 +118,8 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 	return marshalIndent(final)
 }
 
-// buildLocalCatalogEntries 产出直接条目，并返回子代理是否覆写目录档位。
-func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) ([]map[string]any, bool) {
-	policy := cfg.SubagentModelPolicy
-	needsOverride := policy.OverridesCatalog()
+// buildLocalCatalogEntries 产出已启用的直接与推理变体条目。
+func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) []map[string]any {
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(
 		cfg.ModelRouteVariants,
 		mergeRuntimeIDMaps(officialOccupiedOpt...),
@@ -155,7 +152,7 @@ func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[s
 		entries = append(entries, entry)
 	}
 
-	return entries, needsOverride
+	return entries
 }
 
 // findBindingByID 按 bindingId 查找 Provider 模型绑定。

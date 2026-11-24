@@ -325,15 +325,7 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 	}
 	// 订阅层级不是凭据结论，沿用已知证据，避免卡片同时误降级。
 	if hasExisting {
-		failed.TierName = existing.TierName
-		failed.Tier = existing.Tier
-		failed.IsPro = existing.IsPro
-		failed.CurrentTierID = existing.CurrentTierID
-		failed.PaidTierID = existing.PaidTierID
-		failed.PaidTierName = existing.PaidTierName
-		failed.ProChannelTier = existing.ProChannelTier
-		failed.HasAdvancedModelsCohort = existing.EffectiveAdvancedModelsCohort()
-		failed.AICredits = existing.AICredits
+		failed.InheritTierMetadata(existing, true)
 	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, failed); err != nil {
 		return
@@ -494,20 +486,7 @@ func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, exis
 	if !hasExistingPaid {
 		return
 	}
-	snapshot.Tier = existing.Tier
-	snapshot.IsPro = existing.IsPro
-	snapshot.CurrentTierID = existing.CurrentTierID
-	snapshot.PaidTierID = existing.PaidTierID
-	snapshot.PaidTierName = existing.PaidTierName
-	snapshot.ProChannelTier = existing.ProChannelTier
-	if snapshot.TierName == nil && existing.TierName != nil {
-		name := *existing.TierName
-		snapshot.TierName = &name
-	}
-	if snapshot.AICredits == nil && existing.AICredits != nil {
-		credits := *existing.AICredits
-		snapshot.AICredits = &credits
-	}
+	snapshot.InheritTierMetadata(existing, false)
 }
 
 // preserveConfirmedSuspensionState 防止已确认 ToS 封禁的账号在未经过推理实测验证的刷新时被控制面 200 洗白。
