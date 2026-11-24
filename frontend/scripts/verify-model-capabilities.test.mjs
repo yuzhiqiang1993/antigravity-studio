@@ -418,7 +418,7 @@ test('compact feature labels strip redundant family prefixes while keeping disam
   assert.equal(formatCompactFeatureLabel({ displayName: 'Claude Opus 5.5', family: 'claude', quotaPool: 'standard' }), 'Opus 5.5');
 });
 
-test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini weekly quota and place advanced models below', () => {
+test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini weekly quota and unify all Gemini models into standard pool', () => {
   const fiveHourReset = now + 3 * 3600;
   const weeklyReset = now + 5 * 86400;
   const sharedModels = [
@@ -454,12 +454,8 @@ test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini 
     assert.equal(geminiGroup.buckets.find((b) => b.window === 'weekly')?.percentage, 94, label);
 
     const byName = Object.fromEntries(extractFeatureCapabilities(snap).map((f) => [f.displayName, f]));
-    for (const name of ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash']) {
+    for (const name of ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash', 'Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 4 Carbon']) {
       assert.equal(byName[name]?.quotaPool, 'standard', `${label}: ${name}`);
-      assert.equal(byName[name]?.status, 'supported', `${label}: ${name}`);
-    }
-    for (const name of ['Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 4 Carbon']) {
-      assert.equal(byName[name]?.quotaPool, 'advanced', `${label}: ${name}`);
       assert.equal(byName[name]?.status, 'supported', `${label}: ${name}`);
     }
   }
