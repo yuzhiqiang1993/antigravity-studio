@@ -42,6 +42,10 @@ func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displ
 	return info.CanonicalID, info.DisplayName
 }
 
+func appendUniqueTrimmedKey(slice []string, item string) []string {
+	return appendUniqueString(slice, strings.TrimSpace(item))
+}
+
 // ResolveModelIdentityCached 返回带有版本缓存的完整模型身份解析结果。
 func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 	rev := UsageIdentityRevision()
@@ -53,27 +57,15 @@ func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 		}
 	}
 	canonicalID, displayName, isOfficial := computeModelIdentity(rawModelID)
-	uncertain := canonicalID == "unknown" || isPlaceholderOrEmpty(canonicalID)
+	uncertain := canonicalID == "unknown" || IsPlaceholderOrEmpty(canonicalID)
 	var keys []string
-	addKey := func(k string) {
-		k = strings.TrimSpace(k)
-		if k == "" {
-			return
-		}
-		for _, existing := range keys {
-			if existing == k {
-				return
-			}
-		}
-		keys = append(keys, k)
-	}
 	addOfficialWithVendor := func(id string) {
-		addKey(id)
+		keys = appendUniqueTrimmedKey(keys, id)
 		if vendor := officialVendorPrefix(id); vendor != "" {
-			addKey(vendor + "/" + id)
+			keys = appendUniqueTrimmedKey(keys, vendor+"/"+id)
 		}
 	}
-	addKey(rawModelID)
+	keys = appendUniqueTrimmedKey(keys, rawModelID)
 	if isOfficial {
 		addOfficialWithVendor(canonicalID)
 		for _, fb := range DefaultOfficialIdentityRegistry().PricingFallbackKeys(canonicalID) {
@@ -174,25 +166,13 @@ func BYOKUsagePriceKeys(providerConfigID, providerModelID, responseModelID strin
 		return nil
 	}
 	var keys []string
-	add := func(k string) {
-		k = strings.TrimSpace(k)
-		if k == "" {
-			return
-		}
-		for _, existing := range keys {
-			if existing == k {
-				return
-			}
-		}
-		keys = append(keys, k)
-	}
 	if responseModel != "" && responseModel != providerModel {
-		add(provider + "/" + responseModel)
+		keys = appendUniqueTrimmedKey(keys, provider+"/"+responseModel)
 	}
 	if providerModel != "" {
-		add(provider + "/" + providerModel)
+		keys = appendUniqueTrimmedKey(keys, provider+"/"+providerModel)
 		if strings.Contains(providerModel, "/") {
-			add(providerModel)
+			keys = appendUniqueTrimmedKey(keys, providerModel)
 		}
 	}
 	return keys
@@ -209,31 +189,13 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 		}
 	}
 	if isOfficial {
-		var keys []string
-		add := func(k string) {
-			k = strings.TrimSpace(k)
-			if k == "" {
-				return
-			}
-			for _, existing := range keys {
-				if existing == k {
-					return
-				}
-			}
-			keys = append(keys, k)
-		}
-		var candidates []string
+		var keys, candidates []string
 		appendCand := func(v string) {
 			v = strings.TrimSpace(v)
-			if v == "" || isTruncatedResponseModelID(v) {
+			if v == "" || IsTruncatedResponseModelID(v) {
 				return
 			}
-			for _, existing := range candidates {
-				if existing == v {
-					return
-				}
-			}
-			candidates = append(candidates, v)
+			candidates = appendUniqueString(candidates, v)
 		}
 		if identity != nil {
 			for _, ptr := range []*string{
@@ -250,18 +212,18 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 		}
 		appendCand(rawModelID)
 		for _, cand := range candidates {
-			add(cand)
+			keys = appendUniqueTrimmedKey(keys, cand)
 		}
 		for _, cand := range candidates {
 			info := ResolveModelIdentityCached(cand)
 			if info.IsOfficial {
 				for _, k := range info.OfficialKeys {
-					add(k)
+					keys = appendUniqueTrimmedKey(keys, k)
 				}
 			}
 		}
 		if len(keys) == 0 && rawModelID != "" {
-			add(rawModelID)
+			keys = appendUniqueTrimmedKey(keys, rawModelID)
 		}
 		return keys
 	}

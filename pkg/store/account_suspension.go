@@ -6,12 +6,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// isAccountConfirmedSuspendedLocked 检查账号或已持久化快照是否携带已确认的 ToS 封禁记录。
-// 调用方必须至少持有 s.mu 的读锁。
-func (s *AccountStore) isAccountConfirmedSuspendedLocked(acc model.AccountInfo) bool {
-	return s.suspendedErrorMessageLocked(acc) != nil
-}
-
 // suspendedErrorMessageLocked 返回账号或已持久化快照中的服务封禁错误信息（无封禁记录返回 nil）。
 // 调用方必须至少持有 s.mu 的读锁。
 func (s *AccountStore) suspendedErrorMessageLocked(acc model.AccountInfo) *string {
@@ -52,15 +46,7 @@ func (s *AccountStore) syncSuspendedQuotaSnapshot(accountID, email, fatalErr str
 		ErrorMessage: &msg,
 	}
 	if hasExisting {
-		snapshot.TierName = existing.TierName
-		snapshot.Tier = existing.Tier
-		snapshot.IsPro = existing.IsPro
-		snapshot.CurrentTierID = existing.CurrentTierID
-		snapshot.PaidTierID = existing.PaidTierID
-		snapshot.PaidTierName = existing.PaidTierName
-		snapshot.ProChannelTier = existing.ProChannelTier
-		snapshot.HasAdvancedModelsCohort = existing.EffectiveAdvancedModelsCohort()
-		snapshot.AICredits = existing.AICredits
+		snapshot.InheritTierMetadata(existing, true)
 		if snapshot.Email == "" {
 			snapshot.Email = existing.Email
 		}

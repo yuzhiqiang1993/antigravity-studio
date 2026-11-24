@@ -131,22 +131,15 @@ func (s *AccountStore) GetAccountByEmail(email string) *model.AccountInfo {
 }
 
 func snapshotAccount(account model.AccountInfo) model.AccountInfo {
-	cloneString := func(value *string) *string {
-		if value == nil {
-			return nil
-		}
-		copy := *value
-		return &copy
-	}
-	account.Tokens.IDToken = cloneString(account.Tokens.IDToken)
-	account.Profile.PlanName = cloneString(account.Profile.PlanName)
-	account.LastErrorMessage = cloneString(account.LastErrorMessage)
-	account.CustomNote = cloneString(account.CustomNote)
+	account.Tokens.IDToken = clonePtr(account.Tokens.IDToken)
+	account.Profile.PlanName = clonePtr(account.Profile.PlanName)
+	account.LastErrorMessage = clonePtr(account.LastErrorMessage)
+	account.CustomNote = clonePtr(account.CustomNote)
 	account.Tags = slices.Clone(account.Tags)
 	if account.ProxyConfig != nil {
 		proxy := *account.ProxyConfig
-		proxy.Username = cloneString(proxy.Username)
-		proxy.Password = cloneString(proxy.Password)
+		proxy.Username = clonePtr(proxy.Username)
+		proxy.Password = clonePtr(proxy.Password)
 		account.ProxyConfig = &proxy
 	}
 	return account

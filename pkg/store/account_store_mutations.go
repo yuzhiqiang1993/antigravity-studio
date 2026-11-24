@@ -32,17 +32,6 @@ func (s *AccountStore) Load(ctx context.Context) (*model.AccountStoreFile, error
 	return &res, nil
 }
 
-// Save Clean Architecture 标准上下文写入接口
-func (s *AccountStore) Save(ctx context.Context, file *model.AccountStoreFile) error {
-	if file == nil {
-		return fmt.Errorf("cannot save nil account store file")
-	}
-	return s.mutateAccountsWithSuppression(func(old []model.AccountInfo, _ string, _ []string, _ []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
-		next, err := replacementAccountSnapshot(old, file.Accounts)
-		return next, file.ActiveAccountID, append([]string{}, file.CustomTags...), normalizeSuppressedEmails(file.SuppressedHostSyncEmails), true, err
-	})
-}
-
 // GetAccount 根据 ID 获取单个账号
 func (s *AccountStore) GetAccount(ctx context.Context, id string) (*model.AccountInfo, error) {
 	s.mu.RLock()
@@ -361,32 +350,12 @@ func MergeOAuthTokens(current, refreshed model.OAuthTokens) model.OAuthTokens {
 // IsOAuthTokenExpiringSoon 判断凭据是否将在 bufferSeconds 内过期（对齐 OAuthTokens.isExpiringSoon）。
 // ExpiryTimestamp 兼容秒级与毫秒级历史数据。
 func IsOAuthTokenExpiringSoon(tokens model.OAuthTokens, bufferSeconds int64) bool {
-	access := strings.TrimSpace(tokens.AccessToken)
-	if (access == "" || strings.HasPrefix(access, "host:")) && strings.TrimSpace(tokens.RefreshToken) != "" {
-		return true
-	}
-	expirySec := tokens.ExpiryTimestamp
-	if expirySec > 100_000_000_000 { // 毫秒级归一化
-		expirySec = expirySec / 1000
-	}
-	if expirySec <= 0 {
-		return false
-	}
-	nowSec := time.Now().Unix()
-	return expirySec-nowSec <= bufferSeconds
+	return tokens.IsExpiringSoon(bufferSeconds)
 }
 
 // IsOAuthTokenExpired 判断 access token 是否已完全过期（对齐 OAuthTokens.isExpired）。
 func IsOAuthTokenExpired(tokens model.OAuthTokens) bool {
-	access := strings.TrimSpace(tokens.AccessToken)
-	if (access == "" || strings.HasPrefix(access, "host:")) && strings.TrimSpace(tokens.RefreshToken) != "" {
-		return true
-	}
-	expirySec := tokens.ExpiryTimestamp
-	if expirySec > 100_000_000_000 {
-		expirySec /= 1000
-	}
-	return expirySec > 0 && expirySec <= time.Now().Unix()
+	return tokens.IsExpired()
 }
 
 // UpdateTokens 更新指定账号（按邮箱，忽略大小写）的凭据与资料。
