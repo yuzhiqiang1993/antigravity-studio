@@ -227,6 +227,11 @@ func filterEligibleCandidates(
 	return nil
 }
 
+// CanServeModelFamily 判断账号凭据、状态与配额快照是否允许服务指定模型族（"gemini" 或 "claude"）。
+func CanServeModelFamily(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string) bool {
+	return passStage2Credential(acc, snap) && passStage1ProviderMatch(acc, snap, family)
+}
+
 func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string) bool {
 	family := ResolveModelFamily(modelID)
 	quotaFamily := ResolveQuotaFamily(modelID)

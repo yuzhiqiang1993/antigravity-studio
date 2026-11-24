@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -29,9 +30,21 @@ func pumpWithKeepAlive[T any](
 	itemCh := make(chan T)
 	nextRead := make(chan struct{})
 	stopRead := make(chan struct{})
-	defer close(stopRead)
+	done := make(chan struct{})
+
+	var stopOnce sync.Once
+	signalStop := func() {
+		stopOnce.Do(func() {
+			close(stopRead)
+		})
+	}
+	defer func() {
+		signalStop()
+		<-done
+	}()
 
 	go func() {
+		defer close(done)
 		defer close(itemCh)
 		produce(func(item T, waitNext bool) bool {
 			select {

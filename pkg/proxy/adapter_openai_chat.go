@@ -213,22 +213,7 @@ func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticC
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		params := tool.Parameters
-		if params == nil {
-			params = map[string]any{"type": "object", "properties": map[string]any{}}
-		} else {
-			// 规范化 schema：大写 type / 字符串数值约束 / 深层递归，避免上游 400
-			if normalized, ok := NormalizeJSONSchema(params).(map[string]any); ok {
-				if SchemaChanged(params, normalized) {
-					diag.RecordWarning(
-						model.DiagnosticToolSchemaSanitized,
-						fmt.Sprintf("工具 '%s' 参数 Schema 被规范化清理", tool.Name),
-						model.ProtocolOpenAIChatCompletions,
-					)
-				}
-				params = normalized
-			}
-		}
+		params := normalizeToolParameters(tool.Name, tool.Parameters, model.ProtocolOpenAIChatCompletions, diag)
 		result = append(result, map[string]any{
 			"type": "function",
 			"function": map[string]any{

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 var v1InternalRegex = regexp.MustCompile(`^/v1internal/[a-zA-Z0-9_-]+/(.*)$`)
@@ -78,17 +80,25 @@ func hasSessionSubagentChildrenDir(sessionID string) bool {
 	if cleanID == "" || strings.ContainsAny(cleanID, `/\`) || strings.Contains(cleanID, "..") {
 		return false
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return false
+	roots := make([]string, 0, 4)
+	if shared := strings.TrimSpace(store.NewAppDataPaths().SharedRuntimeDir()); shared != "" {
+		roots = append(roots, filepath.Join(shared, "brain"))
 	}
-	for _, rel := range []string{
-		".gemini/antigravity/brain",
-		".gemini/antigravity-ide/brain",
-		".gemini/antigravity-cli/brain",
-		".antigravity/brain",
-	} {
-		sysDir := filepath.Join(home, rel, cleanID, ".system_generated")
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		for _, rel := range []string{
+			".gemini/antigravity/brain",
+			".gemini/antigravity-ide/brain",
+			".gemini/antigravity-cli/brain",
+			".antigravity/brain",
+		} {
+			candidate := filepath.Join(home, rel)
+			if !slices.Contains(roots, candidate) {
+				roots = append(roots, candidate)
+			}
+		}
+	}
+	for _, brainDir := range roots {
+		sysDir := filepath.Join(brainDir, cleanID, ".system_generated")
 		for _, childDir := range []string{"subagents", "swarm"} {
 			if fi, statErr := os.Stat(filepath.Join(sysDir, childDir)); statErr == nil && fi.IsDir() {
 				return true
@@ -193,12 +203,7 @@ func HostKeyFromClientSource(client string) string {
 		strings.Contains(value, "cockpit"),
 		strings.Contains(value, "extension"):
 		return "vscode"
-	case hasClientWord(value, "ide"),
-		strings.Contains(value, "cursor"),
-		strings.Contains(value, "jetbrains"),
-		strings.Contains(value, "intellij"),
-		strings.Contains(value, "zed"),
-		strings.Contains(value, "xcode"):
+	case hasClientWord(value, "ide"):
 		return "ide"
 	case strings.Contains(value, "antigravity"),
 		hasClientWord(value, "app"),

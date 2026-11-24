@@ -326,11 +326,6 @@ func readSSEEventBounded(reader *bufio.Reader) (payload, event string, done, com
 	}
 }
 
-func readBoundedSSELine(reader *bufio.Reader) (string, error) {
-	line, _, err := readBoundedSSELineWithState(reader)
-	return line, err
-}
-
 func readBoundedSSELineWithState(reader *bufio.Reader) (string, bool, error) {
 	var line strings.Builder
 	for {

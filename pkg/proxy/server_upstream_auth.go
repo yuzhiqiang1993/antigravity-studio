@@ -527,23 +527,3 @@ func extractExplicitModelIDFromEnvelope(m modelSelectorEnvelope, path string) st
 	}
 	return ""
 }
-
-// classifyRelayCategory 判定本次切号的原因类别。
-//
-// 优先看宿主主号当前状态：处于 RATE_LIMITED 视为 429 限流冷却，否则归为额度告急。
-// 仅用于展示文案，不参与调度决策。
-func (s *Server) classifyRelayCategory(hostEmail string) string {
-	if s.accountStore == nil || strings.TrimSpace(hostEmail) == "" {
-		return ""
-	}
-	for _, acc := range s.accountStore.AccountsSnapshotReadOnly() {
-		if !strings.EqualFold(acc.Profile.Email, hostEmail) {
-			continue
-		}
-		if acc.GeminiStatus == model.ProviderStatusRateLimited || acc.ClaudeStatus == model.ProviderStatusRateLimited {
-			return "rate_limit"
-		}
-		return "exhausted"
-	}
-	return ""
-}

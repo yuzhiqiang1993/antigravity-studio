@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -45,17 +44,6 @@ type traySnapshotInput struct {
 	AccountPool      *pool.AccountPool
 	RelayAssignments []model.RelayServingAssignment
 	Metrics          model.TodayTrayMetrics
-}
-
-// collectTraySnapshot 从运行时存储、网关服务与调度池采集实时托盘快照。
-func collectTraySnapshot(
-	configStore *store.ConfigStore,
-	accountStore *store.AccountStore,
-	proxyServer *proxy.Server,
-	accountPool *pool.AccountPool,
-	activityStore *store.ActivityStore,
-) traySnapshot {
-	return collectTraySnapshotWithMetrics(configStore, accountStore, proxyServer, accountPool, activityStore, nil)
 }
 
 func collectTraySnapshotWithMetrics(
@@ -127,10 +115,8 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 	}
 
 	primary := pool.InferHostAccount(in.Accounts)
-	primaryID := ""
 	primaryEmail := ""
 	if primary != nil {
-		primaryID = primary.ID
 		primaryEmail = primary.Profile.Email
 	}
 
@@ -143,39 +129,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 	if !in.ProxyRunning || in.ProxyPort <= 0 {
 		visualState = trayStateError
 	} else if len(in.Accounts) > 0 {
-		if !relayCfg.Enabled {
-			if primary == nil {
-				blockingWarning = true
-			} else {
-				var primarySnap *model.AccountQuotaSnapshot
-				if in.Quotas != nil {
-					if s, ok := in.Quotas[primary.ID]; ok {
-						cp := s
-						primarySnap = &cp
-					}
-				}
-				usable := primary.Status != model.AccountStatusError &&
-					pool.HasUsableCredential(*primary) &&
-					!pool.CredentialExpired(*primary, primarySnap) &&
-					(primarySnap == nil || !primarySnap.IsForbidden)
-				if !usable {
-					blockingWarning = true
-				} else if isAccountRateLimited(*primary, cooldownTracker, circuitBreaker) {
-					rateLimitedBlocked = true
-					blockingWarning = true
-				}
-			}
-		} else if in.AccountPool != nil {
-			rGemini := preflightReasonIfBlocked(in.AccountPool, relayCfg, in.Accounts, in.Quotas, primaryID, "gemini", cooldownTracker, circuitBreaker)
-			rClaude := preflightReasonIfBlocked(in.AccountPool, relayCfg, in.Accounts, in.Quotas, primaryID, "claude", cooldownTracker, circuitBreaker)
-			if rGemini == model.PreflightNoAccountReasonAllRateLimited || rClaude == model.PreflightNoAccountReasonAllRateLimited {
-				rateLimitedBlocked = true
-				blockingWarning = true
-			} else if isNonEmptyPreflightBlock(rGemini) && isNonEmptyPreflightBlock(rClaude) {
-				blockingWarning = true
-			}
-		}
-
+		blockingWarning, rateLimitedBlocked = in.evaluateBlockingWarning(primary, cooldownTracker, circuitBreaker)
 		if blockingWarning {
 			visualState = trayStateWarning
 		}
@@ -199,8 +153,6 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		relayCfg.Enabled,
 		strategyLabel,
 		primaryEmail,
-		relay.active,
-		relay.servingEmail,
 		rateLimitedBlocked,
 		len(in.Accounts),
 		in.Metrics,
@@ -226,6 +178,54 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		LatestModel:        in.Metrics.LatestModel,
 		Language:           in.Config.Language,
 	}
+}
+
+func (in *traySnapshotInput) evaluateBlockingWarning(
+	primary *model.AccountInfo,
+	cooldownTracker *pool.CooldownTracker,
+	circuitBreaker *pool.AccountCircuitBreaker,
+) (blockingWarning, rateLimitedBlocked bool) {
+	relayCfg := in.Config.AccountPoolRelayConfig
+	if !relayCfg.Enabled {
+		if primary == nil {
+			return true, false
+		}
+		var primarySnap *model.AccountQuotaSnapshot
+		if in.Quotas != nil {
+			if s, ok := in.Quotas[primary.ID]; ok {
+				cp := s
+				primarySnap = &cp
+			}
+		}
+		usable := primary.Status != model.AccountStatusError &&
+			pool.HasUsableCredential(*primary) &&
+			!pool.CredentialExpired(*primary, primarySnap) &&
+			(primarySnap == nil || !primarySnap.IsForbidden)
+		if !usable {
+			return true, false
+		}
+		if isAccountRateLimited(*primary, cooldownTracker, circuitBreaker) {
+			return true, true
+		}
+		return false, false
+	}
+
+	if in.AccountPool == nil {
+		return false, false
+	}
+	primaryID := ""
+	if primary != nil {
+		primaryID = primary.ID
+	}
+	rGemini := preflightReasonIfBlocked(in.AccountPool, relayCfg, in.Accounts, in.Quotas, primaryID, "gemini", cooldownTracker, circuitBreaker)
+	rClaude := preflightReasonIfBlocked(in.AccountPool, relayCfg, in.Accounts, in.Quotas, primaryID, "claude", cooldownTracker, circuitBreaker)
+	if rGemini == model.PreflightNoAccountReasonAllRateLimited || rClaude == model.PreflightNoAccountReasonAllRateLimited {
+		return true, true
+	}
+	if isNonEmptyPreflightBlock(rGemini) && isNonEmptyPreflightBlock(rClaude) {
+		return true, false
+	}
+	return false, false
 }
 
 type trayRelayStatus struct {
@@ -318,35 +318,6 @@ func isFamilyBlockedByCooldownOrBreaker(
 	return false
 }
 
-func canAccountServeClaudeFamily(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
-	if acc.ClaudeStatus == model.ProviderStatusRestricted {
-		return false
-	}
-	for _, tag := range acc.Tags {
-		if strings.EqualFold(tag, "jio") {
-			return false
-		}
-	}
-	if snap != nil {
-		if snap.ProChannelTier == model.ProChannelPromoGemini {
-			return false
-		}
-		if len(snap.Groups) > 0 {
-			hasClaudeGroup := false
-			for _, g := range snap.Groups {
-				if strings.EqualFold(g.Family, "claude") {
-					hasClaudeGroup = true
-					break
-				}
-			}
-			if !hasClaudeGroup {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func preflightReasonIfBlocked(
 	accountPool *pool.AccountPool,
 	relayCfg model.AccountPoolRelayConfig,
@@ -405,19 +376,7 @@ func hasSchedulableCandidateForFamily(
 				return false
 			}
 		}
-		if acc.Status != model.AccountStatusActive && acc.Status != "" {
-			return false
-		}
-		if !pool.HasUsableCredential(acc) || pool.CredentialExpired(acc, snap) {
-			return false
-		}
-		if snap != nil && (snap.IsForbidden || snap.IsError) {
-			return false
-		}
-		if fam == "gemini" && acc.GeminiStatus == model.ProviderStatusRestricted {
-			return false
-		}
-		if fam == "claude" && !canAccountServeClaudeFamily(acc, snap) {
+		if !pool.CanServeModelFamily(acc, snap, fam) {
 			return false
 		}
 		if isFamilyBlockedByCooldownOrBreaker(acc.ID, fam, cooldownTracker, circuitBreaker) {
@@ -499,8 +458,6 @@ func formatTrayToolTip(
 	relayEnabled bool,
 	strategyLabel string,
 	primaryEmail string,
-	_ bool,
-	_ string,
 	rateLimitedBlocked bool,
 	accountCount int,
 	metrics ...model.TodayTrayMetrics,

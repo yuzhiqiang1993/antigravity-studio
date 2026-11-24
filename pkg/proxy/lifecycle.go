@@ -466,6 +466,16 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 	}
 }
 
+// newStreamContextCallback 构造流式上下文 Token 水位观测回调，实时更新在途注册表。
+func (s *Server) newStreamContextCallback(reqID string, observe bool) func(int64) {
+	if !observe || s == nil || s.inFlightRegistry == nil || reqID == "" {
+		return nil
+	}
+	return func(ctxTokens int64) {
+		s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
+	}
+}
+
 // newStreamActivityCallback 构造流式实时动作观测回调，将 SSE 帧中的思考/工具调用/正文生成同步至在途注册表。
 func (s *Server) newStreamActivityCallback(reqID string, observe bool) func(kind, toolName, target string) {
 	if !observe || s == nil || s.inFlightRegistry == nil || reqID == "" {

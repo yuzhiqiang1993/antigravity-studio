@@ -19,7 +19,7 @@ import (
 type upstreamErrorKind uint8
 
 const (
-	upstreamErrNone upstreamErrorKind = iota
+	_ upstreamErrorKind = iota
 	upstreamErrRequestBuild
 	upstreamErrDecompress
 	upstreamErrTransport
@@ -335,7 +335,7 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 		default:
 			log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, sendErr.err))
 			source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
-			if p.in.r.Context().Err() == context.Canceled {
+			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
 				source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
 			}
 			return nil, p.abortWithHTTP(statusCode, source, errors.New(message), message)

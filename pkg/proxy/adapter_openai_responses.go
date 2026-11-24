@@ -145,19 +145,7 @@ func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCo
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		parameters := tool.Parameters
-		if parameters == nil {
-			parameters = map[string]any{"type": "object", "properties": map[string]any{}}
-		} else if normalized, ok := NormalizeJSONSchema(parameters).(map[string]any); ok {
-			if SchemaChanged(parameters, normalized) {
-				diag.RecordWarning(
-					model.DiagnosticToolSchemaSanitized,
-					fmt.Sprintf("工具 '%s' 参数 Schema 被规范化清理", tool.Name),
-					model.ProtocolOpenAIResponses,
-				)
-			}
-			parameters = normalized
-		}
+		parameters := normalizeToolParameters(tool.Name, tool.Parameters, model.ProtocolOpenAIResponses, diag)
 		result = append(result, map[string]any{
 			"type":        "function",
 			"name":        tool.Name,

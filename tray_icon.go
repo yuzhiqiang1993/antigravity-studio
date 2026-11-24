@@ -272,7 +272,6 @@ func formatDarwinTrayTitle(snap traySnapshot) string {
 // trayMenuIconSet 缓存托盘右键菜单所需的 32x32 Retina 图标实例（进程级单例复用，零重复解码）。
 type trayMenuIconSet struct {
 	Flyout      *mygo.MenuIcon
-	Strategy    *mygo.MenuIcon
 	WindowShow  *mygo.MenuIcon
 	WindowHide  *mygo.MenuIcon
 	Lightweight *mygo.MenuIcon
@@ -298,7 +297,6 @@ func getTrayMenuIcons() *trayMenuIconSet {
 		}
 		menuIconsInst = &trayMenuIconSet{
 			Flyout:      makeIcon(renderMenuTemplateIconPNG(drawFlyoutIconSDF), true),
-			Strategy:    makeIcon(renderMenuTemplateIconPNG(drawLayersIconSDF), true),
 			WindowShow:  makeIcon(renderMenuTemplateIconPNG(drawWindowShowIconSDF), true),
 			WindowHide:  makeIcon(renderMenuTemplateIconPNG(drawWindowHideIconSDF), true),
 			Lightweight: makeIcon(renderMenuTemplateIconPNG(drawFeatherIconSDF), true),
@@ -379,23 +377,6 @@ func drawFlyoutIconSDF(px, py float64) float64 {
 	dLine1 := sdSegment(px, py, 11.2, 16.0, 20.8, 16.0)
 	dLine2 := sdSegment(px, py, 11.2, 20.2, 17.6, 20.2)
 	return math.Min(math.Min(dBar, dBox), math.Min(dLine1, dLine2))
-}
-
-// drawLayersIconSDF 双层菱形叠放（账号池调度 Layers）图标。
-func drawLayersIconSDF(px, py float64) float64 {
-	// 上层完整菱形
-	d1 := sdSegment(px, py, 16.0, 6.5, 25.5, 12.2)
-	d2 := sdSegment(px, py, 25.5, 12.2, 16.0, 17.9)
-	d3 := sdSegment(px, py, 16.0, 17.9, 6.5, 12.2)
-	d4 := sdSegment(px, py, 6.5, 12.2, 16.0, 6.5)
-	topDiamond := math.Min(math.Min(d1, d2), math.Min(d3, d4))
-
-	// 下层承托折线
-	d5 := sdSegment(px, py, 6.5, 18.2, 16.0, 24.0)
-	d6 := sdSegment(px, py, 16.0, 24.0, 25.5, 18.2)
-	bottomChevron := math.Min(d5, d6)
-
-	return math.Min(topDiamond, bottomChevron)
 }
 
 // drawWindowShowIconSDF 桌面主窗口图标。

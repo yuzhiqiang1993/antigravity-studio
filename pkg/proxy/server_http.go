@@ -257,6 +257,18 @@ func isHopByHopHeader(key string) bool {
 	return false
 }
 
+// copyUpstreamResponseHeaders 将上游响应头复制至下游，剥离逐跳头与可能发生重编码的 Content-Length。
+func copyUpstreamResponseHeaders(dst, src http.Header) {
+	for k, vv := range src {
+		if isHopByHopHeader(k) || strings.EqualFold(k, "Content-Length") {
+			continue
+		}
+		for _, v := range vv {
+			dst.Add(k, v)
+		}
+	}
+}
+
 // responseTransportReader 保留原始传输错误的来源，不改变读取内容或返回值。
 // SSE/Copy 的返回错误本身不区分上游 Read 和下游 Write。
 type responseTransportReader struct {

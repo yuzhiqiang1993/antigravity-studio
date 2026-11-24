@@ -31,14 +31,7 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 		prependResponseBody(upstreamResp, snippet)
 	}
 
-	for k, vv := range upstreamResp.Header {
-		if isHopByHopHeader(k) || strings.EqualFold(k, "Content-Length") {
-			continue
-		}
-		for _, v := range vv {
-			p.in.w.Header().Add(k, v)
-		}
-	}
+	copyUpstreamResponseHeaders(p.in.w.Header(), upstreamResp.Header)
 
 	isStreaming := strings.Contains(upstreamResp.Header.Get("Content-Type"), "event-stream")
 
@@ -67,12 +60,8 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 
 		var recordedTTFT int64
 		usageObserver := NewStreamObserverWithStartTime(p.in.start, nil)
-		if p.server.inFlightRegistry != nil {
-			usageObserver.onContext = func(ctxTokens int64) {
-				p.server.inFlightRegistry.SetContextTokens(p.in.reqID, ctxTokens)
-			}
-			usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
-		}
+		usageObserver.onContext = p.server.newStreamContextCallback(p.in.reqID, true)
+		usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
 		// 复用 ConvertStreamWithHooks 的单次 SSE 拆帧，直接向 usageObserver 投喂 JSON 帧，彻底消除 TeeReader 二次 SSE 拆帧。
 		metrics, convertErr := ConvertStreamWithHooks(
 			p.in.w,
@@ -94,7 +83,7 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 		if convertErr != nil {
 			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
 			source := conversionFailureSource(convertErr)
-			if p.in.r.Context().Err() == context.Canceled {
+			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
 				source = "REQUEST_CANCELLED"
 			}
 			p.markFailure(source, convertErr)
@@ -108,7 +97,7 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 	if readErr != nil {
 		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, readErr))
 		source := "UPSTREAM_TRANSPORT"
-		if p.in.r.Context().Err() == context.Canceled {
+		if errors.Is(p.in.r.Context().Err(), context.Canceled) {
 			source = "REQUEST_CANCELLED"
 		}
 		p.markFailure(source, readErr)
@@ -159,15 +148,9 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 	}
 	if isStreaming {
 		var recordedTTFT int64
-		var onContext func(int64)
-		if p.server.inFlightRegistry != nil {
-			onContext = func(ctxTokens int64) {
-				p.server.inFlightRegistry.SetContextTokens(p.in.reqID, ctxTokens)
-			}
-		}
 		metrics, streamErr := StreamSSEThroughWithHooks(p.in.w, streamSource, p.in.start, StreamSSEHooks{
 			OnChunk:      p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
-			OnContext:    onContext,
+			OnContext:    p.server.newStreamContextCallback(p.in.reqID, true),
 			OnActivity:   p.server.newStreamActivityCallback(p.in.reqID, true),
 			ExternalDone: cloudCodeSSEReader.SawDoneMarker,
 			OnModel:      []func(string){p.onResponseModel},
