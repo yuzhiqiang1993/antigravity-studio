@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -97,14 +98,48 @@ func (s *StudioService) enrichUpstreamHealthSnapshot(snap *model.UpstreamHealthS
 	if s == nil || snap == nil {
 		return
 	}
+	source := s.officialCatalogSource()
+	snap.CatalogHost = source.Host
+	snap.CatalogAccountID = source.AccountID
+	snap.CatalogAccountEmail = s.resolveOfficialCatalogEmail(source)
 	if s.catalogProbe != nil {
-		source := s.officialCatalogSource()
 		snap.CachedModelCount = s.catalogProbe.VisibleModelCount(source)
 		snap.FromDiskCache = s.catalogProbe.IsFromDiskCache(source)
+		if syncedAt := s.catalogProbe.LastOnlineSyncAt(source); !syncedAt.IsZero() {
+			snap.CatalogLastOnlineSyncAt = syncedAt.UnixMilli()
+		} else {
+			snap.CatalogLastOnlineSyncAt = 0
+		}
 	}
 	if s.configStore != nil {
 		snap.OutboundEndpoint = network.EffectiveOutboundEndpointLabel(s.configStore.Get().OutboundProxy, s.gatewayPort())
 	}
+}
+
+func (s *StudioService) resolveOfficialCatalogEmail(source catalog.Source) string {
+	if s == nil {
+		return ""
+	}
+	if source.AccountID != "" && s.accountStore != nil {
+		for _, acc := range s.accountStore.AccountsSnapshotReadOnly() {
+			if acc.ID == source.AccountID {
+				return strings.TrimSpace(acc.Profile.Email)
+			}
+		}
+	}
+	if s.configStore != nil {
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil && strings.TrimSpace(snap.OfficialCatalogAccountID) != "" {
+			return ""
+		}
+	}
+	return officialCatalogHostEmail(source.Host, s.GetHostActiveEmails(), s.observedHostsSnapshot())
+}
+
+func (s *StudioService) emitUpstreamHealthSnapshot() {
+	if s == nil || s.eventBus == nil {
+		return
+	}
+	s.eventBus.EmitUpstreamHealthChanged(s.GetUpstreamHealth())
 }
 
 func (s *StudioService) handleProxyUpstreamHealthSignal(sig proxy.UpstreamHealthSignal) {
@@ -187,7 +222,7 @@ func (s *StudioService) reportUpstreamHealthy(source string) {
 	s.upstreamHealth.status = next
 	s.upstreamHealth.mu.Unlock()
 
-	if wasUnhealthy && s.eventBus != nil {
+	if (wasUnhealthy || source == "catalog_sync") && s.eventBus != nil {
 		s.enrichUpstreamHealthSnapshot(&next)
 		s.eventBus.EmitUpstreamHealthChanged(next)
 	}

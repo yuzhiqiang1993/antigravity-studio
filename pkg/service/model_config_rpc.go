@@ -276,6 +276,7 @@ func (s *StudioService) SetOfficialCatalogHost(host string) error {
 	})
 	if err == nil {
 		s.catalogState.generation.Add(1)
+		s.emitUpstreamHealthSnapshot()
 	}
 	return err
 }

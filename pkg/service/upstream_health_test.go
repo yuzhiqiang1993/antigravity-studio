@@ -230,7 +230,12 @@ func TestPrepareHostLaunchPreflightFlows(t *testing.T) {
 	if recovered.Status != model.HostLaunchPreflightOK || recovered.ModelCount != 5 {
 		t.Fatalf("expected recovered preflight ok, got %+v", recovered)
 	}
-	if h := svc.GetUpstreamHealth(); h.Status != model.UpstreamStatusHealthy {
-		t.Fatalf("upstream health should recover to healthy, got %+v", h)
+	if h := svc.GetUpstreamHealth(); h.Status != model.UpstreamStatusHealthy ||
+		h.CatalogHost != string(model.HostTypeApp) ||
+		h.CatalogAccountID != "acc-health-1" ||
+		h.CatalogAccountEmail != "tester@example.com" ||
+		h.CatalogLastOnlineSyncAt <= 0 ||
+		h.FromDiskCache {
+		t.Fatalf("upstream health should recover to healthy with catalog source metadata, got %+v", h)
 	}
 }

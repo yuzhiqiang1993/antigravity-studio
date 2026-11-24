@@ -249,6 +249,7 @@ func (s *StudioService) handleProxyOfficialCatalogUpdated(rawBody, accountID str
 			"count":  len(models),
 			"source": "proxy_passthrough",
 		})
+		s.emitUpstreamHealthSnapshot()
 	}
 
 	if strings.TrimSpace(accountID) != "" && s.accountStore != nil && len(models) > 0 {

@@ -46,12 +46,13 @@ import {
   type HostLaunchPreflightPrompt,
 } from './useOverviewHostControls';
 
-function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNetworkSettings }: {
+function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNetworkSettings, onNavigateTab }: {
   s: ReturnType<typeof useTranslation>['s'];
   isPrivacyMode: boolean;
   togglePrivacyMode: () => void;
   onOpen: () => void;
   onOpenNetworkSettings?: () => void;
+  onNavigateTab?: (tab: any) => void;
 }) {
   return (
     <div
@@ -66,7 +67,11 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
           data-app-region="no-drag"
           style={noDragStyle}
         >
-          <UpstreamHealthHeaderControl onOpenNetworkSettings={onOpenNetworkSettings} />
+          <UpstreamHealthHeaderControl
+            onOpenNetworkSettings={onOpenNetworkSettings}
+            onNavigateToModels={onNavigateTab ? () => onNavigateTab('models') : undefined}
+            onNavigateToAccounts={onNavigateTab ? () => onNavigateTab('accounts') : undefined}
+          />
           <HostComposerCdpHeaderControl
             onOpenDialog={onOpen}
           />
@@ -254,6 +259,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         togglePrivacyMode={togglePrivacyMode}
         onOpen={handleOpenComposerDialog}
         onOpenNetworkSettings={onOpenNetworkSettings}
+        onNavigateTab={onNavigateTab}
       />
 
       {/* 主体内容滚动容器 */}

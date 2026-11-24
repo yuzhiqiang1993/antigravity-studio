@@ -63,11 +63,15 @@ function bindStoreEvents() {
   const cancelConfig = StudioEvents.onConfigUpdated((nextConfig) => {
     if (nextConfig && typeof nextConfig === 'object') {
       useConfigStore.getState().applyConfig(nextConfig as any);
+      if (!isDocumentHidden()) {
+        void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+      }
     }
   });
   const cancelModelCatalog = StudioEvents.onModelCatalogUpdated(() => {
     if (isDocumentHidden()) return;
     void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
+    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
   });
 
   // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）
@@ -82,12 +86,14 @@ function bindStoreEvents() {
   const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged(() => {
     if (isDocumentHidden()) return;
     useOverviewStore.getState().fetchSummary();
+    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
   });
 
   // 宿主代理接管状态变更事件
   const cancelHostStatus = StudioEvents.onHostStatusChanged((event) => {
     if (isDocumentHidden()) return;
     useOverviewStore.getState().handleHostStatusChanged(event);
+    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
   });
 
   // 本地网关代理运行态/端口变更事件
@@ -139,9 +145,10 @@ function bindWindowActivation() {
     void useAccountStore.getState().fetchQuotaRefreshStates();
     void useAccountStore.getState().fetchCustomTags();
     void useAccountStore.getState().fetchSuppressedHostSyncEmails();
-    // 聚焦恢复时强制刷新宿主缓存与总览快照
+    // 聚焦恢复时强制刷新宿主缓存、总览快照与目录来源状态
     useOverviewStore.getState().fetchSummary();
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
+    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
     // 若当前处于代理节点异常态，窗口回前台时自动静默复检一次（10s 防抖），切好节点即可自动恢复
     void useUpstreamHealthStore
       .getState()
