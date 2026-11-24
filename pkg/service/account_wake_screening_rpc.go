@@ -235,7 +235,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	}
 	defer release()
 
-	s.syncHostLaunchConfig()
+	syncHostLaunchConfig(s.configStore)
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.hostAccountSync != nil {
 			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
@@ -274,7 +274,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		return report, err
 	}
 	if err == nil || (report != nil && report.PrimaryAccountUpdated && errors.Is(err, host.ErrSwitchRollbackIncomplete)) {
-		s.handleHostActiveAccountChanged()
+		handleHostActiveAccountChanged(s)
 	}
 	rpcErr := err
 	if report != nil && errors.Is(err, host.ErrSwitchRollbackIncomplete) {
@@ -289,14 +289,14 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		s.eventBus.Emit(EventHostActiveEmailsChanged, s.GetHostActiveEmails())
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
-	s.notifySwitchResult(report, rpcErr)
+	notifySwitchResult(s, report, rpcErr)
 	return report, rpcErr
 }
 
 // notifySwitchResult 在开启桌面通知时汇报切号结果。
 //
 // 只显示简短结果，文件和进程细节不进入桌面通知。
-func (s *StudioService) notifySwitchResult(report *model.AccountSwitchReport, err error) {
+func notifySwitchResult(s *StudioService, report *model.AccountSwitchReport, err error) {
 	if err != nil {
 		s.notifyDesktop("账号切换失败，请重试")
 		return
@@ -347,11 +347,11 @@ func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefre
 // refreshAccountToken 用 refreshToken 换取新的 accessToken，并回写到账号存储。
 //
 // 供 `SyncOfficialModels` 与代理链路的 401 自动续期复用。
-func (s *StudioService) refreshAccountToken(refreshToken string) (string, error) {
-	return s.refreshAccountTokenContext(s.operationContext(), refreshToken)
+func refreshAccountToken(s *StudioService, refreshToken string) (string, error) {
+	return refreshAccountTokenContext(s, s.operationContext(), refreshToken)
 }
 
-func (s *StudioService) refreshAccountTokenContext(ctx context.Context, refreshToken string) (string, error) {
+func refreshAccountTokenContext(s *StudioService, ctx context.Context, refreshToken string) (string, error) {
 	var acc *model.AccountInfo
 	if s.accountStore != nil {
 		for _, a := range s.accountStore.GetAccounts() {

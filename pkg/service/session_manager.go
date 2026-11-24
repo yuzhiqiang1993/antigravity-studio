@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -27,13 +29,6 @@ type subagentMarkerCacheEntry struct {
 	hasMarker bool
 }
 
-type cliHistoryRefCacheEntry struct {
-	mtimeNano  int64
-	size       int64
-	sessionIDs []string
-	invalid    bool
-}
-
 const maxTitleConcurrentRequests = 2
 
 // sessionCoordinator 收口实例级会话标题缓存、状态引用缓存、Token 统计缓存与标题生成并发控制。
@@ -42,9 +37,8 @@ type sessionCoordinator struct {
 	titleCache   map[string]cachedSessionTitle
 	titleNowFunc func() time.Time
 
-	workspaceStateMu    sync.RWMutex
-	workspaceStateCache map[string]workspaceStateCacheEntry
-	cliHistoryRefCache  map[string]cliHistoryRefCacheEntry
+	stateRefCache      host.StateRefCache
+	cliHistoryRefCache session.CLIHistoryRefCache
 
 	subagentMarkerMu    sync.RWMutex
 	subagentMarkerCache map[string]subagentMarkerCacheEntry
@@ -83,59 +77,9 @@ func (c *sessionCoordinator) invalidateTitles(sessionIDs ...string) {
 	}
 }
 
-func (c *sessionCoordinator) getWorkspaceState(key string) (workspaceStateCacheEntry, bool) {
-	c.workspaceStateMu.RLock()
-	defer c.workspaceStateMu.RUnlock()
-	if c.workspaceStateCache == nil {
-		return workspaceStateCacheEntry{}, false
-	}
-	entry, ok := c.workspaceStateCache[key]
-	return entry, ok
-}
-
-func (c *sessionCoordinator) putWorkspaceState(key string, entry workspaceStateCacheEntry) {
-	c.workspaceStateMu.Lock()
-	if c.workspaceStateCache == nil {
-		c.workspaceStateCache = make(map[string]workspaceStateCacheEntry)
-	}
-	if len(c.workspaceStateCache) > 4096 {
-		clear(c.workspaceStateCache)
-	}
-	c.workspaceStateCache[key] = entry
-	c.workspaceStateMu.Unlock()
-}
-
-func (c *sessionCoordinator) getCLIHistoryRefs(path string) (cliHistoryRefCacheEntry, bool) {
-	c.workspaceStateMu.RLock()
-	defer c.workspaceStateMu.RUnlock()
-	if c.cliHistoryRefCache == nil {
-		return cliHistoryRefCacheEntry{}, false
-	}
-	entry, ok := c.cliHistoryRefCache[path]
-	return entry, ok
-}
-
-func (c *sessionCoordinator) putCLIHistoryRefs(path string, entry cliHistoryRefCacheEntry) {
-	c.workspaceStateMu.Lock()
-	if c.cliHistoryRefCache == nil {
-		c.cliHistoryRefCache = make(map[string]cliHistoryRefCacheEntry)
-	}
-	if len(c.cliHistoryRefCache) > 32 {
-		clear(c.cliHistoryRefCache)
-	}
-	c.cliHistoryRefCache[path] = entry
-	c.workspaceStateMu.Unlock()
-}
-
 func (c *sessionCoordinator) clearWorkspaceState() {
-	c.workspaceStateMu.Lock()
-	if c.workspaceStateCache != nil {
-		clear(c.workspaceStateCache)
-	}
-	if c.cliHistoryRefCache != nil {
-		clear(c.cliHistoryRefCache)
-	}
-	c.workspaceStateMu.Unlock()
+	c.stateRefCache.Clear()
+	c.cliHistoryRefCache.Clear()
 }
 
 func (c *sessionCoordinator) transcriptHasSubagentMarker(path string) bool {
@@ -155,7 +99,7 @@ func (c *sessionCoordinator) transcriptHasSubagentMarker(path string) bool {
 	}
 	c.subagentMarkerMu.RUnlock()
 
-	hasMarker := transcriptHasSubagentMarkerFile(path)
+	hasMarker := session.TranscriptHasSubagentMarkerFile(path)
 
 	c.subagentMarkerMu.Lock()
 	if c.subagentMarkerCache == nil {

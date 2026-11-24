@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -36,14 +34,14 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 		return nil, err
 	}
 
-	roots, err := s.sessionMutationRoots(sessionID)
+	roots, err := sessionMutationRoots(s, sessionID)
 	if err != nil {
 		return nil, err
 	}
 
 	var projectID string
 	for _, root := range roots {
-		if resolved, _ := s.resolveWorkspaceProject(root.rootDir, sessionID, workspace); resolved != "" {
+		if resolved, _ := resolveWorkspaceProject(s, root.rootDir, sessionID, workspace); resolved != "" {
 			projectID = resolved
 			break
 		}
@@ -52,8 +50,8 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 	var moveErrors []error
 	updated := 0
 	for _, root := range roots {
-		ideScope := s.findIDEScopeForRoot(root)
-		if err := s.persistSessionWorkspace(root, ideScope, sessionID, workspace, projectID); err != nil {
+		ideScope := findIDEScopeForRoot(s, root)
+		if err := persistSessionWorkspace(s, root, ideScope, sessionID, workspace, projectID); err != nil {
 			moveErrors = append(moveErrors, err)
 			continue
 		}
@@ -73,7 +71,7 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 	for _, moveErr := range moveErrors {
 		result.Warnings = append(result.Warnings, moveErr.Error())
 	}
-	if status, checkErr := s.checkSessionWorkspace(sessionID, workspace, projectID); status != nil {
+	if status, checkErr := checkSessionWorkspace(s, sessionID, workspace, projectID); status != nil {
 		result.SyncedHosts = status.SyncedHosts
 		result.PendingHosts = status.PendingHosts
 		result.Warnings = append(result.Warnings, status.Warnings...)
@@ -86,7 +84,7 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 	return result, nil
 }
 
-func (s *StudioService) checkSessionWorkspace(id, workspace, projectID string) (*host.SessionWorkspaceSyncStatus, error) {
+func checkSessionWorkspace(s *StudioService, id, workspace, projectID string) (*host.SessionWorkspaceSyncStatus, error) {
 	if s.hostManager == nil {
 		return &host.SessionWorkspaceSyncStatus{SyncedHosts: []string{}, PendingHosts: []string{}, Warnings: []string{}}, nil
 	}
@@ -159,7 +157,7 @@ func workspaceFileURI(dir string) string {
 	return (&url.URL{Scheme: "file", Path: slash}).String()
 }
 
-func (s *StudioService) resolveWorkspaceProject(rootDir, id, workspace string) (string, error) {
+func resolveWorkspaceProject(s *StudioService, rootDir, id, workspace string) (string, error) {
 	if s.hostManager != nil {
 		ctx, cancel := context.WithTimeout(s.operationContext(), 3*time.Second)
 		defer cancel()
@@ -168,17 +166,17 @@ func (s *StudioService) resolveWorkspaceProject(rootDir, id, workspace string) (
 		}
 	}
 	if rootDir != "" {
-		singleMatch, multiFallback := resolveProjectFromSummaryDB(rootDir, id, workspace)
+		singleMatch, multiFallback := session.ResolveProjectFromSummaryDB(rootDir, id, workspace, normalizeWorkspaceValue)
 		if singleMatch != "" {
 			return singleMatch, nil
 		}
-		if projectID := resolveProjectFromConfigDir(rootDir, workspace); projectID != "" {
+		if projectID := session.ResolveProjectFromConfigDir(rootDir, workspace, normalizeWorkspaceValue); projectID != "" {
 			return projectID, nil
 		}
 		if multiFallback != "" {
 			return multiFallback, nil
 		}
-		custom, _ := readSessionCustomMetaFromBrainDir(filepath.Join(rootDir, "brain", id))
+		custom, _ := session.ReadCustomMetaFromBrainDir(filepath.Join(rootDir, "brain", id))
 		if custom.ProjectID != "" {
 			if dir, err := normalizeWorkspaceValue(custom.Workspace); err == nil && dir == workspace {
 				return custom.ProjectID, nil
@@ -186,139 +184,4 @@ func (s *StudioService) resolveWorkspaceProject(rootDir, id, workspace string) (
 		}
 	}
 	return "", nil
-}
-
-func resolveProjectFromSummaryDB(rootDir, id, workspace string) (singleMatch, multiRootFallback string) {
-	db, err := openSessionSummary(rootDir)
-	if err != nil || db == nil {
-		return "", ""
-	}
-	defer db.Close()
-	columns, err := sessionSummaryColumns(db)
-	if err != nil || !columns["project_id"] || !columns["workspace_uris"] {
-		return "", ""
-	}
-	query := "SELECT conversation_id, workspace_uris, project_id FROM conversation_summaries WHERE project_id IS NOT NULL AND project_id NOT IN ('', 'outside-of-project')"
-	if columns["last_modified_time"] {
-		query += " ORDER BY last_modified_time DESC"
-	}
-	rows, err := db.Query(query)
-	if err != nil {
-		return "", ""
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var rowID, urisJSON, projectID string
-		if err := rows.Scan(&rowID, &urisJSON, &projectID); err != nil || rowID == id {
-			continue
-		}
-		var uris []string
-		if json.Unmarshal([]byte(urisJSON), &uris) != nil {
-			continue
-		}
-		matched := false
-		uniqueDirs := make(map[string]bool, len(uris))
-		for _, uri := range uris {
-			if dir, err := normalizeWorkspaceValue(uri); err == nil {
-				uniqueDirs[dir] = true
-				if dir == workspace {
-					matched = true
-				}
-			}
-		}
-		if matched {
-			if len(uniqueDirs) == 1 {
-				return projectID, ""
-			}
-			if multiRootFallback == "" {
-				multiRootFallback = projectID
-			}
-		}
-	}
-	return "", multiRootFallback
-}
-
-func resolveProjectFromConfigDir(rootDir, workspace string) string {
-	for _, dir := range []string{
-		filepath.Join(filepath.Dir(rootDir), "config", "projects"),
-		filepath.Join(rootDir, "config", "projects"),
-	} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		var singleMatches []string
-		var multiMatches []string
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-			if err != nil {
-				continue
-			}
-			var proj struct {
-				ID               string `json:"id"`
-				ProjectResources struct {
-					Resources []struct {
-						FolderURI string `json:"folderUri"`
-						GitFolder *struct {
-							FolderURI string `json:"folderUri"`
-						} `json:"gitFolder"`
-					} `json:"resources"`
-				} `json:"projectResources"`
-			}
-			if json.Unmarshal(raw, &proj) != nil || strings.TrimSpace(proj.ID) == "" {
-				continue
-			}
-			uniqueDirs := make(map[string]bool)
-			for _, res := range proj.ProjectResources.Resources {
-				folders := []string{res.FolderURI}
-				if res.GitFolder != nil {
-					folders = append(folders, res.GitFolder.FolderURI)
-				}
-				for _, folder := range folders {
-					if folder == "" {
-						continue
-					}
-					if normalized, err := normalizeWorkspaceValue(folder); err == nil {
-						uniqueDirs[normalized] = true
-					}
-				}
-			}
-			if uniqueDirs[workspace] {
-				if len(uniqueDirs) == 1 {
-					singleMatches = append(singleMatches, proj.ID)
-				} else {
-					multiMatches = append(multiMatches, proj.ID)
-				}
-			}
-		}
-		if len(singleMatches) == 1 {
-			return singleMatches[0]
-		}
-		if len(singleMatches) == 0 && len(multiMatches) == 1 {
-			return multiMatches[0]
-		}
-	}
-	return ""
-}
-
-func sessionSummaryColumns(db *sql.DB) (map[string]bool, error) {
-	rows, err := db.Query("PRAGMA table_info(conversation_summaries)")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	columns := make(map[string]bool)
-	for rows.Next() {
-		var cid, notnull, pk int
-		var name, kind string
-		var def any
-		if err := rows.Scan(&cid, &name, &kind, &notnull, &def, &pk); err != nil {
-			return nil, err
-		}
-		columns[name] = true
-	}
-	return columns, rows.Err()
 }

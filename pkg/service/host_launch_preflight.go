@@ -31,15 +31,15 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	}
 
 	// 1. 未接管宿主直连官方，不经 Studio 注入模型目录，跳过预检。
-	if !s.isHostManagedForLaunch(ht) {
+	if !isHostManagedForLaunch(s, ht) {
 		result.SkipReason = "not_managed"
 		return result
 	}
 
 	// 2. 当前尚无可用官方目录账号（未登录或未录入）时不阻断首次拉起登录。
-	_ = s.effectiveOfficialCatalogHost()
-	source := s.officialCatalogSource()
-	if _, err := s.resolveOfficialCatalogAccount(source.Host); err != nil {
+	_ = effectiveOfficialCatalogHost(s)
+	source := officialCatalogSource(s)
+	if _, err := resolveOfficialCatalogAccount(s, source.Host); err != nil {
 		result.SkipReason = "no_catalog_account"
 		return result
 	}
@@ -58,17 +58,17 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	}
 
 	// 5. 主动清理系统代理缓存与空闲连接，在短超时预算内强制在线同步官方目录。
-	s.refreshOutboundNetworkRoutes()
+	refreshOutboundNetworkRoutes(s.clientRegistry)
 	ctx, cancel := context.WithTimeout(s.operationContext(), hostLaunchPreflightTimeout)
 	defer cancel()
 
-	if err := s.syncOfficialModels(ctx); err != nil {
-		return s.buildFailedLaunchPreflightResult(result, err)
+	if err := syncOfficialModels(s, ctx); err != nil {
+		return buildFailedLaunchPreflightResult(s, result, err)
 	}
 
 	modelCount := 0
 	if s.catalogProbe != nil {
-		modelCount = s.catalogProbe.VisibleModelCount(s.officialCatalogSource())
+		modelCount = s.catalogProbe.VisibleModelCount(officialCatalogSource(s))
 	}
 	result.Status = model.HostLaunchPreflightOK
 	result.ModelCount = modelCount
@@ -76,14 +76,15 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	return result
 }
 
-func (s *StudioService) buildFailedLaunchPreflightResult(
+func buildFailedLaunchPreflightResult(
+	s *StudioService,
 	base model.HostLaunchPreflightResult,
 	err error,
 ) model.HostLaunchPreflightResult {
 	base.Status = model.HostLaunchPreflightFailed
 	base.Message = strings.TrimSpace(err.Error())
 	if s.catalogProbe != nil {
-		curSource := s.officialCatalogSource()
+		curSource := officialCatalogSource(s)
 		base.ModelCount = s.catalogProbe.VisibleModelCount(curSource)
 		base.HasCachedCatalog = base.ModelCount > 0
 	}
@@ -115,11 +116,11 @@ func (s *StudioService) buildFailedLaunchPreflightResult(
 	return base
 }
 
-func (s *StudioService) isHostManagedForLaunch(ht model.HostType) bool {
+func isHostManagedForLaunch(s *StudioService, ht model.HostType) bool {
 	if s == nil {
 		return false
 	}
-	for _, h := range s.observedHostsSnapshot() {
+	for _, h := range s.hostSup.observedSnapshot() {
 		if normalizePreflightHostType(string(h.Type)) == ht {
 			return h.IntegrationState == model.IntegrationManaged
 		}

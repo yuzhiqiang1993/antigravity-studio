@@ -16,7 +16,9 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	_ "modernc.org/sqlite"
 )
 
 func sessionStateFixture(t *testing.T, path string, value any) *sql.DB {
@@ -76,11 +78,11 @@ func TestSessionReferencesStructuredWALAndCatalog(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(ideRoot, "brain", child, ".system_generated", "logs", "transcript.jsonl"), "x")
 	writeSessionFixture(t, filepath.Join(ideRoot, "brain", id, ".system_generated", "subagents", child+".json"), "{}")
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}}}
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if refs.incomplete || refs.byID[other] != nil {
 		t.Fatalf("bad references: %+v", refs)
 	}
-	items := svc.buildSessionCatalog()
+	items := buildSessionCatalog(svc)
 	if len(items) != 1 || items[0].ID != id {
 		t.Fatalf("catalog = %+v", items)
 	}
@@ -92,7 +94,7 @@ func TestSessionReferencesStructuredWALAndCatalog(t *testing.T) {
 	if filtered, err := svc.GetSessions(model.SessionFilter{SourceType: &app}); err != nil || len(filtered) != 0 {
 		t.Fatalf("shared root must not match App filter when references exist: %+v, %v", filtered, err)
 	}
-	root, source, err := svc.sessionMutationTarget(id)
+	root, source, err := sessionMutationTarget(svc, id)
 	if err != nil || root.rootDir != appRoot || source != items[0].SourceType {
 		t.Fatalf("mutation changed: %+v %s %v", root, source, err)
 	}
@@ -123,18 +125,18 @@ func TestSessionReferencesPartialFailureKeepsAllEvidence(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(cliRoot, "conversations", id+".pb"), "physical")
 	writeSessionFixture(t, filepath.Join(cliRoot, "brain", id, ".system_generated", "logs", "transcript.jsonl"), "{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n")
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceCLI, cliRoot}}}
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if !refs.incomplete || !refs.byID[id]["ide"] || !refs.byID[second]["ide"] || !refs.byID[id]["vscode"] {
 		t.Fatalf("partial read lost valid references: %+v", refs)
 	}
-	items := svc.buildSessionCatalog()
+	items := buildSessionCatalog(svc)
 	if len(items) != 1 || items[0].SourceType != "vscode" ||
 		!reflect.DeepEqual(items[0].SourceHosts, []string{"ide", "cli", "vscode"}) ||
 		!reflect.DeepEqual(items[0].SourceInferredHosts, []string{"cli"}) ||
 		!items[0].SourceInferred || !items[0].SourceDetectionIncomplete {
 		t.Fatalf("mixed evidence = %+v", items)
 	}
-	root, source, err := svc.sessionMutationTarget(id)
+	root, source, err := sessionMutationTarget(svc, id)
 	if err != nil || root.rootDir != appRoot || source != "vscode" {
 		t.Fatalf("mutation target changed: %+v, %s, %v", root, source, err)
 	}
@@ -165,7 +167,7 @@ func TestSessionReferencesVSCodeStableAndInsiders(t *testing.T) {
 		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	}
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
-	items, incomplete := svc.buildSessionCatalogWithStatus()
+	items, incomplete := buildSessionCatalogWithStatus(svc)
 	if !incomplete || len(items) != 4 {
 		t.Fatalf("catalog = %+v, incomplete=%v", items, incomplete)
 	}
@@ -190,7 +192,7 @@ func TestSessionReferencesVSCodeStableAndInsiders(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSessionFixture(t, stable, "not sqlite")
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if !refs.incomplete || !refs.byID[insidersID]["vscode"] || !refs.byID[workspaceID]["vscode"] {
 		t.Fatalf("broken global database lost other references: %+v", refs)
 	}
@@ -261,15 +263,15 @@ func TestSessionReferenceOnlyDiscoveryPreservesMutationPriority(t *testing.T) {
 	}
 	writeSessionFixture(t, filepath.Join(ideRoot, "conversations", first+".pb"), "physical")
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}}}
-	items := svc.buildSessionCatalog()
+	items := buildSessionCatalog(svc)
 	if len(items) != 2 {
 		t.Fatalf("index-only discovery: %+v", items)
 	}
-	root, _, err := svc.sessionMutationTarget(first)
+	root, _, err := sessionMutationTarget(svc, first)
 	if err != nil || root.rootDir != ideRoot {
 		t.Fatalf("existing target changed: %+v %v", root, err)
 	}
-	root, _, err = svc.sessionMutationTarget(second)
+	root, _, err = sessionMutationTarget(svc, second)
 	if err != nil || root.rootDir != appRoot {
 		t.Fatalf("new target missing: %+v %v", root, err)
 	}
@@ -281,12 +283,12 @@ func TestSessionReferencesMalformedLayoutIsIncomplete(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, filepath.Join(home, "app")}}}
-	if refs := svc.collectSessionReferences(); refs.incomplete {
+	if refs := collectSessionReferences(svc); refs.incomplete {
 		t.Fatal("absent hosts must not be treated as errors")
 	}
 	path, _ := host.ResolveStateDbPath(model.HostTypeIDE)
 	sessionStateFixture(t, path, map[string]any{"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": `{"rootNode":{"type":"split","children":42}}`}})
-	if refs := svc.collectSessionReferences(); !refs.incomplete {
+	if refs := collectSessionReferences(svc); !refs.incomplete {
 		t.Fatal("malformed layout reported as complete")
 	}
 }
@@ -307,14 +309,14 @@ func TestSessionReferencesCLIHistoryJSONValues(t *testing.T) {
 		`{"conversationId":"","sessionId":%q}`+"\n"+
 		`{"conversationId":null,"sessionId":%q}`+"\n", id, ignored, fallback, emptyFallback, nullFallback)
 	writeSessionFixture(t, path, history)
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if refs.incomplete || !refs.byID[id]["cli"] || !refs.byID[fallback]["cli"] ||
 		!refs.byID[emptyFallback]["cli"] || !refs.byID[nullFallback]["cli"] || refs.byID[ignored] != nil {
 		t.Fatalf("valid CLI references = %+v", refs)
 	}
 	for _, bad := range []string{"{broken", `{"conversationId":42}`, `{"sessionId":42}`} {
 		writeSessionFixture(t, path, "[1,2]\n{\"conversationId\":\""+id+"\"}\n"+bad+"\n")
-		refs = svc.collectSessionReferences()
+		refs = collectSessionReferences(svc)
 		if !refs.incomplete || !refs.byID[id]["cli"] {
 			t.Fatalf("invalid history %q = %+v", bad, refs)
 		}
@@ -328,7 +330,7 @@ func TestSessionReferencesCLIHistoryJSONValues(t *testing.T) {
 	physical := filepath.Join(app, "conversations", fallback+".pb")
 	writeSessionFixture(t, physical, "physical")
 	svc.sessionRootsOverride = append([]sessionRoot{{model.SessionSourceStandaloneApp, app}}, svc.sessionRootsOverride...)
-	refs = svc.collectSessionReferences()
+	refs = collectSessionReferences(svc)
 	if !refs.byID[fallback][model.SessionSourceCLI] || !refs.byID[fallback][model.SessionSourceIDE] {
 		t.Fatalf("expected both CLI and IDE references for fallback: %+v", refs.byID[fallback])
 	}
@@ -366,7 +368,7 @@ func TestSessionReferencesIgnoreWeakVSCodeFingerprint(t *testing.T) {
 		t.Fatalf("fixture did not exercise legacy fingerprint: %s", source)
 	}
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
-	items := svc.buildSessionCatalog()
+	items := buildSessionCatalog(svc)
 	if len(items) != 3 {
 		t.Fatalf("catalog = %+v", items)
 	}
@@ -466,11 +468,11 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	physical := filepath.Join(root, "conversations", id+".pb")
 	writeSessionFixture(t, physical, "physical")
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if refs.incomplete || !refs.byID[id]["ide"] || !refs.byID[priorityID]["ide"] || refs.byID[unrelated] != nil {
 		t.Fatalf("structured IDE summaries = %+v", refs)
 	}
-	items, incomplete := svc.buildSessionCatalogWithStatus()
+	items, incomplete := buildSessionCatalogWithStatus(svc)
 	if incomplete || len(items) != 1 || !reflect.DeepEqual(items[0].SourceHosts, []string{"ide"}) {
 		t.Fatalf("IDE summary catalog = %+v, incomplete=%v", items, incomplete)
 	}
@@ -486,7 +488,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO ItemTable VALUES ('large.trajectorySummaries', zeroblob(?))`, maxSessionStateBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	refs = svc.collectSessionReferences()
+	refs = collectSessionReferences(svc)
 	if !refs.incomplete || !refs.byID[id]["ide"] || !refs.byID[priorityID]["ide"] || !refs.byID[partialID]["ide"] {
 		t.Fatalf("partial IDE summaries = %+v", refs)
 	}
@@ -528,7 +530,7 @@ func TestSessionCatalogDeclaredHostSources(t *testing.T) {
 		map[string]any{"type": "pane", "cascadeId": "declared-app"},
 	}}}}})
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
-	items, incomplete := svc.buildSessionCatalogWithStatus()
+	items, incomplete := buildSessionCatalogWithStatus(svc)
 	if incomplete || len(items) != len(tests) {
 		t.Fatalf("catalog = %+v, incomplete=%v", items, incomplete)
 	}
@@ -572,7 +574,7 @@ func TestSessionCatalogAppSummaryErrors(t *testing.T) {
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
 	check := func(wantIncomplete bool) {
 		t.Helper()
-		items, incomplete := svc.buildSessionCatalogWithStatus()
+		items, incomplete := buildSessionCatalogWithStatus(svc)
 		if incomplete != wantIncomplete || len(items) != 1 || items[0].SourceDetectionIncomplete != wantIncomplete {
 			t.Fatalf("summary status = %+v, incomplete=%v", items, incomplete)
 		}
@@ -602,7 +604,7 @@ func TestSessionCatalogAppSummaryErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
-	items, _ := svc.buildSessionCatalogWithStatus()
+	items, _ := buildSessionCatalogWithStatus(svc)
 	if items[0].Title != "title" {
 		t.Fatalf("valid summary lost after truncated tag: %+v", items[0])
 	}
@@ -633,7 +635,7 @@ func TestSessionCatalogAppSummaryErrors(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "conversations", id+".pb")); err != nil {
 		t.Fatal(err)
 	}
-	items, incomplete := svc.buildSessionCatalogWithStatus()
+	items, incomplete := buildSessionCatalogWithStatus(svc)
 	if !incomplete || len(items) != 0 {
 		t.Fatalf("empty catalog lost summary error: %+v, incomplete=%v", items, incomplete)
 	}
@@ -672,7 +674,7 @@ func TestSessionReferencesLargeCLIHistory(t *testing.T) {
 	physical := filepath.Join(app, "conversations", "app-session-id.pb")
 	writeSessionFixture(t, physical, "physical")
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceCLI, cli}}}
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if refs.incomplete || !refs.byID["cli-session-id"]["cli"] {
 		t.Fatalf("large history = %+v", refs)
 	}
@@ -683,7 +685,7 @@ func TestSessionReferencesLargeCLIHistory(t *testing.T) {
 		t.Fatalf("unrelated session was not deleted: %v", err)
 	}
 	writeSessionFixture(t, path, `{"conversationId":"cli-session-id"}`+"\n"+strings.Repeat("x", 4<<20+1))
-	refs = svc.collectSessionReferences()
+	refs = collectSessionReferences(svc)
 	if !refs.incomplete || !refs.byID["cli-session-id"]["cli"] {
 		t.Fatalf("oversized history line = %+v", refs)
 	}
@@ -702,12 +704,12 @@ func TestSessionReferencesIncompleteAndCLIFallback(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), "{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n")
 	writeSessionFixture(t, filepath.Join(root, "history.jsonl"), "{\"display\":\"missing id\"}\n")
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceCLI, root}}}
-	items := svc.buildSessionCatalog()
+	items := buildSessionCatalog(svc)
 	if len(items) != 1 || !reflect.DeepEqual(items[0].SourceHosts, []string{"cli"}) || !reflect.DeepEqual(items[0].SourceInferredHosts, []string{"cli"}) || !items[0].SourceInferred || !items[0].SourceDetectionIncomplete {
 		t.Fatalf("fallback = %+v", items)
 	}
 	writeSessionFixture(t, filepath.Join(root, "history.jsonl"), "{\"conversationId\":\""+id+"\",\"display\":\"hello\"}\n")
-	items = svc.buildSessionCatalog()
+	items = buildSessionCatalog(svc)
 	if len(items) != 1 || items[0].SourceInferred || len(items[0].SourceInferredHosts) != 0 || !items[0].SourceDetectionIncomplete {
 		t.Fatalf("explicit CLI = %+v", items)
 	}
@@ -718,7 +720,7 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 	svc := &StudioService{paths: store.NewAppDataPaths(home)}
 
 	// 1. 正常无 context 调用
-	refs := svc.collectSessionReferences()
+	refs := collectSessionReferences(svc)
 	if refs.incomplete {
 		t.Fatalf("expected complete references for empty paths, got incomplete")
 	}
@@ -726,7 +728,7 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 	// 2. 传入已取消的外部 context，应检测到取消并置 incomplete = true
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	refsCancelled := svc.collectSessionReferences(ctx)
+	refsCancelled := collectSessionReferences(svc, ctx)
 	if !refsCancelled.incomplete {
 		t.Fatalf("expected incomplete=true when cancelled context passed")
 	}
@@ -736,16 +738,15 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 	lCtx, lCancel := context.WithCancel(context.Background())
 	svcLifecycle.lifecycle.ctx = lCtx
 	lCancel()
-	refsLifecycleCancelled := svcLifecycle.collectSessionReferences(svcLifecycle.operationContext())
+	refsLifecycleCancelled := collectSessionReferences(svcLifecycle, svcLifecycle.operationContext())
 	if !refsLifecycleCancelled.incomplete {
 		t.Fatalf("expected incomplete=true when StudioService lifecycle context is cancelled")
 	}
 
-	// 4. 验证 readCLIHistory 接收已取消 context 时立即返回 context 取消错误
+	// 4. 验证 ReadCLIHistoryRefs 接收已取消 context 时立即返回 context 取消错误
 	cliFile := filepath.Join(home, "history.jsonl")
 	writeSessionFixture(t, cliFile, "{\"conversationId\":\"c1\",\"display\":\"h1\"}\n")
-	var r sessionReferences
-	if err := r.readCLIHistory(ctx, cliFile); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled from readCLIHistory with cancelled ctx, got %v", err)
+	if _, err := session.ReadCLIHistoryRefs(ctx, cliFile, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from ReadCLIHistoryRefs with cancelled ctx, got %v", err)
 	}
 }

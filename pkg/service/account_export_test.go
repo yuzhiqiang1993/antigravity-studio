@@ -67,7 +67,7 @@ func TestExportAccountsToFileRoundTrip(t *testing.T) {
 	win := &mygo.Window{}
 	SetMainWindow(svc, win)
 	path := filepath.Join(t.TempDir(), "accounts.json")
-	gotPath, err := svc.exportAccountsToFile("studio", "导出账号", func(opts mygo.SaveDialogOptions) (string, error) {
+	gotPath, err := exportAccountsToFile(svc, "studio", "导出账号", func(opts mygo.SaveDialogOptions) (string, error) {
 		if !svc.mu.TryLock() {
 			t.Fatal("service lock held while displaying save dialog")
 		}
@@ -147,7 +147,7 @@ func TestExportAccountsToFileCancellationAndErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			got, err := svc.exportAccountsToFile("studio", "Export", func(mygo.SaveDialogOptions) (string, error) {
+			got, err := exportAccountsToFile(svc, "studio", "Export", func(mygo.SaveDialogOptions) (string, error) {
 				if tc.fail {
 					return filepath.Join(dir, "not-written.json"), dialogErr
 				}
@@ -164,7 +164,7 @@ func TestExportAccountsToFileCancellationAndErrors(t *testing.T) {
 	}
 	t.Run("write error", func(t *testing.T) {
 		dir := t.TempDir()
-		got, err := svc.exportAccountsToFile("studio", "Export", func(mygo.SaveDialogOptions) (string, error) {
+		got, err := exportAccountsToFile(svc, "studio", "Export", func(mygo.SaveDialogOptions) (string, error) {
 			return dir, nil
 		}, nil)
 		if got != "" || err == nil {
@@ -184,7 +184,7 @@ func TestExportAccountsToFileCancellationAndErrors(t *testing.T) {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
-		got, err := svc.exportAccountsToFile("studio", "Export", func(mygo.SaveDialogOptions) (string, error) {
+		got, err := exportAccountsToFile(svc, "studio", "Export", func(mygo.SaveDialogOptions) (string, error) {
 			return link, nil
 		}, nil)
 		if got != "" || err == nil {
@@ -224,7 +224,7 @@ func TestExportAccountsForFormat(t *testing.T) {
 		t.Fatalf("unexpected CPA object: %#v", cpaObject)
 	}
 	path := filepath.Join(t.TempDir(), "cpa.json")
-	if got, err := svc.exportAccountsToFile("cpa", "CPA", func(mygo.SaveDialogOptions) (string, error) {
+	if got, err := exportAccountsToFile(svc, "cpa", "CPA", func(mygo.SaveDialogOptions) (string, error) {
 		return path, nil
 	}, nil); err != nil || got != path {
 		t.Fatalf("single CPA file: %q, %v", got, err)
@@ -249,13 +249,13 @@ func TestExportAccountsForFormat(t *testing.T) {
 		t.Fatalf("unknown format must fail without echoing input: %q, %v", got, err)
 	}
 	for _, format := range []string{"refresh_tokens", "unknown"} {
-		if got, err := svc.exportAccountsToFile(format, "Export", nil, nil); got != "" || err == nil {
+		if got, err := exportAccountsToFile(svc, format, "Export", nil, nil); got != "" || err == nil {
 			t.Fatalf("%s should fail before opening a dialog: %q, %v", format, got, err)
 		}
 	}
 
 	path = filepath.Join(t.TempDir(), "sub2api.json")
-	if got, err := svc.exportAccountsToFile("sub2api", "Sub2API", func(mygo.SaveDialogOptions) (string, error) {
+	if got, err := exportAccountsToFile(svc, "sub2api", "Sub2API", func(mygo.SaveDialogOptions) (string, error) {
 		return path, nil
 	}, nil); err != nil || got != path {
 		t.Fatalf("Sub2API save: %q, %v", got, err)
@@ -332,11 +332,11 @@ func TestExportCPAAccountFiles(t *testing.T) {
 		}
 		return []string{parent}, nil
 	}
-	first, err := svc.exportAccountsToFile("cpa", "CPA", nil, selectDirectory)
+	first, err := exportAccountsToFile(svc, "cpa", "CPA", nil, selectDirectory)
 	if err != nil || filepath.Dir(first) != parent || !strings.HasPrefix(filepath.Base(first), "antigravity-studio-cpa-") {
 		t.Fatalf("batch export directory: %q, %v", first, err)
 	}
-	second, err := svc.exportAccountsToFile("cpa", "CPA", nil, selectDirectory)
+	second, err := exportAccountsToFile(svc, "cpa", "CPA", nil, selectDirectory)
 	if err != nil || first == second {
 		t.Fatalf("batch exports must not collide: %q, %v", second, err)
 	}
@@ -394,7 +394,7 @@ func TestExportCPAAccountFiles(t *testing.T) {
 		{name: "mkdir failure", paths: []string{keep}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := svc.exportAccountsToFile("cpa", "CPA", nil, func(mygo.OpenDialogOptions) ([]string, error) {
+			got, err := exportAccountsToFile(svc, "cpa", "CPA", nil, func(mygo.OpenDialogOptions) ([]string, error) {
 				return tc.paths, tc.err
 			})
 			if got != "" || (tc.name == "cancel" && err != nil) || (tc.name != "cancel" && err == nil) || (tc.err != nil && !errors.Is(err, tc.err)) {

@@ -68,12 +68,12 @@ type SubagentActivityRow struct {
 	StatusCode            int
 	Timestamp             int64
 	DurationMs            int64
-	TokensPerSecond       sql.NullFloat64
-	InputTokens           sql.NullInt64
-	OutputTokens          sql.NullInt64
-	CacheReadTokens       sql.NullInt64
-	CacheWriteTokens      sql.NullInt64
-	ReasoningTokens       sql.NullInt64
+	TokensPerSecond       *float64
+	InputTokens           int
+	OutputTokens          int
+	CacheReadTokens       int
+	CacheWriteTokens      int
+	ReasoningTokens       int
 	ModelID               string
 	IsOfficialPassthrough bool
 	ModelIdentityJSON     string
@@ -96,9 +96,9 @@ type ConversationHUDActivityRow struct {
 	CacheReadTokens       int
 	CacheWriteTokens      int
 	ReasoningTokens       int
-	DurationMs            sql.NullInt64
-	FirstTokenMs          sql.NullInt64
-	TokensPerSecond       sql.NullFloat64
+	DurationMs            *int64
+	FirstTokenMs          *int64
+	TokensPerSecond       *float64
 }
 
 // ListRecentLocalStepCandidates 查询最近时间窗内非辅助任务的会话活动记录，供本地活步骤追踪匹配。
@@ -156,9 +156,9 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 	rangeEnd := parentConvID + ":;"
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
-		       tokens_per_second, input_tokens, output_tokens, cache_read_tokens,
-		       cache_write_tokens, reasoning_tokens, coalesce(model_id, ''),
-		       is_official_passthrough, coalesce(model_identity_json, ''),
+		       tokens_per_second, coalesce(input_tokens, 0), coalesce(output_tokens, 0),
+		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
+		       coalesce(model_id, ''), is_official_passthrough, coalesce(model_identity_json, ''),
 		       coalesce(error_source, ''), coalesce(error_message, ''), coalesce(extra_metadata_json, '')
 		FROM activity_logs
 		WHERE (
@@ -176,14 +176,19 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 	var out []SubagentActivityRow
 	for rows.Next() {
 		var r SubagentActivityRow
+		var tps sql.NullFloat64
 		if err := rows.Scan(
 			&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
-			&r.TokensPerSecond, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
+			&tps, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
 			&r.CacheWriteTokens, &r.ReasoningTokens, &r.ModelID,
 			&r.IsOfficialPassthrough, &r.ModelIdentityJSON,
 			&r.ErrorSource, &r.ErrorMessage, &r.ExtraMetadataJSON,
 		); err != nil {
 			continue
+		}
+		if tps.Valid {
+			v := tps.Float64
+			r.TokensPerSecond = &v
 		}
 		out = append(out, r)
 	}
@@ -230,14 +235,28 @@ func (s *ActivityStore) ListConversationHUDActivityRows(ctx context.Context, con
 	for rows.Next() {
 		var r ConversationHUDActivityRow
 		var isSubInt int
+		var durMs, ftMs sql.NullInt64
+		var tps sql.NullFloat64
 		if err := rows.Scan(
 			&r.SessionID, &isSubInt, &r.CompressionState,
 			&r.ModelID, &r.IsOfficialPassthrough, &r.ModelIdentityJSON, &r.ExtraMetadataJSON,
 			&r.InputTokens, &r.OutputTokens,
 			&r.CacheReadTokens, &r.CacheWriteTokens, &r.ReasoningTokens,
-			&r.DurationMs, &r.FirstTokenMs, &r.TokensPerSecond,
+			&durMs, &ftMs, &tps,
 		); err != nil {
 			continue
+		}
+		if durMs.Valid {
+			v := durMs.Int64
+			r.DurationMs = &v
+		}
+		if ftMs.Valid {
+			v := ftMs.Int64
+			r.FirstTokenMs = &v
+		}
+		if tps.Valid {
+			v := tps.Float64
+			r.TokensPerSecond = &v
 		}
 		r.IsSubagent = isSubInt != 0
 		out = append(out, r)

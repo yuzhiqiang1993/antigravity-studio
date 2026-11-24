@@ -17,13 +17,13 @@ import (
 )
 
 // startActivityLogPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。
-func (s *StudioService) startActivityLogPruner(ctx context.Context) {
+func startActivityLogPruner(s *StudioService, ctx context.Context) {
 	if s.activityStore == nil {
 		return
 	}
 	prunerStop := s.lifecycle.prunerStop()
 	s.lifecycle.goTracked(func() {
-		s.pruneActivityLogsNowContext(ctx)
+		pruneActivityLogsNowContext(s, ctx)
 		if shouldSkipAutoBackgroundTasks() {
 			return
 		}
@@ -36,15 +36,15 @@ func (s *StudioService) startActivityLogPruner(ctx context.Context) {
 			case <-prunerStop:
 				return
 			case <-ticker.C:
-				s.pruneActivityLogsNowContext(ctx)
+				pruneActivityLogsNowContext(s, ctx)
 			}
 		}
 	})
 }
 
-func (s *StudioService) activityRetentionDays() int {
-	if s.configStore != nil {
-		if days := s.configStore.Get().ActivityRetentionDays; days > 0 {
+func activityRetentionDays(configStore *store.ConfigStore) int {
+	if configStore != nil {
+		if days := configStore.Get().ActivityRetentionDays; days > 0 {
 			return days
 		}
 	}
@@ -52,15 +52,15 @@ func (s *StudioService) activityRetentionDays() int {
 }
 
 // pruneActivityLogsNow 使用当前配置立即清理一次，保证保留周期修改无需重启即可生效。
-func (s *StudioService) pruneActivityLogsNow() {
-	s.pruneActivityLogsNowContext(s.operationContext())
+func pruneActivityLogsNow(s *StudioService) {
+	pruneActivityLogsNowContext(s, s.operationContext())
 }
 
-func (s *StudioService) pruneActivityLogsNowContext(ctx context.Context) {
+func pruneActivityLogsNowContext(s *StudioService, ctx context.Context) {
 	if s.activityStore == nil {
 		return
 	}
-	retentionDays := s.activityRetentionDays()
+	retentionDays := activityRetentionDays(s.configStore)
 	removed, err := s.activityStore.PruneLogs(ctx, retentionDays)
 	if err != nil {
 		log.Printf("[ActivityStore] 日志清理失败: %v", err)
@@ -80,18 +80,18 @@ func (s *StudioService) pruneActivityLogsNowContext(ctx context.Context) {
 // timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。
 // filters 为 nil 表示不做来源/模型筛选；支持 sources / models 多选集合过滤（兼容单值 model）。
 func (s *StudioService) GetUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	return s.queryUsageStats(timeRange, customRange, filters, false)
+	return queryUsageStats(s, timeRange, customRange, filters, false)
 }
 
 // RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。
 func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	s.maybeSyncPricingOnManualRefresh()
-	return s.queryUsageStats(timeRange, customRange, filters, true)
+	maybeSyncPricingOnManualRefresh(s)
+	return queryUsageStats(s, timeRange, customRange, filters, true)
 }
 
-func (s *StudioService) queryUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
+func queryUsageStats(s *StudioService, timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
 	s.pricing.commitMu.Lock()
-	pricing, err := s.pricingSnapshotLocked()
+	pricing, err := pricingSnapshotLocked(s)
 	repo := s.usageRepo
 	s.pricing.commitMu.Unlock()
 	if err != nil {
@@ -107,22 +107,14 @@ func (s *StudioService) queryUsageStats(timeRange string, customRange *model.Cus
 	return repo.QueryUsageStatsWithPricing(timeRange, customRange, filters, pricing, force)
 }
 
-func (s *StudioService) pricingSnapshot() (*store.PricingCatalog, error) {
+func pricingSnapshot(s *StudioService) (*store.PricingCatalog, error) {
 	s.pricing.commitMu.Lock()
 	defer s.pricing.commitMu.Unlock()
-	return s.pricingSnapshotLocked()
-}
-
-// currentPricingSnapshot 返回当前已加载计价目录的线程安全只读快照（不触发磁盘读取）。
-func (s *StudioService) currentPricingSnapshot() *store.PricingCatalog {
-	if s == nil {
-		return nil
-	}
-	return s.pricing.currentSnapshot()
+	return pricingSnapshotLocked(s)
 }
 
 // 调用方持有 pricing.commitMu；配置必须在锁内读取，不能发布并发保存前的旧配置。
-func (s *StudioService) pricingSnapshotLocked() (*store.PricingCatalog, error) {
+func pricingSnapshotLocked(s *StudioService) (*store.PricingCatalog, error) {
 	var cfg model.AppConfig
 	if s.configStore != nil {
 		cfg = s.configStore.Get()
@@ -168,7 +160,7 @@ func (s *StudioService) pricingSnapshotLocked() (*store.PricingCatalog, error) {
 
 // SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。
 func (s *StudioService) SearchPricingCatalog(query string, limit int) ([]model.PricingCatalogCandidate, error) {
-	snapshot, err := s.pricingSnapshot()
+	snapshot, err := pricingSnapshot(s)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +204,7 @@ func (s *StudioService) SetModelPricingOverride(targetKey string, override *mode
 	}); err != nil {
 		return err
 	}
-	if _, err := s.pricingSnapshot(); err != nil {
+	if _, err := pricingSnapshot(s); err != nil {
 		return err
 	}
 	return nil
@@ -228,8 +220,8 @@ func (s *StudioService) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.enrichActivityLogsSessionTitles(logs)
-	s.enrichActivityLogsPricing(logs)
+	enrichActivityLogsSessionTitles(s, logs)
+	enrichActivityLogsPricing(&s.pricing, logs)
 	return logs, nil
 }
 
@@ -242,18 +234,18 @@ func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.Acti
 	if err != nil {
 		return nil, err
 	}
-	s.enrichActivityLogsSessionTitles(res.Items)
-	s.enrichActivityLogsPricing(res.Items)
+	enrichActivityLogsSessionTitles(s, res.Items)
+	enrichActivityLogsPricing(&s.pricing, res.Items)
 	return &res, nil
 }
 
 // enrichActivityLogsPricing 读时按当前最新费率快照（含刚同步的新目录与用户 PricingOverrides）
 // 重算过期或未定价的日志费用投影，使活动日志页与用量大盘/HUD 保持一致。
-func (s *StudioService) enrichActivityLogsPricing(logs []model.ActivityLog) {
-	if s == nil || len(logs) == 0 {
+func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.ActivityLog) {
+	if pricing == nil || len(logs) == 0 {
 		return
 	}
-	snapshot := s.currentPricingSnapshot()
+	snapshot := pricing.currentSnapshot()
 	if snapshot == nil {
 		return
 	}
@@ -377,7 +369,7 @@ func (s *StudioService) GetActivityFilterFacets(limit int, query *model.Activity
 		for _, sf := range facets.Sessions {
 			reqs[sf.Key] = sf.Key
 		}
-		titleMap := s.resolveSessionTitleMap(reqs)
+		titleMap := resolveSessionTitleMap(s, reqs)
 		for i := range facets.Sessions {
 			if title, ok := titleMap[facets.Sessions[i].Key]; ok && strings.TrimSpace(title) != "" {
 				facets.Sessions[i].Label = strings.TrimSpace(title)

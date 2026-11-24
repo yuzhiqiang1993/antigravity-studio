@@ -2,10 +2,15 @@ package session
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -14,6 +19,59 @@ type cliHistoryCacheEntry struct {
 	mtimeNano int64
 	size      int64
 	items     map[string]CliConversation
+}
+
+// CLIHistoryRefCacheEntry 缓存 history.jsonl 扫描得到的有效会话 ID 列表。
+type CLIHistoryRefCacheEntry struct {
+	MtimeNano  int64
+	Size       int64
+	SessionIDs []string
+	Invalid    bool
+}
+
+// CLIHistoryRefCache 为 CLI history.jsonl 会话引用扫描提供零值可用的线程安全缓存。
+type CLIHistoryRefCache struct {
+	mu      sync.RWMutex
+	entries map[string]CLIHistoryRefCacheEntry
+}
+
+func (c *CLIHistoryRefCache) Get(path string) (CLIHistoryRefCacheEntry, bool) {
+	if c == nil {
+		return CLIHistoryRefCacheEntry{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.entries == nil {
+		return CLIHistoryRefCacheEntry{}, false
+	}
+	entry, ok := c.entries[path]
+	return entry, ok
+}
+
+func (c *CLIHistoryRefCache) Put(path string, entry CLIHistoryRefCacheEntry) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[string]CLIHistoryRefCacheEntry)
+	}
+	if len(c.entries) > 32 {
+		clear(c.entries)
+	}
+	c.entries[path] = entry
+	c.mu.Unlock()
+}
+
+func (c *CLIHistoryRefCache) Clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.entries != nil {
+		clear(c.entries)
+	}
+	c.mu.Unlock()
 }
 
 var (
@@ -153,6 +211,117 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 	}
 	cliHistoryCacheMu.Unlock()
 	return result
+}
+
+// ReadCLIHistoryRefs 读取 CLI history.jsonl 中的合法会话引用 ID（按固定文件快照扫描并支持缓存）。
+func ReadCLIHistoryRefs(ctx context.Context, path string, cache *CLIHistoryRefCache) ([]string, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("invalid CLI history")
+	}
+	if cache != nil {
+		if cached, ok := cache.Get(path); ok && cached.MtimeNano == info.ModTime().UnixNano() && cached.Size == info.Size() {
+			ids := slices.Clone(cached.SessionIDs)
+			if cached.Invalid {
+				return ids, fmt.Errorf("invalid CLI history")
+			}
+			return ids, nil
+		}
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	info, err = f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("invalid CLI history")
+	}
+
+	captured, invalid, err := scanCLIHistoryRefIDs(ctx, f, info.Size())
+	if err != nil {
+		return captured, err
+	}
+	current, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, current) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
+		return nil, fmt.Errorf("CLI history changed during scan")
+	}
+	if cache != nil {
+		cache.Put(path, CLIHistoryRefCacheEntry{
+			MtimeNano:  info.ModTime().UnixNano(),
+			Size:       info.Size(),
+			SessionIDs: slices.Clone(captured),
+			Invalid:    invalid,
+		})
+	}
+	if invalid {
+		return captured, fmt.Errorf("invalid CLI history")
+	}
+	return captured, nil
+}
+
+func scanCLIHistoryRefIDs(ctx context.Context, f *os.File, size int64) ([]string, bool, error) {
+	var captured []string
+	// Scan a fixed snapshot so an actively appended history cannot keep the read open indefinitely.
+	scanner := bufio.NewScanner(io.NewSectionReader(f, 0, size))
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	invalid := false
+	for scanner.Scan() {
+		if ctx != nil && ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		if strings.TrimSpace(scanner.Text()) == "" {
+			continue
+		}
+		var raw json.RawMessage
+		if !DecodeCLIHistoryLine(scanner.Text(), &raw) {
+			invalid = true
+			continue
+		}
+		var entry map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &entry); err != nil || entry == nil {
+			continue
+		}
+		var id string
+		if value, exists := entry["conversationId"]; exists {
+			if err := json.Unmarshal(value, &id); err != nil {
+				invalid = true
+				continue
+			}
+		}
+		if id == "" {
+			if value, exists := entry["sessionId"]; exists {
+				if err := json.Unmarshal(value, &id); err != nil {
+					invalid = true
+					continue
+				}
+			}
+		}
+		if trimmed := strings.TrimSpace(id); IsValidSessionID(trimmed) {
+			captured = append(captured, trimmed)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return captured, false, err
+	}
+	return captured, invalid, nil
 }
 
 // IsValidSessionID 过滤明显非法的会话 ID。

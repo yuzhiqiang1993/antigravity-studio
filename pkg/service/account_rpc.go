@@ -46,7 +46,7 @@ func (s *StudioService) DebugAccountAPI(accountID string, endpoint string, targe
 	if len(targetModel) > 0 {
 		modelID = targetModel[0]
 	}
-	return s.debugAccountAPI(accountID, endpoint, modelID)
+	return debugAccountAPI(s, accountID, endpoint, modelID)
 }
 
 // GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。
@@ -91,7 +91,7 @@ func (s *StudioService) EvaluateModelDispatch(draft model.AccountPoolRelayConfig
 	return s.accountPool.EvaluateModelDispatch(draft, catalogSnapshot)
 }
 
-func (s *StudioService) emitAccountMutation(emitServing bool) {
+func emitAccountMutation(s *StudioService, emitServing bool) {
 	s.enforceRelayAccountCountGuard()
 	if s.eventBus != nil && s.accountStore != nil {
 		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
@@ -106,12 +106,12 @@ func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
 	if err := s.accountStore.SaveAccount(acc); err != nil {
 		return err
 	}
-	s.pruneStaleAccountProxyClients()
-	s.emitAccountMutation(true)
+	pruneStaleAccountProxyClients(s)
+	emitAccountMutation(s, true)
 	return nil
 }
 
-func (s *StudioService) pruneStaleAccountProxyClients() {
+func pruneStaleAccountProxyClients(s *StudioService) {
 	if s == nil || s.clientRegistry == nil || s.accountStore == nil {
 		return
 	}
@@ -123,8 +123,8 @@ func (s *StudioService) DeleteAccount(id string) error {
 	if err := s.accountStore.DeleteAccount(id); err != nil {
 		return err
 	}
-	s.pruneStaleAccountProxyClients()
-	s.emitAccountMutation(true)
+	pruneStaleAccountProxyClients(s)
+	emitAccountMutation(s, true)
 	return nil
 }
 
@@ -137,11 +137,11 @@ func (s *StudioService) SetPrimaryAccount(id string) error {
 		s.accountPool.ClearCooldown(id)
 		s.accountPool.CheckAndRestoreHostRelay()
 	}
-	s.emitAccountMutation(true)
+	emitAccountMutation(s, true)
 	return nil
 }
 
-func (s *StudioService) emitAccountStoreAndPoolChanged() {
+func emitAccountStoreAndPoolChanged(s *StudioService) {
 	if s.eventBus != nil {
 		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 		s.eventBus.EmitAccountPoolServingChanged()
@@ -153,7 +153,7 @@ func (s *StudioService) TogglePinAccount(id string) error {
 	if err := s.accountStore.TogglePinAccount(id); err != nil {
 		return err
 	}
-	s.emitAccountStoreAndPoolChanged()
+	emitAccountStoreAndPoolChanged(s)
 	return nil
 }
 
@@ -164,9 +164,9 @@ func (s *StudioService) CleanInvalidAccounts() (int, error) {
 		return 0, err
 	}
 	if count > 0 {
-		s.pruneStaleAccountProxyClients()
+		pruneStaleAccountProxyClients(s)
 	}
-	s.emitAccountMutation(true)
+	emitAccountMutation(s, true)
 	return count, nil
 }
 
@@ -191,7 +191,7 @@ func (s *StudioService) CreateCustomTag(tag string) error {
 	if err := s.accountStore.CreateCustomTag(tag); err != nil {
 		return err
 	}
-	s.emitAccountStoreAndPoolChanged()
+	emitAccountStoreAndPoolChanged(s)
 	return nil
 }
 
@@ -200,7 +200,7 @@ func (s *StudioService) RenameCustomTag(oldTag, newTag string) error {
 	if err := s.accountStore.RenameCustomTag(oldTag, newTag); err != nil {
 		return err
 	}
-	s.emitAccountStoreAndPoolChanged()
+	emitAccountStoreAndPoolChanged(s)
 	return nil
 }
 
@@ -209,7 +209,7 @@ func (s *StudioService) DeleteCustomTag(tag string) error {
 	if err := s.accountStore.DeleteCustomTag(tag); err != nil {
 		return err
 	}
-	s.emitAccountStoreAndPoolChanged()
+	emitAccountStoreAndPoolChanged(s)
 	return nil
 }
 
@@ -218,7 +218,7 @@ func (s *StudioService) UpdateAccountTags(id string, tags []string, note string)
 	if err := s.accountStore.UpdateAccountTags(id, tags, note); err != nil {
 		return err
 	}
-	s.emitAccountStoreAndPoolChanged()
+	emitAccountStoreAndPoolChanged(s)
 	return nil
 }
 
@@ -227,8 +227,8 @@ func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.A
 	if err := s.accountStore.UpdateAccountProxyConfig(id, proxyConfig); err != nil {
 		return err
 	}
-	s.pruneStaleAccountProxyClients()
-	s.emitAccountStoreAndPoolChanged()
+	pruneStaleAccountProxyClients(s)
+	emitAccountStoreAndPoolChanged(s)
 	return nil
 }
 
@@ -255,8 +255,8 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 		if err := s.accountStore.SaveAccount(*acc); err != nil {
 			return nil, err
 		}
-		s.emitAccountMutation(true)
-		s.refreshQuotaAfterSignIn(acc)
+		emitAccountMutation(s, true)
+		refreshQuotaAfterSignIn(s, acc)
 		projected := accountForIPC(*acc)
 		return &projected, nil
 	}
@@ -266,7 +266,7 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 // refreshQuotaAfterSignIn 新账号入池后主动拉取一次额度，
 // 避免账号卡片停留在“配额未知”直到下一次定时轮询。
 // 异步执行：不拖慢登录返回；失败只记日志，不影响账号入池。
-func (s *StudioService) refreshQuotaAfterSignIn(acc *model.AccountInfo) {
+func refreshQuotaAfterSignIn(s *StudioService, acc *model.AccountInfo) {
 	if acc == nil || s.quotaService == nil {
 		return
 	}
@@ -297,8 +297,8 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 	if err := s.accountStore.SaveAccount(*acc); err != nil {
 		return nil, fmt.Errorf("保存新账号失败: %w", err)
 	}
-	s.emitAccountMutation(true)
-	s.refreshQuotaAfterSignIn(acc)
+	emitAccountMutation(s, true)
+	refreshQuotaAfterSignIn(s, acc)
 	projected := accountForIPC(*acc)
 	return &projected, nil
 }
@@ -322,7 +322,7 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 			res.SuccessCount = len(imported)
 			res.FailedCount = len(res.Errors)
 			if len(imported) > 0 {
-				s.emitAccountMutation(true)
+				emitAccountMutation(s, true)
 			}
 		}
 		projected := *res
@@ -394,7 +394,7 @@ func (s *StudioService) ExportAccountsForFormat(format string) (string, error) {
 
 // ExportAccountsToFile 安全导出凭据文件；CPA 多账号返回新建目录路径，取消时返回空路径。
 func (s *StudioService) ExportAccountsToFile(format string, title string) (string, error) {
-	return s.exportAccountsToFile(format, title, mygo.Dialog.Save, mygo.Dialog.Open)
+	return exportAccountsToFile(s, format, title, mygo.Dialog.Save, mygo.Dialog.Open)
 }
 
 // ImportAccounts 批量导入外部账号 JSON
@@ -434,8 +434,8 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 			return 0, err
 		}
 		if count > 0 {
-			s.pruneStaleAccountProxyClients()
-			s.emitAccountMutation(true)
+			pruneStaleAccountProxyClients(s)
+			emitAccountMutation(s, true)
 		}
 		return count, nil
 	}
@@ -483,8 +483,8 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		return 0, err
 	}
 	if count > 0 {
-		s.pruneStaleAccountProxyClients()
-		s.emitAccountMutation(true)
+		pruneStaleAccountProxyClients(s)
+		emitAccountMutation(s, true)
 	}
 	return count, nil
 }

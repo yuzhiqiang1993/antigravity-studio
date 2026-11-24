@@ -8,6 +8,7 @@ const (
 	SessionSourceStandaloneApp SessionSourceType = "standalone_app"
 	SessionSourceCLI           SessionSourceType = "cli"
 	SessionSourceVSCode        SessionSourceType = "vscode"
+	// 以下为历史保留常量（四宿主边界内不再新增解析映射；前端历史引用随 M4/M5 统筹收敛）。
 	SessionSourceIntelliJ      SessionSourceType = "intellij_idea"
 	SessionSourceAndroidStudio SessionSourceType = "android_studio"
 	SessionSourceXcode         SessionSourceType = "xcode"

@@ -38,29 +38,15 @@ const (
 	exchangeFetchTimeout   = 6 * time.Second
 )
 
-func (s *StudioService) pricingCatalogSourceURL() string {
-	if s == nil {
-		return DefaultPricingCatalogURL
-	}
-	return s.pricing.catalogSourceURL()
-}
-
-func (s *StudioService) exchangeRateSourceURLs() []string {
-	if s == nil {
-		return []string{defaultPrimaryExchangeURL, defaultFallbackExchangeURL}
-	}
-	return s.pricing.exchangeSourceURLs()
-}
-
-func (s *StudioService) hasCustomPricingPath() bool {
-	if s == nil || s.configStore == nil {
+func hasCustomPricingPath(configStore *store.ConfigStore) bool {
+	if configStore == nil {
 		return false
 	}
-	cfg := s.configStore.Get()
+	cfg := configStore.Get()
 	return cfg.CustomPricingPath != nil && strings.TrimSpace(*cfg.CustomPricingPath) != ""
 }
 
-func (s *StudioService) pricingHTTPClient(timeout time.Duration) *http.Client {
+func pricingHTTPClient(s *StudioService, timeout time.Duration) *http.Client {
 	var transport http.RoundTripper
 	if s != nil && s.clientRegistry != nil {
 		transport = s.clientRegistry.GlobalTransport()
@@ -73,11 +59,11 @@ func (s *StudioService) pricingHTTPClient(timeout time.Duration) *http.Client {
 
 // syncPricingCatalog 从远端同步最新费率目录并原子落盘至 Studio 主目录，
 // 随后立即发布新快照使代理记账、用量大盘与 HUD 生效。
-func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (bool, error) {
+func syncPricingCatalog(s *StudioService, ctx context.Context, force bool) (bool, error) {
 	if s == nil || s.paths == nil {
 		return false, nil
 	}
-	if s.hasCustomPricingPath() {
+	if hasCustomPricingPath(s.configStore) {
 		return false, nil
 	}
 	if ctx == nil {
@@ -87,7 +73,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 	s.pricing.syncMu.Lock()
 	defer s.pricing.syncMu.Unlock()
 
-	if s.hasCustomPricingPath() {
+	if hasCustomPricingPath(s.configStore) {
 		return false, nil
 	}
 	targetPath := s.paths.PricingCatalogFile()
@@ -100,7 +86,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 		}
 	}
 
-	fetchURL := s.pricingCatalogSourceURL()
+	fetchURL := s.pricing.catalogSourceURL()
 	reqCtx, cancel := context.WithTimeout(ctx, pricingFetchTimeout)
 	defer cancel()
 
@@ -112,7 +98,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Antigravity-Studio/1.0")
 
-	resp, err := s.pricingHTTPClient(pricingFetchTimeout).Do(req)
+	resp, err := pricingHTTPClient(s, pricingFetchTimeout).Do(req)
 	if err != nil {
 		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("fetch pricing catalog: %w", err)
@@ -163,7 +149,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 	}
 	s.pricing.syncLastFail = time.Time{}
 
-	if _, err := s.pricingSnapshot(); err != nil {
+	if _, err := pricingSnapshot(s); err != nil {
 		return !unchanged, fmt.Errorf("reload pricing snapshot: %w", err)
 	}
 	if !unchanged {
@@ -173,7 +159,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 }
 
 // syncExchangeRate 拉取权威 USD -> CNY 汇率并原子落盘至 exchange_rate_cache.json。
-func (s *StudioService) syncExchangeRate(ctx context.Context, force bool) (float64, error) {
+func syncExchangeRate(s *StudioService, ctx context.Context, force bool) (float64, error) {
 	if s == nil || s.paths == nil {
 		return 0, nil
 	}
@@ -194,9 +180,9 @@ func (s *StudioService) syncExchangeRate(ctx context.Context, force bool) (float
 		}
 	}
 
-	client := s.pricingHTTPClient(exchangeFetchTimeout)
+	client := pricingHTTPClient(s, exchangeFetchTimeout)
 	var lastErr error
-	for _, rawURL := range s.exchangeRateSourceURLs() {
+	for _, rawURL := range s.pricing.exchangeSourceURLs() {
 		reqCtx, cancel := context.WithTimeout(ctx, exchangeFetchTimeout)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 		if err != nil {
@@ -272,8 +258,8 @@ func parseUSDToCNYRate(raw []byte) (float64, bool) {
 // maybeSyncPricingOnManualRefresh 在用户手动刷新用量时按本地新鲜度触发费率补齐：
 // - 主目录文件缺失或已超 6 小时 TTL 时短超时同步等待，确保首次/过期场景刷新即刻生效；
 // - 文件未过期但已超 30 分钟时异步后台拉取，既不拖慢刷新响应又能及时追上当日新模型。
-func (s *StudioService) maybeSyncPricingOnManualRefresh() {
-	if s == nil || s.paths == nil || s.hasCustomPricingPath() {
+func maybeSyncPricingOnManualRefresh(s *StudioService) {
+	if s == nil || s.paths == nil || hasCustomPricingPath(s.configStore) {
 		return
 	}
 	if shouldSkipAutoBackgroundTasks() && strings.TrimSpace(s.pricing.catalogURL) == "" {
@@ -285,7 +271,7 @@ func (s *StudioService) maybeSyncPricingOnManualRefresh() {
 	if missingOrStale {
 		ctx, cancel := context.WithTimeout(s.operationContext(), pricingManualTimeout)
 		defer cancel()
-		if _, err := s.syncPricingCatalog(ctx, false); err != nil {
+		if _, err := syncPricingCatalog(s, ctx, false); err != nil {
 			log.Printf("[Pricing] 手动刷新同步费率目录失败（继续使用本地目录）: %v", err)
 		}
 		return
@@ -294,14 +280,14 @@ func (s *StudioService) maybeSyncPricingOnManualRefresh() {
 		return
 	}
 	s.spawnBackground(false, true, func(ctx context.Context) {
-		if _, err := s.syncPricingCatalog(ctx, true); err != nil {
+		if _, err := syncPricingCatalog(s, ctx, true); err != nil {
 			log.Printf("[Pricing] 后台拉新费率目录失败: %v", err)
 		}
 	})
 }
 
 // startPricingAndExchangeSync 启动费率目录（6h TTL）与汇率（24h TTL）后台自动同步循环。
-func (s *StudioService) startPricingAndExchangeSync(ctx context.Context) {
+func startPricingAndExchangeSync(s *StudioService, ctx context.Context) {
 	if s == nil || s.paths == nil {
 		return
 	}
@@ -321,13 +307,13 @@ func (s *StudioService) startPricingAndExchangeSync(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if _, err := s.syncPricingCatalog(ctx, false); err != nil && ctx.Err() == nil {
+			if _, err := syncPricingCatalog(s, ctx, false); err != nil && ctx.Err() == nil {
 				log.Printf("[Pricing] 后台同步费率目录失败（继续使用本地回退）: %v", err)
 			}
 			if ctx.Err() != nil {
 				return
 			}
-			if _, err := s.syncExchangeRate(ctx, false); err != nil && ctx.Err() == nil {
+			if _, err := syncExchangeRate(s, ctx, false); err != nil && ctx.Err() == nil {
 				log.Printf("[Pricing] 后台同步 USD/CNY 汇率失败（继续使用缓存/基准汇率）: %v", err)
 			}
 		}

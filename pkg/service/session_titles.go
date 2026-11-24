@@ -1,9 +1,7 @@
 package service
 
 import (
-	"database/sql"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -23,28 +21,13 @@ type cachedSessionTitle struct {
 	expiresAt time.Time
 }
 
-func (s *StudioService) titleNow() time.Time {
-	if s != nil {
-		return s.sessionMgr.now()
-	}
-	return time.Now()
-}
-
-// invalidateSessionTitleCache 清除指定会话的标题缓存（重命名或删除会话时调用）。
-func (s *StudioService) invalidateSessionTitleCache(sessionIDs ...string) {
-	if s == nil {
-		return
-	}
-	s.sessionMgr.invalidateTitles(sessionIDs...)
-}
-
 // EnrichActivityLogsSessionTitles 由应用组合根调用，为单条或批量日志回填可读会话标题（不暴露为 MyGo RPC）。
 func EnrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog) {
-	s.enrichActivityLogsSessionTitles(logs)
+	enrichActivityLogsSessionTitles(s, logs)
 }
 
 // enrichActivityLogsSessionTitles 为活动日志批量回填当前可读的会话标题（仅查页面内去重后的少量会话 ID）。
-func (s *StudioService) enrichActivityLogsSessionTitles(logs []model.ActivityLog) {
+func enrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog) {
 	if s == nil || len(logs) == 0 {
 		return
 	}
@@ -74,7 +57,7 @@ func (s *StudioService) enrichActivityLogsSessionTitles(logs []model.ActivityLog
 	if len(requests) == 0 {
 		return
 	}
-	resolved := s.resolveSessionTitleMap(requests)
+	resolved := resolveSessionTitleMap(s, requests)
 	for i := range logs {
 		lookupID := rowLookupKeys[i]
 		if lookupID == "" {
@@ -88,7 +71,7 @@ func (s *StudioService) enrichActivityLogsSessionTitles(logs []model.ActivityLog
 }
 
 // enrichActiveSessionsTitles 为在途拓扑节点批量回填所属会话标题。
-func (s *StudioService) enrichActiveSessionsTitles(sessions []model.ActiveSessionNodeState) {
+func enrichActiveSessionsTitles(s *StudioService, sessions []model.ActiveSessionNodeState) {
 	if s == nil || len(sessions) == 0 {
 		return
 	}
@@ -103,7 +86,7 @@ func (s *StudioService) enrichActiveSessionsTitles(sessions []model.ActiveSessio
 	if len(requests) == 0 {
 		return
 	}
-	resolved := s.resolveSessionTitleMap(requests)
+	resolved := resolveSessionTitleMap(s, requests)
 	for i := range sessions {
 		sid := strings.TrimSpace(sessions[i].SessionID)
 		if sid == "" {
@@ -128,29 +111,45 @@ func extractParentSessionIDFromMetadataJSON(raw *string) string {
 	return strings.TrimSpace(payload.ParentSessionID)
 }
 
-func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[string]string {
+func resolveSessionTitleMap(s *StudioService, requests map[string]string) map[string]string {
 	result := make(map[string]string, len(requests))
-	if s == nil || len(requests) == 0 {
-		return result
-	}
-	if s.paths == nil && len(s.sessionRootsOverride) == 0 {
+	if s == nil || len(requests) == 0 || (s.paths == nil && len(s.sessionRootsOverride) == 0) {
 		return result
 	}
 
-	now := s.titleNow()
+	now := s.sessionMgr.now()
+	uncached := s.sessionMgr.collectUncachedTitleIDs(requests, result, now)
+	if len(uncached) == 0 {
+		return result
+	}
+
+	directTitles := lookupSessionTitlesUncached(s, uncached)
+	resolveMissingParentTitles(s, requests, uncached, result, directTitles, now)
+
+	s.sessionMgr.storeCachedSessionTitles(uncached, directTitles, now)
+	for _, id := range uncached {
+		if title := directTitles[id]; title != "" {
+			result[id] = title
+		}
+	}
+	return result
+}
+
+func (c *sessionCoordinator) collectUncachedTitleIDs(requests, result map[string]string, now time.Time) []string {
 	uncached := make([]string, 0, len(requests))
 	seen := make(map[string]bool, len(requests))
 
-	s.sessionMgr.titleCacheMu.Lock()
-	if s.sessionMgr.titleCache == nil {
-		s.sessionMgr.titleCache = make(map[string]cachedSessionTitle)
+	c.titleCacheMu.Lock()
+	defer c.titleCacheMu.Unlock()
+	if c.titleCache == nil {
+		c.titleCache = make(map[string]cachedSessionTitle)
 	}
 	for id := range requests {
 		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
-		if entry, ok := s.sessionMgr.titleCache[id]; ok && now.Before(entry.expiresAt) {
+		if entry, ok := c.titleCache[id]; ok && now.Before(entry.expiresAt) {
 			if entry.title != "" {
 				result[id] = entry.title
 			}
@@ -158,65 +157,45 @@ func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[s
 		}
 		uncached = append(uncached, id)
 	}
-	s.sessionMgr.titleCacheMu.Unlock()
+	return uncached
+}
 
-	if len(uncached) == 0 {
-		return result
-	}
-
-	directTitles := s.lookupSessionTitlesUncached(uncached)
-
-	// 对直接命空（通常是子代理会话 ID 或 compound "parent::child"）做一次父会话兜底解析。
+func resolveMissingParentTitles(
+	s *StudioService,
+	requests map[string]string,
+	uncached []string,
+	result, directTitles map[string]string,
+	now time.Time,
+) {
 	parentByChild := make(map[string]string)
-	parentQueries := make([]string, 0)
+	var parentQueries []string
 	parentSeen := make(map[string]bool)
 	for _, id := range uncached {
 		if directTitles[id] != "" {
 			continue
 		}
-		parentID := strings.TrimSpace(requests[id])
-		if parentID == "" {
-			if prefix, _, found := strings.Cut(id, "::"); found {
-				parentID = strings.TrimSpace(prefix)
-			}
-		}
-		if parentID == "" && s.parentSessionResolver != nil {
-			parentID = strings.TrimSpace(s.parentSessionResolver(id))
-		}
+		parentID := resolveTitleParentID(s.parentSessionResolver, id, requests[id])
 		if parentID == "" || parentID == id {
 			continue
 		}
 		parentByChild[id] = parentID
-		if title, ok := directTitles[parentID]; ok && title != "" {
+		if directTitles[parentID] != "" || result[parentID] != "" || parentSeen[parentID] {
 			continue
 		}
-		if title, ok := result[parentID]; ok && title != "" {
-			continue
-		}
-		if !parentSeen[parentID] {
-			parentSeen[parentID] = true
-			// 先查父会话缓存是否仍然有效
-			var cachedParent string
-			var cacheHit bool
-			s.sessionMgr.titleCacheMu.Lock()
-			if entry, ok := s.sessionMgr.titleCache[parentID]; ok && now.Before(entry.expiresAt) {
-				cachedParent = entry.title
-				cacheHit = true
+		parentSeen[parentID] = true
+		cachedParent, hit := s.sessionMgr.getCachedTitle(parentID, now)
+		if hit {
+			if cachedParent != "" {
+				directTitles[parentID] = cachedParent
 			}
-			s.sessionMgr.titleCacheMu.Unlock()
-			if cacheHit {
-				if cachedParent != "" {
-					directTitles[parentID] = cachedParent
-				}
-			} else {
-				parentQueries = append(parentQueries, parentID)
-			}
+		} else {
+			parentQueries = append(parentQueries, parentID)
 		}
 	}
 
 	if len(parentQueries) > 0 {
-		extraParents := s.lookupSessionTitlesUncached(parentQueries)
-		s.storeCachedSessionTitles(parentQueries, extraParents, now)
+		extraParents := lookupSessionTitlesUncached(s, parentQueries)
+		s.sessionMgr.storeCachedSessionTitles(parentQueries, extraParents, now)
 		for pid, title := range extraParents {
 			if title != "" {
 				directTitles[pid] = title
@@ -229,30 +208,44 @@ func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[s
 			directTitles[childID] = directTitles[parentID]
 		}
 	}
-
-	s.storeCachedSessionTitles(uncached, directTitles, now)
-	for _, id := range uncached {
-		if title := directTitles[id]; title != "" {
-			result[id] = title
-		}
-	}
-	return result
 }
 
-func (s *StudioService) storeCachedSessionTitles(ids []string, titles map[string]string, now time.Time) {
-	s.sessionMgr.titleCacheMu.Lock()
-	defer s.sessionMgr.titleCacheMu.Unlock()
-	if s.sessionMgr.titleCache == nil {
-		s.sessionMgr.titleCache = make(map[string]cachedSessionTitle)
+func resolveTitleParentID(resolver func(string) string, id, hint string) string {
+	parentID := strings.TrimSpace(hint)
+	if parentID == "" {
+		if prefix, _, found := strings.Cut(id, "::"); found {
+			parentID = strings.TrimSpace(prefix)
+		}
 	}
-	if len(s.sessionMgr.titleCache) > sessionTitleMaxCacheEntries {
-		for k, entry := range s.sessionMgr.titleCache {
+	if parentID == "" && resolver != nil {
+		parentID = strings.TrimSpace(resolver(id))
+	}
+	return parentID
+}
+
+func (c *sessionCoordinator) getCachedTitle(id string, now time.Time) (string, bool) {
+	c.titleCacheMu.Lock()
+	defer c.titleCacheMu.Unlock()
+	if entry, ok := c.titleCache[id]; ok && now.Before(entry.expiresAt) {
+		return entry.title, true
+	}
+	return "", false
+}
+
+func (c *sessionCoordinator) storeCachedSessionTitles(ids []string, titles map[string]string, now time.Time) {
+	c.titleCacheMu.Lock()
+	defer c.titleCacheMu.Unlock()
+	if c.titleCache == nil {
+		c.titleCache = make(map[string]cachedSessionTitle)
+	}
+	if len(c.titleCache) > sessionTitleMaxCacheEntries {
+		for k, entry := range c.titleCache {
 			if !now.Before(entry.expiresAt) {
-				delete(s.sessionMgr.titleCache, k)
+				delete(c.titleCache, k)
 			}
 		}
-		if len(s.sessionMgr.titleCache) > sessionTitleMaxCacheEntries {
-			clear(s.sessionMgr.titleCache)
+		if len(c.titleCache) > sessionTitleMaxCacheEntries {
+			clear(c.titleCache)
 		}
 	}
 	for _, id := range ids {
@@ -261,7 +254,7 @@ func (s *StudioService) storeCachedSessionTitles(ids []string, titles map[string
 		if title != "" {
 			ttl = sessionTitlePositiveCacheTTL
 		}
-		s.sessionMgr.titleCache[id] = cachedSessionTitle{
+		c.titleCache[id] = cachedSessionTitle{
 			title:     title,
 			expiresAt: now.Add(ttl),
 		}
@@ -269,7 +262,7 @@ func (s *StudioService) storeCachedSessionTitles(ids []string, titles map[string
 }
 
 // lookupSessionTitlesUncached 定向查询指定会话 ID 的可读标题，不扫描全量历史会话目录。
-func (s *StudioService) lookupSessionTitlesUncached(ids []string) map[string]string {
+func lookupSessionTitlesUncached(s *StudioService, ids []string) map[string]string {
 	out := make(map[string]string, len(ids))
 	validIDs := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -282,142 +275,94 @@ func (s *StudioService) lookupSessionTitlesUncached(ids []string) map[string]str
 	}
 
 	bestPhysical := make(map[string]bool, len(validIDs))
-	for _, root := range s.sessionRoots() {
+	for _, root := range sessionRoots(s) {
 		if strings.TrimSpace(root.rootDir) == "" {
 			continue
 		}
-		// 1. 仅按需要定向读取 SQLite 汇总表
-		summaryRows, rowModMs := querySessionSummaryTitlesBatch(filepath.Join(root.rootDir, "conversation_summaries.db"), validIDs)
-
-		var pbIndex map[string]session.AgyHubSummaryItem
-		var pbModMs int64
-		pbLoaded := false
-
-		var cliHistory map[string]session.CliConversation
-		cliLoaded := false
-
-		for _, id := range validIDs {
-			brainDir := filepath.Join(root.rootDir, "brain", id)
-			hasPhysical := hasConversationStoreFile(root.rootDir, id) || dirExists(brainDir)
-
-			// 如果已有物理根命中标题，低优先级镜像根不再覆盖它。
-			if bestPhysical[id] && !hasPhysical {
-				continue
-			}
-
-			custom, _ := readSessionCustomMetaFromBrainDir(brainDir)
-			annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
-			row, hasRow := summaryRows[id]
-
-			// 仅当汇总库没有明确标题，或用户曾经手动重命名（需对比时间决定谁更新）时才解 protobuf 索引
-			needIndex := !hasRow || strings.TrimSpace(row.title) == "" || custom.TitleUpdatedAt > 0
-			var indexTitle string
-			if needIndex {
-				if !pbLoaded {
-					pbPath := jetboxSummariesProtoPath(root)
-					if fileExists(pbPath) {
-						pbModMs = latestFileModTimeMillis(pbPath)
-						pbIndex = session.DecodeAgyHubSummaries(pbPath)
-					}
-					pbLoaded = true
-				}
-				if pbIndex != nil {
-					indexTitle = pbIndex[id].Title
-				}
-			}
-
-			rowTitle := ""
-			thisRowModMs := rowModMs
-			if hasRow {
-				rowTitle = row.title
-				if ts := parseSessionTimestampMillis(row.lastModTime); ts > thisRowModMs {
-					thisRowModMs = ts
-				}
-			}
-
-			title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, pbModMs, rowTitle, thisRowModMs)
-
-			if title == "" && root.sourceType == model.SessionSourceCLI {
-				if !cliLoaded {
-					cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
-					cliLoaded = true
-				}
-				if cliHistory != nil {
-					title = cliHistory[id].Title
-				}
-			}
-
-			if title == "" && hasPhysical {
-				if tp := resolveTranscriptPath(brainDir); tp != "" {
-					if meta := session.ReadTranscriptMeta(tp); meta != nil {
-						title = meta.Title
-					}
-				}
-			}
-
-			if title == "" && hasRow {
-				title = row.preview
-			}
-
-			if title == "" && hasPhysical {
-				title = readTaskMarkdownTitle(brainDir)
-			}
-
-			cleaned := cleanSessionDisplayTitle(title)
-			if cleaned == "" {
-				continue
-			}
-			if hasPhysical {
-				out[id] = cleaned
-				bestPhysical[id] = true
-			} else if out[id] == "" {
-				out[id] = cleaned
-			}
-		}
+		lookupSessionTitlesInRoot(root, validIDs, out, bestPhysical)
 	}
 	return out
 }
 
-func querySessionSummaryTitlesBatch(dbPath string, ids []string) (map[string]appSessionRow, int64) {
-	rowsMap := make(map[string]appSessionRow)
-	if len(ids) == 0 || !fileExists(dbPath) {
-		return rowsMap, 0
-	}
-	info, err := os.Stat(dbPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return rowsMap, 0
-	}
-	modMs := latestFileModTimeMillis(dbPath, dbPath+"-wal")
-	db, err := openReadOnlySQLite(dbPath)
-	if err != nil {
-		return rowsMap, modMs
-	}
-	defer db.Close()
+func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
+	summaryRows, rowModMs := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, "conversation_summaries.db"), validIDs)
 
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args[i] = id
-	}
-	query := "SELECT conversation_id, title, preview, last_modified_time FROM conversation_summaries WHERE conversation_id IN (" + strings.Join(placeholders, ",") + ")"
-	res, err := db.Query(query, args...)
-	if err != nil {
-		return rowsMap, modMs
-	}
-	defer res.Close()
+	var pbIndex map[string]session.AgyHubSummaryItem
+	var pbModMs int64
+	pbLoaded := false
 
-	for res.Next() {
-		var id string
-		var title, preview, lastMod sql.NullString
-		if err := res.Scan(&id, &title, &preview, &lastMod); err != nil {
+	var cliHistory map[string]session.CliConversation
+	cliLoaded := false
+
+	for _, id := range validIDs {
+		brainDir := filepath.Join(root.rootDir, "brain", id)
+		hasPhysical := session.HasConversationStoreFile(root.rootDir, id) || session.DirExists(brainDir)
+		if bestPhysical[id] && !hasPhysical {
 			continue
 		}
-		rowsMap[id] = appSessionRow{
-			title:       title.String,
-			preview:     preview.String,
-			lastModTime: lastMod.String,
+
+		custom, _ := session.ReadCustomMetaFromBrainDir(brainDir)
+		annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
+		row, hasRow := summaryRows[id]
+
+		needIndex := !hasRow || strings.TrimSpace(row.Title) == "" || custom.TitleUpdatedAt > 0
+		var indexTitle string
+		if needIndex {
+			if !pbLoaded {
+				pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+				if session.FileExists(pbPath) {
+					pbModMs = session.LatestFileModTimeMillis(pbPath)
+					pbIndex = session.DecodeAgyHubSummaries(pbPath)
+				}
+				pbLoaded = true
+			}
+			if pbIndex != nil {
+				indexTitle = pbIndex[id].Title
+			}
+		}
+
+		rowTitle := ""
+		thisRowModMs := rowModMs
+		if hasRow {
+			rowTitle = row.Title
+			if ts := parseSessionTimestampMillis(row.LastModTime); ts > thisRowModMs {
+				thisRowModMs = ts
+			}
+		}
+
+		title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, pbModMs, rowTitle, thisRowModMs)
+		if title == "" && root.sourceType == model.SessionSourceCLI {
+			if !cliLoaded {
+				cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
+				cliLoaded = true
+			}
+			if cliHistory != nil {
+				title = cliHistory[id].Title
+			}
+		}
+		if title == "" && hasPhysical {
+			if tp := session.ResolveTranscriptPath(brainDir); tp != "" {
+				if meta := session.ReadTranscriptMeta(tp); meta != nil {
+					title = meta.Title
+				}
+			}
+		}
+		if title == "" && hasRow {
+			title = row.Preview
+		}
+		if title == "" && hasPhysical {
+			title = session.ReadTaskMarkdownTitle(brainDir)
+		}
+
+		cleaned := cleanSessionDisplayTitle(title)
+		if cleaned == "" {
+			continue
+		}
+		if hasPhysical {
+			out[id] = cleaned
+			bestPhysical[id] = true
+		} else if out[id] == "" {
+			out[id] = cleaned
 		}
 	}
-	return rowsMap, modMs
 }

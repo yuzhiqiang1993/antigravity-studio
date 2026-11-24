@@ -60,7 +60,7 @@ func newUpstreamHealthTestService(t *testing.T, cloudCodeURL string) (*StudioSer
 		Paths: paths,
 	})
 	t.Cleanup(func() { CloseStudioService(svc) })
-	svc.updateObservedHosts([]model.HostDetailedStatus{
+	updateObservedHosts(svc, []model.HostDetailedStatus{
 		{
 			Type:             model.HostTypeApp,
 			IsInstalled:      true,
@@ -91,7 +91,7 @@ func TestUpstreamHealthMonitorDebounceIsolationAndDesktopCooldown(t *testing.T) 
 	})
 
 	// 1. 推理请求单次网络抖动不应立即升级全局告警
-	svc.handleProxyUpstreamHealthSignal(proxy.UpstreamHealthSignal{
+	handleProxyUpstreamHealthSignal(svc, proxy.UpstreamHealthSignal{
 		Healthy:     false,
 		Kind:        model.UpstreamHealthNetworkUnreachable,
 		Source:      "proxy_request",
@@ -103,7 +103,7 @@ func TestUpstreamHealthMonitorDebounceIsolationAndDesktopCooldown(t *testing.T) 
 	}
 
 	// 2. 30 秒内第二次推理传输错误应升级为 unhealthy 并发送一次后台桌面通知
-	svc.handleProxyUpstreamHealthSignal(proxy.UpstreamHealthSignal{
+	handleProxyUpstreamHealthSignal(svc, proxy.UpstreamHealthSignal{
 		Healthy:     false,
 		Kind:        model.UpstreamHealthNetworkUnreachable,
 		Source:      "proxy_request",
@@ -124,13 +124,13 @@ func TestUpstreamHealthMonitorDebounceIsolationAndDesktopCooldown(t *testing.T) 
 			Port:     18080,
 		},
 	}
-	svc.observeUpstreamError("catalog_sync", scopedAcc, errors.New("UNSUPPORTED_LOCATION"), true)
+	observeUpstreamError(svc, "catalog_sync", scopedAcc, errors.New("UNSUPPORTED_LOCATION"), true)
 	if got := svc.GetUpstreamHealth(); got.Kind != model.UpstreamHealthNetworkUnreachable {
 		t.Fatalf("scoped account proxy error should not overwrite global health, got %+v", got)
 	}
 
 	// 4. 任意全局 2xx 立即恢复健康
-	svc.handleProxyUpstreamHealthSignal(proxy.UpstreamHealthSignal{
+	handleProxyUpstreamHealthSignal(svc, proxy.UpstreamHealthSignal{
 		Healthy:     true,
 		Kind:        model.UpstreamHealthHealthy,
 		Source:      "proxy_request",
@@ -141,13 +141,13 @@ func TestUpstreamHealthMonitorDebounceIsolationAndDesktopCooldown(t *testing.T) 
 	}
 
 	// 5. 401 凭据错误不应把健康态变成节点异常
-	svc.observeUpstreamError("catalog_sync", nil, errors.New("HTTP 401 Unauthorized: Access Token 已失效"), true)
+	observeUpstreamError(svc, "catalog_sync", nil, errors.New("HTTP 401 Unauthorized: Access Token 已失效"), true)
 	if got := svc.GetUpstreamHealth(); got.Status != model.UpstreamStatusHealthy {
 		t.Fatalf("401 auth error should not mark node unhealthy, got %+v", got)
 	}
 
 	// 6. location_unsupported 单次立即告警
-	svc.handleProxyUpstreamHealthSignal(proxy.UpstreamHealthSignal{
+	handleProxyUpstreamHealthSignal(svc, proxy.UpstreamHealthSignal{
 		Healthy:     false,
 		Kind:        model.UpstreamHealthLocationUnsupported,
 		Source:      "proxy_request",

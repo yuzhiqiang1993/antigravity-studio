@@ -9,7 +9,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
-func (s *StudioService) buildComposerHUDMetrics(
+func buildComposerHUDMetrics(
+	s *StudioService,
 	ctx context.Context,
 	hostType model.HostType,
 	conversationID string,
@@ -19,9 +20,10 @@ func (s *StudioService) buildComposerHUDMetrics(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	style := s.currentOptimizeStyle()
-	optModel := s.currentOptimizeModel()
-	lang := s.currentHUDLanguage()
+	style := model.PromptOptimizeStyleConcise
+	var cfgStore = s.configStore
+	optModel := currentOptimizeModel(cfgStore)
+	lang := currentHUDLanguage(cfgStore)
 	nowMs := time.Now().UnixMilli()
 	convID, ok := normalizeHUDConversationID(conversationID)
 	if !ok || convID == "" {
@@ -31,18 +33,18 @@ func (s *StudioService) buildComposerHUDMetrics(
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
-	inFlight := s.findActiveInFlightSession(convID)
-	hostDirect := inFlight == nil && s.isHUDHostDirect(ctx, hostType, convID)
-	base, sessionAgg := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
+	inFlight := findActiveInFlightSession(s.proxyServer, convID)
+	hostDirect := inFlight == nil && isHUDHostDirect(s, ctx, hostType, convID)
+	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
 	if inFlight == nil && (hostDirect || isPassiveDirectHUDSnapshot(base)) {
-		s.applyDirectHostHUDOverride(ctx, hostType, convID, base, domModelLabel, domLimit, lang)
+		applyDirectHostHUDOverride(s, ctx, hostType, convID, base, domModelLabel, domLimit, lang)
 	}
 	out := base
 	if inFlight != nil {
 		if inFlight.ActionKind == "local_tool" {
-			out = s.applyLocalStepHUDMetrics(base, inFlight, convID, lang, nowMs)
+			out = applyLocalStepHUDMetrics(s, base, inFlight, convID, lang, nowMs)
 		} else {
-			out = s.applyInFlightHUDMetrics(base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
+			out = applyInFlightHUDMetrics(s, base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
 		}
 	} else if out != nil {
 		var lastTs, lastEndMs int64
@@ -53,7 +55,7 @@ func (s *StudioService) buildComposerHUDMetrics(
 				lastEndMs += *out.Performance.DurationMs
 			}
 		}
-		if step, _, _, ok := s.findValidLocalLiveStep(convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
+		if step, _, _, ok := findValidLocalLiveStep(s, convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
 			actionKind, toolName, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
 			localSess := model.ActiveSessionNodeState{
 				SessionID:      convID,
@@ -63,10 +65,10 @@ func (s *StudioService) buildComposerHUDMetrics(
 				ActionTarget:   actionTarget,
 				ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
 			}
-			out = s.applyLocalStepHUDMetrics(base, &localSess, convID, lang, nowMs)
+			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
 		}
 	}
-	subagents, inFlightSubTokens := s.collectHUDSubagentsSummary(ctx, convID, nowMs, lang)
+	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang)
 	out.Subagents = subagents
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
@@ -78,7 +80,8 @@ func (s *StudioService) buildComposerHUDMetrics(
 	return out
 }
 
-func (s *StudioService) resolveCommittedComposerHUDMetrics(
+func resolveCommittedComposerHUDMetrics(
+	s *StudioService,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -89,7 +92,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	lang string,
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
-	l1Metrics, l1Agg, l1HasUsage := s.queryHUDGatewaySession(ctx, convID, style, domLimit, lang)
+	l1Metrics, l1Agg, l1HasUsage := queryHUDGatewaySession(s, ctx, convID, style, domLimit, lang)
 	var dbDetail session.SessionDBHUDDetail
 	var dbOK bool
 	nowMs := time.Now().UnixMilli()
@@ -97,11 +100,11 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 		if cachedDetail, cachedOK, hit := s.hud.loadStreamingDBCache(convID, nowMs); hit {
 			dbDetail, dbOK = cachedDetail, cachedOK
 		} else {
-			dbDetail, dbOK = s.readSessionDBHUDDetail(convID)
+			dbDetail, dbOK = readSessionDBHUDDetail(s, convID)
 			s.hud.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
 		}
 	} else {
-		dbDetail, dbOK = s.readSessionDBHUDDetail(convID)
+		dbDetail, dbOK = readSessionDBHUDDetail(s, convID)
 		s.hud.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
 	}
 	l1Stale := isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
@@ -130,7 +133,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
 	if !skipSlowRPC {
-		if l2aMetrics := s.queryHUDCascadeRPCSnapshot(ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
+		if l2aMetrics := queryHUDCascadeRPCSnapshot(s, ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
 			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Agg, dbDetail, dbOK, dbSteps, hostDirect), l1Agg
 		}
 	}
@@ -147,7 +150,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 
 	// 3. 查询 L2b（宿主物理库 conversations/<id>.db）。
 	if dbOK {
-		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit, lang); dbMetrics != nil {
+		if dbMetrics := buildHUDMetricsFromSessionDB(s, convID, dbDetail, style, domLimit, lang); dbMetrics != nil {
 			if !hostDirect {
 				applyDBRouteAttribution(dbMetrics, l1Metrics)
 			}
@@ -166,7 +169,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	}
 
 	// 4. 查询 L3（transcript.jsonl 本地文本估算兜底）。
-	if l3Metrics := s.buildHUDMetricsFromTranscript(ctx, convID, style, domLimit, lang); l3Metrics != nil {
+	if l3Metrics := buildHUDMetricsFromTranscript(s, ctx, convID, style, domLimit, lang); l3Metrics != nil {
 		return l3Metrics, l1Agg
 	}
 

@@ -232,7 +232,7 @@ func TestSessionPinIgnoresUnrelatedReferenceReadFailure(t *testing.T) {
 	if err := svc.TogglePinSession(id); err != nil {
 		t.Fatalf("unrelated broken index blocked pin: %v", err)
 	}
-	meta, _ := readSessionCustomMetaFromBrainDir(filepath.Join(root, "brain", id))
+	meta, _ := session.ReadCustomMetaFromBrainDir(filepath.Join(root, "brain", id))
 	if !meta.IsPinned {
 		t.Fatal("pin was not applied")
 	}
@@ -440,7 +440,7 @@ func TestDeleteSharedIDESession(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
-			if refs := svc.collectSessionReferences(); refs.incomplete || (scenario != "metadata only" && (len(refs.byID[id]) != 1 || !refs.byID[id][model.SessionSourceIDE])) || (scenario == "metadata only" && len(refs.byID[id]) != 0) {
+			if refs := collectSessionReferences(svc); refs.incomplete || (scenario != "metadata only" && (len(refs.byID[id]) != 1 || !refs.byID[id][model.SessionSourceIDE])) || (scenario == "metadata only" && len(refs.byID[id]) != 0) {
 				t.Fatalf("unexpected IDE references: %+v", refs)
 			}
 			count, err := svc.DeleteSessions([]string{id})

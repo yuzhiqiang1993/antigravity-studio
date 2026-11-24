@@ -25,7 +25,7 @@ func (s *StudioService) start() {
 	}
 
 	s.pricing.commitMu.Lock()
-	if _, err := s.pricingSnapshotLocked(); err != nil {
+	if _, err := pricingSnapshotLocked(s); err != nil {
 		log.Printf("[Pricing] 启动计价失败: %v", err)
 	}
 	if s.usageRepo == nil {
@@ -35,9 +35,9 @@ func (s *StudioService) start() {
 		}
 	}
 	s.pricing.commitMu.Unlock()
-	s.loadOfficialCatalogCache()
+	loadOfficialCatalogCache(s)
 	if s.quotaPoller == nil {
-		s.learnStoredAccountQuotas()
+		learnStoredAccountQuotas(s.accountStore)
 	}
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Start(5 * time.Second)
@@ -45,12 +45,12 @@ func (s *StudioService) start() {
 	if s.quotaPoller != nil {
 		s.quotaPoller.Start(ctx)
 	}
-	s.startActivityLogPruner(ctx)
-	s.startHostWatcherWithParent(ctx)
-	s.startHUDPushWorker(ctx)
+	startActivityLogPruner(s, ctx)
+	startHostWatcherWithParent(s, ctx)
+	startHUDPushWorker(s, ctx)
 	if !shouldSkipAutoBackgroundTasks() {
 		s.startAutomaticTasks(ctx)
-		s.startCDPAutoInject(ctx)
+		startCDPAutoInject(s, ctx)
 	}
 }
 
@@ -63,7 +63,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			if err := s.syncOfficialModels(ctx); err != nil && ctx.Err() == nil {
+			if err := syncOfficialModels(s, ctx); err != nil && ctx.Err() == nil {
 				log.Printf("[CatalogSync] 启动自动同步官方模型失败: %v", err)
 			}
 		}
@@ -92,8 +92,8 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			}
 		})
 	}
-	s.startUpdatePoller(ctx)
-	s.startPricingAndExchangeSync(ctx)
+	startUpdatePoller(s, ctx)
+	startPricingAndExchangeSync(s, ctx)
 }
 
 // CloseStudioService 幂等停止后台任务并等待服务自有协程退出（包级函数，避免暴露为 MyGo 前端 RPC）。
@@ -117,7 +117,7 @@ func (s *StudioService) close() {
 	if cancel != nil {
 		cancel()
 	}
-	s.stopHostWatcher()
+	stopHostWatcher(s)
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Stop()
 	}

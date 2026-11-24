@@ -19,16 +19,16 @@ func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model
 	network.InvalidateSystemProxyCache()
 	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
-	res := network.TestOutboundProxy(ctx, cfg, s.outboundProbe(), s.gatewayPort())
-	s.observeOutboundTestResult(cfg, res)
+	res := network.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
+	observeOutboundTestResult(s, cfg, res)
 	return res, nil
 }
 
 // outboundProbe 构造真实会话探测上下文。
-func (s *StudioService) outboundProbe() network.OutboundProbe {
+func outboundProbe(s *StudioService) network.OutboundProbe {
 	probe := network.OutboundProbe{
 		BaseURL:   network.CloudCodeEnvBaseURL(),
-		UserAgent: s.resolveOfficialCloudCodeUserAgent(),
+		UserAgent: resolveOfficialCloudCodeUserAgent(s),
 	}
 	if s.accountStore == nil {
 		return probe
@@ -87,7 +87,7 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 		return ""
 	}
 	cfg := s.configStore.Get()
-	modelID := s.resolvePreferredAdviceModelID(cfg.AITitleModel)
+	modelID := resolvePreferredAdviceModelID(s, cfg.AITitleModel)
 	if modelID == "" {
 		return ""
 	}

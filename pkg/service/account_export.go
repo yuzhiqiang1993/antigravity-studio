@@ -108,7 +108,7 @@ func formatAccountExport(format string, accounts []model.AccountInfo) (string, e
 	return string(data), nil
 }
 
-func (s *StudioService) exportAccountsToFile(format, title string, save func(mygo.SaveDialogOptions) (string, error), open func(mygo.OpenDialogOptions) ([]string, error)) (string, error) {
+func exportAccountsToFile(s *StudioService, format, title string, save func(mygo.SaveDialogOptions) (string, error), open func(mygo.OpenDialogOptions) ([]string, error)) (string, error) {
 	format, err := normalizeAccountExportFormat(format)
 	if err != nil {
 		return "", err

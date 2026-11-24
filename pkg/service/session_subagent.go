@@ -1,44 +1,12 @@
 package service
 
 import (
-	"bufio"
 	"encoding/json"
-	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
-
-// transcriptHasSubagentMarker checks only the first five lines. ReadString keeps
-// arbitrarily long lines valid; the buffered reader may read ahead into the tail.
-func transcriptHasSubagentMarker(transcript io.Reader) bool {
-	reader := bufio.NewReader(transcript)
-	for i := 0; i < 5; i++ {
-		line, err := reader.ReadString('\n')
-		if err != nil && err != io.EOF {
-			return false
-		}
-		if i == 0 && (strings.Contains(line, `When you are done, call the finish tool with your result.\n</USER_REQUEST>`) ||
-			strings.Contains(line, "When you are done, call the finish tool with your result.\n</USER_REQUEST>")) {
-			return true
-		}
-		if strings.Contains(line, "reply to your parent") ||
-			strings.Contains(line, "You are a specialized") ||
-			strings.Contains(line, "You are an agent") ||
-			strings.Contains(line, "pipeline coordinator") ||
-			(strings.Contains(line, "**Task**:") && strings.Contains(line, "**Additional Context**:")) {
-			return true
-		}
-		if err != nil {
-			return false
-		}
-	}
-	return false
-}
 
 type sessionSubagentLinkScan struct {
 	children   map[string]bool
@@ -47,71 +15,19 @@ type sessionSubagentLinkScan struct {
 }
 
 // scanSessionSubagentLinks 在同一次磁盘目录扫描中聚合子代理标记及直接父子邻接关系。
-func (s *StudioService) scanSessionSubagentLinks(candidates []sessionCandidate) sessionSubagentLinkScan {
-	scan := sessionSubagentLinkScan{
-		children: make(map[string]bool),
-		byParent: make(map[string]map[string]struct{}),
-	}
-	addEdge := func(parentID, childID string) {
-		p := strings.TrimSpace(parentID)
-		c := strings.TrimSpace(childID)
-		if c == "" {
-			return
-		}
-		scan.children[c] = true
-		if p == "" || p == c {
-			return
-		}
-		bucket := scan.byParent[p]
-		if bucket == nil {
-			bucket = make(map[string]struct{}, 4)
-			scan.byParent[p] = bucket
-		}
-		bucket[c] = struct{}{}
-	}
-
+func scanSessionSubagentLinks(s *StudioService, candidates []sessionCandidate) sessionSubagentLinkScan {
+	var preseeded []string
 	for _, candidate := range candidates {
 		if candidate.index != nil && candidate.index.IsSubagent {
-			scan.children[candidate.id] = true
+			preseeded = append(preseeded, candidate.id)
 		}
 	}
-	for _, root := range s.sessionRoots() {
-		brainDir := filepath.Join(root.rootDir, "brain")
-		entries, err := os.ReadDir(brainDir)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				scan.incomplete = true
-			}
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			parentID := entry.Name()
-			sysDir := filepath.Join(brainDir, parentID, ".system_generated")
-			for _, member := range parseHUDSubagentSwarmMembers(filepath.Join(sysDir, "swarm", "members.json")) {
-				addEdge(parentID, member.cid)
-			}
-			subagentDir := filepath.Join(sysDir, "subagents")
-			files, err := os.ReadDir(subagentDir)
-			if err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					scan.incomplete = true
-				}
-				continue
-			}
-			for _, file := range files {
-				if file.IsDir() {
-					continue
-				}
-				if id, ok := strings.CutSuffix(file.Name(), ".json"); ok {
-					addEdge(parentID, id)
-				}
-			}
-		}
+	res := session.ScanBrainSubagentLinks(sessionRootDirs(sessionRoots(s)), preseeded)
+	return sessionSubagentLinkScan{
+		children:   res.Children,
+		byParent:   res.ByParent,
+		incomplete: res.Incomplete,
 	}
-	return scan
 }
 
 func countDescendantSubagents(rootID string, byParent map[string]map[string]struct{}) int {
@@ -167,7 +83,7 @@ func collectDescendantSubagentIDs(
 	return out
 }
 
-func (s *StudioService) collectCascadeDeleteSubagentIDs(
+func collectCascadeDeleteSubagentIDs(
 	deletingIDs []string,
 	candidates []sessionCandidate,
 	scan sessionSubagentLinkScan,
@@ -203,16 +119,4 @@ func parseActivityModelIdentityJSON(raw string) model.ActivityModelIdentity {
 		return model.ActivityModelIdentity{}
 	}
 	return out
-}
-
-func hasSessionPresenceInRoot(rootDir, sessionID string) bool {
-	if rootDir == "" || !session.IsValidSessionID(sessionID) {
-		return false
-	}
-	if fileExists(conversationDBPath(rootDir, sessionID)) ||
-		fileExists(conversationStoreFilePath(rootDir, sessionID, ".pb")) {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(rootDir, "brain", sessionID))
-	return err == nil
 }

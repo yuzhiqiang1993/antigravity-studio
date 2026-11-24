@@ -74,7 +74,7 @@ func BenchmarkHUDSessionActivityQueries(b *testing.B) {
 		b.Run("aggregates", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				agg := svc.queryConversationSessionAggregates(ctx, "target")
+				agg := queryConversationSessionAggregates(svc.activityStore, &svc.pricing, ctx, "target")
 				if agg.TotalTokens != 170 || agg.RequestCount != 10 {
 					b.Fatalf("unexpected aggregate: %+v", agg)
 				}
@@ -85,7 +85,7 @@ func BenchmarkHUDSessionActivityQueries(b *testing.B) {
 			for b.Loop() {
 				var state hudSubagentWorkState
 				seen := make(map[string]int, len(childIDs))
-				svc.mergeHUDSubagentActivityLogs(ctx, "target", func(id string) *hudSubagentWorkState {
+				mergeHUDSubagentActivityLogs(svc, ctx, "target", func(id string) *hudSubagentWorkState {
 					seen[id]++
 					return &state
 				})

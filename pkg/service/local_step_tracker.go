@@ -48,7 +48,7 @@ type localStepCandidateCache struct {
 	candidates      []localSessionCandidate
 }
 
-func (s *StudioService) readSessionDBLiveStep(convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
+func readSessionDBLiveStep(s *StudioService, convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
 	if s == nil || convID == "" {
 		return nil, "", "", false
 	}
@@ -57,11 +57,11 @@ func (s *StudioService) readSessionDBLiveStep(convID string) (*session.SessionDB
 		bestSrc  model.SessionSourceType
 		bestPath string
 	)
-	for _, root := range s.sessionRoots() {
+	for _, root := range sessionRoots(s) {
 		if root.rootDir == "" {
 			continue
 		}
-		dbPath := conversationDBPath(root.rootDir, convID)
+		dbPath := session.ConversationDBPath(root.rootDir, convID)
 		step, ok := session.ReadSessionDBLiveStep(dbPath)
 		if !ok || step == nil {
 			continue
@@ -78,14 +78,15 @@ func (s *StudioService) readSessionDBLiveStep(convID string) (*session.SessionDB
 	return bestStep, bestSrc, bestPath, true
 }
 
-func (s *StudioService) findValidLocalLiveStep(
+func findValidLocalLiveStep(
+	s *StudioService,
 	convID string,
 	lastTurnTs int64,
 	lastTurnEndMs int64,
 	lastTurnHadToolCall bool,
 	nowMs int64,
 ) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
-	step, srcType, dbPath, ok := s.readSessionDBLiveStep(convID)
+	step, srcType, dbPath, ok := readSessionDBLiveStep(s, convID)
 	if !ok || step == nil {
 		return nil, "", "", false
 	}
@@ -135,7 +136,8 @@ func resolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string)
 	return "local_tool", "run_command", hudLocalizedText(lang, "执行命令", "Run Command"), step.Target
 }
 
-func (s *StudioService) applyLocalStepHUDMetrics(
+func applyLocalStepHUDMetrics(
+	s *StudioService,
 	base *model.ComposerHUDMetrics,
 	sess *model.ActiveSessionNodeState,
 	convID string,
@@ -154,7 +156,7 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	}
 
 	startedAtMs := nowMs - int64(sess.ElapsedSeconds)*1000
-	if step, _, _, ok := s.readSessionDBLiveStep(convID); ok && step != nil && step.StartedAtMs > 0 {
+	if step, _, _, ok := readSessionDBLiveStep(s, convID); ok && step != nil && step.StartedAtMs > 0 {
 		startedAtMs = step.StartedAtMs
 	}
 	if startedAtMs <= 0 || startedAtMs > nowMs {
@@ -200,7 +202,8 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	return &out
 }
 
-func (s *StudioService) collectLocalRunningTopologySessions(
+func collectLocalRunningTopologySessions(
+	s *StudioService,
 	now time.Time,
 	inFlight []model.ActiveSessionNodeState,
 ) []model.ActiveSessionNodeState {
@@ -211,7 +214,7 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 
 	activeInFlightBySession := activeTopologySessionIDs(inFlight)
 
-	candidates := s.getLocalSessionCandidates(now)
+	candidates := getLocalSessionCandidates(s, now)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -226,7 +229,8 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 		if lastTurnEndMs <= 0 {
 			lastTurnEndMs = cand.lastTimestamp
 		}
-		step, srcType, dbPath, ok := s.findValidLocalLiveStep(
+		step, srcType, dbPath, ok := findValidLocalLiveStep(
+			s,
 			cand.convID,
 			cand.lastTimestamp,
 			lastTurnEndMs,
@@ -247,73 +251,82 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 			continue
 		}
 		sourceHost, clientName := resolveLocalCandidateHost(cand.clientSource, srcType)
-		if s.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
+		if s.hud.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
 			continue
 		}
-
-		actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
-		modelID := firstNonEmpty(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
-		ctxTokens := cand.contextTokens
-		if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
-			dbStats := session.ReadSessionDBTokenStats(dbPath)
-			if modelID == "" && dbStats.LastModelID != "" {
-				modelID = dbStats.LastModelID
-			}
-			if ctxTokens <= 0 && dbStats.ContextTokens > 0 {
-				ctxTokens = dbStats.ContextTokens
-			}
-		}
-		if modelID == "" {
-			modelID = "gemini-4-hydrogen"
-		}
-
-		isSub := cand.isSubagent
-		if !isSub {
-			if parentID, _ := s.resolveHUDParentSessionID(cand.convID, ""); parentID != "" && parentID != cand.convID {
-				isSub = true
-			}
-		}
-
-		elapsedSec := int(max(0, nowMs-step.StartedAtMs) / 1000)
-		quotaBadge := s.resolveHUDQuotaBadge(cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
-
-		result = append(result, model.ActiveSessionNodeState{
-			SessionAttribution: model.SessionAttribution{
-				RequestedModelID:   firstNonEmpty(cand.requestedModelID, modelID),
-				RuntimeModelID:     firstNonEmpty(cand.runtimeModelID, modelID),
-				UpstreamModelID:    firstNonEmpty(cand.upstreamModelID, modelID),
-				ResponseModelID:    cand.responseModelID,
-				RoutingStrategy:    cand.routingStrategy,
-				DecisionReasonCode: cand.decisionReasonCode,
-				DecisionReason:     cand.decisionReason,
-				HostAccountEmail:   cand.hostAccountEmail,
-				ProviderName:       cand.providerName,
-				IsRelayed:          cand.isRelayed,
-				StatusCode:         200,
-			},
-			SessionID:        cand.convID,
-			SourceHost:       sourceHost,
-			ClientSourceName: clientName,
-			AccountEmail:     cand.accountEmail,
-			AccountID:        cand.accountID,
-			IsOfficial:       cand.isOfficial,
-			ModelName:        modelID,
-			QuotaBadgeText:   quotaBadge,
-			ElapsedSeconds:   elapsedSec,
-			TokenCount:       0,
-			ContextTokens:    ctxTokens,
-			FlowPhase:        model.PhaseStreamingBack,
-			ActionKind:       actionKind,
-			ActionLabel:      actionLabel,
-			ToolCallName:     toolName,
-			ActionTarget:     actionTarget,
-			ExitAlpha:        1.0,
-			IsRetiring:       false,
-			IsSubagent:       isSub,
-			RequestID:        fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex),
-		})
+		result = append(result, buildLocalRunningTopologyNode(s, cand, step, sourceHost, clientName, dbPath, nowMs))
 	}
 	return result
+}
+
+func buildLocalRunningTopologyNode(
+	s *StudioService,
+	cand *localSessionCandidate,
+	step *session.SessionDBLiveStep,
+	sourceHost, clientName, dbPath string,
+	nowMs int64,
+) model.ActiveSessionNodeState {
+	actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
+	modelID := firstNonEmpty(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
+	ctxTokens := cand.contextTokens
+	if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
+		dbStats := session.ReadSessionDBTokenStats(dbPath)
+		if modelID == "" && dbStats.LastModelID != "" {
+			modelID = dbStats.LastModelID
+		}
+		if ctxTokens <= 0 && dbStats.ContextTokens > 0 {
+			ctxTokens = dbStats.ContextTokens
+		}
+	}
+	if modelID == "" {
+		modelID = "gemini-4-hydrogen"
+	}
+
+	isSub := cand.isSubagent
+	if !isSub {
+		if parentID, _ := resolveHUDParentSessionID(s, cand.convID, ""); parentID != "" && parentID != cand.convID {
+			isSub = true
+		}
+	}
+
+	elapsedSec := int(max(0, nowMs-step.StartedAtMs) / 1000)
+	quotaBadge := resolveHUDQuotaBadge(s.proxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
+
+	return model.ActiveSessionNodeState{
+		SessionAttribution: model.SessionAttribution{
+			RequestedModelID:   firstNonEmpty(cand.requestedModelID, modelID),
+			RuntimeModelID:     firstNonEmpty(cand.runtimeModelID, modelID),
+			UpstreamModelID:    firstNonEmpty(cand.upstreamModelID, modelID),
+			ResponseModelID:    cand.responseModelID,
+			RoutingStrategy:    cand.routingStrategy,
+			DecisionReasonCode: cand.decisionReasonCode,
+			DecisionReason:     cand.decisionReason,
+			HostAccountEmail:   cand.hostAccountEmail,
+			ProviderName:       cand.providerName,
+			IsRelayed:          cand.isRelayed,
+			StatusCode:         200,
+		},
+		SessionID:        cand.convID,
+		SourceHost:       sourceHost,
+		ClientSourceName: clientName,
+		AccountEmail:     cand.accountEmail,
+		AccountID:        cand.accountID,
+		IsOfficial:       cand.isOfficial,
+		ModelName:        modelID,
+		QuotaBadgeText:   quotaBadge,
+		ElapsedSeconds:   elapsedSec,
+		TokenCount:       0,
+		ContextTokens:    ctxTokens,
+		FlowPhase:        model.PhaseStreamingBack,
+		ActionKind:       actionKind,
+		ActionLabel:      actionLabel,
+		ToolCallName:     toolName,
+		ActionTarget:     actionTarget,
+		ExitAlpha:        1.0,
+		IsRetiring:       false,
+		IsSubagent:       isSub,
+		RequestID:        fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex),
+	}
 }
 
 func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[string]bool {
@@ -337,7 +350,7 @@ func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[strin
 	return activeInFlightBySession
 }
 
-func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionCandidate {
+func getLocalSessionCandidates(s *StudioService, now time.Time) []localSessionCandidate {
 	nowMs := now.UnixMilli()
 	cutoffMs := nowMs - hudMaxLiveStepAgeMs
 	var currentVer uint64

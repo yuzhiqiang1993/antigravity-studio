@@ -35,23 +35,9 @@ type hudStreamingDBThrottleEntry struct {
 	ok          bool
 }
 
-type hudSubagentDiskParsedEntry struct {
-	cid            string
-	role           string
-	typeName       string
-	modelID        string
-	sourceKind     string
-	diskModMs      int64
-	spawnStepIndex int
-	killed         bool
-	finishedOnDisk bool
-	swarmWorking   bool
-	lastErrKind    string
-}
-
 type hudSubagentDiskCacheEntry struct {
 	stamp  string
-	parsed []hudSubagentDiskParsedEntry
+	parsed []session.SubagentDiskEntry
 }
 
 // composerHUDCoordinator 收口 CDP 状态广播、自动注入唤醒、HUD 推送节流及本地步骤观测状态。
@@ -175,7 +161,7 @@ func (h *composerHUDCoordinator) storeStreamingDBCache(convID string, nowMs int6
 	}
 }
 
-func (h *composerHUDCoordinator) loadSubagentDiskCache(convID, stamp string) ([]hudSubagentDiskParsedEntry, bool) {
+func (h *composerHUDCoordinator) loadSubagentDiskCache(convID, stamp string) ([]session.SubagentDiskEntry, bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.subagentDiskCache == nil {
@@ -188,7 +174,7 @@ func (h *composerHUDCoordinator) loadSubagentDiskCache(convID, stamp string) ([]
 	return entry.parsed, true
 }
 
-func (h *composerHUDCoordinator) storeSubagentDiskCache(convID, stamp string, parsed []hudSubagentDiskParsedEntry) {
+func (h *composerHUDCoordinator) storeSubagentDiskCache(convID, stamp string, parsed []session.SubagentDiskEntry) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.subagentDiskCache == nil {

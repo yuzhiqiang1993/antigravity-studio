@@ -52,7 +52,7 @@ func (s *StudioService) GetUpstreamHealth() model.UpstreamHealthStatus {
 		snap.Status = model.UpstreamStatusHealthy
 		snap.Kind = model.UpstreamHealthHealthy
 	}
-	s.enrichUpstreamHealthSnapshot(&snap)
+	enrichUpstreamHealthSnapshot(s, &snap)
 	return snap
 }
 
@@ -64,15 +64,15 @@ func (s *StudioService) RetryUpstreamSync() model.UpstreamHealthStatus {
 			Kind:   model.UpstreamHealthHealthy,
 		}
 	}
-	s.refreshOutboundNetworkRoutes()
+	refreshOutboundNetworkRoutes(s.clientRegistry)
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), upstreamRetrySyncTimeout)
 	defer cancel()
 
 	// 优先走官方模型同步，既校验节点连通性又直接补齐完整模型目录。
-	source := s.officialCatalogSource()
-	if _, err := s.resolveOfficialCatalogAccount(source.Host); err == nil {
-		_ = s.syncOfficialModels(ctx)
+	source := officialCatalogSource(s)
+	if _, err := resolveOfficialCatalogAccount(s, source.Host); err == nil {
+		_ = syncOfficialModels(s, ctx)
 		return s.GetUpstreamHealth()
 	}
 
@@ -81,27 +81,27 @@ func (s *StudioService) RetryUpstreamSync() model.UpstreamHealthStatus {
 	if s.configStore != nil {
 		cfg = s.configStore.Get().OutboundProxy
 	}
-	res := network.TestOutboundProxy(ctx, cfg, s.outboundProbe(), s.gatewayPort())
-	s.observeOutboundTestResult(cfg, res)
+	res := network.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
+	observeOutboundTestResult(s, cfg, res)
 	return s.GetUpstreamHealth()
 }
 
 // refreshOutboundNetworkRoutes 清理系统代理缓存与连接池空闲连接，避免 Clash 切换节点后复用旧隧道。
-func (s *StudioService) refreshOutboundNetworkRoutes() {
+func refreshOutboundNetworkRoutes(clientRegistry *network.Registry) {
 	network.InvalidateSystemProxyCache()
-	if s != nil && s.clientRegistry != nil {
-		s.clientRegistry.CloseIdleConnections()
+	if clientRegistry != nil {
+		clientRegistry.CloseIdleConnections()
 	}
 }
 
-func (s *StudioService) enrichUpstreamHealthSnapshot(snap *model.UpstreamHealthStatus) {
+func enrichUpstreamHealthSnapshot(s *StudioService, snap *model.UpstreamHealthStatus) {
 	if s == nil || snap == nil {
 		return
 	}
-	source := s.officialCatalogSource()
+	source := officialCatalogSource(s)
 	snap.CatalogHost = source.Host
 	snap.CatalogAccountID = source.AccountID
-	snap.CatalogAccountEmail = s.resolveOfficialCatalogEmail(source)
+	snap.CatalogAccountEmail = resolveOfficialCatalogEmail(s, source)
 	if s.catalogProbe != nil {
 		snap.CachedModelCount = s.catalogProbe.VisibleModelCount(source)
 		snap.FromDiskCache = s.catalogProbe.IsFromDiskCache(source)
@@ -116,7 +116,7 @@ func (s *StudioService) enrichUpstreamHealthSnapshot(snap *model.UpstreamHealthS
 	}
 }
 
-func (s *StudioService) resolveOfficialCatalogEmail(source catalog.Source) string {
+func resolveOfficialCatalogEmail(s *StudioService, source catalog.Source) string {
 	if s == nil {
 		return ""
 	}
@@ -132,40 +132,40 @@ func (s *StudioService) resolveOfficialCatalogEmail(source catalog.Source) strin
 			return ""
 		}
 	}
-	return officialCatalogHostEmail(source.Host, s.GetHostActiveEmails(), s.observedHostsSnapshot())
+	return officialCatalogHostEmail(source.Host, s.GetHostActiveEmails(), s.hostSup.observedSnapshot())
 }
 
-func (s *StudioService) emitUpstreamHealthSnapshot() {
+func emitUpstreamHealthSnapshot(s *StudioService) {
 	if s == nil || s.eventBus == nil {
 		return
 	}
 	s.eventBus.EmitUpstreamHealthChanged(s.GetUpstreamHealth())
 }
 
-func (s *StudioService) handleProxyUpstreamHealthSignal(sig proxy.UpstreamHealthSignal) {
+func handleProxyUpstreamHealthSignal(s *StudioService, sig proxy.UpstreamHealthSignal) {
 	if s == nil || !sig.GlobalRoute {
 		return
 	}
 	if sig.Healthy {
-		s.reportUpstreamHealthy(sig.Source)
+		reportUpstreamHealthy(s, sig.Source)
 		return
 	}
 	immediate := sig.Source != "proxy_request" || sig.Kind != model.UpstreamHealthNetworkUnreachable
-	s.reportUpstreamFailure(sig.Source, sig.Kind, sig.Message, sig.ExpectedCount, sig.ObservedCount, immediate)
+	reportUpstreamFailure(s, sig.Source, sig.Kind, sig.Message, sig.ExpectedCount, sig.ObservedCount, immediate)
 }
 
-func (s *StudioService) observeQuotaUpstreamOutcome(account *model.AccountInfo, err error) {
+func observeQuotaUpstreamOutcome(s *StudioService, account *model.AccountInfo, err error) {
 	if s == nil || !isGlobalOutboundAccount(account) {
 		return
 	}
 	if err == nil {
-		s.reportUpstreamHealthy("quota_refresh")
+		reportUpstreamHealthy(s, "quota_refresh")
 		return
 	}
-	s.observeUpstreamError("quota_refresh", account, err, false)
+	observeUpstreamError(s, "quota_refresh", account, err, false)
 }
 
-func (s *StudioService) observeOutboundTestResult(cfg model.OutboundProxyConfig, res *model.OutboundProxyTestResult) {
+func observeOutboundTestResult(s *StudioService, cfg model.OutboundProxyConfig, res *model.OutboundProxyTestResult) {
 	if s == nil || res == nil {
 		return
 	}
@@ -173,7 +173,7 @@ func (s *StudioService) observeOutboundTestResult(cfg model.OutboundProxyConfig,
 		return
 	}
 	if res.Success && strings.TrimSpace(res.Error) == "" {
-		s.reportUpstreamHealthy("outbound_test")
+		reportUpstreamHealthy(s, "outbound_test")
 		return
 	}
 	if strings.TrimSpace(res.Error) == "" {
@@ -183,10 +183,10 @@ func (s *StudioService) observeOutboundTestResult(cfg model.OutboundProxyConfig,
 	if !ok {
 		kind = model.UpstreamHealthNetworkUnreachable
 	}
-	s.reportUpstreamFailure("outbound_test", kind, res.Error, 0, 0, true)
+	reportUpstreamFailure(s, "outbound_test", kind, res.Error, 0, 0, true)
 }
 
-func (s *StudioService) observeUpstreamError(source string, account *model.AccountInfo, err error, immediate bool) {
+func observeUpstreamError(s *StudioService, source string, account *model.AccountInfo, err error, immediate bool) {
 	if s == nil || err == nil || !isGlobalOutboundAccount(account) {
 		return
 	}
@@ -199,10 +199,10 @@ func (s *StudioService) observeUpstreamError(source string, account *model.Accou
 		expectedCount = typed.ExpectedCount
 		observedCount = typed.ObservedCount
 	}
-	s.reportUpstreamFailure(source, kind, err.Error(), expectedCount, observedCount, immediate)
+	reportUpstreamFailure(s, source, kind, err.Error(), expectedCount, observedCount, immediate)
 }
 
-func (s *StudioService) reportUpstreamHealthy(source string) {
+func reportUpstreamHealthy(s *StudioService, source string) {
 	if s == nil {
 		return
 	}
@@ -223,12 +223,13 @@ func (s *StudioService) reportUpstreamHealthy(source string) {
 	s.upstreamHealth.mu.Unlock()
 
 	if (wasUnhealthy || source == "catalog_sync") && s.eventBus != nil {
-		s.enrichUpstreamHealthSnapshot(&next)
+		enrichUpstreamHealthSnapshot(s, &next)
 		s.eventBus.EmitUpstreamHealthChanged(next)
 	}
 }
 
-func (s *StudioService) reportUpstreamFailure(
+func reportUpstreamFailure(
+	s *StudioService,
 	source string,
 	kind model.UpstreamHealthKind,
 	message string,
@@ -240,7 +241,7 @@ func (s *StudioService) reportUpstreamFailure(
 	}
 	now := time.Now()
 	nowMs := now.UnixMilli()
-	canNotifyDesktop := s.canSendBackgroundDesktopNotice()
+	canNotifyDesktop := canSendBackgroundDesktopNotice(s)
 
 	s.upstreamHealth.mu.Lock()
 	if !immediate {
@@ -291,7 +292,7 @@ func (s *StudioService) reportUpstreamFailure(
 	}
 	s.upstreamHealth.mu.Unlock()
 
-	s.enrichUpstreamHealthSnapshot(&next)
+	enrichUpstreamHealthSnapshot(s, &next)
 	if s.eventBus != nil {
 		s.eventBus.EmitUpstreamHealthChanged(next)
 	}
@@ -300,7 +301,7 @@ func (s *StudioService) reportUpstreamFailure(
 	}
 }
 
-func (s *StudioService) canSendBackgroundDesktopNotice() bool {
+func canSendBackgroundDesktopNotice(s *StudioService) bool {
 	bridge := s.desktopHostBridge()
 	if bridge.IsWindowVisible != nil {
 		return !bridge.IsWindowVisible()

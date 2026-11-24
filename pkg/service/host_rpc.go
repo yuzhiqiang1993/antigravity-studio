@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // hostReconcileInterval 接管对账间隔。
@@ -22,30 +23,30 @@ const hostReconcileInterval = 30 * time.Second
 
 // GetHosts 扫描并返回宿主环境探测状态
 func (s *StudioService) GetHosts() []model.HostDetailedStatus {
-	return s.getHosts(false)
+	return getHosts(s, false)
 }
 
 // RefreshHosts 强制重新扫描宿主环境探测状态（绕过缓存，保证实时一致性）
 func (s *StudioService) RefreshHosts() []model.HostDetailedStatus {
-	return s.getHosts(true)
+	return getHosts(s, true)
 }
 
 // getHosts 探测宿主状态；fresh 为 true 时绕过探测缓存（强一致场景）。
-func (s *StudioService) getHosts(fresh bool) []model.HostDetailedStatus {
-	return s.getHostsContext(s.operationContext(), fresh)
+func getHosts(s *StudioService, fresh bool) []model.HostDetailedStatus {
+	return getHostsContext(s, s.operationContext(), fresh)
 }
 
-func (s *StudioService) syncHostCustomPaths() {
+func syncHostCustomPaths(s *StudioService) {
 	if s.hostManager != nil && s.configStore != nil {
 		s.hostManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
 	}
 }
 
-func (s *StudioService) getHostsContext(ctx context.Context, fresh bool) []model.HostDetailedStatus {
+func getHostsContext(s *StudioService, ctx context.Context, fresh bool) []model.HostDetailedStatus {
 	if s.hostManager == nil {
 		return nil
 	}
-	s.syncHostCustomPaths()
+	syncHostCustomPaths(s)
 	port := s.gatewayPort()
 	var hosts []model.HostDetailedStatus
 	var err error
@@ -58,7 +59,7 @@ func (s *StudioService) getHostsContext(ctx context.Context, fresh bool) []model
 		log.Printf("[Host] detect: %v", err)
 	}
 	if len(hosts) > 0 {
-		s.updateObservedHosts(hosts)
+		updateObservedHosts(s, hosts)
 	}
 	return hosts
 }
@@ -78,7 +79,7 @@ func (s *StudioService) HostPathExists(targetPath string) bool {
 // CheckHostVersions 强制或非强制检测所有宿主组件最新版本
 func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus {
 	// 强制刷新时绕过探测缓存，避免拿到上一次采样的版本号做比较。
-	hosts := s.getHosts(force)
+	hosts := getHosts(s, force)
 	if s.hostManager != nil && s.hostManager.GetVersionChecker() != nil {
 		versions := make(map[string]string, len(hosts))
 		for _, h := range hosts {
@@ -121,7 +122,7 @@ func toHostStatusEvent(item model.HostDetailedStatus, port int) model.HostStatus
 	}
 }
 
-func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
+func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 	if s == nil || s.proxyServer == nil || s.lifecycle.isClosed() {
 		return
 	}
@@ -134,14 +135,14 @@ func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
 	s.hostSup.watcherCancel = cancel
 	s.hostSup.watcher = host.NewHostWatcherWithContext(
 		func(ctx context.Context) []model.HostDetailedStatus {
-			hosts := s.getHostsContext(ctx, false)
-			s.recordObservedHostStatuses(hosts)
+			hosts := getHostsContext(s, ctx, false)
+			s.hud.recordObservedHostStatuses(hosts, s.proxyServer, s.cdpManager)
 			return hosts
 		},
 		3*time.Second,
 		func(ctx context.Context, changed []model.HostDetailedStatus) {
-			s.recordObservedHostStatuses(changed)
-			s.mergeObservedHosts(changed)
+			s.hud.recordObservedHostStatuses(changed, s.proxyServer, s.cdpManager)
+			mergeObservedHosts(s, changed)
 			if s.eventBus == nil {
 				return
 			}
@@ -151,7 +152,7 @@ func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
 				// 宿主（及其 Language Server）重新启动后，接管必须重新下发，
 				// 否则界面显示已接管、请求实际仍直连官方。
 				if item.IsRunning && item.IntegrationState == "MANAGED" && port > 0 {
-					s.rebroadcastHostIntegrations(ctx, port)
+					rebroadcastHostIntegrations(s, ctx, port)
 				}
 				if ctx.Err() != nil {
 					return
@@ -168,13 +169,13 @@ func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
 	s.hostSup.reapplyDone = reapplyDone
 	s.lifecycle.goTracked(func() {
 		defer close(reapplyDone)
-		s.reapplyHostIntegrations(ctx)
+		reapplyHostIntegrations(s, ctx)
 	})
-	s.startHostReconcilerLocked(ctx)
+	startHostReconcilerLocked(s, ctx)
 }
 
 // startHostReconcilerLocked 启动接管的周期性对账；调用方持有 hostSup.mu。
-func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
+func startHostReconcilerLocked(s *StudioService, ctx context.Context) {
 	if s.hostSup.watcher == nil || s.hostSup.reconcilerStop != nil {
 		return
 	}
@@ -198,14 +199,14 @@ func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
 					continue
 				}
 				managed := false
-				for _, h := range s.getHostsContext(ctx, false) {
+				for _, h := range getHostsContext(s, ctx, false) {
 					if h.IsRunning && h.IntegrationState == "MANAGED" {
 						managed = true
 						break
 					}
 				}
 				if managed {
-					s.rebroadcastHostIntegrations(ctx, port)
+					rebroadcastHostIntegrations(s, ctx, port)
 				}
 			}
 		}
@@ -213,18 +214,18 @@ func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
 }
 
 // reapplyHostIntegrations 在启动后按已有接管收据重新下发端点。
-func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
+func reapplyHostIntegrations(s *StudioService, ctx context.Context) {
 	if s.hostManager == nil || s.proxyServer == nil {
 		return
 	}
-	s.syncHostCustomPaths()
+	syncHostCustomPaths(s)
 	port := s.gatewayPort()
 	if err := s.hostManager.ReapplyActiveIntegrationsContext(ctx, port); err != nil && ctx.Err() == nil {
 		log.Printf("[Host] reapply integrations: %v", err)
 	}
 
 	for i := 0; i < 20; i++ {
-		if ctx.Err() != nil || s.rebroadcastHostIntegrations(ctx, port) > 0 {
+		if ctx.Err() != nil || rebroadcastHostIntegrations(s, ctx, port) > 0 {
 			return
 		}
 		timer := time.NewTimer(500 * time.Millisecond)
@@ -237,8 +238,8 @@ func (s *StudioService) reapplyHostIntegrations(ctx context.Context) {
 	}
 }
 
-func (s *StudioService) rebroadcastHostIntegrations(ctx context.Context, port int) int {
-	s.syncHostCustomPaths()
+func rebroadcastHostIntegrations(s *StudioService, ctx context.Context, port int) int {
+	syncHostCustomPaths(s)
 	count, err := s.hostManager.RebroadcastActiveIntegrationsContext(ctx, port)
 	if err != nil && ctx.Err() == nil {
 		log.Printf("[Host] rebroadcast integrations: %v", err)
@@ -247,7 +248,7 @@ func (s *StudioService) rebroadcastHostIntegrations(ctx context.Context, port in
 }
 
 // stopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。
-func (s *StudioService) stopHostWatcher() {
+func stopHostWatcher(s *StudioService) {
 	if s == nil {
 		return
 	}
@@ -286,10 +287,10 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 	start := time.Now()
 	port := s.gatewayPort()
 	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
-	s.syncHostCustomPaths()
+	syncHostCustomPaths(s)
 	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
 	if err == nil {
-		s.markHostIntegrationState(model.HostType(hostType), model.IntegrationManaged)
+		s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationManaged, s.proxyServer, s.cdpManager)
 	}
 	log.Printf("[Host] inject host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
@@ -300,18 +301,18 @@ func (s *StudioService) RestoreHostProxy(hostType string) error {
 	start := time.Now()
 	port := s.gatewayPort()
 	log.Printf("[Host] restore started host=%s port=%d", hostType, port)
-	s.syncHostCustomPaths()
+	syncHostCustomPaths(s)
 	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType), port)
 	if err == nil {
-		s.markHostIntegrationState(model.HostType(hostType), model.IntegrationDirect)
+		s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationDirect, s.proxyServer, s.cdpManager)
 	}
 	log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
 }
 
-func (s *StudioService) syncHostLaunchConfig() {
-	if s.configStore != nil {
-		cfg := s.configStore.Get()
+func syncHostLaunchConfig(configStore *store.ConfigStore) {
+	if configStore != nil {
+		cfg := configStore.Get()
 		host.DefaultProcessManager.SetCustomPaths(cfg.CustomHostPaths)
 		host.DefaultProcessManager.SetRemoteDebugLaunch(model.HostTypeApp, model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 	}
@@ -319,14 +320,14 @@ func (s *StudioService) syncHostLaunchConfig() {
 
 // ControlHostProcess 真实启动、终止或重启宿主进程
 func (s *StudioService) ControlHostProcess(hostType string, action string) (*model.HostControlResult, error) {
-	s.syncHostLaunchConfig()
+	syncHostLaunchConfig(s.configStore)
 	res, err := host.DefaultProcessManager.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil {
 		if s.hostManager != nil {
 			s.hostManager.InvalidateDetectCache()
 			port := s.gatewayPort()
 			status := s.hostManager.DetectHost(model.HostType(hostType), port)
-			s.recordObservedHostStatuses([]model.HostDetailedStatus{status})
+			s.hud.recordObservedHostStatuses([]model.HostDetailedStatus{status}, s.proxyServer, s.cdpManager)
 			if s.eventBus != nil {
 				s.eventBus.EmitHostStatusChanged(toHostStatusEvent(status, port))
 			}

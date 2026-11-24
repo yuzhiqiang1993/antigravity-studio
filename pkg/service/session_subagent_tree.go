@@ -2,10 +2,7 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -70,20 +67,21 @@ func (s *StudioService) GetSessionSubagents(sessionID string) (*model.SessionSub
 		return wn
 	}
 
-	s.collectSubagentTreeDisk(convID, ensureNode)
-	s.mergeSubagentTreeSummaryStates(convID, nodeMap, ensureNode)
-	s.mergeSubagentTreeActivities(ctx, convID, tree, ensureNode)
-	s.mergeSubagentTreeInFlight(convID, nowMs, lang, ensureNode)
-	s.finalizeSubagentTree(convID, nowMs, lang, tree, nodeMap)
+	collectSubagentTreeDisk(s, convID, ensureNode)
+	mergeSubagentTreeSummaryStates(s, convID, nodeMap, ensureNode)
+	mergeSubagentTreeActivities(s, ctx, convID, tree, ensureNode)
+	mergeSubagentTreeInFlight(s, convID, nowMs, lang, ensureNode)
+	finalizeSubagentTree(s, convID, nowMs, lang, tree, nodeMap)
 	return tree, nil
 }
 
-func (s *StudioService) mergeSubagentTreeSummaryStates(
+func mergeSubagentTreeSummaryStates(
+	s *StudioService,
 	convID string,
 	nodeMap map[string]*subagentTreeWorkNode,
 	ensureNode func(string) *subagentTreeWorkNode,
 ) {
-	summaryStates := s.loadMergedSummarySubagentStates()
+	summaryStates := session.LoadMergedSummarySubagentStates(sessionRootDirs(sessionRoots(s)))
 	if len(summaryStates) == 0 {
 		return
 	}
@@ -91,7 +89,7 @@ func (s *StudioService) mergeSubagentTreeSummaryStates(
 	for cid := range nodeMap {
 		seedIDs = append(seedIDs, cid)
 	}
-	descendants := collectSummarySubagentDescendants(convID, seedIDs, summaryStates)
+	descendants := session.CollectSummarySubagentDescendants(convID, seedIDs, summaryStates, 8)
 	for cid, depth := range descendants {
 		sumRow, ok := summaryStates[cid]
 		if !ok {
@@ -116,149 +114,56 @@ func (s *StudioService) mergeSubagentTreeSummaryStates(
 		if sumRow.Killed {
 			wn.killed = true
 			wn.summaryRunning = false
-		} else if isSummaryRunStatusRunning(sumRow.Status) {
+		} else if session.IsSummaryRunStatusRunning(sumRow.Status) {
 			wn.summaryRunning = true
 		}
 	}
 }
 
-func (s *StudioService) collectSubagentTreeDisk(rootID string, ensureNode func(string) *subagentTreeWorkNode) {
-	roots := s.sessionRoots()
-	type queueItem struct {
-		id    string
-		depth int
-	}
-	visited := map[string]bool{rootID: true}
-	queue := []queueItem{{id: rootID, depth: 0}}
-
-	const maxTreeDepth = 8
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if cur.depth >= maxTreeDepth {
+func collectSubagentTreeDisk(s *StudioService, rootID string, ensureNode func(string) *subagentTreeWorkNode) {
+	for _, n := range session.CollectSubagentTreeDisk(sessionRootDirs(sessionRoots(s)), rootID, 8) {
+		wn := ensureNode(n.Entry.ChildID)
+		if wn == nil {
 			continue
 		}
-		for _, root := range roots {
-			if root.rootDir == "" {
-				continue
-			}
-			sysDir := filepath.Join(root.rootDir, "brain", cur.id, ".system_generated")
-			for _, member := range parseHUDSubagentSwarmMembers(filepath.Join(sysDir, "swarm", "members.json")) {
-				wn := ensureNode(member.cid)
-				if wn == nil {
-					continue
-				}
-				applyTreeDiskEntry(wn, cur.id, cur.depth+1, member)
-				if !visited[wn.node.ID] {
-					visited[wn.node.ID] = true
-					queue = append(queue, queueItem{id: wn.node.ID, depth: cur.depth + 1})
-				}
-			}
-			entries, err := os.ReadDir(filepath.Join(sysDir, "subagents"))
-			if err != nil {
-				continue
-			}
-			for _, entry := range entries {
-				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-					continue
-				}
-				parsed, ok := parseSingleSubagentDiskJSON(filepath.Join(sysDir, "subagents", entry.Name()), entry.Name())
-				if !ok {
-					continue
-				}
-				wn := ensureNode(parsed.cid)
-				if wn == nil {
-					continue
-				}
-				applyTreeDiskEntry(wn, cur.id, cur.depth+1, parsed)
-				if !visited[wn.node.ID] {
-					visited[wn.node.ID] = true
-					queue = append(queue, queueItem{id: wn.node.ID, depth: cur.depth + 1})
-				}
-			}
-		}
+		applyTreeDiskEntry(wn, n.ParentID, n.Depth, n.Entry)
 	}
 }
 
-func parseSingleSubagentDiskJSON(fullPath, fileName string) (hudSubagentDiskParsedEntry, bool) {
-	raw, err := os.ReadFile(fullPath)
-	if err != nil || len(raw) == 0 {
-		return hudSubagentDiskParsedEntry{}, false
-	}
-	var subDoc struct {
-		ConversationID     string `json:"conversationId"`
-		State              string `json:"state"`
-		SpawnStepIndex     int    `json:"spawnStepIndex"`
-		SubagentDescriptor struct {
-			TypeName string `json:"typeName"`
-			Role     string `json:"role"`
-		} `json:"subagentDescriptor"`
-	}
-	if json.Unmarshal(raw, &subDoc) != nil {
-		return hudSubagentDiskParsedEntry{}, false
-	}
-	var modMs int64
-	if info, statErr := os.Stat(fullPath); statErr == nil {
-		modMs = info.ModTime().UnixMilli()
-	}
-	upperState := strings.ToUpper(strings.TrimSpace(subDoc.State))
-	isErr := strings.Contains(upperState, "FAILED") || strings.Contains(upperState, "ERROR")
-	isKilled := strings.Contains(upperState, "KILLED")
-	isDone := isErr || isKilled ||
-		strings.Contains(upperState, "COMPLETED") ||
-		strings.Contains(upperState, "DONE") ||
-		strings.Contains(upperState, "FINISHED") ||
-		strings.Contains(upperState, "CANCEL")
-	errKind := ""
-	if isErr {
-		errKind = "execution_error"
-	}
-	return hudSubagentDiskParsedEntry{
-		cid:            firstNonEmpty(subDoc.ConversationID, strings.TrimSuffix(fileName, ".json")),
-		role:           strings.TrimSpace(subDoc.SubagentDescriptor.Role),
-		typeName:       strings.TrimSpace(subDoc.SubagentDescriptor.TypeName),
-		sourceKind:     "disk",
-		diskModMs:      modMs,
-		spawnStepIndex: subDoc.SpawnStepIndex,
-		killed:         isKilled,
-		finishedOnDisk: isDone,
-		lastErrKind:    errKind,
-	}, true
-}
-
-func applyTreeDiskEntry(wn *subagentTreeWorkNode, parentID string, depth int, e hudSubagentDiskParsedEntry) {
+func applyTreeDiskEntry(wn *subagentTreeWorkNode, parentID string, depth int, e session.SubagentDiskEntry) {
 	if wn.node.ParentID == "" || depth > wn.node.Depth {
 		wn.node.ParentID = parentID
 		wn.node.Depth = depth
 	}
-	wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, e.diskModMs)
-	wn.node.SpawnStepIndex = max(wn.node.SpawnStepIndex, e.spawnStepIndex)
-	if e.role != "" && (wn.node.Role == "" || e.sourceKind == "swarm") {
-		wn.node.Role = e.role
+	wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, e.DiskModMs)
+	wn.node.SpawnStepIndex = max(wn.node.SpawnStepIndex, e.SpawnStepIndex)
+	if e.Role != "" && (wn.node.Role == "" || e.SourceKind == "swarm") {
+		wn.node.Role = e.Role
 	}
-	if e.typeName != "" && wn.node.TypeName == "" {
-		wn.node.TypeName = e.typeName
+	if e.TypeName != "" && wn.node.TypeName == "" {
+		wn.node.TypeName = e.TypeName
 	}
-	if e.modelID != "" && wn.node.ModelID == "" {
-		wn.node.ModelID = e.modelID
+	if e.ModelID != "" && wn.node.ModelID == "" {
+		wn.node.ModelID = e.ModelID
 	}
 	if wn.node.SourceKind == "" {
-		wn.node.SourceKind = e.sourceKind
+		wn.node.SourceKind = e.SourceKind
 	}
-	if e.killed {
+	if e.Killed {
 		wn.killed = true
-	} else if e.swarmWorking {
+	} else if e.SwarmWorking {
 		wn.node.Status = "streaming"
 	}
-	if e.finishedOnDisk {
+	if e.FinishedOnDisk {
 		wn.finishedDisk = true
 	}
-	if e.lastErrKind != "" {
-		wn.lastErrKind = e.lastErrKind
+	if e.LastErrKind != "" {
+		wn.lastErrKind = e.LastErrKind
 	}
 }
 
-func (s *StudioService) mergeSubagentTreeActivities(
+func mergeSubagentTreeActivities(
+	s *StudioService,
 	ctx context.Context,
 	convID string,
 	tree *model.SessionSubagentTree,
@@ -275,7 +180,7 @@ func (s *StudioService) mergeSubagentTreeActivities(
 			tree.MainCalls++
 			tok := int64(r.InputTokens) + int64(r.OutputTokens) + int64(r.CacheReadTokens) + int64(r.CacheWriteTokens)
 			tree.MainTotalTokens += tok
-			tree.MainCostUsd += s.estimateHUDActivityCostWithIdentity(r.ModelID, r.IsOfficialPassthrough, r.ModelIdentityJSON, r.ExtraMetadataJSON, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheWriteTokens, r.ReasoningTokens)
+			tree.MainCostUsd += estimateHUDActivityCostWithIdentity(&s.pricing, r.ModelID, r.IsOfficialPassthrough, r.ModelIdentityJSON, r.ExtraMetadataJSON, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheWriteTokens, r.ReasoningTokens)
 		}
 	}
 	subRows, err := s.activityStore.ListSubagentActivities(ctx, convID, "")
@@ -332,25 +237,23 @@ func (s *StudioService) mergeSubagentTreeActivities(
 		}
 		wn.lastErrKind = ""
 		wn.lastErrCode = 0
-		_, inVal := nullInt64Ptr(row.InputTokens)
-		_, outVal := nullInt64Ptr(row.OutputTokens)
-		_, crVal := nullInt64Ptr(row.CacheReadTokens)
-		_, cwVal := nullInt64Ptr(row.CacheWriteTokens)
-		_, reasVal := nullInt64Ptr(row.ReasoningTokens)
+		inVal, outVal := row.InputTokens, row.OutputTokens
+		crVal, cwVal, reasVal := row.CacheReadTokens, row.CacheWriteTokens, row.ReasoningTokens
 		wn.node.InputTokens += int64(inVal)
 		wn.node.OutputTokens += int64(outVal)
 		wn.node.CacheReadTokens += int64(crVal)
 		wn.node.CacheWriteTokens += int64(cwVal)
 		wn.node.ReasoningTokens += int64(reasVal)
 		wn.node.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
-		wn.node.EstimatedCostUsd += s.estimateHUDActivityCostWithIdentity(row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
+		wn.node.EstimatedCostUsd += estimateHUDActivityCostWithIdentity(&s.pricing, row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
 		if row.DurationMs > 0 {
 			wn.node.DurationMs += row.DurationMs
 		}
 	}
 }
 
-func (s *StudioService) mergeSubagentTreeInFlight(
+func mergeSubagentTreeInFlight(
+	s *StudioService,
 	convID string,
 	nowMs int64,
 	lang string,
@@ -366,7 +269,7 @@ func (s *StudioService) mergeSubagentTreeInFlight(
 		if model.IsAuxiliaryActionKind(sess.ActionKind) || (sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted) {
 			continue
 		}
-		parentID, childID := s.resolveHUDParentSessionID(sess.SessionID, "")
+		parentID, childID := resolveHUDParentSessionID(s, sess.SessionID, "")
 		if parentID != convID || childID == "" {
 			continue
 		}
@@ -408,7 +311,8 @@ func (s *StudioService) mergeSubagentTreeInFlight(
 	}
 }
 
-func (s *StudioService) finalizeSubagentTree(
+func finalizeSubagentTree(
+	s *StudioService,
 	convID string,
 	nowMs int64,
 	lang string,
@@ -419,7 +323,7 @@ func (s *StudioService) finalizeSubagentTree(
 	nodes := make([]model.SessionSubagentNode, 0, len(nodeMap))
 	for _, wn := range nodeMap {
 		if wn.node.CallCount == 0 && wn.node.TotalTokens == 0 {
-			if detail, ok := s.readSessionDBHUDDetail(wn.node.ID); ok {
+			if detail, ok := readSessionDBHUDDetail(s, wn.node.ID); ok {
 				if wn.node.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
 					wn.node.ModelID = strings.TrimSpace(detail.LastModelID)
 				}
@@ -433,15 +337,15 @@ func (s *StudioService) finalizeSubagentTree(
 					wn.node.CacheReadTokens += int64(r.CacheRead)
 					wn.node.CacheWriteTokens += int64(r.CacheWrite)
 					wn.node.ReasoningTokens += int64(r.Reasoning)
-					wn.node.EstimatedCostUsd += s.estimateHUDActivityCost(
-						r.ModelID, true, "", int(r.InputTokens), int(r.OutputText), int(r.CacheRead), int(r.CacheWrite), int(r.Reasoning),
+					wn.node.EstimatedCostUsd += estimateHUDActivityCost(
+						&s.pricing, r.ModelID, true, "", int(r.InputTokens), int(r.OutputText), int(r.CacheRead), int(r.CacheWrite), int(r.Reasoning),
 					)
 				}
 				wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, detail.UpdatedAtMs)
 			}
 		}
 		if wn.node.Status != "streaming" {
-			s.applySubagentTreeFallbackStatus(wn, nowMs, hasLiveRegistry, lang)
+			applySubagentTreeFallbackStatus(s, wn, nowMs, hasLiveRegistry, lang)
 		}
 		if wn.node.Role == "" {
 			if wn.node.Task != "" {
@@ -487,19 +391,19 @@ func (s *StudioService) finalizeSubagentTree(
 	tree.CombinedCostUsd = tree.MainCostUsd + tree.SubagentCostUsd
 }
 
-func (s *StudioService) applySubagentTreeFallbackStatus(wn *subagentTreeWorkNode, nowMs int64, hasLiveRegistry bool, lang string) {
+func applySubagentTreeFallbackStatus(s *StudioService, wn *subagentTreeWorkNode, nowMs int64, hasLiveRegistry bool, lang string) {
 	if wn == nil {
 		return
 	}
 	if !wn.killed && !wn.finishedDisk {
-		if step, _, _, ok := s.findValidLocalLiveStep(wn.node.ID, wn.lastActivityMs, wn.lastActivityMs, true, nowMs); ok && step != nil {
+		if step, _, _, ok := findValidLocalLiveStep(s, wn.node.ID, wn.lastActivityMs, wn.lastActivityMs, true, nowMs); ok && step != nil {
 			_, _, actionLabel, _ := resolveLocalStepActionForLang(step, lang)
 			wn.node.Status = "streaming"
 			wn.node.ActionLabel = actionLabel
 			return
 		}
 		if wn.summaryRunning {
-			freshMs := max(s.readSessionDBModTimeMillis(wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
+			freshMs := max(session.LatestSessionDBModTimeMillis(sessionRootDirs(sessionRoots(s)), wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
 			if freshMs > 0 && nowMs-freshMs <= hudMaxLiveStepAgeMs && freshMs <= nowMs+60_000 {
 				wn.node.Status = "streaming"
 				wn.node.ActionLabel = hudLocalizedText(lang, "运行中", "Running")

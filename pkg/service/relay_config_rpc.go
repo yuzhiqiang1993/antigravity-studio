@@ -30,7 +30,7 @@ var ErrRelayHostOnlyPool = errors.New("账号池中只有当前宿主自己的�
 var ErrModelDispatchRequiresRules = errors.New("开启「模型优先账号」前，请至少为 1 个模型配置优先账号")
 var errRelayGuardNoChange = errors.New("relay guard no change")
 
-func (s *StudioService) resolveCurrentHostAccountIDs(accounts []model.AccountInfo) map[string]bool {
+func resolveCurrentHostAccountIDs(s *StudioService, accounts []model.AccountInfo) map[string]bool {
 	hostIDs := make(map[string]bool, 4)
 	if s.hostAccountSync != nil {
 		emails := s.hostAccountSync.ActiveHostEmails()
@@ -94,7 +94,8 @@ func isPermanentCredentialSnapshotFailure(account model.AccountInfo, snap model.
 	return model.IsPermanentTokenRefreshError(errors.New(*snap.ErrorMessage))
 }
 
-func (s *StudioService) evaluateRelayPoolStatus(
+func evaluateRelayPoolStatus(
+	s *StudioService,
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
 	relay model.AccountPoolRelayConfig,
@@ -124,7 +125,7 @@ func (s *StudioService) evaluateRelayPoolStatus(
 	case len(members) == 0:
 		status.DisableReason = relayDisableReasonEmptyPool
 	case len(members) == 1:
-		hostIDs := s.resolveCurrentHostAccountIDs(accounts)
+		hostIDs := resolveCurrentHostAccountIDs(s, accounts)
 		if hostIDs[members[0].ID] {
 			status.DisableReason = relayDisableReasonHostOnlyPool
 		}
@@ -132,7 +133,7 @@ func (s *StudioService) evaluateRelayPoolStatus(
 	return status
 }
 
-func (s *StudioService) validateRelayConfigWithAccounts(accounts []model.AccountInfo, relay model.AccountPoolRelayConfig) error {
+func validateRelayConfigWithAccounts(s *StudioService, accounts []model.AccountInfo, relay model.AccountPoolRelayConfig) error {
 	normalized, err := model.NormalizeAccountPoolRelayConfig(relay)
 	if err != nil {
 		return err
@@ -147,7 +148,7 @@ func (s *StudioService) validateRelayConfigWithAccounts(accounts []model.Account
 	if s.accountStore == nil {
 		return nil
 	}
-	status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), normalized)
+	status := evaluateRelayPoolStatus(s, accounts, s.accountStore.GetQuotas(), normalized)
 	switch status.DisableReason {
 	case relayDisableReasonNoAccounts, relayDisableReasonSingleAccount:
 		return ErrRelayRequiresMultipleAccounts
@@ -166,7 +167,7 @@ func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig, expe
 		if expectedRevision != cfg.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
 		}
-		if err := s.validateRelayConfigWithAccounts(accounts, config); err != nil {
+		if err := validateRelayConfigWithAccounts(s, accounts, config); err != nil {
 			return err
 		}
 		cfg.AccountPoolRelayConfig = config
@@ -188,7 +189,7 @@ func (s *StudioService) enforceRelayAccountCountGuard() {
 		if !cfg.AccountPoolRelayConfig.Enabled {
 			return errRelayGuardNoChange
 		}
-		status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), cfg.AccountPoolRelayConfig)
+		status := evaluateRelayPoolStatus(s, accounts, s.accountStore.GetQuotas(), cfg.AccountPoolRelayConfig)
 		emptyModelDispatch := cfg.AccountPoolRelayConfig.ModelDispatchEnabled && !cfg.AccountPoolRelayConfig.HasModelDispatchRules()
 		if status.DisableReason == "" && !emptyModelDispatch {
 			return errRelayGuardNoChange

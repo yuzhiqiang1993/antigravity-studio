@@ -223,7 +223,7 @@ func TestComposerAutoInjectionWorker(t *testing.T) {
 			svc.lifecycle.ctx, svc.lifecycle.cancel = context.WithCancel(context.Background())
 			ctx := svc.lifecycle.ctx
 			svc.lifecycle.mu.Unlock()
-			svc.startCDPAutoInject(ctx)
+			startCDPAutoInject(svc, ctx)
 			if !startup {
 				if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
 					t.Fatal(err)
@@ -294,7 +294,7 @@ func TestComposerAutoInjectionStatusAfterTimeout(t *testing.T) {
 	svc.lifecycle.ctx, svc.lifecycle.cancel = context.WithCancel(context.Background())
 	ctx := svc.lifecycle.ctx
 	svc.lifecycle.mu.Unlock()
-	svc.startCDPAutoInject(ctx)
+	startCDPAutoInject(svc, ctx)
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -335,14 +335,14 @@ func TestComposerAutoInjectionSingleScanAndDedupStatus(t *testing.T) {
 	if scans != 1 {
 		t.Fatalf("expected single process scan per reconcile round, got %d", scans)
 	}
-	if !svc.publishCDPStatuses(statuses, false) {
+	if !svc.hud.publishCDPStatuses(statuses, false, svc.desktopHostBridge(), svc.eventBus) {
 		t.Fatal("first status snapshot should be published")
 	}
-	if svc.publishCDPStatuses(statuses, false) {
+	if svc.hud.publishCDPStatuses(statuses, false, svc.desktopHostBridge(), svc.eventBus) {
 		t.Fatal("unchanged steady-state status snapshot should be deduplicated")
 	}
 	statuses[0].LastError = "updated"
-	if !svc.publishCDPStatuses(statuses, false) {
+	if !svc.hud.publishCDPStatuses(statuses, false, svc.desktopHostBridge(), svc.eventBus) {
 		t.Fatal("changed status snapshot should be published")
 	}
 	CloseStudioService(svc)
@@ -459,7 +459,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	insertRow("log-aux-title", 4000, 200, 210, &ttftAux, &tpsAux, 150, 20, 0, convID, "title_generation", false, `{"cost_usd":0.0005}`)
 	insertRow("log-err-429", 5000, 429, 90, nil, nil, 0, 0, 0, convID, "", false, `{}`)
 
-	resJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "target-1", `{"reqId":"r1","action":"get_metrics","conversationId":"`+convID+`"}`)
+	resJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "target-1", `{"reqId":"r1","action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("handleCDPBridgeRequest get_metrics: %v", err)
 	}
@@ -524,7 +524,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	if err := os.WriteFile(l3Path, []byte(transcriptLines), 0o600); err != nil {
 		t.Fatalf("write l3 transcript: %v", err)
 	}
-	l3JSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "target-l3", `{"action":"get_metrics","conversationId":"`+convTranscriptOnly+`"}`)
+	l3JSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "target-l3", `{"action":"get_metrics","conversationId":"`+convTranscriptOnly+`"}`)
 	if err != nil {
 		t.Fatalf("handleCDPBridgeRequest L3: %v", err)
 	}
@@ -541,7 +541,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 
 	// 严格会话隔离：未知会话 ID 与空白占位符 "conversation" 严禁串读全局最近请求（no scope=latest）
 	for _, emptyID := range []string{"conv-not-exist", "conversation", ""} {
-		emptyJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "target-1", `{"action":"get_metrics","conversationId":"`+emptyID+`"}`)
+		emptyJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "target-1", `{"action":"get_metrics","conversationId":"`+emptyID+`"}`)
 		if err != nil {
 			t.Fatalf("handleCDPBridgeRequest(%q): %v", emptyID, err)
 		}
@@ -555,7 +555,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	}
 
 	// 安全校验：包含路径穿越或分隔符的恶意 conversationId 必须立即拒绝
-	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "target-1", `{"action":"get_metrics","conversationId":"../etc/passwd"}`); err == nil {
+	if _, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "target-1", `{"action":"get_metrics","conversationId":"../etc/passwd"}`); err == nil {
 		t.Fatal("expected traversal conversationId to be rejected")
 	}
 
@@ -567,13 +567,13 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	NotifyActivityLogged(svc, &model.ActivityLog{ID: "ignored-sub", StatusCode: 200, SessionID: &sid, IsSubagent: true})
 	NotifyActivityLogged(svc, &model.ActivityLog{ID: "err-notify", StatusCode: 429, SessionID: &sid})
 	NotifyActivityLogged(svc, &model.ActivityLog{ID: "log-turn-2", StatusCode: 200, SessionID: &sid})
-	svc.enqueueHUDPush("")
+	svc.hud.enqueuePush(svc.cdpManager, "")
 }
 
 func TestOptimizePromptViaService(t *testing.T) {
 	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
 	svc, paths := newTestStudioServiceForCDP(t)
-	svc.updateObservedHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
+	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
 	const selected = "gemini-3.8-flash-low"
 	const alternative = "gemini-3.5-flash-lite"
 	const prompt = "帮我查一下竞态问题并修掉"
@@ -582,7 +582,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 	if _, err := svc.OptimizePrompt(model.PromptOptimizeRequest{Text: "   "}); err == nil {
 		t.Fatal("expected OptimizePrompt on empty text to fail")
 	}
-	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"invalid_op"}`); err == nil {
+	if _, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"invalid_op"}`); err == nil {
 		t.Fatal("expected unknown bridge action to fail")
 	}
 
@@ -657,7 +657,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 
 	const optimizeConvID = "11111111-1111-4111-8111-111111111111"
 	optimizeCtx := context.WithValue(context.Background(), promptOptimizeHostKey{}, model.HostTypeIDE)
-	res, err := svc.optimizePromptWithEndpoint(optimizeCtx, model.PromptOptimizeRequest{
+	res, err := optimizePromptWithEndpoint(svc, optimizeCtx, model.PromptOptimizeRequest{
 		Text: prompt, ConversationID: optimizeConvID,
 	}, mockUpstream.URL)
 	if err != nil {
@@ -706,12 +706,12 @@ func TestOptimizePromptViaService(t *testing.T) {
 		t.Fatalf("missing optimize attribution: %+v", optRow)
 	}
 
-	if metrics, agg, _ := svc.queryHUDGatewaySession(context.Background(), optimizeConvID, "concise", 0, "zh-CN"); metrics != nil || agg.RequestCount != 0 || agg.TotalTokens != 0 {
+	if metrics, agg, _ := queryHUDGatewaySession(svc, context.Background(), optimizeConvID, "concise", 0, "zh-CN"); metrics != nil || agg.RequestCount != 0 || agg.TotalTokens != 0 {
 		t.Fatal("optimization polluted main HUD metrics")
 	}
 
 	// 非法路径穿越会话 ID 在提示词优化路径同样拦截
-	if _, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+	if _, err := optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{
 		Text:           "hello",
 		ConversationID: "../bad-conv",
 	}, mockUpstream.URL); err == nil {
@@ -784,14 +784,14 @@ func TestOptimizePromptViaService(t *testing.T) {
 		t.Fatalf("expected enabled BYOK option in GetPromptOptimizeModelOptions, got %+v", opts)
 	}
 
-	_, err = svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt}, mockUpstream.URL)
+	_, err = optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{Text: prompt}, mockUpstream.URL)
 	if sent := takeSentModels(); err == nil || !strings.Contains(err.Error(), "选择") || len(sent) != 0 {
 		t.Fatalf("no role: want prompt to choose before generation, err=%v models sent=%q", err, sent)
 	}
 	publishDefault := func(id string) {
 		t.Helper()
 		body := fmt.Sprintf(`{"models":{%q:{}},"commitMessageModelIds":[%q]}`, id, id)
-		if _, err := svc.catalogProbe.ApplyRawCatalogForSource(body, nil, svc.officialCatalogSource()); err != nil {
+		if _, err := svc.catalogProbe.ApplyRawCatalogForSource(body, nil, officialCatalogSource(svc)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -812,7 +812,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			_, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: tc.requested}, mockUpstream.URL)
+			_, err := optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: tc.requested}, mockUpstream.URL)
 			if sent := takeSentModels(); err == nil || len(sent) != 0 {
 				t.Fatalf("saved=%q requested=%q: err=%v, models sent=%q; want rejection before generation", tc.saved, tc.requested, err, sent)
 			}
@@ -821,7 +821,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 
 	wantSent := func(requested, want string) {
 		t.Helper()
-		res, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: requested}, mockUpstream.URL)
+		res, err := optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: requested}, mockUpstream.URL)
 		if sent := takeSentModels(); err != nil || res == nil || res.ModelID != want || !slices.Equal(sent, []string{want}) {
 			t.Fatalf("requested=%q want=%q: result=%+v err=%v models sent=%q", requested, want, res, err, sent)
 		}
@@ -845,7 +845,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 	if got := projectLookups.Load(); got != 1 {
 		t.Fatalf("repeated optimizations made %d project lookups, want 1", got)
 	}
-	_, err = svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: firstDefault}, mockUpstream.URL)
+	_, err = optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: firstDefault}, mockUpstream.URL)
 	if sent := takeSentModels(); err == nil || len(sent) != 0 {
 		t.Fatalf("delisted explicit ID: err=%v models sent=%q", err, sent)
 	}
@@ -903,7 +903,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"已完成单账号提示词优化。\"}]}}]}}\n\n")
 			}))
-			res, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+			res, err := optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{
 				Text: "检查单账号稳定边界", ModelID: tc.requested,
 			}, upstream.URL)
 			upstream.Close()
@@ -976,7 +976,7 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 				request += strings.Repeat("r", 17*1024)
 				response += strings.Repeat(" ", 17*1024)
 			}
-			svc.recordPromptOptimizeAttempt(convID, "ide", tc.name, session.PromptOptimizeAttempt{
+			recordPromptOptimizeAttempt(svc, convID, "ide", tc.name, session.PromptOptimizeAttempt{
 				StartedAt: time.Now(), DurationMs: 25, ModelID: "gemini-3-flash",
 				Account:    &model.AccountInfo{ID: "mock-account", Profile: model.AccountProfile{Email: "mock@example.invalid"}},
 				StatusCode: tc.status, Err: tc.err, RequestBody: []byte(request), ResponseBody: []byte(response),
@@ -1165,7 +1165,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 			t.Fatalf("insert %s: %v", row.id, err)
 		}
 	}
-	resJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convTPS+`"}`)
+	resJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convTPS+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics convTPS: %v", err)
 	}
@@ -1191,7 +1191,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 		encodeTestGenMetadataBlob("custom-db-model", 2000, 500, 4000, 50, 150),
 	}, 2)
 
-	dbResJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t2", `{"action":"get_metrics","conversationId":"`+convDB+`","domContextWindow":"900K"}`)
+	dbResJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t2", `{"action":"get_metrics","conversationId":"`+convDB+`","domContextWindow":"900K"}`)
 	if err != nil {
 		t.Fatalf("get_metrics convDB: %v", err)
 	}
@@ -1239,7 +1239,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 		encodeTestGenMetadataBlob("custom-db-model", 8000, 0, 400, 0, 200),
 	}, 3)
 
-	staleJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t3", `{"action":"get_metrics","conversationId":"`+convStale+`"}`)
+	staleJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t3", `{"action":"get_metrics","conversationId":"`+convStale+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics convStale: %v", err)
 	}
@@ -1292,7 +1292,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	createTestSessionDB(t, magpieDBPath, [][]byte{
 		encodeTestGenMetadataBlob(responseModel, 50000, 0, 300000, 0, 200),
 	}, 1)
-	magpieJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t4", `{"action":"get_metrics","conversationId":"`+convMagpie+`"}`)
+	magpieJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t4", `{"action":"get_metrics","conversationId":"`+convMagpie+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics Magpie: %v", err)
 	}
@@ -1376,7 +1376,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	})
 	reg.SetContextTokens(reqID, 4500)
 	// 首包到达前的思考阶段：TTFT 未产生前保持 nil（前端显示 -），耗时从 0 开始实时计时，速率保留会话均值参考
-	preJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	preJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics pre-chunk: %v", err)
 	}
@@ -1395,7 +1395,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	reg.RecordChunk(reqID, 120, false, 1200)
 
 	// 验证流式在途阶段无需等待 SQLite 终态落盘即可返回实时 5 桶、TTFT、TPS 与规范动作文案
-	liveJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	liveJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics live: %v", err)
 	}
@@ -1446,7 +1446,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 	for _, tc := range toolCases {
 		reg.SetLiveAction(reqID, tc.kind, tc.tool, tc.target, false)
-		rawJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+		rawJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 		if err != nil {
 			t.Fatalf("get_metrics(%s): %v", tc.tool, err)
 		}
@@ -1472,11 +1472,11 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 
 	// 通知限流节流函数覆盖（正常入队，不因空队列/子代理异常）
-	svcWithProxy.notifyInFlightHUD(reg.GetActiveSessions())
+	notifyInFlightHUD(svcWithProxy, reg.GetActiveSessions())
 
 	// 完成请求后（即使 activity_logs 尚未 flush），PhaseCompleted 阶段即刻反映终态 4800 上下文
 	reg.CompleteSession(reqID, 320, 4800)
-	doneJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	doneJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics completed retiring: %v", err)
 	}
@@ -1495,7 +1495,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	reqComp := reg.RegisterSession(nil, convLive, "app", "a@test.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
 	reg.RecordChunk(reqComp, 15, true, 52130)
-	compJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	compJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics compression: %v", err)
 	}
@@ -1511,7 +1511,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		t.Fatalf("expected prior committed conversation context preserved during compaction, got %+v", mComp.Context)
 	}
 	reg.CompleteSession(reqComp, 15, 509000)
-	compDoneJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	compDoneJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics compression done: %v", err)
 	}
@@ -1561,7 +1561,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		encodeTestGenMetadataBlob("gemini-3-pro-high", 5150, 0, 270000, 0, 3100),
 	}, 1)
 
-	relayJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-relay", `{"action":"get_metrics","conversationId":"`+convRelay+`"}`)
+	relayJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-relay", `{"action":"get_metrics","conversationId":"`+convRelay+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics convRelay: %v", err)
 	}
@@ -1601,7 +1601,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 	`, time.Now().UnixMilli(), convBYOK, byokIdentity); err != nil {
 		t.Fatalf("insert byok row: %v", err)
 	}
-	byokJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-byok", `{"action":"get_metrics","conversationId":"`+convBYOK+`"}`)
+	byokJSON, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-byok", `{"action":"get_metrics","conversationId":"`+convBYOK+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics convBYOK: %v", err)
 	}
@@ -1615,7 +1615,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 	}
 
 	// 3. 在途路由/上游切换时，notifyInFlightHUD 无需等待节流间隔即刻入队推送
-	svc.notifyInFlightHUD([]model.ActiveSessionNodeState{{
+	notifyInFlightHUD(svc, []model.ActiveSessionNodeState{{
 		SessionID:          convRelay,
 		RequestID:          "req-rt-1",
 		FlowPhase:          model.PhaseStreamingBack,
@@ -1632,7 +1632,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 	default:
 		t.Fatalf("expected immediate first in-flight push")
 	}
-	svc.notifyInFlightHUD([]model.ActiveSessionNodeState{{
+	notifyInFlightHUD(svc, []model.ActiveSessionNodeState{{
 		SessionID:    convRelay,
 		RequestID:    "req-rt-1",
 		FlowPhase:    model.PhaseStreamingBack,
@@ -1698,7 +1698,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 		encodeTestGenMetadataBlobWithTiming("custom-db-model", 2000, 0, 500, 0, 20, 300, 100),
 	}, 2)
 
-	res1, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	res1, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-db1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics db1: %v", err)
 	}
@@ -1724,7 +1724,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 	_ = rawDB.Close()
 
-	res2, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db2", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	res2, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-db2", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics db2: %v", err)
 	}
@@ -1753,7 +1753,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 	_ = rawDBBurst.Close()
 
-	resBurst, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db-burst", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	resBurst, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-db-burst", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics dbBurst: %v", err)
 	}
@@ -1775,7 +1775,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 	_ = rawDB2.Close()
 
-	res3, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db3", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	res3, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-db3", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics db3: %v", err)
 	}
@@ -1897,7 +1897,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("write swarm idle json: %v", err)
 	}
 
-	rawIdle, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	rawIdle, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics idle subagents: %v", err)
 	}
@@ -1928,12 +1928,12 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	reg.RecordChunk(subReqID, 160, false, 1000)
 
 	// notifyInFlightHUD 对子代理变化必须唤醒父会话推送
-	svc.notifyInFlightHUD(reg.GetActiveSessions())
+	notifyInFlightHUD(svc, reg.GetActiveSessions())
 	if !waitForHUDPush(svc.hud.pushCh, parentConv, 500*time.Millisecond) {
 		t.Fatalf("expected in-flight subagent activity to enqueue parent HUD push %q", parentConv)
 	}
 
-	rawLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	rawLive, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics live subagents: %v", err)
 	}
@@ -1972,14 +1972,14 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	// 4. 完成子代理 + 通知活动日志落库，均应唤醒父会话并恢复空闲计数
 	drainHUDPushChan(svc.hud.pushCh)
 	reg.CompleteSession(subReqID, 400, 2200)
-	svc.notifyInFlightHUD(reg.GetActiveSessions())
+	notifyInFlightHUD(svc, reg.GetActiveSessions())
 	if !waitForHUDPush(svc.hud.pushCh, parentConv, 500*time.Millisecond) {
 		t.Fatalf("expected completing subagent to enqueue parent HUD push %q", parentConv)
 	}
 
 	subSessionID := "sub-live-gateway-3"
 	extraSub := `{"parent_session_id":"conv-sub-parent-01"}`
-	svc.notifyActivityLogged(&model.ActivityLog{
+	NotifyActivityLogged(svc, &model.ActivityLog{
 		ID:                "sub-log-done",
 		SessionID:         &subSessionID,
 		IsSubagent:        true,
@@ -2007,7 +2007,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	`, time.Now().UnixMilli(), compactedRootConv); err != nil {
 		t.Fatalf("insert misclassified root row: %v", err)
 	}
-	rawCompRoot, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
+	rawCompRoot, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics compacted root: %v", err)
 	}
@@ -2022,11 +2022,11 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	drainHUDPushChan(svc.hud.pushCh)
 	rootInFlightID := reg.RegisterSession(nil, compactedRootConv, "app", "acc@example.com", "gemini-4-hydrogen", true, true, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(rootInFlightID, "tool_call", "run_command", "go test", false)
-	svc.notifyInFlightHUD(reg.GetActiveSessions())
+	notifyInFlightHUD(svc, reg.GetActiveSessions())
 	if !waitForHUDPush(svc.hud.pushCh, compactedRootConv, 500*time.Millisecond) {
 		t.Fatalf("expected unparented in-flight session marked is_subagent=true to still push to %q", compactedRootConv)
 	}
-	rawRootLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
+	rawRootLive, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics compacted root live: %v", err)
 	}
@@ -2075,7 +2075,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	if _, err := parentSQLDB.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (1, 14, 3, NULL), (2, 15, 3, NULL), (3, 132, 2, ?)`, stepMeta); err != nil {
 		t.Fatalf("insert running command step: %v", err)
 	}
-	svc.invalidateLocalStepCandidates()
+	svc.hud.invalidateLocalStepCandidates()
 
 	ovLive, err := svc.GetOverviewData()
 	if err != nil {
@@ -2095,7 +2095,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("expected local_tool sessions not to trigger quota polling accounts, got %+v", quotaAccs)
 	}
 
-	rawLocalHUD, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	rawLocalHUD, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics during local command: %v", err)
 	}
@@ -2118,7 +2118,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	nowTouch := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(parentDBPath, nowTouch, nowTouch)
 
-	rawAfterCmd, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	rawAfterCmd, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics after local command done: %v", err)
 	}
@@ -2198,7 +2198,7 @@ func TestSessionAndHUDStepCountUnified(t *testing.T) {
 		t.Fatalf("expected Sessions list StepCount=3 & ModelCallCount=6, got step=%d calls=%d", items[0].StepCount, items[0].ModelCallCount)
 	}
 
-	rawHUD, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	rawHUD, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics unified steps: %v", err)
 	}
@@ -2367,7 +2367,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		{1, 15, 2, makeStepMetadataProto(nowMs-1000, "")},
 	})
 
-	svc.invalidateLocalStepCandidates()
+	svc.hud.invalidateLocalStepCandidates()
 	ov, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData: %v", err)
@@ -2396,7 +2396,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		{2, 132, 2, makeStepMetadataProto(nowMs-1000, "edit_file")},
 	})
 
-	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged)
+	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
 	ovManaged, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData managed: %v", err)
@@ -2405,7 +2405,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		t.Fatalf("expected managed proxied follow-up tool session %s, got %+v", managedConv, ovManaged.TopologySessions)
 	}
 
-	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect)
+	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
 	ovDirect, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData direct: %v", err)
@@ -2451,7 +2451,7 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	}
 
 	// 2. 空会话应返回 en-US 与 New Chat
-	rawEmpty, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
+	rawEmpty, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
 	if err != nil {
 		t.Fatalf("get_metrics empty: %v", err)
 	}
@@ -2480,7 +2480,7 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 		t.Fatalf("insert 429 activity log: %v", err)
 	}
 
-	raw429, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	raw429, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics 429: %v", err)
 	}
@@ -2502,7 +2502,7 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	reg := svc.proxyServer.GetInFlightRegistry()
 	reqID := reg.RegisterSession(nil, convID, "app", "acc@example.com", "gemini-4-hydrogen", true, false, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(reqID, "tool_call", "run_command", "go test", false)
-	rawLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	rawLive, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics live: %v", err)
 	}
@@ -2516,10 +2516,10 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	reg.CompleteSession(reqID, 0)
 
 	// 5. Bridge 非法会话 ID 错误及空提示词错误应返回英文
-	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"../bad"}`); err == nil || !strings.Contains(err.Error(), "Invalid conversation ID") {
+	if _, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"../bad"}`); err == nil || !strings.Contains(err.Error(), "Invalid conversation ID") {
 		t.Fatalf("expected English invalid conversation error, got %v", err)
 	}
-	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"optimize_prompt","text":"   "}`); err == nil || !strings.Contains(err.Error(), "empty") {
+	if _, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"optimize_prompt","text":"   "}`); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("expected English empty prompt error, got %v", err)
 	}
 
@@ -2533,7 +2533,7 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	if !waitForHUDPush(svc.hud.pushCh, "", 500*time.Millisecond) {
 		t.Fatal("expected SaveConfig language change to enqueue HUD refresh push")
 	}
-	rawZh, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
+	rawZh, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
 	if err != nil {
 		t.Fatalf("get_metrics zh: %v", err)
 	}
@@ -2620,8 +2620,8 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 
 	// 1a. 关闭调度 + 宿主运行中但未登录账号 -> 直接报错，绝不偷用 acc-backup
 	svc.hud.optimizeCooldown = -1
-	svc.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: nil}})
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), "未登录") {
+	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: nil}})
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), "未登录") {
 		t.Fatalf("expected signed-out host rejection when relay disabled, got %v", err)
 	}
 	if got := takeAuths(); len(got) != 0 {
@@ -2630,8 +2630,8 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 
 	// 1b. 关闭调度 + 宿主登录未录入邮箱 -> 直接报错，绝不偷用其他号
 	unlistedEmail := "outsider@example.com"
-	svc.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &unlistedEmail}})
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), unlistedEmail) {
+	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &unlistedEmail}})
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), unlistedEmail) {
 		t.Fatalf("expected unimported host email rejection, got %v", err)
 	}
 	if got := takeAuths(); len(got) != 0 {
@@ -2639,8 +2639,8 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	}
 
 	// 1c. 关闭调度 + 宿主登录 ide-host@example.com -> 即使 acc-backup 是全局 IsActive 也严格只用 acc-host
-	svc.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &hostEmail}})
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err != nil {
+	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &hostEmail}})
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err != nil {
 		t.Fatalf("expected host account optimize to succeed, got %v", err)
 	}
 	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host"}) {
@@ -2676,7 +2676,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 		}
 		return http.DefaultTransport.RoundTrip(req)
 	})
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "测试宿主号优先续期"}, upstream.URL); err != nil {
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "测试宿主号优先续期"}, upstream.URL); err != nil {
 		t.Fatalf("expected host refresh to succeed: %v", err)
 	}
 	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host-renewed"}) {
@@ -2687,7 +2687,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	mu.Lock()
 	statusMode = http.StatusTooManyRequests
 	mu.Unlock()
-	_, _ = svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "触发429冷却"}, upstream.URL)
+	_, _ = optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "触发429冷却"}, upstream.URL)
 	_ = takeAuths()
 	if !svc.accountPool.GetCooldownTracker().IsCoolingDown("acc-host", "gemini") && !svc.accountPool.GetCooldownTracker().IsCoolingDown("acc-host", "quota/gemini") {
 		t.Fatal("expected acc-host to enter pool cooldown after 429")
@@ -2698,7 +2698,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	errPayload = `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"tos_denied"}}`
 	mu.Unlock()
 	// 此时 acc-host 已冷却、acc-excluded 已排除，唯一可用的是 acc-backup；让 acc-backup 触发 403 ToS 封禁冷却
-	_, _ = svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "触发403冷却"}, upstream.URL)
+	_, _ = optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "触发403冷却"}, upstream.URL)
 	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-backup"}) {
 		t.Fatalf("expected fallback to non-excluded acc-backup while acc-host cooled down, got %v", got)
 	}
@@ -2710,7 +2710,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	mu.Lock()
 	statusMode = http.StatusOK
 	mu.Unlock()
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "池耗尽检查"}, upstream.URL); err == nil {
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "池耗尽检查"}, upstream.URL); err == nil {
 		t.Fatal("expected error when all accounts are excluded or cooling down")
 	}
 	if got := takeAuths(); len(got) != 0 {
@@ -2721,10 +2721,10 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 
 	// 2c. 跨族隔离：Claude 冷却不得误杀 Gemini / 共享池 Argon 辅助请求
 	svc.accountPool.MarkCooldown("acc-host", 5*time.Minute, "claude")
-	if !svc.isAccountBlockedForAuxiliary("acc-host", "claude-sonnet-5-5-medium", model.AccountQuotaSnapshot{}) {
+	if !isAccountBlockedForAuxiliary(svc, "acc-host", "claude-sonnet-5-5-medium", model.AccountQuotaSnapshot{}) {
 		t.Fatal("expected claude auxiliary request to be blocked during claude cooldown")
 	}
-	if svc.isAccountBlockedForAuxiliary("acc-host", "gemini-4-argon-medium", model.AccountQuotaSnapshot{}) {
+	if isAccountBlockedForAuxiliary(svc, "acc-host", "gemini-4-argon-medium", model.AccountQuotaSnapshot{}) {
 		t.Fatal("claude cooldown must not block shared-pool argon auxiliary request")
 	}
 	svc.accountPool.ClearCooldown("acc-host")
@@ -2732,10 +2732,10 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	// 3. 验证 HUD 官方直连 1.5s 冷却与最大 2 路并发门控
 	svc.hud.optimizeCooldown = 200 * time.Millisecond
 	const convThrottle = "22222222-2222-4222-8222-222222222222"
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "首次点击", ConversationID: convThrottle}, upstream.URL); err != nil {
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "首次点击", ConversationID: convThrottle}, upstream.URL); err != nil {
 		t.Fatalf("first HUD optimize failed: %v", err)
 	}
-	if _, err := svc.optimizePromptWithEndpoint(ideCtx, model.PromptOptimizeRequest{Text: "立即连点", ConversationID: convThrottle}, upstream.URL); err == nil || !strings.Contains(err.Error(), "频繁") {
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "立即连点", ConversationID: convThrottle}, upstream.URL); err == nil || !strings.Contains(err.Error(), "频繁") {
 		t.Fatalf("expected rapid second HUD click to be throttled, got %v", err)
 	}
 
@@ -2750,7 +2750,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			_, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+			_, err := optimizePromptWithEndpoint(svc, context.Background(), model.PromptOptimizeRequest{
 				Text: fmt.Sprintf("并发请求 %d", idx),
 			}, upstream.URL)
 			errs <- err
@@ -2836,10 +2836,10 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("insert latest relay row: %v", err)
 	}
 
-	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged)
+	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
 	drainHUDPushChan(svc.hud.pushCh)
 
-	rawManaged, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawManaged, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"1M","domModelLabel":"Gemini 4 Hydrogen XHigh"}`)
 	if err != nil {
 		t.Fatalf("get_metrics managed: %v", err)
@@ -2856,7 +2856,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 
 	// 2. 从 Studio 断开连接（恢复直连）并在宿主切换模型为 Gemini 4 Carbon High：
 	// 应立即触发刷新信标，清除残留策略/池账号/配额，并同步当前选中的模型
-	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect)
+	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
 	select {
 	case sig := <-svc.hud.pushCh:
 		if sig != "" {
@@ -2866,7 +2866,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatal("expected markHostIntegrationState(DIRECT) to enqueue HUD refresh push")
 	}
 
-	rawDirectIdle, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawDirectIdle, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"512K","domModelLabel":"Gemini 4 Carbon High"}`)
 	if err != nil {
 		t.Fatalf("get_metrics direct after disconnect: %v", err)
@@ -2904,7 +2904,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	delete(svc.hud.observedHostStates, model.HostTypeApp)
 	svc.hud.localStepMu.Unlock()
 
-	rawAfterDirectTurn, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawAfterDirectTurn, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"512K"}`)
 	if err != nil {
 		t.Fatalf("get_metrics after direct turn in 255M session: %v", err)
@@ -2970,7 +2970,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	}, 5)
 
 	// 首次加载纯直连会话：展示当前登录账号与 Carbon(Gemini 池) 5h 82.40%，不触发额外上游刷新
-	rawDirectCarbon, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawDirectCarbon, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Gemini 4 Carbon High"}`)
 	if err != nil {
 		t.Fatalf("get_metrics pureDirectConv carbon: %v", err)
@@ -2993,7 +2993,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	}
 
 	// 直连状态下切换左下角模型为 Orchestrator Gemini 4 Argon High：额度实时联动至 Argon 独立池 5h 35.50%
-	rawDirectArgon, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawDirectArgon, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Orchestrator Gemini 4 Argon High"}`)
 	if err != nil {
 		t.Fatalf("get_metrics pureDirectConv argon: %v", err)
@@ -3019,7 +3019,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		encodeTestGenMetadataBlob("gemini-4-argon-high", 357000, 0, 355000, 0, 995),
 		encodeTestGenMetadataBlob("gemini-4-argon-high", 362000, 0, 358000, 0, 1200),
 	}, 6)
-	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	if _, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Orchestrator Gemini 4 Argon High"}`); err != nil {
 		t.Fatalf("get_metrics after new direct turn: %v", err)
 	}
@@ -3027,7 +3027,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("expected exactly 1 on-demand quota refresh for %s after new direct turn, got %v", hostOwner.ID, refreshTriggered)
 	}
 	// 冷却期内再次拉取不重复触发
-	_, _ = svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	_, _ = handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K"}`)
 	if len(refreshTriggered) != 1 {
 		t.Fatalf("expected cooldown to suppress duplicate direct quota refresh, got %v", refreshTriggered)
@@ -3094,7 +3094,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		encodeTestGenMetadataBlob("gemini-4-carbon-high", 120000, 0, 110000, 0, 600),
 	}, 2)
 
-	rawAppKeychain, err := appSvc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawAppKeychain, err := handleCDPBridgeRequest(appSvc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Gemini 4 Carbon High"}`)
 	if err != nil {
 		t.Fatalf("get_metrics keychain app: %v", err)
@@ -3273,7 +3273,7 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 	_ = sdb.Close()
 
 	// 1. 验证 HUD get_metrics 准确识别 subGen (status=8 模型思考) 与 subGap (summary RUNNING 间隙)，排除僵尸与已完成子代理
-	raw, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	raw, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+parentConv+`","domContextWindow":"512K"}`)
 	if err != nil {
 		t.Fatalf("get_metrics direct subagents: %v", err)
@@ -3334,7 +3334,7 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 		_, _ = sdb2.Exec(`UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE', not_fully_idle = 0 WHERE conversation_id IN (?, ?)`, subGen, subGap)
 		_ = sdb2.Close()
 	}
-	rawDone, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+	rawDone, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+parentConv+`","domContextWindow":"512K"}`)
 	if err != nil {
 		t.Fatalf("get_metrics after direct subagents done: %v", err)
@@ -3419,7 +3419,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	`, time.Now().UnixMilli(), convCode, extraJSON); err != nil {
 		t.Fatalf("insert reason code row: %v", err)
 	}
-	rawResp, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-code", `{"action":"get_metrics","conversationId":"`+convCode+`"}`)
+	rawResp, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeIDE, "t-code", `{"action":"get_metrics","conversationId":"`+convCode+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics convCode: %v", err)
 	}

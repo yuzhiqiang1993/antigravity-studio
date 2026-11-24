@@ -5,13 +5,14 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
-func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSessionNodeState {
-	if s == nil || s.proxyServer == nil || convID == "" {
+func findActiveInFlightSession(proxyServer *proxy.Server, convID string) *model.ActiveSessionNodeState {
+	if proxyServer == nil || convID == "" {
 		return nil
 	}
-	reg := s.proxyServer.GetInFlightRegistry()
+	reg := proxyServer.GetInFlightRegistry()
 	if reg == nil {
 		return nil
 	}
@@ -42,7 +43,8 @@ func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSe
 	return retiringMatch
 }
 
-func (s *StudioService) applyInFlightHUDMetrics(
+func applyInFlightHUDMetrics(
+	s *StudioService,
 	base *model.ComposerHUDMetrics,
 	sessionAgg hudSessionAggregates,
 	sess *model.ActiveSessionNodeState,
@@ -72,30 +74,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		}
 	}
 
-	status := "streaming"
-	sourceLabel := actionLabel
-	if isCompletedRetiring {
-		status = "ok"
-		sourceLabel = hudLocalizedText(lang, "网关实时", "Gateway Live")
-		actionKind = ""
-		actionLabel = ""
-		actionTarget = ""
-	}
-
-	modelID := firstNonEmpty(
-		sess.RuntimeModelID,
-		sess.UpstreamModelID,
-		sess.ResponseModelID,
-		sess.RequestedModelID,
-		sess.ModelName,
-	)
-	if modelID == "" && base != nil {
-		if base.Context != nil && base.Context.ModelID != "" {
-			modelID = base.Context.ModelID
-		} else if base.Performance != nil && base.Performance.ModelID != "" {
-			modelID = base.Performance.ModelID
-		}
-	}
+	status, sourceLabel, modelID := resolveInFlightHUDHeader(base, sess, isCompletedRetiring, &actionKind, &actionLabel, &actionTarget, lang)
 
 	var prevCtx *model.ComposerHUDContextMetrics
 	var prevPerf *model.ComposerHUDPerfMetrics
@@ -104,7 +83,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		prevPerf = base.Performance
 	}
 
-	ctxMetrics := s.inFlightHUDContext(sess, prevCtx, isAuxLive && !isCompletedRetiring, modelID, sourceLabel, domLimit)
+	ctxMetrics := inFlightHUDContext(s, sess, prevCtx, isAuxLive && !isCompletedRetiring, modelID, sourceLabel, domLimit)
 
 	var perf model.ComposerHUDPerfMetrics
 	if prevPerf != nil {
@@ -123,7 +102,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		perf.ModelID = modelID
 	}
 	effectiveAgg, prevStepsCount := inFlightHUDAggregates(sessionAgg, prevPerf, prevCtx)
-	s.applyInFlightTiming(&perf, sess, isCompletedRetiring, nowMs)
+	applyInFlightTiming(s.proxyServer, &perf, sess, isCompletedRetiring, nowMs)
 	if !isCompletedRetiring {
 		applySessionPerfFallback(&perf, effectiveAgg, false)
 	} else {
@@ -133,7 +112,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		}
 	}
 	applySessionAggregatesToPerf(&perf, effectiveAgg, prevStepsCount)
-	s.applyInFlightUsage(&perf, sess, modelID)
+	applyInFlightUsage(s.proxyServer, &perf, sess, modelID)
 
 	var routing *model.ComposerHUDRoutingMetrics
 	if isAuxLive && !isCompletedRetiring && base != nil && base.Routing != nil {
@@ -156,7 +135,41 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	}
 }
 
-func (s *StudioService) inFlightHUDContext(sess *model.ActiveSessionNodeState, prevCtx *model.ComposerHUDContextMetrics, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
+func resolveInFlightHUDHeader(
+	base *model.ComposerHUDMetrics,
+	sess *model.ActiveSessionNodeState,
+	isCompletedRetiring bool,
+	actionKind, actionLabel, actionTarget *string,
+	lang string,
+) (status, sourceLabel, modelID string) {
+	status = "streaming"
+	sourceLabel = *actionLabel
+	if isCompletedRetiring {
+		status = "ok"
+		sourceLabel = hudLocalizedText(lang, "网关实时", "Gateway Live")
+		*actionKind = ""
+		*actionLabel = ""
+		*actionTarget = ""
+	}
+
+	modelID = firstNonEmpty(
+		sess.RuntimeModelID,
+		sess.UpstreamModelID,
+		sess.ResponseModelID,
+		sess.RequestedModelID,
+		sess.ModelName,
+	)
+	if modelID == "" && base != nil {
+		if base.Context != nil && base.Context.ModelID != "" {
+			modelID = base.Context.ModelID
+		} else if base.Performance != nil && base.Performance.ModelID != "" {
+			modelID = base.Performance.ModelID
+		}
+	}
+	return status, sourceLabel, modelID
+}
+
+func inFlightHUDContext(s *StudioService, sess *model.ActiveSessionNodeState, prevCtx *model.ComposerHUDContextMetrics, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if keepContext && prevCtx != nil {
 		copyCtx := *prevCtx
@@ -168,7 +181,7 @@ func (s *StudioService) inFlightHUDContext(sess *model.ActiveSessionNodeState, p
 		if prevCtx != nil {
 			stepsCount = prevCtx.StepsCount
 		}
-		ctxMetrics = s.buildGatewayContextMetrics(modelID, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
+		ctxMetrics = buildGatewayContextMetrics(s.configStore, s.catalogProbe, modelID, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
 	} else if prevCtx != nil {
 		copyCtx := *prevCtx
 		copyCtx.SourceKind = "gateway"
@@ -222,7 +235,7 @@ func inFlightHUDAggregates(effectiveAgg hudSessionAggregates, prevPerf *model.Co
 	return effectiveAgg, prevStepsCount
 }
 
-func (s *StudioService) applyInFlightTiming(perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, isCompletedRetiring bool, nowMs int64) {
+func applyInFlightTiming(proxyServer *proxy.Server, perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, isCompletedRetiring bool, nowMs int64) {
 	if sess.TimeToFirstTokenMs > 0 {
 		ttft := sess.TimeToFirstTokenMs
 		perf.FirstTokenMs = &ttft
@@ -233,8 +246,8 @@ func (s *StudioService) applyInFlightTiming(perf *model.ComposerHUDPerfMetrics, 
 	}
 	var startedAtMs, completedAtMs int64
 	var timingOK bool
-	if s != nil && s.proxyServer != nil && sess.RequestID != "" {
-		if reg := s.proxyServer.GetInFlightRegistry(); reg != nil {
+	if proxyServer != nil && sess.RequestID != "" {
+		if reg := proxyServer.GetInFlightRegistry(); reg != nil {
 			startedAtMs, completedAtMs, timingOK = reg.GetSessionTimingMillis(sess.RequestID)
 		}
 	}
@@ -277,7 +290,7 @@ func (s *StudioService) applyInFlightTiming(perf *model.ComposerHUDPerfMetrics, 
 	}
 }
 
-func (s *StudioService) applyInFlightUsage(perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, modelID string) {
+func applyInFlightUsage(proxyServer *proxy.Server, perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, modelID string) {
 	if sess.TokenCount > 0 {
 		perf.OutputTokens = positiveInt64Ptr(sess.TokenCount)
 	}
@@ -291,7 +304,7 @@ func (s *StudioService) applyInFlightUsage(perf *model.ComposerHUDPerfMetrics, s
 	if quotaBadge := strings.TrimSpace(sess.QuotaBadgeText); quotaBadge != "" {
 		perf.QuotaBadge = quotaBadge
 	} else if perf.QuotaBadge == "" {
-		if q := s.resolveHUDQuotaBadge(sess.AccountID, sess.AccountEmail, sess.IsOfficial, modelID); q != "" {
+		if q := resolveHUDQuotaBadge(proxyServer, sess.AccountID, sess.AccountEmail, sess.IsOfficial, modelID); q != "" {
 			perf.QuotaBadge = q
 		}
 	}

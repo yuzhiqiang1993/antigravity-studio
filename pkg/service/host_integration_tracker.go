@@ -1,10 +1,12 @@
 package service
 
 import (
-	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"strings"
 )
 
 func normalizeObservedHostType(hostType model.HostType) model.HostType {
@@ -22,53 +24,53 @@ func normalizeObservedHostType(hostType model.HostType) model.HostType {
 	}
 }
 
-func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedStatus) {
-	if s == nil || len(hosts) == 0 {
+func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *host.CDPManager) {
+	if h == nil || len(hosts) == 0 {
 		return
 	}
 	nowMs := time.Now().UnixMilli()
 	becameDirect := false
 	stateChanged := false
 
-	s.hud.localStepMu.Lock()
-	if s.hud.observedHostStates == nil {
-		s.hud.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
+	h.localStepMu.Lock()
+	if h.observedHostStates == nil {
+		h.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
 	}
-	if s.hud.hostRestoredAtMs == nil {
-		s.hud.hostRestoredAtMs = make(map[model.HostType]int64, 4)
+	if h.hostRestoredAtMs == nil {
+		h.hostRestoredAtMs = make(map[model.HostType]int64, 4)
 	}
 	for _, item := range hosts {
 		norm := normalizeObservedHostType(item.Type)
 		if norm == "" {
 			continue
 		}
-		prev, hadPrev := s.hud.observedHostStates[norm]
-		s.hud.observedHostStates[norm] = item.IntegrationState
+		prev, hadPrev := h.observedHostStates[norm]
+		h.observedHostStates[norm] = item.IntegrationState
 		if hadPrev && prev != item.IntegrationState {
 			stateChanged = true
 		}
 		if hadPrev && prev == model.IntegrationManaged && item.IntegrationState != model.IntegrationManaged {
-			s.hud.hostRestoredAtMs[norm] = nowMs
+			h.hostRestoredAtMs[norm] = nowMs
 			becameDirect = true
 		} else if hadPrev && prev != model.IntegrationManaged && item.IntegrationState == model.IntegrationManaged {
-			delete(s.hud.hostRestoredAtMs, norm)
+			delete(h.hostRestoredAtMs, norm)
 		}
 	}
 	if becameDirect {
-		s.hud.localStepCache = localStepCandidateCache{}
+		h.localStepCache = localStepCandidateCache{}
 	}
-	s.hud.localStepMu.Unlock()
+	h.localStepMu.Unlock()
 
-	if becameDirect && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
-		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+	if becameDirect && proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
+		proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
 	}
 	if stateChanged {
-		s.enqueueHUDPush("")
+		h.enqueuePush(cdpManager, "")
 	}
 }
 
-func (s *StudioService) markHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState) {
-	if s == nil {
+func (h *composerHUDCoordinator) markHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState, proxyServer *proxy.Server, cdpManager *host.CDPManager) {
+	if h == nil {
 		return
 	}
 	norm := normalizeObservedHostType(hostType)
@@ -77,30 +79,30 @@ func (s *StudioService) markHostIntegrationState(hostType model.HostType, state 
 	}
 	nowMs := time.Now().UnixMilli()
 
-	s.hud.localStepMu.Lock()
-	if s.hud.observedHostStates == nil {
-		s.hud.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
+	h.localStepMu.Lock()
+	if h.observedHostStates == nil {
+		h.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
 	}
-	if s.hud.hostRestoredAtMs == nil {
-		s.hud.hostRestoredAtMs = make(map[model.HostType]int64, 4)
+	if h.hostRestoredAtMs == nil {
+		h.hostRestoredAtMs = make(map[model.HostType]int64, 4)
 	}
-	s.hud.observedHostStates[norm] = state
+	h.observedHostStates[norm] = state
 	if state != model.IntegrationManaged {
-		s.hud.hostRestoredAtMs[norm] = nowMs
+		h.hostRestoredAtMs[norm] = nowMs
 	} else {
-		delete(s.hud.hostRestoredAtMs, norm)
+		delete(h.hostRestoredAtMs, norm)
 	}
-	s.hud.localStepCache = localStepCandidateCache{}
-	s.hud.localStepMu.Unlock()
+	h.localStepCache = localStepCandidateCache{}
+	h.localStepMu.Unlock()
 
-	if state != model.IntegrationManaged && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
-		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+	if state != model.IntegrationManaged && proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
+		proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
 	}
-	s.enqueueHUDPush("")
+	h.enqueuePush(cdpManager, "")
 }
 
-func (s *StudioService) isObservedHostDisconnectedOrDirect(sourceHost string, turnTimestamp int64) bool {
-	if s == nil {
+func (h *composerHUDCoordinator) isObservedHostDisconnectedOrDirect(sourceHost string, turnTimestamp int64) bool {
+	if h == nil {
 		return false
 	}
 	norm := normalizeObservedHostType(model.HostType(sourceHost))
@@ -108,22 +110,22 @@ func (s *StudioService) isObservedHostDisconnectedOrDirect(sourceHost string, tu
 		return false
 	}
 
-	s.hud.localStepMu.Lock()
-	defer s.hud.localStepMu.Unlock()
-	if restoredAt := s.hud.hostRestoredAtMs[norm]; restoredAt > 0 && turnTimestamp <= restoredAt {
+	h.localStepMu.Lock()
+	defer h.localStepMu.Unlock()
+	if restoredAt := h.hostRestoredAtMs[norm]; restoredAt > 0 && turnTimestamp <= restoredAt {
 		return true
 	}
-	if state, known := s.hud.observedHostStates[norm]; known && state != model.IntegrationManaged {
+	if state, known := h.observedHostStates[norm]; known && state != model.IntegrationManaged {
 		return true
 	}
 	return false
 }
 
-func (s *StudioService) invalidateLocalStepCandidates() {
-	if s == nil {
+func (h *composerHUDCoordinator) invalidateLocalStepCandidates() {
+	if h == nil {
 		return
 	}
-	s.hud.localStepMu.Lock()
-	s.hud.localStepCache = localStepCandidateCache{}
-	s.hud.localStepMu.Unlock()
+	h.localStepMu.Lock()
+	h.localStepCache = localStepCandidateCache{}
+	h.localStepMu.Unlock()
 }

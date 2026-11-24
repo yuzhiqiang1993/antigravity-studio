@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -87,24 +88,15 @@ func NewStudioService(
 	return NewStudioServiceWithDependencies(configStore, accountStore, activityStore, accountPool, proxyServer, deps)
 }
 
-// NewStudioServiceWithDependencies 创建仅完成依赖装配、不启动后台任务的服务。
-func NewStudioServiceWithDependencies(
+func initStudioHostAndUsage(
+	p *store.AppDataPaths,
+	eventBus *EventBus,
 	configStore *store.ConfigStore,
-	accountStore *store.AccountStore,
 	activityStore *store.ActivityStore,
 	accountPool *pool.AccountPool,
 	proxyServer *proxy.Server,
 	deps StudioServiceDependencies,
-) *StudioService {
-	p := deps.Paths
-	if p == nil {
-		p = store.NewAppDataPaths()
-	}
-	eventBus := deps.EventBus
-	if eventBus == nil {
-		eventBus = NewEventBus()
-	}
-
+) (*network.Registry, *host.HostManager, *host.CDPManager, *store.PricingCatalog, *usage.UsageRepository, func(string) string, func(string) model.SubagentIdentity) {
 	clientRegistry := network.NewRegistry()
 	if configStore != nil {
 		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
@@ -156,6 +148,30 @@ func NewStudioServiceWithDependencies(
 		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 		cdpManager.SetHUDLanguage(cfg.Language)
 	}
+	return clientRegistry, hostManager, cdpManager, pricingCatalog, usageRepo, resolver, identityResolver
+}
+
+// NewStudioServiceWithDependencies 创建仅完成依赖装配、不启动后台任务的服务。
+func NewStudioServiceWithDependencies(
+	configStore *store.ConfigStore,
+	accountStore *store.AccountStore,
+	activityStore *store.ActivityStore,
+	accountPool *pool.AccountPool,
+	proxyServer *proxy.Server,
+	deps StudioServiceDependencies,
+) *StudioService {
+	p := deps.Paths
+	if p == nil {
+		p = store.NewAppDataPaths()
+	}
+	eventBus := deps.EventBus
+	if eventBus == nil {
+		eventBus = NewEventBus()
+	}
+
+	clientRegistry, hostManager, cdpManager, pricingCatalog, usageRepo, resolver, identityResolver := initStudioHostAndUsage(
+		p, eventBus, configStore, activityStore, accountPool, proxyServer, deps,
+	)
 
 	// 先实例化门面对象，再完成跨组件回调连线，避免 var svc + atomic.Pointer 循环回指。
 	svc := &StudioService{
@@ -182,13 +198,17 @@ func NewStudioServiceWithDependencies(
 		},
 	}
 
-	svc.wireAccountServices()
-	cdpManager.SetBridgeHandler(svc.handleCDPBridgeRequest)
-	svc.wireTopologyEvents()
-	svc.wireProxyRouting()
-	svc.wireHostAccountProviders()
-	svc.initializeProxyCatalog()
-	network.SetDefaultCloudCodeUserAgentProvider(svc.resolveOfficialCloudCodeUserAgent)
+	wireAccountServices(svc)
+	cdpManager.SetBridgeHandler(func(ctx context.Context, hostType model.HostType, targetID, payloadJSON string) (string, error) {
+		return handleCDPBridgeRequest(svc, ctx, hostType, targetID, payloadJSON)
+	})
+	wireTopologyEvents(svc)
+	wireProxyRouting(svc)
+	wireHostAccountProviders(svc)
+	initializeProxyCatalog(svc)
+	network.SetDefaultCloudCodeUserAgentProvider(func() string {
+		return resolveOfficialCloudCodeUserAgent(svc)
+	})
 	svc.enforceRelayAccountCountGuard()
 	return svc
 }

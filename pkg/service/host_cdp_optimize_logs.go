@@ -117,15 +117,16 @@ func truncateLogTitle(raw string) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-func (s *StudioService) recordPromptOptimizeAttempt(convID, clientSource, operationID string, attempt session.PromptOptimizeAttempt) {
-	s.recordStudioAuxiliaryAttempt(studioAuxLogSpecPromptOptimize, convID, clientSource, operationID, attempt, "")
+func recordPromptOptimizeAttempt(s *StudioService, convID, clientSource, operationID string, attempt session.PromptOptimizeAttempt) {
+	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecPromptOptimize, convID, clientSource, operationID, attempt, "")
 }
 
-func (s *StudioService) recordSessionTitleAttempt(sessionID, clientSource, operationID string, attempt session.AuxiliaryTextAttempt, generatedTitle string) {
-	s.recordStudioAuxiliaryAttempt(studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle)
+func recordSessionTitleAttempt(s *StudioService, sessionID, clientSource, operationID string, attempt session.AuxiliaryTextAttempt, generatedTitle string) {
+	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle)
 }
 
-func (s *StudioService) recordStudioAuxiliaryAttempt(
+func recordStudioAuxiliaryAttempt(
+	s *StudioService,
 	spec studioAuxiliaryLogSpec,
 	convID, clientSource, operationID string,
 	attempt session.AuxiliaryTextAttempt,
@@ -186,7 +187,7 @@ func (s *StudioService) recordStudioAuxiliaryAttempt(
 		// 与网关一致：空 usage 或仅有总量不计价，显式零分项仍是已知用量。
 		hasPricedUsage := usage.InputTokens != nil || usage.OutputTokens != nil ||
 			usage.CacheReadTokens != nil || usage.CacheWriteTokens != nil || usage.ReasoningTokens != nil
-		if snapshot := s.currentPricingSnapshot(); snapshot != nil && hasPricedUsage {
+		if snapshot := s.pricing.currentSnapshot(); snapshot != nil && hasPricedUsage {
 			value := func(p *int) int64 {
 				if p == nil {
 					return 0

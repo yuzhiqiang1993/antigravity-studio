@@ -44,26 +44,40 @@ func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.Acti
 	return active
 }
 
-func (svc *StudioService) wireAccountServices() {
+func wireAccountServices(svc *StudioService) {
+	wireQuotaAndCatalogServices(svc)
+	if svc.accountStore != nil {
+		wireHostAndAuthServices(svc)
+	}
+}
+
+func wireQuotaAndCatalogServices(svc *StudioService) {
 	accountStore, eventBus := svc.accountStore, svc.eventBus
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
-	userAgentProvider := svc.resolveOfficialCloudCodeUserAgent
-	quotaFetcher := quota.NewFetcher(svc.refreshAccountTokenContext, clientRegistry, userAgentProvider)
+	userAgentProvider := func() string { return resolveOfficialCloudCodeUserAgent(svc) }
+	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
+		return refreshAccountTokenContext(svc, ctx, refreshToken)
+	}, clientRegistry, userAgentProvider)
 	if accountStore != nil {
 		quotaFetcher.SetProjectIDResolvedCallback(accountStore.UpdateCloudCodeProjectID)
 	}
 	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
 	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
 	svc.quotaService.onQuotaCommitted = func(string) {
-		svc.enqueueHUDPush("")
+		svc.hud.enqueuePush(svc.cdpManager, "")
 	}
-	svc.quotaService.onUpstreamOutcome = svc.observeQuotaUpstreamOutcome
+	svc.quotaService.onUpstreamOutcome = func(account *model.AccountInfo, err error) {
+		observeQuotaUpstreamOutcome(svc, account, err)
+	}
 	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
-	svc.catalogProbe.SetSourceProvider(svc.officialCatalogSource)
+	svc.catalogProbe.SetSourceProvider(func() catalog.Source {
+		return officialCatalogSource(svc)
+	})
+}
 
-	if accountStore == nil {
-		return
-	}
+func wireHostAndAuthServices(svc *StudioService) {
+	accountStore, eventBus := svc.accountStore, svc.eventBus
+	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
 	svc.hostAccountSync = host.NewHostAccountSyncService(
 		accountStore,
 		svc.hostManager,
@@ -73,7 +87,7 @@ func (svc *StudioService) wireAccountServices() {
 			if eventBus != nil && svc.hostAccountSync != nil {
 				eventBus.Emit(EventHostActiveEmailsChanged, svc.hostAccountSync.ActiveHostEmails())
 			}
-			svc.handleHostActiveAccountChanged()
+			handleHostActiveAccountChanged(svc)
 		},
 	)
 	if svc.hostManager != nil {
@@ -134,7 +148,7 @@ func (svc *StudioService) wireAccountServices() {
 		accountStore,
 		clientRegistry,
 		func(refreshToken string) (string, int64, error) {
-			accessToken, err := svc.refreshAccountToken(refreshToken)
+			accessToken, err := refreshAccountToken(svc, refreshToken)
 			return accessToken, 0, err
 		},
 		func() []model.OfficialCatalogModel {
@@ -155,16 +169,18 @@ func (svc *StudioService) wireAccountServices() {
 		},
 	)
 	svc.accountWake.SetRefreshContext(func(ctx context.Context, refreshToken string) (string, int64, error) {
-		accessToken, err := svc.refreshAccountTokenContext(ctx, refreshToken)
+		accessToken, err := refreshAccountTokenContext(svc, ctx, refreshToken)
 		return accessToken, 0, err
 	})
 }
 
-func (svc *StudioService) wireTopologyEvents() {
+func wireTopologyEvents(svc *StudioService) {
 	proxyServer, accountStore, eventBus := svc.proxyServer, svc.accountStore, svc.eventBus
 	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
 		var previousActiveIDs map[string]bool
-		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(svc.collectLocalRunningTopologySessions)
+		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(func(now time.Time, inFlight []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			return collectLocalRunningTopologySessions(svc, now, inFlight)
+		})
 		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
 			if svc.quotaPoller != nil {
 				activeIDs := make(map[string]bool)
@@ -187,8 +203,8 @@ func (svc *StudioService) wireTopologyEvents() {
 					svc.quotaPoller.Wake()
 				}
 			}
-			svc.enrichActiveSessionsTitles(sessions)
-			svc.notifyInFlightHUD(sessions)
+			enrichActiveSessionsTitles(svc, sessions)
+			notifyInFlightHUD(svc, sessions)
 			eventBus.Emit(EventTopology, sessions)
 		})
 	}
@@ -196,7 +212,7 @@ func (svc *StudioService) wireTopologyEvents() {
 
 // refreshAccountQuotaAsync 后台按需刷新单个账号配额，不阻塞当前请求。
 // 上游 429 与续签失败后的 401 都走这里：前者校正余量，后者落失效快照并标记账号。
-func (s *StudioService) refreshAccountQuotaAsync(accountID string, since time.Time) {
+func refreshAccountQuotaAsync(s *StudioService, accountID string, since time.Time) {
 	if s == nil || s.quotaService == nil || strings.TrimSpace(accountID) == "" {
 		return
 	}

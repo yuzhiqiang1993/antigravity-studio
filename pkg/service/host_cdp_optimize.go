@@ -19,10 +19,51 @@ import (
 
 // OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。
 func (s *StudioService) OptimizePrompt(req model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error) {
-	return s.optimizePromptWithEndpoint(s.operationContext(), req, "")
+	return optimizePromptWithEndpoint(s, s.operationContext(), req, "")
 }
 
-func (s *StudioService) optimizePromptWithEndpoint(
+func validatePromptOptimizeInput(
+	s *StudioService,
+	appCfg model.AppConfig,
+	lang string,
+	req model.PromptOptimizeRequest,
+) (rawText, style, convID string, opt model.TitleModelOption, err error) {
+	rawText = strings.TrimSpace(req.Text)
+	if rawText == "" {
+		return "", "", "", opt, errors.New(hudLocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
+	}
+	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
+		return "", "", "", opt, errors.New(hudLocalizedText(lang,
+			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
+			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
+	}
+	composerCfg := model.NormalizeComposerHUDConfig(appCfg.ComposerHUD)
+
+	style = strings.TrimSpace(string(req.Style))
+	if style == "" {
+		style = string(composerCfg.OptimizeStyle)
+	}
+	var convValid bool
+	convID, convValid = normalizeHUDConversationID(req.ConversationID)
+	if !convValid {
+		return "", "", "", opt, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
+	}
+	selected := strings.TrimSpace(req.ModelID)
+	if selected == "" {
+		selected = composerCfg.OptimizeModel
+	} else if composerCfg.OptimizeModel != "" && selected != composerCfg.OptimizeModel {
+		return "", "", "", opt, errors.New(hudLocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
+	}
+
+	opt, err = selectedOptimizeOption(s, appCfg, selected)
+	if err != nil {
+		return "", "", "", opt, err
+	}
+	return rawText, style, convID, opt, nil
+}
+
+func optimizePromptWithEndpoint(
+	s *StudioService,
 	ctx context.Context,
 	req model.PromptOptimizeRequest,
 	officialEndpoint string,
@@ -37,40 +78,14 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		appCfg = s.configStore.Get()
 	}
 	lang := model.NormalizeHUDLanguage(appCfg.Language)
-	rawText := strings.TrimSpace(req.Text)
-	if rawText == "" {
-		return nil, errors.New(hudLocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
-	}
-	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
-		return nil, errors.New(hudLocalizedText(lang,
-			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
-			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
-	}
-	composerCfg := model.NormalizeComposerHUDConfig(appCfg.ComposerHUD)
-
-	style := strings.TrimSpace(string(req.Style))
-	if style == "" {
-		style = string(composerCfg.OptimizeStyle)
-	}
-	convID, convValid := normalizeHUDConversationID(req.ConversationID)
-	if !convValid {
-		return nil, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
-	}
-	selected := strings.TrimSpace(req.ModelID)
-	if selected == "" {
-		selected = composerCfg.OptimizeModel
-	} else if composerCfg.OptimizeModel != "" && selected != composerCfg.OptimizeModel {
-		return nil, errors.New(hudLocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
-	}
-
-	opt, err := s.selectedOptimizeOption(appCfg, selected)
+	rawText, style, convID, opt, err := validatePromptOptimizeInput(s, appCfg, lang, req)
 	if err != nil {
 		return nil, err
 	}
-	selected = opt.ID
+	selected := opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"
 	if !forceLocalProxy {
-		releaseSlot, guardErr := s.acquireOfficialOptimizeSlot(opCtx, convID, lang)
+		releaseSlot, guardErr := s.hud.acquireOfficialOptimizeSlot(opCtx, convID, lang)
 		if guardErr != nil {
 			return nil, guardErr
 		}
@@ -82,16 +97,16 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	attempts := 0
 	onAttempt := func(attempt session.PromptOptimizeAttempt) {
 		attempts++
-		s.reportAuxiliaryUpstreamFeedback(attempt)
+		reportAuxiliaryUpstreamFeedback(s, attempt)
 		if shouldRecordPromptOptimizeAttempt(attempt) {
-			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, attempt)
+			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, attempt)
 		}
 	}
 
-	execCtx := s.prepareAuxiliaryExecution(opCtx, selected, forceLocalProxy)
+	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, forceLocalProxy)
 	if !forceLocalProxy && execCtx.Account == nil && len(execCtx.Accounts) == 0 && execCtx.NoAccountReason != "" {
 		cause := errors.New(execCtx.NoAccountReason)
-		s.recordPromptOptimizeAttempt(convID, clientSource, operationID, session.PromptOptimizeAttempt{
+		recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 		})
 		return nil, cause
@@ -124,7 +139,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 			if opCtx.Err() != nil {
 				cause = opCtx.Err()
 			}
-			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, session.PromptOptimizeAttempt{
+			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 			})
 		}
@@ -135,7 +150,8 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	return out.ToModel(), nil
 }
 
-func (s *StudioService) prepareOptimizeAccounts(
+func prepareOptimizeAccounts(
+	s *StudioService,
 	ctx context.Context,
 	modelID string,
 ) (*model.AccountInfo, []model.AccountInfo, map[string]model.AccountQuotaSnapshot, string) {
@@ -146,12 +162,12 @@ func (s *StudioService) prepareOptimizeAccounts(
 	accounts := filterOptimizeBaseAccounts(s.accountStore.GetAccounts(), quotas)
 	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
 
-	scoped, hostEmail, noAccountReason := s.scopeOptimizeAccounts(ctx, modelID, accounts, quotas, activeID)
+	scoped, hostEmail, noAccountReason := scopeOptimizeAccounts(s, ctx, modelID, accounts, quotas, activeID)
 	if len(scoped) == 0 {
 		return nil, nil, quotas, noAccountReason
 	}
 	orderedIdx := optimizeAccountOrder(scoped, hostEmail, activeID)
-	primary, updated := s.refreshAndSelectOptimizePrimary(ctx, scoped, orderedIdx)
+	primary, updated := refreshAndSelectOptimizePrimary(s, ctx, scoped, orderedIdx)
 	return primary, updated, quotas, ""
 }
 
@@ -170,7 +186,8 @@ func filterOptimizeBaseAccounts(accounts []model.AccountInfo, quotas map[string]
 	})
 }
 
-func (s *StudioService) scopeOptimizeAccounts(
+func scopeOptimizeAccounts(
+	s *StudioService,
 	ctx context.Context,
 	modelID string,
 	accounts []model.AccountInfo,
@@ -184,9 +201,9 @@ func (s *StudioService) scopeOptimizeAccounts(
 		relayCfg = cfg.AccountPoolRelayConfig
 		lang = model.NormalizeHUDLanguage(cfg.Language)
 	}
-	hostType, hostEmail, hostKnown := s.resolveAuxiliaryHostContext(ctx)
+	hostType, hostEmail, hostKnown := resolveAuxiliaryHostContext(s, ctx)
 	if !relayCfg.Enabled {
-		scoped, reason := s.filterHostLockedOptimizeAccounts(accounts, hostType, hostEmail, hostKnown, activeID, lang)
+		scoped, reason := filterHostLockedOptimizeAccounts(s, accounts, hostType, hostEmail, hostKnown, activeID, lang)
 		return scoped, hostEmail, reason
 	}
 
@@ -197,7 +214,7 @@ func (s *StudioService) scopeOptimizeAccounts(
 	}
 	scoped := make([]model.AccountInfo, 0, len(accounts))
 	for _, acc := range accounts {
-		if excludedSet[acc.ID] || s.isAccountBlockedForAuxiliary(acc.ID, modelID, quotas[acc.ID]) {
+		if excludedSet[acc.ID] || isAccountBlockedForAuxiliary(s, acc.ID, modelID, quotas[acc.ID]) {
 			continue
 		}
 		scoped = append(scoped, acc)
@@ -210,7 +227,8 @@ func (s *StudioService) scopeOptimizeAccounts(
 	return scoped, hostEmail, ""
 }
 
-func (s *StudioService) filterHostLockedOptimizeAccounts(
+func filterHostLockedOptimizeAccounts(
+	s *StudioService,
 	accounts []model.AccountInfo,
 	hostType model.HostType,
 	hostEmail string,
@@ -239,7 +257,7 @@ func (s *StudioService) filterHostLockedOptimizeAccounts(
 
 	matched := make([]model.AccountInfo, 0, len(accounts))
 	if hostType == "" {
-		if hostIDs := s.resolveCurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
+		if hostIDs := resolveCurrentHostAccountIDs(s, accounts); len(hostIDs) > 0 {
 			for _, acc := range accounts {
 				if hostIDs[acc.ID] {
 					matched = append(matched, acc)
@@ -260,7 +278,8 @@ func (s *StudioService) filterHostLockedOptimizeAccounts(
 	return matched, ""
 }
 
-func (s *StudioService) refreshAndSelectOptimizePrimary(
+func refreshAndSelectOptimizePrimary(
+	s *StudioService,
 	ctx context.Context,
 	accounts []model.AccountInfo,
 	orderedIdx []int,
@@ -287,7 +306,7 @@ func (s *StudioService) refreshAndSelectOptimizePrimary(
 				continue
 			}
 			refreshedCount++
-			acc = s.tryShortRefreshOptimizeAccount(ctx, acc)
+			acc = tryShortRefreshOptimizeAccount(s, ctx, acc)
 			accounts[idx] = acc
 		}
 		trimmedAccess := strings.TrimSpace(acc.Tokens.AccessToken)
@@ -310,7 +329,7 @@ func hasReadyTokenAfter(accounts []model.AccountInfo, orderedIdx []int, startPos
 	return false
 }
 
-func (s *StudioService) tryShortRefreshOptimizeAccount(ctx context.Context, acc model.AccountInfo) model.AccountInfo {
+func tryShortRefreshOptimizeAccount(s *StudioService, ctx context.Context, acc model.AccountInfo) model.AccountInfo {
 	refreshCtx, cancelRefresh := context.WithTimeout(ctx, 2500*time.Millisecond)
 	expected := acc.Tokens
 	newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
@@ -376,13 +395,9 @@ func optimizeAccountOrder(accounts []model.AccountInfo, hostEmail, activeID stri
 	return orderedIdx
 }
 
-func (s *StudioService) currentOptimizeStyle() model.PromptOptimizeStyle {
-	return model.PromptOptimizeStyleConcise
-}
-
-func (s *StudioService) currentOptimizeModel() string {
-	if s == nil || s.configStore == nil {
+func currentOptimizeModel(cfgStore *store.ConfigStore) string {
+	if cfgStore == nil {
 		return ""
 	}
-	return model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).OptimizeModel
+	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeModel
 }
