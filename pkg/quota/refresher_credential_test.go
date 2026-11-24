@@ -97,7 +97,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				if snapshot.IsError || snapshot.FetchedAt <= 1 || recorder.count() != 1 {
 					t.Fatalf("expected fresh successful snapshot and one event, got %+v and %d", snapshot, recorder.count())
 				}
-			} else if tc.status == http.StatusUnauthorized {
+			} else if tc.status == http.StatusUnauthorized && !errors.Is(tc.refreshErr, context.DeadlineExceeded) {
 				if tc.refreshErr != nil && !errors.Is(err, tc.refreshErr) {
 					t.Fatalf("missing refresh cause %v in %v", tc.refreshErr, err)
 				}
@@ -107,9 +107,96 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				if recorder.count() != 1 {
 					t.Fatalf("credential failure broadcast count = %d, want 1", recorder.count())
 				}
-			} else if snapshot.FetchedAt != 1 || len(snapshot.Groups) != 1 {
-				t.Fatalf("transient failure overwrote a usable snapshot: %+v", snapshot)
+			} else {
+				if tc.refreshErr != nil && !errors.Is(err, tc.refreshErr) {
+					t.Fatalf("missing transient refresh cause %v in %v", tc.refreshErr, err)
+				}
+				if snapshot.FetchedAt != 1 || len(snapshot.Groups) != 1 || snapshot.IsError {
+					t.Fatalf("transient failure overwrote a usable snapshot: %+v", snapshot)
+				}
+				if recorder.count() != 0 {
+					t.Fatalf("transient failure should not broadcast credential error snapshot, got %d", recorder.count())
+				}
 			}
 		})
+	}
+}
+
+func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	banMsg := "TOS_VIOLATION: account has been suspended"
+	banned := model.AccountInfo{
+		ID:               "banned-acc",
+		Profile:          model.AccountProfile{Email: "banned@example.com"},
+		Tokens:           model.OAuthTokens{AccessToken: "expired-at", RefreshToken: "revoked-rt", ExpiryTimestamp: 1},
+		Status:           model.AccountStatusError,
+		LastErrorMessage: &banMsg,
+	}
+	healthy := model.AccountInfo{
+		ID:      "healthy-acc",
+		Profile: model.AccountProfile{Email: "healthy@example.com"},
+		Tokens:  model.OAuthTokens{AccessToken: "expired-at", RefreshToken: "good-rt"},
+		Status:  model.AccountStatusActive,
+	}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{banned, healthy}); err != nil {
+		t.Fatal(err)
+	}
+	if err := accountStore.SaveQuotaSnapshot(banned.ID, model.AccountQuotaSnapshot{
+		AccountID:    banned.ID,
+		IsForbidden:  true,
+		ErrorMessage: &banMsg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := accountStore.SaveQuotaSnapshot(healthy.ID, model.AccountQuotaSnapshot{
+		AccountID: healthy.ID,
+		FetchedAt: 42,
+		Groups:    []model.QuotaGroup{{ID: "gemini", Family: "gemini"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 已封禁账号遭遇 401 + invalid_grant 时，不得用 401 文本覆盖封禁证据 LastErrorMessage。
+	revokedRefresher := NewRefresher(NewFetcher(func(context.Context, string) (string, error) {
+		return "", errors.New("invalid_grant: Token has been expired or revoked")
+	}, nil), accountStore, &quotaEventRecorder{})
+	if _, err := revokedRefresher.RefreshAccount(context.Background(), banned); err == nil {
+		t.Fatal("expected error for revoked token")
+	}
+	gotBanned, _ := accountStore.GetAccount(context.Background(), banned.ID)
+	if !gotBanned.IsSuspended() || gotBanned.LastErrorMessage == nil || *gotBanned.LastErrorMessage != banMsg {
+		t.Fatalf("suspended evidence was overwritten by 401: status=%q lastErr=%v", gotBanned.Status, gotBanned.LastErrorMessage)
+	}
+	gotBannedSnap, _ := accountStore.GetQuotaSnapshot(banned.ID)
+	if !gotBannedSnap.IsForbidden || gotBannedSnap.ErrorMessage == nil || *gotBannedSnap.ErrorMessage != banMsg {
+		t.Fatalf("expected IsForbidden and ban ErrorMessage preserved on banned snapshot, got %+v", gotBannedSnap)
+	}
+
+	// 2. 健康账号旧 AccessToken 401 但续签遇 EOF / 503 / 代理非凭据错误时，不清空原健康快照，也不触发凭据失效标记。
+	for _, transientErr := range []error{
+		io.ErrUnexpectedEOF,
+		errors.New("Token 续期错误 (HTTP 503): service unavailable"),
+		errors.New("Token 续期错误 (HTTP 407): Proxy Authentication Required"),
+	} {
+		transientRefresher := NewRefresher(NewFetcher(func(context.Context, string) (string, error) {
+			return "", transientErr
+		}, nil), accountStore, &quotaEventRecorder{})
+		_, refreshErr := transientRefresher.RefreshAccount(context.Background(), healthy)
+		if refreshErr == nil || IsCredentialFailure(refreshErr) {
+			t.Fatalf("expected non-credential transient error for %v, got %v", transientErr, refreshErr)
+		}
+		gotSnap, _ := accountStore.GetQuotaSnapshot(healthy.ID)
+		if gotSnap.IsError || gotSnap.FetchedAt != 42 || len(gotSnap.Groups) != 1 {
+			t.Fatalf("transient refresh error %v wiped healthy snapshot: %+v", transientErr, gotSnap)
+		}
 	}
 }

@@ -11,6 +11,31 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+var (
+	// ErrTransientTokenRefresh 标识续签链路遇到网络抖动、超时或上游 429/5xx 等瞬时错误。
+	ErrTransientTokenRefresh = model.ErrTransientTokenRefresh
+	// ErrPermanentTokenRefresh 标识续签被 OAuth 服务端明确拒绝（如 invalid_grant）或缺少续签凭据。
+	ErrPermanentTokenRefresh = model.ErrPermanentTokenRefresh
+)
+
+func markTransientTokenRefreshError(err error) error {
+	return model.MarkTransientTokenRefreshError(err)
+}
+
+func markPermanentTokenRefreshError(err error) error {
+	return model.MarkPermanentTokenRefreshError(err)
+}
+
+// IsPermanentTokenRefreshError 判定错误是否为确认的 OAuth 凭据永久失效（而非传输中断）。
+func IsPermanentTokenRefreshError(err error) bool {
+	return model.IsPermanentTokenRefreshError(err)
+}
+
+// IsTransientTokenRefreshError 判定续签错误是否属于网络抖动、超时、EOF 或上游 429/5xx 等瞬时故障。
+func IsTransientTokenRefreshError(err error) bool {
+	return model.IsTransientTokenRefreshError(err)
+}
+
 // Token 自动续签巡检参数。
 const (
 	// TokenCheckInterval 巡检间隔：1 分钟
@@ -237,7 +262,11 @@ func (m *TokenRenewalManager) renewAccountLocked(account model.AccountInfo) erro
 		return nil
 	}
 
-	// 刷新失败：尝试从外部宿主凭据自愈
+	if err != nil && !IsPermanentTokenRefreshError(err) {
+		return err
+	}
+
+	// 确认续签凭据永久失效时，尝试从外部宿主凭据自愈
 	if recovered, recoveryErr := m.tryRecoverFromExternal(account); recovered || recoveryErr != nil {
 		return recoveryErr
 	}
@@ -246,7 +275,13 @@ func (m *TokenRenewalManager) renewAccountLocked(account model.AccountInfo) erro
 	if err != nil {
 		msg = err.Error()
 	}
-	_ = m.accountStore.MarkAccountError(account.Profile.Email, msg)
+	latest := account
+	if stored, getErr := m.accountStore.GetAccount(context.Background(), account.ID); getErr == nil && stored != nil {
+		latest = *stored
+	}
+	if !latest.IsSuspended() && !account.IsSuspended() {
+		_ = m.accountStore.MarkAccountError(account.Profile.Email, msg)
+	}
 	if err != nil {
 		return err
 	}

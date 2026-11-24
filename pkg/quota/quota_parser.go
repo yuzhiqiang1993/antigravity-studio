@@ -82,7 +82,9 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		}
 
 		window := model.QuotaWindowFiveHour
-		if family == "gemini" && strings.Contains(strings.ToLower(modelID+" "+displayName), "argon") && argonWeekly {
+		if explicitWin := normalizeWindow(firstString(quotaObj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); explicitWin != "" {
+			window = explicitWin
+		} else if family == "gemini" && strings.Contains(strings.ToLower(modelID+" "+displayName), "argon") && argonWeekly {
 			window = model.QuotaWindowWeekly
 		}
 		if !hasQuota {

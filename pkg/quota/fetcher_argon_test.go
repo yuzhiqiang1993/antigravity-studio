@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -410,5 +411,62 @@ func TestRefreshWindowLabelAndFreshDefaultSummaryReconciliation(t *testing.T) {
 	}
 	if groups[0].Buckets[1].RemainingFraction != 0.45 {
 		t.Fatalf("expected weekly bucket with valid resetTime to remain untouched, got: %+v", groups[0].Buckets[1])
+	}
+}
+
+func TestReconcileSummaryGroupsWindowMatchingAndSharedArgon(t *testing.T) {
+	now := time.Now().UTC()
+	weeklyISO := now.Add(4 * 24 * time.Hour).Format(time.RFC3339)
+	fiveHourISO := now.Add(2 * time.Hour).Format(time.RFC3339)
+
+	// 1. 远期周重置单模型桶仅对口修正无 resetTime 的 weekly 漂移桶，绝不反向污染无 resetTime 的 5h 满额桶。
+	summaryBothFresh := `{
+		"groups": [{
+			"displayName": "Gemini Models",
+			"buckets": [
+				{"refreshWindowLabel": "5h", "remainingFraction": 1},
+				{"refreshWindowLabel": "weekly", "remainingFraction": 1}
+			]
+		}]
+	}`
+	groups := parseQuotaSummaryGroups(summaryBothFresh)
+	modelsWeeklyOnly := parseModelQuotas(`{
+		"models": {
+			"gemini-4-neon": {"displayName": "Gemini 4 Neon", "quotaInfo": {"remainingFraction": 0.41, "resetTime": "`+weeklyISO+`"}}
+		}
+	}`, groups)
+	reconcileSummaryGroupsWithModels(groups, modelsWeeklyOnly)
+	if groups[0].Buckets[0].RemainingFraction != 1 || groups[0].Buckets[0].ResetTimeIso != nil {
+		t.Fatalf("weekly model reset contaminated fresh 5h bucket: %+v", groups[0].Buckets[0])
+	}
+	if groups[0].Buckets[1].RemainingFraction != 0.41 || groups[0].Buckets[1].ResetTimeIso == nil {
+		t.Fatalf("expected fresh weekly summary bucket reconciled to 0.41, got: %+v", groups[0].Buckets[1])
+	}
+
+	// 2. 无独立 gemini-argon 组时，共享池 Argon 模型消耗归入 gemini 组对口修正对应窗口。
+	groupsShared := parseQuotaSummaryGroups(summaryBothFresh)
+	modelsSharedArgon := parseModelQuotas(`{
+		"models": {
+			"gemini-pro-orchestrator-argon": {"displayName": "Orchestrator (Argon)", "quotaInfo": {"remainingFraction": 0.73, "resetTime": "`+fiveHourISO+`"}}
+		}
+	}`, groupsShared)
+	reconcileSummaryGroupsWithModels(groupsShared, modelsSharedArgon)
+	if groupsShared[0].Buckets[0].RemainingFraction != 0.73 {
+		t.Fatalf("shared-pool Argon model failed to reconcile gemini 5h bucket: %+v", groupsShared[0].Buckets[0])
+	}
+	if groupsShared[0].Buckets[1].RemainingFraction != 1 {
+		t.Fatalf("5h Argon model contaminated weekly bucket: %+v", groupsShared[0].Buckets[1])
+	}
+
+	// 3. DetectAdvancedModelsCohort 支持新一代 Gemini 4 主力模型且不被已下线的 gemini-4-argon-disabled 一票否决。
+	snapCohort := model.AccountQuotaSnapshot{
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-argon-disabled", Disabled: true},
+			{ID: "gemini-4-neon-high", Disabled: false},
+			{ID: "claude-opus-5-5-thinking", Disabled: false},
+		},
+	}
+	if !snapCohort.DetectAdvancedModelsCohort() {
+		t.Fatal("expected DetectAdvancedModelsCohort=true with active gemini-4-neon + claude-opus-5-5 despite gemini-4-argon-disabled")
 	}
 }

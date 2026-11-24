@@ -141,3 +141,41 @@ func TestTokenRenewalFailureDoesNotCrossAccounts(t *testing.T) {
 		t.Fatalf("account failure state = %q, error %v", got.Status, got.LastErrorMessage)
 	}
 }
+
+func TestTokenRenewalSkipsMarkErrorOnTransientFailureAndPreservesSuspension(t *testing.T) {
+	for _, transientErr := range []error{
+		errors.New("Post \"https://oauth2.googleapis.com/token\": EOF"),
+		errors.New("Token 续期错误 (HTTP 502): Bad Gateway"),
+		tokenRefreshError(407, []byte("Proxy Authentication Required")),
+		tokenRefreshError(403, []byte("<html>Cloudflare WAF</html>")),
+	} {
+		manager, accounts := newRenewalTest(t, func(string) (string, int64, error) {
+			return "", 0, transientErr
+		}, nil)
+		if err := manager.RefreshAccount(renewalTestEmail); !errors.Is(err, transientErr) {
+			t.Fatalf("RefreshAccount error = %v, want %v", err, transientErr)
+		}
+		got := onlyRenewalAccount(t, accounts)
+		if got.Status != model.AccountStatusActive || got.LastErrorMessage != nil {
+			t.Fatalf("transient error %v marked healthy account as %q (%v)", transientErr, got.Status, got.LastErrorMessage)
+		}
+	}
+
+	banMsg := "TOS_VIOLATION: account has been suspended"
+	manager, accounts := newRenewalTest(t, func(string) (string, int64, error) {
+		return "", 0, errors.New("invalid_grant")
+	}, nil)
+	acc := onlyRenewalAccount(t, accounts)
+	acc.Status = model.AccountStatusError
+	acc.LastErrorMessage = &banMsg
+	if err := accounts.SaveAccount(acc); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RefreshAccount(renewalTestEmail); err == nil {
+		t.Fatal("expected invalid_grant error")
+	}
+	got := onlyRenewalAccount(t, accounts)
+	if !got.IsSuspended() || got.LastErrorMessage == nil || *got.LastErrorMessage != banMsg {
+		t.Fatalf("suspended account error overwritten: %+v", got)
+	}
+}

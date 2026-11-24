@@ -40,13 +40,13 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
 	trimmed := strings.TrimSpace(refreshToken)
 	if trimmed == "" {
-		return "", 0, fmt.Errorf("refresh_token 为空，无法续期")
+		return "", 0, markPermanentTokenRefreshError(fmt.Errorf("refresh_token 为空，无法续期"))
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return "", 0, err
+		return "", 0, markTransientTokenRefreshError(err)
 	}
 	if m == nil {
 		m = GetDefaultOAuthManager()
@@ -94,7 +94,7 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 	select {
 	case <-call.done:
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", 0, ctxErr
+			return "", 0, markTransientTokenRefreshError(ctxErr)
 		}
 		return call.accessToken, call.expiresAt, call.err
 	case <-ctx.Done():
@@ -105,7 +105,7 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 		if shouldCancel {
 			call.cancel()
 		}
-		return "", 0, ctx.Err()
+		return "", 0, markTransientTokenRefreshError(ctx.Err())
 	}
 }
 
@@ -125,13 +125,13 @@ func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToke
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
 	)
 	if err != nil {
-		return "", 0, fmt.Errorf("请求 Google Token 续期失败: %w", err)
+		return "", 0, markTransientTokenRefreshError(fmt.Errorf("请求 Google Token 续期失败: %w", err))
 	}
 	defer resp.Body.Close()
 
 	body, err := readGoogleOAuthResponse(resp.Body)
 	if err != nil {
-		return "", 0, fmt.Errorf("读取 Token 续期响应失败 (HTTP %d): %w", resp.StatusCode, err)
+		return "", 0, markTransientTokenRefreshError(fmt.Errorf("读取 Token 续期响应失败 (HTTP %d): %w", resp.StatusCode, err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", 0, tokenRefreshError(resp.StatusCode, body)
@@ -142,10 +142,10 @@ func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToke
 		ExpiresIn   int64  `json:"expires_in"`
 	}
 	if err := json.Unmarshal(body, &tokenResp); err != nil {
-		return "", 0, fmt.Errorf("解析 Token 续期响应失败: %w", err)
+		return "", 0, markTransientTokenRefreshError(fmt.Errorf("解析 Token 续期响应失败: %w", err))
 	}
 	if tokenResp.AccessToken == "" {
-		return "", 0, fmt.Errorf("Token 续期响应缺少 access_token")
+		return "", 0, markTransientTokenRefreshError(fmt.Errorf("Token 续期响应缺少 access_token"))
 	}
 
 	expiresAt := time.Now().UnixMilli() + tokenResp.ExpiresIn*1000
@@ -168,16 +168,26 @@ func readGoogleOAuthResponse(body io.Reader) ([]byte, error) {
 //
 // invalid_grant 保留原文：上游还有按这个标记判定凭据失效的逻辑，不能吞掉。
 func tokenRefreshError(status int, body []byte) error {
+	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+		return markTransientTokenRefreshError(fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body)))
+	}
 	var payload struct {
-		Error string `json:"error"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
 	}
 	_ = json.Unmarshal(body, &payload)
 
-	if payload.Error == "invalid_grant" {
-		return fmt.Errorf("Refresh Token 无效或已失效：可能已被撤销、过期，或复制时被换行截断，请重新导出完整 Token (HTTP %d): %s", status, string(body))
+	errCode := strings.ToLower(strings.TrimSpace(payload.Error))
+	if errCode == "invalid_grant" {
+		return markPermanentTokenRefreshError(fmt.Errorf("Refresh Token 无效或已失效：可能已被撤销、过期，或复制时被换行截断，请重新导出完整 Token (HTTP %d): %s", status, string(body)))
+	}
+	if errCode == "unauthorized_client" || errCode == "invalid_client" ||
+		strings.Contains(strings.ToLower(payload.ErrorDescription), "revoked") ||
+		strings.Contains(strings.ToLower(string(body)), "invalid_grant") {
+		return markPermanentTokenRefreshError(fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body)))
 	}
 
-	return fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body))
+	return markTransientTokenRefreshError(fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body)))
 }
 
 // ImportEntryViaRefreshToken 通过给定的 RefreshTokenEntry 真实向 Google 兑换 access_token 并拉取用户信息

@@ -623,3 +623,42 @@ func TestRelayConfig_ModelDispatchValidation(t *testing.T) {
 		t.Fatalf("GetAccountPoolCooldownScopes = %+v, want acc-rate-limited=[gemini]", scopes)
 	}
 }
+
+func TestRelayGuardIgnoresTransientErrorSnapshotWithRefreshToken(t *testing.T) {
+	svc, _ := newRelayConfigService(t)
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:  true,
+		Strategy: model.StrategyFailoverRelay,
+	}, svc.GetConfig().ConfigRevision); err != nil {
+		t.Fatalf("enable relay: %v", err)
+	}
+	if err := svc.SetPrimaryAccount("account-a"); err != nil {
+		t.Fatalf("SetPrimaryAccount: %v", err)
+	}
+
+	transientMsg := "Access Token 续签暂不可用: context deadline exceeded"
+	if err := svc.accountStore.SaveQuotaSnapshot("account-b", model.AccountQuotaSnapshot{
+		AccountID:    "account-b",
+		IsError:      true,
+		ErrorMessage: &transientMsg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.enforceRelayAccountCountGuard()
+	if !svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("transient error snapshot on refreshable account must not auto-disable global relay")
+	}
+
+	revokedMsg := "Refresh Token 无效或已失效 (HTTP 400): {\"error\":\"invalid_grant\"}"
+	if err := svc.accountStore.SaveQuotaSnapshot("account-b", model.AccountQuotaSnapshot{
+		AccountID:    "account-b",
+		IsError:      true,
+		ErrorMessage: &revokedMsg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.enforceRelayAccountCountGuard()
+	if svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("confirmed invalid_grant snapshot leaving only host should auto-disable relay")
+	}
+}
