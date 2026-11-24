@@ -106,6 +106,8 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		Account:           execCtx.Account,
 		Accounts:          execCtx.Accounts,
 		Quotas:            execCtx.Quotas,
+		OfficialModels:    execCtx.OfficialModels,
+		LookupPlaceholder: execCtx.LookupPlaceholder,
 		HTTPClient:        execCtx.HTTPClient,
 		ClientForAccount:  execCtx.ClientForAccount,
 		WriteProjectID:    execCtx.WriteProjectID,

@@ -6,6 +6,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // auxiliaryExecutionContext 承载提示词优化与会话标题生成共享的账号、配额、HTTP 客户端与本地代理配置。
@@ -13,6 +14,8 @@ type auxiliaryExecutionContext struct {
 	Account           *model.AccountInfo
 	Accounts          []model.AccountInfo
 	Quotas            map[string]model.AccountQuotaSnapshot
+	OfficialModels    []model.OfficialCatalogModel
+	LookupPlaceholder func(string) (string, bool)
 	NoAccountReason   string
 	HTTPClient        *http.Client
 	ClientForAccount  func(*model.AccountInfo) *http.Client
@@ -26,6 +29,12 @@ type auxiliaryExecutionContext struct {
 func (s *StudioService) prepareAuxiliaryExecution(ctx context.Context, modelID string, forceLocalProxy bool) auxiliaryExecutionContext {
 	execCtx := auxiliaryExecutionContext{
 		ForceLocalProxy: forceLocalProxy,
+	}
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		execCtx.LookupPlaceholder = reg.LookupPlaceholder
+	}
+	if s.catalogProbe != nil {
+		execCtx.OfficialModels = s.catalogProbe.Models()
 	}
 	if forceLocalProxy {
 		execCtx.LocalProxyBaseURL = s.localProxyBaseURL()
