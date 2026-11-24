@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 func computeHUDSubagentDiskStamp(roots []sessionRoot, convID string) string {
@@ -216,6 +217,143 @@ func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState f
 	}
 	s.hud.storeSubagentDiskCache(convID, stamp, parsed)
 	applyHUDSubagentDiskEntries(parsed, ensureState)
+}
+
+func isSummaryRunStatusRunning(status string) bool {
+	return strings.Contains(strings.ToUpper(strings.TrimSpace(status)), "RUNNING")
+}
+
+func (s *StudioService) loadMergedSummarySubagentStates() map[string]session.SummaryDBConversationState {
+	if s == nil {
+		return nil
+	}
+	var merged map[string]session.SummaryDBConversationState
+	for _, root := range s.sessionRoots() {
+		if root.rootDir == "" {
+			continue
+		}
+		rows, ok := session.ReadSummaryDBSubagentStates(filepath.Join(root.rootDir, "conversation_summaries.db"))
+		if !ok || len(rows) == 0 {
+			continue
+		}
+		if merged == nil {
+			merged = make(map[string]session.SummaryDBConversationState, len(rows))
+		}
+		for cid, row := range rows {
+			prev, exists := merged[cid]
+			if !exists || row.UpdatedAtMs > prev.UpdatedAtMs ||
+				(!isSummaryRunStatusRunning(prev.Status) && isSummaryRunStatusRunning(row.Status)) ||
+				(prev.ParentID == "" && row.ParentID != "") {
+				merged[cid] = row
+			}
+		}
+	}
+	return merged
+}
+
+func (s *StudioService) readSessionDBModTimeMillis(convID string) int64 {
+	if s == nil || convID == "" {
+		return 0
+	}
+	var latest int64
+	for _, root := range s.sessionRoots() {
+		if root.rootDir == "" {
+			continue
+		}
+		if modMs, ok := session.SessionDBModTimeMillis(conversationDBPath(root.rootDir, convID)); ok && modMs > latest {
+			latest = modMs
+		}
+	}
+	return latest
+}
+
+func collectSummarySubagentDescendants(
+	rootID string,
+	seedIDs []string,
+	summaryStates map[string]session.SummaryDBConversationState,
+) map[string]int {
+	if len(summaryStates) == 0 || rootID == "" {
+		return nil
+	}
+	byParent := make(map[string][]string)
+	for cid, row := range summaryStates {
+		if row.ParentID == "" || row.ParentID == cid {
+			continue
+		}
+		byParent[row.ParentID] = append(byParent[row.ParentID], cid)
+	}
+	type item struct {
+		id    string
+		depth int
+	}
+	visited := map[string]bool{rootID: true}
+	depths := make(map[string]int)
+	queue := []item{{id: rootID, depth: 0}}
+	for _, sid := range seedIDs {
+		if sid == "" || sid == rootID || visited[sid] {
+			continue
+		}
+		visited[sid] = true
+		depths[sid] = 1
+		queue = append(queue, item{id: sid, depth: 1})
+	}
+	const maxDepth = 8
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.depth >= maxDepth {
+			continue
+		}
+		for _, childID := range byParent[cur.id] {
+			if childID == "" || visited[childID] {
+				continue
+			}
+			visited[childID] = true
+			depths[childID] = cur.depth + 1
+			queue = append(queue, item{id: childID, depth: cur.depth + 1})
+		}
+	}
+	return depths
+}
+
+func (s *StudioService) mergeHUDSubagentSummaryStates(
+	convID string,
+	states map[string]*hudSubagentWorkState,
+	ensureState func(string) *hudSubagentWorkState,
+) {
+	summaryStates := s.loadMergedSummarySubagentStates()
+	if len(summaryStates) == 0 {
+		return
+	}
+	seedIDs := make([]string, 0, len(states))
+	for cid := range states {
+		seedIDs = append(seedIDs, cid)
+	}
+	descendants := collectSummarySubagentDescendants(convID, seedIDs, summaryStates)
+	for cid := range descendants {
+		sumRow, ok := summaryStates[cid]
+		if !ok {
+			continue
+		}
+		st := ensureState(cid)
+		if st == nil {
+			continue
+		}
+		st.summaryModMs = max(st.summaryModMs, sumRow.UpdatedAtMs)
+		if st.item.TypeName == "" && sumRow.AgentName != "" {
+			st.item.TypeName = sumRow.AgentName
+		}
+		if st.item.SourceKind == "" {
+			st.item.SourceKind = "disk"
+		}
+		if sumRow.Killed {
+			st.killed = true
+			st.summaryRunning = false
+			st.swarmWorking = false
+		} else if isSummaryRunStatusRunning(sumRow.Status) {
+			st.summaryRunning = true
+		}
+	}
 }
 
 func (s *StudioService) mergeHUDSubagentActivityLogs(

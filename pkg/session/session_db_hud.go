@@ -326,9 +326,11 @@ func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveS
 		if err := rows.Scan(&idx, &stepType, &status, &meta); err != nil {
 			continue
 		}
-		// 遇到用户输入(14)、模型生成(15)或上下文压缩(23)本轮边界
+		// 遇到用户输入(14)、模型生成(15)或上下文压缩(23)本轮边界；
+		// 宿主模型流式生成(15)运行期写入 status=8 (GENERATING)，工具/排队步骤写入 1/2。
 		if stepType == 14 || stepType == 15 || stepType == 23 {
-			if !sawLatestTurnBoundary && (status == 1 || status == 2) && candidate == nil {
+			isActiveBoundary := status == 1 || status == 2 || (stepType == 15 && status == 8)
+			if !sawLatestTurnBoundary && isActiveBoundary && candidate == nil {
 				toolName, target, startedMs, completedMs := extractStepMetadataLiveInfo(meta)
 				if completedMs == 0 {
 					if startedMs <= 0 {

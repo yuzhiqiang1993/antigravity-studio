@@ -21,6 +21,8 @@ const (
 type hudSubagentWorkState struct {
 	item              model.ComposerHUDSubagentItem
 	swarmWorking      bool
+	summaryRunning    bool
+	summaryModMs      int64
 	killed            bool
 	finishedOnDisk    bool
 	hasPendingTurn    bool
@@ -265,8 +267,9 @@ func (s *StudioService) collectHUDSubagentsSummary(
 		return st
 	}
 
-	// 1. 磁盘 Swarm 成员与常规 Subagent 描述文件
+	// 1. 磁盘 Swarm 成员、常规 Subagent 描述文件与宿主摘要库运行态
 	s.scanHUDSubagentDiskMetadata(convID, ensureState)
+	s.mergeHUDSubagentSummaryStates(convID, states, ensureState)
 
 	// 2. 网关 SQLite activity_logs 活跃子代理上下文、最新模型与实时单次消耗
 	s.mergeHUDSubagentActivityLogs(ctx, convID, ensureState)
@@ -286,15 +289,29 @@ func (s *StudioService) collectHUDSubagentsSummary(
 	return s.summarizeActiveHUDSubagents(activeList), inFlightTokensSum
 }
 
+func (s *StudioService) isHUDSubagentSummaryFresh(st *hudSubagentWorkState, nowMs int64) bool {
+	if st == nil || !st.summaryRunning {
+		return false
+	}
+	freshMs := max(s.readSessionDBModTimeMillis(st.item.ID), st.summaryModMs, st.diskModMs, st.lastActivityTs)
+	if freshMs <= 0 {
+		return false
+	}
+	return nowMs-freshMs <= hudMaxLiveStepAgeMs && freshMs <= nowMs+60_000
+}
+
 func (s *StudioService) activeHUDSubagents(states map[string]*hudSubagentWorkState, nowMs int64, lang string) []*hudSubagentWorkState {
 	hasLiveRegistry := s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil
 	activeList := make([]*hudSubagentWorkState, 0, len(states))
 	for _, st := range states {
 		if !st.hasInFlightActive && !st.swarmWorking && !st.killed && !st.finishedOnDisk {
 			if step, _, _, ok := s.findValidLocalLiveStep(st.item.ID, st.lastActivityTs, st.lastActivityTs, true, nowMs); ok && step != nil {
-				_, _, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
+				actionKind, _, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
 				st.hasInFlightActive = true
-				st.item.ActionKind = "tool_call"
+				if actionKind == "" {
+					actionKind = "tool_call"
+				}
+				st.item.ActionKind = actionKind
 				st.item.ActionLabel = actionLabel
 				st.item.ActionTarget = actionTarget
 				if step.StartedAtMs > 0 {
@@ -304,6 +321,11 @@ func (s *StudioService) activeHUDSubagents(states map[string]*hudSubagentWorkSta
 						d := nowMs - step.StartedAtMs
 						st.item.DurationMs = &d
 					}
+				}
+			} else if st.summaryRunning && s.isHUDSubagentSummaryFresh(st, nowMs) {
+				st.hasInFlightActive = true
+				if st.item.ActionLabel == "" {
+					st.item.ActionLabel = hudLocalizedText(lang, "运行中", "Running")
 				}
 			}
 		}
@@ -326,9 +348,6 @@ func (s *StudioService) summarizeActiveHUDSubagents(activeList []*hudSubagentWor
 				if st.item.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
 					st.item.ModelID = strings.TrimSpace(detail.LastModelID)
 					st.item.DisplayModel = stripHUDModelPrefix(compactHUDModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
-	if st.item.RoleBucket == "" {
-		st.item.RoleBucket = model.ClassifySubagentRoleBucket(st.item.TypeName, st.item.Role)
-	}
 				}
 				if detail.TotalTokens > 0 {
 					st.item.TotalTokens = detail.TotalTokens

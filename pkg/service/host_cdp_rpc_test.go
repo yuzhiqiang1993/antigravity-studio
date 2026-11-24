@@ -3126,3 +3126,224 @@ func (f fakeSystemCredStoreForTest) Inject(context.Context, model.AccountInfo) e
 func (f fakeSystemCredStoreForTest) Restore(context.Context, *host.SystemCredentialSnapshot) error {
 	return nil
 }
+
+func encodeTestProtoTimestampField(fieldNum int, unixMs int64) []byte {
+	sec := unixMs / 1000
+	nanos := (unixMs % 1000) * 1_000_000
+	var inner []byte
+	inner = append(inner, byte(1<<3))
+	inner = binary.AppendUvarint(inner, uint64(sec))
+	if nanos > 0 {
+		inner = append(inner, byte(2<<3))
+		inner = binary.AppendUvarint(inner, uint64(nanos))
+	}
+	var out []byte
+	out = append(out, byte((fieldNum<<3)|2))
+	out = binary.AppendUvarint(out, uint64(len(inner)))
+	out = append(out, inner...)
+	return out
+}
+
+func createTestSessionDBWithSteps(t *testing.T, dbPath string, blobs [][]byte, steps [][3]int64, stepMeta map[int64][]byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatalf("mkdir session db dir: %v", err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open session db: %v", err)
+	}
+	defer db.Close()
+	for _, stmt := range []string{
+		`CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB)`,
+		`CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("create schema: %v", err)
+		}
+	}
+	for _, st := range steps {
+		if _, err := db.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (?, ?, ?, ?)`, st[0], st[1], st[2], stepMeta[st[0]]); err != nil {
+			t.Fatalf("insert step %v: %v", st, err)
+		}
+	}
+	for i, blob := range blobs {
+		if _, err := db.Exec(`INSERT INTO gen_metadata (idx, data) VALUES (?, ?)`, i, blob); err != nil {
+			t.Fatalf("insert gen_metadata %d: %v", i, err)
+		}
+	}
+}
+
+func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	isolateTestHostProcesses(svc.hostManager)
+
+	const (
+		parentConv = "conv-direct-parent-01"
+		subGen     = "sub-direct-gen-status8"
+		subGap     = "sub-direct-summary-gap"
+		subStale   = "sub-direct-stale-crash"
+		subIdle    = "sub-direct-finished-idle"
+	)
+
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	sharedDir := paths.SharedRuntimeDir()
+	convDir := filepath.Join(sharedDir, "conversations")
+
+	// 父会话本身直连且已结束当前 turn（无网关流水、无 InFlightRegistry）
+	createTestSessionDBWithSteps(t, filepath.Join(convDir, parentConv+".db"), [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-carbon-high", 145000, 0, 124000, 0, 468),
+	}, [][3]int64{{0, 14, 3}, {1, 15, 3}}, nil)
+
+	// 子代理 A：处于模型流式生成阶段 (step_type=15, status=8)，未走 Studio 代理
+	subGenDB := filepath.Join(convDir, subGen+".db")
+	createTestSessionDBWithSteps(t, subGenDB, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-carbon-high", 32000, 0, 28000, 0, 520),
+	}, [][3]int64{
+		{0, 132, 3},
+		{1, 15, 8},
+	}, map[int64][]byte{
+		1: append(encodeTestProtoTimestampField(1, nowMs-4500), encodeTestProtoTimestampField(6, nowMs-4000)...),
+	})
+
+	// 子代理 B：刚处两步切换间隙（steps 末尾均为 status=3），且缺少 subagents/*.json，仅由 conversation_summaries.db 标为 RUNNING
+	subGapDB := filepath.Join(convDir, subGap+".db")
+	createTestSessionDBWithSteps(t, subGapDB, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-carbon-high", 18000, 0, 12000, 0, 240),
+	}, [][3]int64{{0, 132, 3}, {1, 15, 3}}, nil)
+
+	// 子代理 C：宿主异常崩溃遗留的 2 小时前僵尸 RUNNING（steps 全已完成且 .db 2 小时未改）
+	subStaleDB := filepath.Join(convDir, subStale+".db")
+	createTestSessionDBWithSteps(t, subStaleDB, nil, [][3]int64{{0, 15, 3}}, nil)
+	staleTime := now.Add(-2 * time.Hour)
+	if err := os.Chtimes(subStaleDB, staleTime, staleTime); err != nil {
+		t.Fatalf("chtimes stale db: %v", err)
+	}
+
+	// 子代理 D：已完成（json 保持静态 SUBAGENT_STATE_ALIVE，但 summary 已置 IDLE）
+	subIdleDB := filepath.Join(convDir, subIdle+".db")
+	createTestSessionDBWithSteps(t, subIdleDB, nil, [][3]int64{{0, 15, 3}}, nil)
+
+	// 写入 subagents/*.json（刻意不包含 subGap，验证 summary DB 兜底发现能力）
+	subagentsDir := filepath.Join(sharedDir, "brain", parentConv, ".system_generated", "subagents")
+	if err := os.MkdirAll(subagentsDir, 0o755); err != nil {
+		t.Fatalf("mkdir subagentsDir: %v", err)
+	}
+	for id, role := range map[string]string{
+		subGen:  "Gateway & Host Go Auditor",
+		subIdle: "Frontend Architecture Auditor",
+	} {
+		payload := fmt.Sprintf(`{"conversationId":%q,"subagentDescriptor":{"typeName":"research","role":%q},"state":"SUBAGENT_STATE_ALIVE","spawnStepIndex":43}`, id, role)
+		if err := os.WriteFile(filepath.Join(subagentsDir, id+".json"), []byte(payload), 0o600); err != nil {
+			t.Fatalf("write subagent json %s: %v", id, err)
+		}
+	}
+
+	// 写入宿主 conversation_summaries.db
+	summaryDBPath := filepath.Join(sharedDir, "conversation_summaries.db")
+	sdb, err := sql.Open("sqlite", summaryDBPath)
+	if err != nil {
+		t.Fatalf("open summary db: %v", err)
+	}
+	if _, err := sdb.Exec(`
+		CREATE TABLE conversation_summaries (
+			conversation_id TEXT PRIMARY KEY,
+			parent_conversation_id TEXT,
+			status TEXT,
+			not_fully_idle INTEGER,
+			killed INTEGER,
+			agent_name TEXT,
+			last_modified_time TEXT
+		)`); err != nil {
+		t.Fatalf("create summary schema: %v", err)
+	}
+	recentUTC := now.Add(-6 * time.Minute).UTC().Format("2006-01-02 15:04:05.000000+00:00")
+	staleUTC := staleTime.UTC().Format("2006-01-02 15:04:05.000000+00:00")
+	if _, err := sdb.Exec(`
+		INSERT INTO conversation_summaries (conversation_id, parent_conversation_id, status, not_fully_idle, killed, agent_name, last_modified_time) VALUES
+		(?, '', 'CASCADE_RUN_STATUS_IDLE', 1, 0, '', ?),
+		(?, ?, 'CASCADE_RUN_STATUS_RUNNING', 1, 0, 'research', ?),
+		(?, ?, 'CASCADE_RUN_STATUS_RUNNING', 1, 0, 'research', ?),
+		(?, ?, 'CASCADE_RUN_STATUS_RUNNING', 1, 0, 'research', ?),
+		(?, ?, 'CASCADE_RUN_STATUS_IDLE', 0, 0, 'research', ?)
+	`, parentConv, recentUTC, subGen, parentConv, recentUTC, subGap, parentConv, recentUTC, subStale, parentConv, staleUTC, subIdle, parentConv, recentUTC); err != nil {
+		t.Fatalf("insert summary rows: %v", err)
+	}
+	_ = sdb.Close()
+
+	// 1. 验证 HUD get_metrics 准确识别 subGen (status=8 模型思考) 与 subGap (summary RUNNING 间隙)，排除僵尸与已完成子代理
+	raw, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+parentConv+`","domContextWindow":"512K"}`)
+	if err != nil {
+		t.Fatalf("get_metrics direct subagents: %v", err)
+	}
+	var m model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatalf("unmarshal direct metrics: %v", err)
+	}
+	if m.Subagents == nil || m.Subagents.ActiveCount != 2 || len(m.Subagents.Items) != 2 {
+		t.Fatalf("expected strictly 2 active direct subagents (status=8 + summary gap), got %+v", m.Subagents)
+	}
+	hudByID := make(map[string]model.ComposerHUDSubagentItem, len(m.Subagents.Items))
+	for _, it := range m.Subagents.Items {
+		hudByID[it.ID] = it
+	}
+	if got := hudByID[subGen]; got.Status != "streaming" || got.ActionKind != "thinking" || got.ActionLabel != "模型思考" || got.Role != "Gateway & Host Go Auditor" || got.TotalTokens <= 0 {
+		t.Fatalf("unexpected status=8 generating subagent HUD item: %+v", got)
+	}
+	if got := hudByID[subGap]; got.Status != "streaming" || got.ActionLabel != "运行中" || got.TypeName != "research" || got.TotalTokens <= 0 {
+		t.Fatalf("unexpected summary-running gap subagent HUD item: %+v", got)
+	}
+	if _, bad := hudByID[subStale]; bad {
+		t.Fatalf("stale crashed summary RUNNING row must be filtered out: %+v", hudByID[subStale])
+	}
+	if _, bad := hudByID[subIdle]; bad {
+		t.Fatalf("idle finished subagent must be filtered out: %+v", hudByID[subIdle])
+	}
+
+	// 2. 验证会话详情页子代理谱系树 GetSessionSubagents 同样能识别未接管直连运行态
+	tree, err := svc.GetSessionSubagents(parentConv)
+	if err != nil {
+		t.Fatalf("GetSessionSubagents: %v", err)
+	}
+	if tree.ActiveCount != 2 {
+		t.Fatalf("expected tree.ActiveCount=2, got %d (%+v)", tree.ActiveCount, tree.Nodes)
+	}
+	treeByID := make(map[string]model.SessionSubagentNode, len(tree.Nodes))
+	for _, n := range tree.Nodes {
+		treeByID[n.ID] = n
+	}
+	if treeByID[subGen].Status != "streaming" || treeByID[subGen].ActionLabel != "模型思考" {
+		t.Fatalf("unexpected tree node for subGen: %+v", treeByID[subGen])
+	}
+	if treeByID[subGap].Status != "streaming" || treeByID[subGap].ActionLabel != "运行中" {
+		t.Fatalf("unexpected tree node for subGap: %+v", treeByID[subGap])
+	}
+	if treeByID[subStale].Status != "done" || treeByID[subIdle].Status != "done" {
+		t.Fatalf("expected stale and idle nodes to be done, got stale=%+v idle=%+v", treeByID[subStale], treeByID[subIdle])
+	}
+
+	// 3. 模拟两个活跃子代理结束（step 15 status 8->3 且 summary 翻回 IDLE），缓存必须自动失效并清空 HUD Subagents
+	time.Sleep(15 * time.Millisecond)
+	if gDB, err := sql.Open("sqlite", subGenDB); err == nil {
+		_, _ = gDB.Exec(`UPDATE steps SET status = 3 WHERE idx = 1`)
+		_ = gDB.Close()
+	}
+	if sdb2, err := sql.Open("sqlite", summaryDBPath); err == nil {
+		_, _ = sdb2.Exec(`UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE', not_fully_idle = 0 WHERE conversation_id IN (?, ?)`, subGen, subGap)
+		_ = sdb2.Close()
+	}
+	rawDone, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+parentConv+`","domContextWindow":"512K"}`)
+	if err != nil {
+		t.Fatalf("get_metrics after direct subagents done: %v", err)
+	}
+	var mDone model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawDone), &mDone); err != nil {
+		t.Fatalf("unmarshal mDone: %v", err)
+	}
+	if mDone.Subagents != nil {
+		t.Fatalf("expected nil Subagents once direct subagents finish, got %+v", mDone.Subagents)
+	}
+}

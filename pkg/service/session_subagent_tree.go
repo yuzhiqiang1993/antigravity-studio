@@ -16,13 +16,16 @@ import (
 )
 
 type subagentTreeWorkNode struct {
-	node          model.SessionSubagentNode
-	lastErrKind   string
-	lastErrCode   int
-	hasPending    bool
-	lastPendingMs int64
-	killed        bool
-	finishedDisk  bool
+	node           model.SessionSubagentNode
+	lastErrKind    string
+	lastErrCode    int
+	hasPending     bool
+	lastPendingMs  int64
+	lastActivityMs int64
+	summaryRunning bool
+	summaryModMs   int64
+	killed         bool
+	finishedDisk   bool
 }
 
 // GetSessionSubagents 按需聚合指定主会话下的完整子代理谱系树（含多级子代理、策略模型改写痕迹及父子分摊统计）。
@@ -68,10 +71,55 @@ func (s *StudioService) GetSessionSubagents(sessionID string) (*model.SessionSub
 	}
 
 	s.collectSubagentTreeDisk(convID, ensureNode)
+	s.mergeSubagentTreeSummaryStates(convID, nodeMap, ensureNode)
 	s.mergeSubagentTreeActivities(ctx, convID, tree, ensureNode)
 	s.mergeSubagentTreeInFlight(convID, nowMs, lang, ensureNode)
 	s.finalizeSubagentTree(convID, nowMs, lang, tree, nodeMap)
 	return tree, nil
+}
+
+func (s *StudioService) mergeSubagentTreeSummaryStates(
+	convID string,
+	nodeMap map[string]*subagentTreeWorkNode,
+	ensureNode func(string) *subagentTreeWorkNode,
+) {
+	summaryStates := s.loadMergedSummarySubagentStates()
+	if len(summaryStates) == 0 {
+		return
+	}
+	seedIDs := make([]string, 0, len(nodeMap))
+	for cid := range nodeMap {
+		seedIDs = append(seedIDs, cid)
+	}
+	descendants := collectSummarySubagentDescendants(convID, seedIDs, summaryStates)
+	for cid, depth := range descendants {
+		sumRow, ok := summaryStates[cid]
+		if !ok {
+			continue
+		}
+		wn := ensureNode(cid)
+		if wn == nil {
+			continue
+		}
+		if sumRow.ParentID != "" && (wn.node.ParentID == "" || depth > wn.node.Depth) {
+			wn.node.ParentID = sumRow.ParentID
+			wn.node.Depth = depth
+		}
+		wn.summaryModMs = max(wn.summaryModMs, sumRow.UpdatedAtMs)
+		wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, sumRow.UpdatedAtMs)
+		if wn.node.TypeName == "" && sumRow.AgentName != "" {
+			wn.node.TypeName = sumRow.AgentName
+		}
+		if wn.node.SourceKind == "" {
+			wn.node.SourceKind = "disk"
+		}
+		if sumRow.Killed {
+			wn.killed = true
+			wn.summaryRunning = false
+		} else if isSummaryRunStatusRunning(sumRow.Status) {
+			wn.summaryRunning = true
+		}
+	}
 }
 
 func (s *StudioService) collectSubagentTreeDisk(rootID string, ensureNode func(string) *subagentTreeWorkNode) {
@@ -243,6 +291,7 @@ func (s *StudioService) mergeSubagentTreeActivities(
 			wn.node.ParentID = convID
 		}
 		wn.node.CallCount++
+		wn.lastActivityMs = max(wn.lastActivityMs, row.Timestamp)
 		wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, row.Timestamp)
 		if m := strings.TrimSpace(row.ModelID); m != "" {
 			wn.node.ModelID = m
@@ -392,20 +441,7 @@ func (s *StudioService) finalizeSubagentTree(
 			}
 		}
 		if wn.node.Status != "streaming" {
-			switch {
-			case wn.killed:
-				wn.node.Status = "killed"
-				wn.node.ActionLabel = hudLocalizedText(lang, "已终止", "Terminated")
-			case !hasLiveRegistry && wn.hasPending && wn.lastPendingMs > 0 && nowMs-wn.lastPendingMs <= hudSubagentPendingStaleMs:
-				wn.node.Status = "streaming"
-				wn.node.ActionLabel = hudLocalizedText(lang, "等待响应", "Waiting")
-			case wn.lastErrKind != "":
-				wn.node.Status = "error"
-				wn.node.ActionLabel = formatHUDSubagentErrorShort(wn.lastErrKind, wn.lastErrCode, lang)
-			default:
-				wn.node.Status = "done"
-				wn.node.ActionLabel = hudLocalizedText(lang, "已完成", "Done")
-			}
+			s.applySubagentTreeFallbackStatus(wn, nowMs, hasLiveRegistry, lang)
 		}
 		if wn.node.Role == "" {
 			if wn.node.Task != "" {
@@ -449,4 +485,40 @@ func (s *StudioService) finalizeSubagentTree(
 	tree.Nodes = nodes
 	tree.CombinedTotalTokens = tree.MainTotalTokens + tree.SubagentTotalTokens
 	tree.CombinedCostUsd = tree.MainCostUsd + tree.SubagentCostUsd
+}
+
+func (s *StudioService) applySubagentTreeFallbackStatus(wn *subagentTreeWorkNode, nowMs int64, hasLiveRegistry bool, lang string) {
+	if wn == nil {
+		return
+	}
+	if !wn.killed && !wn.finishedDisk {
+		if step, _, _, ok := s.findValidLocalLiveStep(wn.node.ID, wn.lastActivityMs, wn.lastActivityMs, true, nowMs); ok && step != nil {
+			_, _, actionLabel, _ := resolveLocalStepActionForLang(step, lang)
+			wn.node.Status = "streaming"
+			wn.node.ActionLabel = actionLabel
+			return
+		}
+		if wn.summaryRunning {
+			freshMs := max(s.readSessionDBModTimeMillis(wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
+			if freshMs > 0 && nowMs-freshMs <= hudMaxLiveStepAgeMs && freshMs <= nowMs+60_000 {
+				wn.node.Status = "streaming"
+				wn.node.ActionLabel = hudLocalizedText(lang, "运行中", "Running")
+				return
+			}
+		}
+	}
+	switch {
+	case wn.killed:
+		wn.node.Status = "killed"
+		wn.node.ActionLabel = hudLocalizedText(lang, "已终止", "Terminated")
+	case !hasLiveRegistry && wn.hasPending && wn.lastPendingMs > 0 && nowMs-wn.lastPendingMs <= hudSubagentPendingStaleMs:
+		wn.node.Status = "streaming"
+		wn.node.ActionLabel = hudLocalizedText(lang, "等待响应", "Waiting")
+	case wn.lastErrKind != "":
+		wn.node.Status = "error"
+		wn.node.ActionLabel = formatHUDSubagentErrorShort(wn.lastErrKind, wn.lastErrCode, lang)
+	default:
+		wn.node.Status = "done"
+		wn.node.ActionLabel = hudLocalizedText(lang, "已完成", "Done")
+	}
 }
