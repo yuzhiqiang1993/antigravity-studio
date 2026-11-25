@@ -8,6 +8,7 @@ import { TranslationParams, I18nKey, useTranslation } from '../../i18n';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { configSaveErrorMessage } from '../../utils/configSave';
 import { resolveActiveHostNamesForAccount } from '../../domain/quota/accountActivity';
+import { isAccountNeedsReauth } from '../../domain/quota/accountAnomaly';
 import { maskEmail } from '../../domain/quota/types';
 
 export interface UseAccountActionsParams {
@@ -117,24 +118,45 @@ export function useAccountActions({
 
 function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) => string, isPrivacyMode: boolean) {
   const handleRefreshAllQuotas = useCallback(async () => {
-    if (useAccountStore.getState().isRefreshingAll) return;
-    notify.info(t('accountsRefreshingTooltip'));
+    const store = useAccountStore.getState();
+    if (store.isRefreshingAll) return;
+    const hasRefreshableAccount = store.accounts.some(
+      (account) => !isAccountNeedsReauth(account, store.quotas[account.id])
+    );
+    if (hasRefreshableAccount) {
+      notify.info(t('accountsRefreshingTooltip'));
+    }
     try {
       const results = Object.values(await useAccountStore.getState().refreshQuotas());
-      const failures = results.filter((result) => !result.success);
+      const skipped = results.filter((result) => result.skipped);
+      const failures = results.filter((result) => !result.skipped && !result.success);
+      const attemptedCount = results.length - skipped.length;
+      const successCount = attemptedCount - failures.length;
       if (failures.length > 0) {
-        const message = t('noticeQuotasRefreshSummary', {
-          successCount: results.length - failures.length,
-          failedCount: failures.length,
-        });
+        const message = skipped.length > 0
+          ? t('noticeQuotasRefreshSummaryWithSkipped', {
+              successCount,
+              failedCount: failures.length,
+              skippedCount: skipped.length,
+            })
+          : t('noticeQuotasRefreshSummary', {
+              successCount,
+              failedCount: failures.length,
+            });
         const details = failures
           .map(
             (result) => `${isPrivacyMode ? maskEmail(result.email) : result.email || result.accountId}: ${result.message || t('commonError')}`
           )
           .join('\n');
-        notify[failures.length === results.length ? 'error' : 'warning'](`${message}\n${details}`);
-      } else if (results.length > 0) {
-        notify.success(t('noticeQuotasUpdatedAll'));
+        notify[failures.length === attemptedCount ? 'error' : 'warning'](`${message}\n${details}`);
+      } else if (attemptedCount > 0) {
+        if (skipped.length > 0) {
+          notify.success(t('noticeQuotasUpdatedWithSkipped', { successCount, skippedCount: skipped.length }));
+        } else {
+          notify.success(t('noticeQuotasUpdatedAll'));
+        }
+      } else if (skipped.length > 0) {
+        notify.info(t('noticeQuotasRefreshAllSkipped', { skippedCount: skipped.length }));
       } else {
         notify.info(t('noticeQuotasRefreshEmpty'));
       }

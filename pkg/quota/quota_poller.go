@@ -301,20 +301,21 @@ func (qp *QuotaPoller) refreshState(account model.AccountInfo, accountID string,
 	return state
 }
 
-// shouldSkipAutoPoll 跳过已确认封禁（ToS/403）或凭据已吊销的账号，避免后台持续向风控账号发请求；
-// 用户仍可全刷控制面额度，或显式单刷复核。
+// shouldSkipAutoPoll 跳过已确认封禁（ToS/403）或需要重新登录的账号，避免后台持续向风控或失效账号发请求；
+// 显式单刷仍可用于复核。
 func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
-	if account.Status == model.AccountStatusExpired || account.IsSuspended() {
-		return true
-	}
-	if account.Status == model.AccountStatusError && account.LastErrorMessage != nil && isRefreshTokenRevokedMessage(*account.LastErrorMessage) {
-		return true
-	}
+	var snap *model.AccountQuotaSnapshot
 	if qp.accountStore != nil {
-		if snap, ok := qp.accountStore.QuotasSnapshotReadOnly()[account.ID]; ok && snap.IsForbidden {
-			if snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden) {
-				return true
-			}
+		if existing, ok := qp.accountStore.QuotasSnapshotReadOnly()[account.ID]; ok {
+			snap = &existing
+		}
+	}
+	if AccountNeedsReauth(account, snap) || account.IsSuspended() {
+		return true
+	}
+	if snap != nil && snap.IsForbidden {
+		if snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden) {
+			return true
 		}
 	}
 	return false

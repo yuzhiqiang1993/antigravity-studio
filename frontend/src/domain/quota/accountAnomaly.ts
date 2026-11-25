@@ -2,7 +2,7 @@
  * Accounts 卡片基础枚举、脱敏模型契约与账号异常分类诊断纯逻辑层
  */
 import type { AccountProxyConfig } from '../../types/ipc';
-import type { AccountQuotaSnapshot } from '../../types';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { isCredentialFailureMessage } from './credentialFailure.ts';
 
 /** 模型可用性状态（1:1 对齐 ModelAvailabilityStatus / ClaudeStatus） */
@@ -46,6 +46,28 @@ export { isCredentialFailureMessage };
 /** 快照错误消息是否具有明确的 401 凭据失效特征 */
 export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | null): boolean {
   return isCredentialFailureMessage(snapshot?.errorMessage);
+}
+
+/**
+ * 判定账号当前是否处于需要重新登录的状态（与后端 quota.AccountNeedsReauth 口径一致）。
+ * 供批量刷新跳过卡片转圈态与提示前置判断复用。
+ */
+export function isAccountNeedsReauth(
+  account: Pick<AccountInfo, 'status' | 'last_error_message' | 'last_refreshed_at'>,
+  snapshot?: AccountQuotaSnapshot | null,
+): boolean {
+  if (account.status === 'EXPIRED') return true;
+  if (account.status === 'ERROR' && isCredentialFailureMessage(account.last_error_message)) {
+    return true;
+  }
+  if (
+    snapshot?.isError &&
+    isSnapshotCredentialExpired(snapshot) &&
+    (!account.last_refreshed_at || !snapshot.fetchedAt || account.last_refreshed_at <= snapshot.fetchedAt)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** 快照错误消息是否属于网络超时/连接失败 */

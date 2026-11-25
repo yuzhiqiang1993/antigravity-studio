@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -83,5 +85,117 @@ func TestQuotaSuccessKeepsNonCredentialFailure(t *testing.T) {
 	})
 	if got, _ := accountStore.GetAccount(context.Background(), account.ID); got.Status != model.AccountStatusExpired {
 		t.Fatalf("non-credential failure was cleared: %q", got.Status)
+	}
+}
+
+// 批量刷新必须跳过处于需要重新登录状态的账号，不向上游发请求也不报失败；
+// 同时保留刚重新登录（新凭据晚于旧错误快照）与封禁账号的拉取，并保持显式单刷可恢复。
+func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
+	var mu sync.Mutex
+	seenTokens := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		mu.Lock()
+		seenTokens[token]++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch req.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"test-project-1"}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.6,"resetTime":"2030-01-02T03:04:05Z"}]}]}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{"gemini-2.5-pro":{"quotaInfo":{"remainingFraction":0.6}}}}`))
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", server.URL)
+
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	credErr := "HTTP 401 Unauthorized: Access Token 已失效；续签失败: invalid_grant"
+	suspendedErr := "TOS_VIOLATION: account has been suspended"
+	accounts := []model.AccountInfo{
+		{ID: "healthy", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "healthy@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-healthy"}},
+		{ID: "expired", Status: model.AccountStatusExpired, LastErrorMessage: &credErr, Profile: model.AccountProfile{Email: "expired@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-expired"}},
+		{ID: "err-cred", Status: model.AccountStatusError, LastErrorMessage: &credErr, Profile: model.AccountProfile{Email: "errcred@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-err-cred"}},
+		{ID: "snap-cred", Status: model.AccountStatusActive, LastRefreshedAt: 100, Profile: model.AccountProfile{Email: "snapcred@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-snap-cred"}},
+		{ID: "reauthed", Status: model.AccountStatusActive, LastRefreshedAt: 200, Profile: model.AccountProfile{Email: "reauthed@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-reauthed"}},
+		{ID: "suspended", Status: model.AccountStatusError, LastErrorMessage: &suspendedErr, Profile: model.AccountProfile{Email: "suspended@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-suspended"}},
+	}
+	if err := accountStore.SaveAccounts(accounts); err != nil {
+		t.Fatalf("save accounts: %v", err)
+	}
+	if err := accountStore.SaveQuotaSnapshot("snap-cred", model.AccountQuotaSnapshot{
+		AccountID: "snap-cred", IsError: true, ErrorMessage: &credErr, FetchedAt: 100,
+	}); err != nil {
+		t.Fatalf("save snap-cred snapshot: %v", err)
+	}
+	if err := accountStore.SaveQuotaSnapshot("reauthed", model.AccountQuotaSnapshot{
+		AccountID: "reauthed", IsError: true, ErrorMessage: &credErr, FetchedAt: 100,
+	}); err != nil {
+		t.Fatalf("save reauthed snapshot: %v", err)
+	}
+
+	service := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil)
+	results, err := service.RefreshAll(context.Background())
+	if err != nil {
+		t.Fatalf("RefreshAll: %v", err)
+	}
+	if len(results) != len(accounts) {
+		t.Fatalf("results len = %d, want %d", len(results), len(accounts))
+	}
+	for _, id := range []string{"expired", "err-cred", "snap-cred"} {
+		res := results[id]
+		if !res.Skipped || res.Success {
+			t.Fatalf("account %s want skipped=true success=false, got %+v", id, res)
+		}
+		if seenTokens["tok-"+id] != 0 {
+			t.Fatalf("skipped account %s still hit upstream (%d calls)", id, seenTokens["tok-"+id])
+		}
+	}
+	for _, id := range []string{"healthy", "reauthed", "suspended"} {
+		res := results[id]
+		if res.Skipped || !res.Success {
+			t.Fatalf("account %s want skipped=false success=true, got %+v", id, res)
+		}
+		if seenTokens["tok-"+id] == 0 {
+			t.Fatalf("account %s was not fetched from upstream", id)
+		}
+	}
+
+	// 显式单刷仍允许对已过期账号发起实测复核并恢复 ACTIVE。
+	singleRes, err := service.RefreshAccount(context.Background(), "expired")
+	if err != nil || singleRes == nil || !singleRes.Success || singleRes.Skipped {
+		t.Fatalf("explicit RefreshAccount for expired account failed: res=%+v err=%v", singleRes, err)
+	}
+	if got, _ := accountStore.GetAccount(context.Background(), "expired"); got.Status != model.AccountStatusActive {
+		t.Fatalf("expired account status after explicit refresh = %q, want ACTIVE", got.Status)
+	}
+
+	// 全部账号均需重新登录时，RefreshAll 零上游请求且直接全部返回 Skipped。
+	onlyExpiredStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("new onlyExpiredStore: %v", err)
+	}
+	if err := onlyExpiredStore.SaveAccounts([]model.AccountInfo{
+		{ID: "only-exp", Status: model.AccountStatusExpired, LastErrorMessage: &credErr, Profile: model.AccountProfile{Email: "only@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-only-exp"}},
+	}); err != nil {
+		t.Fatalf("save only-exp: %v", err)
+	}
+	onlyExpSvc := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), onlyExpiredStore, nil, nil, nil)
+	onlyResults, err := onlyExpSvc.RefreshAll(context.Background())
+	if err != nil {
+		t.Fatalf("only-expired RefreshAll: %v", err)
+	}
+	if res := onlyResults["only-exp"]; !res.Skipped || res.Success {
+		t.Fatalf("only-exp result = %+v, want skipped=true success=false", res)
+	}
+	if seenTokens["tok-only-exp"] != 0 {
+		t.Fatalf("only-expired account hit upstream (%d calls)", seenTokens["tok-only-exp"])
 	}
 }

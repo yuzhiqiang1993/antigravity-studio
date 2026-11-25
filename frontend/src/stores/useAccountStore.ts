@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
 import type { QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
+import { isAccountNeedsReauth } from '../domain/quota/accountAnomaly';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export interface AccountState {
@@ -390,6 +391,7 @@ function trackAccountRefresh(
   request: () => Promise<QuotaRefreshResult | null>,
   set: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>[0],
   get: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>[1],
+  trackVisual = true,
 ): Promise<QuotaRefreshResult> {
   const existing = tasks.get(id);
   if (existing) return existing;
@@ -419,7 +421,7 @@ function trackAccountRefresh(
   // Deduplicate the same intent only: a batch member cannot stand in for an explicit recheck.
   const task = Promise.resolve().then(request).then((value) => {
     const result = requireResult(id, value);
-    if (runtime.epoch !== startEpoch) return result;
+    if (runtime.epoch !== startEpoch || result.skipped) return result;
     if (!result.success) {
       markFailed();
     } else if (!result.isForbidden && failedVersionAtStart !== undefined && Number.isFinite(result.fetchedAt)) {
@@ -444,18 +446,20 @@ function trackAccountRefresh(
   });
   tasks.set(id, task);
   if (isBatch) {
-    set((state) => {
-      const nextBaseline = {
-        ...state._batchBaselineAttemptAt,
-        [id]: state.quotaRefreshStates[id]?.lastAttemptAt ?? 0,
-      };
-      const singleRefreshingAccountIds = new Set(runtime.singleTasks.keys());
-      return {
-        _batchBaselineAttemptAt: nextBaseline,
-        singleRefreshingAccountIds,
-        refreshingAccountIds: computeRefreshingIds(singleRefreshingAccountIds, nextBaseline),
-      };
-    });
+    if (trackVisual) {
+      set((state) => {
+        const nextBaseline = {
+          ...state._batchBaselineAttemptAt,
+          [id]: state.quotaRefreshStates[id]?.lastAttemptAt ?? 0,
+        };
+        const singleRefreshingAccountIds = new Set(runtime.singleTasks.keys());
+        return {
+          _batchBaselineAttemptAt: nextBaseline,
+          singleRefreshingAccountIds,
+          refreshingAccountIds: computeRefreshingIds(singleRefreshingAccountIds, nextBaseline),
+        };
+      });
+    }
   } else {
     syncVisualIds(false);
   }
@@ -469,10 +473,22 @@ const createQuotaRefreshActions = (
   refreshQuotas: () => {
     if (runtime.refreshAllTask) return runtime.refreshAllTask;
     const startEpoch = runtime.epoch;
-    const ids = get().accounts.map((account) => account.id);
+    const { accounts, quotas } = get();
+    const ids = accounts.map((account) => account.id);
+    const skipVisualIds = new Set(
+      accounts.filter((account) => isAccountNeedsReauth(account, quotas[account.id])).map((account) => account.id),
+    );
     const batch = Promise.resolve().then(() => StudioApi.refreshQuotas());
     const tasks = ids.map((id) =>
-      trackAccountRefresh(runtime, runtime.batchTasks, id, () => batch.then((results) => results[id]), set, get),
+      trackAccountRefresh(
+        runtime,
+        runtime.batchTasks,
+        id,
+        () => batch.then((results) => results[id]),
+        set,
+        get,
+        !skipVisualIds.has(id),
+      ),
     );
     runtime.refreshAllTask = Promise.allSettled(tasks).then(async (settled) => {
       // Preserve a batch transport rejection rather than reporting an empty success.
@@ -482,7 +498,7 @@ const createQuotaRefreshActions = (
           ? result.value
           : buildFailedQuotaRefreshResult(get().accounts, ids[index], result.reason);
       });
-      if (runtime.epoch === startEpoch) {
+      if (runtime.epoch === startEpoch && Object.values(results).some((item) => !item?.skipped)) {
         await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
       }
       return results;
