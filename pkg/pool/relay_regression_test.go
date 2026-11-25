@@ -1126,6 +1126,88 @@ func TestLastGaspFallbackTriesNextCandidateOnProbeConflict(t *testing.T) {
 	_ = now
 }
 
+func TestSoftBypassDoesNotBypassLeasedHalfOpenProbe(t *testing.T) {
+	newSoftBypassPool := func(t *testing.T, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) *AccountPool {
+		t.Helper()
+		as := relayTestStore(t, accounts, quotas)
+		cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.Update(func(cfg *model.AppConfig) error {
+			cfg.AccountPoolRelayConfig.Enabled = true
+			cfg.AccountPoolRelayConfig.Strategy = model.StrategyFailoverRelay
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return NewAccountPool(as, WithConfigStore(cs), WithQuotaStore(store.NewAccountQuotaStore(as)))
+	}
+	setupBreaker := func(p *AccountPool, accountID string, state model.CircuitBreakerState, leased bool, failureKind string) {
+		entry := p.circuitBreaker.getEntry(accountID, "gemini")
+		entry.mu.Lock()
+		defer entry.mu.Unlock()
+		entry.state = state
+		entry.lastFailureCode = 502
+		entry.lastFailureKind = failureKind
+		entry.halfOpenProbeLeased = leased
+		entry.probeLeaseTime = time.Now()
+		entry.nextRetryTime = time.Now().Add(30 * time.Second)
+	}
+
+	t.Run("single account", func(t *testing.T) {
+		acc := relayTestAccount("solo", true)
+		quotas := map[string]model.AccountQuotaSnapshot{"solo": relayTestQuota("solo", "gemini", 0.8, 0.8)}
+		p := newSoftBypassPool(t, []model.AccountInfo{acc}, quotas)
+		dCtx := model.AccountDecisionContext{HostAccountID: "solo", ModelID: "gemini"}
+
+		setupBreaker(p, "solo", model.CircuitBreakerHalfOpen, true, "upstream_transport")
+		if got := p.SelectBestEffortCircuitBrokenAccount(dCtx); got != nil {
+			t.Fatalf("single account soft-bypass bypassed leased HALF_OPEN probe: %+v", got)
+		}
+
+		// 上游真实 HTTP 502（非 upstream_transport）触发的 OPEN 绝不软放行。
+		setupBreaker(p, "solo", model.CircuitBreakerOpen, false, "")
+		if got := p.SelectBestEffortCircuitBrokenAccount(dCtx); got != nil {
+			t.Fatalf("single account HTTP 502 OPEN must not soft-bypass: %+v", got)
+		}
+
+		setupBreaker(p, "solo", model.CircuitBreakerOpen, false, "upstream_transport")
+		got := p.SelectBestEffortCircuitBrokenAccount(dCtx)
+		if got == nil || got.SelectedAccount == nil || got.SelectedAccount.ID != "solo" {
+			t.Fatalf("single account upstream_transport OPEN should allow soft-bypass, got %+v", got)
+		}
+	})
+
+	t.Run("multi account", func(t *testing.T) {
+		host := relayTestAccount("host", true)
+		backup := relayTestAccount("backup", false)
+		accounts := []model.AccountInfo{host, backup}
+		quotas := map[string]model.AccountQuotaSnapshot{
+			"host":   relayTestQuota("host", "gemini", 0.0, 0.0),
+			"backup": relayTestQuota("backup", "gemini", 0.8, 0.8),
+		}
+		p := newSoftBypassPool(t, accounts, quotas)
+		dCtx := model.AccountDecisionContext{HostAccountID: "host", ModelID: "gemini"}
+
+		setupBreaker(p, "backup", model.CircuitBreakerHalfOpen, true, "upstream_transport")
+		if got := p.SelectBestEffortCircuitBrokenAccount(dCtx); got != nil {
+			t.Fatalf("multi account soft-bypass bypassed leased HALF_OPEN probe: %+v", got)
+		}
+
+		setupBreaker(p, "backup", model.CircuitBreakerOpen, false, "")
+		if got := p.SelectBestEffortCircuitBrokenAccount(dCtx); got != nil {
+			t.Fatalf("multi account HTTP 502 OPEN must not soft-bypass: %+v", got)
+		}
+
+		setupBreaker(p, "backup", model.CircuitBreakerOpen, false, "upstream_transport")
+		got := p.SelectBestEffortCircuitBrokenAccount(dCtx)
+		if got == nil || got.SelectedAccount == nil || got.SelectedAccount.ID != "backup" {
+			t.Fatalf("multi account upstream_transport OPEN should allow soft-bypass, got %+v", got)
+		}
+	})
+}
+
 func TestLastGaspFallbackNilWeeklyQuotaSafe(t *testing.T) {
 	host := relayTestAccount("host", true)
 	backup := relayTestAccount("backup", false)

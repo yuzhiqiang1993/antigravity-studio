@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -88,6 +89,27 @@ func TestProjectQuerySharedResult(t *testing.T) {
 					}
 				}
 			})
+		})
+	}
+}
+
+func TestProjectHTTPFailureIsNotTransport(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusTemporaryRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			client := &http.Client{
+				CheckRedirect: func(*http.Request, []*http.Request) error { return io.ErrUnexpectedEOF },
+				Transport: projectTransport(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: status, Header: http.Header{"Location": {"/other"}}, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))}, nil
+				}),
+			}
+			_, err := fetchCloudCodeProject(t.Context(), client, "https://fixture.invalid", "token", "fixture")
+			if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrCloudCodeProjectTransport) {
+				t.Fatalf("misclassified response/redirect error: %v", err)
+			}
+			var httpErr *CloudCodeProjectHTTPError
+			if status == http.StatusBadGateway && (!errors.As(err, &httpErr) || httpErr.StatusCode != status) {
+				t.Fatalf("lost upstream status: %v", err)
+			}
 		})
 	}
 }

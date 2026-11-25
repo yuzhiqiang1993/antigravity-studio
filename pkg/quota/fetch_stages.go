@@ -49,6 +49,17 @@ func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 	return snapshot
 }
 
+// checkForbidden 只处理有明确归因的 403；其他响应沿用各端点的失败或降级策略。
+func (q *quotaFetch) checkForbidden(endpoint, body string, allowChallenge bool) (*model.AccountQuotaSnapshot, error) {
+	if network.IsCloudCodeInsufficientScope(body) {
+		return nil, fmt.Errorf("%s HTTP 403: %w", endpoint, network.ErrCloudCodeInsufficientScope)
+	}
+	if IsFatalAccountProbeError(body, http.StatusForbidden) || (allowChallenge && hasValidationChallengeMarker(body)) {
+		return q.forbidden(body), nil
+	}
+	return nil, nil
+}
+
 func evictIdleConnections(client *http.Client) {
 	if client != nil {
 		client.CloseIdleConnections()
@@ -74,8 +85,8 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
 		}
 		if status == http.StatusForbidden {
-			if isGoogleValidationChallenge(body) {
-				return q.forbidden(body), nil
+			if snapshot, err := q.checkForbidden("loadCodeAssist", body, true); snapshot != nil || err != nil {
+				return snapshot, err
 			}
 			q.lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
 			break
@@ -166,10 +177,8 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
 		}
 		if status == http.StatusForbidden {
-			if isGoogleValidationChallenge(body) {
-				// 403 权限不足/需安全验证：返回 forbidden 标记与原始错误响应体，
-				// 同时保留层级证据，供前端区分「地区不支持/无许可」与真实验证挑战。
-				return q.forbidden(body), nil
+			if snapshot, err := q.checkForbidden("retrieveUserQuotaSummary", body, true); snapshot != nil || err != nil {
+				return snapshot, err
 			}
 			q.lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
 			break
@@ -217,8 +226,8 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 		}
 		if status == http.StatusForbidden {
 			// 局部非核心端点 403 隔离：阶段 2 已成功且非致命封禁时不把整个快照标记为 forbidden
-			if IsFatalAccountProbeError(body, status) || (len(q.groups) == 0 && isGoogleValidationChallenge(body)) {
-				return q.forbidden(body), nil
+			if snapshot, err := q.checkForbidden("fetchAvailableModels", body, len(q.groups) == 0); snapshot != nil || err != nil {
+				return snapshot, err
 			}
 			stage3Err = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
 			q.lastErr = stage3Err

@@ -293,7 +293,7 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 		softStart := a.softBypassStart
 		a.mu.Unlock()
 
-		if result.StatusCode == 499 || IsNonAccountFailureKind(result.FailureKind) {
+		if result.StatusCode == 499 || IsNonAccountFailureKind(result.FailureKind) || result.FailureKind == "insufficient_scope" {
 			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 			return
 		}
@@ -305,7 +305,7 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 				log.Printf("[AccountPool] 账号 %s 连续发生 %d 次上游传输故障，建议检查专属出站代理节点连通性与 TLS 状态", a.accountID, consecutive)
 			}
 			if !skipBreaker {
-				p.circuitBreaker.RecordFailure(a.accountID, a.group, 502, gen)
+				p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, 502, "upstream_transport", gen)
 			}
 			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 			p.ScheduleRuntimeStateSave()

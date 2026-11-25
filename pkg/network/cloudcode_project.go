@@ -5,11 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -20,10 +23,17 @@ import (
 // ErrMissingCloudCodeProjectID 表示 loadCodeAssist 响应缺少真实 cloudaicompanionProject。
 var ErrMissingCloudCodeProjectID = errors.New("loadCodeAssist 响应缺少有效 cloudaicompanionProject，已中止请求")
 
+// ErrCloudCodeProjectTransport 仅标记查询期间的网络 I/O 故障，不包括构建请求、解析或写回错误。
+var ErrCloudCodeProjectTransport = errors.New("loadCodeAssist 传输失败")
+
+// ErrInvalidCloudCodeProjectResponse 标记可换号重试但不应计作网络故障的无效成功响应。
+var ErrInvalidCloudCodeProjectResponse = errors.New("loadCodeAssist 响应无效")
+
 // CloudCodeProjectHTTPError 表示 loadCodeAssist 返回了非 2xx HTTP 状态码。
 type CloudCodeProjectHTTPError struct {
-	StatusCode int
-	Body       string
+	StatusCode        int
+	Body              string // 有界展示摘要，不用于识别 scope。
+	InsufficientScope bool
 }
 
 func (e *CloudCodeProjectHTTPError) Error() string {
@@ -204,27 +214,39 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 
 	resp, err := client.Do(req)
 	if err != nil {
+		if resp == nil && isProjectNetworkError(err) {
+			return "", fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, err)
+		}
 		return "", fmt.Errorf("loadCodeAssist 请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxLoadCodeAssistResponseBytes+1))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw := string(body)
+		httpErr := &CloudCodeProjectHTTPError{
+			StatusCode:        resp.StatusCode,
+			Body:              SummarizeCloudCodeErrorBody(raw, 200),
+			InsufficientScope: resp.StatusCode == http.StatusForbidden && IsCloudCodeInsufficientScope(raw),
+		}
+		if readErr != nil {
+			return "", fmt.Errorf("%w（读取错误响应失败）: %w", httpErr, readErr)
+		}
+		return "", httpErr
+	}
 	if readErr != nil {
+		if isProjectNetworkError(readErr) {
+			return "", fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, readErr)
+		}
 		return "", fmt.Errorf("读取 loadCodeAssist 响应失败: %w", readErr)
 	}
 	if len(body) > maxLoadCodeAssistResponseBytes {
-		return "", fmt.Errorf("loadCodeAssist 响应超过 %d 字节限制", maxLoadCodeAssistResponseBytes)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &CloudCodeProjectHTTPError{
-			StatusCode: resp.StatusCode,
-			Body:       SummarizeCloudCodeErrorBody(string(body), 200),
-		}
+		return "", fmt.Errorf("%w: 超过 %d 字节限制", ErrInvalidCloudCodeProjectResponse, maxLoadCodeAssistResponseBytes)
 	}
 
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		return "", fmt.Errorf("loadCodeAssist 响应不是有效 JSON 对象")
+		return "", fmt.Errorf("%w: 不是有效 JSON 对象", ErrInvalidCloudCodeProjectResponse)
 	}
 
 	projectID := ParseCloudCodeProjectID(trimmed)
@@ -233,6 +255,19 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 	}
 
 	return projectID, nil
+}
+
+func isProjectNetworkError(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	// http.Client.Do 也用 url.Error 包装本地策略/参数错误；外层本身就实现了 net.Error。
+	if e, ok := err.(*url.Error); ok {
+		err = e.Err
+	}
+	var netErr net.Error
+	var certErr *tls.CertificateVerificationError
+	return errors.As(err, &netErr) || errors.As(err, &certErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 var (
