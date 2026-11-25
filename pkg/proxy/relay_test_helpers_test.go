@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 func TestMain(m *testing.M) {
@@ -264,6 +265,105 @@ func TestCrossAccountRelayProjectResolutionAndAbortOnMissingProject(t *testing.T
 			t.Fatalf("expected failover recovery around empty-project backup, got status=%d calls=%d body=%s", rec2.Code, calls, rec2.Body.String())
 		}
 	})
+}
+
+func TestRelayedProjectFailureFeedback(t *testing.T) {
+	const modelID = "claude-sonnet-4"
+	for _, tc := range []struct {
+		name            string
+		status          int
+		body            string
+		wantBreakerCode int // 0: no new breaker feedback
+		wantFailover    bool
+	}{
+		{"scope", 403, `{"error":{"message":"` + strings.Repeat("x", 220) + `","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`, 0, false},
+		{"suspended", 403, `{"error":{"details":[{"reason":"TOS_VIOLATION"}]}}`, 0, true},
+		{"bad gateway", 502, "bad gateway", 502, true},
+		{"unavailable", 503, "unavailable", 503, true},
+		{"transport", 0, "", 502, true},
+		{"invalid JSON", 200, "<html>", 0, true},
+		{"write conflict", 200, `{"cloudaicompanionProject":"stale"}`, 0, false},
+		{"cancel", 0, "", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			breaker := s.accountPool.GetCircuitBreaker()
+			for range pool.FailuresToTrip - 1 {
+				breaker.RecordFailure("backup", "claude", 500)
+			}
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"primary"}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			backupCalls, primaryCalls := 0, 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				status, body := tc.status, tc.body
+				if r.Header.Get("Authorization") == "Bearer backup-token" {
+					backupCalls++
+					if r.URL.Path != "/v1internal:loadCodeAssist" {
+						t.Errorf("backup reached generation: %s", r.URL.Path)
+					}
+					// Make a healthy alternative available so stopping is distinguishable from an empty pool.
+					if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
+						t.Error(err)
+					}
+					switch tc.name {
+					case "transport":
+						return nil, io.ErrUnexpectedEOF
+					case "cancel":
+						cancel()
+						return nil, context.Canceled
+					case "write conflict":
+						acc := s.accountStore.GetAccountByEmail("backup@example.invalid")
+						if err := s.accountStore.UpdateCloudCodeProjectID(*acc, "newer"); err != nil {
+							t.Error(err)
+						}
+					}
+				} else {
+					primaryCalls++
+					status, body = 200, `{"candidates":[]}`
+					if r.URL.Path == "/v1internal:loadCodeAssist" {
+						body = `{"cloudaicompanionProject":"primary-project"}`
+					}
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"claude-sonnet-4","project":"incoming"}`))
+			req.Header.Set("Authorization", "Bearer primary-token")
+			req.Header.Set("User-Agent", "antigravity/hub/2.34.0 (aidev_client)")
+			w := httptest.NewRecorder()
+			s.handleOfficialRequest(w, req)
+			wantStatus := 502
+			if tc.wantFailover {
+				wantStatus = 200
+			} else if tc.name == "cancel" {
+				wantStatus = 499
+			}
+			if w.Code != wantStatus || backupCalls != 1 || (primaryCalls > 0) != tc.wantFailover {
+				t.Fatalf("status=%d backup=%d primary=%d body=%s", w.Code, backupCalls, primaryCalls, w.Body.String())
+			}
+			state, failures, _ := breaker.GetState("backup", "claude")
+			if tc.wantBreakerCode != 0 {
+				if state != model.CircuitBreakerOpen || breaker.LastFailureCode("backup", "claude") != tc.wantBreakerCode {
+					t.Fatalf("unexpected breaker: %s code=%d", state, breaker.LastFailureCode("backup", "claude"))
+				}
+			} else if state != model.CircuitBreakerClosed || failures != pool.FailuresToTrip-1 {
+				t.Fatalf("unexpected breaker feedback: %s failures=%d", state, failures)
+			}
+			if breaker.CanSoftBypassTransportFailure("backup", "claude") != (tc.name == "transport") {
+				t.Fatal("wrong transport soft-bypass eligibility")
+			}
+			acc := s.accountStore.GetAccountByEmail("backup@example.invalid")
+			cooled := s.accountPool.GetCooldownTracker().IsCoolingDown("backup", "model/"+modelID)
+			if (acc.Status == model.AccountStatusError) != (tc.name == "suspended") || cooled != (tc.name == "suspended") {
+				t.Fatalf("account=%s model cooled=%v", acc.Status, cooled)
+			}
+		})
+	}
 }
 
 func TestCrossTierRelayRewritesEquivalentOrchestratorWireModel(t *testing.T) {

@@ -29,6 +29,7 @@ type breakerEntry struct {
 	consecutiveFailures int
 	tripCount           int
 	lastFailureCode     int
+	lastFailureKind     string
 	lastFailureTime     time.Time
 	nextRetryTime       time.Time
 	halfOpenProbeLeased bool
@@ -148,6 +149,7 @@ func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generat
 	entry.consecutiveFailures = 0
 	entry.tripCount = 0
 	entry.lastFailureCode = 0
+	entry.lastFailureKind = ""
 	entry.lastFailureTime = time.Time{}
 	entry.halfOpenProbeLeased = false
 }
@@ -167,6 +169,7 @@ func (cb *AccountCircuitBreaker) ConfirmHalfOpenStream(accountID, family string,
 	entry.consecutiveFailures = 0
 	entry.tripCount = 0
 	entry.lastFailureCode = 0
+	entry.lastFailureKind = ""
 	entry.lastFailureTime = time.Time{}
 	entry.halfOpenProbeLeased = false
 	return entry.generation, true
@@ -191,6 +194,7 @@ func (cb *AccountCircuitBreaker) RecordSoftBypassSuccess(accountID, family strin
 	entry.consecutiveFailures = 0
 	entry.tripCount = 0
 	entry.lastFailureCode = 0
+	entry.lastFailureKind = ""
 	entry.lastFailureTime = time.Time{}
 	entry.halfOpenProbeLeased = false
 }
@@ -212,12 +216,16 @@ func (cb *AccountCircuitBreaker) RecordAttemptFailure(accountID, family string, 
 	if statusCode == 499 || IsNonAccountFailureKind(failureKind) {
 		return
 	}
-	cb.RecordFailure(accountID, family, statusCode, generation...)
+	cb.recordFailure(accountID, family, statusCode, strings.TrimSpace(strings.ToLower(failureKind)), generation...)
 }
 
 // RecordFailure 记录请求失败 (429 Too Many Requests 或 5xx Server Error)。
 // 403 仅由 CooldownTracker 记录长冷却，499（客户端取消）及普通 4xx 不计入断路器。
 func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusCode int, generation ...uint64) {
+	cb.recordFailure(accountID, family, statusCode, "", generation...)
+}
+
+func (cb *AccountCircuitBreaker) recordFailure(accountID, family string, statusCode int, failureKind string, generation ...uint64) {
 	if statusCode == 499 || (statusCode != 429 && (statusCode < 500 || statusCode > 599)) {
 		return
 	}
@@ -243,6 +251,7 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 	}
 	entry.lastFailureTime = now
 	entry.lastFailureCode = statusCode
+	entry.lastFailureKind = failureKind
 	entry.consecutiveFailures++
 
 	if entry.state == model.CircuitBreakerHalfOpen || entry.consecutiveFailures >= FailuresToTrip {
@@ -314,6 +323,40 @@ func (cb *AccountCircuitBreaker) LastFailureCode(accountID, family string) int {
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 	return entry.lastFailureCode
+}
+
+// CanSoftBypassTransportFailure 在同一把锁内判断是否允许对该账号分组执行网络传输故障软放行：
+// 仅当断路器处于未到期的 OPEN 态且触发原因为明确的 upstream_transport（无上游 HTTP 响应）时返回 true；
+// 上游真实返回的 HTTP 502、已进入 HALF_OPEN（尤其是半开单探针被占用时）或 CLOSED 一律返回 false。
+func (cb *AccountCircuitBreaker) CanSoftBypassTransportFailure(accountID, family string) bool {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	return entry.state == model.CircuitBreakerOpen &&
+		time.Now().Before(entry.nextRetryTime) &&
+		entry.lastFailureKind == "upstream_transport"
+}
+
+// IsBlockedByTransportFailure 在同一把锁内判断该账号分组当前是否被断路器拦截，以及是否源于 upstream_transport。
+func (cb *AccountCircuitBreaker) IsBlockedByTransportFailure(accountID, family string) (blocked bool, transportInduced bool) {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	now := time.Now()
+	switch entry.state {
+	case model.CircuitBreakerOpen:
+		if now.Before(entry.nextRetryTime) {
+			return true, entry.lastFailureKind == "upstream_transport"
+		}
+		return false, false
+	case model.CircuitBreakerHalfOpen:
+		if entry.halfOpenProbeLeased && now.Sub(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second {
+			return true, entry.lastFailureKind == "upstream_transport"
+		}
+		return false, false
+	default:
+		return false, false
+	}
 }
 
 // RemainingOpenWait 返回断路器从 OPEN 转入 HALF_OPEN 所需的剩余等待时间。

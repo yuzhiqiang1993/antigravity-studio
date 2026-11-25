@@ -106,32 +106,45 @@ func (p *officialPipeline) completeProjectResolveAttempt(code int, kind string) 
 
 func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err error) (retry bool, aborted bool) {
 	var resolveErr *relayedProjectResolveError
-	if !errors.As(err, &resolveErr) || !p.isAiChat || !p.relayEnabled || p.finalAccount == nil ||
-		errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+	abort := func() (bool, bool) {
 		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
 		return false, true
+	}
+	if p.r.Context().Err() != nil || !errors.As(err, &resolveErr) || !p.isAiChat || !p.relayEnabled || p.finalAccount == nil {
+		return abort()
 	}
 	var httpErr *network.CloudCodeProjectHTTPError
-	isForbidden := errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusForbidden
+	hasHTTP := errors.As(resolveErr, &httpErr)
+	isForbidden := hasHTTP && httpErr.StatusCode == http.StatusForbidden
 	isSuspended := isForbidden && model.IsAccountSuspendedMessage(httpErr.Body)
-	if isSuspended && p.server.accountStore != nil {
-		errMsg := httpErr.Body
-		_ = p.server.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
-	}
-	if isForbidden && !isSuspended {
-		p.completeProjectResolveAttempt(http.StatusForbidden, "")
-		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
-		return false, true
-	}
-	if (isForbidden || isSuspended) && p.accountUnavailableFailovers >= 1 {
+	switch {
+	case isSuspended:
+		if p.server.accountStore != nil {
+			errMsg := httpErr.Body
+			_ = p.server.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
+		}
 		p.completeProjectResolveAttempt(http.StatusForbidden, "account_unavailable")
-		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
-		return false, true
-	}
-	if isSuspended {
-		p.completeProjectResolveAttempt(http.StatusForbidden, "account_unavailable")
-	} else {
+		if p.accountUnavailableFailovers >= 1 {
+			return abort()
+		}
+	case isForbidden:
+		kind := ""
+		if httpErr.InsufficientScope {
+			kind = "insufficient_scope"
+		}
+		p.completeProjectResolveAttempt(http.StatusForbidden, kind)
+		return abort()
+	case hasHTTP && httpErr.StatusCode >= 500 && httpErr.StatusCode < 600:
+		p.completeProjectResolveAttempt(httpErr.StatusCode, "")
+	case errors.Is(resolveErr, network.ErrCloudCodeProjectTransport):
 		p.completeProjectResolveAttempt(http.StatusBadGateway, "upstream_transport")
+	default:
+		// project 查询的其他 HTTP/格式错误仍可换号，但不是生成模型的额度或网络反馈。
+		p.finalAttempt.Cancel()
+		p.finalAttempt = nil
+		if !hasHTTP && !errors.Is(resolveErr, network.ErrInvalidCloudCodeProjectResponse) {
+			return abort() // 本地构造、凭据或存储错误
+		}
 	}
 	p.lastErr = err
 	if p.r.Context().Err() != nil {
@@ -154,8 +167,7 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
 		return false, true
 	}
-	p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
-	return false, true
+	return abort()
 }
 
 func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, aborted bool) {
@@ -460,7 +472,9 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 			GlobalRoute: true,
 		})
 	}
-	if p.isAiChat && p.finalAccount != nil && inspection.FailureKind != "location_unsupported" &&
+	if p.isAiChat && p.finalAccount != nil &&
+		inspection.FailureKind != "location_unsupported" &&
+		inspection.FailureKind != "insufficient_scope" &&
 		(inspection.FailureKind == "model_unsupported" || resp.StatusCode == http.StatusForbidden) {
 		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)
 	}

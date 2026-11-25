@@ -145,9 +145,9 @@ func TestTransportCircuitSoftBypassAndEarlyHalfOpenRelease(t *testing.T) {
 		t.Fatalf("in-place retries over-penalized breaker: state=%s failures=%d, want CLOSED/1", state, failures)
 	}
 
-	// 2. 即使传输故障累计触发 OPEN (code=502)，下一条请求到达且网络恢复时应软熔断直通成功并主动治愈断路器，不抛 503
+	// 2. 即使传输故障累计触发 OPEN (upstream_transport)，下一条请求到达且网络恢复时应软熔断直通成功并主动治愈断路器，不抛 503
 	for range pool.FailuresToTrip {
-		breaker.RecordFailure("primary", "gemini", http.StatusBadGateway)
+		breaker.RecordAttemptFailure("primary", "gemini", http.StatusBadGateway, "upstream_transport")
 	}
 	if state, _, _ := breaker.GetState("primary", "gemini"); state != model.CircuitBreakerOpen {
 		t.Fatalf("expected OPEN before soft-bypass, got %s", state)

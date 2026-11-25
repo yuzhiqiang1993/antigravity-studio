@@ -112,9 +112,9 @@ func (p *AccountPool) allBlockedBreakersFromTransport(supported []model.AccountI
 	}
 	allTransport, hasBlocked := true, false
 	for _, acc := range supported {
-		if !p.circuitBreaker.CanAcquireLease(acc.ID, quotaFamily, true) {
+		if blocked, transportInduced := p.circuitBreaker.IsBlockedByTransportFailure(acc.ID, quotaFamily); blocked {
 			hasBlocked = true
-			if p.circuitBreaker.LastFailureCode(acc.ID, quotaFamily) != 502 {
+			if !transportInduced {
 				allTransport = false
 			}
 		}
@@ -359,7 +359,7 @@ func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.Accou
 
 // SelectBestEffortCircuitBrokenAccount 在常规选号与短等待后仍无可用号时执行软熔断兜底选举：
 // 严格保留模型权限、凭据、宿主排他、真实配额门槛与全部 429/403 冷却约束，
-// 仅当账号唯一被断路器（OPEN / HALF_OPEN）拦住时放行最优候选直通上游，避免本地预检误阻断会话。
+// 仅当账号处于传输故障（502）导致的 OPEN 退避态时放行最优候选直通上游；已有半开探针在途时绝不绕过单探针门控。
 func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDecisionContext) *model.AccountSelectionDecision {
 	p.mu.RLock()
 	accStore := p.accountStore
@@ -411,8 +411,7 @@ func (p *AccountPool) selectSingleSoftBypassAccount(
 			return nil
 		}
 	}
-	if p.circuitBreaker == nil || p.circuitBreaker.CanAcquireLease(acc.ID, group, true) ||
-		p.circuitBreaker.LastFailureCode(acc.ID, group) != 502 {
+	if p.circuitBreaker == nil || !p.circuitBreaker.CanSoftBypassTransportFailure(acc.ID, group) {
 		return nil
 	}
 	return &model.AccountSelectionDecision{
@@ -452,8 +451,7 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 			continue
 		}
 		group, ok := p.passCooldownWithoutBreaker(acc.ID, res.Snapshot, dCtx.ModelID, quotas)
-		if !ok || p.circuitBreaker == nil || p.circuitBreaker.CanAcquireLease(acc.ID, group, true) ||
-			p.circuitBreaker.LastFailureCode(acc.ID, group) != 502 {
+		if !ok || p.circuitBreaker == nil || !p.circuitBreaker.CanSoftBypassTransportFailure(acc.ID, group) {
 			continue
 		}
 		poolCandidates = append(poolCandidates, acc)

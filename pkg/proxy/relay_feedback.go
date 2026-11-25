@@ -193,8 +193,13 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 		switch strings.ToUpper(detail.Reason) {
 		case "ACCOUNT_DISABLED", "ACCOUNT_BANNED", "CREDENTIALS_REVOKED",
 			"TOS_VIOLATION", "PROJECT_SUSPENDED", "CONSUMER_SUSPENDED",
-			"SERVICE_DISABLED", "BILLING_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "USER_PROJECT_DENIED":
+			"SERVICE_DISABLED", "BILLING_DISABLED", "USER_PROJECT_DENIED":
 			result.FailureKind = "account_unavailable"
+			return result
+		case "ACCESS_TOKEN_SCOPE_INSUFFICIENT":
+			// 令牌缺少当前接口权限不代表账号被封禁，终止本次请求但不触发封号式切号或整号标红。
+			result.FailureKind = "insufficient_scope"
+			result.stopRetry = true
 			return result
 		case "UNSUPPORTED_LOCATION", "USER_LOCATION_NOT_SUPPORTED", "LOCATION_NOT_SUPPORTED":
 			result.FailureKind = "location_unsupported"

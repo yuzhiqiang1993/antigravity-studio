@@ -11,6 +11,55 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+// ErrCloudCodeInsufficientScope 表示令牌缺少当前接口的授权范围，不表示凭据撤销或节点故障。
+var ErrCloudCodeInsufficientScope = errors.New("Access Token 授权范围不足 (ACCESS_TOKEN_SCOPE_INSUFFICIENT)")
+
+// IsCloudCodeInsufficientScope 仅识别 Cloud Code 的结构化 scope reason 或标准错误消息。
+func IsCloudCodeInsufficientScope(body string) bool {
+	standardMessage := func(message string) bool {
+		switch strings.ToLower(strings.TrimSuffix(strings.TrimSpace(message), ".")) {
+		case "request had insufficient authentication scopes", "insufficient authentication scopes":
+			return true
+		}
+		return false
+	}
+	body = strings.TrimSpace(body)
+	if standardMessage(body) {
+		return true
+	}
+	// 部分 Cloud Code 端点以单元素数组封装同一错误。
+	if strings.HasPrefix(body, "[") {
+		var items []json.RawMessage
+		if json.Unmarshal([]byte(body), &items) != nil || len(items) != 1 {
+			return false
+		}
+		body = string(items[0])
+	}
+	var envelope struct {
+		Error struct {
+			Message string
+			Details []struct {
+				Type   string `json:"@type"`
+				Reason string
+			}
+		}
+	}
+	if json.Unmarshal([]byte(body), &envelope) != nil || model.IsAccountSuspendedMessage(body) {
+		return false
+	}
+	scopeReason := false
+	for _, detail := range envelope.Error.Details {
+		if detail.Reason == "" || (detail.Type != "" && detail.Type != "type.googleapis.com/google.rpc.ErrorInfo") {
+			continue
+		}
+		if detail.Reason != "ACCESS_TOKEN_SCOPE_INSUFFICIENT" {
+			return false // 不用消息覆盖明确的其他 reason（如凭据撤销）。
+		}
+		scopeReason = true
+	}
+	return scopeReason || standardMessage(envelope.Error.Message)
+}
+
 // UpstreamNodeError 标识可明确归因于代理节点、网络出口或残缺目录响应的结构化错误。
 type UpstreamNodeError struct {
 	Kind          model.UpstreamHealthKind
@@ -85,7 +134,7 @@ func IsLikelyJSONObject(body string) bool {
 // ClassifyUpstreamError 把错误归类为上游节点/目录异常类别；
 // 明确排除客户端取消、账号凭据/封禁、429 限流等非节点故障，避免误报。
 func ClassifyUpstreamError(err error) (model.UpstreamHealthKind, bool) {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrCloudCodeUserAgentUnavailable) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrCloudCodeUserAgentUnavailable) || errors.Is(err, ErrCloudCodeInsufficientScope) {
 		return "", false
 	}
 	if nodeErr, ok := AsUpstreamNodeError(err); ok && nodeErr.Kind != "" && nodeErr.Kind != model.UpstreamHealthHealthy {
@@ -171,6 +220,9 @@ func DescribeUpstreamHTTPFailure(endpoint string, status int, body string) error
 		}
 	}
 	if status == http.StatusBadRequest || status == http.StatusForbidden {
+		if status == http.StatusForbidden && IsCloudCodeInsufficientScope(body) {
+			return nil
+		}
 		if strings.TrimSpace(body) != "" && !IsLikelyJSONObject(body) {
 			return &UpstreamNodeError{
 				Kind:       model.UpstreamHealthProxyIntercepted,

@@ -3,11 +3,14 @@ package quota
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -763,5 +766,112 @@ func TestRefreshAccountSyncsUltraTierToAccountProfileAndPreservesAcrossHostSync(
 	}
 	if afterHostSync.Profile.Tier != model.TierUltra || afterHostSync.Profile.PlanName == nil || *afterHostSync.Profile.PlanName != "Google AI Ultra" {
 		t.Fatalf("host sync overwrote authoritative ULTRA tier: %+v", afterHostSync.Profile)
+	}
+}
+
+func TestInsufficientScope403IsNotTreatedAsForbiddenChallenge(t *testing.T) {
+	const reasonBody = `{"error":{"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`
+	const textBody = `{"error":{"status":"PERMISSION_DENIED","message":"Request had insufficient authentication scopes."}}`
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{reasonBody, true}, {"[" + reasonBody + "]", true}, {textBody, true},
+		{"Request had insufficient authentication scopes.", true},
+		{`{"error":{"status":"PERMISSION_DENIED"}}`, false},
+		{`{"error":{"message":"Verify your account","metadata":{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}}}`, false},
+		{`{"error":{"message":"Request had insufficient authentication scopes.","details":[{"reason":"CREDENTIALS_REVOKED"}]}}`, false},
+		{`{"error":{"message":"This service has been disabled","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`, false},
+	} {
+		if got := network.IsCloudCodeInsufficientScope(tc.body); got != tc.want {
+			t.Errorf("IsCloudCodeInsufficientScope(%s) = %t, want %t", tc.body, got, tc.want)
+		}
+		if tc.want && network.DescribeUpstreamHTTPFailure("quota", http.StatusForbidden, tc.body) != nil {
+			t.Errorf("scope response attributed to upstream node: %s", tc.body)
+		}
+	}
+
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	acc := model.AccountInfo{
+		ID:      "acc-scope",
+		Profile: model.AccountProfile{Email: "scope@example.invalid"},
+		Status:  model.AccountStatusActive,
+		Tokens:  model.OAuthTokens{AccessToken: "tok", RefreshToken: "rt", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+	}
+	if err := accountStore.SaveAccount(acc); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+
+	reset := time.Now().Add(48 * time.Hour).Unix()
+	previous := model.AccountQuotaSnapshot{AccountID: acc.ID, FetchedAt: time.Now().Add(-time.Hour).UnixMilli(),
+		Groups: []model.QuotaGroup{{ID: "gemini", Family: "gemini", Buckets: []model.ModelQuotaInfo{{
+			ID: "gemini-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.73, ResetTimeEpochSeconds: &reset,
+		}}}},
+	}
+	if err := accountStore.SaveQuotaSnapshot(acc.ID, previous); err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"loadCodeAssist", "retrieveUserQuotaSummary", "fetchAvailableModels", "streamGenerateContent"} {
+		t.Run(stage, func(t *testing.T) {
+			var denied atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				endpoint := strings.TrimPrefix(r.URL.Path, "/v1internal:")
+				if endpoint == stage {
+					denied.Store(true)
+					w.WriteHeader(http.StatusForbidden)
+					if stage == "retrieveUserQuotaSummary" {
+						_, _ = w.Write([]byte(textBody))
+					} else {
+						_, _ = w.Write([]byte(reasonBody))
+					}
+					return
+				}
+				switch endpoint {
+				case "loadCodeAssist":
+					_, _ = w.Write([]byte(`{"cloudaicompanionProject":"fixture"}`))
+				case "retrieveUserQuotaSummary":
+					if stage == "streamGenerateContent" {
+						_, _ = w.Write([]byte(`{"groups":[]}`))
+						return
+					}
+					_, _ = w.Write([]byte(`{"groups":[` + ordinaryGeminiSummary + `]}`))
+				case "fetchAvailableModels":
+					_, _ = w.Write([]byte(`{"models":{"gemini-2.5-flash":{"displayName":"Gemini Flash"}}}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			t.Setenv(network.EnvCloudCodeURL, server.URL)
+			ctx := WithInferenceProbe(t.Context())
+			snap, err := NewRefresher(NewFetcher(nil, nil), accountStore, nil).RefreshAccount(ctx, acc)
+			if !denied.Load() {
+				t.Fatalf("did not reach %s", stage)
+			}
+			if stage == "streamGenerateContent" {
+				if err != nil || snap == nil || snap.IsForbidden || len(snap.Groups) != 0 || len(snap.Models) != 1 || isInferenceProbeVerified(ctx) {
+					t.Fatalf("empty 200 summary and optional probe denial: snap=%+v err=%v", snap, err)
+				}
+				return
+			}
+			if snap != nil || !errors.Is(err, network.ErrCloudCodeInsufficientScope) || !strings.Contains(err.Error(), stage) {
+				t.Fatalf("expected %s scope error without snapshot, got snap=%+v err=%v", stage, snap, err)
+			}
+			if kind, ok := network.ClassifyUpstreamError(err); ok || !network.IsAccountAuthOrPermissionError(err) {
+				t.Fatalf("expected permission error rather than node failure: kind=%q err=%v", kind, err)
+			}
+			reopened, err := store.NewAccountStore(paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := reopened.GetQuotaSnapshot(acc.ID)
+			if !ok || got.IsForbidden || got.IsError || got.FetchedAt != previous.FetchedAt || !reflect.DeepEqual(got.Groups, previous.Groups) {
+				t.Fatalf("persisted weekly quota changed after scope denial: %+v", got)
+			}
+		})
 	}
 }

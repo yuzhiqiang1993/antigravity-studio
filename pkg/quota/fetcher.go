@@ -240,11 +240,8 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 	return string(data), resp.StatusCode, nil
 }
 
-// isGoogleValidationChallenge 判断 403 响应体是否为 Google 官方风控/安全验证或封禁响应。
-func isGoogleValidationChallenge(body string) bool {
-	if IsFatalAccountProbeError(body, http.StatusForbidden) {
-		return true
-	}
+// hasValidationChallengeMarker 在排除明确的 scope 错误后判断是否需要安全验证。
+func hasValidationChallengeMarker(body string) bool {
 	lower := strings.ToLower(body)
 	markers := []string{
 		"validation",
