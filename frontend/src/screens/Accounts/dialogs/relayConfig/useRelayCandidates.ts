@@ -17,32 +17,31 @@ import {
 } from './relayDraft';
 
 function useRelayHosts({ accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail }: AccountPoolRelayConfigDialogProps) {
-  const hostAccountIDs = useMemo(() => {
+  const confirmedHostAccountIDs = useMemo(() => {
     const emails = new Set(
       (activeHostEmails ?? [ideActiveEmail, appCliActiveEmail])
         .map((email) => String(email || '').trim().toLowerCase())
         .filter(Boolean)
     );
-    const ids = new Set(
+    return new Set(
       accounts
         .filter((account) => emails.has(String(account.profile?.email || '').toLowerCase()))
         .map((account) => account.id)
     );
-    if (activeHostEmails === undefined && ids.size === 0) {
-      const active = accounts.find((account) => account.is_active);
-      if (active) ids.add(active.id);
-    }
-    return ids;
   }, [accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail]);
-  const relayDisableHostIDs = useMemo(() => {
-    if (hostAccountIDs.size > 0) return hostAccountIDs;
-    return new Set(
-      accounts
-        .filter((acc) => acc.is_active && acc.status !== 'ERROR' && acc.status !== 'EXPIRED')
-        .map((acc) => acc.id)
-    );
-  }, [accounts, hostAccountIDs]);
-  return { hostAccountIDs, relayDisableHostIDs };
+
+  const hostAccountIDs = useMemo(() => {
+    if (confirmedHostAccountIDs.size > 0 || activeHostEmails !== undefined) {
+      return confirmedHostAccountIDs;
+    }
+    const ids = new Set<string>();
+    const active = accounts.find((account) => account.is_active);
+    if (active) ids.add(active.id);
+    return ids;
+  }, [accounts, activeHostEmails, confirmedHostAccountIDs]);
+
+  // 单宿主保护仅认已确认的运行态宿主，绝不回退过期的 is_active 主账号。
+  return { hostAccountIDs, relayDisableHostIDs: confirmedHostAccountIDs };
 }
 
 function useCandidateFilter(props: AccountPoolRelayConfigDialogProps) {

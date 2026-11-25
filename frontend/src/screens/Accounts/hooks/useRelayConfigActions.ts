@@ -250,21 +250,17 @@ function useRelayMembership(
     accounts, quotas, new Set(relayConfig.excluded_account_ids)
   ).selectedCount;
 
+  // 仅以已确认的运行态宿主邮箱判定当前宿主账号，不回退到可能过期的 is_active 主账号，
+  // 与后端 resolveCurrentHostAccountIDs 保持同源口径，避免冷启动或宿主离线时误锁单号代跑。
   const relayHostAccountIDs = useMemo(() => {
     const emailSet = new Set(
       Object.values(resolvedHostEmails)
         .map((email) => String(email || '').trim().toLowerCase())
         .filter(Boolean)
     );
-    const ids = new Set(
-      accounts
-        .filter((acc) => emailSet.has(String(acc.profile?.email || '').trim().toLowerCase()))
-        .map((acc) => acc.id)
-    );
-    if (ids.size > 0) return ids;
     return new Set(
       accounts
-        .filter((acc) => acc.is_active && acc.status !== 'ERROR' && acc.status !== 'EXPIRED')
+        .filter((acc) => emailSet.has(String(acc.profile?.email || '').trim().toLowerCase()))
         .map((acc) => acc.id)
     );
   }, [accounts, resolvedHostEmails]);

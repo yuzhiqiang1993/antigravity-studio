@@ -15,6 +15,7 @@ const (
 	OfficialCatalogCacheFileName = ".official_catalog_cache.json"
 	ModelIdentityCacheFileName   = ".model_identity_cache.json"
 	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
+	HostObservedStateFileName    = ".host_observed_state.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
 )
 
@@ -159,6 +160,12 @@ func (p *AppDataPaths) ModelIdentityCacheFile() string {
 // PoolRuntimeStateFile 返回账号池运行时冷却与粘性状态缓存文件绝对路径
 func (p *AppDataPaths) PoolRuntimeStateFile() string {
 	return filepath.Join(p.RootDir(), PoolRuntimeStateFileName)
+}
+
+// HostObservedStateFile 返回各宿主最近观测到的真实登录邮箱缓存文件绝对路径。
+// 与 accounts.v1.json 的 Studio 主账号（is_active）严格隔离，仅用于新版无 CSRF 宿主重启后的受控恢复。
+func (p *AppDataPaths) HostObservedStateFile() string {
+	return filepath.Join(p.RootDir(), HostObservedStateFileName)
 }
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。

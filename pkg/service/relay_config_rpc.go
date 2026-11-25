@@ -30,27 +30,26 @@ var ErrRelayHostOnlyPool = errors.New("账号池中只有当前宿主自己的�
 var ErrModelDispatchRequiresRules = errors.New("开启「模型优先账号」前，请至少为 1 个模型配置优先账号")
 var errRelayGuardNoChange = errors.New("relay guard no change")
 
+// resolveCurrentHostAccountIDs 仅根据宿主同步服务已确认的运行态宿主邮箱解析当前宿主账号 ID。
+// 不再回退到 accounts.v1.json 的 Studio 主账号（is_active），避免冷启动、宿主离线或外部换号后
+// 将过期主账号误判为当前宿主，进而误触发 host_only_pool 静默关停或阻断单号代跑。
 func resolveCurrentHostAccountIDs(s *StudioService, accounts []model.AccountInfo) map[string]bool {
 	hostIDs := make(map[string]bool, 4)
-	if s.hostAccountSync != nil {
-		emails := s.hostAccountSync.ActiveHostEmails()
-		emailSet := make(map[string]bool, len(emails))
-		for _, raw := range emails {
-			if normalized := strings.ToLower(strings.TrimSpace(raw)); normalized != "" {
-				emailSet[normalized] = true
-			}
-		}
-		if len(emailSet) > 0 {
-			for i := range accounts {
-				if email := strings.ToLower(strings.TrimSpace(accounts[i].Profile.Email)); email != "" && emailSet[email] {
-					hostIDs[accounts[i].ID] = true
-				}
-			}
-			return hostIDs
+	if s == nil || s.hostAccountSync == nil {
+		return hostIDs
+	}
+	emails := s.hostAccountSync.ActiveHostEmails()
+	emailSet := make(map[string]bool, len(emails))
+	for _, raw := range emails {
+		if normalized := strings.ToLower(strings.TrimSpace(raw)); normalized != "" {
+			emailSet[normalized] = true
 		}
 	}
+	if len(emailSet) == 0 {
+		return hostIDs
+	}
 	for i := range accounts {
-		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError && accounts[i].Status != model.AccountStatusExpired {
+		if email := strings.ToLower(strings.TrimSpace(accounts[i].Profile.Email)); email != "" && emailSet[email] {
 			hostIDs[accounts[i].ID] = true
 		}
 	}

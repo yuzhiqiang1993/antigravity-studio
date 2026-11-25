@@ -29,6 +29,7 @@ type hostAccountActivity struct {
 //   - 切号事务通过 BeginSwitch / EndSwitch 暂停同步，PrepareForSwitch 仅失效旧证据。
 type HostAccountSyncService struct {
 	mu              sync.Mutex
+	persistMu       sync.Mutex
 	syncMu          host.ContextMutex
 	syncBlockedErr  error // 由 mu 保护；Start/Stop 和 BeginSwitch 均不能解除。
 	switching       bool  // 由 mu 保护；切号事务进行中阻止在途流量回写旧账号。
@@ -37,13 +38,15 @@ type HostAccountSyncService struct {
 	onQuotaRefresh  func(accountID string)
 	onActiveChanged func(ideEmail, appCliEmail string)
 
-	ideActiveEmail    string
-	ideActiveAt       time.Time
-	appCliActiveEmail string
-	appCliActiveAt    time.Time
-	activeByHost      map[model.HostType]hostAccountActivity
-	observedByHost    map[model.HostType]hostAccountActivity
-	generation        int64
+	ideActiveEmail          string
+	ideActiveAt             time.Time
+	appCliActiveEmail       string
+	appCliActiveAt          time.Time
+	activeByHost            map[model.HostType]hostAccountActivity
+	observedByHost          map[model.HostType]hostAccountActivity
+	persistedObservedByHost map[model.HostType]hostAccountActivity
+	observedStatePath       string
+	generation              int64
 
 	running bool
 	cancel  context.CancelFunc
@@ -175,9 +178,9 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.generation++
 	host.ClearLanguageServerPortCache()
+	shouldPersist := false
 	if appCli {
 		s.appCliActiveEmail = ""
 		s.appCliActiveAt = time.Time{}
@@ -185,11 +188,17 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 			delete(s.activeByHost, hostType)
 			delete(s.observedByHost, hostType)
 		}
+		shouldPersist = s.clearPersistedObservedLocked(model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode) || shouldPersist
 	}
 	if ide {
 		s.ideActiveEmail = ""
 		s.ideActiveAt = time.Time{}
 		delete(s.observedByHost, model.HostTypeIDE)
+		shouldPersist = s.clearPersistedObservedLocked(model.HostTypeIDE) || shouldPersist
+	}
+	s.mu.Unlock()
+	if shouldPersist {
+		s.persistObservedState()
 	}
 }
 
@@ -246,6 +255,7 @@ func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType
 	prevActive := s.activeByHost[hostType]
 	prevIDE, prevAppCli := s.ideActiveEmail, s.appCliActiveEmail
 	s.observedByHost[hostType] = hostAccountActivity{email: email, at: now}
+	shouldPersist := s.recordPersistedObservedLocked(hostType, email, now)
 
 	activeChanged := !strings.EqualFold(prevObserved, email)
 	if hostType == model.HostTypeIDE {
@@ -266,6 +276,9 @@ func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType
 	hostManager := s.hostManager
 	s.mu.Unlock()
 
+	if shouldPersist {
+		s.persistObservedState()
+	}
 	if activeChanged {
 		if hostManager != nil {
 			hostManager.InvalidateDetectCache()
@@ -469,10 +482,6 @@ func (s *HostAccountSyncService) reconcileObservedHosts(hosts []model.HostDetail
 			delete(s.observedByHost, ht)
 		}
 	}
-	observedCopy := make(map[model.HostType]string, len(s.observedByHost))
-	for ht, act := range s.observedByHost {
-		observedCopy[ht] = act.email
-	}
 	s.mu.Unlock()
 
 	enriched := append([]model.HostDetailedStatus(nil), hosts...)
@@ -488,7 +497,7 @@ func (s *HostAccountSyncService) reconcileObservedHosts(hosts []model.HostDetail
 		if h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
 			continue
 		}
-		if email := observedCopy[ht]; model.IsValidAccountEmail(email) {
+		if email := s.FallbackRunningHostEmail(ht); model.IsValidAccountEmail(email) {
 			emailCopy := email
 			h.ActiveEmail = &emailCopy
 		}
