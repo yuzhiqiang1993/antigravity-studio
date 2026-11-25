@@ -84,7 +84,7 @@ export const AppSnackbarHost: React.FC = () => {
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[9999] flex justify-center px-6 pb-4">
       <div
-        className="pointer-events-auto flex max-w-[min(560px,90vw)] items-center gap-2 rounded-xl px-4 py-3 shadow-lg transition-all duration-200 ease-out"
+        className="pointer-events-auto flex max-h-[40vh] max-w-[min(560px,90vw)] items-start gap-2 rounded-xl px-4 py-3 shadow-lg transition-all duration-200 ease-out"
         style={{
           backgroundColor: style.bg,
           color: style.fg,
@@ -95,7 +95,9 @@ export const AppSnackbarHost: React.FC = () => {
         aria-live="polite"
       >
         <span className="shrink-0">{style.icon}</span>
-        <span className="flex-1 text-[14px] font-medium leading-snug">{notice.message}</span>
+        <span className="min-w-0 max-h-[calc(40vh-24px)] flex-1 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14px] font-medium leading-snug">
+          {notice.message}
+        </span>
         <button
           type="button"
           onClick={() => {
