@@ -13,21 +13,18 @@ import { useInFlightSessionStore } from './useInFlightSessionStore';
 
 import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
 
-const summaryGuard = createLatestRequestGuard();
-const recentLogsGuard = createLatestRequestGuard();
-let logsDuringRefresh: ActivityLog[] | null = null;
-// Both snapshot endpoints write hosts; only the latest-started request may commit them.
-const hostsGuard = createLatestRequestGuard();
-const hostProxyOperations = new Set<string>();
-
 function hostProxyKey(hostType: string): string {
   return normalizeHostKey(hostType) ?? String(hostType ?? '').trim().toLowerCase();
 }
 
-function mergeHostSnapshot(hosts: HostDetailedStatus[], current: HostDetailedStatus[]): HostDetailedStatus[] {
+function mergeHostSnapshot(
+  hosts: HostDetailedStatus[],
+  current: HostDetailedStatus[],
+  hostProxyOperations: Record<string, true>,
+): HostDetailedStatus[] {
   return hosts.map((host) => {
     const key = hostProxyKey(host.type);
-    if (!hostProxyOperations.has(key)) return host;
+    if (!hostProxyOperations[key]) return host;
     const previous = current.find((item) => hostProxyKey(item.type) === key);
     // 探测仍更新其它字段，但不能覆盖正在操作的宿主的乐观接入状态。
     return previous ? { ...host, integration_state: previous.integration_state } : host;
@@ -102,6 +99,10 @@ export interface OverviewState {
   hostsLoaded: boolean;
   hostsError: string | null;
   recentLogs: ActivityLog[];
+  /** 进行中的 fetchRecentLogs 期间实时推送的日志合流缓冲（随 setState(initial, true) 自动复位）。 */
+  _logsDuringRefresh: ActivityLog[] | null;
+  /** 正在执行代理接入/恢复的宿主键锁（随 setState(initial, true) 自动复位）。 */
+  _hostProxyOperations: Record<string, true>;
 
   fetchSummary: () => Promise<void>;
   fetchOverviewData: () => Promise<void>;
@@ -116,26 +117,34 @@ export interface OverviewState {
   restartProxy: (desiredPort: number) => Promise<number>;
 }
 
+interface OverviewStoreGuards {
+  summaryGuard: ReturnType<typeof createLatestRequestGuard>;
+  recentLogsGuard: ReturnType<typeof createLatestRequestGuard>;
+  // Both snapshot endpoints write hosts; only the latest-started request may commit them.
+  hostsGuard: ReturnType<typeof createLatestRequestGuard>;
+}
+
 function commitHosts(
   set: (updater: (state: OverviewState) => Partial<OverviewState> | OverviewState) => void,
   hosts: HostDetailedStatus[],
 ) {
   set((state) => {
-    const nextHosts = mergeHostSnapshot(hosts, state.hosts);
+    const nextHosts = mergeHostSnapshot(hosts, state.hosts, state._hostProxyOperations);
     return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
       ? state
       : { hosts: nextHosts, hostsLoaded: true, hostsError: null };
   });
 }
 
-const createSnapshotActions: ActionSlice<OverviewState,
-  'fetchSummary' | 'fetchOverviewData' | 'fetchHosts' | 'checkHostVersions'
-> = (set, get) => ({
+const createSnapshotActions = (
+  guards: OverviewStoreGuards,
+  ...[set, get]: Parameters<ActionSlice<OverviewState, 'fetchSummary'>>
+): Pick<OverviewState, 'fetchSummary' | 'fetchOverviewData' | 'fetchHosts' | 'checkHostVersions'> => ({
   fetchSummary: async () => {
-    const request = summaryGuard.next();
+    const request = guards.summaryGuard.next();
     try {
       const summary = await StudioApi.getSummary();
-      if (!summaryGuard.isCurrent(request)) return;
+      if (!guards.summaryGuard.isCurrent(request)) return;
       set((state) =>
         summaryEqual(state.summary, summary) ? state : { summary }
       );
@@ -146,7 +155,7 @@ const createSnapshotActions: ActionSlice<OverviewState,
   },
 
   fetchOverviewData: async () => {
-    const request = hostsGuard.next();
+    const request = guards.hostsGuard.next();
     const { request: sessionRequest, version } = useInFlightSessionStore.getState().beginOverviewRead();
     try {
       const data = await StudioApi.getOverviewData();
@@ -156,39 +165,39 @@ const createSnapshotActions: ActionSlice<OverviewState,
       if (Array.isArray(sessions)) {
         useInFlightSessionStore.getState().commitOverviewRead(sessionRequest, version, sessions);
       }
-      if (!hostsGuard.isCurrent(request)) return;
+      if (!guards.hostsGuard.isCurrent(request)) return;
       const hosts = requireHostStatuses(data.hosts, 'StudioService.GetOverviewData.hosts');
       commitHosts(set, hosts);
     } catch (e) {
       console.error('[useOverviewStore] fetchOverviewData error:', e);
-      if (hostsGuard.isCurrent(request)) {
+      if (guards.hostsGuard.isCurrent(request)) {
         set({ hostsLoaded: true, hostsError: e instanceof Error ? e.message : String(e) });
       }
     }
   },
 
   fetchHosts: async (fresh: boolean = false) => {
-    const request = hostsGuard.next();
+    const request = guards.hostsGuard.next();
     try {
       const hosts = fresh ? await StudioApi.refreshHosts() : await StudioApi.getHosts();
-      if (hostsGuard.isCurrent(request)) {
+      if (guards.hostsGuard.isCurrent(request)) {
         commitHosts(set, hosts);
       }
       return null;
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
       const error = e instanceof Error ? e.message : String(e);
-      if (hostsGuard.isCurrent(request)) set({ hostsLoaded: true, hostsError: error });
+      if (guards.hostsGuard.isCurrent(request)) set({ hostsLoaded: true, hostsError: error });
       return error;
     }
   },
 
   checkHostVersions: async (force: boolean = false) => {
-    const request = hostsGuard.next();
+    const request = guards.hostsGuard.next();
     try {
       const hosts = await StudioApi.checkHostVersions(force);
       if (!Array.isArray(hosts) || hosts.length === 0) return null;
-      if (hostsGuard.isCurrent(request)) {
+      if (guards.hostsGuard.isCurrent(request)) {
         commitHosts(set, hosts);
       }
       return null;
@@ -199,136 +208,173 @@ const createSnapshotActions: ActionSlice<OverviewState,
   },
 });
 
-const createRecentLogActions: ActionSlice<OverviewState,
-  'fetchRecentLogs' | 'applyActivityLog'
-> = (set) => ({
+const createRecentLogActions = (
+  guards: OverviewStoreGuards,
+  ...[set]: Parameters<ActionSlice<OverviewState, 'fetchRecentLogs'>>
+): Pick<OverviewState, 'fetchRecentLogs' | 'applyActivityLog'> => ({
   fetchRecentLogs: async () => {
-    const request = recentLogsGuard.next();
-    logsDuringRefresh = [];
+    const request = guards.recentLogsGuard.next();
+    set({ _logsDuringRefresh: [] });
     try {
       const snapshot = await StudioApi.getRecentLogs(RECENT_LOG_LIMIT);
-      if (!recentLogsGuard.isCurrent(request)) return;
-      set({ recentLogs: mergeRecentLogs([...snapshot, ...logsDuringRefresh]) });
+      if (!guards.recentLogsGuard.isCurrent(request)) return;
+      set((state) => ({
+        recentLogs: mergeRecentLogs([...snapshot, ...(state._logsDuringRefresh ?? [])]),
+        _logsDuringRefresh: null,
+      }));
     } catch (e) {
       console.error('[useOverviewStore] fetchRecentLogs error:', e);
-    } finally {
-      if (recentLogsGuard.isCurrent(request)) logsDuringRefresh = null;
+      if (guards.recentLogsGuard.isCurrent(request)) {
+        set({ _logsDuringRefresh: null });
+      }
     }
   },
 
   applyActivityLog: (log) => {
     if (!log?.id || log.status_code === 0) return;
     // 旧列表可能已满；未进入旧列表的事件仍可能属于新快照的前 20 条。
-    if (logsDuringRefresh) logsDuringRefresh = mergeRecentLogs([...logsDuringRefresh, log]);
-    set((state) => ({ recentLogs: mergeRecentLogs([...state.recentLogs, log]) }));
+    set((state) => ({
+      recentLogs: mergeRecentLogs([...state.recentLogs, log]),
+      _logsDuringRefresh: state._logsDuringRefresh
+        ? mergeRecentLogs([...state._logsDuringRefresh, log])
+        : null,
+    }));
   },
 });
 
 const createHostActions: ActionSlice<OverviewState,
   'handleHostStatusChanged' | 'toggleHostProxy' | 'restartProxy'
-> = (set, get) => ({
-  handleHostStatusChanged: (event: any) => {
-    if (!event || !event.host_type) return;
-    const targetKey = hostProxyKey(String(event.host_type));
-    // 不带状态的事件（如后台版本检查完成）只用于刷新展示，
-    // 不能当成已切回直连，否则会把已开启的代理开关误置为关闭。
-    const nextState = resolveHostIntegrationState(event);
-    if (!nextState) {
-      void get().fetchHosts();
-      return;
-    }
-    let shouldFetchFull = false;
-    set((state) => ({
-      hosts: state.hosts.map((h) => {
-        const matches = hostProxyKey(h.type) === targetKey;
-        if (matches) {
-          // 仅当事件明确包含权威安装状态证据时才允许改变 is_installed：
-          // 1. event.is_installed 为 true（确认已安装）
-          // 2. 原本就未安装
-          // 3. 携带明确的安装路径或版本证据
-          // 彻底防止轻量代理状态变更事件中的空默认值将原本已安装的宿主误置为未安装导致“下载 ↗”UI 闪现
-          const isInstallAuthoritative =
-            typeof event.is_installed === 'boolean' &&
-            (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
-          const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
-          const hasInstallChange = nextIsInstalled !== h.is_installed;
-          const nextVersion = event.version || h.version;
-          const hasVersionChange = Boolean(event.version && h.version && event.version !== h.version);
-          if (hasInstallChange || hasVersionChange) {
-            shouldFetchFull = true;
-          }
-          const clearedUpdate =
-            hasVersionChange &&
-            Boolean(h.has_update && h.latest_version) &&
-            String(nextVersion).replace(/^v/i, '') === String(h.latest_version).replace(/^v/i, '');
-          return {
-            ...h,
-            is_installed: nextIsInstalled,
-            is_running:
-              typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
-            version: nextVersion,
-            ...(clearedUpdate ? { has_update: false } : {}),
-            install_path: event.install_path || h.install_path,
-            integration_state: hostProxyOperations.has(hostProxyKey(h.type)) ? h.integration_state : nextState,
-          };
-        }
-        return h;
-      }),
-    }));
-    if (shouldFetchFull) {
-      void get().fetchHosts();
-    }
-  },
+> = (set, get) => {
+  const hostProxyTokens = new Map<string, number>();
+  let nextHostProxyToken = 0;
 
-  toggleHostProxy: async (hostType: string, enabled: boolean) => {
-    const key = hostProxyKey(hostType);
-    if (hostProxyOperations.has(key)) throw new Error('Host proxy operation already in progress');
-    hostProxyOperations.add(key);
-    const matchesHost = (host: HostDetailedStatus) => hostProxyKey(host.type) === key;
-    const nextState = enabled ? 'MANAGED' : 'DIRECT';
-    const previousHosts = get().hosts;
-
-    // 1. 立即乐观更新 UI 状态，确保开关切换具有零延迟即时视觉反馈
-    set((state) => ({
-      hosts: state.hosts.map((host) => matchesHost(host) ? { ...host, integration_state: nextState } : host),
-    }));
-
-    try {
-      if (enabled) {
-        await StudioApi.injectHostProxy(key);
-      } else {
-        await StudioApi.restoreHostProxy(key);
+  return {
+    handleHostStatusChanged: (event: any) => {
+      if (!event || !event.host_type) return;
+      const targetKey = hostProxyKey(String(event.host_type));
+      // 不带状态的事件（如后台版本检查完成）只用于刷新展示，
+      // 不能当成已切回直连，否则会把已开启的代理开关误置为关闭。
+      const nextState = resolveHostIntegrationState(event);
+      if (!nextState) {
+        void get().fetchHosts();
+        return;
       }
-    } catch (err) {
-      // 仅回滚本次操作的接入状态，不覆盖其它宿主或并发探测的新数据。
+      let shouldFetchFull = false;
       set((state) => ({
-        hosts: state.hosts.map((host) => {
-          const previous = previousHosts.find((item) => item.type === host.type);
-          return matchesHost(host) && previous ? { ...host, integration_state: previous.integration_state } : host;
+        hosts: state.hosts.map((h) => {
+          const matches = hostProxyKey(h.type) === targetKey;
+          if (matches) {
+            const isInstallAuthoritative =
+              typeof event.is_installed === 'boolean' &&
+              (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
+            const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
+            const hasInstallChange = nextIsInstalled !== h.is_installed;
+            const nextVersion = event.version || h.version;
+            const hasVersionChange = Boolean(event.version && h.version && event.version !== h.version);
+            if (hasInstallChange || hasVersionChange) {
+              shouldFetchFull = true;
+            }
+            const clearedUpdate =
+              hasVersionChange &&
+              Boolean(h.has_update && h.latest_version) &&
+              String(nextVersion).replace(/^v/i, '') === String(h.latest_version).replace(/^v/i, '');
+            return {
+              ...h,
+              is_installed: nextIsInstalled,
+              is_running:
+                typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
+              version: nextVersion,
+              ...(clearedUpdate ? { has_update: false } : {}),
+              install_path: event.install_path || h.install_path,
+              integration_state: state._hostProxyOperations[hostProxyKey(h.type)] ? h.integration_state : nextState,
+            };
+          }
+          return h;
         }),
       }));
-      throw err;
-    } finally {
-      hostProxyOperations.delete(key);
-      // 对账不阻塞操作结束；fetchHosts 内部捕获并记录探测错误。
-      void get().fetchHosts();
-    }
-  },
+      if (shouldFetchFull) {
+        void get().fetchHosts();
+      }
+    },
 
-  restartProxy: async (desiredPort: number) => {
-    const actualPort = await StudioApi.restartProxy(desiredPort);
-    await get().fetchSummary();
-    return actualPort;
-  },
+    toggleHostProxy: async (hostType: string, enabled: boolean) => {
+      const key = hostProxyKey(hostType);
+      if (get()._hostProxyOperations[key]) throw new Error('Host proxy operation already in progress');
+      const matchesHost = (host: HostDetailedStatus) => hostProxyKey(host.type) === key;
+      const nextState = enabled ? 'MANAGED' : 'DIRECT';
+      const previousHosts = get().hosts;
+      const token = ++nextHostProxyToken;
+      hostProxyTokens.set(key, token);
+      const isCurrentOwner = (operations: Record<string, true>) =>
+        hostProxyTokens.get(key) === token && Boolean(operations[key]);
+
+      // 1. 立即乐观更新 UI 状态，确保开关切换具有零延迟即时视觉反馈
+      set((state) => ({
+        _hostProxyOperations: { ...state._hostProxyOperations, [key]: true },
+        hosts: state.hosts.map((host) => matchesHost(host) ? { ...host, integration_state: nextState } : host),
+      }));
+
+      try {
+        if (enabled) {
+          await StudioApi.injectHostProxy(key);
+        } else {
+          await StudioApi.restoreHostProxy(key);
+        }
+      } catch (err) {
+        // 仅当本次操作仍持有该宿主键锁时回滚，避免跨重置或并发接管覆盖新状态。
+        set((state) => {
+          if (!isCurrentOwner(state._hostProxyOperations)) return state;
+          return {
+            hosts: state.hosts.map((host) => {
+              const previous = previousHosts.find((item) => item.type === host.type);
+              return matchesHost(host) && previous ? { ...host, integration_state: previous.integration_state } : host;
+            }),
+          };
+        });
+        throw err;
+      } finally {
+        let releaseOwned = false;
+        set((state) => {
+          if (!isCurrentOwner(state._hostProxyOperations)) return state;
+          releaseOwned = true;
+          const nextOps = { ...state._hostProxyOperations };
+          delete nextOps[key];
+          return { _hostProxyOperations: nextOps };
+        });
+        if (hostProxyTokens.get(key) === token) {
+          hostProxyTokens.delete(key);
+        }
+        // 对账不阻塞操作结束；fetchHosts 内部捕获并记录探测错误。
+        if (releaseOwned) {
+          void get().fetchHosts();
+        }
+      }
+    },
+
+    restartProxy: async (desiredPort: number) => {
+      const actualPort = await StudioApi.restartProxy(desiredPort);
+      await get().fetchSummary();
+      return actualPort;
+    },
+  };
+};
+
+export const useOverviewStore = create<OverviewState>()((...args) => {
+  const guards: OverviewStoreGuards = {
+    summaryGuard: createLatestRequestGuard(),
+    recentLogsGuard: createLatestRequestGuard(),
+    hostsGuard: createLatestRequestGuard(),
+  };
+  return {
+    summary: null,
+    hosts: [],
+    hostsLoaded: false,
+    hostsError: null,
+    recentLogs: [],
+    _logsDuringRefresh: null,
+    _hostProxyOperations: {},
+    ...createSnapshotActions(guards, ...args),
+    ...createRecentLogActions(guards, ...args),
+    ...createHostActions(...args),
+  };
 });
-
-export const useOverviewStore = create<OverviewState>()((...args) => ({
-  summary: null,
-  hosts: [],
-  hostsLoaded: false,
-  hostsError: null,
-  recentLogs: [],
-  ...createSnapshotActions(...args),
-  ...createRecentLogActions(...args),
-  ...createHostActions(...args),
-}));

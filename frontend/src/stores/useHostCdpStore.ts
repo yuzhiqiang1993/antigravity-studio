@@ -38,13 +38,11 @@ interface HostCdpStoreState {
   saveConfig: (patch: Partial<ComposerHUDConfig>) => Promise<{ ok: boolean; config: ComposerHUDConfig; error?: string; writtenButUnconfirmed?: boolean }>;
 }
 
-const probeGuard = createLatestRequestGuard();
-const configGuard = createLatestRequestGuard();
-const modelOptionsGuard = createLatestRequestGuard();
-let activeSubscribers = 0;
-let unbindStatusEvent: (() => void) | null = null;
-let unbindHostEvent: (() => void) | null = null;
-let unbindConfigEvent: (() => void) | null = null;
+interface HostCdpStoreGuards {
+  probeGuard: ReturnType<typeof createLatestRequestGuard>;
+  configGuard: ReturnType<typeof createLatestRequestGuard>;
+  modelOptionsGuard: ReturnType<typeof createLatestRequestGuard>;
+}
 
 function extractErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message.trim()) return err.message.trim();
@@ -69,17 +67,18 @@ function pruneResolvedRestartNotices(
   return changed ? next : prev;
 }
 
-const createStatusActions: ActionSlice<HostCdpStoreState,
-  'fetchStatus' | 'setStatuses' | 'enableDebug' | 'injectHost' | 'stopHost'
-> = (set, get) => ({
+const createStatusActions = (
+  guards: HostCdpStoreGuards,
+  ...[set, get]: Parameters<ActionSlice<HostCdpStoreState, 'fetchStatus'>>
+): Pick<HostCdpStoreState, 'fetchStatus' | 'setStatuses' | 'enableDebug' | 'injectHost' | 'stopHost'> => ({
   fetchStatus: async (silent = false) => {
-    const gen = probeGuard.next();
+    const gen = guards.probeGuard.next();
     if (!silent) {
       set({ isProbing: true, lastError: null });
     }
     try {
       const next = await StudioApi.getHostCDPStatus();
-      if (!probeGuard.isCurrent(gen)) return;
+      if (!guards.probeGuard.isCurrent(gen)) return;
       set((state) => ({
         statuses: Array.isArray(next) ? next : [],
         statusesLoaded: true,
@@ -88,7 +87,7 @@ const createStatusActions: ActionSlice<HostCdpStoreState,
         restartNoticeHosts: pruneResolvedRestartNotices(state.restartNoticeHosts, next ?? []),
       }));
     } catch (err) {
-      if (!probeGuard.isCurrent(gen)) return;
+      if (!guards.probeGuard.isCurrent(gen)) return;
       set({
         isProbing: false,
         statusesLoaded: true,
@@ -98,7 +97,7 @@ const createStatusActions: ActionSlice<HostCdpStoreState,
   },
 
   setStatuses: (statuses) => {
-    probeGuard.invalidate();
+    guards.probeGuard.invalidate();
     const list = Array.isArray(statuses) ? statuses : [];
     set((state) => ({
       statuses: list,
@@ -163,38 +162,39 @@ const createStatusActions: ActionSlice<HostCdpStoreState,
   },
 });
 
-const createComposerActions: ActionSlice<HostCdpStoreState,
-  'fetchConfig' | 'fetchOptimizeModelOptions' | 'applyComposerConfig' | 'saveConfig'
-> = (set, get) => ({
+const createComposerActions = (
+  guards: HostCdpStoreGuards,
+  ...[set, get]: Parameters<ActionSlice<HostCdpStoreState, 'fetchConfig'>>
+): Pick<HostCdpStoreState, 'fetchConfig' | 'fetchOptimizeModelOptions' | 'applyComposerConfig' | 'saveConfig'> => ({
   fetchConfig: async () => {
     if (get().isSavingConfig) return;
-    const gen = configGuard.next();
+    const gen = guards.configGuard.next();
     try {
       const raw = await StudioApi.getComposerConfig();
-      if (!configGuard.isCurrent(gen)) return;
+      if (!guards.configGuard.isCurrent(gen)) return;
       set({
         config: normalizeComposerConfig(raw),
         configLoaded: true,
       });
     } catch (err) {
-      if (!configGuard.isCurrent(gen)) return;
+      if (!guards.configGuard.isCurrent(gen)) return;
       set({ configLoaded: false, lastError: extractErrorMessage(err) });
     }
   },
 
   fetchOptimizeModelOptions: async () => {
-    const gen = modelOptionsGuard.next();
+    const gen = guards.modelOptionsGuard.next();
     try {
       const next = await StudioApi.getPromptOptimizeModelOptions();
-      if (modelOptionsGuard.isCurrent(gen)) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
+      if (guards.modelOptionsGuard.isCurrent(gen)) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
     } catch {
-      if (modelOptionsGuard.isCurrent(gen)) set({ optimizeModelOptions: null });
+      if (guards.modelOptionsGuard.isCurrent(gen)) set({ optimizeModelOptions: null });
     }
   },
 
   applyComposerConfig: (cfg) => {
     if (!cfg) return;
-    configGuard.invalidate();
+    guards.configGuard.invalidate();
     set({
       config: normalizeComposerConfig(cfg),
       configLoaded: true,
@@ -207,7 +207,7 @@ const createComposerActions: ActionSlice<HostCdpStoreState,
       return { ok: false, config: prevConfig, error: 'Composer HUD configuration is not ready for editing' };
     }
     const nextConfig = normalizeComposerConfig({ ...prevConfig, ...patch });
-    configGuard.invalidate();
+    guards.configGuard.invalidate();
     // HUD 使用后端已保存的模型；写入完成前不要将新 ID 展示为已选。
     set({ isSavingConfig: true, lastError: null });
     let written = false;
@@ -234,63 +234,50 @@ const createComposerActions: ActionSlice<HostCdpStoreState,
   },
 });
 
-export const useHostCdpStore = create<HostCdpStoreState>()((...args) => ({
-  statuses: [],
-  statusesLoaded: false,
-  config: DEFAULT_COMPOSER_HUD_CONFIG,
-  configLoaded: false,
-  optimizeModelOptions: null,
-  isProbing: false,
-  pendingActionHost: null,
-  isSavingConfig: false,
-  restartNoticeHosts: {},
-  lastError: null,
-  ...createStatusActions(...args),
-  ...createComposerActions(...args),
-}));
+export const useHostCdpStore = create<HostCdpStoreState>()((...args) => {
+  const guards: HostCdpStoreGuards = {
+    probeGuard: createLatestRequestGuard(),
+    configGuard: createLatestRequestGuard(),
+    modelOptionsGuard: createLatestRequestGuard(),
+  };
+  return {
+    statuses: [],
+    statusesLoaded: false,
+    config: DEFAULT_COMPOSER_HUD_CONFIG,
+    configLoaded: false,
+    optimizeModelOptions: null,
+    isProbing: false,
+    pendingActionHost: null,
+    isSavingConfig: false,
+    restartNoticeHosts: {},
+    lastError: null,
+    ...createStatusActions(guards, ...args),
+    ...createComposerActions(guards, ...args),
+  };
+});
 
 /**
- * 订阅宿主 CDP 状态与配置变更事件（引用计数复用，页面卸载时自动清理监听）。
+ * 显式绑定宿主 CDP 状态与配置变更全局事件（由应用运行时统一托管生命周期）。
  */
-export function acquireHostCdpSubscription(options?: { includeModelOptions?: boolean }): () => void {
-  activeSubscribers += 1;
-  if (options?.includeModelOptions !== false) {
-    // Reopen settings/dialog with current catalog and BYOK options.
-    void useHostCdpStore.getState().fetchOptimizeModelOptions();
-  }
-  if (activeSubscribers === 1) {
+export function bindHostCdpEvents(): () => void {
+  const unbindStatus = StudioEvents.onHostCDPStatusChanged((statuses) => {
+    useHostCdpStore.getState().setStatuses(statuses);
+  });
+  const unbindHost = StudioEvents.onHostStatusChanged(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const store = useHostCdpStore.getState();
-    void store.fetchStatus(store.statusesLoaded);
-
-    unbindStatusEvent = StudioEvents.onHostCDPStatusChanged((statuses) => {
-      useHostCdpStore.getState().setStatuses(statuses);
-    });
-    unbindHostEvent = StudioEvents.onHostStatusChanged(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void useHostCdpStore.getState().fetchStatus(true);
-    });
-    unbindConfigEvent = StudioEvents.onConfigUpdated((nextConfig) => {
-      if (nextConfig?.composer_hud && !useHostCdpStore.getState().isSavingConfig) {
-        useHostCdpStore.getState().applyComposerConfig(nextConfig.composer_hud);
-      }
-    });
-  }
-
-  const store = useHostCdpStore.getState();
-  if (options?.includeModelOptions !== false && !store.configLoaded) void store.fetchConfig();
-
-  let disposed = false;
-  return () => {
-    if (disposed) return;
-    disposed = true;
-    activeSubscribers = Math.max(0, activeSubscribers - 1);
-    if (activeSubscribers === 0) {
-      unbindStatusEvent?.();
-      unbindHostEvent?.();
-      unbindConfigEvent?.();
-      unbindStatusEvent = null;
-      unbindHostEvent = null;
-      unbindConfigEvent = null;
+    if (store.statusesLoaded) {
+      void store.fetchStatus(true);
     }
+  });
+  const unbindConfig = StudioEvents.onConfigUpdated((nextConfig) => {
+    if (nextConfig?.composer_hud && !useHostCdpStore.getState().isSavingConfig) {
+      useHostCdpStore.getState().applyComposerConfig(nextConfig.composer_hud);
+    }
+  });
+  return () => {
+    unbindStatus();
+    unbindHost();
+    unbindConfig();
   };
 }

@@ -36,7 +36,7 @@ export function RelaySaveActions({ actions, saveError, modelDispatchMissingRules
           onClick={close}
           disabled={saving}
         >
-          {t('commonCancel' as never) || '取消'}
+          {t('commonCancel')}
         </StudioButton>
         <StudioButton
           type="button"
@@ -45,7 +45,7 @@ export function RelaySaveActions({ actions, saveError, modelDispatchMissingRules
           disabled={baseRevision === null || modelDispatchMissingRules}
           onClick={save}
         >
-          {t('commonSave' as never) || '保存策略'}
+          {t('accountsRelaySaveAction')}
         </StudioButton>
       </div>
     </div>

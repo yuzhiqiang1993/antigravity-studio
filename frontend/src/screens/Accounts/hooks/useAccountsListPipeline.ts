@@ -24,6 +24,7 @@ import {
 import { useStickyActivePromotion } from '../activePromotionTracker';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from '../useAccountsTransition';
+import { computeAccountTagStats } from '../accountTagStats';
 
 export function useAccountsListPipeline(props: UseAccountsListPipelineOptions) {
 
@@ -153,28 +154,7 @@ function useAccountScope(
 function useTagCounts(
   { customTags, accounts }: UseAccountsListPipelineOptions
 ) {
-  const { allAvailableTags, tagCounts } = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const set = new Set<string>();
-    (customTags || []).forEach((tag) => {
-      const trimmed = tag.trim();
-      if (trimmed) {
-        set.add(trimmed);
-        counts[trimmed] = counts[trimmed] || 0;
-      }
-    });
-    accounts.forEach((acc) => {
-      (acc.tags || []).forEach((tag) => {
-        const trimmed = tag.trim();
-        if (trimmed) {
-          set.add(trimmed);
-          counts[trimmed] = (counts[trimmed] || 0) + 1;
-        }
-      });
-    });
-    return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
-  }, [accounts, customTags]);
-  return { allAvailableTags, tagCounts };
+  return useMemo(() => computeAccountTagStats(accounts, customTags), [accounts, customTags]);
 }
 
 function useRelayActivity(

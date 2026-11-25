@@ -1,12 +1,12 @@
 import React from 'react';
 import { Zap, Gauge, Clock } from 'lucide-react';
-import { useTranslation } from '../../i18n';
-import { fillTemplate } from '../../domain/model/providerUtils';
+import { useTranslation } from '../../../../i18n';
+import { fillTemplate } from '../../../../domain/model/providerUtils';
 import {
   formatLatencyDuration,
   formatLatencyTps,
   type ModelLatencyStat,
-} from '../../domain/model/latencyStats';
+} from '../../../../domain/model/latencyStats';
 import {
   modelDisplayName,
   ttftValueColor,

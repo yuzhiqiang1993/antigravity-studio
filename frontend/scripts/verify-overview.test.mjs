@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService } from '../src/mygo.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
-import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
+import { ZH_GLOBAL } from '../src/i18n/locales/zh-CN/global.ts';
+import { EN_GLOBAL } from '../src/i18n/locales/en-US/global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { useHostCdpStore } from '../src/stores/useHostCdpStore.ts';
@@ -244,7 +245,7 @@ test('topology keeps managed hosts on standby and routes only attributed traffic
 test('missing host records show checking or unknown, never uninstalled or download actions', () => {
   for (const props of [{}, { activeSessionCounts: { cli: 1 } }]) {
     const initial = renderHosts([], {}, 'zh-CN', props);
-    assert.ok(initial.includes(L6_GLOBAL_ZH.hostStatusChecking));
+    assert.ok(initial.includes(ZH_GLOBAL.hostStatusChecking));
     assert.doesNotMatch(initial, /未安装|未检测到|下载/);
     assert.ok(!initial.includes(`href="${HOST_OFFICIAL_URL.cli}"`));
     const failed = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'zh-CN', props);
@@ -261,7 +262,7 @@ test('missing host records show checking or unknown, never uninstalled or downlo
   assert.match(retained, /待命就绪/);
   assert.doesNotMatch(retained, /未安装|未检测到|下载/);
   const english = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'en-US');
-  assert.ok(english.includes(L6_GLOBAL_EN.hostStatusCheckFailed.replace('$error', 'bridge unavailable')));
+  assert.ok(english.includes(EN_GLOBAL.hostStatusCheckFailed.replace('$error', 'bridge unavailable')));
 });
 
 test('dispatch table uses captured identity, handles missing fields and masks accounts', () => {
@@ -1505,5 +1506,73 @@ test('TopologyTickerBar merges in-flight subagent and parent session logs into a
   // 同一父会话（1 条主会话 + 1 条已完成子代理 + 1 条在途子代理）只渲染为一张卡片（3 条）
   assert.equal(html.match(/项目可维护性重构与优化/g)?.length, 1);
   assert.match(html, /3 条/);
+});
+
+test('useOverviewStore setState(initialState, true) resets in-flight proxy locks and refresh buffers', async () => {
+  const pending = deferred();
+  StudioApi.injectHostProxy = () => pending.promise;
+  StudioApi.getHosts = async () => [];
+  useOverviewStore.setState({ hosts: [{ type: 'app', integration_state: 'DIRECT' }] });
+  const togglePromise = useOverviewStore.getState().toggleHostProxy('app', true);
+  assert.equal(useOverviewStore.getState()._hostProxyOperations.app, true);
+  useOverviewStore.setState(initialState, true);
+  assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, {});
+  assert.equal(useOverviewStore.getState()._logsDuringRefresh, null);
+  pending.resolve();
+  await togglePromise;
+});
+
+test('toggleHostProxy ownership guard prevents unsettled round-1 from deleting round-2 lock or rolling back across reset', async () => {
+  for (const round1Rejects of [true, false]) {
+    const rpc1 = deferred();
+    const rpc2 = deferred();
+    let getHostsCalls = 0;
+    StudioApi.injectHostProxy = () => rpc1.promise;
+    StudioApi.restoreHostProxy = () => rpc2.promise;
+    StudioApi.getHosts = async () => {
+      getHostsCalls++;
+      return [{ type: 'standalone_app', integration_state: 'DIRECT' }];
+    };
+
+    useOverviewStore.setState({ hosts: [{ type: 'app', integration_state: 'DIRECT' }] });
+    const round1 = useOverviewStore.getState().toggleHostProxy('app', true).catch((err) => err);
+    assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, { app: true });
+
+    useOverviewStore.setState(initialState, true);
+    useOverviewStore.setState({ hosts: [{ type: 'standalone_app', integration_state: 'MANAGED' }] });
+
+    const round2 = useOverviewStore.getState().toggleHostProxy('standalone_app', false);
+    assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, { app: true });
+    assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'DIRECT');
+
+    if (round1Rejects) rpc1.reject(new Error('late round-1 failure'));
+    else rpc1.resolve();
+    await round1;
+
+    // Round 1 结算既不能删除 Round 2 的锁，也不能回滚 Round 2 的宿主状态或触发冗余对账。
+    assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, { app: true });
+    assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'DIRECT');
+    assert.equal(getHostsCalls, 0);
+    await assert.rejects(useOverviewStore.getState().toggleHostProxy('app', true), /already in progress/);
+
+    rpc2.resolve();
+    await round2;
+    assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, {});
+    assert.equal(getHostsCalls, 1);
+  }
+
+  // Round 1 启动 -> setState(initialState, true) -> 无 Round 2 情况下 Round 1 reject 也不回滚已重置的 hosts
+  const orphanRpc = deferred();
+  let orphanGetHostsCalls = 0;
+  StudioApi.injectHostProxy = () => orphanRpc.promise;
+  StudioApi.getHosts = async () => { orphanGetHostsCalls++; return []; };
+  useOverviewStore.setState({ hosts: [{ type: 'app', integration_state: 'DIRECT' }] });
+  const orphanOp = useOverviewStore.getState().toggleHostProxy('app', true).catch((err) => err);
+  useOverviewStore.setState(initialState, true);
+  orphanRpc.reject(new Error('orphan failure'));
+  await orphanOp;
+  assert.deepEqual(useOverviewStore.getState().hosts, []);
+  assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, {});
+  assert.equal(orphanGetHostsCalls, 0);
 });
 

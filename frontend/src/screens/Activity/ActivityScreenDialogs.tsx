@@ -2,7 +2,7 @@ import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import type { CustomDateRange } from '../../types/ipc';
 import { ActivityFilterDialog, EMPTY_FILTER } from './ActivityFilterDialog';
 import { ActivityDetailDialog } from '../../components/activity/ActivityDetailDialog';
-import { ModelLatencyStatsDialog } from '../../components/modelLatency/ModelLatencyStatsDialog';
+import { ModelLatencyStatsDialog } from './components/modelLatency/ModelLatencyStatsDialog';
 import type { ActivityLog } from '../../types';
 import { useActivityLogPayload } from '../../hooks/useActivityLogPayload';
 import { useConfigStore } from '../../stores/useConfigStore';

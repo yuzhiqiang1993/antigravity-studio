@@ -1,17 +1,17 @@
-import { toFrontendOfficialModel } from '../domain/model/catalogModelMapper';
-import { groupOfficialModels, isGroupDisabled } from '../domain/model/grouping';
+import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
+import { groupOfficialModels, isGroupDisabled } from '../../../domain/model/grouping';
 import {
   normalizeOfficialCatalogHostType,
   resolveOfficialCatalogHostState,
   type CanonicalOfficialHost,
-} from '../domain/model/officialHost';
-import { resolveOfficialContextLimit } from '../domain/model/policyUtils';
-import { formatTokenDisplay } from '../domain/model/providerUtils';
-import type { I18nDictionary } from '../i18n';
-import { isUpstreamHealthIssue } from '../stores/useUpstreamHealthStore';
-import type { AccountInfo, AppConfig, HostDetailedStatus } from '../types';
-import type { OfficialCatalogSnapshot, UpstreamHealthStatus } from '../types/ipc';
-import { displayMaskedEmail } from '../utils/privacy';
+} from '../../../domain/model/officialHost';
+import { resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
+import { formatTokenDisplay } from '../../../domain/model/providerUtils';
+import type { I18nDictionary } from '../../../i18n';
+import { isUpstreamHealthIssue } from '../../../stores/useUpstreamHealthStore';
+import type { AccountInfo, AppConfig, HostDetailedStatus } from '../../../types';
+import type { OfficialCatalogSnapshot, UpstreamHealthStatus } from '../../../types/ipc';
+import { displayMaskedEmail } from '../../../utils/privacy';
 
 export type CatalogHeaderMode = 'issue' | 'online' | 'disk_cache' | 'unauthenticated' | 'empty';
 export type CatalogAccountMissingReason = 'not_logged_in' | 'not_imported' | 'missing' | null;

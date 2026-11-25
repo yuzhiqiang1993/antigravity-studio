@@ -1,12 +1,12 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Timer, TimerOff, Loader2, ListFilter, Columns3, LayoutList, Trophy } from 'lucide-react';
-import { useTranslation } from '../../i18n';
-import { StudioApi } from '../../ipc/bindings';
+import { useTranslation } from '../../../../i18n';
+import { StudioApi } from '../../../../ipc/bindings';
 
-import { StudioDialogScaffold } from '../StudioDialogScaffold';
-import { StudioButton } from '../StudioButton';
-import { StudioSegmented } from '../StudioSegmented';
-import type { ActivityLogFilter, ModelLatencyOverview } from '../../types/ipc';
+import { StudioDialogScaffold } from '../../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../../components/StudioButton';
+import { StudioSegmented } from '../../../../components/StudioSegmented';
+import type { ActivityLogFilter, ModelLatencyOverview } from '../../../../types/ipc';
 import {
   aggregateModelLatencyStats,
   summarizeModelLatencyStats,
@@ -14,7 +14,7 @@ import {
   type LatencyAggregates,
   type LatencyLogLike,
   type ModelLatencySortKey,
-} from '../../domain/model/latencyStats';
+} from '../../../../domain/model/latencyStats';
 import {
   modelLatencySearchText,
   ttftBestValue,

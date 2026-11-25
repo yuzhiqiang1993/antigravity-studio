@@ -8,6 +8,7 @@ import { useAccountStore } from '../stores/useAccountStore';
 import { useModelStore } from '../stores/useModelStore';
 import { useThemeStore } from '../stores/useThemeStore';
 import { useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
+import { bindHostCdpEvents } from '../stores/useHostCdpStore';
 import { notify } from '../stores/useNotificationStore';
 import { StudioEvents } from '../ipc/events';
 import { StudioApi } from '../ipc/bindings';
@@ -123,6 +124,8 @@ function bindStoreEvents() {
     useUpstreamHealthStore.getState().applyStatus(status);
   });
 
+  const cancelHostCdp = bindHostCdpEvents();
+
   return () => {
     cancelTopology();
     cancelActiveSessions();
@@ -138,6 +141,7 @@ function bindStoreEvents() {
     cancelUpdate();
     cancelUpdateDownload();
     cancelUpstreamHealth();
+    cancelHostCdp();
   };
 }
 

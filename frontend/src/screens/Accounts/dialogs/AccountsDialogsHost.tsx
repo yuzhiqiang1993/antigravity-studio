@@ -1,13 +1,22 @@
-import React from 'react';
+import React, { useCallback, useMemo } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
 import { useTranslation } from '../../../i18n';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
+import { useAccountViewStore } from '../../../stores/useAccountViewStore';
+import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
+import { computeAccountTagStats } from '../accountTagStats';
 import {
   AccountPoolRelayConfig,
+  isClaudeEligibleAccount,
   resolveAccountAnomaly,
   resolveAccountTier,
   toUiModel,
 } from '../../../domain/quota/types';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
+import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 import {
   useAccountDialogMutations,
   type AccountDialogMutations,
@@ -26,185 +35,183 @@ const QuotaRefreshConfigDialog = React.lazy(() => import('./QuotaRefreshConfigDi
 const ClaudeScreeningDialog = React.lazy(() => import('./ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
 
 export interface AccountsDialogsHostProps {
-  // Add Account
-  showAddModal: boolean;
-  setShowAddModal: (show: boolean) => void;
-  onRefresh: () => void;
+  dialogs: ReturnType<typeof useAccountsDialogState>;
+  switchBridge: {
+    switchingAccountId: string | null;
+    setSwitchingAccountId: (id: string | null) => void;
+    beginSwitchFeedback: (accountId: string) => number;
+    finishSwitchFeedback: (
+      accountId: string,
+      feedbackId: number,
+      summary: string,
+      kind: 'SUCCESS' | 'WARNING' | 'ERROR',
+    ) => void;
+  };
+  relay: {
+    relayConfig: AccountPoolRelayConfig;
+    configRevision: number | null;
+    refreshRelayConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
+    topRelayAccounts: AccountInfo[];
+    relayPreviewGroup: SchedulingGroup;
+    setRelayPreviewGroup: (group: SchedulingGroup) => void;
+    resolvedHostEmails: Record<string, string>;
+    saveRelayConfig: (next: AccountPoolRelayConfig, expectedRevision: number, successMessage?: string) => Promise<boolean>;
+    refreshHostActiveEmails: () => Promise<void>;
+    refreshServingState: () => Promise<void>;
+  };
+  commands: {
+    onRefresh: () => void;
+    onRefreshSingleAccount: (accountId: string) => void;
+  };
+}
 
-  // Switch Host Account
-  showSwitchModal: boolean;
-  setShowSwitchModal: (show: boolean) => void;
-  accountToSwitch: AccountInfo | null;
-  setAccountToSwitch: (acc: AccountInfo | null) => void;
-  switchingAccountId: string | null;
-  setSwitchingAccountId: (id: string | null) => void;
-  beginSwitchFeedback: (accountId: string) => number;
-  finishSwitchFeedback: (accountId: string, feedbackId: number, summary: string, kind: 'SUCCESS' | 'WARNING' | 'ERROR') => void;
-  refreshSwitchHosts: () => Promise<string | null>;
-  refreshHostActiveEmails: () => Promise<void>;
-  refreshServingState: () => Promise<void>;
-
-  // Anomaly
-  showAnomalyModal: boolean;
-  setShowAnomalyModal: (show: boolean) => void;
-  accountForAnomaly: AccountInfo | null;
-  setAccountForAnomaly: (acc: AccountInfo | null) => void;
-  handleRefreshSingleAccount: (accountId: string) => void;
-
-  // Tags
-  showTagsModal: boolean;
-  setShowTagsModal: (show: boolean) => void;
-  accountForTags: AccountInfo | null;
-  setAccountForTags: (acc: AccountInfo | null) => void;
+interface DialogHostStoreContext {
+  accounts: AccountInfo[];
+  quotas: Record<string, AccountQuotaSnapshot>;
+  hosts: HostDetailedStatus[];
+  isPrivacyMode: boolean;
+  isDark: boolean;
   allAvailableTags: string[];
   tagCounts: Record<string, number>;
-  showManageTagsModal: boolean;
-  setShowManageTagsModal: (show: boolean) => void;
-  selectedTag: string | null;
-  setSelectedTag: (tag: string | null) => void;
-
-  // Proxy
-  showProxyModal: boolean;
-  setShowProxyModal: (show: boolean) => void;
-  accountForProxy: AccountInfo | null;
-  setAccountForProxy: (acc: AccountInfo | null) => void;
-
-  // Wake Wizard
-  showWakeModal: boolean;
-  setShowWakeModal: (show: boolean) => void;
-  wakeAccountId: string | null;
-  setWakeAccountId: (id: string | null) => void;
-
-  // Relay Config
-  showRelayConfigModal: boolean;
-  setShowRelayConfigModal: (show: boolean) => void;
-  relayDialogDraft?: {
-    modelDispatchEnabled?: boolean | null;
-    tab?: 'accounts' | 'pool' | null;
-    focusAccountId?: string | null;
-  } | null;
-  relayConfig: AccountPoolRelayConfig;
-  configRevision: number | null;
-  refreshRelayConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
-  topRelayAccounts: AccountInfo[];
-  relayPreviewGroup: SchedulingGroup;
-  setRelayPreviewGroup: (group: SchedulingGroup) => void;
-  resolvedHostEmails: Record<string, string>;
-  saveRelayConfig?: (next: AccountPoolRelayConfig, expectedRevision: number, successMessage?: string) => Promise<boolean>;
-  onSave?: (next: AccountPoolRelayConfig, expectedRevision: number, successMessage?: string) => Promise<boolean>;
-
-  // Quota Refresh Config
-  showQuotaRefreshModal: boolean;
-  setShowQuotaRefreshModal: (show: boolean) => void;
+  targetScopeAccounts: AccountInfo[];
   quotaAutoRefreshEnabled: boolean;
   quotaActiveIntervalSeconds: number;
   quotaBackgroundIntervalSeconds: number;
-
-  // Claude Screening
-  showClaudeScreeningModal: boolean;
-  setShowClaudeScreeningModal: (show: boolean) => void;
-  claudeScreeningAccountId: string | null;
-  setClaudeScreeningAccountId: (id: string | null) => void;
-  targetScopeAccounts: AccountInfo[];
-
-  // Common UI State
-  accounts: AccountInfo[];
-  isPrivacyMode: boolean;
-  isDark: boolean;
-  quotas: Record<string, AccountQuotaSnapshot>;
-  hosts: HostDetailedStatus[];
+  refreshSwitchHosts: () => Promise<string | null>;
 }
 
-export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = (props) => {
-  const { showAddModal, setShowAddModal, onRefresh, showProxyModal, accountForProxy, setShowProxyModal,
-    setAccountForProxy, showWakeModal, accounts, quotas, isPrivacyMode, isDark, wakeAccountId,
-    setShowWakeModal, setWakeAccountId } = props;
+export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
+  dialogs,
+  switchBridge,
+  relay,
+  commands,
+}) => {
+  const { s } = useTranslation();
+  const isDark = useIsDarkTheme();
+  const accounts = useAccountStore((st) => st.accounts);
+  const quotas = useAccountStore((st) => st.quotas);
+  const customTags = useAccountStore((st) => st.customTags);
+  const isPrivacyMode = usePrivacyStore((st) => st.isPrivacyMode);
+  const hosts = useOverviewStore((st) => st.hosts);
+  const selectedTag = useAccountViewStore((st) => st.selectedTag);
+  const setSelectedTag = useAccountViewStore((st) => st.setSelectedTag);
+  const modelTab = useAccountViewStore((st) => st.modelTab);
+  const quotaAutoRefreshEnabled = useConfigStore((st) => st.config?.quota_auto_refresh_enabled ?? true);
+  const quotaActiveIntervalSeconds = useConfigStore((st) => st.config?.quota_active_interval_seconds ?? 60);
+  const quotaBackgroundIntervalSeconds = useConfigStore((st) => st.config?.quota_background_interval_seconds ?? 1800);
 
-  const dialogStringsState = useDialogStrings();
-  const mutations = useAccountDialogMutations(props);
+  const { allAvailableTags, tagCounts } = useMemo(
+    () => computeAccountTagStats(accounts, customTags),
+    [accounts, customTags],
+  );
+  const targetScopeAccounts = useMemo(
+    () => (modelTab === 'CLAUDE' ? accounts.filter((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])) : accounts),
+    [accounts, quotas, modelTab],
+  );
+  const refreshSwitchHosts = useCallback(() => useOverviewStore.getState().fetchHosts(true), []);
+
+  const mutations = useAccountDialogMutations({
+    onRefresh: commands.onRefresh,
+    accountToSwitch: dialogs.accountToSwitch,
+    setAccountToSwitch: dialogs.setAccountToSwitch,
+    setShowSwitchModal: dialogs.setShowSwitchModal,
+    switchingAccountId: switchBridge.switchingAccountId,
+    setSwitchingAccountId: switchBridge.setSwitchingAccountId,
+    beginSwitchFeedback: switchBridge.beginSwitchFeedback,
+    finishSwitchFeedback: switchBridge.finishSwitchFeedback,
+    refreshHostActiveEmails: relay.refreshHostActiveEmails,
+    refreshServingState: relay.refreshServingState,
+    isPrivacyMode,
+    accountForProxy: dialogs.accountForProxy,
+    setShowProxyModal: dialogs.setShowProxyModal,
+    setAccountForProxy: dialogs.setAccountForProxy,
+    accountForTags: dialogs.accountForTags,
+    setShowTagsModal: dialogs.setShowTagsModal,
+    setAccountForTags: dialogs.setAccountForTags,
+    selectedTag,
+    setSelectedTag,
+  });
+
+  const storeCtx: DialogHostStoreContext = {
+    accounts, quotas, hosts, isPrivacyMode, isDark, allAvailableTags, tagCounts,
+    targetScopeAccounts, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
+    quotaBackgroundIntervalSeconds, refreshSwitchHosts,
+  };
 
   return (
     <>
-      {/* 添加账号弹窗 */}
-      {showAddModal && (
+      <AccountCoreDialogs dialogs={dialogs} storeCtx={storeCtx} commands={commands} mutations={mutations} />
+      <AccountMaintenanceDialogs dialogs={dialogs} storeCtx={storeCtx} commands={commands} mutations={mutations} s={s} />
+      <AccountTagDialogs dialogs={dialogs} storeCtx={storeCtx} mutations={mutations} />
+      <AccountPoolDialogs dialogs={dialogs} storeCtx={storeCtx} relay={relay} commands={commands} mutations={mutations} />
+    </>
+  );
+};
+
+function AccountCoreDialogs({
+  dialogs,
+  storeCtx,
+  commands,
+  mutations,
+}: {
+  dialogs: AccountsDialogsHostProps['dialogs'];
+  storeCtx: DialogHostStoreContext;
+  commands: AccountsDialogsHostProps['commands'];
+  mutations: AccountDialogMutations;
+}) {
+  return (
+    <>
+      {dialogs.showAddModal && (
         <AddAccountModal
-          isOpen={showAddModal}
-          onClose={() => setShowAddModal(false)}
+          isOpen={dialogs.showAddModal}
+          onClose={() => dialogs.setShowAddModal(false)}
           onSuccess={() => {
-            setShowAddModal(false);
-            onRefresh();
+            dialogs.setShowAddModal(false);
+            commands.onRefresh();
           }}
         />
       )}
 
-      {renderSwitchDialog(props, mutations)}
-
-      {renderAccountMaintenance(props, dialogStringsState, mutations)}
-
-      {renderTagDialogs(props, mutations)}
-
-      {/* 单账号代理配置弹窗 */}
-      {showProxyModal && accountForProxy && (
-        <AccountProxyConfigDialog
-          account={accountForProxy}
+      {dialogs.showSwitchModal && dialogs.accountToSwitch && (
+        <AccountSwitchDialog
+          targetAccount={dialogs.accountToSwitch}
+          snapshot={storeCtx.quotas[dialogs.accountToSwitch.id]}
+          tier={resolveAccountTier(storeCtx.quotas[dialogs.accountToSwitch.id])}
+          hosts={storeCtx.hosts}
+          onRefreshHosts={storeCtx.refreshSwitchHosts}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          isSwitching={false}
+          isDark={storeCtx.isDark}
+          onConfirm={mutations.confirmAccountSwitch}
           onDismiss={() => {
-            setShowProxyModal(false);
-            setAccountForProxy(null);
+            dialogs.setShowSwitchModal(false);
+            dialogs.setAccountToSwitch(null);
+          }}
+        />
+      )}
+
+      {dialogs.showProxyModal && dialogs.accountForProxy && (
+        <AccountProxyConfigDialog
+          account={dialogs.accountForProxy}
+          onDismiss={() => {
+            dialogs.setShowProxyModal(false);
+            dialogs.setAccountForProxy(null);
           }}
           onSave={mutations.saveProxyConfig}
         />
       )}
 
-      {/* 三步唤醒向导弹窗 */}
-      {showWakeModal && (
+      {dialogs.showWakeModal && (
         <AccountWakeDialog
-          accounts={accounts}
-          quotas={quotas}
-          isPrivacyMode={isPrivacyMode}
-          isDark={isDark}
-          initialSelectedAccountId={wakeAccountId}
+          accounts={storeCtx.accounts}
+          quotas={storeCtx.quotas}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          isDark={storeCtx.isDark}
+          initialSelectedAccountId={dialogs.wakeAccountId}
           onDismiss={() => {
-            setShowWakeModal(false);
-            setWakeAccountId(null);
-            onRefresh();
-          }}
-        />
-      )}
-
-      {renderPoolDialogs(props, mutations)}
-    </>
-  );
-};
-
-function useDialogStrings(
-
-) {
-  const { t, s } = useTranslation();
-  return { t, s };
-}
-
-function renderSwitchDialog(
-  { showSwitchModal, accountToSwitch, quotas, hosts, refreshSwitchHosts, isPrivacyMode, isDark,
-    setShowSwitchModal, setAccountToSwitch }: AccountsDialogsHostProps,
-  mutations: AccountDialogMutations,
-) {
-  return (
-    <>
-      {/* 账号切换前确认需要重启的宿主 */}
-      {showSwitchModal && accountToSwitch && (
-        <AccountSwitchDialog
-          targetAccount={accountToSwitch}
-          snapshot={quotas[accountToSwitch.id]}
-          tier={resolveAccountTier(quotas[accountToSwitch.id])}
-          hosts={hosts}
-          onRefreshHosts={refreshSwitchHosts}
-          isPrivacyMode={isPrivacyMode}
-          isSwitching={false}
-          isDark={isDark}
-          onConfirm={mutations.confirmAccountSwitch}
-          onDismiss={() => {
-            setShowSwitchModal(false);
-            setAccountToSwitch(null);
+            dialogs.setShowWakeModal(false);
+            dialogs.setWakeAccountId(null);
+            commands.onRefresh();
           }}
         />
       )}
@@ -212,102 +219,108 @@ function renderSwitchDialog(
   );
 }
 
-function renderTagDialogs(
-  { showTagsModal, accountForTags, allAvailableTags, setShowTagsModal, setAccountForTags,
-    showManageTagsModal, setShowManageTagsModal, tagCounts, isDark }: AccountsDialogsHostProps,
-  mutations: AccountDialogMutations,
-) {
+function AccountTagDialogs({
+  dialogs,
+  storeCtx,
+  mutations,
+}: {
+  dialogs: AccountsDialogsHostProps['dialogs'];
+  storeCtx: DialogHostStoreContext;
+  mutations: AccountDialogMutations;
+}) {
   return (
     <>
-      {/* 单账号标签编辑弹窗 */}
-      {showTagsModal && accountForTags && (
+      {dialogs.showTagsModal && dialogs.accountForTags && (
         <AccountTagsDialog
-          account={accountForTags}
-          allAvailableTags={allAvailableTags}
+          account={dialogs.accountForTags}
+          allAvailableTags={storeCtx.allAvailableTags}
           onDismiss={() => {
-            setShowTagsModal(false);
-            setAccountForTags(null);
+            dialogs.setShowTagsModal(false);
+            dialogs.setAccountForTags(null);
           }}
           onSave={mutations.saveAccountTags}
         />
       )}
 
-      {/* 全局标签管理弹窗 (1:1 对齐 CMP ManageAccountTagsDialog) */}
-      {showManageTagsModal && (
+      {dialogs.showManageTagsModal && (
         <ManageAccountTagsDialog
-          open={showManageTagsModal}
-          onClose={() => setShowManageTagsModal(false)}
-          tags={allAvailableTags}
-          tagCounts={tagCounts}
+          open={dialogs.showManageTagsModal}
+          onClose={() => dialogs.setShowManageTagsModal(false)}
+          tags={storeCtx.allAvailableTags}
+          tagCounts={storeCtx.tagCounts}
           onCreateTag={mutations.createCustomTag}
           onRenameTag={mutations.renameCustomTag}
           onDeleteTag={mutations.deleteCustomTag}
-          isDark={isDark}
+          isDark={storeCtx.isDark}
         />
       )}
     </>
   );
 }
 
-function renderPoolDialogs(
-  { showRelayConfigModal, setShowRelayConfigModal, relayConfig, configRevision, refreshRelayConfig,
-    accounts, quotas, topRelayAccounts, relayPreviewGroup, setRelayPreviewGroup, resolvedHostEmails,
-    isPrivacyMode, onSave, saveRelayConfig, isDark, relayDialogDraft, showQuotaRefreshModal,
-    setShowQuotaRefreshModal, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
-    quotaBackgroundIntervalSeconds, showClaudeScreeningModal, targetScopeAccounts,
-    claudeScreeningAccountId, setShowClaudeScreeningModal, setClaudeScreeningAccountId, onRefresh }: AccountsDialogsHostProps,
-  mutations: AccountDialogMutations,
-) {
+function AccountPoolDialogs({
+  dialogs,
+  storeCtx,
+  relay,
+  commands,
+  mutations,
+}: {
+  dialogs: AccountsDialogsHostProps['dialogs'];
+  storeCtx: DialogHostStoreContext;
+  relay: AccountsDialogsHostProps['relay'];
+  commands: AccountsDialogsHostProps['commands'];
+  mutations: AccountDialogMutations;
+}) {
   return (
     <>
-      {/* 自动换号与接力配置弹窗 */}
-      {showRelayConfigModal && (
+      {dialogs.showRelayConfigModal && (
         <AccountPoolRelayConfigDialog
-          open={showRelayConfigModal}
-          onClose={() => setShowRelayConfigModal(false)}
-          config={relayConfig}
-          configRevision={configRevision}
-          onRefreshConfig={refreshRelayConfig}
-          accounts={accounts}
-          quotas={quotas}
-          topRelayAccounts={topRelayAccounts}
-          previewGroup={relayPreviewGroup}
-          onPreviewGroupChange={setRelayPreviewGroup}
-          activeHostEmails={Object.values(resolvedHostEmails)}
-          isPrivacyMode={isPrivacyMode}
-          onSave={onSave || saveRelayConfig!}
-          isDark={isDark}
-          initialModelDispatchEnabled={relayDialogDraft?.modelDispatchEnabled ?? null}
-          initialDispatchTab={relayDialogDraft?.tab ?? null}
-          focusAccountId={relayDialogDraft?.focusAccountId ?? null}
+          open={dialogs.showRelayConfigModal}
+          onClose={() => {
+            dialogs.setShowRelayConfigModal(false);
+            dialogs.setRelayDialogDraft(null);
+          }}
+          config={relay.relayConfig}
+          configRevision={relay.configRevision}
+          onRefreshConfig={relay.refreshRelayConfig}
+          accounts={storeCtx.accounts}
+          quotas={storeCtx.quotas}
+          topRelayAccounts={relay.topRelayAccounts}
+          previewGroup={relay.relayPreviewGroup}
+          onPreviewGroupChange={relay.setRelayPreviewGroup}
+          activeHostEmails={Object.values(relay.resolvedHostEmails)}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          onSave={relay.saveRelayConfig}
+          isDark={storeCtx.isDark}
+          initialModelDispatchEnabled={dialogs.relayDialogDraft?.modelDispatchEnabled ?? null}
+          initialDispatchTab={dialogs.relayDialogDraft?.tab ?? null}
+          focusAccountId={dialogs.relayDialogDraft?.focusAccountId ?? null}
         />
       )}
 
-      {/* 配额自动刷新周期弹窗 (真实持久化至 config.v2.json) */}
-      {showQuotaRefreshModal && (
+      {dialogs.showQuotaRefreshModal && (
         <QuotaRefreshConfigDialog
-          open={showQuotaRefreshModal}
-          onClose={() => setShowQuotaRefreshModal(false)}
-          enabled={quotaAutoRefreshEnabled}
-          activeIntervalSeconds={quotaActiveIntervalSeconds}
-          backgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
+          open={dialogs.showQuotaRefreshModal}
+          onClose={() => dialogs.setShowQuotaRefreshModal(false)}
+          enabled={storeCtx.quotaAutoRefreshEnabled}
+          activeIntervalSeconds={storeCtx.quotaActiveIntervalSeconds}
+          backgroundIntervalSeconds={storeCtx.quotaBackgroundIntervalSeconds}
           onSave={mutations.saveQuotaRefreshConfig}
-          isDark={isDark}
+          isDark={storeCtx.isDark}
         />
       )}
 
-      {/* Claude 权限批量筛查弹窗 */}
-      {showClaudeScreeningModal && (
+      {dialogs.showClaudeScreeningModal && (
         <ClaudeScreeningDialog
-          accounts={targetScopeAccounts}
-          isPrivacyMode={isPrivacyMode}
-          initialSelectedAccountId={claudeScreeningAccountId}
+          accounts={storeCtx.targetScopeAccounts}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          initialSelectedAccountId={dialogs.claudeScreeningAccountId}
           onDismiss={() => {
-            setShowClaudeScreeningModal(false);
-            setClaudeScreeningAccountId(null);
+            dialogs.setShowClaudeScreeningModal(false);
+            dialogs.setClaudeScreeningAccountId(null);
           }}
           onApplied={() => {
-            onRefresh();
+            commands.onRefresh();
           }}
         />
       )}
@@ -315,47 +328,49 @@ function renderPoolDialogs(
   );
 }
 
-function renderAccountMaintenance(
-  { showAnomalyModal, accountForAnomaly, quotas, setShowAnomalyModal, setAccountForAnomaly,
-    setShowAddModal, handleRefreshSingleAccount }: AccountsDialogsHostProps,
-  { s }: ReturnType<typeof useDialogStrings>,
-  mutations: AccountDialogMutations,
-) {
+function AccountMaintenanceDialogs({
+  dialogs,
+  storeCtx,
+  commands,
+  mutations,
+  s,
+}: {
+  dialogs: AccountsDialogsHostProps['dialogs'];
+  storeCtx: DialogHostStoreContext;
+  commands: AccountsDialogsHostProps['commands'];
+  mutations: AccountDialogMutations;
+  s: ReturnType<typeof useTranslation>['s'];
+}) {
+  if (!dialogs.showAnomalyModal || !dialogs.accountForAnomaly) return null;
+  const target = dialogs.accountForAnomaly;
   return (
-    <>
-      {/* 异常诊断弹窗 */}
-      {showAnomalyModal && accountForAnomaly && (
-        <AccountAnomalyDialog
-          anomaly={
-            resolveAccountAnomaly(
-              toUiModel(accountForAnomaly),
-              quotas[accountForAnomaly.id],
-              s
-            ) || {
-              kind: 'error',
-              badgeLabel: s.accountsAnomalyBadge || '异常',
-              title: s.accountsAnomalyTitle || '账号异常',
-              summary: s.accountsAnomalyErrorSummary || s.accountsAnomalyUnknown || '未知异常',
-              rawError: accountForAnomaly.last_error_message || s.accountsAnomalyUnknown || '未知异常',
-              suggestion: s.accountsAnomalyGenericSuggestion || '可以试试重新登录账号，或点击「刷新账号」重新同步。',
-            }
-          }
-          accountEmail={accountForAnomaly.profile?.email || accountForAnomaly.id}
-          onDismiss={() => {
-            setShowAnomalyModal(false);
-            setAccountForAnomaly(null);
-          }}
-          onRefresh={() => {
-            if (accountForAnomaly) handleRefreshSingleAccount(accountForAnomaly.id);
-          }}
-          onReauth={() => {
-            setShowAnomalyModal(false);
-            setAccountForAnomaly(null);
-            setShowAddModal(true);
-          }}
-          onOpenExternalUrl={mutations.openExternalUrl}
-        />
-      )}
-    </>
+    <AccountAnomalyDialog
+      anomaly={
+        resolveAccountAnomaly(
+          toUiModel(target),
+          storeCtx.quotas[target.id],
+          s,
+        ) || {
+          kind: 'error',
+          badgeLabel: s.accountsAnomalyBadge,
+          title: s.accountsAnomalyTitle,
+          summary: s.accountsAnomalyErrorSummary,
+          rawError: target.last_error_message || s.accountsAnomalyUnknown,
+          suggestion: s.accountsAnomalyGenericSuggestion,
+        }
+      }
+      accountEmail={target.profile?.email || target.id}
+      onDismiss={() => {
+        dialogs.setShowAnomalyModal(false);
+        dialogs.setAccountForAnomaly(null);
+      }}
+      onRefresh={() => commands.onRefreshSingleAccount(target.id)}
+      onReauth={() => {
+        dialogs.setShowAnomalyModal(false);
+        dialogs.setAccountForAnomaly(null);
+        dialogs.setShowAddModal(true);
+      }}
+      onOpenExternalUrl={mutations.openExternalUrl}
+    />
   );
 }

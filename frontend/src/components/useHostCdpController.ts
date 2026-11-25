@@ -1,19 +1,24 @@
 import { useCallback, useEffect } from 'react';
 import { useTranslation } from '../i18n';
 import { notify } from '../stores/useNotificationStore';
-import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
+import { useHostCdpStore } from '../stores/useHostCdpStore';
 import type { ComposerHUDConfig } from '../types/ipc';
 import type { CdpHostKey } from '../domain/host/cdpLogic';
 
 /**
- * 顶栏轻量状态订阅，仅读取宿主连接状态而不触发模型候选列表与配置 RPC。
+ * 顶栏轻量状态订阅，仅按需水合宿主连接状态而不触发模型候选列表与配置 RPC。
  */
 export function useHostCdpHeaderStatus() {
   const statuses = useHostCdpStore((state) => state.statuses);
   const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
   const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
 
-  useEffect(() => acquireHostCdpSubscription({ includeModelOptions: false }), []);
+  useEffect(() => {
+    const store = useHostCdpStore.getState();
+    if (!store.statusesLoaded && !store.isProbing) {
+      void store.fetchStatus(false);
+    }
+  }, []);
 
   return { statuses, statusesLoaded, pendingActionHost };
 }
@@ -34,7 +39,16 @@ export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig)
   const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
   const restartNoticeHosts = useHostCdpStore((state) => state.restartNoticeHosts);
 
-  useEffect(() => acquireHostCdpSubscription(), []);
+  useEffect(() => {
+    const store = useHostCdpStore.getState();
+    if (!store.statusesLoaded && !store.isProbing) {
+      void store.fetchStatus(false);
+    }
+    if (!store.configLoaded) {
+      void store.fetchConfig();
+    }
+    void store.fetchOptimizeModelOptions();
+  }, []);
 
   const handleRefresh = useCallback(() => {
     const store = useHostCdpStore.getState();

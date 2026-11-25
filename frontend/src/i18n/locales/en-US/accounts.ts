@@ -536,4 +536,13 @@ export const EN_ACCOUNTS = {
   accountsClaimProBenefitsCopied: "Pro benefits link copied to clipboard, please open it in your browser",
   accountsChangeCountryAssociationMenu: "Change Account Country",
   accountsChangeCountryAssociationCopied: "Country association link copied to clipboard, please open it in your browser",
+  accountsNoMatchingAccounts: "No matching accounts",
+  accountsCleanInvalidMenu: "Clean invalid & expired accounts",
+  accountsEmailCopiedNotice: "Copied email address",
+  accountsTagEmptyList: "No custom tags yet. Click below to add one.",
+  accountsTagCreateFailed: "Failed to create tag: $error",
+  accountsTagRenameFailed: "Failed to rename tag: $error",
+  accountsTagDeleteFailed: "Failed to delete tag: $error",
+  accountsTagDeleteConfirm: "Delete tag \"$tag\"? ($count accounts affected)",
+  accountsRelaySaveAction: "Save Strategy",
 } as const;

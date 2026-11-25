@@ -39,9 +39,9 @@ export function useAccountActions({
       try {
         await StudioApi.togglePinAccount(accountId);
         onRefresh();
-        notify.success(t('noticePinUpdated' as never) || '账号置顶状态已更新');
+        notify.success(t('noticePinUpdated'));
       } catch (err: any) {
-        notify.error(err?.message || t('commonError' as never) || '置顶操作失败');
+        notify.error(err?.message || t('commonError'));
       }
     },
     [onRefresh, t]
@@ -51,13 +51,13 @@ export function useAccountActions({
     try {
       const removed = await StudioApi.cleanInvalidAccounts();
       if (removed > 0) {
-        notify.success(`${t('noticeCleanAccountsSuccess' as never) || '已成功清理失效账号'}: ${removed}`);
+        notify.success(t('noticeCleanAccountsSuccess', { count: removed }));
       } else {
-        notify.info(t('noticeCleanAccountsNone' as never) || '没有需要清理的失效账号');
+        notify.info(t('noticeCleanAccountsNone'));
       }
       onRefresh();
     } catch (err: any) {
-      notify.error(err?.message || t('noticeCleanAccountsFailed' as never) || '清理失效账号失败');
+      notify.error(err?.message || t('noticeCleanAccountsFailed', { error: t('commonError') }));
     }
   }, [onRefresh, t]);
 
@@ -100,8 +100,8 @@ export function useAccountActions({
 
   const handleCopyEmail = useCallback((acc: AccountInfo) => {
     const email = acc.profile?.email || acc.id;
-    void copyTextToClipboard(email, '已复制邮箱地址');
-  }, []);
+    void copyTextToClipboard(email, t('accountsEmailCopiedNotice'));
+  }, [t]);
 
   return {
     handleRefreshAllQuotas,
@@ -118,7 +118,7 @@ export function useAccountActions({
 function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) => string, isPrivacyMode: boolean) {
   const handleRefreshAllQuotas = useCallback(async () => {
     if (useAccountStore.getState().isRefreshingAll) return;
-    notify.info(t('accountsRefreshingTooltip' as never) || '正在刷新全部账号额度...');
+    notify.info(t('accountsRefreshingTooltip'));
     try {
       const results = Object.values(await useAccountStore.getState().refreshQuotas());
       const failures = results.filter((result) => !result.success);
@@ -171,19 +171,16 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
       const activeHostNames = resolveActiveHostNamesForAccount(acc, resolvedHostEmails);
       const isHostLoggedIn = activeHostNames.length > 0;
       const hostList = activeHostNames.join(language === 'en-US' ? ', ' : '、');
-      const template = t('accountsDeleteConfirmMsg') ||
-        (language === 'en-US'
-          ? 'Are you sure you want to remove $email?\n\nIt will no longer participate in scheduling, and quota monitoring will stop.'
-          : '确定移除账号 $email 吗？\n\n移除后该账号将不再参与调度，同时停止配额刷新与监控。');
+      const template = t('accountsDeleteConfirmMsg');
       const parts = template.split('$email');
 
       notify.confirm({
         title: isHostLoggedIn
           ? t('accountsDeleteActiveHostTitle')
-          : t('accountsDeleteConfirmTitle' as never) || '删除账号',
+          : t('accountsDeleteConfirmTitle'),
         confirmLabel: isHostLoggedIn
           ? t('accountsDeleteActiveHostConfirmBtn')
-          : t('accountsDeleteConfirmBtn' as never) || '确定删除',
+          : t('accountsDeleteConfirmBtn'),
         message: (
           <div className="space-y-3">
             <div>
@@ -219,9 +216,9 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
               useAccountStore.getState().markHostSyncSuppressed(acc.profile.email);
             }
             onRefresh();
-            notify.success(t('noticeAccountRemoved' as never) || '账号凭据与本地快照已成功删除。');
+            notify.success(t('noticeAccountRemoved'));
           } catch (err: any) {
-            notify.error(err?.message || t('commonError' as never) || '无法删除账号。');
+            notify.error(err?.message || t('commonError'));
           }
         },
       });

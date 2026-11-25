@@ -1,10 +1,10 @@
 import React from 'react';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
-import { useTranslation } from '../i18n';
-import type { HostLaunchPreflightResult } from '../types/ipc';
-import { StudioDialogScaffold } from './StudioDialogScaffold';
-import { StudioInlineAlert } from './StudioInlineAlert';
-import { StudioButton } from './StudioButton';
+import { useTranslation } from '../../../i18n';
+import type { HostLaunchPreflightResult } from '../../../types/ipc';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioInlineAlert } from '../../../components/StudioInlineAlert';
+import { StudioButton } from '../../../components/StudioButton';
 
 export interface HostLaunchPreflightDialogProps {
   hostName: string;

@@ -155,7 +155,7 @@ export function renderMoreMenu(
       )}
 
       <StudioDropdownMenuItem
-        text={t('accountsTagManage') || '管理标签库'}
+        text={t('accountsTagManage')}
         leadingIcon={<Tags size={16} />}
         onClick={() => {
           setMoreMenuOpen(false);
@@ -179,7 +179,7 @@ export function renderMoreMenu(
         <>
           <StudioMenuDivider />
           <StudioDropdownMenuItem
-            text="清理失效与过期账号"
+            text={t('accountsCleanInvalidMenu')}
             isDestructive
             leadingIcon={<Trash2 size={16} />}
             onClick={() => {

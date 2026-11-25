@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useTranslation } from '../i18n';
-import { noDragStyle } from '../utils/windowControls';
-import { StudioTooltip } from './StudioTooltip';
-import { ResolvedAccountTierBadge } from './ResolvedAccountTierBadge';
-import { notify } from '../stores/useNotificationStore';
-import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
-import { useConfigStore } from '../stores/useConfigStore';
-import { useModelStore } from '../stores/useModelStore';
-import { useOverviewStore } from '../stores/useOverviewStore';
-import { useAccountStore } from '../stores/useAccountStore';
-import { usePrivacyStore } from '../stores/usePrivacyStore';
+import { useTranslation } from '../../../i18n';
+import { noDragStyle } from '../../../utils/windowControls';
+import { StudioTooltip } from '../../../components/StudioTooltip';
+import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
+import { notify } from '../../../stores/useNotificationStore';
+import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
+import { useModelStore } from '../../../stores/useModelStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { CatalogHeaderPopover } from './CatalogHeaderPopover';
 import {
   buildCatalogHeaderSummary,

@@ -7,11 +7,6 @@ export * from './types.ts';
 export { ZH_DICT, EN_DICT, translateMessage, interpolateMessage } from './lookup.ts';
 export { zhCN } from './zh_CN.ts';
 export { enUS } from './en_US.ts';
-export { L5_SESSIONS_ZH, L5_SESSIONS_EN } from './l5_sessions.ts';
-export { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from './l5_activity.ts';
-export { L5_USAGE_ZH, L5_USAGE_EN } from './l5_usage.ts';
-export { L6_SETTINGS_ZH, L6_SETTINGS_EN } from './l6_settings.ts';
-export { L6_GLOBAL_ZH, L6_GLOBAL_EN } from './l6_global.ts';
 export { ZH_TRAY } from './locales/zh-CN/tray.ts';
 export { EN_TRAY } from './locales/en-US/tray.ts';
 

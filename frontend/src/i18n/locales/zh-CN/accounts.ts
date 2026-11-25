@@ -536,4 +536,13 @@ export const ZH_ACCOUNTS = {
   accountsClaimProBenefitsCopied: "Pro 福利链接已复制到剪贴板，请在浏览器中打开",
   accountsChangeCountryAssociationMenu: "更改账号关联地区",
   accountsChangeCountryAssociationCopied: "更改账号关联地区链接已复制到剪贴板，请在浏览器中打开",
+  accountsNoMatchingAccounts: "没有匹配的账号",
+  accountsCleanInvalidMenu: "清理失效与过期账号",
+  accountsEmailCopiedNotice: "已复制邮箱地址",
+  accountsTagEmptyList: "暂无任何自定义标签，点击下方按钮添加",
+  accountsTagCreateFailed: "创建失败: $error",
+  accountsTagRenameFailed: "重命名失败: $error",
+  accountsTagDeleteFailed: "删除失败: $error",
+  accountsTagDeleteConfirm: "确认删除标签 \"$tag\"？（共 $count 个账号受影响）",
+  accountsRelaySaveAction: "保存策略",
 } as const;

@@ -12,10 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useTranslation } from '../i18n';
-import type { UpstreamHealthStatus } from '../types/ipc';
-import { ResolvedAccountTierBadge } from './ResolvedAccountTierBadge';
-import { StudioButton } from './StudioButton';
+import { useTranslation } from '../../../i18n';
+import type { UpstreamHealthStatus } from '../../../types/ipc';
+import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
+import { StudioButton } from '../../../components/StudioButton';
 import { CatalogModelPreviewList } from './CatalogHeaderModelList';
 import {
   formatCatalogStateText,

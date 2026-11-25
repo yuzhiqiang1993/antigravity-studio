@@ -10,7 +10,8 @@ import {
   resolveCompactActionTier,
   resolveCompactGridLayout,
 } from '../src/components/activity/ActivityStreamRow.tsx';
-import { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from '../src/i18n/l5_activity.ts';
+import { ZH_ACTIVITY } from '../src/i18n/locales/zh-CN/activity.ts';
+import { EN_ACTIVITY } from '../src/i18n/locales/en-US/activity.ts';
 import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailDialog.tsx';
 import * as dialogScaffold from '../src/components/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/ActivityFilterDialog.tsx';
@@ -120,7 +121,7 @@ test('prompt optimization uses the same purpose, badge and session for official 
     assert.equal(parseActivityPurposeDetail(request).promptOptimizeOperationId, 'op-1');
     assert.equal(parseActivityPurposeDetail(request).subtype, 'prompt_optimize');
     for (const en of [false, true]) {
-      const dict = en ? L5_ACTIVITY_EN : L5_ACTIVITY_ZH;
+      const dict = en ? EN_ACTIVITY : ZH_ACTIVITY;
       const expected = en ? 'Prompt Optimization' : '提示词优化';
       const rowParams = { en, isPrivacyMode: false, modelConfig: null, officialCatalog: null };
       const row = buildStreamRowFromActivityLog({ ...rowParams, log: request });
@@ -194,7 +195,7 @@ test('prompt optimization details retain developer-only payloads and never claim
   try {
     for (const en of [false, true]) {
       themeSnapshot.language = en ? 'en-US' : 'zh-CN';
-      const dict = en ? L5_ACTIVITY_EN : L5_ACTIVITY_ZH;
+      const dict = en ? EN_ACTIVITY : ZH_ACTIVITY;
       for (const developerMode of [false, true]) {
         configSnapshot.config = { developer_mode: developerMode };
         const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
@@ -799,7 +800,7 @@ test('ActivityMasterHeader consolidates view controls into a single menu, disabl
         onDensityChange: () => {},
         listMode: 'cluster',
         onListModeChange: () => {},
-        s: { ...L5_ACTIVITY_ZH, usagePresetToday: '今天', usagePreset1Day: '1 天', usagePreset7Days: '7 天', usagePreset14Days: '14 天', usagePreset30Days: '30 天', usageTimeRangeCustom: '日期选择', usageSupportDateAndTime: '自定义' },
+        s: { ...ZH_ACTIVITY, usagePresetToday: '今天', usagePreset1Day: '1 天', usagePreset7Days: '7 天', usagePreset14Days: '14 天', usagePreset30Days: '30 天', usageTimeRangeCustom: '日期选择', usageSupportDateAndTime: '自定义' },
         ...patch,
       }),
     );
