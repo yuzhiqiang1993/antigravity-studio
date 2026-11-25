@@ -1,0 +1,186 @@
+package main
+
+import (
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+type fakeRecoveryScheduler struct {
+	delays    []time.Duration
+	callbacks []func()
+	cancelled []bool
+}
+
+func (s *fakeRecoveryScheduler) schedule(delay time.Duration, fn func()) func() {
+	idx := len(s.callbacks)
+	s.delays = append(s.delays, delay)
+	s.callbacks = append(s.callbacks, fn)
+	s.cancelled = append(s.cancelled, false)
+	return func() {
+		s.cancelled[idx] = true
+	}
+}
+
+func (s *fakeRecoveryScheduler) fireLast() {
+	idx := len(s.callbacks) - 1
+	if idx < 0 || s.cancelled[idx] {
+		return
+	}
+	s.callbacks[idx]()
+}
+
+func TestPageRecoveryGuardHiddenDefersUntilActivation(t *testing.T) {
+	var visible atomic.Bool
+	var reloads int
+	var renderGoneCalls int
+	sched := &fakeRecoveryScheduler{}
+
+	guard := newPageRecoveryGuard(pageRecoveryConfig{
+		name:      "main",
+		isVisible: visible.Load,
+		reload:    func() { reloads++ },
+		onRenderGone: func() {
+			renderGoneCalls++
+		},
+		schedule: sched.schedule,
+	})
+
+	// 隐藏态进程被系统回收：不得在后台立即拉起 WebView，仅记录待恢复标记。
+	guard.OnRenderProcessGone("killed")
+	if renderGoneCalls != 1 {
+		t.Fatalf("onRenderGone calls = %d, want 1", renderGoneCalls)
+	}
+	if reloads != 0 || len(sched.callbacks) != 0 {
+		t.Fatalf("hidden window must not reload in background: reloads=%d scheduled=%d", reloads, len(sched.callbacks))
+	}
+	if !guard.NeedsReload() {
+		t.Fatal("expected NeedsReload=true after hidden render process termination")
+	}
+
+	// 用户重新打开窗口时按需恢复一次，重复激活不重复重载。
+	visible.Store(true)
+	if !guard.EnsureRecovered() {
+		t.Fatal("expected first EnsureRecovered to trigger reload")
+	}
+	if reloads != 1 {
+		t.Fatalf("reloads = %d, want 1", reloads)
+	}
+	if guard.NeedsReload() {
+		t.Fatal("expected NeedsReload=false after EnsureRecovered")
+	}
+	if guard.EnsureRecovered() {
+		t.Fatal("second EnsureRecovered should be a no-op")
+	}
+}
+
+func TestPageRecoveryGuardVisibleBackoffLimitAndCancelOnHide(t *testing.T) {
+	var visible atomic.Bool
+	visible.Store(true)
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	var reloads int
+	var finishedCalls int
+	sched := &fakeRecoveryScheduler{}
+
+	guard := newPageRecoveryGuard(pageRecoveryConfig{
+		name:            "main",
+		isVisible:       visible.Load,
+		reload:          func() { reloads++ },
+		onDidFinishLoad: func() { finishedCalls++ },
+		now:             func() time.Time { return now },
+		schedule:        sched.schedule,
+	})
+
+	// 连续 3 次可见态崩溃应按退避序列恢复。
+	wantDelays := []time.Duration{200 * time.Millisecond, 1 * time.Second, 2500 * time.Millisecond}
+	for i, wantDelay := range wantDelays {
+		now = now.Add(time.Second)
+		guard.OnRenderProcessGone("crashed")
+		if len(sched.delays) != i+1 || sched.delays[i] != wantDelay {
+			t.Fatalf("attempt %d delay = %v, want %v", i+1, sched.delays, wantDelay)
+		}
+		sched.fireLast()
+		if reloads != i+1 {
+			t.Fatalf("attempt %d reloads = %d, want %d", i+1, reloads, i+1)
+		}
+	}
+
+	// 第 4 次在 60s 窗口内触发熔断，不再继续自动调度，保留待恢复状态等待用户重新激活。
+	now = now.Add(time.Second)
+	guard.OnRenderProcessGone("crashed")
+	if len(sched.delays) != 3 {
+		t.Fatalf("expected crash loop limit to pause auto-reload, scheduled=%d", len(sched.delays))
+	}
+	if !guard.NeedsReload() {
+		t.Fatal("expected NeedsReload=true while paused after crash loop")
+	}
+
+	// 页面成功加载后清空恢复标记并复位计数；之后可见态崩溃可再次退避恢复。
+	guard.OnDidFinishLoad()
+	if finishedCalls != 1 {
+		t.Fatalf("onDidFinishLoad calls = %d, want 1", finishedCalls)
+	}
+	if guard.NeedsReload() {
+		t.Fatal("expected NeedsReload=false after OnDidFinishLoad")
+	}
+
+	// 等待退避期间如果窗口被隐藏，定时器触发时不得在后台重载，需保留 NeedsReload。
+	guard.OnRenderProcessGone("oom")
+	if len(sched.delays) != 4 || sched.delays[3] != 200*time.Millisecond {
+		t.Fatalf("expected fresh 200ms backoff after load finished, got %v", sched.delays)
+	}
+	visible.Store(false)
+	sched.fireLast()
+	if reloads != 3 {
+		t.Fatalf("window hidden during backoff must not reload, reloads=%d want 3", reloads)
+	}
+	if !guard.NeedsReload() {
+		t.Fatal("expected NeedsReload=true preserved when window hid before backoff fired")
+	}
+}
+
+func TestPageRecoveryGuardLoadErrorsStopAndQuitting(t *testing.T) {
+	var quitting atomic.Bool
+	var reloads int
+	sched := &fakeRecoveryScheduler{}
+
+	guard := newPageRecoveryGuard(pageRecoveryConfig{
+		name:       "tray-flyout",
+		isVisible:  func() bool { return true },
+		isQuitting: quitting.Load,
+		reload:     func() { reloads++ },
+		schedule:   sched.schedule,
+	})
+
+	// 取消类加载错误不应置脏；真实错误应置脏待恢复。
+	guard.OnDidFailLoad(&mygo.LoadError{Code: -999, URL: "/", Description: "cancelled"})
+	if guard.NeedsReload() {
+		t.Fatal("cancelled load error should be ignored")
+	}
+	guard.OnDidFailLoad(&mygo.LoadError{Code: -1004, URL: "/", Description: "Could not connect to the server."})
+	if !guard.NeedsReload() {
+		t.Fatal("real load failure should mark NeedsReload=true")
+	}
+
+	// 退出阶段忽略恢复，防止关闭时拉起进程。
+	quitting.Store(true)
+	if guard.EnsureRecovered() || reloads != 0 {
+		t.Fatal("EnsureRecovered must be a no-op while quitting")
+	}
+
+	// Stop 会取消已挂起的自动恢复定时器并清空待恢复状态。
+	quitting.Store(false)
+	guard.OnRenderProcessGone("killed")
+	if len(sched.cancelled) != 1 || sched.cancelled[0] {
+		t.Fatalf("expected pending recovery timer, cancelled=%v", sched.cancelled)
+	}
+	guard.Stop()
+	if !sched.cancelled[0] {
+		t.Fatal("Stop must cancel pending recovery timer")
+	}
+	if guard.NeedsReload() || guard.EnsureRecovered() {
+		t.Fatal("stopped guard must not reload")
+	}
+}

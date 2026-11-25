@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -412,4 +414,57 @@ func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 
 func sClientRegistry() *network.Registry {
 	return network.NewRegistry()
+}
+
+func TestEventBusWindowTargetResolverKeepsTrayNotifications(t *testing.T) {
+	bus := NewEventBus()
+	var visibleLookups atomic.Int64
+	var mainLookups atomic.Int64
+	var trayNotifications atomic.Int64
+
+	bus.SetWindowTargetResolver(
+		func() []*mygo.Window {
+			visibleLookups.Add(1)
+			return nil
+		},
+		func() *mygo.Window {
+			mainLookups.Add(1)
+			return nil
+		},
+	)
+	unsub := bus.SubscribeTrayState(func() {
+		trayNotifications.Add(1)
+	})
+	defer unsub()
+
+	// 常规事件仅查可见窗口，且隐藏态不阻断进程内托盘状态通知。
+	bus.EmitConfigChanged(model.AppConfig{})
+	bus.EmitQuotaUpdated(model.QuotaUpdateEvent{})
+	bus.EmitActivityLogRecord(model.ActivityLog{})
+	bus.EmitTopologyEvent(model.TopologyEvent{})
+	bus.Emit(EventTopology, []model.ActiveSessionNodeState{})
+	if got := visibleLookups.Load(); got != 5 {
+		t.Fatalf("visibleLookups = %d, want 5", got)
+	}
+	if got := mainLookups.Load(); got != 0 {
+		t.Fatalf("mainLookups = %d, want 0 before main-only events", got)
+	}
+	if got := trayNotifications.Load(); got != 4 {
+		t.Fatalf("trayNotifications = %d, want 4", got)
+	}
+
+	// 定向主窗口事件查 mainWindowFn，绝不走全窗口可见列表。
+	bus.EmitOAuthCompleted(model.OAuthCompletedEvent{})
+	bus.EmitOpenUpdateDialog()
+	bus.EmitAccountWakeProgress(model.AccountWakeProgress{})
+	bus.Emit(EventClaudeScreeningProgress, auth.ClaudeScreeningProgress{})
+	if got := mainLookups.Load(); got != 4 {
+		t.Fatalf("mainLookups = %d, want 4", got)
+	}
+	if got := visibleLookups.Load(); got != 5 {
+		t.Fatalf("visibleLookups changed on main-only events: got %d, want 5", got)
+	}
+	if got := trayNotifications.Load(); got != 5 {
+		t.Fatalf("trayNotifications after OAuth = %d, want 5", got)
+	}
 }
