@@ -327,12 +327,12 @@ func buildWindowsUpdateScript(pid int, exePath, appExe string) string {
 	escAppExe := escapePowerShellSingleQuote(appExe)
 	escInstallDir := escapePowerShellSingleQuote(installDir)
 
-	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+	script := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
 $logFile = Join-Path $env:TEMP 'antigravity_update.log'
 
 function Write-UpdateLog($msg) {
     $timestamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-    Add-Content -Path $logFile -Value "[$timestamp] $msg" -ErrorAction SilentlyContinue
+    Add-Content -Path $logFile -Value "[$timestamp] $msg" -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 
 Write-UpdateLog "=== Antigravity Studio 更新接力开始 ==="
@@ -379,17 +379,17 @@ if ($exitCode -eq 0) {
     Write-UpdateLog "安装失败，退出码: $exitCode，阻断自动重启"
     try {
         $wshell = New-Object -ComObject Wscript.Shell
-        $msg = @"
-Antigravity Studio 自动更新失败 (退出码: $exitCode)。
-
-安装包路径:
-$installerPath
-
-日志路径:
-$logFile
-
-您可以手动运行安装包完成升级。
-"@
+        $msg = @(
+            "Antigravity Studio 自动更新失败 (退出码: $exitCode)。"
+            ""
+            "安装包路径:"
+            $installerPath
+            ""
+            "日志路径:"
+            $logFile
+            ""
+            "您可以手动运行安装包完成升级。"
+        ) -join [Environment]::NewLine
         [void]$wshell.Popup($msg, 0, "更新失败", 0x10)
     } catch {}
 }
@@ -407,6 +407,9 @@ Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyConti
 		escInstallDir,
 		escAppExe,
 	)
+	// Windows PowerShell 5.1 读取无 BOM 的 .ps1 会按系统 ANSI 代码页（如简体中文 CP936/GBK）解码，
+	// 必须写入 UTF-8 BOM 并使用 CRLF 换行，防止中文字符吞掉换行符引发解析中止或弹窗乱码。
+	return "\ufeff" + strings.ReplaceAll(script, "\n", "\r\n")
 }
 
 // autoInstallWindows 写 PowerShell 接力脚本：等待当前进程退出 → NSIS /S 静默安装 → 重启应用。
@@ -434,7 +437,7 @@ func autoInstallWindows(exePath string, pid int) error {
 		return fmt.Errorf("关闭安装脚本失败: %w", err)
 	}
 
-	cmd := exec.Command("powershell", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath)
+	cmd := exec.Command("powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath)
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	if err := cmd.Start(); err != nil {

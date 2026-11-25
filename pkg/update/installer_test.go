@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -93,6 +94,17 @@ func TestBuildWindowsUpdateScript_Contract(t *testing.T) {
 	}
 	if !strings.Contains(script, "antigravity_update.log") {
 		t.Fatalf("脚本缺少排查日志记录: %s", script)
+	}
+
+	// 5. 验证 UTF-8 BOM、UTF-8 日志编码及避免含中文 here-string（防简体中文 CP936 PowerShell 5.1 解析吞换行）
+	if !bytes.HasPrefix([]byte(script), []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("Windows 更新脚本必须以 UTF-8 BOM (EF BB BF) 开头，实际前字节: %x", []byte(script[:min(len(script), 6)]))
+	}
+	if strings.Contains(script, "@\"") || strings.Contains(script, "\"@") {
+		t.Fatalf("Windows 更新脚本不应包含 here-string，避免旧版 PowerShell 编码边界解析异常")
+	}
+	if !strings.Contains(script, "-Encoding UTF8") {
+		t.Fatalf("脚本日志写入缺少 -Encoding UTF8: %s", script)
 	}
 }
 
