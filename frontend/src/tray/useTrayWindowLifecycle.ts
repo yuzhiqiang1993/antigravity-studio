@@ -136,6 +136,20 @@ export function useTrayWindowLifecycle({
     };
   }, [throttleMs]);
 
+  // 4. 阻止托盘浮窗内 Ctrl/Meta + 滚轮误缩放 WebView
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
   return {
     themeMode,
     palette,

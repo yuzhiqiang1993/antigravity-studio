@@ -29,7 +29,11 @@ import {
   TrayFooterBar,
   TrayGatewayStatusPill,
 } from './TrayShellChrome';
+import { useTrayFlyoutAutoSize } from './useTrayFlyoutAutoSize';
 import { useTrayPopoverRuntime } from './useTrayPopoverRuntime';
+
+const TRAY_POPOVER_BASE_WIDTH = 368;
+const TRAY_POPOVER_BASE_HEIGHT = 600;
 
 function useUpdatePill(copy: TrayCopy, inFlightCount: number, updateRelease: UpdateCheckResult | null, updateDownloadState: UpdateDownloadState) {
   return useMemo(() => {
@@ -131,9 +135,17 @@ export const TrayPopoverApp: React.FC = () => {
   }, []);
 
   const updatePill = useUpdatePill(copy, inFlightCount, update.updateRelease, update.updateDownloadState);
+  const measurePopoverSize = useCallback(
+    () => ({ width: TRAY_POPOVER_BASE_WIDTH, height: TRAY_POPOVER_BASE_HEIGHT }),
+    []
+  );
+  useTrayFlyoutAutoSize({
+    kind: 'panel',
+    measure: measurePopoverSize,
+  });
 
   return (
-    <div className="tray-popover-root w-[368px] h-[600px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
+    <div className="tray-popover-root w-full h-screen min-w-0 overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
       <TrayAmbientGlow roundedClass="rounded-[18px]" />
 
       {/* 1. 一体化精简顶栏 Header */}

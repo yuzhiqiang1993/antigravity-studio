@@ -86,6 +86,14 @@ func (s *StudioService) OpenTrayPanel() {
 	}
 }
 
+// SyncTrayFlyoutSize 根据托盘页面实测内容与视口尺寸校准原生浮窗 DIP 大小，
+// 兼容 Windows 系统文本缩放（TextScaleFactor）与同源 WebView 缩放。
+func (s *StudioService) SyncTrayFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
+	if fn := s.desktopHostBridge().SyncTrayFlyoutSize; fn != nil {
+		fn(kind, contentWidth, contentHeight, viewportWidth)
+	}
+}
+
 func (s *StudioService) isMainWindowVisible() bool {
 	if fn := s.desktopHostBridge().IsWindowVisible; fn != nil {
 		return fn()
