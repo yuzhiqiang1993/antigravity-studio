@@ -174,6 +174,51 @@ func TestLoadMigratesLegacyRelayDefaultsWithoutChangingEnablement(t *testing.T) 
 	}
 }
 
+func TestLoadMigratesLegacyModelDispatchFallbackStrategy(t *testing.T) {
+	t.Run("preserves valid fallback strategy", func(t *testing.T) {
+		paths := NewAppDataPaths(t.TempDir())
+		if err := os.MkdirAll(paths.RootDir(), 0700); err != nil {
+			t.Fatal(err)
+		}
+		raw := `{"config_revision":3,"go_proxy_port":8321,"quota_background_interval_seconds":1800,"account_pool_relay_config":{"enabled":true,"strategy":"MODEL_DISPATCH","model_dispatch_fallback_strategy":"ROUND_ROBIN","candidate_min_percent":5,"rate_limit_cooldown_seconds":60}}`
+		if err := os.WriteFile(paths.ConfigFile(), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := NewConfigStore(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cs.Get().AccountPoolRelayConfig.Strategy; got != model.StrategyRoundRobin {
+			t.Fatalf("migrated strategy = %q, want %q", got, model.StrategyRoundRobin)
+		}
+		reloaded, err := NewConfigStore(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := reloaded.Get().AccountPoolRelayConfig.Strategy; got != model.StrategyRoundRobin {
+			t.Fatalf("reloaded strategy = %q, want %q", got, model.StrategyRoundRobin)
+		}
+	})
+
+	t.Run("falls back to default when legacy fallback invalid", func(t *testing.T) {
+		paths := NewAppDataPaths(t.TempDir())
+		if err := os.MkdirAll(paths.RootDir(), 0700); err != nil {
+			t.Fatal(err)
+		}
+		raw := `{"config_revision":3,"go_proxy_port":8321,"quota_background_interval_seconds":1800,"account_pool_relay_config":{"enabled":true,"strategy":"MODEL_DISPATCH","model_dispatch_fallback_strategy":"UNKNOWN","candidate_min_percent":5,"rate_limit_cooldown_seconds":60}}`
+		if err := os.WriteFile(paths.ConfigFile(), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := NewConfigStore(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cs.Get().AccountPoolRelayConfig.Strategy; got != model.StrategyFailoverRelay {
+			t.Fatalf("migrated strategy = %q, want %q", got, model.StrategyFailoverRelay)
+		}
+	})
+}
+
 func TestLoadMigratesLegacyPlaceholderRuntimeModelIDs(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
 	if err := os.MkdirAll(paths.RootDir(), 0700); err != nil {

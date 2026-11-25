@@ -138,7 +138,7 @@ func (s *ConfigStore) load() error {
 	}
 	migrated := false
 	if strings.EqualFold(strings.TrimSpace(string(cfg.AccountPoolRelayConfig.Strategy)), "MODEL_DISPATCH") {
-		cfg.AccountPoolRelayConfig.Strategy = ""
+		cfg.AccountPoolRelayConfig.Strategy = legacyModelDispatchFallbackStrategy(data)
 		migrated = true
 	}
 	relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
@@ -170,6 +170,25 @@ func (s *ConfigStore) load() error {
 
 	s.publishLocked(cfg)
 	return nil
+}
+
+// legacyModelDispatchFallbackStrategy 从旧版 MODEL_DISPATCH JSON 中提取仍有效的基础调度策略，
+// 避免移除模型优先功能后把用户原设的 ROUND_ROBIN / STICKY_SESSION / RESET_FIRST 丢弃为默认值。
+func legacyModelDispatchFallbackStrategy(raw []byte) model.AccountSelectionStrategy {
+	var legacy struct {
+		AccountPoolRelayConfig struct {
+			Fallback string `json:"model_dispatch_fallback_strategy"`
+		} `json:"account_pool_relay_config"`
+	}
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		return ""
+	}
+	switch candidate := model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(legacy.AccountPoolRelayConfig.Fallback))); candidate {
+	case model.StrategyFailoverRelay, model.StrategyResetFirst, model.StrategyStickySession, model.StrategyRoundRobin:
+		return candidate
+	default:
+		return ""
+	}
 }
 
 // Load Clean Architecture 上下文接口
