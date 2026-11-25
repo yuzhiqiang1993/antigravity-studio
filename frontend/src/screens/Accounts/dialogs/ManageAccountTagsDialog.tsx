@@ -40,8 +40,8 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
 
   return (
     <StudioDialogScaffold
-      title={t('accountsTagManage' as never) || '全局标签管理'}
-      subtitle={t('accountsTagManageDesc' as never) || '统一维护账号自定义标签，修改或删除将级联同步至所属账号'}
+      title={t('accountsTagManage')}
+      subtitle={t('accountsTagManageDesc')}
       icon={<Tag size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
       maxWidth={460}
       onDismiss={onClose}
@@ -59,7 +59,7 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
                 setNewTagName('');
               }}
             >
-              <span>{t('accountsTagAdd' as never) || '添加标签'}</span>
+              <span>{t('accountsTagAdd')}</span>
             </StudioButton>
           )}
           <div className="flex items-center gap-2 ml-auto">
@@ -69,7 +69,7 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
               size="sm"
               onClick={onClose}
             >
-              {t('commonClose' as never) || '完成'}
+              {t('commonClose')}
             </StudioButton>
           </div>
         </div>
@@ -85,7 +85,7 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
         <div className="max-h-[320px] overflow-y-auto space-y-1.5 pr-1">
           {tags.length === 0 ? (
             <div className="py-8 text-center text-xs text-[var(--studio-text-muted)]">
-              {t('accountsTagUntagged' as never) || '暂无任何自定义标签，点击下方按钮添加'}
+              {t('accountsTagEmptyList')}
             </div>
           ) : (
             tags.map((tag) => {
@@ -122,7 +122,7 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
     const trimmed = newTagName.trim();
     if (!trimmed) return;
     if (tags.includes(trimmed)) {
-      notify.warning(t('accountsTagExists' as never) || '该标签已存在');
+      notify.warning(t('accountsTagExists'));
       return;
     }
     setBusy(true);
@@ -130,9 +130,9 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
       await onCreateTag(trimmed);
       setNewTagName('');
       setIsCreating(false);
-      notify.success(t('accountsTagAddSuccess' as never) || '标签创建成功');
+      notify.success(t('accountsTagAddSuccess'));
     } catch (err: any) {
-      notify.error(`创建失败: ${err?.message || '未知错误'}`);
+      notify.error(t('accountsTagCreateFailed', { error: err?.message || t('commonError') }));
     } finally {
       setBusy(false);
     }
@@ -149,9 +149,9 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
     try {
       await onRenameTag(editingTag, trimmed);
       setEditingTag(null);
-      notify.success(t('accountsTagRenameSuccess' as never) || '标签已成功重命名');
+      notify.success(t('accountsTagRenameSuccess'));
     } catch (err: any) {
-      notify.error(`重命名失败: ${err?.message || '未知错误'}`);
+      notify.error(t('accountsTagRenameFailed', { error: err?.message || t('commonError') }));
     } finally {
       setBusy(false);
     }
@@ -163,9 +163,9 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
     try {
       await onDeleteTag(deletingTag);
       setDeletingTag(null);
-      notify.success(t('accountsTagDeleteSuccess' as never) || '标签已删除');
+      notify.success(t('accountsTagDeleteSuccess'));
     } catch (err: any) {
-      notify.error(`删除失败: ${err?.message || '未知错误'}`);
+      notify.error(t('accountsTagDeleteFailed', { error: err?.message || t('commonError') }));
     } finally {
       setBusy(false);
     }
@@ -184,7 +184,7 @@ function renderCreateTag(t: (key: I18nKey, params?: TranslationParams) => string
     <input
       type="text"
       autoFocus
-      placeholder={t('accountsTagPlaceholder' as never) || '输入新标签名称...'}
+      placeholder={t('accountsTagPlaceholder')}
       value={newTagName}
       onChange={(e) => setNewTagName(e.target.value)}
       onKeyDown={(e) => {
@@ -198,7 +198,7 @@ function renderCreateTag(t: (key: I18nKey, params?: TranslationParams) => string
       disabled={!newTagName.trim() || busy}
       onClick={handleCreateSubmit}
     >
-      {t('commonConfirm' as never) || '确定'}
+      {t('commonConfirm')}
     </StudioButton>
     <button
       type="button"
@@ -231,7 +231,7 @@ function renderEditingTag(tag: string, editingNewName: string, setEditingNewName
       disabled={!editingNewName.trim() || busy}
       onClick={handleRenameSubmit}
     >
-      {t('commonConfirm' as never) || '保存'}
+      {t('commonConfirm')}
     </StudioButton>
     <button
       type="button"
@@ -249,7 +249,7 @@ function renderTagDeleteConfirmation(tag: string, count: number, busy: boolean, 
     className="flex items-center justify-between p-2 rounded-xl border border-[var(--studio-status-error)] bg-[color-mix(in_srgb,var(--studio-status-error)_8%,transparent)]"
   >
     <span className="text-xs text-[var(--studio-status-error)] font-medium">
-      确认删除标签 "{tag}"？（共 {count} 个账号受影响）
+      {t('accountsTagDeleteConfirm', { tag, count })}
     </span>
     <div className="flex items-center gap-1.5">
       <StudioButton
@@ -259,7 +259,7 @@ function renderTagDeleteConfirmation(tag: string, count: number, busy: boolean, 
         disabled={busy}
         onClick={handleDeleteConfirm}
       >
-        {t('commonDelete' as never) || '删除'}
+        {t('commonDelete')}
       </StudioButton>
       <StudioButton
         type="button"
@@ -267,7 +267,7 @@ function renderTagDeleteConfirmation(tag: string, count: number, busy: boolean, 
         size="sm"
         onClick={() => setDeletingTag(null)}
       >
-        {t('commonCancel' as never) || '取消'}
+        {t('commonCancel')}
       </StudioButton>
     </div>
   </div>;
@@ -291,7 +291,7 @@ function renderTagRow(tag: string, count: number, t: (key: I18nKey, params?: Tra
     <div className="flex items-center gap-1 shrink-0">
       <button
         type="button"
-        title={t('accountsTagRename' as never) || '重命名'}
+        title={t('accountsTagRename')}
         onClick={() => {
           setEditingTag(tag);
           setEditingNewName(tag);
@@ -302,7 +302,7 @@ function renderTagRow(tag: string, count: number, t: (key: I18nKey, params?: Tra
       </button>
       <button
         type="button"
-        title={t('accountsTagDelete' as never) || '删除'}
+        title={t('accountsTagDelete')}
         onClick={() => setDeletingTag(tag)}
         className="p-1 text-[var(--studio-text-muted)] hover:text-[var(--studio-status-error)] rounded-lg transition-colors cursor-pointer"
       >

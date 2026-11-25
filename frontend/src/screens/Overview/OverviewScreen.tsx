@@ -19,8 +19,8 @@ import {
   HostComposerCdpDialog,
   HostComposerCdpHeaderControl,
 } from "../../components/HostComposerCdpPanel";
-import { UpstreamHealthHeaderControl } from "../../components/UpstreamHealthHeaderControl";
-import { HostLaunchPreflightDialog } from "../../components/HostLaunchPreflightDialog";
+import { UpstreamHealthHeaderControl } from "./components/UpstreamHealthHeaderControl";
+import { HostLaunchPreflightDialog } from "./components/HostLaunchPreflightDialog";
 import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useConfigStore } from "../../stores/useConfigStore";

@@ -5,24 +5,26 @@ import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
-import { useAccountStore } from '../src/stores/useAccountStore.ts';
+import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
+import { useHostCdpStore, bindHostCdpEvents } from '../src/stores/useHostCdpStore.ts';
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
-const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore];
+const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore];
 const initialStates = stores.map((store) => store.getState());
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
   Object.assign(StudioService, originalService);
+  useAccountStore.getState().resetRuntime();
   stores.forEach((store, index) => store.setState(initialStates[index], true));
 });
 
 const deferred = () => {
-  let resolve;
-  const promise = new Promise((yes) => { resolve = yes; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
 };
 const hosts = [{ type: 'app', is_installed: true, integration_state: 'DIRECT' }];
 const session = (account_id) => ({
@@ -415,4 +417,169 @@ test('relay IPC requires an explicit revision, forwards zero without defaulting,
   const conflict = new Error('configuration changed; reload before saving');
   StudioService.setRelayConfig = async () => { throw conflict; };
   await assert.rejects(StudioApi.setRelayConfig(relay, 7), (error) => error === conflict);
+});
+
+test('isSameAccountRecord performs field-level equality regardless of key order or minimal test records', () => {
+  const fullA = {
+    id: 'acc-1',
+    profile: { email: 'a@example.com', name: 'Alice', avatarUrl: 'https://x', tier: 'PRO', planName: 'Pro' },
+    tokens: { access_token: 'at', refresh_token: 'rt', expiry_timestamp: 1000, token_type: 'Bearer', id_token: 'id' },
+    is_active: true,
+    is_pinned: false,
+    sort_order: 1,
+    status: 'ACTIVE',
+    added_at: 100,
+    last_refreshed_at: 200,
+    last_error_message: null,
+    custom_note: 'note',
+    tags: ['alpha', 'beta'],
+    proxy_config: { enabled: true, protocol: 'socks5', host: '127.0.0.1', port: 1080, username: 'u', password: 'p' },
+    gemini_status: 'AVAILABLE',
+    claude_status: 'AVAILABLE',
+    cloud_code_project_id: 'proj-1',
+    has_usable_credential: true,
+    has_refresh_token: true,
+  };
+  const fullB = {
+    tags: ['alpha', 'beta'],
+    id: 'acc-1',
+    has_refresh_token: true,
+    has_usable_credential: true,
+    cloud_code_project_id: 'proj-1',
+    claude_status: 'AVAILABLE',
+    gemini_status: 'AVAILABLE',
+    proxy_config: { port: 1080, host: '127.0.0.1', protocol: 'socks5', enabled: true, password: 'p', username: 'u' },
+    custom_note: 'note',
+    last_error_message: null,
+    last_refreshed_at: 200,
+    added_at: 100,
+    status: 'ACTIVE',
+    sort_order: 1,
+    is_pinned: false,
+    is_active: true,
+    tokens: { token_type: 'Bearer', expiry_timestamp: 1000, refresh_token: 'rt', access_token: 'at', id_token: 'id' },
+    profile: { planName: 'Pro', tier: 'PRO', avatarUrl: 'https://x', name: 'Alice', email: 'a@example.com' },
+  };
+  assert.equal(isSameAccountRecord(fullA, fullB), true);
+  assert.equal(isSameAccountRecord({ id: 'latest' }, { id: 'latest' }), true);
+  assert.equal(isSameAccountRecord(fullA, { ...fullB, sort_order: 2 }), false);
+  assert.equal(isSameAccountRecord(fullA, { ...fullB, profile: { ...fullB.profile, tier: 'ULTRA' } }), false);
+  assert.equal(isSameAccountRecord(fullA, { ...fullB, tokens: { ...fullB.tokens, access_token: 'at-2' } }), false);
+  assert.equal(isSameAccountRecord(fullA, { ...fullB, proxy_config: { ...fullB.proxy_config, port: 1081 } }), false);
+  assert.equal(isSameAccountRecord(fullA, { ...fullB, tags: ['alpha'] }), false);
+});
+
+test('useAccountStore resetRuntime and setState(initial, true) isolate batch visual refresh state', async () => {
+  const pending = deferred();
+  useAccountStore.setState({ accounts: [{ id: 'acc-1' }] });
+  StudioApi.refreshQuotas = () => pending.promise;
+  void useAccountStore.getState().refreshQuotas();
+  assert.equal(useAccountStore.getState().refreshingAccountIds.has('acc-1'), true);
+  assert.ok('_batchBaselineAttemptAt' in useAccountStore.getState());
+  useAccountStore.getState().resetRuntime();
+  assert.equal(useAccountStore.getState().refreshingAccountIds.size, 0);
+  assert.deepEqual(useAccountStore.getState()._batchBaselineAttemptAt, {});
+  pending.resolve({});
+});
+
+test('useAccountStore resetRuntime epoch isolates late-settling batch and single refreshes from a new round', async () => {
+  const initialAccountState = initialStates[stores.indexOf(useAccountStore)];
+  const accountResult = (fetchedAt) => ({
+    accountId: 'acc-1',
+    email: 'a@example.com',
+    success: true,
+    message: '',
+    fetchedAt,
+    groupCount: 1,
+    modelCount: 1,
+    isForbidden: false,
+  });
+
+  // 1. 批量刷新跨 resetRuntime() 延迟 reject / resolve，绝不破坏新一轮 isRefreshingAll 与任务映射
+  for (const round1Rejects of [true, false]) {
+    const round1Gate = deferred();
+    const round2Gate = deferred();
+    useAccountStore.setState({ accounts: [{ id: 'acc-1' }] });
+    StudioApi.refreshQuotas = () => round1Gate.promise;
+    const round1 = useAccountStore.getState().refreshQuotas().catch(() => {});
+    await Promise.resolve();
+
+    useAccountStore.getState().resetRuntime();
+    useAccountStore.setState(initialAccountState, true);
+    useAccountStore.setState({ accounts: [{ id: 'acc-1' }] });
+
+    StudioApi.refreshQuotas = () => round2Gate.promise;
+    const round2 = useAccountStore.getState().refreshQuotas();
+    await Promise.resolve();
+    assert.equal(useAccountStore.getState().isRefreshingAll, true);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('acc-1'), true);
+
+    if (round1Rejects) round1Gate.reject(new Error('late round-1 failure'));
+    else round1Gate.resolve({ 'acc-1': accountResult(100) });
+    await round1;
+
+    assert.equal(useAccountStore.getState().isRefreshingAll, true);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('acc-1'), true);
+    assert.ok('acc-1' in useAccountStore.getState()._batchBaselineAttemptAt);
+    assert.equal(useAccountStore.getState().quotaRefreshFailures['acc-1'], undefined);
+    assert.equal(useAccountStore.getState().refreshQuotas(), round2);
+
+    StudioApi.getQuotas = async () => ({});
+    StudioApi.getAccounts = async () => [{ id: 'acc-1' }];
+    round2Gate.resolve({ 'acc-1': accountResult(200) });
+    await round2;
+    assert.equal(useAccountStore.getState().isRefreshingAll, false);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.size, 0);
+  }
+
+  // 2. 单账号刷新跨 resetRuntime() 延迟 reject 时，绝不误删新一轮 singleTasks 或写入失败标记
+  const single1Gate = deferred();
+  const single2Gate = deferred();
+  StudioApi.refreshAccountQuota = () => single1Gate.promise;
+  const single1 = useAccountStore.getState().refreshAccountQuota('acc-1').catch(() => {});
+  await Promise.resolve();
+
+  useAccountStore.getState().resetRuntime();
+  useAccountStore.setState(initialAccountState, true);
+  useAccountStore.setState({ accounts: [{ id: 'acc-1' }] });
+
+  StudioApi.refreshAccountQuota = () => single2Gate.promise;
+  const single2 = useAccountStore.getState().refreshAccountQuota('acc-1');
+  await Promise.resolve();
+  assert.equal(useAccountStore.getState().singleRefreshingAccountIds.has('acc-1'), true);
+
+  single1Gate.reject(new Error('late single failure'));
+  await single1;
+
+  assert.equal(useAccountStore.getState().singleRefreshingAccountIds.has('acc-1'), true);
+  assert.equal(useAccountStore.getState().quotaRefreshFailures['acc-1'], undefined);
+  assert.equal(useAccountStore.getState().refreshAccountQuota('acc-1'), single2);
+
+  single2Gate.resolve(accountResult(300));
+  await single2;
+  assert.equal(useAccountStore.getState().singleRefreshingAccountIds.size, 0);
+});
+
+test('bindHostCdpEvents binds CDP listeners cleanly and releases all subscriptions on cleanup', () => {
+  const origStatusOn = StudioEvents.onHostCDPStatusChanged;
+  const origHostOn = StudioEvents.onHostStatusChanged;
+  const origConfigOn = StudioEvents.onConfigUpdated;
+  const unbinds = { status: false, host: false, config: false };
+  let onStatusCb, onConfigCb;
+  StudioEvents.onHostCDPStatusChanged = (cb) => { onStatusCb = cb; return () => { unbinds.status = true; }; };
+  StudioEvents.onHostStatusChanged = () => () => { unbinds.host = true; };
+  StudioEvents.onConfigUpdated = (cb) => { onConfigCb = cb; return () => { unbinds.config = true; }; };
+  try {
+    const cleanup = bindHostCdpEvents();
+    onStatusCb([{ host_type: 'app', debug_enabled: true, is_injected: false }]);
+    assert.equal(useHostCdpStore.getState().statuses.length, 1);
+    onConfigCb({ composer_hud: { enabled: true } });
+    assert.equal(useHostCdpStore.getState().configLoaded, true);
+    cleanup();
+    assert.deepEqual(unbinds, { status: true, host: true, config: true });
+  } finally {
+    StudioEvents.onHostCDPStatusChanged = origStatusOn;
+    StudioEvents.onHostStatusChanged = origHostOn;
+    StudioEvents.onConfigUpdated = origConfigOn;
+  }
 });

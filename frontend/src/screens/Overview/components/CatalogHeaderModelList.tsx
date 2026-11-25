@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { CircleUserRound, Cpu, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useTranslation } from '../i18n';
-import { StudioButton } from './StudioButton';
+import { useTranslation } from '../../../i18n';
+import { StudioButton } from '../../../components/StudioButton';
 import type { CatalogHeaderSummary } from './catalogHeaderLogic';
 
 type CatalogFilterTab = 'all' | 'official' | 'custom';

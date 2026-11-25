@@ -335,6 +335,8 @@ test('Claude cards do not gain the embedded Argon row', () => {
 
 const SCREEN_FILES = [
   'AccountsScreen.tsx',
+  'AccountsToolbarSection.tsx',
+  'AccountsGridSection.tsx',
   'useAccountsScreenModel.ts',
   'hooks/useAccountsDialogState.ts',
   'hooks/useAccountSwitchAction.ts',
@@ -835,41 +837,68 @@ function dialogHarness() {
 test('account screen locks dashboard controls during writes or dialog edits and forwards guarded saves', async () => {
   let open = false, saving = false;
   const writes = [];
+  const hostStoreMocks = {
+    useAccountStore: (selector) => selector({ accounts: [], quotas: {}, customTags: [] }),
+    useConfigStore: (selector) => selector({ config: {} }),
+    usePrivacyStore: (selector) => selector({ isPrivacyMode: false }),
+    useOverviewStore: (selector) => selector({ hosts: [] }),
+    useAccountViewStore: (selector) => selector({ selectedTag: null, setSelectedTag: () => {}, modelTab: 'GEMINI' }),
+    useIsDarkTheme: () => false,
+  };
   const { AccountsDialogsHost } = compile(
-    ['hooks/useAccountDialogMutations.ts', 'dialogs/AccountsDialogsHost.tsx'],
+    ['accountTagStats.ts', 'hooks/useAccountDialogMutations.ts', 'dialogs/AccountsDialogsHost.tsx'],
     ['AccountsDialogsHost'],
     {
+      ...base,
       React,
       useCallback: (fn) => fn,
+      useMemo: (fn) => fn(),
       StudioApi: {},
       notify: {},
-      useAccountStore: {},
-      useConfigStore: {},
-      useOverviewStore: {},
+      ...hostStoreMocks,
       useTranslation,
       maskEmail: (value) => value,
     },
   );
-  const { AccountsScreen } = compile(['useAccountsScreenModel.ts', 'AccountsScreen.tsx'], ['AccountsScreen'], {
-    ...base, useEffect: () => {}, useRef: (current) => ({ current }), useMemo: (f) => f(),
-    useAccountStore: () => null, useConfigStore: () => false, usePrivacyStore: () => false, useAccountViewStore: () => null,
-    useQuotaResetClock: () => 0, useAccountsDialogState: () => ({ showRelayConfigModal: open }),
-    useAccountSwitchAction: () => ({}), useAccountActions: () => ({}),
-    useAccountsRuntimeSync: () => ({ resolvedHostEmails: {} }), useAccountsListPipeline: () => ({ visibleAccounts: [] }),
-    useRelayConfigActions: () => ({ relaySaving: saving, configRevision: 17, saveRelayConfig: async (...args) => writes.push(args) }),
-    dragRegionStyle: {}, noDragStyle: {}, TierFilterChips: 'tiers', AccountsTopBar: 'toolbar',
-    AccountPoolDashboard: 'pool', AccountsDialogsHost,
-  });
+  const { AccountsScreen, AccountsToolbarSection } = compile(
+    ['useAccountsScreenModel.ts', 'AccountsToolbarSection.tsx', 'AccountsGridSection.tsx', 'AccountsScreen.tsx'],
+    ['AccountsScreen', 'AccountsToolbarSection'],
+    {
+      ...base, useEffect: () => {}, useRef: (current) => ({ current }), useMemo: (f) => f(),
+      useAccountStore: (selector) => selector({
+        accounts: [], customTags: [], suppressedHostSyncEmails: [], quotas: {}, quotaRefreshFailures: {},
+        refreshingAccountIds: new Set(), isRefreshingAll: false, quotaRefreshStates: {},
+      }),
+      useConfigStore: (selector) => selector({ config: {} }),
+      usePrivacyStore: (selector) => selector({ isPrivacyMode: false, togglePrivacyMode: () => {} }),
+      useAccountViewStore: (selector) => selector({
+        modelTab: 'GEMINI', setModelTab: () => {}, searchQuery: '', setSearchQuery: () => {},
+        selectedTag: null, setSelectedTag: () => {}, tierFilter: 'ALL', setTierFilter: () => {},
+        sortMode: 'DEFAULT', setSortMode: () => {}, sortDirection: 'desc', setSortDirection: () => {},
+        isCompactMode: false, toggleCompactMode: () => {},
+      }),
+      useIsDarkTheme: () => false,
+      useQuotaResetClock: () => 0, useAccountsDialogState: () => ({ showRelayConfigModal: open }),
+      useAccountSwitchAction: () => ({}), useAccountActions: () => ({}),
+      useAccountsRuntimeSync: () => ({ resolvedHostEmails: {} }), useAccountsListPipeline: () => ({ visibleAccounts: [] }),
+      useRelayConfigActions: () => ({ relaySaving: saving, configRevision: 17, saveRelayConfig: async (...args) => writes.push(args) }),
+      dragRegionStyle: {}, noDragStyle: {}, TierFilterChips: 'tiers', AccountsTopBar: 'toolbar',
+      AccountPoolDashboard: 'pool', AccountCardItem: 'card', EMPTY_SESSIONS: [], AccountsDialogsHost,
+    },
+  );
   for ([saving, open] of [[false, false], [true, false], [false, true]]) {
-    const screen = AccountsScreen({ accounts: [], quotas: {} });
-    const toolbar = findAll(screen, (node) => node.type === 'toolbar')[0];
+    const screen = AccountsScreen({});
+    const toolbarSection = findAll(screen, (node) => node.type === AccountsToolbarSection)[0];
+    const toolbar = findAll(AccountsToolbarSection(toolbarSection.props), (node) => node.type === 'toolbar')[0];
     const fieldset = toolbar.props.poolRelayContent;
     assert.equal(fieldset.type, 'fieldset');
     assert.equal(fieldset.props.children.type, 'pool');
     assert.equal(fieldset.props.disabled, saving || open);
     if (open) {
       const host = findAll(screen, (node) => node.type === AccountsDialogsHost)[0];
-      const [relay] = findAll(AccountsDialogsHost(host.props), (node) => node.props?.open && node.props?.configRevision === 17);
+      const hostTree = AccountsDialogsHost(host.props);
+      const poolDialogs = findAll(hostTree, (node) => typeof node.type === 'function' && node.type.name === 'AccountPoolDialogs')[0];
+      const [relay] = findAll(poolDialogs ? poolDialogs.type(poolDialogs.props) : hostTree, (node) => node.props?.open && node.props?.configRevision === 17);
       await relay.props.onSave({ enabled: false }, relay.props.configRevision);
       assert.deepEqual(writes, [[{ enabled: false }, 17]]);
     }

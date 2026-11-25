@@ -1,6 +1,6 @@
 import React from 'react';
-import { useTranslation } from '../../i18n';
-import { fillTemplate } from '../../domain/model/providerUtils';
+import { useTranslation } from '../../../../i18n';
+import { fillTemplate } from '../../../../domain/model/providerUtils';
 import {
   cleanModelId,
   formatLatencyDuration,
@@ -9,7 +9,7 @@ import {
   getFirstTokenLatencyTier,
   latencyTierColor,
   type ModelLatencyStat,
-} from '../../domain/model/latencyStats';
+} from '../../../../domain/model/latencyStats';
 
 /** 模型 chip 的搜索文本（展示名 + 原始 id + 清洗后 id）。 */
 export function modelLatencySearchText(stat: ModelLatencyStat): string {

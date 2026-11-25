@@ -5,16 +5,16 @@ import {
   prepareUsageTrendBuckets,
 } from '../domain/usage/chartGeometry';
 import {
+  compactTokens,
   formatCnyAmount,
+  formatCompactCnyAxis,
   formatCount,
+  formatCurrencyTwoDecimals,
   formatShortDate,
   formatUsageAxisLabel,
 } from '../domain/usage/usageNumberFormatter';
 import type { usageTokenColors } from '../domain/usage/usageTokens';
 import {
-  compactTokens,
-  formatCompactCnyAxis,
-  formatCurrencyTwoDecimals,
   type TrayCopy,
   type TrayTimeRange,
   type TrayTrendMetric,

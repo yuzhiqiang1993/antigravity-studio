@@ -31,24 +31,12 @@ import type { RelayDialogDraftInit } from './useAccountsDialogState';
 
 const EMPTY_PREFERRED_MODELS_MAP: Record<string, string[]> = {};
 
-export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
-  const { t, refreshServingState, language, openModelDispatchDialog } = props;
-
-  const relaySettingsSnapshotState = useRelaySettingsSnapshot(props);
-  const { configRevision, relayConfig, excludedAccountSet, preferredModelsByAccountId } = relaySettingsSnapshotState;
-
+function useRelayPersistence(
+  { t, refreshServingState }: UseRelayConfigActionsOptions,
+  configRevision: number | null,
+) {
   const relaySavePending = useRef(false);
   const [relaySaving, setRelaySaving] = useState(false);
-
-  const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
-  const { relayDisableReason, poolAccountCount, dashboardHostAccount } = relayMembershipState;
-
-  const relayPreviewState = useRelayPreview(
-    props,
-    relaySettingsSnapshotState,
-    props.showRelayConfigModal ? relayMembershipState : { ...relayMembershipState, dashboardHostAccount: null },
-  );
-  const { relayPreviewGroup, setRelayPreviewGroup, topRelayAccounts } = relayPreviewState;
 
   const saveRelayConfig = async (
     next: AccountPoolRelayConfig,
@@ -94,10 +82,19 @@ export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
       (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
     );
 
+  return { relaySavePending, relaySaving, saveRelayConfig, refreshRelayConfig, handleQuickRelaySave };
+}
+
+function useRelayQuickHandlers(
+  { t, language, openModelDispatchDialog }: UseRelayConfigActionsOptions,
+  relayConfig: AccountPoolRelayConfig,
+  relayDisableReason: ReturnType<typeof resolveRelayPoolDisableReason>,
+  handleQuickRelaySave: (next: AccountPoolRelayConfig, successMessage?: string) => Promise<boolean>,
+) {
   const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
     handleQuickRelaySave(
       { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, strategy },
-      `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
+      `${t('accountsPoolStrategyLabel')}: ${accountPoolStrategyLabel(strategy, t, language)}`,
     );
 
   const handleToggleModelDispatch = (enabled: boolean) => {
@@ -124,29 +121,42 @@ export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
   const handleUpdateCandidateMinPercent = (percent: number) =>
     handleQuickRelaySave(
       { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, candidate_min_percent: percent },
-      `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
+      `${t('accountsPoolThreshold')} ${percent}%`,
     );
+
+  return { handleSelectStrategy, handleToggleModelDispatch, handleToggleRelayEnabled, handleUpdateCandidateMinPercent };
+}
+
+export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
+  const relaySettingsSnapshotState = useRelaySettingsSnapshot(props);
+  const { configRevision, relayConfig, excludedAccountSet, preferredModelsByAccountId } = relaySettingsSnapshotState;
+
+  const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
+  const { relayDisableReason, poolAccountCount, dashboardHostAccount } = relayMembershipState;
+
+  const relayPreviewState = useRelayPreview(
+    props,
+    relaySettingsSnapshotState,
+    props.showRelayConfigModal ? relayMembershipState : { ...relayMembershipState, dashboardHostAccount: null },
+  );
+  const { relayPreviewGroup, setRelayPreviewGroup, topRelayAccounts } = relayPreviewState;
+
+  const persistence = useRelayPersistence(props, configRevision);
+  const quickHandlers = useRelayQuickHandlers(props, relayConfig, relayDisableReason, persistence.handleQuickRelaySave);
 
   return {
     configRevision,
     relayConfig,
     excludedAccountSet,
     preferredModelsByAccountId,
-    relaySavePending,
-    relaySaving,
     poolAccountCount,
     relayDisableReason,
     dashboardHostAccount,
     relayPreviewGroup,
     setRelayPreviewGroup,
     topRelayAccounts,
-    saveRelayConfig,
-    refreshRelayConfig,
-    handleQuickRelaySave,
-    handleSelectStrategy,
-    handleToggleModelDispatch,
-    handleToggleRelayEnabled,
-    handleUpdateCandidateMinPercent,
+    ...persistence,
+    ...quickHandlers,
   };
 }
 

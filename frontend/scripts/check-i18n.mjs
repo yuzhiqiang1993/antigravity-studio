@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 校验 frontend/src/i18n 词典一致性：
- * 1. 各按域模块（locales/{zh-CN,en-US}/* 与 l6_global）中英文 key 集合必须 100% 对齐；
+ * 1. 各按域模块（locales/{zh-CN,en-US}/*）中英文 key 集合必须 100% 对齐；
  * 2. 跨模块禁止重复定义同名 key（避免展开合并时静默覆盖）；
  * 3. 所有词条值必须为非空字符串。
  */
@@ -23,7 +23,8 @@ import { ZH_SETTINGS } from '../src/i18n/locales/zh-CN/settings.ts';
 import { EN_SETTINGS } from '../src/i18n/locales/en-US/settings.ts';
 import { ZH_TRAY } from '../src/i18n/locales/zh-CN/tray.ts';
 import { EN_TRAY } from '../src/i18n/locales/en-US/tray.ts';
-import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
+import { ZH_GLOBAL } from '../src/i18n/locales/zh-CN/global.ts';
+import { EN_GLOBAL } from '../src/i18n/locales/en-US/global.ts';
 
 const MODULES = [
   { name: 'locales/common', zh: ZH_COMMON, en: EN_COMMON },
@@ -35,7 +36,7 @@ const MODULES = [
   { name: 'locales/usage', zh: ZH_USAGE, en: EN_USAGE },
   { name: 'locales/settings', zh: ZH_SETTINGS, en: EN_SETTINGS },
   { name: 'locales/tray', zh: ZH_TRAY, en: EN_TRAY },
-  { name: 'l6_global', zh: L6_GLOBAL_ZH, en: L6_GLOBAL_EN },
+  { name: 'locales/global', zh: ZH_GLOBAL, en: EN_GLOBAL },
 ];
 
 const errors = [];

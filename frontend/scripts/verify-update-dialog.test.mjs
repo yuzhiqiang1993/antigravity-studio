@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterAll, mock, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { L6_SETTINGS_ZH as s } from '../src/i18n/l6_settings.ts';
+import { ZH_SETTINGS as s } from '../src/i18n/locales/zh-CN/settings.ts';
 
 const languageDescriptor = Object.getOwnPropertyDescriptor(navigator, 'language');
 Object.defineProperty(navigator, 'language', { configurable: true, value: 'zh-CN' });

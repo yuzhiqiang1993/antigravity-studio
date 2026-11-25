@@ -1,6 +1,5 @@
 import type React from 'react';
 import type { AccountPoolRelayConfig } from '../types/ipc';
-import { formatCount } from '../domain/usage/usageNumberFormatter';
 import { translateMessage } from '../i18n/lookup';
 import type { I18nKey } from '../i18n/types';
 import {
@@ -280,72 +279,4 @@ export function getTrayLedgerContainerStyle(isDark: boolean): React.CSSPropertie
       : 'color-mix(in srgb, var(--md-sys-color-surface) 94%, var(--md-sys-color-surface-variant))',
     border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
   };
-}
-
-function trimTrailingZeros(formatted: string): string {
-  return formatted.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
-}
-
-/**
- * 紧凑 K/M/B Token 缩写（如 176M、42.8K、1.25B、0）。
- */
-export function compactTokens(value: number): string {
-  const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  if (safe === 0) return '0';
-  if (safe >= 1_000_000_000) {
-    const b = safe / 1_000_000_000;
-    return b >= 100 ? `${Math.round(b)}B` : `${trimTrailingZeros(b.toFixed(2))}B`;
-  }
-  if (safe >= 1_000_000) {
-    const m = safe / 1_000_000;
-    return m >= 100 ? `${Math.round(m)}M` : `${trimTrailingZeros(m.toFixed(1))}M`;
-  }
-  if (safe >= 1_000) {
-    const k = safe / 1_000;
-    return k >= 100 ? `${Math.round(k)}K` : `${trimTrailingZeros(k.toFixed(1))}K`;
-  }
-  return String(safe);
-}
-
-/**
- * 金额固定保留 2 位小数并带千分位（如 198.34、1,240.50、0.00）。
- */
-export function formatCurrencyTwoDecimals(value: number): string {
-  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  const roundedCents = Math.round(safe * 100);
-  const whole = Math.floor(roundedCents / 100);
-  const cents = String(roundedCents % 100).padStart(2, '0');
-  return `${formatCount(whole)}.${cents}`;
-}
-
-/**
- * 美元副标题金额：常规保留 2 位小数带千分位；非零但不足 1 美分时最多保留 4 位小数避免误显 0.00。
- */
-export function formatUsdSubtitle(value: number): string {
-  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  if (safe > 0 && safe < 0.01) {
-    return trimTrailingZeros(safe.toFixed(4));
-  }
-  return formatCurrencyTwoDecimals(safe);
-}
-
-/**
- * 趋势图 Y 轴紧凑金额刻度（如 ¥0、¥0.50、¥18.5、¥240、¥1.2K）。
- */
-export function formatCompactCnyAxis(value: number): string {
-  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  if (safe <= 0) return '¥0';
-  if (safe >= 10_000) {
-    return `¥${trimTrailingZeros((safe / 1_000).toFixed(0))}K`;
-  }
-  if (safe >= 1_000) {
-    return `¥${trimTrailingZeros((safe / 1_000).toFixed(1))}K`;
-  }
-  if (safe >= 100) {
-    return `¥${Math.round(safe)}`;
-  }
-  if (safe >= 1) {
-    return `¥${trimTrailingZeros(safe.toFixed(1))}`;
-  }
-  return `¥${safe.toFixed(2)}`;
 }

@@ -1,10 +1,15 @@
 import { zhCN } from './zh_CN.ts';
 import { enUS } from './en_US.ts';
-import { L5_SESSIONS_ZH, L5_SESSIONS_EN } from './l5_sessions.ts';
-import { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from './l5_activity.ts';
-import { L5_USAGE_ZH, L5_USAGE_EN } from './l5_usage.ts';
-import { L6_SETTINGS_ZH, L6_SETTINGS_EN } from './l6_settings.ts';
-import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from './l6_global.ts';
+import { ZH_SESSIONS } from './locales/zh-CN/sessions.ts';
+import { EN_SESSIONS } from './locales/en-US/sessions.ts';
+import { ZH_ACTIVITY } from './locales/zh-CN/activity.ts';
+import { EN_ACTIVITY } from './locales/en-US/activity.ts';
+import { ZH_USAGE } from './locales/zh-CN/usage.ts';
+import { EN_USAGE } from './locales/en-US/usage.ts';
+import { ZH_SETTINGS } from './locales/zh-CN/settings.ts';
+import { EN_SETTINGS } from './locales/en-US/settings.ts';
+import { ZH_GLOBAL } from './locales/zh-CN/global.ts';
+import { EN_GLOBAL } from './locales/en-US/global.ts';
 import { ZH_TRAY } from './locales/zh-CN/tray.ts';
 import { EN_TRAY } from './locales/en-US/tray.ts';
 import type { I18nDictionary, I18nKey, SupportedLanguage, TranslationParams } from './types.ts';
@@ -14,21 +19,21 @@ import type { I18nDictionary, I18nKey, SupportedLanguage, TranslationParams } fr
  */
 export const ZH_DICT: I18nDictionary = {
   ...zhCN,
-  ...L5_SESSIONS_ZH,
-  ...L5_ACTIVITY_ZH,
-  ...L5_USAGE_ZH,
-  ...L6_SETTINGS_ZH,
-  ...L6_GLOBAL_ZH,
+  ...ZH_SESSIONS,
+  ...ZH_ACTIVITY,
+  ...ZH_USAGE,
+  ...ZH_SETTINGS,
+  ...ZH_GLOBAL,
   ...ZH_TRAY,
 } satisfies I18nDictionary;
 
 export const EN_DICT: I18nDictionary = {
   ...enUS,
-  ...L5_SESSIONS_EN,
-  ...L5_ACTIVITY_EN,
-  ...L5_USAGE_EN,
-  ...L6_SETTINGS_EN,
-  ...L6_GLOBAL_EN,
+  ...EN_SESSIONS,
+  ...EN_ACTIVITY,
+  ...EN_USAGE,
+  ...EN_SETTINGS,
+  ...EN_GLOBAL,
   ...EN_TRAY,
 } satisfies I18nDictionary;
 

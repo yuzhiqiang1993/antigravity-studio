@@ -174,7 +174,7 @@ function useTagDialogMutations(
       await useAccountStore.getState().fetchCustomTags();
       setShowTagsModal(false);
       setAccountForTags(null);
-      notify.success(t('accountsTagSaveSuccess' as never) || '标签更新成功');
+      notify.success(t('accountsTagSaveSuccess'));
       onRefresh();
     },
     [accountForTags, setShowTagsModal, setAccountForTags, onRefresh, t],
@@ -241,7 +241,7 @@ function useAccountSettingMutations(
         cfg.backgroundIntervalSeconds,
       );
       await useConfigStore.getState().fetchConfig();
-      notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
+      notify.success(t('accountsQuotaRefreshConfigSaved'));
     },
     [t],
   );

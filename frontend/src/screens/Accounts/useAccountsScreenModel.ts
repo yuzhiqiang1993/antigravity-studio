@@ -1,5 +1,5 @@
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
+import type { AccountInfo, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useConfigStore } from '../../stores/useConfigStore';
@@ -8,24 +8,17 @@ import { useAccountViewStore } from '../../stores/useAccountViewStore';
 import { useTranslation } from '../../i18n';
 import { type AccountCardHandlers } from './AccountCardItem';
 import { useAccountActions } from './useAccountActions';
+import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import { useAccountsRuntimeSync } from './hooks/useAccountsRuntimeSync';
 import { useRelayConfigActions } from './hooks/useRelayConfigActions';
 import { useAccountsListPipeline } from './hooks/useAccountsListPipeline';
-import type { RelayDialogDraftInit } from './hooks/useAccountsDialogState';
+import type { OpenRelayConfigRequest, RelayDialogDraftInit } from './hooks/useAccountsDialogState';
 
 export interface AccountsScreenProps {
-  accounts?: AccountInfo[];
-  quotas?: Record<string, AccountQuotaSnapshot>;
   onRefresh?: () => void;
-  isDark?: boolean;
   onNavigateToSession?: (sessionId: string) => void;
-  openRelayConfigRequest?: {
-    nonce: number;
-    modelDispatchEnabled?: boolean;
-    tab?: 'accounts' | 'pool';
-    focusAccountId?: string | null;
-  } | null;
+  openRelayConfigRequest?: OpenRelayConfigRequest | null;
   onConsumeOpenRelayConfigRequest?: () => void;
 }
 
@@ -55,18 +48,15 @@ export interface AccountCardDialogBridge {
   setShowAddModal: Dispatch<SetStateAction<boolean>>;
 }
 
-export function useAccountsView(
-  { accounts: propAccounts, quotas: propQuotas }: AccountsScreenProps
-) {
-  const storeAccounts = useAccountStore((s) => s.accounts);
+export function useAccountsView() {
+  const accounts = useAccountStore((s) => s.accounts);
   const customTags = useAccountStore((s) => s.customTags);
   const suppressedHostSyncEmails = useAccountStore((s) => s.suppressedHostSyncEmails);
-  const storeQuotas = useAccountStore((s) => s.quotas);
-  const accounts = propAccounts ?? storeAccounts;
-  const quotas = propQuotas ?? storeQuotas;
+  const quotas = useAccountStore((s) => s.quotas);
   const quotaRefreshFailures = useAccountStore((state) => state.quotaRefreshFailures);
   const availabilityNowSeconds = useQuotaResetClock(quotas);
   const { t, s, language } = useTranslation();
+  const isDark = useIsDarkTheme();
   const isDebugMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
 
   // 1. 页面级视图与筛选状态
@@ -95,7 +85,7 @@ export function useAccountsView(
   const quotaActiveIntervalSeconds = useConfigStore((state) => state.config?.quota_active_interval_seconds ?? 60);
   const quotaBackgroundIntervalSeconds = useConfigStore((state) => state.config?.quota_background_interval_seconds ?? 1800);
   return {
-    isDebugMode, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
+    isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, language, customTags,
     setModelTab, searchQuery, selectedTag, tierFilter, setTierFilter, sortMode, setSortMode,
     sortDirection, setSortDirection, isCompactMode, isPrivacyMode, availabilityNowSeconds, s,

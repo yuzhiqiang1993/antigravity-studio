@@ -565,19 +565,10 @@ async function main() {
   };
   const zhKeys = dictKeys('src/i18n/zh_CN.ts');
   const enKeys = dictKeys('src/i18n/en_US.ts');
-  const domainLocales = ['common', 'overview', 'accounts', 'models', 'sessions', 'activity', 'usage', 'settings', 'tray'];
+  const domainLocales = ['common', 'overview', 'accounts', 'models', 'sessions', 'activity', 'usage', 'settings', 'tray', 'global'];
   for (const domain of domainLocales) {
     for (const key of dictKeys(`src/i18n/locales/zh-CN/${domain}.ts`)) zhKeys.add(key);
     for (const key of dictKeys(`src/i18n/locales/en-US/${domain}.ts`)) enKeys.add(key);
-  }
-  // 各攻坚线增量词条（l5_*/l6_*）在运行时合并进同一字典，校验必须一并纳入，
-  // 否则新增分区词条会被误判为悬空键。
-  const incrementalDirs = ['l5_sessions', 'l5_activity', 'l5_usage', 'l6_settings', 'l6_global'];
-  for (const name of incrementalDirs) {
-    for (const key of dictKeys(`src/i18n/${name}.ts`)) {
-      zhKeys.add(key);
-      enKeys.add(key);
-    }
   }
 
   const onlyZh = [...zhKeys].filter((k) => !enKeys.has(k));

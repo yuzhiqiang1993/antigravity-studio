@@ -2,14 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { BarChart3, Coins } from 'lucide-react';
 import type { UsageStats } from '../types';
 import {
+  compactTokens,
   formatCount,
+  formatCurrencyTwoDecimals,
   formatPercent,
+  formatUsdSubtitle,
 } from '../domain/usage/usageNumberFormatter';
 import { usageTokenColors } from '../domain/usage/usageTokens';
 import {
-  compactTokens,
-  formatCurrencyTwoDecimals,
-  formatUsdSubtitle,
   getTrayBentoCardStyle,
   type TrayCopy,
   type TrayTimeRange,

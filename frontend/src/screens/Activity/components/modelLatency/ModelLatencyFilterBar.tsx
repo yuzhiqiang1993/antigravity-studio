@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Check, Clock, Gauge, Layers, Search, Zap } from 'lucide-react';
-import { useTranslation } from '../../i18n';
-import { StudioButton } from '../StudioButton';
-import { StudioSegmented } from '../StudioSegmented';
-import { StudioTextField } from '../StudioTextField';
+import { useTranslation } from '../../../../i18n';
+import { StudioButton } from '../../../../components/StudioButton';
+import { StudioSegmented } from '../../../../components/StudioSegmented';
+import { StudioTextField } from '../../../../components/StudioTextField';
 import {
   cleanModelId,
   formatLatencyDuration,
@@ -14,7 +14,7 @@ import {
   type LatencyAggregates,
   type ModelLatencySortKey,
   type ModelLatencyStat,
-} from '../../domain/model/latencyStats';
+} from '../../../../domain/model/latencyStats';
 
 /** 模型 chip 的搜索筛选胶囊。 */
 const ModelFilterChip: React.FC<{
