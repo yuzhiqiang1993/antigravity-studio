@@ -94,8 +94,7 @@ func languageServerHost(s ProcessSnapshot) (model.HostType, bool) {
 		return "", false
 	}
 	name := path.Base(executable)
-	dataDir := strings.ToLower(extractCommandFlag(s.CommandLine, "--app_data_dir"))
-	subclient := strings.ToLower(extractCommandFlag(s.CommandLine, "--subclient_type"))
+
 	binDir := path.Dir(executable)
 	embeddedIDE := strings.HasSuffix(binDir, "/extensions/antigravity/bin")
 	product := ""
@@ -110,19 +109,23 @@ func languageServerHost(s ProcessSnapshot) (model.HostType, bool) {
 	extensionDir := path.Dir(binDir)
 	extension := path.Base(binDir) == "bin" && path.Base(path.Dir(extensionDir)) == "extensions" &&
 		antigravityExtensionDirPattern.MatchString(path.Base(extensionDir))
+	// IDE 的内置 extensions/antigravity/bin 位于同名产品目录下，优先视作 IDE。
+	return languageServerOwner(s, isAgy, ide, app && !embeddedIDE, extension)
+}
+
+func languageServerOwner(s ProcessSnapshot, isAgy, ide, app, extension bool) (model.HostType, bool) {
 	// Generic language_server binaries need product-specific installation
 	// evidence; neither an editor ancestor nor a generic flag proves it.
 	if !isAgy {
 		if !ide && !app && !extension {
 			return "", false
 		}
+
+		dataDir := strings.ToLower(extractCommandFlag(s.CommandLine, "--app_data_dir"))
+		subclient := strings.ToLower(extractCommandFlag(s.CommandLine, "--subclient_type"))
 		ide = ide || dataDir == "antigravity-ide" || subclient == "ide"
 	}
 
-	// IDE 的内置 extensions/antigravity/bin 位于同名产品目录下，优先视作 IDE。
-	if embeddedIDE {
-		app = false
-	}
 	var owner model.HostType
 	for host, matches := range map[model.HostType]bool{
 		model.HostTypeIDE: ide, model.HostTypeApp: app, model.HostTypeExtension: extension,
@@ -205,6 +208,12 @@ func uncertainLanguageServerTarget(process ProcessSnapshot, hostType model.HostT
 // resolveProcessAncestry uses only a single process table; missing or ambiguous links
 // cannot establish ownership. Explicit executable layouts still stand on their own.
 func resolveProcessAncestry(snapshots []ProcessSnapshot, configured ...map[model.HostType]string) []ProcessSnapshot {
+	return resolveAncestryWith(snapshots, func(parent ProcessSnapshot) (model.HostType, uint8) {
+		return installedMainHost(parent, configured...)
+	})
+}
+
+func resolveAncestryWith(snapshots []ProcessSnapshot, mainOwner func(ProcessSnapshot) (model.HostType, uint8)) []ProcessSnapshot {
 	byPID := make(map[int]ProcessSnapshot, len(snapshots))
 	duplicates := make(map[int]bool)
 	for _, s := range snapshots {
@@ -237,34 +246,20 @@ func resolveProcessAncestry(snapshots []ProcessSnapshot, configured ...map[model
 				complete = owner != ""
 				break
 			}
-			// Linux start times are clock ticks; current PPID is kernel-maintained
-			// and both /proc identities were sampled consistently around argv/exe.
-			equalCoarse := parent.startTime == child.startTime && child.startTimeCoarse && parent.startTimeCoarse && !child.executableUnverified && !parent.executableUnverified
-			if duplicates[pid] || seen[pid] || (child.startTime != 0 && parent.startTime != 0 && (parent.startTime > child.startTime || (parent.startTime == child.startTime && !equalCoarse))) {
+			if duplicates[pid] || seen[pid] || invalidParentStart(child, parent) {
 				complete = false
 				break
 			}
 			seen[pid] = true
 			cacheable = cacheable && parent.startTime != 0 && !parent.startTimeUnverified && !parent.executableUnverified && parent.executablePath != ""
 			fmt.Fprintf(&evidence, "%d:%d:%d:%q;", parent.PID, parent.PPID, parent.startTime, parent.executablePath)
-			host := trustedEditorMain(parent)
-			if !parent.executableUnverified && parent.executablePath != "" && !isStudioProcess(processExecutable(parent)) && !hasCommandFlag(parent.CommandLine, "--type") {
-				for _, paths := range configured {
-					for configuredHost, executable := range paths {
-						if (configuredHost == model.HostTypeIDE || configuredHost == model.HostTypeExtension) && sameControlPath(parent.executablePath, executable) {
-							if host != "" && host != configuredHost {
-								s.ancestryConflict = true
-							}
-							s.ancestryPossible |= ancestryHostBit(configuredHost)
-							host = configuredHost
-						}
-					}
-				}
+			host, possible := mainOwner(parent)
+			if possible != ancestryHostBit(host) {
+				s.ancestryConflict = true
+				s.ancestryPossible |= possible
 			}
-			if host == "" && trustedAppMain(parent) {
-				host = model.HostTypeApp
-			}
-			if host != "" {
+			// CLI 的可执行文件可以是共享 hub；它不能作为编辑器归属的祖先证据。
+			if host != "" && host != model.HostTypeCLI {
 				s.ancestryPossible |= ancestryHostBit(host)
 				if owner != "" && owner != host {
 					s.ancestryConflict = true
@@ -289,6 +284,38 @@ func resolveProcessAncestry(snapshots []ProcessSnapshot, configured ...map[model
 		}
 	}
 	return result
+}
+
+func invalidParentStart(child, parent ProcessSnapshot) bool {
+	// Linux start times are clock ticks; a verified parent and child can start in the same tick.
+	equalCoarse := child.startTimeCoarse && parent.startTimeCoarse && !child.executableUnverified && !parent.executableUnverified
+	return child.startTime != 0 && parent.startTime != 0 && (parent.startTime > child.startTime || (parent.startTime == child.startTime && !equalCoarse))
+}
+
+func configuredHostOwner(executable string, owner model.HostType, configured ...map[model.HostType]string) (model.HostType, uint8) {
+	possible := ancestryHostBit(owner)
+	for _, paths := range configured {
+		for host, entry := range paths {
+			if sameControlPath(executable, entry) {
+				owner = canonicalHostType(host)
+				possible |= ancestryHostBit(owner)
+			}
+		}
+	}
+	return owner, possible
+}
+
+func installedMainHost(s ProcessSnapshot, configured ...map[model.HostType]string) (model.HostType, uint8) {
+	if s.executablePath == "" || s.executableUnverified || isStudioProcess(processExecutable(s)) || hasCommandFlag(s.CommandLine, "--type") || isLanguageServerProcess(s) {
+		return "", 0
+	}
+	owner := trustedEditorMain(s)
+	if trustedAppMain(s) {
+		owner = model.HostTypeApp
+	} else if name := path.Base(processExecutable(s)); (name == "agy" || name == "agy.exe") && trustedDefaultControlPath(s, model.HostTypeCLI) {
+		owner = model.HostTypeCLI
+	}
+	return configuredHostOwner(s.executablePath, owner, configured...)
 }
 
 func trustedAppMain(s ProcessSnapshot) bool {

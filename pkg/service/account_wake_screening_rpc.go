@@ -261,10 +261,10 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		if report != nil && report.PrimaryAccountUpdated {
 			appliedEmail := strings.TrimSpace(report.AppliedAccount.Profile.Email)
 			if model.IsValidAccountEmail(appliedEmail) {
-				if req.ApplyToAppCli && (report.Targets[model.HostTypeApp].Status == model.SwitchTargetConfirmed || (req.RestartApp && report.AppWasRunning)) {
+				if req.ApplyToAppCli && report.Targets[model.HostTypeApp].Status == model.SwitchTargetConfirmed {
 					s.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, appliedEmail)
 				}
-				if req.ApplyToIDE && (report.Targets[model.HostTypeIDE].Status == model.SwitchTargetConfirmed || (req.RestartIDE && report.IDEWasRunning)) {
+				if req.ApplyToIDE && report.Targets[model.HostTypeIDE].Status == model.SwitchTargetConfirmed {
 					s.hostAccountSync.RecordObservedHostEmail(model.HostTypeIDE, appliedEmail)
 				}
 			}

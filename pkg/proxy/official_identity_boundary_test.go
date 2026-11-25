@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func withTestHostConnection(r *http.Request) *http.Request {
+	r.RemoteAddr = "127.0.0.1:45678"
+	local := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8456}
+	return r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, local))
+}
 
 func TestControlPlaneModelCannotOverrideHostIdentity(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
@@ -29,9 +36,7 @@ func TestControlPlaneModelCannotOverrideHostIdentity(t *testing.T) {
 		return ""
 	})
 	source := ""
-	previous := requestctx.GetClientSourceResolver()
-	requestctx.SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return source }})
-	t.Cleanup(func() { requestctx.SetDefaultClientSourceResolver(previous) })
+	s.SetClientSourceResolver(ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return source }})
 	const body = `{"model":"byok-deepseek-v3","request":{"model":"claude-sonnet-4"}}`
 	for _, path := range []string{"/v1internal:loadCodeAssist", "/v1internal/hash/retrieveUserQuotaSummary", "/v1internal:fetchAvailableModels"} {
 		for _, owner := range []string{"", "Antigravity CLI", "VS Code"} {
@@ -44,7 +49,7 @@ func TestControlPlaneModelCannotOverrideHostIdentity(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader("denied"))}, nil
 			})}
-			r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			r := withTestHostConnection(httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
 			r.Header.Set("X-Antigravity-Client", "VS Code") // display hint is not credential evidence
 			w := httptest.NewRecorder()
 			s.handleFallback(w, r)
@@ -154,6 +159,146 @@ func TestGenerationAccessDenialIsTerminal(t *testing.T) {
 			}
 		}
 	})
+
+	// 4. ACCESS_TOKEN_SCOPE_INSUFFICIENT 仅表示当前令牌缺少本次操作权限，应终止本次请求，
+	// 绝不触发封号式切号、不将整个账号持久化为 ERROR，也不写入整号全局冷却。
+	t.Run("ACCESS_TOKEN_SCOPE_INSUFFICIENT does not poison whole account", func(t *testing.T) {
+		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+		if err := s.configStore.Update(func(c *model.AppConfig) error { c.AccountPoolRelayConfig.ExcludedAccountIDs = nil; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if snap, ok := s.accountStore.GetQuotaSnapshot("primary"); ok {
+			family := "claude"
+			snap.Models = append(snap.Models, model.ModelQuotaInfo{ID: "claude-opus-4", Family: &family, Window: model.QuotaWindowUnknown})
+			if err := s.accountStore.SaveQuotaSnapshot("primary", snap); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var quotaRefreshes int
+		s.quotaRefreshTrigger = func(string, time.Time) { quotaRefreshes++ }
+		var auths []string
+		body := `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Request had insufficient authentication scopes.","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`
+		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+			auths = append(auths, r.Header.Get("Authorization"))
+			return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		w := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+		if w.Code != 403 || len(auths) != 1 || auths[0] != "Bearer primary-token" {
+			t.Fatalf("scope insufficient should terminate without failover: status=%d auths=%v", w.Code, auths)
+		}
+		if quotaRefreshes != 0 {
+			t.Fatalf("scope insufficient must not trigger quota refresh, got %d", quotaRefreshes)
+		}
+		acc, err := s.accountStore.GetAccount(context.Background(), "primary")
+		if err != nil || acc == nil || acc.Status == model.AccountStatusError {
+			t.Fatalf("scope insufficient poisoned account status: %+v err=%v", acc, err)
+		}
+		// 账号在同模型与另一模型上均不应被写入 30 分钟冷却或整号封禁。
+		for _, modelName := range []string{"claude-sonnet-4", "claude-opus-4"} {
+			nextAuth := ""
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				nextAuth = r.Header.Get("Authorization")
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`))}, nil
+			})}
+			nextReq := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"`+modelName+`"}`))
+			nextReq.Header.Set("Authorization", "Bearer primary-token")
+			nextW := httptest.NewRecorder()
+			s.handleOfficialRequest(nextW, nextReq)
+			if nextW.Code != 200 || nextAuth != "Bearer primary-token" {
+				t.Fatalf("scope insufficient blocked primary on %s: status=%d auth=%q body=%s", modelName, nextW.Code, nextAuth, nextW.Body.String())
+			}
+		}
+	})
+}
+
+func TestRelayDisabledGenerationRequiresConfirmedPortOwner(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.configStore.Update(func(c *model.AppConfig) error { c.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s.SetHostActiveEmailProvider(func(source string) string {
+		if source == "VS Code" {
+			return "backup@example.invalid"
+		}
+		return ""
+	})
+	portOwner := ""
+	s.SetClientSourceResolver(ClientSourceDetectors{
+		ResolvePortClientFn: func(int, int) string { return "VS Code" },
+		ResolveConnClientFn: func(remote, local string) string {
+			if remote != "127.0.0.1:45678" || local != "127.0.0.1:8456" {
+				t.Fatalf("unexpected connection endpoints: %s -> %s", remote, local)
+			}
+			return portOwner
+		},
+	})
+
+	for _, owner := range []string{"", "Antigravity CLI", "VS Code"} {
+		portOwner = owner
+		calls := 0
+		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if got := r.Header.Get("Authorization"); got != "Bearer backup-token" {
+				t.Fatalf("owner=%q wrong token %q", owner, got)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`))}, nil
+		})}
+		req := withTestHostConnection(httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"claude-sonnet-4"}`)))
+		req.Header.Set("X-Antigravity-Client", "VS Code") // 展示来源不能当成无凭据时的本地身份授权
+		w := httptest.NewRecorder()
+		s.handleOfficialRequest(w, req)
+		if owner == "VS Code" {
+			if w.Code != 200 || calls != 1 {
+				t.Fatalf("confirmed owner=%q failed: status=%d calls=%d body=%s", owner, w.Code, calls, w.Body.String())
+			}
+		} else if w.Code != 502 || calls != 0 {
+			t.Fatalf("unconfirmed owner=%q borrowed VS Code credentials: status=%d calls=%d", owner, w.Code, calls)
+		}
+	}
+}
+
+func TestHostCredentialAndObservationRequireConnection(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	s.SetHostActiveEmailProvider(func(string) string { return "backup@example.invalid" })
+	var observed model.HostType
+	s.SetOnObservedHostAccount(func(host model.HostType, _ string) { observed = host })
+	for _, tc := range []string{"legacy resolver", "port only", "missing local", "invalid remote", "non-loopback remote", "unknown owner", "confirmed"} {
+		t.Run(tc, func(t *testing.T) {
+			r := withTestHostConnection(httptest.NewRequest(http.MethodGet, "/", nil))
+			switch tc {
+			case "missing local":
+				r = r.WithContext(t.Context())
+			case "invalid remote":
+				r.RemoteAddr = ""
+			case "non-loopback remote":
+				r.RemoteAddr = "192.0.2.1:45678"
+			}
+			detectors := ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "VS Code" }}
+			if tc != "port only" {
+				detectors.ResolveConnClientFn = func(string, string) string {
+					if tc == "unknown owner" {
+						return ""
+					}
+					return "VS Code"
+				}
+			}
+			if tc == "legacy resolver" {
+				s.SetClientSourceResolver(struct{ ClientSourceResolver }{detectors})
+			} else {
+				s.SetClientSourceResolver(detectors)
+			}
+			observed = ""
+			s.observeRequestHostAccount(r, "backup-token")
+			account := s.controlPlaneAccount(r, "")
+			if tc == "confirmed" {
+				if observed != model.HostTypeVSCode || account == nil || account.ID != "backup" {
+					t.Fatal("verified connection did not identify the host for both operations")
+				}
+			} else if observed != "" || account != nil {
+				t.Fatal("unverified connection used for credential selection or observation")
+			}
+		})
+	}
 }
 
 func TestStopRetryNarrowingDoesNotBlockSanitizeOrNormalFailover(t *testing.T) {

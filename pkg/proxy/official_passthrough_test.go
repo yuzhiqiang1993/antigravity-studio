@@ -22,9 +22,7 @@ import (
 )
 
 func TestOfficialDisabledHostCredentials(t *testing.T) {
-	previous := requestctx.GetClientSourceResolver()
-	requestctx.SetDefaultClientSourceResolver(ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "Antigravity IDE" }})
-	t.Cleanup(func() { requestctx.SetDefaultClientSourceResolver(previous) })
+
 	for _, entry := range []struct {
 		path   string
 		direct bool
@@ -32,6 +30,7 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 		for _, identity := range []string{"known token", "unknown token", "unknown token with current host", "host credentials", "expired token", "missing credentials", "host missing credentials"} {
 			t.Run(fmt.Sprintf("%s/direct=%t/%s", entry.path, entry.direct, identity), func(t *testing.T) {
 				s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+				s.SetClientSourceResolver(ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return "Antigravity IDE" }})
 				if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
 					t.Fatal(err)
 				}
@@ -108,7 +107,7 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 				if strings.Contains(entry.path, "generateContent") {
 					body = `{"model":"claude-sonnet-4"}`
 				}
-				req := httptest.NewRequest(http.MethodPost, entry.path, strings.NewReader(body))
+				req := withTestHostConnection(httptest.NewRequest(http.MethodPost, entry.path, strings.NewReader(body)))
 				if incoming != "" {
 					req.Header.Set("Authorization", "Bearer "+incoming)
 				}

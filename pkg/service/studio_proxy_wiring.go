@@ -29,9 +29,17 @@ func wireProxyRouting(svc *StudioService) {
 		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
 			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
 		})
+		tracker := svc.portTracker()
 		proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
 			IsKnownVsCodeSessionFn: svc.vsCodeHelper().IsKnownVsCodeSession,
-			ResolvePortClientFn:    svc.portTracker().ResolveClient,
+			ResolvePortClientFn:    tracker.ResolveClient,
+			ResolveConnClientFn: func(remote, local string) string {
+				var paths map[string]string
+				if cfg := svc.configStore.ReadOnlySnapshot(); cfg != nil {
+					paths = cfg.CustomHostPaths
+				}
+				return tracker.ResolveConnClientWithPaths(remote, local, paths)
+			},
 		})
 	}
 }

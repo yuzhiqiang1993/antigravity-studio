@@ -3,9 +3,12 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +51,170 @@ func TestSharedAgyAncestry(t *testing.T) {
 			got, ok := languageServerHost(resolveProcessAncestry(tt.processes)[0])
 			if got != tt.want || ok != (tt.want != "") {
 				t.Fatalf("owner=%q known=%v, want %q", got, ok, tt.want)
+			}
+		})
+	}
+}
+
+func TestCredentialPortOwner(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	ext := ""
+	installRoot, mainEntry, serverDir := "/opt", "antigravity/antigravity", "antigravity/resources/bin"
+	ideEntry := "antigravity-ide/antigravity-ide"
+	switch runtime.GOOS {
+	case "darwin":
+		installRoot = "/Applications"
+		mainEntry, serverDir = "Antigravity.app/Contents/MacOS/Antigravity", "Antigravity.app/Contents/Resources/bin"
+		ideEntry = "Antigravity IDE.app/Contents/MacOS/Electron"
+	case "windows":
+		ext = ".exe"
+		t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		installRoot = filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs")
+		mainEntry, serverDir = "Antigravity/_/Antigravity.exe", "Antigravity/_/resources/bin"
+		ideEntry = "Antigravity IDE/_/Antigravity IDE.exe"
+	}
+	appPath := filepath.Join(installRoot, mainEntry)
+	pid := os.Getpid() + 100
+	proc := func(id, parent int, start uint64, path, args string) ProcessSnapshot {
+		return ProcessSnapshot{PID: id, PPID: parent, startTime: start, executablePath: path, CommandLine: path + args}
+	}
+	cli := proc(pid, 1, 20, filepath.Join(home, ".gemini", "bin", "agy"+ext), "")
+	hub := cli
+	hub.CommandLine += " --hub"
+	hub.PPID = pid + 1
+	editor := proc(hub.PPID, 1, 10, filepath.Join(home, "portable-editor"+ext), "")
+	pathFixture(t, editor.executablePath, []byte("fixture"), 0700)
+	ide := map[string]string{"ide": editor.executablePath}
+	vscode := map[string]string{"vscode": editor.executablePath}
+	conflict := map[string]string{"ide": editor.executablePath, "vscode": editor.executablePath}
+	loose := proc(pid, 1, 20, filepath.Join(home, "other", "agy"+ext), "")
+	unverified := cli
+	unverified.executableUnverified = true
+	withParent := func(s ProcessSnapshot, ppid int) ProcessSnapshot { s.PPID = ppid; return s }
+	launcher := proc(pid+2, pid+3, 5, filepath.Join(home, "launcher"+ext), "")
+	unreadable := launcher
+	unreadable.startTimeUnverified, unreadable.executableUnverified = true, true
+	launchedEditor := withParent(editor, launcher.PID)
+	outerApp := proc(launcher.PPID, 1, 1, appPath, "")
+	middle := proc(pid+4, editor.PID, 15, launcher.executablePath, "")
+	relayHub := withParent(hub, middle.PID)
+	unknownParent := editor
+	unknownParent.CommandLine = ""
+	portable := proc(pid, 1, 20, editor.executablePath, "")
+	otherRoot := filepath.Join(home, "other")
+	server := func(root string) ProcessSnapshot {
+		return proc(pid, 1, 20, filepath.Join(root, serverDir, "language_server"+ext), "")
+	}
+	editorAt := func(root string) ProcessSnapshot {
+		return proc(editor.PID, 1, 10, filepath.Join(root, ideEntry), "")
+	}
+	embeddedServer := func(root string) ProcessSnapshot {
+		return proc(pid, 1, 20, filepath.Join(root, filepath.Dir(serverDir), "app", "extensions", "antigravity", "bin", "language_server"+ext), "")
+	}
+	shadowEditor := editorAt(otherRoot)
+	shadowEditor.PID = pid
+	configuredApp := map[string]string{"app": filepath.Join(otherRoot, mainEntry)}
+	pathFixture(t, configuredApp["app"], []byte("fixture"), 0700)
+	for _, tc := range []struct {
+		name  string
+		table []ProcessSnapshot
+		paths map[string]string
+		want  string
+	}{
+		{"installed app", []ProcessSnapshot{proc(pid, 1, 20, appPath, "")}, nil, "Antigravity App"},
+		{"app layout outside installation", []ProcessSnapshot{proc(pid, 1, 20, filepath.Join(otherRoot, mainEntry), "")}, nil, ""},
+		{"installed server", []ProcessSnapshot{server(installRoot)}, nil, "Antigravity App"},
+		{"server layout outside installation", []ProcessSnapshot{server(otherRoot)}, nil, ""},
+		{"configured installation server", []ProcessSnapshot{server(otherRoot)}, configuredApp, "Antigravity App"},
+		{"configured installation does not trust sibling", []ProcessSnapshot{server(otherRoot + "-copy")}, configuredApp, ""},
+		{"extension layout outside home", []ProcessSnapshot{proc(pid, 1, 20, filepath.Join(otherRoot, ".vscode", "extensions", "google.google-antigravity-1.0", "bin", "agy"+ext), " --hub")}, nil, ""},
+		{"installed editor owns shared hub", []ProcessSnapshot{hub, editorAt(installRoot)}, nil, "Antigravity IDE"},
+		{"editor layout outside installation cannot own hub", []ProcessSnapshot{hub, editorAt(otherRoot)}, nil, ""},
+		{"embedded IDE suffix in App installation", []ProcessSnapshot{embeddedServer(installRoot)}, nil, ""},
+		{"matching IDE layout only for display", []ProcessSnapshot{shadowEditor}, nil, ""},
+		{"installed cli", []ProcessSnapshot{cli}, nil, "Antigravity CLI"},
+		{"configured main", []ProcessSnapshot{portable}, ide, "Antigravity IDE"},
+		{"configured cli", []ProcessSnapshot{portable}, map[string]string{"cli": editor.executablePath}, "Antigravity CLI"},
+		{"configured app", []ProcessSnapshot{portable}, map[string]string{"app": editor.executablePath}, "Antigravity App"},
+		{"extension install", []ProcessSnapshot{proc(pid, 1, 20, filepath.Join(home, ".vscode", "extensions", "google.google-antigravity-1.0", "bin", "agy"+ext), " --hub")}, nil, "VS Code"},
+		{"main after launcher exit", []ProcessSnapshot{withParent(portable, launcher.PID)}, ide, "Antigravity IDE"},
+		{"installed server with unreadable launcher", []ProcessSnapshot{withParent(server(installRoot), unreadable.PID), unreadable}, nil, "Antigravity App"},
+		{"hub after launcher exit", []ProcessSnapshot{relayHub, middle, launchedEditor}, ide, "Antigravity IDE"},
+		{"hub with unreadable launcher", []ProcessSnapshot{relayHub, middle, launchedEditor, unreadable}, ide, "Antigravity IDE"},
+		{"reused launcher parent PID above proof", []ProcessSnapshot{relayHub, middle, launchedEditor, launcher, proc(launcher.PPID, 1, 50, appPath, "")}, ide, "Antigravity IDE"},
+		{"missing link below editor", []ProcessSnapshot{relayHub, editor}, ide, ""},
+		{"unreadable link below editor", []ProcessSnapshot{withParent(hub, unreadable.PID), withParent(unreadable, editor.PID), editor}, ide, ""},
+		{"newer intermediate parent", []ProcessSnapshot{relayHub, proc(middle.PID, editor.PID, 21, middle.executablePath, ""), editor}, ide, ""},
+		{"cycle into proof", []ProcessSnapshot{relayHub, middle, withParent(editor, middle.PID)}, ide, ""},
+		{"main conflicts beyond unreadable launcher", []ProcessSnapshot{withParent(portable, unreadable.PID), unreadable, outerApp}, ide, ""},
+		{"conflicting mappings above hub proof", []ProcessSnapshot{hub, withParent(editorAt(installRoot), launcher.PID), proc(launcher.PID, 1, 5, editor.executablePath, "")}, conflict, ""},
+		{"configured hub", []ProcessSnapshot{hub, editor}, vscode, "VS Code"},
+		{"conflicting paths", []ProcessSnapshot{hub, editor}, conflict, ""},
+		{"missing parent", []ProcessSnapshot{hub}, ide, ""},
+		{"incomplete parent identity", []ProcessSnapshot{hub, unknownParent}, ide, ""},
+		{"duplicate PID", []ProcessSnapshot{hub, editor, editor}, ide, ""},
+		{"unverified executable", []ProcessSnapshot{unverified}, nil, ""},
+		{"name only", []ProcessSnapshot{loose}, nil, ""},
+		{"app name only", []ProcessSnapshot{proc(pid, 1, 20, filepath.Join(home, "other", filepath.Base(appPath)), "")}, nil, ""},
+		{"untrusted hub binary", []ProcessSnapshot{proc(pid, editor.PID, 20, loose.executablePath, " --hub"), editor}, ide, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tracker := &PortHostTracker{
+				runCommand: func(_ context.Context, name string, _ ...string) ([]byte, error) {
+					if name == "netstat.exe" {
+						return fmt.Appendf(nil, "TCP 127.0.0.1:45678 127.0.0.1:8456 ESTABLISHED %d", pid), nil
+					}
+					return fmt.Appendf(nil, "fixture %d user TCP 127.0.0.1:45678->127.0.0.1:8456 (ESTABLISHED)", pid), nil
+				},
+				scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return tc.table, nil },
+				verifyProcess: func(id int) (processIdentity, error) {
+					for _, s := range tc.table {
+						if s.PID == id {
+							return processIdentity{ppid: s.PPID, start: s.startTime, path: s.executablePath}, nil
+						}
+					}
+					return processIdentity{}, os.ErrNotExist
+				},
+			}
+			if tc.name == "name only" && tracker.ResolveClient(45678, 8456) != "Antigravity CLI" {
+				t.Fatal("expected name-only evidence to remain usable for display")
+			}
+			if tc.name == "matching IDE layout only for display" && tracker.ResolveClient(45678, 8456) != "Antigravity IDE" {
+				t.Fatal("display classification no longer recognizes the editor layout")
+			}
+			resolve := func(paths map[string]string) string {
+				return tracker.ResolveConnClientWithPaths("127.0.0.1:45678", "127.0.0.1:8456", paths)
+			}
+			if got := resolve(tc.paths); got != tc.want {
+				t.Fatalf("credential owner=%q, want %q", got, tc.want)
+			}
+			if tc.name == "hub after launcher exit" {
+				tc.table = append(tc.table, unreadable, outerApp)
+				if resolve(ide) != "" {
+					t.Fatal("previous proof hid a newly visible conflicting host")
+				}
+			}
+			if tc.name == "configured hub" {
+				tc.table[1].CommandLine += " --type=renderer"
+				if resolve(vscode) != "" {
+					t.Fatal("unchanged native identity hid a changed helper flag")
+				}
+				tc.table[1] = editor
+				if got := tracker.ResolveConnClientWithPaths("127.0.0.2:45678", "127.0.0.1:8456", vscode); got != "" {
+					t.Fatal("cached identity accepted for a different connection")
+				}
+				if resolve(ide) != "Antigravity IDE" || resolve(conflict) != "" || resolve(nil) != "" {
+					t.Fatal("credential owner survived a changed or removed installation mapping")
+				}
+				tracker.verifyProcess = func(int) (processIdentity, error) { return processIdentity{}, os.ErrPermission }
+				if resolve(ide) != "" {
+					t.Fatal("credential owner survived failed live process verification")
+				}
 			}
 		})
 	}
@@ -261,7 +428,7 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 	if got := tracker.classifyPID("30"); got != "" {
 		t.Fatalf("permission fallback=%q", got)
 	}
-	if got, _ := parseLsofPortOwner("agy 30 user TCP 127.0.0.1:8321->127.0.0.1:12345 (ESTABLISHED)", 12345, "99", func(string) string { return "VS Code" }); got != "" {
+	if got, _ := parseLsofPortOwner("agy 30 user TCP 127.0.0.1:8321->127.0.0.1:12345 (ESTABLISHED)", 12345, 8321, "99", func(string) string { return "VS Code" }); got != "" {
 		t.Fatalf("server-side socket matched as client: %q", got)
 	}
 }

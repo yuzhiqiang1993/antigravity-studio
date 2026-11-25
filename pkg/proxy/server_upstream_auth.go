@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -92,14 +94,25 @@ func (s *Server) controlPlaneAccount(r *http.Request, token string) *model.Accou
 	return s.findHostAccount("", source)
 }
 
+type connClientResolver interface {
+	ResolveConnClient(remoteAddr, localAddr string) (string, bool)
+}
+
 func (s *Server) credentialHostSource(r *http.Request) string {
-	resolver := s.getClientSourceResolver()
-	port := requestctx.ExtractRemotePort(r.RemoteAddr)
-	if resolver == nil || port <= 0 {
+	resolver, ok := s.getClientSourceResolver().(connClientResolver)
+	if !ok || r == nil {
 		return ""
 	}
-	source := resolver.ResolvePortClient(port, s.GetActualPort())
-	if model.NormalizeOfficialCatalogHostType(source) == "" {
+	local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	if !ok || local == nil || !local.IP.IsLoopback() || local.Port <= 0 || local.Port > 65535 {
+		return ""
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || peer.Port() == 0 || !peer.Addr().Unmap().IsLoopback() || peer.Addr().Unmap().Is4() != (local.IP.To4() != nil) {
+		return ""
+	}
+	source, handled := resolver.ResolveConnClient(r.RemoteAddr, local.String())
+	if !handled || model.NormalizeOfficialCatalogHostType(source) == "" {
 		return ""
 	}
 	return source

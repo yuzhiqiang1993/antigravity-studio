@@ -204,6 +204,26 @@ func resolveCustomHostExecutable(custom string, hostType model.HostType) (normal
 	return installation.Executable, executable, true
 }
 
+// 返回授权匹配用的真实可执行路径，以及供 Darwin 探针定位候选进程的路径线索。
+func configuredHostExecutables(paths map[string]string) (map[model.HostType]string, []string) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	configured := make(map[model.HostType]string)
+	var candidates []string
+	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI} {
+		custom := strings.TrimSpace(paths[string(hostType)])
+		if custom == "" && hostType == model.HostTypeExtension {
+			custom = strings.TrimSpace(paths[string(model.HostTypeVSCode)])
+		}
+		if normalizedExe, executable, ok := resolveCustomHostExecutable(custom, hostType); ok {
+			configured[hostType] = executable
+			candidates = append(candidates, custom, normalizedExe, executable)
+		}
+	}
+	return configured, candidates
+}
+
 func hostVersionKey(hostType model.HostType) string {
 	if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
 		return "extension"
@@ -335,18 +355,7 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	m.customPathsMu.RLock()
 	paths := maps.Clone(m.customPaths)
 	m.customPathsMu.RUnlock()
-	configured := make(map[model.HostType]string)
-	var candidates []string
-	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI} {
-		custom := strings.TrimSpace(paths[string(hostType)])
-		if custom == "" && hostType == model.HostTypeExtension {
-			custom = strings.TrimSpace(paths[string(model.HostTypeVSCode)])
-		}
-		if normalizedExe, executable, ok := resolveCustomHostExecutable(custom, hostType); ok {
-			configured[hostType] = executable
-			candidates = append(candidates, custom, normalizedExe, executable)
-		}
-	}
+	configured, candidates := configuredHostExecutables(paths)
 	scanProcesses := m.scanProcessesHook
 	if scanProcesses == nil {
 		probe := m.probe
