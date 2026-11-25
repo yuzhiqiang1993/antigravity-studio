@@ -28,11 +28,15 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 		"pkg/proxy":   {"pkg/auth", "pkg/host", "pkg/quota", "pkg/service", "pkg/session", "pkg/update", "pkg/usage"},
 		"pkg/host":    {"pkg/catalog", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/update", "pkg/usage"},
 	}
+	forbiddenExternal := map[string][]string{
+		"pkg/service": {"database/sql", "modernc.org/sqlite"},
+	}
 
 	fset := token.NewFileSet()
 	checkGoFile := func(pkgKey, path string) {
 		forbidden, ok := forbiddenEdges[pkgKey]
-		if !ok {
+		extForbidden, extOk := forbiddenExternal[pkgKey]
+		if !ok && !extOk {
 			return
 		}
 		f, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
@@ -42,6 +46,11 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 		for _, imp := range f.Imports {
 			importPath := strings.Trim(imp.Path.Value, `"`)
 			if !strings.HasPrefix(importPath, modulePrefix) {
+				for _, deny := range extForbidden {
+					if importPath == deny || strings.HasPrefix(importPath, deny+"/") {
+						t.Errorf("forbidden external dependency: %s (%s) imports %s", pkgKey, path, importPath)
+					}
+				}
 				continue
 			}
 			target := strings.TrimPrefix(importPath, modulePrefix)
