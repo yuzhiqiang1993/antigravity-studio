@@ -180,7 +180,8 @@ func (g *pageRecoveryGuard) OnDidFailLoad(err *mygo.LoadError) {
 	g.mu.Unlock()
 }
 
-// OnDidFinishLoad 在页面主文档完成加载后复位恢复标记与崩溃计数。
+// OnDidFinishLoad 在页面主文档完成加载后复位恢复标记，保留当前崩溃时间窗预算；
+// 防止“加载完成即崩溃”循环清零计数，预算在 60s 时间窗到期或用户激活恢复时重置。
 func (g *pageRecoveryGuard) OnDidFinishLoad() {
 	if g == nil {
 		return
@@ -191,8 +192,6 @@ func (g *pageRecoveryGuard) OnDidFinishLoad() {
 		return
 	}
 	g.needsReload = false
-	g.autoAttempts = 0
-	g.windowStart = time.Time{}
 	g.timerGen++
 	prevCancel := g.cancelTimer
 	g.cancelTimer = nil
