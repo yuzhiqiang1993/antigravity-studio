@@ -64,16 +64,11 @@ export const accountApi = {
     activeIntervalSec: number,
     backgroundIntervalSec: number
   ): Promise<void> => {
-    try {
-      await StudioService.updateQuotaRefreshConfig(
-        enabled,
-        activeIntervalSec,
-        backgroundIntervalSec
-      );
-    } catch (err) {
-      console.error('[IPC] updateQuotaRefreshConfig failed:', err);
-      throw err;
-    }
+    await StudioService.updateQuotaRefreshConfig(
+      enabled,
+      activeIntervalSec,
+      backgroundIntervalSec
+    );
   },
 
   saveAccount: async (acc: AccountInfo): Promise<void> => {
@@ -92,21 +87,11 @@ export const accountApi = {
     StudioService.refreshAccountQuota(accountId),
 
   updateAccountTags: async (id: string, tags: string[], note: string): Promise<void> => {
-    try {
-      await StudioService.updateAccountTags(id, tags, note);
-    } catch (err) {
-      console.warn('[IPC] updateAccountTags fallback:', err);
-      throw err;
-    }
+    await StudioService.updateAccountTags(id, tags, note);
   },
 
   updateAccountProxyConfig: async (id: string, proxyConfig: AccountProxyConfig | null): Promise<void> => {
-    try {
-      await StudioService.updateAccountProxyConfig(id, proxyConfig);
-    } catch (err) {
-      console.warn('[IPC] updateAccountProxyConfig fallback:', err);
-      throw err;
-    }
+    await StudioService.updateAccountProxyConfig(id, proxyConfig);
   },
 
   startGoogleOAuth: async (openBrowser: boolean = true): Promise<OAuthURLResponse | null> => {
@@ -114,21 +99,11 @@ export const accountApi = {
   },
 
   submitOAuthCode: async (code: string): Promise<AccountInfo | null> => {
-    try {
-      return await StudioService.submitOAuthCode(code);
-    } catch (err) {
-      console.error('[IPC] submitOAuthCode failed:', err);
-      throw err;
-    }
+    return await StudioService.submitOAuthCode(code);
   },
 
   togglePinAccount: async (id: string): Promise<void> => {
-    try {
-      await StudioService.togglePinAccount(id);
-    } catch (err) {
-      console.error('[IPC] togglePinAccount failed:', err);
-      throw err;
-    }
+    await StudioService.togglePinAccount(id);
   },
 
   switchAccount: async (req: {
@@ -139,122 +114,58 @@ export const accountApi = {
     restartApp: boolean;
     restartVsCode: boolean;
   }): Promise<AccountSwitchReport | null> => {
-    try {
-      return await StudioService.switchAccount(req);
-    } catch (err) {
-      console.error('[IPC] switchAccount failed:', err);
-      throw err;
-    }
+    return await StudioService.switchAccount(req);
   },
 
   getTopRelayBackupAccounts: async (
     hostAccountId: string,
     modelId: string
   ): Promise<AccountInfo[]> => {
-    try {
-      return (await StudioService.getTopRelayBackupAccounts(hostAccountId, modelId)) || [];
-    } catch (err) {
-      console.warn('[IPC] getTopRelayBackupAccounts failed:', err);
-      throw err;
-    }
+    return (await StudioService.getTopRelayBackupAccounts(hostAccountId, modelId)) || [];
   },
 
   getAccountPoolCooldownScopes: async (): Promise<Record<string, string[]>> => {
-    try {
-      return (await StudioService.getAccountPoolCooldownScopes()) || {};
-    } catch (err) {
-      console.warn('[IPC] getAccountPoolCooldownScopes fallback:', err);
-      return {};
-    }
+    return (await StudioService.getAccountPoolCooldownScopes()) || {};
   },
 
   getActiveRelayAssignments: async (): Promise<RelayServingAssignment[]> => {
-    try {
-      return (await StudioService.getActiveRelayAssignments()) || [];
-    } catch (err) {
-      console.warn('[IPC] getActiveRelayAssignments fallback:', err);
-      return [];
-    }
+    return (await StudioService.getActiveRelayAssignments()) || [];
   },
 
   cancelOAuthFlow: async (): Promise<void> => {
-    try {
-      await StudioService.cancelOAuthFlow();
-    } catch (err) {
-      console.warn('[IPC] cancelOAuthFlow failed:', err);
-    }
+    await StudioService.cancelOAuthFlow();
   },
 
   waitForOAuthResult: async (timeoutSeconds: number = 180): Promise<AccountInfo | null> => {
-    try {
-      return await StudioService.waitForOAuthResult(timeoutSeconds);
-    } catch (err) {
-      console.error('[IPC] waitForOAuthResult failed:', err);
-      throw err;
-    }
+    return await StudioService.waitForOAuthResult(timeoutSeconds);
   },
 
   importBatchInput: async (rawText: string) => {
-    try {
-      return await StudioService.importBatchInput(rawText);
-    } catch (err) {
-      console.error('[IPC] importBatchInput failed:', err);
-      throw err;
-    }
+    return await StudioService.importBatchInput(rawText);
   },
 
   getCustomTags: async (): Promise<string[]> => {
-    try {
-      return (await StudioService.getCustomTags()) || [];
-    } catch (err) {
-      console.error('[IPC] getCustomTags failed:', err);
-      throw err;
-    }
+    return (await StudioService.getCustomTags()) || [];
   },
 
   getSuppressedHostSyncEmails: async (): Promise<string[]> => {
-    try {
-      return (await StudioService.getSuppressedHostSyncEmails()) || [];
-    } catch (err) {
-      console.error('[IPC] getSuppressedHostSyncEmails failed:', err);
-      throw err;
-    }
+    return (await StudioService.getSuppressedHostSyncEmails()) || [];
   },
 
   createCustomTag: async (tag: string): Promise<void> => {
-    try {
-      await StudioService.createCustomTag(tag);
-    } catch (err) {
-      console.error('[IPC] createCustomTag failed:', err);
-      throw err;
-    }
+    await StudioService.createCustomTag(tag);
   },
 
   renameCustomTag: async (oldTag: string, newTag: string): Promise<void> => {
-    try {
-      await StudioService.renameCustomTag(oldTag, newTag);
-    } catch (err) {
-      console.error('[IPC] renameCustomTag failed:', err);
-      throw err;
-    }
+    await StudioService.renameCustomTag(oldTag, newTag);
   },
 
   deleteCustomTag: async (tag: string): Promise<void> => {
-    try {
-      await StudioService.deleteCustomTag(tag);
-    } catch (err) {
-      console.error('[IPC] deleteCustomTag failed:', err);
-      throw err;
-    }
+    await StudioService.deleteCustomTag(tag);
   },
 
   cleanInvalidAccounts: async (): Promise<number> => {
-    try {
-      return await StudioService.cleanInvalidAccounts();
-    } catch (err) {
-      console.error('[IPC] cleanInvalidAccounts failed:', err);
-      throw err;
-    }
+    return await StudioService.cleanInvalidAccounts();
   },
 
   getAccountToken: async (accountId: string): Promise<string> => {
@@ -262,12 +173,7 @@ export const accountApi = {
   },
 
   exportAccounts: async (): Promise<string> => {
-    try {
-      return await StudioService.exportAccounts();
-    } catch (err) {
-      console.error('[IPC] exportAccounts failed:', err);
-      throw err;
-    }
+    return await StudioService.exportAccounts();
   },
 
   exportAccountsForFormat: async (format: AccountExportFormat): Promise<string> => {

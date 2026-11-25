@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { findOfficialCompressionAssignment } from '../../../domain/model/grouping';
 import {
   defaultForCustomModel,
@@ -18,7 +18,7 @@ import type {
   ProviderModelBinding,
 } from '../../../domain/model/types';
 
-type ApplyConfig = ReturnType<typeof useModelStore.getState>['applyConfig'];
+type ApplyConfig = ReturnType<typeof useConfigStore.getState>['applyConfig'];
 
 interface ProviderActionsParams {
   activeConfig: AppConfig | null;
@@ -98,7 +98,7 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
 function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
   const { activeConfig, providerModelBindings, s } = params;
 
-  const patchConfig = useModelStore((state) => state.patchConfig);
+  const patchConfig = useConfigStore((state) => state.patchConfig);
   const handleToggleCustomModel = useCallback(
     async (model: ProviderModelBinding) => {
       const nextEnabled = !model.enabled;
@@ -283,7 +283,7 @@ function useCompressionPolicySave(
 }
 
 export function useProviderCrudActions(params: ProviderActionsParams) {
-  const applyConfig = useModelStore((state) => state.applyConfig);
+  const applyConfig = useConfigStore((state) => state.applyConfig);
   const provider = useProviderChanges(params, applyConfig);
   const bindings = useBindingChanges(params, applyConfig);
   const policyTargetMeta = usePolicyTargetMeta(params);

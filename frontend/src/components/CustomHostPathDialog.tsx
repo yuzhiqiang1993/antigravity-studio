@@ -1,13 +1,80 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Folder, Check, TriangleAlert } from 'lucide-react';
+import type { AppConfig, HostDetailedStatus } from '../types';
 import { useTranslation } from '../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
+import { useConfigStore } from '../stores/useConfigStore';
 import { notify } from '../stores/useNotificationStore';
 import { configSaveErrorMessage, runConfigSave } from '../utils/configSave';
 import { StudioApi } from '../ipc/bindings';
-import { normalizeHostKey } from '../domain/topology/types';
+import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../domain/topology/types';
 import { StudioTextField } from './StudioTextField';
 import { StudioButton } from './StudioButton';
+
+export interface UseCustomHostPathDialogOptions {
+  config?: AppConfig | null;
+  hostMap?: Record<string, HostDetailedStatus | undefined>;
+  onSaved?: () => void;
+}
+
+export function useCustomHostPathDialog({
+  config,
+  hostMap,
+  onSaved,
+}: UseCustomHostPathDialogOptions = {}) {
+  const { t } = useTranslation();
+  const [dialogState, setDialogState] = useState<{
+    key: HostKey;
+    title: string;
+    path: string;
+    detectedPath?: string;
+  } | null>(null);
+
+  const latestRef = useRef({ config, hostMap });
+  latestRef.current = { config, hostMap };
+
+  const openHostPathDialog = useCallback((k: HostKey, title = HOST_DISPLAY_NAME[k]) => {
+    const { config: curConfig, hostMap: curHostMap } = latestRef.current;
+    const currentCustomPath =
+      (curConfig?.custom_host_paths as Record<string, string | undefined> | undefined)?.[k] ||
+      curHostMap?.[k]?.custom_path ||
+      '';
+    const detectedPath = curHostMap?.[k]?.install_path || '';
+    setDialogState({
+      key: k,
+      title,
+      path: currentCustomPath,
+      detectedPath,
+    });
+  }, []);
+
+  const hostPathDialog = dialogState && (
+    <CustomHostPathDialog
+      hostKey={dialogState.key}
+      hostTitle={dialogState.title}
+      initialPath={dialogState.path}
+      detectedPath={dialogState.detectedPath}
+      onSave={async (newPath) => {
+        const baseConfig = latestRef.current.config ?? useConfigStore.getState().config;
+        const currentPaths = { ...(baseConfig?.custom_host_paths || {}) };
+        if (newPath) {
+          currentPaths[dialogState.key] = newPath;
+        } else {
+          delete currentPaths[dialogState.key];
+        }
+        await useConfigStore.getState().patchAndSave(
+          { custom_host_paths: currentPaths },
+          baseConfig,
+        );
+        notify.success(t('overviewHostPathUpdated'));
+        onSaved?.();
+      }}
+      onDismiss={() => setDialogState(null)}
+    />
+  );
+
+  return { openHostPathDialog, hostPathDialog };
+}
 
 export interface CustomHostPathDialogProps {
   hostKey: string;

@@ -7,6 +7,7 @@ import { StudioTextField } from '../../../components/StudioTextField';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
+import { notify } from '../../../stores/useNotificationStore';
 import { AccountProxyConfig } from '../../../domain/quota/types';
 
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
@@ -22,7 +23,7 @@ const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
 export interface AccountProxyConfigDialogProps {
   account: AccountInfo;
   onDismiss: () => void;
-  onSave: (config: AccountProxyConfig | null) => void;
+  onSave: (config: AccountProxyConfig | null) => void | Promise<void>;
   /** 连通性测试；返回 { success, latencyMs, error }；未提供时按钮禁用并提示 */
   onTestProxy?: ((config: {
     mode: string;
@@ -158,6 +159,7 @@ function useProxyDraft(
   const [protocolMenuOpen, setProtocolMenuOpen] = useState(false);
 
   const [isTesting, setIsTesting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; text: string } | null>(null);
 
   const portNumber = Number.parseInt(portText, 10);
@@ -200,33 +202,42 @@ function useProxyDraft(
     t, canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password,
     setIsCustomMode, setTestResult, setProtocolMenuOpen, protocolLabel, protocolMenuOpen, setProtocol,
     setHost, portText, setPortText, isHostValid, setUsername, setPassword, isTesting, runTest,
-    testResult
+    isSaving, setIsSaving, testResult
   };
 }
 
 function renderProxySave(
   { onSave }: AccountProxyConfigDialogProps,
-  { canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password, t }: ReturnType<typeof useProxyDraft>
+  { canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password, isSaving, setIsSaving, t }: ReturnType<typeof useProxyDraft>
 ) {
+  const canSubmit = canSave && !isSaving;
   return (
     <button
       type="button"
-      disabled={!canSave}
-      onClick={() => {
-        if (!isCustomMode) {
-          onSave(null);
-        } else {
-          onSave({
-            enabled: true,
-            protocol,
-            host: host.trim(),
-            port: isPortValid ? portNumber : 1080,
-            username: username.trim() !== '' ? username.trim() : undefined,
-            password: password.trim() !== '' ? password.trim() : undefined,
-          });
+      disabled={!canSubmit}
+      onClick={async () => {
+        if (!canSubmit) return;
+        setIsSaving(true);
+        try {
+          if (!isCustomMode) {
+            await onSave(null);
+          } else {
+            await onSave({
+              enabled: true,
+              protocol,
+              host: host.trim(),
+              port: isPortValid ? portNumber : 1080,
+              username: username.trim() !== '' ? username.trim() : undefined,
+              password: password.trim() !== '' ? password.trim() : undefined,
+            });
+          }
+        } catch (err: unknown) {
+          notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : t('commonUnknown')}`);
+        } finally {
+          setIsSaving(false);
         }
       }}
-      className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${canSave ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed opacity-50'
+      className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${canSubmit ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed opacity-50'
         }`}
       style={{
         backgroundColor: 'var(--md-sys-color-primary, #0284C7)',

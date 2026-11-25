@@ -21,13 +21,13 @@ import {
 } from "../../components/HostComposerCdpPanel";
 import { UpstreamHealthHeaderControl } from "../../components/UpstreamHealthHeaderControl";
 import { HostLaunchPreflightDialog } from "../../components/HostLaunchPreflightDialog";
-import { CustomHostPathDialog } from "../../components/CustomHostPathDialog";
+import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
-import { useModelStore } from "../../stores/useModelStore";
+import { useConfigStore } from "../../stores/useConfigStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
 import { useIsDarkTheme } from "../../hooks/useIsDarkTheme";
 import { useTranslation } from "../../i18n";
-import { HOST_DISPLAY_NAME, type HostKey } from "../../domain/topology/types";
+import type { HostKey } from "../../domain/topology/types";
 
 interface OverviewScreenProps {
   summary?: SystemSummary | null;
@@ -93,53 +93,6 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
       </div>
     </div>
   );
-}
-
-function useHostPathDialog(config: OverviewScreenProps['config'], hostMap: Record<string, HostDetailedStatus | undefined>,
-  onRefresh: () => void, t: ReturnType<typeof useTranslation>['t']) {
-  const [customPathDialogState, setCustomPathDialogState] = useState<{
-    key: HostKey;
-    title: string;
-    path: string;
-    detectedPath?: string;
-  } | null>(null);
-  const latestRef = useRef({ config, hostMap });
-  latestRef.current = { config, hostMap };
-  const configurePath = useCallback((k: HostKey, title = HOST_DISPLAY_NAME[k]) => {
-    const { config: curConfig, hostMap: curHostMap } = latestRef.current;
-    const currentCustomPath =
-      (curConfig?.custom_host_paths as any)?.[k] || curHostMap[k]?.custom_path || "";
-    const detectedPath = curHostMap[k]?.install_path || "";
-    setCustomPathDialogState({
-      key: k,
-      title: title,
-      path: currentCustomPath,
-      detectedPath,
-    });
-  }, []);
-  const dialog = customPathDialogState && (
-    <CustomHostPathDialog
-      hostKey={customPathDialogState.key}
-      hostTitle={customPathDialogState.title}
-      initialPath={customPathDialogState.path}
-      detectedPath={customPathDialogState.detectedPath}
-      onSave={async (newPath) => {
-        const currentPaths = { ...(config?.custom_host_paths || {}) };
-        if (newPath) {
-          currentPaths[customPathDialogState.key] = newPath;
-        } else {
-          delete currentPaths[customPathDialogState.key];
-        }
-        if (config) {
-          await StudioApi.saveConfig({ ...config, custom_host_paths: currentPaths });
-          notify.success(t('overviewHostPathUpdated'));
-          onRefresh();
-        }
-      }}
-      onDismiss={() => setCustomPathDialogState(null)}
-    />
-  );
-  return { configurePath, dialog };
 }
 
 function OverviewDialogs({
@@ -210,7 +163,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 }) => {
   const storeSummary = useOverviewStore((st) => st.summary);
   const storeHosts = useOverviewStore((st) => st.hosts);
-  const storeConfig = useModelStore((st) => st.config);
+  const storeConfig = useConfigStore((st) => st.config);
 
   const config = propConfig ?? storeConfig;
   const summary = propSummary ?? storeSummary;
@@ -229,7 +182,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
   const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, s);
   const hostOps = useHostOperations(translation);
-  const { configurePath, dialog } = useHostPathDialog(config, hostMap, onRefresh, t);
+  const { openHostPathDialog: configurePath, hostPathDialog: dialog } = useCustomHostPathDialog({ config, hostMap, onSaved: onRefresh });
   const handleMigrateEnvironment = async () => {
     try {
       await StudioApi.migrateSharedHostEnvironment();

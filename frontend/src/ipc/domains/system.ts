@@ -56,23 +56,14 @@ export const systemApi = {
   },
 
   triggerGC: async () => {
-    try {
-      return await StudioService.triggerGC();
-    } catch (err) {
-      console.warn('[IPC] triggerGC fallback:', err);
-      return null;
-    }
+    return await StudioService.triggerGC();
   },
 
   // Overview cockpit
   getOverviewData: async (): Promise<OverviewData | null> => StudioService.getOverviewData(),
 
-  revealInFileManager: async (targetPath: string) => {
-    try {
-      await StudioService.revealInFileManager(targetPath);
-    } catch (err) {
-      console.error('[IPC] revealInFileManager failed:', err);
-    }
+  revealInFileManager: async (targetPath: string): Promise<void> => {
+    await StudioService.revealInFileManager(targetPath);
   },
 
   testOutboundProxy: async (cfg: OutboundProxyConfig): Promise<OutboundProxyTestResult | null> => {
@@ -81,15 +72,11 @@ export const systemApi = {
 
   /** 获取当前上游代理节点与官方模型目录健康状态快照。 */
   getUpstreamHealth: async (): Promise<UpstreamHealthStatus> => {
-    try {
-      const status = await StudioService.getUpstreamHealth();
-      if (status && typeof status.status === 'string') {
-        return status;
-      }
-    } catch (err) {
-      console.warn('[IPC] getUpstreamHealth fallback:', err);
+    const status = await StudioService.getUpstreamHealth();
+    if (!status || typeof status.status !== 'string') {
+      throw new Error('StudioService.GetUpstreamHealth: invalid response');
     }
-    return { status: 'healthy', kind: 'healthy', cached_model_count: 0 };
+    return status;
   },
 
   /** 清理系统代理缓存与空闲连接后重新同步官方目录，返回最新节点健康态。 */
@@ -141,12 +128,7 @@ export const systemApi = {
   },
 
   setLightweightMode: async (enabled: boolean): Promise<void> => {
-    try {
-      await StudioService.setLightweightMode(enabled);
-    } catch (err) {
-      console.warn('[IPC] setLightweightMode failed:', err);
-      throw err;
-    }
+    await StudioService.setLightweightMode(enabled);
   },
 
   openTrayPanel: async (): Promise<void> => {

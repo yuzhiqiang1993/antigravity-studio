@@ -21,12 +21,7 @@ export const hostApi = {
 
   /** 自定义宿主路径存在性校验（文件或目录）。 */
   hostPathExists: async (targetPath: string): Promise<boolean> => {
-    try {
-      return Boolean(await StudioService.hostPathExists(targetPath));
-    } catch (err) {
-      console.warn('[IPC] hostPathExists fallback:', err);
-      return false;
-    }
+    return Boolean(await StudioService.hostPathExists(targetPath));
   },
 
   // Host Environments & Proxy Controls
@@ -41,21 +36,11 @@ export const hostApi = {
   },
 
   injectHostProxy: async (hostType: string): Promise<void> => {
-    try {
-      await StudioService.injectHostProxy(hostType);
-    } catch (err) {
-      console.error('[IPC] injectHostProxy failed:', err);
-      throw err;
-    }
+    await StudioService.injectHostProxy(hostType);
   },
 
   restoreHostProxy: async (hostType: string): Promise<void> => {
-    try {
-      await StudioService.restoreHostProxy(hostType);
-    } catch (err) {
-      console.error('[IPC] restoreHostProxy failed:', err);
-      throw err;
-    }
+    await StudioService.restoreHostProxy(hostType);
   },
 
   controlHostProcess: async (hostType: string, action: string): Promise<HostControlResult> => {
@@ -92,48 +77,23 @@ export const hostApi = {
   },
 
   migrateSharedHostEnvironment: async (): Promise<void> => {
-    try {
-      await StudioService.migrateSharedHostEnvironment();
-    } catch (err) {
-      console.error('[IPC] migrateSharedHostEnvironment failed:', err);
-      throw err;
-    }
+    await StudioService.migrateSharedHostEnvironment();
   },
 
   getHostCDPStatus: async (): Promise<HostCDPStatus[]> => {
-    try {
-      return (await StudioService.getHostCDPStatus()) ?? [];
-    } catch (err) {
-      console.warn('[IPC] getHostCDPStatus fallback:', err);
-      return [];
-    }
+    return (await StudioService.getHostCDPStatus()) ?? [];
   },
 
   enableHostCDPDebug: async (hostType: string): Promise<void> => {
-    try {
-      await StudioService.enableHostCDPDebug(hostType);
-    } catch (err) {
-      console.error('[IPC] enableHostCDPDebug failed:', err);
-      throw err;
-    }
+    await StudioService.enableHostCDPDebug(hostType);
   },
 
   injectHostComposer: async (hostType = 'all'): Promise<void> => {
-    try {
-      await StudioService.injectHostComposer(hostType);
-    } catch (err) {
-      console.error('[IPC] injectHostComposer failed:', err);
-      throw err;
-    }
+    await StudioService.injectHostComposer(hostType);
   },
 
   stopHostComposer: async (hostType = 'all'): Promise<void> => {
-    try {
-      await StudioService.stopHostComposer(hostType);
-    } catch (err) {
-      console.error('[IPC] stopHostComposer failed:', err);
-      throw err;
-    }
+    await StudioService.stopHostComposer(hostType);
   },
 
   getComposerConfig: async (): Promise<ComposerHUDConfig> => {
@@ -145,26 +105,16 @@ export const hostApi = {
   },
 
   saveComposerConfig: async (cfg: ComposerHUDConfig): Promise<void> => {
-    try {
-      await StudioService.saveComposerConfig(cfg);
-    } catch (err) {
-      console.error('[IPC] saveComposerConfig failed:', err);
-      throw err;
-    }
+    await StudioService.saveComposerConfig(cfg);
   },
 
   getPromptOptimizeModelOptions: (): Promise<TitleModelOption[]> => StudioService.getPromptOptimizeModelOptions(),
 
   optimizePrompt: async (req: PromptOptimizeRequest): Promise<PromptOptimizeResult> => {
-    try {
-      const res = await StudioService.optimizePrompt(req);
-      if (!res) {
-        throw new Error('提示词优化返回空结果');
-      }
-      return res;
-    } catch (err) {
-      console.error('[IPC] optimizePrompt failed:', err);
-      throw err;
+    const res = await StudioService.optimizePrompt(req);
+    if (!res) {
+      throw new Error('提示词优化返回空结果');
     }
+    return res;
   },
 };

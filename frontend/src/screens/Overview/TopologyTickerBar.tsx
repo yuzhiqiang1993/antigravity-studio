@@ -5,6 +5,7 @@ import { isPhaseInFlight, type TopologySession } from '../../domain/topology/typ
 import { useTickerQueue } from './useTickerQueue';
 import { buildTickerAttributions } from '../../domain/topology/tickerAttribution';
 import { useTranslation } from '../../i18n';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
@@ -111,7 +112,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
 }) => {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
-  const config = useModelStore((state) => state.config);
+  const config = useConfigStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const isGlobalPrivacy = usePrivacyStore((state) => state.isPrivacyMode);
   const effectivePrivacy = Boolean(isPrivacy ?? isGlobalPrivacy);

@@ -154,4 +154,7 @@ export const ZH_SETTINGS = {
   settingsSubagentCustomTypeAdd: "添加类型规则",
   settingsSubagentCustomTypeExists: "已存在相同的精确类型规则",
   settingsSubagentRuleModelUnavailable: "目标模型当前未启用或已移除，运行时将自动安全降级",
+  settingsConfigSaved: "配置已保存",
+  settingsConfigSaveFailed: "保存配置失败: $error",
+  settingsOutboundProxySaveFailed: "保存出站代理配置失败: $error",
 } as const;

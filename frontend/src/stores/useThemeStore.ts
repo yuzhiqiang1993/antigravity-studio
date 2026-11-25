@@ -1,34 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { AppConfig } from '../types';
 import { type ThemePaletteId, normalizePaletteId } from '../theme/tokens';
 import { applyTheme } from '../theme/applyTheme';
-import { StudioApi } from '../ipc/bindings';
-import { notify } from './useNotificationStore';
-import { configSaveErrorMessage, runConfigSave } from '../utils/configSave';
-import { translateMessage } from '../i18n/lookup';
-
-interface ThemeConfigBridge {
-  getCurrentConfig: () => AppConfig | null;
-  applyConfig: (cfg: AppConfig) => void;
-  refreshConfig: () => Promise<AppConfig | null>;
-}
-
-let themeConfigBridge: ThemeConfigBridge | null = null;
-
-/** 由 useConfigStore 在初始化时注册，避免 Store 间循环依赖。 */
-export function registerThemeConfigBridge(bridge: ThemeConfigBridge): void {
-  themeConfigBridge = bridge;
-}
-
-async function persistThemePatch(patch: Partial<AppConfig>): Promise<void> {
-  const baseConfig = themeConfigBridge?.getCurrentConfig() ?? (await StudioApi.getConfig());
-  const nextConfig = { ...baseConfig, ...patch };
-  await StudioApi.saveConfig(nextConfig);
-  if (themeConfigBridge) {
-    await themeConfigBridge.refreshConfig();
-  }
-}
 
 export interface ThemeState {
   themeMode: 'system' | 'light' | 'dark';
@@ -36,9 +9,9 @@ export interface ThemeState {
   language: 'zh-CN' | 'en-US';
   reduceMotion: boolean;
 
-  setThemeMode: (mode: 'system' | 'light' | 'dark') => Promise<void>;
-  setPalette: (palette: ThemePaletteId) => Promise<void>;
-  setLanguage: (lang: 'zh-CN' | 'en-US') => Promise<void>;
+  setThemeMode: (mode: 'system' | 'light' | 'dark') => void;
+  setPalette: (palette: ThemePaletteId) => void;
+  setLanguage: (lang: 'zh-CN' | 'en-US') => void;
   setReduceMotion: (reduce: boolean) => void;
   syncFromConfig: (cfg: {
     theme_mode?: string;
@@ -46,7 +19,6 @@ export interface ThemeState {
     language?: string;
     reduce_motion?: boolean;
   }) => void;
-  initTheme: () => Promise<void>;
 }
 
 export const useThemeStore = create<ThemeState>()(
@@ -57,50 +29,19 @@ export const useThemeStore = create<ThemeState>()(
       language: 'zh-CN',
       reduceMotion: false,
 
-      setThemeMode: async (themeMode) => {
-        await runConfigSave(
-          () => persistThemePatch({ theme_mode: themeMode }),
-          () => {
-            set({ themeMode });
-            applyTheme(themeMode, get().palette);
-          },
-          (error) =>
-            notify.error(
-              translateMessage(get().language, 'storeSaveThemeFailed', {
-                error: configSaveErrorMessage(error),
-              }),
-            ),
-        );
+      setThemeMode: (themeMode) => {
+        set({ themeMode });
+        applyTheme(themeMode, get().palette);
       },
 
-      setPalette: async (palette) => {
+      setPalette: (palette) => {
         const normalized = normalizePaletteId(palette);
-        await runConfigSave(
-          () => persistThemePatch({ theme_palette: normalized }),
-          () => {
-            set({ palette: normalized });
-            applyTheme(get().themeMode, normalized);
-          },
-          (error) =>
-            notify.error(
-              translateMessage(get().language, 'storeSavePaletteFailed', {
-                error: configSaveErrorMessage(error),
-              }),
-            ),
-        );
+        set({ palette: normalized });
+        applyTheme(get().themeMode, normalized);
       },
 
-      setLanguage: async (language) => {
-        await runConfigSave(
-          () => persistThemePatch({ language }),
-          () => set({ language }),
-          (error) =>
-            notify.error(
-              translateMessage(get().language, 'storeSaveLanguageFailed', {
-                error: configSaveErrorMessage(error),
-              }),
-            ),
-        );
+      setLanguage: (language) => {
+        set({ language });
       },
 
       setReduceMotion: (reduceMotion) => {
@@ -138,27 +79,6 @@ export const useThemeStore = create<ThemeState>()(
         }
         const state = get();
         applyTheme(state.themeMode, state.palette);
-      },
-
-      initTheme: async () => {
-        try {
-          const cached = themeConfigBridge?.getCurrentConfig();
-          if (cached) {
-            get().syncFromConfig(cached);
-            return;
-          }
-          const cfg = themeConfigBridge
-            ? await themeConfigBridge.refreshConfig()
-            : await StudioApi.getConfig();
-          if (cfg) {
-            get().syncFromConfig(cfg);
-            return;
-          }
-        } catch {
-          // fallback to local state
-        }
-        const { themeMode, palette } = get();
-        applyTheme(themeMode, palette);
       },
     }),
     {

@@ -8,6 +8,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../hooks/useSmoothListMotion';
 import { useActivitySessionMaps } from '../../hooks/useActivitySessionMaps';
 import { useTranslation } from '../../i18n';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useInFlightSessionStore } from '../../stores/useInFlightSessionStore';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
@@ -28,7 +29,7 @@ interface ResultsProps {
 function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelectedLog, isPrivacyMode }: ResultsProps) {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
-  const modelConfig = useModelStore((state) => state.config);
+  const modelConfig = useConfigStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(logs);
   const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);

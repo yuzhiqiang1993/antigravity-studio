@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import type { AppConfig, SystemSummary } from "../../types";
 import { useTranslation } from "../../i18n";
-import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
-import { useModelStore } from "../../stores/useModelStore";
+import { useConfigStore } from "../../stores/useConfigStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
@@ -14,7 +13,7 @@ import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
-import { CustomHostPathDialog } from "../../components/CustomHostPathDialog";
+import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { StudioSegmented } from "../../components/StudioSegmented";
 import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
 import { useTabContentTransition } from "../../components/motion/gsapMotion";
@@ -41,34 +40,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onRefresh = () => {},
   initialSection = "general",
 }) => {
-  const storeConfig = useModelStore((s) => s.config);
+  const storeConfig = useConfigStore((s) => s.config);
   const activeConfig = propConfig ?? storeConfig;
 
   const [activeTab, setActiveTab] = useState<SettingsSectionId>(initialSection);
-  const [localConfig, setLocalConfig] = useState<AppConfig | null>(activeConfig);
 
   useEffect(() => {
     setActiveTab(initialSection);
   }, [initialSection]);
 
-  const handleUpdateConfig = useSaveConfig({ localConfig, setLocalConfig });
+  const handleUpdateConfig = useSaveConfig(activeConfig);
   const gateway = useGatewayPort(activeConfig, handleUpdateConfig);
-  const outbound = useOutboundProxySettings({ activeTab, localConfig, setLocalConfig, onRefresh });
+  const outbound = useOutboundProxySettings({ activeTab, activeConfig, onRefresh });
+  const { openHostPathDialog, hostPathDialog } = useCustomHostPathDialog({
+    config: activeConfig,
+    onSaved: onRefresh,
+  });
 
-  // 自定义宿主路径弹窗状态
-  const [customHostPathDialogState, setCustomHostPathDialogState] = useState<{
-    key: HostPathKey;
-    title: string;
-    path: string;
-  } | null>(null);
-
-  useEffect(() => {
-    if (activeConfig) {
-      setLocalConfig(activeConfig);
-    }
-  }, [activeConfig]);
-
-  const developerMode = Boolean(localConfig?.developer_mode);
+  const developerMode = Boolean(activeConfig?.developer_mode);
   const tabContentRef = useTabContentTransition<HTMLDivElement>(activeTab, SETTINGS_SECTION_ORDER);
 
   useEffect(() => {
@@ -90,44 +79,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
         <SettingsTabBody
           activeTab={activeTab}
-          localConfig={localConfig}
-          setLocalConfig={setLocalConfig}
+          activeConfig={activeConfig}
           handleUpdateConfig={handleUpdateConfig}
           gateway={gateway}
           outbound={outbound}
-          onConfigureHostPath={(key, title) => {
-            const currentPath = (localConfig?.custom_host_paths as any)?.[key] || "";
-            setCustomHostPathDialogState({ key, title, path: currentPath });
-          }}
+          onConfigureHostPath={openHostPathDialog}
         />
       </div>
 
-      {/* 自定义宿主安装路径对话框 */}
-      {customHostPathDialogState && (
-        <CustomHostPathDialog
-          hostKey={customHostPathDialogState.key}
-          hostTitle={customHostPathDialogState.title}
-          initialPath={customHostPathDialogState.path}
-          onSave={async (newPath) => {
-            const currentPaths = { ...(localConfig?.custom_host_paths || {}) };
-            if (newPath) {
-              currentPaths[customHostPathDialogState.key] = newPath;
-            } else {
-              delete currentPaths[customHostPathDialogState.key];
-            }
-            return handleUpdateConfig({ custom_host_paths: currentPaths });
-          }}
-          onDismiss={() => setCustomHostPathDialogState(null)}
-        />
-      )}
+      {hostPathDialog}
     </div>
   );
 };
 
 interface SettingsTabBodyProps {
   activeTab: SettingsSectionId;
-  localConfig: AppConfig | null;
-  setLocalConfig: React.Dispatch<React.SetStateAction<AppConfig | null>>;
+  activeConfig: AppConfig | null;
   handleUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean>;
   gateway: ReturnType<typeof useGatewayPort>;
   outbound: ReturnType<typeof useOutboundProxySettings>;
@@ -136,8 +103,7 @@ interface SettingsTabBodyProps {
 
 function SettingsTabBody({
   activeTab,
-  localConfig,
-  setLocalConfig,
+  activeConfig,
   handleUpdateConfig,
   gateway,
   outbound,
@@ -148,61 +114,50 @@ function SettingsTabBody({
       return (
         <div className="flex w-full flex-col gap-4">
           <GeneralSettingsSection
-            config={localConfig}
+            config={activeConfig}
             onUpdateConfig={handleUpdateConfig}
             onConfigureHostPath={onConfigureHostPath}
           />
           <HostComposerCdpPanel
             variant="settings"
-            onConfigSaved={(cfg) =>
-              setLocalConfig((prev) => (prev ? { ...prev, composer_hud: cfg } : prev))
-            }
+            onConfigSaved={(cfg) => useConfigStore.getState().patchConfig({ composer_hud: cfg })}
           />
         </div>
       );
     case "network":
-      return <NetworkSettingsTab gateway={gateway} outbound={outbound} localConfig={localConfig} />;
+      return <NetworkSettingsTab gateway={gateway} outbound={outbound} />;
     case "subagent":
-      return <SubagentModelSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />;
+      return <SubagentModelSettingsSection config={activeConfig} onUpdateConfig={handleUpdateConfig} />;
     case "data":
-      return <DataSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />;
+      return <DataSettingsSection config={activeConfig} onUpdateConfig={handleUpdateConfig} />;
     case "performance":
-      return <PerformanceSettingsSection enabled={Boolean(localConfig?.developer_mode)} />;
+      return <PerformanceSettingsSection enabled={Boolean(activeConfig?.developer_mode)} />;
     case "about":
-      return <AboutSettingsSection config={localConfig} onUpdateConfig={handleUpdateConfig} />;
+      return <AboutSettingsSection config={activeConfig} onUpdateConfig={handleUpdateConfig} />;
   }
 }
 
-interface UseSaveConfigProps {
-  localConfig: AppConfig | null;
-  setLocalConfig: React.Dispatch<React.SetStateAction<AppConfig | null>>;
-}
-
-function useSaveConfig({ localConfig, setLocalConfig }: UseSaveConfigProps) {
-  const handleUpdateConfig = useCallback(
+function useSaveConfig(activeConfig: AppConfig | null) {
+  const { t, s } = useTranslation();
+  return useCallback(
     async (patch: Partial<AppConfig> & Record<string, unknown>) => {
-      if (!localConfig) return false;
-      const next = { ...localConfig, ...patch } as AppConfig;
+      if (!activeConfig) return false;
       return runConfigSave(
-        () => StudioApi.saveConfig(next),
+        () => useConfigStore.getState().patchAndSave(patch, activeConfig),
         () => {
-          setLocalConfig(next);
-          useModelStore.getState().applyConfig(next);
-          notify.success("配置已保存");
+          notify.success(s.settingsConfigSaved);
         },
         (error) => {
           // 常规分区会先预览动效开关，失败时恢复已保存值。
           if ('reduce_motion' in patch) {
-            useThemeStore.getState().setReduceMotion(Boolean(localConfig.reduce_motion));
+            useThemeStore.getState().setReduceMotion(Boolean(activeConfig.reduce_motion));
           }
-          notify.error(`保存配置失败: ${configSaveErrorMessage(error)}`);
+          notify.error(t('settingsConfigSaveFailed', { error: configSaveErrorMessage(error) }));
         },
       );
     },
-    [localConfig]
+    [activeConfig, s.settingsConfigSaved, t],
   );
-
-  return handleUpdateConfig;
 }
 
 interface SettingsTabHeaderProps {

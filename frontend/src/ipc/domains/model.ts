@@ -22,12 +22,7 @@ export const modelApi = {
 
   // Models Matrix
   getProviderPresets: async () => {
-    try {
-      return (await StudioService.getProviderPresets()) || [];
-    } catch (err) {
-      console.warn('[IPC] getProviderPresets fallback:', err);
-      return [];
-    }
+    return (await StudioService.getProviderPresets()) || [];
   },
 
   /** 系统文件选择器选取 Google 服务账号凭据文件；取消时返回 null，文件无效时抛错。 */
@@ -41,12 +36,7 @@ export const modelApi = {
   },
 
   deleteProviderConfig: async (providerId: string) => {
-    try {
-      await StudioService.deleteProviderConfig(providerId);
-    } catch (err) {
-      console.error('[IPC] deleteProviderConfig failed:', err);
-      throw err;
-    }
+    await StudioService.deleteProviderConfig(providerId);
   },
 
   syncOfficialModels: async (): Promise<void> => {
@@ -58,12 +48,7 @@ export const modelApi = {
   },
 
   getOfficialCatalog: async () => {
-    try {
-      return (await StudioService.getOfficialCatalog()) || null;
-    } catch (err) {
-      console.warn('[IPC] getOfficialCatalog fallback:', err);
-      return null;
-    }
+    return (await StudioService.getOfficialCatalog()) || null;
   },
 
   getOfficialCatalogRaw: async (): Promise<string> => {
@@ -88,21 +73,11 @@ export const modelApi = {
   },
 
   saveProviderWithBindings: async (provider: Provider, bindings: ProviderModelBinding[]): Promise<void> => {
-    try {
-      await StudioService.saveProviderWithBindings(provider, bindings);
-    } catch (err) {
-      console.error('[IPC] saveProviderWithBindings failed:', err);
-      throw err;
-    }
+    await StudioService.saveProviderWithBindings(provider, bindings);
   },
 
   toggleOfficialModelGroup: async (modelIds: string[], enable: boolean): Promise<void> => {
-    try {
-      await StudioService.toggleOfficialModelGroup(modelIds, enable);
-    } catch (err) {
-      console.error('[IPC] toggleOfficialModelGroup failed:', err);
-      throw err;
-    }
+    await StudioService.toggleOfficialModelGroup(modelIds, enable);
   },
 
   setOfficialCatalogAccount: async (accountID: string): Promise<void> => {
@@ -110,30 +85,15 @@ export const modelApi = {
   },
 
   setOfficialCatalogHost: async (host: string): Promise<void> => {
-    try {
-      await StudioService.setOfficialCatalogHost(host);
-    } catch (err) {
-      console.error('[IPC] setOfficialCatalogHost failed:', err);
-      throw err;
-    }
+    await StudioService.setOfficialCatalogHost(host);
   },
 
   toggleCustomModel: async (bindingId: string): Promise<void> => {
-    try {
-      await StudioService.toggleCustomModel(bindingId);
-    } catch (err) {
-      console.error('[IPC] toggleCustomModel failed:', err);
-      throw err;
-    }
+    await StudioService.toggleCustomModel(bindingId);
   },
 
   deleteSingleModel: async (bindingId: string): Promise<void> => {
-    try {
-      await StudioService.deleteSingleModel(bindingId);
-    } catch (err) {
-      console.error('[IPC] deleteSingleModel failed:', err);
-      throw err;
-    }
+    await StudioService.deleteSingleModel(bindingId);
   },
 
   saveCompressionPolicy: async (
@@ -141,29 +101,14 @@ export const modelApi = {
     targetId: string,
     policy: ModelCompressionPolicy | null
   ): Promise<void> => {
-    try {
-      await StudioService.saveCompressionPolicy(targetType, targetId, policy);
-    } catch (err) {
-      console.error('[IPC] saveCompressionPolicy failed:', err);
-      throw err;
-    }
+    await StudioService.saveCompressionPolicy(targetType, targetId, policy);
   },
 
   testProviderModels: async (providerId: string): Promise<ModelTestResult[]> => {
-    try {
-      return await StudioService.testProviderModels(providerId);
-    } catch (err) {
-      console.warn('[IPC] testProviderModels failed:', err);
-      throw err;
-    }
+    return await StudioService.testProviderModels(providerId);
   },
 
   testModelConnection: async (req: ModelTestRequest): Promise<ModelTestResult | null> => {
-    try {
-      return await StudioService.testModelConnection(req);
-    } catch (err) {
-      console.warn('[IPC] testModelConnection failed:', err);
-      throw err;
-    }
+    return await StudioService.testModelConnection(req);
   },
 };

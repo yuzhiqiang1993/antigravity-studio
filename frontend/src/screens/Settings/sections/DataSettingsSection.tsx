@@ -8,7 +8,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { formatBytes } from '../../../utils/format';
 import { ModelPricingOverrideDialog } from '../../../components/ModelPricingOverrideDialog';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { type ModelPricingTarget } from '../../../domain/usage/pricingOverrideUtils';
 import { StorageDirectories } from './StorageDirectories';
 import { PricingFileSetting, PricingOverrideSettings } from './PricingSettings';
@@ -53,7 +53,7 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
         pricingOverrides={pricingOverrides}
         onDismiss={() => setEditingPricingTarget(null)}
         onSaved={async () => {
-          await useModelStore.getState().fetchConfig();
+          await useConfigStore.getState().fetchConfig();
         }}
       />
     </div>

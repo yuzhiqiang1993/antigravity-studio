@@ -7,6 +7,7 @@ import { StudioTooltip } from './StudioTooltip';
 import { ResolvedAccountTierBadge } from './ResolvedAccountTierBadge';
 import { notify } from '../stores/useNotificationStore';
 import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
+import { useConfigStore } from '../stores/useConfigStore';
 import { useModelStore } from '../stores/useModelStore';
 import { useOverviewStore } from '../stores/useOverviewStore';
 import { useAccountStore } from '../stores/useAccountStore';
@@ -95,7 +96,7 @@ function useCatalogHeaderState(
   const retrySync = useUpstreamHealthStore((st) => st.retrySync);
   const fetchHealthStatus = useUpstreamHealthStore((st) => st.fetchStatus);
 
-  const config = useModelStore((st) => st.config);
+  const config = useConfigStore((st) => st.config);
   const officialCatalog = useModelStore((st) => st.officialCatalog);
   const catalogRefreshing = useModelStore((st) => st.catalogRefreshing);
   const fetchOfficialCatalog = useModelStore((st) => st.fetchOfficialCatalog);
