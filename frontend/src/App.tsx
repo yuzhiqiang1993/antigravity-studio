@@ -17,7 +17,7 @@ import { StudioAmbientBackground } from './components/StudioAmbientBackground';
 import { AppSnackbarHost } from './components/AppSnackbarHost';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { useAppRuntime, type RelayConfigRequest } from './hooks/useAppRuntime';
+import { useAppRuntime } from './hooks/useAppRuntime';
 import { UpdateDialogHost } from './components/UpdateDialogHost';
 
 // 屏幕全部静态导入：本地内嵌资源没有网络往返，多解析约 500KB 只值几十毫秒，
@@ -27,9 +27,8 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [openRelayConfigRequest, setOpenRelayConfigRequest] = useState<RelayConfigRequest | null>(null);
   const loadData = useAppRuntime({
-    currentTab, setCurrentTab, setIsSidebarCollapsed, setOpenRelayConfigRequest, preloadDefaultUsageStats,
+    currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
   });
 
   const openNetworkSettings = () => {
@@ -73,8 +72,6 @@ export default function App() {
                 {currentTab === 'accounts' && (
                   <AccountsScreen
                     onRefresh={loadData}
-                    openRelayConfigRequest={openRelayConfigRequest}
-                    onConsumeOpenRelayConfigRequest={() => setOpenRelayConfigRequest(null)}
                     onNavigateToSession={(sessionId) => {
                       useSessionStore.getState().setSearchQuery(sessionId);
                       setCurrentTab('sessions');

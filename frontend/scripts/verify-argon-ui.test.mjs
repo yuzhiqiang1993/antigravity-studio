@@ -17,7 +17,6 @@ import * as activePromotionTracker from '../src/screens/Accounts/activePromotion
 import * as quotaBuckets from '../src/domain/quota/quotaBuckets.ts';
 import * as tierBadge from '../src/screens/Accounts/tierBadge.ts';
 import * as relayLogic from '../src/domain/quota/accountPoolRelayLogic.ts';
-import * as modelDispatchLogic from '../src/domain/quota/modelDispatchLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
 import * as copyFeedback from '../src/hooks/useCopyFeedback.ts';
@@ -64,7 +63,7 @@ const tierBadgeUi = compile(
   { React },
 );
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave, ...copyFeedback,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...strategies, ...configSave, ...copyFeedback,
   useTranslation, ...animations, StudioAnimatedIcon, ...tierBadgeUi,
 };
 const { AccountCardComponent: Card } = compile([
@@ -997,9 +996,6 @@ test('pool dialog omits capability filter, keeps tag/search bulk scope preservin
     'candidate_min_percent',
     'enabled',
     'excluded_account_ids',
-    'model_dispatch_enabled',
-    'model_preferred_accounts',
-    'model_priority_fallback',
     'rate_limit_cooldown_seconds',
     'strategy',
   ]);
@@ -1017,7 +1013,7 @@ test('all strategies include host accounts in the full pool list and count, with
   for (const strategy of accountTypes.ALL_RELAY_STRATEGIES) {
     for (const hostMode of ['ide', 'ide-and-cli', 'active-fallback']) {
       const { props, render } = dialogHarness();
-      props.config = { ...props.config, strategy, model_dispatch_enabled: false, excluded_account_ids: [] };
+      props.config = { ...props.config, strategy, excluded_account_ids: [] };
       props.accounts = Array.from({ length: 16 }, (_, i) => ({ id: `account-${i}`,
         profile: { email: `account-${i}@example.test` }, has_usable_credential: true,
         is_active: hostMode === 'active-fallback' && i === 0 }));
@@ -1035,29 +1031,6 @@ test('all strategies include host accounts in the full pool list and count, with
       assert.notEqual(badges[0].props.rank, 'PRIMARY');
     }
   }
-
-  // 验证独立模型分流开关开启时暴露按账号限模型与账号池双页签，且保存保留 4 选 1 调度策略
-  const { props: dispatchProps, render: renderDispatch } = dialogHarness();
-  dispatchProps.config = {
-    ...dispatchProps.config,
-    strategy: 'RESET_FIRST',
-    model_dispatch_enabled: true,
-    excluded_account_ids: [],
-  };
-  dispatchProps.accounts = Array.from({ length: 4 }, (_, i) => ({
-    id: `account-${i}`,
-    profile: { email: `account-${i}@example.test` },
-    has_usable_credential: true,
-  }));
-  let dispatchTree = renderDispatch();
-  const poolTab = findAll(
-    dispatchTree,
-    (node) => node.type?.name === 'FilterChip' && String(node.props?.label || '').includes(enUS.relayDialogCandidateSectionTitle),
-  )[0];
-  assert.ok(poolTab, 'model_dispatch_enabled should expose candidate pool tab');
-  poolTab.props.onClick();
-  dispatchTree = renderDispatch();
-  assert.equal(checks(dispatchTree).length, 4);
 });
 
 test('relay dialog recognizes all explicit hosts and an empty host list does not revive the primary', () => {
@@ -1377,7 +1350,7 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   });
   const markupNoClaude = renderToStaticMarkup(
     React.createElement(Dashboard, {
-      relayConfig: { enabled: true, model_dispatch_enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 20 },
+      relayConfig: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 20 },
       accounts: [paidProAccount],
       poolAccountCount: 1,
       quotas: { 'nov2-acc': snapshotGeminiOnly },
@@ -1387,31 +1360,25 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
       onSelectModelTab: () => {},
       onOpenSettings: () => {},
       onToggleEnabled: (val) => { toggledTo = val; },
-      onToggleModelDispatch: () => {},
       onSelectStrategy: () => {},
       onUpdateCandidateMinPercent: () => {},
     })
   );
   assert.ok(markupNoClaude.includes(dictionary.accountsGlobalScheduling));
   assert.ok(markupNoClaude.includes(dictionary.accountsPoolDisabledStatus));
-  assert.ok(markupNoClaude.includes(dictionary.accountsPoolModelDispatchLabel));
   assert.equal(markupNoClaude.split('data-testid="pool-strategy-menu"')[0].includes('role="switch"'), false);
-  // 模型优先账号开关也已合并进策略下拉菜单，工具栏不再暴露外置开关
   const menuTailNoClaude = markupNoClaude.split('data-testid="pool-strategy-menu"')[1] || '';
-  assert.equal((markupNoClaude.match(/role="switch"/g) || []).length, 2);
-  assert.equal((menuTailNoClaude.split('<hr/>')[0].match(/role="switch"/g) || []).length, 2);
-  assert.equal(menuTailNoClaude.split('<hr/>')[0].includes(dictionary.accountsPoolModelDispatchLabel), true);
+  assert.equal((markupNoClaude.match(/role="switch"/g) || []).length, 1);
+  assert.equal((menuTailNoClaude.split('<hr/>')[0].match(/role="switch"/g) || []).length, 1);
   assert.equal(markupNoClaude.includes('Claude 调度'), false);
   assert.equal(markupNoClaude.includes('Claude 调度池'), false);
   assert.equal(toggledTo, null);
 
-  // 3b. 多账号启用调度且同时启用模型优先账号时，下拉菜单保留双开关且外层无独立 switch，触发器标注模型优先账号状态
+  // 3b. 多账号启用调度时，下拉菜单保留账号池调度开关且外层无独立 switch，触发器显示当前策略名
   const markupMultiActive = renderToStaticMarkup(
     React.createElement(Dashboard, {
       relayConfig: {
         enabled: true,
-        model_dispatch_enabled: true,
-        model_preferred_accounts: { 'gemini-4-argon': ['nov2-acc'] },
         strategy: 'RESET_FIRST',
         candidate_min_percent: 5,
       },
@@ -1425,7 +1392,6 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
       onSelectModelTab: () => {},
       onOpenSettings: () => {},
       onToggleEnabled: () => {},
-      onToggleModelDispatch: () => {},
       onSelectStrategy: () => {},
       onUpdateCandidateMinPercent: () => {},
     })
@@ -1433,10 +1399,9 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   assert.ok(markupMultiActive.includes(strategies.accountPoolStrategyLabel('RESET_FIRST', t)));
   assert.equal(markupMultiActive.includes(dictionary.accountsPoolDisabledStatus), false);
   assert.equal(markupMultiActive.split('data-testid="pool-strategy-menu"')[0].includes('role="switch"'), false);
-  assert.ok(markupMultiActive.includes(`${strategies.accountPoolStrategyLabel('RESET_FIRST', t)} (${dictionary.accountsPoolModelDispatchLabel})`));
   assert.ok(markupMultiActive.includes('data-testid="pool-strategy-menu"'));
   assert.ok(markupMultiActive.includes(dictionary.accountsGlobalScheduling));
-  assert.equal(((markupMultiActive.split('data-testid="pool-strategy-menu"')[1] || '').match(/role="switch"/g) || []).length, 2);
+  assert.equal(((markupMultiActive.split('data-testid="pool-strategy-menu"')[1] || '').match(/role="switch"/g) || []).length, 1);
 
   // 4. Relay 聚合弹窗在所有账号均无 Claude 模型时，不渲染 Claude 预览组选项也不渲染任何 Claude QuotaPill
   const { props, render } = dialogHarness();
@@ -1614,7 +1579,7 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
   assert.equal(resultsHtml.includes('共用池'), false);
 });
 
-test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu instead of AccountCardMenu', () => {
+test('shared Pro Benefits entries live in AccountsTopBar menu instead of AccountCardMenu', () => {
   const { AccountCardMenu } = compile('cards/AccountCardMenu.tsx', ['AccountCardMenu'], {
     ...base,
     StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
@@ -1636,7 +1601,6 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
 
   const menuItems = [];
   const copiedCalls = [];
-  let dispatchOpened = 0;
   let stateIndex = 0;
   const setMoreMenuCalls = [];
 
@@ -1688,19 +1652,16 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
         onRefresh: () => {},
         onCopyToken: () => {},
         onDelete: () => {},
-        onConfigureModelDispatch: () => {},
       },
       state: { modelTab: 'GEMINI' },
       s: dict,
       t,
     }));
-    assert.equal(cardMenuHtml.includes(dict.accountsConfigureModelDispatch), false);
     assert.equal(cardMenuHtml.includes(dict.accountsClaimProBenefitsMenu), false);
 
     menuItems.length = 0;
     copiedCalls.length = 0;
     setMoreMenuCalls.length = 0;
-    dispatchOpened = 0;
     stateIndex = 0;
 
     const topBarHtml = renderToStaticMarkup(React.createElement(AccountsTopBar, {
@@ -1728,7 +1689,6 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
       selectedTag: null,
       onSelectTag: () => {},
       onManageTags: () => {},
-      onOpenModelDispatch: () => { dispatchOpened += 1; },
       onOpenWakeDialog: () => {},
       isWakeRunning: false,
       wakeFinishedCount: 0,
@@ -1739,14 +1699,8 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
       isDark: false,
     }));
 
-    assert.ok(topBarHtml.includes(dict.accountsConfigureModelDispatch));
     assert.ok(topBarHtml.includes(dict.accountsClaimProBenefitsMenu));
     assert.ok(topBarHtml.includes(dict.accountsChangeCountryAssociationMenu));
-
-    const dispatchItem = menuItems.find((entry) => entry.text === dict.accountsConfigureModelDispatch);
-    assert.ok(dispatchItem, 'Model Dispatch menu item exists in top bar');
-    dispatchItem.onClick();
-    assert.equal(dispatchOpened, 1);
 
     const benefitsItem = menuItems.find((entry) => entry.text === dict.accountsClaimProBenefitsMenu);
     assert.ok(benefitsItem, 'Pro benefits menu item exists in top bar');
@@ -1756,7 +1710,7 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
     assert.ok(countryItem, 'Country association menu item exists in top bar');
     countryItem.onClick();
 
-    assert.deepEqual(setMoreMenuCalls, [false, false, false]);
+    assert.deepEqual(setMoreMenuCalls, [false, false]);
     assert.deepEqual(copiedCalls, [
       {
         text: 'https://me.developers.google.com/benefits',
@@ -1768,242 +1722,6 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
       },
     ]);
   }
-});
-
-test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bulk select to available, keeps removable unavailable chips, and shows empty state', () => {
-  dictionary = zhCN;
-  const compileSection = (reactHooks) => compile(['dialogs/useDispatchEditor.ts', 'dialogs/ModelDispatchConfigSection.tsx'], ['ModelDispatchConfigSection'], {
-    ...base,
-    ChevronDown: icons.ChevronDown,
-    ChevronUp: icons.ChevronUp,
-    RotateCcw: icons.RotateCcw,
-    X: icons.X,
-    ...reactHooks,
-  }).ModelDispatchConfigSection;
-
-  const SectionMarkup = compileSection({
-    React,
-    useState: React.useState,
-    useMemo: React.useMemo,
-    useEffect: React.useEffect,
-  });
-
-  const modelOptions = [
-    { seriesKey: 'gemini-4-argon', displayName: 'Gemini 4 Argon', runtimeModelId: 'gemini-4-argon-high', family: 'gemini', aliases: ['gemini-4-argon-high'] },
-  ];
-  const makeAccount = (id, extra = {}) => ({
-    id,
-    profile: { email: `${id}@example.test` },
-    status: 'VALID',
-    has_usable_credential: true,
-    tags: [],
-    ...extra,
-  });
-  const okQuota = {
-    paidTierId: 'g1-pro-tier',
-    models: [{ id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon', family: 'gemini', remainingFraction: 0.85, percentage: 85, isExhausted: false }],
-    groups: [
-      { id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-4-argon-high', 'weekly', 85)] },
-      { family: 'gemini', buckets: [bucket('gemini-5h', '5h', 90), bucket('gemini-weekly', 'weekly', 80)] },
-    ],
-  };
-  const unavailableAccounts = [
-    makeAccount('excluded'),
-    makeAccount('expired', { status: 'EXPIRED', has_usable_credential: false }),
-    makeAccount('forbidden'),
-    makeAccount('error', { status: 'ERROR' }),
-    makeAccount('ratelimited'),
-    makeAccount('unsupported'),
-    makeAccount('exhausted'),
-  ];
-  const accounts = [makeAccount('ok-account'), ...unavailableAccounts];
-  const quotas = {
-    'ok-account': okQuota,
-    excluded: okQuota,
-    expired: okQuota,
-    forbidden: { ...okQuota, isForbidden: true },
-    error: { ...okQuota, isError: true },
-    ratelimited: okQuota,
-    unsupported: {
-      paidTierId: 'free-tier',
-      models: [{ id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', family: 'gemini', remainingFraction: 0.9, percentage: 90, agentSortOrder: 0 }],
-      groups: [{ family: 'gemini', buckets: [bucket('gemini-5h', '5h', 90), bucket('gemini-weekly', 'weekly', 80)] }],
-    },
-    exhausted: {
-      paidTierId: 'g1-pro-tier',
-      models: [{ id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon', family: 'gemini', remainingFraction: 0, percentage: 0, isExhausted: true }],
-      groups: [{ id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-4-argon-high', 'weekly', 0)] }],
-    },
-  };
-  const excludedIDs = new Set(['excluded']);
-  const availabilityBySeries = {
-    'gemini-4-argon': {
-      'ok-account': { available: true },
-      excluded: { available: false, reason_code: 'excluded' },
-      expired: { available: false, reason_code: 'invalid_credential' },
-      forbidden: { available: false, reason_code: 'forbidden' },
-      error: { available: false, reason_code: 'error' },
-      ratelimited: { available: false, reason_code: 'rate_limited' },
-      unsupported: { available: false, reason_code: 'model_unsupported' },
-      exhausted: { available: false, reason_code: 'quota_exhausted' },
-    },
-  };
-
-  const cleanHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
-    accounts,
-    quotas,
-    excludedIDs,
-    availabilityBySeries,
-    modelOptions,
-    preferredAccounts: {},
-    isPrivacyMode: false,
-    isDark: false,
-    onChangePreferredAccounts: () => {},
-  }));
-  assert.ok(cleanHtml.includes('ok-account@example.test'), 'available account renders in candidate grid');
-  for (const id of ['excluded', 'expired', 'forbidden', 'error', 'ratelimited', 'unsupported', 'exhausted']) {
-    assert.ok(!cleanHtml.includes(`${id}@example.test`), `${id} unavailable account is omitted from candidate grid`);
-  }
-
-  const withStaleSelectedHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
-    accounts,
-    quotas,
-    excludedIDs,
-    availabilityBySeries,
-    modelOptions,
-    preferredAccounts: { 'gemini-4-argon': ['ok-account', 'ratelimited'] },
-    isPrivacyMode: false,
-    isDark: false,
-    onChangePreferredAccounts: () => {},
-  }));
-  assert.ok(withStaleSelectedHtml.includes(zhCN.relayDialogPriorityUnavailableSelectedHint));
-  assert.ok(withStaleSelectedHtml.includes(zhCN.relayDialogPriorityReasonRateLimited));
-  assert.ok(withStaleSelectedHtml.includes('ratelimited@example.test'));
-  for (const id of ['excluded', 'expired', 'forbidden', 'error', 'unsupported', 'exhausted']) {
-    assert.ok(!withStaleSelectedHtml.includes(`${id}@example.test`), `${id} stays hidden even when another unavailable account is pre-selected`);
-  }
-
-  const emptyHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
-    accounts: unavailableAccounts,
-    quotas,
-    excludedIDs,
-    availabilityBySeries,
-    modelOptions,
-    preferredAccounts: {},
-    isPrivacyMode: false,
-    isDark: false,
-    onChangePreferredAccounts: () => {},
-  }));
-  assert.ok(emptyHtml.includes(zhCN.relayDialogPriorityNoAvailableAccounts));
-
-  // Interactive check: "全选支持账号" only picks available accounts; clicking remove on stale unavailable chip removes it.
-  const slots = [];
-  let cursor = 0;
-  const useState = (initial) => {
-    const index = cursor++;
-    if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
-    return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }];
-  };
-  const SectionTree = compileSection({
-    React: { ...React, useState, useMemo: (fn) => fn(), useEffect: () => {} },
-    useState,
-    useMemo: (fn) => fn(),
-    useEffect: () => {},
-  });
-  let latestPreferred = {};
-  const renderTree = (preferredAccounts) => {
-    cursor = 0;
-    return SectionTree({
-      accounts,
-      quotas,
-      excludedIDs,
-      availabilityBySeries,
-      modelOptions,
-      preferredAccounts,
-      isPrivacyMode: false,
-      isDark: false,
-      onChangePreferredAccounts: (next) => { latestPreferred = next; },
-    });
-  };
-  const tree1 = renderTree({});
-  const selectAllBtn = findAll(tree1, (node) => node.type === 'button' && React.Children.toArray(node.props?.children).includes(zhCN.relayDialogPrioritySelectAllSupported))[0];
-  assert.ok(selectAllBtn, 'Select all supported button rendered');
-  selectAllBtn.props.onClick();
-  assert.deepEqual(latestPreferred, { 'gemini-4-argon': ['ok-account'] });
-
-  const tree2 = renderTree({ 'gemini-4-argon': ['ok-account', 'ratelimited'] });
-  const removeBtn = findAll(tree2, (node) => node.type === 'button' && node.props?.['aria-label'] === 'Remove ratelimited@example.test')[0];
-  assert.ok(removeBtn, 'Remove button for unavailable pre-selected chip exists');
-  removeBtn.props.onClick();
-  assert.deepEqual(latestPreferred, { 'gemini-4-argon': ['ok-account'] });
-
-  // Issue #36: manual expand/collapse and unchecking focusAccountId must not auto-jump or reopen first series
-  slots.length = 0;
-  let pendingEffects = [];
-  const useEffect = (fn) => { pendingEffects.push(fn); };
-  const SectionWithEffect = compileSection({
-    React: { ...React, useState, useMemo: (fn) => fn(), useEffect },
-    useState,
-    useMemo: (fn) => fn(),
-    useEffect,
-  });
-  const twoModels = [
-    { seriesKey: 'claude-opus-4-6', displayName: 'Claude Opus 4.6', family: 'claude', aliases: [] },
-    { seriesKey: 'gemini-4-argon', displayName: 'Gemini 4 Argon', family: 'gemini', aliases: [] },
-  ];
-  let draftPreferred = {
-    'claude-opus-4-6': ['ok-account'],
-    'gemini-4-argon': ['ok-account'],
-  };
-  const renderInteractive = () => {
-    let tree;
-    for (let pass = 0; pass < 3; pass++) {
-      cursor = 0;
-      pendingEffects = [];
-      tree = SectionWithEffect({
-        accounts: [makeAccount('ok-account')],
-        quotas: { 'ok-account': okQuota },
-        excludedIDs: new Set(),
-        availabilityBySeries: {
-          'claude-opus-4-6': { 'ok-account': { available: true } },
-          'gemini-4-argon': { 'ok-account': { available: true } },
-        },
-        modelOptions: twoModels,
-        preferredAccounts: draftPreferred,
-        focusAccountId: 'ok-account',
-        isPrivacyMode: false,
-        isDark: false,
-        onChangePreferredAccounts: (next) => { draftPreferred = next; },
-      });
-      const before = JSON.stringify(slots);
-      for (const eff of pendingEffects) eff();
-      if (JSON.stringify(slots) === before) break;
-    }
-    return tree;
-  };
-  renderInteractive();
-  assert.equal(slots[3], 'claude-opus-4-6', 'initializes expanded series to first model containing focusAccountId');
-
-  // Unchecking focusAccountId in M1 must keep M1 expanded instead of jumping to M2
-  const treeM1 = renderInteractive();
-  const accountToggleBtn = findAll(treeM1, (node) => node.type === 'button' && renderToStaticMarkup(node).includes('ok-account@example.test'))[0];
-  accountToggleBtn.props.onClick();
-  renderInteractive();
-  assert.equal(slots[3], 'claude-opus-4-6', 'stays on M1 after unchecking focusAccountId');
-
-  // Clicking M2 header while focusAccountId is present in M2 (or M1) freely switches to M2
-  const treeSwitch = renderInteractive();
-  const m2HeadingBtn = findAll(treeSwitch, (node) => node.type === 'button' && renderToStaticMarkup(node).includes('Gemini 4 Argon'))[0];
-  m2HeadingBtn.props.onClick();
-  renderInteractive();
-  assert.equal(slots[3], 'gemini-4-argon', 'freely expands M2 when clicked');
-
-  // Clicking expanded M2 header collapses all models and stays collapsed (null)
-  const treeCollapse = renderInteractive();
-  const m2CollapseBtn = findAll(treeCollapse, (node) => node.type === 'button' && renderToStaticMarkup(node).includes('Gemini 4 Argon'))[0];
-  m2CollapseBtn.props.onClick();
-  renderInteractive();
-  assert.equal(slots[3], null, 'allows collapsing all models without bouncing back to first model');
 });
 
 test('account cards list all short capability badges directly without +N overflow while keeping empty slots', () => {
@@ -2090,74 +1808,6 @@ test('account cards list all short capability badges directly without +N overflo
   }
   const geminiStatusHtml = renderCard({ quotaSnapshot: statusSnap, state: { modelTab: 'GEMINI' } });
   assert.ok(geminiStatusHtml.includes('Gemini 4 Legacy: Deprecated soon.'));
-});
-
-test('ModelDispatchConfigSection orders available accounts by tier rank and screen sort lock freezes visible order', () => {
-  dictionary = zhCN;
-  const { ModelDispatchConfigSection: Section } = compile(['dialogs/useDispatchEditor.ts', 'dialogs/ModelDispatchConfigSection.tsx'], ['ModelDispatchConfigSection'], {
-    ...base,
-    ChevronDown: icons.ChevronDown,
-    ChevronUp: icons.ChevronUp,
-    RotateCcw: icons.RotateCcw,
-    X: icons.X,
-    React,
-    useState: React.useState,
-    useMemo: React.useMemo,
-    useEffect: React.useEffect,
-  });
-
-  const makeAccount = (id) => ({
-    id,
-    profile: { email: `${id}@example.test` },
-    status: 'VALID',
-    has_usable_credential: true,
-    tags: [],
-  });
-  const baseGroups = [
-    { family: 'gemini', buckets: [bucket('gemini-5h', '5h', 90), bucket('gemini-weekly', 'weekly', 85)] },
-  ];
-  const paidGroups = [
-    ...baseGroups,
-    { family: 'claude', buckets: [bucket('claude-5h', '5h', 90), bucket('claude-weekly', 'weekly', 85)] },
-  ];
-  const flashModel = { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', family: 'gemini', remainingFraction: 0.9, percentage: 90, isExhausted: false, agentSortOrder: 0 };
-  const html = renderToStaticMarkup(React.createElement(Section, {
-    accounts: [
-      makeAccount('free-user'),
-      makeAccount('promo-pro'),
-      makeAccount('regular-pro'),
-      makeAccount('high-pro'),
-      makeAccount('ultra-user'),
-    ],
-    quotas: {
-      'free-user': { paidTierId: 'free-tier', models: [flashModel], groups: baseGroups },
-      'promo-pro': { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY', models: [flashModel], groups: baseGroups },
-      'regular-pro': { paidTierId: 'g1-pro-tier', proChannelTier: 'COMMERCIAL_PAID', models: [flashModel], groups: paidGroups },
-      'high-pro': {
-        paidTierId: 'g1-pro-tier',
-        models: [
-          flashModel,
-          { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon', family: 'gemini', remainingFraction: 0.85, percentage: 85, isExhausted: false, agentSortOrder: 1 },
-          { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5', family: 'claude', remainingFraction: 0.85, percentage: 85, isExhausted: false, agentSortOrder: 2 },
-        ],
-        groups: paidGroups,
-      },
-      'ultra-user': { paidTierId: 'g1-ultra-tier', models: [flashModel], groups: paidGroups },
-    },
-    excludedIDs: new Set(),
-    modelOptions: [{ seriesKey: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', family: 'gemini', aliases: ['gemini-3.8-flash'] }],
-    preferredAccounts: {},
-    isPrivacyMode: false,
-    isDark: false,
-    onChangePreferredAccounts: () => {},
-  }));
-  const positions = ['ultra-user', 'high-pro', 'regular-pro', 'promo-pro', 'free-user'].map((id) =>
-    html.indexOf(`${id}@example.test`),
-  );
-  assert.ok(positions.every((pos) => pos > -1), 'all tier accounts should render');
-  for (let i = 1; i < positions.length; i++) {
-    assert.ok(positions[i - 1] < positions[i], `expected strictly increasing order at index ${i}: ${positions}`);
-  }
 });
 
 test('sticky active promotion holds released accounts for 18s, preserves FIFO order, and respects hover freeze', () => {

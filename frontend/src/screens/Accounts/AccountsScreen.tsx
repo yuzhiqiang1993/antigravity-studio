@@ -26,7 +26,7 @@ const AccountAPIDebugDialog = React.lazy(() =>
 
 export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
   const view = useAccountsView();
-  const dialogActions = useAccountDialogActions(props, view);
+  const dialogActions = useAccountDialogActions(view);
   const relay = useScreenRelay(view, dialogActions);
   const list = useAccountList(view, relay);
   const commands = useAccountCommands(props, view, dialogActions, relay);
@@ -100,14 +100,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
 };
 
 export function useAccountDialogActions(
-  { openRelayConfigRequest, onConsumeOpenRelayConfigRequest }: AccountsScreenProps,
   { isDebugMode, t }: ReturnType<typeof useAccountsView>
 ) {
-  const dialogState = useAccountsDialogState({
-    isDebugMode,
-    openRelayConfigRequest,
-    onConsumeOpenRelayConfigRequest,
-  });
+  const dialogState = useAccountsDialogState({ isDebugMode });
   const { setDebugAccount } = dialogState;
 
   useEffect(() => {

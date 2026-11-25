@@ -1,16 +1,12 @@
-import { useMemo } from 'react';
 import { Route } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { useTranslation } from '../../../i18n';
 import { relayDisableReasonTooltipKey } from '../../../domain/quota/accountPoolRelayLogic';
-import { hasModelDispatchRules, normalizeModelPreferredAccountsMap } from '../../../domain/quota/modelDispatchLogic';
-import { ModelDispatchConfigSection } from './ModelDispatchConfigSection';
 import { RelayStrategySidebar } from './RelayStrategySidebar';
 import { RelayCandidatePoolSection } from './RelayCandidatePoolSection';
 import { RelaySaveActions } from './relayConfig/RelaySaveActions';
 import { RelayWorkspaceHeader } from './relayConfig/RelayWorkspaceHeader';
 import { useRelayCandidates } from './relayConfig/useRelayCandidates';
-import { useRelayDispatchEvaluation } from './relayConfig/useRelayDispatchEvaluation';
 import { useRelayDraft, useRelayDraftSave } from './relayConfig/useRelayDraft';
 import {
   normalizeExcludedIDs,
@@ -22,19 +18,14 @@ export { normalizeExcludedIDs, type AccountPoolRelayConfigDialogProps };
 
 export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialogProps) {
   const { t } = useTranslation();
-  const { open, configRevision, quotas, focusAccountId, isPrivacyMode, isDark } = props;
+  const { open, configRevision, isDark } = props;
   const session = useRelayDraft(props);
   const { draft, dispatchDraft } = session;
   const patch = (values: Partial<typeof draft>) => dispatchDraft({ type: 'PATCH', patch: values });
-  const { excludedIDs, candidateMinPercent, cooldownSeconds, modelDispatchEnabled, priorityFallback, strategy,
-    modelPreferredAccounts, dispatchTab } = draft;
+  const { candidateMinPercent, cooldownSeconds, strategy } = draft;
   const { pool, relayDisableReason } = useRelayCandidates(props, draft, dispatchDraft);
   const effectiveEnabled = relayDisableReason === null && draft.enabled;
-  const normalized = useMemo(() => normalizeModelPreferredAccountsMap(modelPreferredAccounts), [modelPreferredAccounts]);
-  const modelDispatchMissingRules = effectiveEnabled && modelDispatchEnabled &&
-    !hasModelDispatchRules({ model_preferred_accounts: normalized });
-  const { dispatchEvaluation, dispatchModelOptions } = useRelayDispatchEvaluation(open, draft, quotas, normalized);
-  const actions = useRelayDraftSave(props, session, effectiveEnabled, normalized, modelDispatchMissingRules);
+  const actions = useRelayDraftSave(props, session, effectiveEnabled);
 
   if (!open) return null;
   return (
@@ -46,7 +37,7 @@ export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialog
       onDismiss={actions.close}
       disableBackdropClose={actions.saving}
       actions={<RelaySaveActions actions={actions} baseRevision={draft.baseRevision} configRevision={configRevision}
-        saveError={draft.saveError} modelDispatchMissingRules={modelDispatchMissingRules} />}
+        saveError={draft.saveError} />}
     >
       <fieldset
         disabled={actions.saving}
@@ -60,39 +51,15 @@ export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialog
           switchDisabledTooltip={relayDisableReason ? t(relayDisableReasonTooltipKey(relayDisableReason)) : ''}
           candidateMinPercent={candidateMinPercent}
           cooldownSeconds={cooldownSeconds}
-          modelDispatchEnabled={modelDispatchEnabled}
-          priorityFallback={priorityFallback}
           strategy={strategy}
           onEnabledChange={(val) => patch({ enabled: val })}
           onCandidateMinPercentChange={(val) => patch({ candidateMinPercent: val })}
           onCooldownSecondsChange={(val) => patch({ cooldownSeconds: val })}
-          onModelDispatchEnabledChange={(val) => patch({ modelDispatchEnabled: val })}
-          onPriorityFallbackChange={(val) => patch({ priorityFallback: val })}
           onStrategyChange={(val) => patch({ strategy: val })}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 max-md:flex-none">
-          <RelayWorkspaceHeader draft={draft} pool={pool} configuredPriorityModelCount={Object.keys(normalized).length}
-            onSelectTab={(tab) => patch({ dispatchTab: tab })} />
-          {modelDispatchEnabled && dispatchTab !== 'pool' ? (
-            <section className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none" aria-label={t('accountsPoolModelDispatchLabel')}>
-              <ModelDispatchConfigSection
-                accounts={pool.candidates}
-                quotas={quotas}
-                excludedIDs={excludedIDs}
-                availabilityBySeries={dispatchEvaluation?.availability}
-                modelOptions={dispatchModelOptions}
-                preferredAccounts={modelPreferredAccounts}
-                focusAccountId={focusAccountId}
-                isPrivacyMode={isPrivacyMode}
-                isDark={isDark}
-                onChangePreferredAccounts={(updater) =>
-                  dispatchDraft({ type: 'SET_PREFERRED_ACCOUNTS', updater })
-                }
-              />
-            </section>
-          ) : (
-            <RelayCandidatePoolSection {...pool} />
-          )}
+          <RelayWorkspaceHeader draft={draft} pool={pool} />
+          <RelayCandidatePoolSection {...pool} />
         </div>
       </fieldset>
     </StudioDialogScaffold>

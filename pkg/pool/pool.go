@@ -31,9 +31,6 @@ func WithQuotaStore(qs store.QuotaStore) Option {
 
 func WithStrategy(strategy model.AccountSelectionStrategy) Option {
 	return func(p *AccountPool) {
-		if strategy == model.StrategyModelDispatch {
-			strategy = model.StrategyFailoverRelay
-		}
 		p.currentStrategy = strategy
 	}
 }
@@ -85,7 +82,6 @@ type AccountPool struct {
 	activeHostIDsProvider func() []string
 	currentStrategy       model.AccountSelectionStrategy
 	bindingStrategy       model.AccountSelectionStrategy
-	bindingModelDispatch  bool
 	runtimeStatePath      string
 	runtimeSaveMu         sync.Mutex
 	lastSavedStateDigest  []byte
@@ -151,19 +147,14 @@ func (p *AccountPool) SetConfigStore(cs *store.ConfigStore) {
 func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 	p.selectorMu.Lock()
 	p.mu.Lock()
-	modelDispatch := false
 	if p.configStore != nil {
-		relayCfg := p.configStore.GetRelayConfig()
-		modelDispatch = isModelDispatchEnabled(relayCfg)
-		strategy = effectivePoolStrategy(relayCfg, strategy)
-	} else if strategy == model.StrategyModelDispatch {
-		modelDispatch = true
+		strategy = effectivePoolStrategy(p.configStore.GetRelayConfig(), strategy)
+	} else if strategy == "" {
 		strategy = model.StrategyFailoverRelay
 	}
-	changed := p.currentStrategy != strategy || p.bindingStrategy != strategy || p.bindingModelDispatch != modelDispatch
+	changed := p.currentStrategy != strategy || p.bindingStrategy != strategy
 	p.currentStrategy = strategy
 	p.bindingStrategy = strategy
-	p.bindingModelDispatch = modelDispatch
 	p.mu.Unlock()
 
 	if changed {
@@ -176,17 +167,16 @@ func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 	}
 }
 
-func (p *AccountPool) syncBindingStrategyForDispatch(strategy model.AccountSelectionStrategy, modelDispatch bool) {
+func (p *AccountPool) syncBindingStrategy(strategy model.AccountSelectionStrategy) {
 	p.mu.Lock()
 	// A request may observe a committed config before its delayed SetStrategy callback.
 	// Publish both runtime views together so that callback cannot clear the new bindings again.
 	p.currentStrategy = strategy
-	if p.bindingStrategy == strategy && p.bindingModelDispatch == modelDispatch {
+	if p.bindingStrategy == strategy {
 		p.mu.Unlock()
 		return
 	}
 	p.bindingStrategy = strategy
-	p.bindingModelDispatch = modelDispatch
 	p.mu.Unlock()
 
 	p.selectors.ClearAll()

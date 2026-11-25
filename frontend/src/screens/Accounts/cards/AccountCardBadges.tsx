@@ -117,7 +117,6 @@ export const SuspendedBadge: React.FC<{
 export type StrategyServingBadgeKind =
   | 'FAILOVER_RELAY'
   | 'RESET_FIRST'
-  | 'MODEL_DISPATCH'
   | 'ROUND_ROBIN';
 
 const STRATEGY_SERVING_BADGE_META: Record<
@@ -131,10 +130,6 @@ const STRATEGY_SERVING_BADGE_META: Record<
   RESET_FIRST: {
     labelKey: 'accountsBadgeExpiringServing',
     tooltipKey: 'accountsBadgeExpiringServingTooltip',
-  },
-  MODEL_DISPATCH: {
-    labelKey: 'accountsPoolStrategyModelDispatch',
-    tooltipKey: 'relayDialogStrategyModelDispatchTooltip',
   },
   ROUND_ROBIN: {
     labelKey: 'accountsBadgeRoundRobinPool',

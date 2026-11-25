@@ -116,14 +116,6 @@ func (s *StudioService) ShowWindow() {
 	ApplyGCProfile(false)
 }
 
-// OpenRelayConfigDialog 呼出主窗口并引导打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。
-func (s *StudioService) OpenRelayConfigDialog(targetMode string) {
-	s.ShowWindow()
-	if s.eventBus != nil {
-		s.eventBus.EmitOpenRelayConfigDialog(targetMode)
-	}
-}
-
 // HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
 func (s *StudioService) HideWindow() {
 	if fn := s.desktopHostBridge().HideWindow; fn != nil {

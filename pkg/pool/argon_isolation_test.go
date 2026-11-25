@@ -846,20 +846,5 @@ func TestGeminiRestrictedBlocksSharedArgonOnly(t *testing.T) {
 		if (len(got) == 0) != shared {
 			t.Fatalf("shared=%v FilterEligibleCandidates len=%d, want blocked=%v", shared, len(got), shared)
 		}
-		eval := p.EvaluateModelDispatch(model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyModelDispatch}, model.OfficialCatalogSnapshot{})
-		var argonOpt *model.DispatchModelSeriesOption
-		for i := range eval.SeriesOptions {
-			if eval.SeriesOptions[i].SeriesKey == "gemini-4-argon" {
-				argonOpt = &eval.SeriesOptions[i]
-				break
-			}
-		}
-		if argonOpt == nil {
-			t.Fatalf("shared=%v missing gemini-4-argon series option", shared)
-		}
-		avail := eval.Availability[argonOpt.SeriesKey][acc.ID]
-		if avail.Available == shared {
-			t.Fatalf("shared=%v dispatch availability=%+v", shared, avail)
-		}
 	}
 }

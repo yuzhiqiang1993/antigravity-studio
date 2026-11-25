@@ -10,7 +10,6 @@ import {
   isIndependentArgonGroup,
   normalizeArgonModelKey,
 } from '../quota/argonQuota.ts';
-import { DISPLAY_LEVEL_TOKENS } from '../quota/modelDispatchLogic.ts';
 import { lowestQuota } from '../quota/quotaBuckets.ts';
 import {
   formatQuotaPercent,
@@ -19,6 +18,23 @@ import {
 } from '../../utils/quotaFormat.ts';
 import type { SessionFlowPhase, TargetCardNode, TopologySession } from './topologyTypes.ts';
 import { deduplicateClientSourceNames, targetCardKey } from './topologyTypes.ts';
+
+const DISPLAY_LEVEL_TOKENS = [
+  'thinking',
+  'adaptive',
+  'x-high',
+  'x_high',
+  'xhigh',
+  'medium',
+  'auto',
+  'custom',
+  'default',
+  'high',
+  'max',
+  'low',
+  'off',
+  'minimal',
+] as const;
 
 const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
   STREAMING_BACK: 0,

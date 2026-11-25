@@ -93,11 +93,11 @@ function accountEmail(session: AccountRuntimeSession): string {
 
 export function accountSessionStrategy(
   session: AccountRuntimeSession,
-): AccountPoolRelayStrategy | 'MODEL_DISPATCH' | null {
+): AccountPoolRelayStrategy | null {
   const strategy = String(session.routing_strategy || '').trim().toUpperCase();
   if (strategy === 'SWRR') return 'ROUND_ROBIN';
   return strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST' ||
-    strategy === 'STICKY_SESSION' || strategy === 'ROUND_ROBIN' || strategy === 'MODEL_DISPATCH'
+    strategy === 'STICKY_SESSION' || strategy === 'ROUND_ROBIN'
     ? strategy
     : null;
 }
@@ -163,7 +163,7 @@ export function collectActiveAccountRelays(
       .filter((session) => runtimeSchedulingGroup(session) === group &&
         String(session.host_account_email || '').trim().toLowerCase() === hostEmail)
       .map(accountSessionStrategy)
-      .filter((strategy) => strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST' || strategy === 'MODEL_DISPATCH'));
+      .filter((strategy) => strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST'));
     return [...strategies].map((routing_strategy) => ({ ...assignment, routing_strategy }));
   });
 }

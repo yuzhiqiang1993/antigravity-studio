@@ -6,12 +6,7 @@ import {
   type AccountPoolRelayConfig,
   type AccountPoolRelayStrategy,
 } from '../../../../domain/quota/types';
-import {
-  normalizeModelPreferredAccountsMap,
-  resolveCorePoolStrategy,
-  resolveModelDispatchEnabled,
-  resolveModelPriorityFallback,
-} from '../../../../domain/quota/modelDispatchLogic';
+import { normalizeAccountPoolStrategy } from '../../../../utils/accountPoolStrategy';
 
 export interface AccountPoolRelayConfigDialogProps {
   open: boolean;
@@ -30,9 +25,6 @@ export interface AccountPoolRelayConfigDialogProps {
   isPrivacyMode: boolean;
   onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
   isDark: boolean;
-  initialModelDispatchEnabled?: boolean | null;
-  initialDispatchTab?: 'accounts' | 'pool' | null;
-  focusAccountId?: string | null;
 }
 
 export function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
@@ -50,11 +42,7 @@ export function normalizeExcludedIDs(ids: string[] | undefined, accounts: Accoun
 export interface RelayDialogDraftState {
   baseRevision: number | null;
   enabled: boolean;
-  modelDispatchEnabled: boolean;
   strategy: AccountPoolRelayStrategy;
-  priorityFallback: boolean;
-  modelPreferredAccounts: Record<string, string[]>;
-  dispatchTab: 'accounts' | 'pool';
   candidateMinPercent: number;
   cooldownSeconds: number;
   excludedIDs: Set<string>;
@@ -64,12 +52,6 @@ export interface RelayDialogDraftState {
 export type RelayDialogDraftAction =
   | { type: 'PATCH'; patch: Partial<RelayDialogDraftState> }
   | {
-      type: 'SET_PREFERRED_ACCOUNTS';
-      updater:
-        | Record<string, string[]>
-        | ((prev: Record<string, string[]>) => Record<string, string[]>);
-    }
-  | {
       type: 'UPDATE_EXCLUDED';
       updater: (prev: Set<string>) => Set<string>;
     }
@@ -78,27 +60,17 @@ export type RelayDialogDraftAction =
       config: AccountPoolRelayConfig;
       revision: number | null;
       accounts: AccountInfo[];
-      overrideModelDispatchEnabled?: boolean | null;
-      dispatchTab?: 'accounts' | 'pool';
     };
 
 export function createInitialRelayDialogDraft(
   config: AccountPoolRelayConfig,
   revision: number | null,
   accounts: AccountInfo[],
-  initialModelDispatchEnabled?: boolean | null,
-  initialDispatchTab?: 'accounts' | 'pool' | null,
 ): RelayDialogDraftState {
-  const nextModelDispatchEnabled =
-    initialModelDispatchEnabled ?? resolveModelDispatchEnabled(config);
   return {
     baseRevision: revision,
-    enabled: initialModelDispatchEnabled === true ? true : (config.enabled ?? true),
-    modelDispatchEnabled: nextModelDispatchEnabled,
-    strategy: resolveCorePoolStrategy(config),
-    priorityFallback: resolveModelPriorityFallback(config),
-    modelPreferredAccounts: normalizeModelPreferredAccountsMap(config.model_preferred_accounts),
-    dispatchTab: initialDispatchTab ?? 'accounts',
+    enabled: config.enabled ?? true,
+    strategy: normalizeAccountPoolStrategy(config.strategy),
     candidateMinPercent: config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
     cooldownSeconds: config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
     excludedIDs: normalizeExcludedIDs(config.excluded_account_ids, accounts),
@@ -113,25 +85,14 @@ export function relayDialogDraftReducer(
   switch (action.type) {
     case 'PATCH':
       return { ...state, ...action.patch };
-    case 'SET_PREFERRED_ACCOUNTS': {
-      const next =
-        typeof action.updater === 'function'
-          ? action.updater(state.modelPreferredAccounts)
-          : action.updater;
-      return { ...state, modelPreferredAccounts: next };
-    }
     case 'UPDATE_EXCLUDED':
       return { ...state, excludedIDs: action.updater(state.excludedIDs) };
-    case 'RESET': {
-      const next = createInitialRelayDialogDraft(
+    case 'RESET':
+      return createInitialRelayDialogDraft(
         action.config,
         action.revision,
         action.accounts,
-        action.overrideModelDispatchEnabled,
-        action.dispatchTab ?? state.dispatchTab,
       );
-      return next;
-    }
     default:
       return state;
   }
@@ -142,8 +103,9 @@ export function relayPreviewMatchesDraft(
 ) {
   const saved = normalizeExcludedIDs(config.excluded_account_ids, accounts);
   return draft.baseRevision !== null && draft.baseRevision === revision &&
-    draft.enabled === config.enabled && draft.modelDispatchEnabled === resolveModelDispatchEnabled(config) &&
-    draft.strategy === resolveCorePoolStrategy(config) && draft.candidateMinPercent === config.candidate_min_percent &&
+    draft.enabled === config.enabled &&
+    draft.strategy === normalizeAccountPoolStrategy(config.strategy) &&
+    draft.candidateMinPercent === config.candidate_min_percent &&
     draft.cooldownSeconds === config.rate_limit_cooldown_seconds && draft.excludedIDs.size === saved.size &&
     [...draft.excludedIDs].every((id) => saved.has(id));
 }

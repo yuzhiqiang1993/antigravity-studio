@@ -116,11 +116,6 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 	if len(accounts) < 2 {
 		for i := range accounts {
 			if accounts[i].ID == accountID {
-				if isModelDispatchEnabled(cfg) && !isAuxiliaryOrInternalModel(dCtx) {
-					if allowed, _ := singleAccountAllowedByModelPriority(accounts[i], accounts, quotas, dCtx, cfg); !allowed {
-						return nil, false
-					}
-				}
 				decision := &model.AccountSelectionDecision{SelectedAccount: &accounts[i]}
 				ok := p.reserveDirectDecision(decision, dCtx.ModelID, quotas)
 				return decision.Reservation, ok
@@ -131,20 +126,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 	strategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	relaxed := strategyAllowsRelaxed(strategy)
 	excludeActiveHosts := strategy != model.StrategyResetFirst
-	var candidates []model.AccountInfo
-	if isModelDispatchEnabled(cfg) {
-		host := ResolveHostAccount(accounts, dCtx)
-		plan := p.prepareModelDispatchPipeline(accounts, quotas, dCtx, cfg, strategy, host, false)
-		if plan.usedRule && len(plan.candidates) == 0 && plan.fallback == nil && isAuxiliaryOrInternalModel(dCtx) {
-			plan = p.prepareModelDispatchPipeline(accounts, quotas, dCtx, cfg, strategy, host, true)
-		}
-		candidates = plan.candidates
-		if len(candidates) == 0 && plan.fallback != nil && plan.fallback.SelectedAccount != nil && plan.fallback.SelectedAccount.ID == accountID {
-			return plan.fallback.Reservation, true
-		}
-	} else {
-		candidates = filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, relaxed, excludeActiveHosts)
-	}
+	candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, relaxed, excludeActiveHosts)
 	for _, account := range candidates {
 		if account.ID == accountID {
 			routingID, valid := routingModelID(excludeFailedAccounts(accounts, dCtx), quotas, dCtx.ModelID)

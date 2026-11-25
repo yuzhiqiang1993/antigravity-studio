@@ -27,7 +27,6 @@ var ErrConfigConflict = errors.New("configuration changed; reload before saving"
 var ErrRelayRequiresMultipleAccounts = errors.New("账号池至少需要 2 个账号才能开启账号调度，请先新增账号")
 var ErrRelayPoolEmpty = errors.New("账号池中暂无可用账号，请至少保留有效账号或新增账号后再开启调度")
 var ErrRelayHostOnlyPool = errors.New("账号池中只有当前宿主自己的账号，请再保留或新增至少 1 个其他账号后再开启调度")
-var ErrModelDispatchRequiresRules = errors.New("开启「模型优先账号」前，请至少为 1 个模型配置优先账号")
 var errRelayGuardNoChange = errors.New("relay guard no change")
 
 // resolveCurrentHostAccountIDs 仅根据宿主同步服务已确认的运行态宿主邮箱解析当前宿主账号 ID。
@@ -141,9 +140,6 @@ func validateRelayConfigWithAccounts(s *StudioService, accounts []model.AccountI
 	if !normalized.Enabled {
 		return nil
 	}
-	if normalized.ModelDispatchEnabled && !normalized.HasModelDispatchRules() {
-		return ErrModelDispatchRequiresRules
-	}
 	if s.accountStore == nil {
 		return nil
 	}
@@ -189,16 +185,10 @@ func (s *StudioService) enforceRelayAccountCountGuard() {
 			return errRelayGuardNoChange
 		}
 		status := evaluateRelayPoolStatus(s, accounts, s.accountStore.GetQuotas(), cfg.AccountPoolRelayConfig)
-		emptyModelDispatch := cfg.AccountPoolRelayConfig.ModelDispatchEnabled && !cfg.AccountPoolRelayConfig.HasModelDispatchRules()
-		if status.DisableReason == "" && !emptyModelDispatch {
+		if status.DisableReason == "" {
 			return errRelayGuardNoChange
 		}
-		if status.DisableReason != "" {
-			cfg.AccountPoolRelayConfig.Enabled = false
-		}
-		if emptyModelDispatch {
-			cfg.AccountPoolRelayConfig.ModelDispatchEnabled = false
-		}
+		cfg.AccountPoolRelayConfig.Enabled = false
 		disabledByGuard = true
 		return nil
 	}); err != nil && !errors.Is(err, errRelayGuardNoChange) {

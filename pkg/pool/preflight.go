@@ -75,14 +75,7 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
-	dispatchActive := isModelDispatchEnabled(cfg)
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
-
-	var preferredMap map[string]bool
-	var hasPreferredRule bool
-	if dispatchActive && !isAuxiliaryOrInternalModel(model.AccountDecisionContext{ModelID: modelID}) {
-		preferredMap, hasPreferredRule = resolvePreferredAccountsForModel(allAccounts, quotas, modelID, routingID, cfg)
-	}
 
 	opts := AdmissionOptions{
 		ModelID: modelID, RoutingModelID: routingID, QuotaFamily: quotaFamily,
@@ -106,43 +99,11 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 		return diag
 	}
 
-	policyRestrictedOtherAvailable := false
-	if hasPreferredRule && !cfg.AllowModelPriorityFallback() {
-		var ok bool
-		supported, results, policyRestrictedOtherAvailable, ok = filterPreferredPreflightCandidates(supported, results, preferredMap)
-		if !ok {
-			diag.Reason = model.PreflightNoAccountReasonPolicyRestricted
-			return diag
-		}
-	}
-
-	diag.Reason = p.classifyPreflightRejections(supported, results, opts, policyRestrictedOtherAvailable)
+	diag.Reason = p.classifyPreflightRejections(supported, results, opts)
 	if diag.Reason == model.PreflightNoAccountReasonAllCircuitBroken {
 		diag.BreakerTransportInduced = p.allBlockedBreakersFromTransport(supported, quotaFamily)
 	}
 	return diag
-}
-
-func filterPreferredPreflightCandidates(
-	supported []model.AccountInfo,
-	results []AdmissionResult,
-	preferredMap map[string]bool,
-) ([]model.AccountInfo, []AdmissionResult, bool, bool) {
-	prefSupported := make([]model.AccountInfo, 0, len(supported))
-	prefResults := make([]AdmissionResult, 0, len(results))
-	restrictedOther := false
-	for i := range supported {
-		if preferredMap[supported[i].ID] {
-			prefSupported = append(prefSupported, supported[i])
-			prefResults = append(prefResults, results[i])
-		} else {
-			restrictedOther = true
-		}
-	}
-	if len(prefSupported) == 0 {
-		return nil, nil, restrictedOther, false
-	}
-	return prefSupported, prefResults, restrictedOther, true
 }
 
 func (p *AccountPool) allBlockedBreakersFromTransport(supported []model.AccountInfo, quotaFamily string) bool {
@@ -161,7 +122,7 @@ func (p *AccountPool) allBlockedBreakersFromTransport(supported []model.AccountI
 	return hasBlocked && allTransport
 }
 
-func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo, results []AdmissionResult, opts AdmissionOptions, policyRestrictedOtherAvailable bool) string {
+func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo, results []AdmissionResult, opts AdmissionOptions) string {
 	quotaFamily, modelID := opts.QuotaFamily, opts.ModelID
 	// 1. 检查是否所有候选账号额度真正耗尽（0%）
 	var nonZeroIndices []int
@@ -172,9 +133,6 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 		}
 	}
 	if len(nonZeroIndices) == 0 {
-		if policyRestrictedOtherAvailable {
-			return model.PreflightNoAccountReasonPolicyRestricted
-		}
 		return model.PreflightNoAccountReasonAllTrulyExhausted
 	}
 
@@ -237,9 +195,6 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 	if hasModelRejectedEligible {
 		return model.PreflightNoAccountReasonModelUnsupported
 	}
-	if policyRestrictedOtherAvailable {
-		return model.PreflightNoAccountReasonPolicyRestricted
-	}
 	if hasSupportedNonZeroCandidate && allNonZeroBelowThreshold {
 		return model.PreflightNoAccountReasonAllBelowThreshold
 	}
@@ -288,15 +243,8 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
 	effectiveStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
-	dispatchActive := isModelDispatchEnabled(relayCfg)
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
 	excludeActiveHosts := effectiveStrategy != model.StrategyResetFirst
-
-	var preferredMap map[string]bool
-	var hasPreferredRule bool
-	if dispatchActive && !isAuxiliaryOrInternalModel(dCtx) {
-		preferredMap, hasPreferredRule = resolvePreferredAccountsForModel(rawAccounts, quotas, dCtx.ModelID, routingID, relayCfg)
-	}
 
 	// Stage 3 由下方逐项计算剩余冷却/退避时长，故准入评估跳过它。
 	opts := AdmissionOptions{
@@ -315,9 +263,6 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 
 	var minWait time.Duration
 	for _, acc := range allAccounts {
-		if hasPreferredRule && !relayCfg.AllowModelPriorityFallback() && !preferredMap[acc.ID] {
-			continue
-		}
 		wait := p.accountTransientRateLimitWait(acc, opts, quotas, dCtx.ModelID, quotaFamily, allowRelaxed)
 		if wait > 0 && (minWait == 0 || wait < minWait) {
 			minWait = wait
@@ -413,7 +358,7 @@ func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.Accou
 }
 
 // SelectBestEffortCircuitBrokenAccount 在常规选号与短等待后仍无可用号时执行软熔断兜底选举：
-// 严格保留模型权限、凭据、宿主排他、优先策略、真实配额门槛与全部 429/403 冷却约束，
+// 严格保留模型权限、凭据、宿主排他、真实配额门槛与全部 429/403 冷却约束，
 // 仅当账号唯一被断路器（OPEN / HALF_OPEN）拦住时放行最优候选直通上游，避免本地预检误阻断会话。
 func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDecisionContext) *model.AccountSelectionDecision {
 	p.mu.RLock()
@@ -440,20 +385,15 @@ func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDec
 	p.cooldownTracker.CleanRecovered(quotas, effectiveCandidateMinPercent(relayCfg.CandidateMinPercent))
 
 	if len(rawAccounts) < 2 {
-		return p.selectSingleSoftBypassAccount(allAccounts[0], rawAccounts, quotas, dCtx, relayCfg, effectiveStrategy, host)
+		return p.selectSingleSoftBypassAccount(allAccounts[0], quotas, dCtx, effectiveStrategy, host)
 	}
-	return p.selectMultiSoftBypassAccount(allAccounts, rawAccounts, quotas, dCtx, relayCfg, effectiveStrategy, host)
+	return p.selectMultiSoftBypassAccount(allAccounts, quotas, dCtx, relayCfg, effectiveStrategy, host)
 }
 
 func (p *AccountPool) selectSingleSoftBypassAccount(
-	acc model.AccountInfo, rawAccounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
-	dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig, strategy model.AccountSelectionStrategy, host *model.AccountInfo,
+	acc model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
+	dCtx model.AccountDecisionContext, strategy model.AccountSelectionStrategy, host *model.AccountInfo,
 ) *model.AccountSelectionDecision {
-	if isModelDispatchEnabled(cfg) {
-		if allowed, _ := singleAccountAllowedByModelPriority(acc, rawAccounts, quotas, dCtx, cfg); !allowed {
-			return nil
-		}
-	}
 	snap := snapshotForAccount(quotas, acc.ID)
 	if !passModelSupport(snap, dCtx.ModelID, quotas) {
 		return nil
@@ -485,7 +425,7 @@ func (p *AccountPool) selectSingleSoftBypassAccount(
 }
 
 func (p *AccountPool) selectMultiSoftBypassAccount(
-	allAccounts, rawAccounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
+	allAccounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext, relayCfg model.AccountPoolRelayConfig, strategy model.AccountSelectionStrategy, host *model.AccountInfo,
 ) *model.AccountSelectionDecision {
 	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
@@ -496,11 +436,6 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 	allowRelaxed := strategyAllowsRelaxed(strategy)
 	excludeActiveHosts := strategy != model.StrategyResetFirst
 
-	var preferredMap map[string]bool
-	var hasPreferredRule bool
-	if isModelDispatchEnabled(relayCfg) && !isAuxiliaryOrInternalModel(dCtx) {
-		preferredMap, hasPreferredRule = resolvePreferredAccountsForModel(rawAccounts, quotas, dCtx.ModelID, routingID, relayCfg)
-	}
 	opts := AdmissionOptions{
 		ModelID: dCtx.ModelID, RoutingModelID: routingID, QuotaFamily: quotaFamily,
 		HostAccountID: dCtx.HostAccountID, ActiveHostMap: buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
@@ -509,11 +444,8 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 		ExcludeActiveHosts: excludeActiveHosts, StrictWeeklySelection: !allowRelaxed, SkipScopedRouting: true,
 	}
 
-	var prefPool, otherPool []model.AccountInfo
+	var poolCandidates []model.AccountInfo
 	for _, acc := range allAccounts {
-		if hasPreferredRule && !relayCfg.AllowModelPriorityFallback() && !preferredMap[acc.ID] {
-			continue
-		}
 		res := EvaluateAccountAdmission(acc, opts)
 		eligible := res.Eligible || (allowRelaxed && res.Rejection == AdmissionRejectedQuota && HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false))
 		if !eligible {
@@ -524,15 +456,7 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 			p.circuitBreaker.LastFailureCode(acc.ID, group) != 502 {
 			continue
 		}
-		if hasPreferredRule && preferredMap[acc.ID] {
-			prefPool = append(prefPool, acc)
-		} else {
-			otherPool = append(otherPool, acc)
-		}
-	}
-	poolCandidates := prefPool
-	if len(poolCandidates) == 0 {
-		poolCandidates = otherPool
+		poolCandidates = append(poolCandidates, acc)
 	}
 	if len(poolCandidates) == 0 {
 		return nil

@@ -38,14 +38,9 @@ export function loadAccountDialog(name, mocks) {
 }
 
 export function loadRelayDialog(react, useTranslation) {
-  const stubs = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip',
-    'ModelDispatchConfigSection'].map((key) => [key, { [key]: key }]));
+  const stubs = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip']
+    .map((key) => [key, { [key]: key }]));
   return loadAccountDialog('AccountPoolRelayConfigDialog', {
     ...stubs, react, i18n: { useTranslation }, StudioMenu: { StudioSelect: 'StudioSelect' },
-    bindings: { StudioApi: { evaluateModelDispatch: async () => ({ series_options: [], availability: {} }) } },
-    events: { StudioEvents: {} },
-    useModelStore: { useModelStore: Object.assign((select) => select({ officialCatalog: { models: [] } }), {
-      getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }),
-    }) },
   }).AccountPoolRelayConfigDialog;
 }

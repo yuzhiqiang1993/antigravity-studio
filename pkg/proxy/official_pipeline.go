@@ -47,10 +47,9 @@ type officialPipeline struct {
 	accountID            string
 	accountEmail         string
 	isRelayed            bool
-	routingStrategy      model.AccountSelectionStrategy
-	requestStrategy      model.AccountSelectionStrategy
-	requestModelDispatch bool
-	decisionReasonCode   model.SelectionReasonCode
+	routingStrategy    model.AccountSelectionStrategy
+	requestStrategy    model.AccountSelectionStrategy
+	decisionReasonCode model.SelectionReasonCode
 	decisionReason       string
 	strictPoolReq        bool
 	attribution          model.SessionAttribution
@@ -267,13 +266,9 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		p.relayCfg = p.requestCfg.AccountPoolRelayConfig
 	}
 	p.requestStrategy = p.relayCfg.Strategy
-	if p.requestStrategy == model.StrategyModelDispatch {
-		p.requestStrategy = p.relayCfg.EffectiveModelDispatchFallbackStrategy()
-	}
 	if !p.relayDisabled && p.requestStrategy == "" && s.accountPool != nil {
 		p.requestStrategy = s.accountPool.GetStrategy()
 	}
-	p.requestModelDispatch = p.relayCfg.IsModelDispatchActive() || (p.relayCfg.Enabled && p.relayCfg.Strategy == model.StrategyModelDispatch)
 	p.relayEnabled = s.accountPool != nil && s.accountStore != nil && p.relayCfg.Enabled && len(s.accountStore.AccountsSnapshotReadOnly()) >= 2
 
 	if p.isAiChat {
@@ -410,11 +405,7 @@ func (p *officialPipeline) relayPolicyCurrent() bool {
 		}
 		cfg := snap.AccountPoolRelayConfig
 		activeStrategy := cfg.Strategy
-		if activeStrategy == model.StrategyModelDispatch {
-			activeStrategy = cfg.EffectiveModelDispatchFallbackStrategy()
-		}
-		activeDispatch := cfg.IsModelDispatchActive() || (cfg.Enabled && cfg.Strategy == model.StrategyModelDispatch)
-		if !cfg.Enabled || (activeStrategy != "" && activeStrategy != p.requestStrategy) || activeDispatch != p.requestModelDispatch {
+		if !cfg.Enabled || (activeStrategy != "" && activeStrategy != p.requestStrategy) {
 			return false
 		}
 	}

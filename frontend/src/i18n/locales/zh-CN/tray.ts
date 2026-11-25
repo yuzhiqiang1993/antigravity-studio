@@ -92,8 +92,5 @@ export const ZH_TRAY = {
   trayMenuOpenTrayPanel: '打开托盘面板',
   trayMenuOpenMainWindow: '打开主窗口',
   trayMenuHideMainWindow: '隐藏主窗口',
-  trayMenuModelDispatchTitle: '模型优先账号',
-  trayMenuModelDispatchTooltip: '开关优先级高于调度策略：指定模型优先使用选定账号',
-  trayMenuModelDispatchNeedsConfigHint: '需先给模型选定优先账号，点击开启后将打开配置窗口',
   trayMenuQuitApp: '退出 Antigravity Studio',
 } as const;

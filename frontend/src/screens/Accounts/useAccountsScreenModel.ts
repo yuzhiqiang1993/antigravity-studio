@@ -13,21 +13,15 @@ import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import { useAccountsRuntimeSync } from './hooks/useAccountsRuntimeSync';
 import { useRelayConfigActions } from './hooks/useRelayConfigActions';
 import { useAccountsListPipeline } from './hooks/useAccountsListPipeline';
-import type { OpenRelayConfigRequest, RelayDialogDraftInit } from './hooks/useAccountsDialogState';
 
 export interface AccountsScreenProps {
   onRefresh?: () => void;
   onNavigateToSession?: (sessionId: string) => void;
-  openRelayConfigRequest?: OpenRelayConfigRequest | null;
-  onConsumeOpenRelayConfigRequest?: () => void;
 }
 
 export interface AccountRelayDialogBridge {
   hosts: HostDetailedStatus[];
   showRelayConfigModal: boolean;
-  setRelayDialogDraft: Dispatch<SetStateAction<RelayDialogDraftInit | null>>;
-  setShowRelayConfigModal: Dispatch<SetStateAction<boolean>>;
-  openModelDispatchDialog: (focusAccountId?: string | null) => void;
 }
 
 export interface AccountCardDialogBridge {
@@ -35,7 +29,6 @@ export interface AccountCardDialogBridge {
   setShowSwitchModal: Dispatch<SetStateAction<boolean>>;
   setAccountForProxy: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowProxyModal: Dispatch<SetStateAction<boolean>>;
-  openModelDispatchDialog: (focusAccountId?: string | null) => void;
   setWakeAccountId: Dispatch<SetStateAction<string | null>>;
   setShowWakeModal: Dispatch<SetStateAction<boolean>>;
   setAccountForTags: Dispatch<SetStateAction<AccountInfo | null>>;
@@ -97,7 +90,7 @@ export function useAccountsView() {
 export function useScreenRelay(
   { accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
-  { hosts, showRelayConfigModal, setRelayDialogDraft, setShowRelayConfigModal, openModelDispatchDialog }: AccountRelayDialogBridge
+  { hosts, showRelayConfigModal }: AccountRelayDialogBridge
 ) {
   const {
     activeSessions,
@@ -117,12 +110,11 @@ export function useScreenRelay(
     quotaBackgroundIntervalSeconds,
   });
 
-  // 6. 账号池接力与模型分流操作
+  // 6. 账号池接力与调度操作
   const {
     configRevision,
     relayConfig,
     excludedAccountSet,
-    preferredModelsByAccountId,
     relaySavePending,
     relaySaving,
     poolAccountCount,
@@ -134,7 +126,6 @@ export function useScreenRelay(
     saveRelayConfig,
     refreshRelayConfig,
     handleSelectStrategy,
-    handleToggleModelDispatch,
     handleToggleRelayEnabled,
     handleUpdateCandidateMinPercent,
   } = useRelayConfigActions({
@@ -144,18 +135,15 @@ export function useScreenRelay(
     resolvedHostEmails,
     refreshServingState,
     showRelayConfigModal,
-    setRelayDialogDraft,
-    setShowRelayConfigModal,
-    openModelDispatchDialog,
     t,
     language,
   });
   return {
     activeSessions, activeRelayAssignments, resolvedHostEmails, relayConfig, dashboardHostAccount,
     relaySavePending, accountWakeProgress, claudeScreeningProgress, relaySaving, poolAccountCount,
-    relayDisableReason, handleToggleRelayEnabled, handleToggleModelDispatch, handleSelectStrategy,
+    relayDisableReason, handleToggleRelayEnabled, handleSelectStrategy,
     handleUpdateCandidateMinPercent, unimportedHostEmail, excludedAccountSet,
-    preferredModelsByAccountId, refreshHostActiveEmails, refreshServingState, configRevision,
+    refreshHostActiveEmails, refreshServingState, configRevision,
     refreshRelayConfig, topRelayAccounts, relayPreviewGroup, setRelayPreviewGroup, saveRelayConfig
   };
 }
@@ -245,7 +233,7 @@ export function useAccountCommands(
 export function useCardHandlers(
   { onNavigateToSession }: AccountsScreenProps,
   { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
-    openModelDispatchDialog, setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
+    setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
     setShowAnomalyModal, setShowAddModal }: AccountCardDialogBridge,
   { handleRefreshSingleAccount, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
@@ -265,7 +253,6 @@ export function useCardHandlers(
       setAccountForProxy(acc);
       setShowProxyModal(true);
     },
-    onConfigureModelDispatch: (acc) => openModelDispatchDialog(acc.id),
     onWake: (accountId) => {
       setWakeAccountId(accountId);
       setShowWakeModal(true);
@@ -298,7 +285,6 @@ export function useCardHandlers(
     onTogglePin: (id) => handlersRef.current.onTogglePin(id),
     onCopyEmail: (acc) => handlersRef.current.onCopyEmail(acc),
     onConfigureProxy: (acc) => handlersRef.current.onConfigureProxy(acc),
-    onConfigureModelDispatch: (acc) => handlersRef.current.onConfigureModelDispatch(acc),
     onWake: (id) => handlersRef.current.onWake(id),
     onManageTags: (acc) => handlersRef.current.onManageTags(acc),
     onScreenClaude: (id) => handlersRef.current.onScreenClaude(id),

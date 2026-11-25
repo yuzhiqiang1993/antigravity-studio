@@ -67,17 +67,10 @@ export interface AccountInfo {
 
 export interface AccountPoolRelayConfig {
   enabled: boolean;
-  model_dispatch_enabled: boolean;
   strategy: string;
   excluded_account_ids: string[];
   candidate_min_percent: number;
   rate_limit_cooldown_seconds: number;
-  /** ModelDispatchFallbackStrategy 保留仅用于读取旧版 strategy="MODEL_DISPATCH" 配置时的迁移，归一化后会清空。 */
-  model_dispatch_fallback_strategy?: string;
-  /** ModelPriorityFallback 控制「模型优先账号」生效时，优先账号额度不足或 429 冷却是否借用其他账号兜底（nil 默认开启）。 */
-  model_priority_fallback?: boolean;
-  /** ModelPreferredAccounts 按逻辑模型系列（如 claude-opus-4-6）配置优先使用的账号 ID 列表。 */
-  model_preferred_accounts?: Record<string, string[]>;
 }
 
 export interface AccountProfile {
@@ -634,29 +627,6 @@ export interface DiscoveredModelInfo {
 }
 
 /**
- * DispatchAccountAvailability 描述单个账号针对特定模型系列在后端真实准入规则下的可用性。
- * ReasonCode 取值与前端展示原因一一对应：
- * "", "excluded", "invalid_credential", "forbidden", "error",
- * "rate_limited", "model_unsupported", "quota_exhausted"。
- */
-export interface DispatchAccountAvailability {
-  available: boolean;
-  reason_code?: string;
-  detail?: string;
-}
-
-/** DispatchModelSeriesOption 表示「模型优先账号」配置面板中的一个可选逻辑模型系列。 */
-export interface DispatchModelSeriesOption {
-  seriesKey: string;
-  displayName: string;
-  family: string;
-  hasActiveAccountSupport: boolean;
-  onlyInDisabledSnapshots: boolean;
-  sortOrder?: number;
-  aliases: string[];
-}
-
-/**
  * EffectiveContextProfile 由后端代理统一按方案 A 优先级解析出的权威上下文画像，
  * 供前端只读消费，避免前端镜像 4-Pass 上下文窗口优先级规则导致漂移。
  */
@@ -827,12 +797,6 @@ export interface ModelCompressionPolicyAssignment {
   target_type: string;
   target_id: string;
   policy: ModelCompressionPolicy;
-}
-
-/** ModelDispatchEvaluation 是后端账号池对「模型优先账号」草稿配置的权威只读评估结果。 */
-export interface ModelDispatchEvaluation {
-  series_options: DispatchModelSeriesOption[];
-  availability: Record<string, Record<string, DispatchAccountAvailability>>;
 }
 
 /** ModelIdentityResolution 模型身份解析结果。 */
@@ -1514,8 +1478,6 @@ export interface SystemSummaryDTO {
   active_reqs: number;
   avg_latency: string;
   strategy: string;
-  model_dispatch_enabled: boolean;
-  has_model_dispatch_rules: boolean;
 }
 
 /** TitleModelOption 辅助模型（会话标题与提示词优化）下拉项。 */
@@ -1840,13 +1802,6 @@ export const StudioService = {
     return call("StudioService.EnsureOfficialCatalog");
   },
   /**
-   * EvaluateModelDispatch 使用后端账号池真实准入、冷却/断路器作用域、5h 门槛与 Argon 池规则，
-   * 只读评估「模型优先账号」配置草稿下各模型系列与账号的可用性。
-   */
-  evaluateModelDispatch(draft: AccountPoolRelayConfig): Promise<ModelDispatchEvaluation> {
-    return call("StudioService.EvaluateModelDispatch", draft);
-  },
-  /**
    * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
    *
    * 失败（未登录、网络不通、模型不支持）一律返回空串，前端保留规则文案。
@@ -2141,10 +2096,6 @@ export const StudioService = {
    */
   openExternalURL(target: string): Promise<void> {
     return call("StudioService.OpenExternalURL", target);
-  },
-  /** OpenRelayConfigDialog 呼出主窗口并引导打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。 */
-  openRelayConfigDialog(targetMode: string): Promise<void> {
-    return call("StudioService.OpenRelayConfigDialog", targetMode);
   },
   /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
   openTrayPanel(): Promise<void> {
@@ -2486,7 +2437,6 @@ export const events = {
   claudeScreeningProgress: event<ClaudeScreeningProgress>("claude_screening_progress"),
   accountWakeProgress: event<AccountWakeProgress>("account_wake_progress"),
   accountPoolServingChanged: event<boolean>("account_pool_serving_changed"),
-  openRelayConfigDialog: event<string>("open_relay_config_dialog"),
   openUpdateDialog: event<boolean>("open_update_dialog"),
   hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),
   upstreamHealthChanged: event<UpstreamHealthStatus>("upstream_health_changed"),

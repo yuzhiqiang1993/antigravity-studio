@@ -24,7 +24,6 @@ export interface AccountCardHandlers {
   onTogglePin: (accountId: string) => void;
   onCopyEmail: (acc: AccountInfo) => void;
   onConfigureProxy: (acc: AccountInfo) => void;
-  onConfigureModelDispatch: (acc: AccountInfo) => void;
   onWake: (accountId: string) => void;
   onManageTags: (acc: AccountInfo) => void;
   onScreenClaude: (accountId: string) => void;
@@ -56,7 +55,6 @@ interface AccountCardItemProps {
   isGeminiActive: boolean;
   isArgonActive: boolean;
   isClaudeActive: boolean;
-  preferredModels: string[];
   isDebugMode: boolean;
   modelTab: AccountModelTab;
   isDark: boolean;
@@ -71,7 +69,7 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     acc, isSingleRefreshing, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
-    isArgonActive, isClaudeActive, preferredModels, isDebugMode, modelTab,
+    isArgonActive, isClaudeActive, isDebugMode, modelTab,
   } = props;
   return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
@@ -93,14 +91,13 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     isArgonActive,
     isClaudeActive,
     isPinned: acc.is_pinned,
-    preferredModels: preferredModels.length > 0 ? preferredModels : undefined,
     isDebugMode,
     modelTab,
   }), [
     isSingleRefreshing, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
-    isGeminiActive, isArgonActive, isClaudeActive, acc.is_pinned, preferredModels,
+    isGeminiActive, isArgonActive, isClaudeActive, acc.is_pinned,
     isDebugMode, modelTab,
   ]);
 }
@@ -185,7 +182,6 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onTogglePin: () => handlers.onTogglePin(acc.id),
     onCopyEmail: () => handlers.onCopyEmail(acc),
     onConfigureProxy: () => handlers.onConfigureProxy(acc),
-    onConfigureModelDispatch: () => handlers.onConfigureModelDispatch(acc),
     onWake: () => handlers.onWake(acc.id),
     onManageTags: () => handlers.onManageTags(acc),
     onScreenClaude: () => handlers.onScreenClaude(acc.id),

@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -135,11 +136,16 @@ func (s *ConfigStore) load() error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config.v2.json: %w", err)
 	}
+	migrated := false
+	if strings.EqualFold(strings.TrimSpace(string(cfg.AccountPoolRelayConfig.Strategy)), "MODEL_DISPATCH") {
+		cfg.AccountPoolRelayConfig.Strategy = ""
+		migrated = true
+	}
 	relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
 	if err != nil {
 		return fmt.Errorf("invalid account pool relay config: %w", err)
 	}
-	migrated := !reflect.DeepEqual(cfg.AccountPoolRelayConfig, relay)
+	migrated = migrated || !reflect.DeepEqual(cfg.AccountPoolRelayConfig, relay)
 	cfg.AccountPoolRelayConfig = relay
 	if cfg.GoProxyPort == previousDefaultGoProxyPort {
 		cfg.GoProxyPort = model.DefaultGoProxyPort
@@ -248,14 +254,6 @@ func (s *ConfigStore) ReadOnlySnapshot() *model.AppConfig {
 func cloneAccountPoolRelayConfig(src model.AccountPoolRelayConfig) model.AccountPoolRelayConfig {
 	dst := src
 	dst.ExcludedAccountIDs = slices.Clone(src.ExcludedAccountIDs)
-	dst.ModelPriorityFallback = clonePtr(src.ModelPriorityFallback)
-	if src.ModelPreferredAccounts != nil {
-		preferred := make(map[string][]string, len(src.ModelPreferredAccounts))
-		for k, v := range src.ModelPreferredAccounts {
-			preferred[k] = slices.Clone(v)
-		}
-		dst.ModelPreferredAccounts = preferred
-	}
 	return dst
 }
 

@@ -20,19 +20,11 @@ import { resolveThemeAppearance } from '../theme/applyTheme';
 import { EN_DICT, ZH_DICT } from '../i18n';
 
 
-export interface RelayConfigRequest {
-  nonce: number;
-  modelDispatchEnabled?: boolean;
-  tab?: 'accounts' | 'pool';
-  focusAccountId?: string | null;
-}
-
 interface AppRuntimeOptions {
   preloadDefaultUsageStats: () => void;
   currentTab: NavTab;
   setCurrentTab: (tab: NavTab) => void;
   setIsSidebarCollapsed: Dispatch<SetStateAction<boolean>>;
-  setOpenRelayConfigRequest: (request: RelayConfigRequest) => void;
 }
 
 function isDocumentHidden(): boolean {
@@ -236,7 +228,7 @@ function useOverviewPolling(currentTab: NavTab) {
 }
 
 export function useAppRuntime({
-  currentTab, setCurrentTab, setIsSidebarCollapsed, setOpenRelayConfigRequest, preloadDefaultUsageStats,
+  currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
 }: AppRuntimeOptions) {
   const reducedMotion = useReducedMotion();
   const isDark = useIsDarkTheme();
@@ -291,17 +283,6 @@ export function useAppRuntime({
       useUpdateStore.getState().openUpdateDialog();
     });
 
-    const cancelOpenRelayConfigDialog = StudioEvents.onOpenRelayConfigDialog((targetMode) => {
-      setCurrentTab('accounts');
-      const normalizedMode = (targetMode ?? '').trim().toUpperCase();
-      setOpenRelayConfigRequest({
-        nonce: Date.now() + Math.random(),
-        modelDispatchEnabled: normalizedMode === '' || normalizedMode === 'MODEL_DISPATCH',
-        tab: 'accounts',
-        focusAccountId: null,
-      });
-    });
-
     const cancelWindowActivation = bindWindowActivation();
     loadData();
     void (async () => {
@@ -317,10 +298,9 @@ export function useAppRuntime({
       window.clearTimeout(usagePreloadTimer);
       cancelStores();
       cancelOpenUpdateDialog();
-      cancelOpenRelayConfigDialog();
       cancelWindowActivation();
     };
-  }, [loadData, setCurrentTab, setOpenRelayConfigRequest, preloadDefaultUsageStats]);
+  }, [loadData, preloadDefaultUsageStats]);
 
   useOverviewPolling(currentTab);
 

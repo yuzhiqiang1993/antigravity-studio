@@ -38,7 +38,6 @@ export const EN_ACTIVITY = {
   activityStrategySticky: "Sticky Session",
   activityStrategyRoundRobin: "Round Robin",
   activityStrategyResetFirst: "Reset First",
-  activityStrategyModelDispatch: "Model Dispatch",
   activityBadgeSubagent: "Subagent",
   activityBadgeSubagentTitle: "This request came from a Subagent session",
   activityTokenTooltip: "Input $input · Output $output · Cache read $cache",

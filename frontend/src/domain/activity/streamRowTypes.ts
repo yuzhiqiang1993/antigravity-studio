@@ -10,7 +10,6 @@ export interface ActivityStreamLabels {
   sticky?: string;
   roundRobin?: string;
   resetFirst?: string;
-  modelDispatch?: string;
   thirdPartyService?: string;
   subagent?: string;
   subagentTitle?: string;

@@ -85,7 +85,6 @@ export function buildActivityStreamLabels(s: I18nDictionary) {
     sticky: s.accountsPoolStrategySticky || s.activityStrategySticky,
     roundRobin: s.accountsPoolStrategyRoundRobin || s.activityStrategyRoundRobin,
     resetFirst: s.accountsPoolStrategyResetFirst || s.activityStrategyResetFirst,
-    modelDispatch: s.accountsPoolStrategyModelDispatch || s.activityStrategyModelDispatch,
     subagent: s.activityBadgeSubagent,
     subagentTitle: s.activityBadgeSubagentTitle,
     upstreamModelTooltip: s.topologyTickerUpstreamModelTooltip,

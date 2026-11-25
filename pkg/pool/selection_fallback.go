@@ -19,18 +19,6 @@ func (p *AccountPool) selectLastGaspFallback(
 	cfg model.AccountPoolRelayConfig,
 	dCtx model.AccountDecisionContext,
 ) *model.AccountSelectionDecision {
-	return p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, cfg, dCtx, nil)
-}
-
-func (p *AccountPool) selectLastGaspFallbackSubset(
-	host *model.AccountInfo,
-	allAccounts []model.AccountInfo,
-	quotas map[string]model.AccountQuotaSnapshot,
-	family string,
-	cfg model.AccountPoolRelayConfig,
-	dCtx model.AccountDecisionContext,
-	subsetIDs map[string]bool,
-) *model.AccountSelectionDecision {
 	// Exclude before any fallback candidate can acquire a half-open reservation.
 	allAccounts = excludeFailedAccounts(allAccounts, dCtx)
 	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
@@ -58,7 +46,7 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 	activeStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 
 	if host != nil {
-		if _, ok := lastGaspUsableSnapshot(*host, opts, dCtx, subsetIDs, false); ok {
+		if _, ok := lastGaspUsableSnapshot(*host, opts, dCtx, false); ok {
 			decision := &model.AccountSelectionDecision{
 				SelectedAccount: host,
 				Strategy:        activeStrategy,
@@ -72,7 +60,7 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 		}
 	}
 
-	candidates := rankLastGaspBackupCandidates(allAccounts, hostID, opts, dCtx, subsetIDs)
+	candidates := rankLastGaspBackupCandidates(allAccounts, hostID, opts, dCtx)
 	for i := range candidates {
 		cand := &candidates[i]
 		decision := &model.AccountSelectionDecision{
@@ -93,12 +81,8 @@ func lastGaspUsableSnapshot(
 	acc model.AccountInfo,
 	opts AdmissionOptions,
 	dCtx model.AccountDecisionContext,
-	subsetIDs map[string]bool,
 	requireRefresh bool,
 ) (*model.AccountQuotaSnapshot, bool) {
-	if subsetIDs != nil && !subsetIDs[acc.ID] {
-		return nil, false
-	}
 	if accountFailed(acc.ID, dCtx) {
 		return nil, false
 	}
@@ -117,7 +101,6 @@ func rankLastGaspBackupCandidates(
 	hostID string,
 	opts AdmissionOptions,
 	dCtx model.AccountDecisionContext,
-	subsetIDs map[string]bool,
 ) []model.AccountInfo {
 	type fallbackCandidate struct {
 		account  model.AccountInfo
@@ -129,7 +112,7 @@ func rankLastGaspBackupCandidates(
 		if hostID != "" && acc.ID == hostID {
 			continue
 		}
-		snap, ok := lastGaspUsableSnapshot(*acc, opts, dCtx, subsetIDs, true)
+		snap, ok := lastGaspUsableSnapshot(*acc, opts, dCtx, true)
 		if !ok {
 			continue
 		}

@@ -6,7 +6,6 @@ import { type AccountCardState, type AccountOperationFeedback, isAccountPoolMemb
 import type { useAccountsView, useScreenRelay, useAccountList } from './useAccountsScreenModel';
 
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
-const EMPTY_PREFERRED_MODELS: string[] = [];
 
 export interface AccountsGridSectionProps {
   hasNavigateToSession: boolean;
@@ -32,7 +31,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
     quotas, quotaRefreshStates, refreshingAccountIds, modelTab, quotaRefreshFailures,
     availabilityNowSeconds, isPrivacyMode, isDebugMode,
   } = view;
-  const { unimportedHostEmail, resolvedHostEmails, excludedAccountSet, preferredModelsByAccountId } = relay;
+  const { unimportedHostEmail, resolvedHostEmails, excludedAccountSet } = relay;
   const { transitionRef, visibleAccounts, gridContainerRef, setIsGridHovered, renderedAccounts, accountActivity, targetFamily, relayByGroupByAccountId } = list;
 
   return (
@@ -118,7 +117,6 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                   isGeminiActive={isGeminiActive}
                   isArgonActive={isArgonActive}
                   isClaudeActive={isClaudeActive}
-                  preferredModels={preferredModelsByAccountId.get(acc.id) ?? EMPTY_PREFERRED_MODELS}
                   isDebugMode={isDebugMode}
                   modelTab={modelTab}
                   isDark={isDark}

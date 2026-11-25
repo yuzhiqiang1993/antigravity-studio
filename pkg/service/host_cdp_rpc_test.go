@@ -3352,10 +3352,10 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	svc, _ := newTestStudioServiceForCDP(t)
 
-	// 1. 携带 [模型优先账号 · 优先] 前缀且同时带 decision_reason_code 时，应优先按 ReasonCode 翻译
+	// 1. 携带自定义前缀且同时带 decision_reason_code 时，应优先按 ReasonCode 翻译
 	zhReason := formatHUDDecisionReason(
 		model.ReasonPrimaryUnavailableFailover,
-		"[模型优先账号 · 优先] Primary unavailable; failover relayed to optimal backup account",
+		"[custom-prefix] Primary unavailable; failover relayed to optimal backup account",
 		"backup@example.com",
 		true,
 		"",
@@ -3368,7 +3368,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	}
 	enReason := formatHUDDecisionReason(
 		model.ReasonPrimaryUnavailableFailover,
-		"[模型优先账号 · 优先] arbitrary changed raw reason",
+		"[custom-prefix] arbitrary changed raw reason",
 		"backup@example.com",
 		true,
 		"",
@@ -3396,7 +3396,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 			IsRelayed:          true,
 			RoutingStrategy:    model.StrategyStickySession,
 			DecisionReasonCode: model.ReasonStickyTempModelPermission,
-			DecisionReason:     "[模型优先账号 · 优先] Temporary account for model-scoped permission; sticky binding preserved",
+			DecisionReason:     "[custom-prefix] Temporary account for model-scoped permission; sticky binding preserved",
 		},
 	}, "", "gemini-3-pro", "zh-CN")
 	if sessRouting == nil || sessRouting.DecisionReason != "当前模型权限临时切号（保留原绑定）：pref@example.com" {
@@ -3405,7 +3405,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 
 	// 4. Activity JSON 中同时包含 decision_reason_code 与前缀文案时，优先按 code 映射
 	const convCode = "conv-reason-code-01"
-	extraJSON := `{"decision_reason_code":"RESET_FIRST_EARLIEST_WEEKLY","decision_reason":"[模型优先账号 · 优先] Selected by earliest weekly reset priority"}`
+	extraJSON := `{"decision_reason_code":"RESET_FIRST_EARLIEST_WEEKLY","decision_reason":"[custom-prefix] Selected by earliest weekly reset priority"}`
 	if _, err := svc.activityStore.DB().Exec(`
 		INSERT INTO activity_logs (
 			id, timestamp, method, path, status_code, duration_ms,

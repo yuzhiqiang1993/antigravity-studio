@@ -83,7 +83,7 @@ function StrategyGrid({ effectiveRelayEnabled, activeStrategy, language, relaySa
 
 function RelayCard(props: MenuModel) {
   const { copy, isDark, effectiveRelayEnabled, accountCount, effectiveDisableReason, insufficientAccounts,
-    relaySaving, handleToggleRelay, dispatchRulesReady, modelDispatchEnabled, handleToggleModelDispatch } = props;
+    relaySaving, handleToggleRelay } = props;
   const bentoCardStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
   return (
     <section className="rounded-[12px] p-2.5 space-y-2" style={bentoCardStyle}>
@@ -135,44 +135,6 @@ function RelayCard(props: MenuModel) {
       </div>
 
       <StrategyGrid {...props} />
-
-      <div
-        className="pt-2 border-t flex items-center justify-between gap-2"
-        style={{
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
-        }}
-      >
-        <StudioTooltip
-          text={
-            dispatchRulesReady
-              ? copy.contextMenu.modelDispatchTooltip
-              : copy.isEn
-                ? `${copy.contextMenu.modelDispatchTooltip} (${copy.contextMenu.modelDispatchNeedsConfigHint})`
-                : `${copy.contextMenu.modelDispatchTooltip}（${copy.contextMenu.modelDispatchNeedsConfigHint}）`
-          }
-          position="below"
-          maxWidth={220}
-        >
-          <span
-            className="truncate text-[11.5px] font-medium"
-            style={{
-              color:
-                modelDispatchEnabled && effectiveRelayEnabled
-                  ? 'var(--studio-text-accent)'
-                  : 'var(--studio-text-secondary)',
-            }}
-          >
-            {copy.contextMenu.modelDispatchTitle}
-          </span>
-        </StudioTooltip>
-        <StudioSwitch
-          checked={modelDispatchEnabled}
-          disabled={relaySaving}
-          onChange={handleToggleModelDispatch}
-          size="sm"
-        />
-      </div>
     </section>
   );
 }

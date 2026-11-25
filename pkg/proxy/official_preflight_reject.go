@@ -120,8 +120,6 @@ func formatPreflightErrorMessage(diag pool.PreflightDiagnosis, familyName, model
 		return fmt.Sprintf("[Google 上游异常] Google 官方接口针对 %s 连续返回服务端异常%s，当前处于熔断保护中，请稍后重试（非 Studio 故障）。", familyName, scopeNote)
 	case model.PreflightNoAccountReasonAllBelowThreshold:
 		return fmt.Sprintf("支持 %s 的可用账号剩余额度均低于设定安全门槛（当前 %d%%）%s，已停止重试。", familyName, threshold, scopeNote)
-	case model.PreflightNoAccountReasonPolicyRestricted:
-		return fmt.Sprintf("当前启用了「模型优先账号」且关闭了不可用时借用其他账号，模型 %s 的指定优先账号均不可用，已停止重试。", modelID)
 	default:
 		return fmt.Sprintf("账号池中暂无符合 %s 调度条件的账号%s，已停止重试。若页面仍显示有余量，请刷新额度后再试。", familyName, scopeNote)
 	}

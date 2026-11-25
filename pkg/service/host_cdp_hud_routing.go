@@ -53,11 +53,6 @@ func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerNam
 			return "Round Robin"
 		}
 		return "负载均衡"
-	case "MODEL_DISPATCH":
-		if isEn {
-			return "Model Priority"
-		}
-		return "模型优先"
 	case "DIRECT_BYPASS":
 		return ""
 	}
