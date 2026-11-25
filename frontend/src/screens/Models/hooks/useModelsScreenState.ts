@@ -123,7 +123,11 @@ function useModelsDialogs(s: ReturnType<typeof useTranslation>['s']) {
   };
 }
 
-function useProviderTabs(config: ReturnType<typeof useModelsConfig>, officialGroupCount: number) {
+function useProviderTabs(
+  config: ReturnType<typeof useModelsConfig>,
+  officialGroupCount: number,
+  pendingBindingEnabled: Record<string, boolean>,
+) {
   const { s, selectedTabId, providers, providerModelBindings } = config;
 
   const tabItems: ProviderTabItem[] = useMemo(() => {
@@ -161,8 +165,14 @@ function useProviderTabs(config: ReturnType<typeof useModelsConfig>, officialGro
 
   const currentProviderModels = useMemo(() => {
     if (!currentProvider) return [];
-    return providerModelBindings.filter((b) => b.provider_config_id === currentProvider.id);
-  }, [currentProvider, providerModelBindings]);
+    return providerModelBindings
+      .filter((b) => b.provider_config_id === currentProvider.id)
+      .map((binding) =>
+        binding.binding_id in pendingBindingEnabled
+          ? { ...binding, enabled: pendingBindingEnabled[binding.binding_id] }
+          : binding
+      );
+  }, [currentProvider, providerModelBindings, pendingBindingEnabled]);
 
   return { tabItems, totalModelsCount, tabContentRef, currentProvider, currentProviderModels };
 }
@@ -180,7 +190,7 @@ export function useModelsScreenState(props: ModelsScreenProps) {
     setPolicyEditingTarget: dialogs.setPolicyEditingTarget,
     onSaveConfig: props.onSaveConfig,
   });
-  const tabs = useProviderTabs(config, source.groupedOfficial.length);
+  const tabs = useProviderTabs(config, source.groupedOfficial.length, changes.pendingBindingEnabled);
   return { config, tests, source, dialogs, changes, tabs };
 }
 

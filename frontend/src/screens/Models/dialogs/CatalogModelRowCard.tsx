@@ -336,6 +336,12 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
         <CatalogModelTestActions {...props} />
       </div>
 
+      {config.testErrorMessage && (
+        <p role="status" className="line-clamp-3 break-words text-xs text-[var(--studio-text-error)]">
+          {config.testErrorMessage}
+        </p>
+      )}
+
       {/* 底行：Token 上限 + 能力开关 */}
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">

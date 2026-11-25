@@ -38,7 +38,7 @@ func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider,
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	client := network.WithTimeoutClient(baseClient, timeout)
+	client := network.ProviderProbeClient(baseClient, timeout, provider)
 	endpoint, googleToken, err := network.ResolveGoogleServiceAccountAuth(reqCtx, client, provider, endpoint)
 	if err != nil {
 		return model.ProviderModelCatalogResult{
