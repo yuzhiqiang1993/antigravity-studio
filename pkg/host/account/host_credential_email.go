@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -17,7 +18,20 @@ type systemCredentialEmailCacheState struct {
 	expires time.Time
 }
 
-var sysCredEmailCache systemCredentialEmailCacheState
+type systemCredentialReader interface {
+	Read(ctx context.Context) (*SystemCredentialSnapshot, error)
+}
+
+type appStorageEmailCacheEntry struct {
+	stamp   fileStamp
+	email   string
+	modTime time.Time
+}
+
+var (
+	sysCredEmailCache    systemCredentialEmailCacheState
+	appStorageEmailCache sync.Map // path -> appStorageEmailCacheEntry
+)
 
 // InvalidateSystemCredentialEmailCache 在切号写入或恢复系统级凭据后清空短期邮箱缓存。
 func InvalidateSystemCredentialEmailCache() {
@@ -25,6 +39,43 @@ func InvalidateSystemCredentialEmailCache() {
 	sysCredEmailCache.email = ""
 	sysCredEmailCache.expires = time.Time{}
 	sysCredEmailCache.mu.Unlock()
+}
+
+func readAppStorageEmailWithTime() (string, time.Time) {
+	path, err := statedb.ResolveAppStoragePath()
+	if err != nil || strings.TrimSpace(path) == "" {
+		return "", time.Time{}
+	}
+	return readAppStorageEmailFromPath(path)
+}
+
+func readAppStorageEmailFromPath(path string) (string, time.Time) {
+	stamp := stampOf(path)
+	if stamp.modNano == 0 && stamp.size == 0 {
+		appStorageEmailCache.Delete(path)
+		return "", time.Time{}
+	}
+	if cached, ok := appStorageEmailCache.Load(path); ok {
+		entry := cached.(appStorageEmailCacheEntry)
+		if entry.stamp == stamp {
+			return entry.email, entry.modTime
+		}
+	}
+	email, err := statedb.ReadAppStorageEmail(path)
+	if err != nil {
+		return "", time.Time{}
+	}
+	cleaned := ""
+	if model.IsValidAccountEmail(email) {
+		cleaned = strings.TrimSpace(email)
+	}
+	modTime := time.Unix(0, stamp.modNano)
+	appStorageEmailCache.Store(path, appStorageEmailCacheEntry{
+		stamp:   stamp,
+		email:   cleaned,
+		modTime: modTime,
+	})
+	return cleaned, modTime
 }
 
 func readCachedSystemCredentialEmail(ctx context.Context) string {
@@ -40,7 +91,15 @@ func readCachedSystemCredentialEmail(ctx context.Context) string {
 	}
 	sysCredEmailCache.mu.Unlock()
 
-	snap, err := DefaultSystemCredentialStore.Capture(ctx)
+	var (
+		snap *SystemCredentialSnapshot
+		err  error
+	)
+	if reader, ok := DefaultSystemCredentialStore.(systemCredentialReader); ok {
+		snap, err = reader.Read(ctx)
+	} else {
+		snap, err = DefaultSystemCredentialStore.Capture(ctx)
+	}
 	if err != nil || snap == nil {
 		return ""
 	}
@@ -81,6 +140,9 @@ func ReadConfiguredHostEmail(ctx context.Context, hostType model.HostType) strin
 			return strings.ToLower(strings.TrimSpace(p.Email))
 		}
 	case model.HostTypeApp:
+		if email, _ := readAppStorageEmailWithTime(); email != "" {
+			return strings.ToLower(email)
+		}
 		if email := readCachedSystemCredentialEmail(ctx); email != "" {
 			return email
 		}

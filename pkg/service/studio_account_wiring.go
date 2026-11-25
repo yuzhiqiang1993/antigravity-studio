@@ -90,8 +90,11 @@ func wireHostAndAuthServices(svc *StudioService) {
 			handleHostActiveAccountChanged(svc)
 		},
 	)
+	if svc.paths != nil {
+		svc.hostAccountSync.SetObservedStatePath(svc.paths.HostObservedStateFile())
+	}
 	if svc.hostManager != nil {
-		svc.hostManager.SetObservedHostEmailProvider(svc.hostAccountSync.ObservedHostEmail)
+		svc.hostManager.SetObservedHostEmailProvider(svc.hostAccountSync.FallbackRunningHostEmail)
 	}
 
 	svc.claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{

@@ -1,13 +1,18 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -403,6 +408,10 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 	bus := NewEventBus()
 	ap := pool.NewAccountPool(as, pool.WithConfigStore(cs))
 	svc := &StudioService{configStore: cs, accountStore: as, accountPool: ap, eventBus: bus, paths: paths}
+	svc.hostAccountSync = account.NewHostAccountSyncService(as, nil, nil, func(_, _ string) {
+		svc.enforceRelayAccountCountGuard()
+	})
+	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, host.Profile.Email)
 	qs := NewQuotaService(nil, as, nil, ap, bus)
 	qs.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
 	svc.quotaService = qs
@@ -455,15 +464,13 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 		t.Fatalf("backup-only relay should stay allowed: %v", err)
 	}
 
-	// 5. 当仅剩的非宿主号被设为主号（成为当前宿主自己）时，应自动关闭调度。
-	if err := svc.SetPrimaryAccount(backup.ID); err != nil {
-		t.Fatalf("SetPrimaryAccount: %v", err)
-	}
+	// 5. 当仅剩的池成员成为当前真实运行宿主时，应自动关闭调度。
+	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, backup.Profile.Email)
 	if svc.GetConfig().AccountPoolRelayConfig.Enabled {
 		t.Fatal("relay must auto-disable when the sole pool member becomes active host")
 	}
 
-	// 6. 恢复两账号入池并开启调度；随后通过配额快照将非宿主号标记为 IsForbidden，仅剩宿主自己时应自动关闭。
+	// 6. 恢复两账号入池并开启调度；随后通过配额快照将非宿主号标记为 IsForbidden，仅剩当前真实宿主自己时应自动关闭。
 	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
 		Enabled:  true,
 		Strategy: model.StrategyStickySession,
@@ -626,14 +633,13 @@ func TestRelayConfig_ModelDispatchValidation(t *testing.T) {
 
 func TestRelayGuardIgnoresTransientErrorSnapshotWithRefreshToken(t *testing.T) {
 	svc, _ := newRelayConfigService(t)
+	svc.hostAccountSync = account.NewHostAccountSyncService(svc.accountStore, nil, nil)
+	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "alice@example.invalid")
 	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
 		Enabled:  true,
 		Strategy: model.StrategyFailoverRelay,
 	}, svc.GetConfig().ConfigRevision); err != nil {
 		t.Fatalf("enable relay: %v", err)
-	}
-	if err := svc.SetPrimaryAccount("account-a"); err != nil {
-		t.Fatalf("SetPrimaryAccount: %v", err)
 	}
 
 	transientMsg := "Access Token 续签暂不可用: context deadline exceeded"
@@ -660,5 +666,106 @@ func TestRelayGuardIgnoresTransientErrorSnapshotWithRefreshToken(t *testing.T) {
 	svc.enforceRelayAccountCountGuard()
 	if svc.GetConfig().AccountPoolRelayConfig.Enabled {
 		t.Fatal("confirmed invalid_grant snapshot leaving only host should auto-disable relay")
+	}
+}
+
+func TestRelayGuardDoesNotFallbackToStaleIsActiveOnRestartOrHostExit(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "ANTIGRAVITY_DATA_DIR", "GEMINI_DATA_DIR"} {
+		t.Setenv(key, home)
+	}
+	paths := store.NewAppDataPaths(filepath.Join(home, "studio"))
+	cs, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 复现 Issue #40：账号 B 曾通过 Studio 切号被持久化为 is_active=true，
+	// 客户端实际登录账号 A，账号池仅保留非宿主账号 B 进行单号代跑。
+	accA := model.AccountInfo{
+		ID:      "account-a",
+		Status:  model.AccountStatusActive,
+		Profile: model.AccountProfile{Email: "host-a@example.invalid"},
+		Tokens:  model.OAuthTokens{AccessToken: "at-a", RefreshToken: "rt-a"},
+	}
+	accB := model.AccountInfo{
+		ID:       "account-b",
+		IsActive: true,
+		Status:   model.AccountStatusActive,
+		Profile:  model.AccountProfile{Email: "backup-b@example.invalid"},
+		Tokens:   model.OAuthTokens{AccessToken: "at-b", RefreshToken: "rt-b"},
+	}
+	if err := as.SaveAccounts([]model.AccountInfo{accA, accB}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
+			Enabled:            true,
+			Strategy:           model.StrategyFailoverRelay,
+			ExcludedAccountIDs: []string{accA.ID},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 冷启动重建 StudioService（尚未探测宿主、内存中无活跃宿主邮箱）时，
+	// 绝不能回退到过期的 is_active（账号 B）而误关用户的单号代跑配置。
+	isolateCloudCodeHosts(t)
+	restarted := NewStudioService(cs, as, nil, pool.NewAccountPool(as, pool.WithConfigStore(cs)), nil, paths)
+	t.Cleanup(func() { CloseStudioService(restarted) })
+
+	if !restarted.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("startup guard unexpectedly disabled backup-only relay due to stale is_active")
+	}
+	if summary := restarted.GetSummary(); summary.RelayPoolDisabledReason != "" {
+		t.Fatalf("unexpected disable reason before host observation: %q", summary.RelayPoolDisabledReason)
+	}
+	// 无运行宿主时用户手动保存开启单号代跑也必须被允许。
+	cfg := restarted.GetConfig()
+	if err := restarted.SetRelayConfig(cfg.AccountPoolRelayConfig, cfg.ConfigRevision); err != nil {
+		t.Fatalf("SetRelayConfig failed with stale is_active and no active host: %v", err)
+	}
+
+	// 2. 写入 Antigravity App 原生 app_storage.json（账号 A），并模拟 App 2.34+ 运行中但 LS 缺 --csrf_token。
+	appStoragePath, err := statedb.ResolveAppStoragePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(appStoragePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(appStoragePath, []byte(`{"agy.onboarding.lastLoginUsername":"host-a@example.invalid"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	restarted.hostManager.SeedDetectCacheForTest(
+		0,
+		[]model.HostDetailedStatus{{Type: model.HostTypeApp, IsRunning: true}},
+		host.NewHostAccountProbeError(errors.New("LS user status token unavailable")),
+	)
+	if err := restarted.hostAccountSync.SyncContext(context.Background()); err != nil {
+		t.Fatalf("SyncContext with running App 2.34+ and app_storage.json: %v", err)
+	}
+	if got := restarted.GetHostActiveEmails()[model.HostTypeApp]; got != accA.Profile.Email {
+		t.Fatalf("app active email = %q, want %q", got, accA.Profile.Email)
+	}
+	if !restarted.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("backup-only relay should stay enabled when running host is confirmed as account A")
+	}
+	// 宿主观测与原生读取绝不得改写 accounts.v1.json 的 Studio 主账号（is_active）。
+	if restarted.accountStore.GetActiveAccountID() != accB.ID {
+		t.Fatalf("host sync unexpectedly mutated Studio primary account to %q", restarted.accountStore.GetActiveAccountID())
+	}
+
+	// 3. 当真实运行宿主变为账号 B（与池内唯一成员相同）时，单宿主保护仍应精准触发并自动关闭调度。
+	restarted.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, accB.Profile.Email)
+	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("relay must auto-disable when confirmed running host matches the sole pool member")
+	}
+	if summary := restarted.GetSummary(); summary.RelayPoolDisabledReason != relayDisableReasonHostOnlyPool {
+		t.Fatalf("RelayPoolDisabledReason = %q, want %q", summary.RelayPoolDisabledReason, relayDisableReasonHostOnlyPool)
 	}
 }

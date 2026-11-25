@@ -1299,6 +1299,40 @@ async function main() {
           new Set(['a'])
         ),
       ], [null, null]);
+
+      // 无运行态宿主邮箱时，页面与弹窗均不得回退过期的 is_active 主账号误锁单号代跑。
+      {
+        const stalePrimaryAccounts = [
+          { id: 'acc-a', is_active: false, has_usable_credential: true, status: 'ACTIVE', profile: { email: 'host-a@example.invalid' } },
+          { id: 'acc-b', is_active: true, has_usable_credential: true, status: 'ACTIVE', profile: { email: 'backup-b@example.invalid' } },
+        ];
+        const { useRelayMembership } = compileDeclarations(screenSources, ['useRelayMembership'], {
+          useMemo: (fn) => fn(),
+          relayCandidateSelectionState: relayLogic.relayCandidateSelectionState,
+          resolveRelayPoolDisableReason: relayLogic.resolveRelayPoolDisableReason,
+        });
+        const { useRelayHosts } = compileDeclarations(
+          sourceFile('src/screens/Accounts/dialogs/relayConfig/useRelayCandidates.ts'),
+          ['useRelayHosts'],
+          { useMemo: (fn) => fn() }
+        );
+        const offlineMembership = useRelayMembership(
+          { accounts: stalePrimaryAccounts, quotas: {}, resolvedHostEmails: { ide: '', app: '', cli: '', vscode: '', app_cli: '' } },
+          { relayConfig: { excluded_account_ids: ['acc-a'] }, excludedAccountSet: new Set(['acc-a']) }
+        );
+        const confirmedHostMembership = useRelayMembership(
+          { accounts: stalePrimaryAccounts, quotas: {}, resolvedHostEmails: { app: 'backup-b@example.invalid' } },
+          { relayConfig: { excluded_account_ids: ['acc-a'] }, excludedAccountSet: new Set(['acc-a']) }
+        );
+        const offlineDialogHosts = useRelayHosts({ accounts: stalePrimaryAccounts, activeHostEmails: ['', ''] });
+        const confirmedDialogHosts = useRelayHosts({ accounts: stalePrimaryAccounts, activeHostEmails: ['backup-b@example.invalid'] });
+        check('relay membership ignores stale is_active when no running host email is confirmed', [
+          offlineMembership.relayDisableReason,
+          confirmedHostMembership.relayDisableReason,
+          offlineDialogHosts.relayDisableHostIDs.size,
+          [...confirmedDialogHosts.relayDisableHostIDs],
+        ], [null, 'host_only_pool', 0, ['acc-b']]);
+      }
     }
 
     // 执行真实 hook 测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。

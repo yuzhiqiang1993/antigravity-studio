@@ -599,3 +599,95 @@ func TestHostAccountSyncObservedHostEmailSurvivesLSProbeErrorAndClearsOnExit(t *
 		t.Fatalf("stopped host retained stale observed email %q", got)
 	}
 }
+
+func TestHostAccountSyncAppStorageAndPersistedObservedRecovery(t *testing.T) {
+	s, home := newIsolatedHostAccountSync(t)
+	statePath := filepath.Join(home, "studio", store.HostObservedStateFileName)
+	s.SetObservedStatePath(statePath)
+	s.hostManager.SetObservedHostEmailProvider(s.FallbackRunningHostEmail)
+
+	// 预先在 accounts.v1.json 固定主账号为 account-b，用于验证观测和恢复绝不覆写 Studio 主账号。
+	if err := s.accountStore.SaveAccounts([]model.AccountInfo{
+		{ID: "acc-b", IsActive: true, Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "primary-b@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "rt-b"}},
+		{ID: "acc-a", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "real-host-a@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "rt-a"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 网关观测到 App 真实宿主账号 A 后，应持久化到独立状态文件且不修改 accounts.v1.json 的 is_active。
+	s.RecordObservedHostEmail(model.HostTypeApp, "real-host-a@example.com")
+	if _, err := os.Stat(statePath); err != nil {
+		t.Fatalf("expected persisted observed state file: %v", err)
+	}
+	if s.accountStore.GetActiveAccountID() != "acc-b" {
+		t.Fatalf("RecordObservedHostEmail mutated Studio primary to %q", s.accountStore.GetActiveAccountID())
+	}
+
+	// 2. 模拟重启 Studio：新建 HostAccountSyncService 并加载持久化观测文件。
+	manager2 := host.NewTestHostManager(time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
+		return nil, errors.New("fixture: no snapshot seeded")
+	})
+	s2 := NewHostAccountSyncService(s.accountStore, manager2, nil)
+	s2.SetObservedStatePath(statePath)
+	manager2.SetObservedHostEmailProvider(s2.FallbackRunningHostEmail)
+
+	// 未运行（尚未同步）时不得将离线持久化观测伪装为运行态 ActiveHostEmails。
+	if got := s2.ActiveHostEmails()[model.HostTypeApp]; got != "" {
+		t.Fatalf("persisted observation leaked into ActiveHostEmails before running host confirmation: %q", got)
+	}
+
+	// 运行中的 App 2.34+ 缺少 --csrf_token 时，通过持久化观测立即恢复出真实宿主 A。
+	manager2.SeedDetectCacheForTest(
+		0,
+		[]model.HostDetailedStatus{{Type: model.HostTypeApp, IsRunning: true}},
+		host.NewHostAccountProbeError(errors.New("LS user status token unavailable")),
+	)
+	if err := s2.SyncContext(context.Background()); err != nil {
+		t.Fatalf("restarted SyncContext should recover running App via persisted observation: %v", err)
+	}
+	if got := s2.ActiveHostEmails()[model.HostTypeApp]; got != "real-host-a@example.com" {
+		t.Fatalf("recovered app active email = %q, want real-host-a@example.com", got)
+	}
+
+	// 3. 用户在客户端内自行换号，app_storage.json 更新时间晚于上次观测：同步应立刻采用 app_storage.json 中的新账号。
+	appStoragePath, err := statedb.ResolveAppStoragePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(appStoragePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(appStoragePath, []byte(`{"agy.onboarding.lastLoginUsername":"switched-c@example.com"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Minute)
+	if err := os.Chtimes(appStoragePath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadConfiguredHostEmail(context.Background(), model.HostTypeApp); got != "switched-c@example.com" {
+		t.Fatalf("ReadConfiguredHostEmail(app) = %q, want switched-c@example.com", got)
+	}
+	if got := s2.FallbackRunningHostEmail(model.HostTypeApp); got != "switched-c@example.com" {
+		t.Fatalf("newer app_storage.json should win over older observation, got %q", got)
+	}
+
+	// 4. 若 app_storage.json 时间早于切号/网关最新观测，则以最新观测为准，避免旧文件反冲。
+	past := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(appStoragePath, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if got := s2.FallbackRunningHostEmail(model.HostTypeApp); got != "real-host-a@example.com" {
+		t.Fatalf("newer observation should win over stale app_storage.json, got %q", got)
+	}
+
+	// 5. PrepareForSwitch 会同时清理旧持久化观测，防止旧账号在切号失败/未重启时继续回弹。
+	s2.PrepareForSwitch(true, false)
+	s3 := NewHostAccountSyncService(s.accountStore, manager2, nil)
+	s3.SetObservedStatePath(statePath)
+	if err := os.Remove(appStoragePath); err != nil {
+		t.Fatal(err)
+	}
+	if got := s3.FallbackRunningHostEmail(model.HostTypeApp); got != "" {
+		t.Fatalf("PrepareForSwitch did not clear persisted observation, got %q", got)
+	}
+}
