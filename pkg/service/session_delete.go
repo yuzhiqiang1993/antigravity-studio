@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -111,6 +112,8 @@ func dispatchDeleteHostSyncs(
 ) (int, []error) {
 	var failures []error
 	deleted := 0
+	notifyByHost := make(map[model.HostType][]string)
+	notifySeen := make(map[model.HostType]map[string]bool)
 	for _, id := range cleaned {
 		roots, ok := rootsByID[id]
 		if !ok {
@@ -132,8 +135,17 @@ func dispatchDeleteHostSyncs(
 					targetHost = renameHostForSource(root.sourceType)
 				}
 			}
-			if err := syncHostSessionDelete(s, root, id, targetHost, ideScope); err != nil {
+			if err := syncHostSessionDeleteIndex(root, id, ideScope); err != nil {
 				syncErr = errors.Join(syncErr, err)
+			}
+			if targetHost != "" {
+				if notifySeen[targetHost] == nil {
+					notifySeen[targetHost] = make(map[string]bool)
+				}
+				if !notifySeen[targetHost][id] {
+					notifySeen[targetHost][id] = true
+					notifyByHost[targetHost] = append(notifyByHost[targetHost], id)
+				}
 			}
 		}
 		deleted++
@@ -146,9 +158,10 @@ func dispatchDeleteHostSyncs(
 			continue
 		}
 		for _, root := range cRoots {
-			_ = syncHostSessionDelete(s, root, cid, "", findIDEScopeForRoot(s, root))
+			_ = syncHostSessionDeleteIndex(root, cid, findIDEScopeForRoot(s, root))
 		}
 	}
+	broadcastDeleteHostNotifications(s, notifyByHost)
 	return deleted, failures
 }
 
@@ -169,7 +182,7 @@ func validSessionIDs(sessionIDs []string) []string {
 	return out
 }
 
-func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string, target model.HostType, ideScope *sessionrpc.ScopedSessionIndex) error {
+func syncHostSessionDeleteIndex(root sessionRoot, sessionID string, ideScope *sessionrpc.ScopedSessionIndex) error {
 	scope, indexErr := sessionIndexScope(root)
 	if indexErr == nil {
 		_, indexErr = sessionrpc.DeleteScopedSessionIndex(scope, sessionID)
@@ -192,15 +205,26 @@ func syncHostSessionDelete(s *StudioService, root sessionRoot, sessionID string,
 			indexErr = errors.Join(indexErr, fmt.Errorf("IDE 宿主索引更新失败: %w", err))
 		}
 	}
-	if s.hostManager == nil || target == "" {
-		return indexErr
+	return indexErr
+}
+
+// broadcastDeleteHostNotifications 尽力向运行中的宿主语言服务推送实时删除通知，
+// 失败仅记录日志，不阻断也不向前端报告删除失败（与重命名/迁移工作区口径一致）。
+func broadcastDeleteHostNotifications(s *StudioService, notifyByHost map[model.HostType][]string) {
+	if s.hostManager == nil || len(notifyByHost) == 0 {
+		return
 	}
+	client := sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler())
 	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
 	defer cancel()
-	if delivered, err := sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastDeleteCascadeForHost(ctx, sessionID, target); err != nil {
-		return errors.Join(indexErr, fmt.Errorf("实时删除通知尽力发送未完成，%d 个端点确认成功: %w", delivered, err))
+	for target, ids := range notifyByHost {
+		if target == "" || len(ids) == 0 {
+			continue
+		}
+		if _, err := client.BroadcastDeleteCascadesForHost(ctx, ids, target); err != nil {
+			host.LogProbeError("host session delete RPC notification skipped", err)
+		}
 	}
-	return indexErr
 }
 
 // A reference or explicit metadata is evidence; the shared App root alone is not.

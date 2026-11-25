@@ -6,10 +6,14 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -515,18 +519,92 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	if raw, err := os.ReadFile(indexPath); err != nil || !strings.Contains(string(raw), "new title") {
 		t.Fatalf("App summary was not renamed: %q, %v", raw, err)
 	}
-	// A cancelled context verifies the real manager path without inspecting host processes.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	svc.lifecycle.ctx = ctx
 	svc.hostManager = host.NewHostManager()
 	isolateTestHostProcesses(svc.hostManager)
+	var mu sync.Mutex
+	var calls []string
+	svc.hostManager.GetConnectRPCHandler().SetTestTransportHooks(
+		func(context.Context) ([]host.ProcessSnapshot, error) {
+			return []host.ProcessSnapshot{
+				{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`},
+				{PID: 12, CommandLine: `/opt/ide/extensions/antigravity/bin/language_server --csrf_token=fixture`},
+			}, nil
+		},
+		func(_ context.Context, pid int) ([]int, error) { return []int{10000 + pid}, nil },
+		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory") {
+				mu.Lock()
+				calls = append(calls, r.URL.Port()+":"+filepath.Base(r.URL.Path))
+				mu.Unlock()
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		})},
+	)
 	count, err := svc.DeleteSessions([]string{id})
-	if count != 1 || err == nil || !strings.Contains(err.Error(), "context canceled") || strings.Contains(err.Error(), "删除通知目标未确认") {
+	if count != 1 || err != nil {
 		t.Fatalf("App delete target = %d, %v", count, err)
+	}
+	if len(calls) != 1 || calls[0] != "10011:DeleteCascadeTrajectory" {
+		t.Fatalf("App delete RPC calls = %v, want [10011:DeleteCascadeTrajectory]", calls)
 	}
 	if raw, err := os.ReadFile(indexPath); err != nil || strings.Contains(string(raw), id) || !strings.Contains(string(raw), vscode) {
 		t.Fatalf("App scoped deletion = %q, %v", raw, err)
+	}
+}
+
+type deleteRPCTestTransport func(*http.Request) (*http.Response, error)
+
+func (f deleteRPCTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestBatchDeleteIgnoresUnreachableHostRPCNotification 验证新版宿主缺少 --csrf_token
+// 导致语言服务探活 HTTP 401 时，批量删除正常完成不误报错误，且仅探测一次端点。
+func TestBatchDeleteIgnoresUnreachableHostRPCNotification(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	root := filepath.Join(home, "app")
+	id1, id2 := "batch-del-session-1", "batch-del-session-2"
+	for _, sid := range []string{id1, id2} {
+		writeSessionFixture(t, filepath.Join(root, "conversations", sid+".db"), "physical")
+		writeSessionFixture(t, filepath.Join(root, "brain", sid, "custom-meta.json"), `{"hostClient":"app"}`)
+	}
+
+	var scanCalls, portCalls atomic.Int32
+	hm := host.NewHostManager()
+	isolateTestHostProcesses(hm)
+	hm.GetConnectRPCHandler().SetTestTransportHooks(
+		func(context.Context) ([]host.ProcessSnapshot, error) {
+			scanCalls.Add(1)
+			return []host.ProcessSnapshot{
+				{PID: 35247, CommandLine: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --override_ide_version 2.35.1 --app_data_dir antigravity`},
+			}, nil
+		},
+		func(_ context.Context, _ int) ([]int, error) {
+			portCalls.Add(1)
+			return []int{51511, 51512}, nil
+		},
+		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		})},
+	)
+
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}},
+		hostManager:          hm,
+	}
+	count, err := svc.DeleteSessions([]string{id1, id2})
+	if count != 2 || err != nil {
+		t.Fatalf("DeleteSessions with unreachable host RPC = (%d, %v), want (2, nil)", count, err)
+	}
+	for _, sid := range []string{id1, id2} {
+		if _, statErr := os.Stat(filepath.Join(root, "conversations", sid+".db")); !os.IsNotExist(statErr) {
+			t.Fatalf("session %s still exists after batch delete: %v", sid, statErr)
+		}
+	}
+	if scanCalls.Load() != 1 || portCalls.Load() != 1 {
+		t.Fatalf("batch delete probed host RPC repeatedly: scanCalls=%d portCalls=%d, want 1/1", scanCalls.Load(), portCalls.Load())
 	}
 }
 
