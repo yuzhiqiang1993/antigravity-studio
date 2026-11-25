@@ -505,3 +505,45 @@ func TestTrayContextMenuIcons(t *testing.T) {
 		}
 	}
 }
+
+func TestTrayFlyoutScaleAndTargetSize(t *testing.T) {
+	// 1. Issue #41 典型场景：Windows 108% TextScaleFactor 下窗口保持 264 DIP 时，视口宽度压缩至 ~244.4 CSS px
+	w, h, ok := computeTrayFlyoutTargetSize(trayFlyoutKindMenu, 264, 264, 329, 264.0/1.08, 1.08)
+	if !ok || w != 286 || h != 356 {
+		t.Fatalf("108%% text scale menu target = (%d, %d, %v), want (286, 356, true)", w, h, ok)
+	}
+
+	// 2. 窗口扩到 286 DIP 后再次上报（稳态收敛，不漂移、不裁切）
+	w2, h2, ok := computeTrayFlyoutTargetSize(trayFlyoutKindMenu, 286, 264, 329, 286.0/1.08, 1.08)
+	if !ok || w2 != 286 || h2 != 356 {
+		t.Fatalf("108%% steady menu target = (%d, %d, %v), want (286, 356, true)", w2, h2, ok)
+	}
+	if shouldApplyTrayFlyoutResize(286, 356, 286, 356, w2, h2) {
+		t.Fatalf("expected steady resize check to be a no-op")
+	}
+
+	// 3. 主窗口 Ctrl+滚轮 125% 同源缩放继承（即使系统 TextScale = 1.0）
+	pw, ph, ok := computeTrayFlyoutTargetSize(trayFlyoutKindPanel, 368, 368, 600, 368.0/1.25, 1.0)
+	if !ok || pw != 460 || ph != 750 {
+		t.Fatalf("125%% inherited zoom panel target = (%d, %d, %v), want (460, 750, true)", pw, ph, ok)
+	}
+
+	// 4. 100% 正常环境吸收微小亚像素误差，保持精确原设计尺寸
+	nw, nh, ok := computeTrayFlyoutTargetSize(trayFlyoutKindMenu, 264, 264, 329, 263.6, 1.0)
+	if !ok || nw != 264 || nh != 329 {
+		t.Fatalf("100%% normal menu target = (%d, %d, %v), want (264, 329, true)", nw, nh, ok)
+	}
+
+	// 5. 滞回防抖：只缩小 1px 时不触发重排，需要扩大 1px 时立即生效
+	if shouldApplyTrayFlyoutResize(286, 356, 286, 356, 285, 355) {
+		t.Fatalf("expected 1px shrink within hysteresis to skip resize")
+	}
+	if !shouldApplyTrayFlyoutResize(285, 355, 285, 355, 286, 356) {
+		t.Fatalf("expected 1px growth to trigger resize")
+	}
+
+	// 6. 异常/零尺寸安全拒绝
+	if _, _, ok := computeTrayFlyoutTargetSize(trayFlyoutKindMenu, 264, 0, 329, 264, 1.0); ok {
+		t.Fatalf("expected zero content width to be rejected")
+	}
+}

@@ -139,6 +139,20 @@ export const systemApi = {
     }
   },
 
+  syncTrayFlyoutSize: async (
+    kind: 'panel' | 'menu',
+    contentWidth: number,
+    contentHeight: number,
+    viewportWidth: number,
+  ): Promise<void> => {
+    if (!isMyGo()) return;
+    try {
+      await StudioService.syncTrayFlyoutSize(kind, contentWidth, contentHeight, viewportWidth);
+    } catch (err) {
+      console.warn('[IPC] syncTrayFlyoutSize fallback:', err);
+    }
+  },
+
   closeTrayPopup: async (): Promise<void> => {
     if (!isMyGo()) return;
     try {

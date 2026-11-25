@@ -119,12 +119,13 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		return nil
 	}
 
+	initW, initH := defaultMainFlyoutSize(c.currentTextScale())
 	flyout := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray:         c.tray,
 		Placement:    mygo.PlacementBottom,
 		Gap:          6,
-		Width:        trayFlyoutWidth,
-		Height:       trayFlyoutHeight,
+		Width:        initW,
+		Height:       initH,
 		Focusable:    true,
 		Shadow:       true,
 		CornerRadius: 18,
@@ -164,6 +165,8 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		prevGuard = c.flyoutRecovery
 		c.flyout = flyout
 		c.flyoutRecovery = guard
+		c.mainFlyoutWidth = initW
+		c.mainFlyoutHeight = initH
 	}
 	c.flyoutMu.Unlock()
 
@@ -177,7 +180,7 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 	return flyout
 }
 
-// ensureMenuFlyout 按需懒创建托盘自定义右键悬浮菜单（FitContent 自适应高度，风格与左键主面板完全统一）。
+// ensureMenuFlyout 按需懒创建托盘自定义右键悬浮菜单（由前端实测尺寸+缩放同步校准，兼容 Windows 文本缩放）。
 func (c *trayController) ensureMenuFlyout() *mygo.Window {
 	c.cancelFlyoutIdleTimer()
 
@@ -199,17 +202,13 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		return nil
 	}
 
+	initW, initH := defaultMenuFlyoutSize(c.currentTextScale())
 	mf := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray:         c.tray,
 		Placement:    mygo.PlacementBottom,
 		Gap:          6,
-		Width:        trayContextMenuWidth,
-		Height:       trayContextMenuHeight,
-		FitContent:   true,
-		MinWidth:     trayContextMenuWidth,
-		MaxWidth:     trayContextMenuWidth,
-		MinHeight:    trayContextMenuMinHeight,
-		MaxHeight:    trayContextMenuMaxHeight,
+		Width:        initW,
+		Height:       initH,
 		Focusable:    true,
 		Shadow:       true,
 		CornerRadius: 16,
@@ -249,6 +248,8 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		c.menuFlyout = mf
 		c.menuFlyoutRecovery = guard
 		c.menuFlyoutReady = false
+		c.menuFlyoutWidth = initW
+		c.menuFlyoutHeight = initH
 	}
 	c.flyoutMu.Unlock()
 
@@ -382,6 +383,8 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 		c.flyout = nil
 		mainGuard = c.flyoutRecovery
 		c.flyoutRecovery = nil
+		c.mainFlyoutWidth = 0
+		c.mainFlyoutHeight = 0
 	}
 	if c.menuFlyout == mf && c.menuFlyoutSeq == mfSeq && mf != nil && !mf.IsDestroyed() {
 		targetMenu = c.menuFlyout
@@ -390,6 +393,8 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 		c.menuFlyoutRecovery = nil
 		c.menuFlyoutReady = false
 		c.pendingMenuShow = false
+		c.menuFlyoutWidth = 0
+		c.menuFlyoutHeight = 0
 	}
 	c.flyoutMu.Unlock()
 
@@ -429,7 +434,8 @@ func (c *trayController) showMainFlyoutWindow(f *mygo.Window) {
 	if guard := c.currentFlyoutRecovery(); guard != nil {
 		guard.EnsureRecovered()
 	}
-	f.SetSize(trayFlyoutWidth, trayFlyoutHeight)
+	w, h := c.desiredMainFlyoutSize()
+	f.SetSize(w, h)
 	f.Show()
 	f.Focus()
 	if c.deps.OnFlyoutVisibilityChanged != nil {
@@ -442,13 +448,7 @@ func (c *trayController) showMenuFlyoutWindow(mf *mygo.Window) {
 		return
 	}
 	c.menuFlyoutVisible.Store(true)
-	w, h := mf.ContentSize()
-	if w < trayContextMenuWidth {
-		w = trayContextMenuWidth
-	}
-	if h < trayContextMenuMinHeight {
-		h = trayContextMenuHeight
-	}
+	w, h := c.desiredMenuFlyoutSize()
 	mf.SetSize(w, h)
 	mf.Show()
 	mf.Focus()

@@ -196,6 +196,11 @@ func (a *desktopApp) bindDesktopHooks() {
 				tc.OpenFlyout()
 			}
 		},
+		SyncTrayFlyoutSize: func(kind string, contentWidth, contentHeight, viewportWidth float64) {
+			if tc := a.trayCtrlPtr.Load(); tc != nil {
+				tc.SyncFlyoutSize(kind, contentWidth, contentHeight, viewportWidth)
+			}
+		},
 		SetLightweightMode:     a.applyLightweightMode,
 		SyncSessionBroadcaster: a.syncSessionBroadcaster,
 		BeforeQuit:             a.armQuitWatchdog,

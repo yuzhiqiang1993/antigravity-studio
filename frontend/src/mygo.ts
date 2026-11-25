@@ -2337,6 +2337,13 @@ export const StudioService = {
   syncOfficialModels(): Promise<void> {
     return call("StudioService.SyncOfficialModels");
   },
+  /**
+   * SyncTrayFlyoutSize 根据托盘页面实测内容与视口尺寸校准原生浮窗 DIP 大小，
+   * 兼容 Windows 系统文本缩放（TextScaleFactor）与同源 WebView 缩放。
+   */
+  syncTrayFlyoutSize(kind: string, contentWidth: number, contentHeight: number, viewportWidth: number): Promise<void> {
+    return call("StudioService.SyncTrayFlyoutSize", kind, contentWidth, contentHeight, viewportWidth);
+  },
   /** TestModelConnection 真实测试模型连通性与往返延迟 */
   testModelConnection(req: ModelTestRequest): Promise<ModelTestResult | null> {
     return call("StudioService.TestModelConnection", req);

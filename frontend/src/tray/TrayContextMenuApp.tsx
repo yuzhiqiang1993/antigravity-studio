@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import {
   Check,
   ChevronRight,
@@ -25,7 +25,10 @@ import {
   TrayFooterBar,
   TrayGatewayStatusPill,
 } from './TrayShellChrome';
+import { useTrayFlyoutAutoSize } from './useTrayFlyoutAutoSize';
 import { useTrayMenuRuntime } from './useTrayMenuRuntime';
+
+const TRAY_CONTEXT_MENU_BASE_WIDTH = 264;
 
 const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
   'RESET_FIRST',
@@ -230,13 +233,50 @@ export const TrayContextMenuApp: React.FC = () => {
   }, []);
 
   const ledgerCardStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const middleRef = useRef<HTMLDivElement | null>(null);
+  const middleContentRef = useRef<HTMLDivElement | null>(null);
+  const observeRefs = useMemo(() => [rootRef, middleContentRef], []);
+
+  const measureMenuSize = useCallback(() => {
+    const rootEl = rootRef.current;
+    const headerEl = headerRef.current;
+    const middleEl = middleRef.current;
+    if (!rootEl || !headerEl || !middleEl) return null;
+    const footerEl = rootEl.querySelector('footer');
+    const borderX = Math.max(0, rootEl.offsetWidth - rootEl.clientWidth);
+    const borderY = Math.max(0, rootEl.offsetHeight - rootEl.clientHeight);
+    const rootOverflowWidth =
+      rootEl.scrollWidth > rootEl.clientWidth ? rootEl.scrollWidth + borderX : 0;
+    const middleOverflowWidth =
+      middleEl.scrollWidth > middleEl.clientWidth ? middleEl.scrollWidth + borderX : 0;
+    const width = Math.max(TRAY_CONTEXT_MENU_BASE_WIDTH, rootOverflowWidth, middleOverflowWidth);
+    const height = Math.ceil(
+      headerEl.getBoundingClientRect().height +
+        middleEl.scrollHeight +
+        (footerEl ? footerEl.getBoundingClientRect().height : 0) +
+        borderY
+    );
+    return { width, height };
+  }, []);
+
+  useTrayFlyoutAutoSize({
+    kind: 'menu',
+    measure: measureMenuSize,
+    observeRefs,
+    layoutKey: `${language}:${windowVisible ? 1 : 0}:${menu.effectiveRelayEnabled ? 1 : 0}`,
+  });
 
   return (
-    <div className="tray-popover-root w-[264px] overflow-hidden flex flex-col select-none rounded-[16px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
+    <div
+      ref={rootRef}
+      className="tray-popover-root w-full min-w-0 max-h-screen overflow-hidden flex flex-col select-none rounded-[16px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]"
+    >
       <TrayAmbientGlow roundedClass="rounded-[16px]" />
 
       {/* 1. 顶栏状态头：品牌标识 + 网关状态微章 */}
-      <div className="relative z-10 px-2.5 pt-2 pb-1.5 shrink-0">
+      <div ref={headerRef} className="relative z-10 px-2.5 pt-2 pb-1.5 shrink-0">
         <button
           type="button"
           onClick={handleOpenTrayPanel}
@@ -260,9 +300,11 @@ export const TrayContextMenuApp: React.FC = () => {
       </div>
 
       {/* 2. 中部规整双模块区（账号调度态势卡 + 快捷操作账本） */}
-      <div className="relative z-10 px-2.5 pb-2.5 flex flex-col gap-2">
-        <RelayCard {...menu} copy={copy} />
-        <WindowActions {...{ ledgerCardStyle, copy, handleOpenTrayPanel, handleShowMainWindow, handleHideMainWindow, windowVisible }} />
+      <div ref={middleRef} className="relative z-10 flex-1 min-h-0 overflow-y-auto px-2.5 pb-2.5">
+        <div ref={middleContentRef} className="flex flex-col gap-2">
+          <RelayCard {...menu} copy={copy} />
+          <WindowActions {...{ ledgerCardStyle, copy, handleOpenTrayPanel, handleShowMainWindow, handleHideMainWindow, windowVisible }} />
+        </div>
       </div>
 
       {/* 3. 单行合并紧凑操作底栏 Footer */}

@@ -55,20 +55,26 @@ type trayController struct {
 	flyoutCreating     bool
 	flyoutIdleTimer    *time.Timer
 	flyoutSeq          uint64
+	mainFlyoutWidth    int
+	mainFlyoutHeight   int
 	menuFlyout         *mygo.Window
 	menuFlyoutRecovery *pageRecoveryGuard
 	menuFlyoutCreating bool
 	menuFlyoutReady    bool
 	menuFlyoutSeq      uint64
+	menuFlyoutWidth    int
+	menuFlyoutHeight   int
 	pendingMenuShow    bool
 
 	flyoutVisible     atomic.Bool
 	menuFlyoutVisible atomic.Bool
 
-	unsubEventBus func()
-	offClick      func()
-	offRightClick func()
-	offAppearance func()
+	unsubEventBus   func()
+	offClick        func()
+	offRightClick   func()
+	offAppearance   func()
+	offThemeUpdated func()
+	lastTextScale   float64
 
 	// 缓存字段（由 runLoop 串行访问，无需跨线程持锁）
 	iconInitialized bool
@@ -137,6 +143,10 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 
 	ctrl.offAppearance = tray.OnAppearanceChange(func() {
 		ctrl.RequestRefresh()
+	})
+	ctrl.lastTextScale = ctrl.currentTextScale()
+	ctrl.offThemeUpdated = mygo.Theme.OnUpdated(func() {
+		ctrl.onThemePreferencesUpdated()
 	})
 
 	// 构造阶段同步挂载初始图标、标题与 Tooltip
@@ -274,6 +284,9 @@ func (c *trayController) Close() {
 		}
 		if c.offAppearance != nil {
 			c.offAppearance()
+		}
+		if c.offThemeUpdated != nil {
+			c.offThemeUpdated()
 		}
 		c.cancel()
 		c.wg.Wait()
