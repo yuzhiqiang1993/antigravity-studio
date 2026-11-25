@@ -9,7 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// ClientSourceResolver 抽象宿主侧来源判定能力，避免 pkg/proxy 直接依赖 pkg/host。
+// ClientSourceResolver 提供展示用的宿主线索；仅实现该接口不构成使用宿主凭据的依据。
 type ClientSourceResolver interface {
 	IsKnownVsCodeSession(sessionID string) bool
 	ResolvePortClient(remotePort, proxyPort int) string
@@ -19,6 +19,7 @@ type ClientSourceResolver interface {
 type ClientSourceDetectors struct {
 	IsKnownVsCodeSessionFn func(sessionID string) bool
 	ResolvePortClientFn    func(remotePort, proxyPort int) string
+	ResolveConnClientFn    func(remoteAddr, localAddr string) string
 }
 
 func (d ClientSourceDetectors) IsKnownVsCodeSession(sessionID string) bool {
@@ -33,6 +34,14 @@ func (d ClientSourceDetectors) ResolvePortClient(remotePort, proxyPort int) stri
 		return ""
 	}
 	return d.ResolvePortClientFn(remotePort, proxyPort)
+}
+
+// ResolveConnClient 只使用凭据专用的连接解析器；未装配或归属未知时均不应降级到展示线索。
+func (d ClientSourceDetectors) ResolveConnClient(remoteAddr, localAddr string) (string, bool) {
+	if d.ResolveConnClientFn == nil {
+		return "", false
+	}
+	return d.ResolveConnClientFn(remoteAddr, localAddr), true
 }
 
 const maxSessionSourceCacheEntries = 4096

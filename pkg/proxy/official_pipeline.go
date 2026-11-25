@@ -217,10 +217,8 @@ func (p *officialPipeline) resolveHostAccountContext() {
 	}
 	p.incomingToken = extractBearerToken(p.r.Header.Get("Authorization"))
 	s.observeRequestHostAccount(p.r, p.incomingToken)
-	if !p.isAiChat {
+	if !p.isAiChat || p.relayDisabled {
 		p.hostAccount = s.controlPlaneAccount(p.r, p.incomingToken)
-	} else if p.relayDisabled {
-		p.hostAccount = s.findHostAccount(p.incomingToken, p.sess.ClientSource)
 	} else {
 		p.hostAccount = s.findHostOrActiveAccount(p.incomingToken, p.sess.ClientSource)
 	}
