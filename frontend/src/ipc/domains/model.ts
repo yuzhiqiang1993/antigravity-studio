@@ -76,6 +76,10 @@ export const modelApi = {
     await StudioService.saveProviderWithBindings(provider, bindings);
   },
 
+  saveSingleProviderModel: async (binding: ProviderModelBinding): Promise<void> => {
+    await StudioService.saveSingleProviderModel(binding);
+  },
+
   toggleOfficialModelGroup: async (modelIds: string[], enable: boolean): Promise<void> => {
     await StudioService.toggleOfficialModelGroup(modelIds, enable);
   },

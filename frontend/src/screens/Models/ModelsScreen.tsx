@@ -20,7 +20,7 @@ function renderOfficialCatalog(
   onNavigateToAccounts: ModelsScreenProps['onNavigateToAccounts'],
   onOpenNetworkSettings: ModelsScreenProps['onOpenNetworkSettings'],
 ) {
-  const { s, activeConfig, accounts, disabledCatalogModelIds, compressionPolicyAssignments } = config;
+  const { s, activeConfig, accounts, compressionPolicyAssignments } = config;
   const {
     modelTestStatuses, isTestingOfficial, officialTestSummaryText, isOfficialTestSuccess,
     handleTestOfficialConnection,
@@ -29,7 +29,8 @@ function renderOfficialCatalog(
     groupedOfficial, isFetchingOfficial, isUpdatingOfficialHost, officialHostResolution,
     selectedAccountID, accountOptions, sourceReady, unavailableSourceError,
     resolvedFetchError, setOfficialModelsError, handleRefreshOfficial,
-    handleSelectOfficialHost, handleSelectOfficialAccount, handleToggleOfficialGroup,
+    handleSelectOfficialHost, handleSelectOfficialAccount,
+    effectiveDisabledCatalogModelIds, handleToggleOfficialGroup,
   } = source;
   const {
     setPolicyEditingTarget, setActiveReasoningModelInfo, setActiveMultimodalModelInfo,
@@ -40,7 +41,7 @@ function renderOfficialCatalog(
     <OfficialModelsView
       groupedModels={groupedOfficial}
       isFetching={isFetchingOfficial}
-      disabledCatalogModelIds={disabledCatalogModelIds}
+      disabledCatalogModelIds={effectiveDisabledCatalogModelIds}
       compressionPolicyAssignments={compressionPolicyAssignments as any}
       testSummary={officialTestSummaryText}
       isTestSuccess={isOfficialTestSuccess}

@@ -19,7 +19,7 @@ interface DiscoveryParams {
   editingSingleModel: ProviderModelBinding | null;
   baseUrl: string;
   protocol: ProviderProtocol;
-  buildDraftProvider: () => Provider;
+  buildDraftProvider: (target?: 'models' | 'generate') => Provider;
   markDirty: () => void;
   setCurrentStep: (step: ProviderEditStep) => void;
   selectionHintTemplate: string;
@@ -86,7 +86,7 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
     setIsFetching(true);
     setFetchError(null);
     try {
-      const tempProvider = buildDraftProvider();
+      const tempProvider = buildDraftProvider('models');
       const result = await StudioApi.fetchProviderModels(tempProvider);
       if (result?.error_message) {
         setFetchError(
@@ -154,7 +154,7 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
     if (!onViewModelCatalog) return;
     setIsDebugFetching(true);
     try {
-      const result = await StudioApi.fetchProviderModels(buildDraftProvider());
+      const result = await StudioApi.fetchProviderModels(buildDraftProvider('models'));
       const raw = (result as any)?.raw_body;
       onViewModelCatalog(
         raw && String(raw).trim() !== ''
@@ -162,7 +162,7 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
           : `无法获取模型列表原始响应：${result?.error_message || '未知错误'}`,
       );
     } catch (err: any) {
-      onViewModelCatalog(`无法获取模型列表原始响应：${err?.message || '未知错误'}`);
+      onViewModelCatalog(err?.message || '无法获取模型列表原始响应');
     } finally {
       setIsDebugFetching(false);
     }
@@ -172,7 +172,7 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
     async (modelId: string) => {
       const startTime = performance.now();
       try {
-        const res = await StudioApi.testProviderModelInline(buildDraftProvider(), modelId);
+        const res = await StudioApi.testProviderModelInline(buildDraftProvider('generate'), modelId);
         const elapsed = Math.round(performance.now() - startTime);
         const success = res?.status !== 'error';
         return {

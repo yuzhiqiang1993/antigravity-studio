@@ -93,14 +93,12 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 	timeoutMs = min(timeoutMs, 30000)
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 
-	var client *http.Client
-	if baseClient != nil {
-		client = WithTimeoutClient(baseClient, timeout)
-	} else {
+	if baseClient == nil {
 		var closeIdle func()
-		client, closeIdle = newAutoProxyClient(timeout)
+		baseClient, closeIdle = newAutoProxyClient(timeout)
 		defer closeIdle()
 	}
+	client := ProviderProbeClient(baseClient, timeout, provider)
 
 	baseURL := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 	if baseURL == "" {

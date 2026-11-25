@@ -976,10 +976,17 @@ async function main() {
         useCallback: (callback) => callback,
         StudioApi: {
           saveProviderWithBindings: async (provider, savedBindings) => {
-            calls.push({ provider, bindings: savedBindings });
+            calls.push({ kind: 'full', provider, bindings: savedBindings });
             if (reject) throw new Error('model save failed');
           },
-          getConfig: async () => { effects.push('refresh'); return { provider_model_bindings: calls[0].bindings }; },
+          saveSingleProviderModel: async (savedBinding) => {
+            calls.push({ kind: 'single', binding: savedBinding });
+            if (reject) throw new Error('model save failed');
+          },
+          getConfig: async () => {
+            effects.push('refresh');
+            return { provider_model_bindings: calls[0].bindings ?? [calls[0].binding] };
+          },
         },
         applyConfig: () => effects.push('apply'),
         onSaveConfig: () => effects.push('publish'),
@@ -992,28 +999,19 @@ async function main() {
     };
     const singleSave = await runModelSave(target, submitted);
     check('single model save succeeds', singleSave.error, null);
-    check('single model save uses one synchronized provider write', singleSave.calls.length, 1);
-    const singleBindings = singleSave.calls[0].bindings;
-    check('single model save retains siblings in provider order', singleBindings.map((item) => item.binding_id), ['b', 'a', 'd']);
-    check('single model save preserves disabled sibling object', singleBindings.find((item) => item.binding_id === 'b') === sibling, true);
-    check('single model save preserves enabled sibling object', singleBindings.find((item) => item.binding_id === 'd') === enabledSibling, true);
-    check('single model save keeps edited binding identity and enabled state',
-      singleBindings.find((item) => item.binding_id === 'a'), submitted[0]);
+    check('single model save uses atomic single-model RPC', [singleSave.calls.length, singleSave.calls[0].kind], [1, 'single']);
+    check('single model save submits only edited target without stale siblings', singleSave.calls[0].binding, submitted[0]);
     check('single model mapper preserves original identity, disabled state and policy',
       [submitted[0].binding_id, submitted[0].enabled, submitted[0].compression_policy],
       [target.binding_id, target.enabled, target.compression_policy]);
-    check('single model save excludes other provider with same upstream model ID',
-      singleBindings.some((item) => item.provider_config_id !== 'p'), false);
     check('single model save updates name and token limits',
       [submitted[0].display_name, submitted[0].token_limits.context_window], ['Edited A', 262144]);
-    const latestSibling = { ...sibling, enabled: true, compression_policy: { ...sibling.compression_policy, token_threshold: 40000 } };
-    const latestSave = await runModelSave(target, submitted,
-      currentBindings.map((item) => item === sibling ? latestSibling : item));
-    check('single model save uses latest sibling state rather than dialog snapshot',
-      latestSave.calls[0].bindings.find((item) => item.binding_id === 'b') === latestSibling, true);
     const extraEdits = await runModelSave(target, [...submitted, { ...sibling, enabled: true }]);
-    check('single model save ignores unrelated submitted sibling changes',
-      extraEdits.calls[0].bindings.find((item) => item.binding_id === 'b') === sibling, true);
+    check('single model save ignores unrelated submitted sibling changes', extraEdits.calls[0].binding, submitted[0]);
+    const resolvedFallback = modelMapper.resolveProviderBindingsForSave('p', submitted, currentBindings, target);
+    check('resolveProviderBindingsForSave keeps siblings in provider order', resolvedFallback.map((item) => item.binding_id), ['b', 'a', 'd']);
+    check('resolveProviderBindingsForSave excludes other provider with same upstream model ID',
+      resolvedFallback.some((item) => item.provider_config_id !== 'p'), false);
     for (const [name, edited, bindings, current] of [
       ['missing edit result', target, [], currentBindings],
       ['deleted target', target, submitted, currentBindings.filter((item) => item.binding_id !== 'a')],

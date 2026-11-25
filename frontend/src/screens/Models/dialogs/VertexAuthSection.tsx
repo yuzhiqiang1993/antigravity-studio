@@ -14,7 +14,7 @@ export interface GoogleCloudFieldsProps {
   onCredentialsFileChange: (value: string) => void;
   onCredentialsFileBlur: (value: string) => void;
   onPickCredentialsFile: () => void;
-  onDropCredentialsJson?: (rawJson: string) => void;
+  onDropCredentialsFile?: (file: File) => void;
   onClearCredentials?: () => void;
   /** 凭据文件或拖入 JSON 校验结果：服务账号邮箱 / 内联状态 / 错误信息 */
   serviceAccountEmail: string | null;
@@ -62,11 +62,11 @@ function useCredentialDrop(props: VertexAuthSectionProps) {
   const { s } = useTranslation();
   const [isDraggingJson, setIsDraggingJson] = useState(false);
   const hintColor = 'var(--studio-text-muted, #4B5B70)';
-  const handleDropCredentials = async (event: React.DragEvent<HTMLDivElement>) => {
+  const handleDropCredentials = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
     setIsDraggingJson(false);
-    if (isFetching) return;
+    if (isFetching || gcp.authMode !== 'service_account') return;
     const file = event.dataTransfer.files?.[0];
     if (!file) return;
     const nativePath = (file as File & { path?: string }).path;
@@ -75,14 +75,7 @@ function useCredentialDrop(props: VertexAuthSectionProps) {
       gcp.onCredentialsFileBlur(nativePath.trim());
       return;
     }
-    if (gcp.onDropCredentialsJson) {
-      try {
-        const text = await file.text();
-        gcp.onDropCredentialsJson(text);
-      } catch {
-        // 忽略读取异常
-      }
-    }
+    gcp.onDropCredentialsFile?.(file);
   };
 
   return { s, isDraggingJson, setIsDraggingJson, hintColor, handleDropCredentials };

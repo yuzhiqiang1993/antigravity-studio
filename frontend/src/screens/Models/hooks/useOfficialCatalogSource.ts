@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { notify } from '../../../stores/useNotificationStore';
@@ -34,7 +34,6 @@ interface CatalogSourceParams {
 
 function useCatalogSnapshot() {
   const applyConfig = useConfigStore((state) => state.applyConfig);
-  const patchConfig = useConfigStore((state) => state.patchConfig);
   const storeCatalog = useModelStore((state) => state.officialCatalog);
   const catalogSource = useModelStore((state) => state.catalogSource);
   const catalogSuspended = useModelStore((state) => state.catalogSuspended);
@@ -53,7 +52,7 @@ function useCatalogSnapshot() {
   }, [storeCatalog]);
 
   return {
-    applyConfig, patchConfig, catalogSource, catalogSuspended, catalogRefreshing,
+    applyConfig, catalogSource, catalogSuspended, catalogRefreshing,
     catalogError, hostEmails, setHostEmails, isFetchingOfficial, setIsFetchingOfficial,
     isUpdatingOfficialHost, setIsUpdatingOfficialHost, officialModelsError,
     setOfficialModelsError, officialSourceError, setOfficialSourceError, officialCatalogModels,
@@ -296,39 +295,74 @@ function useCatalogSourceChanges(params: CatalogSourceParams, snapshot: ReturnTy
 
 function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
   const { disabledCatalogModelIds } = params;
-  const { applyConfig, patchConfig } = snapshot;
+  const { applyConfig } = snapshot;
+  const [pendingDisabledOverrides, setPendingDisabledOverrides] = useState<Record<string, boolean>>({});
+  const toggleSeqRef = useRef<Record<string, number>>({});
+
+  const effectiveDisabledCatalogModelIds = useMemo(() => {
+    const entries = Object.entries(pendingDisabledOverrides);
+    if (entries.length === 0) return disabledCatalogModelIds;
+    const next = new Set(disabledCatalogModelIds);
+    for (const [id, disabled] of entries) {
+      if (disabled) next.add(id);
+      else next.delete(id);
+    }
+    return Array.from(next);
+  }, [disabledCatalogModelIds, pendingDisabledOverrides]);
 
   const handleToggleOfficialGroup = useCallback(
     async (group: GroupedOfficialModel) => {
       const allIds = group.variants.map((v) => v.model.catalogModelId);
-      const isCurrentlyDisabled = allIds.some((id) => disabledCatalogModelIds.includes(id));
-
-      const nextDisabled = isCurrentlyDisabled
-        ? disabledCatalogModelIds.filter((id) => !allIds.includes(id))
-        : Array.from(new Set([...disabledCatalogModelIds, ...allIds]));
-      patchConfig({ disabled_official_catalog_model_ids: nextDisabled });
+      const isCurrentlyDisabled = allIds.some((id) => effectiveDisabledCatalogModelIds.includes(id));
+      const nextDisabledFlag = !isCurrentlyDisabled;
+      const seqById = new Map<string, number>();
+      allIds.forEach((id) => {
+        const seq = (toggleSeqRef.current[id] || 0) + 1;
+        toggleSeqRef.current[id] = seq;
+        seqById.set(id, seq);
+      });
+      // 待确认状态留在局部展示映射中，不污染全局 useConfigStore.config。
+      setPendingDisabledOverrides((prev) => {
+        const next = { ...prev };
+        allIds.forEach((id) => {
+          next[id] = nextDisabledFlag;
+        });
+        return next;
+      });
 
       try {
         await StudioApi.toggleOfficialModelGroup(allIds, isCurrentlyDisabled);
+        try {
+          const cfg = await StudioApi.getConfig();
+          if (cfg) applyConfig(cfg);
+        } catch {
+          // 后端已提交，后续 config_changed 事件仍会完成对账。
+        }
         notify.success(
           isCurrentlyDisabled
             ? `已启用模型「${group.baseName}」`
             : `已停用模型「${group.baseName}」`
         );
       } catch (err: any) {
-        try {
-          const cfg = await StudioApi.getConfig();
-          if (cfg) applyConfig(cfg);
-        } catch {
-          // 回滚拉取失败时保留乐观结果，由后续事件对账
-        }
         notify.error(`切换模型状态失败: ${err?.message || '未知错误'}`);
+      } finally {
+        setPendingDisabledOverrides((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          seqById.forEach((seq, id) => {
+            if (toggleSeqRef.current[id] === seq && id in next) {
+              delete next[id];
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
       }
     },
-    [disabledCatalogModelIds, patchConfig, applyConfig]
+    [effectiveDisabledCatalogModelIds, applyConfig]
   );
 
-  return { handleToggleOfficialGroup };
+  return { effectiveDisabledCatalogModelIds, handleToggleOfficialGroup };
 }
 
 export function useOfficialCatalogSource(params: CatalogSourceParams) {
@@ -349,7 +383,7 @@ export function useOfficialCatalogSource(params: CatalogSourceParams) {
   const changes = useCatalogSourceChanges(params, snapshot);
   const { handleSelectOfficialHost, handleSelectOfficialAccount } = changes;
   const toggle = useOfficialGroupToggle(params, snapshot);
-  const { handleToggleOfficialGroup } = toggle;
+  const { effectiveDisabledCatalogModelIds, handleToggleOfficialGroup } = toggle;
   const resolvedFetchError =
     maskTextEmails(
       officialSourceError ||
@@ -374,6 +408,7 @@ export function useOfficialCatalogSource(params: CatalogSourceParams) {
     handleRefreshOfficial,
     handleSelectOfficialHost,
     handleSelectOfficialAccount,
+    effectiveDisabledCatalogModelIds,
     handleToggleOfficialGroup,
   };
 }

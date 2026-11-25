@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
@@ -158,37 +159,76 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
 	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
 	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
-		// 1. 更新或添加 Provider
-		foundProvider := false
-		for i, current := range cfg.Providers {
-			if current.ID == provider.ID {
-				cfg.Providers[i] = provider
-				foundProvider = true
-				break
-			}
-		}
-		if !foundProvider {
+		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == provider.ID })
+		if i < 0 {
 			cfg.Providers = append(cfg.Providers, provider)
+		} else {
+			cfg.Providers[i] = provider
 		}
-
-		// 2. 同步 Provider 与其绑定：重建路由变体，使 BYOK 模型可被
-		// 目录注入与代理路由解析真实消费。
-		syncResult, err := catalog.SynchronizeProviderModels(cfg, provider, bindings, officialIDs)
-		if err != nil {
-			return err
-		}
-
-		// 3. 压缩策略指派：只重算能用旧绑定识别的自动默认，自定义策略原样保留。
-		reconciled, err := reconcileProviderCompressionAssignments(cfg, syncResult)
-		if err != nil {
-			return err
-		}
-
-		cfg.ProviderModelBindings = syncResult.ProviderModelBindings
-		cfg.ModelRouteVariants = syncResult.ModelRouteVariants
-		cfg.CompressionPolicyAssignments = reconciled
-		return nil
+		return syncProviderBindingsLocked(cfg, provider, bindings, officialIDs)
 	})
+}
+
+// SaveSingleProviderModel 仅编辑目标模型；服务商配置、兄弟模型和开关状态均以锁内的当前配置为准。
+func (s *StudioService) SaveSingleProviderModel(binding model.ProviderModelBinding) error {
+	if strings.TrimSpace(binding.ProviderConfigID) == "" || strings.TrimSpace(binding.BindingID) == "" {
+		return fmt.Errorf("服务商 ID 和模型绑定 ID 不能为空")
+	}
+	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
+	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == binding.ProviderConfigID })
+		if i < 0 {
+			return fmt.Errorf("服务商 %q 不存在", binding.ProviderConfigID)
+		}
+		provider := cfg.Providers[i]
+		var providerBindings []model.ProviderModelBinding
+		found := false
+		for _, current := range cfg.ProviderModelBindings {
+			if current.ProviderConfigID != provider.ID {
+				continue
+			}
+			if current.BindingID == binding.BindingID {
+				if current.ProviderModelID != binding.ProviderModelID {
+					return fmt.Errorf("待编辑模型已变更，请刷新后重试")
+				}
+				updated := binding
+				// 单模型编辑弹窗不负责开关状态，保留后端最新 Enabled 防止覆盖并发 ToggleCustomModel。
+				updated.Enabled = current.Enabled
+				providerBindings = append(providerBindings, updated)
+				found = true
+				continue
+			}
+			providerBindings = append(providerBindings, current)
+		}
+		if !found {
+			return fmt.Errorf("待编辑模型 %q 不存在，请刷新后重试", binding.BindingID)
+		}
+		return syncProviderBindingsLocked(cfg, provider, providerBindings, officialIDs)
+	})
+}
+
+func syncProviderBindingsLocked(
+	cfg *model.AppConfig,
+	provider model.ProviderConfig,
+	bindings []model.ProviderModelBinding,
+	officialIDs map[string]bool,
+) error {
+
+	syncResult, err := catalog.SynchronizeProviderModels(cfg, provider, bindings, officialIDs)
+	if err != nil {
+		return err
+	}
+
+	// 只重算能用旧绑定识别的自动默认压缩策略，自定义策略原样保留。
+	reconciled, err := reconcileProviderCompressionAssignments(cfg, syncResult)
+	if err != nil {
+		return err
+	}
+
+	cfg.ProviderModelBindings = syncResult.ProviderModelBindings
+	cfg.ModelRouteVariants = syncResult.ModelRouteVariants
+	cfg.CompressionPolicyAssignments = reconciled
+	return nil
 }
 
 func reconcileProviderCompressionAssignments(

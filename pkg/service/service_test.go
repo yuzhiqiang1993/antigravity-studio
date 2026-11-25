@@ -260,6 +260,69 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	CloseStudioService(legacy)
 }
 
+func TestSaveSingleProviderModelPreservesSiblingToggleState(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &StudioService{configStore: configStore}
+	provider := model.Provider{ID: "prov-1", Name: "P1", Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: "https://api.example.com/v1", Enabled: true}
+	window := int64(128000)
+	bindingA := model.ProviderModelBinding{
+		BindingID: "bind-a", ProviderConfigID: provider.ID, ProviderModelID: "model-a", DisplayName: "Model A",
+		Enabled: true, TokenLimits: model.ModelTokenLimits{ContextWindow: &window},
+	}
+	bindingB := model.ProviderModelBinding{
+		BindingID: "bind-b", ProviderConfigID: provider.ID, ProviderModelID: "model-b", DisplayName: "Model B",
+		Enabled: true, TokenLimits: model.ModelTokenLimits{ContextWindow: &window},
+	}
+	if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{bindingA, bindingB}); err != nil {
+		t.Fatal(err)
+	}
+	// 后端停用兄弟模型 B（模拟前端尚未收到新快照时即保存模型 A）。
+	if err := svc.ToggleCustomModel(bindingB.BindingID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Providers[0].Name = "New provider name"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	editedA := bindingA
+	editedA.DisplayName = "Model A Renamed"
+	if err := svc.SaveSingleProviderModel(editedA); err != nil {
+		t.Fatalf("SaveSingleProviderModel: %v", err)
+	}
+	after := configStore.Get()
+	if got := after.Providers[0].Name; got != "New provider name" {
+		t.Fatalf("single-model edit overwrote provider: got %q", got)
+	}
+	var gotA, gotB *model.ProviderModelBinding
+	for i := range after.ProviderModelBindings {
+		b := &after.ProviderModelBindings[i]
+		if b.BindingID == bindingA.BindingID {
+			gotA = b
+		}
+		if b.BindingID == bindingB.BindingID {
+			gotB = b
+		}
+	}
+	if gotA == nil || gotA.DisplayName != "Model A Renamed" || !gotA.Enabled {
+		t.Fatalf("target binding A not updated properly: %+v", gotA)
+	}
+	if gotB == nil || gotB.Enabled {
+		t.Fatalf("sibling binding B was re-enabled by single-model save: %+v", gotB)
+	}
+	for _, v := range after.ModelRouteVariants {
+		if v.BindingID != nil && *v.BindingID == bindingB.BindingID && v.Enabled {
+			t.Fatalf("sibling route variant B was re-enabled: %+v", v)
+		}
+	}
+}
+
 func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	configStore, err := store.NewConfigStore(paths)

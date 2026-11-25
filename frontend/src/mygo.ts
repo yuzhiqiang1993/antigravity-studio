@@ -2206,6 +2206,10 @@ export const StudioService = {
   saveProviderWithBindings(provider: Provider, bindings: ProviderModelBinding[]): Promise<void> {
     return call("StudioService.SaveProviderWithBindings", provider, bindings);
   },
+  /** SaveSingleProviderModel 仅编辑目标模型；服务商配置、兄弟模型和开关状态均以锁内的当前配置为准。 */
+  saveSingleProviderModel(binding: ProviderModelBinding): Promise<void> {
+    return call("StudioService.SaveSingleProviderModel", binding);
+  },
   /** SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。 */
   searchPricingCatalog(query: string, limit: number): Promise<PricingCatalogCandidate[]> {
     return call("StudioService.SearchPricingCatalog", query, limit);

@@ -159,6 +159,8 @@ export const EN_MODELS = {
   providerCredentialsFilePlaceholder: "Path to service account JSON (or drop .json file here)",
   providerCredentialsFilePick: "Browse",
   providerCredentialsFileDialogTitle: "Select Google service account credentials",
+  providerCredentialsTargetChanged: "The credential target has changed. Enter credentials for the current endpoint or clear the old credentials to continue.",
+  providerCredentialsInvalidJson: "Invalid service account JSON. Check that it contains client_email and private_key.",
   providerCredentialsServiceAccount: "Verified · ",
   providerGcpProjectLabel: "Project ID",
   providerGcpProjectPlaceholder: "Defaults to project_id in the credentials file",

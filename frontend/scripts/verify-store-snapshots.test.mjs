@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'bun:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
@@ -9,6 +11,10 @@ import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountSt
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { useHostCdpStore, bindHostCdpEvents } from '../src/stores/useHostCdpStore.ts';
+import { useEditorDraft, useEditorDiscovery } from '../src/screens/Models/dialogs/useProviderEditorDraft.ts';
+import { useProviderSave } from '../src/screens/Models/dialogs/useProviderEditorActions.ts';
+import { useProviderCrudActions } from '../src/screens/Models/hooks/useProviderCrudActions.ts';
+import { useOfficialCatalogSource } from '../src/screens/Models/hooks/useOfficialCatalogSource.ts';
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
@@ -646,4 +652,296 @@ test('useAccountStore refreshQuotas skips visual spin and failure marks for acco
     StudioApi.getQuotas = origGetQuotas;
     StudioApi.getAccounts = origGetAccounts;
   }
+});
+
+test('provider editor preserves headers, header_overrides and retry_delay_ms on save', async () => {
+  const initialProvider = {
+    id: 'prov-custom',
+    name: 'Tenant Gateway',
+    protocol: 'openai_chat_completions',
+    base_url: 'https://api.example.com/v1',
+    api_key: 'sk-existing',
+    headers: { 'X-Tenant-Id': 'tenant-42' },
+    header_overrides: { Authorization: 'Custom-Auth token' },
+    connect_timeout_ms: 15000,
+    request_timeout_ms: 120000,
+    stream_idle_timeout_ms: 90000,
+    max_retries: 2,
+    retry_delay_ms: 2500,
+    enabled: true,
+  };
+  const initialModel = {
+    binding_id: 'bind-1',
+    provider_config_id: 'prov-custom',
+    provider_model_id: 'gpt-4o',
+    display_name: 'GPT-4o',
+    enabled: true,
+    capabilities: {
+      supports_vision: false,
+      supports_tools: true,
+      supports_reasoning: false,
+      input_modalities: ['text'],
+      output_modalities: ['text'],
+    },
+    token_limits: { context_window: 128000, output_token_limit: 16384 },
+    reasoning_levels: [],
+  };
+
+  let savedProvider = null;
+  let capturedSave = null;
+  function Probe() {
+    const editorProps = {
+      initialProvider,
+      initialModels: [initialModel],
+      editingSingleModel: initialModel,
+      onDismiss: () => {},
+      onSave: async (provider) => {
+        savedProvider = provider;
+        return null;
+      },
+    };
+    const form = useEditorDraft(editorProps);
+    const catalog = useEditorDiscovery(editorProps, form);
+    const save = useProviderSave(editorProps, form, catalog);
+    capturedSave = save.handleFinalSave;
+    return null;
+  }
+
+  renderToStaticMarkup(React.createElement(Probe));
+  assert.equal(typeof capturedSave, 'function');
+  await capturedSave();
+  assert.ok(savedProvider, 'expected handleFinalSave to call onSave');
+  assert.deepEqual(savedProvider.headers, { 'X-Tenant-Id': 'tenant-42' });
+  assert.deepEqual(savedProvider.header_overrides, { Authorization: 'Custom-Auth token' });
+  assert.equal(savedProvider.retry_delay_ms, 2500);
+});
+
+test('provider editor strips legacy custom headers on cross-origin probe and auth overrides on api key change', async () => {
+  const initialProvider = {
+    id: 'prov-sec',
+    name: 'Secure Gateway',
+    protocol: 'openai_chat_completions',
+    base_url: 'https://old.example.com/v1',
+    models_endpoint: 'https://old.example.com/v1/models',
+    generate_endpoint: 'https://old.example.com/v1/chat/completions',
+    api_key: 'sk-old',
+    headers: { 'X-Tenant-Id': 'tenant-old', 'X-Api-Key': 'legacy-header-key' },
+    header_overrides: { Authorization: 'Bearer sk-override-old', 'X-Custom': 'keep-me' },
+    retry_delay_ms: 1500,
+    enabled: true,
+  };
+
+  // 1. 跨源修改 models_endpoint 后拉取模型：旧 headers / header_overrides 绝不随探测请求发出。
+  let fetchedCrossOrigin = null;
+  StudioApi.fetchProviderModels = async (provider) => {
+    fetchedCrossOrigin = provider;
+    return { models: [] };
+  };
+  let runCrossOriginFetch = null;
+  function CrossOriginProbe() {
+    const editorProps = { initialProvider, initialModels: [], editingSingleModel: null, onDismiss: () => {}, onSave: async () => null };
+    const form = useEditorDraft(editorProps);
+    const catalog = useEditorDiscovery(editorProps, form);
+    if (form.draft.apiKey !== 'sk-new') {
+      form.patchDraft({ modelsEndpoint: 'https://new-host.example.net/v1/models', apiKey: 'sk-new' }, true);
+    }
+    runCrossOriginFetch = catalog.discovery.handleFetchModels;
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(CrossOriginProbe));
+  await runCrossOriginFetch();
+  assert.ok(fetchedCrossOrigin, 'expected fetchProviderModels to be called');
+  assert.equal(fetchedCrossOrigin.headers, undefined);
+  assert.equal(fetchedCrossOrigin.header_overrides, undefined);
+  assert.equal(fetchedCrossOrigin.api_key, 'sk-new');
+
+  // 2. 同源更换 API Key 后拉取模型：保留非鉴权业务头，剥离会覆盖新 Key 的旧鉴权头。
+  let fetchedSameOriginNewKey = null;
+  StudioApi.fetchProviderModels = async (provider) => {
+    fetchedSameOriginNewKey = provider;
+    return { models: [] };
+  };
+  let runSameOriginNewKeyFetch = null;
+  function SameOriginNewKeyProbe() {
+    const editorProps = { initialProvider, initialModels: [], editingSingleModel: null, onDismiss: () => {}, onSave: async () => null };
+    const form = useEditorDraft(editorProps);
+    const catalog = useEditorDiscovery(editorProps, form);
+    if (form.apiKey !== 'sk-new') form.patchDraft({ apiKey: 'sk-new' }, true);
+    runSameOriginNewKeyFetch = catalog.discovery.handleFetchModels;
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(SameOriginNewKeyProbe));
+  await runSameOriginNewKeyFetch();
+  assert.ok(fetchedSameOriginNewKey, 'expected same-origin fetchProviderModels to be called');
+  assert.deepEqual(fetchedSameOriginNewKey.headers, { 'X-Tenant-Id': 'tenant-old' });
+  assert.deepEqual(fetchedSameOriginNewKey.header_overrides, { 'X-Custom': 'keep-me' });
+  assert.equal(fetchedSameOriginNewKey.api_key, 'sk-new');
+});
+
+test('provider editor binds service accounts to their mode and explicitly selected target', () => {
+  const file = '/synthetic/provider-fixture.json'; // SSR: no file inspection effects run.
+  const json = JSON.stringify({ type: 'service_account', client_email: 'fixture@example.invalid', private_key: 'synthetic' });
+  const vertex = { id: 'p', name: 'P', protocol: 'gemini_generate_content', base_url: 'https://aiplatform.googleapis.com/v1', enabled: true };
+  const other = { protocol: 'openai_chat_completions', baseUrl: 'https://provider.invalid/v1' };
+  const draftPayloads = (initialProvider, patches, scopes = ['save', 'models', 'generate']) => {
+    let result;
+    function Probe() {
+      const props = { initialProvider, initialModels: [], editingSingleModel: null, onDismiss() {}, async onSave() {} };
+      const form = useEditorDraft(props);
+      const editor = useEditorDiscovery(props, form);
+      const step = React.useRef(0);
+      if (step.current < patches.length) {
+        const patch = patches[step.current++];
+        if (typeof patch === 'function') patch(form, editor);
+        else form.patchDraft(patch, true);
+      } else result = scopes.map((scope) => {
+        const p = editor.buildProviderPayload('P', true, scope);
+        return [p.credentials_file, p.api_key, p.header_overrides?.Authorization];
+      });
+      return null;
+    }
+    renderToStaticMarkup(React.createElement(Probe));
+    return result;
+  };
+  const saved = { ...vertex, credentials_file: file, header_overrides: { Authorization: 'fixture-override' } };
+  const repeat = (row) => [row, row, row];
+  const empty = [undefined, undefined, undefined];
+  const original = [file, undefined, 'fixture-override'];
+  assert.deepEqual(draftPayloads(saved, []), repeat(original));
+  assert.deepEqual(draftPayloads(saved, [{ protocol: other.protocol }]), repeat(empty));
+  assert.deepEqual(draftPayloads(saved, [other, { apiKey: 'current-key' }]), repeat([undefined, 'current-key', undefined]));
+  assert.deepEqual(draftPayloads(saved, [{ vertexAuthMode: 'api_key' }]), repeat(empty));
+  assert.deepEqual(draftPayloads({ ...vertex, api_key: json }, [other]), repeat(empty));
+  assert.deepEqual(draftPayloads({ ...vertex, api_key: json }, [other, { apiKey: json }]), repeat([undefined, json, undefined]));
+  const catalogChange = { modelsEndpoint: other.baseUrl + '/models' };
+  const keyed = { ...vertex, api_key: 'saved-key' };
+  assert.throws(() => draftPayloads(keyed, [catalogChange], ['models']), /重新指定凭据|credential/i);
+  assert.deepEqual(draftPayloads(keyed, [catalogChange], ['generate']), [[undefined, 'saved-key', undefined]]);
+  assert.throws(() => draftPayloads(keyed, [catalogChange], ['save']), /重新指定凭据|credentials/i);
+  assert.throws(() => draftPayloads(saved, [catalogChange], ['save']), /重新指定凭据|credentials/i);
+  assert.throws(() => draftPayloads(saved, [catalogChange], ['models']), /重新指定凭据|credential/i);
+  assert.deepEqual(draftPayloads(saved, [catalogChange], ['generate']), [original]);
+  const rebound = draftPayloads(saved, [catalogChange, (_, editor) => editor.gcpProps.onCredentialsFileChange(file)]);
+  assert.deepEqual(rebound.map(([path]) => path), [file, file, file]);
+
+  assert.deepEqual(draftPayloads({ ...saved, protocol: other.protocol, base_url: other.baseUrl }, []), repeat(original));
+});
+
+test('single-model edit saves via saveSingleProviderModel without re-submitting stale sibling bindings', async () => {
+  const provider = { id: 'prov-1', name: 'P1', protocol: 'openai_chat_completions', base_url: 'https://p1.invalid', enabled: true };
+  const bindA = { binding_id: 'bind-a', provider_config_id: 'prov-1', provider_model_id: 'model-a', display_name: 'Model A', enabled: true };
+  const bindB = { binding_id: 'bind-b', provider_config_id: 'prov-1', provider_model_id: 'model-b', display_name: 'Model B', enabled: true };
+
+  let fullSaveCalls = 0;
+  let singleSavePayload = null;
+  StudioApi.saveProviderWithBindings = async () => { fullSaveCalls++; };
+  StudioApi.saveSingleProviderModel = async (...args) => { singleSavePayload = args; };
+  StudioApi.getConfig = async () => null;
+
+  let handleSave = null;
+  function Probe() {
+    const crud = useProviderCrudActions({
+      activeConfig: null,
+      providerModelBindings: [bindA, bindB],
+      compressionPolicyAssignments: [],
+      groupedOfficial: [],
+      editingSingleModel: bindA,
+      policyEditingTarget: null,
+      setPolicyEditingTarget: () => {},
+      setSelectedTabId: () => {},
+      s: {},
+      t: (key) => String(key),
+    });
+    handleSave = crud.handleSaveProvider;
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Probe));
+  const err = await handleSave(provider, [{ ...bindA, display_name: 'Model A v2' }]);
+  assert.equal(err, null);
+  assert.equal(fullSaveCalls, 0);
+  assert.deepEqual(singleSavePayload, [{ ...bindA, display_name: 'Model A v2' }]);
+});
+
+test('failed model toggles do not pollute global config snapshot saved by theme change', async () => {
+  const binding = {
+    binding_id: 'bind-1',
+    provider_config_id: 'prov-1',
+    provider_model_id: 'deepseek-chat',
+    display_name: 'DeepSeek Chat',
+    enabled: true,
+    capabilities: {},
+    token_limits: {},
+  };
+  const variant = {
+    variant_id: 'var-1',
+    binding_id: 'bind-1',
+    catalog_model_id: 'byok-deepseek-chat',
+    runtime_model_id: 'byok-deepseek-chat',
+    kind: 'DIRECT',
+    enabled: true,
+  };
+  const baseCfg = {
+    config_revision: 9,
+    theme_mode: 'light',
+    providers: [{ id: 'prov-1', name: 'P1', protocol: 'openai_chat_completions', base_url: 'https://p1.invalid', enabled: true }],
+    provider_model_bindings: [binding],
+    model_route_variants: [variant],
+    disabled_official_catalog_model_ids: [],
+    compression_policy_assignments: [],
+  };
+  useConfigStore.getState().applyConfig(baseCfg);
+
+  StudioApi.toggleCustomModel = async () => { throw new Error('toggle custom failed'); };
+  StudioApi.toggleOfficialModelGroup = async () => { throw new Error('toggle official failed'); };
+  StudioApi.getConfig = async () => { throw new Error('reload failed'); };
+  let savedPayload = null;
+  StudioApi.saveConfig = async (cfg) => { savedPayload = cfg; };
+
+  let toggleCustom = null;
+  let toggleOfficial = null;
+  function Probe() {
+    const activeConfig = useConfigStore((state) => state.config);
+    const crud = useProviderCrudActions({
+      activeConfig,
+      providerModelBindings: activeConfig?.provider_model_bindings || [],
+      compressionPolicyAssignments: [],
+      groupedOfficial: [],
+      editingSingleModel: null,
+      policyEditingTarget: null,
+      setPolicyEditingTarget: () => {},
+      setSelectedTabId: () => {},
+      s: {},
+      t: (key) => String(key),
+    });
+    const catalog = useOfficialCatalogSource({
+      activeConfig,
+      accounts: [],
+      hosts: [],
+      hostsLoaded: true,
+      isPrivacyMode: false,
+      disabledCatalogModelIds: activeConfig?.disabled_official_catalog_model_ids || [],
+      setOfficialTestSummaryText: () => {},
+      s: {},
+    });
+    toggleCustom = crud.handleToggleCustomModel;
+    toggleOfficial = catalog.handleToggleOfficialGroup;
+    return null;
+  }
+
+  renderToStaticMarkup(React.createElement(Probe));
+  await toggleCustom(binding);
+  await toggleOfficial({
+    baseName: 'Gemini Pro',
+    baseItem: { catalogModelId: 'gemini-pro' },
+    variants: [{ label: 'Default', model: { catalogModelId: 'gemini-pro' } }],
+  });
+
+  // 失败后保存主题：载荷里绑定、路由和官方禁用列表必须仍保持原已提交值。
+  await useConfigStore.getState().patchAndSave({ theme_mode: 'dark' });
+  assert.ok(savedPayload, 'expected theme save to call StudioApi.saveConfig');
+  assert.equal(savedPayload.theme_mode, 'dark');
+  assert.equal(savedPayload.config_revision, 9);
+  assert.equal(savedPayload.provider_model_bindings[0].enabled, true);
+  assert.equal(savedPayload.model_route_variants[0].enabled, true);
+  assert.deepEqual(savedPayload.disabled_official_catalog_model_ids, []);
 });

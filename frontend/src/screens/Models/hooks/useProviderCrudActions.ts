@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
@@ -8,7 +8,6 @@ import {
   hasCompressionPolicyChanged,
   resolveOfficialContextLimit,
 } from '../../../domain/model/policyUtils';
-import { resolveProviderBindingsForSave } from '../configMapper';
 import type {
   AppConfig,
   CompressionPolicyTargetType,
@@ -48,10 +47,26 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
   const handleSaveProvider = useCallback(
     async (provider: Provider, bindings: ProviderModelBinding[]) => {
       try {
-        const providerBindings = resolveProviderBindingsForSave(
-          provider.id, bindings, providerModelBindings, editingSingleModel
-        );
-        await StudioApi.saveProviderWithBindings(provider, providerBindings);
+        if (editingSingleModel) {
+          const updated = bindings.find(
+            (binding) =>
+              binding.binding_id === editingSingleModel.binding_id &&
+              binding.provider_config_id === provider.id &&
+              binding.provider_model_id === editingSingleModel.provider_model_id,
+          );
+          const targetExists = providerModelBindings.some(
+            (binding) =>
+              binding.provider_config_id === provider.id &&
+              binding.binding_id === editingSingleModel.binding_id,
+          );
+          if (editingSingleModel.provider_config_id !== provider.id || !updated || !targetExists) {
+            throw new Error('待编辑模型不存在或编辑结果不匹配，请关闭编辑器后重试');
+          }
+          // 单模型保存走后端锁内原子更新，未编辑的兄弟绑定沿用后端当前已提交状态。
+          await StudioApi.saveSingleProviderModel(updated);
+        } else {
+          await StudioApi.saveProviderWithBindings(provider, bindings);
+        }
         const cfg = await StudioApi.getConfig();
         if (cfg) {
           applyConfig(cfg);
@@ -96,34 +111,41 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
 }
 
 function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
-  const { activeConfig, providerModelBindings, s } = params;
+  const { s } = params;
+  const [pendingBindingEnabled, setPendingBindingEnabled] = useState<Record<string, boolean>>({});
+  const toggleSeqRef = useRef<Record<string, number>>({});
 
-  const patchConfig = useConfigStore((state) => state.patchConfig);
   const handleToggleCustomModel = useCallback(
     async (model: ProviderModelBinding) => {
+      const bindingId = model.binding_id;
       const nextEnabled = !model.enabled;
-      patchConfig({
-        provider_model_bindings: providerModelBindings.map((binding) =>
-          binding.binding_id === model.binding_id ? { ...binding, enabled: nextEnabled } : binding
-        ),
-        model_route_variants: (activeConfig?.model_route_variants || []).map((variant) =>
-          variant.binding_id === model.binding_id ? { ...variant, enabled: nextEnabled } : variant
-        ),
-      });
+      const seq = (toggleSeqRef.current[bindingId] || 0) + 1;
+      toggleSeqRef.current[bindingId] = seq;
+      // 待确认状态仅保存在局部展示草稿中，绝不写入 useConfigStore.config 污染全量保存底稿。
+      setPendingBindingEnabled((prev) => ({ ...prev, [bindingId]: nextEnabled }));
 
       try {
-        await StudioApi.toggleCustomModel(model.binding_id);
-      } catch (err: any) {
+        await StudioApi.toggleCustomModel(bindingId);
         try {
           const cfg = await StudioApi.getConfig();
           if (cfg) applyConfig(cfg);
         } catch {
-          // 回滚拉取失败时保留乐观结果，由后续事件对账
+          // 后端已提交，后续 config_changed 事件仍会完成对账。
         }
+      } catch (err: any) {
         notify.error(`切换模型状态失败: ${err?.message || '未知错误'}`);
+      } finally {
+        if (toggleSeqRef.current[bindingId] === seq) {
+          setPendingBindingEnabled((prev) => {
+            if (!(bindingId in prev)) return prev;
+            const next = { ...prev };
+            delete next[bindingId];
+            return next;
+          });
+        }
       }
     },
-    [providerModelBindings, activeConfig?.model_route_variants, patchConfig, applyConfig]
+    [applyConfig]
   );
 
   const handleDeleteSingleModel = useCallback(
@@ -148,7 +170,7 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
     [s.modelsDeleteModelConfirmTitle, s.commonDelete, applyConfig]
   );
 
-  return { handleToggleCustomModel, handleDeleteSingleModel };
+  return { handleToggleCustomModel, handleDeleteSingleModel, pendingBindingEnabled };
 }
 
 function usePolicyTargetMeta(params: ProviderActionsParams) {

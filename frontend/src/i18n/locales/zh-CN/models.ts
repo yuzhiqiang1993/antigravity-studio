@@ -159,6 +159,8 @@ export const ZH_MODELS = {
   providerCredentialsFilePlaceholder: "服务账号 JSON 文件路径（支持拖入 .json 文件）",
   providerCredentialsFilePick: "选择文件",
   providerCredentialsFileDialogTitle: "选择 Google 服务账号凭据文件",
+  providerCredentialsTargetChanged: "凭据的目标已变化。请为当前端点重新指定凭据，或清除原凭据后继续。",
+  providerCredentialsInvalidJson: "无法识别服务账号 JSON，请确认文件包含 client_email 和 private_key。",
   providerCredentialsServiceAccount: "已校验 · ",
   providerGcpProjectLabel: "项目 ID",
   providerGcpProjectPlaceholder: "留空则使用凭据文件中的 project_id",

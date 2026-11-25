@@ -1,11 +1,7 @@
-import type { EditorOptions, useEditorDraft, useEditorDiscovery } from './useProviderEditorDraft';
+import { resolveEditorTarget, tryParseUrl, type EditorOptions, type useEditorDraft, type useEditorDiscovery } from './useProviderEditorDraft';
 import { useCallback, useState } from 'react';
 import { notify } from '../../../stores/useNotificationStore';
-import {
-  suggestedEndpoints,
-  isSuggestedEndpoint,
-  normalizeBaseUrl,
-} from '../../../domain/model/providerUtils';
+import { suggestedEndpoints } from '../../../domain/model/providerUtils';
 import {
   buildFinalProviderModelBindings,
 } from '../configMapper';
@@ -16,7 +12,7 @@ import type {
 
 export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDraft>) {
   const {
-    name, protocol, baseUrl, gcpLocation, modelsEndpoint, generateEndpoint, patchDraft,
+    name, protocol, baseUrl, gcpLocation, modelsEndpoint, generateEndpoint, patchDraft, commitTarget,
     lastAutoEndpointsRef,
   } = form;
 
@@ -28,7 +24,7 @@ export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDra
         proto,
       );
       lastAutoEndpointsRef.current = { models: sugModels, generate: sugGen };
-      patchDraft(
+      commitTarget(
         {
           selectedPresetId: preset.id,
           name: preset.name,
@@ -40,14 +36,13 @@ export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDra
           ...(preset.id === 'vertex_ai'
             ? {
                 gcpLocation: gcpLocation.trim() ? gcpLocation : 'global',
-                vertexAuthMode: 'service_account' as const,
+
               }
             : {}),
         },
-        true,
       );
     },
-    [patchDraft, gcpLocation],
+    [commitTarget, gcpLocation],
   );
 
   const handleSelectCustom = useCallback(
@@ -64,46 +59,23 @@ export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDra
     [name, patchDraft],
   );
 
-  const computeNextEndpoints = useCallback(
-    (nextBaseUrl: string, nextProtocol: ProviderProtocol) => {
-      const next = suggestedEndpoints(nextBaseUrl, nextProtocol);
-      const last = lastAutoEndpointsRef.current;
-      const isAuto = (value: string, kind: 'models' | 'generate') =>
-        value.trim() === last[kind] || isSuggestedEndpoint(value, baseUrl, kind);
-      lastAutoEndpointsRef.current = next;
-      return {
-        modelsEndpoint: isAuto(modelsEndpoint, 'models') ? next.models : modelsEndpoint,
-        generateEndpoint: isAuto(generateEndpoint, 'generate') ? next.generate : generateEndpoint,
-      };
+  const commitEndpoints = useCallback(
+    (baseUrl: string, protocol: ProviderProtocol) => {
+      const { target, autoEndpoints } = resolveEditorTarget(
+        { baseUrl, protocol, modelsEndpoint, generateEndpoint }, lastAutoEndpointsRef.current,
+      );
+      lastAutoEndpointsRef.current = autoEndpoints;
+      commitTarget(target);
     },
-    [baseUrl, modelsEndpoint, generateEndpoint],
+    [modelsEndpoint, generateEndpoint, lastAutoEndpointsRef, commitTarget],
   );
 
   const handleBaseUrlBlur = useCallback(
-    (val: string) => {
-      const normalized = normalizeBaseUrl(val);
-      patchDraft(
-        {
-          baseUrl: normalized,
-          ...computeNextEndpoints(normalized, protocol),
-        },
-        true,
-      );
-    },
-    [protocol, computeNextEndpoints, patchDraft],
+    (val: string) => commitEndpoints(val, protocol), [protocol, commitEndpoints],
   );
 
   const handleProtocolChange = useCallback(
-    (next: ProviderProtocol) => {
-      patchDraft(
-        {
-          protocol: next,
-          ...computeNextEndpoints(baseUrl, next),
-        },
-        true,
-      );
-    },
-    [baseUrl, computeNextEndpoints, patchDraft],
+    (next: ProviderProtocol) => commitEndpoints(baseUrl, next), [baseUrl, commitEndpoints],
   );
 
   return { handleSelectPreset, handleSelectCustom, handleBaseUrlBlur, handleProtocolChange };
@@ -115,7 +87,7 @@ export function useProviderSave(
   catalog: ReturnType<typeof useEditorDiscovery>,
 ) {
   const { initialProvider, initialModels, onDismiss, onSave } = props;
-  const { s, providerId, name, protocol, baseUrl, patchDraft } = form;
+  const { s, providerId, name, protocol, submissionTarget: { baseUrl }, patchDraft } = form;
   const { buildProviderPayload, discovery } = catalog;
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -124,13 +96,13 @@ export function useProviderSave(
       patchDraft({ saveError: '服务商名称不能为空' });
       return;
     }
-    const trimmedBaseUrl = baseUrl.trim();
-    if (!trimmedBaseUrl) {
+    if (!baseUrl) {
       patchDraft({ saveError: '请填写基础接口地址 (Base URL)' });
       return;
     }
-    if (!/^https?:\/\//i.test(trimmedBaseUrl)) {
-      patchDraft({ saveError: 'Base URL 必须以 http:// 或 https:// 开头' });
+    const parsedBase = tryParseUrl(baseUrl);
+    if (!parsedBase || (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:')) {
+      patchDraft({ saveError: 'Base URL 必须是有效的 HTTP 或 HTTPS 地址' });
       return;
     }
     if (discovery.selectedModelIds.length === 0) {
