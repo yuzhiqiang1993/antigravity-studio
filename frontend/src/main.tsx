@@ -19,35 +19,74 @@ if ((isTrayPopover || isTrayContextMenu) && typeof document !== 'undefined') {
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
+const isTrayWindow = isTrayPopover || isTrayContextMenu;
+
+function reloadCurrentView() {
+  if (typeof window !== 'undefined') {
+    window.location.reload();
+  }
+}
+
+function renderEntryLoadFallback(title: string, error: unknown) {
+  const detail = error instanceof Error && error.message
+    ? error.message
+    : '前端模块加载失败，请点击下方按钮重新加载。';
+  console.error(`[Main] Failed to mount entry (${title}):`, error);
+  root.render(
+    <div
+      className={
+        isTrayWindow
+          ? 'flex flex-col items-center justify-center p-4 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--studio-surface-elevated,#ffffff)] text-[var(--studio-text-primary)] select-none shadow-sm'
+          : 'flex min-h-screen w-full items-center justify-center p-8 bg-[var(--studio-bg-canvas,#ffffff)] text-[var(--studio-text-primary)] select-none'
+      }
+    >
+      <div className="flex flex-col items-center text-center max-w-md gap-3 p-6 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)]">
+        <div className="text-sm font-bold text-[var(--studio-text-error)]">{title}</div>
+        <p className="text-xs text-[var(--studio-text-secondary)] break-words">{detail}</p>
+        <button
+          type="button"
+          onClick={reloadCurrentView}
+          className="px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary,#1a73e8)] hover:brightness-95 text-[var(--md-sys-color-on-primary,#ffffff)] text-xs font-bold transition-all cursor-pointer active:scale-95"
+        >
+          重新加载
+        </button>
+      </div>
+    </div>,
+  );
+}
+
+function mountEntry(
+  loadComponent: () => Promise<React.ComponentType>,
+  fallbackTitle: string,
+) {
+  void loadComponent()
+    .then((EntryComponent) => {
+      root.render(
+        <React.StrictMode>
+          <ErrorBoundary fallbackTitle={fallbackTitle} onReset={reloadCurrentView}>
+            <EntryComponent />
+          </ErrorBoundary>
+        </React.StrictMode>,
+      );
+    })
+    .catch((error) => {
+      renderEntryLoadFallback(fallbackTitle, error);
+    });
+}
 
 if (isTrayPopover) {
-  void import('./tray/TrayPopoverApp').then(({ TrayPopoverApp }) => {
-    root.render(
-      <React.StrictMode>
-        <ErrorBoundary fallbackTitle="托盘面板渲染异常">
-          <TrayPopoverApp />
-        </ErrorBoundary>
-      </React.StrictMode>,
-    );
-  });
+  mountEntry(
+    () => import('./tray/TrayPopoverApp').then(({ TrayPopoverApp }) => TrayPopoverApp),
+    '托盘面板渲染异常',
+  );
 } else if (isTrayContextMenu) {
-  void import('./tray/TrayContextMenuApp').then(({ TrayContextMenuApp }) => {
-    root.render(
-      <React.StrictMode>
-        <ErrorBoundary fallbackTitle="托盘菜单渲染异常">
-          <TrayContextMenuApp />
-        </ErrorBoundary>
-      </React.StrictMode>,
-    );
-  });
+  mountEntry(
+    () => import('./tray/TrayContextMenuApp').then(({ TrayContextMenuApp }) => TrayContextMenuApp),
+    '托盘菜单渲染异常',
+  );
 } else {
-  void import('./App').then(({ default: App }) => {
-    root.render(
-      <React.StrictMode>
-        <ErrorBoundary fallbackTitle="应用渲染异常">
-          <App />
-        </ErrorBoundary>
-      </React.StrictMode>,
-    )
-  })
+  mountEntry(
+    () => import('./App').then(({ default: App }) => App),
+    '应用渲染异常',
+  );
 }

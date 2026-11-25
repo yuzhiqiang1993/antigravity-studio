@@ -37,14 +37,16 @@ type desktopApp struct {
 	recordCh chan model.ActivityLog
 	recordWg sync.WaitGroup
 
-	isLightweight   atomic.Bool
-	isFlyoutVisible atomic.Bool
-	isWindowVisible atomic.Bool
-	isQuitting      atomic.Bool
-	trayCreated     atomic.Bool
+	isLightweight     atomic.Bool
+	isFlyoutVisible   atomic.Bool
+	isWindowVisible   atomic.Bool
+	isWindowMinimized atomic.Bool
+	isQuitting        atomic.Bool
+	trayCreated       atomic.Bool
 
-	mainWindowPtr atomic.Pointer[mygo.Window]
-	trayCtrlPtr   atomic.Pointer[trayController]
+	mainWindowPtr      atomic.Pointer[mygo.Window]
+	mainWinRecoveryPtr atomic.Pointer[pageRecoveryGuard]
+	trayCtrlPtr        atomic.Pointer[trayController]
 
 	mainWinCreateMu  sync.Mutex
 	quitWatchdogOnce sync.Once
@@ -89,6 +91,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		eventBus:      service.NewEventBus(),
 		recordCh:      make(chan model.ActivityLog, 256),
 	}
+	app.eventBus.SetWindowTargetResolver(app.visibleEventWindows, app.mainEventWindow)
 
 	initialLightweight := configStore.Get().LightweightMode
 	app.isLightweight.Store(initialLightweight)
@@ -262,6 +265,9 @@ func (a *desktopApp) onAppReady() {
 }
 
 func (a *desktopApp) Close() {
+	if prev := a.mainWinRecoveryPtr.Swap(nil); prev != nil {
+		prev.Stop()
+	}
 	if a.trimCancel != nil {
 		a.trimCancel()
 	}
@@ -296,6 +302,31 @@ func (a *desktopApp) hasVisibleSurface() bool {
 		return tc.hasVisibleFlyout()
 	}
 	return false
+}
+
+func (a *desktopApp) isMainWindowVisibleOnScreen() bool {
+	return a.isWindowVisible.Load() && !a.isWindowMinimized.Load()
+}
+
+func (a *desktopApp) mainEventWindow() *mygo.Window {
+	win := a.mainWindowPtr.Load()
+	if win == nil || win.IsDestroyed() {
+		return nil
+	}
+	return win
+}
+
+func (a *desktopApp) visibleEventWindows() []*mygo.Window {
+	var targets []*mygo.Window
+	if a.isMainWindowVisibleOnScreen() {
+		if win := a.mainWindowPtr.Load(); win != nil && !win.IsDestroyed() {
+			targets = append(targets, win)
+		}
+	}
+	if tc := a.trayCtrlPtr.Load(); tc != nil {
+		targets = append(targets, tc.visibleFlyouts()...)
+	}
+	return targets
 }
 
 func (a *desktopApp) syncSessionBroadcaster() {
@@ -384,7 +415,36 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 	})
 
 	a.mainWindowPtr.Store(mainWindow)
+	a.isWindowMinimized.Store(false)
 	service.SetMainWindow(a.studioService, mainWindow)
+
+	guard := attachPageRecovery(
+		mainWindow,
+		"main",
+		"/",
+		a.isMainWindowVisibleOnScreen,
+		a.isQuitting.Load,
+		nil,
+		nil,
+	)
+	if prev := a.mainWinRecoveryPtr.Swap(guard); prev != nil {
+		prev.Stop()
+	}
+	mainWindow.OnMinimize(func() {
+		a.isWindowMinimized.Store(true)
+	})
+	mainWindow.OnRestore(func() {
+		a.isWindowMinimized.Store(false)
+		guard.EnsureRecovered()
+	})
+	mainWindow.OnShow(func() {
+		a.isWindowMinimized.Store(false)
+		guard.EnsureRecovered()
+	})
+	mainWindow.OnFocus(func() {
+		a.isWindowMinimized.Store(false)
+		guard.EnsureRecovered()
+	})
 
 	mainWindow.OnClose(func(e *mygo.CloseEvent) {
 		if a.isQuitting.Load() {
@@ -407,13 +467,19 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 }
 
 func (a *desktopApp) destroyMainWindow() {
+	if prev := a.mainWinRecoveryPtr.Swap(nil); prev != nil {
+		prev.Stop()
+	}
 	win := a.mainWindowPtr.Swap(nil)
 	if win == nil || win.IsDestroyed() {
+		a.isWindowVisible.Store(false)
+		a.isWindowMinimized.Store(false)
 		return
 	}
 	service.SetMainWindow(a.studioService, nil)
 	a.saveWindowBounds(win)
 	a.isWindowVisible.Store(false)
+	a.isWindowMinimized.Store(false)
 	win.Destroy()
 }
 
@@ -443,9 +509,13 @@ func (a *desktopApp) showMainWindow() {
 	if win.IsMinimized() {
 		win.Restore()
 	}
+	a.isWindowMinimized.Store(false)
+	a.isWindowVisible.Store(true)
+	if guard := a.mainWinRecoveryPtr.Load(); guard != nil {
+		guard.EnsureRecovered()
+	}
 	win.Show()
 	win.Focus()
-	a.isWindowVisible.Store(true)
 	service.ApplyGCProfile(false)
 	a.syncSessionBroadcaster()
 	a.requestTrayRefresh()
@@ -457,8 +527,9 @@ func (a *desktopApp) hideMainWindow() {
 		return
 	}
 	a.saveWindowBounds(win)
-	win.Hide()
 	a.isWindowVisible.Store(false)
+	a.isWindowMinimized.Store(false)
+	win.Hide()
 	service.ApplyGCProfile(true)
 	a.syncSessionBroadcaster()
 	go a.trimmer.Trim(true)

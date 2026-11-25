@@ -83,10 +83,28 @@ function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnTy
     const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
       void refresh();
     });
+    const hasDocument = typeof document !== 'undefined';
+    let wasHidden = hasDocument && document.visibilityState === 'hidden';
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+        return;
+      }
+      if (document.visibilityState === 'visible' && wasHidden) {
+        wasHidden = false;
+        void refresh();
+      }
+    };
+    if (hasDocument) {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     void refresh();
     return () => {
       disposed = true;
       ++version;
+      if (hasDocument) {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       unlistenEmails();
       unlistenHosts();
     };

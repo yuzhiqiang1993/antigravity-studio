@@ -38,6 +38,56 @@ func (c *trayController) hasVisibleFlyout() bool {
 		(mf != nil && !mf.IsDestroyed() && mf.IsVisible())
 }
 
+// visibleFlyouts 无主线程阻塞地返回当前可见的托盘浮窗，供高频事件总线精确派发。
+func (c *trayController) visibleFlyouts() []*mygo.Window {
+	fVis := c.flyoutVisible.Load()
+	mfVis := c.menuFlyoutVisible.Load()
+	if !fVis && !mfVis {
+		return nil
+	}
+	c.flyoutMu.Lock()
+	f, mf := c.flyout, c.menuFlyout
+	c.flyoutMu.Unlock()
+	var targets []*mygo.Window
+	if fVis && f != nil && !f.IsDestroyed() {
+		targets = append(targets, f)
+	}
+	if mfVis && mf != nil && !mf.IsDestroyed() {
+		targets = append(targets, mf)
+	}
+	return targets
+}
+
+func (c *trayController) currentFlyoutRecovery() *pageRecoveryGuard {
+	c.flyoutMu.Lock()
+	g := c.flyoutRecovery
+	c.flyoutMu.Unlock()
+	return g
+}
+
+func (c *trayController) currentMenuFlyoutRecovery() *pageRecoveryGuard {
+	c.flyoutMu.Lock()
+	g := c.menuFlyoutRecovery
+	c.flyoutMu.Unlock()
+	return g
+}
+
+func (c *trayController) markMenuFlyoutReadyAndShow(mf *mygo.Window) {
+	var showNow bool
+	c.flyoutMu.Lock()
+	if c.menuFlyout == mf {
+		c.menuFlyoutReady = true
+		if c.pendingMenuShow {
+			c.pendingMenuShow = false
+			showNow = true
+		}
+	}
+	c.flyoutMu.Unlock()
+	if showNow && !mf.IsDestroyed() {
+		c.showMenuFlyoutWindow(mf)
+	}
+}
+
 func (c *trayController) cancelFlyoutIdleTimer() {
 	c.flyoutMu.Lock()
 	t := c.flyoutIdleTimer
@@ -82,6 +132,18 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		URL:          "/?tray=1",
 		Page:         studioWindowPageOptions(),
 	})
+	guard := attachPageRecovery(
+		flyout,
+		"tray-flyout",
+		"/?tray=1",
+		c.flyoutVisible.Load,
+		c.deps.IsQuitting,
+		nil,
+		nil,
+	)
+	flyout.OnShow(func() { c.flyoutVisible.Store(true) })
+	flyout.OnHide(func() { c.flyoutVisible.Store(false) })
+	flyout.OnClosed(func() { c.flyoutVisible.Store(false) })
 	flyout.OnClose(func(e *mygo.CloseEvent) {
 		if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
 			return
@@ -91,6 +153,7 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 	})
 
 	var redundant *mygo.Window
+	var prevGuard *pageRecoveryGuard
 	c.flyoutMu.Lock()
 	c.flyoutCreating = false
 	c.flyoutSeq++
@@ -98,11 +161,17 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		redundant = flyout
 		flyout = c.flyout
 	} else {
+		prevGuard = c.flyoutRecovery
 		c.flyout = flyout
+		c.flyoutRecovery = guard
 	}
 	c.flyoutMu.Unlock()
 
+	if prevGuard != nil && prevGuard != guard {
+		prevGuard.Stop()
+	}
 	if redundant != nil && redundant != flyout {
+		guard.Stop()
 		redundant.Destroy()
 	}
 	return flyout
@@ -149,7 +218,26 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		Page:         studioWindowPageOptions(),
 	})
 
+	guard := attachPageRecovery(
+		mf,
+		"tray-menu",
+		"/?tray=menu",
+		c.menuFlyoutVisible.Load,
+		c.deps.IsQuitting,
+		func() {
+			c.flyoutMu.Lock()
+			if c.menuFlyout == mf {
+				c.menuFlyoutReady = false
+			}
+			c.flyoutMu.Unlock()
+		},
+		func() {
+			c.markMenuFlyoutReadyAndShow(mf)
+		},
+	)
+
 	var redundant *mygo.Window
+	var prevGuard *pageRecoveryGuard
 	c.flyoutMu.Lock()
 	c.menuFlyoutCreating = false
 	c.menuFlyoutSeq++
@@ -157,30 +245,27 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		redundant = mf
 		mf = c.menuFlyout
 	} else {
+		prevGuard = c.menuFlyoutRecovery
 		c.menuFlyout = mf
+		c.menuFlyoutRecovery = guard
 		c.menuFlyoutReady = false
 	}
 	c.flyoutMu.Unlock()
 
+	if prevGuard != nil && prevGuard != guard {
+		prevGuard.Stop()
+	}
 	if redundant != nil && redundant != mf {
+		guard.Stop()
 		redundant.Destroy()
 		return mf
 	}
 
+	mf.OnShow(func() { c.menuFlyoutVisible.Store(true) })
+	mf.OnHide(func() { c.menuFlyoutVisible.Store(false) })
+	mf.OnClosed(func() { c.menuFlyoutVisible.Store(false) })
 	mf.OnReadyToShow(func() {
-		var showNow bool
-		c.flyoutMu.Lock()
-		if c.menuFlyout == mf {
-			c.menuFlyoutReady = true
-			if c.pendingMenuShow {
-				c.pendingMenuShow = false
-				showNow = true
-			}
-		}
-		c.flyoutMu.Unlock()
-		if showNow && !mf.IsDestroyed() {
-			c.showMenuFlyoutWindow(mf)
-		}
+		c.markMenuFlyoutReadyAndShow(mf)
 	})
 	mf.OnClose(func(e *mygo.CloseEvent) {
 		if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
@@ -207,6 +292,7 @@ func (c *trayController) HideMenuFlyout() {
 }
 
 func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
+	c.flyoutVisible.Store(false)
 	if f != nil && !f.IsDestroyed() && f.IsVisible() {
 		f.Hide()
 		if c.deps.OnFlyoutVisibilityChanged != nil {
@@ -217,6 +303,7 @@ func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
 }
 
 func (c *trayController) hideMenuFlyoutAndScheduleIdle(mf *mygo.Window) {
+	c.menuFlyoutVisible.Store(false)
 	c.flyoutMu.Lock()
 	c.pendingMenuShow = false
 	c.flyoutMu.Unlock()
@@ -288,14 +375,19 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 	}
 
 	var targetMain, targetMenu *mygo.Window
+	var mainGuard, menuGuard *pageRecoveryGuard
 	c.flyoutMu.Lock()
 	if c.flyout == f && c.flyoutSeq == fSeq && f != nil && !f.IsDestroyed() {
 		targetMain = c.flyout
 		c.flyout = nil
+		mainGuard = c.flyoutRecovery
+		c.flyoutRecovery = nil
 	}
 	if c.menuFlyout == mf && c.menuFlyoutSeq == mfSeq && mf != nil && !mf.IsDestroyed() {
 		targetMenu = c.menuFlyout
 		c.menuFlyout = nil
+		menuGuard = c.menuFlyoutRecovery
+		c.menuFlyoutRecovery = nil
 		c.menuFlyoutReady = false
 		c.pendingMenuShow = false
 	}
@@ -304,10 +396,18 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 	if targetMain == nil && targetMenu == nil {
 		return
 	}
+	if mainGuard != nil {
+		mainGuard.Stop()
+	}
+	if menuGuard != nil {
+		menuGuard.Stop()
+	}
 	if targetMain != nil {
+		c.flyoutVisible.Store(false)
 		targetMain.Destroy()
 	}
 	if targetMenu != nil {
+		c.menuFlyoutVisible.Store(false)
 		targetMenu.Destroy()
 	}
 	if c.deps.OnIdleFlyoutReleased != nil {
@@ -325,6 +425,10 @@ func (c *trayController) showMainFlyoutWindow(f *mygo.Window) {
 	if f == nil || f.IsDestroyed() {
 		return
 	}
+	c.flyoutVisible.Store(true)
+	if guard := c.currentFlyoutRecovery(); guard != nil {
+		guard.EnsureRecovered()
+	}
 	f.SetSize(trayFlyoutWidth, trayFlyoutHeight)
 	f.Show()
 	f.Focus()
@@ -337,6 +441,7 @@ func (c *trayController) showMenuFlyoutWindow(mf *mygo.Window) {
 	if mf == nil || mf.IsDestroyed() {
 		return
 	}
+	c.menuFlyoutVisible.Store(true)
 	w, h := mf.ContentSize()
 	if w < trayContextMenuWidth {
 		w = trayContextMenuWidth
@@ -393,6 +498,19 @@ func (c *trayController) ToggleMenuFlyout() {
 	mf = c.ensureMenuFlyout()
 	if mf == nil || mf.IsDestroyed() {
 		return
+	}
+
+	if guard := c.currentMenuFlyoutRecovery(); guard != nil && guard.NeedsReload() {
+		// 先标记等待加载完成再触发重载，避免快速 LoadFinished 与置位之间产生竞态。
+		c.flyoutMu.Lock()
+		if c.menuFlyout == mf {
+			c.menuFlyoutReady = false
+			c.pendingMenuShow = true
+		}
+		c.flyoutMu.Unlock()
+		if guard.EnsureRecovered() {
+			return
+		}
 	}
 
 	c.flyoutMu.Lock()

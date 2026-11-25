@@ -42,11 +42,13 @@ var (
 	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
 )
 
-// EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
+// EventBus 统一事件广播总线，按窗口可见性向前端页面派发事件，并驱动进程内托盘状态更新。
 type EventBus struct {
 	mu               sync.RWMutex
 	nextSubID        uint64
 	trayListeners    map[uint64]func()
+	visibleWindowsFn func() []*mygo.Window
+	mainWindowFn     func() *mygo.Window
 	lastTrayInFlight atomic.Int64
 }
 
@@ -57,6 +59,59 @@ func NewEventBus() *EventBus {
 	}
 	eb.lastTrayInFlight.Store(-1)
 	return eb
+}
+
+// SetWindowTargetResolver 注入当前可见窗口与主窗口解析器。
+// 注入后常规事件仅派发至当前可见窗口，避免向隐藏窗口注入 JS 引发反复唤醒与挂起；
+// 未注入时自动回退至 Broadcast，保持单元测试与无桌面宿主环境兼容。
+func (eb *EventBus) SetWindowTargetResolver(visibleFn func() []*mygo.Window, mainFn func() *mygo.Window) {
+	if eb == nil {
+		return
+	}
+	eb.mu.Lock()
+	eb.visibleWindowsFn = visibleFn
+	eb.mainWindowFn = mainFn
+	eb.mu.Unlock()
+}
+
+func emitToVisibleWindows[T any](eb *EventBus, event *mygo.Event[T], payload T) {
+	if event == nil {
+		return
+	}
+	var resolve func() []*mygo.Window
+	if eb != nil {
+		eb.mu.RLock()
+		resolve = eb.visibleWindowsFn
+		eb.mu.RUnlock()
+	}
+	if resolve == nil {
+		_ = event.Broadcast(payload)
+		return
+	}
+	for _, w := range resolve() {
+		if w != nil && !w.IsDestroyed() {
+			_ = event.Emit(w, payload)
+		}
+	}
+}
+
+func emitToMainWindow[T any](eb *EventBus, event *mygo.Event[T], payload T) {
+	if event == nil {
+		return
+	}
+	var resolve func() *mygo.Window
+	if eb != nil {
+		eb.mu.RLock()
+		resolve = eb.mainWindowFn
+		eb.mu.RUnlock()
+	}
+	if resolve == nil {
+		_ = event.Broadcast(payload)
+		return
+	}
+	if w := resolve(); w != nil && !w.IsDestroyed() {
+		_ = event.Emit(w, payload)
+	}
 }
 
 // SubscribeTrayState 注册进程内系统托盘状态观察者，返回幂等退订闭包。
@@ -110,11 +165,11 @@ func (eb *EventBus) Emit(eventName string, data any) {
 	switch eventName {
 	case EventModelCatalogUpdate:
 		if m, ok := data.(map[string]any); ok {
-			_ = MyGoEventModelCatalogUpdate.Broadcast(m)
+			emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, m)
 		}
 	case EventTopology:
 		if sess, ok := data.([]model.ActiveSessionNodeState); ok {
-			_ = MyGoEventActiveSessions.Broadcast(sess)
+			emitToVisibleWindows(eb, MyGoEventActiveSessions, sess)
 			var inFlight int64
 			for i := range sess {
 				if !sess[i].IsRetiring && !strings.HasPrefix(sess[i].RequestID, "local_step_") {
@@ -126,110 +181,110 @@ func (eb *EventBus) Emit(eventName string, data any) {
 				eb.notifyTrayListeners()
 			}
 		} else if top, ok := data.(model.TopologyEvent); ok {
-			_ = MyGoEventTopology.Broadcast(top)
+			emitToVisibleWindows(eb, MyGoEventTopology, top)
 		}
 	case EventHostActiveEmailsChanged:
 		if emails, ok := data.(map[string]string); ok {
-			_ = MyGoEventHostActiveEmailsChanged.Broadcast(emails)
+			emitToVisibleWindows(eb, MyGoEventHostActiveEmailsChanged, emails)
 		}
 	case EventClaudeScreeningProgress:
 		if prog, ok := data.(auth.ClaudeScreeningProgress); ok {
-			_ = MyGoEventClaudeScreeningProgress.Broadcast(prog)
+			emitToMainWindow(eb, MyGoEventClaudeScreeningProgress, prog)
 		}
 	}
 }
 
-// EmitAccountWakeProgress 广播账号批量唤醒实时进度。
+// EmitAccountWakeProgress 向主窗口派发账号批量唤醒实时进度。
 func (eb *EventBus) EmitAccountWakeProgress(progress model.AccountWakeProgress) {
-	_ = MyGoEventAccountWakeProgress.Broadcast(progress)
+	emitToMainWindow(eb, MyGoEventAccountWakeProgress, progress)
 }
 
-// EmitTopologyEvent 广播请求转发、思考与流式传输的拓扑光缆飞行事件
+// EmitTopologyEvent 派发请求转发、思考与流式传输的拓扑光缆飞行事件
 func (eb *EventBus) EmitTopologyEvent(event model.TopologyEvent) {
-	_ = MyGoEventTopology.Broadcast(event)
+	emitToVisibleWindows(eb, MyGoEventTopology, event)
 }
 
-// EmitQuotaUpdated 广播账号配额刷新与倒计时更新事件
+// EmitQuotaUpdated 派发账号配额刷新与倒计时更新事件
 func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
-	_ = MyGoEventAccountQuotaUpdate.Broadcast(event)
+	emitToVisibleWindows(eb, MyGoEventAccountQuotaUpdate, event)
 	eb.notifyTrayListeners()
 }
 
-// EmitQuotaRefreshState 广播刷新开始与结束，包括失败后的下一次调度时间。
+// EmitQuotaRefreshState 派发刷新开始与结束，包括失败后的下一次调度时间。
 func (eb *EventBus) EmitQuotaRefreshState(state model.QuotaRefreshState) {
-	_ = MyGoEventQuotaRefreshState.Broadcast(state)
+	emitToVisibleWindows(eb, MyGoEventQuotaRefreshState, state)
 	eb.notifyTrayListeners()
 }
 
-// EmitAccountListChanged 广播脱敏账号列表及当前凭据可用性，不修改输入账号。
+// EmitAccountListChanged 派发脱敏账号列表及当前凭据可用性，不修改输入账号。
 func (eb *EventBus) EmitAccountListChanged(accounts []model.AccountInfo) {
-	_ = MyGoEventAccountListUpdate.Broadcast(accountsForIPC(accounts))
+	emitToVisibleWindows(eb, MyGoEventAccountListUpdate, accountsForIPC(accounts))
 	eb.notifyTrayListeners()
 }
 
-// EmitProxyStatusChanged 广播本地反向代理端口、服务启动/停止事件
+// EmitProxyStatusChanged 派发本地反向代理端口、服务启动/停止事件
 func (eb *EventBus) EmitProxyStatusChanged(event model.ProxyStatusEvent) {
-	_ = MyGoEventProxyStatusChanged.Broadcast(event)
+	emitToVisibleWindows(eb, MyGoEventProxyStatusChanged, event)
 	eb.notifyTrayListeners()
 }
 
-// EmitHostStatusChanged 广播宿主进程、环境变量接管状态事件
+// EmitHostStatusChanged 派发宿主进程、环境变量接管状态事件
 func (eb *EventBus) EmitHostStatusChanged(event model.HostStatusEvent) {
-	_ = MyGoEventHostStatusChanged.Broadcast(event)
+	emitToVisibleWindows(eb, MyGoEventHostStatusChanged, event)
 }
 
-// EmitActivityLogRecord 广播实时日志产生事件
+// EmitActivityLogRecord 派发实时日志产生事件
 func (eb *EventBus) EmitActivityLogRecord(log model.ActivityLog) {
-	_ = MyGoEventActivityLogRecord.Broadcast(log)
+	emitToVisibleWindows(eb, MyGoEventActivityLogRecord, log)
 	eb.notifyTrayListeners()
 }
 
-// EmitUpdateAvailable 广播版本更新提醒事件
+// EmitUpdateAvailable 派发版本更新提醒事件
 func (eb *EventBus) EmitUpdateAvailable(result model.UpdateCheckResult) {
-	_ = MyGoEventUpdateAvailable.Broadcast(result)
+	emitToVisibleWindows(eb, MyGoEventUpdateAvailable, result)
 }
 
-// EmitUpdateDownloadProgress 广播更新包下载状态，供 About/UpdateDialog 渲染。
+// EmitUpdateDownloadProgress 派发更新包下载状态，供 About/UpdateDialog 渲染。
 func (eb *EventBus) EmitUpdateDownloadProgress(state model.UpdateDownloadState) {
-	_ = MyGoEventUpdateDownloadProgress.Broadcast(state)
+	emitToVisibleWindows(eb, MyGoEventUpdateDownloadProgress, state)
 }
 
-// EmitConfigChanged 广播系统配置全量更新事件
+// EmitConfigChanged 派发系统配置全量更新事件
 func (eb *EventBus) EmitConfigChanged(cfg model.AppConfig) {
-	_ = MyGoEventConfigChanged.Broadcast(cfg)
+	emitToVisibleWindows(eb, MyGoEventConfigChanged, cfg)
 	eb.notifyTrayListeners()
 }
 
-// EmitOAuthCompleted 广播 Google OAuth 授权完成事件，账号沿用 IPC 脱敏投影。
+// EmitOAuthCompleted 向主窗口派发 Google OAuth 授权完成事件，账号沿用 IPC 脱敏投影。
 func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
 	if event.Account != nil {
 		account := accountForIPC(*event.Account)
 		event.Account = &account
 	}
-	_ = MyGoEventOAuthCompleted.Broadcast(event)
+	emitToMainWindow(eb, MyGoEventOAuthCompleted, event)
 	eb.notifyTrayListeners()
 }
 
-// EmitAccountPoolServingChanged 广播调度池代跑服务接力状态变更事件
+// EmitAccountPoolServingChanged 派发调度池代跑服务接力状态变更事件
 func (eb *EventBus) EmitAccountPoolServingChanged() {
-	_ = MyGoEventAccountPoolServingChanged.Broadcast(true)
+	emitToVisibleWindows(eb, MyGoEventAccountPoolServingChanged, true)
 	eb.notifyTrayListeners()
 }
 
 // EmitOpenUpdateDialog 通知主窗口直接打开版本更新详情弹窗。
 func (eb *EventBus) EmitOpenUpdateDialog() {
-	_ = MyGoEventOpenUpdateDialog.Broadcast(true)
+	emitToMainWindow(eb, MyGoEventOpenUpdateDialog, true)
 }
 
-// EmitHostCDPStatusChanged 广播宿主 CDP 注入状态变更事件。
+// EmitHostCDPStatusChanged 派发宿主 CDP 注入状态变更事件。
 func (eb *EventBus) EmitHostCDPStatusChanged(statuses []model.HostCDPStatus) {
 	if statuses == nil {
 		statuses = []model.HostCDPStatus{}
 	}
-	_ = MyGoEventHostCDPStatusChanged.Broadcast(statuses)
+	emitToVisibleWindows(eb, MyGoEventHostCDPStatusChanged, statuses)
 }
 
-// EmitUpstreamHealthChanged 广播上游代理节点与官方模型目录健康态变化事件。
+// EmitUpstreamHealthChanged 派发上游代理节点与官方模型目录健康态变化事件。
 func (eb *EventBus) EmitUpstreamHealthChanged(status model.UpstreamHealthStatus) {
-	_ = MyGoEventUpstreamHealthChanged.Broadcast(status)
+	emitToVisibleWindows(eb, MyGoEventUpstreamHealthChanged, status)
 }

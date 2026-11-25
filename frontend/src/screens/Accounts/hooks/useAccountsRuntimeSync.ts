@@ -82,7 +82,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
     const unlistenWake = StudioEvents.onAccountWakeProgress((p) => {
       if (p) setAccountWakeProgress(p);
     });
-    // 挂载时拉取一次当前筛查状态
+    // 挂载时拉取一次当前筛查与唤醒状态
     StudioApi.getClaudeScreeningProgress().then((p) => {
       if (p) setClaudeScreeningProgress(p);
     }).catch(() => { });
@@ -100,6 +100,13 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
       if (typeof unlistenWake === 'function') unlistenWake();
     };
   }, []);
+
+  useAccountsVisibilityResume({
+    refreshServingState,
+    refreshHostActiveEmails,
+    setClaudeScreeningProgress,
+    setAccountWakeProgress,
+  });
 
   const unimportedHostEmail = useMemo(
     () => resolveUnimportedHostEmail(resolvedHostEmails, accounts, suppressedHostSyncEmails),
@@ -152,6 +159,43 @@ function useActiveSessionSnapshot(
     return useInFlightSessionStore.subscribe((state) => syncSessions(state.activeSessions));
   }, []);
   return { activeSessions };
+}
+
+function useAccountsVisibilityResume(options: {
+  refreshServingState: () => Promise<void>;
+  refreshHostActiveEmails: () => Promise<void>;
+  setClaudeScreeningProgress: (progress: ClaudeScreeningProgress) => void;
+  setAccountWakeProgress: (progress: BackendWakeProgress) => void;
+}) {
+  const { refreshServingState, refreshHostActiveEmails, setClaudeScreeningProgress, setAccountWakeProgress } = options;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    let disposed = false;
+    let wasHidden = document.visibilityState === 'hidden';
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+        return;
+      }
+      if (document.visibilityState === 'visible' && wasHidden) {
+        wasHidden = false;
+        void refreshServingState();
+        void refreshHostActiveEmails().catch(() => { });
+        StudioApi.getClaudeScreeningProgress().then((p) => {
+          if (!disposed && p) setClaudeScreeningProgress(p);
+        }).catch(() => { });
+        StudioApi.getAccountWakeProgress().then((p) => {
+          if (!disposed && p) setAccountWakeProgress(p);
+        }).catch(() => { });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [refreshServingState, refreshHostActiveEmails, setClaudeScreeningProgress, setAccountWakeProgress]);
 }
 
 function useHostEmailSnapshot(

@@ -8,7 +8,7 @@ import { useAccountStore } from '../stores/useAccountStore';
 import { useModelStore } from '../stores/useModelStore';
 import { useThemeStore } from '../stores/useThemeStore';
 import { useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
-import { bindHostCdpEvents } from '../stores/useHostCdpStore';
+import { bindHostCdpEvents, useHostCdpStore } from '../stores/useHostCdpStore';
 import { notify } from '../stores/useNotificationStore';
 import { StudioEvents } from '../ipc/events';
 import { StudioApi } from '../ipc/bindings';
@@ -140,6 +140,26 @@ function bindStoreEvents() {
 function bindWindowActivation() {
   // 监听窗口重新获得焦点与可见性恢复：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
   let lastFocusTrigger = 0;
+  let wasHidden = isDocumentHidden();
+
+  // 从隐藏/最小化恢复可见时，用纯本地缓存快照补齐隐藏期间跳过的后端广播，不触发上游网络请求。
+  const syncSnapshotsAfterHidden = () => {
+    void useAccountStore.getState().fetchAccounts().catch(() => {});
+    void useAccountStore.getState().fetchQuotas().catch(() => {});
+    void useConfigStore.getState().fetchConfig().catch(() => {});
+    void useOverviewStore.getState().fetchRecentLogs().catch(() => {});
+    void useUpdateStore.getState().syncFromSnapshot().catch(() => {});
+    const cdpStore = useHostCdpStore.getState();
+    if (cdpStore.statusesLoaded) {
+      void cdpStore.fetchStatus(true).catch(() => {});
+    }
+    void StudioApi.consumePendingUpdateDialog()
+      .then((pendingOpen) => {
+        if (pendingOpen) useUpdateStore.getState().openUpdateDialog();
+      })
+      .catch(() => {});
+  };
+
   const handleWindowActive = () => {
     const now = Date.now();
     if (now - lastFocusTrigger < 800) return;
@@ -166,7 +186,15 @@ function bindWindowActivation() {
       .catch(() => {});
   };
   const handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      wasHidden = true;
+      return;
+    }
     if (document.visibilityState === 'visible') {
+      if (wasHidden) {
+        wasHidden = false;
+        syncSnapshotsAfterHidden();
+      }
       handleWindowActive();
     }
   };

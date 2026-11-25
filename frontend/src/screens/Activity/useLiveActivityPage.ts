@@ -16,6 +16,7 @@ interface LivePageOptions {
 
 function useLiveActivityAppendListener(options: {
   isPageVisible: boolean;
+  followsNow: boolean;
   canUpsert: boolean;
   pageSize: number;
   hideSafetyReview: boolean;
@@ -24,15 +25,22 @@ function useLiveActivityAppendListener(options: {
   fetchLogsRef: React.RefObject<() => Promise<void>>;
   liveRefreshTimer: React.MutableRefObject<number | null>;
 }) {
-  const { isPageVisible, canUpsert, pageSize, hideSafetyReview, pendingQuery, setPageData, fetchLogsRef, liveRefreshTimer } = options;
+  const { isPageVisible, followsNow, canUpsert, pageSize, hideSafetyReview, pendingQuery, setPageData, fetchLogsRef, liveRefreshTimer } = options;
   const deferredWhileHidden = useRef(false);
+  const wasHiddenRef = useRef(!isPageVisible);
 
   useEffect(() => {
-    if (isPageVisible && deferredWhileHidden.current) {
-      deferredWhileHidden.current = false;
+    if (!isPageVisible) {
+      wasHiddenRef.current = true;
+      return;
+    }
+    const shouldRefresh = deferredWhileHidden.current || (wasHiddenRef.current && followsNow);
+    wasHiddenRef.current = false;
+    deferredWhileHidden.current = false;
+    if (shouldRefresh) {
       void fetchLogsRef.current();
     }
-  }, [isPageVisible, fetchLogsRef]);
+  }, [isPageVisible, followsNow, fetchLogsRef]);
 
   useEffect(() => {
     const unsubscribe = StudioEvents.onActivityLogAppended((incoming) => {
@@ -129,6 +137,7 @@ export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hi
 
   useLiveActivityAppendListener({
     isPageVisible,
+    followsNow,
     canUpsert,
     pageSize,
     hideSafetyReview,

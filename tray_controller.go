@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -46,18 +47,23 @@ type trayController struct {
 	wg        sync.WaitGroup
 	closeOnce sync.Once
 
-	// flyoutMu 仅保护 flyout / menuFlyout 状态标志、flyoutIdleTimer 与递增序列号本身，
+	// flyoutMu 仅保护 flyout / menuFlyout 状态标志、恢复守卫引用、flyoutIdleTimer 与递增序列号本身，
 	// 严禁在持锁状态下调用任何阻塞的 mygo GUI 方法，避免与主线程回调死锁。
 	flyoutMu           sync.Mutex
 	flyout             *mygo.Window
+	flyoutRecovery     *pageRecoveryGuard
 	flyoutCreating     bool
 	flyoutIdleTimer    *time.Timer
 	flyoutSeq          uint64
 	menuFlyout         *mygo.Window
+	menuFlyoutRecovery *pageRecoveryGuard
 	menuFlyoutCreating bool
 	menuFlyoutReady    bool
 	menuFlyoutSeq      uint64
 	pendingMenuShow    bool
+
+	flyoutVisible     atomic.Bool
+	menuFlyoutVisible atomic.Bool
 
 	unsubEventBus func()
 	offClick      func()
@@ -245,6 +251,18 @@ func (c *trayController) runLoop() {
 func (c *trayController) Close() {
 	c.closeOnce.Do(func() {
 		c.cancelFlyoutIdleTimer()
+		c.flyoutMu.Lock()
+		mainGuard := c.flyoutRecovery
+		menuGuard := c.menuFlyoutRecovery
+		c.flyoutRecovery = nil
+		c.menuFlyoutRecovery = nil
+		c.flyoutMu.Unlock()
+		if mainGuard != nil {
+			mainGuard.Stop()
+		}
+		if menuGuard != nil {
+			menuGuard.Stop()
+		}
 		if c.unsubEventBus != nil {
 			c.unsubEventBus()
 		}
