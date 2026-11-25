@@ -117,7 +117,7 @@ func TestPageRecoveryGuardVisibleBackoffLimitAndCancelOnHide(t *testing.T) {
 		t.Fatal("expected NeedsReload=true while paused after crash loop")
 	}
 
-	// 页面成功加载后清空恢复标记并复位计数；之后可见态崩溃可再次退避恢复。
+	// 页面成功加载仅清空待恢复标记，不清空 60s 窗口内的崩溃预算；窗口到期后崩溃才重新获得新退避预算。
 	guard.OnDidFinishLoad()
 	if finishedCalls != 1 {
 		t.Fatalf("onDidFinishLoad calls = %d, want 1", finishedCalls)
@@ -125,11 +125,17 @@ func TestPageRecoveryGuardVisibleBackoffLimitAndCancelOnHide(t *testing.T) {
 	if guard.NeedsReload() {
 		t.Fatal("expected NeedsReload=false after OnDidFinishLoad")
 	}
+	now = now.Add(time.Second)
+	guard.OnRenderProcessGone("immediate-crash-after-load")
+	if len(sched.delays) != 3 {
+		t.Fatalf("OnDidFinishLoad must not reset crash budget within 60s window, scheduled=%d", len(sched.delays))
+	}
 
-	// 等待退避期间如果窗口被隐藏，定时器触发时不得在后台重载，需保留 NeedsReload。
+	// 稳定运行超过 60s 时间窗后，再发生崩溃应重置退避并重新从 200ms 开始；等待期间隐藏窗口不得后台重载。
+	now = now.Add(recoveryCrashWindow + time.Second)
 	guard.OnRenderProcessGone("oom")
 	if len(sched.delays) != 4 || sched.delays[3] != 200*time.Millisecond {
-		t.Fatalf("expected fresh 200ms backoff after load finished, got %v", sched.delays)
+		t.Fatalf("expected fresh 200ms backoff after crash window elapsed, got %v", sched.delays)
 	}
 	visible.Store(false)
 	sched.fireLast()
@@ -138,6 +144,42 @@ func TestPageRecoveryGuardVisibleBackoffLimitAndCancelOnHide(t *testing.T) {
 	}
 	if !guard.NeedsReload() {
 		t.Fatal("expected NeedsReload=true preserved when window hid before backoff fired")
+	}
+}
+
+func TestPageRecoveryGuardDidFinishLoadDoesNotResetCrashBudget(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	var reloads int
+	sched := &fakeRecoveryScheduler{}
+
+	guard := newPageRecoveryGuard(pageRecoveryConfig{
+		name:      "main",
+		isVisible: func() bool { return true },
+		reload:    func() { reloads++ },
+		now:       func() time.Time { return now },
+		schedule:  sched.schedule,
+	})
+
+	// 模拟 4 秒内崩溃 4 次、每次重载后文档都短暂触发 OnDidFinishLoad：
+	// 应按 200ms -> 1s -> 2.5s 自动恢复 3 次，第 4 次在 60s 窗口内必须熔断。
+	wantDelays := []time.Duration{200 * time.Millisecond, 1 * time.Second, 2500 * time.Millisecond}
+	for i, wantDelay := range wantDelays {
+		now = now.Add(time.Second)
+		guard.OnRenderProcessGone("post-load-crash")
+		if len(sched.delays) != i+1 || sched.delays[i] != wantDelay {
+			t.Fatalf("attempt %d delays = %v, want %v", i+1, sched.delays, wantDelay)
+		}
+		sched.fireLast()
+		guard.OnDidFinishLoad()
+	}
+
+	now = now.Add(time.Second)
+	guard.OnRenderProcessGone("post-load-crash-4")
+	if len(sched.delays) != 3 || reloads != 3 {
+		t.Fatalf("post-load crash loop bypassed 3-attempt cap: delays=%v reloads=%d", sched.delays, reloads)
+	}
+	if !guard.NeedsReload() {
+		t.Fatal("expected NeedsReload=true after post-load crash loop hit cap")
 	}
 }
 
