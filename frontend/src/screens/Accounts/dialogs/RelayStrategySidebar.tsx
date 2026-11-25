@@ -43,14 +43,10 @@ export interface RelayStrategySidebarProps {
   switchDisabledTooltip: string;
   candidateMinPercent: number;
   cooldownSeconds: number;
-  modelDispatchEnabled: boolean;
-  priorityFallback: boolean;
   strategy: AccountPoolRelayStrategy;
   onEnabledChange: (enabled: boolean) => void;
   onCandidateMinPercentChange: (percent: number) => void;
   onCooldownSecondsChange: (seconds: number) => void;
-  onModelDispatchEnabledChange: (enabled: boolean) => void;
-  onPriorityFallbackChange: (enabled: boolean) => void;
   onStrategyChange: (strategy: AccountPoolRelayStrategy) => void;
 }
 
@@ -61,14 +57,10 @@ export const RelayStrategySidebar: React.FC<RelayStrategySidebarProps> = ({
   switchDisabledTooltip,
   candidateMinPercent,
   cooldownSeconds,
-  modelDispatchEnabled,
-  priorityFallback,
   strategy,
   onEnabledChange,
   onCandidateMinPercentChange,
   onCooldownSecondsChange,
-  onModelDispatchEnabledChange,
-  onPriorityFallbackChange,
   onStrategyChange,
 }) => {
   const { t } = useTranslation();
@@ -85,9 +77,6 @@ export const RelayStrategySidebar: React.FC<RelayStrategySidebarProps> = ({
       }}
     >
       {renderPoolControls(switchDisabledTooltip, insufficientAccounts, t, effectiveEnabled, onEnabledChange, candidateMinPercent, onCandidateMinPercentChange, cooldownSeconds, onCooldownSecondsChange)}
-
-      {/* 独立高优先级层：模型分流开关与核心分流选项（位于 4 选 1 调度策略之上） */}
-      {renderDispatchSettings(modelDispatchEnabled, onModelDispatchEnabledChange, t, priorityFallback, onPriorityFallbackChange)}
 
       {renderStrategies(t, strategy, onStrategyChange)}
     </aside>
@@ -147,50 +136,6 @@ function renderPoolControls(switchDisabledTooltip: string, insufficientAccounts:
             }))} />
       </div>
     </div>
-  </div>;
-}
-
-function renderDispatchSettings(modelDispatchEnabled: boolean, onModelDispatchEnabledChange: (enabled: boolean) => void, t: (key: I18nKey, params?: TranslationParams) => string, priorityFallback: boolean, onPriorityFallbackChange: (enabled: boolean) => void) {
-  return <div
-    className="mt-3 shrink-0 rounded-xl border p-2.5 transition-colors"
-    style={{
-      backgroundColor: modelDispatchEnabled
-        ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #DBEAFE) 42%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 35%, transparent)',
-      borderColor: modelDispatchEnabled
-        ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
-    }}
-  >
-    <StudioSwitch
-      checked={modelDispatchEnabled}
-      onChange={onModelDispatchEnabledChange}
-      size="sm"
-      className="w-full"
-      label={<span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
-        {t('accountsPoolModelDispatchLabel')}
-      </span>}
-      description={<span className="text-[11px] leading-snug text-[var(--studio-text-muted)]">
-        {t('relayDialogModelDispatchSectionDesc')}
-      </span>} />
-
-    {modelDispatchEnabled && (
-      <div className="mt-2.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] pt-2">
-        <StudioSwitch
-          checked={priorityFallback}
-          onChange={onPriorityFallbackChange}
-          size="sm"
-          className="w-full"
-          label={<span className="text-xs font-semibold text-[var(--studio-text-primary)]">
-            {t('relayDialogPriorityFallbackLabel')}
-          </span>}
-          description={<span className="text-[11px] leading-snug text-[var(--studio-text-muted)]">
-            {priorityFallback
-              ? t('relayDialogPriorityFallbackOnHint')
-              : t('relayDialogPriorityFallbackOffHint')}
-          </span>} />
-      </div>
-    )}
   </div>;
 }
 

@@ -93,7 +93,6 @@ export const EN_COMMON = {
   activityDetailStatusExpiring: "Reset First Sprint",
   activityDetailStatusRoundRobin: "Round Robin Rotation",
   activityDetailStatusSticky: "Sticky Session Binding",
-  activityDetailStatusModelDispatch: "Model Priority Rule Routing",
   activityDetailDecisionReason: "Routing Decision",
   activityDetailTokenSection: "Token Usage Metrics (Unmasked)",
   activityDetailPromptTokens: "Prompt Tokens",

@@ -37,7 +37,6 @@ var (
 	MyGoEventClaudeScreeningProgress   = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
 	MyGoEventAccountWakeProgress       = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
 	MyGoEventAccountPoolServingChanged = mygo.NewEvent[bool]("account_pool_serving_changed")
-	MyGoEventOpenRelayConfigDialog     = mygo.NewEvent[string]("open_relay_config_dialog")
 	MyGoEventOpenUpdateDialog          = mygo.NewEvent[bool]("open_update_dialog")
 	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")
 	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
@@ -215,11 +214,6 @@ func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
 func (eb *EventBus) EmitAccountPoolServingChanged() {
 	_ = MyGoEventAccountPoolServingChanged.Broadcast(true)
 	eb.notifyTrayListeners()
-}
-
-// EmitOpenRelayConfigDialog 通知主窗口打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。
-func (eb *EventBus) EmitOpenRelayConfigDialog(targetMode string) {
-	_ = MyGoEventOpenRelayConfigDialog.Broadcast(targetMode)
 }
 
 // EmitOpenUpdateDialog 通知主窗口直接打开版本更新详情弹窗。

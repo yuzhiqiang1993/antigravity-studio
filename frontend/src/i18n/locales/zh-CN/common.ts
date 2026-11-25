@@ -93,7 +93,6 @@ export const ZH_COMMON = {
   activityDetailStatusExpiring: "重置优先抢跑",
   activityDetailStatusRoundRobin: "负载均衡轮询",
   activityDetailStatusSticky: "粘性会话专属绑定",
-  activityDetailStatusModelDispatch: "模型优先账号规则路由",
   activityDetailDecisionReason: "选号决策",
   activityDetailTokenSection: "Token 消耗明细",
   activityDetailPromptTokens: "输入 (Prompt)",

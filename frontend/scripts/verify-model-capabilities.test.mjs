@@ -9,7 +9,6 @@ import {
   matchesCapabilityFilter,
   runtimeSchedulingGroup,
 } from '../src/domain/quota/modelCapabilities.ts';
-import { aggregateDispatchModelSeries, inferModelFamily } from '../src/domain/quota/modelDispatchLogic.ts';
 import { argonQuotaDisplay } from '../src/domain/quota/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey, normalizedDisplayGroups } from '../src/domain/quota/types.ts';
@@ -377,31 +376,12 @@ test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagT
   assert.equal(formatFeatureCapabilityTooltip(supportedPlain), 'Gemini 4 Hydrogen');
 });
 
-test('non-gemini prefixed Argon models and Google protocol metadata classify dynamically', () => {
+test('non-gemini prefixed Argon models classify dynamically', () => {
   assert.equal(isArgonModel({ id: 'agent-synth-argon', displayName: 'Agent Synth (Argon)', family: 'gemini' }), true);
   assert.equal(isArgonModel({ id: 'not-agent-argon', displayName: 'Not Agent Argon' }), false);
   assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'MODEL_PLACEHOLDER_M901', display_name: 'Agent Synth (Argon)', family: 'gemini' }), 'gemini-argon');
   assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-argon', family: 'gemini' }), 'gemini-argon');
   assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-carbon', display_name: 'Agent Synth (Carbon)', family: 'gemini' }), 'gemini');
-
-  assert.equal(inferModelFamily('agent-synth-argon', 'MODEL_PROVIDER_GOOGLE API_PROVIDER_GOOGLE_GEMINI'), 'gemini');
-  assert.equal(inferModelFamily('custom-vendor-model', 'MODEL_PROVIDER_ANTHROPIC'), 'claude');
-
-  const series = aggregateDispatchModelSeries([
-    {
-      catalog_model_id: 'agent-synth-argon',
-      canonical_model_id: 'agent-synth-argon',
-      display_name: 'Agent Synth (Argon)',
-      provider_vendor: 'MODEL_PROVIDER_GOOGLE',
-      catalog_api_provider: 'API_PROVIDER_GOOGLE_GEMINI',
-      is_recommended: true,
-      roles: ['agent'],
-      agent_sort_order: 2,
-    },
-  ], {});
-  assert.equal(series.length, 1);
-  assert.equal(series[0].family, 'gemini');
-  assert.equal(series[0].displayName, 'Agent Synth (Argon)');
 });
 
 test('compact feature labels strip redundant family prefixes while keeping disambiguating qualifiers', () => {
@@ -458,27 +438,7 @@ test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini 
   }
 });
 
-test('mixed Ultra and Paid Pro pools deduplicate Orchestrator (Argon) and disambiguate dual Ultra orchestrator badges', () => {
-  const mixedSeries = aggregateDispatchModelSeries([], {
-    ultra: {
-      paidTierId: 'g1-ultra-lite-tier',
-      models: [
-        { id: 'gemini-pro-orchestrator-argon', runtimeModelId: 'MODEL_PLACEHOLDER_M681', displayName: 'Orchestrator (Argon)', family: 'gemini', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 2 },
-        { id: 'gemini-pro-orchestrator', runtimeModelId: 'MODEL_PLACEHOLDER_M667', displayName: 'Orchestrator (Carbon)', family: 'gemini', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 1 },
-      ],
-    },
-    pro: {
-      paidTierId: 'g1-pro-tier',
-      models: [
-        { id: 'gemini-pro-orchestrator-g1-pro', runtimeModelId: 'MODEL_PLACEHOLDER_M668', displayName: 'Orchestrator (Argon)', family: 'gemini', window: 'weekly', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 2 },
-      ],
-    },
-  });
-  const argonOrch = mixedSeries.filter((s) => s.displayName === 'Orchestrator (Argon)');
-  assert.equal(argonOrch.length, 1);
-  assert.equal(argonOrch[0].seriesKey, 'gemini-pro-orchestrator-argon');
-  assert.ok(argonOrch[0].aliases.includes('gemini-pro-orchestrator-g1-pro'));
-
+test('disambiguate dual Ultra orchestrator badges and resolve g1-pro orchestrator group', () => {
   const ultraAdvancedSiblings = [
     { displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced' },
     { displayName: 'Orchestrator (Carbon)', family: 'gemini', quotaPool: 'advanced' },

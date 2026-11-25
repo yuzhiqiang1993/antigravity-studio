@@ -38,7 +38,6 @@ export const ZH_ACTIVITY = {
   activityStrategySticky: "粘性会话",
   activityStrategyRoundRobin: "负载均衡",
   activityStrategyResetFirst: "重置优先",
-  activityStrategyModelDispatch: "模型优先账号",
   activityBadgeSubagent: "子代理",
   activityBadgeSubagentTitle: "该请求来自子代理（Subagent）会话",
   activityTokenTooltip: "输入 $input · 输出 $output · 缓存读取 $cache",

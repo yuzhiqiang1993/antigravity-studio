@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import settings from 'react-useanimations/lib/settings';
-import { GitBranch } from 'lucide-react';
 import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
@@ -12,13 +11,9 @@ import { TranslationParams, I18nKey, useTranslation } from '../../i18n';
 import {
   DEFAULT_ACCOUNT_POOL_STRATEGY,
   accountPoolStrategyLabel as relayStrategyLabel,
+  normalizeAccountPoolStrategy,
 } from '../../utils/accountPoolStrategy';
 import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from '../../domain/quota/accountPoolRelayLogic';
-import {
-  hasModelDispatchRules,
-  resolveCorePoolStrategy,
-  resolveModelDispatchEnabled,
-} from '../../domain/quota/modelDispatchLogic';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -37,7 +32,6 @@ const PoolControls: React.FC<{
   totalAccountCount: number;
   relayDisableReason?: RelayPoolDisableReason;
   onToggleEnabled: (enabled: boolean) => void;
-  onToggleModelDispatch?: (enabled: boolean) => void;
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   modelTab: AccountModelTab;
   onSelectModelTab?: (tab: AccountModelTab) => void;
@@ -49,7 +43,6 @@ const PoolControls: React.FC<{
   totalAccountCount,
   relayDisableReason,
   onToggleEnabled,
-  onToggleModelDispatch,
   onSelectStrategy,
   modelTab,
   onSelectModelTab,
@@ -60,15 +53,8 @@ const PoolControls: React.FC<{
     const { t } = useTranslation();
     const [menuOpen, setMenuOpen] = useState(false);
 
-    const activeStrategy = resolveCorePoolStrategy(relayConfig);
+    const activeStrategy = normalizeAccountPoolStrategy(relayConfig.strategy);
     const strategyName = relayStrategyLabel(activeStrategy, t) || relayStrategyLabel(DEFAULT_ACCOUNT_POOL_STRATEGY, t);
-    const modelDispatchEnabled = resolveModelDispatchEnabled(relayConfig);
-    const dispatchRulesReady = hasModelDispatchRules(relayConfig);
-    const modelDispatchTooltip = modelDispatchEnabled
-      ? `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
-      : dispatchRulesReady
-        ? `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOffDesc')}`
-        : `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsModelDispatchNeedsConfigToast')}`;
     const hasClaudeAccounts = (claudeCount ?? 0) > 0;
     const effectiveDisableReason: RelayPoolDisableReason =
       relayDisableReason !== undefined
@@ -80,19 +66,11 @@ const PoolControls: React.FC<{
             : null;
     const insufficientAccounts = effectiveDisableReason !== null;
     const relayEnabled = !insufficientAccounts && relayConfig.enabled;
-    const modelDispatchActive = relayEnabled && modelDispatchEnabled;
     const triggerLabel = relayEnabled ? strategyName : t('accountsPoolDisabledStatus');
     const switchDisabledTooltip = effectiveDisableReason
       ? t(relayDisableReasonTooltipKey(effectiveDisableReason))
       : '';
-    const triggerTooltip = insufficientAccounts
-      ? switchDisabledTooltip
-      : modelDispatchActive
-        ? `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
-        : '';
-    const triggerAriaLabel = modelDispatchActive
-      ? `${t('accountsGlobalScheduling')}: ${triggerLabel} (${t('accountsPoolModelDispatchLabel')})`
-      : `${t('accountsGlobalScheduling')}: ${triggerLabel}`;
+    const triggerAriaLabel = `${t('accountsGlobalScheduling')}: ${triggerLabel}`;
 
     return (
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
@@ -116,8 +94,8 @@ const PoolControls: React.FC<{
 
         <div className="flex items-center">
           <div className="relative">
-            {renderStrategyTrigger(triggerTooltip, menuOpen, insufficientAccounts, modelDispatchActive, setMenuOpen, triggerAriaLabel, relayEnabled, triggerLabel)}
-            {renderPoolStrategyMenu(menuOpen, setMenuOpen, switchDisabledTooltip, insufficientAccounts, relayEnabled, onToggleEnabled, t, onToggleModelDispatch, modelDispatchTooltip, modelDispatchEnabled, dispatchRulesReady, modelDispatchActive, activeStrategy, onSelectStrategy)}
+            {renderStrategyTrigger(switchDisabledTooltip, menuOpen, insufficientAccounts, setMenuOpen, triggerAriaLabel, relayEnabled, triggerLabel)}
+            {renderPoolStrategyMenu(menuOpen, setMenuOpen, switchDisabledTooltip, insufficientAccounts, relayEnabled, onToggleEnabled, t, activeStrategy, onSelectStrategy)}
           </div>
         </div>
       </div>
@@ -245,7 +223,6 @@ export interface AccountPoolDashboardProps {
   relayConfig: AccountPoolRelayConfig;
   onOpenSettings: () => void;
   onToggleEnabled: (enabled: boolean) => void;
-  onToggleModelDispatch?: (enabled: boolean) => void;
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   onUpdateCandidateMinPercent: (percent: number) => void;
   modelTab: AccountModelTab;
@@ -265,7 +242,6 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   relayConfig,
   onOpenSettings,
   onToggleEnabled,
-  onToggleModelDispatch,
   onSelectStrategy,
   onUpdateCandidateMinPercent,
   modelTab,
@@ -292,7 +268,6 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
       totalAccountCount={totalAccountCount ?? accounts.length}
       relayDisableReason={relayDisableReason}
       onToggleEnabled={onToggleEnabled}
-      onToggleModelDispatch={onToggleModelDispatch}
       onSelectStrategy={onSelectStrategy}
       modelTab={modelTab}
       onSelectModelTab={onSelectModelTab}
@@ -329,8 +304,8 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   );
 };
 
-function renderStrategyTrigger(triggerTooltip: string, menuOpen: boolean, insufficientAccounts: boolean, modelDispatchActive: boolean, setMenuOpen: React.Dispatch<React.SetStateAction<boolean>>, triggerAriaLabel: string, relayEnabled: boolean, triggerLabel: string) {
-  return <StudioTooltip text={triggerTooltip} enabled={!menuOpen && (insufficientAccounts || modelDispatchActive)}>
+function renderStrategyTrigger(triggerTooltip: string, menuOpen: boolean, insufficientAccounts: boolean, setMenuOpen: React.Dispatch<React.SetStateAction<boolean>>, triggerAriaLabel: string, relayEnabled: boolean, triggerLabel: string) {
+  return <StudioTooltip text={triggerTooltip} enabled={!menuOpen && insufficientAccounts}>
     <button
       type="button"
       onClick={() => setMenuOpen(true)}
@@ -353,19 +328,12 @@ function renderStrategyTrigger(triggerTooltip: string, menuOpen: boolean, insuff
             : 'var(--studio-text-muted, #4B5B70)',
         }} />
       <span className="max-w-[140px] truncate">{triggerLabel}</span>
-      {modelDispatchActive && (
-        <GitBranch
-          size={11}
-          aria-hidden="true"
-          className="shrink-0"
-          style={{ color: 'var(--studio-text-accent, #075985)' }} />
-      )}
       <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
     </button>
   </StudioTooltip>;
 }
 
-function renderPoolStrategyMenu(menuOpen: boolean, setMenuOpen: React.Dispatch<React.SetStateAction<boolean>>, switchDisabledTooltip: string, insufficientAccounts: boolean, relayEnabled: boolean, onToggleEnabled: (enabled: boolean) => void, t: (key: I18nKey, params?: TranslationParams) => string, onToggleModelDispatch: ((enabled: boolean) => void) | undefined, modelDispatchTooltip: string, modelDispatchEnabled: boolean, dispatchRulesReady: boolean, modelDispatchActive: boolean, activeStrategy: string, onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void) {
+function renderPoolStrategyMenu(menuOpen: boolean, setMenuOpen: React.Dispatch<React.SetStateAction<boolean>>, switchDisabledTooltip: string, insufficientAccounts: boolean, relayEnabled: boolean, onToggleEnabled: (enabled: boolean) => void, t: (key: I18nKey, params?: TranslationParams) => string, activeStrategy: string, onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void) {
   return <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} minWidth={224}>
     <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts} className="w-full">
       <div className="mx-1 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]">
@@ -380,35 +348,6 @@ function renderPoolStrategyMenu(menuOpen: boolean, setMenuOpen: React.Dispatch<R
           </span>} />
       </div>
     </StudioTooltip>
-    {onToggleModelDispatch && (
-      <StudioTooltip text={modelDispatchTooltip} position="right" maxWidth={260} className="w-full">
-        <div
-          className={`mx-1 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)] ${!relayEnabled ? 'opacity-65' : ''}`}
-        >
-          <StudioSwitch
-            checked={modelDispatchEnabled}
-            onCheckedChange={(checked) => {
-              if (checked && !dispatchRulesReady) {
-                setMenuOpen(false);
-              }
-              onToggleModelDispatch(checked);
-            }}
-            size="sm"
-            className="w-full"
-            label={<span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
-              <GitBranch
-                size={12}
-                aria-hidden="true"
-                style={{
-                  color: modelDispatchActive
-                    ? 'var(--studio-text-accent, #075985)'
-                    : 'var(--studio-text-muted, #4B5B70)',
-                }} />
-              <span>{t('accountsPoolModelDispatchLabel')}</span>
-            </span>} />
-        </div>
-      </StudioTooltip>
-    )}
     <StudioMenuDivider />
     {ALL_RELAY_STRATEGIES.map((strategy) => (
       <StudioDropdownMenuItem

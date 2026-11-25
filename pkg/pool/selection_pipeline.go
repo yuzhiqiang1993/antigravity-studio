@@ -1,21 +1,37 @@
 package pool
 
 import (
+	"strings"
+	"time"
+
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 type selectionPipelineResult struct {
-	candidates      []model.AccountInfo
-	host            *model.AccountInfo
-	routingID       string
-	family          string
-	minPercent      int
-	activeStrategy  model.AccountSelectionStrategy
-	dispatchActive  bool
-	dispatchComment string
-	relayCfg        model.AccountPoolRelayConfig
-	decision        *model.AccountSelectionDecision
-	err             error
+	candidates     []model.AccountInfo
+	host           *model.AccountInfo
+	routingID      string
+	family         string
+	minPercent     int
+	activeStrategy model.AccountSelectionStrategy
+	relayCfg       model.AccountPoolRelayConfig
+	decision       *model.AccountSelectionDecision
+	err            error
+}
+
+func effectivePoolStrategy(cfg model.AccountPoolRelayConfig, runtimeFallback model.AccountSelectionStrategy) model.AccountSelectionStrategy {
+	strategy := model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(cfg.Strategy))))
+	if strategy == "" {
+		strategy = model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(runtimeFallback))))
+	}
+	if strategy == "" {
+		return model.StrategyFailoverRelay
+	}
+	return strategy
+}
+
+func strategyAllowsRelaxed(strategy model.AccountSelectionStrategy) bool {
+	return strategy == model.StrategyStickySession || strategy == model.StrategyRoundRobin
 }
 
 // prepareSelectionPipeline 统一收敛初次选号与故障重选的配置提取、策略同步、宿主推断、单账号保护及候选过滤样板。
@@ -36,8 +52,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 		return selectionPipelineResult{decision: decision, err: err}
 	}
 	activeStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
-	dispatchActive := isModelDispatchEnabled(relayCfg)
-	p.syncBindingStrategyForDispatch(activeStrategy, dispatchActive)
+	p.syncBindingStrategy(activeStrategy)
 
 	host := resolveSelectionHost(allAccounts, *dCtx)
 	if host != nil {
@@ -53,33 +68,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 	}
 
 	if len(allAccounts) < 2 {
-		return p.selectSingleAccount(allAccounts, quotas, *dCtx, relayCfg, activeStrategy, host, isRetry)
-	}
-
-	if dispatchActive {
-		plan := p.prepareModelDispatchPipeline(allAccounts, quotas, *dCtx, relayCfg, activeStrategy, host, false)
-		if plan.usedRule && len(plan.candidates) == 0 && plan.fallback == nil && isAuxiliaryOrInternalModel(*dCtx) {
-			plan = p.prepareModelDispatchPipeline(allAccounts, quotas, *dCtx, relayCfg, activeStrategy, host, true)
-		}
-		if plan.fallback != nil {
-			plan.fallback.Strategy = activeStrategy
-			plan.fallback.Reason = formatModelDispatchReason(plan.fallback.Reason, plan.reasonComment, activeStrategy)
-			return selectionPipelineResult{decision: plan.fallback}
-		}
-		if len(plan.candidates) == 0 {
-			return selectionPipelineResult{}
-		}
-		return selectionPipelineResult{
-			candidates:      plan.candidates,
-			host:            host,
-			routingID:       plan.routingID,
-			family:          plan.family,
-			minPercent:      plan.minPercent,
-			activeStrategy:  activeStrategy,
-			dispatchActive:  true,
-			dispatchComment: plan.reasonComment,
-			relayCfg:        relayCfg,
-		}
+		return p.selectSingleAccount(allAccounts, quotas, *dCtx, activeStrategy, host, isRetry)
 	}
 
 	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, *dCtx), quotas, dCtx.ModelID)
@@ -107,7 +96,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 }
 
 func (p *AccountPool) selectSingleAccount(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
-	dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig, strategy model.AccountSelectionStrategy, host *model.AccountInfo, retry bool,
+	dCtx model.AccountDecisionContext, strategy model.AccountSelectionStrategy, host *model.AccountInfo, retry bool,
 ) selectionPipelineResult {
 	chosen := host
 	reasonCode := model.ReasonSingleAccountAdmitted
@@ -123,13 +112,6 @@ func (p *AccountPool) selectSingleAccount(accounts []model.AccountInfo, quotas m
 		if chosen == nil {
 			chosen = &accounts[0]
 		}
-	}
-	if isModelDispatchEnabled(cfg) {
-		allowed, comment := singleAccountAllowedByModelPriority(*chosen, accounts, quotas, dCtx, cfg)
-		if !allowed {
-			return selectionPipelineResult{err: ErrRoutingDenied}
-		}
-		reason = formatModelDispatchReason(reason, comment, strategy)
 	}
 	decision := &model.AccountSelectionDecision{SelectedAccount: chosen, Strategy: strategy, ReasonCode: reasonCode, Reason: reason}
 	if accountFailed(chosen.ID, dCtx) || !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
@@ -150,4 +132,47 @@ func (p *AccountPool) baseSelectionCandidates(accounts []model.AccountInfo, quot
 		}
 	}
 	return candidates, nil
+}
+
+// isAccountStickyEligibleExceptModel 判断现有粘性绑定账号是否仍在池中且除当前模型权限外仍健康，
+// 以避免同族跨模型请求误把其它模型上的有效粘性绑定抹除。
+func (p *AccountPool) isAccountStickyEligibleExceptModel(
+	accountID string,
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	dCtx model.AccountDecisionContext,
+	relayCfg model.AccountPoolRelayConfig,
+	family string,
+	minPercent int,
+	allowRelaxed bool,
+) bool {
+	if accountID == "" || accountFailed(accountID, dCtx) {
+		return false
+	}
+	excludedMap := buildExcludedAccountMap(relayCfg.ExcludedAccountIDs)
+	for _, acc := range allAccounts {
+		if acc.ID != accountID {
+			continue
+		}
+		if excludedMap[acc.ID] {
+			return false
+		}
+		snap := snapshotForAccount(quotas, acc.ID)
+		if !passStage2Credential(acc, snap) {
+			return false
+		}
+		if p.cooldownTracker != nil && p.cooldownTracker.IsCoolingDown(acc.ID, family) {
+			return false
+		}
+		if p.circuitBreaker != nil && !p.circuitBreaker.CanAcquireLease(acc.ID, family, true) {
+			return false
+		}
+		nowSec := time.Now().Unix()
+		if allowRelaxed {
+			return isEligibleForHealthyRoutingPool(snap, family, minPercent, nowSec) ||
+				HasFiveHourQuotaRemaining(snap, family, false)
+		}
+		return IsEligibleForWeeklyResetSelection(snap, family, minPercent, nowSec)
+	}
+	return false
 }

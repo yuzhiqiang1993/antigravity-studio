@@ -5,22 +5,18 @@ import type { useRelayDraftSave } from './useRelayDraft';
 interface RelaySaveActionsProps {
   actions: ReturnType<typeof useRelayDraftSave>;
   saveError: string;
-  modelDispatchMissingRules: boolean;
   baseRevision: number | null;
   configRevision: number | null;
 }
 
-export function RelaySaveActions({ actions, saveError, modelDispatchMissingRules, baseRevision, configRevision }: RelaySaveActionsProps) {
+export function RelaySaveActions({ actions, saveError, baseRevision, configRevision }: RelaySaveActionsProps) {
   const { saving, refresh, close, save } = actions;
   const { t } = useTranslation();
   return (
     <div className="flex w-full flex-col gap-2">
-      {(saveError || modelDispatchMissingRules || baseRevision !== configRevision) && (
+      {(saveError || baseRevision !== configRevision) && (
         <p role="alert" className="break-words text-xs text-[var(--md-sys-color-error)]">
-          {saveError ||
-            (modelDispatchMissingRules
-              ? t('relayDialogDispatchRulesRequiredWarning')
-              : t('accountsRelayConfigStale'))}
+          {saveError || t('accountsRelayConfigStale')}
         </p>
       )}
       <div className="flex items-center justify-end gap-2.5">
@@ -42,7 +38,7 @@ export function RelaySaveActions({ actions, saveError, modelDispatchMissingRules
           type="button"
           size="sm"
           loading={saving}
-          disabled={baseRevision === null || modelDispatchMissingRules}
+          disabled={baseRevision === null}
           onClick={save}
         >
           {t('accountsRelaySaveAction')}

@@ -4,7 +4,6 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
-import { useModelStore } from '../../../stores/useModelStore';
 import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
@@ -14,22 +13,12 @@ import {
   type AccountPoolRelayStrategy,
 } from '../../../domain/quota/types';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
-import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
-import {
-  aggregateDispatchModelSeries,
-  buildPreferredModelsByAccountMap,
-  hasModelDispatchRules,
-  resolveCorePoolStrategy,
-  resolveModelDispatchEnabled,
-} from '../../../domain/quota/modelDispatchLogic';
+import { accountPoolStrategyLabel, normalizeAccountPoolStrategy } from '../../../utils/accountPoolStrategy';
 import {
   relayCandidateSelectionState,
   resolveRelayPoolDisableReason,
 } from '../../../domain/quota/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
-import type { RelayDialogDraftInit } from './useAccountsDialogState';
-
-const EMPTY_PREFERRED_MODELS_MAP: Record<string, string[]> = {};
 
 function useRelayPersistence(
   { t, refreshServingState }: UseRelayConfigActionsOptions,
@@ -86,7 +75,7 @@ function useRelayPersistence(
 }
 
 function useRelayQuickHandlers(
-  { t, language, openModelDispatchDialog }: UseRelayConfigActionsOptions,
+  { t, language }: UseRelayConfigActionsOptions,
   relayConfig: AccountPoolRelayConfig,
   relayDisableReason: ReturnType<typeof resolveRelayPoolDisableReason>,
   handleQuickRelaySave: (next: AccountPoolRelayConfig, successMessage?: string) => Promise<boolean>,
@@ -96,22 +85,6 @@ function useRelayQuickHandlers(
       { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, strategy },
       `${t('accountsPoolStrategyLabel')}: ${accountPoolStrategyLabel(strategy, t, language)}`,
     );
-
-  const handleToggleModelDispatch = (enabled: boolean) => {
-    if (enabled && !hasModelDispatchRules(relayConfig)) {
-      notify.info(t('accountsModelDispatchNeedsConfigToast'));
-      openModelDispatchDialog(null);
-      return Promise.resolve(false);
-    }
-    const strategyName = accountPoolStrategyLabel(relayConfig.strategy, t, language);
-    const msg = enabled
-      ? `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
-      : `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOffDesc')}`;
-    return handleQuickRelaySave(
-      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, model_dispatch_enabled: enabled },
-      msg,
-    );
-  };
 
   const handleToggleRelayEnabled = (enabled: boolean) => {
     if (enabled && relayDisableReason !== null) return Promise.resolve(false);
@@ -124,12 +97,12 @@ function useRelayQuickHandlers(
       `${t('accountsPoolThreshold')} ${percent}%`,
     );
 
-  return { handleSelectStrategy, handleToggleModelDispatch, handleToggleRelayEnabled, handleUpdateCandidateMinPercent };
+  return { handleSelectStrategy, handleToggleRelayEnabled, handleUpdateCandidateMinPercent };
 }
 
 export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
-  const relaySettingsSnapshotState = useRelaySettingsSnapshot(props);
-  const { configRevision, relayConfig, excludedAccountSet, preferredModelsByAccountId } = relaySettingsSnapshotState;
+  const relaySettingsSnapshotState = useRelaySettingsSnapshot();
+  const { configRevision, relayConfig, excludedAccountSet } = relaySettingsSnapshotState;
 
   const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
   const { relayDisableReason, poolAccountCount, dashboardHostAccount } = relayMembershipState;
@@ -148,7 +121,6 @@ export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
     configRevision,
     relayConfig,
     excludedAccountSet,
-    preferredModelsByAccountId,
     poolAccountCount,
     relayDisableReason,
     dashboardHostAccount,
@@ -167,23 +139,15 @@ type UseRelayConfigActionsOptions = {
   resolvedHostEmails: Record<string, string>;
   refreshServingState: () => Promise<void>;
   showRelayConfigModal?: boolean;
-  setRelayDialogDraft: (draft: RelayDialogDraftInit | null) => void;
-  setShowRelayConfigModal: (open: boolean) => void;
-  openModelDispatchDialog: (focusAccountId?: string | null) => void;
   t: (key: any, vars?: Record<string, any>) => string;
   language: string;
 };
 
-function useRelaySettingsSnapshot(
-  { quotas }: UseRelayConfigActionsOptions
-) {
+function useRelaySettingsSnapshot() {
   const configRevision = useConfigStore((state) => state.config?.config_revision ?? null);
   const relayEnabled = useConfigStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
-  const modelDispatchEnabled = useConfigStore((state) =>
-    resolveModelDispatchEnabled(state.config?.account_pool_relay_config)
-  );
   const relayStrategy = useConfigStore((state) =>
-    resolveCorePoolStrategy(state.config?.account_pool_relay_config)
+    normalizeAccountPoolStrategy(state.config?.account_pool_relay_config?.strategy)
   );
   const candidateMinPercent = useConfigStore(
     (state) => state.config?.account_pool_relay_config?.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
@@ -194,52 +158,23 @@ function useRelaySettingsSnapshot(
   const excludedAccountIds = useConfigStore(
     useShallow((state) => state.config?.account_pool_relay_config?.excluded_account_ids ?? [])
   );
-  const modelPriorityFallback = useConfigStore(
-    (state) => state.config?.account_pool_relay_config?.model_priority_fallback
-  );
-  const modelPreferredAccounts = useConfigStore(
-    (state) => state.config?.account_pool_relay_config?.model_preferred_accounts ?? EMPTY_PREFERRED_MODELS_MAP
-  );
-  const officialCatalogModels = useModelStore((state) => state.officialCatalog?.models);
 
   const relayConfig = useMemo<AccountPoolRelayConfig>(() => ({
     enabled: relayEnabled,
-    model_dispatch_enabled: modelDispatchEnabled,
-    strategy: relayStrategy as AccountPoolRelayStrategy,
+    strategy: relayStrategy,
     candidate_min_percent: candidateMinPercent,
     rate_limit_cooldown_seconds: rateLimitCooldownSeconds,
     excluded_account_ids: excludedAccountIds,
-    model_priority_fallback: modelPriorityFallback,
-    model_preferred_accounts: modelPreferredAccounts,
   }), [
     relayEnabled,
-    modelDispatchEnabled,
     relayStrategy,
     candidateMinPercent,
     rateLimitCooldownSeconds,
     excludedAccountIds,
-    modelPriorityFallback,
-    modelPreferredAccounts,
   ]);
   const excludedAccountSet = useMemo(() => new Set(excludedAccountIds), [excludedAccountIds]);
 
-  const preferredModelsByAccountId = useMemo(() => {
-    if (!relayConfig.enabled || !modelDispatchEnabled) {
-      return new Map<string, string[]>();
-    }
-    const rawMap = buildPreferredModelsByAccountMap(modelPreferredAccounts);
-    const entries = Object.entries(rawMap);
-    if (entries.length === 0) return new Map<string, string[]>();
-    const seriesList = aggregateDispatchModelSeries(officialCatalogModels ?? [], quotas);
-    const displayByKey = new Map(seriesList.map((item) => [item.seriesKey, item.displayName]));
-    const result = new Map<string, string[]>();
-    for (const [accountId, models] of entries) {
-      if (!models || models.length === 0) continue;
-      result.set(accountId, models.map((id) => displayByKey.get(id) ?? id));
-    }
-    return result;
-  }, [relayConfig.enabled, modelDispatchEnabled, modelPreferredAccounts, officialCatalogModels, quotas]);
-  return { relayConfig, excludedAccountSet, configRevision, preferredModelsByAccountId };
+  return { relayConfig, excludedAccountSet, configRevision };
 }
 
 function useRelayMembership(

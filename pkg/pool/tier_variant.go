@@ -7,6 +7,53 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+var displayLevelTokens = []string{
+	"thinking", "adaptive", "x-high", "x_high", "xhigh",
+	"medium", "auto", "custom", "default", "high", "max", "low", "off", "minimal",
+}
+
+// isFamilyLevelModelID 判断输入标识是否仅为模型族/调度组名称而非具体模型。
+func isFamilyLevelModelID(raw string) bool {
+	norm := strings.ToLower(model.NormalizeModelID(raw))
+	return norm == "" || norm == "gemini" || norm == "claude" || norm == model.QuotaGroupGeminiArgon
+}
+
+func isPlaceholderModelID(norm string) bool {
+	return strings.HasPrefix(strings.ToUpper(norm), "MODEL_PLACEHOLDER_")
+}
+
+func cleanSeriesDisplayName(displayName, fallbackKey string) string {
+	text := strings.TrimSpace(displayName)
+	if text == "" {
+		return fallbackKey
+	}
+	for {
+		lower := strings.ToLower(text)
+		changed := false
+		for _, tok := range displayLevelTokens {
+			paren := "(" + tok
+			if idx := strings.LastIndex(lower, paren); idx >= 0 && strings.HasSuffix(lower, ")") {
+				text = strings.TrimSpace(text[:idx])
+				changed = true
+				break
+			}
+			suffix := " " + tok
+			if strings.HasSuffix(lower, suffix) {
+				text = strings.TrimSpace(text[:len(text)-len(suffix)])
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	if text == "" {
+		return fallbackKey
+	}
+	return text
+}
+
 func isNonTieredExactModel(rawID, displayName string) bool {
 	disp := strings.TrimSpace(displayName)
 	if disp == "" {

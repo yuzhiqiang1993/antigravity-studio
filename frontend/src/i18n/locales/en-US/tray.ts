@@ -92,8 +92,5 @@ export const EN_TRAY = {
   trayMenuOpenTrayPanel: 'Open Tray Panel',
   trayMenuOpenMainWindow: 'Open Main Window',
   trayMenuHideMainWindow: 'Hide Main Window',
-  trayMenuModelDispatchTitle: 'Model Priority',
-  trayMenuModelDispatchTooltip: 'Higher priority than strategy: routes configured models to preferred accounts first',
-  trayMenuModelDispatchNeedsConfigHint: 'Set preferred accounts for at least one model first; toggling on opens setup',
   trayMenuQuitApp: 'Quit Antigravity Studio',
 } as const;

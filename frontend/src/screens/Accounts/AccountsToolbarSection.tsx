@@ -91,9 +91,6 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         selectedTag={selectedTag}
         onSelectTag={setSelectedTag}
         onManageTags={() => dialogs.setShowManageTagsModal(true)}
-        onOpenModelDispatch={() => {
-          if (!relay.relaySavePending.current) dialogs.openModelDispatchDialog(null);
-        }}
         onOpenWakeDialog={() => {
           dialogs.setWakeAccountId(null);
           dialogs.setShowWakeModal(true);
@@ -121,12 +118,10 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
               relayDisableReason={relay.relayDisableReason}
               relayConfig={relay.relayConfig}
               onToggleEnabled={relay.handleToggleRelayEnabled}
-              onToggleModelDispatch={relay.handleToggleModelDispatch}
               onSelectStrategy={relay.handleSelectStrategy}
               onUpdateCandidateMinPercent={relay.handleUpdateCandidateMinPercent}
               onOpenSettings={() => {
                 if (!relay.relaySavePending.current) {
-                  dialogs.setRelayDialogDraft(null);
                   dialogs.setShowRelayConfigModal(true);
                 }
               }}

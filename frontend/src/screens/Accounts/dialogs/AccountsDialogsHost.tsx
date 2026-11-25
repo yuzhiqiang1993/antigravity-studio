@@ -278,7 +278,6 @@ function AccountPoolDialogs({
           open={dialogs.showRelayConfigModal}
           onClose={() => {
             dialogs.setShowRelayConfigModal(false);
-            dialogs.setRelayDialogDraft(null);
           }}
           config={relay.relayConfig}
           configRevision={relay.configRevision}
@@ -292,9 +291,6 @@ function AccountPoolDialogs({
           isPrivacyMode={storeCtx.isPrivacyMode}
           onSave={relay.saveRelayConfig}
           isDark={storeCtx.isDark}
-          initialModelDispatchEnabled={dialogs.relayDialogDraft?.modelDispatchEnabled ?? null}
-          initialDispatchTab={dialogs.relayDialogDraft?.tab ?? null}
-          focusAccountId={dialogs.relayDialogDraft?.focusAccountId ?? null}
         />
       )}
 

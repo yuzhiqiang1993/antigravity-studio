@@ -306,9 +306,6 @@ function buildCardRuntimeBadges(
         {strategySet.has('RESET_FIRST') && (
           <StrategyServingBadge kind="RESET_FIRST" isDark={isDark} />
         )}
-        {strategySet.has('MODEL_DISPATCH') && (
-          <StrategyServingBadge kind="MODEL_DISPATCH" isDark={isDark} />
-        )}
         {roundRobin && <StrategyServingBadge kind="ROUND_ROBIN" isDark={isDark} />}
         {stickySessions.length > 0 && (
           <SessionBoundBadge

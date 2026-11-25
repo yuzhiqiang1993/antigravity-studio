@@ -133,9 +133,6 @@ func (p *AccountPool) selectAccountWithContext(
 							reasonCode = model.ReasonStickyInheritedParent
 							reason = "Inherited parent sticky session binding: " + lookupID
 						}
-						if pipe.dispatchActive {
-							reason = formatModelDispatchReason(reason, pipe.dispatchComment, selectorStrategy)
-						}
 						return &model.AccountSelectionDecision{
 							SelectedAccount: &c,
 							Strategy:        selectorStrategy,
@@ -342,9 +339,6 @@ func (p *AccountPool) electAndReserve(ctx context.Context, pipe selectionPipelin
 		id := decision.SelectedAccount.ID
 		if (retryID == nil || !accountFailed(id, dCtx)) && p.reserveDecision(decision, pipe.family) {
 			decision.Strategy = strategy
-			if pipe.dispatchActive {
-				decision.Reason = formatModelDispatchReason(decision.Reason, pipe.dispatchComment, strategy)
-			}
 			return decision
 		}
 		remaining := accountsWithoutID(candidates, id)

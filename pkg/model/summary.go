@@ -14,6 +14,4 @@ type SystemSummaryDTO struct {
 	ActiveReqs              int    `json:"active_reqs"`
 	AvgLatency              string `json:"avg_latency"`
 	Strategy                string `json:"strategy"`
-	ModelDispatchEnabled    bool   `json:"model_dispatch_enabled"`
-	HasModelDispatchRules   bool   `json:"has_model_dispatch_rules"`
 }

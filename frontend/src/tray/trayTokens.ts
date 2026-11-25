@@ -10,7 +10,6 @@ import {
 
 export const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
   enabled: true,
-  model_dispatch_enabled: false,
   strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
   excluded_account_ids: [],
   candidate_min_percent: 5,
@@ -102,9 +101,6 @@ export interface TrayCopy {
     schedulingTitle: string;
     primaryOnly: string;
     needMoreAccountsTooltip: (count: number, reason?: string | null) => string;
-    modelDispatchTitle: string;
-    modelDispatchTooltip: string;
-    modelDispatchNeedsConfigHint: string;
     openTrayPanel: string;
     openMainWindow: string;
     hideMainWindow: string;
@@ -249,9 +245,6 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
       openTrayPanel: t('trayMenuOpenTrayPanel'),
       openMainWindow: t('trayMenuOpenMainWindow'),
       hideMainWindow: t('trayMenuHideMainWindow'),
-      modelDispatchTitle: t('trayMenuModelDispatchTitle'),
-      modelDispatchTooltip: t('trayMenuModelDispatchTooltip'),
-      modelDispatchNeedsConfigHint: t('trayMenuModelDispatchNeedsConfigHint'),
       quitApp: t('trayMenuQuitApp'),
     },
   };

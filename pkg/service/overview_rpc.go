@@ -179,20 +179,9 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	accountCount := len(accounts)
 
 	var relayStatus relayPoolStatus
-	modelDispatchEnabled := false
-	hasModelDispatchRules := false
-	if s.configStore != nil {
+	if s.configStore != nil && s.accountStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
-			rawRelayCfg := snap.AccountPoolRelayConfig
-			relayCfg := rawRelayCfg
-			if s.accountStore != nil {
-				relayCfg = model.NormalizeRelayConfigWithAccounts(rawRelayCfg, accounts)
-			}
-			modelDispatchEnabled = relayCfg.ModelDispatchEnabled
-			hasModelDispatchRules = relayCfg.HasModelDispatchRules()
-			if s.accountStore != nil {
-				relayStatus = evaluateRelayPoolStatus(s, accounts, s.accountStore.QuotasSnapshotReadOnly(), rawRelayCfg)
-			}
+			relayStatus = evaluateRelayPoolStatus(s, accounts, s.accountStore.QuotasSnapshotReadOnly(), snap.AccountPoolRelayConfig)
 		}
 	}
 
@@ -209,8 +198,6 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 		ActiveReqs:              activeReqs,
 		AvgLatency:              avgLatencyText,
 		Strategy:                strategyName,
-		ModelDispatchEnabled:    modelDispatchEnabled,
-		HasModelDispatchRules:   hasModelDispatchRules,
 	}
 }
 

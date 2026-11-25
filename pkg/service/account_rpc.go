@@ -75,22 +75,6 @@ func (s *StudioService) GetAccountPoolCooldownScopes() map[string][]string {
 	return s.accountPool.GetCooldownScopesByAccount()
 }
 
-// EvaluateModelDispatch 使用后端账号池真实准入、冷却/断路器作用域、5h 门槛与 Argon 池规则，
-// 只读评估「模型优先账号」配置草稿下各模型系列与账号的可用性。
-func (s *StudioService) EvaluateModelDispatch(draft model.AccountPoolRelayConfig) model.ModelDispatchEvaluation {
-	if s.accountPool == nil {
-		return model.ModelDispatchEvaluation{
-			SeriesOptions: []model.DispatchModelSeriesOption{},
-			Availability:  map[string]map[string]model.DispatchAccountAvailability{},
-		}
-	}
-	var catalogSnapshot model.OfficialCatalogSnapshot
-	if s.catalogProbe != nil {
-		catalogSnapshot = s.catalogProbe.Snapshot()
-	}
-	return s.accountPool.EvaluateModelDispatch(draft, catalogSnapshot)
-}
-
 func emitAccountMutation(s *StudioService, emitServing bool) {
 	s.enforceRelayAccountCountGuard()
 	if s.eventBus != nil && s.accountStore != nil {

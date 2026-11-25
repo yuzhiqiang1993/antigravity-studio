@@ -1,5 +1,4 @@
 import { StudioService } from "../../mygo";
-import { isMyGo } from "mygo-runtime";
 import type {
   AccountAPIDebugResult,
   AccountInfo,
@@ -11,7 +10,6 @@ import type {
   AccountWakeProgress,
   AccountWakeRequest,
   AccountWakeTarget,
-  ModelDispatchEvaluation,
   OAuthURLResponse,
   QuotaRefreshResult,
   QuotaRefreshState,
@@ -189,23 +187,6 @@ export const accountApi = {
       throw new Error('SetRelayConfig requires an explicit non-negative expectedRevision');
     }
     await StudioService.setRelayConfig(config, expectedRevision);
-  },
-
-  evaluateModelDispatch: async (draft: AccountPoolRelayConfig): Promise<ModelDispatchEvaluation> => {
-    const res = await StudioService.evaluateModelDispatch(draft);
-    return {
-      series_options: Array.isArray(res?.series_options) ? res.series_options : [],
-      availability: res?.availability && typeof res.availability === 'object' ? res.availability : {},
-    };
-  },
-
-  openRelayConfigDialog: async (targetMode = ''): Promise<void> => {
-    if (!isMyGo()) return;
-    try {
-      await StudioService.openRelayConfigDialog(targetMode);
-    } catch (err) {
-      console.warn('[IPC] openRelayConfigDialog fallback:', err);
-    }
   },
 
   getAvailableClaudeModels: async () => {

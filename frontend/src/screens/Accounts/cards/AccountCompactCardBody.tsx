@@ -1,5 +1,5 @@
 import React from 'react';
-import { Network, TriangleAlert, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
+import { Network, TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
@@ -79,23 +79,6 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {(state.preferredModels?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            onClick={() => actions.onConfigureModelDispatch?.()}
-            className="inline-flex h-[18px] shrink-0 cursor-pointer items-center gap-0.5 rounded border px-1 text-[10px] font-semibold leading-none whitespace-nowrap"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-secondary-container, #E0F2FE) 72%, transparent)',
-              color: 'var(--md-sys-color-on-secondary-container, #0369A1)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-secondary, #0284C7) 30%, transparent)',
-            }}
-            title={t('accountsModelRestrictedBadgeTooltip', { models: state.preferredModels!.join(' · ') })}
-          >
-            <GitBranch size={9} />
-            <span>{t('accountsModelRestrictedBadge', { count: state.preferredModels!.length })}</span>
-          </button>
-        )}
-
         {!isAuthFailed && tier != null && tierStyle && (
           tierTooltip ? (
             <StudioTooltip text={tierTooltip} position="below">

@@ -2,17 +2,15 @@ import { Info, ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { accountPoolStrategyLabel } from '../../../../utils/accountPoolStrategy';
 import { STRATEGY_DETAILS } from '../RelayStrategySidebar';
-import { FilterChip, type RelayCandidatePoolSectionProps } from '../RelayCandidatePoolSection';
+import type { RelayCandidatePoolSectionProps } from '../RelayCandidatePoolSection';
 import type { RelayDialogDraftState } from './relayDraft';
 
 interface HeaderProps {
   draft: RelayDialogDraftState;
   pool: RelayCandidatePoolSectionProps;
-  configuredPriorityModelCount: number;
-  onSelectTab: (tab: RelayDialogDraftState['dispatchTab']) => void;
 }
 
-function RulesHelp({ strategy, modelDispatchEnabled }: Pick<RelayDialogDraftState, 'strategy' | 'modelDispatchEnabled'>) {
+function RulesHelp({ strategy }: Pick<RelayDialogDraftState, 'strategy'>) {
   const { t } = useTranslation();
   const strategyDetails = STRATEGY_DETAILS[strategy];
   return (
@@ -23,12 +21,6 @@ function RulesHelp({ strategy, modelDispatchEnabled }: Pick<RelayDialogDraftStat
         <ChevronDown size={12} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       <div className="absolute right-0 top-full z-30 mt-2 max-h-[min(360px,40vh)] w-[min(420px,72vw)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-4 text-xs leading-relaxed text-[var(--studio-text-secondary)] shadow-lg max-sm:max-h-[min(300px,35vh)]">
-        {modelDispatchEnabled && (
-          <div className="mb-3 border-b border-[var(--md-sys-color-outline-variant)] pb-3">
-            <p className="mb-1.5 font-semibold text-[var(--studio-text-primary)]">{t('accountsPoolModelDispatchLabel')}</p>
-            <p>{t('relayDialogStrategyModelDispatchDesc')}</p>
-          </div>
-        )}
         <p className="mb-2 font-semibold text-[var(--studio-text-primary)]">{accountPoolStrategyLabel(strategy, t)}</p>
         <p>{t(strategyDetails.descKey)}</p>
         <p className="mt-3 border-t border-[var(--md-sys-color-outline-variant)] pt-3">{t('accountsRelayThresholdHint')}</p>
@@ -37,9 +29,9 @@ function RulesHelp({ strategy, modelDispatchEnabled }: Pick<RelayDialogDraftStat
   );
 }
 
-export function RelayWorkspaceHeader({ draft, pool, configuredPriorityModelCount, onSelectTab }: HeaderProps) {
+export function RelayWorkspaceHeader({ draft, pool }: HeaderProps) {
   const { t } = useTranslation();
-  const { modelDispatchEnabled, dispatchTab, strategy } = draft;
+  const { strategy } = draft;
   const { candidates, selectedCandidateCount, filteredCandidates, visibleSelection } = pool;
   const isFiltered = pool.selectedTag != null || pool.searchQuery.trim() !== '';
   const candidateCountPill = (
@@ -60,35 +52,15 @@ export function RelayWorkspaceHeader({ draft, pool, configuredPriorityModelCount
   );
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] pb-2">
-      {modelDispatchEnabled ? (
-        <div className="flex items-center gap-1.5" role="tablist" aria-label={t('accountsPoolModelDispatchLabel')}>
-          <FilterChip
-            label={
-              configuredPriorityModelCount > 0
-                ? `${t('relayDialogDispatchTabModels')} (${configuredPriorityModelCount})`
-                : t('relayDialogDispatchTabModels')
-            }
-            selected={dispatchTab === 'accounts'}
-            onClick={() => onSelectTab('accounts')}
-          />
-          <FilterChip
-            label={`${t('relayDialogCandidateSectionTitle')} (${selectedCandidateCount}/${candidates.length})`}
-            selected={dispatchTab === 'pool'}
-            onClick={() => onSelectTab('pool')}
-          />
-        </div>
-      ) : (
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
-            {t('relayDialogCandidateSectionTitle')}
-          </span>
-          {candidateCountPill}
-        </div>
-      )}
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
+          {t('relayDialogCandidateSectionTitle')}
+        </span>
+        {candidateCountPill}
+      </div>
 
       <div className="flex items-center gap-2">
-        {modelDispatchEnabled && dispatchTab === 'pool' && candidateCountPill}
-        <RulesHelp strategy={strategy} modelDispatchEnabled={modelDispatchEnabled} />
+        <RulesHelp strategy={strategy} />
       </div>
     </div>
   );

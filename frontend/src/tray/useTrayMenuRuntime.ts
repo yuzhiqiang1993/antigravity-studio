@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type { AccountPoolRelayConfig } from '../types/ipc';
 import type { AppConfig } from '../types';
-import type { AccountPoolRelayStrategy } from '../utils/accountPoolStrategy';
 import {
-  hasModelDispatchRules,
-  resolveCorePoolStrategy,
-  resolveModelDispatchEnabled,
-} from '../domain/quota/modelDispatchLogic';
+  normalizeAccountPoolStrategy,
+  type AccountPoolRelayStrategy,
+} from '../utils/accountPoolStrategy';
 import { useTrayCoreState } from './useTrayCoreState';
 import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
@@ -80,8 +78,6 @@ function useMenuEvents(
 function useMenuSnapshot() {
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [relayDisableReason, setRelayDisableReason] = useState<string | null | undefined>(undefined);
-  const [summaryModelDispatchEnabled, setSummaryModelDispatchEnabled] = useState<boolean>(false);
-  const [summaryHasDispatchRules, setSummaryHasDispatchRules] = useState<boolean>(false);
 
   const syncMenuStateRef = useRef<() => void>(() => {});
 
@@ -120,12 +116,6 @@ function useMenuSnapshot() {
       } else {
         setRelayDisableReason(undefined);
       }
-      if ('model_dispatch_enabled' in summary) {
-        setSummaryModelDispatchEnabled(Boolean(summary.model_dispatch_enabled));
-      }
-      if ('has_model_dispatch_rules' in summary) {
-        setSummaryHasDispatchRules(Boolean(summary.has_model_dispatch_rules));
-      }
     } catch {
       // 忽略轻量摘要查询异常
     }
@@ -143,7 +133,7 @@ function useMenuSnapshot() {
     void syncMenuState();
   }, [syncMenuState]);
   useMenuEvents(core, fetchSummary, setAccountCount);
-  return { language, isDark, core, accountCount, relayDisableReason, summaryModelDispatchEnabled, summaryHasDispatchRules };
+  return { language, isDark, core, accountCount, relayDisableReason };
 }
 
 function useRelayCommit(core: ReturnType<typeof useTrayCoreState>) {
@@ -201,8 +191,8 @@ function useRelayCommit(core: ReturnType<typeof useTrayCoreState>) {
 
 export function useTrayMenuRuntime() {
   const snapshot = useMenuSnapshot();
-  const { core, relayDisableReason, accountCount, summaryModelDispatchEnabled, summaryHasDispatchRules } = snapshot;
-  const { relayConfig, appConfigRef } = core;
+  const { core, relayDisableReason, accountCount } = snapshot;
+  const { relayConfig } = core;
   const { relaySaving, commitRelayUpdate } = useRelayCommit(core);
   const effectiveDisableReason =
     relayDisableReason !== undefined
@@ -223,43 +213,9 @@ export function useTrayMenuRuntime() {
     [commitRelayUpdate, insufficientAccounts]
   );
 
-  const dispatchRulesReady = useMemo(
-    () =>
-      summaryHasDispatchRules ||
-      hasModelDispatchRules({
-        model_preferred_accounts: relayConfig.model_preferred_accounts,
-      }),
-    [summaryHasDispatchRules, relayConfig.model_preferred_accounts]
-  );
-
-  const modelDispatchEnabled = useMemo(
-    () =>
-      appConfigRef.current?.account_pool_relay_config
-        ? resolveModelDispatchEnabled(relayConfig)
-        : summaryModelDispatchEnabled,
-    [appConfigRef, relayConfig, summaryModelDispatchEnabled]
-  );
-
-  const handleToggleModelDispatch = useCallback(
-    (enabled: boolean) => {
-      if (enabled && !dispatchRulesReady) {
-        void StudioApi.openRelayConfigDialog('model_dispatch');
-        void StudioApi.closeTrayPopup();
-        return;
-      }
-      void commitRelayUpdate((prev) => ({
-        ...prev,
-        enabled: insufficientAccounts ? false : enabled ? true : prev.enabled,
-        strategy: resolveCorePoolStrategy(prev),
-        model_dispatch_enabled: enabled,
-      }));
-    },
-    [commitRelayUpdate, dispatchRulesReady, insufficientAccounts]
-  );
-
   const handleSelectStrategy = useCallback(
     (strategy: AccountPoolRelayStrategy) => {
-      const currentStrategy = resolveCorePoolStrategy(relayConfig);
+      const currentStrategy = normalizeAccountPoolStrategy(relayConfig.strategy);
       if (insufficientAccounts) {
         if (currentStrategy === strategy && !relayConfig.enabled) return;
         void commitRelayUpdate((prev) => ({ ...prev, enabled: false, strategy }));
@@ -270,8 +226,7 @@ export function useTrayMenuRuntime() {
     },
     [commitRelayUpdate, insufficientAccounts, relayConfig]
   );
-  const activeStrategy = resolveCorePoolStrategy(relayConfig);
+  const activeStrategy = normalizeAccountPoolStrategy(relayConfig.strategy);
   return { ...snapshot, activeStrategy, relaySaving, effectiveDisableReason, insufficientAccounts,
-    effectiveRelayEnabled, modelDispatchEnabled, dispatchRulesReady, handleSelectStrategy,
-    handleToggleRelay, handleToggleModelDispatch };
+    effectiveRelayEnabled, handleSelectStrategy, handleToggleRelay };
 }

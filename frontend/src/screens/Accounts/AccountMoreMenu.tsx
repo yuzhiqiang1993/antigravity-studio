@@ -4,7 +4,7 @@ import {
   Zap,
   Copy,
   FolderOpen, Trash2,
-  Tags, GitBranch,
+  Tags,
   Gift,
   Globe
 } from 'lucide-react';
@@ -23,7 +23,6 @@ export interface AccountMoreMenuProps {
   onOpenWakeDialog: () => void;
   onCopyAllAccounts: () => void;
   onExportAccountsToFile: () => void;
-  onOpenModelDispatch?: () => void;
   onManageTags: () => void;
   onCleanInvalidAccounts?: () => void;
 }
@@ -95,7 +94,7 @@ export function renderMoreTrigger(
 
 export function renderMoreMenu(
   { isWakeRunning, wakeFinishedCount, wakeTotalCount, onOpenWakeDialog, onCopyAllAccounts,
-    onExportAccountsToFile, onOpenModelDispatch, onManageTags, onCleanInvalidAccounts }: AccountMoreMenuProps,
+    onExportAccountsToFile, onManageTags, onCleanInvalidAccounts }: AccountMoreMenuProps,
   { moreMenuOpen, setMoreMenuOpen, t, validAccountCount }: AccountMoreMenuToolbarState
 ) {
   return (
@@ -142,17 +141,6 @@ export function renderMoreMenu(
       />
 
       <StudioMenuDivider />
-
-      {onOpenModelDispatch && (
-        <StudioDropdownMenuItem
-          text={t('accountsConfigureModelDispatch')}
-          leadingIcon={<GitBranch size={16} />}
-          onClick={() => {
-            setMoreMenuOpen(false);
-            onOpenModelDispatch();
-          }}
-        />
-      )}
 
       <StudioDropdownMenuItem
         text={t('accountsTagManage')}

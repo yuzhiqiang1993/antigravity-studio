@@ -1,25 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AccountInfo } from '../../../types';
-
-export interface RelayDialogDraftInit {
-  modelDispatchEnabled?: boolean | null;
-  tab?: 'accounts' | 'pool' | null;
-  focusAccountId?: string | null;
-}
-
-export interface OpenRelayConfigRequest {
-  nonce: number;
-  modelDispatchEnabled?: boolean;
-  tab?: 'accounts' | 'pool';
-  focusAccountId?: string | null;
-}
 
 export function useAccountsDialogState(params: {
   isDebugMode: boolean;
-  openRelayConfigRequest?: OpenRelayConfigRequest | null;
-  onConsumeOpenRelayConfigRequest?: () => void;
 }) {
-  const { isDebugMode, openRelayConfigRequest, onConsumeOpenRelayConfigRequest } = params;
+  const { isDebugMode } = params;
 
   const [debugAccount, setDebugAccount] = useState<{ id: string; email: string } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -37,33 +22,12 @@ export function useAccountsDialogState(params: {
   const [accountForProxy, setAccountForProxy] = useState<AccountInfo | null>(null);
   const [showQuotaRefreshModal, setShowQuotaRefreshModal] = useState(false);
   const [showRelayConfigModal, setShowRelayConfigModal] = useState(false);
-  const [relayDialogDraft, setRelayDialogDraft] = useState<RelayDialogDraftInit | null>(null);
   const [showClaudeScreeningModal, setShowClaudeScreeningModal] = useState(false);
   const [claudeScreeningAccountId, setClaudeScreeningAccountId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isDebugMode) setDebugAccount(null);
   }, [isDebugMode]);
-
-  useEffect(() => {
-    if (!openRelayConfigRequest) return;
-    setRelayDialogDraft({
-      modelDispatchEnabled: openRelayConfigRequest.modelDispatchEnabled ?? null,
-      tab: openRelayConfigRequest.tab ?? null,
-      focusAccountId: openRelayConfigRequest.focusAccountId ?? null,
-    });
-    setShowRelayConfigModal(true);
-    onConsumeOpenRelayConfigRequest?.();
-  }, [openRelayConfigRequest, onConsumeOpenRelayConfigRequest]);
-
-  const openModelDispatchDialog = useCallback((focusAccountId: string | null = null) => {
-    setRelayDialogDraft({
-      modelDispatchEnabled: true,
-      tab: 'accounts',
-      focusAccountId,
-    });
-    setShowRelayConfigModal(true);
-  }, []);
 
   return {
     debugAccount,
@@ -98,12 +62,9 @@ export function useAccountsDialogState(params: {
     setShowQuotaRefreshModal,
     showRelayConfigModal,
     setShowRelayConfigModal,
-    relayDialogDraft,
-    setRelayDialogDraft,
     showClaudeScreeningModal,
     setShowClaudeScreeningModal,
     claudeScreeningAccountId,
     setClaudeScreeningAccountId,
-    openModelDispatchDialog,
   };
 }

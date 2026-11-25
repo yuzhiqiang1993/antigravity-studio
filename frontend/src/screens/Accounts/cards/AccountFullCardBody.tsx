@@ -1,5 +1,5 @@
 import React from 'react';
-import { Repeat, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
+import { Repeat, Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
 import moreVertical from 'react-useanimations/lib/moreVertical';
@@ -62,11 +62,10 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
   );
 };
 
-function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
+function renderCardIdentity({ actions, vm }: AccountFullCardBodyProps) {
   const { t, displayEmail, account, isAnyActive, hostTooltip, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap } = vm;
   const hasRightBadges =
     isAnyActive ||
-    (state.preferredModels?.length ?? 0) > 0 ||
     (!isAuthFailed && tier != null && tierStyle != null);
 
   return (
@@ -94,26 +93,6 @@ function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
               >
                 {t('accountsHostBadgeCurrent')}
               </span>
-            </StudioTooltip>
-          )}
-          {(state.preferredModels?.length ?? 0) > 0 && (
-            <StudioTooltip
-              text={t('accountsModelRestrictedBadgeTooltip', { models: state.preferredModels!.join(' · ') })}
-              position="below"
-            >
-              <button
-                type="button"
-                onClick={() => actions.onConfigureModelDispatch?.()}
-                className="inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-secondary-container, #E0F2FE) 72%, transparent)',
-                  color: 'var(--md-sys-color-on-secondary-container, #0369A1)',
-                  borderColor: 'color-mix(in srgb, var(--md-sys-color-secondary, #0284C7) 30%, transparent)',
-                }}
-              >
-                <GitBranch size={10} />
-                <span>{t('accountsModelRestrictedBadge', { count: state.preferredModels!.length })}</span>
-              </button>
             </StudioTooltip>
           )}
           {!isAuthFailed && tier != null && tierStyle && (
