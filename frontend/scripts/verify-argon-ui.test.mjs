@@ -835,10 +835,24 @@ function dialogHarness() {
 test('account screen locks dashboard controls during writes or dialog edits and forwards guarded saves', async () => {
   let open = false, saving = false;
   const writes = [];
-  const { AccountsDialogsHost } = compile('dialogs/AccountsDialogsHost.tsx', ['AccountsDialogsHost'], { React, useTranslation });
+  const { AccountsDialogsHost } = compile(
+    ['hooks/useAccountDialogMutations.ts', 'dialogs/AccountsDialogsHost.tsx'],
+    ['AccountsDialogsHost'],
+    {
+      React,
+      useCallback: (fn) => fn,
+      StudioApi: {},
+      notify: {},
+      useAccountStore: {},
+      useConfigStore: {},
+      useOverviewStore: {},
+      useTranslation,
+      maskEmail: (value) => value,
+    },
+  );
   const { AccountsScreen } = compile(['useAccountsScreenModel.ts', 'AccountsScreen.tsx'], ['AccountsScreen'], {
     ...base, useEffect: () => {}, useRef: (current) => ({ current }), useMemo: (f) => f(),
-    useAccountStore: () => null, useModelStore: () => false, usePrivacyStore: () => false, useAccountViewStore: () => null,
+    useAccountStore: () => null, useConfigStore: () => false, usePrivacyStore: () => false, useAccountViewStore: () => null,
     useQuotaResetClock: () => 0, useAccountsDialogState: () => ({ showRelayConfigModal: open }),
     useAccountSwitchAction: () => ({}), useAccountActions: () => ({}),
     useAccountsRuntimeSync: () => ({ resolvedHostEmails: {} }), useAccountsListPipeline: () => ({ visibleAccounts: [] }),
@@ -1168,7 +1182,7 @@ test('explicit draft refresh adopts the monotonically merged store snapshot rath
   const applied = [];
   const { refreshRelayConfig } = screenValues(['refreshRelayConfig'], {
     t, StudioApi: { getConfig: async () => stale },
-    useModelStore: { getState: () => ({ applyConfig: (config) => applied.push(config), config: current }) },
+    useConfigStore: { getState: () => ({ applyConfig: (config) => applied.push(config), config: current }) },
   });
   assert.deepEqual(await refreshRelayConfig(), { config: current.account_pool_relay_config, revision: 9 });
   assert.deepEqual(applied, [stale]);
@@ -1180,7 +1194,7 @@ test('quick relay saves use the revision of their rendered draft, not the latest
   const { saveRelayConfig, handleQuickRelaySave } = screenValues(['saveRelayConfig', 'handleQuickRelaySave'], {
     t, configRevision: 7, relaySavePending: { current: false }, setRelaySaving: () => {},
     StudioApi: { setRelayConfig: async (...args) => { writes.push(args); } },
-    useModelStore: { getState: () => ({ config: { config_revision: 9 }, fetchConfig: async () => {} }) },
+    useConfigStore: { getState: () => ({ config: { config_revision: 9 }, fetchConfig: async () => {} }) },
     refreshServingState: async () => {}, notify: { success: () => {}, error: (error) => errors.push(error) },
   });
   const draft = { enabled: true, strategy: 'ROUND_ROBIN', candidate_min_percent: 5, excluded_account_ids: [], rate_limit_cooldown_seconds: 60 };

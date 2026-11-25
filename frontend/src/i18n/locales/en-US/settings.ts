@@ -154,4 +154,7 @@ export const EN_SETTINGS = {
   settingsSubagentCustomTypeAdd: "Add type rule",
   settingsSubagentCustomTypeExists: "A rule for this exact typeName already exists",
   settingsSubagentRuleModelUnavailable: "Target model is currently disabled or missing; runtime safely falls back",
+  settingsConfigSaved: "Configuration saved",
+  settingsConfigSaveFailed: "Failed to save configuration: $error",
+  settingsOutboundProxySaveFailed: "Failed to save outbound proxy configuration: $error",
 } as const;

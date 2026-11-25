@@ -16,7 +16,7 @@ import * as dialogScaffold from '../src/components/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/ActivityFilterDialog.tsx';
 import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/domain/activity/activityDetailHelpers.ts';
 import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/domain/model/latencyStats.ts';
-import { useModelStore } from '../src/stores/useModelStore.ts';
+import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
@@ -184,9 +184,9 @@ test('prompt optimization remains a request record without diluting local main-s
 });
 
 test('prompt optimization details retain developer-only payloads and never claim the input was applied', () => {
-  const modelSnapshot = useModelStore.getInitialState();
+  const configSnapshot = useConfigStore.getInitialState();
   const themeSnapshot = useThemeStore.getInitialState();
-  const previousConfig = modelSnapshot.config;
+  const previousConfig = configSnapshot.config;
   const previousLanguage = themeSnapshot.language;
   // Keep the dialog contents testable without a browser portal or desktop runtime.
   const scaffold = spyOn(dialogScaffold, 'StudioDialogScaffold').mockImplementation(({ title, subtitle, children, actions }) =>
@@ -196,7 +196,7 @@ test('prompt optimization details retain developer-only payloads and never claim
       themeSnapshot.language = en ? 'en-US' : 'zh-CN';
       const dict = en ? L5_ACTIVITY_EN : L5_ACTIVITY_ZH;
       for (const developerMode of [false, true]) {
-        modelSnapshot.config = { developer_mode: developerMode };
+        configSnapshot.config = { developer_mode: developerMode };
         const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
           log: log({ id: 'optimize', timestamp: 1000, status_code: 200, duration_ms: 1000,
             path: '/studio/prompt-optimize', compression_state: 'prompt_optimize', session_id: 'real-session',
@@ -221,7 +221,7 @@ test('prompt optimization details retain developer-only payloads and never claim
     }
   } finally {
     scaffold.mockRestore();
-    modelSnapshot.config = previousConfig;
+    configSnapshot.config = previousConfig;
     themeSnapshot.language = previousLanguage;
   }
 });

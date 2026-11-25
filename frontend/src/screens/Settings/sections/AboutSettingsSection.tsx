@@ -201,7 +201,7 @@ interface AboutLinksProps {
 }
 
 function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
-  const { s } = useTranslation();
+  const { t, s } = useTranslation();
   const actionCards: AboutActionCardProps[] = [
     {
       icon: <Code2 size={16} />,
@@ -221,7 +221,12 @@ function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
       icon: <FolderCog size={16} />,
       title: s.settingsConfigDir || '配置目录',
       subtitle: s.settingsOpenConfigDir || '打开数据与模型配置文件',
-      onClick: () => void StudioApi.revealInFileManager(dataDir),
+      onClick: () => {
+        void StudioApi.revealInFileManager(dataDir).catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : s.commonUnknownError;
+          notify.error(t('settingsDataOpenDirFailed', { error: message || s.commonUnknownError }));
+        });
+      },
       disabled: !dataDir,
     },
   ];

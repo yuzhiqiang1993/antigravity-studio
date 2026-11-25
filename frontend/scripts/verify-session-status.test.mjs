@@ -31,6 +31,8 @@ test('status RPC uses generated method, validates results and preserves errors',
   await assert.rejects(StudioApi.getSessionsWithStatus(), (error) => error === failure);
   StudioService.getSessions = async () => [{ id: 'legacy' }];
   assert.deepEqual(await StudioApi.getSessions(), [{ id: 'legacy' }]);
+  StudioService.getSessions = async () => { throw failure; };
+  await assert.rejects(StudioApi.getSessions(), (error) => error === failure);
 });
 
 function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError = null, options = {}) {

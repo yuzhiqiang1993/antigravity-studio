@@ -5,7 +5,7 @@ import { ActivityDetailDialog } from '../../components/activity/ActivityDetailDi
 import { ModelLatencyStatsDialog } from '../../components/modelLatency/ModelLatencyStatsDialog';
 import type { ActivityLog } from '../../types';
 import { useActivityLogPayload } from '../../hooks/useActivityLogPayload';
-import { useModelStore } from '../../stores/useModelStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { type ActivityLogsQuery } from './useActivityLogsQuery';
 
 interface ScreenDialogsProps {
@@ -30,7 +30,7 @@ export function ActivityScreenDialogs({
   showLatencyStats, setShowLatencyStats, collectNonChatLogs,
 }: ScreenDialogsProps) {
   const { customRange, filter, query, pageData, setFilter, setCurrentPage } = data;
-  const developerMode = useModelStore((state) => Boolean(state.config?.developer_mode));
+  const developerMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
   const { payload: selectedPayload, loadingPayload } = useActivityLogPayload(selectedLog?.id ?? null, developerMode);
   return (
     <>

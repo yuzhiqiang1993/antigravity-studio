@@ -2,7 +2,7 @@ import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
 import { useAccountStore } from '../../stores/useAccountStore';
-import { useModelStore } from '../../stores/useModelStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useAccountViewStore } from '../../stores/useAccountViewStore';
 import { useTranslation } from '../../i18n';
@@ -67,7 +67,7 @@ export function useAccountsView(
   const quotaRefreshFailures = useAccountStore((state) => state.quotaRefreshFailures);
   const availabilityNowSeconds = useQuotaResetClock(quotas);
   const { t, s, language } = useTranslation();
-  const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
+  const isDebugMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
 
   // 1. 页面级视图与筛选状态
   const modelTab = useAccountViewStore((s) => s.modelTab);
@@ -91,9 +91,9 @@ export function useAccountsView(
   const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
   const quotaRefreshStates = useAccountStore((state) => state.quotaRefreshStates);
-  const quotaAutoRefreshEnabled = useModelStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
-  const quotaActiveIntervalSeconds = useModelStore((state) => state.config?.quota_active_interval_seconds ?? 60);
-  const quotaBackgroundIntervalSeconds = useModelStore((state) => state.config?.quota_background_interval_seconds ?? 1800);
+  const quotaAutoRefreshEnabled = useConfigStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
+  const quotaActiveIntervalSeconds = useConfigStore((state) => state.config?.quota_active_interval_seconds ?? 60);
+  const quotaBackgroundIntervalSeconds = useConfigStore((state) => state.config?.quota_background_interval_seconds ?? 1800);
   return {
     isDebugMode, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, language, customTags,

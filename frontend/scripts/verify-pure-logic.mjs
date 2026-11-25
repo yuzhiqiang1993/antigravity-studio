@@ -1135,7 +1135,7 @@ async function main() {
         setShowRelayConfigModal: (open) => effects.push(['modal', open]),
         accountPoolStrategyLabel: strategies.accountPoolStrategyLabel,
         language: 'zh-CN',
-        useModelStore: {
+        useConfigStore: {
           getState: () => ({
             fetchConfig: async () => {
               const lastWrite = writes.at(-1);
@@ -1513,15 +1513,23 @@ async function main() {
       value: { localStorage: globalThis.localStorage },
     });
     const { useThemeStore } = await loadModule('src/stores/useThemeStore.ts');
-    const { useNotificationStore } = await loadModule('src/stores/useNotificationStore.ts');
+    const { useConfigStore } = await loadModule('src/stores/useConfigStore.ts');
+    const { useNotificationStore, notify } = await loadModule('src/stores/useNotificationStore.ts');
+    const { runConfigSave: runStoreConfigSave, configSaveErrorMessage: formatConfigSaveError } =
+      await loadModule('src/utils/configSave.ts');
+    useConfigStore.setState({ config: backendConfig });
     useThemeStore.getState().syncFromConfig(backendConfig);
-    for (const [action, key, value, previous] of [
-      ['setThemeMode', 'themeMode', 'dark', 'light'],
-      ['setPalette', 'palette', 'blue', 'red'],
-      ['setLanguage', 'language', 'en-US', 'zh-CN'],
+    for (const [field, key, value, previous] of [
+      ['theme_mode', 'themeMode', 'dark', 'light'],
+      ['theme_palette', 'palette', 'blue', 'red'],
+      ['language', 'language', 'en-US', 'zh-CN'],
     ]) {
       useNotificationStore.getState().reset();
-      const pending = useThemeStore.getState()[action](value);
+      const pending = runStoreConfigSave(
+        () => useConfigStore.getState().patchAndSave({ [field]: value }),
+        () => {},
+        (error) => notify.error(formatConfigSaveError(error)),
+      );
       check('theme pending does not publish ' + key, useThemeStore.getState()[key], previous);
       await pending;
       check('theme save rejection preserves ' + key, useThemeStore.getState()[key], previous);
@@ -1529,27 +1537,30 @@ async function main() {
         JSON.parse(memoryStorage.get('antigravity_studio_theme')).state[key], previous);
       check('theme save rejection reports error ' + key, useNotificationStore.getState().notice?.kind, 'ERROR');
     }
-    const { useModelStore } = await loadModule('src/stores/useModelStore.ts');
-    useModelStore.setState({ config: backendConfig });
     const readsBeforeFailedSaves = configReads;
     for (const [name, action] of [
-      ['model.saveConfig', () => useModelStore.getState().saveConfig({ ...backendConfig, theme_mode: 'dark' })],
-      ['model.saveProvider', () => useModelStore.getState().saveProvider({ id: 'new' })],
-      ['model.deleteProvider', () => useModelStore.getState().deleteProvider('existing')],
+      ['config.saveConfig', () => useConfigStore.getState().saveConfig({ ...backendConfig, theme_mode: 'dark' })],
+      ['config.patchAndSave', () => useConfigStore.getState().patchAndSave({ theme_mode: 'dark' })],
+      ['config.saveProvider', () => useConfigStore.getState().saveProvider({ id: 'new' })],
+      ['config.deleteProvider', () => useConfigStore.getState().deleteProvider('existing')],
     ]) {
       await expectSaveRejection(name + ' propagates rejection', action);
       check(name + ' does not publish failed config',
-        useModelStore.getState().config === backendConfig, true);
+        useConfigStore.getState().config === backendConfig, true);
     }
     check('store rejection skips success refresh', configReads, readsBeforeFailedSaves);
     failNativeSave = false;
-    for (const [action, key, value, field] of [
-      ['setThemeMode', 'themeMode', 'dark', 'theme_mode'],
-      ['setPalette', 'palette', 'blue', 'theme_palette'],
-      ['setLanguage', 'language', 'en-US', 'language'],
+    for (const [field, key, value] of [
+      ['theme_mode', 'themeMode', 'dark'],
+      ['theme_palette', 'palette', 'blue'],
+      ['language', 'language', 'en-US'],
     ]) {
       useNotificationStore.getState().reset();
-      await useThemeStore.getState()[action](value);
+      await runStoreConfigSave(
+        () => useConfigStore.getState().patchAndSave({ [field]: value }),
+        () => {},
+        (error) => notify.error(formatConfigSaveError(error)),
+      );
       check('theme successful save publishes ' + key, useThemeStore.getState()[key], value);
       check('theme successful save persists ' + key, backendConfig[field], value);
       check('theme successful save updates local storage ' + key,
@@ -1558,9 +1569,9 @@ async function main() {
     }
     const savedConfig = { ...backendConfig, theme_mode: 'system' };
     const readsBeforeSuccess = configReads;
-    await useModelStore.getState().saveConfig(savedConfig);
-    check('model store refreshes after success', configReads, readsBeforeSuccess + 1);
-    check('model store adopts saved config', useModelStore.getState().config === savedConfig, true);
+    await useConfigStore.getState().saveConfig(savedConfig);
+    check('config store refreshes after success', configReads, readsBeforeSuccess + 1);
+    check('config store adopts saved config', useConfigStore.getState().config === savedConfig, true);
     await new Promise(setImmediate);
     check('save paths leave no unhandled rejections', unhandledSaves, []);
 

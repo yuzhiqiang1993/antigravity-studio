@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { AppConfig, ProviderConfig } from '../types';
 import { StudioApi } from '../ipc/bindings';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
-import { registerThemeConfigBridge, useThemeStore } from './useThemeStore';
+import { useThemeStore } from './useThemeStore';
 
 const configReadGuard = createLatestRequestGuard();
 
@@ -10,6 +10,8 @@ export interface ConfigState {
   config: AppConfig | null;
   fetchConfig: () => Promise<AppConfig | null>;
   saveConfig: (cfg: AppConfig) => Promise<void>;
+  /** 合并局部配置补丁并持久化，成功后回刷真源并同步主题外观状态。 */
+  patchAndSave: (patch: Partial<AppConfig>, fallbackConfig?: AppConfig | null) => Promise<void>;
   saveProvider: (provider: ProviderConfig) => Promise<void>;
   deleteProvider: (providerId: string) => Promise<void>;
   /** 按配置版本归并后端推送或已持久化的快照（不触发额外 RPC，并自动同步主题与语言）。 */
@@ -44,6 +46,14 @@ export const useConfigStore = create<ConfigState>()((set, get) => ({
   saveConfig: async (cfg: AppConfig) => {
     await StudioApi.saveConfig(cfg);
     await get().fetchConfig();
+  },
+
+  patchAndSave: async (patch: Partial<AppConfig>, fallbackConfig?: AppConfig | null) => {
+    const current = get().config ?? fallbackConfig ?? (await get().fetchConfig());
+    if (!current) {
+      throw new Error('Configuration not loaded');
+    }
+    await get().saveConfig({ ...current, ...patch });
   },
 
   saveProvider: async (provider: ProviderConfig) => {
@@ -92,10 +102,3 @@ export const useConfigStore = create<ConfigState>()((set, get) => ({
     }
   },
 }));
-
-// 向 useThemeStore 注入单源配置桥：优先复用内存已加载的 AppConfig，落盘后同步更新唯一真源。
-registerThemeConfigBridge({
-  getCurrentConfig: () => useConfigStore.getState().config,
-  applyConfig: (cfg) => useConfigStore.getState().applyConfig(cfg),
-  refreshConfig: () => useConfigStore.getState().fetchConfig(),
-});

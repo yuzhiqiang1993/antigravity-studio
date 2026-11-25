@@ -7,7 +7,7 @@ import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import { ModelPricingOverrideDialog } from '../../components/ModelPricingOverrideDialog';
 import type { ModelPricingTarget } from '../../domain/usage/pricingOverrideUtils';
 import type { UsageStats, DailyUsageBucket, UsageModelBucket } from '../../types';
-import { useModelStore } from '../../stores/useModelStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { useTranslation } from '../../i18n';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useUsageStore } from '../../stores/useUsageStore';
@@ -39,7 +39,7 @@ export const UsageScreen: React.FC = () => {
 
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
   const [pricingTarget, setPricingTarget] = useState<ModelPricingTarget | null>(null);
-  const pricingOverrides = useModelStore((st) => st.config?.pricing_overrides);
+  const pricingOverrides = useConfigStore((st) => st.config?.pricing_overrides);
 
   const handleOpenPricingModal = useCallback((bucket: UsageModelBucket) => {
     setPricingTarget({
@@ -116,7 +116,7 @@ export const UsageScreen: React.FC = () => {
         pricingOverrides={pricingOverrides}
         onDismiss={() => setPricingTarget(null)}
         onSaved={async () => {
-          await useModelStore.getState().fetchConfig();
+          await useConfigStore.getState().fetchConfig();
           await fetchStats(true);
         }}
       />

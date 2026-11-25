@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
@@ -60,7 +61,7 @@ export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
     setRelaySaving(true);
     try {
       await StudioApi.setRelayConfig(next, expectedRevision);
-      await useModelStore.getState().fetchConfig();
+      await useConfigStore.getState().fetchConfig();
       notify.success(successMessage);
       // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
       void refreshServingState().catch((error) => {
@@ -75,8 +76,8 @@ export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
 
   const refreshRelayConfig = async () => {
     const config = await StudioApi.getConfig();
-    useModelStore.getState().applyConfig(config);
-    const latest = useModelStore.getState().config;
+    useConfigStore.getState().applyConfig(config);
+    const latest = useConfigStore.getState().config;
     if (!latest?.account_pool_relay_config || latest.config_revision == null) {
       throw new Error(t('accountsRelayConfigUnavailable'));
     }
@@ -166,27 +167,27 @@ type UseRelayConfigActionsOptions = {
 function useRelaySettingsSnapshot(
   { quotas }: UseRelayConfigActionsOptions
 ) {
-  const configRevision = useModelStore((state) => state.config?.config_revision ?? null);
-  const relayEnabled = useModelStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
-  const modelDispatchEnabled = useModelStore((state) =>
+  const configRevision = useConfigStore((state) => state.config?.config_revision ?? null);
+  const relayEnabled = useConfigStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
+  const modelDispatchEnabled = useConfigStore((state) =>
     resolveModelDispatchEnabled(state.config?.account_pool_relay_config)
   );
-  const relayStrategy = useModelStore((state) =>
+  const relayStrategy = useConfigStore((state) =>
     resolveCorePoolStrategy(state.config?.account_pool_relay_config)
   );
-  const candidateMinPercent = useModelStore(
+  const candidateMinPercent = useConfigStore(
     (state) => state.config?.account_pool_relay_config?.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
   );
-  const rateLimitCooldownSeconds = useModelStore(
+  const rateLimitCooldownSeconds = useConfigStore(
     (state) => state.config?.account_pool_relay_config?.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS
   );
-  const excludedAccountIds = useModelStore(
+  const excludedAccountIds = useConfigStore(
     useShallow((state) => state.config?.account_pool_relay_config?.excluded_account_ids ?? [])
   );
-  const modelPriorityFallback = useModelStore(
+  const modelPriorityFallback = useConfigStore(
     (state) => state.config?.account_pool_relay_config?.model_priority_fallback
   );
-  const modelPreferredAccounts = useModelStore(
+  const modelPreferredAccounts = useConfigStore(
     (state) => state.config?.account_pool_relay_config?.model_preferred_accounts ?? EMPTY_PREFERRED_MODELS_MAP
   );
   const officialCatalogModels = useModelStore((state) => state.officialCatalog?.models);

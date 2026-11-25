@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { ActivityLog } from '../../types';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { activityGenerationTps, activityThroughputTps } from '../../domain/activity/activityRow';
@@ -17,8 +18,8 @@ import {
 
 export function useActivityDetailModel(log: ActivityLog | null) {
   const { s, language } = useTranslation();
-  const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
-  const appConfig = useModelStore((state) => state.config);
+  const isDebugMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
+  const appConfig = useConfigStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const storeSessions = useSessionStore((state) => state.sessions);
   const en = language === 'en-US';

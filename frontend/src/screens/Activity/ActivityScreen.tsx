@@ -7,7 +7,7 @@ import type { ActivityLog } from '../../types';
 import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
-import { useModelStore } from '../../stores/useModelStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { useActivityLogsQuery, type ActivityLogsQuery } from './useActivityLogsQuery';
 import { createDefaultActivityStats, type ActivityStatsSnapshot } from '../../domain/activity/activitySummary';
 import { ActivityScreenControls } from './ActivityScreenControls';
@@ -23,7 +23,7 @@ function useActivityPreferences() {
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
-  const modelConfig = useModelStore((state) => state.config);
+  const modelConfig = useConfigStore((state) => state.config);
   useEffect(() => {
     const cfg = modelConfig as any;
     if (!cfg) return;

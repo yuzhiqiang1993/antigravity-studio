@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { notify } from '../../../stores/useNotificationStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import { resolveAccountHostEmails } from '../../../domain/quota/accountActivity';
 import { displayMaskedEmail, maskTextEmails } from '../../../utils/privacy';
@@ -32,8 +33,8 @@ interface CatalogSourceParams {
 }
 
 function useCatalogSnapshot() {
-  const applyConfig = useModelStore((state) => state.applyConfig);
-  const patchConfig = useModelStore((state) => state.patchConfig);
+  const applyConfig = useConfigStore((state) => state.applyConfig);
+  const patchConfig = useConfigStore((state) => state.patchConfig);
   const storeCatalog = useModelStore((state) => state.officialCatalog);
   const catalogSource = useModelStore((state) => state.catalogSource);
   const catalogSuspended = useModelStore((state) => state.catalogSuspended);

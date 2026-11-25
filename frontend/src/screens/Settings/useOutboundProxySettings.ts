@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import type { AppConfig } from "../../types";
 import { useTranslation } from "../../i18n";
 import { StudioApi } from "../../ipc/bindings";
+import { useConfigStore } from "../../stores/useConfigStore";
 import { notify } from "../../stores/useNotificationStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import type { OutboundProxyInspection } from "../../types/ipc";
@@ -15,15 +16,13 @@ import { type SettingsSectionId } from "./components/SettingsSection";
 
 interface UseOutboundProxySettingsProps {
   activeTab: SettingsSectionId;
-  localConfig: AppConfig | null;
-  setLocalConfig: React.Dispatch<React.SetStateAction<AppConfig | null>>;
+  activeConfig: AppConfig | null;
   onRefresh: () => void;
 }
 
 export function useOutboundProxySettings({
   activeTab,
-  localConfig,
-  setLocalConfig,
+  activeConfig,
   onRefresh,
 }: UseOutboundProxySettingsProps) {
   const { t, s } = useTranslation();
@@ -31,6 +30,12 @@ export function useOutboundProxySettings({
   const [isTestingOutbound, setIsTestingOutbound] = useState(false);
   const [outboundTestResult, setOutboundTestResult] = useState<OutboundProxyTestResult | null>(null);
   const [outboundInspection, setOutboundInspection] = useState<OutboundProxyInspection | null>(null);
+  const [rollbackNonce, setRollbackNonce] = useState(0);
+
+  const savedOutboundConfig = useMemo(
+    () => readOutboundProxy(activeConfig),
+    [activeConfig, rollbackNonce],
+  );
 
   const inspectOutbound = useCallback(async (draft: OutboundProxyDraft) => {
     try {
@@ -50,10 +55,10 @@ export function useOutboundProxySettings({
   }, []);
 
   useEffect(() => {
-    if (activeTab === "network" && localConfig) {
-      void inspectOutbound(readOutboundProxy(localConfig));
+    if (activeTab === "network" && activeConfig) {
+      void inspectOutbound(readOutboundProxy(activeConfig));
     }
-  }, [activeTab, localConfig, inspectOutbound]);
+  }, [activeTab, activeConfig, inspectOutbound]);
 
   const handleTestOutboundProxy = async (draft: OutboundProxyDraft) => {
     setIsTestingOutbound(true);
@@ -98,25 +103,24 @@ export function useOutboundProxySettings({
   };
 
   const handleSaveOutboundProxy = async (draft: OutboundProxyDraft) => {
-    if (!localConfig) return;
-    const updated = writeOutboundProxy(localConfig, draft);
+    if (!activeConfig) return;
+    const updated = writeOutboundProxy(activeConfig, draft);
     await runConfigSave(
-      () => StudioApi.saveConfig(updated),
+      () => useConfigStore.getState().patchAndSave({ outbound_proxy: updated.outbound_proxy }, activeConfig),
       () => {
-        setLocalConfig(updated);
         notify.success(s.settingsOutboundProxySaved);
         onRefresh();
       },
       (error) => {
         // 触发 savedConfig 同步，恢复卡片中已乐观修改的代理草稿。
-        setLocalConfig((current) => current ? { ...current } : current);
-        notify.error(`保存出站代理配置失败: ${configSaveErrorMessage(error)}`);
+        setRollbackNonce((n) => n + 1);
+        notify.error(t('settingsOutboundProxySaveFailed', { error: configSaveErrorMessage(error) }));
       },
     );
   };
 
   return {
-    outboundInspection, isTestingOutbound, outboundTestResult, handleSaveOutboundProxy,
-    handleTestOutboundProxy, setOutboundTestResult
+    outboundInspection, isTestingOutbound, outboundTestResult, savedOutboundConfig,
+    handleSaveOutboundProxy, handleTestOutboundProxy, setOutboundTestResult,
   };
 }

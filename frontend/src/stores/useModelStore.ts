@@ -1,6 +1,5 @@
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
-import type { AppConfig, ProviderConfig } from '../types';
 import type { EffectiveContextProfile, OfficialCatalogSnapshot } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
 import { useConfigStore } from './useConfigStore';
@@ -8,14 +7,11 @@ import { useConfigStore } from './useConfigStore';
 let ensureAvailableCatalogInFlight: { version: number; promise: Promise<void> } | null = null;
 
 export interface ModelState {
-  /** 从 useConfigStore 唯一真源单向同步的配置镜像（保持既有调用方只读兼容）。 */
-  config: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   /** 后端 `ResolveModelContextProfiles` 返回的权威上下文画像缓存（配置/目录变更时自动清空）。 */
   resolvedContextProfiles: Record<string, EffectiveContextProfile>;
   ensureContextProfiles: (modelIDs: string[]) => Promise<void>;
 
-  fetchConfig: () => Promise<void>;
   catalogSource: string;
   catalogVersion: number;
   catalogReadSequence: number;
@@ -29,13 +25,6 @@ export interface ModelState {
   suspendCatalog: (suspended: boolean) => void;
   fetchOfficialCatalog: (version?: number) => Promise<void>;
   refreshOfficialCatalog: () => Promise<void>;
-  saveConfig: (cfg: AppConfig) => Promise<void>;
-  saveProvider: (provider: ProviderConfig) => Promise<void>;
-  deleteProvider: (providerId: string) => Promise<void>;
-  /** 委托给 useConfigStore 按配置版本归并后端推送或已持久化快照。 */
-  applyConfig: (cfg: AppConfig) => void;
-  /** 委托给 useConfigStore 本地乐观补丁，用于开关类操作的即时 UI 反馈。 */
-  patchConfig: (patch: Partial<AppConfig>) => void;
 }
 
 const createContextProfileActions: ActionSlice<ModelState,
@@ -48,11 +37,11 @@ const createContextProfileActions: ActionSlice<ModelState,
     );
     if (missing.length === 0) return;
     const version = get().catalogVersion;
-    const configRev = get().config?.config_revision ?? 0;
+    const configRev = useConfigStore.getState().config?.config_revision ?? 0;
     const resolved = await StudioApi.resolveModelContextProfiles(missing);
     if (
       version !== get().catalogVersion ||
-      configRev !== (get().config?.config_revision ?? 0) ||
+      configRev !== (useConfigStore.getState().config?.config_revision ?? 0) ||
       !resolved ||
       Object.keys(resolved).length === 0
     ) {
@@ -165,56 +154,7 @@ const createCatalogActions: ActionSlice<ModelState,
   },
 });
 
-const createConfigActions: ActionSlice<ModelState,
-  'fetchConfig' | 'saveConfig' | 'saveProvider' | 'deleteProvider' | 'applyConfig' | 'patchConfig'
-> = (_set, get) => ({
-  fetchConfig: async () => {
-    await useConfigStore.getState().fetchConfig();
-  },
-
-  saveConfig: async (cfg: AppConfig) => {
-    await useConfigStore.getState().saveConfig(cfg);
-  },
-
-  saveProvider: async (provider: ProviderConfig) => {
-    const config = useConfigStore.getState().config ?? get().config;
-    if (!config) return;
-    if (!useConfigStore.getState().config) {
-      useConfigStore.setState({ config });
-    }
-    await useConfigStore.getState().saveProvider(provider);
-  },
-
-  deleteProvider: async (providerId: string) => {
-    const config = useConfigStore.getState().config ?? get().config;
-    if (!config || !config.providers) return;
-    if (!useConfigStore.getState().config) {
-      useConfigStore.setState({ config });
-    }
-    await useConfigStore.getState().deleteProvider(providerId);
-  },
-
-  applyConfig: (cfg: AppConfig) => {
-    if (!cfg) return;
-    // 同步单测中直接 setState 写入 useModelStore.config 的基线，防止版本号判断出现偏差
-    const localRevision = get().config?.config_revision ?? 0;
-    const storeRevision = useConfigStore.getState().config?.config_revision ?? 0;
-    if (localRevision > storeRevision && get().config) {
-      useConfigStore.setState({ config: get().config });
-    }
-    useConfigStore.getState().applyConfig(cfg);
-  },
-
-  patchConfig: (patch: Partial<AppConfig>) => {
-    if (!useConfigStore.getState().config && get().config) {
-      useConfigStore.setState({ config: get().config });
-    }
-    useConfigStore.getState().patchConfig(patch);
-  },
-});
-
 export const useModelStore = create<ModelState>()((...args) => ({
-  config: useConfigStore.getState().config,
   officialCatalog: null,
   resolvedContextProfiles: {},
   catalogSource: '',
@@ -226,19 +166,19 @@ export const useModelStore = create<ModelState>()((...args) => ({
   catalogRefreshing: false,
   ...createContextProfileActions(...args),
   ...createCatalogActions(...args),
-  ...createConfigActions(...args),
 }));
 
-// 单向订阅唯一真源 useConfigStore：同步配置镜像并在官方目录来源变化时使目录缓存失效。
+// 单向订阅唯一真源 useConfigStore：在官方目录来源变化时使目录缓存失效，并清空上下文画像缓存。
 // 冷启动未绑定显式 catalogSource 时首次拉取配置不清空并发加载的官方目录；若已选定来源且与新配置冲突则正常失效。
 useConfigStore.subscribe((nextState, prevState) => {
   const nextCfg = nextState.config;
-  if (nextCfg === prevState.config) return;
+  const prevCfg = prevState.config;
+  if (nextCfg === prevCfg) return;
   useModelStore.setState((state) => {
     const changed =
-      state.config !== null
-        ? state.config.official_catalog_host !== nextCfg?.official_catalog_host ||
-          state.config.official_catalog_account_id !== nextCfg?.official_catalog_account_id
+      prevCfg !== null
+        ? prevCfg.official_catalog_host !== nextCfg?.official_catalog_host ||
+          prevCfg.official_catalog_account_id !== nextCfg?.official_catalog_account_id
         : state.catalogSource !== '' &&
           Boolean(
             (nextCfg?.official_catalog_account_id &&
@@ -249,13 +189,12 @@ useConfigStore.subscribe((nextState, prevState) => {
           );
     return changed
       ? {
-          config: nextCfg,
           officialCatalog: null,
           resolvedContextProfiles: {},
           catalogVersion: state.catalogVersion + 1,
           catalogRefreshing: false,
           catalogError: null,
         }
-      : { config: nextCfg, resolvedContextProfiles: {} };
+      : { resolvedContextProfiles: {} };
   });
 });

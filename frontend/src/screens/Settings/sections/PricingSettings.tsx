@@ -5,7 +5,7 @@ import { useTranslation } from '../../../i18n';
 import { SettingRow } from '../../../components/SettingRow';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import {
   stripProviderScopePrefix,
   summarizePricingOverride,
@@ -171,7 +171,7 @@ export function PricingOverrideSettings({
                     onClick={async () => {
                       try {
                         await StudioApi.setModelPricingOverride(ruleKey, null);
-                        await useModelStore.getState().fetchConfig();
+                        await useConfigStore.getState().fetchConfig();
                         notify.success(s.usagePricingResetSuccess);
                       } catch (err: any) {
                         notify.error(t('usagePricingSaveFailed', { error: err?.message || s.commonUnknownError }));

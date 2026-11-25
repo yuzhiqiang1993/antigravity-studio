@@ -1,12 +1,8 @@
 import { useGatewayPort, MIN_GATEWAY_PORT, MAX_GATEWAY_PORT } from './useGatewayPort';
 import type { useOutboundProxySettings } from './useOutboundProxySettings';
 import { Network, RefreshCw } from "lucide-react";
-import type { AppConfig } from "../../types";
 import { useTranslation } from "../../i18n";
-import {
-  OutboundProxySettingsCard,
-  readOutboundProxy,
-} from "./components/OutboundProxySettingsCard";
+import { OutboundProxySettingsCard } from "./components/OutboundProxySettingsCard";
 import { NetworkDiagnosisCard } from "./components/NetworkDiagnosisCard";
 import { SettingsCard, SettingRow } from "../../components/SettingRow";
 
@@ -69,10 +65,9 @@ function GatewayPortSetting({
 interface NetworkSettingsTabProps {
   gateway: ReturnType<typeof useGatewayPort>;
   outbound: ReturnType<typeof useOutboundProxySettings>;
-  localConfig: AppConfig | null;
 }
 
-export function NetworkSettingsTab({ gateway, outbound, localConfig }: NetworkSettingsTabProps) {
+export function NetworkSettingsTab({ gateway, outbound }: NetworkSettingsTabProps) {
   const { s } = useTranslation();
   const { outboundInspection } = outbound;
   return (
@@ -87,7 +82,7 @@ export function NetworkSettingsTab({ gateway, outbound, localConfig }: NetworkSe
       <OutboundProxySettingsCard
         title={s.settingsOutboundCardTitle || "出站网络代理"}
         icon={<Network size={18} />}
-        savedConfig={readOutboundProxy(localConfig)}
+        savedConfig={outbound.savedOutboundConfig}
         inspection={outboundInspection}
         environmentProxyLabel={
           outboundInspection?.environment_proxy

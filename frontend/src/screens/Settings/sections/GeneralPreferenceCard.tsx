@@ -13,9 +13,12 @@ import type { AppConfig } from '../../../types';
 import type { TitleModelOption } from '../../../types/ipc';
 import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
 import { useTranslation } from '../../../i18n';
+import { useConfigStore } from '../../../stores/useConfigStore';
+import { notify } from '../../../stores/useNotificationStore';
 import { useThemeStore } from '../../../stores/useThemeStore';
-import type { ThemePaletteId } from '../../../theme/tokens';
+import { type ThemePaletteId, normalizePaletteId } from '../../../theme/tokens';
 import { Palettes } from '../../../theme/palettes';
+import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioSwitch } from '../../../components/StudioSwitch';
@@ -23,6 +26,30 @@ import { StudioApi } from '../../../ipc/bindings';
 
 /** 主题调色板选项：白曜 / 赤霞 / 绿岚 / 蓝海。 */
 const PALETTE_IDS: ThemePaletteId[] = ['white', 'red', 'green', 'blue'];
+
+function useAppearancePreferences() {
+  const { t } = useTranslation();
+
+  const saveAppearancePatch = (
+    patch: Partial<AppConfig>,
+    errorKey: 'storeSaveThemeFailed' | 'storeSavePaletteFailed' | 'storeSaveLanguageFailed',
+  ) => {
+    void runConfigSave(
+      () => useConfigStore.getState().patchAndSave(patch),
+      () => {},
+      (error) => notify.error(t(errorKey, { error: configSaveErrorMessage(error) })),
+    );
+  };
+
+  return {
+    setThemeMode: (theme_mode: 'system' | 'light' | 'dark') =>
+      saveAppearancePatch({ theme_mode }, 'storeSaveThemeFailed'),
+    setPalette: (palette: ThemePaletteId) =>
+      saveAppearancePatch({ theme_palette: normalizePaletteId(palette) }, 'storeSavePaletteFailed'),
+    setLanguage: (language: 'zh-CN' | 'en-US') =>
+      saveAppearancePatch({ language }, 'storeSaveLanguageFailed'),
+  };
+}
 
 interface AppearancePreferencesProps {
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
@@ -33,9 +60,7 @@ function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
   const themeMode = useThemeStore((st) => st.themeMode);
   const palette = useThemeStore((st) => st.palette);
   const reduceMotion = useThemeStore((st) => st.reduceMotion);
-  const setThemeMode = useThemeStore((st) => st.setThemeMode);
-  const setPalette = useThemeStore((st) => st.setPalette);
-  const setLanguage = useThemeStore((st) => st.setLanguage);
+  const { setThemeMode, setPalette, setLanguage } = useAppearancePreferences();
   const setReduceMotion = useThemeStore((st) => st.setReduceMotion);
 
   return (

@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from '../../i18n';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useSessionStore } from '../../stores/useSessionStore';
-import { useModelStore } from '../../stores/useModelStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { DEFAULT_SESSION_FILTER, type SessionSummary, type SessionUiState } from './types';
 import { updateWithSessions, updateFilter, isSameSessionSummary } from './filterAndSorter';
 import { getSessionRefreshDelay } from './autoRefresh';
@@ -133,8 +133,8 @@ export function useSessionPageState({
   const loadSessionsAfterMutation = useSessionStore((state) => state.fetchSessionsAfterMutation);
   const pendingSearchQuery = useSessionStore((state) => state.searchQuery);
   const isPageVisible = usePageVisibility();
-  const sessionAutoRefreshSeconds = useModelStore((state) => state.config?.session_auto_refresh_seconds);
-  const configLoaded = sessionAutoRefreshSeconds !== undefined || Boolean(useModelStore.getState().config);
+  const sessionAutoRefreshSeconds = useConfigStore((state) => state.config?.session_auto_refresh_seconds);
+  const configLoaded = sessionAutoRefreshSeconds !== undefined || Boolean(useConfigStore.getState().config);
 
   const [uiState, setUiState] = useState<SessionUiState>(() => updateWithSessions({
     sessions: [],

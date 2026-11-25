@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
@@ -72,6 +73,7 @@ test('default catalog identity follows the effective host, including explicit lo
 test('catalog switching rejects stale reads and syncs; read failures propagate', async () => {
   const originalRead = StudioApi.getOfficialCatalog;
   const originalSync = StudioApi.syncOfficialModels;
+  const initialConfig = useConfigStore.getState();
   const initial = useModelStore.getState();
   const store = () => useModelStore.getState();
   try {
@@ -102,11 +104,11 @@ test('catalog switching rejects stale reads and syncs; read failures propagate',
     StudioApi.getOfficialCatalog = async () => ({ models: [{ catalog_model_id: 'new' }] });
     await store().refreshOfficialCatalog();
     assert.equal(store().officialCatalog.models[0].catalog_model_id, 'new');
-    store().applyConfig({ config_revision: 1, official_catalog_account_id: 'account-c' });
+    useConfigStore.getState().applyConfig({ config_revision: 1, official_catalog_account_id: 'account-c' });
     assert.equal(store().officialCatalog, null);
-    assert.equal(store().config.official_catalog_account_id, 'account-c');
-    store().applyConfig({ config_revision: 0, official_catalog_account_id: 'account-a' });
-    assert.equal(store().config.official_catalog_account_id, 'account-c');
+    assert.equal(useConfigStore.getState().config.official_catalog_account_id, 'account-c');
+    useConfigStore.getState().applyConfig({ config_revision: 0, official_catalog_account_id: 'account-a' });
+    assert.equal(useConfigStore.getState().config.official_catalog_account_id, 'account-c');
     store().suspendCatalog(true);
     await store().fetchOfficialCatalog();
     assert.equal(store().officialCatalog, null);
@@ -114,6 +116,7 @@ test('catalog switching rejects stale reads and syncs; read failures propagate',
   } finally {
     StudioApi.getOfficialCatalog = originalRead;
     StudioApi.syncOfficialModels = originalSync;
+    useConfigStore.setState(initialConfig, true);
     useModelStore.setState(initial, true);
   }
 });

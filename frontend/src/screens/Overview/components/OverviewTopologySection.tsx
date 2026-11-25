@@ -13,7 +13,7 @@ import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar } from '../TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
@@ -136,7 +136,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
     useTopologyStageLayout(normalizedSessions, measured, model);
   const [hoveredRequestId, setHoveredRequestId] = useState<string | null>(null);
 
-  const relayEnabled = useModelStore((st) => st.config?.account_pool_relay_config?.enabled);
+  const relayEnabled = useConfigStore((st) => st.config?.account_pool_relay_config?.enabled);
   const gatewayPort = resolveGatewayPort(summary?.proxy_port);
   const isGatewayRunning = summary?.is_running ?? true;
   const totalRequestsToday = summary?.today_requests ?? (summary?.total_requests ?? 0);

@@ -1,19 +1,17 @@
 import React from 'react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
-import { StudioApi } from '../../../ipc/bindings';
-import { notify } from '../../../stores/useNotificationStore';
-import { useAccountStore } from '../../../stores/useAccountStore';
-import { useModelStore } from '../../../stores/useModelStore';
-import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useTranslation } from '../../../i18n';
 import {
   AccountPoolRelayConfig,
-  maskEmail,
   resolveAccountAnomaly,
   resolveAccountTier,
   toUiModel,
 } from '../../../domain/quota/types';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
+import {
+  useAccountDialogMutations,
+  type AccountDialogMutations,
+} from '../hooks/useAccountDialogMutations';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./AddAccountModal').then(m => ({ default: m.AddAccountModal })));
@@ -123,6 +121,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = (props) =
     setShowWakeModal, setWakeAccountId } = props;
 
   const dialogStringsState = useDialogStrings();
+  const mutations = useAccountDialogMutations(props);
 
   return (
     <>
@@ -138,11 +137,11 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = (props) =
         />
       )}
 
-      {renderSwitchDialog(props, dialogStringsState)}
+      {renderSwitchDialog(props, mutations)}
 
-      {renderAccountMaintenance(props, dialogStringsState)}
+      {renderAccountMaintenance(props, dialogStringsState, mutations)}
 
-      {renderTagDialogs(props, dialogStringsState)}
+      {renderTagDialogs(props, mutations)}
 
       {/* 单账号代理配置弹窗 */}
       {showProxyModal && accountForProxy && (
@@ -152,12 +151,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = (props) =
             setShowProxyModal(false);
             setAccountForProxy(null);
           }}
-          onSave={async (cfg) => {
-            await StudioApi.updateAccountProxyConfig(accountForProxy.id, cfg);
-            setShowProxyModal(false);
-            setAccountForProxy(null);
-            onRefresh();
-          }}
+          onSave={mutations.saveProxyConfig}
         />
       )}
 
@@ -177,7 +171,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = (props) =
         />
       )}
 
-      {renderPoolDialogs(props, dialogStringsState)}
+      {renderPoolDialogs(props, mutations)}
     </>
   );
 };
@@ -191,105 +185,37 @@ function useDialogStrings(
 
 function renderSwitchDialog(
   { showSwitchModal, accountToSwitch, quotas, hosts, refreshSwitchHosts, isPrivacyMode, isDark,
-    switchingAccountId, beginSwitchFeedback, setSwitchingAccountId, setShowSwitchModal,
-    setAccountToSwitch, finishSwitchFeedback, refreshHostActiveEmails, refreshServingState, onRefresh }: AccountsDialogsHostProps,
-  { t }: ReturnType<typeof useDialogStrings>
+    setShowSwitchModal, setAccountToSwitch }: AccountsDialogsHostProps,
+  mutations: AccountDialogMutations,
 ) {
   return (
     <>
       {/* 账号切换前确认需要重启的宿主 */}
-      {showSwitchModal && accountToSwitch && (() => {
-        return (
-          <AccountSwitchDialog
-            targetAccount={accountToSwitch}
-            snapshot={quotas[accountToSwitch.id]}
-            tier={resolveAccountTier(quotas[accountToSwitch.id])}
-            hosts={hosts}
-            onRefreshHosts={refreshSwitchHosts}
-            isPrivacyMode={isPrivacyMode}
-            isSwitching={false}
-            isDark={isDark}
-            onConfirm={async (payload) => {
-              const acc = accountToSwitch;
-              if (!acc || switchingAccountId !== null) return;
-
-              const switchedAccountId = acc.id;
-              const feedbackId = beginSwitchFeedback(switchedAccountId);
-              setSwitchingAccountId(switchedAccountId);
-              setShowSwitchModal(false);
-              setAccountToSwitch(null);
-              notify.info(
-                t('accountsSwitchStarted', { email: isPrivacyMode ? maskEmail(acc.profile?.email || '') : acc.profile?.email || acc.id })
-              );
-              try {
-                const report = await StudioApi.switchAccount({
-                  targetAccountId: acc.id,
-                  applyToIde: payload.applyToIde,
-                  applyToAppCli: payload.applyToAppCli,
-                  restartIde: payload.restartIde,
-                  restartApp: payload.restartApp,
-                  restartVsCode: payload.restartVsCode,
-                });
-
-                const hasFailedTarget = Object.values(report?.targets ?? {}).some((target) => target.status === 'FAILED');
-                const switched = report?.primaryAccountUpdated && report.overallStatus !== 'ERROR';
-                const kind = switched ? (hasFailedTarget ? 'WARNING' : 'SUCCESS') : 'ERROR';
-                const summary = switched
-                  ? t(hasFailedTarget ? 'noticeSwitchPartial' : 'accountsHostSwitchSuccess')
-                  : t(report?.overallStatus === 'WARNING' ? 'accountsSwitchPrimaryNotUpdated' : 'accountsHostSwitchFailed');
-
-                if (kind === 'SUCCESS') notify.success(summary);
-                else if (kind === 'WARNING') notify.warning(summary);
-                else notify.error(summary);
-                finishSwitchFeedback(switchedAccountId, feedbackId, summary, kind);
-
-                await StudioApi.syncHostAccounts().catch(() => []);
-                await Promise.all([
-                  useOverviewStore.getState().fetchHosts(),
-                  refreshHostActiveEmails().catch(() => { }),
-                  refreshServingState(),
-                ]);
-                if (
-                  report &&
-                  (report.ide.status === 'CONFIRMED' ||
-                    report.ide.status === 'PENDING_RESTART' ||
-                    report.appCli.status === 'CONFIRMED' ||
-                    report.appCli.status === 'PENDING_RESTART')
-                ) {
-                  await StudioApi.syncOfficialModels().catch(() => { });
-                }
-                await useModelStore.getState().fetchConfig();
-                onRefresh();
-              } catch {
-                const message = t('accountsHostSwitchFailed');
-                notify.error(message);
-                finishSwitchFeedback(switchedAccountId, feedbackId, message, 'ERROR');
-                await StudioApi.syncHostAccounts().catch(() => []);
-                await Promise.all([
-                  useOverviewStore.getState().fetchHosts(),
-                  refreshHostActiveEmails().catch(() => { }),
-                  refreshServingState(),
-                ]);
-                onRefresh();
-              } finally {
-                setSwitchingAccountId(null);
-              }
-            }}
-            onDismiss={() => {
-              setShowSwitchModal(false);
-              setAccountToSwitch(null);
-            }}
-          />
-        );
-      })()}
+      {showSwitchModal && accountToSwitch && (
+        <AccountSwitchDialog
+          targetAccount={accountToSwitch}
+          snapshot={quotas[accountToSwitch.id]}
+          tier={resolveAccountTier(quotas[accountToSwitch.id])}
+          hosts={hosts}
+          onRefreshHosts={refreshSwitchHosts}
+          isPrivacyMode={isPrivacyMode}
+          isSwitching={false}
+          isDark={isDark}
+          onConfirm={mutations.confirmAccountSwitch}
+          onDismiss={() => {
+            setShowSwitchModal(false);
+            setAccountToSwitch(null);
+          }}
+        />
+      )}
     </>
   );
 }
 
 function renderTagDialogs(
-  { showTagsModal, accountForTags, allAvailableTags, setShowTagsModal, setAccountForTags, onRefresh,
-    showManageTagsModal, setShowManageTagsModal, tagCounts, selectedTag, setSelectedTag, isDark }: AccountsDialogsHostProps,
-  { t }: ReturnType<typeof useDialogStrings>
+  { showTagsModal, accountForTags, allAvailableTags, setShowTagsModal, setAccountForTags,
+    showManageTagsModal, setShowManageTagsModal, tagCounts, isDark }: AccountsDialogsHostProps,
+  mutations: AccountDialogMutations,
 ) {
   return (
     <>
@@ -302,16 +228,7 @@ function renderTagDialogs(
             setShowTagsModal(false);
             setAccountForTags(null);
           }}
-          onSave={async (tags, note) => {
-            for (const tag of tags) {
-              await StudioApi.createCustomTag(tag).catch(() => { });
-            }
-            await StudioApi.updateAccountTags(accountForTags.id, tags, note || '');
-            setShowTagsModal(false);
-            setAccountForTags(null);
-            notify.success(t('accountsTagSaveSuccess' as never) || '标签更新成功');
-            onRefresh();
-          }}
+          onSave={mutations.saveAccountTags}
         />
       )}
 
@@ -322,27 +239,9 @@ function renderTagDialogs(
           onClose={() => setShowManageTagsModal(false)}
           tags={allAvailableTags}
           tagCounts={tagCounts}
-          onCreateTag={async (tag) => {
-            await StudioApi.createCustomTag(tag);
-            await useAccountStore.getState().fetchCustomTags();
-            onRefresh();
-          }}
-          onRenameTag={async (oldTag, newTag) => {
-            await StudioApi.renameCustomTag(oldTag, newTag);
-            if (selectedTag === oldTag) {
-              setSelectedTag(newTag.trim());
-            }
-            await useAccountStore.getState().fetchCustomTags();
-            onRefresh();
-          }}
-          onDeleteTag={async (tag) => {
-            await StudioApi.deleteCustomTag(tag);
-            if (selectedTag === tag) {
-              setSelectedTag(null);
-            }
-            await useAccountStore.getState().fetchCustomTags();
-            onRefresh();
-          }}
+          onCreateTag={mutations.createCustomTag}
+          onRenameTag={mutations.renameCustomTag}
+          onDeleteTag={mutations.deleteCustomTag}
           isDark={isDark}
         />
       )}
@@ -357,7 +256,7 @@ function renderPoolDialogs(
     setShowQuotaRefreshModal, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds, showClaudeScreeningModal, targetScopeAccounts,
     claudeScreeningAccountId, setShowClaudeScreeningModal, setClaudeScreeningAccountId, onRefresh }: AccountsDialogsHostProps,
-  { t }: ReturnType<typeof useDialogStrings>
+  mutations: AccountDialogMutations,
 ) {
   return (
     <>
@@ -392,15 +291,7 @@ function renderPoolDialogs(
           enabled={quotaAutoRefreshEnabled}
           activeIntervalSeconds={quotaActiveIntervalSeconds}
           backgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
-          onSave={async (cfg) => {
-            await StudioApi.updateQuotaRefreshConfig(
-              cfg.enabled,
-              cfg.activeIntervalSeconds,
-              cfg.backgroundIntervalSeconds
-            );
-            await useModelStore.getState().fetchConfig();
-            notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
-          }}
+          onSave={mutations.saveQuotaRefreshConfig}
           isDark={isDark}
         />
       )}
@@ -427,7 +318,8 @@ function renderPoolDialogs(
 function renderAccountMaintenance(
   { showAnomalyModal, accountForAnomaly, quotas, setShowAnomalyModal, setAccountForAnomaly,
     setShowAddModal, handleRefreshSingleAccount }: AccountsDialogsHostProps,
-  { s }: ReturnType<typeof useDialogStrings>
+  { s }: ReturnType<typeof useDialogStrings>,
+  mutations: AccountDialogMutations,
 ) {
   return (
     <>
@@ -461,9 +353,7 @@ function renderAccountMaintenance(
             setAccountForAnomaly(null);
             setShowAddModal(true);
           }}
-          onOpenExternalUrl={(url) => {
-            void StudioApi.openExternalURL(url).catch(() => { });
-          }}
+          onOpenExternalUrl={mutations.openExternalUrl}
         />
       )}
     </>

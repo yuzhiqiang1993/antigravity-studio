@@ -197,7 +197,7 @@ test('ensureAvailableOfficialCatalog deduplicates missing reads, skips warm snap
 });
 
 test('config RPCs and events never roll back a newer revision or its JSON projection', async () => {
-  const store = useModelStore.getState();
+  const store = useConfigStore.getState();
   const old = deferred();
   StudioApi.getConfig = () => old.promise;
   const read = store.fetchConfig();
@@ -207,14 +207,14 @@ test('config RPCs and events never roll back a newer revision or its JSON projec
   await read;
   store.applyConfig(config(10));
   store.applyConfig({}); // A failed native read's unversioned fallback is not a newer config.
-  assert.equal(useModelStore.getState().config, committed);
+  assert.equal(useConfigStore.getState().config, committed);
 
   StudioApi.getConfig = async () => config(13, ['excluded', 'second']);
   await store.fetchConfig();
-  assert.equal(useModelStore.getState().config.config_revision, 13);
+  assert.equal(useConfigStore.getState().config.config_revision, 13);
   store.patchConfig({ theme_mode: 'dark' });
   store.applyConfig(config(13, ['excluded', 'second']));
-  assert.equal(useModelStore.getState().config.theme_mode, undefined);
+  assert.equal(useConfigStore.getState().config.theme_mode, undefined);
 });
 
 test('initial config hydration preserves concurrent official catalog load, while later source edits invalidate it', async () => {

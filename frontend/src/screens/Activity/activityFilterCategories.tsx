@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import type { ActivityFilterFacet } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { useSessionStore } from '../../stores/useSessionStore';
-import { useModelStore } from '../../stores/useModelStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { buildCompressionFilterLabels } from '../../domain/activity/endpointClassifier';
 import { STATUS_CONFIG, SOURCE_LABELS, resolveModelPresentation, resolveSessionPresentation } from './ActivityFilterParts';
 import { type AppConfig, type SessionItem } from '../../types/ipc';
@@ -234,7 +234,7 @@ function purposeCategory(en: boolean, s: ReturnType<typeof useTranslation>['s'])
 
 export function useFilterCategories(en: boolean, s: ReturnType<typeof useTranslation>['s']) {
   const storeSessions = useSessionStore((state) => state.sessions);
-  const modelConfig = useModelStore((state) => state.config);
+  const modelConfig = useConfigStore((state) => state.config);
   return useMemo(() => [
     clientCategory(en),
     modelCategory(en, modelConfig),

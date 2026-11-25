@@ -5,6 +5,7 @@ import {
   formatCompactTokens,
   resolveModelContextProfile,
 } from '../../../domain/model/contextWindow';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
 import { formatBytes } from '../../../utils/format';
@@ -77,7 +78,7 @@ interface SessionContextUsageProps {
 }
 
 function SessionContextUsage({ session, isZh }: SessionContextUsageProps) {
-  const config = useModelStore((state) => state.config);
+  const config = useConfigStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
 
   const contextProfile = useMemo(

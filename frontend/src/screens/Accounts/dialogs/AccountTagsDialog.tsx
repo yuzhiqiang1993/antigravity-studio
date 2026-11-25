@@ -4,6 +4,7 @@ import type { AccountInfo } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { notify } from '../../../stores/useNotificationStore';
 
 /**
  * 账号标签与备注管理弹窗
@@ -14,7 +15,7 @@ export interface AccountTagsDialogProps {
   account: AccountInfo;
   allAvailableTags: string[];
   onDismiss: () => void;
-  onSave: (tags: string[], note: string | null) => void;
+  onSave: (tags: string[], note: string | null) => void | Promise<void>;
 }
 
 export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
@@ -27,6 +28,7 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
   const [currentTags, setCurrentTags] = useState<string[]>(account.tags || []);
   const [newTagInput, setNewTagInput] = useState('');
   const [customNote, setCustomNote] = useState(account.custom_note || '');
+  const [isSaving, setIsSaving] = useState(false);
 
   const unselectedTags = allAvailableTags.filter((tag) => !currentTags.includes(tag));
 
@@ -63,11 +65,19 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => {
-              onSave(currentTags, customNote.trim() !== '' ? customNote.trim() : null);
-              onDismiss();
+            disabled={isSaving}
+            onClick={async () => {
+              if (isSaving) return;
+              setIsSaving(true);
+              try {
+                await onSave(currentTags, customNote.trim() !== '' ? customNote.trim() : null);
+              } catch (err: unknown) {
+                notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : t('commonUnknown')}`);
+              } finally {
+                setIsSaving(false);
+              }
             }}
-            className="h-8 cursor-pointer rounded-md px-3.5 text-[12px] font-semibold transition-all active:scale-[0.98]"
+            className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${isSaving ? 'cursor-not-allowed opacity-50' : 'cursor-pointer active:scale-[0.98]'}`}
             style={{
               backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
               color: 'var(--md-sys-color-on-primary, #FFFFFF)',

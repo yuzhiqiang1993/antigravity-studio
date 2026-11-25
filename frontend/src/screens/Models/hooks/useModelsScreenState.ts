@@ -9,7 +9,7 @@ import type {
 } from '../../../domain/model/types';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
@@ -31,7 +31,7 @@ function useModelsConfig(props: ModelsScreenProps) {
 
   const { s, t } = useTranslation();
 
-  const storeConfig = useModelStore((state) => state.config);
+  const storeConfig = useConfigStore((state) => state.config);
   const activeConfig = externalConfig || storeConfig;
   const accounts = useAccountStore((state) => state.accounts);
   const quotas = useAccountStore((state) => state.quotas);
@@ -41,7 +41,7 @@ function useModelsConfig(props: ModelsScreenProps) {
 
   useEffect(() => {
     if (!storeConfig) {
-      void useModelStore.getState().fetchConfig();
+      void useConfigStore.getState().fetchConfig();
     }
     if (accounts.length === 0) {
       void useAccountStore.getState().fetchAccounts();
