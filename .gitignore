@@ -7,6 +7,7 @@ frontend/.bindings-tmp*
 .idea/
 .agents/
 .ai-local/
+.oil-ui/
 .workbuddy-ai/
 # Local-only docs, never pushed
 /docs/
@@ -22,6 +23,7 @@ node_modules/
 build/darwin-*/
 build/windows-*/
 build/linux-*/
+build/quality-check/
 .mygo/
 
 build/.staging*
