@@ -201,13 +201,23 @@ func (c *Client) BroadcastConversationAnnotationsForHost(ctx context.Context, id
 // language servers of the selected host. Individual failures are reported even
 // when another endpoint or the annotation fallback succeeds.
 func (c *Client) BroadcastDeleteCascadeForHost(ctx context.Context, id string, target model.HostType) (int, error) {
+	return c.BroadcastDeleteCascadesForHost(ctx, []string{id}, target)
+}
+
+// BroadcastDeleteCascadesForHost 复用一次进程发现与端点解析，向目标宿主的语言服务批量发送删除通知。
+func (c *Client) BroadcastDeleteCascadesForHost(ctx context.Context, ids []string, target model.HostType) (int, error) {
 	if c == nil || c.rpc == nil {
 		return 0, errors.New("connect rpc handler unavailable")
 	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
 	var err error
-	target, err = validateScopedBroadcastHost(id, target, "delete")
-	if err != nil {
-		return 0, err
+	for _, id := range ids {
+		target, err = validateScopedBroadcastHost(id, target, "delete")
+		if err != nil {
+			return 0, err
+		}
 	}
 	candidates, err := c.rpc.DiscoverLanguageServersForHost(ctx, target)
 	if err != nil {
@@ -224,26 +234,32 @@ func (c *Client) BroadcastDeleteCascadeForHost(ctx context.Context, id string, t
 		wg.Add(1)
 		go func(cand host.LSCandidate) {
 			defer wg.Done()
-			endpoint, err := c.rpc.ResolveOrCachedEndpoint(ctx, cand)
-			if err == nil {
-				err = c.rpc.SendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", map[string]any{"cascade_id": id})
-				if err != nil {
+			endpoint, resolveErr := c.rpc.ResolveOrCachedEndpoint(ctx, cand)
+			if resolveErr != nil {
+				mu.Lock()
+				failures = append(failures, fmt.Errorf("PID %d: %w", cand.PID, resolveErr))
+				mu.Unlock()
+				return
+			}
+			for _, id := range ids {
+				sendErr := c.rpc.SendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", map[string]any{"cascade_id": id})
+				if sendErr != nil {
 					fallbackErr := c.rpc.SendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "UpdateConversationAnnotations", map[string]any{
 						"cascade_id": id, "annotations": map[string]string{"title": ""}, "merge_annotations": false,
 					})
 					if fallbackErr == nil {
-						err = fmt.Errorf("DeleteCascadeTrajectory failed; annotation fallback sent: %w", err)
+						sendErr = fmt.Errorf("DeleteCascadeTrajectory failed; annotation fallback sent: %w", sendErr)
 					} else {
-						err = errors.Join(err, fmt.Errorf("annotation fallback failed: %w", fallbackErr))
+						sendErr = errors.Join(sendErr, fmt.Errorf("annotation fallback failed: %w", fallbackErr))
 					}
 				}
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				failures = append(failures, fmt.Errorf("PID %d: %w", cand.PID, err))
-			} else {
-				delivered++
+				mu.Lock()
+				if sendErr != nil {
+					failures = append(failures, fmt.Errorf("PID %d: %w", cand.PID, sendErr))
+				} else {
+					delivered++
+				}
+				mu.Unlock()
 			}
 		}(candidate)
 	}
