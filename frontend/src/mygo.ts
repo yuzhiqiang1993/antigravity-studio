@@ -1277,12 +1277,13 @@ export interface QuotaGroup {
  * QuotaRefreshResult 单个账号配额刷新的结果明细。
  *
  * 供 `StudioService.RefreshQuotas` 向前端返回每个账号的真实拉取结果，
- * 让 UI 能明确提示「哪些账号成功、哪些失败、失败原因是什么」。
+ * 让 UI 能明确提示「哪些账号成功、哪些失败、哪些已跳过及原因」。
  */
 export interface QuotaRefreshResult {
   accountId: string;
   email: string;
   success: boolean;
+  skipped?: boolean;
   message?: string;
   groupCount: number;
   modelCount: number;

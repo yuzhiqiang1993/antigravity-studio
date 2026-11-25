@@ -350,11 +350,12 @@ func (s *AccountQuotaSnapshot) InheritTierMetadata(existing AccountQuotaSnapshot
 // QuotaRefreshResult 单个账号配额刷新的结果明细。
 //
 // 供 `StudioService.RefreshQuotas` 向前端返回每个账号的真实拉取结果，
-// 让 UI 能明确提示「哪些账号成功、哪些失败、失败原因是什么」。
+// 让 UI 能明确提示「哪些账号成功、哪些失败、哪些已跳过及原因」。
 type QuotaRefreshResult struct {
 	AccountID   string  `json:"accountId"`
 	Email       string  `json:"email"`
 	Success     bool    `json:"success"`
+	Skipped     bool    `json:"skipped,omitempty"`
 	Message     string  `json:"message,omitempty"`
 	GroupCount  int     `json:"groupCount"`
 	ModelCount  int     `json:"modelCount"`

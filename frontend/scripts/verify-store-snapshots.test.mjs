@@ -583,3 +583,67 @@ test('bindHostCdpEvents binds CDP listeners cleanly and releases all subscriptio
     StudioEvents.onConfigUpdated = origConfigOn;
   }
 });
+
+test('useAccountStore refreshQuotas skips visual spin and failure marks for accounts needing reauth', async () => {
+  const initialAccountState = initialStates[stores.indexOf(useAccountStore)];
+  const origRefreshQuotas = StudioApi.refreshQuotas;
+  const origGetQuotas = StudioApi.getQuotas;
+  const origGetAccounts = StudioApi.getAccounts;
+  try {
+    const gate = deferred();
+    let getQuotasCalls = 0;
+    let getAccountsCalls = 0;
+    useAccountStore.getState().resetRuntime();
+    useAccountStore.setState(initialAccountState, true);
+    useAccountStore.setState({
+      accounts: [
+        { id: 'healthy', status: 'ACTIVE', profile: { email: 'healthy@example.com' } },
+        { id: 'expired', status: 'EXPIRED', profile: { email: 'expired@example.com' } },
+        { id: 'err-cred', status: 'ERROR', last_error_message: 'HTTP 401 invalid_grant', profile: { email: 'err@example.com' } },
+        { id: 'reauthed', status: 'ACTIVE', last_refreshed_at: 200, profile: { email: 'reauthed@example.com' } },
+      ],
+      quotas: {
+        reauthed: { accountId: 'reauthed', isError: true, errorMessage: 'HTTP 401 Unauthorized', fetchedAt: 100 },
+      },
+    });
+    StudioApi.refreshQuotas = () => gate.promise;
+    StudioApi.getQuotas = async () => { getQuotasCalls++; return {}; };
+    StudioApi.getAccounts = async () => { getAccountsCalls++; return useAccountStore.getState().accounts; };
+
+    const task = useAccountStore.getState().refreshQuotas();
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('healthy'), true);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('reauthed'), true);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('expired'), false);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('err-cred'), false);
+
+    gate.resolve({
+      healthy: { accountId: 'healthy', email: 'healthy@example.com', success: true, fetchedAt: 300, groupCount: 1, modelCount: 1, isForbidden: false },
+      expired: { accountId: 'expired', email: 'expired@example.com', success: false, skipped: true, fetchedAt: 0, groupCount: 0, modelCount: 0, isForbidden: false },
+      'err-cred': { accountId: 'err-cred', email: 'err@example.com', success: false, skipped: true, fetchedAt: 0, groupCount: 0, modelCount: 0, isForbidden: false },
+      reauthed: { accountId: 'reauthed', email: 'reauthed@example.com', success: true, fetchedAt: 300, groupCount: 1, modelCount: 1, isForbidden: false },
+    });
+    const results = await task;
+    assert.equal(results.expired.skipped, true);
+    assert.equal(useAccountStore.getState().quotaRefreshFailures.expired, undefined);
+    assert.equal(useAccountStore.getState().quotaRefreshFailures['err-cred'], undefined);
+    assert.equal(getQuotasCalls, 1);
+    assert.equal(getAccountsCalls, 1);
+
+    // 全部账号跳过时不再额外拉取全量列表和快照
+    useAccountStore.setState({
+      accounts: [{ id: 'expired', status: 'EXPIRED', profile: { email: 'expired@example.com' } }],
+      quotas: {},
+    });
+    StudioApi.refreshQuotas = async () => ({
+      expired: { accountId: 'expired', email: 'expired@example.com', success: false, skipped: true, fetchedAt: 0, groupCount: 0, modelCount: 0, isForbidden: false },
+    });
+    await useAccountStore.getState().refreshQuotas();
+    assert.equal(getQuotasCalls, 1);
+    assert.equal(getAccountsCalls, 1);
+    assert.equal(useAccountStore.getState().quotaRefreshFailures.expired, undefined);
+  } finally {
+    StudioApi.refreshQuotas = origRefreshQuotas;
+    StudioApi.getQuotas = origGetQuotas;
+    StudioApi.getAccounts = origGetAccounts;
+  }
+});

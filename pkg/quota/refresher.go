@@ -286,6 +286,27 @@ func IsCredentialFailure(err error) bool {
 	return false
 }
 
+// AccountNeedsReauth 判定账号当前是否处于需要重新登录的状态。
+// 与前端 resolveAccountAnomaly 的 expired 判定保持口径一致：
+//  1. 账号状态已为 EXPIRED；
+//  2. 账号状态为 ERROR 且最近错误为凭据失效；
+//  3. 存在未过期的凭据失效错误快照（快照不早于账号最近凭据更新时间）。
+func AccountNeedsReauth(account model.AccountInfo, snapshot *model.AccountQuotaSnapshot) bool {
+	if account.Status == model.AccountStatusExpired {
+		return true
+	}
+	if account.Status == model.AccountStatusError && account.LastErrorMessage != nil &&
+		IsCredentialFailure(errors.New(*account.LastErrorMessage)) {
+		return true
+	}
+	if snapshot != nil && snapshot.IsError && snapshot.ErrorMessage != nil &&
+		IsCredentialFailure(errors.New(*snapshot.ErrorMessage)) &&
+		(account.LastRefreshedAt <= 0 || snapshot.FetchedAt <= 0 || account.LastRefreshedAt <= snapshot.FetchedAt) {
+		return true
+	}
+	return false
+}
+
 // commitCredentialFailure 在凭据确已失效时落一份错误快照并标记账号。
 //
 // 只处理「续签也救不回来」的失败：网络中断、上游 5xx 照旧返回错误、不动账号状态。

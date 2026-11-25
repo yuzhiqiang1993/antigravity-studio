@@ -44,6 +44,8 @@ type QuotaService struct {
 
 type quotaRefreshCall struct {
 	probe       bool
+	explicit    bool
+	skipped     bool
 	done        chan struct{}
 	snapshot    *model.AccountQuotaSnapshot
 	err         error
@@ -157,26 +159,44 @@ func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRe
 	batch := s.refreshAll
 	if batch == nil {
 		accounts := s.accountStore.GetAccounts()
+		quotas := s.accountStore.QuotasSnapshotReadOnly()
+		pending := make([]model.AccountInfo, 0, len(accounts))
+		results := make(map[string]model.QuotaRefreshResult, len(accounts))
+		for _, account := range accounts {
+			var snap *model.AccountQuotaSnapshot
+			if existing, ok := quotas[account.ID]; ok {
+				snap = &existing
+			}
+			if quota.AccountNeedsReauth(account, snap) {
+				results[account.ID] = skippedQuotaRefresh(account)
+				continue
+			}
+			pending = append(pending, account)
+		}
+		if len(pending) == 0 {
+			s.refreshMu.Unlock()
+			return results, nil
+		}
 		batch = &quotaRefreshBatch{
 			done:    make(chan struct{}),
-			calls:   make(map[string]*quotaRefreshCall, len(accounts)),
-			results: make(map[string]model.QuotaRefreshResult, len(accounts)),
+			calls:   make(map[string]*quotaRefreshCall, len(pending)),
+			results: results,
 		}
 		s.refreshAll = batch
-		calls := make([]*quotaRefreshCall, len(accounts))
-		owned := make([]bool, len(accounts))
-		// 入队前预留全部账号；单刷可以复用排队中及本批次已完成的账号任务。
-		for i, account := range accounts {
-			calls[i], owned[i] = s.quotaCallLocked(account.ID, false)
+		calls := make([]*quotaRefreshCall, len(pending))
+		owned := make([]bool, len(pending))
+		// 入队前预留待刷新账号；单刷可以复用排队中及本批次已完成的账号任务。
+		for i, account := range pending {
+			calls[i], owned[i] = s.quotaCallLocked(account.ID, false, false)
 			batch.calls[account.ID] = calls[i]
 		}
 		if !s.spawnSharedRefresh(func(parent context.Context) {
 			batchCtx, batchCancel := context.WithTimeout(parent, 3*time.Minute)
 			defer batchCancel()
-			s.runQuotaBatch(batchCtx, batch, accounts, calls, owned)
+			s.runQuotaBatch(batchCtx, batch, pending, calls, owned)
 		}) {
 			s.refreshAll = nil
-			for i, account := range accounts {
+			for i, account := range pending {
 				if owned[i] {
 					close(calls[i].done)
 					delete(s.refreshCalls, account.ID)
@@ -198,19 +218,43 @@ func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRe
 }
 
 // quotaCallLocked 要求持有 refreshMu。已完成任务仅保留至本次全刷结束，不是时间缓存。
-func (s *QuotaService) quotaCallLocked(accountID string, probe bool) (*quotaRefreshCall, bool) {
-	if call := s.refreshCalls[accountID]; call != nil && (!probe || call.probe) {
+func (s *QuotaService) quotaCallLocked(accountID string, probe, explicit bool) (*quotaRefreshCall, bool) {
+	canReuse := func(call *quotaRefreshCall) bool {
+		if call == nil || (probe && !call.probe) || (explicit && call.skipped) {
+			return false
+		}
+		return true
+	}
+	if call := s.refreshCalls[accountID]; canReuse(call) {
+		if explicit {
+			call.explicit = true
+		}
 		return call, false
 	}
-	if !probe && s.refreshAll != nil && s.refreshAll.calls[accountID] != nil {
-		return s.refreshAll.calls[accountID], false
+	if !probe && s.refreshAll != nil {
+		if call := s.refreshAll.calls[accountID]; canReuse(call) {
+			if explicit {
+				call.explicit = true
+			}
+			return call, false
+		}
 	}
 	if s.refreshCalls == nil {
 		s.refreshCalls = make(map[string]*quotaRefreshCall)
 	}
-	call := &quotaRefreshCall{probe: probe, done: make(chan struct{}), requestedAt: time.Now()}
+	call := &quotaRefreshCall{probe: probe, explicit: explicit, done: make(chan struct{}), requestedAt: time.Now()}
 	s.refreshCalls[accountID] = call
 	return call, true
+}
+
+func (s *QuotaService) markCallSkippedIfBatch(call *quotaRefreshCall) bool {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	if call.explicit {
+		return false
+	}
+	call.skipped = true
+	return true
 }
 
 func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter bool) {
@@ -222,8 +266,11 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 	} else {
 		select {
 		case slots <- struct{}{}:
-			skipDeadJitter := account.Status == model.AccountStatusExpired && strings.TrimSpace(account.Tokens.RefreshToken) == ""
-			if batchJitter && !skipDeadJitter && !waitManualBatchJitter(ctx) {
+			if latest, err := s.accountStore.GetAccount(ctx, account.ID); err == nil && s.needsReauth(*latest) && s.markCallSkippedIfBatch(call) {
+				<-slots
+				break
+			}
+			if batchJitter && !waitManualBatchJitter(ctx) {
 				call.err = ctx.Err()
 			} else {
 				latest, err := s.accountStore.GetAccount(ctx, account.ID)
@@ -231,6 +278,8 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 					call.err = err
 				} else if latest.ID != account.ID || !strings.EqualFold(strings.TrimSpace(latest.Profile.Email), strings.TrimSpace(account.Profile.Email)) {
 					call.err = fmt.Errorf("账号 %s 在等待刷新时已换绑", account.ID)
+				} else if s.needsReauth(*latest) && s.markCallSkippedIfBatch(call) {
+					// 排队或抖动期间账号转为需要重新登录，跳过上游拉取。
 				} else {
 					if call.probe && s.restricted(*latest) {
 						ctx = quota.WithInferenceProbe(ctx)
@@ -269,7 +318,9 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 			var result model.QuotaRefreshResult
 			select {
 			case <-call.done:
-				if call.err != nil {
+				if call.skipped {
+					result = skippedQuotaRefresh(account)
+				} else if call.err != nil {
 					result = failedQuotaRefresh(account, call.snapshot, call.err)
 				} else {
 					result = successfulQuotaRefresh(account, call.snapshot)
@@ -296,6 +347,16 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 	s.refreshMu.Unlock()
 }
 
+func (s *QuotaService) needsReauth(account model.AccountInfo) bool {
+	if s == nil || s.accountStore == nil {
+		return quota.AccountNeedsReauth(account, nil)
+	}
+	if snapshot, ok := s.accountStore.GetQuotaSnapshot(account.ID); ok {
+		return quota.AccountNeedsReauth(account, &snapshot)
+	}
+	return quota.AccountNeedsReauth(account, nil)
+}
+
 func (s *QuotaService) restricted(account model.AccountInfo) bool {
 	snapshot, _ := s.accountStore.GetQuotaSnapshot(account.ID)
 	return account.IsSuspended() || snapshot.IsForbidden
@@ -319,7 +380,7 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 	}
 	probe := explicit && s.restricted(*account)
 	s.refreshMu.Lock()
-	call, owner := s.quotaCallLocked(account.ID, probe)
+	call, owner := s.quotaCallLocked(account.ID, probe, true)
 	s.refreshMu.Unlock()
 	if owner {
 		run := func(parent context.Context) {
@@ -463,6 +524,16 @@ func successfulQuotaRefresh(account model.AccountInfo, snapshot *model.AccountQu
 		IsForbidden: snapshot.IsForbidden,
 		TierName:    snapshot.TierName,
 		FetchedAt:   snapshot.FetchedAt,
+	}
+}
+
+func skippedQuotaRefresh(account model.AccountInfo) model.QuotaRefreshResult {
+	return model.QuotaRefreshResult{
+		AccountID: account.ID,
+		Email:     account.Profile.Email,
+		Success:   false,
+		Skipped:   true,
+		Message:   "账号登录已过期，请重新登录",
 	}
 }
 
