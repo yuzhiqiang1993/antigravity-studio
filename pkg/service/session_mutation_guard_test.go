@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -366,20 +367,23 @@ func TestDeleteUsesVisibleCandidateInsteadOfTombstonedPhysicalRoot(t *testing.T)
 func TestConfirmedSessionDeleteHost(t *testing.T) {
 	root := sessionRoot{model.SessionSourceStandaloneApp, t.TempDir()}
 	id := "host-session"
-	if got := confirmedSessionDeleteHost(root, id, nil); got != "" {
+	target := func(evidence map[string]bool) model.HostType {
+		return resolveDeleteTargetHost(root, id, sessionReferences{byID: map[string]map[string]bool{id: evidence}})
+	}
+	if got := target(nil); got != "" {
 		t.Fatalf("physical App root alone is not confirmation: %s", got)
 	}
-	if got := confirmedSessionDeleteHost(root, id, map[string]bool{model.SessionSourceVSCode: true}); got != model.HostTypeExtension {
+	if got := target(map[string]bool{model.SessionSourceVSCode: true}); got != model.HostTypeExtension {
 		t.Fatalf("VS Code reference = %s", got)
 	}
-	if got := confirmedSessionDeleteHost(root, id, map[string]bool{model.SessionSourceCLI: true}); got != "" {
+	if got := target(map[string]bool{model.SessionSourceCLI: true}); got != "" {
 		t.Fatalf("incompatible CLI reference accepted: %s", got)
 	}
 	writeSessionFixture(t, filepath.Join(root.rootDir, "brain", id, "custom-meta.json"), `{"hostClient":"app"}`)
-	if got := confirmedSessionDeleteHost(root, id, nil); got != model.HostTypeApp {
+	if got := target(nil); got != model.HostTypeApp {
 		t.Fatalf("explicit App metadata = %s", got)
 	}
-	if got := confirmedSessionDeleteHost(root, id, map[string]bool{model.SessionSourceVSCode: true}); got != "" {
+	if got := target(map[string]bool{model.SessionSourceVSCode: true}); got != "" {
 		t.Fatalf("conflicting host evidence accepted: %s", got)
 	}
 }
@@ -488,7 +492,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb")
-	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": vscode})
+	workspaceDB := sessionStateFixture(t, workspace, map[string]any{"lastConversationId": vscode})
 	codec := &host.ProtobufCodec{}
 	entry := func(sessionID string) []byte {
 		summary := codec.EncodeStringField(1, "old title")
@@ -549,6 +553,132 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(indexPath); err != nil || strings.Contains(string(raw), id) || !strings.Contains(string(raw), vscode) {
 		t.Fatalf("App scoped deletion = %q, %v", raw, err)
+	}
+
+	// 共享摘要仍含 VS Code 会话，但此时工作区索引不可读，不能把它改判给 App。
+	if err := workspaceDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(workspace, []byte("incomplete SQLite index"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if refs := collectSessionReferences(svc); !refs.incomplete || refs.byID[vscode][model.SessionSourceVSCode] {
+		t.Fatalf("expected incomplete workspace evidence, got %+v", refs)
+	}
+	count, err = svc.DeleteSessions([]string{vscode})
+	if count != 1 || err != nil || len(calls) != 1 {
+		t.Fatalf("delete with incomplete index: count=%d err=%v notifications=%v", count, err, calls)
+	}
+	if _, err := os.Stat(filepath.Join(root, "conversations", vscode+".pb")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("physical session not removed: %v", err)
+	}
+}
+
+// TestDeleteSharedRootVSCodeSessionDoesNotNotifyApp 验证共享在 App 根目录下的 VS Code 会话
+// 仅靠 custom-meta.json 归属 extension 时，先删物理文件后绝不会退回向 App 假端点误发 DeleteCascadeTrajectory。
+func TestDeleteSharedRootVSCodeSessionDoesNotNotifyApp(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	appRoot := filepath.Join(home, "app")
+	id := "shared-root-vscode-session"
+	writeSessionFixture(t, filepath.Join(appRoot, "conversations", id+".db"), "physical")
+	writeSessionFixture(t, filepath.Join(appRoot, "brain", id, "custom-meta.json"), `{"hostClient":"vscode"}`)
+
+	hm := host.NewHostManager()
+	isolateTestHostProcesses(hm)
+	var mu sync.Mutex
+	var calls []string
+	hm.GetConnectRPCHandler().SetTestTransportHooks(
+		func(context.Context) ([]host.ProcessSnapshot, error) {
+			return []host.ProcessSnapshot{
+				{PID: 21, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`},
+			}, nil
+		},
+		func(_ context.Context, pid int) ([]int, error) { return []int{10000 + pid}, nil },
+		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory") {
+				mu.Lock()
+				calls = append(calls, r.URL.Port()+":"+filepath.Base(r.URL.Path))
+				mu.Unlock()
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		})},
+	)
+
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}},
+		hostManager:          hm,
+	}
+	count, err := svc.DeleteSessions([]string{id})
+	if count != 1 || err != nil {
+		t.Fatalf("DeleteSessions(vscode in shared app root) = (%d, %v), want (1, nil)", count, err)
+	}
+	if _, statErr := os.Stat(filepath.Join(appRoot, "conversations", id+".db")); !os.IsNotExist(statErr) {
+		t.Fatalf("session conversation file still exists: %v", statErr)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("VS Code session deletion misrouted RPC to App endpoint: %v", calls)
+	}
+}
+
+// TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost 验证共享 App 根目录存在归属冲突
+// （VS Code 状态库引用 + App 元数据声明）时，本地物理数据可正常删除，但绝不向猜测宿主发送 DeleteCascadeTrajectory。
+func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	appRoot := filepath.Join(home, "app")
+	id := "conflicting-host-evidence-session"
+	writeSessionFixture(t, filepath.Join(appRoot, "conversations", id+".db"), "physical")
+	writeSessionFixture(t, filepath.Join(appRoot, "brain", id, "custom-meta.json"), `{"hostClient":"app"}`)
+
+	statePath, err := host.ResolveStateDbPath(model.HostTypeVSCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "conflict", "state.vscdb")
+	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
+
+	hm := host.NewHostManager()
+	isolateTestHostProcesses(hm)
+	var mu sync.Mutex
+	var calls []string
+	hm.GetConnectRPCHandler().SetTestTransportHooks(
+		func(context.Context) ([]host.ProcessSnapshot, error) {
+			return []host.ProcessSnapshot{
+				{PID: 31, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`},
+				{PID: 32, CommandLine: `/Users/test/.vscode/extensions/google.google-antigravity-1.0/bin/language_server --csrf_token=fixture`},
+			}, nil
+		},
+		func(_ context.Context, pid int) ([]int, error) { return []int{10000 + pid}, nil },
+		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory") {
+				mu.Lock()
+				calls = append(calls, r.URL.Port()+":"+filepath.Base(r.URL.Path))
+				mu.Unlock()
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		})},
+	)
+
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}},
+		hostManager:          hm,
+	}
+	count, err := svc.DeleteSessions([]string{id})
+	if count != 1 || err != nil {
+		t.Fatalf("DeleteSessions(conflicting host evidence) = (%d, %v), want (1, nil)", count, err)
+	}
+	if _, statErr := os.Stat(filepath.Join(appRoot, "conversations", id+".db")); !os.IsNotExist(statErr) {
+		t.Fatalf("local physical session data should still be cleaned: %v", statErr)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("conflicting host evidence must not dispatch guessed delete RPC: %v", calls)
 	}
 }
 

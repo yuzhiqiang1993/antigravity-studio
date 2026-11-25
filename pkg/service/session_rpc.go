@@ -125,18 +125,22 @@ func hasActiveSessionDataInRoot(root sessionRoot, sessionID string) bool {
 
 // sessionMutationRoots 定位会话所在的所有有效物理根目录，自动过滤隐藏子代理与已删除墓碑。
 func sessionMutationRoots(s *StudioService, sessionID string) ([]sessionRoot, error) {
-	return sessionMutationRootsWithCandidates(s, sessionID, nil, nil)
+	return sessionMutationRootsWithLookup(s, sessionID, nil)
 }
 
-func sessionMutationRootsWithCandidates(s *StudioService, sessionID string, cachedCandidates []sessionCandidate, cachedSubagents map[string]bool) ([]sessionRoot, error) {
+func sessionMutationRootsWithLookup(s *StudioService, sessionID string, lookup *sessionMutationLookup) ([]sessionRoot, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	candidates := cachedCandidates
+	var candidates []sessionCandidate
+	var subagents map[string]bool
+	if lookup != nil {
+		candidates = lookup.candidates
+		subagents = lookup.subagents
+	}
 	if candidates == nil {
 		candidates = collectSessionCandidates(s)
 	}
-	subagents := cachedSubagents
 	if subagents == nil {
 		subagents = sessionCandidateSubagents(s, candidates)
 	}
@@ -163,7 +167,7 @@ func sessionMutationRootsWithCandidates(s *StudioService, sessionID string, cach
 		}
 	}
 
-	if primary, _, err := sessionMutationTarget(s, sessionID); err == nil {
+	if primary, _, err := sessionMutationTargetWithLookup(s, sessionID, lookup); err == nil {
 		addRoot(primary)
 	}
 	for _, r := range allSessionRootsFor(s, sessionID) {

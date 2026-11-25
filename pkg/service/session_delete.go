@@ -25,6 +25,12 @@ func (s *StudioService) DeleteSession(sessionID string) error {
 	return err
 }
 
+type sessionDeleteRootPlan struct {
+	root       sessionRoot
+	ideScope   *sessionrpc.ScopedSessionIndex
+	targetHost model.HostType
+}
+
 // DeleteSessions 清理各会话所属的物理根目录、汇总库、墓碑及宿主索引。
 // 文件、汇总库、墓碑和宿主索引不构成跨资源事务，失败时报告本地已提交数量。
 func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
@@ -39,24 +45,36 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 	structured := collectSessionReferences(s)
 	candidates := collectSessionCandidates(s)
 	subagentScan := scanSessionSubagentLinks(s, candidates)
+	lookup := &sessionMutationLookup{
+		candidates: candidates,
+		subagents:  subagentScan.children,
+		refs:       &structured,
+	}
 	byRoot := make(map[sessionRoot][]string)
-	rootsByID := make(map[string][]sessionRoot, len(cleaned))
+	plansByID := make(map[string][]sessionDeleteRootPlan, len(cleaned))
 	var mainDeletingIDs []string
 	var failures []error
 
+	// 在物理删除发生前先固定每个会话的物理根与宿主通知目标，避免 custom-meta.json 被删后归属回退错投。
 	for _, id := range cleaned {
-		roots, err := sessionMutationRootsWithCandidates(s, id, candidates, subagentScan.children)
+		roots, err := sessionMutationRootsWithLookup(s, id, lookup)
 		if err != nil || len(roots) == 0 {
 			failures = append(failures, fmt.Errorf("会话 %s 无可确定的列表目标", id))
 			continue
 		}
-		rootsByID[id] = roots
-		mainDeletingIDs = append(mainDeletingIDs, id)
+		plans := make([]sessionDeleteRootPlan, 0, len(roots))
 		for _, r := range roots {
 			byRoot[r] = append(byRoot[r], id)
+			plans = append(plans, sessionDeleteRootPlan{
+				root:       r,
+				ideScope:   findIDEScopeForRoot(s, r),
+				targetHost: resolveDeleteTargetHost(r, id, structured),
+			})
 		}
+		plansByID[id] = plans
+		mainDeletingIDs = append(mainDeletingIDs, id)
 	}
-	if len(rootsByID) == 0 {
+	if len(plansByID) == 0 {
 		return 0, errors.Join(failures...)
 	}
 
@@ -75,7 +93,7 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 	}
 
 	results := executeDeleteFromRoots(byRoot)
-	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, rootsByID, cascadeRootsByID, results, structured)
+	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, plansByID, cascadeRootsByID, results)
 	failures = append(failures, syncFailures...)
 	if deleted > 0 {
 		s.sessionMgr.invalidateTitles(cleaned...)
@@ -84,6 +102,55 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
 	}
 	return deleted, nil
+}
+
+// resolveDeleteTargetHost 仅在存在唯一且无冲突的宿主归属证据时返回跨进程通知目标；
+// 证据冲突（如 VS Code 引用 + App 元数据声明）或共享根目录缺少独立证据时返回空，避免向猜测宿主发送 DeleteCascadeTrajectory。
+func resolveDeleteTargetHost(root sessionRoot, sessionID string, refs sessionReferences) model.HostType {
+	// 共享根可能还属于未扫描到的宿主；此时仅清理本地数据，不投递跨进程删除。
+	if root.sourceType == model.SessionSourceStandaloneApp && refs.incomplete {
+		return ""
+	}
+	references := refs.byID[sessionID]
+	var refSource model.SessionSourceType
+	for _, candidate := range []model.SessionSourceType{model.SessionSourceStandaloneApp, model.SessionSourceIDE, model.SessionSourceVSCode, model.SessionSourceCLI} {
+		if references[candidate] {
+			if refSource != "" {
+				return ""
+			}
+			refSource = candidate
+		}
+	}
+	custom, _ := session.ReadCustomMetaFromBrainDir(filepath.Join(root.rootDir, "brain", sessionID))
+	declared := declaredSessionSource(custom.HostClient)
+	if strings.TrimSpace(custom.HostClient) != "" && declared == "" {
+		return ""
+	}
+	if refSource != "" && declared != "" && refSource != declared {
+		return ""
+	}
+	source := refSource
+	if source == "" {
+		source = declared
+	}
+	if source != "" {
+		if sessionSourceCompatible(source, root.sourceType) {
+			return renameHostForSource(source)
+		}
+		// 共享 IDE 会话（物理数据落在 App 共享根，但唯一无冲突证据指向 IDE）仅通知 IDE。
+		if root.sourceType == model.SessionSourceStandaloneApp && source == model.SessionSourceIDE {
+			return model.HostTypeIDE
+		}
+		return ""
+	}
+	if root.sourceType == model.SessionSourceStandaloneApp {
+		// 共享 App 根缺少引用与元数据声明时，仅当 App 摘要索引明确记录该会话才通知 App。
+		if len(sessionrpc.ReadScopedAppSessionSummary(root.rootDir, sessionID)) > 0 {
+			return model.HostTypeApp
+		}
+		return ""
+	}
+	return renameHostForSource(root.sourceType)
 }
 
 func executeDeleteFromRoots(byRoot map[sessionRoot][]string) map[string]session.DeleteResult {
@@ -105,17 +172,16 @@ func executeDeleteFromRoots(byRoot map[sessionRoot][]string) map[string]session.
 func dispatchDeleteHostSyncs(
 	s *StudioService,
 	cleaned []string,
-	rootsByID map[string][]sessionRoot,
+	plansByID map[string][]sessionDeleteRootPlan,
 	cascadeRootsByID map[string][]sessionRoot,
 	results map[string]session.DeleteResult,
-	structured sessionReferences,
 ) (int, []error) {
 	var failures []error
 	deleted := 0
 	notifyByHost := make(map[model.HostType][]string)
 	notifySeen := make(map[model.HostType]map[string]bool)
 	for _, id := range cleaned {
-		roots, ok := rootsByID[id]
+		plans, ok := plansByID[id]
 		if !ok {
 			continue
 		}
@@ -125,26 +191,17 @@ func dispatchDeleteHostSyncs(
 			continue
 		}
 		var syncErr error
-		for _, root := range roots {
-			ideScope := findIDEScopeForRoot(s, root)
-			targetHost := confirmedSessionDeleteHost(root, id, structured.byID[id])
-			if targetHost == "" {
-				if structured.byID[id][model.SessionSourceIDE] {
-					targetHost = model.HostTypeIDE
-				} else {
-					targetHost = renameHostForSource(root.sourceType)
-				}
-			}
-			if err := syncHostSessionDeleteIndex(root, id, ideScope); err != nil {
+		for _, plan := range plans {
+			if err := syncHostSessionDeleteIndex(plan.root, id, plan.ideScope); err != nil {
 				syncErr = errors.Join(syncErr, err)
 			}
-			if targetHost != "" {
-				if notifySeen[targetHost] == nil {
-					notifySeen[targetHost] = make(map[string]bool)
+			if plan.targetHost != "" {
+				if notifySeen[plan.targetHost] == nil {
+					notifySeen[plan.targetHost] = make(map[string]bool)
 				}
-				if !notifySeen[targetHost][id] {
-					notifySeen[targetHost][id] = true
-					notifyByHost[targetHost] = append(notifyByHost[targetHost], id)
+				if !notifySeen[plan.targetHost][id] {
+					notifySeen[plan.targetHost][id] = true
+					notifyByHost[plan.targetHost] = append(notifyByHost[plan.targetHost], id)
 				}
 			}
 		}
@@ -225,32 +282,4 @@ func broadcastDeleteHostNotifications(s *StudioService, notifyByHost map[model.H
 			host.LogProbeError("host session delete RPC notification skipped", err)
 		}
 	}
-}
-
-// A reference or explicit metadata is evidence; the shared App root alone is not.
-func confirmedSessionDeleteHost(root sessionRoot, sessionID string, references map[string]bool) model.HostType {
-	var source model.SessionSourceType
-	for _, candidate := range []model.SessionSourceType{model.SessionSourceStandaloneApp, model.SessionSourceIDE, model.SessionSourceVSCode, model.SessionSourceCLI} {
-		if references[candidate] {
-			if source != "" {
-				return ""
-			}
-			source = candidate
-		}
-	}
-	custom, _ := session.ReadCustomMetaFromBrainDir(filepath.Join(root.rootDir, "brain", sessionID))
-	declared := declaredSessionSource(custom.HostClient)
-	if strings.TrimSpace(custom.HostClient) != "" && declared == "" {
-		return ""
-	}
-	if source != "" && declared != "" && source != declared {
-		return ""
-	}
-	if source == "" {
-		source = declared
-	}
-	if !sessionSourceCompatible(source, root.sourceType) {
-		return ""
-	}
-	return renameHostForSource(source)
 }

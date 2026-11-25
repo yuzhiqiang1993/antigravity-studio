@@ -188,14 +188,29 @@ func applyActiveInFlightSubagentCounts(s *StudioService, items []model.SessionIt
 	}
 }
 
+type sessionMutationLookup struct {
+	candidates       []sessionCandidate
+	subagents        map[string]bool
+	refs             *sessionReferences
+	refCandidates    []sessionCandidate
+	refSubagents     map[string]bool
+	refCandidatesSet bool
+}
+
 // sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。
 func sessionMutationTarget(s *StudioService, sessionID string) (sessionRoot, model.SessionSourceType, error) {
+	return sessionMutationTargetWithLookup(s, sessionID, nil)
+}
+
+func sessionMutationTargetWithLookup(s *StudioService, sessionID string, lookup *sessionMutationLookup) (sessionRoot, model.SessionSourceType, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
 	vsCodeHelper := s.vsCodeHelper()
-	findTarget := func(candidates []sessionCandidate) (sessionRoot, model.SessionSourceType, bool) {
-		subagents := sessionCandidateSubagents(s, candidates)
+	findTarget := func(candidates []sessionCandidate, subagents map[string]bool) (sessionRoot, model.SessionSourceType, bool) {
+		if subagents == nil {
+			subagents = sessionCandidateSubagents(s, candidates)
+		}
 		var root sessionRoot
 		var sourceType model.SessionSourceType
 		found := false
@@ -216,11 +231,40 @@ func sessionMutationTarget(s *StudioService, sessionID string) (sessionRoot, mod
 		}
 		return root, sourceType, found
 	}
-	if root, source, found := findTarget(collectSessionCandidates(s)); found {
+
+	var primaryCandidates []sessionCandidate
+	var primarySubagents map[string]bool
+	if lookup != nil && lookup.candidates != nil {
+		primaryCandidates = lookup.candidates
+		primarySubagents = lookup.subagents
+	} else {
+		primaryCandidates = collectSessionCandidates(s)
+	}
+	if root, source, found := findTarget(primaryCandidates, primarySubagents); found {
 		return root, source, nil
 	}
-	refs := collectSessionReferences(s)
-	if root, source, found := findTarget(collectSessionCandidatesWithReferences(s, refs)); found {
+
+	var refCandidates []sessionCandidate
+	var refSubagents map[string]bool
+	if lookup != nil {
+		if !lookup.refCandidatesSet {
+			var refs sessionReferences
+			if lookup.refs != nil {
+				refs = *lookup.refs
+			} else {
+				refs = collectSessionReferences(s)
+			}
+			lookup.refCandidates = collectSessionCandidatesWithReferences(s, refs)
+			lookup.refSubagents = sessionCandidateSubagents(s, lookup.refCandidates)
+			lookup.refCandidatesSet = true
+		}
+		refCandidates = lookup.refCandidates
+		refSubagents = lookup.refSubagents
+	} else {
+		refs := collectSessionReferences(s)
+		refCandidates = collectSessionCandidatesWithReferences(s, refs)
+	}
+	if root, source, found := findTarget(refCandidates, refSubagents); found {
 		return root, source, nil
 	}
 	return sessionRoot{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
