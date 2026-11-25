@@ -151,10 +151,17 @@ func (s *StudioService) ClearIgnoredVersion() error {
 	return err
 }
 
-// startUpdatePoller 启动后台定时更新检查。间隔默认 6 小时。
+const (
+	// backgroundUpdateCheckInterval 后台静默更新轮询间隔。
+	backgroundUpdateCheckInterval = 2 * time.Hour
+	// backgroundUpdateMinGap 后台轮询与最近一次检查（含前台/手动检查）的最小间隔，避免重复请求。
+	backgroundUpdateMinGap = 30 * time.Minute
+)
+
+// startUpdatePoller 启动后台定时更新检查。间隔默认 2 小时。
 func startUpdatePoller(s *StudioService, ctx context.Context) {
 	s.lifecycle.goTracked(func() {
-		ticker := time.NewTicker(6 * time.Hour)
+		ticker := time.NewTicker(backgroundUpdateCheckInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -163,6 +170,10 @@ func startUpdatePoller(s *StudioService, ctx context.Context) {
 			case <-ticker.C:
 				cfg := s.configStore.Get()
 				if !cfg.AutoCheckUpdate {
+					continue
+				}
+				if cfg.LastCheckUpdateTimestamp > 0 &&
+					time.Since(time.UnixMilli(cfg.LastCheckUpdateTimestamp)) < backgroundUpdateMinGap {
 					continue
 				}
 				result, err := s.CheckForUpdate()
