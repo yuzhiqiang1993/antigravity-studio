@@ -173,6 +173,12 @@ function bindWindowActivation() {
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
     void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+    // 窗口回前台时按 30 分钟冷却静默复查更新（覆盖休眠唤醒与刚发版场景）
+    const currentConfig = useConfigStore.getState().config;
+    void useUpdateStore.getState().maybeCheckForUpdatesOnFocus({
+      autoCheckUpdate: currentConfig?.auto_check_update,
+      lastCheckTimestamp: currentConfig?.last_check_update_timestamp,
+    });
     // 若当前处于代理节点异常态，窗口回前台时自动静默复检一次（10s 防抖），切好节点即可自动恢复
     void useUpstreamHealthStore
       .getState()

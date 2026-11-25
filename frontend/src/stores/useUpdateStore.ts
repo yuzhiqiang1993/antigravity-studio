@@ -35,6 +35,8 @@ function stripUpdateErrorTag(message: string): string {
   return message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
 }
 
+const AUTO_UPDATE_FOCUS_COOLDOWN_MS = 30 * 60 * 1000;
+
 interface UpdateStore {
   activeRelease: UpdateCheckResult | null;
   downloadState: UpdateDownloadState;
@@ -46,6 +48,7 @@ interface UpdateStore {
   updateRestrictedError: string | null;
   showUpdateRestrictedDialog: boolean;
   startupCheckStarted: boolean;
+  lastAutoCheckAttemptAt: number;
   setActiveRelease: (release: UpdateCheckResult) => void;
   applyEvent: (result: UpdateCheckResult) => void;
   setDownloadState: (state: UpdateDownloadState) => void;
@@ -62,6 +65,10 @@ interface UpdateStore {
   startDownload: () => Promise<void>;
   checkForUpdates: (isManual: boolean) => Promise<void>;
   checkForUpdatesOnStartup: () => Promise<void>;
+  maybeCheckForUpdatesOnFocus: (options: {
+    autoCheckUpdate?: boolean;
+    lastCheckTimestamp?: number | null;
+  }) => Promise<void>;
   reset: () => void;
 }
 
@@ -234,7 +241,7 @@ const createDownloadActions: ActionSlice<UpdateStore,
 });
 
 const createCheckActions: ActionSlice<UpdateStore,
-  'checkForUpdates' | 'checkForUpdatesOnStartup' | 'reset'
+  'checkForUpdates' | 'checkForUpdatesOnStartup' | 'maybeCheckForUpdatesOnFocus' | 'reset'
 > = (set, get) => {
   const executeUpdateCheck = async (options: { isManual: boolean; preserveBadgeOnError?: boolean }) => {
     const { isManual, preserveBadgeOnError = false } = options;
@@ -286,7 +293,22 @@ const createCheckActions: ActionSlice<UpdateStore,
 
     checkForUpdatesOnStartup: async () => {
       if (get().startupCheckStarted) return;
-      set({ startupCheckStarted: true, isChecking: true });
+      set({ startupCheckStarted: true, isChecking: true, lastAutoCheckAttemptAt: Date.now() });
+      await executeUpdateCheck({ isManual: false, preserveBadgeOnError: true });
+    },
+
+    maybeCheckForUpdatesOnFocus: async ({ autoCheckUpdate, lastCheckTimestamp }) => {
+      if (!autoCheckUpdate) return;
+      const state = get();
+      if (state.isChecking) return;
+      const now = Date.now();
+      if (state.lastAutoCheckAttemptAt > 0 && now - state.lastAutoCheckAttemptAt < AUTO_UPDATE_FOCUS_COOLDOWN_MS) {
+        return;
+      }
+      if (typeof lastCheckTimestamp === 'number' && lastCheckTimestamp > 0 && now - lastCheckTimestamp < AUTO_UPDATE_FOCUS_COOLDOWN_MS) {
+        return;
+      }
+      set({ isChecking: true, lastAutoCheckAttemptAt: now });
       await executeUpdateCheck({ isManual: false, preserveBadgeOnError: true });
     },
 
@@ -302,6 +324,7 @@ const createCheckActions: ActionSlice<UpdateStore,
         updateRestrictedError: null,
         showUpdateRestrictedDialog: false,
         startupCheckStarted: false,
+        lastAutoCheckAttemptAt: 0,
       }),
   };
 };
@@ -317,6 +340,7 @@ export const useUpdateStore = create<UpdateStore>()((...args) => ({
   updateRestrictedError: null,
   showUpdateRestrictedDialog: false,
   startupCheckStarted: false,
+  lastAutoCheckAttemptAt: 0,
   ...createReleaseActions(...args),
   ...createDialogActions(...args),
   ...createDownloadActions(...args),
