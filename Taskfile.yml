@@ -84,7 +84,7 @@ tasks:
   test:race:
     summary: Runs race detection for concurrent core packages
     cmds:
-      - go test -race ./pkg/pool ./pkg/proxy ./pkg/quota ./pkg/service ./pkg/store -count=1 -timeout=180s
+      - go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service ./pkg/store -count=1 -timeout=180s
 
   vet:
     summary: Runs MyGo and Go static checks

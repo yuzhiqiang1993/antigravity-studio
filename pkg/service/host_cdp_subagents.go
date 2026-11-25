@@ -38,10 +38,6 @@ type hudSubagentWorkState struct {
 	subagentTaskHint  string
 }
 
-func escapeHUDLikePattern(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
 func truncateHUDSubagentRole(raw string, maxRunes int) string {
 	clean := strings.TrimSpace(raw)
 	if clean == "" {

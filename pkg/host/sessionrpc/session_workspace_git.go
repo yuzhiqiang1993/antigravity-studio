@@ -142,26 +142,3 @@ func existingDirectory(path string) string {
 	}
 	return ""
 }
-
-func resolveSessionHome(userHome string) string {
-	if strings.TrimSpace(userHome) != "" {
-		return userHome
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return home
-}
-
-func readSessionFile(path string) ([]byte, bool) {
-	fi, err := os.Stat(path)
-	if err != nil || fi.IsDir() || fi.Size() == 0 {
-		return nil, false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
-	}
-	return data, true
-}
