@@ -231,6 +231,15 @@ export function countLiveInFlightSessions(
   return count;
 }
 
+/** 判断下载是否正处于尚未收到首字节的连接与签名校验阶段。 */
+export function isDownloadConnecting(state: UpdateDownloadState): boolean {
+  if (state.status !== 'downloading') return false;
+  return (
+    (!Number.isFinite(state.bytes_downloaded) || state.bytes_downloaded <= 0) &&
+    (!Number.isFinite(state.progress_ratio) || state.progress_ratio < 0)
+  );
+}
+
 /** 判断下载进度是否存在有效的总大小与进度比例（防止后端返回 -1 或 0 导致负百分比）。 */
 export function getDownloadProgressInfo(state: UpdateDownloadState): {
   hasTotal: boolean;

@@ -22,10 +22,12 @@ mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
 }));
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
 const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/components/UpdateDialog.tsx');
+const { useUpdateStore } = await import('../src/stores/useUpdateStore.ts');
 const {
   buildUpdateMetaParts,
   countLiveInFlightSessions,
   getDownloadProgressInfo,
+  isDownloadConnecting,
 } = await import('../src/utils/updatePresentation.ts');
 const idle = { status: 'idle', bytes_downloaded: 0, total_bytes: 0, progress_ratio: 0, speed_bytes_per_sec: 0 };
 const release = (name = '', signed = true, canLaunch = false, canAutoInstall = false) => ({
@@ -121,4 +123,54 @@ test('update presentation guards handle retiring sessions, unknown totals and em
     buildUpdateMetaParts({ publishedAt: '', assetSize: 0, signatureLabel: '支持签名校验' }),
     ['支持签名校验'],
   );
+
+  assert.equal(isDownloadConnecting({ ...idle, status: 'downloading', bytes_downloaded: 0, progress_ratio: -1 }), true);
+  assert.equal(isDownloadConnecting({ ...idle, status: 'downloading', bytes_downloaded: 1024, progress_ratio: 0.1 }), false);
+  assert.equal(isDownloadConnecting({ ...idle, status: 'idle', bytes_downloaded: 0, progress_ratio: -1 }), false);
+});
+
+test('connecting phase shows verifying state without 0 KB/s and allows cancellation', () => {
+  useUpdateStore.getState().reset();
+  const result = release('Antigravity-Studio-1.2.0-macos-arm64.dmg', true, true, true);
+  const html = render(result, {
+    ...idle,
+    status: 'downloading',
+    bytes_downloaded: 0,
+    total_bytes: 40_000_000,
+    progress_ratio: -1,
+    speed_bytes_per_sec: 0,
+  });
+  assert.ok(html.includes(s.updateDialogConnecting));
+  assert.ok(!html.includes('0 KB/s'));
+  assert.ok(html.includes(s.updateDialogCancelDownload));
+  assert.equal(Boolean(lastScaffoldProps?.disableBackdropClose), false);
+});
+
+test('update store resets stale state on version change and unlocks install on failure', () => {
+  const result = release('Antigravity-Studio-1.2.0-macos-arm64.dmg', true, true, true);
+  useUpdateStore.getState().reset();
+  useUpdateStore.getState().applyEvent(result);
+
+  // 收到下载失败或空闲事件时应自动解锁安装态并清理自动安装错误
+  useUpdateStore.setState({
+    downloadState: { ...idle, status: 'completed', file_path: `/tmp/${result.asset_name}` },
+    installing: true,
+    autoInstallError: '当前应用目录不可写',
+  });
+  useUpdateStore.getState().setDownloadState({ ...idle, status: 'failed', error: '更新包不存在或为空' });
+  assert.equal(useUpdateStore.getState().installing, false);
+  assert.equal(useUpdateStore.getState().autoInstallError, null);
+  assert.equal(useUpdateStore.getState().downloadState.status, 'failed');
+
+  // 收到更高版本号的 update_available 事件时应自动清空旧版本残留状态
+  useUpdateStore.setState({
+    downloadState: { ...idle, status: 'downloading', bytes_downloaded: 1024, total_bytes: 4096, progress_ratio: 0.25 },
+    autoInstallError: 'old install error',
+  });
+  useUpdateStore.getState().applyEvent({ ...result, latest_version: '1.3.0' });
+  assert.equal(useUpdateStore.getState().downloadState.status, 'idle');
+  assert.equal(useUpdateStore.getState().autoInstallError, null);
+  assert.equal(useUpdateStore.getState().activeRelease?.latest_version, '1.3.0');
+
+  useUpdateStore.getState().reset();
 });

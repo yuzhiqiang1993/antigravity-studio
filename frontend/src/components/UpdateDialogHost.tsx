@@ -31,7 +31,7 @@ export const UpdateDialogHost: React.FC = () => {
   return (
     <StudioDialogScaffold
       title="更新检查受限"
-      subtitle="GitHub 接口可能触发频率限制或网络暂时不可用。你仍可在浏览器中查看 Releases。"
+      subtitle="暂时连不上更新服务，可能是触发了 GitHub 限流或网络波动，也可以直接去 Releases 页面看看。"
       maxWidth={480}
       onDismiss={() => setShowUpdateRestrictedDialog(false)}
       actions={
