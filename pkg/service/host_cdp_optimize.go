@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -93,45 +94,48 @@ func optimizePromptWithEndpoint(
 	started := time.Now()
 	operationID := uuid.NewString()
 	clientSource := promptOptimizeClientSource(ctx)
-	attempts := 0
-	onAttempt := func(attempt session.PromptOptimizeAttempt) {
-		attempts++
-		reportAuxiliaryUpstreamFeedback(s, attempt)
-		if shouldRecordPromptOptimizeAttempt(attempt) {
-			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, attempt)
-		}
-	}
+	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, convID, clientSource, forceLocalProxy)
+	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
 
-	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, forceLocalProxy)
 	if !forceLocalProxy && execCtx.Account == nil && len(execCtx.Accounts) == 0 && execCtx.NoAccountReason != "" {
 		cause := errors.New(execCtx.NoAccountReason)
 		recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
-		})
+		}, execCtx.Decision, execCtx.HostAccountEmail)
 		return nil, cause
 	}
 
+	attempts := 0
+	onAttempt := func(attempt session.PromptOptimizeAttempt) {
+		attempts++
+		reportAuxiliaryUpstreamFeedback(s, attempt, execCtx.takeReservation())
+		if shouldRecordPromptOptimizeAttempt(attempt) {
+			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, attempt, execCtx.Decision, execCtx.HostAccountEmail)
+		}
+	}
+
 	out, err := session.OptimizePrompt(opCtx, session.PromptOptimizeRequest{
-		Text:              rawText,
-		Style:             style,
-		ModelID:           selected,
-		ConversationID:    convID,
-		Language:          lang,
-		Account:           execCtx.Account,
-		Accounts:          execCtx.Accounts,
-		Quotas:            execCtx.Quotas,
-		OfficialModels:    execCtx.OfficialModels,
-		LookupPlaceholder: execCtx.LookupPlaceholder,
-		HTTPClient:        execCtx.HTTPClient,
-		ClientForAccount:  execCtx.ClientForAccount,
-		WriteProjectID:    execCtx.WriteProjectID,
-		UserAgentProvider: s.officialUserAgentProvider,
-		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
-		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
-		ForceLocalProxy:   execCtx.ForceLocalProxy,
-		ClientSource:      clientSource,
-		OperationID:       operationID,
-		OnAttempt:         onAttempt,
+		Text:               rawText,
+		Style:              style,
+		ModelID:            selected,
+		ConversationID:     convID,
+		Language:           lang,
+		Account:            execCtx.Account,
+		Accounts:           execCtx.Accounts,
+		PreselectedAccount: execCtx.PreselectedAccount,
+		Quotas:             execCtx.Quotas,
+		OfficialModels:     execCtx.OfficialModels,
+		LookupPlaceholder:  execCtx.LookupPlaceholder,
+		HTTPClient:         execCtx.HTTPClient,
+		ClientForAccount:   execCtx.ClientForAccount,
+		WriteProjectID:     execCtx.WriteProjectID,
+		UserAgentProvider:  s.officialUserAgentProvider,
+		OfficialEndpoint:   strings.TrimSpace(officialEndpoint),
+		LocalProxyBaseURL:  execCtx.LocalProxyBaseURL,
+		ForceLocalProxy:    execCtx.ForceLocalProxy,
+		ClientSource:       clientSource,
+		OperationID:        operationID,
+		OnAttempt:          onAttempt,
 	})
 	if err != nil {
 		if attempts == 0 {
@@ -141,7 +145,7 @@ func optimizePromptWithEndpoint(
 			}
 			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
-			})
+			}, execCtx.Decision, execCtx.HostAccountEmail)
 		}
 		source, message := optimizeActivityError(err, 0)
 		log.Printf("[ComposerHUD] 提示词优化失败 (%s): %s", source, message)
@@ -150,25 +154,250 @@ func optimizePromptWithEndpoint(
 	return out.ToModel(), nil
 }
 
-func prepareOptimizeAccounts(
+type auxiliaryAccountSelection struct {
+	account          *model.AccountInfo
+	accounts         []model.AccountInfo
+	preselected      bool
+	quotas           map[string]model.AccountQuotaSnapshot
+	noAccountReason  string
+	decision         *model.AccountSelectionDecision
+	hostAccountEmail string
+}
+
+// selectAuxiliaryOfficialAccount 为提示词优化与会话标题生成统一执行账号选择：
+//   - 关闭调度时严格锁定请求宿主账号，绝不跨号接力；
+//   - 开启调度时统一委托 AccountPool 按当前策略与会话主账号跟随规则选号，避免辅助任务私自切号；
+//   - 仅在未装配 AccountPool 的最小隔离测试中退回基础候选顺序。
+func selectAuxiliaryOfficialAccount(
 	s *StudioService,
 	ctx context.Context,
-	modelID string,
-) (*model.AccountInfo, []model.AccountInfo, map[string]model.AccountQuotaSnapshot, string) {
+	modelID, sessionID, clientSource string,
+) auxiliaryAccountSelection {
 	if s.accountStore == nil {
-		return nil, nil, nil, ""
+		return auxiliaryAccountSelection{}
 	}
+	var relayCfg model.AccountPoolRelayConfig
+	lang := "zh-CN"
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		relayCfg = cfg.AccountPoolRelayConfig
+		lang = model.NormalizeHUDLanguage(cfg.Language)
+	}
+	allAccounts := s.accountStore.GetAccounts()
 	quotas := s.accountStore.GetQuotas()
-	accounts := filterOptimizeBaseAccounts(s.accountStore.GetAccounts(), quotas)
 	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
+	hostType, hostEmail, hostKnown := resolveAuxiliaryHostContext(s, ctx)
 
-	scoped, hostEmail, noAccountReason := scopeOptimizeAccounts(s, ctx, modelID, accounts, quotas, activeID)
-	if len(scoped) == 0 {
-		return nil, nil, quotas, noAccountReason
+	if !relayCfg.Enabled {
+		baseAccounts := filterOptimizeBaseAccounts(allAccounts, quotas)
+		scoped, reason := filterHostLockedOptimizeAccounts(s, baseAccounts, hostType, hostEmail, hostKnown, activeID, lang)
+		if len(scoped) == 0 {
+			return auxiliaryAccountSelection{quotas: quotas, noAccountReason: reason, hostAccountEmail: hostEmail}
+		}
+		orderedIdx := optimizeAccountOrder(scoped, hostEmail, activeID)
+		primary, updated := refreshAndSelectOptimizePrimary(s, ctx, scoped, orderedIdx)
+		if primary == nil {
+			return auxiliaryAccountSelection{
+				accounts:         updated,
+				quotas:           quotas,
+				hostAccountEmail: hostEmail,
+				noAccountReason: hudLocalizedText(lang,
+					"当前宿主账号凭据已过期或不可用（已关闭账号调度），请重新登录后重试",
+					"Current host account credentials expired or unavailable (relay disabled); sign in again and retry"),
+			}
+		}
+		return auxiliaryAccountSelection{
+			account:          primary,
+			preselected:      true,
+			quotas:           quotas,
+			hostAccountEmail: primary.Profile.Email,
+			decision: &model.AccountSelectionDecision{
+				SelectedAccount: primary,
+				ReasonCode:      model.ReasonPoolDisabledUseHost,
+				Reason:          "Account scheduling disabled; use current host account",
+			},
+		}
 	}
-	orderedIdx := optimizeAccountOrder(scoped, hostEmail, activeID)
-	primary, updated := refreshAndSelectOptimizePrimary(s, ctx, scoped, orderedIdx)
-	return primary, updated, quotas, ""
+
+	if s.accountPool != nil {
+		return selectAuxiliaryAccountViaPool(s, ctx, allAccounts, quotas, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown, lang)
+	}
+
+	baseAccounts := filterOptimizeBaseAccounts(allAccounts, quotas)
+	if len(baseAccounts) == 0 {
+		return auxiliaryAccountSelection{quotas: quotas, hostAccountEmail: hostEmail}
+	}
+	orderedIdx := optimizeAccountOrder(baseAccounts, hostEmail, activeID)
+	primary, updated := refreshAndSelectOptimizePrimary(s, ctx, baseAccounts, orderedIdx)
+	return auxiliaryAccountSelection{account: primary, accounts: updated, quotas: quotas, hostAccountEmail: hostEmail}
+}
+
+func selectAuxiliaryAccountViaPool(
+	s *StudioService,
+	ctx context.Context,
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	modelID, sessionID, clientSource string,
+	hostType model.HostType,
+	hostEmail string,
+	hostKnown bool,
+	lang string,
+) auxiliaryAccountSelection {
+	dCtx := buildAuxiliaryDecisionContext(s, allAccounts, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown)
+	decision, err := s.accountPool.SelectAccountWithContext(ctx, dCtx)
+	if (decision == nil || decision.SelectedAccount == nil) && !errors.Is(err, pool.ErrRoutingDenied) && ctx.Err() == nil {
+		if soft := s.accountPool.SelectBestEffortCircuitBrokenAccount(dCtx); soft != nil && soft.SelectedAccount != nil {
+			decision, err = soft, nil
+		}
+	}
+	if err != nil || decision == nil || decision.SelectedAccount == nil {
+		return auxiliaryAccountSelection{
+			quotas:           quotas,
+			hostAccountEmail: dCtx.HostAccountEmail,
+			noAccountReason:  formatAuxiliaryPoolNoAccountReason(s, modelID, lang),
+		}
+	}
+
+	freshAcc, ok := ensureFreshAuxiliaryAccount(s, ctx, *decision.SelectedAccount)
+	if !ok {
+		releaseAuxiliaryReservation(s, decision.Reservation)
+		decision.Reservation = nil
+		return auxiliaryAccountSelection{
+			quotas:           quotas,
+			hostAccountEmail: dCtx.HostAccountEmail,
+			noAccountReason: hudLocalizedText(lang,
+				"当前调度账号凭据已过期且续期失败，请检查账号凭据后重试",
+				"The scheduled account credentials expired and could not be refreshed; check account credentials and retry"),
+		}
+	}
+	decision.SelectedAccount = &freshAcc
+	return auxiliaryAccountSelection{
+		account:          &freshAcc,
+		preselected:      true,
+		quotas:           quotas,
+		decision:         decision,
+		hostAccountEmail: dCtx.HostAccountEmail,
+	}
+}
+
+func buildAuxiliaryDecisionContext(
+	s *StudioService,
+	accounts []model.AccountInfo,
+	modelID, sessionID, clientSource string,
+	hostType model.HostType,
+	hostEmail string,
+	hostKnown bool,
+) model.AccountDecisionContext {
+	dCtx := model.AccountDecisionContext{
+		ModelID:          modelID,
+		SessionID:        strings.TrimSpace(sessionID),
+		ClientSource:     strings.TrimSpace(clientSource),
+		HostAccountEmail: hostEmail,
+		ActiveHostIDs:    resolveAuxiliaryActiveHostIDs(s, accounts),
+		IsAuxiliaryTask:  true,
+	}
+	if hostEmail != "" {
+		for i := range accounts {
+			if strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), hostEmail) {
+				dCtx.HostAccountID = accounts[i].ID
+				dCtx.HostAccountEmail = accounts[i].Profile.Email
+				break
+			}
+		}
+		return dCtx
+	}
+	if hostKnown || hostType != "" {
+		return dCtx
+	}
+	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
+	if hostIDs := resolveCurrentHostAccountIDs(s, accounts); len(hostIDs) > 0 {
+		for i := range accounts {
+			if hostIDs[accounts[i].ID] {
+				dCtx.HostAccountID = accounts[i].ID
+				dCtx.HostAccountEmail = accounts[i].Profile.Email
+				return dCtx
+			}
+		}
+	}
+	if activeID != "" {
+		for i := range accounts {
+			if accounts[i].ID == activeID {
+				dCtx.HostAccountID = accounts[i].ID
+				dCtx.HostAccountEmail = accounts[i].Profile.Email
+				return dCtx
+			}
+		}
+	}
+	return dCtx
+}
+
+func resolveAuxiliaryActiveHostIDs(s *StudioService, accounts []model.AccountInfo) []string {
+	if s == nil || len(accounts) == 0 {
+		return nil
+	}
+	emailSet := make(map[string]bool, 4)
+	for _, raw := range s.GetHostActiveEmails() {
+		if email := strings.ToLower(strings.TrimSpace(raw)); email != "" {
+			emailSet[email] = true
+		}
+	}
+	for _, observed := range s.hostSup.observedSnapshot() {
+		if observed.IsRunning && observed.ActiveEmail != nil {
+			if email := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); email != "" {
+				emailSet[email] = true
+			}
+		}
+	}
+	if len(emailSet) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(emailSet))
+	for i := range accounts {
+		if email := strings.ToLower(strings.TrimSpace(accounts[i].Profile.Email)); email != "" && emailSet[email] {
+			ids = append(ids, accounts[i].ID)
+		}
+	}
+	return ids
+}
+
+func formatAuxiliaryPoolNoAccountReason(s *StudioService, modelID, lang string) string {
+	if s != nil && s.accountPool != nil {
+		diag := s.accountPool.DiagnosePreflight(pool.ResolveQuotaFamily(modelID), modelID)
+		switch diag.Reason {
+		case model.PreflightNoAccountReasonModelUnsupported:
+			return hudLocalizedText(lang,
+				fmt.Sprintf("当前账号池中没有账号具备模型 %s 的可用权限，请更换模型或改用 BYOK 模型", modelID),
+				fmt.Sprintf("No account in the relay pool has permission for model %s; switch models or use a BYOK model", modelID))
+		case model.PreflightNoAccountReasonAllTrulyExhausted:
+			return hudLocalizedText(lang,
+				"当前账号池中所有可用账号额度已耗尽，请等待重置、补充账号或改用 BYOK 模型",
+				"All eligible accounts in the relay pool have exhausted quota; wait for reset, add accounts, or use a BYOK model")
+		case model.PreflightNoAccountReasonAllBelowThreshold:
+			return hudLocalizedText(lang,
+				"当前账号池中所有可用账号额度均低于准入阈值，请调低阈值、等待恢复或改用 BYOK 模型",
+				"All eligible accounts in the relay pool are below the admission threshold; lower the threshold, wait, or use a BYOK model")
+		}
+	}
+	return hudLocalizedText(lang,
+		"当前账号池中所有可用账号已被排除或处于冷却期，请调整排除设置、等待冷却或改用 BYOK 模型",
+		"All accounts in the relay pool are excluded or cooling down; adjust exclusions, wait, or switch to a BYOK model")
+}
+
+func ensureFreshAuxiliaryAccount(s *StudioService, ctx context.Context, acc model.AccountInfo) (model.AccountInfo, bool) {
+	access := strings.TrimSpace(acc.Tokens.AccessToken)
+	if strings.HasPrefix(access, "host:") {
+		access = ""
+	}
+	hasAccess := access != ""
+	hasRefresh := strings.TrimSpace(acc.Tokens.RefreshToken) != ""
+	if (!hasAccess || store.IsOAuthTokenExpired(acc.Tokens)) && hasRefresh {
+		acc = tryShortRefreshOptimizeAccount(s, ctx, acc)
+	}
+	trimmedAccess := strings.TrimSpace(acc.Tokens.AccessToken)
+	if trimmedAccess == "" || strings.HasPrefix(trimmedAccess, "host:") || acc.Tokens.ExpiryTimestamp < 0 || store.IsOAuthTokenExpired(acc.Tokens) {
+		return acc, false
+	}
+	return acc, true
 }
 
 func filterOptimizeBaseAccounts(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) []model.AccountInfo {
@@ -184,47 +413,6 @@ func filterOptimizeBaseAccounts(accounts []model.AccountInfo, quotas map[string]
 		}
 		return false
 	})
-}
-
-func scopeOptimizeAccounts(
-	s *StudioService,
-	ctx context.Context,
-	modelID string,
-	accounts []model.AccountInfo,
-	quotas map[string]model.AccountQuotaSnapshot,
-	activeID string,
-) ([]model.AccountInfo, string, string) {
-	var relayCfg model.AccountPoolRelayConfig
-	lang := "zh-CN"
-	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		relayCfg = cfg.AccountPoolRelayConfig
-		lang = model.NormalizeHUDLanguage(cfg.Language)
-	}
-	hostType, hostEmail, hostKnown := resolveAuxiliaryHostContext(s, ctx)
-	if !relayCfg.Enabled {
-		scoped, reason := filterHostLockedOptimizeAccounts(s, accounts, hostType, hostEmail, hostKnown, activeID, lang)
-		return scoped, hostEmail, reason
-	}
-
-	excludedIDs := model.NormalizeRelayExcludedAccountIDs(relayCfg.ExcludedAccountIDs, accounts)
-	excludedSet := make(map[string]bool, len(excludedIDs))
-	for _, id := range excludedIDs {
-		excludedSet[id] = true
-	}
-	scoped := make([]model.AccountInfo, 0, len(accounts))
-	for _, acc := range accounts {
-		if excludedSet[acc.ID] || isAccountBlockedForAuxiliary(s, acc.ID, modelID, quotas[acc.ID]) {
-			continue
-		}
-		scoped = append(scoped, acc)
-	}
-	if len(scoped) == 0 {
-		return nil, hostEmail, hudLocalizedText(lang,
-			"当前账号池中所有可用账号已被排除或处于冷却期，请调整排除设置、等待冷却或改用 BYOK 模型",
-			"All accounts in the relay pool are excluded or cooling down; adjust exclusions, wait, or switch to a BYOK model")
-	}
-	return scoped, hostEmail, ""
 }
 
 func filterHostLockedOptimizeAccounts(

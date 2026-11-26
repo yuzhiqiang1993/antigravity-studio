@@ -122,48 +122,44 @@ func resolveAuxiliaryHostContext(s *StudioService, ctx context.Context) (model.H
 	return normalized, "", false
 }
 
-func isAccountBlockedForAuxiliary(s *StudioService, accountID, modelID string, snap model.AccountQuotaSnapshot) bool {
-	if s == nil || s.accountPool == nil || strings.TrimSpace(accountID) == "" {
-		return false
+func releaseAuxiliaryReservation(s *StudioService, reservation *model.RelayReservation) {
+	if s == nil || s.accountPool == nil || reservation == nil {
+		return
 	}
-	family := ""
-	scope := ""
-	if modelID != "" {
-		family = pool.ResolveQuotaFamily(modelID)
-		scope = pool.ResolveQuotaScope(&snap, modelID)
-	}
-	if ct := s.accountPool.GetCooldownTracker(); ct != nil {
-		if modelID == "" {
-			if ct.IsCoolingDown(accountID) {
-				return true
-			}
-		} else {
-			modelScope := "model/" + strings.ToLower(model.NormalizeModelID(modelID))
-			if ct.IsCoolingDown(accountID, family) ||
-				ct.IsCoolingDown(accountID, "quota/"+scope) ||
-				ct.IsCoolingDown(accountID, modelScope) {
-				return true
-			}
-		}
-	}
-	if cb := s.accountPool.GetCircuitBreaker(); cb != nil && modelID != "" {
-		if !cb.CanAcquireLease(accountID, family, true) {
-			return true
-		}
-	}
-	return false
+	s.accountPool.GetCircuitBreaker().ReleaseLease(reservation.AccountID, reservation.SchedulingGroup, reservation.Generation)
 }
 
-func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt session.AuxiliaryTextAttempt) {
+func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt session.AuxiliaryTextAttempt, reservations ...*model.RelayReservation) {
+	var reservation *model.RelayReservation
+	if len(reservations) > 0 {
+		reservation = reservations[0]
+	}
 	if s == nil || s.accountPool == nil || attempt.LocalProxy || attempt.Account == nil {
+		releaseAuxiliaryReservation(s, reservation)
 		return
 	}
 	accountID := strings.TrimSpace(attempt.Account.ID)
-	if accountID == "" || attempt.StatusCode == 499 || errors.Is(attempt.Err, context.Canceled) {
+	if accountID == "" {
+		releaseAuxiliaryReservation(s, reservation)
+		return
+	}
+	var ra *pool.RelayAttempt
+	if reservation != nil {
+		ra = s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID, reservation)
+	} else {
+		ra = s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID)
+	}
+	if attempt.StatusCode == 499 || errors.Is(attempt.Err, context.Canceled) {
+		ra.Complete(&model.RelayResult{
+			StatusCode:  499,
+			FailureKind: "client_cancelled",
+			ModelID:     attempt.ModelID,
+			DurationMs:  attempt.DurationMs,
+		})
 		return
 	}
 	if attempt.StatusCode >= 200 && attempt.StatusCode < 300 && attempt.Err == nil {
-		s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID).Complete(&model.RelayResult{
+		ra.Complete(&model.RelayResult{
 			IsSuccess:  true,
 			StatusCode: attempt.StatusCode,
 			ModelID:    attempt.ModelID,
@@ -177,7 +173,6 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt session.Auxiliary
 		if strings.Contains(lower, "quota") || strings.Contains(lower, "exhausted") {
 			kind = "quota_exhausted"
 		}
-		ra := s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID)
 		if attempt.RetryAfterMs > 0 {
 			ra.SetRetryAfter(time.Duration(attempt.RetryAfterMs) * time.Millisecond)
 		}
@@ -194,13 +189,32 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt session.Auxiliary
 		if isAuxiliaryAccountUnavailableBody(string(attempt.ResponseBody)) {
 			kind = "account_unavailable"
 		}
-		s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID).Complete(&model.RelayResult{
+		ra.Complete(&model.RelayResult{
 			StatusCode:  attempt.StatusCode,
 			FailureKind: kind,
 			ModelID:     attempt.ModelID,
 			DurationMs:  attempt.DurationMs,
 		})
+		return
 	}
+	if attempt.StatusCode >= 500 && attempt.StatusCode < 600 {
+		ra.Complete(&model.RelayResult{
+			StatusCode: attempt.StatusCode,
+			ModelID:    attempt.ModelID,
+			DurationMs: attempt.DurationMs,
+		})
+		return
+	}
+	if attempt.StatusCode == 0 && attempt.Err != nil {
+		ra.Complete(&model.RelayResult{
+			StatusCode:  http.StatusBadGateway,
+			FailureKind: "upstream_transport",
+			ModelID:     attempt.ModelID,
+			DurationMs:  attempt.DurationMs,
+		})
+		return
+	}
+	ra.Cancel()
 }
 
 func isAuxiliaryAccountUnavailableBody(raw string) bool {

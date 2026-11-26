@@ -981,7 +981,7 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 				StartedAt: time.Now(), DurationMs: 25, ModelID: "gemini-3-flash",
 				Account:    &model.AccountInfo{ID: "mock-account", Profile: model.AccountProfile{Email: "mock@example.invalid"}},
 				StatusCode: tc.status, Err: tc.err, RequestBody: []byte(request), ResponseBody: []byte(response),
-			})
+			}, nil, "")
 			select {
 			case <-persisted:
 			case <-time.After(3 * time.Second):
@@ -2557,17 +2557,28 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	excludedEmail := "excluded-pool@example.com"
 	nowExp := time.Now().Add(time.Hour).UnixMilli()
 
+	weeklyReset := time.Now().Add(48 * time.Hour).Unix()
+	geminiFam := "gemini"
 	for _, acc := range []model.AccountInfo{
 		{ID: "acc-backup", Status: model.AccountStatusActive, IsActive: true, Profile: model.AccountProfile{Email: otherEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-backup", ExpiryTimestamp: nowExp}},
-		{ID: "acc-host", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: hostEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-host", ExpiryTimestamp: nowExp}},
-		{ID: "acc-excluded", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: excludedEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-excluded", ExpiryTimestamp: nowExp}},
+		{ID: "acc-host", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: hostEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-host", ExpiryTimestamp: nowExp}},
+		{ID: "acc-excluded", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: excludedEmail}, Tokens: model.OAuthTokens{AccessToken: "tok-excluded", ExpiryTimestamp: nowExp}},
 	} {
 		if err := svc.accountStore.SaveAccount(acc); err != nil {
 			t.Fatal(err)
 		}
 		if err := svc.accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
 			AccountID: acc.ID,
-			Models:    []model.ModelQuotaInfo{{ID: selected, RemainingFraction: 0.9}},
+			Models: []model.ModelQuotaInfo{
+				{ID: selected, Family: &geminiFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &weeklyReset},
+			},
+			Groups: []model.QuotaGroup{{
+				ID: "gemini", Family: "gemini",
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-weekly", Family: &geminiFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &weeklyReset},
+					{ID: "gemini-5h", Family: &geminiFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &weeklyReset},
+				},
+			}},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -2657,7 +2668,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := svc.accountStore.SaveAccount(model.AccountInfo{
-		ID: "acc-host", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: hostEmail},
+		ID: "acc-host", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: hostEmail},
 		Tokens: model.OAuthTokens{AccessToken: "expired-host", RefreshToken: "refresh-host", ExpiryTimestamp: 1},
 	}); err != nil {
 		t.Fatal(err)
@@ -2720,15 +2731,94 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	svc.accountPool.ClearCooldown("acc-host")
 	svc.accountPool.ClearCooldown("acc-backup")
 
-	// 2c. 跨族隔离：Claude 冷却不得误杀 Gemini / 共享池 Argon 辅助请求
+	// 2c. 跨族隔离：Claude 冷却不得误杀 Gemini 辅助请求
 	svc.accountPool.MarkCooldown("acc-host", 5*time.Minute, "claude")
-	if !isAccountBlockedForAuxiliary(svc, "acc-host", "claude-sonnet-5-5-medium", model.AccountQuotaSnapshot{}) {
-		t.Fatal("expected claude auxiliary request to be blocked during claude cooldown")
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "Claude 冷却不应影响 Gemini 优化"}, upstream.URL); err != nil {
+		t.Fatalf("claude cooldown must not block gemini prompt optimization: %v", err)
 	}
-	if isAccountBlockedForAuxiliary(svc, "acc-host", "gemini-4-argon-medium", model.AccountQuotaSnapshot{}) {
-		t.Fatal("claude cooldown must not block shared-pool argon auxiliary request")
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host-renewed"}) {
+		t.Fatalf("expected gemini optimize to stay on acc-host during claude cooldown, got %v", got)
 	}
 	svc.accountPool.ClearCooldown("acc-host")
+
+	// 2d. 调度策略对齐（RESET_FIRST）与同会话衍生跟随：
+	// - 无 ConversationID（新会话首轮前）严格按 RESET_FIRST 选周重置最早的 acc-backup，不再私自回退 IDE 宿主号；
+	// - 已有会话主请求在 acc-host（Claude 组）时，同会话的 Gemini 提示词优化跟随主会话账号 acc-host；
+	// - 主会话账号的 Gemini 组不可用时，安全降级到合格的 acc-backup。
+	earlierReset := time.Now().Add(6 * time.Hour).Unix()
+	laterReset := time.Now().Add(72 * time.Hour).Unix()
+	claudeFam := "claude"
+	saveDualSnapshot := func(id string, claudeReset, geminiReset int64) {
+		t.Helper()
+		if err := svc.accountStore.SaveQuotaSnapshot(id, model.AccountQuotaSnapshot{
+			AccountID: id,
+			Models: []model.ModelQuotaInfo{
+				{ID: "claude-sonnet-4", Family: &claudeFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &claudeReset},
+				{ID: selected, Family: &geminiFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &geminiReset},
+			},
+			Groups: []model.QuotaGroup{
+				{ID: "claude", Family: "claude", Buckets: []model.ModelQuotaInfo{
+					{ID: "claude-weekly", Family: &claudeFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &claudeReset},
+					{ID: "claude-5h", Family: &claudeFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &claudeReset},
+				}},
+				{ID: "gemini", Family: "gemini", Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-weekly", Family: &geminiFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &geminiReset},
+					{ID: "gemini-5h", Family: &geminiFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, Percentage: 90, ResetTimeEpochSeconds: &geminiReset},
+				}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveDualSnapshot("acc-host", earlierReset, laterReset)
+	saveDualSnapshot("acc-backup", laterReset, earlierReset)
+	if err := svc.configStore.Update(func(c *model.AppConfig) error {
+		c.AccountPoolRelayConfig.Enabled = true
+		c.AccountPoolRelayConfig.Strategy = model.StrategyResetFirst
+		c.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"acc-excluded"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.accountPool.SetStrategy(model.StrategyResetFirst)
+
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "新会话首轮前重置优先选号"}, upstream.URL); err != nil {
+		t.Fatalf("RESET_FIRST sessionless optimize failed: %v", err)
+	}
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-backup"}) {
+		t.Fatalf("RESET_FIRST sessionless optimize must follow pool strategy (acc-backup), got %v", got)
+	}
+
+	const convFollow = "33333333-3333-4333-8333-333333333333"
+	primaryDecision, err := svc.accountPool.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+		ModelID: "claude-sonnet-4", SessionID: convFollow, HostAccountID: "acc-host", HostAccountEmail: hostEmail,
+	})
+	if err != nil || primaryDecision == nil || primaryDecision.SelectedAccount == nil || primaryDecision.SelectedAccount.ID != "acc-host" {
+		t.Fatalf("expected primary Claude session to pick acc-host under RESET_FIRST, got %+v err=%v", primaryDecision, err)
+	}
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "已有会话跟随主账号优化", ConversationID: convFollow}, upstream.URL); err != nil {
+		t.Fatalf("session-bound optimize failed: %v", err)
+	}
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host-renewed"}) {
+		t.Fatalf("session-bound optimize must follow primary session account acc-host, got %v", got)
+	}
+
+	svc.accountPool.MarkCooldown("acc-host", 5*time.Minute, "gemini")
+	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "主账号辅助模型冷却时安全降级", ConversationID: convFollow}, upstream.URL); err != nil {
+		t.Fatalf("fallback optimize failed when primary gemini cooled down: %v", err)
+	}
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-backup"}) {
+		t.Fatalf("expected fallback to acc-backup when primary gemini cooled down, got %v", got)
+	}
+	svc.accountPool.ClearCooldown("acc-host")
+
+	if err := svc.configStore.Update(func(c *model.AppConfig) error {
+		c.AccountPoolRelayConfig.Strategy = model.StrategyFailoverRelay
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.accountPool.SetStrategy(model.StrategyFailoverRelay)
 
 	// 3. 验证 HUD 官方直连 1.5s 冷却与最大 2 路并发门控
 	svc.hud.optimizeCooldown = 200 * time.Millisecond

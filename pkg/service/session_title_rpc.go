@@ -109,10 +109,20 @@ func executeSessionTitleGeneration(
 	started := time.Now()
 	operationID := uuid.NewString()
 	clientSource := "Studio"
-	attempts := 0
-	onAttempt := newSessionTitleAttemptRecorder(s, sessionID, clientSource, operationID, &attempts)
+	forceLocalProxy := opt.GroupName == "BYOK"
+	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, sessionID, clientSource, forceLocalProxy)
+	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
 
-	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, opt.GroupName == "BYOK")
+	if !forceLocalProxy && execCtx.Account == nil && len(execCtx.Accounts) == 0 && execCtx.NoAccountReason != "" {
+		cause := fmt.Errorf("%s", execCtx.NoAccountReason)
+		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
+			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
+		}, "", execCtx.Decision, execCtx.HostAccountEmail)
+		return nil, cause
+	}
+
+	attempts := 0
+	onAttempt := newSessionTitleAttemptRecorder(s, sessionID, clientSource, operationID, &attempts, &execCtx)
 
 	titleReq := session.TitleRequest{
 		Conversation:   contextText,
@@ -125,26 +135,27 @@ func executeSessionTitleGeneration(
 	}
 
 	titles, err := session.GenerateTitles(opCtx, session.SessionTitleGenerationRequest{
-		TitleRequest:      titleReq,
-		ModelID:           selected,
-		ConversationID:    sessionID,
-		Language:          lang,
-		IsZh:              isZh,
-		Account:           execCtx.Account,
-		Accounts:          execCtx.Accounts,
-		Quotas:            execCtx.Quotas,
-		OfficialModels:    execCtx.OfficialModels,
-		LookupPlaceholder: execCtx.LookupPlaceholder,
-		HTTPClient:        execCtx.HTTPClient,
-		ClientForAccount:  execCtx.ClientForAccount,
-		WriteProjectID:    execCtx.WriteProjectID,
-		UserAgentProvider: s.officialUserAgentProvider,
-		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
-		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
-		ForceLocalProxy:   execCtx.ForceLocalProxy,
-		ClientSource:      clientSource,
-		OperationID:       operationID,
-		OnAttempt:         onAttempt,
+		TitleRequest:       titleReq,
+		ModelID:            selected,
+		ConversationID:     sessionID,
+		Language:           lang,
+		IsZh:               isZh,
+		Account:            execCtx.Account,
+		Accounts:           execCtx.Accounts,
+		PreselectedAccount: execCtx.PreselectedAccount,
+		Quotas:             execCtx.Quotas,
+		OfficialModels:     execCtx.OfficialModels,
+		LookupPlaceholder:  execCtx.LookupPlaceholder,
+		HTTPClient:         execCtx.HTTPClient,
+		ClientForAccount:   execCtx.ClientForAccount,
+		WriteProjectID:     execCtx.WriteProjectID,
+		UserAgentProvider:  s.officialUserAgentProvider,
+		OfficialEndpoint:   strings.TrimSpace(officialEndpoint),
+		LocalProxyBaseURL:  execCtx.LocalProxyBaseURL,
+		ForceLocalProxy:    execCtx.ForceLocalProxy,
+		ClientSource:       clientSource,
+		OperationID:        operationID,
+		OnAttempt:          onAttempt,
 	})
 	if err != nil {
 		if attempts == 0 {
@@ -154,7 +165,7 @@ func executeSessionTitleGeneration(
 			}
 			recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
-			}, "")
+			}, "", execCtx.Decision, execCtx.HostAccountEmail)
 		}
 		source, message := auxiliaryActivityError(studioAuxLogSpecSessionTitle, err, 0)
 		log.Printf("[Title] 会话标题生成失败 (%s): %s", source, message)
@@ -167,10 +178,11 @@ func newSessionTitleAttemptRecorder(
 	s *StudioService,
 	sessionID, clientSource, operationID string,
 	attempts *int,
+	execCtx *auxiliaryExecutionContext,
 ) func(session.AuxiliaryTextAttempt) {
 	return func(attempt session.AuxiliaryTextAttempt) {
 		*attempts++
-		reportAuxiliaryUpstreamFeedback(s, attempt)
+		reportAuxiliaryUpstreamFeedback(s, attempt, execCtx.takeReservation())
 		if !shouldRecordAuxiliaryAttempt(attempt) {
 			return
 		}
@@ -180,7 +192,7 @@ func newSessionTitleAttemptRecorder(
 				generatedTitle = parsed[0]
 			}
 		}
-		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, attempt, generatedTitle)
+		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, attempt, generatedTitle, execCtx.Decision, execCtx.HostAccountEmail)
 	}
 }
 

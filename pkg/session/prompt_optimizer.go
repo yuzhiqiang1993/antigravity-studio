@@ -35,6 +35,7 @@ type PromptOptimizeRequest struct {
 	Language          string                                `json:"language,omitempty"`
 	Account           *model.AccountInfo                    `json:"-"`
 	Accounts          []model.AccountInfo                   `json:"-"`
+	PreselectedAccount bool                                 `json:"-"`
 	CandidateModels   []string                              `json:"-"` // Deprecated: 仅兼容旧调用方；执行只使用 ModelID。
 	Quotas            map[string]model.AccountQuotaSnapshot `json:"-"`
 	OfficialModels    []model.OfficialCatalogModel          `json:"-"`
@@ -132,6 +133,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 		MaxOutputTokensOverride: computeOptimizeMaxOutputTokens(rawText),
 		Account:                 req.Account,
 		Accounts:                req.Accounts,
+		PreselectedAccount:      req.PreselectedAccount,
 		Quotas:                  req.Quotas,
 		OfficialModels:          req.OfficialModels,
 		LookupPlaceholder:       req.LookupPlaceholder,
