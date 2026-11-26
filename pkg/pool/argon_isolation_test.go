@@ -257,26 +257,56 @@ func TestArgonStickyAndParentIsolation(t *testing.T) {
 	}
 }
 
-func TestAuxiliaryReuseDoesNotCrossArgonGroup(t *testing.T) {
+func TestAuxiliaryReuseFollowsSessionWhenAdmittedAndFallsBackWhenIneligible(t *testing.T) {
 	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
 	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, time.Hour), "b": argonTestQuota("b", .8, 2*time.Hour)}
-	for _, requested := range []string{"gemini", argonHigh} {
+	// 当会话主账号已通过目标辅助模型准入（位于候选集 accounts）时，跨 Argon / Gemini / Claude 均统一复用同会话账号且不新增绑定。
+	for _, tc := range []struct {
+		boundGroup string
+		requested  string
+	}{
+		{model.QuotaGroupGeminiArgon, "gemini"},
+		{"gemini", argonHigh},
+		{"claude", "gemini"},
+	} {
 		s := NewStickySessionAccountSelector()
-		otherGroup := "gemini"
-		if requested == "gemini" {
-			otherGroup = model.QuotaGroupGeminiArgon
-		}
-		s.BindSession("session", otherGroup, "b")
-		got, err := s.SelectAccount(context.Background(), accounts, quotas, model.AccountDecisionContext{ModelID: requested, SessionID: "session", IsAuxiliaryTask: true})
-		if err != nil || got.SelectedAccount.ID != "a" || len(s.CurrentBindings()) != 1 {
-			t.Fatalf("auxiliary crossed group: %+v %v", got, err)
+		s.BindSession("session", tc.boundGroup, "b")
+		got, err := s.SelectAccount(context.Background(), accounts, quotas, model.AccountDecisionContext{ModelID: tc.requested, SessionID: "session", IsAuxiliaryTask: true})
+		if err != nil || got == nil || got.SelectedAccount == nil || got.SelectedAccount.ID != "b" || len(s.CurrentBindings()) != 1 {
+			t.Fatalf("%s -> %s auxiliary should reuse admitted session account b: %+v %v", tc.boundGroup, tc.requested, got, err)
 		}
 	}
-	s := NewStickySessionAccountSelector()
-	s.BindSession("session", "claude", "b")
-	got, err := s.SelectAccount(context.Background(), accounts, quotas, model.AccountDecisionContext{ModelID: "gemini", SessionID: "session", IsAuxiliaryTask: true})
-	if err != nil || got.SelectedAccount.ID != "b" {
-		t.Fatal("legacy non-Argon auxiliary reuse changed")
+
+	// 当主账号 b 对辅助模型不合格（例如普通 Gemini 额度耗尽）时，必须安全降级至合格账号 a，且不得破坏主会话在 Argon 上的绑定。
+	ineligibleQuotas := map[string]model.AccountQuotaSnapshot{
+		"a": argonTestQuota("a", .8, time.Hour),
+		"b": argonTestQuota("b", .8, 2*time.Hour),
+	}
+	bSnap := ineligibleQuotas["b"]
+	for i := range bSnap.Groups {
+		if bSnap.Groups[i].Family == "gemini" && bSnap.Groups[i].ID != model.QuotaGroupGeminiArgon {
+			for j := range bSnap.Groups[i].Buckets {
+				bSnap.Groups[i].Buckets[j].RemainingFraction = 0
+				bSnap.Groups[i].Buckets[j].Percentage = 0
+				bSnap.Groups[i].Buckets[j].IsExhausted = true
+			}
+		}
+	}
+	bSnap.Models = append(bSnap.Models, model.ModelQuotaInfo{ID: "gemini-3.5-flash-lite", Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true})
+	aSnap := ineligibleQuotas["a"]
+	aSnap.Models = append(aSnap.Models, model.ModelQuotaInfo{ID: "gemini-3.5-flash-lite", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.8})
+	ineligibleQuotas["a"], ineligibleQuotas["b"] = aSnap, bSnap
+
+	p := NewAccountPool(relayTestStore(t, accounts, ineligibleQuotas), WithStrategy(model.StrategyStickySession))
+	p.GetStickySelector().BindSession("session", model.QuotaGroupGeminiArgon, "b")
+	got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+		ModelID: "gemini-3.5-flash-lite", SessionID: "session", HostAccountID: "a", IsAuxiliaryTask: true,
+	})
+	if err != nil || got == nil || got.SelectedAccount == nil || got.SelectedAccount.ID != "a" {
+		t.Fatalf("ineligible session account b must fall back to a: %+v %v", got, err)
+	}
+	if bound, ok := p.GetStickySelector().GetBoundAccount("session", model.QuotaGroupGeminiArgon); !ok || bound != "b" {
+		t.Fatalf("fallback corrupted primary Argon binding: bound=%q ok=%v", bound, ok)
 	}
 }
 

@@ -172,7 +172,7 @@ func (s *ResetFirstAccountSelector) SelectAccount(
 	chosen := sorted[0]
 	host := ResolveHostAccount(accounts, dCtx)
 	hostID := ResolveHostKey(host, dCtx)
-	if hostID != "" {
+	if hostID != "" && !dCtx.IsAuxiliaryTask {
 		if host != nil && chosen.ID == host.ID {
 			s.SetServingAccount(hostID, family, "")
 		} else {

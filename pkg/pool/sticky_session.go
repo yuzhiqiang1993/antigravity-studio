@@ -278,6 +278,23 @@ func (s *StickySessionAccountSelector) resolveParentSessionID(sessionID string) 
 	return strings.TrimSpace(s.parentSessionResolver(sessionID))
 }
 
+// FindAnyBoundAccount 按最近使用顺序查找指定会话在任意模型族上的既有绑定账号。
+func (s *StickySessionAccountSelector) FindAnyBoundAccount(sessionID string) (accountID, family string, ok bool) {
+	if s == nil || sessionID == "" {
+		return "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prefix := sessionID + ":"
+	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
+		item := elem.Value.(*lruItem)
+		if strings.HasPrefix(item.key, prefix) && item.accountID != "" {
+			return item.accountID, s.normalizeFamily(item.family), true
+		}
+	}
+	return "", "", false
+}
+
 func (s *StickySessionAccountSelector) findBoundAccountBySessionPrefixLocked(sessionID string, excludedGroup ...string) (string, bool) {
 	prefix := sessionID + ":"
 	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
@@ -428,12 +445,10 @@ func (s *StickySessionAccountSelector) auxiliaryBindingLocked(sessionID, family 
 			return chosen, model.ReasonAuxiliaryReusedSameFamily, "Auxiliary task reused existing sticky session binding"
 		}
 	}
-	// Preserve legacy Gemini/Claude auxiliary reuse, without crossing the Argon group.
-	if family != model.QuotaGroupGeminiArgon {
-		if id, ok := s.findBoundAccountBySessionPrefixLocked(sessionID, model.QuotaGroupGeminiArgon); ok {
-			if chosen := findAccountByID(accounts, id); chosen != nil {
-				return chosen, model.ReasonAuxiliaryReusedOtherFamily, "Auxiliary task reused session binding from another family"
-			}
+	// 会话衍生辅助任务允许跨模型族/分组（含 Argon）复用同会话账号，前提是目标账号已通过本次模型准入（存在于 accounts）。
+	if id, ok := s.findBoundAccountBySessionPrefixLocked(sessionID); ok {
+		if chosen := findAccountByID(accounts, id); chosen != nil {
+			return chosen, model.ReasonAuxiliaryReusedOtherFamily, "Auxiliary task reused session binding from another family"
 		}
 	}
 	return nil, "", ""
