@@ -12,6 +12,7 @@ import {
   Link2,
   Lock,
   Mail,
+  MapPin,
   Receipt,
   Search,
   Shield,
@@ -58,6 +59,13 @@ export const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
         labelKey: 'accountsQuickLinkProBenefits',
         descKey: 'accountsQuickLinkProBenefitsDesc',
         Icon: Gift,
+      },
+      {
+        id: 'country-terms',
+        url: 'https://policies.google.com/terms',
+        labelKey: 'accountsQuickLinkCountryTerms',
+        descKey: 'accountsQuickLinkCountryTermsDesc',
+        Icon: MapPin,
       },
       {
         id: 'country-association',

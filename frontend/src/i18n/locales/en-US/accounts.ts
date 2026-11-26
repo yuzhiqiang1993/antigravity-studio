@@ -507,6 +507,8 @@ export const EN_ACCOUNTS = {
   accountsQuickLinksGroupSecurity: "Security, Access & Services",
   accountsQuickLinkProBenefits: "Claim Pro Benefits",
   accountsQuickLinkProBenefitsDesc: "Claim Google Developer Program perks and benefits",
+  accountsQuickLinkCountryTerms: "Check Account Country",
+  accountsQuickLinkCountryTermsDesc: "Check the country version currently associated with your account",
   accountsQuickLinkCountryAssociation: "Change Account Country",
   accountsQuickLinkCountryAssociationDesc: "Submit a request to change your account's associated country",
   accountsQuickLinkLanguage: "Account Language",

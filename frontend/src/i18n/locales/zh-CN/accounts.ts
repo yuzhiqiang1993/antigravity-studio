@@ -507,6 +507,8 @@ export const ZH_ACCOUNTS = {
   accountsQuickLinksGroupSecurity: "安全、授权与服务",
   accountsQuickLinkProBenefits: "领取 Pro 福利",
   accountsQuickLinkProBenefitsDesc: "领取 Google Developer Program 相关权益与福利",
+  accountsQuickLinkCountryTerms: "查看账号关联地区",
+  accountsQuickLinkCountryTermsDesc: "查看服务条款顶部显示的当前账号归属国家/地区",
   accountsQuickLinkCountryAssociation: "更改账号关联地区",
   accountsQuickLinkCountryAssociationDesc: "提交表单变更 Google 账号归属国家或地区",
   accountsQuickLinkLanguage: "更改账号语言",

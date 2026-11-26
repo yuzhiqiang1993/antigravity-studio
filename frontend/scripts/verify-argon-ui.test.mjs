@@ -1638,7 +1638,7 @@ test('Google quick links entry lives in AccountsTopBar menu instead of AccountCa
 
   const quickLinkIcons = Object.fromEntries([
     'Calendar', 'Check', 'Copy', 'CreditCard', 'ExternalLink', 'Gift', 'Globe',
-    'KeyRound', 'Languages', 'Link2', 'Lock', 'Mail', 'Receipt', 'Search',
+    'KeyRound', 'Languages', 'Link2', 'Lock', 'Mail', 'MapPin', 'Receipt', 'Search',
     'Shield', 'ShieldCheck', 'ShoppingBag', 'Smartphone', 'Sparkles', 'Trash2',
     'Users', 'Wallet',
   ].map((name) => [name, icons[name]]));
@@ -1659,8 +1659,9 @@ test('Google quick links entry lives in AccountsTopBar menu instead of AccountCa
   );
 
   const allUrls = ACCOUNT_QUICK_LINK_GROUPS.flatMap((group) => group.items.map((item) => item.url));
-  assert.equal(allUrls.length, 17);
+  assert.equal(allUrls.length, 18);
   assert.ok(allUrls.includes('https://me.developers.google.com/benefits'));
+  assert.ok(allUrls.includes('https://policies.google.com/terms'));
   assert.ok(allUrls.includes('https://policies.google.com/country-association-form'));
   assert.ok(allUrls.includes('https://myaccount.google.com/language'));
   assert.ok(allUrls.includes('https://myaccount.google.com/age-verification'));
