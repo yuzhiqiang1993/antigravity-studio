@@ -35,11 +35,13 @@ type SessionDBHUDDetail struct {
 	StepCount         int
 	UpdatedAtMs       int64
 	LiveStep          *SessionDBLiveStep
+	BackgroundTasks   []SessionDBBackgroundTask
 }
 
 type sessionDBLiveStepCacheEntry struct {
 	sig      int64
 	liveStep *SessionDBLiveStep
+	bgTasks  []SessionDBBackgroundTask
 }
 
 type sessionDBHUDCacheEntry struct {
@@ -84,12 +86,12 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		if !hasCached {
 			return SessionDBHUDDetail{}, false
 		}
-		return cloneSessionDBHUDDetail(cached.detail), len(cached.detail.Rows) > 0 || cached.detail.StepCount > 0
+		return cloneSessionDBHUDDetail(cached.detail), len(cached.detail.Rows) > 0 || cached.detail.StepCount > 0 || cached.detail.LiveStep != nil || len(cached.detail.BackgroundTasks) > 0
 	}
 
 	if hasSig && hasCached && cached.sig == sig {
 		cached.detail.UpdatedAtMs = updatedAtMs
-		if len(cached.detail.Rows) == 0 && cached.detail.StepCount == 0 && cached.detail.LiveStep == nil {
+		if len(cached.detail.Rows) == 0 && cached.detail.StepCount == 0 && cached.detail.LiveStep == nil && len(cached.detail.BackgroundTasks) == 0 {
 			return SessionDBHUDDetail{}, false
 		}
 		return cloneSessionDBHUDDetail(cached.detail), true
@@ -130,6 +132,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		work.detail.StepCount = stepCount
 	}
 	work.detail.LiveStep = querySessionDBLiveStep(db, updatedAtMs)
+	work.detail.BackgroundTasks = querySessionDBBackgroundTasks(db, updatedAtMs)
 
 	var (
 		rows     *sql.Rows
@@ -165,7 +168,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		storeSessionDBHUDCache(dbFile, work)
 	}
 
-	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 && work.detail.LiveStep == nil {
+	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 && work.detail.LiveStep == nil && len(work.detail.BackgroundTasks) == 0 {
 		return SessionDBHUDDetail{}, false
 	}
 	return cloneSessionDBHUDDetail(work.detail), true
@@ -265,21 +268,27 @@ func ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
 	defer db.Close()
 
 	liveStep := querySessionDBLiveStep(db, updatedAtMs)
+	bgTasks := querySessionDBBackgroundTasks(db, updatedAtMs)
 	if hasSig {
-		sessionDBHUDMu.Lock()
-		if _, exists := sessionDBLiveStepCache[dbFile]; !exists && len(sessionDBLiveStepCache) >= maxSessionDBMetaCacheSize {
-			for k := range sessionDBLiveStepCache {
-				delete(sessionDBLiveStepCache, k)
-				break
-			}
-		}
-		sessionDBLiveStepCache[dbFile] = sessionDBLiveStepCacheEntry{
-			sig:      sig,
-			liveStep: cloneSessionDBLiveStep(liveStep),
-		}
-		sessionDBHUDMu.Unlock()
+		storeSessionDBLiveStepCache(dbFile, sig, liveStep, bgTasks)
 	}
 	return liveStep, liveStep != nil
+}
+
+func storeSessionDBLiveStepCache(dbFile string, sig int64, liveStep *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) {
+	sessionDBHUDMu.Lock()
+	defer sessionDBHUDMu.Unlock()
+	if _, exists := sessionDBLiveStepCache[dbFile]; !exists && len(sessionDBLiveStepCache) >= maxSessionDBMetaCacheSize {
+		for k := range sessionDBLiveStepCache {
+			delete(sessionDBLiveStepCache, k)
+			break
+		}
+	}
+	sessionDBLiveStepCache[dbFile] = sessionDBLiveStepCacheEntry{
+		sig:      sig,
+		liveStep: cloneSessionDBLiveStep(liveStep),
+		bgTasks:  cloneSessionDBBackgroundTasks(bgTasks),
+	}
 }
 
 func cloneSessionDBLiveStep(src *SessionDBLiveStep) *SessionDBLiveStep {
@@ -306,6 +315,7 @@ func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
 		out.AvgTPS = &v
 	}
 	out.LiveStep = cloneSessionDBLiveStep(src.LiveStep)
+	out.BackgroundTasks = cloneSessionDBBackgroundTasks(src.BackgroundTasks)
 	return out
 }
 

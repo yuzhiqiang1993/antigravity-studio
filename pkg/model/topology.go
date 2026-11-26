@@ -51,10 +51,11 @@ type ActiveSessionNodeState struct {
 	ContextTokens      int64             `json:"context_tokens,omitempty"`
 	ContextBreakdown   *ContextBreakdown `json:"context_breakdown,omitempty"`
 	FlowPhase          SessionFlowPhase  `json:"flow_phase"`
-	ActionKind         string            `json:"action_kind,omitempty"`
-	ActionLabel        string            `json:"action_label,omitempty"`
-	ToolCallName       string            `json:"tool_call_name,omitempty"`
-	ActionTarget       string            `json:"action_target,omitempty"`
+	ActionKind          string            `json:"action_kind,omitempty"`
+	ActionLabel         string            `json:"action_label,omitempty"`
+	ToolCallName        string            `json:"tool_call_name,omitempty"`
+	ActionTarget        string            `json:"action_target,omitempty"`
+	BackgroundTaskCount int               `json:"background_task_count,omitempty"`
 	ExitAlpha          float64           `json:"exit_alpha"`
 	IsRetiring          bool              `json:"is_retiring"`
 	IsSubagent          bool              `json:"is_subagent"`

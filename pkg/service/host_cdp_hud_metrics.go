@@ -41,7 +41,7 @@ func buildComposerHUDMetrics(
 	}
 	out := base
 	if inFlight != nil {
-		if inFlight.ActionKind == "local_tool" {
+		if isLocalExecutionActionKind(inFlight.ActionKind) {
 			out = applyLocalStepHUDMetrics(s, base, inFlight, convID, lang, nowMs)
 		} else {
 			out = applyInFlightHUDMetrics(s, base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
@@ -64,6 +64,16 @@ func buildComposerHUDMetrics(
 				ToolCallName:   toolName,
 				ActionTarget:   actionTarget,
 				ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
+			}
+			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
+		} else if bg, ok := findValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.Count > 0 {
+			localSess := model.ActiveSessionNodeState{
+				SessionID:           convID,
+				ActionKind:          "background_task",
+				ActionLabel:         model.FormatBackgroundTaskLabelForLang(bg.Count, lang),
+				ActionTarget:        bg.ActionTarget,
+				BackgroundTaskCount: bg.Count,
+				ElapsedSeconds:      int(max(0, nowMs-bg.EarliestStartedAtMs) / 1000),
 			}
 			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
 		}

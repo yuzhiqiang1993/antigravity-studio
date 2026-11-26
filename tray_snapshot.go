@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -77,6 +78,15 @@ func collectTraySnapshotWithMetrics(
 		proxyRunning = proxyServer.IsRunning()
 		proxyPort = proxyServer.GetActualPort()
 		inFlightCount = proxyServer.GetActiveRequestsCount()
+		if reg := proxyServer.GetInFlightRegistry(); reg != nil {
+			active := 0
+			for _, sess := range reg.GetActiveSessions() {
+				if !sess.IsRetiring && sess.ActionKind != "local_tool" && !strings.HasPrefix(sess.RequestID, "local_step_") {
+					active++
+				}
+			}
+			inFlightCount = max(inFlightCount, active)
+		}
 	}
 
 	var metrics model.TodayTrayMetrics

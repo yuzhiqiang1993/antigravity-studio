@@ -402,6 +402,11 @@ func applySubagentTreeFallbackStatus(s *StudioService, wn *subagentTreeWorkNode,
 			wn.node.ActionLabel = actionLabel
 			return
 		}
+		if bg, ok := findValidBackgroundTasksSummary(s, wn.node.ID, nowMs); ok && bg.Count > 0 {
+			wn.node.Status = "streaming"
+			wn.node.ActionLabel = model.FormatBackgroundTaskLabelForLang(bg.Count, lang)
+			return
+		}
 		if wn.summaryRunning {
 			freshMs := max(session.LatestSessionDBModTimeMillis(sessionRootDirs(sessionRoots(s)), wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
 			if freshMs > 0 && nowMs-freshMs <= hudMaxLiveStepAgeMs && freshMs <= nowMs+60_000 {

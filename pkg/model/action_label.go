@@ -1,6 +1,10 @@
 package model
 
-import "strings"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // ToolActionLabels 维护全链路统一的工具调用中文动作标签（与前端 actionLabels.ts 严格同源）。
 var ToolActionLabels = map[string]string{
@@ -203,6 +207,34 @@ func localizedActionText(isEn bool, zh, en string) string {
 	return zh
 }
 
+// FormatBackgroundTaskLabelForLang 按语言与后台任务数量格式化统一动作标签。
+func FormatBackgroundTaskLabelForLang(count int, lang string) string {
+	isEn := IsEnglishLanguage(lang)
+	if count > 1 {
+		if isEn {
+			return fmt.Sprintf("%d Background Tasks", count)
+		}
+		return fmt.Sprintf("%d 后台任务", count)
+	}
+	return localizedActionText(isEn, "后台任务", "Background Task")
+}
+
+func parseBackgroundTaskCountFromLabel(raw string) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0
+	}
+	head, _, found := strings.Cut(trimmed, " ")
+	if !found || head == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(head)
+	if err != nil || n <= 1 {
+		return 0
+	}
+	return n
+}
+
 // ResolveActionLabelForLang 按指定语言、阶段、动作类型与工具名解析全端一致的动作标签。
 func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallName, actionTarget, lang string) (kind, label, target string) {
 	isEn := IsEnglishLanguage(lang)
@@ -244,6 +276,8 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 		return kind, localizedActionText(isEn, "生成标题", "Session Title"), target
 	case "chapter_title":
 		return kind, localizedActionText(isEn, "章节标题", "Chapter Title"), target
+	case "background_task":
+		return kind, FormatBackgroundTaskLabelForLang(1, lang), target
 	case "tool_call", "local_tool":
 		if kind == "local_tool" && toolName == "" {
 			toolName = "run_command"
@@ -298,7 +332,17 @@ func ResolveSessionActionLabelForLang(sess *ActiveSessionNodeState, lang string)
 		return "thinking", localizedActionText(isEn, "模型思考", "Thinking"), ""
 	}
 	rawLabel := strings.TrimSpace(sess.ActionLabel)
-	if strings.TrimSpace(sess.ActionKind) == "local_tool" && (rawLabel == "等待确认" || rawLabel == "Wait Confirm") {
+	actionKind := strings.TrimSpace(sess.ActionKind)
+	if actionKind == "background_task" {
+		count := sess.BackgroundTaskCount
+		if count <= 1 {
+			if parsed := parseBackgroundTaskCountFromLabel(rawLabel); parsed > 1 {
+				count = parsed
+			}
+		}
+		return "background_task", FormatBackgroundTaskLabelForLang(count, lang), strings.TrimSpace(sess.ActionTarget)
+	}
+	if actionKind == "local_tool" && (rawLabel == "等待确认" || rawLabel == "Wait Confirm") {
 		return "tool_call", localizedActionText(isEn, "等待确认", "Wait Confirm"), strings.TrimSpace(sess.ActionTarget)
 	}
 	return ResolveActionLabelForLang(sess.FlowPhase, sess.ActionKind, sess.ToolCallName, sess.ActionTarget, lang)

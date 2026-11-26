@@ -299,6 +299,19 @@ func activeHUDSubagents(s *StudioService, states map[string]*hudSubagentWorkStat
 						st.item.DurationMs = &d
 					}
 				}
+			} else if bg, ok := findValidBackgroundTasksSummary(s, st.item.ID, nowMs); ok && bg.Count > 0 {
+				st.hasInFlightActive = true
+				st.item.ActionKind = "background_task"
+				st.item.ActionLabel = model.FormatBackgroundTaskLabelForLang(bg.Count, lang)
+				st.item.ActionTarget = bg.ActionTarget
+				if bg.EarliestStartedAtMs > 0 {
+					st.inFlightStartedMs = bg.EarliestStartedAtMs
+					st.item.StartedAtMs = bg.EarliestStartedAtMs
+					if nowMs > bg.EarliestStartedAtMs {
+						d := nowMs - bg.EarliestStartedAtMs
+						st.item.DurationMs = &d
+					}
+				}
 			} else if st.summaryRunning && isHUDSubagentSummaryFresh(s, st, nowMs) {
 				st.hasInFlightActive = true
 				if st.item.ActionLabel == "" {
