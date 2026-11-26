@@ -71,7 +71,7 @@ export function resolveCompactActionTier(
 
 /**
  * 精简模式网格列定义与断点解析：静态 Tailwind 类名保证 v4 编译识别，动态动作列宽通过 CSS 变量按档位注入；
- * 平衡模型与账号占比，并为 1280px+ / 1520px+ 大窗口提供舒展的自适应列分布。
+ * 适度收紧模型列宽度占用，将更多横向空间让给账号（含等级徽章）与会话标题，并为 1280px+ / 1520px+ 大窗口保持舒展分布。
  */
 export function resolveCompactGridLayout(
   isCluster: boolean,
@@ -85,7 +85,7 @@ export function resolveCompactGridLayout(
     return hasDatePrefix
       ? {
           gridClass:
-            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-2.5 @[1340px]:gap-x-3 @[1580px]:gap-x-4 @[1340px]:justify-between @[880px]:grid-cols-[120px_var(--act-sm)_minmax(112px,1.05fr)_minmax(120px,1fr)_48px_54px_58px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(135px,1.05fr)_minmax(140px,1fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(190px,280px)_minmax(190px,290px)_62px_68px_74px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(220px,340px)_minmax(220px,350px)_68px_74px_82px_72px]',
+            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-2.5 @[1340px]:gap-x-3 @[1580px]:gap-x-4 @[1340px]:justify-between @[880px]:grid-cols-[120px_var(--act-sm)_minmax(108px,0.7fr)_minmax(140px,1.3fr)_48px_54px_58px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(128px,0.68fr)_minmax(168px,1.32fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(156px,215px)_minmax(220px,340px)_62px_68px_74px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(176px,240px)_minmax(240px,385px)_68px_74px_82px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[880px]:flex @[880px]:items-center',
@@ -94,7 +94,7 @@ export function resolveCompactGridLayout(
         }
       : {
           gridClass:
-            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-2.5 @[1280px]:gap-x-3 @[1520px]:gap-x-4 @[1280px]:justify-between @[820px]:grid-cols-[76px_var(--act-sm)_minmax(112px,1.05fr)_minmax(120px,1fr)_48px_54px_58px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(135px,1.05fr)_minmax(140px,1fr)_54px_60px_66px_62px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(190px,280px)_minmax(190px,290px)_62px_68px_74px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(220px,340px)_minmax(220px,350px)_68px_74px_82px_72px]',
+            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-2.5 @[1280px]:gap-x-3 @[1520px]:gap-x-4 @[1280px]:justify-between @[820px]:grid-cols-[76px_var(--act-sm)_minmax(108px,0.7fr)_minmax(140px,1.3fr)_48px_54px_58px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(128px,0.68fr)_minmax(168px,1.32fr)_54px_60px_66px_62px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(156px,215px)_minmax(220px,340px)_62px_68px_74px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(176px,240px)_minmax(240px,385px)_68px_74px_82px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[820px]:flex @[820px]:items-center',
@@ -106,7 +106,7 @@ export function resolveCompactGridLayout(
   return hasDatePrefix
     ? {
         gridClass:
-          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(110px,1.25fr)_minmax(110px,0.95fr)_minmax(118px,0.9fr)_48px_54px_58px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(145px,1.3fr)_minmax(135px,0.95fr)_minmax(140px,0.9fr)_54px_60px_66px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(200px,1.5fr)_minmax(160px,240px)_minmax(165px,245px)_60px_66px_74px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(260px,1.6fr)_minmax(180px,280px)_minmax(185px,285px)_66px_72px_80px_70px]',
+          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(115px,1.33fr)_minmax(100px,0.72fr)_minmax(128px,1.05fr)_48px_54px_58px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(150px,1.38fr)_minmax(120px,0.72fr)_minmax(156px,1.05fr)_54px_60px_66px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(200px,1.5fr)_minmax(140px,190px)_minmax(185px,275px)_60px_66px_74px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(260px,1.6fr)_minmax(156px,215px)_minmax(210px,315px)_66px_72px_80px_70px]',
         gridStyle,
         headerColClass: 'hidden @[960px]:block',
         rowColClass: 'hidden @[960px]:flex @[960px]:items-center',
@@ -115,7 +115,7 @@ export function resolveCompactGridLayout(
       }
     : {
         gridClass:
-          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(110px,1.25fr)_minmax(110px,0.95fr)_minmax(118px,0.9fr)_48px_54px_58px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(145px,1.3fr)_minmax(135px,0.95fr)_minmax(140px,0.9fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(200px,1.5fr)_minmax(160px,240px)_minmax(165px,245px)_60px_66px_74px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(260px,1.6fr)_minmax(180px,280px)_minmax(185px,285px)_66px_72px_80px_70px]',
+          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(115px,1.33fr)_minmax(100px,0.72fr)_minmax(128px,1.05fr)_48px_54px_58px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(150px,1.38fr)_minmax(120px,0.72fr)_minmax(156px,1.05fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(200px,1.5fr)_minmax(140px,190px)_minmax(185px,275px)_60px_66px_74px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(260px,1.6fr)_minmax(156px,215px)_minmax(210px,315px)_66px_72px_80px_70px]',
         gridStyle,
         headerColClass: 'hidden @[900px]:block',
         rowColClass: 'hidden @[900px]:flex @[900px]:items-center',
