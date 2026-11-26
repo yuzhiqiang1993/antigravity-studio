@@ -26,7 +26,6 @@ import {
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
 import { HOST_ICON_SRC } from '../../../domain/topology/types';
-import { hostBrandColor } from './hostTheme';
 import { HostUpdateBadge } from './HostUpdateBadge';
 import { TopologyPin } from './TopologyPin';
 import { getHostMeta, getCliLaunchCommand } from '../../../domain/overview/hostMeta';
@@ -54,7 +53,7 @@ export interface HostChannelBayItemProps {
   onRequestHover?: (requestId: string | null) => void;
 }
 
-function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark }: HostChannelBayItemProps) {
+function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostChannelBayItemProps) {
   const { s } = useTranslation();
   const bayRef = useRef<HTMLDivElement | null>(null);
   const { copiedKey, triggerCopy } = useCopyFeedback<'cli'>(2000);
@@ -83,7 +82,6 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark 
   const version = host?.version || '';
   const hasUpdate = host?.has_update ?? false;
   const latestVersion = host?.latest_version || '';
-  const brand = hostBrandColor(hostKey, isDark);
   const meta = getHostMeta(hostKey, s);
   const updateUrl = host?.version_update_url || meta.officialUrl;
 
@@ -97,12 +95,12 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark 
     });
   };
   return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, needsUpdate,
-    version, hasUpdate, latestVersion, brand, meta, updateUrl, handleCopyCliLaunch };
+    version, hasUpdate, latestVersion, meta, updateUrl, handleCopyCliLaunch };
 }
 
 type BayView = ReturnType<typeof useBayControls>;
 
-function bayIdentity({ hostKey, host, missingHostStatus, isDark }: HostChannelBayItemProps, { s, meta, version, isInstalled, isRunning, brand, hasUpdate, latestVersion, updateUrl }: BayView) {
+function bayIdentity({ hostKey, host, missingHostStatus }: HostChannelBayItemProps, { s, meta, version, isInstalled, isRunning, isConnected, hasUpdate, latestVersion, updateUrl }: BayView) {
   return (
     <div
       className="flex items-center justify-between gap-2 min-w-0"
@@ -110,13 +108,13 @@ function bayIdentity({ hostKey, host, missingHostStatus, isDark }: HostChannelBa
     >
       <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
         <div
-          className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
-            !isInstalled ? 'opacity-60 grayscale border-dashed' : ''
+          className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+            !isInstalled
+              ? 'opacity-60 grayscale border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/60'
+              : isConnected
+                ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)]'
+                : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/75'
           }`}
-          style={{
-            backgroundColor: isDark ? `${brand}22` : `${brand}12`,
-            borderColor: `${brand}44`,
-          }}
         >
           <img src={HOST_ICON_SRC[hostKey]} alt="" className="w-4 h-4 object-contain" />
         </div>
@@ -288,7 +286,7 @@ function bayProxyAction({ actionsDisabled, hostKey, onToggleProxy, isLoading }: 
         isLoading
           ? 'border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] cursor-wait opacity-85'
           : isConnected
-            ? 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+            ? 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
             : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
       }`}
       title={isLoading ? s.hostProxyUpdatingTitle : isConnected ? s.hostDisconnectTitle : s.hostConnectTitle}
@@ -318,7 +316,7 @@ function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChan
     </button>
   ) : isRunning ? (
     /* 运行中双联按键组：[ ↻ 重启 | ⏻ 退出高频直出 ] */
-    <div className="inline-flex items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] overflow-hidden shadow-2xs shrink-0">
+    <div className="inline-flex items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] overflow-hidden shadow-2xs shrink-0">
       <button
         type="button"
         disabled={actionsDisabled}
@@ -343,7 +341,7 @@ function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChan
       type="button"
       disabled={actionsDisabled}
       onClick={() => onControlHost(hostKey, 'launch')}
-      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
+      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
       title={s.hostLaunchClientTitle}
     >
       <Play size={11} />
@@ -427,10 +425,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
         !isInstalled
           ? 'border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_72%,transparent)]'
           : isSelected
-            ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface-container-lowest))] shadow-xs'
+            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface-container-high))] shadow-xs'
             : isConnected
-              ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,var(--md-sys-color-outline-variant))] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
-              : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
+              ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
+              : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
       {/* 物理接驳端口端子 (Jack Pin - 严格跟随连线，无连线时不展示无头半圆) */}

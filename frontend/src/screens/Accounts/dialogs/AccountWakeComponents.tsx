@@ -322,7 +322,7 @@ export const FooterButton: React.FC<{
           backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
           color: 'var(--md-sys-color-on-primary, #FFFFFF)',
           borderColor: 'transparent',
-          boxShadow: '0 1px 3px rgba(2, 132, 199, 0.25)',
+          boxShadow: '0 1px 3px color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
         };
       case 'tonal':
         return {

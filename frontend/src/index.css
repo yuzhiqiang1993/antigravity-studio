@@ -77,12 +77,12 @@
 
   /* Icon Design Tokens */
   --studio-icon-base: #334155;
-  --studio-icon-hover: #075985;
+  --studio-icon-hover: var(--studio-text-accent, #075985);
   --studio-icon-muted: #4B5B70;
 
   /* Modal Scrim & Frosted Glass Tokens */
   --studio-modal-scrim: rgba(15, 23, 42, 0.42);
-  --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.08) 0%, transparent 72%);
+  --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent) 0%, transparent 72%);
 
   /* Status Semantic Tokens & Pill Badges (Theme-Harmonized + WCAG High Contrast) */
   --studio-status-success: #065F46;
@@ -257,12 +257,12 @@ html.dark {
 
   /* Dark Mode Icon Design Tokens */
   --studio-icon-base: #CBD5E1;
-  --studio-icon-hover: #38BDF8;
+  --studio-icon-hover: var(--studio-text-accent, #38BDF8);
   --studio-icon-muted: #98A8BD;
 
   /* Dark Mode Modal Scrim & Frosted Glass Tokens */
   --studio-modal-scrim: rgba(8, 12, 22, 0.72);
-  --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.12) 0%, transparent 72%);
+  --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent) 0%, transparent 72%);
   --studio-tier-ultra-accent: #FBBF24;
   --studio-tier-pro-accent: #818CF8;
 }

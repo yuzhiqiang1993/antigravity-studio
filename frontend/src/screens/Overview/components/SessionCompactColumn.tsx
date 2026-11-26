@@ -11,7 +11,7 @@ import {
   quotaBadgeClass,
 } from '../../../domain/topology/types';
 import { formatQuotaPercent } from '../../../utils/quotaFormat';
-import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor } from './hostTheme';
+import { deeperServingStreamerColor, hostTopologyColors } from './hostTheme';
 import {
   useTopologyAppear,
   useTopologyCardMotion,
@@ -217,12 +217,11 @@ function targetBorderColor(card: TargetCardNode, cableColor: string, isDark: boo
 function phaseBadge(card: TargetCardNode) {
   switch (card.phase) {
     case 'STREAMING_BACK':
+    case 'THINKING':
+    case 'DISPATCHING':
       return 'studio-badge-active';
     case 'COMPLETED':
       return 'studio-badge-success';
-    case 'THINKING':
-    case 'DISPATCHING':
-      return 'studio-badge-info';
     case 'FAILED':
     case 'INTERRUPTED':
     case 'CANCELLED':
@@ -234,7 +233,6 @@ function phaseBadge(card: TargetCardNode) {
 
 type TargetLabels = ReturnType<typeof useTranslation>;
 function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolean, { s, language }: TargetLabels) {
-  const modelColor = modelBrandColor(card.modelName, isDark);
   const clientNames = deduplicateClientSourceNames(card.clientSourceNames);
   const rawAccountLabel = card.accountEmailOrProvider.trim();
   const displayAccount = rawAccountLabel
@@ -295,8 +293,7 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
       {/* 第 2 行：独占整行展示客户端来源 · 模型名称 */}
       <div className="flex h-5 w-full min-w-0 items-center overflow-hidden">
         <span
-          className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-5"
-          style={{ color: modelColor }}
+          className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-5 text-[var(--studio-text-accent)]"
           title={routeLabel}
         >
           {routeLabel}
@@ -414,7 +411,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             boxSizing: 'border-box',
             backgroundColor: isDark
               ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 96%, transparent)',
+              : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
             borderColor,
             borderWidth: 1.2,
             transition: 'border-color 300ms linear',

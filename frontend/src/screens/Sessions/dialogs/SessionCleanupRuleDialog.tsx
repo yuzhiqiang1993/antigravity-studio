@@ -216,7 +216,7 @@ function CleanupMatchSummaryCard({
                 onClick={() => onChangeMatchMode(mode)}
                 className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[var(--md-sys-color-primary)] text-white'
+                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
                     : 'text-[var(--studio-text-muted)] hover:text-[var(--md-sys-color-on-surface)]'
                 }`}
               >
@@ -286,7 +286,7 @@ function InactiveDaysRule({
                 onClick={() => setInactiveDays(d)}
                 className={`rounded-lg px-2 py-0.5 border text-xs font-medium transition-all active:scale-95 cursor-pointer ${
                   inactiveDays === d
-                    ? 'bg-[var(--md-sys-color-primary)] text-white border-[var(--md-sys-color-primary)]'
+                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] border-[var(--md-sys-color-primary)]'
                     : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
@@ -357,7 +357,7 @@ function InteractionCountRule({
                   onClick={() => setMaxInteractions(calls)}
                   className={`rounded-lg px-2 py-0.5 border text-xs font-medium transition-all active:scale-95 cursor-pointer ${
                     maxInteractions === calls
-                      ? 'bg-[var(--md-sys-color-primary)] text-white border-[var(--md-sys-color-primary)]'
+                      ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] border-[var(--md-sys-color-primary)]'
                       : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >

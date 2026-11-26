@@ -3,7 +3,8 @@ import { useTranslation } from '../../../i18n';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { formatGroupedInt, splitLatencyText } from '../../../domain/topology/types';
-import { themePrimary } from './hostTheme';
+import { useThemeStore } from '../../../stores/useThemeStore';
+import { resolveThemeAccentHex } from '../../../theme/applyTheme';
 import { TopologyPin } from './TopologyPin';
 import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
 import { HubCenterVisual } from './HubCenterVisual';
@@ -221,7 +222,8 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   const iconRef = useRef<HTMLDivElement | null>(null);
   const isWorking = activeChannelsCount > 0 || activeSessionCount > 0;
   const reduceMotion = useReducedMotion();
-  const primary = themePrimary();
+  const palette = useThemeStore((st) => st.palette);
+  const primary = resolveThemeAccentHex(palette, isDark);
   useLayoutEffect(() => {
     const element = hubRef.current;
     if (!element) return undefined;

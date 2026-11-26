@@ -129,7 +129,7 @@ function ModelTokenSegments({
                 width: `${(inputTokens / modelTokens) * 100}%`,
                 backgroundColor: colors.input,
               }}
-              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-white dark:border-slate-900 last:border-r-0"
+              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-[var(--md-sys-color-surface-container-low)] last:border-r-0"
             />
           )}
           {cacheReadTokens > 0 && (
@@ -139,7 +139,7 @@ function ModelTokenSegments({
                 width: `${(cacheReadTokens / modelTokens) * 100}%`,
                 backgroundColor: colors.cacheRead,
               }}
-              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-white dark:border-slate-900 last:border-r-0"
+              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-[var(--md-sys-color-surface-container-low)] last:border-r-0"
             />
           )}
           {outputTokens > 0 && (
@@ -150,7 +150,7 @@ function ModelTokenSegments({
                 backgroundColor: colors.output,
                 minWidth: 4,
               }}
-              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 shrink-0 border-r-2 border-white dark:border-slate-900 last:border-r-0"
+              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 shrink-0 border-r-2 border-[var(--md-sys-color-surface-container-low)] last:border-r-0"
             />
           )}
           {reasoningTokens > 0 && (
@@ -161,14 +161,14 @@ function ModelTokenSegments({
                 backgroundColor: colors.reasoning,
                 minWidth: 4,
               }}
-              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 shrink-0 border-r-2 border-white dark:border-slate-900 last:border-r-0"
+              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 shrink-0 border-r-2 border-[var(--md-sys-color-surface-container-low)] last:border-r-0"
             />
           )}
           {unattributedTokens > 0 && (
             <div
               title={`${s.usageTokenUnattributed}: ${formatCount(unattributedTokens)} (${Math.round((unattributedTokens / modelTokens) * 100)}%)`}
               style={{ width: `${(unattributedTokens / modelTokens) * 100}%`, backgroundColor: colors.unattributed }}
-              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-white dark:border-slate-900 last:border-r-0"
+              className="h-full transition-[width] duration-500 ease-out hover:opacity-90 border-r-2 border-[var(--md-sys-color-surface-container-low)] last:border-r-0"
             />
           )}
         </>
@@ -312,8 +312,10 @@ export function ModelUsageRow({
         onConfigurePricing ? 'cursor-pointer' : ''
       }`}
       style={{
-        background: isDark ? 'rgba(15, 23, 42, 0.4)' : 'rgba(248, 250, 252, 0.9)',
-        borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15, 23, 42, 0.06)',
+        background: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 76%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 90%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
       }}
     >
       {/* 头部：排名徽章 + 模型名 + 消耗与成本 (1:1 对齐 CMP) */}
