@@ -18,33 +18,39 @@ import (
 // updateManager 独立管理应用自动更新检查、下载状态机与安装产物验证，
 // 拥有独立互斥锁与 WaitGroup，彻底与 StudioService 主锁及生命周期锁隔离。
 type updateManager struct {
-	mu                sync.RWMutex
-	wg                sync.WaitGroup
-	closed            bool
-	checker           *update.Checker
-	downloader        *update.Downloader
-	release           *model.ReleaseInfo
-	asset             *model.ReleaseAsset
-	cancel            context.CancelFunc
-	downloadSeq       uint64
-	artifact          *model.DownloadedUpdateArtifact
-	downloadState     model.UpdateDownloadState
-	pendingOpenDialog bool
+	mu                  sync.RWMutex
+	wg                  sync.WaitGroup
+	closed              bool
+	installing          bool
+	checker             *update.Checker
+	checkerTransport    http.RoundTripper
+	downloader          *update.Downloader
+	downloaderTransport http.RoundTripper
+	release             *model.ReleaseInfo
+	asset               *model.ReleaseAsset
+	cancel              context.CancelFunc
+	downloadSeq         uint64
+	artifact            *model.DownloadedUpdateArtifact
+	downloadState       model.UpdateDownloadState
+	pendingOpenDialog   bool
 }
 
 func newUpdateManager(transport http.RoundTripper) *updateManager {
 	return &updateManager{
-		checker:       update.NewCheckerWithTransport(transport),
-		downloader:    update.NewDownloaderWithTransport("", update.SignatureRequired, transport),
-		downloadState: model.UpdateDownloadState{Status: "idle"},
+		checker:             update.NewCheckerWithTransport(transport),
+		checkerTransport:    transport,
+		downloader:          update.NewDownloaderWithTransport("", update.SignatureRequired, transport),
+		downloaderTransport: transport,
+		downloadState:       model.UpdateDownloadState{Status: "idle"},
 	}
 }
 
 func (m *updateManager) ensureChecker(transport http.RoundTripper) *update.Checker {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.checker == nil {
+	if m.checker == nil || (transport != nil && m.checkerTransport != transport) {
 		m.checker = update.NewCheckerWithTransport(transport)
+		m.checkerTransport = transport
 	}
 	return m.checker
 }
@@ -92,9 +98,11 @@ func (m *updateManager) CheckForUpdate(
 	}
 	m.release = release
 	m.asset = update.ResolvePlatformAsset(release, runtime.GOOS, runtime.GOARCH)
-	if !result.HasUpdate || (prevVersion != "" && prevVersion != nextVersion) {
+	resetDownload := !result.HasUpdate || (prevVersion != "" && prevVersion != nextVersion)
+	if resetDownload {
 		prevCancel = m.cancel
 		m.cancel = nil
+		m.installing = false
 		m.downloadSeq++
 		m.artifact = nil
 		m.downloadState = model.UpdateDownloadState{Status: "idle"}
@@ -104,6 +112,9 @@ func (m *updateManager) CheckForUpdate(
 		prevCancel()
 	}
 
+	if resetDownload && eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(model.UpdateDownloadState{Status: "idle"})
+	}
 	if result.HasUpdate && eventBus != nil {
 		eventBus.EmitUpdateAvailable(*result)
 	}
@@ -172,12 +183,17 @@ func (m *updateManager) StartDownload(
 		m.mu.Unlock()
 		return errors.New("服务已关闭")
 	}
-	if m.downloader == nil {
+	if m.downloader == nil || (transport != nil && m.downloaderTransport != transport) {
 		m.downloader = update.NewDownloaderWithTransport("", update.SignatureRequired, transport)
+		m.downloaderTransport = transport
 	}
 	downloader := m.downloader
 	release := m.release
 	asset := m.asset
+	if m.installing {
+		m.mu.Unlock()
+		return errors.New("正在准备安装，请稍候")
+	}
 	if m.cancel != nil {
 		m.mu.Unlock()
 		return errors.New("更新包正在下载")
@@ -186,7 +202,8 @@ func (m *updateManager) StartDownload(
 		m.mu.Unlock()
 		return errors.New("未找到可下载的更新包，请先检查更新")
 	}
-	if strings.TrimSpace(version) != "" && release.CleanVersion() != strings.TrimSpace(strings.TrimPrefix(version, "v")) {
+	cleanReqVersion := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
+	if cleanReqVersion != "" && release.CleanVersion() != cleanReqVersion {
 		m.mu.Unlock()
 		return errors.New("更新版本已变化，请重新检查更新")
 	}
@@ -194,9 +211,20 @@ func (m *updateManager) StartDownload(
 	m.downloadSeq++
 	seq := m.downloadSeq
 	m.cancel = cancel
-	m.downloadState = model.UpdateDownloadState{Status: "downloading"}
+	m.artifact = nil
+	// 初始 progress_ratio = -1 标志“正在连接与校验清单”，收到首个字节后切换为真实百分比。
+	initialState := model.UpdateDownloadState{
+		Status:        "downloading",
+		TotalBytes:    asset.SizeBytes,
+		ProgressRatio: -1,
+	}
+	m.downloadState = initialState
 	m.wg.Add(1)
 	m.mu.Unlock()
+
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(initialState)
+	}
 
 	go func() {
 		defer m.wg.Done()
@@ -296,34 +324,83 @@ func (m *updateManager) CancelDownload(eventBus *EventBus) {
 	}
 }
 
-func (m *updateManager) Install() error {
-	m.mu.RLock()
+func (m *updateManager) invalidateCorruptedArtifact(expectedPath string, verifyErr error, eventBus *EventBus) {
+	state := model.UpdateDownloadState{
+		Status: "failed",
+		Error:  fmt.Sprintf("安装包已失效，请重新下载（%v）", verifyErr),
+	}
+	m.mu.Lock()
+	if m.artifact == nil || m.artifact.FilePath != expectedPath {
+		m.mu.Unlock()
+		return
+	}
+	m.artifact = nil
+	m.downloadState = state
+	m.mu.Unlock()
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(state)
+	}
+}
+
+func (m *updateManager) Install(eventBus *EventBus) error {
+	m.mu.Lock()
+	if m.installing {
+		m.mu.Unlock()
+		return errors.New("正在打开安装器，请稍候")
+	}
 	artifact := m.artifact
-	m.mu.RUnlock()
 	if artifact == nil || artifact.FilePath == "" {
+		m.mu.Unlock()
 		return errors.New("更新包尚未下载完成")
 	}
+	m.installing = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.installing = false
+		m.mu.Unlock()
+	}()
+
 	if err := update.VerifyDownloadedArtifact(*artifact); err != nil {
+		m.invalidateCorruptedArtifact(artifact.FilePath, err, eventBus)
 		return err
 	}
 	return update.LaunchInstaller(artifact.FilePath)
 }
 
-func (m *updateManager) AutoInstall() error {
-	m.mu.RLock()
+func (m *updateManager) AutoInstall(eventBus *EventBus) error {
+	m.mu.Lock()
+	if m.installing {
+		m.mu.Unlock()
+		return errors.New("正在准备安装，请稍候")
+	}
 	artifact := m.artifact
 	asset := m.asset
-	m.mu.RUnlock()
 	if artifact == nil || artifact.FilePath == "" {
+		m.mu.Unlock()
 		return errors.New("更新包尚未下载完成")
 	}
 	if asset == nil || !update.CanAutoInstall(asset.Name) {
+		m.mu.Unlock()
 		return errors.New("当前平台不支持自动安装")
 	}
+	m.installing = true
+	m.mu.Unlock()
+
 	if err := update.VerifyDownloadedArtifact(*artifact); err != nil {
+		m.mu.Lock()
+		m.installing = false
+		m.mu.Unlock()
+		m.invalidateCorruptedArtifact(artifact.FilePath, err, eventBus)
 		return err
 	}
-	return update.AutoInstall(artifact.FilePath)
+	if err := update.AutoInstall(artifact.FilePath); err != nil {
+		m.mu.Lock()
+		m.installing = false
+		m.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (m *updateManager) ArtifactPath() (string, error) {
@@ -340,6 +417,7 @@ func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
+	m.installing = false
 	m.downloadSeq++
 	m.release = nil
 	m.asset = nil
@@ -363,6 +441,7 @@ func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
 func (m *updateManager) Close(eventBus *EventBus) {
 	m.mu.Lock()
 	m.closed = true
+	m.installing = false
 	cancel := m.cancel
 	m.cancel = nil
 	m.downloadSeq++

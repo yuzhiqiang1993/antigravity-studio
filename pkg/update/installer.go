@@ -165,14 +165,26 @@ func buildDarwinUpdateScript() string {
 	return `#!/bin/bash
 set -euo pipefail
 
+LOG_FILE="${TMPDIR:-/tmp}/antigravity_update.log"
 MOUNT_POINT=""
 STAGING_APP=""
+FAIL_REASON=""
+log_msg() {
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null || true
+}
 cleanup() {
+  local rc=$?
   if [ -n "${STAGING_APP:-}" ] && [ -e "$STAGING_APP" ]; then
     rm -rf "$STAGING_APP" 2>/dev/null || true
   fi
   if [ -n "${MOUNT_POINT:-}" ]; then
     hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
+  fi
+  if [ "$rc" -ne 0 ]; then
+    log_msg "自动安装失败 (code=$rc): ${FAIL_REASON:-未知错误}"
+    osascript -e 'on run argv' \
+      -e 'display dialog ("Antigravity Studio 自动更新失败，请手动打开安装包完成升级。" & return & return & "安装包：" & (item 1 of argv) & return & "日志：" & (item 2 of argv)) with title "更新失败" buttons {"好"} default button "好" with icon caution' \
+      -e 'end run' "${ANTIGRAVITY_DMG_PATH:-}" "$LOG_FILE" >/dev/null 2>&1 || true
   fi
   rm -f "$0" 2>/dev/null || true
 }
@@ -180,17 +192,21 @@ trap cleanup EXIT
 
 if [ -z "${ANTIGRAVITY_UPDATE_PID:-}" ] || [ -z "${ANTIGRAVITY_DMG_PATH:-}" ] || \
    [ -z "${ANTIGRAVITY_INSTALL_DIR:-}" ] || [ -z "${ANTIGRAVITY_APP_NAME:-}" ]; then
+  FAIL_REASON="环境变量不完整"
   exit 1
 fi
+log_msg "=== macOS 更新接力开始 pid=${ANTIGRAVITY_UPDATE_PID} ==="
 
 for _ in $(seq 1 60); do
   kill -0 "$ANTIGRAVITY_UPDATE_PID" 2>/dev/null || break
   sleep 0.5
 done
 if kill -0 "$ANTIGRAVITY_UPDATE_PID" 2>/dev/null; then
+  FAIL_REASON="等待旧进程退出超时"
   exit 1
 fi
 
+FAIL_REASON="挂载更新镜像失败"
 MOUNT_POINT=$(hdiutil attach -nobrowse -readonly -noverify "$ANTIGRAVITY_DMG_PATH" -plist 2>/dev/null | \
   grep -A1 '<key>mount-point</key>' | grep '<string>' | sed 's/.*<string>\(.*\)<\/string>/\1/' | head -n 1)
 if [ -z "$MOUNT_POINT" ]; then
@@ -205,6 +221,7 @@ for app in "$MOUNT_POINT"/*.app; do
   fi
 done
 if [ -z "$SRC_APP" ]; then
+  FAIL_REASON="镜像内未找到 .app 应用包"
   exit 1
 fi
 
@@ -213,6 +230,7 @@ STAGING_APP="${ANTIGRAVITY_INSTALL_DIR}/.${ANTIGRAVITY_APP_NAME}.staging.$$"
 rm -rf "$STAGING_APP" 2>/dev/null || true
 
 # 先完整拷贝至同目录临时包，确认写入权限与磁盘空间充足后再替换旧版本
+FAIL_REASON="拷贝新版本至安装目录失败"
 ditto "$SRC_APP" "$STAGING_APP"
 
 BACKUP_APP=""
@@ -227,6 +245,7 @@ if [ -d "$TARGET_APP" ]; then
   fi
 fi
 
+FAIL_REASON="替换旧版本应用失败"
 if ! mv "$STAGING_APP" "$TARGET_APP"; then
   if [ -n "$BACKUP_APP" ] && [ -d "$BACKUP_APP" ] && [ ! -e "$TARGET_APP" ]; then
     mv "$BACKUP_APP" "$TARGET_APP" 2>/dev/null || true
@@ -240,8 +259,25 @@ fi
 
 hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
 MOUNT_POINT=""
+FAIL_REASON=""
+log_msg "安装成功，正在重启 ${TARGET_APP}"
 open "$TARGET_APP"
 `
+}
+
+// checkDarwinInstallDirWritable 在退出当前进程前验证安装目录可写，避免只读 DMG 或 AppTranslocation 导致退出后安装失败。
+func checkDarwinInstallDirWritable(appBundlePath, installDir string) error {
+	if strings.Contains(appBundlePath, "/AppTranslocation/") || strings.HasPrefix(installDir, "/Volumes/") {
+		return errors.New("应用正从只读镜像或临时目录运行，无法直接覆盖")
+	}
+	probe, err := os.CreateTemp(installDir, ".antigravity_update_write_probe_*")
+	if err != nil {
+		return fmt.Errorf("应用所在目录（%s）没有写入权限", installDir)
+	}
+	probePath := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(probePath)
+	return nil
 }
 
 // autoInstallDarwin 挂载 DMG、查找 .app、写接力脚本并以 detached 进程启动。
@@ -249,6 +285,9 @@ func autoInstallDarwin(dmgPath string, pid int) error {
 	execPath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("获取当前应用路径失败: %w", err)
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(execPath); evalErr == nil && resolved != "" {
+		execPath = resolved
 	}
 	appBundlePath := execPath
 	for i := 0; i < 4; i++ {
@@ -258,9 +297,12 @@ func autoInstallDarwin(dmgPath string, pid int) error {
 		}
 	}
 	if !strings.HasSuffix(appBundlePath, ".app") {
-		return errors.New("无法定位当前应用 .app 包路径")
+		return errors.New("未找到当前应用的 .app 安装路径")
 	}
 	installDir := filepath.Dir(appBundlePath)
+	if err := checkDarwinInstallDirWritable(appBundlePath, installDir); err != nil {
+		return err
+	}
 	appBundleName := filepath.Base(appBundlePath)
 
 	tmpFile, err := os.CreateTemp("", "antigravity_update_install_*.sh")
@@ -362,25 +404,11 @@ $installDir = '%s'
 $appExe = '%s'
 $setupArgs = "/S /D=$installDir"
 
-Write-UpdateLog "执行安装器: $installerPath $setupArgs"
-$setup = Start-Process -FilePath $installerPath -ArgumentList $setupArgs -PassThru -Wait
-$exitCode = $setup.ExitCode
-Write-UpdateLog "安装器执行完毕，退出码: $exitCode"
-
-# 4. 根据退出码决定重启或报错
-if ($exitCode -eq 0) {
-    Write-UpdateLog "安装成功，重启应用: $appExe"
-    if (Test-Path $appExe) {
-        Start-Process -FilePath $appExe
-    } else {
-        Write-UpdateLog "警告: 安装完成后未找到可执行文件: $appExe"
-    }
-} else {
-    Write-UpdateLog "安装失败，退出码: $exitCode，阻断自动重启"
+function Show-UpdateError($reason) {
     try {
         $wshell = New-Object -ComObject Wscript.Shell
         $msg = @(
-            "Antigravity Studio 自动更新失败 (退出码: $exitCode)。"
+            "Antigravity Studio 自动更新失败 ($reason)。"
             ""
             "安装包路径:"
             $installerPath
@@ -394,8 +422,32 @@ if ($exitCode -eq 0) {
     } catch {}
 }
 
-# 5. 清理脚本自身
-Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+try {
+    Write-UpdateLog "执行安装器: $installerPath $setupArgs"
+    $setup = Start-Process -FilePath $installerPath -ArgumentList $setupArgs -PassThru -Wait
+    $exitCode = $setup.ExitCode
+    Write-UpdateLog "安装器执行完毕，退出码: $exitCode"
+
+    # 4. 根据退出码决定重启或报错
+    if ($exitCode -eq 0) {
+        Write-UpdateLog "安装成功，重启应用: $appExe"
+        if (Test-Path $appExe) {
+            Start-Process -FilePath $appExe
+        } else {
+            Write-UpdateLog "警告: 安装完成后未找到可执行文件: $appExe"
+        }
+    } else {
+        Write-UpdateLog "安装失败，退出码: $exitCode，阻断自动重启"
+        Show-UpdateError "退出码: $exitCode"
+    }
+} catch {
+    $errMsg = $_.Exception.Message
+    Write-UpdateLog "启动或执行安装器异常: $errMsg"
+    Show-UpdateError $errMsg
+} finally {
+    # 5. 清理脚本自身
+    Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+}
 `,
 		pid,
 		escExePath,

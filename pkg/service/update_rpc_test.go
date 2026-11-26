@@ -127,3 +127,94 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 		t.Fatal("GetUpdateSnapshot / updateWG.Wait timed out after StartUpdateDownload")
 	}
 }
+
+func TestStartUpdateDownloadSetsConnectingStateImmediately(t *testing.T) {
+	blockCh := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-blockCh:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(blockCh)
+		srv.Close()
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfgStore, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewConfigStore failed: %v", err)
+	}
+	svc := &StudioService{
+		configStore: cfgStore,
+		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
+		updater: &updateManager{
+			downloader: update.NewDownloaderWithTransport(t.TempDir(), update.SignatureRequired, srv.Client().Transport),
+			release:    &model.ReleaseInfo{TagName: "v99.0.2"},
+			asset:      &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.2-macos-arm64.dmg", DownloadURL: srv.URL + "/pkg.dmg", SizeBytes: 4096},
+		},
+	}
+
+	if err := svc.StartUpdateDownload("v99.0.2"); err != nil {
+		t.Fatalf("StartUpdateDownload failed: %v", err)
+	}
+	state := svc.GetUpdateDownloadState()
+	if state.Status != "downloading" || state.TotalBytes != 4096 || state.ProgressRatio != -1 {
+		t.Fatalf("expected immediate connecting downloading state, got %+v", state)
+	}
+	svc.CancelUpdateDownload()
+	if after := svc.GetUpdateDownloadState(); after.Status != "idle" {
+		t.Fatalf("expected idle after CancelUpdateDownload, got %+v", after)
+	}
+	getUpdater(svc).wg.Wait()
+}
+
+func TestInstallInvalidatesMissingArtifactForRetry(t *testing.T) {
+	cfgStore, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewConfigStore failed: %v", err)
+	}
+	missingPath := t.TempDir() + "/missing-installer.dmg"
+	svc := &StudioService{
+		configStore: cfgStore,
+		updater: &updateManager{
+			release: &model.ReleaseInfo{TagName: "v99.0.3"},
+			asset:   &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.3-macos-arm64.dmg"},
+			artifact: &model.DownloadedUpdateArtifact{
+				FilePath: missingPath,
+			},
+			downloadState: model.UpdateDownloadState{
+				Status:   "completed",
+				FilePath: missingPath,
+			},
+		},
+	}
+
+	if err := svc.InstallUpdate(); err == nil {
+		t.Fatal("expected InstallUpdate to fail when artifact file is missing")
+	}
+	state := svc.GetUpdateDownloadState()
+	if state.Status != "failed" || state.Error == "" {
+		t.Fatalf("expected missing artifact to reset downloadState to failed for retry, got %+v", state)
+	}
+	if _, err := getUpdater(svc).ArtifactPath(); err == nil {
+		t.Fatal("expected corrupted/missing artifact cache to be cleared")
+	}
+}
+
+func TestUpdateManagerRefreshesTransportWhenRegistryChanges(t *testing.T) {
+	tr1 := &http.Transport{}
+	tr2 := &http.Transport{}
+	mgr := newUpdateManager(tr1)
+	c1 := mgr.ensureChecker(tr1)
+	if c1 == nil || mgr.checkerTransport != tr1 {
+		t.Fatal("expected initial checker bound to tr1")
+	}
+	c2 := mgr.ensureChecker(tr2)
+	if c2 == c1 || mgr.checkerTransport != tr2 {
+		t.Fatal("expected checker to refresh when transport changes")
+	}
+}
