@@ -20,8 +20,9 @@ type SummaryDBConversationState struct {
 }
 
 type summaryDBSubagentCacheEntry struct {
-	sig    int64
-	states map[string]SummaryDBConversationState
+	sig                int64
+	states             map[string]SummaryDBConversationState
+	hasNotFullyIdleCol bool
 }
 
 var (
@@ -39,31 +40,37 @@ func SessionDBModTimeMillis(dbFile string) (int64, bool) {
 // ReadSummaryDBSubagentStates 只读扫描宿主 conversation_summaries.db 中的子代理血缘与运行状态
 // （带 .db/.db-wal 签名缓存，兼容缺少扩展列的旧版表结构）。
 func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversationState, bool) {
+	states, _, ok := readSummaryDBSubagentStatesWithCap(dbFile)
+	return states, ok
+}
+
+func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConversationState, bool, bool) {
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
 	sig, hasSig := sessionDBFileSignature(dbFile)
 	if !hasSig {
-		return nil, false
+		return nil, false, false
 	}
 
 	summaryDBSubagentMu.Lock()
 	if cached, hit := summaryDBSubagentCache[dbFile]; hit && cached.sig == sig {
 		cloned := cloneSummaryDBSubagentStates(cached.states)
+		hasNotIdleCol := cached.hasNotFullyIdleCol
 		summaryDBSubagentMu.Unlock()
-		return cloned, true
+		return cloned, hasNotIdleCol, true
 	}
 	summaryDBSubagentMu.Unlock()
 
 	db, err := openSessionDBReadOnly(dbFile)
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	defer db.Close()
 
-	states, ok := scanSummaryDBSubagentStates(db)
+	states, hasNotIdleCol, ok := scanSummaryDBSubagentStates(db)
 	if !ok {
-		return nil, false
+		return nil, false, false
 	}
 
 	summaryDBSubagentMu.Lock()
@@ -71,17 +78,18 @@ func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversatio
 		clear(summaryDBSubagentCache)
 	}
 	summaryDBSubagentCache[dbFile] = summaryDBSubagentCacheEntry{
-		sig:    sig,
-		states: cloneSummaryDBSubagentStates(states),
+		sig:                sig,
+		states:             cloneSummaryDBSubagentStates(states),
+		hasNotFullyIdleCol: hasNotIdleCol,
 	}
 	summaryDBSubagentMu.Unlock()
-	return states, true
+	return states, hasNotIdleCol, true
 }
 
-func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationState, bool) {
+func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationState, bool, bool) {
 	cols := querySummaryDBColumns(db)
 	if !cols["conversation_id"] {
-		return nil, false
+		return nil, false, false
 	}
 	hasParent := cols["parent_conversation_id"]
 	hasStatus := cols["status"]
@@ -89,8 +97,8 @@ func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationSt
 	hasKilled := cols["killed"]
 	hasAgent := cols["agent_name"]
 	hasLastMod := cols["last_modified_time"]
-	if !hasParent && !hasStatus && !hasKilled {
-		return nil, false
+	if !hasParent && !hasStatus && !hasKilled && !hasNotIdle {
+		return nil, false, false
 	}
 
 	selectExpr := func(name, fallback string, present bool) string {
@@ -106,6 +114,9 @@ func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationSt
 	if hasStatus {
 		whereParts = append(whereParts, "UPPER(COALESCE(status, '')) LIKE '%RUNNING%'")
 	}
+	if hasNotIdle {
+		whereParts = append(whereParts, "COALESCE(not_fully_idle, 0) != 0")
+	}
 	if hasKilled {
 		whereParts = append(whereParts, "COALESCE(killed, 0) != 0")
 	}
@@ -120,7 +131,7 @@ func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationSt
 
 	rows, err := db.Query(query)
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	defer rows.Close()
 
@@ -148,9 +159,9 @@ func scanSummaryDBSubagentStates(db *sql.DB) (map[string]SummaryDBConversationSt
 		}
 	}
 	if rows.Err() != nil {
-		return nil, false
+		return nil, false, false
 	}
-	return states, true
+	return states, hasNotIdle, true
 }
 
 func querySummaryDBColumns(db *sql.DB) map[string]bool {
@@ -163,15 +174,30 @@ func IsSummaryRunStatusRunning(status string) bool {
 	return strings.Contains(strings.ToUpper(strings.TrimSpace(status)), "RUNNING")
 }
 
-// LoadMergedSummarySubagentStates 聚合多个物理根目录 conversation_summaries.db 中的子代理运行态。
+// LoadMergedSummarySubagentStates 聚合多个物理根目录 conversation_summaries.db 中的子代理与活跃会话运行态。
 func LoadMergedSummarySubagentStates(rootDirs []string) map[string]SummaryDBConversationState {
-	var merged map[string]SummaryDBConversationState
+	states, _ := LoadMergedSummaryStatesWithCapabilities(rootDirs)
+	return states
+}
+
+// LoadMergedSummaryStatesWithCapabilities 聚合多个物理根目录摘要库的运行态，并返回是否探测到具备 not_fully_idle 列的摘要库。
+func LoadMergedSummaryStatesWithCapabilities(rootDirs []string) (map[string]SummaryDBConversationState, bool) {
+	var (
+		merged           map[string]SummaryDBConversationState
+		hasNotIdleColumn bool
+	)
 	for _, rootDir := range rootDirs {
 		if rootDir == "" {
 			continue
 		}
-		rows, ok := ReadSummaryDBSubagentStates(filepath.Join(rootDir, "conversation_summaries.db"))
-		if !ok || len(rows) == 0 {
+		rows, colPresent, ok := readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, "conversation_summaries.db"))
+		if !ok {
+			continue
+		}
+		if colPresent {
+			hasNotIdleColumn = true
+		}
+		if len(rows) == 0 {
 			continue
 		}
 		if merged == nil {
@@ -181,12 +207,13 @@ func LoadMergedSummarySubagentStates(rootDirs []string) map[string]SummaryDBConv
 			prev, exists := merged[cid]
 			if !exists || row.UpdatedAtMs > prev.UpdatedAtMs ||
 				(!IsSummaryRunStatusRunning(prev.Status) && IsSummaryRunStatusRunning(row.Status)) ||
+				(row.UpdatedAtMs >= prev.UpdatedAtMs && !prev.NotFullyIdle && row.NotFullyIdle) ||
 				(prev.ParentID == "" && row.ParentID != "") {
 				merged[cid] = row
 			}
 		}
 	}
-	return merged
+	return merged, hasNotIdleColumn
 }
 
 // LatestSessionDBModTimeMillis 返回多根目录下会话物理库（含 -wal）的最新修改时间毫秒值。

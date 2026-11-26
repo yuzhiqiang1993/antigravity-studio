@@ -261,6 +261,7 @@ export interface ActiveSessionNodeState {
   action_label?: string;
   tool_call_name?: string;
   action_target?: string;
+  background_task_count?: number;
   exit_alpha: number;
   is_retiring: boolean;
   is_subagent: boolean;

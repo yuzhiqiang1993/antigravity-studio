@@ -168,6 +168,15 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	if s.proxyServer != nil {
 		isRunning = s.proxyServer.IsRunning()
 		activeReqs = s.proxyServer.GetActiveRequestsCount()
+		if reg := s.proxyServer.GetInFlightRegistry(); reg != nil {
+			nonRetiring := 0
+			for _, sess := range reg.GetActiveSessions() {
+				if !sess.IsRetiring {
+					nonRetiring++
+				}
+			}
+			activeReqs = max(activeReqs, nonRetiring)
+		}
 	}
 
 	strategyName := routingStrategySummaryName(s)

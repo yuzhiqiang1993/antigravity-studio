@@ -101,6 +101,29 @@ type ConversationHUDActivityRow struct {
 	TokensPerSecond       *float64
 }
 
+const localStepCandidateSelectSQL = `
+		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
+		       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
+		       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
+		       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
+		       is_subagent, coalesce(tool_call_name, ''),
+		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0),
+		       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
+		FROM activity_logs`
+
+func scanLocalStepActivityRow(scanner interface{ Scan(dest ...any) error }) (LocalStepActivityRow, error) {
+	var r LocalStepActivityRow
+	err := scanner.Scan(
+		&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
+		&r.ModelID, &r.RoutedAccountID, &r.RoutedAccountEmail,
+		&r.HostAccountEmail, &r.RoutingStrategy, &r.IsRelayed,
+		&r.ProviderName, &r.IsOfficialPassthrough, &r.ClientSource,
+		&r.IsSubagent, &r.ToolCallName,
+		&r.ContextTokens, &r.OutputTokens, &r.ModelIdentityJSON, &r.ExtraMetadataJSON,
+	)
+	return r, err
+}
+
 // ListRecentLocalStepCandidates 查询最近时间窗内非辅助任务的会话活动记录，供本地活步骤追踪匹配。
 func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutoffMs int64, limit int) ([]LocalStepActivityRow, error) {
 	if s == nil || s.db == nil {
@@ -109,15 +132,7 @@ func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutof
 	if limit <= 0 {
 		limit = 64
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
-		       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
-		       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
-		       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
-		       is_subagent, coalesce(tool_call_name, ''),
-		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0),
-		       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
-		FROM activity_logs
+	rows, err := s.db.QueryContext(ctx, localStepCandidateSelectSQL+`
 		WHERE timestamp >= ?
 		  AND coalesce(session_id, '') != ''
 		  AND `+hudNonAuxCompressionWhereSQL+`
@@ -131,16 +146,43 @@ func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutof
 
 	var out []LocalStepActivityRow
 	for rows.Next() {
-		var r LocalStepActivityRow
-		if err := rows.Scan(
-			&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
-			&r.ModelID, &r.RoutedAccountID, &r.RoutedAccountEmail,
-			&r.HostAccountEmail, &r.RoutingStrategy, &r.IsRelayed,
-			&r.ProviderName, &r.IsOfficialPassthrough, &r.ClientSource,
-			&r.IsSubagent, &r.ToolCallName,
-			&r.ContextTokens, &r.OutputTokens, &r.ModelIdentityJSON, &r.ExtraMetadataJSON,
-		); err != nil {
+		r, err := scanLocalStepActivityRow(rows)
+		if err != nil {
 			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// ListLatestLocalStepCandidatesBySessions 按会话 ID 集合反查各自最新一条非辅助网关记录（命中 session_id+timestamp 复合索引），
+// 供超过 15 分钟的长时后台任务持续恢复代理路由与账号归因。
+func (s *ActivityStore) ListLatestLocalStepCandidatesBySessions(ctx context.Context, sessionIDs []string) ([]LocalStepActivityRow, error) {
+	if s == nil || s.db == nil || len(sessionIDs) == 0 {
+		return nil, nil
+	}
+	query := localStepCandidateSelectSQL + `
+		WHERE session_id = ?
+		  AND ` + hudNonAuxCompressionWhereSQL + `
+		ORDER BY timestamp DESC, rowid DESC
+		LIMIT 1`
+	seen := make(map[string]struct{}, len(sessionIDs))
+	out := make([]LocalStepActivityRow, 0, len(sessionIDs))
+	for _, sid := range sessionIDs {
+		if sid == "" {
+			continue
+		}
+		if _, dup := seen[sid]; dup {
+			continue
+		}
+		seen[sid] = struct{}{}
+		row := s.db.QueryRowContext(ctx, query, sid)
+		r, err := scanLocalStepActivityRow(row)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				continue
+			}
+			return out, err
 		}
 		out = append(out, r)
 	}

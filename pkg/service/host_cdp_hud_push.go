@@ -141,6 +141,8 @@ type hudInFlightPushState struct {
 	reqID              string
 	phase              model.SessionFlowPhase
 	actionKind         string
+	actionLabel        string
+	bgTaskCount        int
 	toolCallName       string
 	actionTarget       string
 	routingStrategy    string
@@ -196,6 +198,8 @@ func notifyInFlightHUD(s *StudioService, sessions []model.ActiveSessionNodeState
 			if prev.reqID != sess.RequestID ||
 				prev.phase != sess.FlowPhase ||
 				prev.actionKind != sess.ActionKind ||
+				prev.actionLabel != sess.ActionLabel ||
+				prev.bgTaskCount != sess.BackgroundTaskCount ||
 				prev.toolCallName != sess.ToolCallName ||
 				prev.actionTarget != sess.ActionTarget ||
 				prev.routingStrategy != sess.RoutingStrategy ||
@@ -216,6 +220,8 @@ func notifyInFlightHUD(s *StudioService, sessions []model.ActiveSessionNodeState
 			nextState.reqID = sess.RequestID
 			nextState.phase = sess.FlowPhase
 			nextState.actionKind = sess.ActionKind
+			nextState.actionLabel = sess.ActionLabel
+			nextState.bgTaskCount = sess.BackgroundTaskCount
 			nextState.toolCallName = sess.ToolCallName
 			nextState.actionTarget = sess.ActionTarget
 			nextState.routingStrategy = sess.RoutingStrategy

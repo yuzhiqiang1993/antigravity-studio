@@ -172,11 +172,11 @@ func (eb *EventBus) Emit(eventName string, data any) {
 			emitToVisibleWindows(eb, MyGoEventActiveSessions, sess)
 			var inFlight int64
 			for i := range sess {
-				if !sess[i].IsRetiring && !strings.HasPrefix(sess[i].RequestID, "local_step_") {
+				if !sess[i].IsRetiring && sess[i].ActionKind != "local_tool" && !strings.HasPrefix(sess[i].RequestID, "local_step_") {
 					inFlight++
 				}
 			}
-			// 托盘仅消费非退场网关会话计数；流式 TPS/耗时跳动不唤醒托盘重算。
+			// 托盘消费非退场网关会话与后台任务计数；流式 TPS/耗时跳动不唤醒托盘重算。
 			if eb != nil && eb.lastTrayInFlight.Swap(inFlight) != inFlight {
 				eb.notifyTrayListeners()
 			}

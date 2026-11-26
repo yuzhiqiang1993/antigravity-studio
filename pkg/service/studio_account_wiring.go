@@ -20,7 +20,7 @@ func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.Acti
 	ids := make(map[string]bool)
 	emails := make(map[string]bool)
 	for _, session := range sessions {
-		if !session.IsOfficial || session.IsRetiring || session.ActionKind == "local_tool" {
+		if !session.IsOfficial || session.IsRetiring || isLocalExecutionActionKind(session.ActionKind) {
 			continue
 		}
 		if session.AccountID != "" {
