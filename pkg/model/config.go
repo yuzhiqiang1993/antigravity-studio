@@ -36,6 +36,7 @@ type AppConfig struct {
 	OfficialCatalogHost             string                             `json:"official_catalog_host"`
 	OfficialCatalogAccountID        string                             `json:"official_catalog_account_id"` // 空值使用所选宿主当前登录账号
 	CustomHostPaths                 map[string]string                  `json:"custom_host_paths"`
+	CustomHostLaunchArgs            map[string]string                  `json:"custom_host_launch_args,omitempty"`
 	AccountPoolRelayConfig          AccountPoolRelayConfig             `json:"account_pool_relay_config"`
 	DefaultSwitchTarget             string                             `json:"default_switch_target"`
 	LastSwitchApplyToIDE            *bool                              `json:"last_switch_apply_to_ide"`

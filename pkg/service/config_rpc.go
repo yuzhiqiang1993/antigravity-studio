@@ -102,6 +102,11 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		if cfg.ComposerHUD != (model.ComposerHUDConfig{}) {
 			cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
 		}
+		normalizedLaunchArgs, err := model.NormalizeCustomHostLaunchArgs(cfg.CustomHostLaunchArgs)
+		if err != nil {
+			return err
+		}
+		cfg.CustomHostLaunchArgs = normalizedLaunchArgs
 		*current = cfg
 		return nil
 	}); err != nil {

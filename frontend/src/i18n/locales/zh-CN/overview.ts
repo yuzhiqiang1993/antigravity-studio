@@ -40,6 +40,7 @@ export const ZH_OVERVIEW = {
   dispatchTableSubagentBadge: "子代理",
   dispatchTableClickDetailHint: "点击查看本次调度完整决策与报文",
   hostConfigurePath: "配置路径",
+  hostConfigureLaunch: "路径与启动参数",
   hostQuitTooltip: "关闭",
   hostDiscoveryDialogTitle: "支持的客户端",
   hostDiscoveryDialogSubtitle: "查看并接入已安装的 Antigravity 客户端",

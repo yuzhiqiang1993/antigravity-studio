@@ -447,6 +447,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.CompressionPolicyAssignments = slices.Clone(cfg.CompressionPolicyAssignments)
 	cfg.DisabledOfficialCatalogModelIDs = slices.Clone(cfg.DisabledOfficialCatalogModelIDs)
 	cfg.CustomHostPaths = maps.Clone(cfg.CustomHostPaths)
+	cfg.CustomHostLaunchArgs = maps.Clone(cfg.CustomHostLaunchArgs)
 	cfg.AccountPoolRelayConfig = cloneAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
 	cfg.LastSwitchApplyToIDE = clonePtr(cfg.LastSwitchApplyToIDE)
 	cfg.LastSwitchApplyToAppCLI = clonePtr(cfg.LastSwitchApplyToAppCLI)

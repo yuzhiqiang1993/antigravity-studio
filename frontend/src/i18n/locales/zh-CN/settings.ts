@@ -129,7 +129,7 @@ export const ZH_SETTINGS = {
   overviewEnvMigratedSuccess: "已清除外部残留环境变量并同步至当前 Studio 环境",
   overviewEnvMigrateFailed: "环境迁移失败: $error",
   overviewProxyAddressCopied: "已复制本地代理地址",
-  overviewHostPathUpdated: "宿主安装路径已更新并重新探测",
+  overviewHostPathUpdated: "宿主配置已更新并重新探测",
   settingsSubagentRoleRulesTitle: "分角色与精确类型覆盖",
   settingsSubagentRoleRulesDesc: "按子代理真实职责分类或精确 typeName 单独指定路由策略；关闭开关即回退走上方全局策略。",
   settingsSubagentRuleStrategyFallback: "跟随全局",
