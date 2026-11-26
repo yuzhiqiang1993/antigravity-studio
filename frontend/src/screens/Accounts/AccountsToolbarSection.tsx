@@ -91,6 +91,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         selectedTag={selectedTag}
         onSelectTag={setSelectedTag}
         onManageTags={() => dialogs.setShowManageTagsModal(true)}
+        onOpenQuickLinks={() => dialogs.setShowQuickLinksModal(true)}
         onOpenWakeDialog={() => {
           dialogs.setWakeAccountId(null);
           dialogs.setShowWakeModal(true);

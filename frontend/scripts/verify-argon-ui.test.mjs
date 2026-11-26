@@ -1579,7 +1579,7 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
   assert.equal(resultsHtml.includes('共用池'), false);
 });
 
-test('shared Pro Benefits entries live in AccountsTopBar menu instead of AccountCardMenu', () => {
+test('Google quick links entry lives in AccountsTopBar menu instead of AccountCardMenu and dialog exposes all grouped links', async () => {
   const { AccountCardMenu } = compile('cards/AccountCardMenu.tsx', ['AccountCardMenu'], {
     ...base,
     StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
@@ -1596,11 +1596,10 @@ test('shared Pro Benefits entries live in AccountsTopBar menu instead of Account
 
   const topBarAnimations = Object.fromEntries(['clock', 'visibility', 'grid', 'list', 'userPlus']
     .map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
-  const topBarIcons = Object.fromEntries(['Copy', 'FolderOpen', 'Mail', 'LayoutGrid', 'Rows3', 'UserPlus', 'Globe']
+  const topBarIcons = Object.fromEntries(['Copy', 'FolderOpen', 'Mail', 'LayoutGrid', 'Rows3', 'UserPlus', 'Link2']
     .map((name) => [name, icons[name]]));
 
   const menuItems = [];
-  const copiedCalls = [];
   let stateIndex = 0;
   const setMoreMenuCalls = [];
 
@@ -1613,10 +1612,6 @@ test('shared Pro Benefits entries live in AccountsTopBar menu instead of Account
       // AccountsTopBar calls useState twice: [sortMenuOpen, moreMenuOpen]
       if (idx % 2 === 1) return [true, (val) => setMoreMenuCalls.push(val)];
       return [initial, () => {}];
-    },
-    copyTextToClipboard: async (text, notice) => {
-      copiedCalls.push({ text, notice });
-      return true;
     },
     RefreshIcon: icons.RefreshCw,
     TimerIcon: icons.Timer,
@@ -1641,6 +1636,38 @@ test('shared Pro Benefits entries live in AccountsTopBar menu instead of Account
     AccountsSortMenuContent: () => React.createElement('div'),
   });
 
+  const quickLinkIcons = Object.fromEntries([
+    'Calendar', 'Check', 'Copy', 'CreditCard', 'ExternalLink', 'Gift', 'Globe',
+    'KeyRound', 'Languages', 'Link2', 'Lock', 'Mail', 'Receipt', 'Search',
+    'Shield', 'ShieldCheck', 'ShoppingBag', 'Smartphone', 'Sparkles', 'Trash2',
+    'Users', 'Wallet',
+  ].map((name) => [name, icons[name]]));
+
+  const { AccountQuickLinksDialog, ACCOUNT_QUICK_LINK_GROUPS } = compile(
+    'dialogs/AccountQuickLinksDialog.tsx',
+    ['AccountQuickLinksDialog', 'ACCOUNT_QUICK_LINK_GROUPS'],
+    {
+      ...base,
+      ...quickLinkIcons,
+      StudioDialogScaffold: ({ title, subtitle, actions, children }) =>
+        React.createElement('div', { role: 'dialog' }, title, subtitle, children, actions),
+      StudioButton: ({ children, onClick }) => React.createElement('button', { type: 'button', onClick }, children),
+      StudioTextField: ({ value, placeholder }) => React.createElement('input', { value, placeholder, readOnly: true }),
+      StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
+      copyTextToClipboard: async () => true,
+    },
+  );
+
+  const allUrls = ACCOUNT_QUICK_LINK_GROUPS.flatMap((group) => group.items.map((item) => item.url));
+  assert.equal(allUrls.length, 17);
+  assert.ok(allUrls.includes('https://me.developers.google.com/benefits'));
+  assert.ok(allUrls.includes('https://policies.google.com/country-association-form'));
+  assert.ok(allUrls.includes('https://myaccount.google.com/language'));
+  assert.ok(allUrls.includes('https://myaccount.google.com/age-verification'));
+  assert.ok(allUrls.includes('https://play.google.com/store/account/subscriptions'));
+  assert.ok(allUrls.includes('https://payments.google.com/gp/w/home/settings'));
+  assert.ok(allUrls.includes('https://myaccount.google.com/deleteservices'));
+
   for (const dict of [zhCN, enUS]) {
     dictionary = dict;
 
@@ -1657,12 +1684,12 @@ test('shared Pro Benefits entries live in AccountsTopBar menu instead of Account
       s: dict,
       t,
     }));
-    assert.equal(cardMenuHtml.includes(dict.accountsClaimProBenefitsMenu), false);
+    assert.equal(cardMenuHtml.includes(dict.accountsQuickLinksMenu), false);
 
     menuItems.length = 0;
-    copiedCalls.length = 0;
     setMoreMenuCalls.length = 0;
     stateIndex = 0;
+    let quickLinksOpened = 0;
 
     const topBarHtml = renderToStaticMarkup(React.createElement(AccountsTopBar, {
       searchQuery: '',
@@ -1689,6 +1716,7 @@ test('shared Pro Benefits entries live in AccountsTopBar menu instead of Account
       selectedTag: null,
       onSelectTag: () => {},
       onManageTags: () => {},
+      onOpenQuickLinks: () => { quickLinksOpened += 1; },
       onOpenWakeDialog: () => {},
       isWakeRunning: false,
       wakeFinishedCount: 0,
@@ -1699,28 +1727,27 @@ test('shared Pro Benefits entries live in AccountsTopBar menu instead of Account
       isDark: false,
     }));
 
-    assert.ok(topBarHtml.includes(dict.accountsClaimProBenefitsMenu));
-    assert.ok(topBarHtml.includes(dict.accountsChangeCountryAssociationMenu));
+    assert.ok(topBarHtml.includes(dict.accountsQuickLinksMenu));
 
-    const benefitsItem = menuItems.find((entry) => entry.text === dict.accountsClaimProBenefitsMenu);
-    assert.ok(benefitsItem, 'Pro benefits menu item exists in top bar');
-    benefitsItem.onClick();
+    const quickLinksItem = menuItems.find((entry) => entry.text === dict.accountsQuickLinksMenu);
+    assert.ok(quickLinksItem, 'Quick links menu item exists in top bar');
+    quickLinksItem.onClick();
 
-    const countryItem = menuItems.find((entry) => entry.text === dict.accountsChangeCountryAssociationMenu);
-    assert.ok(countryItem, 'Country association menu item exists in top bar');
-    countryItem.onClick();
+    assert.deepEqual(setMoreMenuCalls, [false]);
+    assert.equal(quickLinksOpened, 1);
 
-    assert.deepEqual(setMoreMenuCalls, [false, false]);
-    assert.deepEqual(copiedCalls, [
-      {
-        text: 'https://me.developers.google.com/benefits',
-        notice: dict.accountsClaimProBenefitsCopied,
-      },
-      {
-        text: 'https://policies.google.com/country-association-form',
-        notice: dict.accountsChangeCountryAssociationCopied,
-      },
-    ]);
+    const dialogHtml = renderToStaticMarkup(React.createElement(AccountQuickLinksDialog, {
+      open: true,
+      onClose: () => {},
+      onOpenExternalUrl: () => {},
+    })).replaceAll('&amp;', '&');
+    assert.ok(dialogHtml.includes(dict.accountsQuickLinksTitle));
+    for (const group of ACCOUNT_QUICK_LINK_GROUPS) {
+      assert.ok(dialogHtml.includes(dict[group.titleKey]));
+      for (const item of group.items) {
+        assert.ok(dialogHtml.includes(dict[item.labelKey]));
+      }
+    }
   }
 });
 
