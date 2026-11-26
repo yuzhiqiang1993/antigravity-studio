@@ -16,7 +16,12 @@ import { useTranslation } from '../../../i18n';
 import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { notify } from '../../../stores/useNotificationStore';
 import { useUpdateStore } from '../../../stores/useUpdateStore';
-import { getUpdateAssetPresentation } from '../../../utils/updatePresentation';
+import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
+import {
+  countLiveInFlightSessions,
+  getDownloadProgressInfo,
+  getUpdateAssetPresentation,
+} from '../../../utils/updatePresentation';
 
 export interface AboutSettingsSectionProps {
   config: AppConfig | null;
@@ -91,42 +96,75 @@ const AboutActionCard: React.FC<AboutActionCardProps> = ({
  * 下方 2×2 快捷操作卡片。刻意不展示 Go 版本、平台、构建时间等进程元数据——
  * 这些是诊断信息，不属于用户视角的「关于我装了什么版本」。
  */
-export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
-  config,
-  onUpdateConfig,
-}) => {
-  const { s } = useTranslation();
-  const { handleLogoClick, isDev } = useDeveloperModeGesture({ config, onUpdateConfig });
-
-  const { appVersion, repoURL, issuesURL, dataDir } = useAppInfo();
+function useAboutUpdateState() {
   const activeRelease = useUpdateStore((state) => state.activeRelease);
   const downloadState = useUpdateStore((state) => state.downloadState);
   const isChecking = useUpdateStore((state) => state.isChecking);
+  const installing = useUpdateStore((state) => state.installing);
   const checkForUpdates = useUpdateStore((state) => state.checkForUpdates);
   const openUpdateDialog = useUpdateStore((state) => state.openUpdateDialog);
+  const autoInstall = useUpdateStore((state) => state.autoInstall);
 
   const hasUpdate = Boolean(activeRelease?.has_update);
+  const isDownloading = hasUpdate && downloadState.status === 'downloading';
+  const downloadProgress = getDownloadProgressInfo(downloadState);
   const isUpdateReady = Boolean(
     hasUpdate &&
       activeRelease &&
       downloadState.status === 'completed' &&
       getUpdateAssetPresentation(activeRelease, downloadState).matchesDownload,
   );
-
-  // 最近 7 天内检查过更新，才显示"最新版本"徽章；未检查过时不误导用户
-  const hasCheckedRecently = Boolean(
-    config?.last_check_update_timestamp &&
-    Date.now() - config.last_check_update_timestamp < 7 * 24 * 60 * 60 * 1000,
-  );
+  const canAutoInstallReady = Boolean(isUpdateReady && activeRelease?.can_auto_install);
 
   const handlePrimaryAction = async () => {
-    if (isChecking) return;
+    if (isChecking || installing) return;
+    if (canAutoInstallReady) {
+      const currentLive = countLiveInFlightSessions(
+        useInFlightSessionStore.getState().activeSessions,
+      );
+      if (currentLive > 0) {
+        openUpdateDialog();
+        return;
+      }
+      await autoInstall();
+      return;
+    }
     if (hasUpdate) {
       openUpdateDialog();
       return;
     }
     await checkForUpdates(true);
   };
+
+  return {
+    activeRelease,
+    isChecking,
+    installing,
+    checkForUpdates,
+    openUpdateDialog,
+    hasUpdate,
+    isDownloading,
+    downloadPercent: downloadProgress.percent,
+    isUpdateReady,
+    canAutoInstallReady,
+    handlePrimaryAction,
+  };
+}
+
+export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
+  config,
+  onUpdateConfig,
+}) => {
+  const { s } = useTranslation();
+  const { handleLogoClick, isDev } = useDeveloperModeGesture({ config, onUpdateConfig });
+  const { appVersion, repoURL, issuesURL, dataDir } = useAppInfo();
+  const update = useAboutUpdateState();
+
+  // 最近 7 天内检查过更新，才显示"最新版本"徽章；未检查过时不误导用户
+  const hasCheckedRecently = Boolean(
+    config?.last_check_update_timestamp &&
+    Date.now() - config.last_check_update_timestamp < 7 * 24 * 60 * 60 * 1000,
+  );
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -145,23 +183,26 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
 
           <AboutVersionDetails
             appVersion={appVersion}
-            hasUpdate={hasUpdate}
-            activeRelease={activeRelease}
-            openUpdateDialog={openUpdateDialog}
-            isUpdateReady={isUpdateReady}
+            hasUpdate={update.hasUpdate}
+            activeRelease={update.activeRelease}
+            openUpdateDialog={update.openUpdateDialog}
+            isDownloading={update.isDownloading}
+            downloadPercent={update.downloadPercent}
+            isUpdateReady={update.isUpdateReady}
             config={config}
-            isChecking={isChecking}
-            checkForUpdates={checkForUpdates}
+            isChecking={update.isChecking}
+            checkForUpdates={update.checkForUpdates}
             hasCheckedRecently={hasCheckedRecently}
             isDev={isDev}
           />
 
           <AboutUpdateAction
-            handlePrimaryAction={handlePrimaryAction}
-            isChecking={isChecking}
-            isUpdateReady={isUpdateReady}
-            hasUpdate={hasUpdate}
-            activeRelease={activeRelease}
+            handlePrimaryAction={update.handlePrimaryAction}
+            isChecking={update.isChecking}
+            isDownloading={update.isDownloading}
+            installing={update.installing}
+            canAutoInstallReady={update.canAutoInstallReady}
+            hasUpdate={update.hasUpdate}
           />
         </div>
 
@@ -314,6 +355,8 @@ interface AboutVersionDetailsProps {
   hasUpdate: boolean;
   activeRelease: UpdateCheckResult | null;
   openUpdateDialog: () => void;
+  isDownloading: boolean;
+  downloadPercent: number | null;
   isUpdateReady: boolean;
   config: AppConfig | null;
   isChecking: boolean;
@@ -327,6 +370,8 @@ function AboutVersionDetails({
   hasUpdate,
   activeRelease,
   openUpdateDialog,
+  isDownloading,
+  downloadPercent,
   isUpdateReady,
   config,
   isChecking,
@@ -355,7 +400,11 @@ function AboutVersionDetails({
             onClick={openUpdateDialog}
             className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
           >
-            {`${isUpdateReady ? (s.settingsUpdateReadyBadge || '已就绪') : (s.settingsNewVersionBadge || '可更新')} v${activeRelease.latest_version}`}
+            {isUpdateReady
+              ? `${s.settingsUpdateReadyBadge || '已就绪'} v${activeRelease.latest_version}`
+              : isDownloading
+                ? `${s.settingsUpdateDownloadingBadge || '下载中'}${downloadPercent !== null ? ` ${downloadPercent}%` : '…'}`
+                : `${s.settingsNewVersionBadge || '可更新'} v${activeRelease.latest_version}`}
           </button>
         ) : config?.ignored_version ? (
           !isChecking && (
@@ -406,17 +455,19 @@ function AboutVersionDetails({
 interface AboutUpdateActionProps {
   handlePrimaryAction: () => Promise<void>;
   isChecking: boolean;
-  isUpdateReady: boolean;
+  isDownloading: boolean;
+  installing: boolean;
+  canAutoInstallReady: boolean;
   hasUpdate: boolean;
-  activeRelease: UpdateCheckResult | null;
 }
 
 function AboutUpdateAction({
   handlePrimaryAction,
   isChecking,
-  isUpdateReady,
+  isDownloading,
+  installing,
+  canAutoInstallReady,
   hasUpdate,
-  activeRelease,
 }: AboutUpdateActionProps) {
   const { s } = useTranslation();
 
@@ -424,17 +475,17 @@ function AboutUpdateAction({
     <button
       type="button"
       onClick={handlePrimaryAction}
-      disabled={isChecking}
+      disabled={isChecking || installing}
       className="flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
       style={{
         backgroundColor: 'var(--md-sys-color-primary)',
         color: 'var(--md-sys-color-on-primary)',
       }}
     >
-      {isChecking ? (
+      {isChecking || isDownloading ? (
         <RefreshCw size={13} className="animate-spin" />
-      ) : isUpdateReady ? (
-        <RotateCw size={13} />
+      ) : canAutoInstallReady ? (
+        <RotateCw size={13} className={installing ? 'animate-spin' : undefined} />
       ) : hasUpdate ? (
         <Download size={13} />
       ) : (
@@ -443,11 +494,15 @@ function AboutUpdateAction({
       <span>
         {isChecking
           ? (s.settingsCheckingUpdate || '正在检测...')
-          : isUpdateReady && activeRelease?.can_auto_install
-            ? (s.updateDialogAutoInstall || '安装并重启')
-            : hasUpdate
-              ? (s.updateBeaconReview || '查看更新')
-              : (s.settingsCheckUpdateBtn || '检查更新')}
+          : installing
+            ? (s.updateDialogInstalling || '正在安装…')
+            : isDownloading
+              ? (s.settingsViewDownloadProgress || '查看进度')
+              : canAutoInstallReady
+                ? (s.updateDialogAutoInstall || '安装并重启')
+                : hasUpdate
+                  ? (s.updateBeaconReview || '查看更新')
+                  : (s.settingsCheckUpdateBtn || '检查更新')}
       </span>
     </button>
   );

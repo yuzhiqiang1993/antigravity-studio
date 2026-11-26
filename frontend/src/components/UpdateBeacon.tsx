@@ -9,11 +9,9 @@ import {
   Download,
   RotateCw,
 } from 'lucide-react';
-import { StudioApi } from '../ipc/bindings';
 import { useTranslation } from '../i18n';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
-import { notify } from '../stores/useNotificationStore';
 import { useStableInFlightGuard } from '../hooks/useStableInFlightGuard';
 import { StudioTooltip } from './StudioTooltip';
 import { noDragStyle } from '../utils/windowControls';
@@ -24,6 +22,7 @@ import {
   formatUpdateSpeed,
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
+  isDownloadConnecting,
 } from '../utils/updatePresentation';
 import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
 
@@ -47,12 +46,13 @@ const ActiveUpdateBeacon: React.FC<{
   isCollapsed: boolean;
 }> = ({ activeRelease, isCollapsed }) => {
   const downloadState = useUpdateStore((st) => st.downloadState);
+  const startingDownload = useUpdateStore((st) => st.startingDownload);
   const installing = useUpdateStore((st) => st.installing);
   const beaconMinimized = useUpdateStore((st) => st.beaconMinimized);
   const setBeaconMinimized = useUpdateStore((st) => st.setBeaconMinimized);
-  const setInstalling = useUpdateStore((st) => st.setInstalling);
   const openUpdateDialog = useUpdateStore((st) => st.openUpdateDialog);
   const startDownload = useUpdateStore((st) => st.startDownload);
+  const autoInstall = useUpdateStore((st) => st.autoInstall);
 
   const { liveCount, isSettling, isIdleStable } = useStableInFlightGuard();
 
@@ -97,13 +97,7 @@ const ActiveUpdateBeacon: React.FC<{
         openUpdateDialog();
         return;
       }
-      setInstalling(true);
-      try {
-        await StudioApi.autoInstallUpdate();
-      } catch (err: any) {
-        setInstalling(false);
-        notify.error(`自动安装失败: ${err?.message || '未知错误'}`);
-      }
+      await autoInstall();
       return;
     }
     openUpdateDialog();
@@ -136,7 +130,14 @@ const ActiveUpdateBeacon: React.FC<{
 
   // ── 展开态 [4]：下载失败 ──
   if (failed) {
-    return <FailedBeacon openUpdateDialog={openUpdateDialog} canDownload={canDownload} startDownload={startDownload} />;
+    return (
+      <FailedBeacon
+        openUpdateDialog={openUpdateDialog}
+        canDownload={canDownload}
+        startingDownload={startingDownload}
+        startDownload={startDownload}
+      />
+    );
   }
 
   // ── 展开态 [1]：发现新版本 ──
@@ -185,9 +186,12 @@ function CollapsedUpdateBeacon({version, downloading, progressInfo, downloadStat
     const c = 2 * Math.PI * r;
     const ratio = progressInfo.ratio ?? 0.28;
     const offset = c * (1 - Math.max(0.08, ratio));
-    const progressLabel = progressInfo.percent !== null
-      ? `${progressInfo.percent}% · ${formatUpdateSpeed(downloadState.speed_bytes_per_sec)}`
-      : `${formatBytes(downloadState.bytes_downloaded)} · ${formatUpdateSpeed(downloadState.speed_bytes_per_sec)}`;
+    const connecting = isDownloadConnecting(downloadState);
+    const progressLabel = connecting
+      ? s.updateBeaconConnecting
+      : progressInfo.percent !== null
+        ? `${progressInfo.percent}% · ${formatUpdateSpeed(downloadState.speed_bytes_per_sec)}`
+        : `${formatBytes(downloadState.bytes_downloaded)} · ${formatUpdateSpeed(downloadState.speed_bytes_per_sec)}`;
     tooltipText = s.updateBeaconCollapsedDownloading
       .replace('$version', version)
       .replace('$progress', progressLabel);
@@ -294,9 +298,12 @@ function DownloadingBeacon({progressInfo, downloadState, openUpdateDialog, versi
   version: string;
 }) {
   const { s } = useTranslation();
-  const metaText = progressInfo.hasTotal
-    ? `${formatUpdateSpeed(downloadState.speed_bytes_per_sec)} · ${formatCompactTransferPair(downloadState.bytes_downloaded, downloadState.total_bytes)}`
-    : `${formatUpdateSpeed(downloadState.speed_bytes_per_sec)} · ${formatBytes(downloadState.bytes_downloaded)}`;
+  const connecting = isDownloadConnecting(downloadState);
+  const metaText = connecting
+    ? s.updateBeaconConnecting
+    : progressInfo.hasTotal
+      ? `${formatUpdateSpeed(downloadState.speed_bytes_per_sec)} · ${formatCompactTransferPair(downloadState.bytes_downloaded, downloadState.total_bytes)}`
+      : `${formatUpdateSpeed(downloadState.speed_bytes_per_sec)} · ${formatBytes(downloadState.bytes_downloaded)}`;
 
   return (
     <div className="w-full mb-2 studio-beacon-enter" data-app-region="no-drag" style={noDragStyle}>
@@ -439,9 +446,10 @@ function ReadyBeacon({installing, canAutoInstall, canInstall, pulsing, openUpdat
 }
 
 
-function FailedBeacon({openUpdateDialog, canDownload, startDownload}: {
+function FailedBeacon({openUpdateDialog, canDownload, startingDownload, startDownload}: {
   openUpdateDialog: () => void;
   canDownload: boolean;
+  startingDownload: boolean;
   startDownload: () => Promise<void>;
 }) {
   const { s } = useTranslation();
@@ -462,8 +470,9 @@ function FailedBeacon({openUpdateDialog, canDownload, startDownload}: {
 
         <button
           type="button"
+          disabled={canDownload && startingDownload}
           onClick={() => (canDownload ? void startDownload() : openUpdateDialog())}
-          className="flex h-[30px] w-full items-center justify-center rounded-lg border border-[var(--studio-badge-error-border)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--studio-badge-error-fg)] transition-colors duration-150 hover:bg-[var(--studio-status-error-container)] active:scale-[0.98] cursor-pointer"
+          className="flex h-[30px] w-full items-center justify-center rounded-lg border border-[var(--studio-badge-error-border)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--studio-badge-error-fg)] transition-colors duration-150 hover:bg-[var(--studio-status-error-container)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
         >
           <span className="truncate">
             {canDownload ? s.updateDialogRetryDownload : s.updateBeaconReview}

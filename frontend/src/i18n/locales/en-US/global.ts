@@ -17,8 +17,12 @@ export const EN_GLOBAL = {
   storeSaveLanguageFailed: 'Failed to save language: $error',
   storeUpdateCheckFailed: 'Update check failed',
   storeUpdateCheckFailedDetail: 'Update check failed: $error',
-  storeUpdateIgnoredNotice: 'Ignored v$version; you can re-check for updates in About',
+  storeUpdateIgnoredNotice: 'Ignored v$version. You can re-check for updates anytime in About.',
   storeUpdateStartDownloadFailed: 'Failed to start download',
+  storeUpdateCancelDownloadFailed: 'Failed to cancel download: $error',
+  storeUpdateAutoInstallFailed: 'Auto-install failed: $error',
+  storeUpdateLaunchInstallerFailed: 'Failed to launch installer: $error',
+  storeUpdateQuitFailed: 'Failed to quit application: $error',
   storeUpdateAlreadyLatest: 'You are already on the latest version',
   accountsWakeStatusStopped: 'Stopped',
 

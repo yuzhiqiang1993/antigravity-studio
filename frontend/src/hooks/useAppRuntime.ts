@@ -173,9 +173,14 @@ function bindWindowActivation() {
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
     void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-    // 窗口回前台时按 30 分钟冷却静默复查更新（覆盖休眠唤醒与刚发版场景）
+    // 窗口回前台时按 30 分钟冷却静默复查更新（覆盖休眠唤醒与刚发版场景）；
+    // 同时在已有更新或下载中时补齐一次本地下载状态快照，兜底最小化期间错过的终态广播。
+    const updateState = useUpdateStore.getState();
+    if (updateState.activeRelease?.has_update || updateState.downloadState.status === 'downloading') {
+      void updateState.refreshDownloadState().catch(() => {});
+    }
     const currentConfig = useConfigStore.getState().config;
-    void useUpdateStore.getState().maybeCheckForUpdatesOnFocus({
+    void updateState.maybeCheckForUpdatesOnFocus({
       autoCheckUpdate: currentConfig?.auto_check_update,
       lastCheckTimestamp: currentConfig?.last_check_update_timestamp,
     });

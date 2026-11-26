@@ -18,8 +18,12 @@ export const ZH_GLOBAL = {
   storeSaveLanguageFailed: '保存语言失败: $error',
   storeUpdateCheckFailed: '更新检查失败',
   storeUpdateCheckFailedDetail: '检查更新失败：$error',
-  storeUpdateIgnoredNotice: '已忽略 v$version，可在关于页重新检查更新',
+  storeUpdateIgnoredNotice: '已忽略 v$version，之后可以在「关于」页恢复检查',
   storeUpdateStartDownloadFailed: '启动下载失败',
+  storeUpdateCancelDownloadFailed: '取消下载失败：$error',
+  storeUpdateAutoInstallFailed: '自动安装失败：$error',
+  storeUpdateLaunchInstallerFailed: '启动安装器失败：$error',
+  storeUpdateQuitFailed: '退出应用失败：$error',
   storeUpdateAlreadyLatest: '当前已是最新版本',
   accountsWakeStatusStopped: '已停止',
 
