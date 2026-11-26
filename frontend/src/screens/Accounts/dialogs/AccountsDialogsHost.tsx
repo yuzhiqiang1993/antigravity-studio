@@ -29,6 +29,7 @@ const AccountWakeDialog = React.lazy(() => import('./AccountWakeDialog').then(m 
 const AccountAnomalyDialog = React.lazy(() => import('./AccountAnomalyDialog').then(m => ({ default: m.AccountAnomalyDialog })));
 const AccountTagsDialog = React.lazy(() => import('./AccountTagsDialog').then(m => ({ default: m.AccountTagsDialog })));
 const ManageAccountTagsDialog = React.lazy(() => import('./ManageAccountTagsDialog').then(m => ({ default: m.ManageAccountTagsDialog })));
+const AccountQuickLinksDialog = React.lazy(() => import('./AccountQuickLinksDialog').then(m => ({ default: m.AccountQuickLinksDialog })));
 const AccountProxyConfigDialog = React.lazy(() => import('./AccountProxyConfigDialog').then(m => ({ default: m.AccountProxyConfigDialog })));
 const AccountPoolRelayConfigDialog = React.lazy(() => import('./AccountPoolRelayConfigDialog').then(m => ({ default: m.AccountPoolRelayConfigDialog })));
 const QuotaRefreshConfigDialog = React.lazy(() => import('./QuotaRefreshConfigDialog').then(m => ({ default: m.QuotaRefreshConfigDialog })));
@@ -252,6 +253,14 @@ function AccountTagDialogs({
           onRenameTag={mutations.renameCustomTag}
           onDeleteTag={mutations.deleteCustomTag}
           isDark={storeCtx.isDark}
+        />
+      )}
+
+      {dialogs.showQuickLinksModal && (
+        <AccountQuickLinksDialog
+          open={dialogs.showQuickLinksModal}
+          onClose={() => dialogs.setShowQuickLinksModal(false)}
+          onOpenExternalUrl={mutations.openExternalUrl}
         />
       )}
     </>

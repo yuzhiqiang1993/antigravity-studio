@@ -96,6 +96,7 @@ export interface AccountsTopBarProps {
   selectedTag: string | null;
   onSelectTag: (tag: string | null) => void;
   onManageTags: () => void;
+  onOpenQuickLinks?: () => void;
   onOpenWakeDialog: () => void;
   isWakeRunning: boolean;
   wakeFinishedCount: number;

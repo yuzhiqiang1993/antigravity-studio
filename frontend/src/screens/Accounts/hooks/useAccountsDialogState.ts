@@ -18,6 +18,7 @@ export function useAccountsDialogState(params: {
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [accountForTags, setAccountForTags] = useState<AccountInfo | null>(null);
   const [showManageTagsModal, setShowManageTagsModal] = useState(false);
+  const [showQuickLinksModal, setShowQuickLinksModal] = useState(false);
   const [showProxyModal, setShowProxyModal] = useState(false);
   const [accountForProxy, setAccountForProxy] = useState<AccountInfo | null>(null);
   const [showQuotaRefreshModal, setShowQuotaRefreshModal] = useState(false);
@@ -54,6 +55,8 @@ export function useAccountsDialogState(params: {
     setAccountForTags,
     showManageTagsModal,
     setShowManageTagsModal,
+    showQuickLinksModal,
+    setShowQuickLinksModal,
     showProxyModal,
     setShowProxyModal,
     accountForProxy,
