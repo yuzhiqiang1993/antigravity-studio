@@ -26,23 +26,6 @@
   animation: studio-dot-ripple 1800ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-.studio-ticker-enter {
-  animation: studio-ticker-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.studio-ticker-outgoing {
-  animation: studio-ticker-exit 150ms linear both;
-}
-
-@keyframes studio-ticker-enter {
-  from { opacity: 0; transform: translateX(6px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes studio-ticker-exit {
-  to { opacity: 0; transform: translateX(-6px); }
-}
-
 /* 骨架屏扫光 */
 @keyframes studio-shimmer {
   0% { background-position: -200% 0; }
@@ -194,10 +177,6 @@ html[data-reduced-motion="true"] *::after {
   will-change: auto !important;
 }
 
-html[data-reduced-motion="true"] .studio-ticker-outgoing {
-  display: none;
-}
-
 html[data-reduced-motion="true"] .studio-progress-indeterminate {
   width: 100%;
 }
@@ -215,7 +194,6 @@ html[data-reduced-motion="true"] .studio-beacon-ready-pulse {
 @media (prefers-reduced-motion: reduce) {
   .studio-dot-gentle,
   .studio-model-status-pulse,
-  .studio-ticker-enter,
   .studio-card-flash,
   .studio-card-enter,
   .studio-navigation-enter {
@@ -227,8 +205,7 @@ html[data-reduced-motion="true"] .studio-beacon-ready-pulse {
     opacity: 0.25;
   }
 
-  .studio-marquee-orbit,
-  .studio-ticker-outgoing {
+  .studio-marquee-orbit {
     display: none;
   }
 

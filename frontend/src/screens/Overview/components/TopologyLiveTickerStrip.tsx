@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
 import { ChevronDown, Clock, GitBranch } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
@@ -14,37 +15,143 @@ import { readableModelName } from '../../../utils/modelDisplayName';
 
 export const TOPOLOGY_TICKER_HEIGHT = 66;
 
-/** Only request changes animate; elapsed time and response metadata update in place. */
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+const TICKER_MOTION = {
+  exitDuration: 0.16,
+  exitY: -5,
+  enterOffset: 0.1,
+  enterDuration: 0.3,
+  enterY: 6,
+  lineStagger: 0.045,
+} as const;
+
+interface TickerTransitionSnapshot {
+  id: number;
+  outgoing: React.ReactNode;
+}
+
+function clearTickerInlineStyles(targets: Element[]) {
+  if (targets.length > 0) {
+    gsap.set(targets, { clearProps: 'transform,opacity,visibility' });
+  }
+}
+
+function playTickerTransitionTimeline(
+  outgoingEl: HTMLDivElement | null,
+  incomingEl: HTMLDivElement,
+  onComplete: () => void,
+) {
+  const incomingLines = Array.from(incomingEl.querySelectorAll<HTMLElement>('[data-ticker-line]'));
+  const targets: Element[] = incomingLines.length > 0 ? incomingLines : [incomingEl];
+  const tl = gsap.timeline({
+    onComplete: () => {
+      clearTickerInlineStyles(targets);
+      onComplete();
+    },
+  });
+
+  if (outgoingEl) {
+    tl.fromTo(
+      outgoingEl,
+      { y: 0, opacity: 1 },
+      {
+        y: TICKER_MOTION.exitY,
+        opacity: 0,
+        duration: TICKER_MOTION.exitDuration,
+        ease: 'power2.in',
+        overwrite: 'auto',
+      },
+      0,
+    );
+  }
+
+  tl.fromTo(
+    targets,
+    { y: TICKER_MOTION.enterY, opacity: 0 },
+    {
+      y: 0,
+      opacity: 1,
+      duration: TICKER_MOTION.enterDuration,
+      ease: 'power3.out',
+      stagger: TICKER_MOTION.lineStagger,
+      overwrite: 'auto',
+      clearProps: 'transform,opacity',
+    },
+    outgoingEl ? TICKER_MOTION.enterOffset : 0,
+  );
+
+  return () => {
+    tl.kill();
+    clearTickerInlineStyles(targets);
+    if (outgoingEl) clearTickerInlineStyles([outgoingEl]);
+  };
+}
+
+/**
+ * 基于 GSAP Timeline 的柔和交接切换（轻柔微退 -> 双行微交错上浮落位）：
+ * - 旧内容以 power2.in 轻收上浮，在即将散尽（0.10s）时新内容顺势接棒，避免空白断层，同时消除双层高不透明度叠字重影；
+ * - 新内容按行（[data-ticker-line]）以 power3.out + 45ms 微交错落位；
+ * - 结束与清理统一采用 kill + clearProps（不调用会倒带回 fromVars 的 revert），确保新内容始终可见、不留内联样式。
+ */
 function TickerContentTransition({ itemKey, children }: { itemKey: string; children: React.ReactNode }) {
   const reducedMotion = useReducedMotion();
-  const previous = useRef<{ key: string; content: React.ReactNode } | null>(null);
-  const [outgoing, setOutgoing] = useState<typeof previous.current>(null);
-  useLayoutEffect(() => {
+  const outgoingRef = useRef<HTMLDivElement | null>(null);
+  const incomingRef = useRef<HTMLDivElement | null>(null);
+  const prevSnapshotRef = useRef<{ key: string; content: React.ReactNode }>({
+    key: itemKey,
+    content: children,
+  });
+  const seqRef = useRef(0);
+  const [transition, setTransition] = useState<TickerTransitionSnapshot | null>(null);
+
+  useIsomorphicLayoutEffect(() => {
     if (reducedMotion) {
-      setOutgoing(null);
+      setTransition(null);
+      if (incomingRef.current) {
+        const lines = Array.from(incomingRef.current.querySelectorAll<HTMLElement>('[data-ticker-line]'));
+        clearTickerInlineStyles(lines.length > 0 ? lines : [incomingRef.current]);
+      }
       return;
     }
-    if (!previous.current || previous.current.key === itemKey) return;
-    setOutgoing(previous.current);
-    const timer = window.setTimeout(() => setOutgoing(null), 160);
-    return () => window.clearTimeout(timer);
+    if (prevSnapshotRef.current.key === itemKey) return;
+    setTransition({
+      id: ++seqRef.current,
+      outgoing: prevSnapshotRef.current.content,
+    });
   }, [itemKey, reducedMotion]);
-  useLayoutEffect(() => {
-    previous.current = { key: itemKey, content: children };
+
+  useIsomorphicLayoutEffect(() => {
+    prevSnapshotRef.current = { key: itemKey, content: children };
   });
+
+  useIsomorphicLayoutEffect(() => {
+    if (!transition || reducedMotion) return;
+    const incomingEl = incomingRef.current;
+    if (!incomingEl) return;
+
+    const currentId = transition.id;
+    return playTickerTransitionTimeline(
+      outgoingRef.current,
+      incomingEl,
+      () => setTransition((prev) => (prev?.id === currentId ? null : prev)),
+    );
+  }, [transition?.id, reducedMotion]);
+
   return (
     <div className="relative h-full min-h-0 overflow-hidden">
-      {!reducedMotion && outgoing && (
+      {!reducedMotion && transition && (
         <div
-          key={`out-${outgoing.key}`}
+          key={`out-${transition.id}`}
+          ref={outgoingRef}
           aria-hidden="true"
           inert
-          className="studio-ticker-outgoing pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute inset-0 h-full"
         >
-          {outgoing.content}
+          {transition.outgoing}
         </div>
       )}
-      <div key={itemKey} className={reducedMotion ? 'h-full' : 'studio-ticker-enter h-full'}>
+      <div ref={incomingRef} className="h-full">
         {children}
       </div>
     </div>
@@ -59,6 +166,8 @@ export interface TopologyLiveTickerStripProps {
   isPrivacy: boolean;
   effectivePrivacy: boolean;
   isCollapsed: boolean;
+  isHovered?: boolean;
+  onHoverChange?: (hovered: boolean) => void;
   language: string;
   en: boolean;
   config: AppConfig | null;
@@ -108,7 +217,7 @@ function tickerModel({ currentItem, config, en, isPrivacy }: ActiveTickerProps) 
   return { modelDetails, modelName, display, upstreamModel, isReported, showUpstream };
 }
 
-function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps, collapseButton: React.ReactNode,
+function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
   { modelDetails, modelName, display }: ReturnType<typeof tickerModel>) {
   const statusClass =
     currentItem?.statusTone === 'pending'
@@ -120,7 +229,7 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps, c
           : 'studio-badge-neutral';
 
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div data-ticker-line className="flex items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2">
         <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
         <span className="shrink-0 font-bold text-[var(--studio-text-primary)] text-xs">
@@ -161,7 +270,6 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps, c
             {currentItem.timeStr}
           </span>
         )}
-        {collapseButton}
       </div>
     </div>
   );
@@ -275,12 +383,12 @@ function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: Active
   );
 }
 
-function activeTicker(props: ActiveTickerProps, collapseButton: React.ReactNode) {
+function activeTicker(props: ActiveTickerProps) {
   const model = tickerModel(props);
   return (
-    <div className="w-full flex h-full min-h-0 flex-col justify-center gap-1.5 px-6 py-2 text-xs">
-      {tickerHeading(props, collapseButton, model)}
-      <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
+    <div className="w-full flex h-full min-h-0 flex-col justify-center gap-1.5 py-2 text-xs">
+      {tickerHeading(props, model)}
+      <div data-ticker-line className="flex min-w-0 items-center justify-between gap-3 text-xs">
         {tickerRoute(props, model)}
         {tickerUsageMetrics(props)}
       </div>
@@ -289,8 +397,17 @@ function activeTicker(props: ActiveTickerProps, collapseButton: React.ReactNode)
 }
 
 export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (props) => {
-  const { currentItem, isGatewayRunning, isDark, isPrivacy, isCollapsed, language, en, s, onCollapseClick, onLayoutMotion } = props;
-  const [isHovered, setIsHovered] = useState(false);
+  const {
+    currentItem, isGatewayRunning, isDark, isPrivacy, isCollapsed, isHovered: hoveredProp,
+    onHoverChange, language, en, s, onCollapseClick, onLayoutMotion,
+  } = props;
+  const [localHovered, setLocalHovered] = useState(false);
+  const isHovered = hoveredProp ?? localHovered;
+
+  const setHovered = (next: boolean) => {
+    setLocalHovered(next);
+    onHoverChange?.(next);
+  };
 
   const idleText =
     isGatewayRunning === true
@@ -318,8 +435,8 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
   return (
     <div
       data-ticker-bar="true"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       aria-hidden={isCollapsed}
       inert={isCollapsed}
       onTransitionEnd={(event) => {
@@ -339,11 +456,11 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
           : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 50%, transparent)',
       }}
     >
-      <div style={{ height: TOPOLOGY_TICKER_HEIGHT }}>
-        <TickerContentTransition key={`${language}-${isPrivacy}`} itemKey={currentItem?.id ?? 'idle'}>
-          {!currentItem ? (
-            <div className="w-full flex h-full min-h-0 items-center justify-between gap-3 px-6 text-[12.5px]">
-              <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex items-center gap-2 px-6" style={{ height: TOPOLOGY_TICKER_HEIGHT }}>
+        <div className="min-w-0 flex-1 h-full">
+          <TickerContentTransition key={`${language}-${isPrivacy}`} itemKey={currentItem?.id ?? 'idle'}>
+            {!currentItem ? (
+              <div data-ticker-line className="w-full flex h-full min-h-0 items-center gap-2.5 text-[12.5px]">
                 <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
                 <span className="shrink-0 font-bold text-[var(--studio-text-primary)]">
                   {s.topologyTickerLatestDispatch}
@@ -363,12 +480,12 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
                   <span className="truncate">{idleText}</span>
                 </span>
               </div>
-              <div className="flex shrink-0 items-center">{collapseButton}</div>
-            </div>
-          ) : (
-            activeTicker({ ...props, currentItem }, collapseButton)
-          )}
-        </TickerContentTransition>
+            ) : (
+              activeTicker({ ...props, currentItem })
+            )}
+          </TickerContentTransition>
+        </div>
+        {collapseButton && <div className="flex shrink-0 items-center">{collapseButton}</div>}
       </div>
     </div>
   );

@@ -72,7 +72,15 @@ function useTickerSessionCopy(en: boolean) {
   return { copiedSessionId, handleCopySessionId };
 }
 
-function useDispatchQueue(activeSessions: TopologySession[], recentLogs: ActivityLog[], language: string, isPrivacy: boolean, logMap: Map<string, ActivityLog>) {
+function useDispatchQueue(
+  activeSessions: TopologySession[],
+  recentLogs: ActivityLog[],
+  language: string,
+  isPrivacy: boolean,
+  logMap: Map<string, ActivityLog>,
+  isCollapsed: boolean,
+  isHovered: boolean,
+) {
   const liveIds = useMemo(
     () =>
       new Set(
@@ -86,7 +94,9 @@ function useDispatchQueue(activeSessions: TopologySession[], recentLogs: Activit
     () => buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy),
     [activeSessions, recentLogs, language, isPrivacy],
   );
-  const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, false);
+  const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, isCollapsed, {
+    pauseAdvance: isHovered,
+  });
 
   const allDispatches = useMemo(() => {
     const filtered = [...candidates].reverse().filter((d) => {
@@ -121,12 +131,22 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
   const listMode = useActivityViewStore((st) => st.overviewListMode);
   const setListMode = useActivityViewStore((st) => st.setOverviewListMode);
 
+  const [isTickerHovered, setIsTickerHovered] = useState(false);
+
   const { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect } = useTickerLogInspection(
     recentLogs,
     Boolean(config?.developer_mode),
   );
   const { copiedSessionId, handleCopySessionId } = useTickerSessionCopy(en);
-  const { allDispatches, currentItem, queuedCount } = useDispatchQueue(activeSessions, recentLogs, language, isPrivacy, logMap);
+  const { allDispatches, currentItem, queuedCount } = useDispatchQueue(
+    activeSessions,
+    recentLogs,
+    language,
+    isPrivacy,
+    logMap,
+    isCollapsed,
+    isTickerHovered,
+  );
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(
     recentLogs,
     activeSessions,
@@ -158,6 +178,8 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
         isPrivacy={isPrivacy}
         effectivePrivacy={effectivePrivacy}
         isCollapsed={isCollapsed}
+        isHovered={isTickerHovered}
+        onHoverChange={setIsTickerHovered}
         language={language}
         en={en}
         config={config}
