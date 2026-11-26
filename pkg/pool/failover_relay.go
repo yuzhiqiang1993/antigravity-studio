@@ -193,7 +193,9 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 
 	// 1. 主号健康且在候选集中：独占优先，并清除历史代跑映射。
 	if host != nil {
-		s.setServingAccountLocked(hostID, family, "")
+		if !dCtx.IsAuxiliaryTask {
+			s.setServingAccountLocked(hostID, family, "")
+		}
 		return &model.AccountSelectionDecision{
 			SelectedAccount: host,
 			Strategy:        model.StrategyFailoverRelay,
@@ -239,14 +241,16 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 				}
 			}
 			// 账号已不可用，废除旧映射。
-			s.setServingAccountLocked(hostID, family, "")
+			if !dCtx.IsAuxiliaryTask {
+				s.setServingAccountLocked(hostID, family, "")
+			}
 		}
 	}
 
 	// 3. 主号冷却、熔断或受限时，按周重置优先级挑选备用号接力。
 	sorted := SortAccountsByResetPriority(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID))
 	backup := &sorted[0]
-	if hostID != "" {
+	if hostID != "" && !dCtx.IsAuxiliaryTask {
 		s.setServingAccountLocked(hostID, family, backup.ID)
 	}
 
@@ -311,7 +315,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	if len(backups) > 0 {
 		sorted := SortAccountsByResetPriority(backups, quotas, ResolveQuotaFamily(dCtx.ModelID))
 		next := &sorted[0]
-		if hostID != "" && !preserveMapping {
+		if hostID != "" && !preserveMapping && !dCtx.IsAuxiliaryTask {
 			s.setServingAccountLocked(hostID, family, next.ID)
 		}
 		reasonCode := model.ReasonFailoverNextBackup
@@ -330,7 +334,9 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	}
 
 	if host != nil {
-		s.setServingAccountLocked(hostID, family, "")
+		if !dCtx.IsAuxiliaryTask {
+			s.setServingAccountLocked(hostID, family, "")
+		}
 		return &model.AccountSelectionDecision{
 			SelectedAccount: host,
 			Strategy:        model.StrategyFailoverRelay,

@@ -108,7 +108,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(accounts)
 	if !cfg.Enabled {
-		p.selectors.ClearAll()
+		p.clearRuntimeSelectorsLocked()
 		host := resolveDisabledHost(accounts, dCtx)
 		return nil, host != nil && host.ID == accountID
 	}

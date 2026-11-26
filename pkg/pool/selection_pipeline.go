@@ -44,7 +44,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 ) selectionPipelineResult {
 	relayCfg := p.getRelayConfigForAccounts(allAccounts)
 	if !relayCfg.Enabled {
-		p.selectors.ClearAll()
+		p.clearRuntimeSelectorsLocked()
 		if isRetry {
 			return selectionPipelineResult{}
 		}
@@ -108,7 +108,7 @@ func (p *AccountPool) selectSingleAccount(accounts []model.AccountInfo, quotas m
 		reasonCode = model.ReasonSingleAccountKeepAdmitted
 		reason = "Single account; keep admitted host account"
 	} else {
-		p.selectors.ClearAll()
+		p.clearRuntimeSelectorsLocked()
 		if chosen == nil {
 			chosen = &accounts[0]
 		}

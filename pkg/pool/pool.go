@@ -77,6 +77,7 @@ type AccountPool struct {
 	circuitBreaker        *AccountCircuitBreaker
 	telemetryTracker      *AccountTelemetryTracker
 	selectors             *selectorRegistry
+	sessionAccounts       *sessionAccountTracker
 	parentSessionResolver func(string) string
 	// activeHostIDsProvider 仅供预览接口排除其它宿主登录账号；真实选号使用 dCtx.ActiveHostIDs。
 	activeHostIDsProvider func() []string
@@ -104,6 +105,7 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 		circuitBreaker:        NewAccountCircuitBreaker(),
 		telemetryTracker:      telemetry,
 		selectors:             newSelectorRegistry(model.StrategyFailoverRelay, failover, resetFirst, sticky, swrr),
+		sessionAccounts:       newSessionAccountTracker(StickySessionMaxCapacity),
 		parentSessionResolver: model.ParseParentSessionID,
 		currentStrategy:       model.StrategyFailoverRelay,
 	}
@@ -158,7 +160,7 @@ func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 	p.mu.Unlock()
 
 	if changed {
-		p.selectors.ClearAll()
+		p.clearRuntimeSelectorsLocked()
 	}
 	p.selectorMu.Unlock()
 	if changed {
@@ -179,7 +181,7 @@ func (p *AccountPool) syncBindingStrategy(strategy model.AccountSelectionStrateg
 	p.bindingStrategy = strategy
 	p.mu.Unlock()
 
-	p.selectors.ClearAll()
+	p.clearRuntimeSelectorsLocked()
 }
 
 // GetStrategy 获取当前生效的账号调度策略
@@ -232,6 +234,7 @@ func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, fam
 				}
 			} else {
 				bindings.InvalidateAccount(accountID)
+				p.sessionAccounts.InvalidateAccount(accountID)
 			}
 		}
 	}
@@ -434,7 +437,7 @@ func (p *AccountPool) disabledHostAccount(accounts []model.AccountInfo, dCtx mod
 	if p.getRelayConfig().Enabled {
 		return nil, false
 	}
-	p.selectors.ClearAll()
+	p.clearRuntimeSelectorsLocked()
 	return resolveDisabledHost(accounts, dCtx), true
 }
 

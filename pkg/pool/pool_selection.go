@@ -98,62 +98,95 @@ func (p *AccountPool) selectAccountWithContext(
 	}
 	host := pipe.host
 	family := pipe.family
-	minPercent := pipe.minPercent
 	selectorStrategy := pipe.activeStrategy
 	candidates := pipe.candidates
 
-	// 仅 STICKY_SESSION 对主会话复用绑定；ROUND_ROBIN 仅子代理跟随父会话，
-	// 主会话必须每次参与 SWRR，绝不能被粘性绑定劫持。
-	useStickyAffinity := selectorStrategy == model.StrategyStickySession
-	followParentForRoundRobin := selectorStrategy == model.StrategyRoundRobin && isSubagent
-
-	// 2. 粘性会话复用检测（含子代理继承父绑定）
-	preserveSticky := false
-	bindings, _ := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings)
-	if bindings != nil && effectiveSessionID != "" && (useStickyAffinity || followParentForRoundRobin) {
-		lookupID := effectiveSessionID
-		isInherited := false
-		if isSubagent && parentID != "" {
-			if _, ok := bindings.GetBoundAccount(parentID, family); ok {
-				lookupID = parentID
-				isInherited = true
-			}
-		}
-
-		if boundID, ok := bindings.GetBoundAccount(lookupID, family); ok {
-			matchedBound := false
-			for _, c := range candidates {
-				if c.ID == boundID {
-					matchedBound = true
-					reservation, admitted := p.circuitBreaker.AcquireLease(c.ID, family)
-					if admitted {
-						reasonCode := model.ReasonStickyReusedBinding
-						reason := "Reused sticky session binding"
-						if isInherited {
-							reasonCode = model.ReasonStickyInheritedParent
-							reason = "Inherited parent sticky session binding: " + lookupID
-						}
-						return &model.AccountSelectionDecision{
-							SelectedAccount: &c,
-							Strategy:        selectorStrategy,
-							IsRelayed:       IsRelayedAccount(&c, host),
-							ReasonCode:      reasonCode,
-							Reason:          reason,
-							Reservation:     reservation,
-						}, nil
-					}
-					break
-				}
-			}
-			if !matchedBound {
-				preserveSticky = p.isAccountStickyEligibleExceptModel(
-					boundID, allAccounts, quotas, dCtx, pipe.relayCfg, family, minPercent, strategyAllowsRelaxed(selectorStrategy),
-				)
-			}
+	// 1. 会话衍生辅助任务（安全审查 / 生成标题 / 提示词优化 / 上下文压缩等）：
+	//    全策略统一优先跟随当前会话最近主调度账号；仅在目标账号已通过本次模型准入过滤且拿到租约时复用，
+	//    否则安全回退当前策略选举，且不推进 SWRR / 不覆写主会话绑定。
+	if dCtx.IsAuxiliaryTask && effectiveSessionID != "" {
+		if followed := p.tryFollowSessionAccountLocked(effectiveSessionID, family, selectorStrategy, host, candidates, true, false); followed != nil {
+			return followed, nil
 		}
 	}
 
-	return p.electAndReserve(ctx, pipe, quotas, dCtx, preserveSticky, nil), nil
+	// 2. 粘性会话复用检测（含子代理继承父绑定）
+	decision, preserveSticky := p.tryReuseStickyBindingLocked(
+		allAccounts, quotas, dCtx, pipe, effectiveSessionID, isSubagent, parentID,
+	)
+	if decision != nil {
+		p.recordSessionAccountLocked(dCtx, effectiveSessionID, family, decision, false)
+		return decision, nil
+	}
+
+	// 3. 子代理全策略跟随父会话当前主账号（覆盖 FAILOVER_RELAY / RESET_FIRST 及跨模型重写子代理）。
+	if !dCtx.IsAuxiliaryTask && isSubagent && parentID != "" {
+		if followed := p.tryFollowSessionAccountLocked(parentID, family, selectorStrategy, host, candidates, false, true); followed != nil {
+			return followed, nil
+		}
+	}
+
+	decision = p.electAndReserve(ctx, pipe, quotas, dCtx, preserveSticky, nil)
+	p.recordSessionAccountLocked(dCtx, effectiveSessionID, family, decision, false)
+	return decision, nil
+}
+
+func (p *AccountPool) tryReuseStickyBindingLocked(
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	dCtx model.AccountDecisionContext,
+	pipe selectionPipelineResult,
+	effectiveSessionID string,
+	isSubagent bool,
+	parentID string,
+) (*model.AccountSelectionDecision, bool) {
+	selectorStrategy := pipe.activeStrategy
+	useStickyAffinity := selectorStrategy == model.StrategyStickySession
+	followParentForRoundRobin := selectorStrategy == model.StrategyRoundRobin && isSubagent
+	bindings, _ := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings)
+	if dCtx.IsAuxiliaryTask || bindings == nil || effectiveSessionID == "" || (!useStickyAffinity && !followParentForRoundRobin) {
+		return nil, false
+	}
+
+	lookupID := effectiveSessionID
+	isInherited := false
+	if isSubagent && parentID != "" {
+		if _, ok := bindings.GetBoundAccount(parentID, pipe.family); ok {
+			lookupID = parentID
+			isInherited = true
+		}
+	}
+	boundID, ok := bindings.GetBoundAccount(lookupID, pipe.family)
+	if !ok {
+		return nil, false
+	}
+	for _, c := range pipe.candidates {
+		if c.ID != boundID {
+			continue
+		}
+		reservation, admitted := p.circuitBreaker.AcquireLease(c.ID, pipe.family)
+		if !admitted {
+			return nil, false
+		}
+		reasonCode := model.ReasonStickyReusedBinding
+		reason := "Reused sticky session binding"
+		if isInherited {
+			reasonCode = model.ReasonStickyInheritedParent
+			reason = "Inherited parent sticky session binding: " + lookupID
+		}
+		return &model.AccountSelectionDecision{
+			SelectedAccount: &c,
+			Strategy:        selectorStrategy,
+			IsRelayed:       IsRelayedAccount(&c, pipe.host),
+			ReasonCode:      reasonCode,
+			Reason:          reason,
+			Reservation:     reservation,
+		}, false
+	}
+	preserveSticky := p.isAccountStickyEligibleExceptModel(
+		boundID, allAccounts, quotas, dCtx, pipe.relayCfg, pipe.family, pipe.minPercent, strategyAllowsRelaxed(selectorStrategy),
+	)
+	return nil, preserveSticky
 }
 
 // SelectControlPlaneAccount 控制面请求（loadCodeAssist / fetchUserInfo 等）的出口账号选择。
@@ -190,7 +223,7 @@ func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContex
 	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(allAccounts)
 	if !cfg.Enabled {
-		p.selectors.ClearAll()
+		p.clearRuntimeSelectorsLocked()
 		return resolveDisabledHost(allAccounts, dCtx), false
 	}
 
@@ -292,12 +325,12 @@ func (p *AccountPool) selectNextAfterFailure(
 	selectorStrategy := pipe.activeStrategy
 	candidates := pipe.candidates
 
+	effectiveSessionID := dCtx.SessionID
+	if dCtx.IsSubagent && dCtx.ParentSessionID != "" {
+		effectiveSessionID = dCtx.ParentSessionID
+	}
 	preserveSticky := false
-	if bindings, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok && dCtx.SessionID != "" {
-		effectiveSessionID := dCtx.SessionID
-		if dCtx.IsSubagent && dCtx.ParentSessionID != "" {
-			effectiveSessionID = dCtx.ParentSessionID
-		}
+	if bindings, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok && effectiveSessionID != "" {
 		if boundID, boundOK := bindings.GetBoundAccount(effectiveSessionID, family); boundOK && boundID != failedAccountID {
 			if findAccountByID(candidates, boundID) == nil {
 				preserveSticky = p.isAccountStickyEligibleExceptModel(
@@ -307,7 +340,9 @@ func (p *AccountPool) selectNextAfterFailure(
 		}
 	}
 
-	return p.electAndReserve(ctx, pipe, quotas, dCtx, preserveSticky, &failedAccountID), nil
+	decision := p.electAndReserve(ctx, pipe, quotas, dCtx, preserveSticky, &failedAccountID)
+	p.recordSessionAccountLocked(dCtx, effectiveSessionID, family, decision, true)
+	return decision, nil
 }
 
 // electAndReserve runs under selectorMu. A retry, even with an empty failed ID,

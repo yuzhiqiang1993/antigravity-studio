@@ -1275,3 +1275,115 @@ func TestPreflightReasonAndTransientWaitMixedExhaustedAndRateLimited(t *testing.
 		t.Fatalf("expected positive transient wait <= 2s, got %v", wait)
 	}
 }
+
+func TestSessionDerivedTasksFollowPrimaryAccountAcrossStrategies(t *testing.T) {
+	now := time.Now().Unix()
+	makeDualFamilyQuota := func(id string, claudeResetOffset, geminiResetOffset int64, geminiRem float64) model.AccountQuotaSnapshot {
+		cReset := now + claudeResetOffset
+		gReset := now + geminiResetOffset
+		cFam, gFam := "claude", "gemini"
+		return model.AccountQuotaSnapshot{
+			AccountID: id,
+			Models: []model.ModelQuotaInfo{
+				{ID: "claude-sonnet-4", Family: &cFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.8, Percentage: 80, ResetTimeEpochSeconds: &cReset},
+				{ID: "gemini-3.5-flash-lite", Family: &gFam, Window: model.QuotaWindowWeekly, RemainingFraction: geminiRem, Percentage: int(geminiRem * 100), ResetTimeEpochSeconds: &gReset},
+			},
+			Groups: []model.QuotaGroup{
+				{
+					ID: "claude", Family: "claude",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "claude-weekly", Family: &cFam, Window: model.QuotaWindowWeekly, RemainingFraction: 0.8, Percentage: 80, ResetTimeEpochSeconds: &cReset},
+						{ID: "claude-5h", Family: &cFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.8, Percentage: 80, ResetTimeEpochSeconds: &cReset},
+					},
+				},
+				{
+					ID: "gemini", Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "gemini-weekly", Family: &gFam, Window: model.QuotaWindowWeekly, RemainingFraction: geminiRem, Percentage: int(geminiRem * 100), IsExhausted: geminiRem <= 0, ResetTimeEpochSeconds: &gReset},
+						{ID: "gemini-5h", Family: &gFam, Window: model.QuotaWindowFiveHour, RemainingFraction: geminiRem, Percentage: int(geminiRem * 100), IsExhausted: geminiRem <= 0, ResetTimeEpochSeconds: &gReset},
+					},
+				},
+			},
+		}
+	}
+
+	strategies := []model.AccountSelectionStrategy{
+		model.StrategyFailoverRelay,
+		model.StrategyResetFirst,
+		model.StrategyStickySession,
+		model.StrategyRoundRobin,
+	}
+
+	for _, strategy := range strategies {
+		t.Run(string(strategy), func(t *testing.T) {
+			accA := relayTestAccount("acc-a", true)
+			accB := relayTestAccount("acc-b", false)
+			accounts := []model.AccountInfo{accA, accB}
+			// 刻意制造跨族重置顺序相反：claude 周重置最早为 acc-a，gemini 周重置最早为 acc-b。
+			quotas := map[string]model.AccountQuotaSnapshot{
+				accA.ID: makeDualFamilyQuota(accA.ID, 3600, 7200, 0.8),
+				accB.ID: makeDualFamilyQuota(accB.ID, 7200, 3600, 0.8),
+			}
+			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+
+			primary, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+				ModelID: "claude-sonnet-4", SessionID: "sess-1", HostAccountID: accA.ID,
+			})
+			if err != nil || primary == nil || primary.SelectedAccount == nil {
+				t.Fatalf("primary selection failed: %+v err=%v", primary, err)
+			}
+			primaryID := primary.SelectedAccount.ID
+			fallbackID := accB.ID
+			if primaryID == accB.ID {
+				fallbackID = accA.ID
+			}
+
+			// 同会话连续触发多次跨族辅助请求（安全审查 / 生成标题 / 提示词优化）：
+			// 全部 4 种策略都必须稳定跟随主会话账号，绝不因跨族或 SWRR 轮询切换至另一账号。
+			for range 3 {
+				aux, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+					ModelID: "gemini-3.5-flash-lite", SessionID: "sess-1", HostAccountID: accA.ID, IsAuxiliaryTask: true,
+				})
+				if err != nil || aux == nil || aux.SelectedAccount == nil || aux.SelectedAccount.ID != primaryID {
+					t.Fatalf("auxiliary drifted from session account %s: got %+v err=%v", primaryID, aux, err)
+				}
+			}
+
+			// 同会话派生的子代理（跨模型重写至 Flash）同样跟随父会话主账号。
+			sub, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+				ModelID: "gemini-3.5-flash-lite", SessionID: "sess-1::child-1", ParentSessionID: "sess-1",
+				HostAccountID: accA.ID, IsSubagent: true,
+			})
+			if err != nil || sub == nil || sub.SelectedAccount == nil || sub.SelectedAccount.ID != primaryID {
+				t.Fatalf("subagent drifted from parent session account %s: got %+v err=%v", primaryID, sub, err)
+			}
+
+			// 无 SessionID 的辅助请求按当前策略正常选号（RESET_FIRST 选 gemini 周重置最早的 acc-b）。
+			if strategy == model.StrategyResetFirst {
+				noSessAux, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+					ModelID: "gemini-3.5-flash-lite", HostAccountID: accA.ID, IsAuxiliaryTask: true,
+				})
+				if err != nil || noSessAux == nil || noSessAux.SelectedAccount == nil || noSessAux.SelectedAccount.ID != accB.ID {
+					t.Fatalf("RESET_FIRST sessionless auxiliary should pick earliest weekly reset %s, got %+v err=%v", accB.ID, noSessAux, err)
+				}
+			}
+
+			// 主账号在辅助模型所属组（gemini）冷却/不可用时，辅助请求安全降级到另一合格账号，且不破坏主会话 claude 归属。
+			p.MarkCooldown(primaryID, 5*time.Minute, "gemini")
+			degraded, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+				ModelID: "gemini-3.5-flash-lite", SessionID: "sess-1", HostAccountID: accA.ID, IsAuxiliaryTask: true,
+			})
+			if err != nil || degraded == nil || degraded.SelectedAccount == nil || degraded.SelectedAccount.ID != fallbackID {
+				t.Fatalf("ineligible primary account should fall back to %s: got %+v err=%v", fallbackID, degraded, err)
+			}
+			if strategy != model.StrategyRoundRobin {
+				nextPrimary, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+					ModelID: "claude-sonnet-4", SessionID: "sess-1", HostAccountID: accA.ID,
+				})
+				if err != nil || nextPrimary == nil || nextPrimary.SelectedAccount == nil || nextPrimary.SelectedAccount.ID != primaryID {
+					t.Fatalf("auxiliary degradation disturbed primary claude session account %s: got %+v err=%v", primaryID, nextPrimary, err)
+				}
+			}
+		})
+	}
+}
