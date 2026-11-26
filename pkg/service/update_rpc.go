@@ -100,20 +100,22 @@ func (s *StudioService) CancelUpdateDownload() {
 
 // InstallUpdate 启动已下载并校验过的安装包。
 func (s *StudioService) InstallUpdate() error {
-	return getUpdater(s).Install()
+	return getUpdater(s).Install(s.eventBus)
 }
 
 // QuitAfterUpdate 退出应用；安装器已在 InstallUpdate 中启动。
 func (s *StudioService) QuitAfterUpdate() {
-	s.QuitApp()
+	// 短暂异步触发退出，避免 RPC 尚未回写响应即中止事件循环导致前端误报失败。
+	time.AfterFunc(120*time.Millisecond, s.QuitApp)
 }
 
 // AutoInstallUpdate 自动覆盖安装并重启应用。
 func (s *StudioService) AutoInstallUpdate() error {
-	if err := getUpdater(s).AutoInstall(); err != nil {
+	if err := getUpdater(s).AutoInstall(s.eventBus); err != nil {
 		return err
 	}
-	s.QuitApp()
+	// 短暂异步触发退出，确保前端收到成功响应并锁定界面后再平滑退出交接脚本。
+	time.AfterFunc(120*time.Millisecond, s.QuitApp)
 	return nil
 }
 

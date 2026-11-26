@@ -27,6 +27,22 @@ func TestBuildDarwinUpdateScript_StagingBeforeRemoveAndNoPathInterpolation(t *te
 	if !strings.Contains(script, `"$ANTIGRAVITY_DMG_PATH"`) || !strings.Contains(script, `"${ANTIGRAVITY_INSTALL_DIR}/${ANTIGRAVITY_APP_NAME}"`) {
 		t.Fatalf("expected static darwin script reading paths from env vars: %s", script)
 	}
+	if !strings.Contains(script, "antigravity_update.log") || !strings.Contains(script, "osascript") {
+		t.Fatalf("expected darwin update script to log and notify on failure: %s", script)
+	}
+}
+
+func TestCheckDarwinInstallDirWritable(t *testing.T) {
+	if err := checkDarwinInstallDirWritable("/private/var/folders/xx/AppTranslocation/ABC/d/Antigravity Studio.app", "/private/var/folders/xx/AppTranslocation/ABC/d"); err == nil {
+		t.Fatal("expected AppTranslocation bundle to be rejected before quitting")
+	}
+	if err := checkDarwinInstallDirWritable("/Volumes/Antigravity Studio/Antigravity Studio.app", "/Volumes/Antigravity Studio"); err == nil {
+		t.Fatal("expected /Volumes mounted DMG bundle to be rejected before quitting")
+	}
+	dir := t.TempDir()
+	if err := checkDarwinInstallDirWritable(filepath.Join(dir, "Antigravity Studio.app"), dir); err != nil {
+		t.Fatalf("expected writable install dir to pass preflight, got: %v", err)
+	}
 }
 
 func TestVerifyDownloadedArtifactRejectsNilManifestAndPreservesCacheOnOfflineError(t *testing.T) {

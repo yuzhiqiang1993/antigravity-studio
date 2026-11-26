@@ -21,6 +21,7 @@ const (
 	signatureSuffix         = ".manifest.json.sig"
 	maxRedirects            = 5
 	maxSidecarBytes         = 1 << 20
+	sidecarFetchTimeout     = 30 * time.Second
 	downloadReadIdleTimeout = 60 * time.Second
 )
 
@@ -114,22 +115,23 @@ func (d *Downloader) Download(
 	if err != nil {
 		return nil, err
 	}
-	if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
-		if cached, cacheErr := d.validateFile(ctx, asset, version, target); cacheErr == nil && cached != nil {
-			if progress != nil {
-				progress(model.UpdateDownloadProgress{
-					BytesDownloaded: info.Size(), TotalBytes: info.Size(), ProgressRatio: 1,
-					FilePath: target, FromCache: true, Done: true,
-				})
-			}
-			return cached, nil
-		}
-	}
 
+	// 只拉取一次签名清单：无论命中本地缓存还是重新下载都复用同一份已验签清单，
+	// 避免本地存在残缺/旧文件时重复拉取两遍侧车文件导致等待时间翻倍。
 	manifest, manifestBytes, signature, err := d.fetchManifest(ctx, asset, version)
 	if err != nil {
 		return nil, err
 	}
+	if cached, size := d.matchCachedFile(target, asset.Name, manifest, manifestBytes, signature); cached != nil {
+		if progress != nil {
+			progress(model.UpdateDownloadProgress{
+				BytesDownloaded: size, TotalBytes: size, ProgressRatio: 1,
+				FilePath: target, FromCache: true, Done: true,
+			})
+		}
+		return cached, nil
+	}
+
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return nil, fmt.Errorf("创建更新目录失败: %w", err)
 	}
@@ -167,6 +169,33 @@ func (d *Downloader) Download(
 	return artifact, nil
 }
 
+func (d *Downloader) matchCachedFile(
+	target, assetName string,
+	manifest *model.UpdateManifest,
+	manifestBytes, signature []byte,
+) (*model.DownloadedUpdateArtifact, int64) {
+	info, statErr := os.Stat(target)
+	if statErr != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return nil, 0
+	}
+	if manifest != nil && info.Size() != manifest.Size {
+		return nil, 0
+	}
+	digest, err := fileSHA256(target)
+	if err != nil {
+		return nil, 0
+	}
+	if manifest != nil {
+		if err := verifyArtifactWithDigest(target, digest, *manifest, assetName, false); err != nil {
+			return nil, 0
+		}
+	}
+	return &model.DownloadedUpdateArtifact{
+		FilePath: target, DownloadSHA: digest, Manifest: manifest,
+		ManifestBytes: manifestBytes, Signature: signature,
+	}, info.Size()
+}
+
 func (d *Downloader) streamToPartFile(
 	ctx context.Context,
 	partFile string,
@@ -189,9 +218,22 @@ func (d *Downloader) streamToPartFile(
 	readCtx, readCancel := context.WithCancelCause(ctx)
 	defer readCancel(nil)
 
+	idleTimeout := d.readIdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = downloadReadIdleTimeout
+	}
+	// 从建立主包连接与等待响应头起即纳入空闲超时监管，防止代理/上游不回响应头导致长期卡死。
+	idleTimer := time.AfterFunc(idleTimeout, func() {
+		readCancel(errDownloadReadIdleTimeout)
+	})
+	defer idleTimer.Stop()
+
 	downloadStarted := time.Now()
 	resp, err := d.open(readCtx, asset.DownloadURL)
 	if err != nil {
+		if cause := context.Cause(readCtx); errors.Is(cause, errDownloadReadIdleTimeout) {
+			return 0, "", 0, cause
+		}
 		return 0, "", 0, err
 	}
 	defer resp.Body.Close()
@@ -209,12 +251,8 @@ func (d *Downloader) streamToPartFile(
 	if expectedTotal > 0 {
 		reader = io.LimitReader(resp.Body, expectedTotal+1)
 	}
-	idleTimeout := d.readIdleTimeout
-	if idleTimeout <= 0 {
-		idleTimeout = downloadReadIdleTimeout
-	}
 
-	downloaded, err := copyDownload(readCtx, readCancel, idleTimeout, io.MultiWriter(file, hasher), reader, expectedTotal, downloadStarted, progress)
+	downloaded, err := copyDownload(readCtx, idleTimer, idleTimeout, io.MultiWriter(file, hasher), reader, expectedTotal, downloadStarted, progress)
 	if err != nil {
 		return 0, "", 0, err
 	}
@@ -236,7 +274,7 @@ func (d *Downloader) streamToPartFile(
 
 func copyDownload(
 	ctx context.Context,
-	cancelIdle context.CancelCauseFunc,
+	idleTimer *time.Timer,
 	idleTimeout time.Duration,
 	dst io.Writer,
 	body io.Reader,
@@ -251,11 +289,6 @@ func copyDownload(
 	lastSpeedAt := downloadStarted
 	var ewmaSpeed float64
 	const ewmaAlpha = 0.3
-
-	idleTimer := time.AfterFunc(idleTimeout, func() {
-		cancelIdle(errDownloadReadIdleTimeout)
-	})
-	defer idleTimer.Stop()
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -374,14 +407,23 @@ func (d *Downloader) fetchManifest(
 }
 
 func (d *Downloader) fetchSidecar(ctx context.Context, asset model.ReleaseAsset, suffix string) ([]byte, error) {
+	sidecarCtx, cancel := context.WithTimeout(ctx, sidecarFetchTimeout)
+	defer cancel()
+
 	url := siblingURL(asset.DownloadURL, asset.Name+suffix)
-	resp, err := d.open(ctx, url)
+	resp, err := d.open(sidecarCtx, url)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil, errors.New("获取校验信息超时")
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSidecarBytes+1))
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil, errors.New("读取校验信息超时")
+		}
 		return nil, err
 	}
 	if len(raw) > maxSidecarBytes {
@@ -421,6 +463,9 @@ func (d *Downloader) open(ctx context.Context, target string) (*http.Response, e
 		req.Header.Set("User-Agent", "AntigravityStudio/UpdateClient")
 		resp, err := d.client.Do(req)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			if isNonRetryableError(err) {
 				return nil, fmt.Errorf("下载更新失败: %w", err)
 			}

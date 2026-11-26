@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -460,5 +461,72 @@ func TestDownloaderRejectsUntrustedRedirect(t *testing.T) {
 	})
 	if _, err := d.open(context.Background(), "https://github.com/example/asset"); err == nil || calls != 1 {
 		t.Fatalf("untrusted redirect reached: calls=%d err=%v", calls, err)
+	}
+}
+
+func TestDownloadCorruptedCacheFetchesManifestOnce(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	payload := []byte("fresh-valid-installer-payload")
+	digest := sha256.Sum256(payload)
+	asset := releaseAsset("Antigravity Studio 1.2.0 arm64.dmg")
+	asset.SizeBytes = int64(len(payload))
+	manifestRaw, _ := json.Marshal(model.UpdateManifest{
+		Version: "1.2.0", AssetName: asset.Name, SHA256: hex.EncodeToString(digest[:]), Size: asset.SizeBytes,
+	})
+	sig := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, manifestRaw)))
+
+	dir := t.TempDir()
+	// 预先放一个同名但内容残缺的旧文件
+	if err := os.WriteFile(filepath.Join(dir, asset.Name), []byte("corrupted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestCalls, sigCalls, bodyCalls := 0, 0, 0
+	d := NewDownloader(dir)
+	d.signingKey = key
+	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, signatureSuffix):
+			sigCalls++
+			return fakeResponse(r, 200, sig), nil
+		case strings.HasSuffix(r.URL.Path, manifestSuffix):
+			manifestCalls++
+			return fakeResponse(r, 200, manifestRaw), nil
+		default:
+			bodyCalls++
+			return fakeResponse(r, 200, payload), nil
+		}
+	})
+	artifact, err := d.Download(context.Background(), asset, "1.2.0", nil)
+	if err != nil || artifact == nil {
+		t.Fatalf("expected corrupted cache to fall back to fresh download, err=%v", err)
+	}
+	if manifestCalls != 1 || sigCalls != 1 || bodyCalls != 1 {
+		t.Fatalf("expected manifest/sig/body each fetched once, got manifest=%d sig=%d body=%d", manifestCalls, sigCalls, bodyCalls)
+	}
+}
+
+func TestDownloadOpenHeaderTimeout(t *testing.T) {
+	asset := releaseAsset("Antigravity Studio 1.2.0 arm64.dmg")
+	asset.SizeBytes = 1024
+	d := NewDownloaderWithSignaturePolicy(t.TempDir(), UnsignedAllowed)
+	d.readIdleTimeout = 80 * time.Millisecond
+	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, manifestSuffix) {
+			return fakeResponse(r, http.StatusNotFound, nil), nil
+		}
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})
+	_, err := d.Download(context.Background(), asset, "1.2.0", nil)
+	if !errors.Is(err, errDownloadReadIdleTimeout) {
+		t.Fatalf("expected errDownloadReadIdleTimeout when response header stalls, got: %v", err)
 	}
 }
