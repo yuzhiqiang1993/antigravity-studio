@@ -317,6 +317,7 @@ func syncHostLaunchConfig(pm *host.ProcessManager, configStore *store.ConfigStor
 	if configStore != nil {
 		cfg := configStore.Get()
 		pm.SetCustomPaths(cfg.CustomHostPaths)
+		pm.SetCustomLaunchArgs(cfg.CustomHostLaunchArgs)
 		pm.SetRemoteDebugLaunch(model.HostTypeApp, model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 	}
 }

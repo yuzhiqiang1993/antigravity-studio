@@ -448,6 +448,7 @@ export interface AppConfig {
   /** 空值使用所选宿主当前登录账号 */
   official_catalog_account_id: string;
   custom_host_paths: Record<string, string>;
+  custom_host_launch_args?: Record<string, string>;
   account_pool_relay_config: AccountPoolRelayConfig;
   default_switch_target: string;
   last_switch_apply_to_ide: boolean | null;

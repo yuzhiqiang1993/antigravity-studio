@@ -277,4 +277,42 @@ func TestProcessManagerRemoteDebugLaunch(t *testing.T) {
 			t.Fatalf("blocked env leaked: %s", env)
 		}
 	}
+
+	// 5. 自定义启动参数透传，且对 --remote-debugging-port 正确去重
+	pmCustom := &ProcessManager{}
+	pmCustom.SetCustomLaunchArgs(map[string]string{
+		string(model.HostTypeApp):    `--remote-debugging-port=9222 --user-data-dir="C:\My App"`,
+		string(model.HostTypeVSCode): "--disable-gpu",
+	})
+	pmCustom.SetRemoteDebugLaunch(model.HostTypeApp, true)
+	pmCustom.SetRemoteDebugLaunch(model.HostTypeExtension, true)
+
+	appArgs, err := pmCustom.resolveHostLaunchArgs(model.HostTypeApp, nil)
+	if err != nil {
+		t.Fatalf("resolveHostLaunchArgs(app) err: %v", err)
+	}
+	wantAppArgs := []string{"--remote-debugging-port=9222", `--user-data-dir=C:\My App`}
+	if len(appArgs) != len(wantAppArgs) || appArgs[0] != wantAppArgs[0] || appArgs[1] != wantAppArgs[1] {
+		t.Fatalf("app args = %#v, want %#v (should not duplicate --remote-debugging-port=0)", appArgs, wantAppArgs)
+	}
+
+	extArgs, err := pmCustom.resolveHostLaunchArgs(model.HostTypeExtension, nil)
+	if err != nil {
+		t.Fatalf("resolveHostLaunchArgs(extension) err: %v", err)
+	}
+	if len(extArgs) != 2 || extArgs[0] != "--disable-gpu" || extArgs[1] != "--remote-debugging-port=0" {
+		t.Fatalf("extension args = %#v, want [--disable-gpu --remote-debugging-port=0]", extArgs)
+	}
+
+	pmCustom.SetRemoteDebugLaunch(model.HostTypeApp, false)
+	pmCustom.SetCustomLaunchArgs(map[string]string{string(model.HostTypeApp): "--remote-debugging-port=0"})
+	manualArgs, err := pmCustom.resolveHostLaunchArgs(model.HostTypeApp, nil)
+	if err != nil || len(manualArgs) != 1 || manualArgs[0] != "--remote-debugging-port=0" {
+		t.Fatalf("manual debug args = %#v, err=%v", manualArgs, err)
+	}
+
+	pmCustom.SetCustomLaunchArgs(map[string]string{string(model.HostTypeApp): `--broken="unclosed`})
+	if _, err := pmCustom.resolveHostLaunchArgs(model.HostTypeApp, nil); err == nil {
+		t.Fatal("expected invalid custom launch args to fail")
+	}
 }

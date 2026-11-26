@@ -129,7 +129,7 @@ export const EN_SETTINGS = {
   overviewEnvMigratedSuccess: "Cleared legacy external environment variables and synchronized to Studio",
   overviewEnvMigrateFailed: "Environment migration failed: $error",
   overviewProxyAddressCopied: "Copied local proxy address",
-  overviewHostPathUpdated: "Host install path updated and re-probed",
+  overviewHostPathUpdated: "Host configuration updated and re-probed",
   settingsSubagentRoleRulesTitle: "Role & Exact Type Overrides",
   settingsSubagentRoleRulesDesc: "Override routing per built-in role bucket or exact typeName; turn off the toggle to inherit the global fallback policy above.",
   settingsSubagentRuleStrategyFallback: "Use Global",

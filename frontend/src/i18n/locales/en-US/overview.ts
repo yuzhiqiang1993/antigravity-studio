@@ -40,6 +40,7 @@ export const EN_OVERVIEW = {
   dispatchTableSubagentBadge: "Subagent",
   dispatchTableClickDetailHint: "Click to inspect dispatch decision and payload",
   hostConfigurePath: "Configure Path",
+  hostConfigureLaunch: "Path & Launch Args",
   hostQuitTooltip: "Close",
   hostDiscoveryDialogTitle: "Supported Antigravity Clients",
   hostDiscoveryDialogSubtitle: "Unified proxy service for your favorite IDEs and development tools",

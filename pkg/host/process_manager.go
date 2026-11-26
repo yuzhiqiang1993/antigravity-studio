@@ -89,6 +89,8 @@ type ProcessManager struct {
 	ownershipStore      *HostOwnershipStore
 	customPathsMu       sync.RWMutex
 	customPaths         map[string]string
+	customLaunchArgsMu  sync.RWMutex
+	customLaunchArgs    map[string]string
 	remoteDebugLaunchMu sync.RWMutex
 	remoteDebugLaunch   map[model.HostType]bool
 	scanProcesses       func(context.Context) ([]ProcessSnapshot, error)
@@ -271,9 +273,9 @@ func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType
 		return err
 	}
 
-	args := append([]string(nil), extraArgs...)
-	if p.shouldLaunchWithRemoteDebug(hostType) && !containsArgPrefix(args, "--remote-debugging-port") {
-		args = append(args, "--remote-debugging-port=0")
+	args, err := p.resolveHostLaunchArgs(hostType, extraArgs)
+	if err != nil {
+		return err
 	}
 
 	if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(installation.Root), ".app") {

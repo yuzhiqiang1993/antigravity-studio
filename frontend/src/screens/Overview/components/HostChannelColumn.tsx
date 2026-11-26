@@ -410,8 +410,8 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
           type="button"
           onClick={() => onConfigurePath(hostKey)}
           className={buttonClass}
-          title={s.hostConfigurePath}
-          aria-label={s.hostConfigurePath}
+          title={hostKey === 'cli' ? s.hostConfigurePath : s.hostConfigureLaunch}
+          aria-label={hostKey === 'cli' ? s.hostConfigurePath : s.hostConfigureLaunch}
         >
           <FolderSearch size={11} />
         </button>

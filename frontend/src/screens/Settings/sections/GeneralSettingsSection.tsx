@@ -65,12 +65,13 @@ interface HostPathSettingsCardProps {
 function HostPathSettingsCard({ config, onConfigureHostPath }: HostPathSettingsCardProps) {
   const { t, s } = useTranslation();
   const customHostPaths = (config?.custom_host_paths ?? {}) as Record<string, string | undefined>;
+  const customHostLaunchArgs = (config?.custom_host_launch_args ?? {}) as Record<string, string | undefined>;
 
   return (
     <SettingsCard title={s.settingsAccountAndAppCardTitle} icon={<Users size={18} />}>
       {onConfigureHostPath && (
         <>
-          {/* 宿主路径配置 */}
+          {/* 宿主路径与启动参数配置 */}
           <div className="py-1">
             <SettingRow
               icon={<Monitor size={18} />}
@@ -85,8 +86,12 @@ function HostPathSettingsCard({ config, onConfigureHostPath }: HostPathSettingsC
                 }}
               >
                 {HOST_PATH_KEYS.map((key) => {
-                  const customPath = customHostPaths[key];
-                  const hasCustom = !!customPath && customPath.trim() !== '';
+                  const customPath = (customHostPaths[key] || '').trim();
+                  const customArgs =
+                    key === 'cli'
+                      ? ''
+                      : (customHostLaunchArgs[key] || (key === 'extension' ? customHostLaunchArgs.vscode : '') || '').trim();
+                  const hasCustom = customPath !== '' || customArgs !== '';
                   const shortLabel =
                     key === 'ide'
                       ? 'IDE'
@@ -103,10 +108,17 @@ function HostPathSettingsCard({ config, onConfigureHostPath }: HostPathSettingsC
                         : key === 'app'
                           ? s.settingsHostPathDialogTitleApp
                           : s.settingsHostPathDialogTitleCli;
+                  const tooltipParts: string[] = [];
+                  if (customPath) tooltipParts.push(customPath);
+                  if (customArgs) tooltipParts.push(`${s.settingsHostLaunchArgsTooltipPrefix}: ${customArgs}`);
+                  const tooltipText =
+                    tooltipParts.length > 0
+                      ? tooltipParts.join(' · ')
+                      : t('settingsHostPathAuto', { title: shortLabel });
                   return (
                     <StudioTooltip
                       key={key}
-                      text={hasCustom ? customPath! : t('settingsHostPathAuto', { title: shortLabel })}
+                      text={tooltipText}
                       position="above"
                     >
                       <button

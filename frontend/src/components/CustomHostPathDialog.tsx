@@ -27,6 +27,7 @@ export function useCustomHostPathDialog({
     key: HostKey;
     title: string;
     path: string;
+    launchArgs: string;
     detectedPath?: string;
   } | null>(null);
 
@@ -39,11 +40,17 @@ export function useCustomHostPathDialog({
       (curConfig?.custom_host_paths as Record<string, string | undefined> | undefined)?.[k] ||
       curHostMap?.[k]?.custom_path ||
       '';
+    const launchArgsMap = (curConfig?.custom_host_launch_args ?? {}) as Record<string, string | undefined>;
+    const currentLaunchArgs =
+      k === 'cli'
+        ? ''
+        : launchArgsMap[k] || (k === 'extension' ? launchArgsMap.vscode : '') || '';
     const detectedPath = curHostMap?.[k]?.install_path || '';
     setDialogState({
       key: k,
       title,
       path: currentCustomPath,
+      launchArgs: currentLaunchArgs,
       detectedPath,
     });
   }, []);
@@ -53,8 +60,9 @@ export function useCustomHostPathDialog({
       hostKey={dialogState.key}
       hostTitle={dialogState.title}
       initialPath={dialogState.path}
+      initialLaunchArgs={dialogState.launchArgs}
       detectedPath={dialogState.detectedPath}
-      onSave={async (newPath) => {
+      onSave={async (newPath, newLaunchArgs) => {
         const baseConfig = latestRef.current.config ?? useConfigStore.getState().config;
         const currentPaths = { ...(baseConfig?.custom_host_paths || {}) };
         if (newPath) {
@@ -62,8 +70,22 @@ export function useCustomHostPathDialog({
         } else {
           delete currentPaths[dialogState.key];
         }
+        const currentLaunchArgs = { ...(baseConfig?.custom_host_launch_args || {}) };
+        if (dialogState.key !== 'cli') {
+          if (dialogState.key === 'extension') {
+            delete currentLaunchArgs.vscode;
+          }
+          if (newLaunchArgs) {
+            currentLaunchArgs[dialogState.key] = newLaunchArgs;
+          } else {
+            delete currentLaunchArgs[dialogState.key];
+          }
+        }
         await useConfigStore.getState().patchAndSave(
-          { custom_host_paths: currentPaths },
+          {
+            custom_host_paths: currentPaths,
+            custom_host_launch_args: currentLaunchArgs,
+          },
           baseConfig,
         );
         notify.success(t('overviewHostPathUpdated'));
@@ -80,35 +102,47 @@ export interface CustomHostPathDialogProps {
   hostKey: string;
   hostTitle: string;
   initialPath: string;
+  initialLaunchArgs?: string;
   detectedPath?: string;
-  onSave: (path: string) => void | boolean | Promise<void | boolean>;
+  onSave: (path: string, launchArgs: string) => void | boolean | Promise<void | boolean>;
   onDismiss: () => void;
 }
 
 type PathStatus = 'empty' | 'checking' | 'valid' | 'not-found';
+type LaunchArgsError = 'newline' | 'unclosed-quote' | null;
 
 export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
   hostKey,
   hostTitle,
   initialPath,
+  initialLaunchArgs = '',
   detectedPath,
   onSave,
   onDismiss,
 }) => {
   const { s } = useTranslation();
+  const supportsLaunchArgs = normalizeHostKey(hostKey) !== 'cli' && hostKey.toLowerCase() !== 'cli';
   const [pathInput, setPathInput] = useState(initialPath);
+  const [launchArgsInput, setLaunchArgsInput] = useState(initialLaunchArgs);
   const [isSaving, setIsSaving] = useState(false);
 
   const { activeDetectedPath } = useDetectedHostPath(hostKey, detectedPath);
-
   const { pathStatus } = useHostPathStatus(pathInput);
+  const launchArgsError = supportsLaunchArgs ? validateHostLaunchArgsInput(launchArgsInput) : null;
+
+  const handleReset = () => {
+    setPathInput('');
+    if (supportsLaunchArgs) {
+      setLaunchArgsInput('');
+    }
+  };
 
   const handleSave = async () => {
-    if (isSaving) return;
+    if (isSaving || launchArgsError) return;
     setIsSaving(true);
     try {
       await runConfigSave(
-        async () => onSave(pathInput.trim()),
+        async () => onSave(pathInput.trim(), supportsLaunchArgs ? launchArgsInput.trim() : ''),
         onDismiss,
         (error) => notify.error(s.settingsHostPathSaveError.replace('$error', configSaveErrorMessage(error))),
       );
@@ -117,66 +151,200 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
     }
   };
 
+  const dialogTitle = (supportsLaunchArgs ? s.settingsHostLaunchDialogTitle : s.settingsHostPathDialogTitle).replace(
+    '$host',
+    hostTitle,
+  );
+  const dialogSubtitle = (
+    supportsLaunchArgs ? s.settingsHostLaunchDialogSubtitle : s.settingsHostPathDialogSubtitle
+  ).replace('$host', hostTitle);
+
   return (
     <StudioDialogScaffold
-      title={s.settingsHostPathDialogTitle.replace('$host', hostTitle)}
-      subtitle={s.settingsHostPathDialogSubtitle.replace('$host', hostTitle)}
+      title={dialogTitle}
+      subtitle={dialogSubtitle}
       icon={<Folder size={18} className="text-[var(--md-sys-color-primary)]" />}
       maxWidth={520}
       onDismiss={onDismiss}
       actions={
         <>
-          <StudioButton size="sm" variant="text" className="mr-auto" onClick={() => setPathInput('')}>
-            {s.settingsHostPathClear || '恢复默认检测路径'}
+          <StudioButton size="sm" variant="text" className="mr-auto" onClick={handleReset}>
+            {supportsLaunchArgs ? s.settingsHostLaunchReset : s.settingsHostPathClear || '恢复默认检测路径'}
           </StudioButton>
           <StudioButton size="sm" variant="outlined" onClick={onDismiss}>{s.commonCancel || '取消'}</StudioButton>
-          <StudioButton size="sm" variant="primary" icon={<Check size={14} />} loading={isSaving} onClick={handleSave}>
+          <StudioButton
+            size="sm"
+            variant="primary"
+            icon={<Check size={14} />}
+            loading={isSaving}
+            disabled={!!launchArgsError}
+            onClick={handleSave}
+          >
             {s.commonSave || '保存配置'}
           </StudioButton>
         </>
       }
     >
-      <div className="space-y-3 pt-1">
+      <div className="space-y-3.5 pt-1">
         {/* 系统探测到的真实安装路径卡片 */}
         <DetectedHostPath activeDetectedPath={activeDetectedPath} pathInput={pathInput} setPathInput={setPathInput} />
 
-        <div className="space-y-1.5">
-          <label htmlFor="custom-host-path" className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-            {s.settingsHostPathFieldLabel}
-          </label>
-          <StudioTextField id="custom-host-path" value={pathInput} onValueChange={setPathInput}
-            onEnter={handleSave} isError={pathStatus === 'not-found'} inputClassName="font-mono"
-            placeholder={
-              activeDetectedPath
-                ? s.settingsHostPathDetectedPlaceholder.replace('$path', activeDetectedPath)
-                : s.settingsHostPathPlaceholder
-            }
+        <HostPathField
+          pathInput={pathInput}
+          activeDetectedPath={activeDetectedPath}
+          pathStatus={pathStatus}
+          onChange={setPathInput}
+          onEnter={handleSave}
+        />
 
+        {supportsLaunchArgs && (
+          <HostLaunchArgsField
+            hostTitle={hostTitle}
+            value={launchArgsInput}
+            error={launchArgsError}
+            onChange={setLaunchArgsInput}
+            onEnter={handleSave}
           />
-          {!pathInput.trim() && activeDetectedPath && (
-            <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
-              {s.settingsHostPathUsingDetected}
-            </p>
-          )}
-          {pathStatus === 'valid' && (
-            <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
-              {s.settingsHostPathValid}
-            </p>
-          )}
-          {pathStatus === 'not-found' && (
-            <p className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
-              <TriangleAlert size={12} />
-              {s.settingsHostPathInvalid}
-            </p>
-          )}
-          <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-            {s.settingsHostPathHelperDesc}
-          </p>
-        </div>
+        )}
       </div>
     </StudioDialogScaffold>
   );
 };
+
+function HostPathField({
+  pathInput,
+  activeDetectedPath,
+  pathStatus,
+  onChange,
+  onEnter,
+}: {
+  pathInput: string;
+  activeDetectedPath: string;
+  pathStatus: PathStatus;
+  onChange: (next: string) => void;
+  onEnter: () => void;
+}) {
+  const { s } = useTranslation();
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="custom-host-path" className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
+        {s.settingsHostPathFieldLabel}
+      </label>
+      <StudioTextField
+        id="custom-host-path"
+        value={pathInput}
+        onValueChange={onChange}
+        onEnter={onEnter}
+        isError={pathStatus === 'not-found'}
+        inputClassName="font-mono"
+        placeholder={
+          activeDetectedPath
+            ? s.settingsHostPathDetectedPlaceholder.replace('$path', activeDetectedPath)
+            : s.settingsHostPathPlaceholder
+        }
+      />
+      {!pathInput.trim() && activeDetectedPath && (
+        <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
+          {s.settingsHostPathUsingDetected}
+        </p>
+      )}
+      {pathStatus === 'valid' && (
+        <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
+          {s.settingsHostPathValid}
+        </p>
+      )}
+      {pathStatus === 'not-found' && (
+        <p className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
+          <TriangleAlert size={12} />
+          {s.settingsHostPathInvalid}
+        </p>
+      )}
+      <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+        {s.settingsHostPathHelperDesc}
+      </p>
+    </div>
+  );
+}
+
+function validateHostLaunchArgsInput(raw: string): LaunchArgsError {
+  if (!raw.trim()) return null;
+  if (/[\x00\r\n]/.test(raw)) return 'newline';
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') {
+        let slashes = 1;
+        while (i + slashes < raw.length && raw[i + slashes] === '\\') slashes += 1;
+        if (i + slashes < raw.length && raw[i + slashes] === '"') {
+          if (slashes % 2 === 0) inDouble = false;
+          i += slashes;
+          continue;
+        }
+        i += slashes - 1;
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === "'") inSingle = true;
+    else if (ch === '"') inDouble = true;
+  }
+  return inSingle || inDouble ? 'unclosed-quote' : null;
+}
+
+function HostLaunchArgsField({
+  hostTitle,
+  value,
+  error,
+  onChange,
+  onEnter,
+}: {
+  hostTitle: string;
+  value: string;
+  error: LaunchArgsError;
+  onChange: (next: string) => void;
+  onEnter: () => void;
+}) {
+  const { s } = useTranslation();
+  const errorText =
+    error === 'newline'
+      ? s.settingsHostLaunchArgsNewlineError
+      : error === 'unclosed-quote'
+        ? s.settingsHostLaunchArgsUnclosedQuote
+        : '';
+
+  return (
+    <div className="space-y-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] pt-3">
+      <label htmlFor="custom-host-launch-args" className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
+        {s.settingsHostLaunchArgsLabel}
+      </label>
+      <StudioTextField
+        id="custom-host-launch-args"
+        value={value}
+        onValueChange={onChange}
+        onEnter={onEnter}
+        isError={!!error}
+        inputClassName="font-mono"
+        placeholder={s.settingsHostLaunchArgsPlaceholder}
+      />
+      {errorText && (
+        <p className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
+          <TriangleAlert size={12} />
+          {errorText}
+        </p>
+      )}
+      <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+        {s.settingsHostLaunchArgsHelperDesc.replace('$host', hostTitle)}
+      </p>
+    </div>
+  );
+}
 
 function useDetectedHostPath(hostKey: string, detectedPath?: string) {
   const [activeDetectedPath, setActiveDetectedPath] = useState(detectedPath || '');
