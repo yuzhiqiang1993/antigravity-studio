@@ -138,6 +138,7 @@ export type ActiveSessionLiveInfo = {
   actionKind?: string;
   toolCallName?: string;
   actionLabel?: string;
+  backgroundTaskCount?: number;
   parentSessionId?: string;
   subagentTask?: string;
   subagentTypeName?: string;
@@ -163,6 +164,12 @@ export function buildActiveSessionMap(
       actionKind: (raw.action_kind || raw.actionKind) as string | undefined,
       toolCallName: (raw.tool_call_name || raw.toolCallName) as string | undefined,
       actionLabel: (raw.action_label || raw.actionLabel) as string | undefined,
+      backgroundTaskCount:
+        typeof raw.background_task_count === 'number'
+          ? raw.background_task_count
+          : typeof raw.backgroundTaskCount === 'number'
+            ? raw.backgroundTaskCount
+            : undefined,
       parentSessionId: ((raw.parent_session_id || raw.parentSessionId) as string | undefined) || undefined,
       subagentTask: ((raw.subagent_task || raw.subagentTask) as string | undefined) || undefined,
       subagentTypeName: ((raw.subagent_type_name || raw.subagentTypeName) as string | undefined) || undefined,

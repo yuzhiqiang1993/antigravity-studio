@@ -190,7 +190,7 @@ export class TopologyFlightPackets {
         });
       };
 
-      const isLocalTool = session.actionKind === 'local_tool';
+      const isLocalTool = session.actionKind === 'local_tool' || session.actionKind === 'background_task';
       const isInFlight = !isLocalTool && (session.phase === 'DISPATCHING' || session.phase === 'THINKING' || session.phase === 'STREAMING_BACK');
       const delivered = !isLocalTool && (session.phase === 'STREAMING_BACK' || session.phase === 'COMPLETED');
 

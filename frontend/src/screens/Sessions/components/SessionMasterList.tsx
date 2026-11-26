@@ -148,6 +148,12 @@ function useActiveSessionMap() {
           actionKind: raw.action_kind || raw.actionKind,
           toolCallName: raw.tool_call_name || raw.toolCallName,
           actionLabel: raw.action_label || raw.actionLabel,
+          backgroundTaskCount:
+            typeof raw.background_task_count === 'number'
+              ? raw.background_task_count
+              : typeof raw.backgroundTaskCount === 'number'
+                ? raw.backgroundTaskCount
+                : undefined,
         },
         en,
       );

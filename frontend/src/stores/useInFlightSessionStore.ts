@@ -26,6 +26,12 @@ export function mapSessionToTrack(s: any): ActiveSessionTrack {
     phase,
     isSubagent: Boolean(s.is_subagent ?? s.isSubagent),
     is_subagent: Boolean(s.is_subagent ?? s.isSubagent),
+    background_task_count:
+      typeof s.background_task_count === 'number'
+        ? s.background_task_count
+        : typeof s.backgroundTaskCount === 'number'
+          ? s.backgroundTaskCount
+          : undefined,
   };
 }
 
@@ -79,6 +85,7 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.action_label !== y.action_label ||
       x.tool_call_name !== y.tool_call_name ||
       x.action_target !== y.action_target ||
+      x.background_task_count !== y.background_task_count ||
       x.elapsed_seconds !== y.elapsed_seconds ||
       x.tokens !== y.tokens ||
       x.speedTps !== y.speedTps ||

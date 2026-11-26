@@ -29,5 +29,6 @@ export interface ActiveSessionTrack
   isSubagent?: boolean;
   scheduling_group?: string;
   flow_phase?: SessionFlowPhase | string;
+  background_task_count?: number;
   context_breakdown?: SessionContextBreakdownSnapshot | null;
 }

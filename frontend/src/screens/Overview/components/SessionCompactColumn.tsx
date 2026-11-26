@@ -276,6 +276,7 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
 
           <span
             className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
+            title={card.actionTarget || undefined}
           >
             {resolveLiveSessionActionLabel(
               {
@@ -283,6 +284,7 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
                 actionKind: card.actionKind,
                 toolCallName: card.toolCallName,
                 actionLabel: card.actionLabel,
+                backgroundTaskCount: card.backgroundTaskCount,
               },
               language === 'en-US',
             )}

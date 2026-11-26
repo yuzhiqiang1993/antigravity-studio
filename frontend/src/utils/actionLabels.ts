@@ -171,6 +171,7 @@ export function resolveLiveSessionActionLabel(
     actionKind?: string | null;
     toolCallName?: string | null;
     actionLabel?: string | null;
+    backgroundTaskCount?: number | null;
     isSecondReview?: boolean;
   },
   isEnglish = false,
@@ -185,7 +186,22 @@ export function resolveLiveSessionActionLabel(
   const toolName = (input.toolCallName ?? '').trim();
   const rawLabel = (input.actionLabel ?? '').trim();
 
-  if (kind === 'local_tool' && rawLabel === '等待确认') {
+  if (kind === 'background_task') {
+    let count =
+      typeof input.backgroundTaskCount === 'number' && Number.isFinite(input.backgroundTaskCount)
+        ? Math.floor(input.backgroundTaskCount)
+        : 0;
+    if (count <= 0 && rawLabel) {
+      const m = rawLabel.match(/^(\d+)\s+/);
+      if (m) count = Number.parseInt(m[1], 10) || 0;
+    }
+    if (count > 1) {
+      return isEnglish ? `${count} Background Tasks` : `${count} 后台任务`;
+    }
+    return isEnglish ? 'Background Task' : '后台任务';
+  }
+
+  if (kind === 'local_tool' && (rawLabel === '等待确认' || rawLabel === 'Wait Confirm')) {
     return isEnglish ? 'Wait Confirm' : '等待确认';
   }
 

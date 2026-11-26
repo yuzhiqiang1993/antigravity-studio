@@ -1376,6 +1376,16 @@ test('overview target cards and ticker attributions keep unified action labels a
   }));
   assert.match(confirmHtml, /等待确认/);
 
+  const bgHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: [{ ...baseCard, actionKind: 'background_task', backgroundTaskCount: 2, actionTarget: 'Gradle build' }],
+  }));
+  assert.match(bgHtml, /2 后台任务/);
+  assert.match(bgHtml, /title="Gradle build"/);
+
   const attributions = buildTickerAttributions([
     {
       sessionId: 's1',
@@ -1428,10 +1438,72 @@ test('overview target cards and ticker attributions keep unified action labels a
       isSubagent: false,
       isActivelyWorking: true,
     },
+    {
+      sessionId: 's3',
+      sourceHost: 'ide',
+      isOfficial: true,
+      accountEmailOrProvider: 'a@example.com',
+      quotaBadgeText: '5h 90%',
+      fiveHourQuotaPercent: 90,
+      quotaPercent: 90,
+      quotaWindow: '5h',
+      modelName: 'gemini-3-flash',
+      inferenceTier: '',
+      elapsedSeconds: 5,
+      tokenCount: 0,
+      contextTokens: 100,
+      tokensPerSecond: 0,
+      timeToFirstTokenMs: 0,
+      exitAlpha: 1,
+      startedAtMs: 3000,
+      phase: 'STREAMING_BACK',
+      actionKind: 'background_task',
+      actionLabel: '后台任务',
+      backgroundTaskCount: 1,
+      actionTarget: 'Package release build',
+      clientSourceName: 'Antigravity IDE',
+      requestId: 'local_bg_s3',
+      isSubagent: false,
+      isActivelyWorking: true,
+    },
   ], [], 'zh-CN', false);
 
   assert.equal(attributions[0].statusText, '分发请求');
   assert.equal(attributions[1].statusText, '等待确认');
+  assert.equal(attributions[2].statusText, '后台任务');
+  assert.equal(attributions[2].actionTarget, 'Package release build');
+  assert.equal(attributions[2].backgroundTaskCount, 1);
+
+  const enAttributions = buildTickerAttributions([
+    {
+      sessionId: 's4',
+      sourceHost: 'ide',
+      isOfficial: true,
+      accountEmailOrProvider: 'a@example.com',
+      quotaBadgeText: '5h 90%',
+      fiveHourQuotaPercent: 90,
+      quotaPercent: 90,
+      quotaWindow: '5h',
+      modelName: 'gemini-3-flash',
+      inferenceTier: '',
+      elapsedSeconds: 5,
+      tokenCount: 0,
+      contextTokens: 100,
+      tokensPerSecond: 0,
+      timeToFirstTokenMs: 0,
+      exitAlpha: 1,
+      startedAtMs: 4000,
+      phase: 'STREAMING_BACK',
+      actionKind: 'background_task',
+      backgroundTaskCount: 2,
+      actionTarget: 'CI monitor',
+      clientSourceName: 'Antigravity IDE',
+      requestId: 'local_bg_s4',
+      isSubagent: false,
+      isActivelyWorking: true,
+    },
+  ], [], 'en-US', false);
+  assert.equal(enAttributions[0].statusText, '2 Background Tasks');
 });
 
 test('resolveModelBrand falls back to protocol vendor and apiProvider for abstract product names', () => {
