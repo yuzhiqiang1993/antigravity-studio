@@ -89,6 +89,7 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
         actionKind: rawAuxKind ?? dispatch.actionKind,
         toolCallName: dispatch.toolCallName || rawLog?.tool_call_name,
         actionLabel: dispatch.actionLabel,
+        backgroundTaskCount: dispatch.backgroundTaskCount,
         isSecondReview,
       }, en)
     : rawLog
@@ -99,6 +100,7 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
             actionKind: dispatch.actionKind,
             toolCallName: dispatch.toolCallName,
             actionLabel: dispatch.actionLabel,
+            backgroundTaskCount: dispatch.backgroundTaskCount,
           }, en)
         : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
   const visualCategory: ActivityStreamRowItem['visualCategory'] = rawLog

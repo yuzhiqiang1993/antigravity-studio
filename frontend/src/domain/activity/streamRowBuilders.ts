@@ -59,6 +59,7 @@ interface StreamRowLiveSession {
   actionKind?: string | null;
   toolCallName?: string | null;
   actionLabel?: string | null;
+  backgroundTaskCount?: number | null;
   parentSessionId?: string | null;
   subagentTask?: string | null;
   subagentTypeName?: string | null;

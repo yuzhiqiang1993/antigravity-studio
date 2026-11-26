@@ -276,6 +276,7 @@ export interface TopologySession {
   actionLabel?: string;
   toolCallName?: string;
   actionTarget?: string;
+  backgroundTaskCount?: number;
 }
 
 /** 会话在宿主侧与目标卡片侧的唯一固定槽位标识（生命周期内绝对静止） */
@@ -328,6 +329,8 @@ export interface TargetCardNode {
   actionKind?: string;
   actionLabel?: string;
   toolCallName?: string;
+  actionTarget?: string;
+  backgroundTaskCount?: number;
 }
 
 // =============================================================================
@@ -466,6 +469,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     actionLabel: firstNonEmpty(raw.action_label, raw.actionLabel) || undefined,
     toolCallName: firstNonEmpty(raw.tool_call_name, raw.toolCallName) || undefined,
     actionTarget: firstNonEmpty(raw.action_target, raw.actionTarget) || undefined,
+    backgroundTaskCount: toNullableNumber(raw.background_task_count ?? raw.backgroundTaskCount) ?? undefined,
   };
 }
 

@@ -577,6 +577,24 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   );
   assert.equal(
     buildStreamRowFromTickerDispatch({
+      dispatch: { ...baseDispatch, actionKind: 'background_task', backgroundTaskCount: 2, actionTarget: 'CI build' },
+      en: false,
+      modelConfig: null,
+      officialCatalog: null,
+    }).phaseLabel,
+    '2 后台任务',
+  );
+  assert.equal(
+    buildStreamRowFromTickerDispatch({
+      dispatch: { ...baseDispatch, actionKind: 'background_task', backgroundTaskCount: 1, actionTarget: 'CI build' },
+      en: true,
+      modelConfig: null,
+      officialCatalog: null,
+    }).phaseLabel,
+    'Background Task',
+  );
+  assert.equal(
+    buildStreamRowFromTickerDispatch({
       dispatch: { ...baseDispatch, isPending: false, phase: 'COMPLETED', actionKind: 'responding' },
       en: false,
       modelConfig: null,

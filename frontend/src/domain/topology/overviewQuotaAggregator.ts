@@ -282,6 +282,8 @@ export function aggregateByAccountAndModel(
       actionKind: activeToolSession?.actionKind,
       actionLabel: activeToolSession?.actionLabel,
       toolCallName: activeToolSession?.toolCallName,
+      actionTarget: activeToolSession?.actionTarget,
+      backgroundTaskCount: activeToolSession?.backgroundTaskCount,
     };
 
     // 三方模型：都获取不到或者是三方模型，就不显示

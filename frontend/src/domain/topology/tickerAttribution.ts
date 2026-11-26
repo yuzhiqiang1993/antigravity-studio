@@ -56,6 +56,7 @@ export interface TickerAttribution extends TickerQueueItem {
   actionLabel?: string;
   toolCallName?: string;
   actionTarget?: string;
+  backgroundTaskCount?: number;
 }
 
 function parseMetadata(raw: string | null | undefined): Record<string, unknown> {
@@ -132,6 +133,7 @@ function requestStatus(
         actionKind: session?.actionKind,
         toolCallName: session?.toolCallName,
         actionLabel: session?.actionLabel,
+        backgroundTaskCount: session?.backgroundTaskCount,
       },
       en,
     );
@@ -337,5 +339,6 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     actionLabel: session?.actionLabel,
     toolCallName: log?.tool_call_name ?? session?.toolCallName,
     actionTarget: session?.actionTarget,
+    backgroundTaskCount: session?.backgroundTaskCount,
   };
 }

@@ -115,10 +115,22 @@ function dispatchRowValues({ dispatch, copy, appConfig, isDark, isExpanded }: Tr
   const pendingShortText = (() => {
     const raw = (dispatch.statusText || '').trim();
     if (!raw) return copy.dispatch.inFlightStatus;
+    if (dispatch.actionKind === 'background_task') {
+      const count =
+        typeof dispatch.backgroundTaskCount === 'number' && dispatch.backgroundTaskCount > 1
+          ? Math.floor(dispatch.backgroundTaskCount)
+          : 0;
+      if (copy.isEn) return count > 1 ? `${count} Bg Tasks` : 'Bg Task';
+      return raw;
+    }
     if (/思考|think/i.test(raw)) return copy.isEn ? 'Think' : '思考中';
     if (/生成|输出|stream/i.test(raw)) return copy.isEn ? 'Stream' : '生成中';
     return raw.length > 4 && !copy.isEn ? raw.slice(0, 4) : raw;
   })();
+
+  const pendingTitle = dispatch.actionTarget
+    ? `${dispatch.statusText || pendingShortText} · ${dispatch.actionTarget}`
+    : dispatch.statusText || pendingShortText;
 
   const errorShortText = (() => {
     const raw = (dispatch.statusText || '').trim();
@@ -149,6 +161,7 @@ function dispatchRowValues({ dispatch, copy, appConfig, isDark, isExpanded }: Tr
     dotColor,
     baseReason,
     pendingShortText,
+    pendingTitle,
     errorShortText,
     rowBg,
   };
@@ -166,6 +179,7 @@ function DispatchRowSummary({
   rowUpstreamModel,
   activeModelText,
   pendingShortText,
+  pendingTitle,
   errorShortText,
 }: DispatchRowView) {
   return (
@@ -205,7 +219,11 @@ function DispatchRowSummary({
       {/* 右侧：状态/耗时 + 紧凑时间（自适应宽度，绝不发生文字重叠） */}
       <div className="flex items-center gap-2 shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
         {dispatch.isPending ? (
-          <span className="font-semibold" style={{ color: 'var(--studio-text-accent)' }}>
+          <span
+            className="font-semibold"
+            style={{ color: 'var(--studio-text-accent)' }}
+            title={pendingTitle}
+          >
             {pendingShortText}
           </span>
         ) : dispatch.statusTone === 'error' ? (
@@ -389,6 +407,21 @@ function DispatchReceipt({
                 </span>
                 <span className="font-mono font-medium text-[var(--studio-text-primary)] truncate">
                   {dispatch.requestedModel || modelDisplay}
+                </span>
+              </div>
+            )}
+
+            {/* 3b. 活跃动作目标摘要（如后台任务 toolSummary） */}
+            {dispatch.isPending && dispatch.actionTarget && (
+              <div
+                className="flex items-center gap-1.5 min-w-0 truncate"
+                title={`${dispatch.statusText} · ${dispatch.actionTarget}`}
+              >
+                <span className="text-[var(--studio-text-accent)] font-semibold shrink-0">
+                  {dispatch.statusText}:
+                </span>
+                <span className="font-mono text-[var(--studio-text-primary)] truncate">
+                  {dispatch.actionTarget}
                 </span>
               </div>
             )}

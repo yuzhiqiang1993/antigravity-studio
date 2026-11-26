@@ -718,3 +718,20 @@ test('canvas keeps rendering a retired request through its endpoint without cabl
   assert.equal(head(), undefined);
   api.dispose();
 });
+
+test('background_task sessions render active cables without launching HTTP flight packets', () => {
+  const api = setup();
+  const bgSession = { ...session('local_bg_1', 'STREAMING_BACK'), actionKind: 'background_task' };
+  api.TopologyCanvas({
+    hostAnchors: [], hubLeftAnchors: [], hostTypes: [], activeHostIndices: new Set(),
+    sessionHostAnchors: [track.from], sessionHubLeftAnchors: [track.hubLeft],
+    hubRightAnchors: [track.hubRight], sessionAnchors: [track.to],
+    sessions: [bgSession], sessionSlotKeys: ['slot-bg'], idleSessionAnchor: null, isDark: false,
+    sessionColors: new Map([['local_bg_1', '#0284C7']]),
+  });
+  api.tick(0);
+  api.tick(300);
+  assert.ok(api.strokes.length > 0, 'background_task still paints active cable');
+  assert.equal(api.arcs.length, 0, 'background_task does not launch HTTP flight packets');
+  api.dispose();
+});
