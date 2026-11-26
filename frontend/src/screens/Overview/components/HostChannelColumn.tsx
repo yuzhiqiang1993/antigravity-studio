@@ -14,7 +14,6 @@ import type { HostDetailedStatus } from '../../../types';
 import { HOST_ICON_SRC, type HostKey } from '../../../domain/topology/types';
 import { getHostMeta } from '../../../domain/overview/hostMeta';
 import { SORTED_HOST_KEYS, classifyHostChannels } from '../../../domain/overview/hostTraffic';
-import { hostBrandColor } from './hostTheme';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 import { HostChannelBayItem } from './HostChannelBayItem';
 import { HostUpdateBadge } from './HostUpdateBadge';
@@ -53,7 +52,7 @@ function HostDiscoveryPanel({ isDetecting, onRefresh, children }: {
 }) {
   return (
     <div
-      className="rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_78%,transparent)] p-2.5 select-none shadow-2xs relative overflow-hidden"
+      className="rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_78%,transparent)] p-2.5 select-none shadow-2xs relative overflow-hidden"
     >
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
         <div className="flex items-center gap-1.5">
@@ -218,21 +217,21 @@ interface HostIdleRowProps {
 function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
   Pick<HostIdleRowProps, 'hostKey' | 'host' | 'isDark' | 'compact'> & { meta: ReturnType<typeof getHostMeta> }
 ) {
-  const brand = hostBrandColor(hostKey, isDark);
   const version = host?.version;
   const hasUpdate = Boolean(host?.has_update);
   const latestVersion = host?.latest_version;
   const updateUrl = host?.version_update_url || meta.officialUrl;
+  const isRunning = Boolean(host?.is_running);
   return (
     <div className="flex items-center gap-2 min-w-0">
       <span
-        className={`${compact ? 'w-5 h-5' : 'w-6 h-6'} rounded-md border flex items-center justify-center shrink-0 ${
-          !host?.is_installed && host ? 'opacity-70' : ''
+        className={`${compact ? 'w-5 h-5' : 'w-6 h-6'} rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+          !host?.is_installed && host
+            ? 'opacity-70 border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/60'
+            : isRunning
+              ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)]'
+              : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/75'
         }`}
-        style={{
-          backgroundColor: isDark ? `${brand}22` : `${brand}12`,
-          borderColor: `${brand}44`,
-        }}
       >
         <img
           src={HOST_ICON_SRC[hostKey]}
@@ -285,8 +284,8 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
     <div
       className={`flex w-full min-w-0 flex-col gap-1.5 rounded-lg border transition-colors ${
         compact
-          ? 'px-2 py-1.5 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_82%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_72%,transparent)] hover:bg-[var(--md-sys-color-surface-container-lowest)] dark:hover:bg-[var(--md-sys-color-surface-container-high)]'
-          : 'px-2.5 py-2 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_88%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_66%,transparent)] hover:border-[var(--md-sys-color-outline)]'
+          ? 'px-2 py-1.5 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_72%,transparent)] hover:bg-[var(--md-sys-color-surface-container-low)] dark:hover:bg-[var(--md-sys-color-surface-container-high)]'
+          : 'px-2.5 py-2 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_90%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_66%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
       <IdleHostIdentity hostKey={hostKey} host={host} isDark={isDark} compact={compact} meta={meta} />

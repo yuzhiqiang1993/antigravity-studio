@@ -108,7 +108,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
                 className="p-4 rounded-xl bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] flex items-center justify-between gap-3 hover:border-[var(--md-sys-color-outline)] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant)] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant)] flex items-center justify-center shrink-0">
                     <img src={iconSrc} alt={item.title} className="w-5 h-5 object-contain" />
                   </div>
                   <div className="min-w-0">
@@ -134,7 +134,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
                       onDismiss();
                       onConfigurePath(item.key, item.title);
                     }}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] hover:bg-[var(--md-sys-color-surface-variant)] text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface-container-high)] hover:bg-[var(--md-sys-color-surface-variant)] text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
                   >
                     <Folder size={12} />
                     <span>配置路径</span>
@@ -144,7 +144,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
                     href={item.downloadUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)] text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)] text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
                   >
                     <Download size={12} />
                     <span>下载</span>

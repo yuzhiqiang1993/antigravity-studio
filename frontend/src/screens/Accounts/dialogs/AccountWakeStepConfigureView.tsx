@@ -354,7 +354,7 @@ function renderWakePrompt(t: (key: I18nKey, params?: TranslationParams) => strin
     <div
       className="flex min-h-0 w-full flex-1 rounded-xl border transition-all focus-within:border-[var(--md-sys-color-primary,#0284C7)]"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 92%, transparent)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
       }}
     >

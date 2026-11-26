@@ -8,6 +8,13 @@ const DARK_TEXT_ACCENT: Record<ThemePaletteId, string> = {
   red: '#FB7185',
 };
 
+/** 返回当前调色板在明/暗态下的权威主题强调色（浅色取 primary，深色取高对比强调色）。 */
+export function resolveThemeAccentHex(paletteId: string, isDark: boolean): string {
+  const normalizedId = normalizePaletteId(paletteId);
+  if (isDark) return DARK_TEXT_ACCENT[normalizedId];
+  return (Palettes[normalizedId] || Palettes.white).light.primary;
+}
+
 export interface ThemeAppearance {
   isDark: boolean;
   paletteId: ThemePaletteId;

@@ -98,7 +98,7 @@ const CatalogPopoverHeader: React.FC<{
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
-            color: 'var(--md-sys-color-primary)',
+            color: 'var(--studio-text-accent)',
           }}
         >
           <Layers size={13} />
@@ -357,7 +357,7 @@ const CatalogPopoverFooter: React.FC<{
             onClose();
             onNavigateToModels();
           }}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--md-sys-color-primary)] transition-opacity hover:opacity-80"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--studio-text-accent)] transition-opacity hover:opacity-80"
         >
           <span>{s.catalogHeaderManageModels}</span>
           <ArrowRight size={13} />

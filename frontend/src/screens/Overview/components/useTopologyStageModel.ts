@@ -3,6 +3,8 @@ import type { HostDetailedStatus } from '../../../types';
 import { resolveHostTraffic } from '../../../domain/overview/hostTraffic';
 import { aggregateByAccountAndModel, targetCardKey, topologySlotKey, type TopologySession } from '../../../domain/topology/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useThemeStore } from '../../../stores/useThemeStore';
+import { resolveThemeAccentHex } from '../../../theme/applyTheme';
 import { StableCardOrder, TopologySlotAllocator } from './TopologyAnchorGeometry';
 import { resolveSessionColorMap } from './sessionColors';
 
@@ -29,9 +31,13 @@ export function useTopologyStageModel(hosts: HostDetailedStatus[], sessions: Top
   const cardOrderMap = useMemo(() => new Map(targetCards.map((card, i) => [card.key, i])), [targetCards]);
   const hostSlotMap = useSessionSlots(sessions, hostSlotGroup);
   const targetSlotMap = useSessionSlots(sessions, targetCardKey);
+  const palette = useThemeStore((st) => st.palette);
+  const themeAccentHex = useMemo(() => resolveThemeAccentHex(palette, isDark), [palette, isDark]);
   const sessionSlotKeys = useMemo(() => sessions.map((session) => session.requestId), [sessions]);
-  const sessionColorMap = useMemo(() => resolveSessionColorMap(sessionSlotKeys.map((key) => ({ key })), isDark),
-    [sessionSlotKeys, isDark]);
+  const sessionColorMap = useMemo(
+    () => resolveSessionColorMap(sessionSlotKeys.map((key) => ({ key })), isDark, themeAccentHex),
+    [sessionSlotKeys, isDark, themeAccentHex],
+  );
   return { ...traffic, targetCards, cardOrderMap, hostSlotMap, targetSlotMap, sessionSlotKeys, sessionColorMap };
 }
 

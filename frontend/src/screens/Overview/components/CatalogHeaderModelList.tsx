@@ -106,7 +106,7 @@ const CustomModelsPreviewSection: React.FC<{ summary: CatalogHeaderSummary; show
       {showHeading && (
         <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px] font-semibold text-[var(--studio-text-muted)]">
           <span className="inline-flex items-center gap-1">
-            <Sparkles size={11} className="text-[var(--md-sys-color-primary)]" />
+            <Sparkles size={11} className="text-[var(--studio-text-accent)]" />
             <span>{s.catalogHeaderCustomSection}</span>
           </span>
           <span className="tabular-nums">{t('catalogHeaderCustomCount', { count: summary.customItems.length })}</span>
@@ -177,7 +177,7 @@ const CatalogFilterBar: React.FC<{
               className={clsx(
                 'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors',
                 selected
-                  ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] shadow-2xs'
+                  ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] shadow-2xs'
                   : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)]',
               )}
             >

@@ -77,7 +77,7 @@ function resolvePillVisual(
 
   return {
     toneClass:
-      'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]',
+      'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--studio-text-primary)]',
     dotColor,
     pulse: false,
     leftMain: summary.hostShortName,
@@ -190,7 +190,9 @@ export const UpstreamHealthHeaderControl: React.FC<UpstreamHealthHeaderControlPr
           onClick={() => setOpen((prev) => !prev)}
           className={clsx(
             'inline-flex h-[30px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]',
-            pill.toneClass,
+            open && !summary.hasNodeIssue
+              ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] shadow-2xs'
+              : pill.toneClass,
           )}
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -218,7 +220,9 @@ export const UpstreamHealthHeaderControl: React.FC<UpstreamHealthHeaderControlPr
             )}
           </span>
           <span aria-hidden="true" className="h-3 w-px bg-current opacity-20" />
-          <span className="text-[11px] font-medium tabular-nums">{pill.rightLabel}</span>
+          <span className={clsx('text-[11px] font-medium tabular-nums', open && !summary.hasNodeIssue && 'text-[var(--studio-badge-active-fg)]')}>
+            {pill.rightLabel}
+          </span>
           <ChevronRight
             size={13}
             className={clsx('shrink-0 opacity-70 transition-transform duration-150', open && 'rotate-90')}

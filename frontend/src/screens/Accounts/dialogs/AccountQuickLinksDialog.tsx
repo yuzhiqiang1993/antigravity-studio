@@ -252,7 +252,7 @@ function QuickLinkCard({
       }
     : {
         backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-        color: 'var(--md-sys-color-primary, #0284C7)',
+        color: 'var(--studio-text-accent, #075985)',
       };
 
   return (
@@ -352,7 +352,7 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
     <StudioDialogScaffold
       title={t('accountsQuickLinksTitle')}
       subtitle={t('accountsQuickLinksSubtitle')}
-      icon={<Link2 size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+      icon={<Link2 size={18} style={{ color: 'var(--studio-text-accent, #075985)' }} />}
       maxWidth={680}
       maxHeight="84vh"
       onDismiss={onClose}

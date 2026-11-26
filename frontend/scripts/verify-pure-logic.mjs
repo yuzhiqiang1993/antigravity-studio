@@ -555,6 +555,11 @@ async function main() {
     JSON.stringify([...lightColors.entries()].sort()));
   check('session dark palette differs',
     [...lightColors.values()].some((color) => [...darkColors.values()].includes(color)), false);
+  const themedSingle = sc.resolveSessionColorMap([{ key: 's1' }], false, '#BE123C');
+  check('single active session follows theme accent', themedSingle.get('s1'), '#BE123C');
+  const themedMulti = sc.resolveSessionColorMap(colorEntries, false, '#BE123C');
+  check('themed multi-sessions stay unique', new Set(themedMulti.values()).size, 6);
+  check('themed primary slot uses theme accent', themedMulti.get('s1'), '#BE123C');
   check('session lighten keeps hue family', sc.lightenColor('#2563EB', 0.2), '#5182ef');
 
   // ---------- i18n 键完整性 ----------

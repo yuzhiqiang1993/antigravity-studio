@@ -45,7 +45,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
         padding: CardPadding + 4,
         background: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 95%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
         borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
         backdropFilter: 'blur(8px)',
       }}
@@ -210,7 +210,7 @@ function UsageHeroMetrics({ totalTokens, isEnglish, isDark, stats }: UsageHeroMe
         style={{
           background: isDark
             ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 90%, transparent)',
+            : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
           borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
         }}
       >
@@ -262,7 +262,7 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
       style={{
         background: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 90%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
       }}
     >
@@ -320,7 +320,7 @@ function UsageOutputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Us
       style={{
         background: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 90%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
       }}
     >
@@ -379,7 +379,7 @@ function UsageInputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Usa
       style={{
         background: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 90%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
       }}
     >

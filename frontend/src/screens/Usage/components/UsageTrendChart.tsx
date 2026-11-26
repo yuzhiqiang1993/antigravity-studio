@@ -48,8 +48,10 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       <div
         className="w-full rounded-2xl border p-5 select-none"
         style={{
-          background: isDark ? 'rgba(30, 41, 59, 0.6)' : 'rgba(255, 255, 255, 0.95)',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)',
+          background: isDark
+            ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
+          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
         }}
       >
         <div className="text-xs text-[var(--studio-text-muted)] text-center py-12">
@@ -64,8 +66,10 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       ref={containerRef}
       className="relative w-full rounded-2xl border p-5 select-none shadow-sm transition-all"
       style={{
-        background: isDark ? 'rgba(30, 41, 59, 0.6)' : 'rgba(255, 255, 255, 0.95)',
-        borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)',
+        background: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
         backdropFilter: 'blur(8px)',
       }}
       onPointerEnter={handlePointerEnter}

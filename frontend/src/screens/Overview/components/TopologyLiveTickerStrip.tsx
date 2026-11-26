@@ -308,7 +308,7 @@ function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps
           <span
             className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-bold shadow-2xs ${
               isReported
-                ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]'
+                ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-secondary)]'
                 : 'studio-badge-active'
             }`}
           >
@@ -344,7 +344,7 @@ function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: Active
         </span>
       )}
       {currentItem.tokensPerSecond != null && currentItem.tokensPerSecond > 0 && (
-        <span className="font-bold text-[var(--studio-text-info)]">
+        <span className="font-bold text-[var(--studio-text-accent)]">
           {Math.round(currentItem.tokensPerSecond)} tok/s
         </span>
       )}
@@ -359,7 +359,7 @@ function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: Active
           breakdown={currentItem.contextBreakdown}
           size="xs"
         >
-          <span className="font-bold text-indigo-800 dark:text-indigo-300">
+          <span className="font-bold text-[var(--studio-text-primary)]">
             Ctx {formatTokens(currentItem.contextTokens)}
           </span>
         </ContextUsageIndicator>
@@ -370,7 +370,7 @@ function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: Active
         </span>
       )}
       {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
-        <span className="font-bold text-purple-800 dark:text-purple-300">
+        <span className="font-bold text-[var(--studio-text-secondary)]">
           {en ? 'Out' : '输出'} {formatTokens(currentItem.outputTokens)}
         </span>
       )}

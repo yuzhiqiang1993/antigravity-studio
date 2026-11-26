@@ -219,7 +219,7 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
     className="flex w-full flex-1 flex-col gap-2 overflow-y-auto rounded-2xl border p-2.5 transition-all"
     style={{
       borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 40%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 55%, transparent)',
     }}
   >
     {filteredAccounts.map((account) => {
@@ -247,7 +247,7 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
               ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)'
               : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
             boxShadow: isSelected
-              ? '0 1px 3px rgba(2, 132, 199, 0.08)'
+              ? '0 1px 3px color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
               : 'none',
           }}
         >

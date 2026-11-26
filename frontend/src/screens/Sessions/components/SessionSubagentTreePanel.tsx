@@ -124,7 +124,7 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--studio-status-success-fg,#10B981)]" />
+            <span className="h-2 w-2 rounded-full bg-[var(--studio-status-success)]" />
             {t('sessionsSubagentChildrenLabel' as never)}：
             <span className="font-mono tabular-nums">
               {tree.subagent_calls} {callsUnit} · {formatTokensCompact(tree.subagent_total_tokens)} · {formatUsd(tree.subagent_cost_usd)}
@@ -150,7 +150,7 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
       {totalTok > 0 && (
         <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_75%,transparent)]">
           <div className="h-full bg-[var(--md-sys-color-primary)] transition-all" style={{ width: `${mainRatio}%` }} />
-          <div className="h-full bg-[var(--studio-status-success-fg,#10B981)] transition-all" style={{ width: `${subRatio}%` }} />
+          <div className="h-full bg-[var(--studio-status-success)] transition-all" style={{ width: `${subRatio}%` }} />
         </div>
       )}
     </div>

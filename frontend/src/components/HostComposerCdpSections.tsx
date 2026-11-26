@@ -54,8 +54,8 @@ export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOve
     if (isBusy) {
       return {
         wrapperClass:
-          'border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_38%,transparent)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)]',
-        hoverClass: 'hover:bg-[var(--md-sys-color-surface-container-low)] dark:hover:bg-white/[0.06]',
+          'border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_38%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]',
+        hoverClass: 'hover:bg-[var(--md-sys-color-surface-container-high)]',
         statusText: s.composerHudHeaderBusy,
       };
     }
@@ -72,8 +72,8 @@ export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOve
     if (summary.hasReady) {
       return {
         wrapperClass:
-          'border-[var(--studio-badge-info-border)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] shadow-2xs',
-        hoverClass: 'hover:bg-[var(--studio-badge-info-bg)]',
+          'border-[var(--studio-badge-active-border)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)] shadow-2xs',
+        hoverClass: 'hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)]',
         statusText: t('composerHudHeaderReady', { count: summary.readyCount }),
       };
     }
@@ -81,7 +81,7 @@ export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOve
     if (summary.hasDebugDisabled) {
       return {
         wrapperClass:
-          'border-[var(--studio-badge-warning-border)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)]',
+          'border-[var(--studio-badge-warning-border)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]',
         hoverClass: 'hover:bg-[var(--studio-badge-warning-bg)]',
         statusText: s.composerHudHeaderAttention,
       };
@@ -89,9 +89,9 @@ export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOve
 
     return {
       wrapperClass:
-        'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]',
+        'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)]',
       hoverClass:
-        'hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container-low)] dark:hover:bg-white/[0.06]',
+        'hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--studio-text-primary)]',
       statusText: s.composerHudHeaderIdle,
     };
   }, [isBusy, summary, s, t]);
