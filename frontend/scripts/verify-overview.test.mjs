@@ -27,6 +27,12 @@ import {
 import { OverviewTopologySection } from '../src/screens/Overview/components/OverviewTopologySection.tsx';
 import { resolveHostTraffic } from '../src/domain/overview/hostTraffic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
+import {
+  advanceTickerQueue,
+  createTickerQueueState,
+  TICKER_IDLE_HOLD_MS,
+  TICKER_MIN_DWELL_MS,
+} from '../src/screens/Overview/useTickerQueue.ts';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { getCliUpgradeCommands } from '../src/domain/overview/hostMeta.ts';
@@ -1575,4 +1581,116 @@ test('toggleHostProxy ownership guard prevents unsettled round-1 from deleting r
   assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, {});
   assert.equal(orphanGetHostsCalls, 0);
 });
+
+test('advanceTickerQueue enforces >=1s dwell per item and terminal state, retains queued short requests, and pauses on hover/collapse', () => {
+  assert.ok(TICKER_MIN_DWELL_MS >= 1000);
+  assert.ok(TICKER_IDLE_HOLD_MS >= TICKER_MIN_DWELL_MS);
+
+  const item = (id, isPending, timestamp = 1000) => ({
+    id,
+    isPending,
+    timestamp,
+    responseModel: isPending ? '' : 'gemini-4-neon',
+  });
+
+  const state = createTickerQueueState(false);
+
+  // 1. req-1 进入并展示；5 秒后变为终态，同时 req-2 排队，req-1 终态仍需至少停留 MIN_DWELL_MS
+  let step = advanceTickerQueue(state, [item('req-1', true, 100)], new Set(['req-1']), false, 0);
+  assert.equal(step.currentItem?.id, 'req-1');
+  assert.equal(step.queuedCount, 0);
+
+  step = advanceTickerQueue(
+    state,
+    [item('req-1', false, 100), item('req-2', true, 200)],
+    new Set(['req-2']),
+    false,
+    5000,
+  );
+  assert.equal(step.currentItem?.id, 'req-1');
+  assert.equal(step.currentItem?.isPending, false);
+  assert.equal(step.queuedCount, 1);
+  assert.equal(step.nextDelayMs, TICKER_MIN_DWELL_MS);
+
+  // 2. 终态停留不足 MIN_DWELL_MS 时绝不提前切走；即使 req-2 也在期间结束（liveIds 归零）也不丢弃队列
+  const hoverStartAt = 5000 + TICKER_MIN_DWELL_MS - 200;
+  step = advanceTickerQueue(
+    state,
+    [item('req-1', false, 100), item('req-2', false, 200)],
+    new Set(),
+    false,
+    hoverStartAt,
+  );
+  assert.equal(step.currentItem?.id, 'req-1');
+  assert.equal(step.queuedCount, 1);
+
+  // 3. 鼠标悬停锁定期间不累计停留时间、不切走
+  step = advanceTickerQueue(
+    state,
+    [item('req-1', false, 100), item('req-2', false, 200)],
+    new Set(),
+    false,
+    hoverStartAt,
+    { pauseAdvance: true },
+  );
+  assert.equal(step.currentItem?.id, 'req-1');
+  assert.equal(step.nextDelayMs, Infinity);
+
+  const hoverEndAt = hoverStartAt + 3000;
+  step = advanceTickerQueue(
+    state,
+    [item('req-1', false, 100), item('req-2', false, 200)],
+    new Set(),
+    false,
+    hoverEndAt,
+    { pauseAdvance: true },
+  );
+  assert.equal(step.currentItem?.id, 'req-1');
+  assert.equal(step.nextDelayMs, Infinity);
+
+  // 移开鼠标后再走完剩余 200ms，平滑切到 req-2
+  step = advanceTickerQueue(
+    state,
+    [item('req-1', false, 100), item('req-2', false, 200)],
+    new Set(),
+    false,
+    hoverEndAt,
+    { pauseAdvance: false },
+  );
+  assert.equal(step.currentItem?.id, 'req-1');
+  assert.equal(step.nextDelayMs, 200);
+
+  const switchTo2At = hoverEndAt + 200;
+  step = advanceTickerQueue(
+    state,
+    [item('req-1', false, 100), item('req-2', false, 200)],
+    new Set(),
+    false,
+    switchTo2At,
+  );
+  assert.equal(step.currentItem?.id, 'req-2');
+  assert.equal(step.queuedCount, 0);
+  assert.equal(step.nextDelayMs, TICKER_IDLE_HOLD_MS);
+
+  // 4. req-2 处于余韵窗口（已过 MIN_DWELL_MS 但未到 IDLE_HOLD_MS）时，req-3 到来直接切换而不闪回 idle
+  step = advanceTickerQueue(
+    state,
+    [item('req-2', false, 200), item('req-3', true, 300)],
+    new Set(['req-3']),
+    false,
+    switchTo2At + TICKER_MIN_DWELL_MS,
+  );
+  assert.equal(step.currentItem?.id, 'req-3');
+  assert.equal(step.queuedCount, 0);
+
+  // 5. req-3 结束后等待满 IDLE_HOLD_MS 才温和回落空闲态
+  const req3DoneAt = switchTo2At + TICKER_MIN_DWELL_MS + 400;
+  step = advanceTickerQueue(state, [item('req-3', false, 300)], new Set(), false, req3DoneAt);
+  assert.equal(step.currentItem?.id, 'req-3');
+  assert.equal(step.nextDelayMs, TICKER_IDLE_HOLD_MS);
+
+  step = advanceTickerQueue(state, [item('req-3', false, 300)], new Set(), false, req3DoneAt + TICKER_IDLE_HOLD_MS);
+  assert.equal(step.currentItem, null);
+});
+
 
