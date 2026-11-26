@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useLayoutEffect, useRef } from 'react';
 import {
   Download,
   FolderSearch,
@@ -15,7 +15,14 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
+import {
+  StudioDropdownMenu,
+  StudioDropdownMenuItem,
+  StudioMenuDivider,
+  StudioMenuSectionLabel,
+} from '../../../components/StudioMenu';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
 import { HOST_ICON_SRC } from '../../../domain/topology/types';
@@ -50,22 +57,9 @@ export interface HostChannelBayItemProps {
 function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark }: HostChannelBayItemProps) {
   const { s } = useTranslation();
   const bayRef = useRef<HTMLDivElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
   const { copiedKey, triggerCopy } = useCopyFeedback<'cli'>(2000);
   const copied = copiedKey === 'cli';
   const [showMenu, setShowMenu] = useState(false);
-
-  // 点击外部收起菜单
-  useEffect(() => {
-    if (!showMenu) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setShowMenu(false);
-      }
-    };
-    window.addEventListener('mousedown', handleClickOutside);
-    return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [showMenu]);
 
   // 物理端点几何位置回传：挂载与尺寸变化时回传自身 DOM 元素
   useLayoutEffect(() => {
@@ -102,7 +96,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host, isDark 
       }
     });
   };
-  return { s, bayRef, menuRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, needsUpdate,
+  return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, needsUpdate,
     version, hasUpdate, latestVersion, brand, meta, updateUrl, handleCopyCliLaunch };
 }
 
@@ -358,11 +352,19 @@ function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChan
   );
 }
 
-function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost, onConfigurePath }: HostChannelBayItemProps, { s, menuRef, setShowMenu, showMenu, meta }: BayView) {
+function openOfficialDocs(url: string) {
+  void StudioApi.openExternalURL(url).catch(() => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  });
+}
+
+function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost, onConfigurePath }: HostChannelBayItemProps, { s, setShowMenu, showMenu, meta }: BayView) {
   return (
-    <div className="relative" ref={menuRef}>
+    <div className="relative">
       <button
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={showMenu}
         onClick={() => setShowMenu((prev) => !prev)}
         className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
         title={s.hostMoreSettingsTitle}
@@ -370,46 +372,44 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
         <MoreHorizontal size={12} />
       </button>
 
-      {showMenu && (
-        <div
-          className="absolute right-0 bottom-full mb-1.5 w-38 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] shadow-lg p-1 z-50 text-[11px] flex flex-col gap-0.5"
-          onClick={() => setShowMenu(false)}
-        >
-          <div className="px-2 py-1 text-[9.5px] text-[var(--studio-text-muted)] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] font-medium">
-            {hostKey === 'ide' ? s.hostIdeAuthScope : s.hostAppCliAuthScope}
-          </div>
-          <button
-            type="button"
-            disabled={isRefreshing || actionsDisabled}
-            onClick={() => onRefreshHost(hostKey)}
-            className="flex items-center gap-2 px-2 py-1.5 rounded text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] w-full text-left transition-colors cursor-pointer"
-          >
-            <RotateCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-            <span>{s.hostRefreshStatusMenu}</span>
-          </button>
-
-          {onConfigurePath && (
-            <button
-              type="button"
-              onClick={() => onConfigurePath(hostKey)}
-              className="flex items-center gap-2 px-2 py-1.5 rounded text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] w-full text-left transition-colors cursor-pointer"
-            >
-              <FolderSearch size={12} />
-              <span>{s.hostSpecifyPathMenu}</span>
-            </button>
-          )}
-
-          <a
-            href={meta.officialUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 px-2 py-1.5 rounded text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] w-full text-left transition-colors"
-          >
-            <ExternalLink size={12} />
-            <span>{s.hostOfficialDocsMenu}</span>
-          </a>
-        </div>
-      )}
+      <StudioDropdownMenu
+        open={showMenu}
+        onClose={() => setShowMenu(false)}
+        align="right"
+        minWidth={172}
+      >
+        <StudioMenuSectionLabel
+          text={hostKey === 'ide' ? s.hostIdeAuthScope : s.hostAppCliAuthScope}
+        />
+        <StudioMenuDivider />
+        <StudioDropdownMenuItem
+          disabled={isRefreshing || actionsDisabled}
+          leadingIcon={<RotateCw size={13} className={isRefreshing ? 'animate-spin' : ''} />}
+          text={s.hostRefreshStatusMenu}
+          onClick={() => {
+            setShowMenu(false);
+            onRefreshHost(hostKey);
+          }}
+        />
+        {onConfigurePath && (
+          <StudioDropdownMenuItem
+            leadingIcon={<FolderSearch size={13} />}
+            text={hostKey === 'cli' ? s.hostSpecifyPathMenu : s.hostConfigureLaunch}
+            onClick={() => {
+              setShowMenu(false);
+              onConfigurePath(hostKey);
+            }}
+          />
+        )}
+        <StudioDropdownMenuItem
+          leadingIcon={<ExternalLink size={13} />}
+          text={s.hostOfficialDocsMenu}
+          onClick={() => {
+            setShowMenu(false);
+            openOfficialDocs(meta.officialUrl);
+          }}
+        />
+      </StudioDropdownMenu>
     </div>
   );
 }
