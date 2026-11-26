@@ -117,12 +117,25 @@ func truncateLogTitle(raw string) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-func recordPromptOptimizeAttempt(s *StudioService, convID, clientSource, operationID string, attempt session.PromptOptimizeAttempt) {
-	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecPromptOptimize, convID, clientSource, operationID, attempt, "")
+func recordPromptOptimizeAttempt(
+	s *StudioService,
+	convID, clientSource, operationID string,
+	attempt session.PromptOptimizeAttempt,
+	decision *model.AccountSelectionDecision,
+	hostAccountEmail string,
+) {
+	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecPromptOptimize, convID, clientSource, operationID, attempt, "", decision, hostAccountEmail)
 }
 
-func recordSessionTitleAttempt(s *StudioService, sessionID, clientSource, operationID string, attempt session.AuxiliaryTextAttempt, generatedTitle string) {
-	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle)
+func recordSessionTitleAttempt(
+	s *StudioService,
+	sessionID, clientSource, operationID string,
+	attempt session.AuxiliaryTextAttempt,
+	generatedTitle string,
+	decision *model.AccountSelectionDecision,
+	hostAccountEmail string,
+) {
+	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle, decision, hostAccountEmail)
 }
 
 func recordStudioAuxiliaryAttempt(
@@ -131,6 +144,8 @@ func recordStudioAuxiliaryAttempt(
 	convID, clientSource, operationID string,
 	attempt session.AuxiliaryTextAttempt,
 	generatedTitle string,
+	decision *model.AccountSelectionDecision,
+	hostAccountEmail string,
 ) {
 	if s.activityStore == nil || (s.configStore != nil && !s.configStore.Get().ActivityPersistenceEnabled) {
 		return
@@ -152,6 +167,15 @@ func recordStudioAuxiliaryAttempt(
 		id, email := attempt.Account.ID, attempt.Account.Profile.Email
 		row.RoutedAccountID, row.RoutedAccountEmail = &id, &email
 	}
+	if trimmedHost := strings.TrimSpace(hostAccountEmail); trimmedHost != "" {
+		row.HostAccountEmail = &trimmedHost
+	}
+	if decision != nil {
+		row.IsRelayed = decision.IsRelayed
+		if strat := strings.TrimSpace(string(decision.Strategy)); strat != "" {
+			row.RoutingStrategy = &strat
+		}
+	}
 	source, message := auxiliaryActivityError(spec, attempt.Err, attempt.StatusCode)
 	if source != "" {
 		row.ErrorSource, row.ErrorMessage = &source, &message
@@ -165,6 +189,17 @@ func recordStudioAuxiliaryAttempt(
 		"usage_complete":          complete,
 		"pricing_matched":         false,
 		"cost_lower_bound":        true,
+	}
+	if decision != nil {
+		if strat := strings.TrimSpace(string(decision.Strategy)); strat != "" {
+			meta["routing_strategy"] = strat
+		}
+		if code := strings.TrimSpace(decision.ReasonCode); code != "" {
+			meta["decision_reason_code"] = code
+		}
+		if reason := strings.TrimSpace(decision.Reason); reason != "" {
+			meta["decision_reason"] = reason
+		}
 	}
 	if title := truncateLogTitle(generatedTitle); title != "" && attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400 {
 		meta["generated_title"] = title

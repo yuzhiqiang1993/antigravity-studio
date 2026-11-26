@@ -51,6 +51,7 @@ type SessionTitleGenerationRequest struct {
 	IsZh              bool
 	Account           *model.AccountInfo
 	Accounts          []model.AccountInfo
+	PreselectedAccount bool
 	Quotas            map[string]model.AccountQuotaSnapshot
 	OfficialModels    []model.OfficialCatalogModel
 	LookupPlaceholder func(string) (string, bool)
@@ -119,6 +120,7 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		Language:          req.Language,
 		Account:           req.Account,
 		Accounts:          req.Accounts,
+		PreselectedAccount: req.PreselectedAccount,
 		Quotas:            req.Quotas,
 		OfficialModels:    req.OfficialModels,
 		LookupPlaceholder: req.LookupPlaceholder,

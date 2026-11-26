@@ -43,6 +43,7 @@ type AuxiliaryTextRequest struct {
 	MaxOutputTokensOverride int
 	Account                 *model.AccountInfo
 	Accounts                []model.AccountInfo
+	PreselectedAccount      bool
 	Quotas                  map[string]model.AccountQuotaSnapshot
 	OfficialModels          []model.OfficialCatalogModel
 	LookupPlaceholder       func(string) (string, bool)
@@ -167,8 +168,15 @@ func executeOfficialAuxiliaryText[T any](
 	var zero T
 	timeout := spec.effectiveTimeout()
 	endpoint, baseURL := resolveOptimizeEndpoint(req.OfficialEndpoint)
-	accounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas, modelID)
-	accounts = accounts[:min(len(accounts), promptOptimizeMaxAccountsTry)]
+	var accounts []model.AccountInfo
+	if req.PreselectedAccount {
+		if isUsableAccountToken(req.Account) && req.Account.Status != model.AccountStatusError {
+			accounts = []model.AccountInfo{*req.Account}
+		}
+	} else {
+		accounts = selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas, modelID)
+		accounts = accounts[:min(len(accounts), promptOptimizeMaxAccountsTry)]
+	}
 	var lastErr error
 	for i := range accounts {
 		if err := ctx.Err(); err != nil {
