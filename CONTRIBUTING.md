@@ -23,19 +23,7 @@ bun install --cwd frontend
 bunx mygo dev
 ```
 
-### Google OAuth 桌面客户端凭据配置（可选）
-
-出于安全与开源合规考虑，源码仓库中不包含硬编码的 Google OAuth Client Secret。
-
-- 官方发布的安装包由发布流程在构建期通过 `-ldflags` 注入；
-- 本地从源码运行或自行打包时，如需调试内置 Google OAuth 授权登录，可通过环境变量提供您自己的桌面应用 OAuth 凭据：
-
-```bash
-export ANTIGRAVITY_GOOGLE_CLIENT_ID="example.desktop.invalid"
-export ANTIGRAVITY_GOOGLE_CLIENT_SECRET="your-client-secret"
-```
-
-> **注意**：请勿将任何真实凭据、`.env` 文件、个人邮箱、Refresh Token 或本机账号配置提交到仓库或粘贴到公开 Issue / PR 中。
+> **注意**：请勿将个人凭据、`.env` 文件、个人邮箱、Refresh Token 或本机账号配置提交到仓库或粘贴到公开 Issue / PR 中。
 
 ## 3. 提交前验证门禁 / Verification Checks
 

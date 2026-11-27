@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -23,35 +22,12 @@ import (
 )
 
 const (
-	GoogleAuthURL     = "https://accounts.google.com/o/oauth2/auth"
-	GoogleTokenURL    = "https://oauth2.googleapis.com/token"
-	GoogleUserInfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
-)
-
-// Google OAuth 桌面客户端标识与密钥。
-//
-// 源码仓库不内置明文 Client Secret；正式发布通过构建期 `-ldflags` 注入，
-// 本地自编译可通过环境变量 `ANTIGRAVITY_GOOGLE_CLIENT_ID` / `ANTIGRAVITY_GOOGLE_CLIENT_SECRET` 提供。
-var (
 	GoogleClientID     = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
-	GoogleClientSecret = ""
+	GoogleClientSecret = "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"
+	GoogleAuthURL      = "https://accounts.google.com/o/oauth2/auth"
+	GoogleTokenURL     = "https://oauth2.googleapis.com/token"
+	GoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
-
-// ResolveGoogleClientID 解析当前生效的 Google OAuth Client ID（环境变量优先于构建期注入值）。
-func ResolveGoogleClientID() string {
-	if v := strings.TrimSpace(os.Getenv("ANTIGRAVITY_GOOGLE_CLIENT_ID")); v != "" {
-		return v
-	}
-	return strings.TrimSpace(GoogleClientID)
-}
-
-// ResolveGoogleClientSecret 解析当前生效的 Google OAuth Client Secret（环境变量优先于构建期注入值）。
-func ResolveGoogleClientSecret() string {
-	if v := strings.TrimSpace(os.Getenv("ANTIGRAVITY_GOOGLE_CLIENT_SECRET")); v != "" {
-		return v
-	}
-	return strings.TrimSpace(GoogleClientSecret)
-}
 
 var GoogleOAuthScopes = []string{
 	"https://www.googleapis.com/auth/cloud-platform",
@@ -312,7 +288,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	}()
 
 	params := url.Values{}
-	params.Set("client_id", ResolveGoogleClientID())
+	params.Set("client_id", GoogleClientID)
 	params.Set("redirect_uri", redirectURI)
 	params.Set("response_type", "code")
 	params.Set("scope", strings.Join(GoogleOAuthScopes, " "))
@@ -432,10 +408,8 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 
 	// 1. 发起 Token 兑换
 	form := url.Values{}
-	form.Set("client_id", ResolveGoogleClientID())
-	if secret := ResolveGoogleClientSecret(); secret != "" {
-		form.Set("client_secret", secret)
-	}
+	form.Set("client_id", GoogleClientID)
+	form.Set("client_secret", GoogleClientSecret)
 	form.Set("code", code)
 	form.Set("grant_type", "authorization_code")
 	form.Set("redirect_uri", redirectURI)

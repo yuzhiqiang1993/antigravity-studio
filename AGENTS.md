@@ -22,7 +22,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | IPC | MyGo RPC 与事件；`StudioApi` / `StudioEvents` 封装前端访问 |
 | 网络 | 标准库 `net/http`，账号专属 HTTP 客户端与连接池，SSE 增量转发及协议转换 |
 | 持久化 | 纯 Go `modernc.org/sqlite`；活动日志采用 WAL，配置、账号和额度快照采用 JSON 原子写入 |
-| 发布 | MyGo 透明打包；`scripts/release-build.sh` 负责版本契约校验、可选构建期 OAuth `-ldflags` 注入与最终产物重命名 |
+| 发布 | MyGo 透明打包；`scripts/release-build.sh` 负责版本契约校验与最终产物重命名 |
 
 ## 3. 目录与职责
 
@@ -139,4 +139,4 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | 检查新增依赖发布年龄 | `task deps:check-age`（默认 7 天） |
 
 - 前端开发地址由 `mygo.config.ts` 和 `frontend/vite.config.ts` 配合配置，默认为 `127.0.0.1:9245`；不要与模型网关端口混淆。
-- `task release` 入口为 `scripts/release-build.sh`，采用透明标准 MyGo 编译（无代码混淆）；若提供 `ANTIGRAVITY_GOOGLE_CLIENT_SECRET` 环境变量则自动通过 `-ldflags` 注入构建产物。仅在明确需要发布产物时执行。
+- `task release` 入口为 `scripts/release-build.sh`，采用透明标准 MyGo 编译（无代码混淆）。仅在明确需要发布产物时执行。
