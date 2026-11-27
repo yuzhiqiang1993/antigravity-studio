@@ -1,6 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import gsap from 'gsap';
-import { MOTION } from './gsapMotion';
+import { webMotion } from '../../utils/webMotion';
+import { MOTION } from './motionPrimitives';
 import { prefersReducedMotion, subscribeReducedMotion } from '../../hooks/useReducedMotion';
 
 export interface EnterOnMountOptions {
@@ -25,7 +25,7 @@ export function useEnterOnMount<T extends HTMLElement>(
     const element = ref.current;
     if (!element || prefersReducedMotion()) return;
 
-    const tween = gsap.fromTo(
+    const tween = webMotion.fromTo(
       element,
       { y, autoAlpha: 0 },
       {
@@ -40,7 +40,7 @@ export function useEnterOnMount<T extends HTMLElement>(
 
     const finish = () => {
       tween.kill();
-      gsap.set(element, { clearProps: 'transform,opacity,visibility' });
+      webMotion.set(element, { clearProps: 'transform,opacity,visibility' });
     };
     const unsubscribe = subscribeReducedMotion(() => {
       if (prefersReducedMotion()) finish();

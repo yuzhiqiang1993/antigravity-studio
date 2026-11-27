@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
+import { webMotion } from '../../../utils/webMotion';
 import { ChevronDown, Plus, RotateCw } from 'lucide-react';
 import { HOST_DISPLAY_NAME, type HostKey } from '../../../domain/topology/types';
 import type { HostDetailedStatus } from '../../../types';
@@ -32,29 +32,29 @@ function useDrawerMotion(expanded: boolean, onMotion?: TopologyMotionScheduler) 
     previousDrawerExpanded.current = expanded;
     if (!changed || reducedMotion) {
       if (!expanded) {
-        gsap.set(el, { height: 0, autoAlpha: 0, display: 'none', overflow: 'hidden' });
-        if (arrow) gsap.set(arrow, { rotation: 0 });
+        webMotion.set(el, { height: 0, autoAlpha: 0, display: 'none', overflow: 'hidden' });
+        if (arrow) webMotion.set(arrow, { rotation: 0 });
       } else {
-        gsap.set(el, { height: 'auto', autoAlpha: 1, display: 'block', overflow: 'visible' });
-        if (arrow) gsap.set(arrow, { rotation: 180 });
+        webMotion.set(el, { height: 'auto', autoAlpha: 1, display: 'block', overflow: 'visible' });
+        if (arrow) webMotion.set(arrow, { rotation: 180 });
       }
-      gsap.set(children, { y: 0, autoAlpha: 1 });
+      webMotion.set(children, { y: 0, autoAlpha: 1 });
       return;
     }
 
     if (arrow) {
-      gsap.to(arrow, { rotation: expanded ? 180 : 0, duration: 0.28, ease: 'power2.out', overwrite: 'auto' });
+      webMotion.to(arrow, { rotation: expanded ? 180 : 0, duration: 0.28, ease: 'power2.out', overwrite: 'auto' });
     }
     if (expanded) {
       el.style.display = 'block';
       el.style.overflow = 'hidden';
-      gsap.set(el, { height: 'auto', autoAlpha: 0 });
+      webMotion.set(el, { height: 'auto', autoAlpha: 0 });
       const targetHeight = el.scrollHeight;
-      gsap.set(el, { height: 0, autoAlpha: 0 });
+      webMotion.set(el, { height: 0, autoAlpha: 0 });
 
       onMotion?.(320);
 
-      gsap.to(el, {
+      webMotion.to(el, {
         height: targetHeight,
         autoAlpha: 1,
         duration: 0.32,
@@ -69,7 +69,7 @@ function useDrawerMotion(expanded: boolean, onMotion?: TopologyMotionScheduler) 
       });
 
       if (children.length > 0) {
-        gsap.fromTo(children, { y: -6, autoAlpha: 0 }, {
+        webMotion.fromTo(children, { y: -6, autoAlpha: 0 }, {
           y: 0, autoAlpha: 1, duration: 0.22, stagger: 0.04, delay: 0.04,
           ease: 'power2.out', overwrite: 'auto', clearProps: 'transform,opacity,visibility',
         });
@@ -79,7 +79,7 @@ function useDrawerMotion(expanded: boolean, onMotion?: TopologyMotionScheduler) 
       el.style.overflow = 'hidden';
       onMotion?.(260);
 
-      gsap.fromTo(
+      webMotion.fromTo(
         el,
         { height: currentHeight, autoAlpha: 1 },
         {
@@ -97,8 +97,8 @@ function useDrawerMotion(expanded: boolean, onMotion?: TopologyMotionScheduler) 
       );
     }
     return () => {
-      gsap.killTweensOf([el, ...children, ...(arrow ? [arrow] : [])]);
-      gsap.set(children, { y: 0, autoAlpha: 1 });
+      webMotion.killTweensOf([el, ...children, ...(arrow ? [arrow] : [])]);
+      webMotion.set(children, { y: 0, autoAlpha: 1 });
     };
   }, [expanded, onMotion, reducedMotion]);
   return { drawerRef, drawerContentRef, arrowIconRef };

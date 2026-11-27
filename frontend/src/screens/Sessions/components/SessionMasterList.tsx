@@ -7,7 +7,7 @@ import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
-import gsap from 'gsap';
+import { webMotion } from '../../../utils/webMotion';
 import {
   type SessionFilter,
   type SessionSourceType,
@@ -201,7 +201,7 @@ function useSessionListMotion(state: SessionUiState) {
   useLayoutEffect(() => {
     const icon = emptyIconRef.current;
     if (!icon || reducedMotion) return;
-    const tween = gsap.to(icon, {
+    const tween = webMotion.to(icon, {
       y: -6,
       duration: 2.6,
       ease: 'sine.inOut',
@@ -210,7 +210,7 @@ function useSessionListMotion(state: SessionUiState) {
     });
     return () => {
       tween.kill();
-      gsap.set(icon, { clearProps: 'transform' });
+      webMotion.set(icon, { clearProps: 'transform' });
     };
   }, [state.filteredSessions.length, reducedMotion]);
 

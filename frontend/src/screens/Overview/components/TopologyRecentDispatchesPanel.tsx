@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, GitBranch } from 'lucide-react';
-import gsap from 'gsap';
+import { webMotion } from '../../../utils/webMotion';
 import type { ActivityLog } from '../../../types';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/StudioSegmented';
-import { popElement } from '../../../components/motion/gsapMotion';
+import { popElement } from '../../../components/motion/motionPrimitives';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../../hooks/useSmoothListMotion';
 import type { TickerAttribution } from '../../../domain/topology/tickerAttribution';
@@ -126,10 +126,10 @@ function useTableExpansion(isTableExpanded: boolean, reducedMotion: boolean) {
     const arrow = tableArrowIconRef.current;
     if (!arrow) return;
     if (isFirstRender.current || reducedMotion) {
-      gsap.set(arrow, { rotation: isTableExpanded ? 180 : 0 });
+      webMotion.set(arrow, { rotation: isTableExpanded ? 180 : 0 });
       return;
     }
-    const tween = gsap.to(arrow, {
+    const tween = webMotion.to(arrow, {
       rotation: isTableExpanded ? 180 : 0,
       duration: 0.28,
       ease: 'power2.out',
@@ -148,9 +148,9 @@ function useTableExpansion(isTableExpanded: boolean, reducedMotion: boolean) {
     previousTableExpanded.current = isTableExpanded;
     if (isFirstRender.current || reducedMotion || !changed) {
       if (!isTableExpanded) {
-        gsap.set(el, { height: 0, autoAlpha: 0, overflow: 'hidden', display: 'none' });
+        webMotion.set(el, { height: 0, autoAlpha: 0, overflow: 'hidden', display: 'none' });
       } else {
-        gsap.set(el, { height: 'auto', autoAlpha: 1, overflow: 'visible', display: 'block' });
+        webMotion.set(el, { height: 'auto', autoAlpha: 1, overflow: 'visible', display: 'block' });
       }
       return;
     }
@@ -158,11 +158,11 @@ function useTableExpansion(isTableExpanded: boolean, reducedMotion: boolean) {
     if (isTableExpanded) {
       el.style.display = 'block';
       el.style.overflow = 'hidden';
-      gsap.set(el, { height: 'auto', autoAlpha: 0 });
+      webMotion.set(el, { height: 'auto', autoAlpha: 0 });
       const targetHeight = el.scrollHeight;
-      gsap.set(el, { height: 0, autoAlpha: 0 });
+      webMotion.set(el, { height: 0, autoAlpha: 0 });
 
-      gsap.to(el, {
+      webMotion.to(el, {
         height: targetHeight,
         autoAlpha: 1,
         duration: 0.32,
@@ -179,7 +179,7 @@ function useTableExpansion(isTableExpanded: boolean, reducedMotion: boolean) {
       const currentHeight = el.offsetHeight;
       el.style.overflow = 'hidden';
 
-      gsap.fromTo(
+      webMotion.fromTo(
         el,
         { height: currentHeight, autoAlpha: 1 },
         {
@@ -199,7 +199,7 @@ function useTableExpansion(isTableExpanded: boolean, reducedMotion: boolean) {
       );
     }
     return () => {
-      gsap.killTweensOf(el);
+      webMotion.killTweensOf(el);
     };
   }, [isTableExpanded, reducedMotion]);
 
@@ -225,13 +225,13 @@ function useDispatchListMotion({ listMode, density }: TopologyRecentDispatchesPa
   const prevErrorCount = useRef(errorCount);
   useEffect(() => {
     const badge = errorBadgeRef.current;
-    if (reducedMotion && badge) gsap.set(badge, { scale: 1 });
+    if (reducedMotion && badge) webMotion.set(badge, { scale: 1 });
     if (!reducedMotion && prevErrorCount.current !== errorCount && errorCount > 0) {
       popElement(badge, 1.25);
     }
     prevErrorCount.current = errorCount;
     return () => {
-      if (badge) gsap.killTweensOf(badge);
+      if (badge) webMotion.killTweensOf(badge);
     };
   }, [errorCount, reducedMotion]);
 

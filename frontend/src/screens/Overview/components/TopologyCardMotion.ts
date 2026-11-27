@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
-import gsap from 'gsap';
+import { webMotion, type MotionHandle } from '../../../utils/webMotion';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import {
   retainTopologyItems,
@@ -86,17 +86,17 @@ export function useTopologyCardMotion<T extends HTMLElement>(
     if (!element) return;
     if (reducedMotion || movedInRef.current) {
       movedInRef.current = true;
-      gsap.set(element, { y: 0 });
+      webMotion.set(element, { y: 0 });
       return;
     }
     movedInRef.current = true;
     // fromTo 同步写入起始态：首帧不会闪出一张完整卡片。
-    const tween = gsap.fromTo(
+    const tween = webMotion.fromTo(
       element,
       { y: ENTRY_OFFSET_PX },
       {
         y: 0, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power3.out',
-        // GSAP 会平滑长帧，墙钟追踪窗口可能先结束；实际位移和归位仍需通知采样。
+        // 长帧时墙钟追踪窗口可能先结束；实际位移和归位仍需通知采样。
         onUpdate: () => onMotion?.(0),
         onComplete: () => onMotion?.(0),
       }
@@ -111,12 +111,12 @@ export function useTopologyCardMotion<T extends HTMLElement>(
 
     if (reducedMotion) {
       appearedRef.current = true;
-      gsap.set(element, { autoAlpha: targetAlpha });
+      webMotion.set(element, { autoAlpha: targetAlpha });
       return;
     }
     if (!appearedRef.current) {
       appearedRef.current = true;
-      const tween = gsap.fromTo(
+      const tween = webMotion.fromTo(
         element,
         { autoAlpha: 0 },
         { autoAlpha: targetAlpha, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power3.out' }
@@ -124,7 +124,7 @@ export function useTopologyCardMotion<T extends HTMLElement>(
       return () => { tween.kill(); };
     }
 
-    const tween = gsap.to(element, {
+    const tween = webMotion.to(element, {
       autoAlpha: targetAlpha,
       duration: (present ? ALPHA_STEP_MS : TOPOLOGY_CARD_EXIT_MS) / 1000,
       ease: present ? 'sine.out' : 'power2.in',
@@ -154,7 +154,7 @@ export function useTopologyListFlip<T extends HTMLElement>(
   const positionsRef = useRef<Map<string, number>>(new Map());
   const elementRef = useRef<HTMLElement | null>(null);
   const listTopRef = useRef<number | null>(null);
-  const tweensRef = useRef(new Set<gsap.core.Tween>());
+  const tweensRef = useRef(new Set<MotionHandle>());
 
   useLayoutEffect(() => {
     const tweens = tweensRef.current;
@@ -182,13 +182,13 @@ export function useTopologyListFlip<T extends HTMLElement>(
 
     const targets = [list, ...Array.from(list.children)] as HTMLElement[];
     if (reducedMotion) {
-      gsap.killTweensOf(targets, 'y');
-      gsap.set(targets, { y: 0 });
+      webMotion.killTweensOf(targets, 'y');
+      webMotion.set(targets, { y: 0 });
     }
-    const currentY = (element: HTMLElement) => Number(gsap.getProperty(element, 'y')) || 0;
+    const currentY = (element: HTMLElement) => Number(webMotion.getProperty(element, 'y')) || 0;
     let shifted = false;
     const shift = (element: HTMLElement, delta: number) => {
-      const tween = gsap.fromTo(element, { y: currentY(element) + delta }, {
+      const tween = webMotion.fromTo(element, { y: currentY(element) + delta }, {
         y: 0, duration: TOPOLOGY_LAYOUT_MS / 1000, ease: 'power3.out', overwrite: 'auto',
         onUpdate: () => onMotion?.(0),
         onComplete: () => { tweensRef.current.delete(tween); onMotion?.(0); },
@@ -242,11 +242,11 @@ export function useTopologyAppear<T extends HTMLElement>(
     if (!element) return;
     if (reducedMotion || appearedRef.current) {
       appearedRef.current = true;
-      gsap.set(element, { autoAlpha: 1 });
+      webMotion.set(element, { autoAlpha: 1 });
       return;
     }
     appearedRef.current = true;
-    const tween = gsap.fromTo(
+    const tween = webMotion.fromTo(
       element,
       { autoAlpha: 0 },
       { autoAlpha: 1, duration: TOPOLOGY_FADE_IN_MS / 1000, ease: 'power2.out' }

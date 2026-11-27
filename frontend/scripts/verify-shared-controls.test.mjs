@@ -140,7 +140,7 @@ function segmentedHarness(scale, value = 'selected') {
     hasEverPositioned: { current: false },
     value,
     MOTION: { structural: { duration: 0.32, ease: 'power3.out' } },
-    gsap: {
+    webMotion: {
       killTweensOf: () => kills++,
       getProperty: () => 1,
       set: (_pill, vars) => calls.push(vars),
@@ -357,7 +357,7 @@ test('useAccountsTransition determines correct slide directions and mode offsets
   });
 
   const calls = [];
-  const fakeGsap = {
+  const fakeMotion = {
     fromTo: (el, from, to) => {
       calls.push({ el, from, to });
       return { kill: () => {} };
@@ -379,10 +379,10 @@ test('useAccountsTransition determines correct slide directions and mode offsets
   };
 
   const exports = {};
-  const fn = new Function('exports', 'useReducedMotion', 'useRef', 'useLayoutEffect', 'gsap', 'MOTION',
+  const fn = new Function('exports', 'useReducedMotion', 'useRef', 'useLayoutEffect', 'webMotion', 'MOTION',
     `${outputText}\nreturn exports;`
   );
-  const compiled = fn(exports, mockHooks.useReducedMotion, mockHooks.useRef, mockHooks.useLayoutEffect, fakeGsap, {
+  const compiled = fn(exports, mockHooks.useReducedMotion, mockHooks.useRef, mockHooks.useLayoutEffect, fakeMotion, {
     entrance: { duration: 0.26, ease: 'power2.out' },
     structural: { duration: 0.32, ease: 'power3.out' },
   });
@@ -447,7 +447,7 @@ test('StudioTooltip only applies full-width flex wrapper for exact w-full class,
     useEffect: noop,
     useLayoutEffect: noop,
     createPortal: () => null,
-    gsap: { set: noop, fromTo: noop, to: noop },
+    webMotion: { set: noop, fromTo: noop, to: noop },
     prefersReducedMotion: () => false,
     useReducedMotion: () => false,
   });

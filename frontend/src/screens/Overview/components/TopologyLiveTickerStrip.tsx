@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
+import { webMotion } from '../../../utils/webMotion';
 import { ChevronDown, Clock, GitBranch } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
@@ -33,7 +33,7 @@ interface TickerTransitionSnapshot {
 
 function clearTickerInlineStyles(targets: Element[]) {
   if (targets.length > 0) {
-    gsap.set(targets, { clearProps: 'transform,opacity,visibility' });
+    webMotion.set(targets, { clearProps: 'transform,opacity,visibility' });
   }
 }
 
@@ -44,45 +44,43 @@ function playTickerTransitionTimeline(
 ) {
   const incomingLines = Array.from(incomingEl.querySelectorAll<HTMLElement>('[data-ticker-line]'));
   const targets: Element[] = incomingLines.length > 0 ? incomingLines : [incomingEl];
-  const tl = gsap.timeline({
-    onComplete: () => {
-      clearTickerInlineStyles(targets);
-      onComplete();
-    },
-  });
 
-  if (outgoingEl) {
-    tl.fromTo(
-      outgoingEl,
-      { y: 0, opacity: 1 },
-      {
-        y: TICKER_MOTION.exitY,
-        opacity: 0,
-        duration: TICKER_MOTION.exitDuration,
-        ease: 'power2.in',
-        overwrite: 'auto',
-      },
-      0,
-    );
-  }
+  const exitHandle = outgoingEl
+    ? webMotion.fromTo(
+        outgoingEl,
+        { y: 0, opacity: 1 },
+        {
+          y: TICKER_MOTION.exitY,
+          opacity: 0,
+          duration: TICKER_MOTION.exitDuration,
+          ease: 'power2.in',
+          overwrite: 'auto',
+        },
+      )
+    : null;
 
-  tl.fromTo(
+  const enterHandle = webMotion.fromTo(
     targets,
     { y: TICKER_MOTION.enterY, opacity: 0 },
     {
       y: 0,
       opacity: 1,
       duration: TICKER_MOTION.enterDuration,
+      delay: outgoingEl ? TICKER_MOTION.enterOffset : 0,
       ease: 'power3.out',
       stagger: TICKER_MOTION.lineStagger,
       overwrite: 'auto',
       clearProps: 'transform,opacity',
+      onComplete: () => {
+        clearTickerInlineStyles(targets);
+        onComplete();
+      },
     },
-    outgoingEl ? TICKER_MOTION.enterOffset : 0,
   );
 
   return () => {
-    tl.kill();
+    exitHandle?.kill();
+    enterHandle.kill();
     clearTickerInlineStyles(targets);
     if (outgoingEl) clearTickerInlineStyles([outgoingEl]);
   };

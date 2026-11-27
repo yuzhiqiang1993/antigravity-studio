@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import gsap from 'gsap';
+import { webMotion, type MotionHandle } from '../utils/webMotion';
 import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotion';
 
 export type TooltipPosition = 'above' | 'below' | 'left' | 'right';
@@ -230,9 +230,9 @@ function useTooltipPosition(position: TooltipPosition, mounted: boolean) {
 
 function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, placement: TooltipPosition,
   mounted: boolean, reducedMotion: boolean, dismiss: () => void, coords: { top: number; left: number } | null) {
-  const activeTweenRef = useRef<gsap.core.Tween | null>(null);
+  const activeTweenRef = useRef<MotionHandle | null>(null);
   const isLeavingRef = useRef(false);
-  // GSAP 自然顺滑入场动画
+  // 自然顺滑入场动画
   const playEntranceAnimation = useCallback(() => {
     const tipEl = tooltipRef.current;
     if (!tipEl) return;
@@ -243,11 +243,11 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
     const motion = getPlacementMotionConfig(placement);
 
     if (prefersReducedMotion()) {
-      gsap.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
+      webMotion.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
       return;
     }
 
-    activeTweenRef.current = gsap.fromTo(
+    activeTweenRef.current = webMotion.fromTo(
       tipEl,
       {
         autoAlpha: 0,
@@ -268,7 +268,7 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
     );
   }, [placement, tooltipRef]);
 
-  // GSAP 快速优雅退场动画
+  // 快速退场动画
   const playExitAnimation = useCallback(
     (immediate = false) => {
       const tipEl = tooltipRef.current;
@@ -286,13 +286,13 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
 
       if (immediate || prefersReducedMotion()) {
         activeTweenRef.current?.kill();
-        gsap.set(tipEl, { autoAlpha: 0 });
+        webMotion.set(tipEl, { autoAlpha: 0 });
         dismiss();
         isLeavingRef.current = false;
         return;
       }
 
-      activeTweenRef.current = gsap.to(tipEl, {
+      activeTweenRef.current = webMotion.to(tipEl, {
         autoAlpha: 0,
         scale: 0.94,
         x: motion.fromX * 0.5,
@@ -315,11 +315,11 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
     activeTweenRef.current = null;
     const tipEl = tooltipRef.current;
     if (isLeavingRef.current) {
-      if (tipEl) gsap.set(tipEl, { autoAlpha: 0 });
+      if (tipEl) webMotion.set(tipEl, { autoAlpha: 0 });
       dismiss();
       isLeavingRef.current = false;
     } else if (tipEl) {
-      gsap.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
+      webMotion.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
     }
   }, [reducedMotion]);
 
