@@ -139,10 +139,12 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 	case errors.Is(resolveErr, network.ErrCloudCodeProjectTransport):
 		p.completeProjectResolveAttempt(http.StatusBadGateway, "upstream_transport")
 	default:
-		// project 查询的其他 HTTP/格式错误仍可换号，但不是生成模型的额度或网络反馈。
+		// project 查询的其他 HTTP/格式/缺项目错误仍可换号，但不是生成模型的额度或网络反馈。
 		p.finalAttempt.Cancel()
 		p.finalAttempt = nil
-		if !hasHTTP && !errors.Is(resolveErr, network.ErrInvalidCloudCodeProjectResponse) {
+		if !hasHTTP &&
+			!errors.Is(resolveErr, network.ErrInvalidCloudCodeProjectResponse) &&
+			!errors.Is(resolveErr, network.ErrMissingCloudCodeProjectID) {
 			return abort() // 本地构造、凭据或存储错误
 		}
 	}

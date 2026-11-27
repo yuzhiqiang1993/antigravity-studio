@@ -3,7 +3,6 @@ package network
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
@@ -20,8 +19,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// ErrMissingCloudCodeProjectID 表示 loadCodeAssist 响应缺少真实 cloudaicompanionProject。
-var ErrMissingCloudCodeProjectID = errors.New("loadCodeAssist 响应缺少有效 cloudaicompanionProject，已中止请求")
+// ErrMissingCloudCodeProjectID 表示 loadCodeAssist/onboardUser 响应缺少真实 cloudaicompanionProject。
+var ErrMissingCloudCodeProjectID = errors.New("loadCodeAssist 响应缺少有效 cloudaicompanionProject，已中止请求（请先在官方 Antigravity 客户端登录该账号完成初始化）")
 
 // ErrCloudCodeProjectTransport 仅标记查询期间的网络 I/O 故障，不包括构建请求、解析或写回错误。
 var ErrCloudCodeProjectTransport = errors.New("loadCodeAssist 传输失败")
@@ -156,7 +155,7 @@ func ResolveCloudCodeProjectID(
 	projectMu.Lock()
 	q := projectInFlight[key]
 	if q == nil {
-		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 		q = &projectQuery{done: make(chan struct{}), cancel: cancel}
 		projectInFlight[key] = q
 		go func() {
@@ -251,7 +250,7 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 
 	projectID := ParseCloudCodeProjectID(trimmed)
 	if projectID == "" {
-		projectID = GenerateSyntheticCloudCodeProjectID()
+		return TryAutoOnboardFromLoadCodeAssist(ctx, client, base, token, ua, trimmed)
 	}
 
 	return projectID, nil
@@ -268,35 +267,4 @@ func isProjectNetworkError(err error) bool {
 	var netErr net.Error
 	var certErr *tls.CertificateVerificationError
 	return errors.As(err, &netErr) || errors.As(err, &certErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
-}
-
-var (
-	syntheticProjectAdjectives = [...]string{
-		"amber", "autumn", "bamboo", "bright", "calm", "cedar", "clear", "cobalt",
-		"coral", "cosmic", "gentle", "golden", "lunar", "misty", "quiet", "velvet",
-	}
-	syntheticProjectNouns = [...]string{
-		"aurora", "beacon", "breeze", "canyon", "comet", "falcon", "forest", "glacier",
-		"harbor", "horizon", "meadow", "orbit", "prism", "river", "summit", "zephyr",
-	}
-)
-
-// GenerateSyntheticCloudCodeProjectID 生成符合 GCP 项目命名规范的随机兜底项目 ID（如 calm-harbor-k7m2p）。
-// 当上游 loadCodeAssist 未返回 cloudaicompanionProject 时生成并持久化至对应账号，后续若上游返回真实项目会自动覆盖。
-func GenerateSyntheticCloudCodeProjectID() string {
-	const digits = "abcdefghijklmnopqrstuvwxyz0123456789"
-	var b [7]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		n := uint64(time.Now().UnixNano())
-		for i := range b {
-			b[i] = byte(n >> (i * 8))
-		}
-	}
-	adj := syntheticProjectAdjectives[int(b[0])%len(syntheticProjectAdjectives)]
-	noun := syntheticProjectNouns[int(b[1])%len(syntheticProjectNouns)]
-	var suffix [5]byte
-	for i := range suffix {
-		suffix[i] = digits[int(b[2+i])%len(digits)]
-	}
-	return adj + "-" + noun + "-" + string(suffix[:])
 }
