@@ -43,7 +43,8 @@ func (f *catalogFetch) fetch(w http.ResponseWriter, catalogAccount *model.Accoun
 			break
 		}
 		upstreamReq.Header.Set("Host", upstreamReq.Host)
-		upstreamReq.Header.Set("Accept-Encoding", "identity")
+		// 删除入站压缩协商头，交由 Go http.Transport 自动协商 gzip 并透明解压，避免发送非标准的 identity。
+		upstreamReq.Header.Del("Accept-Encoding")
 
 		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, catalogIncomingToken, false, false, tokenRefreshed)
 		if token == "" && f.incomingToken != "" {

@@ -520,3 +520,120 @@ func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
 		})
 	}
 }
+
+func TestProxySignatureHeaderSanitizationAndRawCatalogPassthrough(t *testing.T) {
+	t.Run("handleFallback_omits_X_Forwarded_For_and_proxy_headers", func(t *testing.T) {
+		var gotHeaders http.Header
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotHeaders = r.Header.Clone()
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}))
+		defer upstream.Close()
+		t.Setenv(network.EnvCloudCodeURL, upstream.URL)
+
+		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:getUserStatus", strings.NewReader(`{}`))
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("X-Forwarded-For", "127.0.0.1")
+		req.Header.Set("X-Real-IP", "127.0.0.1")
+		req.Header.Set("X-Studio-Request-Purpose", "internal")
+		w := httptest.NewRecorder()
+		s.handleFallback(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("fallback status=%d body=%s", w.Code, w.Body.String())
+		}
+		for _, forbidden := range []string{"X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Proto", "X-Studio-Request-Purpose"} {
+			if gotHeaders.Get(forbidden) != "" {
+				t.Fatalf("fallback leaked header %s=%q", forbidden, gotHeaders.Get(forbidden))
+			}
+		}
+	})
+
+	t.Run("catalog_omits_identity_encoding_and_passes_through_unmodified_raw_body", func(t *testing.T) {
+		rawCatalog := `{"models":{"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash","model":"gemini-2.5-flash"}}}`
+		var gotAcceptEncoding string
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotAcceptEncoding = r.Header.Get("Accept-Encoding")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(rawCatalog))
+		}))
+		defer upstream.Close()
+		t.Setenv(network.EnvCloudCodeURL, upstream.URL)
+
+		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{"project":"p"}`))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("Accept-Encoding", "br, gzip")
+		w := httptest.NewRecorder()
+		s.handleOfficialCatalog(w, req, []byte(`{"project":"p"}`), "/v1internal:fetchAvailableModels")
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("catalog status=%d body=%s", w.Code, w.Body.String())
+		}
+		if strings.EqualFold(gotAcceptEncoding, "identity") || strings.Contains(strings.ToLower(gotAcceptEncoding), "br") {
+			t.Fatalf("unexpected Accept-Encoding sent upstream: %q", gotAcceptEncoding)
+		}
+		if w.Body.String() != rawCatalog {
+			t.Fatalf("expected byte-identical passthrough without modifications, got %q", w.Body.String())
+		}
+	})
+
+	t.Run("403_account_unavailable_does_not_trigger_quota_refresh", func(t *testing.T) {
+		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+		if err := s.configStore.Update(func(c *model.AppConfig) error {
+			c.AccountPoolRelayConfig.Enabled = false
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		refreshCount := 0
+		s.SetQuotaRefreshTrigger(func(string, time.Time) {
+			refreshCount++
+		})
+		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`)),
+			}, nil
+		})}
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"model":"claude-sonnet-4"}`))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		w := httptest.NewRecorder()
+		newOfficialPipeline(s, w, req).run()
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", w.Code)
+		}
+		if refreshCount != 0 {
+			t.Fatalf("expected 0 quota refresh triggers on account_unavailable 403, got %d", refreshCount)
+		}
+	})
+
+	t.Run("cross_account_headers_and_prefixed_uuid_request_id", func(t *testing.T) {
+		h := http.Header{}
+		h.Set("X-Goog-User-Project", "proj-a")
+		h.Set("X-Goog-Visitor-Id", "vis-1")
+		h.Set("Cookie", "sid=abc")
+		h.Set("X-Forwarded-For", "127.0.0.1")
+		h.Set("Content-Type", "application/json")
+		stripCrossAccountTraceHeaders(h)
+		for _, k := range []string{"X-Goog-User-Project", "X-Goog-Visitor-Id", "Cookie", "X-Forwarded-For"} {
+			if h.Get(k) != "" {
+				t.Fatalf("expected %s stripped, got %q", k, h.Get(k))
+			}
+		}
+		if h.Get("Content-Type") != "application/json" {
+			t.Fatalf("unexpectedly stripped Content-Type")
+		}
+		orig := "agent-12345678-1234-4234-8234-1234567890ab"
+		scopedA := scopeRequestIDForAccount(orig, "acc-a")
+		scopedB := scopeRequestIDForAccount(orig, "acc-b")
+		if scopedA == orig || scopedB == orig || scopedA == scopedB || !strings.HasPrefix(scopedA, "agent-") {
+			t.Fatalf("unexpected scoped request IDs: A=%q B=%q", scopedA, scopedB)
+		}
+	})
+}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -37,6 +38,9 @@ func newOfficialUpstreamRequest(r *http.Request, fullURL string, body []byte) (*
 		return nil, err
 	}
 	for name, values := range r.Header {
+		if isHopByHopHeader(name) || isProxyForwardHeader(name) {
+			continue
+		}
 		for _, value := range values {
 			req.Header.Add(name, value)
 		}
@@ -45,6 +49,23 @@ func newOfficialUpstreamRequest(r *http.Request, fullURL string, body []byte) (*
 	req.Header.Del("Content-Length")
 	stripInternalRequestHeaders(req.Header)
 	return req, nil
+}
+
+func isProxyForwardHeader(key string) bool {
+	switch strings.ToLower(key) {
+	case "proxy-connection", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded":
+		return true
+	}
+	return false
+}
+
+// stripProxyForwardHeaders 清理本地反代与转发链产生的特征头，避免暴露代理痕迹。
+func stripProxyForwardHeaders(header http.Header) {
+	for key := range header {
+		if isProxyForwardHeader(key) {
+			delete(header, key)
+		}
+	}
 }
 
 // stripInternalRequestHeaders 保留网关内的日志归属，禁止将内部用途及会话头发送给上游。
@@ -57,11 +78,13 @@ func stripInternalRequestHeaders(header http.Header) {
 	}
 }
 
-// stripCrossAccountTraceHeaders 在跨账号接力发送前剥离调用端跨号追踪与客户端实验指纹头。
+// stripCrossAccountTraceHeaders 在跨账号接力发送前剥离调用端跨号追踪、会话绑定与客户端实验指纹头。
 func stripCrossAccountTraceHeaders(header http.Header) {
 	for key := range header {
 		switch strings.ToLower(key) {
-		case "traceparent", "tracestate", "x-cloud-trace-context", "x-request-id", "x-client-data":
+		case "traceparent", "tracestate", "x-cloud-trace-context", "x-request-id", "x-client-data",
+			"x-goog-user-project", "x-goog-visitor-id", "cookie",
+			"x-forwarded-for", "x-real-ip", "forwarded":
 			delete(header, key)
 		}
 	}
@@ -216,22 +239,18 @@ func rewriteModelInUpstreamURL(fullURL, targetWireModel string) string {
 	return parsed.String()
 }
 
+var standardUUIDPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
 func scopeRequestIDForAccount(requestID, accountID string) string {
-	parts := strings.Split(requestID, "/")
-	if len(parts) < 2 {
+	if requestID == "" {
 		return requestID
 	}
-	changed := false
-	for i := 1; i < len(parts); i++ {
-		if isStandardUUID(parts[i]) {
-			parts[i] = deriveScopedUUID(accountID, parts[i])
-			changed = true
-		}
-	}
-	if !changed {
+	if !standardUUIDPattern.MatchString(requestID) {
 		return requestID
 	}
-	return strings.Join(parts, "/")
+	return standardUUIDPattern.ReplaceAllStringFunc(requestID, func(matched string) string {
+		return deriveScopedUUID(accountID, matched)
+	})
 }
 
 func isStandardUUID(s string) bool {
@@ -312,6 +331,9 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 	proxy.Director = func(req *http.Request) {
 		originalDirector(req)
 		stripInternalRequestHeaders(req.Header)
+		stripProxyForwardHeaders(req.Header)
+		// 显式置 nil 抑制 httputil.ReverseProxy 自动追加 X-Forwarded-For: 127.0.0.1。
+		req.Header["X-Forwarded-For"] = nil
 		req.URL.Path = cleanPath
 		req.Host = targetURL.Host
 		req.Header.Set("Host", targetURL.Host)

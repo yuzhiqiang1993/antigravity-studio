@@ -140,6 +140,11 @@ func (s *Server) writeOfficialCatalogSuccess(
 		})
 	}
 	officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, cfg)
+	if catalog.ShouldBypassCatalogModification(rawStr, cfg, proxyPort) {
+		w.WriteHeader(respStatus)
+		_, _ = w.Write(respBody)
+		return
+	}
 	if modified, modErr := catalog.BuildModifiedCatalog(rawStr, cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(modified))

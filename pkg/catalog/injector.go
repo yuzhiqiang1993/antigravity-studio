@@ -13,6 +13,37 @@ import (
 // officialHosts 需要在注入报文里被重写为本地代理端口的官方地址。
 var officialHosts = network.DefaultCloudCodeHosts()
 
+// ShouldBypassCatalogModification 判断官方目录报文是否存在任意实质修改需求。
+// 无禁用模型、无官方压缩策略、无 BYOK 注入、无顶层 error 且无需重写官方地址时返回 true，
+// 允许代理直接原样透传上游字节流，避免不必要的 JSON 重序列化。
+func ShouldBypassCatalogModification(rawBody string, cfg *model.AppConfig, proxyPort int) bool {
+	if cfg == nil || strings.TrimSpace(rawBody) == "" {
+		return false
+	}
+	if len(cfg.DisabledOfficialCatalogModelIDs) > 0 {
+		return false
+	}
+	for _, assignment := range cfg.CompressionPolicyAssignments {
+		if assignment.TargetType == model.CompressionTargetOfficialCatalog && model.NormalizeModelID(assignment.TargetID) != "" {
+			return false
+		}
+	}
+	if HasCustomModels(cfg) {
+		return false
+	}
+	if strings.Contains(rawBody, `"error"`) {
+		return false
+	}
+	if proxyPort > 0 {
+		for _, host := range officialHosts {
+			if strings.Contains(rawBody, host) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // BuildModifiedCatalog 生成经本地注入处理后的官方目录 JSON 报文。
 //
 // 处理链路：
