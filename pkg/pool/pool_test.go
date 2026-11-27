@@ -522,7 +522,7 @@ func TestAccountPool_GetCooldownScopesByAccount(t *testing.T) {
 	p.GetCooldownTracker().Record429(accB.ID, "quota/claude", 0, 100)
 	// 2. 连续 3 次 429 触发 accC 断路器熔断（即使 MarkCooldown 为 0）
 	for i := 0; i < pool.FailuresToTrip; i++ {
-		p.GetCircuitBreaker().RecordFailure(accC.ID, "gemini-argon", 429)
+		p.GetCircuitBreaker().RecordFailure(accC.ID, "claude", 429)
 	}
 
 	got := p.GetCooldownScopesByAccount()
@@ -532,8 +532,8 @@ func TestAccountPool_GetCooldownScopesByAccount(t *testing.T) {
 	if len(got[accB.ID]) != 1 || got[accB.ID][0] != "quota/claude" {
 		t.Fatalf("accB scopes = %v, want [quota/claude]", got[accB.ID])
 	}
-	if len(got[accC.ID]) != 1 || got[accC.ID][0] != "gemini-argon" {
-		t.Fatalf("accC scopes = %v, want [gemini-argon]", got[accC.ID])
+	if len(got[accC.ID]) != 1 || got[accC.ID][0] != "claude" {
+		t.Fatalf("accC scopes = %v, want [claude]", got[accC.ID])
 	}
 
 	// 3. 当 accB 拿到更新的健康快照后，GetCooldownScopesByAccount 自动释放已恢复的配额锁
@@ -547,7 +547,7 @@ func TestAccountPool_GetCooldownScopesByAccount(t *testing.T) {
 	if len(after[accA.ID]) != 0 || len(after[accB.ID]) != 0 {
 		t.Fatalf("expected recovered accA/accB cleared, got %v", after)
 	}
-	if len(after[accC.ID]) != 1 || after[accC.ID][0] != "gemini-argon" {
+	if len(after[accC.ID]) != 1 || after[accC.ID][0] != "claude" {
 		t.Fatalf("expected accC circuit breaker remain active, got %v", after[accC.ID])
 	}
 }

@@ -362,7 +362,7 @@ func resolveAuxiliaryActiveHostIDs(s *StudioService, accounts []model.AccountInf
 
 func formatAuxiliaryPoolNoAccountReason(s *StudioService, modelID, lang string) string {
 	if s != nil && s.accountPool != nil {
-		diag := s.accountPool.DiagnosePreflight(pool.ResolveQuotaFamily(modelID), modelID)
+		diag := s.accountPool.DiagnosePreflight(pool.ResolveModelFamily(modelID), modelID)
 		switch diag.Reason {
 		case model.PreflightNoAccountReasonModelUnsupported:
 			return hudLocalizedText(lang,

@@ -81,7 +81,7 @@ func TestControlPlane503RetryDoesNotLeaseGenerationProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"primary", "backup"} {
-		if err := s.accountStore.SaveQuotaSnapshot(id, proxyArgonQuota(id, true)); err != nil {
+		if err := s.accountStore.SaveQuotaSnapshot(id, proxyGeminiQuota(id)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,7 +144,7 @@ func TestControlPlaneRetriesPreserveGenerationServing(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, id := range []string{"primary", "backup"} {
-					if err := s.accountStore.SaveQuotaSnapshot(id, proxyArgonQuota(id, true)); err != nil {
+					if err := s.accountStore.SaveQuotaSnapshot(id, proxyGeminiQuota(id)); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -311,26 +311,22 @@ func TestOfficialTransportFailuresReportOnce(t *testing.T) {
 	}
 }
 
-func proxyArgonQuota(id string, shared bool) model.AccountQuotaSnapshot {
+func proxyGeminiQuota(id string) model.AccountQuotaSnapshot {
 	family, reset := "gemini", time.Now().Add(time.Hour).Unix()
 	weekly := model.ModelQuotaInfo{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset}
 	five := weekly
 	five.ID = "gemini-5h"
 	five.Window = model.QuotaWindowFiveHour
-	snap := model.AccountQuotaSnapshot{AccountID: id, FetchedAt: 100, Groups: []model.QuotaGroup{{Family: family, Buckets: []model.ModelQuotaInfo{weekly, five}}}}
-	for _, id := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
-		q := weekly
-		q.ID = id
+	snap := model.AccountQuotaSnapshot{AccountID: id, FetchedAt: 100, Groups: []model.QuotaGroup{{ID: "gemini", Family: family, Buckets: []model.ModelQuotaInfo{weekly, five}}}}
+	for _, mid := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low", "gemini-2.5-pro"} {
+		q := five
+		q.ID = mid
 		snap.Models = append(snap.Models, q)
-	}
-	if !shared {
-		weekly.ID = "gemini-argon-weekly"
-		snap.Groups = append(snap.Groups, model.QuotaGroup{ID: model.QuotaGroupGeminiArgon, Family: family, Buckets: []model.ModelQuotaInfo{weekly}})
 	}
 	return snap
 }
 
-func runArgonFeedbackRequest(t *testing.T, s *Server) *httptest.ResponseRecorder {
+func runGeminiFeedbackRequest(t *testing.T, s *Server) *httptest.ResponseRecorder {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -341,45 +337,37 @@ func runArgonFeedbackRequest(t *testing.T, s *Server) *httptest.ResponseRecorder
 	return recorder
 }
 
-func TestOfficialArgonFeedbackUsesAttemptStartSnapshot(t *testing.T) {
-	for _, shared := range []bool{false, true} {
-		t.Run(map[bool]string{false: "independent", true: "shared"}[shared], func(t *testing.T) {
-			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
-			if err := s.accountStore.SaveQuotaSnapshot("primary", proxyArgonQuota("primary", shared)); err != nil {
-				t.Fatal(err)
-			}
-			attempts := 0
-			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
-				attempts++
-				fresh := proxyArgonQuota("primary", !shared)
-				fresh.FetchedAt = 200
-				if err := s.accountStore.SaveQuotaSnapshot("primary", fresh); err != nil {
-					t.Fatal(err)
-				}
-				return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"details":[{"reason":"QUOTA_EXHAUSTED"}]}}`)), Request: r}, nil
-			})}
-			response := runArgonFeedbackRequest(t, s)
-			if response.Code != 429 || attempts != 1 {
-				t.Fatalf("status=%d attempts=%d", response.Code, attempts)
-			}
-			want, other := "quota/gemini-argon", "quota/gemini"
-			if shared {
-				want, other = other, want
-			}
-			ct := s.accountPool.GetCooldownTracker()
-			if !ct.IsCoolingDown("primary", want) || ct.IsCoolingDown("primary", other) {
-				t.Fatal("feedback followed refreshed quota pool instead of attempt-start pool")
-			}
-			_, ordinary := s.accountPool.GetTelemetry().GetEWMA("primary", "gemini")
-			_, argon := s.accountPool.GetTelemetry().GetEWMA("primary", model.QuotaGroupGeminiArgon)
-			if ordinary != 1 || argon != .95 {
-				t.Fatalf("group telemetry ordinary=%g argon=%g", ordinary, argon)
-			}
-		})
+func TestOfficialFeedbackUsesAttemptStartSnapshot(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.accountStore.SaveQuotaSnapshot("primary", proxyGeminiQuota("primary")); err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		attempts++
+		fresh := proxyGeminiQuota("primary")
+		fresh.FetchedAt = 200
+		if err := s.accountStore.SaveQuotaSnapshot("primary", fresh); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"details":[{"reason":"QUOTA_EXHAUSTED"}]}}`)), Request: r}, nil
+	})}
+	response := runGeminiFeedbackRequest(t, s)
+	if response.Code != 429 || attempts != 1 {
+		t.Fatalf("status=%d attempts=%d", response.Code, attempts)
+	}
+	ct := s.accountPool.GetCooldownTracker()
+	if !ct.IsCoolingDown("primary", "quota/gemini") || ct.IsCoolingDown("primary", "quota/claude") {
+		t.Fatal("feedback did not lock attempt-start gemini quota scope")
+	}
+	_, claude := s.accountPool.GetTelemetry().GetEWMA("primary", "claude")
+	_, gemini := s.accountPool.GetTelemetry().GetEWMA("primary", "gemini")
+	if claude != 1 || gemini != .95 {
+		t.Fatalf("family telemetry claude=%g gemini=%g", claude, gemini)
 	}
 }
 
-func TestArgonEnabledSingleAccountRequiresModelPermission(t *testing.T) {
+func TestEnabledSingleAccountRequiresModelPermission(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
 	if err := s.accountStore.SaveAccounts(s.accountStore.GetAccounts()[:1]); err != nil {
 		t.Fatal(err)
@@ -389,7 +377,7 @@ func TestArgonEnabledSingleAccountRequiresModelPermission(t *testing.T) {
 		called = true
 		return nil, errors.New("must not contact upstream")
 	})}
-	response := runArgonFeedbackRequest(t, s)
+	response := runGeminiFeedbackRequest(t, s)
 	if called || response.Code != 429 || !strings.Contains(response.Body.String(), "gemini-4-argon-high") {
 		t.Fatalf("called=%t status=%d body=%s", called, response.Code, response.Body.String())
 	}

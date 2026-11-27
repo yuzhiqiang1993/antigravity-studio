@@ -306,7 +306,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		if !p.relayDisabled && (p.strictPoolReq || (p.isAiChat && pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon)) {
+		if !p.relayDisabled && p.strictPoolReq {
 			return false
 		}
 		if p.lastInspection.FailureKind == "quota_exhausted" {

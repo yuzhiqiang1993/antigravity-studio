@@ -84,19 +84,6 @@ func (s *AccountStore) loadQuotas() error {
 	if qData.Snapshots == nil {
 		qData.Snapshots = make(map[string]model.AccountQuotaSnapshot)
 	}
-	normalized := false
-	for id, snap := range qData.Snapshots {
-		if snap.NormalizeLegacySharedGeminiPools() {
-			qData.Snapshots[id] = snap
-			normalized = true
-		}
-	}
-	if normalized {
-		// 仅尝试写回自愈后的存量快照，写回失败不阻断启动加载。
-		if err := s.persistQuotaSnapshots(qData.Version, qData.Snapshots); err == nil {
-			return nil
-		}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.quotaVersion = qData.Version

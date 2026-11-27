@@ -54,7 +54,7 @@ type AccountQuotaSnapshot struct {
 	IneligibleReason  string           `json:"ineligibleReason,omitempty"`
 	IneligibleMessage string           `json:"ineligibleMessage,omitempty"`
 	ProChannelTier    ProChannelTier   `json:"proChannelTier"`
-	// HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（Argon 与高阶 Claude Opus）。
+	// HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（新一代 Gemini 4+ 与高阶 Claude Opus）。
 	// 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
 	HasAdvancedModelsCohort bool       `json:"hasAdvancedModelsCohort,omitempty"`
 	AICredits         *float64         `json:"aiCredits,omitempty"`
@@ -65,10 +65,7 @@ type AccountQuotaSnapshot struct {
 	ErrorMessage      *string          `json:"errorMessage,omitempty"`
 }
 
-// QuotaGroupGeminiArgon 标识独立 Argon 配额池；其模型族仍为 gemini。
-const QuotaGroupGeminiArgon = "gemini-argon"
-
-// QuotaGroup 配额分组。ID 区分同族独立配额池；旧快照可能没有 ID。
+// QuotaGroup 配额分组。ID 区分配额组；旧快照可能没有 ID。
 type QuotaGroup struct {
 	ID          string           `json:"id,omitempty"`
 	Family      string           `json:"family"`
@@ -77,125 +74,24 @@ type QuotaGroup struct {
 	Buckets     []ModelQuotaInfo `json:"buckets"`
 }
 
-// HasArgonIdentity 只识别额度身份，不代表账号拥有任何具体变体的权限。
-func (q ModelQuotaInfo) HasArgonIdentity() bool {
-	return (q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), QuotaGroupGeminiArgon)) ||
-		strings.Contains(strings.ToLower(q.ID+" "+q.RuntimeModelID+" "+q.DisplayName), "argon")
-}
-
-// IsMisclassifiedSharedGeminiGroup 识别历史快照中因描述文本命中 "argon" 而被误标为
-// gemini-argon 的普通 Gemini 共享组。
-func (g QuotaGroup) IsMisclassifiedSharedGeminiGroup(isArgon func(ModelQuotaInfo) bool) bool {
-	if !strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) {
-		return false
-	}
-	displayName := strings.TrimSpace(g.DisplayName)
-	if displayName == "" || strings.Contains(strings.ToLower(displayName), "argon") {
-		return false
-	}
-	if len(g.Buckets) == 0 {
-		return false
-	}
-	for _, b := range g.Buckets {
-		if b.HasArgonIdentity() || (isArgon != nil && isArgon(b)) {
-			return false
-		}
-	}
-	return true
-}
-
-// IsIndependentArgonGroup 判断分组是否为真正的独立 Argon 配额组。
-func (g QuotaGroup) IsIndependentArgonGroup(isArgon func(ModelQuotaInfo) bool) bool {
-	return strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) && !g.IsMisclassifiedSharedGeminiGroup(isArgon)
-}
-
-// BucketMatchesScope 按桶而非整组匹配，兼容旧快照在普通 Gemini 组内存放独立 Argon 周桶，
-// 以及历史快照中被误标为 gemini-argon 的普通 Gemini 共享组。
-func (g QuotaGroup) BucketMatchesScope(b ModelQuotaInfo, scope string, isArgon func(ModelQuotaInfo) bool) bool {
-	if g.IsIndependentArgonGroup(isArgon) || b.HasArgonIdentity() || (isArgon != nil && isArgon(b)) {
-		return scope == QuotaGroupGeminiArgon
-	}
+// BucketMatchesScope 判断配额分组是否属于目标模型族（兼容仅填 ID 的旧快照）。
+func (g QuotaGroup) BucketMatchesScope(scope string) bool {
 	family := strings.TrimSpace(g.Family)
 	if family == "" {
 		family = strings.TrimSpace(g.ID)
 	}
-	if strings.EqualFold(family, QuotaGroupGeminiArgon) {
-		family = "gemini"
-	}
-	return scope != QuotaGroupGeminiArgon && strings.EqualFold(family, scope)
-}
-
-// HasIndependentArgonQuota 优先使用 summary；只有 Models 的旧快照才用 Argon 周槽判断。
-func (s *AccountQuotaSnapshot) HasIndependentArgonQuota(isArgon func(ModelQuotaInfo) bool) bool {
-	if s == nil {
-		return false
-	}
-	for _, g := range s.Groups {
-		if g.IsIndependentArgonGroup(isArgon) {
-			return true
-		}
-		for _, b := range g.Buckets {
-			if b.HasArgonIdentity() || (isArgon != nil && isArgon(b)) {
-				return true
-			}
-		}
-	}
-	if len(s.Groups) == 0 {
-		for _, q := range s.Models {
-			if q.Window == QuotaWindowWeekly && (q.HasArgonIdentity() || (isArgon != nil && isArgon(q))) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// NormalizeLegacySharedGeminiPools 修正历史快照中因描述文本含 "argon" 而被误标为
-// gemini-argon 的普通 Gemini 共享分组，并同步修复共享池下 Argon 模型的误判窗口。
-func (s *AccountQuotaSnapshot) NormalizeLegacySharedGeminiPools() bool {
-	if s == nil {
-		return false
-	}
-	changed := false
-	for i := range s.Groups {
-		g := &s.Groups[i]
-		if !g.IsMisclassifiedSharedGeminiGroup(nil) {
-			continue
-		}
-		g.ID = "gemini"
-		if strings.TrimSpace(g.Family) == "" || strings.EqualFold(strings.TrimSpace(g.Family), QuotaGroupGeminiArgon) {
-			g.Family = "gemini"
-		}
-		if strings.TrimSpace(g.Label) == "" || strings.EqualFold(strings.TrimSpace(g.Label), "Gemini Argon") {
-			g.Label = "Gemini"
-		}
-		changed = true
-	}
-	if !changed {
-		return false
-	}
-	if !s.HasIndependentArgonQuota(nil) {
-		for i := range s.Models {
-			m := &s.Models[i]
-			if m.Window == QuotaWindowWeekly && m.HasArgonIdentity() {
-				m.Window = QuotaWindowFiveHour
-			}
-		}
-	}
-	return true
+	return strings.EqualFold(family, strings.TrimSpace(scope))
 }
 
 const minAdvancedOpusScore = 1550 // Claude Opus 5.5+（排除旧世代 Claude Opus 4.x）
 
 var (
-	argonWordRe          = regexp.MustCompile(`(?i)\bargon\b`)
 	advancedGeminiWordRe = regexp.MustCompile(`(?i)\b(?:neon|carbon|hydrogen|argon)\b`)
 	sonarWordRe          = regexp.MustCompile(`(?i)\bsonar\b`)
-	argonNegatedRe       = regexp.MustCompile(`(?i)^not[-_\s]`)
+	negatedModelRe       = regexp.MustCompile(`(?i)^not[-_\s]`)
 	windowSuffixRe       = regexp.MustCompile(`(?i)(?:-weekly|-5h|-daily)$`)
 	placeholderIDRe      = regexp.MustCompile(`(?i)^model_placeholder_m\d+$`)
 	capabilityTierTailRe = regexp.MustCompile(`(?i)(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$`)
-	argonModelIDRe       = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
 	advancedGeminiIDRe   = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini-(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
 	claudeOpusModelRe    = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
 )
@@ -209,31 +105,9 @@ func CapabilityModelBaseKey(rawID string) string {
 	return lower
 }
 
-func isArgonCapabilityModel(q ModelQuotaInfo) bool {
-	lowerID := strings.ToLower(strings.TrimSpace(q.ID))
-	if lowerID == "" || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) || argonNegatedRe.MatchString(lowerID) {
-		return false
-	}
-	if q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), QuotaGroupGeminiArgon) {
-		return true
-	}
-	if argonModelIDRe.MatchString(lowerID) {
-		return true
-	}
-	normalizedID := strings.TrimPrefix(lowerID, "models/")
-	display := strings.ToLower(strings.TrimSpace(q.DisplayName))
-	if display == "" || display == normalizedID || argonNegatedRe.MatchString(display) || sonarWordRe.MatchString(display) {
-		return false
-	}
-	return argonWordRe.MatchString(display)
-}
-
 func isAdvancedGeminiCohortModel(q ModelQuotaInfo) bool {
-	if isArgonCapabilityModel(q) {
-		return true
-	}
 	lowerID := strings.ToLower(strings.TrimSpace(q.ID))
-	if lowerID == "" || q.IsInternal || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) || argonNegatedRe.MatchString(lowerID) {
+	if lowerID == "" || q.IsInternal || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) || negatedModelRe.MatchString(lowerID) {
 		return false
 	}
 	if advancedGeminiIDRe.MatchString(lowerID) {
@@ -241,7 +115,7 @@ func isAdvancedGeminiCohortModel(q ModelQuotaInfo) bool {
 	}
 	normalizedID := strings.TrimPrefix(lowerID, "models/")
 	display := strings.ToLower(strings.TrimSpace(q.DisplayName))
-	if display == "" || display == normalizedID || argonNegatedRe.MatchString(display) || sonarWordRe.MatchString(display) {
+	if display == "" || display == normalizedID || negatedModelRe.MatchString(display) || sonarWordRe.MatchString(display) {
 		return false
 	}
 	return advancedGeminiWordRe.MatchString(display)

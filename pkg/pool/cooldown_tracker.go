@@ -227,10 +227,6 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		return false
 	}
 	if scope, ok := strings.CutPrefix(family, "quota/"); ok {
-		// An independent pool disappearing must not recover from shared Gemini evidence.
-		if scope == model.QuotaGroupGeminiArgon {
-			return hasIndependentArgonQuota(snap) && eligibleArgonQuota(snap, 0, time.Now().Unix())
-		}
 		buckets := FamilyFiveHourQuotas(snap, scope)
 		if weekly := FamilyWeeklyQuota(snap, scope); weekly != nil {
 			buckets = append(buckets, *weekly)

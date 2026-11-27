@@ -19,9 +19,6 @@ func (p *officialPipeline) handlePreflightRejected() {
 	s := p.server
 	family := pool.ResolveModelFamily(p.modelID)
 	familyName := family
-	if pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon {
-		familyName = "Gemini Argon"
-	}
 	if familyName == "" {
 		familyName = "Gemini"
 	} else {

@@ -37,18 +37,6 @@ func wakeTargetBindings(state *model.AccountWakeItemState, account *model.Accoun
 			currentStatus:  &account.GeminiStatus,
 		},
 		{
-			target:         model.AccountWakeTargetArgon,
-			skipMessage:    "该账号未开放 Argon 权限，已跳过",
-			successMessage: "Argon 额度窗口已激活",
-			errorPrefix:    "ARGON: ",
-			skipped:        &state.ArgonSkipped,
-			model:          &state.ArgonModel,
-			success:        &state.ArgonSuccess,
-			message:        &state.ArgonMessage,
-			response:       &state.ArgonResponse,
-			assignedStatus: &state.ArgonAssignedStatus,
-		},
-		{
 			target:         model.AccountWakeTargetClaude,
 			skipMessage:    "该账号无 Claude 访问权限，已跳过",
 			successMessage: "Claude 额度窗口已激活",
@@ -142,14 +130,11 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 		}
 	}
 	hasSnapshotModels := snap != nil && !snap.IsForbidden && !snap.IsError && len(snap.Models) > 0
-	confirmedSharedArgonPool := snap != nil && !snap.IsForbidden && !snap.IsError &&
-		len(snap.Groups) > 0 && !snap.HasIndependentArgonQuota(nil)
 
 	var (
 		executedTargets int
 		successCount    int
 		rateLimited     bool
-		geminiQueued    bool
 		errs            []string
 		tasks           []func()
 	)
@@ -163,14 +148,6 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 			*spec.skipped = ptr(true)
 			*spec.message = ptr(spec.skipMessage)
 			continue
-		}
-		if spec.target == model.AccountWakeTargetArgon && geminiQueued && confirmedSharedArgonPool {
-			*spec.skipped = ptr(true)
-			*spec.message = ptr("与 Gemini 共用配额池，已随 Gemini 激活跳过")
-			continue
-		}
-		if spec.target == model.AccountWakeTargetGemini {
-			geminiQueued = true
 		}
 		executedTargets++
 		*spec.model = ptr(candidates[0])

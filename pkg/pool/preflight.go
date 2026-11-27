@@ -87,7 +87,8 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 	supported := make([]model.AccountInfo, 0, len(candidates))
 	results := make([]AdmissionResult, 0, len(candidates))
 	for _, acc := range candidates {
-		if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
+		snap := snapshotForAccount(quotas, acc.ID)
+		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, modelID, quotas) {
 			continue
 		}
 		supported = append(supported, acc)
@@ -152,6 +153,9 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 			hasProviderOrModelRejected = true
 			continue
 		}
+		if res.Rejection == AdmissionRejectedCredential {
+			continue
+		}
 		hasSupportedNonZeroCandidate = true
 		snap := res.Snapshot
 		belowThreshold := snap != nil && IsAccountBelowThreshold(snap, quotaFamily, opts.MinPercent)
@@ -204,7 +208,7 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 	if hasAnyBreakerBlock {
 		return model.PreflightNoAccountReasonAllCircuitBroken
 	}
-	if hasProviderOrModelRejected {
+	if hasProviderOrModelRejected && !hasSupportedNonZeroCandidate {
 		return model.PreflightNoAccountReasonModelUnsupported
 	}
 
@@ -299,17 +303,6 @@ func (p *AccountPool) accountTransientRateLimitWait(
 		}
 	}
 	group := ResolveQuotaFamily(accRoutingID)
-	if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(modelID) == group && p.cooldownTracker != nil {
-		variants := ResolveKnownArgonVariantIDs(quotas)
-		if len(variants) == 0 {
-			return 0
-		}
-		for _, variant := range variants {
-			if p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
-				return 0
-			}
-		}
-	}
 
 	var cdWait, cbWait time.Duration
 	if p.cooldownTracker != nil {
@@ -342,17 +335,6 @@ func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.Accou
 		p.cooldownTracker.IsCoolingDown(accID, "quota/"+ResolveQuotaScope(snap, modelID, quotas)) ||
 		!passModelCooldown(accID, snap, modelID, p.cooldownTracker, accRoutingID) {
 		return "", false
-	}
-	if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(modelID) == group {
-		variants := ResolveKnownArgonVariantIDs(quotas)
-		if len(variants) == 0 {
-			return "", false
-		}
-		for _, variant := range variants {
-			if p.cooldownTracker.IsCoolingDown(accID, modelCooldownScope(variant)) {
-				return "", false
-			}
-		}
 	}
 	return group, true
 }
@@ -403,11 +385,7 @@ func (p *AccountPool) selectSingleSoftBypassAccount(
 		return nil
 	}
 	if snap != nil {
-		if group == model.QuotaGroupGeminiArgon {
-			if !eligibleArgonQuota(snap, 0, time.Now().Unix()) {
-				return nil
-			}
-		} else if buckets := append(familyWeeklyQuotas(snap, group), familyFiveHourQuotas(snap, group)...); !allQuotaBalancesPositive(buckets) {
+		if buckets := append(familyWeeklyQuotas(snap, group), familyFiveHourQuotas(snap, group)...); !allQuotaBalancesPositive(buckets) {
 			return nil
 		}
 	}

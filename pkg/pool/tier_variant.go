@@ -12,10 +12,10 @@ var displayLevelTokens = []string{
 	"medium", "auto", "custom", "default", "high", "max", "low", "off", "minimal",
 }
 
-// isFamilyLevelModelID 判断输入标识是否仅为模型族/调度组名称而非具体模型。
+// isFamilyLevelModelID 判断输入标识是否仅为模型族名称而非具体模型。
 func isFamilyLevelModelID(raw string) bool {
 	norm := strings.ToLower(model.NormalizeModelID(raw))
-	return norm == "" || norm == "gemini" || norm == "claude" || norm == model.QuotaGroupGeminiArgon
+	return norm == "" || norm == "gemini" || norm == "claude"
 }
 
 func isPlaceholderModelID(norm string) bool {
@@ -76,19 +76,13 @@ func isNonTieredExactModel(rawID, displayName string) bool {
 }
 
 func modelQuotaInfoFamily(q model.ModelQuotaInfo) string {
-	if isArgonQuota(q) ||
-		(q.RuntimeModelID != "" && ResolveQuotaFamily(q.RuntimeModelID) == model.QuotaGroupGeminiArgon) ||
-		q.HasArgonIdentity() {
-		return model.QuotaGroupGeminiArgon
-	}
 	if q.Family != nil && strings.TrimSpace(*q.Family) != "" {
-		fam := strings.ToLower(strings.TrimSpace(*q.Family))
-		if fam == model.QuotaGroupGeminiArgon {
-			return model.QuotaGroupGeminiArgon
-		}
-		return ResolveModelFamily(fam)
+		return ResolveModelFamily(strings.TrimSpace(*q.Family))
 	}
-	return ResolveQuotaFamily(q.ID)
+	if q.RuntimeModelID != "" && !isPlaceholderModelID(strings.ToUpper(model.NormalizeModelID(q.RuntimeModelID))) {
+		return ResolveModelFamily(q.RuntimeModelID)
+	}
+	return ResolveModelFamily(q.ID)
 }
 
 func resolveRequestedExactModelMeta(modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (quotaFamily, exactDisplayName string, ok bool) {
@@ -128,9 +122,9 @@ func resolveRequestedExactModelMeta(modelID string, poolQuotas ...map[string]mod
 	if !found || !isNonTieredExactModel(id, disp) {
 		return "", "", false
 	}
-	fam := ResolveQuotaFamily(id)
-	if strings.Contains(strings.ToLower(disp), "argon") {
-		fam = model.QuotaGroupGeminiArgon
+	fam := ResolveModelFamily(id)
+	if isPlaceholderModelID(strings.ToUpper(id)) {
+		fam = ResolveModelFamily(disp)
 	}
 	return fam, disp, true
 }

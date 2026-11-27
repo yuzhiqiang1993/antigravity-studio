@@ -9,14 +9,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// ResolveQuotaScope resolves the consumed pool, not the model family or scheduling group.
+// ResolveQuotaScope 返回目标模型对应的额度池作用域（当前统一为 "gemini" 或 "claude"）。
 func ResolveQuotaScope(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) string {
 	routingID, _ := accountRoutingModelID(snap, modelID, poolQuotas...)
-	group := ResolveQuotaFamily(routingID)
-	if group == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
-		return "gemini"
-	}
-	return group
+	return ResolveQuotaFamily(routingID)
 }
 
 func snapshotForAccount(quotas map[string]model.AccountQuotaSnapshot, accountID string) *model.AccountQuotaSnapshot {
@@ -73,18 +69,6 @@ func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, 
 	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID, poolQuotas...)) ||
 		!passModelCooldown(acc.ID, snap, modelID, tracker, routingID) {
 		return false
-	}
-	// A group-only dashboard cannot promise a particular permitted variant.
-	if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(modelID) == group {
-		variants := resolveArgonVariantsForScope(snap, poolQuotas...)
-		if len(variants) == 0 {
-			return false
-		}
-		for _, variant := range variants {
-			if tracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
-				return false
-			}
-		}
 	}
 	return true
 }
@@ -143,6 +127,31 @@ func (p *AccountPool) reserveDecision(decision *model.AccountSelectionDecision, 
 	reservation, ok := p.circuitBreaker.AcquireLease(decision.SelectedAccount.ID, group)
 	decision.Reservation = reservation
 	return ok
+}
+
+// Direct routing cannot bypass exact model permissions or scoped feedback.
+func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID string, quotas map[string]model.AccountQuotaSnapshot) bool {
+	if acc == nil {
+		return false
+	}
+	p.cooldownTracker.CleanRecovered(quotas, 0)
+	snap := quotas[acc.ID]
+	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
+		return false
+	}
+	routingID, valid := accountRoutingModelID(&snap, modelID, quotas)
+	if !valid {
+		return false
+	}
+	if !passStage1ProviderMatch(*acc, &snap, routingID) || !passStage2Credential(*acc, &snap) ||
+		!passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
+		return false
+	}
+	group := ResolveQuotaFamily(routingID)
+	// Direct routing checks real balances, not rounded display percentages or pool thresholds.
+	// Validate every relevant bucket before minimum selection/deduplication can hide invalid evidence.
+	buckets := append(familyWeeklyQuotas(&snap, group), familyFiveHourQuotas(&snap, group)...)
+	return allQuotaBalancesPositive(buckets)
 }
 
 func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDecision, modelID string, quotas map[string]model.AccountQuotaSnapshot) bool {

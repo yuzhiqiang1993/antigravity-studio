@@ -46,13 +46,11 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 			f := NewFetcher(func(context.Context, string) (string, error) { return "synthetic-refreshed-token", nil }, nil, provider)
 			if mode == "quota" {
 				snapshot, err := f.FetchAccountQuotaContext(context.Background(), debugTestAccount())
-				if err != nil || snapshot == nil || snapshot.IsError || len(snapshot.Groups) != 2 || len(snapshot.Models) != 7 {
+				if err != nil || snapshot == nil || snapshot.IsError || len(snapshot.Groups) != 1 || len(snapshot.Models) != 7 {
 					t.Fatalf("quota chain = %+v, %v", snapshot, err)
 				}
-				for _, quota := range snapshot.Models {
-					if quota.ID == "gemini-4-argon" && quota.Window != "weekly" {
-						t.Fatalf("fetch must pass group evidence to model parsing: %+v", quota)
-					}
+				if snapshot.Groups[0].ID != "gemini" || snapshot.Groups[0].Family != "gemini" {
+					t.Fatalf("expected unified gemini group, got %+v", snapshot.Groups[0])
 				}
 			} else {
 				result := f.DebugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels")

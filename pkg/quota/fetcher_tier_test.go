@@ -330,7 +330,6 @@ func TestSelectProbeModelDynamicScoringAndExclusions(t *testing.T) {
 	}
 
 	emptyGot := selectProbeModel([]model.ModelQuotaInfo{
-		{ID: "gemini-4-argon-high"},
 		{ID: "tab_flash_lite_preview"},
 		{ID: "gemini-3.8-flash-disabled", Disabled: true},
 		{ID: "gemini-3.1-flash-image"},
@@ -392,13 +391,13 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 		t.Fatalf("expected 1 model quota, got %d", len(snapshot.Models))
 	}
 	if streamCalls.Load() != 0 {
-		t.Fatalf("expected Argon-only account not to burn inference probe, got %d calls", streamCalls.Load())
+		t.Fatalf("expected default quota fetch not to burn inference probe, got %d calls", streamCalls.Load())
+	}
+	if len(snapshot.Groups) != 1 || snapshot.Groups[0].ID != "gemini" || snapshot.Groups[0].Family != "gemini" {
+		t.Fatalf("expected unified gemini group, got %+v", snapshot.Groups)
 	}
 	if canon, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M801"); !ok || canon != "gemini-5-argon-pro" {
 		t.Fatalf("LookupPlaceholder(M801) = (%q, %v), want gemini-5-argon-pro", canon, ok)
-	}
-	if !reg.IsArgonIdentifier("MODEL_PLACEHOLDER_M801") {
-		t.Fatal("expected Channel 3 quota learning to classify M801 as Argon")
 	}
 }
 

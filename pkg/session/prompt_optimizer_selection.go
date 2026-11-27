@@ -18,33 +18,12 @@ const (
 	optimizeDenied
 )
 
-// 同一目录 ID 的额度身份可跨快照识别；是否支持该 ID 仍只看当前账号。
-func optimizeIsArgon(modelID string, quotas map[string]model.AccountQuotaSnapshot) bool {
-	if (model.ModelQuotaInfo{ID: modelID}).HasArgonIdentity() {
-		return true
-	}
-	for _, snap := range quotas {
-		if snap.IsForbidden || snap.IsError {
-			continue
-		}
-		for _, m := range snap.Models {
-			if strings.EqualFold(strings.TrimSpace(m.ID), modelID) && m.HasArgonIdentity() {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func optimizeModelQuota(snap model.AccountQuotaSnapshot, modelID string, argon bool) (support optimizeSupport, remaining float64) {
+func optimizeModelQuota(snap model.AccountQuotaSnapshot, modelID string) (support optimizeSupport, remaining float64) {
 	if snap.IsForbidden || snap.IsError {
 		return optimizeDenied, 0
 	}
 	family := strings.ToLower(modelID)
 	for _, m := range snap.Models {
-		if argon && m.Disabled && strings.HasSuffix(strings.ToLower(strings.TrimSpace(m.ID)), "-disabled") && m.HasArgonIdentity() {
-			return optimizeDenied, 0
-		}
 		if !strings.EqualFold(strings.TrimSpace(m.ID), modelID) {
 			continue
 		}
@@ -63,11 +42,6 @@ func optimizeModelQuota(snap model.AccountQuotaSnapshot, modelID string, argon b
 	// 第三方模型共用 Claude 汇总桶；无已知归属时只使用精确模型额度。
 	var scope string
 	switch {
-	case argon:
-		scope = "gemini"
-		if snap.HasIndependentArgonQuota(model.ModelQuotaInfo.HasArgonIdentity) {
-			scope = model.QuotaGroupGeminiArgon
-		}
 	case IsGeminiModel(family):
 		scope = "gemini"
 	case strings.Contains(family, "claude"), strings.Contains(family, "anthropic"), strings.Contains(family, "gpt"), strings.Contains(family, "openai"), strings.Contains(family, "3p"):
@@ -76,8 +50,11 @@ func optimizeModelQuota(snap model.AccountQuotaSnapshot, modelID string, argon b
 		return support, remaining
 	}
 	for _, g := range snap.Groups {
+		if !g.BucketMatchesScope(scope) {
+			continue
+		}
 		for _, b := range g.Buckets {
-			if b.Disabled || !g.BucketMatchesScope(b, scope, model.ModelQuotaInfo.HasArgonIdentity) {
+			if b.Disabled {
 				continue
 			}
 			if b.IsExhausted || b.RemainingFraction <= 0 {
@@ -105,7 +82,6 @@ func selectUsableOptimizeAccounts(
 		quotaFrac    float64
 		originalRank int
 	}
-	argon := optimizeIsArgon(modelID, quotas)
 	seen := make(map[string]struct{}, len(list)+1)
 	ranked := make([]rankedAcc, 0, len(list)+1)
 	rank := 0
@@ -128,7 +104,7 @@ func selectUsableOptimizeAccounts(
 		support := optimizeUnknown
 		if snap, ok := quotas[acc.ID]; ok {
 			var remaining float64
-			support, remaining = optimizeModelQuota(snap, modelID, argon)
+			support, remaining = optimizeModelQuota(snap, modelID)
 			if support == optimizeDenied {
 				return
 			}
@@ -215,7 +191,7 @@ func isPlaceholderOptimizeID(id string) bool {
 // IsExcludedOptimizeModel 判断模型 ID 是否应从提示词优化默认列表中排除（如内部/禁用/层级别名）。
 func IsExcludedOptimizeModel(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(model.NormalizeModelID(id)))
-	if lower == "" || isPlaceholderOptimizeID(lower) || strings.Contains(lower, "argon") {
+	if lower == "" || isPlaceholderOptimizeID(lower) {
 		return true
 	}
 	for _, prefix := range []string{"tab_", "chat_", "internal_", "byok-"} {

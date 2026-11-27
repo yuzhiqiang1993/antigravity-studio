@@ -74,7 +74,7 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 		nil,
 	)
 
-	// Case 1: 账号 A 拥有全部三个模型族的权限
+	// Case 1: 账号 A 拥有 Gemini 与 Claude 两个模型族的权限
 	accA := model.AccountInfo{
 		ID:      "acc-a",
 		Profile: model.AccountProfile{Email: "a@test.com", Tier: "PRO"},
@@ -94,18 +94,11 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	}
 	_ = accountStore.SaveQuotaSnapshot(accA.ID, snapA)
 
-	// 验证 Gemini 候选：按 agent_sort_order 排序
+	// 验证 Gemini 候选：按 agent_sort_order 排序，包含普通与 Gemini 4 模型
 	geminiCandidates := runner.resolveAccountWakeCandidates(accA, model.AccountWakeTargetGemini)
-	wantGemini := []string{"gemini-3.8-flash-high", "gemini-3.8-pro"}
+	wantGemini := []string{"gemini-3.8-flash-high", "gemini-4-argon", "gemini-3.8-pro"}
 	if !reflect.DeepEqual(geminiCandidates, wantGemini) {
 		t.Fatalf("accA Gemini candidates = %v, want %v", geminiCandidates, wantGemini)
-	}
-
-	// 验证 Argon 候选：成功提取
-	argonCandidates := runner.resolveAccountWakeCandidates(accA, model.AccountWakeTargetArgon)
-	wantArgon := []string{"gemini-4-argon"}
-	if !reflect.DeepEqual(argonCandidates, wantArgon) {
-		t.Fatalf("accA Argon candidates = %v, want %v", argonCandidates, wantArgon)
 	}
 
 	// 验证 Claude 候选：按官方顺序提取
@@ -115,7 +108,7 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 		t.Fatalf("accA Claude candidates = %v, want %v", claudeCandidates, wantClaude)
 	}
 
-	// Case 2: 账号 B 无 Argon 权限（快照中 Argon 为 disabled，无独立 Argon 组）
+	// Case 2: 账号 B 中禁用模型被排除，可用 Gemini 模型正常保留
 	accB := model.AccountInfo{
 		ID:      "acc-b",
 		Profile: model.AccountProfile{Email: "b@test.com", Tier: "PRO"},
@@ -130,12 +123,12 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	}
 	_ = accountStore.SaveQuotaSnapshot(accB.ID, snapB)
 
-	argonB := runner.resolveAccountWakeCandidates(accB, model.AccountWakeTargetArgon)
-	if len(argonB) != 0 {
-		t.Fatalf("accB should have empty Argon candidates, got %v", argonB)
+	geminiB := runner.resolveAccountWakeCandidates(accB, model.AccountWakeTargetGemini)
+	if !reflect.DeepEqual(geminiB, []string{"gemini-3.8-flash-high"}) {
+		t.Fatalf("accB Gemini candidates = %v, want [gemini-3.8-flash-high]", geminiB)
 	}
 
-	// Case 3: 账号 C 无 Claude 权限（且无 Argon 权限）
+	// Case 3: 账号 C 无 Claude 权限
 	accC := model.AccountInfo{
 		ID:           "acc-c",
 		ClaudeStatus: model.ProviderStatusRestricted,
@@ -152,10 +145,6 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	claudeC := runner.resolveAccountWakeCandidates(accC, model.AccountWakeTargetClaude)
 	if len(claudeC) != 0 {
 		t.Fatalf("accC should have empty Claude candidates, got %v", claudeC)
-	}
-	argonC := runner.resolveAccountWakeCandidates(accC, model.AccountWakeTargetArgon)
-	if len(argonC) != 0 {
-		t.Fatalf("accC should have empty Argon candidates, got %v", argonC)
 	}
 }
 
@@ -223,7 +212,6 @@ func TestWakeSingleAccount(t *testing.T) {
 
 	targets := []model.AccountWakeTarget{
 		model.AccountWakeTargetGemini,
-		model.AccountWakeTargetArgon, // 快照中没有 Argon，应该被自动跳过
 		model.AccountWakeTargetClaude,
 	}
 
@@ -239,9 +227,6 @@ func TestWakeSingleAccount(t *testing.T) {
 	}
 	if res.ClaudeSuccess == nil || !*res.ClaudeSuccess {
 		t.Fatalf("Claude should be success")
-	}
-	if res.ArgonSkipped == nil || !*res.ArgonSkipped {
-		t.Fatalf("Argon should be skipped")
 	}
 }
 
@@ -359,7 +344,7 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 	}
 }
 
-func TestWakeFallbackOrderModelDenialRuntimeFallbackAndSharedArgonSkip(t *testing.T) {
+func TestWakeFallbackOrderModelDenialAndRuntimeFallback(t *testing.T) {
 	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -398,9 +383,9 @@ func TestWakeFallbackOrderModelDenialRuntimeFallbackAndSharedArgonSkip(t *testin
 
 	runner := NewAccountWakeRunner(accountStore, nil, nil, func() []model.OfficialCatalogModel { return officialModels }, nil, nil)
 
-	// 1. 无快照盲测优先基础通用模型（flash 先于 neon，sonnet 先于 opus），并在每个 CatalogModelID 紧随其后追加 RuntimeModelID（不被 maxWakeModelCandidates=2 截断）
+	// 1. 无快照盲测优先基础通用模型（flash 先于 argon/neon，sonnet 先于 opus），并在每个 CatalogModelID 紧随其后追加 RuntimeModelID
 	gotGeminiBlind := runner.resolveAccountWakeCandidates(blindAcc, model.AccountWakeTargetGemini)
-	wantGeminiBlind := []string{"gemini-3.8-flash", "gemini-3.8-flash-rt", "gemini-4-neon", "gemini-4-neon-rt"}
+	wantGeminiBlind := []string{"gemini-3.8-flash", "gemini-3.8-flash-rt", "gemini-4-argon", "gemini-4-neon", "gemini-4-neon-rt"}
 	if !reflect.DeepEqual(gotGeminiBlind, wantGeminiBlind) {
 		t.Fatalf("blind Gemini candidates = %v, want %v", gotGeminiBlind, wantGeminiBlind)
 	}
@@ -410,7 +395,7 @@ func TestWakeFallbackOrderModelDenialRuntimeFallbackAndSharedArgonSkip(t *testin
 		t.Fatalf("blind Claude candidates = %v, want %v", gotClaudeBlind, wantClaudeBlind)
 	}
 	gotSharedGemini := runner.resolveAccountWakeCandidates(sharedAcc, model.AccountWakeTargetGemini)
-	if !reflect.DeepEqual(gotSharedGemini, []string{"gemini-3.8-flash", "gemini-3.8-flash-rt"}) {
+	if !reflect.DeepEqual(gotSharedGemini, []string{"gemini-4-argon", "gemini-3.8-flash", "gemini-3.8-flash-rt"}) {
 		t.Fatalf("shared Gemini candidates with RuntimeModelID fallback = %v", gotSharedGemini)
 	}
 
@@ -430,19 +415,9 @@ func TestWakeFallbackOrderModelDenialRuntimeFallbackAndSharedArgonSkip(t *testin
 		t.Fatalf("single-model 403 MODEL_ACCESS_DENIED must not assign RESTRICTED: err=%v assigned=%v", err, modelDenyRes.ClaudeAssignedStatus)
 	}
 
-	// 3. Gemini + Argon 同勾且确认共享池时跳过重复 Argon 请求；单独勾选 Argon 时仍正常执行
-	wakeCalls := 0
-	runner.wake = func(_ context.Context, acc *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
-		wakeCalls++
-		return &AccountWakeResult{AccountID: acc.ID, ModelID: cands[0], ExecutedModelID: cands[0], Success: true, ResponseText: "ok"}, nil
-	}
-	bothRes, err := runner.WakeSingle(context.Background(), sharedAcc.ID, []model.AccountWakeTarget{model.AccountWakeTargetGemini, model.AccountWakeTargetArgon}, "hi")
-	if err != nil || wakeCalls != 1 || bothRes.ArgonSkipped == nil || !*bothRes.ArgonSkipped {
-		t.Fatalf("expected Argon skipped under shared Gemini pool: calls=%d skipped=%v err=%v", wakeCalls, bothRes.ArgonSkipped, err)
-	}
-	onlyArgonRes, err := runner.WakeSingle(context.Background(), sharedAcc.ID, []model.AccountWakeTarget{model.AccountWakeTargetArgon}, "hi")
-	if err != nil || wakeCalls != 2 || onlyArgonRes.ArgonSuccess == nil || !*onlyArgonRes.ArgonSuccess {
-		t.Fatalf("expected standalone Argon wake to execute: calls=%d res=%+v err=%v", wakeCalls, onlyArgonRes, err)
+	// 3. 未知/废弃目标不会被 parseWakeTargets 接受
+	if _, err := parseWakeTargets([]model.AccountWakeTarget{"ARGON"}); err == nil {
+		t.Fatal("expected legacy ARGON wake target to be rejected")
 	}
 
 	// 4. fatalAccountWakeError 复用 model.IsAccountSuspendedMessage

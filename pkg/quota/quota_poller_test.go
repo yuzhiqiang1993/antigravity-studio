@@ -330,21 +330,6 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 			wantActiveSec:  45,
 		},
 		{
-			name: "independent argon weekly near threshold accelerates active refresh",
-			snapshot: model.AccountQuotaSnapshot{
-				AccountID: activeAcc.ID,
-				Groups: []model.QuotaGroup{{
-					ID:     model.QuotaGroupGeminiArgon,
-					Family: "gemini",
-					Buckets: []model.ModelQuotaInfo{
-						{ID: "argon-w", Window: model.QuotaWindowWeekly, RemainingFraction: 0.10},
-					},
-				}},
-			},
-			activeInterval: 60,
-			wantActiveSec:  45,
-		},
-		{
 			name: "exhausted 5h does not accelerate",
 			snapshot: model.AccountQuotaSnapshot{
 				AccountID: activeAcc.ID,

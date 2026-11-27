@@ -244,7 +244,7 @@ func TestPromptOptimizeLocalAttemptHeaders(t *testing.T) {
 func TestOptimizeModelQuotaIsolation(t *testing.T) {
 	snap := model.AccountQuotaSnapshot{Groups: []model.QuotaGroup{
 		{ID: "gemini", Family: "gemini", Buckets: []model.ModelQuotaInfo{{RemainingFraction: 0.4}}},
-		{ID: model.QuotaGroupGeminiArgon, Family: "gemini", Buckets: []model.ModelQuotaInfo{{IsExhausted: true}}},
+		{ID: "claude", Family: "claude", Buckets: []model.ModelQuotaInfo{{IsExhausted: true}}},
 	}}
 	for _, tc := range []struct {
 		id        string
@@ -252,10 +252,11 @@ func TestOptimizeModelQuotaIsolation(t *testing.T) {
 		remaining float64
 	}{
 		{"gemini-3-flash", false, 0.4},
-		{"gemini-4-argon", true, 0},
+		{"gemini-4-argon", false, 0.4},
+		{"claude-sonnet-4-6", true, 0},
 		{"other-official-model", false, 0},
 	} {
-		if support, remaining := optimizeModelQuota(snap, tc.id, optimizeIsArgon(tc.id, nil)); (support == optimizeDenied) != tc.exhausted || remaining != tc.remaining {
+		if support, remaining := optimizeModelQuota(snap, tc.id); (support == optimizeDenied) != tc.exhausted || remaining != tc.remaining {
 			t.Errorf("%s: got support=%v, remaining=%v", tc.id, support, remaining)
 		}
 	}
@@ -317,47 +318,6 @@ func TestPromptOptimizeSupportBeforeAttemptCap(t *testing.T) {
 	checkOptimizeRequestOrder(t, id, []string{"primary", "second", "third", "fourth", "no-snapshot", "denied", "exact"}, quotas,
 		"exact", "primary", "second", "third", "fourth", "no-snapshot")
 	checkOptimizeRequestOrder(t, id, []string{"denied", "no-snapshot", "exact"}, quotas, "exact", "no-snapshot")
-}
-
-func TestPromptOptimizeArgonAccountOrder(t *testing.T) {
-	family := model.QuotaGroupGeminiArgon
-	for _, tc := range []struct {
-		name  string
-		entry model.ModelQuotaInfo
-		argon bool
-	}{
-		{"catalog ID", model.ModelQuotaInfo{ID: "gemini-argon-variant"}, true},
-		{"display name", model.ModelQuotaInfo{ID: "gemini-orchestrator", DisplayName: "Orchestrator (Argon)"}, true},
-		{"family", model.ModelQuotaInfo{ID: "opaque", Family: &family}, true},
-		{"runtime identity", model.ModelQuotaInfo{ID: "opaque", RuntimeModelID: "runtime-argon"}, true},
-		{"ordinary Gemini", model.ModelQuotaInfo{ID: "gemini-ordinary"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			snap := func(ordinary, argon float64, legacy bool) model.AccountQuotaSnapshot {
-				g := model.QuotaGroup{Family: "gemini", Buckets: []model.ModelQuotaInfo{{RemainingFraction: ordinary}}}
-				s := model.AccountQuotaSnapshot{Models: []model.ModelQuotaInfo{tc.entry}, Groups: []model.QuotaGroup{g}}
-				if argon >= 0 {
-					b := model.ModelQuotaInfo{ID: "gemini-argon-wtu-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: argon}
-					if legacy { // one family-only group containing both pools
-						s.Groups[0].Buckets = append(s.Groups[0].Buckets, b)
-					} else {
-						s.Groups = append(s.Groups, model.QuotaGroup{ID: family, Family: "gemini", Buckets: []model.ModelQuotaInfo{b}})
-					}
-				}
-				return s
-			}
-			quotas := map[string]model.AccountQuotaSnapshot{
-				"separate": snap(.9, 0, false), "legacy": snap(0, .8, true), "legacy-ordinary": snap(.75, 0, true),
-				"shared-empty": snap(0, -1, false), "shared": snap(.5, -1, false),
-				"sentinel": {Models: []model.ModelQuotaInfo{{ID: "gemini-argon-disabled", Disabled: true}}},
-			}
-			want := []string{"separate", "legacy-ordinary", "shared", "sentinel"}
-			if tc.argon {
-				want = []string{"legacy", "shared"}
-			}
-			checkOptimizeRequestOrder(t, tc.entry.ID, []string{"sentinel", "separate", "shared-empty", "legacy", "shared", "legacy-ordinary"}, quotas, want...)
-		})
-	}
 }
 
 func TestPromptOptimizeRequiresModelID(t *testing.T) {

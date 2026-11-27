@@ -49,8 +49,7 @@ func (s *StudioService) DebugAccountAPI(accountID string, endpoint string, targe
 	return debugAccountAPI(s, accountID, endpoint, modelID)
 }
 
-// GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。
-// 支持 gemini-argon；未指定具体档位时保守要求所有 Argon 档位权限明确可用。
+// GetTopRelayBackupAccounts 返回模型或模型族的接力候选预览，不修改配置或服务绑定。
 func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID string) []model.AccountInfo {
 	if s.accountPool == nil {
 		return []model.AccountInfo{}

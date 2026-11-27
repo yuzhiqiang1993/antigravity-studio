@@ -244,12 +244,8 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 	}
 	if len(snap.Groups) > 0 {
 		for _, g := range snap.Groups {
-			isArgonGroup := g.IsIndependentArgonGroup(nil)
 			for _, b := range g.Buckets {
 				if b.Window == model.QuotaWindowFiveHour && near(b) {
-					return true
-				}
-				if (isArgonGroup || b.HasArgonIdentity()) && b.Window == model.QuotaWindowWeekly && near(b) {
 					return true
 				}
 			}
@@ -258,9 +254,6 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 	}
 	for _, m := range snap.Models {
 		if m.Window == model.QuotaWindowFiveHour && near(m) {
-			return true
-		}
-		if m.HasArgonIdentity() && m.Window == model.QuotaWindowWeekly && near(m) {
 			return true
 		}
 	}

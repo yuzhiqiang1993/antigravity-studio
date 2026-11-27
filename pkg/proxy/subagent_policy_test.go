@@ -103,13 +103,13 @@ func newSubagentPolicyTestEnv(t *testing.T) (*Server, *store.ConfigStore, *store
 	if err := accStore.SaveAccounts([]model.AccountInfo{acc}); err != nil {
 		t.Fatal(err)
 	}
-	geminiFamily, argonFamily := "gemini", model.QuotaGroupGeminiArgon
+	geminiFamily := "gemini"
 	reset := time.Now().Add(time.Hour).Unix()
 	if err := accStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
 		AccountID: acc.ID,
 		FetchedAt: time.Now().UnixMilli(),
 		Models: []model.ModelQuotaInfo{
-			{ID: "gemini-4-argon-medium", Family: &argonFamily, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset},
+			{ID: "gemini-4-argon-medium", Family: &geminiFamily, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset},
 			{ID: "gemini-3.5-flash-lite", Family: &geminiFamily, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset},
 			{ID: "gemini-3.8-flash-high", Family: &geminiFamily, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset},
 			{ID: "gemini-3.8-flash-tiered", Family: &geminiFamily, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: 0.8, ResetTimeEpochSeconds: &reset},

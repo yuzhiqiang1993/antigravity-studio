@@ -3022,7 +3022,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("SaveAccount hostOwner: %v", err)
 	}
 	geminiFam := "gemini"
-	argonFam := "argon"
+	claudeFam := "claude"
 	if err := svc.accountStore.SaveQuotaSnapshot(hostOwner.ID, model.AccountQuotaSnapshot{
 		AccountID: hostOwner.ID,
 		Groups: []model.QuotaGroup{
@@ -3034,11 +3034,11 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 				},
 			},
 			{
-				ID:          "argon",
-				DisplayName: "Argon",
-				Family:      argonFam,
+				ID:          "claude",
+				DisplayName: "Claude",
+				Family:      claudeFam,
 				Buckets: []model.ModelQuotaInfo{
-					{ID: "gemini-4-argon-5h", DisplayName: "Gemini 4 Argon", Family: &argonFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.355},
+					{ID: "claude-5h", DisplayName: "Claude", Family: &claudeFam, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.355},
 				},
 			},
 		},
@@ -3083,21 +3083,21 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("opening existing session must not trigger upstream quota refresh, got %v", refreshTriggered)
 	}
 
-	// 直连状态下切换左下角模型为 Orchestrator Gemini 4 Argon High：额度实时联动至 Argon 独立池 5h 35.50%
-	rawDirectArgon, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
-		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Orchestrator Gemini 4 Argon High"}`)
+	// 直连状态下切换左下角模型为 Claude Sonnet 4 High：额度实时联动至 Claude 池 5h 35.50%
+	rawDirectClaude, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Claude Sonnet 4 High"}`)
 	if err != nil {
-		t.Fatalf("get_metrics pureDirectConv argon: %v", err)
+		t.Fatalf("get_metrics pureDirectConv claude: %v", err)
 	}
-	var mDirectArgon model.ComposerHUDMetrics
-	if err := json.Unmarshal([]byte(rawDirectArgon), &mDirectArgon); err != nil {
-		t.Fatalf("unmarshal mDirectArgon: %v", err)
+	var mDirectClaude model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawDirectClaude), &mDirectClaude); err != nil {
+		t.Fatalf("unmarshal mDirectClaude: %v", err)
 	}
-	if mDirectArgon.Routing == nil ||
-		mDirectArgon.Routing.AccountEmail != "demo067@lab.test" ||
-		mDirectArgon.Routing.QuotaBadge != "5h 35.50%" ||
-		mDirectArgon.Routing.DisplayModel != "gemini-4-argon-high" {
-		t.Fatalf("expected Argon pool quota 5h 35.50%% on model switch, got %+v", mDirectArgon.Routing)
+	if mDirectClaude.Routing == nil ||
+		mDirectClaude.Routing.AccountEmail != "demo067@lab.test" ||
+		mDirectClaude.Routing.QuotaBadge != "5h 35.50%" ||
+		mDirectClaude.Routing.DisplayModel != "claude-sonnet-4-high" {
+		t.Fatalf("expected Claude pool quota 5h 35.50%% on model switch, got %+v", mDirectClaude.Routing)
 	}
 	if len(refreshTriggered) != 0 {
 		t.Fatalf("switching model selector must not trigger upstream quota refresh, got %v", refreshTriggered)
@@ -3107,11 +3107,11 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	time.Sleep(15 * time.Millisecond)
 	_ = os.Remove(pureDBPath)
 	createTestSessionDB(t, pureDBPath, [][]byte{
-		encodeTestGenMetadataBlob("gemini-4-argon-high", 357000, 0, 355000, 0, 995),
-		encodeTestGenMetadataBlob("gemini-4-argon-high", 362000, 0, 358000, 0, 1200),
+		encodeTestGenMetadataBlob("claude-sonnet-4-high", 357000, 0, 355000, 0, 995),
+		encodeTestGenMetadataBlob("claude-sonnet-4-high", 362000, 0, 358000, 0, 1200),
 	}, 6)
 	if _, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
-		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Orchestrator Gemini 4 Argon High"}`); err != nil {
+		`{"action":"get_metrics","conversationId":"`+pureDirectConv+`","domContextWindow":"512K","domModelLabel":"Claude Sonnet 4 High"}`); err != nil {
 		t.Fatalf("get_metrics after new direct turn: %v", err)
 	}
 	if len(refreshTriggered) != 1 || refreshTriggered[0] != hostOwner.ID {

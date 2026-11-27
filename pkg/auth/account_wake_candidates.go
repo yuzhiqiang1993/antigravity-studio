@@ -13,7 +13,7 @@ func parseWakeTargets(targets []model.AccountWakeTarget) (map[model.AccountWakeT
 	targetMap := make(map[model.AccountWakeTarget]bool, len(targets))
 	for _, target := range targets {
 		switch target {
-		case model.AccountWakeTargetGemini, model.AccountWakeTargetArgon, model.AccountWakeTargetClaude:
+		case model.AccountWakeTargetGemini, model.AccountWakeTargetClaude:
 			targetMap[target] = true
 		}
 	}
@@ -66,10 +66,6 @@ func hasWakeCredentials(account model.AccountInfo) bool {
 		strings.TrimSpace(account.Tokens.AccessToken) != ""
 }
 
-func isArgonModelName(id string) bool {
-	return store.DefaultOfficialIdentityRegistry().IsArgonIdentifier(id)
-}
-
 func isClaudeModelName(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
 	if canon, ok := store.DefaultOfficialIdentityRegistry().LookupPlaceholder(lower); ok {
@@ -84,7 +80,7 @@ func isClaudeModelName(id string) bool {
 
 func isGeminiModelName(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
-	if isArgonModelName(lower) || isClaudeModelName(lower) {
+	if isClaudeModelName(lower) {
 		return false
 	}
 	if canon, ok := store.DefaultOfficialIdentityRegistry().LookupPlaceholder(lower); ok {
@@ -130,11 +126,9 @@ func isWakeModelDisabled(id string, disabled bool) bool {
 func matchesWakeTargetIDs(target model.AccountWakeTarget, id, canonical, runtimeID string) bool {
 	switch target {
 	case model.AccountWakeTargetGemini:
-		return isGeminiModelName(id)
-	case model.AccountWakeTargetArgon:
-		return isArgonModelName(id) ||
-			(canonical != "" && isArgonModelName(canonical)) ||
-			(runtimeID != "" && isArgonModelName(runtimeID))
+		return isGeminiModelName(id) ||
+			(canonical != "" && isGeminiModelName(canonical)) ||
+			(runtimeID != "" && isGeminiModelName(runtimeID))
 	case model.AccountWakeTargetClaude:
 		return isClaudeModelName(id)
 	default:
@@ -144,21 +138,6 @@ func matchesWakeTargetIDs(target model.AccountWakeTarget, id, canonical, runtime
 
 func hasWakeTargetPermission(account model.AccountInfo, snap *model.AccountQuotaSnapshot, target model.AccountWakeTarget) bool {
 	switch target {
-	case model.AccountWakeTargetArgon:
-		if snap == nil || snap.IsForbidden || snap.IsError {
-			return true
-		}
-		for _, m := range snap.Models {
-			if !isWakeModelDisabled(m.ID, m.Disabled) && (isArgonModelName(m.ID) || (m.RuntimeModelID != "" && isArgonModelName(m.RuntimeModelID))) {
-				return true
-			}
-		}
-		for _, g := range snap.Groups {
-			if g.IsIndependentArgonGroup(nil) {
-				return true
-			}
-		}
-		return false
 	case model.AccountWakeTargetClaude:
 		if account.ClaudeStatus == model.ProviderStatusRestricted {
 			return false
@@ -218,11 +197,6 @@ func wakeFallbackModelRank(target model.AccountWakeTarget, m model.OfficialCatal
 			return 0
 		}
 		return 2
-	case model.AccountWakeTargetArgon:
-		if strings.Contains(combined, "orchestrator") {
-			return 1
-		}
-		return 0
 	default:
 		return 0
 	}
@@ -453,7 +427,7 @@ func (r *AccountWakeRunner) persistWakeAccountStatuses(accountID string, state m
 }
 
 func fatalAccountWakeError(state model.AccountWakeItemState) (string, bool) {
-	for _, ptrMsg := range []*string{state.GeminiMessage, state.ArgonMessage, state.ClaudeMessage, state.ErrorMessage} {
+	for _, ptrMsg := range []*string{state.GeminiMessage, state.ClaudeMessage, state.ErrorMessage} {
 		if ptrMsg != nil && model.IsAccountSuspendedMessage(*ptrMsg) {
 			return *ptrMsg, true
 		}

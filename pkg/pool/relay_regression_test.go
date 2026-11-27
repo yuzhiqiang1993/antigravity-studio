@@ -13,6 +13,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+var allPoolStrategies = []model.AccountSelectionStrategy{
+	model.StrategyFailoverRelay, model.StrategyResetFirst, model.StrategyStickySession, model.StrategyRoundRobin,
+}
+
 func relayTestAccount(id string, active bool) model.AccountInfo {
 	return model.AccountInfo{
 		ID: id, Profile: model.AccountProfile{Email: id + "@example.invalid", Tier: model.TierPro},
@@ -347,24 +351,21 @@ func TestRecoveredLowWeeklyHostRestoresFailover(t *testing.T) {
 
 func TestAnnotateSuspendedReasonsQuotaLocks(t *testing.T) {
 	host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
-	ordinary := relayTestQuota(host.ID, "gemini", .8, .8)
-	shared := sharedArgonTestQuota(host.ID)
-	independent := argonTestQuota(host.ID, .8, time.Hour)
+	dual := relayTestQuota(host.ID, "gemini", .8, .8)
+	dual.Groups = append(dual.Groups, relayTestQuota(host.ID, "claude", .8, .8).Groups...)
 	for _, tc := range []struct {
 		name               string
-		snapshot           model.AccountQuotaSnapshot
 		group, scope, want string
 	}{
-		{"ordinary Gemini", ordinary, "gemini", "gemini", model.SuspendedReasonQuotaLow},
-		{"shared Argon", shared, model.QuotaGroupGeminiArgon, "gemini", model.SuspendedReasonQuotaLow},
-		{"independent Argon", independent, model.QuotaGroupGeminiArgon, model.QuotaGroupGeminiArgon, model.SuspendedReasonQuotaLow},
-		{"independent Argon does not affect Gemini", independent, "gemini", model.QuotaGroupGeminiArgon, ""},
-		{"Gemini does not affect independent Argon", independent, model.QuotaGroupGeminiArgon, "gemini", ""},
+		{"gemini lock", "gemini", "gemini", model.SuspendedReasonQuotaLow},
+		{"claude lock", "claude", "claude", model.SuspendedReasonQuotaLow},
+		{"claude lock does not affect gemini", "gemini", "claude", ""},
+		{"gemini lock does not affect claude", "claude", "gemini", ""},
 	} {
 		for _, expired := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/expired=%t", tc.name, expired), func(t *testing.T) {
 				quotas := map[string]model.AccountQuotaSnapshot{
-					host.ID: tc.snapshot, backup.ID: relayTestQuota(backup.ID, "gemini", .8, .8),
+					host.ID: dual, backup.ID: relayTestQuota(backup.ID, tc.group, .8, .8),
 				}
 				p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas))
 				deadline := time.Now().Add(time.Hour)
@@ -372,9 +373,9 @@ func TestAnnotateSuspendedReasonsQuotaLocks(t *testing.T) {
 					deadline = time.Now().Add(-time.Minute)
 				}
 				// The healthy snapshot predates the failure; elapsed time alone cannot clear its version lock.
-				p.cooldownTracker.record429Until(host.ID, "quota/"+tc.scope, deadline, tc.snapshot.FetchedAt)
+				p.cooldownTracker.record429Until(host.ID, "quota/"+tc.scope, deadline, dual.FetchedAt)
 				got := p.AnnotateSuspendedReasons([]model.RelayServingAssignment{{
-					HostAccountID: host.ID, ServingAccountID: backup.ID, Family: "gemini", SchedulingGroup: tc.group,
+					HostAccountID: host.ID, ServingAccountID: backup.ID, Family: tc.group, SchedulingGroup: tc.group,
 				}})
 				if len(got) != 1 || got[0].SuspendedReason != tc.want {
 					t.Fatalf("scope=%s group=%s: assignments=%+v, want reason %q", tc.scope, tc.group, got, tc.want)
@@ -616,7 +617,7 @@ func (s disabledQuotaReadGuard) GetAllSnapshots(context.Context) (map[string]mod
 }
 
 func TestDisabledSchedulingUsesOnlyCurrentHostWithoutAdmission(t *testing.T) {
-	for _, strategy := range argonStrategies {
+	for _, strategy := range allPoolStrategies {
 		for _, single := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/single=%t", strategy, single), func(t *testing.T) {
 				host, other := relayTestAccount("host", true), relayTestAccount("other", false)
@@ -647,7 +648,7 @@ func TestDisabledSchedulingUsesOnlyCurrentHostWithoutAdmission(t *testing.T) {
 					return ""
 				}))
 				p.cooldownTracker.MarkCooldown(host.ID, time.Hour)
-				groups := []string{"gemini", "claude", model.QuotaGroupGeminiArgon}
+				groups := []string{"gemini", "claude"}
 				generations := make(map[string]uint64)
 				for _, group := range groups {
 					entry := p.circuitBreaker.getEntry(host.ID, group)
@@ -670,7 +671,7 @@ func TestDisabledSchedulingUsesOnlyCurrentHostWithoutAdmission(t *testing.T) {
 						t.Fatal("disabled scheduling retained selector state")
 					}
 				}
-				for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet", argonHigh} {
+				for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet", testGeminiModel} {
 					dCtx := model.AccountDecisionContext{HostAccountID: host.ID, HostAccountEmail: other.Profile.Email, ModelID: requested, SessionID: "parent::child", FailedAccountIDs: []string{host.ID, other.ID}}
 					seed()
 					got, err := p.SelectAccountWithContext(context.Background(), dCtx)
@@ -754,7 +755,7 @@ func TestSWRRPreservesDebtAcrossCandidateSubsets(t *testing.T) {
 	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false), relayTestAccount("c", false)}
 	quotas := make(map[string]model.AccountQuotaSnapshot)
 	for _, acc := range accounts {
-		snap := argonTestQuota(acc.ID, .8, 48*time.Hour)
+		snap := geminiModelTestQuota(acc.ID, .8, 48*time.Hour)
 		if acc.ID != "a" {
 			for i := range snap.Models {
 				if snap.Models[i].ID == "gemini-4-argon-medium" {
@@ -778,7 +779,7 @@ func TestSWRRPreservesDebtAcrossCandidateSubsets(t *testing.T) {
 		p.selectors.Get(model.StrategyRoundRobin).(*SWRRAccountSelector).Clear()
 		counts := make(map[string]int)
 		for range 30 {
-			counts[selectOne(argonHigh)]++
+			counts[selectOne(testGeminiModel)]++
 			if interleaved && selectOne("gemini-4-argon-medium") != "a" {
 				t.Fatal("subset permission was bypassed")
 			}
@@ -793,15 +794,15 @@ func TestSWRRPreservesDebtAcrossCandidateSubsets(t *testing.T) {
 
 func TestRoundRobinQuotaRefreshPreservesParentBinding(t *testing.T) {
 	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
-	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 48*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": geminiModelTestQuota("a", .8, 48*time.Hour), "b": geminiModelTestQuota("b", .8, 48*time.Hour)}
 	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(model.StrategyRoundRobin))
-	dCtx := model.AccountDecisionContext{ModelID: argonHigh, SessionID: "parent", HostAccountID: "a"}
+	dCtx := model.AccountDecisionContext{ModelID: testGeminiModel, SessionID: "parent", HostAccountID: "a"}
 	parent, err := p.SelectAccountWithContext(context.Background(), dCtx)
 	if err != nil || parent == nil {
 		t.Fatal(parent, err)
 	}
 	p.CheckAndRestoreHostRelay()
-	if id, ok := p.GetStickySelector().GetBoundAccount("parent", model.QuotaGroupGeminiArgon); !ok || id != parent.SelectedAccount.ID {
+	if id, ok := p.GetStickySelector().GetBoundAccount("parent", "gemini"); !ok || id != parent.SelectedAccount.ID {
 		t.Fatal("quota refresh cleared RR parent affinity")
 	}
 	dCtx.SessionID = "parent::child"
@@ -825,14 +826,14 @@ func (s *pausedRoundRobinSelector) SelectAccount(ctx context.Context, accounts [
 
 func TestStrategySwitchSerializesSelectorCommit(t *testing.T) {
 	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
-	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 96*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": geminiModelTestQuota("a", .8, 96*time.Hour), "b": geminiModelTestQuota("b", .8, 48*time.Hour)}
 	sticky := NewStickySessionAccountSelector()
 	paused := &pausedRoundRobinSelector{SWRRAccountSelector: NewSWRRAccountSelector(nil, sticky), entered: make(chan struct{}), resume: make(chan struct{})}
 	var once sync.Once
 	release := func() { once.Do(func() { close(paused.resume) }) }
 	defer release()
 	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithSelector(sticky), WithSelector(paused), WithStrategy(model.StrategyRoundRobin))
-	dCtx := model.AccountDecisionContext{ModelID: argonHigh, SessionID: "parent", HostAccountID: "a"}
+	dCtx := model.AccountDecisionContext{ModelID: testGeminiModel, SessionID: "parent", HostAccountID: "a"}
 	selected := make(chan struct{})
 	var old *model.AccountSelectionDecision
 	var oldErr error
@@ -867,7 +868,7 @@ func TestStrategySwitchSerializesSelectorCommit(t *testing.T) {
 
 func TestDelayedStrategyApplyPreservesAlreadyCommittedBindings(t *testing.T) {
 	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
-	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 96*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": geminiModelTestQuota("a", .8, 96*time.Hour), "b": geminiModelTestQuota("b", .8, 48*time.Hour)}
 	cs, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -888,7 +889,7 @@ func TestDelayedStrategyApplyPreservesAlreadyCommittedBindings(t *testing.T) {
 	}
 	// New requests apply the committed config before its runtime callback arrives.
 	for _, session := range []string{"first", "second"} {
-		got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: argonHigh, SessionID: session})
+		got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: testGeminiModel, SessionID: session})
 		if err != nil || got == nil || got.Strategy != model.StrategyStickySession {
 			t.Fatal(got, err)
 		}
@@ -908,7 +909,7 @@ func TestDelayedStrategyApplyPreservesAlreadyCommittedBindings(t *testing.T) {
 
 func TestStrategySwitchDoesNotHoldSelectorLockDuringParentLookup(t *testing.T) {
 	accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false)}
-	quotas := map[string]model.AccountQuotaSnapshot{"a": argonTestQuota("a", .8, 96*time.Hour), "b": argonTestQuota("b", .8, 48*time.Hour)}
+	quotas := map[string]model.AccountQuotaSnapshot{"a": geminiModelTestQuota("a", .8, 96*time.Hour), "b": geminiModelTestQuota("b", .8, 48*time.Hour)}
 	entered, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	release := func() { once.Do(func() { close(resume) }) }
@@ -932,7 +933,7 @@ func TestStrategySwitchDoesNotHoldSelectorLockDuringParentLookup(t *testing.T) {
 	var got *model.AccountSelectionDecision
 	var err error
 	go func() {
-		got, err = p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: argonHigh, SessionID: "parent"})
+		got, err = p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{ModelID: testGeminiModel, SessionID: "parent"})
 		close(selected)
 	}()
 	<-entered
@@ -993,8 +994,8 @@ func TestFailoverConcurrentFirstElectionAcrossQuotaSnapshots(t *testing.T) {
 }
 
 func TestRequestFailuresAreExcludedBeforeQuotaTiersAndProbeAdmission(t *testing.T) {
-	for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet", argonHigh} {
-		for _, strategy := range argonStrategies {
+	for _, requested := range []string{"gemini-2.5-pro", "claude-sonnet", testGeminiModel} {
+		for _, strategy := range allPoolStrategies {
 			t.Run(requested+"/"+strategy, func(t *testing.T) {
 				accounts := []model.AccountInfo{relayTestAccount("a", true), relayTestAccount("b", false), relayTestAccount("c", false)}
 				quotas := make(map[string]model.AccountQuotaSnapshot)
@@ -1005,9 +1006,6 @@ func TestRequestFailuresAreExcludedBeforeQuotaTiersAndProbeAdmission(t *testing.
 					}
 					snap := relayTestQuota(acc.ID, ResolveModelFamily(requested), .8, remaining)
 					snap.Models = []model.ModelQuotaInfo{{ID: requested}}
-					if requested == argonHigh {
-						snap = argonTestQuota(acc.ID, remaining, 48*time.Hour)
-					}
 					quotas[acc.ID] = snap
 				}
 				p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
@@ -1229,7 +1227,7 @@ func TestLastGaspFallbackNilWeeklyQuotaSafe(t *testing.T) {
 	p := NewAccountPool(relayTestStore(t, accounts, quotas))
 	dCtx := model.AccountDecisionContext{
 		HostAccountID: "host",
-		ModelID:       model.QuotaGroupGeminiArgon,
+		ModelID:       "gemini",
 	}
 	cfg := model.AccountPoolRelayConfig{
 		Enabled:  true,
@@ -1237,7 +1235,7 @@ func TestLastGaspFallbackNilWeeklyQuotaSafe(t *testing.T) {
 	}
 
 	// 必须安全返回 nil，绝不能解引用 nil WeeklyQuota 发生 panic
-	decision := p.selectLastGaspFallback(&host, accounts, quotas, model.QuotaGroupGeminiArgon, cfg, dCtx)
+	decision := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
 	if decision != nil {
 		t.Fatalf("expected nil decision for completely empty snapshot, got %+v", decision)
 	}
