@@ -84,11 +84,9 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
               const hostActivity = resolveAccountHostActivity(acc, resolvedHostEmails);
               const activity = accountActivity.get(acc.id);
               const isGeminiActive = activity?.gemini ?? false;
-              const isArgonActive = activity?.argon ?? false;
               const isClaudeActive = activity?.claude ?? false;
-              const isActivelyServing = modelTab === 'GEMINI' ? isGeminiActive || isArgonActive : isClaudeActive;
-              const servingModelFamily =
-                modelTab === 'GEMINI' && isArgonActive && !isGeminiActive ? 'gemini-argon' : targetFamily;
+              const isActivelyServing = modelTab === 'GEMINI' ? isGeminiActive : isClaudeActive;
+              const servingModelFamily = targetFamily;
               const isInPool = isAccountPoolMember(acc, snap ?? undefined, excludedAccountSet);
               const quotaRefreshFailed =
                 quotaRefreshFailures[acc.id] !== undefined &&
@@ -115,7 +113,6 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                   isActivelyServing={isActivelyServing}
                   servingModelFamily={servingModelFamily}
                   isGeminiActive={isGeminiActive}
-                  isArgonActive={isArgonActive}
                   isClaudeActive={isClaudeActive}
                   isDebugMode={isDebugMode}
                   modelTab={modelTab}

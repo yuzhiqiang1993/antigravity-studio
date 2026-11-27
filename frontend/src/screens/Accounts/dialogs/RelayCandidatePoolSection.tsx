@@ -113,7 +113,6 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
           size="sm"
           options={[
             { value: 'gemini' as const, label: 'Gemini' },
-            { value: 'gemini-argon' as const, label: 'Argon' },
             ...(hasClaudeAccounts ? [{ value: 'claude' as const, label: 'Claude' }] : []),
           ]}
         />

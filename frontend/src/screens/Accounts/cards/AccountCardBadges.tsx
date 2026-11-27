@@ -326,7 +326,7 @@ export const ModelStatusDot: React.FC<{
   );
 };
 
-/** 旗舰与受限特性模型能力微徽标（自适应支持 Argon, Hydrogen, Carbon, Claude 5.5+ 等） */
+/** 旗舰与受限特性模型能力微徽标（自适应支持 Gemini 4+ 与 Claude 5.5+ 等） */
 export const FeatureCapabilityBadges: React.FC<{
   features: FeatureModelCapability[];
   isDark: boolean;
@@ -348,7 +348,7 @@ export const FeatureCapabilityBadges: React.FC<{
         const isDisabled = feat.status === 'disabled';
         const isNotice = feat.status === 'notice';
         const tooltip = formatFeatureCapabilityTooltip(feat);
-        const shortLabel = formatCompactFeatureLabel(feat, features);
+        const shortLabel = formatCompactFeatureLabel(feat);
 
         const bg = isDisabled
           ? 'transparent'

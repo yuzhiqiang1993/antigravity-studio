@@ -48,7 +48,7 @@ export function collectTabActiveAccountIds(
   for (const [accountId, activity] of accountActivity) {
     const isTabActive =
       modelTab === 'GEMINI'
-        ? Boolean(activity.gemini || activity.argon)
+        ? Boolean(activity.gemini)
         : Boolean(activity.claude);
     if (isTabActive) {
       activeIds.add(accountId);

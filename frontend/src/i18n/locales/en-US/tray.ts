@@ -49,7 +49,6 @@ export const EN_TRAY = {
   trayDispatchNoPoolQuota: 'No quota data',
   trayDispatchFiveHourPrefix: '5h',
   trayDispatchWeeklyPrefix: 'Wk',
-  trayDispatchArgonPrefix: 'Argon',
   trayDispatchStrategyNoteToggle: 'Click to toggle strategy note',
   trayDispatchRecentLogsTitle: 'Recent Dispatches',
   trayDispatchFilterAll: 'All ($count)',

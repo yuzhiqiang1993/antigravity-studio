@@ -325,7 +325,7 @@ function targetQuotaFooter(card: TargetCardNode, isDark: boolean, s: TargetLabel
         <span>{elapsedLabel}</span>
       </span>
 
-      {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
+      {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度；三方模型或都获取不到时不显示 */}
       {hasQuotaBadge && quotaValue !== null && (
         <span
           className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums ${quotaBadgeClass(quotaValue)}`}

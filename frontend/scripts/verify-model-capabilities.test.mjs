@@ -5,12 +5,10 @@ import {
   extractFeatureCapabilities,
   formatCompactFeatureLabel,
   formatFeatureCapabilityTooltip,
-  isArgonModel,
   matchesCapabilityFilter,
   runtimeSchedulingGroup,
 } from '../src/domain/quota/modelCapabilities.ts';
-import { argonQuotaDisplay } from '../src/domain/quota/argonQuota.ts';
-import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
+import { calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey, normalizedDisplayGroups } from '../src/domain/quota/types.ts';
 import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
 
@@ -95,9 +93,9 @@ for (const [a, o, cohort] of [
   ['supported', 'supported', 'enabled'], ['supported', 'disabled', 'partial'], ['supported', 'unknown', 'partial'],
   ['disabled', 'supported', 'partial'], ['unknown', 'supported', 'partial'], ['disabled', 'disabled', 'unopened'],
   ['disabled', 'unknown', 'unknown'], ['unknown', 'disabled', 'unknown'], ['unknown', 'unknown', 'unknown'],
-]) test(`fixed cohort: Argon ${a}, Opus 5.5 ${o} -> ${cohort}`, () => {
+]) test(`fixed cohort: advanced Gemini ${a}, Opus 5.5 ${o} -> ${cohort}`, () => {
   const evidence = (value, entry) => value === 'unknown' ? [] : [value === 'disabled' ? disabled(entry) : entry];
-  assert.deepEqual(accountCapabilities(snapshot(...evidence(a, argon), ...evidence(o, opus))), { argon: a, opus55: o, cohort });
+  assert.deepEqual(accountCapabilities(snapshot(...evidence(a, argon), ...evidence(o, opus))), { advancedGemini: a, opus55: o, cohort });
 });
 
 test('capabilities survive exhaustion, zero balances, stale resets and cooldown', () => {
@@ -105,69 +103,49 @@ test('capabilities survive exhaustion, zero balances, stale resets and cooldown'
     { ...snapshot({ ...argon, window: 'unknown', resetTimeEpochSeconds: 1 }, opus), cooldown_until: now + 99999 }];
   for (const value of cases) {
     assert.equal(accountCapabilities(value).cohort, 'enabled');
-    assert.equal(matchesCapabilityFilter(value, 'argon'), true);
     assert.equal(matchesCapabilityFilter(value, 'opus55'), true);
   }
 });
 
 test('missing/error/forbidden snapshots are unknown, not unopened; summary quota is not permission', () => {
   for (const value of [undefined, null, snapshot(), { ...snapshot(argon, opus), isError: true },
-    { ...snapshot(argon, opus), isForbidden: true }, { models: [], groups: [pool('gemini-argon', 99)] }]) {
-    assert.deepEqual(accountCapabilities(value), { argon: 'unknown', opus55: 'unknown', cohort: 'unknown' });
+    { ...snapshot(argon, opus), isForbidden: true }, { models: [], groups: [pool('gemini', 99)] }]) {
+    assert.deepEqual(accountCapabilities(value), { advancedGemini: 'unknown', opus55: 'unknown', cohort: 'unknown' });
   }
 });
 
-test('only exact Opus 5.5 and Argon model identities count, not labels, sibling versions or placeholders', () => {
+test('only exact Opus 5.5 and Gemini 4+ model identities count, not labels, sibling versions or placeholders', () => {
   for (const id of ['claude-sonnet-5-5-high', 'claude-haiku-5.5', 'claude-opus-5-50', 'claude-opus-5-5high',
     'not-claude-opus-5-5', 'MODEL_PLACEHOLDER_M402']) {
     assert.equal(accountCapabilities(snapshot(argon, { ...model(id), displayName: 'Claude Opus 5.5' })).cohort, 'partial');
   }
-  for (const id of ['MODEL_PLACEHOLDER_M417', 'gemini-argon-weekly', 'not-gemini-4-argon-high', 'gemini-4-argon-weekly']) {
-    assert.equal(accountCapabilities(snapshot(model(id))).argon, 'unknown');
+  for (const id of ['MODEL_PLACEHOLDER_M417', 'gemini-weekly', 'not-gemini-4-argon-high', 'gemini-4-argon-weekly']) {
+    assert.equal(accountCapabilities(snapshot(model(id))).advancedGemini, 'unknown');
   }
   assert.equal(accountCapabilities(snapshot(model('Claude-Opus-5.5-high'))).opus55, 'supported');
   assert.equal(accountCapabilities(snapshot(model('claude-opus-6-0-high'))).opus55, 'supported');
-  assert.equal(accountCapabilities(snapshot(model('gemini-5-argon-low'))).argon, 'supported');
-  assert.equal(accountCapabilities(snapshot(model('custom-argon-variant', 80, { scheduling_group: 'gemini-argon' }))).argon, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('gemini-5-argon-low'))).advancedGemini, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('gemini-4-neon-high'))).advancedGemini, 'supported');
   assert.equal(accountCapabilities(snapshot(model('claude-opus-4-6-thinking'), disabled(model('claude-opus-5-5-disabled')))).opus55, 'disabled');
 });
 
 test('disabled sentinel wins over residual enabled variants; individual variants remain distinct', () => {
-  assert.equal(accountCapabilities(snapshot(argon, disabled(model('gemini-4-argon-disabled')))).argon, 'disabled');
-  assert.equal(accountCapabilities(snapshot(disabled(argon), model('gemini-4-argon-low'))).argon, 'supported');
-  assert.equal(accountCapabilities(snapshot(disabled(argon))).argon, 'disabled');
+  assert.equal(accountCapabilities(snapshot(argon, disabled(model('gemini-4-argon-disabled')))).advancedGemini, 'disabled');
+  assert.equal(accountCapabilities(snapshot(disabled(argon), model('gemini-4-argon-low'))).advancedGemini, 'supported');
+  assert.equal(accountCapabilities(snapshot(disabled(argon))).advancedGemini, 'disabled');
 });
 
-test('capability menu filters Argon and exact Opus 5.5 independently without mutating evidence', () => {
-  const value = snapshot(argon);
+test('capability menu filters Opus 5.5 and Hydrogen independently without mutating evidence', () => {
+  const hydrogen = model('gemini-4-hydrogen-high', 80, { displayName: 'Gemini 4 Hydrogen (High)', family: 'gemini' });
+  const value = snapshot(hydrogen);
   const before = JSON.stringify(value);
   assert.equal(matchesCapabilityFilter(undefined, 'all'), true);
-  assert.equal(matchesCapabilityFilter(value, 'argon'), true);
+  assert.equal(matchesCapabilityFilter(value, 'hydrogen'), true);
   assert.equal(matchesCapabilityFilter(value, 'opus55'), false);
   assert.equal(matchesCapabilityFilter(snapshot(opus), 'opus55'), true);
-  assert.equal(matchesCapabilityFilter(snapshot(opus), 'argon'), false);
+  assert.equal(matchesCapabilityFilter(snapshot(opus), 'hydrogen'), false);
   assert.equal(matchesCapabilityFilter(snapshot(model('claude-sonnet-5-5-high')), 'opus55'), false);
   assert.equal(JSON.stringify(value), before);
-});
-
-test('inline Argon weekly evidence stays separate from Gemini sorting and urgency', () => {
-  const a = { ...snapshot(argon), paidTierId: 'g1-pro-tier', groups: [pool('gemini-argon', 20), pool('gemini', 99)] };
-  const b = { ...snapshot(argon), paidTierId: 'g1-pro-tier', groups: [pool('gemini-argon', 80), pool('gemini', 0)] };
-  assert.equal(argonQuotaDisplay(a).weekly.window, 'weekly');
-  assert.equal(argonQuotaDisplay(a).weekly.percentage, 20);
-  assert.deepEqual(calculateAccountDiagnosis(a, 'gemini', now),
-    calculateAccountDiagnosis({ ...a, groups: a.groups.slice(1) }, 'gemini', now));
-  const accounts = ['a', 'b'].map((id) => ({ id, profile: { email: `${id}@test` }, has_usable_credential: true }));
-
-  assert.deepEqual(calculateDisplayAccounts(accounts, '', 'GEMINI_WEEKLY_QUOTA_DESC', 'DESC', { a, b }, null, 'GEMINI', now).map((a) => a.id), ['a', 'b']);
-});
-
-test('shared Argon requires actual shared evidence; unknown/disabled evidence creates no weekly quota', () => {
-  const standard = { family: 'gemini', buckets: [model('gemini-5h', 45), ...pool('gemini', 70).buckets] };
-  assert.deepEqual(argonQuotaDisplay({ ...snapshot(argon), groups: [standard] }), { state: 'shared' });
-  assert.deepEqual(argonQuotaDisplay(snapshot(argon)), { state: 'unknown' });
-  assert.deepEqual(argonQuotaDisplay({ ...snapshot(disabled(argon)), groups: [standard] }), { state: 'disabled' });
-  assert.equal(argonQuotaDisplay({ models: [], groups: [standard] }), null);
 });
 
 test('redacted refresh and access-only accounts stay available; plaintext tokens cannot override credential flags', () => {
@@ -180,14 +158,14 @@ test('redacted refresh and access-only accounts stay available; plaintext tokens
     { pinActive: false }).map((account) => account.id), ['access-only', 'refresh', 'invalid']);
 });
 
-test('working activity uses authoritative account IDs and separates all three groups', () => {
+test('working activity uses authoritative account IDs and separates unified Gemini and Claude groups', () => {
   const accounts = [{ id: 'a', profile: { email: 'a@test' } }, { id: 'b', profile: { email: 'b@test' } }];
   const working = { is_official: true, flow_phase: 'THINKING', exit_alpha: 1, account_id: 'a', runtime_model_id: 'gemini-3-pro' };
   const sessions = [working, { ...working, runtime_model_id: 'gemini-4-argon-high', account_email: 'b@test' },
     { ...working, runtime_model_id: 'claude-opus-5-5', account_id: undefined, account_email: ' B@Test ' }];
   const activity = collectAccountModelActivity(accounts, sessions);
-  assert.deepEqual([activity.get('a').gemini, activity.get('a').argon, activity.get('a').claude], [true, true, false]);
-  assert.deepEqual([activity.get('b').gemini, activity.get('b').argon, activity.get('b').claude], [false, false, true]);
+  assert.deepEqual([activity.get('a').gemini, activity.get('a').claude], [true, false]);
+  assert.deepEqual([activity.get('b').gemini, activity.get('b').claude], [false, true]);
   for (const extra of [{ is_official: false }, { is_retiring: true }, { exit_alpha: 0.79 }, { flow_phase: 'COMPLETED' },
     { account_id: 'unknown', account_email: 'a@test' }, { exit_alpha: NaN }]) {
     assert.equal(collectAccountModelActivity(accounts, [{ ...working, ...extra }]).size, 0);
@@ -199,7 +177,7 @@ test('event dedup ignores progress but tracks group, identity and fade boundarie
   const session = { session_id: 's', is_official: true, flow_phase: 'THINKING', exit_alpha: 1,
     account_id: 'a', runtime_model_id: 'gemini-3-pro', tokens_per_second: 1 };
   assert.equal(accountSessionSignature(session), accountSessionSignature({ ...session, tokens_per_second: 200, elapsed_seconds: 5 }));
-  for (const extra of [{ runtime_model_id: 'gemini-4-argon-high' }, { account_id: 'b' }, { is_official: false },
+  for (const extra of [{ runtime_model_id: 'claude-opus-5-5' }, { account_id: 'b' }, { is_official: false },
     { is_retiring: true }, { exit_alpha: 0.79 }, { host_account_email: 'another@test' },
     { routing_strategy: 'ROUND_ROBIN' }, { routing_strategy: 'RESET_FIRST' }]) {
     assert.notEqual(accountSessionSignature(session), accountSessionSignature({ ...session, ...extra }));
@@ -216,6 +194,7 @@ test('relay activation requires the same source host, serving account and schedu
     collectActiveAccountRelays(accounts, assignments, collectAccountModelActivity(accounts, sessions));
   assert.deepEqual(active([session]), [captured(assignment)]);
   assert.deepEqual(active([session, { ...session }]), [captured(assignment)]);
+  assert.deepEqual(active([{ ...session, runtime_model_id: 'gemini-4-argon-high' }]), [captured(assignment)]);
   assert.deepEqual(active([session, { ...session, routing_strategy: 'RESET_FIRST' }]),
     [captured(assignment), captured(assignment, 'RESET_FIRST')]);
   for (const routing_strategy of ['', undefined, 'DIRECT', 'ROUND_ROBIN', 'STICKY_SESSION', 'unknown']) {
@@ -223,40 +202,35 @@ test('relay activation requires the same source host, serving account and schedu
   }
   for (const extra of [{ host_account_email: 'other@test' }, { host_account_email: '' },
     { account_id: 'other' }, { account_id: 'unknown', account_email: 'serving@test' },
-    { runtime_model_id: 'gemini-4-argon-high' }, { runtime_model_id: 'claude-opus-5-5' },
+    { runtime_model_id: 'claude-opus-5-5' },
     { is_official: false }, { is_retiring: true }, { flow_phase: 'COMPLETED' }, { exit_alpha: 0.79 }]) {
     assert.deepEqual(active([{ ...session, ...extra }]), [], JSON.stringify(extra));
   }
   assert.deepEqual(active([]), []);
-  const argon = { ...assignment, scheduling_group: 'gemini-argon' };
   const claude = { ...assignment, family: 'claude' };
-  assert.deepEqual(active([{ ...session, runtime_model_id: 'gemini-4-argon-high' }], [assignment, argon]), [captured(argon)]);
-  assert.deepEqual(active([{ ...session, runtime_model_id: 'claude-opus-5-5' }], [assignment, argon, claude]), [captured(claude)]);
+  assert.deepEqual(active([{ ...session, runtime_model_id: 'claude-opus-5-5' }], [assignment, claude]), [captured(claude)]);
 });
 
-test('runtime serving is group-scoped while model family remains gemini', () => {
+test('runtime serving is scoped to unified gemini and claude groups', () => {
   assert.equal(modelTabFamilyKey('GEMINI'), 'gemini');
   assert.equal(modelTabFamilyKey('CLAUDE'), 'claude');
-  assert.equal(runtimeSchedulingGroup({ family: 'gemini', model_id: argon.id }), 'gemini-argon');
-  assert.equal(runtimeSchedulingGroup({ family: 'gemini-argon' }), 'gemini-argon');
-  assert.equal(runtimeSchedulingGroup({ family: 'gemini', scheduling_group: 'gemini-argon' }), 'gemini-argon');
-  assert.equal(runtimeSchedulingGroup({ runtime_model_id: argon.id, requested_model_id: 'gemini-3-pro', model_name: 'Custom alias' }), 'gemini-argon');
+  assert.equal(runtimeSchedulingGroup({ family: 'gemini', model_id: argon.id }), 'gemini');
+  assert.equal(runtimeSchedulingGroup({ runtime_model_id: argon.id, requested_model_id: 'gemini-3-pro', model_name: 'Custom alias' }), 'gemini');
   assert.equal(runtimeSchedulingGroup({ scheduling_group: 'gemini', model_id: argon.id }), 'gemini');
   assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418' }), null);
-  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418', scheduling_group: 'gemini-argon' }), 'gemini-argon');
-  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418', canonical_model_id: 'gemini-4-argon-medium' }), 'gemini-argon');
+  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418', scheduling_group: 'gemini' }), 'gemini');
+  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418', canonical_model_id: 'gemini-4-argon-medium' }), 'gemini');
   assert.equal(runtimeSchedulingGroup({ family: 'gemini' }), 'gemini');
+  assert.equal(runtimeSchedulingGroup({ model_id: 'claude-opus-5-5' }), 'claude');
   assert.equal(runtimeSchedulingGroup({}), null);
-  const state = { modelTab: 'GEMINI', isActivelyServing: true, servingModelFamily: 'gemini-argon' };
+  const state = { modelTab: 'GEMINI', isActivelyServing: true, servingModelFamily: 'gemini' };
   assert.equal(isServingInCurrentTab(state), true);
   assert.equal(isServingInCurrentTab({ ...state, modelTab: 'CLAUDE' }), false);
-  assert.equal(isServingInCurrentTab({ ...state, servingModelFamily: 'gemini' }), true);
 });
 
-test('feature capabilities derive pool placement and versions dynamically from API buckets and tags', () => {
+test('feature capabilities derive versions and status dynamically from API models and tags', () => {
   const std5hReset = 1_794_544_238;
   const stdWeeklyReset = 1_794_654_300;
-  const advWeeklyReset = 1_794_625_559;
   const snapshot = {
     groups: [
       {
@@ -267,21 +241,14 @@ test('feature capabilities derive pool placement and versions dynamically from A
           { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.4895, resetTimeEpochSeconds: stdWeeklyReset },
         ],
       },
-      {
-        id: 'gemini-argon',
-        family: 'gemini',
-        buckets: [
-          { id: 'gemini-argon-weekly', window: 'weekly', remainingFraction: 0.0174, resetTimeEpochSeconds: advWeeklyReset },
-        ],
-      },
     ],
     models: [
       { id: 'gemini-3-flash', displayName: 'Gemini 3 Flash', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false },
       { id: 'gemini-3.8-flash-tiered', displayName: 'gemini-3.8-flash-tiered', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false },
       { id: 'gemini-3.8-flash-medium', displayName: 'Gemini 3.8 Flash (Medium)', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false, agentSortOrder: 3 },
       { id: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false, tagTitle: 'New', agentSortOrder: 1 },
-      { id: 'orchestrator-argon', displayName: 'Orchestrator (Argon)', family: 'gemini', window: 'weekly', remainingFraction: 0.0174, resetTimeEpochSeconds: advWeeklyReset, percentage: 2, isExhausted: false, tagTitle: 'New', agentSortOrder: 2 },
-      { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon (High)', family: 'gemini', window: 'weekly', remainingFraction: 0.0174, resetTimeEpochSeconds: advWeeklyReset, percentage: 2, isExhausted: false, tagTitle: 'New', agentSortOrder: 0 },
+      { id: 'orchestrator-argon', displayName: 'Orchestrator (Argon)', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false, tagTitle: 'New', agentSortOrder: 2 },
+      { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon (High)', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false, tagTitle: 'New', agentSortOrder: 0 },
       { id: 'gemini-4-carbon-disabled', displayName: 'Gemini 4 Carbon', family: 'gemini', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, tagTitle: 'Unavailable', tagDescription: 'Ultra only', agentSortOrder: 5 },
       { id: 'claude-opus-6-0-high', displayName: 'Claude Opus 6.0 (High)', family: 'claude', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, tagTitle: 'New', agentSortOrder: 4 },
     ],
@@ -297,12 +264,11 @@ test('feature capabilities derive pool placement and versions dynamically from A
     'Gemini 4 Carbon',
   ]);
   const byName = Object.fromEntries(features.map((f) => [f.displayName, f]));
-  assert.equal(byName['Gemini 4 Hydrogen'].quotaPool, 'standard');
-  assert.equal(byName['Gemini 3.8 Flash'].quotaPool, 'standard');
-  assert.equal(byName['Gemini 4 Argon'].quotaPool, 'advanced');
-  assert.equal(byName['Orchestrator (Argon)'].quotaPool, 'advanced');
+  assert.equal(byName['Gemini 4 Hydrogen'].status, 'supported');
+  assert.equal(byName['Gemini 3.8 Flash'].status, 'supported');
+  assert.equal(byName['Gemini 4 Argon'].status, 'supported');
+  assert.equal(byName['Orchestrator (Argon)'].status, 'supported');
   assert.equal(byName['Gemini 4 Carbon'].status, 'disabled');
-  assert.equal(byName['Gemini 4 Carbon'].quotaPool, 'advanced');
   assert.equal(byName['Claude Opus 6.0'].family, 'claude');
   assert.equal(byName['Claude Opus 6.0'].status, 'supported');
   assert.equal(byName['Gemini 3 Flash'], undefined);
@@ -320,11 +286,10 @@ test('feature capabilities derive pool placement and versions dynamically from A
   };
   const disabledByName = Object.fromEntries(extractFeatureCapabilities(disabledSnapshot).map((f) => [f.displayName, f]));
   assert.equal(disabledByName['gemini-3.8-flash-tiered'], undefined);
-  assert.equal(disabledByName['Gemini 3.8 Flash'].quotaPool, 'standard');
-  assert.equal(disabledByName['Gemini 4 Hydrogen'].quotaPool, 'standard');
+  assert.equal(disabledByName['Gemini 3.8 Flash'].status, 'supported');
   assert.equal(disabledByName['Gemini 4 Hydrogen'].status, 'disabled');
-  assert.equal(disabledByName['Gemini 4 Argon'].quotaPool, 'advanced');
-  assert.equal(disabledByName['Gemini 4 Carbon'].quotaPool, 'advanced');
+  assert.equal(disabledByName['Gemini 4 Argon'].status, 'disabled');
+  assert.equal(disabledByName['Gemini 4 Carbon'].status, 'disabled');
 });
 
 test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagTitle without hardcoded translation', () => {
@@ -332,7 +297,6 @@ test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagT
     key: 'gemini-4-carbon',
     displayName: 'Gemini 4 Carbon',
     family: 'gemini',
-    quotaPool: 'advanced',
     status: 'disabled',
     tagTitle: 'Unavailable',
     tagDescription: 'Gemini 4 Carbon is currently available to Ultra plan subscribers.',
@@ -346,7 +310,6 @@ test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagT
     key: 'gemini-3-8-flash',
     displayName: 'Gemini 3.8 Flash',
     family: 'gemini',
-    quotaPool: 'standard',
     status: 'notice',
     tagTitle: 'Leaving Soon',
     tagDescription: 'Use Hydrogen for better quality with lower quota usage. Leaving on Nov 30.',
@@ -360,7 +323,6 @@ test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagT
     key: 'gemini-4-neon',
     displayName: 'Gemini 4 Neon',
     family: 'gemini',
-    quotaPool: 'standard',
     status: 'supported',
     tagTitle: 'New',
   };
@@ -370,32 +332,31 @@ test('formatFeatureCapabilityTooltip renders raw upstream tagDescription or tagT
     key: 'gemini-4-hydrogen',
     displayName: 'Gemini 4 Hydrogen',
     family: 'gemini',
-    quotaPool: 'standard',
     status: 'supported',
   };
   assert.equal(formatFeatureCapabilityTooltip(supportedPlain), 'Gemini 4 Hydrogen');
 });
 
-test('non-gemini prefixed Argon models classify dynamically', () => {
-  assert.equal(isArgonModel({ id: 'agent-synth-argon', displayName: 'Agent Synth (Argon)', family: 'gemini' }), true);
-  assert.equal(isArgonModel({ id: 'not-agent-argon', displayName: 'Not Agent Argon' }), false);
-  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'MODEL_PLACEHOLDER_M901', display_name: 'Agent Synth (Argon)', family: 'gemini' }), 'gemini-argon');
-  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-argon', family: 'gemini' }), 'gemini-argon');
+test('non-gemini prefixed Gemini family models route into unified gemini group', () => {
+  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'MODEL_PLACEHOLDER_M901', display_name: 'Agent Synth (Argon)', family: 'gemini' }), 'gemini');
+  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-argon', family: 'gemini' }), 'gemini');
   assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-carbon', display_name: 'Agent Synth (Carbon)', family: 'gemini' }), 'gemini');
+  assert.equal(runtimeSchedulingGroup({ model_id: 'gemini-pro-orchestrator-g1-pro' }), 'gemini');
 });
 
 test('compact feature labels strip redundant family prefixes while keeping disambiguating qualifiers', () => {
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Neon', family: 'gemini', quotaPool: 'standard' }), 'Neon');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Hydrogen', family: 'gemini', quotaPool: 'standard' }), 'Hydrogen');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Neon)', family: 'gemini', quotaPool: 'standard' }), 'Orchestrator (Neon)');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 3.8 Flash', family: 'gemini', quotaPool: 'standard' }), '3.8 Flash');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Argon', family: 'gemini', quotaPool: 'advanced' }), 'Argon');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Argon)', family: 'gemini', quotaPool: 'advanced' }), 'Orchestrator');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced' }), 'Carbon');
-  assert.equal(formatCompactFeatureLabel({ displayName: 'Claude Opus 5.5', family: 'claude', quotaPool: 'standard' }), 'Opus 5.5');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Neon', family: 'gemini' }), 'Neon');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Hydrogen', family: 'gemini' }), 'Hydrogen');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Neon)', family: 'gemini' }), 'Orchestrator (Neon)');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 3.8 Flash', family: 'gemini' }), '3.8 Flash');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Argon', family: 'gemini' }), 'Argon');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Argon)', family: 'gemini' }), 'Orchestrator (Argon)');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Carbon', family: 'gemini' }), 'Carbon');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Carbon)', family: 'gemini' }), 'Orchestrator (Carbon)');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Claude Opus 5.5', family: 'claude' }), 'Opus 5.5');
 });
 
-test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini weekly quota and unify all Gemini models into standard pool', () => {
+test('unified Gemini pool keeps standard 5h/weekly quota and lists all Gemini models together', () => {
   const fiveHourReset = now + 3 * 3600;
   const weeklyReset = now + 5 * 86400;
   const sharedModels = [
@@ -416,47 +377,27 @@ test('Ultra shared pool and legacy misclassified snapshots keep standard Gemini 
     groups: [{ id: 'gemini', family: 'gemini', label: 'Gemini', displayName: 'Gemini Models', buckets: sharedBuckets }],
     models: sharedModels,
   };
-  const legacyPollutedUltra = {
-    paidTierId: 'g1-ultra-tier',
-    groups: [{ id: 'gemini-argon', family: 'gemini', label: 'Gemini Argon', displayName: 'Gemini Models', buckets: sharedBuckets }],
-    models: sharedModels.map((m) => (m.id.includes('argon') ? { ...m, window: 'weekly' } : m)),
-  };
 
-  for (const [label, snap] of [['cleanUltra', cleanUltra], ['legacyPollutedUltra', legacyPollutedUltra]]) {
-    assert.deepEqual(argonQuotaDisplay(snap), { state: 'shared' }, label);
-    const displayGroups = normalizedDisplayGroups(snap);
-    const geminiGroup = displayGroups.find((g) => g.family === 'gemini');
-    assert.ok(geminiGroup, `${label}: missing standard gemini group`);
-    assert.equal(geminiGroup.buckets.find((b) => b.window === '5h')?.percentage, 96, label);
-    assert.equal(geminiGroup.buckets.find((b) => b.window === 'weekly')?.percentage, 94, label);
+  const displayGroups = normalizedDisplayGroups(cleanUltra);
+  const geminiGroup = displayGroups.find((g) => g.family === 'gemini');
+  assert.ok(geminiGroup, 'missing unified gemini group');
+  assert.equal(geminiGroup.buckets.find((b) => b.window === '5h')?.percentage, 96);
+  assert.equal(geminiGroup.buckets.find((b) => b.window === 'weekly')?.percentage, 94);
 
-    const byName = Object.fromEntries(extractFeatureCapabilities(snap).map((f) => [f.displayName, f]));
-    for (const name of ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash', 'Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 4 Carbon']) {
-      assert.equal(byName[name]?.quotaPool, 'standard', `${label}: ${name}`);
-      assert.equal(byName[name]?.status, 'supported', `${label}: ${name}`);
-    }
+  const byName = Object.fromEntries(extractFeatureCapabilities(cleanUltra).map((f) => [f.displayName, f]));
+  for (const name of ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash', 'Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 4 Carbon']) {
+    assert.equal(byName[name]?.family, 'gemini', name);
+    assert.equal(byName[name]?.status, 'supported', name);
   }
 });
 
-test('disambiguate dual Ultra orchestrator badges and resolve g1-pro orchestrator group', () => {
-  const ultraAdvancedSiblings = [
-    { displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced' },
-    { displayName: 'Orchestrator (Carbon)', family: 'gemini', quotaPool: 'advanced' },
-    { displayName: 'Gemini 4 Argon', family: 'gemini', quotaPool: 'advanced' },
-    { displayName: 'Orchestrator (Argon)', family: 'gemini', quotaPool: 'advanced' },
-  ];
-  assert.equal(formatCompactFeatureLabel(ultraAdvancedSiblings[1], ultraAdvancedSiblings), 'Orchestrator (Carbon)');
-  assert.equal(formatCompactFeatureLabel(ultraAdvancedSiblings[3], ultraAdvancedSiblings), 'Orchestrator (Argon)');
-  assert.equal(runtimeSchedulingGroup({ model_id: 'gemini-pro-orchestrator-g1-pro' }), 'gemini-argon');
-});
-
-test('post-sunset Argon cohort, low-end Pro sonar/4.6 exclusion, raw notice tooltips, and Gemini RESTRICTED sink', () => {
-  // 1. 基础 gemini-4-argon-disabled 存在时，活跃的新一代 Gemini 4 主力或编排器 Argon + Opus 5.5 仍识别 cohort='enabled'
+test('advanced Gemini 4+ cohort, low-end Pro sonar/4.6 exclusion, raw notice tooltips, and Gemini RESTRICTED sink', () => {
+  // 1. 基础 gemini-4-argon-disabled 存在时，活跃的新一代 Gemini 4 主力或编排器 + Opus 5.5 仍识别 cohort='enabled'
   const sunsetDisabled = disabled(model('gemini-4-argon-disabled'));
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-neon-high'), opus)).cohort, 'enabled');
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-carbon-xhigh'), model('claude-opus-5-5-max'))).cohort, 'enabled');
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-4-neon-high'), opus, disabled(model('claude-opus-6-0-disabled')))).cohort, 'enabled');
-  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).argon, 'supported');
+  assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).advancedGemini, 'supported');
   assert.equal(accountCapabilities(snapshot(sunsetDisabled, model('gemini-pro-orchestrator-argon'), opus)).cohort, 'enabled');
 
   // 2. 低端 Pro 含内部辅助模型 gemini-4-hydrogen-sonar 与旧代 claude-opus-4-6-thinking 时，不得误判为高阶 Pro 队列
@@ -470,7 +411,7 @@ test('post-sunset Argon cohort, low-end Pro sonar/4.6 exclusion, raw notice tool
     model('gemini-3.8-flash-high'),
     model('claude-opus-4-6-thinking'),
   );
-  assert.deepEqual(accountCapabilities(lowEndProSnap), { argon: 'disabled', opus55: 'unknown', cohort: 'unknown' });
+  assert.deepEqual(accountCapabilities(lowEndProSnap), { advancedGemini: 'disabled', opus55: 'unknown', cohort: 'unknown' });
 
   // 3. Leaving Soon / Retiring Soon / Deprecated 标签识别为 notice，且悬浮提示原样保留上游英文文案
   const leavingSnap = {

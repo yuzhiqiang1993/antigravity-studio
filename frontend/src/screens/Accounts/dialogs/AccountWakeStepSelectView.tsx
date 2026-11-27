@@ -287,7 +287,7 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
             <AccountWakeTierBadge account={account} snapshot={snapshot} isDark={isDark} />
           </div>
 
-          {/* 配额状态药丸行：Gemini 5H + Claude 5H + Argon 周额度 */}
+          {/* 配额状态药丸行：Gemini 5H + Claude 5H */}
           <div className="flex flex-wrap items-center gap-2 pl-[26px]">
             <AccountWakeQuotaPills account={account} snapshot={snapshot} now={now} />
           </div>

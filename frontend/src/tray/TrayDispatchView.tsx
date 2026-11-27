@@ -64,10 +64,6 @@ function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchView
     () => poolSummaries.find((s) => s.family === 'gemini') ?? null,
     [poolSummaries]
   );
-  const argonWeekly = useMemo(
-    () => poolSummaries.find((s) => s.family === 'gemini-argon')?.weekly ?? null,
-    [poolSummaries]
-  );
   const claudePool = useMemo(
     () => poolSummaries.find((s) => s.family === 'claude') ?? null,
     [poolSummaries]
@@ -76,19 +72,18 @@ function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchView
     geminiPool?.fiveHour ||
       geminiPool?.effectiveCapacity ||
       geminiPool?.weekly ||
-      argonWeekly ||
       claudePool?.fiveHour ||
       claudePool?.effectiveCapacity ||
       claudePool?.weekly
   );
-  return { poolAccountCount, geminiPool, argonWeekly, claudePool, hasPoolQuotaData };
+  return { poolAccountCount, geminiPool, claudePool, hasPoolQuotaData };
 }
 
-function PoolQuotaRows({ copy, geminiPool, argonWeekly, claudePool }: ReturnType<typeof usePoolQuota> & { copy: TrayCopy }) {
+function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePoolQuota> & { copy: TrayCopy }) {
   return (
     <div className="space-y-1 pt-0.5">
-      {/* Gemini (+ Argon) 行 */}
-      {(geminiPool || argonWeekly) && (
+      {/* Gemini 行 */}
+      {geminiPool && (
         <div className="flex items-center justify-between gap-2 min-w-0 text-[11.5px]">
           <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
             <span
@@ -100,18 +95,12 @@ function PoolQuotaRows({ copy, geminiPool, argonWeekly, claudePool }: ReturnType
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
               label={copy.dispatch.fiveHourPrefix}
-              quota={geminiPool?.fiveHour ?? geminiPool?.effectiveCapacity ?? null}
+              quota={geminiPool.fiveHour ?? geminiPool.effectiveCapacity ?? null}
             />
             <PoolWindowValue
               label={copy.dispatch.weeklyPrefix}
-              quota={geminiPool?.weekly ?? null}
+              quota={geminiPool.weekly ?? null}
             />
-            {argonWeekly && (
-              <PoolWindowValue
-                label={copy.dispatch.argonPrefix}
-                quota={argonWeekly}
-              />
-            )}
           </div>
         </div>
       )}
@@ -120,7 +109,7 @@ function PoolQuotaRows({ copy, geminiPool, argonWeekly, claudePool }: ReturnType
       {claudePool && (
         <div
           className={`flex items-center justify-between gap-2 min-w-0 text-[11.5px] ${
-            geminiPool || argonWeekly
+            geminiPool
               ? 'pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]'
               : ''
           }`}

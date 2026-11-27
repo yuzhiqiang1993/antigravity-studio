@@ -124,8 +124,8 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
   );
 }
 
-function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBodyProps) {
-  const { t, fiveHour, isGeminiServing, isClaudeServing, weekly, argonWeekly, hasIndependentArgon, argon, isArgonServing, showAnomalyPanel, anomaly, anomalyTone, isDark } = vm;
+function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) {
+  const { t, fiveHour, isGeminiServing, isClaudeServing, weekly, showAnomalyPanel, anomaly, anomalyTone, isDark } = vm;
   if (showAnomalyPanel && anomaly) {
     const isErrorTone = anomalyTone === 'error';
     const containerBg = isErrorTone
@@ -135,7 +135,7 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
       ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 32 : 20}%, transparent)`
       : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 32 : 20}%, transparent)`;
     return (
-      <div className={`flex w-full flex-1 items-center py-0.5 ${state.modelTab === 'GEMINI' && hasIndependentArgon ? 'min-h-[60px]' : 'min-h-[40px]'}`}>
+      <div className="flex min-h-[40px] w-full flex-1 items-center py-0.5">
         <button
           type="button"
           data-anomaly-kind={anomaly.kind}
@@ -147,7 +147,7 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
           }}
         >
           <span
-            className={`line-clamp-2 text-[11px] font-medium ${state.modelTab === 'GEMINI' && hasIndependentArgon ? 'leading-[16px]' : 'leading-[14px]'}`}
+            className="line-clamp-2 text-[11px] font-medium leading-[14px]"
             style={{ color: 'var(--studio-text-secondary, #334155)' }}
           >
             {anomaly.summary}
@@ -161,7 +161,6 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
       </div>
     );
   }
-  const sharedArgonServing = !hasIndependentArgon && isArgonServing;
   return (
     <div className="flex flex-col gap-1 py-0.5">
       <CompactQuotaBar
@@ -173,20 +172,16 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
         activeColor={
           isGeminiServing
             ? 'var(--studio-model-gemini)'
-            : sharedArgonServing
-              ? 'var(--studio-model-argon)'
-              : isClaudeServing
-                ? 'var(--studio-model-claude)'
-                : undefined
+            : isClaudeServing
+              ? 'var(--studio-model-claude)'
+              : undefined
         }
         activeStatusLabel={
           isGeminiServing
             ? t('accountsServingGroupTooltip', { group: 'Gemini' })
-            : sharedArgonServing
-              ? t('accountsServingGroupTooltip', { group: t('accountsPoolArgonWeeklyLabel') })
-              : isClaudeServing
-                ? t('accountsServingGroupTooltip', { group: 'Claude' })
-                : undefined
+            : isClaudeServing
+              ? t('accountsServingGroupTooltip', { group: 'Claude' })
+              : undefined
         }
       />
       <CompactQuotaBar
@@ -196,28 +191,12 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
         isExhausted={isQuotaTrulyExhausted(weekly)}
         unavailable={!weekly}
       />
-      {state.modelTab === 'GEMINI' && hasIndependentArgon && (
-        <CompactQuotaBar
-          label={t('accountsQuotaArgonShort')}
-          percentage={resolveQuotaPercent(argonWeekly)}
-          resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-          isExhausted={isQuotaTrulyExhausted(argonWeekly)}
-          unavailable={!argonWeekly}
-          descriptionOverride={argon?.state === 'disabled' ? t('accountsModelDisabled') : undefined}
-          activeColor={isArgonServing ? 'var(--studio-model-argon)' : undefined}
-          activeStatusLabel={
-            isArgonServing
-              ? t('accountsServingGroupTooltip', { group: t('accountsPoolArgonWeeklyLabel') })
-              : undefined
-          }
-        />
-      )}
     </div>
   );
 }
 
 function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompactCardBodyProps) {
-  const { isServingNow, isGeminiServing, isArgonServing, isClaudeServing, t, anomaly, anomalyTone, proxy, effectiveBoundCount, isRefreshingNow, timeStr } = vm;
+  const { isServingNow, isGeminiServing, isClaudeServing, t, anomaly, anomalyTone, proxy, effectiveBoundCount, isRefreshingNow, timeStr } = vm;
   const { isDebugMode, quotaRefreshState } = state;
   const anomalyIcon =
     anomaly?.kind === 'suspended' ? (
@@ -234,18 +213,12 @@ function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompa
   return (
     <div className="flex h-4 w-full items-center justify-between text-[10px]">
       <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-        {isServingNow && (isGeminiServing || isArgonServing || isClaudeServing) && (
+        {isServingNow && (isGeminiServing || isClaudeServing) && (
           <div className="flex shrink-0 items-center gap-1.5 font-semibold">
             {isGeminiServing && (
               <span className="inline-flex items-center gap-1" style={{ color: 'var(--studio-model-gemini)' }}>
                 <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--studio-model-gemini)' }} />
                 <span>Gemini</span>
-              </span>
-            )}
-            {isArgonServing && (
-              <span className="inline-flex items-center gap-1" style={{ color: 'var(--studio-model-argon)' }}>
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--studio-model-argon)' }} />
-                <span>{t('accountsPoolArgonWeeklyLabel')}</span>
               </span>
             )}
             {isClaudeServing && (

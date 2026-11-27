@@ -25,7 +25,6 @@ export interface AccountWakeStepResultsViewProps {
   expandedAccountIds: string[];
   wakePrompt: string;
   wakeGemini: boolean;
-  wakeArgon: boolean;
   wakeClaude: boolean;
   isSingleMode?: boolean;
   elapsedMs?: number;
@@ -34,7 +33,7 @@ export interface AccountWakeStepResultsViewProps {
 }
 
 export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProps) {
-  const { selectedAccounts, isSingleMode = false, progress, wakeGemini, wakeArgon, wakeClaude } = props;
+  const { selectedAccounts, isSingleMode = false, progress, wakeGemini, wakeClaude } = props;
   const { t } = useTranslation();
   const isRunning = progress.isRunning;
 
@@ -52,9 +51,6 @@ export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProp
   const singleTargets = [
     wakeGemini
       ? { done: Boolean(singleState?.geminiSkipped || singleState?.geminiSuccess != null) }
-      : null,
-    wakeArgon
-      ? { done: Boolean(singleState?.argonSkipped || singleState?.argonSuccess != null) }
       : null,
     wakeClaude
       ? { done: Boolean(singleState?.claudeSkipped || singleState?.claudeSuccess != null) }
@@ -100,7 +96,7 @@ export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProp
   );
 }
 
-function renderWakeProgress({ wakeGemini, wakeArgon, wakeClaude, isSingleMode, progress, elapsedMs, startedAtMs }: AccountWakeStepResultsViewProps,
+function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, elapsedMs, startedAtMs }: AccountWakeStepResultsViewProps,
   { singleState, isRunning, successCount, failedCount, singleStatus, progressRatio, singleTargetTotal, singleTargetFinished, t }: {
     singleState?: AccountWakeItemState; isRunning: boolean; successCount: number; failedCount: number; singleStatus: AccountWakeStatus; progressRatio: number;
     singleTargetTotal: number; singleTargetFinished: number; t: ReturnType<typeof useTranslation>['t'];
@@ -139,7 +135,6 @@ function renderWakeProgress({ wakeGemini, wakeArgon, wakeClaude, isSingleMode, p
               itemState={singleState}
               progress={progress}
               wakeGemini={wakeGemini}
-              wakeArgon={wakeArgon}
               wakeClaude={wakeClaude}
             />
           ) : (
@@ -312,15 +307,6 @@ function useWakeCardState(
         ? t('accountsWakeDetailsPendingCall')
         : t('accountsWakeDetailsNoResponse'));
 
-  const argonText =
-    itemState?.argonResponse ||
-    itemState?.argonMessage ||
-    (status === 'RUNNING'
-      ? t('accountsWakeDetailsCalling')
-      : status === 'PENDING'
-        ? t('accountsWakeDetailsPendingCall')
-        : t('accountsWakeDetailsNoResponse'));
-
   const claudeText =
     itemState?.claudeResponse ||
     itemState?.claudeMessage ||
@@ -330,14 +316,14 @@ function useWakeCardState(
         ? t('accountsWakeDetailsPendingCall')
         : t('accountsWakeDetailsNoResponse'));
   return {
-    cardStyle, t, itemState, geminiText, status, argonText, claudeText, displayEmail, customNote,
+    cardStyle, t, itemState, geminiText, status, claudeText, displayEmail, customNote,
     snapshot, isExpanded
   };
 }
 
 function renderTargetDetails(
-  { isSingleMode = false, wakePrompt, wakeGemini, wakeArgon, wakeClaude }: WakeResultCardProps,
-  { cardStyle, t, itemState, geminiText, status, argonText, claudeText }: ReturnType<typeof useWakeCardState>
+  { isSingleMode = false, wakePrompt, wakeGemini, wakeClaude }: WakeResultCardProps,
+  { cardStyle, t, itemState, geminiText, status, claudeText }: ReturnType<typeof useWakeCardState>
 ) {
   return (
     <div
@@ -382,18 +368,6 @@ function renderTargetDetails(
         />
       )}
 
-      {/* Argon 结果行 */}
-      {wakeArgon && (
-        <FamilyTargetRow
-          label="Argon"
-          modelName={itemState?.argonModel}
-          skipped={itemState?.argonSkipped}
-          success={itemState?.argonSuccess}
-          text={argonText}
-          isAccountRunning={status === 'RUNNING'}
-        />
-      )}
-
       {/* Claude 结果行 */}
       {wakeClaude && (
         <FamilyTargetRow
@@ -430,7 +404,7 @@ function renderTargetDetails(
 }
 
 function renderResultCardHeader(
-  { onToggleExpanded, account, isDark = false, progress, wakeGemini, wakeArgon, wakeClaude }: WakeResultCardProps,
+  { onToggleExpanded, account, isDark = false, progress, wakeGemini, wakeClaude }: WakeResultCardProps,
   { displayEmail, customNote, snapshot, status, itemState, isExpanded }: ReturnType<typeof useWakeCardState>
 ) {
   return (
@@ -463,7 +437,6 @@ function renderResultCardHeader(
           itemState={itemState}
           progress={progress}
           wakeGemini={wakeGemini}
-          wakeArgon={wakeArgon}
           wakeClaude={wakeClaude}
         />
         {isExpanded ? (

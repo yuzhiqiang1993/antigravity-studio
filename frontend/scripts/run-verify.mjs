@@ -39,10 +39,8 @@ const NODE_DIRECT_SCRIPTS = new Set([
 // 通过 node --experimental-strip-types --test 执行的纯 Node ESM 测试（兼容 node:test 原生 API）。
 const NODE_TEST_SCRIPTS = new Set([
   'verify-refresh-token-parser.test.mjs',
-  'verify-argon-quota.test.mjs',
   'verify-shared-controls.test.mjs',
   'verify-model-capabilities.test.mjs',
-  'verify-argon-ui.test.mjs',
   'verify-account-model-availability.test.mjs',
   'verify-flip-grid.test.mjs',
   'verify-topology-flight.test.mjs',

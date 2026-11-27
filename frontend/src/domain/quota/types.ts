@@ -359,7 +359,6 @@ export interface AccountCardState {
   isActivelyServing?: boolean;
   servingModelFamily?: string | null;
   isGeminiActive?: boolean;
-  isArgonActive?: boolean;
   isClaudeActive?: boolean;
   isSwitching?: boolean;
   isDebugMode?: boolean;
@@ -401,16 +400,10 @@ export function effectiveClaudeActive(state: AccountCardState): boolean {
     ((family?.includes('claude') ?? false) || family === 'mixed');
 }
 
-export function effectiveArgonActive(state: AccountCardState): boolean {
-  if (state.isArgonActive !== undefined) return state.isArgonActive;
-  return state.isActivelyServing === true && state.servingModelFamily === 'gemini-argon';
-}
-
-/** 同组并发只算一条，普通 Gemini 与 Argon 同时工作才显示双线。 */
-export function accountMarqueeBeamCount(state: AccountCardState): 0 | 1 | 2 {
+export function accountMarqueeBeamCount(state: AccountCardState): 0 | 1 {
   if (state.isActivelyServing !== true) return 0;
   if (state.modelTab === 'CLAUDE') return effectiveClaudeActive(state) ? 1 : 0;
-  return (Number(effectiveGeminiActive(state)) + Number(effectiveArgonActive(state))) as 0 | 1 | 2;
+  return effectiveGeminiActive(state) ? 1 : 0;
 }
 
 /** 判断账号在当前选中模型 Tab 视角下是否正在活跃服务 */

@@ -43,10 +43,9 @@ export function buildAccountRelayBadges(
   for (const account of accounts) {
     emailById.set(account.id, account.profile?.email || String(account.id));
   }
-  const groups = ['gemini', 'gemini-argon', 'claude'] as const;
+  const groups = ['gemini', 'claude'] as const;
   const relaysByGroup = {
     gemini: activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'gemini'),
-    'gemini-argon': activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'gemini-argon'),
     claude: activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'claude'),
   };
   const involvedIds = new Set<string>();

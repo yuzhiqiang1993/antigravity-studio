@@ -1,6 +1,5 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
-import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from '../../domain/quota/argonQuota.ts';
-import { accountCapabilities, type SchedulingGroup } from '../../domain/quota/modelCapabilities.ts';
+import type { SchedulingGroup } from '../../domain/quota/modelCapabilities.ts';
 import { isSnapshotCredentialExpired, isSnapshotNetworkError, type AccountCardUiModel } from '../../domain/quota/types.ts';
 
 export interface AccountModelAvailability {
@@ -54,19 +53,9 @@ export function resolveAccountModelAvailability(
     return { state: 'unknown', reason: 'unknown' };
   }
 
-  if (group === 'gemini-argon') {
-    const permission = accountCapabilities(snapshot).argon;
-    const display = argonQuotaDisplay(snapshot);
-    if (permission === 'disabled' || display?.state === 'disabled') return { state: 'unavailable', reason: 'disabled' };
-    if (permission !== 'supported') return { state: 'unknown', reason: 'unknown' };
-    if (display?.state === 'independent' && display.weekly) return quotaAvailability([display.weekly], nowSeconds);
-    if (display?.state !== 'shared') return { state: 'unknown', reason: 'unknown' };
-    return quotaAvailability(standardQuotaGroups(snapshot.groups || [])
-      .filter((entry) => entry.family.toLowerCase() === 'gemini').flatMap((entry) => entry.buckets), nowSeconds);
-  }
-
-  const models = (snapshot.models || []).filter((model) => !isArgonQuota(model) &&
-    (model.family ? model.family.toLowerCase() === group : model.id.toLowerCase().includes(group)));
+  const models = (snapshot.models || []).filter((model) =>
+    model.family ? model.family.toLowerCase() === group : model.id.toLowerCase().includes(group),
+  );
   if (models.some((model) => model.disabled && model.id.toLowerCase() === `${group}-disabled`) ||
       (models.length > 0 && models.every((model) => model.disabled))) {
     return { state: 'unavailable', reason: 'disabled' };
@@ -74,7 +63,9 @@ export function resolveAccountModelAvailability(
   // Use real summary windows, or legacy model windows only when there is no summary at all.
   // normalizedDisplayGroups intentionally synthesizes display windows, so is unsuitable here.
   const buckets = (snapshot.groups || []).length > 0
-    ? standardQuotaGroups(snapshot.groups).filter((entry) => entry.family.toLowerCase() === group).flatMap((entry) => entry.buckets)
+    ? (snapshot.groups || [])
+        .filter((entry) => (entry.family || '').toLowerCase() === group)
+        .flatMap((entry) => (entry.buckets || []).filter((bucket) => !bucket.disabled))
     : models.filter((model) => !model.disabled);
   return quotaAvailability(buckets, nowSeconds);
 }

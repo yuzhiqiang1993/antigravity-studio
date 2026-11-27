@@ -417,30 +417,30 @@ async function main() {
     ).map((acc) => acc.id), direction === 'ASC' ? ['early', 'late'] : ['late', 'early']);
   }
 
-  // 运行态热滞留稳定分区：宿主保持第一层固定置顶，活跃/热滞留账号（含普通周配额 0% 但正在跑 Argon 的活跃账号）按 FIFO 顺序紧随其后，闲置耗尽/不可用账号沉底
+  // 运行态热滞留稳定分区：宿主保持第一层固定置顶，活跃/热滞留账号（含低/零配额的在途活跃账号）按 FIFO 顺序紧随其后，闲置耗尽/不可用账号沉底
   const { applyActivePromotionOrder } = accountsSorter;
   const promoAccounts = [
     account('host', 'host@test.com'),
     account('a-idle', 'a@test.com'),
     account('b-second', 'b@test.com'),
     account('c-first', 'c@test.com'),
-    account('d-argon-active', 'd@test.com'),
+    account('d-zero-active', 'd@test.com'),
     account('e-exhausted', 'e@test.com'),
   ];
   const promoQuotas = {
-    'd-argon-active': weeklyQuota('d-argon-active', now + 5000, 0),
+    'd-zero-active': weeklyQuota('d-zero-active', now + 5000, 0),
     'e-exhausted': weeklyQuota('e-exhausted', now + 5000, 0),
   };
   check(
-    'applyActivePromotionOrder keeps host at #1, promotes all active accounts (including 0% standard weekly running Argon) in FIFO order right after host, and keeps idle exhausted at tail',
+    'applyActivePromotionOrder keeps host at #1, promotes all active accounts in FIFO order right after host, and keeps idle exhausted at tail',
     applyActivePromotionOrder(
       promoAccounts,
-      new Map([['c-first', 1], ['b-second', 2], ['d-argon-active', 3]]),
+      new Map([['c-first', 1], ['b-second', 2], ['d-zero-active', 3]]),
       promoQuotas,
       'GEMINI',
       { activeHostEmails: ['host@test.com'], pinActive: true }
     ).map((acc) => acc.id),
-    ['host', 'c-first', 'b-second', 'd-argon-active', 'a-idle', 'e-exhausted'],
+    ['host', 'c-first', 'b-second', 'd-zero-active', 'a-idle', 'e-exhausted'],
   );
   check(
     'applyActivePromotionOrder preserves reference when no promoted accounts change order',
@@ -686,7 +686,7 @@ async function main() {
     mkSession({ sessionId: 's3', requestId: 'r3', sourceHost: 'extension', clientSourceName: 'Cockpit' }),
   ])[0].clientSourceNames, ['VS Code']);
 
-  // ---------- 目标模型配额解析（Argon 周配额、5h 优先、三方模型不显示） ----------
+  // ---------- 目标模型配额解析（统一 Gemini / Claude 双池、5h 优先、周配额兜底、三方模型不显示） ----------
   const sampleAccounts = [{ id: 'acc-1', profile: { email: 'a@example.com' } }];
   const sampleQuotas = {
     'acc-1': {
@@ -702,10 +702,10 @@ async function main() {
           ],
         },
         {
-          id: 'gemini-argon',
-          family: 'gemini',
+          id: 'claude',
+          family: 'claude',
           buckets: [
-            { id: 'gemini-4-argon', window: 'weekly', percentage: 85, disabled: false },
+            { id: 'claude-weekly', window: 'weekly', percentage: 85, disabled: false },
           ],
         },
       ],
@@ -713,40 +713,32 @@ async function main() {
     },
   };
 
-  // 普通 Gemini 模型：优先命中 5h 91.00%
+  // 普通 Gemini 模型（含 gemini-4-argon-*）：统一命中 Gemini 5h 91.00%
   const geminiQuota = topo.resolveAccountModelQuota(sampleAccounts, sampleQuotas, 'a@example.com', 'gemini-3.8-flash-high');
   check('gemini model uses 5h quota', geminiQuota?.window, '5h');
   check('gemini model 5h percentage', geminiQuota?.percent, 91);
   check('gemini model badge text', geminiQuota?.badgeText, '5h 91.00%');
 
-  // Argon 模型：命中 Argon 周额度（85.00%），不再错误获取普通 Gemini 的 5h
-  const argonQuota = topo.resolveAccountModelQuota(sampleAccounts, sampleQuotas, 'a@example.com', 'gemini-4-argon-medium');
-  check('argon model uses weekly quota', argonQuota?.window, 'weekly');
-  check('argon model weekly percentage', argonQuota?.percent, 85);
-  check('argon model badge text', argonQuota?.badgeText, '周 85.00%');
+  const gemini4Quota = topo.resolveAccountModelQuota(sampleAccounts, sampleQuotas, 'a@example.com', 'gemini-4-argon-medium');
+  check('gemini-4 model uses unified gemini 5h quota', gemini4Quota?.window, '5h');
+  check('gemini-4 model 5h percentage', gemini4Quota?.percent, 91);
+  check('gemini-4 model badge text', gemini4Quota?.badgeText, '5h 91.00%');
 
-  // 非 literal argon ID 的模型通过快照 displayName / family 动态识别为 Argon 池
-  const opaqueQuotas = {
-    'acc-1': {
-      ...sampleQuotas['acc-1'],
-      models: [
-        { id: 'orch-tier-custom', runtimeModelId: 'orch-tier-custom', displayName: 'Agent Mode (Argon)', family: 'gemini-argon', window: 'weekly', percentage: 85, disabled: false },
-      ],
-    },
-  };
-  const opaqueArgonQuota = topo.resolveAccountModelQuota(sampleAccounts, opaqueQuotas, 'a@example.com', 'orch-tier-custom');
-  check('opaque argon model uses weekly quota via snapshot metadata', opaqueArgonQuota?.window, 'weekly');
-  check('opaque argon model weekly percentage', opaqueArgonQuota?.percent, 85);
+  // 仅存在周配额时（如 Claude 只有 weekly 桶）：回退显示周配额 85.00%
+  const claudeWeeklyQuota = topo.resolveAccountModelQuota(sampleAccounts, sampleQuotas, 'a@example.com', 'claude-opus-5-5-high');
+  check('weekly-only family falls back to weekly quota', claudeWeeklyQuota?.window, 'weekly');
+  check('weekly-only family percentage', claudeWeeklyQuota?.percent, 85);
+  check('weekly-only family badge text', claudeWeeklyQuota?.badgeText, '周 85.00%');
 
-  // 聚合到卡片：Argon 节点显示周配额
-  const argonCard = topo.aggregateByAccountAndModel(
-    [mkSession({ modelName: 'gemini-4-argon-medium' })],
+  // 聚合到卡片：仅周配额模型显示周配额，统一 Gemini 模型显示 5h 配额
+  const claudeCard = topo.aggregateByAccountAndModel(
+    [mkSession({ modelName: 'claude-opus-5-5-high' })],
     sampleAccounts,
     sampleQuotas
   )[0];
-  check('argon card quota window is weekly', argonCard.quotaWindow, 'weekly');
-  check('argon card quota percent is 85', argonCard.quotaPercent, 85);
-  check('argon card badge text is 周 85.00%', argonCard.quotaBadgeText, '周 85.00%');
+  check('weekly-only card quota window is weekly', claudeCard.quotaWindow, 'weekly');
+  check('weekly-only card quota percent is 85', claudeCard.quotaPercent, 85);
+  check('weekly-only card badge text is 周 85.00%', claudeCard.quotaBadgeText, '周 85.00%');
 
   // 三方模型（非官方）：配额徽标都获取不到或者是三方模型就不显示
   const byokCard = topo.aggregateByAccountAndModel(

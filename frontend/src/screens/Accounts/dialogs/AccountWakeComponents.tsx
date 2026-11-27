@@ -3,7 +3,6 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { useTranslation } from '../../../i18n';
-import { argonQuotaDisplay, standardQuotaGroups } from '../../../domain/quota/argonQuota';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import {
   proStandardBadgeStyle,
@@ -11,12 +10,9 @@ import {
   type AccountTierBadgeMeta,
 } from '../tierBadge';
 import {
-  formatQuotaPercent,
   isClaudeEligibleAccount,
-  isQuotaTrulyExhausted,
   isSnapshotCredentialExpired,
   normalizedDisplayGroups,
-  resolveQuotaPercent,
 } from '../../../domain/quota/types';
 export {
   EMPTY_WAKE_PROGRESS,
@@ -128,7 +124,7 @@ export const QuotaStatusPill: React.FC<{
   );
 };
 
-/** 账号配额状态药丸组（Gemini 5H / Claude 5H / Argon 周配额，Step 1 与 Step 3 共用） */
+/** 账号配额状态药丸组（Gemini 5H / Claude 5H，Step 1 与 Step 3 共用） */
 export const AccountWakeQuotaPills: React.FC<{
   account: AccountInfo;
   snapshot: AccountQuotaSnapshot | null | undefined;
@@ -136,10 +132,6 @@ export const AccountWakeQuotaPills: React.FC<{
   showClaude?: boolean;
 }> = ({ account, snapshot, now, showClaude = true }) => {
   const { t } = useTranslation();
-  const argonInfo = resolveArgonWeeklyInfo(snapshot, now, {
-    shared: t('accountsWakePillShared'),
-    exhausted: t('accountsWakePillExhausted'),
-  });
 
   return (
     <>
@@ -154,15 +146,6 @@ export const AccountWakeQuotaPills: React.FC<{
           label="Claude"
           countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
           inactiveText={t('accountsWakeWindowInactive')}
-        />
-      )}
-
-      {argonInfo && (
-        <QuotaStatusPill
-          label="Argon"
-          windowLabel={t('accountsWakePillArgonWeekly')}
-          valueText={`${t('accountsWakePillArgonWeekly')}: ${argonInfo.displayText}`}
-          isActive={!argonInfo.isExhausted}
         />
       )}
     </>
@@ -185,87 +168,6 @@ function formatCompactCountdown(
   if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
   if (minutes > 0) return `${minutes}m`;
   return '< 1m';
-}
-
-export interface ArgonWeeklyInfo {
-  isSupported: boolean;
-  isShared: boolean;
-  percentage?: number;
-  countdown: string | null;
-  displayText: string;
-  isExhausted?: boolean;
-}
-
-/**
- * 解析账号快照下的 Argon 周配额状态与展示文案
- */
-export function resolveArgonWeeklyInfo(
-  snapshot: AccountQuotaSnapshot | null | undefined,
-  nowEpochSeconds: number,
-  labels?: { shared?: string; exhausted?: string }
-): ArgonWeeklyInfo | null {
-  if (!snapshot) return null;
-  const argon = argonQuotaDisplay(snapshot);
-  if (!argon || argon.state === 'disabled' || argon.state === 'unknown') {
-    return null;
-  }
-
-  const sharedLabel = labels?.shared || '共用';
-  const exhaustedLabel = labels?.exhausted || '耗尽';
-
-  if (argon.state === 'independent') {
-    const weekly = argon.weekly;
-    if (!weekly) return null;
-    const cd = formatCompactCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds);
-    const exhausted = isQuotaTrulyExhausted(weekly);
-    const pct = resolveQuotaPercent(weekly);
-    const pctText = `${formatQuotaPercent(pct)}%`;
-    let displayText = pctText;
-    if (exhausted) {
-      displayText = cd ? `${exhaustedLabel} · ${cd}` : exhaustedLabel;
-    } else if (cd) {
-      displayText = `${pctText} · ${cd}`;
-    }
-    return {
-      isSupported: true,
-      isShared: false,
-      percentage: pct,
-      countdown: cd,
-      displayText,
-      isExhausted: exhausted,
-    };
-  }
-
-  if (argon.state === 'shared') {
-    const stdGroups = standardQuotaGroups(snapshot.groups || []);
-    const weekly =
-      lowestQuota(familyQuotaBuckets(stdGroups, 'gemini', 'weekly')) ??
-      lowestQuota(
-        (snapshot.models || []).filter(
-          (m) => !m.disabled && (m.family || '').toLowerCase() === 'gemini' && m.window === 'weekly'
-        )
-      );
-    const cd = weekly ? formatCompactCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds) : null;
-    const exhausted = isQuotaTrulyExhausted(weekly);
-    const pct = weekly ? resolveQuotaPercent(weekly) : undefined;
-    const pctText = pct != null ? `${formatQuotaPercent(pct)}%` : '';
-    let displayText = sharedLabel;
-    if (exhausted) {
-      displayText = `${sharedLabel} · ${exhaustedLabel}`;
-    } else if (pctText) {
-      displayText = `${sharedLabel} · ${pctText}`;
-    }
-    return {
-      isSupported: true,
-      isShared: true,
-      percentage: pct,
-      countdown: cd,
-      displayText,
-      isExhausted: exhausted,
-    };
-  }
-
-  return null;
 }
 
 /**

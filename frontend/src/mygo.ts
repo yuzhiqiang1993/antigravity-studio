@@ -118,7 +118,7 @@ export interface AccountQuotaSnapshot {
   ineligibleMessage?: string;
   proChannelTier: string;
   /**
-   * HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（Argon 与高阶 Claude Opus）。
+   * HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（新一代 Gemini 4+ 与高阶 Claude Opus）。
    * 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
    */
   hasAdvancedModelsCohort?: boolean;
@@ -180,12 +180,6 @@ export interface AccountWakeItemState {
   gemini_message?: string;
   gemini_assigned_status?: string;
   gemini_skipped?: boolean;
-  argon_model?: string;
-  argon_response?: string;
-  argon_success?: boolean;
-  argon_message?: string;
-  argon_assigned_status?: string;
-  argon_skipped?: boolean;
   claude_model?: string;
   claude_response?: string;
   claude_success?: boolean;
@@ -225,7 +219,7 @@ export interface AccountWakeSelectionAccount {
 export type AccountWakeStatus = "PENDING" | "RUNNING" | "SUCCESS" | "PARTIAL_SUCCESS" | "RATE_LIMITED" | "FAILED";
 
 /** AccountWakeTarget 账号配额唤醒目标模型族。 */
-export type AccountWakeTarget = "GEMINI" | "ARGON" | "CLAUDE";
+export type AccountWakeTarget = "GEMINI" | "CLAUDE";
 
 /** ActiveSessionNodeState 表示展示在拓扑上的单条在途会话状态 */
 export interface ActiveSessionNodeState {
@@ -1247,7 +1241,7 @@ export interface ProxyStatusEvent {
   error?: string;
 }
 
-/** QuotaGroup 配额分组。ID 区分同族独立配额池；旧快照可能没有 ID。 */
+/** QuotaGroup 配额分组。ID 区分配额组；旧快照可能没有 ID。 */
 export interface QuotaGroup {
   id?: string;
   family: string;
@@ -2020,10 +2014,7 @@ export const StudioService = {
   getSuppressedHostSyncEmails(): Promise<string[]> {
     return call("StudioService.GetSuppressedHostSyncEmails");
   },
-  /**
-   * GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。
-   * 支持 gemini-argon；未指定具体档位时保守要求所有 Argon 档位权限明确可用。
-   */
+  /** GetTopRelayBackupAccounts 返回模型或模型族的接力候选预览，不修改配置或服务绑定。 */
   getTopRelayBackupAccounts(hostAccountID: string, modelID: string): Promise<AccountInfo[]> {
     return call("StudioService.GetTopRelayBackupAccounts", hostAccountID, modelID);
   },

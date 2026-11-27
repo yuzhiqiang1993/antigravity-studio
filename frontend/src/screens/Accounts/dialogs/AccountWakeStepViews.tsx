@@ -219,7 +219,6 @@ export interface AccountWakeStepContentProps {
   searchQuery: string;
   isAllFilteredSelected: boolean;
   wakeGemini: boolean;
-  wakeArgon: boolean;
   wakeClaude: boolean;
   effectiveConcurrency: number;
   recommendedConcurrency: number;
@@ -239,7 +238,6 @@ export interface AccountWakeStepContentProps {
   onSelectOnlyInactive: () => void;
   onToggleAccountSelect: (accountId: string, selected: boolean) => void;
   onToggleWakeGemini: (checked: boolean) => void;
-  onToggleWakeArgon: (checked: boolean) => void;
   onToggleWakeClaude: (checked: boolean) => void;
   onConcurrencyChange: (value: number | null) => void;
   onPromptChange: (prompt: string) => void;
@@ -266,7 +264,6 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
   searchQuery,
   isAllFilteredSelected,
   wakeGemini,
-  wakeArgon,
   wakeClaude,
   effectiveConcurrency,
   recommendedConcurrency,
@@ -286,7 +283,6 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
   onSelectOnlyInactive,
   onToggleAccountSelect,
   onToggleWakeGemini,
-  onToggleWakeArgon,
   onToggleWakeClaude,
   onConcurrencyChange,
   onPromptChange,
@@ -323,7 +319,6 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
       <AccountWakeStepConfigureView
         selectedCount={selectedCount}
         wakeGemini={wakeGemini}
-        wakeArgon={wakeArgon}
         wakeClaude={wakeClaude}
         effectiveConcurrency={effectiveConcurrency}
         recommendedConcurrency={recommendedConcurrency}
@@ -333,7 +328,6 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
         singleAccount={isSingleMode ? targetAccount : null}
         singleSnapshot={isSingleMode ? targetSnapshot : null}
         onToggleWakeGemini={onToggleWakeGemini}
-        onToggleWakeArgon={onToggleWakeArgon}
         onToggleWakeClaude={onToggleWakeClaude}
         onConcurrencyChange={onConcurrencyChange}
         onPromptChange={onPromptChange}
@@ -351,7 +345,6 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
         expandedAccountIds={expandedAccountIds}
         wakePrompt={wakePrompt}
         wakeGemini={wakeGemini}
-        wakeArgon={wakeArgon}
         wakeClaude={wakeClaude}
         isSingleMode={isSingleMode}
         elapsedMs={isSingleMode ? elapsedMs : undefined}

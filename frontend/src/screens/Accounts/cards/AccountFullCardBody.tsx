@@ -8,8 +8,6 @@ import { StudioTierBadge } from '../../../components/StudioTierBadge';
 import { RefreshIcon, MoreVertIcon } from '../../../components/icons/StudioIcons';
 import {
   isProxyValid,
-  isQuotaTrulyExhausted,
-  resolveQuotaPercent,
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
@@ -18,11 +16,9 @@ import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,
   CardActionButton,
-  FeatureCapabilityBadges,
-  ModelStatusDot,
   ProxyConfigBadge,
 } from './AccountCardBadges';
-import { RingQuotaMatrixBlock, RingQuotaRow } from './AccountQuotaViews';
+import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
@@ -36,8 +32,8 @@ export interface AccountFullCardBodyProps {
 }
 
 export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) => {
-  const { modelTab, isDebugMode } = props.state;
-  const { showAnomalyPanel, hasIndependentArgon } = props.vm;
+  const { isDebugMode } = props.state;
+  const { showAnomalyPanel } = props.vm;
 
   return (
     <div className="flex w-full flex-1 flex-col gap-2 px-4 py-3.5">
@@ -50,7 +46,6 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
       ) : (
         <>
           {renderFamilyQuota(props)}
-          {modelTab === 'GEMINI' && hasIndependentArgon && renderArgonQuota(props)}
           {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
           {isDebugMode && renderQuotaDiagnostics(props)}
         </>
@@ -156,7 +151,7 @@ function resolveAnomalyPanelAction(
 }
 
 function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
-  const { actions, onOpenAnomaly, state, vm } = props;
+  const { actions, onOpenAnomaly, vm } = props;
   const { anomaly, anomalyTone, isDark, proxy, t } = vm;
   if (!anomaly) return null;
 
@@ -186,10 +181,9 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
     );
 
   const primaryAction = resolveAnomalyPanelAction(props);
-  const bodyMinHeight = state.modelTab === 'GEMINI' && vm.hasIndependentArgon ? 'min-h-[251px]' : 'min-h-[154px]';
 
   return (
-    <div className={`flex w-full flex-1 flex-col justify-center py-1 ${bodyMinHeight}`}>
+    <div className="flex min-h-[154px] w-full flex-1 flex-col justify-center py-1">
       <div
         data-anomaly-kind={anomaly.kind}
         className="flex w-full flex-col gap-3 rounded-xl border p-4 transition-colors"
@@ -265,27 +259,19 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 }
 
 function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCardBodyProps) {
-  const { groups, isDark, isRefreshing, geminiAvailability, argonAvailability, claudeAvailability, isGeminiServing, isArgonServing, hasIndependentArgon, isRestricted, quotaSnapshot, isAnomaly, anomaly, standardGeminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy } = vm;
+  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy } = vm;
   const { modelTab } = state;
-  const mergedArgonOnlyServing = modelTab === 'GEMINI' && !hasIndependentArgon && isArgonServing && !isGeminiServing;
-  const mergedDualServing = modelTab === 'GEMINI' && !hasIndependentArgon && isGeminiServing && isArgonServing;
   return (
     <RingQuotaMatrixBlock
       groups={groups}
       isDark={isDark}
       modelTab={modelTab}
       isRefreshing={isRefreshing}
-      availability={modelTab === 'CLAUDE' ? claudeAvailability : mergedArgonOnlyServing ? argonAvailability : geminiAvailability}
-      statusModelFamily={mergedArgonOnlyServing ? 'Argon' : undefined}
-      secondaryStatusDot={
-        mergedDualServing ? (
-          <ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />
-        ) : undefined
-      }
+      availability={modelTab === 'CLAUDE' ? claudeAvailability : geminiAvailability}
       isForbidden={isRestricted}
       isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
       statusLabel={anomaly?.badgeLabel ?? null}
-      features={modelTab === 'GEMINI' ? standardGeminiFeatures : claudeFeatures}
+      features={modelTab === 'GEMINI' ? geminiFeatures : claudeFeatures}
       onScreenClaude={actions.onScreenClaude}
       headerTrailing={
         hasRuntimeBadges ? (
@@ -310,43 +296,8 @@ function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCar
   );
 }
 
-function renderArgonQuota({ vm }: AccountFullCardBodyProps) {
-  const { t, argonAvailability, isDark, relayBadges, effectiveArgonActive, argonWeekly, argon, advancedGeminiFeatures } = vm;
-  return (
-    <div
-      className="w-full shrink-0 border-t py-2"
-      style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
-    >
-      <RingQuotaRow
-        title={t('accountsArgonWeekly')}
-        titleTrailing={
-          <>
-            <ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />
-            {relayBadges('gemini-argon', effectiveArgonActive)}
-          </>
-        }
-        percentage={resolveQuotaPercent(argonWeekly)}
-        resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-        isExhausted={isQuotaTrulyExhausted(argonWeekly)}
-        isBlockedByWeekly={false}
-        unavailable={!argonWeekly}
-        prominentTitle
-        descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
-        isDark={isDark}
-      />
-      <div className="pt-1.5">
-        <FeatureCapabilityBadges
-          features={advancedGeminiFeatures}
-          isDark={isDark}
-          emptyLabel={t('accountsNoAdvancedFeatureModels')}
-        />
-      </div>
-    </div>
-  );
-}
-
 function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
-  const { t, diagnosis, argonDiagnosis, argon } = vm;
+  const { t, diagnosis } = vm;
   const { modelTab } = state;
   if (!diagnosis) return null;
   return (
@@ -377,22 +328,6 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
             <td>{diagnosis.formattedFiveHourScore}</td>
             <td className="font-bold">{diagnosis.formattedCombinedScore}</td>
           </tr>
-          {argonDiagnosis && (
-            <tr>
-              <th scope="row" className="text-left font-sans font-medium">Argon</th>
-              {argon?.state === 'shared' ? (
-                <td colSpan={3} className="font-sans">{t('accountsQuotaScoreShared')}</td>
-              ) : argon?.state === 'disabled' ? (
-                <td colSpan={3} className="font-sans">{t('accountsModelDisabled')}</td>
-              ) : (
-                <>
-                  <td>{argonDiagnosis.formattedWeeklyScore}</td>
-                  <td>{argonDiagnosis.formattedFiveHourScore}</td>
-                  <td className="font-bold">{argonDiagnosis.formattedCombinedScore}</td>
-                </>
-              )}
-            </tr>
-          )}
         </tbody>
       </table>
     </div>
