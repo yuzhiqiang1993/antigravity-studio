@@ -1,7 +1,5 @@
 #!/bin/sh
 # 透明正式发布构建：校验版本契约与 HUD 产物，使用标准 MyGo/Go 编译并规范最终安装包命名。
-# 当环境变量 ANTIGRAVITY_GOOGLE_CLIENT_SECRET（或 ANTIGRAVITY_GOOGLE_CLIENT_ID）非空时，
-# 通过 scripts/release-go 透明向生产二进制追加 `-ldflags -X` 注入，不执行任何代码混淆。
 set -eu
 
 case "$(uname -s)" in
@@ -14,7 +12,6 @@ esac
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 platform=${1:-darwin/arm64}
-module=github.com/yuzhiqiang1993/antigravity-studio-core-go
 
 case "$platform" in
 darwin/amd64|darwin/arm64|darwin/universal|linux/amd64|linux/arm64) ;;
@@ -41,34 +38,14 @@ if ! (cd "$root" && "$go_bin" list -m >/dev/null 2>&1); then
 	exit 1
 fi
 
-shim_dir=""
-cleanup_release_temps() {
-	if [ -n "$shim_dir" ]; then
-		rm -rf "$shim_dir"
-	fi
-}
-trap cleanup_release_temps EXIT
-
 cd "$root"
-"$go_bin" test ./scripts -run '^Test(AppVersionMatchesPackagingConfig|ReleaseGoShim.*)$' -count=1 -timeout=60s
+"$go_bin" test ./scripts -run '^TestAppVersionMatchesPackagingConfig$' -count=1 -timeout=60s
 node "$root/frontend/scripts/build-hud.mjs" --check
 
 # Validate MyGo's original outputs first; normalize public names only after all checks.
 version=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
 
-if [ -n "${ANTIGRAVITY_GOOGLE_CLIENT_SECRET:-}" ] || [ -n "${ANTIGRAVITY_GOOGLE_CLIENT_ID:-}" ]; then
-	shim_dir=$(mktemp -d)
-	cp "$root/scripts/release-go" "$shim_dir/go"
-	chmod +x "$shim_dir/go"
-	env \
-		PATH="$shim_dir:$PATH" \
-		STUDIO_REAL_GO="$go_bin" \
-		STUDIO_MODULE="$module" \
-		CGO_ENABLED=0 \
-		bunx mygo build -platform "$platform"
-else
-	env CGO_ENABLED=0 bunx mygo build -platform "$platform"
-fi
+env CGO_ENABLED=0 bunx mygo build -platform "$platform"
 
 # MyGo replaces this target directory from staging on successful builds.
 # Check exact output names, not any EXE or only the CLI exit status.

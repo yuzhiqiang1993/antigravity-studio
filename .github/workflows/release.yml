@@ -166,9 +166,6 @@ jobs:
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
       - name: Build Windows amd64
-        env:
-          ANTIGRAVITY_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-          ANTIGRAVITY_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: bash scripts/release-build.sh windows/amd64
       - name: Sign & Upload Only Windows Installer and Sidecars
         env:

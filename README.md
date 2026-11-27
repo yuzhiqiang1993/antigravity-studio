@@ -192,14 +192,6 @@ bunx mygo build -platform darwin/universal
 
 正式发布构建入口为 `task release PLATFORM=darwin/arm64`（或直接运行 `scripts/release-build.sh darwin/arm64`），使用完全透明的标准 MyGo / Go 编译链，不进行代码混淆；Windows 安装包要求宿主具备 NSIS (`makensis`)，缺少真实 Setup 产物不会将裸 EXE 视为发布成功。
 
-若从源码自行构建并需要启用内置 Google OAuth 桌面授权流程，请在运行期或构建期通过环境变量提供 OAuth 凭据（官方 Release 构建由 CI 通过 `-ldflags` 注入，源码中不含硬编码密钥）：
-
-```bash
-export ANTIGRAVITY_GOOGLE_CLIENT_SECRET="your-desktop-oauth-client-secret"
-# 可选：同时覆盖自定义 OAuth Client ID
-# export ANTIGRAVITY_GOOGLE_CLIENT_ID="your-desktop-oauth-client-id"
-```
-
 可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。
 
 ---
