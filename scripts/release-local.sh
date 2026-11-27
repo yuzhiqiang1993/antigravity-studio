@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地混淆打包、生成更新清单，并可选上传到发布仓库草稿。
+# 本地发布打包、生成更新清单，并可选上传到发布仓库草稿。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -79,15 +79,6 @@ run() {
 require_file() { [[ -s "$1" ]] || fail "缺失或空的发布文件: $1"; }
 
 if [[ "$SKIP_BUILD" == false ]]; then
-    if [[ ! -x "$ROOT_DIR/.mygo/tools/bin/garble" ]]; then
-        # garble 必须与发布用 Go 同版本；优先用仓库内 SDK 安装。
-        if [[ -x "$ROOT_DIR/.mygo/tools/goroot/bin/go" ]]; then
-            run env GOBIN="$ROOT_DIR/.mygo/tools/bin" GOROOT="$ROOT_DIR/.mygo/tools/goroot" GOTOOLCHAIN=local \
-                PATH="$ROOT_DIR/.mygo/tools/goroot/bin:$PATH" go install mvdan.cc/garble@v0.18.0
-        else
-            run env GOBIN="$ROOT_DIR/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
-        fi
-    fi
     for target in "${PLATFORMS[@]}"; do
         run sh "$ROOT_DIR/scripts/release-build.sh" "$target"
     done
