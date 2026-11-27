@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ type quotaRefreshCall struct {
 	probe       bool
 	explicit    bool
 	skipped     bool
+	skipReason  string
 	done        chan struct{}
 	snapshot    *model.AccountQuotaSnapshot
 	err         error
@@ -167,8 +169,8 @@ func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRe
 			if existing, ok := quotas[account.ID]; ok {
 				snap = &existing
 			}
-			if quota.AccountNeedsReauth(account, snap) {
-				results[account.ID] = skippedQuotaRefresh(account)
+			if reason := batchSkipReason(account, snap); reason != "" {
+				results[account.ID] = skippedQuotaRefreshWithReason(account, reason)
 				continue
 			}
 			pending = append(pending, account)
@@ -247,13 +249,14 @@ func (s *QuotaService) quotaCallLocked(accountID string, probe, explicit bool) (
 	return call, true
 }
 
-func (s *QuotaService) markCallSkippedIfBatch(call *quotaRefreshCall) bool {
+func (s *QuotaService) markCallSkippedIfBatch(call *quotaRefreshCall, reason string) bool {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	if call.explicit {
 		return false
 	}
 	call.skipped = true
+	call.skipReason = reason
 	return true
 }
 
@@ -266,9 +269,11 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 	} else {
 		select {
 		case slots <- struct{}{}:
-			if latest, err := s.accountStore.GetAccount(ctx, account.ID); err == nil && s.needsReauth(*latest) && s.markCallSkippedIfBatch(call) {
-				<-slots
-				break
+			if latest, err := s.accountStore.GetAccount(ctx, account.ID); err == nil {
+				if reason := s.batchSkipReasonFor(*latest); reason != "" && s.markCallSkippedIfBatch(call, reason) {
+					<-slots
+					break
+				}
 			}
 			if batchJitter && !waitManualBatchJitter(ctx) {
 				call.err = ctx.Err()
@@ -278,8 +283,8 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 					call.err = err
 				} else if latest.ID != account.ID || !strings.EqualFold(strings.TrimSpace(latest.Profile.Email), strings.TrimSpace(account.Profile.Email)) {
 					call.err = fmt.Errorf("账号 %s 在等待刷新时已换绑", account.ID)
-				} else if s.needsReauth(*latest) && s.markCallSkippedIfBatch(call) {
-					// 排队或抖动期间账号转为需要重新登录，跳过上游拉取。
+				} else if reason := s.batchSkipReasonFor(*latest); reason != "" && s.markCallSkippedIfBatch(call, reason) {
+					// 排队或抖动期间账号转为需重登或已封禁，跳过批量上游拉取。
 				} else {
 					if call.probe && s.restricted(*latest) {
 						ctx = quota.WithInferenceProbe(ctx)
@@ -319,7 +324,7 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 			select {
 			case <-call.done:
 				if call.skipped {
-					result = skippedQuotaRefresh(account)
+					result = skippedQuotaRefreshWithReason(account, call.skipReason)
 				} else if call.err != nil {
 					result = failedQuotaRefresh(account, call.snapshot, call.err)
 				} else {
@@ -347,14 +352,27 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 	s.refreshMu.Unlock()
 }
 
-func (s *QuotaService) needsReauth(account model.AccountInfo) bool {
-	if s == nil || s.accountStore == nil {
-		return quota.AccountNeedsReauth(account, nil)
+func (s *QuotaService) batchSkipReasonFor(account model.AccountInfo) string {
+	var snap *model.AccountQuotaSnapshot
+	if s != nil && s.accountStore != nil {
+		if existing, ok := s.accountStore.GetQuotaSnapshot(account.ID); ok {
+			snap = &existing
+		}
 	}
-	if snapshot, ok := s.accountStore.GetQuotaSnapshot(account.ID); ok {
-		return quota.AccountNeedsReauth(account, &snapshot)
+	return batchSkipReason(account, snap)
+}
+
+func batchSkipReason(account model.AccountInfo, snap *model.AccountQuotaSnapshot) string {
+	if quota.AccountNeedsReauth(account, snap) {
+		return "账号登录已过期，请重新登录"
 	}
-	return quota.AccountNeedsReauth(account, nil)
+	if account.IsSuspended() {
+		return "账号已被停用或封禁，请单独点击刷新复核"
+	}
+	if snap != nil && snap.IsForbidden && (snap.ErrorMessage == nil || quota.IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden)) {
+		return "账号已被停用或封禁，请单独点击刷新复核"
+	}
+	return ""
 }
 
 func (s *QuotaService) restricted(account model.AccountInfo) bool {
@@ -527,13 +545,16 @@ func successfulQuotaRefresh(account model.AccountInfo, snapshot *model.AccountQu
 	}
 }
 
-func skippedQuotaRefresh(account model.AccountInfo) model.QuotaRefreshResult {
+func skippedQuotaRefreshWithReason(account model.AccountInfo, reason string) model.QuotaRefreshResult {
+	if strings.TrimSpace(reason) == "" {
+		reason = "账号登录已过期，请重新登录"
+	}
 	return model.QuotaRefreshResult{
 		AccountID: account.ID,
 		Email:     account.Profile.Email,
 		Success:   false,
 		Skipped:   true,
-		Message:   "账号登录已过期，请重新登录",
+		Message:   reason,
 	}
 }
 

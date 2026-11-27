@@ -149,7 +149,7 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 	if len(results) != len(accounts) {
 		t.Fatalf("results len = %d, want %d", len(results), len(accounts))
 	}
-	for _, id := range []string{"expired", "err-cred", "snap-cred"} {
+	for _, id := range []string{"expired", "err-cred", "snap-cred", "suspended"} {
 		res := results[id]
 		if !res.Skipped || res.Success {
 			t.Fatalf("account %s want skipped=true success=false, got %+v", id, res)
@@ -158,7 +158,7 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 			t.Fatalf("skipped account %s still hit upstream (%d calls)", id, seenTokens["tok-"+id])
 		}
 	}
-	for _, id := range []string{"healthy", "reauthed", "suspended"} {
+	for _, id := range []string{"healthy", "reauthed"} {
 		res := results[id]
 		if res.Skipped || !res.Success {
 			t.Fatalf("account %s want skipped=false success=true, got %+v", id, res)
@@ -166,6 +166,14 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 		if seenTokens["tok-"+id] == 0 {
 			t.Fatalf("account %s was not fetched from upstream", id)
 		}
+	}
+
+	// 显式单刷仍允许对已封禁账号发起实测复核，不被批量跳过拦截。
+	if singleSus, susErr := service.RefreshAccount(context.Background(), "suspended"); susErr != nil || singleSus == nil || singleSus.Skipped {
+		t.Fatalf("explicit RefreshAccount for suspended account failed: res=%+v err=%v", singleSus, susErr)
+	}
+	if seenTokens["tok-suspended"] == 0 {
+		t.Fatal("explicit RefreshAccount for suspended account did not hit upstream")
 	}
 
 	// 显式单刷仍允许对已过期账号发起实测复核并恢复 ACTIVE。

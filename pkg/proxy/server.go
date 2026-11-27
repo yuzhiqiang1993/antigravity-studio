@@ -69,6 +69,8 @@ type Server struct {
 	refreshAccessToken            func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
 	actualPort                    int
 	isRunning                     atomic.Bool
+	lastTrafficNano               atomic.Int64
+	onTrafficResumed              func()
 	onEvent                       func(event model.TopologyEvent) // 拓扑图事件回调
 	activeReqs                    atomic.Int64
 	historyReplay                 codec.HistoryReplayCache
@@ -99,6 +101,7 @@ func NewServer(
 		onEvent:          onEvent,
 		largeBodySem:     make(chan struct{}, maxConcurrentLargeBodies),
 	}
+	srv.lastTrafficNano.Store(time.Now().UnixNano())
 	inFlight.SetQuotaResolver(func(accID, accEmail, modelName string) string {
 		return srv.resolveQuotaBadgeText(accID, accEmail, modelName)
 	})
@@ -293,4 +296,42 @@ func (s *Server) GetActiveRequestsCount() int {
 		return s.inFlightRegistry.ActiveCount()
 	}
 	return int(s.activeReqs.Load())
+}
+
+// LastTrafficTime 返回网关最近一次收到非健康检查业务请求的时间。
+func (s *Server) LastTrafficTime() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	ns := s.lastTrafficNano.Load()
+	if ns <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// SetOnTrafficResumed 注册代理从静默期恢复业务流量时的唤醒回调。
+func (s *Server) SetOnTrafficResumed(cb func()) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onTrafficResumed = cb
+	s.mu.Unlock()
+}
+
+func (s *Server) markBusinessTraffic(path string) {
+	if s == nil || path == "/health" || path == "/healthz" {
+		return
+	}
+	now := time.Now().UnixNano()
+	prev := s.lastTrafficNano.Swap(now)
+	if prev > 0 && time.Duration(now-prev) >= 5*time.Minute {
+		s.mu.RLock()
+		cb := s.onTrafficResumed
+		s.mu.RUnlock()
+		if cb != nil {
+			cb()
+		}
+	}
 }

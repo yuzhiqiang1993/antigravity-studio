@@ -11,6 +11,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -146,6 +147,12 @@ func wireHostAndAuthServices(svc *StudioService) {
 			return activeQuotaAccounts(accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
 		},
 	)
+	svc.quotaPoller.SetIdleDetector(func() bool {
+		return isQuotaPollerBackgroundIdle(svc, proxyServer, accountStore)
+	})
+	if proxyServer != nil {
+		proxyServer.SetOnTrafficResumed(svc.quotaPoller.Wake)
+	}
 	svc.quotaService.refreshStateProvider = svc.quotaPoller.RefreshState
 
 	svc.accountWake = auth.NewAccountWakeRunner(
@@ -213,6 +220,28 @@ func wireTopologyEvents(svc *StudioService) {
 			eventBus.Emit(EventTopology, sessions)
 		})
 	}
+}
+
+const quotaPollerIdleTrafficWindow = 30 * time.Minute
+
+func isQuotaPollerBackgroundIdle(svc *StudioService, proxyServer *proxy.Server, accountStore *store.AccountStore) bool {
+	if svc == nil || proxyServer == nil {
+		return false
+	}
+	bridge := svc.desktopHostBridge()
+	visibleFn := bridge.HasVisibleSurface
+	if visibleFn == nil {
+		visibleFn = bridge.IsWindowVisible
+	}
+	// 非桌面环境或未绑定窗口桥接时不进入挂机降频，避免影响独立测试或无界面服务。
+	if visibleFn == nil || visibleFn() {
+		return false
+	}
+	if reg := proxyServer.GetInFlightRegistry(); reg != nil && len(activeQuotaAccounts(accountStore, reg.GetActiveSessions())) > 0 {
+		return false
+	}
+	lastTraffic := proxyServer.LastTrafficTime()
+	return !lastTraffic.IsZero() && time.Since(lastTraffic) >= quotaPollerIdleTrafficWindow
 }
 
 // refreshAccountQuotaAsync 后台按需刷新单个账号配额，不阻塞当前请求。

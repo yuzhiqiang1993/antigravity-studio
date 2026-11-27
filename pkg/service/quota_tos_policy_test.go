@@ -82,6 +82,8 @@ func TestQuotaServiceRefreshAllDisablesInferenceProbeAndCapsConcurrency(t *testi
 	accounts := []model.AccountInfo{
 		{ID: "h1", Profile: model.AccountProfile{Email: "h1@example.com"}, Tokens: model.OAuthTokens{AccessToken: "h1"}},
 		{ID: "h2", Profile: model.AccountProfile{Email: "h2@example.com"}, Tokens: model.OAuthTokens{AccessToken: "h2"}},
+		{ID: "h3", Profile: model.AccountProfile{Email: "h3@example.com"}, Tokens: model.OAuthTokens{AccessToken: "h3"}},
+		{ID: "h4", Profile: model.AccountProfile{Email: "h4@example.com"}, Tokens: model.OAuthTokens{AccessToken: "h4"}},
 		{ID: "s1", Status: model.AccountStatusError, LastErrorMessage: &suspendedMsg, Profile: model.AccountProfile{Email: "s1@example.com"}, Tokens: model.OAuthTokens{AccessToken: "s1"}},
 		{ID: "s2", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "s2@example.com"}, Tokens: model.OAuthTokens{AccessToken: "s2"}},
 	}
@@ -105,7 +107,16 @@ func TestQuotaServiceRefreshAllDisablesInferenceProbeAndCapsConcurrency(t *testi
 	}
 	for _, acc := range accounts {
 		res, ok := results[acc.ID]
-		if !ok || !res.Success {
+		if !ok {
+			t.Fatalf("account %s missing RefreshAll result", acc.ID)
+		}
+		if acc.ID == "s1" || acc.ID == "s2" {
+			if !res.Skipped || res.Success {
+				t.Fatalf("suspended/forbidden account %s should be skipped in RefreshAll, got %+v", acc.ID, res)
+			}
+			continue
+		}
+		if !res.Success || res.Skipped {
 			t.Fatalf("account %s RefreshAll failed: %+v", acc.ID, res)
 		}
 		if gotProj, err := accountStore.GetCloudCodeProjectID(acc); err != nil || gotProj != "proj-"+acc.ID {
@@ -261,10 +272,16 @@ func TestRestrictedSingleDuringQuotaBatchWaitsForOwnRecheck(t *testing.T) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
 		svc := NewQuotaService(quota.NewFetcher(nil, registry, fixtureQuotaUserAgent), accounts, nil, nil, nil)
+		// 1. RefreshAll 跳过已确认封禁账号，零上游请求。
+		batchResults, err := svc.RefreshAll(context.Background())
+		if err != nil || !batchResults[acc.ID].Skipped || loads.Load() != 0 {
+			t.Fatalf("RefreshAll should skip forbidden account without upstream calls: results=%+v err=%v loads=%d", batchResults, err, loads.Load())
+		}
+		// 2. 进行中的非探测刷新与并发显式解封复核仍保持同号串行且共享单次复核。
 		go func() {
-			results, err := svc.RefreshAll(context.Background())
-			if err != nil || !results[acc.ID].IsForbidden {
-				t.Errorf("ordinary batch result = %+v, err=%v", results, err)
+			snap, err := svc.RefreshAccountSince(context.Background(), acc.ID, time.Now().Add(-time.Minute))
+			if err != nil || snap == nil || !snap.IsForbidden {
+				t.Errorf("ordinary refresh result = %+v, err=%v", snap, err)
 			}
 		}()
 		synctest.Wait()
