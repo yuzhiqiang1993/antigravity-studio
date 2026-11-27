@@ -13,17 +13,108 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+type backgroundTierReuseKey struct{}
+
+// WithBackgroundTierReuse 标记当前调用来自后台自动轮询，允许复用近期有效的 projectID 与套餐元数据跳过阶段 1。
+func WithBackgroundTierReuse(ctx context.Context, existing *model.AccountQuotaSnapshot) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if existing == nil {
+		return ctx
+	}
+	cp := *existing
+	return context.WithValue(ctx, backgroundTierReuseKey{}, &cp)
+}
+
+func backgroundTierReuseSnapshot(ctx context.Context) *model.AccountQuotaSnapshot {
+	if ctx == nil {
+		return nil
+	}
+	snap, _ := ctx.Value(backgroundTierReuseKey{}).(*model.AccountQuotaSnapshot)
+	return snap
+}
+
 type quotaFetch struct {
-	fetcher   *Fetcher
-	account   model.AccountInfo
-	client    *http.Client
-	token     string
-	projectID string
-	lead      loadCodeAssistResult
-	tierName  *string
-	groups    []model.QuotaGroup
-	models    []model.ModelQuotaInfo
-	lastErr   error // includes recoverable failures from earlier hosts or stages
+	fetcher           *Fetcher
+	account           model.AccountInfo
+	client            *http.Client
+	token             string
+	projectID         string
+	lead              loadCodeAssistResult
+	tierName          *string
+	groups            []model.QuotaGroup
+	models            []model.ModelQuotaInfo
+	lastErr           error // includes recoverable failures from earlier hosts or stages
+	skippedLoadTier   bool
+	projectInvalidErr bool
+}
+
+func (q *quotaFetch) canSkipLoadTier(existing *model.AccountQuotaSnapshot) bool {
+	if existing == nil || strings.TrimSpace(q.projectID) == "" {
+		return false
+	}
+	if existing.IsError || existing.IsForbidden || strings.TrimSpace(existing.IneligibleReason) != "" {
+		return false
+	}
+	hasTierEvidence := strings.TrimSpace(existing.CurrentTierID) != "" ||
+		strings.TrimSpace(existing.PaidTierID) != "" ||
+		(existing.TierName != nil && strings.TrimSpace(*existing.TierName) != "")
+	if !hasTierEvidence {
+		return false
+	}
+	return q.fetcher.tierRecentlySynced(q.account.ID, existing, time.Now())
+}
+
+func (q *quotaFetch) seedLeadFromSnapshot(existing *model.AccountQuotaSnapshot) {
+	q.lead = loadCodeAssistResult{
+		ProjectID:     q.projectID,
+		CurrentTierID: existing.CurrentTierID,
+		PaidTierID:    existing.PaidTierID,
+		PaidTierName:  existing.PaidTierName,
+		Tier:          existing.Tier,
+		IsPro:         existing.IsPro,
+	}
+	if existing.TierName != nil {
+		name := *existing.TierName
+		q.lead.TierName = name
+		q.tierName = &name
+	}
+	if existing.AICredits != nil {
+		credits := *existing.AICredits
+		q.lead.AICredits = &credits
+	}
+}
+
+func (q *quotaFetch) runQuotaStages(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
+	if snapshot, err := q.loadGroups(ctx); snapshot != nil || err != nil {
+		return snapshot, err
+	}
+	return q.loadModels(ctx)
+}
+
+func (q *quotaFetch) shouldFallbackToLoadTier(ctx context.Context, snap *model.AccountQuotaSnapshot, err error) bool {
+	if !q.skippedLoadTier || !q.projectInvalidErr || snap != nil || ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		msg := strings.ToUpper(err.Error())
+		if strings.Contains(msg, "401") || strings.Contains(msg, "UNAUTHENTICATED") {
+			return false
+		}
+	}
+	return true
+}
+
+func (q *quotaFetch) resetForFullLoadTier() {
+	q.skippedLoadTier = false
+	q.projectInvalidErr = false
+	q.projectID = ""
+	q.lead = loadCodeAssistResult{Tier: model.TierFree}
+	q.tierName = nil
+	q.groups = nil
+	q.models = nil
+	q.lastErr = nil
 }
 
 func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
@@ -136,8 +227,13 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 		return nil, fmt.Errorf("拉取账号配额失败: %w", q.lastErr)
 	}
 	if strings.TrimSpace(q.projectID) == "" {
-		return q.resolveMissingTierProject(ctx, host, lastLoadBody)
+		snap, err := q.resolveMissingTierProject(ctx, host, lastLoadBody)
+		if snap == nil && err == nil {
+			q.fetcher.recordTierSynced(q.account.ID, time.Now())
+		}
+		return snap, err
 	}
+	q.fetcher.recordTierSynced(q.account.ID, time.Now())
 	return nil, nil
 }
 
@@ -215,6 +311,9 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 			break
 		}
 		if status < 200 || status >= 300 {
+			if status == http.StatusBadRequest || status == http.StatusNotFound {
+				q.projectInvalidErr = true
+			}
 			q.lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP %d", status)
 			if status >= http.StatusInternalServerError {
 				continue
@@ -267,6 +366,9 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 			break
 		}
 		if status < 200 || status >= 300 {
+			if status == http.StatusBadRequest || status == http.StatusNotFound {
+				q.projectInvalidErr = true
+			}
 			stage3Err = fmt.Errorf("fetchAvailableModels HTTP %d", status)
 			q.lastErr = stage3Err
 			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s, attempt=%d): %s",

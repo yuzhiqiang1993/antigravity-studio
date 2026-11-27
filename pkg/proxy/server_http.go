@@ -48,6 +48,7 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+		s.markBusinessTraffic(r.URL.Path)
 		next.ServeHTTP(w, r)
 	})
 }

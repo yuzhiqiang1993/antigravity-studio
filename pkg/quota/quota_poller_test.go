@@ -530,3 +530,113 @@ func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
 		t.Fatalf("expected only the active transient account (3 stages) to be polled, got %d calls: %v", len(requested), requested)
 	}
 }
+
+func TestBackgroundPollReusesCachedProjectAndFallsBackOn404(t *testing.T) {
+	var loadCalls, summaryCalls, modelsCalls atomic.Int32
+	var forceStale404 atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			loadCalls.Add(1)
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"proj-fresh","currentTier":{"id":"free-tier"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"}}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			summaryCalls.Add(1)
+			_, _ = w.Write([]byte(`{"groups":[]}`))
+		case "/v1internal:fetchAvailableModels":
+			modelsCalls.Add(1)
+			if forceStale404.Load() {
+				forceStale404.Store(false)
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"code":404,"message":"project not found"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"models":{"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash"}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	fetcher := NewFetcher(nil, nil)
+	credits := 120.5
+	tierName := "Google AI Pro"
+	existing := &model.AccountQuotaSnapshot{
+		AccountID:     "acc-1",
+		FetchedAt:     time.Now().Add(-30 * time.Minute).UnixMilli(),
+		Tier:          model.TierPro,
+		IsPro:         true,
+		CurrentTierID: "free-tier",
+		PaidTierID:    "g1-pro-tier",
+		PaidTierName:  "Google AI Pro",
+		TierName:      &tierName,
+		AICredits:     &credits,
+	}
+	acc := model.AccountInfo{
+		ID:                 "acc-1",
+		CloudCodeProjectID: "proj-cached",
+		Profile:            model.AccountProfile{Email: "pro@example.com", Tier: model.TierPro},
+		Tokens:             model.OAuthTokens{AccessToken: "tok"},
+	}
+
+	// 1. 后台轮询命中近期有效缓存时应跳过 loadCodeAssist，并完整继承 Pro 层级与 AI 积分。
+	snap, err := fetcher.FetchAccountQuotaContext(WithBackgroundTierReuse(context.Background(), existing), acc)
+	if err != nil {
+		t.Fatalf("cached background fetch failed: %v", err)
+	}
+	if loadCalls.Load() != 0 || summaryCalls.Load() != 1 || modelsCalls.Load() != 1 {
+		t.Fatalf("expected 0 loadCodeAssist / 1 summary / 1 models, got %d/%d/%d", loadCalls.Load(), summaryCalls.Load(), modelsCalls.Load())
+	}
+	if !snap.IsPro || snap.Tier != model.TierPro || snap.PaidTierID != "g1-pro-tier" || snap.AICredits == nil || *snap.AICredits != 120.5 {
+		t.Fatalf("cached tier metadata lost: %+v", snap)
+	}
+
+	// 2. 跳过阶段 1 后若下游报 404，应自动回退补跑 loadCodeAssist 并成功返回。
+	forceStale404.Store(true)
+	snap2, err := fetcher.FetchAccountQuotaContext(WithBackgroundTierReuse(context.Background(), existing), acc)
+	if err != nil || snap2 == nil || !snap2.IsPro {
+		t.Fatalf("fallback fetch failed: snap=%+v err=%v", snap2, err)
+	}
+	if loadCalls.Load() != 1 {
+		t.Fatalf("expected 1 fallback loadCodeAssist call after 404, got %d", loadCalls.Load())
+	}
+}
+
+func TestQuotaPollerIdleDetectorScalesBackgroundInterval(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.QuotaActiveIntervalSeconds = 60
+		cfg.QuotaBackgroundIntervalSeconds = 1800
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var idle atomic.Bool
+	poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, configStore, nil, nil)
+	poller.SetIdleDetector(idle.Load)
+
+	cfg := configStore.Get()
+	if got := poller.accountInterval(cfg, "acc-1", false); got != 30*time.Minute {
+		t.Fatalf("normal background interval = %v, want 30m", got)
+	}
+	idle.Store(true)
+	if got := poller.accountInterval(cfg, "acc-1", false); got != 2*time.Hour {
+		t.Fatalf("idle background interval = %v, want 2h", got)
+	}
+	if got := poller.accountInterval(cfg, "acc-1", true); got != 60*time.Second {
+		t.Fatalf("active interval must not be throttled when idle, got %v", got)
+	}
+	idle.Store(false)
+	if got := poller.accountInterval(cfg, "acc-1", false); got != 30*time.Minute {
+		t.Fatalf("restored background interval = %v, want 30m", got)
+	}
+}

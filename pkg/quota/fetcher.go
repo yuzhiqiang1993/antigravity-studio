@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -26,6 +27,9 @@ const (
 	fetchTimeout = 30 * time.Second
 
 	maxQuotaResponseBytes = 8 << 20
+
+	// backgroundTierSyncTTL 后台自动轮询复用已缓存真实 projectID 与订阅层级元数据的窗口。
+	backgroundTierSyncTTL = 6 * time.Hour
 )
 
 var errProjectWrite = errors.New("写回账号项目失败")
@@ -42,6 +46,8 @@ type Fetcher struct {
 	tokenRefresh        TokenRefreshFunc
 	userAgentProvider   func() string
 	onProjectIDResolved network.ProjectIDWriter
+	tierSyncMu          sync.Mutex
+	tierSyncedAt        map[string]time.Time
 }
 
 // NewFetcher 创建配额抓取器实例。
@@ -170,7 +176,35 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	}
 }
 
-// executeQuotaFetch 执行一次完整的三阶段抓取：loadCodeAssist → retrieveUserQuotaSummary → fetchAvailableModels。
+func (f *Fetcher) recordTierSynced(accountID string, at time.Time) {
+	if f == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	f.tierSyncMu.Lock()
+	if f.tierSyncedAt == nil {
+		f.tierSyncedAt = make(map[string]time.Time)
+	}
+	f.tierSyncedAt[accountID] = at
+	f.tierSyncMu.Unlock()
+}
+
+func (f *Fetcher) tierRecentlySynced(accountID string, existing *model.AccountQuotaSnapshot, now time.Time) bool {
+	if f != nil && strings.TrimSpace(accountID) != "" {
+		f.tierSyncMu.Lock()
+		syncedAt := f.tierSyncedAt[accountID]
+		f.tierSyncMu.Unlock()
+		if !syncedAt.IsZero() {
+			return now.Sub(syncedAt) < backgroundTierSyncTTL
+		}
+	}
+	if existing != nil && existing.FetchedAt > 0 {
+		return now.Sub(time.UnixMilli(existing.FetchedAt)) < backgroundTierSyncTTL
+	}
+	return false
+}
+
+// executeQuotaFetch 执行三阶段抓取：loadCodeAssist → retrieveUserQuotaSummary → fetchAvailableModels。
+// 后台自动轮询命中有效缓存 projectID 与近期套餐元数据时可跳过阶段 1，遇项目失效(400/404)自动回退补查。
 func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountInfo, token string) (*model.AccountQuotaSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -188,13 +222,24 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		projectID: strings.TrimSpace(account.CloudCodeProjectID),
 		lead:      loadCodeAssistResult{Tier: model.TierFree},
 	}
+	existing := backgroundTierReuseSnapshot(ctx)
+	if q.canSkipLoadTier(existing) {
+		q.seedLeadFromSnapshot(existing)
+		q.skippedLoadTier = true
+		if snap, err := q.runQuotaStages(ctx); snap != nil || err != nil {
+			if !q.shouldFallbackToLoadTier(ctx, snap, err) {
+				return snap, err
+			}
+			// 跳过阶段 1 后下游提示项目无效，清空状态并自动回退执行完整三阶段。
+			q.resetForFullLoadTier()
+		} else {
+			return q.finish(ctx)
+		}
+	}
 	if snapshot, err := q.loadTier(ctx); snapshot != nil || err != nil {
 		return snapshot, err
 	}
-	if snapshot, err := q.loadGroups(ctx); snapshot != nil || err != nil {
-		return snapshot, err
-	}
-	if snapshot, err := q.loadModels(ctx); snapshot != nil || err != nil {
+	if snapshot, err := q.runQuotaStages(ctx); snapshot != nil || err != nil {
 		return snapshot, err
 	}
 	return q.finish(ctx)

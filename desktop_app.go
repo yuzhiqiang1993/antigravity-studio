@@ -188,9 +188,10 @@ func (a *desktopApp) startBackgroundServices() {
 func (a *desktopApp) bindDesktopHooks() {
 	mygo.Bind(a.studioService)
 	service.SetDesktopHostBridge(a.studioService, service.DesktopHostBridge{
-		ShowWindow:      a.showMainWindow,
-		HideWindow:      a.hideMainWindow,
-		IsWindowVisible: a.isWindowVisible.Load,
+		ShowWindow:        a.showMainWindow,
+		HideWindow:        a.hideMainWindow,
+		IsWindowVisible:   a.isWindowVisible.Load,
+		HasVisibleSurface: a.hasVisibleSurface,
 		OpenTrayPanel: func() {
 			if tc := a.trayCtrlPtr.Load(); tc != nil {
 				tc.OpenFlyout()
@@ -242,7 +243,11 @@ func (a *desktopApp) onAppReady() {
 		OnShowWindow:              a.showMainWindow,
 		OnHideWindow:              a.hideMainWindow,
 		OnSetLightweightMode:      func(enabled bool) { _ = a.studioService.SetLightweightMode(enabled) },
-		OnFlyoutVisibilityChanged: func(v bool) { a.isFlyoutVisible.Store(v); a.syncSessionBroadcaster() },
+		OnFlyoutVisibilityChanged: func(v bool) {
+			a.isFlyoutVisible.Store(v)
+			a.syncSessionBroadcaster()
+			service.NotifySurfaceVisibilityChanged(a.studioService)
+		},
 		OnIdleFlyoutReleased:      a.trimServiceAndOSMemoryAsync,
 		OnQuitApp:                 a.quitApplication,
 	})
@@ -522,6 +527,7 @@ func (a *desktopApp) showMainWindow() {
 	win.Show()
 	win.Focus()
 	service.ApplyGCProfile(false)
+	service.NotifySurfaceVisibilityChanged(a.studioService)
 	a.syncSessionBroadcaster()
 	a.requestTrayRefresh()
 }
@@ -536,6 +542,7 @@ func (a *desktopApp) hideMainWindow() {
 	a.isWindowMinimized.Store(false)
 	win.Hide()
 	service.ApplyGCProfile(true)
+	service.NotifySurfaceVisibilityChanged(a.studioService)
 	a.syncSessionBroadcaster()
 	go a.trimmer.Trim(true)
 	a.requestTrayRefresh()
@@ -547,6 +554,7 @@ func (a *desktopApp) applyLightweightMode(enabled bool) {
 		a.destroyMainWindow()
 		mygo.App.Dock.Hide()
 		service.ApplyLightweightGCProfile()
+		service.NotifySurfaceVisibilityChanged(a.studioService)
 		a.syncSessionBroadcaster()
 		if tc := a.trayCtrlPtr.Load(); tc != nil {
 			tc.OnLightweightModeChanged(true)

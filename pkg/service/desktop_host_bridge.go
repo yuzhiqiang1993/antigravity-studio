@@ -8,12 +8,20 @@ type DesktopHostBridge struct {
 	ShowWindow             func()
 	HideWindow             func()
 	IsWindowVisible        func() bool
+	HasVisibleSurface      func() bool
 	OpenTrayPanel          func()
 	SyncTrayFlyoutSize     func(kind string, contentWidth, contentHeight, viewportWidth float64)
 	SetLightweightMode     func(enabled bool)
 	SyncSessionBroadcaster func()
 	BeforeQuit             func()
 	DesktopNotifier        func(ctx context.Context, title, message string)
+}
+
+// NotifySurfaceVisibilityChanged 在主窗口或托盘浮窗可见性变化时唤醒后台额度轮询器重新计算闲置间隔。
+func NotifySurfaceVisibilityChanged(s *StudioService) {
+	if s != nil && s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
 }
 
 // SetDesktopHostBridge 允许桌面组合根或测试在构造后按实例绑定宿主桥接，避免包级全局状态污染。

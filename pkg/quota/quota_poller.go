@@ -21,6 +21,7 @@ type QuotaPoller struct {
 	accountStore           *store.AccountStore
 	configStore            *store.ConfigStore
 	activeAccountsProvider func() []model.AccountInfo
+	idleDetector           func() bool
 	cancel                 context.CancelFunc
 	done                   chan struct{}
 	wake                   chan struct{}
@@ -107,6 +108,27 @@ func (qp *QuotaPoller) Wake() {
 	}
 }
 
+// SetIdleDetector 注入挂机闲置检测回调；闲置时自动放大非活跃后台巡检间隔，不影响活跃账号。
+func (qp *QuotaPoller) SetIdleDetector(fn func() bool) {
+	if qp == nil {
+		return
+	}
+	qp.mu.Lock()
+	qp.idleDetector = fn
+	qp.mu.Unlock()
+	qp.Wake()
+}
+
+func (qp *QuotaPoller) isBackgroundIdle() bool {
+	if qp == nil {
+		return false
+	}
+	qp.mu.Lock()
+	fn := qp.idleDetector
+	qp.mu.Unlock()
+	return fn != nil && fn()
+}
+
 const (
 	maxIdleWait                     = 60 * time.Second
 	disabledIdleWait                = 5 * time.Minute
@@ -114,6 +136,8 @@ const (
 	lowQuotaHeadroomPercent         = 10
 	backgroundJitterMinInterval     = 30 * time.Second
 	maxBackgroundPollJitter         = 120 * time.Second
+	idleBackgroundPollMinInterval   = 2 * time.Hour
+	idleBackgroundPollMaxInterval   = 4 * time.Hour
 	maxBackgroundRefreshConcurrency = 2
 	maxActiveRefreshConcurrency     = 4
 )
@@ -214,10 +238,19 @@ func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// accountInterval 在活跃账号余量逼近换号阈值时自动加密刷新频率，减少长刷新空档内把 5h 额度打穿的幅度。
+// accountInterval 在活跃账号余量逼近换号阈值时自动加密刷新频率，减少长刷新空档内把 5h 额度打穿的幅度；
+// 当主窗口与托盘均隐藏且长时间无代理流量时，自动放大非活跃后台账号巡检间隔，减少无效挂机请求。
 func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, active bool) time.Duration {
 	base := quotaInterval(cfg, active)
-	if !active || qp.accountStore == nil || base <= lowQuotaActiveInterval {
+	if !active {
+		if qp.isBackgroundIdle() {
+			if scaled := min(max(base*4, idleBackgroundPollMinInterval), idleBackgroundPollMaxInterval); scaled > base {
+				return scaled
+			}
+		}
+		return base
+	}
+	if qp.accountStore == nil || base <= lowQuotaActiveInterval {
 		return base
 	}
 	snap, ok := qp.accountStore.QuotasSnapshotReadOnly()[accountID]
@@ -434,7 +467,13 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				target = *latest
 			}
 			interval := qp.effectivePollInterval(cfg, target.ID, active)
-			if _, err := qp.refresher.RefreshAccountIfDue(ctx, target, interval); err != nil && ctx.Err() == nil {
+			pollCtx := ctx
+			if qp.accountStore != nil {
+				if existing, ok := qp.accountStore.GetQuotaSnapshot(target.ID); ok {
+					pollCtx = WithBackgroundTierReuse(ctx, &existing)
+				}
+			}
+			if _, err := qp.refresher.RefreshAccountIfDue(pollCtx, target, interval); err != nil && ctx.Err() == nil {
 				log.Printf("[QuotaPoller] account %s quota refresh failed: %v", target.ID, err)
 			}
 		}(i, account)
