@@ -34,8 +34,8 @@ type hostAdapter struct {
 	detectAll    bool
 	detect       func(*HostManager, int, *hostScan) model.HostDetailedStatus
 	detectDetail func(*HostManager, hostDetectDetailParams) string
-	inject       func(*HostManager, context.Context, int) error
-	restore      func(*HostManager, context.Context, int) error
+	inject       func(*HostManager, context.Context, int) (bool, error)
+	restore      func(*HostManager, context.Context, int) (bool, error)
 }
 
 // 仅适配 App、VS Code、CLI、IDE；顺序同时定义 DetectAll 的稳定输出顺序。
@@ -51,7 +51,7 @@ func init() {
 			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeApp, port, scan) },
 			detectDetail: (*HostManager).detectAppDetail,
 			inject:       (*HostManager).injectAppProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) error { return m.restoreProxyByTypeContext(ctx, model.HostTypeApp, proxyPort) },
+			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeApp, proxyPort) },
 		},
 		{
 			hostType:     model.HostTypeExtension,
@@ -61,7 +61,7 @@ func init() {
 			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeExtension, port, scan) },
 			detectDetail: (*HostManager).detectExtensionDetail,
 			inject:       (*HostManager).injectExtensionProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) error { return m.restoreProxyByTypeContext(ctx, model.HostTypeExtension, proxyPort) },
+			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeExtension, proxyPort) },
 		},
 		{
 			hostType:     model.HostTypeCLI,
@@ -70,7 +70,7 @@ func init() {
 			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeCLI, port, scan) },
 			detectDetail: (*HostManager).detectCLIDetail,
 			inject:       (*HostManager).injectCLIProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) error { return m.restoreProxyByTypeContext(ctx, model.HostTypeCLI, proxyPort) },
+			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeCLI, proxyPort) },
 		},
 		{
 			hostType:     model.HostTypeIDE,
@@ -79,7 +79,7 @@ func init() {
 			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeIDE, port, scan) },
 			detectDetail: (*HostManager).detectIDEDetail,
 			inject:       (*HostManager).injectIDEProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) error { return m.restoreProxyByTypeContext(ctx, model.HostTypeIDE, proxyPort) },
+			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeIDE, proxyPort) },
 		},
 	}
 }

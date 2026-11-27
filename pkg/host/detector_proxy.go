@@ -25,12 +25,18 @@ func (m *HostManager) lockIntegrationContext(ctx context.Context) error {
 }
 
 func (m *HostManager) InjectProxyContext(ctx context.Context, hostType model.HostType, port int) error {
+	_, err := m.InjectProxyWithDeliveryContext(ctx, hostType, port)
+	return err
+}
+
+// InjectProxyWithDeliveryContext 注入宿主代理配置，并返回本次 ConnectRPC 热推送是否已在运行中宿主得到确认。
+func (m *HostManager) InjectProxyWithDeliveryContext(ctx context.Context, hostType model.HostType, port int) (bool, error) {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.inject == nil {
-		return unsupportedHostAction("proxy injection", hostType, registered)
+		return false, unsupportedHostAction("proxy injection", hostType, registered)
 	}
 	if err := m.lockIntegrationContext(ctx); err != nil {
-		return err
+		return false, err
 	}
 	defer m.integrationMu.Unlock()
 	if adapter.hostType == model.HostTypeApp {
@@ -45,7 +51,8 @@ func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType mod
 	if !registered || adapter.inject == nil {
 		return unsupportedHostAction("proxy injection", hostType, registered)
 	}
-	return adapter.inject(m, ctx, port)
+	_, err := adapter.inject(m, ctx, port)
+	return err
 }
 
 func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int) (context.Context, context.CancelFunc, *HostOwnershipStore, error) {
@@ -61,66 +68,66 @@ func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int
 	return ctx, cancel, m.ownership(), nil
 }
 
-func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) error {
+func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) (bool, error) {
 	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer cancel()
 	if err := store.EnableLaunchIntegration(model.HostTypeApp, port); err != nil {
-		return err
+		return false, err
 	}
 	if err := store.DisableEnvironment(model.HostTypeApp); err != nil {
-		return err
+		return false, err
 	}
-	_ = m.applyEndpointIfTarget(ctx, model.HostTypeApp, port, false)
-	return nil
+	delivered, _ := m.applyEndpointWithDeliveryIfTarget(ctx, model.HostTypeApp, port, false)
+	return delivered, nil
 }
 
-func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int) error {
+func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int) (bool, error) {
 	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer cancel()
 	settingsFile, err := hostSettingsPath(model.HostTypeExtension)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := store.EnableExtension(port, settingsFile); err != nil {
-		return err
+		return false, err
 	}
-	_ = m.applyEndpointIfTarget(ctx, model.HostTypeExtension, port, false)
-	return nil
+	delivered, _ := m.applyEndpointWithDeliveryIfTarget(ctx, model.HostTypeExtension, port, false)
+	return delivered, nil
 }
 
-func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) error {
+func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) (bool, error) {
 	_, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer cancel()
-	return enableCliLauncher(store, port, m.customPath("cli"))
+	return false, enableCliLauncher(store, port, m.customPath("cli"))
 }
 
-func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) error {
+func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) (bool, error) {
 	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer cancel()
 	settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := store.EnableIde(port, settingsFile); err != nil {
-		return err
+		return false, err
 	}
 	if err := store.EnableLaunchIntegration(model.HostTypeIDE, port); err != nil {
-		return err
+		return false, err
 	}
-	_ = m.applyEndpointIfTarget(ctx, model.HostTypeIDE, port, false)
-	return nil
+	delivered, _ := m.applyEndpointWithDeliveryIfTarget(ctx, model.HostTypeIDE, port, false)
+	return delivered, nil
 }
 
 func activeIntegrationHosts() ([]model.HostType, error) {
@@ -196,18 +203,23 @@ func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType mod
 }
 
 func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) error {
+	_, err := m.applyEndpointWithDeliveryIfTarget(ctx, hostType, port, hasTarget)
+	return err
+}
+
+func (m *HostManager) applyEndpointWithDeliveryIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) (bool, error) {
 	if !hasTarget {
 		var err error
 		hasTarget, err = m.hasDeliveryTargetContext(ctx, hostType)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !hasTarget {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 	}
-	_, err := m.applyEndpointContext(ctx, hostType, port, 10)
-	return err
+	count, err := m.applyEndpointContext(ctx, hostType, port, 10)
+	return count > 0 && err == nil, err
 }
 
 func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.HostType, port int, attempts int) (int, error) {
@@ -274,27 +286,39 @@ func (m *HostManager) RestoreProxy(hostType model.HostType) error {
 }
 
 func (m *HostManager) RestoreProxyContext(ctx context.Context, hostType model.HostType, proxyPort int) error {
+	_, err := m.RestoreProxyWithDeliveryContext(ctx, hostType, proxyPort)
+	return err
+}
+
+// RestoreProxyWithDeliveryContext 恢复宿主为直连，并返回本次 ConnectRPC 恢复广播是否已在运行中宿主得到确认。
+func (m *HostManager) RestoreProxyWithDeliveryContext(ctx context.Context, hostType model.HostType, proxyPort int) (bool, error) {
 	adapter, registered := registeredHostAdapter(hostType)
 	if !registered || adapter.restore == nil {
-		return unsupportedHostAction("proxy restore", hostType, registered)
+		return false, unsupportedHostAction("proxy restore", hostType, registered)
 	}
 	if err := m.lockIntegrationContext(ctx); err != nil {
-		return err
+		return false, err
 	}
 	defer m.integrationMu.Unlock()
-	if err := adapter.restore(m, ctx, proxyPort); err != nil {
-		return err
+	delivered, err := adapter.restore(m, ctx, proxyPort)
+	if err != nil {
+		return false, err
 	}
 	// 接管状态已变化，丢弃探测缓存让界面立即回显。
 	m.InvalidateDetectCache()
-	return nil
+	return delivered, nil
 }
 
 func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType model.HostType, proxyPort int) error {
+	_, err := m.restoreProxyByTypeWithDeliveryContext(ctx, hostType, proxyPort)
+	return err
+}
+
+func (m *HostManager) restoreProxyByTypeWithDeliveryContext(ctx context.Context, hostType model.HostType, proxyPort int) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	store := m.ownership()
 
@@ -307,7 +331,7 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 	case model.HostTypeExtension, model.HostTypeVSCode:
 		settingsFile, err := hostSettingsPath(model.HostTypeExtension)
 		if err != nil {
-			return err
+			return false, err
 		}
 		restoreErr = store.DisableExtension(settingsFile)
 		_ = store.DisableEnvironment(model.HostTypeExtension)
@@ -318,12 +342,12 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 		if err := store.DisableLaunchIntegration(model.HostTypeCLI); err != nil && restoreErr == nil {
 			restoreErr = err
 		}
-		return restoreErr
+		return false, restoreErr
 
 	case model.HostTypeIDE:
 		settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if proxyPort > 0 {
 			restoreErr = store.DisconnectIde(settingsFile, proxyPort)
@@ -334,17 +358,18 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 		_ = store.DisableEnvironment(model.HostTypeIDE)
 
 	default:
-		return unsupportedHostAction("proxy restore", hostType, false)
+		return false, unsupportedHostAction("proxy restore", hostType, false)
 	}
 
 	// 运行时广播恢复直连与旧版 Shim 还原作为尽力而为操作，不阻塞收据清理。
 	if hostType == model.HostTypeApp {
 		_ = GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app"))
 	}
+	delivered := false
 	if hostType == model.HostTypeApp || hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode || hostType == model.HostTypeIDE {
-		_ = m.applyEndpointIfTarget(ctx, hostType, 0, false)
+		delivered, _ = m.applyEndpointWithDeliveryIfTarget(ctx, hostType, 0, false)
 	}
-	return restoreErr
+	return delivered, restoreErr
 }
 
 // NotifyProxyPortChanged 代理端口变更时向运行中宿主广播新端点

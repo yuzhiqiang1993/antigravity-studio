@@ -12,6 +12,40 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+// lsAuthRequiredError 表示目标语言服务要求 CSRF 鉴权但未在进程参数或页面暴露令牌（如 Antigravity 2.34+）。
+// 该错误无法通过短时重试自愈，不纳入 retryableLSError。
+type lsAuthRequiredError struct{ error }
+
+func (e *lsAuthRequiredError) Unwrap() error { return e.error }
+
+// IsLSAuthRequiredError 判断错误链中是否包含无可用 CSRF 令牌导致的本地 RPC 401/403 错误。
+func IsLSAuthRequiredError(err error) bool {
+	var authErr *lsAuthRequiredError
+	return errors.As(err, &authErr)
+}
+
+func (c *ConnectRPCHandler) isAuthUnsupported(cand LSCandidate) bool {
+	if cand.cacheUnsafe {
+		return false
+	}
+	c.mu.RLock()
+	previous, ok := c.authUnsupported[cand.PID]
+	c.mu.RUnlock()
+	return ok && previous == cand
+}
+
+func (c *ConnectRPCHandler) markAuthUnsupported(cand LSCandidate) {
+	if cand.cacheUnsafe {
+		return
+	}
+	c.mu.Lock()
+	if c.authUnsupported == nil {
+		c.authUnsupported = make(map[int]LSCandidate)
+	}
+	c.authUnsupported[cand.PID] = cand
+	c.mu.Unlock()
+}
+
 func (c *ConnectRPCHandler) reloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int, protocols []string) error {
 	effectiveURL := DefaultCloudCodeEndpoint
 	if proxyPort > 0 {
@@ -98,6 +132,9 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 		if targetHost != "" && !matchesLanguageServerHost(targetHost, ProcessSnapshot{CommandLine: cand.CommandLine, executablePath: cand.executablePath, ancestryOwner: cand.ancestryOwner}) {
 			continue
 		}
+		if c.isAuthUnsupported(cand) {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -124,6 +161,9 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 					c.endpointCache[cand.PID] = *resolved
 					c.mu.Unlock()
 				} else {
+					if IsLSAuthRequiredError(err) {
+						c.markAuthUnsupported(cand)
+					}
 					recordFailure(err)
 				}
 			}

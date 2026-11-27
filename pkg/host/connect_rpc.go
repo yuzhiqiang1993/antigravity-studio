@@ -130,6 +130,7 @@ type ConnectRPCHandler struct {
 	lastInjectedPort      map[int]int
 	httpClient            *http.Client
 	lastInjectedCandidate map[int]LSCandidate
+	authUnsupported       map[int]LSCandidate
 	scanProcesses         func(context.Context) ([]ProcessSnapshot, error)
 	findListeningPorts    func(context.Context, int) ([]int, error)
 	configuredEditors     func() map[model.HostType]string
@@ -144,6 +145,7 @@ func NewConnectRPCHandler() *ConnectRPCHandler {
 		lastInjected:          make(map[int]time.Time),
 		lastInjectedPort:      make(map[int]int),
 		lastInjectedCandidate: make(map[int]LSCandidate),
+		authUnsupported:       make(map[int]LSCandidate),
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   2 * time.Second,
@@ -210,6 +212,11 @@ func (c *ConnectRPCHandler) discoverLanguageServers(ctx context.Context, targetH
 			delete(c.lastInjectedPort, pid)
 		}
 	}
+	for pid, previous := range c.authUnsupported {
+		if current, ok := live[pid]; !ok || current != previous {
+			delete(c.authUnsupported, pid)
+		}
+	}
 	for pid, endpoint := range c.endpointCache {
 		if cand, ok := live[pid]; !ok || !endpointMatchesCandidate(endpoint, cand, time.Now()) {
 			delete(c.endpointCache, pid)
@@ -264,6 +271,10 @@ func (c *ConnectRPCHandler) probePortEndpoint(ctx context.Context, protocol stri
 		}
 		if statusCode >= 200 && statusCode < 300 {
 			return nil
+		}
+		if csrfToken == "" && (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) {
+			failures = append(failures, &lsAuthRequiredError{fmt.Errorf("%s port=%d %s after %s: HTTP %d", protocol, port, method, elapsed, statusCode)})
+			continue
 		}
 		failures = append(failures, fmt.Errorf("%s port=%d %s after %s: HTTP %d", protocol, port, method, elapsed, statusCode))
 	}
@@ -364,7 +375,11 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Join(append(failures, err)...)
 	}
-	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d: %w", cand.PID, errors.Join(failures...))}
+	joined := errors.Join(failures...)
+	if cand.CSRFToken == "" && IsLSAuthRequiredError(joined) {
+		return nil, &lsAuthRequiredError{fmt.Errorf("language server pid %d requires csrf token: %w", cand.PID, joined)}
+	}
+	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d: %w", cand.PID, joined)}
 }
 
 // sendConnectRPC 向指定语言服务端点发送 ConnectRPC JSON 请求。
