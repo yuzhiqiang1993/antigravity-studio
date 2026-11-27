@@ -1,0 +1,123 @@
+#!/bin/sh
+# MyGo 通过 PATH 查找 go。正式发布时把本脚本放到 PATH 最前面，
+# 只把最终的应用编译交给 releaseobf + garble，其它 go 子命令原样转发给真实工具链。
+set -eu
+
+if [ "${STUDIO_GARBLE:-0}" != "1" ] || [ "${STUDIO_GARBLE_INNER:-0}" = "1" ] || [ "${1:-}" != "build" ]; then
+	exec "${STUDIO_REAL_GO:?STUDIO_REAL_GO must point at the real go binary}" "$@"
+fi
+
+# MyGo also uses `go build` for the temporary bindings generator.
+# Only the packaged app carries this production linker flag; obfuscating the
+# generator would leak renamed reflection types into frontend/src/mygo.ts.
+production=0
+for arg in "$@"; do
+	case "$arg" in
+	*github.com/egoist/mygo.production=1*) production=1 ;;
+	esac
+done
+if [ "$production" != "1" ]; then
+	exec "$STUDIO_REAL_GO" "$@"
+fi
+
+shift
+repo_root=${STUDIO_REPO_ROOT:-$PWD}
+existing_overlay=""
+existing_tags=""
+count=$#
+i=0
+skip_mode=""
+while [ "$i" -lt "$count" ]; do
+	arg=$1
+	shift
+	i=$((i + 1))
+	if [ "$skip_mode" = "overlay" ]; then
+		existing_overlay=$arg
+		skip_mode=""
+		continue
+	fi
+	if [ "$skip_mode" = "tags" ]; then
+		existing_tags=$arg
+		skip_mode=""
+		continue
+	fi
+	case "$arg" in
+	-overlay)
+		skip_mode="overlay"
+		continue
+		;;
+	-overlay=*)
+		existing_overlay=${arg#-overlay=}
+		continue
+		;;
+	-tags)
+		skip_mode="tags"
+		continue
+		;;
+	-tags=*)
+		existing_tags=${arg#-tags=}
+		continue
+		;;
+	esac
+	set -- "$@" "$arg"
+done
+
+case ",$existing_tags," in
+*,studio_release,*) combined_tags=$existing_tags ;;
+"",,) combined_tags="studio_release" ;;
+*)
+	if [ -n "$existing_tags" ]; then
+		combined_tags="$existing_tags,studio_release"
+	else
+		combined_tags="studio_release"
+	fi
+	;;
+esac
+
+if [ -n "${STUDIO_RELEASEOBF_BIN:-}" ] && [ -x "${STUDIO_RELEASEOBF_BIN}" ]; then
+	merged_overlay=${STUDIO_MERGED_OVERLAY:?STUDIO_MERGED_OVERLAY must be set when STUDIO_RELEASEOBF_BIN is used}
+	obf_workdir=${STUDIO_OBF_WORKDIR:-$(dirname -- "$merged_overlay")/obfwork}
+	STUDIO_GARBLE_INNER=1 "$STUDIO_RELEASEOBF_BIN" \
+		-go "$STUDIO_REAL_GO" \
+		-repo "$repo_root" \
+		-module "${STUDIO_MODULE:-github.com/yuzhiqiang1993/antigravity-studio-core-go}" \
+		-in-overlay "$existing_overlay" \
+		-out-overlay "$merged_overlay" \
+		-hud "${STUDIO_HUD_OVERLAY:-}" \
+		-work-dir "$obf_workdir" \
+		-tags "$combined_tags"
+	set -- -overlay "$merged_overlay" -tags "$combined_tags" "$@"
+elif [ -n "${STUDIO_HUD_OVERLAY:-}" ] && [ -f "${STUDIO_HUD_OVERLAY}" ]; then
+	if command -v bun >/dev/null 2>&1; then
+		js_bin="bun"
+	elif command -v node >/dev/null 2>&1; then
+		js_bin="node"
+	else
+		echo "garble-go requires bun or node to merge -overlay" >&2
+		exit 1
+	fi
+
+	# 路径中避免出现 -tiny/-literals 等子串，防止触发 garble CLI 参数预解析误判。
+	merged_overlay=${STUDIO_MERGED_OVERLAY:-$(dirname -- "$STUDIO_HUD_OVERLAY")/studio-overlay.json}
+	_OV_SRC="$existing_overlay" \
+	_OV_KEY="$repo_root/pkg/host/composer_hud.js" \
+	_OV_VAL="$STUDIO_HUD_OVERLAY" \
+	_OV_OUT="$merged_overlay" \
+	"$js_bin" -e '
+		const fs = require("node:fs");
+		const data = process.env._OV_SRC ? JSON.parse(fs.readFileSync(process.env._OV_SRC, "utf8")) : {};
+		data.Replace = { ...(data.Replace || {}), [process.env._OV_KEY]: process.env._OV_VAL };
+		fs.writeFileSync(process.env._OV_OUT, JSON.stringify(data));
+	'
+	set -- -overlay "$merged_overlay" -tags "$combined_tags" "$@"
+else
+	if [ -n "$existing_overlay" ]; then
+		set -- -overlay "$existing_overlay" -tags "$combined_tags" "$@"
+	else
+		set -- -tags "$combined_tags" "$@"
+	fi
+fi
+
+# -tiny 剥离源码行号/路径并缩小体积；-literals 让字符串常量以运行时还原的形式存在；
+# -seed=random 保证每次发布的符号映射与字符串加密盐值随机化。
+STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -tiny -literals -seed=random build "$@"

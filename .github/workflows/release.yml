@@ -28,7 +28,7 @@ defaults:
     shell: bash
 
 env:
-  TARGET_REPO: '${{ github.repository }}'
+  TARGET_REPO: 'yuzhiqiang1993/antigravity-studio'
 
 jobs:
   init-release:
@@ -82,13 +82,13 @@ jobs:
 
       - name: Extract Exact CHANGELOG Section
         env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.vars.outputs.version }}
         run: |
           set -euo pipefail
-          test -s CHANGELOG.md || {
-            echo '::error::仓库根目录缺少 CHANGELOG.md'
-            exit 1
-          }
+          # 源码仓不维护 CHANGELOG；只读公开仓，不更新其文档。
+          gh api "repos/$TARGET_REPO/contents/CHANGELOG.md" --jq '.content' \
+            | base64 --decode > public-changelog.md
           awk -v ver="$VERSION" '
             /^## / {
               if (found) exit
@@ -96,8 +96,8 @@ jobs:
             }
             found { print }
             END { if (!found) exit 1 }
-          ' CHANGELOG.md > RELEASE_NOTES.md || {
-            echo "::error::CHANGELOG.md 缺少版本 [$VERSION]，拒绝编造发布说明"
+          ' public-changelog.md > RELEASE_NOTES.md || {
+            echo "::error::公开仓 CHANGELOG 缺少版本 [$VERSION]，拒绝编造发布说明"
             exit 1
           }
           if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then
@@ -123,7 +123,7 @@ jobs:
 
       - name: Ensure Draft Release on Target Repo
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.vars.outputs.tag_name }}
           PRERELEASE: ${{ inputs.prerelease || false }}
         run: |
@@ -161,15 +161,16 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
-      - name: Install Dependencies
+      - name: Install Dependencies & Tools
         run: |
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
+          GOBIN="$PWD/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
       - name: Build Windows amd64
         run: bash scripts/release-build.sh windows/amd64
       - name: Sign & Upload Only Windows Installer and Sidecars
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           TAG: ${{ needs.init-release.outputs.tag_name }}
           VERSION: ${{ needs.init-release.outputs.version }}
@@ -201,7 +202,7 @@ jobs:
           cache: false
       - name: Wait, Sign Current Manifests, Download & Verify Before Publish
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           TAG: ${{ needs.init-release.outputs.tag_name }}
           VERSION: ${{ needs.init-release.outputs.version }}
