@@ -5,6 +5,7 @@ import type {
   HostControlResult,
   HostDetailedStatus,
   HostLaunchPreflightResult,
+  HostProxyToggleResult,
   PromptOptimizeRequest,
   PromptOptimizeResult,
   TitleModelOption,
@@ -35,12 +36,12 @@ export const hostApi = {
     return (await StudioService.checkHostVersions(force)) || [];
   },
 
-  injectHostProxy: async (hostType: string): Promise<void> => {
-    await StudioService.injectHostProxy(hostType);
+  injectHostProxy: async (hostType: string): Promise<HostProxyToggleResult | null> => {
+    return (await StudioService.injectHostProxy(hostType)) ?? null;
   },
 
-  restoreHostProxy: async (hostType: string): Promise<void> => {
-    await StudioService.restoreHostProxy(hostType);
+  restoreHostProxy: async (hostType: string): Promise<HostProxyToggleResult | null> => {
+    return (await StudioService.restoreHostProxy(hostType)) ?? null;
   },
 
   controlHostProcess: async (hostType: string, action: string): Promise<HostControlResult> => {

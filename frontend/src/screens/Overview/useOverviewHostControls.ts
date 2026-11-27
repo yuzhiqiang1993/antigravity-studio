@@ -5,7 +5,7 @@ import { useUpstreamHealthStore } from '../../stores/useUpstreamHealthStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { notify } from '../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../types';
-import type { HostLaunchPreflightResult } from '../../types/ipc';
+import type { HostLaunchPreflightResult, HostProxyToggleResult } from '../../types/ipc';
 import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../../domain/topology/types';
 import type { TranslationContext } from '../../i18n/types';
 
@@ -14,6 +14,11 @@ export interface HostLaunchPreflightPrompt {
   hostTitle: string;
   action: string;
   result: HostLaunchPreflightResult;
+}
+
+export interface HostRestartGuidePrompt {
+  hostKey: HostKey;
+  hostTitle: string;
 }
 
 export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => void, s: TranslationContext['s']) {
@@ -221,33 +226,74 @@ function confirmHostControlAction(
   void execute(hostKey, action);
 }
 
+function notifyHostToggleResult(
+  hostKey: HostKey,
+  targetEnabled: boolean,
+  result: HostProxyToggleResult | null,
+  cur: Pick<TranslationContext, 's' | 't'>,
+  onOpenRestartGuide: (prompt: HostRestartGuidePrompt) => void,
+) {
+  const hostTitle = HOST_DISPLAY_NAME[hostKey];
+  if (result?.effect === 'restart_required' && result.can_one_click_restart) {
+    onOpenRestartGuide({ hostKey, hostTitle });
+    return;
+  }
+  switch (result?.effect) {
+    case 'hot_rpc':
+    case 'hot_managed':
+      notify.success(cur.t('hostToggleHotConnectedNotice', { host: hostTitle }));
+      return;
+    case 'hot_passthrough':
+      notify.success(cur.t('hostToggleHotPassthroughNotice', { host: hostTitle }));
+      return;
+    case 'configured_offline':
+      notify.success(
+        hostKey === 'cli'
+          ? cur.s.hostToggleCliConfiguredNotice
+          : cur.t('hostToggleOfflineConfiguredNotice', { host: hostTitle }),
+      );
+      return;
+    default:
+      notify.success(
+        cur.t(
+          targetEnabled ? 'overviewProxyTakeoverSuccess' : 'overviewProxyDirectSuccess',
+          { host: hostTitle },
+        ),
+      );
+  }
+}
+
+function useHostRestartGuide(
+  hostOperationInFlight: React.MutableRefObject<boolean>,
+  executeControlHost: (hostKey: HostKey, action: string, skipPreflight?: boolean) => Promise<void>,
+) {
+  const [restartGuidePrompt, setRestartGuidePrompt] = useState<HostRestartGuidePrompt | null>(null);
+  const [isRestartingFromGuide, setIsRestartingFromGuide] = useState(false);
+
+  const handleRestartFromGuide = useCallback(async () => {
+    if (!restartGuidePrompt || isRestartingFromGuide || hostOperationInFlight.current) return;
+    const { hostKey } = restartGuidePrompt;
+    setIsRestartingFromGuide(true);
+    try {
+      await executeControlHost(hostKey, 'restart');
+    } finally {
+      setIsRestartingFromGuide(false);
+      setRestartGuidePrompt(null);
+    }
+  }, [restartGuidePrompt, isRestartingFromGuide, hostOperationInFlight, executeControlHost]);
+
+  const dismissRestartGuide = useCallback(() => {
+    if (!isRestartingFromGuide) setRestartGuidePrompt(null);
+  }, [isRestartingFromGuide]);
+
+  return { restartGuidePrompt, setRestartGuidePrompt, isRestartingFromGuide, handleRestartFromGuide, dismissRestartGuide };
+}
+
 export function useHostOperations({ s, t }: TranslationContext) {
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
   const hostOperationInFlight = useRef(false);
   const i18nRef = useRef({ s, t });
   i18nRef.current = { s, t };
-
-  const handleToggleProxy = useCallback(async (hostKey: HostKey, currentActive: boolean) => {
-    if (hostOperationInFlight.current) return;
-    hostOperationInFlight.current = true;
-    setOperatingHost(hostKey);
-    const targetEnabled = !currentActive;
-    try {
-      await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
-      notify.success(
-        i18nRef.current.t(
-          targetEnabled ? 'overviewProxyTakeoverSuccess' : 'overviewProxyDirectSuccess',
-          { host: HOST_DISPLAY_NAME[hostKey] },
-        ),
-      );
-    } catch (err: any) {
-      const cur = i18nRef.current;
-      notify.error(cur.t('overviewProxyToggleFailed', { error: err?.message || cur.s.commonUnknownError || "未知错误" }));
-    } finally {
-      hostOperationInFlight.current = false;
-      setOperatingHost(null);
-    }
-  }, []);
 
   const runHostProcessControl = useCallback<HostProcessRunner>(async (hostKey, action, noticeOverride) => {
     const hostTitle = HOST_DISPLAY_NAME[hostKey];
@@ -316,10 +362,30 @@ export function useHostOperations({ s, t }: TranslationContext) {
     }
   }, [runHostProcessControl, setPreflightPrompt]);
 
+  const restartGuide = useHostRestartGuide(hostOperationInFlight, executeControlHost);
+  const { setRestartGuidePrompt } = restartGuide;
+
+  const handleToggleProxy = useCallback(async (hostKey: HostKey, currentActive: boolean) => {
+    if (hostOperationInFlight.current) return;
+    hostOperationInFlight.current = true;
+    setOperatingHost(hostKey);
+    const targetEnabled = !currentActive;
+    try {
+      const result = await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
+      notifyHostToggleResult(hostKey, targetEnabled, result, i18nRef.current, setRestartGuidePrompt);
+    } catch (err: any) {
+      const cur = i18nRef.current;
+      notify.error(cur.t('overviewProxyToggleFailed', { error: err?.message || cur.s.commonUnknownError || "未知错误" }));
+    } finally {
+      hostOperationInFlight.current = false;
+      setOperatingHost(null);
+    }
+  }, [setRestartGuidePrompt]);
+
   const handleControlHost = useCallback((hostKey: HostKey, action: string) => {
     if (hostOperationInFlight.current) return;
     confirmHostControlAction(hostKey, action, i18nRef.current.s, executeControlHost);
   }, [executeControlHost]);
 
-  return { operatingHost, handleToggleProxy, handleControlHost, ...preflight };
+  return { operatingHost, handleToggleProxy, handleControlHost, ...restartGuide, ...preflight };
 }

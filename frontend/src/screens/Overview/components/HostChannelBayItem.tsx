@@ -78,6 +78,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
   const isInstalled = host?.is_installed ?? false;
   const isRunning = host?.is_running ?? false;
   const isConnected = isInstalled && host?.integration_state === 'MANAGED';
+  const restartRequired = isConnected && isRunning && Boolean(host?.restart_required);
   const needsUpdate = host?.configuration_state === 'NEEDS_UPDATE';
   const version = host?.version || '';
   const hasUpdate = host?.has_update ?? false;
@@ -94,7 +95,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
       }
     });
   };
-  return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, needsUpdate,
+  return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, restartRequired, needsUpdate,
     version, hasUpdate, latestVersion, meta, updateUrl, handleCopyCliLaunch };
 }
 
@@ -180,7 +181,7 @@ function bayIdentity({ hostKey, host, missingHostStatus }: HostChannelBayItemPro
   );
 }
 
-function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }: HostChannelBayItemProps, { s, isInstalled, isConnected, meta }: BayView) {
+function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }: HostChannelBayItemProps, { s, isInstalled, isConnected, restartRequired, meta }: BayView) {
   return (
     <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
       {!isInstalled ? (
@@ -194,6 +195,20 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }
             host ? meta.onboardingDesc : missingHostStatus
           )}
         </span>
+      ) : restartRequired ? (
+        <div
+          className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]"
+          title={s.hostRestartRequiredTooltip}
+        >
+          {isLoading ? (
+            <RotateCw size={10} className="animate-spin text-[var(--studio-badge-warning-fg)] shrink-0" />
+          ) : (
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-warning-dot,var(--studio-status-warning,#D97706))] shrink-0" />
+          )}
+          <span className="text-[var(--studio-badge-warning-fg)] font-bold truncate">
+            {s.hostRestartRequiredLabel}
+          </span>
+        </div>
       ) : isConnected ? (
         <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
           {isLoading ? (
@@ -303,7 +318,7 @@ function bayProxyAction({ actionsDisabled, hostKey, onToggleProxy, isLoading }: 
   );
 }
 
-function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChannelBayItemProps, { s, handleCopyCliLaunch, copied, isRunning }: BayView) {
+function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChannelBayItemProps, { s, handleCopyCliLaunch, copied, isRunning, restartRequired }: BayView) {
   return hostKey === 'cli' ? (
     <button
       type="button"
@@ -314,6 +329,28 @@ function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChan
       {copied ? <Check size={11} /> : <Copy size={11} />}
       <span>{s.hostLaunchCmdBtn}</span>
     </button>
+  ) : isRunning && restartRequired ? (
+    <div className="inline-flex items-center gap-1 shrink-0">
+      <button
+        type="button"
+        disabled={actionsDisabled}
+        onClick={() => onControlHost(hostKey, 'restart')}
+        className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-all active:scale-95 shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        title={s.hostRestartToApplyTitle}
+      >
+        <RotateCw size={11} className="shrink-0" />
+        <span>{s.hostRestartToApplyBtn}</span>
+      </button>
+      <button
+        type="button"
+        disabled={actionsDisabled}
+        onClick={() => onControlHost(hostKey, 'terminate')}
+        className="inline-flex items-center justify-center h-7 w-7 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-tertiary)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        title={s.hostTerminateProcessTitle}
+      >
+        <Power size={11} />
+      </button>
+    </div>
   ) : isRunning ? (
     /* 运行中双联按键组：[ ↻ 重启 | ⏻ 退出高频直出 ] */
     <div className="inline-flex items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] overflow-hidden shadow-2xs shrink-0">
@@ -415,7 +452,7 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
 export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => {
   const { hostKey, isSelected, onSelect, activeRequests = [], anchorOffsets, sessionColors, onRequestHover } = props;
   const view = useBayControls(props);
-  const { bayRef, isInstalled, isConnected } = view;
+  const { bayRef, isInstalled, isConnected, restartRequired } = view;
   return (
     <div
       ref={bayRef}
@@ -424,11 +461,13 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
       className={`group relative w-full min-w-0 rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
         !isInstalled
           ? 'border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_72%,transparent)]'
-          : isSelected
-            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface-container-high))] shadow-xs'
-            : isConnected
-              ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
-              : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
+          : restartRequired
+            ? 'border-[var(--studio-badge-warning-border)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--studio-badge-warning-fg)]'
+            : isSelected
+              ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface-container-high))] shadow-xs'
+              : isConnected
+                ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
+                : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
       {/* 物理接驳端口端子 (Jack Pin - 严格跟随连线，无连线时不展示无头半圆) */}
@@ -454,8 +493,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
           <TopologyPin
             side="right"
             top="50%"
-            ringColor="color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)"
-            dotColor="var(--md-sys-color-primary)"
+            ringColor={restartRequired
+              ? 'color-mix(in srgb, var(--studio-status-warning, #D97706) 70%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)'}
+            dotColor={restartRequired ? 'var(--studio-status-warning, #D97706)' : 'var(--md-sys-color-primary)'}
             isActive={false}
           />
         )
