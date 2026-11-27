@@ -475,6 +475,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		})
 	}
 	if p.isAiChat && p.finalAccount != nil &&
+		inspection.FailureKind != "account_unavailable" &&
 		inspection.FailureKind != "location_unsupported" &&
 		inspection.FailureKind != "insufficient_scope" &&
 		(inspection.FailureKind == "model_unsupported" || resp.StatusCode == http.StatusForbidden) {
