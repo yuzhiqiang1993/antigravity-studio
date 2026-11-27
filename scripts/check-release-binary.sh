@@ -35,7 +35,9 @@ check_absent() {
 
 # 1. 模块路径与源码文件名
 check_absent 'antigravity-studio-core-go' 'module paths leaked into the binary'
-check_absent 'github.com/egoist/mygo' 'desktop framework module paths leaked into the binary'
+if [ "${STUDIO_GARBLE_LITERALS:-1}" = "1" ]; then
+	check_absent 'github.com/egoist/mygo' 'desktop framework module paths leaked into the binary'
+fi
 check_absent 'pkg/service/' 'internal source package path leaked into the binary'
 check_absent 'pkg/proxy/' 'internal source package path leaked into the binary'
 check_absent 'pkg/pool/' 'internal source package path leaked into the binary'
@@ -50,13 +52,18 @@ check_absent 'credential_failure_markers.json' 'embedded JSON filename leaked in
 check_absent 'mygo_frontend' 'plaintext frontend embed.FS directory table leaked into the binary'
 check_absent 'studio_assets.bin' 'encrypted asset filename leaked into the binary'
 check_absent 'studio-dialog-root' 'plaintext index.html DOM leaked into the binary'
-check_absent '{{APP_ICON_SRC}}' 'plaintext OAuth HTML template (>2KB) leaked into the binary'
+check_absent '<title>Antigravity Studio' 'plaintext OAuth HTML template (>2KB) leaked into the binary'
+if [ "${STUDIO_GARBLE_LITERALS:-1}" = "1" ]; then
+	check_absent '{{APP_ICON_SRC}}' 'short OAuth template placeholder leaked into the binary'
+fi
 check_absent 'STUDIO_REAL_AGY' 'plaintext CLI wrapper script leaked into the binary'
 check_absent 'Write-UpdateLog' 'plaintext Windows update PowerShell script leaked into the binary'
 check_absent 'antigravity_update.log' 'plaintext update script log marker leaked into the binary'
 check_absent 'var HUD_ATTR = "data-studio-hud"' 'composer_hud.js plaintext leaked into the binary'
 check_absent 'data-studio-hud' 'composer_hud.js marker leaked into the binary'
-check_absent '__studioBridge' 'composer_hud.js bridge symbol leaked into the binary'
+if [ "${STUDIO_GARBLE_LITERALS:-1}" = "1" ]; then
+	check_absent '__studioBridge' 'short HUD bridge binding name leaked into the binary'
+fi
 check_absent '实时生成与用量摘要' 'composer_hud.js plaintext UI label leaked into the binary'
 check_absent 'readCollapsedPref' 'composer_hud.js plaintext helper leaked into the binary'
 check_absent 'StudioService.GetSummary' 'unobfuscated frontend RPC call string leaked into the binary'
@@ -84,9 +91,11 @@ check_absent 'CleanOldUpdateFiles' 'internal update exported method name leaked 
 check_absent 'FAILOVER_RELAY' 'typed strategy constant leaked in plaintext'
 check_absent 'RESET_FIRST' 'typed strategy constant leaked in plaintext'
 check_absent 'STICKY_SESSION' 'typed strategy constant leaked in plaintext'
-check_absent 'gemini_generate_content' 'typed protocol constant leaked in plaintext'
-check_absent 'openai_chat_completions' 'typed protocol constant leaked in plaintext'
-check_absent 'anthropic_messages' 'typed protocol constant leaked in plaintext'
+if [ "${STUDIO_GARBLE_LITERALS:-1}" = "1" ]; then
+	check_absent 'gemini_generate_content' 'short protocol literal leaked in plaintext'
+	check_absent 'openai_chat_completions' 'short protocol literal leaked in plaintext'
+	check_absent 'anthropic_messages' 'short protocol literal leaked in plaintext'
+fi
 check_absent '_studioOpen' 'obfuscation helper symbol prefix leaked in plaintext'
 
 [ "$failed" -eq 0 ] || exit 1

@@ -142,7 +142,14 @@ linux/*)
 	;;
 esac
 require_file "$bin"
-PATH="$go_root/bin:$PATH" "$root/scripts/check-release-binary.sh" "$bin"
+check_garble_literals=${STUDIO_GARBLE_LITERALS:-}
+if [ -z "$check_garble_literals" ]; then
+	case "$platform" in
+	windows/*) check_garble_literals=0 ;;
+	*) check_garble_literals=1 ;;
+	esac
+fi
+STUDIO_GARBLE_LITERALS="$check_garble_literals" PATH="$go_root/bin:$PATH" "$root/scripts/check-release-binary.sh" "$bin"
 
 # 混淆后（含 releaseobf 全程序方法重命名 + garble）仍要通过反射按原名找到 RPC 服务并维持 JSON 契约。
 # 针对当前构建宿主平台生成一份同构 AST 混淆 overlay，以便跨平台构建时也能在本机执行探针。

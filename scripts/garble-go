@@ -118,6 +118,21 @@ else
 	fi
 fi
 
-# -tiny 剥离源码行号/路径并缩小体积；-literals 让字符串常量以运行时还原的形式存在；
-# -seed=random 保证每次发布的符号映射与字符串加密盐值随机化。
-STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -tiny -literals -seed=random build "$@"
+# -tiny 剥离源码行号/路径并缩小体积；-seed=random 保证每次发布的符号映射随机化。
+# Windows 目标默认关闭 garble -literals：该选项会为全程序字面量生成大量小型运行时 XOR 解密桩，
+# 与 Go 恶意加载器高度撞车，易触发 Windows Defender Trojan:Win32/Gracing.I 误报隔离；
+# Windows 仍保留前端 JS 混淆、加密 VFS、releaseobf 1400+ 方法重命名/大模板加密与 garble -tiny 符号混淆。
+# 可通过 STUDIO_GARBLE_LITERALS=1/0 显式覆盖默认行为。
+garble_literals=${STUDIO_GARBLE_LITERALS:-}
+if [ -z "$garble_literals" ]; then
+	if [ "${GOOS:-}" = "windows" ]; then
+		garble_literals=0
+	else
+		garble_literals=1
+	fi
+fi
+if [ "$garble_literals" = "1" ]; then
+	STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -tiny -literals -seed=random build "$@"
+else
+	STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -tiny -seed=random build "$@"
+fi

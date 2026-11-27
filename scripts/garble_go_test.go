@@ -21,20 +21,24 @@ func TestGarbleShimOnlyObfuscatesPackagedApp(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name  string
-		args  []string
-		inner string
-		want  string
+		name     string
+		args     []string
+		inner    string
+		extraEnv []string
+		want     string
 	}{
-		{"bindings generator", []string{"build", "-v", "-o", "generator", "."}, "0", "go\nbuild\n"},
-		{"packaged app", []string{"build", "-trimpath", "-tags", "mygo_noinspector", "-ldflags", "-s -w -X github.com/egoist/mygo.production=1", "."}, "0", "garble\n-tiny\n-literals\n-seed=random\nbuild\n-tags\nmygo_noinspector,studio_release\n"},
-		{"other command", []string{"env", "GOROOT"}, "0", "go\nenv\n"},
-		{"inner build", []string{"build", "-ldflags=-X github.com/egoist/mygo.production=1", "."}, "1", "go\nbuild\n"},
+		{"bindings generator", []string{"build", "-v", "-o", "generator", "."}, "0", nil, "go\nbuild\n"},
+		{"packaged app", []string{"build", "-trimpath", "-tags", "mygo_noinspector", "-ldflags", "-s -w -X github.com/egoist/mygo.production=1", "."}, "0", []string{"GOOS=darwin"}, "garble\n-tiny\n-literals\n-seed=random\nbuild\n-tags\nmygo_noinspector,studio_release\n"},
+		{"packaged windows app skips literals", []string{"build", "-trimpath", "-tags", "mygo_noinspector", "-ldflags", "-s -w -X github.com/egoist/mygo.production=1", "."}, "0", []string{"GOOS=windows"}, "garble\n-tiny\n-seed=random\nbuild\n-tags\nmygo_noinspector,studio_release\n"},
+		{"packaged windows app explicit literals override", []string{"build", "-trimpath", "-tags", "mygo_noinspector", "-ldflags", "-s -w -X github.com/egoist/mygo.production=1", "."}, "0", []string{"GOOS=windows", "STUDIO_GARBLE_LITERALS=1"}, "garble\n-tiny\n-literals\n-seed=random\nbuild\n-tags\nmygo_noinspector,studio_release\n"},
+		{"other command", []string{"env", "GOROOT"}, "0", nil, "go\nenv\n"},
+		{"inner build", []string{"build", "-ldflags=-X github.com/egoist/mygo.production=1", "."}, "1", nil, "go\nbuild\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("sh", append([]string{"garble-go"}, tc.args...)...)
 			cmd.Env = append(os.Environ(), "STUDIO_GARBLE=1", "STUDIO_GARBLE_INNER="+tc.inner,
 				"STUDIO_REAL_GO="+filepath.Join(dir, "go"), "STUDIO_GARBLE_BIN="+filepath.Join(dir, "garble"))
+			cmd.Env = append(cmd.Env, tc.extraEnv...)
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("shim failed: %v\n%s", err, out)
