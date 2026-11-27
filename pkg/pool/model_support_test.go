@@ -22,6 +22,7 @@ func TestExactOfficialModelSupport(t *testing.T) {
 		{"namespace", []model.ModelQuotaInfo{{ID: "models/" + target}}, true},
 		{"runtime alias", []model.ModelQuotaInfo{{ID: "catalog-entry", RuntimeModelID: target}}, true},
 		{"disabled", []model.ModelQuotaInfo{{ID: target, Disabled: true}}, false},
+		{"disabled sentinel", []model.ModelQuotaInfo{{ID: target}, {ID: "official-future-model-v99-disabled", Disabled: true}}, false},
 		{"disabled alias", []model.ModelQuotaInfo{{ID: "catalog-entry", RuntimeModelID: target, Disabled: true}}, false},
 		{"conflicting alias", []model.ModelQuotaInfo{{ID: target}, {ID: "catalog-entry", RuntimeModelID: target, Disabled: true}}, false},
 		{"different reasoning", []model.ModelQuotaInfo{{ID: "official-future-model-v99-low"}}, false},
@@ -43,7 +44,7 @@ func TestExactOfficialModelSupport(t *testing.T) {
 
 func TestOfficialModelFilteringAcrossStrategies(t *testing.T) {
 	for _, target := range []string{"claude-opus-5-5-high", "claude-opus-4-6", "gemini-4-pro", "official-future-model-v99"} {
-		for _, strategy := range argonStrategies {
+		for _, strategy := range allPoolStrategies {
 			t.Run(target+"/"+string(strategy), func(t *testing.T) {
 				host, disabled := relayTestAccount("host", true), relayTestAccount("disabled", false)
 				a, b := relayTestAccount("a", false), relayTestAccount("b", false)
@@ -134,16 +135,16 @@ func TestOfficialModelSupportCannotBeRelaxed(t *testing.T) {
 }
 
 func TestOfficialRuntimeIdentityUsesCanonicalRouting(t *testing.T) {
-	for _, target := range []string{"claude-future-high", argonHigh} {
-		for _, strategy := range argonStrategies {
+	for _, target := range []string{"claude-future-high", testGeminiModel} {
+		for _, strategy := range allPoolStrategies {
 			t.Run(target+"/"+string(strategy), func(t *testing.T) {
 				host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
 				quotas := make(map[string]model.AccountQuotaSnapshot)
 				for _, acc := range []model.AccountInfo{host, backup} {
-					snap := relayTestQuota(acc.ID, "claude", .8, .8)
+					snap := relayTestQuota(acc.ID, ResolveModelFamily(target), .8, .8)
 					snap.Models = []model.ModelQuotaInfo{{ID: target, Window: model.QuotaWindowUnknown}}
-					if target == argonHigh {
-						snap = argonTestQuota(acc.ID, .8, time.Hour)
+					if target == testGeminiModel {
+						snap = geminiModelTestQuota(acc.ID, .8, time.Hour)
 					}
 					snap.Models[0].RuntimeModelID = "opaque-runtime-id"
 					quotas[acc.ID] = snap
@@ -165,14 +166,15 @@ func TestOfficialRuntimeIdentityUsesCanonicalRouting(t *testing.T) {
 						t.Fatalf("model denial bypassed using %s", id)
 					}
 				}
-				if target == argonHigh {
+				if target == testGeminiModel {
 					p.ClearCooldown(accountID)
 					p.BeginRelayAttempt(accountID, "gemini-4-argon-low").Complete(&model.RelayResult{StatusCode: 403})
 					if !passScopedRouting(*selected.SelectedAccount, snapshotForAccount(quotas, accountID), "opaque-runtime-id", p.cooldownTracker, p.circuitBreaker) {
 						t.Fatal("unrelated variant denial blocked exact runtime mapping")
 					}
 					for id, snap := range quotas {
-						snap.Groups[1].Buckets[0].RemainingFraction = 0
+						snap.Groups[0].Buckets[0].RemainingFraction = 0
+						snap.Groups[0].Buckets[1].RemainingFraction = 0
 						quotas[id] = snap
 						if err := p.accountStore.SaveQuotaSnapshot(id, snap); err != nil {
 							t.Fatal(err)
@@ -180,7 +182,7 @@ func TestOfficialRuntimeIdentityUsesCanonicalRouting(t *testing.T) {
 					}
 					dCtx.ModelID = "opaque-runtime-id"
 					if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got != nil {
-						t.Fatalf("runtime alias bypassed independent quota exhaustion: %+v %v", got, err)
+						t.Fatalf("runtime alias bypassed quota exhaustion: %+v %v", got, err)
 					}
 				}
 			})

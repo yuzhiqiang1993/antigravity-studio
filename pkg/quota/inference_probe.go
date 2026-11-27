@@ -104,7 +104,7 @@ func IsFatalAccountProbeError(body string, statusCode int) bool {
 var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)
 
 // selectProbeModel 从抓取到的模型列表中动态挑选最优轻量活跃文本模型作为探针：
-// 剔除 Disabled、内部专用模型、非纯文本媒体模型，并避开稀缺 Argon 周配额池；无可用模型时返回 ""。
+// 剔除 Disabled、内部专用模型与非纯文本媒体模型；无可用模型时返回 ""。
 func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
 	reg := store.DefaultOfficialIdentityRegistry()
 	hasAgentSortOrder := false
@@ -139,12 +139,6 @@ func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
 			} else {
 				isUnresolvedPlaceholder = true
 			}
-		}
-		if reg.IsArgonIdentifier(rawID) || reg.IsArgonIdentifier(scoreTarget) ||
-			(m.RuntimeModelID != "" && reg.IsArgonIdentifier(m.RuntimeModelID)) ||
-			(m.Family != nil && strings.EqualFold(*m.Family, model.QuotaGroupGeminiArgon)) ||
-			strings.Contains(strings.ToLower(m.DisplayName), "argon") {
-			continue
 		}
 		if isProbeExcludedModel(lowerRaw) || isProbeExcludedModel(strings.ToLower(scoreTarget)) {
 			continue

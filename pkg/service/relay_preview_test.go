@@ -6,33 +6,33 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func TestArgonDashboardBackupPreview(t *testing.T) {
-	reg := store.NewOfficialIdentityRegistry("")
-	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
-		{CatalogModelID: "gemini-4-argon-high", CanonicalModelID: "gemini-4-argon-high"},
-		{CatalogModelID: "gemini-4-argon-medium", CanonicalModelID: "gemini-4-argon-medium"},
-		{CatalogModelID: "gemini-4-argon-low", CanonicalModelID: "gemini-4-argon-low"},
-	})
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
-
+func TestDashboardBackupPreviewRedactsTokensAndPreservesState(t *testing.T) {
 	svc, _ := newRelayConfigService(t)
 	accounts := []model.AccountInfo{}
 	for _, id := range []string{"host", "backup"} {
-		accounts = append(accounts, model.AccountInfo{ID: id, IsActive: id == "host", Status: model.AccountStatusActive, Tokens: model.OAuthTokens{AccessToken: "fixture-" + id, ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}})
+		accounts = append(accounts, model.AccountInfo{
+			ID:       id,
+			IsActive: id == "host",
+			Status:   model.AccountStatusActive,
+			Tokens:   model.OAuthTokens{AccessToken: "fixture-" + id, ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+		})
 	}
 	if err := svc.accountStore.SaveAccounts(accounts); err != nil {
 		t.Fatal(err)
 	}
 	family, reset := "gemini", time.Now().Add(time.Hour).Unix()
-	weekly := model.ModelQuotaInfo{ID: "gemini-argon-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset}
-	snap := model.AccountQuotaSnapshot{AccountID: "backup", FetchedAt: 100, Groups: []model.QuotaGroup{{ID: model.QuotaGroupGeminiArgon, Family: family, Buckets: []model.ModelQuotaInfo{weekly}}}}
-	for _, id := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
-		q := weekly
-		q.ID = id
-		snap.Models = append(snap.Models, q)
+	weekly := model.ModelQuotaInfo{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset}
+	five := model.ModelQuotaInfo{ID: "gemini-5h", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset}
+	snap := model.AccountQuotaSnapshot{
+		AccountID: "backup",
+		FetchedAt: 100,
+		Groups:    []model.QuotaGroup{{ID: "gemini", Family: family, Buckets: []model.ModelQuotaInfo{weekly, five}}},
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-4-argon-high", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset},
+			{ID: "gemini-4-argon-medium", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: .8, Percentage: 80, ResetTimeEpochSeconds: &reset},
+		},
 	}
 	if err := svc.accountStore.SaveQuotaSnapshot("backup", snap); err != nil {
 		t.Fatal(err)
@@ -41,11 +41,11 @@ func TestArgonDashboardBackupPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recovery may already assign the backup; reset only runtime assignments so
-	// this preview proves group recognition without mutating serving state.
+	// this preview proves family/model recognition without mutating serving state.
 	svc.accountPool.ResetToHostActive()
 	before := svc.GetConfig()
 	accountsBefore := svc.accountStore.GetAccounts()
-	for _, requested := range []string{model.QuotaGroupGeminiArgon, "gemini-4-argon-high"} {
+	for _, requested := range []string{"gemini", "gemini-4-argon-high"} {
 		got := svc.GetTopRelayBackupAccounts("host", requested)
 		if len(got) != 1 || got[0].ID != "backup" {
 			t.Fatalf("%s preview=%v", requested, got)
@@ -64,8 +64,8 @@ func TestArgonDashboardBackupPreview(t *testing.T) {
 	if err := svc.accountStore.SaveQuotaSnapshot("backup", snap); err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.GetTopRelayBackupAccounts("host", model.QuotaGroupGeminiArgon); len(got) != 0 {
-		t.Fatal("group-only preview guessed permissions")
+	if got := svc.GetTopRelayBackupAccounts("host", "gemini-4-argon-medium"); len(got) != 0 {
+		t.Fatal("exact model preview guessed missing variant permission")
 	}
 	if got := svc.GetTopRelayBackupAccounts("host", "gemini-4-argon-high"); len(got) != 1 {
 		t.Fatal("exact variant preview lost known permission")

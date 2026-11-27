@@ -22,13 +22,10 @@ type learnedModelCandidate struct {
 	displayName  string
 	family       string
 	contextWin   int64
-	isArgon      bool
 	isInternal   bool
 	disabled     bool
 	placeholders []string
 	aliases      []string
-	variants     []string
-	orchVariants []string
 }
 
 func recordIdentityTargets(dst map[string]map[string]struct{}, keys []string, canonical string) {
@@ -111,18 +108,9 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 		return learnedModelCandidate{}, false
 	}
 
-	isArgon := strings.Contains(strings.ToLower(explicitCanonical), "argon") ||
-		strings.Contains(strings.ToLower(m.DisplayName), "argon")
-	for _, id := range nonPlaceholderIDs {
-		if strings.Contains(strings.ToLower(id), "argon") {
-			isArgon = true
-			break
-		}
-	}
-
 	family := strings.ToLower(strings.TrimSpace(m.ProviderVendor))
-	if isArgon {
-		family = model.QuotaGroupGeminiArgon
+	if strings.HasPrefix(family, "gemini-") {
+		family = "gemini"
 	} else if family == "" {
 		family = inferFamilyFromCanonical(explicitCanonical)
 	}
@@ -135,7 +123,10 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 		ctxWin = parseContextWindowFromBracketTag(id)
 	}
 
-	aliases, argonVars, argonOrchVars := collectArgonVariants(m, explicitCanonical, nonPlaceholderIDs, isArgon, isDisabled, isInternal)
+	var aliases []string
+	for _, id := range nonPlaceholderIDs {
+		aliases = appendUniqueString(aliases, strings.ToLower(id))
+	}
 
 	displayName, _ := sanitizeLearnedDisplayName(strings.Join(nonPlaceholderIDs, ","), explicitCanonical, m.DisplayName)
 	return learnedModelCandidate{
@@ -144,45 +135,11 @@ func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate,
 		displayName:  displayName,
 		family:       family,
 		contextWin:   ctxWin,
-		isArgon:      isArgon,
 		isInternal:   isInternal,
 		disabled:     isDisabled,
 		placeholders: placeholders,
 		aliases:      aliases,
-		variants:     argonVars,
-		orchVariants: argonOrchVars,
 	}, true
-}
-
-func collectArgonVariants(
-	m model.OfficialCatalogModel,
-	explicitCanonical string,
-	nonPlaceholderIDs []string,
-	isArgon, isDisabled, isInternal bool,
-) (aliases, argonVars, argonOrchVars []string) {
-	for _, id := range nonPlaceholderIDs {
-		aliases = appendUniqueString(aliases, strings.ToLower(id))
-		if !isArgon || isDisabled || isInternal {
-			continue
-		}
-		if isOrchestratorNonWorkerModelID(id) {
-			argonOrchVars = appendUniqueString(argonOrchVars, id)
-		} else if !IsOrchestratorOrWorkerModelID(id) {
-			if !strings.EqualFold(id, explicitCanonical) {
-				argonVars = appendUniqueString(argonVars, id)
-			} else if catID := stripModelWrapperPrefix(m.CatalogModelID); catID != "" && !IsPlaceholderOrEmpty(m.CatalogModelID) && !IsOrchestratorOrWorkerModelID(catID) {
-				argonVars = appendUniqueString(argonVars, catID)
-			}
-		}
-	}
-	if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(argonOrchVars) == 0 && len(nonPlaceholderIDs) > 0 {
-		if isOrchestratorNonWorkerModelID(nonPlaceholderIDs[0]) {
-			argonOrchVars = appendUniqueString(argonOrchVars, nonPlaceholderIDs[0])
-		} else if !IsOrchestratorOrWorkerModelID(nonPlaceholderIDs[0]) {
-			argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
-		}
-	}
-	return aliases, argonVars, argonOrchVars
 }
 
 // LearnFromCatalogModels 从官方目录模型条目切片动态学习占位符、别名、展示名与窗口。
@@ -228,9 +185,6 @@ func (r *OfficialIdentityRegistry) learnCatalogModels(models []model.OfficialCat
 				changed = true
 			}
 		}
-	}
-	if persist && r.pruneSunsetArgonVariantsLocked(candidates) {
-		changed = true
 	}
 
 	committed := r.commitLocked(changed)
@@ -304,40 +258,18 @@ func (r *OfficialIdentityRegistry) applyCandidateLocked(
 		}
 	}
 
-	for _, variant := range c.variants {
-		if variant == "" || IsPlaceholderOrEmpty(variant) || isQuotaSummaryBucketID(variant) || IsOrchestratorOrWorkerModelID(variant) {
-			continue
-		}
-		if _, exists := r.argonVariants[variant]; !exists {
-			r.argonVariants[variant] = struct{}{}
-			changed = true
-		}
-	}
-	for _, orch := range c.orchVariants {
-		if orch == "" || IsPlaceholderOrEmpty(orch) || isQuotaSummaryBucketID(orch) || !isOrchestratorNonWorkerModelID(orch) {
-			continue
-		}
-		if _, exists := r.argonOrchestratorVariants[orch]; !exists {
-			r.argonOrchestratorVariants[orch] = struct{}{}
-			changed = true
-		}
-	}
-
 	return changed
 }
 
-// LearnFromQuotaSnapshot 从全账号配额快照动态学习占位符映射与 Argon 分组变体。
+// LearnFromQuotaSnapshot 从全账号配额快照动态学习占位符映射与模型身份。
 func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuotaSnapshot) bool {
 	if r == nil {
 		return false
 	}
 
 	var modelsToLearn []model.OfficialCatalogModel
-	var directArgonVars []string
-	var directArgonOrchVars []string
-	var directArgonPlaceholders []string
 
-	appendQuotaInfo := func(m model.ModelQuotaInfo, groupFamily string, groupIsArgon bool) {
+	appendQuotaInfo := func(m model.ModelQuotaInfo, groupFamily string) {
 		id := stripModelWrapperPrefix(m.ID)
 		rt := stripModelWrapperPrefix(m.RuntimeModelID)
 		if isQuotaSummaryBucketID(id) || isQuotaSummaryBucketID(rt) {
@@ -347,25 +279,8 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 		if m.Family != nil && strings.TrimSpace(*m.Family) != "" {
 			fam = strings.TrimSpace(*m.Family)
 		}
-		isArgon := groupIsArgon || m.HasArgonIdentity()
-		if isArgon {
-			fam = model.QuotaGroupGeminiArgon
-			for _, candidate := range []string{id, rt} {
-				if candidate == "" || IsPlaceholderOrEmpty(candidate) || isQuotaSummaryBucketID(candidate) || m.Disabled {
-					continue
-				}
-				if isOrchestratorNonWorkerModelID(candidate) {
-					directArgonOrchVars = appendUniqueString(directArgonOrchVars, candidate)
-				} else if !IsOrchestratorOrWorkerModelID(candidate) {
-					directArgonVars = appendUniqueString(directArgonVars, candidate)
-				}
-			}
-			if ph, ok := normalizePlaceholderKey(id); ok {
-				directArgonPlaceholders = appendUniqueString(directArgonPlaceholders, ph)
-			}
-			if ph, ok := normalizePlaceholderKey(rt); ok {
-				directArgonPlaceholders = appendUniqueString(directArgonPlaceholders, ph)
-			}
+		if strings.HasPrefix(strings.ToLower(fam), "gemini-") {
+			fam = "gemini"
 		}
 
 		// 至少需有一侧非占位 ID 才能构建身份映射（绝不用 displayName 逆推 canonical）
@@ -383,62 +298,19 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 	}
 
 	for _, m := range snap.Models {
-		appendQuotaInfo(m, "", false)
+		appendQuotaInfo(m, "")
 	}
 	for _, g := range snap.Groups {
-		gText := strings.ToLower(g.ID + " " + g.Family + " " + g.Label + " " + g.DisplayName)
-		gIsArgon := !g.IsMisclassifiedSharedGeminiGroup(nil) &&
-			(strings.EqualFold(strings.TrimSpace(g.ID), model.QuotaGroupGeminiArgon) || strings.Contains(gText, "argon"))
 		gFamily := strings.TrimSpace(g.Family)
-		if gIsArgon {
-			gFamily = model.QuotaGroupGeminiArgon
-		} else if g.IsMisclassifiedSharedGeminiGroup(nil) && strings.EqualFold(gFamily, model.QuotaGroupGeminiArgon) {
+		if strings.HasPrefix(strings.ToLower(gFamily), "gemini-") {
 			gFamily = "gemini"
 		}
 		for _, b := range g.Buckets {
-			appendQuotaInfo(b, gFamily, gIsArgon)
+			appendQuotaInfo(b, gFamily)
 		}
 	}
 
-	changed := len(modelsToLearn) > 0 && r.learnCatalogModels(modelsToLearn, false)
-	if r.commitDirectArgonObservations(directArgonVars, directArgonOrchVars, directArgonPlaceholders) {
-		changed = true
-	}
-
-	if changed {
-		r.persistSnapshot()
-	}
-	return changed
-}
-
-func (r *OfficialIdentityRegistry) commitDirectArgonObservations(
-	directArgonVars, directArgonOrchVars, directArgonPlaceholders []string,
-) bool {
-	if len(directArgonVars) == 0 && len(directArgonOrchVars) == 0 && len(directArgonPlaceholders) == 0 {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	extraChanged := false
-	for _, v := range directArgonVars {
-		if _, exists := r.argonVariants[v]; !exists {
-			r.argonVariants[v] = struct{}{}
-			extraChanged = true
-		}
-	}
-	for _, orch := range directArgonOrchVars {
-		if _, exists := r.argonOrchestratorVariants[orch]; !exists {
-			r.argonOrchestratorVariants[orch] = struct{}{}
-			extraChanged = true
-		}
-	}
-	for _, ph := range directArgonPlaceholders {
-		if canon, ok := r.placeholders[ph]; ok && canon != "" && r.modelFamilies[canon] != model.QuotaGroupGeminiArgon {
-			r.modelFamilies[canon] = model.QuotaGroupGeminiArgon
-			extraChanged = true
-		}
-	}
-	return r.commitLocked(extraChanged)
+	return len(modelsToLearn) > 0 && r.learnCatalogModels(modelsToLearn, true)
 }
 
 func historyModelCandidate(rawModelID, rawJSON string) (learnedModelCandidate, bool) {
@@ -515,15 +387,10 @@ func historyModelCandidate(rawModelID, rawJSON string) (learnedModelCandidate, b
 	rawDisp := firstNonEmptyTrimmed(doc.DisplayNameSnk, doc.DisplayName)
 	cleanDisp, _ := sanitizeLearnedDisplayName(rawModelID, canonicalSource, rawDisp)
 	fam := inferFamilyFromCanonical(canonicalSource)
-	if fam != model.QuotaGroupGeminiArgon && strings.Contains(strings.ToLower(cleanDisp), "argon") {
-		fam = model.QuotaGroupGeminiArgon
-	}
-	isArgon := fam == model.QuotaGroupGeminiArgon
 	return learnedModelCandidate{
 		canonical:    canonicalSource,
 		displayName:  cleanDisp,
 		family:       fam,
-		isArgon:      isArgon,
 		disabled:     true, // 仅填补空缺，绝不覆写活跃目录
 		placeholders: placeholders,
 	}, true

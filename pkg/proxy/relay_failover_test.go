@@ -352,7 +352,7 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"primary", "backup"} {
-		if err := s.accountStore.SaveQuotaSnapshot(id, proxyArgonQuota(id, false)); err != nil {
+		if err := s.accountStore.SaveQuotaSnapshot(id, proxyGeminiQuota(id)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -392,13 +392,13 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"primary", "backup"} {
-		if state, failures, _ := s.accountPool.GetCircuitBreaker().GetState(id, model.QuotaGroupGeminiArgon); state != model.CircuitBreakerClosed || failures != 0 {
+		if state, failures, _ := s.accountPool.GetCircuitBreaker().GetState(id, "gemini"); state != model.CircuitBreakerClosed || failures != 0 {
 			t.Fatalf("account %s breaker polluted: state=%s failures=%d", id, state, failures)
 		}
-		if s.accountPool.GetCooldownTracker().IsCoolingDown(id, model.QuotaGroupGeminiArgon) {
+		if s.accountPool.GetCooldownTracker().IsCoolingDown(id, "gemini") {
 			t.Fatalf("account %s unexpectedly cooled down", id)
 		}
-		if _, rate := s.accountPool.GetTelemetry().GetEWMA(id, model.QuotaGroupGeminiArgon); rate != 1 {
+		if _, rate := s.accountPool.GetTelemetry().GetEWMA(id, "gemini"); rate != 1 {
 			t.Fatalf("account %s EWMA penalized: %g", id, rate)
 		}
 	}
@@ -408,15 +408,15 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 	var leases []*model.RelayReservation
 	for _, id := range []string{"primary", "backup"} {
 		for range pool.FailuresToTrip {
-			breaker.RecordFailure(id, model.QuotaGroupGeminiArgon, http.StatusServiceUnavailable)
+			breaker.RecordFailure(id, "gemini", http.StatusServiceUnavailable)
 		}
 	}
 	for _, id := range []string{"primary", "backup"} {
-		_, _, retryAt := breaker.GetState(id, model.QuotaGroupGeminiArgon)
+		_, _, retryAt := breaker.GetState(id, "gemini")
 		if wait := time.Until(retryAt); wait > 0 {
 			time.Sleep(wait + 5*time.Millisecond)
 		}
-		if lease, ok := breaker.AcquireLease(id, model.QuotaGroupGeminiArgon); ok && lease != nil {
+		if lease, ok := breaker.AcquireLease(id, "gemini"); ok && lease != nil {
 			leases = append(leases, lease)
 		}
 	}
@@ -431,8 +431,8 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 	// 3. 全池仅处于瞬时 429 冷却（无配额耗尽锁）时，流式预检返回真实 HTTP 429 + Retry-After
 	s.accountPool.ClearCooldown("primary")
 	s.accountPool.ClearCooldown("backup")
-	s.accountPool.MarkCooldown("primary", 30*time.Second, model.QuotaGroupGeminiArgon)
-	s.accountPool.MarkCooldown("backup", 30*time.Second, model.QuotaGroupGeminiArgon)
+	s.accountPool.MarkCooldown("primary", 30*time.Second, "gemini")
+	s.accountPool.MarkCooldown("backup", 30*time.Second, "gemini")
 	rec429 := sendStream()
 	if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") == "" {
 		t.Fatalf("transient 429 stream preflight: status=%d Retry-After=%q body=%s", rec429.Code, rec429.Header().Get("Retry-After"), rec429.Body.String())
@@ -442,10 +442,12 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 	s.accountPool.ClearCooldown("primary")
 	s.accountPool.ClearCooldown("backup")
 	for _, id := range []string{"primary", "backup"} {
-		snap := proxyArgonQuota(id, false)
-		snap.Groups[1].Buckets[0].RemainingFraction = 0
-		snap.Groups[1].Buckets[0].Percentage = 0
-		snap.Groups[1].Buckets[0].IsExhausted = true
+		snap := proxyGeminiQuota(id)
+		for bi := range snap.Groups[0].Buckets {
+			snap.Groups[0].Buckets[bi].RemainingFraction = 0
+			snap.Groups[0].Buckets[bi].Percentage = 0
+			snap.Groups[0].Buckets[bi].IsExhausted = true
+		}
 		if err := s.accountStore.SaveQuotaSnapshot(id, snap); err != nil {
 			t.Fatal(err)
 		}

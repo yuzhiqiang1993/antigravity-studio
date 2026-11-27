@@ -445,7 +445,7 @@ func (s *StickySessionAccountSelector) auxiliaryBindingLocked(sessionID, family 
 			return chosen, model.ReasonAuxiliaryReusedSameFamily, "Auxiliary task reused existing sticky session binding"
 		}
 	}
-	// 会话衍生辅助任务允许跨模型族/分组（含 Argon）复用同会话账号，前提是目标账号已通过本次模型准入（存在于 accounts）。
+	// 会话衍生辅助任务允许跨模型族复用同会话账号，前提是目标账号已通过本次模型准入（存在于 accounts）。
 	if id, ok := s.findBoundAccountBySessionPrefixLocked(sessionID); ok {
 		if chosen := findAccountByID(accounts, id); chosen != nil {
 			return chosen, model.ReasonAuxiliaryReusedOtherFamily, "Auxiliary task reused session binding from another family"

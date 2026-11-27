@@ -23,7 +23,7 @@ func TestQuotaRefreshOn429UsesRealRemainingFraction(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			refreshed = nil
-			snap := proxyArgonQuota("primary", true)
+			snap := proxyGeminiQuota("primary")
 			snap.Groups[0].Buckets[0].RemainingFraction = tc.fraction
 			snap.Groups[0].Buckets[0].Percentage = 0
 			if err := s.accountStore.SaveQuotaSnapshot("primary", snap); err != nil {

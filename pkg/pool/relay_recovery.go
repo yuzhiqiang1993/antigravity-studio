@@ -140,13 +140,13 @@ type relayTarget struct {
 // buildRelayTargetMap 把已有代跑映射展开为检查目标，并主动纳入当前宿主主号的各调度分组，
 // 以便主号跌破阈值时进入选举、恢复资格时切回主号。
 func buildRelayTargetMap(servingMap map[string]string, accounts []model.AccountInfo) map[relayTarget]string {
-	targetMap := make(map[relayTarget]string, len(servingMap)+3)
+	targetMap := make(map[relayTarget]string, len(servingMap)+2)
 	for k, servingID := range servingMap {
 		hostID, family := splitServingKey(k)
 		targetMap[relayTarget{hostID: hostID, family: family}] = servingID
 	}
 	if effectiveHost := InferHostAccount(accounts); effectiveHost != nil {
-		for _, fam := range []string{"gemini", "claude", model.QuotaGroupGeminiArgon} {
+		for _, fam := range []string{"gemini", "claude"} {
 			key := relayTarget{hostID: effectiveHost.ID, family: fam}
 			if _, exists := targetMap[key]; !exists {
 				targetMap[key] = ""

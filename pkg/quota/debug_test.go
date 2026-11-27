@@ -198,7 +198,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 				return
 			}
 			if r.URL.Path == "/v1internal:fetchAvailableModels" {
-				_, _ = io.WriteString(w, `{"models":{"gemini-4-argon-high":{},"tab_jump_flash_lite_preview":{},"gemini-3.8-flash-disabled":{"disabled":true},"gemini-3.1-flash-image":{}}}`)
+				_, _ = io.WriteString(w, `{"models":{"tab_jump_flash_lite_preview":{},"gemini-3.8-flash-disabled":{"disabled":true},"gemini-3.1-flash-image":{}}}`)
 				return
 			}
 			streamCalls.Add(1)

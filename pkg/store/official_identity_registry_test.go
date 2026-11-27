@@ -3,7 +3,6 @@ package store
 import (
 	"fmt"
 	"os"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-func TestOfficialIdentityRegistryPersistenceAndArgonContext(t *testing.T) {
+func TestOfficialIdentityRegistryPersistenceAndContext(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
 	cacheFile := paths.ModelIdentityCacheFile()
 	reg := NewOfficialIdentityRegistry(cacheFile)
@@ -99,16 +98,8 @@ func TestOfficialIdentityRegistryPersistenceAndArgonContext(t *testing.T) {
 	if got := reloaded.ResolveModelContextWindow("unknown-future-model"); got != 0 {
 		t.Fatalf("ResolveModelContextWindow(unknown) = %d, want 0", got)
 	}
-
-	if !reloaded.IsArgonIdentifier("MODEL_PLACEHOLDER_M418") || !reloaded.IsArgonIdentifier("gemini-4-argon-high") {
-		t.Fatal("expected argon identifiers to be recognized after reload")
-	}
-	if reloaded.IsArgonIdentifier("gemini-3.8-flash-high") || reloaded.IsArgonIdentifier("MODEL_PLACEHOLDER_M402") {
-		t.Fatal("unexpected non-argon identifier classified as argon")
-	}
-	wantArgon := []string{"gemini-4-argon-high", "gemini-4-argon-low", "gemini-4-argon-medium"}
-	if gotArgon := reloaded.KnownArgonVariants(); !reflect.DeepEqual(gotArgon, wantArgon) {
-		t.Fatalf("KnownArgonVariants() = %v, want %v", gotArgon, wantArgon)
+	if fam := reloaded.Snapshot().ModelFamilies["gemini-4-argon"]; fam != "gemini" {
+		t.Fatalf("ModelFamilies[gemini-4-argon] = %q, want gemini", fam)
 	}
 }
 
@@ -204,16 +195,16 @@ func TestOfficialIdentityConflictAndHistoricalOverride(t *testing.T) {
 		t.Fatalf("ambiguous conflict overwrote M999: got (%q, %v), want gemini-5-seed", got, ok)
 	}
 
-	// 3. 配额快照也能学习占位符与分组内的 Argon 变体（并拦截脏展示名）
-	fam := model.QuotaGroupGeminiArgon
+	// 3. 配额快照也能学习占位符与模型身份（并拦截脏展示名，统一归入 gemini 族）
+	fam := "gemini"
 	reg.LearnFromQuotaSnapshot(model.AccountQuotaSnapshot{
 		Models: []model.ModelQuotaInfo{
 			{ID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417", DisplayName: "Gemini 3.5 Flash Lite", Family: &fam},
 		},
 		Groups: []model.QuotaGroup{
 			{
-				ID:     model.QuotaGroupGeminiArgon,
-				Family: model.QuotaGroupGeminiArgon,
+				ID:     "gemini",
+				Family: "gemini",
 				Buckets: []model.ModelQuotaInfo{
 					{ID: "gemini-4-argon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M419"},
 				},
@@ -223,8 +214,8 @@ func TestOfficialIdentityConflictAndHistoricalOverride(t *testing.T) {
 	if got, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M417"); !ok || got != "gemini-4-argon" {
 		t.Fatalf("quota snapshot lookup M417 = (%q, %v)", got, ok)
 	}
-	if !reg.IsArgonIdentifier("MODEL_PLACEHOLDER_M419") {
-		t.Fatal("expected quota group argon placeholder M419 to be classified as argon")
+	if got, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M419"); !ok || got != "gemini-4-argon" {
+		t.Fatalf("quota snapshot lookup M419 = (%q, %v)", got, ok)
 	}
 	if got := reg.ResolveCanonicalDisplayName("gemini-4-argon"); got != "Gemini 4 Argon" {
 		t.Fatalf("quota dirty display leaked: got %q, want %q", got, "Gemini 4 Argon")

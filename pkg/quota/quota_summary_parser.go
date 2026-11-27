@@ -52,18 +52,11 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 		group, exists := byID[item.groupID]
 		if !exists {
 			label := familyLabel(item.family)
-			displayName := item.displayName
-			if item.groupID == model.QuotaGroupGeminiArgon {
-				label = "Gemini Argon"
-				if displayName == familyLabel(item.family) {
-					displayName = label
-				}
-			}
 			group = &model.QuotaGroup{
 				ID:          item.groupID,
 				Family:      item.family,
 				Label:       label,
-				DisplayName: displayName,
+				DisplayName: item.displayName,
 				Buckets:     []model.ModelQuotaInfo{},
 			}
 			byID[item.groupID] = group
@@ -142,15 +135,8 @@ func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucke
 		}
 		for _, entry := range buckets {
 			if bucket, ok := entry.(map[string]any); ok {
-				// description 中的模型列举和同组其它 Argon 桶都不得将普通共享 Gemini 桶改判为独立 Argon 池。
-				bucketID := firstString(bucket, "bucketId", "bucket_id", "id")
-				bucketMetadata := groupIdentity + " " + bucketID
-				if groupTitle != "" && !strings.Contains(strings.ToLower(groupTitle), "argon") &&
-					bucketID != "" && !strings.Contains(strings.ToLower(bucketID), "argon") {
-					bucketMetadata = groupTitle + " " + bucketID
-				}
 				out = append(out, parsedQuotaBucket{
-					groupID:     quotaSummaryGroupID(family, bucketMetadata),
+					groupID:     family,
 					family:      family,
 					displayName: displayName,
 					bucket:      buildSummaryBucketInfo(displayName, family, bucket, model.QuotaWindowUnknown),
@@ -173,7 +159,7 @@ func parseKeyedFamilySummaryBuckets(container map[string]any) []parsedQuotaBucke
 		if family == "" {
 			continue
 		}
-		groupID := quotaSummaryGroupID(family, key)
+		groupID := family
 		label := familyLabel(family)
 		for windowKey, windowValue := range obj {
 			windowObj, ok := windowValue.(map[string]any)
@@ -229,22 +215,14 @@ func parseFlatSummaryBuckets(container map[string]any) []parsedQuotaBucket {
 			displayName = familyLabel(family)
 		}
 		// 保留旧 flat buckets 格式未声明窗口时的 5h 默认值。
-		metadata := rawFamily + " " + displayName + " " + firstString(obj, "bucketId", "bucket_id", "id", "name")
 		out = append(out, parsedQuotaBucket{
-			groupID:     quotaSummaryGroupID(family, metadata),
+			groupID:     family,
 			family:      family,
 			displayName: displayName,
 			bucket:      buildSummaryBucketInfo(displayName, family, obj, model.QuotaWindowFiveHour),
 		})
 	}
 	return out
-}
-
-func quotaSummaryGroupID(family, metadata string) string {
-	if family == "gemini" && strings.Contains(strings.ToLower(metadata), "argon") {
-		return model.QuotaGroupGeminiArgon
-	}
-	return family
 }
 
 func quotaSummaryFamily(raw string) string {
@@ -284,13 +262,6 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 		return
 	}
 	nowSec := time.Now().Unix()
-	hasIndependentArgon := false
-	for i := range groups {
-		if groups[i].IsIndependentArgonGroup(nil) {
-			hasIndependentArgon = true
-			break
-		}
-	}
 	for gi := range groups {
 		group := &groups[gi]
 		groupID := group.ID
@@ -305,7 +276,7 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 				if m.IsInternal || m.Disabled || m.RemainingFraction >= 1 || m.RemainingFraction < 0 || !hasQuotaResetTime(*m) {
 					continue
 				}
-				if effectiveModelReconcileWindow(*m, *group, nowSec) != bucket.Window {
+				if effectiveModelReconcileWindow(*m, nowSec) != bucket.Window {
 					continue
 				}
 				rawFamily := ""
@@ -313,11 +284,7 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 					rawFamily = *m.Family
 				}
 				meta := rawFamily + " " + m.ID + " " + m.DisplayName
-				targetGroupID := quotaSummaryGroupID(quotaSummaryFamily(meta), meta)
-				if targetGroupID == model.QuotaGroupGeminiArgon && !hasIndependentArgon {
-					targetGroupID = "gemini"
-				}
-				if targetGroupID != groupID {
+				if quotaSummaryFamily(meta) != groupID {
 					continue
 				}
 				if matched == nil || m.RemainingFraction < matched.RemainingFraction {
@@ -335,7 +302,7 @@ func reconcileSummaryGroupsWithModels(groups []model.QuotaGroup, models []model.
 	}
 }
 
-func effectiveModelReconcileWindow(m model.ModelQuotaInfo, group model.QuotaGroup, nowSec int64) model.QuotaWindow {
+func effectiveModelReconcileWindow(m model.ModelQuotaInfo, nowSec int64) model.QuotaWindow {
 	epoch := m.ResetTimeEpochSeconds
 	if epoch == nil && m.ResetTimeIso != nil && strings.TrimSpace(*m.ResetTimeIso) != "" {
 		if ts, err := time.Parse(time.RFC3339, strings.TrimSpace(*m.ResetTimeIso)); err == nil {
@@ -347,21 +314,9 @@ func effectiveModelReconcileWindow(m model.ModelQuotaInfo, group model.QuotaGrou
 		if *epoch-nowSec > 6*3600 {
 			return model.QuotaWindowWeekly
 		}
-		if group.IsIndependentArgonGroup(nil) && !groupHasWindow(group, model.QuotaWindowFiveHour) && m.Window == model.QuotaWindowWeekly {
-			return model.QuotaWindowWeekly
-		}
 		return model.QuotaWindowFiveHour
 	}
 	return m.Window
-}
-
-func groupHasWindow(group model.QuotaGroup, window model.QuotaWindow) bool {
-	for _, b := range group.Buckets {
-		if b.Window == window {
-			return true
-		}
-	}
-	return false
 }
 
 func hasQuotaResetTime(info model.ModelQuotaInfo) bool {

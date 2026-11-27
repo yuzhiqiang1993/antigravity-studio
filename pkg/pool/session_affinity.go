@@ -151,7 +151,7 @@ func (p *AccountPool) tryFollowSessionAccountLocked(
 			appendUnique(boundID, family)
 		}
 	}
-	// 2. 全策略通用的会话最近主调度账号（覆盖 FAILOVER_RELAY / RESET_FIRST / STICKY_SESSION / ROUND_ROBIN，不屏蔽 Argon/Claude）。
+	// 2. 全策略通用的会话最近主调度账号（覆盖 FAILOVER_RELAY / RESET_FIRST / STICKY_SESSION / ROUND_ROBIN，不屏蔽跨模型族）。
 	if accID, recFam, ok := p.sessionAccounts.Get(effectiveSessionID); ok {
 		appendUnique(accID, recFam)
 	}

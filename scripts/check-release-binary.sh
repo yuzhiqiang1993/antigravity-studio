@@ -70,7 +70,7 @@ check_absent 'sourceMappingURL=' 'sourceMappingURL directive leaked into the bin
 
 # 3. Go 内部核心业务导出方法名（防 garble Exported Methods 盲区回退）
 check_absent 'FetchAccountQuota' 'internal quota exported method name leaked into pclntab/reflect'
-check_absent 'HasIndependentArgonQuota' 'internal argon exported method name leaked into pclntab/reflect'
+check_absent 'DetectAdvancedModelsCohort' 'internal model exported method name leaked into pclntab/reflect'
 check_absent 'ResolveBYOKModelContextProfile' 'internal catalog exported method name leaked into pclntab/reflect'
 check_absent 'CommitSwitchedAccount' 'internal store exported method name leaked into pclntab/reflect'
 check_absent 'BroadcastDeleteCascade' 'internal host exported method name leaked into pclntab/reflect'

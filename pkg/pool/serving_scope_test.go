@@ -170,17 +170,107 @@ func TestRankedBackupCandidatesExcludeActiveHosts(t *testing.T) {
 	}
 }
 
-// Argon 备用预览与真实选号同口径：其它宿主正在登录的账号不作为候选。
+// 备用预览与真实选号同口径：其它宿主正在登录的账号不作为候选。
 func TestTopRelayPreviewExcludesActiveHosts(t *testing.T) {
 	host, active, backup := relayTestAccount("host", true), relayTestAccount("active-host", false), relayTestAccount("backup", false)
 	quotas := map[string]model.AccountQuotaSnapshot{
-		host.ID:   argonTestQuota(host.ID, .8, time.Hour),
-		active.ID: argonTestQuota(active.ID, .8, 2*time.Hour),
-		backup.ID: argonTestQuota(backup.ID, .8, 3*time.Hour),
+		host.ID:   geminiModelTestQuota(host.ID, .8, time.Hour),
+		active.ID: geminiModelTestQuota(active.ID, .8, 2*time.Hour),
+		backup.ID: geminiModelTestQuota(backup.ID, .8, 3*time.Hour),
 	}
 	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, active, backup}, quotas), WithStrategy(model.StrategyStickySession))
 	p.SetActiveHostIDsProvider(func() []string { return []string{active.ID} })
-	if got := p.GetTopRelayBackupAccounts(host.ID, argonHigh); len(got) != 1 || got[0].ID != backup.ID {
+	if got := p.GetTopRelayBackupAccounts(host.ID, testGeminiModel); len(got) != 1 || got[0].ID != backup.ID {
 		t.Fatalf("preview=%+v, want only %s", got, backup.ID)
+	}
+}
+
+// TestFullQuotaWithoutResetTimeAdmittedAndRankedBehindActiveReset 覆盖上游对未消耗满额 Claude 桶
+// 省略 resetTime 时的调度行为：
+//   - RESET_FIRST / FAILOVER_RELAY 必须放行满血无 resetTime 账号，不能形成永久死锁；
+//   - 当池内同时存在已开窗且有未来周重置时间的健康号时，RESET_FIRST 仍严格优先临期号；
+//   - 临期号 5h 耗尽后无缝接力至满血无 resetTime 账号。
+func TestFullQuotaWithoutResetTimeAdmittedAndRankedBehindActiveReset(t *testing.T) {
+	const opus = "claude-opus-5-5-high"
+	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyResetFirst, model.StrategyFailoverRelay} {
+		t.Run(string(strategy), func(t *testing.T) {
+			activeReset := relayTestAccount("active-reset", false)
+			freshFull := relayTestAccount("fresh-full", true)
+			exhausted := relayTestAccount("exhausted", false)
+
+			snapActive := relayTestQuota(activeReset.ID, "claude", 0.99, 1.0)
+			snapActive.Groups[0].Buckets[1].ResetTimeEpochSeconds = nil
+			snapActive.Models = []model.ModelQuotaInfo{{ID: opus}}
+
+			snapFresh := relayTestQuota(freshFull.ID, "claude", 1.0, 1.0)
+			snapFresh.Groups[0].Buckets[0].ResetTimeEpochSeconds = nil
+			snapFresh.Groups[0].Buckets[1].ResetTimeEpochSeconds = nil
+			snapFresh.Models = []model.ModelQuotaInfo{{ID: opus}}
+
+			snapExhausted := relayTestQuota(exhausted.ID, "claude", 0.5, 0.0)
+			snapExhausted.Models = []model.ModelQuotaInfo{{ID: opus}}
+
+			quotas := map[string]model.AccountQuotaSnapshot{
+				activeReset.ID: snapActive,
+				freshFull.ID:   snapFresh,
+				exhausted.ID:   snapExhausted,
+			}
+			p := NewAccountPool(relayTestStore(t, []model.AccountInfo{exhausted, freshFull, activeReset}, quotas), WithStrategy(strategy))
+			dCtx := model.AccountDecisionContext{HostAccountID: exhausted.ID, ModelID: opus}
+
+			first, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			if err != nil || first == nil || first.SelectedAccount == nil {
+				t.Fatalf("selection failed: %+v err=%v", first, err)
+			}
+			if first.SelectedAccount.ID != activeReset.ID {
+				t.Fatalf("first=%s, want active-reset %s ahead of fresh-full", first.SelectedAccount.ID, activeReset.ID)
+			}
+
+			// 临期号 5h 用尽后，必须无缝接力给满血无 resetTime 账号。
+			snapActive.Groups[0].Buckets[1].RemainingFraction = 0
+			snapActive.Groups[0].Buckets[1].Percentage = 0
+			snapActive.Groups[0].Buckets[1].IsExhausted = true
+			if err := p.accountStore.SaveQuotaSnapshot(activeReset.ID, snapActive); err != nil {
+				t.Fatal(err)
+			}
+
+			second, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			if err != nil || second == nil || second.SelectedAccount == nil || second.SelectedAccount.ID != freshFull.ID {
+				t.Fatalf("fallback to fresh full account failed: %+v err=%v", second, err)
+			}
+		})
+	}
+}
+
+// TestPreflightIgnoresRestrictedAccountWhenDiagnosingQuotaOrCooldown 确认池内混有
+// ClaudeStatus=RESTRICTED 且满血快照的账号时，不会污染 ModelSupportedAccounts 或误报 MODEL_UNSUPPORTED。
+func TestPreflightIgnoresRestrictedAccountWhenDiagnosingQuotaOrCooldown(t *testing.T) {
+	const opus = "claude-opus-5-5-high"
+	usable := relayTestAccount("usable", true)
+	restricted := relayTestAccount("restricted", false)
+	restricted.ClaudeStatus = model.ProviderStatusRestricted
+
+	snapExhausted := relayTestQuota(usable.ID, "claude", 0.5, 0.0)
+	snapExhausted.Models = []model.ModelQuotaInfo{{ID: opus}}
+
+	snapRestricted := relayTestQuota(restricted.ID, "claude", 1.0, 1.0)
+	snapRestricted.Groups[0].Buckets[0].ResetTimeEpochSeconds = nil
+	snapRestricted.Groups[0].Buckets[1].ResetTimeEpochSeconds = nil
+	snapRestricted.Models = []model.ModelQuotaInfo{{ID: opus}}
+
+	p := NewAccountPool(
+		relayTestStore(t, []model.AccountInfo{usable, restricted}, map[string]model.AccountQuotaSnapshot{
+			usable.ID:     snapExhausted,
+			restricted.ID: snapRestricted,
+		}),
+		WithStrategy(model.StrategyResetFirst),
+	)
+
+	diag := p.DiagnosePreflight("claude", opus)
+	if diag.Reason != model.PreflightNoAccountReasonAllTrulyExhausted {
+		t.Fatalf("preflight reason = %q, want %q", diag.Reason, model.PreflightNoAccountReasonAllTrulyExhausted)
+	}
+	if diag.ModelSupportedAccounts != 1 {
+		t.Fatalf("ModelSupportedAccounts = %d, want 1 (excluding RESTRICTED account)", diag.ModelSupportedAccounts)
 	}
 }

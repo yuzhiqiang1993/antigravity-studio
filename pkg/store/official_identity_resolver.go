@@ -180,33 +180,7 @@ func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []str
 			}
 		}
 	}
-	if len(out) == 0 && strings.Contains(strings.ToLower(cleaned+" "+disp), "orchestrator") {
-		out = r.argonOrchestratorFallbacksLocked(cleaned, disp)
-	}
 	r.mu.RUnlock()
-	return out
-}
-
-func (r *OfficialIdentityRegistry) argonOrchestratorFallbacksLocked(cleaned, disp string) []string {
-	if !strings.Contains(cleaned, "argon") && !strings.Contains(strings.ToLower(disp), "argon") && r.modelFamilies[cleaned] != model.QuotaGroupGeminiArgon {
-		return nil
-	}
-	var argonBases []string
-	for otherID, fam := range r.modelFamilies {
-		if fam == model.QuotaGroupGeminiArgon && otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) {
-			argonBases = append(argonBases, otherID)
-		}
-	}
-	for otherID, otherDisp := range r.canonicalDisplayNames {
-		if otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) && strings.Contains(strings.ToLower(otherDisp), "argon") {
-			argonBases = appendUniqueString(argonBases, otherID)
-		}
-	}
-	sort.Strings(argonBases)
-	var out []string
-	for _, candidate := range argonBases {
-		out = appendUniqueString(out, candidate)
-	}
 	return out
 }
 
@@ -246,79 +220,6 @@ func (r *OfficialIdentityRegistry) ResolveModelContextWindow(modelID string) int
 		return parsed
 	}
 	return 0
-}
-
-// IsArgonIdentifier 动态判断任意模型 ID / 占位符是否归属 Argon 配额池（零硬编码占位符）。
-func (r *OfficialIdentityRegistry) IsArgonIdentifier(modelID string) bool {
-	cleaned := stripModelWrapperPrefix(modelID)
-	if cleaned == "" {
-		return false
-	}
-	lower := strings.ToLower(cleaned)
-	if strings.Contains(lower, "argon") {
-		return true
-	}
-	if r == nil {
-		return false
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	if ph, ok := normalizePlaceholderKey(cleaned); ok {
-		if canon := r.placeholders[ph]; canon != "" {
-			if strings.Contains(strings.ToLower(canon), "argon") || r.modelFamilies[canon] == model.QuotaGroupGeminiArgon {
-				return true
-			}
-		}
-		return false
-	}
-
-	if canon := r.aliases[lower]; canon != "" {
-		if strings.Contains(strings.ToLower(canon), "argon") || r.modelFamilies[canon] == model.QuotaGroupGeminiArgon {
-			return true
-		}
-	}
-	base := stripOfficialModelSuffixes(lower)
-	if strings.Contains(base, "argon") || r.modelFamilies[base] == model.QuotaGroupGeminiArgon {
-		return true
-	}
-	return false
-}
-
-// KnownArgonVariants 返回注册表中动态学习到的具体 Argon 非禁用变体列表（有序去重）。
-func (r *OfficialIdentityRegistry) KnownArgonVariants() []string {
-	if r == nil {
-		return nil
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if len(r.argonVariants) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(r.argonVariants))
-	for v := range r.argonVariants {
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// KnownArgonOrchestratorVariants 返回注册表中动态学习到的活跃 Argon 编排器变体列表（有序去重）。
-func (r *OfficialIdentityRegistry) KnownArgonOrchestratorVariants() []string {
-	if r == nil {
-		return nil
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if len(r.argonOrchestratorVariants) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(r.argonOrchestratorVariants))
-	for v := range r.argonOrchestratorVariants {
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // IsOfficialCanonical 判断规范 ID 是否已收录在动态官方注册表或匹配纯结构官方命名文法。
@@ -446,8 +347,6 @@ func matchesOfficialGrammar(lowerCanonical string) bool {
 func inferFamilyFromCanonical(canonical string) string {
 	lower := strings.ToLower(strings.TrimSpace(canonical))
 	switch {
-	case strings.Contains(lower, "argon"):
-		return model.QuotaGroupGeminiArgon
 	case strings.HasPrefix(lower, "gemini-"):
 		return "gemini"
 	case strings.HasPrefix(lower, "claude-"):
@@ -565,9 +464,4 @@ func isQuotaSummaryBucketID(id string) bool {
 func IsOrchestratorOrWorkerModelID(raw string) bool {
 	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
 	return strings.Contains(lower, "orchestrator") || strings.Contains(lower, "worker")
-}
-
-func isOrchestratorNonWorkerModelID(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
-	return strings.Contains(lower, "orchestrator") && !strings.Contains(lower, "worker")
 }

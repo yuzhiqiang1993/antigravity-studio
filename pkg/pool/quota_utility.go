@@ -15,7 +15,7 @@ func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec 
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return 0
 	}
-	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), family, nowSec, 86400)
+	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), nowSec, 86400)
 }
 
 // FiveHourUrgencyScore 5 小时窗口紧迫分：剩余比例 * 100 * 3600 / max(距 5h 重置秒数, 60)。
@@ -23,15 +23,11 @@ func FiveHourUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSe
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return 0
 	}
-	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), family, nowSec, 3600)
+	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), nowSec, 3600)
 }
 
-func quotaUrgencyScore(quota *model.ModelQuotaInfo, family string, nowSec int64, baselineSeconds float64) float64 {
-	if quota == nil || quota.IsExhausted || !isFiniteFraction(quota.RemainingFraction) || quota.RemainingFraction <= 0 {
-		return 0
-	}
-	// 与 IsQuotaZero 一致：Argon 不把取整为 0% 的非零余额视为耗尽。
-	if family != model.QuotaGroupGeminiArgon && QuotaExhausted(*quota) {
+func quotaUrgencyScore(quota *model.ModelQuotaInfo, nowSec int64, baselineSeconds float64) float64 {
+	if quota == nil || QuotaExhausted(*quota) || !isFiniteFraction(quota.RemainingFraction) {
 		return 0
 	}
 	sec := ResetSeconds(quota, nowSec)

@@ -392,23 +392,15 @@ func TestCrossTierRelayRewritesEquivalentOrchestratorWireModel(t *testing.T) {
 	}
 	proBackup := model.AccountQuotaSnapshot{
 		AccountID: "backup", Tier: model.TierPro, IsPro: true, PaidTierID: "g1-pro-tier",
-		Groups: []model.QuotaGroup{
-			{
-				ID: "gemini", Family: "gemini",
-				Buckets: []model.ModelQuotaInfo{
-					{ID: "gemini-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, ResetTimeEpochSeconds: &future5h},
-					{ID: "gemini-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, ResetTimeEpochSeconds: &futureWeekly},
-				},
+		Groups: []model.QuotaGroup{{
+			ID: "gemini", Family: "gemini",
+			Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.9, ResetTimeEpochSeconds: &future5h},
+				{ID: "gemini-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.9, ResetTimeEpochSeconds: &futureWeekly},
 			},
-			{
-				ID: "gemini-argon", Family: "gemini", DisplayName: "Gemini 4 Argon",
-				Buckets: []model.ModelQuotaInfo{
-					{ID: "gemini-argon-wtu-weekly", Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, ResetTimeEpochSeconds: &futureWeekly},
-				},
-			},
-		},
+		}},
 		Models: []model.ModelQuotaInfo{
-			{ID: "gemini-pro-orchestrator-g1-pro", RuntimeModelID: "MODEL_PLACEHOLDER_M668", DisplayName: "Orchestrator (Argon)", Window: model.QuotaWindowWeekly, RemainingFraction: 0.85, ResetTimeEpochSeconds: &futureWeekly},
+			{ID: "gemini-pro-orchestrator-g1-pro", RuntimeModelID: "MODEL_PLACEHOLDER_M668", DisplayName: "Orchestrator (Argon)", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.85, ResetTimeEpochSeconds: &future5h},
 		},
 	}
 	if err := s.accountStore.SaveQuotaSnapshot("primary", ultraPrimary); err != nil {

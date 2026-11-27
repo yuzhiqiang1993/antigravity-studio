@@ -13,13 +13,13 @@ import (
 const WeeklyWeightMultiplier = 1.5
 
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
-// 优先 Groups，其次 Models；多槽位取剩余最少者。独立 Argon 有 summary 时不从 Models 补窗口。
+// 优先 Groups，其次 Models；多槽位取剩余最少者。
 func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
 	return pickLowestQuota(familyWindowQuotas(snap, family, model.QuotaWindowWeekly))
 }
 
 // FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
-// 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。独立 Argon 有 summary 时不从 Models 补窗口。
+// 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。
 func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	return dedupeQuota(familyWindowQuotas(snap, family, model.QuotaWindowFiveHour))
 }
@@ -32,24 +32,35 @@ func familyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []mod
 	return familyWindowQuotas(snap, family, model.QuotaWindowFiveHour)
 }
 
+func quotaGroupMatchesFamily(g model.QuotaGroup, target string) bool {
+	if g.BucketMatchesScope(target) {
+		return true
+	}
+	family := strings.ToLower(strings.TrimSpace(g.Family))
+	if family == "" {
+		family = strings.ToLower(strings.TrimSpace(g.ID))
+	}
+	return strings.HasPrefix(family, target+"-")
+}
+
 func familyWindowQuotas(snap *model.AccountQuotaSnapshot, family string, window model.QuotaWindow) []model.ModelQuotaInfo {
 	if snap == nil {
 		return nil
 	}
 	target := strings.ToLower(family)
-	if target == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
-		target = "gemini"
-	}
 
 	var candidates []model.ModelQuotaInfo
 	for _, g := range snap.Groups {
+		if !quotaGroupMatchesFamily(g, target) {
+			continue
+		}
 		for _, b := range g.Buckets {
-			if quotaBucketMatches(g, b, target) && b.Window == window {
+			if b.Window == window {
 				candidates = append(candidates, b)
 			}
 		}
 	}
-	if len(candidates) == 0 && (target != model.QuotaGroupGeminiArgon || len(snap.Groups) == 0) {
+	if len(candidates) == 0 {
 		for _, m := range snap.Models {
 			if m.Window != window {
 				continue
@@ -63,14 +74,12 @@ func familyWindowQuotas(snap *model.AccountQuotaSnapshot, family string, window 
 }
 
 func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {
-	if isArgonQuota(q) {
-		return target == model.QuotaGroupGeminiArgon && !q.Disabled
-	}
-	if target == model.QuotaGroupGeminiArgon {
+	if q.Disabled {
 		return false
 	}
 	if q.Family != nil && strings.TrimSpace(*q.Family) != "" {
-		return strings.EqualFold(*q.Family, target)
+		fam := strings.ToLower(strings.TrimSpace(*q.Family))
+		return fam == target || strings.HasPrefix(fam, target+"-")
 	}
 	return strings.Contains(strings.ToLower(q.ID), target)
 }
@@ -153,18 +162,11 @@ func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
 	if weekly == nil && len(fiveHours) == 0 {
 		return true
 	}
-	isExhausted := func(q model.ModelQuotaInfo) bool {
-		if family == model.QuotaGroupGeminiArgon {
-			// Argon 路由使用实际余量，不能把取整为 0% 的非零余额误报为耗尽。
-			return q.IsExhausted || q.RemainingFraction <= 0
-		}
-		return QuotaExhausted(q)
-	}
-	if weekly != nil && isExhausted(*weekly) {
+	if weekly != nil && QuotaExhausted(*weekly) {
 		return true
 	}
 	for _, q := range fiveHours {
-		if isExhausted(q) {
+		if QuotaExhausted(q) {
 			return true
 		}
 	}
@@ -193,9 +195,6 @@ func HasDepletedQuotaBucket(snap *model.AccountQuotaSnapshot, family string) boo
 func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
-	}
-	if family == model.QuotaGroupGeminiArgon {
-		return !eligibleArgonQuota(snap, effectiveCandidateMinPercent(thresholdPercent), time.Now().Unix())
 	}
 	weekly := FamilyWeeklyQuota(snap, family)
 	fiveHours := FamilyFiveHourQuotas(snap, family)
@@ -260,93 +259,63 @@ func effectiveCandidateMinPercent(percent int) int {
 	return percent
 }
 
-// IsEligibleForWeeklyResetSelection 严格准入：要求目标模型族的完整配额证据。
-//
-// 与健康池共用基于真实余量的 5h 候选门槛；单账号直通仅要求正余额，不套用该阈值。
-// 严格准入额外要求周桶及有效未来重置时间：
-//   - 周桶必须存在、未耗尽、真实余量正数，且重置时间是有效未来时间；
-//   - 5h 桶「存在则全部严格高于阈值」，但**不要求必须存在**。
-//
-// 为什么 5h 桶不再强制存在：上游降级响应或新模型未开 5h 限制时，快照可能只带周窗口。
-// 旧实现对此直接返回 false，导致同一份快照下 Failover / Reset First 拒绝该账号，
-// 而 Sticky / RR 与单账号直通都放行——表现为「账号池里有多个号却全部 429，
-// 删到只剩一个反而能用」。这种随账号数反向退化的行为比一次额外 429 更难排查，
-// 故此处以周桶作为唯一充分证据，5h 存在时仍作为额外下限参与校验。
-func IsEligibleForWeeklyResetSelection(
+// hasHealthyOrdinaryQuota 判定普通模型族（Gemini / Claude）是否存在健康的可用配额：
+//   - 至少存在周桶或 5h 桶之一，不因缺失某一窗口或上游未下发/刚过期的 resetTime 拒之门外；
+//   - 周桶若存在，必须未禁用、未耗尽且真实余量 > 0；
+//   - 5h 桶若存在，必须全部未禁用、未耗尽且真实余量严格高于配置阈值。
+func hasHealthyOrdinaryQuota(
 	snap *model.AccountQuotaSnapshot,
 	family string,
 	thresholdPercent int,
-	nowSec int64,
 ) bool {
-	if family == model.QuotaGroupGeminiArgon {
-		return eligibleArgonQuota(snap, effectiveCandidateMinPercent(thresholdPercent), nowSec)
-	}
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
 	}
 	weekly := FamilyWeeklyQuota(snap, family)
-	if weekly == nil || weekly.IsExhausted ||
-		!isFiniteFraction(weekly.RemainingFraction) || weekly.RemainingFraction <= 0 ||
-		weekly.ResetTimeEpochSeconds == nil ||
-		*weekly.ResetTimeEpochSeconds <= 0 || *weekly.ResetTimeEpochSeconds <= nowSec {
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	if weekly == nil && len(fiveHours) == 0 {
 		return false
 	}
-	// 5h 桶是可选的额外约束：有则必须全部达标，没有则以周桶为唯一依据。
+	if weekly != nil {
+		if weekly.Disabled || weekly.IsExhausted ||
+			!isFiniteFraction(weekly.RemainingFraction) || weekly.RemainingFraction <= 0 {
+			return false
+		}
+	}
 	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
-	for _, q := range FamilyFiveHourQuotas(snap, family) {
-		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
+	for _, q := range fiveHours {
+		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
 			return false
 		}
 	}
 	return true
 }
 
-// isEligibleForHealthyRoutingPool 保留会话型策略的健康池准入，允许缺失快照或仅有单窗口。
+// IsEligibleForWeeklyResetSelection 严格策略（故障转移 / 重置优先）的配额准入。
+//
+// 仅校验证明存在健康的真实余量，不再因上游对未消耗满额桶省略 resetTime、
+// 刚过重置时刻尚未刷新，或汇总接口降级仅剩 5h 窗口而阻断有额度的账号；
+// 排序阶段仍严格优先具备有效未来重置时间的临期账号，无重置时间的满血账号自动作为顺位替补。
+func IsEligibleForWeeklyResetSelection(
+	snap *model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+	_ int64,
+) bool {
+	return hasHealthyOrdinaryQuota(snap, family, thresholdPercent)
+}
+
+// isEligibleForHealthyRoutingPool 保留会话型策略的健康池准入，允许冷启动无快照或仅有单窗口。
 func isEligibleForHealthyRoutingPool(
 	snap *model.AccountQuotaSnapshot,
 	family string,
 	thresholdPercent int,
-	nowSec int64,
+	_ int64,
 ) bool {
-	if family == model.QuotaGroupGeminiArgon {
-		return eligibleArgonQuota(snap, effectiveCandidateMinPercent(thresholdPercent), nowSec)
-	}
 	if snap == nil {
 		return true
 	}
-	if snap.IsForbidden || snap.IsError {
-		return false
-	}
-
-	weekly := FamilyWeeklyQuota(snap, family)
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if weekly == nil && len(fiveHours) == 0 {
-		return false
-	}
-
-	if weekly != nil {
-		if QuotaExhausted(*weekly) || !isFiniteFraction(weekly.RemainingFraction) {
-			return false
-		}
-		if weekly.ResetTimeEpochSeconds != nil {
-			reset := *weekly.ResetTimeEpochSeconds
-			if reset > 0 && reset <= nowSec {
-				return false
-			}
-		}
-	}
-
-	if len(fiveHours) > 0 {
-		for _, q := range fiveHours {
-			frac := q.RemainingFraction
-			if q.IsExhausted || !isFiniteFraction(frac) || frac <= float64(thresholdPercent)/100.0 {
-				return false
-			}
-		}
-		return true
-	}
-
-	return weekly != nil
+	return hasHealthyOrdinaryQuota(snap, family, thresholdPercent)
 }
 
 // HasFiveHourQuotaRemaining
@@ -359,9 +328,6 @@ func HasFiveHourQuotaRemaining(
 	if isRateLimited {
 		return false
 	}
-	if family == model.QuotaGroupGeminiArgon {
-		return eligibleArgonQuota(snap, 0, time.Now().Unix())
-	}
 	if snap == nil {
 		return false
 	}
@@ -369,14 +335,14 @@ func HasFiveHourQuotaRemaining(
 		return false
 	}
 
-	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil && QuotaExhausted(*weekly) {
+	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil && (weekly.Disabled || QuotaExhausted(*weekly)) {
 		return false
 	}
 
 	fiveHours := FamilyFiveHourQuotas(snap, family)
 	if len(fiveHours) > 0 {
 		for _, q := range fiveHours {
-			if !q.IsExhausted && q.Percentage > 0 && isFiniteFraction(q.RemainingFraction) && q.RemainingFraction > 0 {
+			if !q.Disabled && !q.IsExhausted && q.Percentage > 0 && isFiniteFraction(q.RemainingFraction) && q.RemainingFraction > 0 {
 				return true
 			}
 		}
@@ -384,9 +350,9 @@ func HasFiveHourQuotaRemaining(
 	}
 
 	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
-		return !QuotaExhausted(*weekly) && isFiniteFraction(weekly.RemainingFraction)
+		return !weekly.Disabled && !QuotaExhausted(*weekly) && isFiniteFraction(weekly.RemainingFraction)
 	}
-	return true
+	return false
 }
 
 // IsNearDeath 判定账号是否处于濒死状态（效用排序与 SWRR 加速的输入）。
@@ -400,9 +366,6 @@ func IsNearDeath(
 ) bool {
 	if CredentialExpired(acc, snap) {
 		return true
-	}
-	if family == model.QuotaGroupGeminiArgon {
-		return !eligibleArgonQuota(snap, thresholdPercent, time.Now().Unix())
 	}
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return true

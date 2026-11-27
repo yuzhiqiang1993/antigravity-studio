@@ -246,7 +246,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 			break
 		}
 
-		parsedModels := parseModelQuotas(body, q.groups)
+		parsedModels := parseModelQuotas(body)
 		if parsedModels == nil {
 			stage3Err = fmt.Errorf("fetchAvailableModels 响应格式异常，缺少有效的 models 字段")
 			q.lastErr = stage3Err
@@ -322,7 +322,7 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 			hasWeekly = hasWeekly || bucket.Window == model.QuotaWindowWeekly
 			hasFiveHour = hasFiveHour || bucket.Window == model.QuotaWindowFiveHour
 		}
-		if !hasWeekly || (!hasFiveHour && group.ID != model.QuotaGroupGeminiArgon) {
+		if !hasWeekly || !hasFiveHour {
 			log.Printf("[Quota] retrieveUserQuotaSummary: incomplete %s summary (weekly=%t, fiveHour=%t); retaining available quota slots", group.ID, hasWeekly, hasFiveHour)
 		}
 	}

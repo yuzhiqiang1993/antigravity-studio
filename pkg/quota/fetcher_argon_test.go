@@ -18,7 +18,7 @@ const argonSummary = `{"displayName":"Gemini4Argon","buckets":[
 const claudeSummary = `{"displayName":"Claude","buckets":[
 	{"bucketId":"claude-weekly","window":"weekly","remainingFraction":0.66}]}`
 
-func TestParseQuotaSummaryArgonIndependentOfOrder(t *testing.T) {
+func TestParseQuotaSummaryUnifiedGeminiGroupOfOrder(t *testing.T) {
 	for _, entries := range [][]string{
 		{argonSummary, ordinaryGeminiSummary, claudeSummary},
 		{ordinaryGeminiSummary, claudeSummary, argonSummary},
@@ -27,8 +27,8 @@ func TestParseQuotaSummaryArgonIndependentOfOrder(t *testing.T) {
 		body := `{"response":{"quotaSummary":{"groups":[` + strings.Join(entries, ",") + `]}}}`
 		groups := parseQuotaSummaryGroups(body)
 		sortQuotaBuckets(groups)
-		if len(groups) != 3 {
-			t.Fatalf("independent groups = %+v", groups)
+		if len(groups) != 2 {
+			t.Fatalf("unified groups = %+v", groups)
 		}
 		byID := make(map[string]model.QuotaGroup)
 		for _, group := range groups {
@@ -38,29 +38,11 @@ func TestParseQuotaSummaryArgonIndependentOfOrder(t *testing.T) {
 			byID[group.ID] = group
 		}
 		gemini := byID["gemini"]
-		if gemini.Family != "gemini" || gemini.DisplayName != "Gemini Models" || len(gemini.Buckets) != 2 {
-			t.Fatalf("ordinary Gemini = %+v", gemini)
+		if gemini.Family != "gemini" || gemini.Label != "Gemini" || len(gemini.Buckets) != 3 {
+			t.Fatalf("unified Gemini = %+v", gemini)
 		}
-		for i, want := range []struct {
-			id     string
-			window model.QuotaWindow
-			value  float64
-		}{
-			{"gemini-5h", model.QuotaWindowFiveHour, 0.43},
-			{"gemini-weekly", model.QuotaWindowWeekly, 0.82},
-		} {
-			bucket := gemini.Buckets[i]
-			if bucket.ID != want.id || bucket.Window != want.window || bucket.RemainingFraction != want.value {
-				t.Fatalf("ordinary slot %d = %+v", i, bucket)
-			}
-		}
-		argon := byID[model.QuotaGroupGeminiArgon]
-		if argon.Family != "gemini" || argon.DisplayName != "Gemini4Argon" || argon.Label != "Gemini Argon" || len(argon.Buckets) != 1 {
-			t.Fatalf("Argon = %+v", argon)
-		}
-		bucket := argon.Buckets[0]
-		if bucket.ID != "gemini-argon-wtu-weekly" || bucket.Window != model.QuotaWindowWeekly || bucket.RemainingFraction != 0.17 || bucket.Percentage != 17 || bucket.Family == nil || *bucket.Family != "gemini" || bucket.ResetTimeEpochSeconds == nil {
-			t.Fatalf("Argon weekly bucket = %+v", bucket)
+		if gemini.Buckets[0].ID != "gemini-5h" || gemini.Buckets[0].Window != model.QuotaWindowFiveHour || gemini.Buckets[0].RemainingFraction != 0.43 {
+			t.Fatalf("first sorted slot should be 5h: %+v", gemini.Buckets[0])
 		}
 		if byID["claude"].Family != "claude" || len(byID["claude"].Buckets) != 1 {
 			t.Fatalf("Claude = %+v", byID["claude"])
@@ -74,36 +56,22 @@ func TestParseQuotaSummaryMixedGeminiBuckets(t *testing.T) {
 	for _, metadata := range []string{`"displayName":"Gemini Models",`, ""} {
 		for _, buckets := range []string{ordinary + "," + argon, argon + "," + ordinary} {
 			groups := parseQuotaSummaryGroups(`{"groups":[{` + metadata + `"buckets":[` + buckets + `]}]}`)
-			if len(groups) != 2 {
-				t.Fatalf("ordinary and Argon buckets must remain independent: %+v", groups)
-			}
-			for _, group := range groups {
-				wantID, wantFraction := "gemini-weekly", 0.82
-				if group.ID == model.QuotaGroupGeminiArgon {
-					wantID, wantFraction = "gemini-argon-wtu-weekly", 0.17
-				} else if group.ID != "gemini" {
-					t.Fatalf("unexpected group ID: %q", group.ID)
-				}
-				if group.Family != "gemini" || len(group.Buckets) != 1 {
-					t.Fatalf("mixed group: %+v", group)
-				}
-				if bucket := group.Buckets[0]; bucket.ID != wantID || bucket.RemainingFraction != wantFraction || bucket.Window != model.QuotaWindowWeekly {
-					t.Fatalf("wrong independent weekly bucket: %+v", bucket)
-				}
+			if len(groups) != 1 || groups[0].ID != "gemini" || groups[0].Family != "gemini" || len(groups[0].Buckets) != 2 {
+				t.Fatalf("all Gemini buckets must stay in unified gemini group: %+v", groups)
 			}
 		}
 	}
 }
 
-func TestParseQuotaSummaryArgonWeeklyOnly(t *testing.T) {
+func TestParseQuotaSummaryGeminiWeeklyOnly(t *testing.T) {
 	for _, body := range []string{
 		`{"groups":[` + argonSummary + `]}`,
 		`{"groups":[{"buckets":[{"bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}]}]}`,
-		`{"groups":{"gemini-argon":{"weekly":{"remainingFraction":0.17}}}}`,
+		`{"groups":{"gemini-4":{"weekly":{"remainingFraction":0.17}}}}`,
 		`{"buckets":[{"family":"gemini","bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}]}`,
 	} {
 		groups := parseQuotaSummaryGroups(body)
-		if len(groups) != 1 || groups[0].ID != model.QuotaGroupGeminiArgon || groups[0].Family != "gemini" || len(groups[0].Buckets) != 1 {
+		if len(groups) != 1 || groups[0].ID != "gemini" || groups[0].Family != "gemini" || len(groups[0].Buckets) != 1 {
 			t.Fatalf("weekly-only summary = %+v for %s", groups, body)
 		}
 		if bucket := groups[0].Buckets[0]; bucket.Window != model.QuotaWindowWeekly || bucket.RemainingFraction != 0.17 {
@@ -154,7 +122,7 @@ func TestParseModelQuotasArgonAndDisabled(t *testing.T) {
 		"root":    strings.TrimSuffix(strings.TrimPrefix(argonModels, `{"response":`), "}"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			models := parseModelQuotas(body, parseQuotaSummaryGroups(`{"groups":[`+argonSummary+`]}`))
+			models := parseModelQuotas(body)
 			if len(models) != 7 {
 				t.Fatalf("models = %+v", models)
 			}
@@ -163,8 +131,8 @@ func TestParseModelQuotasArgonAndDisabled(t *testing.T) {
 				byID[quota.ID] = quota
 			}
 			argon := byID["gemini-4-argon"]
-			if argon.RuntimeModelID != "MODEL_PLACEHOLDER_M417" || argon.Window != model.QuotaWindowWeekly || argon.RemainingFraction != 0.17 || argon.Percentage != 17 || argon.Disabled || argon.ResetTimeEpochSeconds == nil {
-				t.Fatalf("Argon model weekly quota = %+v", argon)
+			if argon.RuntimeModelID != "MODEL_PLACEHOLDER_M417" || argon.Window != model.QuotaWindowFiveHour || argon.RemainingFraction != 0.17 || argon.Percentage != 17 || argon.Disabled || argon.ResetTimeEpochSeconds == nil {
+				t.Fatalf("Argon model unified quota = %+v", argon)
 			}
 			disabled := byID["gemini-4-argon-disabled"]
 			if !disabled.Disabled || disabled.RuntimeModelID != "MODEL_PLACEHOLDER_M418" || disabled.Window != model.QuotaWindowUnknown || disabled.RemainingFraction != 0 || disabled.ResetTimeIso != nil || disabled.IsExhausted {
@@ -191,30 +159,25 @@ func TestParseModelQuotasArgonAndDisabled(t *testing.T) {
 			if !byID["claude-regular"].IsExhausted {
 				t.Fatal("zero quota must remain exhausted")
 			}
-			for _, quota := range parseModelQuotas(body) {
-				if quota.ID == "gemini-4-argon" && quota.Window != model.QuotaWindowWeekly {
-					t.Fatalf("Argon ID fallback = %+v", quota)
-				}
-			}
 		})
 	}
 }
 
-func TestParseModelQuotasUltraWithoutIndependentArgon(t *testing.T) {
+func TestParseModelQuotasUnifiedGeminiWindow(t *testing.T) {
 	groups := parseQuotaSummaryGroups(`{"groups":[` + ordinaryGeminiSummary + `,` + claudeSummary + `]}`)
 	if len(groups) != 2 {
-		t.Fatalf("must not invent an Argon group: %+v", groups)
+		t.Fatalf("expected 2 unified groups: %+v", groups)
 	}
-	for _, quota := range parseModelQuotas(argonModels, groups) {
+	for _, quota := range parseModelQuotas(argonModels) {
 		if quota.ID == "gemini-4-argon" && quota.Window != model.QuotaWindowFiveHour {
-			t.Fatalf("shared-pool Argon must retain legacy window, not an independent weekly pool: %+v", quota)
+			t.Fatalf("gemini-4-argon must default to 5h window: %+v", quota)
 		}
 	}
 }
 
 func TestQuotaIdentityJSONCompatibility(t *testing.T) {
 	var old model.QuotaGroup
-	if err := json.Unmarshal([]byte(`{"family":"gemini","buckets":[{"id":"gemini-argon-wtu-weekly","window":"weekly"}]}`), &old); err != nil {
+	if err := json.Unmarshal([]byte(`{"family":"gemini","buckets":[{"id":"gemini-weekly","window":"weekly"}]}`), &old); err != nil {
 		t.Fatal(err)
 	}
 	if old.ID != "" || old.Buckets[0].Disabled || old.Buckets[0].RuntimeModelID != "" {
@@ -224,7 +187,7 @@ func TestQuotaIdentityJSONCompatibility(t *testing.T) {
 	if err != nil || strings.Contains(string(data), `"disabled"`) || strings.Contains(string(data), `"runtimeModelId"`) || strings.Contains(string(data), `"id":""`) {
 		t.Fatalf("optional fields not omitted: %s (%v)", data, err)
 	}
-	want := model.QuotaGroup{ID: model.QuotaGroupGeminiArgon, Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-4-argon-disabled", RuntimeModelID: "MODEL_PLACEHOLDER_M418", Disabled: true}}}
+	want := model.QuotaGroup{ID: "gemini", Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-4-argon-disabled", RuntimeModelID: "MODEL_PLACEHOLDER_M418", Disabled: true}}}
 	data, err = json.Marshal(want)
 	if err != nil {
 		t.Fatal(err)
@@ -247,14 +210,13 @@ func TestParseModelQuotasAgentSortAndMetadataFamily(t *testing.T) {
 		},
 		"agentModelSorts": [{"displayName":"Recommended","groups":[{"modelIds":["orchestrator-argon","gemini-3.8-flash-high"]}]}]
 	}`
-	groups := parseQuotaSummaryGroups(`{"groups":[` + ordinaryGeminiSummary + `,` + argonSummary + `]}`)
-	quotas := parseModelQuotas(body, groups)
+	quotas := parseModelQuotas(body)
 	byID := make(map[string]model.ModelQuotaInfo, len(quotas))
 	for _, q := range quotas {
 		byID[q.ID] = q
 	}
 	orch := byID["orchestrator-argon"]
-	if orch.Family == nil || *orch.Family != "gemini" || orch.Window != model.QuotaWindowWeekly || orch.AgentSortOrder == nil || *orch.AgentSortOrder != 0 || orch.TagTitle != "New" {
+	if orch.Family == nil || *orch.Family != "gemini" || orch.Window != model.QuotaWindowFiveHour || orch.AgentSortOrder == nil || *orch.AgentSortOrder != 0 || orch.TagTitle != "New" {
 		t.Fatalf("orchestrator metadata family/order failed: %+v", orch)
 	}
 	flash38 := byID["gemini-3.8-flash-high"]
@@ -366,7 +328,7 @@ func TestParseQuotaSummaryAndModelsUltraSharedDescriptionWithArgon(t *testing.T)
 			"gemini-pro-orchestrator-argon": {"displayName": "Orchestrator (Argon)", "quotaInfo": {"remainingFraction": 0.96, "resetTime": "2030-01-02T03:04:05Z"}}
 		}
 	}`
-	models := parseModelQuotas(modelsJSON, groups)
+	models := parseModelQuotas(modelsJSON)
 	for _, m := range models {
 		if m.Window != model.QuotaWindowFiveHour {
 			t.Fatalf("Ultra shared pool model %s got window %q, want 5h", m.ID, m.Window)
@@ -404,7 +366,7 @@ func TestRefreshWindowLabelAndFreshDefaultSummaryReconciliation(t *testing.T) {
 			}
 		}
 	}`
-	models := parseModelQuotas(modelsJSON, groups)
+	models := parseModelQuotas(modelsJSON)
 	reconcileSummaryGroupsWithModels(groups, models)
 	if groups[0].Buckets[0].RemainingFraction != 0.62 || groups[0].Buckets[0].ResetTimeIso == nil {
 		t.Fatalf("expected uninitialized fresh summary bucket to reconcile with consumed model bucket, got: %+v", groups[0].Buckets[0])
@@ -414,7 +376,7 @@ func TestRefreshWindowLabelAndFreshDefaultSummaryReconciliation(t *testing.T) {
 	}
 }
 
-func TestReconcileSummaryGroupsWindowMatchingAndSharedArgon(t *testing.T) {
+func TestReconcileSummaryGroupsWindowMatchingAndSharedGemini(t *testing.T) {
 	now := time.Now().UTC()
 	weeklyISO := now.Add(4 * 24 * time.Hour).Format(time.RFC3339)
 	fiveHourISO := now.Add(2 * time.Hour).Format(time.RFC3339)
@@ -432,9 +394,9 @@ func TestReconcileSummaryGroupsWindowMatchingAndSharedArgon(t *testing.T) {
 	groups := parseQuotaSummaryGroups(summaryBothFresh)
 	modelsWeeklyOnly := parseModelQuotas(`{
 		"models": {
-			"gemini-4-neon": {"displayName": "Gemini 4 Neon", "quotaInfo": {"remainingFraction": 0.41, "resetTime": "`+weeklyISO+`"}}
+			"gemini-4-neon": {"displayName": "Gemini 4 Neon", "quotaInfo": {"remainingFraction": 0.41, "resetTime": "` + weeklyISO + `"}}
 		}
-	}`, groups)
+	}`)
 	reconcileSummaryGroupsWithModels(groups, modelsWeeklyOnly)
 	if groups[0].Buckets[0].RemainingFraction != 1 || groups[0].Buckets[0].ResetTimeIso != nil {
 		t.Fatalf("weekly model reset contaminated fresh 5h bucket: %+v", groups[0].Buckets[0])
@@ -443,13 +405,13 @@ func TestReconcileSummaryGroupsWindowMatchingAndSharedArgon(t *testing.T) {
 		t.Fatalf("expected fresh weekly summary bucket reconciled to 0.41, got: %+v", groups[0].Buckets[1])
 	}
 
-	// 2. 无独立 gemini-argon 组时，共享池 Argon 模型消耗归入 gemini 组对口修正对应窗口。
+	// 2. Gemini 4 编排器模型消耗统一归入 gemini 组对口修正对应窗口。
 	groupsShared := parseQuotaSummaryGroups(summaryBothFresh)
 	modelsSharedArgon := parseModelQuotas(`{
 		"models": {
-			"gemini-pro-orchestrator-argon": {"displayName": "Orchestrator (Argon)", "quotaInfo": {"remainingFraction": 0.73, "resetTime": "`+fiveHourISO+`"}}
+			"gemini-pro-orchestrator-argon": {"displayName": "Orchestrator (Argon)", "quotaInfo": {"remainingFraction": 0.73, "resetTime": "` + fiveHourISO + `"}}
 		}
-	}`, groupsShared)
+	}`)
 	reconcileSummaryGroupsWithModels(groupsShared, modelsSharedArgon)
 	if groupsShared[0].Buckets[0].RemainingFraction != 0.73 {
 		t.Fatalf("shared-pool Argon model failed to reconcile gemini 5h bucket: %+v", groupsShared[0].Buckets[0])

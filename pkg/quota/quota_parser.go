@@ -10,9 +10,7 @@ import (
 )
 
 // parseModelQuotas 保留所有对象型模型条目；无 quotaInfo 时不推断额度耗尽。
-// 未传 summary 时可按 Argon ID 识别周额度；传入 summary 时仅独立 Argon 组
-// 证明独立周池，避免 Ultra 沿用普通 Gemini 池时臆断窗口。
-func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.ModelQuotaInfo {
+func parseModelQuotas(body string) []model.ModelQuotaInfo {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
 		return nil
@@ -26,15 +24,6 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		return nil
 	}
 
-	argonWeekly := len(summaries) == 0
-	if len(summaries) > 0 {
-		for _, group := range summaries[0] {
-			if group.IsIndependentArgonGroup(nil) {
-				argonWeekly = true
-				break
-			}
-		}
-	}
 	out := make([]model.ModelQuotaInfo, 0, len(modelsObj))
 	agentOrder := parseAgentModelSortOrder(root)
 	deprecatedIDs := parseDeprecatedModelIDsSet(root)
@@ -84,8 +73,6 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		window := model.QuotaWindowFiveHour
 		if explicitWin := normalizeWindow(firstString(quotaObj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); explicitWin != "" {
 			window = explicitWin
-		} else if family == "gemini" && strings.Contains(strings.ToLower(modelID+" "+displayName), "argon") && argonWeekly {
-			window = model.QuotaWindowWeekly
 		}
 		if !hasQuota {
 			window = model.QuotaWindowUnknown
@@ -224,7 +211,7 @@ func classifyFamilyFromMetadata(displayName, apiProvider, modelProvider string) 
 		return "claude"
 	case strings.Contains(lowerAPI, "openai"), strings.Contains(lowerProvider, "openai"):
 		return "gpt"
-	case strings.Contains(lowerName, "gemini"), strings.Contains(lowerName, "argon"),
+	case strings.Contains(lowerName, "gemini"),
 		strings.Contains(lowerAPI, "gemini"),
 		strings.Contains(lowerProvider, "google"), strings.Contains(lowerAPI, "google"):
 		return "gemini"

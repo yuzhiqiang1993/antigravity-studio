@@ -31,6 +31,11 @@ func ResolveModelFamily(modelID string) string {
 	}
 }
 
+// ResolveQuotaFamily 返回调度/额度视图分组，统一归约到模型族 ("gemini" 或 "claude")。
+func ResolveQuotaFamily(modelID string) string {
+	return ResolveModelFamily(modelID)
+}
+
 // passModelSupport requires account-specific evidence for an exact official model.
 // Family-only IDs are internal quota/dashboard queries, not concrete model permissions.
 func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
@@ -39,17 +44,23 @@ func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuot
 	if !valid {
 		return false
 	}
-	if ResolveQuotaFamily(routingID) == model.QuotaGroupGeminiArgon {
-		return passArgonModelSupport(snap, id, poolQuotas...)
-	}
 	if id == "" || id == "claude" || id == "gemini" {
 		return true
 	}
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
 	}
+	targetBase := model.CapabilityModelBaseKey(routingID)
+	if targetBase == "" {
+		targetBase = model.CapabilityModelBaseKey(id)
+	}
 	found := false
 	for _, q := range snap.Models {
+		if q.Disabled && targetBase != "" &&
+			strings.HasSuffix(strings.ToLower(q.ID), "-disabled") &&
+			model.CapabilityModelBaseKey(q.ID) == targetBase {
+			return false
+		}
 		if !modelQuotaMatches(q, id) {
 			continue
 		}
@@ -234,12 +245,9 @@ func CanServeModelFamily(acc model.AccountInfo, snap *model.AccountQuotaSnapshot
 
 func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string) bool {
 	family := ResolveModelFamily(modelID)
-	quotaFamily := ResolveQuotaFamily(modelID)
 
 	if family == "gemini" {
-		// Gemini 受限账号不得参与普通 Gemini 与共享池 Argon 调度；
-		// 仅当快照确认存在独立 Argon 配额池时，才不受普通 Gemini 受限状态连带影响。
-		if !isIndependentArgonPool(quotaFamily, snap) && acc.GeminiStatus == model.ProviderStatusRestricted {
+		if acc.GeminiStatus == model.ProviderStatusRestricted {
 			return false
 		}
 	}

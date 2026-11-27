@@ -143,7 +143,7 @@ func rankLastGaspBackupCandidates(
 }
 
 func lastGaspFraction(snap *model.AccountQuotaSnapshot, family string) float64 {
-	if family == model.QuotaGroupGeminiArgon && len(FamilyFiveHourQuotas(snap, family)) == 0 {
+	if len(FamilyFiveHourQuotas(snap, family)) == 0 {
 		if w := FamilyWeeklyQuota(snap, family); w != nil {
 			return w.RemainingFraction
 		}

@@ -5,7 +5,6 @@ type AccountWakeTarget string
 
 const (
 	AccountWakeTargetGemini AccountWakeTarget = "GEMINI"
-	AccountWakeTargetArgon  AccountWakeTarget = "ARGON"
 	AccountWakeTargetClaude AccountWakeTarget = "CLAUDE"
 )
 
@@ -34,12 +33,6 @@ type AccountWakeItemState struct {
 	GeminiMessage        *string           `json:"gemini_message,omitempty"`
 	GeminiAssignedStatus *ProviderStatus   `json:"gemini_assigned_status,omitempty"`
 	GeminiSkipped        *bool             `json:"gemini_skipped,omitempty"`
-	ArgonModel           *string           `json:"argon_model,omitempty"`
-	ArgonResponse        *string           `json:"argon_response,omitempty"`
-	ArgonSuccess         *bool             `json:"argon_success,omitempty"`
-	ArgonMessage         *string           `json:"argon_message,omitempty"`
-	ArgonAssignedStatus  *ProviderStatus   `json:"argon_assigned_status,omitempty"`
-	ArgonSkipped         *bool             `json:"argon_skipped,omitempty"`
 	ClaudeModel          *string           `json:"claude_model,omitempty"`
 	ClaudeResponse       *string           `json:"claude_response,omitempty"`
 	ClaudeSuccess        *bool             `json:"claude_success,omitempty"`
