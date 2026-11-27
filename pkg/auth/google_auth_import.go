@@ -111,8 +111,10 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 
 func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
 	form := url.Values{}
-	form.Set("client_id", GoogleClientID)
-	form.Set("client_secret", GoogleClientSecret)
+	form.Set("client_id", ResolveGoogleClientID())
+	if secret := ResolveGoogleClientSecret(); secret != "" {
+		form.Set("client_secret", secret)
+	}
 	form.Set("refresh_token", refreshToken)
 	form.Set("grant_type", "refresh_token")
 

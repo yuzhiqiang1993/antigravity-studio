@@ -639,8 +639,8 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 
 	t.Run("port owner parser skips studio server socket and classifies vscode hub", func(t *testing.T) {
 		lsofOut := "COMMAND     PID       USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n" +
-			"Antigravi 39243 yuzhiqiang   18u  IPv4 0xe863d05ce14c0a9b      0t0  TCP 127.0.0.1:8321->127.0.0.1:63512 (ESTABLISHED)\n" +
-			"agy       64289 yuzhiqiang  403u  IPv4 0x2476d41820c679dc      0t0  TCP 127.0.0.1:63512->127.0.0.1:8321 (ESTABLISHED)\n"
+			"Antigravi 39243 alice        18u  IPv4 0xe863d05ce14c0a9b      0t0  TCP 127.0.0.1:8321->127.0.0.1:63512 (ESTABLISHED)\n" +
+			"agy       64289 alice       403u  IPv4 0x2476d41820c679dc      0t0  TCP 127.0.0.1:63512->127.0.0.1:8321 (ESTABLISHED)\n"
 		cmds := map[string]string{
 			"39243": "/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio",
 			"64289": "/Users/test/.vscode/extensions/google.google-antigravity-1.0/bin/agy --hub --hub-port=50473 --app_data_dir=antigravity",

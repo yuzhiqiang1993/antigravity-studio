@@ -259,8 +259,8 @@ test('end-to-end throughput uses output tokens over total duration', () => {
 
 test('activityAccountTooltip formats relayed and direct dispatches 1:1 with overview topology ticker', () => {
   const relayedLog = log({
-    host_account_email: 'demo028@lab.test',
-    routed_account_email: 'long.account.demo@lab.test',
+    host_account_email: 'alice.host@example.com',
+    routed_account_email: 'bob.serving@example.com',
     extra_metadata_json: JSON.stringify({ decision_reason: 'Selected by earliest weekly reset priority' }),
   });
   const relayedTipZh = activityAccountTooltip(relayedLog, '重置优先', false);
@@ -268,10 +268,10 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
     relayedTipZh,
     [
       '【代跑调度】',
-      '宿主账号: demo028@lab.test',
-      '承接账号: long.account.demo@lab.test',
+      '宿主账号: alice.host@example.com',
+      '承接账号: bob.serving@example.com',
       '调度策略: 重置优先',
-      '选号原因: 按周额度刷新时间，分配给 long.account.demo@lab.test',
+      '选号原因: 按周额度刷新时间，分配给 bob.serving@example.com',
     ].join('\n'),
   );
 
@@ -280,25 +280,25 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
     relayedTipEn,
     [
       '【Relayed Dispatch】',
-      'Host Account: demo028@lab.test',
-      'Serving Account: long.account.demo@lab.test',
+      'Host Account: alice.host@example.com',
+      'Serving Account: bob.serving@example.com',
       'Strategy: Reset First',
-      'Reason: Assigned to long.account.demo@lab.test by weekly reset order',
+      'Reason: Assigned to bob.serving@example.com by weekly reset order',
     ].join('\n'),
   );
 
   const directLog = log({
-    host_account_email: 'long.account.demo@lab.test',
-    routed_account_email: 'long.account.demo@lab.test',
+    host_account_email: 'bob.serving@example.com',
+    routed_account_email: 'bob.serving@example.com',
     extra_metadata_json: JSON.stringify({ decision_reason: 'Reused sticky session binding' }),
   });
   const directTipZh = activityAccountTooltip(directLog, '粘性会话', false);
   assert.equal(
     directTipZh,
     [
-      '承接账号: long.account.demo@lab.test',
+      '承接账号: bob.serving@example.com',
       '调度策略: 粘性会话',
-      '选号原因: 沿用当前绑定的账号：long.account.demo@lab.test',
+      '选号原因: 沿用当前绑定的账号：bob.serving@example.com',
     ].join('\n'),
   );
 
@@ -309,9 +309,9 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
     (email) => displayActivityEmail(email, true),
     true,
   );
-  assert.match(privacyTip, /宿主账号: yuz\*\*\dem***@lab\.test/);
-  assert.match(privacyTip, /承接账号: zhi\*\*\dem***@lab\.test/);
-  assert.match(privacyTip, /选号原因: 按周额度刷新时间，分配给 zhi\*\*\dem***@lab\.test/);
+  assert.match(privacyTip, /宿主账号: ali\*\*\*@example\.com/);
+  assert.match(privacyTip, /承接账号: bob\*\*\*@example\.com/);
+  assert.match(privacyTip, /选号原因: 按周额度刷新时间，分配给 bob\*\*\*@example\.com/);
 });
 
 test('activityPurposeSummary and parseActivityPurposeDetail format background task purposes cleanly', () => {

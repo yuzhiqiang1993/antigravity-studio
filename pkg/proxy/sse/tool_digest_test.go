@@ -21,7 +21,7 @@ func TestExtractToolDigest(t *testing.T) {
 
 	t.Run("replace_file_content", func(t *testing.T) {
 		args := map[string]any{
-			"TargetFile":  "/Users/fixture/workspace/antigravity/frontend/src/ActivityScreen.tsx",
+			"TargetFile":  "/Users/alice/workspace/antigravity/frontend/src/ActivityScreen.tsx",
 			"toolSummary": "Fix activity padding",
 		}
 		tc := ExtractToolDigest("replace_file_content", args)
@@ -32,7 +32,7 @@ func TestExtractToolDigest(t *testing.T) {
 
 	t.Run("edit_file with Path", func(t *testing.T) {
 		args := map[string]any{
-			"Path": "/Users/fixture/workspace/antigravity-studio-core/frontend/src/ActivityStreamRow.tsx",
+			"Path": "/Users/alice/workspace/antigravity-studio/frontend/src/ActivityStreamRow.tsx",
 		}
 		tc := ExtractToolDigest("edit_file", args)
 		if tc.Target != "ActivityStreamRow.tsx" {
@@ -42,7 +42,7 @@ func TestExtractToolDigest(t *testing.T) {
 
 	t.Run("write_file with Path", func(t *testing.T) {
 		args := map[string]any{
-			"Path": "/Users/fixture/workspace/antigravity-studio-core/pkg/service/session_titles.go",
+			"Path": "/Users/alice/workspace/antigravity-studio/pkg/service/session_titles.go",
 		}
 		tc := ExtractToolDigest("write_file", args)
 		if tc.Target != "session_titles.go" {
@@ -52,7 +52,7 @@ func TestExtractToolDigest(t *testing.T) {
 
 	t.Run("view_file with lines", func(t *testing.T) {
 		args := map[string]any{
-			"AbsolutePath": "/Users/fixture/workspace/ActivityDetail.kt",
+			"AbsolutePath": "/Users/alice/workspace/ActivityDetail.kt",
 			"StartLine":    "1",
 			"EndLine":      "80",
 			"toolSummary":  "View ActivityDetail.kt lines 1-80",
