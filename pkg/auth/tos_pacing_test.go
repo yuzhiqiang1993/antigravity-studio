@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -166,53 +165,45 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("wake and screening synthesize fallback project and keep HTTP failure UNTESTED", func(t *testing.T) {
-		var seenWakeProject string
+	t.Run("wake and screening reject missing cloudaicompanionProject and avoid fake RESTRICTED", func(t *testing.T) {
+		var streamCalls atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
-				if r.Header.Get("Authorization") == "Bearer fail-proj" {
-					w.WriteHeader(http.StatusForbidden)
-					_, _ = io.WriteString(w, `{"error":{"message":"forbidden"}}`)
-					return
-				}
 				_, _ = io.WriteString(w, `{}`)
 				return
 			}
-			var body struct {
-				Project string `json:"project"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			seenWakeProject = body.Project
+			streamCalls.Add(1)
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}}\n\n")
 		}))
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		var savedProj string
-		wakeRes, wakeErr := WakeAccountWithCandidatesContext(
+		_, wakeErr := WakeAccountWithCandidatesContext(
 			context.Background(),
 			&model.AccountInfo{ID: "acc-no-proj"},
 			"tok",
 			[]string{"gemini-3-flash"},
 			"hi",
-			nil,
-			func(_ model.AccountInfo, pid string) error { savedProj = pid; return nil },
+			nil, nil,
 		)
-		if wakeErr != nil || wakeRes == nil || !wakeRes.Success || savedProj == "" || seenWakeProject != savedProj {
-			t.Fatalf("expected wake to succeed with synthesized project, got res=%+v saved=%q seen=%q err=%v", wakeRes, savedProj, seenWakeProject, wakeErr)
+		if !errors.Is(wakeErr, network.ErrMissingCloudCodeProjectID) {
+			t.Fatalf("expected wake ErrMissingCloudCodeProjectID, got %v", wakeErr)
 		}
 
 		svc := NewClaudeScreeningService(ClaudeScreeningDeps{})
 		acc := model.AccountInfo{
-			ID:     "acc-screen-fail-proj",
-			Tokens: model.OAuthTokens{AccessToken: "fail-proj", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+			ID:     "acc-screen-no-proj",
+			Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
 		}
 		svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
 		svc.screenOne(context.Background(), acc, []ClaudeModelOption{{ID: "claude-sonnet", DisplayName: "Claude Sonnet", CandidateIDs: []string{"claude-sonnet"}}}, 1, 1)
 		st := svc.GetProgress().States[acc.ID]
 		if st.Status != ClaudeScreeningFailed || st.AssignedStatus != model.ProviderStatusUntested {
-			t.Fatalf("failed project resolve must keep UNTESTED instead of RESTRICTED: %+v", st)
+			t.Fatalf("missing project must keep UNTESTED instead of RESTRICTED: %+v", st)
+		}
+		if streamCalls.Load() != 0 {
+			t.Fatalf("streamGenerateContent must not be called without real project, got %d", streamCalls.Load())
 		}
 	})
 

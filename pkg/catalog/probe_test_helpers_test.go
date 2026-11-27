@@ -47,24 +47,47 @@ func TestProbeStrictGuardsAndProjectIDResolution(t *testing.T) {
 		}
 	})
 
-	t.Run("missing cloudaicompanionProject synthesizes project and fetches catalog", func(t *testing.T) {
-		var resolved string
-		var seenFetchProj string
-		probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+	t.Run("missing cloudaicompanionProject rejects without allowedTiers and onboards new consumer", func(t *testing.T) {
+		t.Cleanup(network.ResetOnboardPacingForTest(nil, nil))
+		var missingFetchHits atomic.Int32
+		probeMissing := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
 				return probeResponse(http.StatusOK, `{}`), nil
 			}
-			raw, _ := io.ReadAll(req.Body)
-			seenFetchProj = string(raw)
+			missingFetchHits.Add(1)
 			return probeResponse(http.StatusOK, `{"models":{"gemini-2.5-flash":{"displayName":"Flash"}}}`), nil
 		}))
-		res, err := probe.Fetch(context.Background(), FetchOptions{
+		if _, err := probeMissing.Fetch(context.Background(), FetchOptions{
+			AccessToken:     "tok",
+			ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+		}); !errors.Is(err, network.ErrMissingCloudCodeProjectID) {
+			t.Fatalf("expected ErrMissingCloudCodeProjectID, got %v", err)
+		}
+		if missingFetchHits.Load() != 0 {
+			t.Fatalf("expected 0 fetchAvailableModels calls when project is missing, got %d", missingFetchHits.Load())
+		}
+
+		var resolved string
+		var seenFetchProj string
+		probeOnboard := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+			switch {
+			case strings.HasSuffix(req.URL.Path, "loadCodeAssist"):
+				return probeResponse(http.StatusOK, `{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`), nil
+			case strings.HasSuffix(req.URL.Path, "onboardUser"):
+				return probeResponse(http.StatusOK, `{"done":true,"response":{"cloudaicompanionProject":"proj-catalog-onboarded"}}`), nil
+			default:
+				raw, _ := io.ReadAll(req.Body)
+				seenFetchProj = string(raw)
+				return probeResponse(http.StatusOK, `{"models":{"gemini-2.5-flash":{"displayName":"Flash"}}}`), nil
+			}
+		}))
+		res, err := probeOnboard.Fetch(context.Background(), FetchOptions{
 			AccessToken:         "tok",
 			ExpiryTimestamp:     time.Now().Add(time.Hour).Unix(),
 			OnProjectIDResolved: func(pid string) error { resolved = pid; return nil },
 		})
-		if err != nil || res == nil || resolved == "" || res.ProjectID != resolved || !strings.Contains(seenFetchProj, resolved) {
-			t.Fatalf("expected synthesized project for catalog fetch, got res=%+v resolved=%q body=%q err=%v", res, resolved, seenFetchProj, err)
+		if err != nil || res == nil || resolved != "proj-catalog-onboarded" || res.ProjectID != resolved || !strings.Contains(seenFetchProj, resolved) {
+			t.Fatalf("expected onboarded project for catalog fetch, got res=%+v resolved=%q body=%q err=%v", res, resolved, seenFetchProj, err)
 		}
 	})
 

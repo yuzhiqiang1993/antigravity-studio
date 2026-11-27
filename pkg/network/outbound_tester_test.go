@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -293,48 +294,90 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 	}
 }
 
-func TestResolveCloudCodeProjectIDSynthesizesFallbackAndPersists(t *testing.T) {
+func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 	t.Cleanup(ResetCloudCodeHostProfilesForTest)
+	t.Cleanup(ResetOnboardPacingForTest(nil, nil))
 	ResetCloudCodeHostProfilesForTest()
 	SetCloudCodeHostVersion("2.34.0")
 
-	var calls atomic.Int32
+	var onboardCalls atomic.Int32
+	var seenOnboardBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1internal:onboardUser" {
+			n := onboardCalls.Add(1)
+			_ = json.NewDecoder(r.Body).Decode(&seenOnboardBody)
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"done":false}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"done":true,"response":{"cloudaicompanionProject":{"id":"onboarded-real-proj"}}}`))
+			return
+		}
 		switch r.Header.Get("Authorization") {
 		case "Bearer missing-project":
 			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"}}`))
+		case "Bearer ineligible-account":
+			_, _ = w.Write([]byte(`{"ineligibleTiers":[{"tierId":"free-tier","reasonCode":"UNSUPPORTED_LOCATION","reasonMessage":"region blocked"}],"allowedTiers":[{"id":"free-tier","isDefault":true}]}`))
+		case "Bearer enterprise-user-defined":
+			_, _ = w.Write([]byte(`{"allowedTiers":[{"id":"standard-tier","isDefault":true,"userDefinedCloudaicompanionProject":true}]}`))
+		case "Bearer new-consumer":
+			_, _ = w.Write([]byte(`{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`))
 		case "Bearer html-portal":
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = w.Write([]byte(`<html>login</html>`))
 		default:
-			_, _ = w.Write([]byte(fmt.Sprintf(`{"cloudaicompanionProject":"real-proj-%d"}`, n)))
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"real-proj-direct"}`))
 		}
 	}))
 	defer srv.Close()
 
-	// 非 JSON 响应仍报错阻断，不盲目生成项目 ID
-	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-html"}, "html-portal", nil, nil); err == nil || proj != "" {
-		t.Fatalf("non-JSON response = (%q, %v), want error", proj, err)
+	// 非 JSON 响应报错阻断
+	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-html"}, "html-portal", nil, nil); !errors.Is(err, ErrInvalidCloudCodeProjectResponse) || proj != "" {
+		t.Fatalf("non-JSON response = (%q, %v), want ErrInvalidCloudCodeProjectResponse", proj, err)
 	}
 
-	// 合法 JSON 缺失 cloudaicompanionProject 时自动生成 GCP 风格随机项目 ID 并触发写回
-	var synthSaved string
-	proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", nil, func(_ model.AccountInfo, p string) error {
-		synthSaved = p
+	// 缺失项目且无 allowedTiers 直接报错，绝不编造假项目 ID
+	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", nil, nil); !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
+		t.Fatalf("missing project = (%q, %v), want ErrMissingCloudCodeProjectID", proj, err)
+	}
+
+	// 受限账号（ineligibleTiers 且无激活层级）直接中止，不调用 onboardUser
+	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-ineligible"}, "ineligible-account", nil, nil); !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
+		t.Fatalf("ineligible account = (%q, %v), want ErrMissingCloudCodeProjectID", proj, err)
+	}
+
+	// 要求绑定自有 GCP 项目的企业/组织层级不调用 onboardUser，明确报错
+	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-ent"}, "enterprise-user-defined", nil, nil); !errors.Is(err, ErrUserDefinedProjectRequired) || !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
+		t.Fatalf("enterprise account = (%q, %v), want ErrUserDefinedProjectRequired", proj, err)
+	}
+	if onboardCalls.Load() != 0 {
+		t.Fatalf("expected 0 onboardUser calls before consumer onboarding, got %d", onboardCalls.Load())
+	}
+
+	// 未初始化消费级新号自动走 onboardUser LRO 拿到服务端分配的真实项目并持久化
+	var onboardSaved string
+	proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-new"}, "new-consumer", nil, func(_ model.AccountInfo, p string) error {
+		onboardSaved = p
 		return nil
 	})
-	if err != nil || proj == "" || synthSaved != proj || strings.Count(proj, "-") != 2 {
-		t.Fatalf("synthesized project = (%q, %q, %v), want valid 3-segment GCP project ID", proj, synthSaved, err)
+	if err != nil || proj != "onboarded-real-proj" || onboardSaved != "onboarded-real-proj" || onboardCalls.Load() != 2 {
+		t.Fatalf("onboarded project = (%q, %q, %v, calls=%d), want onboarded-real-proj in 2 LRO polls", proj, onboardSaved, err, onboardCalls.Load())
+	}
+	if seenOnboardBody["tierId"] != "free-tier" {
+		t.Fatalf("unexpected onboardUser tierId: %+v", seenOnboardBody)
+	}
+	if _, hasFakeProj := seenOnboardBody["cloudaicompanionProject"]; hasFakeProj {
+		t.Fatalf("consumer onboardUser must not send synthetic cloudaicompanionProject: %+v", seenOnboardBody)
 	}
 
+	// 已有真实项目的账号直接返回，不再调用 onboardUser
 	var resolved string
 	proj, err = ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-real"}, "real-token", nil, func(_ model.AccountInfo, p string) error {
 		resolved = p
 		return nil
 	})
-	if err != nil || proj != "real-proj-3" || resolved != "real-proj-3" {
-		t.Fatalf("real project = (%q, %q, %v)", proj, resolved, err)
+	if err != nil || proj != "real-proj-direct" || resolved != "real-proj-direct" || onboardCalls.Load() != 2 {
+		t.Fatalf("real project = (%q, %q, %v, onboardCalls=%d)", proj, resolved, err, onboardCalls.Load())
 	}
 }

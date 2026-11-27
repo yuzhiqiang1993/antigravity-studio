@@ -68,6 +68,7 @@ func evictIdleConnections(client *http.Client) {
 
 func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	loadCodeAssistOK := false
+	lastLoadBody := ""
 	host := cloudCodeBaseURL()
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
@@ -105,18 +106,12 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 			continue
 		}
 		q.lead = parsed
+		lastLoadBody = body
 		loadCodeAssistOK = true
 		if parsed.ProjectID != "" {
-			if write := q.fetcher.onProjectIDResolved; write != nil {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				if err := write(q.account, parsed.ProjectID); err != nil {
-					return nil, fmt.Errorf("%w: %w", errProjectWrite, err)
-				}
+			if err := q.commitResolvedProjectID(ctx, parsed.ProjectID); err != nil {
+				return nil, err
 			}
-			q.projectID = parsed.ProjectID
-			q.account.CloudCodeProjectID = parsed.ProjectID
 		}
 		if parsed.TierName != "" {
 			name := parsed.TierName
@@ -141,17 +136,53 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 		return nil, fmt.Errorf("拉取账号配额失败: %w", q.lastErr)
 	}
 	if strings.TrimSpace(q.projectID) == "" {
-		synthetic := network.GenerateSyntheticCloudCodeProjectID()
-		if write := q.fetcher.onProjectIDResolved; write != nil {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		return q.resolveMissingTierProject(ctx, host, lastLoadBody)
+	}
+	return nil, nil
+}
+
+func (q *quotaFetch) commitResolvedProjectID(ctx context.Context, projectID string) error {
+	if write := q.fetcher.onProjectIDResolved; write != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := write(q.account, projectID); err != nil {
+			return fmt.Errorf("%w: %w", errProjectWrite, err)
+		}
+	}
+	q.projectID = projectID
+	q.account.CloudCodeProjectID = projectID
+	return nil
+}
+
+func (q *quotaFetch) resolveMissingTierProject(ctx context.Context, host, loadBody string) (*model.AccountQuotaSnapshot, error) {
+	if len(q.lead.IneligibleTiers) > 0 && q.lead.CurrentTierID == "" && q.lead.PaidTierID == "" {
+		reason := strings.TrimSpace(q.lead.IneligibleTiers[0].ReasonMessage)
+		if reason == "" {
+			reason = strings.TrimSpace(q.lead.IneligibleTiers[0].ReasonCode)
+		}
+		return q.forbidden(reason), nil
+	}
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(q.fetcher.userAgentProvider)
+	if uaErr != nil {
+		return nil, uaErr
+	}
+	pid, err := network.TryAutoOnboardFromLoadCodeAssist(ctx, q.client, host, q.token, ua, []byte(loadBody))
+	if err != nil {
+		if httpErr, ok := network.IsCloudCodeProjectHTTPError(err); ok {
+			if httpErr.StatusCode == http.StatusUnauthorized {
+				return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
 			}
-			if err := write(q.account, synthetic); err != nil {
-				return nil, fmt.Errorf("%w: %w", errProjectWrite, err)
+			if httpErr.StatusCode == http.StatusForbidden {
+				if snapshot, fErr := q.checkForbidden("onboardUser", httpErr.Body, true); snapshot != nil || fErr != nil {
+					return snapshot, fErr
+				}
 			}
 		}
-		q.projectID = synthetic
-		q.account.CloudCodeProjectID = synthetic
+		return nil, fmt.Errorf("拉取账号配额失败: %w", err)
+	}
+	if err := q.commitResolvedProjectID(ctx, pid); err != nil {
+		return nil, err
 	}
 	return nil, nil
 }

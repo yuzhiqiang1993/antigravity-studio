@@ -48,6 +48,9 @@ func (s *AccountStore) loadAccounts() error {
 	suppressed := normalizeSuppressedEmails(accData.SuppressedHostSyncEmails)
 
 	activeAccountID, needsNormalize := normalizeActiveAccount(accounts, activeAccountID)
+	if clearLegacySyntheticProjectIDs(accounts) {
+		needsNormalize = true
+	}
 
 	s.mu.Lock()
 	s.accounts = snapshotAccountList(accounts)

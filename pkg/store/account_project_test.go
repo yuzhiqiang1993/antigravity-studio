@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -147,5 +148,50 @@ func TestProjectLateWriteAfterIdentityReplacement(t *testing.T) {
 				t.Fatalf("persisted project = %q, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestAccountStoreClearsLegacySyntheticProjectIDsOnLoad(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	synth := batchAccount("acc-synth", "synth@example.com", "Synth", "tok-s")
+	synth.CloudCodeProjectID = "calm-harbor-k7m2p"
+	real := batchAccount("acc-real", "real@example.com", "Real", "tok-r")
+	real.CloudCodeProjectID = "my-real-gcp-project"
+	custom := batchAccount("acc-custom", "custom@example.com", "Custom", "tok-c")
+	custom.CloudCodeProjectID = "amber-custom-12345"
+
+	raw, err := json.Marshal(model.AccountStoreFile{
+		Version:         1,
+		Accounts:        []model.AccountInfo{synth, real, custom},
+		ActiveAccountID: synth.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.AccountsFile(), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetCloudCodeProjectID(synth); err != nil || got != "" {
+		t.Fatalf("legacy synthetic project should be cleared, got %q err=%v", got, err)
+	}
+	if got, err := s.GetCloudCodeProjectID(real); err != nil || got != "my-real-gcp-project" {
+		t.Fatalf("real project must be preserved, got %q err=%v", got, err)
+	}
+	if got, err := s.GetCloudCodeProjectID(custom); err != nil || got != "amber-custom-12345" {
+		t.Fatalf("non-synthetic 3-segment project must be preserved, got %q err=%v", got, err)
+	}
+
+	// 验证清理结果已原子写回磁盘
+	reloaded, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reloaded.GetCloudCodeProjectID(synth); err != nil || got != "" {
+		t.Fatalf("cleared synthetic project reappeared after reload: %q err=%v", got, err)
 	}
 }

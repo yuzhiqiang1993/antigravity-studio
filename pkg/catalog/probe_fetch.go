@@ -206,7 +206,11 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 						Detail:     fmt.Sprintf("当前代理节点所在地区不支持反重力服务（%s）", reason),
 					}
 				}
-				pid = network.GenerateSyntheticCloudCodeProjectID()
+				onboarded, onboardErr := p.onboardMissingProject(ctx, host, token, body)
+				if onboardErr != nil {
+					return "", onboardErr
+				}
+				pid = onboarded
 			}
 			if onProjectIDResolved != nil {
 				if err := onProjectIDResolved(pid); err != nil {
@@ -225,6 +229,26 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 		return "", lastErr
 	}
 	return "", network.ErrMissingCloudCodeProjectID
+}
+
+func (p *Probe) onboardMissingProject(ctx context.Context, host, token, loadBody string) (string, error) {
+	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(p.userAgentProvider)
+	if uaErr != nil {
+		return "", uaErr
+	}
+	pid, err := network.TryAutoOnboardFromLoadCodeAssist(ctx, p.httpClient, host, token, ua, []byte(loadBody))
+	if err == nil {
+		return pid, nil
+	}
+	if httpErr, ok := network.IsCloudCodeProjectHTTPError(err); ok {
+		if httpErr.StatusCode == http.StatusUnauthorized {
+			return "", errUnauthorized
+		}
+		if nodeErr := network.DescribeUpstreamHTTPFailure("onboardUser", httpErr.StatusCode, httpErr.Body); nodeErr != nil {
+			return "", nodeErr
+		}
+	}
+	return "", err
 }
 
 func (p *Probe) fetchCatalogModels(ctx context.Context, host, token, projectID string, excludedModelIDs []string) (*FetchResult, error) {

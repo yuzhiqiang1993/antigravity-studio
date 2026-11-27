@@ -324,7 +324,21 @@ func TestOfficialModelWithProjectWriter(
 		projectID = strings.TrimSpace(account.CloudCodeProjectID)
 	}
 	if projectID == "" {
-		projectID = GenerateSyntheticCloudCodeProjectID()
+		onboarded, onboardErr := TryAutoOnboardFromLoadCodeAssist(ctx, client, baseURL, account.Tokens.AccessToken, userAgent, loadBody)
+		if onboardErr != nil || onboarded == "" {
+			errMsg := ErrMissingCloudCodeProjectID.Error()
+			if onboardErr != nil {
+				errMsg = onboardErr.Error()
+			}
+			return &model.ModelTestResult{
+				BindingID:  modelID,
+				Status:     "error",
+				LatencyMs:  time.Since(start).Milliseconds(),
+				StatusCode: statusCode,
+				Error:      errMsg,
+			}
+		}
+		projectID = onboarded
 		if writeProject != nil {
 			_ = writeProject(*account, projectID)
 		}

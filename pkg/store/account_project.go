@@ -76,3 +76,47 @@ func projectAccountIndex(accounts []model.AccountInfo, account model.AccountInfo
 	}
 	return idx, nil
 }
+
+var (
+	legacySyntheticProjectAdjectives = map[string]struct{}{
+		"amber": {}, "autumn": {}, "bamboo": {}, "bright": {}, "calm": {}, "cedar": {}, "clear": {}, "cobalt": {},
+		"coral": {}, "cosmic": {}, "gentle": {}, "golden": {}, "lunar": {}, "misty": {}, "quiet": {}, "velvet": {},
+	}
+	legacySyntheticProjectNouns = map[string]struct{}{
+		"aurora": {}, "beacon": {}, "breeze": {}, "canyon": {}, "comet": {}, "falcon": {}, "forest": {}, "glacier": {},
+		"harbor": {}, "horizon": {}, "meadow": {}, "orbit": {}, "prism": {}, "river": {}, "summit": {}, "zephyr": {},
+	}
+)
+
+// isLegacySyntheticCloudCodeProjectID 仅精确匹配历史版本生成的 16x16 词表三段式假项目 ID，
+// 供加载账号文件时一次性清理，避免历史假项目继续作为缓存跳过 loadCodeAssist。
+func isLegacySyntheticCloudCodeProjectID(projectID string) bool {
+	parts := strings.Split(strings.TrimSpace(projectID), "-")
+	if len(parts) != 3 || len(parts[2]) != 5 {
+		return false
+	}
+	if _, ok := legacySyntheticProjectAdjectives[parts[0]]; !ok {
+		return false
+	}
+	if _, ok := legacySyntheticProjectNouns[parts[1]]; !ok {
+		return false
+	}
+	for i := 0; i < len(parts[2]); i++ {
+		c := parts[2][i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+func clearLegacySyntheticProjectIDs(accounts []model.AccountInfo) bool {
+	cleared := false
+	for i := range accounts {
+		if isLegacySyntheticCloudCodeProjectID(accounts[i].CloudCodeProjectID) {
+			accounts[i].CloudCodeProjectID = ""
+			cleared = true
+		}
+	}
+	return cleared
+}

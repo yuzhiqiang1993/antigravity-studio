@@ -99,19 +99,35 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		}
 	})
 
-	t.Run("missing cloudaicompanionProject synthesizes fallback project and fetches quota", func(t *testing.T) {
+	t.Run("missing project aborts without synthetic fallback, preserves ineligibleTiers, and auto-onboards new consumer", func(t *testing.T) {
+		t.Cleanup(network.ResetOnboardPacingForTest(nil, nil))
+		var stage2Or3Calls atomic.Int32
+		var onboardCalls atomic.Int32
 		var seenSummaryProj, seenModelsProj, persistedProj string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var body map[string]string
+			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			auth := r.Header.Get("Authorization")
 			switch r.URL.Path {
 			case "/v1internal:loadCodeAssist":
-				_, _ = io.WriteString(w, `{"currentTier":{"id":"free-tier"}}`)
+				switch auth {
+				case "Bearer tok-missing":
+					_, _ = io.WriteString(w, `{"currentTier":{"id":"free-tier"}}`)
+				case "Bearer tok-ineligible":
+					_, _ = io.WriteString(w, `{"ineligibleTiers":[{"tierId":"free-tier","reasonCode":"UNSUPPORTED_LOCATION","reasonMessage":"region not supported"}]}`)
+				case "Bearer tok-new":
+					_, _ = io.WriteString(w, `{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`)
+				}
+			case "/v1internal:onboardUser":
+				onboardCalls.Add(1)
+				_, _ = io.WriteString(w, `{"done":true,"response":{"cloudaicompanionProject":{"id":"proj-onboarded-quota"}}}`)
 			case "/v1internal:retrieveUserQuotaSummary":
-				seenSummaryProj = body["project"]
+				stage2Or3Calls.Add(1)
+				seenSummaryProj, _ = body["project"].(string)
 				_, _ = io.WriteString(w, `{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.85}]}]}`)
 			case "/v1internal:fetchAvailableModels":
-				seenModelsProj = body["project"]
+				stage2Or3Calls.Add(1)
+				seenModelsProj, _ = body["project"].(string)
 				_, _ = io.WriteString(w, `{"models":{"gemini-2.5-flash":{"displayName":"Gemini Flash"}}}`)
 			default:
 				w.WriteHeader(http.StatusNotFound)
@@ -125,16 +141,40 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 			persistedProj = pid
 			return nil
 		})
-		snap, err := fetcher.FetchAccountQuota(model.AccountInfo{
+
+		// 1) 无 project 且无 allowedTiers：明确报错，绝不发阶段 2/3 或编造项目 ID
+		if snap, err := fetcher.FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-no-proj",
 			Profile: model.AccountProfile{Tier: model.TierFree},
-			Tokens:  model.OAuthTokens{AccessToken: "tok"},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-missing"},
+		}); !errors.Is(err, network.ErrMissingCloudCodeProjectID) || snap != nil {
+			t.Fatalf("expected ErrMissingCloudCodeProjectID, got snap=%+v err=%v", snap, err)
+		}
+
+		// 2) ineligibleTiers 受限号：阶段 1 直接落盘 IsForbidden 并保留原因，不调用 onboardUser 和阶段 2/3
+		ineligSnap, err := fetcher.FetchAccountQuota(model.AccountInfo{
+			ID:      "acc-ineligible",
+			Profile: model.AccountProfile{Tier: model.TierFree},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-ineligible"},
+		})
+		if err != nil || ineligSnap == nil || !ineligSnap.IsForbidden || ineligSnap.ErrorMessage == nil || !strings.Contains(*ineligSnap.ErrorMessage, "region not supported") {
+			t.Fatalf("expected forbidden snapshot with ineligible reason, got snap=%+v err=%v", ineligSnap, err)
+		}
+		if onboardCalls.Load() != 0 || stage2Or3Calls.Load() != 0 || persistedProj != "" {
+			t.Fatalf("expected 0 onboard/stage2-3 calls for missing/ineligible accounts, got onboard=%d stage23=%d persisted=%q", onboardCalls.Load(), stage2Or3Calls.Load(), persistedProj)
+		}
+
+		// 3) 未初始化新号（带 allowedTiers）：自动 onboardUser 拿到真实项目 ID 并完成配额抓取
+		snap, err := fetcher.FetchAccountQuota(model.AccountInfo{
+			ID:      "acc-new-onboard",
+			Profile: model.AccountProfile{Tier: model.TierFree},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-new"},
 		})
 		if err != nil || snap == nil || snap.IsForbidden || len(snap.Models) != 1 {
-			t.Fatalf("expected successful quota fetch with synthetic project, got snap=%+v err=%v", snap, err)
+			t.Fatalf("expected successful quota fetch after onboardUser, got snap=%+v err=%v", snap, err)
 		}
-		if persistedProj == "" || seenSummaryProj != persistedProj || seenModelsProj != persistedProj {
-			t.Fatalf("expected consistent synthesized project across stages: persisted=%q summary=%q models=%q", persistedProj, seenSummaryProj, seenModelsProj)
+		if onboardCalls.Load() != 1 || persistedProj != "proj-onboarded-quota" || seenSummaryProj != persistedProj || seenModelsProj != persistedProj {
+			t.Fatalf("expected onboarded project across stages: calls=%d persisted=%q summary=%q models=%q", onboardCalls.Load(), persistedProj, seenSummaryProj, seenModelsProj)
 		}
 	})
 
