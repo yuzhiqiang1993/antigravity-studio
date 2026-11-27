@@ -49,7 +49,6 @@ export const ZH_TRAY = {
   trayDispatchNoPoolQuota: '暂无额度数据',
   trayDispatchFiveHourPrefix: '5h',
   trayDispatchWeeklyPrefix: '周',
-  trayDispatchArgonPrefix: 'Argon',
   trayDispatchStrategyNoteToggle: '点击切换策略说明',
   trayDispatchRecentLogsTitle: '最近调度记录',
   trayDispatchFilterAll: '全部 ($count)',

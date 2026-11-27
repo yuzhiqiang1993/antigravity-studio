@@ -4,7 +4,6 @@ import {
   normalizedDisplayGroups,
   resolveQuotaPercent,
 } from './types.ts';
-import { argonQuotaDisplay } from './argonQuota.ts';
 import type { SchedulingGroup } from './modelCapabilities.ts';
 
 export type RelayStandbyRank =
@@ -65,11 +64,6 @@ export function relayAccountPercent(
 ): number | null {
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return null;
   if (family === 'claude' && !isProAccount(account, snapshot)) return null;
-  if (family === 'gemini-argon') {
-    const argon = argonQuotaDisplay(snapshot);
-    if (argon?.state === 'independent' && argon.weekly) return percentOf([argon.weekly]);
-    return argon?.state === 'shared' ? percentOf(familyBuckets(snapshot, 'gemini')) : null;
-  }
   return percentOf(familyBuckets(snapshot, family));
 }
 

@@ -10,8 +10,6 @@ import {
   type AccountCardState,
   type AccountCardUiModel,
   type AccountOperationFeedback,
-  accountMarqueeBeamCount,
-  effectiveArgonActive,
   effectiveClaudeActive,
   effectiveGeminiActive,
   effectiveProChannelTier,
@@ -23,7 +21,6 @@ import {
   normalizedDisplayGroups,
   resolveAccountTier,
 } from '../../../domain/quota/types';
-import { argonQuotaDisplay } from '../../../domain/quota/argonQuota';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import {
   accountCapabilities,
@@ -57,12 +54,9 @@ export interface AccountCardViewModel {
   isRefreshingNow: boolean;
   hostTooltip: string;
   isServingNow: boolean;
-  beamCount: number;
   primaryColor: string;
   isGeminiServing: boolean;
-  isArgonServing: boolean;
   isClaudeServing: boolean;
-  effectiveArgonActive: boolean;
   dotTooltip: string;
   isAuthFailed: boolean;
   isRestricted: boolean;
@@ -77,18 +71,12 @@ export interface AccountCardViewModel {
   groups: QuotaGroup[];
   fiveHour: ModelQuotaInfo | null | undefined;
   weekly: ModelQuotaInfo | null | undefined;
-  argon: ReturnType<typeof argonQuotaDisplay>;
-  argonWeekly: ModelQuotaInfo | null | undefined;
-  hasIndependentArgon: boolean;
   geminiAvailability: AccountModelAvailability;
-  argonAvailability: AccountModelAvailability;
   claudeAvailability: AccountModelAvailability;
   features: FeatureModelCapability[];
-  standardGeminiFeatures: FeatureModelCapability[];
-  advancedGeminiFeatures: FeatureModelCapability[];
+  geminiFeatures: FeatureModelCapability[];
   claudeFeatures: FeatureModelCapability[];
   diagnosis: AccountUrgencyDiagnosis | null;
-  argonDiagnosis: AccountUrgencyDiagnosis | null;
   proxy: AccountProxyConfig | null | undefined;
   effectiveBoundCount: number;
   hasRuntimeBadges: boolean;
@@ -136,8 +124,8 @@ export function useAccountCardViewModel(params: {
         : t('accountsHostTooltipAppCli');
 
   const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
-  const { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, hasIndependentArgon, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
-  const { currentRuntimeBadges, isServingNow, beamCount, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions, currentFamily, hasIndependentArgon);
+  const { capabilities, primaryColor, groups, fiveHour, weekly, geminiAvailability, claudeAvailability, diagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
+  const { currentRuntimeBadges, isServingNow, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions, currentFamily);
 
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
   const proxy = account.proxyConfig;
@@ -149,14 +137,13 @@ export function useAccountCardViewModel(params: {
     quotaSnapshot,
     anomaly,
     groups,
-    argonWeekly
   );
 
-  const { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures } = useCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities, hasIndependentArgon);
+  const { tierStyle, tierTooltip, tierLabelMap, features, geminiFeatures, claudeFeatures } = useCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities);
 
   const { isRefreshingNow, operationFeedback, feedbackColor, feedbackIcon, timeStr } = buildCardFeedback(switchFeedback, refreshFeedback, isRefreshing, quotaSnapshot, account);
 
-  const { isGeminiServing, isArgonServing, isClaudeServing, dotTooltip } = describeCardActivity(state, argonActive, t, isAnyActive, isServingNow, hostTooltip, anomaly);
+  const { isGeminiServing, isClaudeServing, dotTooltip } = describeCardActivity(state, t, isAnyActive, isServingNow, hostTooltip, anomaly);
 
   return {
     account,
@@ -170,12 +157,9 @@ export function useAccountCardViewModel(params: {
     isRefreshingNow,
     hostTooltip,
     isServingNow,
-    beamCount,
     primaryColor,
     isGeminiServing,
-    isArgonServing,
     isClaudeServing,
-    effectiveArgonActive: argonActive,
     dotTooltip,
     isAuthFailed,
     isRestricted,
@@ -190,18 +174,12 @@ export function useAccountCardViewModel(params: {
     groups,
     fiveHour,
     weekly,
-    argon,
-    argonWeekly,
-    hasIndependentArgon,
     geminiAvailability,
-    argonAvailability,
     claudeAvailability,
     features,
-    standardGeminiFeatures,
-    advancedGeminiFeatures,
+    geminiFeatures,
     claudeFeatures,
     diagnosis,
-    argonDiagnosis,
     proxy,
     effectiveBoundCount,
     hasRuntimeBadges,
@@ -223,7 +201,6 @@ function deriveCardAnomalyState(
   quotaSnapshot: AccountQuotaSnapshot | null | undefined,
   anomaly: AccountAnomaly | null,
   groups: QuotaGroup[],
-  argonWeekly: ModelQuotaInfo | null | undefined
 ) {
   const isRestricted = quotaSnapshot?.isForbidden === true;
   const isAnomaly = anomaly != null;
@@ -243,7 +220,7 @@ function deriveCardAnomalyState(
       anomaly.kind === 'no_license' ||
       anomaly.kind === 'region');
   const showAnomalyPanel =
-    anomaly != null && (isTerminalAnomaly || (groups.length === 0 && !argonWeekly));
+    anomaly != null && (isTerminalAnomaly || groups.length === 0);
   return { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel };
 }
 
@@ -252,10 +229,8 @@ function buildCardRuntimeBadges(
   isDark: boolean,
   actions: AccountCardActions,
   currentFamily: 'gemini' | 'claude',
-  hasIndependentArgon: boolean,
 ) {
   const isServingNow = isServingInCurrentTab(state);
-  const beamCount = accountMarqueeBeamCount(state);
   const activeSessions = (state.activeSessions ?? []).filter(isWorkingAccountSession);
   const sessionLabels = (sessions: typeof activeSessions): [string, string][] => sessions.map((session) => [
     String(session.session_id || session.id || ''),
@@ -322,18 +297,12 @@ function buildCardRuntimeBadges(
 
   const currentRuntimeBadges = currentFamily === 'claude'
     ? relayBadges('claude', effectiveClaudeActive(state))
-    : hasIndependentArgon
-      ? relayBadges('gemini', effectiveGeminiActive(state))
-      : renderGroupRelayBadges([
-          { group: 'gemini', active: effectiveGeminiActive(state) },
-          { group: 'gemini-argon', active: effectiveArgonActive(state) },
-        ]);
-  return { currentRuntimeBadges, isServingNow, beamCount, effectiveBoundCount, relayBadges };
+    : relayBadges('gemini', effectiveGeminiActive(state));
+  return { currentRuntimeBadges, isServingNow, effectiveBoundCount, relayBadges };
 }
 
 function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, state: AccountCardState, currentFamily: string) {
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
-  const argon = useMemo(() => argonQuotaDisplay(quotaSnapshot), [quotaSnapshot]);
   const capabilities = accountCapabilities(quotaSnapshot);
 
   const resolveAvail = (group: SchedulingGroup, active: boolean): AccountModelAvailability => {
@@ -342,13 +311,9 @@ function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | u
       ? { state: 'unknown', reason: 'unknown' }
       : result;
   };
-  const argonActive = effectiveArgonActive(state);
   const geminiAvailability = resolveAvail('gemini', effectiveGeminiActive(state));
-  const argonAvailability = resolveAvail('gemini-argon', argonActive);
   const claudeAvailability = resolveAvail('claude', effectiveClaudeActive(state));
 
-  const argonWeekly = argon?.state === 'independent' ? argon.weekly : undefined;
-  const hasIndependentArgon = Boolean(argonWeekly);
   const fiveHour = lowestQuota(familyQuotaBuckets(groups, currentFamily, '5h'));
   const weekly = lowestQuota(familyQuotaBuckets(groups, currentFamily, 'weekly'));
 
@@ -357,19 +322,14 @@ function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | u
   const diagnosis = state.isDebugMode
     ? calculateAccountDiagnosis(scoreSnapshot, state.modelTab === 'CLAUDE' ? 'claude' : 'gemini', scoreNowSeconds)
     : null;
-  const argonDiagnosis = state.isDebugMode && state.modelTab === 'GEMINI'
-    ? calculateAccountDiagnosis(scoreSnapshot, 'gemini-argon', scoreNowSeconds)
-    : null;
 
   const primaryColor = state.modelTab === 'CLAUDE'
     ? 'var(--studio-model-claude)'
-    : argonActive && !effectiveGeminiActive(state)
-      ? 'var(--studio-model-argon)'
-      : 'var(--studio-model-gemini)';
-  return { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, hasIndependentArgon, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis };
+    : 'var(--studio-model-gemini)';
+  return { capabilities, primaryColor, groups, fiveHour, weekly, geminiAvailability, claudeAvailability, diagnosis };
 }
 
-function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, t: (key: I18nKey, params?: TranslationParams) => string, tier: string | null, isDark: boolean, capabilities: { argon: Capability; opus55: Capability; cohort: NewModelCohort; }, hasIndependentArgon: boolean) {
+function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, t: (key: I18nKey, params?: TranslationParams) => string, tier: string | null, isDark: boolean, capabilities: { advancedGemini: Capability; opus55: Capability; cohort: NewModelCohort; }) {
   const channelTier = effectiveProChannelTier(quotaSnapshot) ?? account.proChannelTier;
   const tierLabelMap: Record<string, string> = {
     ULTRA: t('accountsTierUltra'),
@@ -387,14 +347,7 @@ function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | un
     });
 
   const features = useMemo(() => extractFeatureCapabilities(quotaSnapshot), [quotaSnapshot]);
-  const standardGeminiFeatures = useMemo(
-    () => features.filter((f) => f.family === 'gemini' && (!hasIndependentArgon || f.quotaPool === 'standard')),
-    [features, hasIndependentArgon]
-  );
-  const advancedGeminiFeatures = useMemo(
-    () => (hasIndependentArgon ? features.filter((f) => f.family === 'gemini' && f.quotaPool === 'advanced') : []),
-    [features, hasIndependentArgon]
-  );
+  const geminiFeatures = useMemo(() => features.filter((f) => f.family === 'gemini'), [features]);
   const claudeFeatures = useMemo(() => features.filter((f) => f.family === 'claude'), [features]);
 
   const tierTooltip = liveCohortEnabled
@@ -404,7 +357,7 @@ function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | un
       : tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
         ? t('accountsTierProGeminiOnlyTooltip')
         : null;
-  return { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures };
+  return { tierStyle, tierTooltip, tierLabelMap, features, geminiFeatures, claudeFeatures };
 }
 
 function buildCardFeedback(switchFeedback: AccountOperationFeedback | null, refreshFeedback: AccountOperationFeedback | null, isRefreshing: boolean, quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel) {
@@ -445,13 +398,11 @@ function buildCardFeedback(switchFeedback: AccountOperationFeedback | null, refr
   return { isRefreshingNow, operationFeedback, feedbackColor, feedbackIcon, timeStr };
 }
 
-function describeCardActivity(state: AccountCardState, argonActive: boolean, t: (key: I18nKey, params?: TranslationParams) => string, isAnyActive: boolean, isServingNow: boolean, hostTooltip: string, anomaly: AccountAnomaly | null) {
+function describeCardActivity(state: AccountCardState, t: (key: I18nKey, params?: TranslationParams) => string, isAnyActive: boolean, isServingNow: boolean, hostTooltip: string, anomaly: AccountAnomaly | null) {
   const isGeminiServing = state.modelTab === 'GEMINI' && effectiveGeminiActive(state);
-  const isArgonServing = state.modelTab === 'GEMINI' && argonActive;
   const isClaudeServing = state.modelTab === 'CLAUDE' && effectiveClaudeActive(state);
   const activeServingGroups: string[] = [];
   if (isGeminiServing) activeServingGroups.push('Gemini');
-  if (isArgonServing) activeServingGroups.push(t('accountsPoolArgonWeeklyLabel'));
   if (isClaudeServing) activeServingGroups.push('Claude');
   const servingTooltip = activeServingGroups.length > 0
     ? t('accountsServingGroupTooltip', { group: activeServingGroups.join(' · ') })
@@ -466,5 +417,5 @@ function describeCardActivity(state: AccountCardState, argonActive: boolean, t: 
       : anomaly != null
         ? anomaly.badgeLabel || anomaly.title || ''
         : t('accountsStandbyDotTooltip');
-  return { isGeminiServing, isArgonServing, isClaudeServing, dotTooltip };
+  return { isGeminiServing, isClaudeServing, dotTooltip };
 }

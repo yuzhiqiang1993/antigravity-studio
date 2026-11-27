@@ -63,7 +63,6 @@ export interface TrayCopy {
     noPoolQuota: string;
     fiveHourPrefix: string;
     weeklyPrefix: string;
-    argonPrefix: string;
     strategyNoteToggle: string;
     recentLogsTitle: string;
     filterAll: (n: number) => string;
@@ -195,7 +194,6 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
       noPoolQuota: t('trayDispatchNoPoolQuota'),
       fiveHourPrefix: t('trayDispatchFiveHourPrefix'),
       weeklyPrefix: t('trayDispatchWeeklyPrefix'),
-      argonPrefix: t('trayDispatchArgonPrefix'),
       strategyNoteToggle: t('trayDispatchStrategyNoteToggle'),
       recentLogsTitle: t('trayDispatchRecentLogsTitle'),
       filterAll: (n) => t('trayDispatchFilterAll', { count: n }),

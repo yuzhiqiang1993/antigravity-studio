@@ -14,9 +14,8 @@ const quota = (id, percentage = 80, extra = {}) => ({
   isExhausted: percentage === 0, resetTimeEpochSeconds: now + 86400, ...extra,
 });
 const pool = (id, percentage = 80, buckets = [quota(`${id}-weekly`, percentage)]) => ({
-  id, family: id === 'gemini-argon' ? 'gemini' : id, label: id, displayName: id, buckets,
+  id, family: id, label: id, displayName: id, buckets,
 });
-const argonModel = quota('gemini-4-argon-high', 80, { window: '5h' });
 const snapshot = (groups = [], models = [], extra = {}) => ({
   accountId: 'a', email: account.email, fetchedAt: now * 1000, tier: 'PRO', isPro: true,
   proChannelTier: 'COMMERCIAL_PAID', groups, models, isError: false, isForbidden: false, ...extra,
@@ -29,7 +28,7 @@ const disabled = { state: 'unavailable', reason: 'disabled' };
 const error = { state: 'error', reason: 'account-error' };
 
 test('UI projection preserves authoritative credential usability without copying credentials', () => {
-  const value = snapshot([pool('gemini'), pool('claude'), pool('gemini-argon')], [argonModel]);
+  const value = snapshot([pool('gemini'), pool('claude')], []);
   for (const flags of [
     { has_usable_credential: true, has_refresh_token: true },
     { has_usable_credential: true, has_refresh_token: false },
@@ -40,7 +39,7 @@ test('UI projection preserves authoritative credential usability without copying
     const card = toUiModel({ id: 'a', status: 'ACTIVE', ...flags, tokens: { refresh_token: 'fake-stale-token' } });
     assert.equal(card.has_usable_credential, flags.has_usable_credential === true);
     assert.equal('tokens' in card, false);
-    for (const group of ['gemini', 'claude', 'gemini-argon']) {
+    for (const group of ['gemini', 'claude']) {
       assert.deepEqual(resolve(card, value, group, false, now), flags.has_usable_credential === true ? available : error);
       assert.deepEqual(resolve(card, value, group, true, now), { state: 'active', reason: 'using' });
     }
@@ -48,14 +47,11 @@ test('UI projection preserves authoritative credential usability without copying
 });
 
 test('absent data and historical AVAILABLE do not prove permission or quota', () => {
-  for (const group of ['gemini', 'gemini-argon', 'claude']) {
+  for (const group of ['gemini', 'claude']) {
     for (const value of [undefined, null, snapshot()]) {
       assert.deepEqual(result(value, group, { geminiStatus: 'AVAILABLE', claudeStatus: 'AVAILABLE' }), unknown);
     }
   }
-  assert.deepEqual(result(snapshot([], [argonModel]), 'gemini-argon'), unknown);
-  // An Argon summary alone is not model permission evidence.
-  assert.deepEqual(result(snapshot([pool('gemini-argon')]), 'gemini-argon'), unknown);
 });
 
 test('real normal quota groups prove capability, including weekly-only and low positive balances', () => {
@@ -67,17 +63,17 @@ test('real normal quota groups prove capability, including weekly-only and low p
 });
 
 test('positive authoritative fraction remains available even when display percentage rounds to zero', () => {
-  for (const group of ['gemini', 'claude', 'gemini-argon']) {
+  for (const group of ['gemini', 'claude']) {
     const bucket = quota(`${group}-weekly`, 0, { remainingFraction: 0.004, isExhausted: false });
-    assert.deepEqual(result(snapshot([pool(group, 0, [bucket])], [argonModel]), group), available);
-    assert.deepEqual(result(snapshot([pool(group, 0, [{ ...bucket, isExhausted: true }])], [argonModel]), group), exhausted);
-    assert.deepEqual(result(snapshot([pool(group, 0, [{ ...bucket, percentage: 1, remainingFraction: 0 }])], [argonModel]), group), exhausted);
+    assert.deepEqual(result(snapshot([pool(group, 0, [bucket])]), group), available);
+    assert.deepEqual(result(snapshot([pool(group, 0, [{ ...bucket, isExhausted: true }])]), group), exhausted);
+    assert.deepEqual(result(snapshot([pool(group, 0, [{ ...bucket, percentage: 1, remainingFraction: 0 }])]), group), exhausted);
   }
 });
 
 test('working overrides both zero quota and confirmed account errors in every group', () => {
-  const value = snapshot([pool('gemini', 0), pool('claude', 0), pool('gemini-argon', 0)], [argonModel], { isForbidden: true });
-  for (const group of ['gemini', 'gemini-argon', 'claude']) {
+  const value = snapshot([pool('gemini', 0), pool('claude', 0)], [], { isForbidden: true });
+  for (const group of ['gemini', 'claude']) {
     assert.deepEqual(result(value, group, { status: 'EXPIRED' }, true), { state: 'active', reason: 'using' });
     assert.deepEqual(result(null, group, {}, true), { state: 'active', reason: 'using' });
   }
@@ -85,7 +81,7 @@ test('working overrides both zero quota and confirmed account errors in every gr
 
 test('confirmed credential and account-level forbidden errors are red; generic failures are not', () => {
   const healthy = snapshot([pool('gemini')]);
-  for (const group of ['gemini', 'gemini-argon', 'claude']) {
+  for (const group of ['gemini', 'claude']) {
     assert.deepEqual(result(healthy, group, { status: 'EXPIRED' }), error);
     assert.deepEqual(result({ ...healthy, isForbidden: true }, group), error);
     for (const errorMessage of ['HTTP 401 Unauthorized', 'invalid_grant', 'token revoked', 'Token 已失效', 'account banned']) {
@@ -105,9 +101,9 @@ test('confirmed credential and account-level forbidden errors are red; generic f
 test('historical screening statuses neither override current evidence nor establish live permission', () => {
   for (const status of ['RESTRICTED', 'RATE_LIMITED', 'AVAILABLE']) {
     const historical = { geminiStatus: status, claudeStatus: status };
-    for (const group of ['gemini', 'claude', 'gemini-argon']) {
-      assert.deepEqual(result(snapshot([pool('gemini'), pool('claude'), pool('gemini-argon')], [argonModel]), group, historical), available);
-      assert.deepEqual(result(snapshot([pool('gemini', 0), pool('claude', 0), pool('gemini-argon', 0)], [argonModel]), group, historical), exhausted);
+    for (const group of ['gemini', 'claude']) {
+      assert.deepEqual(result(snapshot([pool('gemini'), pool('claude')]), group, historical), available);
+      assert.deepEqual(result(snapshot([pool('gemini', 0), pool('claude', 0)]), group, historical), exhausted);
       for (const missing of [null, undefined, snapshot(), snapshot([], [], { isError: true, errorMessage: 'timeout' })]) {
         assert.deepEqual(result(missing, group, historical), unknown);
       }
@@ -116,12 +112,11 @@ test('historical screening statuses neither override current evidence nor establ
 });
 
 test('explicit current Claude denial stays grey and local; a disabled variant does not disable other Claude models', () => {
-  const value = snapshot([pool('gemini'), pool('claude'), pool('gemini-argon')], [
-    argonModel, quota('claude-disabled', 0, { disabled: true }),
+  const value = snapshot([pool('gemini'), pool('claude')], [
+    quota('claude-disabled', 0, { disabled: true }),
   ]);
   assert.deepEqual(result(value, 'claude'), disabled);
   assert.deepEqual(result(value, 'gemini'), available);
-  assert.deepEqual(result(value, 'gemini-argon'), available);
   assert.deepEqual(result(snapshot([pool('claude')], [
     quota('claude-opus-5-5-disabled', 0, { disabled: true }), quota('claude-sonnet-5'),
   ]), 'claude'), available);
@@ -132,42 +127,29 @@ test('authoritative account-wide license/region rejection is red, not a group-mo
     { errorMessage: 'SUBSCRIPTION_REQUIRED: account does not have a valid license' },
     { ineligibleReason: 'UNSUPPORTED_LOCATION', errorMessage: 'unsupported location' },
   ]) {
-    for (const group of ['gemini', 'gemini-argon', 'claude']) {
+    for (const group of ['gemini', 'claude']) {
       assert.deepEqual(result(snapshot([], [], { ...evidence, isForbidden: true }), group), error);
       assert.deepEqual(result(snapshot([], [], { ...evidence, isForbidden: true }), group, {}, true), { state: 'active', reason: 'using' });
       // Ineligible alternative tiers or raw error text alone do not negate valid current evidence.
-      assert.deepEqual(result(snapshot([pool('gemini'), pool('claude'), pool('gemini-argon')], [argonModel], evidence), group), available);
+      assert.deepEqual(result(snapshot([pool('gemini'), pool('claude')], [], evidence), group), available);
     }
   }
 });
 
-test('independent Argon weekly quota and normal families are isolated', () => {
-  const value = snapshot([pool('gemini', 0), pool('claude', 0), pool('gemini-argon', 70)], [argonModel]);
-  assert.deepEqual(result(value), exhausted);
-  assert.deepEqual(result(value, 'claude'), exhausted);
-  assert.deepEqual(result(value, 'gemini-argon'), available);
-  const reverse = snapshot([pool('gemini'), pool('claude'), pool('gemini-argon', 0)], [argonModel]);
-  assert.deepEqual(result(reverse), available);
-  assert.deepEqual(result(reverse, 'claude'), available);
-  assert.deepEqual(result(reverse, 'gemini-argon'), exhausted);
-  assert.deepEqual(result(snapshot([pool('gemini-argon')], [argonModel])), unknown);
-});
-
-test('shared Argon uses actual Gemini windows, never the model balance or Claude quota', () => {
-  const shared = (weekly, fiveHour) => snapshot([pool('gemini', weekly, [
-    quota('gemini-weekly', weekly), quota('gemini-5h', fiveHour, { window: '5h' }),
-  ]), pool('claude', 0)], [{ ...argonModel, percentage: 0, remainingFraction: 0, isExhausted: true }]);
-  assert.deepEqual(result(shared(80, 30), 'gemini-argon'), available);
-  assert.deepEqual(result(shared(80, 0), 'gemini-argon'), exhausted);
-  assert.deepEqual(result(shared(0, 30), 'gemini-argon'), exhausted);
-  assert.deepEqual(result(snapshot([pool('gemini')]), 'gemini-argon'), unknown);
+test('gemini and claude families remain isolated from each other', () => {
+  const value = snapshot([pool('gemini', 0), pool('claude', 70)]);
+  assert.deepEqual(result(value, 'gemini'), exhausted);
+  assert.deepEqual(result(value, 'claude'), available);
+  const reverse = snapshot([pool('gemini', 80), pool('claude', 0)]);
+  assert.deepEqual(result(reverse, 'gemini'), available);
+  assert.deepEqual(result(reverse, 'claude'), exhausted);
 });
 
 test('past resets, including old exhausted balances, are unknown instead of guessed reset capacity', () => {
-  for (const group of ['gemini', 'claude', 'gemini-argon']) {
+  for (const group of ['gemini', 'claude']) {
     for (const percentage of [0, 80]) {
       const bucket = quota(`${group}-weekly`, percentage, { resetTimeEpochSeconds: now });
-      assert.deepEqual(result(snapshot([pool(group, percentage, [bucket])], [argonModel]), group), unknown);
+      assert.deepEqual(result(snapshot([pool(group, percentage, [bucket])]), group), unknown);
     }
   }
   assert.deepEqual(result(snapshot([pool('gemini', 80, [quota('gemini-weekly', 80, {
@@ -182,19 +164,18 @@ test('nonfinite, missing, out-of-range quota and malformed resets never become z
     { remainingFraction: -0.1 }, { remainingFraction: 1.1 }, { resetTimeEpochSeconds: NaN },
     { resetTimeEpochSeconds: undefined, resetTimeIso: 'invalid' }, { window: 'unknown' },
   ]) {
-    for (const group of ['gemini', 'claude', 'gemini-argon']) {
-      assert.deepEqual(result(snapshot([pool(group, 80, [quota(`${group}-weekly`, 80, fields)])], [argonModel]), group), unknown);
+    for (const group of ['gemini', 'claude']) {
+      assert.deepEqual(result(snapshot([pool(group, 80, [quota(`${group}-weekly`, 80, fields)])]), group), unknown);
     }
   }
 });
 
-test('disabled evidence wins over residual quotas, but stays group-scoped and does not mutate inputs', () => {
-  const value = snapshot([pool('gemini'), pool('claude'), pool('gemini-argon')], [
-    argonModel, quota('gemini-4-argon-disabled', 0, { disabled: true }),
+test('disabled evidence wins over residual quotas, stays group-scoped and does not mutate inputs', () => {
+  const value = snapshot([pool('gemini'), pool('claude')], [
+    quota('gemini-disabled', 0, { disabled: true }),
   ]);
   const before = structuredClone(value);
-  assert.deepEqual(result(value, 'gemini-argon'), disabled);
-  assert.deepEqual(result(value), available);
+  assert.deepEqual(result(value, 'gemini'), disabled);
   assert.deepEqual(result(value, 'claude'), available);
   assert.deepEqual(value, before);
   assert.deepEqual(result(snapshot([pool('claude')], [quota('claude-sonnet', 80, { disabled: true })]), 'claude'), disabled);

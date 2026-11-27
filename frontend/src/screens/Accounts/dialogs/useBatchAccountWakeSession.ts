@@ -60,7 +60,7 @@ export function useBatchAccountWakeSession(params: {
   const selectOnlyInactive = useCallback(
     (
       filteredAccounts: AccountInfo[],
-      flags: { wakeGemini: boolean; wakeArgon: boolean; wakeClaude: boolean },
+      flags: { wakeGemini: boolean; wakeClaude: boolean },
     ) => {
       const inactiveIds = collectInactiveWakeAccountIds(filteredAccounts, quotas, flags);
       const scope = new Set(filteredAccounts.map((a) => a.id));

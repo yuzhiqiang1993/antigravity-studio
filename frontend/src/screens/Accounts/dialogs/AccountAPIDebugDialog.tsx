@@ -153,19 +153,19 @@ function useDebugModelSelection(
   const officialCatalog = useModelStore((state) => state.officialCatalog);
 
   const availableModels = useMemo(() => {
-    const isExcluded = (rawId: string, name = '') => {
+    const isExcluded = (rawId: string) => {
       const lower = rawId.trim().toLowerCase();
-      if (!lower || lower.endsWith('-disabled') || lower.includes('argon') || name.toLowerCase().includes('argon')) return true;
+      if (!lower || lower.endsWith('-disabled')) return true;
       if (/^(?:tab_|chat_|internal_)/.test(lower) || lower.includes('checkpointer') || lower.includes('summarizer')) return true;
       return /(?:image|imagen|audio|tts|embedding|veo|live)/.test(lower);
     };
     const list = quotaSnapshot?.models || [];
     let valid = list
-      .filter((m) => !m.disabled && m.id?.trim() && !isExcluded(m.id, m.displayName))
+      .filter((m) => !m.disabled && m.id?.trim() && !isExcluded(m.id))
       .map((m) => ({ id: m.id, displayName: m.displayName || m.id }));
     if (valid.length === 0 && officialCatalog?.models) {
       valid = officialCatalog.models
-        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim() && !isExcluded(m.catalog_model_id, m.display_name))
+        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim() && !isExcluded(m.catalog_model_id))
         .map((m) => ({ id: m.catalog_model_id, displayName: m.display_name || m.catalog_model_id }));
     }
     return [...valid].sort((a, b) => {

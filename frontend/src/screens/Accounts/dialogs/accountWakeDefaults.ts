@@ -3,12 +3,11 @@ import type {
   AccountWakeProgress as BackendWakeProgress,
 } from '../../../ipc/bindings.ts';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { argonQuotaDisplay } from '../../../domain/quota/argonQuota.ts';
 import { familyQuotaBuckets } from '../../../domain/quota/quotaBuckets.ts';
 import { isClaudeEligibleAccount, normalizedDisplayGroups } from '../../../domain/quota/types.ts';
 
 /** 唤醒目标模型族 */
-export type AccountWakeTarget = 'GEMINI' | 'ARGON' | 'CLAUDE';
+export type AccountWakeTarget = 'GEMINI' | 'CLAUDE';
 
 /** 单账号唤醒执行状态 */
 export type AccountWakeStatus =
@@ -30,12 +29,6 @@ export interface AccountWakeItemState {
   geminiSuccess?: boolean | null;
   geminiAssignedStatus?: string | null;
   geminiSkipped?: boolean | null;
-  argonModel?: string | null;
-  argonMessage?: string | null;
-  argonResponse?: string | null;
-  argonSuccess?: boolean | null;
-  argonAssignedStatus?: string | null;
-  argonSkipped?: boolean | null;
   claudeModel?: string | null;
   claudeMessage?: string | null;
   claudeResponse?: string | null;
@@ -80,7 +73,6 @@ export interface WakeModelOption {
 export interface SingleWakeSession {
   progress: DialogWakeProgress;
   wakeGemini: boolean;
-  wakeArgon: boolean;
   wakeClaude: boolean;
   wakePrompt: string;
   startedAtMs: number;
@@ -124,12 +116,6 @@ export function mapBackendWakeItemState(
     geminiSuccess: state.gemini_success ?? null,
     geminiAssignedStatus: state.gemini_assigned_status ?? null,
     geminiSkipped: state.gemini_skipped ?? null,
-    argonModel: state.argon_model ?? null,
-    argonMessage: state.argon_message ?? null,
-    argonResponse: state.argon_response ?? null,
-    argonSuccess: state.argon_success ?? null,
-    argonAssignedStatus: state.argon_assigned_status ?? null,
-    argonSkipped: state.argon_skipped ?? null,
     claudeModel: state.claude_model ?? null,
     claudeMessage: state.claude_message ?? null,
     claudeResponse: state.claude_response ?? null,
@@ -174,7 +160,6 @@ export function collectInactiveWakeAccountIds(
   quotas: Record<string, AccountQuotaSnapshot>,
   options: {
     wakeGemini: boolean;
-    wakeArgon: boolean;
     wakeClaude: boolean;
     nowEpochSeconds?: number;
   },
@@ -190,14 +175,9 @@ export function collectInactiveWakeAccountIds(
     }
     const geminiActive = hasActiveFamilyFiveHourWindow(snapshot, 'gemini', now);
     const claudeActive = hasActiveFamilyFiveHourWindow(snapshot, 'claude', now);
-    const argonDisp = argonQuotaDisplay(snapshot);
-    const argonActive = argonDisp?.weekly?.resetTimeEpochSeconds
-      ? (argonDisp.weekly.resetTimeEpochSeconds ?? 0) > now
-      : geminiActive;
 
     const inactive =
       (options.wakeGemini && !geminiActive) ||
-      (options.wakeArgon && argonDisp?.state === 'independent' && !argonActive) ||
       (options.wakeClaude && isClaudeEligibleAccount(acc, snapshot) && !claudeActive);
     if (inactive) inactiveIds.push(acc.id);
   }

@@ -10,20 +10,18 @@ import {
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { isClaudeEligibleAccount } from '../../../domain/quota/types';
-import { argonQuotaDisplay } from '../../../domain/quota/argonQuota';
-import { familyFiveHourCountdown, resolveArgonWeeklyInfo } from './AccountWakeComponents';
+import { familyFiveHourCountdown } from './AccountWakeComponents';
 
 /**
  * 唤醒向导 Step 2：模型与参数
  *
  * 遵循 App M3 统一主题色与低饱和表面层次：
- * 三列等宽双行选择卡（Gemini / Gemini 4 Argon / Claude），完整展示模型族名称与当前配额窗口状态，
+ * 两列等宽双行选择卡（Gemini / Claude），完整展示模型族名称与当前配额窗口状态，
  * 不堆叠高饱和多色块或冗余厂商标签。
  */
 export interface AccountWakeStepConfigureViewProps {
   selectedCount: number;
   wakeGemini: boolean;
-  wakeArgon: boolean;
   wakeClaude: boolean;
   effectiveConcurrency: number;
   recommendedConcurrency: number;
@@ -33,7 +31,6 @@ export interface AccountWakeStepConfigureViewProps {
   singleAccount?: AccountInfo | null;
   singleSnapshot?: AccountQuotaSnapshot | null;
   onToggleWakeGemini: (checked: boolean) => void;
-  onToggleWakeArgon: (checked: boolean) => void;
   onToggleWakeClaude: (checked: boolean) => void;
   onConcurrencyChange: (value: number) => void;
   onPromptChange: (value: string) => void;
@@ -48,7 +45,6 @@ interface FamilyStatusMeta {
 export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureViewProps> = ({
   selectedCount,
   wakeGemini,
-  wakeArgon,
   wakeClaude,
   effectiveConcurrency,
   recommendedConcurrency,
@@ -58,7 +54,6 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
   singleAccount,
   singleSnapshot,
   onToggleWakeGemini,
-  onToggleWakeArgon,
   onToggleWakeClaude,
   onConcurrencyChange,
   onPromptChange,
@@ -68,7 +63,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
 
   const minConcurrency = 1;
   const maxConcurrency = Math.max(selectedCount, 1);
-  const activeCount = (wakeGemini ? 1 : 0) + (wakeArgon ? 1 : 0) + (wakeClaude ? 1 : 0);
+  const activeCount = (wakeGemini ? 1 : 0) + (wakeClaude ? 1 : 0);
   const now = Math.floor(Date.now() / 1000);
 
   // 解析单账号模式下各模型族的实时窗口状态，内聚到选择卡副行，避免与顶栏重复展示
@@ -80,31 +75,6 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
     return cd
       ? { text: `5H · ${cd}`, tone: 'active' }
       : { text: `5H · ${t('accountsWakeWindowInactive')}`, tone: 'inactive' };
-  })();
-
-  const argonStatus: FamilyStatusMeta = (() => {
-    if (!singleAccount) {
-      return { text: t('accountsWakeTargetAutoDetectBadge'), tone: 'inactive' };
-    }
-    const disp = singleSnapshot ? argonQuotaDisplay(singleSnapshot) : null;
-    if (disp?.state === 'disabled') {
-      return { text: t('accountsWakeTargetSkippedReason'), tone: 'unavailable' };
-    }
-    const weekly = resolveArgonWeeklyInfo(singleSnapshot, now, {
-      shared: t('accountsWakePillShared'),
-      exhausted: t('accountsWakePillExhausted'),
-    });
-    if (disp?.state === 'independent') {
-      const detail = weekly?.displayText ? ` · ${weekly.displayText}` : '';
-      return {
-        text: `${t('accountsWakePoolIndependent')}${detail}`,
-        tone: weekly?.isExhausted ? 'inactive' : 'active',
-      };
-    }
-    if (disp?.state === 'shared') {
-      return { text: t('accountsWakePoolSharedGemini'), tone: 'active' };
-    }
-    return { text: t('accountsWakeTargetAutoDetectBadge'), tone: 'inactive' };
   })();
 
   const claudeStatus: FamilyStatusMeta = (() => {
@@ -122,21 +92,14 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5">
-      {/* 1. 目标模型族三列统一 M3 选择卡 */}
-      <div className="grid w-full grid-cols-3 gap-2.5">
+      {/* 1. 目标模型族两列统一 M3 选择卡 */}
+      <div className="grid w-full grid-cols-2 gap-2.5">
         <FamilyDeckCard
           checked={wakeGemini}
           title={t('accountsWakeTargetGemini')}
           status={geminiStatus}
           canToggle={!wakeGemini || activeCount > 1}
           onToggle={onToggleWakeGemini}
-        />
-        <FamilyDeckCard
-          checked={wakeArgon}
-          title={t('accountsWakeTargetArgon')}
-          status={argonStatus}
-          canToggle={!wakeArgon || activeCount > 1}
-          onToggle={onToggleWakeArgon}
         />
         <FamilyDeckCard
           checked={wakeClaude}

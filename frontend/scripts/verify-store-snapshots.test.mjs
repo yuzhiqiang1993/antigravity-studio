@@ -336,7 +336,7 @@ test('attribution-only events are not suppressed by the in-flight progress compa
     requested_model_id: 'requested', runtime_model_id: 'gemini-4-argon-high',
     upstream_model_id: 'upstream', response_model_id: 'response', routing_strategy: 'ROUND_ROBIN',
     decision_reason: 'FALLBACK', host_account_email: 'host@example.invalid',
-    provider_name: 'provider', status_code: 429, scheduling_group: 'gemini-argon',
+    provider_name: 'provider', status_code: 429, scheduling_group: 'claude',
   })) {
     inFlight.setActiveSessions([base]);
     inFlight.setActiveSessions([{ ...base, [field]: value }]);

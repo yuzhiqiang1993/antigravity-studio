@@ -1,12 +1,9 @@
-import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../types';
-import { capabilityModelBaseKey, isArgonModel, isIndependentArgonGroup, isMisclassifiedSharedGeminiGroup } from './argonQuota.ts';
-
-export { isArgonModel };
+import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 
 export type Capability = 'supported' | 'disabled' | 'unknown';
 export type NewModelCohort = 'enabled' | 'unopened' | 'partial' | 'unknown';
-export type CapabilityFilter = 'all' | 'argon' | 'opus55' | 'hydrogen';
-export type SchedulingGroup = 'gemini' | 'gemini-argon' | 'claude';
+export type CapabilityFilter = 'all' | 'opus55' | 'hydrogen';
+export type SchedulingGroup = 'gemini' | 'claude';
 
 export interface ModelCapabilityCandidate extends Pick<ModelQuotaInfo, 'id'> {
   family?: string;
@@ -20,13 +17,20 @@ export interface ModelCapabilityCandidate extends Pick<ModelQuotaInfo, 'id'> {
 
 export interface FeatureModelCapability {
   key: string;              // 基于接口展示名归一化的唯一键
-  displayName: string;      // 接口返回并去除思考档位后缀的原始名称（如 'Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 3.8 Flash'）
+  displayName: string;      // 接口返回并去除思考档位后缀的原始名称（如 'Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 3.8 Flash'）
   family: 'gemini' | 'claude';
-  quotaPool: 'standard' | 'advanced'; // 'standard' 归属上方主配额块，'advanced' 归属下方高级配额块
   status: 'supported' | 'disabled' | 'notice';
   tagTitle?: string;
   tagDescription?: string;
   sortOrder?: number;
+}
+
+function capabilityModelBaseKey(raw?: string | null): string {
+  let lower = String(raw || '').trim().toLowerCase().replace(/^models\//, '');
+  while (/(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$/i.test(lower)) {
+    lower = lower.replace(/(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$/i, '');
+  }
+  return lower;
 }
 
 /** 仅剥离思考档位后缀，保留完整模型名（如 'Orchestrator (Argon)' 保留 '(Argon)'）。 */
@@ -81,85 +85,12 @@ function bucketMatchesModel(model: ModelQuotaInfo, bucket: ModelQuotaInfo): bool
   return Math.abs((model.remainingFraction ?? 0) - (bucket.remainingFraction ?? 0)) <= 0.005;
 }
 
-function resolveGeminiAdvGroups(snapshot: AccountQuotaSnapshot): { stdGroup?: QuotaGroup; advGroups: QuotaGroup[] } {
-  const geminiGroups = (snapshot.groups || []).filter(
-    (g) => (g.family || '').toLowerCase() === 'gemini' || (g.id || '').toLowerCase().startsWith('gemini')
-  );
-  const stdGroup = geminiGroups.find(
-    (g) => isMisclassifiedSharedGeminiGroup(g) || (!isIndependentArgonGroup(g) && ((g.id || '').toLowerCase() === 'gemini' || !g.id || !(g.id || '').toLowerCase().includes('-')))
-  );
-  const advGroups = geminiGroups.filter(
-    (g) => !isMisclassifiedSharedGeminiGroup(g) && (isIndependentArgonGroup(g) || (g.id && g.id.toLowerCase() !== 'gemini' && (stdGroup == null || g.id !== stdGroup.id)))
-  );
-  return { stdGroup, advGroups };
-}
-
-/**
- * 纯基于接口返回的配额分组（groups）与基准模型（models）比对，
- * 动态判定已开通模型属于常规 Gemini 配额池（'standard'）还是独立高级周配额池（'advanced'）。
- */
-function resolveGeminiQuotaPool(
-  activeItems: ModelQuotaInfo[],
-  snapshot: AccountQuotaSnapshot,
-  baselineStdModels: ModelQuotaInfo[],
-): 'standard' | 'advanced' {
-  const { stdGroup, advGroups } = resolveGeminiAdvGroups(snapshot);
-
-  const stdBuckets = stdGroup?.buckets || [];
-  const stdFiveHourBuckets = stdBuckets.filter((b) => b.window === '5h');
-  const advBuckets = advGroups.flatMap((g) => g.buckets || []);
-
-  const matchesStd5h = stdFiveHourBuckets.length > 0 && activeItems.some((m) => stdFiveHourBuckets.some((b) => bucketMatchesModel(m, b)));
-  const matchesStd = stdBuckets.length > 0 && activeItems.some((m) => stdBuckets.some((b) => bucketMatchesModel(m, b)));
-  const matchesAdv = advBuckets.length > 0 && activeItems.some((m) => advBuckets.some((b) => bucketMatchesModel(m, b)));
-
-  if (matchesStd5h && !matchesAdv) return 'standard';
-  if (matchesAdv && (!matchesStd || activeItems.some((m) => m.window === 'weekly'))) return 'advanced';
-  if (matchesStd && !matchesAdv) return 'standard';
-
-  // 若 groups 未提供完整桶信息，回退至与常规 Gemini 模型对比 quotaInfo
-  if (baselineStdModels.length > 0) {
-    const matchesBaseline = activeItems.some((m) => baselineStdModels.some((base) => bucketMatchesModel(m, base)));
-    if (matchesBaseline && !matchesAdv) return 'standard';
-  }
-
-  return advBuckets.length > 0 || activeItems.some((m) => m.window === 'weekly') ? 'advanced' : 'standard';
-}
-
-/**
- * 对未开通模型（无 quotaInfo）决定展示归属区：
- * - 当快照明确处于统一 Gemini 共享池（有 groups 且无独立高级组）时，统一归入 'standard'；
- * - 仅在存在独立高级周池或纯模型旧快照下，才将 Argon / Carbon 等归入 'advanced'。
- */
-function resolveDisabledGeminiQuotaPool(
-  item: ModelQuotaInfo,
-  displayName: string,
-  snapshot: AccountQuotaSnapshot,
-): 'standard' | 'advanced' {
-  const hasGroups = (snapshot.groups || []).length > 0;
-  if (hasGroups && resolveGeminiAdvGroups(snapshot).advGroups.length === 0) {
-    return 'standard';
-  }
-  const identity = `${item.id || ''} ${displayName}`;
-  if (/\bargon\b/i.test(identity)) {
-    return 'advanced';
-  }
-  const desc = String(item.tagDescription || '');
-  if (/\bultra\b/i.test(desc) && !/\bpro\b/i.test(desc)) {
-    return 'advanced';
-  }
-  if (/\bcarbon\b/i.test(identity)) {
-    return 'advanced';
-  }
-  return 'standard';
-}
-
 /** 判定模型在卡片中所属页签族（'gemini' | 'claude'），完全由接口 family 与配额桶比对决定。 */
 function resolveTabFamily(m: ModelQuotaInfo, snapshot: AccountQuotaSnapshot): 'gemini' | 'claude' | null {
   const fam = (m.family || '').toLowerCase();
   const lowerID = String(m.id || '').toLowerCase();
   const lowerName = String(m.displayName || '').toLowerCase();
-  if (fam === 'gemini' || lowerID.includes('gemini') || lowerName.includes('gemini') || lowerName.includes('argon')) {
+  if (fam === 'gemini' || lowerID.includes('gemini') || lowerName.includes('gemini') || /\b(?:neon|carbon|hydrogen|argon)\b/i.test(lowerName)) {
     return 'gemini';
   }
   // 在 Antigravity 配额汇总中，Claude 与 GPT/3P 共享 Claude 池
@@ -186,12 +117,6 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
   const candidateModels = snapshot.models.filter((m) => !isInternalOrSyntheticModel(m.id));
   const hasAgentSorts = candidateModels.some((m) => m.agentSortOrder != null);
 
-  const baselineStdGeminiModels = candidateModels.filter((m) => {
-    const fam = (m.family || '').toLowerCase();
-    const id = String(m.id || '').toLowerCase();
-    return (fam === 'gemini' || id.includes('gemini')) && !m.disabled && !m.tagTitle && extractGeminiFeatureCode(m.id) === null;
-  });
-
   // 按（页签族 + 去除档位后的模型显示名）归并同一模型的 Low/Med/High/XHigh 变体
   const grouped = new Map<string, {
     family: 'gemini' | 'claude';
@@ -212,7 +137,7 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
       const lowerID = String(m.id || '').toLowerCase();
       if (family === 'gemini') {
         const isKeep = Boolean(m.tagTitle) || Boolean(m.disabled) || extractGeminiFeatureCode(m.id) !== null ||
-          /gemini-3\.8\b|argon|orchestrator/i.test(`${lowerID} ${m.displayName || ''}`);
+          /gemini-3\.8\b|orchestrator/i.test(`${lowerID} ${m.displayName || ''}`);
         if (!isKeep) continue;
       } else {
         const isKeep = Boolean(m.tagTitle) || Boolean(m.disabled) || /claude-(?:opus|sonnet|haiku)-\d+/i.test(lowerID);
@@ -243,14 +168,10 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
     if (activeItems.length > 0) {
       const noticeItem = activeItems.find((m) => isNoticeTagTitle(m.tagTitle));
       const status: FeatureModelCapability['status'] = noticeItem ? 'notice' : 'supported';
-      const quotaPool: 'standard' | 'advanced' = group.family === 'gemini'
-        ? resolveGeminiQuotaPool(activeItems, snapshot, baselineStdGeminiModels)
-        : 'standard';
       entries.push({
         key,
         displayName: group.displayName,
         family: group.family,
-        quotaPool,
         status,
         tagTitle: (noticeItem || sample).tagTitle || undefined,
         tagDescription: (noticeItem || sample).tagDescription || undefined,
@@ -261,9 +182,6 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
         key,
         displayName: group.displayName,
         family: group.family,
-        quotaPool: group.family === 'gemini'
-          ? resolveDisabledGeminiQuotaPool(disabledItem, group.displayName, snapshot)
-          : 'standard',
         status: 'disabled',
         tagTitle: disabledItem.tagTitle || undefined,
         tagDescription: disabledItem.tagDescription || undefined,
@@ -311,7 +229,6 @@ const ADVANCED_GEMINI_COHORT_ID_RE =
 const MIN_ADVANCED_OPUS_SCORE = 1550; // Claude Opus 5.5+（排除旧世代 Claude Opus 4.x）
 
 function isAdvancedGeminiCohortModel(model: ModelQuotaInfo): boolean {
-  if (isArgonModel(model)) return true;
   const lowerID = String(model.id || '').trim().toLowerCase();
   if (!lowerID || model.isInternal || isInternalOrSyntheticModel(lowerID) || /^not[-_\s]/i.test(lowerID)) {
     return false;
@@ -356,18 +273,16 @@ function highTierClaudeCapability(snapshot: AccountQuotaSnapshot | null | undefi
 }
 
 export function accountCapabilities(snapshot?: AccountQuotaSnapshot | null) {
-  const argon = capability(snapshot, isArgonModel);
   const advancedGemini = capability(snapshot, isAdvancedGeminiCohortModel);
   const opus55 = highTierClaudeCapability(snapshot);
   const cohort: NewModelCohort = advancedGemini === 'supported' && opus55 === 'supported' ? 'enabled'
     : advancedGemini === 'disabled' && opus55 === 'disabled' ? 'unopened'
     : advancedGemini === 'supported' || opus55 === 'supported' ? 'partial' : 'unknown';
-  return { argon, opus55, cohort };
+  return { advancedGemini, opus55, cohort };
 }
 export function matchesCapabilityFilter(snapshot: AccountQuotaSnapshot | undefined, filter: CapabilityFilter): boolean {
   const capabilities = accountCapabilities(snapshot);
   switch (filter) {
-    case 'argon': return capabilities.argon === 'supported';
     case 'opus55': return capabilities.opus55 === 'supported';
     case 'hydrogen': {
       if (!snapshot) return false;
@@ -378,12 +293,11 @@ export function matchesCapabilityFilter(snapshot: AccountQuotaSnapshot | undefin
   }
 }
 
-/** Runtime records keep their explicit group; a Gemini family alone never proves Argon. */
+/** Runtime records keep their explicit group; all Gemini models share the unified gemini group. */
 export function runtimeSchedulingGroup(record: Record<string, unknown>): SchedulingGroup | null {
   const group = String(record.scheduling_group || record.group || '').toLowerCase();
-  if (group === 'gemini-argon' || group === 'gemini' || group === 'claude') return group;
+  if (group === 'gemini' || group === 'claude') return group;
   const explicit = String(record.family || record.model_family || '').toLowerCase();
-  if (explicit === 'gemini-argon') return 'gemini-argon';
   const id = String(
     record.canonical_model_id ||
     record.canonicalModelId ||
@@ -396,9 +310,6 @@ export function runtimeSchedulingGroup(record: Record<string, unknown>): Schedul
     ''
   ).toLowerCase();
   const display = String(record.display_name || record.displayName || '').toLowerCase();
-  if (/argon/.test(id) || /\bargon\b/.test(display) || id.replace(/^models\//, '') === 'gemini-pro-orchestrator-g1-pro') {
-    return 'gemini-argon';
-  }
   if (id.includes('claude')) return 'claude';
   if (id.includes('gemini')) return 'gemini';
   if (display.includes('claude')) return 'claude';
@@ -417,12 +328,11 @@ export function formatFeatureCapabilityTooltip(
 }
 
 /**
- * 在卡片能力区展示时，剥除分区标题已表达的冗余家族/池前缀与括号标识，
+ * 在卡片能力区展示时，剥除分区标题已表达的冗余家族前缀，
  * 保留模型核心代号或版本后缀；完整全称仍在悬浮提示中保留。
  */
 export function formatCompactFeatureLabel(
-  feat: Pick<FeatureModelCapability, 'displayName' | 'family' | 'quotaPool'>,
-  siblingFeatures?: ReadonlyArray<Pick<FeatureModelCapability, 'displayName'>>,
+  feat: Pick<FeatureModelCapability, 'displayName' | 'family'>,
 ): string {
   let label = String(feat.displayName || '').trim();
   if (!label) return '';
@@ -441,23 +351,6 @@ export function formatCompactFeatureLabel(
     const claudeModel = /^Claude\s+(.+)$/i.exec(label);
     if (claudeModel && claudeModel[1].trim()) {
       label = claudeModel[1].trim();
-    }
-  }
-
-  if (feat.quotaPool === 'advanced') {
-    const roleMatch = /^(Orchestrator|Worker)\s*\(/i.exec(label);
-    const hasMultipleSameRole = Boolean(
-      roleMatch &&
-      siblingFeatures &&
-      siblingFeatures.filter((item) =>
-        new RegExp(`^${roleMatch[1]}\\b`, 'i').test(String(item.displayName || '').trim()),
-      ).length > 1,
-    );
-    if (!hasMultipleSameRole) {
-      const withoutArgonTag = label.replace(/\s*\(Argon\)\s*$/i, '').trim();
-      if (withoutArgonTag) {
-        label = withoutArgonTag;
-      }
     }
   }
 

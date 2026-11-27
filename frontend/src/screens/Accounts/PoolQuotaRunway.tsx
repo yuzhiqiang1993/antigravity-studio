@@ -58,7 +58,6 @@ export const PoolQuotaAction: React.FC<{
   const activeSummary = summaries.find((s) => s.family === activeFamily);
   const fiveHour = activeSummary?.fiveHour ?? activeSummary?.effectiveCapacity ?? null;
   const weekly = activeSummary?.weekly ?? null;
-  const argonWeekly = summaries.find((s) => s.family === 'gemini-argon')?.weekly ?? null;
 
   return (
     <div className="relative max-w-full">
@@ -81,9 +80,6 @@ export const PoolQuotaAction: React.FC<{
           />
           <PoolWindowCompactIndicator label={t('accountsPoolQuotaFiveHourLabel')} quota={fiveHour} />
           <PoolWindowCompactIndicator label={t('accountsPoolQuotaWeeklyLabel')} quota={weekly} />
-          {!isClaudeActive && argonWeekly && (
-            <PoolWindowCompactIndicator label={t('accountsPoolArgonWeeklyLabel')} quota={argonWeekly} />
-          )}
           <ChevronDownIcon
             size={14}
             style={{ color: 'var(--studio-icon-base, #334155)' }}
@@ -114,9 +110,8 @@ const PoolQuotaRunway: React.FC<{
   const { t } = useTranslation();
   const family = modelTab === 'CLAUDE' ? 'claude' : 'gemini';
   const summary = summaries.find((s) => s.family === family);
-  const argon = family === 'gemini' ? summaries.find((s) => s.family === 'gemini-argon') : undefined;
 
-  if (!summary && !argon) {
+  if (!summary) {
     return (
       <div className="flex flex-col gap-2">
         <span className="text-[13px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
@@ -132,28 +127,19 @@ const PoolQuotaRunway: React.FC<{
   const rows: {
     label: string;
     quota: PoolWindowQuota | null;
-    independent?: boolean;
     exhaustedKey: 'accountsPoolQuotaFiveHourExhaustedCount' | 'accountsPoolQuotaWeeklyExhaustedCount';
   }[] = [
       {
         label: t('accountsPoolQuotaFiveHourFullLabel'),
-        quota: summary?.fiveHour ?? null,
+        quota: summary.fiveHour ?? null,
         exhaustedKey: 'accountsPoolQuotaFiveHourExhaustedCount',
       },
       {
         label: t('accountsPoolQuotaWeeklyFullLabel'),
-        quota: summary?.weekly ?? null,
+        quota: summary.weekly ?? null,
         exhaustedKey: 'accountsPoolQuotaWeeklyExhaustedCount',
       },
     ];
-  if (family === 'gemini' && (argon?.weekly?.validAccounts ?? 0) > 0) {
-    rows.push({
-      label: t('accountsArgonWeekly'),
-      quota: argon?.weekly ?? null,
-      independent: true,
-      exhaustedKey: 'accountsPoolQuotaWeeklyExhaustedCount',
-    });
-  }
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -161,7 +147,7 @@ const PoolQuotaRunway: React.FC<{
         {t('accountsPoolQuotaOverview')}
       </span>
 
-      {rows.map(({ label, quota, independent, exhaustedKey }) => (
+      {rows.map(({ label, quota, exhaustedKey }) => (
         <div key={label} className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <span
@@ -193,7 +179,7 @@ const PoolQuotaRunway: React.FC<{
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[11px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
-              {t(independent ? 'accountsPoolArgonIndependentCount' : 'accountsPoolQuotaSampleCount', {
+              {t('accountsPoolQuotaSampleCount', {
                 count: quota?.validAccounts ?? 0,
               })}
             </span>
@@ -206,11 +192,6 @@ const PoolQuotaRunway: React.FC<{
         </div>
       ))}
 
-      {(argon?.sharedAccounts ?? 0) > 0 && (
-        <span className="text-[11px] text-[var(--studio-text-secondary)]">
-          {t('accountsPoolArgonSharedCount', { count: argon?.sharedAccounts ?? 0 })}
-        </span>
-      )}
       <p className="mt-1 border-t border-[var(--md-sys-color-outline-variant)] pt-2 text-[11px] text-[var(--studio-text-muted)]">
         {t('accountsPoolQuotaKnownOnly')}
       </p>

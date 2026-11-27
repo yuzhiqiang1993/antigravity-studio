@@ -69,7 +69,6 @@ export function resolveUnimportedHostEmail(
 export type AccountRuntimeSession = Record<string, unknown>;
 export interface AccountModelActivity {
   gemini: boolean;
-  argon: boolean;
   claude: boolean;
   sessions: AccountRuntimeSession[];
 }
@@ -136,9 +135,8 @@ export function collectAccountModelActivity(
     const email = accountEmail(session);
     const account = id ? byId.get(id) : email ? byEmail.get(email) : undefined;
     if (!account) continue;
-    const activity = result.get(account.id) ?? { gemini: false, argon: false, claude: false, sessions: [] };
-    if (group === 'gemini-argon') activity.argon = true;
-    else if (group === 'gemini') activity.gemini = true;
+    const activity = result.get(account.id) ?? { gemini: false, claude: false, sessions: [] };
+    if (group === 'gemini') activity.gemini = true;
     else activity.claude = true;
     activity.sessions.push(session);
     result.set(account.id, activity);

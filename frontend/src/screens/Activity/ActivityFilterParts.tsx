@@ -22,7 +22,7 @@ export const SOURCE_LABELS: Record<string, { label: string; desc: string }> = {
 
 export function getModelFamily(modelId: string): { name: string; badgeClass: string } {
   const lower = modelId.toLowerCase();
-  if (lower.includes('gemini') || lower.includes('argon')) {
+  if (lower.includes('gemini')) {
     return { name: 'Gemini', badgeClass: 'studio-badge-info' };
   }
   if (lower.includes('claude')) {

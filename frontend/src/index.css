@@ -159,9 +159,8 @@
   --studio-feature-info-bg: #F1F5F9;
   --studio-feature-border: #CBD5E1;
 
-  /* 运行态分组色：保持主题的感知亮度/彩度，以等距色相区分三个调度组。 */
+  /* 运行态分组色：保持主题的感知亮度/彩度，区分两个调度组。 */
   --studio-model-gemini: var(--md-sys-color-primary);
-  --studio-model-argon: oklch(from var(--md-sys-color-primary) l c calc(h + 120));
   --studio-model-claude: oklch(from var(--md-sys-color-primary) l c calc(h + 240));
 
   /* Brand Colors */

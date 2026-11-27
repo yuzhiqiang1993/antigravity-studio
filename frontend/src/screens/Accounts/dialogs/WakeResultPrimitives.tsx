@@ -18,9 +18,8 @@ export const StatusBadge: React.FC<{
   itemState: AccountWakeItemState | undefined;
   progress: AccountWakeProgress;
   wakeGemini: boolean;
-  wakeArgon: boolean;
   wakeClaude: boolean;
-}> = ({ status, itemState, progress, wakeGemini, wakeArgon, wakeClaude }) => {
+}> = ({ status, itemState, progress, wakeGemini, wakeClaude }) => {
   const { t } = useTranslation();
 
   if (status === 'PENDING') {
@@ -51,7 +50,6 @@ export const StatusBadge: React.FC<{
   if (status === 'SUCCESS') {
     const badges: string[] = [];
     if (wakeGemini && itemState?.geminiSuccess === true) badges.push('Gemini');
-    if (wakeArgon && itemState?.argonSuccess === true) badges.push('Argon');
     if (wakeClaude && itemState?.claudeSuccess === true) badges.push('Claude');
 
     const text =

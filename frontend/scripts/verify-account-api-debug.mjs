@@ -225,6 +225,7 @@ test('identifies banned accounts and detects streamGenerateContent endpoint', as
     'gemini-3.8-flash',
     'gemini-3.8-flash-high',
     'gemini-3.8-pro',
+    'gemini-4-argon-high',
     'gpt-oss-120b',
   ]);
   const fromCatalog = computeModels(undefined, {

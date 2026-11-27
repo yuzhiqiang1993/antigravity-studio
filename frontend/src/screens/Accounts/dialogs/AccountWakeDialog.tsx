@@ -37,7 +37,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = (props) => {
     searchQuery, defaultPrompt, expandedAccountIds, singleSession, setTierFilter, setSelectedTagFilter,
     setSearchQuery, batchSession, setCustomConcurrency, setExpandedAccountIds } = wakeSessionsState;
   const wakeTargetsState = useWakeTargets(wakeSessionsState);
-  const { progress, wakeGemini, wakeArgon, wakeClaude, wakePrompt, setWakeGemini, setWakeArgon, setWakeClaude,
+  const { progress, wakeGemini, wakeClaude, wakePrompt, setWakeGemini, setWakeClaude,
     setWakePrompt } = wakeTargetsState;
 
   const wakeSelectionState = useWakeSelection(props, wakeSessionsState, wakeTargetsState);
@@ -94,7 +94,6 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = (props) => {
           searchQuery={searchQuery}
           isAllFilteredSelected={isAllFilteredSelected}
           wakeGemini={wakeGemini}
-          wakeArgon={wakeArgon}
           wakeClaude={wakeClaude}
           effectiveConcurrency={effectiveConcurrency}
           recommendedConcurrency={recommendedConcurrency}
@@ -112,11 +111,10 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = (props) => {
           onSelectAll={() => batchSession.setSelection(filteredAccounts.map((a) => a.id), true)}
           onDeselectAll={() => batchSession.setSelection(filteredAccounts.map((a) => a.id), false)}
           onSelectOnlyInactive={() =>
-            batchSession.selectOnlyInactive(filteredAccounts, { wakeGemini, wakeArgon, wakeClaude })
+            batchSession.selectOnlyInactive(filteredAccounts, { wakeGemini, wakeClaude })
           }
           onToggleAccountSelect={(accountId, selected) => batchSession.setSelection([accountId], selected)}
           onToggleWakeGemini={setWakeGemini}
-          onToggleWakeArgon={setWakeArgon}
           onToggleWakeClaude={setWakeClaude}
           onConcurrencyChange={setCustomConcurrency}
           onPromptChange={setWakePrompt}
@@ -203,9 +201,6 @@ function useWakeTargets(
   const [wakeGemini, setWakeGemini] = useState(
     singleSession.resumeRunning && singleSession.existingSession ? singleSession.existingSession.wakeGemini : true,
   );
-  const [wakeArgon, setWakeArgon] = useState(
-    singleSession.resumeRunning && singleSession.existingSession ? singleSession.existingSession.wakeArgon : true,
-  );
   const [wakeClaude, setWakeClaude] = useState(
     singleSession.resumeRunning && singleSession.existingSession ? singleSession.existingSession.wakeClaude : true,
   );
@@ -222,7 +217,7 @@ function useWakeTargets(
   const progress = isSingleMode ? singleSession.progress : batchSession.progress;
   const selectedIds = batchSession.selectedIds;
   return {
-    selectedIds, wakeGemini, wakeArgon, wakeClaude, progress, wakePrompt, setWakeGemini, setWakeArgon,
+    selectedIds, wakeGemini, wakeClaude, progress, wakePrompt, setWakeGemini,
     setWakeClaude, setWakePrompt
   };
 }
@@ -276,12 +271,11 @@ function useWakeSelection(
 function useWakeCommands(
   { quotas }: AccountWakeDialogProps,
   { setCurrentStep, isSingleMode, singleSession, defaultPrompt, batchSession, targetAccount }: ReturnType<typeof useWakeSessions>,
-  { wakeGemini, wakeArgon, wakeClaude, progress, wakePrompt }: ReturnType<typeof useWakeTargets>,
+  { wakeGemini, wakeClaude, progress, wakePrompt }: ReturnType<typeof useWakeTargets>,
   { selectedCount, selectedAccounts, effectiveConcurrency }: ReturnType<typeof useWakeSelection>
 ) {
   const activeTargets: AccountWakeTarget[] = [];
   if (wakeGemini) activeTargets.push('GEMINI');
-  if (wakeArgon) activeTargets.push('ARGON');
   if (wakeClaude) activeTargets.push('CLAUDE');
   const isRunning = progress.isRunning;
 
@@ -291,7 +285,6 @@ function useWakeCommands(
     if (isSingleMode) {
       await singleSession.startSingleWake(activeTargets, {
         wakeGemini,
-        wakeArgon,
         wakeClaude,
         wakePrompt,
         defaultPrompt,

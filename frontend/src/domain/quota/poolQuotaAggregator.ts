@@ -6,7 +6,6 @@
  * - `./accountAnomaly.ts`                            —— 卡片基础枚举与异常诊断（重导出保持兼容）
  */
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
-import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
 import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
 import {
   clampQuotaPercent2,
@@ -64,15 +63,19 @@ export function effectiveProChannelTier(
 }
 
 /**
- * 卡片与评分共用的普通模型族分组来源，不合成或改写额度窗口。
- * 普通 gemini / claude 按窗口优先使用 groups；缺失时仅从 models 补真实窗口。
- * Argon 独立池由 argonQuotaDisplay 展示，不参与普通模型族指标。
+ * 卡片与评分共用的模型族分组来源，不合成或改写额度窗口。
+ * gemini / claude 按窗口优先使用 groups；缺失时仅从 models 补真实窗口。
  */
 export function normalizedDisplayGroups(snapshot?: AccountQuotaSnapshot | null): QuotaGroup[] {
   if (!snapshot) return [];
   const groups = snapshot.groups || [];
-  const result = standardQuotaGroups(groups);
-  const models = (snapshot.models || []).filter((model) => !model.disabled && !isArgonQuota(model));
+  const result: QuotaGroup[] = groups
+    .map((group) => ({
+      ...group,
+      buckets: (group.buckets || []).filter((bucket) => !bucket.disabled),
+    }))
+    .filter((group) => group.buckets.length > 0);
+  const models = (snapshot.models || []).filter((model) => !model.disabled);
   const matchesFamily = (m: ModelQuotaInfo, family: string) =>
     (m.family || '').toLowerCase() === family ||
     (!m.family && (m.id || '').toLowerCase().includes(family));
@@ -122,7 +125,6 @@ export interface PoolFamilyQuotaSummary {
   fiveHour: PoolWindowQuota | null;
   weekly: PoolWindowQuota | null;
   effectiveCapacity: PoolWindowQuota | null;
-  sharedAccounts?: number;
 }
 
 function summarizeWindow(
@@ -176,14 +178,12 @@ export function aggregateFamilyQuota(
     let weeklyBucket: ModelQuotaInfo | null = null;
 
     if (groups.length > 0) {
-      const stdGroups = standardQuotaGroups(groups);
-      fiveHourBucket = lowestQuota(familyQuotaBuckets(stdGroups, targetFamily, '5h'));
-      weeklyBucket = lowestQuota(familyQuotaBuckets(stdGroups, targetFamily, 'weekly'));
+      fiveHourBucket = lowestQuota(familyQuotaBuckets(groups, targetFamily, '5h'));
+      weeklyBucket = lowestQuota(familyQuotaBuckets(groups, targetFamily, 'weekly'));
     } else {
       const familyModels = (snapshot.models || []).filter(
         (m) =>
           !m.disabled &&
-          !isArgonQuota(m) &&
           ((m.family || '').toLowerCase() === targetFamily ||
             m.id.toLowerCase().includes(targetFamily)),
       );
@@ -252,39 +252,6 @@ export function aggregateFamilyQuota(
   return summary;
 }
 
-function aggregateArgonQuota(
-  accounts: AccountInfo[],
-  quotas: Record<string, AccountQuotaSnapshot>,
-): PoolFamilyQuotaSummary | null {
-  let remainingSum = 0;
-  let validAccounts = 0;
-  let exhaustedAccounts = 0;
-  let fullAccounts = 0;
-  let sharedAccounts = 0;
-  for (const account of accounts) {
-    const display = argonQuotaDisplay(quotas[account.id]);
-    if (display?.state === 'shared') {
-      sharedAccounts += 1;
-      continue;
-    }
-    const weekly = display?.state === 'independent' ? display.weekly : undefined;
-    if (!isValidQuotaItem(weekly)) continue;
-    remainingSum += resolveRawQuotaPercent(weekly);
-    validAccounts += 1;
-    if (isQuotaTrulyExhausted(weekly)) exhaustedAccounts += 1;
-    if (isQuotaTrulyFull(weekly)) fullAccounts += 1;
-  }
-  if (validAccounts === 0 && sharedAccounts === 0) return null;
-  return {
-    family: 'gemini-argon',
-    label: 'Argon',
-    fiveHour: null,
-    weekly: summarizeWindow(remainingSum, validAccounts, exhaustedAccounts, fullAccounts),
-    effectiveCapacity: null,
-    sharedAccounts,
-  };
-}
-
 /** 全池配额聚合（1:1 对齐 PoolQuotaAggregator.calculate） */
 export function calculatePoolQuotaSummaries(
   accounts: AccountInfo[],
@@ -299,8 +266,6 @@ export function calculatePoolQuotaSummaries(
   if (gemini) result.push(gemini);
   const claude = aggregateFamilyQuota('claude', 'Claude', members, quotas);
   if (claude) result.push(claude);
-  const argon = aggregateArgonQuota(members, quotas);
-  if (argon) result.push(argon);
   return result;
 }
 

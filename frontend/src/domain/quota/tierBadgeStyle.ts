@@ -69,7 +69,7 @@ export function proPaidBadgeStyle(isDark: boolean): TierBadgeStyle {
 }
 
 /**
- * 具备高级模型群组（Argon / Opus 5.5）的高阶 Pro：
+ * 具备新一代高阶模型队列（Gemini 4+ / Opus 5.5+）的高阶 Pro：
  * 18K 拉丝暖香槟金金属斜渐变 + 顶部受光倒角。
  */
 export function proNewModelsBadgeStyle(isDark: boolean): TierBadgeStyle {

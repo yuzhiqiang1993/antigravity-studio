@@ -13,7 +13,6 @@ import {
 
 export interface SingleAccountWakeConfig {
   wakeGemini: boolean;
-  wakeArgon: boolean;
   wakeClaude: boolean;
   wakePrompt: string;
   defaultPrompt: string;
@@ -116,7 +115,6 @@ function useSingleWakeSubscription(
       session = {
         progress: progressRef.current,
         wakeGemini: true,
-        wakeArgon: true,
         wakeClaude: true,
         wakePrompt: defaultPrompt,
         startedAtMs: 0,
@@ -193,7 +191,6 @@ function useStartSingleWake(
       singleWakeSessions.set(id, {
         progress: runningProgress,
         wakeGemini: cfg.wakeGemini,
-        wakeArgon: cfg.wakeArgon,
         wakeClaude: cfg.wakeClaude,
         wakePrompt: effectivePrompt,
         startedAtMs: started,

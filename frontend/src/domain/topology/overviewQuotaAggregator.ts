@@ -1,15 +1,8 @@
 /**
- * Overview 账号模型配额聚合、Argon 池判定与模型展示格式化纯函数
+ * Overview 账号模型配额聚合与模型展示格式化纯函数
  */
 
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
-import {
-  isAccountModelArgon,
-  isArgonModelName,
-  isArgonQuota,
-  isIndependentArgonGroup,
-  normalizeArgonModelKey,
-} from '../quota/argonQuota.ts';
 import { lowestQuota } from '../quota/quotaBuckets.ts';
 import {
   formatQuotaPercent,
@@ -68,10 +61,6 @@ export interface ResolvedModelQuota {
   badgeText: string;
 }
 
-export { isArgonModelName, isAccountModelArgon };
-export const normalizeOverviewModelKey = normalizeArgonModelKey;
-export const isQuotaModelArgon = isArgonQuota;
-
 export function findAccountQuotaSnapshot(
   accounts?: AccountInfo[],
   quotas?: Record<string, AccountQuotaSnapshot>,
@@ -97,8 +86,8 @@ function toWindowQuota(
 /**
  * 从全局账号与配额池中解析指定账号目标模型的额度（优先 5 小时，次选周配额）。
  * 规则：
- * 1. 如果能获取到目标模型的 5 小时额度，就显示 5 小时额度；
- * 2. 否则就尝试获取周额度显示（如 Argon 独立池）；
+ * 1. 如果能获取到目标模型族的 5 小时额度，就显示 5 小时额度；
+ * 2. 否则尝试获取周额度显示；
  * 3. 都获取不到或者是三方模型，就不显示。
  */
 export function resolveAccountModelQuota(
@@ -111,57 +100,21 @@ export function resolveAccountModelQuota(
   const snapshot = findAccountQuotaSnapshot(accounts, quotas, email);
   if (!snapshot || snapshot.isError || snapshot.isForbidden) return null;
 
-  const isArgon = isAccountModelArgon(snapshot, modelName, schedulingGroup);
-  const isClaude = !isArgon && (modelName || '').toLowerCase().includes('claude');
-
-  if (isArgon) {
-    // 1. Argon 模型：优先检查是否有具体 5 小时配额桶（前瞻兼容），其次检查独立周配额
-    const groups = snapshot.groups || [];
-    const argonBuckets = groups.flatMap((g) =>
-      isIndependentArgonGroup(g)
-        ? g.buckets || []
-        : (g.buckets || []).filter((b) => isQuotaModelArgon(b)),
-    );
-    const fromArgonGroup = toWindowQuota(argonBuckets, '5h') ?? toWindowQuota(argonBuckets, 'weekly');
-    if (fromArgonGroup) return fromArgonGroup;
-
-    // 若 groups 未命中，仅在无 summary groups 时检查 models（兼容未带 groups 的轻量快照）
-    if (groups.length === 0) {
-      const argonModels = (snapshot.models || []).filter((m) => isQuotaModelArgon(m) && !m.disabled);
-      const fromArgonModels = toWindowQuota(argonModels, '5h') ?? toWindowQuota(argonModels, 'weekly');
-      if (fromArgonModels) return fromArgonModels;
-    }
-
-    // 3. 若为 Argon 共享池（无独立 Argon 配额，但有启用的 Argon 5h 模型与 Gemini 共享额度），按共享池取 5h 或周配额
-    const hasEnabledArgon = (snapshot.models || []).some((m) => isQuotaModelArgon(m) && !m.disabled);
-    if (hasEnabledArgon) {
-      const geminiGroups = groups.filter(
-        (g) => g.family?.toLowerCase() === 'gemini' && !isIndependentArgonGroup(g),
-      );
-      const geminiBuckets = geminiGroups.flatMap((g) =>
-        (g.buckets || []).filter((b) => !isQuotaModelArgon(b)),
-      );
-      const fromShared = toWindowQuota(geminiBuckets, '5h') ?? toWindowQuota(geminiBuckets, 'weekly');
-      if (fromShared) return fromShared;
-    }
-
-    return null;
-  }
-
-  // 非 Argon 模型（标准 Gemini / Claude 模型）
+  const isClaude =
+    String(schedulingGroup || '').toLowerCase() === 'claude' ||
+    (modelName || '').toLowerCase().includes('claude');
   const family = isClaude ? 'claude' : 'gemini';
   const groups = snapshot.groups || [];
   const familyGroups = groups.filter(
-    (g) => (g.family?.toLowerCase() === family || g.id?.toLowerCase() === family) && !isIndependentArgonGroup(g),
+    (g) => g.family?.toLowerCase() === family || g.id?.toLowerCase() === family,
   );
-  const familyBuckets = familyGroups.flatMap((g) => (g.buckets || []).filter((b) => !isQuotaModelArgon(b)));
+  const familyBuckets = familyGroups.flatMap((g) => g.buckets || []);
 
   const fromFamilyGroups = toWindowQuota(familyBuckets, '5h') ?? toWindowQuota(familyBuckets, 'weekly');
   if (fromFamilyGroups) return fromFamilyGroups;
 
   // 若 groups 无匹配，查 models
   const familyModels = (snapshot.models || []).filter((m) => {
-    if (isQuotaModelArgon(m)) return false;
     if (m.disabled) return false;
     if (m.family) return m.family.toLowerCase() === family;
     return m.id.toLowerCase().includes(family) || m.displayName.toLowerCase().includes(family);
@@ -170,31 +123,19 @@ export function resolveAccountModelQuota(
   return toWindowQuota(familyModels, '5h') ?? toWindowQuota(familyModels, 'weekly');
 }
 
-function resolveSessionQuotaKey(
-  session: TopologySession,
-  accounts?: AccountInfo[],
-  quotas?: Record<string, AccountQuotaSnapshot>,
-): string {
-  const isArgon = isAccountModelArgon(
-    findAccountQuotaSnapshot(accounts, quotas, session.accountEmailOrProvider),
-    session.modelName,
-  );
-  const isClaude = !isArgon && (session.modelName || '').toLowerCase().includes('claude');
-  const groupKey = isArgon ? 'argon' : isClaude ? 'claude' : 'gemini';
+function resolveSessionQuotaKey(session: TopologySession): string {
+  const isClaude = (session.modelName || '').toLowerCase().includes('claude');
+  const groupKey = isClaude ? 'claude' : 'gemini';
   return `${(session.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
 }
 
-function latestQuotasByGroup(
-  sessions: TopologySession[],
-  accounts?: AccountInfo[],
-  quotas?: Record<string, AccountQuotaSnapshot>,
-) {
+function latestQuotasByGroup(sessions: TopologySession[]) {
   // 1. 扫描当前同屏所有会话，按 (账号邮箱, 模型分组) 建立最新会话配额映射。
   const latestSessionQuotaMap = new Map<string, ResolvedModelQuota>();
   const sortedSessions = [...sessions].sort((a, b) => b.startedAtMs - a.startedAtMs);
   for (const s of sortedSessions) {
     if (!s.isOfficial) continue;
-    const quotaKey = resolveSessionQuotaKey(s, accounts, quotas);
+    const quotaKey = resolveSessionQuotaKey(s);
     if (latestSessionQuotaMap.has(quotaKey)) continue;
     if (s.quotaPercent !== null && s.quotaPercent !== undefined) {
       latestSessionQuotaMap.set(quotaKey, {
@@ -236,7 +177,7 @@ export function aggregateByAccountAndModel(
 ): TargetCardNode[] {
   if (sessions.length === 0) return [];
 
-  const latestSessionQuotaMap = latestQuotasByGroup(sessions, accounts, quotas);
+  const latestSessionQuotaMap = latestQuotasByGroup(sessions);
   const result: TargetCardNode[] = [];
   groupSessionsByTarget(sessions).forEach((list, key) => {
     const first = list[0];
@@ -303,7 +244,7 @@ export function aggregateByAccountAndModel(
     const globalQuota = resolveAccountModelQuota(accounts, quotas, first.accountEmailOrProvider, first.modelName);
 
     // 备选 2: 同屏同账号最新发起的会话携带的配额
-    const quotaKey = resolveSessionQuotaKey(first, accounts, quotas);
+    const quotaKey = resolveSessionQuotaKey(first);
     const latestSessionQuota = latestSessionQuotaMap.get(quotaKey) ?? null;
 
     // 备选 3: 本组内会话携带的配额

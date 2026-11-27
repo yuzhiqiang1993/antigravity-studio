@@ -101,12 +101,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   return (
     <StudioMarqueeBorder
       enabled={vm.isServingNow}
-      dualComet={vm.beamCount === 2}
       fallbackBorderOnReducedMotion
       cornerRadius={isCompact ? 12 : 16}
       primaryColor={vm.primaryColor}
-      secondaryColor="var(--studio-model-argon)"
-      beamRatio={vm.beamCount === 2 ? 0.36 : 0.48}
+      beamRatio={0.48}
       className={`group/card relative flex ${
         isCompact ? 'h-full min-h-[116px]' : 'h-full'
       } w-full flex-col ${

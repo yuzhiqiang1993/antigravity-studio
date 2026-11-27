@@ -1,6 +1,5 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import { resolveTierGroup } from '../../domain/quota/tierResolver.ts';
-import { argonQuotaDisplay, isArgonQuota, isIndependentArgonGroup } from '../../domain/quota/argonQuota.ts';
 import { familyQuotaBuckets, lowestQuota } from '../../domain/quota/quotaBuckets.ts';
 import { normalizedDisplayGroups } from '../../domain/quota/types.ts';
 import type { SchedulingGroup } from '../../domain/quota/modelCapabilities';
@@ -91,8 +90,7 @@ function quotaUrgencyScores(
     if (!quota || !Number.isFinite(seconds) || seconds <= 0) return null;
     const fraction = quota.remainingFraction;
     if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return null;
-    // Argon 使用实际余量，不能把取整为 0% 的非零余额视为耗尽。
-    if (quota.isExhausted || fraction === 0 || (family !== 'gemini-argon' && quota.percentage <= 0)) return 0;
+    if (quota.isExhausted || fraction === 0 || quota.percentage <= 0) return 0;
     return fraction * 100 * (window === 'weekly' ? 86400 : 3600) / Math.max(seconds, 60);
   };
   const weekly = score('weekly');
@@ -225,8 +223,7 @@ function buildAccountSortEntry(
         snapshot,
         weeklyLowest,
         fiveHourSlots,
-        candidateMinPercent,
-        nowEpochSeconds
+        candidateMinPercent
       );
       break;
     case 'EMAIL_ASC':
@@ -492,17 +489,6 @@ function quotaSlotsForFamily(
   window: '5h' | 'weekly'
 ): ModelQuotaInfo[] {
   if (!snapshot) return [];
-  if (family === 'gemini-argon') {
-    const argon = argonQuotaDisplay(snapshot);
-    if (argon?.state === 'shared') return quotaSlotsForFamily(snapshot, 'gemini', window);
-    if (argon?.state !== 'independent') return [];
-    // summary 存在时只读独立池，不拿具体模型的 5h 标记制造窗口。
-    const buckets = snapshot.groups?.length
-      ? snapshot.groups.flatMap((group) => isIndependentArgonGroup(group)
-        ? group.buckets || [] : (group.buckets || []).filter(isArgonQuota))
-      : (snapshot.models || []).filter(isArgonQuota);
-    return buckets.filter((bucket) => !bucket.disabled && bucket.window === window);
-  }
   return familyQuotaBuckets(normalizedDisplayGroups(snapshot), family, window);
 }
 
@@ -510,18 +496,28 @@ function isEligibleForDisplayPriority(
   snapshot: AccountQuotaSnapshot | null | undefined,
   weekly: ModelQuotaInfo | null | undefined,
   fiveHours: ModelQuotaInfo[],
-  thresholdPercent: number,
-  nowEpochSeconds: number
+  thresholdPercent: number
 ): boolean {
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return false;
   // 与 Go IsEligibleForWeeklyResetSelection 的配额证据条件一致；不推测冷却或熔断状态。
-  if (!weekly || weekly.isExhausted || !Number.isFinite(weekly.remainingFraction) ||
-    weekly.remainingFraction <= 0 || weekly.remainingFraction > 1 ||
-    !Number.isFinite(weekly.resetTimeEpochSeconds) || !weekly.resetTimeEpochSeconds ||
-    weekly.resetTimeEpochSeconds <= nowEpochSeconds) return false;
+  if (!weekly && fiveHours.length === 0) return false;
+  if (
+    weekly &&
+    (weekly.disabled ||
+      weekly.isExhausted ||
+      !Number.isFinite(weekly.remainingFraction) ||
+      weekly.remainingFraction <= 0 ||
+      weekly.remainingFraction > 1)
+  ) {
+    return false;
+  }
   const threshold = (thresholdPercent < 1 ? 5 : thresholdPercent) / 100;
-  return fiveHours.every((slot) =>
-    !slot.isExhausted && Number.isFinite(slot.remainingFraction) &&
-    slot.remainingFraction > threshold && slot.remainingFraction <= 1
+  return fiveHours.every(
+    (slot) =>
+      !slot.disabled &&
+      !slot.isExhausted &&
+      Number.isFinite(slot.remainingFraction) &&
+      slot.remainingFraction > threshold &&
+      slot.remainingFraction <= 1
   );
 }
