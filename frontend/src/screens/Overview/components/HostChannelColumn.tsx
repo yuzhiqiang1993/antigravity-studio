@@ -296,14 +296,14 @@ function IdleHostStatusLine({
                 !isInstalled
                   ? 'border border-[var(--md-sys-color-outline)]'
                   : isPassthrough
-                    ? 'bg-[var(--studio-text-info)]'
+                    ? 'bg-[var(--studio-badge-warning-dot,var(--studio-status-warning,#D97706))]'
                     : isRunning
                       ? 'bg-[var(--studio-badge-active-dot)]'
                       : 'bg-[var(--studio-badge-neutral-dot)]'
               }`}
             />
           )}
-          <span className={`truncate ${isPassthrough ? 'text-[var(--studio-text-info)] font-medium' : isRunning ? 'text-[var(--studio-text-secondary)] font-medium' : ''}`}>
+          <span className={`truncate ${isPassthrough ? 'text-[var(--studio-badge-warning-fg)] font-medium' : isRunning ? 'text-[var(--studio-text-secondary)] font-medium' : ''}`}>
             {!host
               ? missingHostStatus
               : !isInstalled
@@ -365,6 +365,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
             hostKey={hostKey}
             isInstalled={isInstalled}
             isRunning={isRunning}
+            isPassthrough={isPassthrough}
             isBusy={isBusy}
             onControlHost={onControlHost}
             onConfigurePath={onConfigurePath}
@@ -422,6 +423,7 @@ interface HostCompactControlsProps {
   hostKey: HostKey;
   isInstalled: boolean;
   isRunning: boolean;
+  isPassthrough?: boolean;
   isBusy: boolean;
   onControlHost: HostChannelColumnProps['onControlHost'];
   onConfigurePath?: HostChannelColumnProps['onConfigurePath'];
@@ -431,12 +433,19 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
   hostKey,
   isInstalled,
   isRunning,
+  isPassthrough = false,
   isBusy,
   onControlHost,
   onConfigurePath,
 }) => {
   const { s } = useTranslation();
   const buttonClass = 'inline-flex items-center justify-center w-5 h-5 rounded text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+  const restartClass = isRunning && isPassthrough
+    ? 'inline-flex items-center justify-center w-5 h-5 rounded text-[var(--studio-badge-warning-fg)] hover:bg-[var(--studio-badge-warning-bg)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+    : buttonClass;
+  const restartLabel = isRunning
+    ? (isPassthrough ? s.hostRestartToRestoreDirectTitle : s.hostRestart)
+    : s.hostLaunch;
 
   return (
     <>
@@ -456,9 +465,9 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
           type="button"
           disabled={isBusy}
           onClick={() => onControlHost(hostKey, isRunning ? 'restart' : 'launch')}
-          className={buttonClass}
-          title={isRunning ? s.hostRestart : s.hostLaunch}
-          aria-label={isRunning ? s.hostRestart : s.hostLaunch}
+          className={restartClass}
+          title={restartLabel}
+          aria-label={restartLabel}
         >
           {isRunning ? <RotateCw size={11} /> : <Play size={11} />}
         </button>

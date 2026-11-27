@@ -87,24 +87,25 @@ func (c *ConnectRPCHandler) BroadcastProxyURL(ctx context.Context, proxyPort int
 
 // BroadcastProxyURLForHost 按目标宿主类型定向广播 SetCloudCodeURL（targetHost 为空时广播全部）
 func (c *ConnectRPCHandler) BroadcastProxyURLForHost(ctx context.Context, proxyPort int, targetHost model.HostType) (int, error) {
-	delivered, _, err := c.broadcastProxyURLForHost(ctx, proxyPort, targetHost)
+	delivered, _, _, err := c.broadcastProxyURLForHost(ctx, proxyPort, targetHost)
 	return delivered, err
 }
 
 // confirmed includes same-target deliveries already acknowledged within the throttle window.
-func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyPort int, targetHost model.HostType) (delivered, confirmed int, err error) {
+// authSkipped counts matching candidates skipped because they are already known to require an unavailable CSRF token.
+func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyPort int, targetHost model.HostType) (delivered, confirmed, authSkipped int, err error) {
 	switch targetHost {
 	case "", model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode, model.HostTypeCLI:
 	default:
-		return 0, 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
+		return 0, 0, 0, fmt.Errorf("unsupported RPC target host %q", targetHost)
 	}
 	// Proxy changes only touch confirmed targets; unrelated or unknown hubs must not veto delivery.
 	candidates, err := c.DiscoverLanguageServers(ctx)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	if len(candidates) == 0 {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
 
 	c.mu.Lock()
@@ -133,6 +134,7 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 			continue
 		}
 		if c.isAuthUnsupported(cand) {
+			authSkipped++
 			continue
 		}
 		wg.Add(1)
@@ -188,7 +190,7 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 	}
 
 	wg.Wait()
-	return successCount, confirmedCount, errors.Join(append(failures, ctx.Err())...)
+	return successCount, confirmedCount, authSkipped, errors.Join(append(failures, ctx.Err())...)
 }
 
 // shouldSkipInjection 判定是否可以跳过本次广播。

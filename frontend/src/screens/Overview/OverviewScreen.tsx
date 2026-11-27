@@ -131,6 +131,7 @@ function OverviewDialogs({
         <HostRestartGuideDialog
           hostKey={hostOps.restartGuidePrompt.hostKey}
           hostName={hostOps.restartGuidePrompt.hostTitle}
+          mode={hostOps.restartGuidePrompt.mode}
           isRestarting={hostOps.isRestartingFromGuide}
           onRestartNow={() => { void hostOps.handleRestartFromGuide(); }}
           onDismiss={hostOps.dismissRestartGuide}
