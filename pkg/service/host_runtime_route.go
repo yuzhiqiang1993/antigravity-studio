@@ -386,7 +386,9 @@ func (t *hostRuntimeRouteTracker) enrichOneLocked(item *model.HostDetailedStatus
 		t.lastKnownPIDs = make(map[model.HostType][]int, 4)
 	}
 	managed := item.IntegrationState == model.IntegrationManaged
-	t.managed[norm] = managed
+	if item.IntegrationState == model.IntegrationManaged || item.IntegrationState == model.IntegrationDirect {
+		t.managed[norm] = managed
+	}
 
 	if norm == model.HostTypeCLI {
 		item.RestartRequired = false

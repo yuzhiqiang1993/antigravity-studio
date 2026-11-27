@@ -84,10 +84,18 @@ func TestConnectRPCAuthRequiredShortCircuitsAndCachesByPID(t *testing.T) {
 		t.Fatalf("expected at least one heartbeat probe")
 	}
 
-	// 2. 同 PID / 同身份的后续广播应命中熔断缓存，零网络请求、不再刷错。
+	// 2. 同 PID / 同身份的后续广播与热切换应命中熔断缓存，零网络请求、不重复等待 10 次重试。
 	count, err := rpc.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeApp)
 	if err != nil || count != 0 {
 		t.Fatalf("cached auth-unsupported broadcast = (%d, %v), want (0, nil)", count, err)
+	}
+	startCached := time.Now()
+	delivered, err = manager.applyEndpointWithDeliveryIfTarget(context.Background(), model.HostTypeApp, 0, true)
+	if err != nil || delivered {
+		t.Fatalf("cached auth-unsupported apply = (%v, %v), want (false, nil)", delivered, err)
+	}
+	if time.Since(startCached) > 500*time.Millisecond {
+		t.Fatalf("cached auth-unsupported apply should short-circuit without 10 retries, took %s", time.Since(startCached))
 	}
 	if heartbeatCalls.Load() != firstProbeCalls {
 		t.Fatalf("expected cached auth-unsupported PID to skip network probes, calls %d -> %d", firstProbeCalls, heartbeatCalls.Load())

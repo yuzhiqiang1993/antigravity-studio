@@ -8,6 +8,7 @@ import type { HostDetailedStatus } from '../../types';
 import type { HostLaunchPreflightResult, HostProxyToggleResult } from '../../types/ipc';
 import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../../domain/topology/types';
 import type { TranslationContext } from '../../i18n/types';
+import type { HostRestartGuideMode } from './components/HostRestartGuideDialog';
 
 export interface HostLaunchPreflightPrompt {
   hostKey: HostKey;
@@ -19,6 +20,7 @@ export interface HostLaunchPreflightPrompt {
 export interface HostRestartGuidePrompt {
   hostKey: HostKey;
   hostTitle: string;
+  mode: HostRestartGuideMode;
 }
 
 export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => void, s: TranslationContext['s']) {
@@ -234,33 +236,42 @@ function notifyHostToggleResult(
   onOpenRestartGuide: (prompt: HostRestartGuidePrompt) => void,
 ) {
   const hostTitle = HOST_DISPLAY_NAME[hostKey];
-  if (result?.effect === 'restart_required' && result.can_one_click_restart) {
-    onOpenRestartGuide({ hostKey, hostTitle });
+  const effect = result?.effect;
+  const canRestart = Boolean(result?.can_one_click_restart);
+  if (effect === 'restart_required' && canRestart) {
+    onOpenRestartGuide({ hostKey, hostTitle, mode: 'connect_required' });
     return;
   }
-  switch (result?.effect) {
-    case 'hot_rpc':
-    case 'hot_managed':
-      notify.success(cur.t('hostToggleHotConnectedNotice', { host: hostTitle }));
+  if (effect === 'hot_managed' || (effect === 'hot_rpc' && targetEnabled)) {
+    if (canRestart) {
+      onOpenRestartGuide({ hostKey, hostTitle, mode: 'connect_recommended' });
       return;
-    case 'hot_passthrough':
-      notify.success(cur.t('hostToggleHotPassthroughNotice', { host: hostTitle }));
-      return;
-    case 'configured_offline':
-      notify.success(
-        hostKey === 'cli'
-          ? cur.s.hostToggleCliConfiguredNotice
-          : cur.t('hostToggleOfflineConfiguredNotice', { host: hostTitle }),
-      );
-      return;
-    default:
-      notify.success(
-        cur.t(
-          targetEnabled ? 'overviewProxyTakeoverSuccess' : 'overviewProxyDirectSuccess',
-          { host: hostTitle },
-        ),
-      );
+    }
+    notify.success(cur.t('hostToggleHotConnectedNotice', { host: hostTitle }));
+    return;
   }
+  if (effect === 'hot_passthrough' || (effect === 'hot_rpc' && !targetEnabled)) {
+    if (canRestart) {
+      onOpenRestartGuide({ hostKey, hostTitle, mode: 'disconnect_recommended' });
+      return;
+    }
+    notify.success(cur.t('hostToggleHotPassthroughNotice', { host: hostTitle }));
+    return;
+  }
+  if (effect === 'configured_offline') {
+    notify.success(
+      hostKey === 'cli'
+        ? cur.s.hostToggleCliConfiguredNotice
+        : cur.t('hostToggleOfflineConfiguredNotice', { host: hostTitle }),
+    );
+    return;
+  }
+  notify.success(
+    cur.t(
+      targetEnabled ? 'overviewProxyTakeoverSuccess' : 'overviewProxyDirectSuccess',
+      { host: hostTitle },
+    ),
+  );
 }
 
 function useHostRestartGuide(
@@ -272,10 +283,10 @@ function useHostRestartGuide(
 
   const handleRestartFromGuide = useCallback(async () => {
     if (!restartGuidePrompt || isRestartingFromGuide || hostOperationInFlight.current) return;
-    const { hostKey } = restartGuidePrompt;
+    const { hostKey, mode } = restartGuidePrompt;
     setIsRestartingFromGuide(true);
     try {
-      await executeControlHost(hostKey, 'restart');
+      await executeControlHost(hostKey, 'restart', mode === 'disconnect_recommended');
     } finally {
       setIsRestartingFromGuide(false);
       setRestartGuidePrompt(null);

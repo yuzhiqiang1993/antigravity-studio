@@ -231,13 +231,16 @@ func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.H
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		count, confirmed, err := m.connectRPCHandler.broadcastProxyURLForHost(ctx, port, hostType)
+		count, confirmed, authSkipped, err := m.connectRPCHandler.broadcastProxyURLForHost(ctx, port, hostType)
 		total += count
 		lastErr = err
 		if err == nil && confirmed > 0 {
 			if total == 0 {
 				total = confirmed
 			}
+			return total, nil
+		}
+		if err == nil && confirmed == 0 && authSkipped > 0 {
 			return total, nil
 		}
 		if err != nil && !retryableLSError(err) {

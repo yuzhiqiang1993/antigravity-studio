@@ -315,16 +315,21 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 		s.handleOfficialRequest(w, r)
 		return
 	}
-	_, _ = s.observeAndShouldDirectPassthrough(r, "")
+	_, directBypass := s.observeAndShouldDirectPassthrough(r, "")
 
 	targetURL, err := url.Parse(officialUpstreamBaseURL())
 	if err != nil || targetURL.Host == "" {
 		targetURL, _ = url.Parse(network.DefaultCloudCodeBaseURL)
 	}
-	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	hostAcc := s.controlPlaneAccount(r, incomingToken)
+	var client *http.Client
+	if directBypass {
+		client = s.apiHTTPClient(nil)
+	} else {
+		incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+		client = s.apiHTTPClient(s.controlPlaneAccount(r, incomingToken))
+	}
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	if client := s.apiHTTPClient(hostAcc); client != nil && client.Transport != nil {
+	if client != nil && client.Transport != nil {
 		proxy.Transport = client.Transport
 	}
 	originalDirector := proxy.Director

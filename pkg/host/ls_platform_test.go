@@ -296,8 +296,8 @@ func TestLSPlatformConfirmedDeliveryDoesNotRetryOrReprobeProtocol(t *testing.T) 
 		t.Fatalf("confirmed delivery retried: scans=%d deliveries=%d", scans, deliveries)
 	}
 	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
-	if delivered, confirmed, err := h.broadcastProxyURLForHost(context.Background(), 0, model.HostTypeApp); err != nil || delivered != 0 || confirmed != 0 {
-		t.Fatalf("absent target was falsely acknowledged: %d %d %v", delivered, confirmed, err)
+	if delivered, confirmed, authSkipped, err := h.broadcastProxyURLForHost(context.Background(), 0, model.HostTypeApp); err != nil || delivered != 0 || confirmed != 0 || authSkipped != 0 {
+		t.Fatalf("absent target was falsely acknowledged: %d %d %d %v", delivered, confirmed, authSkipped, err)
 	}
 }
 
