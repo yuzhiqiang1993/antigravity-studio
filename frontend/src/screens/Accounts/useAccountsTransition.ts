@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import gsap from 'gsap';
+import { webMotion } from '../../utils/webMotion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { MOTION } from '../../components/motion/gsapMotion';
+import { MOTION } from '../../components/motion/motionPrimitives';
 import type { AccountModelTab } from '../../domain/quota/types';
 import type { TierFilterValue } from '../../domain/quota/tierResolver';
 
@@ -64,7 +64,7 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
       const nextIdx = MODEL_TAB_ORDER.indexOf(modelTab);
       const direction = prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx ? -1 : 1;
 
-      const tween = gsap.fromTo(
+      const tween = webMotion.fromTo(
         el,
         { x: direction * 16, autoAlpha: 0.2 },
         {
@@ -79,7 +79,7 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
 
       return () => {
         tween.kill();
-        gsap.set(el, { clearProps: 'transform,opacity,visibility' });
+        webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
       };
     }
 
@@ -88,7 +88,7 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
       // isCompactMode 为 true 代表切换到精简模式（向上微收拢）；false 代表切回标准模式（向下微展开）
       const yOffset = isCompactMode ? -8 : 8;
 
-      const tween = gsap.fromTo(
+      const tween = webMotion.fromTo(
         el,
         { y: yOffset, scale: 0.985, autoAlpha: 0.35 },
         {
@@ -104,13 +104,13 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
 
       return () => {
         tween.kill();
-        gsap.set(el, { clearProps: 'transform,opacity,visibility' });
+        webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
       };
     }
 
     // 3. 层级筛选切换（ALL <-> PRO <-> FREE 等）
     if (prevTierFilter !== tierFilter) {
-      const tween = gsap.fromTo(
+      const tween = webMotion.fromTo(
         el,
         { y: 8, autoAlpha: 0.35 },
         {
@@ -125,7 +125,7 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
 
       return () => {
         tween.kill();
-        gsap.set(el, { clearProps: 'transform,opacity,visibility' });
+        webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
       };
     }
   }, [modelTab, isCompactMode, tierFilter, reducedMotion]);

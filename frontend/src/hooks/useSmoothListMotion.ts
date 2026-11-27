@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type React from 'react';
-import gsap from 'gsap';
+import { webMotion } from '../utils/webMotion';
 
 export type ListMotionDecision =
   | { kind: 'none' }
@@ -181,8 +181,8 @@ export function useSmoothListMotion({
     }
 
     if (decision.kind === 'container-fade') {
-      gsap.killTweensOf(container);
-      const tween = gsap.fromTo(
+      webMotion.killTweensOf(container);
+      const tween = webMotion.fromTo(
         container,
         { opacity: decision.fromOpacity },
         {
@@ -195,7 +195,7 @@ export function useSmoothListMotion({
       );
       return () => {
         tween.kill();
-        gsap.set(container, { clearProps: 'opacity' });
+        webMotion.set(container, { clearProps: 'opacity' });
       };
     }
 
@@ -209,8 +209,8 @@ export function useSmoothListMotion({
     }
     if (targets.length === 0) return;
 
-    gsap.killTweensOf(targets);
-    const tween = gsap.fromTo(
+    webMotion.killTweensOf(targets);
+    const tween = webMotion.fromTo(
       targets,
       { opacity: 0.2, y: -4 },
       {
@@ -225,7 +225,7 @@ export function useSmoothListMotion({
     );
     return () => {
       tween.kill();
-      gsap.set(targets, { clearProps: 'opacity,transform' });
+      webMotion.set(targets, { clearProps: 'opacity,transform' });
     };
   }, [containerRef, itemKeys, viewKey, isLoading, enabled, reducedMotion]);
 }

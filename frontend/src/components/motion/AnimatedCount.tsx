@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { popElement } from './gsapMotion';
-import gsap from 'gsap';
+import { popElement } from './motionPrimitives';
+import { webMotion } from '../../utils/webMotion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 export interface AnimatedCountProps {
@@ -27,7 +27,7 @@ export const AnimatedCount: React.FC<AnimatedCountProps> = ({ value, className, 
     const tween = popElement(element);
     return () => {
       tween?.kill();
-      gsap.set(element, { clearProps: 'transform' });
+      webMotion.set(element, { clearProps: 'transform' });
     };
   }, [value, reducedMotion]);
 

@@ -88,7 +88,7 @@ function setup(component = 'TopologyCanvas') {
   };
   const tweens = new Set();
   const targetsOf = (target) => Array.isArray(target) ? target : [target];
-  const gsap = {
+  const webMotion = {
     set(target, values) { targetsOf(target).forEach((element) => Object.assign(element, values)); },
     getProperty: (target, property) => target[property] ?? 0,
     to(target, values) {
@@ -120,7 +120,7 @@ function setup(component = 'TopologyCanvas') {
         cleanups[index] = fn();
       }
     },
-    gsap,
+    webMotion,
     useReducedMotion: () => appReducedMotion || systemReducedMotion,
     useId: () => 'hub',
     useState: (value) => {

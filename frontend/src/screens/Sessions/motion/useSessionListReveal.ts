@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import gsap from 'gsap';
-import { MOTION } from '../../../components/motion/gsapMotion';
+import { webMotion } from '../../../utils/webMotion';
+import { MOTION } from '../../../components/motion/motionPrimitives';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 /** 单次入场最多处理的条目数，避免一次给上百个节点开合成层。 */
@@ -64,7 +64,7 @@ export function useSessionListReveal(
 
     if (targets.length === 0) return;
 
-    const tween = gsap.fromTo(
+    const tween = webMotion.fromTo(
       targets,
       { y: 8, opacity: 0 },
       {
@@ -80,7 +80,7 @@ export function useSessionListReveal(
 
     return () => {
       tween.kill();
-      gsap.set(targets, { clearProps: 'transform,opacity' });
+      webMotion.set(targets, { clearProps: 'transform,opacity' });
     };
   }, [containerRef, signature, reducedMotion]);
 }

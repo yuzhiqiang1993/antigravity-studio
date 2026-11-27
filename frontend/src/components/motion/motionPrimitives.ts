@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import gsap from 'gsap';
+import { webMotion, type MotionHandle } from '../../utils/webMotion';
 import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
 
 export { prefersReducedMotion } from '../../hooks/useReducedMotion';
@@ -16,16 +16,15 @@ export const MOTION = {
   pop: { duration: 0.36, ease: 'back.out(1.8)' },
 } as const;
 
-
 /**
  * 数字变化时的轻量弹跳。
  *
  * 只动 transform，收尾清掉内联样式，避免和 hover / 选中态这些 CSS 规则打架。
  */
-export function popElement(element: Element | null | undefined, scale = 1.16): gsap.core.Tween | undefined {
+export function popElement(element: Element | null | undefined, scale = 1.16): MotionHandle | undefined {
   if (!element) return;
   if (prefersReducedMotion()) return;
-  return gsap.fromTo(
+  return webMotion.fromTo(
     element,
     { scale },
     {
@@ -34,19 +33,19 @@ export function popElement(element: Element | null | undefined, scale = 1.16): g
       ease: MOTION.pop.ease,
       overwrite: 'auto',
       clearProps: 'transform',
-    }
+    },
   );
 }
 
 /**
  * Tab 内容面板方向感知切换过渡。
  *
- * 根据新旧 Tab 在有序列表中的下标决定水平位移方向，使用 GSAP transform 别名 `x` 与 `autoAlpha`
+ * 根据新旧 Tab 在有序列表中的下标决定水平位移方向，使用 transform `x` 与 `autoAlpha`
  * 执行平滑过渡，并在结束时通过 `clearProps` 清除内联样式以免影响内部层叠上下文。
  */
 export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
   activeKey: string,
-  orderedKeys?: readonly string[]
+  orderedKeys?: readonly string[],
 ): RefObject<T | null> {
   const reducedMotion = useReducedMotion();
   const panelRef = useRef<T | null>(null);
@@ -69,7 +68,7 @@ export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
       }
     }
 
-    const tween = gsap.fromTo(
+    const tween = webMotion.fromTo(
       el,
       { x: direction * 14, autoAlpha: 0 },
       {
@@ -79,12 +78,12 @@ export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
         ease: MOTION.entrance.ease,
         overwrite: 'auto',
         clearProps: 'transform,opacity,visibility',
-      }
+      },
     );
 
     return () => {
       tween.kill();
-      gsap.set(el, { clearProps: 'transform,opacity,visibility' });
+      webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
     };
   }, [activeKey, orderedKeys, reducedMotion]);
 

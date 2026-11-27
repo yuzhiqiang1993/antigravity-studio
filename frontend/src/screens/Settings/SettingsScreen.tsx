@@ -16,7 +16,7 @@ import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { StudioSegmented } from "../../components/StudioSegmented";
 import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
-import { useTabContentTransition } from "../../components/motion/gsapMotion";
+import { useTabContentTransition } from "../../components/motion/motionPrimitives";
 import {
   SETTINGS_SECTION_ORDER,
   isSectionVisible,

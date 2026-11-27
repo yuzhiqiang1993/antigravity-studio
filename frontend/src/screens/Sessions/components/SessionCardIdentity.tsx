@@ -20,7 +20,7 @@ import { useTranslation } from '../../../i18n';
 import type { SessionSourceType, SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../types';
-import { popElement } from '../../../components/motion/gsapMotion';
+import { popElement } from '../../../components/motion/motionPrimitives';
 import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
 
 function resolveSourceIcon(source: SessionSourceType) {

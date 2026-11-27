@@ -1,8 +1,8 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import gsap from 'gsap';
-import { MOTION } from './motion/gsapMotion';
+import { webMotion } from '../utils/webMotion';
+import { MOTION } from './motion/motionPrimitives';
 import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotion';
 
 export interface StudioSegmentedOption<T extends string | number | boolean = string> {
@@ -180,7 +180,7 @@ function useSegmentPill<T extends string | number | boolean>(options: StudioSegm
     syncPill(true);
     recordCurrentSizes();
     const pill = pillRef.current;
-    return () => { if (pill) gsap.killTweensOf(pill); };
+    return () => { if (pill) webMotion.killTweensOf(pill); };
   }, [syncPill, optionsLayoutKey, recordCurrentSizes]);
 
   useLayoutEffect(() => {
@@ -204,7 +204,7 @@ function useSegmentPill<T extends string | number | boolean>(options: StudioSegm
       }
       if (changed) {
         const pill = pillRef.current;
-        syncPillRef.current(Boolean(pill && gsap.isTweening(pill)));
+        syncPillRef.current(Boolean(pill && webMotion.isTweening(pill)));
       }
     });
 
@@ -228,7 +228,7 @@ function useSegmentPill<T extends string | number | boolean>(options: StudioSegm
       let active = true;
       document.fonts.ready.then(() => {
         const pill = pillRef.current;
-        if (active && (!pill || !gsap.isTweening(pill))) {
+        if (active && (!pill || !webMotion.isTweening(pill))) {
           syncPillRef.current(false);
           recordCurrentSizes();
         }
@@ -252,20 +252,20 @@ function usePillMotion(
       const container = containerRef.current;
       const pill = pillRef.current;
       if (!container || !pill) return;
-      gsap.killTweensOf(pill);
+      webMotion.killTweensOf(pill);
       const shouldAnimate = animate && !prefersReducedMotion();
 
       if (value === null || value === undefined) {
-        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
-        else gsap.set(pill, { autoAlpha: 0 });
+        if (shouldAnimate) webMotion.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        else webMotion.set(pill, { autoAlpha: 0 });
         return;
       }
 
       const activeKey = String(value);
       const target = buttonsRef.current.get(activeKey);
       if (!target) {
-        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
-        else gsap.set(pill, { autoAlpha: 0 });
+        if (shouldAnimate) webMotion.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        else webMotion.set(pill, { autoAlpha: 0 });
         return;
       }
 
@@ -285,15 +285,15 @@ function usePillMotion(
         autoAlpha: 1,
       };
 
-      const isHidden = gsap.getProperty(pill, 'autoAlpha') === 0;
+      const isHidden = webMotion.getProperty(pill, 'autoAlpha') === 0;
 
       if (!hasEverPositioned.current || isHidden || !shouldAnimate) {
-        gsap.set(pill, vars);
+        webMotion.set(pill, vars);
         hasEverPositioned.current = true;
         return;
       }
 
-      gsap.to(pill, {
+      webMotion.to(pill, {
         ...vars,
         duration: MOTION.structural.duration,
         ease: MOTION.structural.ease,
