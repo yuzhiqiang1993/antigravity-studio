@@ -23,6 +23,15 @@ func TestAppVersionMatchesPackagingConfig(t *testing.T) {
 	if version := string(match[1]); version != model.AppVersion {
 		t.Fatalf("runtime AppVersion %q differs from mygo.config.ts %q; update both before release", model.AppVersion, version)
 	}
+	nsh, err := os.ReadFile("../build/installer.nsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreVer := strings.SplitN(strings.SplitN(model.AppVersion, "-", 2)[0], "+", 2)[0]
+	wantVI := `VIProductVersion "` + coreVer + `.0"`
+	if !strings.Contains(string(nsh), wantVI) || !strings.Contains(string(nsh), `"FileVersion" "`+model.AppVersion+`"`) || !strings.Contains(string(nsh), `Antigravity-Studio-`+model.AppVersion+`-windows-x64.exe`) {
+		t.Fatalf("build/installer.nsh version metadata is out of sync with AppVersion %q (want %s)", model.AppVersion, wantVI)
+	}
 }
 
 func TestVerifyRejectsInvalidRelease(t *testing.T) {

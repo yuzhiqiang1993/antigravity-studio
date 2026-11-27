@@ -12,4 +12,7 @@ export default defineConfig({
   bindings: "frontend/src/mygo.ts",
   out: "build",
   icon: "build/appicon.png",
+  windows: {
+    installerInclude: "build/installer.nsh",
+  },
 });
