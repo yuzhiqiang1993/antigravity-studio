@@ -21,6 +21,7 @@ import {
 } from "../../components/HostComposerCdpPanel";
 import { UpstreamHealthHeaderControl } from "./components/UpstreamHealthHeaderControl";
 import { HostLaunchPreflightDialog } from "./components/HostLaunchPreflightDialog";
+import { HostRestartGuideDialog } from "./components/HostRestartGuideDialog";
 import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useConfigStore } from "../../stores/useConfigStore";
@@ -43,7 +44,6 @@ interface OverviewScreenProps {
 import {
   useHostDetection,
   useHostOperations,
-  type HostLaunchPreflightPrompt,
 } from './useOverviewHostControls';
 
 function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNetworkSettings, onNavigateTab }: {
@@ -104,11 +104,7 @@ function OverviewDialogs({
   onCloseDiscovery,
   configurePath,
   customPathDialog,
-  preflightPrompt,
-  isRetryingPreflight,
-  onRetryPreflight,
-  onForceLaunch,
-  onDismissPreflight,
+  hostOps,
   onOpenNetworkSettings,
   onNavigateTab,
 }: {
@@ -120,11 +116,7 @@ function OverviewDialogs({
   onCloseDiscovery: () => void;
   configurePath: (k: HostKey, title?: string) => void;
   customPathDialog: React.ReactNode;
-  preflightPrompt: HostLaunchPreflightPrompt | null;
-  isRetryingPreflight: boolean;
-  onRetryPreflight: () => void;
-  onForceLaunch: () => void;
-  onDismissPreflight: () => void;
+  hostOps: ReturnType<typeof useHostOperations>;
   onOpenNetworkSettings?: () => void;
   onNavigateTab?: (tab: any) => void;
 }) {
@@ -135,16 +127,25 @@ function OverviewDialogs({
         <HostDiscoveryDialog hosts={hosts} onDismiss={onCloseDiscovery} onConfigurePath={configurePath} />
       )}
       {customPathDialog}
-      {preflightPrompt && (
+      {hostOps.restartGuidePrompt && (
+        <HostRestartGuideDialog
+          hostKey={hostOps.restartGuidePrompt.hostKey}
+          hostName={hostOps.restartGuidePrompt.hostTitle}
+          isRestarting={hostOps.isRestartingFromGuide}
+          onRestartNow={() => { void hostOps.handleRestartFromGuide(); }}
+          onDismiss={hostOps.dismissRestartGuide}
+        />
+      )}
+      {hostOps.preflightPrompt && (
         <HostLaunchPreflightDialog
-          hostName={preflightPrompt.hostTitle}
-          result={preflightPrompt.result}
-          isRetrying={isRetryingPreflight}
-          onRetryAndLaunch={onRetryPreflight}
-          onForceLaunch={onForceLaunch}
+          hostName={hostOps.preflightPrompt.hostTitle}
+          result={hostOps.preflightPrompt.result}
+          isRetrying={hostOps.isRetryingPreflight}
+          onRetryAndLaunch={() => { void hostOps.handleRetryPreflightAndLaunch(); }}
+          onForceLaunch={() => { void hostOps.handleForceLaunchFromPreflight(); }}
           onOpenNetworkSettings={onOpenNetworkSettings}
           onOpenAccounts={onNavigateTab ? () => onNavigateTab('accounts') : undefined}
-          onDismiss={onDismissPreflight}
+          onDismiss={hostOps.dismissPreflightPrompt}
         />
       )}
     </>
@@ -259,11 +260,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         onCloseDiscovery={() => setShowDiscoveryDialog(false)}
         configurePath={configurePath}
         customPathDialog={dialog}
-        preflightPrompt={hostOps.preflightPrompt}
-        isRetryingPreflight={hostOps.isRetryingPreflight}
-        onRetryPreflight={() => { void hostOps.handleRetryPreflightAndLaunch(); }}
-        onForceLaunch={() => { void hostOps.handleForceLaunchFromPreflight(); }}
-        onDismissPreflight={hostOps.dismissPreflightPrompt}
+        hostOps={hostOps}
         onOpenNetworkSettings={onOpenNetworkSettings}
         onNavigateTab={onNavigateTab}
       />

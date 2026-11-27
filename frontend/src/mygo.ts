@@ -687,6 +687,9 @@ export interface HostDetailedStatus {
   active_email?: string;
   integration_state: string;
   configuration_state: string;
+  runtime_route_state?: string;
+  restart_required?: boolean;
+  passthrough_active?: boolean;
   configured_endpoint?: string;
   external_endpoint?: string;
   target_endpoint: string;
@@ -722,6 +725,17 @@ export interface HostLaunchPreflightResult {
   reused_recent_sync?: boolean;
 }
 
+/** HostProxyToggleResult 返回接入/断开操作后的即时生效结论，供界面区分热生效与重启引导。 */
+export interface HostProxyToggleResult {
+  host_type: string;
+  integration_state: string;
+  runtime_route_state: string;
+  effect: string;
+  restart_required: boolean;
+  passthrough_active: boolean;
+  can_one_click_restart: boolean;
+}
+
 /** HostStatusEvent 宿主状态变更事件（推送至前端宿主卡片） */
 export interface HostStatusEvent {
   host_type: string;
@@ -731,6 +745,9 @@ export interface HostStatusEvent {
   version?: string;
   is_running: boolean;
   integration_state: string;
+  runtime_route_state?: string;
+  restart_required?: boolean;
+  passthrough_active?: boolean;
   port: number;
 }
 
@@ -2059,8 +2076,8 @@ export const StudioService = {
   injectHostComposer(hostType: string): Promise<void> {
     return call("StudioService.InjectHostComposer", hostType);
   },
-  /** InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
-  injectHostProxy(hostType: string): Promise<void> {
+  /** InjectHostProxy 注入宿主代理配置，并返回本次对运行中宿主的实际生效方式（热切换或待重启生效）。 */
+  injectHostProxy(hostType: string): Promise<HostProxyToggleResult | null> {
     return call("StudioService.InjectHostProxy", hostType);
   },
   /** InspectGoogleCredentialsFile 校验指定路径的服务账号凭据文件并返回非敏感摘要（不含私钥）。 */
@@ -2176,8 +2193,8 @@ export const StudioService = {
   restartProxy(desiredPort: number): Promise<number> {
     return call("StudioService.RestartProxy", desiredPort);
   },
-  /** RestoreHostProxy 恢复宿主为直连；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
-  restoreHostProxy(hostType: string): Promise<void> {
+  /** RestoreHostProxy 恢复宿主为直连；若进程仍经由本网关路由则立即切入透明直通实现热生效。 */
+  restoreHostProxy(hostType: string): Promise<HostProxyToggleResult | null> {
     return call("StudioService.RestoreHostProxy", hostType);
   },
   /** RetryUpstreamSync 刷新系统代理缓存并驱逐空闲连接后，重新同步官方模型目录并返回最新节点健康状态。 */

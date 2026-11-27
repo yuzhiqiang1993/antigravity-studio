@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type {
   SystemSummary,
   HostDetailedStatus,
+  HostProxyToggleResult,
   ActivityLog,
 } from '../types';
 import { StudioApi, requireHostStatuses } from '../ipc/bindings';
@@ -41,6 +42,9 @@ function hostEqual(x: HostDetailedStatus, y: HostDetailedStatus): boolean {
     x.active_email === y.active_email &&
     x.integration_state === y.integration_state &&
     x.configuration_state === y.configuration_state &&
+    x.runtime_route_state === y.runtime_route_state &&
+    Boolean(x.restart_required) === Boolean(y.restart_required) &&
+    Boolean(x.passthrough_active) === Boolean(y.passthrough_active) &&
     x.configured_endpoint === y.configured_endpoint &&
     x.external_endpoint === y.external_endpoint &&
     x.target_endpoint === y.target_endpoint &&
@@ -110,7 +114,7 @@ export interface OverviewState {
   checkHostVersions: (force?: boolean) => Promise<string | null>;
   fetchRecentLogs: () => Promise<void>;
   applyActivityLog: (log: ActivityLog) => void;
-  toggleHostProxy: (hostType: string, enabled: boolean) => Promise<void>;
+  toggleHostProxy: (hostType: string, enabled: boolean) => Promise<HostProxyToggleResult | null>;
   handleHostStatusChanged: (event: any) => void;
   restartProxy: (desiredPort: number) => Promise<number>;
 }
@@ -240,6 +244,46 @@ const createRecentLogActions = (
   },
 });
 
+function applyHostStatusEventToItem(
+  h: HostDetailedStatus,
+  event: any,
+  nextState: string,
+  operating: boolean,
+): { host: HostDetailedStatus; shouldFetchFull: boolean } {
+  const isInstallAuthoritative =
+    typeof event.is_installed === 'boolean' &&
+    (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
+  const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
+  const hasInstallChange = nextIsInstalled !== h.is_installed;
+  const nextVersion = event.version || h.version;
+  const hasVersionChange = Boolean(event.version && h.version && event.version !== h.version);
+  const clearedUpdate =
+    hasVersionChange &&
+    Boolean(h.has_update && h.latest_version) &&
+    String(nextVersion).replace(/^v/i, '') === String(h.latest_version).replace(/^v/i, '');
+  return {
+    shouldFetchFull: hasInstallChange || hasVersionChange,
+    host: {
+      ...h,
+      is_installed: nextIsInstalled,
+      is_running: typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
+      version: nextVersion,
+      ...(clearedUpdate ? { has_update: false } : {}),
+      install_path: event.install_path || h.install_path,
+      integration_state: operating ? h.integration_state : nextState,
+      ...(!operating && typeof event.runtime_route_state === 'string' && event.runtime_route_state
+        ? { runtime_route_state: event.runtime_route_state }
+        : {}),
+      ...(!operating && typeof event.restart_required === 'boolean'
+        ? { restart_required: event.restart_required }
+        : {}),
+      ...(!operating && typeof event.passthrough_active === 'boolean'
+        ? { passthrough_active: event.passthrough_active }
+        : {}),
+    },
+  };
+}
+
 const createHostActions: ActionSlice<OverviewState,
   'handleHostStatusChanged' | 'toggleHostProxy' | 'restartProxy'
 > = (set, get) => {
@@ -260,34 +304,11 @@ const createHostActions: ActionSlice<OverviewState,
       let shouldFetchFull = false;
       set((state) => ({
         hosts: state.hosts.map((h) => {
-          const matches = hostProxyKey(h.type) === targetKey;
-          if (matches) {
-            const isInstallAuthoritative =
-              typeof event.is_installed === 'boolean' &&
-              (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
-            const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
-            const hasInstallChange = nextIsInstalled !== h.is_installed;
-            const nextVersion = event.version || h.version;
-            const hasVersionChange = Boolean(event.version && h.version && event.version !== h.version);
-            if (hasInstallChange || hasVersionChange) {
-              shouldFetchFull = true;
-            }
-            const clearedUpdate =
-              hasVersionChange &&
-              Boolean(h.has_update && h.latest_version) &&
-              String(nextVersion).replace(/^v/i, '') === String(h.latest_version).replace(/^v/i, '');
-            return {
-              ...h,
-              is_installed: nextIsInstalled,
-              is_running:
-                typeof event.is_running === 'boolean' ? event.is_running : h.is_running,
-              version: nextVersion,
-              ...(clearedUpdate ? { has_update: false } : {}),
-              install_path: event.install_path || h.install_path,
-              integration_state: state._hostProxyOperations[hostProxyKey(h.type)] ? h.integration_state : nextState,
-            };
-          }
-          return h;
+          if (hostProxyKey(h.type) !== targetKey) return h;
+          const operating = Boolean(state._hostProxyOperations[hostProxyKey(h.type)]);
+          const updated = applyHostStatusEventToItem(h, event, nextState, operating);
+          if (updated.shouldFetchFull) shouldFetchFull = true;
+          return updated.host;
         }),
       }));
       if (shouldFetchFull) {
@@ -313,11 +334,28 @@ const createHostActions: ActionSlice<OverviewState,
       }));
 
       try {
-        if (enabled) {
-          await StudioApi.injectHostProxy(key);
-        } else {
-          await StudioApi.restoreHostProxy(key);
+        const result = enabled
+          ? await StudioApi.injectHostProxy(key)
+          : await StudioApi.restoreHostProxy(key);
+        if (result) {
+          set((state) => {
+            if (!isCurrentOwner(state._hostProxyOperations)) return state;
+            return {
+              hosts: state.hosts.map((host) =>
+                matchesHost(host)
+                  ? {
+                      ...host,
+                      integration_state: result.integration_state || nextState,
+                      runtime_route_state: result.runtime_route_state,
+                      restart_required: result.restart_required,
+                      passthrough_active: result.passthrough_active,
+                    }
+                  : host,
+              ),
+            };
+          });
         }
+        return result;
       } catch (err) {
         // 仅当本次操作仍持有该宿主键锁时回滚，避免跨重置或并发接管覆盖新状态。
         set((state) => {

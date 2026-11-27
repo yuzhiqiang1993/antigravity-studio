@@ -262,6 +262,64 @@ function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
   );
 }
 
+function IdleHostStatusLine({
+  host,
+  missingHostStatus,
+  isChecking,
+  isInstalled,
+  isRunning,
+  isPassthrough,
+}: {
+  host?: HostDetailedStatus;
+  missingHostStatus: string;
+  isChecking: boolean;
+  isInstalled: boolean;
+  isRunning: boolean;
+  isPassthrough: boolean;
+}) {
+  const { s } = useTranslation();
+  return (
+    <div className="text-[10px] text-[var(--studio-text-muted)] flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+      {isChecking ? (
+        <span className="inline-flex items-center gap-1 text-[var(--studio-text-info)] font-medium whitespace-nowrap">
+          <Loader2 size={9} className="animate-spin shrink-0 text-[var(--studio-text-info)]" />
+          <span>{s.hostStatusChecking || '探测中...'}</span>
+        </span>
+      ) : (
+        <span
+          className="inline-flex items-center gap-1.5 min-w-0"
+          title={isPassthrough ? s.hostPassthroughTooltip : undefined}
+        >
+          {host && (
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                !isInstalled
+                  ? 'border border-[var(--md-sys-color-outline)]'
+                  : isPassthrough
+                    ? 'bg-[var(--studio-text-info)]'
+                    : isRunning
+                      ? 'bg-[var(--studio-badge-active-dot)]'
+                      : 'bg-[var(--studio-badge-neutral-dot)]'
+              }`}
+            />
+          )}
+          <span className={`truncate ${isPassthrough ? 'text-[var(--studio-text-info)] font-medium' : isRunning ? 'text-[var(--studio-text-secondary)] font-medium' : ''}`}>
+            {!host
+              ? missingHostStatus
+              : !isInstalled
+                ? s.hostStatusNotInstalled
+                : isPassthrough
+                  ? s.hostPassthroughRunningStatus
+                  : isRunning
+                    ? `${s.hostStatusRunning || '运行中'} · 官方直连`
+                    : '待命就绪'}
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 const HostIdleRow: React.FC<HostIdleRowProps> = ({
   hostKey,
   host,
@@ -278,6 +336,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
   const meta = getHostMeta(hostKey, s);
   const isInstalled = host?.is_installed ?? false;
   const isRunning = host?.is_running ?? false;
+  const isPassthrough = isInstalled && isRunning && Boolean(host?.passthrough_active) && host?.integration_state !== 'MANAGED';
   const isChecking = !host && missingHostStatus === s.hostStatusChecking;
 
   return (
@@ -292,37 +351,14 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
 
       {/* 下行：与名称左对齐的状态描述 + 右对齐的操作组（主 CTA 靠最右对齐） */}
       <div className={`flex items-center justify-between gap-2 min-w-0 ${compact ? 'pl-7' : 'pl-8'}`}>
-        <div className="text-[10px] text-[var(--studio-text-muted)] flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-          {isChecking ? (
-            <span className="inline-flex items-center gap-1 text-[var(--studio-text-info)] font-medium whitespace-nowrap">
-              <Loader2 size={9} className="animate-spin shrink-0 text-[var(--studio-text-info)]" />
-              <span>{s.hostStatusChecking || '探测中...'}</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              {host && (
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    !isInstalled
-                      ? 'border border-[var(--md-sys-color-outline)]'
-                      : isRunning
-                        ? 'bg-[var(--studio-badge-active-dot)]'
-                        : 'bg-[var(--studio-badge-neutral-dot)]'
-                  }`}
-                />
-              )}
-              <span className={`truncate ${isRunning ? 'text-[var(--studio-text-secondary)] font-medium' : ''}`}>
-                {!host
-                  ? missingHostStatus
-                  : !isInstalled
-                    ? s.hostStatusNotInstalled
-                    : isRunning
-                      ? `${s.hostStatusRunning || '运行中'} · 官方直连`
-                      : '待命就绪'}
-              </span>
-            </span>
-          )}
-        </div>
+        <IdleHostStatusLine
+          host={host}
+          missingHostStatus={missingHostStatus}
+          isChecking={isChecking}
+          isInstalled={isInstalled}
+          isRunning={isRunning}
+          isPassthrough={isPassthrough}
+        />
 
         <div className="shrink-0 flex items-center gap-1">
           <HostCompactControls
