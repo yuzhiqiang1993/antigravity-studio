@@ -163,7 +163,7 @@ export function renderAuthorization(
             type="text"
             placeholder={
               t('accountsAddFallbackManualPlaceholder') ||
-              'http://127.0.0.1:41321/oauth2callback?code=...'
+              'http://localhost:.../auth/callback?code=...'
             }
             value={manualCallback}
             onChange={(e) => setManualCallback(e.target.value)}

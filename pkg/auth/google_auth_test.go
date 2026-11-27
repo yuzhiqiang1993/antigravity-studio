@@ -155,6 +155,11 @@ func TestExtractAuthCode(t *testing.T) {
 	}{
 		{
 			name:  "完整回调 URL",
+			input: "http://localhost:63651/auth/callback?state=abc&code=4/0AX%2Fdef&scope=email",
+			want:  "4/0AX/def",
+		},
+		{
+			name:  "旧路径回调 URL",
 			input: "http://127.0.0.1:41321/oauth2callback?state=abc&code=4/0AX%2Fdef&scope=email",
 			want:  "4/0AX/def",
 		},
@@ -336,6 +341,27 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 	resp, err := manager.StartOAuthFlow(false)
 	if err != nil {
 		t.Fatalf("StartOAuthFlow failed: %v", err)
+	}
+	parsedAuth, err := url.Parse(resp.AuthURL)
+	if err != nil {
+		t.Fatalf("parse AuthURL failed: %v", err)
+	}
+	if parsedAuth.Scheme+"://"+parsedAuth.Host+parsedAuth.Path != "https://accounts.google.com/o/oauth2/auth" {
+		t.Fatalf("unexpected AuthURL endpoint: %s", resp.AuthURL)
+	}
+	q := parsedAuth.Query()
+	if q.Get("prompt") != "consent" || q.Get("access_type") != "offline" || q.Get("code_challenge_method") != "S256" {
+		t.Fatalf("unexpected OAuth query params: %v", q)
+	}
+	if len(resp.State) != 43 || len(q.Get("code_challenge")) != 43 {
+		t.Fatalf("expected 43-char state and code_challenge, got state=%d challenge=%d", len(resp.State), len(q.Get("code_challenge")))
+	}
+	if !strings.HasPrefix(resp.RedirectURI, "http://localhost:") || !strings.HasSuffix(resp.RedirectURI, "/auth/callback") {
+		t.Fatalf("unexpected RedirectURI: %s", resp.RedirectURI)
+	}
+	wantScopes := strings.Join(GoogleOAuthScopes, " ")
+	if q.Get("scope") != wantScopes || !strings.Contains(wantScopes, "https://www.googleapis.com/auth/aicode") {
+		t.Fatalf("unexpected OAuth scopes: %q", q.Get("scope"))
 	}
 
 	callbackURL := fmt.Sprintf("%s?state=%s&code=%s",

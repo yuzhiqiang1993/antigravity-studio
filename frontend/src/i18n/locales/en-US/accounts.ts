@@ -344,7 +344,7 @@ export const EN_ACCOUNTS = {
   accountsAddCopyAuthUrl: "Copy Auth Link",
   accountsAddCancelAuth: "Cancel Auth",
   accountsAddFallbackManualHint: "If auto-callback is blocked, paste the full URL from browser below:",
-  accountsAddFallbackManualPlaceholder: "http://127.0.0.1:41321/... or Auth Code",
+  accountsAddFallbackManualPlaceholder: "http://localhost:.../auth/callback?code=... or Auth Code",
   accountsAddSubmit: "Submit",
   accountsAddTokenBatchDesc: "Accepts Antigravity OAuth credential JSON from Studio, CPA / CLIProxyAPI and Sub2API, or one refresh token per line. Multiple credential files can be selected at once.",
   accountsAddImportJsonFile: "Import JSON File",
