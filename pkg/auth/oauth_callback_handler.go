@@ -67,7 +67,7 @@ func (m *OAuthFlowManager) SubmitManualCode(rawInput string) (string, error) {
 func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/app-icon.png", handleAppIcon)
-	mux.HandleFunc("/oauth2callback", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		callbackState := q.Get("state")
 		code := q.Get("code")

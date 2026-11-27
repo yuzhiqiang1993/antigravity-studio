@@ -24,7 +24,7 @@ import (
 const (
 	GoogleClientID     = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
 	GoogleClientSecret = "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"
-	GoogleAuthURL      = "https://accounts.google.com/o/oauth2/v2/auth"
+	GoogleAuthURL      = "https://accounts.google.com/o/oauth2/auth"
 	GoogleTokenURL     = "https://oauth2.googleapis.com/token"
 	GoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
@@ -35,6 +35,7 @@ var GoogleOAuthScopes = []string{
 	"https://www.googleapis.com/auth/userinfo.profile",
 	"https://www.googleapis.com/auth/cclog",
 	"https://www.googleapis.com/auth/experimentsandconfigs",
+	"https://www.googleapis.com/auth/aicode",
 }
 
 type refreshFlightKey struct {
@@ -71,6 +72,7 @@ type activeOAuthFlow struct {
 	codeVerifier   string
 	redirectURI    string
 	server         *http.Server
+	listeners      []net.Listener
 	codeChan       chan string
 	manualCodeChan chan string
 	errChan        chan error
@@ -231,22 +233,23 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 		m.stopActiveFlowUnlocked()
 	}
 
-	listener, port, err := findAvailablePort(41321, 41350)
+	listeners, port, err := listenOAuthCallback()
 	if err != nil {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("无法找到可用的 OAuth 本地回调端口: %w", err)
 	}
 
-	state := generateRandomString(24)
-	codeVerifier := generateRandomString(48)
+	state := generateOAuthToken()
+	codeVerifier := generateOAuthToken()
 	codeChallenge := generateCodeChallenge(codeVerifier)
-	redirectURI := fmt.Sprintf("http://127.0.0.1:%d/oauth2callback", port)
+	redirectURI := fmt.Sprintf("http://localhost:%d/auth/callback", port)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	flow := &activeOAuthFlow{
 		state:          state,
 		codeVerifier:   codeVerifier,
 		redirectURI:    redirectURI,
+		listeners:      listeners,
 		codeChan:       make(chan string, 1),
 		manualCodeChan: make(chan string, 1),
 		errChan:        make(chan error, 1),
@@ -259,9 +262,11 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	flow.server = server
 	m.activeFlow = flow
 
-	go func() {
-		_ = server.Serve(listener)
-	}()
+	for _, ln := range listeners {
+		go func(l net.Listener) {
+			_ = server.Serve(l)
+		}(ln)
+	}
 
 	// 处理通过 SubmitManualCode 投递的手工授权码换票闭环（支持失败后继续重试）
 	go func() {
@@ -291,7 +296,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	params.Set("code_challenge", codeChallenge)
 	params.Set("code_challenge_method", "S256")
 	params.Set("access_type", "offline")
-	params.Set("prompt", "consent select_account")
+	params.Set("prompt", "consent")
 
 	authURL := fmt.Sprintf("%s?%s", GoogleAuthURL, params.Encode())
 	opener := m.openURL
@@ -386,7 +391,7 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	m.mu.Unlock()
 
 	verifier := ""
-	redirectURI := "http://127.0.0.1:41321/oauth2callback"
+	redirectURI := "http://localhost/auth/callback"
 	ctx := context.Background()
 	if flow != nil {
 		flow.exchangeMu.Lock()
@@ -496,6 +501,9 @@ func (m *OAuthFlowManager) stopActiveFlowUnlocked() {
 			defer cancel()
 			_ = m.activeFlow.server.Shutdown(ctx)
 		}
+		for _, ln := range m.activeFlow.listeners {
+			_ = ln.Close()
+		}
 		m.activeFlow = nil
 	}
 }
@@ -512,20 +520,45 @@ func (m *OAuthFlowManager) CancelAuthorization() {
 // 辅助函数
 // --------------------------------------------------------------------------
 
-func findAvailablePort(start, end int) (net.Listener, int, error) {
-	for p := start; p <= end; p++ {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
-		if err == nil {
-			return ln, p, nil
+// listenOAuthCallback 申请系统随机临时端口并优先绑定 IPv4 + IPv6 双栈环回，
+// 确保浏览器通过 http://localhost:<port>/auth/callback 回调时无论优先解析 127.0.0.1 还是 ::1 均无延迟失败。
+func listenOAuthCallback() ([]net.Listener, int, error) {
+	const maxAttempts = 5
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		ln4, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			lastErr = err
+			continue
 		}
+		port := ln4.Addr().(*net.TCPAddr).Port
+		ln6, err6 := net.Listen("tcp6", fmt.Sprintf("[::1]:%d", port))
+		if err6 == nil {
+			return []net.Listener{ln4, ln6}, port, nil
+		}
+		if attempt < maxAttempts-1 && isPortInUseError(err6) {
+			_ = ln4.Close()
+			continue
+		}
+		return []net.Listener{ln4}, port, nil
 	}
-	return nil, 0, fmt.Errorf("无可用端口")
+	return nil, 0, fmt.Errorf("无可用端口: %w", lastErr)
 }
 
-func generateRandomString(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)[:n]
+func isPortInUseError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "address already in use") ||
+		strings.Contains(msg, "only one usage of each socket address")
+}
+
+// generateOAuthToken 生成 32 字节随机数对应的 43 字符 Base64URL 令牌（对齐官方 state / PKCE verifier 形态）。
+func generateOAuthToken() string {
+	var b [32]byte
+	_, _ = rand.Read(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
 func generateCodeChallenge(verifier string) string {

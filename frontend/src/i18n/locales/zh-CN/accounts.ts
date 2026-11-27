@@ -344,7 +344,7 @@ export const ZH_ACCOUNTS = {
   accountsAddCopyAuthUrl: "复制授权链接",
   accountsAddCancelAuth: "取消授权",
   accountsAddFallbackManualHint: "若自动回调受阻，可将浏览器地址栏中的完整网址复制粘贴至下方：",
-  accountsAddFallbackManualPlaceholder: "http://127.0.0.1:41321/... 或授权码",
+  accountsAddFallbackManualPlaceholder: "http://localhost:.../auth/callback?code=... 或授权码",
   accountsAddSubmit: "提交",
   accountsAddTokenBatchDesc: "支持 Studio、CPA / CLIProxyAPI、Sub2API 的 Antigravity OAuth 凭据 JSON，以及每行一个 Refresh Token。可一次选择多个凭据文件。",
   accountsAddImportJsonFile: "导入 JSON 文件",
