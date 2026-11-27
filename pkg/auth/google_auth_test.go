@@ -26,6 +26,34 @@ func (f refreshContextTransport) RoundTrip(req *http.Request) (*http.Response, e
 	return f(req)
 }
 
+func TestResolveGoogleOAuthCredentials(t *testing.T) {
+	prevID, prevSecret := GoogleClientID, GoogleClientSecret
+	t.Cleanup(func() {
+		GoogleClientID = prevID
+		GoogleClientSecret = prevSecret
+	})
+
+	GoogleClientID = "build-client-id"
+	GoogleClientSecret = "build-client-secret"
+	t.Setenv("ANTIGRAVITY_GOOGLE_CLIENT_ID", "")
+	t.Setenv("ANTIGRAVITY_GOOGLE_CLIENT_SECRET", "")
+	if got := ResolveGoogleClientID(); got != "build-client-id" {
+		t.Fatalf("ResolveGoogleClientID() = %q, want build-client-id", got)
+	}
+	if got := ResolveGoogleClientSecret(); got != "build-client-secret" {
+		t.Fatalf("ResolveGoogleClientSecret() = %q, want build-client-secret", got)
+	}
+
+	t.Setenv("ANTIGRAVITY_GOOGLE_CLIENT_ID", " env-client-id ")
+	t.Setenv("ANTIGRAVITY_GOOGLE_CLIENT_SECRET", " env-client-secret ")
+	if got := ResolveGoogleClientID(); got != "env-client-id" {
+		t.Fatalf("ResolveGoogleClientID() env override = %q, want env-client-id", got)
+	}
+	if got := ResolveGoogleClientSecret(); got != "env-client-secret" {
+		t.Fatalf("ResolveGoogleClientSecret() env override = %q, want env-client-secret", got)
+	}
+}
+
 func TestReadWakeStreamRejectsOversizedLine(t *testing.T) {
 	const limit = 2 * 1024 * 1024
 	input := strings.NewReader(strings.Repeat("x", limit+4096))

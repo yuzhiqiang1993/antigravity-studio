@@ -3062,7 +3062,7 @@ test('composer_hud clears stale metrics on new chat home view and keeps prompt o
     context: { used_tokens: 119000, limit_tokens: 512000, used_percent: 23 },
     routing: {
       strategy_label: '重置优先',
-      account_email: 'demo065@lab.test',
+      account_email: 'primary-account@example.test',
       quota_badge: '5h 82.30%',
       display_model: 'gemini-4-neon-xhigh',
     },
@@ -3359,8 +3359,8 @@ test('composer_hud forwards domModelLabel and clears stale pool account/model on
         strategy_label: '重置优先',
         is_official: true,
         is_relayed: true,
-        account_email: 'demo066@lab.test',
-        host_account_email: 'demo068@lab.test',
+        account_email: 'pool-account@example.test',
+        host_account_email: 'owner@example.test',
         quota_badge: '5h 40.78%',
         requested_model_id: 'gemini-4-hydrogen-xhigh',
         runtime_model_id: 'gemini-4-hydrogen-xhigh',
@@ -3374,7 +3374,7 @@ test('composer_hud forwards domModelLabel and clears stale pool account/model on
   const topHud = env.topHud();
   assert.ok(topHud);
   assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag')?.textContent, '重置优先');
-  assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'demo066@lab.test');
+  assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'pool-account@example.test');
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 40.78%');
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen-xhigh');
 
@@ -3395,7 +3395,7 @@ test('composer_hud forwards domModelLabel and clears stale pool account/model on
   assert.equal(topHud.querySelector('.agy-studio-hud-account-pill')?.classList.contains('is-hidden'), true);
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.classList.contains('is-hidden'), true);
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-carbon-high');
-  assert.doesNotMatch(topHud.textContent, /重置优先|ndilehwisley124|40\.78%/);
+  assert.doesNotMatch(topHud.textContent, /重置优先|pool-account|40\.78%/);
 
   // 3. 直连态（source_label: 本地记录）下浮窗不展示冗余的「本地记录」徽章，避免误导用户
   env.window.__studioOnMetricsUpdate(

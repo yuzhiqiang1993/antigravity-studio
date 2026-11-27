@@ -2921,7 +2921,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 			model_id, extra_metadata_json, is_official_passthrough, session_id, is_subagent, client_source
 		) VALUES ('gw-latest-relay', ?, 'POST', '/v1/generateContent', 200, 12000, 7740, 285.0,
 			7000, 10900, 273000,
-			'acc-pool-1', 'demo066@lab.test', 'demo067@lab.test', 'RESET_FIRST', 1,
+			'acc-pool-1', 'pool-account@example.test', 'host-owner@example.test', 'RESET_FIRST', 1,
 			'gemini-4-hydrogen-xhigh', ?, 1, ?, 0, 'antigravity_app')
 	`, baseTs, extraJSON, convID); err != nil {
 		t.Fatalf("insert latest relay row: %v", err)
@@ -2940,7 +2940,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("unmarshal managed: %v", err)
 	}
 	if mManaged.Routing == nil || mManaged.Routing.StrategyLabel != "重置优先" ||
-		mManaged.Routing.AccountEmail != "demo066@lab.test" || !mManaged.Routing.IsRelayed ||
+		mManaged.Routing.AccountEmail != "pool-account@example.test" || !mManaged.Routing.IsRelayed ||
 		mManaged.Routing.DisplayModel != "gemini-4-hydrogen-xhigh" {
 		t.Fatalf("expected managed pool routing before disconnect, got %+v", mManaged.Routing)
 	}
