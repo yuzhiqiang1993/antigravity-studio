@@ -1,0 +1,85 @@
+#!/bin/sh
+# MyGo 通过 PATH 查找 go。仅在正式发布构建且显式提供 OAuth 构建期注入变量时，
+# 向 `go build` 的 `-ldflags` 追加 `-X` 注入项；其余命令与参数全部原样转发，不做任何混淆。
+set -eu
+
+real_go=${STUDIO_REAL_GO:?STUDIO_REAL_GO must point at the real go binary}
+
+if [ "${1:-}" != "build" ]; then
+	exec "$real_go" "$@"
+fi
+
+secret=${ANTIGRAVITY_GOOGLE_CLIENT_SECRET:-}
+client_id=${ANTIGRAVITY_GOOGLE_CLIENT_ID:-}
+if [ -z "$secret" ] && [ -z "$client_id" ]; then
+	exec "$real_go" "$@"
+fi
+
+# 仅对打包最终应用（携带 mygo.production=1）注入；MyGo 临时的绑定生成器等不注入。
+production=0
+for arg in "$@"; do
+	case "$arg" in
+	*github.com/egoist/mygo.production=1*) production=1 ;;
+	esac
+done
+if [ "$production" != "1" ]; then
+	exec "$real_go" "$@"
+fi
+
+# 防御异常空白或引号导致 -ldflags 拆词歧义。
+validate_token() {
+	case "$1" in
+	*[[:space:]\'\"\\]*)
+		echo "[release-go] invalid whitespace or quote in $2" >&2
+		exit 1
+		;;
+	esac
+}
+
+pkg="${STUDIO_MODULE:-github.com/yuzhiqiang1993/antigravity-studio-core-go}/pkg/auth"
+extra=""
+if [ -n "$client_id" ]; then
+	validate_token "$client_id" "ANTIGRAVITY_GOOGLE_CLIENT_ID"
+	extra="$extra -X ${pkg}.GoogleClientID=${client_id}"
+fi
+if [ -n "$secret" ]; then
+	validate_token "$secret" "ANTIGRAVITY_GOOGLE_CLIENT_SECRET"
+	extra="$extra -X ${pkg}.GoogleClientSecret=${secret}"
+fi
+extra=${extra# }
+
+shift
+count=$#
+i=0
+found_ldflags=0
+expect_ldflags=0
+while [ "$i" -lt "$count" ]; do
+	arg=$1
+	shift
+	i=$((i + 1))
+	if [ "$expect_ldflags" = "1" ]; then
+		set -- "$@" "$arg $extra"
+		expect_ldflags=0
+		found_ldflags=1
+		continue
+	fi
+	case "$arg" in
+	-ldflags)
+		set -- "$@" "$arg"
+		expect_ldflags=1
+		;;
+	-ldflags=*)
+		set -- "$@" "$arg $extra"
+		found_ldflags=1
+		;;
+	*)
+		set -- "$@" "$arg"
+		;;
+	esac
+done
+
+if [ "$found_ldflags" = "0" ]; then
+	set -- -ldflags "$extra" "$@"
+fi
+
+exec "$real_go" build "$@"

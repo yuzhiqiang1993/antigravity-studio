@@ -2,7 +2,6 @@ version: '3'
 
 vars:
   PLATFORM: '{{.PLATFORM | default ""}}'
-  GARBLE_VERSION: v0.18.0
 
 tasks:
   setup:
@@ -40,19 +39,8 @@ tasks:
         vars:
           PLATFORM: '{{.PLATFORM}}'
 
-  tools:garble:
-    summary: Installs the pinned garble with the release Go SDK (garble must match the Go version)
-    cmds:
-      # 优先用仓库内的发布 SDK，使 garble 与最终构建的 Go 版本一致；不存在时回退 PATH 上的 go。
-      - >-
-        sh -c 'root="{{.TASKFILE_DIR}}"; if [ -x "$root/.mygo/tools/goroot/bin/go" ]; then
-        GOBIN="$root/.mygo/tools/bin" GOROOT="$root/.mygo/tools/goroot" GOTOOLCHAIN=local
-        PATH="$root/.mygo/tools/goroot/bin:$PATH" go install mvdan.cc/garble@{{.GARBLE_VERSION}};
-        else GOBIN="$root/.mygo/tools/bin" go install mvdan.cc/garble@{{.GARBLE_VERSION}}; fi'
-
   release:
-    summary: Builds an obfuscated installer for distribution
-    deps: [tools:garble]
+    summary: Builds a release installer for distribution
     cmds:
       - sh scripts/release-build.sh "{{.PLATFORM | default "darwin/arm64"}}"
 

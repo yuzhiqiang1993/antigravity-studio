@@ -190,19 +190,17 @@ bunx mygo build -platform darwin/universal
 
 `go build ./...` 只验证 Go 编译，不构建前端、验证桌面运行或生成可发布安装包；交叉编译同样不能替代目标平台测试。Windows/Linux 的关键安全测试白名单及临时工作目录、HOME/USERPROFILE/XDG 隔离配置见 [原生平台 CI](.github/workflows/native-platform.yml)，不要在真实账号环境直接执行未审查的全量宿主测试。
 
-混淆发布仅支持 **macOS/Linux POSIX 构建宿主**；不支持在原生 Windows 上运行当前 garble 编译器代理。对外发布请用 `task release PLATFORM=darwin/arm64`（或直接跑 `scripts/release-build.sh darwin/arm64`），目标平台仍须满足各自打包工具与验收门槛；Windows 安装器需要 NSIS，缺少真实 Setup 产物不能将裸 EXE 或构建退出码视为安装包成功。
-它会在 MyGo 打包流程里用 garble `-literals` 混淆 Go 代码，并对前端自研 JS chunk 做标识符混淆和 Base64 字符串数组编码。
-Go 的导出方法、反射或协议需要的名称仍可能保留；前端也保留属性名、模块导入及导出契约，混淆是增加分析成本，不是加密保密。
-React、GSAP 等 `vendor-*` chunk 跳过混淆，不启用控制流平坦化、反调试或属性重命名。
-普通 `bunx mygo build` 仍然是不混淆的快速本地构建，`task dev` / `build:dev` 不受影响。
+正式发布构建入口为 `task release PLATFORM=darwin/arm64`（或直接运行 `scripts/release-build.sh darwin/arm64`），使用完全透明的标准 MyGo / Go 编译链，不进行代码混淆；Windows 安装包要求宿主具备 NSIS (`makensis`)，缺少真实 Setup 产物不会将裸 EXE 视为发布成功。
 
-单独构建混淆前端可运行 `STUDIO_OBFUSCATE=1 bun run --cwd frontend build`。
-混淆在打包器计算最终文件哈希前执行，MyGo 嵌入的就是混淆后的 `frontend/dist`，不额外保留明文副本或 source map。
+若从源码自行构建并需要启用内置 Google OAuth 桌面授权流程，请在运行期或构建期通过环境变量提供 OAuth 凭据（官方 Release 构建由 CI 通过 `-ldflags` 注入，源码中不含硬编码密钥）：
 
-garble 需要重建 Go 链接器，因此发布构建的 GOROOT 不能在 `GOMODCACHE` 内。
-优先用 `STUDIO_GO_ROOT` 指定，其次自动使用 `.mygo/tools/goroot`（可用 `go install golang.org/dl/go<版本>@latest` 后下载到该目录）。
+```bash
+export ANTIGRAVITY_GOOGLE_CLIENT_SECRET="your-desktop-oauth-client-secret"
+# 可选：同时覆盖自定义 OAuth Client ID
+# export ANTIGRAVITY_GOOGLE_CLIENT_ID="your-desktop-oauth-client-id"
+```
 
-可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。模块职责、启动关闭顺序和扩展协议见本地维护的 `docs/` 目录（该目录不入库）。
+可选安装 [Task](https://taskfile.dev/) 后，使用 `task dev`、`task test`、`task vet` 和 `task build PLATFORM=windows/amd64`。
 
 ---
 

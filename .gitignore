@@ -32,3 +32,12 @@ build/.staging*
 pnpm-lock.yaml
 yarn.lock
 package-lock.json
+
+# 本地凭据、环境变量与私钥材料严禁入库
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
