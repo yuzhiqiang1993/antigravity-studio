@@ -321,6 +321,7 @@ func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.Accoun
 	}()
 
 	sem := make(chan struct{}, concurrency)
+	breaker := newBatchRiskBreaker()
 	var wg sync.WaitGroup
 
 	for i, acc := range targets {
@@ -330,20 +331,41 @@ func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.Accoun
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
+			routeKey := accountRouteKey(acc)
+			if reason := breaker.TrippedReason(routeKey); reason != "" {
+				s.markScreeningTripped(acc.ID, reason)
+				return
+			}
 			if idx > 0 && len(targets) > 1 && !waitAuthPacing(ctx, claudeAccountJitterFn) {
 				return
 			}
 			if ctx.Err() != nil {
 				return
 			}
-			s.screenOne(ctx, acc, models, rounds, totalSteps)
+			if reason := breaker.TrippedReason(routeKey); reason != "" {
+				s.markScreeningTripped(acc.ID, reason)
+				return
+			}
+			s.screenOneWithBreaker(ctx, acc, models, rounds, totalSteps, breaker, routeKey)
 		}(i, acc)
 	}
 	wg.Wait()
 }
 
+func (s *ClaudeScreeningService) markScreeningTripped(accountID, reason string) {
+	s.updateState(accountID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+		st.Status = ClaudeScreeningPending
+		st.Message = reason
+		return st
+	})
+}
+
 // screenOne 筛查单个账号并回写真实状态。
 func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int) {
+	s.screenOneWithBreaker(ctx, acc, models, rounds, totalSteps, nil, "")
+}
+
+func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int, breaker *batchRiskBreaker, routeKey string) {
 	effectiveModels := s.resolveAccountClaudeModels(acc, models)
 	effectiveTotalSteps := max(len(effectiveModels)*rounds, 1)
 	if len(models) == 0 {
@@ -392,6 +414,13 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 		_ = s.deps.MarkAccountSuspended(acc.ID, err.Error())
 	}
 	if err != nil {
+		switch {
+		case errors.Is(err, errClaudeAccountSuspended),
+			assigned == model.ProviderStatusUntested && strings.Contains(err.Error(), "HTTP 403"):
+			breaker.RecordRisk(routeKey)
+		case assigned == model.ProviderStatusRateLimited:
+			breaker.RecordRateLimit(routeKey)
+		}
 		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 			st.Status = ClaudeScreeningFailed
 			st.Message = err.Error()
@@ -402,6 +431,7 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 		return
 	}
 
+	breaker.RecordSuccess(routeKey)
 	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningSuccess
 		st.CurrentAttempt = effectiveTotalSteps

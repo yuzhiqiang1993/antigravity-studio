@@ -77,7 +77,7 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 
 	effectivePrompt := strings.TrimSpace(prompt)
 	if effectivePrompt == "" {
-		effectivePrompt = "hi，你是什么模型"
+		effectivePrompt = defaultWakePrompt()
 	}
 
 	seen := make(map[string]bool)
@@ -105,7 +105,7 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 
 	// 1. 解析/读取真实项目 ID（复用账号专属客户端，直连目标上游，缺失直接报错）
 	baseURL := wakeCloudCodeBaseURL(registry)
-	projectID, err := network.ResolveCloudCodeProjectID(ctx, client, baseURL, *account, token, nil, writeProject)
+	projectID, err := network.ResolveCloudCodeProjectID(ctx, client, baseURL, *account, token, wakeUserAgentProviderFromContext(ctx), writeProject)
 	if err != nil {
 		return nil, err
 	}

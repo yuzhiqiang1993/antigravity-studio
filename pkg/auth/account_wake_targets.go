@@ -105,7 +105,7 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 ) model.AccountWakeItemState {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
-		prompt = "hi，你是什么模型"
+		prompt = defaultWakePrompt()
 	}
 	state := model.AccountWakeItemState{
 		AccountID:  account.ID,

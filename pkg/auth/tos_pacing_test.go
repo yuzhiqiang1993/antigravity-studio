@@ -411,3 +411,63 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		}
 	})
 }
+
+func TestBatchRiskBreakerTripsPerRouteAndRespectsRetryAfter(t *testing.T) {
+	if got := parseRetryAfterDuration("7", 3*time.Second); got != 7*time.Second {
+		t.Fatalf("parseRetryAfterDuration(7) = %v, want 7s", got)
+	}
+	if got := parseRetryAfterDuration("120", 3*time.Second); got != 30*time.Second {
+		t.Fatalf("parseRetryAfterDuration(120) should clamp to 30s, got %v", got)
+	}
+
+	origAccountJitter := claudeAccountJitterFn
+	origRoundDelay := claudeRoundDelayFn
+	claudeAccountJitterFn = nil
+	claudeRoundDelayFn = nil
+	t.Cleanup(func() {
+		claudeAccountJitterFn = origAccountJitter
+		claudeRoundDelayFn = origRoundDelay
+	})
+
+	var calls atomic.Int32
+	var isolatedHit atomic.Bool
+	svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+		ScreenAccount: func(_ context.Context, acc model.AccountInfo, _ []ClaudeModelOption, _ int, _ func(int, int, string)) error {
+			calls.Add(1)
+			if acc.ID == "iso-1" {
+				isolatedHit.Store(true)
+				return nil
+			}
+			return errClaudeAccountSuspended
+		},
+	})
+	accounts := []model.AccountInfo{
+		{ID: "g1", Profile: model.AccountProfile{Email: "g1@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "r1"}},
+		{ID: "g2", Profile: model.AccountProfile{Email: "g2@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "r2"}},
+		{ID: "g3", Profile: model.AccountProfile{Email: "g3@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "r3"}},
+		{ID: "g4", Profile: model.AccountProfile{Email: "g4@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "r4"}},
+		{ID: "g5", Profile: model.AccountProfile{Email: "g5@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "r5"}},
+		{
+			ID: "iso-1", Profile: model.AccountProfile{Email: "iso@example.com"}, Tokens: model.OAuthTokens{RefreshToken: "r6"},
+			ProxyConfig: &model.AccountProxyConfig{Enabled: true, Host: "127.0.0.1", Port: 10808, Protocol: "socks5"},
+		},
+	}
+	models := []ClaudeModelOption{{ID: "claude-sonnet-4", DisplayName: "Sonnet", CandidateIDs: []string{"claude-sonnet-4"}}}
+	svc.PrepareScreening(accounts, 1, 1)
+	if err := svc.StartScreening(context.Background(), accounts, ScreeningOptions{Models: models, Rounds: 1, Concurrency: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for svc.GetProgress().IsRunning {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !isolatedHit.Load() {
+		t.Fatal("expected account on separate proxy route not to be blocked by global route breaker")
+	}
+	if calls.Load() != 4 { // 3 global failures trigger breaker + 1 isolated proxy success
+		t.Fatalf("expected 4 total screened accounts (g4/g5 skipped by breaker), got %d", calls.Load())
+	}
+	prog := svc.GetProgress()
+	if prog.States["g4"].Status != ClaudeScreeningPending || !strings.Contains(prog.States["g4"].Message, "已自动暂停") {
+		t.Fatalf("expected g4 paused by risk breaker, got %+v", prog.States["g4"])
+	}
+}

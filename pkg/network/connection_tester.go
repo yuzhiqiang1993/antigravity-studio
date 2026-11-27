@@ -298,6 +298,13 @@ func TestOfficialModelWithProjectWriter(
 		defer reg.Close()
 	}
 
+	targetModel := model.NormalizeModelID(modelID)
+	if targetModel != "" {
+		if cachedProject := strings.TrimSpace(account.CloudCodeProjectID); cachedProject != "" {
+			return probeOfficialGeneration(ctx, client, account, baseURL, userAgent, modelID, targetModel, cachedProject, start)
+		}
+	}
+
 	loadBody, statusCode, errResult := probeLoadCodeAssist(ctx, client, baseURL, account.Tokens.AccessToken, userAgent, modelID, start)
 	if errResult != nil {
 		return errResult
@@ -309,7 +316,6 @@ func TestOfficialModelWithProjectWriter(
 		account.CloudCodeProjectID = projectID
 	}
 
-	targetModel := model.NormalizeModelID(modelID)
 	if targetModel == "" {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
@@ -384,7 +390,7 @@ func probeLoadCodeAssist(ctx context.Context, client *http.Client, baseURL, acce
 }
 
 func probeOfficialGeneration(ctx context.Context, client *http.Client, account *model.AccountInfo, baseURL, userAgent, modelID, targetModel, projectID string, start time.Time) *model.ModelTestResult {
-	probePayload, err := BuildOfficialProbePayload(projectID, targetModel, "hi", userAgent)
+	probePayload, err := BuildOfficialProbePayload(projectID, targetModel, "", userAgent)
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,

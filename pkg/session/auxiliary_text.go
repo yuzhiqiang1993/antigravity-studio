@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,6 +16,34 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
+
+var auxiliaryRetryDelayFn = defaultAuxiliaryRetryDelay
+
+func defaultAuxiliaryRetryDelay(ctx context.Context) bool {
+	delay := time.Duration(300+rand.IntN(601)) * time.Millisecond
+	if ctx == nil {
+		time.Sleep(delay)
+		return true
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func waitAuxiliaryRetryDelay(ctx context.Context) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if fn := auxiliaryRetryDelayFn; fn != nil {
+		return fn(ctx)
+	}
+	return true
+}
 
 // AuxiliaryTextAttempt 是一次真实辅助文本生成请求的结果，不包含 loadCodeAssist。
 // StatusCode 为实际收到的 HTTP 状态；未收到响应时为 0。ResponseBody 保留有界的原始响应，
@@ -179,6 +208,15 @@ func executeOfficialAuxiliaryText[T any](
 	}
 	var lastErr error
 	for i := range accounts {
+		if i > 0 && !waitAuxiliaryRetryDelay(ctx) {
+			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
+				return zero, 0, fmt.Errorf(
+					optimizeText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
+					modelID, lastErr, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+				)
+			}
+			return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, ctx.Err())
+		}
 		if err := ctx.Err(); err != nil {
 			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
 				return zero, 0, fmt.Errorf(
@@ -378,7 +416,7 @@ func postCloudCodeJSONAttemptWithAction(
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	if sse {
-		req.Header.Set("Accept", "text/event-stream, application/json")
+		req.Header.Set("Accept", "text/event-stream")
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}

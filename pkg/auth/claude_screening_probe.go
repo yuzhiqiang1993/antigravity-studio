@@ -109,7 +109,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				status, body, err := s.postClaudeProbe(ctx, client, endpoint, candidateModel, token, projectID)
+				status, body, retryAfter, err := s.postClaudeProbe(ctx, client, endpoint, candidateModel, token, projectID)
 				if err != nil {
 					if status != 0 { // 已拿到响应头但未完整读出，不能把它当成未执行再发一次。
 						return fmt.Errorf("读取筛查响应失败 (HTTP %d): %w", status, err)
@@ -139,7 +139,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 				case http.StatusTooManyRequests:
 					if rateLimitRetries < claudeRateLimitRetries {
 						rateLimitRetries++
-						backoff := time.Duration(rateLimitRetries*3) * time.Second
+						backoff := claudeRateLimitBackoffFn(rateLimitRetries, retryAfter)
 						select {
 						case <-ctx.Done():
 							return ctx.Err()
@@ -178,14 +178,14 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 }
 
 // postClaudeProbe 使用与官方客户端一致的 SSE 信封发送轻量探针并完整读完响应流。
-func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *http.Client, endpoint, candidateModel, token, projectID string) (int, string, error) {
+func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *http.Client, endpoint, candidateModel, token, projectID string) (int, string, string, error) {
 	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(s.deps.UserAgentProvider)
 	if uaErr != nil {
-		return 0, "", uaErr
+		return 0, "", "", uaErr
 	}
-	bodyBytes, err := network.BuildOfficialProbePayload(projectID, candidateModel, "hi", ua)
+	bodyBytes, err := network.BuildOfficialProbePayload(projectID, candidateModel, "", ua)
 	if err != nil {
-		return 0, "", err
+		return 0, "", "", err
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -193,7 +193,7 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return 0, "", err
+		return 0, "", "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -202,15 +202,16 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, "", err
+		return 0, "", "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	retryAfter := resp.Header.Get("Retry-After")
 	data, err := network.DrainStreamResponse(reqCtx, resp.Body, 2<<20)
 	if err != nil {
-		return resp.StatusCode, "", err
+		return resp.StatusCode, "", retryAfter, err
 	}
-	return resp.StatusCode, string(data), nil
+	return resp.StatusCode, string(data), retryAfter, nil
 }
 
 // resolveProjectID 解析账号真实的 CloudCode 项目 ID，缺失直接返回错误而不回退假值。
@@ -226,7 +227,7 @@ func (s *ClaudeScreeningService) resolveProjectID(ctx context.Context, account m
 			host = endpoints[0][:idx]
 		}
 	}
-	return network.ResolveCloudCodeProjectID(ctx2, client, host, account, token, nil, s.deps.OnProjectIDResolved)
+	return network.ResolveCloudCodeProjectID(ctx2, client, host, account, token, s.deps.UserAgentProvider, s.deps.OnProjectIDResolved)
 }
 
 // clientFor 返回账号生效的 HTTP 客户端。
