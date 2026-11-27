@@ -41,6 +41,26 @@ func wireProxyRouting(svc *StudioService) {
 				return tracker.ResolveConnClientWithPaths(remote, local, paths)
 			},
 		})
+		proxyServer.SetHostDirectPassthroughChecker(svc.hostRoutes.IsHostDirectPassthrough)
+		proxyServer.SetOnObservedHostTraffic(func(hostType model.HostType) {
+			port := svc.gatewayPort()
+			if svc.hostRoutes.ObserveGatewayTraffic(hostType, port) {
+				if svc.hostManager != nil {
+					svc.hostManager.InvalidateDetectCache()
+				}
+				if svc.eventBus != nil {
+					svc.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
+						HostType:          hostType,
+						IsRunning:         true,
+						IntegrationState:  model.IntegrationManaged,
+						RuntimeRouteState: model.HostRuntimeRouteManaged,
+						RestartRequired:   false,
+						PassthroughActive: false,
+						Port:              port,
+					})
+				}
+			}
+		})
 	}
 }
 

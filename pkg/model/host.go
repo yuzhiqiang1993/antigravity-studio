@@ -30,6 +30,39 @@ const (
 	ConfigStateUnavailable ClientConfigurationState = "UNAVAILABLE"
 )
 
+// HostRuntimeRouteState 描述运行中宿主与本地网关的真实路由生效态。
+type HostRuntimeRouteState = string
+
+const (
+	HostRuntimeRouteDirect            HostRuntimeRouteState = "direct"
+	HostRuntimeRouteManaged           HostRuntimeRouteState = "managed"
+	HostRuntimeRouteRestartRequired   HostRuntimeRouteState = "restart_required"
+	HostRuntimeRouteDirectPassthrough HostRuntimeRouteState = "direct_passthrough"
+)
+
+// HostProxyToggleEffect 描述接入/断开宿主代理操作对当前运行实例的实际生效方式。
+type HostProxyToggleEffect = string
+
+const (
+	HostToggleEffectHotRPC            HostProxyToggleEffect = "hot_rpc"
+	HostToggleEffectHotManaged        HostProxyToggleEffect = "hot_managed"
+	HostToggleEffectHotPassthrough    HostProxyToggleEffect = "hot_passthrough"
+	HostToggleEffectDirect            HostProxyToggleEffect = "direct"
+	HostToggleEffectConfiguredOffline HostProxyToggleEffect = "configured_offline"
+	HostToggleEffectRestartRequired   HostProxyToggleEffect = "restart_required"
+)
+
+// HostProxyToggleResult 返回接入/断开操作后的即时生效结论，供界面区分热生效与重启引导。
+type HostProxyToggleResult struct {
+	HostType           HostType               `json:"host_type"`
+	IntegrationState   ClientIntegrationState `json:"integration_state"`
+	RuntimeRouteState  HostRuntimeRouteState  `json:"runtime_route_state"`
+	Effect             HostProxyToggleEffect  `json:"effect"`
+	RestartRequired    bool                   `json:"restart_required"`
+	PassthroughActive  bool                   `json:"passthrough_active"`
+	CanOneClickRestart bool                   `json:"can_one_click_restart"`
+}
+
 type HostDetailedStatus struct {
 	Type        HostType `json:"type"`
 	Name        string   `json:"name"`
@@ -41,6 +74,9 @@ type HostDetailedStatus struct {
 	ActiveEmail        *string                  `json:"active_email,omitempty"`
 	IntegrationState   ClientIntegrationState   `json:"integration_state"`
 	ConfigurationState ClientConfigurationState `json:"configuration_state"`
+	RuntimeRouteState  HostRuntimeRouteState    `json:"runtime_route_state,omitempty"`
+	RestartRequired    bool                     `json:"restart_required,omitempty"`
+	PassthroughActive  bool                     `json:"passthrough_active,omitempty"`
 	ConfiguredEndpoint *string                  `json:"configured_endpoint,omitempty"`
 	ExternalEndpoint   *string                  `json:"external_endpoint,omitempty"`
 	TargetEndpoint     string                   `json:"target_endpoint"`

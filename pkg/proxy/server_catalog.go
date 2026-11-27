@@ -27,6 +27,10 @@ func IsOfficialCatalogPath(path string) bool {
 // 关闭调度时保留宿主身份直通；未装配目录来源的独立代理沿用原转发与缓存兜底。
 func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, bodyBytes []byte, cleanPath string) {
 	s.observeIncomingCloudCodeUserAgent(r)
+	if _, directBypass := s.observeAndShouldDirectPassthrough(r, ""); directBypass {
+		s.serveHostDirectPassthrough(w, r, cleanPath, bodyBytes, false)
+		return
+	}
 	catalogSource, scopedCatalog := s.officialCatalogSource()
 	var cfg model.AppConfig
 	if s.configStore != nil {

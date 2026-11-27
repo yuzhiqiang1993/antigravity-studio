@@ -59,6 +59,7 @@ func getHostsContext(s *StudioService, ctx context.Context, fresh bool) []model.
 		log.Printf("[Host] detect: %v", err)
 	}
 	if len(hosts) > 0 {
+		s.hostRoutes.EnrichAndSync(hosts, port)
 		updateObservedHosts(s, hosts)
 	}
 	return hosts
@@ -111,14 +112,17 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 
 func toHostStatusEvent(item model.HostDetailedStatus, port int) model.HostStatusEvent {
 	return model.HostStatusEvent{
-		HostType:         item.Type,
-		Name:             item.Name,
-		IsInstalled:      item.IsInstalled,
-		InstallPath:      item.InstallPath,
-		Version:          item.Version,
-		IsRunning:        item.IsRunning,
-		IntegrationState: string(item.IntegrationState),
-		Port:             port,
+		HostType:          item.Type,
+		Name:              item.Name,
+		IsInstalled:       item.IsInstalled,
+		InstallPath:       item.InstallPath,
+		Version:           item.Version,
+		IsRunning:         item.IsRunning,
+		IntegrationState:  string(item.IntegrationState),
+		RuntimeRouteState: string(item.RuntimeRouteState),
+		RestartRequired:   item.RestartRequired,
+		PassthroughActive: item.PassthroughActive,
+		Port:              port,
 	}
 }
 
@@ -241,7 +245,7 @@ func reapplyHostIntegrations(s *StudioService, ctx context.Context) {
 func rebroadcastHostIntegrations(s *StudioService, ctx context.Context, port int) int {
 	syncHostCustomPaths(s)
 	count, err := s.hostManager.RebroadcastActiveIntegrationsContext(ctx, port)
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && !host.IsLSAuthRequiredError(err) {
 		log.Printf("[Host] rebroadcast integrations: %v", err)
 	}
 	return count
@@ -282,32 +286,137 @@ func stopHostWatcher(s *StudioService) {
 	}
 }
 
-// InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。
-func (s *StudioService) InjectHostProxy(hostType string) error {
-	start := time.Now()
-	port := s.gatewayPort()
-	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
-	syncHostCustomPaths(s)
-	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
-	if err == nil {
-		s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationManaged, s.proxyServer, s.cdpManager)
+func (s *StudioService) currentHostRunningPIDs(ctx context.Context, ht model.HostType) (bool, []int) {
+	norm := normalizeObservedHostType(ht)
+	if norm == "" || norm == model.HostTypeCLI {
+		return false, nil
 	}
-	log.Printf("[Host] inject host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
-	return err
+	if s.hostManager != nil {
+		pidHost := ht
+		if norm == model.HostTypeExtension {
+			pidHost = model.HostTypeExtension
+		}
+		if pids, err := s.hostManager.FindHostPIDsContext(ctx, pidHost); err == nil {
+			pids = cloneSortedPIDs(pids)
+			return len(pids) > 0, pids
+		}
+	}
+	for _, h := range s.hostSup.observedSnapshot() {
+		if normalizeObservedHostType(h.Type) == norm {
+			pids := cloneSortedPIDs(h.PIDs)
+			return h.IsRunning || len(pids) > 0, pids
+		}
+	}
+	return false, nil
 }
 
-// RestoreHostProxy 恢复宿主为直连；完整状态由 HostWatcher 广播，RPC 不等待账号探测。
-func (s *StudioService) RestoreHostProxy(hostType string) error {
+// InjectHostProxy 注入宿主代理配置，并返回本次对运行中宿主的实际生效方式（热切换或待重启生效）。
+func (s *StudioService) InjectHostProxy(hostType string) (*model.HostProxyToggleResult, error) {
 	start := time.Now()
 	port := s.gatewayPort()
+	ctx := s.operationContext()
+	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
+	syncHostCustomPaths(s)
+	hotRPC, err := s.hostManager.InjectProxyWithDeliveryContext(ctx, model.HostType(hostType), port)
+	if err != nil {
+		log.Printf("[Host] inject host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
+		return nil, err
+	}
+
+	norm := normalizeObservedHostType(model.HostType(hostType))
+	s.hostRoutes.SetManaged(norm, true)
+	running, pids := s.currentHostRunningPIDs(ctx, model.HostType(hostType))
+
+	res := &model.HostProxyToggleResult{
+		HostType:           norm,
+		IntegrationState:   model.IntegrationManaged,
+		RuntimeRouteState:  model.HostRuntimeRouteManaged,
+		CanOneClickRestart: norm != "" && norm != model.HostTypeCLI,
+	}
+	switch {
+	case norm == model.HostTypeCLI || !running:
+		s.hostRoutes.ClearPendingRestart(norm)
+		res.Effect = model.HostToggleEffectConfiguredOffline
+	case hotRPC:
+		s.hostRoutes.RecordHotRPC(norm, true, port, pids)
+		res.Effect = model.HostToggleEffectHotRPC
+	case s.hostRoutes.IsGatewayRouted(norm, port, pids):
+		s.hostRoutes.ClearPendingRestart(norm)
+		res.Effect = model.HostToggleEffectHotManaged
+	default:
+		s.hostRoutes.MarkPendingRestart(norm, pids)
+		res.RuntimeRouteState = model.HostRuntimeRouteRestartRequired
+		res.Effect = model.HostToggleEffectRestartRequired
+		res.RestartRequired = true
+	}
+
+	s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationManaged, s.proxyServer, s.cdpManager)
+	if s.eventBus != nil {
+		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
+			HostType:          norm,
+			IsRunning:         running,
+			IntegrationState:  model.IntegrationManaged,
+			RuntimeRouteState: string(res.RuntimeRouteState),
+			RestartRequired:   res.RestartRequired,
+			PassthroughActive: false,
+			Port:              port,
+		})
+	}
+	log.Printf("[Host] inject host=%s port=%d effect=%s restart=%v elapsed=%s", hostType, port, res.Effect, res.RestartRequired, time.Since(start).Round(time.Millisecond))
+	return res, nil
+}
+
+// RestoreHostProxy 恢复宿主为直连；若进程仍经由本网关路由则立即切入透明直通实现热生效。
+func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggleResult, error) {
+	start := time.Now()
+	port := s.gatewayPort()
+	ctx := s.operationContext()
 	log.Printf("[Host] restore started host=%s port=%d", hostType, port)
 	syncHostCustomPaths(s)
-	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType), port)
-	if err == nil {
-		s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationDirect, s.proxyServer, s.cdpManager)
+	hotRPC, err := s.hostManager.RestoreProxyWithDeliveryContext(ctx, model.HostType(hostType), port)
+	if err != nil {
+		log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
+		return nil, err
 	}
-	log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
-	return err
+
+	norm := normalizeObservedHostType(model.HostType(hostType))
+	s.hostRoutes.SetManaged(norm, false)
+	running, pids := s.currentHostRunningPIDs(ctx, model.HostType(hostType))
+
+	res := &model.HostProxyToggleResult{
+		HostType:           norm,
+		IntegrationState:   model.IntegrationDirect,
+		RuntimeRouteState:  model.HostRuntimeRouteDirect,
+		CanOneClickRestart: norm != "" && norm != model.HostTypeCLI,
+	}
+	switch {
+	case norm == model.HostTypeCLI || !running:
+		res.Effect = model.HostToggleEffectDirect
+	case hotRPC:
+		s.hostRoutes.RecordHotRPC(norm, false, port, pids)
+		res.Effect = model.HostToggleEffectHotRPC
+	case s.hostRoutes.IsGatewayRouted(norm, port, pids):
+		res.RuntimeRouteState = model.HostRuntimeRouteDirectPassthrough
+		res.Effect = model.HostToggleEffectHotPassthrough
+		res.PassthroughActive = true
+	default:
+		res.Effect = model.HostToggleEffectDirect
+	}
+
+	s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationDirect, s.proxyServer, s.cdpManager)
+	if s.eventBus != nil {
+		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
+			HostType:          norm,
+			IsRunning:         running,
+			IntegrationState:  model.IntegrationDirect,
+			RuntimeRouteState: string(res.RuntimeRouteState),
+			RestartRequired:   false,
+			PassthroughActive: res.PassthroughActive,
+			Port:              port,
+		})
+	}
+	log.Printf("[Host] restore host=%s port=%d effect=%s passthrough=%v elapsed=%s", hostType, port, res.Effect, res.PassthroughActive, time.Since(start).Round(time.Millisecond))
+	return res, nil
 }
 
 func syncHostLaunchConfig(pm *host.ProcessManager, configStore *store.ConfigStore) {
@@ -328,10 +437,18 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	syncHostLaunchConfig(pm, s.configStore)
 	res, err := pm.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil {
+		norm := normalizeObservedHostType(model.HostType(hostType))
+		port := s.gatewayPort()
+		switch action {
+		case "start", "launch", "restart":
+			s.hostRoutes.RecordLaunched(norm, s.hostRoutes.IsManaged(norm), port)
+		case "stop", "terminate":
+			s.hostRoutes.RecordStopped(norm)
+		}
 		if s.hostManager != nil {
 			s.hostManager.InvalidateDetectCache()
-			port := s.gatewayPort()
 			status := s.hostManager.DetectHost(model.HostType(hostType), port)
+			s.hostRoutes.EnrichSingle(&status, port)
 			s.hud.recordObservedHostStatuses([]model.HostDetailedStatus{status}, s.proxyServer, s.cdpManager)
 			if s.eventBus != nil {
 				s.eventBus.EmitHostStatusChanged(toHostStatusEvent(status, port))
