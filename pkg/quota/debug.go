@@ -164,7 +164,7 @@ func buildDebugRequestBody(
 			return nil, "", errors.New("未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型")
 		}
 	}
-	payload, err := network.BuildOfficialProbePayload(project, probeModel, "hi", ua)
+	payload, err := network.BuildOfficialProbePayload(project, probeModel, "", ua)
 	return payload, ua, err
 }
 

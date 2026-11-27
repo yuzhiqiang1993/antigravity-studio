@@ -314,6 +314,7 @@ func (r *AccountWakeRunner) run(
 	concurrency int,
 ) {
 	sem := make(chan struct{}, concurrency)
+	breaker := newBatchRiskBreaker()
 	var wg sync.WaitGroup
 	for i, account := range accounts {
 		wg.Add(1)
@@ -321,13 +322,22 @@ func (r *AccountWakeRunner) run(
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			routeKey := accountRouteKey(account)
+			if reason := breaker.TrippedReason(routeKey); reason != "" {
+				r.markWakeTripped(runID, account.ID, reason)
+				return
+			}
 			if idx > 0 && len(accounts) > 1 && !waitAuthPacing(ctx, wakeAccountJitterFn) {
 				return
 			}
 			if ctx.Err() != nil {
 				return
 			}
-			r.wakeOne(ctx, runID, account, targets, req)
+			if reason := breaker.TrippedReason(routeKey); reason != "" {
+				r.markWakeTripped(runID, account.ID, reason)
+				return
+			}
+			r.wakeOne(ctx, runID, account, targets, req, breaker, routeKey)
 		}(i, account)
 	}
 	wg.Wait()
@@ -349,12 +359,21 @@ func (r *AccountWakeRunner) run(
 	r.emitProgress(snap)
 }
 
+func (r *AccountWakeRunner) markWakeTripped(runID uint64, accountID, reason string) {
+	r.updateState(runID, accountID, model.AccountWakeStatusPending, func(st *model.AccountWakeItemState) {
+		msg := reason
+		st.ErrorMessage = &msg
+	})
+}
+
 func (r *AccountWakeRunner) wakeOne(
 	ctx context.Context,
 	runID uint64,
 	account model.AccountInfo,
 	targets map[model.AccountWakeTarget]bool,
 	req model.AccountWakeRequest,
+	breaker *batchRiskBreaker,
+	routeKey string,
 ) {
 	if ctx.Err() != nil {
 		return
@@ -369,7 +388,16 @@ func (r *AccountWakeRunner) wakeOne(
 			st.Status = model.AccountWakeStatusRunning
 		})
 	})
-	r.applyState(runID, account.ID, state, state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess)
+	succeeded := state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess
+	switch {
+	case succeeded:
+		breaker.RecordSuccess(routeKey)
+	case isWakeRiskFailure(state):
+		breaker.RecordRisk(routeKey)
+	case isWakeRateLimitedFailure(state):
+		breaker.RecordRateLimit(routeKey)
+	}
+	r.applyState(runID, account.ID, state, succeeded)
 }
 
 func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo) string {

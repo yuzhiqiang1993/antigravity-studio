@@ -59,7 +59,7 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 	if err != nil {
 		return "", 0, err
 	}
-	payloadBytes, err := network.BuildOfficialProbePayload(projectID, modelID, "hi", ua)
+	payloadBytes, err := network.BuildOfficialProbePayload(projectID, modelID, "", ua)
 	if err != nil {
 		return "", 0, err
 	}

@@ -1,6 +1,7 @@
 package network
 
 import (
+	"math/rand/v2"
 	"regexp"
 	"strings"
 
@@ -9,12 +10,23 @@ import (
 
 var gemini3Or4Pattern = regexp.MustCompile(`(?i)(?:^|[/._-])gemini[-_]?[34](?:\D|$)`)
 
+var defaultProbePrompts = []string{
+	"hi",
+	"hello",
+	"hey",
+	"hi there",
+	"hello there",
+	"你好",
+	"嗨",
+	"hello!",
+}
+
 // BuildOfficialProbeInnerRequest 构造轻量推理探测的内部请求体：
 // 避免极小 maxOutputTokens 被思考分片耗尽触发 MAX_TOKENS 截断，并按模型画像匹配安全思考档位。
 func BuildOfficialProbeInnerRequest(modelID, prompt string) map[string]any {
 	text := strings.TrimSpace(prompt)
 	if text == "" {
-		text = "hi"
+		text = defaultProbePrompts[rand.IntN(len(defaultProbePrompts))]
 	}
 	genCfg := map[string]any{
 		"candidateCount":  1,
