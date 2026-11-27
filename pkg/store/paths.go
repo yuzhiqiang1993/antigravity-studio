@@ -16,6 +16,7 @@ const (
 	ModelIdentityCacheFileName   = ".model_identity_cache.json"
 	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
 	HostObservedStateFileName    = ".host_observed_state.json"
+	HostGatewayRoutesFileName    = ".host_gateway_routes.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
 )
 
@@ -166,6 +167,11 @@ func (p *AppDataPaths) PoolRuntimeStateFile() string {
 // 与 accounts.v1.json 的 Studio 主账号（is_active）严格隔离，仅用于新版无 CSRF 宿主重启后的受控恢复。
 func (p *AppDataPaths) HostObservedStateFile() string {
 	return filepath.Join(p.RootDir(), HostObservedStateFileName)
+}
+
+// HostGatewayRoutesFile 返回已观测经由本机网关路由的宿主运行实例缓存路径。
+func (p *AppDataPaths) HostGatewayRoutesFile() string {
+	return filepath.Join(p.RootDir(), HostGatewayRoutesFileName)
 }
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。

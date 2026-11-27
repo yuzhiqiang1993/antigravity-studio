@@ -59,6 +59,7 @@ type StudioService struct {
 	catalogState   officialCatalogCoordinator
 	upstreamHealth upstreamHealthMonitor
 	hostSup        hostSupervisor
+	hostRoutes     hostRuntimeRouteTracker
 	hud           composerHUDCoordinator
 	sessionMgr    sessionCoordinator
 	overviewStats overviewStatsCache
@@ -287,6 +288,7 @@ func NewStudioServiceWithDependencies(
 		},
 	}
 	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
+	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
 	if deps.OAuthManager != nil {
 		svc.oauthManager = deps.OAuthManager
 	} else {

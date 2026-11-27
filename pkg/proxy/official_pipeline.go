@@ -148,6 +148,14 @@ func (p *officialPipeline) prepareRequest() bool {
 		return true
 	}
 
+	if _, directBypass := s.observeAndShouldDirectPassthrough(p.r, requestctx.ExtractSessionID(p.r, p.bodyBytes)); directBypass {
+		preferStream := requestctx.IsGenerationPath(p.cleanPath) ||
+			strings.Contains(strings.ToLower(p.cleanPath), "stream") ||
+			strings.Contains(strings.ToLower(p.r.Header.Get("Accept")), "text/event-stream")
+		s.serveHostDirectPassthrough(p.w, p.r, p.cleanPath, p.bodyBytes, preferStream)
+		return true
+	}
+
 	p.selectorEnv, p.hasSelectorEnv = parseModelSelectorEnvelope(p.bodyBytes)
 	p.origExplicitModelID = extractExplicitModelIDFromEnvelope(p.selectorEnv, p.cleanPath)
 	explicitModelID := p.origExplicitModelID

@@ -48,6 +48,8 @@ type Server struct {
 	hostActiveEmailProvider       func(clientSource string) string
 	activeHostEmailsProvider      func() []string
 	onObservedHostAccount         func(hostType model.HostType, email string)
+	onObservedHostTraffic         func(hostType model.HostType)
+	hostDirectPassthroughChecker  func(hostType model.HostType) bool
 	tokenEmailResolver            func(ctx context.Context, accessToken string) (string, error)
 	observedTokenEmails           hostTokenEmailCache
 	observeCtx                    context.Context

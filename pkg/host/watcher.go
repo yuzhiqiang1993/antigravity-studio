@@ -166,6 +166,9 @@ func hostStatusSignature(host model.HostDetailedStatus) string {
 		boolMark(host.IsRunning) + "|" +
 		string(host.IntegrationState) + "|" +
 		string(host.ConfigurationState) + "|" +
+		string(host.RuntimeRouteState) + "|" +
+		boolMark(host.RestartRequired) + "|" +
+		boolMark(host.PassthroughActive) + "|" +
 		configuredEndpoint + "|" +
 		configPath + "|" +
 		host.Version + "|" +

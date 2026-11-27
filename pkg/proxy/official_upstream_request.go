@@ -296,6 +296,7 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 		s.handleOfficialRequest(w, r)
 		return
 	}
+	_, _ = s.observeAndShouldDirectPassthrough(r, "")
 
 	targetURL, err := url.Parse(officialUpstreamBaseURL())
 	if err != nil || targetURL.Host == "" {
