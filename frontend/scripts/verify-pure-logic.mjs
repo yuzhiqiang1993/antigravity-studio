@@ -372,7 +372,7 @@ async function main() {
   check('urgency does not score forbidden snapshots', calculateAccountDiagnosis({ ...scoredQuota, isForbidden: true }, 'gemini', now).formattedFiveHourScore, '—');
   check('urgency does not rank expired windows as urgent', calculateAccountDiagnosis(scoredQuota, 'gemini', now + 172800).formattedWeeklyScore, '—');
 
-  // 候选资格先于紧迫分；1% / 3% 阈值均采用真实余额，边界为严格大于。
+  // 候选资格先于紧迫分；1% / 3% 阈值对 5h 与周额度均采用真实余额，边界为严格大于。
   for (const [threshold, fraction, eligible] of [[1, .01, false], [1, .0101, true],
     [1, .03, true], [3, .03, false], [3, .0301, true], [0, .03, false]]) {
     const subject = weeklyQuota('subject', now + 3600);
@@ -381,6 +381,18 @@ async function main() {
     const reference = weeklyQuota('reference', now + 86400);
     for (const direction of ['ASC', 'DESC']) {
       check(`sorter threshold ${threshold}, true balance ${fraction}, ${direction}`, calculateDisplayAccounts(
+        [account('subject', 'subject@test'), account('reference', 'reference@test')], '', 'DEFAULT', direction,
+        { subject, reference }, null, 'GEMINI', now, { candidateMinPercent: threshold }
+      ).map((acc) => acc.id), eligible ? ['subject', 'reference'] : ['reference', 'subject']);
+    }
+  }
+  for (const [threshold, fraction, eligible] of [[3, .03, false], [3, .0301, true], [0, .04, false], [0, .051, true]]) {
+    const subject = weeklyQuota('subject', now + 3600);
+    subject.groups[0].buckets[1].remainingFraction = fraction;
+    subject.groups[0].buckets[1].percentage = Math.round(fraction * 100);
+    const reference = weeklyQuota('reference', now + 86400);
+    for (const direction of ['ASC', 'DESC']) {
+      check(`sorter weekly threshold ${threshold}, true balance ${fraction}, ${direction}`, calculateDisplayAccounts(
         [account('subject', 'subject@test'), account('reference', 'reference@test')], '', 'DEFAULT', direction,
         { subject, reference }, null, 'GEMINI', now, { candidateMinPercent: threshold }
       ).map((acc) => acc.id), eligible ? ['subject', 'reference'] : ['reference', 'subject']);
