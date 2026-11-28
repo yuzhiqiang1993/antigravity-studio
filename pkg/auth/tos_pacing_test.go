@@ -464,10 +464,19 @@ func TestBatchRiskBreakerTripsPerRouteAndRespectsRetryAfter(t *testing.T) {
 		t.Fatal("expected account on separate proxy route not to be blocked by global route breaker")
 	}
 	if calls.Load() != 4 { // 3 global failures trigger breaker + 1 isolated proxy success
-		t.Fatalf("expected 4 total screened accounts (g4/g5 skipped by breaker), got %d", calls.Load())
+		t.Fatalf("expected 4 total screened accounts (2 global accounts skipped by breaker), got %d", calls.Load())
 	}
 	prog := svc.GetProgress()
-	if prog.States["g4"].Status != ClaudeScreeningPending || !strings.Contains(prog.States["g4"].Message, "已自动暂停") {
-		t.Fatalf("expected g4 paused by risk breaker, got %+v", prog.States["g4"])
+	var pausedCount, failedCount int
+	for _, id := range []string{"g1", "g2", "g3", "g4", "g5"} {
+		st := prog.States[id]
+		if st.Status == ClaudeScreeningPending && strings.Contains(st.Message, "已自动暂停") {
+			pausedCount++
+		} else if st.Status == ClaudeScreeningFailed {
+			failedCount++
+		}
+	}
+	if pausedCount != 2 || failedCount != 3 {
+		t.Fatalf("expected 3 failed and 2 paused global accounts, got failed=%d paused=%d states=%+v", failedCount, pausedCount, prog.States)
 	}
 }
