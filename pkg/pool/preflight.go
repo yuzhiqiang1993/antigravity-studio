@@ -421,25 +421,42 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 		ExcludeActiveHosts: excludeActiveHosts, StrictWeeklySelection: !allowRelaxed, SkipScopedRouting: true,
 	}
 
-	var poolCandidates []model.AccountInfo
+	var healthyCandidates []model.AccountInfo
+	var relaxedBackups []model.AccountInfo
+	var relaxedHost []model.AccountInfo
 	for _, acc := range allAccounts {
 		res := EvaluateAccountAdmission(acc, opts)
-		eligible := res.Eligible || (allowRelaxed && res.Rejection == AdmissionRejectedQuota && HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false))
-		if !eligible {
+		isRelaxed := !res.Eligible && allowRelaxed && res.Rejection == AdmissionRejectedQuota &&
+			HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false)
+		if !res.Eligible && !isRelaxed {
 			continue
 		}
 		group, ok := p.passCooldownWithoutBreaker(acc.ID, res.Snapshot, dCtx.ModelID, quotas)
 		if !ok || p.circuitBreaker == nil || !p.circuitBreaker.CanSoftBypassTransportFailure(acc.ID, group) {
 			continue
 		}
-		poolCandidates = append(poolCandidates, acc)
+		if res.Eligible {
+			healthyCandidates = append(healthyCandidates, acc)
+		} else if opts.HostAccountID != "" && acc.ID == opts.HostAccountID {
+			relaxedHost = append(relaxedHost, acc)
+		} else {
+			relaxedBackups = append(relaxedBackups, acc)
+		}
+	}
+	poolCandidates := healthyCandidates
+	preferHost := len(healthyCandidates) > 0 && strategy != model.StrategyResetFirst
+	if len(poolCandidates) == 0 {
+		poolCandidates = relaxedBackups
+		if len(poolCandidates) == 0 {
+			poolCandidates = relaxedHost
+		}
 	}
 	if len(poolCandidates) == 0 {
 		return nil
 	}
 	sorted := SortAccountsByResetPriority(poolCandidates, quotas, quotaFamily)
 	chosen := sorted[0]
-	if host != nil && strategy != model.StrategyResetFirst {
+	if host != nil && preferHost {
 		for _, c := range poolCandidates {
 			if c.ID == host.ID {
 				chosen = c

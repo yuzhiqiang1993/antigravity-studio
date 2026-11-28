@@ -42,23 +42,20 @@ func CombinedUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSe
 	return FiveHourUrgencyScore(snap, family, nowSec) + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
 }
 
-// IsWeeklyUrgent 周配额是否处于 24 小时临期窗口。
+// IsWeeklyUrgent 周配额是否高于阈值且处于 24 小时临期窗口。
 func IsWeeklyUrgent(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) bool {
 	weekly := FamilyWeeklyQuota(snap, family)
-	if weekly == nil || QuotaExhausted(*weekly) {
+	if weekly == nil || QuotaIsLow(*weekly, thresholdPercent) {
 		return false
 	}
 	sec := ResetSeconds(weekly, nowSec)
 	return sec != nil && *sec >= 1 && *sec <= 86400
 }
 
-// IsFiveHourUrgent 5 小时配额是否处于滚动窗口临期区间。
+// IsFiveHourUrgent 5 小时配额是否高于阈值且处于滚动窗口临期区间。
 func IsFiveHourUrgent(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) bool {
 	quota := pickLowestQuota(FamilyFiveHourQuotas(snap, family))
-	if quota == nil || quota.IsExhausted {
-		return false
-	}
-	if quota.Percentage <= thresholdPercent || quota.RemainingFraction <= float64(thresholdPercent)/100.0 {
+	if quota == nil || QuotaIsLow(*quota, thresholdPercent) {
 		return false
 	}
 	sec := ResetSeconds(quota, nowSec)

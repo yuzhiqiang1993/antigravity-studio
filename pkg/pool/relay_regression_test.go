@@ -219,16 +219,16 @@ func TestLastGaspPreservesHostAndQuotaRelaxation(t *testing.T) {
 	cfg := p.getRelayConfig()
 	dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini", ActiveHostIDs: []string{host.ID}}
 	got := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
-	if got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed {
-		t.Fatalf("low-quota access-only host must remain a valid fallback: %+v", got)
-	}
-	p.MarkCooldown(host.ID, time.Hour, "gemini")
-	got = p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
 	if got == nil || got.SelectedAccount.ID != backup.ID || !got.IsRelayed {
-		t.Fatalf("eligible low-quota backup must remain available: %+v", got)
+		t.Fatalf("eligible low-quota backup must be preferred before host: %+v", got)
 	}
 	backup.Tokens.RefreshToken = ""
 	accounts[1] = backup
+	got = p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
+	if got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed {
+		t.Fatalf("low-quota access-only host must remain a valid fallback when no backup qualifies: %+v", got)
+	}
+	p.MarkCooldown(host.ID, time.Hour, "gemini")
 	if got := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx); got != nil {
 		t.Fatalf("backup fallback must retain refresh-token requirement: %+v", got)
 	}
@@ -249,14 +249,17 @@ func TestCleanRecoveredWindowRules(t *testing.T) {
 			threshold        int
 			want             bool
 		}{
-			{"low weekly", .01, .8, 5, true},
-			{"fractional weekly", .001, .8, 5, true},
+			{"low weekly", .01, .8, 5, false},
+			{"fractional weekly below threshold", .001, .8, 5, false},
+			{"exact weekly threshold", .05, .8, 5, false},
+			{"weekly above threshold", .055, .8, 5, true},
 			{"fractional 5h", .8, .055, 5, true},
 			{"exact threshold", .8, .05, 5, false},
 			{"below threshold", .8, .049, 5, false},
 			{"zero weekly", 0, .8, 5, false},
 			{"effective threshold rejects", .8, .04, 0, false},
-			{"effective threshold accepts", .01, .055, 0, true},
+			{"effective threshold rejects low weekly", .04, .8, 0, false},
+			{"effective threshold accepts", .055, .055, 0, true},
 			{"nan", .8, math.NaN(), 5, false},
 			{"infinity", .8, math.Inf(1), 5, false},
 			{"invalid fraction", .8, 1.1, 5, false},
@@ -283,13 +286,13 @@ func TestCleanRecoveredPreservesSnapshotAndWindowCompatibility(t *testing.T) {
 			{"no snapshot", false}, {"no buckets", false}, {"error", false}, {"forbidden", false},
 			{"same version", false}, {"older version", false}, {"cooldown active", false},
 			{"weekly only", true}, {"5h only", true}, {"no reset time", true},
-			{"models only", true}, {"another low 5h bucket", false}, {"exhausted flag", false},
+			{"models only", true}, {"another low 5h bucket", false}, {"low weekly bucket", false}, {"exhausted flag", false},
 			{"other family exhausted", true},
 		} {
 			t.Run(family+"/"+tc.name, func(t *testing.T) {
 				ct := NewCooldownTracker()
 				expireRelayTest429(ct, "account", family)
-				snap := relayTestQuota("account", "gemini", .01, .055)
+				snap := relayTestQuota("account", "gemini", .055, .055)
 				switch tc.name {
 				case "no buckets":
 					snap.Groups = nil
@@ -316,6 +319,8 @@ func TestCleanRecoveredPreservesSnapshotAndWindowCompatibility(t *testing.T) {
 					q.ID = "another-model"
 					q.RemainingFraction = .04
 					snap.Groups[0].Buckets = append(snap.Groups[0].Buckets, q)
+				case "low weekly bucket":
+					snap.Groups[0].Buckets[0].RemainingFraction = .03
 				case "exhausted flag":
 					snap.Groups[0].Buckets[1].IsExhausted = true
 				case "other family exhausted":
@@ -336,16 +341,28 @@ func TestCleanRecoveredPreservesSnapshotAndWindowCompatibility(t *testing.T) {
 	}
 }
 
-func TestRecoveredLowWeeklyHostRestoresFailover(t *testing.T) {
+func TestLowWeeklyHostStaysFailoverUntilWeeklyAboveThreshold(t *testing.T) {
 	host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
 	quotas := map[string]model.AccountQuotaSnapshot{
-		host.ID: relayTestQuota(host.ID, "gemini", .01, .055), backup.ID: relayTestQuota(backup.ID, "gemini", .8, .8),
+		host.ID: relayTestQuota(host.ID, "gemini", .03, .98), backup.ID: relayTestQuota(backup.ID, "gemini", .8, .8),
 	}
-	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas))
+	as := relayTestStore(t, []model.AccountInfo{host, backup}, quotas)
+	p := NewAccountPool(as)
 	expireRelayTest429(p.cooldownTracker, host.ID, "gemini")
 	got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini"})
+	if err != nil || got == nil || got.SelectedAccount.ID != backup.ID || !got.IsRelayed {
+		t.Fatalf("host with weekly below threshold must stay relayed to backup: %+v, err=%v", got, err)
+	}
+
+	// 周额度恢复高于默认阈值 5% 且快照版本前进后，主号应正常恢复。
+	recovered := relayTestQuota(host.ID, "gemini", .06, .98)
+	recovered.FetchedAt = 300
+	if err := as.SaveQuotaSnapshot(host.ID, recovered); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini"})
 	if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed || got.Reason != "Selected primary host account" {
-		t.Fatalf("eligible recovered host must restore: %+v, err=%v", got, err)
+		t.Fatalf("eligible recovered host must restore once weekly exceeds threshold: %+v, err=%v", got, err)
 	}
 }
 

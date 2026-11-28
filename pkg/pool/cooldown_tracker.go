@@ -254,12 +254,8 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		return false
 	}
 	for _, q := range checks {
-		// 周窗口只要求非零；5h（及旧快照未标记窗口的桶）使用实际余量判断阈值。
-		minimum := thresholdFraction
-		if q.Window == model.QuotaWindowWeekly {
-			minimum = 0
-		}
-		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= minimum {
+		// 周窗口与 5h（及旧快照未标记窗口的桶）统一使用实际余量判断阈值。
+		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
 			return false
 		}
 	}

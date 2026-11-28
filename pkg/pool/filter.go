@@ -219,18 +219,27 @@ func filterEligibleCandidates(
 	}
 
 	// === 降级阶梯 ===
-	// 放宽 5h 阈值至“仍有剩余”，但仍要求未冷却/未熔断、周额度未耗尽。
-	var relaxed []model.AccountInfo
+	// 放宽阈值至“仍有正余额”，但仍要求未冷却/未熔断、现存窗口未耗尽；
+	// 存在可用备用号时优先返回备用号，避免过早把宿主主号榨干至 0% 触发客户端锁死。
+	var relaxedBackups []model.AccountInfo
+	var relaxedHost []model.AccountInfo
 	for _, acc := range stage3Pass {
 		if opts.ExcludedMap[acc.ID] {
 			continue
 		}
 		if HasFiveHourQuotaRemaining(snapshotForAccount(quotas, acc.ID), quotaFamily, false) {
-			relaxed = append(relaxed, acc)
+			if opts.HostAccountID != "" && acc.ID == opts.HostAccountID {
+				relaxedHost = append(relaxedHost, acc)
+			} else {
+				relaxedBackups = append(relaxedBackups, acc)
+			}
 		}
 	}
-	if len(relaxed) > 0 {
-		return relaxed
+	if len(relaxedBackups) > 0 {
+		return relaxedBackups
+	}
+	if len(relaxedHost) > 0 {
+		return relaxedHost
 	}
 
 	// 健康池枯竭后不再无条件返回冷却/零额度账号；

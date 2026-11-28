@@ -105,7 +105,7 @@ func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingA
 		return assignments
 	}
 	quotas := p.getQuotas()
-	threshold := cfg.CandidateMinPercent
+	threshold := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	annotated := make([]model.RelayServingAssignment, 0, len(assignments))
 	for _, a := range assignments {
 		switch {

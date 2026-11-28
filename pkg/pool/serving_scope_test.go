@@ -46,6 +46,167 @@ func TestOnlyWeeklyBucketKeepsFiveHourThreshold(t *testing.T) {
 	}
 }
 
+// TestWeeklyBucketEnforcesThreshold 确认周额度与 5h 额度共用真实余量阈值门槛：
+// 周额度 <= 阈值时严格准入与健康池均拒绝，且濒死判定为 true。
+func TestWeeklyBucketEnforcesThreshold(t *testing.T) {
+	acc := relayTestAccount("account", true)
+	now := time.Now().Unix()
+	for _, tc := range []struct {
+		name      string
+		weekly    float64
+		threshold int
+		eligible  bool
+	}{
+		{"weekly equals threshold", .03, 3, false},
+		{"weekly above threshold", .0301, 3, true},
+		{"weekly below default fallback", .04, 0, false},
+		{"weekly above default fallback", .051, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := relayTestQuota(acc.ID, "gemini", tc.weekly, .98)
+			if got := IsEligibleForWeeklyResetSelection(&snap, "gemini", tc.threshold, now); got != tc.eligible {
+				t.Fatalf("strict admission=%t, want %t", got, tc.eligible)
+			}
+			if got := isEligibleForHealthyRoutingPool(&snap, "gemini", tc.threshold, now); got != tc.eligible {
+				t.Fatalf("healthy admission=%t, want %t", got, tc.eligible)
+			}
+			if got := IsNearDeath(acc, &snap, "gemini", tc.threshold); got == tc.eligible {
+				t.Fatalf("nearDeath=%t, want %t", got, !tc.eligible)
+			}
+		})
+	}
+}
+
+// TestRelaxedTierPrefersBackupAndUsesRealFractions 验证宽松策略降级阶梯、预检与低额度判据统一使用真实余量并优先保护宿主主号。
+func TestRelaxedTierPrefersBackupAndUsesRealFractions(t *testing.T) {
+	host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+	// 主号周额度 3%（高于备用号的 0.4%），但两者均低于默认 5% 阈值；备用号展示百分比取整为 0%。
+	hostSnap := relayTestQuota(host.ID, "gemini", .03, .98)
+	backupSnap := relayTestQuota(backup.ID, "gemini", .004, .98)
+	backupSnap.Groups[0].Buckets[0].Percentage = 0
+
+	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyStickySession, model.StrategyRoundRobin} {
+		t.Run(string(strategy), func(t *testing.T) {
+			quotas := map[string]model.AccountQuotaSnapshot{host.ID: hostSnap, backup.ID: backupSnap}
+			p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas), WithStrategy(strategy))
+			if sticky, ok := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector); ok {
+				sticky.BindSession("sess-1", "gemini", host.ID)
+			}
+			dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini", SessionID: "sess-1"}
+			got, err := p.SelectAccountWithContext(context.Background(), dCtx)
+			if err != nil || got == nil || got.SelectedAccount.ID != backup.ID || !got.IsRelayed {
+				t.Fatalf("relaxed tier must prefer positive backup over low-quota host: %+v err=%v", got, err)
+			}
+			p.BeginRelayAttempt(backup.ID, "gemini", got.Reservation).Cancel()
+
+			// 备用号冷却不可用后，仍可兜底回退仍有正余额的宿主主号。
+			p.MarkCooldown(backup.ID, time.Minute, "gemini")
+			got, err = p.SelectAccountWithContext(context.Background(), dCtx)
+			if err != nil || got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed {
+				t.Fatalf("relaxed tier must fall back to positive host when backups unavailable: %+v err=%v", got, err)
+			}
+			p.BeginRelayAttempt(host.ID, "gemini", got.Reservation).Cancel()
+		})
+	}
+
+	// 真实余量 3.4%（展示取整 3%）高于 3% 阈值：瞬时 429 冷却下预检必须报 ALL_RATE_LIMITED 而非 ALL_BELOW_THRESHOLD。
+	roundedSnap := relayTestQuota(host.ID, "gemini", .034, .98)
+	roundedSnap.Groups[0].Buckets[0].Percentage = 3
+	as := relayTestStore(t, []model.AccountInfo{host}, map[string]model.AccountQuotaSnapshot{host.ID: roundedSnap})
+	p := NewAccountPool(as)
+	p.SetStrategy(model.StrategyFailoverRelay)
+	p.MarkCooldown(host.ID, time.Minute, "gemini")
+	opts := AdmissionOptions{
+		ModelID: "gemini", RoutingModelID: "gemini", QuotaFamily: "gemini",
+		PoolQuotas: map[string]model.AccountQuotaSnapshot{host.ID: roundedSnap},
+		Tracker: p.cooldownTracker, Breaker: p.circuitBreaker, MinPercent: 3, StrictWeeklySelection: true,
+	}
+	res := EvaluateAccountAdmission(host, opts)
+	if reason := p.classifyPreflightRejections([]model.AccountInfo{host}, []AdmissionResult{res}, opts); reason != model.PreflightNoAccountReasonAllRateLimited {
+		t.Fatalf("preflight reason=%q, want %q", reason, model.PreflightNoAccountReasonAllRateLimited)
+	}
+
+	// 真实余量 0.4%（展示取整 0%）在严格策略下因低于阈值被拒，预检应报 ALL_BELOW_THRESHOLD 而非 ALL_TRULY_EXHAUSTED。
+	if IsQuotaZero(&backupSnap, "gemini") {
+		t.Fatal("positive fractional quota 0.4% must not be classified as truly zero")
+	}
+	lowOpts := opts
+	lowOpts.PoolQuotas = map[string]model.AccountQuotaSnapshot{backup.ID: backupSnap}
+	lowOpts.Tracker = nil
+	lowRes := EvaluateAccountAdmission(backup, lowOpts)
+	if reason := p.classifyPreflightRejections([]model.AccountInfo{backup}, []AdmissionResult{lowRes}, lowOpts); reason != model.PreflightNoAccountReasonAllBelowThreshold {
+		t.Fatalf("preflight reason=%q, want %q", reason, model.PreflightNoAccountReasonAllBelowThreshold)
+	}
+}
+
+// TestStickyPreservationAndSoftBypassLayering 验证跨模型权限保留绑定不反锁，且软熔断严格区分健康层与降级层。
+func TestStickyPreservationAndSoftBypassLayering(t *testing.T) {
+	const pro, flash = "gemini-pro-only", "gemini-flash-only"
+	host, backup := relayTestAccount("host", true), relayTestAccount("backup", false)
+	hostSnap := relayTestQuota(host.ID, "gemini", .03, .98)
+	hostSnap.Models = []model.ModelQuotaInfo{{ID: pro}}
+	backupSnap := relayTestQuota(backup.ID, "gemini", .03, .98)
+	backupSnap.Models = []model.ModelQuotaInfo{{ID: flash}}
+
+	quotas := map[string]model.AccountQuotaSnapshot{host.ID: hostSnap, backup.ID: backupSnap}
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, backup}, quotas), WithStrategy(model.StrategyStickySession))
+	sticky := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector)
+	sticky.BindSession("sess-cross", "gemini", host.ID)
+
+	// 跨模型请求命中 flash（host 不支持）：应临时借用 backup，不得覆写 sess-cross -> host 的主模型绑定。
+	got, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+		HostAccountID: host.ID, ModelID: flash, SessionID: "sess-cross",
+	})
+	if err != nil || got == nil || got.SelectedAccount.ID != backup.ID || got.ReasonCode != model.ReasonStickyTempModelPermission {
+		t.Fatalf("cross-model request must temporarily borrow backup: %+v err=%v", got, err)
+	}
+	p.BeginRelayAttempt(backup.ID, flash, got.Reservation).Cancel()
+	if boundID, ok := sticky.GetBoundAccount("sess-cross", "gemini"); !ok || boundID != host.ID {
+		t.Fatalf("cross-model request must preserve host binding, got %q ok=%t", boundID, ok)
+	}
+
+	// 同模型降级场景下（两者均支持 pro），host 跌破阈值且有 backup 接手时应解除旧绑定并改绑至 backup。
+	backupSnap.Models = []model.ModelQuotaInfo{{ID: pro}, {ID: flash}}
+	if err := p.accountStore.SaveQuotaSnapshot(backup.ID, backupSnap); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+		HostAccountID: host.ID, ModelID: pro, SessionID: "sess-cross",
+	})
+	if err != nil || got == nil || got.SelectedAccount.ID != backup.ID || got.ReasonCode == model.ReasonStickyTempModelPermission {
+		t.Fatalf("same-model relaxed takeover must rebind to backup: %+v err=%v", got, err)
+	}
+	p.BeginRelayAttempt(backup.ID, pro, got.Reservation).Cancel()
+	if boundID, ok := sticky.GetBoundAccount("sess-cross", "gemini"); !ok || boundID != backup.ID {
+		t.Fatalf("same-model relaxed takeover must update binding to backup, got %q ok=%t", boundID, ok)
+	}
+
+	// 软熔断兜底：host（周 3% 降级）与 backup（周 80% 健康）均因传输故障 OPEN 时，必须优先健康 backup 而非低额度 host。
+	healthyBackup := relayTestQuota(backup.ID, "gemini", .8, .8)
+	healthyBackup.Models = []model.ModelQuotaInfo{{ID: pro}}
+	if err := p.accountStore.SaveQuotaSnapshot(backup.ID, healthyBackup); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{host.ID, backup.ID} {
+		for i := 0; i < 3; i++ {
+			p.circuitBreaker.RecordAttemptFailure(id, "gemini", 502, "upstream_transport")
+		}
+	}
+	soft := p.SelectBestEffortCircuitBrokenAccount(model.AccountDecisionContext{HostAccountID: host.ID, ModelID: pro})
+	if soft == nil || soft.SelectedAccount.ID != backup.ID {
+		t.Fatalf("soft bypass must prefer healthy backup over low-quota host: %+v", soft)
+	}
+
+	// 两者均处于降级区且传输熔断 OPEN 时，同样应优先备用号而非低额度宿主主号。
+	if err := p.accountStore.SaveQuotaSnapshot(backup.ID, backupSnap); err != nil {
+		t.Fatal(err)
+	}
+	soft = p.SelectBestEffortCircuitBrokenAccount(model.AccountDecisionContext{HostAccountID: host.ID, ModelID: pro})
+	if soft == nil || soft.SelectedAccount.ID != backup.ID {
+		t.Fatalf("soft bypass in relaxed tier must prefer backup over host: %+v", soft)
+	}
+}
+
 // TestFailoverKeepsServingAcrossModelScopedPermissions 覆盖同模型族内不同模型交替请求。
 //
 // serving 映射的粒度是模型族，而候选集按具体模型过滤。旧实现只要 serving 账号

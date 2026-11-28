@@ -8,9 +8,9 @@ import (
 )
 
 // selectLastGaspFallback 绝境保底（榨干模式）
-//  1. 优先宿主主号仍有 5h 余额且未被限流；
-//  2. 否则在备用号中挑选 5h 剩余比例最大者；
-//  3. 全池 5h 余额为零/全部限流时返回 nil，绝不强行使用耗尽账号。
+//  1. 优先在备用号中挑选剩余比例最大者，尽量避免先把宿主登录主号榨干到 0% 导致客户端锁定发送；
+//  2. 无可用备用号时，再回退宿主主号仍有正余额兜底；
+//  3. 全池余额为零/全部限流时返回 nil，绝不强行使用耗尽账号。
 func (p *AccountPool) selectLastGaspFallback(
 	host *model.AccountInfo,
 	allAccounts []model.AccountInfo,
@@ -30,7 +30,7 @@ func (p *AccountPool) selectLastGaspFallback(
 	if host != nil {
 		hostID = host.ID
 	}
-	// 绝境保底沿用统一准入的 Stage 1–3 与排除名单，额度门槛放宽为「5h 仍有余量」。
+	// 绝境保底沿用统一准入的 Stage 1–3 与排除名单，额度门槛放宽为「仍有正余额」。
 	opts := AdmissionOptions{
 		ModelID:            dCtx.ModelID,
 		RoutingModelID:     routingID,
@@ -45,21 +45,6 @@ func (p *AccountPool) selectLastGaspFallback(
 	}
 	activeStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 
-	if host != nil {
-		if _, ok := lastGaspUsableSnapshot(*host, opts, dCtx, false); ok {
-			decision := &model.AccountSelectionDecision{
-				SelectedAccount: host,
-				Strategy:        activeStrategy,
-				IsRelayed:       false,
-				ReasonCode:      model.ReasonLastGaspHost,
-				Reason:          "Last-gasp fallback to host account with remaining 5h quota",
-			}
-			if p.reserveDecision(decision, quotaFamily) {
-				return decision
-			}
-		}
-	}
-
 	candidates := rankLastGaspBackupCandidates(allAccounts, hostID, opts, dCtx)
 	for i := range candidates {
 		cand := &candidates[i]
@@ -68,10 +53,25 @@ func (p *AccountPool) selectLastGaspFallback(
 			Strategy:        activeStrategy,
 			IsRelayed:       true,
 			ReasonCode:      model.ReasonLastGaspBackup,
-			Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
+			Reason:          "Last-gasp fallback to backup with largest remaining quota",
 		}
 		if p.reserveDecision(decision, quotaFamily) {
 			return decision
+		}
+	}
+
+	if host != nil {
+		if _, ok := lastGaspUsableSnapshot(*host, opts, dCtx, false); ok {
+			decision := &model.AccountSelectionDecision{
+				SelectedAccount: host,
+				Strategy:        activeStrategy,
+				IsRelayed:       false,
+				ReasonCode:      model.ReasonLastGaspHost,
+				Reason:          "Last-gasp fallback to host account with remaining quota",
+			}
+			if p.reserveDecision(decision, quotaFamily) {
+				return decision
+			}
 		}
 	}
 	return nil
@@ -143,10 +143,16 @@ func rankLastGaspBackupCandidates(
 }
 
 func lastGaspFraction(snap *model.AccountQuotaSnapshot, family string) float64 {
+	weekly := FamilyWeeklyQuota(snap, family)
 	if len(FamilyFiveHourQuotas(snap, family)) == 0 {
-		if w := FamilyWeeklyQuota(snap, family); w != nil {
-			return w.RemainingFraction
+		if weekly != nil {
+			return weekly.RemainingFraction
 		}
+		return 0
 	}
-	return FiveHourFraction(snap, family)
+	frac := FiveHourFraction(snap, family)
+	if weekly != nil && isFiniteFraction(weekly.RemainingFraction) && weekly.RemainingFraction < frac {
+		return weekly.RemainingFraction
+	}
+	return frac
 }
