@@ -501,17 +501,17 @@ function isEligibleForDisplayPriority(
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return false;
   // 与 Go IsEligibleForWeeklyResetSelection 的配额证据条件一致；不推测冷却或熔断状态。
   if (!weekly && fiveHours.length === 0) return false;
+  const threshold = (thresholdPercent < 1 ? 5 : thresholdPercent) / 100;
   if (
     weekly &&
     (weekly.disabled ||
       weekly.isExhausted ||
       !Number.isFinite(weekly.remainingFraction) ||
-      weekly.remainingFraction <= 0 ||
+      weekly.remainingFraction <= threshold ||
       weekly.remainingFraction > 1)
   ) {
     return false;
   }
-  const threshold = (thresholdPercent < 1 ? 5 : thresholdPercent) / 100;
   return fiveHours.every(
     (slot) =>
       !slot.disabled &&
