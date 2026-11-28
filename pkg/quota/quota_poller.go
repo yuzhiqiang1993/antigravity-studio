@@ -238,7 +238,7 @@ func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// accountInterval 在活跃账号余量逼近换号阈值时自动加密刷新频率，减少长刷新空档内把 5h 额度打穿的幅度；
+// accountInterval 在活跃账号余量逼近换号阈值时自动加密刷新频率，减少长刷新空档内把 5h 或周额度打穿的幅度；
 // 当主窗口与托盘均隐藏且长时间无代理流量时，自动放大非活跃后台账号巡检间隔，减少无效挂机请求。
 func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, active bool) time.Duration {
 	base := quotaInterval(cfg, active)
@@ -275,10 +275,13 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 	near := func(q model.ModelQuotaInfo) bool {
 		return !q.Disabled && !q.IsExhausted && q.RemainingFraction > 0 && q.RemainingFraction <= ceiling
 	}
+	isTrackedWindow := func(w model.QuotaWindow) bool {
+		return w == model.QuotaWindowFiveHour || w == model.QuotaWindowWeekly
+	}
 	if len(snap.Groups) > 0 {
 		for _, g := range snap.Groups {
 			for _, b := range g.Buckets {
-				if b.Window == model.QuotaWindowFiveHour && near(b) {
+				if isTrackedWindow(b.Window) && near(b) {
 					return true
 				}
 			}
@@ -286,7 +289,7 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 		return false
 	}
 	for _, m := range snap.Models {
-		if m.Window == model.QuotaWindowFiveHour && near(m) {
+		if isTrackedWindow(m.Window) && near(m) {
 			return true
 		}
 	}
