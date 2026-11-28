@@ -134,8 +134,8 @@ func (p *AccountPool) baseSelectionCandidates(accounts []model.AccountInfo, quot
 	return candidates, nil
 }
 
-// isAccountStickyEligibleExceptModel 判断现有粘性绑定账号是否仍在池中且除当前模型权限外仍健康，
-// 以避免同族跨模型请求误把其它模型上的有效粘性绑定抹除。
+// isAccountStickyEligibleExceptModel 判断现有粘性绑定账号是否仍在池中且仅因当前模型权限（或单模型冷却）
+// 未入选本次候选集，以避免同族跨模型请求误把其它模型上的有效粘性绑定抹除。
 func (p *AccountPool) isAccountStickyEligibleExceptModel(
 	accountID string,
 	allAccounts []model.AccountInfo,
@@ -161,10 +161,18 @@ func (p *AccountPool) isAccountStickyEligibleExceptModel(
 		if !passStage2Credential(acc, snap) {
 			return false
 		}
-		if p.cooldownTracker != nil && p.cooldownTracker.IsCoolingDown(acc.ID, family) {
+		if p.cooldownTracker != nil && (p.cooldownTracker.IsCoolingDown(acc.ID, family) ||
+			p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, dCtx.ModelID, quotas))) {
 			return false
 		}
 		if p.circuitBreaker != nil && !p.circuitBreaker.CanAcquireLease(acc.ID, family, true) {
+			return false
+		}
+		// 若该账号本身支持当前模型且未命中单模型冷却，却不在候选集中，
+		// 说明其因配额阈值、降级阶梯或其它宿主排他落选，而非模型权限不匹配。
+		accRoutingID, _ := accountRoutingModelID(snap, dCtx.ModelID, quotas)
+		if passModelSupport(snap, dCtx.ModelID, quotas) &&
+			passModelCooldown(acc.ID, snap, dCtx.ModelID, p.cooldownTracker, accRoutingID) {
 			return false
 		}
 		nowSec := time.Now().Unix()
