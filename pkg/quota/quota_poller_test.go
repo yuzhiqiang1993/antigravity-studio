@@ -299,7 +299,7 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 		wantActiveSec  int
 	}{
 		{
-			name: "healthy 5h keeps configured interval",
+			name: "healthy 5h and weekly keep configured interval",
 			snapshot: model.AccountQuotaSnapshot{
 				AccountID: activeAcc.ID,
 				Groups: []model.QuotaGroup{{
@@ -307,7 +307,39 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 					Family: "gemini",
 					Buckets: []model.ModelQuotaInfo{
 						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.40},
+						{ID: "g-w", Window: model.QuotaWindowWeekly, RemainingFraction: 0.40},
+					},
+				}},
+			},
+			activeInterval: 60,
+			wantActiveSec:  60,
+		},
+		{
+			name: "weekly near threshold accelerates active refresh",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     "gemini",
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.98},
 						{ID: "g-w", Window: model.QuotaWindowWeekly, RemainingFraction: 0.10},
+					},
+				}},
+			},
+			activeInterval: 60,
+			wantActiveSec:  45,
+		},
+		{
+			name: "exhausted weekly does not accelerate",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     "gemini",
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.98},
+						{ID: "g-w", Window: model.QuotaWindowWeekly, RemainingFraction: 0, IsExhausted: true},
 					},
 				}},
 			},
