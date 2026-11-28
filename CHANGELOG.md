@@ -2,6 +2,42 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.19.2]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 调度阈值现在同时看 5 小时和周额度，避免 5 小时还够用时把登录主号的周额度跑空导致客户端无法发送。余量见底走降级或保底时，会先用备用号，实在没号再回退主号；任一窗口快到阈值也会把刷新缩短到 45 秒。
+- 通过 Studio 启动的宿主，断开代理后直接切回直连透传，再连上就能恢复接管，不用反复重启宿主。如果接入的是原本没走网关的运行中宿主，会直接提示并给出快捷重启入口。
+- 耗时命令转入后台运行后，中枢、托盘、HUD 和会话列表都会如实显示后台任务状态和数量，不再误判成空闲。
+- 补齐 Windows 安装包的版本属性，同时缩减了安装包体积，降低被安全软件误报的概率。
+
+#### 调整与修复
+- 跟随上游调整移除独立的 Argon 额度条和唤醒项，统一为 Gemini 和 Claude 两个额度池；只要有可用额度窗口就放行，不再因为满额未用的桶缺少重置时间而被拦掉。
+- 对齐官方登录授权流程与本地回调，遇到缺少项目 ID 的账号改为按需走官方流程获取真实项目，并清理此前残留的临时项目 ID。
+- 修复新版客户端（2.34+）反复 401 探测导致的切代理卡顿和刷日志问题，去掉多余的代理转发特征头，无改写时直接透传官方模型目录。
+- 托盘隐藏且半小时没流量时，后台非活跃账号巡检会自动放宽到 2~4 小时，全量刷新也会跳过已封禁账号，并去掉第三方动效库以减轻前端包体。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Quota thresholds now check both 5-hour and weekly windows so the signed-in host account doesn't run out of weekly quota while 5-hour quota still looks fine. Fallback paths drain backup accounts before falling back to the host account, and polling speeds up to 45s when either window nears the threshold.
+- Hosts launched through Studio now switch to transparent passthrough when disconnected and resume interception on reconnect without restarting. Connecting to an already-running host that bypassed the gateway now shows a quick restart prompt.
+- Long-running commands moved to the background are now tracked across Overview, Tray, HUD, and Sessions instead of showing as idle.
+- Added standard version metadata to the Windows installer, reduced its file size, and lowered false-positive warnings from security software.
+
+#### Fixed
+- Removed standalone Argon quota rows and wake options to match the unified Gemini/Claude pools, and stopped blocking full-quota buckets that omit a reset time.
+- Aligned OAuth login parameters and local callback handling, replaced synthetic project IDs with on-demand official onboarding, and cleaned up legacy placeholder project IDs.
+- Fixed repeated 401 probe stalls and log spam on newer host builds (2.34+), stripped proxy-specific forwarding headers, and passed unmodified official catalogs straight through.
+- Slowed idle background polling to 2–4 hours when hidden with no traffic for 30 minutes, skipped confirmed banned accounts during Refresh All, and dropped the third-party animation library to trim the frontend bundle.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.19.1]
 
 ### 🇨🇳 中文
