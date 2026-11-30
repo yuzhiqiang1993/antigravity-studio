@@ -126,6 +126,7 @@ Antigravity 客户端 (App / IDE / CLI / VS Code 插件)
 | macOS · Apple Silicon | `Antigravity-Studio-<version>-macos-arm64.dmg` | 打开 DMG，拖入「应用程序」 |
 | macOS · Intel | `Antigravity-Studio-<version>-macos-x64.dmg` | 打开 DMG，拖入「应用程序」 |
 | Windows · x64 | `Antigravity-Studio-<version>-windows-x64.exe` | 运行安装程序，需系统已安装 Microsoft Edge WebView2 运行库 |
+| Linux · x64 / ARM64 | `Antigravity-Studio-<version>-linux-<arch>.deb` 或 `Antigravity-Studio-<version>-linux-<arch>.tar.gz` | `<arch>` 为 `x64` 或 `arm64`；Ubuntu / Debian 可选 `.deb` |
 
 升级前请先彻底退出旧版，再进行覆盖安装。关闭窗口默认只是隐藏到托盘，建议从托盘菜单退出，必要时先备份本地应用数据。
 
@@ -141,23 +142,27 @@ Antigravity Studio 采用单进程本地桌面架构：
 
 - **后端与网关**：Go `1.27.3` + 纯 Go SQLite（`modernc.org/sqlite`），零 CGO 依赖
 - **桌面宿主**：MyGo `0.7.4`（无需 JDK 或 Gradle）
-- **前端界面**：React 19 + TypeScript + Tailwind CSS v4 + Zustand + Vite 8（使用 Bun `1.3+` 管理依赖）
+- **前端界面**：React 19 + TypeScript + Tailwind CSS v4 + Zustand + Vite 8（使用 Bun 管理依赖）
 
-本地开发环境需要 **Go 1.27.3** 和 **Bun 1.3+**（Windows 打包另需 NSIS `makensis`）：
+复现 CI 构建请使用 **Go 1.27.3、Bun 1.3.14**，并准备可运行 Vite 8 和仓库验证脚本的 Node.js（建议 22.13+ LTS）。Windows 安装包另需 NSIS `makensis`。在仓库根目录执行：
 
 ```bash
 # 安装根目录与前端依赖
-bun install
-bun install --cwd frontend
+bun install --frozen-lockfile
+bun install --cwd frontend --frozen-lockfile
 
 # 启动桌面开发模式（热重载）
-bunx mygo dev
+bunx --no-install mygo dev
 
 # 构建当前平台安装包（可用 -platform 指定目标，如 darwin/arm64、windows/amd64）
-bunx mygo build
+bunx --no-install mygo build
 ```
 
-如果安装了 [Task](https://taskfile.dev/)，也可以直接使用 `task setup`、`task dev`、`task test`、`task vet`、`task build`、`task release PLATFORM=darwin/arm64` 等命令。架构约定见 [AGENTS.md](AGENTS.md)。
+如果安装了 [Task](https://taskfile.dev/)，可以使用 `task setup`、`task dev` 和 `task build`。需要与官方更新渠道同名的安装包时，在 macOS 或 Linux 上运行 `task release PLATFORM=linux/amd64`（无 Task 时用 `sh scripts/release-build.sh linux/amd64`；DMG 需要 macOS）。两个入口使用同一套标准编译器和前端生产构建；发布入口还会检查版本、HUD、RPC/JSON 及产物，再按平台命名。打包不需要更新私钥，不会上传，也不会把本地包变成受信更新。
+
+MyGo 0.7.4 会在 Linux 安装包内写入打包时间。同源码重新构建时，即使文件内容相同，`.deb` 和 `.tar.gz` 的 SHA-256 也可能不同；请用随官方发布提供的摘要校验**下载的那份**安装包。官方发布另对安装包清单签名，最后生成 `latest.json`。
+
+开发验证请用隔离目录和夹具，不要触发发布工作流或上传进程内存转储。架构约定和检查入口见 [AGENTS.md](AGENTS.md)。
 
 ## 常见问题
 

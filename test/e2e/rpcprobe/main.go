@@ -29,7 +29,7 @@ func main() {
 		"GetHosts",
 	} {
 		if _, ok := t.MethodByName(name); !ok {
-			fmt.Fprintf(os.Stderr, "missing RPC method after obfuscation: %s\n", name)
+			fmt.Fprintf(os.Stderr, "missing RPC method: %s\n", name)
 			os.Exit(1)
 		}
 	}

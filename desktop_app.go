@@ -414,7 +414,6 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 	mainWindow := mygo.NewWindow(mygo.WindowOptions{
 		Title:           "Antigravity Studio",
 		URL:             "/",
-		Page:            studioWindowPageOptions(),
 		Width:           winWidth,
 		Height:          winHeight,
 		MinWidth:        MinWindowWidth,

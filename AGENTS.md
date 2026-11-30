@@ -22,7 +22,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | IPC | MyGo RPC 与事件；`StudioApi` / `StudioEvents` 封装前端访问 |
 | 网络 | 标准库 `net/http`，账号专属 HTTP 客户端与连接池，SSE 增量转发及协议转换 |
 | 持久化 | 纯 Go `modernc.org/sqlite`；活动日志采用 WAL，配置、账号和额度快照采用 JSON 原子写入 |
-| 发布 | MyGo 打包；专用 release 流程增加前端混淆、Go garble 混淆及产物检查 |
+| 发布 | 使用锁定的 MyGo 打包；发布入口额外检查安装包、规范公开文件名，清单签名和发布独立执行 |
 
 ## 3. 目录与职责
 
@@ -59,7 +59,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 │   │   └── theme/          # 主题令牌、调色板与应用逻辑
 │   ├── scripts/            # 纯逻辑验证、绑定与发布资源检查
 │   └── package.json        # 前端命令与依赖
-├── scripts/                # 混淆发布、二进制与依赖年龄检查
+├── scripts/                # 发布打包、产物检查、更新清单签名与依赖年龄检查
 ├── test/                   # 专项验证与端到端辅助程序
 └── docs/                   # 架构与扩展说明（仅本地，不入库）
 ```
@@ -135,8 +135,9 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | 并发核心包 race 检查 | `task test:race` |
 | MyGo 与 Go 静态检查 | `task vet` |
 | 普通生产安装包 | `task build`（`task package` 为别名；可传 `PLATFORM=darwin/arm64` 等目标） |
-| 混淆发布安装包 | `task release PLATFORM=darwin/arm64` |
+| 校验并命名发布安装包（不签更新清单、不上传） | `task release PLATFORM=darwin/arm64` |
 | 检查新增依赖发布年龄 | `task deps:check-age`（默认 7 天） |
 
 - 前端开发地址由 `mygo.config.ts` 和 `frontend/vite.config.ts` 配合配置，默认为 `127.0.0.1:9245`；不要与模型网关端口混淆。
-- 普通 `task build` 不等于混淆发布；`task release` 使用固定版本 garble，要求符合 `go.mod` 的 Go SDK 位于 `GOMODCACHE` 之外，入口为 `scripts/release-build.sh`。仅在明确需要发布产物时执行。
+- `task build` 与 `task release` 均使用根锁文件里的 MyGo CLI 和同一个前端生产构建。后者从 `scripts/release-build.sh` 进入，在 macOS/Linux 上检查 HUD、版本、RPC/JSON、安装包与可执行文件，然后规范公开资产名称。安装依赖使用 Bun 1.3.14 和两份冻结锁文件；本地构建不需要更新私钥。
+- 打包成功不等于可发布更新。保持 `.github/workflows/release.yml` 的公开资产白名单、清单签名、摘要和回下载校验。不要为验证构建触发该工作流或上传产物。

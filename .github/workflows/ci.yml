@@ -27,40 +27,41 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Prepare disposable source and data directories
+        id: sandbox
+        run: sh scripts/ci-prepare-workspace.sh
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.14'
+
+      - name: Test release asset rejection with standalone fixtures
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        run: bun run --cwd frontend test:release-assets
 
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
           check-latest: false
-          cache: true
+          cache: false
 
       - name: Install frozen dependencies
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
 
-      - name: Frontend typecheck, logic verify and bindings check
+      - name: Frontend typecheck, logic, bindings and HUD checks
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           ./frontend/node_modules/.bin/tsc -p frontend/tsconfig.json --noEmit
           bun run --cwd frontend verify
           bun run --cwd frontend check:bindings
           bun run --cwd frontend check:hud
 
-      - name: Go vet and isolated unit/boundary/line tests
+      - name: Go vet, unit/boundary/line tests and RPC/JSON probe
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
-          root="$(mktemp -d)"
-          mkdir -p "$root/home" "$root/studio" "$root/shared" "$root/runtime" "$root/tmp"
-          export HOME="$root/home"
-          export XDG_CONFIG_HOME="$root/home/.config"
-          export XDG_CACHE_HOME="$root/home/.cache"
-          export XDG_DATA_HOME="$root/home/.local/share"
-          export XDG_STATE_HOME="$root/home/.local/state"
-          export XDG_RUNTIME_DIR="$root/runtime"
-          export TMPDIR="$root/tmp"
-          export ANTIGRAVITY_STUDIO_HOME="$root/studio"
-          export ANTIGRAVITY_APP_DATA_DIR="$root/shared"
           go vet ./...
           go test ./... -count=1 -timeout=180s
+          go run ./test/e2e/rpcprobe

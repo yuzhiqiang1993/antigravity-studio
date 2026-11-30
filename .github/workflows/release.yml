@@ -39,20 +39,30 @@ jobs:
       version: ${{ steps.vars.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable source and data directories
+        id: sandbox
+        run: sh scripts/ci-prepare-workspace.sh
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.14'
+      - name: Test Release Asset Rejection with Standalone Fixtures
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        run: bun run --cwd frontend test:release-assets
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
           cache: false
 
       - name: Install Dependencies Before Loading Config
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
 
       - name: Determine & Verify Version
+        working-directory: ${{ steps.sandbox.outputs.source }}
         id: vars
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -75,12 +85,16 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Run Core Verification Gate
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun run --cwd frontend verify
           bun run --cwd frontend check:bindings
+          bun run --cwd frontend check:hud
           go test . ./pkg/auth ./pkg/pool ./pkg/proxy ./pkg/quota ./pkg/service ./pkg/session ./pkg/store ./pkg/update ./pkg/usage ./scripts -count=1 -timeout=180s
+          go run ./test/e2e/rpcprobe
 
       - name: Extract Exact CHANGELOG Section
+        working-directory: ${{ steps.sandbox.outputs.source }}
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.vars.outputs.version }}
@@ -124,6 +138,7 @@ jobs:
           } >> RELEASE_NOTES.md
 
       - name: Ensure Draft Release on Target Repo
+        working-directory: ${{ steps.sandbox.outputs.source }}
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.vars.outputs.tag_name }}
@@ -152,7 +167,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable source and data directories
+        id: sandbox
+        run: sh scripts/ci-prepare-workspace.sh
       - name: Install NSIS for Windows Installer
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           sudo apt-get update
           sudo apt-get install -y nsis
@@ -163,17 +184,19 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
-      - name: Install Dependencies & Tools
+      - name: Install Frozen Dependencies
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
-          GOBIN="$PWD/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
       - name: Build Windows x64 & Linux x64/ARM64
+        working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bash scripts/release-build.sh windows/amd64
           bash scripts/release-build.sh linux/amd64
           bash scripts/release-build.sh linux/arm64
       - name: Sign & Upload Windows and Linux Installers and Sidecars
+        working-directory: ${{ steps.sandbox.outputs.source }}
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
@@ -209,11 +232,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable source and data directories
+        id: sandbox
+        run: sh scripts/ci-prepare-workspace.sh
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
           cache: false
       - name: Wait, Sign Current Manifests, Download & Verify Before Publish
+        working-directory: ${{ steps.sandbox.outputs.source }}
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
@@ -280,7 +309,7 @@ jobs:
             gh release upload "$TAG" --repo "$TARGET_REPO" --clobber "signing/$file.manifest.json.sig"
           done
 
-          # 不信任本地签名结果或旧缓存：重新下载远端三包和全部侧车。
+          # 不信任本地签名结果或旧缓存：重新下载全部安装包及其侧车。
           for file in "${INSTALLERS[@]}"; do
             gh release download "$TAG" --repo "$TARGET_REPO" --dir verified \
               --pattern "$file" --pattern "$file.manifest.json" \

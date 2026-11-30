@@ -10,28 +10,46 @@ on:
       - 'scripts/check-dep-age.mjs'
       - '.github/workflows/dependency-age.yml'
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # The PR merge commit and its parents include the base revision used for this check.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Prepare disposable source and data directories
+        id: sandbox
+        run: sh scripts/ci-prepare-workspace.sh
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Fetch base branch lockfiles
+      - name: Read base revision lockfiles
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git cat-file -e "$BASE_SHA^{commit}"
+          mkdir -p "$TMPDIR/base/frontend"
           for f in bun.lock frontend/bun.lock; do
-            mkdir -p "$(dirname "/tmp/base/$f")"
-            git show "FETCH_HEAD:$f" > "/tmp/base/$f" 2>/dev/null || : > "/tmp/base/$f"
+            if git cat-file -e "$BASE_SHA:$f" 2>/dev/null; then
+              git show "$BASE_SHA:$f" > "$TMPDIR/base/$f"
+            else
+              : > "$TMPDIR/base/$f"
+            fi
           done
 
       - name: Check root lockfile
-        run: node scripts/check-dep-age.mjs --head bun.lock --base /tmp/base/bun.lock --days 7
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        run: node scripts/check-dep-age.mjs --head bun.lock --base "$TMPDIR/base/bun.lock" --days 7
 
       - name: Check frontend lockfile
-        run: node scripts/check-dep-age.mjs --head frontend/bun.lock --base /tmp/base/frontend/bun.lock --days 7
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        run: node scripts/check-dep-age.mjs --head frontend/bun.lock --base "$TMPDIR/base/frontend/bun.lock" --days 7

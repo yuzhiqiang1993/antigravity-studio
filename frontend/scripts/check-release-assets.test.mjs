@@ -25,26 +25,19 @@ async function put(dist, name, content) {
   await writeFile(path, content);
 }
 
-function defaultEnv() {
-  const env = { ...process.env };
-  delete env.STUDIO_OBFUSCATE;
-  return env;
-}
-
-function run(dist, env = defaultEnv()) {
+function run(dist) {
   const result = spawnSync(process.execPath, [checker, dist], {
     encoding: 'utf8',
     timeout: 10_000,
     cwd: tmpdir(),
-    env,
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   return result;
 }
 
-function rejects(dist, message, env = process.env) {
-  const result = run(dist, env);
+function rejects(dist, message) {
+  const result = run(dist);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /\[release-assets\] FAILED:/);
   assert.match(result.stderr, message);
@@ -145,50 +138,16 @@ for (const kind of ['file', 'directory', 'dangling', 'cycle', 'root']) {
   });
 }
 
-test('STUDIO_OBFUSCATE=1 enforces anonymized asset names and obfuscated chunks', async (t) => {
-  const obfEnv = { ...process.env, STUDIO_OBFUSCATE: '1' };
-
-  const { dist: okDist } = await fixture(t, {
-    'index.html': '<!doctype html><script type="module" src="/assets/BUnJYbT_.js"></script>',
-    'assets/BUnJYbT_.js': 'function a(b){return b-(0x142e*-0x1+0x2f3e);} console.log(a(1));',
-    'assets/DSNiWBz1.css': 'body{margin:0}',
+test('accepts named chunks and readable application code', async (t) => {
+  const { dist } = await fixture(t, {
+    'index.html': '<script type="module" src="/assets/index-1234abcd.js"></script>',
+    'assets/index-1234abcd.js': 'import("./AccountSwitchDialog-5678abcd.js");',
+    'assets/AccountSwitchDialog-5678abcd.js': [
+      'export const accountsWakeStep3RunningHint = "应用偏好与配置";',
+      'export const isExpired = (s) => /401|invalid_grant|token (?:expired|revoked)/i.test(s);',
+      'export const getSummary = (call) => call("StudioService.GetSummary");',
+    ].join('\n'),
   });
-  const okResult = run(okDist, obfEnv);
-  assert.equal(okResult.status, 0, okResult.stderr);
-
-  const { dist: i18nKeyLeakDist } = await fixture(t, {
-    'index.html': '<!doctype html>',
-    'assets/BUnJYbT_.js': 'const x = 0x1a*-0x2; const dict = { accountsWakeStep3RunningHint: 1 };',
-  });
-  rejects(i18nKeyLeakDist, /unobfuscated application literal leaked/, obfEnv);
-
-  const { dist: regexLeakDist } = await fixture(t, {
-    'index.html': '<!doctype html>',
-    'assets/BUnJYbT_.js': 'const x = 0x1a*-0x2; const re = /401|invalid_grant|token (?:expired|revoked)/i;',
-  });
-  rejects(regexLeakDist, /unobfuscated application literal leaked/, obfEnv);
-
-  const { dist: namedDist } = await fixture(t, {
-    'index.html': '<!doctype html>',
-    'assets/AccountSwitchDialog-1234abcd.js': 'const _0x1a2b3c = 1;',
-  });
-  rejects(namedDist, /exposes module\/component name/, obfEnv);
-
-  const { dist: leakDist } = await fixture(t, {
-    'index.html': '<!doctype html>',
-    'assets/BUnJYbT_.js': 'const _0x1a2b3c = 1; call("StudioService.GetSummary");',
-  });
-  rejects(leakDist, /unobfuscated application literal leaked/, obfEnv);
-
-  const { dist: i18nLeakDist } = await fixture(t, {
-    'index.html': '<!doctype html>',
-    'assets/BUnJYbT_.js': 'const _0x1a2b3c = 1; const title = "应用偏好与配置";',
-  });
-  rejects(i18nLeakDist, /unobfuscated application literal leaked/, obfEnv);
-
-  const { dist: plainDist } = await fixture(t, {
-    'index.html': '<!doctype html>',
-    'assets/BUnJYbT_.js': 'export const plain = 1;',
-  });
-  rejects(plainDist, /no obfuscated JavaScript chunks detected/, obfEnv);
+  const result = run(dist);
+  assert.equal(result.status, 0, result.stderr);
 });
