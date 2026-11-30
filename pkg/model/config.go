@@ -24,8 +24,8 @@ func (c AppConfig) EffectiveGoProxyPort() int {
 type AppConfig struct {
 	SchemaVersion                   int                                `json:"schema_version"` // 固定为 2
 	ConfigRevision                  int64                              `json:"config_revision,omitempty"`
-	ProxyPort                       int                                `json:"proxy_port"`    // CMP 版端口，默认 8321
-	GoProxyPort                     int                                `json:"go_proxy_port"` // Go 版端口，默认 8321
+	ProxyPort                       int                                `json:"proxy_port"`    // 兼容保留的旧代理端口字段，默认 8321
+	GoProxyPort                     int                                `json:"go_proxy_port"` // 本地代理网关端口，默认 8321
 	OutboundProxy                   OutboundProxyConfig                `json:"outbound_proxy"`
 	Providers                       []Provider                         `json:"providers"`
 	CanonicalModels                 []CanonicalModel                   `json:"canonical_models"`

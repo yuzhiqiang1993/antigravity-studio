@@ -1,9 +1,3 @@
-// Package quota 实现账号实时配额抓取。
-//
-//  1. 通过 `loadCodeAssist` 精确解析项目 ID、订阅层级与 Google One AI 积分；
-//  2. 通过 `retrieveUserQuotaSummary` 传入 `{"project": projectId}` 拉取双模型（Claude/Gemini）5 小时与周额度；
-//  3. 通过 `fetchAvailableModels` 获取细分模型池列表；
-//  4. 具备 Token 401 自动检测与续期重试容错。
 package quota
 
 import (

@@ -1,4 +1,3 @@
-// Package catalog — 官方目录注入改写器。
 package catalog
 
 import (

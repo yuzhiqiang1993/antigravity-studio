@@ -132,7 +132,7 @@ function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit
         <StudioButton size="sm" variant="primary" onClick={handleConfirm} disabled={Boolean(rangeError)}>{s.commonConfirm}</StudioButton>
       </>}
     >
-      {/* 1. 顶部快捷预设选项胶囊栏 [当天] [1天] [7天] [14天] [30天] (1:1 对齐 CMP PresetCapsule) */}
+      {/* 1. 顶部快捷预设选项胶囊栏 [当天] [1天] [7天] [14天] [30天] */}
         <div className="mb-4">
           <StudioSegmented<string>
             size="sm"

@@ -1,8 +1,3 @@
-// Package network — 账号级专属网络客户端注册表。
-//
-//   - 账号级隔离：为配置了专属 SOCKS5/HTTP 代理的账号提供物理隔离的连接池；
-//   - 资源复用：相同代理配置的账号共享专有连接池，未配置的账号回退全局单例；
-//   - 双客户端分流：短请求 apiClient 与长流式 gatewayClient 分离。
 package network
 
 import (

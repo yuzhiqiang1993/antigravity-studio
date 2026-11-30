@@ -231,7 +231,7 @@ function UsageHeroMetrics({ totalTokens, isEnglish, isDark, stats }: UsageHeroMe
 
         <div className="w-px h-8 bg-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))]" />
 
-        {/* 预估总成本 (对齐 CMP: 无额外美元图标，主色高亮) */}
+        {/* 预估总成本（无额外美元图标，主色高亮） */}
         <UsageCostSummary stats={stats} isEnglish={isEnglish} />
       </div>
     </div>

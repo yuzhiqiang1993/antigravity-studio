@@ -92,7 +92,7 @@ export const UsageScreen: React.FC = () => {
         ) : null}
       </div>
 
-      {/* 3. 复合型日期与时间范围选择面板弹窗 (1:1 对齐 CMP UsageScreen.kt:385 根节点弹窗) */}
+      {/* 3. 复合型日期与时间范围选择面板弹窗 */}
       <StudioDateRangePicker
         open={showDatePicker}
         initial={customRange}

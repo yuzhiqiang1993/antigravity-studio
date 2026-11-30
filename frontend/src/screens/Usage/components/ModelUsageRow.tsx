@@ -318,7 +318,7 @@ export function ModelUsageRow({
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
       }}
     >
-      {/* 头部：排名徽章 + 模型名 + 消耗与成本 (1:1 对齐 CMP) */}
+      {/* 头部：排名徽章 + 模型名 + 消耗与成本 */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 min-w-0" style={{ gap: ModelListTokens.headerGap }}>
           <span
@@ -364,10 +364,10 @@ export function ModelUsageRow({
         />
       </div>
 
-      {/* 占比多维色彩切片进度条 (TokenCompositionSegment 1:1 对齐 CMP) */}
+      {/* 占比多维色彩切片进度条 */}
       <ModelTokenSegments {...composition} isDark={isDark} modelTokens={b.total_tokens ?? 0} />
 
-      {/* 底部：结构化 Token 分项构成指标 (仅展示 > 0 的维度，对齐 CMP) */}
+      {/* 底部：结构化 Token 分项构成指标（仅展示 > 0 的维度） */}
       <ModelTokenLegend {...composition} />
     </div>
   );

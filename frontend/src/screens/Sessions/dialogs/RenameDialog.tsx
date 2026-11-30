@@ -79,7 +79,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
       }
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-        {/* 会话上下文与工程徽章提示（1:1 对齐 CMP 精致紧凑微卡片） */}
+        {/* 会话上下文与工程徽章提示 */}
         <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/40 bg-[var(--md-sys-color-surface-container-high,#F8FAFC)] dark:bg-[var(--md-sys-color-surface-container-high,#1E293B)]">
           <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary,#0284C7)]/20">
             <Folder size={12} />
@@ -284,7 +284,7 @@ function TitleSuggestionsPanel({
           : 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)]'
       } bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,transparent)]`}
     >
-      {/* 顶部提示行（对齐 CMP：只提示，不放操作按钮） */}
+      {/* 顶部提示行（只提示，不放操作按钮） */}
       <div className="flex items-center gap-1.5 text-xs text-[var(--md-sys-color-on-surface,#0F172A)]">
         <Sparkles size={14} className="shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />
         <span>

@@ -428,9 +428,9 @@ export interface AppConfig {
   /** 固定为 2 */
   schema_version: number;
   config_revision?: number;
-  /** CMP 版端口，默认 8321 */
+  /** 兼容保留的旧代理端口字段，默认 8321 */
   proxy_port: number;
-  /** Go 版端口，默认 8321 */
+  /** 本地代理网关端口，默认 8321 */
   go_proxy_port: number;
   outbound_proxy: OutboundProxyConfig;
   providers: Provider[];

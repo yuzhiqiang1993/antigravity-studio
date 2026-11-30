@@ -1,4 +1,3 @@
-// Package catalog — 官方模型目录解析器。
 package catalog
 
 import (

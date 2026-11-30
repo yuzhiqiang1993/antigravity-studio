@@ -210,7 +210,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
-      {/* 顶部固定 Header 区域: 页面标题 (完全固定在顶部，不参与上下滚动，1:1 对齐 CMP OverviewScreen.kt) */}
+      {/* 顶部固定 Header 区域：页面标题（固定在顶部，不参与上下滚动） */}
       <OverviewHeader
         s={s}
         isPrivacyMode={isPrivacyMode}
@@ -244,7 +244,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           onConfigurePath={configurePath}
         />
 
-        {/* 外部环境变量冲突预警条 (1:1 对齐 CMP ExternalEnvironmentNoticeBanner) */}
+        {/* 外部环境变量冲突预警条 */}
         {externalEndpoints.map((endpoint) => (
           <ExternalEnvironmentNoticeBanner
             key={endpoint}
