@@ -77,7 +77,7 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	// Case 1: 账号 A 拥有 Gemini 与 Claude 两个模型族的权限
 	accA := model.AccountInfo{
 		ID:      "acc-a",
-		Profile: model.AccountProfile{Email: "a@test.com", Tier: "PRO"},
+		Profile: model.AccountProfile{Email: "a@example.com", Tier: "PRO"},
 	}
 	snapA := model.AccountQuotaSnapshot{
 		AccountID: "acc-a",
@@ -111,7 +111,7 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	// Case 2: 账号 B 中禁用模型被排除，可用 Gemini 模型正常保留
 	accB := model.AccountInfo{
 		ID:      "acc-b",
-		Profile: model.AccountProfile{Email: "b@test.com", Tier: "PRO"},
+		Profile: model.AccountProfile{Email: "b@example.com", Tier: "PRO"},
 	}
 	snapB := model.AccountQuotaSnapshot{
 		AccountID: "acc-b",
@@ -132,7 +132,7 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	accC := model.AccountInfo{
 		ID:           "acc-c",
 		ClaudeStatus: model.ProviderStatusRestricted,
-		Profile:      model.AccountProfile{Email: "c@test.com", Tier: "FREE"},
+		Profile:      model.AccountProfile{Email: "c@example.com", Tier: "FREE"},
 	}
 	snapC := model.AccountQuotaSnapshot{
 		AccountID: "acc-c",
@@ -158,7 +158,7 @@ func TestWakeSingleAccount(t *testing.T) {
 
 	acc := model.AccountInfo{
 		ID:      "acc-single",
-		Profile: model.AccountProfile{Email: "single@test.com", Tier: "PRO"},
+		Profile: model.AccountProfile{Email: "single@example.com", Tier: "PRO"},
 		Tokens: model.OAuthTokens{
 			AccessToken: "test-token",
 		},
@@ -242,7 +242,7 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 		ID:           "acc-status",
 		GeminiStatus: model.ProviderStatusAvailable,
 		ClaudeStatus: model.ProviderStatusAvailable,
-		Profile:      model.AccountProfile{Email: "status@test.com", Tier: "PRO"},
+		Profile:      model.AccountProfile{Email: "status@example.com", Tier: "PRO"},
 		Tokens:       model.OAuthTokens{AccessToken: "test-token"},
 	}
 	if err := accountStore.SaveAccount(acc); err != nil {
@@ -360,12 +360,12 @@ func TestWakeFallbackOrderModelDenialAndRuntimeFallback(t *testing.T) {
 
 	blindAcc := model.AccountInfo{
 		ID:      "blind-acc",
-		Profile: model.AccountProfile{Email: "blind@test.com", Tier: model.TierPro},
+		Profile: model.AccountProfile{Email: "blind@example.com", Tier: model.TierPro},
 		Tokens:  model.OAuthTokens{AccessToken: "tok"},
 	}
 	sharedAcc := model.AccountInfo{
 		ID:      "shared-acc",
-		Profile: model.AccountProfile{Email: "shared@test.com", Tier: model.TierPro},
+		Profile: model.AccountProfile{Email: "shared@example.com", Tier: model.TierPro},
 		Tokens:  model.OAuthTokens{AccessToken: "tok"},
 	}
 	if err := accountStore.SaveAccounts([]model.AccountInfo{blindAcc, sharedAcc}); err != nil {

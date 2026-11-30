@@ -165,7 +165,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 	reg.SetContextProfileResolver(func(candidates ...string) ModelContextProfile {
 		return ResolveModelContextProfile(candidates, &model.AppConfig{}, probe)
 	})
-	reqID := reg.RegisterSession(nil, "sess-plan-a", "app", "a@test.com", "Gemini 4 Argon (Medium)", false, true, "acc-1", model.SessionAttribution{
+	reqID := reg.RegisterSession(nil, "sess-plan-a", "app", "a@example.com", "Gemini 4 Argon (Medium)", false, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-4-argon-medium",
 	})
 	reg.SetContextWeights(reqID, ContextWeights{SystemPromptLen: 200, MessagesLen: 800})

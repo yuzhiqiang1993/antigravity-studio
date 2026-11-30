@@ -1,10 +1,7 @@
 import { useSessionStore } from '../stores/useSessionStore';
 import { copyTextToClipboard } from './clipboard';
 
-/**
- * 格式化会话 ID 复制文本（与会话管理卡片 100% 对齐）
- * 示例: e0992ac6-ca9a-453b-b93d-2ecc993ae551 (路径: /Users/alice/.gemini/antigravity/brain/e0992ac6-ca9a-453b-b93d-2ecc993ae551)
- */
+/** 优先使用给定路径，再尝试从会话索引取值；找不到路径时只复制 ID。 */
 export function formatSessionCopyText(sessionId: string, explicitPath?: string): string {
   if (!sessionId) return '';
   const trimmed = sessionId.trim();

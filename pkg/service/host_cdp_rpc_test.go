@@ -1367,7 +1367,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 
 	reg := proxySrv.GetInFlightRegistry()
-	reqID := reg.RegisterSession(nil, convLive, "app", "a@test.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{
+	reqID := reg.RegisterSession(nil, convLive, "app", "a@example.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-3-flash",
 	})
 	reg.SetContextWeights(reqID, proxy.ContextWeights{
@@ -1493,7 +1493,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 
 	// 上下文压缩任务即使在主会话名下流式返回摘要，也必须显示“上下文压缩”并保持主会话已提交上下文，退场后平滑回归“网关实时”
-	reqComp := reg.RegisterSession(nil, convLive, "app", "a@test.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{})
+	reqComp := reg.RegisterSession(nil, convLive, "app", "a@example.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
 	reg.RecordChunk(reqComp, 15, true, 52130)
 	compJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
@@ -1921,7 +1921,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 
 	drainHUDPushChan(svc.hud.pushCh)
 	reg := proxySrv.GetInFlightRegistry()
-	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "a@test.com", "gemini-3-flash", true, true, "acc-1", model.SessionAttribution{
+	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "a@example.com", "gemini-3-flash", true, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-3-flash",
 	})
 	reg.SetLiveAction(subReqID, "tool_call", "replace_file_content", "/repo/pkg/service/host_cdp_rpc.go", false)
@@ -3014,7 +3014,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	// 切换模型时实时联动配额池，并在直连新轮次完成时按节流触发异步配额刷新与落盘唤醒。
 	hostOwner := model.AccountInfo{
 		ID:      "acc-host-owner",
-		Profile: model.AccountProfile{Email: "demo067@lab.test", Name: "Host Owner", Tier: model.TierPro},
+		Profile: model.AccountProfile{Email: "host-owner@example.com", Name: "Host Owner", Tier: model.TierPro},
 		Tokens:  model.OAuthTokens{AccessToken: "at-owner", RefreshToken: "rt-owner", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
 		Status:  model.AccountStatusActive,
 	}
@@ -3045,7 +3045,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	}); err != nil {
 		t.Fatalf("SaveQuotaSnapshot hostOwner: %v", err)
 	}
-	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "demo067@lab.test")
+	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "host-owner@example.com")
 
 	var refreshTriggered []string
 	svc.hud.directQuotaMu.Lock()
@@ -3074,7 +3074,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		mDirectCarbon.Routing.Strategy != "" ||
 		mDirectCarbon.Routing.StrategyLabel != "" ||
 		mDirectCarbon.Routing.IsRelayed ||
-		mDirectCarbon.Routing.AccountEmail != "demo067@lab.test" ||
+		mDirectCarbon.Routing.AccountEmail != "host-owner@example.com" ||
 		mDirectCarbon.Routing.QuotaBadge != "5h 82.40%" ||
 		mDirectCarbon.Routing.DisplayModel != "gemini-4-carbon-high" {
 		t.Fatalf("expected direct host account + 5h 82.40%% + carbon model without strategy tag, got %+v", mDirectCarbon.Routing)
@@ -3094,7 +3094,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("unmarshal mDirectClaude: %v", err)
 	}
 	if mDirectClaude.Routing == nil ||
-		mDirectClaude.Routing.AccountEmail != "demo067@lab.test" ||
+		mDirectClaude.Routing.AccountEmail != "host-owner@example.com" ||
 		mDirectClaude.Routing.QuotaBadge != "5h 35.50%" ||
 		mDirectClaude.Routing.DisplayModel != "claude-sonnet-4-high" {
 		t.Fatalf("expected Claude pool quota 5h 35.50%% on model switch, got %+v", mDirectClaude.Routing)
@@ -3195,10 +3195,10 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("unmarshal mAppKeychain: %v", err)
 	}
 	if mAppKeychain.Routing == nil ||
-		mAppKeychain.Routing.AccountEmail != "demo067@lab.test" ||
+		mAppKeychain.Routing.AccountEmail != "host-owner@example.com" ||
 		mAppKeychain.Routing.QuotaBadge != "5h 76.15%" ||
 		mAppKeychain.Routing.DisplayModel != "gemini-4-carbon-high" {
-		t.Fatalf("expected Antigravity App keychain credential fallback to show demo067@lab.test + 5h 76.15%%, got %+v", mAppKeychain.Routing)
+		t.Fatalf("expected Antigravity App keychain credential fallback to show host-owner@example.com + 5h 76.15%%, got %+v", mAppKeychain.Routing)
 	}
 }
 
@@ -3542,9 +3542,9 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 	isolateTestHostProcesses(svc.hostManager)
 	t.Cleanup(func() { CloseStudioService(svc) })
 
-	hostEmail := "long.account.demo@lab.test"
-	poolEmail := "demo069@lab.test"
-	subWorkerEmail := "demo070@lab.test"
+	hostEmail := "testhost.qa.main@example.com"
+	poolEmail := "poolagent@example.com"
+	subWorkerEmail := "sub-worker@example.com"
 	nowExp := time.Now().Add(time.Hour).UnixMilli()
 	fiveHReset := time.Now().Add(4 * time.Hour).Unix()
 	geminiFam := "gemini"

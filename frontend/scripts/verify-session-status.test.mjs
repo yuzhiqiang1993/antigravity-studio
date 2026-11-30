@@ -166,19 +166,19 @@ test('useInFlightSessionStore updates when context_tokens, parent_session_id or 
 });
 
 test('session title cleaning, context/size sorting and faceted source counts work cohesively', () => {
-  const ws = '/Users/alice/workspace/antigravity-studio';
+  const ws = '/Users/fixture/workspaces/integration-sample';
   const cleaned = cleanDisplayTitle(
     `你是资深 Go/React 工程师，正在只读审查仓库 ${ws}/pkg/pool 的并发锁与探针边界`,
-    '7c2bd388',
+    'c0de0011',
     true,
     ws,
   );
-  assert.equal(cleaned, '只读审查仓库 antigravity-studio/pkg/pool 的并发锁与探针边界');
-  assert.equal(cleanDisplayTitle('Ultra UI 优化改进', '8e45ac0c', true, ws), 'Ultra UI 优化改进');
+  assert.equal(cleaned, '只读审查仓库 integration-sample/pkg/pool 的并发锁与探针边界');
+  assert.equal(cleanDisplayTitle('Ultra UI 优化改进', 'c0de0012', true, ws), 'Ultra UI 优化改进');
 
   const summaries = mapSessionItems([
     { id: 's1', title: 'Small', source_type: 'standalone_app', workspace_path: ws, size_bytes: 1024, context_tokens: 480000, updated_at: 100 },
-    { id: 's2', title: 'Large', source_type: 'vscode', workspace_path: '/Users/alice/workspace/mobile-app', size_bytes: 60 * 1024 * 1024, context_tokens: 120000, updated_at: 200 },
+    { id: 's2', title: 'Large', source_type: 'vscode', workspace_path: '/Users/fixture/workspaces/sample-lib', size_bytes: 60 * 1024 * 1024, context_tokens: 120000, updated_at: 200 },
     { id: 's3', title: 'Pinned', source_type: 'standalone_app', workspace_path: ws, size_bytes: 512, context_tokens: 1000, updated_at: 50, is_pinned: true },
   ]);
 
@@ -210,7 +210,7 @@ test('session title cleaning, context/size sorting and faceted source counts wor
         generatingTitleSessionIds: new Set(),
         suggestedTitles: {},
         titleSuggestionErrors: {},
-        availableWorkspaces: [ws, '/Users/alice/workspace/mobile-app'],
+        availableWorkspaces: [ws, '/Users/fixture/workspaces/sample-lib'],
         isSelectionMode: false,
         autoRefreshIntervalSeconds: 60,
       },

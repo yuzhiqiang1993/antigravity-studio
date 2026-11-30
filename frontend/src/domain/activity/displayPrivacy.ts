@@ -14,7 +14,7 @@ export function maskActivityTextEmails(text: string, enabled: boolean): string {
   return maskTextEmails(text, enabled);
 }
 
-/** 对项目/工作区名称进行脱敏，例如 antigravity-studio-core -> an***re，方便截图分享。 */
+/** 活动日志沿用工作区名称的遮盖规则。 */
 export function maskActivityProject(
   name: string | null | undefined,
   isPrivacyMode: boolean
@@ -23,7 +23,7 @@ export function maskActivityProject(
   return maskWorkspaceName(name, isPrivacyMode);
 }
 
-/** 对会话标题进行脱敏，例如 模型额度与配置分析 -> 模***析，方便截图分享。 */
+/** 短标题全部遮盖，较长标题保留首尾各两个字符。 */
 export function maskActivityTitle(
   title: string | null | undefined,
   isPrivacyMode: boolean
@@ -35,7 +35,7 @@ export function maskActivityTitle(
   return `${trimmed.slice(0, 2)}***${trimmed.slice(-2)}`;
 }
 
-/** 对会话 ID 进行脱敏，例如 e0992ac6-ca9a-453b-b93d-2ecc993ae551 -> e099***e551 */
+/** 较长的会话 ID 保留首尾各四个字符，便于区分记录。 */
 export function maskActivitySessionId(
   id: string | null | undefined,
   isPrivacyMode: boolean

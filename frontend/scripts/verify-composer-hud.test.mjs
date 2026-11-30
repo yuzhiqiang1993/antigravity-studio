@@ -1328,15 +1328,15 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
           type_name: 'browser',
           status: 'streaming',
           action_label: '编辑文件',
-          action_target: '/Users/dev/project/src/config.ts',
+          action_target: '/workspace/fixture/src/config.ts',
           display_model: 'gemini-4-hydrogen-tiered-high',
           policy_match: 'global:official_default',
           strategy: 'RESET_FIRST',
           strategy_label: '重置优先',
           is_official: true,
           is_relayed: true,
-          account_email: 'demo069@lab.test',
-          host_account_email: 'long.account.demo@lab.test',
+          account_email: 'relayacct@unit.test',
+          host_account_email: 'hostacct.id.test@unit.test',
           quota_badge: '5h 82.40%',
           duration_ms: 9300,
           tokens_per_second: 192,
@@ -1355,7 +1355,7 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
           strategy_label: '粘性会话',
           is_official: true,
           is_relayed: false,
-          account_email: 'demo071@lab.test',
+          account_email: 'peeracct@unit.test',
           quota_badge: '5h 14.50%',
           duration_ms: 8100,
           total_tokens: 39000,
@@ -1375,7 +1375,7 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-state')?.textContent, '编辑文件');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-strat')?.textContent, '重置优先');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-relay-mark')?.textContent, '⇄');
-  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'demo069@lab.test');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'relayacct@unit.test');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-quota')?.textContent, '5h 82.40%');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-ok'), true);
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-model')?.textContent, 'gemini-4-hydrogen-tiered-high');
@@ -1388,7 +1388,7 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-name')?.textContent, 'frontend-ui');
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-kind')?.textContent, 'worker');
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-relay-mark'), null);
-  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'demo071@lab.test');
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'peeracct@unit.test');
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-warn'), true);
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-policy')?.textContent, '角色规则 · worker');
 
@@ -3102,7 +3102,7 @@ test('composer_hud ignores red low-quota icon in model selector while keeping co
 });
 
 test('composer_hud clears stale metrics on new chat home view and keeps prompt optimize button on text input', async () => {
-  const convOld = '9ac4c3c9-c37c-4163-ba4f-5fec3a8377e4';
+  const convOld = 'c0de0002-0000-4000-8000-000000000002';
   const env = createFakeDOMSandbox({ cascadeId: convOld, footerWidth: 720 });
   const body = env.convView.parentNode;
 
@@ -3158,7 +3158,7 @@ test('composer_hud clears stale metrics on new chat home view and keeps prompt o
   dropScope.setAttribute('data-media-drop-scope', '');
   const greeting = env.document.createElement('div');
   greeting.setAttribute('data-testid', 'home-greeting');
-  greeting.textContent = "Good to see you, Himelfarb. What's next?";
+  greeting.textContent = "Good to see you, Developer. What's next?";
   const homeCard = env.document.createElement('div');
   homeCard.className = 'surface-composer-card';
   const homeInput = env.document.createElement('div');

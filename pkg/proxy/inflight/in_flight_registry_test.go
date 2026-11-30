@@ -198,7 +198,7 @@ func TestInFlightContextTokensAndCompressionDetection(t *testing.T) {
 func TestInFlightAuxiliaryLock(t *testing.T) {
 	reg := NewRegistry()
 	defer reg.Close()
-	reqComp := reg.RegisterSession(nil, "conv-lock", "app", "a@test.com", "gemini-3-flash", false, true)
+	reqComp := reg.RegisterSession(nil, "conv-lock", "app", "a@example.com", "gemini-3-flash", false, true)
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
 	reg.SetLiveAction(reqComp, "responding", "", "", false)
 	active := reg.GetActiveSessions()
