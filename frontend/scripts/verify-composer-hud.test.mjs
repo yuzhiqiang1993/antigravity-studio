@@ -1297,7 +1297,8 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(subPop?.querySelector('.agy-studio-hud-pop-src')?.textContent, '1 运行中');
   assert.equal(subPop?.querySelector('.agy-studio-hud-sa-list')?.children.length, 1);
   assert.match(subPop?.querySelector('.agy-studio-hud-sa-name')?.textContent || '', /UI Visual Reviewer/);
-  assert.match(subPop?.querySelector('.agy-studio-hud-sa-state')?.textContent || '', /查看文件 · 14\.2s/);
+  assert.equal(subPop?.querySelector('.agy-studio-hud-sa-state')?.textContent, '查看文件');
+  assert.equal(subPop?.querySelector('.agy-studio-hud-sa-live-stats')?.textContent, '14.2s');
   assert.equal(topHud.querySelector('.agy-studio-hud-fold-btn')?.classList.contains('is-live'), true);
 
   // 点击子代理胶囊展示详情弹窗，点击弹窗内部保持打开
@@ -1318,9 +1319,48 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
       total_count: 10,
       active_count: 2,
       done_count: 8,
+      total_tokens: 185000,
+      estimated_cost_usd: 0.145,
       items: [
-        { id: 's-1', role: 'cdp-engine', status: 'streaming', action_label: '编辑文件', duration_ms: 9300, tokens_per_second: 192 },
-        { id: 's-2', role: 'frontend-ui', status: 'streaming', action_label: '模型思考', duration_ms: 8100 },
+        {
+          id: 's-1',
+          role: 'Tencent Cloud Browser Navigator',
+          type_name: 'browser',
+          status: 'streaming',
+          action_label: '编辑文件',
+          action_target: '/Users/dev/project/src/config.ts',
+          display_model: 'gemini-4-hydrogen-tiered-high',
+          policy_match: 'global:official_default',
+          strategy: 'RESET_FIRST',
+          strategy_label: '重置优先',
+          is_official: true,
+          is_relayed: true,
+          account_email: 'demo069@lab.test',
+          host_account_email: 'long.account.demo@lab.test',
+          quota_badge: '5h 82.40%',
+          duration_ms: 9300,
+          tokens_per_second: 192,
+          total_tokens: 146000,
+          estimated_cost_usd: 0.102,
+        },
+        {
+          id: 's-2',
+          role: 'frontend-ui',
+          type_name: 'worker',
+          status: 'streaming',
+          action_label: '模型思考',
+          display_model: 'claude-sonnet-4-6',
+          policy_match: 'role:worker',
+          strategy: 'STICKY_SESSION',
+          strategy_label: '粘性会话',
+          is_official: true,
+          is_relayed: false,
+          account_email: 'demo071@lab.test',
+          quota_badge: '5h 14.50%',
+          duration_ms: 8100,
+          total_tokens: 39000,
+          estimated_cost_usd: 0.043,
+        },
       ],
     },
   });
@@ -1328,9 +1368,29 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '2 代理并行');
   assert.equal(subPill?.querySelector('.agy-studio-hud-sa-label')?.textContent, '2 个子代理');
   assert.equal(subPop?.querySelector('.agy-studio-hud-sa-list')?.children.length, 2);
-  assert.match(subPop?.textContent || '', /cdp-engine/);
-  assert.match(subPop?.textContent || '', /编辑文件 · 9\.3s · 192 t\/s/);
-  assert.match(subPop?.textContent || '', /frontend-ui/);
+  const firstCard = subPop?.querySelector('.agy-studio-hud-sa-list')?.children[0];
+  const secondCard = subPop?.querySelector('.agy-studio-hud-sa-list')?.children[1];
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-name')?.textContent, 'Tencent Cloud Browser Navigator');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-kind')?.textContent, 'browser');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-state')?.textContent, '编辑文件');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-strat')?.textContent, '重置优先');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-relay-mark')?.textContent, '⇄');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'demo069@lab.test');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-quota')?.textContent, '5h 82.40%');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-ok'), true);
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-model')?.textContent, 'gemini-4-hydrogen-tiered-high');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-policy')?.textContent, '全局默认');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-policy')?.title, 'global:official_default');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-target')?.textContent, '↳ config.ts');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-live-stats')?.textContent, '9.3s · 192 t/s');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-stats')?.textContent, '146K · $0.102');
+
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-name')?.textContent, 'frontend-ui');
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-kind')?.textContent, 'worker');
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-relay-mark'), null);
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'demo071@lab.test');
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-warn'), true);
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-policy')?.textContent, '角色规则 · worker');
 
   // 当活跃子代理全部结束时，胶囊隐藏且已打开的子代理弹窗随之收起
   env.window.__studioOnMetricsUpdate({

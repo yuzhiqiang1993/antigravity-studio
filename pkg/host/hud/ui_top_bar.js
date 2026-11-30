@@ -348,12 +348,15 @@
       try {
         var innerRect = topInner.getBoundingClientRect();
         var trigRect = subagentTrigger.getBoundingClientRect();
-        if (innerRect && trigRect && innerRect.width > 0) {
-          var popWidth = Math.min(innerRect.width, 372);
-          var offsetLeft = trigRect.left - innerRect.left;
+        if (innerRect && trigRect && innerRect.width > 0 && trigRect.width > 0) {
+          var popWidth = Math.min(innerRect.width, 440);
+          var offsetLeft = trigRect.right - innerRect.left - popWidth;
           var clampedLeft = Math.max(0, Math.min(offsetLeft, Math.max(0, innerRect.width - popWidth)));
           subagentPop.style.left = Math.round(clampedLeft) + "px";
           subagentPop.style.right = "auto";
+        } else {
+          subagentPop.style.left = "auto";
+          subagentPop.style.right = "0px";
         }
       } catch (_) {
         // 忽略布局测量异常

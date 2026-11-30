@@ -23,6 +23,188 @@
     return (v / 1000).toFixed(1) + "s";
   }
 
+  function formatSubagentPolicyLabel(raw) {
+    var s = String(raw || "").trim();
+    if (!s) {
+      return "";
+    }
+    var lower = s.toLowerCase();
+    if (lower === "global:official_default" || lower === "official_default") {
+      return tHud("subagentPolicyGlobalDefault");
+    }
+    if (lower === "global:inherit" || lower === "inherit") {
+      return tHud("subagentPolicyGlobalInherit");
+    }
+    if (lower === "global:custom") {
+      return tHud("subagentPolicyGlobalCustom");
+    }
+    if (lower.indexOf("role:") === 0) {
+      var roleSuffix = s.slice(5).trim();
+      return roleSuffix ? tHud("subagentPolicyRoleRule") + " · " + roleSuffix : tHud("subagentPolicyRoleRule");
+    }
+    return s;
+  }
+
+  function buildSubagentRenderKey(activeItems, popBadgeText) {
+    var parts = [state.language, popBadgeText];
+    for (var k = 0; k < activeItems.length; k++) {
+      var it = activeItems[k];
+      if (!it) continue;
+      var iDur = numVal(pick(it, "duration_ms", "durationMs"), 0);
+      var iDurRound = iDur > 0 ? Math.floor(iDur / 100) : 0;
+      parts.push([
+        it.id || k,
+        it.role || "",
+        pick(it, "type_name", "typeName") || "",
+        pick(it, "role_bucket", "roleBucket") || "",
+        pick(it, "policy_match", "policyMatch") || "",
+        pick(it, "strategy_label", "strategyLabel", "strategy") || "",
+        pick(it, "is_relayed", "isRelayed") ? "1" : "0",
+        pick(it, "account_email", "accountEmail") || "",
+        pick(it, "host_account_email", "hostAccountEmail") || "",
+        pick(it, "provider_name", "providerName") || "",
+        pick(it, "quota_badge", "quotaBadge") || "",
+        it.status || "",
+        pick(it, "action_label", "actionLabel") || "",
+        pick(it, "action_target", "actionTarget") || "",
+        pick(it, "display_model", "displayModel", "model_id", "modelId") || "",
+        numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1),
+        iDurRound,
+        numVal(pick(it, "total_tokens", "totalTokens"), 0),
+        numVal(pick(it, "estimated_cost_usd", "estimatedCostUsd"), 0).toFixed(4)
+      ].join("|"));
+    }
+    return parts.join(";");
+  }
+
+  function buildSubagentRouteRow(sub) {
+    var rawStrat = String(pick(sub, "strategy_label", "strategyLabel") || "").trim();
+    var stratKey = String(pick(sub, "strategy") || "").trim().toUpperCase();
+    var stratLabel = (stratKey === "DIRECT_BYPASS" || rawStrat === "未经网关") ? "" : rawStrat;
+    var isRelayed = Boolean(pick(sub, "is_relayed", "isRelayed"));
+    var accEmail = String(pick(sub, "account_email", "accountEmail") || "").trim();
+    var hostEmail = String(pick(sub, "host_account_email", "hostAccountEmail") || "").trim();
+    var provider = String(pick(sub, "provider_name", "providerName") || "").trim();
+    var quotaText = String(pick(sub, "quota_badge", "quotaBadge") || "").trim();
+    var carrierText = accEmail || provider || hostEmail || "";
+    if (!stratLabel && !carrierText && !quotaText) {
+      return null;
+    }
+
+    var row = el("div", "agy-studio-hud-sa-route");
+    var left = el("div", "agy-studio-hud-sa-route-l");
+    if (stratLabel) {
+      var stratEl = el("span", "agy-studio-hud-sa-strat" + (isRelayed ? " is-relay" : ""), stratLabel);
+      stratEl.title = stratLabel;
+      left.appendChild(stratEl);
+    }
+    if (isRelayed && carrierText) {
+      left.appendChild(el("span", "agy-studio-hud-relay-mark", "⇄"));
+    }
+    if (carrierText) {
+      var accEl = el("span", "agy-studio-hud-sa-acc", carrierText);
+      if (isRelayed && hostEmail && accEmail && hostEmail !== accEmail) {
+        accEl.title = tHud("relayAccountTip", { host: hostEmail, acc: accEmail });
+      } else {
+        accEl.title = carrierText;
+      }
+      left.appendChild(accEl);
+    }
+    row.appendChild(left);
+
+    if (quotaText) {
+      var quotaEl = el("span", "agy-studio-hud-sa-quota", quotaText);
+      applyQuotaTone(quotaEl, resolveQuotaTone(quotaText));
+      quotaEl.title = [carrierText, tHud("availableQuotaTip", { val: quotaText })].filter(Boolean).join(" · ");
+      row.appendChild(quotaEl);
+    }
+    return row;
+  }
+
+  function buildSubagentCard(sub) {
+    var subStatus = String(sub.status || "done");
+    var itemCls = "agy-studio-hud-sa-item";
+    if (subStatus === "streaming") itemCls += " is-live";
+    else if (subStatus === "error") itemCls += " is-error";
+    else itemCls += " is-done";
+
+    var card = el("div", itemCls);
+    var topRow = el("div", "agy-studio-hud-sa-top");
+    var nameWrap = el("div", "agy-studio-hud-sa-name-wrap");
+    nameWrap.appendChild(el("span", "agy-studio-hud-sa-dot"));
+
+    var titleMain = el("div", "agy-studio-hud-sa-title-main");
+    var roleName = String(pick(sub, "role", "id") || tHud("subagentDefaultName"));
+    var saNameEl = el("span", "agy-studio-hud-sa-name", roleName);
+    saNameEl.title = roleName;
+    titleMain.appendChild(saNameEl);
+
+    var kindName = String(pick(sub, "type_name", "typeName") || "").trim();
+    var roleBucket = String(pick(sub, "role_bucket", "roleBucket") || "").trim();
+    var tagLabel = kindName && kindName !== roleName ? kindName : (roleBucket && roleBucket !== roleName.toLowerCase() ? roleBucket : "");
+    if (tagLabel) {
+      titleMain.appendChild(el("span", "agy-studio-hud-sa-kind", tagLabel));
+    }
+    nameWrap.appendChild(titleMain);
+
+    var actionTxt = String(pick(sub, "action_label", "actionLabel") || tHud(subStatus === "streaming" ? "running" : "subagentStandbyDone"));
+    var stateEl = el("span", "agy-studio-hud-sa-state", actionTxt);
+    stateEl.title = actionTxt;
+    topRow.appendChild(nameWrap);
+    topRow.appendChild(stateEl);
+    card.appendChild(topRow);
+
+    var routeRow = buildSubagentRouteRow(sub);
+    if (routeRow) {
+      card.appendChild(routeRow);
+    }
+
+    var subModel = String(pick(sub, "display_model", "displayModel", "model_id", "modelId") || "").trim();
+    var policyMatch = String(pick(sub, "policy_match", "policyMatch") || "").trim();
+    if (subModel || policyMatch) {
+      var modelRow = el("div", "agy-studio-hud-sa-model-row");
+      var modelEl = el("span", "agy-studio-hud-sa-model", subModel || sub.id || "");
+      modelEl.title = subModel || sub.id || "";
+      modelRow.appendChild(modelEl);
+      if (policyMatch) {
+        var policyEl = el("span", "agy-studio-hud-sa-policy", formatSubagentPolicyLabel(policyMatch));
+        policyEl.title = policyMatch;
+        modelRow.appendChild(policyEl);
+      }
+      card.appendChild(modelRow);
+    }
+
+    var rawTarget = String(pick(sub, "action_target", "actionTarget") || "").trim();
+    var subTarget = compactSubagentTarget(rawTarget);
+    if (subTarget) {
+      var targetEl = el("div", "agy-studio-hud-sa-target", "↳ " + subTarget);
+      targetEl.title = rawTarget;
+      card.appendChild(targetEl);
+    }
+
+    var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
+    var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
+    var liveParts = [];
+    if (subDur > 0) liveParts.push(formatSubagentElapsed(subDur));
+    if (subTps > 0) liveParts.push((subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
+
+    var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
+    var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);
+    var usageParts = [];
+    if (subTok > 0) usageParts.push(formatTokens(subTok));
+    if (subCost > 0) usageParts.push(formatCost(subCost));
+
+    if (liveParts.length > 0 || usageParts.length > 0) {
+      var metricsRow = el("div", "agy-studio-hud-sa-sub");
+      var liveEl = el("span", "agy-studio-hud-sa-live-stats", liveParts.join(" · "));
+      var statsEl = el("span", "agy-studio-hud-sa-stats", usageParts.join(" · "));
+      metricsRow.appendChild(liveEl);
+      metricsRow.appendChild(statsEl);
+      card.appendChild(metricsRow);
+    }
+    return card;
+  }
+
   function renderSubagents(e, subData) {
     if (!e || !e.subagentTrigger) {
       return;
@@ -87,29 +269,7 @@
   }
 
   function renderSubagentList(e, activeItems, popBadgeText) {
-    var renderParts = [state.language, popBadgeText];
-    for (var k = 0; k < activeItems.length; k++) {
-      var it = activeItems[k];
-      if (!it) continue;
-      var iDur = numVal(pick(it, "duration_ms", "durationMs"), 0);
-      var iDurRound = iDur > 0 ? Math.floor(iDur / 100) : 0;
-      renderParts.push([
-        it.id || k,
-        it.role || "",
-        pick(it, "type_name", "typeName") || "",
-        pick(it, "role_bucket", "roleBucket") || "",
-        pick(it, "policy_match", "policyMatch") || "",
-        it.status || "",
-        pick(it, "action_label", "actionLabel") || "",
-        pick(it, "action_target", "actionTarget") || "",
-        pick(it, "display_model", "displayModel", "model_id", "modelId") || "",
-        numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1),
-        iDurRound,
-        numVal(pick(it, "total_tokens", "totalTokens"), 0),
-        numVal(pick(it, "estimated_cost_usd", "estimatedCostUsd"), 0).toFixed(4)
-      ].join("|"));
-    }
-    var renderKey = renderParts.join(";");
+    var renderKey = buildSubagentRenderKey(activeItems, popBadgeText);
     if (renderKey === state.lastSubagentRenderKey) {
       return;
     }
@@ -121,67 +281,6 @@
     for (var m = 0; m < activeItems.length; m++) {
       var sub = activeItems[m];
       if (!sub) continue;
-      var subStatus = String(sub.status || "done");
-      var itemCls = "agy-studio-hud-sa-item";
-      if (subStatus === "streaming") itemCls += " is-live";
-      else if (subStatus === "error") itemCls += " is-error";
-      else itemCls += " is-done";
-
-      var card = el("div", itemCls);
-      var topRow = el("div", "agy-studio-hud-sa-top");
-      var nameWrap = el("div", "agy-studio-hud-sa-name-wrap");
-      nameWrap.appendChild(el("span", "agy-studio-hud-sa-dot"));
-      var roleName = String(pick(sub, "role", "id") || tHud("subagentDefaultName"));
-      var saNameEl = el("span", "agy-studio-hud-sa-name", roleName);
-      saNameEl.title = roleName;
-      nameWrap.appendChild(saNameEl);
-      var kindName = String(pick(sub, "type_name", "typeName") || "").trim();
-      var roleBucket = String(pick(sub, "role_bucket", "roleBucket") || "").trim();
-      var policyMatch = String(pick(sub, "policy_match", "policyMatch") || "").trim();
-      var tagLabel = kindName && kindName !== roleName ? kindName : (roleBucket && roleBucket !== roleName.toLowerCase() ? roleBucket : "");
-      if (tagLabel) {
-        nameWrap.appendChild(el("span", "agy-studio-hud-sa-kind", "· " + tagLabel));
-      }
-
-      var actionTxt = String(pick(sub, "action_label", "actionLabel") || tHud(subStatus === "streaming" ? "running" : "subagentStandbyDone"));
-      var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
-      var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
-      if (subStatus === "streaming") {
-        var liveStatParts = [actionTxt];
-        if (subDur > 0) {
-          liveStatParts.push(formatSubagentElapsed(subDur));
-        }
-        if (subTps > 0) {
-          liveStatParts.push((subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
-        }
-        actionTxt = liveStatParts.join(" · ");
-      }
-      topRow.appendChild(nameWrap);
-      topRow.appendChild(el("span", "agy-studio-hud-sa-state", actionTxt));
-      card.appendChild(topRow);
-
-      var subModel = String(pick(sub, "display_model", "displayModel", "model_id", "modelId") || "").trim();
-      var subTarget = compactSubagentTarget(pick(sub, "action_target", "actionTarget"));
-      var leftSubParts = [];
-      if (subModel) {
-        leftSubParts.push(policyMatch ? (subModel + " (" + policyMatch + ")") : subModel);
-      } else if (policyMatch) {
-        leftSubParts.push(policyMatch);
-      }
-      if (subTarget) leftSubParts.push(subTarget);
-      var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
-      var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);
-      var statParts = [];
-      if (subTok > 0) statParts.push(formatTokens(subTok));
-      if (subCost > 0) statParts.push(formatCost(subCost));
-
-      if (leftSubParts.length > 0 || statParts.length > 0) {
-        var subRow = el("div", "agy-studio-hud-sa-sub");
-        subRow.appendChild(el("span", "agy-studio-hud-sa-model", leftSubParts.join(" · ") || sub.id || ""));
-        subRow.appendChild(el("span", "agy-studio-hud-sa-stats", statParts.join(" · ")));
-        card.appendChild(subRow);
-      }
-
-      e.subagentList.appendChild(card);
+      e.subagentList.appendChild(buildSubagentCard(sub));
     }
   }
