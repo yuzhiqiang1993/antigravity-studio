@@ -156,3 +156,24 @@ func TestGlobalProxyFuncDirectIgnoresEnvironmentProxy(t *testing.T) {
 		t.Fatalf("direct mode must ignore env proxies, got non-nil=%v err=%v", got != nil, err)
 	}
 }
+
+func TestParseLinuxGSettingsProxies(t *testing.T) {
+	manualOut := strings.Join([]string{
+		"org.gnome.system.proxy mode 'manual'",
+		"org.gnome.system.proxy.http host '127.0.0.1'",
+		"org.gnome.system.proxy.http port 7890",
+		"org.gnome.system.proxy.https host '127.0.0.1'",
+		"org.gnome.system.proxy.https port 7890",
+		"org.gnome.system.proxy.socks host '127.0.0.1'",
+		"org.gnome.system.proxy.socks port 7891",
+	}, "\n")
+	got := parseLinuxGSettingsProxies(manualOut)
+	if len(got) != 2 || got[0].Protocol != model.OutboundProxyProtocolHTTP || got[0].Port != 7890 ||
+		got[1].Protocol != model.OutboundProxyProtocolSOCKS5 || got[1].Port != 7891 {
+		t.Fatalf("unexpected manual gsettings proxies: %+v", got)
+	}
+	noneOut := "org.gnome.system.proxy mode 'none'\norg.gnome.system.proxy.http host '127.0.0.1'\norg.gnome.system.proxy.http port 7890\n"
+	if got := parseLinuxGSettingsProxies(noneOut); len(got) != 0 {
+		t.Fatalf("non-manual mode must return empty, got %+v", got)
+	}
+}

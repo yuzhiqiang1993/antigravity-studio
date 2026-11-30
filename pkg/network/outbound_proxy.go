@@ -24,6 +24,8 @@ func detectNativeSystemProxies() []model.NetworkProxyEndpoint {
 		return parseMacSystemProxies(runProxyCommand("/usr/sbin/scutil", "--proxy"))
 	case "windows":
 		return parseWindowsSystemProxies(runProxyCommand("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`))
+	case "linux":
+		return parseLinuxGSettingsProxies(runProxyCommand("gsettings", "list-recursively", "org.gnome.system.proxy"))
 	default:
 		return nil
 	}
@@ -123,6 +125,40 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 			out = append(out, *endpoint)
 		}
 	}
+	return dedupeEndpoints(out)
+}
+
+// parseLinuxGSettingsProxies 解析 `gsettings list-recursively org.gnome.system.proxy`。
+// 仅在 mode 为 manual 时提取已配置的 HTTP / HTTPS / SOCKS 代理。
+func parseLinuxGSettingsProxies(output string) []model.NetworkProxyEndpoint {
+	if strings.TrimSpace(output) == "" {
+		return nil
+	}
+	values := make(map[string]string)
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 3 {
+			continue
+		}
+		key := fields[0] + " " + fields[1]
+		val := strings.Trim(strings.Join(fields[2:], " "), "'\"")
+		values[key] = strings.TrimSpace(val)
+	}
+	if values["org.gnome.system.proxy mode"] != "manual" {
+		return nil
+	}
+	var out []model.NetworkProxyEndpoint
+	appendEndpoint := func(schema string, protocol model.OutboundProxyProtocol) {
+		host := values[schema+" host"]
+		port, err := strconv.Atoi(values[schema+" port"])
+		if err != nil || host == "" || port < 1 || port > 65535 {
+			return
+		}
+		out = append(out, model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port})
+	}
+	appendEndpoint("org.gnome.system.proxy.http", model.OutboundProxyProtocolHTTP)
+	appendEndpoint("org.gnome.system.proxy.https", model.OutboundProxyProtocolHTTP)
+	appendEndpoint("org.gnome.system.proxy.socks", model.OutboundProxyProtocolSOCKS5)
 	return dedupeEndpoints(out)
 }
 
