@@ -76,6 +76,12 @@ type SubagentActivityRow struct {
 	ReasoningTokens       int
 	ModelID               string
 	IsOfficialPassthrough bool
+	RoutedAccountID       string
+	RoutedAccountEmail    string
+	HostAccountEmail      string
+	ProviderName          string
+	RoutingStrategy       string
+	IsRelayed             bool
 	ModelIdentityJSON     string
 	ErrorSource           string
 	ErrorMessage          string
@@ -200,7 +206,10 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
 		       tokens_per_second, coalesce(input_tokens, 0), coalesce(output_tokens, 0),
 		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
-		       coalesce(model_id, ''), is_official_passthrough, coalesce(model_identity_json, ''),
+		       coalesce(model_id, ''), is_official_passthrough,
+		       coalesce(routed_account_id, ''), coalesce(routed_account_email, ''), coalesce(host_account_email, ''),
+		       coalesce(provider_name, ''), coalesce(routing_strategy, ''), is_relayed,
+		       coalesce(model_identity_json, ''),
 		       coalesce(error_source, ''), coalesce(error_message, ''), coalesce(extra_metadata_json, '')
 		FROM activity_logs
 		WHERE (
@@ -223,7 +232,10 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 			&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
 			&tps, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
 			&r.CacheWriteTokens, &r.ReasoningTokens, &r.ModelID,
-			&r.IsOfficialPassthrough, &r.ModelIdentityJSON,
+			&r.IsOfficialPassthrough,
+			&r.RoutedAccountID, &r.RoutedAccountEmail, &r.HostAccountEmail,
+			&r.ProviderName, &r.RoutingStrategy, &r.IsRelayed,
+			&r.ModelIdentityJSON,
 			&r.ErrorSource, &r.ErrorMessage, &r.ExtraMetadataJSON,
 		); err != nil {
 			continue

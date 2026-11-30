@@ -95,24 +95,47 @@ func isHUDGatewaySnapshotStale(
 	if l1Metrics.Context != nil {
 		l1UsedTok = l1Metrics.Context.UsedTokens
 	}
-	if l1UsedTok > 0 && dbDetail.LastContextTokens > 0 &&
-		hudAbsDiff(dbDetail.LastContextTokens, l1UsedTok) > max(int64(64), l1UsedTok/100) {
-		return true
-	}
-
 	l1OutTok := hudIntPtrVal(l1Metrics.Performance.OutputTokens)
 	l1ReasTok := hudIntPtrVal(l1Metrics.Performance.ReasoningTokens)
+
+	// session_db 的 LastContextTokens 包含 OutputText，而 L1 的 UsedTokens 仅含输入与缓存；
+	// 优先用 lastRow 纯输入上下文与 L1 对比，避免因包含输出文本而误判同一轮为过期。
+	dbInputTok := lastRow.InputTokens + lastRow.CacheWrite + lastRow.CacheRead
+	ctxTol := max(int64(64), l1UsedTok/100)
+	ctxExactMatch := false
+	if l1UsedTok > 0 {
+		switch {
+		case dbInputTok > 0:
+			diff := hudAbsDiff(dbInputTok, l1UsedTok)
+			if diff > ctxTol {
+				return true
+			}
+			ctxExactMatch = diff <= 16
+		case dbDetail.LastContextTokens > 0:
+			diff := min(hudAbsDiff(dbDetail.LastContextTokens, l1UsedTok), hudAbsDiff(dbDetail.LastContextTokens, l1UsedTok+l1OutTok))
+			if diff > ctxTol {
+				return true
+			}
+			ctxExactMatch = diff <= 16
+		}
+	}
+
+	outMatched := false
 	if lastRow.OutputTotal > 0 && l1OutTok > 0 {
 		outTol := max(int64(8), lastRow.OutputTotal/50)
 		if hudAbsDiff(lastRow.OutputTotal, l1OutTok) > outTol &&
 			hudAbsDiff(lastRow.OutputTotal, l1OutTok+l1ReasTok) > outTol {
 			return true
 		}
+		outMatched = true
+	}
+	if ctxExactMatch && outMatched {
+		return false
 	}
 
 	l1SessTok := l1Metrics.Performance.SessionTotalTokens
 	turnTolerance := max(int64(512), l1UsedTok/20)
-	return (l1Metrics.Context == nil || dbDetail.LastContextTokens != l1UsedTok) &&
+	return (l1Metrics.Context == nil || !ctxExactMatch) &&
 		dbDetail.TotalTokens > l1SessTok+turnTolerance
 }
 

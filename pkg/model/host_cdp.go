@@ -197,6 +197,14 @@ type ComposerHUDSubagentItem struct {
 	PolicyMatch      string   `json:"policy_match,omitempty"`
 	ModelID          string   `json:"model_id,omitempty"`
 	DisplayModel     string   `json:"display_model,omitempty"`
+	Strategy         string   `json:"strategy,omitempty"`
+	StrategyLabel    string   `json:"strategy_label,omitempty"`
+	IsOfficial       bool     `json:"is_official,omitempty"`
+	IsRelayed        bool     `json:"is_relayed,omitempty"`
+	AccountEmail     string   `json:"account_email,omitempty"`
+	HostAccountEmail string   `json:"host_account_email,omitempty"`
+	ProviderName     string   `json:"provider_name,omitempty"`
+	QuotaBadge       string   `json:"quota_badge,omitempty"`
 	Status           string   `json:"status"`
 	ActionKind       string   `json:"action_kind,omitempty"`
 	ActionLabel      string   `json:"action_label,omitempty"`

@@ -36,7 +36,12 @@ func buildComposerHUDMetrics(
 	inFlight := findActiveInFlightSession(s.proxyServer, convID)
 	hostDirect := inFlight == nil && isHUDHostDirect(s, ctx, hostType, convID)
 	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
-	if inFlight == nil && (hostDirect || isPassiveDirectHUDSnapshot(base)) {
+	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang)
+	subagentOverlayApplied := false
+	if inFlight == nil && !hostDirect {
+		subagentOverlayApplied = applyActiveSubagentHUDRouting(base, subagents)
+	}
+	if inFlight == nil && !subagentOverlayApplied && (hostDirect || isPassiveDirectHUDSnapshot(base)) {
 		applyDirectHostHUDOverride(s, ctx, hostType, convID, base, domModelLabel, domLimit, lang)
 	}
 	out := base
@@ -78,7 +83,6 @@ func buildComposerHUDMetrics(
 			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
 		}
 	}
-	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang)
 	out.Subagents = subagents
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
@@ -88,6 +92,81 @@ func buildComposerHUDMetrics(
 	out.OptimizeModel = optModel
 	out.UpdatedAt = nowMs
 	return out
+}
+
+// applyActiveSubagentHUDRouting 在 Studio 代理开启且主会话等待子代理时，
+// 若活跃网关子代理共用同一承接账号（或主会话本身缺少网关路由），用子代理实际消耗额度的路由覆写顶栏展示，
+// 防止回退到被动本地快照后误显示宿主登录账号与错误额度。
+func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *model.ComposerHUDSubagentSummary) bool {
+	if base == nil || base.SourceKind == "empty" || subagents == nil || subagents.ActiveCount <= 0 {
+		return false
+	}
+	var (
+		chosen      *model.ComposerHUDSubagentItem
+		sameCarrier = true
+		carrierKey  string
+	)
+	for i := range subagents.Items {
+		it := &subagents.Items[i]
+		if it.Status != "streaming" || strings.EqualFold(strings.TrimSpace(it.Strategy), "DIRECT_BYPASS") {
+			continue
+		}
+		carrier := firstNonEmpty(it.AccountEmail, it.ProviderName)
+		if carrier == "" {
+			continue
+		}
+		key := strings.ToLower(carrier)
+		if chosen == nil {
+			chosen = it
+			carrierKey = key
+		} else if key != carrierKey {
+			sameCarrier = false
+		}
+	}
+	if chosen == nil {
+		return false
+	}
+	passiveBase := isPassiveDirectHUDSnapshot(base)
+	baseCarrier := ""
+	if base.Routing != nil {
+		baseCarrier = strings.ToLower(firstNonEmpty(base.Routing.AccountEmail, base.Routing.ProviderName))
+	}
+	if !passiveBase && (!sameCarrier || (baseCarrier == carrierKey && base.Routing != nil && strings.TrimSpace(base.Routing.QuotaBadge) != "" && chosen.QuotaBadge == base.Routing.QuotaBadge)) {
+		return false
+	}
+
+	var nextRouting model.ComposerHUDRoutingMetrics
+	if base.Routing != nil {
+		nextRouting = *base.Routing
+	}
+	carrierChanged := passiveBase || baseCarrier != carrierKey
+	nextRouting.Strategy = chosen.Strategy
+	nextRouting.StrategyLabel = chosen.StrategyLabel
+	nextRouting.IsOfficial = chosen.IsOfficial
+	nextRouting.IsRelayed = chosen.IsRelayed
+	nextRouting.AccountEmail = chosen.AccountEmail
+	nextRouting.HostAccountEmail = chosen.HostAccountEmail
+	nextRouting.ProviderName = chosen.ProviderName
+	if carrierChanged {
+		nextRouting.QuotaBadge = chosen.QuotaBadge
+		nextRouting.DecisionReason = ""
+		nextRouting.DecisionRaw = ""
+		nextRouting.RetryCount = 0
+	} else if chosen.QuotaBadge != "" {
+		nextRouting.QuotaBadge = chosen.QuotaBadge
+	}
+	if nextRouting.DisplayModel == "" {
+		nextRouting.DisplayModel = firstNonEmpty(chosen.DisplayModel, chosen.ModelID)
+	}
+	base.Routing = &nextRouting
+	if base.Performance != nil {
+		if carrierChanged {
+			base.Performance.QuotaBadge = chosen.QuotaBadge
+		} else if chosen.QuotaBadge != "" {
+			base.Performance.QuotaBadge = chosen.QuotaBadge
+		}
+	}
+	return true
 }
 
 func resolveCommittedComposerHUDMetrics(
@@ -286,6 +365,7 @@ func isHUDL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
 	}
 	p1, p2 := l1.Performance, l2a.Performance
 	out1, out2 := hudIntPtrVal(p1.OutputTokens), hudIntPtrVal(p2.OutputTokens)
+	reas1 := hudIntPtrVal(p1.ReasoningTokens)
 	ttft1, ttft2 := hudIntPtrVal(p1.FirstTokenMs), hudIntPtrVal(p2.FirstTokenMs)
 	in1, in2 := hudIntPtrVal(p1.InputTokens), hudIntPtrVal(p2.InputTokens)
 	var ctx1, ctx2 int64
@@ -296,9 +376,11 @@ func isHUDL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
 		ctx2 = l2a.Context.UsedTokens
 	}
 
-	outMatch := out1 > 0 && out2 > 0 && hudAbsDiff(out1, out2) <= max(int64(8), out1/50)
+	outTol := max(int64(8), max(out1, out2)/50)
+	outMatch := out1 > 0 && out2 > 0 && (hudAbsDiff(out1, out2) <= outTol || (reas1 > 0 && hudAbsDiff(out1+reas1, out2) <= outTol))
 	ttftMatch := ttft1 > 0 && ttft2 > 0 && hudAbsDiff(ttft1, ttft2) <= 200
-	ctxClose := ctx1 > 0 && ctx2 > 0 && hudAbsDiff(ctx1, ctx2) <= max(int64(64), ctx1/100)
+	ctxTol := max(int64(64), ctx1/100)
+	ctxClose := ctx1 > 0 && ctx2 > 0 && (hudAbsDiff(ctx1, ctx2) <= ctxTol || (out1 > 0 && hudAbsDiff(ctx1+out1, ctx2) <= ctxTol))
 	inClose := in1 > 0 && in2 > 0 && hudAbsDiff(in1, in2) <= max(int64(64), in1/100)
 
 	if outMatch && (ttftMatch || ctxClose || inClose) {
