@@ -124,15 +124,15 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 
 	lightweight := deps.IsLightweightMode != nil && deps.IsLightweightMode()
 	if !lightweight {
-		// 非轻量模式下预创建隐藏的 Flyout 与自定义右键菜单，保证首次点击 0ms 瞬开；
-		// 轻量模式启动时不预创建任何 Flyout，实现启动即 0 个 WebView 子进程。
 		ctrl.ensureFlyout()
-		ctrl.ensureMenuFlyout()
 	}
 
 	if runtime.GOOS == "linux" {
 		ctrl.setupLinuxTrayMenu(deps, lightweight)
 	} else {
+		if !lightweight {
+			ctrl.ensureMenuFlyout()
+		}
 		ctrl.offClick = tray.OnClick(func() {
 			ctrl.ToggleFlyout()
 		})
