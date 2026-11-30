@@ -1,15 +1,12 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"log"
-	"reflect"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -19,128 +16,63 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func TestDesktopNotificationTextIsData(t *testing.T) {
-	const title = "--中文标题 ' \" \\ & % !"
-	const message = "正文\n第二行\r\n' \" \\ & % ! $(not-a-command)"
-	failure := errors.New("fake command failed")
-	for _, goos := range []string{"darwin", "linux"} {
-		t.Run(goos, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			var script string
-			for i, text := range [][2]string{{"first title", "first message"}, {title, message}} {
-				title, message := text[0], text[1]
-				err := sendDesktopNotificationCommand(ctx, goos, title, message, func(gotCtx context.Context, name string, args ...string) error {
-					if gotCtx != ctx {
-						t.Fatal("command lost its context")
-					}
-					if goos == "linux" {
-						if name != "notify-send" || !reflect.DeepEqual(args, []string{"--", title, message}) {
-							t.Fatalf("notify-send changed raw arguments: %q %q", name, args)
-						}
-					} else {
-						if name != "osascript" || len(args) != 5 || args[0] != "-e" || args[2] != "--" || args[3] != title || args[4] != message {
-							t.Fatalf("osascript changed raw arguments: %q %q", name, args)
-						}
-						if i == 0 {
-							script = args[1]
-						} else if args[1] != script {
-							t.Fatal("changing notification text changed the executed script")
-						}
-					}
-					return failure
-				})
-				if !errors.Is(err, failure) {
-					t.Fatalf("lost command failure: %v", err)
-				}
-			}
-		})
-	}
-	if err := sendDesktopNotificationCommand(context.Background(), "windows", title, message, func(context.Context, string, ...string) error {
-		t.Fatal("Windows must not fall back to a shell command")
-		return nil
-	}); err == nil {
-		t.Fatal("unsupported command route must not report success")
-	}
-}
-
-func TestNativeDesktopNotificationLifecycleAndFailure(t *testing.T) {
-	var logs bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(previous) })
-	const title, message = "中文 ' \" \\", "message\n& % !"
-	var queued func()
-	called := false
-	schedule := func(fn func()) { queued = fn }
-	show := func(gotTitle, gotMessage string) error {
-		called = true
-		if gotTitle != title || gotMessage != message {
-			t.Fatal("native notification text changed")
-		}
-		return errors.New("private notification content")
-	}
-	queueNativeDesktopNotification(context.Background(), title, message, false, schedule, show)
-	if queued != nil || called || !strings.Contains(logs.String(), "not ready") {
-		t.Fatal("unready application must skip native calls with a diagnosis")
-	}
-	queueNativeDesktopNotification(context.Background(), title, message, true, schedule, show)
-	if queued == nil || called {
-		t.Fatal("notification must run only inside the scheduled main-thread callback")
-	}
-	queued()
-	if !called || !strings.Contains(logs.String(), "native notification failed") {
-		t.Fatal("native failure was not diagnosed")
-	}
-	if strings.Contains(logs.String(), "private notification content") {
-		t.Fatal("notification failure log must not include arbitrary error text")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	called = false
-	queueNativeDesktopNotification(ctx, title, message, true, schedule, show)
-	cancel()
-	queued()
-	if called {
-		t.Fatal("queued notification ran after service cancellation")
-	}
-}
-
 func TestDesktopNotificationUsesServiceLifecycle(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s := &StudioService{lifecycle: serviceLifecycle{ctx: ctx, cancel: cancel}}
-	previous := desktopNotifier
-	started := make(chan struct{})
-	finished := make(chan struct{})
-	desktopNotifier = func(gotCtx context.Context, _, _ string) {
-		close(started)
-		<-gotCtx.Done()
-		close(finished)
-	}
-	t.Cleanup(func() { desktopNotifier = previous })
-	s.notifyDesktop("fake notification")
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("notification task did not start")
-	}
-	closed := make(chan struct{})
-	go func() {
-		CloseStudioService(s)
-		close(closed)
-	}()
-	select {
-	case <-closed:
-	case <-time.After(time.Second):
-		t.Fatal("service close failed to cancel and join the notification")
-	}
-	select {
-	case <-finished:
-	default:
-		t.Fatal("service closed before the notification task finished")
-	}
-	s.notifyDesktop("must be ignored after close")
+	synctest.Test(t, func(t *testing.T) {
+		firstCtx, cancelFirst := context.WithCancel(context.Background())
+		defer cancelFirst()
+		secondCtx, cancelSecond := context.WithCancel(context.Background())
+		defer cancelSecond()
+		first := &StudioService{lifecycle: serviceLifecycle{ctx: firstCtx, cancel: cancelFirst}}
+		second := &StudioService{lifecycle: serviceLifecycle{ctx: secondCtx, cancel: cancelSecond}}
+
+		release := make(chan struct{})
+		finish := sync.OnceFunc(func() { close(release) })
+		defer finish()
+		var firstMessages, secondMessages []string
+		var notificationCtx context.Context
+		SetDesktopHostBridge(first, DesktopHostBridge{DesktopNotifier: func(ctx context.Context, _, msg string) {
+			firstMessages = append(firstMessages, msg)
+			notificationCtx = ctx
+			<-release
+		}})
+		SetDesktopHostBridge(second, DesktopHostBridge{DesktopNotifier: func(_ context.Context, _, msg string) {
+			secondMessages = append(secondMessages, msg)
+		}})
+
+		first.notifyDesktop("first only")
+		synctest.Wait()
+		second.notifyDesktop("second only")
+		synctest.Wait()
+		if !slices.Equal(firstMessages, []string{"first only"}) || !slices.Equal(secondMessages, []string{"second only"}) {
+			t.Fatalf("misrouted notifications: first=%q second=%q", firstMessages, secondMessages)
+		}
+		if notificationCtx.Err() != nil {
+			t.Fatal("first notification started with a canceled context")
+		}
+
+		closed := false
+		go func() {
+			CloseStudioService(first)
+			closed = true
+		}()
+		synctest.Wait()
+		if notificationCtx.Err() != context.Canceled || closed {
+			t.Fatal("close must cancel the notification and wait for its callback to return")
+		}
+		finish()
+		synctest.Wait()
+		if !closed {
+			t.Fatal("service did not finish closing after the callback returned")
+		}
+
+		first.notifyDesktop("must be ignored after close")
+		synctest.Wait()
+		second.notifyDesktop("still active")
+		synctest.Wait()
+		if !slices.Equal(firstMessages, []string{"first only"}) || !slices.Equal(secondMessages, []string{"second only", "still active"}) {
+			t.Fatalf("unexpected notifications after close: first=%q second=%q", firstMessages, secondMessages)
+		}
+	})
 }
 
 func TestNotifyDesktopHelper(t *testing.T) {
@@ -154,22 +86,25 @@ func TestNotifyDesktopHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = configStore.Update(func(cfg *model.AppConfig) error {
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
 		cfg.DesktopNotificationsEnabled = true
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	s := &StudioService{
 		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
 		configStore: configStore,
 	}
 
-	previous := desktopNotifier
 	notified := make(chan string, 1)
-	desktopNotifier = func(_ context.Context, _, msg string) {
-		notified <- msg
-	}
-	t.Cleanup(func() { desktopNotifier = previous })
+	SetDesktopHostBridge(s, DesktopHostBridge{DesktopNotifier: func(_ context.Context, _, msg string) {
+		select {
+		case notified <- msg:
+		case <-ctx.Done():
+		}
+	}})
 
 	NotifyDesktop(s, "hello tray notification")
 	select {

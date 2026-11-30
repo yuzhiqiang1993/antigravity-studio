@@ -201,9 +201,11 @@ jobs:
             'TestCommitSwitchedAccountReportsCompensationFailure'
           )
           # Notifications/OS metrics are fake; lifecycle tests never start host probes.
-          Invoke-AuditedTests './pkg/service' @(
+          Invoke-AuditedTests './pkg/service/internal/desktopnotify' @(
             'TestDesktopNotificationTextIsData'
             'TestNativeDesktopNotificationLifecycleAndFailure'
+          )
+          Invoke-AuditedTests './pkg/service' @(
             'TestDesktopNotificationUsesServiceLifecycle'
             'TestRuntimePerformanceNullableMetrics'
             'TestPerformanceMetricParsingRejectsInvalidSamples'
