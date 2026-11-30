@@ -3522,3 +3522,209 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 		t.Fatalf("unexpected activity reason-code routing: %+v", mCode.Routing)
 	}
 }
+
+func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
+	baseSvc, paths := newTestStudioServiceForCDP(t)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	t.Cleanup(func() { _ = proxySrv.Stop() })
+	svc := NewStudioServiceWithDependencies(
+		baseSvc.configStore,
+		baseSvc.accountStore,
+		baseSvc.activityStore,
+		baseSvc.accountPool,
+		proxySrv,
+		StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       baseSvc.eventBus,
+			PricingCatalog: baseSvc.pricing.catalog,
+		},
+	)
+	isolateTestHostProcesses(svc.hostManager)
+	t.Cleanup(func() { CloseStudioService(svc) })
+
+	hostEmail := "long.account.demo@lab.test"
+	poolEmail := "demo069@lab.test"
+	subWorkerEmail := "demo070@lab.test"
+	nowExp := time.Now().Add(time.Hour).UnixMilli()
+	fiveHReset := time.Now().Add(4 * time.Hour).Unix()
+	geminiFam := "gemini"
+
+	seedAcc := func(id, email string, frac float64) {
+		t.Helper()
+		if err := svc.accountStore.SaveAccount(model.AccountInfo{
+			ID:      id,
+			Status:  model.AccountStatusActive,
+			Profile: model.AccountProfile{Email: email},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-" + id, ExpiryTimestamp: nowExp},
+		}); err != nil {
+			t.Fatalf("SaveAccount(%s): %v", id, err)
+		}
+		if err := svc.accountStore.SaveQuotaSnapshot(id, model.AccountQuotaSnapshot{
+			AccountID: id,
+			Groups: []model.QuotaGroup{{
+				ID:     "gemini",
+				Family: "gemini",
+				Buckets: []model.ModelQuotaInfo{{
+					ID:                    "gemini-5h",
+					Family:                &geminiFam,
+					Window:                model.QuotaWindowFiveHour,
+					RemainingFraction:     frac,
+					Percentage:            int(math.Round(frac * 100)),
+					ResetTimeEpochSeconds: &fiveHReset,
+				}},
+			}},
+		}); err != nil {
+			t.Fatalf("SaveQuotaSnapshot(%s): %v", id, err)
+		}
+	}
+	seedAcc("acc-host", hostEmail, 1.0)
+	seedAcc("acc-pool", poolEmail, 0.824)
+	seedAcc("acc-sub", subWorkerEmail, 0.385)
+
+	updateObservedHosts(svc, []model.HostDetailedStatus{{
+		Type:        model.HostTypeApp,
+		IsInstalled: true,
+		IsRunning:   true,
+		Version:     "1.0.0",
+		ActiveEmail: &hostEmail,
+	}})
+	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
+
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	sharedDir := paths.SharedRuntimeDir()
+	convDir := filepath.Join(sharedDir, "conversations")
+
+	// 场景 1：父会话历史含未走代理轮次（DB TotalTokens > L1 SessionTotalTokens），最新一轮经 Studio RESET_FIRST 接力到 acc-pool，
+	// 子代理运行期间父会话 .db mtime 更新（晚于 L1 30s），且 DB LastContextTokens = l1UsedTok + outText。
+	// 验证：不得误判 L1 过期而回退显示宿主账号 5h 100%，且子代理项完整携带真实路由账号与额度。
+	const (
+		parentConv1 = "470a9da1-b581-48ea-9f61-6a7556349158"
+		subConv1    = "0adcf4a1-b3c8-43e2-a0d5-c40f6d05eed0"
+	)
+	parentDB1 := filepath.Join(convDir, parentConv1+".db")
+	createTestSessionDBWithSteps(t, parentDB1, [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-neon-xhigh", 900000, 0, 0, 0, 500),
+		encodeTestGenMetadataBlob("gemini-4-neon-xhigh", 2504, 0, 367000, 0, 84),
+	}, [][3]int64{{0, 14, 3}, {1, 15, 3}}, nil)
+	laterTime := now.Add(30 * time.Second)
+	if err := os.Chtimes(parentDB1, laterTime, laterTime); err != nil {
+		t.Fatalf("chtimes parentDB1: %v", err)
+	}
+
+	actDB := svc.activityStore.DB()
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			input_tokens, output_tokens, cache_read_tokens, reasoning_tokens,
+			model_id, is_official_passthrough, routed_account_id, routed_account_email, host_account_email,
+			routing_strategy, is_relayed, session_id, is_subagent, client_source
+		) VALUES (
+			'p1-turn-latest', ?, 'POST', '/v1/generateContent', 200, 14200,
+			2504, 84, 367000, 30,
+			'gemini-4-neon-xhigh', 1, 'acc-pool', ?, ?,
+			'RESET_FIRST', 1, ?, 0, 'antigravity_app'
+		)
+	`, nowMs-45000, poolEmail, hostEmail, parentConv1); err != nil {
+		t.Fatalf("insert parent1 activity: %v", err)
+	}
+
+	subDir1 := filepath.Join(sharedDir, "brain", parentConv1, ".system_generated", "subagents")
+	if err := os.MkdirAll(subDir1, 0o755); err != nil {
+		t.Fatalf("mkdir subDir1: %v", err)
+	}
+	subDesc1 := fmt.Sprintf(`{"conversationId":%q,"subagentDescriptor":{"typeName":"browser","role":"Tencent Cloud Browser Navigator"},"state":"SUBAGENT_STATE_ALIVE","spawnStepIndex":12}`, subConv1)
+	if err := os.WriteFile(filepath.Join(subDir1, subConv1+".json"), []byte(subDesc1), 0o600); err != nil {
+		t.Fatalf("write subDesc1: %v", err)
+	}
+
+	reg := proxySrv.GetInFlightRegistry()
+	reg.RegisterSession(nil, parentConv1+"::"+subConv1, "app", poolEmail, "gemini-4-hydrogen-tiered-high", true, true, "acc-pool", model.SessionAttribution{
+		HostAccountEmail: hostEmail,
+		IsRelayed:        true,
+		RoutingStrategy:  model.StrategyResetFirst,
+	})
+
+	raw1, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-sub1",
+		`{"action":"get_metrics","conversationId":"`+parentConv1+`","domContextWindow":"512K"}`)
+	if err != nil {
+		t.Fatalf("get_metrics parentConv1: %v", err)
+	}
+	var m1 model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(raw1), &m1); err != nil {
+		t.Fatalf("unmarshal m1: %v", err)
+	}
+	if m1.Routing == nil || m1.Routing.AccountEmail != poolEmail || !m1.Routing.IsRelayed || m1.Routing.StrategyLabel != "重置优先" {
+		t.Fatalf("expected top bar to keep Studio routed account %s (not host %s), got %+v", poolEmail, hostEmail, m1.Routing)
+	}
+	if m1.Routing.QuotaBadge != "5h 82.40%" {
+		t.Fatalf("expected top bar quota '5h 82.40%%', got %q", m1.Routing.QuotaBadge)
+	}
+	if m1.Subagents == nil || len(m1.Subagents.Items) != 1 {
+		t.Fatalf("expected 1 active subagent item, got %+v", m1.Subagents)
+	}
+	subItem1 := m1.Subagents.Items[0]
+	if subItem1.AccountEmail != poolEmail || subItem1.HostAccountEmail != hostEmail || !subItem1.IsRelayed || subItem1.StrategyLabel != "重置优先" || subItem1.QuotaBadge != "5h 82.40%" {
+		t.Fatalf("expected subagent item routing & quota for %s, got %+v", poolEmail, subItem1)
+	}
+
+	// 场景 2：父会话仅有本地被动快照（无网关记录），Studio 代理开启态下活跃子代理消耗 acc-sub (38.50%)，
+	// 顶栏应覆写为子代理实际消耗的账号与额度，而不回退宿主账号 100%；切回 DIRECT 后再显示宿主账号。
+	const (
+		parentConv2 = "570a9da1-b581-48ea-9f61-6a7556349159"
+		subConv2    = "1adcf4a1-b3c8-43e2-a0d5-c40f6d05eed1"
+	)
+	createTestSessionDBWithSteps(t, filepath.Join(convDir, parentConv2+".db"), [][]byte{
+		encodeTestGenMetadataBlob("gemini-4-neon-xhigh", 12000, 0, 8000, 0, 120),
+	}, [][3]int64{{0, 14, 3}, {1, 15, 3}}, nil)
+	reg.RegisterSession(nil, parentConv2+"::"+subConv2, "app", subWorkerEmail, "gemini-4-hydrogen-tiered-high", true, true, "acc-sub", model.SessionAttribution{
+		HostAccountEmail: hostEmail,
+		IsRelayed:        true,
+		RoutingStrategy:  model.StrategyFailoverRelay,
+	})
+
+	raw2, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-sub2",
+		`{"action":"get_metrics","conversationId":"`+parentConv2+`","domContextWindow":"512K"}`)
+	if err != nil {
+		t.Fatalf("get_metrics parentConv2: %v", err)
+	}
+	var m2 model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(raw2), &m2); err != nil {
+		t.Fatalf("unmarshal m2: %v", err)
+	}
+	if m2.Routing == nil || m2.Routing.AccountEmail != subWorkerEmail || m2.Routing.QuotaBadge != "5h 38.50%" || !m2.Routing.IsRelayed || m2.Routing.StrategyLabel != "故障转移" {
+		t.Fatalf("expected top bar overlaid with active subagent account %s (5h 38.50%%), got %+v", subWorkerEmail, m2.Routing)
+	}
+	if m2.Performance == nil || m2.Performance.QuotaBadge != "5h 38.50%" {
+		t.Fatalf("expected performance quota badge synced to '5h 38.50%%', got %+v", m2.Performance)
+	}
+
+	// 宿主切回 DIRECT（关闭 Studio 代理）后，顶栏应恢复为宿主登录账号与宿主额度
+	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
+	raw2Direct, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-sub2-direct",
+		`{"action":"get_metrics","conversationId":"`+parentConv2+`","domContextWindow":"512K"}`)
+	if err != nil {
+		t.Fatalf("get_metrics parentConv2 direct: %v", err)
+	}
+	var m2Direct model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(raw2Direct), &m2Direct); err != nil {
+		t.Fatalf("unmarshal m2Direct: %v", err)
+	}
+	if m2Direct.Routing == nil || m2Direct.Routing.AccountEmail != hostEmail || m2Direct.Routing.QuotaBadge != "5h 100%" {
+		t.Fatalf("expected direct host mode to display host account %s (5h 100%%), got %+v", hostEmail, m2Direct.Routing)
+	}
+
+	// 场景 3：isHUDL2aSameLatestTurn 应将 L1 OutputTokens + ReasoningTokens 视为与 L2a OutputTokens 同一轮
+	out84, reas30, out114 := 84, 30, 114
+	l1Turn := &model.ComposerHUDMetrics{
+		Context:     &model.ComposerHUDContextMetrics{UsedTokens: 369504},
+		Performance: &model.ComposerHUDPerfMetrics{ModelID: "gemini-4-neon-xhigh", OutputTokens: &out84, ReasoningTokens: &reas30},
+	}
+	l2aTurn := &model.ComposerHUDMetrics{
+		Context:     &model.ComposerHUDContextMetrics{UsedTokens: 369588},
+		Performance: &model.ComposerHUDPerfMetrics{ModelID: "gemini-4-neon-xhigh", OutputTokens: &out114},
+	}
+	if !isHUDL2aSameLatestTurn(l1Turn, l2aTurn) {
+		t.Fatal("expected isHUDL2aSameLatestTurn to match when L1 output+reasoning equals L2a output")
+	}
+}

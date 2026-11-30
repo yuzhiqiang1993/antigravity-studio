@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func applyHUDSubagentDiskEntries(parsed []session.SubagentDiskEntry, ensureState func(string) *hudSubagentWorkState) {
@@ -142,6 +144,9 @@ func mergeHUDSubagentActivityLogs(
 		if m := strings.TrimSpace(row.ModelID); m != "" {
 			st.item.ModelID = m
 		}
+		if hasSubagentRowRouting(row) {
+			applyActivityRowRoutingToSubagent(st, row)
+		}
 		if extra := parseHUDExtraSubagentMeta(row.ExtraMetadataJSON); extra.SubagentTask != "" || extra.TypeName != "" || extra.Role != "" || extra.PolicyMatch != "" {
 			if st.subagentTaskHint == "" && extra.SubagentTask != "" {
 				st.subagentTaskHint = extra.SubagentTask
@@ -265,6 +270,7 @@ func applyInFlightSessionToSubagentState(
 	if st.subagentTaskHint == "" && strings.TrimSpace(sess.SubagentTask) != "" {
 		st.subagentTaskHint = strings.TrimSpace(sess.SubagentTask)
 	}
+	applyInFlightRoutingToSubagent(st, sess)
 	st.item.SourceKind = "gateway"
 	st.killed = false
 
@@ -338,4 +344,94 @@ func formatHUDSubagentErrorShort(classified string, statusCode int, lang string)
 		}
 		return hudLocalizedText(lang, "运行异常", "Run Error")
 	}
+}
+
+func hasSubagentRowRouting(row store.SubagentActivityRow) bool {
+	return strings.TrimSpace(row.RoutedAccountEmail) != "" ||
+		strings.TrimSpace(row.RoutedAccountID) != "" ||
+		strings.TrimSpace(row.ProviderName) != "" ||
+		strings.TrimSpace(row.RoutingStrategy) != ""
+}
+
+func applyActivityRowRoutingToSubagent(st *hudSubagentWorkState, row store.SubagentActivityRow) {
+	if st == nil {
+		return
+	}
+	var extraDoc hudExtraMetaPayload
+	if strings.TrimSpace(row.ExtraMetadataJSON) != "" {
+		_ = json.Unmarshal([]byte(row.ExtraMetadataJSON), &extraDoc)
+	}
+	st.accountID = strings.TrimSpace(row.RoutedAccountID)
+	st.item.AccountEmail = strings.TrimSpace(row.RoutedAccountEmail)
+	st.item.HostAccountEmail = strings.TrimSpace(row.HostAccountEmail)
+	st.item.ProviderName = strings.TrimSpace(row.ProviderName)
+	st.item.IsOfficial = row.IsOfficialPassthrough
+	st.item.IsRelayed = row.IsRelayed
+	st.item.Strategy = firstNonEmpty(row.RoutingStrategy, extraDoc.RoutingStrategy)
+	st.reasonCode = strings.TrimSpace(extraDoc.DecisionReasonCode)
+	st.rawReason = strings.TrimSpace(extraDoc.DecisionReason)
+}
+
+func applyInFlightRoutingToSubagent(st *hudSubagentWorkState, sess *model.ActiveSessionNodeState) {
+	if st == nil || sess == nil {
+		return
+	}
+	hasCarrier := strings.TrimSpace(sess.AccountEmail) != "" ||
+		strings.TrimSpace(sess.AccountID) != "" ||
+		strings.TrimSpace(sess.ProviderName) != "" ||
+		strings.TrimSpace(sess.RoutingStrategy) != ""
+	if !hasCarrier {
+		return
+	}
+	if aid := strings.TrimSpace(sess.AccountID); aid != "" {
+		st.accountID = aid
+	}
+	if email := strings.TrimSpace(sess.AccountEmail); email != "" {
+		st.item.AccountEmail = email
+	}
+	if hostEmail := strings.TrimSpace(sess.HostAccountEmail); hostEmail != "" {
+		st.item.HostAccountEmail = hostEmail
+	}
+	if prov := strings.TrimSpace(sess.ProviderName); prov != "" {
+		st.item.ProviderName = prov
+	}
+	st.item.IsOfficial = sess.IsOfficial
+	st.item.IsRelayed = sess.IsRelayed
+	if strat := strings.TrimSpace(sess.RoutingStrategy); strat != "" {
+		st.item.Strategy = strat
+	}
+	if rc := strings.TrimSpace(sess.DecisionReasonCode); rc != "" {
+		st.reasonCode = rc
+	}
+	if rr := strings.TrimSpace(sess.DecisionReason); rr != "" {
+		st.rawReason = rr
+	}
+	if qb := strings.TrimSpace(sess.QuotaBadgeText); qb != "" {
+		st.item.QuotaBadge = qb
+	}
+}
+
+func enrichHUDSubagentRoutingAndQuota(s *StudioService, st *hudSubagentWorkState, lang string) {
+	if st == nil {
+		return
+	}
+	hasCarrier := st.item.AccountEmail != "" || st.item.ProviderName != "" || st.item.Strategy != "" || st.accountID != ""
+	if !hasCarrier {
+		return
+	}
+	st.item.StrategyLabel = formatHUDRoutingStrategyLabel(
+		st.item.Strategy,
+		st.item.IsOfficial,
+		st.item.ProviderName,
+		st.reasonCode,
+		st.rawReason,
+		lang,
+	)
+	if s != nil {
+		if q := resolveHUDQuotaBadge(s.proxyServer, st.accountID, st.item.AccountEmail, st.item.IsOfficial, st.item.ModelID); q != "" {
+			st.item.QuotaBadge = localizeHUDQuotaBadge(q, lang)
+			return
+		}
+	}
+	st.item.QuotaBadge = localizeHUDQuotaBadge(st.item.QuotaBadge, lang)
 }

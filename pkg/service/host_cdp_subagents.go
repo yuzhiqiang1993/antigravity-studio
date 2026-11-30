@@ -19,6 +19,9 @@ const (
 
 type hudSubagentWorkState struct {
 	item              model.ComposerHUDSubagentItem
+	accountID         string
+	reasonCode        string
+	rawReason         string
 	swarmWorking      bool
 	summaryRunning    bool
 	summaryModMs      int64
@@ -199,6 +202,9 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 			label,
 			target,
 			modelID,
+			sess.AccountEmail,
+			sess.RoutingStrategy,
+			sess.QuotaBadgeText,
 			retireMark,
 		}, "|"))
 	}
@@ -263,7 +269,7 @@ func collectHUDSubagentsSummary(
 		return nil, 0
 	}
 
-	return summarizeActiveHUDSubagents(s, activeList), inFlightTokensSum
+	return summarizeActiveHUDSubagents(s, activeList, lang), inFlightTokensSum
 }
 
 func isHUDSubagentSummaryFresh(s *StudioService, st *hudSubagentWorkState, nowMs int64) bool {
@@ -328,7 +334,7 @@ func activeHUDSubagents(s *StudioService, states map[string]*hudSubagentWorkStat
 	return activeList
 }
 
-func summarizeActiveHUDSubagents(s *StudioService, activeList []*hudSubagentWorkState) *model.ComposerHUDSubagentSummary {
+func summarizeActiveHUDSubagents(s *StudioService, activeList []*hudSubagentWorkState, lang string) *model.ComposerHUDSubagentSummary {
 	// 4. 仅对活跃子代理补充回退本地 conversations/<childID>.db（避免读取大量已结束子代理磁盘库）
 	var summaryTokens int64
 	var summaryCost float64
@@ -359,6 +365,7 @@ func summarizeActiveHUDSubagents(s *StudioService, activeList []*hudSubagentWork
 				st.lastActivityTs = max(st.lastActivityTs, detail.UpdatedAtMs)
 			}
 		}
+		enrichHUDSubagentRoutingAndQuota(s, st, lang)
 		summaryTokens += st.item.TotalTokens
 		summaryCost += st.item.EstimatedCostUsd
 	}
