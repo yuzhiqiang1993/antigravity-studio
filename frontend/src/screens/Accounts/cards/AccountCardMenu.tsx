@@ -1,4 +1,5 @@
 import React from 'react';
+import type { TranslationContext } from '../../../i18n';
 import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
@@ -19,8 +20,8 @@ export const AccountCardMenu: React.FC<{
   onClose: () => void;
   actions: AccountCardActions;
   state: AccountCardState;
-  s: any;
-  t: any;
+  s: TranslationContext['s'];
+  t: TranslationContext['t'];
   includeActions?: boolean;
   isSuspended?: boolean;
 }> = ({ open, onClose, actions, state, s, t, includeActions = false, isSuspended = false }) => {
@@ -130,7 +131,7 @@ export const AccountCardMenu: React.FC<{
   );
 };
 
-function renderRefreshMenuItem(isRefreshing: boolean, t: any, onClose: () => void, actions: AccountCardActions) {
+function renderRefreshMenuItem(isRefreshing: boolean, t: TranslationContext['t'], onClose: () => void, actions: AccountCardActions) {
   return <StudioDropdownMenuItem
     text={isRefreshing ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip')}
     animation={isRefreshing ? undefined : refresh}

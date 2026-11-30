@@ -47,7 +47,7 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
     StudioApi.getActivityFilterFacets(100, query)
       .then((res) => {
         if (!cancelled && res) {
-          setFacets(res as unknown as Facets);
+          setFacets(res);
         }
       })
       .catch(() => {});

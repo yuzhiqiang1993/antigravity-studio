@@ -1,23 +1,15 @@
 import React, { useMemo } from 'react';
 import { Sparkles, Laptop, Network, Activity, Cpu, MessageSquare } from 'lucide-react';
 import { clsx } from 'clsx';
-import type { ActivityFilterFacet } from '../../types/ipc';
+
 import { useTranslation } from '../../i18n';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { buildCompressionFilterLabels } from '../../domain/activity/endpointClassifier';
 import { STATUS_CONFIG, SOURCE_LABELS, resolveModelPresentation, resolveSessionPresentation } from './ActivityFilterParts';
-import { type AppConfig, type SessionItem } from '../../types/ipc';
+import type { ActivityFilterFacets, AppConfig, SessionItem } from '../../types/ipc';
 
-export interface Facets {
-  clients: ActivityFilterFacet[];
-  endpoints: ActivityFilterFacet[];
-  routes: ActivityFilterFacet[];
-  statuses: ActivityFilterFacet[];
-  compression_states: ActivityFilterFacet[];
-  models?: ActivityFilterFacet[];
-  sessions?: ActivityFilterFacet[];
-}
+export type Facets = ActivityFilterFacets;
 
 export type FilterCategory = 'clients' | 'models' | 'routes' | 'sessions' | 'statuses' | 'compressionStates';
 

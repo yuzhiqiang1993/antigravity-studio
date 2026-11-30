@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppConfig } from '../../types';
 import { useTranslation } from '../../i18n';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { StudioApi } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
@@ -38,8 +39,8 @@ export function useGatewayPort(
       if (await handleUpdateConfig({ go_proxy_port: port })) {
         notify.success(t("settingsPortUpdated", { port }));
       }
-    } catch (err: any) {
-      notify.error(t("settingsPortRestartFailed", { error: err?.message || "端口占用" }));
+    } catch (err: unknown) {
+      notify.error(t("settingsPortRestartFailed", { error: readErrorMessage(err) || "端口占用" }));
     } finally {
       setIsRestartingProxy(false);
     }

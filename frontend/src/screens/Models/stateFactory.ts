@@ -4,8 +4,8 @@ import { resolveGroupPolicy, isGroupDisabled } from '../../domain/model/grouping
 import { defaultForCustomModel, resolveOfficialContextLimit } from '../../domain/model/policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from '../../domain/model/providerUtils';
+import type { ModelCompressionPolicyAssignment } from '../../types/ipc';
 import type {
-  CompressionPolicyAssignment,
   GroupedOfficialModel,
   ModelCompressionPolicy,
   ModelMetaInfo,
@@ -25,7 +25,7 @@ import type {
 export interface OfficialCardStateParams {
   group: GroupedOfficialModel;
   disabledCatalogModelIds: string[];
-  compressionPolicyAssignments: CompressionPolicyAssignment[];
+  compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
   onToggle: () => void;
   onEditPolicy: () => void;
   onOpenVisionDetail: () => void;

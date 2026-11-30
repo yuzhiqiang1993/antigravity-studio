@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type {
   SystemSummary,
   HostDetailedStatus,
+  HostStatusEvent,
   HostProxyToggleResult,
   ActivityLog,
 } from '../types';
@@ -94,6 +95,8 @@ function summaryEqual(a: SystemSummary | null, b: SystemSummary | null): boolean
   );
 }
 
+type HostStatusUpdate = Pick<HostStatusEvent, 'host_type'> & Partial<HostStatusEvent>;
+
 export interface OverviewState {
   summary: SystemSummary | null;
   hosts: HostDetailedStatus[];
@@ -115,7 +118,7 @@ export interface OverviewState {
   fetchRecentLogs: () => Promise<void>;
   applyActivityLog: (log: ActivityLog) => void;
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<HostProxyToggleResult | null>;
-  handleHostStatusChanged: (event: any) => void;
+  handleHostStatusChanged: (event: HostStatusUpdate) => void;
   restartProxy: (desiredPort: number) => Promise<number>;
 }
 
@@ -246,14 +249,14 @@ const createRecentLogActions = (
 
 function applyHostStatusEventToItem(
   h: HostDetailedStatus,
-  event: any,
+  event: HostStatusUpdate,
   nextState: string,
   operating: boolean,
 ): { host: HostDetailedStatus; shouldFetchFull: boolean } {
-  const isInstallAuthoritative =
-    typeof event.is_installed === 'boolean' &&
-    (event.is_installed || !h.is_installed || Boolean(event.install_path || event.version));
-  const nextIsInstalled = isInstallAuthoritative ? event.is_installed : h.is_installed;
+  const installed = event.is_installed;
+  const isInstallAuthoritative = typeof installed === 'boolean' &&
+    (installed || !h.is_installed || Boolean(event.install_path || event.version));
+  const nextIsInstalled = isInstallAuthoritative ? installed : h.is_installed;
   const hasInstallChange = nextIsInstalled !== h.is_installed;
   const nextVersion = event.version || h.version;
   const hasVersionChange = Boolean(event.version && h.version && event.version !== h.version);
@@ -291,7 +294,7 @@ const createHostActions: ActionSlice<OverviewState,
   let nextHostProxyToken = 0;
 
   return {
-    handleHostStatusChanged: (event: any) => {
+    handleHostStatusChanged: (event) => {
       if (!event || !event.host_type) return;
       const targetKey = hostProxyKey(String(event.host_type));
       // 不带状态的事件（如后台版本检查完成）只用于刷新展示，

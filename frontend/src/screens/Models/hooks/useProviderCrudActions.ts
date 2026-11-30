@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import type { TranslationContext } from '../../../i18n';
+import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { findOfficialCompressionAssignment } from '../../../domain/model/grouping';
@@ -22,7 +25,7 @@ type ApplyConfig = ReturnType<typeof useConfigStore.getState>['applyConfig'];
 interface ProviderActionsParams {
   activeConfig: AppConfig | null;
   providerModelBindings: ProviderModelBinding[];
-  compressionPolicyAssignments: any[];
+  compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
   groupedOfficial: GroupedOfficialModel[];
   editingSingleModel: ProviderModelBinding | null;
   policyEditingTarget: {
@@ -37,8 +40,8 @@ interface ProviderActionsParams {
   ) => void;
   setSelectedTabId: (id: string) => void;
   onSaveConfig?: (config: AppConfig) => void;
-  s: Record<string, string>;
-  t: (key: any, vars?: Record<string, any>) => string;
+  s: TranslationContext['s'];
+  t: TranslationContext['t'];
 }
 
 function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
@@ -74,8 +77,8 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
         }
         setSelectedTabId(provider.id);
         return null;
-      } catch (err: any) {
-        return err?.message || '保存服务商失败';
+      } catch (err: unknown) {
+        return readErrorMessage(err) || '保存服务商失败';
       }
     },
     [onSaveConfig, applyConfig, providerModelBindings, editingSingleModel, setSelectedTabId]
@@ -98,8 +101,8 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
             }
             setSelectedTabId('official');
             notify.success(`已删除服务商「${provider.name}」`);
-          } catch (err: any) {
-            notify.error(`删除服务商失败: ${err?.message || '未知错误'}`);
+          } catch (err: unknown) {
+            notify.error(`删除服务商失败: ${readErrorMessage(err) || '未知错误'}`);
           }
         },
       });
@@ -132,8 +135,8 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
         } catch {
           // 后端已提交，后续 config_changed 事件仍会完成对账。
         }
-      } catch (err: any) {
-        notify.error(`切换模型状态失败: ${err?.message || '未知错误'}`);
+      } catch (err: unknown) {
+        notify.error(`切换模型状态失败: ${readErrorMessage(err) || '未知错误'}`);
       } finally {
         if (toggleSeqRef.current[bindingId] === seq) {
           setPendingBindingEnabled((prev) => {
@@ -161,8 +164,8 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
             const cfg = await StudioApi.getConfig();
             if (cfg) applyConfig(cfg);
             notify.success(`已删除模型「${model.display_name}」`);
-          } catch (err: any) {
-            notify.error(`删除模型失败: ${err?.message || '未知错误'}`);
+          } catch (err: unknown) {
+            notify.error(`删除模型失败: ${readErrorMessage(err) || '未知错误'}`);
           }
         },
       });
@@ -283,8 +286,8 @@ function useCompressionPolicySave(
         }
         setPolicyEditingTarget(null);
         return true;
-      } catch (err: any) {
-        notify.error(t('policySaveFailed', { error: err?.message || s.commonUnknownError }));
+      } catch (err: unknown) {
+        notify.error(t('policySaveFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
         return false;
       }
     },

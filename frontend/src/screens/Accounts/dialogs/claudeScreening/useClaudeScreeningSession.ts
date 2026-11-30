@@ -40,7 +40,7 @@ export function useClaudeScreeningSession(initialSelectedAccountId?: string | nu
         if (active && reloaded) setProgress(reloaded);
       }
     }
-    void prepare().catch((err) => console.error('Failed to prepare Claude screening:', err));
+    void prepare().catch((err: unknown) => console.error('Failed to prepare Claude screening:', err));
     return () => { active = false; };
   }, [initialSelectedAccountId]);
 

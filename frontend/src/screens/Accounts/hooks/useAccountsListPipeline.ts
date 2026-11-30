@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import type { TranslationContext } from '../../../i18n';
+import type { AccountInfo, AccountQuotaSnapshot, ActiveSessionTrack, RelayServingAssignment } from '../../../types';
 import {
   isClaudeEligibleAccount,
   modelTabFamilyKey,
@@ -59,12 +60,12 @@ type UseAccountsListPipelineOptions = {
   isCompactMode: boolean;
   isPrivacyMode: boolean;
   availabilityNowSeconds: number;
-  activeSessions: any[];
-  activeRelayAssignments: any[];
+  activeSessions: Readonly<ActiveSessionTrack>[];
+  activeRelayAssignments: Readonly<RelayServingAssignment>[];
   resolvedHostEmails: Record<string, string>;
   relayConfig: AccountPoolRelayConfig;
   dashboardHostAccount: AccountInfo | null;
-  t: (key: any, vars?: Record<string, any>) => string;
+  t: TranslationContext['t'];
 };
 
 function useAccountScope(

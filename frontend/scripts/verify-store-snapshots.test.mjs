@@ -307,6 +307,28 @@ test('all in-flight event entrances invalidate pending snapshots, even for dedup
   }
 });
 
+test('a pure topology event keeps the tracks and does not supersede a pending session snapshot', () => {
+  const store = useInFlightSessionStore.getState();
+  const node = { request_id: 'legacy', client: 'VS Code', model_id: 'model', account_name: 'account',
+    phase: 'STREAMING', speed_tps: 12, tokens: 8, isSubagent: true, backgroundTaskCount: 2 };
+  const wrapped = { sessions: [node] };
+  store.setLatestEvent(wrapped);
+  const tracks = useInFlightSessionStore.getState().activeSessions;
+  const [track] = tracks;
+  assert.deepEqual([track.id, track.sourceHost, track.modelId, track.accountEmail, track.phase,
+    track.speedTps, track.tokens, track.is_subagent, track.background_task_count],
+    ['legacy', 'extension', 'model', 'account', 'streaming', 12, 8, true, 2]);
+  store.setLatestEvent([node]);
+  assert.equal(useInFlightSessionStore.getState().latestEvent, wrapped);
+  const { request, version } = store.beginOverviewRead();
+  const event = { ...node, type: 'request_end', account_id: 'id', duration_ms: 100, is_relayed: false };
+  store.setLatestEvent(event);
+  assert.equal(useInFlightSessionStore.getState().latestEvent, event);
+  assert.equal(useInFlightSessionStore.getState().activeSessions, tracks);
+  assert.deepEqual(store.commitOverviewRead(request, version, []), []);
+  assert.deepEqual(useInFlightSessionStore.getState().activeSessions, []);
+});
+
 test('in-flight snapshot ordering stays independent of host-only reads', async () => {
   const store = useOverviewStore.getState();
   const pending = deferred();

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import type { TranslationContext } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import {
   EMPTY_WAKE_PROGRESS,
@@ -18,7 +20,7 @@ export function useBatchAccountWakeSession(params: {
   enabled: boolean;
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
-  t: (key: any, vars?: any) => string;
+  t: TranslationContext['t'];
   onEnterResults: () => void;
   onRevertConfigure: () => void;
   onResetCustomConcurrency: () => void;
@@ -98,8 +100,8 @@ export function useBatchAccountWakeSession(params: {
           concurrency,
           prompt,
         });
-      } catch (err: any) {
-        notify.error(err?.message || t('accountsWakeStatusFailed'));
+      } catch (err: unknown) {
+        notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
         onRevertConfigure();
       }
     },
@@ -110,8 +112,8 @@ export function useBatchAccountWakeSession(params: {
     try {
       const stopped = await StudioApi.stopAccountWake();
       setProgress(mapBackendWakeProgress(stopped));
-    } catch (err: any) {
-      notify.error(err?.message || t('accountsWakeStatusFailed'));
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
     }
   }, [t]);
 
@@ -132,7 +134,7 @@ function useBatchWakeSubscription(
   onEnterResults: () => void,
   initialAccountsRef: RefObject<AccountInfo[]>,
   progressRef: RefObject<AccountWakeProgress>,
-  t: (key: any, vars?: any) => string,
+  t: TranslationContext['t'],
 ) {
   useEffect(() => {
     if (!enabled) return;

@@ -63,7 +63,7 @@ export interface ModelsDialogsHostProps {
     latencyMs?: number;
     onRetry?: () => void;
   } | null;
-  setFailureDetail: (detail: any) => void;
+  setFailureDetail: (detail: ModelsDialogsHostProps['failureDetail']) => void;
 }
 
 export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({

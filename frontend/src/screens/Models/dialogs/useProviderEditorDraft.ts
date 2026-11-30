@@ -13,8 +13,8 @@ import type {
   Provider,
   ProviderModelBinding,
   ProviderProtocol,
-  PresetProviderTemplate,
 } from '../../../domain/model/types';
+import type { ProviderPresetTemplate } from '../../../types/ipc';
 import { useVertexCredentials, type VertexCredentialsDraftFields } from './useVertexCredentials';
 import { useProviderModelDiscovery } from './useProviderModelDiscovery';
 
@@ -220,7 +220,7 @@ export function useEditorDraft(props: EditorOptions) {
   const { s } = useTranslation();
   const isSingleModelMode = editingSingleModel !== null;
   const [reasoningModelId, setReasoningModelId] = useState<string | null>(null);
-  const [presets, setPresets] = useState<PresetProviderTemplate[]>([]);
+  const [presets, setPresets] = useState<ProviderPresetTemplate[]>([]);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState<boolean>(false);
 
   const [draft, dispatch] = useReducer(providerFormReducer, undefined, () =>
@@ -272,10 +272,10 @@ export function useEditorDraft(props: EditorOptions) {
 
   useEffect(() => {
     StudioApi.getProviderPresets()
-      .then((data: any[]) => {
+      .then((data) => {
         if (data && data.length > 0) setPresets(data);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         console.warn('Failed to load provider presets:', err);
       });
   }, []);

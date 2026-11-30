@@ -208,7 +208,7 @@ function buildOfficialItems(
   disabledIds: string[],
 ): CatalogHeaderOfficialItem[] {
   if (!officialCatalog?.models?.length) return [];
-  const frontendModels = (officialCatalog.models as unknown[]).map(toFrontendOfficialModel);
+  const frontendModels = officialCatalog.models.map(toFrontendOfficialModel);
   const grouped = groupOfficialModels(frontendModels);
   const defaultId = (officialCatalog.default_agent_model_id ?? '').trim().toLowerCase();
 

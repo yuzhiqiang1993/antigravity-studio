@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState, useCallback } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import type { ActivityLog, HostDetailedStatus } from '../../../types';
+import type { ActiveSessionInput, ActivityLog, HostDetailedStatus, SystemSummary } from '../../../types';
 import { normalizeTopologySessions, type HostKey } from '../../../domain/topology/types';
 import { useTopologyStageModel } from './useTopologyStageModel';
 import { useTopologyStageLayout } from './useTopologyStageLayout';
@@ -20,8 +20,8 @@ import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
 export interface OverviewTopologySectionProps {
   hosts: HostDetailedStatus[];
-  activeSessions?: any[];
-  summary: any;
+  activeSessions?: ActiveSessionInput[];
+  summary: (Partial<SystemSummary> & { recent_logs?: ActivityLog[] }) | null;
   recentLogs?: ActivityLog[];
   isDark?: boolean;
   isPrivacy?: boolean;
@@ -66,7 +66,7 @@ interface OverviewTopologyStageProps {
   motionSyncRef: React.MutableRefObject<((durationMs: number) => void) | null>;
   hosts: HostDetailedStatus[];
   normalizedSessions: ReturnType<typeof normalizeTopologySessions>;
-  summary: any;
+  summary: OverviewTopologySectionProps['summary'];
   isDark: boolean;
   isPrivacy: boolean;
   isTickerCollapsed: boolean;

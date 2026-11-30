@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/StudioSegmented';
-import type { PresetCategory, PresetProviderTemplate, PresetTagType } from '../../../domain/model/types';
+import type { PresetTagType } from '../../../domain/model/types';
+import type { PresetCategory, ProviderPresetTemplate } from '../../../types/ipc';
 
 export interface ProviderPresetStepProps {
-  presets: PresetProviderTemplate[];
+  presets: ProviderPresetTemplate[];
   selectedPresetId: string | null;
-  onSelectPreset: (preset: PresetProviderTemplate) => void;
+  onSelectPreset: (preset: ProviderPresetTemplate) => void;
   onSelectCustom: (initialName?: string) => void;
   className?: string;
 }
@@ -21,15 +22,16 @@ const CATEGORY_TABS: { category: PresetCategory; labelKey: 'providerPresetCatego
   { category: 'LOCAL_CUSTOM', labelKey: 'providerPresetCategoryLocalCustom' },
 ];
 
-function tagBadgeLabel(preset: PresetProviderTemplate, isZh: boolean): string {
-  if (isZh) return preset.tag_text;
-  const map: Record<PresetTagType, string> = {
-    OFFICIAL: 'Official',
-    AGGREGATOR: 'Router',
-    LOCAL: 'Local',
-    CUSTOM: 'Custom',
-  };
-  return map[preset.tag_type] ?? preset.tag_text;
+const TAG_BADGE_LABELS = {
+  OFFICIAL: 'Official',
+  AGGREGATOR: 'Router',
+  LOCAL: 'Local',
+  CUSTOM: 'Custom',
+} satisfies Record<PresetTagType, string>;
+
+function tagBadgeLabel(preset: ProviderPresetTemplate, isZh: boolean): string {
+  if (isZh || !Object.prototype.hasOwnProperty.call(TAG_BADGE_LABELS, preset.tag_type)) return preset.tag_text;
+  return TAG_BADGE_LABELS[preset.tag_type as PresetTagType];
 }
 
 /**

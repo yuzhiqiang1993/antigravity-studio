@@ -15,6 +15,7 @@ import { StudioTextField } from '../../../components/StudioTextField';
 import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
 import { buildOptimizeModelChoices } from '../../../domain/host/cdpLogic';
 import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { StudioApi } from '../../../ipc/bindings';
 import type { TitleModelOption } from '../../../types/ipc';
 import type { SessionSummary } from '../types';
@@ -175,9 +176,9 @@ function useTitleSuggestions(session: SessionSummary) {
         } else {
           setAiError(tRef.current('sessionsAiNoSuggestions' as never) || '未生成有效标题建议');
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (reqIdRef.current === currentReqId) {
-          setAiError(err?.message || String(err));
+          setAiError(readErrorMessage(err) || String(err));
         }
       } finally {
         if (reqIdRef.current === currentReqId) {
@@ -200,7 +201,7 @@ function useTitleSuggestions(session: SessionSummary) {
         if (active) setModelOptions(null);
       });
     StudioApi.getConfig()
-      .then((cfg: any) => {
+      .then((cfg) => {
         if (active) setActiveModel(String(cfg?.ai_title_model || '').trim());
       })
       .catch(() => {});
@@ -231,9 +232,9 @@ function useTitleSuggestions(session: SessionSummary) {
       .then(() => {
         setAiError(null);
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         setActiveModel(previous);
-        setAiError(err?.message || String(err));
+        setAiError(readErrorMessage(err) || String(err));
       })
       .finally(() => {
         setIsSavingModel(false);

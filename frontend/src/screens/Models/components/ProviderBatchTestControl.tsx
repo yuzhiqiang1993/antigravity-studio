@@ -11,8 +11,8 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../../../domain/model/providerUtils';
+import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
-  CompressionPolicyAssignment,
   ModelMetaInfo,
   ModelTestStatus,
   Provider,
@@ -25,7 +25,7 @@ export interface CustomProviderViewProps {
   modelTestStatuses: Record<string, ModelTestStatus>;
   isProviderTesting: boolean;
   retryProgress?: { done: number; total: number } | null;
-  compressionPolicyAssignments: CompressionPolicyAssignment[];
+  compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
   onEditProvider: () => void;
   onDeleteProvider: () => void;
   onTestProvider: () => void;

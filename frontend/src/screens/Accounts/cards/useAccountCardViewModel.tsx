@@ -3,7 +3,7 @@ import { Check, TriangleAlert, CircleAlert } from 'lucide-react';
 import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../../types';
 import type { AccountProxyConfig } from '../../../types/ipc';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
-import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { TranslationParams, I18nKey, type TranslationContext, useTranslation } from '../../../i18n';
 import {
   type AccountAnomaly,
   type AccountCardActions,
@@ -88,8 +88,8 @@ export interface AccountCardViewModel {
   feedbackColor: string;
   feedbackIcon: (fb: AccountOperationFeedback | null) => React.ReactNode;
   timeStr: string;
-  s: any;
-  t: (key: any, params?: any) => string;
+  s: TranslationContext['s'];
+  t: TranslationContext['t'];
 }
 
 export function useAccountCardViewModel(params: {

@@ -1,7 +1,11 @@
+import type { OfficialCatalogModel as IpcCatalogModel } from '../../types/ipc';
 import type { OfficialCatalogModel } from './types';
 
+type CatalogModelInput = Partial<IpcCatalogModel & OfficialCatalogModel> &
+  (Pick<IpcCatalogModel, 'catalog_model_id'> | Pick<OfficialCatalogModel, 'catalogModelId'>);
+
 /** 将后端 snake_case 官方模型映射成前端分组与设置页共用结构。 */
-export function toFrontendOfficialModel(m: any): OfficialCatalogModel {
+export function toFrontendOfficialModel(m: CatalogModelInput): OfficialCatalogModel {
   return {
     catalogModelId: m.catalog_model_id || m.catalogModelId || '',
     runtimeModelId: m.runtime_model_id || m.runtimeModelId || null,

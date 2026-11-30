@@ -4,6 +4,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import type { SessionSubagentNode, SessionSubagentTree } from '../../../types/ipc';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { formatDuration, formatTokensCompact } from '../../../utils/format';
 
@@ -36,8 +37,8 @@ export const SessionSubagentTreePanel: React.FC<SessionSubagentTreePanelProps> =
     try {
       const result = await StudioApi.getSessionSubagents(sessionId);
       setTree(result);
-    } catch (err: any) {
-      setError(err?.message || t('sessionsSubagentTreeLoadFailed' as never));
+    } catch (err: unknown) {
+      setError(readErrorMessage(err) || t('sessionsSubagentTreeLoadFailed'));
     } finally {
       setLoading(false);
     }
@@ -51,8 +52,8 @@ export const SessionSubagentTreePanel: React.FC<SessionSubagentTreePanelProps> =
       .then((result) => {
         if (!cancelled) setTree(result);
       })
-      .catch((err: any) => {
-        if (!cancelled) setError(err?.message || t('sessionsSubagentTreeLoadFailed' as never));
+      .catch((err: unknown) => {
+        if (!cancelled) setError(readErrorMessage(err) || t('sessionsSubagentTreeLoadFailed'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

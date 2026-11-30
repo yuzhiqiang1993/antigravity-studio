@@ -41,7 +41,7 @@ function bindStoreEvents() {
   // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染（恢复可见时由 fetchSummary 补齐快照）
   const cancelActiveSessions = StudioEvents.onActiveSessions((sessions) => {
     if (isDocumentHidden()) return;
-    if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions as any);
+    if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions);
   });
   const cancelActivityLog = StudioEvents.onActivityLogAppended((log) => {
     if (isDocumentHidden()) return;
@@ -58,7 +58,7 @@ function bindStoreEvents() {
   // 系统配置变更直接归并到唯一真源 useConfigStore（内部自动同步主题/语言与模型目录）
   const cancelConfig = StudioEvents.onConfigUpdated((nextConfig) => {
     if (nextConfig && typeof nextConfig === 'object') {
-      useConfigStore.getState().applyConfig(nextConfig as any);
+      useConfigStore.getState().applyConfig(nextConfig);
       if (!isDocumentHidden()) {
         void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
         const modelState = useModelStore.getState();
@@ -225,7 +225,7 @@ function useOverviewPolling(currentTab: NavTab) {
   useEffect(() => {
     if (currentTab !== 'overview') return undefined;
 
-    let interval: any = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
     const tick = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         useOverviewStore.getState().fetchSummary();

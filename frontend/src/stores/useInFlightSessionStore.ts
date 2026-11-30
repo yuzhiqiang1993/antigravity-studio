@@ -1,9 +1,9 @@
 import { create } from 'zustand';
-import type { ActiveSessionTrack, SessionContextBreakdownSnapshot, TopologyEvent } from '../types';
+import type { ActiveSessionInput, ActiveSessionTrack, SessionContextBreakdownSnapshot, SessionSnapshotEvent, TopologyEvent, TopologyEventPayload } from '../types';
 import { firstNonEmpty, normalizeHostKey } from '../domain/topology/types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
-export function mapSessionToTrack(s: any): ActiveSessionTrack {
+export function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
   let phase: 'forward' | 'thinking' | 'streaming' | 'completed' = 'forward';
   const fp = String(s.flow_phase || s.phase || '').toUpperCase();
   if (fp === 'THINKING') phase = 'thinking';
@@ -108,11 +108,11 @@ const sessionsVersionGuard = createLatestRequestGuard();
 
 export interface InFlightSessionState {
   activeSessions: ActiveSessionTrack[];
-  latestEvent: TopologyEvent | null;
-  setLatestEvent: (event: any) => void;
-  setActiveSessions: (sessions: ActiveSessionTrack[]) => void;
+  latestEvent: TopologyEvent | SessionSnapshotEvent | null;
+  setLatestEvent: (event: TopologyEventPayload) => void;
+  setActiveSessions: (sessions: ActiveSessionInput[]) => void;
   beginOverviewRead: () => { request: number; version: number };
-  commitOverviewRead: (request: number, version: number, sessions: any[]) => ActiveSessionTrack[] | null;
+  commitOverviewRead: (request: number, version: number, sessions: ActiveSessionInput[]) => ActiveSessionTrack[] | null;
 }
 
 /**
@@ -120,21 +120,15 @@ export interface InFlightSessionState {
  * 将实时拓扑节点流与高频 token/TPS 刷新从 OverviewStore 剥离，
  * 确保流式推流期间仅有拓扑大盘子组件按需重绘，不触发 OverviewScreen 顶层重渲染。
  */
-export const useInFlightSessionStore = create<InFlightSessionState>()((set) => ({
+export const useInFlightSessionStore = create<InFlightSessionState>()((set, get) => ({
   activeSessions: [],
   latestEvent: null,
 
-  setLatestEvent: (event: any) => {
+  setLatestEvent: (event) => {
     if (!event) return;
     if (Array.isArray(event)) {
-      sessionsVersionGuard.invalidate();
-      const nextSessions = event.map(mapSessionToTrack);
-      set((state) =>
-        activeSessionTracksEqual(state.activeSessions, nextSessions)
-          ? state
-          : { activeSessions: nextSessions }
-      );
-    } else if (event.sessions && Array.isArray(event.sessions)) {
+      get().setActiveSessions(event);
+    } else if ('sessions' in event && Array.isArray(event.sessions)) {
       sessionsVersionGuard.invalidate();
       const nextSessions = event.sessions.map(mapSessionToTrack);
       set((state) => ({

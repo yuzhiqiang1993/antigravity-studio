@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import {
@@ -127,8 +128,8 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
       }
       markDirty();
       setCurrentStep('SELECT_MODELS');
-    } catch (err: any) {
-      setFetchError(err?.message || '拉取模型失败，请检查网络或地址');
+    } catch (err: unknown) {
+      setFetchError(readErrorMessage(err) || '拉取模型失败，请检查网络或地址');
     } finally {
       setIsFetching(false);
     }
@@ -155,14 +156,14 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
     setIsDebugFetching(true);
     try {
       const result = await StudioApi.fetchProviderModels(buildDraftProvider('models'));
-      const raw = (result as any)?.raw_body;
+      const raw = result?.raw_body;
       onViewModelCatalog(
         raw && String(raw).trim() !== ''
           ? String(raw)
           : `无法获取模型列表原始响应：${result?.error_message || '未知错误'}`,
       );
-    } catch (err: any) {
-      onViewModelCatalog(err?.message || '无法获取模型列表原始响应');
+    } catch (err: unknown) {
+      onViewModelCatalog(readErrorMessage(err) || '无法获取模型列表原始响应');
     } finally {
       setIsDebugFetching(false);
     }
@@ -181,11 +182,11 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
           error: res?.error,
           statusCode: res?.status_code || null,
         };
-      } catch (err: any) {
+      } catch (err: unknown) {
         return {
           success: false,
           latencyMs: Math.round(performance.now() - startTime),
-          error: err?.message || '连通性测试超时',
+          error: readErrorMessage(err) || '连通性测试超时',
         };
       }
     },

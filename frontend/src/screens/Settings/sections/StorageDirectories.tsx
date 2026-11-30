@@ -1,5 +1,6 @@
 import { Folder, FolderCog } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { SettingRow, SettingsDivider } from '../../../components/SettingRow';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -14,8 +15,8 @@ export function StorageDirectories() {
       } else {
         notify.warning(s.settingsDataStorageUnavailable);
       }
-    } catch (err: any) {
-      notify.error(t('settingsDataOpenDirFailed', { error: err?.message || s.commonUnknownError }));
+    } catch (err: unknown) {
+      notify.error(t('settingsDataOpenDirFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
     }
   };
 
@@ -27,8 +28,8 @@ export function StorageDirectories() {
       } else {
         notify.warning(s.settingsDataStorageUnavailable);
       }
-    } catch (err: any) {
-      notify.error(t('settingsDataOpenDirFailed', { error: err?.message || s.commonUnknownError }));
+    } catch (err: unknown) {
+      notify.error(t('settingsDataOpenDirFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
     }
   };
 

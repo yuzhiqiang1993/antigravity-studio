@@ -42,7 +42,7 @@ function renderOfficialCatalog(
       groupedModels={groupedOfficial}
       isFetching={isFetchingOfficial}
       disabledCatalogModelIds={effectiveDisabledCatalogModelIds}
-      compressionPolicyAssignments={compressionPolicyAssignments as any}
+      compressionPolicyAssignments={compressionPolicyAssignments}
       testSummary={officialTestSummaryText}
       isTestSuccess={isOfficialTestSuccess}
       fetchError={resolvedFetchError}
@@ -109,7 +109,7 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       modelTestStatuses={modelTestStatuses}
       isProviderTesting={providerTestingIds.has(currentProvider.id)}
       retryProgress={providerRetryProgress[currentProvider.id] ?? null}
-      compressionPolicyAssignments={compressionPolicyAssignments as any}
+      compressionPolicyAssignments={compressionPolicyAssignments}
       onEditProvider={() => {
         setEditingProvider(currentProvider);
         setEditingSingleModel(null);

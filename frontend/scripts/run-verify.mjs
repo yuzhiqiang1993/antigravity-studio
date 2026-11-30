@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 前端验证总控脚本：
- * 自动发现 frontend/scripts/verify-*.mjs 并统一执行 check-i18n 与 check-arch-boundaries，
+ * 自动发现 frontend/scripts/verify-*.mjs，并统一执行类型、i18n 与架构门禁，
  * 避免 package.json 手工维护超长命令链导致新增测试文件漏跑。
  */
 import fs from 'node:fs';
@@ -69,6 +69,8 @@ for (const fn of entries) {
 console.log(
   `[verify] 自动发现 ${entries.length} 个验证脚本 (node=${nodeDirect.length}, node:test=${nodeTest.length}, bun:test=${bunTest.length})`
 );
+
+run('node', ['scripts/check-explicit-any.mjs'], 'check-explicit-any');
 
 for (const file of nodeDirect) {
   run('node', ['--experimental-strip-types', file], file);

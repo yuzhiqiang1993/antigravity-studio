@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { StudioApi } from '../../../../ipc/bindings';
 import { useTranslation } from '../../../../i18n';
+import { readErrorMessage } from '../../../../utils/errorMessage';
 import { notify } from '../../../../stores/useNotificationStore';
 import type { AccountInfo } from '../../../../types';
 import type { ScreeningSession } from './useClaudeScreeningSession';
@@ -60,16 +61,16 @@ export function useScreeningActions(
     if (!selectedCount) return notify.warning(t('claudeScreeningSelectAll'));
     try {
       await StudioApi.startClaudeScreening([...selectedModelIds], rounds, concurrency);
-    } catch (err: any) {
-      notify.error(err?.message || 'Failed to start screening');
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || 'Failed to start screening');
     }
   }
   async function stop() {
     try {
       await StudioApi.stopClaudeScreening();
       notify.info(t('claudeScreeningStopped'));
-    } catch (err: any) {
-      notify.error(err?.message || 'Failed to stop screening');
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || 'Failed to stop screening');
     }
   }
   async function apply() {
@@ -79,8 +80,8 @@ export function useScreeningActions(
       notify.success(t('claudeScreeningAppliedNotice', { count }));
       onApplied?.();
       onDismiss();
-    } catch (err: any) {
-      notify.error(err?.message || 'Failed to apply screening results');
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || 'Failed to apply screening results');
     } finally {
       setIsApplying(false);
     }

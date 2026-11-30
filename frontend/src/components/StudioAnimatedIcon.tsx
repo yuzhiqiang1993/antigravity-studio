@@ -19,7 +19,7 @@ interface StudioAnimatedIconProps {
    * Runs after the player's own click handler, so click-driven animations are
    * not swallowed by the caller's onClick.
    */
-  onActivate?: (event: React.MouseEvent<any>) => void;
+  onActivate?: React.MouseEventHandler<HTMLElement>;
   render: (events: Partial<EventProps>, icon: React.ReactNode) => React.ReactElement;
 }
 
@@ -37,7 +37,7 @@ export const StudioAnimatedIcon: React.FC<StudioAnimatedIconProps> = ({
   onActivate,
   render,
 }) => {
-  const resolvedInteraction = interaction ?? (animation as any)?.interaction ?? 'hover-replay';
+  const resolvedInteraction = interaction ?? animation?.interaction ?? 'hover-replay';
   const reducedMotion = useReducedMotion();
   const staticIcon = reducedMotion || (disabled && !playing);
 

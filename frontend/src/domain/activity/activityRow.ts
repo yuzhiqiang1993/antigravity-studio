@@ -78,7 +78,7 @@ export function activityTotalTokens(log: ActivityTokenFields): number | null {
   return parts.length ? parts.reduce((sum, value) => sum + value, 0) : null;
 }
 
-export function activityContextTokens(log: ActivityTokenFields): number | null {
+export function activityContextTokens(log: Partial<Pick<ActivityTokenFields, 'input_tokens' | 'cache_read_tokens' | 'cache_write_tokens'>>): number | null {
   const parts = [log.input_tokens, log.cache_read_tokens, log.cache_write_tokens]
     .filter((value): value is number => value != null && Number.isFinite(value) && value >= 0);
   if (!parts.length) return null;
@@ -236,12 +236,12 @@ export function activityCompressionMetrics(
   let beforeTokens: number | null = detail?.compressionBeforeTokens ?? null;
   if (isTask && beforeTokens == null) {
     // 兼容历史存量压缩任务：若当时尚未记录 before 字段，使用该行自身上下文 Token 兜底
-    beforeTokens = activityContextTokens(log as ActivityTokenFields);
+    beforeTokens = activityContextTokens(log);
   }
 
   const afterTokens: number | null =
     detail?.compressionAfterTokens ??
-    (justHappened ? activityContextTokens(log as ActivityTokenFields) : null);
+    (justHappened ? activityContextTokens(log) : null);
 
   if (beforeTokens == null && !isTask && !justHappened) {
     return null;
@@ -373,7 +373,8 @@ export function parseActivityPurposeDetail(
 
 /** 格式化列表行中“为什么出现、做了什么”的单行紧凑摘要（统一用 ` · ` 分隔）。 */
 export function activityPurposeSummary(
-  log: Pick<ActivityLog, 'compression_state' | 'checkpoint_index' | 'is_subagent' | 'extra_metadata_json'>,
+  log: Pick<ActivityLog, 'compression_state' | 'checkpoint_index' | 'is_subagent' | 'extra_metadata_json'> &
+      Partial<ActivityTokenFields>,
   en = false,
 ): string | null {
   const state = (log.compression_state || '').trim().toLowerCase();
@@ -434,7 +435,7 @@ export function activityPurposeSummary(
     if (detail?.parentSessionId) {
       parts.push(en ? `Session ${detail.parentSessionId.slice(0, 8)}` : `会话 ${detail.parentSessionId.slice(0, 8)}`);
     }
-    const metrics = activityCompressionMetrics(log as any, en);
+    const metrics = activityCompressionMetrics(log, en);
     if (metrics?.summaryLabel) {
       parts.push(metrics.summaryLabel);
     }
@@ -442,7 +443,7 @@ export function activityPurposeSummary(
   }
 
   if (state === 'compressed' && detail?.compressionJustHappened) {
-    const metrics = activityCompressionMetrics(log as any, en);
+    const metrics = activityCompressionMetrics(log, en);
     if (metrics?.summaryLabel) {
       return en ? `Compressed · ${metrics.summaryLabel}` : `压缩续接 · ${metrics.summaryLabel}`;
     }

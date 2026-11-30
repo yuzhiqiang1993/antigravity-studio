@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AccountInfo } from '../../../types';
+import type { AccountInfo, ActiveSessionTrack, HostDetailedStatus, RelayServingAssignment } from '../../../types';
 import {
   StudioApi,
   type AccountWakeProgress as BackendWakeProgress,
@@ -37,7 +37,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
 
   const [claudeScreeningProgress, setClaudeScreeningProgress] = useState<ClaudeScreeningProgress | null>(null);
   const [accountWakeProgress, setAccountWakeProgress] = useState<BackendWakeProgress | null>(null);
-  const [activeRelayAssignments, setActiveRelayAssignments] = useState<any[]>([]);
+  const [activeRelayAssignments, setActiveRelayAssignments] = useState<RelayServingAssignment[]>([]);
 
   const refreshServingState = useCallback(async () => {
     try {
@@ -127,7 +127,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
 
 type UseAccountsRuntimeSyncOptions = {
   accounts: AccountInfo[];
-  hosts: any[];
+  hosts: HostDetailedStatus[];
   suppressedHostSyncEmails: string[];
   quotaAutoRefreshEnabled: boolean;
   quotaActiveIntervalSeconds: number;
@@ -137,12 +137,12 @@ type UseAccountsRuntimeSyncOptions = {
 function useActiveSessionSnapshot(
 
 ) {
-  const [activeSessions, setActiveSessions] = useState<any[]>(() =>
+  const [activeSessions, setActiveSessions] = useState<Readonly<ActiveSessionTrack>[]>(() =>
     useInFlightSessionStore.getState().activeSessions
   );
 
   useEffect(() => {
-    const syncSessions = (sessions: any[]) => {
+    const syncSessions = (sessions: Readonly<ActiveSessionTrack>[]) => {
       setActiveSessions((prev) => {
         if (prev.length !== sessions.length) return sessions;
         for (let i = 0; i < sessions.length; i++) {
