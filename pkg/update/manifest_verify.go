@@ -151,7 +151,7 @@ func normalizeVersion(version string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
 }
 
-var linuxUpdateNamePattern = regexp.MustCompile(`^(?:antigravity-studio-` + releaseVersionExpression + `-linux-(?:amd64|arm64)\.tar\.gz|antigravity-studio_[0-9]+\.[0-9]+\.[0-9]+(?:~[0-9A-Za-z.-]+){0,2}_(?:amd64|arm64)\.deb)$`)
+var linuxUpdateNamePattern = regexp.MustCompile(`^(?:Antigravity-Studio-` + releaseVersionExpression + `-linux-(?:x64|arm64)\.(?:tar\.gz|deb)|antigravity-studio-` + releaseVersionExpression + `-linux-(?:amd64|arm64)\.tar\.gz|antigravity-studio_[0-9]+\.[0-9]+\.[0-9]+(?:~[0-9A-Za-z.-]+){0,2}_(?:amd64|arm64)\.deb)$`)
 var updatePartNamePattern = regexp.MustCompile(`^\.(.+)\.[0-9]+\.part$`)
 
 // CleanOldUpdateFiles 仅清理已知命名的旧更新包及其临时文件，保留当前资产及其临时文件。

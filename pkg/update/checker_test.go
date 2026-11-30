@@ -122,10 +122,17 @@ func TestUpdateAssetSelectionMatchesMyGoProductAndPlatform(t *testing.T) {
 }
 
 func TestPublishedReleaseNamingBoundary(t *testing.T) {
-	for _, tc := range []struct{ os, arch, suffix string }{
-		{"darwin", "arm64", "macos-arm64.dmg"},
-		{"darwin", "amd64", "macos-x64.dmg"},
-		{"windows", "amd64", "windows-x64.exe"},
+	for _, tc := range []struct {
+		os, arch, suffix string
+		canLaunch        bool
+	}{
+		{"darwin", "arm64", "macos-arm64.dmg", true},
+		{"darwin", "amd64", "macos-x64.dmg", true},
+		{"windows", "amd64", "windows-x64.exe", true},
+		{"linux", "amd64", "linux-x64.tar.gz", false},
+		{"linux", "amd64", "linux-x64.deb", false},
+		{"linux", "arm64", "linux-arm64.tar.gz", false},
+		{"linux", "arm64", "linux-arm64.deb", false},
 	} {
 		for _, version := range []string{"1.11.0", "1.12.0", "1.13.0"} {
 			name := "Antigravity-Studio-" + version + "-" + tc.suffix
@@ -135,7 +142,8 @@ func TestPublishedReleaseNamingBoundary(t *testing.T) {
 			if got := ResolvePlatformAsset(r, tc.os, tc.arch); (got != nil) != want {
 				t.Errorf("unexpected selection for %s: %+v", name, got)
 			}
-			if canLaunchInstaller(tc.os, tc.arch, name) != want {
+			wantLaunch := want && tc.canLaunch
+			if canLaunchInstaller(tc.os, tc.arch, name) != wantLaunch {
 				t.Errorf("unexpected installer eligibility: %s", name)
 			}
 			otherArch := "arm64"
@@ -423,6 +431,10 @@ func TestDownloaderCleansOnlyKnownOldAssets(t *testing.T) {
 		"Antigravity Studio 1.2.0 arm64.dmg":                    false,
 		"Antigravity Studio Setup 1.2.0 amd64.exe":              false,
 		"Antigravity-Studio-1.12.0-windows-x64.exe":             false,
+		"Antigravity-Studio-1.19.2-linux-x64.deb":               false,
+		"Antigravity-Studio-1.19.2-linux-x64.tar.gz":            false,
+		"Antigravity-Studio-1.19.2-linux-arm64.deb":             false,
+		".Antigravity-Studio-1.19.2-linux-x64.deb.123.part":     false,
 		"antigravity-studio-setup-1.12.0-amd64.exe":             false,
 		"antigravity-studio-1.12.0-arm64.dmg":                   false,
 		"antigravity-studio-1.2.0-linux-arm64.tar.gz":           false,
