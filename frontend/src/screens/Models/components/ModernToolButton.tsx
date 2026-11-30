@@ -49,7 +49,7 @@ export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
       disabled={disabled}
       loading={isLoading}
       icon={animatedIcon ?? icon}
-      {...(events as any)}
+      {...events}
       onClick={disabled ? undefined : onClick}
       className={className}
     >

@@ -1,5 +1,6 @@
 import { resolveEditorTarget, tryParseUrl, type EditorOptions, type useEditorDraft, type useEditorDiscovery } from './useProviderEditorDraft';
 import { useCallback, useState } from 'react';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { suggestedEndpoints } from '../../../domain/model/providerUtils';
 import {
@@ -7,8 +8,8 @@ import {
 } from '../configMapper';
 import type {
   Provider, ProviderProtocol,
-  PresetProviderTemplate,
 } from '../../../domain/model/types';
+import type { ProviderPresetTemplate } from '../../../types/ipc';
 
 export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDraft>) {
   const {
@@ -17,7 +18,7 @@ export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDra
   } = form;
 
   const handleSelectPreset = useCallback(
-    (preset: PresetProviderTemplate) => {
+    (preset: ProviderPresetTemplate) => {
       const proto = (preset.protocol as ProviderProtocol) || 'openai_chat_completions';
       const { models: sugModels, generate: sugGen } = suggestedEndpoints(
         preset.default_base_url || '',
@@ -142,8 +143,8 @@ export function useProviderSave(
         notify.success(`服务商「${finalProvider.name}」与 ${bindings.length} 款模型已保存`);
         onDismiss();
       }
-    } catch (err: any) {
-      patchDraft({ saveError: err?.message || '保存服务商失败' });
+    } catch (err: unknown) {
+      patchDraft({ saveError: readErrorMessage(err) || '保存服务商失败' });
     } finally {
       setIsSaving(false);
     }

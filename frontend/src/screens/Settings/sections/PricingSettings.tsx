@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Trash2, DollarSign, Pencil, Tag } from 'lucide-react';
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { SettingRow } from '../../../components/SettingRow';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -173,8 +174,8 @@ export function PricingOverrideSettings({
                         await StudioApi.setModelPricingOverride(ruleKey, null);
                         await useConfigStore.getState().fetchConfig();
                         notify.success(s.usagePricingResetSuccess);
-                      } catch (err: any) {
-                        notify.error(t('usagePricingSaveFailed', { error: err?.message || s.commonUnknownError }));
+                      } catch (err: unknown) {
+                        notify.error(t('usagePricingSaveFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
                       }
                     }}
                     className="p-1.5 rounded-lg text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] transition-colors cursor-pointer"

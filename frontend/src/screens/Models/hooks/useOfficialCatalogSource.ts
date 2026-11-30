@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { I18nDictionary } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
@@ -13,7 +15,7 @@ import type {
   GroupedOfficialModel,
   OfficialCatalogModel,
 } from '../../../domain/model/types';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
 import { sortAccountsByTier } from '../../../domain/quota/tierBadgeStyle';
 import {
   resolveOfficialCatalogHostState,
@@ -24,12 +26,12 @@ interface CatalogSourceParams {
   activeConfig: AppConfig | null;
   accounts: AccountInfo[];
   quotas?: Record<string, AccountQuotaSnapshot | undefined>;
-  hosts: any[];
+  hosts: HostDetailedStatus[];
   hostsLoaded: boolean;
   isPrivacyMode: boolean;
   disabledCatalogModelIds: string[];
   setOfficialTestSummaryText: (text: string | null) => void;
-  s: Record<string, string>;
+  s: I18nDictionary;
 }
 
 function useCatalogSnapshot() {
@@ -48,7 +50,7 @@ function useCatalogSnapshot() {
 
   const officialCatalogModels = useMemo<OfficialCatalogModel[]>(() => {
     if (!storeCatalog?.models || storeCatalog.models.length === 0) return [];
-    return (storeCatalog.models as any[]).map(toFrontendOfficialModel);
+    return storeCatalog.models.map(toFrontendOfficialModel);
   }, [storeCatalog]);
 
   return {
@@ -221,7 +223,7 @@ function useCatalogSync(
       }
       await useModelStore.getState().refreshOfficialCatalog();
       if (source === useModelStore.getState().catalogSource) notify.success(s.modelsOfficialSynced);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (source !== useModelStore.getState().catalogSource) return;
       setOfficialModelsError(String(err));
       notify.error(maskTextEmails(String(err), isPrivacyMode));
@@ -343,8 +345,8 @@ function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnTyp
             ? `已启用模型「${group.baseName}」`
             : `已停用模型「${group.baseName}」`
         );
-      } catch (err: any) {
-        notify.error(`切换模型状态失败: ${err?.message || '未知错误'}`);
+      } catch (err: unknown) {
+        notify.error(`切换模型状态失败: ${readErrorMessage(err) || '未知错误'}`);
       } finally {
         setPendingDisabledOverrides((prev) => {
           let changed = false;

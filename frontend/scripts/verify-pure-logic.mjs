@@ -10,6 +10,7 @@
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { loadRelayDialog } from './account-dialog-harness.mjs';
+import { readErrorMessage } from '../src/utils/errorMessage.ts';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -921,7 +922,7 @@ async function main() {
     }).outputText;
     const makeSaveHandler = new Function('context', `
       const { useCallback, StudioApi, applyConfig, onSaveConfig, setSelectedTabId,
-        editingSingleModel, providerModelBindings, resolveProviderBindingsForSave } = context;
+        editingSingleModel, providerModelBindings, resolveProviderBindingsForSave, readErrorMessage } = context;
       ${saveHandlerCode}
       return handler;
     `);
@@ -982,6 +983,7 @@ async function main() {
       const calls = [];
       const effects = [];
       const handler = makeSaveHandler({
+        readErrorMessage,
         useCallback: (callback) => callback,
         StudioApi: {
           saveProviderWithBindings: async (provider, savedBindings) => {
@@ -1356,7 +1358,7 @@ async function main() {
       const code = ts.transpileModule(`${statusMapper.getText(connectionTestsSource)}\nconst ${name} = ${initializer};`, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
       }).outputText;
-      return new Function(...Object.keys(context), code + `\nreturn ${name};`)(...Object.values(context));
+      return new Function('readErrorMessage', ...Object.keys(context), code + `\nreturn ${name};`)(readErrorMessage, ...Object.values(context));
     };
     const runModelTest = async (batch, result, reject = false, pendingBindingIds = []) => {
       const notices = [];

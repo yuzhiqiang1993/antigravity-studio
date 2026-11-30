@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import type { TranslationContext } from '../../../i18n';
 import type { AccountInfo } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import type { AccountWakeProgress, AccountWakeStep, AccountWakeTarget } from './AccountWakeComponents';
@@ -27,7 +29,7 @@ export function useSingleAccountWakeSession(params: {
   accountId: string | null | undefined;
   targetAccount: AccountInfo | null;
   defaultPrompt: string;
-  t: (key: any, vars?: any) => string;
+  t: TranslationContext['t'];
   onEnterResults: () => void;
 }) {
   const { enabled, accountId, targetAccount, defaultPrompt, t, onEnterResults } = params;
@@ -81,8 +83,8 @@ export function useSingleAccountWakeSession(params: {
           },
         },
       });
-    } catch (err: any) {
-      notify.error(err?.message || t('accountsWakeStatusFailed'));
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
     }
   }, [targetAccount, t]);
 
@@ -170,7 +172,7 @@ function useSingleWakeSubscription(
 function useStartSingleWake(
   targetAccount: AccountInfo | null,
   setStartedAtMs: Dispatch<SetStateAction<number>>,
-  t: (key: any, vars?: any) => string,
+  t: TranslationContext['t'],
 ) {
   return useCallback(
     async (targets: AccountWakeTarget[], cfg: SingleAccountWakeConfig) => {
@@ -222,16 +224,16 @@ function useStartSingleWake(
           }
           void useAccountStore.getState().fetchAccounts().catch(() => { });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (!singleWakeSessions.get(id)?.progress.isRunning) return;
-        notify.error(err?.message || t('accountsWakeStatusFailed'));
+        notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
         updateSingleWakeProgress(id, {
           isRunning: false,
           totalCount: 1,
           finishedCount: 1,
           successCount: 0,
           failedCount: 1,
-          states: { [id]: { isSelected: true, status: 'FAILED', errorMessage: err?.message } },
+          states: { [id]: { isSelected: true, status: 'FAILED', errorMessage: readErrorMessage(err) } },
         });
       }
     },

@@ -4,6 +4,7 @@ import type { RuntimePerformanceSnapshot } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/usePageVisibility';
 import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
 
@@ -44,8 +45,8 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
           ? s.settingsMemoryTrimSuccessWithFreed.replace('$freedMb', formatMB(stats.freed_alloc_bytes))
           : s.settingsMemoryTrimSuccess,
       );
-    } catch (err: any) {
-      notify.error(err?.message || s.commonError);
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || s.commonError);
     } finally {
       setIsTrimming(false);
     }

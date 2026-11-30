@@ -3,6 +3,7 @@ import type { I18nDictionary } from '../../i18n';
 import { StudioApi } from '../../ipc/bindings';
 import type { ModelTestResult } from '../../types/ipc';
 import { useModelStore } from '../../stores/useModelStore';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../utils/privacy';
@@ -61,12 +62,12 @@ function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' |
       setOfficialTestSummaryText(summary);
       setIsOfficialTestSuccess(true);
       notify.success(summary);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (source !== useModelStore.getState().catalogSource) return;
       const failedText = s.modelsTestFailed || '连通失败';
       setOfficialTestSummaryText(failedText);
       setIsOfficialTestSuccess(false);
-      notify.error(maskTextEmails(`${failedText}: ${err?.message || '未知异常'}`, usePrivacyStore.getState().isPrivacyMode));
+      notify.error(maskTextEmails(`${failedText}: ${readErrorMessage(err) || '未知异常'}`, usePrivacyStore.getState().isPrivacyMode));
     } finally {
       setIsTestingOfficial(false);
     }
@@ -119,8 +120,8 @@ function useProviderBatchTest(probes: ReturnType<typeof useProviderProbeState>) 
         } else {
           notify.warning(`测试完成：${successCount} 款成功，${total - successCount} 款异常`);
         }
-      } catch (err: any) {
-        notify.error(`批量测试失败: ${err?.message || '未知错误'}`);
+      } catch (err: unknown) {
+        notify.error(`批量测试失败: ${readErrorMessage(err) || '未知错误'}`);
       } finally {
         if (pendingBindingIds.length > 0) {
           setModelTestStatuses((prev) => {
@@ -201,22 +202,22 @@ function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
           });
           notify.error(`模型「${modelLabel}」连通失败: ${error}`);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         setModelTestStatuses((prev) => ({
           ...prev,
           [model.binding_id]: {
             bindingId: model.binding_id,
             status: 'ERROR',
             latencyMs: Math.round(performance.now() - startTime),
-            error: err?.message || '测试失败',
+            error: readErrorMessage(err) || '测试失败',
           },
         }));
         setFailureDetail({
           modelName: modelLabel,
-          errorMessage: err?.message || '网络连接中断',
+          errorMessage: readErrorMessage(err) || '网络连接中断',
           onRetry: () => handleTestSingleModel(model),
         });
-        notify.error(`测试异常: ${err?.message || '网络中断'}`);
+        notify.error(`测试异常: ${readErrorMessage(err) || '网络中断'}`);
       }
     },
     []
@@ -275,14 +276,14 @@ function useFailedModelRetry(probes: ReturnType<typeof useProviderProbeState>) {
               const status = toModelTestStatus(model.binding_id, res, elapsed);
               if (status.status === 'SUCCESS') recoveredCount += 1;
               setModelTestStatuses((prev) => ({ ...prev, [model.binding_id]: status }));
-            } catch (err: any) {
+            } catch (err: unknown) {
               setModelTestStatuses((prev) => ({
                 ...prev,
                 [model.binding_id]: {
                   bindingId: model.binding_id,
                   status: 'ERROR',
                   latencyMs: Math.round(performance.now() - startTime),
-                  error: err?.message || '网络连接中断',
+                  error: readErrorMessage(err) || '网络连接中断',
                 },
               }));
             } finally {

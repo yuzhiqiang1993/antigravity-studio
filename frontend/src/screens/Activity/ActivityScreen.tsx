@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { StudioApi } from '../../ipc/bindings';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { ActivityPaginationBar, ActivityTopHeader } from './ActivitySummaryStrip';
 import type { CustomDateRange } from '../../types/ipc';
 import { isFilterActive } from '../../domain/activity/activityFilters';
@@ -23,16 +24,16 @@ function useActivityPreferences() {
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
-  const modelConfig = useConfigStore((state) => state.config);
+  const cfg = useConfigStore((state) => state.config);
   useEffect(() => {
-    const cfg = modelConfig as any;
+
     if (!cfg) return;
     if (typeof cfg.activity_auto_scroll === 'boolean') {
       setAutoScroll(cfg.activity_auto_scroll);
     }
     setCollectNonChatLogs(cfg.collect_non_chat_logs === true);
     setRetentionDays(cfg.activity_retention_days > 0 ? Math.min(cfg.activity_retention_days, 30) : 30);
-  }, [modelConfig]);
+  }, [cfg]);
 
   const handleToggleAutoScroll = useCallback((next: boolean) => {
     setAutoScroll(next);
@@ -54,18 +55,18 @@ function useLogSelection({ logs, changeTimeRange: rawChangeTimeRange, resetAfter
 
   const handleClearLogs = () => {
     notify.confirm({
-      title: t('activityClearConfirmTitle' as never) || '清空日志记录',
+      title: t('activityClearConfirmTitle') || '清空日志记录',
       message: t('activityClearAllConfirmMessage'),
-      confirmLabel: t('commonClear' as never) || '确认清空',
+      confirmLabel: t('commonClear') || '确认清空',
       isDestructive: true,
       onConfirm: async () => {
         try {
           await StudioApi.clearLogs();
-          notify.success(t('activityClearSuccess' as never) || '调用日志已清空');
+          notify.success(t('activityClearSuccess') || '调用日志已清空');
           setSelectedLog(null);
           resetAfterClear();
-        } catch (err: any) {
-          notify.error(err?.message || '清空日志失败');
+        } catch (err) {
+          notify.error(readErrorMessage(err) || '清空日志失败');
         }
       },
     });
@@ -105,7 +106,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;
-  const stats: ActivityStatsSnapshot = (pageData as any)?.statistics || createDefaultActivityStats(total);
+  const stats: ActivityStatsSnapshot = pageData?.statistics || createDefaultActivityStats(total);
   const hasActiveQuery = isFilterActive(filter) || searchTerm.trim().length > 0;
   const retentionLabel =
     retentionDays == null ? s.activityRetainedLogsOnly : t('activityRetentionDays', { days: retentionDays });

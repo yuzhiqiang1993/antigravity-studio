@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { StudioApi } from '../../ipc/bindings';
 import { useOverviewStore } from '../../stores/useOverviewStore';
 import { useUpstreamHealthStore } from '../../stores/useUpstreamHealthStore';
@@ -144,12 +145,12 @@ function useHostLaunchPreflightActions(
         kind: 'success',
         message: i18nRef.current.t('hostLaunchPreflightRecoveredLaunchedNotice', { hostName: hostTitle }),
       });
-    } catch (err: any) {
+    } catch (err) {
       const curS = i18nRef.current.s;
       notify.error(
         curS.hostActionFailed
           .replace("$host", hostTitle)
-          .replace("$error", err?.message || curS.commonUnknownError),
+          .replace("$error", readErrorMessage(err) || curS.commonUnknownError),
       );
     } finally {
       setIsRetryingPreflight(false);
@@ -169,12 +170,12 @@ function useHostLaunchPreflightActions(
         kind: 'warning',
         message: i18nRef.current.t('hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle }),
       });
-    } catch (err: any) {
+    } catch (err) {
       const curS = i18nRef.current.s;
       notify.error(
         curS.hostActionFailed
           .replace("$host", hostTitle)
-          .replace("$error", err?.message || curS.commonUnknownError),
+          .replace("$error", readErrorMessage(err) || curS.commonUnknownError),
       );
     } finally {
       hostOperationInFlight.current = false;
@@ -360,12 +361,12 @@ export function useHostOperations({ s, t }: TranslationContext) {
         }
       }
       await runHostProcessControl(hostKey, action);
-    } catch (err: any) {
+    } catch (err) {
       const curS = i18nRef.current.s;
       notify.error(
         curS.hostActionFailed
           .replace("$host", hostTitle)
-          .replace("$error", err?.message || curS.commonUnknownError),
+          .replace("$error", readErrorMessage(err) || curS.commonUnknownError),
       );
     } finally {
       hostOperationInFlight.current = false;
@@ -384,9 +385,9 @@ export function useHostOperations({ s, t }: TranslationContext) {
     try {
       const result = await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
       notifyHostToggleResult(hostKey, targetEnabled, result, i18nRef.current, setRestartGuidePrompt);
-    } catch (err: any) {
+    } catch (err) {
       const cur = i18nRef.current;
-      notify.error(cur.t('overviewProxyToggleFailed', { error: err?.message || cur.s.commonUnknownError || "未知错误" }));
+      notify.error(cur.t('overviewProxyToggleFailed', { error: readErrorMessage(err) || cur.s.commonUnknownError || "未知错误" }));
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);

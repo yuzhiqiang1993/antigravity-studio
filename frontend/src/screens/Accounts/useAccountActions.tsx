@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import type { AccountInfo } from '../../types';
 import { StudioApi, type AccountExportFormat } from '../../ipc/bindings';
 import { useAccountStore } from '../../stores/useAccountStore';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { notify } from '../../stores/useNotificationStore';
 import { TranslationParams, I18nKey, useTranslation } from '../../i18n';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -41,8 +42,8 @@ export function useAccountActions({
         await StudioApi.togglePinAccount(accountId);
         onRefresh();
         notify.success(t('noticePinUpdated'));
-      } catch (err: any) {
-        notify.error(err?.message || t('commonError'));
+      } catch (err: unknown) {
+        notify.error(readErrorMessage(err) || t('commonError'));
       }
     },
     [onRefresh, t]
@@ -57,8 +58,8 @@ export function useAccountActions({
         notify.info(t('noticeCleanAccountsNone'));
       }
       onRefresh();
-    } catch (err: any) {
-      notify.error(err?.message || t('noticeCleanAccountsFailed', { error: t('commonError') }));
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || t('noticeCleanAccountsFailed', { error: t('commonError') }));
     }
   }, [onRefresh, t]);
 
@@ -160,8 +161,8 @@ function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) =>
       } else {
         notify.info(t('noticeQuotasRefreshEmpty'));
       }
-    } catch (err: any) {
-      notify.error(t('noticeQuotasUpdateFailedAll', { error: err?.message || t('commonError') }));
+    } catch (err: unknown) {
+      notify.error(t('noticeQuotasUpdateFailedAll', { error: readErrorMessage(err) || t('commonError') }));
     }
   }, [isPrivacyMode, t]);
 
@@ -176,8 +177,8 @@ function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) =>
           return;
         }
         notify.success(t('noticeQuotaRefreshedSingle'));
-      } catch (err: any) {
-        notify.error(t('noticeQuotaRefreshFailedSingle', { error: err?.message || t('commonError') }));
+      } catch (err: unknown) {
+        notify.error(t('noticeQuotaRefreshFailedSingle', { error: readErrorMessage(err) || t('commonError') }));
       }
     },
     [t]
@@ -239,8 +240,8 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
             }
             onRefresh();
             notify.success(t('noticeAccountRemoved'));
-          } catch (err: any) {
-            notify.error(err?.message || t('commonError'));
+          } catch (err: unknown) {
+            notify.error(readErrorMessage(err) || t('commonError'));
           }
         },
       });

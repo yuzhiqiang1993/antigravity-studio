@@ -4,6 +4,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
@@ -149,8 +150,8 @@ function useAuthorizationFlow(
               onClose();
             }
           })
-          .catch((waitErr: any) => {
-            const msg = typeof waitErr === 'string' ? waitErr : String(waitErr?.message || '');
+          .catch((waitErr: unknown) => {
+            const msg = typeof waitErr === 'string' ? waitErr : (readErrorMessage(waitErr) || '');
             if (msg.includes('取消')) return;
             setIsAuthorizing(false);
             if (msg) {
@@ -162,8 +163,8 @@ function useAuthorizationFlow(
       } else {
         notify.error(t('accountsAuthFailed') || '启动 Google 授权失败');
       }
-    } catch (err: any) {
-      notify.error(`${t('accountsAuthFailed') || '启动授权失败'}: ${err?.message || '未知错误'}`);
+    } catch (err: unknown) {
+      notify.error(`${t('accountsAuthFailed') || '启动授权失败'}: ${readErrorMessage(err) || '未知错误'}`);
     }
   };
 
@@ -195,8 +196,8 @@ function useAuthorizationFlow(
       resetAll();
       onSuccess();
       onClose();
-    } catch (err: any) {
-      notify.error(`授权码无效: ${err?.message || '请确认粘贴了完整的回调 URL 或 code'}`);
+    } catch (err: unknown) {
+      notify.error(`授权码无效: ${readErrorMessage(err) || '请确认粘贴了完整的回调 URL 或 code'}`);
     } finally {
       setIsSubmittingCallback(false);
     }
@@ -229,8 +230,8 @@ function useCredentialImport(
       } else {
         notify.error('未能识别或兑换有效的账号凭据');
       }
-    } catch (err: any) {
-      notify.error(`导入失败: ${err?.message || '请检查 Token 有效性'}`);
+    } catch (err: unknown) {
+      notify.error(`导入失败: ${readErrorMessage(err) || '请检查 Token 有效性'}`);
     } finally {
       setIsSubmittingManual(false);
     }

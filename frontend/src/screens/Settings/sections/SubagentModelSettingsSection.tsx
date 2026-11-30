@@ -27,7 +27,7 @@ function useSubagentCatalogCandidates(config: AppConfig | null) {
   const [isEnsuringCatalog, setIsEnsuringCatalog] = useState(false);
 
   const officialModels = useMemo<OfficialCatalogModel[]>(
-    () => (rawOfficialModels ? (rawOfficialModels as any[]).map(toFrontendOfficialModel) : []),
+    () => (rawOfficialModels ? rawOfficialModels.map(toFrontendOfficialModel) : []),
     [rawOfficialModels],
   );
 

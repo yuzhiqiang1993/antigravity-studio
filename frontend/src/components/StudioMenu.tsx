@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
-import type { Animation, Interaction } from 'react-useanimations';
+import type { Animation, EventProps, Interaction } from 'react-useanimations';
 import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 
 /**
@@ -182,7 +182,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
         ? 'var(--studio-text-accent, #075985)'
         : 'var(--studio-text-primary, #0F172A)';
 
-  const renderContent = (events: any = {}, animatedIconNode?: React.ReactNode) => (
+  const renderContent = (events: Partial<EventProps> = {}, animatedIconNode?: React.ReactNode) => (
     <button
       type="button"
       role="menuitem"

@@ -136,8 +136,7 @@ function useActiveSessionMap() {
   const activeSessionMap = useMemo(() => {
     const map = new Map<string, string>();
     const en = language === 'en-US';
-    for (const s of activeSessions) {
-      const raw: any = s;
+    for (const raw of activeSessions) {
       if (raw.is_retiring || raw.phase === 'completed') continue;
       const rawSid = String(raw.session_id || raw.id || '').trim();
       const sid = rawSid.includes('::') ? rawSid.split('::')[0].trim() : rawSid;
@@ -145,13 +144,13 @@ function useActiveSessionMap() {
       const label = resolveLiveSessionActionLabel(
         {
           phase: raw.flow_phase || raw.phase,
-          actionKind: raw.action_kind || raw.actionKind,
-          toolCallName: raw.tool_call_name || raw.toolCallName,
-          actionLabel: raw.action_label || raw.actionLabel,
+          actionKind: raw.action_kind || ('actionKind' in raw && typeof raw.actionKind === 'string' ? raw.actionKind : undefined),
+          toolCallName: raw.tool_call_name || ('toolCallName' in raw && typeof raw.toolCallName === 'string' ? raw.toolCallName : undefined),
+          actionLabel: raw.action_label || ('actionLabel' in raw && typeof raw.actionLabel === 'string' ? raw.actionLabel : undefined),
           backgroundTaskCount:
             typeof raw.background_task_count === 'number'
               ? raw.background_task_count
-              : typeof raw.backgroundTaskCount === 'number'
+              : 'backgroundTaskCount' in raw && typeof raw.backgroundTaskCount === 'number'
                 ? raw.backgroundTaskCount
                 : undefined,
         },

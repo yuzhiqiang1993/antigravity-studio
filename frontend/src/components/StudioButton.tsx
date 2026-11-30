@@ -2,7 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Loader2 } from 'lucide-react';
-import type { Animation, Interaction } from 'react-useanimations';
+import type { Animation, EventProps, Interaction } from 'react-useanimations';
 import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 
 export type StudioButtonVariant =
@@ -82,7 +82,7 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
   const defaultIconSize = size === 'xs' ? 14 : size === 'sm' ? 16 : size === 'lg' ? 20 : 18;
   const isInteractive = !disabled && !loading;
 
-  const renderButton = (events: Partial<any> = {}, animatedIcon?: React.ReactNode) => {
+  const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => {
     const buttonProps: React.ButtonHTMLAttributes<HTMLButtonElement> = {
       ...props,
       ...(isInteractive ? events : {}),

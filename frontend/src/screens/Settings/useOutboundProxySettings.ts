@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import type { AppConfig } from "../../types";
 import { useTranslation } from "../../i18n";
+import { readErrorMessage } from "../../utils/errorMessage";
 import { StudioApi } from "../../ipc/bindings";
 import { useConfigStore } from "../../stores/useConfigStore";
 import { notify } from "../../stores/useNotificationStore";
@@ -87,16 +88,16 @@ export function useOutboundProxySettings({
       } else {
         notify.error(t('settingsOutboundTestFailed', { error: res?.error || s.commonUnknown }));
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setOutboundTestResult({
         success: false,
         latency_ms: 0,
         direct: false,
         fell_back_to_direct: false,
         session_verified: false,
-        error: err?.message || "网络探测异常",
+        error: readErrorMessage(err) || "网络探测异常",
       });
-      notify.error(t('settingsOutboundTestFailed', { error: err?.message || s.commonUnknown }));
+      notify.error(t('settingsOutboundTestFailed', { error: readErrorMessage(err) || s.commonUnknown }));
     } finally {
       setIsTestingOutbound(false);
     }

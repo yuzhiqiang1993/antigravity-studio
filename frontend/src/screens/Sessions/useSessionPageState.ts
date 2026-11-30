@@ -4,6 +4,7 @@ import { notify } from '../../stores/useNotificationStore';
 import type { SessionItem } from '../../types/ipc';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from '../../i18n';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useConfigStore } from '../../stores/useConfigStore';
@@ -179,7 +180,7 @@ export function useSessionPageState({
     try {
       await StudioApi.updateSessionAutoRefresh(seconds);
       saveSucceeded = true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       setUiState((prev) => ({
         ...prev,
         autoRefreshIntervalSeconds: resolveAutoRefreshAfterSaveFailure(
@@ -188,7 +189,7 @@ export function useSessionPageState({
           saveSucceeded
         ),
       }));
-      notify.error(err?.message || '保存自动刷新周期失败');
+      notify.error(readErrorMessage(err) || '保存自动刷新周期失败');
     }
   };
 

@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
 import type { NetworkCheck, NetworkDiagnosis } from '../../../types/ipc';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type I18nDictionary, type I18nKey } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { SettingsCard } from '../../../components/SettingRow';
 
@@ -23,7 +24,7 @@ import { SettingsCard } from '../../../components/SettingRow';
  */
 
 /** 各环节的本地化标题，与后端探测 ID 一一对应。 */
-const CHECK_LABEL_KEY: Record<string, string> = {
+const CHECK_LABEL_KEY: Partial<Record<string, I18nKey>> = {
   system_dns: 'settingsNetworkDiagCheckSystemDNS',
   direct_dns: 'settingsNetworkDiagCheckDirectDNS',
   direct_tls: 'settingsNetworkDiagCheckDirectTLS',
@@ -31,7 +32,7 @@ const CHECK_LABEL_KEY: Record<string, string> = {
 };
 
 /** 命中规则 → 文案键前缀，避免在组件里堆条件分支。 */
-const ISSUE_KEY: Record<string, string> = {
+const ISSUE_KEY: Partial<Record<string, `settingsNetworkDiagIssue${string}`>> = {
   system_dns_intercepted: 'settingsNetworkDiagIssueSystemDNSIntercepted',
   dns_misconfigured: 'settingsNetworkDiagIssueDNSMisconfigured',
   needs_proxy: 'settingsNetworkDiagIssueNeedsProxy',
@@ -87,8 +88,7 @@ function toneOf(status: string): Tone {
 }
 
 export const NetworkDiagnosisCard: React.FC = () => {
-  const { s } = useTranslation();
-  const str: Record<string, string> = s as any;
+  const { s: str } = useTranslation();
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<NetworkDiagnosis | null>(null);
   const [aiAdvice, setAiAdvice] = useState('');
@@ -110,10 +110,11 @@ export const NetworkDiagnosisCard: React.FC = () => {
       void StudioApi.explainNetworkDiagnosis(diag).then((text) => {
         if (text && token === runToken.current) setAiAdvice(text);
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (token !== runToken.current) return;
-      setError(e?.message || String(e));
-      notify.error(`${str.settingsNetworkDiagTitle || '网络体检'}：${e?.message || e}`);
+      const message = readErrorMessage(e) || String(e);
+      setError(message);
+      notify.error(`${str.settingsNetworkDiagTitle || '网络体检'}：${message}`);
     } finally {
       if (token === runToken.current) setRunning(false);
     }
@@ -178,8 +179,12 @@ export const NetworkDiagnosisCard: React.FC = () => {
   );
 };
 
+function lookupIssueText(dict: I18nDictionary, key: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key as I18nKey] : undefined;
+}
+
 interface DiagnosisConclusionProps {
-  str: Record<string, string>;
+  str: I18nDictionary;
   result: NetworkDiagnosis | null;
   aiAdvice: string;
 }
@@ -199,9 +204,9 @@ function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps
   const tone = toneOf(result?.status || 'ok');
   const style = TONE_STYLE[tone];
   const StatusIcon = TONE_ICON[tone];
-  const title = result ? str[prefix ? `${prefix}Title` : 'settingsNetworkDiagOkTitle'] : '';
-  const evidence = prefix ? str[`${prefix}Evidence`] : '';
-  const advice = str[prefix ? `${prefix}Advice` : 'settingsNetworkDiagOkAdvice'];
+  const title = !result ? '' : prefix ? lookupIssueText(str, `${prefix}Title`) : str.settingsNetworkDiagOkTitle;
+  const evidence = prefix ? lookupIssueText(str, `${prefix}Evidence`) : '';
+  const advice = prefix ? lookupIssueText(str, `${prefix}Advice`) : str.settingsNetworkDiagOkAdvice;
   const command = ISSUE_COMMAND[issue];
 
   return (
@@ -253,7 +258,7 @@ function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps
 
 interface DiagnosisChecksProps {
   result: NetworkDiagnosis | null;
-  str: Record<string, string>;
+  str: I18nDictionary;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
   expanded: boolean;
 }
@@ -284,6 +289,7 @@ function DiagnosisChecks({ result, str, setExpanded, expanded }: DiagnosisChecks
       {expanded && (
         <ul className="mt-2 flex flex-col gap-1">
           {checks.map((check: NetworkCheck) => {
+            const labelKey = CHECK_LABEL_KEY[check.id];
             const checkTone = toneOf(check.status);
             const checkStyle = TONE_STYLE[checkTone];
             return (
@@ -302,7 +308,7 @@ function DiagnosisChecks({ result, str, setExpanded, expanded }: DiagnosisChecks
                   }}
                 />
                 <span className="min-w-0 flex-1 truncate text-[var(--md-sys-color-on-surface)]">
-                  {str[CHECK_LABEL_KEY[check.id]] || check.id}
+                  {(labelKey && str[labelKey]) || check.id}
                 </span>
                 <span
                   className="shrink-0 font-mono text-[11px] tabular-nums"

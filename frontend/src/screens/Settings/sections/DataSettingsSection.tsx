@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Database, Folder, Trash2, FileText, BarChart2, RefreshCw } from 'lucide-react';
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
@@ -164,8 +165,8 @@ function useActivityLogStorage() {
           notify.success(s.settingsDataClearLogsSuccess || '已清空全部调用日志');
           // 清空会触发 WAL checkpoint，体积需要重新采样才能反映真实占用
           void refreshDbSize();
-        } catch (err: any) {
-          notify.error(t('settingsDataClearLogsFailed', { error: err?.message || s.commonUnknownError }));
+        } catch (err: unknown) {
+          notify.error(t('settingsDataClearLogsFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
         }
       },
     });

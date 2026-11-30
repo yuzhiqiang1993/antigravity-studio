@@ -1,4 +1,5 @@
 import { useTranslation } from '../../i18n';
+import { readErrorMessage } from '../../utils/errorMessage';
 import { useCallback } from 'react';
 import { notify } from '../../stores/useNotificationStore';
 import { StudioApi } from '../../ipc/bindings';
@@ -27,8 +28,8 @@ export function useSessionMutations({
     try {
       await StudioApi.renameSession(renameTargetSession.id, newTitle);
       notify.success(t('sessionsRenameSuccess', { title: newTitle.trim() || newTitle }));
-    } catch (err: any) {
-      mutationError = err?.message || '重命名失败';
+    } catch (err: unknown) {
+      mutationError = readErrorMessage(err) || '重命名失败';
       throw err;
     } finally {
       await loadSessionsAfterMutation();
@@ -44,8 +45,8 @@ export function useSessionMutations({
       try {
         await StudioApi.moveSessionWorkspace(session.id, targetWorkspace);
         movedCount++;
-      } catch (err: any) {
-        failures.push(`${session.title}: ${err?.message || t('sessionsMoveWorkspaceFailed', { error: t('commonUnknownError') })}`);
+      } catch (err: unknown) {
+        failures.push(`${session.title}: ${readErrorMessage(err) || t('sessionsMoveWorkspaceFailed', { error: t('commonUnknownError') })}`);
       }
     }
     await loadSessionsAfterMutation();
@@ -81,8 +82,8 @@ function useSessionRowActions(
       try {
         await StudioApi.togglePinSession(sessionId);
         await loadSessionsAfterMutation();
-      } catch (err: any) {
-        notify.error(err?.message || '切换置顶失败');
+      } catch (err: unknown) {
+        notify.error(readErrorMessage(err) || '切换置顶失败');
       }
     },
     [loadSessionsAfterMutation]
@@ -93,8 +94,8 @@ function useSessionRowActions(
     try {
       const targetPath = session.directoryPath || session.workspacePath || '';
       await StudioApi.revealInFileManager(targetPath);
-    } catch (err: any) {
-      notify.error(err?.message || '无法在文件管理器中定位目录');
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || '无法在文件管理器中定位目录');
     }
   }, []);
 
@@ -113,8 +114,8 @@ function useSessionRowActions(
           try {
             await StudioApi.deleteSession(session.id);
             notify.success(t('sessionsDeleteSuccess', { count: 1 }));
-          } catch (err: any) {
-            mutationError = err?.message || '删除失败';
+          } catch (err: unknown) {
+            mutationError = readErrorMessage(err) || '删除失败';
           } finally {
             await loadSessionsAfterMutation();
             if (mutationError) notify.error(mutationError);
@@ -143,8 +144,8 @@ function useSessionRowActions(
         try {
           const deleted = await StudioApi.deleteSessions(sessionIds);
           notify.success(t('sessionsDeleteSuccess', { count: deleted }));
-        } catch (err: any) {
-          mutationError = err?.message || '批量删除失败';
+        } catch (err: unknown) {
+          mutationError = readErrorMessage(err) || '批量删除失败';
         } finally {
           await loadSessionsAfterMutation();
           if (mutationError) notify.error(mutationError);

@@ -6,10 +6,13 @@ import type {
   HostDetailedStatus,
   SystemSummary,
   ActiveSessionTrack,
+  AppConfig,
+  NavTab,
 } from "../../types";
 import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
 import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
+import { readErrorMessage } from "../../utils/errorMessage";
 import { resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
@@ -36,9 +39,9 @@ interface OverviewScreenProps {
   recentLogs?: ActivityLog[];
   hosts?: HostDetailedStatus[];
   activeSessions?: ActiveSessionTrack[];
-  config?: any;
+  config?: AppConfig | null;
   onRefresh?: () => void;
-  onNavigateTab?: (tab: any) => void;
+  onNavigateTab?: (tab: NavTab) => void;
   onOpenNetworkSettings?: () => void;
 }
 import {
@@ -52,7 +55,7 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
   togglePrivacyMode: () => void;
   onOpen: () => void;
   onOpenNetworkSettings?: () => void;
-  onNavigateTab?: (tab: any) => void;
+  onNavigateTab?: (tab: NavTab) => void;
 }) {
   return (
     <div
@@ -118,7 +121,7 @@ function OverviewDialogs({
   customPathDialog: React.ReactNode;
   hostOps: ReturnType<typeof useHostOperations>;
   onOpenNetworkSettings?: () => void;
-  onNavigateTab?: (tab: any) => void;
+  onNavigateTab?: (tab: NavTab) => void;
 }) {
   return (
     <>
@@ -190,8 +193,8 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       await StudioApi.migrateSharedHostEnvironment();
       notify.success(t('overviewEnvMigratedSuccess'));
       onRefresh();
-    } catch (err: any) {
-      notify.error(t('overviewEnvMigrateFailed', { error: err?.message || s.commonUnknownError || "未知错误" }));
+    } catch (err) {
+      notify.error(t('overviewEnvMigrateFailed', { error: readErrorMessage(err) || s.commonUnknownError || "未知错误" }));
     }
   };
 
@@ -222,7 +225,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         {/* 核心调度拓扑大盘：左侧宿主接驳通道 + 中央网关中枢 + 右侧目标模型 + 底部调度信息 */}
         <OverviewTopologySection
           hosts={hosts}
-          activeSessions={propActiveSessions as any}
+          activeSessions={propActiveSessions}
           summary={summary}
           recentLogs={propRecentLogs}
           isDark={isDark}

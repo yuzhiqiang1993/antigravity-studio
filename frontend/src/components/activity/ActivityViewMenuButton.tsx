@@ -8,6 +8,8 @@ import {
 } from '../StudioMenu';
 import type { ActivityListDensity, ActivityListMode } from '../../domain/activity/activityCluster';
 
+import type { I18nDictionary } from '../../i18n';
+
 export interface ActivityViewMenuButtonProps {
   density: ActivityListDensity;
   onDensityChange: (density: ActivityListDensity) => void;
@@ -15,7 +17,9 @@ export interface ActivityViewMenuButtonProps {
   onListModeChange: (mode: ActivityListMode) => void;
   en?: boolean;
   align?: 'left' | 'right';
-  s: any;
+  s: Pick<I18nDictionary,
+      'activityViewLabel' | 'activityViewDensityLabel' | 'activityViewModeLabel' |
+      'activityDensityCompact' | 'activityDensityDetailed' | 'activityModeCluster' | 'activityModeTimeline'>;
 }
 
 /**
@@ -34,7 +38,7 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
 
-  const viewLabel = (s as any).activityViewLabel || (en ? 'View' : '视图');
+  const viewLabel = s.activityViewLabel || (en ? 'View' : '视图');
   const densityLabel =
     density === 'compact'
       ? (s.activityDensityCompact || (en ? 'Compact' : '精简'))
@@ -78,7 +82,7 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
         minWidth={208}
       >
         <StudioMenuSectionLabel
-          text={(s as any).activityViewDensityLabel || (en ? 'Density' : '展示密度')}
+          text={s.activityViewDensityLabel || (en ? 'Density' : '展示密度')}
         />
         <StudioDropdownMenuItem
           text={s.activityDensityCompact || (en ? 'Compact' : '精简')}
@@ -94,7 +98,7 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
         />
         <StudioMenuDivider />
         <StudioMenuSectionLabel
-          text={(s as any).activityViewModeLabel || (en ? 'Layout' : '列表组织')}
+          text={s.activityViewModeLabel || (en ? 'Layout' : '列表组织')}
         />
         <StudioDropdownMenuItem
           text={s.activityModeCluster || (en ? 'Sessions' : '按会话')}

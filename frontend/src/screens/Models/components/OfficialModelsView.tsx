@@ -17,8 +17,8 @@ import type {
   OfficialCatalogHostPreference,
   OfficialCatalogHostResolution,
 } from '../officialHost';
+import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
-  CompressionPolicyAssignment,
   GroupedOfficialModel,
   ModelMetaInfo,
   ModelTestStatus,
@@ -33,7 +33,7 @@ export interface OfficialModelsViewProps {
   groupedModels: GroupedOfficialModel[];
   isFetching: boolean;
   disabledCatalogModelIds: string[];
-  compressionPolicyAssignments: CompressionPolicyAssignment[];
+  compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
   /** 测试汇总文案（由页面在测试完成后写入） */
   testSummary: string | null;
   isTestSuccess: boolean;

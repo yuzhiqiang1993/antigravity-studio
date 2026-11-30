@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { TranslationContext } from '../../../i18n';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
@@ -41,7 +42,7 @@ function useRelayPersistence(
       await useConfigStore.getState().fetchConfig();
       notify.success(successMessage);
       // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
-      void refreshServingState().catch((error) => {
+      void refreshServingState().catch((error: unknown) => {
         console.warn('[AccountsScreen] relay saved, refresh failed:', error);
       });
       return true;
@@ -139,7 +140,7 @@ type UseRelayConfigActionsOptions = {
   resolvedHostEmails: Record<string, string>;
   refreshServingState: () => Promise<void>;
   showRelayConfigModal?: boolean;
-  t: (key: any, vars?: Record<string, any>) => string;
+  t: TranslationContext['t'];
   language: string;
 };
 

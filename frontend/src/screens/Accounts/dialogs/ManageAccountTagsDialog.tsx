@@ -3,6 +3,7 @@ import { Tag, Plus, Pencil, Trash2, X } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 
 export interface ManageAccountTagsDialogProps {
@@ -131,8 +132,8 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
       setNewTagName('');
       setIsCreating(false);
       notify.success(t('accountsTagAddSuccess'));
-    } catch (err: any) {
-      notify.error(t('accountsTagCreateFailed', { error: err?.message || t('commonError') }));
+    } catch (err: unknown) {
+      notify.error(t('accountsTagCreateFailed', { error: readErrorMessage(err) || t('commonError') }));
     } finally {
       setBusy(false);
     }
@@ -150,8 +151,8 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
       await onRenameTag(editingTag, trimmed);
       setEditingTag(null);
       notify.success(t('accountsTagRenameSuccess'));
-    } catch (err: any) {
-      notify.error(t('accountsTagRenameFailed', { error: err?.message || t('commonError') }));
+    } catch (err: unknown) {
+      notify.error(t('accountsTagRenameFailed', { error: readErrorMessage(err) || t('commonError') }));
     } finally {
       setBusy(false);
     }
@@ -164,8 +165,8 @@ function createTagMutations(newTagName: string, tags: string[], t: (key: I18nKey
       await onDeleteTag(deletingTag);
       setDeletingTag(null);
       notify.success(t('accountsTagDeleteSuccess'));
-    } catch (err: any) {
-      notify.error(t('accountsTagDeleteFailed', { error: err?.message || t('commonError') }));
+    } catch (err: unknown) {
+      notify.error(t('accountsTagDeleteFailed', { error: readErrorMessage(err) || t('commonError') }));
     } finally {
       setBusy(false);
     }

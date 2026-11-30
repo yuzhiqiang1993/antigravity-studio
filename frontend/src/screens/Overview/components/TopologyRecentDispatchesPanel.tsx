@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ChevronDown, GitBranch } from 'lucide-react';
 import { webMotion } from '../../../utils/webMotion';
 import type { ActivityLog } from '../../../types';
+import type { I18nDictionary } from '../../../i18n';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/StudioSegmented';
 import { popElement } from '../../../components/motion/motionPrimitives';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
@@ -32,7 +33,7 @@ export interface TopologyRecentDispatchesPanelProps {
   config: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   copiedSessionId: string | null;
-  s: Record<string, string>;
+  s: I18nDictionary;
   onCopySessionId: (sessionId: string, e: React.MouseEvent) => void;
   onInspectLog: (logId: string) => void;
   onViewAllLogs?: () => void;
