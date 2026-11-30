@@ -87,7 +87,20 @@ func (t *PortHostTracker) scanPortOwner(remoteIP netip.Addr, remotePort int, loc
 		run = runProbeCommand
 	}
 	switch runtime.GOOS {
-	case "darwin", "linux":
+	case "linux":
+		if t.runCommand == nil {
+			if client, pid, err := scanPortOwnerProc(ctx, "/proc", remoteIP, remotePort, localIP, proxyPort, selfPID, classify); err == nil {
+				return client, pid
+			}
+		}
+		out, err := run(ctx, "lsof", fmt.Sprintf("-iTCP:%d", proxyPort), "-sTCP:ESTABLISHED", "-n", "-P")
+		if err != nil {
+			return "", ""
+		}
+
+		return parseLsofConnOwner(string(out), remoteIP, remotePort, localIP, proxyPort, selfPID, classify)
+
+	case "darwin":
 		out, err := run(ctx, "lsof", fmt.Sprintf("-iTCP:%d", proxyPort), "-sTCP:ESTABLISHED", "-n", "-P")
 		if err != nil {
 			return "", ""

@@ -19,7 +19,14 @@ func credentialInstallBases(host model.HostType) []string {
 		case model.HostTypeIDE:
 			return []string{"/opt/antigravity-ide", "/usr/share/antigravity-ide"}
 		case model.HostTypeExtension:
-			return []string{"/usr/share/code", "/usr/share/code-insiders", "/opt/Visual Studio Code", "/opt/visual studio code"}
+			return []string{
+				"/usr/share/code",
+				"/usr/share/code-insiders",
+				"/opt/Visual Studio Code",
+				"/opt/visual studio code",
+				"/snap/code/current/usr/share/code",
+				"/snap/code-insiders/current/usr/share/code-insiders",
+			}
 		}
 	}
 	home, err := os.UserHomeDir()

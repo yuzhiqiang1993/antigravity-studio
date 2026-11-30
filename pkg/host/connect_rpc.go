@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"regexp"
-	"runtime"
 	"sync"
 	"time"
 
@@ -231,7 +230,7 @@ func (c *ConnectRPCHandler) FindListeningPortsContext(ctx context.Context, pid i
 	if c.findListeningPorts != nil {
 		return c.findListeningPorts(ctx, pid)
 	}
-	return discoverListeningPorts(ctx, runtime.GOOS, pid, runProbeCommand)
+	return DiscoverListeningPorts(ctx, pid)
 }
 
 // ScrapeCsrfTokenFromHTML 当命令行中未携带 token 时，从 Hub 页面提取 csrfToken

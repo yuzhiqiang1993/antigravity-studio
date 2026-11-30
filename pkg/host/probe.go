@@ -48,6 +48,11 @@ func NewTestProcessSnapshot(pid int, executablePath, commandLine string) Process
 
 // DiscoverListeningPorts 查询指定 PID 监听的本地 TCP 端口列表。
 func DiscoverListeningPorts(ctx context.Context, pid int) ([]int, error) {
+	if runtime.GOOS == "linux" {
+		if ports, err := discoverListeningPortsProc(ctx, "/proc", pid); err == nil {
+			return ports, nil
+		}
+	}
 	return discoverListeningPorts(ctx, runtime.GOOS, pid, runProbeCommand)
 }
 
