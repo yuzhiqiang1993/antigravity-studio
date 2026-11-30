@@ -76,7 +76,7 @@ func (m *HostManager) detectAppDetail(p hostDetectDetailParams) string {
 		m.versionChecker.NotifyResolvedVersion("app", p.status.Version)
 	}
 	shimInstalled := false
-	if p.installation.Root != "" {
+	if p.installation.Root != "" && (runtime.GOOS == "windows" || runtime.GOOS == "darwin") {
 		bin, _ := appLanguageServerPaths(appLanguageServerRoot(p.installation), runtime.GOOS)
 		isShim := isLegacyWindowsShim
 		if runtime.GOOS == "darwin" {

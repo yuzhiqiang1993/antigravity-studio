@@ -59,7 +59,8 @@ func appLanguageServerRoot(installation hostInstallation) string {
 }
 
 func appLanguageServerPaths(root, goos string) (string, string) {
-	if goos == "windows" {
+	switch goos {
+	case "windows":
 		binDir := filepath.Join(root, "resources", "bin")
 		if _, err := os.Lstat(binDir); os.IsNotExist(err) {
 			alt := filepath.Join(root, "_", "resources", "bin")
@@ -68,9 +69,13 @@ func appLanguageServerPaths(root, goos string) (string, string) {
 			}
 		}
 		return filepath.Join(binDir, "language_server.exe"), filepath.Join(binDir, "language_server.original.exe")
+	case "darwin":
+		bin := filepath.Join(root, "Contents", "Resources", "bin", "language_server")
+		return bin, bin + ".original"
+	default:
+		bin := filepath.Join(root, "resources", "bin", "language_server")
+		return bin, bin + ".original"
 	}
-	bin := filepath.Join(root, "Contents", "Resources", "bin", "language_server")
-	return bin, bin + ".original"
 }
 
 func readLegacyShimPrefix(path string) ([]byte, error) {
