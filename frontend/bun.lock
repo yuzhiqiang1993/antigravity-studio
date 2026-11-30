@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "react-ts-latest",
+      "name": "antigravity-studio-frontend",
       "dependencies": {
         "clsx": "^2.1.1",
         "lucide-react": "^1.57.0",

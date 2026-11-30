@@ -11,7 +11,7 @@ import {
   type RelayCandidateContext,
 } from '../../../domain/quota/accountPoolRelayLogic';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
-import { resolveAccountTierBadge } from '../tierBadge';
+import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
 
 export interface RelayCandidatePoolSectionProps {

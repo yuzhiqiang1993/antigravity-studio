@@ -34,7 +34,7 @@ import {
 import { accountSessionStrategy, isWorkingAccountSession } from '../../../domain/quota/accountActivity';
 import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from '../displaySorter';
 import { resolveAccountModelAvailability, type AccountModelAvailability } from '../accountModelAvailability';
-import { hasProAdvancedCohortBadge, resolveAccountTierStyle } from '../tierBadge';
+import { hasProAdvancedCohortBadge, resolveAccountTierStyle } from '../../../domain/quota/tierBadgeStyle';
 import {
   SessionBoundBadge,
   StrategyServingBadge,
