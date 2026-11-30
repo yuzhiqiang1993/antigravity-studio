@@ -51,12 +51,12 @@ const (
 
 // Downloader streams a signed GitHub release asset with bounded redirects.
 type Downloader struct {
-	client            *http.Client
-	downloadDir       string
-	allowTest         bool
-	signingKey        string
-	signaturePolicy   SignaturePolicy
-	readIdleTimeout   time.Duration
+	client          *http.Client
+	downloadDir     string
+	allowTest       bool
+	signingKey      string
+	signaturePolicy SignaturePolicy
+	readIdleTimeout time.Duration
 }
 
 // NewDownloader creates a strict downloader rooted at downloadsDir (empty -> ~/Downloads or temp).

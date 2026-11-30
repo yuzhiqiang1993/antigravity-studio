@@ -231,25 +231,25 @@ func (a *desktopApp) bindDesktopHooks() {
 
 func (a *desktopApp) onAppReady() {
 	tc, err := newTrayController(trayControllerDeps{
-		ConfigStore:               a.configStore,
-		AccountStore:              a.accountStore,
-		ActivityStore:             a.activityStore,
-		ProxyServer:               a.proxyServer,
-		AccountPool:               a.accountPool,
-		EventBus:                  a.eventBus,
-		IsWindowVisible:           a.isWindowVisible.Load,
-		IsQuitting:                a.isQuitting.Load,
-		IsLightweightMode:         a.isLightweight.Load,
-		OnShowWindow:              a.showMainWindow,
-		OnHideWindow:              a.hideMainWindow,
-		OnSetLightweightMode:      func(enabled bool) { _ = a.studioService.SetLightweightMode(enabled) },
+		ConfigStore:          a.configStore,
+		AccountStore:         a.accountStore,
+		ActivityStore:        a.activityStore,
+		ProxyServer:          a.proxyServer,
+		AccountPool:          a.accountPool,
+		EventBus:             a.eventBus,
+		IsWindowVisible:      a.isWindowVisible.Load,
+		IsQuitting:           a.isQuitting.Load,
+		IsLightweightMode:    a.isLightweight.Load,
+		OnShowWindow:         a.showMainWindow,
+		OnHideWindow:         a.hideMainWindow,
+		OnSetLightweightMode: func(enabled bool) { _ = a.studioService.SetLightweightMode(enabled) },
 		OnFlyoutVisibilityChanged: func(v bool) {
 			a.isFlyoutVisible.Store(v)
 			a.syncSessionBroadcaster()
 			service.NotifySurfaceVisibilityChanged(a.studioService)
 		},
-		OnIdleFlyoutReleased:      a.trimServiceAndOSMemoryAsync,
-		OnQuitApp:                 a.quitApplication,
+		OnIdleFlyoutReleased: a.trimServiceAndOSMemoryAsync,
+		OnQuitApp:            a.quitApplication,
 	})
 	if err == nil && tc != nil {
 		a.trayCtrlPtr.Store(tc)

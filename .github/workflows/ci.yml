@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Prepare disposable source and data directories
@@ -44,6 +44,12 @@ jobs:
           go-version: '1.27.3'
           check-latest: false
           cache: false
+
+      - name: Check changed file formatting
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        env:
+          FORMAT_BASE: ${{ github.event_name == 'workflow_dispatch' && 'HEAD^1' || github.event.pull_request.base.sha }}
+        run: node scripts/check-format.mjs "$FORMAT_BASE"
 
       - name: Install frozen dependencies
         working-directory: ${{ steps.sandbox.outputs.source }}

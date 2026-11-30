@@ -18,4 +18,13 @@
 | 前端逻辑或页面 | `task frontend:verify` 检查逻辑、架构与绑定；`task frontend:build` 做类型检查、生产构建和资源检查。 |
 | HUD 源分片 | `bun run --cwd frontend build:hud` 重新拼装，再用 `bun run --cwd frontend check:hud` 核对同步。 |
 
+### 改动文件的格式门禁
+
+在仓库根目录运行 `node scripts/check-format.mjs`，比较当前工作树与 `HEAD`；也可以运行 `node scripts/check-format.mjs <base>` 指定基点提交。比较的是磁盘上的最终内容，不是仅看暂存区：检查新增、修改、改名后的目标，以及未被 Git 忽略的未跟踪普通文件。删除项不检查，不沿符号链接读取文件。
+
+- 仓库内所有改动的 `.go` 文件用 `gofmt -l` 检查整文件，不自动改写。
+- `frontend/` 下的手写 `.ts`、`.tsx`、`.mts`、`.cts`、`.js`、`.jsx`、`.mjs`、`.cjs` 和 `.css`（包括 `frontend/scripts/`）检查整文件：行尾不能有空格或 tab，非空文件须以换行结束。LF、CRLF 和空文件均可；生成绑定 `frontend/src/mygo.ts` 除外。
+
+CI 以深度 2 检出，在隔离源码副本中执行同一命令。PR 使用事件中的 `base.sha`，手动触发使用 `HEAD^1`；显式传入空值或无法解析到提交的基点都会失败，不回退到 `HEAD`。
+
 PR 中写清原有行为、改动后的行为、实际运行的检查和未验证的平台。能用临时目录、保留域名或合成会话说明的问题，不要附真实账号导出、数据库或私有会话截图。引入第三方代码、字体或图标时说明来源，保留原许可和署名；项目的 [MIT 许可证](LICENSE) 不替代第三方许可。
