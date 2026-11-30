@@ -183,6 +183,14 @@ darwin/amd64)
 windows/amd64)
 	mv "$out/antigravity-studio-setup-$version-amd64.exe" "$out/Antigravity-Studio-$version-windows-x64.exe"
 	;;
+linux/amd64)
+	mv "$out/antigravity-studio_${deb_version}_amd64.deb" "$out/Antigravity-Studio-$version-linux-x64.deb"
+	mv "$out/antigravity-studio-$version-linux-amd64.tar.gz" "$out/Antigravity-Studio-$version-linux-x64.tar.gz"
+	;;
+linux/arm64)
+	mv "$out/antigravity-studio_${deb_version}_arm64.deb" "$out/Antigravity-Studio-$version-linux-arm64.deb"
+	mv "$out/antigravity-studio-$version-linux-arm64.tar.gz" "$out/Antigravity-Studio-$version-linux-arm64.tar.gz"
+	;;
 esac
 echo "[release-check] Packaging checks passed; NOT yet a trusted update publication."
 echo "[release-check] Publication remains blocked until the approved channel provides matching final asset names, assetName manifests, .manifest.json.sig sidecars and latest.json."

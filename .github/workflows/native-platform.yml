@@ -27,7 +27,7 @@ jobs:
             host-tests: 'TestCrossProcessAccountSwitchLockWindowsProcessQuery|TestHostPathsWindowsExpandValue|TestHostLauncherWindowsNative'
             auth-tests: 'TestWindowsBrowserURLIsNativeData'
           - os: ubuntu-24.04
-            host-tests: 'TestCrossProcessAccountSwitchLockSignalStatus|TestHostLauncherBoundPathReceiptAndExit'
+            host-tests: 'TestCrossProcessAccountSwitchLockSignalStatus|TestHostLauncherBoundPathReceiptAndExit|TestParseProcHexAddr|TestDiscoverListeningPortsProc|TestScanPortOwnerProc'
             auth-tests: 'TestBrowserCommandPreservesURLAndFailure|TestBrowserCommandCancellationAndUnsupportedPlatform'
     env:
       GOTOOLCHAIN: local
@@ -195,7 +195,9 @@ jobs:
           # it never submits an authorization code or contacts the token endpoint.
           go test ./pkg/auth -run "^(TestOAuthBrowserFailureKeepsManualFlow|TestRefreshAccessTokenContextCancelsRequest|$env:PLATFORM_AUTH_TESTS)$" -count=1 -timeout=180s -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test ./pkg/update -run '^(TestUpdateAssetSelectionMatchesMyGoProductAndPlatform|TestUpdateResultRequiresSignatureMetadata|TestLinuxSignedManualFallback|TestInstallerLaunchIsNotInstallation|TestDownloaderSignaturePolicy|TestUpdateArtifactTrustLifecycle|TestDownloaderRejectsUntrustedRedirect)$' -count=1 -timeout=180s -v
+          go test ./pkg/network -run '^TestParseLinuxGSettingsProxies$' -count=1 -timeout=180s -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./pkg/update -run '^(TestUpdateAssetSelectionMatchesMyGoProductAndPlatform|TestPublishedReleaseNamingBoundary|TestUpdateResultRequiresSignatureMetadata|TestLinuxSignedManualFallback|TestInstallerLaunchIsNotInstallation|TestDownloaderSignaturePolicy|TestUpdateArtifactTrustLifecycle|TestDownloaderRejectsUntrustedRedirect)$' -count=1 -timeout=180s -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           # Compile all packages; do not execute the app or any probe binary.

@@ -15,4 +15,10 @@ export default defineConfig({
   windows: {
     installerInclude: "build/installer.nsh",
   },
+  linux: {
+    comment: "Multi-account AI gateway & host manager for Antigravity",
+    categories: ["Development", "Utility"],
+    depends: ["libayatana-appindicator3-1"],
+    command: "antigravity-studio",
+  },
 });

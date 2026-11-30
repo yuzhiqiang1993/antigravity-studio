@@ -22,6 +22,7 @@ usage() {
   darwin/universal  MyGo universal 安装包
   windows/amd64     Windows x64 Setup (需 makensis，不接受裸 EXE)
   windows/arm64     Windows arm64 Setup (需 makensis)
+  linux/all         分别构建 Linux x64 和 ARM64 安装包（.deb + .tar.gz）
   linux/amd64       Linux x86_64
   linux/arm64       Linux aarch64
 
@@ -57,6 +58,7 @@ while [[ $# -gt 0 ]]; do
 done
 case "$PLATFORM" in
     darwin/all) PLATFORMS=(darwin/arm64 darwin/amd64) ;;
+    linux/all) PLATFORMS=(linux/amd64 linux/arm64) ;;
     darwin/arm64|darwin/amd64|darwin/universal|windows/amd64|windows/arm64|linux/amd64|linux/arm64)
         PLATFORMS=("$PLATFORM") ;;
     *) fail "不支持的发布目标: $PLATFORM" ;;
@@ -103,11 +105,15 @@ for target in "${PLATFORMS[@]}"; do
         windows/amd64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-windows-x64.exe") ;;
         darwin/universal) FILES_TO_PROCESS+=("$out/antigravity-studio-$VERSION.dmg") ;;
         windows/arm64) FILES_TO_PROCESS+=("$out/antigravity-studio-setup-$VERSION-$arch.exe") ;;
-        linux/*)
-            deb_version=$(printf '%s' "$VERSION" | sed 's/-/~/; s/-/./g; s/+/~/g')
+        linux/amd64)
             FILES_TO_PROCESS+=(
-                "$out/antigravity-studio-${VERSION}-linux-${arch}.tar.gz"
-                "$out/antigravity-studio_${deb_version}_${arch}.deb"
+                "$out/Antigravity-Studio-$VERSION-linux-x64.tar.gz"
+                "$out/Antigravity-Studio-$VERSION-linux-x64.deb"
+            ) ;;
+        linux/arm64)
+            FILES_TO_PROCESS+=(
+                "$out/Antigravity-Studio-$VERSION-linux-arm64.tar.gz"
+                "$out/Antigravity-Studio-$VERSION-linux-arm64.deb"
             ) ;;
     esac
 done

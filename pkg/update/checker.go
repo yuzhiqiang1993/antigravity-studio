@@ -167,7 +167,17 @@ func platformAssetNames(version, goos, goarch string) []string {
 		}
 		debVersion = strings.ReplaceAll(debVersion, "+", "~")
 		// Prefer the distro-neutral archive; a deb is a manual-install fallback.
-		return []string{"antigravity-studio-" + version + "-linux-" + goarch + ".tar.gz", "antigravity-studio_" + debVersion + "_" + goarch + ".deb"}
+		names := []string{
+			"antigravity-studio-" + version + "-linux-" + goarch + ".tar.gz",
+			"antigravity-studio_" + debVersion + "_" + goarch + ".deb",
+		}
+		if publishedNaming {
+			names = append([]string{
+				"Antigravity-Studio-" + version + "-linux-" + publicArch + ".tar.gz",
+				"Antigravity-Studio-" + version + "-linux-" + publicArch + ".deb",
+			}, names...)
+		}
+		return names
 	default:
 		return nil
 	}

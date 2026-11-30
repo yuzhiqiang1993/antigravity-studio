@@ -113,6 +113,8 @@ jobs:
             printf -- '- macOS Apple Silicon：%s\n' "\`Antigravity-Studio-${VERSION}-macos-arm64.dmg\`"
             printf -- '- macOS Intel：%s\n' "\`Antigravity-Studio-${VERSION}-macos-x64.dmg\`"
             printf -- '- Windows x64 安装包：%s\n' "\`Antigravity-Studio-${VERSION}-windows-x64.exe\`"
+            printf -- '- Linux x64 (Ubuntu / Debian)：%s（通用压缩包：%s）\n' "\`Antigravity-Studio-${VERSION}-linux-x64.deb\`" "\`Antigravity-Studio-${VERSION}-linux-x64.tar.gz\`"
+            printf -- '- Linux ARM64 (Ubuntu / Debian)：%s（通用压缩包：%s）\n' "\`Antigravity-Studio-${VERSION}-linux-arm64.deb\`" "\`Antigravity-Studio-${VERSION}-linux-arm64.tar.gz\`"
             if [[ "$NEED_MAC_NOTE" == true ]]; then
               MAC_QUARANTINE_CODE="\`sudo xattr -rd com.apple.quarantine \"/Applications/Antigravity Studio.app\"\`"
               printf '\n#### macOS 安装提醒 / macOS Installation Note\n\n'
@@ -145,7 +147,7 @@ jobs:
           fi
 
   build-cross-platforms:
-    name: Build Windows x64 (Ubuntu Cross)
+    name: Build Windows & Linux (Ubuntu Cross)
     needs: init-release
     runs-on: ubuntu-latest
     steps:
@@ -166,9 +168,12 @@ jobs:
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
           GOBIN="$PWD/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
-      - name: Build Windows amd64
-        run: bash scripts/release-build.sh windows/amd64
-      - name: Sign & Upload Only Windows Installer and Sidecars
+      - name: Build Windows x64 & Linux x64/ARM64
+        run: |
+          bash scripts/release-build.sh windows/amd64
+          bash scripts/release-build.sh linux/amd64
+          bash scripts/release-build.sh linux/arm64
+      - name: Sign & Upload Windows and Linux Installers and Sidecars
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
@@ -177,21 +182,29 @@ jobs:
         run: |
           set -euo pipefail
           : "${UPDATE_SIGNING_PRIVATE_KEY:?发布必须配置签名私钥}"
-          FILE="build/windows-amd64/Antigravity-Studio-$VERSION-windows-x64.exe"
-          # release-build 负责将 NSIS 安装包输出为最终名；绝不回退到裸 EXE。
-          test -s "$FILE"
-          go run scripts/sign-manifest.go manifest -version "$VERSION" -file "$FILE"
-          go run scripts/sign-manifest.go sign -manifest "$FILE.manifest.json"
-          go run scripts/sign-manifest.go verify -version "$VERSION" -file "$FILE"
+          FILES=(
+            "build/windows-amd64/Antigravity-Studio-$VERSION-windows-x64.exe"
+            "build/linux-amd64/Antigravity-Studio-$VERSION-linux-x64.deb"
+            "build/linux-amd64/Antigravity-Studio-$VERSION-linux-x64.tar.gz"
+            "build/linux-arm64/Antigravity-Studio-$VERSION-linux-arm64.deb"
+            "build/linux-arm64/Antigravity-Studio-$VERSION-linux-arm64.tar.gz"
+          )
+          UPLOAD_FILES=()
+          for FILE in "${FILES[@]}"; do
+            test -s "$FILE"
+            go run scripts/sign-manifest.go manifest -version "$VERSION" -file "$FILE"
+            go run scripts/sign-manifest.go sign -manifest "$FILE.manifest.json"
+            go run scripts/sign-manifest.go verify -version "$VERSION" -file "$FILE"
+            UPLOAD_FILES+=("$FILE" "$FILE.manifest.json" "$FILE.sha256" "$FILE.manifest.json.sig")
+          done
           [[ "$(gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft -q '.isDraft')" == true ]] || {
             echo '::error::拒绝覆盖已发布版本'
             exit 1
           }
-          gh release upload "$TAG" --repo "$TARGET_REPO" --clobber \
-            "$FILE" "$FILE.manifest.json" "$FILE.sha256" "$FILE.manifest.json.sig"
+          gh release upload "$TAG" --repo "$TARGET_REPO" --clobber "${UPLOAD_FILES[@]}"
 
   publish-release:
-    name: Verify All Three Installers & Publish
+    name: Verify All Installers & Publish
     needs: [init-release, build-cross-platforms]
     runs-on: ubuntu-latest
     steps:
@@ -219,6 +232,10 @@ jobs:
             "Antigravity-Studio-$VERSION-macos-arm64.dmg"
             "Antigravity-Studio-$VERSION-macos-x64.dmg"
             "Antigravity-Studio-$VERSION-windows-x64.exe"
+            "Antigravity-Studio-$VERSION-linux-x64.deb"
+            "Antigravity-Studio-$VERSION-linux-x64.tar.gz"
+            "Antigravity-Studio-$VERSION-linux-arm64.deb"
+            "Antigravity-Studio-$VERSION-linux-arm64.tar.gz"
           )
           ALLOWED=(latest.json)
           for file in "${INSTALLERS[@]}"; do
