@@ -9,8 +9,7 @@ import (
 
 // LaunchReceipt 客户端独立启动代理端点收据
 //
-// 沿用历史 camelCase 字段，读取时同时兼容早期 Go 的 snake_case。
-// 兼容目标是旧数据向 Go 单向迁移，不要求已退役的 CMP 读取新版收据。
+// 端点字段以 camelCase 写入；读取旧收据时也接受早期 Go 的 snake_case，schema_version 拼写不变。
 type LaunchReceipt struct {
 	SchemaVersion int    `json:"schema_version"`
 	AppEndpoint   string `json:"appEndpoint,omitempty"`
@@ -95,7 +94,7 @@ type ExtensionReceipt struct {
 	RemovedFields map[string]json.RawMessage `json:"removedFields"`
 }
 
-// CMP 使用 camelCase（唯独 schema_version 除外），早期 Go 使用 snake_case。
+// 读取环境与设置收据时，将早期 Go 的 snake_case 别名归入对应的 camelCase 字段。
 // 两种拼写同时出现时必须相等，不能把显式 null/空串当作缺失再回退。
 func decodeOwnershipReceipt(data []byte, target any, aliases map[string]string, booleanFields ...string) error {
 	var fields map[string]json.RawMessage

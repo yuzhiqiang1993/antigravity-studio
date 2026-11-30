@@ -17,13 +17,12 @@ import (
 
 // 跨进程账号切换排他锁，兼容 Cockpit 插件规范。
 //
-// 保留 Kotlin `host/.../lifecycle/CrossProcessAccountSwitchLock.kt` 的 JSON 协议：
+// Studio 与 Cockpit 通过同一 JSON 锁文件协调切号：
 //   - 锁文件路径：~/.gemini/antigravity/.antigravity-ide-cockpit-account-switch.lock
 //   - CREATE_NEW 语义的排他创建 + 0600 权限；
-//   - 确认持锁进程已退出才接管；restartPending 还须等待心跳超时；
-//   - 仅释放自己持有的锁（按 sessionId 比对）。
-//
-// 该锁解决"外部 VSCode 插件切号会与 Studio 冲突"的并发竞态。
+//   - 续约时核对 pid、owner 和会话标识（sessionId 缺失时读取 instanceId）；
+//   - 回收其他有效会话的锁前须确认进程已退出；restartPending 还须等待心跳超时；
+//   - 仅释放会话标识匹配的锁。
 
 // LockFileName 跨进程切号锁文件名。
 const LockFileName = ".antigravity-ide-cockpit-account-switch.lock"
@@ -357,7 +356,7 @@ func (l *CrossProcessAccountSwitchLock) releaseUnderGuard(sessionID string) erro
 
 // acquireGuard 串行化检查与变更，而非仅在删除前再次检查（仍有 TOCTOU）。
 // guard 必须保持同一文件身份，关闭释放 OS 锁，但绝不删除/替换该文件。
-// 旧 CMP/插件不使用 guard；共享 JSON 兼容不等于跨版本的原子互斥保证。
+// guard 只能串行化使用同一 guard 的进程；仅遵循共享 JSON 格式的写入者不受它约束。
 func (l *CrossProcessAccountSwitchLock) acquireGuard() (*os.File, error) {
 	return l.acquireGuardContext(context.Background())
 }

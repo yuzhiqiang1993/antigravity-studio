@@ -17,7 +17,7 @@ const (
 	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
 	HostObservedStateFileName    = ".host_observed_state.json"
 	HostGatewayRoutesFileName    = ".host_gateway_routes.json"
-	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
+	GoAppLockFileName            = "app-go.lock" // Go 版单实例锁文件名
 )
 
 // AppDataPaths 统一跨平台存储路径解析器
@@ -176,7 +176,7 @@ func (p *AppDataPaths) HostGatewayRoutesFile() string {
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。
 //
-// 与 CMP 版共享数据目录但使用不同锁文件，两者可同时运行、互不驱逐。
+// 只协调使用同一路径的实例，不保护共享数据免受其他进程写入。
 func (p *AppDataPaths) GoAppLockFile() string {
 	return filepath.Join(p.RootDir(), GoAppLockFileName)
 }
