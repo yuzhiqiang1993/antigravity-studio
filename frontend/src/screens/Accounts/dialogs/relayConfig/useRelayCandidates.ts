@@ -7,7 +7,7 @@ import {
   resolveRelayPoolDisableReason,
   type RelayCandidateContext,
 } from '../../../../domain/quota/accountPoolRelayLogic';
-import { sortAccountsByTier } from '../../tierBadge';
+import { sortAccountsByTier } from '../../../../domain/quota/tierBadgeStyle';
 import { isClaudeEligibleAccount } from '../../../../domain/quota/types';
 import {
   relayPreviewMatchesDraft,

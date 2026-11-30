@@ -10,7 +10,7 @@ import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../../../domain/quota/types';
 import { normalizeHostKey } from '../../../domain/topology/types';
-import { TierBadgeStyle, resolveAccountTierBadge } from '../tierBadge';
+import { TierBadgeStyle, resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
 
 export type RestartHostKey = 'ide' | 'app' | 'extension';
 

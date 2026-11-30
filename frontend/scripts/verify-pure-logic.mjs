@@ -2376,7 +2376,7 @@ async function main() {
     ['ROUND_ROBIN', 'RESET_FIRST', 'FAILOVER_RELAY', 'FAILOVER_RELAY']
   );
 
-  const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
+  const tierBadge = await loadModule('src/domain/quota/tierBadgeStyle.ts');
   check(
     'resolveAccountTierBadge distinguishes advanced PRO (champagne), commercial PRO (sapphire), Gemini-only PRO (titanium), FREE (mica) and ULTRA (obsidian-gold)',
     [

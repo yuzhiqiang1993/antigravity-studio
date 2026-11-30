@@ -5,7 +5,7 @@ const { resolveAccountTier, isPaidTier, resolveTierGroup } = await import(
   '../src/domain/quota/tierResolver.ts'
 );
 const { resolveAccountTierSortRank, sortAccountsByTier } = await import(
-  '../src/screens/Accounts/tierBadge.ts'
+  '../src/domain/quota/tierBadgeStyle.ts'
 );
 
 test('paidTier g1-pro-tier is PRO even when currentTier is free-tier', () => {

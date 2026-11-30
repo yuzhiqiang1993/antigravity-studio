@@ -8,7 +8,7 @@ import {
   proStandardBadgeStyle,
   resolveAccountTierBadge,
   type AccountTierBadgeMeta,
-} from '../tierBadge';
+} from '../../../domain/quota/tierBadgeStyle';
 import {
   isClaudeEligibleAccount,
   isSnapshotCredentialExpired,
