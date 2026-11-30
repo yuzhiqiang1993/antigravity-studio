@@ -234,7 +234,7 @@ export function renderCredentialImport(
         rows={7}
         placeholder={
           t('accountsAddTokenPlaceholder') ||
-          '支持以下格式：\n1. 纯 refresh_token（每行一个）\n2. 包含邮箱：demo002@lab.test----1//xxxx\n3. JSON 数组：[{"email": "...", "refresh_token": "..."}]\n4. accounts.v1.json 备份文件内容'
+          '支持以下格式：\n1. 纯 refresh_token（每行一个）\n2. 包含邮箱：user@example.com----1//xxxx\n3. JSON 数组：[{"email": "...", "refresh_token": "..."}]\n4. accounts.v1.json 备份文件内容'
         }
         value={tokenInput}
         onChange={(e) => setTokenInput(e.target.value)}

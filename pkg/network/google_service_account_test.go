@@ -53,7 +53,7 @@ func TestGoogleServiceAccountTokenExchange(t *testing.T) {
 		"project_id":     "demo-project",
 		"private_key_id": "kid-1",
 		"private_key":    pemKey,
-		"client_email":   "sa@demo-project.iam.gserviceaccount.com",
+		"client_email":   "sa@demo-project.iam.gserviceaccount.example.com",
 		"token_uri":      server.URL,
 	})
 	apiKey := string(raw)

@@ -106,15 +106,15 @@ test('legacy snapshots with quota data still count as free', () => {
 
 test('sortAccountsByTier orders Ultra > Enterprise > high Pro > regular Pro > Gemini-only Pro > Free and sorts ties by email', () => {
   const accounts = [
-    { id: 'free-b', profile: { email: 'b-free@test.dev' } },
-    { id: 'pro-gemini-only', profile: { email: 'a-promo@test.dev' } },
-    { id: 'pro-regular-b', profile: { email: 'z-pro@test.dev' } },
-    { id: 'free-a', profile: { email: 'a-free@test.dev' } },
-    { id: 'pro-cohort', profile: { email: 'm-cohort@test.dev' } },
-    { id: 'ultra-b', profile: { email: 'z-ultra@test.dev' } },
-    { id: 'enterprise', profile: { email: 'e-ent@test.dev' } },
-    { id: 'pro-regular-a', profile: { email: 'a-pro@test.dev' } },
-    { id: 'ultra-a', profile: { email: 'a-ultra@test.dev' } },
+    { id: 'free-b', profile: { email: 'b-free@dev.test' } },
+    { id: 'pro-gemini-only', profile: { email: 'a-promo@dev.test' } },
+    { id: 'pro-regular-b', profile: { email: 'z-pro@dev.test' } },
+    { id: 'free-a', profile: { email: 'a-free@dev.test' } },
+    { id: 'pro-cohort', profile: { email: 'm-cohort@dev.test' } },
+    { id: 'ultra-b', profile: { email: 'z-ultra@dev.test' } },
+    { id: 'enterprise', profile: { email: 'e-ent@dev.test' } },
+    { id: 'pro-regular-a', profile: { email: 'a-pro@dev.test' } },
+    { id: 'ultra-a', profile: { email: 'a-ultra@dev.test' } },
   ];
   const quotas = {
     'ultra-a': { paidTierId: 'g1-ultra-tier' },

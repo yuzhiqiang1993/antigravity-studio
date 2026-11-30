@@ -228,10 +228,10 @@ test('prompt optimization details retain developer-only payloads and never claim
 });
 
 test('email masking keeps the CMP prefix rule and hides addresses without a domain', () => {
-  assert.equal(displayActivityEmail('ab@x.com', true, 'fallback'), 'a***@x.com');
-  assert.equal(displayActivityEmail('abcd@x.com', true, 'fallback'), 'abc***@x.com');
+  assert.equal(displayActivityEmail('ab@mask.test', true, 'fallback'), 'a***@mask.test');
+  assert.equal(displayActivityEmail('abcd@mask.test', true, 'fallback'), 'abc***@mask.test');
   assert.equal(displayActivityEmail('nodomain', true, 'fallback'), '***');
-  assert.equal(displayActivityEmail('abcd@x.com', false, 'fallback'), 'abcd@x.com');
+  assert.equal(displayActivityEmail('abcd@mask.test', false, 'fallback'), 'abcd@mask.test');
   assert.equal(displayActivityEmail(null, true, 'fallback'), 'fallback');
 });
 
@@ -345,11 +345,11 @@ test('activityPurposeSummary and parseActivityPurposeDetail format background ta
     checkpoint_index: 3,
     extra_metadata_json: JSON.stringify({
       purpose_subtype: 'compression_task',
-      parent_session_id: '104f95d5-f086-4235-94f1-6b4f4b257c91',
+      parent_session_id: 'c0de0001-0000-4000-8000-000000000001',
     }),
   });
-  assert.equal(activityPurposeSummary(compressionLog, false), '压缩对话至检查点 #3 · 会话 104f95d5');
-  assert.equal(activityPurposeSummary(compressionLog, true), 'Compress to checkpoint #3 · Session 104f95d5');
+  assert.equal(activityPurposeSummary(compressionLog, false), '压缩对话至检查点 #3 · 会话 c0de0001');
+  assert.equal(activityPurposeSummary(compressionLog, true), 'Compress to checkpoint #3 · Session c0de0001');
 
   const titleLog = log({
     compression_state: 'title_generation',
@@ -406,7 +406,7 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
     output_tokens: 5121,
     extra_metadata_json: JSON.stringify({
       purpose_subtype: 'compression',
-      parent_session_id: '104f95d5-f086-4235-94f1-6b4f4b257c91',
+      parent_session_id: 'c0de0001-0000-4000-8000-000000000001',
       compression_before_tokens: 259073,
       compression_after_tokens: 33833,
       compression_saved_tokens: 225240,
@@ -427,9 +427,9 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
 
   // 校验包含压缩指标时的 activityPurposeSummary 拼装
   const summaryZh = activityPurposeSummary(taskLog, false);
-  assert.equal(summaryZh, '压缩对话至检查点 #2 · 会话 104f95d5 · 259.1k → 33.8k (-87%)');
+  assert.equal(summaryZh, '压缩对话至检查点 #2 · 会话 c0de0001 · 259.1k → 33.8k (-87%)');
   const summaryEn = activityPurposeSummary(taskLog, true);
-  assert.equal(summaryEn, 'Compress to checkpoint #2 · Session 104f95d5 · 259.1k → 33.8k (-87%)');
+  assert.equal(summaryEn, 'Compress to checkpoint #2 · Session c0de0001 · 259.1k → 33.8k (-87%)');
 
   // 2. 存量历史日志中只有自身上下文的 compression_task（尚未回填 after）
   const legacyTaskLog = log({
@@ -440,7 +440,7 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
     output_tokens: 4200,
     extra_metadata_json: JSON.stringify({
       purpose_subtype: 'compression',
-      parent_session_id: '104f95d5-f086-4235-94f1-6b4f4b257c91',
+      parent_session_id: 'c0de0001-0000-4000-8000-000000000001',
     }),
   });
   const legacyMetrics = activityCompressionMetrics(legacyTaskLog, false);
@@ -500,8 +500,8 @@ const baseDispatch = {
     displayModel: 'gemini-3-flash',
     upstreamModel: '',
     responseModel: '',
-    account: 'a@test.com',
-    hostAccount: 'a@test.com',
+    account: 'a@lab.test',
+    hostAccount: 'a@lab.test',
     provider: '',
     strategyLabel: '粘性会话',
     reason: '',
@@ -696,7 +696,7 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
     retryCount: 0,
     sessionId: 'sess-ui-1',
     sessionTitle: '重构日志列表',
-    workspaceName: 'antigravity-studio-core',
+    workspaceName: 'integration-sample-repo',
     displayModel: 'gemini-4-hydrogen-high',
     upstreamModel: 'gemini-4-hydrogen',
     clientKind: 'antigravity_app',
@@ -877,9 +877,9 @@ test('compact layout adapts action width by content tier, scales for wide viewpo
     false,
     false,
     '为宿主注入上下文，实时显示当前模型和调度明细',
-    'antigravity-studio-core',
+    'integration-sample-repo',
   );
-  assert.match(tooltip, /^为宿主注入上下文，实时显示当前模型和调度明细\n项目: antigravity-studio-core\n点击复制会话 ID\nID: sess-abcdef123456$/);
+  assert.match(tooltip, /^为宿主注入上下文，实时显示当前模型和调度明细\n项目: integration-sample-repo\n点击复制会话 ID\nID: sess-abcdef123456$/);
 
   assert.equal(
     buildSessionCopyTooltip('sess-abcdef123456', false, true, false, '为宿主注入上下文'),
@@ -890,7 +890,7 @@ test('compact layout adapts action width by content tier, scales for wide viewpo
 test('Option B: subagents with distinct child IDs merge into parent card and display row-level subagent badges', () => {
   const sessionTitleMap = new Map([['parent-sess-1', '项目可维护性重构与优化']]);
   const sessionWorkspaceMap = new Map([
-    ['parent-sess-1', { name: 'antigravity-studio-core', path: '/repo/antigravity-studio-core' }],
+    ['parent-sess-1', { name: 'integration-sample-repo', path: '/repo/integration-sample-repo' }],
   ]);
 
   const parentRow = buildStreamRowFromActivityLog({
@@ -958,7 +958,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   // sub1Row 即使没有直接传 session_title/workspace，也能通过 parentSessionId 继承父会话元数据
   assert.equal(sub1Row.parentSessionId, 'parent-sess-1');
   assert.equal(sub1Row.sessionTitle, '项目可维护性重构与优化');
-  assert.equal(sub1Row.workspaceName, 'antigravity-studio-core');
+  assert.equal(sub1Row.workspaceName, 'integration-sample-repo');
   assert.equal(sub2Row.parentSessionId, 'parent-sess-1');
 
   // 即使 sub-2 在前、parent 在后，三者仍并入同一组，且 group.headerItem 保持为主会话
@@ -984,7 +984,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   // 卡片 Header 不应误贴子代理，只在两条子代理行展示 [子代理]
   const [headerPart, bodyPart] = detailedHtml.split('</header>');
   assert.doesNotMatch(headerPart, /子代理/);
-  assert.match(headerPart, /antigravity-studio-core/);
+  assert.match(headerPart, /integration-sample-repo/);
   assert.match(headerPart, /3 条/);
   assert.equal(bodyPart.match(/>子代理</g)?.length, 2);
 

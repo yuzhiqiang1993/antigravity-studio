@@ -170,7 +170,7 @@ async function main() {
   });
   const weeklyQuota = (accountId, reset, percentage = 50, family = 'gemini') => ({
     accountId,
-    email: accountId + '@test.com',
+    email: accountId + '@lab.test',
     fetchedAt: 0,
     tier: 'PRO',
     isPro: true,
@@ -212,7 +212,7 @@ async function main() {
   check(
     'sorter ordinary accounts follow email ascending order',
     calculateDisplayAccounts(
-      [account('a', 'b@test.com'), account('b', 'a@test.com')],
+      [account('a', 'b@lab.test'), account('b', 'a@lab.test')],
       '',
       'EMAIL_ASC',
       'ASC',
@@ -228,7 +228,7 @@ async function main() {
   check(
     'sorter pinActive off ignores host pinning',
     calculateDisplayAccounts(
-      [account('a', 'a@test.com'), account('b', 'b@test.com')],
+      [account('a', 'a@lab.test'), account('b', 'b@lab.test')],
       '',
       'EMAIL_ASC',
       'ASC',
@@ -238,7 +238,7 @@ async function main() {
       now,
       {
         pinActive: false,
-        activeHostEmails: ['b@test.com'],
+        activeHostEmails: ['b@lab.test'],
       }
     ).map((acc) => acc.id),
     ['a', 'b']
@@ -247,7 +247,7 @@ async function main() {
   check(
     'sorter default ties fall back to id even in descending order',
     calculateDisplayAccounts(
-      [account('b', 'b@test.com'), account('a', 'a@test.com')],
+      [account('b', 'b@lab.test'), account('a', 'a@lab.test')],
       '',
       'DEFAULT',
       'DESC',
@@ -263,7 +263,7 @@ async function main() {
   check(
     'sorter weekly reset earliest first',
     calculateDisplayAccounts(
-      [account('a', 'a@test.com'), account('b', 'b@test.com')],
+      [account('a', 'a@lab.test'), account('b', 'b@lab.test')],
       '',
       'DEFAULT',
       'ASC',
@@ -294,7 +294,7 @@ async function main() {
     check(
       `sorter higher urgency first (${direction})`,
       calculateDisplayAccounts(
-        [account('far', 'far@test.com'), account('near', 'near@test.com')],
+        [account('far', 'far@lab.test'), account('near', 'near@lab.test')],
         '',
         'DEFAULT',
         direction,
@@ -312,8 +312,8 @@ async function main() {
     'sorter restricted claude always sinks even in descending order',
     calculateDisplayAccounts(
       [
-        account('a', 'a@test.com', { claude_status: 'RESTRICTED' }),
-        account('b', 'b@test.com'),
+        account('a', 'a@lab.test', { claude_status: 'RESTRICTED' }),
+        account('b', 'b@lab.test'),
       ],
       '',
       'DEFAULT',
@@ -331,25 +331,25 @@ async function main() {
   );
 
   const priorityAccounts = [
-    account('normal-a', 'a@test.com', { is_active: true, is_pinned: true }),
-    account('normal-b', 'b@test.com'), account('normal-y', 'y@test.com'),
-    account('host', ' Z@test.com '), account('bad-host', 'bad@test.com', { status: 'EXPIRED' }),
-    account('bad-empty', 'empty@test.com'),
+    account('normal-a', 'a@lab.test', { is_active: true, is_pinned: true }),
+    account('normal-b', 'b@lab.test'), account('normal-y', 'y@lab.test'),
+    account('host', ' Z@lab.test '), account('bad-host', 'bad@lab.test', { status: 'EXPIRED' }),
+    account('bad-empty', 'empty@lab.test'),
   ];
   for (const direction of ['ASC', 'DESC']) {
     check(`sorter fixed priorities survive ${direction}`, calculateDisplayAccounts(
       priorityAccounts, '', 'EMAIL_ASC', direction,
       { 'bad-empty': weeklyQuota('bad-empty', now + 5000, 0) }, null, 'GEMINI', now,
-      { ideActiveEmail: 'z@test.com', appCliActiveEmail: 'bad@test.com' }
+      { ideActiveEmail: 'z@lab.test', appCliActiveEmail: 'bad@lab.test' }
     ).map((acc) => acc.id), ['host', 'bad-host',
       ...(direction === 'ASC' ? ['normal-a', 'normal-b', 'normal-y'] : ['normal-y', 'normal-b', 'normal-a']), 'bad-empty']);
   }
   check('sorter primary without host login is ordinary', calculateDisplayAccounts(
-    [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
+    [account('primary', 'z@lab.test', { is_active: true }), account('idle', 'a@lab.test')],
     '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now
   ).map((acc) => acc.id), ['idle', 'primary']);
   check('sorter fallback host account pins to top', calculateDisplayAccounts(
-    [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
+    [account('primary', 'z@lab.test', { is_active: true }), account('idle', 'a@lab.test')],
     '', 'EMAIL_ASC', 'ASC', {}, null, 'GEMINI', now,
     { fallbackHostAccountId: 'primary' }
   ).map((acc) => acc.id), ['primary', 'idle']);
@@ -364,7 +364,7 @@ async function main() {
   check('urgency uses real group windows and Go formulas', [geminiScore.weeklyScore, geminiScore.fiveHourScore], [50, 40]);
   check('urgency is scoped to model family', [claudeScore.weeklyScore, claudeScore.fiveHourScore], [25, 80 * 3600 / 172800]);
   check('sorter consumes higher remaining weekly quota first at equal reset', calculateDisplayAccounts(
-    [account('low', 'low@test.com'), account('high', 'high@test.com')], '', 'DEFAULT', 'ASC',
+    [account('low', 'low@lab.test'), account('high', 'high@lab.test')], '', 'DEFAULT', 'ASC',
     { low: weeklyQuota('low', now + 86400, 3), high: weeklyQuota('high', now + 86400, 98) },
     null, 'GEMINI', now, { pinActive: false }
   ).map((acc) => acc.id), ['high', 'low']);
@@ -432,12 +432,12 @@ async function main() {
   // 运行态热滞留稳定分区：宿主保持第一层固定置顶，活跃/热滞留账号（含低/零配额的在途活跃账号）按 FIFO 顺序紧随其后，闲置耗尽/不可用账号沉底
   const { applyActivePromotionOrder } = accountsSorter;
   const promoAccounts = [
-    account('host', 'host@test.com'),
-    account('a-idle', 'a@test.com'),
-    account('b-second', 'b@test.com'),
-    account('c-first', 'c@test.com'),
-    account('d-zero-active', 'd@test.com'),
-    account('e-exhausted', 'e@test.com'),
+    account('host', 'host@lab.test'),
+    account('a-idle', 'a@lab.test'),
+    account('b-second', 'b@lab.test'),
+    account('c-first', 'c@lab.test'),
+    account('d-zero-active', 'd@lab.test'),
+    account('e-exhausted', 'e@lab.test'),
   ];
   const promoQuotas = {
     'd-zero-active': weeklyQuota('d-zero-active', now + 5000, 0),
@@ -450,13 +450,13 @@ async function main() {
       new Map([['c-first', 1], ['b-second', 2], ['d-zero-active', 3]]),
       promoQuotas,
       'GEMINI',
-      { activeHostEmails: ['host@test.com'], pinActive: true }
+      { activeHostEmails: ['host@lab.test'], pinActive: true }
     ).map((acc) => acc.id),
     ['host', 'c-first', 'b-second', 'd-zero-active', 'a-idle', 'e-exhausted'],
   );
   check(
     'applyActivePromotionOrder preserves reference when no promoted accounts change order',
-    applyActivePromotionOrder(promoAccounts, new Map(), promoQuotas, 'GEMINI', { activeHostEmails: ['host@test.com'] }) === promoAccounts,
+    applyActivePromotionOrder(promoAccounts, new Map(), promoQuotas, 'GEMINI', { activeHostEmails: ['host@lab.test'] }) === promoAccounts,
     true,
   );
 
@@ -2159,7 +2159,7 @@ async function main() {
     states: {
       a: {
         account_id: 'a',
-        email: 'a@test.com',
+        email: 'a@lab.test',
         status: 'SUCCESS',
         is_selected: true,
         gemini_success: true,
@@ -2182,7 +2182,7 @@ async function main() {
     isPro = true,
   } = {}) => ({
     accountId,
-    email: accountId + '@test.com',
+    email: accountId + '@lab.test',
     fetchedAt: 0,
     tier: isPro ? 'PRO' : 'FREE',
     isPro,
@@ -2227,20 +2227,20 @@ async function main() {
   check(
     'relay standby priority still excludes displayed host accounts',
     relay.relayCandidateIDsInPriority(
-      [account('primary', 'p@test.com'), account('rank1', 'r1@test.com')],
+      [account('primary', 'p@lab.test'), account('rank1', 'r1@lab.test')],
       relayContext
     ),
     ['rank1']
   );
-  check('relay rank identifies included host', relay.relayCandidateRank(account('primary', 'p@test.com'), relayContext, 'rank1'), 'SERVING');
-  check('relay rank respects excluded host', relay.relayCandidateRank(account('primary', 'p@test.com'),
+  check('relay rank identifies included host', relay.relayCandidateRank(account('primary', 'p@lab.test'), relayContext, 'rank1'), 'SERVING');
+  check('relay rank respects excluded host', relay.relayCandidateRank(account('primary', 'p@lab.test'),
     { ...relayContext, excludedIDs: new Set(['primary']) }, 'rank1'), 'EXCLUDED');
-  check('relay rank does not infer exhaustion from absence in preview', relay.relayCandidateRank(account('low', 'l@test.com'), relayContext, 'rank1'), 'STANDBY');
-  check('relay rank primary standby', relay.relayCandidateRank(account('rank1', 'r1@test.com'), relayContext, 'rank1'), 'PRIMARY');
+  check('relay rank does not infer exhaustion from absence in preview', relay.relayCandidateRank(account('low', 'l@lab.test'), relayContext, 'rank1'), 'STANDBY');
+  check('relay rank primary standby', relay.relayCandidateRank(account('rank1', 'r1@lab.test'), relayContext, 'rank1'), 'PRIMARY');
   check(
     'relay top relay order',
     relay.relayCandidateIDsInPriority(
-      [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
+      [account('rank1', 'r1@lab.test'), account('rank2', 'r2@lab.test')],
       relayContext
     ),
     ['rank2', 'rank1']
@@ -2256,36 +2256,36 @@ async function main() {
   check(
     'relay missing authoritative preview does not invent standby ordering',
     relay.relayCandidateIDsInPriority(
-      [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
+      [account('rank1', 'r1@lab.test'), account('rank2', 'r2@lab.test')],
       claudeConstrainedContext
     ),
     []
   );
   check('relay explicit Gemini preview is not reordered by exhausted Claude quota',
     relay.relayCandidateIDsInPriority(
-      [account('rank1', 'r1@test.com'), account('rank2', 'r2@test.com')],
+      [account('rank1', 'r1@lab.test'), account('rank2', 'r2@lab.test')],
       { ...claudeConstrainedContext, topRelayAccountIDs: ['rank1', 'rank2'] }
     ), ['rank1', 'rank2']);
   check('relay missing scheduling group cannot promote a standby',
     relay.relayCandidateIDsInPriority(
-      [account('rank1', 'r1@test.com')], { ...relayContext, schedulingGroup: undefined }
+      [account('rank1', 'r1@lab.test')], { ...relayContext, schedulingGroup: undefined }
     ), []);
   check(
     'relay invalid token detected',
-    relay.isRelayTokenInvalid(account('bad', 'bad@test.com', { has_usable_credential: false }), undefined),
+    relay.isRelayTokenInvalid(account('bad', 'bad@lab.test', { has_usable_credential: false }), undefined),
     true
   );
 
   check('relay redacted account remains selectable',
-    relay.isRelayTokenInvalid(account('redacted', 'r@test.com', { tokens: undefined }), undefined), false);
+    relay.isRelayTokenInvalid(account('redacted', 'r@lab.test', { tokens: undefined }), undefined), false);
   check('relay never falls back to plaintext tokens when credential flag is missing',
-    relay.isRelayTokenInvalid(account('legacy', 'l@test.com', { has_usable_credential: undefined }), undefined), true);
+    relay.isRelayTokenInvalid(account('legacy', 'l@lab.test', { has_usable_credential: undefined }), undefined), true);
 
   const selectionAccounts = [
-    account('selected', 'selected@test.com'),
-    account('excluded', 'excluded@test.com'),
-    account('invalid', 'invalid@test.com', { has_usable_credential: false }),
-    account('expired', 'expired@test.com', { status: 'EXPIRED' }),
+    account('selected', 'selected@lab.test'),
+    account('excluded', 'excluded@lab.test'),
+    account('invalid', 'invalid@lab.test', { has_usable_credential: false }),
+    account('expired', 'expired@lab.test', { status: 'EXPIRED' }),
   ];
   const selectionExclusions = new Set(['excluded']);
   check('relay mixed selection excludes invalid credentials from selected count',

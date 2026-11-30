@@ -52,7 +52,7 @@ export function maskTextEmails(text: string, enabled: boolean): string {
 }
 
 /**
- * 路径/工作区名称脱敏，例如 antigravity-studio-core -> an***re，方便截图分享。
+ * 隐私模式下，短名称全部遮盖，超过四个字符的工作区名保留首尾各两个字符。
  */
 export function maskWorkspaceName(name: string, isPrivacyMode: boolean): string {
   if (!isPrivacyMode || !name) return name;
