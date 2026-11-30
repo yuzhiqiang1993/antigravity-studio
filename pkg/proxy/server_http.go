@@ -126,6 +126,7 @@ func (s *Server) acquireLargeBodySlot(ctx context.Context, contentLength int64) 
 }
 
 // readBoundedRequestBody 读取请求体并在未知 ContentLength 超越 32 MiB 时动态补拿大请求信号量。
+// 仅在成功时将名额的释放责任交给调用方。
 func (s *Server) readBoundedRequestBody(r *http.Request) ([]byte, func(), error) {
 	if s == nil {
 		b, err := readRequestBody(r)
@@ -137,7 +138,11 @@ func (s *Server) readBoundedRequestBody(r *http.Request) ([]byte, func(), error)
 			return nil, func() {}, slotErr
 		}
 		b, err := readRequestBody(r)
-		return b, release, err
+		if err != nil {
+			release()
+			return nil, func() {}, err
+		}
+		return b, release, nil
 	}
 	if r.ContentLength >= 0 {
 		b, err := readRequestBody(r)
