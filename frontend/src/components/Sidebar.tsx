@@ -26,7 +26,7 @@ interface SidebarProps {
 
 /**
  * Antigravity Studio 侧边栏组件
- * 
+ *
  * • 尺寸与间距：展开 228dp (px-3/12px) ↔ 折叠 72dp (px-2/8px)，top=36dp，bottom=16dp
  * • 贴边浮动手柄：以右上边缘为原点，translateX(0) ↔ translateX(20px)，旋转 0° ↔ 180°
  * • Brand Header：Logo 64dp ↔ 44dp 平滑过渡，折叠点击展开；标题文字 22dp ↔ 0dp 高度收敛与横向三色渐变
@@ -56,7 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), padding 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
       }}
     >
-      {/* 统一贴边折叠/展开把手 (1:1 对齐 CMP SidebarUnifiedEdgeHandle) */}
+      {/* 统一贴边折叠/展开把手 */}
       <div
         className="absolute top-9 right-0 z-30 pointer-events-auto"
         style={{
@@ -104,7 +104,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           style={{ marginTop: '18px', marginBottom: '12px' }}
         />
 
-        {/* 主导航条目列表 (带 1:1 对齐 CMP 的物理滑动胶囊指示器) */}
+        {/* 主导航条目列表（带滑动胶囊指示器） */}
         <SidebarNavigation currentTab={currentTab} isCollapsed={isCollapsed} onSelectTab={onSelectTab} />
       </div>
 
@@ -146,7 +146,7 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
         />
       </button>
 
-      {/* 品牌标题文字 (高度收缩与透明度/缩放联动，1:1 对齐 CMP) */}
+      {/* 品牌标题文字（高度收缩与透明度/缩放联动） */}
       <div
         className="flex items-center justify-center overflow-hidden"
         style={{

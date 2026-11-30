@@ -52,10 +52,10 @@ export default function App() {
           onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         />
 
-        {/* Main Workspace Area (1:1 对齐 CMP 顶格沉浸式排布) */}
+        {/* 主工作区：顶格沉浸式排布 */}
         <div className="flex flex-col flex-1 h-full min-w-0 overflow-hidden bg-transparent">
           <main className="flex-1 overflow-hidden relative">
-            {/* 页面切换导航动效（1:1 对齐 CMP AppTokens.Motion.navigationEnter = 180ms） */}
+            {/* 页面切换导航动效（180ms） */}
             <div key={currentTab} className="studio-navigation-enter h-full">
               {/* 错误边界保留：兑住渲染异常与弹窗 chunk 拉取失败（白屏）。
                   重试走整页重载：lazy 的 rejected promise 会被 React 缓存，原地重试无法恢复，
@@ -112,7 +112,7 @@ export default function App() {
           </main>
         </div>
 
-        {/* 全局 UI 基础设施宿主（1:1 对齐 CMP App.kt 的 AppSnackbarHost + ConfirmDialogHost） */}
+        {/* 全局 UI 基础设施宿主（提示条、确认弹窗、更新弹窗） */}
         <AppSnackbarHost />
         <ConfirmDialogHost />
         <UpdateDialogHost />

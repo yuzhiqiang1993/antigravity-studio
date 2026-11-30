@@ -1,7 +1,3 @@
-// Package update 实现应用更新检查。
-//
-// 拉取静态 latest.json，按 SemVer 比较版本，并解析当前 MyGo 平台产物。
-// 从 1.12.0 起，平台候选除 MyGo 产物名外还接受公开发布名。仅当清单及签名元数据齐全时提供下载入口。
 package update
 
 import (

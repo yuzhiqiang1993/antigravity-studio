@@ -1,7 +1,3 @@
-// Package catalog 实现官方模型目录探针。
-//
-// 基于当前有效账号凭据与 Token 自动续期，直接请求 Google 官方 CloudCode PA 远端端点，
-// 实时拉取并解析 fetchAvailableModels 官方原生协议报文与能力元数据。
 package catalog
 
 import (
