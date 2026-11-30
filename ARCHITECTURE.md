@@ -14,6 +14,7 @@ Studio 是单进程桌面网关，有两个入口：React 窗口通过 **MyGo RP
 
 - **请求**：页面或领域 store → [StudioApi](frontend/src/ipc/bindings.ts) → [分域 IPC 适配](frontend/src/ipc/domains) → [生成的 MyGo 绑定](frontend/src/mygo.ts) → Go RPC。例如读写配置进 [config_rpc.go](pkg/service/config_rpc.go)，持久化由 [ConfigStore](pkg/store/config_store.go) 负责，而不是窗口自行写文件。
 - **通知**：Go 完成状态变更后由 [EventBus](pkg/service/events.go) 发类型化事件；前端经 [StudioEvents](frontend/src/ipc/events.ts) 订阅。[useAppRuntime](frontend/src/hooks/useAppRuntime.ts) 展示了如何把额度快照送进账号 store、在模型目录变更时重新取数，以及如何注销订阅。事件不是第二套写入接口。
+- **系统通知**不走窗口事件总线：[服务](pkg/service/desktop_notify.go)决定是否发送，并把任务纳入服务的取消与关闭等待；未注入实例发送器时，交给[桌面平台实现](pkg/service/internal/desktopnotify)投递。Windows 主线程队列还要遵守 MyGo 进程退出状态。
 
 ## 一次模型请求走哪条路
 
