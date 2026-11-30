@@ -2,14 +2,13 @@ version: '3'
 
 vars:
   PLATFORM: '{{.PLATFORM | default ""}}'
-  GARBLE_VERSION: v0.18.0
 
 tasks:
   setup:
     summary: Installs root and frontend dependencies
     cmds:
-      - bun install
-      - bun install --cwd frontend
+      - bun install --frozen-lockfile
+      - bun install --cwd frontend --frozen-lockfile
 
   setup:clean:
     summary: Removes installed dependencies and reinstalls, for use after dependency upgrades
@@ -21,7 +20,7 @@ tasks:
   dev:
     summary: Runs the MyGo desktop app with live reload
     cmds:
-      - bunx mygo dev
+      - bunx --no-install mygo dev
 
   run:
     summary: Alias for the MyGo development runtime
@@ -31,7 +30,7 @@ tasks:
   build:
     summary: Builds production installers with MyGo
     cmds:
-      - 'bunx mygo build{{if .PLATFORM}} -platform "{{.PLATFORM}}"{{end}}'
+      - 'bunx --no-install mygo build{{if .PLATFORM}} -platform "{{.PLATFORM}}"{{end}}'
 
   package:
     summary: Alias for the MyGo production build
@@ -40,19 +39,8 @@ tasks:
         vars:
           PLATFORM: '{{.PLATFORM}}'
 
-  tools:garble:
-    summary: Installs the pinned garble with the release Go SDK (garble must match the Go version)
-    cmds:
-      # 优先用仓库内的发布 SDK，使 garble 与最终构建的 Go 版本一致；不存在时回退 PATH 上的 go。
-      - >-
-        sh -c 'root="{{.TASKFILE_DIR}}"; if [ -x "$root/.mygo/tools/goroot/bin/go" ]; then
-        GOBIN="$root/.mygo/tools/bin" GOROOT="$root/.mygo/tools/goroot" GOTOOLCHAIN=local
-        PATH="$root/.mygo/tools/goroot/bin:$PATH" go install mvdan.cc/garble@{{.GARBLE_VERSION}};
-        else GOBIN="$root/.mygo/tools/bin" go install mvdan.cc/garble@{{.GARBLE_VERSION}}; fi'
-
   release:
-    summary: Builds an obfuscated installer for distribution
-    deps: [tools:garble]
+    summary: Builds with MyGo, checks installers and applies public release filenames
     cmds:
       - sh scripts/release-build.sh "{{.PLATFORM | default "darwin/arm64"}}"
 
@@ -89,13 +77,13 @@ tasks:
   vet:
     summary: Runs MyGo and Go static checks
     cmds:
-      - bunx mygo vet .
+      - bunx --no-install mygo vet .
       - go vet ./...
 
   bindings:
     summary: Regenerates and checks MyGo TypeScript bindings
     cmds:
-      - bunx mygo generate
+      - bunx --no-install mygo generate
       - bun run --cwd frontend check:bindings
 
   frontend:verify:

@@ -51,16 +51,14 @@ jobs:
         env:
           PLATFORM_HOST_TESTS: ${{ matrix.host-tests }}
           PLATFORM_AUTH_TESTS: ${{ matrix.auth-tests }}
-          # runner 上下文仅在 step 级可用；job 级引用会被解析拒绝。
-          GOPATH: ${{ runner.temp }}/platform-go
-          GOCACHE: ${{ runner.temp }}/platform-go-cache
+
         run: |
           $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TEMP 'platform-safety'
-          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $root = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetRandomFileName())
+          New-Item -ItemType Directory -Path $root | Out-Null
           # Tests run from a disposable source copy, not the checkout or user cwd.
           $source = Join-Path $root 'source'
-          Copy-Item -LiteralPath $env:GITHUB_WORKSPACE -Destination $source -Recurse
+          Copy-Item -LiteralPath $env:GITHUB_WORKSPACE -Destination $source -Recurse -Force
           Set-Location $source
           $homeDir = Join-Path $root 'home'
           $isolated = @{
@@ -73,9 +71,13 @@ jobs:
             XDG_DATA_HOME = Join-Path $homeDir '.local/share'
             XDG_STATE_HOME = Join-Path $homeDir '.local/state'
             XDG_RUNTIME_DIR = Join-Path $root 'runtime'
+            GOPATH = Join-Path $root 'go'
+            GOMODCACHE = Join-Path $root 'mod'
+            GOCACHE = Join-Path $root 'go-cache'
             TEMP = Join-Path $root 'tmp'
             TMP = Join-Path $root 'tmp'
             TMPDIR = Join-Path $root 'tmp'
+            GOTMPDIR = Join-Path $root 'tmp'
             ANTIGRAVITY_STUDIO_HOME = Join-Path $homeDir 'studio'
             ANTIGRAVITY_APP_DATA_DIR = Join-Path $homeDir 'shared'
           }
@@ -97,15 +99,32 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $arch -ne 'amd64') { throw 'Native x64 runner required' }
           go version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go env GOOS GOARCH
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nativeOS = if ($IsWindows) { 'windows' } else { 'linux' }
+          $target = (go env GOOS GOARCH) -join '/'
+          if ($LASTEXITCODE -ne 0 -or $target -ne "$nativeOS/amd64") { throw "Unexpected test target: $target" }
+          Write-Output "target=$target"
           Write-Output "commit=$env:GITHUB_SHA run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT job=$env:GITHUB_JOB runner=$env:RUNNER_OS/$env:RUNNER_ARCH"
           Write-Output ([Runtime.InteropServices.RuntimeInformation]::OSDescription)
 
           # Exact allowlist: temporary files, fake credential/environment/HTTP APIs,
           # and owned child processes only. No broad package test execution.
 
-          $hostTests = @(
+          function Invoke-AuditedTests([string]$Package, [string[]]$Names) {
+            if (-not $Names.Count -or @($Names -cnotmatch '^Test[A-Za-z0-9_]+$').Count) { throw "Invalid test allowlist for $Package" }
+            $pattern = '^(' + ($Names -join '|') + ')$'
+            # go test exits zero for unmatched -run alternatives. Require an actual
+            # top-level run event for every literal; subtests cannot satisfy a missing name.
+            $missing = [Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::Ordinal)
+            go test $Package -run $pattern -count=1 -timeout=180s -json | ForEach-Object {
+              $record = ConvertFrom-Json -InputObject $_
+              if ($record.Action -ceq 'run') { [void]$missing.Remove($record.Test) }
+              if ($record.Output) { [Console]::Write($record.Output) }
+            }
+            if ($missing.Count) { throw "${Package} ($target): no run event for $($missing -join ', ')" }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          Invoke-AuditedTests './pkg/host/account' @(
             'TestCrossProcessAccountSwitchLock'
             'TestCrossProcessAccountSwitchLockHeartbeatOwnership'
             'TestCrossProcessAccountSwitchLockStaleRules'
@@ -118,16 +137,14 @@ jobs:
             'TestWindowsCredentialReadAndRestoreErrors'
             'TestUnsupportedSystemCredentials'
             # Switch fixtures use fake scans/credentials and temporary files/SQLite.
-            'TestSwitchSnapshotFailureStopsBeforeWrites'
+            'TestSwitchSnapshotFailureIsLocal'
             'TestSwitchPartialWriteRollbackReportsErrors'
-            'TestSwitchFailedVerificationDoesNotCommit'
-            'TestSwitchContextScanFailureStopsWrites'
+            'TestSwitchAllWritesFailDoesNotCommit'
+            'TestSwitchContextScanFailureContinuesCredentialWrites'
             'TestSwitchContextExtensionTerminationFailure'
-            'TestSwitchContextCancellationRollsBackWithoutCancelledContext'
+            'TestSwitchContextCancellationKeepsCompletedItems'
             'TestSwitchCommitFailureDoesNotRepeatStoreCompensation'
-            'TestSwitchStateDbRollbackWAL'
-            'TestSwitchStateDbRollbackFailureIsAtomic'
-            'TestStateDbCredentialSnapshotFailsClosed'
+
             # Sync uses fake scans or seeded snapshots; no live host/quota probes.
             'TestHostAccountSyncContextScanFailureHasNoSideEffects'
             'TestHostAccountSyncContextUsesRuntimeSnapshot'
@@ -139,12 +156,21 @@ jobs:
             'TestCredentialCustomDirectoryAndFileOnlyOperations'
             'TestCredentialFileSnapshotFailureAndAttemptedRollback'
             'TestCredentialMissingTokenDoesNotReusePreviousAccount'
+          )
+          Invoke-AuditedTests './pkg/host/statedb' @(
+            'TestSwitchStateDbRollbackWAL'
+            'TestSwitchStateDbRollbackFailureIsAtomic'
+            'TestStateDbCredentialSnapshotFailsClosed'
+          )
+          Invoke-AuditedTests './pkg/host/ownership' @(
             'TestOwnershipHistoricalReceipts'
             'TestOwnershipCanonicalReceipts'
             'TestOwnershipRejectsInvalidOwners'
             'TestOwnershipEnvironmentRecovery'
             'TestOwnershipSettingsRecovery'
             'TestOwnershipEnvironmentReadContext'
+          )
+          Invoke-AuditedTests './pkg/host' (@(
             'TestLSPlatformOwnership'
             'TestLSPlatformLinuxExecutableBoundaries'
             'TestLSPlatformExecutableIdentityDelivery'
@@ -166,21 +192,16 @@ jobs:
             'TestHostShimLegacyExitCheck'
             'TestHostShimLegacyRejectsNonRegularFiles'
             'TestHostShimLegacyExplicitOnly'
-            $env:PLATFORM_HOST_TESTS
-          ) -join '|'
-          go test ./pkg/host -run "^($hostTests)$" -count=1 -timeout=180s -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ) + ($env:PLATFORM_HOST_TESTS -split '\|'))
           # Store commits and compensation touch only temporary account/mirror files.
-          $storeTests = @(
+          Invoke-AuditedTests './pkg/store' @(
             'TestCommitSwitchedAccountReorderAndMirror'
             'TestCommitSwitchedAccountRestoresCompleteState'
             'TestCommitSwitchedAccountSaveFailureDoesNotPublish'
             'TestCommitSwitchedAccountReportsCompensationFailure'
-          ) -join '|'
-          go test ./pkg/store -run "^($storeTests)$" -count=1 -timeout=180s -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          )
           # Notifications/OS metrics are fake; lifecycle tests never start host probes.
-          $serviceTests = @(
+          Invoke-AuditedTests './pkg/service' @(
             'TestDesktopNotificationTextIsData'
             'TestNativeDesktopNotificationLifecycleAndFailure'
             'TestDesktopNotificationUsesServiceLifecycle'
@@ -188,17 +209,24 @@ jobs:
             'TestPerformanceMetricParsingRejectsInvalidSamples'
             'TestSwitchAccountCloseCancelsWaitingTransaction'
             'TestNewStudioServiceConstructionIsInert'
-          ) -join '|'
-          go test ./pkg/service -run "^($serviceTests)$" -count=1 -timeout=180s -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          )
           # The OAuth fallback test uses a fake opener and a local callback listener;
           # it never submits an authorization code or contacts the token endpoint.
-          go test ./pkg/auth -run "^(TestOAuthBrowserFailureKeepsManualFlow|TestRefreshAccessTokenContextCancelsRequest|$env:PLATFORM_AUTH_TESTS)$" -count=1 -timeout=180s -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test ./pkg/network -run '^TestParseLinuxGSettingsProxies$' -count=1 -timeout=180s -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test ./pkg/update -run '^(TestUpdateAssetSelectionMatchesMyGoProductAndPlatform|TestPublishedReleaseNamingBoundary|TestUpdateResultRequiresSignatureMetadata|TestLinuxSignedManualFallback|TestInstallerLaunchIsNotInstallation|TestDownloaderSignaturePolicy|TestUpdateArtifactTrustLifecycle|TestDownloaderRejectsUntrustedRedirect)$' -count=1 -timeout=180s -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Invoke-AuditedTests './pkg/auth' (@(
+            'TestOAuthBrowserFailureKeepsManualFlow'
+            'TestRefreshAccessTokenContextCancelsRequest'
+          ) + ($env:PLATFORM_AUTH_TESTS -split '\|'))
+          Invoke-AuditedTests './pkg/network' @('TestParseLinuxGSettingsProxies')
+          Invoke-AuditedTests './pkg/update' @(
+            'TestUpdateAssetSelectionMatchesMyGoProductAndPlatform'
+            'TestPublishedReleaseNamingBoundary'
+            'TestUpdateResultRequiresSignatureMetadata'
+            'TestLinuxSignedManualFallback'
+            'TestInstallerLaunchIsNotInstallation'
+            'TestDownloaderSignaturePolicy'
+            'TestUpdateArtifactTrustLifecycle'
+            'TestDownloaderRejectsUntrustedRedirect'
+          )
 
           # Compile all packages; do not execute the app or any probe binary.
           $buildDir = Join-Path $root 'build'

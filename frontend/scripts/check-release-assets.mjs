@@ -4,16 +4,7 @@ import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const defaultDist = fileURLToPath(new URL('../dist/', import.meta.url));
-const requireObfuscated = process.env.STUDIO_OBFUSCATE === '1';
-const exposedAssetPrefixPattern = /^(?:App|Account|AddAccount|Claude|ManageAccount|QuotaRefresh|Studio|Tray|chartGeometry|usageNumber|useTheme|useTray|vendor-|dialogs?-|index-|rolldown-)/;
-const plaintextLeakPatterns = [
-  /(['"`])StudioService\.[A-Z]/,
-  /(['"`])应用偏好与配置\1/,
-  /(['"`])\[Events\] Failed to bind /,
-  /\b(?:accountsWakeStep3RunningHint|claudeScreeningProgressOverview|composerHudStopHostBtn|settingsNetworkDiagTitle)\b/,
-  /\/[^/\r\n]*invalid_grant\|token\s*\(\?:expired\|revoked\)/i,
-];
-const obfuscatedCodeMarkerPattern = /(?:_0x[0-9a-f]{4,}|0x[0-9a-f]+\*-?0x[0-9a-f]+|\(function\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\{(?:let|const|var) [A-Za-z_$][\w$]*=\{(?:[A-Za-z0-9_$]+:(?:\d+|['"`][^'"`]{4}['"`]),){3})/;
+
 const forbiddenDirectories = new Set([
   '.git', '.svn', '.hg', 'node_modules', '__tests__', '__mocks__',
   '__snapshots__', 'coverage', '.nyc_output', 'test-results', 'playwright-report',
@@ -54,7 +45,7 @@ function containsSourceMap(source, extension) {
 async function checkReleaseAssets(directory) {
   let files = 0;
   let bytes = 0;
-  let hasObfuscatedMarkers = false;
+
   const failures = [];
   async function visit(path) {
     const label = relative(directory, path).replaceAll('\\', '/') || '.';
@@ -83,27 +74,10 @@ async function checkReleaseAssets(directory) {
     files += 1;
     bytes += stat.size;
     const extension = extname(path).toLowerCase();
-    if (requireObfuscated && label.startsWith('assets/') && (extension === '.js' || extension === '.css')) {
-      const base = label.slice('assets/'.length);
-      if (exposedAssetPrefixPattern.test(base)) {
-        failures.push(`${label}: release asset filename exposes module/component name`);
-      }
-    }
     if (['.js', '.mjs', '.cjs', '.css', '.html'].includes(extension)) {
       const content = await readFile(path, 'utf8');
       if (containsSourceMap(content, extension)) {
         failures.push(`${label}: sourceMappingURL directive (external or inline)`);
-      }
-      if (requireObfuscated && extension === '.js') {
-        for (const pattern of plaintextLeakPatterns) {
-          if (pattern.test(content)) {
-            failures.push(`${label}: unobfuscated application literal leaked (${pattern})`);
-            break;
-          }
-        }
-        if (obfuscatedCodeMarkerPattern.test(content)) {
-          hasObfuscatedMarkers = true;
-        }
       }
     }
   }
@@ -114,9 +88,7 @@ async function checkReleaseAssets(directory) {
   }
   await visit(directory);
   if (files === 0 || bytes === 0) failures.push('output is empty (no non-empty release files)');
-  if (requireObfuscated && !hasObfuscatedMarkers) {
-    failures.push('no obfuscated JavaScript chunks detected under STUDIO_OBFUSCATE=1');
-  }
+
   if (failures.length) throw new Error(failures.join('\n'));
   console.log(`[release-assets] OK: ${files} files checked in ${directory}`);
 }

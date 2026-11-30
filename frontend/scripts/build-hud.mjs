@@ -2,8 +2,7 @@
 /**
  * 将 pkg/host/hud/ 下的分片模块拼装为单一自包含的 pkg/host/composer_hud.js。
  *
- * Go 侧通过 //go:embed composer_hud.js 嵌入，并在正式发布时通过 garble -overlay
- * 替换为 obfuscate-hud.mjs 生成的混淆版本，因此产出的仍需是单个无全局泄漏的 IIFE。
+ * Go 通过 //go:embed 原样嵌入该文件。宿主只加载这一段脚本，因此分片必须组装为自包含的 IIFE。
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';

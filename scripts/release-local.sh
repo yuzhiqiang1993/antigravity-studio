@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地混淆打包、生成更新清单，并可选上传到发布仓库草稿。
+# 本地 MyGo 打包、生成更新清单，并可选上传到发布仓库草稿。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,9 +19,9 @@ usage() {
   darwin/all        分别构建 macOS Apple Silicon 和 Intel 安装包
   darwin/arm64      macOS Apple Silicon
   darwin/amd64      macOS Intel
-  darwin/universal  MyGo universal 安装包
+  darwin/universal  MyGo universal 安装包（保留原名，不在公开更新清单中）
   windows/amd64     Windows x64 Setup (需 makensis，不接受裸 EXE)
-  windows/arm64     Windows arm64 Setup (需 makensis)
+  windows/arm64     Windows arm64 Setup（需 makensis，保留原名，不在公开更新清单中）
   linux/all         分别构建 Linux x64 和 ARM64 安装包（.deb + .tar.gz）
   linux/amd64       Linux x86_64
   linux/arm64       Linux aarch64
@@ -66,7 +66,7 @@ esac
 
 cd "$ROOT_DIR"
 command -v bun >/dev/null 2>&1 || fail '未检测到 bun，读取 mygo.config.ts 需要 Bun'
-VERSION=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
+VERSION=$(bun --no-install -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
 TAG="v${VERSION}"
 printf '[INFO] 本地发版: %s / %s\n' "$TAG" "$PLATFORM"
 
@@ -81,15 +81,6 @@ run() {
 require_file() { [[ -s "$1" ]] || fail "缺失或空的发布文件: $1"; }
 
 if [[ "$SKIP_BUILD" == false ]]; then
-    if [[ ! -x "$ROOT_DIR/.mygo/tools/bin/garble" ]]; then
-        # garble 必须与发布用 Go 同版本；优先用仓库内 SDK 安装。
-        if [[ -x "$ROOT_DIR/.mygo/tools/goroot/bin/go" ]]; then
-            run env GOBIN="$ROOT_DIR/.mygo/tools/bin" GOROOT="$ROOT_DIR/.mygo/tools/goroot" GOTOOLCHAIN=local \
-                PATH="$ROOT_DIR/.mygo/tools/goroot/bin:$PATH" go install mvdan.cc/garble@v0.18.0
-        else
-            run env GOBIN="$ROOT_DIR/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
-        fi
-    fi
     for target in "${PLATFORMS[@]}"; do
         run sh "$ROOT_DIR/scripts/release-build.sh" "$target"
     done
