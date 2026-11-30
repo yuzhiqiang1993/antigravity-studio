@@ -1,7 +1,7 @@
 // Package update 实现应用更新检查。
 //
 // 拉取静态 latest.json，按 SemVer 比较版本，并解析当前 MyGo 平台产物。
-// 更新来源与签名协议保留历史契约；1.12.0 起发布产物沿用历史命名风格。
+// 从 1.12.0 起，平台候选除 MyGo 产物名外还接受公开发布名。仅当清单及签名元数据齐全时提供下载入口。
 package update
 
 import (
@@ -135,8 +135,8 @@ func resolvePlatformCandidate(release *model.ReleaseInfo, goos, goarch string) *
 	return unsigned
 }
 
-// Published names follow release-build.sh. Retain MyGo output names for compatibility;
-// the version boundary prevents historical CMP assets from becoming Go update candidates.
+// Published names from release-build.sh are also used by older CMP packages. Gate only
+// those names at 1.12.0 so older packages are not mistaken for Go updates.
 func platformAssetNames(version, goos, goarch string) []string {
 	if !releaseVersionPattern.MatchString(version) || (goarch != "amd64" && goarch != "arm64") {
 		return nil

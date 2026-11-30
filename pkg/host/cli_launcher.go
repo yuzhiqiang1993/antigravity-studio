@@ -98,10 +98,7 @@ func IsCliLauncherInstalled() bool {
 
 const cliLauncherMarker = "ANTIGRAVITY_STUDIO_CLI_LAUNCHER_V2"
 
-// CMP（Kotlin / Compose）版启动器的模板头与收据文件名。
-// 三个模板头取自 archive/cmp 分支 CliHostManager 的 generatePosixLauncherScript /
-// generateWindowsLauncherScript / generateWindowsPowerShellScript，逐字匹配而非子串匹配，
-// 避免把用户自建的同名脚本误判为可接管。
+// CMP 版启动器的模板头与收据文件名，用于区分旧版启动器和用户自建的同名脚本。
 const (
 	legacyCmpLauncherHeader   = "# Antigravity Studio CLI Launcher"
 	legacyCmpPowerShellHeader = "# Antigravity Studio CLI Launcher (PowerShell)"
@@ -168,10 +165,8 @@ func ownedCliLauncher(data []byte) bool {
 	return normalized == "#!/usr/bin/env sh\nunset ANTIGRAVITY_LS_ADDRESS\nexport CLOUD_CODE_URL=\"ENDPOINT\"\nexec agy \"$@\"\n" || normalized == "@echo off\r\nset \"ANTIGRAVITY_LS_ADDRESS=\"\r\nset \"CLOUD_CODE_URL=ENDPOINT\"\r\nagy %*\r\n"
 }
 
-// legacyCmpCliLauncher 识别 CMP（Kotlin / Compose）版遗留的 agy-studio 启动脚本。
-// CMP 版是 bash / CMD / PowerShell 模板、直接解析收据 JSON；Go 版改为 /bin/sh + awk 严格校验，
-// 两者格式互不兼容。升级用户若不接管该文件，会被归属校验挡住而无法开启 CLI 接入。
-// 判定依据是「模板头逐字匹配 + 收据文件名 + 解释器形状」三项同时成立。
+// legacyCmpCliLauncher 识别卸载前需要备份的 CMP 版启动器。各模板都须包含收据文件名。
+// PowerShell 匹配首行模板头；POSIX 和 CMD 匹配第二行模板头，并检查各自的首行启动语句。
 func legacyCmpCliLauncher(data []byte) bool {
 	if len(data) == 0 || len(data) > legacyCmpLauncherMaxSize {
 		return false
@@ -198,8 +193,7 @@ func legacyCmpCliLauncher(data []byte) bool {
 	return false
 }
 
-// readOwnedCliLauncher 读取目标路径上的启动器并判定是否可接管。
-// 可接管包括 Go 版自身（V2 标记或早期模板）与 CMP 旧版模板；后者在覆盖前会被单独备份。
+// readOwnedCliLauncher 只读取大小受限的普通文件；调用方根据内容识别启动器并处理备份。
 func readOwnedCliLauncher(path string) ([]byte, bool, error) {
 	fi, err := os.Lstat(path)
 	if os.IsNotExist(err) {

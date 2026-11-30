@@ -30,7 +30,7 @@ type HostOwnershipStore struct {
 
 // NewHostOwnershipStore 创建宿主接管收据仓储。
 //
-// CMP 已退役，仅支持向 Go 单向迁移；保留路径不表示允许两代程序并行读写。
+// 沿用旧收据路径，以便迁移已有 owner 并恢复宿主配置；单向迁移不支持新旧程序并行写入。
 func NewHostOwnershipStore(appDataDir string) *HostOwnershipStore {
 	return &HostOwnershipStore{
 		baseDir:    appDataDir,

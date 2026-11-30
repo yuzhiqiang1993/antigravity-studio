@@ -34,7 +34,7 @@ var allowedDownloadHosts = map[string]struct{}{
 	"github-releases.githubusercontent.com": {},
 }
 
-// Embedded key mirrors the CMP release-signing public key.
+// 下载和安装使用同一发布公钥验证清单签名；更换公钥会影响已有签名清单的验证。
 const releaseSigningPublicKeyPEM = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAps0aaDA34bQeYuQ1uEnTOu6GfL40rYyGZPW8vKwwbX0=
 -----END PUBLIC KEY-----`
