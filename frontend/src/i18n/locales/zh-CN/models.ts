@@ -22,6 +22,7 @@ export const ZH_MODELS = {
   modelsOfficialAccountNotLoggedIn: "未登录",
   modelsOfficialAccountNotImported: "未录入",
   modelsOfficialAccountMissing: "账号已移除，请重新选择",
+  modelsOfficialAccountUnavailableSection: "不可用 ($count)",
   modelsOfficialHostLabel: "来源应用",
   modelsOfficialHostTooltip: "获取模型时的应用；优先读取运行中客户端的登录状态",
   modelsOfficialHostAuto: "自动（优先运行中的应用）",
