@@ -150,6 +150,7 @@ export interface StudioDropdownMenuItemProps {
   disabled?: boolean;
   /** 破坏性操作（错误色文字） */
   isDestructive?: boolean;
+  title?: string;
   className?: string;
 }
 
@@ -169,6 +170,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
   trailing,
   disabled = false,
   isDestructive = false,
+  title,
   className,
 }) => {
   const renderCheck = showCheck ?? isSelected;
@@ -186,6 +188,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
     <button
       type="button"
       role="menuitem"
+      title={title}
       disabled={disabled}
       {...events}
       onClick={(e) => {
@@ -194,7 +197,9 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
       }}
       className={`mx-1 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
         disabled
-          ? 'cursor-not-allowed opacity-40'
+          ? trailing != null
+            ? 'cursor-not-allowed opacity-75'
+            : 'cursor-not-allowed opacity-40'
           : isSelected
             ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] cursor-pointer'
             : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)] cursor-pointer'
@@ -296,6 +301,9 @@ export interface StudioSelectOption<T> {
   description?: string;
   trailing?: React.ReactNode;
   disabled?: boolean;
+  dividerBefore?: boolean;
+  sectionLabel?: string;
+  title?: string;
 }
 
 export interface StudioSelectProps<T> {
@@ -362,20 +370,24 @@ export function StudioSelect<T>({
         maxHeight={maxHeight}
       >
         {options.map((opt, idx) => (
-          <StudioDropdownMenuItem
-            key={`${String(opt.value)}-${idx}`}
-            disabled={opt.disabled}
-            isSelected={opt.value === value}
-            leadingIcon={opt.icon}
-            trailing={opt.trailing}
-            trailingText={opt.description}
-            text={opt.label}
-            onClick={() => {
-              if (opt.disabled) return;
-              onChange(opt.value);
-              setOpen(false);
-            }}
-          />
+          <React.Fragment key={`${String(opt.value)}-${idx}`}>
+            {opt.dividerBefore && <StudioMenuDivider />}
+            {opt.sectionLabel && <StudioMenuSectionLabel text={opt.sectionLabel} />}
+            <StudioDropdownMenuItem
+              disabled={opt.disabled}
+              title={opt.title}
+              isSelected={opt.value === value}
+              leadingIcon={opt.icon}
+              trailing={opt.trailing}
+              trailingText={opt.description}
+              text={opt.label}
+              onClick={() => {
+                if (opt.disabled) return;
+                onChange(opt.value);
+                setOpen(false);
+              }}
+            />
+          </React.Fragment>
         ))}
       </StudioDropdownMenu>
     </div>

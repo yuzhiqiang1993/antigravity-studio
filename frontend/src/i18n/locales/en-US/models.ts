@@ -22,6 +22,7 @@ export const EN_MODELS = {
   modelsOfficialAccountNotLoggedIn: "Not signed in",
   modelsOfficialAccountNotImported: "Not imported",
   modelsOfficialAccountMissing: "Account removed; select another",
+  modelsOfficialAccountUnavailableSection: "Unavailable ($count)",
   modelsOfficialHostLabel: "Source App",
   modelsOfficialHostTooltip: "App used to fetch official models; reads the running app session first",
   modelsOfficialHostAuto: "Auto (Running First)",

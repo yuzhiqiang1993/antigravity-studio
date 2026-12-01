@@ -7,16 +7,16 @@ import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import { resolveAccountHostEmails } from '../../../domain/quota/accountActivity';
-import { displayMaskedEmail, maskTextEmails } from '../../../utils/privacy';
+import { maskTextEmails } from '../../../utils/privacy';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
 import { groupOfficialModels } from '../../../domain/model/grouping';
+import { buildOfficialCatalogAccountOptions } from '../../../domain/model/officialCatalogAccounts';
 import type {
   AppConfig,
   GroupedOfficialModel,
   OfficialCatalogModel,
 } from '../../../domain/model/types';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
-import { sortAccountsByTier } from '../../../domain/quota/tierBadgeStyle';
 import {
   resolveOfficialCatalogHostState,
   type OfficialCatalogHostPreference,
@@ -143,33 +143,18 @@ function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnTy
         : s.modelsOfficialAccountNotLoggedIn
     : null;
 
-  const orderedAccounts = useMemo(
-    () => sortAccountsByTier(accounts, quotas),
-    [accounts, quotas]
+  const accountOptions = useMemo(
+    () =>
+      buildOfficialCatalogAccountOptions({
+        accounts,
+        quotas,
+        currentEmail,
+        selectedAccountID,
+        isPrivacyMode,
+        s,
+      }),
+    [accounts, quotas, currentEmail, selectedAccountID, isPrivacyMode, s]
   );
-
-  const hostMatchedAccount = currentEmail
-    ? accounts.find((a) => a.profile.email.trim().toLowerCase() === currentEmail)
-    : undefined;
-
-  const accountOptions = [
-    {
-      value: '',
-      label: `${s.modelsOfficialAccountCurrent} · ${displayMaskedEmail(currentEmail, isPrivacyMode, s.modelsOfficialAccountNotLoggedIn)}${currentEmail && !hostMatchedAccount ? ` · ${s.modelsOfficialAccountNotImported}` : ''}`,
-      description: s.modelsOfficialAccountFollowHost,
-      accountId: hostMatchedAccount?.id,
-      showBadgeInMenu: false,
-    },
-    ...orderedAccounts.map((account) => ({
-      value: account.id,
-      label: displayMaskedEmail(account.profile.email, isPrivacyMode),
-      accountId: account.id,
-      showBadgeInMenu: true,
-    })),
-    ...(selectedAccountID && !selectedAccount
-      ? [{ value: selectedAccountID, label: s.modelsOfficialAccountMissing }]
-      : []),
-  ];
 
   return {
     officialHostResolution, selectedAccountID, sourceKey, sourceReady, unavailableSourceError,

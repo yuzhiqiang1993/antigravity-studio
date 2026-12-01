@@ -11,6 +11,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
 import { fillTemplate } from '../../../domain/model/providerUtils';
+import type { OfficialCatalogAccountStatusTone } from '../../../domain/model/officialCatalogAccounts';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
 import type {
   CanonicalOfficialHost,
@@ -27,6 +28,8 @@ import type {
 export interface OfficialCatalogAccountOption extends StudioSelectOption<string> {
   accountId?: string;
   showBadgeInMenu?: boolean;
+  statusLabel?: string;
+  statusTone?: OfficialCatalogAccountStatusTone;
 }
 
 export interface OfficialModelsViewProps {
@@ -203,6 +206,56 @@ function useOfficialHostOptions(props: OfficialModelsViewProps) {
   };
 }
 
+function renderAccountStatusPill(label: string, tone: OfficialCatalogAccountStatusTone = 'warning') {
+  return (
+    <span
+      className={`inline-flex h-[18px] shrink-0 items-center rounded-full border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap ${
+        tone === 'error' ? 'studio-badge-error' : 'studio-badge-warning'
+      }`}
+    >
+      {label}
+    </span>
+  );
+}
+
+function toAccountSelectOption(
+  option: OfficialCatalogAccountOption,
+  accountLabelPrefix: string,
+): StudioSelectOption<string> {
+  const statusPill = option.statusLabel
+    ? renderAccountStatusPill(option.statusLabel, option.statusTone)
+    : null;
+  const tierBadge = option.accountId
+    ? <ResolvedAccountTierBadge accountId={option.accountId} size="xs" />
+    : null;
+  const triggerTrailing = statusPill || tierBadge ? (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {statusPill}
+      {tierBadge}
+    </span>
+  ) : undefined;
+  const menuTrailing = option.showBadgeInMenu
+    ? triggerTrailing
+    : statusPill
+      ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            {statusPill}
+            {option.description && (
+              <span className="font-mono text-[11px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+                {option.description}
+              </span>
+            )}
+          </span>
+        )
+      : undefined;
+  return {
+    ...option,
+    triggerLabel: `${accountLabelPrefix}: ${option.label}`,
+    triggerTrailing,
+    trailing: menuTrailing,
+  };
+}
+
 function renderSourceSelectors(props: OfficialModelsViewProps, host: ReturnType<typeof useOfficialHostOptions>) {
   const {
     isFetching, isTesting, hostResolution, isUpdatingHost = false, onSelectHost,
@@ -251,23 +304,13 @@ function renderSourceSelectors(props: OfficialModelsViewProps, host: ReturnType<
       <StudioTooltip text={s.modelsOfficialAccountTooltip} position="above">
         <StudioSelect<string>
           value={selectedAccountID}
-          options={accountOptions.map((option) => ({
-            ...option,
-            triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}`,
-            triggerTrailing: option.accountId ? (
-              <ResolvedAccountTierBadge accountId={option.accountId} size="xs" />
-            ) : undefined,
-            trailing:
-              option.showBadgeInMenu && option.accountId ? (
-                <ResolvedAccountTierBadge accountId={option.accountId} size="xs" />
-              ) : undefined,
-          }))}
+          options={accountOptions.map((option) => toAccountSelectOption(option, s.modelsOfficialAccountLabel))}
           onChange={onSelectAccount}
           disabled={isUpdatingHost || isFetching || isTesting}
           size="sm"
           triggerHeight={32}
           align="right"
-          minWidth={268}
+          minWidth={288}
         />
       </StudioTooltip>
     </>
