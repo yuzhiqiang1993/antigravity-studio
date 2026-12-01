@@ -373,10 +373,10 @@ export function UsageToolbar({
   }, [isPageVisible]);
 
   return (
-    <div className="shrink-0 px-8 pt-5 pb-2 space-y-3 z-20">
+    <div className="shrink-0 px-8 pb-2 space-y-3 z-20">
       {/* A. 顶部主标题行 */}
       <div
-        className="flex items-center justify-between app-region-drag cursor-default"
+        className="-mx-8 flex items-center justify-between px-8 pt-5 app-region-drag cursor-default"
         data-app-region="drag"
         style={dragRegionStyle}
       >

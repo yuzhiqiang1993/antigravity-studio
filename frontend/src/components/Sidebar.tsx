@@ -41,14 +41,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useTranslation();
   const isSettingsActive = currentTab === 'settings';
+  const gutter = isCollapsed ? 8 : 12;
 
   return (
     <aside
       className="h-full flex flex-col justify-between bg-transparent border-r select-none relative z-20 shrink-0"
       style={{
         width: isCollapsed ? '72px' : '228px',
-        paddingLeft: isCollapsed ? '8px' : '12px',
-        paddingRight: isCollapsed ? '8px' : '12px',
+        paddingInline: gutter,
         paddingTop: '0px',
         paddingBottom: '16px',
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
@@ -93,6 +93,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </StudioTooltip>
       </div>
 
+      {/* 独立于滚动区，折叠侧栏后仍保留窗口顶部的拖动区。 */}
+      <div
+        aria-hidden="true"
+        data-app-region="drag"
+        className="h-10 shrink-0"
+        style={{ marginLeft: -gutter, marginRight: -gutter - 1, transition: 'margin 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)' }}
+      />
+
       {/* 顶部 Brand 与主导航 */}
       <div className="flex min-h-0 flex-1 flex-col w-full overflow-y-auto">
         {/* 顶部 Header: Logo 与品牌标题 */}
@@ -121,7 +129,7 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
   const { t } = useTranslation();
   return (
     <div
-      className="flex flex-col items-center justify-center pt-9 app-region-drag cursor-default"
+      className="flex flex-col items-center justify-center app-region-drag cursor-default"
       data-app-region="drag"
       style={dragRegionStyle}
     >

@@ -21,7 +21,7 @@ export interface AccountsToolbarSectionProps {
 function AccountsToolbarHeading({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 app-region-drag cursor-default"
+      className="-mx-8 flex flex-wrap items-center justify-between gap-3 px-8 pt-5 app-region-drag cursor-default"
       data-app-region="drag"
       style={dragRegionStyle}
     >
@@ -32,7 +32,7 @@ function AccountsToolbarHeading({ title, children }: { title: string; children: 
         >
           {title}
         </h1>
-        <div className="min-w-0" style={noDragStyle}>
+        <div className="min-w-0" data-app-region="no-drag" style={noDragStyle}>
           {children}
         </div>
       </div>
@@ -58,7 +58,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
   } = view;
 
   return (
-    <div className="shrink-0 px-8 pt-5 pb-1.5 space-y-3 z-20">
+    <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
       <AccountsToolbarHeading title={s.navAccounts}>
         <TierFilterChips options={list.tierFilterOptions} value={tierFilter} onChange={setTierFilter} />
       </AccountsToolbarHeading>
