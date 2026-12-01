@@ -2,6 +2,40 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.20.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 正式支持 Linux 桌面端（x64 / ARM64，提供 `.deb` 安装包与 `.tar.gz` 压缩包），适配 `/proc` 端口归属与本地宿主路径探测、GNOME 系统出站代理读取，并直接使用原生系统托盘菜单。
+- 官方模型页的账号选择器支持按可用与不可用分区展示账号，方便一眼识别当前可选账号。
+- 重排界面增强（HUD）子代理弹窗布局，完整展示各子代理的路由账号与模型信息。
+- 补齐应用窗口顶部的拖动与双击最大化区域，窗口操作更顺手。
+
+#### 修复
+- 调整前端构建打包链路，修复 `v1.19.2` 部分 Windows 安装包打开「会话」页时报 `m is not a function` 无法加载的问题（#47）。
+- 修正子代理运行时的路由账号与额度归属统计偏差。
+- 修复大请求体读取失败时未及时归还网关并发名额的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added official Linux desktop support (x64 and ARM64, shipping `.deb` packages and `.tar.gz` archives), with `/proc`-based host port attribution and path detection, GNOME system proxy lookup, and native system tray menus.
+- Grouped accounts in the Official Models account selector into available and unavailable sections so usable accounts are easy to spot at a glance.
+- Reorganized the Composer HUD subagent popover layout to clearly show each subagent's routed account and model.
+- Completed window top drag and double-click maximize regions for smoother window handling.
+
+#### Fixed
+- Adjusted the frontend production bundling pipeline to fix the `m is not a function` crash when opening the Sessions tab on affected `v1.19.2` Windows builds (#47).
+- Fixed routed account and quota attribution for running subagents.
+- Released gateway concurrency slots promptly when reading oversized request bodies fails.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.19.2]
 
 ### 🇨🇳 中文
