@@ -173,8 +173,8 @@ function SettingsTabHeader({ developerMode, activeTab, setActiveTab }: SettingsT
   const sections = visibleSections(developerMode);
 
   return (
-    <div className="shrink-0 px-8 pt-7 pb-4 space-y-4 z-20">
-      <div className="py-1 app-region-drag" data-app-region="drag" style={dragRegionStyle}>
+    <div className="shrink-0 px-8 pb-4 space-y-4 z-20">
+      <div className="-mx-8 px-8 pt-8 pb-1 app-region-drag" data-app-region="drag" style={dragRegionStyle}>
         <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight">
           {s.settingsTitle || "应用偏好与配置"}
         </h1>

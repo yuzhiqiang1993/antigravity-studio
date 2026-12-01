@@ -113,7 +113,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const isAllLogsConfirmedEmpty =
     timeRange === 'all' && !hasActiveQuery && Boolean(pageData) && stats.total_count === 0;
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pt-4 pb-2 select-none">
+    <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pb-2 select-none">
       <ActivityTopHeader
         hasPageData={Boolean(pageData)}
         totalCount={stats.total_count}

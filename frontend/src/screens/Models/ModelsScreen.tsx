@@ -205,9 +205,10 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
   const { tabItems, totalModelsCount, tabContentRef, currentProvider } = page.tabs;
 
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden p-6 select-none bg-transparent">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden px-6 pb-6 select-none bg-transparent">
       <PageHeader
         title={s.modelsTitle || '模型管理'}
+        className="-mx-6 px-6 pt-6"
         badge={
           <span className="rounded-full px-2 py-0.5 text-xs font-bold border font-mono transition-colors studio-badge-active">
             {totalModelsCount}
