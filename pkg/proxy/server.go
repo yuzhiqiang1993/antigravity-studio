@@ -226,7 +226,10 @@ func (s *Server) Start(desiredPort int) (int, error) {
 	mux.HandleFunc("/", s.handleFallback)
 
 	s.httpServer = &http.Server{
-		Handler:      s.securityMiddleware(mux),
+		Handler: s.securityMiddleware(mux),
+		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
+			return requestctx.WithConnClientSourceCache(ctx)
+		},
 		ReadTimeout:  120 * time.Second,
 		WriteTimeout: 600 * time.Second, // 适应长上下文思考模型的输出耗时
 		IdleTimeout:  120 * time.Second,
