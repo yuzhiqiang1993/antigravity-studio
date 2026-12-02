@@ -214,8 +214,11 @@ interface HostIdleRowProps {
   onConfigurePath?: HostChannelColumnProps['onConfigurePath'];
 }
 
-function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
-  Pick<HostIdleRowProps, 'hostKey' | 'host' | 'isDark' | 'compact'> & { meta: ReturnType<typeof getHostMeta> }
+function IdleHostIdentity({ hostKey, host, isDark, compact, meta, statusNode }:
+  Pick<HostIdleRowProps, 'hostKey' | 'host' | 'isDark' | 'compact'> & {
+    meta: ReturnType<typeof getHostMeta>;
+    statusNode: React.ReactNode;
+  }
 ) {
   const version = host?.version;
   const hasUpdate = Boolean(host?.has_update);
@@ -223,9 +226,9 @@ function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
   const updateUrl = host?.version_update_url || meta.officialUrl;
   const isRunning = Boolean(host?.is_running);
   return (
-    <div className="flex items-center gap-2 min-w-0">
+    <div className="flex items-start gap-2 min-w-0">
       <span
-        className={`${compact ? 'w-5 h-5' : 'w-6 h-6'} rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+        className={`${compact ? 'w-5 h-5 mt-0.5' : 'w-6 h-6 mt-0.5'} rounded-md border flex items-center justify-center shrink-0 transition-colors ${
           !host?.is_installed && host
             ? 'opacity-70 border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/60'
             : isRunning
@@ -240,24 +243,29 @@ function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
           style={{ filter: isDark && hostKey !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
         />
       </span>
-      <div className="flex items-center gap-1.5 min-w-0 flex-1">
-        <span
-          className={`font-semibold text-[var(--studio-text-primary)] leading-tight min-w-0 truncate ${
-            compact ? 'text-[11px]' : 'text-[11.5px]'
-          }`}
-          title={meta.title}
-        >
-          {meta.title}
-        </span>
-        {version && (
-          <span className="font-mono text-[9.5px] text-[var(--studio-text-tertiary)] shrink-0 whitespace-nowrap font-normal">
-            {version.startsWith('v') ? version : `v${version}`}
-          </span>
-        )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <span
+              className={`font-semibold text-[var(--studio-text-primary)] leading-tight min-w-0 truncate ${
+                compact ? 'text-[11px]' : 'text-[11.5px]'
+              }`}
+              title={meta.title}
+            >
+              {meta.title}
+            </span>
+            {version && (
+              <span className="font-mono text-[9.5px] text-[var(--studio-text-tertiary)] shrink-0 whitespace-nowrap font-normal">
+                {version.startsWith('v') ? version : `v${version}`}
+              </span>
+            )}
+          </div>
+          {hasUpdate && latestVersion && (
+            <HostUpdateBadge hostKey={hostKey} latestVersion={latestVersion} updateUrl={updateUrl} />
+          )}
+        </div>
+        <div className="mt-0.5 min-w-0">{statusNode}</div>
       </div>
-      {hasUpdate && latestVersion && (
-        <HostUpdateBadge hostKey={hostKey} latestVersion={latestVersion} updateUrl={updateUrl} />
-      )}
     </div>
   );
 }
@@ -347,22 +355,30 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
           : 'px-2.5 py-2 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_90%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_66%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
-      <IdleHostIdentity hostKey={hostKey} host={host} isDark={isDark} compact={compact} meta={meta} />
+      <IdleHostIdentity
+        hostKey={hostKey}
+        host={host}
+        isDark={isDark}
+        compact={compact}
+        meta={meta}
+        statusNode={
+          <IdleHostStatusLine
+            host={host}
+            missingHostStatus={missingHostStatus}
+            isChecking={isChecking}
+            isInstalled={isInstalled}
+            isRunning={isRunning}
+            isPassthrough={isPassthrough}
+          />
+        }
+      />
 
-      {/* 下行：与名称左对齐的状态描述 + 右对齐的操作组（主 CTA 靠最右对齐） */}
-      <div className={`flex items-center justify-between gap-2 min-w-0 ${compact ? 'pl-7' : 'pl-8'}`}>
-        <IdleHostStatusLine
-          host={host}
-          missingHostStatus={missingHostStatus}
-          isChecking={isChecking}
-          isInstalled={isInstalled}
-          isRunning={isRunning}
-          isPassthrough={isPassthrough}
-        />
-
-        <div className="shrink-0 flex items-center gap-1">
+      {/* 下行：整行带文字操作栏（次级操作靠左，主 CTA 靠最右对齐） */}
+      <div className="flex items-center justify-between gap-1.5 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
           <HostCompactControls
             hostKey={hostKey}
+            compact={compact}
             isInstalled={isInstalled}
             isRunning={isRunning}
             isPassthrough={isPassthrough}
@@ -370,6 +386,9 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
             onControlHost={onControlHost}
             onConfigurePath={onConfigurePath}
           />
+        </div>
+
+        <div className="shrink-0 flex items-center">
           {isInstalled ? (
             <button
               type="button"
@@ -382,14 +401,14 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
                   ? 'bg-[var(--md-sys-color-primary)]/80 text-[var(--md-sys-color-on-primary)] cursor-wait'
                   : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
               }`}
-              title="接入本地代理"
+              title={s.hostConnectTitle}
             >
               {operatingHost === hostKey ? (
                 <RotateCw size={compact ? 9 : 10} className="animate-spin shrink-0" />
               ) : (
                 <Link size={compact ? 9 : 10} className="shrink-0" />
               )}
-              <span>接入</span>
+              <span>{s.hostConnectBtn}</span>
             </button>
           ) : host && !isChecking ? (
             <a
@@ -401,8 +420,8 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
                 compact ? 'h-5 px-2 text-[9.5px]' : 'h-6 px-2 text-[10px]'
               }`}
             >
-              <Download size={compact ? 9 : 10} />
-              <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
+              <Download size={compact ? 9 : 10} className="shrink-0" />
+              <span>{hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}</span>
             </a>
           ) : isChecking ? (
             <div
@@ -421,6 +440,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
 
 interface HostCompactControlsProps {
   hostKey: HostKey;
+  compact?: boolean;
   isInstalled: boolean;
   isRunning: boolean;
   isPassthrough?: boolean;
@@ -431,6 +451,7 @@ interface HostCompactControlsProps {
 
 const HostCompactControls: React.FC<HostCompactControlsProps> = ({
   hostKey,
+  compact = false,
   isInstalled,
   isRunning,
   isPassthrough = false,
@@ -439,10 +460,17 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
   onConfigurePath,
 }) => {
   const { s } = useTranslation();
-  const buttonClass = 'inline-flex items-center justify-center w-5 h-5 rounded text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+  const sizeClass = compact ? 'h-5 px-1.5 text-[9.5px]' : 'h-6 px-1.5 text-[10px]';
+  const iconSize = compact ? 9 : 10;
+  const baseClass = `inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-[5px] transition-colors active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClass}`;
+  const outlineClass = 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_70%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_70%,transparent)]';
+  const neutralClass = `${baseClass} font-medium ${outlineClass} text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]`;
+  const dangerClass = `${baseClass} font-medium ${outlineClass} text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)]`;
   const restartClass = isRunning && isPassthrough
-    ? 'inline-flex items-center justify-center w-5 h-5 rounded text-[var(--studio-badge-warning-fg)] hover:bg-[var(--studio-badge-warning-bg)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-    : buttonClass;
+    ? `${baseClass} font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)]`
+    : isRunning
+      ? `${baseClass} font-medium ${outlineClass} text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]`
+      : `${baseClass} font-medium ${outlineClass} text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)]`;
   const restartLabel = isRunning
     ? (isPassthrough ? s.hostRestartToRestoreDirectTitle : s.hostRestart)
     : s.hostLaunch;
@@ -453,11 +481,12 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
         <button
           type="button"
           onClick={() => onConfigurePath(hostKey)}
-          className={buttonClass}
+          className={neutralClass}
           title={hostKey === 'cli' ? s.hostConfigurePath : s.hostConfigureLaunch}
           aria-label={hostKey === 'cli' ? s.hostConfigurePath : s.hostConfigureLaunch}
         >
-          <FolderSearch size={11} />
+          <FolderSearch size={iconSize} className="shrink-0" />
+          <span>{s.hostPathShortBtn}</span>
         </button>
       )}
       {isInstalled && hostKey !== 'cli' && (
@@ -469,7 +498,8 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
           title={restartLabel}
           aria-label={restartLabel}
         >
-          {isRunning ? <RotateCw size={11} /> : <Play size={11} />}
+          {isRunning ? <RotateCw size={iconSize} className="shrink-0" /> : <Play size={iconSize} className="shrink-0" />}
+          <span>{isRunning ? s.hostRestart : s.hostLaunchClientBtn}</span>
         </button>
       )}
       {isInstalled && isRunning && hostKey !== 'cli' && (
@@ -477,11 +507,12 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
           type="button"
           disabled={isBusy}
           onClick={() => onControlHost(hostKey, 'terminate')}
-          className={buttonClass}
+          className={dangerClass}
           title={s.hostQuitTooltip}
           aria-label={s.hostQuitTooltip}
         >
-          <Power size={11} />
+          <Power size={iconSize} className="shrink-0" />
+          <span>{s.hostCloseBtn}</span>
         </button>
       )}
     </>

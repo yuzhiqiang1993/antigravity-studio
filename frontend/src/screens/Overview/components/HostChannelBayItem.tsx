@@ -101,28 +101,44 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
 
 type BayView = ReturnType<typeof useBayControls>;
 
-function bayIdentity({ hostKey, host, missingHostStatus }: HostChannelBayItemProps, { s, meta, version, isInstalled, isRunning, isConnected, hasUpdate, latestVersion, updateUrl }: BayView) {
+const BAY_BTN_BASE =
+  'inline-flex items-center justify-center gap-1 h-6 rounded-[5px] text-[10px] whitespace-nowrap transition-colors active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+const BAY_BTN_OUTLINE =
+  'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_78%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_72%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_72%,transparent)]';
+const BAY_BTN_NEUTRAL =
+  `${BAY_BTN_BASE} px-1.5 font-medium ${BAY_BTN_OUTLINE} text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)]`;
+const BAY_BTN_ACCENT_HOVER =
+  `${BAY_BTN_BASE} px-1.5 font-medium ${BAY_BTN_OUTLINE} text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]`;
+const BAY_BTN_DANGER_HOVER =
+  `${BAY_BTN_BASE} px-1.5 font-medium ${BAY_BTN_OUTLINE} text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)]`;
+const BAY_BTN_GHOST =
+  `${BAY_BTN_BASE} px-1.5 font-medium border border-transparent bg-transparent text-[var(--studio-text-tertiary)] hover:border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)]`;
+
+function bayIdentity(props: HostChannelBayItemProps, view: BayView) {
+  const { hostKey, host, missingHostStatus } = props;
+  const { s, meta, version, isInstalled, isRunning, isConnected, hasUpdate, latestVersion, updateUrl } = view;
   return (
     <div
-      className="flex items-center justify-between gap-2 min-w-0"
+      className="flex items-start gap-2 min-w-0"
       title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : s.hostReadyLabel}) · ${isRunning ? s.hostStatusRunning : s.hostStatusStopped} · ${hostKey === 'ide' ? s.hostIdeIndependentCred : s.hostAppCliSharedCred}`}
     >
-      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-        <div
-          className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-            !isInstalled
-              ? 'opacity-60 grayscale border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/60'
-              : isConnected
-                ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)]'
-                : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/75'
-          }`}
-        >
-          <img src={HOST_ICON_SRC[hostKey]} alt="" className="w-4 h-4 object-contain" />
-        </div>
+      <div
+        className={`w-7 h-7 mt-0.5 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+          !isInstalled
+            ? 'opacity-60 grayscale border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/60'
+            : isConnected
+              ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)]'
+              : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/75'
+        }`}
+      >
+        <img src={HOST_ICON_SRC[hostKey]} alt="" className="w-4 h-4 object-contain" />
+      </div>
 
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <div className="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
-            <span className="min-w-0 truncate text-[12px] xl:text-[12.5px] font-bold text-[var(--studio-text-primary)]">
+      <div className="min-w-0 flex-1">
+        {/* 第一行：宿主名称 + 版本  <--->  右上角运行状态胶囊 */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+            <span className="min-w-0 truncate text-[12px] xl:text-[12.5px] font-bold text-[var(--studio-text-primary)] leading-tight">
               {meta.title}
             </span>
             {version && (
@@ -131,51 +147,58 @@ function bayIdentity({ hostKey, host, missingHostStatus }: HostChannelBayItemPro
               </span>
             )}
           </div>
-          {/* 宽屏展示描述，有新版本时在副标题行展示更新徽标，避免挤压/覆盖右侧运行状态 */}
-          {hasUpdate && latestVersion ? (
-            <div className="mt-0.5 flex items-center gap-1.5 min-w-0 overflow-hidden">
-              <span className="hidden xl:block min-w-0 truncate text-[9.5px] text-[var(--studio-text-muted)]">
-                {meta.desc}
+
+          <div className="shrink-0 flex items-center whitespace-nowrap">
+            {!isInstalled ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium studio-badge-neutral border">
+                {!host && missingHostStatus === s.hostStatusChecking ? (
+                  <>
+                    <Loader2 size={8} className="animate-spin text-[var(--studio-text-info)]" />
+                    <span>{s.hostStatusChecking}</span>
+                  </>
+                ) : (
+                  host ? s.hostStatusNotInstalled : missingHostStatus
+                )}
               </span>
-              <HostUpdateBadge hostKey={hostKey} latestVersion={latestVersion} updateUrl={updateUrl} />
-            </div>
+            ) : hostKey === 'cli' ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium studio-badge-neutral border">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
+                <span>{s.hostReadyLabel}</span>
+              </span>
+            ) : isRunning ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold studio-badge-active border shadow-2xs">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
+                <span>{s.hostStatusRunning}</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium studio-badge-neutral border">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
+                <span>{s.hostStatusStopped}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* 第二行：描述 (+ 更新徽标)  <--->  连接状态 */}
+        <div className="mt-1 flex items-center justify-between gap-2 min-w-0">
+          {!isInstalled ? (
+            bayConnectionStatus(props, view)
           ) : (
-            <div className="hidden xl:block text-[9.5px] text-[var(--studio-text-muted)] truncate mt-0.5">
-              {meta.desc}
-            </div>
+            <>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                <span className="hidden xl:block min-w-0 truncate text-[9.5px] text-[var(--studio-text-muted)]">
+                  {meta.desc}
+                </span>
+                {hasUpdate && latestVersion && (
+                  <HostUpdateBadge hostKey={hostKey} latestVersion={latestVersion} updateUrl={updateUrl} />
+                )}
+              </div>
+              <div className="shrink-0 flex items-center">
+                {bayConnectionStatus(props, view)}
+              </div>
+            </>
           )}
         </div>
-      </div>
-
-      {/* 右上角运行状态微标 (胶囊化规范) */}
-      <div className="shrink-0 flex items-center whitespace-nowrap">
-        {!isInstalled ? (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium studio-badge-neutral border">
-            {!host && missingHostStatus === s.hostStatusChecking ? (
-              <>
-                <Loader2 size={8} className="animate-spin text-[var(--studio-text-info)]" />
-                <span>{s.hostStatusChecking}</span>
-              </>
-            ) : (
-              host ? s.hostStatusNotInstalled : missingHostStatus
-            )}
-          </span>
-        ) : hostKey === 'cli' ? (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium studio-badge-neutral border">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
-            <span>{s.hostReadyLabel}</span>
-          </span>
-        ) : isRunning ? (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold studio-badge-active border shadow-2xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
-            <span>{s.hostStatusRunning}</span>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium studio-badge-neutral border">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
-            <span>{s.hostStatusStopped}</span>
-          </span>
-        )}
       </div>
     </div>
   );
@@ -183,7 +206,7 @@ function bayIdentity({ hostKey, host, missingHostStatus }: HostChannelBayItemPro
 
 function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }: HostChannelBayItemProps, { s, isInstalled, isConnected, restartRequired, meta }: BayView) {
   return (
-    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+    <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden ${isInstalled ? 'shrink-0' : 'flex-1'}`}>
       {!isInstalled ? (
         <span className="text-[var(--studio-text-muted)] truncate text-[10px]">
           {!host && missingHostStatus === s.hostStatusChecking ? (
@@ -197,7 +220,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }
         </span>
       ) : restartRequired ? (
         <div
-          className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]"
+          className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[10.5px]"
           title={s.hostRestartRequiredTooltip}
         >
           {isLoading ? (
@@ -210,7 +233,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }
           </span>
         </div>
       ) : isConnected ? (
-        <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[11px]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis font-medium text-[10.5px]">
           {isLoading ? (
             <RotateCw size={10} className="animate-spin text-[var(--studio-text-accent)] shrink-0" />
           ) : (
@@ -230,7 +253,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }
           )}
         </div>
       ) : (
-        <div className="flex items-center gap-1.5 text-[var(--studio-text-tertiary)] text-[11px] whitespace-nowrap overflow-hidden text-ellipsis">
+        <div className="flex items-center gap-1.5 text-[var(--studio-text-tertiary)] text-[10.5px] whitespace-nowrap overflow-hidden text-ellipsis">
           {isLoading ? (
             <RotateCw size={10} className="animate-spin text-[var(--studio-text-tertiary)] shrink-0" />
           ) : (
@@ -254,9 +277,9 @@ function bayInstallActions({ host, hostKey, onConfigurePath }: HostChannelBayIte
           title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-[var(--md-sys-color-inverse-surface)] text-[var(--md-sys-color-inverse-on-surface)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+          className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] text-[10px] font-semibold whitespace-nowrap bg-[var(--md-sys-color-inverse-surface)] text-[var(--md-sys-color-inverse-on-surface)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
         >
-          <Download size={11} />
+          <Download size={10} className="shrink-0" />
           <span>{hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}</span>
         </a>
       )}
@@ -265,10 +288,11 @@ function bayInstallActions({ host, hostKey, onConfigurePath }: HostChannelBayIte
         <button
           type="button"
           onClick={() => onConfigurePath(hostKey)}
-          className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
+          className={BAY_BTN_NEUTRAL}
           title={s.hostSpecifyPathTitle}
         >
-          <FolderSearch size={12} />
+          <FolderSearch size={10} className="shrink-0" />
+          <span>{s.hostSpecifyPathMenu}</span>
         </button>
       )}
     </>
@@ -284,9 +308,9 @@ function bayProxyAction({ actionsDisabled, hostKey, onToggleProxy, isLoading }: 
         if (actionsDisabled) return;
         onToggleProxy(hostKey, false);
       }}
-      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-all active:scale-95 shadow-2xs cursor-pointer"
+      className={`${BAY_BTN_BASE} px-2 font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)]`}
     >
-      <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
+      <RotateCw size={10} className={`shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
       <span>{s.hostUpdateShortAction}</span>
     </button>
   ) : (
@@ -297,21 +321,21 @@ function bayProxyAction({ actionsDisabled, hostKey, onToggleProxy, isLoading }: 
         if (actionsDisabled) return;
         onToggleProxy(hostKey, isConnected);
       }}
-      className={`inline-flex items-center justify-center gap-1 h-7 min-w-[56px] px-2.5 rounded-md text-[10.5px] font-semibold transition-colors shadow-2xs ${
+      className={
         isLoading
-          ? 'border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] cursor-wait opacity-85'
+          ? `${BAY_BTN_BASE} px-1.5 font-semibold border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] cursor-wait opacity-85`
           : isConnected
-            ? 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-            : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-      }`}
+            ? `${BAY_BTN_BASE} px-1.5 font-medium ${BAY_BTN_OUTLINE} text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)]`
+            : `${BAY_BTN_BASE} px-2 font-semibold bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105`
+      }
       title={isLoading ? s.hostProxyUpdatingTitle : isConnected ? s.hostDisconnectTitle : s.hostConnectTitle}
     >
       {isLoading ? (
-        <RotateCw size={11} className="animate-spin shrink-0" />
+        <RotateCw size={10} className="animate-spin shrink-0" />
       ) : isConnected ? (
-        <Unlink size={11} className="shrink-0" />
+        <Unlink size={10} className="shrink-0" />
       ) : (
-        <Link size={11} className="shrink-0" />
+        <Link size={10} className="shrink-0" />
       )}
       <span>{isConnected ? s.hostDisconnectBtn : s.hostConnectBtn}</span>
     </button>
@@ -323,65 +347,48 @@ function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChan
     <button
       type="button"
       onClick={handleCopyCliLaunch}
-      className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] hover:bg-[var(--studio-badge-active-hover-bg)] transition-colors cursor-pointer"
+      className={`${BAY_BTN_BASE} px-1.5 font-semibold border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] hover:bg-[var(--studio-badge-active-hover-bg)]`}
       title={s.hostCopyLaunchCmdTitle}
     >
-      {copied ? <Check size={11} /> : <Copy size={11} />}
+      {copied ? <Check size={10} className="shrink-0" /> : <Copy size={10} className="shrink-0" />}
       <span>{s.hostLaunchCmdBtn}</span>
     </button>
-  ) : isRunning && restartRequired ? (
-    <div className="inline-flex items-center gap-1 shrink-0">
-      <button
-        type="button"
-        disabled={actionsDisabled}
-        onClick={() => onControlHost(hostKey, 'restart')}
-        className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-all active:scale-95 shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        title={s.hostRestartToApplyTitle}
-      >
-        <RotateCw size={11} className="shrink-0" />
-        <span>{s.hostRestartToApplyBtn}</span>
-      </button>
-      <button
-        type="button"
-        disabled={actionsDisabled}
-        onClick={() => onControlHost(hostKey, 'terminate')}
-        className="inline-flex items-center justify-center h-7 w-7 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-tertiary)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        title={s.hostTerminateProcessTitle}
-      >
-        <Power size={11} />
-      </button>
-    </div>
   ) : isRunning ? (
-    /* 运行中双联按键组：[ ↻ 重启 | ⏻ 退出高频直出 ] */
-    <div className="inline-flex items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] overflow-hidden shadow-2xs shrink-0">
+    <>
       <button
         type="button"
         disabled={actionsDisabled}
         onClick={() => onControlHost(hostKey, 'restart')}
-        className="inline-flex items-center justify-center h-7 px-2 text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer border-r border-[var(--md-sys-color-outline-variant)]"
-        title={s.hostRestartProcessTitle}
+        className={
+          restartRequired
+            ? `${BAY_BTN_BASE} px-1.5 font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)]`
+            : BAY_BTN_ACCENT_HOVER
+        }
+        title={restartRequired ? s.hostRestartToApplyTitle : s.hostRestartProcessTitle}
       >
-        <RotateCw size={11} />
+        <RotateCw size={10} className="shrink-0" />
+        <span>{restartRequired ? s.hostRestartToApplyBtn : s.hostRestart}</span>
       </button>
       <button
         type="button"
         disabled={actionsDisabled}
         onClick={() => onControlHost(hostKey, 'terminate')}
-        className="inline-flex items-center justify-center h-7 px-2 text-[var(--studio-text-tertiary)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] transition-colors cursor-pointer"
+        className={BAY_BTN_DANGER_HOVER}
         title={s.hostTerminateProcessTitle}
       >
-        <Power size={11} />
+        <Power size={10} className="shrink-0" />
+        <span>{s.hostCloseBtn}</span>
       </button>
-    </div>
+    </>
   ) : (
     <button
       type="button"
       disabled={actionsDisabled}
       onClick={() => onControlHost(hostKey, 'launch')}
-      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
+      className={`${BAY_BTN_BASE} px-2 font-medium ${BAY_BTN_OUTLINE} text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)]`}
       title={s.hostLaunchClientTitle}
     >
-      <Play size={11} />
+      <Play size={10} className="shrink-0" />
       <span>{s.hostLaunchClientBtn}</span>
     </button>
   );
@@ -395,16 +402,21 @@ function openOfficialDocs(url: string) {
 
 function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost, onConfigurePath }: HostChannelBayItemProps, { s, setShowMenu, showMenu, meta }: BayView) {
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={showMenu}
         onClick={() => setShowMenu((prev) => !prev)}
-        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
+        className={
+          showMenu
+            ? `${BAY_BTN_BASE} px-1.5 font-medium border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-primary)]`
+            : BAY_BTN_GHOST
+        }
         title={s.hostMoreSettingsTitle}
       >
-        <MoreHorizontal size={12} />
+        <MoreHorizontal size={11} className="shrink-0" />
+        <span>{s.hostMoreBtn}</span>
       </button>
 
       <StudioDropdownMenu
@@ -502,29 +514,27 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
         )
       )}
 
-      {/* 1. 头部：图标 + 标题 + 运行状态 */}
+      {/* 1. 头部：图标 + 标题/运行状态 + 描述/连接状态 */}
       {bayIdentity(props, view)}
 
-      {/* 2. 下部操作区：连接状态 + 核心操作 (接入/断开 + 重启/打开 + 退出电源 + 更多) */}
+      {/* 2. 下部操作栏：整行展示带文字说明的操作按钮（核心操作在左，更多设置在右） */}
       <div
-        className="mt-2 pt-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] flex items-center justify-between gap-1.5"
+        className="mt-1.5 pt-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] flex items-center justify-between gap-1"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 左侧连接状态标签 (精简文案释放横向空间，杜绝换行与挤压) */}
-        {bayConnectionStatus(props, view)}
-
-        {/* 右侧动作按钮组 (代理主控 + 进程双联按键[重启|强杀直出] + 更多) */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!isInstalled ? (
-            bayInstallActions(props, view)
-          ) : (
-            <>
+        {!isInstalled ? (
+          <div className="flex items-center gap-1 min-w-0">
+            {bayInstallActions(props, view)}
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-1 min-w-0">
               {bayProxyAction(props, view)}
               {bayProcessActions(props, view)}
-              {baySettingsMenu(props, view)}
-            </>
-          )}
-        </div>
+            </div>
+            {baySettingsMenu(props, view)}
+          </>
+        )}
       </div>
     </div>
   );
