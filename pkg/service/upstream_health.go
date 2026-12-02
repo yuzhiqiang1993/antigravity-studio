@@ -169,7 +169,7 @@ func observeOutboundTestResult(s *StudioService, cfg model.OutboundProxyConfig, 
 	if s == nil || res == nil {
 		return
 	}
-	if s.configStore != nil && s.configStore.Get().OutboundProxy != cfg {
+	if s.configStore != nil && !s.configStore.Get().OutboundProxy.Equal(cfg) {
 		return
 	}
 	if res.Success && strings.TrimSpace(res.Error) == "" {
