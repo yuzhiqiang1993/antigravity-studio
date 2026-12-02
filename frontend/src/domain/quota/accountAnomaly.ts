@@ -107,8 +107,39 @@ const TOS_SUSPENSION_RE =
 const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
 const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-association-form';
 
-const VALIDATION_FIELD_RE = /"?(?:validation_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
+const VALIDATION_FIELD_RE = /"?(?:validation_?url|verify_?url|verification_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
+
+function normalizeVerificationUrl(raw?: string | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .trim()
+    .replace(/\\u0026/g, '&')
+    .replace(/\\\//g, '/');
+  if (!/^https?:\/\/\S+$/i.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
+function tryParseJsonObject(raw: string): unknown {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const firstBrace = trimmed.indexOf('{');
+    const lastBrace = trimmed.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
 
 function findValidationUrlInJson(node: unknown): string | null {
   if (node == null) return null;
@@ -127,13 +158,14 @@ function findValidationUrlInJson(node: unknown): string | null {
         lower === 'validation_url' ||
         lower === 'validationurl' ||
         lower === 'verify_url' ||
+        lower === 'verifyurl' ||
+        lower === 'verification_url' ||
+        lower === 'verificationurl' ||
         lower === 'appeal_url' ||
         lower === 'appealurl'
       ) {
-        const url = typeof value === 'string' ? value.trim() : '';
-        if (url.startsWith('http')) {
-          return url.replace(/\\u0026/g, '&').replace(/\\\//g, '/');
-        }
+        const url = normalizeVerificationUrl(typeof value === 'string' ? value : null);
+        if (url) return url;
       }
     }
     for (const child of Object.values(obj)) {
@@ -146,22 +178,22 @@ function findValidationUrlInJson(node: unknown): string | null {
 
 /**
  * 从原始报错报文中智能提取安全验证挑战 URL：
- * 1. JSON AST 递归搜索 validation_url / validationUrl / verify_url；
+ * 1. JSON AST 递归搜索 validation_url / validationUrl / verify_url / verificationUrl；
  * 2. 遍历 details[].links 提取非帮助文档外链；
  * 3. 正则提取 validation_url 键值；
  * 4. 兜底提取 accounts.google.com 挑战链接并清洗尾部符号。
  */
 export function extractVerificationUrl(rawError: string): string | null {
   if (!rawError || rawError.trim() === '') return null;
-  try {
-    const root = JSON.parse(rawError.trim());
+  const root = tryParseJsonObject(rawError);
+  if (root && typeof root === 'object') {
     const fromJson = findValidationUrlInJson(root);
     if (fromJson) return fromJson;
 
-    const errorObj =
-      root && typeof root === 'object' && (root as Record<string, unknown>).error
-        ? ((root as Record<string, unknown>).error as Record<string, unknown>)
-        : (root as Record<string, unknown>);
+    const rootObj = root as Record<string, unknown>;
+    const errorObj = rootObj.error && typeof rootObj.error === 'object'
+      ? (rootObj.error as Record<string, unknown>)
+      : rootObj;
     const details = errorObj?.details;
     if (Array.isArray(details)) {
       for (const detail of details) {
@@ -169,33 +201,30 @@ export function extractVerificationUrl(rawError: string): string | null {
         if (!Array.isArray(links)) continue;
         for (const link of links) {
           const linkObj = link as Record<string, unknown>;
-          const url = typeof linkObj?.url === 'string' ? String(linkObj.url).trim() : '';
-          const desc = typeof linkObj?.description === 'string' ? String(linkObj.description) : '';
+          const url = normalizeVerificationUrl(typeof linkObj?.url === 'string' ? linkObj.url : null);
+          const desc = typeof linkObj?.description === 'string' ? linkObj.description : '';
           if (
-            url.startsWith('http') &&
+            url &&
             !url.toLowerCase().includes('support.google.com') &&
             desc.toLowerCase() !== 'learn more'
           ) {
-            return url.replace(/\\u0026/g, '&').replace(/\\\//g, '/');
+            return url;
           }
         }
       }
     }
-  } catch {
-    // JSON 解析失败，继续走正则兜底
   }
 
   const fieldMatch = rawError.match(VALIDATION_FIELD_RE);
   if (fieldMatch && fieldMatch[1]) {
-    return fieldMatch[1].replace(/\\u0026/g, '&').replace(/\\\//g, '/');
+    const url = normalizeVerificationUrl(fieldMatch[1]);
+    if (url) return url;
   }
 
   const accountsMatch = rawError.match(ACCOUNTS_URL_RE);
   if (accountsMatch) {
-    return accountsMatch[0]
-      .replace(/\\u0026/g, '&')
-      .replace(/\\\//g, '/')
-      .replace(/[,}\]".);>]+$/, '');
+    const url = normalizeVerificationUrl(accountsMatch[0].replace(/[,}\]".);>]+$/, ''));
+    if (url) return url;
   }
 
   return null;
@@ -204,6 +233,7 @@ export function extractVerificationUrl(rawError: string): string | null {
 function resolveForbiddenAnomaly(
   snapshot: AccountQuotaSnapshot,
   s: Record<string, string>,
+  fallbackError?: string,
 ): AccountAnomaly {
   const specificError =
     snapshot.errorMessage && snapshot.errorMessage.trim() !== ''
@@ -245,14 +275,22 @@ function resolveForbiddenAnomaly(
     };
   }
 
+  const verificationUrl =
+    normalizeVerificationUrl(snapshot.validationUrl) ||
+    extractVerificationUrl(specificError) ||
+    extractVerificationUrl(fallbackError || '');
+  const suggestion = verificationUrl
+    ? s.accountsAnomalyRestrictedSuggestion
+    : s.accountsAnomalyRestrictedNoUrlSuggestion || s.accountsAnomalyRestrictedSuggestion;
+
   return {
     kind: 'verification',
     badgeLabel: s.accountsBadgeRestricted,
     title: s.accountsAnomalyRestrictedTitle,
     summary: s.accountsAnomalyRestrictedSummary,
     rawError: specificError,
-    suggestion: s.accountsAnomalyRestrictedSuggestion,
-    verificationUrl: extractVerificationUrl(specificError),
+    suggestion,
+    verificationUrl,
   };
 }
 
@@ -304,7 +342,7 @@ export function resolveAccountAnomaly(
 
   // 3. Google 403：区分地区不支持、无可用许可、网络误报与安全验证
   if (snapshot?.isForbidden) {
-    return resolveForbiddenAnomaly(snapshot, s);
+    return resolveForbiddenAnomaly(snapshot, s, account.lastErrorMessage || '');
   }
 
   // 4. 通用同步失败 / 网络异常

@@ -12,6 +12,7 @@ type ineligibleTier struct {
 	TierID        string
 	ReasonCode    string
 	ReasonMessage string
+	ValidationURL string
 }
 
 // loadCodeAssistResult loadCodeAssist 的解析结果。
@@ -25,6 +26,7 @@ type loadCodeAssistResult struct {
 	PaidTierName string
 	// IneligibleTiers 无可用层级时的原因列表。
 	IneligibleTiers []ineligibleTier
+	ValidationURL   string
 	Tier            model.AccountTier
 	IsPro           bool
 	AICredits       *float64
@@ -82,9 +84,13 @@ func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 			out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
 				TierID:        firstString(tierObj, "tierId", "id"),
 				ReasonCode:    firstString(tierObj, "reasonCode"),
-				ReasonMessage: firstString(tierObj, "reasonMessage"),
+				ReasonMessage: firstString(tierObj, "reasonMessage", "validationErrorMessage"),
+				ValidationURL: extractValidationURLFromAny(tierObj),
 			})
 		}
+	}
+	if out.ValidationURL == "" {
+		out.ValidationURL = firstValidationHTTPURL(root)
 	}
 
 	out.Tier = classifyAccountTier(out)
@@ -169,16 +175,166 @@ func tierFromEvidence(id, name string) (model.AccountTier, bool) {
 	}
 }
 
+var validationURLKeys = []string{
+	"validationUrl",
+	"validation_url",
+	"verifyUrl",
+	"verify_url",
+	"verificationUrl",
+	"verification_url",
+}
+
+func normalizeValidationHTTPURL(raw string) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return ""
+	}
+	cleaned = strings.ReplaceAll(cleaned, `\u0026`, "&")
+	cleaned = strings.ReplaceAll(cleaned, `\/`, "/")
+	lower := strings.ToLower(cleaned)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return ""
+	}
+	if strings.ContainsAny(cleaned, " \t\r\n") {
+		return ""
+	}
+	return cleaned
+}
+
+func firstValidationHTTPURL(obj map[string]any) string {
+	for _, key := range validationURLKeys {
+		if url := normalizeValidationHTTPURL(firstString(obj, key)); url != "" {
+			return url
+		}
+	}
+	return ""
+}
+
+func extractValidationURLFromAny(node any) string {
+	switch v := node.(type) {
+	case map[string]any:
+		if url := firstValidationHTTPURL(v); url != "" {
+			return url
+		}
+		for _, child := range v {
+			if url := extractValidationURLFromAny(child); url != "" {
+				return url
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if url := extractValidationURLFromAny(child); url != "" {
+				return url
+			}
+		}
+	}
+	return ""
+}
+
+func decodeJSONObjectWithPrefixFallback(body string) (map[string]any, bool) {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return nil, false
+	}
+	var root map[string]any
+	if json.Unmarshal([]byte(trimmed), &root) == nil && root != nil {
+		return root, true
+	}
+	firstBrace := strings.IndexByte(trimmed, '{')
+	lastBrace := strings.LastIndexByte(trimmed, '}')
+	if firstBrace >= 0 && lastBrace > firstBrace {
+		if json.Unmarshal([]byte(trimmed[firstBrace:lastBrace+1]), &root) == nil && root != nil {
+			return root, true
+		}
+	}
+	return nil, false
+}
+
+func extractValidationURLFromDetailLinks(root map[string]any) string {
+	container := root
+	if errObj, ok := root["error"].(map[string]any); ok && errObj != nil {
+		container = errObj
+	}
+	details, ok := container["details"].([]any)
+	if !ok {
+		return ""
+	}
+	for _, rawDetail := range details {
+		detail, ok := rawDetail.(map[string]any)
+		if !ok {
+			continue
+		}
+		links, ok := detail["links"].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawLink := range links {
+			linkObj, ok := rawLink.(map[string]any)
+			if !ok {
+				continue
+			}
+			url := normalizeValidationHTTPURL(firstString(linkObj, "url"))
+			if url == "" {
+				continue
+			}
+			desc := firstString(linkObj, "description")
+			if strings.Contains(strings.ToLower(url), "support.google.com") || strings.EqualFold(desc, "learn more") {
+				continue
+			}
+			return url
+		}
+	}
+	return ""
+}
+
+func extractValidationURLFromErrorBody(body string) string {
+	root, ok := decodeJSONObjectWithPrefixFallback(body)
+	if !ok {
+		return ""
+	}
+	if url := extractValidationURLFromAny(root); url != "" {
+		return url
+	}
+	return extractValidationURLFromDetailLinks(root)
+}
+
+func primaryIneligibleTier(tiers []ineligibleTier) (ineligibleTier, bool) {
+	if len(tiers) == 0 {
+		return ineligibleTier{}, false
+	}
+	for _, tier := range tiers {
+		if tier.ValidationURL != "" {
+			return tier, true
+		}
+	}
+	return tiers[0], true
+}
+
+func (r loadCodeAssistResult) primaryIneligibleReason() string {
+	tier, ok := primaryIneligibleTier(r.IneligibleTiers)
+	if !ok {
+		return ""
+	}
+	if reason := strings.TrimSpace(tier.ReasonMessage); reason != "" {
+		return reason
+	}
+	return strings.TrimSpace(tier.ReasonCode)
+}
+
 // applyTierEvidence 把层级证据写入快照（含 403 快照，便于前端解释无可用层级的原因）。
 func applyTierEvidence(snapshot *model.AccountQuotaSnapshot, parsed loadCodeAssistResult) {
 	snapshot.CurrentTierID = parsed.CurrentTierID
 	snapshot.PaidTierID = parsed.PaidTierID
 	snapshot.PaidTierName = parsed.PaidTierName
-	if len(parsed.IneligibleTiers) == 0 {
-		return
+	if tier, ok := primaryIneligibleTier(parsed.IneligibleTiers); ok {
+		snapshot.IneligibleTierID = tier.TierID
+		snapshot.IneligibleReason = tier.ReasonCode
+		snapshot.IneligibleMessage = tier.ReasonMessage
+		if tier.ValidationURL != "" {
+			snapshot.ValidationURL = tier.ValidationURL
+		}
 	}
-	tier := parsed.IneligibleTiers[0]
-	snapshot.IneligibleTierID = tier.TierID
-	snapshot.IneligibleReason = tier.ReasonCode
-	snapshot.IneligibleMessage = tier.ReasonMessage
+	if snapshot.ValidationURL == "" && parsed.ValidationURL != "" {
+		snapshot.ValidationURL = parsed.ValidationURL
+	}
 }

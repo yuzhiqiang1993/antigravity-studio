@@ -50,19 +50,21 @@ type AccountQuotaSnapshot struct {
 	PaidTierID   string `json:"paidTierId,omitempty"`
 	PaidTierName string `json:"paidTierName,omitempty"`
 	// IneligibleTiers 无可用层级时上游给出的原因（如 UNSUPPORTED_LOCATION）。
-	IneligibleTierID  string           `json:"ineligibleTierId,omitempty"`
-	IneligibleReason  string           `json:"ineligibleReason,omitempty"`
-	IneligibleMessage string           `json:"ineligibleMessage,omitempty"`
-	ProChannelTier    ProChannelTier   `json:"proChannelTier"`
+	IneligibleTierID  string `json:"ineligibleTierId,omitempty"`
+	IneligibleReason  string `json:"ineligibleReason,omitempty"`
+	IneligibleMessage string `json:"ineligibleMessage,omitempty"`
+	// ValidationURL 账号触发安全验证时上游返回的验证链接（如 ineligibleTiers[].validationUrl）。
+	ValidationURL  string         `json:"validationUrl,omitempty"`
+	ProChannelTier ProChannelTier `json:"proChannelTier"`
 	// HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（新一代 Gemini 4+ 与高阶 Claude Opus）。
 	// 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
-	HasAdvancedModelsCohort bool       `json:"hasAdvancedModelsCohort,omitempty"`
-	AICredits         *float64         `json:"aiCredits,omitempty"`
-	Models            []ModelQuotaInfo `json:"models"`
-	Groups            []QuotaGroup     `json:"groups"`
-	IsForbidden       bool             `json:"isForbidden"`
-	IsError           bool             `json:"isError"`
-	ErrorMessage      *string          `json:"errorMessage,omitempty"`
+	HasAdvancedModelsCohort bool             `json:"hasAdvancedModelsCohort,omitempty"`
+	AICredits               *float64         `json:"aiCredits,omitempty"`
+	Models                  []ModelQuotaInfo `json:"models"`
+	Groups                  []QuotaGroup     `json:"groups"`
+	IsForbidden             bool             `json:"isForbidden"`
+	IsError                 bool             `json:"isError"`
+	ErrorMessage            *string          `json:"errorMessage,omitempty"`
 }
 
 // QuotaGroup 配额分组。ID 区分配额组；旧快照可能没有 ID。

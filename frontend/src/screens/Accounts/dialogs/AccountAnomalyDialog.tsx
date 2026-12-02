@@ -46,6 +46,7 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   const { copiedKey, triggerCopy } = useCopyFeedback<'url' | 'error'>(2000);
   const urlCopied = copiedKey === 'url';
   const errorCopied = copiedKey === 'error';
+  const verificationUrl = anomaly.verificationUrl?.trim() || '';
 
   const headerIcon =
     anomaly.kind === 'suspended' ? (
@@ -74,7 +75,9 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
         {renderVerificationLink(
           t,
           anomaly,
-          () => void triggerCopy('url', anomaly.verificationUrl!),
+          () => {
+            if (verificationUrl) void triggerCopy('url', verificationUrl);
+          },
           urlCopied,
           onOpenExternalUrl
         )}

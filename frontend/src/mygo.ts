@@ -116,6 +116,8 @@ export interface AccountQuotaSnapshot {
   ineligibleTierId?: string;
   ineligibleReason?: string;
   ineligibleMessage?: string;
+  /** ValidationURL 账号触发安全验证时上游返回的验证链接（如 ineligibleTiers[].validationUrl）。 */
+  validationUrl?: string;
   proChannelTier: string;
   /**
    * HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（新一代 Gemini 4+ 与高阶 Claude Opus）。
