@@ -874,3 +874,114 @@ func TestInsufficientScope403IsNotTreatedAsForbiddenChallenge(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *testing.T) {
+	t.Run("loadCodeAssist 200 multi-tier picks validationUrl and skips learn-more link", func(t *testing.T) {
+		const expectedURL = "https://accounts.google.com/signin/continue?sarp=1&scc=1&continue=https://example.invalid/auth\\u0026hl=en"
+		const wantNormalized = "https://accounts.google.com/signin/continue?sarp=1&scc=1&continue=https://example.invalid/auth&hl=en"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1internal:loadCodeAssist" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(`{
+			  "ineligibleTiers": [
+			    {
+			      "tierId": "legacy-tier",
+			      "reasonCode": "INELIGIBLE_ACCOUNT",
+			      "reasonMessage": "Legacy tier unavailable."
+			    },
+			    {
+			      "tierId": "free-tier",
+			      "reasonCode": "VALIDATION_REQUIRED",
+			      "reasonMessage": "Your current account is not eligible for Antigravity. Verify your account to continue.",
+			      "validationLearnMoreUrl": "https://support.google.com/accounts?p=al_alert",
+			      "validationUrl": "` + expectedURL + `"
+			    }
+			  ]
+			}`))
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		snap, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+			ID:      "acc-validation-url",
+			Profile: model.AccountProfile{Email: "verify@example.invalid", Tier: model.TierFree},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-verify"},
+		})
+		if err != nil || snap == nil || !snap.IsForbidden {
+			t.Fatalf("expected forbidden snapshot, got snap=%+v err=%v", snap, err)
+		}
+		if snap.ValidationURL != wantNormalized {
+			t.Fatalf("ValidationURL = %q, want %q", snap.ValidationURL, wantNormalized)
+		}
+		if snap.IneligibleReason != "VALIDATION_REQUIRED" || snap.ErrorMessage == nil || !strings.Contains(*snap.ErrorMessage, "Verify your account to continue.") {
+			t.Fatalf("expected VALIDATION_REQUIRED and readable ErrorMessage, got snap=%+v", snap)
+		}
+	})
+
+	t.Run("loadCodeAssist 200 ineligibleTiers without validationUrl keeps empty ValidationURL", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{
+			  "ineligibleTiers": [{
+			    "tierId": "free-tier",
+			    "reasonCode": "VALIDATION_REQUIRED",
+			    "reasonMessage": "Your current account is not eligible for Antigravity. Verify your account to continue."
+			  }]
+			}`))
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		snap, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+			ID:      "acc-validation-nourl",
+			Profile: model.AccountProfile{Email: "nourl@example.invalid", Tier: model.TierFree},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-nourl"},
+		})
+		if err != nil || snap == nil || !snap.IsForbidden {
+			t.Fatalf("expected forbidden snapshot, got snap=%+v err=%v", snap, err)
+		}
+		if snap.ValidationURL != "" {
+			t.Fatalf("ValidationURL = %q, want empty", snap.ValidationURL)
+		}
+		if snap.ErrorMessage == nil || !strings.Contains(*snap.ErrorMessage, "Verify your account to continue.") {
+			t.Fatalf("expected readable ErrorMessage, got %v", snap.ErrorMessage)
+		}
+	})
+
+	t.Run("onboardUser 403 over 200 bytes keeps full validation_url", func(t *testing.T) {
+		t.Cleanup(network.ResetOnboardPacingForTest(nil, nil))
+		const validationURL = "https://accounts.google.com/v3/signin/challenge/verify?flow=antigravity&token=long-opaque-payload-1234567890"
+		longPadding := strings.Repeat("A", 220)
+		onboard403 := `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Verify your account to continue. ` + longPadding + `","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"` + validationURL + `"}}]}}`
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				_, _ = w.Write([]byte(`{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`))
+			case "/v1internal:onboardUser":
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(onboard403))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		snap, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+			ID:      "acc-onboard-403",
+			Profile: model.AccountProfile{Email: "onboard403@example.invalid", Tier: model.TierFree},
+			Tokens:  model.OAuthTokens{AccessToken: "tok-onboard"},
+		})
+		if err != nil || snap == nil || !snap.IsForbidden {
+			t.Fatalf("expected forbidden snapshot from onboardUser 403, got snap=%+v err=%v", snap, err)
+		}
+		if snap.ValidationURL != validationURL {
+			t.Fatalf("ValidationURL = %q, want %q", snap.ValidationURL, validationURL)
+		}
+		if snap.ErrorMessage == nil || !strings.Contains(*snap.ErrorMessage, validationURL) {
+			t.Fatalf("expected full JSON ErrorMessage containing validationURL, got %v", snap.ErrorMessage)
+		}
+	})
+}

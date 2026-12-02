@@ -279,6 +279,7 @@ func executeOnboardUserOnce(
 		httpErr := &CloudCodeProjectHTTPError{
 			StatusCode:        resp.StatusCode,
 			Body:              SummarizeCloudCodeErrorBody(raw, 200),
+			RawBody:           boundRawErrorBody(raw, maxProjectRawErrorBodyBytes),
 			InsufficientScope: resp.StatusCode == http.StatusForbidden && IsCloudCodeInsufficientScope(raw),
 		}
 		if readErr != nil {

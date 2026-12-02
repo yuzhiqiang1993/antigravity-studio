@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -32,6 +33,7 @@ var ErrInvalidCloudCodeProjectResponse = errors.New("loadCodeAssist 响应无效
 type CloudCodeProjectHTTPError struct {
 	StatusCode        int
 	Body              string // 有界展示摘要，不用于识别 scope。
+	RawBody           string // 有界原始响应体，供 403 验证链接等结构化分析使用。
 	InsufficientScope bool
 }
 
@@ -39,7 +41,22 @@ func (e *CloudCodeProjectHTTPError) Error() string {
 	return fmt.Sprintf("loadCodeAssist 返回 HTTP %d: %s", e.StatusCode, e.Body)
 }
 
-const maxLoadCodeAssistResponseBytes = 1 << 20
+const (
+	maxLoadCodeAssistResponseBytes = 1 << 20
+	maxProjectRawErrorBodyBytes    = 16 << 10
+)
+
+func boundRawErrorBody(raw string, limit int) string {
+	trimmed := strings.TrimSpace(raw)
+	if limit <= 0 || len(trimmed) <= limit {
+		return trimmed
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(trimmed[cut]) {
+		cut--
+	}
+	return trimmed[:cut]
+}
 
 // ParseCloudCodeProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject。
 // 兼容顶层与 {"response": ...} 包装，支持字符串与 {"id": "..."} 对象格式。
@@ -226,6 +243,7 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 		httpErr := &CloudCodeProjectHTTPError{
 			StatusCode:        resp.StatusCode,
 			Body:              SummarizeCloudCodeErrorBody(raw, 200),
+			RawBody:           boundRawErrorBody(raw, maxProjectRawErrorBodyBytes),
 			InsufficientScope: resp.StatusCode == http.StatusForbidden && IsCloudCodeInsufficientScope(raw),
 		}
 		if readErr != nil {

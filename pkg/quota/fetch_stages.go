@@ -137,6 +137,9 @@ func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 		ErrorMessage:            &raw,
 	}
 	applyTierEvidence(snapshot, q.lead)
+	if snapshot.ValidationURL == "" {
+		snapshot.ValidationURL = extractValidationURLFromErrorBody(body)
+	}
 	return snapshot
 }
 
@@ -253,11 +256,7 @@ func (q *quotaFetch) commitResolvedProjectID(ctx context.Context, projectID stri
 
 func (q *quotaFetch) resolveMissingTierProject(ctx context.Context, host, loadBody string) (*model.AccountQuotaSnapshot, error) {
 	if len(q.lead.IneligibleTiers) > 0 && q.lead.CurrentTierID == "" && q.lead.PaidTierID == "" {
-		reason := strings.TrimSpace(q.lead.IneligibleTiers[0].ReasonMessage)
-		if reason == "" {
-			reason = strings.TrimSpace(q.lead.IneligibleTiers[0].ReasonCode)
-		}
-		return q.forbidden(reason), nil
+		return q.forbidden(q.lead.primaryIneligibleReason()), nil
 	}
 	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(q.fetcher.userAgentProvider)
 	if uaErr != nil {
@@ -270,7 +269,11 @@ func (q *quotaFetch) resolveMissingTierProject(ctx context.Context, host, loadBo
 				return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
 			}
 			if httpErr.StatusCode == http.StatusForbidden {
-				if snapshot, fErr := q.checkForbidden("onboardUser", httpErr.Body, true); snapshot != nil || fErr != nil {
+				rawBody := httpErr.RawBody
+				if strings.TrimSpace(rawBody) == "" {
+					rawBody = httpErr.Body
+				}
+				if snapshot, fErr := q.checkForbidden("onboardUser", rawBody, true); snapshot != nil || fErr != nil {
 					return snapshot, fErr
 				}
 			}
@@ -394,11 +397,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 
 	if !stage3OK {
 		if len(q.lead.IneligibleTiers) > 0 && len(q.groups) == 0 {
-			reason := q.lead.IneligibleTiers[0].ReasonMessage
-			if strings.TrimSpace(reason) == "" {
-				reason = q.lead.IneligibleTiers[0].ReasonCode
-			}
-			return q.forbidden(reason), nil
+			return q.forbidden(q.lead.primaryIneligibleReason()), nil
 		}
 		if stage3Err == nil {
 			stage3Err = q.lastErr
