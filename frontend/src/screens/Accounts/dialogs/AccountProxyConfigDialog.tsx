@@ -20,25 +20,27 @@ const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
  *
  * 分段选择「跟随全局」/「配置独立专属代理」；独立模式展开协议/主机/端口/用户名/密码与连通性测试。
  */
+export interface AccountProxyTestResult {
+  success: boolean;
+  latencyMs: number;
+  warning?: string | null;
+  error?: string | null;
+}
+
 export interface AccountProxyConfigDialogProps {
   account: AccountInfo;
   onDismiss: () => void;
   onSave: (config: AccountProxyConfig | null) => void | Promise<void>;
-  /** 连通性测试；返回 { success, latencyMs, error }；未提供时按钮禁用并提示 */
-  onTestProxy?: ((config: {
-    mode: string;
-    protocol: string;
-    host: string;
-    port: number;
-  }) => Promise<{ success: boolean; latencyMs: number; error?: string | null }>) | null;
+  /** 连通性测试；返回 { success, latencyMs, warning, error }；未提供时按钮禁用并提示 */
+  onTestProxy?: ((config: AccountProxyConfig) => Promise<AccountProxyTestResult>) | null;
 }
 
 export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> = (props) => {
   const { account, onDismiss } = props;
 
   const proxyDraftState = useProxyDraft(props);
-  const { t, isCustomMode, setIsCustomMode, setTestResult, isPortValid, portText, isHostValid, username,
-    setUsername, password, setPassword } = proxyDraftState;
+  const { t, isCustomMode, setIsCustomMode, setTestResult, isPortValid, portText, isHostEmpty,
+    isHostFormatInvalid, username, setUsername, password, setPassword } = proxyDraftState;
 
   return (
     <StudioDialogScaffold
@@ -107,9 +109,14 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
                 {t('accountsProxyPortInvalid')}
               </span>
             )}
-            {!isHostValid && (
+            {isHostEmpty && (
               <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
                 {t('accountsProxyHostRequired')}
+              </span>
+            )}
+            {isHostFormatInvalid && (
+              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+                {t('accountsProxyHostInvalid')}
               </span>
             )}
 
@@ -117,14 +124,22 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
             <div className="flex w-full items-center gap-2">
               <StudioTextField
                 value={username}
-                onValueChange={setUsername}
+                onValueChange={(v) => {
+                  setUsername(v);
+                  setTestResult(null);
+                }}
                 placeholder={t('accountsProxyUsername')}
                 leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
                 className="flex-1"
               />
               <StudioTextField
+                type="password"
+                passwordToggle
                 value={password}
-                onValueChange={setPassword}
+                onValueChange={(v) => {
+                  setPassword(v);
+                  setTestResult(null);
+                }}
                 placeholder={t('accountsProxyPassword')}
                 leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
                 className="flex-1"
@@ -160,33 +175,53 @@ function useProxyDraft(
 
   const [isTesting, setIsTesting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; text: string } | null>(null);
+  const [testResult, setTestResult] = useState<{ status: 'success' | 'warning' | 'error'; text: string } | null>(null);
 
   const portNumber = Number.parseInt(portText, 10);
   const isPortValid = Number.isFinite(portNumber) && portNumber >= 1 && portNumber <= 65535;
-  const isHostValid = host.trim() !== '';
+  const trimmedHost = host.trim();
+  const isHostEmpty = trimmedHost === '';
+  const isHostFormatInvalid = trimmedHost.includes('://') || trimmedHost.includes('/');
+  const isHostValid = !isHostEmpty && !isHostFormatInvalid;
   const canSave = !isCustomMode || (isHostValid && isPortValid);
+
+  const buildProxyPayload = (): AccountProxyConfig => {
+    const trimmedUser = username.trim();
+    return {
+      enabled: true,
+      protocol,
+      host: trimmedHost,
+      port: isPortValid ? portNumber : 1080,
+      username: trimmedUser !== '' ? trimmedUser : undefined,
+      password: trimmedUser !== '' && password !== '' ? password : undefined,
+    };
+  };
 
   const runTest = async () => {
     if (!onTestProxy || !isHostValid || !isPortValid) return;
     setIsTesting(true);
     setTestResult(null);
     try {
-      const result = await onTestProxy({
-        mode: 'manual',
-        protocol,
-        host: host.trim(),
-        port: portNumber,
-      });
-      setTestResult({
-        success: result.success,
-        text: result.success
-          ? `${t('accountsProxyTestSuccess')} (${result.latencyMs}ms)`
-          : t('accountsProxyTestFailed', { reason: result.error || t('commonUnknown') }),
-      });
+      const result = await onTestProxy(buildProxyPayload());
+      if (result.success && !result.warning) {
+        setTestResult({
+          status: 'success',
+          text: `${t('accountsProxyTestSuccess')} (${result.latencyMs}ms)`,
+        });
+      } else if (result.success && result.warning) {
+        setTestResult({
+          status: 'warning',
+          text: `${result.warning} (${result.latencyMs}ms)`,
+        });
+      } else {
+        setTestResult({
+          status: 'error',
+          text: t('accountsProxyTestFailed', { reason: result.error || t('commonUnknown') }),
+        });
+      }
     } catch (err) {
       setTestResult({
-        success: false,
+        status: 'error',
         text: t('accountsProxyTestFailed', {
           reason: err instanceof Error ? err.message : t('commonUnknown'),
         }),
@@ -201,14 +236,14 @@ function useProxyDraft(
   return {
     t, canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password,
     setIsCustomMode, setTestResult, setProtocolMenuOpen, protocolLabel, protocolMenuOpen, setProtocol,
-    setHost, portText, setPortText, isHostValid, setUsername, setPassword, isTesting, runTest,
-    isSaving, setIsSaving, testResult
+    setHost, portText, setPortText, isHostEmpty, isHostFormatInvalid, isHostValid, buildProxyPayload,
+    setUsername, setPassword, isTesting, runTest, isSaving, setIsSaving, testResult
   };
 }
 
 function renderProxySave(
   { onSave }: AccountProxyConfigDialogProps,
-  { canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password, isSaving, setIsSaving, t }: ReturnType<typeof useProxyDraft>
+  { canSave, isCustomMode, buildProxyPayload, isSaving, setIsSaving, t }: ReturnType<typeof useProxyDraft>
 ) {
   const canSubmit = canSave && !isSaving;
   return (
@@ -219,18 +254,7 @@ function renderProxySave(
         if (!canSubmit) return;
         setIsSaving(true);
         try {
-          if (!isCustomMode) {
-            await onSave(null);
-          } else {
-            await onSave({
-              enabled: true,
-              protocol,
-              host: host.trim(),
-              port: isPortValid ? portNumber : 1080,
-              username: username.trim() !== '' ? username.trim() : undefined,
-              password: password.trim() !== '' ? password.trim() : undefined,
-            });
-          }
+          await onSave(isCustomMode ? buildProxyPayload() : null);
         } catch (err: unknown) {
           notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : t('commonUnknown')}`);
         } finally {
@@ -291,7 +315,7 @@ function renderSystemProxy(
 
 function renderProxyAddress(
   { setProtocolMenuOpen, protocolLabel, protocolMenuOpen, protocol, setProtocol, setTestResult, host,
-    setHost, t, portText, setPortText, isPortValid }: ReturnType<typeof useProxyDraft>
+    setHost, isHostFormatInvalid, t, portText, setPortText, isPortValid }: ReturnType<typeof useProxyDraft>
 ) {
   return (
     <div className="flex w-full items-center gap-2">
@@ -339,6 +363,7 @@ function renderProxyAddress(
           setTestResult(null);
         }}
         placeholder={t('accountsProxyHost')}
+        isError={isHostFormatInvalid}
         leadingIcon={<Network size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
         className="flex-1"
       />
@@ -390,18 +415,24 @@ function renderProxyTest(
           <span
             className="flex max-w-[240px] items-center gap-1 rounded border px-2 py-1 text-[12px] font-medium"
             style={{
-              backgroundColor: testResult.success
+              backgroundColor: testResult.status === 'success'
                 ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 45%, transparent)'
-                : 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 45%, transparent)',
-              borderColor: testResult.success
+                : testResult.status === 'warning'
+                  ? 'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 55%, transparent)'
+                  : 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 45%, transparent)',
+              borderColor: testResult.status === 'success'
                 ? 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)'
-                : 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)',
-              color: testResult.success
+                : testResult.status === 'warning'
+                  ? 'color-mix(in srgb, var(--studio-status-warning, #B45309) 35%, transparent)'
+                  : 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)',
+              color: testResult.status === 'success'
                 ? 'var(--studio-status-success, #047857)'
-                : 'var(--studio-status-error, #B91C1C)',
+                : testResult.status === 'warning'
+                  ? 'var(--studio-status-warning, #B45309)'
+                  : 'var(--studio-status-error, #B91C1C)',
             }}
           >
-            {testResult.success ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />}
+            {testResult.status === 'success' ? <CheckCircle2 size={14} className="shrink-0" /> : <CircleAlert size={14} className="shrink-0" />}
             <span className="truncate">{testResult.text}</span>
           </span>
         </StudioTooltip>

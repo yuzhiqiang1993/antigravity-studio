@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,25 +26,36 @@ func ProxyURL(cfg model.AccountProxyConfig) *url.URL {
 		scheme = "socks5"
 	}
 	host := strings.Trim(strings.TrimSpace(cfg.Host), "[]")
+	hostPort := net.JoinHostPort(host, strconv.Itoa(cfg.Port))
 
 	userInfo := ""
-	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
-		userInfo = url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String() + "@"
+	if cfg.Username != nil {
+		if trimmedUser := strings.TrimSpace(*cfg.Username); trimmedUser != "" {
+			userInfo = url.UserPassword(trimmedUser, derefOr(cfg.Password, "")).String() + "@"
+		}
 	}
 
-	raw := fmt.Sprintf("%s://%s%s:%d", scheme, userInfo, host, cfg.Port)
+	raw := fmt.Sprintf("%s://%s%s", scheme, userInfo, hostPort)
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		parsed = &url.URL{Scheme: scheme, Host: fmt.Sprintf("%s:%d", host, cfg.Port)}
+		parsed = &url.URL{Scheme: scheme, Host: hostPort}
 	}
 	return parsed
 }
 
-// IsValidProxyConfig 判定专属代理配置是否可用（enabled && host 非空 && 端口在 1..65535）。
+// IsValidProxyConfig 判定专属代理配置是否可用（enabled && host 合法非空 && 端口在 1..65535）。
 func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
+	host := strings.TrimSpace(cfg.Host)
 	return cfg.Enabled &&
-		strings.TrimSpace(cfg.Host) != "" &&
+		host != "" &&
+		!strings.Contains(host, "://") &&
+		!strings.Contains(host, "/") &&
 		cfg.Port >= 1 && cfg.Port <= 65535
+}
+
+// IsSelfProxyEndpoint 判断指定主机与端口是否指向 Studio 本地监听端口。
+func IsSelfProxyEndpoint(host string, port int, gatewayPort int) bool {
+	return isSelfProxy(model.NetworkProxyEndpoint{Host: host, Port: port}, gatewayPort)
 }
 
 // CacheKey 生成代理配置的缓存键（凭据取 SHA-256 摘要，不落明文；host 统一小写）。

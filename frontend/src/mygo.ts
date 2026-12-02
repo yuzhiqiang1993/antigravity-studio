@@ -2356,6 +2356,14 @@ export const StudioService = {
   syncTrayFlyoutSize(kind: string, contentWidth: number, contentHeight: number, viewportWidth: number): Promise<void> {
     return call("StudioService.SyncTrayFlyoutSize", kind, contentWidth, contentHeight, viewportWidth);
   },
+  /**
+   * TestAccountProxy 使用指定账号自身凭据，严格通过传入的专属代理验证到 Google Cloud Code 的连通性。
+   *
+   * 不借用其他账号凭据、不回退直连、不修改全局上游健康状态。
+   */
+  testAccountProxy(accountID: string, proxyConfig: AccountProxyConfig): Promise<OutboundProxyTestResult | null> {
+    return call("StudioService.TestAccountProxy", accountID, proxyConfig);
+  },
   /** TestModelConnection 真实测试模型连通性与往返延迟 */
   testModelConnection(req: ModelTestRequest): Promise<ModelTestResult | null> {
     return call("StudioService.TestModelConnection", req);

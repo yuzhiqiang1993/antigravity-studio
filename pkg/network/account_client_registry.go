@@ -403,10 +403,22 @@ func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConf
 
 // scopedProxyFunc 返回强制走专属代理的 Dialer 工厂。
 //
-// 无论目标 URI 为何都走该代理。
+// 无论目标 URI 为何都走该代理；若目标指向 Studio 自身监听端口则拒绝自环且不静默直连。
 func (r *Registry) scopedProxyFunc(cfg *model.AccountProxyConfig) func(*http.Request) (*url.URL, error) {
 	proxyURL := ProxyURL(*cfg)
+	endpoint := model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port}
 	return func(*http.Request) (*url.URL, error) {
+		r.mu.RLock()
+		portProvider := r.gatewayPort
+		r.mu.RUnlock()
+
+		gatewayPort := 0
+		if portProvider != nil {
+			gatewayPort = portProvider()
+		}
+		if gatewayPort > 0 && isSelfProxy(endpoint, gatewayPort) {
+			return nil, errors.New("账号专属代理指向 Studio 本地监听端口，已阻止自环；请改用其他代理端口")
+		}
 		return proxyURL, nil
 	}
 }

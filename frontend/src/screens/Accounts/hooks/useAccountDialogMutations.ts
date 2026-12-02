@@ -229,6 +229,22 @@ function useAccountSettingMutations(
     [accountForProxy, setShowProxyModal, setAccountForProxy, onRefresh],
   );
 
+  const testProxyConfig = useCallback(
+    async (cfg: AccountProxyConfig) => {
+      if (!accountForProxy) {
+        return { success: false, latencyMs: 0, error: t('commonUnknown') };
+      }
+      const res = await StudioApi.testAccountProxy(accountForProxy.id, cfg);
+      return {
+        success: Boolean(res?.success),
+        latencyMs: res?.latency_ms ?? 0,
+        warning: res?.warning || null,
+        error: res?.error || null,
+      };
+    },
+    [accountForProxy, t],
+  );
+
   const saveQuotaRefreshConfig = useCallback(
     async (cfg: {
       enabled: boolean;
@@ -250,7 +266,7 @@ function useAccountSettingMutations(
     void StudioApi.openExternalURL(url).catch(() => {});
   }, []);
 
-  return { saveProxyConfig, saveQuotaRefreshConfig, openExternalUrl };
+  return { saveProxyConfig, testProxyConfig, saveQuotaRefreshConfig, openExternalUrl };
 }
 
 export function useAccountDialogMutations(params: AccountDialogMutationsParams) {
