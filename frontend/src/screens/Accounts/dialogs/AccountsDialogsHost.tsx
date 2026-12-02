@@ -199,6 +199,7 @@ function AccountCoreDialogs({
             dialogs.setAccountForProxy(null);
           }}
           onSave={mutations.saveProxyConfig}
+          onTestProxy={mutations.testProxyConfig}
         />
       )}
 

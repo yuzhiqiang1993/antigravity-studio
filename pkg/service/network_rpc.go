@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -40,6 +41,96 @@ func outboundProbe(s *StudioService) network.OutboundProbe {
 		}
 	}
 	return probe
+}
+
+// TestAccountProxy 使用指定账号自身凭据，严格通过传入的专属代理验证到 Google Cloud Code 的连通性。
+//
+// 不借用其他账号凭据、不回退直连、不修改全局上游健康状态。
+func (s *StudioService) TestAccountProxy(accountID string, proxyConfig model.AccountProxyConfig) (*model.OutboundProxyTestResult, error) {
+	proxyConfig.Enabled = true
+	normalized, err := normalizeAccountProxyConfig(&proxyConfig, s.gatewayPort())
+	if err != nil {
+		return &model.OutboundProxyTestResult{Error: err.Error()}, nil
+	}
+	outboundCfg := model.OutboundProxyConfig{
+		Mode:             model.OutboundProxyModeManual,
+		Protocol:         normalized.Protocol,
+		Host:             normalized.Host,
+		Port:             normalized.Port,
+		FallbackToDirect: false,
+	}
+	if normalized.Username != nil {
+		outboundCfg.Auth = &model.ProxyAuth{
+			Username: *normalized.Username,
+			Password: derefStr(normalized.Password),
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
+	defer cancel()
+	return network.TestOutboundProxy(ctx, outboundCfg, accountOutboundProbe(s, accountID), s.gatewayPort()), nil
+}
+
+func accountOutboundProbe(s *StudioService, accountID string) network.OutboundProbe {
+	probe := network.OutboundProbe{
+		BaseURL:   network.CloudCodeEnvBaseURL(),
+		UserAgent: resolveOfficialCloudCodeUserAgent(s),
+	}
+	if s == nil || s.accountStore == nil || strings.TrimSpace(accountID) == "" {
+		return probe
+	}
+	for _, account := range s.accountStore.GetAccounts() {
+		if account.ID == accountID {
+			if tok := strings.TrimSpace(account.Tokens.AccessToken); tok != "" {
+				probe.AccessToken = tok
+			}
+			break
+		}
+	}
+	return probe
+}
+
+func normalizeAccountProxyConfig(raw *model.AccountProxyConfig, gatewayPort int) (*model.AccountProxyConfig, error) {
+	if raw == nil || !raw.Enabled {
+		return nil, nil
+	}
+	proto := model.OutboundProxyProtocol(strings.ToLower(strings.TrimSpace(string(raw.Protocol))))
+	if proto != model.OutboundProxyProtocolHTTP && proto != model.OutboundProxyProtocolSOCKS5 {
+		return nil, errors.New("不支持的代理协议，仅支持 HTTP 或 SOCKS5")
+	}
+	host := strings.TrimSpace(raw.Host)
+	if host == "" || strings.Contains(host, "://") || strings.Contains(host, "/") {
+		return nil, errors.New("代理主机格式无效，请仅填写主机名或 IP")
+	}
+	if raw.Port < 1 || raw.Port > 65535 {
+		return nil, errors.New("代理端口需在 1~65535 之间")
+	}
+	if network.IsSelfProxyEndpoint(host, raw.Port, gatewayPort) {
+		return nil, errors.New("账号专属代理不能指向 Studio 本地监听端口")
+	}
+	out := &model.AccountProxyConfig{
+		Enabled:  true,
+		Protocol: proto,
+		Host:     host,
+		Port:     raw.Port,
+	}
+	if raw.Username != nil {
+		if user := strings.TrimSpace(*raw.Username); user != "" {
+			out.Username = &user
+			if raw.Password != nil && *raw.Password != "" {
+				pass := *raw.Password
+				out.Password = &pass
+			}
+		}
+	}
+	return out, nil
+}
+
+func derefStr(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
 // InspectOutboundProxy 返回系统代理、环境代理与当前模式实际生效的路由。

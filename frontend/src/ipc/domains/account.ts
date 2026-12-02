@@ -11,6 +11,7 @@ import type {
   AccountWakeRequest,
   AccountWakeTarget,
   OAuthURLResponse,
+  OutboundProxyTestResult,
   QuotaRefreshResult,
   QuotaRefreshState,
   RelayServingAssignment,
@@ -90,6 +91,13 @@ export const accountApi = {
 
   updateAccountProxyConfig: async (id: string, proxyConfig: AccountProxyConfig | null): Promise<void> => {
     await StudioService.updateAccountProxyConfig(id, proxyConfig);
+  },
+
+  testAccountProxy: async (
+    accountId: string,
+    proxyConfig: AccountProxyConfig,
+  ): Promise<OutboundProxyTestResult | null> => {
+    return await StudioService.testAccountProxy(accountId, proxyConfig);
   },
 
   startGoogleOAuth: async (openBrowser: boolean = true): Promise<OAuthURLResponse | null> => {

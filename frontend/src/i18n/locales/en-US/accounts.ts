@@ -379,6 +379,7 @@ export const EN_ACCOUNTS = {
   accountsProxyTestUnavailable: "Connectivity test service unavailable",
   accountsProxyPortInvalid: "Port must be an integer between 1 and 65535",
   accountsProxyHostRequired: "Proxy host is required",
+  accountsProxyHostInvalid: "Enter only a hostname or IP without scheme or path",
   accountsHostBadgeCurrent: "Signed in",
   accountsTierUltra: "Ultra",
   accountsTierPro: "Pro",

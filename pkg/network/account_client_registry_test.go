@@ -448,3 +448,69 @@ func TestPruneUnusedProxyClients(t *testing.T) {
 		t.Fatal("expected accA client to stay active while referenced")
 	}
 }
+
+func TestProxyURLSupportsIPv6AndRawPasswordSpaces(t *testing.T) {
+	user := " user1 "
+	pass := " p@ss "
+	for _, host := range []string{"::1", "[::1]"} {
+		parsed := ProxyURL(model.AccountProxyConfig{
+			Enabled:  true,
+			Protocol: model.OutboundProxyProtocolHTTP,
+			Host:     host,
+			Port:     7890,
+			Username: &user,
+			Password: &pass,
+		})
+		if parsed.Host != "[::1]:7890" {
+			t.Fatalf("Host for %q = %q, want [::1]:7890", host, parsed.Host)
+		}
+		if parsed.User == nil || parsed.User.Username() != "user1" {
+			t.Fatalf("Username = %v, want trimmed user1", parsed.User)
+		}
+		gotPass, hasPass := parsed.User.Password()
+		if !hasPass || gotPass != " p@ss " {
+			t.Fatalf("Password = (%q, %v), want raw spaces preserved", gotPass, hasPass)
+		}
+	}
+
+	if IsValidProxyConfig(model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "http://127.0.0.1", Port: 7890}) {
+		t.Fatal("host with scheme must be rejected by IsValidProxyConfig")
+	}
+	if IsValidProxyConfig(model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1/path", Port: 7890}) {
+		t.Fatal("host with slash must be rejected by IsValidProxyConfig")
+	}
+}
+
+func TestScopedAccountProxyBlocksSelfLoop(t *testing.T) {
+	var upstreamHits int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	registry := NewRegistry()
+	defer registry.CloseAll()
+	registry.SetGatewayPortProvider(func() int { return 8321 })
+
+	acc := &model.AccountInfo{
+		ID: "self-loop-acc",
+		ProxyConfig: &model.AccountProxyConfig{
+			Enabled:  true,
+			Protocol: model.OutboundProxyProtocolHTTP,
+			Host:     "127.0.0.1",
+			Port:     8321,
+		},
+	}
+	resp, err := registry.GetAPIClient(acc).Get(upstream.URL)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("expected self-loop scoped proxy request to fail")
+	}
+	if !strings.Contains(err.Error(), "本地监听端口") {
+		t.Fatalf("unexpected error = %v", err)
+	}
+	if upstreamHits != 0 {
+		t.Fatalf("self-loop proxy must not fall back to direct, got %d upstream hits", upstreamHits)
+	}
+}

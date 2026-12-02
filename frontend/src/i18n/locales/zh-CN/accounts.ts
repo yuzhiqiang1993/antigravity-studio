@@ -379,6 +379,7 @@ export const ZH_ACCOUNTS = {
   accountsProxyTestUnavailable: "连通性测试服务不可用",
   accountsProxyPortInvalid: "端口需为 1~65535 的整数",
   accountsProxyHostRequired: "请填写代理主机地址",
+  accountsProxyHostInvalid: "请仅填写主机名或 IP，不要包含协议头或路径",
   accountsHostBadgeCurrent: "当前登录",
   accountsTierUltra: "Ultra",
   accountsTierPro: "Pro",

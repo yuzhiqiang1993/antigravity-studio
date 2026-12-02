@@ -207,7 +207,11 @@ func (s *StudioService) UpdateAccountTags(id string, tags []string, note string)
 
 // UpdateAccountProxyConfig 更新单个账号的专属出站代理配置
 func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
-	if err := s.accountStore.UpdateAccountProxyConfig(id, proxyConfig); err != nil {
+	normalized, err := normalizeAccountProxyConfig(proxyConfig, s.gatewayPort())
+	if err != nil {
+		return err
+	}
+	if err := s.accountStore.UpdateAccountProxyConfig(id, normalized); err != nil {
 		return err
 	}
 	pruneStaleAccountProxyClients(s)
