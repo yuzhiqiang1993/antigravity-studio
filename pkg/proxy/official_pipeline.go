@@ -42,20 +42,20 @@ type officialPipeline struct {
 	sess                    requestSessionContext
 	dCtx                    model.AccountDecisionContext
 
-	hostAccount          *model.AccountInfo
-	account              *model.AccountInfo
-	accountID            string
-	accountEmail         string
-	isRelayed            bool
+	hostAccount        *model.AccountInfo
+	account            *model.AccountInfo
+	accountID          string
+	accountEmail       string
+	isRelayed          bool
 	routingStrategy    model.AccountSelectionStrategy
 	requestStrategy    model.AccountSelectionStrategy
 	decisionReasonCode model.SelectionReasonCode
-	decisionReason       string
-	strictPoolReq        bool
-	attribution          model.SessionAttribution
-	reservation          *model.RelayReservation
-	pendingDecision      *model.AccountSelectionDecision
-	routingDenied        bool
+	decisionReason     string
+	strictPoolReq      bool
+	attribution        model.SessionAttribution
+	reservation        *model.RelayReservation
+	pendingDecision    *model.AccountSelectionDecision
+	routingDenied      bool
 
 	contextWeights ContextWeights
 	metrics        *sse.SSEMetrics
@@ -148,7 +148,8 @@ func (p *officialPipeline) prepareRequest() bool {
 		return true
 	}
 
-	if _, directBypass := s.observeAndShouldDirectPassthrough(p.r, requestctx.ExtractSessionID(p.r, p.bodyBytes)); directBypass {
+	extractedSessionID := requestctx.ExtractSessionID(p.r, p.bodyBytes)
+	if _, directBypass := s.observeAndShouldDirectPassthrough(p.r, extractedSessionID); directBypass {
 		preferStream := requestctx.IsGenerationPath(p.cleanPath) ||
 			strings.Contains(strings.ToLower(p.cleanPath), "stream") ||
 			strings.Contains(strings.ToLower(p.r.Header.Get("Accept")), "text/event-stream")
@@ -167,7 +168,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	}
 	p.relayDisabled = s.configStore != nil && !p.requestCfg.AccountPoolRelayConfig.Enabled
 	p.isAiChat = requestctx.IsAiChatOrCompletionPath(p.cleanPath, explicitModelID != "")
-	p.sess = s.resolveRequestSessionContext(p.r, p.bodyBytes, p.cleanPath, "", explicitModelID)
+	p.sess = s.resolveRequestSessionContext(p.r, p.bodyBytes, p.cleanPath, extractedSessionID, explicitModelID)
 	s.observeIncomingCloudCodeUserAgent(p.r, p.sess.ClientSource)
 
 	if s.configStore != nil && p.isAiChat && !p.sess.IsAuxTask {

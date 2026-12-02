@@ -1,10 +1,13 @@
 package requestctx
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -44,30 +47,90 @@ func (d ClientSourceDetectors) ResolveConnClient(remoteAddr, localAddr string) (
 	return d.ResolveConnClientFn(remoteAddr, localAddr), true
 }
 
+type connClientSourceContextKey struct{}
+
+type connClientSourceCache struct {
+	client atomic.Pointer[string]
+	mu     sync.Mutex
+}
+
+// WithConnClientSourceCache 为单条底层 TCP 连接挂接连接级宿主来源缓存槽。
+// 同一条 TCP 连接在其存活期间必然属于同一发起进程；连接断开后随上下文自动释放，
+// 既避免同一长连接重复反查端口，也彻底杜绝跨宿主或端口复用导致的来源串台。
+func WithConnClientSourceCache(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, connClientSourceContextKey{}, &connClientSourceCache{})
+}
+
+func connClientSourceFromContext(ctx context.Context) *connClientSourceCache {
+	if ctx == nil {
+		return nil
+	}
+	cache, _ := ctx.Value(connClientSourceContextKey{}).(*connClientSourceCache)
+	return cache
+}
+
+func (c *connClientSourceCache) load() string {
+	if c == nil {
+		return ""
+	}
+	if ptr := c.client.Load(); ptr != nil {
+		return *ptr
+	}
+	return ""
+}
+
+func (c *connClientSourceCache) resolve(probe func() string) string {
+	if c == nil {
+		return probe()
+	}
+	if resolved := c.load(); resolved != "" {
+		return resolved
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if resolved := c.load(); resolved != "" {
+		return resolved
+	}
+	resolved := probe()
+	if resolved != "" {
+		c.client.Store(&resolved)
+	}
+	return resolved
+}
+
 const maxSessionSourceCacheEntries = 4096
+
+type sessionSourceEntry struct {
+	client     string
+	remotePort int
+	proxyPort  int
+}
 
 type boundedSessionSourceCache struct {
 	mu      sync.RWMutex
-	entries map[string]string
+	entries map[string]sessionSourceEntry
 }
 
-func (c *boundedSessionSourceCache) Load(key string) (string, bool) {
+func (c *boundedSessionSourceCache) Load(key string) (sessionSourceEntry, bool) {
 	if key == "" {
-		return "", false
+		return sessionSourceEntry{}, false
 	}
 	c.mu.RLock()
 	val, ok := c.entries[key]
 	c.mu.RUnlock()
-	return val, ok && val != ""
+	return val, ok && val.client != ""
 }
 
-func (c *boundedSessionSourceCache) Store(key, val string) {
-	if key == "" || val == "" {
+func (c *boundedSessionSourceCache) Store(key string, val sessionSourceEntry) {
+	if key == "" || val.client == "" {
 		return
 	}
 	c.mu.Lock()
 	if c.entries == nil {
-		c.entries = make(map[string]string, 64)
+		c.entries = make(map[string]sessionSourceEntry, 64)
 	}
 	if _, exists := c.entries[key]; !exists && len(c.entries) >= maxSessionSourceCacheEntries {
 		// 达到上界时淘汰约四分之一旧项，避免整表清空造成瞬时端口扫描毛刺。
@@ -186,7 +249,7 @@ func DetectClientSourceWithResolvers(
 	if client := detectClientSourceFromUA(ua, lower); client != "" {
 		return cacheAndReturn(sessionID, client)
 	}
-	// 4-6. 会话粘性缓存 / VS Code 状态库 / 本地端口反查
+	// 4-5. 实时连接进程反查优先，端口不可反查时回退会话缓存与 VS Code 状态库
 	if resolved := resolveClientSourceBySessionOrPort(r, sessionID, sourceResolver, parentResolver); resolved != "" {
 		return resolved
 	}
@@ -237,61 +300,114 @@ func resolveClientSourceBySessionOrPort(
 	sourceResolver ClientSourceResolver,
 	parentResolver func(string) string,
 ) string {
+	resolver := sourceResolver
+	if resolver == nil {
+		resolver = GetClientSourceResolver()
+	}
+
+	parentResolved := false
 	parentSessionID := ""
-	if sessionID != "" {
-		if cached, ok := sessionSourceCache.Load(sessionID); ok {
-			return cached
+	resolveParent := func() string {
+		if parentResolved || sessionID == "" {
+			return parentSessionID
 		}
+		parentResolved = true
 		if parentResolver != nil {
 			parentSessionID = strings.ToLower(strings.TrimSpace(parentResolver(sessionID)))
 		}
 		if parentSessionID == "" {
 			parentSessionID = strings.ToLower(strings.TrimSpace(ResolveGlobalParentSession(sessionID)))
 		}
-		if parentSessionID != "" {
-			if cached, ok := sessionSourceCache.Load(parentSessionID); ok {
-				sessionSourceCache.Store(sessionID, cached)
-				return cached
-			}
-		}
+		return parentSessionID
 	}
 
-	resolver := sourceResolver
-	if resolver == nil {
-		resolver = GetClientSourceResolver()
-	}
-	if sessionID != "" && resolver != nil {
-		if resolver.IsKnownVsCodeSession(sessionID) || (parentSessionID != "" && resolver.IsKnownVsCodeSession(parentSessionID)) {
-			sessionSourceCache.Store(sessionID, "VS Code")
-			if parentSessionID != "" {
-				sessionSourceCache.Store(parentSessionID, "VS Code")
-			}
-			return "VS Code"
+	storeSessionSource := func(client string, remotePort, proxyPort int) {
+		if sessionID == "" || client == "" {
+			return
+		}
+		entry := sessionSourceEntry{client: client, remotePort: remotePort, proxyPort: proxyPort}
+		if prev, ok := sessionSourceCache.Load(sessionID); ok && prev == entry {
+			return
+		}
+		sessionSourceCache.Store(sessionID, entry)
+		if parentID := resolveParent(); parentID != "" {
+			sessionSourceCache.Store(parentID, entry)
 		}
 	}
 
 	remotePort := ExtractRemotePort(r.RemoteAddr)
-	if remotePort > 0 && resolver != nil {
-		proxyPort := ExtractRemotePort(r.Host)
-		if proxyPort <= 0 {
-			proxyPort = model.DefaultGoProxyPort
+	proxyPort := 0
+	if remotePort > 0 {
+		proxyPort = extractProxyPort(r)
+	}
+
+	// 4. 实时连接身份优先：共享数据目录的会话可在不同宿主（如 IDE 与 App）间切换，
+	//    必须先以当前 TCP 连接的真实进程为准并覆盖刷新会话缓存，避免被历史会话缓存锁死。
+	if connCache := connClientSourceFromContext(r.Context()); connCache != nil {
+		if cached := connCache.load(); cached != "" {
+			storeSessionSource(cached, remotePort, proxyPort)
+			return cached
+		}
+		if remotePort > 0 && resolver != nil {
+			if resolved := connCache.resolve(func() string {
+				return resolver.ResolvePortClient(remotePort, proxyPort)
+			}); resolved != "" {
+				storeSessionSource(resolved, remotePort, proxyPort)
+				return resolved
+			}
+		}
+	} else if remotePort > 0 && resolver != nil {
+		// 无 ConnContext（如单测直接调用 Handler）：仅当远端与网关端口完全一致时复用会话缓存，
+		// 端口变化视作新连接，重新反查并覆盖刷新会话缓存。
+		if sessionID != "" {
+			if entry, ok := sessionSourceCache.Load(sessionID); ok && entry.remotePort == remotePort && entry.proxyPort == proxyPort {
+				return entry.client
+			}
 		}
 		if resolved := resolver.ResolvePortClient(remotePort, proxyPort); resolved != "" {
-			if sessionID != "" {
-				sessionSourceCache.Store(sessionID, resolved)
-			}
-			if parentSessionID != "" {
-				sessionSourceCache.Store(parentSessionID, resolved)
-			}
+			storeSessionSource(resolved, remotePort, proxyPort)
 			return resolved
+		}
+	}
+
+	// 5. 兜底回退：仅当当前连接无法反查进程（如短连接已关闭、无 RemoteAddr 或孤儿进程）时，
+	//    才回退历史会话缓存与 VS Code 状态库线索。
+	if sessionID != "" {
+		if entry, ok := sessionSourceCache.Load(sessionID); ok {
+			return entry.client
+		}
+		if parentID := resolveParent(); parentID != "" {
+			if entry, ok := sessionSourceCache.Load(parentID); ok {
+				sessionSourceCache.Store(sessionID, sessionSourceEntry{client: entry.client})
+				return entry.client
+			}
+		}
+		if resolver != nil {
+			parentID := resolveParent()
+			if resolver.IsKnownVsCodeSession(sessionID) || (parentID != "" && resolver.IsKnownVsCodeSession(parentID)) {
+				storeSessionSource("VS Code", 0, 0)
+				return "VS Code"
+			}
 		}
 	}
 	return ""
 }
 
+func extractProxyPort(r *http.Request) int {
+	if r != nil {
+		if local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok && local != nil && local.Port > 0 {
+			return local.Port
+		}
+		if port := ExtractRemotePort(r.Host); port > 0 {
+			return port
+		}
+	}
+	return model.DefaultGoProxyPort
+}
+
 func cacheAndReturn(sessionID, clientName string) string {
 	if sessionID != "" {
-		sessionSourceCache.Store(sessionID, clientName)
+		sessionSourceCache.Store(sessionID, sessionSourceEntry{client: clientName})
 	}
 	return clientName
 }

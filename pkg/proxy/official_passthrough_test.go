@@ -502,3 +502,119 @@ func TestOfficialChatSessionCachesClientSourceWithoutRepeatedPortProbe(t *testin
 		t.Fatalf("expected cached session source to probe client port once across 2 requests, got %d", got)
 	}
 }
+
+func TestOfficialChatSessionRefreshesClientSourceAcrossHostSwitch(t *testing.T) {
+	requestctx.ClearSessionSourceCache()
+	t.Cleanup(requestctx.ClearSessionSourceCache)
+
+	const (
+		parentSessionID = "036bcb47-3bc1-4e6d-a13e-0b9b2e60e6c7"
+		subSessionID    = "fb14a98e-9bed-4809-8e5d-d13f18cdc198"
+	)
+
+	var currentHost atomic.Value
+	currentHost.Store("Antigravity IDE")
+	var portProbes atomic.Int32
+
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	s.SetParentSessionResolver(func(sid string) string {
+		if strings.EqualFold(sid, subSessionID) {
+			return parentSessionID
+		}
+		return ""
+	})
+	s.SetClientSourceResolver(ClientSourceDetectors{
+		// 即便会话曾在 VS Code 打开过，实时连接进程身份仍必须优先。
+		IsKnownVsCodeSessionFn: func(string) bool { return true },
+		ResolvePortClientFn: func(int, int) string {
+			portProbes.Add(1)
+			v, _ := currentHost.Load().(string)
+			return v
+		},
+	})
+
+	bypassIDE := map[model.HostType]bool{model.HostTypeIDE: false}
+	var observed []model.HostType
+	s.SetHostDirectPassthroughChecker(func(ht model.HostType) bool {
+		return bypassIDE[ht]
+	})
+	s.SetOnObservedHostTraffic(func(ht model.HostType) {
+		observed = append(observed, ht)
+	})
+
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	makeReq := func(ctx context.Context, remoteAddr, sessionID string) *http.Request {
+		body := `{"model":"claude-sonnet-4","request":{"sessionId":"` + sessionID + `","contents":[{"role":"user","parts":[{"text":"hi"}]}]}}`
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(body)).WithContext(ctx)
+		req.RemoteAddr = remoteAddr
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("User-Agent", "antigravity/hub/2.37.0 (aidev_client; cl=1033035865)")
+		return req
+	}
+
+	// 1. 先由 Antigravity IDE 在连接 C1 发起主会话与子代理请求：同连接仅探查 1 次端口。
+	ideConnCtx := requestctx.WithConnClientSourceCache(context.Background())
+	for _, sid := range []string{parentSessionID, subSessionID} {
+		rec := httptest.NewRecorder()
+		s.handleOfficialRequest(rec, makeReq(ideConnCtx, "127.0.0.1:50001", sid))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("IDE request (%s) status = %d", sid, rec.Code)
+		}
+	}
+	if got := portProbes.Load(); got != 1 {
+		t.Fatalf("expected 1 port probe on IDE keep-alive connection, got %d", got)
+	}
+
+	// 2. IDE 关闭并断开接管，同一会话切回 Antigravity App 的新连接 C2（即使端口复用了 50001）。
+	//    必须立即识别为 Antigravity App，既不能继续显示 IDE，也不能被 IDE 的直通开关误拦截。
+	currentHost.Store("Antigravity App")
+	bypassIDE[model.HostTypeIDE] = true
+	appConnCtx := requestctx.WithConnClientSourceCache(context.Background())
+	for _, sid := range []string{subSessionID, parentSessionID} {
+		req := makeReq(appConnCtx, "127.0.0.1:50001", sid)
+		if got := s.detectClientSource(req, sid); got != "Antigravity App" {
+			t.Fatalf("after host switch (%s), detectClientSource = %q, want Antigravity App", sid, got)
+		}
+		if hostType, bypass := s.observeAndShouldDirectPassthrough(req, sid); hostType != model.HostTypeApp || bypass {
+			t.Fatalf("after host switch (%s), passthrough = (%q, %v), want (%q, false)", sid, hostType, bypass, model.HostTypeApp)
+		}
+	}
+	if got := portProbes.Load(); got != 2 {
+		t.Fatalf("expected exactly 1 additional port probe on new App connection, got total %d", got)
+	}
+
+	// 3. 随后若出现无法反查端口的兜底请求，会话缓存也已被刷新为最新的 Antigravity App。
+	currentHost.Store("")
+	fallbackReq := makeReq(context.Background(), "", parentSessionID)
+	if got := s.detectClientSource(fallbackReq, parentSessionID); got != "Antigravity App" {
+		t.Fatalf("fallback detectClientSource after refresh = %q, want Antigravity App", got)
+	}
+
+	// 4. 无 ConnContext 场景下，远端端口变更也必须重新反查而不被旧端口缓存锁死。
+	currentHost.Store("Antigravity IDE")
+	reqPortA := makeReq(context.Background(), "127.0.0.1:61001", parentSessionID)
+	if got := s.detectClientSource(reqPortA, parentSessionID); got != "Antigravity IDE" {
+		t.Fatalf("no-conn-ctx port A = %q, want Antigravity IDE", got)
+	}
+	currentHost.Store("Antigravity App")
+	reqPortB := makeReq(context.Background(), "127.0.0.1:61002", parentSessionID)
+	if got := s.detectClientSource(reqPortB, parentSessionID); got != "Antigravity App" {
+		t.Fatalf("no-conn-ctx port B = %q, want Antigravity App", got)
+	}
+
+	if len(observed) != 4 ||
+		observed[0] != model.HostTypeIDE ||
+		observed[1] != model.HostTypeIDE ||
+		observed[2] != model.HostTypeApp ||
+		observed[3] != model.HostTypeApp {
+		t.Fatalf("unexpected observed host traffic sequence: %v", observed)
+	}
+}
