@@ -23,6 +23,7 @@ export interface ActivityStreamLabels {
   colTtft?: string;
   colDuration?: string;
   colRate?: string;
+  colCache?: string;
   colContext?: string;
 }
 

@@ -85,7 +85,7 @@ export function resolveCompactGridLayout(
     return hasDatePrefix
       ? {
           gridClass:
-            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-2.5 @[1340px]:gap-x-3 @[1580px]:gap-x-4 @[1340px]:justify-between @[880px]:grid-cols-[120px_var(--act-sm)_minmax(108px,0.7fr)_minmax(140px,1.3fr)_48px_54px_58px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(128px,0.68fr)_minmax(168px,1.32fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(156px,215px)_minmax(220px,340px)_62px_68px_74px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(176px,240px)_minmax(240px,385px)_68px_74px_82px_72px]',
+            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[1340px]:gap-x-3.5 @[1580px]:gap-x-4 @[880px]:grid-cols-[120px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_58px_46px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_70px_54px_64px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_76px_58px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_84px_62px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[880px]:flex @[880px]:items-center',
@@ -94,7 +94,7 @@ export function resolveCompactGridLayout(
         }
       : {
           gridClass:
-            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-2.5 @[1280px]:gap-x-3 @[1520px]:gap-x-4 @[1280px]:justify-between @[820px]:grid-cols-[76px_var(--act-sm)_minmax(108px,0.7fr)_minmax(140px,1.3fr)_48px_54px_58px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(128px,0.68fr)_minmax(168px,1.32fr)_54px_60px_66px_62px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(156px,215px)_minmax(220px,340px)_62px_68px_74px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(176px,240px)_minmax(240px,385px)_68px_74px_82px_72px]',
+            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[1280px]:gap-x-3.5 @[1520px]:gap-x-4 @[820px]:grid-cols-[76px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_58px_46px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_70px_54px_64px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_76px_58px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_84px_62px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[820px]:flex @[820px]:items-center',
@@ -106,7 +106,7 @@ export function resolveCompactGridLayout(
   return hasDatePrefix
     ? {
         gridClass:
-          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(115px,1.33fr)_minmax(100px,0.72fr)_minmax(128px,1.05fr)_48px_54px_58px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(150px,1.38fr)_minmax(120px,0.72fr)_minmax(156px,1.05fr)_54px_60px_66px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(200px,1.5fr)_minmax(140px,190px)_minmax(185px,275px)_60px_66px_74px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(260px,1.6fr)_minmax(156px,215px)_minmax(210px,315px)_66px_72px_80px_70px]',
+          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(106px,1fr)_48px_54px_58px_46px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_58px_46px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_68px_52px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_74px_56px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_80px_60px_70px]',
         gridStyle,
         headerColClass: 'hidden @[960px]:block',
         rowColClass: 'hidden @[960px]:flex @[960px]:items-center',
@@ -115,7 +115,7 @@ export function resolveCompactGridLayout(
       }
     : {
         gridClass:
-          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(115px,1.33fr)_minmax(100px,0.72fr)_minmax(128px,1.05fr)_48px_54px_58px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(150px,1.38fr)_minmax(120px,0.72fr)_minmax(156px,1.05fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(200px,1.5fr)_minmax(140px,190px)_minmax(185px,275px)_60px_66px_74px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(260px,1.6fr)_minmax(156px,215px)_minmax(210px,315px)_66px_72px_80px_70px]',
+          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(106px,1fr)_48px_54px_58px_46px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_58px_46px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_68px_52px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_74px_56px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_80px_60px_70px]',
         gridStyle,
         headerColClass: 'hidden @[900px]:block',
         rowColClass: 'hidden @[900px]:flex @[900px]:items-center',
@@ -169,6 +169,18 @@ export function highlightMatch(text: string, keyword: string): React.ReactNode {
 
 export function compactDuration(ms: number): string {
   return activityDuration(ms).replace(' s', 's').replace(' ms', 'ms');
+}
+
+export function formatCacheHitPct(pct: number): string {
+  return pct === 0 ? '0%' : pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+}
+
+export function resolveCacheHitToneClass(pct: number | null | undefined): string {
+  if (pct == null || !Number.isFinite(pct)) return 'text-[var(--studio-text-muted)]';
+  if (pct >= 70) return 'text-[var(--studio-text-success)]';
+  if (pct >= 30) return 'text-[var(--studio-text-primary)]';
+  if (pct > 0) return 'text-[var(--studio-text-warning)]';
+  return 'text-[var(--studio-text-tertiary)]';
 }
 
 /** 构造鼠标移入会话标题时的统一悬停提示（显示完整标题、项目与可复制会话 ID） */
@@ -227,6 +239,8 @@ export interface ActivityRowVisualMeta {
   hasIn: boolean;
   hasOut: boolean;
   hasTps: boolean;
+  hasCacheHit: boolean;
+  cacheHitTone: string;
   accountLabel: string | null | undefined;
   activeModel: string;
   showRelayedHost: boolean;
@@ -274,6 +288,8 @@ export function resolveActivityRowVisualMeta(
   const hasIn = item.inputTokens != null && item.inputTokens > 0;
   const hasOut = item.outputTokens != null && item.outputTokens > 0;
   const hasTps = item.tokensPerSecond != null && item.tokensPerSecond > 0;
+  const hasCacheHit = item.cacheHitPct != null && Number.isFinite(item.cacheHitPct);
+  const cacheHitTone = resolveCacheHitToneClass(hasCacheHit ? item.cacheHitPct : null);
 
   const accountLabel = item.isOfficial ? item.routedAccount : item.providerName;
   const activeModel = item.upstreamModel || item.displayModel;
@@ -289,8 +305,7 @@ export function resolveActivityRowVisualMeta(
       item.upstreamModel.replace(/^models\//i, '').toLowerCase() !==
         item.displayModel.replace(/^models\//i, '').toLowerCase(),
   );
-  const hasCacheCell =
-    Boolean(item.compressionSummary) || (item.cacheHitPct != null && item.cacheHitPct > 0);
+  const hasCacheCell = Boolean(item.compressionSummary) || hasCacheHit;
   const hasAnyUsage = hasIn || hasOut || hasCacheCell || Boolean(item.costLabel);
 
   const spineDotClass = isPending
@@ -336,6 +351,8 @@ export function resolveActivityRowVisualMeta(
     hasIn,
     hasOut,
     hasTps,
+    hasCacheHit,
+    cacheHitTone,
     accountLabel,
     activeModel,
     showRelayedHost,
@@ -381,8 +398,8 @@ export function buildCompactRowTooltips(
     .join(' / ');
   const cacheText = item.compressionSummary
     ? item.compressionSummary
-    : item.cacheHitPct != null && item.cacheHitPct > 0
-      ? `${en ? 'Cache' : '缓存'} ${Math.round(item.cacheHitPct)}%${
+    : meta.hasCacheHit
+      ? `${en ? 'Cache' : '缓存'} ${formatCacheHitPct(item.cacheHitPct!)}${
           item.cacheReadTokens != null && item.cacheReadTokens > 0
             ? `·${activityTokenLabel(item.cacheReadTokens)}`
             : ''

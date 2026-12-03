@@ -481,8 +481,9 @@ test('parseActivityPurposeDetail extracts stepNumber for session steps', () => {
 
 test('activityCacheHitPercent computes prompt cache ratio correctly', () => {
   assert.equal(Math.round(activityCacheHitPercent({ input_tokens: 2300, cache_read_tokens: 278200, cache_write_tokens: 0 })), 99);
-  assert.equal(activityCacheHitPercent({ input_tokens: 1000, cache_read_tokens: 0 }), null);
+  assert.equal(activityCacheHitPercent({ input_tokens: 1000, cache_read_tokens: 0 }), 0);
   assert.equal(activityCacheHitPercent({ input_tokens: 0, cache_read_tokens: null }), null);
+  assert.equal(activityCacheHitPercent({ input_tokens: null, cache_read_tokens: 100 }), null);
 });
 
 const baseDispatch = {
@@ -746,6 +747,8 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
   assert.match(compactClusterHtml, /实际模型/);
   assert.match(compactClusterHtml, /实际账号/);
   assert.match(compactClusterHtml, /首字/);
+  assert.match(compactClusterHtml, />缓存</);
+  assert.match(compactClusterHtml, /97%/);
   assert.match(compactClusterHtml, /5\.85s/);
   assert.match(compactClusterHtml, /gemini-4-hydrogen/);
   assert.match(compactClusterHtml, /actual\.worker@example\.test/);
@@ -774,7 +777,37 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
   assert.match(datedTimelineHtml, /11-14 23:37:26/);
   assert.match(datedTimelineHtml, /所属会话/);
   assert.match(datedTimelineHtml, /重构日志列表/);
+  assert.match(datedTimelineHtml, /97%/);
   assert.doesNotMatch(datedTimelineHtml, /粘性会话/);
+
+  const zeroCacheEntries = [
+    {
+      key: 'zero-cache',
+      item: { ...sampleItem, id: 'zero-cache', cacheHitPct: 0, cacheReadTokens: 0 },
+    },
+  ];
+  const nullCacheEntries = [
+    {
+      key: 'null-cache',
+      item: { ...sampleItem, id: 'null-cache', cacheHitPct: null, cacheReadTokens: null },
+    },
+  ];
+  const compactZeroHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, { entries: zeroCacheEntries, en: false, mode: 'timeline', density: 'compact' }),
+  );
+  const detailedZeroHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, { entries: zeroCacheEntries, en: false, mode: 'timeline', density: 'detailed' }),
+  );
+  const compactNullHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, { entries: nullCacheEntries, en: false, mode: 'timeline', density: 'compact' }),
+  );
+  const detailedNullHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, { entries: nullCacheEntries, en: false, mode: 'timeline', density: 'detailed' }),
+  );
+  assert.match(compactZeroHtml, />0%</);
+  assert.match(detailedZeroHtml, />0%</);
+  assert.doesNotMatch(compactNullHtml, />0%</);
+  assert.doesNotMatch(detailedNullHtml, />0%</);
 });
 
 test('useActivityViewStore defaults to compact mode and switches density independently of list modes', () => {

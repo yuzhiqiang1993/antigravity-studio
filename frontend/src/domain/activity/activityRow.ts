@@ -86,12 +86,16 @@ export function activityContextTokens(log: Partial<Pick<ActivityTokenFields, 'in
   return sum > 0 ? sum : null;
 }
 
-/** 提示词缓存命中率百分比（0~100），无缓存读取时返回 null */
-export function activityCacheHitPercent(log: ActivityTokenFields): number | null {
+/** 提示词缓存命中率百分比（0~100）；未上报输入或缓存字段、或分母为 0 时返回 null。 */
+export function activityCacheHitPercent(
+  log: Pick<ActivityTokenFields, 'input_tokens' | 'cache_read_tokens' | 'cache_write_tokens'>,
+): number | null {
+  const input = log.input_tokens;
   const read = log.cache_read_tokens;
-  if (read == null || read <= 0) return null;
-  const input = log.input_tokens ?? 0;
   const write = log.cache_write_tokens ?? 0;
+  if (input == null || !Number.isFinite(input) || input < 0) return null;
+  if (read == null || !Number.isFinite(read) || read < 0) return null;
+  if (!Number.isFinite(write) || write < 0) return null;
   const denom = input + read + write;
   if (denom <= 0) return null;
   return Math.max(0, Math.min(100, (read / denom) * 100));

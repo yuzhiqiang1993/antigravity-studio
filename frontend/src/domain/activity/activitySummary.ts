@@ -97,6 +97,7 @@ export function buildActivityStreamLabels(s: I18nDictionary) {
     colTtft: s.activityColTtft,
     colDuration: s.activityColDuration,
     colRate: s.activityColRate,
+    colCache: s.activityColCache,
     colContext: s.activityColContext,
   };
 }

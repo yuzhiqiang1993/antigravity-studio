@@ -165,6 +165,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
     colTtft: s.activityColTtft,
     colDuration: s.activityColDuration,
     colRate: s.activityColRate,
+    colCache: s.activityColCache,
     colContext: s.activityColContext,
   }), [en, s]);
 

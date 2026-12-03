@@ -134,6 +134,7 @@ export const ZH_ACTIVITY = {
   activityColTtft: "首字",
   activityColDuration: "耗时",
   activityColRate: "速率",
+  activityColCache: "缓存",
   activityColContext: "上下文",
   dispatchTableNoErrors: "近 20 条暂无异常记录",
 } as const;
