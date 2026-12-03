@@ -14,6 +14,7 @@ import {
   ActivityTimelineTimeCell,
   buildDetailedAccountTooltip,
   compactDuration,
+  formatCacheHitPct,
   type ActivityRowVisualMeta,
 } from './activityStreamRowHelpers';
 
@@ -122,13 +123,13 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
       <Minimize2 size={11} className="shrink-0" />
       <span>{item.compressionSummary}</span>
     </span>
-  ) : item.cacheHitPct != null && item.cacheHitPct > 0 ? (
+  ) : meta.hasCacheHit ? (
     <span>
       <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
         {en ? 'Cache' : '缓存'}
       </span>
-      <span className="font-semibold text-[var(--studio-text-success)]">
-        {Math.round(item.cacheHitPct)}%
+      <span className={`font-semibold ${meta.cacheHitTone}`}>
+        {formatCacheHitPct(item.cacheHitPct!)}
       </span>
       {item.cacheReadTokens != null && item.cacheReadTokens > 0 && (
         <span className="text-[var(--studio-text-secondary)] font-medium">

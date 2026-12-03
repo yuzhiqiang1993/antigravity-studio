@@ -3,6 +3,7 @@ import type { ContextBreakdown } from '../../types/ipc';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import { resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../../utils/activityPresentation';
+import { activityCacheHitPercent } from '../activity/activityRow';
 import {
   formatClockTime,
   HOST_DISPLAY_NAME,
@@ -179,7 +180,6 @@ function tickerUsage(session: TopologySession | undefined, log: ActivityLog | un
   const contextTokens =
     (logContextSum !== null && logContextSum > 0 ? logContextSum : null) ??
     nonnegative(session?.contextTokens);
-  const cacheDenom = contextTokens ?? totalTokens;
   const tokensPerSecond =
     (log ? activityGenerationTps(log) : null) ?? nonnegative(session?.tokensPerSecond);
   const firstTokenMs =
@@ -192,9 +192,11 @@ function tickerUsage(session: TopologySession | undefined, log: ActivityLog | un
     totalTokens,
     tokensPerSecond,
     firstTokenMs,
-    cacheHitPercent: cacheTokens !== null && cacheDenom !== null && cacheDenom > 0
-      ? Math.max(0, Math.min(100, cacheTokens / cacheDenom * 100))
-      : null,
+    cacheHitPercent: activityCacheHitPercent({
+      input_tokens: inputTokens,
+      cache_read_tokens: cacheTokens,
+      cache_write_tokens: cacheWriteTokens,
+    }),
     contextTokens,
   };
 }

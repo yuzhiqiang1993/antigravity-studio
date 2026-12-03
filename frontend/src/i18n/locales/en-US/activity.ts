@@ -134,6 +134,7 @@ export const EN_ACTIVITY = {
   activityColTtft: "TTFT",
   activityColDuration: "Duration",
   activityColRate: "TPS",
+  activityColCache: "Cache",
   activityColContext: "Context",
   dispatchTableNoErrors: "No errors in recent dispatches",
 } as const;

@@ -10,6 +10,7 @@ import {
   ActivityTimelineTimeCell,
   buildCompactRowTooltips,
   compactDuration,
+  formatCacheHitPct,
   resolveCompactGridLayout,
   type ActivityRowVisualMeta,
   type CompactActionWidthTier,
@@ -99,6 +100,17 @@ function CompactMetrics({ item, meta, tooltip }: {
           <span className="font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap text-[var(--studio-text-primary)]">
             {Math.round(item.tokensPerSecond!)}
             <span className="text-[11.5px] font-medium text-[var(--studio-text-tertiary)] ml-0.5">t/s</span>
+          </span>
+        ) : (
+          <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>
+        )}
+      </StudioTooltip>
+
+      {/* 缓存命中率 */}
+      <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={tooltip}>
+        {meta.hasCacheHit ? (
+          <span className={`font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap ${meta.cacheHitTone}`}>
+            {formatCacheHitPct(item.cacheHitPct!)}
           </span>
         ) : (
           <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>
