@@ -438,12 +438,7 @@ func preserveAuthoritativeTierEvidence(snapshot *model.AccountQuotaSnapshot, exi
 	if existing.IsForbidden || existing.IsError || strings.TrimSpace(existing.IneligibleReason) != "" {
 		return
 	}
-	existingPaidID := strings.TrimSpace(existing.PaidTierID)
-	hasExistingPaid := existing.IsPro ||
-		existing.Tier == model.TierPro ||
-		existing.Tier == model.TierUltra ||
-		existing.Tier == model.TierEnterprise ||
-		(existingPaidID != "" && !strings.EqualFold(existingPaidID, "free-tier"))
+	existingPaidID, hasExistingPaid := confirmedPaidTier(existing)
 	if !hasExistingPaid {
 		return
 	}
@@ -499,16 +494,20 @@ func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, exis
 	if hasNewTierEvidence {
 		return
 	}
-	existingPaidID := strings.TrimSpace(existing.PaidTierID)
-	hasExistingPaid := existing.IsPro ||
-		existing.Tier == model.TierPro ||
-		existing.Tier == model.TierUltra ||
-		existing.Tier == model.TierEnterprise ||
-		(existingPaidID != "" && !strings.EqualFold(existingPaidID, "free-tier"))
-	if !hasExistingPaid {
+	if _, hasExistingPaid := confirmedPaidTier(existing); !hasExistingPaid {
 		return
 	}
 	snapshot.InheritTierMetadata(existing, false)
+}
+
+func confirmedPaidTier(existing model.AccountQuotaSnapshot) (paidID string, paid bool) {
+	paidID = strings.TrimSpace(existing.PaidTierID)
+	paid = existing.IsPro ||
+		existing.Tier == model.TierPro ||
+		existing.Tier == model.TierUltra ||
+		existing.Tier == model.TierEnterprise ||
+		(paidID != "" && !strings.EqualFold(paidID, "free-tier"))
+	return paidID, paid
 }
 
 // preserveConfirmedSuspensionState 防止已确认 ToS 封禁的账号在未经过推理实测验证的刷新时被控制面 200 洗白。
