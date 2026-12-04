@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { DialogDismissActions } from './DialogDismissActions';
 
 /** 手动添加模型弹窗。 */
 
@@ -67,23 +67,13 @@ export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props)
       onDismiss={onDismiss}
       contentClassName="flex flex-col gap-3.5 pt-1"
       actions={
-        <>
-          <StudioButton
-            variant="outlined"
-            size="sm"
-            onClick={onDismiss}
-          >
-            {s.commonCancel}
-          </StudioButton>
-          <StudioButton
-            variant="primary"
-            size="sm"
-            disabled={inputId.trim() === ''}
-            onClick={trySubmit}
-          >
-            {s.providerAddAndSelect}
-          </StudioButton>
-        </>
+        <DialogDismissActions
+          dismissLabel={s.commonCancel}
+          confirmLabel={s.providerAddAndSelect}
+          onDismiss={onDismiss}
+          confirmDisabled={inputId.trim() === ''}
+          onConfirm={trySubmit}
+        />
       }
     >
       <div className="flex flex-col gap-1.5">
