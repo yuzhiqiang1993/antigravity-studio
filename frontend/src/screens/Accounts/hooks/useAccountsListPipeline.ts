@@ -11,6 +11,12 @@ import {
   type AccountsSortMode,
 } from '../../../domain/quota/types';
 import { runtimeSchedulingGroup } from '../../../domain/quota/modelCapabilities';
+import {
+  isConfiguredPoolAccount,
+  relayCandidateSelectionState,
+  shouldShowPoolFilterOption,
+  type RelayPoolDisableReason,
+} from '../../../domain/quota/accountPoolRelayLogic';
 import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
 import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
 import {
@@ -64,13 +70,15 @@ type UseAccountsListPipelineOptions = {
   activeRelayAssignments: Readonly<RelayServingAssignment>[];
   resolvedHostEmails: Record<string, string>;
   relayConfig: AccountPoolRelayConfig;
+  excludedAccountSet: Set<string>;
+  relayDisableReason: RelayPoolDisableReason;
   dashboardHostAccount: AccountInfo | null;
   t: TranslationContext['t'];
 };
 
 function useAccountScope(
   { accounts, quotas, modelTab, t, tierFilter, setTierFilter, setModelTab, sortMode, setSortMode,
-    setSortDirection }: UseAccountsListPipelineOptions
+    setSortDirection, relayConfig, excludedAccountSet, relayDisableReason }: UseAccountsListPipelineOptions
 ) {
   const claudeEligibleAccounts = useMemo(
     () => accounts.filter((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])),
@@ -99,10 +107,23 @@ function useAccountScope(
     return counts;
   }, [targetScopeAccounts, quotas]);
 
+  const poolSelection = useMemo(
+    () => relayCandidateSelectionState(targetScopeAccounts, quotas, excludedAccountSet),
+    [targetScopeAccounts, quotas, excludedAccountSet]
+  );
+  const showPoolFilter = shouldShowPoolFilterOption(
+    relayConfig.enabled,
+    relayDisableReason,
+    poolSelection
+  );
+
   const tierFilterOptions = useMemo<TierFilterOption[]>(() => {
     const options: TierFilterOption[] = [
       { value: 'ALL', label: t('accountsTierFilterAll'), count: targetScopeAccounts.length },
     ];
+    if (showPoolFilter) {
+      options.push({ value: 'POOL', label: t('accountsTierFilterPool'), count: poolSelection.selectedCount });
+    }
     // 数量为 0 的分类不展示，避免表头堆一排无意义的 0。
     const groups: Array<[TierGroup, string]> = [
       ['ULTRA', t('accountsTierGroupUltra')],
@@ -117,12 +138,16 @@ function useAccountScope(
       }
     }
     return options;
-  }, [t, targetScopeAccounts.length, tierCounts]);
+  }, [t, targetScopeAccounts.length, showPoolFilter, poolSelection.selectedCount, tierCounts]);
 
-  // 当前筛选的分类归零时（如切到 Claude 标签页）自动回到全部，避免停在空列表。
+  // 当前筛选的分类归零或账号池开关/成员变化导致入口消失时，自动回到全部。
   useEffect(() => {
+    if (tierFilter === 'POOL') {
+      if (!showPoolFilter) setTierFilter('ALL');
+      return;
+    }
     if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) setTierFilter('ALL');
-  }, [tierFilter, tierCounts, setTierFilter]);
+  }, [tierFilter, showPoolFilter, tierCounts, setTierFilter]);
 
   // 当账号池中没有 Claude 账号时，自动回到 Gemini 模型族
   useEffect(() => {
@@ -185,7 +210,7 @@ function useRelayActivity(
 
 function useVisibleAccountOrder(
   { searchQuery, sortMode, sortDirection, quotas, selectedTag, modelTab, resolvedHostEmails,
-    relayConfig, dashboardHostAccount, availabilityNowSeconds, tierFilter }: UseAccountsListPipelineOptions,
+    relayConfig, excludedAccountSet, dashboardHostAccount, availabilityNowSeconds, tierFilter }: UseAccountsListPipelineOptions,
   { targetScopeAccounts }: ReturnType<typeof useAccountScope>
 ) {
   const displayAccounts = useMemo(() => {
@@ -222,9 +247,14 @@ function useVisibleAccountOrder(
 
   // 层级筛选在静态排序结果之后叠加，不改变现有搜索/标签语义
   const visibleAccounts = useMemo(
-    () => displayAccounts.filter((account) =>
-      tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter),
-    [displayAccounts, tierFilter, quotas]
+    () => displayAccounts.filter((account) => {
+      if (tierFilter === 'ALL') return true;
+      if (tierFilter === 'POOL') {
+        return isConfiguredPoolAccount(account, quotas[account.id], excludedAccountSet);
+      }
+      return resolveTierGroup(quotas[account.id], account.status) === tierFilter;
+    }),
+    [displayAccounts, tierFilter, quotas, excludedAccountSet]
   );
   return { visibleAccounts, displayAccounts };
 }

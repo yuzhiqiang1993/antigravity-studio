@@ -80,8 +80,8 @@ export function isPaidTier(tier: ResolvedTier | null | undefined): boolean {
 /** 账号筛选分组：三档订阅 + 不可用 + 未拉取。 */
 export type TierGroup = 'ULTRA' | 'PRO' | 'FREE' | 'UNAVAILABLE' | 'UNKNOWN';
 
-/** 界面筛选值：分组或全部。 */
-export type TierFilterValue = TierGroup | 'ALL';
+/** 界面筛选值：全部、账号池或订阅分组。 */
+export type TierFilterValue = TierGroup | 'ALL' | 'POOL';
 
 /** 分组所需的额外证据字段（still 结构兼容 AccountQuotaSnapshot）。 */
 export interface TierGroupEvidence extends TierEvidence {

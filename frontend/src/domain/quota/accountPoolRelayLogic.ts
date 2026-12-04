@@ -75,6 +75,22 @@ export function isRelayTokenInvalid(
   return !isAccountPoolMember(account, snapshot, new Set());
 }
 
+export function isConfiguredPoolAccount(
+  account: AccountInfo,
+  snapshot: AccountQuotaSnapshot | undefined,
+  excludedIDs: Set<string>,
+): boolean {
+  return !isRelayTokenInvalid(account, snapshot) && !excludedIDs.has(account.id);
+}
+
+export function shouldShowPoolFilterOption(
+  relayEnabled: boolean,
+  relayDisableReason: RelayPoolDisableReason,
+  selection: { selectedCount: number; allSelected: boolean },
+): boolean {
+  return relayEnabled && relayDisableReason === null && selection.selectedCount > 0 && !selection.allSelected;
+}
+
 export function relaySuspensionMessageKeys(reason: string, strategy: string) {
   switch (reason.toUpperCase()) {
     case 'RATE_LIMITED':
@@ -171,8 +187,8 @@ export function resolveRelayPoolDisableReason(
 ): RelayPoolDisableReason {
   if (accounts.length === 0) return 'no_accounts';
   if (accounts.length < 2) return 'single_account';
-  const poolMembers = accounts.filter(
-    (account) => !isRelayTokenInvalid(account, quotas[account.id]) && !excludedIDs.has(account.id)
+  const poolMembers = accounts.filter((account) =>
+    isConfiguredPoolAccount(account, quotas[account.id], excludedIDs)
   );
   if (poolMembers.length === 0) return 'empty_pool';
   if (poolMembers.length === 1 && hostAccountIDs.has(poolMembers[0].id)) {

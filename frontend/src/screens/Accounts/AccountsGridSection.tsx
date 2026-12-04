@@ -53,7 +53,11 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
         {visibleAccounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--studio-text-muted)]">
             <p className="text-sm">
-              {tierFilter === 'ALL' ? t('accountsNoMatchingAccounts') : t('accountsTierFilteredEmpty')}
+              {tierFilter === 'ALL'
+                ? t('accountsNoMatchingAccounts')
+                : tierFilter === 'POOL'
+                  ? t('accountsPoolFilteredEmpty')
+                  : t('accountsTierFilteredEmpty')}
             </p>
             <button
               type="button"
