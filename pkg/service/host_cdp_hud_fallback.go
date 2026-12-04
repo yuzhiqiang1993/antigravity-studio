@@ -290,18 +290,7 @@ func sessionDBHUDUsage(pricing *pricingCoordinator, detail session.SessionDBHUDD
 		if r.Reasoning > 0 {
 			dbAgg.ReasoningTokens += r.Reasoning
 		}
-		// EstimateCost 要求 output 与 reasoning 互斥；r.OutputTotal 已含思考 Token，须传 r.OutputText。
-		c := estimateHUDActivityCost(
-			pricing,
-			r.ModelID,
-			true,
-			"",
-			int(r.InputTokens),
-			int(r.OutputText),
-			int(r.CacheRead),
-			int(r.CacheWrite),
-			int(r.Reasoning),
-		)
+		c := estimateSessionDBRowCost(pricing, r)
 		if c > 0 {
 			dbAgg.TotalCostUSD += c
 			latestCost = c

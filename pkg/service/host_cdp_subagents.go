@@ -346,17 +346,7 @@ func summarizeActiveHUDSubagents(s *StudioService, activeList []*hudSubagentWork
 				}
 				for i := range detail.Rows {
 					r := detail.Rows[i]
-					st.item.EstimatedCostUsd += estimateHUDActivityCost(
-						&s.pricing,
-						r.ModelID,
-						true,
-						"",
-						int(r.InputTokens),
-						int(r.OutputText),
-						int(r.CacheRead),
-						int(r.CacheWrite),
-						int(r.Reasoning),
-					)
+					st.item.EstimatedCostUsd += estimateSessionDBRowCost(&s.pricing, r)
 				}
 				st.lastActivityTs = max(st.lastActivityTs, detail.UpdatedAtMs)
 			}
