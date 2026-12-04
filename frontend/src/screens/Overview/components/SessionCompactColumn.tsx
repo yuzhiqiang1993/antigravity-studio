@@ -11,6 +11,7 @@ import {
   quotaBadgeClass,
 } from '../../../domain/topology/types';
 import { formatQuotaPercent } from '../../../utils/quotaFormat';
+import { bindElementResizeReport } from './bindElementResizeReport';
 import { deeperServingStreamerColor, hostTopologyColors } from './hostTheme';
 import {
   useTopologyAppear,
@@ -117,19 +118,10 @@ const IdleSessionCard: React.FC<{
   const cardRef = useRef<HTMLDivElement | null>(null);
   useTopologyAppear(cardRef, onMotion);
 
-  useLayoutEffect(() => {
-    const element = anchorRef.current;
-    if (!element) return undefined;
-    const report = () => onIdleAnchorPositioned(element);
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-    };
-  }, [onIdleAnchorPositioned]);
+  useLayoutEffect(
+    () => bindElementResizeReport(anchorRef.current, onIdleAnchorPositioned),
+    [onIdleAnchorPositioned],
+  );
 
   return (
     <div
@@ -357,19 +349,10 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const pinSnapshot = useRef({ anchorOffsets, sessionColors });
   if (present) pinSnapshot.current = { anchorOffsets, sessionColors };
 
-  useLayoutEffect(() => {
-    const element = cardRef.current;
-    if (!element) return undefined;
-    const report = () => onAnchorPositioned(card.key, element);
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-    };
-  }, [card.key, onAnchorPositioned, layoutKey]);
+  useLayoutEffect(
+    () => bindElementResizeReport(cardRef.current, (element) => onAnchorPositioned(card.key, element)),
+    [card.key, onAnchorPositioned, layoutKey],
+  );
 
   const topologyColors = hostTopologyColors(card.sourceHost, isDark);
 
