@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -141,13 +140,7 @@ func buildTranscriptParsedEntry(usage, container, root map[string]any, conversat
 	entry.IdentityUncertain = store.UsageIdentityUncertain(rawModelID)
 
 	epochMillis, iso := session.ParseTranscriptTimestamp(searchMaps)
-	entry.TimeEstimated = epochMillis <= 0
-	if entry.TimeEstimated {
-		epochMillis = fallbackTs
-	}
-	if iso == "" {
-		iso = time.UnixMilli(epochMillis).UTC().Format(time.RFC3339Nano)
-	}
+	epochMillis, iso, entry.TimeEstimated = applyFallbackUsageTime(epochMillis, iso, fallbackTs)
 	entry.EpochMillis = epochMillis
 	entry.Timestamp = iso
 	return entry, true

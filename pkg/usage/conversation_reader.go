@@ -21,6 +21,17 @@ func parseTimestampMessage(timestampBytes []byte) (int64, string) {
 	return session.ParseProtoTimestamp(timestampBytes)
 }
 
+func applyFallbackUsageTime(epochMillis int64, iso string, fallbackTs int64) (int64, string, bool) {
+	estimated := epochMillis <= 0
+	if estimated {
+		epochMillis = fallbackTs
+	}
+	if iso == "" {
+		iso = time.UnixMilli(epochMillis).UTC().Format(time.RFC3339Nano)
+	}
+	return epochMillis, iso, estimated
+}
+
 // parseDurationMillis 解析 google.protobuf.Duration 消息 (field 1: seconds, field 2: nanos) 为毫秒。
 func parseDurationMillis(durationBytes []byte) int64 {
 	if len(durationBytes) == 0 {
@@ -367,14 +378,7 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 				epochMillis = ep
 			}
 		}
-		entry.TimeEstimated = epochMillis <= 0
-		if entry.TimeEstimated {
-			epochMillis = fallbackTs
-		}
-		if iso == "" {
-			iso = time.UnixMilli(epochMillis).UTC().Format(time.RFC3339Nano)
-		}
-
+		epochMillis, iso, entry.TimeEstimated = applyFallbackUsageTime(epochMillis, iso, fallbackTs)
 		entry.EpochMillis, entry.Timestamp = epochMillis, iso
 		genEntries = append(genEntries, entry)
 	}
