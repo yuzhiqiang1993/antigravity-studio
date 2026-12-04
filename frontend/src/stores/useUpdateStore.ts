@@ -29,6 +29,49 @@ const IDLE_DOWNLOAD_STATE: UpdateDownloadState = {
   speed_bytes_per_sec: 0,
 };
 
+type UpdateFields = Pick<
+  UpdateStore,
+  | 'activeRelease'
+  | 'downloadState'
+  | 'isChecking'
+  | 'startingDownload'
+  | 'cancelingDownload'
+  | 'installing'
+  | 'launchingInstaller'
+  | 'quittingForUpdate'
+  | 'installerLaunched'
+  | 'autoInstallError'
+  | 'showUpdateDialog'
+  | 'hasNewVersionBadge'
+  | 'beaconMinimized'
+  | 'updateRestrictedError'
+  | 'showUpdateRestrictedDialog'
+  | 'startupCheckStarted'
+  | 'lastAutoCheckAttemptAt'
+>;
+
+function emptyUpdateFields(): UpdateFields {
+  return {
+    activeRelease: null,
+    downloadState: IDLE_DOWNLOAD_STATE,
+    isChecking: false,
+    startingDownload: false,
+    cancelingDownload: false,
+    installing: false,
+    launchingInstaller: false,
+    quittingForUpdate: false,
+    installerLaunched: false,
+    autoInstallError: null,
+    showUpdateDialog: false,
+    hasNewVersionBadge: false,
+    beaconMinimized: false,
+    updateRestrictedError: null,
+    showUpdateRestrictedDialog: false,
+    startupCheckStarted: false,
+    lastAutoCheckAttemptAt: 0,
+  };
+}
+
 // 单调递增版本号，防止滞后返回的快照查询覆写更新鲜的实时事件或乐观下载态。
 let downloadStateSeq = 0;
 
@@ -483,47 +526,13 @@ const createCheckActions: ActionSlice<UpdateStore,
 
     reset: () => {
       downloadStateSeq++;
-      set({
-        activeRelease: null,
-        downloadState: IDLE_DOWNLOAD_STATE,
-        isChecking: false,
-        startingDownload: false,
-        cancelingDownload: false,
-        installing: false,
-        launchingInstaller: false,
-        quittingForUpdate: false,
-        installerLaunched: false,
-        autoInstallError: null,
-        showUpdateDialog: false,
-        hasNewVersionBadge: false,
-        beaconMinimized: false,
-        updateRestrictedError: null,
-        showUpdateRestrictedDialog: false,
-        startupCheckStarted: false,
-        lastAutoCheckAttemptAt: 0,
-      });
+      set(emptyUpdateFields());
     },
   };
 };
 
 export const useUpdateStore = create<UpdateStore>()((...args) => ({
-  activeRelease: null,
-  downloadState: IDLE_DOWNLOAD_STATE,
-  isChecking: false,
-  startingDownload: false,
-  cancelingDownload: false,
-  installing: false,
-  launchingInstaller: false,
-  quittingForUpdate: false,
-  installerLaunched: false,
-  autoInstallError: null,
-  showUpdateDialog: false,
-  hasNewVersionBadge: false,
-  beaconMinimized: false,
-  updateRestrictedError: null,
-  showUpdateRestrictedDialog: false,
-  startupCheckStarted: false,
-  lastAutoCheckAttemptAt: 0,
+  ...emptyUpdateFields(),
   ...createReleaseActions(...args),
   ...createDialogActions(...args),
   ...createDownloadActions(...args),
