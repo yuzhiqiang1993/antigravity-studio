@@ -233,9 +233,13 @@ test('animation events cannot re-enable a disabled tool button', () => {
   assert.equal(button.props.onClick, undefined);
 });
 
+const studioButtonEventProps = compileComponent('StudioButton.tsx', 'studioButtonEventProps', {
+  React, clsx, twMerge, Loader2: 'loader', StudioAnimatedIcon: 'animated-icon',
+});
+
 const IconButton = compileComponent('StudioIconButton.tsx', 'StudioIconButton', {
   React, clsx, twMerge, Loader2: 'loader', StudioTooltip: (props) => props.children,
-  StudioAnimatedIcon: 'animated-icon',
+  StudioAnimatedIcon: 'animated-icon', studioButtonEventProps,
 });
 
 test('animated icon button delegates to StudioAnimatedIcon and forwards click', () => {
@@ -264,7 +268,7 @@ test('animated icon button preserves explicit hover interaction for reverse rewi
 
 const Button = compileInitializer('StudioButton.tsx', 'StudioButton', {
   React, clsx, twMerge, Loader2: 'loader',
-  StudioAnimatedIcon: 'animated-icon',
+  StudioAnimatedIcon: 'animated-icon', studioButtonEventProps,
 });
 
 test('animated studio button delegates to StudioAnimatedIcon and forwards click', () => {
