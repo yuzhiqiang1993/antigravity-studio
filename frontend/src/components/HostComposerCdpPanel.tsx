@@ -259,22 +259,9 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
  * 纯受控配置弹窗（包裹 `StudioDialogScaffold`，支持右上角关闭、Esc 与点击遮罩关闭）。
  */
 export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps> = ({
-  statuses,
-  statusesLoaded = true,
-  configLoaded = true,
-  config,
-  optimizeModelOptions = [],
-  isProbing = false,
-  pendingActionHost = null,
-  isSavingConfig = false,
-  restartNoticeHosts = {},
   isDark = false,
-  onRefresh,
-  onEnableDebug,
-  onInject,
-  onStop,
-  onSaveConfigPatch,
   onDismiss,
+  ...contentProps
 }) => {
   const { s } = useTranslation();
 
@@ -288,23 +275,7 @@ export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps>
       contentClassName="pb-6 scroll-pb-4"
       onDismiss={onDismiss}
     >
-      <HostComposerCdpDialogContent
-        isDark={isDark}
-        statuses={statuses}
-        statusesLoaded={statusesLoaded}
-        configLoaded={configLoaded}
-        config={config}
-        optimizeModelOptions={optimizeModelOptions}
-        isProbing={isProbing}
-        pendingActionHost={pendingActionHost}
-        isSavingConfig={isSavingConfig}
-        restartNoticeHosts={restartNoticeHosts}
-        onRefresh={onRefresh}
-        onEnableDebug={onEnableDebug}
-        onInject={onInject}
-        onStop={onStop}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
+      <HostComposerCdpDialogContent isDark={isDark} {...contentProps} />
     </StudioDialogScaffold>
   );
 };
@@ -321,21 +292,8 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({
 
   return (
     <HostComposerCdpDialogView
-      configLoaded={controller.configLoaded}
+      {...hostCdpSharedActionProps(controller)}
       isDark={isDark}
-      statuses={controller.statuses}
-      statusesLoaded={controller.statusesLoaded}
-      config={controller.config}
-      optimizeModelOptions={controller.optimizeModelOptions}
-      isProbing={controller.isProbing}
-      pendingActionHost={controller.pendingActionHost}
-      isSavingConfig={controller.isSavingConfig}
-      restartNoticeHosts={controller.restartNoticeHosts}
-      onRefresh={controller.handleRefresh}
-      onEnableDebug={controller.handleEnableDebug}
-      onInject={controller.handleInject}
-      onStop={controller.handleStop}
-      onSaveConfigPatch={controller.handleSaveConfigPatch}
       onDismiss={onDismiss}
     />
   );
@@ -468,6 +426,27 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
 /**
  * 宿主 Composer 增强设置卡片，直连 `useHostCdpStore` 与后台状态事件流。
  */
+function hostCdpSharedActionProps(
+  controller: ReturnType<typeof useHostCdpController>,
+): HostComposerCdpSharedActionProps {
+  return {
+    statuses: controller.statuses,
+    statusesLoaded: controller.statusesLoaded,
+    config: controller.config,
+    configLoaded: controller.configLoaded,
+    optimizeModelOptions: controller.optimizeModelOptions,
+    isProbing: controller.isProbing,
+    pendingActionHost: controller.pendingActionHost,
+    isSavingConfig: controller.isSavingConfig,
+    restartNoticeHosts: controller.restartNoticeHosts,
+    onRefresh: controller.handleRefresh,
+    onEnableDebug: controller.handleEnableDebug,
+    onInject: controller.handleInject,
+    onStop: controller.handleStop,
+    onSaveConfigPatch: controller.handleSaveConfigPatch,
+  };
+}
+
 export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({
   variant = 'settings',
   isDark = false,
@@ -478,22 +457,9 @@ export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({
 
   return (
     <HostComposerCdpPanelView
-      configLoaded={controller.configLoaded}
+      {...hostCdpSharedActionProps(controller)}
       variant={variant}
       isDark={isDark}
-      statuses={controller.statuses}
-      statusesLoaded={controller.statusesLoaded}
-      config={controller.config}
-      optimizeModelOptions={controller.optimizeModelOptions}
-      isProbing={controller.isProbing}
-      pendingActionHost={controller.pendingActionHost}
-      isSavingConfig={controller.isSavingConfig}
-      restartNoticeHosts={controller.restartNoticeHosts}
-      onRefresh={controller.handleRefresh}
-      onEnableDebug={controller.handleEnableDebug}
-      onInject={controller.handleInject}
-      onStop={controller.handleStop}
-      onSaveConfigPatch={controller.handleSaveConfigPatch}
       className={className}
     />
   );
