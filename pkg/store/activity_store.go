@@ -322,17 +322,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	defer tx.Rollback()
 
 	logStmt, err := tx.Prepare(`
-		INSERT OR REPLACE INTO activity_logs (
-			id, timestamp, method, path, status_code, duration_ms,
-			first_token_ms, first_text_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
-			performance_output_tokens, first_chunk_performance_tokens, speed_metrics_version, speed_unmeasurable_reason,
-			max_chunk_gap_ms, stall_count, stall_duration_ms,
-			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, unattributed_tokens, total_tokens,
-			model_id, provider_name, client_source, is_official_passthrough, retry_count,
-			session_id, host_account_email, routed_account_id, routed_account_email, is_relayed,
-			error_message, error_source, has_payload, compression_state, checkpoint_index,
-			tool_call_name, model_identity_json, extra_metadata_json, routing_strategy, is_subagent
-		) VALUES (
+		INSERT OR REPLACE INTO activity_logs (` + fullActivityLogColumns + `) VALUES (
 			?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
