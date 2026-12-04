@@ -89,7 +89,7 @@ func buildEmptyComposerHUDMetrics(convID string, style model.PromptOptimizeStyle
 		ConversationID: convID,
 		Language:       lang,
 		SourceKind:     "empty",
-		SourceLabel:    hudLocalizedText(lang, "新会话", "New Chat"),
+		SourceLabel:    model.LocalizedText(lang, "新会话", "New Chat"),
 		OptimizeStyle:  style,
 		UpdatedAt:      nowMs,
 	}

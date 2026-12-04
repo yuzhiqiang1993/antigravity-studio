@@ -53,6 +53,14 @@ func IsEnglishLanguage(lang string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
 }
 
+// LocalizedText 按语言标识返回英文或中文文案。非英文一律使用中文。
+func LocalizedText(lang, zh, en string) string {
+	if IsEnglishLanguage(lang) {
+		return en
+	}
+	return zh
+}
+
 // NormalizeHUDLanguage 规范化 HUD 与提示词优化使用的语言标识（仅返回 en-US 或 zh-CN）。
 func NormalizeHUDLanguage(lang string) string {
 	if IsEnglishLanguage(lang) {

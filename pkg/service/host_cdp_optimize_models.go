@@ -179,7 +179,7 @@ func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id 
 	}
 	listed := s.catalogState.listedProviderModels(route.Provider)
 	if _, found := listed[route.ProviderModelID]; !found {
-		return model.TitleModelOption{}, false, fmt.Errorf(hudLocalizedText(cfg.Language,
+		return model.TitleModelOption{}, false, fmt.Errorf(model.LocalizedText(cfg.Language,
 			"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
 			"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
 			id, model.FirstNonEmptyTrimmed(route.Provider.Name, route.Provider.ID))
@@ -202,11 +202,11 @@ func selectedAuxiliaryModelOption(s *StudioService, cfg model.AppConfig, id stri
 			}
 		}
 		if purpose == auxiliaryPurposeSessionTitle {
-			return model.TitleModelOption{}, errors.New(hudLocalizedText(cfg.Language,
+			return model.TitleModelOption{}, errors.New(model.LocalizedText(cfg.Language,
 				"当前目录没有可用的默认轻量模型，请在设置或修改会话标题弹窗中手动选择会话标题提炼模型",
 				"No lightweight default is available; choose a session title model in Settings or the Rename Session dialog"))
 		}
-		return model.TitleModelOption{}, errors.New(hudLocalizedText(cfg.Language,
+		return model.TitleModelOption{}, errors.New(model.LocalizedText(cfg.Language,
 			"当前目录没有可用的默认轻量模型，请在客户端界面增强设置中选择提示词优化模型",
 			"No lightweight default is available; choose a prompt optimization model in Client UI Enhancements"))
 	}
@@ -219,11 +219,11 @@ func selectedAuxiliaryModelOption(s *StudioService, cfg model.AppConfig, id stri
 		return opt, nil
 	}
 	if purpose == auxiliaryPurposeSessionTitle {
-		return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
+		return model.TitleModelOption{}, fmt.Errorf(model.LocalizedText(cfg.Language,
 			"所选会话标题提炼模型 %q 已不可用，请重新选择",
 			"The selected session title model %q is no longer available; select another model"), id)
 	}
-	return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
+	return model.TitleModelOption{}, fmt.Errorf(model.LocalizedText(cfg.Language,
 		"所选提示词优化模型 %q 已不可用，请重新选择",
 		"The selected optimization model %q is no longer available; select another model"), id)
 }

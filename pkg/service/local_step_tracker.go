@@ -126,18 +126,18 @@ func resolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string)
 		if tn == "" {
 			tn = "ask_question"
 		}
-		return "local_tool", tn, hudLocalizedText(lang, "等待确认", "Wait Confirm"), step.Target
+		return "local_tool", tn, model.LocalizedText(lang, "等待确认", "Wait Confirm"), step.Target
 	}
 	if step.StepType == 23 {
-		return "compression_task", "", hudLocalizedText(lang, "上下文压缩", "Context Compression"), ""
+		return "compression_task", "", model.LocalizedText(lang, "上下文压缩", "Context Compression"), ""
 	}
 	if step.StepType == 15 {
-		return "thinking", "", hudLocalizedText(lang, "模型思考", "Thinking"), ""
+		return "thinking", "", model.LocalizedText(lang, "模型思考", "Thinking"), ""
 	}
 	if tn := strings.TrimSpace(step.ToolName); tn != "" {
 		return "local_tool", tn, model.ResolveToolActionLabelForLang(tn, lang), step.Target
 	}
-	return "local_tool", "run_command", hudLocalizedText(lang, "执行命令", "Run Command"), step.Target
+	return "local_tool", "run_command", model.LocalizedText(lang, "执行命令", "Run Command"), step.Target
 }
 
 func applyLocalStepHUDMetrics(
@@ -153,7 +153,7 @@ func applyLocalStepHUDMetrics(
 	}
 	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabelForLang(sess, lang)
 	if actionLabel == "" {
-		actionLabel = hudLocalizedText(lang, "执行命令", "Run Command")
+		actionLabel = model.LocalizedText(lang, "执行命令", "Run Command")
 	}
 	if actionTarget == "" {
 		actionTarget = sess.ActionTarget

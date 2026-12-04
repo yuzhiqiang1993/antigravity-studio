@@ -83,7 +83,7 @@ func callCloudCodeOptimize(
 		func(respBytes []byte) (string, error) {
 			cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
 			if cleaned == "" {
-				return "", fmt.Errorf("%s", optimizeText(optReq.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
+				return "", fmt.Errorf("%s", model.LocalizedText(optReq.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
 			}
 			return cleaned, nil
 		},
@@ -121,7 +121,7 @@ func extractOptimizeResponseText(respBytes []byte) string {
 func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, titleResponseMaxBytes+1))
 	if len(raw) > titleResponseMaxBytes {
-		return raw[:titleResponseMaxBytes], fmt.Errorf(optimizeText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, titleResponseMaxBytes)
+		return raw[:titleResponseMaxBytes], fmt.Errorf(model.LocalizedText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, titleResponseMaxBytes)
 	}
 	return raw, err
 }

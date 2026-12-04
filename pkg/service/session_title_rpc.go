@@ -97,7 +97,7 @@ func executeSessionTitleGeneration(
 	currentTitle := sessionCurrentTitle(s, sessionID, root)
 	contextText := extractSessionTitleInputContext(s, opCtx, sessionID, currentTitle, root, isZh)
 	if strings.TrimSpace(contextText) == "" {
-		return nil, fmt.Errorf("%s", hudLocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
+		return nil, fmt.Errorf("%s", model.LocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
 	}
 
 	opt, err := selectedAuxiliaryModelOption(s, cfg, cfg.AITitleModel, auxiliaryPurposeSessionTitle)

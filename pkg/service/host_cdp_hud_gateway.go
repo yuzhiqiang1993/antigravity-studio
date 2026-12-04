@@ -25,13 +25,6 @@ func hudStringPtrVal(value *string) string {
 	return *value
 }
 
-func hudLocalizedText(lang, zh, en string) string {
-	if model.IsEnglishLanguage(lang) {
-		return en
-	}
-	return zh
-}
-
 func loadOrQueryHUDGatewayData(
 	s *StudioService,
 	ctx context.Context,
@@ -162,7 +155,7 @@ func buildHUDPerfFromGatewayAnchor(
 		}
 	}
 	quotaBadge := resolveHUDQuotaBadge(s.proxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID)
-	srcLabel := hudLocalizedText(lang, "网关实时", "Gateway Live")
+	srcLabel := model.LocalizedText(lang, "网关实时", "Gateway Live")
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:       ttftPtr,
 		TokensPerSecond:    tpsPtr,
@@ -386,19 +379,19 @@ func defaultHUDErrorHint(status string, statusCode int, lang string) string {
 	isEn := model.IsEnglishLanguage(lang)
 	switch status {
 	case "rate_limited":
-		return hudLocalizedText(lang, "请求触发限流 (429)", "Rate limited (429)")
+		return model.LocalizedText(lang, "请求触发限流 (429)", "Rate limited (429)")
 	case "context_overflow":
-		return hudLocalizedText(lang, "输入超出模型上下文物理上限", "Input exceeds model context limit")
+		return model.LocalizedText(lang, "输入超出模型上下文物理上限", "Input exceeds model context limit")
 	case "quota_exhausted":
-		return hudLocalizedText(lang, "当前账号配额已耗尽", "Current account quota exhausted")
+		return model.LocalizedText(lang, "当前账号配额已耗尽", "Current account quota exhausted")
 	case "auth_error":
-		return hudLocalizedText(lang, "上游鉴权失败，请检查账号凭据", "Upstream authentication failed, check credentials")
+		return model.LocalizedText(lang, "上游鉴权失败，请检查账号凭据", "Upstream authentication failed, check credentials")
 	case "service_unavailable":
-		return hudLocalizedText(lang, "上游服务暂时过载或不可用", "Upstream service overloaded or unavailable")
+		return model.LocalizedText(lang, "上游服务暂时过载或不可用", "Upstream service overloaded or unavailable")
 	case "network_error":
-		return hudLocalizedText(lang, "上游网络连接或响应超时", "Upstream network error or response timeout")
+		return model.LocalizedText(lang, "上游网络连接或响应超时", "Upstream network error or response timeout")
 	case "canceled":
-		return hudLocalizedText(lang, "当前请求已被取消", "Request canceled")
+		return model.LocalizedText(lang, "当前请求已被取消", "Request canceled")
 	default:
 		if statusCode >= 400 {
 			if isEn {

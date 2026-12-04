@@ -65,7 +65,7 @@ func shortHUDSubagentFallbackName(id, lang string) string {
 	if len(clean) > 8 {
 		clean = clean[:8]
 	}
-	prefix := hudLocalizedText(lang, "子代理", "Subagent")
+	prefix := model.LocalizedText(lang, "子代理", "Subagent")
 	if clean == "" {
 		return prefix
 	}
@@ -317,7 +317,7 @@ func activeHUDSubagents(s *StudioService, states map[string]*hudSubagentWorkStat
 			} else if st.summaryRunning && isHUDSubagentSummaryFresh(s, st, nowMs) {
 				st.hasInFlightActive = true
 				if st.item.ActionLabel == "" {
-					st.item.ActionLabel = hudLocalizedText(lang, "运行中", "Running")
+					st.item.ActionLabel = model.LocalizedText(lang, "运行中", "Running")
 				}
 			}
 		}
@@ -423,7 +423,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 		st.item.Status = "streaming"
 		st.item.SourceKind = "swarm"
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = hudLocalizedText(lang, "运行中", "Running")
+			st.item.ActionLabel = model.LocalizedText(lang, "运行中", "Running")
 		}
 		return
 	}
@@ -434,7 +434,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 			st.item.SourceKind = "gateway"
 		}
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = hudLocalizedText(lang, "等待响应", "Waiting")
+			st.item.ActionLabel = model.LocalizedText(lang, "等待响应", "Waiting")
 		}
 		return
 	}
@@ -448,9 +448,9 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 
 	st.item.Status = "done"
 	if st.killed {
-		st.item.ActionLabel = hudLocalizedText(lang, "已终止", "Terminated")
+		st.item.ActionLabel = model.LocalizedText(lang, "已终止", "Terminated")
 	} else {
-		st.item.ActionLabel = hudLocalizedText(lang, "待命 / 已完成", "Standby / Done")
+		st.item.ActionLabel = model.LocalizedText(lang, "待命 / 已完成", "Standby / Done")
 	}
 	st.item.ActionKind = ""
 	st.item.ActionTarget = ""

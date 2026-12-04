@@ -30,10 +30,10 @@ func validatePromptOptimizeInput(
 ) (rawText, style, convID string, opt model.TitleModelOption, err error) {
 	rawText = strings.TrimSpace(req.Text)
 	if rawText == "" {
-		return "", "", "", opt, errors.New(hudLocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
+		return "", "", "", opt, errors.New(model.LocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
 	}
 	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
-		return "", "", "", opt, errors.New(hudLocalizedText(lang,
+		return "", "", "", opt, errors.New(model.LocalizedText(lang,
 			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
 			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
 	}
@@ -46,13 +46,13 @@ func validatePromptOptimizeInput(
 	var convValid bool
 	convID, convValid = normalizeHUDConversationID(req.ConversationID)
 	if !convValid {
-		return "", "", "", opt, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
+		return "", "", "", opt, errors.New(model.LocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
 	}
 	selected := strings.TrimSpace(req.ModelID)
 	if selected == "" {
 		selected = composerCfg.OptimizeModel
 	} else if composerCfg.OptimizeModel != "" && selected != composerCfg.OptimizeModel {
-		return "", "", "", opt, errors.New(hudLocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
+		return "", "", "", opt, errors.New(model.LocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
 	}
 
 	opt, err = selectedOptimizeOption(s, appCfg, selected)
@@ -182,7 +182,7 @@ func selectAuxiliaryOfficialAccount(
 				accounts:         updated,
 				quotas:           quotas,
 				hostAccountEmail: hostEmail,
-				noAccountReason: hudLocalizedText(lang,
+				noAccountReason: model.LocalizedText(lang,
 					"当前宿主账号凭据已过期或不可用（已关闭账号调度），请重新登录后重试",
 					"Current host account credentials expired or unavailable (relay disabled); sign in again and retry"),
 			}
@@ -246,7 +246,7 @@ func selectAuxiliaryAccountViaPool(
 		return auxiliaryAccountSelection{
 			quotas:           quotas,
 			hostAccountEmail: dCtx.HostAccountEmail,
-			noAccountReason: hudLocalizedText(lang,
+			noAccountReason: model.LocalizedText(lang,
 				"当前调度账号凭据已过期且续期失败，请检查账号凭据后重试",
 				"The scheduled account credentials expired and could not be refreshed; check account credentials and retry"),
 		}
@@ -346,20 +346,20 @@ func formatAuxiliaryPoolNoAccountReason(s *StudioService, modelID, lang string) 
 		diag := s.accountPool.DiagnosePreflight(pool.ResolveModelFamily(modelID), modelID)
 		switch diag.Reason {
 		case model.PreflightNoAccountReasonModelUnsupported:
-			return hudLocalizedText(lang,
+			return model.LocalizedText(lang,
 				fmt.Sprintf("当前账号池中没有账号具备模型 %s 的可用权限，请更换模型或改用 BYOK 模型", modelID),
 				fmt.Sprintf("No account in the relay pool has permission for model %s; switch models or use a BYOK model", modelID))
 		case model.PreflightNoAccountReasonAllTrulyExhausted:
-			return hudLocalizedText(lang,
+			return model.LocalizedText(lang,
 				"当前账号池中所有可用账号额度已耗尽，请等待重置、补充账号或改用 BYOK 模型",
 				"All eligible accounts in the relay pool have exhausted quota; wait for reset, add accounts, or use a BYOK model")
 		case model.PreflightNoAccountReasonAllBelowThreshold:
-			return hudLocalizedText(lang,
+			return model.LocalizedText(lang,
 				"当前账号池中所有可用账号额度均低于准入阈值，请调低阈值、等待恢复或改用 BYOK 模型",
 				"All eligible accounts in the relay pool are below the admission threshold; lower the threshold, wait, or use a BYOK model")
 		}
 	}
-	return hudLocalizedText(lang,
+	return model.LocalizedText(lang,
 		"当前账号池中所有可用账号已被排除或处于冷却期，请调整排除设置、等待冷却或改用 BYOK 模型",
 		"All accounts in the relay pool are excluded or cooling down; adjust exclusions, wait, or switch to a BYOK model")
 }
@@ -412,14 +412,14 @@ func filterHostLockedOptimizeAccounts(
 			}
 		}
 		if len(matched) == 0 {
-			return nil, hudLocalizedText(lang,
+			return nil, model.LocalizedText(lang,
 				fmt.Sprintf("当前宿主账号 %s 未录入或不可用（已关闭账号调度），请同步账号、开启账号调度或切换 BYOK 模型", hostEmail),
 				fmt.Sprintf("Current host account %s is not saved or unavailable (relay disabled); sync the account, enable relay, or switch to a BYOK model", hostEmail))
 		}
 		return matched, ""
 	}
 	if hostKnown {
-		return nil, hudLocalizedText(lang,
+		return nil, model.LocalizedText(lang,
 			"当前宿主尚未登录账号（已关闭账号调度），请先在宿主中登录、开启账号调度或切换 BYOK 模型",
 			"No account is signed in to the current host (relay disabled); sign in, enable relay, or switch to a BYOK model")
 	}

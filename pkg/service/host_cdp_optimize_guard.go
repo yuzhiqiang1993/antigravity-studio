@@ -50,7 +50,7 @@ func (h *composerHUDCoordinator) acquireOfficialOptimizeSlot(ctx context.Context
 	h.optimizeMu.Lock()
 	if h.optimizeInFlight >= maxOfficialOptimizeInFlight {
 		h.optimizeMu.Unlock()
-		return nil, errors.New(hudLocalizedText(lang,
+		return nil, errors.New(model.LocalizedText(lang,
 			"当前提示词优化请求较多，请稍候重试",
 			"Too many prompt optimization requests in progress; try again shortly"))
 	}
@@ -62,7 +62,7 @@ func (h *composerHUDCoordinator) acquireOfficialOptimizeSlot(ctx context.Context
 	if hasHost && cooldown > 0 {
 		if lastAt, ok := h.optimizeLastAt[scopeKey]; ok && time.Since(lastAt) < cooldown {
 			h.optimizeMu.Unlock()
-			return nil, errors.New(hudLocalizedText(lang,
+			return nil, errors.New(model.LocalizedText(lang,
 				"操作过于频繁，请稍候再试",
 				"Please wait a moment before polishing again"))
 		}
