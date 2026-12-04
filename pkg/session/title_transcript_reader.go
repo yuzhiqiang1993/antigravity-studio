@@ -28,31 +28,13 @@ func readTranscriptForTitle(
 	onGitCommit func(string),
 	truncatedSteps *[]truncatedStep,
 ) {
-	if ctx != nil && ctx.Err() != nil {
-		return
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-
-	reader := bufio.NewReaderSize(file, transcriptReaderBufSize)
-	for {
-		if ctx != nil && ctx.Err() != nil {
-			return
+	forEachTranscriptLine(ctx, path, func(rawLine []byte) bool {
+		trimmed := bytes.TrimSpace(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf")))
+		if len(trimmed) > 0 {
+			parseTranscriptTitleLine(string(trimmed), onUserInput, onAssistant, onTouchedFile, onGitCommit, truncatedSteps)
 		}
-		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
-		if !oversized && len(rawLine) > 0 {
-			trimmed := bytes.TrimSpace(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf")))
-			if len(trimmed) > 0 {
-				parseTranscriptTitleLine(string(trimmed), onUserInput, onAssistant, onTouchedFile, onGitCommit, truncatedSteps)
-			}
-		}
-		if readErr != nil {
-			break
-		}
-	}
+		return false
+	})
 }
 
 func parseTranscriptTitleLine(
@@ -122,38 +104,23 @@ func readFullUserInputs(ctx context.Context, path string, wanted map[string]bool
 	if path == "" || len(wanted) == 0 || (ctx != nil && ctx.Err() != nil) {
 		return nil
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-
 	result := make(map[string]string, len(wanted))
-	reader := bufio.NewReaderSize(file, transcriptReaderBufSize)
-	for {
-		if ctx != nil && ctx.Err() != nil {
-			return result
-		}
-		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
-		if !oversized && len(rawLine) > 0 {
-			line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
-			if line != "" && strings.Contains(line, `"USER_INPUT"`) {
-				if match := titleStepIndexRe.FindStringSubmatch(line); len(match) == 2 && wanted[match[1]] {
-					var entry struct {
-						Content string `json:"content"`
-					}
-					if json.Unmarshal([]byte(line), &entry) == nil && entry.Content != "" {
-						result[match[1]] = entry.Content
-						if len(result) == len(wanted) {
-							return result
-						}
-					}
+	if !forEachTranscriptLine(ctx, path, func(rawLine []byte) bool {
+		line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
+		if line != "" && strings.Contains(line, `"USER_INPUT"`) {
+			if match := titleStepIndexRe.FindStringSubmatch(line); len(match) == 2 && wanted[match[1]] {
+				var entry struct {
+					Content string `json:"content"`
+				}
+				if json.Unmarshal([]byte(line), &entry) == nil && entry.Content != "" {
+					result[match[1]] = entry.Content
+					return len(result) == len(wanted)
 				}
 			}
 		}
-		if readErr != nil {
-			break
-		}
+		return false
+	}) {
+		return nil
 	}
 	return result
 }
@@ -163,38 +130,49 @@ func readCLIHistoryForTitle(ctx context.Context, path, sessionID string, onUserI
 	if path == "" || sessionID == "" || (ctx != nil && ctx.Err() != nil) {
 		return
 	}
+	forEachTranscriptLine(ctx, path, func(rawLine []byte) bool {
+		var entry struct {
+			ConversationID string `json:"conversationId"`
+			SessionID      string `json:"sessionId"`
+			Display        string `json:"display"`
+		}
+		if DecodeCLIHistoryLine(string(rawLine), &entry) {
+			id := entry.ConversationID
+			if id == "" {
+				id = entry.SessionID
+			}
+			if id == sessionID {
+				onUserInput(entry.Display)
+			}
+		}
+		return false
+	})
+}
+
+func forEachTranscriptLine(ctx context.Context, path string, handle func(rawLine []byte) bool) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
 	file, err := os.Open(path)
 	if err != nil {
-		return
+		return false
 	}
 	defer file.Close()
 
 	reader := bufio.NewReaderSize(file, transcriptReaderBufSize)
 	for {
 		if ctx != nil && ctx.Err() != nil {
-			return
+			return true
 		}
 		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
-		if !oversized && len(rawLine) > 0 {
-			var entry struct {
-				ConversationID string `json:"conversationId"`
-				SessionID      string `json:"sessionId"`
-				Display        string `json:"display"`
-			}
-			if DecodeCLIHistoryLine(string(rawLine), &entry) {
-				id := entry.ConversationID
-				if id == "" {
-					id = entry.SessionID
-				}
-				if id == sessionID {
-					onUserInput(entry.Display)
-				}
-			}
+		if !oversized && len(rawLine) > 0 && handle(rawLine) {
+			return true
 		}
 		if readErr != nil {
 			break
 		}
 	}
+	return true
 }
 
 // firstMarkdownTitle 流式读取 Markdown 文档的首个标题行，避免整份读入内存。
