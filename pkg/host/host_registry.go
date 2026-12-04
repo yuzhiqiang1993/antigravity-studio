@@ -48,39 +48,51 @@ func init() {
 			hostType:     model.HostTypeApp,
 			displayName:  "Antigravity App",
 			detectAll:    true,
-			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeApp, port, scan) },
+			detect:       detectRegisteredHost(model.HostTypeApp),
 			detectDetail: (*HostManager).detectAppDetail,
 			inject:       (*HostManager).injectAppProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeApp, proxyPort) },
+			restore:      restoreRegisteredHost(model.HostTypeApp),
 		},
 		{
 			hostType:     model.HostTypeExtension,
 			displayName:  "Antigravity for VS Code",
 			aliases:      []model.HostType{model.HostTypeVSCode},
 			detectAll:    true,
-			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeExtension, port, scan) },
+			detect:       detectRegisteredHost(model.HostTypeExtension),
 			detectDetail: (*HostManager).detectExtensionDetail,
 			inject:       (*HostManager).injectExtensionProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeExtension, proxyPort) },
+			restore:      restoreRegisteredHost(model.HostTypeExtension),
 		},
 		{
 			hostType:     model.HostTypeCLI,
 			displayName:  "Antigravity CLI",
 			detectAll:    true,
-			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeCLI, port, scan) },
+			detect:       detectRegisteredHost(model.HostTypeCLI),
 			detectDetail: (*HostManager).detectCLIDetail,
 			inject:       (*HostManager).injectCLIProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeCLI, proxyPort) },
+			restore:      restoreRegisteredHost(model.HostTypeCLI),
 		},
 		{
 			hostType:     model.HostTypeIDE,
 			displayName:  "Antigravity IDE",
 			detectAll:    true,
-			detect:       func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus { return m.detectHostWithPIDs(model.HostTypeIDE, port, scan) },
+			detect:       detectRegisteredHost(model.HostTypeIDE),
 			detectDetail: (*HostManager).detectIDEDetail,
 			inject:       (*HostManager).injectIDEProxyContext,
-			restore:      func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) { return m.restoreProxyByTypeWithDeliveryContext(ctx, model.HostTypeIDE, proxyPort) },
+			restore:      restoreRegisteredHost(model.HostTypeIDE),
 		},
+	}
+}
+
+func detectRegisteredHost(hostType model.HostType) func(*HostManager, int, *hostScan) model.HostDetailedStatus {
+	return func(m *HostManager, port int, scan *hostScan) model.HostDetailedStatus {
+		return m.detectHostWithPIDs(hostType, port, scan)
+	}
+}
+
+func restoreRegisteredHost(hostType model.HostType) func(*HostManager, context.Context, int) (bool, error) {
+	return func(m *HostManager, ctx context.Context, proxyPort int) (bool, error) {
+		return m.restoreProxyByTypeWithDeliveryContext(ctx, hostType, proxyPort)
 	}
 }
 
