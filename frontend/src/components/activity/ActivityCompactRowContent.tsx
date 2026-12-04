@@ -4,6 +4,7 @@ import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 import {
   ActivityActionBadgeGroup,
+  activityActionBadgeProps,
   ActivityContextCell,
   ActivityErrorBanner,
   ActivityTimelineSpine,
@@ -190,13 +191,9 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
           timeToneClass={meta.timeToneClass}
         />
         <ActivityActionBadgeGroup
-          item={item}
-          en={en}
-          showStatusBadge={meta.showStatusBadge}
-          statusBadgeClass={meta.statusBadgeClass}
-          showSubagentBadge={showClusteredSubagentBadge}
-          subagentLabel={subagentBadgeLabel}
-          subagentTooltip={subagentBadgeTooltip}
+          {...activityActionBadgeProps({
+            item, en, meta, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
+          })}
         />
 
         {!isClustered && (

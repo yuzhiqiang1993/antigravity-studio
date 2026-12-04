@@ -6,6 +6,7 @@ import { activityTokenLabel } from '../../domain/activity/activityRow';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 import {
   ActivityActionBadgeGroup,
+  activityActionBadgeProps,
   ActivityClientBadge,
   ActivityContextCell,
   ActivityErrorBanner,
@@ -251,13 +252,9 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
       />
 
       <ActivityActionBadgeGroup
-        item={item}
-        en={en}
-        showStatusBadge={meta.showStatusBadge}
-        statusBadgeClass={meta.statusBadgeClass}
-        showSubagentBadge={showClusteredSubagentBadge}
-        subagentLabel={subagentBadgeLabel}
-        subagentTooltip={subagentBadgeTooltip}
+        {...activityActionBadgeProps({
+          item, en, meta, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
+        })}
       />
 
       {meta.isPending && (
