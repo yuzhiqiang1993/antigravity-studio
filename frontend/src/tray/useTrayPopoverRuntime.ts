@@ -24,7 +24,7 @@ import {
   type TrayMainTab,
   type TrayTimeRange,
 } from './trayTokens';
-import { useTrayCoreState } from './useTrayCoreState';
+import { releaseTraySubscriptions, useTrayCoreState } from './useTrayCoreState';
 import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
 function readInitialTab(): TrayMainTab {
@@ -267,13 +267,7 @@ function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mou
     ];
 
     return () => {
-      for (const off of unsubs) {
-        try {
-          off();
-        } catch {
-          // 忽略解绑异常
-        }
-      }
+      releaseTraySubscriptions(unsubs);
       clearLogUsageDebounce();
     };
   }, [
