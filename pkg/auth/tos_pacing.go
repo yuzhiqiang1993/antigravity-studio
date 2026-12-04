@@ -135,24 +135,27 @@ func (b *batchRiskBreaker) RecordSuccess(routeKey string) {
 }
 
 func (b *batchRiskBreaker) RecordRisk(routeKey string) string {
-	if b == nil {
-		return ""
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	st := b.routeLocked(routeKey)
-	if st.trippedReason != "" {
-		return st.trippedReason
-	}
-	st.consecutiveRisk++
-	st.consecutiveRateLimit = 0
-	if st.consecutiveRisk >= batchRiskTripThreshold {
-		st.trippedReason = "同出口连续触发风控拒绝，已自动暂停该出口剩余任务"
-	}
-	return st.trippedReason
+	return b.recordTrip(routeKey, func(st *routeRiskState) (bool, string) {
+		st.consecutiveRisk++
+		st.consecutiveRateLimit = 0
+		if st.consecutiveRisk >= batchRiskTripThreshold {
+			return true, "同出口连续触发风控拒绝，已自动暂停该出口剩余任务"
+		}
+		return false, ""
+	})
 }
 
 func (b *batchRiskBreaker) RecordRateLimit(routeKey string) string {
+	return b.recordTrip(routeKey, func(st *routeRiskState) (bool, string) {
+		st.consecutiveRateLimit++
+		if st.consecutiveRateLimit >= batchRateLimitTripThreshold {
+			return true, "同出口连续触发 429 限流，已自动暂停该出口剩余任务"
+		}
+		return false, ""
+	})
+}
+
+func (b *batchRiskBreaker) recordTrip(routeKey string, advance func(*routeRiskState) (bool, string)) string {
 	if b == nil {
 		return ""
 	}
@@ -162,9 +165,8 @@ func (b *batchRiskBreaker) RecordRateLimit(routeKey string) string {
 	if st.trippedReason != "" {
 		return st.trippedReason
 	}
-	st.consecutiveRateLimit++
-	if st.consecutiveRateLimit >= batchRateLimitTripThreshold {
-		st.trippedReason = "同出口连续触发 429 限流，已自动暂停该出口剩余任务"
+	if tripped, reason := advance(st); tripped {
+		st.trippedReason = reason
 	}
 	return st.trippedReason
 }
