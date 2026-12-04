@@ -70,7 +70,7 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, e
 	}
 
 	// 在剔除已禁用官方模型前提取全部官方运行期槽位，确保启停官方模型时 BYOK 槽位稳定不冲突
-	officialOccupied := mergeRuntimeIDMaps(
+	officialOccupied := model.NormalizeModelIDSet(
 		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root)}, extraOfficialOccupiedOpt...)...,
 	)
 
@@ -171,21 +171,6 @@ func CollectOfficialRuntimeModelIDsFromRaw(rawBody string, excludedCatalogIDs ..
 		return nil
 	}
 	return CollectOfficialRuntimeModelIDs(root, excludedCatalogIDs...)
-}
-
-func mergeRuntimeIDMaps(sets ...map[string]bool) map[string]bool {
-	out := make(map[string]bool)
-	for _, s := range sets {
-		for k, v := range s {
-			if !v {
-				continue
-			}
-			if norm := model.NormalizeModelID(k); norm != "" {
-				out[norm] = true
-			}
-		}
-	}
-	return out
 }
 
 // removeDisabledOfficialModels 从目录报文中剔除用户已禁用的官方模型。

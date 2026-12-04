@@ -38,7 +38,7 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 	if cfg == nil {
 		return
 	}
-	officialOccupied := mergeRuntimeIDMaps(
+	officialOccupied := model.NormalizeModelIDSet(
 		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root, customCatalogKeys(cfg)...)}, officialOccupiedOpt...)...,
 	)
 	// 定位内容容器：优先 response 子对象（fetchAvailableModels 信封）
@@ -138,7 +138,7 @@ func buildLocalCatalogEntriesWithGroups(
 ) ([]map[string]any, []byokModelGroup) {
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(
 		cfg.ModelRouteVariants,
-		mergeRuntimeIDMaps(officialOccupiedOpt...),
+		model.NormalizeModelIDSet(officialOccupiedOpt...),
 	)
 
 	var entries []map[string]any
