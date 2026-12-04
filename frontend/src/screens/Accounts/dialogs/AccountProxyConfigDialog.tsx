@@ -9,6 +9,7 @@ import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { AccountProxyConfig } from '../../../domain/quota/types';
+import { AccountDialogOutlineButton } from './AccountDialogOutlineButton';
 
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
   { value: 'socks5', label: 'SOCKS5' },
@@ -51,18 +52,9 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
       maxWidth={490}
       actions={
         <>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
+          <AccountDialogOutlineButton onClick={onDismiss}>
             {t('commonCancel')}
-          </button>
+          </AccountDialogOutlineButton>
           {renderProxySave(props, proxyDraftState)}
         </>
       }
