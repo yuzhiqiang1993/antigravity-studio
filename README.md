@@ -171,7 +171,7 @@ Studio 不会在后台偷偷换端口，以免把已有客户端配置搅乱。�
 
 ### macOS 提示“已损坏”或“无法打开”怎么办？
 
-这类提示通常是因为安装包尚未经过苹果开发者公证，系统给下载文件加了隔离标记（quarantine），但也可能是下载不完整或文件损坏。请先确认安装包来自本仓库 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 并核对随附的 `.sha256` 校验值；确认来源与完整性没问题后，再执行文首的 `xattr` 命令仅对该应用解除隔离。不要为了省事去全局关闭 macOS Gatekeeper。
+这类提示通常是因为安装包尚未经过苹果开发者公证，系统给下载文件加了隔离标记（quarantine），但也可能是下载不完整或文件损坏。请先确认安装包来自本仓库 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 并核对 Release 页面安装包右侧展示的 SHA-256 校验值；确认来源与完整性没问题后，再执行文首的 `xattr` 命令仅对该应用解除隔离。不要为了省事去全局关闭 macOS Gatekeeper。
 
 ### Windows 提示 SmartScreen 拦截或 Windows Defender 误报隔离怎么办？
 
@@ -179,7 +179,7 @@ Studio 不会在后台偷偷换端口，以免把已有客户端配置搅乱。�
 
 1. **蓝色 SmartScreen 提示（“Windows 已保护你的电脑”）**：确认安装包来自本仓库 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 且校验无误后，点击「更多信息」→「仍要运行」即可继续安装。
 2. **Windows Defender 实时保护误报并直接隔离**：未签名的 Go 桌面程序与 NSIS 安装包容易触发 Defender 机器学习启发式误报，且安装包与安装后的主程序可能分别触发拦截。**请勿按 ThreatID 全局放行某类威胁**，建议核验完整性后仅排除安装目录：
-   - 先核对 Release 随附的 `.sha256` 校验文件（PowerShell）：
+   - 先核对 GitHub Release 页面安装包右侧展示的 SHA-256 校验值（PowerShell）：
      ```powershell
      Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
      ```
