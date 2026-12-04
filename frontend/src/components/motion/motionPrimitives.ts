@@ -16,6 +16,14 @@ export const MOTION = {
   pop: { duration: 0.36, ease: 'back.out(1.8)' },
 } as const;
 
+export const CLEARED_MOTION_PROPS = 'transform,opacity,visibility';
+
+/** 结束补间并清掉内联 transform / opacity，避免残留样式影响后续布局。 */
+export function releaseClearedMotion(tween: MotionHandle, target: Element): void {
+  tween.kill();
+  webMotion.set(target, { clearProps: CLEARED_MOTION_PROPS });
+}
+
 /**
  * 数字变化时的轻量弹跳。
  *
@@ -77,13 +85,12 @@ export function useTabContentTransition<T extends HTMLElement = HTMLDivElement>(
         duration: MOTION.entrance.duration,
         ease: MOTION.entrance.ease,
         overwrite: 'auto',
-        clearProps: 'transform,opacity,visibility',
+        clearProps: CLEARED_MOTION_PROPS,
       },
     );
 
     return () => {
-      tween.kill();
-      webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
+      releaseClearedMotion(tween, el);
     };
   }, [activeKey, orderedKeys, reducedMotion]);
 
