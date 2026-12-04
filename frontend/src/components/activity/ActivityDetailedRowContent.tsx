@@ -3,7 +3,6 @@ import { Minimize2 } from 'lucide-react';
 import { StudioTooltip } from '../StudioTooltip';
 import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
-import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 import {
   ActivityActionBadgeGroup,
   activityActionBadgeProps,
@@ -16,30 +15,15 @@ import {
   buildDetailedAccountTooltip,
   compactDuration,
   formatCacheHitPct,
-  type ActivityRowVisualMeta,
+  type ActivityRowFrameProps,
 } from './activityStreamRowHelpers';
 
-export interface ActivityDetailedRowContentProps {
-  item: ActivityStreamRowItem;
-  meta: ActivityRowVisualMeta;
-  en: boolean;
-  searchTerm: string;
+export interface ActivityDetailedRowContentProps extends ActivityRowFrameProps {
   copiedSessionId?: string | null;
   shortClientLabel: string;
-  isFlatTimeline: boolean;
-  embedded: boolean;
-  hasTimelineSpine: boolean;
-  isFirstInCluster: boolean;
-  isLastInCluster: boolean;
   showSourceAndRoute: boolean;
   showSpineOrDot: boolean;
   showModelOnFirstRow: boolean;
-  displayTime: string;
-  timeTitle: string;
-  showClusteredSubagentBadge: boolean;
-  subagentBadgeLabel: string;
-  subagentBadgeTooltip?: string;
-  highlight: (text: string) => React.ReactNode;
   onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
 
