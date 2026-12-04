@@ -132,7 +132,7 @@ func (s *Server) writeOfficialCatalogSuccess(
 	} else {
 		catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
 	}
-	if !catalogIncomplete && s.usesGlobalOutboundRoute(catalogAccount) && len(identityModels) > 0 {
+	if !catalogIncomplete && network.UsesGlobalOutboundRoute(catalogAccount) && len(identityModels) > 0 {
 		s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 			Healthy:     true,
 			Kind:        model.UpstreamHealthHealthy,
@@ -188,7 +188,7 @@ func (s *Server) writeOfficialCatalogFallback(
 	}
 	if catalog.HasCustomModels(cfg) {
 		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, codec.IsCloudCodeEnvelope(rawPath)); fbErr == nil && fallback != "" {
-			if s.usesGlobalOutboundRoute(catalogAccount) {
+			if network.UsesGlobalOutboundRoute(catalogAccount) {
 				s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 					Healthy:     false,
 					Kind:        model.UpstreamHealthCatalogIncomplete,
@@ -329,7 +329,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) reportCatalogFetchFailure(catalogAccount *model.AccountInfo, respStatus int, respBody []byte) {
-	if !s.usesGlobalOutboundRoute(catalogAccount) {
+	if !network.UsesGlobalOutboundRoute(catalogAccount) {
 		return
 	}
 	if respStatus == 0 {
