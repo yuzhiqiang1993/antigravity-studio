@@ -163,4 +163,13 @@ export const ZH_SETTINGS = {
   settingsConfigSaved: "配置已保存",
   settingsConfigSaveFailed: "保存配置失败: $error",
   settingsOutboundProxySaveFailed: "保存出站代理配置失败: $error",
+  settingsHostDevModeCardTitle: "宿主开发者面板",
+  settingsHostDevModeTitle: "启用 Antigravity 宿主 Developer 面板",
+  settingsHostDevModeDesc: "仅适用于 Antigravity App（需开启代理接管）。网关注入 enable-developer-mode 后，可在宿主 Settings → Developer 内自由管理当前版本支持的全部 Custom Flags 与运行环境；重载宿主界面（⌘R）生效，关闭后恢复官方透传。",
+  settingsHostDevModeEnabledNotice: "已开启宿主 Developer 面板覆写，重载 Antigravity（⌘R）后生效",
+  settingsHostDevModeDisabledNotice: "已关闭宿主 Developer 面板覆写，恢复官方透传",
+  settingsHostDevModeSaveFailed: "保存宿主 Developer 设置失败: $error",
+  settingsHostDevModeWaitingSync: "等待 Antigravity App 同步 /v1internal:listExperiments",
+  settingsHostDevModeSynced: "最近同步 $time · 已拦截 $count 次",
+  settingsHostDevModeGatewayStopped: "本地网关未运行，暂不拦截请求",
 } as const;

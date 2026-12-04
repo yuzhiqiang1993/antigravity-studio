@@ -4,7 +4,6 @@ export const ZH_COMMON = {
   navAccounts: "账号",
   navModels: "模型",
   navActivity: "日志",
-  navHostEnhance: "宿主增强",
   navSessions: "会话",
   navSettings: "设置",
   sidebarCollapse: "折叠侧边栏",

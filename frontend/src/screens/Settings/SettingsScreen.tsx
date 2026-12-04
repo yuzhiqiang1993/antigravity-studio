@@ -14,7 +14,9 @@ import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSe
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
+import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
 import { StudioSegmented } from "../../components/StudioSegmented";
+import { HostDeveloperModeCard } from "./sections/HostDeveloperModeCard";
 import { useTabContentTransition } from "../../components/motion/motionPrimitives";
 import {
   SETTINGS_SECTION_ORDER,
@@ -111,11 +113,20 @@ function SettingsTabBody({
   switch (activeTab) {
     case "general":
       return (
-        <GeneralSettingsSection
-          config={activeConfig}
-          onUpdateConfig={handleUpdateConfig}
-          onConfigureHostPath={onConfigureHostPath}
-        />
+        <div className="flex w-full flex-col gap-4">
+          <GeneralSettingsSection
+            config={activeConfig}
+            onUpdateConfig={handleUpdateConfig}
+            onConfigureHostPath={onConfigureHostPath}
+          />
+          <HostComposerCdpPanel
+            variant="settings"
+            onConfigSaved={(cfg) => useConfigStore.getState().patchConfig({ composer_hud: cfg })}
+          />
+          {Boolean(activeConfig?.developer_mode) && (
+            <HostDeveloperModeCard config={activeConfig} />
+          )}
+        </div>
       );
     case "network":
       return <NetworkSettingsTab gateway={gateway} outbound={outbound} />;

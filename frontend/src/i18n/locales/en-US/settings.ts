@@ -163,4 +163,13 @@ export const EN_SETTINGS = {
   settingsConfigSaved: "Configuration saved",
   settingsConfigSaveFailed: "Failed to save configuration: $error",
   settingsOutboundProxySaveFailed: "Failed to save outbound proxy configuration: $error",
+  settingsHostDevModeCardTitle: "Host Developer Panel",
+  settingsHostDevModeTitle: "Enable Antigravity Host Developer Panel",
+  settingsHostDevModeDesc: "Applies to Antigravity App only (requires proxy takeover). Injects enable-developer-mode at the gateway so you can configure all supported Custom Flags and runtime overrides inside Settings → Developer. Reload the host window (⌘R) to apply; disabling restores official passthrough.",
+  settingsHostDevModeEnabledNotice: "Host Developer panel override enabled; reload Antigravity (⌘R) to apply",
+  settingsHostDevModeDisabledNotice: "Host Developer panel override disabled; official passthrough restored",
+  settingsHostDevModeSaveFailed: "Failed to save Host Developer setting: $error",
+  settingsHostDevModeWaitingSync: "Waiting for Antigravity App to sync /v1internal:listExperiments",
+  settingsHostDevModeSynced: "Last sync $time · $count intercepted",
+  settingsHostDevModeGatewayStopped: "Gateway is stopped; overrides will apply once running",
 } as const;
