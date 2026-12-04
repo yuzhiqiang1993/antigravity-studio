@@ -14,7 +14,7 @@ import { StudioButton } from '../../../components/StudioButton';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import { DEBUG_DIVIDER_STYLE, DEBUG_PANEL_STYLE, StatusChip } from './DebugAttemptList';
+import { DEBUG_DIVIDER_STYLE, DEBUG_PANEL_STYLE, DebugPreflightBadge, StatusChip } from './DebugAttemptList';
 
 export interface DebugResponseInspectorProps {
   attempt: AccountAPIDebugAttempt | undefined;
@@ -61,7 +61,7 @@ export const DebugResponseInspector: React.FC<DebugResponseInspectorProps> = ({
     >
       {attempt ? (
         <>
-          {renderResponseHeading(attempt, isPreflight, t)}
+          {renderResponseHeading(attempt, isPreflight)}
 
           {renderInspectorTabs(detailTab, onChangeDetailTab, t, isStructuredBody, formatted, onChangeFormatted, detailBody, onCopyBody, copiedBody)}
 
@@ -133,7 +133,7 @@ export const DebugResponseInspector: React.FC<DebugResponseInspectorProps> = ({
   );
 };
 
-function renderResponseHeading(attempt: AccountAPIDebugAttempt, isPreflight: boolean, t: (key: I18nKey, params?: TranslationParams) => string) {
+function renderResponseHeading(attempt: AccountAPIDebugAttempt, isPreflight: boolean) {
   return <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3" style={DEBUG_DIVIDER_STYLE}>
     <span
       className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
@@ -151,17 +151,7 @@ function renderResponseHeading(attempt: AccountAPIDebugAttempt, isPreflight: boo
     >
       {attempt.url}
     </span>
-    {isPreflight && (
-      <span
-        className="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold leading-none"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 85%, transparent)',
-          color: 'var(--studio-text-tertiary, #475569)',
-        }}
-      >
-        {t('accountsDebugApiPreflight')}
-      </span>
-    )}
+    {isPreflight && <DebugPreflightBadge />}
     <span className="shrink-0">
       <StatusChip code={attempt.statusCode} />
     </span>
