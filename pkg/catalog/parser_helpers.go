@@ -153,17 +153,6 @@ func parseReasoningLevel(raw string) *string {
 // 通用 JSON 取值辅助函数（容错优先，类型不符时返回零值）
 // =========================================================================
 
-func itemString(obj map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := obj[k].(string); ok {
-			if s := strings.TrimSpace(v); s != "" {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
 func itemInt(obj map[string]any, keys ...string) *int {
 	if v := itemInt64(obj, keys...); v != nil {
 		iv := int(*v)

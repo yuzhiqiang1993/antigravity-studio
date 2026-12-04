@@ -71,7 +71,7 @@ func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]an
 	if discoveredSupport == nil {
 		if containsAnyFold(supportedParameters, "reasoning", "reasoning_effort", "thinking", "thinking_budget", "budget_tokens", "include_thoughts") ||
 			containsAnyFold(supportedFeatures, "reasoning", "thinking", "extended_thinking") ||
-			strings.EqualFold(itemString(object, "type"), "reasoning") {
+			strings.EqualFold(model.FirstTrimmedMapString(object, "type"), "reasoning") {
 			t := true
 			discoveredSupport = &t
 		} else if thinkingBudget != nil || minThinkingBudget != nil {
@@ -96,7 +96,7 @@ func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]an
 	if collector.defaultLevel != "" {
 		info.DefaultReasoningLevel = collector.defaultLevel
 	} else {
-		if rawDefault := itemString(object, "default_reasoning_level", "defaultReasoningLevel", "reasoning_effort", "reasoningEffort"); rawDefault != "" {
+		if rawDefault := model.FirstTrimmedMapString(object, "default_reasoning_level", "defaultReasoningLevel", "reasoning_effort", "reasoningEffort"); rawDefault != "" {
 			if lv, ok := normalizeCatalogReasoningLevel(rawDefault); ok {
 				info.DefaultReasoningLevel = lv
 			}
@@ -154,7 +154,7 @@ func (c *reasoningCollector) collect(element any) {
 					c.addLevel(lv, nil)
 				}
 			case map[string]any:
-				rawName := itemString(elem, "id", "level", "name", "value", "effort")
+				rawName := model.FirstTrimmedMapString(elem, "id", "level", "name", "value", "effort")
 				budget := firstIntAllowSentinel(elem, "budget_tokens", "budgetTokens", "thinking_budget", "thinkingBudget", "max_tokens", "maxTokens")
 				if lv, ok := normalizeCatalogReasoningLevel(rawName); ok {
 					c.addLevel(lv, budget)
@@ -167,7 +167,7 @@ func (c *reasoningCollector) collect(element any) {
 		}
 		if c.supports == nil {
 			for _, k := range []string{"type", "mode", "status", "state"} {
-				if b, ok := parseCatalogBoolString(itemString(v, k)); ok {
+				if b, ok := parseCatalogBoolString(model.FirstTrimmedMapString(v, k)); ok {
 					c.supports = &b
 					break
 				}
@@ -175,7 +175,7 @@ func (c *reasoningCollector) collect(element any) {
 		}
 		if c.defaultLevel == "" {
 			for _, k := range []string{"default_level", "defaultLevel", "default_effort", "defaultEffort", "level", "effort", "mode"} {
-				if lv, ok := normalizeCatalogReasoningLevel(itemString(v, k)); ok {
+				if lv, ok := normalizeCatalogReasoningLevel(model.FirstTrimmedMapString(v, k)); ok {
 					c.defaultLevel = lv
 					break
 				}

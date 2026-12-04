@@ -49,7 +49,7 @@ func extractOfficialIconsByProvider(container map[string]any) map[string]catalog
 		if !ok {
 			continue
 		}
-		provider := strings.TrimSpace(itemString(item, "modelProvider"))
+		provider := strings.TrimSpace(model.FirstTrimmedMapString(item, "modelProvider"))
 		if provider == "" {
 			continue
 		}
@@ -71,8 +71,8 @@ func parseRawIconDetails(raw any) (catalogIconDetails, bool) {
 	if !ok {
 		return catalogIconDetails{}, false
 	}
-	uri := strings.TrimSpace(itemString(obj, "uri"))
-	darkURI := strings.TrimSpace(itemString(obj, "darkUri", "dark_uri"))
+	uri := strings.TrimSpace(model.FirstTrimmedMapString(obj, "uri"))
+	darkURI := strings.TrimSpace(model.FirstTrimmedMapString(obj, "darkUri", "dark_uri"))
 	if uri == "" && darkURI == "" {
 		return catalogIconDetails{}, false
 	}

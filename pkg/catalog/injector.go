@@ -239,7 +239,7 @@ func pruneDisabledGroupedModels(response, models map[string]any, disabled map[st
 			if !ok {
 				continue
 			}
-			suffix := strings.TrimSpace(itemString(lvObj, "thinkingSuffix", "thinking_suffix"))
+			suffix := strings.TrimSpace(model.FirstTrimmedMapString(lvObj, "thinkingSuffix", "thinking_suffix"))
 			if suffix == "" {
 				continue
 			}
@@ -258,7 +258,7 @@ func pruneDisabledGroupedModels(response, models map[string]any, disabled map[st
 			continue
 		}
 		groupObj["supportedThinkingLevels"] = kept
-		if defSuffix := strings.TrimSpace(itemString(groupObj, "defaultThinkingSuffix", "default_thinking_suffix")); defSuffix != "" && !keptSuffixes[defSuffix] {
+		if defSuffix := strings.TrimSpace(model.FirstTrimmedMapString(groupObj, "defaultThinkingSuffix", "default_thinking_suffix")); defSuffix != "" && !keptSuffixes[defSuffix] {
 			delete(groupObj, "defaultThinkingSuffix")
 			delete(groupObj, "default_thinking_suffix")
 		}

@@ -223,7 +223,7 @@ func parseCatalogModelMap(modelMap map[string]any, protocol model.ProviderProtoc
 }
 
 func parseCatalogModelObject(object map[string]any, fallbackID string, protocol model.ProviderProtocol) (model.DiscoveredModelInfo, bool) {
-	id := itemString(object, "id", "model", "model_id", "modelId", "slug", "name")
+	id := model.FirstTrimmedMapString(object, "id", "model", "model_id", "modelId", "slug", "name")
 	if id == "" {
 		id = fallbackID
 	}
@@ -233,9 +233,9 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	id = normalizeModelID(id, protocol)
 
 	info := model.DiscoveredModelInfo{ID: id}
-	info.DisplayName = itemString(object, "display_name", "displayName", "label", "title")
+	info.DisplayName = model.FirstTrimmedMapString(object, "display_name", "displayName", "label", "title")
 	if info.DisplayName == "" {
-		info.DisplayName = itemString(object, "name")
+		info.DisplayName = model.FirstTrimmedMapString(object, "name")
 	}
 	if info.DisplayName != "" {
 		trimmedDisp := strings.TrimSpace(info.DisplayName)
@@ -249,7 +249,7 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 			info.DisplayName = trimmedDisp
 		}
 	}
-	info.Vendor = itemString(object, "owned_by", "ownedBy", "provider", "vendor", "organization")
+	info.Vendor = model.FirstTrimmedMapString(object, "owned_by", "ownedBy", "provider", "vendor", "organization")
 
 	info.ContextWindow = firstInt(object, "context_window", "contextWindow", "context_length", "contextLength", "max_context_tokens", "maxContextTokens")
 	info.InputTokenLimit = firstInt(object, "input_token_limit", "inputTokenLimit")
