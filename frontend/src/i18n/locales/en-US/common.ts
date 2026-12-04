@@ -306,6 +306,8 @@ export const EN_COMMON = {
   settingsStorageDescription: "Inspect or back up persisted providers and compression policies",
   settingsOpenDirectory: "Open Directory",
   settingsAbout: "About Antigravity Studio",
+  settingsUserGuide: "User Guide",
+  settingsUserGuideDesc: "Features, setup walkthroughs, and troubleshooting",
   settingsRepo: "GitHub Repository",
   settingsConfigDir: "Config Directory",
   settingsOpenConfigDir: "Open data and model configuration files",

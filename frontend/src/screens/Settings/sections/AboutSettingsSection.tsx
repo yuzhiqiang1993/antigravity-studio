@@ -7,6 +7,7 @@ import {
   RotateCw,
   Download,
   Code2,
+  BookOpen,
   MessageSquareWarning,
   FolderCog,
 } from 'lucide-react';
@@ -243,7 +244,15 @@ interface AboutLinksProps {
 
 function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
   const { t, s } = useTranslation();
+  const guideURL = repoURL ? `${repoURL.replace(/\/+$/, '')}/blob/main/docs/README.md` : '';
   const actionCards: AboutActionCardProps[] = [
+    {
+      icon: <BookOpen size={16} />,
+      title: s.settingsUserGuide || '使用说明',
+      subtitle: s.settingsUserGuideDesc || '查看功能说明、配置方法与常见问题',
+      onClick: () => void StudioApi.openExternalURL(guideURL),
+      disabled: !guideURL,
+    },
     {
       icon: <Code2 size={16} />,
       title: s.settingsRepo || '开源仓库',

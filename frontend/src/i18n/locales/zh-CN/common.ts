@@ -306,6 +306,8 @@ export const ZH_COMMON = {
   settingsStorageDescription: "查看或备份本地持久化的服务商配置与策略数据",
   settingsOpenDirectory: "打开目录",
   settingsAbout: "关于 Antigravity Studio",
+  settingsUserGuide: "使用说明",
+  settingsUserGuideDesc: "查看功能说明、配置方法与常见问题",
   settingsRepo: "开源仓库",
   settingsConfigDir: "配置目录",
   settingsOpenConfigDir: "打开数据与模型配置文件",
