@@ -2,6 +2,46 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.22.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 正式精简 Release 发布产物结构，移除每包独立的 `.manifest.json` / `.sig` 侧车文件及旧式验签回退，统一为 7 个平台安装包与内嵌 Ed25519 签名清单的 `latest.json`。
+- 重构账号页控制栏：主栏直接外露账号池总开关与配置入口，按开启状态分层展示策略、规则简述与阈值；启用账号池且仅选部分账号时顶部新增账号池快捷筛选。
+- 账号卡片常驻展示下次刷新倒计时（未启用轮询自动隐藏），紧凑卡片底栏操作与完整卡片对齐；官方模型页新增模型拥堵状态提示。
+- 支持在账号页核销配额重置券（Banked Reset），便捷恢复可用额度。
+- 为 BYOK 自定义模型按品牌注入图标并按思考档位分组显示，禁用官方模型时同步清理目录分组引用。
+- 升级宿主界面增强（HUD）：上下文弹窗升级为分段进度与双池额度视图，优化调度与用量弹窗排版；适配 Antigravity 2.38+ 原生上下文指示器自动退让并支持邮箱隐私脱敏。
+- 将宿主 HUD 与实验标志开关收拢至设置页（实验标志在开启开发者模式后可见），关于页新增在线使用文档站入口。
+
+#### 修复
+- 修复 Windows 高负载多进程环境下宿主探测频繁报错空数组的问题：优化原生进程枚举对短命退出子进程的容错、放宽回退扫描超时预算、合并并发探测请求，并在瞬时失败时兜底返回最近一次有效宿主快照（#49）。
+- 修复账号遭遇地区受限或订阅要求等非封禁 403 响应时被误判为安全验证，以及上游恢复后刷新仍无法解除异常状态的问题。
+- 为应用图标补齐透明圆角遮罩，修复 Windows 桌面图标显示为直角白底方块的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Finalized streamlined Release assets by removing per-package `.manifest.json` / `.sig` sidecars and legacy fallback verification, shipping strictly the 7 platform installers plus `latest.json` with an embedded Ed25519 manifest.
+- Redesigned the Accounts control bar to expose the Account Pool master toggle and configuration entry directly, showing strategy descriptions and thresholds only when enabled, and adding a conditional Account Pool quick filter when a subset of accounts is pooled.
+- Always show the next refresh countdown on account cards (automatically hidden when polling is disabled), aligned compact card footer actions with full cards, and added model congestion indicators on the Official Models view.
+- Added support for claiming banked quota reset vouchers directly from the Accounts screen.
+- Added brand icons and reasoning-tier grouping for BYOK models in the host model selector, and pruned stale references when official models are disabled.
+- Upgraded Composer HUD with a segmented context-usage and dual-pool quota popover, refined routing/usage popover layouts, automatic yield to Antigravity 2.38+ native context indicators, and email privacy masking.
+- Consolidated Composer HUD and host experiment flag overrides into Settings (experiment flags available in Developer Mode), and added an online documentation entry on the About section.
+
+#### Fixed
+- Fixed frequent empty host status errors on Windows under high process load by skipping exited short-lived processes during native enumeration, extending fallback scan timeouts, coalescing concurrent host probes, and falling back to the last observed snapshot on transient failures (#49).
+- Fixed non-suspension 403 responses (such as unsupported region or subscription requirements) being misclassified as security verification and failing to clear on refresh after recovery.
+- Added a proper transparent rounded mask to the application icon so it no longer renders as a white square on Windows desktops.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.21.0]
 
 ### 🇨🇳 中文
