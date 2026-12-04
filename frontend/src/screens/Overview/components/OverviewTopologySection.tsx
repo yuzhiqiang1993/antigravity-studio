@@ -7,7 +7,7 @@ import { useTopologyStageModel } from './useTopologyStageModel';
 import { useTopologyStageLayout } from './useTopologyStageLayout';
 import { useTopologyMeasurements, type StageMeasurementOptions } from './useTopologyMeasurements';
 import { TopologyCanvas } from './TopologyCanvas';
-import { HostChannelColumn } from './HostChannelColumn';
+import { HostChannelColumn, type HostChannelControls } from './HostChannelColumn';
 import { StudioGatewayHub } from './StudioGatewayHub';
 import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar } from '../TopologyTickerBar';
@@ -18,7 +18,7 @@ import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
-export interface OverviewTopologySectionProps {
+export interface OverviewTopologySectionProps extends Partial<HostChannelControls> {
   hosts: HostDetailedStatus[];
   activeSessions?: ActiveSessionInput[];
   summary: (Partial<SystemSummary> & { recent_logs?: ActivityLog[] }) | null;
@@ -29,14 +29,6 @@ export interface OverviewTopologySectionProps {
   onTickerCollapseChange?: (collapsed: boolean) => void;
   onCopyAddress?: () => void;
   actualPort?: number;
-  operatingHost?: string | null;
-  refreshingHost?: string | null;
-  selectedHost?: HostKey | null;
-  onSelectHost?: (key: HostKey) => void;
-  onToggleProxy?: (hostKey: HostKey, currentActive: boolean) => void;
-  onControlHost?: (hostKey: HostKey, action: string) => void;
-  onRefreshHost?: (hostKey: HostKey) => void;
-  onConfigurePath?: (hostKey: HostKey) => void;
   onViewAllLogs?: () => void;
   className?: string;
 }
@@ -61,7 +53,7 @@ const ConnectedTopologyTickerBar: React.FC<{
   return <TopologyTickerBar {...rest} recentLogs={recentLogs} />;
 });
 
-interface OverviewTopologyStageProps {
+interface OverviewTopologyStageProps extends HostChannelControls {
   containerRef: React.RefObject<HTMLDivElement | null>;
   motionSyncRef: React.MutableRefObject<((durationMs: number) => void) | null>;
   hosts: HostDetailedStatus[];
@@ -72,14 +64,6 @@ interface OverviewTopologyStageProps {
   isTickerCollapsed: boolean;
   reducedMotion: boolean;
   actualPort: number;
-  operatingHost?: string | null;
-  refreshingHost?: string | null;
-  selectedHost?: HostKey | null;
-  onSelectHost?: (key: HostKey) => void;
-  onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
-  onControlHost: (hostKey: HostKey, action: string) => void;
-  onRefreshHost: (hostKey: HostKey) => void;
-  onConfigurePath?: (hostKey: HostKey) => void;
   onCopyAddress?: () => void;
 }
 
