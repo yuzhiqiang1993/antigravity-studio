@@ -30,6 +30,24 @@ export interface StudioButtonProps extends React.ButtonHTMLAttributes<HTMLButton
   isDestructive?: boolean;
 }
 
+export function studioButtonEventProps(
+  props: React.ButtonHTMLAttributes<HTMLButtonElement>,
+  events: Partial<EventProps>,
+  isInteractive: boolean,
+  onClick?: React.MouseEventHandler<HTMLButtonElement>,
+): React.ButtonHTMLAttributes<HTMLButtonElement> {
+  return {
+    ...props,
+    ...(isInteractive ? events : {}),
+    onClick: isInteractive
+      ? (event) => {
+          events.onClick?.(event);
+          onClick?.(event);
+        }
+      : undefined,
+  };
+}
+
 export const StudioButton: React.FC<StudioButtonProps> = ({
   children,
   variant = 'primary',
@@ -83,16 +101,7 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
   const isInteractive = !disabled && !loading;
 
   const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => {
-    const buttonProps: React.ButtonHTMLAttributes<HTMLButtonElement> = {
-      ...props,
-      ...(isInteractive ? events : {}),
-      onClick: isInteractive
-        ? (e: React.MouseEvent<HTMLButtonElement>) => {
-            events.onClick?.(e);
-            onClick?.(e);
-          }
-        : undefined,
-    };
+    const buttonProps = studioButtonEventProps(props, events, isInteractive, onClick);
 
     return (
       <button
