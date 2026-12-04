@@ -13,29 +13,15 @@ import {
   compactDuration,
   formatCacheHitPct,
   resolveCompactGridLayout,
+  type ActivityRowFrameProps,
   type ActivityRowVisualMeta,
   type CompactActionWidthTier,
 } from './activityStreamRowHelpers';
 
-export interface ActivityCompactRowContentProps {
-  item: ActivityStreamRowItem;
-  meta: ActivityRowVisualMeta;
-  en: boolean;
-  searchTerm: string;
+export interface ActivityCompactRowContentProps extends ActivityRowFrameProps {
   isClustered: boolean;
-  isFlatTimeline: boolean;
-  embedded: boolean;
-  hasTimelineSpine: boolean;
-  isFirstInCluster: boolean;
-  isLastInCluster: boolean;
   hasDatePrefix?: boolean;
   compactActionTier: CompactActionWidthTier;
-  displayTime: string;
-  timeTitle: string;
-  showClusteredSubagentBadge: boolean;
-  subagentBadgeLabel: string;
-  subagentBadgeTooltip?: string;
-  highlight: (text: string) => React.ReactNode;
   renderSessionTitleNode: (showClientPrefix: boolean) => React.ReactNode;
 }
 

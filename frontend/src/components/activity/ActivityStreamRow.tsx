@@ -21,6 +21,7 @@ import {
   resolveCompactActionTier,
   resolveCompactGridLayout,
   resolveShortClientLabel,
+  type ActivityRowFrameProps,
   type CompactActionWidthTier,
 } from './activityStreamRowHelpers';
 import { ActivityCompactRowContent } from './ActivityCompactRowContent';
@@ -197,7 +198,7 @@ function RowBody(props: ActivityStreamRowProps) {
     subagentBadgeLabel,
     subagentBadgeTooltip,
     highlight,
-  };
+  } satisfies ActivityRowFrameProps;
   return isCompact ? (
     <ActivityCompactRowContent
       {...shared}

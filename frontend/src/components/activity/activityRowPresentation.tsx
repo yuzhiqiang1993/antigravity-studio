@@ -254,6 +254,24 @@ export interface ActivityRowVisualMeta {
   showStatusBadge: boolean;
 }
 
+export interface ActivityRowFrameProps {
+  item: ActivityStreamRowItem;
+  meta: ActivityRowVisualMeta;
+  en: boolean;
+  searchTerm: string;
+  isFlatTimeline: boolean;
+  embedded: boolean;
+  hasTimelineSpine: boolean;
+  isFirstInCluster: boolean;
+  isLastInCluster: boolean;
+  displayTime: string;
+  timeTitle: string;
+  showClusteredSubagentBadge: boolean;
+  subagentBadgeLabel: string;
+  subagentBadgeTooltip?: string;
+  highlight: (text: string) => React.ReactNode;
+}
+
 /** 统一计算活动行状态语气、表面样式、路由摘要与遥测色阶。 */
 export function resolveActivityRowVisualMeta(
   item: ActivityStreamRowItem,
