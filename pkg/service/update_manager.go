@@ -271,25 +271,22 @@ func (m *updateManager) StartDownload(
 }
 
 func (m *updateManager) setDownloadStateIfSeq(seq uint64, state model.UpdateDownloadState, eventBus *EventBus) {
-	m.mu.Lock()
-	if m.downloadSeq != seq {
-		m.mu.Unlock()
-		return
-	}
-	m.downloadState = state
-	m.mu.Unlock()
-	if eventBus != nil {
-		eventBus.EmitUpdateDownloadProgress(state)
-	}
+	m.publishDownloadState(seq, state, eventBus, false)
 }
 
 func (m *updateManager) finishDownloadFailed(seq uint64, state model.UpdateDownloadState, eventBus *EventBus) {
+	m.publishDownloadState(seq, state, eventBus, true)
+}
+
+func (m *updateManager) publishDownloadState(seq uint64, state model.UpdateDownloadState, eventBus *EventBus, clearCancel bool) {
 	m.mu.Lock()
 	if m.downloadSeq != seq {
 		m.mu.Unlock()
 		return
 	}
-	m.cancel = nil
+	if clearCancel {
+		m.cancel = nil
+	}
 	m.downloadState = state
 	m.mu.Unlock()
 	if eventBus != nil {
