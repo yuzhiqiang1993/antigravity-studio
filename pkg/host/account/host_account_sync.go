@@ -214,13 +214,21 @@ func normalizeObservedHostType(hostType model.HostType) model.HostType {
 	}
 }
 
-// ObservedHostEmail 返回由网关真实流量或切号事务观测到的宿主运行态邮箱。
-func (s *HostAccountSyncService) ObservedHostEmail(hostType model.HostType) string {
+func (s *HostAccountSyncService) canonicalObservedHost(hostType model.HostType) (model.HostType, bool) {
 	if s == nil {
-		return ""
+		return "", false
 	}
 	hostType = normalizeObservedHostType(hostType)
 	if hostType == "" {
+		return "", false
+	}
+	return hostType, true
+}
+
+// ObservedHostEmail 返回由网关真实流量或切号事务观测到的宿主运行态邮箱。
+func (s *HostAccountSyncService) ObservedHostEmail(hostType model.HostType) string {
+	hostType, ok := s.canonicalObservedHost(hostType)
+	if !ok {
 		return ""
 	}
 	s.mu.Lock()
@@ -231,12 +239,9 @@ func (s *HostAccountSyncService) ObservedHostEmail(hostType model.HostType) stri
 // RecordObservedHostEmail 记录本地网关或切号事务确认的宿主当前登录账号，
 // 供无命令行 CSRF 令牌的新版宿主（如 Antigravity 2.34+）即时更新「当前登录」标记与默认目录账号。
 func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType, email string) {
-	if s == nil {
-		return
-	}
-	hostType = normalizeObservedHostType(hostType)
+	hostType, ok := s.canonicalObservedHost(hostType)
 	email = strings.TrimSpace(email)
-	if hostType == "" || !model.IsValidAccountEmail(email) {
+	if !ok || !model.IsValidAccountEmail(email) {
 		return
 	}
 	now := time.Now()

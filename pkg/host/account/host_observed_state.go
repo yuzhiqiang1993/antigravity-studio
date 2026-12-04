@@ -56,11 +56,8 @@ func (s *HostAccountSyncService) SetObservedStatePath(path string) {
 // 提供受控回退邮箱。按因果时间序在「实时观测 / 持久观测」与「宿主原生静态状态文件」间仲裁，
 // 既支持重启 Studio 后无缝衔接，也允许客户端内自行换号后立即生效。
 func (s *HostAccountSyncService) FallbackRunningHostEmail(hostType model.HostType) string {
-	if s == nil {
-		return ""
-	}
-	hostType = normalizeObservedHostType(hostType)
-	if hostType == "" {
+	hostType, ok := s.canonicalObservedHost(hostType)
+	if !ok {
 		return ""
 	}
 	s.mu.Lock()
