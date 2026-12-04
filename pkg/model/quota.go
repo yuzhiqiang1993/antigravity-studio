@@ -25,6 +25,27 @@ const (
 	ProChannelFree           ProChannelTier = "FREE"
 )
 
+// ModelAvailabilityState 官方汇总接口下发的单模型实时可用性/拥堵状态。
+type ModelAvailabilityState = string
+
+const (
+	ModelAvailabilityOperational ModelAvailabilityState = "OPERATIONAL"
+	ModelAvailabilityHighTraffic ModelAvailabilityState = "HIGH_TRAFFIC"
+	ModelAvailabilityCongested   ModelAvailabilityState = "CONGESTED"
+)
+
+// BankedQuotaReset 上游返回的账号配额重置券信息。
+type BankedQuotaReset struct {
+	ResetID                string   `json:"resetId"`
+	DisplayLabel           string   `json:"displayLabel,omitempty"`
+	ExpireTimeIso          string   `json:"expireTimeIso,omitempty"`
+	ExpireTimeEpochSeconds int64    `json:"expireTimeEpochSeconds,omitempty"`
+	Claimable              bool     `json:"claimable"`
+	IneligibleReason       string   `json:"ineligibleReason,omitempty"`
+	RemainingCount         int      `json:"remainingCount"`
+	BucketIDs              []string `json:"bucketIds,omitempty"`
+}
+
 // QuotaSnapshotStoreFile 对应 quotas.v1.json
 type QuotaSnapshotStoreFile struct {
 	Version   int                             `json:"version"`
@@ -59,12 +80,14 @@ type AccountQuotaSnapshot struct {
 	// HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（新一代 Gemini 4+ 与高阶 Claude Opus）。
 	// 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
 	HasAdvancedModelsCohort bool             `json:"hasAdvancedModelsCohort,omitempty"`
-	AICredits               *float64         `json:"aiCredits,omitempty"`
-	Models                  []ModelQuotaInfo `json:"models"`
-	Groups                  []QuotaGroup     `json:"groups"`
-	IsForbidden             bool             `json:"isForbidden"`
-	IsError                 bool             `json:"isError"`
-	ErrorMessage            *string          `json:"errorMessage,omitempty"`
+	AICredits               *float64                          `json:"aiCredits,omitempty"`
+	Models                  []ModelQuotaInfo                  `json:"models"`
+	Groups                  []QuotaGroup                      `json:"groups"`
+	BankedResets            []BankedQuotaReset                `json:"bankedResets,omitempty"`
+	ModelAvailabilities     map[string]ModelAvailabilityState `json:"modelAvailabilities,omitempty"`
+	IsForbidden             bool                              `json:"isForbidden"`
+	IsError                 bool                              `json:"isError"`
+	ErrorMessage            *string                           `json:"errorMessage,omitempty"`
 }
 
 // QuotaGroup 配额分组。ID 区分配额组；旧快照可能没有 ID。

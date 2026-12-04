@@ -12,6 +12,7 @@ import {
   Pencil,
   Trash2,
   Gauge, RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import { ActionSquareIcon } from './ActionSquareIcon';
 import { ModelBrandChip, MODEL_BRANDS } from './ModelBrand';
@@ -198,6 +199,35 @@ function renderModelActions(props: UniversalModelCardProps, card: ReturnType<typ
   );
 }
 
+function renderAvailabilityBadge(
+  availabilityState: UniversalModelCardUiState['availabilityState'],
+  s: ReturnType<typeof useTranslation>['s'],
+) {
+  if (availabilityState !== 'CONGESTED' && availabilityState !== 'HIGH_TRAFFIC') return null;
+  const isCongested = availabilityState === 'CONGESTED';
+  const label = isCongested ? s.modelAvailabilityCongested : s.modelAvailabilityHighTraffic;
+  const tooltip = isCongested ? s.modelAvailabilityCongestedTooltip : s.modelAvailabilityHighTrafficTooltip;
+  const fg = isCongested ? 'var(--studio-status-on-error-container, #7F1D1D)' : 'var(--studio-status-on-warning-container, #78350F)';
+  const bg = isCongested
+    ? 'color-mix(in srgb, var(--studio-status-error-container, #FDECEC) 85%, transparent)'
+    : 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 85%, transparent)';
+  const border = isCongested
+    ? 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)'
+    : 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)';
+
+  return (
+    <StudioTooltip text={tooltip} position="above">
+      <span
+        className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap select-none"
+        style={{ backgroundColor: bg, color: fg, borderColor: border }}
+      >
+        <AlertTriangle size={10} className="shrink-0" />
+        <span>{label}</span>
+      </span>
+    </StudioTooltip>
+  );
+}
+
 function renderCardHeader(props: UniversalModelCardProps, card: ReturnType<typeof useModelCardState>) {
   const { state } = props;
   const { s } = card;
@@ -208,9 +238,12 @@ function renderCardHeader(props: UniversalModelCardProps, card: ReturnType<typeo
         <ModelBrandChip brand={state.brand} size={36} />
 
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={state.title}>
-            {state.title}
-          </span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={state.title}>
+              {state.title}
+            </span>
+            {renderAvailabilityBadge(state.availabilityState, s)}
+          </div>
           {state.subtitle && state.subtitle !== state.title && (
             <span
               className="truncate font-mono text-xs leading-snug"

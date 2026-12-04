@@ -240,4 +240,8 @@ export const EN_MODELS = {
   providerCustomTokenParsed: "Parsed as: $tokens tokens",
   providerFilterIncomplete: "Incomplete ($count)",
   providerIncompleteWarningMessage: "$count selected model(s) are missing context window or max output limits. Please configure them before saving.",
+  modelAvailabilityHighTraffic: "High Traffic",
+  modelAvailabilityHighTrafficTooltip: "Upstream reports high traffic for this model; latency or rate limits may increase",
+  modelAvailabilityCongested: "Congested",
+  modelAvailabilityCongestedTooltip: "Upstream reports congestion for this model; requests may experience delays or errors",
 } as const;

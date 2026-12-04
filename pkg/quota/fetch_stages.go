@@ -42,9 +42,11 @@ type quotaFetch struct {
 	token             string
 	projectID         string
 	lead              loadCodeAssistResult
-	tierName          *string
-	groups            []model.QuotaGroup
-	models            []model.ModelQuotaInfo
+	tierName            *string
+	groups              []model.QuotaGroup
+	bankedResets        []model.BankedQuotaReset
+	modelAvailabilities map[string]model.ModelAvailabilityState
+	models              []model.ModelQuotaInfo
 	lastErr           error // includes recoverable failures from earlier hosts or stages
 	skippedLoadTier   bool
 	projectInvalidErr bool
@@ -113,6 +115,8 @@ func (q *quotaFetch) resetForFullLoadTier() {
 	q.lead = loadCodeAssistResult{Tier: model.TierFree}
 	q.tierName = nil
 	q.groups = nil
+	q.bankedResets = nil
+	q.modelAvailabilities = nil
 	q.models = nil
 	q.lastErr = nil
 }
@@ -324,8 +328,10 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 			break
 		}
 
-		groups := parseQuotaSummaryGroups(body)
-		q.groups = append(q.groups, groups...)
+		summary := parseQuotaSummaryResponse(body)
+		q.groups = append(q.groups, summary.Groups...)
+		q.bankedResets = summary.BankedResets
+		q.modelAvailabilities = summary.ModelAvailabilities
 		break
 	}
 
@@ -473,8 +479,10 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 		IsPro:          q.lead.IsPro,
 		ProChannelTier: proChannelTierOf(q.lead.IsPro),
 		AICredits:      q.lead.AICredits,
-		Models:         q.models,
-		Groups:         q.groups,
+		Models:              q.models,
+		Groups:              q.groups,
+		BankedResets:        q.bankedResets,
+		ModelAvailabilities: q.modelAvailabilities,
 	}
 	applyTierEvidence(snapshot, q.lead)
 	snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()

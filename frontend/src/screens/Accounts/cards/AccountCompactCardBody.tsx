@@ -12,7 +12,7 @@ import {
   type AccountCardState,
 } from '../../../domain/quota/types';
 import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
-import { AccountEmailCopyButton, CardActionButton } from './AccountCardBadges';
+import { AccountEmailCopyButton, BankedResetBadge, CardActionButton } from './AccountCardBadges';
 import { CompactQuotaBar } from './AccountQuotaViews';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
@@ -117,6 +117,7 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
             t={t}
             includeActions={true}
             isSuspended={isSuspended}
+            bankedResetCount={vm.bankedResetSummary.activeCount}
           />
         </div>
       </div>
@@ -196,7 +197,7 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
 }
 
 function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompactCardBodyProps) {
-  const { isServingNow, isGeminiServing, isClaudeServing, t, anomaly, anomalyTone, proxy, effectiveBoundCount, isRefreshingNow, timeStr } = vm;
+  const { isServingNow, isGeminiServing, isClaudeServing, t, anomaly, anomalyTone, proxy, effectiveBoundCount, isRefreshingNow, timeStr, bankedResetSummary, isDark } = vm;
   const { isDebugMode, quotaRefreshState } = state;
   const anomalyIcon =
     anomaly?.kind === 'suspended' ? (
@@ -259,6 +260,15 @@ function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompa
           <span className="text-[var(--studio-text-secondary)]">
             {t('accountsBadgeSessionBound', { count: effectiveBoundCount })}
           </span>
+        )}
+        {bankedResetSummary.activeCount > 0 && (
+          <BankedResetBadge
+            claimableCount={bankedResetSummary.claimableCount}
+            activeCount={bankedResetSummary.activeCount}
+            isDark={isDark}
+            compact
+            onClick={actions.onOpenBankedResets}
+          />
         )}
       </div>
       {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}

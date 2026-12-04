@@ -1,6 +1,6 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
-import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces } from 'lucide-react';
+import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces, Ticket } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
 import bookmark from 'react-useanimations/lib/bookmark';
@@ -24,7 +24,8 @@ export const AccountCardMenu: React.FC<{
   t: TranslationContext['t'];
   includeActions?: boolean;
   isSuspended?: boolean;
-}> = ({ open, onClose, actions, state, s, t, includeActions = false, isSuspended = false }) => {
+  bankedResetCount?: number;
+}> = ({ open, onClose, actions, state, s, t, includeActions = false, isSuspended = false, bankedResetCount = 0 }) => {
   const isIdeActive = state.isIdeActive ?? false;
   const isAppCliActive = state.isAppCliActive ?? false;
   const isAppActive = state.isAppActive ?? false;
@@ -91,6 +92,16 @@ export const AccountCardMenu: React.FC<{
           onClick={() => {
             onClose();
             actions.onWake?.();
+          }}
+        />
+      )}
+      {!isSuspended && bankedResetCount > 0 && actions.onOpenBankedResets && (
+        <StudioDropdownMenuItem
+          text={s.accountsBankedResetAction}
+          leadingIcon={<Ticket size={16} />}
+          onClick={() => {
+            onClose();
+            actions.onOpenBankedResets?.();
           }}
         />
       )}

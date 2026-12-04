@@ -34,6 +34,7 @@ const AccountProxyConfigDialog = React.lazy(() => import('./AccountProxyConfigDi
 const AccountPoolRelayConfigDialog = React.lazy(() => import('./AccountPoolRelayConfigDialog').then(m => ({ default: m.AccountPoolRelayConfigDialog })));
 const QuotaRefreshConfigDialog = React.lazy(() => import('./QuotaRefreshConfigDialog').then(m => ({ default: m.QuotaRefreshConfigDialog })));
 const ClaudeScreeningDialog = React.lazy(() => import('./ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
+const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDialog').then(m => ({ default: m.AccountBankedResetDialog })));
 
 export interface AccountsDialogsHostProps {
   dialogs: ReturnType<typeof useAccountsDialogState>;
@@ -347,36 +348,53 @@ function AccountMaintenanceDialogs({
   mutations: AccountDialogMutations;
   s: ReturnType<typeof useTranslation>['s'];
 }) {
-  if (!dialogs.showAnomalyModal || !dialogs.accountForAnomaly) return null;
-  const target = dialogs.accountForAnomaly;
+  const anomalyTarget = dialogs.showAnomalyModal ? dialogs.accountForAnomaly : null;
+  const resetTarget = dialogs.showBankedResetModal ? dialogs.accountForBankedReset : null;
+  if (!anomalyTarget && !resetTarget) return null;
   return (
-    <AccountAnomalyDialog
-      anomaly={
-        resolveAccountAnomaly(
-          toUiModel(target),
-          storeCtx.quotas[target.id],
-          s,
-        ) || {
-          kind: 'error',
-          badgeLabel: s.accountsAnomalyBadge,
-          title: s.accountsAnomalyTitle,
-          summary: s.accountsAnomalyErrorSummary,
-          rawError: target.last_error_message || s.accountsAnomalyUnknown,
-          suggestion: s.accountsAnomalyGenericSuggestion,
-        }
-      }
-      accountEmail={target.profile?.email || target.id}
-      onDismiss={() => {
-        dialogs.setShowAnomalyModal(false);
-        dialogs.setAccountForAnomaly(null);
-      }}
-      onRefresh={() => commands.onRefreshSingleAccount(target.id)}
-      onReauth={() => {
-        dialogs.setShowAnomalyModal(false);
-        dialogs.setAccountForAnomaly(null);
-        dialogs.setShowAddModal(true);
-      }}
-      onOpenExternalUrl={mutations.openExternalUrl}
-    />
+    <>
+      {anomalyTarget && (
+        <AccountAnomalyDialog
+          anomaly={
+            resolveAccountAnomaly(
+              toUiModel(anomalyTarget),
+              storeCtx.quotas[anomalyTarget.id],
+              s,
+            ) || {
+              kind: 'error',
+              badgeLabel: s.accountsAnomalyBadge,
+              title: s.accountsAnomalyTitle,
+              summary: s.accountsAnomalyErrorSummary,
+              rawError: anomalyTarget.last_error_message || s.accountsAnomalyUnknown,
+              suggestion: s.accountsAnomalyGenericSuggestion,
+            }
+          }
+          accountEmail={anomalyTarget.profile?.email || anomalyTarget.id}
+          onDismiss={() => {
+            dialogs.setShowAnomalyModal(false);
+            dialogs.setAccountForAnomaly(null);
+          }}
+          onRefresh={() => commands.onRefreshSingleAccount(anomalyTarget.id)}
+          onReauth={() => {
+            dialogs.setShowAnomalyModal(false);
+            dialogs.setAccountForAnomaly(null);
+            dialogs.setShowAddModal(true);
+          }}
+          onOpenExternalUrl={mutations.openExternalUrl}
+        />
+      )}
+      {resetTarget && (
+        <AccountBankedResetDialog
+          account={resetTarget}
+          snapshot={storeCtx.quotas[resetTarget.id]}
+          isDark={storeCtx.isDark}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          onClose={() => {
+            dialogs.setShowBankedResetModal(false);
+            dialogs.setAccountForBankedReset(null);
+          }}
+        />
+      )}
+    </>
   );
 }

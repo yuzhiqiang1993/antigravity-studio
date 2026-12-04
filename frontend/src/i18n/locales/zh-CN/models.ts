@@ -240,4 +240,8 @@ export const ZH_MODELS = {
   providerCustomTokenParsed: "解析为: $tokens tokens",
   providerFilterIncomplete: "待完善 ($count)",
   providerIncompleteWarningMessage: "选中的模型中有 $count 个尚未配置模型上下文或最大输出限制，请完善后保存。",
+  modelAvailabilityHighTraffic: "高负载",
+  modelAvailabilityHighTrafficTooltip: "上游当前处于高负载状态，响应可能变慢或更易触发限流",
+  modelAvailabilityCongested: "拥堵",
+  modelAvailabilityCongestedTooltip: "上游当前严重拥堵，部分请求可能延迟或失败",
 } as const;

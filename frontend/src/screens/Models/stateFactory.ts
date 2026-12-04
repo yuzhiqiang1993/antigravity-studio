@@ -26,6 +26,7 @@ export interface OfficialCardStateParams {
   group: GroupedOfficialModel;
   disabledCatalogModelIds: string[];
   compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
+  availabilityState?: 'CONGESTED' | 'HIGH_TRAFFIC' | null;
   onToggle: () => void;
   onEditPolicy: () => void;
   onOpenVisionDetail: () => void;
@@ -65,6 +66,7 @@ export function createOfficialCardState(
 
   return {
     title: group.baseName,
+    availabilityState: params.availabilityState ?? null,
     brand: resolveModelBrand(group.baseName, {
       vendor: item.providerVendor,
       apiProvider: item.catalogApiProvider,

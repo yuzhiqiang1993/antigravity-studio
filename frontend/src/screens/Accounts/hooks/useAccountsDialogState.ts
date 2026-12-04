@@ -25,6 +25,8 @@ export function useAccountsDialogState(params: {
   const [showRelayConfigModal, setShowRelayConfigModal] = useState(false);
   const [showClaudeScreeningModal, setShowClaudeScreeningModal] = useState(false);
   const [claudeScreeningAccountId, setClaudeScreeningAccountId] = useState<string | null>(null);
+  const [showBankedResetModal, setShowBankedResetModal] = useState(false);
+  const [accountForBankedReset, setAccountForBankedReset] = useState<AccountInfo | null>(null);
 
   useEffect(() => {
     if (!isDebugMode) setDebugAccount(null);
@@ -69,5 +71,9 @@ export function useAccountsDialogState(params: {
     setShowClaudeScreeningModal,
     claudeScreeningAccountId,
     setClaudeScreeningAccountId,
+    showBankedResetModal,
+    setShowBankedResetModal,
+    accountForBankedReset,
+    setAccountForBankedReset,
   };
 }

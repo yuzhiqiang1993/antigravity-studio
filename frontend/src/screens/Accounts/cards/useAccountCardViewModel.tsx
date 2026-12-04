@@ -22,6 +22,7 @@ import {
   resolveAccountTier,
 } from '../../../domain/quota/types';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
+import { countAvailableBankedResets } from '../../../domain/quota/bankedResetUtils';
 import {
   accountCapabilities,
   Capability,
@@ -81,6 +82,7 @@ export interface AccountCardViewModel {
   effectiveBoundCount: number;
   hasRuntimeBadges: boolean;
   currentRuntimeBadges: React.ReactNode;
+  bankedResetSummary: { claimableCount: number; activeCount: number };
   relayBadges: (group: SchedulingGroup, active: boolean) => React.ReactNode;
   operationFeedback: AccountOperationFeedback | null;
   switchFeedback: AccountOperationFeedback | null;
@@ -126,10 +128,11 @@ export function useAccountCardViewModel(params: {
   const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
   const { capabilities, primaryColor, groups, fiveHour, weekly, geminiAvailability, claudeAvailability, diagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
   const { currentRuntimeBadges, isServingNow, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions, currentFamily);
+  const bankedResetSummary = useMemo(() => countAvailableBankedResets(quotaSnapshot), [quotaSnapshot]);
 
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
   const proxy = account.proxyConfig;
-  const hasRuntimeBadges = Boolean(currentRuntimeBadges || isProxyValid(proxy) || anomaly != null);
+  const hasRuntimeBadges = Boolean(currentRuntimeBadges || bankedResetSummary.activeCount > 0 || isProxyValid(proxy) || anomaly != null);
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
 
   const { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel } = deriveCardAnomalyState(
@@ -184,6 +187,7 @@ export function useAccountCardViewModel(params: {
     effectiveBoundCount,
     hasRuntimeBadges,
     currentRuntimeBadges,
+    bankedResetSummary,
     relayBadges,
     operationFeedback,
     switchFeedback,
