@@ -116,16 +116,36 @@ var OfficialCatalogHostPriority = []HostType{
 	HostTypeIDE,
 }
 
+// NormalizeCoreHostType 将宿主标识收成 app、ide、cli 或 extension。
+// vscode 收成 extension。比较前会去掉首尾空白并忽略大小写。
+func NormalizeCoreHostType(raw string) HostType {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case HostTypeApp:
+		return HostTypeApp
+	case HostTypeIDE:
+		return HostTypeIDE
+	case HostTypeCLI:
+		return HostTypeCLI
+	case HostTypeExtension, HostTypeVSCode:
+		return HostTypeExtension
+	default:
+		return ""
+	}
+}
+
 // NormalizeOfficialCatalogHostType 将宿主类型字符串归一化为四核心宿主之一（vscode 归并到 extension）。
 func NormalizeOfficialCatalogHostType(raw string) HostType {
+	if host := NormalizeCoreHostType(raw); host != "" {
+		return host
+	}
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case HostTypeApp, "antigravity app", "antigravity 2.0":
+	case "antigravity app", "antigravity 2.0":
 		return HostTypeApp
-	case HostTypeCLI, "antigravity cli":
+	case "antigravity cli":
 		return HostTypeCLI
-	case HostTypeExtension, HostTypeVSCode, "vs code", "antigravity for vs code":
+	case "vs code", "antigravity for vs code":
 		return HostTypeExtension
-	case HostTypeIDE, "antigravity ide":
+	case "antigravity ide":
 		return HostTypeIDE
 	default:
 		return ""

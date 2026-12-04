@@ -51,17 +51,11 @@ type ArgvDebugStatus struct {
 // NormalizeCDPHostType 将外部传入的宿主标识归一化为 CDP 引擎内部标准宿主类型。
 // VS Code 扩展别名 "vscode" 与 "extension" 均统一归一化为 model.HostTypeExtension。
 func NormalizeCDPHostType(hostType model.HostType) (model.HostType, bool) {
-	trimmed := strings.ToLower(strings.TrimSpace(string(hostType)))
-	switch model.HostType(trimmed) {
-	case model.HostTypeApp:
-		return model.HostTypeApp, true
-	case model.HostTypeIDE:
-		return model.HostTypeIDE, true
-	case model.HostTypeExtension, model.HostTypeVSCode:
-		return model.HostTypeExtension, true
-	default:
+	norm := model.NormalizeCoreHostType(string(hostType))
+	if norm == "" || norm == model.HostTypeCLI {
 		return "", false
 	}
+	return norm, true
 }
 
 // CDPHostDisplayName 返回面向用户与日志的宿主展示名称。
