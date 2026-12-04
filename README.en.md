@@ -1,21 +1,28 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
 # Antigravity Studio
 
-[简体中文](README.md) · English · [Changelog](CHANGELOG.md)
+Desktop multi-account scheduler and local model proxy for Antigravity. Purely local, zero telemetry, no third-party relay server.
 
-[![Latest Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![QQ Group: 613214996](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5.svg)](#feedback-and-community)
+[简体中文](README.md) · **English**
 
-Antigravity Studio is a desktop account manager and local model proxy built for **Antigravity App, Antigravity IDE, Antigravity CLI, and the VS Code extension**. Switching Google accounts across clients breaks your flow, a single account hits rate limits quickly during heavy sessions, and bringing in DeepSeek, Claude, or a local Ollama model usually takes extra glue. Studio pulls account pooling, model proxying, and cross-client session management into one local app.
+[![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-Everything runs locally on your machine with zero telemetry and no third-party relay server. Credentials, settings, session indexes, and usage logs stay on disk; model requests go directly to Google or the providers you configure, so an internet connection is still required for cloud models.
+[Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
-> [!IMPORTANT]
-> **macOS says the app is “damaged” or “cannot be opened”?**
-> After downloading and verifying the installer from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) and moving the app to Applications, open Terminal and clear the quarantine attribute (see [FAQ](#what-if-macos-says-the-app-is-damaged-or-cannot-be-opened) for details):
-> ```bash
-> sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
-> ```
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Antigravity Studio Overview Preview" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
 
 ## Demo Video
 
@@ -23,88 +30,64 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 > Walkthrough (`02:18` · Chinese narration): 4-client integration, multi-account failover, per-account proxy & Google quick links, BYOK DeepSeek / Ollama, Composer HUD, cross-client sessions, and local usage.
 
-## Key Features
+## Features
 
-### Multi-Account Management & Pool Scheduling
+- **Covers all four clients**: Detects Antigravity App, Antigravity IDE, Antigravity CLI, and the VS Code extension automatically so you can switch local proxying on or restore direct access in one click. Desktop clients accept custom launch arguments and run a quick node/catalog check before launch.
+- **Multi-account pool when you hit rate limits**: Manage your Google accounts in one place and track 5-hour and weekly quotas for both the Gemini and Claude pools. Pick from four scheduling strategies—Failover (primary first), Reset First (spend whichever resets sooner), Sticky Session (keep prompt cache warm), or Load Balancing. Threshold checks cover both 5h and weekly windows, each account can use its own HTTP/SOCKS5 proxy, and you get batch wake-up plus 18 handy Google links built in.
+- **Bring your own API key (BYOK)**: Over 30 built-in presets covering OpenAI, Anthropic, Gemini, Vertex AI (drop in a service account JSON to use project credits), DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi, Zhipu, plus local Ollama, LM Studio, and vLLM. Test latency, adapt model capabilities, and tune context compaction thresholds (controls when the client compacts prompts, without raising the model's real limit).
+- **Live topology & Composer HUD**: See which client routed to which account, why it was picked, and what upstream model actually replied—plus a privacy toggle in the header for clean screenshots. Supported clients also get a compact bar above the chat input showing active account, remaining quota, speed, context usage, and one-click prompt polish.
+- **Subagent routing to save main quota**: Research, browsing, and review subagents don't all need your top-tier model. Set a global fallback or override specific roles and exact agent types to use official defaults, follow the main session, or pin another model.
+- **Cross-client sessions & AI titles**: Pull conversations from all four clients into one searchable list, filter by project, source, context usage, or cleanup rules, and expand parent-child subagent trees to compare cost. When default titles say nothing useful, click once to let a model you pick draft a few short options.
+- **Local usage, logs & network check**: Break down input, cache read, output, and thinking tokens, cache hit rate, estimated spend, and model speed comparisons with custom pricing rules. When a request acts up, inspect full payloads and routing decisions in Activity, or run Network Check to isolate DNS, direct TLS, or local gateway issues.
+- **Light in the background, signed updates**: Tray menus on macOS, Windows, and Linux; turn on Lightweight Mode to free frontend memory on window close (and hide the macOS Dock icon) while routing keeps running. In-app updates verify both Ed25519 signatures and SHA-256 digests without falling back to unsigned binaries.
 
-Keep multiple Google accounts in one place and track 5-hour and weekly quotas across both the **Gemini** and **Claude** pools in full or compact views. Cards show subscription tiers (Ultra / Pro / Enterprise / Free) and switch to diagnostic cards with appeal or recovery actions when an account hits restrictions. The menu also collects 18 handy official Google links covering region settings, billing, and account security.
+## Download
 
-When the account pool is enabled, the local gateway routes requests using your chosen strategy:
+Grab the installer for your OS from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) (replace `<version>` with the release tag).
 
-- **Failover**: Stick to your primary account by default; switch to an eligible backup when quota drops below the threshold or hits rate limits, then return once the primary recovers.
-- **Reset First**: Spend accounts whose weekly quota resets sooner, cutting down on unused quota expiring.
-- **Sticky Session**: Keep a conversation and its subagents on the same account when possible to preserve server-side prompt cache and avoid unnecessary switches.
-- **Load Balancing**: Spread traffic across healthy accounts in the pool by weight.
+| Platform | Installer | Notes |
+| :--- | :--- | :--- |
+| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Open the DMG and drag into Applications |
+| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Open the DMG and drag into Applications |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Standard installer; requires Microsoft Edge WebView2 Runtime |
+| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | `.deb` for Debian/Ubuntu (e.g. `linux-x64.deb`), `.tar.gz` elsewhere |
 
-You can set a custom 5-hour switch threshold and assign an individual HTTP or SOCKS5 outbound proxy per account—token refresh, quota checks, and model calls all follow that account's proxy.
+**macOS First Launch**
 
-![Account quotas and scheduling](img/zh/account_quota.png)
+Builds aren't notarized with a commercial Apple Developer certificate, so macOS will warn that the app is "damaged" or "cannot be opened" on first launch. Verify the SHA-256 digest shown beside the asset on GitHub Releases, move the app into Applications, then clear quarantine for this app only (don't turn off Gatekeeper globally):
 
-<details>
-<summary>More account screenshots (Pool Settings / Client Account Switch)</summary>
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
 
-![Account pool settings](img/zh/account_pool_relay.png)
-![Switch client login account](img/zh/account_switch.png)
+**Windows Security Warnings**
 
-</details>
+Because this is a free personal project without a paid code-signing certificate, Windows can flag it in two ways:
 
-### Bring Your Own API Key (BYOK)
+- **SmartScreen ("Windows protected your PC")**: Once the Release checksum matches, click **More info** → **Run anyway**.
+- **Windows Defender quarantine**: Verify the SHA-256 hash in PowerShell first, then add `%LOCALAPPDATA%\Programs\Antigravity Studio` (and the dedicated folder holding the installer) under **Windows Security → Virus & threat protection → Manage settings → Exclusions**. Don't whitelist a generic ThreatID globally.
 
-Over 30 built-in provider presets let you wire third-party or local models straight into Antigravity:
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
 
-- Covers OpenAI, Anthropic, Gemini, Google Vertex AI (API key or service account JSON), DeepSeek, OpenRouter, SiliconFlow, Aliyun DashScope, Volcengine Ark, Kimi, Zhipu, plus local Ollama, LM Studio, and vLLM, or any custom compatible endpoint.
-- Includes one-click latency and connectivity checks, per-client official model catalog views, and customizable context window & compaction threshold settings (this adjusts when the client compacts prompts and does not raise a model's real context limit).
-- Reasoning output, image inputs, and tool calls adapt automatically based on what the model and provider support.
+**Linux Installation & Tray**
 
-![Model management](img/zh/model_management.png)
+Both `x64` and `arm64` ship as `.deb` and `.tar.gz`. The tray uses native desktop menus; on GNOME, make sure an AppIndicator / StatusNotifier extension is active so the tray icon shows up.
 
-<details>
-<summary>View provider preset list</summary>
+**Quit Before Upgrading**
 
-![Provider presets](img/zh/provider_presets.png)
+Closing the window hides Studio to the tray rather than quitting it. Exit from the tray menu before installing an update over an older build, and back up local data if needed.
 
-</details>
+## Usage
 
-### Four-Client Integration, Live Overview & Composer HUD
+**Up and Running in 3 Steps**
 
-- **One-click proxy & direct restore**: Auto-detects Antigravity App, IDE, VS Code extension, and CLI to enable proxying or restore direct connections cleanly. Desktop clients support custom extra launch arguments and run a pre-launch proxy/catalog check; the CLI offers a copy-ready launch command.
-- **Live overview & privacy mode**: Displays real-time client-to-account routing lines, active requests, scheduling reasons, actual upstream response models, and the active model catalog. One click in the top bar toggles privacy mode to mask project names, session titles, and emails.
-- **Client Composer HUD**: Embeds a compact status bar and hover details right beside the chat input in supported clients—showing the routed account, remaining quota, TTFT, token speed, context usage, common error hints, and one-click prompt optimization.
-- **Per-role subagent routing**: Configure subagent routing globally or per role (Official Default / Follow Main Session / Fixed Model) to send search, browsing, or helper tasks to the models that fit best.
+1. **Add accounts or models**: Sign in or import Google accounts under **Accounts** and enable the pool if you want auto-switching; or pick a preset under **Models**, paste an API key, and enable the models you need.
+2. **Connect your clients**: Toggle proxy routing for your clients in **Overview**. For Antigravity CLI, copy the launch command and run `agy-studio` in your terminal.
+3. **Send a test message**: Pick a model in your client and confirm the route in **Overview** or **Activity**. Save open files before restarting a client if prompted.
 
-![Live overview](img/zh/overview.png)
-
-### Cross-Client Sessions & AI Titles
-
-Browse conversations from all four clients in one ledger—filter and search by project, client, context usage, or file size, and expand parent-child subagent lineages to compare duration and cost.
-
-When default titles are too vague, rename them manually or generate a few concise candidates using a model you pick. Conversation content is only sent to that model when you explicitly click generate; verify it is appropriate to share with the chosen provider first.
-
-![Cross-client session management](img/zh/session_management.png)
-
-<details>
-<summary>View AI title generation screenshot</summary>
-
-![AI title generation](img/zh/session_rename_ai.png)
-
-</details>
-
-### Local Usage, Activity Logs & Tray Experience
-
-- **Usage & speed comparison**: Track call counts, token breakdowns (input, output, thinking, cache read), and cost estimates over custom date ranges, define custom model pricing rules, and compare TTFT and generation speed across models (cost estimates are for reference and are not provider bills).
-- **Activity logs & network check**: Switch between compact table, timeline, and card views, and run Network Check to troubleshoot local proxy, upstream connectivity, or provider setup.
-- **Lightweight background mode & verified updates**: Includes a macOS/Windows tray popover and quick menu; enabling Lightweight Mode releases frontend memory and hides the macOS Dock icon when the main window closes. macOS also supports live menu bar metrics. Built-in update checks verify both Ed25519 signatures and SHA-256 checksums before installation.
-
-![Usage statistics](img/zh/usage_statistics.png)
-
-<details>
-<summary>View activity logs screenshot</summary>
-
-![Activity logs](img/zh/activity_logs.png)
-
-</details>
-
-## How It Works
+**How It Works**
 
 ```text
 Antigravity Clients (App / IDE / CLI / VS Code Extension)
@@ -124,77 +107,106 @@ Antigravity Clients (App / IDE / CLI / VS Code Extension)
     Google Official API
 ```
 
-## Download & Quick Start
+## Screenshots
 
-### Install
+<details>
+<summary>Overview, Composer HUD, and system tray popover</summary>
 
-Grab the latest build for your platform from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) (replace `<version>` with the release version):
+![Client Composer HUD](img/zh/composer_hud.png)
 
-| Platform | Installer | Notes |
-| :--- | :--- | :--- |
-| macOS · Apple Silicon | `Antigravity-Studio-<version>-macos-arm64.dmg` | Open the DMG and drag the app into Applications |
-| macOS · Intel | `Antigravity-Studio-<version>-macos-x64.dmg` | Open the DMG and drag the app into Applications |
-| Windows · x64 | `Antigravity-Studio-<version>-windows-x64.exe` | Run the installer; requires Microsoft Edge WebView2 Runtime |
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="System tray popover and Lightweight Mode" width="388">
+</p>
 
-Quit the previous version completely before upgrading (closing the window only hides the app to the tray—exit from the tray menu and back up your local app data if needed).
+</details>
 
-### Get Started in 3 Steps
+<details>
+<summary>Account quotas, pool settings, and client account switching</summary>
 
-1. **Add accounts or models**: Sign in or import Google accounts in **Accounts** and turn on the pool if desired, or add a provider preset and API key in **Models** and enable the models you want.
-2. **Enable client proxy**: Toggle proxy routing for your target client in **Overview** (or copy the launch command for the CLI).
-3. **Send a message**: Pick a model in your client and confirm the route in **Overview** or **Activity**. Save open work before restarting any client if prompted.
+![Account quotas and scheduling](img/zh/account_quota.png)
+![Account pool settings](img/zh/account_pool_relay.png)
+![Switch client login account](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>Model management, provider presets, and subagent routing</summary>
+
+![Model management](img/zh/model_management.png)
+![Provider presets](img/zh/provider_presets.png)
+![Per-role subagent routing](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>Cross-client sessions and AI title generation</summary>
+
+![Cross-client session management](img/zh/session_management.png)
+![AI title generation](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>Usage statistics, activity logs, network check, and settings</summary>
+
+![Usage statistics](img/zh/usage_statistics.png)
+![Activity logs](img/zh/activity_logs.png)
+![Network check](img/zh/health_doctor.png)
+![General settings](img/zh/settings_general.png)
+
+</details>
 
 ## FAQ
 
-### What if port 8321 is already in use?
+<details>
+<summary>What if port 8321 is already in use?</summary>
 
-Studio never silently switches ports behind your back. Pick a free port in **Settings**, then follow the prompt to sync the updated port to your clients—clients still pointed at the old port will fail to connect.
+Studio won't silently hop ports in the background and break existing client configs. Pick a free port under **Settings → Network**, then follow the prompt to sync it to your clients—anything still pointed at the old port won't connect.
 
-### How is pool scheduling different from switching a client's login account?
+</details>
 
-Pool scheduling picks an account per model request without changing which account the client is signed into. It may fail over to another eligible account on rate limits or errors, though retries are not guaranteed to succeed without interruption.
+<details>
+<summary>How is pool scheduling different from switching a client's login account?</summary>
 
-Switching a client's login account writes updated local credentials and, if checked, restarts Antigravity App, the IDE, or the entire VS Code instance (the CLI needs a manual restart). Save your work beforehand.
+- **Pool scheduling**: Chooses which account handles each outgoing request without changing what the client is signed into. On rate limits or errors it tries another eligible account, though retries aren't guaranteed to avoid interruption.
+- **Switching client login account**: Updates local client credentials and, if checked, restarts Antigravity App, the IDE, or the entire VS Code window (restart the CLI manually). Save your work first.
 
-### Why are models missing or requests failing after enabling the proxy?
+</details>
 
-Check these four items in order:
+<details>
+<summary>Why are models missing or requests failing after enabling the proxy?</summary>
 
-1. Confirm the target model is enabled in **Models**.
-2. Confirm the local proxy is running and the client is connected to the active port in **Overview**.
+Walk through these four checks in order:
+
+1. Make sure the target model is enabled in **Models**.
+2. Make sure the local proxy is running and the client is connected to the active port in **Overview**.
 3. Check the account's actual model access, remaining quota, and provider connectivity test results.
-4. Inspect **Network Check** and **Activity** logs, and fully restart the client after saving your work if configuration reload is needed.
+4. Check **Network Check** and **Activity** logs for the concrete error, then save your work and restart the client completely if needed.
 
-### Where is my data stored, and what leaves my computer?
+</details>
 
-Account credentials, settings, usage records, and logs stay on your local machine with zero telemetry. Only two things leave your computer: model requests sent by your clients (directly to Google or your configured provider through your chosen outbound proxy), and text submitted when you manually trigger AI titles or prompt optimization. Strip tokens, API keys, and private details before sharing logs, screenshots, or backups.
+<details>
+<summary>Where is my data stored, and what leaves my computer?</summary>
 
-### What if macOS says the app is “damaged” or “cannot be opened”?
+Credentials, settings, usage history, and logs stay on disk with zero telemetry. Only two things leave your machine: model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), and text sent when you manually trigger AI titles or prompt optimization. Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Overview** header).
 
-This usually happens because the build is not notarized with a commercial Apple Developer certificate, so macOS tags downloaded files with a quarantine attribute—though an incomplete or corrupted download can trigger a similar warning. Confirm the installer came from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) and verify its SHA-256 checksum shown alongside the asset on the release page first; once verified, run the `xattr` command at the top of this page to clear quarantine for this app only. Do not disable Gatekeeper globally.
+</details>
 
-### What if Windows shows SmartScreen warnings or Windows Defender quarantines the app?
+## Support
 
-Because this is a free personal project without a paid commercial code-signing certificate, Windows may show two kinds of warnings:
+If this saves you time, a Star helps.
 
-1. **Windows SmartScreen ("Windows protected your PC")**: After confirming the installer is from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) and matches its checksum, click **More info** → **Run anyway**.
-2. **Windows Defender real-time quarantine**: Unsigned Go executables and NSIS installers can trigger Defender machine-learning false positives, and the installer and installed binary may be flagged separately. **Do not globally allow a generic ThreatID**; verify integrity and exclude only the installation directory:
-   - Verify the installer against the SHA-256 checksum shown next to the asset on the GitHub Release page (PowerShell):
-     ```powershell
-     Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
-     ```
-   - Once verified, open **Windows Security → Virus & threat protection → Manage settings → Exclusions → Add or remove exclusions**, add `%LOCALAPPDATA%\Programs\Antigravity Studio` (and the dedicated folder containing the installer) as folder exclusions, then run the installer again.
+- **Bugs & ideas**: Open an issue on [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) with your app version, OS version, repro steps, and redacted errors. Never post tokens, API keys, or private chats.
+- **QQ Group**: `613214996` (setup help and release notes).
 
-### Should I use Studio or Cockpit?
-
-Antigravity Studio focuses on desktop account pooling, third-party model proxying, and unified management across all four clients. [Antigravity IDE Cockpit](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit) focuses on lightweight account switching and context usage inside the IDE. Use either one or both together.
-
-## Feedback and Community
-
-- **Issues & suggestions**: Open an issue on [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) with your app version, OS version, reproduction steps, and redacted errors. Never upload tokens, API keys, or private conversations.
-- **QQ group**: `613214996` (setup help, Q&A, and release updates).
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="Star History" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
 
 ## License & Disclaimer
 
-- **License**: See [MIT License](LICENSE).
-- **Disclaimer**: This is an independent third-party project unaffiliated with Google or Antigravity. Follow each provider's terms of service. Account pooling and per-account proxies cannot bypass provider access rules, quotas, or risk controls, and do not guarantee protection against bans or uninterrupted service. Assess the risks and back up important accounts and data.
+- **License**: [MIT License](LICENSE).
+- **Disclaimer**: Independent third-party tool, unaffiliated with Google or Antigravity. Follow each provider's terms of service; account pooling and per-account proxies cannot bypass provider access rules, quotas, or risk controls, and carry no guarantee against bans or downtime. Back up important accounts and data.

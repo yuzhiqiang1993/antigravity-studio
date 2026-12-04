@@ -1,110 +1,93 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
 # Antigravity Studio
 
-简体中文 · [English](README.en.md) · [更新日志](CHANGELOG.md)
+给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地运行，无遥测，没有中转服务器。
 
-[![Latest Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![QQ 群: 613214996](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5.svg)](#反馈与社区)
+**简体中文** · [English](README.en.md)
 
-Antigravity Studio 是一款桌面端多账号管理与本地模型代理工具，适配 **Antigravity App、Antigravity IDE、Antigravity CLI 和 VS Code 插件**。平时用 Antigravity 写代码，多账号来回切很打断节奏，单号高频调用容易撞限流，手里现成的 DeepSeek、Claude 或本地 Ollama 也不好接进来。Studio 把账号池调度、模型代理和跨端会话集中到一个桌面应用里，省去在几个客户端之间反复改配置的麻烦。
+[![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#支持)
 
-软件纯本地运行，无遥测上报，没有开发者中转服务器。账号凭据、配置、会话索引和用量日志都留在你的电脑里；模型请求会直接发往 Google 或你自己配置的模型服务商，不是离线工具。
+[功能演示](#功能演示) · [功能](#功能) · [下载](#下载) · [使用](#使用) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
 
-> [!IMPORTANT]
-> **macOS 安装后提示“已损坏”或“无法打开”？**
-> 从 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下载并核对安装包无误、将应用拖入「应用程序」后，打开系统「终端」执行以下命令移除隔离标记即可（原因与安全说明见 [FAQ](#macos-提示已损坏或无法打开怎么办)）：
-> ```bash
-> sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
-> ```
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Antigravity Studio 中枢界面预览" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
 
 ## 功能演示
 
 https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
-> 演示视频（`02:18` · 中文讲解）：四端接管、多账号自动接力、单号代理与常用链接、BYOK 接入 DeepSeek / Ollama、输入框状态栏、跨端会话与本地用量。
+> 2 分 18 秒中文演示：四端接入、多账号自动接力、单号代理与 Google 常用链接、BYOK 接 DeepSeek / Ollama、输入框状态栏、跨端会话和本地用量。
 
-## 核心功能
+## 功能
 
-### 多账号管理与账号池调度
+- **四个客户端都能接**：Antigravity App、Antigravity IDE、Antigravity CLI 和 VS Code 插件自动识别，点一下就能接入本地代理或切回官方直连。桌面端支持填附加启动参数，启动前还会先帮你查一遍节点和模型目录有没有异常。
+- **多账号池，撞限流自己切**：把多个 Google 账号放进一个面板，统一看 Gemini 和 Claude 两个池子的 5 小时与周配额。开账号池后有四种策略可选：主号优先的故障转移、谁快重置先用谁的重置优先、保缓存命中的粘性会话，还有按权重分摊的负载均衡。换号阈值同时盯 5h 和周额度，单账号能配独立的 HTTP/SOCKS5 出站代理，顺手也塞了批量唤醒和 18 条 Google 常用链接。
+- **自带 Key 接第三方和本地模型（BYOK）**：内置 30 多个预设，OpenAI、Anthropic、Gemini、Vertex AI（支持直接拖入服务账号 JSON 走项目赠金）、DeepSeek、OpenRouter、硅基流动、百炼、方舟、Kimi、智谱，加上本地的 Ollama、LM Studio、vLLM，填上 Key 就能用。还能测延迟、调上下文压缩预备线（提前触发客户端压缩，改不了模型物理上限）。
+- **中枢拓扑 + 输入框状态栏（Composer HUD）**：哪条对话走了哪个号、为什么选它、上游实际回了什么模型，中枢页连线一眼看清，截图分享前点顶栏隐私模式就能一键脱敏。支持的客户端还能在输入框上方挂一条轻量状态栏，直接看当前路由账号、剩余额度、生成速度和上下文占用，顺带一键润色提示词。
+- **子代理分流，省主力额度**：调研、浏览、审查这些子代理任务没必要全跑最贵的模型。设置里可以定全局兜底，也能按角色或精确类型单独指定走官方默认、跟主会话，还是切到别的模型。
+- **跨端会话汇总与 AI 起名**：四个客户端的聊天记录收拢到一个列表里，按工程、来源、上下文水位或清理规则筛着看，能展开主会话和子代理的父子开销对比。默认标题看不出写的啥，点一下让指定模型提炼几个短标题就行。
+- **本地用量、日志和网络体检**：按时间段算 Token 拆解（普通输入、缓存读取、正文输出、思考推理）、缓存命中率和估算花费，也支持给自定义/中转模型配计费单价。请求不对劲时，去日志翻完整报文和选号决策，或者跑一遍网络体检定位卡在 DNS、直连还是本地网关。
+- **后台省内存，更新验签**：macOS、Windows、Linux 都有系统托盘；开了轻量模式，关掉主窗口就释放前端内存（macOS 顺便藏掉 Dock 图标），代理和调度在后台照常跑。应用内更新强制校验 Ed25519 签名和 SHA-256 摘要，不做无签降级。
 
-集中管理多个 Google 账号，统一按 **Gemini** 与 **Claude** 双额度池查看 5 小时配额和周配额，提供完整卡片与精简视图。卡片上会标出账号的订阅等级（Ultra / Pro / Enterprise / Free），遇到封禁或异常账号会切换为诊断状态卡，方便定位或申诉；更多菜单里还收纳了福利地区、订阅管理、安全设置等 18 条 Google 常用官方链接。
+## 下载
 
-开启账号池后，本地网关会在后台按所选策略分配请求：
+去 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下对应系统的包（把下面 `<version>` 换成实际版本号）。
 
-- **故障转移**：默认用主号；主号额度低于阈值或触发限流时自动切到备用号，恢复后再切回来。
-- **重置优先**：优先消耗周配额更早重置的合格账号，减少配额到期清零的浪费。
-- **粘性会话**：同一对话及其子代理任务尽量留在同一账号，保住服务端上下文缓存，减少不必要的切号。
-- **负载均衡**：按权重把请求分摊给池内可用账号。
+| 平台 | 安装包 | 说明 |
+| :--- | :--- | :--- |
+| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | 打开 DMG，拖进「应用程序」 |
+| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | 打开 DMG，拖进「应用程序」 |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 双击安装，依赖 Microsoft Edge WebView2 运行库 |
+| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 用 `.deb`（如 `linux-x64.deb`），其他发行版用 `.tar.gz` |
 
-你可以自定义 5 小时换号阈值，也可以给每个账号单独配置 HTTP 或 SOCKS5 出站代理，刷新 Token、查额度和发请求都会走对应的代理通道。
+**macOS 首次打开**
 
-![账号额度与调度策略](img/zh/account_quota.png)
+没买苹果开发者公证，拖进「应用程序」后直接点开会被系统报“已损坏”或“无法打开”。先对照 Release 页安装包右侧的 SHA-256 确认文件没下坏，再在终端跑下面这行，只给这一个应用解除隔离（别去全局关 Gatekeeper）：
 
-<details>
-<summary>查看更多账号管理截图（账号池设置 / 客户端切号）</summary>
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
 
-![账号池调度设置](img/zh/account_pool_relay.png)
-![切换客户端登录账号](img/zh/account_switch.png)
+**Windows 安全提示**
 
-</details>
+个人免费工具没买商业代码签名证书，Windows 拦一下很常见：
 
-### 自带 API Key 接入模型（BYOK）
+- **SmartScreen 蓝屏（“Windows 已保护你的电脑”）**：确认包来自官方 Release 且校验无误后，点「更多信息」→「仍要运行」。
+- **Windows Defender 误报隔离**：先在 PowerShell 跑 `Get-FileHash` 核对 SHA-256，一致后把 `%LOCALAPPDATA%\Programs\Antigravity Studio`（以及放安装包的下载目录）加到 **Windows 安全中心 → 病毒和威胁防护 → 管理设置 → 排除项**，不要按 ThreatID 全局放行。
 
-内置 30+ 常见服务商预设，填好 API Key 就能在 Antigravity 里直接调用第三方或本地模型：
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
 
-- 包括 OpenAI、Anthropic、Gemini、Google Vertex AI（支持 API Key 或服务账号 JSON）、DeepSeek、OpenRouter、硅基流动、阿里云百炼、火山引擎方舟、Kimi、智谱，以及 Ollama、LM Studio、vLLM 等本地服务，也支持自由配置任意兼容接口。
-- 支持一键测速与连通性测试、按客户端来源查看官方模型目录，以及自定义上下文窗口和压缩预备线（仅作用于客户端提示压缩时机，不能突破模型真实上下文上限）。
-- 思考过程输出、图片与工具调用按对应模型和服务商的实际能力自动适配。
+**Linux 安装与托盘**
 
-![模型管理](img/zh/model_management.png)
+提供 `x64` 和 `arm64` 的 `.deb` 与 `.tar.gz`。托盘走原生菜单，GNOME 桌面需要装好 AppIndicator / StatusNotifier 扩展才能看到图标。
 
-<details>
-<summary>查看服务商预设列表截图</summary>
+**覆盖升级前先退出旧版**
 
-![服务商预设](img/zh/provider_presets.png)
+点关闭按钮默认只是藏到托盘里，没真退出。手动覆盖安装前先从托盘菜单彻底退出，重要数据随手备一份。
 
-</details>
+## 使用
 
-### 四端接管、运行概览与界面增强
+**三步跑通**
 
-- **一键接管与直连恢复**：自动识别本机已安装的 Antigravity App、IDE、VS Code 插件与 CLI，一键开启代理或恢复官方直连。桌面客户端支持自定义附加启动参数，启动前会先检查代理节点与模型目录状态；CLI 提供复制即用的启动命令。
-- **运行概览与隐私模式**：实时展示客户端到账号/模型的路由连线、在途请求、选号原因、上游实际响应模型与当前生效的模型目录。顶栏可一键开启隐私模式，自动脱敏项目名称、会话标题和账号邮箱。
-- **客户端界面增强（Composer HUD）**：在支持的客户端对话输入框旁嵌入轻量状态栏与悬浮详情，直接看到当前路由账号、剩余额度、首字与生成速度、上下文占用和常见报错提示，并附带一键提示词优化。
-- **子代理分角色路由**：在设置中可为子代理配置全局策略或按角色覆盖（官方默认 / 跟随主会话 / 固定模型），把搜索、浏览等任务分流给更合适的模型。
+1. **先加账号或模型**：去「账号」页登几个 Google 号并打开账号池选好策略；或者去「模型」页挑个预设填上 API Key，把要用的模型打开。
+2. **给客户端开代理**：去「中枢」页点对应客户端的「接入」。用 CLI 的话点「启动命令」复制，在终端里跑 `agy-studio` 就行。
+3. **发条消息确认链路**：切回客户端选模型发一句话，回「中枢」或「日志」看请求有没有正常走通。如果提示重启客户端，记得先保存代码。
 
-![运行概览](img/zh/overview.png)
-
-### 跨端会话整理与 AI 标题
-
-把四个客户端的历史对话汇总到一个列表里，按项目、来源、上下文水位或体积快速筛选搜索，支持展开查看主会话与子代理的父子谱系和开销对比。
-
-遇到默认标题看不清内容时，除了手动改名，也可以点一下让选定模型读取对话内容，提炼几个候选短标题。只有你主动点击生成时，工具才会把对话内容发给对应模型，用之前记得确认内容适合交给该服务商。
-
-![跨端会话管理](img/zh/session_management.png)
-
-<details>
-<summary>查看 AI 标题生成截图</summary>
-
-![AI 标题提炼](img/zh/session_rename_ai.png)
-
-</details>
-
-### 本地用量、调用日志与后台体验
-
-- **用量与速度对比**：按时间范围统计调用次数、Token 拆解（普通输入、内容生成、思考推理、缓存读取）和估算费用，支持自定义模型计费规则，并对比不同模型的首字延迟与生成速度（费用估算仅供参考，不等于服务商实际账单）。
-- **调用日志与网络体检**：日志支持精简表格、时间线和卡片三种视图，配合「网络体检」排查本地代理、上游网络和服务商配置问题。
-- **轻量常驻与安全更新**：提供 macOS / Windows 系统托盘悬浮窗与快捷菜单；开启「轻量模式」后，关闭窗口会释放前端内存并隐藏 macOS Dock 图标；macOS 还支持在菜单栏显示实时运行指标。内建自动更新检查，下载后强制校验 Ed25519 签名与 SHA-256 摘要。
-
-![用量统计](img/zh/usage_statistics.png)
-
-<details>
-<summary>查看调用日志截图</summary>
-
-![调用日志](img/zh/activity_logs.png)
-
-</details>
-
-## 工作原理
+**工作原理**
 
 ```text
 Antigravity 客户端 (App / IDE / CLI / VS Code 插件)
@@ -124,77 +107,106 @@ Antigravity 客户端 (App / IDE / CLI / VS Code 插件)
      Google 官方服务
 ```
 
-## 下载与快速上手
+## 界面截图
 
-### 安装应用
+<details>
+<summary>中枢界面、Composer HUD 状态栏与系统托盘</summary>
 
-到 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下载对应平台的最新版本（将 `<version>` 替换为发布版本号）：
+![客户端界面增强 (Composer HUD)](img/zh/composer_hud.png)
 
-| 平台 | 安装包 | 说明 |
-| :--- | :--- | :--- |
-| macOS · Apple Silicon | `Antigravity-Studio-<version>-macos-arm64.dmg` | 打开 DMG，拖入「应用程序」 |
-| macOS · Intel | `Antigravity-Studio-<version>-macos-x64.dmg` | 打开 DMG，拖入「应用程序」 |
-| Windows · x64 | `Antigravity-Studio-<version>-windows-x64.exe` | 运行安装程序，需系统已安装 Microsoft Edge WebView2 运行库 |
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="系统托盘悬浮窗与轻量模式" width="388">
+</p>
 
-升级前请先彻底退出旧版，再进行覆盖安装。关闭窗口默认只是隐藏到托盘，建议从托盘菜单退出，必要时先备份本地应用数据。
+</details>
 
-### 三步开始使用
+<details>
+<summary>账号配额、调度设置与客户端切号</summary>
 
-1. **配置账号或模型**：在「账号」页添加 Google 账号，按需开启账号池并选好策略；或者在「模型」页选择服务商预设、填入 API Key 并启用模型。
-2. **开启客户端代理**：在「概览」页为要用的客户端打开代理开关；使用 CLI 时复制界面给出的启动命令即可。
-3. **发起对话并确认状态**：在客户端选择模型开始对话，去「概览」或「日志」确认请求已正常走通。如果界面提示重启客户端，记得先保存手头改动。
+![账号额度与调度策略](img/zh/account_quota.png)
+![账号池调度设置](img/zh/account_pool_relay.png)
+![切换客户端登录账号](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>模型管理、服务商预设与子代理路由</summary>
+
+![模型管理](img/zh/model_management.png)
+![服务商预设](img/zh/provider_presets.png)
+![子代理分角色路由](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>跨端会话与 AI 提炼标题</summary>
+
+![跨端会话管理](img/zh/session_management.png)
+![AI 标题提炼](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>用量统计、调用日志、网络体检与常规设置</summary>
+
+![用量统计](img/zh/usage_statistics.png)
+![调用日志](img/zh/activity_logs.png)
+![网络体检](img/zh/health_doctor.png)
+![常规设置](img/zh/settings_general.png)
+
+</details>
 
 ## 常见问题
 
-### 默认端口 8321 被占用怎么办？
+<details>
+<summary>默认端口 8321 被占了怎么办？</summary>
 
-Studio 不会在后台偷偷换端口，以免把已有客户端配置搅乱。去「设置」里改成一个空闲端口，再按界面提示同步更新各个客户端的代理配置就行；还指向旧端口的客户端连不上新地址。
+Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。去「设置 → 网络代理」换个空闲端口，再按提示同步更新客户端的代理配置就行；还指着旧端口的客户端会连不上。
 
-### 自动调度和「切换客户端登录账号」有什么区别？
+</details>
 
-账号池调度只在模型请求发出去时帮你选号，不会改客户端里当前登录的账号。遇到限流或异常时会尝试切换池内其他合格账号，但不能保证每次重试都成功或会话完全不中断。
+<details>
+<summary>账号池自动调度和「切换客户端登录账号」有什么区别？</summary>
 
-手动「切换客户端登录账号」则会更新客户端本地凭据，并按你的勾选重启 Antigravity App、IDE 或整个 VS Code（CLI 需手动重启），操作前记得先保存代码。
+- **账号池调度**：只在模型请求发出去时替你选号，不会动客户端当前登录的账号。撞限流或报错时会试着切到池里别的可用号，但不保证每次重试都无缝成功。
+- **切换客户端登录账号**：会直接改写客户端本地凭据，并按你的勾选重启 Antigravity App、IDE 或整个 VS Code（CLI 要自己在终端重开），切之前记得先保存代码。
 
-### 开了代理，为什么看不到模型或请求失败？
+</details>
 
-按顺序排查这几项通常就能定位：
+<details>
+<summary>开了代理，为什么看不到模型或者发不出去？</summary>
 
-1. 在「模型」页确认目标模型已经启用；
-2. 在「概览」页确认本地代理正在运行，且目标客户端已接入当前端口；
-3. 检查账号实际拥有的模型权限、剩余配额，以及第三方服务商的连通性测试结果；
-4. 用「网络体检」和「日志」看具体报错，必要时保存工作后彻底重启一次客户端。
+按这四步查一遍，基本都能定位：
 
-### 数据存在哪里？哪些内容会离开电脑？
+1. 去「模型」页看目标模型有没有启用；
+2. 去「中枢」页看本地代理在不在跑、客户端有没有接入当前端口；
+3. 看账号本身有没有对应模型权限、还剩多少额度，以及第三方服务商的连通测试结果；
+4. 用「网络体检」和「日志」看具体报错，必要时保存好工作彻底重启一次客户端。
 
-账号凭据、配置、用量统计和调用日志都保存在本机目录中，没有任何遥测上报。只有两类数据会发往外部：一是客户端发出的模型请求（直发 Google 或你配置的服务商，遵循对应的出站代理设置）；二是你主动点击 AI 标题生成或提示词优化时，对应文本会发给你选定的模型。分享日志、截图或备份前，请先去掉 Token、API Key 等敏感信息。
+</details>
 
-### macOS 提示“已损坏”或“无法打开”怎么办？
+<details>
+<summary>数据存在哪？什么东西会发出去？</summary>
 
-这类提示通常是因为安装包尚未经过苹果开发者公证，系统给下载文件加了隔离标记（quarantine），但也可能是下载不完整或文件损坏。请先确认安装包来自本仓库 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 并核对 Release 页面安装包右侧展示的 SHA-256 校验值；确认来源与完整性没问题后，再执行文首的 `xattr` 命令仅对该应用解除隔离。不要为了省事去全局关闭 macOS Gatekeeper。
+账号凭据、配置、用量统计和调用日志都存在你电脑本地，没有任何遥测上报。只有两类内容会离开本机：一是客户端发出的模型请求（直接发往 Google 或你自己配的服务商，走对应的出站代理）；二是你主动点 AI 生成标题或提示词优化时，对应文本会发给你选定的模型。截屏或导出日志分享前，记得先脱敏（中枢顶栏也可以直接开隐私模式）。
 
-### Windows 提示 SmartScreen 拦截或 Windows Defender 误报隔离怎么办？
+</details>
 
-由于本项目为个人免费工具，暂未购买商业代码签名证书，Windows 可能会触发以下两类提示：
+## 支持
 
-1. **蓝色 SmartScreen 提示（“Windows 已保护你的电脑”）**：确认安装包来自本仓库 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 且校验无误后，点击「更多信息」→「仍要运行」即可继续安装。
-2. **Windows Defender 实时保护误报并直接隔离**：未签名的 Go 桌面程序与 NSIS 安装包容易触发 Defender 机器学习启发式误报，且安装包与安装后的主程序可能分别触发拦截。**请勿按 ThreatID 全局放行某类威胁**，建议核验完整性后仅排除安装目录：
-   - 先核对 GitHub Release 页面安装包右侧展示的 SHA-256 校验值（PowerShell）：
-     ```powershell
-     Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
-     ```
-   - 确认哈希与官方 Release 一致后，打开 **Windows 安全中心 → 病毒和威胁防护 → 管理设置 → 排除项 → 添加或删除排除项**，将安装目录 `%LOCALAPPDATA%\Programs\Antigravity Studio`（以及存放安装包的专用下载目录）添加为文件夹排除项，再重新安装。
+觉得顺手就点个 Star。
 
-### Studio 和 Cockpit 怎么选？
+- **问题反馈与建议**：直接提 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues)，附上应用版本、系统版本、复现步骤和脱敏后的报错信息，别把 Token、Key 或私人对话贴上去。
+- **日常交流**：QQ 群 `613214996`（答疑与发版通知）。
 
-Antigravity Studio 侧重桌面端的账号池调度、第三方模型代理以及四个客户端的统一管理；[Antigravity IDE Cockpit](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit) 侧重 IDE 内部的轻量切号和上下文用量查看。看自己需要单用，也可以配合着一起用。
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="Star History" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
 
-## 反馈与社区
+## 许可证与免责声明
 
-- **问题与建议**：欢迎到 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) 反馈。提 Bug 时请附上应用版本、系统版本、复现步骤和脱敏后的报错信息，不要上传 Token、API Key 或私人会话内容。
-- **QQ 交流群**：`613214996`（日常答疑、配置交流与新版本通知）。
-
-## 许可与免责声明
-
-- **许可条款**：详见 [MIT License](LICENSE)。
-- **免责声明**：本项目是独立第三方工具，与 Google 或 Antigravity 官方无任何关联。使用过程中请遵守各服务商的使用条款；多账号调度与独立出站代理无法绕过服务商的权限、配额或风控策略，也不承诺防封号、持续可用或请求不中断。涉及重要账号和数据时，请自行评估风险并做好备份。
+- **许可证**：[MIT License](LICENSE)。
+- **免责声明**：独立第三方工具，与 Google 或 Antigravity 官方没有关联。请遵守各服务商的使用条款；多账号调度和独立出站代理绕不过服务商的权限、配额与风控，也不承诺防封号、持续可用或请求不中断。重要账号和数据请自行评估风险并做好备份。
