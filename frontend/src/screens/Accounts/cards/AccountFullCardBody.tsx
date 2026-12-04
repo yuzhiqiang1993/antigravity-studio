@@ -1,11 +1,8 @@
 import React from 'react';
-import { Repeat, Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
-import repeat from 'react-useanimations/lib/repeat';
-import refresh from 'react-useanimations/lib/refresh';
-import moreVertical from 'react-useanimations/lib/moreVertical';
+import { Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
-import { RefreshIcon, MoreVertIcon } from '../../../components/icons/StudioIcons';
+import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import {
   isProxyValid,
   type AccountCardActions,
@@ -16,11 +13,10 @@ import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,
   BankedResetBadge,
-  CardActionButton,
   ProxyConfigBadge,
 } from './AccountCardBadges';
+import { AccountCardActionsCluster } from './AccountCardActionsCluster';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
-import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
 export interface AccountFullCardBodyProps {
@@ -344,7 +340,7 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
 }
 
 function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: AccountFullCardBodyProps) {
-  const { operationFeedback, t, timeStr, feedbackColor, isRefreshingNow, switchFeedback, feedbackIcon, isSwitching, isAnyActive, isSuspended, refreshFeedback, s } = vm;
+  const { operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
   const { quotaRefreshState } = state;
   return (
     <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
@@ -363,67 +359,14 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
         <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />
       </div>
 
-      <div
-        className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
-          menuOpen || isSwitching || isRefreshingNow
-            ? 'opacity-100'
-            : 'opacity-75 group-hover/card:opacity-100 group-focus-within/card:opacity-100'
-        }`}
-      >
-        <CardActionButton
-          animation={switchFeedback ? undefined : repeat}
-          interaction="click-replay"
-          icon={switchFeedback ? feedbackIcon(switchFeedback) : <Repeat size={14} />}
-          playing={isSwitching}
-          rotating={switchFeedback?.kind == null && switchFeedback != null}
-          tooltip={
-            switchFeedback?.message ??
-            (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
-          }
-          enabled={!isSwitching}
-          onClick={actions.onSetActive}
-        />
-
-        <CardActionButton
-          animation={isRefreshingNow || refreshFeedback ? undefined : refresh}
-          interaction="click-replay"
-          icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={14} />}
-          playing={isRefreshingNow}
-          tooltip={
-            refreshFeedback?.message ??
-            (isRefreshingNow
-              ? t('accountsRefreshingTooltip')
-              : isSuspended
-                ? t('accountsAnomalySuspendedRefreshHint')
-                : t('accountsRefreshThisTooltip'))
-          }
-          enabled={!isRefreshingNow}
-          rotating={isRefreshingNow}
-          onClick={() => {
-            if (!isRefreshingNow) actions.onRefresh();
-          }}
-        />
-
-        <div className="relative">
-          <CardActionButton
-            animation={moreVertical}
-            interaction="hover"
-            icon={<MoreVertIcon size={14} />}
-            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
-            onClick={() => setMenuOpen(true)}
-          />
-          <AccountCardMenu
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            actions={actions}
-            state={state}
-            s={s}
-            t={t}
-            isSuspended={isSuspended}
-            bankedResetCount={vm.bankedResetSummary.activeCount}
-          />
-        </div>
-      </div>
+      <AccountCardActionsCluster
+        actions={actions}
+        menuOpen={menuOpen}
+        setMenuOpen={setMenuOpen}
+        state={state}
+        vm={vm}
+        iconSize={14}
+      />
     </div>
   );
 }
