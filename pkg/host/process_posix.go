@@ -43,11 +43,8 @@ func inspectSignalStatus(err error) ProcessState {
 }
 
 func forceKillProcessTree(ctx context.Context, pid int) error {
-	if err := ctx.Err(); err != nil {
+	if finished, err := hostProcessUnavailable(ctx, pid); finished || err != nil {
 		return err
-	}
-	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
-		return nil
 	}
 	descendants := collectDescendantPids(ctx, pid)
 	// Capture the group before killing its leader. Never signal a shared process group.

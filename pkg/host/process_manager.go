@@ -500,6 +500,17 @@ func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, 
 	return cmd
 }
 
+// hostProcessUnavailable 在上下文已取消时返回错误；进程已退出时返回 true。
+func hostProcessUnavailable(ctx context.Context, pid int) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
+		return true, nil
+	}
+	return false, nil
+}
+
 func waitHostProcessesExited(ctx context.Context, pids []int) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
