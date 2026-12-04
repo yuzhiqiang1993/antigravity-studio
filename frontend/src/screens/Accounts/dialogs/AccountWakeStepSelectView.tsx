@@ -7,6 +7,7 @@ import { AccountTagSearchField } from '../AccountTagSearchField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { maskEmail } from '../../../domain/quota/types';
 import {
+  AccountWakeCustomNote,
   AccountWakeProgress,
   AccountWakeQuotaPills,
   AccountWakeTierBadge,
@@ -277,14 +278,7 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
               >
                 {displayEmail}
               </span>
-              {customNote && (
-                <span
-                  className="truncate text-[12px] font-medium"
-                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
-                >
-                  ({customNote})
-                </span>
-              )}
+              <AccountWakeCustomNote note={customNote} />
             </div>
 
             <AccountWakeTierBadge account={account} snapshot={snapshot} isDark={isDark} />
