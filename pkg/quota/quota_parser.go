@@ -360,24 +360,22 @@ func resetEpochOf(obj map[string]any) *int64 {
 	return nil
 }
 
-func clamp01(v float64) float64 {
-	if v < 0 {
-		return 0
+func clampRange[T ~int | ~float64](v, lo, hi T) T {
+	if v < lo {
+		return lo
 	}
-	if v > 1 {
-		return 1
+	if v > hi {
+		return hi
 	}
 	return v
 }
 
+func clamp01(v float64) float64 {
+	return clampRange(v, 0, 1)
+}
+
 func clampPercent(v int) int {
-	if v < 0 {
-		return 0
-	}
-	if v > 100 {
-		return 100
-	}
-	return v
+	return clampRange(v, 0, 100)
 }
 
 func strPtr(s string) *string {
