@@ -39,38 +39,6 @@ func TestAppVersionMatchesPackagingConfig(t *testing.T) {
 	}
 }
 
-func TestVerifyRejectsInvalidRelease(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		mutate func(t *testing.T, file string)
-		want   string
-	}{
-		{"version", func(t *testing.T, file string) {
-			rewriteManifest(t, file, func(m *UpdateManifest) { m.Version = "1.11.0" })
-		}, "版本不匹配"},
-		{"assetName", func(t *testing.T, file string) {
-			rewriteManifest(t, file, func(m *UpdateManifest) { m.AssetName = "other.dmg" })
-		}, "assetName 不匹配"},
-		{"digest", func(t *testing.T, file string) { writeTestFile(t, file, []byte("tampered")) }, "SHA256 与清单不匹配"},
-		{"size", func(t *testing.T, file string) { rewriteManifest(t, file, func(m *UpdateManifest) { m.Size++ }) }, "文件大小与清单不匹配"},
-		{"missing manifest", func(t *testing.T, file string) { removeTestFile(t, file+".manifest.json") }, "缺少清单"},
-		{"missing signature", func(t *testing.T, file string) {}, "缺少签名侧车"},
-		{"invalid signature", func(t *testing.T, file string) { writeTestFile(t, file+".manifest.json.sig", make([]byte, 64)) }, "公钥验签失败"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			file := filepath.Join(t.TempDir(), "Antigravity-Studio-1.12.0-macos-arm64.dmg")
-			writeTestFile(t, file, []byte("installer fixture"))
-			if err := cmdManifest("1.12.0", file); err != nil {
-				t.Fatal(err)
-			}
-			tc.mutate(t, file)
-			if err := cmdVerify(file, "v1.12.0"); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("want %q, got %v", tc.want, err)
-			}
-		})
-	}
-}
-
 func TestGenerateLatestGHAssets(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "latest.json")
 	assets := []byte(`[{"name":"installer.dmg","url":"https://github.com/owner/repo/releases/download/untagged-draft/installer.dmg","size":42,"contentType":"application/x-apple-diskimage"},{"name":"latest.json"}]`)
@@ -108,34 +76,9 @@ func TestGenerateLatestGHAssets(t *testing.T) {
 	}
 }
 
-func rewriteManifest(t *testing.T, file string, mutate func(*UpdateManifest)) {
-	t.Helper()
-	data, err := os.ReadFile(file + ".manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m UpdateManifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatal(err)
-	}
-	mutate(&m)
-	data, err = json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, file+".manifest.json", data)
-}
-
 func writeTestFile(t *testing.T, path string, data []byte) {
 	t.Helper()
 	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func removeTestFile(t *testing.T, path string) {
-	t.Helper()
-	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -221,6 +164,35 @@ func TestGenerateAndVerifyLatestEmbeddedManifest(t *testing.T) {
 		writeTestFile(t, badLatest, b)
 		if err := verifyLatestWithKey(badLatest, "1.22.0", filesDir, pubPEM); err == nil || !strings.Contains(err.Error(), "正式发布标签") {
 			t.Fatalf("expected draft URL rejection, got %v", err)
+		}
+	})
+
+	// 6. 资产列表混入遗留侧车文件时生成和核验均应拒绝
+	t.Run("legacy sidecar rejected", func(t *testing.T) {
+		for _, suffix := range []string{".manifest.json", ".manifest.json.sig", ".sha256"} {
+			badAssets := []byte(`[
+				{"name":"` + dmg + `","url":"https://github.com/owner/repo/releases/download/untagged-draft/` + dmg + `","size":19,"contentType":"application/x-apple-diskimage"},
+				{"name":"` + dmg + suffix + `","url":"https://github.com/owner/repo/releases/download/untagged-draft/` + dmg + suffix + `","size":12,"contentType":"application/octet-stream"}
+			]`)
+			if err := generateLatestWithOptions("v1.22.0", "notes", "owner/repo", filepath.Join(t.TempDir(), "latest.json"), badAssets, false, filesDir, "", priv, pubPEM); err == nil || !strings.Contains(err.Error(), "遗留侧车") {
+				t.Fatalf("expected legacy sidecar rejection for %s during generate, got %v", suffix, err)
+			}
+
+			badLatest := filepath.Join(t.TempDir(), "latest.json")
+			raw, _ := os.ReadFile(out)
+			var meta LatestMetadata
+			_ = json.Unmarshal(raw, &meta)
+			meta.Assets = append(meta.Assets, ReleaseAsset{
+				Name:        dmg + suffix,
+				DownloadURL: "https://github.com/owner/repo/releases/download/v1.22.0/" + dmg + suffix,
+				SizeBytes:   12,
+				ContentType: "application/octet-stream",
+			})
+			b, _ := json.Marshal(meta)
+			writeTestFile(t, badLatest, b)
+			if err := verifyLatestWithKey(badLatest, "1.22.0", filesDir, pubPEM); err == nil || !strings.Contains(err.Error(), "遗留侧车") {
+				t.Fatalf("expected legacy sidecar rejection for %s during verify, got %v", suffix, err)
+			}
 		}
 	})
 }
