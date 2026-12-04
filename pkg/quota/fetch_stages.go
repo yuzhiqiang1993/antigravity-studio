@@ -144,6 +144,9 @@ func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 	if snapshot.ValidationURL == "" {
 		snapshot.ValidationURL = extractValidationURLFromErrorBody(body)
 	}
+	if snapshot.IneligibleReason == "" {
+		snapshot.IneligibleReason = extractErrorReasonFromErrorBody(body)
+	}
 	return snapshot
 }
 
@@ -432,6 +435,8 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 					if ctx.Err() != nil {
 						break
 					}
+					log.Printf("[Quota] %s (%s) streamGenerateContent 探针异常 (%s, model=%s, attempt=%d): %v",
+						q.account.Profile.Email, q.account.ID, host, probeModel, attempt+1, err)
 					evictIdleConnections(q.client)
 					continue
 				}
@@ -441,9 +446,14 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 				if status == http.StatusOK {
 					if network.CompletedCloudCodeProbe(body) {
 						markInferenceProbeVerified(ctx)
+					} else {
+						log.Printf("[Quota] %s (%s) streamGenerateContent 探针响应未完成 (%s, model=%s): %s",
+							q.account.Profile.Email, q.account.ID, host, probeModel, network.SummarizeCloudCodeErrorBody(body, 200))
 					}
 					break
 				}
+				log.Printf("[Quota] %s (%s) streamGenerateContent 探针 HTTP %d (%s, model=%s, attempt=%d): %s",
+					q.account.Profile.Email, q.account.ID, status, host, probeModel, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
 				if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 					break
 				}

@@ -106,6 +106,8 @@ const TOS_SUSPENSION_RE =
   /tos_violation|terms of service|violation of terms|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|project has been suspended|account_disabled|account_banned/i;
 const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
 const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-association-form';
+const UNSUPPORTED_LOCATION_RE =
+  /UNSUPPORTED_LOCATION|USER_LOCATION_NOT_SUPPORTED|LOCATION_NOT_SUPPORTED|user location is not supported|location is not supported|not (?:currently )?available in your location/i;
 
 const VALIDATION_FIELD_RE = /"?(?:validation_?url|verify_?url|verification_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
@@ -241,7 +243,12 @@ function resolveForbiddenAnomaly(
       : 'HTTP 403 Forbidden';
 
   const ineligibleReason = String(snapshot.ineligibleReason || '').toUpperCase();
-  if (ineligibleReason === 'UNSUPPORTED_LOCATION') {
+  if (
+    ineligibleReason === 'UNSUPPORTED_LOCATION' ||
+    ineligibleReason === 'USER_LOCATION_NOT_SUPPORTED' ||
+    ineligibleReason === 'LOCATION_NOT_SUPPORTED' ||
+    UNSUPPORTED_LOCATION_RE.test(specificError)
+  ) {
     return {
       kind: 'region',
       badgeLabel: s.accountsBadgeRegionUnsupported,
@@ -253,7 +260,10 @@ function resolveForbiddenAnomaly(
     };
   }
 
-  if (/SUBSCRIPTION_REQUIRED|does not have a valid license/i.test(specificError)) {
+  if (
+    ineligibleReason === 'SUBSCRIPTION_REQUIRED' ||
+    /SUBSCRIPTION_REQUIRED|does not have a valid license/i.test(specificError)
+  ) {
     return {
       kind: 'no_license',
       badgeLabel: s.accountsBadgeNoLicense,

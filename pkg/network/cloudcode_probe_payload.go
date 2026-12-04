@@ -58,7 +58,11 @@ func BuildOfficialProbePayload(projectID, modelID, prompt, userAgent string) ([]
 
 func probeMaxOutputTokens(modelID string) int {
 	lower := strings.ToLower(strings.TrimSpace(modelID))
-	for _, token := range []string{"pro", "thinking", "-high", "_high", "-max", "_max", "-xhigh", "_xhigh", "opus"} {
+	for _, token := range []string{
+		"pro", "thinking", "opus",
+		"hydrogen", "carbon", "neon", "argon",
+		"-low", "_low", "-medium", "_medium", "-high", "_high", "-max", "_max", "-xhigh", "_xhigh",
+	} {
 		if strings.Contains(lower, token) {
 			return 128
 		}
@@ -77,7 +81,13 @@ func probeThinkingConfig(modelID string) map[string]any {
 	if !gemini3Or4Pattern.MatchString(lower) || strings.Contains(lower, "lite") {
 		return nil
 	}
-	for _, explicit := range []string{"-high", "_high", "-medium", "_medium", "-max", "_max", "-xhigh", "_xhigh", "-off", "_off"} {
+	for _, explicit := range []string{
+		"-low", "_low", "-minimal", "_minimal",
+		"-medium", "_medium", "-mid", "_mid",
+		"-high", "_high", "-xhigh", "_xhigh", "-x-high", "_x_high",
+		"-max", "_max", "-tiered", "_tiered",
+		"-off", "_off", "-none", "_none",
+	} {
 		if strings.Contains(lower, explicit) {
 			return nil
 		}

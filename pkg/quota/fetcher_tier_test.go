@@ -985,3 +985,105 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		}
 	})
 }
+
+func TestForbidden403ExtractsReasonAndClearsNonSuspensionOnRecovery(t *testing.T) {
+	const location403 = `{"error":{"code":403,"message":"Your current account is not eligible for Gemini Code Assist for individuals because it is not currently available in your location.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"UNSUPPORTED_LOCATION"}]}}`
+
+	t.Run("403 UNSUPPORTED_LOCATION extracts IneligibleReason and preserves Pro cohort evidence", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(location403))
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatalf("NewAccountStore: %v", err)
+		}
+		acc := model.AccountInfo{
+			ID:      "acc-loc-pro",
+			Profile: model.AccountProfile{Email: "loc-pro@example.invalid", Tier: model.TierPro},
+			Status:  model.AccountStatusActive,
+			Tokens:  model.OAuthTokens{AccessToken: "tok-loc"},
+		}
+		if err := accountStore.SaveAccounts([]model.AccountInfo{acc}); err != nil {
+			t.Fatalf("SaveAccounts: %v", err)
+		}
+		if err := accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+			AccountID:               acc.ID,
+			Tier:                    model.TierPro,
+			IsPro:                   true,
+			PaidTierID:              "g1-pro-tier",
+			HasAdvancedModelsCohort: true,
+		}); err != nil {
+			t.Fatalf("SaveQuotaSnapshot: %v", err)
+		}
+
+		refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+		snap, err := refresher.RefreshAccount(context.Background(), acc)
+		if err != nil || snap == nil || !snap.IsForbidden {
+			t.Fatalf("expected forbidden snapshot, got snap=%+v err=%v", snap, err)
+		}
+		if snap.IneligibleReason != "UNSUPPORTED_LOCATION" {
+			t.Fatalf("IneligibleReason = %q, want UNSUPPORTED_LOCATION", snap.IneligibleReason)
+		}
+		if snap.Tier != model.TierPro || !snap.IsPro || snap.PaidTierID != "g1-pro-tier" || !snap.HasAdvancedModelsCohort {
+			t.Fatalf("expected Pro tier and cohort preserved across stage-1 403, got %+v", snap)
+		}
+	})
+
+	t.Run("non-ToS 403 snapshots clear on ordinary control-plane 200 while ToS suspension stays locked", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"},"cloudaicompanionProject":"proj-ok"}`))
+			case "/v1internal:retrieveUserQuotaSummary":
+				_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"gemini":{"buckets":[{"window":"weekly","remainingFraction":0.9}]}}}}`))
+			case "/v1internal:fetchAvailableModels":
+				_, _ = w.Write([]byte(`{"models":{"gemini-2.5-flash":{"quotaInfo":{"remainingFraction":0.9}}}}`))
+			case "/v1internal:streamGenerateContent":
+				http.Error(w, "ordinary refresh must not probe inference", http.StatusInternalServerError)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		t.Setenv(network.EnvCloudCodeURL, srv.URL)
+
+		accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatalf("NewAccountStore: %v", err)
+		}
+		locAcc := model.AccountInfo{ID: "acc-loc", Profile: model.AccountProfile{Email: "loc@example.invalid"}, Status: model.AccountStatusActive, Tokens: model.OAuthTokens{AccessToken: "tok1"}}
+		valAcc := model.AccountInfo{ID: "acc-val", Profile: model.AccountProfile{Email: "val@example.invalid"}, Status: model.AccountStatusActive, Tokens: model.OAuthTokens{AccessToken: "tok2"}}
+		tosMsg := `{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`
+		tosAcc := model.AccountInfo{ID: "acc-tos", Profile: model.AccountProfile{Email: "tos@example.invalid"}, Status: model.AccountStatusError, LastErrorMessage: &tosMsg, Tokens: model.OAuthTokens{AccessToken: "tok3"}}
+		if err := accountStore.SaveAccounts([]model.AccountInfo{locAcc, valAcc, tosAcc}); err != nil {
+			t.Fatalf("SaveAccounts: %v", err)
+		}
+		locErr := location403
+		valErr := `{"error":{"code":403,"message":"Verify your account to continue.","details":[{"reason":"VALIDATION_REQUIRED"}]}}`
+		for _, snap := range []model.AccountQuotaSnapshot{
+			{AccountID: locAcc.ID, IsForbidden: true, ErrorMessage: &locErr},
+			{AccountID: valAcc.ID, IsForbidden: true, IneligibleReason: "VALIDATION_REQUIRED", ErrorMessage: &valErr},
+			{AccountID: tosAcc.ID, IsForbidden: true, ErrorMessage: &tosMsg},
+		} {
+			if err := accountStore.SaveQuotaSnapshot(snap.AccountID, snap); err != nil {
+				t.Fatalf("SaveQuotaSnapshot(%s): %v", snap.AccountID, err)
+			}
+		}
+
+		refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+		for _, acc := range []model.AccountInfo{locAcc, valAcc} {
+			got, err := refresher.RefreshAccount(context.Background(), acc)
+			if err != nil || got == nil || got.IsForbidden || len(got.Models) == 0 {
+				t.Fatalf("expected non-ToS 403 (%s) to clear on 200 control-plane refresh, got snap=%+v err=%v", acc.ID, got, err)
+			}
+		}
+		gotTos, err := refresher.RefreshAccount(context.Background(), tosAcc)
+		if err != nil || gotTos == nil || !gotTos.IsForbidden || len(gotTos.Models) != 0 {
+			t.Fatalf("expected ToS suspension to stay locked on ordinary refresh, got snap=%+v err=%v", gotTos, err)
+		}
+	})
+}

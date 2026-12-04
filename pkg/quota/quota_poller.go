@@ -6,7 +6,6 @@ import (
 	"log"
 	"maps"
 	"math/rand/v2"
-	"net/http"
 	"sync"
 	"time"
 
@@ -342,10 +341,8 @@ func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
 	if AccountNeedsReauth(account, snap) || account.IsSuspended() {
 		return true
 	}
-	if snap != nil && snap.IsForbidden {
-		if snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden) {
-			return true
-		}
+	if IsConfirmedSuspensionSnapshot(snap) {
+		return true
 	}
 	return false
 }

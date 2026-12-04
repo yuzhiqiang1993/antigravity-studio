@@ -210,3 +210,30 @@ func TestCompletedCloudCodeProbe(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildOfficialProbeInnerRequestThinkingAndTokenBudget(t *testing.T) {
+	for _, fixedTierModel := range []string{"gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high"} {
+		req := BuildOfficialProbeInnerRequest(fixedTierModel, "hi")
+		genCfg, _ := req["generationConfig"].(map[string]any)
+		if got := genCfg["maxOutputTokens"]; got != 128 {
+			t.Fatalf("%s maxOutputTokens = %v, want 128", fixedTierModel, got)
+		}
+		if _, exists := genCfg["thinkingConfig"]; exists {
+			t.Fatalf("%s must not inject conflicting thinkingConfig, got %+v", fixedTierModel, genCfg["thinkingConfig"])
+		}
+	}
+
+	flashReq := BuildOfficialProbeInnerRequest("gemini-3-flash", "hi")
+	flashGen, _ := flashReq["generationConfig"].(map[string]any)
+	flashThink, _ := flashGen["thinkingConfig"].(map[string]any)
+	if flashThink["thinkingLevel"] != "LOW" {
+		t.Fatalf("gemini-3-flash thinkingConfig = %+v, want thinkingLevel=LOW", flashThink)
+	}
+
+	g25Req := BuildOfficialProbeInnerRequest("gemini-2.5-flash", "hi")
+	g25Gen, _ := g25Req["generationConfig"].(map[string]any)
+	g25Think, _ := g25Gen["thinkingConfig"].(map[string]any)
+	if g25Think["thinkingBudget"] != 0 {
+		t.Fatalf("gemini-2.5-flash thinkingConfig = %+v, want thinkingBudget=0", g25Think)
+	}
+}

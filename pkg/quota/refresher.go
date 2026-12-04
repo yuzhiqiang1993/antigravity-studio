@@ -323,7 +323,7 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 		latestAccount = *stored
 	}
 	existing, hasExisting := r.accountStore.GetQuotaSnapshot(account.ID)
-	wasSuspended := latestAccount.IsSuspended() || account.IsSuspended() || (hasExisting && existing.IsForbidden)
+	wasSuspended := latestAccount.IsSuspended() || account.IsSuspended() || (hasExisting && IsConfirmedSuspensionSnapshot(&existing))
 
 	message := cause.Error()
 	snapshotErrMsg := &message
@@ -495,7 +495,7 @@ func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, exis
 		(snapshot.Tier != "" && snapshot.Tier != model.TierFree) ||
 		strings.TrimSpace(snapshot.PaidTierID) != "" ||
 		strings.TrimSpace(snapshot.PaidTierName) != "" ||
-		strings.TrimSpace(snapshot.IneligibleReason) != ""
+		strings.TrimSpace(snapshot.IneligibleTierID) != ""
 	if hasNewTierEvidence {
 		return
 	}
@@ -526,7 +526,7 @@ func preserveConfirmedSuspensionState(
 	}
 	if account.IsSuspended() {
 		snapshot.ErrorMessage = account.LastErrorMessage
-	} else if hasExisting && existing.IsForbidden {
+	} else if hasExisting && IsConfirmedSuspensionSnapshot(&existing) {
 		snapshot.ErrorMessage = existing.ErrorMessage
 	} else {
 		return
