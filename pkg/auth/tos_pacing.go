@@ -21,21 +21,7 @@ func sleepRandomDelay(ctx context.Context, minMs, maxMs int) bool {
 		maxMs = minMs
 	}
 	delay := time.Duration(minMs+rand.IntN(maxMs-minMs+1)) * time.Millisecond
-	if delay <= 0 {
-		return true
-	}
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, delay)
 }
 
 var (

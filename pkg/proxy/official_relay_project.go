@@ -21,19 +21,7 @@ import (
 var officialFailoverJitterFn = defaultOfficialFailoverJitter
 
 func defaultOfficialFailoverJitter(ctx context.Context) bool {
-	delay := time.Duration(150+rand.IntN(201)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, time.Duration(150+rand.IntN(201))*time.Millisecond)
 }
 
 func waitOfficialFailoverJitter(ctx context.Context) bool {
@@ -51,19 +39,7 @@ func waitOfficialFailoverJitter(ctx context.Context) bool {
 var relayFailoverDelayFn = defaultRelayFailoverDelay
 
 func defaultRelayFailoverDelay(ctx context.Context) bool {
-	delay := time.Duration(300+rand.IntN(701)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, time.Duration(300+rand.IntN(701))*time.Millisecond)
 }
 
 func waitRelayFailoverDelay(ctx context.Context) bool {

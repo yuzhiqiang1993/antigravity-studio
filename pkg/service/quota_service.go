@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
@@ -62,19 +63,7 @@ type quotaRefreshBatch struct {
 var manualBatchJitterFn = defaultManualBatchJitter
 
 func defaultManualBatchJitter(ctx context.Context) bool {
-	delay := time.Duration(120+rand.IntN(161)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, time.Duration(120+rand.IntN(161))*time.Millisecond)
 }
 
 func waitManualBatchJitter(ctx context.Context) bool {
