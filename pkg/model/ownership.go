@@ -40,13 +40,14 @@ func (r *LaunchReceipt) UnmarshalJSON(data []byte) error {
 	if r.SchemaVersion == 0 {
 		r.SchemaVersion = snake.SchemaVersion
 	}
-	r.AppEndpoint = firstNonEmptyString(camel.AppEndpoint, snake.AppEndpoint)
-	r.CliEndpoint = firstNonEmptyString(camel.CliEndpoint, snake.CliEndpoint)
-	r.IdeEndpoint = firstNonEmptyString(camel.IdeEndpoint, snake.IdeEndpoint)
+	r.AppEndpoint = FirstNonEmpty(camel.AppEndpoint, snake.AppEndpoint)
+	r.CliEndpoint = FirstNonEmpty(camel.CliEndpoint, snake.CliEndpoint)
+	r.IdeEndpoint = FirstNonEmpty(camel.IdeEndpoint, snake.IdeEndpoint)
 	return nil
 }
 
-func firstNonEmptyString(values ...string) string {
+// FirstNonEmpty 返回第一个非空字符串。只含空白的字符串仍然算作有值。
+func FirstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if value != "" {
 			return value
