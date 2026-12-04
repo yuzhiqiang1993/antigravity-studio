@@ -291,7 +291,7 @@ func (f *Fetcher) ClaimBankedQuotaResetContext(
 		cleanRequestID = uuid.NewString()
 	}
 
-	token, attemptedRefresh, err := f.resolveValidAccessToken(ctx, account)
+	token, attemptedRefresh, _, err := f.resolveValidAccessToken(ctx, account)
 	if err != nil {
 		return BankedQuotaResetOutcome{}, err
 	}
@@ -308,35 +308,33 @@ func (f *Fetcher) ClaimBankedQuotaResetContext(
 	return f.executeClaimBankedReset(ctx, account, token, attemptedRefresh, string(payloadBytes))
 }
 
-func (f *Fetcher) resolveValidAccessToken(ctx context.Context, account model.AccountInfo) (string, bool, error) {
+func (f *Fetcher) resolveValidAccessToken(ctx context.Context, account model.AccountInfo) (token string, attemptedRefresh bool, preflightErr error, err error) {
 	if strings.TrimSpace(account.Tokens.AccessToken) == "" && strings.TrimSpace(account.Tokens.RefreshToken) == "" {
-		return "", false, fmt.Errorf("账号暂无可用凭据")
+		return "", false, nil, fmt.Errorf("账号暂无可用凭据")
 	}
-	token := account.Tokens.AccessToken
-	attemptedRefresh := false
-	var preflightErr error
+	token = account.Tokens.AccessToken
 	if account.Tokens.IsExpiringSoon(60) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
 		attemptedRefresh = true
-		newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
-		if err == nil && newToken != "" {
+		newToken, refreshErr := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
+		if refreshErr == nil && newToken != "" {
 			token = newToken
 		} else {
-			preflightErr = err
+			preflightErr = refreshErr
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", attemptedRefresh, ctxErr
+			return "", attemptedRefresh, preflightErr, ctxErr
 		}
 	}
 	if strings.TrimSpace(token) == "" {
 		if preflightErr != nil {
 			if !model.IsPermanentTokenRefreshError(preflightErr) {
-				return "", attemptedRefresh, model.MarkTransientTokenRefreshError(fmt.Errorf("Access Token 续签暂不可用: %w", preflightErr))
+				return "", attemptedRefresh, preflightErr, model.MarkTransientTokenRefreshError(fmt.Errorf("Access Token 续签暂不可用: %w", preflightErr))
 			}
-			return "", attemptedRefresh, fmt.Errorf("Access Token 续签失败: %w", preflightErr)
+			return "", attemptedRefresh, preflightErr, fmt.Errorf("Access Token 续签失败: %w", preflightErr)
 		}
-		return "", attemptedRefresh, fmt.Errorf("无法获取有效的 Access Token")
+		return "", attemptedRefresh, nil, fmt.Errorf("无法获取有效的 Access Token")
 	}
-	return token, attemptedRefresh, nil
+	return token, attemptedRefresh, preflightErr, nil
 }
 
 func (f *Fetcher) executeClaimBankedReset(
