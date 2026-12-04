@@ -6,6 +6,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -25,6 +26,26 @@ type auxiliaryExecutionContext struct {
 	WriteProjectID     network.ProjectIDWriter
 	LocalProxyBaseURL  string
 	ForceLocalProxy    bool
+}
+
+func (e auxiliaryExecutionContext) execution(userAgent func() string, endpoint, clientSource, operationID string) session.AuxiliaryExecution {
+	return session.AuxiliaryExecution{
+		Account:            e.Account,
+		Accounts:           e.Accounts,
+		PreselectedAccount: e.PreselectedAccount,
+		Quotas:             e.Quotas,
+		OfficialModels:     e.OfficialModels,
+		LookupPlaceholder:  e.LookupPlaceholder,
+		HTTPClient:         e.HTTPClient,
+		ClientForAccount:   e.ClientForAccount,
+		WriteProjectID:     e.WriteProjectID,
+		UserAgentProvider:  userAgent,
+		OfficialEndpoint:   endpoint,
+		LocalProxyBaseURL:  e.LocalProxyBaseURL,
+		ForceLocalProxy:    e.ForceLocalProxy,
+		ClientSource:       clientSource,
+		OperationID:        operationID,
+	}
 }
 
 // prepareAuxiliaryExecution 统一为辅助 LLM 任务（提示词优化 / AI 会话标题）装配账号凭据、调度决策与网络客户端，
