@@ -117,17 +117,21 @@ function lookupResolvedProfile(
   return null;
 }
 
+function matchesNormalizedKeys(
+  candidate: string,
+  keys: Array<string | null | undefined>,
+): boolean {
+  return keys.map(normalizeModelCandidate).filter(Boolean).includes(candidate);
+}
+
 function matchesCatalogModel(m: OfficialCatalogModel, candidate: string): boolean {
-  const keys = [
+  return matchesNormalizedKeys(candidate, [
     m.catalog_model_id,
     m.runtime_model_id,
     m.provider_model_id,
     m.canonical_model_id,
     m.base_model_id,
-  ]
-    .map(normalizeModelCandidate)
-    .filter(Boolean);
-  return keys.includes(candidate);
+  ]);
 }
 
 /**
@@ -159,14 +163,15 @@ export function resolveModelContextProfile(
 
     for (const candidate of candidates) {
       for (const variant of config.model_route_variants ?? []) {
-        const variantKeys = [
-          variant.variant_id,
-          variant.runtime_model_id,
-          variant.catalog_model_id,
-        ]
-          .map(normalizeModelCandidate)
-          .filter(Boolean);
-        if (!variantKeys.includes(candidate)) continue;
+        if (
+          !matchesNormalizedKeys(candidate, [
+            variant.variant_id,
+            variant.runtime_model_id,
+            variant.catalog_model_id,
+          ])
+        ) {
+          continue;
+        }
         const binding = variant.binding_id ? bindingById.get(variant.binding_id) : undefined;
         if (!binding) continue;
         if (binding.source !== 'official') {
@@ -178,14 +183,15 @@ export function resolveModelContextProfile(
 
       for (const binding of bindings) {
         if (binding.source === 'official') continue;
-        const bindingKeys = [
-          binding.binding_id,
-          binding.provider_model_id,
-          binding.canonical_model_id,
-        ]
-          .map(normalizeModelCandidate)
-          .filter(Boolean);
-        if (!bindingKeys.includes(candidate)) continue;
+        if (
+          !matchesNormalizedKeys(candidate, [
+            binding.binding_id,
+            binding.provider_model_id,
+            binding.canonical_model_id,
+          ])
+        ) {
+          continue;
+        }
         matchedBYOK = true;
         const physicalLimit = tokenLimitsWindow(binding.token_limits);
         if (physicalLimit != null) return physicalContextProfile(physicalLimit);
