@@ -23,11 +23,7 @@ export { SORTED_HOST_KEYS };
 
 export { getHostMeta, getCliInstallCommand, getCliLaunchCommand } from '../../../domain/overview/hostMeta';
 
-export interface HostChannelColumnProps {
-  hosts: HostDetailedStatus[];
-  activeSessionCounts?: Record<string, number>;
-  actualPort: number;
-  isDark: boolean;
+export interface HostChannelControls {
   operatingHost?: string | null;
   refreshingHost?: string | null;
   selectedHost?: HostKey | null;
@@ -36,6 +32,13 @@ export interface HostChannelColumnProps {
   onControlHost: (hostKey: HostKey, action: string) => void;
   onRefreshHost: (hostKey: HostKey) => void;
   onConfigurePath?: (hostKey: HostKey) => void;
+}
+
+export interface HostChannelColumnProps extends HostChannelControls {
+  hosts: HostDetailedStatus[];
+  activeSessionCounts?: Record<string, number>;
+  actualPort: number;
+  isDark: boolean;
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
   anchorOffsets?: Map<string, number>;
   sessionColors?: Map<string, string>;
