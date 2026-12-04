@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Antigravity Studio
   text: 使用指南
-  tagline: 多账号调度、BYOK 模型代理、四端接入与本地观测——一份照着就能配通的操作手册。
+  tagline: 本地多账号调度、自带 Key 和四个客户端的操作说明。
   image:
     src: /logo.png
     alt: Antigravity Studio
@@ -13,29 +13,29 @@ hero:
       text: 开始阅读
       link: /01-getting-started
     - theme: alt
-      text: 查看全书目录
+      text: 查看目录
       link: /README
     - theme: alt
       text: 下载最新版
       link: https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest
 
 features:
-  - title: 四端一键接入
-    details: 自动识别 Antigravity App、IDE、VS Code 插件与 CLI，一点接入本地网关或切回官方直连。
+  - title: 四个客户端
+    details: App、IDE、VS Code 插件和 CLI。接入本地网关，也可以断开回官方直连。
     link: /02-overview-and-hosts
-  - title: 双额度池与自动调度
-    details: 统一查看 Gemini 和 Claude 池的 5h 与周配额，按故障转移、重置优先、粘性会话或负载均衡自动切号。
+  - title: 账号池
+    details: Gemini 和 Claude 分开看 5 小时、周额度。按故障转移、重置优先、粘性会话或负载均衡选号。
     link: /05-account-pool-scheduling
-  - title: 自带 Key 接第三方与本地模型
-    details: 内置 30+ 预设，支持 OpenAI、Anthropic、Gemini、Vertex AI、DeepSeek、Ollama，可调压缩预备线与超时重试。
+  - title: 自带 Key
+    details: OpenAI、Anthropic、Gemini、Vertex、DeepSeek、Ollama 等。内置预设，也可以自己填地址。
     link: /06-models-and-byok
-  - title: Composer HUD 与子代理分流
-    details: 输入框上方直接看路由账号、余量、速度与上下文占用；按角色或精确类型分流子代理，省下主力额度。
+  - title: 输入框上的状态
+    details: 看当前账号、额度、速度和上下文。子代理可以按角色或精确类型换模型。
     link: /03-composer-hud
-  - title: 跨端会话整理与用量日志
-    details: 四端会话收进一张表，支持深度会话保护清理、AI 起短标题、自定义计费单价与请求详情导出。
+  - title: 会话和用量
+    details: 四个端的会话放在一张表里。清理、改标题、看 Token 和估算费用。
     link: /08-sessions-and-ai-titles
-  - title: 网络体检、托盘与高频排障
-    details: 4 层网络体检快速定位故障环节，系统托盘轻量模式省内存，附按症状速查的排障清单。
+  - title: 网络和托盘
+    details: 四层体检、出站代理、轻量模式，以及一张按症状查的表。
     link: /10-settings-tray-and-faq
 ---
