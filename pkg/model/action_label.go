@@ -178,13 +178,12 @@ func ResolveToolActionLabelForLang(toolName, lang string) string {
 	return "调用工具"
 }
 
-// IsAuxiliaryActionKind 判断是否为后台辅助任务动作。
-func IsAuxiliaryActionKind(kind string) bool {
-	switch strings.TrimSpace(strings.ToLower(kind)) {
+// IsAuxiliaryCompressionState 判断是否为辅助压缩状态。复审动作不在此列。
+func IsAuxiliaryCompressionState(state string) bool {
+	switch state {
 	case "prompt_optimize",
 		"compression_task",
 		"agent_monitoring",
-		"agent_review",
 		"web_search",
 		"terminal_classifier",
 		"title_generation",
@@ -193,6 +192,12 @@ func IsAuxiliaryActionKind(kind string) bool {
 	default:
 		return false
 	}
+}
+
+// IsAuxiliaryActionKind 判断是否为后台辅助任务动作。
+func IsAuxiliaryActionKind(kind string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(kind))
+	return normalized == "agent_review" || IsAuxiliaryCompressionState(normalized)
 }
 
 // ResolveActionLabel 按阶段、动作类型与工具名解析全端一致的动作标签（默认中文）。

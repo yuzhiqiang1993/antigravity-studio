@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // ContextCompressionState 上下文压缩/辅助请求状态。
@@ -86,18 +88,7 @@ func hasCompressedContextSummary(rawBody []byte) bool {
 // 标题生成、联网搜索、终端分类器、
 // 上下文压缩任务都属于后台辅助请求，不得占用新的粘性会话账号。
 func IsAuxiliaryTask(state ContextCompressionState) bool {
-	switch state {
-	case CompressionStateTitleGeneration,
-		CompressionStateChapterTitle,
-		CompressionStateAgentMonitoring,
-		CompressionStateWebSearch,
-		CompressionStateTerminalClassifier,
-		CompressionStateCompressionTask,
-		CompressionStatePromptOptimize:
-		return true
-	default:
-		return false
-	}
+	return model.IsAuxiliaryCompressionState(string(state))
 }
 
 // StudioSessionTitlePurposeSubtype 标识 Studio 后台会话标题生成请求的用途子类型。
