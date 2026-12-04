@@ -62,6 +62,26 @@ type AuxiliaryTextAttempt struct {
 	LocalProxy   bool
 }
 
+// AuxiliaryExecution 是提示词优化、会话标题和底层辅助文本共用的账号与上游通道。
+type AuxiliaryExecution struct {
+	Account            *model.AccountInfo                    `json:"-"`
+	Accounts           []model.AccountInfo                   `json:"-"`
+	PreselectedAccount bool                                  `json:"-"`
+	Quotas             map[string]model.AccountQuotaSnapshot `json:"-"`
+	OfficialModels     []model.OfficialCatalogModel          `json:"-"`
+	LookupPlaceholder  func(string) (string, bool)           `json:"-"`
+	HTTPClient         *http.Client                          `json:"-"`
+	ClientForAccount   func(*model.AccountInfo) *http.Client `json:"-"`
+	WriteProjectID     network.ProjectIDWriter               `json:"-"`
+	UserAgentProvider  func() string                         `json:"-"`
+	OfficialEndpoint   string                                `json:"-"`
+	LocalProxyBaseURL  string                                `json:"-"`
+	// ForceLocalProxy 表示调用方已将 ModelID 解析为 BYOK。
+	ForceLocalProxy bool   `json:"-"`
+	ClientSource    string `json:"-"`
+	OperationID     string `json:"-"`
+}
+
 // AuxiliaryTextRequest 统一的辅助文本生成底层执行入参（提示词优化与会话标题生成共用）。
 type AuxiliaryTextRequest struct {
 	ModelID                 string
@@ -70,22 +90,8 @@ type AuxiliaryTextRequest struct {
 	ConversationID          string
 	Language                string
 	MaxOutputTokensOverride int
-	Account                 *model.AccountInfo
-	Accounts                []model.AccountInfo
-	PreselectedAccount      bool
-	Quotas                  map[string]model.AccountQuotaSnapshot
-	OfficialModels          []model.OfficialCatalogModel
-	LookupPlaceholder       func(string) (string, bool)
-	HTTPClient              *http.Client
-	ClientForAccount        func(*model.AccountInfo) *http.Client
-	WriteProjectID          network.ProjectIDWriter
-	UserAgentProvider       func() string
-	OfficialEndpoint        string
-	LocalProxyBaseURL       string
-	ForceLocalProxy         bool
-	ClientSource            string
-	OperationID             string
-	OnAttempt               func(AuxiliaryTextAttempt)
+	AuxiliaryExecution
+	OnAttempt func(AuxiliaryTextAttempt)
 }
 
 // AuxiliaryTextSpec 定义具体辅助文本任务的协议参数与本地化提示。

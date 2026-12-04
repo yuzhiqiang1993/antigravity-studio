@@ -44,27 +44,13 @@ type TitleRequest struct {
 
 // SessionTitleGenerationRequest 会话标题生成统一入参（复用共享辅助文本生成执行内核）。
 type SessionTitleGenerationRequest struct {
-	TitleRequest      TitleRequest
-	ModelID           string
-	ConversationID    string
-	Language          string
-	IsZh              bool
-	Account           *model.AccountInfo
-	Accounts          []model.AccountInfo
-	PreselectedAccount bool
-	Quotas            map[string]model.AccountQuotaSnapshot
-	OfficialModels    []model.OfficialCatalogModel
-	LookupPlaceholder func(string) (string, bool)
-	HTTPClient        *http.Client
-	ClientForAccount  func(*model.AccountInfo) *http.Client
-	WriteProjectID    network.ProjectIDWriter
-	UserAgentProvider func() string
-	OfficialEndpoint  string
-	LocalProxyBaseURL string
-	ForceLocalProxy   bool
-	ClientSource      string
-	OperationID       string
-	OnAttempt         func(AuxiliaryTextAttempt)
+	TitleRequest       TitleRequest
+	ModelID            string
+	ConversationID     string
+	Language           string
+	IsZh               bool
+	AuxiliaryExecution `json:"-"`
+	OnAttempt          func(AuxiliaryTextAttempt)
 }
 
 var sessionTitleAuxiliarySpec = AuxiliaryTextSpec{
@@ -113,27 +99,13 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 	}
 
 	auxReq := AuxiliaryTextRequest{
-		ModelID:           req.ModelID,
-		SystemPrompt:      BuildTitlePrompt(req.IsZh, titleReq.RequestedCount),
-		UserInput:         string(payloadBytes),
-		ConversationID:    req.ConversationID,
-		Language:          req.Language,
-		Account:           req.Account,
-		Accounts:          req.Accounts,
-		PreselectedAccount: req.PreselectedAccount,
-		Quotas:            req.Quotas,
-		OfficialModels:    req.OfficialModels,
-		LookupPlaceholder: req.LookupPlaceholder,
-		HTTPClient:        req.HTTPClient,
-		ClientForAccount:  req.ClientForAccount,
-		WriteProjectID:    req.WriteProjectID,
-		UserAgentProvider: req.UserAgentProvider,
-		OfficialEndpoint:  req.OfficialEndpoint,
-		LocalProxyBaseURL: req.LocalProxyBaseURL,
-		ForceLocalProxy:   req.ForceLocalProxy,
-		ClientSource:      req.ClientSource,
-		OperationID:       req.OperationID,
-		OnAttempt:         req.OnAttempt,
+		ModelID:            req.ModelID,
+		SystemPrompt:       BuildTitlePrompt(req.IsZh, titleReq.RequestedCount),
+		UserInput:          string(payloadBytes),
+		ConversationID:     req.ConversationID,
+		Language:           req.Language,
+		AuxiliaryExecution: req.AuxiliaryExecution,
+		OnAttempt:          req.OnAttempt,
 	}
 
 	titles, _, err := executeAuxiliaryText(

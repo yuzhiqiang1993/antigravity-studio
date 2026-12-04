@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -28,27 +26,13 @@ type PromptOptimizeAttempt = AuxiliaryTextAttempt
 
 // PromptOptimizeRequest 提示词增强优化入参。
 type PromptOptimizeRequest struct {
-	Text              string                                `json:"text"`
-	Style             string                                `json:"style,omitempty"`
-	ModelID           string                                `json:"model_id"`
-	ConversationID    string                                `json:"conversation_id,omitempty"`
-	Language          string                                `json:"language,omitempty"`
-	Account           *model.AccountInfo                    `json:"-"`
-	Accounts          []model.AccountInfo                   `json:"-"`
-	PreselectedAccount bool                                 `json:"-"`
-	CandidateModels   []string                              `json:"-"` // Deprecated: 仅兼容旧调用方；执行只使用 ModelID。
-	Quotas            map[string]model.AccountQuotaSnapshot `json:"-"`
-	OfficialModels    []model.OfficialCatalogModel          `json:"-"`
-	LookupPlaceholder func(string) (string, bool)           `json:"-"`
-	HTTPClient        *http.Client                          `json:"-"`
-	ClientForAccount  func(*model.AccountInfo) *http.Client `json:"-"`
-	WriteProjectID    network.ProjectIDWriter               `json:"-"`
-	UserAgentProvider func() string                         `json:"-"`
-	OfficialEndpoint  string                                `json:"-"`
-	LocalProxyBaseURL string                                `json:"-"`
-	ForceLocalProxy   bool                                  `json:"-"` // 调用方已将 ModelID 解析为 BYOK。
-	ClientSource      string                                `json:"-"`
-	OperationID       string                                `json:"-"`
+	Text               string `json:"text"`
+	Style              string `json:"style,omitempty"`
+	ModelID            string `json:"model_id"`
+	ConversationID     string `json:"conversation_id,omitempty"`
+	Language           string `json:"language,omitempty"`
+	AuxiliaryExecution `json:"-"`
+	CandidateModels    []string `json:"-"` // Deprecated: 仅兼容旧调用方；执行只使用 ModelID。
 	// OnAttempt 在每次生成尝试结束时同步调用，包含失败、取消、超时和内容解析错误。
 	// 请求构造失败和输入校验失败不回调；回调应快速返回。
 	OnAttempt func(PromptOptimizeAttempt) `json:"-"`
@@ -131,21 +115,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 		ConversationID:          req.ConversationID,
 		Language:                req.Language,
 		MaxOutputTokensOverride: computeOptimizeMaxOutputTokens(rawText),
-		Account:                 req.Account,
-		Accounts:                req.Accounts,
-		PreselectedAccount:      req.PreselectedAccount,
-		Quotas:                  req.Quotas,
-		OfficialModels:          req.OfficialModels,
-		LookupPlaceholder:       req.LookupPlaceholder,
-		HTTPClient:              req.HTTPClient,
-		ClientForAccount:        req.ClientForAccount,
-		WriteProjectID:          req.WriteProjectID,
-		UserAgentProvider:       req.UserAgentProvider,
-		OfficialEndpoint:        req.OfficialEndpoint,
-		LocalProxyBaseURL:       req.LocalProxyBaseURL,
-		ForceLocalProxy:         req.ForceLocalProxy,
-		ClientSource:            req.ClientSource,
-		OperationID:             req.OperationID,
+		AuxiliaryExecution:      req.AuxiliaryExecution,
 		OnAttempt:               req.OnAttempt,
 	}
 
