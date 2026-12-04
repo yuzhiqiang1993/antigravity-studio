@@ -7,6 +7,7 @@ import { SessionScreen } from './screens/Sessions/SessionScreen';
 import { UsageScreen } from './screens/Usage/UsageScreen';
 import { preloadDefaultUsageStats } from './screens/Usage/useUsageQuery';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
+import { HostEnhanceScreen } from './screens/HostEnhance/HostEnhanceScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
 import type { NavTab } from './types';
@@ -100,6 +101,8 @@ export default function App() {
                     onOpenNetworkSettings={openNetworkSettings}
                   />
                 )}
+
+                {currentTab === 'host_enhance' && <HostEnhanceScreen />}
 
                 {currentTab === 'settings' && (
                   <SettingsScreen

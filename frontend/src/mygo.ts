@@ -476,6 +476,7 @@ export interface AppConfig {
   tray_config: TrayTitleConfig;
   subagent_model_policy: SubagentModelPolicy;
   composer_hud: ComposerHUDConfig;
+  host_experiments?: HostExperimentsConfig;
   model_presets?: ModelPreset[];
 }
 
@@ -702,6 +703,25 @@ export interface HostDetailedStatus {
   version_update_url?: string;
   proxy_endpoint: string;
   last_checked_at: number;
+}
+
+/** HostExperimentsConfig 控制本地网关对宿主 /v1internal:listExperiments 响应的实验标志覆写规则。 */
+export interface HostExperimentsConfig {
+  enabled: boolean;
+  overrides?: Record<string, boolean>;
+}
+
+/** HostExperimentsStatus 汇总网关对宿主实验接口的拦截与生效遥测状态。 */
+export interface HostExperimentsStatus {
+  relay_proxy_running: boolean;
+  enabled: boolean;
+  active_override_count: number;
+  intercept_count: number;
+  last_intercepted_at_ms: number;
+  last_applied_count: number;
+  last_upstream_flag_count: number;
+  last_client_source?: string;
+  last_error?: string;
 }
 
 /** HostLaunchPreflightResult Studio 拉起或重启已接管宿主前的模型目录预检回执。 */
@@ -1934,6 +1954,10 @@ export const StudioService = {
   getHostCDPStatus(): Promise<HostCDPStatus[]> {
     return call("StudioService.GetHostCDPStatus");
   },
+  /** GetHostExperimentsStatus 返回本地网关对宿主实验接口的拦截统计与当前覆写配置摘要。 */
+  getHostExperimentsStatus(): Promise<HostExperimentsStatus> {
+    return call("StudioService.GetHostExperimentsStatus");
+  },
   /** GetHosts 扫描并返回宿主环境探测状态 */
   getHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.GetHosts");
@@ -2213,6 +2237,10 @@ export const StudioService = {
   /** SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。 */
   saveConfig(cfg: AppConfig): Promise<void> {
     return call("StudioService.SaveConfig", cfg);
+  },
+  /** SaveHostExperimentsConfig 校验并原子保存宿主实验标志覆写配置。 */
+  saveHostExperimentsConfig(cfg: HostExperimentsConfig): Promise<void> {
+    return call("StudioService.SaveHostExperimentsConfig", cfg);
   },
   /** SaveProviderWithBindings 保存服务商配置及其绑定的全部模型 */
   saveProviderWithBindings(provider: Provider, bindings: ProviderModelBinding[]): Promise<void> {

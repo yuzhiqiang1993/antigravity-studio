@@ -15,7 +15,6 @@ import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSectio
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { StudioSegmented } from "../../components/StudioSegmented";
-import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
 import { useTabContentTransition } from "../../components/motion/motionPrimitives";
 import {
   SETTINGS_SECTION_ORDER,
@@ -112,17 +111,11 @@ function SettingsTabBody({
   switch (activeTab) {
     case "general":
       return (
-        <div className="flex w-full flex-col gap-4">
-          <GeneralSettingsSection
-            config={activeConfig}
-            onUpdateConfig={handleUpdateConfig}
-            onConfigureHostPath={onConfigureHostPath}
-          />
-          <HostComposerCdpPanel
-            variant="settings"
-            onConfigSaved={(cfg) => useConfigStore.getState().patchConfig({ composer_hud: cfg })}
-          />
-        </div>
+        <GeneralSettingsSection
+          config={activeConfig}
+          onUpdateConfig={handleUpdateConfig}
+          onConfigureHostPath={onConfigureHostPath}
+        />
       );
     case "network":
       return <NetworkSettingsTab gateway={gateway} outbound={outbound} />;

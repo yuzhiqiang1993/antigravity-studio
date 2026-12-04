@@ -229,6 +229,13 @@ func IsOfficialCatalogFetchPath(path string) bool {
 		strings.Contains(lower, "fetchavailablemodels")
 }
 
+// IsOfficialExperimentsPath 判定是否为宿主拉取实验配置（listExperiments）的请求。
+func IsOfficialExperimentsPath(path string) bool {
+	lower := strings.ToLower(strings.TrimRight(path, "/"))
+	method := lower[strings.LastIndexAny(lower, "/:")+1:]
+	return method == "listexperiments"
+}
+
 // IsOfficialPassthroughPath 判定是否应走官方云端代码透传（大小写不敏感）。
 func IsOfficialPassthroughPath(path string) bool {
 	lower := strings.ToLower(path)
@@ -244,7 +251,7 @@ func IsAiChatOrCompletionPath(path string, hasExplicitModel bool) bool {
 	method := lower[strings.LastIndexAny(lower, "/:")+1:]
 	switch method {
 	case "loadcodeassist", "onboarduser", "retrieveuserquota", "retrieveuserquotasummary", "getuserstatus", "counttokens",
-		"fetchavailablemodels", "getavailablemodels", "listavailablemodels":
+		"fetchavailablemodels", "getavailablemodels", "listavailablemodels", "listexperiments":
 		return false
 	}
 	if hasExplicitModel {

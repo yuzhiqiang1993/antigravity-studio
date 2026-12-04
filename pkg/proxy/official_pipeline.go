@@ -157,6 +157,11 @@ func (p *officialPipeline) prepareRequest() bool {
 		return true
 	}
 
+	if requestctx.IsOfficialExperimentsPath(p.cleanPath) {
+		s.handleOfficialExperiments(p.w, p.r, p.bodyBytes, p.cleanPath)
+		return true
+	}
+
 	p.selectorEnv, p.hasSelectorEnv = parseModelSelectorEnvelope(p.bodyBytes)
 	p.origExplicitModelID = extractExplicitModelIDFromEnvelope(p.selectorEnv, p.cleanPath)
 	explicitModelID := p.origExplicitModelID

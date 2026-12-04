@@ -311,7 +311,7 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 		s.handleOfficialCatalogRequest(w, r, cleanPath)
 		return
 	}
-	if requestctx.IsOfficialPassthroughPath(r.URL.Path) || requestctx.IsOfficialPassthroughPath(cleanPath) {
+	if requestctx.IsOfficialPassthroughPath(r.URL.Path) || requestctx.IsOfficialPassthroughPath(cleanPath) || requestctx.IsOfficialExperimentsPath(cleanPath) {
 		s.handleOfficialRequest(w, r)
 		return
 	}
