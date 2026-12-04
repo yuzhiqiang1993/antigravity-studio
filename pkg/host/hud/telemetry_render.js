@@ -18,7 +18,7 @@
 
     // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
     var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
-    renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel);
+    renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel, data);
 
     // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要
     var subagentsData = pick(data, "subagents");

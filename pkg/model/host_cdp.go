@@ -227,6 +227,27 @@ type ComposerHUDSubagentSummary struct {
 	Items            []ComposerHUDSubagentItem `json:"items,omitempty"`
 }
 
+// ComposerHUDQuotaWindow 宿主 HUD 展示的单个时间窗口配额（5h / weekly）
+type ComposerHUDQuotaWindow struct {
+	RemainingPercent float64 `json:"remaining_percent"`
+	ResetAtSeconds   int64   `json:"reset_at_seconds,omitempty"`
+	IsExhausted      bool    `json:"is_exhausted,omitempty"`
+}
+
+// ComposerHUDQuotaFamily 宿主 HUD 展示的单个模型族双窗口配额（Gemini / Claude）
+type ComposerHUDQuotaFamily struct {
+	Family   string                  `json:"family"`
+	Weekly   *ComposerHUDQuotaWindow `json:"weekly,omitempty"`
+	FiveHour *ComposerHUDQuotaWindow `json:"five_hour,omitempty"`
+}
+
+// ComposerHUDQuotaSummary 宿主 HUD 弹窗展示的双池配额摘要
+type ComposerHUDQuotaSummary struct {
+	AccountEmail string                   `json:"account_email,omitempty"`
+	IsRelayed    bool                     `json:"is_relayed,omitempty"`
+	Families     []ComposerHUDQuotaFamily `json:"families,omitempty"`
+}
+
 // ComposerHUDMetrics 推送给已注入宿主 Composer HUD 的完整指标快照
 type ComposerHUDMetrics struct {
 	ConversationID string                      `json:"conversation_id,omitempty"`
@@ -238,6 +259,7 @@ type ComposerHUDMetrics struct {
 	Performance    *ComposerHUDPerfMetrics     `json:"performance,omitempty"`
 	Routing        *ComposerHUDRoutingMetrics  `json:"routing,omitempty"`
 	Subagents      *ComposerHUDSubagentSummary `json:"subagents,omitempty"`
+	Quota          *ComposerHUDQuotaSummary    `json:"quota,omitempty"`
 	OptimizeStyle  PromptOptimizeStyle         `json:"optimize_style"`
 	OptimizeModel  string                      `json:"optimize_model,omitempty"`
 	UpdatedAt      int64                       `json:"updated_at"`

@@ -357,10 +357,9 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(doneKV.get('用量'), '328K');
   assert.equal(doneKV.get('费用'), '$0.082');
 
-  const doneCtxStats = statTextMap(hud);
-  assert.equal(doneCtxStats.get('已用上下文'), '136K');
-  assert.equal(doneCtxStats.get('窗口上限'), '200K');
-  assert.equal(doneCtxStats.get('可用余量'), '64K');
+  assert.equal(hud.querySelector('.agy-studio-hud-ctx-pct')?.textContent, '已用 68%');
+  assert.equal(hud.querySelector('.agy-studio-hud-ctx-ratio')?.textContent, '136K / 200K');
+  assert.match(hud.querySelector('.agy-studio-hud-ctx-pop')?.textContent || '', /剩余.*64K/);
 
   const doneMx = matrixTextMap(topHud);
   assert.equal(doneMx.get('输入')?.turnVal, '136K');

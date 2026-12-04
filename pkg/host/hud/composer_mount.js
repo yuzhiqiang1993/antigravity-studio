@@ -116,6 +116,7 @@
 
     if (!hasValidHud) {
       removeAllByAttr(HUD_ATTR);
+      removeAllByAttr("data-studio-hud-portal");
       var hud = buildHUD();
       insertHUDIntoFooter(footer, hud);
     }

@@ -52,6 +52,9 @@
       if (state.topEl && state.topEl.contains(target)) {
         continue;
       }
+      if (state.els && state.els.ctxPop && state.els.ctxPop.contains(target)) {
+        continue;
+      }
       if (inputEl && (target === inputEl || inputEl.contains(target))) {
         continue;
       }
@@ -140,6 +143,9 @@
       return;
     }
     updateCompactMode(state.observedFooter);
+    if (state.els && state.els.ctxSeg && state.els.ctxSeg.classList.contains("is-open")) {
+      alignContextPopover();
+    }
   }
 
   function onHostWakeRefresh() {
@@ -183,7 +189,7 @@
     if (!els || !target) {
       return false;
     }
-    var containers = [els.perfPop, els.subagentPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.subagentTrigger];
+    var containers = [els.perfPop, els.subagentPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.ctxPop, els.topCtxBtn, els.subagentTrigger];
     for (var i = 0; i < containers.length; i += 1) {
       var node = containers[i];
       if (node && typeof node.contains === "function" && node.contains(target)) {
@@ -218,7 +224,7 @@
     if (!isTargetInsideHudPopover(ev.target)) {
       closeAllHudPopovers();
     }
-    if ((state.hudEl && state.hudEl.contains(ev.target)) || (state.topEl && state.topEl.contains(ev.target))) {
+    if ((state.hudEl && state.hudEl.contains(ev.target)) || (state.topEl && state.topEl.contains(ev.target)) || (state.els && state.els.ctxPop && state.els.ctxPop.contains(ev.target))) {
       return;
     }
     var card = findComposerCard(state.observedFooter);
@@ -469,6 +475,7 @@
 
     removeAllByAttr(HUD_ATTR);
     removeAllByAttr(HUD_TOP_ATTR);
+    removeAllByAttr("data-studio-hud-portal");
     cleanupLegacyMarquee();
     removeStyles();
     state.metrics = null;
