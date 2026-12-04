@@ -2,6 +2,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
 import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
+import { appendVisibleTierGroups, computeTierGroupCounts } from '../tierFilterGroups';
 
 export type WakeTranslator = ReturnType<typeof useTranslation>['t'];
 
@@ -10,17 +11,7 @@ export function computeWakeTierCounts(
   accounts: AccountInfo[],
   quotas: Record<string, AccountQuotaSnapshot>,
 ): Record<TierGroup, number> {
-  const counts: Record<TierGroup, number> = {
-    ULTRA: 0,
-    PRO: 0,
-    FREE: 0,
-    UNAVAILABLE: 0,
-    UNKNOWN: 0,
-  };
-  for (const account of accounts) {
-    counts[resolveTierGroup(quotas[account.id], account.status)] += 1;
-  }
-  return counts;
+  return computeTierGroupCounts(accounts, quotas);
 }
 
 /** 构造唤醒选择步的层级筛选选项。 */
@@ -32,18 +23,7 @@ export function buildWakeTierFilterOptions(
   const options: TierFilterOption[] = [
     { value: 'ALL', label: t('accountsTierFilterAll'), count: totalCount },
   ];
-  const groups: Array<[TierGroup, string]> = [
-    ['ULTRA', t('accountsTierGroupUltra')],
-    ['PRO', t('accountsTierGroupPro')],
-    ['FREE', t('accountsTierGroupFree')],
-    ['UNAVAILABLE', t('accountsTierGroupUnavailable')],
-    ['UNKNOWN', t('accountsTierGroupUnknown')],
-  ];
-  for (const [group, label] of groups) {
-    if (tierCounts[group] > 0) {
-      options.push({ value: group, label, count: tierCounts[group] });
-    }
-  }
+  appendVisibleTierGroups(options, t, tierCounts);
   return options;
 }
 
