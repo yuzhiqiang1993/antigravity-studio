@@ -28,17 +28,21 @@ func (p *ProcessManager) CustomLaunchArgsCopy() map[string]string {
 	return out
 }
 
-func (p *ProcessManager) customHostLaunchArgs(hostType model.HostType) string {
-	p.customLaunchArgsMu.RLock()
-	defer p.customLaunchArgsMu.RUnlock()
+func hostSettingWithExtensionAlias(hostType model.HostType, values map[string]string) string {
 	if hostType == model.HostTypeVSCode {
 		hostType = model.HostTypeExtension
 	}
-	raw := strings.TrimSpace(p.customLaunchArgs[string(hostType)])
-	if raw == "" && hostType == model.HostTypeExtension {
-		raw = strings.TrimSpace(p.customLaunchArgs[string(model.HostTypeVSCode)])
+	value := strings.TrimSpace(values[string(hostType)])
+	if value == "" && hostType == model.HostTypeExtension {
+		value = strings.TrimSpace(values[string(model.HostTypeVSCode)])
 	}
-	return raw
+	return value
+}
+
+func (p *ProcessManager) customHostLaunchArgs(hostType model.HostType) string {
+	p.customLaunchArgsMu.RLock()
+	defer p.customLaunchArgsMu.RUnlock()
+	return hostSettingWithExtensionAlias(hostType, p.customLaunchArgs)
 }
 
 func (p *ProcessManager) resolveHostLaunchArgs(hostType model.HostType, extraArgs []string) ([]string, error) {

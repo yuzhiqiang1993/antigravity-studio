@@ -188,14 +188,7 @@ func hostTypeLabel(hostType model.HostType) string {
 func (p *ProcessManager) customHostPath(hostType model.HostType) string {
 	p.customPathsMu.RLock()
 	defer p.customPathsMu.RUnlock()
-	if hostType == model.HostTypeVSCode {
-		hostType = model.HostTypeExtension
-	}
-	custom := strings.TrimSpace(p.customPaths[string(hostType)])
-	if custom == "" && hostType == model.HostTypeExtension {
-		custom = strings.TrimSpace(p.customPaths[string(model.HostTypeVSCode)])
-	}
-	return custom
+	return hostSettingWithExtensionAlias(hostType, p.customPaths)
 }
 
 // SetRemoteDebugLaunch 设置拉起桌面宿主时是否显式附加 --remote-debugging-port=0 参数。
