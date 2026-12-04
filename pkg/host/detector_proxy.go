@@ -85,20 +85,9 @@ func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) (bool
 }
 
 func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int) (bool, error) {
-	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
-	if err != nil {
-		return false, err
-	}
-	defer cancel()
-	settingsFile, err := hostSettingsPath(model.HostTypeExtension)
-	if err != nil {
-		return false, err
-	}
-	if err := store.EnableExtension(port, settingsFile); err != nil {
-		return false, err
-	}
-	delivered, _ := m.applyEndpointWithDeliveryIfTarget(ctx, model.HostTypeExtension, port, false)
-	return delivered, nil
+	return m.injectSettingsProxy(ctx, model.HostTypeExtension, port, func(store *HostOwnershipStore, settingsFile string) error {
+		return store.EnableExtension(port, settingsFile)
+	})
 }
 
 func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) (bool, error) {
@@ -111,22 +100,33 @@ func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) (bool
 }
 
 func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) (bool, error) {
+	return m.injectSettingsProxy(ctx, model.HostTypeIDE, port, func(store *HostOwnershipStore, settingsFile string) error {
+		if err := store.EnableIde(port, settingsFile); err != nil {
+			return err
+		}
+		return store.EnableLaunchIntegration(model.HostTypeIDE, port)
+	})
+}
+
+func (m *HostManager) injectSettingsProxy(
+	ctx context.Context,
+	hostType model.HostType,
+	port int,
+	enable func(store *HostOwnershipStore, settingsFile string) error,
+) (bool, error) {
 	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
 		return false, err
 	}
 	defer cancel()
-	settingsFile, err := hostSettingsPath(model.HostTypeIDE)
+	settingsFile, err := hostSettingsPath(hostType)
 	if err != nil {
 		return false, err
 	}
-	if err := store.EnableIde(port, settingsFile); err != nil {
+	if err := enable(store, settingsFile); err != nil {
 		return false, err
 	}
-	if err := store.EnableLaunchIntegration(model.HostTypeIDE, port); err != nil {
-		return false, err
-	}
-	delivered, _ := m.applyEndpointWithDeliveryIfTarget(ctx, model.HostTypeIDE, port, false)
+	delivered, _ := m.applyEndpointWithDeliveryIfTarget(ctx, hostType, port, false)
 	return delivered, nil
 }
 
