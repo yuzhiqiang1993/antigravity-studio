@@ -49,6 +49,10 @@ type ReleaseInfo struct {
 	Prerelease  bool           `json:"prerelease"`
 	Draft       bool           `json:"draft"`
 	Assets      []ReleaseAsset `json:"assets"`
+	// ManifestB64 内嵌的统一发布清单原始 JSON 字节（Standard Base64）。
+	ManifestB64 string `json:"manifest,omitempty"`
+	// SignatureB64 对 ManifestB64 解码后原始字节的 Ed25519 签名（Standard Base64）。
+	SignatureB64 string `json:"signature,omitempty"`
 }
 
 // CleanVersion 返回去除 v 前缀的版本号。
@@ -87,6 +91,19 @@ type UpdateManifest struct {
 	AssetName string `json:"assetName"`
 	SHA256    string `json:"sha256"`
 	Size      int64  `json:"size"`
+}
+
+// ReleaseManifestAsset 统一发布清单中的单个安装包摘要项。
+type ReleaseManifestAsset struct {
+	AssetName string `json:"assetName"`
+	SHA256    string `json:"sha256"`
+	Size      int64  `json:"size"`
+}
+
+// ReleaseManifest 覆盖单次发布全部公开安装包的统一签名清单。
+type ReleaseManifest struct {
+	Version string                 `json:"version"`
+	Assets  []ReleaseManifestAsset `json:"assets"`
 }
 
 // DownloadedUpdateArtifact 已下载并通过本地摘要校验的安装包。
@@ -136,5 +153,19 @@ func DecodeUpdateManifest(raw []byte) (UpdateManifest, error) {
 	manifest.Version = strings.TrimSpace(manifest.Version)
 	manifest.AssetName = strings.TrimSpace(manifest.AssetName)
 	manifest.SHA256 = strings.ToLower(strings.TrimSpace(manifest.SHA256))
+	return manifest, nil
+}
+
+// DecodeReleaseManifest 解析统一发布清单并规范化版本、文件名和摘要。
+func DecodeReleaseManifest(raw []byte) (ReleaseManifest, error) {
+	var manifest ReleaseManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return manifest, err
+	}
+	manifest.Version = strings.TrimSpace(manifest.Version)
+	for i := range manifest.Assets {
+		manifest.Assets[i].AssetName = strings.TrimSpace(manifest.Assets[i].AssetName)
+		manifest.Assets[i].SHA256 = strings.ToLower(strings.TrimSpace(manifest.Assets[i].SHA256))
+	}
 	return manifest, nil
 }

@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -35,6 +36,17 @@ type UpdateManifest struct {
 	Size      int64  `json:"size"`
 }
 
+type ReleaseManifestAsset struct {
+	AssetName string `json:"assetName"`
+	SHA256    string `json:"sha256"`
+	Size      int64  `json:"size"`
+}
+
+type ReleaseManifest struct {
+	Version string                 `json:"version"`
+	Assets  []ReleaseManifestAsset `json:"assets"`
+}
+
 type ReleaseAsset struct {
 	Name        string `json:"name"`
 	DownloadURL string `json:"browser_download_url"`
@@ -43,14 +55,16 @@ type ReleaseAsset struct {
 }
 
 type LatestMetadata struct {
-	TagName     string         `json:"tag_name"`
-	Name        string         `json:"name"`
-	Body        string         `json:"body"`
-	HTMLURL     string         `json:"html_url"`
-	PublishedAt string         `json:"published_at"`
-	Prerelease  bool           `json:"prerelease"`
-	Draft       bool           `json:"draft"`
-	Assets      []ReleaseAsset `json:"assets"`
+	TagName      string         `json:"tag_name"`
+	Name         string         `json:"name"`
+	Body         string         `json:"body"`
+	HTMLURL      string         `json:"html_url"`
+	PublishedAt  string         `json:"published_at"`
+	Prerelease   bool           `json:"prerelease"`
+	Draft        bool           `json:"draft"`
+	Assets       []ReleaseAsset `json:"assets"`
+	ManifestB64  string         `json:"manifest,omitempty"`
+	SignatureB64 string         `json:"signature,omitempty"`
 }
 
 func calcSHA256(path string) (string, int64, error) {
@@ -112,7 +126,11 @@ func parsePrivateKey(keyStr string) (ed25519.PrivateKey, error) {
 }
 
 func verifyPublicKey(payload, sig []byte) error {
-	block, _ := pem.Decode([]byte(releaseSigningPublicKeyPEM))
+	return verifyPublicKeyPEM(payload, sig, releaseSigningPublicKeyPEM)
+}
+
+func verifyPublicKeyPEM(payload, sig []byte, publicKeyPEM string) error {
+	block, _ := pem.Decode([]byte(publicKeyPEM))
 	if block == nil {
 		return errors.New("内置更新公钥格式非法")
 	}
@@ -130,7 +148,7 @@ func verifyPublicKey(payload, sig []byte) error {
 	return nil
 }
 
-// cmdManifest 为指定二进制文件生成 .manifest.json 与 .sha256
+// cmdManifest 为指定安装包生成 .manifest.json
 func cmdManifest(version, artifactPath string) error {
 	info, err := os.Stat(artifactPath)
 	if err != nil {
@@ -161,12 +179,6 @@ func cmdManifest(version, artifactPath string) error {
 	manifestPath := artifactPath + ".manifest.json"
 	if err := os.WriteFile(manifestPath, data, 0644); err != nil {
 		return fmt.Errorf("写入清单失败: %w", err)
-	}
-
-	// 生成 sha256 校验文件
-	sha256Content := fmt.Sprintf("%s  %s\n", hash, assetName)
-	if err := os.WriteFile(artifactPath+".sha256", []byte(sha256Content), 0644); err != nil {
-		return fmt.Errorf("写入 SHA256 侧车失败: %w", err)
 	}
 
 	fmt.Printf("[Manifest] 已成功生成: %s (SHA256: %s, 大小: %d 字节)\n", manifestPath, hash, size)
@@ -241,14 +253,6 @@ func cmdVerify(artifactPath, expectedVersion string) error {
 		return fmt.Errorf("文件大小与清单不匹配! (实际: %d, 清单: %d)", size, m.Size)
 	}
 
-	checksum, err := os.ReadFile(artifactPath + ".sha256")
-	if err != nil {
-		return fmt.Errorf("读取 SHA256 侧车失败: %w", err)
-	}
-	if strings.TrimSpace(string(checksum)) != hash+"  "+m.AssetName {
-		return errors.New("SHA256 侧车摘要或文件名不匹配")
-	}
-
 	// 校验签名
 	sig, err := os.ReadFile(sigPath)
 	if err != nil {
@@ -263,8 +267,29 @@ func cmdVerify(artifactPath, expectedVersion string) error {
 	return nil
 }
 
+func isInstallerAssetName(name string) bool {
+	return name != "" && name != "latest.json" &&
+		!strings.HasSuffix(name, ".manifest.json") &&
+		!strings.HasSuffix(name, ".manifest.json.sig")
+}
+
+func cleanVersionTag(v string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(v), "v"), "V")
+}
+
 // cmdGenerateLatest 根据已上传或已收集的 assets 列表生成 latest.json
 func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []byte, prerelease bool) error {
+	return generateLatestWithOptions(tagName, bodyContent, repo, outPath, assetsJSON, prerelease, "", "", nil, releaseSigningPublicKeyPEM)
+}
+
+func generateLatestWithOptions(
+	tagName, bodyContent, repo, outPath string,
+	assetsJSON []byte,
+	prerelease bool,
+	filesDir, keyEnv string,
+	overridePrivKey ed25519.PrivateKey,
+	verifyPubKeyPEM string,
+) error {
 	// gh release view --json assets 使用 camelCase；输出仍保持客户端 REST 格式。
 	var assets []struct {
 		Name        string `json:"name"`
@@ -306,6 +331,15 @@ func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []
 		Assets:      filtered,
 	}
 
+	if strings.TrimSpace(filesDir) != "" {
+		manifestB64, sigB64, err := buildSignedEmbeddedManifest(tagName, filtered, filesDir, keyEnv, overridePrivKey, verifyPubKeyPEM)
+		if err != nil {
+			return err
+		}
+		latest.ManifestB64 = manifestB64
+		latest.SignatureB64 = sigB64
+	}
+
 	data, err := json.MarshalIndent(latest, "", "  ")
 	if err != nil {
 		return err
@@ -319,9 +353,187 @@ func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []
 	return nil
 }
 
+func buildSignedEmbeddedManifest(
+	tagName string,
+	assets []ReleaseAsset,
+	filesDir, keyEnv string,
+	overridePrivKey ed25519.PrivateKey,
+	verifyPubKeyPEM string,
+) (string, string, error) {
+	var installers []ReleaseAsset
+	seen := make(map[string]struct{})
+	for _, a := range assets {
+		if !isInstallerAssetName(a.Name) {
+			continue
+		}
+		if filepath.Base(a.Name) != a.Name {
+			return "", "", fmt.Errorf("非法安装包文件名: %q", a.Name)
+		}
+		if _, dup := seen[a.Name]; dup {
+			return "", "", fmt.Errorf("资产列表存在重复安装包: %q", a.Name)
+		}
+		seen[a.Name] = struct{}{}
+		installers = append(installers, a)
+	}
+	if len(installers) == 0 {
+		return "", "", errors.New("未找到任何公开安装包用于生成统一签名清单")
+	}
+	sort.Slice(installers, func(i, j int) bool { return installers[i].Name < installers[j].Name })
+
+	items := make([]ReleaseManifestAsset, 0, len(installers))
+	for _, a := range installers {
+		hash, size, err := calcSHA256(filepath.Join(filesDir, a.Name))
+		if err != nil {
+			return "", "", fmt.Errorf("读取安装包 %s 失败: %w", a.Name, err)
+		}
+		if size != a.SizeBytes {
+			return "", "", fmt.Errorf("安装包 %s 大小不一致: 本地 %d != 远端 %d", a.Name, size, a.SizeBytes)
+		}
+		items = append(items, ReleaseManifestAsset{
+			AssetName: a.Name,
+			SHA256:    strings.ToLower(hash),
+			Size:      size,
+		})
+	}
+
+	manifestBytes, err := json.Marshal(ReleaseManifest{
+		Version: cleanVersionTag(tagName),
+		Assets:  items,
+	})
+	if err != nil {
+		return "", "", err
+	}
+
+	privKey := overridePrivKey
+	if privKey == nil {
+		if keyEnv == "" {
+			keyEnv = "UPDATE_SIGNING_PRIVATE_KEY"
+		}
+		privKey, err = parsePrivateKey(os.Getenv(keyEnv))
+		if err != nil {
+			return "", "", fmt.Errorf("解析签名私钥失败: %w", err)
+		}
+	}
+	sig := ed25519.Sign(privKey, manifestBytes)
+	if verifyPubKeyPEM == "" {
+		verifyPubKeyPEM = releaseSigningPublicKeyPEM
+	}
+	if err := verifyPublicKeyPEM(manifestBytes, sig, verifyPubKeyPEM); err != nil {
+		return "", "", fmt.Errorf("内嵌清单签名自检失败: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(manifestBytes), base64.StdEncoding.EncodeToString(sig), nil
+}
+
+func cmdVerifyLatest(latestPath, expectedVersion, filesDir string) error {
+	return verifyLatestWithKey(latestPath, expectedVersion, filesDir, releaseSigningPublicKeyPEM)
+}
+
+func verifyLatestWithKey(latestPath, expectedVersion, filesDir, publicKeyPEM string) error {
+	cleanVer := cleanVersionTag(expectedVersion)
+	if cleanVer == "" {
+		return errors.New("必须指定期望版本号")
+	}
+	raw, err := os.ReadFile(latestPath)
+	if err != nil {
+		return fmt.Errorf("读取 latest.json 失败: %w", err)
+	}
+	var latest LatestMetadata
+	if err := json.Unmarshal(raw, &latest); err != nil {
+		return fmt.Errorf("解析 latest.json 失败: %w", err)
+	}
+	if latest.Draft {
+		return errors.New("latest.json 不得标记为 draft")
+	}
+	if latest.TagName != "v"+cleanVer {
+		return fmt.Errorf("latest.json tag_name 不匹配: 实际 %q, 期望 %q", latest.TagName, "v"+cleanVer)
+	}
+	if strings.TrimSpace(latest.ManifestB64) == "" || strings.TrimSpace(latest.SignatureB64) == "" {
+		return errors.New("latest.json 缺少内嵌 manifest 或 signature")
+	}
+
+	manifestBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(latest.ManifestB64))
+	if err != nil || len(manifestBytes) == 0 {
+		return errors.New("latest.json manifest Base64 非法或为空")
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(latest.SignatureB64))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return errors.New("latest.json signature Base64 或长度非法")
+	}
+	if err := verifyPublicKeyPEM(manifestBytes, sig, publicKeyPEM); err != nil {
+		return fmt.Errorf("latest.json 公钥验签失败: %w", err)
+	}
+
+	var rm ReleaseManifest
+	if err := json.Unmarshal(manifestBytes, &rm); err != nil {
+		return fmt.Errorf("解析内嵌清单失败: %w", err)
+	}
+	if strings.TrimSpace(rm.Version) != cleanVer {
+		return fmt.Errorf("内嵌清单版本不匹配: 实际 %q, 期望 %q", rm.Version, cleanVer)
+	}
+	if len(rm.Assets) == 0 {
+		return errors.New("内嵌清单资产列表为空")
+	}
+
+	manifestMap := make(map[string]ReleaseManifestAsset, len(rm.Assets))
+	for _, item := range rm.Assets {
+		name := strings.TrimSpace(item.AssetName)
+		if name == "" || filepath.Base(name) != name {
+			return fmt.Errorf("内嵌清单资产名非法: %q", item.AssetName)
+		}
+		if _, dup := manifestMap[name]; dup {
+			return fmt.Errorf("内嵌清单存在重复资产: %q", name)
+		}
+		manifestMap[name] = item
+	}
+
+	assetSeen := make(map[string]struct{})
+	for _, a := range latest.Assets {
+		if !isInstallerAssetName(a.Name) {
+			continue
+		}
+		if _, dup := assetSeen[a.Name]; dup {
+			return fmt.Errorf("latest.json 存在重复安装包: %q", a.Name)
+		}
+		assetSeen[a.Name] = struct{}{}
+
+		expectedSuffix := "/releases/download/" + url.PathEscape(latest.TagName) + "/" + url.PathEscape(a.Name)
+		if strings.Contains(a.DownloadURL, "untagged-") ||
+			!strings.HasPrefix(a.DownloadURL, "https://github.com/") ||
+			!strings.HasSuffix(a.DownloadURL, expectedSuffix) {
+			return fmt.Errorf("安装包 %s 下载地址未指向正式发布标签: %q", a.Name, a.DownloadURL)
+		}
+		entry, ok := manifestMap[a.Name]
+		if !ok {
+			return fmt.Errorf("内嵌清单遗漏安装包: %q", a.Name)
+		}
+		if a.SizeBytes != entry.Size {
+			return fmt.Errorf("latest.json 资产大小与内嵌清单不一致 (%s): %d != %d", a.Name, a.SizeBytes, entry.Size)
+		}
+	}
+	if len(assetSeen) != len(manifestMap) {
+		return fmt.Errorf("latest.json 安装包数量 (%d) 与内嵌清单 (%d) 不一致", len(assetSeen), len(manifestMap))
+	}
+
+	for name, entry := range manifestMap {
+		hash, size, err := calcSHA256(filepath.Join(filesDir, name))
+		if err != nil {
+			return fmt.Errorf("校验本地安装包 %s 失败: %w", name, err)
+		}
+		if size != entry.Size {
+			return fmt.Errorf("安装包 %s 大小与内嵌清单不匹配: %d != %d", name, size, entry.Size)
+		}
+		if !strings.EqualFold(hash, entry.SHA256) {
+			return fmt.Errorf("安装包 %s SHA256 与内嵌清单不匹配: %s != %s", name, hash, entry.SHA256)
+		}
+	}
+
+	fmt.Printf("[VerifyLatest] ✅ latest.json 完备且合法 (版本: %s, 已校验 %d 个安装包)\n", cleanVer, len(manifestMap))
+	return nil
+}
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: go run scripts/sign-manifest.go <manifest|sign|verify|generate-latest> [options]")
+		fmt.Println("用法: go run scripts/sign-manifest.go <manifest|sign|verify|generate-latest|verify-latest> [options]")
 		os.Exit(1)
 	}
 
@@ -376,11 +588,13 @@ func main() {
 		repo := fs.String("repo", "yuzhiqiang1993/antigravity-studio", "目标仓库")
 		out := fs.String("out", "latest.json", "输出路径")
 		assetsFile := fs.String("assets-json", "", "gh release view --json assets 的 assets 数组文件")
+		filesDir := fs.String("files-dir", "", "本地已校验安装包目录（提供时生成内嵌统一签名清单）")
+		keyEnv := fs.String("key-env", "UPDATE_SIGNING_PRIVATE_KEY", "存放私钥的环境变量名")
 		prerelease := fs.Bool("prerelease", false, "是否为预发布")
 		_ = fs.Parse(os.Args[2:])
 
 		if *tag == "" || *assetsFile == "" {
-			fmt.Fprintln(os.Stderr, "用法: -tag <tag> -assets-json <path> [-prerelease]")
+			fmt.Fprintln(os.Stderr, "用法: -tag <tag> -assets-json <path> [-files-dir <dir>] [-prerelease]")
 			os.Exit(1)
 		}
 		bodyContent := ""
@@ -393,17 +607,28 @@ func main() {
 			bodyContent = string(b)
 		}
 
-		var assetsData []byte
-		if *assetsFile != "" {
-			var err error
-			assetsData, err = os.ReadFile(*assetsFile)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "读取 assets 失败: %v\n", err)
-				os.Exit(1)
-			}
+		assetsData, err := os.ReadFile(*assetsFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取 assets 失败: %v\n", err)
+			os.Exit(1)
 		}
 
-		if err := cmdGenerateLatest(*tag, bodyContent, *repo, *out, assetsData, *prerelease); err != nil {
+		if err := generateLatestWithOptions(*tag, bodyContent, *repo, *out, assetsData, *prerelease, *filesDir, *keyEnv, nil, releaseSigningPublicKeyPEM); err != nil {
+			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
+			os.Exit(1)
+		}
+
+	case "verify-latest":
+		fs := flag.NewFlagSet("verify-latest", flag.ExitOnError)
+		latest := fs.String("latest", "", "latest.json 文件路径")
+		version := fs.String("version", "", "期望版本号")
+		filesDir := fs.String("files-dir", "", "本地安装包目录")
+		_ = fs.Parse(os.Args[2:])
+		if *latest == "" || *version == "" || *filesDir == "" {
+			fmt.Fprintln(os.Stderr, "用法: -latest <path> -version <ver> -files-dir <dir>")
+			os.Exit(1)
+		}
+		if err := cmdVerifyLatest(*latest, *version, *filesDir); err != nil {
 			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 			os.Exit(1)
 		}

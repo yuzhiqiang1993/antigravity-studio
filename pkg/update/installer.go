@@ -40,7 +40,7 @@ func verifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact, publicKey
 	if err := verifyManifestSignature(artifact.ManifestBytes, artifact.Signature, publicKey); err != nil {
 		return err
 	}
-	manifest, err := model.DecodeUpdateManifest(artifact.ManifestBytes)
+	manifest, err := resolveSignedManifestEntry(artifact.ManifestBytes, artifact.Manifest.AssetName)
 	if err != nil || manifest != *artifact.Manifest {
 		return errors.New("更新清单与已签名内容不一致")
 	}

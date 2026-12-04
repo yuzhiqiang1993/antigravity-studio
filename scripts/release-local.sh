@@ -113,18 +113,28 @@ done
 if [[ "$DRY_RUN" == false ]]; then
     for file in "${FILES_TO_PROCESS[@]}"; do require_file "$file"; done
 fi
+IFS=. read -r ver_major ver_minor _ <<< "${VERSION%%[-+]*}"
+LEGACY_SIDECARS=false
+if (( ver_major < 1 || (ver_major == 1 && ver_minor < 22) )); then
+    LEGACY_SIDECARS=true
+fi
 UPLOAD_FILES=()
-for file in "${FILES_TO_PROCESS[@]}"; do
-    run go run "$ROOT_DIR/scripts/sign-manifest.go" manifest -version "$VERSION" -file "$file"
-    UPLOAD_FILES+=("$file" "${file}.manifest.json" "${file}.sha256")
-    if [[ "$SKIP_SIGN" == false && -n "${UPDATE_SIGNING_PRIVATE_KEY:-}" ]]; then
-        run go run "$ROOT_DIR/scripts/sign-manifest.go" sign -manifest "${file}.manifest.json" -key-env UPDATE_SIGNING_PRIVATE_KEY
-        run go run "$ROOT_DIR/scripts/sign-manifest.go" verify -version "$VERSION" -file "$file"
-        UPLOAD_FILES+=("${file}.manifest.json.sig")
-    else
-        printf '[INFO] 未签 manifest: %s（由 CI 补签；不上传旧签名）\n' "$file"
-    fi
-done
+if [[ "$LEGACY_SIDECARS" == true ]]; then
+    for file in "${FILES_TO_PROCESS[@]}"; do
+        run go run "$ROOT_DIR/scripts/sign-manifest.go" manifest -version "$VERSION" -file "$file"
+        UPLOAD_FILES+=("$file" "${file}.manifest.json")
+        if [[ "$SKIP_SIGN" == false && -n "${UPDATE_SIGNING_PRIVATE_KEY:-}" ]]; then
+            run go run "$ROOT_DIR/scripts/sign-manifest.go" sign -manifest "${file}.manifest.json" -key-env UPDATE_SIGNING_PRIVATE_KEY
+            run go run "$ROOT_DIR/scripts/sign-manifest.go" verify -version "$VERSION" -file "$file"
+            UPLOAD_FILES+=("${file}.manifest.json.sig")
+        else
+            printf '[INFO] 未签 manifest: %s（由 CI 补签；不上传旧签名）\n' "$file"
+        fi
+    done
+else
+    printf '[INFO] >= v1.22.0 采用极致精简发布：仅上传安装包本体，由 CI 生成内嵌签名的 latest.json\n'
+    UPLOAD_FILES=("${FILES_TO_PROCESS[@]}")
+fi
 if [[ "$DRY_RUN" == false ]]; then
     for file in "${UPLOAD_FILES[@]}"; do require_file "$file"; done
 fi

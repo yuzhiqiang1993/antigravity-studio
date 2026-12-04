@@ -87,6 +87,91 @@ func validateManifest(manifest model.UpdateManifest, asset model.ReleaseAsset, v
 	return nil
 }
 
+func hasEmbeddedManifestFields(release *model.ReleaseInfo) bool {
+	return release != nil && (strings.TrimSpace(release.ManifestB64) != "" || strings.TrimSpace(release.SignatureB64) != "")
+}
+
+func extractEmbeddedManifest(
+	release *model.ReleaseInfo,
+	asset model.ReleaseAsset,
+	expectedVersion, publicKey string,
+) (*model.UpdateManifest, []byte, []byte, error) {
+	if !hasEmbeddedManifestFields(release) {
+		return nil, nil, nil, nil
+	}
+	manifestB64 := strings.TrimSpace(release.ManifestB64)
+	signatureB64 := strings.TrimSpace(release.SignatureB64)
+	if manifestB64 == "" || signatureB64 == "" {
+		return nil, nil, nil, errors.New("内嵌更新签名材料不完整")
+	}
+	manifestBytes, err := base64.StdEncoding.DecodeString(manifestB64)
+	if err != nil || len(manifestBytes) == 0 || len(manifestBytes) > maxSidecarBytes {
+		return nil, nil, nil, errors.New("内嵌更新清单编码或大小非法")
+	}
+	sig, err := base64.StdEncoding.DecodeString(signatureB64)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return nil, nil, nil, errors.New("内嵌更新签名编码或长度非法")
+	}
+	if publicKey == "" {
+		publicKey = releaseSigningPublicKeyPEM
+	}
+	if err := verifyManifestSignature(manifestBytes, sig, publicKey); err != nil {
+		return nil, nil, nil, err
+	}
+	entry, err := resolveSignedManifestEntry(manifestBytes, asset.Name)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if strings.TrimSpace(expectedVersion) == "" {
+		expectedVersion = release.CleanVersion()
+	}
+	if err := validateManifest(entry, asset, expectedVersion); err != nil {
+		return nil, nil, nil, err
+	}
+	if asset.SizeBytes > 0 && asset.SizeBytes != entry.Size {
+		return nil, nil, nil, fmt.Errorf("更新清单大小与资产不一致: %d != %d", entry.Size, asset.SizeBytes)
+	}
+	return &entry, manifestBytes, sig, nil
+}
+
+func resolveSignedManifestEntry(manifestBytes []byte, expectedAssetName string) (model.UpdateManifest, error) {
+	if strings.TrimSpace(expectedAssetName) == "" {
+		return model.UpdateManifest{}, errors.New("更新清单目标资产名为空")
+	}
+	rm, err := model.DecodeReleaseManifest(manifestBytes)
+	if err != nil {
+		return model.UpdateManifest{}, fmt.Errorf("解析更新清单失败: %w", err)
+	}
+	if len(rm.Assets) > 0 {
+		var matched *model.ReleaseManifestAsset
+		for i := range rm.Assets {
+			if rm.Assets[i].AssetName == expectedAssetName {
+				if matched != nil {
+					return model.UpdateManifest{}, fmt.Errorf("统一清单存在重复资产: %s", expectedAssetName)
+				}
+				matched = &rm.Assets[i]
+			}
+		}
+		if matched == nil {
+			return model.UpdateManifest{}, fmt.Errorf("统一清单缺少目标资产: %s", expectedAssetName)
+		}
+		return model.UpdateManifest{
+			Version:   rm.Version,
+			AssetName: matched.AssetName,
+			SHA256:    matched.SHA256,
+			Size:      matched.Size,
+		}, nil
+	}
+	single, err := model.DecodeUpdateManifest(manifestBytes)
+	if err != nil {
+		return model.UpdateManifest{}, fmt.Errorf("解析更新清单失败: %w", err)
+	}
+	if single.AssetName != expectedAssetName {
+		return model.UpdateManifest{}, fmt.Errorf("更新清单资产名不匹配: %s", single.AssetName)
+	}
+	return single, nil
+}
+
 func verifyManifestSignature(payload, signature []byte, publicKeyPEM string) error {
 	block, _ := pem.Decode([]byte(publicKeyPEM))
 	if block == nil {

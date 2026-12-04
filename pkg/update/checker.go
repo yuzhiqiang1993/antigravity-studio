@@ -104,14 +104,18 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 // ResolvePlatformAsset selects exact platform names with complete signing metadata.
 // Historical filenames are accepted only from the 1.12.0 release boundary onward.
 func ResolvePlatformAsset(release *model.ReleaseInfo, goos, goarch string) *model.ReleaseAsset {
-	asset := resolvePlatformCandidate(release, goos, goarch)
-	if asset == nil || !hasSignatureMetadata(release, asset) {
+	return resolvePlatformAssetWithKey(release, goos, goarch, releaseSigningPublicKeyPEM)
+}
+
+func resolvePlatformAssetWithKey(release *model.ReleaseInfo, goos, goarch, publicKey string) *model.ReleaseAsset {
+	asset := resolvePlatformCandidateWithKey(release, goos, goarch, publicKey)
+	if asset == nil || !hasSignatureMetadataWithKey(release, asset, publicKey) {
 		return nil
 	}
 	return asset
 }
 
-func resolvePlatformCandidate(release *model.ReleaseInfo, goos, goarch string) *model.ReleaseAsset {
+func resolvePlatformCandidateWithKey(release *model.ReleaseInfo, goos, goarch, publicKey string) *model.ReleaseAsset {
 	if release == nil || release.Draft {
 		return nil
 	}
@@ -121,7 +125,7 @@ func resolvePlatformCandidate(release *model.ReleaseInfo, goos, goarch string) *
 		if asset == nil || asset.SizeBytes <= 0 || validateAssetURL(asset.DownloadURL) != nil {
 			continue
 		}
-		if hasSignatureMetadata(release, asset) {
+		if hasSignatureMetadataWithKey(release, asset, publicKey) {
 			return asset
 		}
 		if unsigned == nil {
@@ -198,7 +202,11 @@ func uniqueAsset(release *model.ReleaseInfo, name string) *model.ReleaseAsset {
 
 // Presence is only a preflight gate, not proof of trust. Downloader verifies the
 // signed bytes, version, final asset name, size and digest before publishing a file.
-func hasSignatureMetadata(release *model.ReleaseInfo, asset *model.ReleaseAsset) bool {
+func hasSignatureMetadataWithKey(release *model.ReleaseInfo, asset *model.ReleaseAsset, publicKey string) bool {
+	if hasEmbeddedManifestFields(release) {
+		manifest, _, _, err := extractEmbeddedManifest(release, *asset, release.CleanVersion(), publicKey)
+		return err == nil && manifest != nil
+	}
 	for _, suffix := range []string{manifestSuffix, signatureSuffix} {
 		sidecar := uniqueAsset(release, asset.Name+suffix)
 		if sidecar == nil || sidecar.SizeBytes <= 0 || sidecar.DownloadURL != siblingURL(asset.DownloadURL, asset.Name+suffix) {
@@ -215,6 +223,10 @@ func BuildResult(release *model.ReleaseInfo, currentVersion string) *model.Updat
 
 // BuildResultResolved 以显式平台/架构组装结果，便于测试与交叉验证。
 func BuildResultResolved(release *model.ReleaseInfo, currentVersion, goos, goarch string) *model.UpdateCheckResult {
+	return buildResultResolvedWithKey(release, currentVersion, goos, goarch, releaseSigningPublicKeyPEM)
+}
+
+func buildResultResolvedWithKey(release *model.ReleaseInfo, currentVersion, goos, goarch, publicKey string) *model.UpdateCheckResult {
 	result := &model.UpdateCheckResult{
 		HasUpdate:      release != nil,
 		CurrentVersion: currentVersion,
@@ -233,8 +245,8 @@ func BuildResultResolved(release *model.ReleaseInfo, currentVersion, goos, goarc
 	if release.PublishedAt != nil {
 		result.PublishedAt = *release.PublishedAt
 	}
-	if asset := resolvePlatformCandidate(release, goos, goarch); asset != nil {
-		if hasSignatureMetadata(release, asset) {
+	if asset := resolvePlatformCandidateWithKey(release, goos, goarch, publicKey); asset != nil {
+		if hasSignatureMetadataWithKey(release, asset, publicKey) {
 			result.DownloadURL = asset.DownloadURL
 		}
 		result.AssetName = asset.Name

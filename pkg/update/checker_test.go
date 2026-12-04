@@ -542,3 +542,202 @@ func TestDownloadOpenHeaderTimeout(t *testing.T) {
 		t.Fatalf("expected errDownloadReadIdleTimeout when response header stalls, got: %v", err)
 	}
 }
+
+func testKeyPair(t *testing.T) (string, ed25519.PrivateKey) {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), privateKey
+}
+
+func embeddedReleaseFixture(t *testing.T, privKey ed25519.PrivateKey, version string, rm model.ReleaseManifest, assets ...model.ReleaseAsset) *model.ReleaseInfo {
+	t.Helper()
+	raw, err := json.Marshal(rm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &model.ReleaseInfo{
+		TagName:      "v" + version,
+		HTMLURL:      "https://github.com/example/releases/tag/v" + version,
+		Assets:       assets,
+		ManifestB64:  base64.StdEncoding.EncodeToString(raw),
+		SignatureB64: base64.StdEncoding.EncodeToString(ed25519.Sign(privKey, raw)),
+	}
+}
+
+func TestEmbeddedManifestResolutionAndRejection(t *testing.T) {
+	pubKey, privKey := testKeyPair(t)
+	dmgName := "Antigravity-Studio-1.22.0-macos-arm64.dmg"
+	exeName := "Antigravity-Studio-1.22.0-windows-x64.exe"
+	dmgPayload := []byte("macos-dmg-payload")
+	exePayload := []byte("windows-exe-payload")
+	dmgHash := sha256.Sum256(dmgPayload)
+	exeHash := sha256.Sum256(exePayload)
+
+	dmgAsset := model.ReleaseAsset{Name: dmgName, DownloadURL: "https://github.com/example/releases/download/v1.22.0/" + dmgName, SizeBytes: int64(len(dmgPayload))}
+	exeAsset := model.ReleaseAsset{Name: exeName, DownloadURL: "https://github.com/example/releases/download/v1.22.0/" + exeName, SizeBytes: int64(len(exePayload))}
+	validRM := model.ReleaseManifest{
+		Version: "1.22.0",
+		Assets: []model.ReleaseManifestAsset{
+			{AssetName: dmgName, SHA256: hex.EncodeToString(dmgHash[:]), Size: dmgAsset.SizeBytes},
+			{AssetName: exeName, SHA256: hex.EncodeToString(exeHash[:]), Size: exeAsset.SizeBytes},
+		},
+	}
+
+	r := embeddedReleaseFixture(t, privKey, "1.22.0", validRM, dmgAsset, exeAsset)
+	if got := resolvePlatformAssetWithKey(r, "darwin", "arm64", pubKey); got == nil || got.Name != dmgName {
+		t.Fatalf("expected embedded manifest to select %s, got %+v", dmgName, got)
+	}
+	res := buildResultResolvedWithKey(r, "1.21.0", "windows", "amd64", pubKey)
+	if !res.HasUpdate || res.DownloadURL != exeAsset.DownloadURL || res.AssetName != exeName {
+		t.Fatalf("expected embedded manifest DownloadURL, got %+v", res)
+	}
+
+	// 内嵌字段存在但失效时，即使存在旧侧车也绝不回退。
+	rWithLegacySidecars := func() *model.ReleaseInfo {
+		rel := embeddedReleaseFixture(t, privKey, "1.22.0", validRM,
+			dmgAsset, releaseAsset(dmgName+manifestSuffix), releaseAsset(dmgName+signatureSuffix),
+		)
+		return rel
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*model.ReleaseInfo)
+	}{
+		{"forged signature", func(rel *model.ReleaseInfo) {
+			rel.SignatureB64 = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+		}},
+		{"missing signature", func(rel *model.ReleaseInfo) { rel.SignatureB64 = "" }},
+		{"version mismatch", func(rel *model.ReleaseInfo) {
+			bad := validRM
+			bad.Version = "1.23.0"
+			*rel = *embeddedReleaseFixture(t, privKey, "1.22.0", bad, rel.Assets...)
+		}},
+		{"missing target asset in manifest", func(rel *model.ReleaseInfo) {
+			bad := model.ReleaseManifest{Version: "1.22.0", Assets: validRM.Assets[1:]}
+			*rel = *embeddedReleaseFixture(t, privKey, "1.22.0", bad, rel.Assets...)
+		}},
+		{"duplicate asset in manifest", func(rel *model.ReleaseInfo) {
+			bad := model.ReleaseManifest{Version: "1.22.0", Assets: []model.ReleaseManifestAsset{validRM.Assets[0], validRM.Assets[0]}}
+			*rel = *embeddedReleaseFixture(t, privKey, "1.22.0", bad, rel.Assets...)
+		}},
+		{"size mismatch", func(rel *model.ReleaseInfo) {
+			bad := validRM
+			bad.Assets = []model.ReleaseManifestAsset{{AssetName: dmgName, SHA256: validRM.Assets[0].SHA256, Size: dmgAsset.SizeBytes + 1}, validRM.Assets[1]}
+			*rel = *embeddedReleaseFixture(t, privKey, "1.22.0", bad, rel.Assets...)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rel := rWithLegacySidecars()
+			tc.mutate(rel)
+			if got := resolvePlatformAssetWithKey(rel, "darwin", "arm64", pubKey); got != nil {
+				t.Fatalf("expected invalid embedded manifest %q to be rejected without fallback, got %+v", tc.name, got)
+			}
+			res := buildResultResolvedWithKey(rel, "1.21.0", "darwin", "arm64", pubKey)
+			if res.DownloadURL != "" {
+				t.Fatalf("expected empty DownloadURL on invalid embedded manifest %q, got %q", tc.name, res.DownloadURL)
+			}
+		})
+	}
+}
+
+func TestDownloadFromReleaseEmbeddedAndLegacyFallback(t *testing.T) {
+	pubKey, privKey := testKeyPair(t)
+	dmgName := "Antigravity-Studio-1.22.0-macos-arm64.dmg"
+	payload := []byte("embedded-trusted-installer")
+	digest := sha256.Sum256(payload)
+	asset := model.ReleaseAsset{
+		Name:        dmgName,
+		DownloadURL: "https://github.com/example/releases/download/v1.22.0/" + dmgName,
+		SizeBytes:   int64(len(payload)),
+	}
+	rm := model.ReleaseManifest{
+		Version: "1.22.0",
+		Assets:  []model.ReleaseManifestAsset{{AssetName: dmgName, SHA256: hex.EncodeToString(digest[:]), Size: asset.SizeBytes}},
+	}
+	release := embeddedReleaseFixture(t, privKey, "1.22.0", rm, asset)
+
+	dir := t.TempDir()
+	d := NewDownloader(dir)
+	d.signingKey = pubKey
+	sidecarCalls, bodyCalls := 0, 0
+	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, manifestSuffix) || strings.HasSuffix(r.URL.Path, signatureSuffix) {
+			sidecarCalls++
+			return fakeResponse(r, 404, nil), nil
+		}
+		bodyCalls++
+		return fakeResponse(r, 200, payload), nil
+	})
+
+	artifact, err := d.DownloadFromRelease(context.Background(), release, asset, nil)
+	if err != nil {
+		t.Fatalf("DownloadFromRelease failed: %v", err)
+	}
+	if sidecarCalls != 0 || bodyCalls != 1 {
+		t.Fatalf("expected 0 sidecar requests and 1 body request, got sidecar=%d body=%d", sidecarCalls, bodyCalls)
+	}
+	if err := verifyDownloadedArtifact(*artifact, pubKey); err != nil {
+		t.Fatalf("verifyDownloadedArtifact failed: %v", err)
+	}
+
+	// 二次调用应直接命中本地缓存，不再请求网络。
+	cached, err := d.DownloadFromRelease(context.Background(), release, asset, nil)
+	if err != nil || cached == nil {
+		t.Fatalf("expected cached artifact on second DownloadFromRelease, got err=%v", err)
+	}
+	if bodyCalls != 1 {
+		t.Fatalf("expected cache hit without extra body fetch, got bodyCalls=%d", bodyCalls)
+	}
+
+	// 篡改本地缓存后应拒绝验签。
+	if err := os.WriteFile(artifact.FilePath, []byte("tampered"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyDownloadedArtifact(*artifact, pubKey); err == nil {
+		t.Fatal("expected verifyDownloadedArtifact to reject tampered file")
+	}
+
+	// 无内嵌字段的旧 Release 应通过 DownloadFromRelease 回退到每包侧车下载。
+	legacyName := "Antigravity-Studio-1.20.0-macos-arm64.dmg"
+	legacyAsset := model.ReleaseAsset{
+		Name:        legacyName,
+		DownloadURL: "https://github.com/example/releases/download/v1.20.0/" + legacyName,
+		SizeBytes:   int64(len(payload)),
+	}
+	legacyManifestRaw, _ := json.Marshal(model.UpdateManifest{
+		Version: "1.20.0", AssetName: legacyName, SHA256: hex.EncodeToString(digest[:]), Size: legacyAsset.SizeBytes,
+	})
+	legacySig := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(privKey, legacyManifestRaw)))
+	legacyRelease := &model.ReleaseInfo{
+		TagName: "v1.20.0",
+		Assets:  []model.ReleaseAsset{legacyAsset, releaseAsset(legacyName + manifestSuffix), releaseAsset(legacyName + signatureSuffix)},
+	}
+	legacyDir := t.TempDir()
+	ld := NewDownloader(legacyDir)
+	ld.signingKey = pubKey
+	legacySidecars := 0
+	ld.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, signatureSuffix):
+			legacySidecars++
+			return fakeResponse(r, 200, legacySig), nil
+		case strings.HasSuffix(r.URL.Path, manifestSuffix):
+			legacySidecars++
+			return fakeResponse(r, 200, legacyManifestRaw), nil
+		default:
+			return fakeResponse(r, 200, payload), nil
+		}
+	})
+	if _, err := ld.DownloadFromRelease(context.Background(), legacyRelease, legacyAsset, nil); err != nil || legacySidecars != 2 {
+		t.Fatalf("expected legacy release fallback to fetch 2 sidecars, err=%v sidecars=%d", err, legacySidecars)
+	}
+}
