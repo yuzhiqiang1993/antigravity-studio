@@ -27,41 +27,19 @@ type SessionDBBackgroundTask struct {
 
 // ReadSessionDBBackgroundTasks 轻量读取会话物理库中仍在运行的非守护后台任务列表（与活步骤共用 .db/.db-wal 签名缓存）。
 func ReadSessionDBBackgroundTasks(dbFile string) ([]SessionDBBackgroundTask, bool) {
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
-
-	updatedAtMs, ok := sessionDBModTimeMillis(dbFile)
-	if !ok {
-		return nil, false
-	}
-	sig, hasSig := sessionDBFileSignature(dbFile)
-	if hasSig {
-		sessionDBHUDMu.Lock()
-		if hudCached, hit := sessionDBHUDCache[dbFile]; hit && hudCached.sig == sig {
-			tasks := cloneSessionDBBackgroundTasks(hudCached.detail.BackgroundTasks)
-			sessionDBHUDMu.Unlock()
+	return loadSessionDBLiveView(dbFile,
+		func(entry sessionDBHUDCacheEntry) ([]SessionDBBackgroundTask, bool) {
+			tasks := cloneSessionDBBackgroundTasks(entry.detail.BackgroundTasks)
 			return tasks, len(tasks) > 0
-		}
-		if stepCached, hit := sessionDBLiveStepCache[dbFile]; hit && stepCached.sig == sig {
-			tasks := cloneSessionDBBackgroundTasks(stepCached.bgTasks)
-			sessionDBHUDMu.Unlock()
+		},
+		func(entry sessionDBLiveStepCacheEntry) ([]SessionDBBackgroundTask, bool) {
+			tasks := cloneSessionDBBackgroundTasks(entry.bgTasks)
 			return tasks, len(tasks) > 0
-		}
-		sessionDBHUDMu.Unlock()
-	}
-
-	db, err := openSessionDBReadOnly(dbFile)
-	if err != nil {
-		return nil, false
-	}
-	defer db.Close()
-
-	liveStep := querySessionDBLiveStep(db, updatedAtMs)
-	bgTasks := querySessionDBBackgroundTasks(db, updatedAtMs)
-	if hasSig {
-		storeSessionDBLiveStepCache(dbFile, sig, liveStep, bgTasks)
-	}
-	return bgTasks, len(bgTasks) > 0
+		},
+		func(_ *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) ([]SessionDBBackgroundTask, bool) {
+			return bgTasks, len(bgTasks) > 0
+		},
+	)
 }
 
 func cloneSessionDBBackgroundTasks(src []SessionDBBackgroundTask) []SessionDBBackgroundTask {
