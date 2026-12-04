@@ -186,3 +186,44 @@ export const TrayFooterBar: React.FC<TrayFooterBarProps> = ({
     </div>
   </footer>
 );
+
+/** 托盘里的内联分段按钮，选中项使用表面底色和强调字色。 */
+export function TrayInlineSegment<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
+      style={{
+        background:
+          'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
+        border:
+          '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+      }}
+    >
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onChange(opt.value)}
+            className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+              active
+                ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
+                : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

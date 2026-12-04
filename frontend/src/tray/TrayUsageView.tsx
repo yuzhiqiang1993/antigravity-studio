@@ -14,6 +14,7 @@ import {
   type TrayCopy,
   type TrayTimeRange,
 } from './trayTokens';
+import { TrayInlineSegment } from './TrayShellChrome';
 import { TrayUsageModelsTab } from './TrayUsageModelsTab';
 import { TrayUsageTrendTab } from './TrayUsageTrendTab';
 
@@ -61,34 +62,14 @@ function UsageRangeHeader({ isEn, timeRange, onTimeRangeChange, totalConversatio
         </span>
       </div>
 
-      <div
-        className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
-        style={{
-          background:
-            'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
-          border:
-            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-        }}
-      >
-        {(['today', '7d', '30d'] as TrayTimeRange[]).map((rng) => {
-          const active = timeRange === rng;
-          const label = isEn ? COMPACT_TIME_LABELS_EN[rng] : COMPACT_TIME_LABELS_ZH[rng];
-          return (
-            <button
-              key={rng}
-              type="button"
-              onClick={() => onTimeRangeChange(rng)}
-              className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
-                  : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <TrayInlineSegment
+        options={(['today', '7d', '30d'] as const).map((rng) => ({
+          value: rng,
+          label: isEn ? COMPACT_TIME_LABELS_EN[rng] : COMPACT_TIME_LABELS_ZH[rng],
+        }))}
+        value={timeRange}
+        onChange={onTimeRangeChange}
+      />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   formatUsageAxisLabel,
 } from '../domain/usage/usageNumberFormatter';
 import type { usageTokenColors } from '../domain/usage/usageTokens';
+import { TrayInlineSegment } from './TrayShellChrome';
 import {
   type TrayCopy,
   type TrayTimeRange,
@@ -340,33 +341,11 @@ function TrendHeader({ copy, isEn, cnyRate, isHourly, metric, setMetric, geometr
       </div>
 
       {/* 内联维度切换微胶囊 */}
-      <div
-        className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
-        style={{
-          background:
-            'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
-          border:
-            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-        }}
-      >
-        {copy.trendMetrics.map((opt) => {
-          const active = metric === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setMetric(opt.value)}
-              className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
-                  : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
+      <TrayInlineSegment
+        options={copy.trendMetrics}
+        value={metric}
+        onChange={setMetric}
+      />
     </div>
   );
 }
