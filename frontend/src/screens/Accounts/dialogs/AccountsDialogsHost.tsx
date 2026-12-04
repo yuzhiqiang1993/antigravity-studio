@@ -21,6 +21,7 @@ import {
   useAccountDialogMutations,
   type AccountDialogMutations,
 } from '../hooks/useAccountDialogMutations';
+import type { AccountSwitchBridge } from '../useAccountSwitchFeedback';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./AddAccountModal').then(m => ({ default: m.AddAccountModal })));
@@ -38,17 +39,7 @@ const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDi
 
 export interface AccountsDialogsHostProps {
   dialogs: ReturnType<typeof useAccountsDialogState>;
-  switchBridge: {
-    switchingAccountId: string | null;
-    setSwitchingAccountId: (id: string | null) => void;
-    beginSwitchFeedback: (accountId: string) => number;
-    finishSwitchFeedback: (
-      accountId: string,
-      feedbackId: number,
-      summary: string,
-      kind: 'SUCCESS' | 'WARNING' | 'ERROR',
-    ) => void;
-  };
+  switchBridge: AccountSwitchBridge;
   relay: {
     relayConfig: AccountPoolRelayConfig;
     configRevision: number | null;
