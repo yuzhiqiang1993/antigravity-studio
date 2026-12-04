@@ -7,9 +7,8 @@ import { StudioTextField } from '../../../components/StudioTextField';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
-import { notify } from '../../../stores/useNotificationStore';
 import { AccountProxyConfig } from '../../../domain/quota/types';
-import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
+import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialogSave } from './AccountDialogButtons';
 
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
   { value: 'socks5', label: 'SOCKS5' },
@@ -243,14 +242,7 @@ function renderProxySave(
       disabled={!canSubmit}
       onClick={async () => {
         if (!canSubmit) return;
-        setIsSaving(true);
-        try {
-          await onSave(isCustomMode ? buildProxyPayload() : null);
-        } catch (err: unknown) {
-          notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : t('commonUnknown')}`);
-        } finally {
-          setIsSaving(false);
-        }
+        await runAccountDialogSave(setIsSaving, t, () => onSave(isCustomMode ? buildProxyPayload() : null));
       }}
     >
       {t('commonSave')}

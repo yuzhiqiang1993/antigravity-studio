@@ -4,8 +4,7 @@ import type { AccountInfo } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import { notify } from '../../../stores/useNotificationStore';
-import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
+import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialogSave } from './AccountDialogButtons';
 
 /**
  * 账号标签与备注管理弹窗
@@ -59,14 +58,7 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
             disabled={isSaving}
             onClick={async () => {
               if (isSaving) return;
-              setIsSaving(true);
-              try {
-                await onSave(currentTags, customNote.trim() !== '' ? customNote.trim() : null);
-              } catch (err: unknown) {
-                notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : t('commonUnknown')}`);
-              } finally {
-                setIsSaving(false);
-              }
+              await runAccountDialogSave(setIsSaving, t, () => onSave(currentTags, customNote.trim() !== '' ? customNote.trim() : null));
             }}
           >
             {t('commonSave')}
