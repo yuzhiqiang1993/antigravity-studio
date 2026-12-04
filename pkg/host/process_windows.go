@@ -48,11 +48,8 @@ func queryWindowsProcessState(
 }
 
 func sendGracefulSignal(ctx context.Context, pid int) error {
-	if err := ctx.Err(); err != nil {
+	if finished, err := hostProcessUnavailable(ctx, pid); finished || err != nil {
 		return err
-	}
-	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
-		return nil
 	}
 	_, err := runProbeCommand(ctx, "taskkill.exe", "/PID", strconv.Itoa(pid))
 	if err != nil && InspectProcessStatus(int64(pid)) != ProcessStateExited {
@@ -62,11 +59,8 @@ func sendGracefulSignal(ctx context.Context, pid int) error {
 }
 
 func forceKillProcessTree(ctx context.Context, pid int) error {
-	if err := ctx.Err(); err != nil {
+	if finished, err := hostProcessUnavailable(ctx, pid); finished || err != nil {
 		return err
-	}
-	if InspectProcessStatus(int64(pid)) == ProcessStateExited {
-		return nil
 	}
 	_, err := runProbeCommand(ctx, "taskkill.exe", "/F", "/T", "/PID", strconv.Itoa(pid))
 	// Electron 多进程树中部分子进程先退出时 taskkill /T 可能返回非零码（如 128/255），
