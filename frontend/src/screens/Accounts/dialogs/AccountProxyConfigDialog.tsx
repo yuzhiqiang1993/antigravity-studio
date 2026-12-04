@@ -9,7 +9,7 @@ import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { AccountProxyConfig } from '../../../domain/quota/types';
-import { AccountDialogOutlineButton } from './AccountDialogOutlineButton';
+import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
   { value: 'socks5', label: 'SOCKS5' },
@@ -239,8 +239,7 @@ function renderProxySave(
 ) {
   const canSubmit = canSave && !isSaving;
   return (
-    <button
-      type="button"
+    <AccountDialogPrimaryButton
       disabled={!canSubmit}
       onClick={async () => {
         if (!canSubmit) return;
@@ -253,15 +252,9 @@ function renderProxySave(
           setIsSaving(false);
         }
       }}
-      className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${canSubmit ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed opacity-50'
-        }`}
-      style={{
-        backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-        color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-      }}
     >
       {t('commonSave')}
-    </button>
+    </AccountDialogPrimaryButton>
   );
 }
 

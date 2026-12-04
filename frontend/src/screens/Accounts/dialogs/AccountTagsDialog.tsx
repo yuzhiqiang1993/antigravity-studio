@@ -5,7 +5,7 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
-import { AccountDialogOutlineButton } from './AccountDialogOutlineButton';
+import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 
 /**
  * 账号标签与备注管理弹窗
@@ -55,8 +55,7 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
           <AccountDialogOutlineButton onClick={onDismiss}>
             {t('commonCancel')}
           </AccountDialogOutlineButton>
-          <button
-            type="button"
+          <AccountDialogPrimaryButton
             disabled={isSaving}
             onClick={async () => {
               if (isSaving) return;
@@ -69,14 +68,9 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
                 setIsSaving(false);
               }
             }}
-            className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${isSaving ? 'cursor-not-allowed opacity-50' : 'cursor-pointer active:scale-[0.98]'}`}
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
           >
             {t('commonSave')}
-          </button>
+          </AccountDialogPrimaryButton>
         </>
       }
     >
