@@ -1,4 +1,21 @@
 import type { ReactNode } from 'react';
+import { notify } from '../../../stores/useNotificationStore';
+
+/** 账号弹窗保存：成功后由调用方决定是否关闭；失败时弹出同一条错误提示。 */
+export async function runAccountDialogSave(
+  setIsSaving: (saving: boolean) => void,
+  t: (key: 'commonError' | 'commonUnknown') => string,
+  save: () => void | Promise<void>,
+): Promise<void> {
+  setIsSaving(true);
+  try {
+    await save();
+  } catch (err: unknown) {
+    notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : t('commonUnknown')}`);
+  } finally {
+    setIsSaving(false);
+  }
+}
 
 /** 账号弹窗里的次要描边按钮，高度、边框和字色保持一致。 */
 export function AccountDialogOutlineButton({
