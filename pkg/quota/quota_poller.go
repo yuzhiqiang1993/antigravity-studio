@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -144,19 +145,7 @@ const (
 var pollerBgJitterFn = defaultPollerBgJitter
 
 func defaultPollerBgJitter(ctx context.Context) bool {
-	delay := time.Duration(500+rand.IntN(1001)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, time.Duration(500+rand.IntN(1001))*time.Millisecond)
 }
 
 // effectivePollInterval 为非活跃后台账号引入确定性正偏移抖动（0 ~ min(base/10, 120s)），

@@ -15,6 +15,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -158,9 +159,9 @@ func syncOfficialModelsLocked(s *StudioService, ctx context.Context) error {
 		OnProjectIDResolved: func(pid string) error {
 			return s.accountStore.UpdateCloudCodeProjectID(*active, pid)
 		},
-		AccessToken:      active.Tokens.AccessToken,
-		RefreshToken:     active.Tokens.RefreshToken,
-		ExpiryTimestamp:  active.Tokens.ExpiryTimestamp,
+		AccessToken:     active.Tokens.AccessToken,
+		RefreshToken:    active.Tokens.RefreshToken,
+		ExpiryTimestamp: active.Tokens.ExpiryTimestamp,
 		TokenRefresh: func(ctx context.Context, refreshToken string) (string, error) {
 			return refreshAccountTokenContext(s, ctx, refreshToken)
 		},
@@ -275,19 +276,7 @@ func handleOfficialHostBuildUpdated(s *StudioService, version, buildCL string) {
 var catalogBackfillJitterFn = defaultCatalogBackfillJitter
 
 func defaultCatalogBackfillJitter(ctx context.Context) bool {
-	delay := time.Duration(500+rand.IntN(1001)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, time.Duration(500+rand.IntN(1001))*time.Millisecond)
 }
 
 func refreshAccountsMissingVisibleCatalogModelsAsync(s *StudioService, since time.Time) {

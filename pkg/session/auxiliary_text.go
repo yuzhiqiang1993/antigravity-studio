@@ -20,19 +20,7 @@ import (
 var auxiliaryRetryDelayFn = defaultAuxiliaryRetryDelay
 
 func defaultAuxiliaryRetryDelay(ctx context.Context) bool {
-	delay := time.Duration(300+rand.IntN(601)) * time.Millisecond
-	if ctx == nil {
-		time.Sleep(delay)
-		return true
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return network.SleepContext(ctx, time.Duration(300+rand.IntN(601))*time.Millisecond)
 }
 
 func waitAuxiliaryRetryDelay(ctx context.Context) bool {

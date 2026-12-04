@@ -117,29 +117,11 @@ func defaultOnboardPacingDelay(ctx context.Context, sinceLast time.Duration) boo
 	if wait <= 0 {
 		return true
 	}
-	return sleepContext(ctx, wait)
+	return SleepContext(ctx, wait)
 }
 
 func defaultOnboardPollDelay(ctx context.Context) bool {
-	return sleepContext(ctx, 2*time.Second)
-}
-
-func sleepContext(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return true
-	}
-	if ctx == nil {
-		time.Sleep(d)
-		return true
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return SleepContext(ctx, 2*time.Second)
 }
 
 func acquireOnboardSlot(ctx context.Context) (func(), error) {
