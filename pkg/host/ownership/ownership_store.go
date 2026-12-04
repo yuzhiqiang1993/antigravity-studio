@@ -81,21 +81,12 @@ func (s *HostOwnershipStore) ReadEnvironmentReceipt() (*model.EnvironmentReceipt
 }
 
 func (s *HostOwnershipStore) readEnvUnlocked() (*model.EnvironmentReceipt, error) {
-	data, err := os.ReadFile(s.envFile)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
+	return readJSONReceipt(s.envFile, func(receipt *model.EnvironmentReceipt) error {
+		if receipt.SchemaVersion != ReceiptSchemaVersion || receipt.ManagedEndpoint == "" {
+			return fmt.Errorf("invalid environment ownership receipt")
 		}
-		return nil, err
-	}
-	var receipt model.EnvironmentReceipt
-	if err := json.Unmarshal(data, &receipt); err != nil {
-		return nil, err
-	}
-	if receipt.SchemaVersion != ReceiptSchemaVersion || receipt.ManagedEndpoint == "" {
-		return nil, fmt.Errorf("invalid environment ownership receipt")
-	}
-	return &receipt, nil
+		return nil
+	})
 }
 
 func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort int) error {
@@ -245,16 +236,26 @@ func (s *HostOwnershipStore) ReadLaunchReceipt() (*model.LaunchReceipt, error) {
 }
 
 func (s *HostOwnershipStore) readLaunchUnlocked() (*model.LaunchReceipt, error) {
-	data, err := os.ReadFile(s.launchFile)
+	return readJSONReceipt[model.LaunchReceipt](s.launchFile, nil)
+}
+
+// readJSONReceipt 读取收据文件。文件不存在时返回 nil，校验失败时保留调用方原来的错误文案。
+func readJSONReceipt[T any](path string, valid func(*T) error) (*T, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	var receipt model.LaunchReceipt
+	var receipt T
 	if err := json.Unmarshal(data, &receipt); err != nil {
 		return nil, err
+	}
+	if valid != nil {
+		if err := valid(&receipt); err != nil {
+			return nil, err
+		}
 	}
 	return &receipt, nil
 }
