@@ -77,6 +77,7 @@ type Server struct {
 	mainSessionModels             mainSessionModelTracker
 	thoughtSignatures             geminiThoughtSignatureCache
 	sessionCompressions           sessionCompressionTracker
+	experimentsState              hostExperimentsTracker
 	unsupportedBYOKParams         sync.Map
 	largeBodySem                  chan struct{}
 }

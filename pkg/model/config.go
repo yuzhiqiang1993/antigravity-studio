@@ -67,6 +67,7 @@ type AppConfig struct {
 	TrayConfig                      TrayTitleConfig                    `json:"tray_config"`
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
 	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`
+	HostExperiments                 HostExperimentsConfig              `json:"host_experiments,omitempty"`
 	ModelPresets                    []ModelPreset                      `json:"model_presets,omitempty"`
 }
 

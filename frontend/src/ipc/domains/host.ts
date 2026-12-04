@@ -4,6 +4,8 @@ import type {
   HostCDPStatus,
   HostControlResult,
   HostDetailedStatus,
+  HostExperimentsConfig,
+  HostExperimentsStatus,
   HostLaunchPreflightResult,
   HostProxyToggleResult,
   PromptOptimizeRequest,
@@ -117,5 +119,22 @@ export const hostApi = {
       throw new Error('提示词优化返回空结果');
     }
     return res;
+  },
+
+  getHostExperimentsStatus: async (): Promise<HostExperimentsStatus> => {
+    const status = await StudioService.getHostExperimentsStatus();
+    return status ?? {
+      relay_proxy_running: false,
+      enabled: false,
+      active_override_count: 0,
+      intercept_count: 0,
+      last_intercepted_at_ms: 0,
+      last_applied_count: 0,
+      last_upstream_flag_count: 0,
+    };
+  },
+
+  saveHostExperimentsConfig: async (cfg: HostExperimentsConfig): Promise<void> => {
+    await StudioService.saveHostExperimentsConfig(cfg);
   },
 };

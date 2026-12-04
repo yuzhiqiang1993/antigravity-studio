@@ -164,6 +164,11 @@ func (s *ConfigStore) load() error {
 		migrated = true
 	}
 	cfg.OfficialCatalogHost = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
+	sanitizedExperiments := model.SanitizeHostExperimentsConfig(cfg.HostExperiments)
+	if !reflect.DeepEqual(cfg.HostExperiments, sanitizedExperiments) {
+		cfg.HostExperiments = sanitizedExperiments
+		migrated = true
+	}
 	if migrated {
 		return s.saveLocked(cfg)
 	}
@@ -305,6 +310,11 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 		return err
 	}
 	cfg.AccountPoolRelayConfig = relay
+	experiments, err := model.NormalizeHostExperimentsConfig(cfg.HostExperiments)
+	if err != nil {
+		return err
+	}
+	cfg.HostExperiments = experiments
 	// 版本与数据一起原子落盘；失败写入不得推进内存中的版本。
 	revision := max(s.config.ConfigRevision, cfg.ConfigRevision)
 	if revision == 1<<63-1 {
@@ -476,6 +486,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 		}
 		cfg.SubagentModelPolicy.RoleRules = rules
 	}
+	cfg.HostExperiments.Overrides = maps.Clone(cfg.HostExperiments.Overrides)
 	cfg.ModelPresets = slices.Clone(cfg.ModelPresets)
 	return cfg
 }
