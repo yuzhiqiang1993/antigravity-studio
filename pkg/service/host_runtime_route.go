@@ -80,13 +80,21 @@ func (t *hostRuntimeRouteTracker) Init(statePath string, ownershipStore *host.Ho
 	t.mu.Unlock()
 }
 
-// IsHostDirectPassthrough 判断已识别的规范宿主当前是否被用户断开接管（应走网关透明直通）。
-func (t *hostRuntimeRouteTracker) IsHostDirectPassthrough(hostType model.HostType) bool {
+func (t *hostRuntimeRouteTracker) canonicalRouteHost(hostType model.HostType, rejectCLI bool) (model.HostType, bool) {
 	if t == nil {
-		return false
+		return "", false
 	}
 	norm := normalizeObservedHostType(hostType)
-	if norm == "" {
+	if norm == "" || (rejectCLI && norm == model.HostTypeCLI) {
+		return "", false
+	}
+	return norm, true
+}
+
+// IsHostDirectPassthrough 判断已识别的规范宿主当前是否被用户断开接管（应走网关透明直通）。
+func (t *hostRuntimeRouteTracker) IsHostDirectPassthrough(hostType model.HostType) bool {
+	norm, ok := t.canonicalRouteHost(hostType, false)
+	if !ok {
 		return false
 	}
 	t.mu.Lock()
@@ -96,11 +104,8 @@ func (t *hostRuntimeRouteTracker) IsHostDirectPassthrough(hostType model.HostTyp
 }
 
 func (t *hostRuntimeRouteTracker) IsManaged(hostType model.HostType) bool {
-	if t == nil {
-		return false
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" {
+	norm, ok := t.canonicalRouteHost(hostType, false)
+	if !ok {
 		return false
 	}
 	t.mu.Lock()
@@ -110,11 +115,8 @@ func (t *hostRuntimeRouteTracker) IsManaged(hostType model.HostType) bool {
 }
 
 func (t *hostRuntimeRouteTracker) SetManaged(hostType model.HostType, managed bool) {
-	if t == nil {
-		return
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" {
+	norm, ok := t.canonicalRouteHost(hostType, false)
+	if !ok {
 		return
 	}
 	t.mu.Lock()
@@ -131,11 +133,11 @@ func (t *hostRuntimeRouteTracker) SetManaged(hostType model.HostType, managed bo
 // ObserveGatewayTraffic 在网关收到某规范宿主的真实请求时记录该宿主正在经由本网关路由。
 // 返回 clearedPending=true 表示该宿主此前处于“待重启生效”，现已被真实流量证实已连上。
 func (t *hostRuntimeRouteTracker) ObserveGatewayTraffic(hostType model.HostType, port int) bool {
-	if t == nil || port <= 0 {
+	if port <= 0 {
 		return false
 	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" || norm == model.HostTypeCLI {
+	norm, ok := t.canonicalRouteHost(hostType, true)
+	if !ok {
 		return false
 	}
 	now := time.Now()
@@ -172,11 +174,8 @@ func (t *hostRuntimeRouteTracker) ObserveGatewayTraffic(hostType model.HostType,
 }
 
 func (t *hostRuntimeRouteTracker) RecordHotRPC(hostType model.HostType, managed bool, port int, runningPIDs []int) {
-	if t == nil {
-		return
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" || norm == model.HostTypeCLI {
+	norm, ok := t.canonicalRouteHost(hostType, true)
+	if !ok {
 		return
 	}
 	now := time.Now()
@@ -211,11 +210,8 @@ func (t *hostRuntimeRouteTracker) RecordHotRPC(hostType model.HostType, managed 
 }
 
 func (t *hostRuntimeRouteTracker) RecordLaunched(hostType model.HostType, managed bool, port int) {
-	if t == nil {
-		return
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" || norm == model.HostTypeCLI {
+	norm, ok := t.canonicalRouteHost(hostType, true)
+	if !ok {
 		return
 	}
 	now := time.Now()
@@ -249,11 +245,8 @@ func (t *hostRuntimeRouteTracker) RecordLaunched(hostType model.HostType, manage
 }
 
 func (t *hostRuntimeRouteTracker) RecordStopped(hostType model.HostType) {
-	if t == nil {
-		return
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" {
+	norm, ok := t.canonicalRouteHost(hostType, false)
+	if !ok {
 		return
 	}
 	t.mu.Lock()
@@ -278,11 +271,8 @@ func (t *hostRuntimeRouteTracker) RecordStopped(hostType model.HostType) {
 }
 
 func (t *hostRuntimeRouteTracker) MarkPendingRestart(hostType model.HostType, runningPIDs []int) {
-	if t == nil {
-		return
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" || norm == model.HostTypeCLI {
+	norm, ok := t.canonicalRouteHost(hostType, true)
+	if !ok {
 		return
 	}
 	t.mu.Lock()
@@ -294,11 +284,8 @@ func (t *hostRuntimeRouteTracker) MarkPendingRestart(hostType model.HostType, ru
 }
 
 func (t *hostRuntimeRouteTracker) ClearPendingRestart(hostType model.HostType) {
-	if t == nil {
-		return
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" {
+	norm, ok := t.canonicalRouteHost(hostType, false)
+	if !ok {
 		return
 	}
 	t.mu.Lock()
@@ -309,11 +296,8 @@ func (t *hostRuntimeRouteTracker) ClearPendingRestart(hostType model.HostType) {
 }
 
 func (t *hostRuntimeRouteTracker) IsGatewayRouted(hostType model.HostType, port int, runningPIDs []int) bool {
-	if t == nil {
-		return false
-	}
-	norm := normalizeObservedHostType(hostType)
-	if norm == "" || norm == model.HostTypeCLI {
+	norm, ok := t.canonicalRouteHost(hostType, true)
+	if !ok {
 		return false
 	}
 	t.mu.Lock()
