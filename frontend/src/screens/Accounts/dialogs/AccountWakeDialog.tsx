@@ -234,7 +234,7 @@ function useWakeSelection(
     [t, accounts.length, tierCounts],
   );
   useEffect(() => {
-    if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) setTierFilter('ALL');
+    if (tierFilter === 'POOL' || (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0)) setTierFilter('ALL');
   }, [tierFilter, tierCounts]);
 
   const { allAvailableTags, tagCounts } = useMemo(() => collectWakeTagStats(accounts), [accounts]);

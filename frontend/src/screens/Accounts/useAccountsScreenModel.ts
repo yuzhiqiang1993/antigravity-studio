@@ -154,7 +154,10 @@ export function useAccountList(
   { accounts, quotas, customTags, modelTab, setModelTab, searchQuery, selectedTag, tierFilter,
     setTierFilter, sortMode, setSortMode, sortDirection, setSortDirection, isCompactMode, isPrivacyMode,
     availabilityNowSeconds, t }: ReturnType<typeof useAccountsView>,
-  { activeSessions, activeRelayAssignments, resolvedHostEmails, relayConfig, dashboardHostAccount }: ReturnType<typeof useScreenRelay>
+  {
+    activeSessions, activeRelayAssignments, resolvedHostEmails, relayConfig,
+    excludedAccountSet, relayDisableReason, dashboardHostAccount,
+  }: ReturnType<typeof useScreenRelay>
 ) {
   const {
     claudeCount,
@@ -193,6 +196,8 @@ export function useAccountList(
     activeRelayAssignments,
     resolvedHostEmails,
     relayConfig,
+    excludedAccountSet,
+    relayDisableReason,
     dashboardHostAccount,
     t,
   });
