@@ -10,6 +10,7 @@ import { useModelStore } from '../../stores/useModelStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../hooks/useActivityLogPayload';
+import { activityColumnLabels } from '../../domain/activity/activitySummary';
 import { useActivitySessionMaps } from '../../hooks/useActivitySessionMaps';
 import { useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { copySessionIdToClipboard } from '../../utils/sessionCopy';
@@ -157,16 +158,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
     thirdPartyService: s.topologyTickerThirdPartyService,
     subagent: s.dispatchTableSubagentBadge,
     subagentTitle: en ? 'Subagent session' : '子代理会话',
-    colTime: s.activityColTime,
-    colAction: s.activityColAction,
-    colSession: s.activityColSession,
-    colModel: s.activityColModel,
-    colAccount: s.activityColAccount,
-    colTtft: s.activityColTtft,
-    colDuration: s.activityColDuration,
-    colRate: s.activityColRate,
-    colCache: s.activityColCache,
-    colContext: s.activityColContext,
+    ...activityColumnLabels(s),
   }), [en, s]);
 
   return (
