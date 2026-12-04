@@ -1,6 +1,7 @@
 import React from 'react';
 import { Feather, Power } from 'lucide-react';
 import { StudioSwitch } from '../components/StudioSwitch';
+import type { TrayCopy } from './trayTokens';
 
 export const TrayAmbientGlow: React.FC<{ roundedClass?: string }> = ({
   roundedClass = 'rounded-[18px]',
@@ -87,6 +88,35 @@ export interface TrayFooterBarProps {
   quitTitle?: string;
   onQuit: () => void;
   extraActions?: React.ReactNode;
+}
+
+export function trayFooterControls(
+  core: {
+    lightweightMode: boolean;
+    lightweightSaving: boolean;
+    handleToggleLightweight: (nextEnabled: boolean) => void | Promise<void>;
+    handleQuitApp: () => void;
+  },
+  footer: TrayCopy['footer'],
+): Pick<
+  TrayFooterBarProps,
+  | 'lightweightMode'
+  | 'lightweightSaving'
+  | 'lightweightLabel'
+  | 'lightweightHint'
+  | 'onToggleLightweight'
+  | 'quitLabel'
+  | 'onQuit'
+> {
+  return {
+    lightweightMode: core.lightweightMode,
+    lightweightSaving: core.lightweightSaving,
+    lightweightLabel: footer.lightweightMode,
+    lightweightHint: footer.lightweightHint,
+    onToggleLightweight: core.handleToggleLightweight,
+    quitLabel: footer.quit,
+    onQuit: core.handleQuitApp,
+  };
 }
 
 export const TrayFooterBar: React.FC<TrayFooterBarProps> = ({

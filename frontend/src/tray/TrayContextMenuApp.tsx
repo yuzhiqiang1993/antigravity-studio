@@ -24,6 +24,7 @@ import {
   TrayAmbientGlow,
   TrayFooterBar,
   TrayGatewayStatusPill,
+  trayFooterControls,
 } from './TrayShellChrome';
 import { useTrayFlyoutAutoSize } from './useTrayFlyoutAutoSize';
 import { useTrayMenuRuntime } from './useTrayMenuRuntime';
@@ -216,7 +217,7 @@ function WindowActions({ ledgerCardStyle, copy, handleOpenTrayPanel, handleShowM
 export const TrayContextMenuApp: React.FC = () => {
   const menu = useTrayMenuRuntime();
   const { isDark, language, core } = menu;
-  const { isOnline, proxyPort, inFlightCount, windowVisible, lightweightMode, lightweightSaving, handleToggleLightweight, handleQuitApp } = core;
+  const { isOnline, proxyPort, inFlightCount, windowVisible } = core;
   const copy = useMemo(() => getTrayCopy(language), [language]);
   const handleOpenTrayPanel = useCallback(() => {
     void StudioApi.openTrayPanel();
@@ -311,14 +312,8 @@ export const TrayContextMenuApp: React.FC = () => {
       <TrayFooterBar
         isDark={isDark}
         paddingClass="px-3"
-        lightweightMode={lightweightMode}
-        lightweightSaving={lightweightSaving}
-        lightweightLabel={copy.footer.lightweightMode}
-        lightweightHint={copy.footer.lightweightHint}
-        onToggleLightweight={handleToggleLightweight}
-        quitLabel={copy.footer.quit}
+        {...trayFooterControls(core, copy.footer)}
         quitTitle={copy.contextMenu.quitApp}
-        onQuit={handleQuitApp}
       />
     </div>
   );
