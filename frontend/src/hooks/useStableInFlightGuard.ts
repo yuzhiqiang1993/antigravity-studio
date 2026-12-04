@@ -20,6 +20,24 @@ export interface StableInFlightGuard {
  * - 一旦出现 liveCount > 0，立即置为非空闲；
  * - 从 >0 回到 0 时进入 2 秒稳定观察期，期满仍为 0 才切回稳定空闲。
  */
+/**
+ * 点击安装的最后一刻再读真实在途会话。
+ * 仍有未退场的会话时只打开更新弹窗，空闲时才执行自动安装。
+ */
+export async function installReadyUpdateWhenIdle(
+  openUpdateDialog: () => void,
+  autoInstall: () => Promise<void>,
+): Promise<void> {
+  const currentLive = countLiveInFlightSessions(
+    useInFlightSessionStore.getState().activeSessions,
+  );
+  if (currentLive > 0) {
+    openUpdateDialog();
+    return;
+  }
+  await autoInstall();
+}
+
 export function useStableInFlightGuard(): StableInFlightGuard {
   const liveCount = useInFlightSessionStore((state) =>
     countLiveInFlightSessions(state.activeSessions),
