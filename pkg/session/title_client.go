@@ -68,11 +68,9 @@ var sessionTitleAuxiliarySpec = AuxiliaryTextSpec{
 
 // GenerateTitles 复用辅助文本生成内核，按指定模型（官方直连多账号重试或 BYOK 本地代理）生成候选会话标题。
 func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]string, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, wrapAuxiliaryTimeoutError(req.Language, sessionTitleAuxiliarySpec, sessionTitleAuxiliarySpec.effectiveTimeout(), err)
+	ctx, err := beginAuxiliaryCall(ctx, req.Language, sessionTitleAuxiliarySpec)
+	if err != nil {
+		return nil, err
 	}
 	titleReq := req.TitleRequest
 	if strings.TrimSpace(titleReq.Conversation) == "" {

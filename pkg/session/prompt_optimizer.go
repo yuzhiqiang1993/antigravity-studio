@@ -79,11 +79,9 @@ var promptOptimizeAuxiliarySpec = AuxiliaryTextSpec{
 
 // OptimizePrompt 只使用指定模型优化提示词；官方模型失败时可在其他账号重试同一 ID。
 func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOptimizeResult, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, wrapAuxiliaryTimeoutError(req.Language, promptOptimizeAuxiliarySpec, promptOptimizeAuxiliarySpec.effectiveTimeout(), err)
+	ctx, err := beginAuxiliaryCall(ctx, req.Language, promptOptimizeAuxiliarySpec)
+	if err != nil {
+		return nil, err
 	}
 	rawText := strings.TrimSpace(req.Text)
 	if rawText == "" {
