@@ -160,7 +160,7 @@ func (e *AnthropicStreamEncoder) Finish() []string {
 	frames = append(frames, formatSSEFrame("message_delta", map[string]any{
 		"type": "message_delta",
 		"delta": map[string]any{
-			"stop_reason":   anthropicStopReason(e.stopReason, e.hasToolCall),
+			"stop_reason":   anthropicStopReason(e.stopReason, e.hasToolCall, "end_turn"),
 			"stop_sequence": nil,
 		},
 		"usage": usage,
@@ -232,7 +232,8 @@ func formatSSEFrame(event string, payload map[string]any) string {
 }
 
 // anthropicStopReason 把中立终止原因映射为 Anthropic stop_reason。
-func anthropicStopReason(reason *string, hasToolCall bool) string {
+// 流式 message_delta 的默认值是 end_turn，非流式 message 的默认值是 stop。
+func anthropicStopReason(reason *string, hasToolCall bool, fallback string) string {
 	switch NeutralFinishReason(reason) {
 	case "MAX_TOKENS":
 		return "max_tokens"
@@ -244,7 +245,7 @@ func anthropicStopReason(reason *string, hasToolCall bool) string {
 		if hasToolCall {
 			return "tool_use"
 		}
-		return "end_turn"
+		return fallback
 	}
 }
 

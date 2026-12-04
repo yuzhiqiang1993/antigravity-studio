@@ -339,7 +339,7 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		"role":          "assistant",
 		"model":         agg.modelID,
 		"content":       content,
-		"stop_reason":   anthropicNonStreamStopReason(agg.finishReason, len(agg.toolCalls) > 0),
+		"stop_reason":   anthropicStopReason(agg.finishReason, len(agg.toolCalls) > 0, "stop"),
 		"stop_sequence": nil,
 		"usage":         usage,
 	}
@@ -429,23 +429,6 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		payload["incomplete_details"] = map[string]any{"reason": reason}
 	}
 	return json.Marshal(payload)
-}
-
-// anthropicNonStreamStopReason 非流式响应的 stop_reason。
-func anthropicNonStreamStopReason(reason *string, hasToolCall bool) string {
-	switch NeutralFinishReason(reason) {
-	case "MAX_TOKENS":
-		return "max_tokens"
-	case "TOOL_CALL":
-		return "tool_use"
-	case "SAFETY":
-		return "refusal"
-	default:
-		if hasToolCall {
-			return "tool_use"
-		}
-		return "stop"
-	}
 }
 
 func geminiFinishReasonFor(agg *aggregatedNeutral) string {
