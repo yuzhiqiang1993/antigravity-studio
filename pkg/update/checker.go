@@ -203,17 +203,8 @@ func uniqueAsset(release *model.ReleaseInfo, name string) *model.ReleaseAsset {
 // Presence is only a preflight gate, not proof of trust. Downloader verifies the
 // signed bytes, version, final asset name, size and digest before publishing a file.
 func hasSignatureMetadataWithKey(release *model.ReleaseInfo, asset *model.ReleaseAsset, publicKey string) bool {
-	if hasEmbeddedManifestFields(release) {
-		manifest, _, _, err := extractEmbeddedManifest(release, *asset, release.CleanVersion(), publicKey)
-		return err == nil && manifest != nil
-	}
-	for _, suffix := range []string{manifestSuffix, signatureSuffix} {
-		sidecar := uniqueAsset(release, asset.Name+suffix)
-		if sidecar == nil || sidecar.SizeBytes <= 0 || sidecar.DownloadURL != siblingURL(asset.DownloadURL, asset.Name+suffix) {
-			return false
-		}
-	}
-	return true
+	manifest, _, _, err := extractEmbeddedManifest(release, *asset, release.CleanVersion(), publicKey)
+	return err == nil && manifest != nil
 }
 
 // BuildResult 组装 RPC 返回体。

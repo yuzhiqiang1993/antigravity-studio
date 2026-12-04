@@ -2,6 +2,7 @@ package update
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,12 +57,18 @@ func TestVerifyDownloadedArtifactRejectsNilManifestAndPreservesCacheOnOfflineErr
 	if err := VerifyDownloadedArtifact(model.DownloadedUpdateArtifact{FilePath: cachedPath}); err == nil {
 		t.Fatal("expected VerifyDownloadedArtifact to reject nil Manifest")
 	}
+	asset.SizeBytes = int64(len(original)) + 8
+	rel := signEmbeddedRelease("1.2.0", testSigningPrivKey, model.ReleaseManifest{
+		Version: "1.2.0",
+		Assets:  []model.ReleaseManifestAsset{{AssetName: asset.Name, SHA256: strings.Repeat("ab", sha256.Size), Size: asset.SizeBytes}},
+	}, asset)
 	d := NewDownloader(dir)
+	d.signingKey = testSigningPubPEM
 	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
 		return fakeResponse(r, 429, nil), nil
 	})
-	if _, err := d.Download(t.Context(), asset, "1.2.0", nil); err == nil {
-		t.Fatal("expected Download to fail on upstream 503")
+	if _, err := d.Download(t.Context(), rel, asset, nil); err == nil {
+		t.Fatal("expected Download to fail on upstream 429")
 	}
 	got, err := os.ReadFile(cachedPath)
 	if err != nil || string(got) != string(original) {

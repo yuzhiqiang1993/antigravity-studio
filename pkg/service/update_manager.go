@@ -39,7 +39,7 @@ func newUpdateManager(transport http.RoundTripper) *updateManager {
 	return &updateManager{
 		checker:             update.NewCheckerWithTransport(transport),
 		checkerTransport:    transport,
-		downloader:          update.NewDownloaderWithTransport("", update.SignatureRequired, transport),
+		downloader:          update.NewDownloaderWithTransport("", transport),
 		downloaderTransport: transport,
 		downloadState:       model.UpdateDownloadState{Status: "idle"},
 	}
@@ -184,7 +184,7 @@ func (m *updateManager) StartDownload(
 		return errors.New("服务已关闭")
 	}
 	if m.downloader == nil || (transport != nil && m.downloaderTransport != transport) {
-		m.downloader = update.NewDownloaderWithTransport("", update.SignatureRequired, transport)
+		m.downloader = update.NewDownloaderWithTransport("", transport)
 		m.downloaderTransport = transport
 	}
 	downloader := m.downloader
@@ -230,7 +230,7 @@ func (m *updateManager) StartDownload(
 		defer m.wg.Done()
 		defer cancel()
 		var fromCache bool
-		artifact, err := downloader.DownloadFromRelease(ctx, release, *asset, func(progress model.UpdateDownloadProgress) {
+		artifact, err := downloader.Download(ctx, release, *asset, func(progress model.UpdateDownloadProgress) {
 			if progress.Done {
 				fromCache = progress.FromCache
 				return

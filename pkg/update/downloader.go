@@ -17,12 +17,9 @@ import (
 )
 
 const (
-	manifestSuffix          = ".manifest.json"
-	signatureSuffix         = ".manifest.json.sig"
-	maxRedirects            = 5
-	maxSidecarBytes         = 1 << 20
-	sidecarFetchTimeout     = 30 * time.Second
-	downloadReadIdleTimeout = 60 * time.Second
+	maxRedirects             = 5
+	maxEmbeddedManifestBytes = 1 << 20
+	downloadReadIdleTimeout  = 60 * time.Second
 )
 
 var errDownloadReadIdleTimeout = errors.New("下载更新包读取超时")
@@ -39,38 +36,22 @@ const releaseSigningPublicKeyPEM = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAps0aaDA34bQeYuQ1uEnTOu6GfL40rYyGZPW8vKwwbX0=
 -----END PUBLIC KEY-----`
 
-// SignaturePolicy controls whether releases without a manifest may be downloaded.
-type SignaturePolicy uint8
-
-const (
-	// SignatureRequired rejects releases without a valid signed manifest.
-	SignatureRequired SignaturePolicy = iota
-	// UnsignedAllowed accepts a release only when its manifest explicitly does not exist.
-	UnsignedAllowed
-)
-
 // Downloader streams a signed GitHub release asset with bounded redirects.
 type Downloader struct {
 	client          *http.Client
 	downloadDir     string
 	allowTest       bool
 	signingKey      string
-	signaturePolicy SignaturePolicy
 	readIdleTimeout time.Duration
 }
 
 // NewDownloader creates a strict downloader rooted at downloadsDir (empty -> ~/Downloads or temp).
 func NewDownloader(downloadsDir string) *Downloader {
-	return NewDownloaderWithSignaturePolicy(downloadsDir, SignatureRequired)
-}
-
-// NewDownloaderWithSignaturePolicy creates a downloader with an explicit signature policy.
-func NewDownloaderWithSignaturePolicy(downloadsDir string, policy SignaturePolicy) *Downloader {
-	return NewDownloaderWithTransport(downloadsDir, policy, nil)
+	return NewDownloaderWithTransport(downloadsDir, nil)
 }
 
 // NewDownloaderWithTransport 创建下载器；transport 非 nil 时复用其代理和连接池配置。
-func NewDownloaderWithTransport(downloadsDir string, policy SignaturePolicy, transport http.RoundTripper) *Downloader {
+func NewDownloaderWithTransport(downloadsDir string, transport http.RoundTripper) *Downloader {
 	return &Downloader{
 		client: &http.Client{
 			Timeout:   0,
@@ -84,35 +65,12 @@ func NewDownloaderWithTransport(downloadsDir string, policy SignaturePolicy, tra
 		},
 		downloadDir:     downloadsDir,
 		signingKey:      releaseSigningPublicKeyPEM,
-		signaturePolicy: policy,
 		readIdleTimeout: downloadReadIdleTimeout,
 	}
 }
 
-// FindCached returns a verified artifact already present on disk.
-func (d *Downloader) FindCached(ctx context.Context, asset model.ReleaseAsset, version string) (*model.DownloadedUpdateArtifact, error) {
-	target, err := d.resolveTarget(asset.Name)
-	if err != nil {
-		return nil, err
-	}
-	if info, statErr := os.Stat(target); statErr != nil || info.IsDir() || info.Size() <= 0 {
-		return nil, nil
-	}
-	return d.validateFile(ctx, asset, version, target)
-}
-
-// Download fetches the asset, emitting progress at most every 250ms, then verifies and atomically moves it.
+// Download verifies the embedded release manifest and fetches the asset, emitting progress at most every 250ms.
 func (d *Downloader) Download(
-	ctx context.Context,
-	asset model.ReleaseAsset,
-	version string,
-	progress func(model.UpdateDownloadProgress),
-) (*model.DownloadedUpdateArtifact, error) {
-	return d.downloadWithRelease(ctx, nil, asset, version, progress)
-}
-
-// DownloadFromRelease downloads and verifies an asset using release metadata (preferring embedded signed manifest).
-func (d *Downloader) DownloadFromRelease(
 	ctx context.Context,
 	release *model.ReleaseInfo,
 	asset model.ReleaseAsset,
@@ -121,16 +79,6 @@ func (d *Downloader) DownloadFromRelease(
 	if release == nil {
 		return nil, errors.New("缺少发布元数据")
 	}
-	return d.downloadWithRelease(ctx, release, asset, release.CleanVersion(), progress)
-}
-
-func (d *Downloader) downloadWithRelease(
-	ctx context.Context,
-	release *model.ReleaseInfo,
-	asset model.ReleaseAsset,
-	version string,
-	progress func(model.UpdateDownloadProgress),
-) (*model.DownloadedUpdateArtifact, error) {
 	if err := d.validateURL(asset.DownloadURL); err != nil {
 		return nil, err
 	}
@@ -139,17 +87,7 @@ func (d *Downloader) downloadWithRelease(
 		return nil, err
 	}
 
-	// 只获取并校验一次签名清单：优先使用 latest.json 内嵌的统一签名清单，无内嵌字段时回退每包侧车。
-	var (
-		manifest      *model.UpdateManifest
-		manifestBytes []byte
-		signature     []byte
-	)
-	if hasEmbeddedManifestFields(release) {
-		manifest, manifestBytes, signature, err = extractEmbeddedManifest(release, asset, version, d.signingKey)
-	} else {
-		manifest, manifestBytes, signature, err = d.fetchManifest(ctx, asset, version)
-	}
+	manifest, manifestBytes, signature, err := extractEmbeddedManifest(release, asset, release.CleanVersion(), d.signingKey)
 	if err != nil {
 		return nil, err
 	}
@@ -372,95 +310,6 @@ func copyDownload(
 		}
 	}
 	return downloaded, nil
-}
-
-func (d *Downloader) validateFile(
-	ctx context.Context,
-	asset model.ReleaseAsset,
-	version string,
-	target string,
-) (*model.DownloadedUpdateArtifact, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	manifest, manifestBytes, signature, err := d.fetchManifest(ctx, asset, version)
-	if err != nil {
-		return nil, err
-	}
-	digest, err := fileSHA256(target)
-	if err != nil {
-		return nil, err
-	}
-	if manifest != nil {
-		if err := verifyArtifactWithDigest(target, digest, *manifest, asset.Name, false); err != nil {
-			return nil, err
-		}
-	}
-	return &model.DownloadedUpdateArtifact{
-		FilePath: target, DownloadSHA: digest, Manifest: manifest,
-		ManifestBytes: manifestBytes, Signature: signature,
-	}, nil
-}
-
-func (d *Downloader) fetchManifest(
-	ctx context.Context,
-	asset model.ReleaseAsset,
-	version string,
-) (*model.UpdateManifest, []byte, []byte, error) {
-	manifestBytes, err := d.fetchSidecar(ctx, asset, manifestSuffix)
-	if err != nil {
-		var statusErr *httpStatusError
-		if d.signaturePolicy == UnsignedAllowed && errors.As(err, &statusErr) && statusErr.code == http.StatusNotFound {
-			return nil, nil, nil, nil
-		}
-		return nil, nil, nil, fmt.Errorf("获取更新清单失败: %w", err)
-	}
-	manifest, err := model.DecodeUpdateManifest(manifestBytes)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("解析更新清单失败: %w", err)
-	}
-	if err := validateManifest(manifest, asset, version); err != nil {
-		return nil, nil, nil, err
-	}
-	signature, err := d.fetchSidecar(ctx, asset, signatureSuffix)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("获取更新清单签名失败: %w", err)
-	}
-	signature = decodeSignature(signature)
-	publicKey := d.signingKey
-	if publicKey == "" {
-		publicKey = releaseSigningPublicKeyPEM
-	}
-	if err := verifyManifestSignature(manifestBytes, signature, publicKey); err != nil {
-		return nil, nil, nil, err
-	}
-	return &manifest, manifestBytes, signature, nil
-}
-
-func (d *Downloader) fetchSidecar(ctx context.Context, asset model.ReleaseAsset, suffix string) ([]byte, error) {
-	sidecarCtx, cancel := context.WithTimeout(ctx, sidecarFetchTimeout)
-	defer cancel()
-
-	url := siblingURL(asset.DownloadURL, asset.Name+suffix)
-	resp, err := d.open(sidecarCtx, url)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return nil, errors.New("获取校验信息超时")
-		}
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSidecarBytes+1))
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return nil, errors.New("读取校验信息超时")
-		}
-		return nil, err
-	}
-	if len(raw) > maxSidecarBytes {
-		return nil, errors.New("更新签名侧车过大")
-	}
-	return raw, nil
 }
 
 type httpStatusError struct {

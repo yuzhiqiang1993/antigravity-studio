@@ -1545,7 +1545,7 @@ export interface UpdateCheckResult {
   release_url: string;
   release_notes: string;
   /**
-   * DownloadURL is empty without a matching asset and both signature sidecars.
+   * DownloadURL is empty without a matching asset and a valid embedded signed manifest.
    * A non-empty value still requires signature/digest verification on download.
    */
   download_url: string;
