@@ -84,64 +84,58 @@ func (p requestPayload) containers() []map[string]any {
 	return []map[string]any{p.generationConfig, p.payload, p.root}
 }
 
-// firstFloat 按「外层 key、内层容器」顺序取首个可解析的浮点值。
-func (p requestPayload) firstFloat(keys ...string) *float64 {
+// visitFirst 按「外层 key、内层容器」顺序返回首个解析成功的值。缺键跳过。
+func visitFirst[T any](p requestPayload, keys []string, parse func(any) (T, bool)) (T, bool) {
+	var zero T
 	for _, key := range keys {
 		for _, src := range p.containers() {
 			if src == nil {
 				continue
 			}
-			if v, ok := floatOf(src[key]); ok {
-				return &v
+			raw, present := src[key]
+			if !present {
+				continue
+			}
+			if value, ok := parse(raw); ok {
+				return value, true
 			}
 		}
 	}
-	return nil
+	return zero, false
+}
+
+// firstFloat 按「外层 key、内层容器」顺序取首个可解析的浮点值。
+func (p requestPayload) firstFloat(keys ...string) *float64 {
+	value, ok := visitFirst(p, keys, floatOf)
+	if !ok {
+		return nil
+	}
+	return &value
 }
 
 // firstInt 按「外层 key、内层容器」顺序取首个可解析的整数值。
 func (p requestPayload) firstInt(keys ...string) *int {
-	for _, key := range keys {
-		for _, src := range p.containers() {
-			if src == nil {
-				continue
-			}
-			if v, ok := intOf(src[key]); ok {
-				return &v
-			}
-		}
+	value, ok := visitFirst(p, keys, intOf)
+	if !ok {
+		return nil
 	}
-	return nil
+	return &value
 }
 
 // firstObjectValue 按「外层 key、内层容器」顺序取首个对象值。
 func (p requestPayload) firstObjectValue(keys ...string) map[string]any {
-	for _, key := range keys {
-		for _, src := range p.containers() {
-			if src == nil {
-				continue
-			}
-			if m, ok := src[key].(map[string]any); ok {
-				return m
-			}
-		}
-	}
-	return nil
+	value, _ := visitFirst(p, keys, func(raw any) (map[string]any, bool) {
+		object, ok := raw.(map[string]any)
+		return object, ok
+	})
+	return value
 }
 
 // firstRawValue 按「外层 key、内层容器」顺序取首个出现的值。
 func (p requestPayload) firstRawValue(keys ...string) (any, bool) {
-	for _, key := range keys {
-		for _, src := range p.containers() {
-			if src == nil {
-				continue
-			}
-			if v, ok := src[key]; ok {
-				return v, true
-			}
-		}
-	}
-	return nil, false
+	return visitFirst(p, keys, func(raw any) (any, bool) {
+		return raw, true
+	})
 }
 
 // readExtraBody 读取 extra_body / extraBody。
