@@ -1141,6 +1141,24 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   useHostCdpStore.getState().setStatuses([{ ...sampleStatuses[1], debug_enabled: true, state: 'ready' }]);
   assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, undefined);
 
+  let injected = '';
+  StudioApi.injectHostComposer = async (host) => {
+    injected = host;
+  };
+  const injectRes = await useHostCdpStore.getState().injectHost('all');
+  assert.equal(injectRes.ok, true);
+  assert.equal(injected, 'all');
+  assert.equal(useHostCdpStore.getState().pendingActionHost, null);
+
+  StudioApi.stopHostComposer = async () => {
+    throw new Error('stop failed');
+  };
+  const stopRes = await useHostCdpStore.getState().stopHost('vscode');
+  assert.equal(stopRes.ok, false);
+  assert.equal(stopRes.error, 'stop failed');
+  assert.equal(useHostCdpStore.getState().pendingActionHost, null);
+  assert.equal(useHostCdpStore.getState().lastError, 'stop failed');
+
   // Verify saveConfig rollback on failure
   useHostCdpStore.getState().applyComposerConfig({ auto_inject: false, optimize_style: 'concise', optimize_model: '' });
   StudioApi.saveComposerConfig = async () => {
