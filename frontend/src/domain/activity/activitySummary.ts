@@ -76,6 +76,21 @@ export function resolveActivitySummaryMetrics(stats: ActivityStatsSnapshot) {
   return { ttftSplit, durationSplit, generationTps, e2eTps, tpsValue, cacheAvailable };
 }
 
+export function activityColumnLabels(s: I18nDictionary) {
+  return {
+    colTime: s.activityColTime,
+    colAction: s.activityColAction,
+    colSession: s.activityColSession,
+    colModel: s.activityColModel,
+    colAccount: s.activityColAccount,
+    colTtft: s.activityColTtft,
+    colDuration: s.activityColDuration,
+    colRate: s.activityColRate,
+    colCache: s.activityColCache,
+    colContext: s.activityColContext,
+  };
+}
+
 export function buildActivityStreamLabels(s: I18nDictionary) {
   return {
     statusFailed: s.activityStatusFailed,
@@ -89,16 +104,7 @@ export function buildActivityStreamLabels(s: I18nDictionary) {
     subagentTitle: s.activityBadgeSubagentTitle,
     upstreamModelTooltip: s.topologyTickerUpstreamModelTooltip,
     officialAccount: s.activityDefaultAccount,
-    colTime: s.activityColTime,
-    colAction: s.activityColAction,
-    colSession: s.activityColSession,
-    colModel: s.activityColModel,
-    colAccount: s.activityColAccount,
-    colTtft: s.activityColTtft,
-    colDuration: s.activityColDuration,
-    colRate: s.activityColRate,
-    colCache: s.activityColCache,
-    colContext: s.activityColContext,
+    ...activityColumnLabels(s),
   };
 }
 
