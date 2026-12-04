@@ -70,6 +70,9 @@
     metrics: null,
     lastSubagentRenderKey: "",
     lastHostRunning: false,
+    lastHostPrivacy: false,
+    cachedAccountNavPrivacy: null,
+    lastNativeCtxVisible: false,
     lastConversationId: "",
     lastHref: window.location.href,
     lastDomCtxWin: "",
@@ -111,6 +114,108 @@
     origReplaceState: null
   };
 
+
+  var HUD_EMAIL_RE = /[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/gi;
+
+  function maskHudEmail(email) {
+    var value = String(email === undefined || email === null ? "" : email).trim();
+    if (!value) {
+      return "";
+    }
+    var atIndex = value.indexOf("@");
+    if (atIndex <= 0) {
+      return value;
+    }
+    var prefix = value.slice(0, atIndex);
+    if (prefix.indexOf("*") >= 0) {
+      return value;
+    }
+    var domain = value.slice(atIndex);
+    var visibleLength = prefix.length <= 3 ? 1 : 3;
+    return prefix.slice(0, visibleLength) + "***" + domain;
+  }
+
+  function maskHudTextEmails(text, enabled) {
+    if (!enabled || !text) {
+      return text;
+    }
+    return String(text).replace(HUD_EMAIL_RE, function (matched) {
+      return maskHudEmail(matched);
+    });
+  }
+
+  function readHostHideAccountPrefFromFiber(anchorNode) {
+    if (!anchorNode || typeof Object.keys !== "function") {
+      return null;
+    }
+    try {
+      var keys = Object.keys(anchorNode);
+      var fiberKey = "";
+      for (var i = 0; i < keys.length; i += 1) {
+        if (keys[i].indexOf("__reactFiber$") === 0) {
+          fiberKey = keys[i];
+          break;
+        }
+      }
+      if (!fiberKey) {
+        return null;
+      }
+      var cur = anchorNode[fiberKey];
+      for (var depth = 0; cur && depth < 96; depth += 1, cur = cur.return) {
+        var props = cur.memoizedProps;
+        var val = props && props.value;
+        if (!val || typeof val !== "object") {
+          continue;
+        }
+        var prefState = typeof val.getState === "function" ? val.getState() : val;
+        if (prefState && typeof prefState.getPrefValue === "function") {
+          var pref = prefState.getPrefValue("hideAccountInfo");
+          if (typeof pref === "boolean") {
+            return pref;
+          }
+          if (pref === "true" || pref === "false") {
+            return pref === "true";
+          }
+          return false;
+        }
+      }
+    } catch (_) {
+      // 忽略宿主 Fiber 读取异常
+    }
+    return null;
+  }
+
+  function readHostAccountNavPrivacy() {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+      return state.cachedAccountNavPrivacy === true;
+    }
+    try {
+      var navBtn = document.querySelector('[data-testid="settings-nav-item-Account"]');
+      if (!navBtn) {
+        return state.cachedAccountNavPrivacy === true;
+      }
+      var hasImg = typeof navBtn.querySelector === "function" && Boolean(navBtn.querySelector("img"));
+      var text = typeof navBtn.textContent === "string" ? navBtn.textContent.trim() : "";
+      var hidden = !hasImg && text === "Account";
+      state.cachedAccountNavPrivacy = hidden;
+      return hidden;
+    } catch (_) {
+      return state.cachedAccountNavPrivacy === true;
+    }
+  }
+
+  function detectHostPrivacyMode(data) {
+    var explicit = data ? pick(data, "privacy_mode", "privacyMode") : undefined;
+    if (typeof explicit === "boolean") {
+      return explicit;
+    }
+    var fiberAnchor = state.observedFooter || (typeof document !== "undefined" ? document.body : null);
+    var fromFiber = readHostHideAccountPrefFromFiber(fiberAnchor);
+    if (fromFiber !== null) {
+      return fromFiber;
+    }
+    return readHostAccountNavPrivacy();
+  }
 
   function detectTheme() {
     try {

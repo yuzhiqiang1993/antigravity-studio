@@ -573,9 +573,9 @@
 .agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 22px; padding: 0; }
 .agy-studio-hud.is-compact .agy-studio-hud-sep{ margin: 0 2px; }
 .agy-studio-hud.is-compact .agy-studio-hud-seg{ padding: 0 4px; }
-.agy-studio-hud.is-minimal .agy-studio-hud-seg:not(.is-open), .agy-studio-hud.is-minimal .agy-studio-hud-sep{ display: none; }
-.agy-studio-hud.is-minimal .agy-studio-hud-seg.is-open, .agy-studio-hud.is-hud-clipped .agy-studio-hud-seg.is-open{ display: block; position: fixed; left: 0; top: 0; width: 0; height: 0; padding: 0; margin: 0; background: transparent; pointer-events: none; z-index: 99999; }
-.agy-studio-hud.is-minimal .agy-studio-hud-seg.is-open > :not(.agy-studio-hud-popover), .agy-studio-hud.is-hud-clipped .agy-studio-hud-seg.is-open > :not(.agy-studio-hud-popover){ display: none; }
+.agy-studio-hud.is-minimal .agy-studio-hud-seg:not(.is-open), .agy-studio-hud.is-minimal .agy-studio-hud-sep, .agy-studio-hud.is-native-ctx .agy-studio-hud-seg:not(.is-open), .agy-studio-hud.is-native-ctx .agy-studio-hud-sep{ display: none; }
+.agy-studio-hud.is-minimal .agy-studio-hud-seg.is-open, .agy-studio-hud.is-hud-clipped .agy-studio-hud-seg.is-open, .agy-studio-hud.is-native-ctx .agy-studio-hud-seg.is-open{ display: block; position: fixed; left: 0; top: 0; width: 0; height: 0; padding: 0; margin: 0; background: transparent; pointer-events: none; z-index: 99999; }
+.agy-studio-hud.is-minimal .agy-studio-hud-seg.is-open > :not(.agy-studio-hud-popover), .agy-studio-hud.is-hud-clipped .agy-studio-hud-seg.is-open > :not(.agy-studio-hud-popover), .agy-studio-hud.is-native-ctx .agy-studio-hud-seg.is-open > :not(.agy-studio-hud-popover){ display: none; }
 .agy-studio-hud.is-hud-clipped:not(:has(> .agy-studio-hud-seg.is-open)){ display: none !important; }
 .agy-studio-hud.is-hud-clipped:has(> .agy-studio-hud-seg.is-open){ position: fixed; left: 0; top: 0; width: 0; height: 0; padding: 0; overflow: visible; pointer-events: none; }
 .agy-studio-hud.is-hud-clipped:has(> .agy-studio-hud-seg.is-open) > :not(.agy-studio-hud-seg.is-open){ display: none !important; }

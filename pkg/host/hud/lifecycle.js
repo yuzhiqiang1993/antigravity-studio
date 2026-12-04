@@ -91,6 +91,20 @@
         requestMetrics(true);
       }
     }
+    var curNativeCtx = hasVisibleNativeContextIndicator(footer);
+    if (curNativeCtx !== state.lastNativeCtxVisible) {
+      state.lastNativeCtxVisible = curNativeCtx;
+      if (footer) {
+        updateCompactMode(footer, true);
+      }
+    }
+    var curHostPrivacy = detectHostPrivacyMode(state.metrics);
+    if (curHostPrivacy !== state.lastHostPrivacy) {
+      state.lastHostPrivacy = curHostPrivacy;
+      if (state.metrics) {
+        scheduleRenderMetrics(state.metrics);
+      }
+    }
     var curHostRunning = detectHostComposerRunning(footer);
     if (curHostRunning !== state.lastHostRunning) {
       state.lastHostRunning = curHostRunning;
