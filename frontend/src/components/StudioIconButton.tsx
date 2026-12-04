@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 import type { Animation, EventProps, Interaction } from 'react-useanimations';
 import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 import { StudioTooltip, type TooltipPosition } from './StudioTooltip';
-import type { StudioButtonVariant } from './StudioButton';
+import { studioButtonEventProps, type StudioButtonVariant } from './StudioButton';
 
 export type StudioIconButtonSize = 'xs' | 'sm' | 'md' | 'lg' | number;
 
@@ -92,16 +92,7 @@ export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
 
   const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => {
     const isInteractive = !disabled && !loading;
-    const buttonProps: React.ButtonHTMLAttributes<HTMLButtonElement> = {
-      ...props,
-      ...(isInteractive ? events : {}),
-      onClick: isInteractive
-        ? (e: React.MouseEvent<HTMLButtonElement>) => {
-            events.onClick?.(e);
-            onClick?.(e);
-          }
-        : undefined,
-    };
+    const buttonProps = studioButtonEventProps(props, events, isInteractive, onClick);
 
     const button = (
       <button
