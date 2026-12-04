@@ -8,6 +8,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { maskEmail } from '../../../domain/quota/types';
 import {
+  AccountWakeCustomNote,
   AccountWakeItemState,
   AccountWakeProgress,
   AccountWakeQuotaPills,
@@ -420,14 +421,7 @@ function renderResultCardHeader(
         >
           {displayEmail}
         </span>
-        {customNote && (
-          <span
-            className="truncate text-[12px] font-medium"
-            style={{ color: 'var(--studio-text-secondary, #334155)' }}
-          >
-            ({customNote})
-          </span>
-        )}
+        <AccountWakeCustomNote note={customNote} />
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">

@@ -261,3 +261,16 @@ export const FooterButton: React.FC<{
     </button>
   );
 };
+
+/** 唤醒列表里邮箱右侧的备注，空备注不渲染。 */
+export function AccountWakeCustomNote({ note }: { note?: string | null }) {
+  if (!note) return null;
+  return (
+    <span
+      className="truncate text-[12px] font-medium"
+      style={{ color: 'var(--studio-text-secondary, #334155)' }}
+    >
+      ({note})
+    </span>
+  );
+}
