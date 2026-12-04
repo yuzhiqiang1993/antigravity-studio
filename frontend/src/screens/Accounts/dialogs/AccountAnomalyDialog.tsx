@@ -13,7 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { AccountDialogOutlineButton } from './AccountDialogOutlineButton';
+import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { AccountAnomaly } from '../../../domain/quota/types';
@@ -98,29 +98,22 @@ function renderAnomalyActions(
   onReauth?: (() => void) | null,
   onOpenExternalUrl?: ((url: string) => void) | null
 ) {
-  const primaryButtonStyle = {
-    backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-    color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-  };
-
   if (anomaly.kind === 'expired' && onReauth) {
     return (
       <>
         <AccountDialogOutlineButton onClick={onDismiss}>
           {t('accountsAnomalyAcknowledge')}
         </AccountDialogOutlineButton>
-        <button
-          type="button"
+        <AccountDialogPrimaryButton
+          className="flex items-center gap-1.5"
           onClick={() => {
             onDismiss();
             onReauth();
           }}
-          className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3.5 text-[12px] font-semibold transition-all active:scale-[0.98]"
-          style={primaryButtonStyle}
         >
           <LogIn size={14} />
           {t('accountsAnomalyReauthAction')}
-        </button>
+        </AccountDialogPrimaryButton>
       </>
     );
   }
@@ -145,15 +138,13 @@ function renderAnomalyActions(
         <AccountDialogOutlineButton onClick={onDismiss}>
           {t('accountsAnomalyAcknowledge')}
         </AccountDialogOutlineButton>
-        <button
-          type="button"
+        <AccountDialogPrimaryButton
+          className="flex items-center gap-1.5"
           onClick={() => onOpenExternalUrl(anomaly.verificationUrl!)}
-          className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3.5 text-[12px] font-semibold transition-all active:scale-[0.98]"
-          style={primaryButtonStyle}
         >
           <ExternalLink size={14} />
           {primaryLabel}
-        </button>
+        </AccountDialogPrimaryButton>
       </>
     );
   }
@@ -173,14 +164,9 @@ function renderAnomalyActions(
           {t('accountsAnomalyRefreshAccount')}
         </AccountDialogOutlineButton>
       )}
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="h-8 cursor-pointer rounded-md px-3.5 text-[12px] font-semibold transition-all active:scale-[0.98]"
-        style={primaryButtonStyle}
-      >
+      <AccountDialogPrimaryButton onClick={onDismiss}>
         {t('accountsAnomalyAcknowledge')}
-      </button>
+      </AccountDialogPrimaryButton>
     </>
   );
 }
