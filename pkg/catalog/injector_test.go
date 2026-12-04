@@ -3,6 +3,7 @@ package catalog
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -147,5 +148,234 @@ func TestBuildModifiedCatalogSynchronizesSiblingCheckpointerVariants(t *testing.
 	retry, _ := exps["retry_model_capacity_exhausted"].(map[string]any)
 	if retry["boolValue"] != true {
 		t.Fatalf("retry_model_capacity_exhausted = %+v", retry)
+	}
+}
+
+func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
+	const officialGeminiURI = "https://www.gstatic.com/images/branding/productlogos/gemini_2026/v1/192px.svg"
+	const rawCatalog = `{
+		"response": {
+			"models": {
+				"gemini-4-neon-high": {
+					"model": "MODEL_PLACEHOLDER_M532",
+					"displayName": "Gemini 4 Neon (High)",
+					"modelProvider": "MODEL_PROVIDER_GOOGLE",
+					"iconDetails": {"uri": "` + officialGeminiURI + `"},
+					"roles": ["agent"]
+				}
+			},
+			"agentModelSorts": [{"displayName": "Recommended", "groups": [{"modelIds": ["gemini-4-neon-high"]}]}],
+			"groupedModels": {
+				"gemini-4-neon": {
+					"displayName": "Gemini 4 Neon",
+					"supportedThinkingLevels": [{"thinkingSuffix": "high", "thinkingDisplayName": "High"}]
+				}
+			}
+		}
+	}`
+
+	vertexBindingID := "bind-vertex-argon"
+	magpieBindingID := "bind-magpie-gpt"
+	singleBindingID := "bind-vertex-carbon"
+	lvMedium := model.ReasoningLevelMedium
+	lvHigh := model.ReasoningLevelHigh
+	lvXHigh := model.ReasoningLevelXHigh
+	lvMax := model.ReasoningLevelMax
+	supported := true
+
+	cfg := model.AppConfig{
+		Providers: []model.Provider{
+			{ID: "prov-vertex", Name: "Google Vertex AI", Protocol: model.ProtocolGeminiGenerateContent, Enabled: true},
+			{ID: "prov-magpie", Name: "Magpie", Protocol: model.ProtocolOpenAIResponses, Enabled: true},
+		},
+		ProviderModelBindings: []model.ProviderModelBinding{
+			{
+				BindingID: vertexBindingID, ProviderConfigID: "prov-vertex", ProviderModelID: "gemini-4-argon",
+				ProviderVendor: "Google", DisplayName: "gemini-4-argon", Enabled: true,
+				Capabilities: model.ModelCapabilities{Roles: []model.ModelRole{model.ModelRoleAgent}, Reasoning: model.ReasoningCapability{Supported: &supported}},
+			},
+			{
+				BindingID: singleBindingID, ProviderConfigID: "prov-vertex", ProviderModelID: "gemini-4-carbon",
+				ProviderVendor: "Google", DisplayName: "gemini-4-carbon", Enabled: true,
+				Capabilities: model.ModelCapabilities{Roles: []model.ModelRole{model.ModelRoleAgent}, Reasoning: model.ReasoningCapability{Supported: &supported}},
+			},
+			{
+				BindingID: magpieBindingID, ProviderConfigID: "prov-magpie", ProviderModelID: "gpt-6.2-sol",
+				ProviderVendor: "codex", DisplayName: "GPT-6.2-Sol", Enabled: true,
+				Capabilities: model.ModelCapabilities{Roles: []model.ModelRole{model.ModelRoleAgent}, Reasoning: model.ReasoningCapability{Supported: &supported}},
+			},
+		},
+		ModelRouteVariants: []model.ModelRouteVariant{
+			{VariantID: "v-argon-high", BindingID: &vertexBindingID, CatalogModelID: "byok-gemini-4-argon-85033c7b-high", RuntimeModelID: "MODEL_PLACEHOLDER_M901", DisplayName: "gemini-4-argon (HIGH)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
+			{VariantID: "v-argon-med", BindingID: &vertexBindingID, CatalogModelID: "byok-gemini-4-argon-85033c7b-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M902", DisplayName: "gemini-4-argon (MEDIUM)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvMedium}, Enabled: true},
+			{VariantID: "v-carbon-high", BindingID: &singleBindingID, CatalogModelID: "byok-gemini-4-carbon-8f073563-high", RuntimeModelID: "MODEL_PLACEHOLDER_M903", DisplayName: "gemini-4-carbon (HIGH)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
+			{VariantID: "v-gpt-max", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-max", RuntimeModelID: "MODEL_PLACEHOLDER_M904", DisplayName: "GPT-6.2-Sol (MAX)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvMax}, Enabled: true},
+			{VariantID: "v-gpt-high", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-high", RuntimeModelID: "MODEL_PLACEHOLDER_M905", DisplayName: "GPT-6.2-Sol (HIGH)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
+			{VariantID: "v-gpt-xhigh", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-x-high", RuntimeModelID: "MODEL_PLACEHOLDER_M906", DisplayName: "GPT-6.2-Sol (Extra High)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh}, Enabled: true},
+		},
+	}
+
+	modified, err := BuildModifiedCatalog(rawCatalog, &cfg, 8321)
+	if err != nil {
+		t.Fatalf("BuildModifiedCatalog: %v", err)
+	}
+
+	var decoded struct {
+		Response struct {
+			Models        map[string]map[string]any `json:"models"`
+			GroupedModels map[string]struct {
+				DisplayName             string `json:"displayName"`
+				DefaultThinkingSuffix   string `json:"defaultThinkingSuffix"`
+				SupportedThinkingLevels []struct {
+					ThinkingSuffix      string `json:"thinkingSuffix"`
+					ThinkingDisplayName string `json:"thinkingDisplayName"`
+				} `json:"supportedThinkingLevels"`
+			} `json:"groupedModels"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(modified), &decoded); err != nil {
+		t.Fatalf("decode modified catalog: %v", err)
+	}
+
+	// 1. Gemini BYOK 复用官方 gstatic 图标
+	argonIcon, _ := decoded.Response.Models["byok-gemini-4-argon-85033c7b-high"]["iconDetails"].(map[string]any)
+	if argonIcon["uri"] != officialGeminiURI {
+		t.Fatalf("expected BYOK Gemini icon to reuse official URI, got %+v", argonIcon)
+	}
+
+	// 2. GPT BYOK 使用合规浅/深色 data:image/svg+xml;base64 图标（不含空白字符）
+	gptIcon, _ := decoded.Response.Models["byok-gpt-6-2-sol-8fd78ebf-high"]["iconDetails"].(map[string]any)
+	gptURI, _ := gptIcon["uri"].(string)
+	gptDarkURI, _ := gptIcon["darkUri"].(string)
+	if !strings.HasPrefix(gptURI, "data:image/svg+xml;base64,") || strings.ContainsAny(gptURI, " \t\r\n") {
+		t.Fatalf("invalid OpenAI light icon URI: %q", gptURI)
+	}
+	if !strings.HasPrefix(gptDarkURI, "data:image/svg+xml;base64,") || gptDarkURI == gptURI || strings.ContainsAny(gptDarkURI, " \t\r\n") {
+		t.Fatalf("invalid OpenAI dark icon URI: %q", gptDarkURI)
+	}
+
+	// 3. 多推理档位 BYOK 正确写入 groupedModels（升序排列 + 默认档位），单变体不写入
+	argonGroup, ok := decoded.Response.GroupedModels["byok-gemini-4-argon-85033c7b"]
+	if !ok {
+		t.Fatalf("expected groupedModels entry for byok-gemini-4-argon-85033c7b, got %+v", decoded.Response.GroupedModels)
+	}
+	if argonGroup.DisplayName != "gemini-4-argon" || argonGroup.DefaultThinkingSuffix != "medium" {
+		t.Fatalf("unexpected argon group metadata: %+v", argonGroup)
+	}
+	if len(argonGroup.SupportedThinkingLevels) != 2 ||
+		argonGroup.SupportedThinkingLevels[0].ThinkingSuffix != "medium" ||
+		argonGroup.SupportedThinkingLevels[1].ThinkingSuffix != "high" {
+		t.Fatalf("unexpected argon thinking levels order: %+v", argonGroup.SupportedThinkingLevels)
+	}
+
+	gptGroup, ok := decoded.Response.GroupedModels["byok-gpt-6-2-sol-8fd78ebf"]
+	if !ok {
+		t.Fatalf("expected groupedModels entry for byok-gpt-6-2-sol-8fd78ebf")
+	}
+	if gptGroup.DisplayName != "GPT-6.2-Sol" || gptGroup.DefaultThinkingSuffix != "high" {
+		t.Fatalf("unexpected gpt group metadata: %+v", gptGroup)
+	}
+	wantSuffixes := []string{"high", "x-high", "max"}
+	wantLabels := []string{"High", "Extra High", "Max"}
+	if len(gptGroup.SupportedThinkingLevels) != len(wantSuffixes) {
+		t.Fatalf("unexpected gpt thinking levels count: %+v", gptGroup.SupportedThinkingLevels)
+	}
+	for i := range wantSuffixes {
+		got := gptGroup.SupportedThinkingLevels[i]
+		if got.ThinkingSuffix != wantSuffixes[i] || got.ThinkingDisplayName != wantLabels[i] {
+			t.Fatalf("gpt level[%d] = %+v, want (%s, %s)", i, got, wantSuffixes[i], wantLabels[i])
+		}
+	}
+	if _, exists := decoded.Response.GroupedModels["byok-gemini-4-carbon-8f073563"]; exists {
+		t.Fatalf("single-variant BYOK model should not be added to groupedModels")
+	}
+
+	// 4. 离线兜底目录回退内置 SVG（无官方图标可复用）
+	fallback, err := BuildFallbackCatalog(&cfg, true)
+	if err != nil {
+		t.Fatalf("BuildFallbackCatalog: %v", err)
+	}
+	if err := json.Unmarshal([]byte(fallback), &decoded); err != nil {
+		t.Fatalf("decode fallback catalog: %v", err)
+	}
+	fallbackIcon, _ := decoded.Response.Models["byok-gemini-4-argon-85033c7b-high"]["iconDetails"].(map[string]any)
+	fallbackURI, _ := fallbackIcon["uri"].(string)
+	if !strings.HasPrefix(fallbackURI, "data:image/svg+xml;base64,") {
+		t.Fatalf("expected offline fallback Gemini icon to use data URI, got %q", fallbackURI)
+	}
+}
+
+func TestBuildModifiedCatalogPrunesDisabledOfficialGroupedModels(t *testing.T) {
+	const rawCatalog = `{
+		"response": {
+			"models": {
+				"gemini-4-neon-low": {"model": "MODEL_PLACEHOLDER_M1", "displayName": "Gemini 4 Neon (Low)", "roles": ["agent"]},
+				"gemini-4-neon-medium": {"model": "MODEL_PLACEHOLDER_M2", "displayName": "Gemini 4 Neon (Medium)", "roles": ["agent"]},
+				"claude-opus-5-5-high": {"model": "MODEL_PLACEHOLDER_M3", "displayName": "Claude Opus 5.5 (High)", "roles": ["agent"]}
+			},
+			"agentModelSorts": [{
+				"displayName": "Recommended",
+				"groups": [{"modelIds": ["gemini-4-neon-low", "gemini-4-neon-medium", "claude-opus-5-5-high"]}]
+			}],
+			"groupedModels": {
+				"gemini-4-neon": {
+					"displayName": "Gemini 4 Neon",
+					"defaultThinkingSuffix": "medium",
+					"supportedThinkingLevels": [
+						{"thinkingSuffix": "low", "thinkingDisplayName": "Low"},
+						{"thinkingSuffix": "medium", "thinkingDisplayName": "Medium"}
+					]
+				},
+				"claude-opus-5-5": {
+					"displayName": "Claude Opus 5.5",
+					"supportedThinkingLevels": [
+						{"thinkingSuffix": "high", "thinkingDisplayName": "High"}
+					]
+				}
+			}
+		}
+	}`
+
+	cfg := model.AppConfig{
+		DisabledOfficialCatalogModelIDs: []string{"gemini-4-neon-medium", "claude-opus-5-5-high"},
+	}
+
+	modified, err := BuildModifiedCatalog(rawCatalog, &cfg, 8321)
+	if err != nil {
+		t.Fatalf("BuildModifiedCatalog: %v", err)
+	}
+
+	var decoded struct {
+		Response struct {
+			Models          map[string]any `json:"models"`
+			AgentModelSorts []struct {
+				Groups []struct {
+					ModelIDs []string `json:"modelIds"`
+				} `json:"groups"`
+			} `json:"agentModelSorts"`
+			GroupedModels map[string]map[string]any `json:"groupedModels"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(modified), &decoded); err != nil {
+		t.Fatalf("decode modified catalog: %v", err)
+	}
+
+	if _, exists := decoded.Response.GroupedModels["claude-opus-5-5"]; exists {
+		t.Fatalf("fully disabled official group should be removed from groupedModels")
+	}
+	neonGroup, exists := decoded.Response.GroupedModels["gemini-4-neon"]
+	if !exists {
+		t.Fatalf("partially disabled official group should remain in groupedModels")
+	}
+	if _, hasDefault := neonGroup["defaultThinkingSuffix"]; hasDefault {
+		t.Fatalf("disabled defaultThinkingSuffix should be cleared: %+v", neonGroup)
+	}
+	levels, _ := neonGroup["supportedThinkingLevels"].([]any)
+	if len(levels) != 1 {
+		t.Fatalf("expected 1 remaining thinking level, got %+v", levels)
+	}
+	gotSortIDs := decoded.Response.AgentModelSorts[0].Groups[0].ModelIDs
+	if !reflect.DeepEqual(gotSortIDs, []string{"gemini-4-neon-low"}) {
+		t.Fatalf("unexpected agentModelSorts after pruning disabled models: %+v", gotSortIDs)
 	}
 }

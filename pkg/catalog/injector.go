@@ -210,6 +210,94 @@ func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
 			delete(models, id)
 		}
 	}
+	pruneDisabledGroupedModels(response, models, disabled)
+	pruneDisabledAgentModelSorts(response, disabled)
+}
+
+func pruneDisabledGroupedModels(response, models map[string]any, disabled map[string]struct{}) {
+	grouped, ok := response["groupedModels"].(map[string]any)
+	if !ok || len(grouped) == 0 {
+		return
+	}
+	activeModels := make(map[string]struct{}, len(models))
+	for id := range models {
+		activeModels[model.NormalizeModelID(id)] = struct{}{}
+	}
+	for groupKey, rawGroup := range grouped {
+		groupObj, ok := rawGroup.(map[string]any)
+		if !ok {
+			continue
+		}
+		rawLevels, ok := groupObj["supportedThinkingLevels"].([]any)
+		if !ok || len(rawLevels) == 0 {
+			continue
+		}
+		kept := make([]any, 0, len(rawLevels))
+		keptSuffixes := make(map[string]bool, len(rawLevels))
+		for _, rawLevel := range rawLevels {
+			lvObj, ok := rawLevel.(map[string]any)
+			if !ok {
+				continue
+			}
+			suffix := strings.TrimSpace(itemString(lvObj, "thinkingSuffix", "thinking_suffix"))
+			if suffix == "" {
+				continue
+			}
+			memberID := model.NormalizeModelID(groupKey + "-" + suffix)
+			if _, isDisabled := disabled[memberID]; isDisabled {
+				continue
+			}
+			if _, exists := activeModels[memberID]; !exists {
+				continue
+			}
+			kept = append(kept, rawLevel)
+			keptSuffixes[suffix] = true
+		}
+		if len(kept) == 0 {
+			delete(grouped, groupKey)
+			continue
+		}
+		groupObj["supportedThinkingLevels"] = kept
+		if defSuffix := strings.TrimSpace(itemString(groupObj, "defaultThinkingSuffix", "default_thinking_suffix")); defSuffix != "" && !keptSuffixes[defSuffix] {
+			delete(groupObj, "defaultThinkingSuffix")
+			delete(groupObj, "default_thinking_suffix")
+		}
+		grouped[groupKey] = groupObj
+	}
+}
+
+func pruneDisabledAgentModelSorts(response map[string]any, disabled map[string]struct{}) {
+	sorts, ok := response["agentModelSorts"].([]any)
+	if !ok || len(sorts) == 0 {
+		return
+	}
+	for _, rawSort := range sorts {
+		sortObj, ok := rawSort.(map[string]any)
+		if !ok {
+			continue
+		}
+		groups, ok := sortObj["groups"].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawGroup := range groups {
+			groupObj, ok := rawGroup.(map[string]any)
+			if !ok {
+				continue
+			}
+			ids := toStringList(groupObj["modelIds"])
+			if len(ids) == 0 {
+				continue
+			}
+			filtered := make([]string, 0, len(ids))
+			for _, id := range ids {
+				if _, isDisabled := disabled[model.NormalizeModelID(id)]; !isDisabled {
+					filtered = append(filtered, id)
+				}
+			}
+			groupObj["modelIds"] = filtered
+		}
+	}
 }
 
 // applyCompressionPolicies 把用户配置的压缩策略注入到对应官方模型条目。
