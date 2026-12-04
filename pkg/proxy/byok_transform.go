@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
@@ -121,14 +122,7 @@ func wrapCloudCodeJSONBody(raw []byte) []byte {
 }
 
 func prependResponseBody(resp *http.Response, prefix []byte) {
-	if resp == nil || resp.Body == nil {
-		return
-	}
-	body := resp.Body
-	resp.Body = &replayResponseBody{
-		Reader: io.MultiReader(bytes.NewReader(prefix), body),
-		Closer: body,
-	}
+	requestctx.RestoreResponsePrefix(resp, prefix)
 }
 
 type cloudCodeSSEWrapReader struct {
