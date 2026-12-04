@@ -41,11 +41,6 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 	officialOccupied := mergeRuntimeIDMaps(
 		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root, customCatalogKeys(cfg)...)}, officialOccupiedOpt...)...,
 	)
-	entries := buildLocalCatalogEntries(cfg, officialOccupied)
-	if len(entries) == 0 {
-		return
-	}
-
 	// 定位内容容器：优先 response 子对象（fetchAvailableModels 信封）
 	container := root
 	nestedKey := ""
@@ -57,7 +52,13 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 		container["models"] = map[string]any{}
 	}
 
-	final := mergeCatalogEntries(container, entries)
+	officialIcons := extractOfficialIconsByProvider(container)
+	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, officialIcons, officialOccupied)
+	if len(entries) == 0 {
+		return
+	}
+
+	final := mergeCatalogEntries(container, entries, groups...)
 
 	if nestedKey == "response" {
 		root["response"] = final
@@ -96,11 +97,6 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 	// 先按官方目录口径应用压缩策略指派。
 	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
 
-	entries := buildLocalCatalogEntries(cfg)
-	if len(entries) == 0 {
-		return marshalIndent(root)
-	}
-
 	hasResponse := false
 	container := root
 	if nested, ok := root["response"].(map[string]any); ok && nested["models"] != nil {
@@ -108,7 +104,12 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 		hasResponse = true
 	}
 
-	final := mergeCatalogEntries(container, entries)
+	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, extractOfficialIconsByProvider(container))
+	if len(entries) == 0 {
+		return marshalIndent(root)
+	}
+
+	final := mergeCatalogEntries(container, entries, groups...)
 
 	if hasResponse {
 		root["response"] = final
@@ -120,12 +121,28 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 
 // buildLocalCatalogEntries 产出已启用的直接与推理变体条目。
 func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) []map[string]any {
+	entries, _ := buildLocalCatalogEntriesWithGroups(cfg, nil, officialOccupiedOpt...)
+	return entries
+}
+
+type byokVariantRecord struct {
+	variant model.ModelRouteVariant
+	binding model.ProviderModelBinding
+	entry   map[string]any
+}
+
+func buildLocalCatalogEntriesWithGroups(
+	cfg *model.AppConfig,
+	officialIcons map[string]catalogIconDetails,
+	officialOccupiedOpt ...map[string]bool,
+) ([]map[string]any, []byokModelGroup) {
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(
 		cfg.ModelRouteVariants,
 		mergeRuntimeIDMaps(officialOccupiedOpt...),
 	)
 
 	var entries []map[string]any
+	var records []byokVariantRecord
 	for i := range cfg.ModelRouteVariants {
 		variant := cfg.ModelRouteVariants[i]
 		if variant.Kind == model.ModelVariantTiered {
@@ -148,11 +165,12 @@ func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[s
 		if effectiveID, ok := effectiveRuntimeIDs[variant.VariantID]; ok && effectiveID != "" {
 			variant.RuntimeModelID = effectiveID
 		}
-		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), false)
+		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), false, officialIcons)
 		entries = append(entries, entry)
+		records = append(records, byokVariantRecord{variant: variant, binding: binding, entry: entry})
 	}
 
-	return entries
+	return entries, buildBYOKGroupedModels(records)
 }
 
 // findBindingByID 按 bindingId 查找 Provider 模型绑定。
@@ -199,6 +217,7 @@ func buildCatalogEntry(
 	provider model.Provider,
 	policy *model.ModelCompressionPolicy,
 	forceDynamicThinking bool,
+	officialIcons map[string]catalogIconDetails,
 ) map[string]any {
 	catalogModelID := model.CatalogKey(variant)
 	runtimeModelID := model.EffectiveRuntimeModelID(variant)
@@ -281,6 +300,9 @@ func buildCatalogEntry(
 	if name := strings.TrimSpace(provider.Name); name != "" {
 		entry["tagTitle"] = name
 		entry["tagDescription"] = "BYOK"
+	}
+	if iconDetails := resolveBYOKIconDetails(binding, provider, displayName, officialIcons); len(iconDetails) > 0 {
+		entry["iconDetails"] = iconDetails
 	}
 
 	var resolved *model.ModelCompressionPolicy
