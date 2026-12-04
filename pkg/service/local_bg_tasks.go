@@ -227,44 +227,14 @@ func buildLocalBackgroundTopologyNode(
 	nowMs int64,
 ) model.ActiveSessionNodeState {
 	modelID, ctxTokens, isSub, quotaBadge := resolveLocalCandidateNodeMeta(s, cand, summary.DBPath)
-	elapsedSec := int(max(0, nowMs-summary.EarliestStartedAtMs) / 1000)
-
-	return model.ActiveSessionNodeState{
-		SessionAttribution: model.SessionAttribution{
-			RequestedModelID:   firstNonEmpty(cand.requestedModelID, modelID),
-			RuntimeModelID:     firstNonEmpty(cand.runtimeModelID, modelID),
-			UpstreamModelID:    firstNonEmpty(cand.upstreamModelID, modelID),
-			ResponseModelID:    cand.responseModelID,
-			RoutingStrategy:    cand.routingStrategy,
-			DecisionReasonCode: cand.decisionReasonCode,
-			DecisionReason:     cand.decisionReason,
-			HostAccountEmail:   cand.hostAccountEmail,
-			ProviderName:       cand.providerName,
-			IsRelayed:          cand.isRelayed,
-			StatusCode:         200,
-		},
-		SessionID:           cand.convID,
-		SourceHost:          sourceHost,
-		ClientSourceName:    clientName,
-		AccountEmail:        cand.accountEmail,
-		AccountID:           cand.accountID,
-		IsOfficial:          cand.isOfficial,
-		ModelName:           modelID,
-		QuotaBadgeText:      quotaBadge,
-		ElapsedSeconds:      elapsedSec,
-		TokenCount:          0,
-		ContextTokens:       ctxTokens,
-		FlowPhase:           model.PhaseStreamingBack,
-		ActionKind:          "background_task",
-		ActionLabel:         model.FormatBackgroundTaskLabelForLang(summary.Count, "zh-CN"),
-		ToolCallName:        "",
-		ActionTarget:        summary.ActionTarget,
-		BackgroundTaskCount: summary.Count,
-		ExitAlpha:           1.0,
-		IsRetiring:          false,
-		IsSubagent:          isSub,
-		RequestID:           fmt.Sprintf("local_bg_%s", cand.convID),
-	}
+	return localTopologyNode(cand, sourceHost, clientName, modelID, quotaBadge, ctxTokens, isSub, localTopologyAction{
+		kind:            "background_task",
+		label:           model.FormatBackgroundTaskLabelForLang(summary.Count, "zh-CN"),
+		target:          summary.ActionTarget,
+		backgroundCount: summary.Count,
+		elapsedSec:      int(max(0, nowMs-summary.EarliestStartedAtMs) / 1000),
+		requestID:       fmt.Sprintf("local_bg_%s", cand.convID),
+	})
 }
 
 func mergeNotFullyIdleCandidates(

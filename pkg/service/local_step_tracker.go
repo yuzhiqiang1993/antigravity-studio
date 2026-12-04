@@ -19,27 +19,27 @@ const (
 )
 
 type localSessionCandidate struct {
-	convID           string
-	clientSource     string
-	modelID          string
-	requestedModelID string
-	runtimeModelID   string
-	upstreamModelID  string
-	responseModelID  string
-	accountID        string
-	accountEmail     string
-	hostAccountEmail string
+	convID             string
+	clientSource       string
+	modelID            string
+	requestedModelID   string
+	runtimeModelID     string
+	upstreamModelID    string
+	responseModelID    string
+	accountID          string
+	accountEmail       string
+	hostAccountEmail   string
 	routingStrategy    string
 	decisionReasonCode model.SelectionReasonCode
 	decisionReason     string
-	isRelayed        bool
-	providerName     string
-	isOfficial       bool
-	isSubagent       bool
-	lastTimestamp    int64
-	lastDurationMs   int64
-	lastToolCallName string
-	contextTokens    int64
+	isRelayed          bool
+	providerName       string
+	isOfficial         bool
+	isSubagent         bool
+	lastTimestamp      int64
+	lastDurationMs     int64
+	lastToolCallName   string
+	contextTokens      int64
 }
 
 type localStepCandidateCache struct {
@@ -356,8 +356,29 @@ func buildLocalRunningTopologyNode(
 ) model.ActiveSessionNodeState {
 	actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
 	modelID, ctxTokens, isSub, quotaBadge := resolveLocalCandidateNodeMeta(s, cand, dbPath)
-	elapsedSec := int(max(0, nowMs-step.StartedAtMs) / 1000)
+	return localTopologyNode(cand, sourceHost, clientName, modelID, quotaBadge, ctxTokens, isSub, localTopologyAction{
+		kind:       actionKind,
+		label:      actionLabel,
+		tool:       toolName,
+		target:     actionTarget,
+		elapsedSec: int(max(0, nowMs-step.StartedAtMs) / 1000),
+		requestID:  fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex),
+	})
+}
 
+type localTopologyAction struct {
+	kind, label, tool, target, requestID string
+	backgroundCount                      int
+	elapsedSec                           int
+}
+
+func localTopologyNode(
+	cand *localSessionCandidate,
+	sourceHost, clientName, modelID, quotaBadge string,
+	ctxTokens int64,
+	isSub bool,
+	action localTopologyAction,
+) model.ActiveSessionNodeState {
 	return model.ActiveSessionNodeState{
 		SessionAttribution: model.SessionAttribution{
 			RequestedModelID:   firstNonEmpty(cand.requestedModelID, modelID),
@@ -372,26 +393,27 @@ func buildLocalRunningTopologyNode(
 			IsRelayed:          cand.isRelayed,
 			StatusCode:         200,
 		},
-		SessionID:        cand.convID,
-		SourceHost:       sourceHost,
-		ClientSourceName: clientName,
-		AccountEmail:     cand.accountEmail,
-		AccountID:        cand.accountID,
-		IsOfficial:       cand.isOfficial,
-		ModelName:        modelID,
-		QuotaBadgeText:   quotaBadge,
-		ElapsedSeconds:   elapsedSec,
-		TokenCount:       0,
-		ContextTokens:    ctxTokens,
-		FlowPhase:        model.PhaseStreamingBack,
-		ActionKind:       actionKind,
-		ActionLabel:      actionLabel,
-		ToolCallName:     toolName,
-		ActionTarget:     actionTarget,
-		ExitAlpha:        1.0,
-		IsRetiring:       false,
-		IsSubagent:       isSub,
-		RequestID:        fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex),
+		SessionID:           cand.convID,
+		SourceHost:          sourceHost,
+		ClientSourceName:    clientName,
+		AccountEmail:        cand.accountEmail,
+		AccountID:           cand.accountID,
+		IsOfficial:          cand.isOfficial,
+		ModelName:           modelID,
+		QuotaBadgeText:      quotaBadge,
+		ElapsedSeconds:      action.elapsedSec,
+		TokenCount:          0,
+		ContextTokens:       ctxTokens,
+		FlowPhase:           model.PhaseStreamingBack,
+		ActionKind:          action.kind,
+		ActionLabel:         action.label,
+		ToolCallName:        action.tool,
+		ActionTarget:        action.target,
+		BackgroundTaskCount: action.backgroundCount,
+		ExitAlpha:           1.0,
+		IsRetiring:          false,
+		IsSubagent:          isSub,
+		RequestID:           action.requestID,
 	}
 }
 
