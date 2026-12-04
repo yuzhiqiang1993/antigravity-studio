@@ -107,8 +107,7 @@ export const ActivityContextCell: React.FC<{ item: ActivityStreamRowItem }> = ({
   return <span className="text-[var(--studio-text-muted)]">—</span>;
 };
 
-/** 端点动作、检查点、状态与子代理徽章组合。 */
-export const ActivityActionBadgeGroup: React.FC<{
+export interface ActivityActionBadgeGroupProps {
   item: ActivityStreamRowItem;
   en: boolean;
   showStatusBadge: boolean;
@@ -116,7 +115,29 @@ export const ActivityActionBadgeGroup: React.FC<{
   showSubagentBadge?: boolean;
   subagentLabel?: string;
   subagentTooltip?: string;
-}> = ({
+}
+
+export function activityActionBadgeProps(input: {
+  item: ActivityStreamRowItem;
+  en: boolean;
+  meta: { showStatusBadge: boolean; statusBadgeClass: string };
+  showClusteredSubagentBadge: boolean;
+  subagentBadgeLabel: string;
+  subagentBadgeTooltip?: string;
+}): ActivityActionBadgeGroupProps {
+  return {
+    item: input.item,
+    en: input.en,
+    showStatusBadge: input.meta.showStatusBadge,
+    statusBadgeClass: input.meta.statusBadgeClass,
+    showSubagentBadge: input.showClusteredSubagentBadge,
+    subagentLabel: input.subagentBadgeLabel,
+    subagentTooltip: input.subagentBadgeTooltip,
+  };
+}
+
+/** 端点动作、检查点、状态与子代理徽章组合。 */
+export const ActivityActionBadgeGroup: React.FC<ActivityActionBadgeGroupProps> = ({
   item,
   en,
   showStatusBadge,
