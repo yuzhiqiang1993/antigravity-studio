@@ -28,6 +28,7 @@ import {
   TrayAmbientGlow,
   TrayFooterBar,
   TrayGatewayStatusPill,
+  trayFooterControls,
 } from './TrayShellChrome';
 import { useTrayFlyoutAutoSize } from './useTrayFlyoutAutoSize';
 import { useTrayPopoverRuntime } from './useTrayPopoverRuntime';
@@ -119,8 +120,7 @@ function PopoverHeader({ copy, isOnline, proxyPort, inFlightCount, activeTab, ha
 
 export const TrayPopoverApp: React.FC = () => {
   const { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage, update } = useTrayPopoverRuntime();
-  const { isOnline, proxyPort, inFlightCount, relayConfig, appConfig, lightweightMode, lightweightSaving,
-    handleToggleLightweight, handleQuitApp } = core;
+  const { isOnline, proxyPort, inFlightCount, relayConfig, appConfig } = core;
   const { accounts, quotas, hostActiveEmails, activeSessions, recentLogs } = dispatch;
   const { timeRange, setTimeRange, usageStats, usageLoading } = usage;
   const copy = useMemo(() => getTrayCopy(language), [language]);
@@ -186,13 +186,7 @@ export const TrayPopoverApp: React.FC = () => {
       <TrayFooterBar
         isDark={isDark}
         paddingClass="px-3.5"
-        lightweightMode={lightweightMode}
-        lightweightSaving={lightweightSaving}
-        lightweightLabel={copy.footer.lightweightMode}
-        lightweightHint={copy.footer.lightweightHint}
-        onToggleLightweight={handleToggleLightweight}
-        quitLabel={copy.footer.quit}
-        onQuit={handleQuitApp}
+        {...trayFooterControls(core, copy.footer)}
         extraActions={
           <>
             {updatePill && (
