@@ -229,12 +229,8 @@ func collectHUDSubagentsSummary(
 
 	states := make(map[string]*hudSubagentWorkState)
 	ensureState := func(rawID string) *hudSubagentWorkState {
-		cid := strings.TrimSpace(rawID)
-		if p, c, found := strings.Cut(cid, "::"); found && p == convID {
-			cid = strings.TrimSpace(c)
-		}
-		norm, ok := normalizeHUDConversationID(cid)
-		if !ok || norm == "" || norm == convID {
+		norm, ok := childHUDConversationID(rawID, convID)
+		if !ok {
 			return nil
 		}
 		st, exists := states[norm]

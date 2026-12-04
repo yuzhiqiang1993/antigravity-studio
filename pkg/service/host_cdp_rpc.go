@@ -371,6 +371,18 @@ func normalizeHUDConversationID(raw string) (string, bool) {
 	return trimmed, true
 }
 
+func childHUDConversationID(rawID, parentID string) (string, bool) {
+	cid := strings.TrimSpace(rawID)
+	if parent, child, found := strings.Cut(cid, "::"); found && parent == parentID {
+		cid = strings.TrimSpace(child)
+	}
+	norm, ok := normalizeHUDConversationID(cid)
+	if !ok || norm == "" || norm == parentID {
+		return "", false
+	}
+	return norm, true
+}
+
 func isHUDPlaceholderConversationID(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
 	case "", "conversation", "new", "new-chat", "new_chat", "default", "placeholder", "null", "undefined":

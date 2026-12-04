@@ -44,12 +44,8 @@ func (s *StudioService) GetSessionSubagents(sessionID string) (*model.SessionSub
 	}
 	nodeMap := make(map[string]*subagentTreeWorkNode)
 	ensureNode := func(rawID string) *subagentTreeWorkNode {
-		cid := strings.TrimSpace(rawID)
-		if p, c, found := strings.Cut(cid, "::"); found && p == convID {
-			cid = strings.TrimSpace(c)
-		}
-		norm, ok := normalizeHUDConversationID(cid)
-		if !ok || norm == "" || norm == convID {
+		norm, ok := childHUDConversationID(rawID, convID)
+		if !ok {
 			return nil
 		}
 		if existing, exists := nodeMap[norm]; exists {
