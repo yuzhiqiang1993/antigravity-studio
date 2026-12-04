@@ -14,11 +14,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-type replayResponseBody struct {
-	io.Reader
-	io.Closer
-}
-
 // relayResponseInspection 描述对上游错误响应体的结构化归因结果。
 type relayResponseInspection struct {
 	stopRetry    bool // 拒绝当前请求不等于永久禁用账号；与池反馈的 FailureKind 分开。
@@ -102,7 +97,7 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 
 	body := resp.Body
 	prefix, err := io.ReadAll(io.LimitReader(body, 64*1024+1))
-	resp.Body = &replayResponseBody{Reader: io.MultiReader(bytes.NewReader(prefix), body), Closer: body}
+	prependResponseBody(resp, prefix)
 	res := inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
 	if err != nil || len(prefix) > 64*1024 {
 		res.stopRetry = true // 无法确定拒绝原因，不换身份试探（仅允许原地请求体清洗）。

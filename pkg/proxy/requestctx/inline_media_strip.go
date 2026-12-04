@@ -37,10 +37,7 @@ func IsPayloadTooLargeResponse(resp *http.Response) bool {
 	}
 	body := resp.Body
 	prefix, _ := io.ReadAll(io.LimitReader(body, 4096))
-	resp.Body = &replayBodyReader{
-		Reader: io.MultiReader(bytes.NewReader(prefix), body),
-		Closer: body,
-	}
+	RestoreResponsePrefix(resp, prefix)
 	return hasPayloadTooLargeHint(prefix)
 }
 
@@ -484,6 +481,18 @@ func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (j
 		"text": "[Historical inline media omitted after upstream 413 payload limit]",
 	})
 	return placeholder, true
+}
+
+// RestoreResponsePrefix 把已读出的前缀接回响应体，并保留原来的 Close。
+func RestoreResponsePrefix(resp *http.Response, prefix []byte) {
+	if resp == nil || resp.Body == nil {
+		return
+	}
+	body := resp.Body
+	resp.Body = &replayBodyReader{
+		Reader: io.MultiReader(bytes.NewReader(prefix), body),
+		Closer: body,
+	}
 }
 
 type replayBodyReader struct {
