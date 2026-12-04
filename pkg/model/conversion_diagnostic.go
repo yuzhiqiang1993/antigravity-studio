@@ -109,21 +109,18 @@ func (c *DiagnosticCollector) Record(d ConversionDiagnostic) {
 func (c *DiagnosticCollector) RecordWarning(
 	code, message string, targetProtocol ProviderProtocol,
 ) {
-	if c == nil {
-		return
-	}
-	proto := targetProtocol
-	c.Record(ConversionDiagnostic{
-		Code:           code,
-		Message:        message,
-		Severity:       DiagnosticSeverityWarning,
-		TargetProtocol: &proto,
-	})
+	c.recordSeverity(DiagnosticSeverityWarning, code, message, targetProtocol)
 }
 
 // RecordError 便捷方法：记录一条 ERROR 级诊断。
 func (c *DiagnosticCollector) RecordError(
 	code, message string, targetProtocol ProviderProtocol,
+) {
+	c.recordSeverity(DiagnosticSeverityError, code, message, targetProtocol)
+}
+
+func (c *DiagnosticCollector) recordSeverity(
+	severity DiagnosticSeverity, code, message string, targetProtocol ProviderProtocol,
 ) {
 	if c == nil {
 		return
@@ -132,7 +129,7 @@ func (c *DiagnosticCollector) RecordError(
 	c.Record(ConversionDiagnostic{
 		Code:           code,
 		Message:        message,
-		Severity:       DiagnosticSeverityError,
+		Severity:       severity,
 		TargetProtocol: &proto,
 	})
 }
