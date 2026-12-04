@@ -49,12 +49,7 @@ func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 
 // SetThresholdPercent 设置配额准入阈值，用于会话绑定时的账号效用排序。
 func (s *StickySessionAccountSelector) SetThresholdPercent(thresholdPercent int) {
-	if thresholdPercent <= 0 {
-		thresholdPercent = 5
-	}
-	s.mu.Lock()
-	s.thresholdPercent = thresholdPercent
-	s.mu.Unlock()
+	storeSelectorThreshold(&s.mu, &s.thresholdPercent, thresholdPercent)
 }
 
 func (s *StickySessionAccountSelector) Strategy() model.AccountSelectionStrategy {

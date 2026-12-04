@@ -44,13 +44,18 @@ func (s *SWRRAccountSelector) Clear() {
 	s.currentWeights = make(map[string]int)
 }
 
-func (s *SWRRAccountSelector) SetThresholdPercent(thresholdPercent int) {
+// storeSelectorThreshold 写入配额准入阈值。小于等于 0 时使用默认 5%。
+func storeSelectorThreshold(mu *sync.Mutex, dst *int, thresholdPercent int) {
 	if thresholdPercent <= 0 {
 		thresholdPercent = 5
 	}
-	s.mu.Lock()
-	s.thresholdPercent = thresholdPercent
-	s.mu.Unlock()
+	mu.Lock()
+	*dst = thresholdPercent
+	mu.Unlock()
+}
+
+func (s *SWRRAccountSelector) SetThresholdPercent(thresholdPercent int) {
+	storeSelectorThreshold(&s.mu, &s.thresholdPercent, thresholdPercent)
 }
 
 func (s *SWRRAccountSelector) Strategy() model.AccountSelectionStrategy {
