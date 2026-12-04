@@ -416,16 +416,5 @@ func truncateHUDErrorText(s string) string {
 }
 
 func isAuxiliaryHUDCompressionState(state string) bool {
-	switch strings.ToLower(strings.TrimSpace(state)) {
-	case "terminal_classifier",
-		"title_generation",
-		"chapter_title",
-		"agent_monitoring",
-		"web_search",
-		"compression_task",
-		"prompt_optimize":
-		return true
-	default:
-		return false
-	}
+	return model.IsAuxiliaryCompressionState(strings.ToLower(strings.TrimSpace(state)))
 }
