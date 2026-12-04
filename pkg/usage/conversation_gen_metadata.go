@@ -53,9 +53,14 @@ type usageMergeEvidence struct {
 }
 
 func (e *usageMergeEvidence) observe(winner *ParsedEntry, entry ParsedEntry, duplicate bool) {
+	e.observeEntry(winner, entry, duplicate, false)
+}
+
+func (e *usageMergeEvidence) observeEntry(winner *ParsedEntry, entry ParsedEntry, duplicate, preferOnTie bool) {
 	if duplicate {
 		e.usageConflict = e.usageConflict || !usageTokenCountsEqual(*winner, entry)
-		if usageEntryQuality(entry) > usageEntryQuality(*winner) {
+		candQuality, winQuality := usageEntryQuality(entry), usageEntryQuality(*winner)
+		if candQuality > winQuality || (candQuality == winQuality && preferOnTie) {
 			*winner = entry
 		}
 	}
