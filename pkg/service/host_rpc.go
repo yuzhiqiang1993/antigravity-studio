@@ -55,12 +55,22 @@ func getHostsContext(s *StudioService, ctx context.Context, fresh bool) []model.
 	} else {
 		hosts, err = s.hostManager.DetectAllContext(ctx, port)
 	}
-	if err != nil && ctx.Err() == nil {
-		log.Printf("[Host] detect: %v", err)
-	}
 	if len(hosts) > 0 {
+		if err != nil && ctx.Err() == nil {
+			log.Printf("[Host] detect: %v", err)
+		}
 		s.hostRoutes.EnrichAndSync(hosts, port)
 		updateObservedHosts(s, hosts)
+		return hosts
+	}
+	if ctx.Err() == nil {
+		if fallback := s.hostSup.observedSnapshot(); len(fallback) > 0 {
+			log.Printf("[Host] detect: %v (fallback to last observed snapshot)", err)
+			return fallback
+		}
+		if err != nil {
+			log.Printf("[Host] detect: %v", err)
+		}
 	}
 	return hosts
 }

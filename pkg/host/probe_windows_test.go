@@ -63,10 +63,17 @@ func TestScanWindowsProcessesNativeCoversSelf(t *testing.T) {
 	}
 }
 
-// TestWindowsProcessCommandLineRejectsBadHandle 保证异常句柄只返回空串、不 panic。
+// TestWindowsProcessCommandLineRejectsBadHandle 保证异常句柄只返回空串、不 panic，
+// 且能正确识别正在终止的状态码。
 func TestWindowsProcessCommandLineRejectsBadHandle(t *testing.T) {
 	if got := windowsProcessCommandLine(0); got != "" {
 		t.Fatalf("invalid handle produced %q", got)
+	}
+	if !windowsProcessExited(0, statusProcessIsTerminating) {
+		t.Fatal("statusProcessIsTerminating was not treated as exited")
+	}
+	if windowsProcessExited(0, 0) {
+		t.Fatal("zero handle with zero status falsely treated as exited")
 	}
 }
 

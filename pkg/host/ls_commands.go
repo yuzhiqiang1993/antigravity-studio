@@ -19,7 +19,11 @@ const hostProbeCommandTimeout = 3 * time.Second
 type probeCommandRunner func(context.Context, string, ...string) ([]byte, error)
 
 func runProbeCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
+	return runProbeCommandWithTimeout(ctx, hostProbeCommandTimeout, name, args...)
+}
+
+func runProbeCommandWithTimeout(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	network.HideCommandWindow(cmd)

@@ -20,8 +20,13 @@ import (
 // 并且可以先探测所需长度，是取得命令行的最短路径。
 const processesCommandLineInformation = 60
 
-// statusInfoLengthMismatch 是 NtQueryInformationProcess 在缓冲区不足时返回的状态码。
-const statusInfoLengthMismatch = 0xC0000004
+// statusInfoLengthMismatch / statusBufferTooSmall 是 NtQueryInformationProcess 在缓冲区不足时可能返回的状态码。
+const (
+	statusInfoLengthMismatch   = 0xC0000004
+	statusBufferTooSmall       = 0xC0000023
+	statusProcessIsTerminating = 0xC000010A
+	windowsProcessStillActive  = 259
+)
 
 // windowsCommandLineMaxBytes 限制单条命令行的上限，避免异常进程触发大块分配。
 const windowsCommandLineMaxBytes = 1 << 20
@@ -69,12 +74,14 @@ func scanWindowsProcessesNative(ctx context.Context) ([]ProcessSnapshot, error) 
 				startTimeUnverified:  true,
 				executableUnverified: true,
 			}
-			fillWindowsProcessDetails(entry.ProcessID, imagePath, &s)
+			if fillWindowsProcessDetails(entry.ProcessID, imagePath, &s) {
+				continue
+			}
 
 			// 命令行与路径同源才能定论：只有路径已经指向某个产品时，命令行才
 			// 决定它是主进程还是 --type 子进程。这里沿用 PowerShell 实现的保守
-			// 口径——产品进程读不到命令行就让整次扫描失败，由调用方回落，
-			// 而不是拿不完整的证据去判定宿主归属。
+			// 口径——仅对仍存活但读不到命令行的产品进程让整次扫描失败并回退，
+			// 已退出的短命进程已在上面跳过，避免频繁误回退到 PowerShell。
 			if s.CommandLine == "" {
 				probe := ProcessSnapshot{Executable: s.Executable, executablePath: s.executablePath}
 				if !isLanguageServerProcess(probe) {
@@ -95,17 +102,21 @@ func scanWindowsProcessesNative(ctx context.Context) ([]ProcessSnapshot, error) 
 	return snapshots, nil
 }
 
-// fillWindowsProcessDetails 补齐可执行文件全路径、启动时间与命令行。
+// fillWindowsProcessDetails 补齐可执行文件全路径、启动时间与命令行，
+// 并返回进程是否已退出（仅凭明确退出信号判定；权限受限等存活进程返回 false）。
 //
 // 打不开句柄（权限不足或进程已退出）时保持快照的未验证状态：
 // 此时只留下 Executable 名字，不足以作为产品归属的证据。
-func fillWindowsProcessDetails(pid uint32, imagePath []uint16, s *ProcessSnapshot) {
+func fillWindowsProcessDetails(pid uint32, imagePath []uint16, s *ProcessSnapshot) (exited bool) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			return true
+		}
 		// 旧系统没有 QUERY_LIMITED，退一步尝试 QUERY_INFORMATION。
 		handle, err = windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION, false, pid)
 		if err != nil {
-			return
+			return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 		}
 	}
 	defer windows.CloseHandle(handle)
@@ -121,32 +132,56 @@ func fillWindowsProcessDetails(pid uint32, imagePath []uint16, s *ProcessSnapsho
 		s.startTimeUnverified = s.startTime == 0
 	}
 
-	s.CommandLine = windowsProcessCommandLine(handle)
+	var cmdStatus uintptr
+	s.CommandLine, cmdStatus = windowsProcessCommandLineWithStatus(handle)
+	if s.CommandLine == "" && windowsProcessExited(handle, cmdStatus) {
+		return true
+	}
+	return false
 }
 
-// windowsProcessCommandLine 通过 NtQueryInformationProcess 读取命令行。
+func windowsProcessExited(handle windows.Handle, cmdStatus uintptr) bool {
+	if cmdStatus == statusProcessIsTerminating {
+		return true
+	}
+	if handle == 0 {
+		return false
+	}
+	var exitCode uint32
+	if err := windows.GetExitCodeProcess(handle, &exitCode); err == nil && exitCode != windowsProcessStillActive {
+		return true
+	}
+	return false
+}
+
+func windowsProcessCommandLine(handle windows.Handle) string {
+	cmdLine, _ := windowsProcessCommandLineWithStatus(handle)
+	return cmdLine
+}
+
+// windowsProcessCommandLineWithStatus 通过 NtQueryInformationProcess 读取命令行及 NTSTATUS。
 //
 // 返回缓冲区头部是 UNICODE_STRING，其 Buffer 指向同一块缓冲区内部，
 // 因此按 Length 直接取 buf[16:] 的 UTF-16 字符即可。
 // 结果按 PowerShell 实现的口径去掉首尾空白，保证两条路径产出的值可直接比较。
-func windowsProcessCommandLine(handle windows.Handle) string {
+func windowsProcessCommandLineWithStatus(handle windows.Handle) (string, uintptr) {
 	var needed uint32
 	status, _, _ := procNtQueryInformationProcess.Call(
 		uintptr(handle), processesCommandLineInformation, 0, 0, uintptr(unsafe.Pointer(&needed)))
-	if status != statusInfoLengthMismatch || needed == 0 || needed > windowsCommandLineMaxBytes {
-		return ""
+	if (status != statusInfoLengthMismatch && status != statusBufferTooSmall) || needed == 0 || needed > windowsCommandLineMaxBytes {
+		return "", status
 	}
 	buf := make([]byte, needed)
 	status, _, _ = procNtQueryInformationProcess.Call(
 		uintptr(handle), processesCommandLineInformation,
 		uintptr(unsafe.Pointer(&buf[0])), uintptr(needed), uintptr(unsafe.Pointer(&needed)))
 	if status != 0 {
-		return ""
+		return "", status
 	}
 	length := *(*uint16)(unsafe.Pointer(&buf[0]))
 	if length == 0 || length%2 != 0 || int(length)+unicodeStringSize > len(buf) {
-		return ""
+		return "", 0
 	}
 	chars := unsafe.Slice((*uint16)(unsafe.Pointer(&buf[unicodeStringSize])), int(length)/2)
-	return strings.TrimSpace(windows.UTF16ToString(chars))
+	return strings.TrimSpace(windows.UTF16ToString(chars)), 0
 }

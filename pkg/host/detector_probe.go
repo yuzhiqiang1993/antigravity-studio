@@ -350,3 +350,81 @@ func (m *HostManager) FindHostPIDsContext(ctx context.Context, hostType model.Ho
 	}
 	return scan.pidsFor(hostType), nil
 }
+
+type detectFlightKey struct {
+	port       int
+	generation uint64
+}
+
+type detectAllFlight struct {
+	done    chan struct{}
+	results []model.HostDetailedStatus
+	err     error
+}
+
+// detectAllSharedContext 合并同代并发的非强制宿主探测，避免慢扫描或超时期间多路轮询
+// 挤在 detectMu 门外串行排队触发 15s 等锁超时返回 nil。
+func (m *HostManager) detectAllSharedContext(ctx context.Context, actualPort int) ([]model.HostDetailedStatus, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		generation := m.detectCacheGeneration.Load()
+		key, flight, isLeader := m.joinOrStartDetectFlight(actualPort, generation)
+		if isLeader {
+			return m.runDetectFlight(ctx, key, flight, actualPort)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-flight.done:
+			if errors.Is(flight.err, context.Canceled) && ctx.Err() == nil && attempt == 0 {
+				continue
+			}
+			return append([]model.HostDetailedStatus(nil), flight.results...), flight.err
+		}
+	}
+	return m.detectAllLockedContext(ctx, actualPort, false)
+}
+
+func (m *HostManager) joinOrStartDetectFlight(actualPort int, generation uint64) (detectFlightKey, *detectAllFlight, bool) {
+	m.detectFlightMu.Lock()
+	defer m.detectFlightMu.Unlock()
+	if m.detectFlights == nil {
+		m.detectFlights = make(map[detectFlightKey]*detectAllFlight, 2)
+	}
+	key := detectFlightKey{port: actualPort, generation: generation}
+	if existing, ok := m.detectFlights[key]; ok {
+		return key, existing, false
+	}
+	if actualPort == 0 {
+		for k, existing := range m.detectFlights {
+			if k.generation == generation {
+				return k, existing, false
+			}
+		}
+	}
+	flight := &detectAllFlight{done: make(chan struct{})}
+	m.detectFlights[key] = flight
+	return key, flight, true
+}
+
+func (m *HostManager) finishDetectFlight(key detectFlightKey, flight *detectAllFlight) {
+	m.detectFlightMu.Lock()
+	if m.detectFlights[key] == flight {
+		delete(m.detectFlights, key)
+	}
+	m.detectFlightMu.Unlock()
+	close(flight.done)
+}
+
+func (m *HostManager) runDetectFlight(ctx context.Context, key detectFlightKey, flight *detectAllFlight, actualPort int) ([]model.HostDetailedStatus, error) {
+	var (
+		results []model.HostDetailedStatus
+		err     error
+	)
+	defer func() {
+		flight.results = append([]model.HostDetailedStatus(nil), results...)
+		flight.err = err
+		m.finishDetectFlight(key, flight)
+	}()
+	results, err = m.detectAllLockedContext(ctx, actualPort, false)
+	return results, err
+}

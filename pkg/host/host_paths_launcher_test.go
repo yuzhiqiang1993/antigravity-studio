@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -674,5 +676,119 @@ func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 	cancel()
 	if err := waitHostProcessesExited(ctx, []int{os.Getpid()}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("live process falsely confirmed exited: %v", err)
+	}
+}
+
+func TestHostPathsDetectAllCoalescesConcurrentScans(t *testing.T) {
+	scanErr := errors.New("fixture transient scan timeout")
+	manager := NewHostManager()
+	var calls atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	manager.scanProcessesHook = func(ctx context.Context) ([]ProcessSnapshot, error) {
+		n := calls.Add(1)
+		if n == 1 {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if n <= 2 {
+			return nil, scanErr
+		}
+		return []ProcessSnapshot{}, nil
+	}
+
+	type detectResult struct {
+		statuses []model.HostDetailedStatus
+		err      error
+	}
+	resCh := make(chan detectResult, 3)
+	ports := []int{8321, 8321, 0}
+	for _, p := range ports {
+		port := p
+		go func() {
+			statuses, err := manager.DetectAllContext(context.Background(), port)
+			resCh <- detectResult{statuses: statuses, err: err}
+		}()
+	}
+
+	<-entered
+	// 等待其余两个并发请求加入同一个 in-flight 探测。
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		manager.detectFlightMu.Lock()
+		flightCount := len(manager.detectFlights)
+		manager.detectFlightMu.Unlock()
+		if flightCount == 1 {
+			// 短暂让出调度，让 follower goroutine 停在 <-flight.done 上。
+			time.Sleep(20 * time.Millisecond)
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(release)
+
+	for i := 0; i < len(ports); i++ {
+		res := <-resCh
+		if !errors.Is(res.err, scanErr) || len(res.statuses) != 4 {
+			t.Fatalf("coalesced result #%d = (%d statuses, %v), want (4, %v)", i, len(res.statuses), res.err, scanErr)
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("concurrent DetectAllContext scans = %d, want 1", got)
+	}
+
+	// 上次失败未进缓存，结束飞行后新请求应重新扫描。
+	if _, err := manager.DetectAllContext(context.Background(), 8321); !errors.Is(err, scanErr) {
+		t.Fatalf("post-flight DetectAllContext err = %v, want %v", err, scanErr)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("post-flight scans = %d, want 2", got)
+	}
+
+	// 验证 leader 取消时，未取消的 follower 会自动接管并成功返回。
+	leaderEntered := make(chan struct{})
+	var leaderCalls atomic.Int32
+	manager.scanProcessesHook = func(ctx context.Context) ([]ProcessSnapshot, error) {
+		if leaderCalls.Add(1) == 1 {
+			close(leaderEntered)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return []ProcessSnapshot{}, nil
+	}
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	leaderDone := make(chan error, 1)
+	go func() {
+		_, err := manager.DetectAllContext(leaderCtx, 8321)
+		leaderDone <- err
+	}()
+	<-leaderEntered
+
+	followerCtx, cancelFollower := context.WithCancel(context.Background())
+	cancelFollower()
+	if _, err := manager.DetectAllContext(followerCtx, 8321); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled follower err = %v, want context.Canceled", err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var followerRes detectResult
+	go func() {
+		defer wg.Done()
+		followerRes.statuses, followerRes.err = manager.DetectAllContext(context.Background(), 8321)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancelLeader()
+
+	if err := <-leaderDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("leader err = %v, want context.Canceled", err)
+	}
+	wg.Wait()
+	if followerRes.err != nil || len(followerRes.statuses) != 4 {
+		t.Fatalf("follower takeover = (%d statuses, %v), want (4, nil)", len(followerRes.statuses), followerRes.err)
 	}
 }

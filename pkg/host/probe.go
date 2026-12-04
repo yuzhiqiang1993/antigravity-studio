@@ -78,11 +78,20 @@ type ProcessProbe struct {
 	darwinCandidates []string
 }
 
+const windowsPowerShellScanTimeout = 8 * time.Second
+
 func (p *ProcessProbe) run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if p.runCommand != nil {
 		return p.runCommand(ctx, name, args...)
 	}
 	return runProbeCommand(ctx, name, args...)
+}
+
+func (p *ProcessProbe) runWithTimeout(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	if p.runCommand != nil {
+		return p.runCommand(ctx, name, args...)
+	}
+	return runProbeCommandWithTimeout(ctx, timeout, name, args...)
 }
 
 func NewProcessProbe() *ProcessProbe {
@@ -91,18 +100,19 @@ func NewProcessProbe() *ProcessProbe {
 
 // ScanProcesses 跨平台枚举操作系统所有运行中的进程
 func (p *ProcessProbe) ScanProcesses(ctx context.Context) ([]ProcessSnapshot, error) {
-	ctx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
-	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if runtime.GOOS == "windows" {
+		return p.scanProcessesWindows(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
+	defer cancel()
 	switch runtime.GOOS {
 	case "darwin":
 		return p.scanProcessesDarwin(ctx)
 	case "linux":
 		return p.scanProcessesLinux(ctx)
-	case "windows":
-		return p.scanProcessesWindows(ctx)
 	default:
 		return p.scanProcessesGeneric(ctx)
 	}
@@ -365,7 +375,9 @@ func windowsProcessStartTime(nanoseconds int64) uint64 {
 // 才回落到 PowerShell + WMI（约 0.85~2.2s）。
 func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnapshot, error) {
 	if p.runCommand == nil {
-		snapshots, err := scanWindowsProcessesNative(ctx)
+		nativeCtx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
+		snapshots, err := scanWindowsProcessesNative(nativeCtx)
+		cancel()
 		if err == nil {
 			return snapshots, nil
 		}
@@ -373,7 +385,9 @@ func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnaps
 			return nil, ctx.Err()
 		}
 	}
-	return p.scanProcessesWindowsPowerShell(ctx)
+	psCtx, psCancel := context.WithTimeout(ctx, windowsPowerShellScanTimeout)
+	defer psCancel()
+	return p.scanProcessesWindowsPowerShell(psCtx)
 }
 
 // scanProcessesWindowsPowerShell 用 Get-CimInstance 拉取全量进程信息。
@@ -381,7 +395,7 @@ func (p *ProcessProbe) scanProcessesWindows(ctx context.Context) ([]ProcessSnaps
 func (p *ProcessProbe) scanProcessesWindowsPowerShell(ctx context.Context) ([]ProcessSnapshot, error) {
 	// 执行 PowerShell 获取完整命令行与父进程 PID（隐式窗口避免前台闪烁）
 	psScript := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Get-CimInstance Win32_Process | ForEach-Object { $started = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') } else { '' }; \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$started`t$($_.ExecutablePath)`t$($_.CommandLine)\" }"
-	out, err := p.run(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript)
+	out, err := p.runWithTimeout(ctx, windowsPowerShellScanTimeout, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript)
 	if err != nil {
 		// tasklist 没有路径和命令行，不能据此确认宿主归属或安全终止进程。
 		return nil, fmt.Errorf("Windows process command-line discovery failed: %w", err)
