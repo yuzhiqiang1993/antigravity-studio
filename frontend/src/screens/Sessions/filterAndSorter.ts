@@ -100,9 +100,9 @@ export function cleanDisplayTitle(
   return text || (isZh ? `研发任务 ${sessionId.slice(0, 8)}` : `Dev Task ${sessionId.slice(0, 8)}`);
 }
 
-/** 计算各来源会话数量。 */
-export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
-  const counts: SourceCounts = {
+/** 各来源计数的零值。 */
+export function emptySourceCounts(): SourceCounts {
+  return {
     ideCount: 0,
     appCount: 0,
     cliCount: 0,
@@ -113,6 +113,11 @@ export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
     jetbrainsCount: 0,
     zedCount: 0,
   };
+}
+
+/** 计算各来源会话数量。 */
+export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
+  const counts = emptySourceCounts();
 
   for (const s of sessions) {
     for (const source of new Set(getSessionSources(s))) {
