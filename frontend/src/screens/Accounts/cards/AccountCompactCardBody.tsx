@@ -1,18 +1,20 @@
 import React from 'react';
-import { Network, TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
+import { TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown, Repeat } from 'lucide-react';
+import repeat from 'react-useanimations/lib/repeat';
+import refresh from 'react-useanimations/lib/refresh';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTierBadge } from '../../../components/StudioTierBadge';
-import { MoreVertIcon } from '../../../components/icons/StudioIcons';
+import { RefreshIcon, MoreVertIcon } from '../../../components/icons/StudioIcons';
 import {
-  isProxyValid,
   isQuotaTrulyExhausted,
   resolveQuotaPercent,
+  type AccountAnomaly,
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
 import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
-import { AccountEmailCopyButton, BankedResetBadge, CardActionButton } from './AccountCardBadges';
+import { AccountEmailCopyButton, CardActionButton } from './AccountCardBadges';
 import { CompactQuotaBar } from './AccountQuotaViews';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
@@ -27,23 +29,47 @@ export interface AccountCompactCardBodyProps {
 }
 
 export const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = (props) => {
-
   return (
     <div className="flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5">
-      {/* 1. Header: 状态指示点 + 邮箱/备注 + Tier + 右侧更多菜单 */}
+      {/* 1. Header: 状态指示点 + 邮箱/备注 + Tier */}
       {renderCompactIdentity(props)}
 
-      {/* 2. 紧凑配额条列表 */}
+      {/* 2. 紧凑配额条列表 / 异常卡片 */}
       {renderCompactQuota(props)}
 
-      {/* 3. Footer */}
-      {renderCompactStatus(props)}
+      {/* 3. Footer: 刷新时间 + 下次倒计时 + 切换/刷新/更多操作 */}
+      {renderCompactFooter(props)}
     </div>
   );
 };
 
-function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: AccountCompactCardBodyProps) {
-  const { dotTooltip, isAnyActive, isServingNow, primaryColor, isAnomaly, anomalyTone, isSuspended, t, displayEmail, account, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap, s } = vm;
+function formatCompactSyncTime(timeStr: string): string {
+  const parts = timeStr.trim().split(/\s+/);
+  if (parts.length !== 2) return timeStr;
+  const [datePart, clockPart] = parts;
+  const now = new Date();
+  const today = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+  if (datePart === today) return clockPart;
+  const dateSegments = datePart.split('/');
+  if (dateSegments.length === 3) {
+    return `${dateSegments[1]}/${dateSegments[2]} ${clockPart}`;
+  }
+  return timeStr;
+}
+
+function renderCompactAnomalyIcon(anomaly: AccountAnomaly, anomalyTone: 'error' | 'warning') {
+  if (anomaly.kind === 'suspended') return <Ban size={11} className="shrink-0" />;
+  if (anomaly.kind === 'expired') return <LogIn size={11} className="shrink-0" />;
+  if (anomaly.kind === 'verification') return <ShieldAlert size={11} className="shrink-0" />;
+  if (anomalyTone === 'error') return <CircleAlert size={11} className="shrink-0" />;
+  return <TriangleAlert size={11} className="shrink-0" />;
+}
+
+function renderCompactIdentity({ actions, vm }: AccountCompactCardBodyProps) {
+  const {
+    dotTooltip, isAnyActive, isServingNow, primaryColor, isAnomaly, anomalyTone,
+    t, displayEmail, account, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap,
+  } = vm;
   return (
     <div className="flex h-6 w-full items-center justify-between gap-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -78,9 +104,9 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
         />
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
-        {!isAuthFailed && tier != null && tierStyle && (
-          tierTooltip ? (
+      {!isAuthFailed && tier != null && tierStyle && (
+        <div className="flex shrink-0 items-center">
+          {tierTooltip ? (
             <StudioTooltip text={tierTooltip} position="below">
               <StudioTierBadge
                 tier={tier}
@@ -97,30 +123,9 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
               style={tierStyle}
               size="sm"
             />
-          )
-        )}
-
-        <div className="relative shrink-0">
-          <CardActionButton
-            animation={moreVertical}
-            icon={<MoreVertIcon size={16} />}
-            size="sm"
-            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
-            onClick={() => setMenuOpen(true)}
-          />
-          <AccountCardMenu
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            actions={actions}
-            state={state}
-            s={s}
-            t={t}
-            includeActions={true}
-            isSuspended={isSuspended}
-            bankedResetCount={vm.bankedResetSummary.activeCount}
-          />
+          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -135,8 +140,11 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
     const borderColor = isErrorTone
       ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 32 : 20}%, transparent)`
       : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 32 : 20}%, transparent)`;
+    const titleColor = isErrorTone
+      ? 'var(--studio-text-error, #7F1D1D)'
+      : 'var(--studio-text-warning, #78350F)';
     return (
-      <div className="flex min-h-[40px] w-full flex-1 items-center py-0.5">
+      <div className="flex min-h-[44px] w-full flex-1 items-center py-0.5">
         <button
           type="button"
           data-anomaly-kind={anomaly.kind}
@@ -147,12 +155,18 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
             borderColor,
           }}
         >
-          <span
-            className="line-clamp-2 text-[11px] font-medium leading-[14px]"
-            style={{ color: 'var(--studio-text-secondary, #334155)' }}
-          >
-            {anomaly.summary}
-          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex items-center gap-1 truncate text-[11px] font-semibold leading-[14px]" style={{ color: titleColor }}>
+              {renderCompactAnomalyIcon(anomaly, anomalyTone)}
+              <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
+            </span>
+            <span
+              className="line-clamp-2 text-[10.5px] font-medium leading-[14px]"
+              style={{ color: 'var(--studio-text-secondary, #334155)' }}
+            >
+              {anomaly.summary}
+            </span>
+          </div>
           <ChevronDown
             size={12}
             className="-rotate-90 shrink-0 opacity-45 transition-transform duration-150 group-hover/anom:translate-x-0.5 group-hover/anom:opacity-85"
@@ -196,88 +210,112 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
   );
 }
 
-function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompactCardBodyProps) {
-  const { isServingNow, isGeminiServing, isClaudeServing, t, anomaly, anomalyTone, proxy, effectiveBoundCount, isRefreshingNow, timeStr, bankedResetSummary, isDark } = vm;
-  const { isDebugMode, quotaRefreshState } = state;
-  const anomalyIcon =
-    anomaly?.kind === 'suspended' ? (
-      <Ban size={11} className="shrink-0" />
-    ) : anomaly?.kind === 'expired' ? (
-      <LogIn size={11} className="shrink-0" />
-    ) : anomaly?.kind === 'verification' ? (
-      <ShieldAlert size={11} className="shrink-0" />
-    ) : anomalyTone === 'error' ? (
-      <CircleAlert size={11} className="shrink-0" />
-    ) : (
-      <TriangleAlert size={11} className="shrink-0" />
-    );
+function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: AccountCompactCardBodyProps) {
+  const {
+    operationFeedback, t, timeStr, feedbackColor, isRefreshingNow,
+    switchFeedback, feedbackIcon, isSwitching, isAnyActive, isSuspended, refreshFeedback, s,
+  } = vm;
+  const { quotaRefreshState } = state;
+
   return (
-    <div className="flex h-4 w-full items-center justify-between text-[10px]">
-      <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-        {isServingNow && (isGeminiServing || isClaudeServing) && (
-          <div className="flex shrink-0 items-center gap-1.5 font-semibold">
-            {isGeminiServing && (
-              <span className="inline-flex items-center gap-1" style={{ color: 'var(--studio-model-gemini)' }}>
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--studio-model-gemini)' }} />
-                <span>Gemini</span>
+    <div
+      className="mt-auto flex h-7 w-full shrink-0 items-center justify-between gap-1.5 border-t pt-1.5"
+      style={{
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+      }}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {operationFeedback ? (
+          <StudioTooltip text={operationFeedback.message} className="min-w-0">
+            <span
+              className="block truncate font-mono text-[10.5px] font-medium"
+              style={{ color: feedbackColor }}
+            >
+              {operationFeedback.message}
+            </span>
+          </StudioTooltip>
+        ) : (
+          <>
+            <StudioTooltip text={t('accountsLastSyncTime', { time: timeStr })} className="min-w-0">
+              <span
+                className="block truncate font-mono text-[10.5px] font-medium tabular-nums"
+                style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+              >
+                {formatCompactSyncTime(timeStr)}
               </span>
-            )}
-            {isClaudeServing && (
-              <span className="inline-flex items-center gap-1" style={{ color: 'var(--studio-model-claude)' }}>
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--studio-model-claude)' }} />
-                <span>Claude</span>
-              </span>
-            )}
-          </div>
-        )}
-        {anomaly != null && (
-          <button
-            type="button"
-            onClick={onOpenAnomaly}
-            className="flex items-center gap-1 font-semibold truncate cursor-pointer hover:underline"
-            style={{
-              color:
-                anomalyTone === 'error'
-                  ? 'var(--studio-text-error, #7F1D1D)'
-                  : 'var(--studio-text-warning, #78350F)',
-            }}
-          >
-            {anomalyIcon}
-            <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
-          </button>
-        )}
-        {proxy && isProxyValid(proxy) && (
-          <button
-            type="button"
-            onClick={() => actions.onConfigureProxy?.()}
-            className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
-          >
-            <Network size={10} className="shrink-0" />
-            <span>{proxy.protocol}:{proxy.port}</span>
-          </button>
-        )}
-        {isServingNow && effectiveBoundCount > 0 && (
-          <span className="text-[var(--studio-text-secondary)]">
-            {t('accountsBadgeSessionBound', { count: effectiveBoundCount })}
-          </span>
-        )}
-        {bankedResetSummary.activeCount > 0 && (
-          <BankedResetBadge
-            claimableCount={bankedResetSummary.claimableCount}
-            activeCount={bankedResetSummary.activeCount}
-            isDark={isDark}
-            compact
-            onClick={actions.onOpenBankedResets}
-          />
+            </StudioTooltip>
+            <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} compact />
+          </>
         )}
       </div>
-      {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}
-      <span
-        className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted,#4B5B70)]"
-        title={t('accountsLastSyncTime', { time: timeStr })}
+
+      <div
+        className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
+          menuOpen || isSwitching || isRefreshingNow
+            ? 'opacity-100'
+            : 'opacity-75 group-hover/card:opacity-100 group-focus-within/card:opacity-100'
+        }`}
       >
-        {timeStr.split(' ')[1] || timeStr}
-      </span>
+        <CardActionButton
+          size="sm"
+          animationSize={13}
+          animation={switchFeedback ? undefined : repeat}
+          interaction="click-replay"
+          icon={switchFeedback ? feedbackIcon(switchFeedback) : <Repeat size={13} />}
+          playing={isSwitching}
+          rotating={switchFeedback?.kind == null && switchFeedback != null}
+          tooltip={
+            switchFeedback?.message ??
+            (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+          }
+          enabled={!isSwitching}
+          onClick={actions.onSetActive}
+        />
+
+        <CardActionButton
+          size="sm"
+          animationSize={13}
+          animation={isRefreshingNow || refreshFeedback ? undefined : refresh}
+          interaction="click-replay"
+          icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={13} />}
+          playing={isRefreshingNow}
+          tooltip={
+            refreshFeedback?.message ??
+            (isRefreshingNow
+              ? t('accountsRefreshingTooltip')
+              : isSuspended
+                ? t('accountsAnomalySuspendedRefreshHint')
+                : t('accountsRefreshThisTooltip'))
+          }
+          enabled={!isRefreshingNow}
+          rotating={isRefreshingNow}
+          onClick={() => {
+            if (!isRefreshingNow) actions.onRefresh();
+          }}
+        />
+
+        <div className="relative">
+          <CardActionButton
+            size="sm"
+            animationSize={13}
+            animation={moreVertical}
+            interaction="hover"
+            icon={<MoreVertIcon size={13} />}
+            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
+            onClick={() => setMenuOpen(true)}
+          />
+          <AccountCardMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            actions={actions}
+            state={state}
+            s={s}
+            t={t}
+            isSuspended={isSuspended}
+            bankedResetCount={vm.bankedResetSummary.activeCount}
+          />
+        </div>
+      </div>
     </div>
   );
 }

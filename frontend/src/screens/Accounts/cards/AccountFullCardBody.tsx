@@ -345,7 +345,7 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
 
 function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: AccountFullCardBodyProps) {
   const { operationFeedback, t, timeStr, feedbackColor, isRefreshingNow, switchFeedback, feedbackIcon, isSwitching, isAnyActive, isSuspended, refreshFeedback, s } = vm;
-  const { isDebugMode, quotaRefreshState } = state;
+  const { quotaRefreshState } = state;
   return (
     <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
       <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
@@ -360,7 +360,7 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
             {operationFeedback?.message ?? timeStr}
           </span>
         </StudioTooltip>
-        {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}
+        <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />
       </div>
 
       <div
