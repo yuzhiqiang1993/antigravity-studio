@@ -96,37 +96,12 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(account.Tokens.AccessToken) == "" && strings.TrimSpace(account.Tokens.RefreshToken) == "" {
-		return nil, fmt.Errorf("账号暂无可用凭据")
-	}
 
-	token := account.Tokens.AccessToken
-	attemptedRefresh := false
-
-	// 预检：如果 token 为空、为宿主占位令牌或即将过期（60 秒内），优先续期
-	var preflightRefreshErr error
-	if account.Tokens.IsExpiringSoon(60) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
-		attemptedRefresh = true
-		newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
-		if err == nil && newToken != "" {
-			token = newToken
-		} else {
-			preflightRefreshErr = err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
-
-	if strings.TrimSpace(token) == "" {
-		if preflightRefreshErr != nil {
-			if !model.IsPermanentTokenRefreshError(preflightRefreshErr) {
-				return nil, model.MarkTransientTokenRefreshError(fmt.Errorf("Access Token 续签暂不可用: %w", preflightRefreshErr))
-			}
-			// 保留续签失败的原始原因（如 invalid_grant），供上层判定凭据是否真的失效。
-			return nil, fmt.Errorf("Access Token 续签失败: %w", preflightRefreshErr)
-		}
-		return nil, fmt.Errorf("无法获取有效的 Access Token")
+	// 预检：如果 token 为空、为宿主占位令牌或即将过期（60 秒内），优先续期。
+	// 旧令牌仍可用时保留预检错误，供后续 401 回退时带上原始续签原因。
+	token, attemptedRefresh, preflightRefreshErr, err := f.resolveValidAccessToken(ctx, account)
+	if err != nil {
+		return nil, err
 	}
 
 	for {
