@@ -87,7 +87,7 @@ func buildCatalogSnapshotFromObjects(response, modelsObject map[string]any, incl
 		}
 		tierGroups[groupID] = available
 	}
-	defaultAgentModelID := normalizeOptional(itemString(response, "defaultAgentModelId"))
+	defaultAgentModelID := normalizeOptional(model.FirstTrimmedMapString(response, "defaultAgentModelId"))
 	if hiddenIDs[defaultAgentModelID] {
 		defaultAgentModelID = ""
 	}
@@ -196,22 +196,22 @@ func collectHiddenCatalogModelIDs(modelsObject map[string]any) map[string]bool {
 }
 
 func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx catalogParseContext) (model.OfficialCatalogModel, string) {
-	runtimeModelID := normalizeOptional(itemString(item, "model"))
-	providerModelID := itemString(item, "vertexModelId")
-	canonicalModelID := itemString(item, "canonicalModelId")
+	runtimeModelID := normalizeOptional(model.FirstTrimmedMapString(item, "model"))
+	providerModelID := model.FirstTrimmedMapString(item, "vertexModelId")
+	canonicalModelID := model.FirstTrimmedMapString(item, "canonicalModelId")
 	if canonicalModelID == "" {
 		canonicalModelID = providerModelID
 	}
-	baseModelID := itemString(item, "baseModelId")
-	version := itemString(item, "version")
-	displayName := model.FirstNonEmptyTrimmed(itemString(item, "displayName"), itemString(item, "label"), catalogModelID)
-	catalogAPIProvider := itemString(item, "apiProvider")
-	providerVendor := itemString(item, "modelProvider")
+	baseModelID := model.FirstTrimmedMapString(item, "baseModelId")
+	version := model.FirstTrimmedMapString(item, "version")
+	displayName := model.FirstNonEmptyTrimmed(model.FirstTrimmedMapString(item, "displayName"), model.FirstTrimmedMapString(item, "label"), catalogModelID)
+	catalogAPIProvider := model.FirstTrimmedMapString(item, "apiProvider")
+	providerVendor := model.FirstTrimmedMapString(item, "modelProvider")
 
 	reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit := parseCatalogReasoningAndLimits(item)
 
 	// 替换关系：优先取条目内的 replacement，其次取全局 deprecated 映射
-	itemReplacement := normalizeOptional(model.FirstNonEmptyTrimmed(parseReplacementValue(item["replacement"]), itemString(item, "replacementModelId")))
+	itemReplacement := normalizeOptional(model.FirstNonEmptyTrimmed(parseReplacementValue(item["replacement"]), model.FirstTrimmedMapString(item, "replacementModelId")))
 	replacementCatalogModelID := itemReplacement
 	if replacementCatalogModelID == "" {
 		if v, ok := ctx.deprecated[catalogModelID]; ok {
@@ -230,7 +230,7 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 	if quotaObj, ok := item["quotaInfo"].(map[string]any); ok {
 		quotaInfo = &model.OfficialModelQuotaInfo{
 			RemainingFraction: itemFloat(quotaObj, "remainingFraction", "remaining_fraction"),
-			ResetTime:         itemString(quotaObj, "resetTime", "reset_time"),
+			ResetTime:         model.FirstTrimmedMapString(quotaObj, "resetTime", "reset_time"),
 		}
 	}
 
@@ -340,10 +340,10 @@ func parseReplacementValue(value any) string {
 		return strings.TrimSpace(v)
 	case map[string]any:
 		return model.FirstNonEmptyTrimmed(
-			itemString(v, "replacement_catalog_model_id"),
-			itemString(v, "replacementCatalogModelId"),
-			itemString(v, "catalog_model_id"),
-			itemString(v, "catalogModelId"),
+			model.FirstTrimmedMapString(v, "replacement_catalog_model_id"),
+			model.FirstTrimmedMapString(v, "replacementCatalogModelId"),
+			model.FirstTrimmedMapString(v, "catalog_model_id"),
+			model.FirstTrimmedMapString(v, "catalogModelId"),
 		)
 	default:
 		return ""
@@ -354,8 +354,8 @@ func parseReplacementValue(value any) string {
 func parseTags(item map[string]any) *model.OfficialModelTags {
 	var title, desc string
 	if tagsObj, ok := item["tags"].(map[string]any); ok {
-		title = itemString(tagsObj, "title")
-		desc = itemString(tagsObj, "description")
+		title = model.FirstTrimmedMapString(tagsObj, "title")
+		desc = model.FirstTrimmedMapString(tagsObj, "description")
 	} else if values := distinctStrings(parseStringValues(item["tags"])); len(values) > 0 {
 		title = values[0]
 		if len(values) > 1 {
@@ -364,10 +364,10 @@ func parseTags(item map[string]any) *model.OfficialModelTags {
 	}
 
 	if title == "" {
-		title = itemString(item, "tagTitle", "tag_title")
+		title = model.FirstTrimmedMapString(item, "tagTitle", "tag_title")
 	}
 	if desc == "" {
-		desc = itemString(item, "tagDescription", "tag_description")
+		desc = model.FirstTrimmedMapString(item, "tagDescription", "tag_description")
 	}
 	if title == "" && desc == "" {
 		return nil
@@ -415,8 +415,8 @@ func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressio
 
 	policy := model.ModelCompressionPolicy{
 		Enabled:                      valOr(itemBool(cp, "enabled"), false),
-		CheckpointModel:              itemString(cp, "checkpoint_model"),
-		Strategy:                     itemString(cp, "strategy"),
+		CheckpointModel:              model.FirstTrimmedMapString(cp, "checkpoint_model"),
+		Strategy:                     model.FirstTrimmedMapString(cp, "strategy"),
 		MaxOverheadRatio:             parseFlexibleString(cp, "max_overhead_ratio"),
 		MovingWindowSize:             parseFlexibleString(cp, "moving_window_size"),
 		UseLastPlannerModel:          valOr(itemBool(cp, "use_last_planner_model"), false),

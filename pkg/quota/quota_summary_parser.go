@@ -88,7 +88,7 @@ func buildSummaryBucketInfo(displayName, family string, obj map[string]any, fall
 	}
 	fraction := rawFractionOf(obj)
 	return model.ModelQuotaInfo{
-		ID:                    firstString(obj, "id", "bucketId", "bucket_id"),
+		ID:                    model.FirstTrimmedMapString(obj, "id", "bucketId", "bucket_id"),
 		DisplayName:           displayName,
 		Family:                strPtr(family),
 		Window:                window,
@@ -116,13 +116,13 @@ func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucke
 		if !ok {
 			continue
 		}
-		groupTitle := firstString(obj, "displayName", "label", "title")
-		groupIdentity := groupTitle + " " + firstString(obj, "id", "name")
-		groupMetadata := groupIdentity + " " + firstString(obj, "description")
+		groupTitle := model.FirstTrimmedMapString(obj, "displayName", "label", "title")
+		groupIdentity := groupTitle + " " + model.FirstTrimmedMapString(obj, "id", "name")
+		groupMetadata := groupIdentity + " " + model.FirstTrimmedMapString(obj, "description")
 		metadata := groupMetadata
 		for _, entry := range buckets {
 			if bucket, ok := entry.(map[string]any); ok {
-				metadata += " " + firstString(bucket, "bucketId", "bucket_id", "id")
+				metadata += " " + model.FirstTrimmedMapString(bucket, "bucketId", "bucket_id", "id")
 			}
 		}
 		family := quotaSummaryFamily(metadata)
@@ -204,13 +204,13 @@ func parseFlatSummaryBuckets(container map[string]any) []parsedQuotaBucket {
 		if !ok {
 			continue
 		}
-		rawFamily := firstString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
+		rawFamily := model.FirstTrimmedMapString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
 		family := quotaSummaryFamily(rawFamily)
 		if family == "" {
 			family = "other"
 		}
 
-		displayName := firstString(obj, "displayName", "label", "title")
+		displayName := model.FirstTrimmedMapString(obj, "displayName", "label", "title")
 		if displayName == "" {
 			displayName = familyLabel(family)
 		}
@@ -238,11 +238,11 @@ func quotaSummaryFamily(raw string) string {
 }
 
 func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
-	if window := normalizeWindow(firstString(obj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); window != "" {
+	if window := normalizeWindow(model.FirstTrimmedMapString(obj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); window != "" {
 		return window
 	}
 	// 不对 ID 使用数字子串推断，避免模型版本号被误认成配额窗口。
-	id := strings.ToLower(firstString(obj, "bucketId", "bucket_id", "id"))
+	id := strings.ToLower(model.FirstTrimmedMapString(obj, "bucketId", "bucket_id", "id"))
 	switch {
 	case strings.Contains(id, "weekly"):
 		return model.QuotaWindowWeekly

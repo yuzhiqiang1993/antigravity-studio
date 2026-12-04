@@ -63,16 +63,16 @@ func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 	}
 
 	if tierObj, ok := root["currentTier"].(map[string]any); ok {
-		out.CurrentTierID = firstString(tierObj, "id", "tierId")
-		out.TierName = firstString(tierObj, "name", "tierName", "displayName")
+		out.CurrentTierID = model.FirstTrimmedMapString(tierObj, "id", "tierId")
+		out.TierName = model.FirstTrimmedMapString(tierObj, "name", "tierName", "displayName")
 		if out.TierName == "" {
 			out.TierName = out.CurrentTierID
 		}
 	}
 	hasGoogleOneAICredits := false
 	if tierObj, ok := root["paidTier"].(map[string]any); ok {
-		out.PaidTierID = firstString(tierObj, "id", "tierId")
-		out.PaidTierName = firstString(tierObj, "name", "tierName", "displayName")
+		out.PaidTierID = model.FirstTrimmedMapString(tierObj, "id", "tierId")
+		out.PaidTierName = model.FirstTrimmedMapString(tierObj, "name", "tierName", "displayName")
 		hasGoogleOneAICredits = hasPaidTierAICredits(tierObj)
 	}
 	if tiers, ok := root["ineligibleTiers"].([]any); ok {
@@ -82,9 +82,9 @@ func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 				continue
 			}
 			out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
-				TierID:        firstString(tierObj, "tierId", "id"),
-				ReasonCode:    firstString(tierObj, "reasonCode"),
-				ReasonMessage: firstString(tierObj, "reasonMessage", "validationErrorMessage"),
+				TierID:        model.FirstTrimmedMapString(tierObj, "tierId", "id"),
+				ReasonCode:    model.FirstTrimmedMapString(tierObj, "reasonCode"),
+				ReasonMessage: model.FirstTrimmedMapString(tierObj, "reasonMessage", "validationErrorMessage"),
 				ValidationURL: extractValidationURLFromAny(tierObj),
 			})
 		}
@@ -123,7 +123,7 @@ func hasPaidTierAICredits(tierObj map[string]any) bool {
 		if !ok {
 			continue
 		}
-		creditType := strings.ToUpper(firstString(creditObj, "creditType"))
+		creditType := strings.ToUpper(model.FirstTrimmedMapString(creditObj, "creditType"))
 		if creditType == "GOOGLE_ONE_AI" || strings.Contains(creditType, "GOOGLE_ONE") {
 			return true
 		}
@@ -137,7 +137,7 @@ func projectIDOf(raw any) string {
 	case string:
 		return strings.TrimSpace(value)
 	case map[string]any:
-		return firstString(value, "id")
+		return model.FirstTrimmedMapString(value, "id")
 	default:
 		return ""
 	}
@@ -203,7 +203,7 @@ func normalizeValidationHTTPURL(raw string) string {
 
 func firstValidationHTTPURL(obj map[string]any) string {
 	for _, key := range validationURLKeys {
-		if url := normalizeValidationHTTPURL(firstString(obj, key)); url != "" {
+		if url := normalizeValidationHTTPURL(model.FirstTrimmedMapString(obj, key)); url != "" {
 			return url
 		}
 	}
@@ -273,11 +273,11 @@ func extractValidationURLFromDetailLinks(root map[string]any) string {
 			if !ok {
 				continue
 			}
-			url := normalizeValidationHTTPURL(firstString(linkObj, "url"))
+			url := normalizeValidationHTTPURL(model.FirstTrimmedMapString(linkObj, "url"))
 			if url == "" {
 				continue
 			}
-			desc := firstString(linkObj, "description")
+			desc := model.FirstTrimmedMapString(linkObj, "description")
 			if strings.Contains(strings.ToLower(url), "support.google.com") || strings.EqualFold(desc, "learn more") {
 				continue
 			}
@@ -310,7 +310,7 @@ func extractErrorReasonFromErrorBody(body string) string {
 				if !ok {
 					continue
 				}
-				if reason := strings.ToUpper(strings.TrimSpace(firstString(detail, "reason"))); reason != "" {
+				if reason := strings.ToUpper(strings.TrimSpace(model.FirstTrimmedMapString(detail, "reason"))); reason != "" {
 					return reason
 				}
 			}

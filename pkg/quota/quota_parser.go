@@ -36,13 +36,13 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 		quotaObj, hasQuota := obj["quotaInfo"].(map[string]any)
 
 		modelID = model.NormalizeModelID(modelID)
-		rawDisplayName := firstString(obj, "displayName", "label")
+		rawDisplayName := model.FirstTrimmedMapString(obj, "displayName", "label")
 		displayName := rawDisplayName
 		if displayName == "" {
 			displayName = modelID
 		}
-		tagTitle := firstString(obj, "tagTitle", "tag_title")
-		tagDescription := firstString(obj, "tagDescription", "tag_description")
+		tagTitle := model.FirstTrimmedMapString(obj, "tagTitle", "tag_title")
+		tagDescription := model.FirstTrimmedMapString(obj, "tagDescription", "tag_description")
 		recommended := false
 		var recommendedPtr *bool
 		if recVal, hasRec := obj["recommended"].(bool); hasRec {
@@ -63,15 +63,15 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 		family := classifyFamily(modelID)
 		if (family == "other" || family == "") && !isInternal && !isInternalModelIDPrefix(modelID) &&
 			(sortOrderPtr != nil || recommended || tagTitle != "" || rawDisplayName != "" || disabled) {
-			apiProvider := firstString(obj, "apiProvider", "api_provider")
-			modelProvider := firstString(obj, "modelProvider", "model_provider")
+			apiProvider := model.FirstTrimmedMapString(obj, "apiProvider", "api_provider")
+			modelProvider := model.FirstTrimmedMapString(obj, "modelProvider", "model_provider")
 			if metaFamily := classifyFamilyFromMetadata(displayName, apiProvider, modelProvider); metaFamily != "" {
 				family = metaFamily
 			}
 		}
 
 		window := model.QuotaWindowFiveHour
-		if explicitWin := normalizeWindow(firstString(quotaObj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); explicitWin != "" {
+		if explicitWin := normalizeWindow(model.FirstTrimmedMapString(quotaObj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); explicitWin != "" {
 			window = explicitWin
 		}
 		if !hasQuota {
@@ -80,7 +80,7 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 
 		out = append(out, model.ModelQuotaInfo{
 			ID:                    modelID,
-			RuntimeModelID:        model.NormalizeModelID(firstString(obj, "model")),
+			RuntimeModelID:        model.NormalizeModelID(model.FirstTrimmedMapString(obj, "model")),
 			DisplayName:           displayName,
 			Family:                strPtr(family),
 			Window:                window,
@@ -111,14 +111,14 @@ func boolField(obj map[string]any, keys ...string) bool {
 }
 
 func hasReplacementTarget(obj map[string]any) bool {
-	if firstString(obj, "replacementModelId", "replacement_model_id") != "" {
+	if model.FirstTrimmedMapString(obj, "replacementModelId", "replacement_model_id") != "" {
 		return true
 	}
 	switch v := obj["replacement"].(type) {
 	case string:
 		return strings.TrimSpace(v) != ""
 	case map[string]any:
-		return firstString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId") != ""
+		return model.FirstTrimmedMapString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId") != ""
 	default:
 		return false
 	}
@@ -141,7 +141,7 @@ func parseDeprecatedModelIDsSet(root map[string]any) map[string]bool {
 				out[normOld] = true
 			}
 		case map[string]any:
-			repl := firstString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
+			repl := model.FirstTrimmedMapString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
 			if repl != "" && model.NormalizeModelID(repl) != normOld {
 				out[normOld] = true
 			}
@@ -301,15 +301,6 @@ func sortModelQuotaWindows(list []model.ModelQuotaInfo) {
 // =========================================================================
 // 通用取值辅助
 // =========================================================================
-
-func firstString(obj map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
 
 // fractionOf 从配额对象中提取剩余比例（0.0 ~ 1.0）。
 func fractionOf(obj map[string]any) float64 {

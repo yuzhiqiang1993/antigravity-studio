@@ -76,16 +76,16 @@ func parseBankedQuotaResets(root map[string]any) []model.BankedQuotaReset {
 		if !ok || obj == nil {
 			continue
 		}
-		resetID := firstString(obj, "resetId", "reset_id")
+		resetID := model.FirstTrimmedMapString(obj, "resetId", "reset_id")
 		if resetID == "" {
 			continue
 		}
-		expireIso := firstString(obj, "expireTime", "expire_time")
+		expireIso := model.FirstTrimmedMapString(obj, "expireTime", "expire_time")
 		expireEpoch := parseRFC3339Unix(expireIso)
 		claimable, _ := obj["claimable"].(bool)
 		out = append(out, model.BankedQuotaReset{
 			ResetID:                resetID,
-			DisplayLabel:           firstString(obj, "displayLabel", "display_label"),
+			DisplayLabel:           model.FirstTrimmedMapString(obj, "displayLabel", "display_label"),
 			ExpireTimeIso:          expireIso,
 			ExpireTimeEpochSeconds: expireEpoch,
 			Claimable:              claimable,
@@ -127,7 +127,7 @@ func parseModelAvailabilities(root map[string]any) map[string]model.ModelAvailab
 			if !ok || obj == nil {
 				continue
 			}
-			modelID := model.NormalizeModelID(firstString(obj, "model", "modelId", "model_id", "key"))
+			modelID := model.NormalizeModelID(model.FirstTrimmedMapString(obj, "model", "modelId", "model_id", "key"))
 			rawState := obj["state"]
 			if rawState == nil {
 				rawState = obj["availability"]

@@ -84,7 +84,7 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 	add("agent", agentIDs)
 
 	// 2. defaultAgentModelId 标记为 "agent"
-	if defAgent := itemString(response, "defaultAgentModelId"); defAgent != "" {
+	if defAgent := model.FirstTrimmedMapString(response, "defaultAgentModelId"); defAgent != "" {
 		add("agent", []string{defAgent})
 	}
 
@@ -135,9 +135,9 @@ func parseClientModelRoles(raw any, add func(string, []string)) {
 			continue
 		}
 		role := strings.ToLower(model.FirstNonEmptyTrimmed(
-			itemString(roleObj, "role"),
-			itemString(roleObj, "name"),
-			itemString(roleObj, "id"),
+			model.FirstTrimmedMapString(roleObj, "role"),
+			model.FirstTrimmedMapString(roleObj, "name"),
+			model.FirstTrimmedMapString(roleObj, "id"),
 		))
 		if role == "" {
 			continue
