@@ -130,8 +130,8 @@ export interface SourceCounts {
   zedCount: number;
 }
 
-/** 会话管理界面完整状态。 */
-export interface SessionUiState {
+/** 会话管理界面完整状态。来源计数与 SourceCounts 保持同一组字段。 */
+export interface SessionUiState extends SourceCounts {
   sessions: SessionSummary[];
   filteredSessions: SessionSummary[];
   groups: SessionGroup[];
@@ -140,15 +140,6 @@ export interface SessionUiState {
   selectedSessionIds: Set<string>;
   collapsedGroupKeys: Set<string>;
   expandedGroupKeys: Set<string>;
-  ideCount: number;
-  appCount: number;
-  cliCount: number;
-  vscodeCount: number;
-  intellijCount: number;
-  androidStudioCount: number;
-  xcodeCount: number;
-  jetbrainsCount: number;
-  zedCount: number;
   /** 正在生成 AI 标题的会话 ID 集合 */
   generatingTitleSessionIds: Set<string>;
   /** AI 标题建议缓存：会话 ID → 建议标题列表 */

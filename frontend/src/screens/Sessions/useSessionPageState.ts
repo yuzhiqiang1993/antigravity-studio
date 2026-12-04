@@ -9,7 +9,7 @@ import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { DEFAULT_SESSION_FILTER, type SessionSummary, type SessionUiState } from './types';
-import { updateWithSessions, updateFilter, isSameSessionSummary } from './filterAndSorter';
+import { emptySourceCounts, updateWithSessions, updateFilter, isSameSessionSummary } from './filterAndSorter';
 import { getSessionRefreshDelay } from './autoRefresh';
 import { mapSessionItems } from './sessionMapping';
 
@@ -146,15 +146,7 @@ export function useSessionPageState({
     selectedSessionIds: new Set(),
     collapsedGroupKeys: new Set(),
     expandedGroupKeys: new Set(),
-    ideCount: 0,
-    appCount: 0,
-    cliCount: 0,
-    vscodeCount: 0,
-    intellijCount: 0,
-    androidStudioCount: 0,
-    xcodeCount: 0,
-    jetbrainsCount: 0,
-    zedCount: 0,
+    ...emptySourceCounts(),
     generatingTitleSessionIds: new Set(),
     suggestedTitles: {},
     titleSuggestionErrors: {},
