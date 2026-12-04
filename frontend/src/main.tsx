@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { enforceTransparentViewport } from './tray/transparentViewport'
 import './index.css'
 
 const trayMode =
@@ -10,12 +11,8 @@ const trayMode =
 const isTrayPopover = trayMode === '1';
 const isTrayContextMenu = trayMode === 'menu';
 
-if ((isTrayPopover || isTrayContextMenu) && typeof document !== 'undefined') {
-  document.documentElement.style.setProperty('background', 'transparent', 'important');
-  document.documentElement.style.setProperty('background-color', 'transparent', 'important');
-  document.body.style.setProperty('background', 'transparent', 'important');
-  document.body.style.setProperty('background-color', 'transparent', 'important');
-  document.body.style.overflow = 'hidden';
+if (isTrayPopover || isTrayContextMenu) {
+  enforceTransparentViewport();
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
