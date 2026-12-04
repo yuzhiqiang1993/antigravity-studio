@@ -13,7 +13,7 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Purely lo
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
+[Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](docs/README.md) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -80,6 +80,8 @@ Both `x64` and `arm64` ship as `.deb` and `.tar.gz`. The tray uses native deskto
 Closing the window hides Studio to the tray rather than quitting it. Exit from the tray menu before installing an update over an older build, and back up local data if needed.
 
 ## Usage
+
+> Looking for the full walkthrough on pool scheduling, BYOK setup, subagent routing, and troubleshooting? See [使用指南 / User Guide (ZH)](docs/README.md).
 
 **Up and Running in 3 Steps**
 
