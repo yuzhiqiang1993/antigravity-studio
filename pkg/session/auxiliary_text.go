@@ -110,6 +110,16 @@ func effectiveMaxOutputTokens(req AuxiliaryTextRequest, spec AuxiliaryTextSpec) 
 	return spec.MaxOutputTokens
 }
 
+func beginAuxiliaryCall(ctx context.Context, lang string, spec AuxiliaryTextSpec) (context.Context, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, wrapAuxiliaryTimeoutError(lang, spec, spec.effectiveTimeout(), err)
+	}
+	return ctx, nil
+}
+
 func executeAuxiliaryText[T any](
 	ctx context.Context,
 	req AuxiliaryTextRequest,
@@ -118,13 +128,11 @@ func executeAuxiliaryText[T any](
 	parseLocalProxy func([]byte) (T, error),
 ) (T, int64, error) {
 	var zero T
-	if ctx == nil {
-		ctx = context.Background()
+	ctx, err := beginAuxiliaryCall(ctx, req.Language, spec)
+	if err != nil {
+		return zero, 0, err
 	}
 	timeout := spec.effectiveTimeout()
-	if err := ctx.Err(); err != nil {
-		return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, err)
-	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
