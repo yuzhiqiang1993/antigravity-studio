@@ -37,6 +37,24 @@ func (s *StudioService) SetOfficialCatalogAccount(accountID string) error {
 	return err
 }
 
+func hostEmailMapKey(host string) string {
+	if host == model.HostTypeExtension {
+		return model.HostTypeVSCode
+	}
+	return host
+}
+
+func runningHostUsesEmailKey(hostType, key string) bool {
+	return hostType == key || (key == model.HostTypeVSCode && hostType == model.HostTypeExtension)
+}
+
+func loweredHostEmail(email *string) string {
+	if email == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(*email))
+}
+
 // 与账号页 resolveAccountHostEmails 对齐：存在的 key（含空值）是权威状态，
 // 仅缺 key 时读取对应运行中宿主的观测邮箱，不能把 app_cli 聚合身份分配给单个宿主。
 func officialCatalogHostEmail(host string, emails map[string]string, hosts []model.HostDetailedStatus) string {
@@ -44,19 +62,13 @@ func officialCatalogHostEmail(host string, emails map[string]string, hosts []mod
 	if host == "" {
 		return ""
 	}
-	key := host
-	if key == model.HostTypeExtension {
-		key = model.HostTypeVSCode
-	}
+	key := hostEmailMapKey(host)
 	if email, present := emails[key]; present {
 		return strings.ToLower(strings.TrimSpace(email))
 	}
 	for _, observed := range hosts {
-		if observed.IsRunning && (observed.Type == key || (key == model.HostTypeVSCode && observed.Type == model.HostTypeExtension)) {
-			if observed.ActiveEmail == nil {
-				return ""
-			}
-			return strings.ToLower(strings.TrimSpace(*observed.ActiveEmail))
+		if observed.IsRunning && runningHostUsesEmailKey(observed.Type, key) {
+			return loweredHostEmail(observed.ActiveEmail)
 		}
 	}
 	return ""
