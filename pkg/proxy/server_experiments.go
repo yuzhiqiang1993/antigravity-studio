@@ -67,8 +67,7 @@ func (s *Server) HostExperimentsStatus() model.HostExperimentsStatus {
 	status.RelayProxyRunning = s.IsRunning()
 	if s.configStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
-			status.Enabled = snap.HostExperiments.Enabled
-			status.ActiveOverrideCount = len(snap.HostExperiments.Overrides)
+			status = status.WithExperimentConfig(snap.HostExperiments)
 		}
 	}
 	return status

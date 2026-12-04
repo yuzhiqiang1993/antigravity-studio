@@ -30,6 +30,12 @@ type HostExperimentsStatus struct {
 	LastError             string `json:"last_error,omitempty"`
 }
 
+func (status HostExperimentsStatus) WithExperimentConfig(cfg HostExperimentsConfig) HostExperimentsStatus {
+	status.Enabled = cfg.Enabled
+	status.ActiveOverrideCount = len(cfg.Overrides)
+	return status
+}
+
 // IsValidHostExperimentFlagName 校验实验标志名是否为受支持的合法标识符。
 func IsValidHostExperimentFlagName(name string) bool {
 	return hostExperimentFlagPattern.MatchString(name)
