@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -93,6 +94,20 @@ func prepareAuxiliaryExecution(
 		}
 	}
 	return execCtx
+}
+
+func auxiliaryMissingAccountCause(execCtx auxiliaryExecutionContext, forceLocalProxy bool) error {
+	if forceLocalProxy || execCtx.Account != nil || len(execCtx.Accounts) > 0 || execCtx.NoAccountReason == "" {
+		return nil
+	}
+	return errors.New(execCtx.NoAccountReason)
+}
+
+func auxiliaryUnattemptedCause(err error, ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 func (c *auxiliaryExecutionContext) takeReservation() *model.RelayReservation {
