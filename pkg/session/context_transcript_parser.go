@@ -125,8 +125,8 @@ func parseTranscriptEventLine(
 	// 附件计数与基础占位估算
 	for _, list := range [][]transcriptMedia{ev.Media, ev.Attachments, ev.Images} {
 		for _, item := range list {
-			mime := firstNonEmptyRaw(item.MimeType, item.Mime, item.Type)
-			uriOrURL := firstNonEmptyRaw(item.URI, item.URL, item.Path)
+			mime := model.FirstNonEmpty(item.MimeType, item.Mime, item.Type)
+			uriOrURL := model.FirstNonEmpty(item.URI, item.URL, item.Path)
 			buckets.attachments.addMedia(mime, uriOrURL, item.Data)
 		}
 	}
@@ -324,7 +324,7 @@ func consumeContentPart(part json.RawMessage, targetBucket *tokenBucket, buckets
 		}
 		mime, inlineData := "image/png", ""
 		if inline != nil {
-			if m := firstNonEmptyRaw(inline.MimeType, inline.MimeTypeSnake); m != "" {
+			if m := model.FirstNonEmpty(inline.MimeType, inline.MimeTypeSnake); m != "" {
 				mime = m
 			}
 			inlineData = inline.Data
@@ -389,15 +389,6 @@ func isMeaningfulJSON(raw json.RawMessage) ([]byte, bool) {
 		return nil, false
 	}
 	return trimmed, true
-}
-
-func firstNonEmptyRaw(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func isDataURIOrBase64Image(text string) bool {

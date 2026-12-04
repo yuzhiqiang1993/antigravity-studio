@@ -74,10 +74,8 @@ func onlyHostAccountProbeErrors(err error) bool {
 }
 
 func firstNonEmptyEndpoint(fallback string, candidates ...string) string {
-	for _, candidate := range candidates {
-		if candidate != "" {
-			return candidate
-		}
+	if chosen := model.FirstNonEmpty(candidates...); chosen != "" {
+		return chosen
 	}
 	return fallback
 }
