@@ -40,18 +40,9 @@ func SanitizeJSONCForOffsets(raw []byte) []byte {
 	out := slices.Clone(raw)
 	inString := false
 	for i := 0; i < len(out); i++ {
-		if inString {
-			if out[i] == '\\' && i+1 < len(out) {
-				i++
-				continue
-			}
-			if out[i] == '"' {
-				inString = false
-			}
-			continue
-		}
-		if out[i] == '"' {
-			inString = true
+		var handled bool
+		i, inString, handled = stepJSONCString(out, i, inString)
+		if handled {
 			continue
 		}
 		if out[i] == '/' && i+1 < len(out) {
@@ -87,18 +78,9 @@ func SanitizeJSONCForOffsets(raw []byte) []byte {
 	// 消除尾随逗号（如 {"a": 1, } 或 [1, ]）
 	inString = false
 	for i := 0; i < len(out); i++ {
-		if inString {
-			if out[i] == '\\' && i+1 < len(out) {
-				i++
-				continue
-			}
-			if out[i] == '"' {
-				inString = false
-			}
-			continue
-		}
-		if out[i] == '"' {
-			inString = true
+		var handled bool
+		i, inString, handled = stepJSONCString(out, i, inString)
+		if handled {
 			continue
 		}
 		if out[i] == ',' {
@@ -112,6 +94,24 @@ func SanitizeJSONCForOffsets(raw []byte) []byte {
 		}
 	}
 	return out
+}
+
+// stepJSONCString 推进 JSON 字符串状态。handled 为真时调用方继续下一字节；
+// 转义序列会把索引停在被转义字节上，交给 for 循环再前进一步。
+func stepJSONCString(out []byte, i int, inString bool) (int, bool, bool) {
+	if inString {
+		if out[i] == '\\' && i+1 < len(out) {
+			return i + 1, true, true
+		}
+		if out[i] == '"' {
+			return i, false, true
+		}
+		return i, true, true
+	}
+	if out[i] == '"' {
+		return i, true, true
+	}
+	return i, false, false
 }
 
 // ParseOwnershipSettings 支持标准 JSON 与带注释/尾逗号的 JSONC 对象，不删除注释或重排用户配置。
