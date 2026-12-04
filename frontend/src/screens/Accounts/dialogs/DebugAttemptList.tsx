@@ -44,6 +44,21 @@ export const StatusChip: React.FC<{ code: number }> = ({ code }) => {
   );
 };
 
+export const DebugPreflightBadge: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <span
+      className="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold leading-none"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 85%, transparent)',
+        color: 'var(--studio-text-tertiary, #475569)',
+      }}
+    >
+      {t('accountsDebugApiPreflight')}
+    </span>
+  );
+};
+
 export const DEBUG_PANEL_STYLE: React.CSSProperties = {
   backgroundColor: 'var(--md-sys-color-surface-container-low, #F8FAFC)',
   borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
@@ -130,17 +145,7 @@ export const DebugAttemptList: React.FC<DebugAttemptListProps> = ({
                       >
                         {item.endpoint}
                       </span>
-                      {preflight && (
-                        <span
-                          className="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold leading-none"
-                          style={{
-                            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 85%, transparent)',
-                            color: 'var(--studio-text-tertiary, #475569)',
-                          }}
-                        >
-                          {t('accountsDebugApiPreflight')}
-                        </span>
-                      )}
+                      {preflight && <DebugPreflightBadge />}
                     </span>
                     <span className="flex w-full items-center gap-1.5">
                       <StatusChip code={item.statusCode} />
