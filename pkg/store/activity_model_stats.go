@@ -382,7 +382,7 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 				}
 			}
 			if id == "" {
-				id = firstNonEmptyTrimmed(
+				id = model.FirstNonEmptyTrimmed(
 					doc.PrimaryModelID, doc.PrimaryModelIDSnake,
 					doc.RuntimeModelID, doc.RuntimeModelIDSnake,
 				)

@@ -236,15 +236,6 @@ func parseStringValues(value any) []string {
 	return nil
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
 func normalizeOptional(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return ""

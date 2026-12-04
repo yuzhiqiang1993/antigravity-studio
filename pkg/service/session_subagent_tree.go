@@ -276,7 +276,7 @@ func mergeSubagentTreeInFlight(
 		if wn.node.ParentID == "" {
 			wn.node.ParentID = convID
 		}
-		if mid := firstNonEmpty(sess.RuntimeModelID, sess.UpstreamModelID, sess.ResponseModelID, sess.RequestedModelID, sess.ModelName); mid != "" {
+		if mid := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.UpstreamModelID, sess.ResponseModelID, sess.RequestedModelID, sess.ModelName); mid != "" {
 			wn.node.ModelID = mid
 		}
 		if reqMid := strings.TrimSpace(sess.RequestedModelID); reqMid != "" && wn.node.RequestedModelID == "" {

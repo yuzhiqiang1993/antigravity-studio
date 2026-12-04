@@ -175,14 +175,14 @@ func sessionCandidateTitleWithAnnotation(
 	if candidate.index != nil {
 		indexTitle = candidate.index.Title
 	}
-	title := firstNonEmpty(
+	title := model.FirstNonEmptyTrimmed(
 		selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, candidate.indexModMs, rowTitle, rowModMs),
 		sessionCLITitle(candidate),
 		transcriptMetaTitle(meta),
 		sessionRowTitle(candidate.row),
 	)
 	if title == "" {
-		title = firstNonEmpty(session.ReadTaskMarkdownTitle(brainDir), sessionDefaultTitlePrefix+shortSessionID(candidate.id))
+		title = model.FirstNonEmptyTrimmed(session.ReadTaskMarkdownTitle(brainDir), sessionDefaultTitlePrefix+shortSessionID(candidate.id))
 	}
 	return cleanSessionDisplayTitle(title)
 }

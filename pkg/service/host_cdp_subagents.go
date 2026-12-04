@@ -183,7 +183,7 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 		tokenSum += sess.TokenCount
 		tpsDeciSum += int64(math.Round(sess.TokensPerSecond * 10))
 		kind, label, target := model.ResolveSessionActionLabel(sess)
-		modelID := firstNonEmpty(
+		modelID := model.FirstNonEmptyTrimmed(
 			sess.RuntimeModelID,
 			sess.UpstreamModelID,
 			sess.ResponseModelID,

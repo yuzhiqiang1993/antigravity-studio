@@ -153,7 +153,7 @@ func parseClientModelRoles(raw any, add func(string, []string)) {
 		if !ok {
 			continue
 		}
-		role := strings.ToLower(firstNonEmpty(
+		role := strings.ToLower(model.FirstNonEmptyTrimmed(
 			itemString(roleObj, "role"),
 			itemString(roleObj, "name"),
 			itemString(roleObj, "id"),

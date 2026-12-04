@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 type transcriptBuckets struct {
@@ -398,15 +400,6 @@ func firstNonEmptyRaw(values ...string) string {
 	return ""
 }
 
-func firstNonEmptyTrimmed(values ...string) string {
-	for _, v := range values {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
 func isDataURIOrBase64Image(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	return strings.HasPrefix(trimmed, "data:image/") ||
@@ -415,16 +408,16 @@ func isDataURIOrBase64Image(text string) bool {
 }
 
 func extractEventModelID(ev *transcriptEvent) string {
-	if s := firstNonEmptyTrimmed(ev.Model, ev.ModelID, ev.ModelIDCamel); s != "" {
+	if s := model.FirstNonEmptyTrimmed(ev.Model, ev.ModelID, ev.ModelIDCamel); s != "" {
 		return s
 	}
 	if ev.Metadata != nil {
-		if s := firstNonEmptyTrimmed(ev.Metadata.Model, ev.Metadata.ModelID, ev.Metadata.ModelIDCamel); s != "" {
+		if s := model.FirstNonEmptyTrimmed(ev.Metadata.Model, ev.Metadata.ModelID, ev.Metadata.ModelIDCamel); s != "" {
 			return s
 		}
 	}
 	if ev.ChatModel != nil {
-		if s := firstNonEmptyTrimmed(ev.ChatModel.Model, ev.ChatModel.ModelID); s != "" {
+		if s := model.FirstNonEmptyTrimmed(ev.ChatModel.Model, ev.ChatModel.ModelID); s != "" {
 			return s
 		}
 	}
@@ -437,7 +430,7 @@ func extractEventModelID(ev *transcriptEvent) string {
 			ModelID string `json:"model_id"`
 		}
 		if json.Unmarshal(rawUsage, &m) == nil {
-			if s := firstNonEmptyTrimmed(m.Model, m.ModelID); s != "" {
+			if s := model.FirstNonEmptyTrimmed(m.Model, m.ModelID); s != "" {
 				return s
 			}
 		}

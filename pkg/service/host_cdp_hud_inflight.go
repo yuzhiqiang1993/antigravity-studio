@@ -152,7 +152,7 @@ func resolveInFlightHUDHeader(
 		*actionTarget = ""
 	}
 
-	modelID = firstNonEmpty(
+	modelID = model.FirstNonEmptyTrimmed(
 		sess.RuntimeModelID,
 		sess.UpstreamModelID,
 		sess.ResponseModelID,
