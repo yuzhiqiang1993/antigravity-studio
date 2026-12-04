@@ -123,13 +123,6 @@ func StripDisplayLevelSuffix(displayName string) string {
 	}
 }
 
-// SubagentModelPolicyOverridesCatalog 判断策略是否需要改写目录 tieredModelIds。
-// 新版 Antigravity 子代理策略已迁移至网关请求入口按会话身份实时路由，目录层不再改写 tieredModelIds，
-// 避免污染宿主 Sonar 安全监控等共用档位任务。
-func (p SubagentModelPolicy) OverridesCatalog() bool {
-	return false
-}
-
 // ResolveEffectiveCompressionPolicy 按真实容量约束校正压缩策略。
 //
 // 容量 < 2、输出上限 <= 0，或校正后的 maxTokenLimit < 2、maxOutputTokens <= 0、tokenThreshold <= 0 时均返回 nil。
