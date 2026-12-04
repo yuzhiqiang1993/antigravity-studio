@@ -13,6 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { AccountDialogOutlineButton } from './AccountDialogOutlineButton';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { AccountAnomaly } from '../../../domain/quota/types';
@@ -97,10 +98,6 @@ function renderAnomalyActions(
   onReauth?: (() => void) | null,
   onOpenExternalUrl?: ((url: string) => void) | null
 ) {
-  const secondaryButtonStyle = {
-    borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-    color: 'var(--md-sys-color-on-surface, #0F172A)',
-  };
   const primaryButtonStyle = {
     backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
     color: 'var(--md-sys-color-on-primary, #FFFFFF)',
@@ -109,14 +106,9 @@ function renderAnomalyActions(
   if (anomaly.kind === 'expired' && onReauth) {
     return (
       <>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={secondaryButtonStyle}
-        >
+        <AccountDialogOutlineButton onClick={onDismiss}>
           {t('accountsAnomalyAcknowledge')}
-        </button>
+        </AccountDialogOutlineButton>
         <button
           type="button"
           onClick={() => {
@@ -139,27 +131,20 @@ function renderAnomalyActions(
     return (
       <>
         {anomaly.kind === 'region' && onRefresh && (
-          <button
-            type="button"
+          <AccountDialogOutlineButton
+            className="flex items-center gap-1.5"
             onClick={() => {
               onRefresh();
               onDismiss();
             }}
-            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={secondaryButtonStyle}
           >
             <RefreshCw size={14} />
             {t('accountsAnomalyRefreshAccount')}
-          </button>
+          </AccountDialogOutlineButton>
         )}
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={secondaryButtonStyle}
-        >
+        <AccountDialogOutlineButton onClick={onDismiss}>
           {t('accountsAnomalyAcknowledge')}
-        </button>
+        </AccountDialogOutlineButton>
         <button
           type="button"
           onClick={() => onOpenExternalUrl(anomaly.verificationUrl!)}
@@ -177,18 +162,16 @@ function renderAnomalyActions(
   return (
     <>
       {showRefresh && (
-        <button
-          type="button"
+        <AccountDialogOutlineButton
+          className="flex items-center gap-1.5"
           onClick={() => {
             onRefresh();
             onDismiss();
           }}
-          className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={secondaryButtonStyle}
         >
           <RefreshCw size={14} />
           {t('accountsAnomalyRefreshAccount')}
-        </button>
+        </AccountDialogOutlineButton>
       )}
       <button
         type="button"

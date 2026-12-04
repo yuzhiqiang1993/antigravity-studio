@@ -5,6 +5,7 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
+import { AccountDialogOutlineButton } from './AccountDialogOutlineButton';
 
 /**
  * 账号标签与备注管理弹窗
@@ -51,18 +52,9 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
       maxWidth={520}
       actions={
         <>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
+          <AccountDialogOutlineButton onClick={onDismiss}>
             {t('commonCancel')}
-          </button>
+          </AccountDialogOutlineButton>
           <button
             type="button"
             disabled={isSaving}
