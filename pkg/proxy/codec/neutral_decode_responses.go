@@ -1,7 +1,6 @@
 package codec
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -26,9 +25,9 @@ func NewResponsesStreamDecoder() *ResponsesStreamDecoder {
 
 // Decode 解析单个 SSE data 负载。
 func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("Responses 分片不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "Responses 分片不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	if len(d.toolItems) > 1024 || len(d.reasoningSeen) > 1024 {
 		return nil, fmt.Errorf("Responses 流中未收尾的工具或思考分段过多")
@@ -198,9 +197,9 @@ func responsesReasoningTexts(item map[string]any) []string {
 
 // DecodeResponsesResponse 解析 Responses 非流式响应体。
 func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("Responses 响应不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "Responses 响应不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	if status := stringValue(root, "status"); status != "" && status != "completed" {
 		message := "Responses 响应状态: " + status

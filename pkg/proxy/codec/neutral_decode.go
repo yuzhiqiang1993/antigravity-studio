@@ -9,21 +9,16 @@ import (
 
 // DecodeOpenAIChatChunk 解析单个 SSE data 负载。
 func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("上游分片不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "上游分片不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	if root == nil {
 		return nil, fmt.Errorf("上游分片为空对象")
 	}
 
 	if errObj, ok := mapValue(root, "error"); ok {
-		status := intValueOr(errObj, 502, "code", "status", "status_code", "statusCode")
-		return []NeutralChunk{{
-			Kind:       NeutralChunkError,
-			ErrMessage: stringValue(errObj, "message"),
-			ErrStatus:  status,
-		}}, nil
+		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status", "status_code", "statusCode")}, nil
 	}
 
 	usage := parseOpenAIUsage(root)
@@ -106,19 +101,15 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 
 // DecodeOpenAIChatResponse 解析非流式响应体。
 func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("上游响应不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "上游响应不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	if root == nil {
 		return nil, fmt.Errorf("上游响应为空对象")
 	}
 	if errObj, ok := mapValue(root, "error"); ok {
-		return []NeutralChunk{{
-			Kind:       NeutralChunkError,
-			ErrMessage: stringValue(errObj, "message"),
-			ErrStatus:  intValueOr(errObj, 502, "code", "status", "status_code", "statusCode"),
-		}}, nil
+		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status", "status_code", "statusCode")}, nil
 	}
 
 	chunks := make([]NeutralChunk, 0, 6)
@@ -253,6 +244,28 @@ func intValue(m map[string]any, key string) (int, bool) {
 		return v, true
 	}
 	return 0, false
+}
+
+func unmarshalJSONObject(data []byte, invalidJSON string) (map[string]any, error) {
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		return nil, fmt.Errorf("%s: %w", invalidJSON, err)
+	}
+	return root, nil
+}
+
+// neutralErrorChunk 把上游 error 对象收成中立错误分片。
+// 未提供状态字段名时固定为 502；提供时读取第一个可解析的整数。
+func neutralErrorChunk(errObj map[string]any, statusKeys ...string) NeutralChunk {
+	status := 502
+	if len(statusKeys) > 0 {
+		status = intValueOr(errObj, 502, statusKeys...)
+	}
+	return NeutralChunk{
+		Kind:       NeutralChunkError,
+		ErrMessage: stringValue(errObj, "message"),
+		ErrStatus:  status,
+	}
 }
 
 func intValueOr(m map[string]any, fallback int, keys ...string) int {

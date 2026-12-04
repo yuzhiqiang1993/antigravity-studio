@@ -27,9 +27,9 @@ func NewAnthropicStreamDecoder() *AnthropicStreamDecoder {
 
 // Decode 解析单个 SSE data 负载。
 func (d *AnthropicStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("Anthropic 分片不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "Anthropic 分片不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	eventType := stringValue(root, "type")
 	chunks := make([]NeutralChunk, 0, 3)
@@ -163,16 +163,12 @@ func decodeAnthropicErrorChunk(root map[string]any) NeutralChunk {
 
 // DecodeAnthropicResponse 解析 Anthropic 非流式响应体。
 func DecodeAnthropicResponse(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("Anthropic 响应不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "Anthropic 响应不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	if errObj, ok := mapValue(root, "error"); ok {
-		return []NeutralChunk{{
-			Kind:       NeutralChunkError,
-			ErrMessage: stringValue(errObj, "message"),
-			ErrStatus:  502,
-		}}, nil
+		return []NeutralChunk{neutralErrorChunk(errObj)}, nil
 	}
 
 	chunks := make([]NeutralChunk, 0, 4)

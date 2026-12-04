@@ -60,16 +60,12 @@ func BuildOpenAIImageEndpoint(provider model.Provider) (string, error) {
 
 // DecodeOpenAIImageResponse 解析生图响应为中立分片。
 func DecodeOpenAIImageResponse(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("生图响应不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "生图响应不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	if errObj, ok := mapValue(root, "error"); ok {
-		return []NeutralChunk{{
-			Kind:       NeutralChunkError,
-			ErrMessage: stringValue(errObj, "message"),
-			ErrStatus:  502,
-		}}, nil
+		return []NeutralChunk{neutralErrorChunk(errObj)}, nil
 	}
 
 	chunks := make([]NeutralChunk, 0, 2)

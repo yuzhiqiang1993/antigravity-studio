@@ -2,7 +2,6 @@ package codec
 
 import (
 	"encoding/json"
-	"fmt"
 )
 
 // Gemini GenerateContent 上游响应解码。
@@ -11,18 +10,18 @@ import (
 
 // DecodeGeminiChunk 解析单个 Gemini SSE data 负载。
 func DecodeGeminiChunk(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("Gemini 分片不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "Gemini 分片不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	return decodeGeminiPayload(root), nil
 }
 
 // DecodeGeminiResponse 解析 Gemini 非流式响应体。
 func DecodeGeminiResponse(data []byte) ([]NeutralChunk, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("Gemini 响应不是合法 JSON: %w", err)
+	root, err := unmarshalJSONObject(data, "Gemini 响应不是合法 JSON")
+	if err != nil {
+		return nil, err
 	}
 	return decodeGeminiPayload(root), nil
 }
@@ -31,11 +30,7 @@ func decodeGeminiPayload(root map[string]any) []NeutralChunk {
 	chunks := make([]NeutralChunk, 0, 4)
 
 	if errObj, ok := mapValue(root, "error"); ok {
-		return []NeutralChunk{{
-			Kind:       NeutralChunkError,
-			ErrMessage: stringValue(errObj, "message"),
-			ErrStatus:  intValueOr(errObj, 502, "code", "status"),
-		}}
+		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status")}
 	}
 	if model := stringValue(root, "modelVersion"); model != "" {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model})
