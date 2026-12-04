@@ -214,15 +214,37 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
 	}
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		base+"/v1internal:loadCodeAssist",
-		strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
+	trimmed, err := postCloudCodeJSON(
+		ctx, client, base+"/v1internal:loadCodeAssist", token, ua,
+		[]byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
+		"loadCodeAssist", maxLoadCodeAssistResponseBytes, "不是有效 JSON 对象",
 	)
 	if err != nil {
 		return "", err
+	}
+
+	projectID := ParseCloudCodeProjectID(trimmed)
+	if projectID == "" {
+		return TryAutoOnboardFromLoadCodeAssist(ctx, client, base, token, ua, trimmed)
+	}
+
+	return projectID, nil
+}
+
+// postCloudCodeJSON 发送 Cloud Code JSON POST，并按传输、HTTP、读体和 JSON 形态分类错误。
+// action 只进入错误文案；invalidJSON 是无效成功响应的具体说明。
+func postCloudCodeJSON(
+	ctx context.Context,
+	client CloudCodeHTTPDoer,
+	endpoint, token, ua string,
+	reqBody []byte,
+	action string,
+	maxBytes int,
+	invalidJSON string,
+) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
 	req.Header.Set("User-Agent", ua)
@@ -231,13 +253,13 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 	resp, err := client.Do(req)
 	if err != nil {
 		if resp == nil && isProjectNetworkError(err) {
-			return "", fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, err)
+			return nil, fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, err)
 		}
-		return "", fmt.Errorf("loadCodeAssist 请求失败: %w", err)
+		return nil, fmt.Errorf("%s 请求失败: %w", action, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxLoadCodeAssistResponseBytes+1))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw := string(body)
 		httpErr := &CloudCodeProjectHTTPError{
@@ -247,31 +269,24 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 			InsufficientScope: resp.StatusCode == http.StatusForbidden && IsCloudCodeInsufficientScope(raw),
 		}
 		if readErr != nil {
-			return "", fmt.Errorf("%w（读取错误响应失败）: %w", httpErr, readErr)
+			return nil, fmt.Errorf("%w（读取错误响应失败）: %w", httpErr, readErr)
 		}
-		return "", httpErr
+		return nil, httpErr
 	}
 	if readErr != nil {
 		if isProjectNetworkError(readErr) {
-			return "", fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, readErr)
+			return nil, fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, readErr)
 		}
-		return "", fmt.Errorf("读取 loadCodeAssist 响应失败: %w", readErr)
+		return nil, fmt.Errorf("读取 %s 响应失败: %w", action, readErr)
 	}
-	if len(body) > maxLoadCodeAssistResponseBytes {
-		return "", fmt.Errorf("%w: 超过 %d 字节限制", ErrInvalidCloudCodeProjectResponse, maxLoadCodeAssistResponseBytes)
+	if len(body) > maxBytes {
+		return nil, fmt.Errorf("%w: 超过 %d 字节限制", ErrInvalidCloudCodeProjectResponse, maxBytes)
 	}
-
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		return "", fmt.Errorf("%w: 不是有效 JSON 对象", ErrInvalidCloudCodeProjectResponse)
+		return nil, fmt.Errorf("%w: %s", ErrInvalidCloudCodeProjectResponse, invalidJSON)
 	}
-
-	projectID := ParseCloudCodeProjectID(trimmed)
-	if projectID == "" {
-		return TryAutoOnboardFromLoadCodeAssist(ctx, client, base, token, ua, trimmed)
-	}
-
-	return projectID, nil
+	return trimmed, nil
 }
 
 func isProjectNetworkError(err error) bool {

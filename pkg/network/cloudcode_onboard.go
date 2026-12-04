@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"strings"
@@ -256,52 +255,13 @@ func executeOnboardUserOnce(
 	endpoint, token, ua string,
 	reqBody []byte,
 ) (projectID string, done bool, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	trimmed, err := postCloudCodeJSON(
+		ctx, client, endpoint, token, ua, reqBody,
+		"onboardUser", maxOnboardResponseBytes, "onboardUser 不是有效 JSON 对象",
+	)
 	if err != nil {
 		return "", false, err
 	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		if resp == nil && isProjectNetworkError(err) {
-			return "", false, fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, err)
-		}
-		return "", false, fmt.Errorf("onboardUser 请求失败: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxOnboardResponseBytes+1))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		raw := string(body)
-		httpErr := &CloudCodeProjectHTTPError{
-			StatusCode:        resp.StatusCode,
-			Body:              SummarizeCloudCodeErrorBody(raw, 200),
-			RawBody:           boundRawErrorBody(raw, maxProjectRawErrorBodyBytes),
-			InsufficientScope: resp.StatusCode == http.StatusForbidden && IsCloudCodeInsufficientScope(raw),
-		}
-		if readErr != nil {
-			return "", false, fmt.Errorf("%w（读取错误响应失败）: %w", httpErr, readErr)
-		}
-		return "", false, httpErr
-	}
-	if readErr != nil {
-		if isProjectNetworkError(readErr) {
-			return "", false, fmt.Errorf("%w: %w", ErrCloudCodeProjectTransport, readErr)
-		}
-		return "", false, fmt.Errorf("读取 onboardUser 响应失败: %w", readErr)
-	}
-	if len(body) > maxOnboardResponseBytes {
-		return "", false, fmt.Errorf("%w: 超过 %d 字节限制", ErrInvalidCloudCodeProjectResponse, maxOnboardResponseBytes)
-	}
-
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		return "", false, fmt.Errorf("%w: onboardUser 不是有效 JSON 对象", ErrInvalidCloudCodeProjectResponse)
-	}
-
 	return parseOnboardLRO(trimmed)
 }
 
