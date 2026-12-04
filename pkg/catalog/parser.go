@@ -299,17 +299,7 @@ func parseCatalogReasoningAndLimits(item map[string]any) (
 			Source:          string(model.IdentitySourceOfficialProviderModel),
 		}
 	}
-	maxTokens = itemInt64(item, "maxTokens")
-	contextWindow = maxOf(
-		itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
-		maxTokens,
-	)
-	inputTokenLimit = maxOf(
-		itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
-		contextWindow,
-		maxTokens,
-	)
-	outputTokenLimit = itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit = catalogTokenLimits(item)
 	return reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit
 }
 
