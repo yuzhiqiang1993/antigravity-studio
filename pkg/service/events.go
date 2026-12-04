@@ -75,42 +75,49 @@ func (eb *EventBus) SetWindowTargetResolver(visibleFn func() []*mygo.Window, mai
 }
 
 func emitToVisibleWindows[T any](eb *EventBus, event *mygo.Event[T], payload T) {
+	emitToWindows(eb, event, payload, func(eb *EventBus) func() []*mygo.Window {
+		return eb.visibleWindowsFn
+	})
+}
+
+func emitToMainWindow[T any](eb *EventBus, event *mygo.Event[T], payload T) {
+	emitToWindows(eb, event, payload, func(eb *EventBus) func() []*mygo.Window {
+		resolve := eb.mainWindowFn
+		if resolve == nil {
+			return nil
+		}
+		return func() []*mygo.Window {
+			if window := resolve(); window != nil {
+				return []*mygo.Window{window}
+			}
+			return nil
+		}
+	})
+}
+
+func emitToWindows[T any](
+	eb *EventBus,
+	event *mygo.Event[T],
+	payload T,
+	resolver func(*EventBus) func() []*mygo.Window,
+) {
 	if event == nil {
 		return
 	}
 	var resolve func() []*mygo.Window
 	if eb != nil {
 		eb.mu.RLock()
-		resolve = eb.visibleWindowsFn
+		resolve = resolver(eb)
 		eb.mu.RUnlock()
 	}
 	if resolve == nil {
 		_ = event.Broadcast(payload)
 		return
 	}
-	for _, w := range resolve() {
-		if w != nil && !w.IsDestroyed() {
-			_ = event.Emit(w, payload)
+	for _, window := range resolve() {
+		if window != nil && !window.IsDestroyed() {
+			_ = event.Emit(window, payload)
 		}
-	}
-}
-
-func emitToMainWindow[T any](eb *EventBus, event *mygo.Event[T], payload T) {
-	if event == nil {
-		return
-	}
-	var resolve func() *mygo.Window
-	if eb != nil {
-		eb.mu.RLock()
-		resolve = eb.mainWindowFn
-		eb.mu.RUnlock()
-	}
-	if resolve == nil {
-		_ = event.Broadcast(payload)
-		return
-	}
-	if w := resolve(); w != nil && !w.IsDestroyed() {
-		_ = event.Emit(w, payload)
 	}
 }
 
