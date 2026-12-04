@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 type replayResponseBody struct {
@@ -117,7 +118,7 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 			res.stopRetry = true
 		}
 	} else if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden) &&
-		isLocationUnsupportedMessage(raw) {
+		network.HasLocationUnsupportedPhrase(raw) {
 		res.FailureKind = "location_unsupported"
 		res.RawBody = strings.TrimSpace(raw)
 	}
@@ -138,25 +139,6 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		res.stopRetry = true
 	}
 	return res
-}
-
-func isLocationUnsupportedMessage(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	if lower == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"user location is not supported",
-		"location is not supported for the api use",
-		"unsupported_location",
-		"user_location_not_supported",
-		"location_not_supported",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func hasAccessDenial(raw string) bool {
@@ -213,7 +195,7 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 	errorStatus := strings.ToUpper(strings.TrimSpace(payload.Error.Status))
 
 	if (status == http.StatusBadRequest || status == http.StatusForbidden) &&
-		!model.IsAccountSuspendedMessage(lowerMsg) && isLocationUnsupportedMessage(lowerMsg) {
+		!model.IsAccountSuspendedMessage(lowerMsg) && network.HasLocationUnsupportedPhrase(lowerMsg) {
 		result.FailureKind = "location_unsupported"
 		return result
 	}

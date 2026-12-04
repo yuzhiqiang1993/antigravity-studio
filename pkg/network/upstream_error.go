@@ -99,26 +99,38 @@ func AsUpstreamNodeError(err error) (*UpstreamNodeError, bool) {
 	return nil, false
 }
 
-// IsLocationUnsupportedText 判断响应体或错误信息是否指向地区不受支持。
-func IsLocationUnsupportedText(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	if lower == "" {
-		return false
-	}
-	for _, marker := range []string{
+func sharedLocationMarkers() []string {
+	return []string{
 		"user location is not supported",
 		"location is not supported for the api use",
 		"unsupported_location",
 		"user_location_not_supported",
 		"location_not_supported",
-		"country_not_supported",
-		"region_not_supported",
-	} {
+	}
+}
+
+func containsFoldedMarker(raw string, markers []string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return false
+	}
+	for _, marker := range markers {
 		if strings.Contains(lower, marker) {
 			return true
 		}
 	}
 	return false
+}
+
+// HasLocationUnsupportedPhrase 用共用地区限制文案匹配文本。extra 只追加调用方自己的别名。
+func HasLocationUnsupportedPhrase(raw string, extra ...string) bool {
+	return containsFoldedMarker(raw, append(sharedLocationMarkers(), extra...))
+}
+
+// IsLocationUnsupportedText 判断响应体或错误信息是否指向地区不受支持。
+// 另外识别 country_not_supported 与 region_not_supported。
+func IsLocationUnsupportedText(raw string) bool {
+	return HasLocationUnsupportedPhrase(raw, "country_not_supported", "region_not_supported")
 }
 
 // IsLikelyJSONObject 校验响应体是否为合法 JSON 对象，用于拦截门户页/机场阻断页。
