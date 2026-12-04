@@ -5,6 +5,7 @@ import { StudioApi } from '../ipc/bindings';
 import type { QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
 import { isAccountNeedsReauth } from '../domain/quota/accountAnomaly';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { sameStringList } from '../utils/sameStringList';
 
 export interface AccountState {
   accounts: AccountInfo[];
@@ -44,15 +45,6 @@ const requireResult = (accountId: string, result: QuotaRefreshResult | null | un
     throw new Error(`Missing quota refresh result: ${accountId}`);
   }
   return result;
-};
-
-const isSameStringArray = (a?: string[], b?: string[]): boolean => {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 };
 
 const isSameProfile = (a?: AccountInfo['profile'], b?: AccountInfo['profile']): boolean => {
@@ -114,7 +106,7 @@ export const isSameAccountRecord = (prev: AccountInfo, next: AccountInfo): boole
     prev.has_refresh_token === next.has_refresh_token &&
     isSameProfile(prev.profile, next.profile) &&
     isSameTokens(prev.tokens, next.tokens) &&
-    isSameStringArray(prev.tags, next.tags) &&
+    sameStringList(prev.tags, next.tags) &&
     isSameProxyConfig(prev.proxy_config, next.proxy_config)
   );
 };
