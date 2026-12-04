@@ -333,9 +333,7 @@ func finalizeSubagentTree(
 					wn.node.CacheReadTokens += int64(r.CacheRead)
 					wn.node.CacheWriteTokens += int64(r.CacheWrite)
 					wn.node.ReasoningTokens += int64(r.Reasoning)
-					wn.node.EstimatedCostUsd += estimateHUDActivityCost(
-						&s.pricing, r.ModelID, true, "", int(r.InputTokens), int(r.OutputText), int(r.CacheRead), int(r.CacheWrite), int(r.Reasoning),
-					)
+					wn.node.EstimatedCostUsd += estimateSessionDBRowCost(&s.pricing, r)
 				}
 				wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, detail.UpdatedAtMs)
 			}

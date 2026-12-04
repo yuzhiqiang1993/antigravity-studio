@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -317,6 +318,21 @@ func estimateHUDActivityCost(
 	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
 ) float64 {
 	return estimateHUDActivityCostWithIdentity(pricing, modelID, isOfficial, "", extraJSON, inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok)
+}
+
+// estimateSessionDBRowCost 用会话库行计价。OutputTotal 已含思考 Token，这里传 OutputText，避免和 reasoning 重复结算。
+func estimateSessionDBRowCost(pricing *pricingCoordinator, row session.SessionDBGenRow) float64 {
+	return estimateHUDActivityCost(
+		pricing,
+		row.ModelID,
+		true,
+		"",
+		int(row.InputTokens),
+		int(row.OutputText),
+		int(row.CacheRead),
+		int(row.CacheWrite),
+		int(row.Reasoning),
+	)
 }
 
 func estimateHUDActivityCostWithIdentity(
