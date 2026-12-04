@@ -23,7 +23,7 @@ import {
 } from './activityRow';
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
 import { extractActionTarget } from './streamRowActionTarget';
-import { resolveRowSessionFields } from './streamRowSession';
+import { resolveRowSessionFields, type ActivitySubagentInput } from './streamRowSession';
 
 /** 调度策略微标解析 */
 function resolveStrategyLabel(
@@ -54,18 +54,12 @@ function resolveStrategyLabel(
   return isRelayed ? relay : null;
 }
 
-interface StreamRowLiveSession {
+interface StreamRowLiveSession extends ActivitySubagentInput {
   phase?: string | null;
   actionKind?: string | null;
   toolCallName?: string | null;
   actionLabel?: string | null;
   backgroundTaskCount?: number | null;
-  parentSessionId?: string | null;
-  subagentTask?: string | null;
-  subagentTypeName?: string | null;
-  subagentRole?: string | null;
-  subagentRoleBucket?: string | null;
-  subagentPolicyMatch?: string | null;
 }
 
 interface LogRowParams {

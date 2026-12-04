@@ -30,18 +30,21 @@ export function resolveClusterSessionId(
   return resolveParentSessionId(item.sessionId, item.parentSessionId) || item.sessionId?.trim() || '';
 }
 
+export interface ActivitySubagentInput {
+  parentSessionId?: string | null;
+  subagentTask?: string | null;
+  subagentTypeName?: string | null;
+  subagentRole?: string | null;
+  subagentRoleBucket?: string | null;
+  subagentPolicyMatch?: string | null;
+}
+
 interface SessionFieldsInput {
   log?: ActivityLog;
-  live?: {
+  live?: ({
     sessionId?: string | null;
     sessionTitle?: string | null;
-    parentSessionId?: string | null;
-    subagentTask?: string | null;
-    subagentTypeName?: string | null;
-    subagentRole?: string | null;
-    subagentRoleBucket?: string | null;
-    subagentPolicyMatch?: string | null;
-  } | null;
+  } & ActivitySubagentInput) | null;
   sessionTitleMap?: Map<string, string>;
   sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
   isPrivacyMode?: boolean;
