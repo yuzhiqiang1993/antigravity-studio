@@ -17,7 +17,8 @@ import {
   shouldShowPoolFilterOption,
   type RelayPoolDisableReason,
 } from '../../../domain/quota/accountPoolRelayLogic';
-import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
+import { resolveTierGroup } from '../../../domain/quota/tierResolver';
+import { appendVisibleTierGroups, computeTierGroupCounts } from '../tierFilterGroups';
 import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
 import {
   collectAccountModelActivity,
@@ -93,19 +94,10 @@ function useAccountScope(
   );
 
   // 订阅层级分布：按当前模型族标签页统计
-  const tierCounts = useMemo(() => {
-    const counts: Record<TierGroup, number> = {
-      ULTRA: 0,
-      PRO: 0,
-      FREE: 0,
-      UNAVAILABLE: 0,
-      UNKNOWN: 0,
-    };
-    for (const account of targetScopeAccounts) {
-      counts[resolveTierGroup(quotas[account.id], account.status)] += 1;
-    }
-    return counts;
-  }, [targetScopeAccounts, quotas]);
+  const tierCounts = useMemo(
+    () => computeTierGroupCounts(targetScopeAccounts, quotas),
+    [targetScopeAccounts, quotas],
+  );
 
   const poolSelection = useMemo(
     () => relayCandidateSelectionState(targetScopeAccounts, quotas, excludedAccountSet),
@@ -125,18 +117,7 @@ function useAccountScope(
       options.push({ value: 'POOL', label: t('accountsTierFilterPool'), count: poolSelection.selectedCount });
     }
     // 数量为 0 的分类不展示，避免表头堆一排无意义的 0。
-    const groups: Array<[TierGroup, string]> = [
-      ['ULTRA', t('accountsTierGroupUltra')],
-      ['PRO', t('accountsTierGroupPro')],
-      ['FREE', t('accountsTierGroupFree')],
-      ['UNAVAILABLE', t('accountsTierGroupUnavailable')],
-      ['UNKNOWN', t('accountsTierGroupUnknown')],
-    ];
-    for (const [group, label] of groups) {
-      if (tierCounts[group] > 0) {
-        options.push({ value: group, label, count: tierCounts[group] });
-      }
-    }
+    appendVisibleTierGroups(options, t, tierCounts);
     return options;
   }, [t, targetScopeAccounts.length, showPoolFilter, poolSelection.selectedCount, tierCounts]);
 
