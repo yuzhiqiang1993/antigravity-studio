@@ -4,15 +4,14 @@
 
 「中枢」是打开 Studio 默认看到的第一页，也是你给客户端接代理、看请求流向的地方。读完这章，你能把四个客户端稳稳接上或断开，分清“已接入”和“待重启生效”差在哪，并且看懂拓扑连线、调度信息条和顶栏那几个胶囊各自在说什么。
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Antigravity Studio 中枢界面" src="../img/zh/overview.png" width="92%">
-  </picture>
-</p>
+![Antigravity Studio 中枢界面（浅色）](../img/zh/overview.png)
 
-> [!NOTE]
-> 上面这张图会跟随系统深浅色自动切换。想单独看深色版，可以直接打开 [overview-dark.png](../img/zh/overview-dark.png)。
+<details>
+<summary>查看深色主题界面</summary>
+
+![Antigravity Studio 中枢界面（深色）](../img/zh/overview-dark.png)
+
+</details>
 
 ## 2.1 一页看懂中枢布局
 

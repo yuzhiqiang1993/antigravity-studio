@@ -13,7 +13,7 @@
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#支持)
 
-[功能演示](#功能演示) · [功能](#功能) · [下载](#下载) · [使用](#使用) · [使用指南](docs/README.md) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
+[功能演示](#功能演示) · [功能](#功能) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -81,7 +81,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 使用
 
-> 想把账号池调度、BYOK 模型接入、子代理分流、网络体检和排障一次摸透，可以直接看 [《Antigravity Studio 使用指南》](docs/README.md)。
+> 想把账号池调度、BYOK 模型接入、子代理分流、网络体检和排障一次摸透，可以直接看在线版 [《Antigravity Studio 使用指南》](https://yuzhiqiang1993.github.io/antigravity-studio/)（也可直接在仓库里读 [docs/README.md](docs/README.md)）。
 
 **三步跑通**
 

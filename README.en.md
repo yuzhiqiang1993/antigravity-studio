@@ -13,7 +13,7 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Purely lo
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](docs/README.md) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
+[Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -81,7 +81,7 @@ Closing the window hides Studio to the tray rather than quitting it. Exit from t
 
 ## Usage
 
-> Looking for the full walkthrough on pool scheduling, BYOK setup, subagent routing, and troubleshooting? See [使用指南 / User Guide (ZH)](docs/README.md).
+> Looking for the full walkthrough on pool scheduling, BYOK setup, subagent routing, and troubleshooting? See the online [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) (or read [docs/README.md](docs/README.md) directly in the repo).
 
 **Up and Running in 3 Steps**
 

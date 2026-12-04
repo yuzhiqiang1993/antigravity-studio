@@ -6,7 +6,7 @@
 
 给 Antigravity 桌面端、IDE、CLI 和 VS Code 插件用的本地多账号调度与模型代理手册。纯本地运行，无遥测，没有第三方中转服务器。
 
-[返回项目主页](../README.md) · [开始阅读第 1 章 →](01-getting-started.md)
+[返回 GitHub 仓库](https://github.com/yuzhiqiang1993/antigravity-studio) · [开始阅读第 1 章 →](01-getting-started.md)
 
 </div>
 
@@ -77,4 +77,4 @@
 
 ---
 
-[返回项目主页](../README.md) · [开始阅读第 1 章：安装与 3 分钟上手 →](01-getting-started.md)
+[返回 GitHub 仓库](https://github.com/yuzhiqiang1993/antigravity-studio) · [开始阅读第 1 章：安装与 3 分钟上手 →](01-getting-started.md)
