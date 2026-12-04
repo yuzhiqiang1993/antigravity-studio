@@ -6,22 +6,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"strings"
 )
 
 func normalizeObservedHostType(hostType model.HostType) model.HostType {
-	switch strings.ToLower(strings.TrimSpace(string(hostType))) {
-	case string(model.HostTypeApp):
-		return model.HostTypeApp
-	case string(model.HostTypeIDE):
-		return model.HostTypeIDE
-	case string(model.HostTypeCLI):
-		return model.HostTypeCLI
-	case string(model.HostTypeExtension), string(model.HostTypeVSCode):
-		return model.HostTypeExtension
-	default:
-		return ""
-	}
+	return model.NormalizeCoreHostType(string(hostType))
 }
 
 func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
