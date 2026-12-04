@@ -3,8 +3,9 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 const (
@@ -34,48 +35,13 @@ func NewAppDataPaths(customRootDir ...string) *AppDataPaths {
 	return &AppDataPaths{customRootDir: root}
 }
 
-// RootDir 返回应用配置与账号数据根目录
+// RootDir 返回应用配置与账号数据根目录。
+// 未指定自定义根目录时与 model.GetAppDataDir 使用同一套环境变量和系统目录规则。
 func (p *AppDataPaths) RootDir() string {
 	if p.customRootDir != "" {
 		return p.customRootDir
 	}
-
-	// 1. 优先检查 ANTIGRAVITY_STUDIO_CONFIG_PATH
-	if cfgEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_CONFIG_PATH")); cfgEnv != "" {
-		if fi, err := os.Stat(cfgEnv); err == nil && fi.IsDir() {
-			return cfgEnv
-		}
-		return filepath.Dir(cfgEnv)
-	}
-
-	// 2. 检查 ANTIGRAVITY_STUDIO_HOME
-	if homeEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_HOME")); homeEnv != "" {
-		return homeEnv
-	}
-
-	// 3. 操作系统原生标准路径
-	appDirName := "Antigravity Studio"
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		userHome = "."
-	}
-
-	switch runtime.GOOS {
-	case "darwin":
-		return filepath.Join(userHome, "Library", "Application Support", appDirName)
-	case "windows":
-		appData := os.Getenv("APPDATA")
-		if strings.TrimSpace(appData) == "" {
-			appData = filepath.Join(userHome, "AppData", "Roaming")
-		}
-		return filepath.Join(appData, appDirName)
-	default: // Linux 遵循 XDG 规范
-		configHome := os.Getenv("XDG_CONFIG_HOME")
-		if strings.TrimSpace(configHome) == "" {
-			configHome = filepath.Join(userHome, ".config")
-		}
-		return filepath.Join(configHome, appDirName)
-	}
+	return model.GetAppDataDir()
 }
 
 // ConfigFile 返回 config.v2.json 绝对路径
