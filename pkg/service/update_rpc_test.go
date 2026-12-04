@@ -86,7 +86,7 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 		configStore:     cfgStore,
 		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
 		updater: &updateManager{
-			downloader: update.NewDownloaderWithTransport(t.TempDir(), update.SignatureRequired, srv.Client().Transport),
+			downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
 			release: &model.ReleaseInfo{
 				TagName: "v99.0.1",
 				HTMLURL: srv.URL + "/releases/v99.0.1",
@@ -152,7 +152,7 @@ func TestStartUpdateDownloadSetsConnectingStateImmediately(t *testing.T) {
 		configStore: cfgStore,
 		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
 		updater: &updateManager{
-			downloader: update.NewDownloaderWithTransport(t.TempDir(), update.SignatureRequired, srv.Client().Transport),
+			downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
 			release:    &model.ReleaseInfo{TagName: "v99.0.2"},
 			asset:      &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.2-macos-arm64.dmg", DownloadURL: srv.URL + "/pkg.dmg", SizeBytes: 4096},
 		},

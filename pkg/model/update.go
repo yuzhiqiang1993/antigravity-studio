@@ -71,7 +71,7 @@ type UpdateCheckResult struct {
 	LatestVersion  string `json:"latest_version"`
 	ReleaseURL     string `json:"release_url"`
 	ReleaseNotes   string `json:"release_notes"`
-	// DownloadURL is empty without a matching asset and both signature sidecars.
+	// DownloadURL is empty without a matching asset and a valid embedded signed manifest.
 	// A non-empty value still requires signature/digest verification on download.
 	DownloadURL string `json:"download_url"`
 	PublishedAt string `json:"published_at"`
@@ -142,18 +142,6 @@ type UpdateDownloadState struct {
 type UpdateSnapshot struct {
 	Release       *UpdateCheckResult  `json:"release,omitempty"`
 	DownloadState UpdateDownloadState `json:"download_state"`
-}
-
-// DecodeUpdateManifest 严格解析签名清单。
-func DecodeUpdateManifest(raw []byte) (UpdateManifest, error) {
-	var manifest UpdateManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return manifest, err
-	}
-	manifest.Version = strings.TrimSpace(manifest.Version)
-	manifest.AssetName = strings.TrimSpace(manifest.AssetName)
-	manifest.SHA256 = strings.ToLower(strings.TrimSpace(manifest.SHA256))
-	return manifest, nil
 }
 
 // DecodeReleaseManifest 解析统一发布清单并规范化版本、文件名和摘要。
