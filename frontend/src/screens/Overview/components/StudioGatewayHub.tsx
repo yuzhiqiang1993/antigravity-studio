@@ -5,6 +5,7 @@ import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { formatGroupedInt, splitLatencyText } from '../../../domain/topology/types';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { resolveThemeAccentHex } from '../../../theme/applyTheme';
+import { bindElementResizeReport } from './bindElementResizeReport';
 import { TopologyPin } from './TopologyPin';
 import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
 import { HubCenterVisual } from './HubCenterVisual';
@@ -224,32 +225,14 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   const reduceMotion = useReducedMotion();
   const palette = useThemeStore((st) => st.palette);
   const primary = resolveThemeAccentHex(palette, isDark);
-  useLayoutEffect(() => {
-    const element = hubRef.current;
-    if (!element) return undefined;
-    const report = () => onHubPositioned(element);
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-    };
-  }, [onHubPositioned]);
+  useLayoutEffect(
+    () => bindElementResizeReport(hubRef.current, onHubPositioned),
+    [onHubPositioned],
+  );
 
   useEffect(() => {
-    const element = iconRef.current;
-    if (!element || !onCenterIconPositioned) return undefined;
-    const report = () => onCenterIconPositioned(element);
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-    };
+    if (!onCenterIconPositioned) return undefined;
+    return bindElementResizeReport(iconRef.current, onCenterIconPositioned);
   }, [onCenterIconPositioned]);
 
   const cardBorderColor = isGatewayRunning

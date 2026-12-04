@@ -14,6 +14,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { bindElementResizeReport } from './bindElementResizeReport';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -61,19 +62,10 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
   const [showMenu, setShowMenu] = useState(false);
 
   // 物理端点几何位置回传：挂载与尺寸变化时回传自身 DOM 元素
-  useLayoutEffect(() => {
-    const el = bayRef.current;
-    if (!el) return undefined;
-    const report = () => onAnchorPositioned(hostKey, el);
-    report();
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    window.addEventListener('resize', report);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', report);
-    };
-  }, [hostKey, onAnchorPositioned]);
+  useLayoutEffect(
+    () => bindElementResizeReport(bayRef.current, (element) => onAnchorPositioned(hostKey, element)),
+    [hostKey, onAnchorPositioned],
+  );
 
   const isInstalled = host?.is_installed ?? false;
   const isRunning = host?.is_running ?? false;
