@@ -8,6 +8,7 @@ import {
   formatUsdAmount,
 } from '../domain/usage/usageNumberFormatter';
 import type { usageTokenColors } from '../domain/usage/usageTokens';
+import { TrayExpandDetail } from './TrayExpandDetail';
 import {
   getTrayLedgerContainerStyle,
   type TrayCopy,
@@ -189,52 +190,33 @@ function ModelRow(props: ModelRowProps) {
       <ModelRowSummary {...row} />
 
       {/* 点击原地平滑展开：Grid 高度展开 + 左侧 2px 主题色导轨自上而下延伸 */}
-      <div
-        aria-hidden={!isExpanded}
-        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
-          isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-        }`}
-      >
-        <div className={`overflow-hidden ${isExpanded ? 'visible' : 'invisible'}`}>
-          <div className="px-3 pb-2.5 pt-0.5 select-text">
-            <div className="relative pl-2.5 py-1 space-y-1.5 text-[11px] leading-snug">
+      <TrayExpandDetail isExpanded={isExpanded} spacingClassName="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[var(--studio-text-secondary)]">
+          <span className="truncate font-medium">
+            {isEn
+              ? `${formatCount(b.calls ?? 0)} reqs`
+              : `${formatCount(b.calls ?? 0)} 次调用`}
+            {b.display_name && b.display_name !== modelIdClean
+              ? ` · ${b.display_name}`
+              : ''}
+          </span>
+          <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+            {!isUnpriced && (
+              <span>${formatUsdAmount(usdVal)}</span>
+            )}
+            {cachePct !== null && cachePct > 0 && (
               <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute left-0 top-0.5 bottom-0.5 w-[2px] rounded-full origin-top transition-transform duration-200 ease-out motion-reduce:transition-none ${
-                  isExpanded ? 'scale-y-100' : 'scale-y-0'
-                }`}
-                style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
-              />
-
-              <div className="flex items-center justify-between gap-2 text-[var(--studio-text-secondary)]">
-                <span className="truncate font-medium">
-                  {isEn
-                    ? `${formatCount(b.calls ?? 0)} reqs`
-                    : `${formatCount(b.calls ?? 0)} 次调用`}
-                  {b.display_name && b.display_name !== modelIdClean
-                    ? ` · ${b.display_name}`
-                    : ''}
-                </span>
-                <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                  {!isUnpriced && (
-                    <span>${formatUsdAmount(usdVal)}</span>
-                  )}
-                  {cachePct !== null && cachePct > 0 && (
-                    <span
-                      className="font-sans font-semibold"
-                      style={{ color: 'var(--studio-text-success, #064E3B)' }}
-                    >
-                      {copy.dispatch.cacheBadge(cachePct)}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <TokenBreakdown {...row} />
-            </div>
+                className="font-sans font-semibold"
+                style={{ color: 'var(--studio-text-success, #064E3B)' }}
+              >
+                {copy.dispatch.cacheBadge(cachePct)}
+              </span>
+            )}
           </div>
         </div>
-      </div>
+
+        <TokenBreakdown {...row} />
+      </TrayExpandDetail>
     </div>
   );
 }

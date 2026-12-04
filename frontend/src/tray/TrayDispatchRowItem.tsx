@@ -3,6 +3,7 @@ import type { TickerAttribution } from '../domain/topology/tickerAttribution';
 import type { AppConfig } from '../types';
 import { formatDuration, formatTokens } from '../utils/format';
 import { readableModelName } from '../utils/modelDisplayName';
+import { TrayExpandDetail } from './TrayExpandDetail';
 import type { TrayCopy } from './trayTokens';
 
 export function compactSourceLabel(source: string): string {
@@ -331,107 +332,86 @@ function DispatchReceipt({
   accountTierBadge,
 }: DispatchRowView) {
   return (
-    <div
-      aria-hidden={!isExpanded}
-      className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
-        isExpanded
-          ? 'grid-rows-[1fr] opacity-100'
-          : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-      }`}
-    >
-      <div className={`overflow-hidden ${isExpanded ? 'visible' : 'invisible'}`}>
-        <div className="px-3 pb-2.5 pt-0.5 select-text">
-          <div className="relative pl-2.5 py-1 space-y-1 text-[11px] leading-snug">
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none absolute left-0 top-0.5 bottom-0.5 w-[2px] rounded-full origin-top transition-transform duration-200 ease-out motion-reduce:transition-none ${
-                isExpanded ? 'scale-y-100' : 'scale-y-0'
-              }`}
-              style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
-            />
-
-            {/* 1. 客户端来源 · 策略与选号原因 | 完整秒级时间戳 */}
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <span className="font-semibold text-[var(--studio-text-primary)] shrink-0">
-                  {compactSourceLabel(dispatch.source)}
-                </span>
-                {showStrategyText && (
-                  <>
-                    <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-                    <span className="font-semibold text-[var(--studio-text-accent)] shrink-0">
-                      {rawStrategyText}
-                    </span>
-                  </>
-                )}
-                {baseReason && (
-                  <>
-                    <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-                    <span className="text-[var(--studio-text-secondary)] truncate">
-                      {baseReason}
-                    </span>
-                  </>
-                )}
-              </div>
-              <span className="font-mono text-[11px] tabular-nums text-[var(--studio-text-secondary)] shrink-0">
-                {dispatch.timeStr}
+    <TrayExpandDetail isExpanded={isExpanded} spacingClassName="space-y-1">
+      {/* 1. 客户端来源 · 策略与选号原因 | 完整秒级时间戳 */}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 truncate">
+          <span className="font-semibold text-[var(--studio-text-primary)] shrink-0">
+            {compactSourceLabel(dispatch.source)}
+          </span>
+          {showStrategyText && (
+            <>
+              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+              <span className="font-semibold text-[var(--studio-text-accent)] shrink-0">
+                {rawStrategyText}
               </span>
-            </div>
-
-            {/* 2. 实际调度账号完整邮箱（不并排宿主邮箱，保证长邮箱一字不落完整呈现） */}
-            <div
-              className="flex items-center gap-1.5 min-w-0 truncate"
-              title={
-                hasDifferentHost
-                  ? `${copy.dispatch.detailHost}: ${dispatch.hostAccount} ➔ ${accountDisplay}`
-                  : accountDisplay
-              }
-            >
-              <span className="text-[var(--studio-text-secondary)] shrink-0">
-                {copy.dispatch.detailServing}:
+            </>
+          )}
+          {baseReason && (
+            <>
+              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+              <span className="text-[var(--studio-text-secondary)] truncate">
+                {baseReason}
               </span>
-              <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
-                {accountDisplay}
-              </span>
-              {accountTierBadge}
-            </div>
-
-            {/* 3. 原始请求模型（仅当发生别名映射时呈现，主行已展示实际响应模型，故此处单列展示确保不截断） */}
-            {isUpstreamDifferent && (
-              <div
-                className="flex items-center gap-1.5 min-w-0 truncate"
-                title={`${dispatch.requestedModel || modelDisplay} ➔ ${rowUpstreamModel}`}
-              >
-                <span className="text-[var(--studio-text-secondary)] shrink-0">
-                  {copy.dispatch.detailRequested}:
-                </span>
-                <span className="font-mono font-medium text-[var(--studio-text-primary)] truncate">
-                  {dispatch.requestedModel || modelDisplay}
-                </span>
-              </div>
-            )}
-
-            {/* 3b. 活跃动作目标摘要（如后台任务 toolSummary） */}
-            {dispatch.isPending && dispatch.actionTarget && (
-              <div
-                className="flex items-center gap-1.5 min-w-0 truncate"
-                title={`${dispatch.statusText} · ${dispatch.actionTarget}`}
-              >
-                <span className="text-[var(--studio-text-accent)] font-semibold shrink-0">
-                  {dispatch.statusText}:
-                </span>
-                <span className="font-mono text-[var(--studio-text-primary)] truncate">
-                  {dispatch.actionTarget}
-                </span>
-              </div>
-            )}
-
-            {/* 4. 上下文、输出、速率与缓存命中率账本（标签与数值分色，提升扫读对比度） */}
-            <DispatchMetrics dispatch={dispatch} copy={copy} />
-          </div>
+            </>
+          )}
         </div>
+        <span className="font-mono text-[11px] tabular-nums text-[var(--studio-text-secondary)] shrink-0">
+          {dispatch.timeStr}
+        </span>
       </div>
-    </div>
+
+      {/* 2. 实际调度账号完整邮箱（不并排宿主邮箱，保证长邮箱一字不落完整呈现） */}
+      <div
+        className="flex items-center gap-1.5 min-w-0 truncate"
+        title={
+          hasDifferentHost
+            ? `${copy.dispatch.detailHost}: ${dispatch.hostAccount} ➔ ${accountDisplay}`
+            : accountDisplay
+        }
+      >
+        <span className="text-[var(--studio-text-secondary)] shrink-0">
+          {copy.dispatch.detailServing}:
+        </span>
+        <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
+          {accountDisplay}
+        </span>
+        {accountTierBadge}
+      </div>
+
+      {/* 3. 原始请求模型（仅当发生别名映射时呈现，主行已展示实际响应模型，故此处单列展示确保不截断） */}
+      {isUpstreamDifferent && (
+        <div
+          className="flex items-center gap-1.5 min-w-0 truncate"
+          title={`${dispatch.requestedModel || modelDisplay} ➔ ${rowUpstreamModel}`}
+        >
+          <span className="text-[var(--studio-text-secondary)] shrink-0">
+            {copy.dispatch.detailRequested}:
+          </span>
+          <span className="font-mono font-medium text-[var(--studio-text-primary)] truncate">
+            {dispatch.requestedModel || modelDisplay}
+          </span>
+        </div>
+      )}
+
+      {/* 3b. 活跃动作目标摘要（如后台任务 toolSummary） */}
+      {dispatch.isPending && dispatch.actionTarget && (
+        <div
+          className="flex items-center gap-1.5 min-w-0 truncate"
+          title={`${dispatch.statusText} · ${dispatch.actionTarget}`}
+        >
+          <span className="text-[var(--studio-text-accent)] font-semibold shrink-0">
+            {dispatch.statusText}:
+          </span>
+          <span className="font-mono text-[var(--studio-text-primary)] truncate">
+            {dispatch.actionTarget}
+          </span>
+        </div>
+      )}
+
+      {/* 4. 上下文、输出、速率与缓存命中率账本（标签与数值分色，提升扫读对比度） */}
+      <DispatchMetrics dispatch={dispatch} copy={copy} />
+    </TrayExpandDetail>
   );
 }
 
