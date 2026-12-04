@@ -20,21 +20,12 @@ func (s *HostOwnershipStore) ReadExtensionReceipt() (*model.ExtensionReceipt, er
 }
 
 func (s *HostOwnershipStore) readExtUnlocked() (*model.ExtensionReceipt, error) {
-	data, err := os.ReadFile(s.extFile)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
+	return readJSONReceipt(s.extFile, func(receipt *model.ExtensionReceipt) error {
+		if receipt.SchemaVersion != ReceiptSchemaVersion || receipt.SettingsPath == "" || receipt.ManagedEndpoint == "" || receipt.OriginalContent == "" {
+			return fmt.Errorf("invalid extension ownership receipt")
 		}
-		return nil, err
-	}
-	var receipt model.ExtensionReceipt
-	if err := json.Unmarshal(data, &receipt); err != nil {
-		return nil, err
-	}
-	if receipt.SchemaVersion != ReceiptSchemaVersion || receipt.SettingsPath == "" || receipt.ManagedEndpoint == "" || receipt.OriginalContent == "" {
-		return nil, fmt.Errorf("invalid extension ownership receipt")
-	}
-	return &receipt, nil
+		return nil
+	})
 }
 
 func (s *HostOwnershipStore) EnableExtension(proxyPort int, settingsPath string) error {
@@ -162,21 +153,12 @@ func (s *HostOwnershipStore) ReadIdeReceipt() (*model.IdeReceipt, error) {
 }
 
 func (s *HostOwnershipStore) readIdeUnlocked() (*model.IdeReceipt, error) {
-	data, err := os.ReadFile(s.ideFile)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
+	return readJSONReceipt(s.ideFile, func(receipt *model.IdeReceipt) error {
+		if receipt.SchemaVersion != ReceiptSchemaVersion || receipt.SettingsPath == "" || receipt.ManagedEndpoint == "" || receipt.OriginalContent == "" {
+			return fmt.Errorf("invalid IDE ownership receipt")
 		}
-		return nil, err
-	}
-	var receipt model.IdeReceipt
-	if err := json.Unmarshal(data, &receipt); err != nil {
-		return nil, err
-	}
-	if receipt.SchemaVersion != ReceiptSchemaVersion || receipt.SettingsPath == "" || receipt.ManagedEndpoint == "" || receipt.OriginalContent == "" {
-		return nil, fmt.Errorf("invalid IDE ownership receipt")
-	}
-	return &receipt, nil
+		return nil
+	})
 }
 
 func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error {
