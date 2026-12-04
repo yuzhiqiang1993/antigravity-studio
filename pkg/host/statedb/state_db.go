@@ -86,16 +86,21 @@ func CheckSwitchWritableFile(path string) error {
 	return file.Close()
 }
 
-// ResolveStateDbPath 根据宿主类型解析其 canonical state.vscdb 路径
-func ResolveStateDbPath(hostType model.HostType) (string, error) {
+// ResolveCurrentHostUserDataDir 用当前系统的主目录和环境变量解析宿主用户数据目录。
+func ResolveCurrentHostUserDataDir(hostType model.HostType) (string, error) {
 	home, _ := os.UserHomeDir()
-	userDataDir, err := ResolveHostUserDataDirForOS(
+	return ResolveHostUserDataDirForOS(
 		runtime.GOOS,
 		home,
 		os.Getenv("APPDATA"),
 		os.Getenv("XDG_CONFIG_HOME"),
 		hostType,
 	)
+}
+
+// ResolveStateDbPath 根据宿主类型解析其 canonical state.vscdb 路径
+func ResolveStateDbPath(hostType model.HostType) (string, error) {
+	userDataDir, err := ResolveCurrentHostUserDataDir(hostType)
 	if err != nil {
 		return "", fmt.Errorf("unsupported host type for state.vscdb: %s", hostType)
 	}

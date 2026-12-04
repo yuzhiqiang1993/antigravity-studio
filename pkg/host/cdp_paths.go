@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,14 +74,7 @@ func SupportsArgvDebug(hostType model.HostType) bool {
 
 // ResolveHostDevToolsActivePortPath 解析指定宿主的 DevToolsActivePort 跨平台路径。
 func ResolveHostDevToolsActivePortPath(hostType model.HostType) (string, error) {
-	home, _ := os.UserHomeDir()
-	userDataDir, err := statedb.ResolveHostUserDataDirForOS(
-		runtime.GOOS,
-		home,
-		os.Getenv("APPDATA"),
-		os.Getenv("XDG_CONFIG_HOME"),
-		hostType,
-	)
+	userDataDir, err := statedb.ResolveCurrentHostUserDataDir(hostType)
 	if err != nil {
 		return "", err
 	}
