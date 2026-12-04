@@ -10,39 +10,20 @@ import (
 // parseAgentModelOrder 解析 `agentModelSorts[].groups[].modelIds[]` 得到模型排序权重。
 func parseAgentModelOrder(response map[string]any) map[string]*int64 {
 	out := map[string]*int64{}
-	sorts, ok := response["agentModelSorts"].([]any)
-	if !ok {
-		return out
-	}
-
 	order := int64(0)
-	for _, sortEntry := range sorts {
-		sortObj, ok := sortEntry.(map[string]any)
-		if !ok {
-			continue
-		}
-		groups, ok := sortObj["groups"].([]any)
-		if !ok {
-			continue
-		}
-		for _, groupEntry := range groups {
-			groupObj, ok := groupEntry.(map[string]any)
-			if !ok {
+	model.VisitAgentModelSortGroups(response, func(groupObj map[string]any) {
+		for _, id := range parseStringValues(groupObj["modelIds"]) {
+			norm := model.NormalizeModelID(id)
+			if norm == "" {
 				continue
 			}
-			for _, id := range parseStringValues(groupObj["modelIds"]) {
-				norm := model.NormalizeModelID(id)
-				if norm == "" {
-					continue
-				}
-				if _, exists := out[norm]; !exists {
-					v := order
-					out[norm] = &v
-					order++
-				}
+			if _, exists := out[norm]; !exists {
+				v := order
+				out[norm] = &v
+				order++
 			}
 		}
-	}
+	})
 	return out
 }
 
