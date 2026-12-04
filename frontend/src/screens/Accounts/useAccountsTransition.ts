@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { webMotion } from '../../utils/webMotion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { MOTION } from '../../components/motion/motionPrimitives';
+import { CLEARED_MOTION_PROPS, MOTION, releaseClearedMotion } from '../../components/motion/motionPrimitives';
 import type { AccountModelTab } from '../../domain/quota/types';
 import type { TierFilterValue } from '../../domain/quota/tierResolver';
 
@@ -73,13 +73,12 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
           duration: MOTION.entrance.duration,
           ease: MOTION.entrance.ease,
           overwrite: 'auto',
-          clearProps: 'transform,opacity,visibility',
+          clearProps: CLEARED_MOTION_PROPS,
         }
       );
 
       return () => {
-        tween.kill();
-        webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
+        releaseClearedMotion(tween, el);
       };
     }
 
@@ -98,13 +97,12 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
           duration: MOTION.structural.duration,
           ease: 'power2.out',
           overwrite: 'auto',
-          clearProps: 'transform,opacity,visibility',
+          clearProps: CLEARED_MOTION_PROPS,
         }
       );
 
       return () => {
-        tween.kill();
-        webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
+        releaseClearedMotion(tween, el);
       };
     }
 
@@ -119,13 +117,12 @@ export function useAccountsTransition<T extends HTMLElement = HTMLDivElement>(
           duration: MOTION.entrance.duration,
           ease: MOTION.entrance.ease,
           overwrite: 'auto',
-          clearProps: 'transform,opacity,visibility',
+          clearProps: CLEARED_MOTION_PROPS,
         }
       );
 
       return () => {
-        tween.kill();
-        webMotion.set(el, { clearProps: 'transform,opacity,visibility' });
+        releaseClearedMotion(tween, el);
       };
     }
   }, [modelTab, isCompactMode, tierFilter, reducedMotion]);

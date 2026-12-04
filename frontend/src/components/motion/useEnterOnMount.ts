@@ -1,6 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { webMotion } from '../../utils/webMotion';
-import { MOTION } from './motionPrimitives';
+import { CLEARED_MOTION_PROPS, MOTION, releaseClearedMotion } from './motionPrimitives';
 import { prefersReducedMotion, subscribeReducedMotion } from '../../hooks/useReducedMotion';
 
 export interface EnterOnMountOptions {
@@ -34,13 +34,12 @@ export function useEnterOnMount<T extends HTMLElement>(
         duration: MOTION.entrance.duration,
         ease: MOTION.entrance.ease,
         delay,
-        clearProps: 'transform,opacity,visibility',
+        clearProps: CLEARED_MOTION_PROPS,
       }
     );
 
     const finish = () => {
-      tween.kill();
-      webMotion.set(element, { clearProps: 'transform,opacity,visibility' });
+      releaseClearedMotion(tween, element);
     };
     const unsubscribe = subscribeReducedMotion(() => {
       if (prefersReducedMotion()) finish();
