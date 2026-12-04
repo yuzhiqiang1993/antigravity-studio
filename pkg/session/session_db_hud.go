@@ -238,32 +238,56 @@ func (work *sessionDBHUDCacheEntry) updateAverages() {
 
 // ReadSessionDBLiveStep 轻量读取会话物理库 steps 表尾部的实时活跃步骤（带 .db/.db-wal 签名缓存）。
 func ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
+	return loadSessionDBLiveView(dbFile,
+		func(entry sessionDBHUDCacheEntry) (*SessionDBLiveStep, bool) {
+			step := cloneSessionDBLiveStep(entry.detail.LiveStep)
+			return step, step != nil
+		},
+		func(entry sessionDBLiveStepCacheEntry) (*SessionDBLiveStep, bool) {
+			step := cloneSessionDBLiveStep(entry.liveStep)
+			return step, step != nil
+		},
+		func(liveStep *SessionDBLiveStep, _ []SessionDBBackgroundTask) (*SessionDBLiveStep, bool) {
+			return liveStep, liveStep != nil
+		},
+	)
+}
+
+// loadSessionDBLiveView 共用活步骤与后台任务的签名缓存、只读打开和回填。
+// 缓存命中时由调用方决定克隆哪一份；未命中时一次查询同时回填两份。
+func loadSessionDBLiveView[T any](
+	dbFile string,
+	fromHUD func(sessionDBHUDCacheEntry) (T, bool),
+	fromStep func(sessionDBLiveStepCacheEntry) (T, bool),
+	fromQuery func(*SessionDBLiveStep, []SessionDBBackgroundTask) (T, bool),
+) (T, bool) {
+	var zero T
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
 	updatedAtMs, ok := sessionDBModTimeMillis(dbFile)
 	if !ok {
-		return nil, false
+		return zero, false
 	}
 	sig, hasSig := sessionDBFileSignature(dbFile)
 	if hasSig {
 		sessionDBHUDMu.Lock()
 		if hudCached, hit := sessionDBHUDCache[dbFile]; hit && hudCached.sig == sig {
-			step := cloneSessionDBLiveStep(hudCached.detail.LiveStep)
+			value, present := fromHUD(hudCached)
 			sessionDBHUDMu.Unlock()
-			return step, step != nil
+			return value, present
 		}
 		if stepCached, hit := sessionDBLiveStepCache[dbFile]; hit && stepCached.sig == sig {
-			step := cloneSessionDBLiveStep(stepCached.liveStep)
+			value, present := fromStep(stepCached)
 			sessionDBHUDMu.Unlock()
-			return step, step != nil
+			return value, present
 		}
 		sessionDBHUDMu.Unlock()
 	}
 
 	db, err := openSessionDBReadOnly(dbFile)
 	if err != nil {
-		return nil, false
+		return zero, false
 	}
 	defer db.Close()
 
@@ -272,7 +296,7 @@ func ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
 	if hasSig {
 		storeSessionDBLiveStepCache(dbFile, sig, liveStep, bgTasks)
 	}
-	return liveStep, liveStep != nil
+	return fromQuery(liveStep, bgTasks)
 }
 
 func storeSessionDBLiveStepCache(dbFile string, sig int64, liveStep *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) {
