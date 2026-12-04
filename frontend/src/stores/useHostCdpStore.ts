@@ -50,6 +50,29 @@ function extractErrorMessage(err: unknown): string {
   return 'Unknown error';
 }
 
+type HostCdpStoreAccess = Parameters<ActionSlice<HostCdpStoreState, 'fetchStatus'>>;
+
+async function runHostComposerAction(
+  set: HostCdpStoreAccess[0],
+  get: HostCdpStoreAccess[1],
+  hostType: string,
+  run: (target: string) => Promise<void>,
+): Promise<HostCdpActionResult> {
+  const target = hostType === 'all' ? 'all' : normalizeCdpHostKey(hostType) ?? hostType;
+  set({ pendingActionHost: target, lastError: null });
+  try {
+    await run(target);
+    await get().fetchStatus(true);
+    set({ pendingActionHost: null });
+    return { ok: true };
+  } catch (err) {
+    const message = extractErrorMessage(err);
+    await get().fetchStatus(true);
+    set({ pendingActionHost: null, lastError: message });
+    return { ok: false, error: message };
+  }
+}
+
 function pruneResolvedRestartNotices(
   prev: Record<string, boolean>,
   statuses: readonly HostCDPStatus[],
@@ -129,37 +152,19 @@ const createStatusActions = (
     }
   },
 
-  injectHost: async (hostType = 'all') => {
-    const target = hostType === 'all' ? 'all' : normalizeCdpHostKey(hostType) ?? hostType;
-    set({ pendingActionHost: target, lastError: null });
-    try {
-      await StudioApi.injectHostComposer(target);
-      await get().fetchStatus(true);
-      set({ pendingActionHost: null });
-      return { ok: true };
-    } catch (err) {
-      const message = extractErrorMessage(err);
-      await get().fetchStatus(true);
-      set({ pendingActionHost: null, lastError: message });
-      return { ok: false, error: message };
-    }
-  },
+  injectHost: (hostType = 'all') => runHostComposerAction(
+    set,
+    get,
+    hostType,
+    (target) => StudioApi.injectHostComposer(target),
+  ),
 
-  stopHost: async (hostType = 'all') => {
-    const target = hostType === 'all' ? 'all' : normalizeCdpHostKey(hostType) ?? hostType;
-    set({ pendingActionHost: target, lastError: null });
-    try {
-      await StudioApi.stopHostComposer(target);
-      await get().fetchStatus(true);
-      set({ pendingActionHost: null });
-      return { ok: true };
-    } catch (err) {
-      const message = extractErrorMessage(err);
-      await get().fetchStatus(true);
-      set({ pendingActionHost: null, lastError: message });
-      return { ok: false, error: message };
-    }
-  },
+  stopHost: (hostType = 'all') => runHostComposerAction(
+    set,
+    get,
+    hostType,
+    (target) => StudioApi.stopHostComposer(target),
+  ),
 });
 
 const createComposerActions = (
