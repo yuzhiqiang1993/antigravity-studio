@@ -271,33 +271,19 @@ func pruneDisabledAgentModelSorts(response map[string]any, disabled map[string]s
 	if !ok || len(sorts) == 0 {
 		return
 	}
-	for _, rawSort := range sorts {
-		sortObj, ok := rawSort.(map[string]any)
-		if !ok {
-			continue
+	model.VisitAgentModelSortGroups(response, func(groupObj map[string]any) {
+		ids := toStringList(groupObj["modelIds"])
+		if len(ids) == 0 {
+			return
 		}
-		groups, ok := sortObj["groups"].([]any)
-		if !ok {
-			continue
+		filtered := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if _, isDisabled := disabled[model.NormalizeModelID(id)]; !isDisabled {
+				filtered = append(filtered, id)
+			}
 		}
-		for _, rawGroup := range groups {
-			groupObj, ok := rawGroup.(map[string]any)
-			if !ok {
-				continue
-			}
-			ids := toStringList(groupObj["modelIds"])
-			if len(ids) == 0 {
-				continue
-			}
-			filtered := make([]string, 0, len(ids))
-			for _, id := range ids {
-				if _, isDisabled := disabled[model.NormalizeModelID(id)]; !isDisabled {
-					filtered = append(filtered, id)
-				}
-			}
-			groupObj["modelIds"] = filtered
-		}
-	}
+		groupObj["modelIds"] = filtered
+	})
 }
 
 // applyCompressionPolicies 把用户配置的压缩策略注入到对应官方模型条目。

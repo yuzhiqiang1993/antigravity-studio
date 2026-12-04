@@ -156,46 +156,31 @@ func parseDeprecatedModelIDsSet(root map[string]any) map[string]bool {
 
 // parseAgentModelSortOrder 解析官方 agentModelSorts[].groups[].modelIds[] 的顺序索引。
 func parseAgentModelSortOrder(root map[string]any) map[string]int {
-	sorts, ok := root["agentModelSorts"].([]any)
-	if !ok {
+	if _, ok := root["agentModelSorts"].([]any); !ok {
 		return nil
 	}
 	out := make(map[string]int)
 	idx := 0
-	for _, sortEntry := range sorts {
-		sortObj, ok := sortEntry.(map[string]any)
+	model.VisitAgentModelSortGroups(root, func(groupObj map[string]any) {
+		rawIDs, ok := groupObj["modelIds"].([]any)
 		if !ok {
-			continue
+			return
 		}
-		groups, ok := sortObj["groups"].([]any)
-		if !ok {
-			continue
-		}
-		for _, groupEntry := range groups {
-			groupObj, ok := groupEntry.(map[string]any)
+		for _, rawID := range rawIDs {
+			idStr, ok := rawID.(string)
 			if !ok {
 				continue
 			}
-			rawIDs, ok := groupObj["modelIds"].([]any)
-			if !ok {
+			norm := model.NormalizeModelID(idStr)
+			if norm == "" {
 				continue
 			}
-			for _, rawID := range rawIDs {
-				idStr, ok := rawID.(string)
-				if !ok {
-					continue
-				}
-				norm := model.NormalizeModelID(idStr)
-				if norm == "" {
-					continue
-				}
-				if _, exists := out[norm]; !exists {
-					out[norm] = idx
-					idx++
-				}
+			if _, exists := out[norm]; !exists {
+				out[norm] = idx
+				idx++
 			}
 		}
-	}
+	})
 	return out
 }
 
