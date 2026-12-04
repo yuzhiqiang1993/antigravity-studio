@@ -335,17 +335,7 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 			continue
 		}
 
-		maxTokens := itemInt64(item, "maxTokens")
-		contextWindow := maxOf(
-			itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
-			maxTokens,
-		)
-		capacity := maxOf(
-			itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
-			contextWindow,
-			maxTokens,
-		)
-		outputLimit := itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+		_, _, capacity, outputLimit := catalogTokenLimits(item)
 
 		effective := &policy
 		if policy.Enabled {
