@@ -17,9 +17,8 @@ import { useTranslation } from '../../../i18n';
 import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { notify } from '../../../stores/useNotificationStore';
 import { useUpdateStore } from '../../../stores/useUpdateStore';
-import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
+import { installReadyUpdateWhenIdle } from '../../../hooks/useStableInFlightGuard';
 import {
-  countLiveInFlightSessions,
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
 } from '../../../utils/updatePresentation';
@@ -120,14 +119,7 @@ function useAboutUpdateState() {
   const handlePrimaryAction = async () => {
     if (isChecking || installing) return;
     if (canAutoInstallReady) {
-      const currentLive = countLiveInFlightSessions(
-        useInFlightSessionStore.getState().activeSessions,
-      );
-      if (currentLive > 0) {
-        openUpdateDialog();
-        return;
-      }
-      await autoInstall();
+      await installReadyUpdateWhenIdle(openUpdateDialog, autoInstall);
       return;
     }
     if (hasUpdate) {

@@ -11,13 +11,11 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { useUpdateStore } from '../stores/useUpdateStore';
-import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
-import { useStableInFlightGuard } from '../hooks/useStableInFlightGuard';
+import { installReadyUpdateWhenIdle, useStableInFlightGuard } from '../hooks/useStableInFlightGuard';
 import { StudioTooltip } from './StudioTooltip';
 import { noDragStyle } from '../utils/windowControls';
 import { formatBytes } from '../utils/format';
 import {
-  countLiveInFlightSessions,
   formatCompactTransferPair,
   formatUpdateSpeed,
   getDownloadProgressInfo,
@@ -89,15 +87,7 @@ const ActiveUpdateBeacon: React.FC<{
   const handleReadyPrimaryClick = async () => {
     if (installing) return;
     if (canAutoInstall) {
-      // 点击末毫秒再次即时复核真实在途会话，避免防抖边界瞬间误断流
-      const currentLive = countLiveInFlightSessions(
-        useInFlightSessionStore.getState().activeSessions,
-      );
-      if (currentLive > 0) {
-        openUpdateDialog();
-        return;
-      }
-      await autoInstall();
+      await installReadyUpdateWhenIdle(openUpdateDialog, autoInstall);
       return;
     }
     openUpdateDialog();
