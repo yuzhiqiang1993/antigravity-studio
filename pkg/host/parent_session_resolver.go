@@ -40,17 +40,7 @@ var (
 		".gemini/antigravity-cli/brain",
 		".antigravity/brain",
 	}
-
-	defaultResolver     *ParentSessionResolver
-	defaultResolverOnce sync.Once
 )
-
-func GetDefaultParentSessionResolver() *ParentSessionResolver {
-	defaultResolverOnce.Do(func() {
-		defaultResolver = NewParentSessionResolver("")
-	})
-	return defaultResolver
-}
 
 func NewParentSessionResolver(homeOverride string) *ParentSessionResolver {
 	return &ParentSessionResolver{
