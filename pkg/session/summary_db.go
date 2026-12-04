@@ -526,41 +526,18 @@ func scanProjectConfigEntries(dir string, entries []os.DirEntry, workspace strin
 		if err != nil {
 			continue
 		}
-		var proj struct {
-			ID               string `json:"id"`
-			ProjectResources struct {
-				Resources []struct {
-					FolderURI string `json:"folderUri"`
-					GitFolder *struct {
-						FolderURI string `json:"folderUri"`
-					} `json:"gitFolder"`
-				} `json:"resources"`
-			} `json:"projectResources"`
-		}
+		var proj WorkspaceProject
 		if json.Unmarshal(raw, &proj) != nil || strings.TrimSpace(proj.ID) == "" {
 			continue
 		}
-		uniqueDirs := make(map[string]bool)
-		for _, res := range proj.ProjectResources.Resources {
-			folders := []string{res.FolderURI}
-			if res.GitFolder != nil {
-				folders = append(folders, res.GitFolder.FolderURI)
-			}
-			for _, folder := range folders {
-				if folder == "" {
-					continue
-				}
-				if normalized, err := normalizeDir(folder); err == nil {
-					uniqueDirs[normalized] = true
-				}
-			}
+		matched, exclusive := WorkspaceProjectMatch(proj, workspace, normalizeDir)
+		if !matched {
+			continue
 		}
-		if uniqueDirs[workspace] {
-			if len(uniqueDirs) == 1 {
-				singleMatches = append(singleMatches, proj.ID)
-			} else {
-				multiMatches = append(multiMatches, proj.ID)
-			}
+		if exclusive {
+			singleMatches = append(singleMatches, proj.ID)
+		} else {
+			multiMatches = append(multiMatches, proj.ID)
 		}
 	}
 	return singleMatches, multiMatches
