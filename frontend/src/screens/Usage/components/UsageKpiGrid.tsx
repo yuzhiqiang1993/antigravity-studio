@@ -245,17 +245,25 @@ interface UsageCacheMetricProps {
   isEnglish: boolean;
 }
 
-function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetricProps) {
-  const { t, s } = useTranslation();
-  // 缓存命中率：无数据显示 "—"，不完整时加 ≈ 前缀
-  const ratio = stats.prompt_cache_hit_ratio;
-  const cacheHitText =
-    ratio == null
-      ? '—'
-      : `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(ratio * 100)}%`;
-
-  const cacheReadTokens = stats.total_cache_read ?? 0;
-
+function UsageMetricCard({
+  isDark,
+  icon,
+  title,
+  accent,
+  trailing,
+  value,
+  isEnglish,
+  children,
+}: {
+  isDark: boolean;
+  icon: React.ReactNode;
+  title: string;
+  accent: string;
+  trailing: string;
+  value: number;
+  isEnglish: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div
       className="group rounded-xl border p-4 space-y-2 transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-md hover:-translate-y-0.5 cursor-pointer"
@@ -268,20 +276,46 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <Sparkles size={16} style={{ color: colors.cacheRead }} className="transition-transform duration-200 group-hover:scale-110" />
+          {icon}
           <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-            {t('usageCacheCardTitle')}
+            {title}
           </span>
         </div>
-        <span className="text-xs font-bold font-mono" style={{ color: colors.cacheRead }}>
-          {cacheHitText}
+        <span className="text-xs font-bold font-mono" style={{ color: accent }}>
+          {trailing}
         </span>
       </div>
       <StudioAnimatedCounter
-        value={cacheReadTokens}
+        value={value}
         format={(v: number) => formatTokens(v, isEnglish)}
         className="text-[22px] font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] block"
       />
+      {children}
+    </div>
+  );
+}
+
+function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetricProps) {
+  const { t, s } = useTranslation();
+  // 缓存命中率：无数据显示 "—"，不完整时加 ≈ 前缀
+  const ratio = stats.prompt_cache_hit_ratio;
+  const cacheHitText =
+    ratio == null
+      ? '—'
+      : `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(ratio * 100)}%`;
+
+  const cacheReadTokens = stats.total_cache_read ?? 0;
+
+  return (
+    <UsageMetricCard
+      isDark={isDark}
+      icon={<Sparkles size={16} style={{ color: colors.cacheRead }} className="transition-transform duration-200 group-hover:scale-110" />}
+      title={t('usageCacheCardTitle')}
+      accent={colors.cacheRead}
+      trailing={cacheHitText}
+      value={cacheReadTokens}
+      isEnglish={isEnglish}
+    >
       <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
@@ -293,7 +327,7 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
           </div>
         )}
       </div>
-    </div>
+    </UsageMetricCard>
   );
 }
 
@@ -315,31 +349,15 @@ function UsageOutputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Us
   const reasoningTokens = stats.total_reasoning ?? 0;
 
   return (
-    <div
-      className="group rounded-xl border p-4 space-y-2 transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-md hover:-translate-y-0.5 cursor-pointer"
-      style={{
-        background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
-      }}
+    <UsageMetricCard
+      isDark={isDark}
+      icon={<ArrowUpFromLine size={16} style={{ color: colors.output }} className="transition-transform duration-200 group-hover:scale-110" />}
+      title={t('usageTotalOutputTitle')}
+      accent={colors.output}
+      trailing={`${formatPercent(outputPct)}%`}
+      value={totalOutputTokens}
+      isEnglish={isEnglish}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <ArrowUpFromLine size={16} style={{ color: colors.output }} className="transition-transform duration-200 group-hover:scale-110" />
-          <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-            {t('usageTotalOutputTitle')}
-          </span>
-        </div>
-        <span className="text-xs font-bold font-mono" style={{ color: colors.output }}>
-          {formatPercent(outputPct)}%
-        </span>
-      </div>
-      <StudioAnimatedCounter
-        value={totalOutputTokens}
-        format={(v: number) => formatTokens(v, isEnglish)}
-        className="text-[22px] font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] block"
-      />
       <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.output }} />
@@ -352,7 +370,7 @@ function UsageOutputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Us
           </div>
         )}
       </div>
-    </div>
+    </UsageMetricCard>
   );
 }
 
@@ -374,36 +392,19 @@ function UsageInputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Usa
   const rawInputTokens = stats.total_input ?? 0;
 
   return (
-    <div
-      className="group rounded-xl border p-4 space-y-2 transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-md hover:-translate-y-0.5 cursor-pointer"
-      style={{
-        background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
-      }}
+    <UsageMetricCard
+      isDark={isDark}
+      icon={<ArrowDownToLine size={16} style={{ color: colors.input }} className="transition-transform duration-200 group-hover:scale-110" />}
+      title={t('usageTotalInputTitle')}
+      accent={colors.input}
+      trailing={`${formatPercent(inputPct)}%`}
+      value={totalInputTokens}
+      isEnglish={isEnglish}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <ArrowDownToLine size={16} style={{ color: colors.input }} className="transition-transform duration-200 group-hover:scale-110" />
-          <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-            {t('usageTotalInputTitle')}
-          </span>
-        </div>
-        <span className="text-xs font-bold font-mono" style={{ color: colors.input }}>
-          {formatPercent(inputPct)}%
-        </span>
-      </div>
-      <StudioAnimatedCounter
-        value={totalInputTokens}
-        format={(v: number) => formatTokens(v, isEnglish)}
-        className="text-[22px] font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] block"
-      />
       <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
         <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.input }} />
         <span>{t('usageUncachedInputLabel')}: {formatTokens(rawInputTokens, isEnglish)}</span>
       </div>
-
-    </div>
+    </UsageMetricCard>
   );
 }
