@@ -192,9 +192,9 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	var result model.HostVersionInfo
 	switch strings.ToLower(hostKey) {
 	case "ide":
-		result = c.checkIDE(ctx, currentVersion)
+		result = c.checkOfficialThenCask(ctx, "ide", officialIdeURL, "antigravity-ide", currentVersion, "https://antigravity.google/download#antigravity-ide")
 	case "app":
-		result = c.checkApp(ctx, currentVersion)
+		result = c.checkOfficialThenCask(ctx, "app", officialAppURL, "antigravity", currentVersion, "https://antigravity.google/download#antigravity-2")
 	case "cli":
 		result = c.checkCLI(ctx, currentVersion)
 	case "extension", "vscode":
@@ -233,26 +233,13 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	return finalInfo
 }
 
-func (c *HostVersionChecker) checkIDE(ctx context.Context, currentVersion string) model.HostVersionInfo {
-	// 1. 优先尝试 Google 官方 Cloud Run 自动更新服务
-	official := c.checkOfficialUpdaterRoot(ctx, "ide", officialIdeURL, currentVersion, "https://antigravity.google/download#antigravity-ide")
+// checkOfficialThenCask 先查官方更新根，没有版本号时再查 Homebrew Cask。
+func (c *HostVersionChecker) checkOfficialThenCask(ctx context.Context, hostKey, officialURL, caskName, currentVersion, releaseURL string) model.HostVersionInfo {
+	official := c.checkOfficialUpdaterRoot(ctx, hostKey, officialURL, currentVersion, releaseURL)
 	if official.LatestVersion != "" {
 		return official
 	}
-
-	// 2. 降级保底：Homebrew Cask
-	return c.checkCask(ctx, "ide", "antigravity-ide", currentVersion, "https://antigravity.google/download#antigravity-ide")
-}
-
-func (c *HostVersionChecker) checkApp(ctx context.Context, currentVersion string) model.HostVersionInfo {
-	// 1. 优先尝试 Google 官方 Cloud Run 自动更新服务
-	official := c.checkOfficialUpdaterRoot(ctx, "app", officialAppURL, currentVersion, "https://antigravity.google/download#antigravity-2")
-	if official.LatestVersion != "" {
-		return official
-	}
-
-	// 2. 降级保底：Homebrew Cask
-	return c.checkCask(ctx, "app", "antigravity", currentVersion, "https://antigravity.google/download#antigravity-2")
+	return c.checkCask(ctx, hostKey, caskName, currentVersion, releaseURL)
 }
 
 func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string) model.HostVersionInfo {
