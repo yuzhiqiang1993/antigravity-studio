@@ -14,8 +14,7 @@ func (s *StudioService) GetHostExperimentsStatus() model.HostExperimentsStatus {
 	var status model.HostExperimentsStatus
 	if s.configStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
-			status.Enabled = snap.HostExperiments.Enabled
-			status.ActiveOverrideCount = len(snap.HostExperiments.Overrides)
+			status = status.WithExperimentConfig(snap.HostExperiments)
 		}
 	}
 	return status
