@@ -322,7 +322,7 @@ func resolveLocalCandidateNodeMeta(
 	cand *localSessionCandidate,
 	dbPath string,
 ) (modelID string, ctxTokens int64, isSub bool, quotaBadge string) {
-	modelID = firstNonEmpty(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
+	modelID = model.FirstNonEmptyTrimmed(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
 	ctxTokens = cand.contextTokens
 	if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
 		dbStats := session.ReadSessionDBTokenStats(dbPath)
@@ -381,9 +381,9 @@ func localTopologyNode(
 ) model.ActiveSessionNodeState {
 	return model.ActiveSessionNodeState{
 		SessionAttribution: model.SessionAttribution{
-			RequestedModelID:   firstNonEmpty(cand.requestedModelID, modelID),
-			RuntimeModelID:     firstNonEmpty(cand.runtimeModelID, modelID),
-			UpstreamModelID:    firstNonEmpty(cand.upstreamModelID, modelID),
+			RequestedModelID:   model.FirstNonEmptyTrimmed(cand.requestedModelID, modelID),
+			RuntimeModelID:     model.FirstNonEmptyTrimmed(cand.runtimeModelID, modelID),
+			UpstreamModelID:    model.FirstNonEmptyTrimmed(cand.upstreamModelID, modelID),
 			ResponseModelID:    cand.responseModelID,
 			RoutingStrategy:    cand.routingStrategy,
 			DecisionReasonCode: cand.decisionReasonCode,

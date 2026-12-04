@@ -481,7 +481,7 @@ func currentHUDMetricsModelID(out *model.ComposerHUDMetrics) string {
 	}
 	var routeModel, ctxModel, perfModel string
 	if out.Routing != nil {
-		routeModel = firstNonEmpty(out.Routing.DisplayModel, out.Routing.RequestedModelID, out.Routing.RuntimeModelID, out.Routing.ResponseModelID)
+		routeModel = model.FirstNonEmptyTrimmed(out.Routing.DisplayModel, out.Routing.RequestedModelID, out.Routing.RuntimeModelID, out.Routing.ResponseModelID)
 	}
 	if out.Context != nil {
 		ctxModel = strings.TrimSpace(out.Context.ModelID)
@@ -489,5 +489,5 @@ func currentHUDMetricsModelID(out *model.ComposerHUDMetrics) string {
 	if out.Performance != nil {
 		perfModel = strings.TrimSpace(out.Performance.ModelID)
 	}
-	return firstNonEmpty(routeModel, ctxModel, perfModel)
+	return model.FirstNonEmptyTrimmed(routeModel, ctxModel, perfModel)
 }

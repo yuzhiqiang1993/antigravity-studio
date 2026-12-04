@@ -23,9 +23,9 @@ func resolveSessionSource(
 		parsed := sessionSourceTypeFromClientMeta(custom.HostClient)
 		if parsed != "" && sessionSourceCompatible(parsed, root.sourceType) {
 			sourceType = parsed
-			hostDetail = firstNonEmpty(custom.HostDetail, sessionSourceDisplayName(parsed))
+			hostDetail = model.FirstNonEmptyTrimmed(custom.HostDetail, sessionSourceDisplayName(parsed))
 		} else {
-			hostDetail = firstNonEmpty(custom.HostDetail, sessionSourceDisplayName(root.sourceType))
+			hostDetail = model.FirstNonEmptyTrimmed(custom.HostDetail, sessionSourceDisplayName(root.sourceType))
 		}
 	}
 
@@ -34,7 +34,7 @@ func resolveSessionSource(
 		if strings.EqualFold(custom.HostClient, "vscode") ||
 			(sourceType != model.SessionSourceVSCode && vsCodeHelper != nil && vsCodeHelper.IsKnownVsCodeSession(id)) {
 			sourceType = model.SessionSourceVSCode
-			hostDetail = firstNonEmpty(custom.HostDetail, sessionSourceDisplayName(model.SessionSourceVSCode))
+			hostDetail = model.FirstNonEmptyTrimmed(custom.HostDetail, sessionSourceDisplayName(model.SessionSourceVSCode))
 		}
 	}
 	return sourceType, hostDetail
@@ -118,7 +118,7 @@ func selectSessionAuthoritativeTitle(
 ) string {
 	customTitle := strings.TrimSpace(custom.Title)
 	if customTitle == "" {
-		return firstNonEmpty(annotationTitle, indexTitle, rowTitle)
+		return model.FirstNonEmptyTrimmed(annotationTitle, indexTitle, rowTitle)
 	}
 	if custom.TitleUpdatedAt > 0 {
 		for _, candidate := range []struct {
@@ -155,7 +155,7 @@ func sessionRowTitle(row *appSessionRow) string {
 	if row == nil {
 		return ""
 	}
-	return firstNonEmpty(row.Title, row.Preview)
+	return model.FirstNonEmptyTrimmed(row.Title, row.Preview)
 }
 
 // cleanSessionDisplayTitle 剔除 XML 残留与换行，保证主列表标题干净。
@@ -205,13 +205,4 @@ func shortSessionID(id string) string {
 		return id
 	}
 	return id[:8]
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }

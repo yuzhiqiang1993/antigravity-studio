@@ -26,7 +26,7 @@ func stripHUDModelPrefix(raw string) string {
 }
 
 func compactHUDModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
-	return stripHUDModelPrefix(firstNonEmpty(upstream, response, runtime, requested, displayName, fallback))
+	return stripHUDModelPrefix(model.FirstNonEmptyTrimmed(upstream, response, runtime, requested, displayName, fallback))
 }
 
 func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, reasonCode, rawReason, lang string) string {
@@ -303,16 +303,16 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 		return nil
 	}
 	reqModel := strings.TrimSpace(sess.RequestedModelID)
-	runModel := firstNonEmpty(sess.RuntimeModelID, sess.ModelName, fallbackModel)
+	runModel := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.ModelName, fallbackModel)
 	upModel := strings.TrimSpace(sess.UpstreamModelID)
 	respModel := strings.TrimSpace(sess.ResponseModelID)
 	if reqModel == "" {
-		reqModel = firstNonEmpty(sess.ModelName, fallbackModel)
+		reqModel = model.FirstNonEmptyTrimmed(sess.ModelName, fallbackModel)
 	}
 	accEmail := strings.TrimSpace(sess.AccountEmail)
 	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
 	provider := strings.TrimSpace(sess.ProviderName)
-	target := firstNonEmpty(accEmail, provider, hostEmail)
+	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
 	reasonCode := strings.TrimSpace(sess.DecisionReasonCode)
 	rawReason := strings.TrimSpace(sess.DecisionReason)
 	return &model.ComposerHUDRoutingMetrics{
@@ -423,7 +423,7 @@ func buildComposerHUDRoutingFromActivity(
 	lang string,
 ) *model.ComposerHUDRoutingMetrics {
 	hasRouting := func(log model.ActivityLog) bool {
-		return firstNonEmpty(hudStringPtrVal(log.RoutedAccountEmail), hudStringPtrVal(log.ProviderName), hudStringPtrVal(log.RoutingStrategy)) != ""
+		return model.FirstNonEmptyTrimmed(hudStringPtrVal(log.RoutedAccountEmail), hudStringPtrVal(log.ProviderName), hudStringPtrVal(log.RoutingStrategy)) != ""
 	}
 	routingRow := latest
 	if !hasRouting(routingRow) {
@@ -440,19 +440,19 @@ func buildComposerHUDRoutingFromActivity(
 	}
 
 	idDoc, extraDoc := parseHUDActivityIdentityAndExtra(routingRow)
-	strategy := firstNonEmpty(hudStringPtrVal(routingRow.RoutingStrategy), extraDoc.RoutingStrategy)
+	strategy := model.FirstNonEmptyTrimmed(hudStringPtrVal(routingRow.RoutingStrategy), extraDoc.RoutingStrategy)
 	accEmail := strings.TrimSpace(hudStringPtrVal(routingRow.RoutedAccountEmail))
 	hostEmail := strings.TrimSpace(hudStringPtrVal(routingRow.HostAccountEmail))
 	provider := strings.TrimSpace(hudStringPtrVal(routingRow.ProviderName))
 	modelID := hudStringPtrVal(routingRow.ModelID)
-	reqModel := firstNonEmpty(idDoc.RequestedModelID, extraDoc.RequestedModelID, modelID)
-	runModel := firstNonEmpty(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
-	upModel := firstNonEmpty(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
-	respModel := firstNonEmpty(idDoc.ResponseModelID, extraDoc.ResponseModelID)
+	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, extraDoc.RequestedModelID, modelID)
+	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
+	upModel := model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
+	respModel := model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, extraDoc.ResponseModelID)
 	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, modelID)
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
-	target := firstNonEmpty(accEmail, provider, hostEmail)
+	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
 
 	quota := anchorQuotaBadge
 	if routingRow.ID != anchor.ID || quota == "" {

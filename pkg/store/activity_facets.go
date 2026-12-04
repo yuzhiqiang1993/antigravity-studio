@@ -347,15 +347,6 @@ func isInternalModelIdentifier(raw string) bool {
 	return DefaultOfficialIdentityRegistry().isKnownInternal(lower)
 }
 
-func firstNonEmptyTrimmed(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
 // resolveTrayLatestModel 从活动日志的 model_id 与 model_identity_json 中解析最适合托盘/状态栏展示的模型名称：
 // 1. 优先复用 BYOK/身份快照中现成的非脏 detailed_display_name / display_name；
 // 2. 官方请求未写 display_name 时，保留非内部的 model_id，避免误退化为截断的 response_model_id；
@@ -370,10 +361,10 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 	}
 
 	if hasDoc {
-		if detailed := firstNonEmptyTrimmed(doc.DetailedDisplayNameSnake, doc.DetailedDisplayName); detailed != "" && !isInternalModelIdentifier(detailed) && !upperConstantRegex.MatchString(detailed) {
+		if detailed := model.FirstNonEmptyTrimmed(doc.DetailedDisplayNameSnake, doc.DetailedDisplayName); detailed != "" && !isInternalModelIdentifier(detailed) && !upperConstantRegex.MatchString(detailed) {
 			return detailed
 		}
-		if base := firstNonEmptyTrimmed(doc.DisplayNameSnake, doc.DisplayName); base != "" && !isInternalModelIdentifier(base) && !upperConstantRegex.MatchString(base) {
+		if base := model.FirstNonEmptyTrimmed(doc.DisplayNameSnake, doc.DisplayName); base != "" && !isInternalModelIdentifier(base) && !upperConstantRegex.MatchString(base) {
 			profile := doc.ReasoningProfile
 			if profile == nil {
 				profile = doc.ReasoningProfileCamel

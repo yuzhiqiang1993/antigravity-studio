@@ -280,10 +280,10 @@ func handleCDPBridgeRequest(
 	if err := json.Unmarshal([]byte(payloadJSON), &req); err != nil {
 		return "", fmt.Errorf("解析 Bridge 请求失败: %w", err)
 	}
-	rawConvID := firstNonEmpty(req.ConversationID, req.ConversationIDAlt)
-	domCtxWin := firstNonEmpty(req.DOMContextWindow, req.DOMContextWindowAlt)
-	domModelLabel := firstNonEmpty(req.DOMModelLabel, req.DOMModelLabelAlt)
-	modelID := firstNonEmpty(req.ModelID, req.ModelIDAlt)
+	rawConvID := model.FirstNonEmptyTrimmed(req.ConversationID, req.ConversationIDAlt)
+	domCtxWin := model.FirstNonEmptyTrimmed(req.DOMContextWindow, req.DOMContextWindowAlt)
+	domModelLabel := model.FirstNonEmptyTrimmed(req.DOMModelLabel, req.DOMModelLabelAlt)
+	modelID := model.FirstNonEmptyTrimmed(req.ModelID, req.ModelIDAlt)
 
 	var cfgStore *store.ConfigStore
 	if s != nil {

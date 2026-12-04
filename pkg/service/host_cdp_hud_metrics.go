@@ -113,7 +113,7 @@ func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *mo
 		if it.Status != "streaming" || strings.EqualFold(strings.TrimSpace(it.Strategy), "DIRECT_BYPASS") {
 			continue
 		}
-		carrier := firstNonEmpty(it.AccountEmail, it.ProviderName)
+		carrier := model.FirstNonEmptyTrimmed(it.AccountEmail, it.ProviderName)
 		if carrier == "" {
 			continue
 		}
@@ -131,7 +131,7 @@ func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *mo
 	passiveBase := isPassiveDirectHUDSnapshot(base)
 	baseCarrier := ""
 	if base.Routing != nil {
-		baseCarrier = strings.ToLower(firstNonEmpty(base.Routing.AccountEmail, base.Routing.ProviderName))
+		baseCarrier = strings.ToLower(model.FirstNonEmptyTrimmed(base.Routing.AccountEmail, base.Routing.ProviderName))
 	}
 	if !passiveBase && (!sameCarrier || (baseCarrier == carrierKey && base.Routing != nil && strings.TrimSpace(base.Routing.QuotaBadge) != "" && chosen.QuotaBadge == base.Routing.QuotaBadge)) {
 		return false
@@ -158,7 +158,7 @@ func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *mo
 		nextRouting.QuotaBadge = chosen.QuotaBadge
 	}
 	if nextRouting.DisplayModel == "" {
-		nextRouting.DisplayModel = firstNonEmpty(chosen.DisplayModel, chosen.ModelID)
+		nextRouting.DisplayModel = model.FirstNonEmptyTrimmed(chosen.DisplayModel, chosen.ModelID)
 	}
 	base.Routing = &nextRouting
 	if base.Performance != nil {
@@ -321,7 +321,7 @@ func applyDBRouteAttribution(dbMetrics, l1Metrics *model.ComposerHUDMetrics) {
 			(upModel != "" && strings.EqualFold(dbMetrics.Context.ModelID, upModel)))
 		if matched {
 			dbMetrics.Routing = l1Metrics.Routing
-			studioModel := firstNonEmpty(l1Metrics.Routing.RequestedModelID, l1Metrics.Routing.RuntimeModelID)
+			studioModel := model.FirstNonEmptyTrimmed(l1Metrics.Routing.RequestedModelID, l1Metrics.Routing.RuntimeModelID)
 			if dbMetrics.Context != nil {
 				if studioModel != "" {
 					dbMetrics.Context.ModelID = studioModel

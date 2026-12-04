@@ -245,7 +245,7 @@ func applyInFlightSessionToSubagentState(
 	nowMs int64,
 	lang string,
 ) int64 {
-	modelID := firstNonEmpty(
+	modelID := model.FirstNonEmptyTrimmed(
 		sess.RuntimeModelID,
 		sess.UpstreamModelID,
 		sess.ResponseModelID,
@@ -367,7 +367,7 @@ func applyActivityRowRoutingToSubagent(st *hudSubagentWorkState, row store.Subag
 	st.item.ProviderName = strings.TrimSpace(row.ProviderName)
 	st.item.IsOfficial = row.IsOfficialPassthrough
 	st.item.IsRelayed = row.IsRelayed
-	st.item.Strategy = firstNonEmpty(row.RoutingStrategy, extraDoc.RoutingStrategy)
+	st.item.Strategy = model.FirstNonEmptyTrimmed(row.RoutingStrategy, extraDoc.RoutingStrategy)
 	st.reasonCode = strings.TrimSpace(extraDoc.DecisionReasonCode)
 	st.rawReason = strings.TrimSpace(extraDoc.DecisionReason)
 }

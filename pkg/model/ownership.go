@@ -55,6 +55,16 @@ func firstNonEmptyString(values ...string) string {
 	return ""
 }
 
+// FirstNonEmptyTrimmed 返回第一个去掉首尾空白后仍非空的字符串。
+func FirstNonEmptyTrimmed(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
 // EnvironmentReceipt 共享环境变量引用计数与接管收据。
 // 沿用已有字段拼写，Go 新增的恢复元数据直接保存在同一收据中。
 type EnvironmentReceipt struct {

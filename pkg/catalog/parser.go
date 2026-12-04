@@ -204,14 +204,14 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 	}
 	baseModelID := itemString(item, "baseModelId")
 	version := itemString(item, "version")
-	displayName := firstNonEmpty(itemString(item, "displayName"), itemString(item, "label"), catalogModelID)
+	displayName := model.FirstNonEmptyTrimmed(itemString(item, "displayName"), itemString(item, "label"), catalogModelID)
 	catalogAPIProvider := itemString(item, "apiProvider")
 	providerVendor := itemString(item, "modelProvider")
 
 	reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit := parseCatalogReasoningAndLimits(item)
 
 	// 替换关系：优先取条目内的 replacement，其次取全局 deprecated 映射
-	itemReplacement := normalizeOptional(firstNonEmpty(parseReplacementValue(item["replacement"]), itemString(item, "replacementModelId")))
+	itemReplacement := normalizeOptional(model.FirstNonEmptyTrimmed(parseReplacementValue(item["replacement"]), itemString(item, "replacementModelId")))
 	replacementCatalogModelID := itemReplacement
 	if replacementCatalogModelID == "" {
 		if v, ok := ctx.deprecated[catalogModelID]; ok {
@@ -339,7 +339,7 @@ func parseReplacementValue(value any) string {
 	case string:
 		return strings.TrimSpace(v)
 	case map[string]any:
-		return firstNonEmpty(
+		return model.FirstNonEmptyTrimmed(
 			itemString(v, "replacement_catalog_model_id"),
 			itemString(v, "replacementCatalogModelId"),
 			itemString(v, "catalog_model_id"),

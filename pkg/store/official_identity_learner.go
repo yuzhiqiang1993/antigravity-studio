@@ -384,7 +384,7 @@ func historyModelCandidate(rawModelID, rawJSON string) (learnedModelCandidate, b
 		return learnedModelCandidate{}, false
 	}
 
-	rawDisp := firstNonEmptyTrimmed(doc.DisplayNameSnk, doc.DisplayName)
+	rawDisp := model.FirstNonEmptyTrimmed(doc.DisplayNameSnk, doc.DisplayName)
 	cleanDisp, _ := sanitizeLearnedDisplayName(rawModelID, canonicalSource, rawDisp)
 	fam := inferFamilyFromCanonical(canonicalSource)
 	return learnedModelCandidate{

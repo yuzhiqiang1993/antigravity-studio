@@ -182,7 +182,7 @@ func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id 
 		return model.TitleModelOption{}, false, fmt.Errorf(hudLocalizedText(cfg.Language,
 			"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
 			"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
-			id, firstNonEmpty(route.Provider.Name, route.Provider.ID))
+			id, model.FirstNonEmptyTrimmed(route.Provider.Name, route.Provider.ID))
 	}
 	opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed)
 	return opt, valid, nil
@@ -245,7 +245,7 @@ func optimizeCatalogSnapshot(s *StudioService) model.OfficialCatalogSnapshot {
 }
 
 func officialOptimizeOption(id, display string) model.TitleModelOption {
-	display = firstNonEmpty(display, id)
+	display = model.FirstNonEmptyTrimmed(display, id)
 	group, variant := model.SplitModelName(display)
 	if group == "BYOK" { // GroupName is also the routing discriminator.
 		group = "Official"
