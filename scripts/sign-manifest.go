@@ -1,6 +1,6 @@
 // scripts/sign-manifest.go
-// 跨平台发布清单生成、Ed25519 签名及验证工具。
-// 零外部依赖，纯 Go 标准库实现，供本地发布脚本与 GitHub Actions 统一调用。
+// 跨平台发布元数据（latest.json）内嵌统一清单生成、Ed25519 签名及核验工具。
+// 零外部依赖，纯 Go 标准库实现，供 GitHub Actions 发布流水线调用。
 
 package main
 
@@ -28,13 +28,6 @@ import (
 const releaseSigningPublicKeyPEM = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAps0aaDA34bQeYuQ1uEnTOu6GfL40rYyGZPW8vKwwbX0=
 -----END PUBLIC KEY-----`
-
-type UpdateManifest struct {
-	Version   string `json:"version"`
-	AssetName string `json:"assetName"`
-	SHA256    string `json:"sha256"`
-	Size      int64  `json:"size"`
-}
 
 type ReleaseManifestAsset struct {
 	AssetName string `json:"assetName"`
@@ -148,129 +141,10 @@ func verifyPublicKeyPEM(payload, sig []byte, publicKeyPEM string) error {
 	return nil
 }
 
-// cmdManifest 为指定安装包生成 .manifest.json
-func cmdManifest(version, artifactPath string) error {
-	info, err := os.Stat(artifactPath)
-	if err != nil {
-		return fmt.Errorf("无法读取目标文件: %w", err)
-	}
-	if info.IsDir() {
-		return fmt.Errorf("目标不是常规文件: %s", artifactPath)
-	}
-
-	hash, size, err := calcSHA256(artifactPath)
-	if err != nil {
-		return fmt.Errorf("计算哈希失败: %w", err)
-	}
-
-	assetName := filepath.Base(artifactPath)
-	manifest := UpdateManifest{
-		Version:   strings.TrimPrefix(version, "v"),
-		AssetName: assetName,
-		SHA256:    hash,
-		Size:      size,
-	}
-
-	data, err := json.Marshal(manifest)
-	if err != nil {
-		return err
-	}
-
-	manifestPath := artifactPath + ".manifest.json"
-	if err := os.WriteFile(manifestPath, data, 0644); err != nil {
-		return fmt.Errorf("写入清单失败: %w", err)
-	}
-
-	fmt.Printf("[Manifest] 已成功生成: %s (SHA256: %s, 大小: %d 字节)\n", manifestPath, hash, size)
-	return nil
-}
-
-// cmdSign 为指定 .manifest.json 文件生成 .sig 侧车
-func cmdSign(manifestPath, keyEnv string) error {
-	payload, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return fmt.Errorf("读取清单失败: %w", err)
-	}
-
-	keyStr := os.Getenv(keyEnv)
-	if strings.TrimSpace(keyStr) == "" {
-		return fmt.Errorf("环境变量 %s 未设置或为空，跳过签名", keyEnv)
-	}
-
-	privKey, err := parsePrivateKey(keyStr)
-	if err != nil {
-		return fmt.Errorf("解析签名私钥失败: %w", err)
-	}
-
-	sig := ed25519.Sign(privKey, payload)
-
-	// 自检：使用内置公钥即时校验
-	if err := verifyPublicKey(payload, sig); err != nil {
-		return fmt.Errorf("签名自检失败（私钥与客户端内置公钥不匹配）: %w", err)
-	}
-
-	sigPath := manifestPath + ".sig"
-	// 写入 raw 64 字节签名文件
-	if err := os.WriteFile(sigPath, sig, 0644); err != nil {
-		return fmt.Errorf("写入签名侧车失败: %w", err)
-	}
-
-	fmt.Printf("[Sign] 已成功签名并通过内置公钥验证: %s (签名长度: %d 字节)\n", sigPath, len(sig))
-	return nil
-}
-
-// cmdVerify 完整校验某个安装包、清单与其签名侧车
-func cmdVerify(artifactPath, expectedVersion string) error {
-	manifestPath := artifactPath + ".manifest.json"
-	sigPath := manifestPath + ".sig"
-
-	payload, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return fmt.Errorf("缺少清单文件: %s", manifestPath)
-	}
-
-	var m UpdateManifest
-	if err := json.Unmarshal(payload, &m); err != nil {
-		return fmt.Errorf("清单解析失败: %w", err)
-	}
-
-	if m.AssetName != filepath.Base(artifactPath) {
-		return fmt.Errorf("清单 assetName 不匹配: %q", m.AssetName)
-	}
-	if m.Version == "" || (expectedVersion != "" && m.Version != strings.TrimPrefix(expectedVersion, "v")) {
-		return fmt.Errorf("清单版本不匹配: 实际 %q, 期望 %q", m.Version, expectedVersion)
-	}
-
-	// 校验二进制与清单
-	hash, size, err := calcSHA256(artifactPath)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(hash, m.SHA256) {
-		return fmt.Errorf("文件 SHA256 与清单不匹配! (实际: %s, 清单: %s)", hash, m.SHA256)
-	}
-	if size != m.Size {
-		return fmt.Errorf("文件大小与清单不匹配! (实际: %d, 清单: %d)", size, m.Size)
-	}
-
-	// 校验签名
-	sig, err := os.ReadFile(sigPath)
-	if err != nil {
-		return fmt.Errorf("缺少签名侧车文件: %s", sigPath)
-	}
-
-	if err := verifyPublicKey(payload, sig); err != nil {
-		return fmt.Errorf("公钥验签失败: %w", err)
-	}
-
-	fmt.Printf("[Verify] ✅ 资产完备且合法: %s (版本: %s, 签名有效)\n", filepath.Base(artifactPath), m.Version)
-	return nil
-}
-
-func isInstallerAssetName(name string) bool {
-	return name != "" && name != "latest.json" &&
-		!strings.HasSuffix(name, ".manifest.json") &&
-		!strings.HasSuffix(name, ".manifest.json.sig")
+func isLegacySidecarName(name string) bool {
+	return strings.HasSuffix(name, ".manifest.json") ||
+		strings.HasSuffix(name, ".manifest.json.sig") ||
+		strings.HasSuffix(name, ".sha256")
 }
 
 func cleanVersionTag(v string) string {
@@ -301,11 +175,14 @@ func generateLatestWithOptions(
 		return fmt.Errorf("解析资产列表失败: %w", err)
 	}
 
-	// 过滤掉 latest.json 本身
+	// 过滤掉 latest.json 本身，并拒绝遗留每包侧车混入。
 	filtered := make([]ReleaseAsset, 0, len(assets))
 	for _, a := range assets {
 		if a.Name == "latest.json" {
 			continue
+		}
+		if isLegacySidecarName(a.Name) {
+			return fmt.Errorf("发现不应存在的遗留侧车文件: %q", a.Name)
 		}
 		u, err := url.Parse(a.URL)
 		if err != nil || u.Scheme != "https" || u.Host == "" || a.Name == "" || a.Size <= 0 || a.ContentType == "" {
@@ -363,8 +240,11 @@ func buildSignedEmbeddedManifest(
 	var installers []ReleaseAsset
 	seen := make(map[string]struct{})
 	for _, a := range assets {
-		if !isInstallerAssetName(a.Name) {
+		if a.Name == "" || a.Name == "latest.json" {
 			continue
+		}
+		if isLegacySidecarName(a.Name) {
+			return "", "", fmt.Errorf("发现不应存在的遗留侧车文件: %q", a.Name)
 		}
 		if filepath.Base(a.Name) != a.Name {
 			return "", "", fmt.Errorf("非法安装包文件名: %q", a.Name)
@@ -488,8 +368,11 @@ func verifyLatestWithKey(latestPath, expectedVersion, filesDir, publicKeyPEM str
 
 	assetSeen := make(map[string]struct{})
 	for _, a := range latest.Assets {
-		if !isInstallerAssetName(a.Name) {
+		if a.Name == "" || a.Name == "latest.json" {
 			continue
+		}
+		if isLegacySidecarName(a.Name) {
+			return fmt.Errorf("发现不应存在的遗留侧车文件: %q", a.Name)
 		}
 		if _, dup := assetSeen[a.Name]; dup {
 			return fmt.Errorf("latest.json 存在重复安装包: %q", a.Name)
@@ -533,54 +416,12 @@ func verifyLatestWithKey(latestPath, expectedVersion, filesDir, publicKeyPEM str
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: go run scripts/sign-manifest.go <manifest|sign|verify|generate-latest|verify-latest> [options]")
+		fmt.Println("用法: go run scripts/sign-manifest.go <generate-latest|verify-latest> [options]")
 		os.Exit(1)
 	}
 
 	action := os.Args[1]
 	switch action {
-	case "manifest":
-		fs := flag.NewFlagSet("manifest", flag.ExitOnError)
-		version := fs.String("version", "", "应用版本号 (例如 1.12.0)")
-		file := fs.String("file", "", "安装包文件路径")
-		_ = fs.Parse(os.Args[2:])
-		if *version == "" || *file == "" {
-			fmt.Println("用法: -version <ver> -file <path>")
-			os.Exit(1)
-		}
-		if err := cmdManifest(*version, *file); err != nil {
-			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
-			os.Exit(1)
-		}
-
-	case "sign":
-		fs := flag.NewFlagSet("sign", flag.ExitOnError)
-		manifest := fs.String("manifest", "", "清单路径 (如 *.manifest.json)")
-		keyEnv := fs.String("key-env", "UPDATE_SIGNING_PRIVATE_KEY", "存放私钥的环境变量名")
-		_ = fs.Parse(os.Args[2:])
-		if *manifest == "" {
-			fmt.Println("用法: -manifest <path> [-key-env <env>]")
-			os.Exit(1)
-		}
-		if err := cmdSign(*manifest, *keyEnv); err != nil {
-			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
-			os.Exit(1)
-		}
-
-	case "verify":
-		fs := flag.NewFlagSet("verify", flag.ExitOnError)
-		file := fs.String("file", "", "安装包文件路径")
-		version := fs.String("version", "", "期望版本号（发布时必须传入）")
-		_ = fs.Parse(os.Args[2:])
-		if *file == "" {
-			fmt.Println("用法: -file <path>")
-			os.Exit(1)
-		}
-		if err := cmdVerify(*file, *version); err != nil {
-			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
-			os.Exit(1)
-		}
-
 	case "generate-latest":
 		fs := flag.NewFlagSet("generate-latest", flag.ExitOnError)
 		tag := fs.String("tag", "", "发布标签 (如 v1.12.0)")

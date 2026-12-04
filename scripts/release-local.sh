@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# 本地 MyGo 打包、生成更新清单，并可选上传到发布仓库草稿。
+# 本地 MyGo 打包并可选上传安装包本体到发布仓库草稿（由 CI 统一签名生成内嵌清单的 latest.json）。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET_REPO="yuzhiqiang1993/antigravity-studio"
 PLATFORM="darwin/arm64"
 SKIP_BUILD=false
-SKIP_SIGN=false
 UPLOAD=false
 DRY_RUN=false
 
@@ -28,9 +27,8 @@ usage() {
 
 选项:
   --upload          上传到草稿 release，拒绝覆盖已发布 release
-  --dry-run         仅打印计划；不安装、构建、写清单、签名或访问远端
+  --dry-run         仅打印计划；不安装、构建或访问远端
   --skip-build      使用 build/ 中已有的最终命名产物；缺失或空文件即失败
-  --skip-sign       生成未签 manifest，交由 CI 补签
   --repo owner/repo 覆盖目标发布仓库 ($TARGET_REPO)
   -h, --help        显示帮助
 
@@ -39,7 +37,7 @@ usage() {
   $0 darwin/all --upload
   $0 windows/amd64 --skip-build --upload
 
-未配置 UPDATE_SIGNING_PRIVATE_KEY 时也允许上传未签 manifest，由 CI 补签。
+仅上传安装包本体，由 CI 统一签名并生成内嵌清单的 latest.json。
 EOF
 }
 while [[ $# -gt 0 ]]; do
@@ -48,7 +46,6 @@ while [[ $# -gt 0 ]]; do
         --upload) UPLOAD=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --skip-build) SKIP_BUILD=true; shift ;;
-        --skip-sign) SKIP_SIGN=true; shift ;;
         --repo)
             [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail '--repo 需要 owner/repo'
             TARGET_REPO="$2"; shift 2 ;;
@@ -110,31 +107,7 @@ for target in "${PLATFORMS[@]}"; do
 done
 
 # 先检查所有目标，避免缺一个架构仍然上传部分产物。
-if [[ "$DRY_RUN" == false ]]; then
-    for file in "${FILES_TO_PROCESS[@]}"; do require_file "$file"; done
-fi
-IFS=. read -r ver_major ver_minor _ <<< "${VERSION%%[-+]*}"
-LEGACY_SIDECARS=false
-if (( ver_major < 1 || (ver_major == 1 && ver_minor < 22) )); then
-    LEGACY_SIDECARS=true
-fi
-UPLOAD_FILES=()
-if [[ "$LEGACY_SIDECARS" == true ]]; then
-    for file in "${FILES_TO_PROCESS[@]}"; do
-        run go run "$ROOT_DIR/scripts/sign-manifest.go" manifest -version "$VERSION" -file "$file"
-        UPLOAD_FILES+=("$file" "${file}.manifest.json")
-        if [[ "$SKIP_SIGN" == false && -n "${UPDATE_SIGNING_PRIVATE_KEY:-}" ]]; then
-            run go run "$ROOT_DIR/scripts/sign-manifest.go" sign -manifest "${file}.manifest.json" -key-env UPDATE_SIGNING_PRIVATE_KEY
-            run go run "$ROOT_DIR/scripts/sign-manifest.go" verify -version "$VERSION" -file "$file"
-            UPLOAD_FILES+=("${file}.manifest.json.sig")
-        else
-            printf '[INFO] 未签 manifest: %s（由 CI 补签；不上传旧签名）\n' "$file"
-        fi
-    done
-else
-    printf '[INFO] >= v1.22.0 采用极致精简发布：仅上传安装包本体，由 CI 生成内嵌签名的 latest.json\n'
-    UPLOAD_FILES=("${FILES_TO_PROCESS[@]}")
-fi
+UPLOAD_FILES=("${FILES_TO_PROCESS[@]}")
 if [[ "$DRY_RUN" == false ]]; then
     for file in "${UPLOAD_FILES[@]}"; do require_file "$file"; done
 fi
