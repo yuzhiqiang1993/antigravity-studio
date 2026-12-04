@@ -10,7 +10,7 @@ import settings from 'react-useanimations/lib/settings';
 import trash2 from 'react-useanimations/lib/trash2';
 import { ProviderBatchTestControl, type CustomProviderViewProps } from './ProviderBatchTestControl';
 import { ModernToolButton } from './ModernToolButton';
-import { UniversalModelCard } from './UniversalModelCard';
+import { ModelCardGrid, UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
@@ -246,11 +246,11 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))] gap-4">
+        <ModelCardGrid>
           {cards.map((card) => (
             <UniversalModelCard key={card.key} state={card.state} testStatus={card.testStatus} />
           ))}
-        </div>
+        </ModelCardGrid>
       )}
     </div>
   );
