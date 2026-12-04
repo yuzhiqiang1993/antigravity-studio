@@ -87,13 +87,13 @@ func parseFourHostSessionSource(raw string) model.SessionSourceType {
 func sessionSourceDisplayName(sourceType model.SessionSourceType) string {
 	switch sourceType {
 	case model.SessionSourceStandaloneApp:
-		return "Antigravity App"
+		return model.HostDisplayName(model.HostTypeApp)
 	case model.SessionSourceIDE:
-		return "Antigravity IDE"
+		return model.HostDisplayName(model.HostTypeIDE)
 	case model.SessionSourceCLI:
-		return "Antigravity CLI"
+		return model.HostDisplayName(model.HostTypeCLI)
 	case model.SessionSourceVSCode:
-		return "VS Code"
+		return model.HostDisplayName(model.HostTypeVSCode)
 	default:
 		return sourceType
 	}

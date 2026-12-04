@@ -64,16 +64,7 @@ func CDPHostDisplayName(hostType model.HostType) string {
 	if !ok {
 		return string(hostType)
 	}
-	switch norm {
-	case model.HostTypeApp:
-		return "Antigravity App"
-	case model.HostTypeIDE:
-		return "Antigravity IDE"
-	case model.HostTypeExtension:
-		return "VS Code"
-	default:
-		return string(norm)
-	}
+	return model.HostDisplayName(norm)
 }
 
 // SupportsArgvDebug 判断宿主是否支持通过写入 argv.json 开启 remote-debugging-port。

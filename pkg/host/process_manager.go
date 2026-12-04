@@ -171,18 +171,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 
 // hostTypeLabel 返回提示文案中的宿主名称，不把 app / ide 这类内部标识直接抛给用户。
 func hostTypeLabel(hostType model.HostType) string {
-	switch hostType {
-	case model.HostTypeApp:
-		return "Antigravity App"
-	case model.HostTypeIDE:
-		return "Antigravity IDE"
-	case model.HostTypeCLI:
-		return "Antigravity CLI"
-	case model.HostTypeExtension, model.HostTypeVSCode:
-		return "VS Code"
-	default:
-		return string(hostType)
-	}
+	return model.HostDisplayName(hostType)
 }
 
 func (p *ProcessManager) customHostPath(hostType model.HostType) string {
