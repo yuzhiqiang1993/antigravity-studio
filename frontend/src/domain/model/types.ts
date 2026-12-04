@@ -94,6 +94,7 @@ export interface ModelBrandDescriptor {
 export interface UniversalModelCardUiState {
   title: string;
   subtitle?: string | null;
+  availabilityState?: 'CONGESTED' | 'HIGH_TRAFFIC' | null;
   brand: ModelBrandId;
   isEnabled: boolean;
   onToggleEnabled: () => void;

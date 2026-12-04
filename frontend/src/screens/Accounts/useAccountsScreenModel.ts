@@ -38,6 +38,8 @@ export interface AccountCardDialogBridge {
   setDebugAccount: Dispatch<SetStateAction<{ id: string; email: string } | null>>;
   setAccountForAnomaly: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowAnomalyModal: Dispatch<SetStateAction<boolean>>;
+  setAccountForBankedReset: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowBankedResetModal: Dispatch<SetStateAction<boolean>>;
   setShowAddModal: Dispatch<SetStateAction<boolean>>;
 }
 
@@ -235,7 +237,7 @@ export function useCardHandlers(
   { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
     setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
-    setShowAnomalyModal, setShowAddModal }: AccountCardDialogBridge,
+    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal }: AccountCardDialogBridge,
   { handleRefreshSingleAccount, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
@@ -271,6 +273,10 @@ export function useCardHandlers(
       setAccountForAnomaly(acc);
       setShowAnomalyModal(true);
     },
+    onOpenBankedResets: (acc) => {
+      setAccountForBankedReset(acc);
+      setShowBankedResetModal(true);
+    },
     onReauth: () => setShowAddModal(true),
     onOpenExternalUrl: (url) => {
       void StudioApi.openExternalURL(url).catch(() => { });
@@ -291,6 +297,7 @@ export function useCardHandlers(
     onNavigateToSession: (sid) => handlersRef.current.onNavigateToSession(sid),
     onDebugAPI: (acc) => handlersRef.current.onDebugAPI(acc),
     onOpenAnomaly: (acc) => handlersRef.current.onOpenAnomaly(acc),
+    onOpenBankedResets: (acc) => handlersRef.current.onOpenBankedResets(acc),
     onReauth: () => handlersRef.current.onReauth(),
     onOpenExternalUrl: (url) => handlersRef.current.onOpenExternalUrl(url),
   }), []);

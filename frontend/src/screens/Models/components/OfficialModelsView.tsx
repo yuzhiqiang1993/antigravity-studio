@@ -10,6 +10,8 @@ import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTie
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { resolveGroupCongestionState } from '../../../domain/quota/bankedResetUtils';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import type { OfficialCatalogAccountStatusTone } from '../../../domain/model/officialCatalogAccounts';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
@@ -82,6 +84,8 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
   } = props;
 
   const { s } = useTranslation();
+  const quotas = useAccountStore((st) => st.quotas);
+  const quotaSnapshots = useMemo(() => Object.values(quotas), [quotas]);
   const cards = useMemo(
     () =>
       groupedModels.map((group) => ({
@@ -91,6 +95,21 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
             group,
             disabledCatalogModelIds,
             compressionPolicyAssignments,
+            availabilityState: resolveGroupCongestionState(
+              [
+                group.baseItem.catalogModelId,
+                group.baseItem.runtimeModelId,
+                group.baseItem.canonicalModelId,
+                group.baseItem.providerModelId,
+                ...group.variants.flatMap((v) => [
+                  v.model.catalogModelId,
+                  v.model.runtimeModelId,
+                  v.model.canonicalModelId,
+                  v.model.providerModelId,
+                ]),
+              ],
+              quotaSnapshots,
+            ),
             onToggle: () => onToggleGroup(group),
             onEditPolicy: () => onEditPolicy(group.baseItem.catalogModelId),
             onOpenVisionDetail: () => onOpenVisionDetail(group.baseName, group.baseItem.supportsVision),
@@ -106,6 +125,7 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
       groupedModels,
       disabledCatalogModelIds,
       compressionPolicyAssignments,
+      quotaSnapshots,
       modelTestStatuses,
       onToggleGroup,
       onEditPolicy,

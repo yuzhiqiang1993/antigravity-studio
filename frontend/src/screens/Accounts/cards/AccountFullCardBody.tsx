@@ -15,6 +15,7 @@ import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
 import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,
+  BankedResetBadge,
   CardActionButton,
   ProxyConfigBadge,
 } from './AccountCardBadges';
@@ -259,7 +260,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 }
 
 function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCardBodyProps) {
-  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy } = vm;
+  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy, bankedResetSummary } = vm;
   const { modelTab } = state;
   return (
     <RingQuotaMatrixBlock
@@ -277,6 +278,14 @@ function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCar
         hasRuntimeBadges ? (
           <>
             {currentRuntimeBadges}
+            {bankedResetSummary.activeCount > 0 && (
+              <BankedResetBadge
+                claimableCount={bankedResetSummary.claimableCount}
+                activeCount={bankedResetSummary.activeCount}
+                isDark={isDark}
+                onClick={actions.onOpenBankedResets}
+              />
+            )}
             {isProxyValid(proxy) && proxy && (
               <ProxyConfigBadge
                 protocol={proxy.protocol}
@@ -411,6 +420,7 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
             s={s}
             t={t}
             isSuspended={isSuspended}
+            bankedResetCount={vm.bankedResetSummary.activeCount}
           />
         </div>
       </div>

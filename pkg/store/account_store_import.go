@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -512,5 +513,14 @@ func cloneQuotaSnapshot(snap model.AccountQuotaSnapshot) model.AccountQuotaSnaps
 		}
 		snap.Groups = groups
 	}
+	if snap.BankedResets != nil {
+		resets := make([]model.BankedQuotaReset, len(snap.BankedResets))
+		for i, r := range snap.BankedResets {
+			r.BucketIDs = slices.Clone(r.BucketIDs)
+			resets[i] = r
+		}
+		snap.BankedResets = resets
+	}
+	snap.ModelAvailabilities = maps.Clone(snap.ModelAvailabilities)
 	return snap
 }

@@ -265,4 +265,11 @@ export const accountApi = {
   getClaudeScreeningProgress: async () => {
     return await StudioService.getClaudeScreeningProgress();
   },
+
+  claimAccountBankedQuotaReset: async (
+    accountID: string,
+    resetID: string
+  ): Promise<AccountQuotaSnapshot | null> => {
+    return await StudioService.claimAccountBankedQuotaReset(accountID, resetID);
+  },
 };

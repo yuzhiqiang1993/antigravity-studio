@@ -36,6 +36,7 @@ type Refresher struct {
 	mu           sync.Mutex
 	inFlight     map[string]*refreshCall
 	completed    map[string]*refreshCall
+	claiming     map[string]bool
 }
 
 func NewRefresher(fetcher *Fetcher, accountStore *store.AccountStore, broadcaster EventBroadcaster) *Refresher {

@@ -1,0 +1,298 @@
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, Sparkles, Ticket } from 'lucide-react';
+import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioButton } from '../../../components/StudioButton';
+import { StudioApi } from '../../../ipc/bindings';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { notify } from '../../../stores/useNotificationStore';
+import { useTranslation, type I18nDictionary } from '../../../i18n';
+import { fillTemplate } from '../../../domain/model/providerUtils';
+import { maskEmail } from '../../../domain/quota/types';
+import {
+  describeBankedResetCoverage,
+  getActiveBankedResets,
+  hasQuotaToSpareForReset,
+} from '../../../domain/quota/bankedResetUtils';
+import type { AccountInfo, AccountQuotaSnapshot, BankedQuotaReset } from '../../../types';
+
+export interface AccountBankedResetDialogProps {
+  account: AccountInfo;
+  snapshot: AccountQuotaSnapshot | undefined;
+  isDark: boolean;
+  isPrivacyMode: boolean;
+  onClose: () => void;
+}
+
+function resolveIneligibleMessage(reason: string | undefined, s: I18nDictionary): string {
+  switch ((reason || '').toUpperCase()) {
+    case 'USAGE_BELOW_THRESHOLD':
+      return s.accountsBankedResetIneligibleUsage;
+    case 'PLAN_MANAGER_ONLY':
+      return s.accountsBankedResetIneligiblePlanManager;
+    default:
+      return s.accountsBankedResetIneligibleOther;
+  }
+}
+
+function formatResetExpiry(reset: BankedQuotaReset, s: I18nDictionary): string {
+  const epoch = reset.expireTimeEpochSeconds;
+  const iso = reset.expireTimeIso;
+  const ms = epoch && epoch > 0 ? epoch * 1000 : iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(ms)) return s.accountsBankedResetNoExpiry;
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ms));
+  return fillTemplate(s.accountsBankedResetExpiresAt, { time: formatted });
+}
+
+interface ResetVoucherRowProps {
+  reset: BankedQuotaReset;
+  snapshot: AccountQuotaSnapshot | undefined;
+  missingProject: boolean;
+  claimingId: string | null;
+  confirmingId: string | null;
+  isDark: boolean;
+  s: I18nDictionary;
+  onRequestConfirm: (resetId: string | null) => void;
+  onClaim: (reset: BankedQuotaReset) => void;
+}
+
+const ResetVoucherSpareNotice: React.FC<{
+  isConfirming: boolean;
+  canClaim: boolean;
+  claiming: boolean;
+  isDark: boolean;
+  s: I18nDictionary;
+  onCancel: () => void;
+  onConfirm: () => void;
+}> = ({ isConfirming, canClaim, claiming, isDark, s, onCancel, onConfirm }) => (
+  <div
+    className="flex flex-col gap-2 rounded-lg border px-2.5 py-2 text-[11px]"
+    style={{
+      backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 35 : 70}%, transparent)`,
+      borderColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)',
+      color: 'var(--studio-status-on-warning-container, #78350F)',
+    }}
+  >
+    <div className="flex items-start gap-1.5">
+      <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+      <span>{isConfirming ? s.accountsBankedResetConfirmSpareHint : s.accountsBankedResetSpareWarning}</span>
+    </div>
+    {isConfirming && (
+      <div className="flex justify-end gap-2">
+        <StudioButton type="button" variant="outlined" size="sm" disabled={claiming} onClick={onCancel}>
+          {s.commonCancel}
+        </StudioButton>
+        <StudioButton type="button" variant="primary" size="sm" disabled={!canClaim} onClick={onConfirm}>
+          {claiming ? s.accountsBankedResetConfirmingAction : s.accountsBankedResetConfirmAction}
+        </StudioButton>
+      </div>
+    )}
+  </div>
+);
+
+const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
+  reset,
+  snapshot,
+  missingProject,
+  claimingId,
+  confirmingId,
+  isDark,
+  s,
+  onRequestConfirm,
+  onClaim,
+}) => {
+  const isClaiming = claimingId === reset.resetId;
+  const isConfirming = confirmingId === reset.resetId;
+  const canClaim = reset.claimable && !missingProject && claimingId === null;
+  const spareWarning = reset.claimable && hasQuotaToSpareForReset(reset, snapshot);
+  const coverage = describeBankedResetCoverage(reset, snapshot);
+  const scopeText =
+    coverage.length > 0
+      ? fillTemplate(s.accountsBankedResetScopeBuckets, { buckets: coverage.join(' · ') })
+      : s.accountsBankedResetScopeAll;
+  const remainingLabel = fillTemplate(s.accountsBankedResetRemaining, {
+    count: String(reset.remainingCount),
+  });
+
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-xl border p-3.5"
+      style={{
+        backgroundColor: reset.claimable
+          ? `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${isDark ? 18 : 30}%, var(--md-sys-color-surface, #FFFFFF))`
+          : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
+        borderColor: reset.claimable
+          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 30%, transparent)'
+          : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+      }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="truncate text-[13px] font-semibold"
+              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            >
+              {reset.displayLabel?.trim() || reset.resetId}
+            </span>
+            <span
+              className="inline-flex h-5 items-center rounded-full px-2 text-[11px] font-semibold"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
+                color: 'var(--md-sys-color-primary, #0284C7)',
+              }}
+            >
+              {remainingLabel}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary)]">
+            <span className="inline-flex items-center gap-1">
+              <Clock size={12} />
+              {formatResetExpiry(reset, s)}
+            </span>
+            <span>{scopeText}</span>
+          </div>
+        </div>
+
+        {reset.claimable && !isConfirming && (
+          <StudioButton
+            type="button"
+            variant="primary"
+            size="sm"
+            disabled={!canClaim}
+            onClick={() => (spareWarning ? onRequestConfirm(reset.resetId) : onClaim(reset))}
+          >
+            <Sparkles size={13} />
+            <span>{isClaiming ? s.accountsBankedResetConfirmingAction : s.accountsBankedResetConfirmAction}</span>
+          </StudioButton>
+        )}
+      </div>
+
+      {!reset.claimable && (
+        <div
+          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px]"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 55%, transparent)',
+            color: 'var(--studio-text-secondary)',
+          }}
+        >
+          <AlertTriangle size={13} className="shrink-0" />
+          <span>{resolveIneligibleMessage(reset.ineligibleReason, s)}</span>
+        </div>
+      )}
+
+      {spareWarning && (
+        <ResetVoucherSpareNotice
+          isConfirming={isConfirming}
+          canClaim={canClaim}
+          claiming={isClaiming}
+          isDark={isDark}
+          s={s}
+          onCancel={() => onRequestConfirm(null)}
+          onConfirm={() => onClaim(reset)}
+        />
+      )}
+    </div>
+  );
+};
+
+export const AccountBankedResetDialog: React.FC<AccountBankedResetDialogProps> = ({
+  account,
+  snapshot,
+  isDark,
+  isPrivacyMode,
+  onClose,
+}) => {
+  const { s } = useTranslation();
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+
+  const rawEmail = account.profile?.email || account.id;
+  const displayEmail = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
+  const missingProject = !account.cloud_code_project_id?.trim();
+  const activeResets = useMemo(() => getActiveBankedResets(snapshot), [snapshot]);
+
+  const handleClaim = async (reset: BankedQuotaReset) => {
+    if (claimingId !== null || missingProject) return;
+    setClaimingId(reset.resetId);
+    try {
+      const updated = await StudioApi.claimAccountBankedQuotaReset(account.id, reset.resetId);
+      if (updated) {
+        useAccountStore.getState().applyQuotaSnapshot(account.id, updated);
+      }
+      setConfirmingId(null);
+      notify.success(fillTemplate(s.accountsBankedResetSuccess, { email: displayEmail }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      notify.error(fillTemplate(s.accountsBankedResetFailed, { error: message }));
+    } finally {
+      setClaimingId(null);
+    }
+  };
+
+  return (
+    <StudioDialogScaffold
+      title={s.accountsBankedResetModalTitle}
+      subtitle={displayEmail}
+      icon={<Ticket size={18} style={{ color: 'var(--studio-text-accent, #075985)' }} />}
+      maxWidth={540}
+      maxHeight="80vh"
+      onDismiss={() => {
+        if (!claimingId) onClose();
+      }}
+      actions={
+        <StudioButton type="button" variant="outlined" size="sm" disabled={claimingId !== null} onClick={onClose}>
+          {s.commonClose}
+        </StudioButton>
+      }
+    >
+      <div className="flex flex-col gap-3 py-1">
+        <p className="m-0 text-xs leading-5 text-[var(--studio-text-secondary)]">
+          {s.accountsBankedResetModalDesc}
+        </p>
+
+        {missingProject && (
+          <div
+            className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 70%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)',
+              color: 'var(--studio-status-on-warning-container, #78350F)',
+            }}
+          >
+            <AlertTriangle size={14} className="shrink-0" />
+            <span>{s.accountsBankedResetMissingProject}</span>
+          </div>
+        )}
+
+        {activeResets.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-8 text-center text-xs text-[var(--studio-text-muted)]">
+            <CheckCircle2 size={28} className="opacity-50" />
+            <span>{s.accountsBankedResetEmpty}</span>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {activeResets.map((reset) => (
+              <ResetVoucherRow
+                key={reset.resetId}
+                reset={reset}
+                snapshot={snapshot}
+                missingProject={missingProject}
+                claimingId={claimingId}
+                confirmingId={confirmingId}
+                isDark={isDark}
+                s={s}
+                onRequestConfirm={setConfirmingId}
+                onClaim={(item) => void handleClaim(item)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </StudioDialogScaffold>
+  );
+};

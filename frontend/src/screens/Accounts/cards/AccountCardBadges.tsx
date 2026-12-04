@@ -7,8 +7,10 @@ import {
   Ban,
   LogIn,
   ShieldAlert,
+  Ticket,
 } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { fillTemplate } from '../../../domain/model/providerUtils';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { AccountAnomaly } from '../../../domain/quota/types';
 import {
@@ -381,5 +383,54 @@ export const FeatureCapabilityBadges: React.FC<{
         );
       })}
     </div>
+  );
+};
+
+/** 账号预存配额重置券胶囊 */
+export const BankedResetBadge: React.FC<{
+  claimableCount: number;
+  activeCount: number;
+  isDark: boolean;
+  compact?: boolean;
+  onClick?: (() => void) | null;
+}> = ({ claimableCount, activeCount, isDark, compact = false, onClick }) => {
+  const { s } = useTranslation();
+  if (activeCount <= 0) return null;
+
+  const hasClaimable = claimableCount > 0;
+  const label = fillTemplate(s.accountsBankedResetBadge, {
+    count: String(hasClaimable ? claimableCount : activeCount),
+  });
+  const style: BadgeStyle = hasClaimable
+    ? proxyBadgeStyle(isDark)
+    : {
+        bg: `color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) ${isDark ? 45 : 75}%, transparent)`,
+        text: 'var(--studio-text-secondary, #334155)',
+        border: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 45 : 65}%, transparent)`,
+      };
+
+  return (
+    <StudioTooltip text={s.accountsBankedResetAction} position="below">
+      {compact ? (
+        <button
+          type="button"
+          onClick={() => onClick?.()}
+          className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold transition-opacity hover:opacity-85"
+          style={{ backgroundColor: style.bg, color: style.text, border: `1px solid ${style.border}` }}
+        >
+          <Ticket size={10} className="shrink-0" />
+          <span>{label}</span>
+        </button>
+      ) : (
+        <PillBadge
+          style={style}
+          icon={<Ticket size={10} />}
+          onClick={onClick ?? undefined}
+          isDark={isDark}
+        >
+          {label}
+        </PillBadge>
+      )}
+    </StudioTooltip>
   );
 };

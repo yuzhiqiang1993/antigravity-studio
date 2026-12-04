@@ -127,6 +127,8 @@ export interface AccountQuotaSnapshot {
   aiCredits?: number;
   models: ModelQuotaInfo[];
   groups: QuotaGroup[];
+  bankedResets?: BankedQuotaReset[];
+  modelAvailabilities?: Record<string, string>;
   isForbidden: boolean;
   isError: boolean;
   errorMessage?: string;
@@ -497,6 +499,18 @@ export interface AppInfo {
   repo_url: string;
   releases_url: string;
   issues_url: string;
+}
+
+/** BankedQuotaReset 上游返回的账号配额重置券信息。 */
+export interface BankedQuotaReset {
+  resetId: string;
+  displayLabel?: string;
+  expireTimeIso?: string;
+  expireTimeEpochSeconds?: number;
+  claimable: boolean;
+  ineligibleReason?: string;
+  remainingCount: number;
+  bucketIds?: string[];
 }
 
 /** BatchImportResult 批量导入结果 */
@@ -1761,6 +1775,10 @@ export const StudioService = {
   /** CheckHostVersions 强制或非强制检测所有宿主组件最新版本 */
   checkHostVersions(force: boolean): Promise<HostDetailedStatus[]> {
     return call("StudioService.CheckHostVersions", force);
+  },
+  /** ClaimAccountBankedQuotaReset 为指定账号核销一枚预存配额重置券并返回最新配额快照。 */
+  claimAccountBankedQuotaReset(accountID: string, resetID: string): Promise<AccountQuotaSnapshot | null> {
+    return call("StudioService.ClaimAccountBankedQuotaReset", accountID, resetID);
   },
   /** CleanInvalidAccounts 清理所有错误或过期的失效账号 */
   cleanInvalidAccounts(): Promise<number> {

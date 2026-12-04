@@ -30,6 +30,7 @@ export interface AccountCardHandlers {
   onNavigateToSession: (sessionId: string) => void;
   onDebugAPI: (acc: AccountInfo) => void;
   onOpenAnomaly: (acc: AccountInfo) => void;
+  onOpenBankedResets: (acc: AccountInfo) => void;
   onReauth: () => void;
   onOpenExternalUrl: (url: string) => void;
 }
@@ -183,6 +184,7 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onWake: () => handlers.onWake(acc.id),
     onManageTags: () => handlers.onManageTags(acc),
     onScreenClaude: () => handlers.onScreenClaude(acc.id),
+    onOpenBankedResets: () => handlers.onOpenBankedResets(acc),
     onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
     onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
     onReauth: handlers.onReauth,
