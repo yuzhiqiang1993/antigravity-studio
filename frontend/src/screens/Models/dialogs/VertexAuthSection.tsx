@@ -47,6 +47,21 @@ export const FieldLabel: React.FC<{ text: string; required?: boolean }> = ({ tex
   </div>
 );
 
+/** 字段标题旁的浅色选填标记。 */
+export function OptionalFieldBadge({ label }: { label: string }) {
+  return (
+    <span
+      className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
+        color: 'var(--md-sys-color-on-surface-variant, #475569)',
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
 export interface VertexAuthSectionProps {
   gcp: GoogleCloudFieldsProps;
   baseUrl: string;

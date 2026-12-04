@@ -12,6 +12,7 @@ import {
 import type { ProviderProtocol } from '../../../domain/model/types';
 import {
   FieldLabel,
+  OptionalFieldBadge,
   VertexAuthSection,
   type GoogleCloudFieldsProps,
   type VertexAuthMode,
@@ -151,15 +152,7 @@ function ProviderEndpointFields(props: ProviderConnectionStepProps) {
           <div className="flex flex-1 flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
               <FieldLabel text={s.providerApiKeyLabel} />
-              <span
-                className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
-                  color: 'var(--md-sys-color-on-surface-variant, #475569)',
-                }}
-              >
-                {s.reasoningOptional}
-              </span>
+              <OptionalFieldBadge label={s.reasoningOptional} />
             </div>
             <StudioTextField
               surface="card"
