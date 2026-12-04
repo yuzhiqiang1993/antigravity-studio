@@ -2104,3 +2104,181 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 		t.Fatalf("missing gemini-4-argon-trial bucket: %+v", stats.ModelBuckets)
 	}
 }
+
+func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
+	t.Run("side-question-clones-dedup-and-parent-ownership", func(t *testing.T) {
+		at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC).UnixMilli()
+		parentID := "ffffffff-parent"
+		childA := "00000000-side-a" // 字典序排在父会话之前，验证不会抢占归属
+		childB := "11111111-side-b"
+
+		parentHist := ParsedEntry{
+			RecordID: "standalone:" + parentID + ":gen_metadata:0", ResponseID: "resp-hist-1",
+			ConversationID: parentID, AppSource: "standalone",
+			ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+			EpochMillis: at, Input: 20000, Output: 500, Reasoning: 300, TotalTokens: 20800,
+		}
+		parentExtra := ParsedEntry{
+			RecordID: "standalone:" + parentID + ":gen_metadata:1", ResponseID: "resp-parent-2",
+			ConversationID: parentID, AppSource: "standalone",
+			ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+			EpochMillis: at + 1000, Input: 10000, Output: 200, TotalTokens: 10200,
+		}
+		cloneA := parentHist
+		cloneA.RecordID = "standalone:" + childA + ":gen_metadata:0"
+		cloneA.ConversationID = childA
+		cloneB := parentHist
+		cloneB.RecordID = "standalone:" + childB + ":gen_metadata:0"
+		cloneB.ConversationID = childB
+
+		entries, excluded := reconcileUsageEntries([]ParsedEntry{cloneA, cloneB, parentHist, parentExtra}, nil)
+		if len(excluded) != 0 || len(entries) != 2 {
+			t.Fatalf("expected 2 entries without excluded, got entries=%d excluded=%d", len(entries), len(excluded))
+		}
+		for _, e := range entries {
+			if e.UsageConflict || e.IdentityConflict || e.UsageIncomplete {
+				t.Fatalf("unexpected conflict/incomplete flag on cloned entry: %+v", e)
+			}
+			if e.ConversationID != parentID {
+				t.Fatalf("expected parent ownership %q, got %q", parentID, e.ConversationID)
+			}
+		}
+
+		stats := aggregateUsageEntries(entries, excluded, at-1000, at+5000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+		if stats.TotalCalls != 2 || stats.TotalTokens != 31000 || stats.TotalConversations != 1 {
+			t.Fatalf("unexpected stats after side question dedup: %+v", stats)
+		}
+	})
+
+	t.Run("activity-parent-wins-over-larger-child-clone", func(t *testing.T) {
+		at := time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC).UnixMilli()
+		parentID := "parent-with-log"
+		childID := "0000-larger-child"
+
+		childClone := ParsedEntry{
+			RecordID: "standalone:" + childID + ":gen_metadata:0", ResponseID: "resp-shared",
+			ConversationID: childID, AppSource: "standalone",
+			ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+			EpochMillis: at, Input: 1000, Output: 100, TotalTokens: 1100,
+		}
+		childExtra := ParsedEntry{
+			RecordID: "standalone:" + childID + ":gen_metadata:1", ResponseID: "resp-child-only",
+			ConversationID: childID, AppSource: "standalone",
+			ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+			EpochMillis: at + 2000, Input: 500, Output: 50, TotalTokens: 550,
+		}
+		parentHost := childClone
+		parentHost.RecordID = "standalone:" + parentID + ":gen_metadata:0"
+		parentHost.ConversationID = parentID
+
+		parentLog := ParsedEntry{
+			RecordID: "activity:log-1", ResponseID: "resp-shared",
+			ConversationID: parentID, AppSource: "standalone",
+			ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+			EpochMillis: at - 500, Input: 1000, Output: 100, TotalTokens: 1100,
+		}
+
+		entries, excluded := reconcileUsageEntries([]ParsedEntry{childClone, childExtra, parentHost}, []ParsedEntry{parentLog})
+		if len(excluded) != 0 || len(entries) != 2 {
+			t.Fatalf("expected 2 entries, got entries=%d excluded=%d", len(entries), len(excluded))
+		}
+		var shared ParsedEntry
+		for _, e := range entries {
+			if e.ResponseID == "resp-shared" {
+				shared = e
+			}
+		}
+		if shared.ConversationID != parentID || shared.UsageConflict {
+			t.Fatalf("expected shared entry bound to activity parent %q without conflict, got %+v", parentID, shared)
+		}
+	})
+
+	t.Run("dual-source-same-conversation-dedup", func(t *testing.T) {
+		at := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC).UnixMilli()
+		ideHost := ParsedEntry{
+			RecordID: "ide:conv-dual:gen_metadata:0", ResponseID: "resp-dual-1",
+			ConversationID: "conv-dual", AppSource: "ide",
+			ModelID: "gemini-4-hydrogen", RawModelID: "gemini-4-hydrogen",
+			EpochMillis: at, Input: 300, Output: 100, TotalTokens: 400,
+		}
+		standaloneHost := ideHost
+		standaloneHost.RecordID = "standalone:conv-dual:gen_metadata:0"
+		standaloneHost.AppSource = "standalone"
+
+		entries, excluded := reconcileUsageEntries([]ParsedEntry{ideHost, standaloneHost}, nil)
+		if len(excluded) != 0 || len(entries) != 1 || entries[0].TotalTokens != 400 {
+			t.Fatalf("dual-source host entries not deduped: entries=%+v excluded=%+v", entries, excluded)
+		}
+
+		activityStandalone := standaloneHost
+		activityStandalone.RecordID = "activity:dual-1"
+		entries, excluded = reconcileUsageEntries([]ParsedEntry{ideHost}, []ParsedEntry{activityStandalone})
+		if len(excluded) != 0 || len(entries) != 1 || entries[0].TotalTokens != 400 {
+			t.Fatalf("dual-source host/activity not reconciled: entries=%+v excluded=%+v", entries, excluded)
+		}
+	})
+
+	t.Run("static-response-id-collision-guard-and-mixed-clone", func(t *testing.T) {
+		at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC).UnixMilli()
+		convA := ParsedEntry{
+			RecordID: "standalone:conv-a:gen_metadata:0", ResponseID: "chatcmpl-static",
+			ConversationID: "conv-a", AppSource: "standalone",
+			ModelID: "deepseek-v4", RawModelID: "deepseek-v4",
+			EpochMillis: at, Input: 100, Output: 20, TotalTokens: 120,
+		}
+		diffTokens := convA
+		diffTokens.RecordID, diffTokens.ConversationID = "standalone:conv-b-tok:gen_metadata:0", "conv-b-tok"
+		diffTokens.Output, diffTokens.TotalTokens = 21, 121
+
+		diffTime := convA
+		diffTime.RecordID, diffTime.ConversationID = "standalone:conv-b-time:gen_metadata:0", "conv-b-time"
+		diffTime.EpochMillis = at + 1000
+
+		diffModel := convA
+		diffModel.RecordID, diffModel.ConversationID = "standalone:conv-b-model:gen_metadata:0", "conv-b-model"
+		diffModel.ModelID, diffModel.RawModelID = "qwen-3", "qwen-3"
+
+		cloneOfA := convA
+		cloneOfA.RecordID, cloneOfA.ConversationID = "standalone:conv-c-clone:gen_metadata:0", "conv-c-clone"
+
+		entries, excluded := reconcileUsageEntries([]ParsedEntry{convA, diffTokens, diffTime, diffModel, cloneOfA}, nil)
+		if len(excluded) != 0 || len(entries) != 4 {
+			t.Fatalf("expected 4 distinct entries (clone merged, collisions preserved), got entries=%d excluded=%d", len(entries), len(excluded))
+		}
+	})
+
+	t.Run("estimated-time-clone-and-large-host-cross-day-filter", func(t *testing.T) {
+		boundary := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+		before := boundary.Add(-time.Minute).UnixMilli()
+		after := boundary.Add(time.Minute).UnixMilli()
+
+		var host []ParsedEntry
+		for i := 0; i < 300; i++ {
+			host = append(host, ParsedEntry{
+				RecordID: fmt.Sprintf("standalone:noise-%d:gen_metadata:0", i), ResponseID: fmt.Sprintf("resp-noise-%d", i),
+				ConversationID: fmt.Sprintf("noise-%d", i), AppSource: "standalone",
+				ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+				EpochMillis: boundary.Add(-48*time.Hour - time.Duration(i)*time.Second).UnixMilli(),
+				Input:       10, TotalTokens: 10,
+			})
+		}
+		parent := ParsedEntry{
+			RecordID: "standalone:z-parent:gen_metadata:0", ResponseID: "resp-cross-day",
+			ConversationID: "z-parent", AppSource: "standalone",
+			ModelID: "gemini-4-neon", RawModelID: "gemini-4-neon",
+			EpochMillis: before, Input: 500, Output: 50, TotalTokens: 550,
+		}
+		childEst := parent
+		childEst.RecordID = "standalone:a-child:gen_metadata:0"
+		childEst.ConversationID = "a-child"
+		childEst.EpochMillis = after
+		childEst.TimeEstimated = true
+		host = append(host, parent, childEst)
+
+		filtered := filterUsageHostEntries(host, nil, boundary.UnixMilli(), boundary.Add(24*time.Hour-time.Millisecond).UnixMilli())
+		entries, _ := reconcileUsageEntries(filtered, nil)
+		if len(entries) != 1 || entries[0].ConversationID != "z-parent" || entries[0].EpochMillis != before || entries[0].TimeEstimated {
+			t.Fatalf("expected non-estimated parent entry to win across day boundary, got %+v", entries)
+		}
+	})
+}
