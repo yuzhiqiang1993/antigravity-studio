@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
 // geminiSkipThoughtSignatureValidatorBase64 是 Google Gemini / Vertex AI 官方内置的
@@ -48,16 +49,7 @@ func isInvalidThoughtSignatureResponse(resp *http.Response) bool {
 }
 
 func hasInvalidThoughtSignatureHint(snippet []byte) bool {
-	if len(snippet) == 0 {
-		return false
-	}
-	lower := strings.ToLower(string(snippet))
-	for _, hint := range invalidThoughtSignatureHints {
-		if strings.Contains(lower, hint) {
-			return true
-		}
-	}
-	return false
+	return requestctx.BodySnippetHasHint(snippet, invalidThoughtSignatureHints)
 }
 
 type geminiThoughtSignatureCache struct {

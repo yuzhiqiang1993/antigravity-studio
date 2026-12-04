@@ -44,17 +44,22 @@ func IsPayloadTooLargeResponse(resp *http.Response) bool {
 	return hasPayloadTooLargeHint(prefix)
 }
 
-func hasPayloadTooLargeHint(snippet []byte) bool {
+// BodySnippetHasHint 判断响应片段转小写后是否包含任一提示。空片段为 false，提示本身不再转小写。
+func BodySnippetHasHint(snippet []byte, hints []string) bool {
 	if len(snippet) == 0 {
 		return false
 	}
 	lower := strings.ToLower(string(snippet))
-	for _, hint := range payloadTooLargeHints {
+	for _, hint := range hints {
 		if strings.Contains(lower, hint) {
 			return true
 		}
 	}
 	return false
+}
+
+func hasPayloadTooLargeHint(snippet []byte) bool {
+	return BodySnippetHasHint(snippet, payloadTooLargeHints)
 }
 
 // TryStripHistoricalInlineMedia 在上游返回 413 后按需剥离早期历史轮次（仅限 user/tool 角色）中的大体积内联媒体数据。
