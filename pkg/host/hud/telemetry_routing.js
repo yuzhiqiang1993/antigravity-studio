@@ -1,3 +1,95 @@
+  var DECISION_REASON_SHORT_MAP = {
+    "按周额度重置时间优先": "按周重置时间优先",
+    "按周额度重置时间优先分配": "按周重置时间优先",
+    "沿用当前会话绑定账号": "沿用会话绑定",
+    "已为当前会话绑定账号": "新建会话绑定",
+    "当前模型权限临时切号（保留原绑定）": "按模型权限临时切号",
+    "优先使用客户端登录账号": "使用宿主当前账号",
+    "未开启账号轮换，直连宿主账号": "未开轮换，直连宿主",
+    "账号调度已关闭，使用宿主账号": "调度已关，直连宿主",
+    "单账号准入通过，使用账号": "单账号直连",
+    "继续使用当前接力备用账号": "沿用备用接力",
+    "请求异常自动重试，切换至下一备用账号": "异常重试，切换备用",
+    "主账号已恢复可用，切回宿主账号": "主账号恢复，已切回",
+    "辅助轻量请求，免占绑定": "轻量任务，不占绑定",
+    "辅助轻量请求，免占绑定分配": "轻量任务，不占绑定",
+    "继承父会话绑定账号": "跟随主会话账号",
+    "按负载均衡": "负载均衡轮询",
+    "按负载均衡分配": "负载均衡轮询",
+    "遇到错误重试，按负载均衡": "异常重试，负载均衡",
+    "遇到错误重试，按负载均衡分配": "异常重试，负载均衡",
+    "全部账号冷却中，启用保底账号": "全池冷却，启用保底",
+    "断路器软放行试探": "冷却恢复试探",
+    "单账号或未开启轮换，使用": "单账号直连",
+    "单账号或未开启轮换": "单账号直连",
+    "按候选顺序分配给可用账号": "按候选顺序分配",
+    "Prioritized by earliest weekly reset": "Earliest weekly reset",
+    "Reused session account": "Session binding",
+    "Bound session account": "New session binding",
+    "Temporary model-scoped account (binding preserved)": "Temp account for model scope",
+    "Preferred client account": "Client active account",
+    "Relay off, using host account": "Relay off · host",
+    "Scheduling off, using host account": "Scheduling off · host",
+    "Single account admitted": "Single account",
+    "Keeping backup relay account": "Keeping backup relay",
+    "Retrying on next backup account": "Retry · next backup",
+    "Primary restored, switched back to": "Primary restored",
+    "Auxiliary task routed without binding": "Lightweight · unbound",
+    "Inherited parent session account": "Parent session binding",
+    "Routed via round robin": "Load balanced",
+    "Retried via round robin": "Retry · load balanced",
+    "All accounts cooling down, fallback": "All cooling · fallback",
+    "Circuit breaker soft-bypass attempt": "Recovery probe",
+    "Single account or relay off": "Single account",
+    "Fallback to eligible candidate": "Fallback candidate"
+  };
+
+  function stripDecisionCarrierTail(text, carrierText) {
+    if (!carrierText) {
+      return text;
+    }
+    if (text === "由账号 " + carrierText + " 承接本轮请求") {
+      return "";
+    }
+    if (text === "已触发账号池接力，由 " + carrierText + " 承接本轮请求") {
+      return "账号池接力";
+    }
+    var idx = text.lastIndexOf(carrierText);
+    if (idx >= 0 && idx + carrierText.length === text.length) {
+      var head = text.slice(0, idx);
+      head = head.replace(/(?:\s*(?:[：:]|(?:分配)?给|使用|至|\b(?:to|for|using)))+\s*$/i, "");
+      return head.replace(/[：:\s]+$/, "").trim();
+    }
+    return text.replace(": " + carrierText, "").replace("：" + carrierText, "").trim();
+  }
+
+  function formatConciseDecisionReason(reason, carrierText) {
+    if (!reason) {
+      return "";
+    }
+    var out = String(reason).trim();
+    var retrySuffix = "";
+    var zhRetry = out.match(/（已重试\s*\d+\s*次）$/);
+    if (zhRetry) {
+      retrySuffix = zhRetry[0];
+      out = out.slice(0, out.length - retrySuffix.length).trim();
+    } else {
+      var enRetry = out.match(/\s*\(retried\s+\d+\s+times?\)$/i);
+      if (enRetry) {
+        retrySuffix = " " + enRetry[0].trim();
+        out = out.slice(0, out.length - enRetry[0].length).trim();
+      }
+    }
+    out = stripDecisionCarrierTail(out, carrierText);
+    if (!out) {
+      return retrySuffix.trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(DECISION_REASON_SHORT_MAP, out)) {
+      out = DECISION_REASON_SHORT_MAP[out];
+    }
+    return out + retrySuffix;
+  }
+
   function resolveQuotaTone(quotaText) {
     var m = String(quotaText || "").match(/(\d+(?:\.\d+)?)\s*%/);
     if (!m) {
@@ -184,17 +276,15 @@
     applyQuotaTone(e.hopQuotaNode, quotaTone);
     setClassFlag(e.pipeRow, "is-hidden", !(hopStrat || carrierText || quotaText));
 
-    var inlineShortReason = Boolean(conciseReason && conciseReason.length <= 14 && compactModelText && !hasModelRemap);
-    setTextIfChanged(e.pipeShortReason, inlineShortReason ? (conciseReason + " ·") : "");
-    setClassFlag(e.pipeShortReason, "is-hidden", !inlineShortReason);
+    setTextIfChanged(e.pipeShortReason, "");
+    setClassFlag(e.pipeShortReason, "is-hidden", true);
     setTextIfChanged(e.hopModelNode, compactModelText);
     e.hopModelNode.title = modelFullTitle;
     setClassFlag(e.hopModelNode, "is-hidden", !compactModelText);
-    setClassFlag(e.pipeSub, "is-hidden", !(compactModelText || inlineShortReason));
+    setClassFlag(e.pipeSub, "is-hidden", !compactModelText);
 
-    var standaloneReason = inlineShortReason ? "" : conciseReason;
-    setTextIfChanged(e.hopReason, standaloneReason);
-    setClassFlag(e.hopReason, "is-hidden", !standaloneReason);
+    setTextIfChanged(e.hopReason, conciseReason);
+    setClassFlag(e.hopReason, "is-hidden", !conciseReason);
     setClassFlag(e.hopBox, "is-hidden", !(hopStrat || carrierText || quotaText || compactModelText || conciseReason || hasModelRemap));
 
     setModelChainRow(e.mcReqRow, hasModelRemap && showReq, reqModel);
