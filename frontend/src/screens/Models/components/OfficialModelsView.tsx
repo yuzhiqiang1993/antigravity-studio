@@ -3,7 +3,7 @@ import { Activity, RefreshCw, Code2, FileCode2, CircleUserRound, Layers, LogIn, 
 import refresh from 'react-useanimations/lib/refresh';
 import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
-import { UniversalModelCard } from './UniversalModelCard';
+import { ModelCardGrid, UniversalModelCard } from './UniversalModelCard';
 import { SkeletonCard } from '../../../components/StudioDialogScaffold';
 import { StudioSelect, type StudioSelectOption } from '../../../components/StudioMenu';
 import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
@@ -456,11 +456,11 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
 
       {/* 内容区 */}
       {groupedModels.length === 0 && isFetching ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))] gap-4">
+        <ModelCardGrid>
           {Array.from({ length: 6 }).map((_, index) => (
             <SkeletonCard key={index} height={180} />
           ))}
-        </div>
+        </ModelCardGrid>
       ) : groupedModels.length === 0 ? (
         <div
           className="flex w-full flex-col items-center gap-3 rounded-2xl border px-8 py-12"
@@ -528,11 +528,11 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))] gap-4">
+        <ModelCardGrid>
           {cards.map((card) => (
             <UniversalModelCard key={card.key} state={card.state} testStatus={card.testStatus} />
           ))}
-        </div>
+        </ModelCardGrid>
       )}
     </div>
   );

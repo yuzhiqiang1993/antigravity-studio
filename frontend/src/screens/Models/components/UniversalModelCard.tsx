@@ -480,3 +480,12 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = (props) => 
     </div>
   );
 };
+
+/** 模型页卡片网格：最小卡宽 310px，列数随容器变化。 */
+export function ModelCardGrid({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))] gap-4">
+      {children}
+    </div>
+  );
+}
