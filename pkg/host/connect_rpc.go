@@ -448,35 +448,13 @@ func (c *ConnectRPCHandler) BroadcastDeleteCascade(ctx context.Context, sessionI
 		},
 		"merge_annotations": false,
 	}
-
-	now := time.Now()
-	c.pruneEndpointCache(now)
-
-	var wg sync.WaitGroup
-	var successCount int
-	var countMu sync.Mutex
-	for _, cand := range candidates {
-		cand := cand
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			endpoint := c.resolveSessionEndpoint(ctx, cand, now)
-			if endpoint == nil {
-				return
-			}
-			err := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", deletePayload)
-			if err != nil {
-				err = c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "UpdateConversationAnnotations", updatePayload)
-			}
-			if err == nil {
-				countMu.Lock()
-				successCount++
-				countMu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-	return successCount, nil
+	return c.broadcastSessionCalls(ctx, candidates, func(endpoint *ActiveLSEndpoint) error {
+		err := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", deletePayload)
+		if err != nil {
+			err = c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "UpdateConversationAnnotations", updatePayload)
+		}
+		return err
+	})
 }
 
 func (c *ConnectRPCHandler) broadcastSessionRPC(
@@ -485,6 +463,16 @@ func (c *ConnectRPCHandler) broadcastSessionRPC(
 	method string,
 	payload any,
 ) (int, error) {
+	return c.broadcastSessionCalls(ctx, candidates, func(endpoint *ActiveLSEndpoint) error {
+		return c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, method, payload)
+	})
+}
+
+func (c *ConnectRPCHandler) broadcastSessionCalls(
+	ctx context.Context,
+	candidates []LSCandidate,
+	send func(endpoint *ActiveLSEndpoint) error,
+) (int, error) {
 	now := time.Now()
 	c.pruneEndpointCache(now)
 
@@ -492,20 +480,19 @@ func (c *ConnectRPCHandler) broadcastSessionRPC(
 	var successCount int
 	var countMu sync.Mutex
 	for _, cand := range candidates {
-		cand := cand
 		wg.Add(1)
-		go func() {
+		go func(cand LSCandidate) {
 			defer wg.Done()
 			endpoint := c.resolveSessionEndpoint(ctx, cand, now)
 			if endpoint == nil {
 				return
 			}
-			if err := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, method, payload); err == nil {
+			if err := send(endpoint); err == nil {
 				countMu.Lock()
 				successCount++
 				countMu.Unlock()
 			}
-		}()
+		}(cand)
 	}
 	wg.Wait()
 	return successCount, nil
