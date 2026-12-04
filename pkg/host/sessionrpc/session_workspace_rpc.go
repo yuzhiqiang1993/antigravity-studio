@@ -356,17 +356,7 @@ func (c *Client) sessionWorkspaceProject(ctx context.Context, endpoint *host.Act
 		ids[id] = false
 	}
 	var read struct {
-		Projects []struct {
-			ID               string `json:"id"`
-			ProjectResources struct {
-				Resources []struct {
-					FolderURI string `json:"folderUri"`
-					GitFolder *struct {
-						FolderURI string `json:"folderUri"`
-					} `json:"gitFolder"`
-				} `json:"resources"`
-			} `json:"projectResources"`
-		} `json:"projects"`
+		Projects []session.WorkspaceProject `json:"projects"`
 	}
 	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "ReadProjects", map[string]any{"ids": listed.ProjectIDs}, &read); err != nil {
 		return "", err
@@ -378,29 +368,14 @@ func (c *Client) sessionWorkspaceProject(ctx context.Context, endpoint *host.Act
 			return "", errors.New("ReadProjects returned an unlisted project ID")
 		}
 		ids[project.ID] = true
-		uniqueURIs := make(map[string]bool)
-		for _, resource := range project.ProjectResources.Resources {
-			folders := []string{resource.FolderURI}
-			if resource.GitFolder != nil {
-				folders = append(folders, resource.GitFolder.FolderURI)
-			}
-			for _, folder := range folders {
-				if folder == "" {
-					continue
-				}
-				uri, err := normalizeSessionWorkspaceURI(folder)
-				if err != nil {
-					continue
-				}
-				uniqueURIs[uri] = true
-			}
+		matched, exclusive := session.WorkspaceProjectMatch(project, target, normalizeSessionWorkspaceURI)
+		if !matched {
+			continue
 		}
-		if uniqueURIs[target] {
-			if len(uniqueURIs) == 1 {
-				singleMatches = append(singleMatches, project.ID)
-			} else {
-				multiMatches = append(multiMatches, project.ID)
-			}
+		if exclusive {
+			singleMatches = append(singleMatches, project.ID)
+		} else {
+			multiMatches = append(multiMatches, project.ID)
 		}
 	}
 	for _, found := range ids {
