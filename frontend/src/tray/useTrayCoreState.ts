@@ -4,7 +4,7 @@ import { useThemeStore } from '../stores/useThemeStore';
 import type { AppConfig } from '../types';
 import type { AccountPoolRelayConfig } from '../types/ipc';
 import { DEFAULT_RELAY_CONFIG } from './trayTokens';
-import { enforceTransparentViewport } from './useTrayWindowLifecycle';
+import { enforceTransparentViewport } from './transparentViewport';
 
 type SummarySnapshot = Awaited<ReturnType<typeof StudioApi.getSummary>>;
 
