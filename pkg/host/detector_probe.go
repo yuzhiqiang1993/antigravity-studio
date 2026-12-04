@@ -394,12 +394,16 @@ func (m *HostManager) joinOrStartDetectFlight(actualPort int, generation uint64)
 	if existing, ok := m.detectFlights[key]; ok {
 		return key, existing, false
 	}
+	// 端口 0 表示不关心网关端口，可以并入任意同代探测。
+	// 反过来，具体端口也要并入已经起飞的端口 0 探测，否则端口 0 先启动时会再扫一遍进程表。
 	if actualPort == 0 {
 		for k, existing := range m.detectFlights {
 			if k.generation == generation {
 				return k, existing, false
 			}
 		}
+	} else if existing, ok := m.detectFlights[detectFlightKey{port: 0, generation: generation}]; ok {
+		return detectFlightKey{port: 0, generation: generation}, existing, false
 	}
 	flight := &detectAllFlight{done: make(chan struct{})}
 	m.detectFlights[key] = flight
