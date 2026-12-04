@@ -35,6 +35,8 @@ type HostManager struct {
 	detectCache           map[int]detectCacheEntry
 	detectCacheGeneration atomic.Uint64
 	detectTTL             time.Duration
+	detectFlightMu        sync.Mutex
+	detectFlights         map[detectFlightKey]*detectAllFlight
 
 	// observedEmailProvider 提供由本地网关或切号事务观测到的宿主运行态邮箱；
 	// 仅在宿主运行中且 LS 无命令行 CSRF 令牌（如 Antigravity 2.34+）时作回退。
@@ -344,12 +346,17 @@ func (s *hostScan) pidsFor(hostType model.HostType) []int {
 	return s.pidsByType[hostType]
 }
 
+func hostScanTimeout() time.Duration {
+	if runtime.GOOS == "windows" {
+		return windowsPowerShellScanTimeout + time.Second
+	}
+	return hostProbeCommandTimeout + time.Second
+}
+
 func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error) {
-	// 进程表扫描本身由 ScanProcesses 用 hostProbeCommandTimeout 收紧；这里只留外层兜底。
-	// 原先是 2s，正好卡在 Windows PowerShell 回落路径的实测耗时区间（0.85~2.2s）上，
-	// 冷启动时频繁超时。超时后整次探测都是硬错误、结果不进缓存，于是每轮轮询
-	// （监视器 3s + 前端 5s）都要重新付一次扫描开销，才是「探测一直转圈」的根源。
-	ctx, cancel := context.WithTimeout(parent, hostProbeCommandTimeout+time.Second)
+	// 进程表扫描本身由 ScanProcesses 按平台收紧超时（Windows PowerShell 回退路径预算更宽裕）；
+	// 这里只留比内层高 1s 的外层兜底，避免高负载下未等回退完成就被外层提前掐断。
+	ctx, cancel := context.WithTimeout(parent, hostScanTimeout())
 	defer cancel()
 
 	m.customPathsMu.RLock()
@@ -433,6 +440,16 @@ func (m *HostManager) DetectAllFreshContext(ctx context.Context, actualPort int)
 }
 
 func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fresh bool) ([]model.HostDetailedStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if fresh {
+		return m.detectAllLockedContext(ctx, actualPort, true)
+	}
+	return m.detectAllSharedContext(ctx, actualPort)
+}
+
+func (m *HostManager) detectAllLockedContext(ctx context.Context, actualPort int, fresh bool) ([]model.HostDetailedStatus, error) {
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
