@@ -15,6 +15,17 @@ const (
 	hudStreamingDBThrottleMs    = 1500
 )
 
+// retainBoundedCache 保证缓存已初始化。新键在达到上限时先清空再写入；已有键只覆盖，不触发清空。
+func retainBoundedCache[V any](cache map[string]V, key string, limit int) map[string]V {
+	if cache == nil {
+		return make(map[string]V, 16)
+	}
+	if _, exists := cache[key]; !exists && len(cache) >= limit {
+		clear(cache)
+	}
+	return cache
+}
+
 type hudGatewayQueryCacheEntry struct {
 	activityVer uint64
 	pricingRev  string
@@ -53,11 +64,11 @@ type composerHUDCoordinator struct {
 	inFlightMu    sync.Mutex
 	inFlightCache map[string]hudInFlightPushState
 
-	l1CacheMu          sync.Mutex
-	l1QueryCache       map[string]hudGatewayQueryCacheEntry
-	subagentActCache   map[string]hudSubagentActivityCacheEntry
-	subagentDiskCache  map[string]hudSubagentDiskCacheEntry
-	streamingDBCache   map[string]hudStreamingDBThrottleEntry
+	l1CacheMu         sync.Mutex
+	l1QueryCache      map[string]hudGatewayQueryCacheEntry
+	subagentActCache  map[string]hudSubagentActivityCacheEntry
+	subagentDiskCache map[string]hudSubagentDiskCacheEntry
+	streamingDBCache  map[string]hudStreamingDBThrottleEntry
 
 	localStepMu        sync.Mutex
 	localStepCache     localStepCandidateCache
@@ -91,11 +102,7 @@ func (h *composerHUDCoordinator) loadL1SessionCache(convID string, activityVer u
 func (h *composerHUDCoordinator) storeL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64, agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
-	if h.l1QueryCache == nil {
-		h.l1QueryCache = make(map[string]hudGatewayQueryCacheEntry, 16)
-	} else if _, exists := h.l1QueryCache[convID]; !exists && len(h.l1QueryCache) >= maxHUDL1SessionCacheEntries {
-		clear(h.l1QueryCache)
-	}
+	h.l1QueryCache = retainBoundedCache(h.l1QueryCache, convID, maxHUDL1SessionCacheEntries)
 	h.l1QueryCache[convID] = hudGatewayQueryCacheEntry{
 		activityVer: activityVer,
 		pricingRev:  pricingRev,
@@ -122,11 +129,7 @@ func (h *composerHUDCoordinator) loadSubagentActivityCache(convID string, activi
 func (h *composerHUDCoordinator) storeSubagentActivityCache(convID string, activityVer uint64, rows []store.SubagentActivityRow) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
-	if h.subagentActCache == nil {
-		h.subagentActCache = make(map[string]hudSubagentActivityCacheEntry, 16)
-	} else if _, exists := h.subagentActCache[convID]; !exists && len(h.subagentActCache) >= maxHUDL1SessionCacheEntries {
-		clear(h.subagentActCache)
-	}
+	h.subagentActCache = retainBoundedCache(h.subagentActCache, convID, maxHUDL1SessionCacheEntries)
 	h.subagentActCache[convID] = hudSubagentActivityCacheEntry{
 		activityVer: activityVer,
 		rows:        slices.Clone(rows),
@@ -149,11 +152,7 @@ func (h *composerHUDCoordinator) loadStreamingDBCache(convID string, nowMs int64
 func (h *composerHUDCoordinator) storeStreamingDBCache(convID string, nowMs int64, detail session.SessionDBHUDDetail, ok bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
-	if h.streamingDBCache == nil {
-		h.streamingDBCache = make(map[string]hudStreamingDBThrottleEntry, 16)
-	} else if _, exists := h.streamingDBCache[convID]; !exists && len(h.streamingDBCache) >= maxHUDL1SessionCacheEntries {
-		clear(h.streamingDBCache)
-	}
+	h.streamingDBCache = retainBoundedCache(h.streamingDBCache, convID, maxHUDL1SessionCacheEntries)
 	h.streamingDBCache[convID] = hudStreamingDBThrottleEntry{
 		fetchedAtMs: nowMs,
 		detail:      detail,
@@ -177,11 +176,7 @@ func (h *composerHUDCoordinator) loadSubagentDiskCache(convID, stamp string) ([]
 func (h *composerHUDCoordinator) storeSubagentDiskCache(convID, stamp string, parsed []session.SubagentDiskEntry) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
-	if h.subagentDiskCache == nil {
-		h.subagentDiskCache = make(map[string]hudSubagentDiskCacheEntry, 16)
-	} else if _, exists := h.subagentDiskCache[convID]; !exists && len(h.subagentDiskCache) >= maxHUDL1SessionCacheEntries {
-		clear(h.subagentDiskCache)
-	}
+	h.subagentDiskCache = retainBoundedCache(h.subagentDiskCache, convID, maxHUDL1SessionCacheEntries)
 	h.subagentDiskCache[convID] = hudSubagentDiskCacheEntry{
 		stamp:  stamp,
 		parsed: slices.Clone(parsed),
