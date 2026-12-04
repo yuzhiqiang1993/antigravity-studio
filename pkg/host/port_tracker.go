@@ -163,21 +163,17 @@ func parseLsofPortOwner(out string, remotePort, proxyPort int, selfPID string, c
 }
 
 func parseLsofConnOwner(out string, remoteIP netip.Addr, remotePort int, localIP netip.Addr, proxyPort int, selfPID string, classify func(string) string) (string, string) {
-	if remotePort <= 0 || proxyPort <= 0 || out == "" {
-		return "", ""
-	}
-	matchedPID := ""
-	for _, line := range strings.Split(out, "\n") {
+	return uniqueClassifiedPID(out, remotePort, proxyPort, classify, func(line string) string {
 		if !strings.Contains(line, "->") {
-			continue
+			return ""
 		}
 		fields := strings.Fields(line)
 		if len(fields) < 3 {
-			continue
+			return ""
 		}
 		pid := fields[1]
 		if pid == "" || pid == "PID" || pid == selfPID {
-			continue
+			return ""
 		}
 		connField := ""
 		for i := len(fields) - 1; i >= 2; i-- {
@@ -188,21 +184,10 @@ func parseLsofConnOwner(out string, remoteIP netip.Addr, remotePort int, localIP
 		}
 		srcRaw, dstRaw, hasArrow := strings.Cut(connField, "->")
 		if !hasArrow || !matchLoopbackEndpoints(srcRaw, dstRaw, remoteIP, remotePort, localIP, proxyPort) {
-			continue
+			return ""
 		}
-		if matchedPID != "" && matchedPID != pid {
-			// 多进程匹配同一端口对时存在归属歧义，宁缺毋滥返回空。
-			return "", ""
-		}
-		matchedPID = pid
-	}
-	if matchedPID == "" {
-		return "", ""
-	}
-	if client := classify(matchedPID); client != "" {
-		return client, matchedPID
-	}
-	return "", ""
+		return pid
+	})
 }
 
 // parseNetstatPortOwner 从 Windows netstat -ano 输出中按两端地址与端口提取唯一发起端进程。
@@ -211,24 +196,35 @@ func parseNetstatPortOwner(out string, remotePort, proxyPort int, selfPID string
 }
 
 func parseNetstatConnOwner(out string, remoteIP netip.Addr, remotePort int, localIP netip.Addr, proxyPort int, selfPID string, classify func(string) string) (string, string) {
-	if remotePort <= 0 || proxyPort <= 0 || out == "" {
+	return uniqueClassifiedPID(out, remotePort, proxyPort, classify, func(line string) string {
+		if !strings.Contains(line, "ESTABLISHED") {
+			return ""
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 5 || !strings.EqualFold(fields[3], "ESTABLISHED") {
+			return ""
+		}
+		// fields[1] 为客户端本地地址，fields[2] 为对端网关地址；必须两端环回与端口同时匹配。
+		if !matchLoopbackEndpoints(fields[1], fields[2], remoteIP, remotePort, localIP, proxyPort) {
+			return ""
+		}
+		pid := fields[len(fields)-1]
+		if pid == "" || pid == "0" || pid == selfPID {
+			return ""
+		}
+		return pid
+	})
+}
+
+// uniqueClassifiedPID 只接受唯一进程。同一端口对出现多个 PID 时返回空，避免把连接归属到错误宿主。
+func uniqueClassifiedPID(out string, remotePort, proxyPort int, classify func(string) string, pidOfLine func(string) string) (string, string) {
+	if remotePort <= 0 || proxyPort <= 0 || out == "" || pidOfLine == nil {
 		return "", ""
 	}
 	matchedPID := ""
 	for _, line := range strings.Split(out, "\n") {
-		if !strings.Contains(line, "ESTABLISHED") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 5 || !strings.EqualFold(fields[3], "ESTABLISHED") {
-			continue
-		}
-		// fields[1] 为客户端本地地址，fields[2] 为对端网关地址；必须两端环回与端口同时匹配。
-		if !matchLoopbackEndpoints(fields[1], fields[2], remoteIP, remotePort, localIP, proxyPort) {
-			continue
-		}
-		pid := fields[len(fields)-1]
-		if pid == "" || pid == "0" || pid == selfPID {
+		pid := pidOfLine(line)
+		if pid == "" {
 			continue
 		}
 		if matchedPID != "" && matchedPID != pid {
