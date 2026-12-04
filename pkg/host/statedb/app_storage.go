@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -16,14 +15,7 @@ const maxAppStorageBytes = 2 * 1024 * 1024
 
 // ResolveAppStoragePath 返回 Antigravity App 原生状态文件 app_storage.json 的路径。
 func ResolveAppStoragePath() (string, error) {
-	home, _ := os.UserHomeDir()
-	userDataDir, err := ResolveHostUserDataDirForOS(
-		runtime.GOOS,
-		home,
-		os.Getenv("APPDATA"),
-		os.Getenv("XDG_CONFIG_HOME"),
-		model.HostTypeApp,
-	)
+	userDataDir, err := ResolveCurrentHostUserDataDir(model.HostTypeApp)
 	if err != nil {
 		return "", err
 	}
