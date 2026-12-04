@@ -407,7 +407,7 @@ func applySubagentTreeFallbackStatus(s *StudioService, wn *subagentTreeWorkNode,
 			freshMs := max(session.LatestSessionDBModTimeMillis(sessionRootDirs(sessionRoots(s)), wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
 			if freshMs > 0 && nowMs-freshMs <= hudMaxLiveStepAgeMs && freshMs <= nowMs+60_000 {
 				wn.node.Status = "streaming"
-				wn.node.ActionLabel = hudLocalizedText(lang, "运行中", "Running")
+				wn.node.ActionLabel = model.LocalizedText(lang, "运行中", "Running")
 				return
 			}
 		}
@@ -415,15 +415,15 @@ func applySubagentTreeFallbackStatus(s *StudioService, wn *subagentTreeWorkNode,
 	switch {
 	case wn.killed:
 		wn.node.Status = "killed"
-		wn.node.ActionLabel = hudLocalizedText(lang, "已终止", "Terminated")
+		wn.node.ActionLabel = model.LocalizedText(lang, "已终止", "Terminated")
 	case !hasLiveRegistry && wn.hasPending && wn.lastPendingMs > 0 && nowMs-wn.lastPendingMs <= hudSubagentPendingStaleMs:
 		wn.node.Status = "streaming"
-		wn.node.ActionLabel = hudLocalizedText(lang, "等待响应", "Waiting")
+		wn.node.ActionLabel = model.LocalizedText(lang, "等待响应", "Waiting")
 	case wn.lastErrKind != "":
 		wn.node.Status = "error"
 		wn.node.ActionLabel = formatHUDSubagentErrorShort(wn.lastErrKind, wn.lastErrCode, lang)
 	default:
 		wn.node.Status = "done"
-		wn.node.ActionLabel = hudLocalizedText(lang, "已完成", "Done")
+		wn.node.ActionLabel = model.LocalizedText(lang, "已完成", "Done")
 	}
 }

@@ -76,7 +76,7 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 	}
 	titleReq := req.TitleRequest
 	if strings.TrimSpace(titleReq.Conversation) == "" {
-		return nil, fmt.Errorf("%s", optimizeText(req.Language, "没有可用于生成标题的会话内容", "No session content available for title generation"))
+		return nil, fmt.Errorf("%s", model.LocalizedText(req.Language, "没有可用于生成标题的会话内容", "No session content available for title generation"))
 	}
 	if titleReq.RequestedCount <= 0 {
 		titleReq.RequestedCount = targetTitleCandidates
@@ -90,7 +90,7 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 	parseTitles := func(rawText string, emptyErrZh, emptyErrEn string) ([]string, error) {
 		titles := sanitizeTitleCandidates(ParseLlmTitleResponse(rawText), req.IsZh, titleReq.CurrentTitle, titleReq.RejectedTitles)
 		if len(titles) == 0 {
-			return nil, fmt.Errorf("%s", optimizeText(req.Language, emptyErrZh, emptyErrEn))
+			return nil, fmt.Errorf("%s", model.LocalizedText(req.Language, emptyErrZh, emptyErrEn))
 		}
 		if len(titles) > titleReq.RequestedCount {
 			titles = titles[:titleReq.RequestedCount]
@@ -118,7 +118,7 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		func(raw []byte) ([]string, error) {
 			content := extractChatCompletionContent(raw)
 			if content == "" {
-				return nil, fmt.Errorf("%s", optimizeText(req.Language, "本地代理响应中没有可用的标题内容", "Local proxy response has no usable title content"))
+				return nil, fmt.Errorf("%s", model.LocalizedText(req.Language, "本地代理响应中没有可用的标题内容", "Local proxy response has no usable title content"))
 			}
 			return parseTitles(content, "未能从本地代理响应中解析出有效标题", "Failed to parse valid session titles from local proxy response")
 		},

@@ -130,7 +130,7 @@ func executeAuxiliaryText[T any](
 
 	modelID := strings.TrimSpace(req.ModelID)
 	if modelID == "" {
-		return zero, 0, errors.New(optimizeText(req.Language, spec.MissingModelZh, spec.MissingModelEn))
+		return zero, 0, errors.New(model.LocalizedText(req.Language, spec.MissingModelZh, spec.MissingModelEn))
 	}
 
 	client := network.WithTimeoutClient(req.HTTPClient, timeout)
@@ -139,20 +139,20 @@ func executeAuxiliaryText[T any](
 	if req.ForceLocalProxy {
 		localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
 		if localProxy == "" {
-			return zero, 0, fmt.Errorf(optimizeText(req.Language,
+			return zero, 0, fmt.Errorf(model.LocalizedText(req.Language,
 				"本地代理网关未运行，无法调用模型 %s，请开启网关或%s",
 				"Local proxy gateway is not running, cannot call model %s; start the gateway or %s"),
-				modelID, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn))
+				modelID, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn))
 		}
 		res, err := callLocalProxyAuxiliaryText(ctx, localProxy, modelID, client, req, spec, parseLocalProxy)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, context.DeadlineExceeded)
 			}
-			return zero, 0, fmt.Errorf(optimizeText(req.Language,
+			return zero, 0, fmt.Errorf(model.LocalizedText(req.Language,
 				"模型 %s 调用失败: %w，%s",
 				"Model %s call failed: %w; %s"),
-				modelID, err, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn))
+				modelID, err, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn))
 		}
 		return res, time.Since(start).Milliseconds(), nil
 	}
@@ -162,10 +162,10 @@ func executeAuxiliaryText[T any](
 
 func wrapAuxiliaryTimeoutError(lang string, spec AuxiliaryTextSpec, timeout time.Duration, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf(optimizeText(lang,
+		return fmt.Errorf(model.LocalizedText(lang,
 			"%s超时（总上限 %d 秒），请检查网络连接或更换更快的 Flash 模型: %w",
 			"%s timed out (%ds limit); check your network or try a faster Flash model: %w",
-		), optimizeText(lang, spec.ActionZh, spec.ActionEn), timeout/time.Second, err)
+		), model.LocalizedText(lang, spec.ActionZh, spec.ActionEn), timeout/time.Second, err)
 	}
 	return err
 }
@@ -205,8 +205,8 @@ func executeOfficialAuxiliaryText[T any](
 		if i > 0 && !waitAuxiliaryRetryDelay(ctx) {
 			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
 				return zero, 0, fmt.Errorf(
-					optimizeText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
-					modelID, lastErr, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+					model.LocalizedText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
+					modelID, lastErr, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
 				)
 			}
 			return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, ctx.Err())
@@ -214,8 +214,8 @@ func executeOfficialAuxiliaryText[T any](
 		if err := ctx.Err(); err != nil {
 			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
 				return zero, 0, fmt.Errorf(
-					optimizeText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
-					modelID, lastErr, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+					model.LocalizedText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
+					modelID, lastErr, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
 				)
 			}
 			return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, err)
@@ -240,17 +240,17 @@ func executeOfficialAuxiliaryText[T any](
 			return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, context.DeadlineExceeded)
 		}
 		return zero, 0, fmt.Errorf(
-			optimizeText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
-			modelID, lastErr, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+			model.LocalizedText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
+			modelID, lastErr, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
 		)
 	}
 	return zero, 0, fmt.Errorf(
-		optimizeText(
+		model.LocalizedText(
 			req.Language,
 			"当前没有可用于模型 %s 的健康账号或可用配额，%s",
 			"No healthy account or quota available for model %s; %s",
 		),
-		modelID, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+		modelID, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
 	)
 }
 
@@ -357,17 +357,17 @@ func callLocalProxyAuxiliaryText[T any](
 		attempt.StatusCode = resp.StatusCode
 	}
 	if err != nil {
-		return result, fmt.Errorf(optimizeText(lang, "本地代理%s请求失败: %w", "Local proxy %s request failed: %w"), optimizeText(lang, spec.ActionZh, strings.ToLower(spec.ActionEn)), err)
+		return result, fmt.Errorf(model.LocalizedText(lang, "本地代理%s请求失败: %w", "Local proxy %s request failed: %w"), model.LocalizedText(lang, spec.ActionZh, strings.ToLower(spec.ActionEn)), err)
 	}
 	defer resp.Body.Close()
 
-	raw, err := readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "本地代理"+spec.ActionZh+"响应", "Local proxy "+strings.ToLower(spec.ActionEn)+" response"), lang)
+	raw, err := readOptimizeBodyWithLimit(resp.Body, model.LocalizedText(lang, "本地代理"+spec.ActionZh+"响应", "Local proxy "+strings.ToLower(spec.ActionEn)+" response"), lang)
 	attempt.ResponseBody = raw
 	if err != nil {
 		return result, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return result, fmt.Errorf(optimizeText(lang, "本地代理返回 HTTP %d: %s", "Local proxy returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
+		return result, fmt.Errorf(model.LocalizedText(lang, "本地代理返回 HTTP %d: %s", "Local proxy returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 
 	return parseLocalProxy(raw)
@@ -424,7 +424,7 @@ func postCloudCodeJSONAttemptWithAction(
 		attempt.StatusCode = resp.StatusCode
 	}
 	if err != nil {
-		return nil, fmt.Errorf(optimizeText(lang, "%s请求失败: %w", "%s request failed: %w"), optimizeText(lang, actionZh, actionEn), err)
+		return nil, fmt.Errorf(model.LocalizedText(lang, "%s请求失败: %w", "%s request failed: %w"), model.LocalizedText(lang, actionZh, actionEn), err)
 	}
 	defer resp.Body.Close()
 
@@ -438,10 +438,10 @@ func postCloudCodeJSONAttemptWithAction(
 			// 保持调用方原有 HTTP 错误语义，回调额外保留错误响应读取时的取消/超时。
 			attempt.Err = readErr
 		}
-		return rawErr, fmt.Errorf(optimizeText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
+		return rawErr, fmt.Errorf(model.LocalizedText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
 	}
 
-	return readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, actionZh+"响应", actionEn+" response"), lang)
+	return readOptimizeBodyWithLimit(resp.Body, model.LocalizedText(lang, actionZh+"响应", actionEn+" response"), lang)
 }
 
 func parseHTTPHeaderRetryAfterMs(raw string) int64 {

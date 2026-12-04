@@ -64,13 +64,6 @@ func NormalizePromptOptimizeStyle(style string) string {
 	return model.NormalizeComposerHUDConfig(model.ComposerHUDConfig{OptimizeStyle: style}).OptimizeStyle
 }
 
-func optimizeText(lang, zh, en string) string {
-	if model.IsEnglishLanguage(lang) {
-		return en
-	}
-	return zh
-}
-
 var promptOptimizeAuxiliarySpec = AuxiliaryTextSpec{
 	Purpose:           "prompt_optimize",
 	Temperature:       0.2,
@@ -94,10 +87,10 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	}
 	rawText := strings.TrimSpace(req.Text)
 	if rawText == "" {
-		return nil, errors.New(optimizeText(req.Language, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
+		return nil, errors.New(model.LocalizedText(req.Language, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
 	}
 	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
-		return nil, errors.New(optimizeText(req.Language,
+		return nil, errors.New(model.LocalizedText(req.Language,
 			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
 			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
 	}
@@ -134,18 +127,18 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 		func(respBytes []byte) (string, error) {
 			cleaned := finishOptimized(extractOptimizeResponseText(respBytes))
 			if cleaned == "" {
-				return "", fmt.Errorf("%s", optimizeText(req.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
+				return "", fmt.Errorf("%s", model.LocalizedText(req.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
 			}
 			return cleaned, nil
 		},
 		func(raw []byte) (string, error) {
 			content := extractChatCompletionContent(raw)
 			if content == "" {
-				return "", fmt.Errorf("%s", optimizeText(req.Language, "本地代理响应中没有可用优化内容", "Local proxy response has no usable optimization content"))
+				return "", fmt.Errorf("%s", model.LocalizedText(req.Language, "本地代理响应中没有可用优化内容", "Local proxy response has no usable optimization content"))
 			}
 			cleaned := finishOptimized(content)
 			if cleaned == "" {
-				return "", fmt.Errorf("%s", optimizeText(req.Language, "未能从本地代理响应中解析出有效优化提示词", "Failed to parse an optimized prompt from local proxy response"))
+				return "", fmt.Errorf("%s", model.LocalizedText(req.Language, "未能从本地代理响应中解析出有效优化提示词", "Failed to parse an optimized prompt from local proxy response"))
 			}
 			return cleaned, nil
 		},
