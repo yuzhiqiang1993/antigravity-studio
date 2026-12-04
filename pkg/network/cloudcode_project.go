@@ -231,6 +231,33 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 	return projectID, nil
 }
 
+// PostLimitedBearerJSON 发送 Bearer JSON POST，并原样返回状态码与响应体。
+// 传输失败时状态码为 0；读体失败时仍带回已收到的状态码。超过 maxBytes 时使用 tooLargeFormat。
+func PostLimitedBearerJSON(ctx context.Context, client CloudCodeHTTPDoer, endpoint, token, ua, body string, maxBytes int, tooLargeFormat string) (string, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewBufferString(body))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
+	if err != nil {
+		return "", resp.StatusCode, err
+	}
+	if len(data) > maxBytes {
+		return "", resp.StatusCode, fmt.Errorf(tooLargeFormat, maxBytes)
+	}
+	return string(data), resp.StatusCode, nil
+}
+
 // postCloudCodeJSON 发送 Cloud Code JSON POST，并按传输、HTTP、读体和 JSON 形态分类错误。
 // action 只进入错误文案；invalidJSON 是无效成功响应的具体说明。
 func postCloudCodeJSON(

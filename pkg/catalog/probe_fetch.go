@@ -1,11 +1,9 @@
 package catalog
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -328,28 +326,7 @@ func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, 
 	if uaErr != nil {
 		return "", 0, uaErr
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogResponseBytes+1))
-	if err != nil {
-		return "", resp.StatusCode, err
-	}
-	if len(data) > maxCatalogResponseBytes {
-		return "", resp.StatusCode, fmt.Errorf("官方接口响应超过 %d 字节限制", maxCatalogResponseBytes)
-	}
-	return string(data), resp.StatusCode, nil
+	return network.PostLimitedBearerJSON(ctx, p.httpClient, url, token, ua, body, maxCatalogResponseBytes, "官方接口响应超过 %d 字节限制")
 }
 
 // envVar 读取环境变量（独立包装便于测试替换）。

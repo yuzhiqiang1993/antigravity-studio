@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -255,28 +254,7 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 	if err != nil {
 		return "", 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))
-	if err != nil {
-		return "", resp.StatusCode, err
-	}
-	if len(data) > maxQuotaResponseBytes {
-		return "", resp.StatusCode, fmt.Errorf("额度接口响应超过 %d 字节限制", maxQuotaResponseBytes)
-	}
-	return string(data), resp.StatusCode, nil
+	return network.PostLimitedBearerJSON(ctx, client, url, token, ua, body, maxQuotaResponseBytes, "额度接口响应超过 %d 字节限制")
 }
 
 // hasValidationChallengeMarker 在排除明确的 scope 错误后判断是否需要安全验证。
