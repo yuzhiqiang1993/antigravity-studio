@@ -36,20 +36,20 @@ func backgroundTierReuseSnapshot(ctx context.Context) *model.AccountQuotaSnapsho
 }
 
 type quotaFetch struct {
-	fetcher           *Fetcher
-	account           model.AccountInfo
-	client            *http.Client
-	token             string
-	projectID         string
-	lead              loadCodeAssistResult
+	fetcher             *Fetcher
+	account             model.AccountInfo
+	client              *http.Client
+	token               string
+	projectID           string
+	lead                loadCodeAssistResult
 	tierName            *string
 	groups              []model.QuotaGroup
 	bankedResets        []model.BankedQuotaReset
 	modelAvailabilities map[string]model.ModelAvailabilityState
 	models              []model.ModelQuotaInfo
-	lastErr           error // includes recoverable failures from earlier hosts or stages
-	skippedLoadTier   bool
-	projectInvalidErr bool
+	lastErr             error // includes recoverable failures from earlier hosts or stages
+	skippedLoadTier     bool
+	projectInvalidErr   bool
 }
 
 func (q *quotaFetch) canSkipLoadTier(existing *model.AccountQuotaSnapshot) bool {
@@ -167,6 +167,19 @@ func evictIdleConnections(client *http.Client) {
 	}
 }
 
+func errQuotaUnauthorized() error {
+	return fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+}
+
+func (q *quotaFetch) noteTransportFailure(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	evictIdleConnections(q.client)
+	q.lastErr = err
+	return nil
+}
+
 func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	loadCodeAssistOK := false
 	lastLoadBody := ""
@@ -176,15 +189,13 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:loadCodeAssist", q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
+			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
 				return nil, ctxErr
 			}
-			evictIdleConnections(q.client)
-			q.lastErr = err
 			continue
 		}
 		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			return nil, errQuotaUnauthorized()
 		}
 		if status == http.StatusForbidden {
 			if snapshot, err := q.checkForbidden("loadCodeAssist", body, true); snapshot != nil || err != nil {
@@ -273,7 +284,7 @@ func (q *quotaFetch) resolveMissingTierProject(ctx context.Context, host, loadBo
 	if err != nil {
 		if httpErr, ok := network.IsCloudCodeProjectHTTPError(err); ok {
 			if httpErr.StatusCode == http.StatusUnauthorized {
-				return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+				return nil, errQuotaUnauthorized()
 			}
 			if httpErr.StatusCode == http.StatusForbidden {
 				rawBody := httpErr.RawBody
@@ -303,15 +314,13 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:retrieveUserQuotaSummary", q.token, reqBody)
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
+			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
 				return nil, ctxErr
 			}
-			evictIdleConnections(q.client)
-			q.lastErr = err
 			continue
 		}
 		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			return nil, errQuotaUnauthorized()
 		}
 		if status == http.StatusForbidden {
 			if snapshot, err := q.checkForbidden("retrieveUserQuotaSummary", body, true); snapshot != nil || err != nil {
@@ -353,18 +362,16 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:fetchAvailableModels", q.token, reqBody)
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
+			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
 				return nil, ctxErr
 			}
-			evictIdleConnections(q.client)
 			stage3Err = err
-			q.lastErr = err
 			log.Printf("[Quota] %s (%s) fetchAvailableModels 请求异常 (%s, attempt=%d): %v",
 				q.account.Profile.Email, q.account.ID, host, attempt+1, err)
 			continue
 		}
 		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			return nil, errQuotaUnauthorized()
 		}
 		if status == http.StatusForbidden {
 			// 局部非核心端点 403 隔离：阶段 2 已成功且非致命封禁时不把整个快照标记为 forbidden
@@ -481,14 +488,14 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 	sortModelQuotaWindows(q.models)
 
 	snapshot := &model.AccountQuotaSnapshot{
-		AccountID:      q.account.ID,
-		Email:          q.account.Profile.Email,
-		FetchedAt:      time.Now().UnixMilli(),
-		TierName:       q.tierName,
-		Tier:           q.lead.Tier,
-		IsPro:          q.lead.IsPro,
-		ProChannelTier: proChannelTierOf(q.lead.IsPro),
-		AICredits:      q.lead.AICredits,
+		AccountID:           q.account.ID,
+		Email:               q.account.Profile.Email,
+		FetchedAt:           time.Now().UnixMilli(),
+		TierName:            q.tierName,
+		Tier:                q.lead.Tier,
+		IsPro:               q.lead.IsPro,
+		ProChannelTier:      proChannelTierOf(q.lead.IsPro),
+		AICredits:           q.lead.AICredits,
 		Models:              q.models,
 		Groups:              q.groups,
 		BankedResets:        q.bankedResets,
