@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
+import { OptionalFieldBadge } from './VertexAuthSection';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import {
   customMapping,
@@ -250,15 +251,7 @@ function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: Ret
           <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
             {s.reasoningCustomValue}
           </span>
-          <span
-            className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
-              color: 'var(--md-sys-color-on-surface-variant, #475569)',
-            }}
-          >
-            {s.reasoningOptional}
-          </span>
+          <OptionalFieldBadge label={s.reasoningOptional} />
         </div>
 
         <DialogInputField
