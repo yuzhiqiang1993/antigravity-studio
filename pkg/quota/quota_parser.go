@@ -102,12 +102,8 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 }
 
 func boolField(obj map[string]any, keys ...string) bool {
-	for _, key := range keys {
-		if v, ok := obj[key].(bool); ok {
-			return v
-		}
-	}
-	return false
+	value, _ := model.FirstMapBool(obj, keys...)
+	return value
 }
 
 func hasReplacementTarget(obj map[string]any) bool {

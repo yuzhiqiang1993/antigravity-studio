@@ -196,10 +196,8 @@ func itemFloat(obj map[string]any, keys ...string) *float64 {
 }
 
 func itemBool(obj map[string]any, keys ...string) *bool {
-	for _, k := range keys {
-		if v, ok := obj[k].(bool); ok {
-			return &v
-		}
+	if value, ok := model.FirstMapBool(obj, keys...); ok {
+		return &value
 	}
 	return nil
 }
