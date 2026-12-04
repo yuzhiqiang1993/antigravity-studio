@@ -172,15 +172,7 @@ func cleanSessionDisplayTitle(raw string) string {
 }
 
 func dedupeSessionPaths(paths []string) []string {
-	seen := make(map[string]bool, len(paths))
-	out := make([]string, 0, len(paths))
-	for _, path := range paths {
-		if path == "" || seen[path] {
-			continue
-		}
-		seen[path] = true
-		out = append(out, path)
-	}
+	out := session.UniqueNonEmptyPaths(paths)
 	if len(out) == 0 {
 		return nil
 	}

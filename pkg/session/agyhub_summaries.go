@@ -435,20 +435,25 @@ func isValidWorkspaceURI(uri string) bool {
 	return len(uri) >= 3 && uri[1] == ':' && (uri[2] == '/' || uri[2] == '\\')
 }
 
+// UniqueNonEmptyPaths 按原顺序去掉空字符串和重复路径。结果可能是空切片。
+func UniqueNonEmptyPaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if path == "" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		out = append(out, path)
+	}
+	return out
+}
+
 func dedupePaths(paths []string) []string {
 	if len(paths) == 0 {
 		return nil
 	}
-	seen := make(map[string]bool, len(paths))
-	out := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if p == "" || seen[p] {
-			continue
-		}
-		seen[p] = true
-		out = append(out, p)
-	}
-	return out
+	return UniqueNonEmptyPaths(paths)
 }
 
 func readProtoFields(buffer []byte) []model.ProtoField {
