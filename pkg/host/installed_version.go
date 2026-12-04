@@ -384,18 +384,11 @@ func DetectInstalledHostsLocal(ctx context.Context, customPaths map[string]strin
 		if ctx.Err() != nil {
 			break
 		}
-		custom := strings.TrimSpace(customPaths[hostType])
-		if custom == "" && hostType == model.HostTypeExtension {
-			custom = strings.TrimSpace(customPaths[model.HostTypeVSCode])
-		}
+		custom := customPathWithExtensionAlias(hostType, customPaths[hostType], customPaths[model.HostTypeVSCode])
 		status := model.HostDetailedStatus{Type: hostType}
 		installation, installErr := resolveHostInstallation(ctx, hostType, custom)
 		if installErr == nil {
-			status.IsInstalled = true
-			status.InstallPath = installation.Executable
-			if runtime.GOOS == "darwin" && hostType != model.HostTypeCLI {
-				status.InstallPath = installation.Root
-			}
+			applyResolvedInstallation(&status, hostType, installation)
 		}
 		switch hostType {
 		case model.HostTypeCLI:

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
@@ -136,21 +135,14 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		TargetEndpoint:   targetEndpoint,
 		ProxyEndpoint:    targetEndpoint,
 	}
-	custom := m.customPath(hostType)
-	if custom == "" && hostType == model.HostTypeExtension {
-		custom = m.customPath(model.HostTypeVSCode)
-	}
+	custom := customPathWithExtensionAlias(hostType, m.customPath(hostType), m.customPath(model.HostTypeVSCode))
 	if custom != "" {
 		status.CustomPath = &custom
 	}
 	var configuredEndpoint string
 	installation, installErr := resolveHostInstallation(ctx, hostType, custom)
 	if installErr == nil {
-		status.IsInstalled = true
-		status.InstallPath = installation.Executable
-		if runtime.GOOS == "darwin" && hostType != model.HostTypeCLI {
-			status.InstallPath = installation.Root
-		}
+		applyResolvedInstallation(&status, hostType, installation)
 	}
 	if pidHostType == model.HostTypeVSCode {
 		setExtensionInstallation(&status, custom)

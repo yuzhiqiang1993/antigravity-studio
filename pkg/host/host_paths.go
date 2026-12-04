@@ -14,6 +14,25 @@ import (
 
 type hostInstallation struct{ Root, Executable string }
 
+// customPathWithExtensionAlias 读取宿主自定义路径；扩展未单独配置时沿用 VS Code 路径。
+func customPathWithExtensionAlias(hostType model.HostType, primary, alias string) string {
+	custom := strings.TrimSpace(primary)
+	if custom == "" && hostType == model.HostTypeExtension {
+		custom = strings.TrimSpace(alias)
+	}
+	return custom
+}
+
+// applyResolvedInstallation 把已解析的安装位置写入探测状态。
+// macOS 上除 CLI 外，对外展示的是应用包根目录。
+func applyResolvedInstallation(status *model.HostDetailedStatus, hostType model.HostType, installation hostInstallation) {
+	status.IsInstalled = true
+	status.InstallPath = installation.Executable
+	if runtime.GOOS == "darwin" && hostType != model.HostTypeCLI {
+		status.InstallPath = installation.Root
+	}
+}
+
 // Settings and account snapshots share the state-db resolver's platform/XDG base.
 func hostSettingsPath(hostType model.HostType) (string, error) {
 	if hostType == model.HostTypeExtension {
