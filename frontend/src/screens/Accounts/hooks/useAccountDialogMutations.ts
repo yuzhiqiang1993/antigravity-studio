@@ -9,23 +9,15 @@ import { useConfigStore } from '../../../stores/useConfigStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { maskEmail, type AccountProxyConfig } from '../../../domain/quota/types';
 import type { buildSwitchConfirmPayload } from '../dialogs/AccountSwitchDialog';
+import type { AccountSwitchBridge } from '../useAccountSwitchFeedback';
 
 type AccountSwitchConfirmPayload = ReturnType<typeof buildSwitchConfirmPayload>;
 
-export interface AccountDialogMutationsParams {
+export interface AccountDialogMutationsParams extends AccountSwitchBridge {
   onRefresh: () => void;
   accountToSwitch: AccountInfo | null;
   setAccountToSwitch: (acc: AccountInfo | null) => void;
   setShowSwitchModal: (show: boolean) => void;
-  switchingAccountId: string | null;
-  setSwitchingAccountId: (id: string | null) => void;
-  beginSwitchFeedback: (accountId: string) => number;
-  finishSwitchFeedback: (
-    accountId: string,
-    feedbackId: number,
-    summary: string,
-    kind: 'SUCCESS' | 'WARNING' | 'ERROR',
-  ) => void;
   refreshHostActiveEmails: () => Promise<void>;
   refreshServingState: () => Promise<void>;
   isPrivacyMode: boolean;

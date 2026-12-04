@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountOperationFeedback } from '../../domain/quota/types';
 
-export interface UseAccountSwitchFeedbackResult {
+export interface AccountSwitchBridge {
   switchingAccountId: string | null;
   setSwitchingAccountId: React.Dispatch<React.SetStateAction<string | null>>;
-  switchFeedbackByAccountId: Record<string, AccountOperationFeedback>;
   beginSwitchFeedback: (accountId: string) => number;
   finishSwitchFeedback: (
     accountId: string,
@@ -12,6 +11,10 @@ export interface UseAccountSwitchFeedbackResult {
     message: string,
     kind: 'SUCCESS' | 'WARNING' | 'ERROR'
   ) => void;
+}
+
+export interface UseAccountSwitchFeedbackResult extends AccountSwitchBridge {
+  switchFeedbackByAccountId: Record<string, AccountOperationFeedback>;
 }
 
 /**
