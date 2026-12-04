@@ -55,21 +55,27 @@ func (p *AccountPool) SelectAccountWithContext(
 	return cloneSelectedDecision(decision), err
 }
 
+func (p *AccountPool) currentSelectionAccounts() ([]model.AccountInfo, error) {
+	p.mu.RLock()
+	accStore := p.accountStore
+	p.mu.RUnlock()
+	if accStore == nil {
+		return nil, fmt.Errorf("account store is nil")
+	}
+	accounts := accStore.AccountsSnapshotReadOnly()
+	if len(accounts) == 0 {
+		return nil, nil
+	}
+	return accounts, nil
+}
+
 func (p *AccountPool) selectAccountWithContext(
 	ctx context.Context,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
-	p.mu.RLock()
-	accStore := p.accountStore
-	p.mu.RUnlock()
-
-	if accStore == nil {
-		return nil, fmt.Errorf("account store is nil")
-	}
-
-	allAccounts := accStore.AccountsSnapshotReadOnly()
-	if len(allAccounts) == 0 {
-		return nil, nil
+	allAccounts, err := p.currentSelectionAccounts()
+	if err != nil || len(allAccounts) == 0 {
+		return nil, err
 	}
 	if host, disabled := p.disabledHostAccount(allAccounts, dCtx); disabled {
 		return disabledHostDecision(host)
@@ -294,16 +300,9 @@ func (p *AccountPool) selectNextAfterFailure(
 	if failedAccountID != "" {
 		dCtx.FailedAccountIDs = append(slices.Clone(dCtx.FailedAccountIDs), failedAccountID)
 	}
-	p.mu.RLock()
-	accStore := p.accountStore
-	p.mu.RUnlock()
-
-	if accStore == nil {
-		return nil, fmt.Errorf("account store is nil")
-	}
-	allAccounts := accStore.AccountsSnapshotReadOnly()
-	if len(allAccounts) == 0 {
-		return nil, nil
+	allAccounts, err := p.currentSelectionAccounts()
+	if err != nil || len(allAccounts) == 0 {
+		return nil, err
 	}
 
 	quotas := p.getQuotas()
