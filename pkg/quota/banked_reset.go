@@ -371,7 +371,7 @@ func (f *Fetcher) executeClaimBankedReset(
 					return BankedQuotaResetOutcome{}, fmt.Errorf("Access Token 已失效且续签失败: %w", refreshErr)
 				}
 			}
-			return BankedQuotaResetOutcome{}, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+			return BankedQuotaResetOutcome{}, errQuotaUnauthorized()
 		}
 		if status < 200 || status >= 300 {
 			summary := network.SummarizeCloudCodeErrorBody(body, 200)
