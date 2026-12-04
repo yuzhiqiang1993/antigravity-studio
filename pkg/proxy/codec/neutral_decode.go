@@ -60,7 +60,6 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 				if !ok {
 					continue
 				}
-				fn, _ := mapValue(tool, "function")
 				toolIndex := toolPos
 				if idx, ok := intValue(tool, "index"); ok {
 					toolIndex = idx
@@ -70,11 +69,7 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 					Index:     choiceIndex,
 					ToolIndex: toolIndex,
 				}
-				if fn != nil {
-					chunk.ToolName = stringValue(fn, "name")
-					chunk.ArgsText = stringValue(fn, "arguments")
-				}
-				chunk.ToolID = stringValue(tool, "id")
+				applyOpenAIToolFields(&chunk, tool)
 				chunks = append(chunks, chunk)
 			}
 		}
@@ -97,6 +92,14 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 	}
 
 	return chunks, nil
+}
+
+func applyOpenAIToolFields(chunk *NeutralChunk, tool map[string]any) {
+	if fn, _ := mapValue(tool, "function"); fn != nil {
+		chunk.ToolName = stringValue(fn, "name")
+		chunk.ArgsText = stringValue(fn, "arguments")
+	}
+	chunk.ToolID = stringValue(tool, "id")
 }
 
 // DecodeOpenAIChatResponse 解析非流式响应体。
@@ -142,18 +145,13 @@ func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
 				if !ok {
 					continue
 				}
-				fn, _ := mapValue(tool, "function")
 				chunk := NeutralChunk{
 					Kind:       NeutralChunkToolCall,
 					Index:      choiceIndex,
 					ToolIndex:  toolPos,
 					IsComplete: true,
 				}
-				if fn != nil {
-					chunk.ToolName = stringValue(fn, "name")
-					chunk.ArgsText = stringValue(fn, "arguments")
-				}
-				chunk.ToolID = stringValue(tool, "id")
+				applyOpenAIToolFields(&chunk, tool)
 				chunks = append(chunks, chunk)
 			}
 		}
