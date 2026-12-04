@@ -113,8 +113,7 @@ func executeSessionTitleGeneration(
 	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, sessionID, clientSource, forceLocalProxy)
 	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
 
-	if !forceLocalProxy && execCtx.Account == nil && len(execCtx.Accounts) == 0 && execCtx.NoAccountReason != "" {
-		cause := fmt.Errorf("%s", execCtx.NoAccountReason)
+	if cause := auxiliaryMissingAccountCause(execCtx, forceLocalProxy); cause != nil {
 		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 		}, "", execCtx.Decision, execCtx.HostAccountEmail)
@@ -145,12 +144,8 @@ func executeSessionTitleGeneration(
 	})
 	if err != nil {
 		if attempts == 0 {
-			cause := err
-			if opCtx.Err() != nil {
-				cause = opCtx.Err()
-			}
 			recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
-				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
+				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
 			}, "", execCtx.Decision, execCtx.HostAccountEmail)
 		}
 		source, message := auxiliaryActivityError(studioAuxLogSpecSessionTitle, err, 0)

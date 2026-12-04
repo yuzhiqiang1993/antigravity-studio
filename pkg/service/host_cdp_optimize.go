@@ -97,8 +97,7 @@ func optimizePromptWithEndpoint(
 	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, convID, clientSource, forceLocalProxy)
 	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
 
-	if !forceLocalProxy && execCtx.Account == nil && len(execCtx.Accounts) == 0 && execCtx.NoAccountReason != "" {
-		cause := errors.New(execCtx.NoAccountReason)
+	if cause := auxiliaryMissingAccountCause(execCtx, forceLocalProxy); cause != nil {
 		recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 		}, execCtx.Decision, execCtx.HostAccountEmail)
@@ -125,12 +124,8 @@ func optimizePromptWithEndpoint(
 	})
 	if err != nil {
 		if attempts == 0 {
-			cause := err
-			if opCtx.Err() != nil {
-				cause = opCtx.Err()
-			}
 			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
-				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
+				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
 			}, execCtx.Decision, execCtx.HostAccountEmail)
 		}
 		source, message := optimizeActivityError(err, 0)
