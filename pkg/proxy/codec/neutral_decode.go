@@ -74,14 +74,8 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 			}
 		}
 
-		if reason, ok := choice["finish_reason"].(string); ok && reason != "" {
-			finish := reason
-			chunks = append(chunks, NeutralChunk{
-				Kind:         NeutralChunkCompleted,
-				Index:        choiceIndex,
-				FinishReason: &finish,
-				Usage:        usage,
-			})
+		if next, finished := appendOpenAIFinishReason(chunks, choice, choiceIndex, usage); finished {
+			chunks = next
 		} else if usage != nil {
 			chunks = append(chunks, NeutralChunk{
 				Kind:  NeutralChunkCompleted,
@@ -92,6 +86,20 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 	}
 
 	return chunks, nil
+}
+
+func appendOpenAIFinishReason(chunks []NeutralChunk, choice map[string]any, choiceIndex int, usage *NeutralUsage) ([]NeutralChunk, bool) {
+	reason, ok := choice["finish_reason"].(string)
+	if !ok || reason == "" {
+		return chunks, false
+	}
+	finish := reason
+	return append(chunks, NeutralChunk{
+		Kind:         NeutralChunkCompleted,
+		Index:        choiceIndex,
+		FinishReason: &finish,
+		Usage:        usage,
+	}), true
 }
 
 func applyOpenAIToolFields(chunk *NeutralChunk, tool map[string]any) {
@@ -155,15 +163,7 @@ func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
 				chunks = append(chunks, chunk)
 			}
 		}
-		if reason, ok := choice["finish_reason"].(string); ok && reason != "" {
-			finish := reason
-			chunks = append(chunks, NeutralChunk{
-				Kind:         NeutralChunkCompleted,
-				Index:        choiceIndex,
-				FinishReason: &finish,
-				Usage:        usage,
-			})
-		}
+		chunks, _ = appendOpenAIFinishReason(chunks, choice, choiceIndex, usage)
 	}
 
 	if len(chunks) == 0 || (usage != nil && !hasCompleted(chunks)) {
