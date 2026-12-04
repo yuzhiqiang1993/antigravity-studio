@@ -3,9 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { useTranslation } from '../../../i18n';
 
-export interface ProviderAdvancedSectionProps {
-  showAdvanced: boolean;
-  onToggleAdvanced: () => void;
+export interface ProviderAdvancedFields {
   modelsEndpoint: string;
   onModelsEndpointChange: (value: string) => void;
   generateEndpoint: string;
@@ -19,6 +17,11 @@ export interface ProviderAdvancedSectionProps {
   maxRetriesText: string;
   onMaxRetriesTextChange: (value: string) => void;
   isFetching: boolean;
+}
+
+export interface ProviderAdvancedSectionProps extends ProviderAdvancedFields {
+  showAdvanced: boolean;
+  onToggleAdvanced: () => void;
 }
 
 function ProviderNetworkFields(props: ProviderAdvancedSectionProps) {

@@ -16,11 +16,11 @@ import {
   type GoogleCloudFieldsProps,
   type VertexAuthMode,
 } from './VertexAuthSection';
-import { ProviderAdvancedSection } from './ProviderAdvancedSection';
+import { ProviderAdvancedSection, type ProviderAdvancedFields } from './ProviderAdvancedSection';
 
 export type { GoogleCloudFieldsProps, VertexAuthMode };
 
-export interface ProviderConnectionStepProps {
+export interface ProviderConnectionStepProps extends ProviderAdvancedFields {
   name: string;
   onNameChange: (value: string) => void;
   protocol: ProviderProtocol;
@@ -29,20 +29,7 @@ export interface ProviderConnectionStepProps {
   onBaseUrlChange: (value: string) => void;
   apiKey: string;
   onApiKeyChange: (value: string) => void;
-  modelsEndpoint: string;
-  onModelsEndpointChange: (value: string) => void;
-  generateEndpoint: string;
-  onGenerateEndpointChange: (value: string) => void;
-  connectTimeoutSeconds: string;
-  onConnectTimeoutSecondsChange: (value: string) => void;
-  streamIdleTimeoutSeconds: string;
-  onStreamIdleTimeoutSecondsChange: (value: string) => void;
-  requestTimeoutSeconds: string;
-  onRequestTimeoutSecondsChange: (value: string) => void;
-  maxRetriesText: string;
-  onMaxRetriesTextChange: (value: string) => void;
   fetchError: string | null;
-  isFetching: boolean;
   /** 规范化失焦回调（由父级统一调用 normalizeBaseUrl） */
   onBaseUrlBlur: (value: string) => void;
   onSkipFetch?: (() => void) | null;
@@ -269,19 +256,12 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = (pr
       <ProviderAdvancedSection
         showAdvanced={showAdvanced}
         onToggleAdvanced={() => setShowAdvanced((open) => !open)}
-        modelsEndpoint={modelsEndpoint}
-        onModelsEndpointChange={onModelsEndpointChange}
-        generateEndpoint={generateEndpoint}
-        onGenerateEndpointChange={onGenerateEndpointChange}
-        connectTimeoutSeconds={connectTimeoutSeconds}
-        onConnectTimeoutSecondsChange={onConnectTimeoutSecondsChange}
-        streamIdleTimeoutSeconds={streamIdleTimeoutSeconds}
-        onStreamIdleTimeoutSecondsChange={onStreamIdleTimeoutSecondsChange}
-        requestTimeoutSeconds={requestTimeoutSeconds}
-        onRequestTimeoutSecondsChange={onRequestTimeoutSecondsChange}
-        maxRetriesText={maxRetriesText}
-        onMaxRetriesTextChange={onMaxRetriesTextChange}
-        isFetching={isFetching}
+        {...{
+          modelsEndpoint, onModelsEndpointChange, generateEndpoint, onGenerateEndpointChange,
+          connectTimeoutSeconds, onConnectTimeoutSecondsChange, streamIdleTimeoutSeconds,
+          onStreamIdleTimeoutSecondsChange, requestTimeoutSeconds, onRequestTimeoutSecondsChange,
+          maxRetriesText, onMaxRetriesTextChange, isFetching,
+        } satisfies ProviderAdvancedFields}
       />
 
       {/* 错误提示 */}
