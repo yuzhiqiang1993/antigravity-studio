@@ -13,8 +13,7 @@ import {
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/StudioSegmented';
-import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
-import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
+import { AccountWakeStepSelectView, type AccountWakeAccountSelection } from './AccountWakeStepSelectView';
 import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
 import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';
 import {
@@ -201,23 +200,12 @@ export const AccountWakeNavigationBar: React.FC<AccountWakeNavigationBarProps> =
   );
 };
 
-export interface AccountWakeStepContentProps {
+export interface AccountWakeStepContentProps extends AccountWakeAccountSelection {
   currentStep: AccountWakeStep;
   accounts: AccountInfo[];
-  filteredAccounts: AccountInfo[];
   selectedAccounts: AccountInfo[];
   selectedCount: number;
-  progress: AccountWakeProgress;
-  quotas: Record<string, AccountQuotaSnapshot>;
-  isPrivacyMode: boolean;
   isDark: boolean;
-  tierFilterOptions: TierFilterOption[];
-  tierFilter: TierFilterValue;
-  allAvailableTags: string[];
-  tagCounts: Record<string, number>;
-  selectedTagFilter: string | null;
-  searchQuery: string;
-  isAllFilteredSelected: boolean;
   wakeGemini: boolean;
   wakeClaude: boolean;
   effectiveConcurrency: number;
@@ -230,13 +218,6 @@ export interface AccountWakeStepContentProps {
   expandedAccountIds: string[];
   elapsedMs: number;
   startedAtMs?: number;
-  onTierFilterChanged: (tier: TierFilterValue) => void;
-  onTagFilterChanged: (tag: string | null) => void;
-  onSearchQueryChanged: (q: string) => void;
-  onSelectAll: () => void;
-  onDeselectAll: () => void;
-  onSelectOnlyInactive: () => void;
-  onToggleAccountSelect: (accountId: string, selected: boolean) => void;
   onToggleWakeGemini: (checked: boolean) => void;
   onToggleWakeClaude: (checked: boolean) => void;
   onConcurrencyChange: (value: number | null) => void;
@@ -292,26 +273,14 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
   <div className="flex min-h-0 w-full flex-1 flex-col py-1 overflow-hidden mt-1">
     {currentStep === 'SELECT_ACCOUNTS' && (
       <AccountWakeStepSelectView
-        filteredAccounts={filteredAccounts}
         totalAccountCount={accounts.length}
-        progress={progress}
-        quotas={quotas}
-        isPrivacyMode={isPrivacyMode}
-        isDark={isDark}
-        tierFilterOptions={tierFilterOptions}
-        tierFilter={tierFilter}
-        allAvailableTags={allAvailableTags}
-        tagCounts={tagCounts}
-        selectedTagFilter={selectedTagFilter}
-        searchQuery={searchQuery}
-        isAllFilteredSelected={isAllFilteredSelected}
-        onTierFilterChanged={onTierFilterChanged}
-        onTagFilterChanged={onTagFilterChanged}
-        onSearchQueryChanged={onSearchQueryChanged}
-        onSelectAll={onSelectAll}
-        onDeselectAll={onDeselectAll}
-        onSelectOnlyInactive={onSelectOnlyInactive}
-        onToggleAccountSelect={onToggleAccountSelect}
+        {...{
+          filteredAccounts, progress, quotas, isPrivacyMode, isDark,
+          tierFilterOptions, tierFilter, allAvailableTags, tagCounts,
+          selectedTagFilter, searchQuery, isAllFilteredSelected,
+          onTierFilterChanged, onTagFilterChanged, onSearchQueryChanged,
+          onSelectAll, onDeselectAll, onSelectOnlyInactive, onToggleAccountSelect,
+        } satisfies AccountWakeAccountSelection}
       />
     )}
 

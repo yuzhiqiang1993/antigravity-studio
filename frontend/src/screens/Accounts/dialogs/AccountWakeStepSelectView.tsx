@@ -17,9 +17,8 @@ import {
  * 对齐账号模块视觉与筛选口径：顶部 TierFilterChips 订阅分组分段筛选，搜索框内联标签下拉，
  * 列表行采用账号卡片同款 Pro/Ultra/Enterprise/Free 档位徽章与备注展示，不外露自定义标签胶囊。
  */
-export interface AccountWakeStepSelectViewProps {
+export interface AccountWakeAccountSelection {
   filteredAccounts: AccountInfo[];
-  totalAccountCount: number;
   progress: AccountWakeProgress;
   quotas: Record<string, AccountQuotaSnapshot>;
   isPrivacyMode: boolean;
@@ -38,6 +37,10 @@ export interface AccountWakeStepSelectViewProps {
   onDeselectAll: () => void;
   onSelectOnlyInactive: () => void;
   onToggleAccountSelect: (accountId: string, selected: boolean) => void;
+}
+
+export interface AccountWakeStepSelectViewProps extends AccountWakeAccountSelection {
+  totalAccountCount: number;
 }
 
 export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps> = ({
