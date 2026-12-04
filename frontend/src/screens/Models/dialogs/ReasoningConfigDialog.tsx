@@ -3,7 +3,7 @@ import { Brain, AlertCircle, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { DialogDismissActions } from './DialogDismissActions';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import {
   customMapping,
@@ -343,22 +343,12 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = (prop
       onDismiss={onDismiss}
       contentClassName="flex flex-col gap-3.5"
       actions={
-        <>
-          <StudioButton
-            variant="outlined"
-            size="sm"
-            onClick={onDismiss}
-          >
-            {s.commonCancel}
-          </StudioButton>
-          <StudioButton
-            variant="primary"
-            size="sm"
-            onClick={handleConfirm}
-          >
-            {s.commonConfirm}
-          </StudioButton>
-        </>
+        <DialogDismissActions
+          dismissLabel={s.commonCancel}
+          confirmLabel={s.commonConfirm}
+          onDismiss={onDismiss}
+          onConfirm={handleConfirm}
+        />
       }
     >
       {/* 总开关卡片 */}

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { DialogDismissActions } from './DialogDismissActions';
 import { fillTemplate, formatTokenDisplay } from '../../../domain/model/providerUtils';
 
 /** 自定义 Token 输入弹窗。 */
@@ -40,26 +40,16 @@ export const CustomTokenInputDialog: React.FC<{
       zIndex={10100}
       onDismiss={onDismiss}
       actions={
-        <>
-          <StudioButton
-            variant="outlined"
-            size="sm"
-            onClick={onDismiss}
-          >
-            {s.commonCancel}
-          </StudioButton>
-          <StudioButton
-            variant="primary"
-            size="sm"
-            disabled={currentValue.trim() !== '' && (parsed === null || parsed <= 0)}
-            onClick={() => {
-              onConfirm(currentValue.trim() === '' ? null : parsed);
-              onDismiss();
-            }}
-          >
-            {s.commonConfirm}
-          </StudioButton>
-        </>
+        <DialogDismissActions
+          dismissLabel={s.commonCancel}
+          confirmLabel={s.commonConfirm}
+          onDismiss={onDismiss}
+          confirmDisabled={currentValue.trim() !== '' && (parsed === null || parsed <= 0)}
+          onConfirm={() => {
+            onConfirm(currentValue.trim() === '' ? null : parsed);
+            onDismiss();
+          }}
+        />
       }
     >
       <div className="flex flex-col gap-1.5 pt-1">
