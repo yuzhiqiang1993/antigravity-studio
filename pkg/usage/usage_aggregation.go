@@ -548,13 +548,13 @@ func normalizeSource(source string) string {
 func usageSourceDisplayName(source string) (string, bool) {
 	switch normalizeSource(source) {
 	case "standalone":
-		return "Antigravity App", true
+		return model.HostDisplayName(model.HostTypeApp), true
 	case "ide":
-		return "Antigravity IDE", true
+		return model.HostDisplayName(model.HostTypeIDE), true
 	case "cli":
-		return "Antigravity CLI", true
+		return model.HostDisplayName(model.HostTypeCLI), true
 	case "vscode":
-		return "VS Code", true
+		return model.HostDisplayName(model.HostTypeVSCode), true
 	default:
 		return source, false
 	}

@@ -12,6 +12,22 @@ const (
 	HostTypeExtension HostType = "extension"
 )
 
+// HostDisplayName 返回四类宿主面向用户的名称。未知标识原样返回。
+func HostDisplayName(hostType HostType) string {
+	switch hostType {
+	case HostTypeApp:
+		return "Antigravity App"
+	case HostTypeIDE:
+		return "Antigravity IDE"
+	case HostTypeCLI:
+		return "Antigravity CLI"
+	case HostTypeExtension, HostTypeVSCode:
+		return "VS Code"
+	default:
+		return string(hostType)
+	}
+}
+
 type ClientIntegrationState = string
 
 const (

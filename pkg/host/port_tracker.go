@@ -393,19 +393,17 @@ func classifyProcessSnapshot(snapshot ProcessSnapshot) string {
 	if hostType, ok := ClassifyHost(snapshot); ok {
 		switch hostType {
 		case model.HostTypeExtension:
-			return "VS Code"
+			return model.HostDisplayName(hostType)
 		case model.HostTypeVSCode:
 			if trustedEditorMain(snapshot) == model.HostTypeExtension {
-				return "VS Code"
+				return model.HostDisplayName(hostType)
 			}
 		case model.HostTypeIDE:
 			if isLanguageServerProcess(snapshot) || trustedEditorMain(snapshot) == model.HostTypeIDE {
-				return "Antigravity IDE"
+				return model.HostDisplayName(hostType)
 			}
-		case model.HostTypeApp:
-			return "Antigravity App"
-		case model.HostTypeCLI:
-			return "Antigravity CLI"
+		case model.HostTypeApp, model.HostTypeCLI:
+			return model.HostDisplayName(hostType)
 		}
 	}
 	return ""
