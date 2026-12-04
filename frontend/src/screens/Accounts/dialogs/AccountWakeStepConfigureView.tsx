@@ -19,22 +19,25 @@ import { familyFiveHourCountdown } from './AccountWakeComponents';
  * 两列等宽双行选择卡（Gemini / Claude），完整展示模型族名称与当前配额窗口状态，
  * 不堆叠高饱和多色块或冗余厂商标签。
  */
-export interface AccountWakeStepConfigureViewProps {
-  selectedCount: number;
+export interface AccountWakeModelConfig {
   wakeGemini: boolean;
   wakeClaude: boolean;
   effectiveConcurrency: number;
   recommendedConcurrency: number;
   wakePrompt: string;
   defaultPrompt: string;
+  onToggleWakeGemini: (checked: boolean) => void;
+  onToggleWakeClaude: (checked: boolean) => void;
+  onPromptChange: (value: string) => void;
+  onResetPrompt: () => void;
+}
+
+export interface AccountWakeStepConfigureViewProps extends AccountWakeModelConfig {
+  selectedCount: number;
   hideConcurrency?: boolean;
   singleAccount?: AccountInfo | null;
   singleSnapshot?: AccountQuotaSnapshot | null;
-  onToggleWakeGemini: (checked: boolean) => void;
-  onToggleWakeClaude: (checked: boolean) => void;
   onConcurrencyChange: (value: number) => void;
-  onPromptChange: (value: string) => void;
-  onResetPrompt: () => void;
 }
 
 interface FamilyStatusMeta {
