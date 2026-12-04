@@ -2,6 +2,40 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.21.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 中枢与活动日志列表新增每条请求的缓存命中率展示。
+- 为中枢宿主卡片操作按钮补充文字说明并调整布局，操作意图更直观。
+- 升级应用内自动更新验签机制，支持 `latest.json` 内嵌统一 Ed25519 签名清单，同时精简 Release 产物列表、移除冗余 `.sha256` 侧车文件（改用 GitHub 原生 SHA-256 校验；`v1.21.0` 保留过渡清单以确保旧版本平滑自动升级）。
+
+#### 修复
+- 修复账号专属出站代理弹窗的连通性测试按钮不可用问题，探测时严格隔离目标账号凭据并拦截指向本地网关的自环配置；同步修复全局出站代理带账密时的探测结果匹配。
+- 修复多个 Antigravity 宿主共享会话目录时，切换宿主后会话来源仍沿用旧缓存导致标记错乱的问题。
+- 修复账号触发安全验证时丢失验证链接或截断错误详情的问题，在弹窗中提供链接复制与打开入口，并在无链接场景下引导从官方宿主完成验证。
+- 修复用量统计中侧栏提问克隆会话与多数据源合并导致的重复统计问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added per-request cache hit rate display in both the Overview and Activity log lists.
+- Added text labels and refined layout for Overview host card action buttons for clearer actions at a glance.
+- Upgraded the in-app auto-update verification protocol to support an embedded unified Ed25519 manifest inside `latest.json`, while trimming redundant `.sha256` sidecars from Release assets in favor of GitHub's native SHA-256 digests (`v1.21.0` retains transitional per-asset manifests for seamless auto-updates from older versions).
+
+#### Fixed
+- Fixed the disabled connectivity test button in the per-account outbound proxy dialog, strictly isolating target account credentials during probes and blocking loopback configurations targeting the local gateway; also fixed result matching for global outbound proxy tests with credentials.
+- Fixed stale host attribution when switching between Antigravity hosts sharing the same session directory.
+- Fixed missing validation URLs and truncated error details when accounts trigger security verification, adding copy/open actions in the dialog and guidance to verify from an official host when no link is returned.
+- Fixed duplicate usage counting caused by side-question cloned conversations and multi-source merging.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.20.0]
 
 ### 🇨🇳 中文
