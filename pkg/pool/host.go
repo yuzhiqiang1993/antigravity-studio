@@ -58,9 +58,9 @@ func ResolveHostKey(host *model.AccountInfo, dCtx model.AccountDecisionContext) 
 	return strings.TrimSpace(dCtx.HostAccountEmail)
 }
 
-// InferHostAccount 在未显式传入宿主主号时推断 effective host：
-// 优先当前激活账号，其次首个可用账号，最后首个账号。
-func InferHostAccount(accounts []model.AccountInfo) *model.AccountInfo {
+// PreferredActiveAccount 返回未出错的当前激活账号，其次状态为 Active 或空的账号。
+// 不回退到列表首项。返回值指向 accounts 中的元素。
+func PreferredActiveAccount(accounts []model.AccountInfo) *model.AccountInfo {
 	for i := range accounts {
 		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
 			return &accounts[i]
@@ -70,6 +70,15 @@ func InferHostAccount(accounts []model.AccountInfo) *model.AccountInfo {
 		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
 			return &accounts[i]
 		}
+	}
+	return nil
+}
+
+// InferHostAccount 在未显式传入宿主主号时推断 effective host：
+// 优先当前激活账号，其次首个可用账号，最后首个账号。
+func InferHostAccount(accounts []model.AccountInfo) *model.AccountInfo {
+	if picked := PreferredActiveAccount(accounts); picked != nil {
+		return picked
 	}
 	if len(accounts) > 0 {
 		return &accounts[0]

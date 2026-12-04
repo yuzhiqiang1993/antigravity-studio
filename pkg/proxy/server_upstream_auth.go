@@ -203,19 +203,14 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 	if host := s.findHostAccount("", clientSourceOpt...); host != nil {
 		return host
 	}
-	for i := range accounts {
-		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
-			cp := store.SnapshotAccount(accounts[i])
-			return &cp
-		}
+	return snapshotAccount(pool.InferHostAccount(accounts))
+}
+
+func snapshotAccount(account *model.AccountInfo) *model.AccountInfo {
+	if account == nil {
+		return nil
 	}
-	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
-			cp := store.SnapshotAccount(accounts[i])
-			return &cp
-		}
-	}
-	cp := store.SnapshotAccount(accounts[0])
+	cp := store.SnapshotAccount(*account)
 	return &cp
 }
 

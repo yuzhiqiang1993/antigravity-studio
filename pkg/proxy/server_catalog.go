@@ -11,6 +11,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -313,20 +314,7 @@ func (s *Server) findActiveAppAccount() *model.AccountInfo {
 	if s.accountStore == nil {
 		return nil
 	}
-	accounts := s.accountStore.AccountsSnapshotReadOnly()
-	for i := range accounts {
-		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
-			cp := store.SnapshotAccount(accounts[i])
-			return &cp
-		}
-	}
-	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
-			cp := store.SnapshotAccount(accounts[i])
-			return &cp
-		}
-	}
-	return nil
+	return snapshotAccount(pool.PreferredActiveAccount(s.accountStore.AccountsSnapshotReadOnly()))
 }
 
 // handleOfficialCatalogRequest 处理 fetchAvailableModels 请求：读取请求体后复用统一官方目录透传与注入管线。
