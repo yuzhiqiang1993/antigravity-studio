@@ -22,6 +22,15 @@ const EMPTY_PROFILE: ModelContextProfile = {
   limitKind: null,
 };
 
+function physicalContextProfile(limit: number): ModelContextProfile {
+  return {
+    workingLimit: limit,
+    physicalLimit: limit,
+    compressionThreshold: null,
+    limitKind: 'physical',
+  };
+}
+
 function normalizeModelCandidate(value?: string | null): string {
   const trimmed = value?.trim() ?? '';
   if (!trimmed) return '';
@@ -163,14 +172,7 @@ export function resolveModelContextProfile(
         if (binding.source !== 'official') {
           matchedBYOK = true;
           const physicalLimit = tokenLimitsWindow(binding.token_limits);
-          if (physicalLimit != null) {
-            return {
-              workingLimit: physicalLimit,
-              physicalLimit,
-              compressionThreshold: null,
-              limitKind: 'physical',
-            };
-          }
+          if (physicalLimit != null) return physicalContextProfile(physicalLimit);
         }
       }
 
@@ -186,14 +188,7 @@ export function resolveModelContextProfile(
         if (!bindingKeys.includes(candidate)) continue;
         matchedBYOK = true;
         const physicalLimit = tokenLimitsWindow(binding.token_limits);
-        if (physicalLimit != null) {
-          return {
-            workingLimit: physicalLimit,
-            physicalLimit,
-            compressionThreshold: null,
-            limitKind: 'physical',
-          };
-        }
+        if (physicalLimit != null) return physicalContextProfile(physicalLimit);
       }
     }
 
@@ -211,14 +206,7 @@ export function resolveModelContextProfile(
       const fromBackend = fromEffectiveContextProfile(hit.effective_context_profile);
       if (fromBackend) return fromBackend;
       const physicalLimit = catalogModelWindow(hit);
-      if (physicalLimit != null) {
-        return {
-          workingLimit: physicalLimit,
-          physicalLimit,
-          compressionThreshold: null,
-          limitKind: 'physical',
-        };
-      }
+      if (physicalLimit != null) return physicalContextProfile(physicalLimit);
     }
   }
 
@@ -226,12 +214,7 @@ export function resolveModelContextProfile(
   for (const candidate of candidates) {
     const explicit = parseExplicitBracketContextLimit(candidate);
     if (explicit != null) {
-      return {
-        workingLimit: explicit,
-        physicalLimit: explicit,
-        compressionThreshold: null,
-        limitKind: 'physical',
-      };
+      return physicalContextProfile(explicit);
     }
   }
 
