@@ -108,6 +108,29 @@ func (d *Downloader) Download(
 	version string,
 	progress func(model.UpdateDownloadProgress),
 ) (*model.DownloadedUpdateArtifact, error) {
+	return d.downloadWithRelease(ctx, nil, asset, version, progress)
+}
+
+// DownloadFromRelease downloads and verifies an asset using release metadata (preferring embedded signed manifest).
+func (d *Downloader) DownloadFromRelease(
+	ctx context.Context,
+	release *model.ReleaseInfo,
+	asset model.ReleaseAsset,
+	progress func(model.UpdateDownloadProgress),
+) (*model.DownloadedUpdateArtifact, error) {
+	if release == nil {
+		return nil, errors.New("缺少发布元数据")
+	}
+	return d.downloadWithRelease(ctx, release, asset, release.CleanVersion(), progress)
+}
+
+func (d *Downloader) downloadWithRelease(
+	ctx context.Context,
+	release *model.ReleaseInfo,
+	asset model.ReleaseAsset,
+	version string,
+	progress func(model.UpdateDownloadProgress),
+) (*model.DownloadedUpdateArtifact, error) {
 	if err := d.validateURL(asset.DownloadURL); err != nil {
 		return nil, err
 	}
@@ -116,9 +139,17 @@ func (d *Downloader) Download(
 		return nil, err
 	}
 
-	// 只拉取一次签名清单：无论命中本地缓存还是重新下载都复用同一份已验签清单，
-	// 避免本地存在残缺/旧文件时重复拉取两遍侧车文件导致等待时间翻倍。
-	manifest, manifestBytes, signature, err := d.fetchManifest(ctx, asset, version)
+	// 只获取并校验一次签名清单：优先使用 latest.json 内嵌的统一签名清单，无内嵌字段时回退每包侧车。
+	var (
+		manifest      *model.UpdateManifest
+		manifestBytes []byte
+		signature     []byte
+	)
+	if hasEmbeddedManifestFields(release) {
+		manifest, manifestBytes, signature, err = extractEmbeddedManifest(release, asset, version, d.signingKey)
+	} else {
+		manifest, manifestBytes, signature, err = d.fetchManifest(ctx, asset, version)
+	}
 	if err != nil {
 		return nil, err
 	}

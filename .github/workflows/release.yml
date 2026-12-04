@@ -37,6 +37,7 @@ jobs:
     outputs:
       tag_name: ${{ steps.vars.outputs.tag_name }}
       version: ${{ steps.vars.outputs.version }}
+      legacy_sidecars: ${{ steps.vars.outputs.legacy_sidecars }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,8 +82,14 @@ jobs:
             echo '::error::版本格式非法或与 mygo.config.ts 不一致'
             exit 1
           fi
+          IFS=. read -r VER_MAJOR VER_MINOR _ <<< "${VERSION%%[-+]*}"
+          LEGACY_SIDECARS=false
+          if (( VER_MAJOR < 1 || (VER_MAJOR == 1 && VER_MINOR < 22) )); then
+            LEGACY_SIDECARS=true
+          fi
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "legacy_sidecars=$LEGACY_SIDECARS" >> "$GITHUB_OUTPUT"
 
       - name: Run Core Verification Gate
         working-directory: ${{ steps.sandbox.outputs.source }}
@@ -195,16 +202,16 @@ jobs:
           bash scripts/release-build.sh windows/amd64
           bash scripts/release-build.sh linux/amd64
           bash scripts/release-build.sh linux/arm64
-      - name: Sign & Upload Windows and Linux Installers and Sidecars
+      - name: Upload Windows and Linux Installers (with Legacy Sidecars if <1.22.0)
         working-directory: ${{ steps.sandbox.outputs.source }}
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           TAG: ${{ needs.init-release.outputs.tag_name }}
           VERSION: ${{ needs.init-release.outputs.version }}
+          LEGACY_SIDECARS: ${{ needs.init-release.outputs.legacy_sidecars }}
         run: |
           set -euo pipefail
-          : "${UPDATE_SIGNING_PRIVATE_KEY:?发布必须配置签名私钥}"
           FILES=(
             "build/windows-amd64/Antigravity-Studio-$VERSION-windows-x64.exe"
             "build/linux-amd64/Antigravity-Studio-$VERSION-linux-x64.deb"
@@ -215,10 +222,15 @@ jobs:
           UPLOAD_FILES=()
           for FILE in "${FILES[@]}"; do
             test -s "$FILE"
-            go run scripts/sign-manifest.go manifest -version "$VERSION" -file "$FILE"
-            go run scripts/sign-manifest.go sign -manifest "$FILE.manifest.json"
-            go run scripts/sign-manifest.go verify -version "$VERSION" -file "$FILE"
-            UPLOAD_FILES+=("$FILE" "$FILE.manifest.json" "$FILE.sha256" "$FILE.manifest.json.sig")
+            if [[ "$LEGACY_SIDECARS" == true ]]; then
+              : "${UPDATE_SIGNING_PRIVATE_KEY:?过渡期发布必须配置签名私钥}"
+              go run scripts/sign-manifest.go manifest -version "$VERSION" -file "$FILE"
+              go run scripts/sign-manifest.go sign -manifest "$FILE.manifest.json"
+              go run scripts/sign-manifest.go verify -version "$VERSION" -file "$FILE"
+              UPLOAD_FILES+=("$FILE" "$FILE.manifest.json" "$FILE.manifest.json.sig")
+            else
+              UPLOAD_FILES+=("$FILE")
+            fi
           done
           [[ "$(gh release view "$TAG" --repo "$TARGET_REPO" --json isDraft -q '.isDraft')" == true ]] || {
             echo '::error::拒绝覆盖已发布版本'
@@ -248,6 +260,7 @@ jobs:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           TAG: ${{ needs.init-release.outputs.tag_name }}
           VERSION: ${{ needs.init-release.outputs.version }}
+          LEGACY_SIDECARS: ${{ needs.init-release.outputs.legacy_sidecars }}
         run: |
           set -euo pipefail
           : "${UPDATE_SIGNING_PRIVATE_KEY:?发布必须配置签名私钥}"
@@ -267,9 +280,17 @@ jobs:
             "Antigravity-Studio-$VERSION-linux-arm64.tar.gz"
           )
           ALLOWED=(latest.json)
-          for file in "${INSTALLERS[@]}"; do
-            ALLOWED+=("$file" "$file.manifest.json" "$file.sha256" "$file.manifest.json.sig")
-          done
+          REQUIRED_SUFFIXES=('')
+          if [[ "$LEGACY_SIDECARS" == true ]]; then
+            REQUIRED_SUFFIXES=('' .manifest.json)
+            for file in "${INSTALLERS[@]}"; do
+              ALLOWED+=("$file" "$file.manifest.json" "$file.manifest.json.sig")
+            done
+          else
+            for file in "${INSTALLERS[@]}"; do
+              ALLOWED+=("$file")
+            done
+          fi
           check_allowlist() {
             local name
             while IFS= read -r name; do
@@ -280,7 +301,7 @@ jobs:
             done < <(jq -r '.[].name' assets.json)
           }
 
-          # 两个本地 Mac 包及 manifest/sha256 必须齐全；仅 sig 允许 CI 补签。
+          # 两个本地 Mac 包必须齐全；过渡期还要求各包 .manifest.json 就绪。
           READY=false
           for ((elapsed=0; elapsed<600; elapsed+=20)); do
             assert_draft
@@ -288,33 +309,39 @@ jobs:
             check_allowlist
             READY=true
             for file in "${INSTALLERS[@]}"; do
-              for suffix in '' .manifest.json .sha256; do
+              for suffix in "${REQUIRED_SUFFIXES[@]}"; do
                 if ! jq -e --arg name "$file$suffix" 'any(.[]; .name == $name)' assets.json >/dev/null; then
                   READY=false
                 fi
               done
             done
             [[ "$READY" == true ]] && break
-            echo "[$elapsed/600 s] 等待本地 macOS arm64 + amd64 安装包及侧车上传..."
+            echo "[$elapsed/600 s] 等待本地 macOS arm64 + amd64 安装包上传..."
             sleep 20
           done
-          [[ "$READY" == true ]] || { echo '::error::缺少安装包或 manifest/sha256，等待超时'; exit 1; }
+          [[ "$READY" == true ]] || { echo '::error::缺少安装包或过渡清单，等待超时'; exit 1; }
 
-          mkdir signing verified
-          # 重传同版本安装包会改变 manifest；始终签署当前内容，避免复用旧签名。
-          for file in "${INSTALLERS[@]}"; do
-            gh release download "$TAG" --repo "$TARGET_REPO" --dir signing --pattern "$file.manifest.json"
-            go run scripts/sign-manifest.go sign -manifest "signing/$file.manifest.json"
-            assert_draft
-            gh release upload "$TAG" --repo "$TARGET_REPO" --clobber "signing/$file.manifest.json.sig"
-          done
+          mkdir signing verified verified-latest
+          if [[ "$LEGACY_SIDECARS" == true ]]; then
+            # 重传同版本安装包会改变 manifest；始终签署当前内容，避免复用旧签名。
+            for file in "${INSTALLERS[@]}"; do
+              gh release download "$TAG" --repo "$TARGET_REPO" --dir signing --pattern "$file.manifest.json"
+              go run scripts/sign-manifest.go sign -manifest "signing/$file.manifest.json"
+              assert_draft
+              gh release upload "$TAG" --repo "$TARGET_REPO" --clobber "signing/$file.manifest.json.sig"
+            done
+          fi
 
-          # 不信任本地签名结果或旧缓存：重新下载全部安装包及其侧车。
+          # 不信任本地构建产物或旧缓存：重新下载全部安装包（过渡期含侧车）并核验。
           for file in "${INSTALLERS[@]}"; do
-            gh release download "$TAG" --repo "$TARGET_REPO" --dir verified \
-              --pattern "$file" --pattern "$file.manifest.json" \
-              --pattern "$file.sha256" --pattern "$file.manifest.json.sig"
-            go run scripts/sign-manifest.go verify -version "$VERSION" -file "verified/$file"
+            if [[ "$LEGACY_SIDECARS" == true ]]; then
+              gh release download "$TAG" --repo "$TARGET_REPO" --dir verified \
+                --pattern "$file" --pattern "$file.manifest.json" --pattern "$file.manifest.json.sig"
+              go run scripts/sign-manifest.go verify -version "$VERSION" -file "verified/$file"
+            else
+              gh release download "$TAG" --repo "$TARGET_REPO" --dir verified --pattern "$file"
+              test -s "verified/$file"
+            fi
           done
           gh release view "$TAG" --repo "$TARGET_REPO" --json assets,body,isPrerelease > release.json
           jq '.assets' release.json > assets.json
@@ -327,8 +354,11 @@ jobs:
           PRERELEASE=$(jq -r '.isPrerelease' release.json)
           go run scripts/sign-manifest.go generate-latest \
             -tag "$TAG" -body-file body.txt -repo "$TARGET_REPO" \
-            -out latest.json -assets-json assets.json -prerelease="$PRERELEASE"
+            -out latest.json -assets-json assets.json -files-dir verified -prerelease="$PRERELEASE"
           assert_draft
           gh release upload "$TAG" latest.json --repo "$TARGET_REPO" --clobber
+          gh release download "$TAG" --repo "$TARGET_REPO" --dir verified-latest --pattern "latest.json"
+          go run scripts/sign-manifest.go verify-latest \
+            -latest verified-latest/latest.json -version "$VERSION" -files-dir verified
           assert_draft
           gh release edit "$TAG" --repo "$TARGET_REPO" --draft=false

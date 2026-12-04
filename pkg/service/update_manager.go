@@ -230,7 +230,7 @@ func (m *updateManager) StartDownload(
 		defer m.wg.Done()
 		defer cancel()
 		var fromCache bool
-		artifact, err := downloader.Download(ctx, *asset, release.CleanVersion(), func(progress model.UpdateDownloadProgress) {
+		artifact, err := downloader.DownloadFromRelease(ctx, release, *asset, func(progress model.UpdateDownloadProgress) {
 			if progress.Done {
 				fromCache = progress.FromCache
 				return
