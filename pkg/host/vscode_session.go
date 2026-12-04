@@ -1,8 +1,6 @@
 package host
 
 import (
-	"database/sql"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 var uuidRegex = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
@@ -77,11 +75,7 @@ func (h *VsCodeSessionStorageHelper) scanVsCodeSessionsLocked() {
 			continue
 		}
 
-		// 用 url.URL 拼 DSN：Windows 盘符路径必须先转成正斜杠并补前导斜杠，
-		// 否则盘符会被当成 URI authority，驱动直接报 invalid uri authority。
-		uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/")}
-		uri.RawQuery = "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"
-		db, err := sql.Open("sqlite", uri.String())
+		db, err := session.OpenReadOnlySQLite(dbPath)
 		if err != nil {
 			continue
 		}

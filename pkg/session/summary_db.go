@@ -30,7 +30,9 @@ type SummaryTitleWorkspace struct {
 	HasProjectID  bool
 }
 
-func openSummaryDBReadOnly(dbPath string) (*sql.DB, error) {
+// OpenReadOnlySQLite 以只读且 query_only 打开 SQLite，busy_timeout 为 2 秒。
+// Windows 盘符路径先转成正斜杠并补前导斜杠，避免盘符被当成 URI authority。
+func OpenReadOnlySQLite(dbPath string) (*sql.DB, error) {
 	uri := url.URL{
 		Scheme:   "file",
 		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
@@ -109,7 +111,7 @@ func LoadSummaryRows(dbPath string) (map[string]SummaryRow, error) {
 	if !info.Mode().IsRegular() {
 		return rows, fmt.Errorf("invalid App summary database")
 	}
-	db, err := openSummaryDBReadOnly(dbPath)
+	db, err := OpenReadOnlySQLite(dbPath)
 	if err != nil {
 		return rows, err
 	}
@@ -168,7 +170,7 @@ func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow
 		return rowsMap, 0
 	}
 	modMs := LatestFileModTimeMillis(dbPath, dbPath+"-wal")
-	db, err := openSummaryDBReadOnly(dbPath)
+	db, err := OpenReadOnlySQLite(dbPath)
 	if err != nil {
 		return rowsMap, modMs
 	}
@@ -208,7 +210,7 @@ func QuerySummaryTitle(dbPath, sessionID string) (string, int64) {
 		return "", 0
 	}
 	modMs := LatestFileModTimeMillis(dbPath, dbPath+"-wal")
-	db, err := openSummaryDBReadOnly(dbPath)
+	db, err := OpenReadOnlySQLite(dbPath)
 	if err != nil {
 		return "", modMs
 	}
@@ -226,7 +228,7 @@ func QuerySummaryFallbackPrompt(rootDir, sessionID string) string {
 	if !FileExists(dbPath) {
 		return ""
 	}
-	db, err := openSummaryDBReadOnly(dbPath)
+	db, err := OpenReadOnlySQLite(dbPath)
 	if err != nil {
 		return ""
 	}

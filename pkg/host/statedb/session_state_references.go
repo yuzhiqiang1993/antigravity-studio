@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -192,15 +191,6 @@ func statOptionalFileStamp(path string) (int64, int64) {
 	return fi.ModTime().UnixNano(), fi.Size()
 }
 
-func openStateDBReadOnly(dbPath string) (*sql.DB, error) {
-	uri := url.URL{
-		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
-		RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)",
-	}
-	return sql.Open("sqlite", uri.String())
-}
-
 // SQLite must see the live WAL; immutable=1 would silently ignore uncheckpointed writes.
 func (c *hostStateCollector) readHostStateDB(ctx context.Context, path, source string, workspace bool) error {
 	if err := ctx.Err(); err != nil {
@@ -253,7 +243,7 @@ func (c *hostStateCollector) readHostStateDB(ctx context.Context, path, source s
 	}
 	startBytes := c.stateBytes
 
-	db, err := openStateDBReadOnly(path)
+	db, err := session.OpenReadOnlySQLite(path)
 	if err != nil {
 		restoreCapture()
 		return err
