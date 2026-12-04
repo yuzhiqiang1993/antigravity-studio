@@ -28,6 +28,7 @@ func buildComposerHUDMetrics(
 	convID, ok := normalizeHUDConversationID(conversationID)
 	if !ok || convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
+		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, nowMs/1000)
 		out.OptimizeModel = optModel
 		return out
 	}
@@ -84,6 +85,7 @@ func buildComposerHUDMetrics(
 		}
 	}
 	out.Subagents = subagents
+	out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, convID, out, nowMs/1000)
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
 		out.Performance.SessionOutputTokens += inFlightSubTokens

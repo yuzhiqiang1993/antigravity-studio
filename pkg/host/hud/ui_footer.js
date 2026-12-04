@@ -1,3 +1,45 @@
+  function createUsageWindowRow(labelKey) {
+    var row = el("div", "agy-studio-hud-usage-row is-hidden");
+    var left = el("div", "agy-studio-hud-usage-row-l");
+    var label = bindI18n(el("span", "agy-studio-hud-usage-label", ""), labelKey);
+    var reset = el("span", "agy-studio-hud-usage-reset is-hidden", "");
+    left.appendChild(label);
+    left.appendChild(reset);
+
+    var right = el("div", "agy-studio-hud-usage-row-r");
+    var pctText = el("span", "agy-studio-hud-usage-pct", "");
+    var ring = createContextRingSvg(6.2, "agy-studio-hud-usage-ring");
+    right.appendChild(pctText);
+    right.appendChild(ring.ringSvg);
+
+    row.appendChild(left);
+    row.appendChild(right);
+    return {
+      row: row,
+      reset: reset,
+      pctText: pctText,
+      ringFill: ring.fill,
+      circumference: ring.circumference
+    };
+  }
+
+  function createUsageFamilyBlock(familyKey, titleKey) {
+    var block = el("div", "agy-studio-hud-usage-family is-hidden");
+    block.setAttribute("data-family", familyKey);
+    var title = bindI18n(el("div", "agy-studio-hud-usage-family-title", ""), titleKey);
+    var weekly = createUsageWindowRow("usageWeeklyLimit");
+    var fiveHour = createUsageWindowRow("usageFiveHourLimit");
+    block.appendChild(title);
+    block.appendChild(weekly.row);
+    block.appendChild(fiveHour.row);
+    return {
+      family: familyKey,
+      block: block,
+      weekly: weekly,
+      fiveHour: fiveHour
+    };
+  }
+
   function buildContextControl() {
     // 1. 底部原生控件：上下文占用环 + 百分比 · 已用/上限（合并于此）
     var ctxSeg = el("div", "agy-studio-hud-seg is-hidden");
@@ -17,64 +59,80 @@
     ctxSeg.appendChild(segText);
 
     var ctxPop = el("div", "agy-studio-hud-popover agy-studio-hud-ctx-pop");
-    var ctxHead = el("div", "agy-studio-hud-pop-head");
-    ctxHead.appendChild(bindI18n(el("span", "", ""), "ctxTitle"));
+    var ctxHead = el("div", "agy-studio-hud-pop-head agy-studio-hud-ctx-head");
+    ctxHead.appendChild(bindI18n(el("span", "agy-studio-hud-ctx-title", ""), "ctxTitle"));
     var ctxBadges = el("div", "agy-studio-hud-pop-badges");
-    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", tHud("newChat"));
+    var ctxModelBadge = el("span", "agy-studio-hud-ctx-model is-hidden", "");
+    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src is-hidden", "");
+    ctxBadges.appendChild(ctxModelBadge);
     ctxBadges.appendChild(ctxSourceBadge);
     ctxHead.appendChild(ctxBadges);
     ctxPop.appendChild(ctxHead);
 
-    var ctxSoftCard = el("div", "agy-studio-hud-soft-card agy-studio-hud-ctx-card");
     var ctxMeter = el("div", "agy-studio-hud-ctx-meter");
     var ctxMeterTop = el("div", "agy-studio-hud-ctx-meter-top");
-    var ctxModelBadge = el("span", "agy-studio-hud-ctx-model is-hidden", "");
     var ctxPopPct = el("span", "agy-studio-hud-ctx-pct", "--%");
-    ctxMeterTop.appendChild(ctxModelBadge);
+    var ctxPopRatio = el("span", "agy-studio-hud-ctx-ratio is-hidden", "");
     ctxMeterTop.appendChild(ctxPopPct);
+    ctxMeterTop.appendChild(ctxPopRatio);
+
     var ctxBar = el("div", "agy-studio-hud-bar");
     var ctxBarFill = el("div", "agy-studio-hud-bar-fill");
+    var ctxBarSegsWrap = el("div", "agy-studio-hud-bar-segs is-hidden");
+    var ctxBarSegs = [];
+    for (var s = 0; s < 6; s++) {
+      var segBar = el("span", "agy-studio-hud-bar-seg is-hidden");
+      ctxBarSegsWrap.appendChild(segBar);
+      ctxBarSegs.push(segBar);
+    }
     var ctxBarThreshold = el("div", "agy-studio-hud-bar-threshold");
     ctxBar.appendChild(ctxBarFill);
+    ctxBar.appendChild(ctxBarSegsWrap);
     ctxBar.appendChild(ctxBarThreshold);
     ctxMeter.appendChild(ctxMeterTop);
     ctxMeter.appendChild(ctxBar);
-    ctxSoftCard.appendChild(ctxMeter);
-
-    var ctxGrid = el("div", "agy-studio-hud-grid3");
-    var usedStat = createStatBlock("ctxUsed");
-    var limitStat = createStatBlock("ctxLimit");
-    var remStat = createStatBlock("ctxRemaining");
-    ctxGrid.appendChild(usedStat.box);
-    ctxGrid.appendChild(limitStat.box);
-    ctxGrid.appendChild(remStat.box);
-    ctxSoftCard.appendChild(ctxGrid);
-    ctxPop.appendChild(ctxSoftCard);
-
-    var ctxSecHead = el("div", "agy-studio-hud-ctx-sec-head");
-    ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxBreakdown"));
-    ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxUsageCol"));
-    ctxPop.appendChild(ctxSecHead);
+    ctxPop.appendChild(ctxMeter);
 
     var ctxRows = el("div", "agy-studio-hud-rows");
     var ctxRowItems = [
-      createRow("User", "#5b82b8"),
-      createRow("Assistant", "#7f76b3"),
-      createRow("Thinking", "#b38246"),
-      createRow("Tools", "#3a8e7a"),
-      createRow("Summaries", "#7e8b9c"),
-      createRow("Attachments", "#b36f7b")
+      createRow("", "#4F86F7"),
+      createRow("", "#6366F1"),
+      createRow("", "#8B5CF6"),
+      createRow("", "#0EA5E9"),
+      createRow("", "var(--hud-ctx-msg)"),
+      createRow("", "#E07A9A")
     ];
     for (var i = 0; i < ctxRowItems.length; i++) {
       ctxRowItems[i].row.classList.add("is-hidden");
       ctxRows.appendChild(ctxRowItems[i].row);
     }
+    var ctxFreeRow = createRow("", "");
+    ctxFreeRow.row.classList.add("is-free", "is-hidden");
+    bindI18n(ctxFreeRow.label, "ctxFree");
+    ctxRows.appendChild(ctxFreeRow.row);
     ctxPop.appendChild(ctxRows);
+
+    var usageSec = el("div", "agy-studio-hud-usage-sec is-hidden");
+    var usageHead = el("div", "agy-studio-hud-usage-head");
+    usageHead.appendChild(bindI18n(el("span", "agy-studio-hud-usage-title", ""), "usageTitle"));
+    var usageAccBadge = el("span", "agy-studio-hud-usage-acc is-hidden", "");
+    usageHead.appendChild(usageAccBadge);
+    var usageList = el("div", "agy-studio-hud-usage-list");
+    var usageGemini = createUsageFamilyBlock("gemini", "usageFamilyGemini");
+    var usageClaude = createUsageFamilyBlock("claude", "usageFamilyClaude");
+    usageList.appendChild(usageGemini.block);
+    usageList.appendChild(usageClaude.block);
+    usageSec.appendChild(usageHead);
+    usageSec.appendChild(usageList);
+    ctxPop.appendChild(usageSec);
+
     ctxSeg.appendChild(ctxPop);
     return {
       ctxSeg, ctxPop, circumference, ringFill: fill, pctLabel, capSep, capLabel,
-      ctxModelBadge, ctxPopPct, ctxSourceBadge, ctxBarFill, ctxBarThreshold,
-      usedStat: usedStat.val, limitStat: limitStat.val, remStat: remStat.val, ctxRows, ctxRowItems
+      ctxModelBadge, ctxPopPct, ctxPopRatio, ctxSourceBadge,
+      ctxBarFill, ctxBarSegsWrap, ctxBarSegs, ctxBarThreshold,
+      ctxRows, ctxRowItems, ctxFreeRow,
+      usageSec, usageAccBadge, usageFamilies: { gemini: usageGemini, claude: usageClaude }
     };
   }
 

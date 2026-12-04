@@ -502,3 +502,89 @@ test('composer_hud supports en-US initialization and hot language switching with
 
   env.window.__studioHudUnmount();
 });
+
+test('HUD context popover renders stacked segments, Free row, and dual-pool Gemini/Claude Usage rings', () => {
+  const convId = '44444444-4444-4444-8444-444444444444';
+  const nowSec = Math.floor(1700000000000 / 1000);
+  const env = createFakeDOMSandbox({
+    cascadeId: convId,
+    initialNowMs: 1700000000000,
+    language: 'en-US',
+  });
+
+  const hud = env.hud();
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      conversation_id: convId,
+      language: 'en-US',
+      privacy_mode: true,
+      source_kind: 'gateway',
+      updated_at: 5000,
+      context: {
+        used_tokens: 384000,
+        limit_tokens: 512000,
+        remaining_tokens: 128000,
+        used_percent: 75,
+        breakdown_kind: 'gateway_5',
+        system_prompt_tokens: 12000,
+        tools_tokens: 24000,
+        mcp_tokens: 8000,
+        skills_tokens: 4000,
+        messages_tokens: 336000,
+        model_id: 'gemini-4-neon-high',
+      },
+      performance: { status: 'ok', input_tokens: 384000, output_tokens: 600 },
+      quota: {
+        account_email: 'demo076@lab.test',
+        is_relayed: true,
+        families: [
+          {
+            family: 'gemini',
+            weekly: { remaining_percent: 54.12, reset_at_seconds: nowSec + 4 * 86400 + 4 * 3600 },
+            five_hour: { remaining_percent: 18.69, reset_at_seconds: nowSec + 2 * 3600 + 30 * 60 },
+          },
+          {
+            family: 'claude',
+            weekly: { remaining_percent: 100, reset_at_seconds: nowSec + 4 * 86400 + 4 * 3600 },
+            five_hour: { remaining_percent: 0, is_exhausted: true },
+          },
+        ],
+      },
+    })
+  );
+  env.flushRAF();
+
+  const ctxPop = hud.querySelector('.agy-studio-hud-ctx-pop');
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-pct').textContent, '75% used');
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-ratio').textContent, '384K / 512K');
+
+  // 5 段彩色堆叠条生效，单色条隐藏
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-bar-segs').classList.contains('is-hidden'), false);
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-bar-fill').classList.contains('is-hidden'), true);
+  const visibleSegs = ctxPop.querySelectorAll('.agy-studio-hud-bar-seg').filter((s) => !s.classList.contains('is-hidden'));
+  assert.equal(visibleSegs.length, 5);
+
+  // Free 余量行与 Usage 双池额度均可见且隐私脱敏生效
+  const usageSec = ctxPop.querySelector('.agy-studio-hud-usage-sec');
+  assert.equal(usageSec.classList.contains('is-hidden'), false);
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-usage-acc').textContent, '⇄ dem***@lab.test');
+  assert.doesNotMatch(ctxPop.textContent, /quota\.owner/);
+  assert.match(ctxPop.textContent, /Free/);
+  assert.match(ctxPop.textContent, /128K/);
+  assert.match(ctxPop.textContent, /Gemini/);
+  assert.match(ctxPop.textContent, /Claude/);
+  assert.match(ctxPop.textContent, /54\.12% left/);
+  assert.match(ctxPop.textContent, /Resets in 4d 4h/);
+  assert.match(ctxPop.textContent, /18\.69% left/);
+  assert.match(ctxPop.textContent, /Resets in 2h 30m/);
+  assert.match(ctxPop.textContent, /100% left/);
+  assert.match(ctxPop.textContent, /0% left/);
+
+  // 18.69% 触发低余量警告色，0% 触发危急色
+  const warnPcts = ctxPop.querySelectorAll('.agy-studio-hud-usage-pct').filter((n) => n.classList.contains('is-warn'));
+  const dangerPcts = ctxPop.querySelectorAll('.agy-studio-hud-usage-pct').filter((n) => n.classList.contains('is-danger'));
+  assert.equal(warnPcts.length, 1);
+  assert.equal(dangerPcts.length, 1);
+
+  env.window.__studioHudUnmount();
+});

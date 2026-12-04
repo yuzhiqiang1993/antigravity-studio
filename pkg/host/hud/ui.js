@@ -259,6 +259,42 @@
     return s.replace(/^(official-variant:|official-binding:|variant:|binding:|catalog:|runtime:|models\/)/, "").trim();
   }
 
+  function restoreContextPopoverHome() {
+    var els = state.els;
+    if (!els || !els.ctxPop) {
+      return;
+    }
+    var ctxPop = els.ctxPop;
+    ctxPop.classList.remove("is-open");
+    ctxPop.classList.remove("is-fixed-anchor");
+    if (typeof ctxPop.removeAttribute === "function") {
+      ctxPop.removeAttribute("data-studio-hud-portal");
+    }
+    if (els.ctxSeg && ctxPop.parentNode !== els.ctxSeg) {
+      els.ctxSeg.appendChild(ctxPop);
+    }
+  }
+
+  function syncPortalTheme(portalEl) {
+    var src = state.hudEl || state.topEl;
+    if (!portalEl || !src) {
+      return;
+    }
+    var theme = src.getAttribute("data-theme");
+    if (theme && portalEl.getAttribute("data-theme") !== theme) {
+      portalEl.setAttribute("data-theme", theme);
+    }
+    setClassFlag(portalEl, "has-host-surface", src.classList.contains("has-host-surface"));
+    ["--hud-host-surface", "--hud-host-fg"].forEach(function (name) {
+      var val = src.style.getPropertyValue(name);
+      if (val) {
+        portalEl.style.setProperty(name, val);
+      } else {
+        portalEl.style.removeProperty(name);
+      }
+    });
+  }
+
   function closeAllHudPopovers(exceptOwner) {
     var els = state.els;
     if (!els) {
@@ -269,6 +305,7 @@
     }
     if (els.ctxSeg && els.ctxSeg !== exceptOwner) {
       els.ctxSeg.classList.remove("is-open");
+      restoreContextPopoverHome();
     }
     if (els.subagentPop && els.subagentPop !== exceptOwner) {
       els.subagentPop.classList.remove("is-open");
@@ -283,8 +320,12 @@
       if (typeof ev.preventDefault === "function") ev.preventDefault();
       if (typeof ev.stopPropagation === "function") ev.stopPropagation();
     }
+    var isCtxOwner = Boolean(state.els && ownerEl === state.els.ctxSeg);
     if (ownerEl.classList.contains("is-open")) {
       ownerEl.classList.remove("is-open");
+      if (isCtxOwner) {
+        restoreContextPopoverHome();
+      }
       return;
     }
     if (canOpenFn && !canOpenFn()) {
@@ -295,6 +336,9 @@
       alignFn();
     }
     ownerEl.classList.add("is-open");
+    if (isCtxOwner && state.els && state.els.ctxPop) {
+      state.els.ctxPop.classList.add("is-open");
+    }
   }
 
   function bindPopoverActivation(triggerEl, handler) {
@@ -458,33 +502,67 @@
     var ctxSeg = els.ctxSeg;
     var ctxPop = els.ctxPop;
     try {
-      var anchorRect = resolveComposerTopAnchor(ctxSeg);
       var hud = state.hudEl;
       var fixedFallback = Boolean(hud && (hud.classList.contains("is-minimal") || hud.classList.contains("is-hud-clipped") || hud.classList.contains("is-native-ctx")));
-      if (fixedFallback && anchorRect && anchorRect.height > 0) {
+      var triggerRect = null;
+      var anchorRect = null;
+      if (fixedFallback) {
+        var topCtxBtn = els.topCtxBtn;
+        var btnRect = topCtxBtn && !topCtxBtn.classList.contains("is-hidden") && typeof topCtxBtn.getBoundingClientRect === "function" ? topCtxBtn.getBoundingClientRect() : null;
+        if (btnRect && btnRect.width > 0 && btnRect.height > 0) {
+          triggerRect = btnRect;
+          anchorRect = btnRect;
+        } else {
+          anchorRect = resolveComposerTopAnchor(ctxSeg);
+        }
+      } else {
+        var segRect = typeof ctxSeg.getBoundingClientRect === "function" ? ctxSeg.getBoundingClientRect() : null;
+        if (segRect && segRect.width > 0 && segRect.height > 0 && typeof segRect.top === "number" && segRect.top > 0) {
+          triggerRect = segRect;
+          anchorRect = segRect;
+        }
+      }
+
+      if (anchorRect && anchorRect.height > 0 && typeof anchorRect.top === "number") {
         var vw = window.innerWidth || document.documentElement.clientWidth || 800;
         var vh = window.innerHeight || document.documentElement.clientHeight || 700;
-        var width = Math.min(336, Math.max(240, Math.floor(anchorRect.width || (vw - 20))), vw - 16);
-        var left = Math.max(8, Math.min(Math.round(anchorRect.left + (anchorRect.width - width) / 2), vw - width - 8));
-        var bottom = Math.max(8, Math.round(vh - anchorRect.top + 7));
+        var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
+          (typeof ctxSeg.closest === "function" ? ctxSeg.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+        var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
+        var boundLeft = (cardRect && cardRect.width > 0 && typeof cardRect.left === "number") ? Math.max(8, cardRect.left + 6) : 8;
+        var boundRight = (cardRect && cardRect.width > 0 && typeof cardRect.left === "number") ? Math.min(vw - 8, (typeof cardRect.right === "number" ? cardRect.right : cardRect.left + cardRect.width) - 6) : (vw - 8);
+        var maxW = Math.max(240, Math.floor(boundRight - boundLeft));
+        var width = Math.min(336, maxW, vw - 16);
+        var rawLeft;
+        if (triggerRect) {
+          var trigRight = typeof triggerRect.right === "number" ? triggerRect.right : (triggerRect.left + triggerRect.width);
+          rawLeft = Math.round(trigRight - width);
+          if (rawLeft < boundLeft) {
+            rawLeft = Math.round(triggerRect.left);
+          }
+        } else {
+          rawLeft = Math.round(anchorRect.left + (anchorRect.width - width) / 2);
+        }
+        var minLeft = Math.min(boundLeft, vw - width - 8);
+        var maxLeft = Math.max(8, Math.min(boundRight - width, vw - width - 8));
+        var left = Math.max(8, Math.min(Math.max(minLeft, rawLeft), maxLeft));
+        var bottom = Math.max(8, Math.round(vh - anchorRect.top + 8));
+        syncPortalTheme(ctxPop);
+        if (document.body && ctxPop.parentNode !== document.body) {
+          document.body.appendChild(ctxPop);
+        }
+        ctxPop.setAttribute("data-studio-hud-portal", "1");
         ctxPop.classList.add("is-fixed-anchor");
+        ctxPop.style.left = "";
+        ctxPop.style.right = "";
+        ctxPop.style.maxWidth = "";
         ctxPop.style.setProperty("--hud-ctx-fixed-left", left + "px");
         ctxPop.style.setProperty("--hud-ctx-fixed-bottom", bottom + "px");
         ctxPop.style.setProperty("--hud-ctx-fixed-w", width + "px");
         return;
       }
-      ctxPop.classList.remove("is-fixed-anchor");
-      adjustPopoverAlign(ctxSeg, ctxPop, 340);
-      var trigRect = typeof ctxSeg.getBoundingClientRect === "function" ? ctxSeg.getBoundingClientRect() : null;
-      if (anchorRect && anchorRect.height > 0 && trigRect && trigRect.height > 0 && trigRect.top > anchorRect.top) {
-        var desiredLift = Math.max(10, Math.round(trigRect.top - anchorRect.top + 7));
-        var popH = typeof ctxPop.offsetHeight === "number" && ctxPop.offsetHeight > 40 ? ctxPop.offsetHeight : 300;
-        var maxLift = Math.max(10, Math.floor(trigRect.top - popH - 8));
-        var lift = trigRect.top - popH - 8 >= 0 ? Math.min(desiredLift, maxLift) : desiredLift;
-        ctxPop.style.setProperty("--hud-ctx-lift", lift + "px");
-      } else {
-        ctxPop.style.removeProperty("--hud-ctx-lift");
-      }
+      restoreContextPopoverHome();
+      adjustPopoverAlign(ctxSeg, ctxPop, 336);
     } catch (_) {
       // 忽略布局测量异常
     }

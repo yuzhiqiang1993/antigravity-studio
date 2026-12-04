@@ -1,0 +1,125 @@
+package service
+
+import (
+	"context"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+)
+
+// buildComposerHUDQuotaSummary 提取当前会话归属账号的 Gemini / Claude 真实双窗口配额，
+// 供宿主上下文与额度统一弹窗展示；严格使用真实窗口，不复制 5h 伪造周窗口。
+func buildComposerHUDQuotaSummary(
+	s *StudioService,
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
+	metrics *model.ComposerHUDMetrics,
+	nowSec int64,
+) *model.ComposerHUDQuotaSummary {
+	if s == nil || s.accountStore == nil {
+		return nil
+	}
+	acc, isRelayed := resolveHUDQuotaAccount(s, ctx, hostType, convID, metrics)
+	if acc == nil {
+		return nil
+	}
+	snap, ok := s.accountStore.GetQuotaSnapshot(acc.ID)
+	if !ok {
+		return nil
+	}
+
+	families := make([]model.ComposerHUDQuotaFamily, 0, 2)
+	for _, fam := range []string{"gemini", "claude"} {
+		weekly, fiveHour := pool.ExtractFamilyQuotaInfo(&snap, fam)
+		wWin := toComposerHUDQuotaWindow(weekly, nowSec)
+		hWin := toComposerHUDQuotaWindow(fiveHour, nowSec)
+		if wWin == nil && hWin == nil {
+			continue
+		}
+		families = append(families, model.ComposerHUDQuotaFamily{
+			Family:   fam,
+			Weekly:   wWin,
+			FiveHour: hWin,
+		})
+	}
+	if len(families) == 0 {
+		return nil
+	}
+	return &model.ComposerHUDQuotaSummary{
+		AccountEmail: strings.TrimSpace(acc.Profile.Email),
+		IsRelayed:    isRelayed,
+		Families:     families,
+	}
+}
+
+func resolveHUDQuotaAccount(
+	s *StudioService,
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
+	metrics *model.ComposerHUDMetrics,
+) (*model.AccountInfo, bool) {
+	if metrics != nil && metrics.Routing != nil {
+		if metrics.Routing.IsOfficial && strings.TrimSpace(metrics.Routing.AccountEmail) != "" {
+			if acc := findAccountByEmailReadOnly(s.accountStore, metrics.Routing.AccountEmail); acc != nil {
+				return acc, metrics.Routing.IsRelayed
+			}
+		}
+		if strings.TrimSpace(metrics.Routing.HostAccountEmail) != "" {
+			if acc := findAccountByEmailReadOnly(s.accountStore, metrics.Routing.HostAccountEmail); acc != nil {
+				return acc, false
+			}
+		}
+	}
+	_, acc := resolveDirectHostHUDAccount(s, ctx, hostType, convID)
+	return acc, false
+}
+
+func toComposerHUDQuotaWindow(q *model.ModelQuotaInfo, nowSec int64) *model.ComposerHUDQuotaWindow {
+	if q == nil || q.Disabled {
+		return nil
+	}
+	win := &model.ComposerHUDQuotaWindow{
+		IsExhausted: q.IsExhausted,
+	}
+	if q.IsExhausted || q.RemainingFraction <= 0 {
+		win.RemainingPercent = 0
+		win.IsExhausted = true
+	} else {
+		frac := q.RemainingFraction
+		if math.IsNaN(frac) || math.IsInf(frac, 0) || frac < 0 || frac > 1 {
+			return nil
+		}
+		if frac >= 1 {
+			win.RemainingPercent = 100
+		} else {
+			win.RemainingPercent = min(max(math.Round(frac*10000)/100, 0.01), 99.99)
+		}
+	}
+	if resetSec := resolveQuotaResetEpochSeconds(q); resetSec > nowSec {
+		win.ResetAtSeconds = resetSec
+	}
+	return win
+}
+
+func resolveQuotaResetEpochSeconds(q *model.ModelQuotaInfo) int64 {
+	if q == nil {
+		return 0
+	}
+	if q.ResetTimeEpochSeconds != nil && *q.ResetTimeEpochSeconds > 0 {
+		return *q.ResetTimeEpochSeconds
+	}
+	if q.ResetTimeIso != nil {
+		raw := strings.TrimSpace(*q.ResetTimeIso)
+		if raw != "" {
+			if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+				return parsed.Unix()
+			}
+		}
+	}
+	return 0
+}

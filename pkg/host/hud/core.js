@@ -315,7 +315,7 @@
   function syncTheme(footer) {
     var surface = readComposerSurface(footer || state.observedFooter);
     var theme = surface ? surface.theme : detectTheme();
-    [state.hudEl, state.topEl].forEach(function (node) {
+    [state.hudEl, state.topEl, state.els && state.els.ctxPop].forEach(function (node) {
       if (!node) {
         return;
       }
