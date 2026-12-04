@@ -25,6 +25,22 @@ func joinProviderPath(baseURL, versionedPath, plainPath string) string {
 	return base + versionedPath
 }
 
+// probeGenerateURL 优先使用服务商自定义生成地址，并替换 {model}。
+// Gemini 的自定义流式地址在连通性探测时改为非流式 generateContent。
+func probeGenerateURL(provider model.Provider, baseURL, modelID, versionedPath, plainPath string) string {
+	if provider.GenerateEndpoint != nil {
+		ep := strings.TrimSpace(*provider.GenerateEndpoint)
+		if ep != "" {
+			ep = strings.ReplaceAll(ep, "{model}", modelID)
+			if provider.Protocol == model.ProtocolGeminiGenerateContent {
+				ep = strings.ReplaceAll(ep, ":streamGenerateContent", ":generateContent")
+			}
+			return ep
+		}
+	}
+	return joinProviderPath(baseURL, versionedPath, plainPath)
+}
+
 // WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；base 为空时回落默认 Transport。
 func WithTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
 	if base == nil {
@@ -188,11 +204,7 @@ func providerProbePayload(provider model.Provider, baseURL, modelID string) (str
 		reqMethod = http.MethodPost
 		switch provider.Protocol {
 		case model.ProtocolAnthropicMessages:
-			if provider.GenerateEndpoint != nil && strings.TrimSpace(*provider.GenerateEndpoint) != "" {
-				reqURL = strings.ReplaceAll(*provider.GenerateEndpoint, "{model}", modelID)
-			} else {
-				reqURL = joinProviderPath(baseURL, "/v1/messages", "/messages")
-			}
+			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1/messages", "/messages")
 			payload := map[string]any{
 				"model":      modelID,
 				"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
@@ -201,13 +213,7 @@ func providerProbePayload(provider model.Provider, baseURL, modelID string) (str
 			reqBody, _ = json.Marshal(payload)
 
 		case model.ProtocolGeminiGenerateContent:
-			if provider.GenerateEndpoint != nil && strings.TrimSpace(*provider.GenerateEndpoint) != "" {
-				ep := strings.ReplaceAll(*provider.GenerateEndpoint, "{model}", modelID)
-				ep = strings.ReplaceAll(ep, ":streamGenerateContent", ":generateContent")
-				reqURL = ep
-			} else {
-				reqURL = joinProviderPath(baseURL, "/v1beta/models/"+modelID+":generateContent", "/models/"+modelID+":generateContent")
-			}
+			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1beta/models/"+modelID+":generateContent", "/models/"+modelID+":generateContent")
 			payload := map[string]any{
 				"contents": []map[string]any{
 					{"role": "user", "parts": []map[string]string{{"text": "Reply with OK."}}},
@@ -219,11 +225,7 @@ func providerProbePayload(provider model.Provider, baseURL, modelID string) (str
 			reqBody, _ = json.Marshal(payload)
 
 		case model.ProtocolOpenAIResponses:
-			if provider.GenerateEndpoint != nil && strings.TrimSpace(*provider.GenerateEndpoint) != "" {
-				reqURL = strings.ReplaceAll(*provider.GenerateEndpoint, "{model}", modelID)
-			} else {
-				reqURL = joinProviderPath(baseURL, "/v1/responses", "/responses")
-			}
+			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1/responses", "/responses")
 			payload := map[string]any{
 				"model":             modelID,
 				"input":             []map[string]string{{"role": "user", "content": "Reply with OK."}},
@@ -233,11 +235,7 @@ func providerProbePayload(provider model.Provider, baseURL, modelID string) (str
 			reqBody, _ = json.Marshal(payload)
 
 		default: // model.ProtocolOpenAIChatCompletions
-			if provider.GenerateEndpoint != nil && strings.TrimSpace(*provider.GenerateEndpoint) != "" {
-				reqURL = strings.ReplaceAll(*provider.GenerateEndpoint, "{model}", modelID)
-			} else {
-				reqURL = joinProviderPath(baseURL, "/v1/chat/completions", "/chat/completions")
-			}
+			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1/chat/completions", "/chat/completions")
 			payload := map[string]any{
 				"model":      modelID,
 				"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
