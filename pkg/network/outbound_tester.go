@@ -53,6 +53,14 @@ func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
 		cfg.Port >= 1 && cfg.Port <= 65535
 }
 
+// UsesGlobalOutboundRoute 表示账号没有可用的专属出站代理，请求走全局出站。
+func UsesGlobalOutboundRoute(account *model.AccountInfo) bool {
+	if account == nil || account.ProxyConfig == nil {
+		return true
+	}
+	return !IsValidProxyConfig(*account.ProxyConfig)
+}
+
 // IsSelfProxyEndpoint 判断指定主机与端口是否指向 Studio 本地监听端口。
 func IsSelfProxyEndpoint(host string, port int, gatewayPort int) bool {
 	return isSelfProxy(model.NetworkProxyEndpoint{Host: host, Port: port}, gatewayPort)

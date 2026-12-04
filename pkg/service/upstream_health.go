@@ -155,7 +155,7 @@ func handleProxyUpstreamHealthSignal(s *StudioService, sig proxy.UpstreamHealthS
 }
 
 func observeQuotaUpstreamOutcome(s *StudioService, account *model.AccountInfo, err error) {
-	if s == nil || !isGlobalOutboundAccount(account) {
+	if s == nil || !network.UsesGlobalOutboundRoute(account) {
 		return
 	}
 	if err == nil {
@@ -187,7 +187,7 @@ func observeOutboundTestResult(s *StudioService, cfg model.OutboundProxyConfig, 
 }
 
 func observeUpstreamError(s *StudioService, source string, account *model.AccountInfo, err error, immediate bool) {
-	if s == nil || err == nil || !isGlobalOutboundAccount(account) {
+	if s == nil || err == nil || !network.UsesGlobalOutboundRoute(account) {
 		return
 	}
 	kind, ok := network.ClassifyUpstreamError(err)
@@ -310,13 +310,6 @@ func canSendBackgroundDesktopNotice(s *StudioService) bool {
 		return !s.isMainWindowVisible()
 	}
 	return false
-}
-
-func isGlobalOutboundAccount(account *model.AccountInfo) bool {
-	if account == nil || account.ProxyConfig == nil {
-		return true
-	}
-	return !network.IsValidProxyConfig(*account.ProxyConfig)
 }
 
 func formatUpstreamDesktopNotice(kind model.UpstreamHealthKind, expectedCount, observedCount int) string {

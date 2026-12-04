@@ -235,13 +235,6 @@ func (s *Server) emitUpstreamHealthSignal(signal UpstreamHealthSignal) {
 	}
 }
 
-func (s *Server) usesGlobalOutboundRoute(account *model.AccountInfo) bool {
-	if account == nil || account.ProxyConfig == nil {
-		return true
-	}
-	return !network.IsValidProxyConfig(*account.ProxyConfig)
-}
-
 // SetOnOfficialHostBuildUpdated 注入观测到更高官方宿主版本或构建 CL 时的回调。
 func (s *Server) SetOnOfficialHostBuildUpdated(callback func(version string, buildCL string)) {
 	s.mu.Lock()

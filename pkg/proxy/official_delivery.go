@@ -30,7 +30,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
 	if p.lastErr == nil {
 		errorSource = "STUDIO_PROXY"
-	} else if p.r.Context().Err() == nil && p.server.usesGlobalOutboundRoute(p.finalAccount) {
+	} else if p.r.Context().Err() == nil && network.UsesGlobalOutboundRoute(p.finalAccount) {
 		if kind, ok := network.ClassifyUpstreamError(p.lastErr); ok {
 			p.server.emitUpstreamHealthSignal(UpstreamHealthSignal{
 				Healthy:     false,
@@ -66,7 +66,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 	if upstreamResp.StatusCode < 400 {
 		p.terminalPhase = model.PhaseCompleted
-		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && s.usesGlobalOutboundRoute(p.finalAccount) {
+		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && network.UsesGlobalOutboundRoute(p.finalAccount) {
 			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 				Healthy:     true,
 				Kind:        model.UpstreamHealthHealthy,

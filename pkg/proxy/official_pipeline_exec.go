@@ -461,7 +461,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		inspection.FailureKind != "server_overloaded" {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
-	if inspection.FailureKind == "location_unsupported" && s.usesGlobalOutboundRoute(p.finalAccount) {
+	if inspection.FailureKind == "location_unsupported" && network.UsesGlobalOutboundRoute(p.finalAccount) {
 		msg := strings.TrimSpace(inspection.Message)
 		if msg == "" {
 			msg = "当前代理节点所在地区不支持反重力服务"
