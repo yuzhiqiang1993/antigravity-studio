@@ -352,15 +352,6 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 	return upstreamResp, true
 }
 
-func isHeavyConversationField(key string) bool {
-	switch key {
-	case "messages", "contents", "input", "tools", "system", "systemInstruction", "system_instruction":
-		return true
-	default:
-		return false
-	}
-}
-
 // decodeJSONControlRoot 仅解码请求体顶层（及 request 包装层）的非消息控制字段，跳过大型历史消息与内联媒体切片。
 func decodeJSONControlRoot(body []byte) map[string]any {
 	if !json.Valid(body) {
@@ -372,7 +363,7 @@ func decodeJSONControlRoot(body []byte) map[string]any {
 	}
 	out := make(map[string]any, len(fields))
 	for key, span := range fields {
-		if isHeavyConversationField(key) {
+		if byok.IsHeavyConversationField(key) {
 			continue
 		}
 		if key == "request" {
