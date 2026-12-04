@@ -53,6 +53,16 @@ function useTrayProxyState() {
   };
 }
 
+export function releaseTraySubscriptions(unsubs: ReadonlyArray<() => void>) {
+  for (const off of unsubs) {
+    try {
+      off();
+    } catch {
+      // 忽略解绑异常
+    }
+  }
+}
+
 export function useTrayCoreState({
   mountedRef,
   onLightweightRollback,

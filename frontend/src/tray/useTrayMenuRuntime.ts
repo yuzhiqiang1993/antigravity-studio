@@ -7,7 +7,7 @@ import {
   normalizeAccountPoolStrategy,
   type AccountPoolRelayStrategy,
 } from '../utils/accountPoolStrategy';
-import { useTrayCoreState } from './useTrayCoreState';
+import { releaseTraySubscriptions, useTrayCoreState } from './useTrayCoreState';
 import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
 function isTrayDocumentHidden(): boolean {
@@ -53,13 +53,7 @@ function useMenuEvents(
     ];
 
     return () => {
-      for (const off of unsubs) {
-        try {
-          off();
-        } catch {
-          // 忽略解绑异常
-        }
-      }
+      releaseTraySubscriptions(unsubs);
       if (delayedSummaryTimerRef.current) {
         clearTimeout(delayedSummaryTimerRef.current);
         delayedSummaryTimerRef.current = null;
