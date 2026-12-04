@@ -632,3 +632,55 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
 
   env.window.__studioHudUnmount();
 });
+
+test('HUD perf popover refines decision reason copy without duplicate email in zh-CN and en-US', () => {
+  const convId = '44444444-4444-4444-8444-444444444444';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const topHud = env.topHud();
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 1000,
+    context: { used_tokens: 80000, limit_tokens: 512000, used_percent: 16 },
+    performance: { status: 'ok', input_tokens: 80000, output_tokens: 500 },
+    routing: {
+      strategy: 'RESET_FIRST',
+      strategy_label: '重置优先',
+      account_email: 'demo078@lab.test',
+      display_model: 'gemini-4-hydrogen',
+      decision_reason: '按周额度重置时间优先分配给 demo078@lab.test',
+    },
+  });
+  env.flushRAF();
+
+  const reasonNode = topHud.querySelector('.agy-studio-hud-hop-reason');
+  const shortReasonNode = topHud.querySelector('.agy-studio-hud-pipe-short-reason');
+  assert.equal(reasonNode?.textContent, '按周重置时间优先');
+  assert.equal(reasonNode?.classList.contains('is-hidden'), false);
+  assert.equal(shortReasonNode?.classList.contains('is-hidden'), true);
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    language: 'en-US',
+    source_kind: 'gateway',
+    source_label: 'Gateway Live',
+    updated_at: 2000,
+    context: { used_tokens: 80000, limit_tokens: 512000, used_percent: 16 },
+    performance: { status: 'ok', input_tokens: 80000, output_tokens: 500 },
+    routing: {
+      strategy: 'RESET_FIRST',
+      strategy_label: 'Reset First',
+      account_email: 'demo078@lab.test',
+      display_model: 'gemini-4-hydrogen',
+      decision_reason: 'Prioritized by earliest weekly reset: demo078@lab.test',
+    },
+  });
+  env.flushRAF();
+
+  assert.equal(reasonNode?.textContent, 'Earliest weekly reset');
+  assert.equal(/[\u4e00-\u9fff]/.test(topHud.textContent || ''), false);
+
+  env.window.__studioHudUnmount();
+});

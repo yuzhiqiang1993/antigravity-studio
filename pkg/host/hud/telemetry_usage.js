@@ -76,11 +76,12 @@
     var turnCacheTone = "";
     if (cacheRead > 0 && promptTotal > 0) {
       var turnHitPct = Math.round((cacheRead / promptTotal) * 100);
-      turnCacheVal = turnHitPct + "% · " + tHud("cacheReadShort", { val: formatTokens(cacheRead) });
-      if (cacheWrite > 0) turnCacheNote = tHud("cacheWriteNote", { val: formatTokens(cacheWrite) });
+      turnCacheVal = formatTokens(cacheRead);
+      turnCacheNote = cacheWrite > 0 ? tHud("cacheHitPctWriteNote", { pct: turnHitPct, cw: formatTokens(cacheWrite) }) : tHud("cacheHitPctNote", { pct: turnHitPct });
       turnCacheTone = "cache";
     } else if (cacheWrite > 0) {
-      turnCacheVal = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
+      turnCacheVal = formatTokens(cacheWrite);
+      turnCacheNote = tHud("cacheWriteOnlyNote");
     }
     var sessCacheVal = "-";
     var sessCacheNote = "";
@@ -88,14 +89,19 @@
     var sessCacheTone = "";
     if (sessCacheRead > 0) {
       var sessHitRate = sessPromptTotal > 0 ? Math.round((sessCacheRead / sessPromptTotal) * 100) : 0;
-      sessCacheVal = (sessPromptTotal > 0 ? sessHitRate + "% · " : "") + tHud("cacheReadShort", { val: formatTokens(sessCacheRead) });
-      if (sessCacheWrite > 0) sessCacheNote = tHud("cacheWriteNote", { val: formatTokens(sessCacheWrite) });
+      sessCacheVal = formatTokens(sessCacheRead);
+      if (sessPromptTotal > 0) {
+        sessCacheNote = sessCacheWrite > 0 ? tHud("cacheHitPctWriteNote", { pct: sessHitRate, cw: formatTokens(sessCacheWrite) }) : tHud("cacheHitPctNote", { pct: sessHitRate });
+      } else if (sessCacheWrite > 0) {
+        sessCacheNote = tHud("cacheWriteNote", { val: formatTokens(sessCacheWrite) });
+      }
       sessCacheTip = tHud("cacheHitShort", { cr: formatTokens(sessCacheRead) }) +
         (sessCacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(sessCacheWrite) }) : "") +
         (sessPromptTotal > 0 ? tHud("cacheHitRateSuffix", { pct: sessHitRate }) : "");
       sessCacheTone = "cache";
     } else if (sessCacheWrite > 0) {
-      sessCacheVal = tHud("cacheWriteLabel", { val: formatTokens(sessCacheWrite) });
+      sessCacheVal = formatTokens(sessCacheWrite);
+      sessCacheNote = tHud("cacheWriteOnlyNote");
       sessCacheTip = tHud("sessCacheWriteTip", { val: formatTokens(sessCacheWrite) });
     }
     setTraceCell(e.mxCache.turn, turnCacheVal, turnCacheNote, turnCacheTone, cacheTip);
@@ -153,9 +159,13 @@
     e.stepsTail.title = stepsTitle;
     setTextIfChanged(e.popTotalUsage, usageDisplay);
     setClassFlag(e.popTotalUsage, "is-muted", usageDisplay === "-");
-    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? tHud("turnUsage", { val: formatTokens(promptTotal + outTok) }) : "-"));
+    var heroUsageSubText = heroStepsSub || (promptTotal > 0 ? tHud("turnUsage", { val: formatTokens(promptTotal + outTok) }) : "");
+    setTextIfChanged(e.heroUsageSub, heroUsageSubText);
+    setClassFlag(e.heroUsageSub, "is-hidden", !heroUsageSubText);
     var heroSessCostVal = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
     setTextIfChanged(e.heroSessCost, heroSessCostVal);
     setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
-    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: estCostNum > 0 ? formatCost(estCostNum) : "-" }));
+    var hasTurnCost = estCostNum > 0;
+    setTextIfChanged(e.heroTurnCostSub, hasTurnCost ? tHud("turnCost", { val: formatCost(estCostNum) }) : "");
+    setClassFlag(e.heroTurnCostSub, "is-hidden", !hasTurnCost);
   }

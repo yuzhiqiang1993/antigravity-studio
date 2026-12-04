@@ -107,11 +107,13 @@
     var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
     setTextIfChanged(e.popTotalUsage, subHeroUsage);
     setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
-    setTextIfChanged(e.heroUsageSub, noPerfText || "-");
+    setTextIfChanged(e.heroUsageSub, noPerfText);
+    setClassFlag(e.heroUsageSub, "is-hidden", !noPerfText);
     var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
     setTextIfChanged(e.heroSessCost, subHeroCost);
     setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
-    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
+    setTextIfChanged(e.heroTurnCostSub, "");
+    setClassFlag(e.heroTurnCostSub, "is-hidden", true);
     if (state.observedFooter) {
       updateCompactMode(state.observedFooter);
     }

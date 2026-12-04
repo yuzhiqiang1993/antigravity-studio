@@ -366,8 +366,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(doneMx.get('输入')?.turnNote, '未缓存 36K');
   assert.equal(doneMx.get('输出')?.turnVal, '2.5K');
   assert.equal(doneMx.get('输出')?.turnNote, '思考 900');
-  assert.equal(doneMx.get('缓存')?.turnVal, '66% · 读 90K');
-  assert.equal(doneMx.get('缓存')?.turnNote, '写入 10K');
+  assert.equal(doneMx.get('缓存')?.turnVal, '90K');
+  assert.equal(doneMx.get('缓存')?.turnNote, '命中 66% · 写 10K');
   assert.equal(doneMx.get('首字')?.turnVal, '13.98 s');
   assert.equal(doneMx.get('耗时')?.turnVal, '21.50 s');
   assert.equal(topHud.querySelector('.agy-studio-hud-hero-v')?.textContent, '328K');

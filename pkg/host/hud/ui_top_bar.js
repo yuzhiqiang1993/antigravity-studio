@@ -33,9 +33,9 @@
 
   function buildRoutePopover() {
     var perfPop = el("div", "agy-studio-hud-popover agy-studio-hud-perf-pop");
-    var perfHead = el("div", "agy-studio-hud-pop-head");
+    var perfHead = el("div", "agy-studio-hud-pop-head agy-studio-hud-perf-head");
     var perfHeadLeft = el("div", "agy-studio-hud-pop-head-l");
-    perfHeadLeft.appendChild(bindI18n(el("span", "", ""), "dispatchAndUsage"));
+    perfHeadLeft.appendChild(bindI18n(el("span", "agy-studio-hud-perf-title", ""), "dispatchAndUsage"));
     var perfHeadRight = el("div", "agy-studio-hud-pop-head-r");
     var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", tHud("newChat"));
     var perfScopeBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src is-hidden", "");
@@ -74,8 +74,8 @@
     modelChainBox.appendChild(mcRespRow.row);
 
     hopBox.appendChild(pipeRow);
-    hopBox.appendChild(hopReason);
     hopBox.appendChild(pipeSub);
+    hopBox.appendChild(hopReason);
     hopBox.appendChild(modelChainBox);
     return {
       perfPop, perfOriginBadge, perfScopeBadge, hopBox, pipeRow, hopStratNode, hopAccNode,
@@ -105,7 +105,6 @@
     heroGrid.appendChild(heroCostCard);
     softCard.appendChild(heroGrid);
     if (hopBox) {
-      softCard.appendChild(el("div", "agy-studio-hud-soft-divider"));
       softCard.appendChild(hopBox);
     }
     perfPop.appendChild(softCard);

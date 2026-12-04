@@ -242,8 +242,8 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(mx.get('输入')?.turnVal, '140K');
   assert.equal(mx.get('输入')?.sessVal, '460K');
   assert.equal(mx.get('输入')?.sessNote, '未缓存 250K');
-  assert.equal(mx.get('缓存')?.sessVal, '43% · 读 200K');
-  assert.equal(mx.get('缓存')?.sessNote, '写入 10K');
+  assert.equal(mx.get('缓存')?.sessVal, '200K');
+  assert.equal(mx.get('缓存')?.sessNote, '命中 43% · 写 10K');
   assert.equal(mx.get('输出')?.sessVal, '52K');
   assert.equal(mx.get('输出')?.sessNote, '思考 12K');
   assert.equal(mx.get('首字')?.sessVal, '6.82 s');

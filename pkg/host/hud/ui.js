@@ -231,22 +231,6 @@
     }
   }
 
-  function formatConciseDecisionReason(reason, carrierText) {
-    if (!reason) {
-      return "";
-    }
-    var out = String(reason).trim();
-    if (carrierText) {
-      out = out.replace(": " + carrierText, "").replace("：" + carrierText, "").trim();
-      if (out === "沿用当前会话绑定账号") {
-        out = "沿用绑定账号";
-      } else if (out === "Reused session account") {
-        out = "Reused account";
-      }
-    }
-    return out;
-  }
-
   function stripModelPrefixFE(raw) {
     var s = String(raw || "").trim();
     if (!s) {
