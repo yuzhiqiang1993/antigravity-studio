@@ -338,6 +338,27 @@
     return visibleCount > 0 ? Math.ceil(total + padX) : 0;
   }
 
+  function hasVisibleNativeContextIndicator(footer) {
+    if (!footer || typeof footer.querySelector !== "function") {
+      return false;
+    }
+    try {
+      var indicator = footer.querySelector('[data-testid="context-usage-indicator"]');
+      if (!indicator || isElementOutOfFlowOrHidden(indicator)) {
+        return false;
+      }
+      if (typeof indicator.getBoundingClientRect === "function") {
+        var rect = indicator.getBoundingClientRect();
+        if (rect && (rect.width <= 0 || rect.height <= 0)) {
+          return false;
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function applyHudFitClasses(hud, activeClasses) {
     if (!hud || !hud.classList) {
       return;
@@ -347,7 +368,11 @@
       setClassFlag(hud, cls, activeClasses.indexOf(cls) !== -1);
     }
     if (state.topEl) {
-      var footerCtxHidden = activeClasses.indexOf("is-minimal") !== -1 || activeClasses.indexOf("is-hud-clipped") !== -1;
+      var footerCtxHidden = Boolean(
+        hud.classList.contains("is-native-ctx") ||
+        activeClasses.indexOf("is-minimal") !== -1 ||
+        activeClasses.indexOf("is-hud-clipped") !== -1
+      );
       setClassFlag(state.topEl, "is-footer-ctx-hidden", footerCtxHidden);
     }
   }
@@ -359,7 +384,8 @@
     var avg0 = Boolean(hasAvg && items[0] && items[0].wrap && !items[0].wrap.classList.contains("is-hidden"));
     var avg1 = Boolean(hasAvg && items[1] && items[1].wrap && !items[1].wrap.classList.contains("is-hidden"));
     var avg2 = Boolean(hasAvg && items[2] && items[2].wrap && !items[2].wrap.classList.contains("is-hidden"));
-    var hasCtx = Boolean(els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
+    var nativeCtx = Boolean(hud && hud.classList && hud.classList.contains("is-native-ctx"));
+    var hasCtx = Boolean(!nativeCtx && els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
     var hasCap = Boolean(hasCtx && els.capLabel && !els.capLabel.classList.contains("is-hidden"));
     var hasOpt = Boolean(els.optBtn && !els.optBtn.classList.contains("is-hidden"));
 
@@ -436,7 +462,8 @@
         }
       }
     }
-    return modelLabel + "|" + permLabel + "|" + sibCount + "|" + ctrlCount;
+    var nativeCtxFlag = hasVisibleNativeContextIndicator(container) ? "1" : "0";
+    return modelLabel + "|" + permLabel + "|" + sibCount + "|" + ctrlCount + "|" + nativeCtxFlag;
   }
 
   function hasClippedDescendant(el, depth) {

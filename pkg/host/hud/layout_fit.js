@@ -67,7 +67,7 @@
       }
     }
 
-    if (els.ctxSeg && !hud.classList.contains("is-minimal") && !hud.classList.contains("is-hud-clipped")) {
+    if (els.ctxSeg && !hud.classList.contains("is-minimal") && !hud.classList.contains("is-hud-clipped") && !hud.classList.contains("is-native-ctx")) {
       var ctxW = readReasonableChildWidth(els.ctxSeg, bound);
       if (ctxW > 0) {
         if (hud.classList.contains("is-compact")) {
@@ -126,7 +126,8 @@
     }
     var els = state.els || {};
     var hasAvg = Boolean(els.sessionAvg && !els.sessionAvg.classList.contains("is-hidden"));
-    var hasCtx = Boolean(els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
+    var nativeCtx = Boolean(hud && hud.classList && hud.classList.contains("is-native-ctx"));
+    var hasCtx = Boolean(!nativeCtx && els.ctxSeg && !els.ctxSeg.classList.contains("is-hidden"));
     var hasOpt = Boolean(els.optBtn && !els.optBtn.classList.contains("is-hidden"));
     var isCompact = tierIdx >= 5;
     var boxSpacing = readHudInlinePadAndGap(hud, isCompact);
@@ -200,10 +201,17 @@
     if (!hud || !hud.classList) {
       return;
     }
+    var hasNativeCtx = hasVisibleNativeContextIndicator(footer);
+    var nativeCtxChanged = Boolean(hud.classList.contains("is-native-ctx") !== hasNativeCtx);
+    setClassFlag(hud, "is-native-ctx", hasNativeCtx);
+    state.lastNativeCtxVisible = hasNativeCtx;
+    if (nativeCtxChanged && hasNativeCtx && state.els && state.els.ctxSeg) {
+      setClassFlag(state.els.ctxSeg, "is-open", false);
+    }
     var container = (hud.parentElement && readBoxWidth(hud.parentElement) > 0) ? hud.parentElement : footer;
     var containerW = readBoxWidth(container);
     var prevHostSig = state.hostReservedSig || "";
-    var hostReserved = containerW > 0 ? resolveHostReservedWidth(container, hud, Boolean(forceRemeasure)) : 0;
+    var hostReserved = containerW > 0 ? resolveHostReservedWidth(container, hud, Boolean(forceRemeasure || nativeCtxChanged)) : 0;
     var hostSigChanged = prevHostSig !== (state.hostReservedSig || "");
 
     if (hostReserved <= 0) {

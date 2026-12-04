@@ -60,7 +60,7 @@
     });
     applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
     renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, "");
-    renderSubagents(e, subagentsData);
+    renderSubagents(e, subagentsData, data);
 
     setKVItem(e.inKV, "-", "", true);
     setKVItem(e.outKV, "-", "", true);
@@ -130,7 +130,7 @@
     var usage = renderUsageTotals(e, perfData, turn);
 
     renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge);
-    renderSubagents(e, subagentsData);
+    renderSubagents(e, subagentsData, data);
 
     renderFoldSummary(e, turn, latency, usage);
     renderTokenTrace(e, perfData, turn, usage.sessTokens, isStreaming);

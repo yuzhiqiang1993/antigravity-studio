@@ -45,8 +45,8 @@
     return s;
   }
 
-  function buildSubagentRenderKey(activeItems, popBadgeText) {
-    var parts = [state.language, popBadgeText];
+  function buildSubagentRenderKey(activeItems, popBadgeText, privacyMode) {
+    var parts = [state.language, privacyMode ? "1" : "0", popBadgeText];
     for (var k = 0; k < activeItems.length; k++) {
       var it = activeItems[k];
       if (!it) continue;
@@ -77,13 +77,17 @@
     return parts.join(";");
   }
 
-  function buildSubagentRouteRow(sub) {
+  function buildSubagentRouteRow(sub, privacyMode) {
     var rawStrat = String(pick(sub, "strategy_label", "strategyLabel") || "").trim();
     var stratKey = String(pick(sub, "strategy") || "").trim().toUpperCase();
     var stratLabel = (stratKey === "DIRECT_BYPASS" || rawStrat === "未经网关") ? "" : rawStrat;
     var isRelayed = Boolean(pick(sub, "is_relayed", "isRelayed"));
     var accEmail = String(pick(sub, "account_email", "accountEmail") || "").trim();
     var hostEmail = String(pick(sub, "host_account_email", "hostAccountEmail") || "").trim();
+    if (privacyMode) {
+      accEmail = maskHudEmail(accEmail);
+      hostEmail = maskHudEmail(hostEmail);
+    }
     var provider = String(pick(sub, "provider_name", "providerName") || "").trim();
     var quotaText = String(pick(sub, "quota_badge", "quotaBadge") || "").trim();
     var carrierText = accEmail || provider || hostEmail || "";
@@ -121,7 +125,7 @@
     return row;
   }
 
-  function buildSubagentCard(sub) {
+  function buildSubagentCard(sub, privacyMode) {
     var subStatus = String(sub.status || "done");
     var itemCls = "agy-studio-hud-sa-item";
     if (subStatus === "streaming") itemCls += " is-live";
@@ -154,7 +158,7 @@
     topRow.appendChild(stateEl);
     card.appendChild(topRow);
 
-    var routeRow = buildSubagentRouteRow(sub);
+    var routeRow = buildSubagentRouteRow(sub, privacyMode);
     if (routeRow) {
       card.appendChild(routeRow);
     }
@@ -205,7 +209,7 @@
     return card;
   }
 
-  function renderSubagents(e, subData) {
+  function renderSubagents(e, subData, rootData) {
     if (!e || !e.subagentTrigger) {
       return;
     }
@@ -265,11 +269,11 @@
       setClassFlag(e.subagentFoot, "is-hidden", true);
     }
 
-    renderSubagentList(e, activeItems, popBadgeText);
+    renderSubagentList(e, activeItems, popBadgeText, detectHostPrivacyMode(rootData || state.metrics));
   }
 
-  function renderSubagentList(e, activeItems, popBadgeText) {
-    var renderKey = buildSubagentRenderKey(activeItems, popBadgeText);
+  function renderSubagentList(e, activeItems, popBadgeText, privacyMode) {
+    var renderKey = buildSubagentRenderKey(activeItems, popBadgeText, privacyMode);
     if (renderKey === state.lastSubagentRenderKey) {
       return;
     }
@@ -281,6 +285,6 @@
     for (var m = 0; m < activeItems.length; m++) {
       var sub = activeItems[m];
       if (!sub) continue;
-      e.subagentList.appendChild(buildSubagentCard(sub));
+      e.subagentList.appendChild(buildSubagentCard(sub, privacyMode));
     }
   }

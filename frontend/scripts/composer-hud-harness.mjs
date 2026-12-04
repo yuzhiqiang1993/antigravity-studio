@@ -239,6 +239,8 @@ export function createFakeDOMSandbox(options = {}) {
       if (part === '[data-testid="home-greeting"]') return el.getAttribute('data-testid') === 'home-greeting';
       if (part === '[data-testid="home-view"]') return el.getAttribute('data-testid') === 'home-view';
       if (part === '[data-testid="new-chat-view"]') return el.getAttribute('data-testid') === 'new-chat-view';
+      if (part === '[data-testid="context-usage-indicator"]') return el.getAttribute('data-testid') === 'context-usage-indicator';
+      if (part === '[data-testid="settings-nav-item-Account"]') return el.getAttribute('data-testid') === 'settings-nav-item-Account';
       if (part === '[data-media-drop-scope]') return el.getAttribute('data-media-drop-scope') !== null;
       if (part === '[data-testid="conversation-row-sidebar"][data-selected="true"][data-cascade-id]') {
         return el.getAttribute('data-testid') === 'conversation-row-sidebar' &&

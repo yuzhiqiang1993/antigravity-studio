@@ -489,3 +489,51 @@ test('composer_hud unwraps nested flex spacers, groups ctx seg text baseline, an
 
   env.window.__studioHudUnmount();
 });
+
+test('HUD defers footer context ring to top bar when Antigravity native context indicator is visible', () => {
+  const env = createFakeDOMSandbox({
+    footerWidth: 680,
+    cascadeId: '22222222-2222-4222-8222-222222222222',
+  });
+
+  const hud = env.hud();
+  const topHud = env.topHud();
+  const ctxSeg = hud.querySelector('.agy-studio-hud-seg');
+  const ctxPop = hud.querySelector('.agy-studio-hud-ctx-pop');
+  const topCtxBtn = topHud.querySelector('.agy-studio-hud-top-ctx');
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '22222222-2222-4222-8222-222222222222',
+    source_kind: 'gateway',
+    context: { used_tokens: 120000, limit_tokens: 512000, used_percent: 23 },
+    performance: { status: 'ok', input_tokens: 120000, output_tokens: 800 },
+    updated_at: 1000,
+  });
+  env.flushRAF();
+
+  assert.equal(hud.classList.contains('is-native-ctx'), false);
+  assert.equal(topHud.classList.contains('is-footer-ctx-hidden'), false);
+
+  // 开启 2.38.0 原生上下文指示器：底栏自动收起重复上下文环，顶栏切换展示 topCtxBtn 并支持固定锚点弹窗
+  const nativeBtn = env.document.createElement('button');
+  nativeBtn.setAttribute('data-testid', 'context-usage-indicator');
+  nativeBtn.getBoundingClientRect = () => ({ left: 520, top: 600, width: 28, height: 28 });
+  env.footer.appendChild(nativeBtn);
+  env.setFooterWidth(681);
+
+  assert.equal(hud.classList.contains('is-native-ctx'), true);
+  assert.equal(topHud.classList.contains('is-footer-ctx-hidden'), true);
+  assert.equal(topCtxBtn.classList.contains('is-hidden'), false);
+
+  topCtxBtn.click();
+  assert.equal(ctxSeg.classList.contains('is-open'), true);
+  assert.equal(ctxPop.classList.contains('is-fixed-anchor'), true);
+
+  // 关闭原生上下文指示器后自动恢复底栏展示
+  env.footer.removeChild(nativeBtn);
+  env.setFooterWidth(680);
+  assert.equal(hud.classList.contains('is-native-ctx'), false);
+  assert.equal(topHud.classList.contains('is-footer-ctx-hidden'), false);
+
+  env.window.__studioHudUnmount();
+});

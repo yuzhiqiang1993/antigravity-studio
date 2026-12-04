@@ -43,8 +43,13 @@
     var stratLabel = (stratKey === "DIRECT_BYPASS" || rawStratLabel === "未经网关") ? "" : rawStratLabel;
     var isRelayed = Boolean(routing && pick(routing, "is_relayed", "isRelayed"));
     var retryCount = routing ? numVal(pick(routing, "retry_count", "retryCount"), 0) : 0;
+    var privacyMode = detectHostPrivacyMode(data);
     var accEmail = routing ? String(pick(routing, "account_email", "accountEmail") || "").trim() : "";
     var hostEmail = routing ? String(pick(routing, "host_account_email", "hostAccountEmail") || "").trim() : "";
+    if (privacyMode) {
+      accEmail = maskHudEmail(accEmail);
+      hostEmail = maskHudEmail(hostEmail);
+    }
     var provider = routing ? String(pick(routing, "provider_name", "providerName") || "").trim() : "";
     var reqModel = routing ? String(pick(routing, "requested_model_id", "requestedModelId") || "").trim() : "";
     var runModel = routing ? String(pick(routing, "runtime_model_id", "runtimeModelId") || "").trim() : "";
@@ -60,6 +65,9 @@
     }
     var rawDecisionReason = routing ? String(pick(routing, "decision_reason", "decisionReason") || "").trim() : "";
     var decisionReason = rawDecisionReason.indexOf("未经过 Studio 代理网关") >= 0 ? "" : rawDecisionReason;
+    if (privacyMode && decisionReason) {
+      decisionReason = maskHudTextEmails(decisionReason, true);
+    }
     var routingQuota = routing ? String(pick(routing, "quota_badge", "quotaBadge") || "").trim() : "";
     var quotaText = routingQuota || quotaBadge || "";
     var carrierText = accEmail || provider || hostEmail || "";

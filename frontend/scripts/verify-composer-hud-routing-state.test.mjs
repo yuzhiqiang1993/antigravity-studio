@@ -553,3 +553,82 @@ test('composer_hud forwards domModelLabel and clears stale pool account/model on
 
   env.window.__studioHudUnmount();
 });
+
+test('HUD masks routed, host, and subagent emails when Antigravity Hide name and email is enabled', () => {
+  const convId = '33333333-3333-4333-8333-333333333333';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  let hideAccountInfo = true;
+  env.footer['__reactFiber$test'] = {
+    memoizedProps: {
+      value: {
+        getState() {
+          return {
+            getPrefValue(key) {
+              return key === 'hideAccountInfo' ? hideAccountInfo : undefined;
+            },
+          };
+        },
+      },
+    },
+    return: null,
+  };
+
+  const topHud = env.topHud();
+  const payload = {
+    conversation_id: convId,
+    source_kind: 'gateway',
+    updated_at: 2000,
+    context: { used_tokens: 64000, limit_tokens: 512000, used_percent: 12 },
+    performance: { status: 'streaming', input_tokens: 64000, output_tokens: 120 },
+    routing: {
+      strategy: 'STICKY_SESSION',
+      strategy_label: '粘性会话',
+      is_relayed: true,
+      account_email: 'demo072@lab.test',
+      host_account_email: 'bob.host@example.com',
+      decision_reason: '沿用当前会话绑定账号: demo072@lab.test',
+      display_model: 'gemini-4-neon-high',
+      quota_badge: '88%',
+    },
+    subagents: {
+      active_count: 1,
+      items: [{
+        id: 'sa-1',
+        role: 'Researcher',
+        status: 'streaming',
+        strategy: 'FAILOVER',
+        strategy_label: '故障转移',
+        is_relayed: true,
+        account_email: 'demo073@lab.test',
+        host_account_email: 'bob.host@example.com',
+        quota_badge: '92%',
+      }],
+    },
+  };
+
+  env.window.__studioOnMetricsUpdate(JSON.stringify(payload));
+  env.flushRAF();
+
+  const accPill = topHud.querySelector('.agy-studio-hud-account-pill');
+  const accName = topHud.querySelector('.agy-studio-hud-account-name');
+  const hopAccNodes = topHud.querySelectorAll('.agy-studio-hud-hop-node').filter((n) => n.classList.contains('is-acc'));
+  const subAcc = topHud.querySelector('.agy-studio-hud-sa-acc');
+
+  assert.equal(accName.textContent, 'dem***@lab.test');
+  assert.equal(hopAccNodes.length, 2);
+  assert.equal(hopAccNodes[0].textContent, 'dem***@lab.test');
+  assert.equal(hopAccNodes[1].textContent, 'dem***@lab.test');
+  assert.equal(subAcc.textContent, 'dem***@lab.test');
+  assert.doesNotMatch(topHud.textContent, /alice\.secret|bob\.host|worker\.pool/);
+  assert.doesNotMatch(accPill.title, /alice\.secret|bob\.host/);
+  assert.doesNotMatch(subAcc.title, /worker\.pool|bob\.host/);
+
+  // 关闭宿主隐藏姓名邮箱开关后，下次渲染恢复明文
+  hideAccountInfo = false;
+  env.window.__studioOnMetricsUpdate(JSON.stringify({ ...payload, updated_at: 2100 }));
+  env.flushRAF();
+  assert.equal(accName.textContent, 'demo072@lab.test');
+  assert.equal(topHud.querySelector('.agy-studio-hud-sa-acc').textContent, 'demo073@lab.test');
+
+  env.window.__studioHudUnmount();
+});

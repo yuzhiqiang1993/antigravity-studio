@@ -460,7 +460,7 @@
     try {
       var anchorRect = resolveComposerTopAnchor(ctxSeg);
       var hud = state.hudEl;
-      var fixedFallback = Boolean(hud && (hud.classList.contains("is-minimal") || hud.classList.contains("is-hud-clipped")));
+      var fixedFallback = Boolean(hud && (hud.classList.contains("is-minimal") || hud.classList.contains("is-hud-clipped") || hud.classList.contains("is-native-ctx")));
       if (fixedFallback && anchorRect && anchorRect.height > 0) {
         var vw = window.innerWidth || document.documentElement.clientWidth || 800;
         var vh = window.innerHeight || document.documentElement.clientHeight || 700;
