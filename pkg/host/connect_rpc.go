@@ -335,11 +335,15 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 		}
 
 		// 优先探测 https，随后 http（避免将仅支持 TLS 的端口误识别为 HTTP 400 失败）
-		if err := c.probePortEndpoint(ctx, "https", port, token); err == nil {
+		for _, protocol := range []string{"https", "http"} {
+			if err := c.probePortEndpoint(ctx, protocol, port, token); err != nil {
+				failures = append(failures, err)
+				continue
+			}
 			return &ActiveLSEndpoint{
 				PID:            cand.PID,
 				Port:           port,
-				Protocol:       "https",
+				Protocol:       protocol,
 				CSRFToken:      token,
 				AppDataDir:     cand.AppDataDir,
 				HostType:       cand.HostType,
@@ -349,25 +353,6 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 				startTime:      cand.startTime,
 				Timestamp:      time.Now(),
 			}, nil
-		} else {
-			failures = append(failures, err)
-		}
-		if err := c.probePortEndpoint(ctx, "http", port, token); err == nil {
-			return &ActiveLSEndpoint{
-				PID:            cand.PID,
-				Port:           port,
-				Protocol:       "http",
-				CSRFToken:      token,
-				AppDataDir:     cand.AppDataDir,
-				HostType:       cand.HostType,
-				CommandLine:    cand.CommandLine,
-				executablePath: cand.executablePath,
-				ancestryKey:    cand.ancestryKey,
-				startTime:      cand.startTime,
-				Timestamp:      time.Now(),
-			}, nil
-		} else {
-			failures = append(failures, err)
 		}
 	}
 
