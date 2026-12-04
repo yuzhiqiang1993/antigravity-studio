@@ -14,7 +14,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { AccountWakeStepSelectView, type AccountWakeAccountSelection } from './AccountWakeStepSelectView';
-import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
+import { AccountWakeStepConfigureView, type AccountWakeModelConfig } from './AccountWakeStepConfigureView';
 import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';
 import {
   AccountWakeTierBadge,
@@ -200,29 +200,19 @@ export const AccountWakeNavigationBar: React.FC<AccountWakeNavigationBarProps> =
   );
 };
 
-export interface AccountWakeStepContentProps extends AccountWakeAccountSelection {
+export interface AccountWakeStepContentProps extends AccountWakeAccountSelection, AccountWakeModelConfig {
   currentStep: AccountWakeStep;
   accounts: AccountInfo[];
   selectedAccounts: AccountInfo[];
   selectedCount: number;
   isDark: boolean;
-  wakeGemini: boolean;
-  wakeClaude: boolean;
-  effectiveConcurrency: number;
-  recommendedConcurrency: number;
-  wakePrompt: string;
-  defaultPrompt: string;
   isSingleMode: boolean;
   targetAccount: AccountInfo | null;
   targetSnapshot: AccountQuotaSnapshot | null | undefined;
   expandedAccountIds: string[];
   elapsedMs: number;
   startedAtMs?: number;
-  onToggleWakeGemini: (checked: boolean) => void;
-  onToggleWakeClaude: (checked: boolean) => void;
   onConcurrencyChange: (value: number | null) => void;
-  onPromptChange: (prompt: string) => void;
-  onResetPrompt: () => void;
   onToggleExpanded: (accountId: string) => void;
 }
 
@@ -287,20 +277,15 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
     {currentStep === 'CONFIGURE_MODELS' && (
       <AccountWakeStepConfigureView
         selectedCount={selectedCount}
-        wakeGemini={wakeGemini}
-        wakeClaude={wakeClaude}
-        effectiveConcurrency={effectiveConcurrency}
-        recommendedConcurrency={recommendedConcurrency}
-        wakePrompt={wakePrompt}
-        defaultPrompt={defaultPrompt}
         hideConcurrency={isSingleMode}
         singleAccount={isSingleMode ? targetAccount : null}
         singleSnapshot={isSingleMode ? targetSnapshot : null}
-        onToggleWakeGemini={onToggleWakeGemini}
-        onToggleWakeClaude={onToggleWakeClaude}
         onConcurrencyChange={onConcurrencyChange}
-        onPromptChange={onPromptChange}
-        onResetPrompt={onResetPrompt}
+        {...{
+          wakeGemini, wakeClaude, effectiveConcurrency, recommendedConcurrency,
+          wakePrompt, defaultPrompt, onToggleWakeGemini, onToggleWakeClaude,
+          onPromptChange, onResetPrompt,
+        } satisfies AccountWakeModelConfig}
       />
     )}
 
