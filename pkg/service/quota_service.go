@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -369,15 +368,15 @@ func batchSkipReason(account model.AccountInfo, snap *model.AccountQuotaSnapshot
 	if account.IsSuspended() {
 		return "账号已被停用或封禁，请单独点击刷新复核"
 	}
-	if snap != nil && snap.IsForbidden && (snap.ErrorMessage == nil || quota.IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden)) {
+	if quota.IsConfirmedSuspensionSnapshot(snap) {
 		return "账号已被停用或封禁，请单独点击刷新复核"
 	}
 	return ""
 }
 
 func (s *QuotaService) restricted(account model.AccountInfo) bool {
-	snapshot, _ := s.accountStore.GetQuotaSnapshot(account.ID)
-	return account.IsSuspended() || snapshot.IsForbidden
+	snapshot, ok := s.accountStore.GetQuotaSnapshot(account.ID)
+	return account.IsSuspended() || (ok && quota.IsConfirmedSuspensionSnapshot(&snapshot))
 }
 
 func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {

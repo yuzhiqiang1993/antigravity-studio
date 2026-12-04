@@ -101,6 +101,17 @@ func IsFatalAccountProbeError(body string, statusCode int) bool {
 	return model.IsAccountSuspendedMessage(body)
 }
 
+// IsConfirmedSuspensionSnapshot 判定快照是否属于已确认的 ToS 封禁/停用状态
+// （含仅标记 IsForbidden=true 但缺失错误原文的遗留快照）。
+// 非封禁的 403（如 UNSUPPORTED_LOCATION、VALIDATION_REQUIRED、SUBSCRIPTION_REQUIRED）
+// 属于控制面实时可观测的限制，控制面恢复 200 后允许直接解除。
+func IsConfirmedSuspensionSnapshot(snap *model.AccountQuotaSnapshot) bool {
+	if snap == nil || !snap.IsForbidden {
+		return false
+	}
+	return snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden)
+}
+
 var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)
 
 // selectProbeModel 从抓取到的模型列表中动态挑选最优轻量活跃文本模型作为探针：

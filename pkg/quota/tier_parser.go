@@ -298,6 +298,41 @@ func extractValidationURLFromErrorBody(body string) string {
 	return extractValidationURLFromDetailLinks(root)
 }
 
+func extractErrorReasonFromErrorBody(body string) string {
+	if root, ok := decodeJSONObjectWithPrefixFallback(body); ok {
+		container := root
+		if errObj, ok := root["error"].(map[string]any); ok && errObj != nil {
+			container = errObj
+		}
+		if details, ok := container["details"].([]any); ok {
+			for _, rawDetail := range details {
+				detail, ok := rawDetail.(map[string]any)
+				if !ok {
+					continue
+				}
+				if reason := strings.ToUpper(strings.TrimSpace(firstString(detail, "reason"))); reason != "" {
+					return reason
+				}
+			}
+		}
+	}
+	lower := strings.ToLower(body)
+	for _, marker := range []string{
+		"unsupported_location",
+		"user_location_not_supported",
+		"location_not_supported",
+		"user location is not supported",
+		"location is not supported",
+		"not currently available in your location",
+		"not available in your location",
+	} {
+		if strings.Contains(lower, marker) {
+			return "UNSUPPORTED_LOCATION"
+		}
+	}
+	return ""
+}
+
 func primaryIneligibleTier(tiers []ineligibleTier) (ineligibleTier, bool) {
 	if len(tiers) == 0 {
 		return ineligibleTier{}, false

@@ -105,3 +105,43 @@ test('extractVerificationUrl supports prefixed 403 json, filters learn-more link
   const unsafeScheme = JSON.stringify({ validationUrl: 'javascript:alert(1)' });
   assert.equal(extractVerificationUrl(unsafeScheme), null);
 });
+
+test('forbidden 403 snapshots fallback to region and no_license from errorMessage or ineligibleReason', () => {
+  const baseAccount = {
+    id: 'acc-loc',
+    email: 'demo079@lab.test',
+    name: 'loc',
+    tier: 'FREE',
+    claudeStatus: 'AVAILABLE',
+    tags: [],
+    lastUpdated: 0,
+    weight: 0,
+    geminiStatus: 'AVAILABLE',
+    status: 'ACTIVE',
+    has_usable_credential: true,
+    proChannelTier: 'FREE',
+  };
+
+  const legacyRegionJson = JSON.stringify({
+    error: {
+      code: 403,
+      message: 'Your current account is not eligible for Gemini Code Assist for individuals because it is not currently available in your location.',
+      status: 'PERMISSION_DENIED',
+      details: [{ reason: 'UNSUPPORTED_LOCATION' }],
+    },
+  });
+  const regionAnomaly = resolveAccountAnomaly(
+    baseAccount,
+    { isForbidden: true, errorMessage: legacyRegionJson },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(regionAnomaly?.kind, 'region');
+  assert.equal(regionAnomaly?.title, ZH_ACCOUNTS.accountsAnomalyRegionTitle);
+
+  const noLicenseAnomaly = resolveAccountAnomaly(
+    baseAccount,
+    { isForbidden: true, ineligibleReason: 'SUBSCRIPTION_REQUIRED', errorMessage: 'HTTP 403 Forbidden' },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(noLicenseAnomaly?.kind, 'no_license');
+});
