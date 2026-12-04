@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	maxOfficialOptimizeInFlight    = 2
+	maxOfficialOptimizeInFlight     = 2
 	defaultOfficialOptimizeCooldown = 1500 * time.Millisecond
 )
 
@@ -103,20 +103,14 @@ func resolveAuxiliaryHostContext(s *StudioService, ctx context.Context) (model.H
 	if !valid {
 		return "", "", false
 	}
-	key := string(normalized)
-	if key == model.HostTypeExtension {
-		key = model.HostTypeVSCode
-	}
+	key := hostEmailMapKey(string(normalized))
 	emails := s.GetHostActiveEmails()
 	if email := strings.ToLower(strings.TrimSpace(emails[key])); email != "" {
 		return normalized, email, true
 	}
 	for _, observed := range s.hostSup.observedSnapshot() {
-		if observed.IsRunning && (observed.Type == key || (key == model.HostTypeVSCode && observed.Type == model.HostTypeExtension)) {
-			if observed.ActiveEmail == nil {
-				return normalized, "", true
-			}
-			return normalized, strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)), true
+		if observed.IsRunning && runningHostUsesEmailKey(observed.Type, key) {
+			return normalized, loweredHostEmail(observed.ActiveEmail), true
 		}
 	}
 	return normalized, "", false

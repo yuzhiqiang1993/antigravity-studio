@@ -312,10 +312,7 @@ func resolveDirectHostHUDAccount(
 	if norm == "" {
 		return "", nil
 	}
-	key := norm
-	if key == model.HostTypeExtension {
-		key = model.HostTypeVSCode
-	}
+	key := hostEmailMapKey(norm)
 
 	if s.hostAccountSync != nil {
 		emails := s.hostAccountSync.ActiveHostEmails()
