@@ -6,37 +6,9 @@ import (
 )
 
 const (
-	hudCompletedSuccessWhereSQL = `
-		status_code >= 200 AND status_code < 400
-		AND coalesce(error_source, '') = ''
-		AND coalesce(error_message, '') = ''
-	`
-
-	hudNonAuxCompressionWhereSQL = `
-		lower(coalesce(compression_state, '')) NOT IN (
-			'terminal_classifier',
-			'title_generation',
-			'chapter_title',
-			'agent_monitoring',
-			'web_search',
-			'compression_task',
-			'prompt_optimize'
-		)
-	`
-
-	hudExcludeStudioAuxWhereSQL = `
-		lower(coalesce(compression_state, '')) <> 'prompt_optimize'
-		AND NOT (
-			lower(coalesce(compression_state, '')) = 'title_generation'
-			AND (
-				lower(coalesce(path, '')) = '/studio/session-title'
-				OR (
-					json_valid(extra_metadata_json)
-					AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title'
-				)
-			)
-		)
-	`
+	hudCompletedSuccessWhereSQL  = activitySuccessSQL
+	hudNonAuxCompressionWhereSQL = "lower(coalesce(compression_state, '')) NOT IN (" + activityAuxiliaryCompressionStatesSQL + ")"
+	hudExcludeStudioAuxWhereSQL  = "NOT " + activityStudioAuxiliarySQL
 )
 
 // LocalStepActivityRow 表示用于本地步骤候选识别的轻量活动日志投影行。

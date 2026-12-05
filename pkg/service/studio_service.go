@@ -281,7 +281,7 @@ func NewStudioServiceWithDependencies(
 		parentSessionResolver:    resolver,
 		subagentIdentityResolver: identityResolver,
 		pricing:                  pricingCoordinator{catalog: pricingCatalog},
-		lifecycle:                serviceLifecycle{prunerStopCh: make(chan struct{}), closeDone: make(chan struct{})},
+		lifecycle:                serviceLifecycle{closeDone: make(chan struct{})},
 		hud: composerHUDCoordinator{
 			autoWakeCh: make(chan struct{}, 1),
 			pushCh:     make(chan string, 16),

@@ -101,10 +101,11 @@ func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool)
 	fallbackRoot := make(map[string]string, len(candidates))
 	indexOf := make(map[string]int, len(candidates))
 	for _, candidate := range candidates {
-		if _, err := session.ResolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id)); err != nil {
+		transcriptPath, err := session.ResolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id))
+		if err != nil {
 			references.incomplete = true
 		}
-		item, custom, physical, ok := resolveSessionCandidate(s, candidate, subagents, vsCodeHelper, tokensBySession)
+		item, custom, physical, ok := resolveSessionCandidate(s, candidate, transcriptPath, subagents, vsCodeHelper, tokensBySession)
 		if !ok {
 			continue
 		}
@@ -218,7 +219,8 @@ func sessionMutationTargetWithLookup(s *StudioService, sessionID string, lookup 
 			if candidate.id != sessionID {
 				continue
 			}
-			item, _, physical, ok := resolveSessionCandidate(s, candidate, subagents, vsCodeHelper, nil)
+			transcriptPath := session.ResolveTranscriptPath(filepath.Join(candidate.root.rootDir, "brain", candidate.id))
+			item, _, physical, ok := resolveSessionCandidate(s, candidate, transcriptPath, subagents, vsCodeHelper, nil)
 			if !ok {
 				continue
 			}

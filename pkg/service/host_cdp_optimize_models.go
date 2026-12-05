@@ -32,10 +32,6 @@ func auxiliaryModelOptionsFromConfig(s *StudioService) []model.TitleModelOption 
 	return auxiliaryModelOptions(s, cfg)
 }
 
-func promptOptimizeModelOptions(s *StudioService, cfg model.AppConfig) []model.TitleModelOption {
-	return auxiliaryModelOptions(s, cfg)
-}
-
 func auxiliaryModelOptions(s *StudioService, cfg model.AppConfig) []model.TitleModelOption {
 	options, byID := officialAuxiliaryModelOptions(s, cfg)
 	if options == nil {

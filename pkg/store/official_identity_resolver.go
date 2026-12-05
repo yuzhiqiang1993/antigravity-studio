@@ -44,15 +44,6 @@ func (r *OfficialIdentityRegistry) LookupPlaceholder(rawID string) (string, bool
 	return canon, true
 }
 
-// ResolveCanonicalID 查表将内部运行时别名（如 model_openai_*）或带标签标识还原为规范模型 ID。
-func (r *OfficialIdentityRegistry) ResolveCanonicalID(rawID string) (string, bool) {
-	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(rawID)))
-	if cleaned == "" {
-		return "", false
-	}
-	return r.resolveAliasOrExact(cleaned)
-}
-
 // ResolveCanonicalDisplayName 返回规范模型 ID 的权威可读展示名；无注册名时退回纯算法派生。
 func (r *OfficialIdentityRegistry) ResolveCanonicalDisplayName(canonicalID string) string {
 	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))
@@ -457,11 +448,4 @@ func appendUniqueString(slice []string, item string) []string {
 func isQuotaSummaryBucketID(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
 	return strings.HasSuffix(lower, "-weekly") || strings.HasSuffix(lower, "-5h") || strings.HasSuffix(lower, "-daily")
-}
-
-// IsOrchestratorOrWorkerModelID 判断模型标识是否为编排器或子代理 Worker 包装变体。
-// 此类变体随宿主构建号（cl=）与订阅层级（如 Ultra vs Pro）分化，不作为基础推理档位集合的必选成员。
-func IsOrchestratorOrWorkerModelID(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
-	return strings.Contains(lower, "orchestrator") || strings.Contains(lower, "worker")
 }

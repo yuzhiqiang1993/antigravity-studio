@@ -251,18 +251,26 @@ func SessionPhysicalSize(runtimeDir, sessionID string) int64 {
 	if strings.TrimSpace(sessionID) == "" || filepath.Base(sessionID) != sessionID {
 		return 0
 	}
+	transcriptPath := ResolveTranscriptPath(filepath.Join(runtimeDir, "brain", sessionID))
+	return SessionPhysicalSizeWithTranscript(runtimeDir, sessionID, transcriptPath)
+}
+
+// SessionPhysicalSizeWithTranscript 使用已解析的 transcriptPath 统计会话物理占用，避免重复定位转录文件。
+func SessionPhysicalSizeWithTranscript(runtimeDir, sessionID, transcriptPath string) int64 {
+	if strings.TrimSpace(sessionID) == "" || filepath.Base(sessionID) != sessionID {
+		return 0
+	}
 	var total int64
 	paths := []string{
 		ConversationDBPath(runtimeDir, sessionID),
 		ConversationStoreFilePath(runtimeDir, sessionID, ".db-wal"),
 		ConversationStoreFilePath(runtimeDir, sessionID, ".pb"),
-		filepath.Join(runtimeDir, "brain", sessionID, ".system_generated", "logs", "transcript.jsonl"),
-	}
-	transcript := paths[len(paths)-1]
-	if info, err := os.Stat(transcript); err != nil || info.Size() == 0 {
-		paths[len(paths)-1] = filepath.Join(runtimeDir, "brain", sessionID, ".system_generated", "logs", "transcript_full.jsonl")
+		transcriptPath,
 	}
 	for _, path := range paths {
+		if path == "" {
+			continue
+		}
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			total += info.Size()
 		}

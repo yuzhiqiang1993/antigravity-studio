@@ -244,12 +244,13 @@ func resolveHUDDOMModelID(catalogProbe *catalog.Probe, configStore *store.Config
 		}
 	}
 	if configStore != nil {
-		cfg := configStore.Get()
-		for _, v := range cfg.ModelRouteVariants {
-			if strings.EqualFold(cleaned, v.CatalogModelID) || strings.EqualFold(cleaned, v.DisplayName) ||
-				hudModelSlug(v.CatalogModelID) == targetSlug || hudModelSlug(v.DisplayName) == targetSlug {
-				if id := strings.TrimSpace(v.CatalogModelID); id != "" {
-					return id
+		if cfg := configStore.ReadOnlySnapshot(); cfg != nil {
+			for _, v := range cfg.ModelRouteVariants {
+				if strings.EqualFold(cleaned, v.CatalogModelID) || strings.EqualFold(cleaned, v.DisplayName) ||
+					hudModelSlug(v.CatalogModelID) == targetSlug || hudModelSlug(v.DisplayName) == targetSlug {
+					if id := strings.TrimSpace(v.CatalogModelID); id != "" {
+						return id
+					}
 				}
 			}
 		}
