@@ -34,8 +34,10 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 ├── Taskfile.yml            # 开发、构建、发布和检查入口
 ├── go.mod / go.sum         # Go 工具链与依赖
 ├── package.json / bun.lock # 根目录 MyGo CLI 依赖
+├── internal/               # 桌面外壳内部实现（tray 托盘控制、webview 页面恢复）
 ├── pkg/
 │   ├── auth/               # OAuth、令牌续签、凭据自愈与账号唤醒/筛查
+│   ├── auxiliary/          # 上游辅助推理（会话标题生成与提示词优化）
 │   ├── catalog/            # 官方模型目录抓取、缓存、BYOK 注入与地址改写
 │   ├── host/               # 宿主探测、代理接管/恢复、账号与会话同步
 │   ├── model/              # 共享数据结构、配置和策略契约
@@ -43,20 +45,21 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 │   ├── pool/               # 准入、选号、会话亲和、冷却/断路器与结果反馈
 │   ├── proxy/              # HTTP 网关、官方转发、BYOK 协议转换与流式观测
 │   ├── quota/              # 额度/权限抓取、刷新去重、提交与自动轮询
-│   ├── service/            # StudioService RPC 门面、业务编排与事件广播
-│   ├── session/            # 宿主会话索引、SQLite/CLI 历史解析与 AI 标题生成
+│   ├── service/            # StudioService RPC 门面、事件广播与 internal/{desktopnotify,hostroute,hud,sessionstate,sysmetrics,updatemgr}
+│   ├── session/            # 宿主会话索引与 SQLite/CLI 历史解析
 │   ├── store/              # 路径、JSON 状态、SQLite 日志、用量及计价仓储
 │   └── update/             # 更新检查、下载、签名/摘要验证与安装
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx         # 页面切换、全局事件与 UI 宿主
-│   │   ├── components/     # 共用组件、弹窗与通知
-│   │   ├── screens/        # 总览、账号、模型、会话、用量、日志与设置
+│   │   ├── components/     # 按职责分层（ui/、layout/、update/、host/、shared/、activity/、icons/、lib/、motion/）
+│   │   ├── domain/         # 纯领域逻辑（activity/、host/、model/、quota/、session/、topology/、update/、usage/）
+│   │   ├── screens/        # 7 个业务页面，根层仅保留 *Screen.tsx，内部按 hooks/components/dialogs/lib/ 分层
 │   │   ├── stores/         # 领域状态与异步操作
 │   │   ├── ipc/            # StudioApi / StudioEvents 适配层
 │   │   ├── mygo.ts         # MyGo 自动生成绑定；契约与注释在 Go 侧维护
 │   │   ├── types/          # 前端领域类型
-│   │   ├── i18n/           # 中英文文案
+│   │   ├── i18n/           # 中英文文案（locales/{zh-CN,en-US}/ 分域词典与 index.ts 聚合）
 │   │   └── theme/          # 主题令牌、调色板与应用逻辑
 │   ├── scripts/            # 纯逻辑验证、绑定与发布资源检查
 │   └── package.json        # 前端命令与依赖

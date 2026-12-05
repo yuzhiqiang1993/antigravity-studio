@@ -6,7 +6,7 @@ Studio 是单进程桌面网关，有两个入口：React 窗口通过 **MyGo RP
 
 ## 从启动到退出
 
-[main.go](main.go) 有两条启动路径。`MYGO_GENERATE` 只绑定空的 `StudioService`，使用包初始化时声明的事件生成绑定；它在申请单实例锁、打开用户存储之前返回。正常启动先申请 MyGo 单实例锁，再由 `AppDataPaths` 定位并取得应用文件锁，随后进入 [newDesktopApp](desktop_app.go)：先建仓储，再把额度存储和宿主父会话解析器注入账号池，最后把池、代理和事件总线交给服务。
+[main.go](main.go) 有两条启动路径。`MYGO_GENERATE` 只绑定空的 `StudioService`，使用包初始化时声明的事件生成绑定；它在申请单实例锁、打开用户存储之前返回。正常启动先申请 MyGo 单实例锁，再由 `AppDataPaths` 定位并取得应用文件锁，随后进入 [newDesktopApp](desktop_app.go)：先建仓储，再把额度存储和宿主父会话解析器注入账号池，最后把池、代理和事件总线交给服务。桌面托盘与 WebView 视图自愈逻辑收拢在 [internal/tray](internal/tray) 与 [internal/webview](internal/webview)。
 
 `startBackgroundServices` 启动代理监听，再调用 [StartStudioService](pkg/service/studio_lifecycle.go) 启动额度轮询等后台任务；`bindDesktopHooks` 绑定服务和窗口回调，随后进入 MyGo 事件循环。关闭窗口通常只隐藏到托盘。真正退出时看 [desktopApp.Close](desktop_app.go)：停止托盘、在途广播与代理，注销日志监听，关闭并排空日志补全队列，**然后**关闭服务，最后关闭活动库。队列消费者还会向服务查询会话标题，不能对调这两步。
 
@@ -31,13 +31,13 @@ Studio 是单进程桌面网关，有两个入口：React 窗口通过 **MyGo RP
 
 **额度**：[手动刷新 RPC](pkg/service/account_wake_screening_rpc.go) 交给 [QuotaService](pkg/service/quota_service.go)；后台 [QuotaPoller](pkg/quota/quota_poller.go) 按到期时间调度。[装配处](pkg/service/studio_account_wiring.go) 给两者同一个 `Refresher`，并从网关在途会话确定活跃账号，而非从主号或历史绑定推断。[Refresher](pkg/quota/refresher.go) 合并同号在途抓取；`fetchAndCommit` 先保存额度快照，再发送额度更新事件。窗口只需消费快照和刷新状态，不另起上游轮询。
 
-**宿主和会话**：[AppDataPaths](pkg/store/paths.go) 区分 Studio 配置根与共享运行目录；账号、配置和额度是 Studio 管理的 JSON 状态，活动 SQLite 库默认在共享目录。活动库提供会话用量，不是会话主表。[会话目录汇总](pkg/service/session_catalog.go) 扫描[物理根目录](pkg/session/session_roots.go)，合并[宿主状态引用、CLI 历史与 SQLite 摘要](pkg/service/session_references.go)，按会话 ID 去重，区分已确认来源、推断来源和扫描不完整。改名、移动或删除时先走 `sessionMutationTarget` 解析操作目标，不把列表中的来源标签当作物理路径。
+**宿主和会话**：[AppDataPaths](pkg/store/paths.go) 区分 Studio 配置根与共享运行目录；账号、配置和额度是 Studio 管理的 JSON 状态，活动 SQLite 库默认在共享目录。活动库提供会话用量，不是会话主表。[会话目录汇总](pkg/service/session_catalog.go) 扫描[物理根目录](pkg/session/session_roots.go)，合并[宿主状态引用、CLI 历史与 SQLite 摘要](pkg/service/session_references.go)，按会话 ID 去重，区分已确认来源、推断来源和扫描不完整；上游会话标题生成与提示词优化独立在 [pkg/auxiliary](pkg/auxiliary)，`pkg/service` 内部子包（[internal/](pkg/service/internal) 下的 `hostroute`、`hud`、`sessionstate`、`sysmetrics`、`updatemgr`、`desktopnotify`）承担具体状态协调与推送。改名、移动或删除时先走 `sessionMutationTarget` 解析操作目标，不把列表中的来源标签当作物理路径。
 
 ## 更新：发现新版不等于信任安装包
 
 1. **发布端**：[发布工作流](.github/workflows/release.yml) 调用[清单签名工具](scripts/sign-manifest.go)，把版本、最终文件名、大小和 SHA-256 绑定到签名清单，并把清单与 Ed25519 签名内嵌进 `latest.json`。单纯打包不会建立这份信任。
 2. **发现**：[Checker / BuildResultResolved](pkg/update/checker.go) 比较版本、匹配平台资产。只有内嵌清单的签名、版本、资产名和大小通过预检，才给出下载地址。`HasUpdate` 可以为真而没有下载地址；预检还没有验证安装包字节。
-3. **下载及安装**：[Downloader](pkg/update/downloader.go) 独立验证同一份内嵌清单与签名，不回退到侧车文件。临时文件通过[大小和摘要校验](pkg/update/manifest_verify.go)才发布为成品，缓存命中也要校验。手动或自动安装前，[updateManager](pkg/service/update_manager.go) 调用 [VerifyDownloadedArtifact](pkg/update/installer.go) 重验签名和磁盘文件，不把“下载完成”当作安装授权。[信任生命周期测试](pkg/update/checker_test.go) 覆盖下载、缓存及篡改边界。
+3. **下载及安装**：[Downloader](pkg/update/downloader.go) 独立验证同一份内嵌清单与签名，不回退到侧车文件。临时文件通过[大小和摘要校验](pkg/update/manifest_verify.go)才发布为成品，缓存命中也要校验。手动或自动安装前，[updatemgr.Manager](pkg/service/internal/updatemgr/update_manager.go) 调用 [VerifyDownloadedArtifact](pkg/update/installer.go) 重验签名和磁盘文件，不把“下载完成”当作安装授权。[信任生命周期测试](pkg/update/checker_test.go) 覆盖下载、缓存及篡改边界。
 
 ## 四类改动的最短阅读路径
 
