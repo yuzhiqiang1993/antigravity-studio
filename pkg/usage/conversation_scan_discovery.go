@@ -181,73 +181,50 @@ func isUninitializedUsageConversation(databasePath string) (bool, error) {
 	return true, nil
 }
 
+func appendFileSignature(signature int64, info os.FileInfo, err error) int64 {
+	modified, length := int64(0), int64(0)
+	if err == nil && info != nil {
+		modified = info.ModTime().UnixMilli()
+		if info.Mode().IsRegular() {
+			length = info.Size()
+		}
+	}
+	return (signature*31+modified)*31 + length
+}
+
 func conversationChangeSignatureWithInfo(databasePath string, dbInfo os.FileInfo) int64 {
 	id := strings.TrimSuffix(filepath.Base(databasePath), filepath.Ext(databasePath))
-	brainDir := filepath.Join(filepath.Dir(filepath.Dir(databasePath)), "brain", id, ".system_generated", "logs")
-	transcript0 := filepath.Join(brainDir, "transcript.jsonl")
-	transcript1 := filepath.Join(brainDir, "transcript_full.jsonl")
-
-	var transcriptInfo os.FileInfo
-	hasTranscript := false
-	info0, err0 := os.Stat(transcript0)
-	if err0 == nil && info0.Size() > 0 {
-		transcriptInfo = info0
+	brainConvoDir := filepath.Join(filepath.Dir(filepath.Dir(databasePath)), "brain", id)
+	transcriptInfo, hasTranscript := os.FileInfo(nil), false
+	if _, info, ok := resolveBrainTranscriptPath(brainConvoDir); ok && info != nil {
+		transcriptInfo = info
 		hasTranscript = true
-	} else {
-		if info1, err1 := os.Stat(transcript1); err1 == nil {
-			transcriptInfo = info1
-			hasTranscript = true
-		} else if err0 == nil {
-			transcriptInfo = info0
-			hasTranscript = true
-		}
 	}
 
 	signature := int64(17)
-	addInfo := func(info os.FileInfo, err error) {
-		modified, length := int64(0), int64(0)
-		if err == nil && info != nil {
-			modified = info.ModTime().UnixMilli()
-			if info.Mode().IsRegular() {
-				length = info.Size()
-			}
-		}
-		signature = (signature*31+modified)*31 + length
-	}
-
 	if dbInfo != nil {
-		addInfo(dbInfo, nil)
+		signature = appendFileSignature(signature, dbInfo, nil)
 	} else {
 		info, err := os.Stat(databasePath)
-		addInfo(info, err)
+		signature = appendFileSignature(signature, info, err)
 	}
 	walInfo, walErr := os.Stat(databasePath + "-wal")
-	addInfo(walInfo, walErr)
+	signature = appendFileSignature(signature, walInfo, walErr)
 	shmInfo, shmErr := os.Stat(databasePath + "-shm")
-	addInfo(shmInfo, shmErr)
+	signature = appendFileSignature(signature, shmInfo, shmErr)
 	if hasTranscript {
-		addInfo(transcriptInfo, nil)
+		signature = appendFileSignature(signature, transcriptInfo, nil)
 	}
 	return signature
 }
 
 func transcriptChangeSignature(brainConvoDir string, transcriptInfo os.FileInfo) int64 {
 	signature := int64(17)
-	addInfo := func(info os.FileInfo, err error) {
-		modified, length := int64(0), int64(0)
-		if err == nil && info != nil {
-			modified = info.ModTime().UnixMilli()
-			if info.Mode().IsRegular() {
-				length = info.Size()
-			}
-		}
-		signature = (signature*31+modified)*31 + length
-	}
-	addInfo(transcriptInfo, nil)
+	signature = appendFileSignature(signature, transcriptInfo, nil)
 	dirInfo, dirErr := os.Stat(brainConvoDir)
-	addInfo(dirInfo, dirErr)
+	signature = appendFileSignature(signature, dirInfo, dirErr)
 	metaInfo, metaErr := os.Stat(filepath.Join(brainConvoDir, "custom-meta.json"))
-	addInfo(metaInfo, metaErr)
+	signature = appendFileSignature(signature, metaInfo, metaErr)
 	return signature
 }
 

@@ -389,74 +389,11 @@ func (c *ConnectRPCHandler) sendConnectRPC(
 	return nil
 }
 
-// BroadcastConversationAnnotations 向所有运行中的 Language Server 推送会话标题热刷新。
-//
-// 优先使用 30s 内的端点缓存，
-// 未命中时并发探活；单个端点失败不影响其他宿主。
-func (c *ConnectRPCHandler) BroadcastConversationAnnotations(ctx context.Context, sessionID, newTitle string) (int, error) {
-	candidates, err := c.DiscoverLanguageServers(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if len(candidates) == 0 {
-		return 0, nil
-	}
-
-	payload := map[string]any{
-		"cascade_id": sessionID,
-		"annotations": map[string]string{
-			"title": newTitle,
-		},
-		"merge_annotations": true,
-	}
-	return c.broadcastSessionRPC(ctx, candidates, "UpdateConversationAnnotations", payload)
-}
-
-// BroadcastDeleteCascade 向所有运行中的 Language Server 推送会话删除事件。
-//
-// 先尝试 DeleteCascadeTrajectory；失败时退回清空 annotations 的
-// UpdateConversationAnnotations，促使宿主释放内存会话。
-func (c *ConnectRPCHandler) BroadcastDeleteCascade(ctx context.Context, sessionID string) (int, error) {
-	candidates, err := c.DiscoverLanguageServers(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if len(candidates) == 0 {
-		return 0, nil
-	}
-
-	deletePayload := map[string]any{"cascade_id": sessionID}
-	updatePayload := map[string]any{
-		"cascade_id": sessionID,
-		"annotations": map[string]string{
-			"title": "",
-		},
-		"merge_annotations": false,
-	}
-	return c.broadcastSessionCalls(ctx, candidates, func(endpoint *ActiveLSEndpoint) error {
-		err := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", deletePayload)
-		if err != nil {
-			err = c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "UpdateConversationAnnotations", updatePayload)
-		}
-		return err
-	})
-}
-
 func (c *ConnectRPCHandler) broadcastSessionRPC(
 	ctx context.Context,
 	candidates []LSCandidate,
 	method string,
 	payload any,
-) (int, error) {
-	return c.broadcastSessionCalls(ctx, candidates, func(endpoint *ActiveLSEndpoint) error {
-		return c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, method, payload)
-	})
-}
-
-func (c *ConnectRPCHandler) broadcastSessionCalls(
-	ctx context.Context,
-	candidates []LSCandidate,
-	send func(endpoint *ActiveLSEndpoint) error,
 ) (int, error) {
 	now := time.Now()
 	c.pruneEndpointCache(now)
@@ -472,7 +409,7 @@ func (c *ConnectRPCHandler) broadcastSessionCalls(
 			if endpoint == nil {
 				return
 			}
-			if err := send(endpoint); err == nil {
+			if err := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, method, payload); err == nil {
 				countMu.Lock()
 				successCount++
 				countMu.Unlock()

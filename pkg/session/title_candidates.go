@@ -16,9 +16,14 @@ var (
 	titleCompareStripRe        = regexp.MustCompile(`[\s\p{P}]+`)
 	titleWordsRe               = regexp.MustCompile(`\S+`)
 	titleClauseTrimRe          = regexp.MustCompile(`[，,、；;：:]+$`)
-	// 本地兜底拆句时把逗号也算分句，便于从一条长诉求里取出多个语义单元
-	titleLocalClauseRe = regexp.MustCompile(`[。！？!?；;，,]+`)
 )
+
+func stripMarkdownNoise(text string) string {
+	cleaned := strings.NewReplacer("**", "", "__", "", "`", "", "###", "", "##", "", "#", "").Replace(text)
+	cleaned = strings.TrimSpace(cleaned)
+	cleaned = strings.TrimPrefix(cleaned, ">")
+	return strings.TrimSpace(cleaned)
+}
 
 // sanitizeTitleCandidates 校验并过滤模型输出的候选标题：
 // 不截断（超限直接丢弃）、跳过重复与已拒绝项、中文必须含汉字，最多 4 条。

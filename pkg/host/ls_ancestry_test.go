@@ -387,12 +387,6 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeExtension); n != 0 || err != nil {
 		t.Fatalf("cross-host broadcast=%d %v", n, err)
 	}
-	if n, err := h.BroadcastConversationAnnotations(context.Background(), "fixture", "fixture"); n != 1 || err != nil {
-		t.Fatalf("annotation broadcast=%d %v", n, err)
-	}
-	if n, err := h.BroadcastDeleteCascade(context.Background(), "fixture"); n != 1 || err != nil {
-		t.Fatalf("delete broadcast=%d %v", n, err)
-	}
 	candidates, err := languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("IDE email candidates=%v %v", candidates, err)

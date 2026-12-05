@@ -6,16 +6,14 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
-	_ "modernc.org/sqlite"
 )
 
 // Version 13 preserves proven conflicts across host/log reconciliation.
@@ -220,7 +218,7 @@ func (r *UsageRepository) getDB() (*sql.DB, error) {
 	if fi.Size() == 0 {
 		return nil, nil
 	}
-	db, err := sql.Open("sqlite", usageReadOnlyDSN(path))
+	db, err := session.OpenReadOnlySQLite(path)
 	if err != nil {
 		return nil, err
 	}
@@ -228,27 +226,6 @@ func (r *UsageRepository) getDB() (*sql.DB, error) {
 	db.SetMaxIdleConns(2)
 	r.roDB = db
 	return db, nil
-}
-
-func usageReadOnlyDSN(path string) string {
-	u := url.URL{
-		Scheme:   "file",
-		Path:     fileURIPath(path),
-		RawQuery: "mode=ro&_pragma=busy_timeout(3000)&_pragma=query_only(true)",
-	}
-	return u.String()
-}
-
-// fileURIPath 把本机路径转换成 file URI 的 path 部分。
-// Windows 盘符路径（C:\Users\...）如果直接塞进 url.URL.Path，盘符会被解析成 URI
-// 的 authority，驱动报 "invalid uri authority: C:%5CUsers%5C..."；必须先转成
-// 正斜杠并补上前导斜杠，得到 /C:/Users/... 这样的形式。
-func fileURIPath(path string) string {
-	p := filepath.ToSlash(path)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	return p
 }
 
 func (r *UsageRepository) GetExchangeRate() float64 {

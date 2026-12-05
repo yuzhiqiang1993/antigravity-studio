@@ -32,7 +32,6 @@ type PromptOptimizeRequest struct {
 	ConversationID     string `json:"conversation_id,omitempty"`
 	Language           string `json:"language,omitempty"`
 	AuxiliaryExecution `json:"-"`
-	CandidateModels    []string `json:"-"` // Deprecated: 仅兼容旧调用方；执行只使用 ModelID。
 	// OnAttempt 在每次生成尝试结束时同步调用，包含失败、取消、超时和内容解析错误。
 	// 请求构造失败和输入校验失败不回调；回调应快速返回。
 	OnAttempt func(PromptOptimizeAttempt) `json:"-"`

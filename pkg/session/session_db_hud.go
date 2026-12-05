@@ -97,7 +97,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		return cloneSessionDBHUDDetail(cached.detail), true
 	}
 
-	db, err := openSessionDBReadOnly(dbFile)
+	db, err := OpenReadOnlySQLite(dbFile)
 	if err != nil {
 		return cachedFallback()
 	}
@@ -285,7 +285,7 @@ func loadSessionDBLiveView[T any](
 		sessionDBHUDMu.Unlock()
 	}
 
-	db, err := openSessionDBReadOnly(dbFile)
+	db, err := OpenReadOnlySQLite(dbFile)
 	if err != nil {
 		return zero, false
 	}

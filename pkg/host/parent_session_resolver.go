@@ -1,8 +1,6 @@
 package host
 
 import (
-	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,8 +10,18 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	_ "modernc.org/sqlite"
 )
+
+type brainRootIndex struct {
+	dirMtimeNano int64
+	parents      map[string]*parentSubagentIndex
+}
+
+type parentSubagentIndex struct {
+	subagentsMtimeNano int64
+	swarmMtimeNano     int64
+	children           map[string]model.SubagentIdentity
+}
 
 // ParentSessionResolver 会话父子层级关系与子代理身份解析器。
 // 负责高效识别子代理（Subagent）与其派生宿主主会话的血缘绑定及角色类型。
@@ -23,6 +31,12 @@ type ParentSessionResolver struct {
 	negativeCacheStamps map[string]int64                  // child -> epochMillis
 	maxCacheSize        int
 	homeDirOverride     string
+
+	inflightMu sync.Mutex
+	inflight   map[string]chan struct{}
+
+	indexMu   sync.Mutex
+	rootIndex map[string]*brainRootIndex
 }
 
 const (
@@ -48,6 +62,8 @@ func NewParentSessionResolver(homeOverride string) *ParentSessionResolver {
 		negativeCacheStamps: make(map[string]int64),
 		maxCacheSize:        maxCacheSizeDefault,
 		homeDirOverride:     homeOverride,
+		inflight:            make(map[string]chan struct{}),
+		rootIndex:           make(map[string]*brainRootIndex),
 	}
 }
 
@@ -107,12 +123,7 @@ func (r *ParentSessionResolver) ResolveSubagentIdentity(sessionID string) model.
 	return firstHop
 }
 
-func (r *ParentSessionResolver) resolveDirectIdentity(cleanID string) model.SubagentIdentity {
-	if cleanID == "" {
-		return model.SubagentIdentity{}
-	}
-
-	// 1. 优先查内存高速缓存
+func (r *ParentSessionResolver) cachedDirectIdentity(cleanID string) (model.SubagentIdentity, bool) {
 	r.mu.RLock()
 	cached, exists := r.identityCache[cleanID]
 	var stamp int64
@@ -120,14 +131,52 @@ func (r *ParentSessionResolver) resolveDirectIdentity(cleanID string) model.Suba
 		stamp = r.negativeCacheStamps[cleanID]
 	}
 	r.mu.RUnlock()
+	if !exists {
+		return model.SubagentIdentity{}, false
+	}
+	if cached.IsSubagent {
+		return cached, true
+	}
+	if time.Now().UnixMilli()-stamp <= negativeCacheTTLMs {
+		return model.SubagentIdentity{}, true
+	}
+	return model.SubagentIdentity{}, false
+}
 
-	if exists {
-		if cached.IsSubagent {
-			return cached
+func (r *ParentSessionResolver) resolveDirectIdentity(cleanID string) model.SubagentIdentity {
+	if cleanID == "" {
+		return model.SubagentIdentity{}
+	}
+
+	// 1. 优先查内存高速缓存
+	if cached, hit := r.cachedDirectIdentity(cleanID); hit {
+		return cached
+	}
+
+	// 2. 同 childID 并发解析去重，避免高并发冷启动穿透扫盘
+	for {
+		r.inflightMu.Lock()
+		if r.inflight == nil {
+			r.inflight = make(map[string]chan struct{})
 		}
-		if time.Now().UnixMilli()-stamp <= negativeCacheTTLMs {
-			return model.SubagentIdentity{}
+		if ch, busy := r.inflight[cleanID]; busy {
+			r.inflightMu.Unlock()
+			<-ch
+			if cached, hit := r.cachedDirectIdentity(cleanID); hit {
+				return cached
+			}
+			continue
 		}
+		done := make(chan struct{})
+		r.inflight[cleanID] = done
+		r.inflightMu.Unlock()
+		defer func() {
+			r.inflightMu.Lock()
+			delete(r.inflight, cleanID)
+			r.inflightMu.Unlock()
+			close(done)
+		}()
+		break
 	}
 
 	home := r.homeDirOverride
@@ -138,13 +187,13 @@ func (r *ParentSessionResolver) resolveDirectIdentity(cleanID string) model.Suba
 		return model.SubagentIdentity{}
 	}
 
-	// 2. 极速通道 1：扫描父会话 subagents/*.json 及 swarm/members.json（原子同步，同时读取角色/类型）
+	// 3. 通道 1：基于目录 mtime 增量索引的 subagents/*.json 及 swarm/members.json（含角色/类型元数据）
 	if ident, ok := r.resolveFromSubagents(cleanID, home); ok {
 		r.registerIdentity(cleanID, ident)
 		return ident
 	}
 
-	// 3. 极速通道 2：扫描子代理首条消息，毫秒级取得父会话 ID
+	// 4. 通道 2：扫描子代理首条消息，O(1) 取得父会话 ID
 	if parent := r.resolveFromMessages(cleanID, home); parent != "" {
 		ident := model.SubagentIdentity{
 			IsSubagent:            true,
@@ -155,7 +204,7 @@ func (r *ParentSessionResolver) resolveDirectIdentity(cleanID string) model.Suba
 		return ident
 	}
 
-	// 4. 离线通道 3：查阅本地 conversation_summaries.db
+	// 5. 离线通道 3：只读查询各宿主根目录 conversation_summaries.db
 	if parent := r.resolveFromDatabase(cleanID, home); parent != "" {
 		ident := model.SubagentIdentity{
 			IsSubagent:            true,
@@ -208,37 +257,36 @@ func readSubagentDescriptorMetadata(path string) (typeName, role string, spawnSt
 	return entry.TypeName, entry.Role, entry.SpawnStepIndex
 }
 
-func readSwarmMemberMetadata(path, childID string) (typeName, role string, ok bool) {
-	for _, entry := range session.ParseSwarmMembers(path) {
-		if strings.TrimSpace(entry.ChildID) == childID {
-			return entry.TypeName, entry.Role, true
-		}
+func fileMtimeNano(path string, expectDir bool) (int64, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() != expectDir {
+		return 0, false
 	}
-	return "", "", false
+	return info.ModTime().UnixNano(), true
 }
 
-func (r *ParentSessionResolver) resolveFromSubagents(childID, home string) (model.SubagentIdentity, bool) {
-	for _, root := range brainRoots {
-		brainDir := filepath.Join(home, root)
-		if info, err := os.Stat(brainDir); err != nil || !info.IsDir() {
-			continue
-		}
+func scanParentSubagentChildren(parentDir, parentCandidate string) (int64, int64, map[string]model.SubagentIdentity) {
+	subagentsDir := filepath.Join(parentDir, ".system_generated", "subagents")
+	swarmFile := filepath.Join(parentDir, ".system_generated", "swarm", "members.json")
+	subMtime, hasSub := fileMtimeNano(subagentsDir, true)
+	swarmMtime, hasSwarm := fileMtimeNano(swarmFile, false)
+	if !hasSub && !hasSwarm {
+		return 0, 0, nil
+	}
 
-		entries, err := os.ReadDir(brainDir)
-		if err != nil {
-			continue
-		}
-
-		for _, entry := range entries {
-			if !entry.IsDir() || entry.Name() == childID {
-				continue
-			}
-			parentCandidate := entry.Name()
-			sysDir := filepath.Join(brainDir, parentCandidate, ".system_generated")
-			subagentFile := filepath.Join(sysDir, "subagents", childID+".json")
-			if fi, err := os.Stat(subagentFile); err == nil && !fi.IsDir() {
-				typeName, role, spawnStep := readSubagentDescriptorMetadata(subagentFile)
-				return model.SubagentIdentity{
+	children := make(map[string]model.SubagentIdentity)
+	if hasSub {
+		if entries, err := os.ReadDir(subagentsDir); err == nil {
+			for _, entry := range entries {
+				if entry.IsDir() {
+					continue
+				}
+				childID, ok := strings.CutSuffix(entry.Name(), ".json")
+				if !ok || childID == "" || childID == parentCandidate {
+					continue
+				}
+				typeName, role, spawnStep := readSubagentDescriptorMetadata(filepath.Join(subagentsDir, entry.Name()))
+				children[childID] = model.SubagentIdentity{
 					IsSubagent:            true,
 					DirectParentSessionID: parentCandidate,
 					TypeName:              typeName,
@@ -246,18 +294,120 @@ func (r *ParentSessionResolver) resolveFromSubagents(childID, home string) (mode
 					RoleBucket:            model.ClassifySubagentRoleBucket(typeName, role),
 					SourceKind:            "disk",
 					SpawnStepIndex:        spawnStep,
-				}, true
+				}
 			}
-			swarmFile := filepath.Join(sysDir, "swarm", "members.json")
-			if typeName, role, ok := readSwarmMemberMetadata(swarmFile, childID); ok {
-				return model.SubagentIdentity{
-					IsSubagent:            true,
-					DirectParentSessionID: parentCandidate,
-					TypeName:              typeName,
-					Role:                  role,
-					RoleBucket:            model.ClassifySubagentRoleBucket(typeName, role),
-					SourceKind:            "swarm",
-				}, true
+		}
+	}
+	if hasSwarm {
+		for _, member := range session.ParseSwarmMembers(swarmFile) {
+			cid := strings.TrimSpace(member.ChildID)
+			if cid == "" || cid == parentCandidate {
+				continue
+			}
+			if _, exists := children[cid]; exists {
+				continue
+			}
+			children[cid] = model.SubagentIdentity{
+				IsSubagent:            true,
+				DirectParentSessionID: parentCandidate,
+				TypeName:              member.TypeName,
+				Role:                  member.Role,
+				RoleBucket:            model.ClassifySubagentRoleBucket(member.TypeName, member.Role),
+				SourceKind:            "swarm",
+			}
+		}
+	}
+	return subMtime, swarmMtime, children
+}
+
+func (r *ParentSessionResolver) refreshBrainRootParents(brainDir string, dirMtime int64) map[string]*parentSubagentIndex {
+	r.indexMu.Lock()
+	if r.rootIndex == nil {
+		r.rootIndex = make(map[string]*brainRootIndex)
+	}
+	rootEntry := r.rootIndex[brainDir]
+	if rootEntry != nil && rootEntry.dirMtimeNano == dirMtime {
+		snapshot := make(map[string]*parentSubagentIndex, len(rootEntry.parents))
+		for k, v := range rootEntry.parents {
+			snapshot[k] = v
+		}
+		r.indexMu.Unlock()
+		return snapshot
+	}
+	r.indexMu.Unlock()
+
+	entries, err := os.ReadDir(brainDir)
+	if err != nil {
+		return nil
+	}
+	parents := make(map[string]*parentSubagentIndex, len(entries))
+	r.indexMu.Lock()
+	prev := r.rootIndex[brainDir]
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if prev != nil {
+			if existing, ok := prev.parents[name]; ok {
+				parents[name] = existing
+				continue
+			}
+		}
+		parents[name] = &parentSubagentIndex{subagentsMtimeNano: -1, swarmMtimeNano: -1}
+	}
+	r.rootIndex[brainDir] = &brainRootIndex{dirMtimeNano: dirMtime, parents: parents}
+	snapshot := make(map[string]*parentSubagentIndex, len(parents))
+	for k, v := range parents {
+		snapshot[k] = v
+	}
+	r.indexMu.Unlock()
+	return snapshot
+}
+
+func (r *ParentSessionResolver) resolveFromSubagents(childID, home string) (model.SubagentIdentity, bool) {
+	for _, root := range brainRoots {
+		brainDir := filepath.Join(home, root)
+		dirMtime, ok := fileMtimeNano(brainDir, true)
+		if !ok {
+			r.indexMu.Lock()
+			delete(r.rootIndex, brainDir)
+			r.indexMu.Unlock()
+			continue
+		}
+		parents := r.refreshBrainRootParents(brainDir, dirMtime)
+		for parentCandidate, idxEntry := range parents {
+			if parentCandidate == childID {
+				continue
+			}
+			parentDir := filepath.Join(brainDir, parentCandidate)
+			subMtime, _ := fileMtimeNano(filepath.Join(parentDir, ".system_generated", "subagents"), true)
+			swarmMtime, _ := fileMtimeNano(filepath.Join(parentDir, ".system_generated", "swarm", "members.json"), false)
+
+			r.indexMu.Lock()
+			upToDate := idxEntry.subagentsMtimeNano == subMtime && idxEntry.swarmMtimeNano == swarmMtime
+			var found model.SubagentIdentity
+			var hit bool
+			if upToDate {
+				found, hit = idxEntry.children[childID]
+			}
+			r.indexMu.Unlock()
+			if hit {
+				return found, true
+			}
+			if upToDate {
+				continue
+			}
+
+			nextSubMtime, nextSwarmMtime, children := scanParentSubagentChildren(parentDir, parentCandidate)
+			r.indexMu.Lock()
+			idxEntry.subagentsMtimeNano = nextSubMtime
+			idxEntry.swarmMtimeNano = nextSwarmMtime
+			idxEntry.children = children
+			found, hit = children[childID]
+			r.indexMu.Unlock()
+			if hit {
+				return found, true
 			}
 		}
 	}
@@ -321,25 +471,23 @@ func (r *ParentSessionResolver) resolveFromMessages(childID, home string) string
 }
 
 func (r *ParentSessionResolver) resolveFromDatabase(childID, home string) string {
-	dbPath := filepath.Join(home, ".gemini", "antigravity", "conversation_summaries.db")
-	if fi, err := os.Stat(dbPath); err != nil || fi.IsDir() {
-		return ""
-	}
-
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=query_only(true)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return ""
-	}
-	defer db.Close()
-
-	var parentID string
-	query := "SELECT parent_conversation_id FROM conversation_summaries WHERE conversation_id = ? LIMIT 1"
-	err = db.QueryRow(query, childID).Scan(&parentID)
-	if err == nil {
-		parentID = strings.TrimSpace(parentID)
-		if parentID != "" && parentID != childID {
-			return parentID
+	for _, root := range brainRoots {
+		dbPath := filepath.Join(home, filepath.Dir(root), "conversation_summaries.db")
+		if !session.FileExists(dbPath) {
+			continue
+		}
+		db, err := session.OpenReadOnlySQLite(dbPath)
+		if err != nil {
+			continue
+		}
+		var parentID string
+		err = db.QueryRow("SELECT parent_conversation_id FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", childID).Scan(&parentID)
+		_ = db.Close()
+		if err == nil {
+			parentID = strings.TrimSpace(parentID)
+			if parentID != "" && parentID != childID {
+				return parentID
+			}
 		}
 	}
 	return ""

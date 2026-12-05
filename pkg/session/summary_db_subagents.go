@@ -62,7 +62,7 @@ func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConv
 	}
 	summaryDBSubagentMu.Unlock()
 
-	db, err := openSessionDBReadOnly(dbFile)
+	db, err := OpenReadOnlySQLite(dbFile)
 	if err != nil {
 		return nil, false, false
 	}

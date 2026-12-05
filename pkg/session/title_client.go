@@ -1,25 +1,18 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // 会话 AI 标题提炼客户端。
 //
 // 提示词要求模型先判断用户真实目标，再落成一句语义完整的短语；
 // 输出解析按码点/单词计长，超长时优先在标点处收尾，而不是硬切。
-
-const cloudCodeTitleEndpoint = network.DefaultCloudCodeBaseURL + cloudCodeStreamGenerateSuffix
 
 const (
 	// 中文按码点、英文按单词，超限直接丢弃不截断。
@@ -29,8 +22,6 @@ const (
 	targetTitleCandidates = 4
 	// 输入给模型的标题不要太长，超出即按分句/单词边界收敛。
 	titleRequestMaxTokens = 2048
-	// 官方和本地代理的标题响应共用相同的字节上限。
-	titleResponseMaxBytes = 1 << 20
 )
 
 // TitleRequest 发送给模型的 JSON 入参。
@@ -122,133 +113,6 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		},
 	)
 	return titles, err
-}
-
-// GenerateTitlesWithGemini 使用官方 Gemini 模型为会话提炼候选标题。
-func GenerateTitlesWithGemini(
-	ctx context.Context,
-	account *model.AccountInfo,
-	modelID string,
-	request TitleRequest,
-	isZh bool,
-	client *http.Client,
-	userAgentProvider ...func() string,
-) ([]string, error) {
-	if account == nil || account.Tokens.AccessToken == "" {
-		return nil, fmt.Errorf("没有可用的登录账号")
-	}
-	if strings.TrimSpace(request.Conversation) == "" {
-		return nil, fmt.Errorf("没有可用于生成标题的会话内容")
-	}
-	modelID = strings.TrimSpace(modelID)
-	if modelID == "" {
-		return nil, fmt.Errorf("未指定标题模型")
-	}
-	if request.RequestedCount <= 0 {
-		request.RequestedCount = targetTitleCandidates
-	}
-
-	request.Conversation = compactConversationContext(request.Conversation, isZh)
-	requestBody, err := json.Marshal(request)
-	if err != nil {
-		return nil, err
-	}
-
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(userAgentProvider...)
-	if uaErr != nil {
-		return nil, uaErr
-	}
-	baseURL := resolveCloudCodeBaseURL(cloudCodeTitleEndpoint)
-	projectID, projErr := network.ResolveCloudCodeProjectID(
-		ctx,
-		client,
-		baseURL,
-		*account,
-		account.Tokens.AccessToken,
-		nil,
-		nil,
-	)
-	if projErr != nil {
-		return nil, projErr
-	}
-
-	innerReq := map[string]any{
-		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": BuildTitlePrompt(isZh, request.RequestedCount)}},
-		},
-		"contents": []map[string]any{
-			{
-				"role":  "user",
-				"parts": []map[string]string{{"text": string(requestBody)}},
-			},
-		},
-		"generationConfig": map[string]any{
-			"candidateCount":  1,
-			"maxOutputTokens": titleRequestMaxTokens,
-			"temperature":     0.2,
-		},
-	}
-	bodyBytes, err := network.BuildOfficialGenerateEnvelope(projectID, modelID, innerReq, ua)
-	if err != nil {
-		return nil, err
-	}
-
-	respBody, err := postGeminiTitleRequest(ctx, client, account.Tokens.AccessToken, ua, bodyBytes)
-	if err != nil {
-		return nil, err
-	}
-
-	titles := sanitizeTitleCandidates(ParseLlmTitleResponse(string(respBody)), isZh, request.CurrentTitle, request.RejectedTitles)
-	if len(titles) == 0 {
-		return nil, fmt.Errorf("未能从大模型响应中解析出有效标题")
-	}
-	if len(titles) > request.RequestedCount {
-		titles = titles[:request.RequestedCount]
-	}
-	return titles, nil
-}
-
-func postGeminiTitleRequest(ctx context.Context, client *http.Client, accessToken, ua string, bodyBytes []byte) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cloudCodeTitleEndpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", ua)
-	// streamGenerateContent 必须显式声明 SSE，否则服务端可能一直不返回首帧
-	req.Header.Set("Accept", "text/event-stream")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("云端标题请求失败: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		const maxErrorBytes = 1024
-		rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		if len(rawErr) == maxErrorBytes {
-			return nil, fmt.Errorf("上游返回 HTTP %d: %s（错误响应达到 %d 字节上限，可能已截断）", resp.StatusCode, strings.TrimSpace(string(rawErr)), maxErrorBytes)
-		}
-		return nil, fmt.Errorf("上游返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawErr)))
-	}
-
-	return readTitleResponse(resp.Body)
-}
-
-func readTitleResponse(body io.Reader) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, titleResponseMaxBytes+1))
-	if len(raw) > titleResponseMaxBytes {
-		return nil, fmt.Errorf("标题响应超过 %d 字节上限", titleResponseMaxBytes)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return raw, nil
 }
 
 // titlePromptTemplate 会话标题生成提示词模板。

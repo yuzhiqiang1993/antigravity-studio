@@ -12,10 +12,9 @@ import (
 //
 // 内核级自动释放排他锁，杜绝多进程冲突与端口/配置踩踏。
 type AppInstanceLock struct {
-	mu       sync.Mutex
-	file     *os.File
-	lockPath string
-	isHeld   bool
+	mu     sync.Mutex
+	file   *os.File
+	isHeld bool
 }
 
 var (
@@ -79,7 +78,6 @@ func (l *AppInstanceLock) acquireOnceLocked(lockPath string) bool {
 	_ = f.Sync()
 
 	l.file = f
-	l.lockPath = lockPath
 	l.isHeld = true
 	return true
 }
