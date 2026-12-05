@@ -165,7 +165,7 @@ func buildLocalCatalogEntriesWithGroups(
 		if effectiveID, ok := effectiveRuntimeIDs[variant.VariantID]; ok && effectiveID != "" {
 			variant.RuntimeModelID = effectiveID
 		}
-		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), false, officialIcons)
+		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), officialIcons)
 		entries = append(entries, entry)
 		records = append(records, byokVariantRecord{variant: variant, binding: binding, entry: entry})
 	}
@@ -216,7 +216,6 @@ func buildCatalogEntry(
 	binding model.ProviderModelBinding,
 	provider model.Provider,
 	policy *model.ModelCompressionPolicy,
-	forceDynamicThinking bool,
 	officialIcons map[string]catalogIconDetails,
 ) map[string]any {
 	catalogModelID := model.CatalogKey(variant)
@@ -288,11 +287,7 @@ func buildCatalogEntry(
 		entry["maxOutputTokens"] = *outputLimit
 	}
 	if capabilities.Reasoning.Supported != nil && *capabilities.Reasoning.Supported {
-		if forceDynamicThinking {
-			entry["thinkingBudget"] = -1
-		} else {
-			entry["thinkingBudget"] = effectiveThinkingBudget(binding, variant.ReasoningProfile)
-		}
+		entry["thinkingBudget"] = effectiveThinkingBudget(binding, variant.ReasoningProfile)
 		if minBudget := minThinkingBudget(variant.ReasoningProfile, capabilities.Reasoning); minBudget != nil {
 			entry["minThinkingBudget"] = *minBudget
 		}
