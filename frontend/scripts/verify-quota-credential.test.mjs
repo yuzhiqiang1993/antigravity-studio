@@ -6,7 +6,11 @@ import {
   relayCandidateSelectionState,
   shouldShowPoolFilterOption,
 } from '../src/domain/quota/accountPoolRelayLogic.ts';
-import { extractVerificationUrl, resolveAccountAnomaly } from '../src/domain/quota/accountAnomaly.ts';
+import {
+  extractAppealUrl,
+  extractVerificationUrl,
+  resolveAccountAnomaly,
+} from '../src/domain/quota/accountAnomaly.ts';
 import { resolveTierGroup } from '../src/domain/quota/tierResolver.ts';
 import { ZH_ACCOUNTS } from '../src/i18n/locales/zh-CN/accounts.ts';
 import { EN_ACCOUNTS } from '../src/i18n/locales/en-US/accounts.ts';
@@ -27,10 +31,10 @@ test('quota badge and tier filter agree on refresh errors even with cached paid 
   }
 });
 
-test('verification anomaly resolves structured validationUrl and host guidance across both url states', () => {
+test('verification anomaly directs users to the host instead of offering quota or historical sign-in links', () => {
   const baseAccount = {
     id: 'acc-1',
-    email: 'demo027@lab.test',
+    email: 'test@example.test',
     name: 'test',
     tier: 'FREE',
     claudeStatus: 'AVAILABLE',
@@ -45,38 +49,20 @@ test('verification anomaly resolves structured validationUrl and host guidance a
   const rawPlainError =
     'Your current account is not eligible for Antigravity. Verify your account to continue.\n\nAlternatively, try signing in with another personal Google account.';
 
-  // 1. 快照携带结构化 validationUrl（即便 errorMessage 为纯文本）
   const url = 'https://accounts.google.com/signin/continue?foo=1&bar=2';
-  const withUrlZh = resolveAccountAnomaly(
-    baseAccount,
-    { isForbidden: true, validationUrl: url, errorMessage: rawPlainError },
-    ZH_ACCOUNTS,
-  );
-  assert.equal(withUrlZh?.kind, 'verification');
-  assert.equal(withUrlZh?.verificationUrl, url);
-  assert.equal(withUrlZh?.suggestion, ZH_ACCOUNTS.accountsAnomalyRestrictedSuggestion);
-  assert.ok(withUrlZh?.suggestion.includes('Antigravity'));
-  assert.ok(withUrlZh?.suggestion.includes('复制'));
-
-  // 2. 无链接时切换无链接引导文案，不再提示“打开或复制下方链接”
-  const withoutUrlZh = resolveAccountAnomaly(
-    baseAccount,
-    { isForbidden: true, errorMessage: rawPlainError },
-    ZH_ACCOUNTS,
-  );
-  assert.equal(withoutUrlZh?.kind, 'verification');
-  assert.equal(withoutUrlZh?.verificationUrl, null);
-  assert.equal(withoutUrlZh?.suggestion, ZH_ACCOUNTS.accountsAnomalyRestrictedNoUrlSuggestion);
-  assert.ok(!withoutUrlZh?.suggestion.includes('下方链接'));
-  assert.ok(withoutUrlZh?.suggestion.includes('Antigravity'));
-
-  const withoutUrlEn = resolveAccountAnomaly(
-    baseAccount,
-    { isForbidden: true, errorMessage: rawPlainError },
-    EN_ACCOUNTS,
-  );
-  assert.equal(withoutUrlEn?.suggestion, EN_ACCOUNTS.accountsAnomalyRestrictedNoUrlSuggestion);
-  assert.ok(withoutUrlEn?.suggestion.includes('Antigravity'));
+  for (const strings of [ZH_ACCOUNTS, EN_ACCOUNTS]) {
+    for (const validationUrl of [url, undefined]) {
+      const anomaly = resolveAccountAnomaly(
+        { ...baseAccount, lastErrorMessage: JSON.stringify({ validation_url: url }) },
+        { isForbidden: true, validationUrl, errorMessage: rawPlainError },
+        strings,
+      );
+      assert.equal(anomaly?.kind, 'verification');
+      assert.equal(anomaly?.verificationUrl, null);
+      assert.equal(anomaly?.suggestion, strings.accountsAnomalyRestrictedSuggestion);
+      assert.ok(anomaly?.suggestion.includes('Antigravity'));
+    }
+  }
 });
 
 test('extractVerificationUrl supports prefixed 403 json, filters learn-more links, and rejects non-http schemes', () => {
@@ -114,7 +100,7 @@ test('extractVerificationUrl supports prefixed 403 json, filters learn-more link
 test('forbidden 403 snapshots fallback to region and no_license from errorMessage or ineligibleReason', () => {
   const baseAccount = {
     id: 'acc-loc',
-    email: 'demo079@lab.test',
+    email: 'loc@example.test',
     name: 'loc',
     tier: 'FREE',
     claudeStatus: 'AVAILABLE',
@@ -193,4 +179,117 @@ test('pool filter option appears only when relay is active with a partial subset
   assert.equal(fullSelection.selectedCount, 3);
   assert.equal(fullSelection.allSelected, true);
   assert.equal(shouldShowPoolFilterOption(true, null, fullSelection), false);
+});
+
+test('latest non-suspension 403 overrides stale ToS suspension and keeps verification/appeal url extraction separate', () => {
+  const legacyAppealUrl = 'https://forms.gle/hGzM9MEUv2azZsrb9';
+  const latestAppealUrl = 'https://antigravity.google.com/appeal';
+  const validationUrl = 'https://accounts.google.com/v3/signin/continue?plt=abc&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini';
+
+  const legacyTosError = JSON.stringify({
+    error: {
+      code: 403,
+      message: 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.',
+      status: 'PERMISSION_DENIED',
+      details: [{ reason: 'TOS_VIOLATION', metadata: { appeal_url: legacyAppealUrl } }],
+    },
+  });
+  const latestTosError = JSON.stringify({
+    error: {
+      code: 403,
+      message: 'This service has been disabled in this account for violation of Terms of Service.',
+      status: 'PERMISSION_DENIED',
+      details: [{ reason: 'TOS_VIOLATION', metadata: { appeal_url: latestAppealUrl } }],
+    },
+  });
+  const validationErrorWithUrl = JSON.stringify({
+    error: {
+      code: 403,
+      message: 'Verify your account to continue.',
+      status: 'PERMISSION_DENIED',
+      details: [{ reason: 'VALIDATION_REQUIRED', metadata: { validation_url: validationUrl } }],
+    },
+  });
+  const validationErrorWithoutUrl = JSON.stringify({
+    error: {
+      code: 403,
+      message: 'Verify your account to continue.',
+      status: 'PERMISSION_DENIED',
+      details: [{ reason: 'VALIDATION_REQUIRED' }],
+    },
+  });
+
+  const suspendedAccount = {
+    id: 'acc-mixed',
+    email: 'mixed@example.test',
+    name: 'mixed',
+    tier: 'PRO',
+    claudeStatus: 'AVAILABLE',
+    tags: [],
+    lastUpdated: 0,
+    weight: 0,
+    geminiStatus: 'AVAILABLE',
+    status: 'ERROR',
+    has_usable_credential: true,
+    lastErrorMessage: legacyTosError,
+    proChannelTier: 'COMMERCIAL_PAID',
+  };
+
+  // 1. 历史 ToS 封禁 + 最新快照为 VALIDATION_REQUIRED（含 validationUrl）
+  const verificationWithUrl = resolveAccountAnomaly(
+    suspendedAccount,
+    {
+      isForbidden: true,
+      ineligibleReason: 'VALIDATION_REQUIRED',
+      validationUrl,
+      errorMessage: validationErrorWithUrl,
+    },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(verificationWithUrl?.kind, 'verification');
+  assert.equal(verificationWithUrl?.badgeLabel, ZH_ACCOUNTS.accountsBadgeRestricted);
+  assert.equal(verificationWithUrl?.title, ZH_ACCOUNTS.accountsAnomalyRestrictedTitle);
+  assert.equal(verificationWithUrl?.verificationUrl, null);
+  assert.equal(verificationWithUrl?.rawError, validationErrorWithUrl);
+
+  // 2. VALIDATION_REQUIRED 快照缺少 validationUrl 时，绝不误抽历史 appeal_url
+  const verificationWithoutUrl = resolveAccountAnomaly(
+    suspendedAccount,
+    {
+      isForbidden: true,
+      ineligibleReason: 'VALIDATION_REQUIRED',
+      errorMessage: validationErrorWithoutUrl,
+    },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(verificationWithoutUrl?.kind, 'verification');
+  assert.equal(verificationWithoutUrl?.verificationUrl, null);
+  assert.equal(verificationWithoutUrl?.rawError, validationErrorWithoutUrl);
+
+  // 3. 历史 ToS 封禁 + 网络超时/空 403/裸 403 快照，仍保留历史封禁展示与原始报错
+  for (const snap of [
+    { isError: true, errorMessage: 'HTTP 503: upstream timed out' },
+    { isForbidden: true },
+    { isForbidden: true, errorMessage: 'HTTP 403 Forbidden' },
+  ]) {
+    const kept = resolveAccountAnomaly(suspendedAccount, snap, ZH_ACCOUNTS);
+    assert.equal(kept?.kind, 'suspended');
+    assert.equal(kept?.rawError, legacyTosError);
+    assert.equal(kept?.verificationUrl, legacyAppealUrl);
+  }
+
+  // 4. 最新快照明确返回 TOS_VIOLATION 时优先用最新快照原文与新 appeal_url
+  const latestSuspended = resolveAccountAnomaly(
+    suspendedAccount,
+    { isForbidden: true, ineligibleReason: 'TOS_VIOLATION', errorMessage: latestTosError },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(latestSuspended?.kind, 'suspended');
+  assert.equal(latestSuspended?.rawError, latestTosError);
+  assert.equal(latestSuspended?.verificationUrl, latestAppealUrl);
+
+  // 5. extractVerificationUrl 与 extractAppealUrl 各自隔离
+  assert.equal(extractVerificationUrl(latestTosError), null);
+  assert.equal(extractAppealUrl(latestTosError), latestAppealUrl);
+  assert.equal(extractAppealUrl(validationErrorWithUrl), null);
 });

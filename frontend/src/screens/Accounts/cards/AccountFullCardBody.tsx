@@ -131,12 +131,9 @@ function resolveAnomalyPanelAction(
       onClick: () => (actions.onReauth ? actions.onReauth() : onOpenAnomaly?.()),
     };
   }
-  if (anomaly.kind === 'verification') {
-    return { label: t('accountsAnomalyVerifyAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
-  }
-  if (anomaly.kind === 'error') {
+  if (anomaly.kind === 'verification' || anomaly.kind === 'error') {
     return {
-      label: t('accountsAnomalyRetrySync'),
+      label: t(anomaly.kind === 'verification' ? 'accountsAnomalyRefreshAccount' : 'accountsAnomalyRetrySync'),
       icon: <RefreshIcon size={12} className={isRefreshingNow ? 'animate-spin' : undefined} />,
       onClick: () => {
         if (!isRefreshingNow) actions.onRefresh();

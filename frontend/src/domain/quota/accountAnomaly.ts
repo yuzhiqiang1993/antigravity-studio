@@ -109,7 +109,17 @@ const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-ass
 const UNSUPPORTED_LOCATION_RE =
   /UNSUPPORTED_LOCATION|USER_LOCATION_NOT_SUPPORTED|LOCATION_NOT_SUPPORTED|user location is not supported|location is not supported|not (?:currently )?available in your location/i;
 
-const VALIDATION_FIELD_RE = /"?(?:validation_?url|verify_?url|verification_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
+const VALIDATION_FIELD_RE = /"?(?:validation_?url|verify_?url|verification_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
+const APPEAL_FIELD_RE = /"?appeal_?url"?\s*:\s*"(https?:\/\/[^"]+)"/i;
+const VALIDATION_URL_KEYS: ReadonlySet<string> = new Set([
+  'validation_url',
+  'validationurl',
+  'verify_url',
+  'verifyurl',
+  'verification_url',
+  'verificationurl',
+]);
+const APPEAL_URL_KEYS: ReadonlySet<string> = new Set(['appeal_url', 'appealurl']);
 const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
 
 function normalizeVerificationUrl(raw?: string | null): string | null {
@@ -143,11 +153,11 @@ function tryParseJsonObject(raw: string): unknown {
   }
 }
 
-function findValidationUrlInJson(node: unknown): string | null {
+function findUrlInJson(node: unknown, keys: ReadonlySet<string>): string | null {
   if (node == null) return null;
   if (Array.isArray(node)) {
     for (const child of node) {
-      const found = findValidationUrlInJson(child);
+      const found = findUrlInJson(child, keys);
       if (found) return found;
     }
     return null;
@@ -155,23 +165,13 @@ function findValidationUrlInJson(node: unknown): string | null {
   if (typeof node === 'object') {
     const obj = node as Record<string, unknown>;
     for (const [key, value] of Object.entries(obj)) {
-      const lower = key.toLowerCase();
-      if (
-        lower === 'validation_url' ||
-        lower === 'validationurl' ||
-        lower === 'verify_url' ||
-        lower === 'verifyurl' ||
-        lower === 'verification_url' ||
-        lower === 'verificationurl' ||
-        lower === 'appeal_url' ||
-        lower === 'appealurl'
-      ) {
+      if (keys.has(key.toLowerCase())) {
         const url = normalizeVerificationUrl(typeof value === 'string' ? value : null);
         if (url) return url;
       }
     }
     for (const child of Object.values(obj)) {
-      const found = findValidationUrlInJson(child);
+      const found = findUrlInJson(child, keys);
       if (found) return found;
     }
   }
@@ -189,7 +189,7 @@ export function extractVerificationUrl(rawError: string): string | null {
   if (!rawError || rawError.trim() === '') return null;
   const root = tryParseJsonObject(rawError);
   if (root && typeof root === 'object') {
-    const fromJson = findValidationUrlInJson(root);
+    const fromJson = findUrlInJson(root, VALIDATION_URL_KEYS);
     if (fromJson) return fromJson;
 
     const rootObj = root as Record<string, unknown>;
@@ -232,10 +232,28 @@ export function extractVerificationUrl(rawError: string): string | null {
   return null;
 }
 
+/** 从封禁报错报文中提取官方申诉 URL（仅匹配 appeal_url / appealUrl）。 */
+export function extractAppealUrl(rawError: string): string | null {
+  if (!rawError || rawError.trim() === '') return null;
+  const root = tryParseJsonObject(rawError);
+  if (root && typeof root === 'object') {
+    const fromJson = findUrlInJson(root, APPEAL_URL_KEYS);
+    if (fromJson) return fromJson;
+  }
+
+  const fieldMatch = rawError.match(APPEAL_FIELD_RE);
+  if (fieldMatch && fieldMatch[1]) {
+    const url = normalizeVerificationUrl(fieldMatch[1]);
+    if (url) return url;
+  }
+
+  return null;
+}
+
 function resolveForbiddenAnomaly(
   snapshot: AccountQuotaSnapshot,
   s: Record<string, string>,
-  fallbackError?: string,
+
 ): AccountAnomaly {
   const specificError =
     snapshot.errorMessage && snapshot.errorMessage.trim() !== ''
@@ -285,13 +303,7 @@ function resolveForbiddenAnomaly(
     };
   }
 
-  const verificationUrl =
-    normalizeVerificationUrl(snapshot.validationUrl) ||
-    extractVerificationUrl(specificError) ||
-    extractVerificationUrl(fallbackError || '');
-  const suggestion = verificationUrl
-    ? s.accountsAnomalyRestrictedSuggestion
-    : s.accountsAnomalyRestrictedNoUrlSuggestion || s.accountsAnomalyRestrictedSuggestion;
+  // A quota response's sign-in URL need not start the host's current verification flow.
 
   return {
     kind: 'verification',
@@ -299,30 +311,69 @@ function resolveForbiddenAnomaly(
     title: s.accountsAnomalyRestrictedTitle,
     summary: s.accountsAnomalyRestrictedSummary,
     rawError: specificError,
-    suggestion,
-    verificationUrl,
+    suggestion: s.accountsAnomalyRestrictedSuggestion,
+    verificationUrl: null,
+  };
+}
+
+function isSuspensionMessage(msg?: string | null): boolean {
+  return typeof msg === 'string' && msg.trim() !== '' && TOS_SUSPENSION_RE.test(msg);
+}
+
+function isSnapshotSuspended(snapshot?: AccountQuotaSnapshot | null): boolean {
+  if (!snapshot || (snapshot.isForbidden !== true && snapshot.isError !== true)) {
+    return false;
+  }
+  return isSuspensionMessage(snapshot.errorMessage) || isSuspensionMessage(snapshot.ineligibleReason);
+}
+
+function hasExplicitNonSuspensionForbidden(snapshot?: AccountQuotaSnapshot | null): boolean {
+  if (!snapshot || snapshot.isForbidden !== true || isSnapshotSuspended(snapshot) || isSnapshotNetworkError(snapshot)) {
+    return false;
+  }
+  if (snapshot.ineligibleReason?.trim() || snapshot.validationUrl?.trim()) {
+    return true;
+  }
+  const msg = typeof snapshot.errorMessage === 'string' ? snapshot.errorMessage.trim() : '';
+  return msg !== '' && !/^HTTP\s+403(?:\s+Forbidden)?$/i.test(msg);
+}
+
+function buildSuspendedAnomaly(rawError: string, s: Record<string, string>): AccountAnomaly {
+  return {
+    kind: 'suspended',
+    badgeLabel: s.accountsBadgeSuspendedAccount,
+    title: s.accountsAnomalySuspendedTitle,
+    summary: s.accountsAnomalySuspendedSummary,
+    rawError,
+    suggestion: s.accountsAnomalySuspendedSuggestion,
+    verificationUrl: extractAppealUrl(rawError) || DEFAULT_APPEAL_URL,
   };
 }
 
 /**
  * 综合诊断账号异常分类
  *
- * 优先级：需重新登录 (401/EXPIRED) > 已封禁 (ToS/服务停用) > 403 地区/无许可/安全验证 > 同步失败
+ * 优先级：需重新登录 (401/EXPIRED) > 最新快照已封禁 > 最新快照明确非封禁 403 (地区/无许可/安全验证) > 账号历史封禁 > 其余 403 > 同步失败
  */
 export function resolveAccountAnomaly(
   account: AccountCardUiModel,
   snapshot: AccountQuotaSnapshot | null | undefined,
   s: Record<string, string>,
 ): AccountAnomaly | null {
-  const combinedError = [account.lastErrorMessage, snapshot?.errorMessage]
-    .filter((msg): msg is string => typeof msg === 'string' && msg.trim() !== '')
-    .join('\n');
+  const accountError = account.lastErrorMessage?.trim() ? account.lastErrorMessage : '';
+  const snapshotError = snapshot?.errorMessage?.trim() ? snapshot.errorMessage : '';
+  const combinedError = [accountError, snapshotError].filter(Boolean).join('\n');
 
   // 1. 登录失效（401 / EXPIRED / ERROR 携带凭据失效原因）
   const expiredErrorStatus =
     account.status === 'ERROR' && isCredentialFailureMessage(combinedError);
   if (account.status === 'EXPIRED' || expiredErrorStatus || isSnapshotCredentialExpired(snapshot)) {
-    const errorMsg = snapshot?.errorMessage || account.lastErrorMessage || 'HTTP 401 Unauthorized';
+    const errorMsg =
+      (isCredentialFailureMessage(snapshotError) ? snapshotError : '') ||
+      (isCredentialFailureMessage(accountError) ? accountError : '') ||
+      snapshotError ||
+      accountError ||
+      'HTTP 401 Unauthorized';
     return {
       kind: 'expired',
       badgeLabel: s.accountsBadgeExpired,
@@ -333,31 +384,33 @@ export function resolveAccountAnomaly(
     };
   }
 
-  // 2. 违反服务条款 / 服务已被 Google 停用（无论来自 ERROR 状态还是 403 快照）
-  const isSuspended =
+  // 2. 最新快照明确为服务条款封禁 / 停用
+  if (isSnapshotSuspended(snapshot)) {
+    const rawError = snapshotError || accountError || combinedError;
+    return buildSuspendedAnomaly(rawError, s);
+  }
+
+  // 3. 最新快照明确为非封禁 403（如 VALIDATION_REQUIRED / 地区不支持 / 无许可），按最新真实拦截展示
+  if (hasExplicitNonSuspensionForbidden(snapshot) && snapshot) {
+    return resolveForbiddenAnomaly(snapshot, s);
+  }
+
+  // 4. 账号历史封禁记录（无快照、网络报错或空/裸 403 时沿用历史封禁原文）
+  if (
     (account.status === 'ERROR' || snapshot?.isForbidden === true || snapshot?.isError === true) &&
-    TOS_SUSPENSION_RE.test(combinedError);
-  if (isSuspended) {
-    const rawError = snapshot?.errorMessage || account.lastErrorMessage || combinedError;
-    return {
-      kind: 'suspended',
-      badgeLabel: s.accountsBadgeSuspendedAccount,
-      title: s.accountsAnomalySuspendedTitle,
-      summary: s.accountsAnomalySuspendedSummary,
-      rawError,
-      suggestion: s.accountsAnomalySuspendedSuggestion,
-      verificationUrl: extractVerificationUrl(rawError) || DEFAULT_APPEAL_URL,
-    };
+    isSuspensionMessage(accountError)
+  ) {
+    return buildSuspendedAnomaly(accountError, s);
   }
 
-  // 3. Google 403：区分地区不支持、无可用许可、网络误报与安全验证
+  // 5. 其余 Google 403（裸 403 或网络误报兜底）
   if (snapshot?.isForbidden) {
-    return resolveForbiddenAnomaly(snapshot, s, account.lastErrorMessage || '');
+    return resolveForbiddenAnomaly(snapshot, s);
   }
 
-  // 4. 通用同步失败 / 网络异常
+  // 6. 通用同步失败 / 网络异常
   if (snapshot?.isError || account.status === 'ERROR') {
-    const errorMsg = snapshot?.errorMessage || account.lastErrorMessage || s.commonFetchFailed;
+    const errorMsg = snapshotError || accountError || s.commonFetchFailed;
     return {
       kind: 'error',
       badgeLabel: s.accountsBadgeError,

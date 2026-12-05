@@ -13,7 +13,7 @@ import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useModelStore } from '../../../stores/useModelStore';
-import { extractVerificationUrl } from '../../../domain/quota/types';
+import { extractAppealUrl } from '../../../domain/quota/types';
 import { DebugAttemptList } from './DebugAttemptList';
 import { DebugResponseInspector } from './DebugResponseInspector';
 
@@ -225,7 +225,7 @@ function useDebugRequest(
 
   const attempt: AccountAPIDebugAttempt | undefined = result?.attempts[attemptIndex];
   const banned = isBannedAttempt(attempt);
-  const appealUrl = banned && attempt ? extractVerificationUrl(attempt.body) : null;
+  const appealUrl = banned && attempt ? extractAppealUrl(attempt.body) : null;
   const requestDetail = attempt
     ? `${t('accountsDebugApiRequestHeaders')}\n${attempt.requestHeaders}\n\n${t('accountsDebugApiRequest')}\n${attempt.requestBody}`
     : '';
