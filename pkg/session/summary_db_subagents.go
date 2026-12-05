@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -41,9 +42,10 @@ func SessionDBModTimeMillis(dbFile string) (int64, bool) {
 // （带 .db/.db-wal 签名缓存，兼容缺少扩展列的旧版表结构）。
 func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversationState, bool) {
 	states, _, ok := readSummaryDBSubagentStatesWithCap(dbFile)
-	return states, ok
+	return maps.Clone(states), ok
 }
 
+// readSummaryDBSubagentStatesWithCap 返回只读快照；缓存发布后不再修改 map。
 func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConversationState, bool, bool) {
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
@@ -55,10 +57,8 @@ func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConv
 
 	summaryDBSubagentMu.Lock()
 	if cached, hit := summaryDBSubagentCache[dbFile]; hit && cached.sig == sig {
-		cloned := cloneSummaryDBSubagentStates(cached.states)
-		hasNotIdleCol := cached.hasNotFullyIdleCol
 		summaryDBSubagentMu.Unlock()
-		return cloned, hasNotIdleCol, true
+		return cached.states, cached.hasNotFullyIdleCol, true
 	}
 	summaryDBSubagentMu.Unlock()
 
@@ -79,7 +79,7 @@ func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConv
 	}
 	summaryDBSubagentCache[dbFile] = summaryDBSubagentCacheEntry{
 		sig:                sig,
-		states:             cloneSummaryDBSubagentStates(states),
+		states:             states,
 		hasNotFullyIdleCol: hasNotIdleCol,
 	}
 	summaryDBSubagentMu.Unlock()
@@ -304,12 +304,4 @@ func parseSummaryDBTimestampMs(raw string) int64 {
 		}
 	}
 	return 0
-}
-
-func cloneSummaryDBSubagentStates(src map[string]SummaryDBConversationState) map[string]SummaryDBConversationState {
-	out := make(map[string]SummaryDBConversationState, len(src))
-	for k, v := range src {
-		out[k] = v
-	}
-	return out
 }
