@@ -77,11 +77,6 @@ func (f *Fetcher) clientFor(account *model.AccountInfo) *http.Client {
 	return f.clientRegistry.GetAPIClient(account)
 }
 
-// cloudCodeBaseURL 返回待请求的单一官方基地址（环境变量优先，回退默认 daily 地址）。
-func cloudCodeBaseURL() string {
-	return network.EffectiveCloudCodeBaseURL()
-}
-
 // FetchAccountQuota 拉取单个账号的实时配额快照。
 //
 //   - 预检：token 为空或即将过期（60 秒内）时先续期；

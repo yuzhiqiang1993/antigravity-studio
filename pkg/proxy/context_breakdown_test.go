@@ -33,7 +33,7 @@ func TestAnalyzeRequestContextWeightsAndBreakdown(t *testing.T) {
 		t.Fatalf("expected all weight categories > 0, got %+v", weights)
 	}
 
-	breakdown := requestctx.BuildContextBreakdown(weights, 169400, 300000)
+	breakdown := requestctx.BuildContextBreakdownWithProfile(weights, 169400, requestctx.ModelContextProfile{WorkingLimit: 300000})
 	if breakdown == nil {
 		t.Fatal("expected non-nil breakdown")
 	}
@@ -47,7 +47,7 @@ func TestAnalyzeRequestContextWeightsAndBreakdown(t *testing.T) {
 }
 
 func TestBuildContextBreakdownWithoutWeightsReturnsNil(t *testing.T) {
-	if breakdown := requestctx.BuildContextBreakdown(ContextWeights{}, 169400, 1048576); breakdown != nil {
+	if breakdown := requestctx.BuildContextBreakdownWithProfile(ContextWeights{}, 169400, requestctx.ModelContextProfile{WorkingLimit: 1048576}); breakdown != nil {
 		t.Fatalf("expected nil breakdown when real weights are absent, got %+v", breakdown)
 	}
 }
@@ -57,7 +57,7 @@ func TestBuildContextBreakdownWithoutKnownLimitKeepsZeroPercentages(t *testing.T
 		SystemPromptLen: 300,
 		MessagesLen:     700,
 	}
-	breakdown := requestctx.BuildContextBreakdown(weights, 120000, 0)
+	breakdown := requestctx.BuildContextBreakdownWithProfile(weights, 120000, requestctx.ModelContextProfile{})
 	if breakdown == nil {
 		t.Fatal("expected non-nil breakdown when real weights exist")
 	}

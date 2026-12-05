@@ -57,7 +57,8 @@ func (s *Server) resolveRequestSessionContext(
 		sessionID = requestctx.ExtractSessionID(r, bodyBytes)
 	}
 
-	purpose := requestctx.DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
+	var purpose requestctx.RequestPurposeInfo
+	purposeOverridden := false
 	if r != nil {
 		switch strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) {
 		case string(CompressionStatePromptOptimize):
@@ -66,13 +67,18 @@ func (s *Server) resolveRequestSessionContext(
 				PurposeSubtype:   "prompt_optimize",
 				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
 			}
+			purposeOverridden = true
 		case string(CompressionStateTitleGeneration):
 			purpose = requestctx.RequestPurposeInfo{
 				CompressionState: CompressionStateTitleGeneration,
 				PurposeSubtype:   StudioSessionTitlePurposeSubtype,
 				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
 			}
+			purposeOverridden = true
 		}
+	}
+	if !purposeOverridden {
+		purpose = requestctx.DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
 	}
 	compressionState := purpose.CompressionState
 	isAuxTask := requestctx.IsAuxiliaryTask(compressionState) || requestctx.IsBackgroundNonAgentRequest(bodyBytes)

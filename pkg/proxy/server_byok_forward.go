@@ -98,26 +98,6 @@ func (s *Server) runBYOKPipeline(in byokForwardInput) byokForwardResult {
 	return p.run()
 }
 
-// forwardBYOK 保留兼容薄转发（供现有单测直接驱动），内部全部走 byokPipeline。
-func (s *Server) forwardBYOK(
-	w http.ResponseWriter, r *http.Request, bodyBytes []byte, requestedModelID string,
-	stream bool, reqID, clientSource string, errorSource, errorMessage **string,
-	start time.Time, prepared byokPrepared, observations ...byokObservation,
-) (int, *sse.SSEMetrics) {
-	res := s.runBYOKPipeline(byokForwardInput{
-		w: w, r: r, bodyBytes: bodyBytes, requestedModelID: requestedModelID,
-		stream: stream, reqID: reqID, clientSource: clientSource, start: start,
-		prepared: prepared, observations: observations,
-	})
-	if errorSource != nil && res.errorSource != nil {
-		*errorSource = res.errorSource
-	}
-	if errorMessage != nil && res.errorMessage != nil {
-		*errorMessage = res.errorMessage
-	}
-	return res.statusCode, res.metrics
-}
-
 func (p *byokPipeline) run() byokForwardResult {
 	if !p.prepareExecution() {
 		return p.result

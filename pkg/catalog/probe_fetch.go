@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -34,14 +33,6 @@ func (p *Probe) userAgent() string {
 		return ""
 	}
 	return ua
-}
-
-// cloudCodeBaseURL 返回待请求的单一官方基地址（环境变量优先，回退默认 daily 地址）。
-func cloudCodeBaseURL() string {
-	if envURL := strings.TrimRight(strings.TrimSpace(envVar(network.EnvCloudCodeURL)), "/"); envURL != "" {
-		return envURL
-	}
-	return network.DefaultCloudCodeBaseURL
 }
 
 func evictDoerIdleConnections(doer HTTPDoer) {
@@ -148,7 +139,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 
 // executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
 func (p *Probe) executeFetch(ctx context.Context, token, initialProjectID string, onProjectIDResolved func(string) error, excludedModelIDs []string) (*FetchResult, error) {
-	host := cloudCodeBaseURL()
+	host := network.EffectiveCloudCodeBaseURL()
 	projectID, err := p.resolveProjectID(ctx, host, token, strings.TrimSpace(initialProjectID), onProjectIDResolved)
 	if err != nil {
 		return nil, err
@@ -328,6 +319,3 @@ func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, 
 	}
 	return network.PostLimitedBearerJSON(ctx, p.httpClient, url, token, ua, body, maxCatalogResponseBytes, "官方接口响应超过 %d 字节限制")
 }
-
-// envVar 读取环境变量（独立包装便于测试替换）。
-var envVar = os.Getenv

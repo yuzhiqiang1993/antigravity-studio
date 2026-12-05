@@ -1,9 +1,7 @@
 package proxy
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -196,14 +194,33 @@ func (p *officialPipeline) prepareRequest() bool {
 		}
 	}
 
-	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理
+	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理（直接移交已读 body 与上下文）
 	if p.isAiChat && s.configStore != nil && explicitModelID != "" &&
 		len(p.requestCfg.ModelRouteVariants) > 0 &&
 		len(p.requestCfg.ProviderModelBindings) > 0 &&
 		len(p.requestCfg.Providers) > 0 {
-		if _, ok := byok.ResolveBYOKRouteWithIntent(p.requestCfg, explicitModelID, byok.RequestWantsImageOutput(p.bodyBytes), s.officialRuntimeModelIDs()); ok {
-			p.r.Body = io.NopCloser(bytes.NewReader(p.bodyBytes))
-			s.handleChatCompletions(p.w, p.r)
+		officialIDs := s.officialRuntimeModelIDs()
+		wantsImage := byok.RequestWantsImageOutput(p.bodyBytes)
+		if route, ok := byok.ResolveBYOKRouteWithIntent(p.requestCfg, explicitModelID, wantsImage, officialIDs); ok {
+			requestedModelID := originalRequestedModelFromRequest(p.r, explicitModelID)
+			s.handleBYOKWithPrepared(preparedBYOKDispatch{
+				w:                p.w,
+				r:                p.r,
+				start:            p.start,
+				bodyBytes:        p.bodyBytes,
+				modelID:          explicitModelID,
+				requestedModelID: requestedModelID,
+				isStream:         isBYOKStreamRequest(p.r, p.bodyBytes),
+				sess:             p.sess,
+				cfg:              p.requestCfg,
+				officialIDs:      officialIDs,
+				prepared: byokPrepared{
+					cfg:              p.requestCfg,
+					route:            route,
+					wantsImageOutput: wantsImage,
+					sessionID:        p.sess.SessionID,
+				},
+			})
 			return true
 		}
 	}

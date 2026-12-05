@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -11,6 +12,36 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
+
+type preparedBYOKDispatch struct {
+	w                http.ResponseWriter
+	r                *http.Request
+	start            time.Time
+	bodyBytes        []byte
+	modelID          string
+	requestedModelID string
+	isStream         bool
+	sess             requestSessionContext
+	cfg              model.AppConfig
+	officialIDs      map[string]bool
+	prepared         byokPrepared
+}
+
+func isBYOKStreamRequest(r *http.Request, bodyBytes []byte) bool {
+	if r != nil {
+		if strings.Contains(strings.ToLower(r.URL.Path), "streamgeneratecontent") ||
+			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
+			return true
+		}
+	}
+	if !bytes.Contains(bodyBytes, []byte(`"stream"`)) {
+		return false
+	}
+	var meta struct {
+		Stream bool `json:"stream"`
+	}
+	return json.Unmarshal(bodyBytes, &meta) == nil && meta.Stream
+}
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	s.activeReqs.Add(1)
@@ -46,22 +77,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream")
 
 	sess := s.resolveRequestSessionContext(r, bodyBytes, r.URL.Path, reqMeta.SessionID, requestedModelID)
-	sessionID := sess.SessionID
-	clientSource := sess.ClientSource
-	isAuxTask := sess.IsAuxTask
-	isSubagent := sess.IsSubagent
-	parentSessionID := sess.ParentSessionID
 
-	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
-
-	// 入口冻结单份配置快照，子代理策略、路由解析、拓扑标签与转发阶段共用，避免请求内配置漂移。
+	// 入口冻结单份只读配置快照，子代理策略、路由解析、拓扑标签与转发阶段共用，避免请求内配置漂移。
 	var cfg model.AppConfig
 	if s.configStore != nil {
-		cfg = s.configStore.Get()
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			cfg = *snap
+		}
 	}
-	if s.configStore != nil && !alreadyRewritten && !isAuxTask {
-		if isSubagent {
+	if s.configStore != nil && !alreadyRewritten && !sess.IsAuxTask {
+		if sess.IsSubagent {
 			rewrittenBody, rewrittenPath, nextModelID, _, applied := s.applySubagentPolicyRewrite(
 				r, bodyBytes, r.URL.Path, cfg, modelID, &sess, true,
 			)
@@ -72,41 +97,51 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 				}
 				modelID = nextModelID
 			}
-		} else if sessionID != "" && requestedModelID != "" {
-			s.mainSessionModels.Record(sessionID, requestedModelID)
+		} else if sess.SessionID != "" && requestedModelID != "" {
+			s.mainSessionModels.Record(sess.SessionID, requestedModelID)
 		}
 	}
 
-	dCtx := model.AccountDecisionContext{
-		ModelID:         modelID,
-		SessionID:       sessionID,
-		IsSubagent:      isSubagent,
-		ParentSessionID: parentSessionID,
-		ClientSource:    clientSource,
-		IsAuxiliaryTask: isAuxTask,
-	}
-	if hostAccount != nil {
-		dCtx.HostAccountEmail = hostAccount.Profile.Email
-		dCtx.HostAccountID = hostAccount.ID
-	}
-	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
 	officialIDs := s.officialRuntimeModelIDs()
 	var prepared byokPrepared
 	if s.configStore != nil {
-		prepared = prepareBYOKRequest(cfg, bodyBytes, modelID, sessionID, officialIDs)
+		prepared = prepareBYOKRequest(cfg, bodyBytes, modelID, sess.SessionID, officialIDs)
 	}
-	activity := byokActivity{s: s, modelID: modelID, sess: sess, route: prepared.route, start: start, phase: model.PhaseFailed}
-	activity.register(r, bodyBytes, requestedModelID, dCtx.HostAccountEmail, cfg, officialIDs)
+	s.handleBYOKWithPrepared(preparedBYOKDispatch{
+		w:                w,
+		r:                r,
+		start:            start,
+		bodyBytes:        bodyBytes,
+		modelID:          modelID,
+		requestedModelID: requestedModelID,
+		isStream:         isStream,
+		sess:             sess,
+		cfg:              cfg,
+		officialIDs:      officialIDs,
+		prepared:         prepared,
+	})
+}
+
+func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
+	var hostAccountEmail string
+	if d.r != nil {
+		incomingToken := extractBearerToken(d.r.Header.Get("Authorization"))
+		if hostAccount := s.findHostOrActiveAccount(incomingToken, d.sess.ClientSource); hostAccount != nil {
+			hostAccountEmail = hostAccount.Profile.Email
+		}
+	}
+	activity := byokActivity{s: s, modelID: d.modelID, sess: d.sess, route: d.prepared.route, start: d.start, phase: model.PhaseFailed}
+	activity.register(d.r, d.bodyBytes, d.requestedModelID, hostAccountEmail, d.cfg, d.officialIDs)
 	defer activity.complete()
 	recorder := s.activityRecorder()
-	recorder.EmitTopologyStart(activity.reqID, modelID, "", "", clientSource, false)
-	recorder.RecordPending(activity.reqID, r, r.URL.Path, sess, modelID, start.UnixMilli(), false, activity.route)
+	recorder.EmitTopologyStart(activity.reqID, d.modelID, "", "", d.sess.ClientSource, false)
+	recorder.RecordPending(activity.reqID, d.r, d.r.URL.Path, d.sess, d.modelID, d.start.UnixMilli(), false, activity.route)
 	result := s.runBYOKPipeline(byokForwardInput{
-		w: w, r: r, bodyBytes: bodyBytes, requestedModelID: modelID, stream: isStream,
-		reqID: activity.reqID, clientSource: clientSource, start: start, prepared: prepared,
+		w: d.w, r: d.r, bodyBytes: d.bodyBytes, requestedModelID: d.modelID, stream: d.isStream,
+		reqID: activity.reqID, clientSource: d.sess.ClientSource, start: d.start, prepared: d.prepared,
 		observations: []byokObservation{activity.observation()},
 	})
-	activity.settle(r, bodyBytes, result)
+	activity.settle(d.r, d.bodyBytes, result)
 }
 
 type byokObservation struct {

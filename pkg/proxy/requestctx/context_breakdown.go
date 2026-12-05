@@ -106,14 +106,7 @@ type ModelContextProfile struct {
 	LimitKind            string
 }
 
-// BuildContextBreakdown 基于真实请求体权重分布构建 ContextBreakdown 结构体。
-func BuildContextBreakdown(weights ContextWeights, contextTokens int64, contextLimit int64) *model.ContextBreakdown {
-	return BuildContextBreakdownWithProfile(weights, contextTokens, ModelContextProfile{
-		WorkingLimit: contextLimit,
-	})
-}
-
-// BuildContextBreakdownWithProfile 在 BuildContextBreakdown 基础上写入方案 A 上下文画像元信息。
+// BuildContextBreakdownWithProfile 基于真实请求体权重分布与模型上下文画像构建 ContextBreakdown 结构体。
 func BuildContextBreakdownWithProfile(weights ContextWeights, contextTokens int64, profile ModelContextProfile) *model.ContextBreakdown {
 	if contextTokens <= 0 || weights.TotalLen() <= 0 {
 		return nil

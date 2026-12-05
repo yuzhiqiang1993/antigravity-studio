@@ -86,7 +86,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			targetURL := cloudCodeBaseURL() + "/v1internal:" + name
+			targetURL := network.EffectiveCloudCodeBaseURL() + "/v1internal:" + name
 			if name == "streamGenerateContent" {
 				targetURL += "?alt=sse"
 			}

@@ -144,7 +144,7 @@ func TestGenerationUsesGatewayTimeout(t *testing.T) {
 				}
 				apiClient := s.httpClient
 				recorder := httptest.NewRecorder()
-				var source, message *string
+				var source *string
 				var status int
 				if tc.official {
 					path := "/v1internal:generateContent"
@@ -159,7 +159,11 @@ func TestGenerationUsesGatewayTimeout(t *testing.T) {
 					req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 					body := []byte(`{"model":"custom","messages":[{"role":"user","content":"hi"}]}`)
 					prepared := prepareBYOKRequest(s.configStore.Get(), body, "custom", requestctx.ExtractSessionID(req, body), s.officialRuntimeModelIDs())
-					status, _ = s.forwardBYOK(recorder, req, body, "custom", stream, "test", "", &source, &message, time.Now(), prepared)
+					res := s.runBYOKPipeline(byokForwardInput{
+						w: recorder, r: req, bodyBytes: body, requestedModelID: "custom",
+						stream: stream, reqID: "test", start: time.Now(), prepared: prepared,
+					})
+					status, source = res.statusCode, res.errorSource
 				}
 				if calls != 1 || status != http.StatusOK || source != nil || !strings.Contains(recorder.Body.String(), "ok") {
 					t.Fatalf("forwarding: calls=%d status=%d source=%v body=%s", calls, status, source, recorder.Body.String())
