@@ -1,4 +1,4 @@
-package main
+package tray
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -15,8 +16,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// trayControllerDeps 定义系统托盘控制器的依赖集合。
-type trayControllerDeps struct {
+// Deps 定义系统托盘控制器的依赖集合。
+type Deps struct {
+	TrayIconSolidMac          []byte
 	ConfigStore               *store.ConfigStore
 	AccountStore              *store.AccountStore
 	ActivityStore             *store.ActivityStore
@@ -34,11 +36,11 @@ type trayControllerDeps struct {
 	OnQuitApp                 func()
 }
 
-// trayController 系统托盘悬浮面板与状态栏控制器。
+// Controller 系统托盘悬浮面板与状态栏控制器。
 // 采用零死锁单协程防抖模型：主线程回调与外部调用方仅派发无锁非阻塞的 RequestRefresh()，
 // 所有 last* 缓存字段均由后台唯一 runLoop 协程串行读写。
-type trayController struct {
-	deps      trayControllerDeps
+type Controller struct {
+	deps      Deps
 	tray      *mygo.Tray
 	iconCache *trayIconCache
 	refreshCh chan struct{}
@@ -51,13 +53,13 @@ type trayController struct {
 	// 严禁在持锁状态下调用任何阻塞的 mygo GUI 方法，避免与主线程回调死锁。
 	flyoutMu           sync.Mutex
 	flyout             *mygo.Window
-	flyoutRecovery     *pageRecoveryGuard
+	flyoutRecovery     *webview.PageRecoveryGuard
 	flyoutIdleTimer    *time.Timer
 	flyoutSeq          uint64
 	mainFlyoutWidth    int
 	mainFlyoutHeight   int
 	menuFlyout         *mygo.Window
-	menuFlyoutRecovery *pageRecoveryGuard
+	menuFlyoutRecovery *webview.PageRecoveryGuard
 	menuFlyoutReady    bool
 	menuFlyoutSeq      uint64
 	menuFlyoutWidth    int
@@ -95,14 +97,14 @@ type trayController struct {
 	lastLightweightChecked bool
 }
 
-// newTrayController 创建并初始化系统托盘与 Flyout 悬浮卡片控制器（须在 WhenReady 主线程调用）。
-func newTrayController(deps trayControllerDeps) (*trayController, error) {
+// NewController 创建并初始化系统托盘与 Flyout 悬浮卡片控制器（须在 WhenReady 主线程调用）。
+func NewController(deps Deps) (*Controller, error) {
 	trayOpts := mygo.TrayOptions{
 		ID:      "com.yuzhiqiang.antigravity.studio.tray",
 		ToolTip: "Antigravity Studio",
 	}
-	if len(trayIconSolidMac) > 0 {
-		trayOpts.Icon = trayIconSolidMac
+	if len(deps.TrayIconSolidMac) > 0 {
+		trayOpts.Icon = deps.TrayIconSolidMac
 		trayOpts.IconIsTemplate = true
 	}
 	tray, err := mygo.NewTray(trayOpts)
@@ -111,10 +113,10 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	ctrl := &trayController{
+	ctrl := &Controller{
 		deps:      deps,
 		tray:      tray,
-		iconCache: newTrayIconCache(trayIconSolidMac),
+		iconCache: newTrayIconCache(deps.TrayIconSolidMac),
 		refreshCh: make(chan struct{}, 1),
 		ctx:       ctx,
 		cancel:    cancel,
@@ -160,7 +162,7 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	return ctrl, nil
 }
 
-func (c *trayController) setupLinuxTrayMenu(deps trayControllerDeps, lightweight bool) {
+func (c *Controller) setupLinuxTrayMenu(deps Deps, lightweight bool) {
 	icons := getTrayMenuIcons()
 	winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
 	c.linuxHideWinItem = &mygo.MenuItem{
@@ -221,7 +223,7 @@ func (c *trayController) setupLinuxTrayMenu(deps trayControllerDeps, lightweight
 }
 
 // RequestRefresh 外部及主线程非阻塞请求托盘刷新，具有尾随合并防抖能力。
-func (c *trayController) RequestRefresh() {
+func (c *Controller) RequestRefresh() {
 	select {
 	case c.refreshCh <- struct{}{}:
 	default:
@@ -229,7 +231,7 @@ func (c *trayController) RequestRefresh() {
 }
 
 // runLoop 后台防抖合并事件循环，150ms 窗口期内合并多次刷新请求。
-func (c *trayController) runLoop() {
+func (c *Controller) runLoop() {
 	defer c.wg.Done()
 	const debounceDuration = 150 * time.Millisecond
 	var timer *time.Timer
@@ -256,7 +258,7 @@ func (c *trayController) runLoop() {
 }
 
 // Close 幂等注销监听并停止后台防抖协程（注意不要在此处调用 tray.Destroy）。
-func (c *trayController) Close() {
+func (c *Controller) Close() {
 	c.closeOnce.Do(func() {
 		c.cancelFlyoutIdleTimer()
 		c.flyoutMu.Lock()
@@ -291,7 +293,7 @@ func (c *trayController) Close() {
 	})
 }
 
-func (c *trayController) resolveCachedTodayMetrics() *model.TodayTrayMetrics {
+func (c *Controller) resolveCachedTodayMetrics() *model.TodayTrayMetrics {
 	if c.deps.ActivityStore == nil {
 		return nil
 	}
@@ -313,7 +315,7 @@ func (c *trayController) resolveCachedTodayMetrics() *model.TodayTrayMetrics {
 }
 
 // refresh 收集最新状态快照并执行增量刷新。
-func (c *trayController) refresh() {
+func (c *Controller) refresh() {
 	if c.ctx.Err() != nil {
 		return
 	}

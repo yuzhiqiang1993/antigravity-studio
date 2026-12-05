@@ -1,4 +1,4 @@
-package main
+package webview
 
 import (
 	"log"
@@ -20,22 +20,22 @@ var recoveryBackoffs = [...]time.Duration{
 	2500 * time.Millisecond,
 }
 
-type pageRecoveryConfig struct {
-	name            string
-	isVisible       func() bool
-	isQuitting      func() bool
-	reload          func()
-	onRenderGone    func()
-	onDidFinishLoad func()
-	now             func() time.Time
-	schedule        func(time.Duration, func()) func()
+type PageRecoveryConfig struct {
+	Name            string
+	IsVisible       func() bool
+	IsQuitting      func() bool
+	Reload          func()
+	OnRenderGone    func()
+	OnDidFinishLoad func()
+	Now             func() time.Time
+	Schedule        func(time.Duration, func()) func()
 }
 
-// pageRecoveryGuard 为桌面 WebView 提供渲染进程终止后的低内存自愈保护：
+// PageRecoveryGuard 为桌面 WebView 提供渲染进程终止后的低内存自愈保护：
 // - 窗口隐藏时仅记录脏标记，绝不在后台重新拉起 WebContent 进程，避免内存回涨；
 // - 窗口可见时按有上限的短退避自动恢复，并在窗口再次打开/激活时按需补偿重载。
-type pageRecoveryGuard struct {
-	cfg pageRecoveryConfig
+type PageRecoveryGuard struct {
+	cfg PageRecoveryConfig
 
 	mu           sync.Mutex
 	stopped      bool
@@ -46,38 +46,38 @@ type pageRecoveryGuard struct {
 	cancelTimer  func()
 }
 
-func newPageRecoveryGuard(cfg pageRecoveryConfig) *pageRecoveryGuard {
-	if cfg.now == nil {
-		cfg.now = time.Now
+func NewPageRecoveryGuard(cfg PageRecoveryConfig) *PageRecoveryGuard {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
-	if cfg.schedule == nil {
-		cfg.schedule = func(delay time.Duration, fn func()) func() {
+	if cfg.Schedule == nil {
+		cfg.Schedule = func(delay time.Duration, fn func()) func() {
 			timer := time.AfterFunc(delay, fn)
 			return func() { timer.Stop() }
 		}
 	}
-	return &pageRecoveryGuard{cfg: cfg}
+	return &PageRecoveryGuard{cfg: cfg}
 }
 
-func (g *pageRecoveryGuard) visible() bool {
-	return g.cfg.isVisible != nil && g.cfg.isVisible()
+func (g *PageRecoveryGuard) visible() bool {
+	return g.cfg.IsVisible != nil && g.cfg.IsVisible()
 }
 
-func (g *pageRecoveryGuard) quitting() bool {
-	return g.cfg.isQuitting != nil && g.cfg.isQuitting()
+func (g *PageRecoveryGuard) quitting() bool {
+	return g.cfg.IsQuitting != nil && g.cfg.IsQuitting()
 }
 
 // OnRenderProcessGone 在 WebContent 进程崩溃或被系统回收时触发。
-func (g *pageRecoveryGuard) OnRenderProcessGone(reason string) {
+func (g *PageRecoveryGuard) OnRenderProcessGone(reason string) {
 	if g == nil || g.quitting() {
 		return
 	}
-	if g.cfg.onRenderGone != nil {
-		g.cfg.onRenderGone()
+	if g.cfg.OnRenderGone != nil {
+		g.cfg.OnRenderGone()
 	}
 
 	visible := g.visible()
-	log.Printf("[WebView] %s render process gone (reason=%s, visible=%v)", g.cfg.name, reason, visible)
+	log.Printf("[WebView] %s render process gone (reason=%s, visible=%v)", g.cfg.Name, reason, visible)
 
 	var (
 		prevCancel func()
@@ -99,7 +99,7 @@ func (g *pageRecoveryGuard) OnRenderProcessGone(reason string) {
 	gen = g.timerGen
 
 	if visible {
-		now := g.cfg.now()
+		now := g.cfg.Now()
 		if g.windowStart.IsZero() || now.Sub(g.windowStart) > recoveryCrashWindow {
 			g.windowStart = now
 			g.autoAttempts = 0
@@ -119,14 +119,14 @@ func (g *pageRecoveryGuard) OnRenderProcessGone(reason string) {
 	}
 	if hitLimit {
 		log.Printf("[WebView] %s auto-recovery paused after %d attempts within %v; waiting for next activation",
-			g.cfg.name, recoveryMaxAutoAttempts, recoveryCrashWindow)
+			g.cfg.Name, recoveryMaxAutoAttempts, recoveryCrashWindow)
 		return
 	}
 	if !shouldAuto {
 		return
 	}
 
-	cancel := g.cfg.schedule(delay, func() {
+	cancel := g.cfg.Schedule(delay, func() {
 		g.runScheduledReload(gen)
 	})
 	g.mu.Lock()
@@ -141,7 +141,7 @@ func (g *pageRecoveryGuard) OnRenderProcessGone(reason string) {
 	g.mu.Unlock()
 }
 
-func (g *pageRecoveryGuard) runScheduledReload(gen uint64) {
+func (g *PageRecoveryGuard) runScheduledReload(gen uint64) {
 	if g == nil || g.quitting() {
 		return
 	}
@@ -161,18 +161,18 @@ func (g *pageRecoveryGuard) runScheduledReload(gen uint64) {
 	g.needsReload = false
 	g.mu.Unlock()
 
-	if g.cfg.reload != nil {
-		log.Printf("[WebView] %s reloading after render process termination", g.cfg.name)
-		g.cfg.reload()
+	if g.cfg.Reload != nil {
+		log.Printf("[WebView] %s reloading after render process termination", g.cfg.Name)
+		g.cfg.Reload()
 	}
 }
 
 // OnDidFailLoad 记录真实主文档加载失败并标记待恢复，忽略主动取消类错误。
-func (g *pageRecoveryGuard) OnDidFailLoad(err *mygo.LoadError) {
+func (g *PageRecoveryGuard) OnDidFailLoad(err *mygo.LoadError) {
 	if g == nil || err == nil || isCancelledLoadError(err) || g.quitting() {
 		return
 	}
-	log.Printf("[WebView] %s load failed (code=%d, url=%s): %s", g.cfg.name, err.Code, err.URL, err.Description)
+	log.Printf("[WebView] %s load failed (code=%d, url=%s): %s", g.cfg.Name, err.Code, err.URL, err.Description)
 	g.mu.Lock()
 	if !g.stopped {
 		g.needsReload = true
@@ -182,7 +182,7 @@ func (g *pageRecoveryGuard) OnDidFailLoad(err *mygo.LoadError) {
 
 // OnDidFinishLoad 在页面主文档完成加载后复位恢复标记，保留当前崩溃时间窗预算；
 // 防止“加载完成即崩溃”循环清零计数，预算在 60s 时间窗到期或用户激活恢复时重置。
-func (g *pageRecoveryGuard) OnDidFinishLoad() {
+func (g *PageRecoveryGuard) OnDidFinishLoad() {
 	if g == nil {
 		return
 	}
@@ -200,13 +200,13 @@ func (g *pageRecoveryGuard) OnDidFinishLoad() {
 	if prevCancel != nil {
 		prevCancel()
 	}
-	if g.cfg.onDidFinishLoad != nil {
-		g.cfg.onDidFinishLoad()
+	if g.cfg.OnDidFinishLoad != nil {
+		g.cfg.OnDidFinishLoad()
 	}
 }
 
 // EnsureRecovered 在窗口重新显示或激活时检查是否需要补偿恢复；若本次触发了重载则返回 true。
-func (g *pageRecoveryGuard) EnsureRecovered() bool {
+func (g *PageRecoveryGuard) EnsureRecovered() bool {
 	if g == nil || g.quitting() {
 		return false
 	}
@@ -226,15 +226,15 @@ func (g *pageRecoveryGuard) EnsureRecovered() bool {
 	if prevCancel != nil {
 		prevCancel()
 	}
-	if g.cfg.reload != nil {
-		log.Printf("[WebView] %s recovering deferred page on activation", g.cfg.name)
-		g.cfg.reload()
+	if g.cfg.Reload != nil {
+		log.Printf("[WebView] %s recovering deferred page on activation", g.cfg.Name)
+		g.cfg.Reload()
 	}
 	return true
 }
 
 // NeedsReload 返回当前是否处于待恢复状态。
-func (g *pageRecoveryGuard) NeedsReload() bool {
+func (g *PageRecoveryGuard) NeedsReload() bool {
 	if g == nil {
 		return false
 	}
@@ -245,7 +245,7 @@ func (g *pageRecoveryGuard) NeedsReload() bool {
 }
 
 // Stop 终止守卫并取消所有挂起定时器（窗口销毁或关闭时调用）。
-func (g *pageRecoveryGuard) Stop() {
+func (g *PageRecoveryGuard) Stop() {
 	if g == nil {
 		return
 	}
@@ -273,7 +273,8 @@ func isCancelledLoadError(err *mygo.LoadError) bool {
 	return strings.Contains(desc, "cancel")
 }
 
-func attachPageRecovery(
+// BindWindowRecovery 为桌面窗口挂载 WebContent 异常退出与主文档加载失败的自愈守卫。
+func BindWindowRecovery(
 	win *mygo.Window,
 	name string,
 	initialURL string,
@@ -281,7 +282,7 @@ func attachPageRecovery(
 	isQuitting func() bool,
 	onRenderGone func(),
 	onDidFinishLoad func(),
-) *pageRecoveryGuard {
+) *PageRecoveryGuard {
 	if win == nil {
 		return nil
 	}
@@ -290,13 +291,13 @@ func attachPageRecovery(
 		return nil
 	}
 
-	guard := newPageRecoveryGuard(pageRecoveryConfig{
-		name:            name,
-		isVisible:       isVisible,
-		isQuitting:      isQuitting,
-		onRenderGone:    onRenderGone,
-		onDidFinishLoad: onDidFinishLoad,
-		reload: func() {
+	guard := NewPageRecoveryGuard(PageRecoveryConfig{
+		Name:            name,
+		IsVisible:       isVisible,
+		IsQuitting:      isQuitting,
+		OnRenderGone:    onRenderGone,
+		OnDidFinishLoad: onDidFinishLoad,
+		Reload: func() {
 			if win.IsDestroyed() {
 				return
 			}

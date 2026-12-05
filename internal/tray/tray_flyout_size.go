@@ -1,4 +1,4 @@
-package main
+package tray
 
 import (
 	"math"
@@ -136,14 +136,14 @@ func shouldApplyTrayFlyoutResize(curW, curH, lastTargetW, lastTargetH, nextW, ne
 	return nextW != curW || nextH != curH
 }
 
-func (c *trayController) currentTextScale() float64 {
+func (c *Controller) currentTextScale() float64 {
 	if !mygo.App.IsReady() {
 		return 1
 	}
 	return normalizeTrayTextScale(mygo.Theme.Preferences().TextScale)
 }
 
-func (c *trayController) desiredMainFlyoutSize() (int, int) {
+func (c *Controller) desiredMainFlyoutSize() (int, int) {
 	scale := c.currentTextScale()
 	defW, defH := defaultMainFlyoutSize(scale)
 	c.flyoutMu.Lock()
@@ -155,7 +155,7 @@ func (c *trayController) desiredMainFlyoutSize() (int, int) {
 	return w, h
 }
 
-func (c *trayController) desiredMenuFlyoutSize() (int, int) {
+func (c *Controller) desiredMenuFlyoutSize() (int, int) {
 	scale := c.currentTextScale()
 	defW, defH := defaultMenuFlyoutSize(scale)
 	c.flyoutMu.Lock()
@@ -167,7 +167,7 @@ func (c *trayController) desiredMenuFlyoutSize() (int, int) {
 	return w, h
 }
 
-func (c *trayController) setStoredFlyoutSize(kind string, w, h int) {
+func (c *Controller) setStoredFlyoutSize(kind string, w, h int) {
 	c.flyoutMu.Lock()
 	switch kind {
 	case trayFlyoutKindMenu:
@@ -179,7 +179,7 @@ func (c *trayController) setStoredFlyoutSize(kind string, w, h int) {
 }
 
 // SyncFlyoutSize 接收托盘页面实测尺寸并按真实缩放倍率同步调整对应原生浮窗大小。
-func (c *trayController) SyncFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
+func (c *Controller) SyncFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
 	var target *mygo.Window
 	var lastW, lastH int
 	c.flyoutMu.Lock()
@@ -221,7 +221,7 @@ func (c *trayController) SyncFlyoutSize(kind string, contentWidth, contentHeight
 }
 
 // onThemePreferencesUpdated 在系统无障碍文本大小（TextScale）变化时刷新已创建浮窗的基础尺寸。
-func (c *trayController) onThemePreferencesUpdated() {
+func (c *Controller) onThemePreferencesUpdated() {
 	scale := c.currentTextScale()
 	mainW, mainH := defaultMainFlyoutSize(scale)
 	menuW, menuH := defaultMenuFlyoutSize(scale)

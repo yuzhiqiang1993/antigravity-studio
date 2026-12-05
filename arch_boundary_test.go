@@ -14,8 +14,10 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 	const modulePrefix = "github.com/yuzhiqiang1993/antigravity-studio-core-go/"
 
 	forbiddenEdges := map[string][]string{
-		".":           {"pkg/auth", "pkg/catalog", "pkg/network", "pkg/quota", "pkg/session", "pkg/update", "pkg/usage"},
-		"pkg/model":   {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
+		".":                {"pkg/auth", "pkg/catalog", "pkg/network", "pkg/quota", "pkg/session", "pkg/update", "pkg/usage"},
+		"internal/webview": {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
+		"internal/tray":    {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/network", "pkg/quota", "pkg/session", "pkg/update", "pkg/usage"},
+		"pkg/model":        {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
 		"pkg/network": {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
 		"pkg/update":  {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/usage"},
 		"pkg/pool":    {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/network", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/update", "pkg/usage"},
@@ -71,6 +73,31 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 			continue
 		}
 		checkGoFile(".", entry.Name())
+	}
+
+	err = filepath.Walk("internal", func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if info.IsDir() {
+			if info.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		pkgDir := filepath.ToSlash(filepath.Dir(path))
+		domain, _, _ := strings.Cut(strings.TrimPrefix(pkgDir, "internal/"), "/")
+		checkGoFile("internal/"+domain, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal: %v", err)
 	}
 
 	err = filepath.Walk("pkg", func(path string, info os.FileInfo, err error) error {

@@ -1,9 +1,11 @@
-package main
+package tray
 
 import (
 	"bytes"
 	"context"
 	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -350,7 +352,11 @@ func TestFormatDarwinTrayTitle(t *testing.T) {
 }
 
 func TestTrayIconCacheEncoding(t *testing.T) {
-	cache := newTrayIconCache(trayIconSolidMac)
+	testTrayIconSolidMac, err := os.ReadFile(filepath.Join("..", "..", "assets", "tray-icon-solid.png"))
+	if err != nil {
+		t.Fatalf("read test tray icon: %v", err)
+	}
+	cache := newTrayIconCache(testTrayIconSolidMac)
 
 	states := []trayVisualState{
 		trayStateIdle,
@@ -416,8 +422,8 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 	lightweight.Store(true)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	ctrl := &trayController{
-		deps: trayControllerDeps{
+	ctrl := &Controller{
+		deps: Deps{
 			IsLightweightMode: lightweight.Load,
 		},
 		refreshCh: make(chan struct{}, 1),

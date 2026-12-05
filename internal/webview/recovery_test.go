@@ -1,4 +1,4 @@
-package main
+package webview
 
 import (
 	"sync/atomic"
@@ -38,14 +38,14 @@ func TestPageRecoveryGuardHiddenDefersUntilActivation(t *testing.T) {
 	var renderGoneCalls int
 	sched := &fakeRecoveryScheduler{}
 
-	guard := newPageRecoveryGuard(pageRecoveryConfig{
-		name:      "main",
-		isVisible: visible.Load,
-		reload:    func() { reloads++ },
-		onRenderGone: func() {
+	guard := NewPageRecoveryGuard(PageRecoveryConfig{
+		Name:      "main",
+		IsVisible: visible.Load,
+		Reload:    func() { reloads++ },
+		OnRenderGone: func() {
 			renderGoneCalls++
 		},
-		schedule: sched.schedule,
+		Schedule: sched.schedule,
 	})
 
 	// 隐藏态进程被系统回收：不得在后台立即拉起 WebView，仅记录待恢复标记。
@@ -84,13 +84,13 @@ func TestPageRecoveryGuardVisibleBackoffLimitAndCancelOnHide(t *testing.T) {
 	var finishedCalls int
 	sched := &fakeRecoveryScheduler{}
 
-	guard := newPageRecoveryGuard(pageRecoveryConfig{
-		name:            "main",
-		isVisible:       visible.Load,
-		reload:          func() { reloads++ },
-		onDidFinishLoad: func() { finishedCalls++ },
-		now:             func() time.Time { return now },
-		schedule:        sched.schedule,
+	guard := NewPageRecoveryGuard(PageRecoveryConfig{
+		Name:            "main",
+		IsVisible:       visible.Load,
+		Reload:          func() { reloads++ },
+		OnDidFinishLoad: func() { finishedCalls++ },
+		Now:             func() time.Time { return now },
+		Schedule:        sched.schedule,
 	})
 
 	// 连续 3 次可见态崩溃应按退避序列恢复。
@@ -152,12 +152,12 @@ func TestPageRecoveryGuardDidFinishLoadDoesNotResetCrashBudget(t *testing.T) {
 	var reloads int
 	sched := &fakeRecoveryScheduler{}
 
-	guard := newPageRecoveryGuard(pageRecoveryConfig{
-		name:      "main",
-		isVisible: func() bool { return true },
-		reload:    func() { reloads++ },
-		now:       func() time.Time { return now },
-		schedule:  sched.schedule,
+	guard := NewPageRecoveryGuard(PageRecoveryConfig{
+		Name:      "main",
+		IsVisible: func() bool { return true },
+		Reload:    func() { reloads++ },
+		Now:       func() time.Time { return now },
+		Schedule:  sched.schedule,
 	})
 
 	// 模拟 4 秒内崩溃 4 次、每次重载后文档都短暂触发 OnDidFinishLoad：
@@ -188,12 +188,12 @@ func TestPageRecoveryGuardLoadErrorsStopAndQuitting(t *testing.T) {
 	var reloads int
 	sched := &fakeRecoveryScheduler{}
 
-	guard := newPageRecoveryGuard(pageRecoveryConfig{
-		name:       "tray-flyout",
-		isVisible:  func() bool { return true },
-		isQuitting: quitting.Load,
-		reload:     func() { reloads++ },
-		schedule:   sched.schedule,
+	guard := NewPageRecoveryGuard(PageRecoveryConfig{
+		Name:       "tray-flyout",
+		IsVisible:  func() bool { return true },
+		IsQuitting: quitting.Load,
+		Reload:     func() { reloads++ },
+		Schedule:   sched.schedule,
 	})
 
 	// 取消类加载错误不应置脏；真实错误应置脏待恢复。
