@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -114,7 +115,7 @@ func executeSessionTitleGeneration(
 	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
 
 	if cause := auxiliaryMissingAccountCause(execCtx, forceLocalProxy); cause != nil {
-		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
+		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, auxiliary.AuxiliaryTextAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 		}, "", execCtx.Decision, execCtx.HostAccountEmail)
 		return nil, cause
@@ -123,7 +124,7 @@ func executeSessionTitleGeneration(
 	attempts := 0
 	onAttempt := newSessionTitleAttemptRecorder(s, sessionID, clientSource, operationID, &attempts, &execCtx)
 
-	titleReq := session.TitleRequest{
+	titleReq := auxiliary.TitleRequest{
 		Conversation:   contextText,
 		CurrentTitle:   currentTitle,
 		RejectedTitles: rejectedTitles,
@@ -133,7 +134,7 @@ func executeSessionTitleGeneration(
 		titleReq.RetryInstruction = "上一批候选已被拒绝，请补充 4 个新候选。已拒绝项已加入 rejectedTitles，请严格遵守长度、语言与排除规则。"
 	}
 
-	titles, err := session.GenerateTitles(opCtx, session.SessionTitleGenerationRequest{
+	titles, err := auxiliary.GenerateTitles(opCtx, auxiliary.SessionTitleGenerationRequest{
 		TitleRequest:       titleReq,
 		ModelID:            selected,
 		ConversationID:     sessionID,
@@ -144,7 +145,7 @@ func executeSessionTitleGeneration(
 	})
 	if err != nil {
 		if attempts == 0 {
-			recordSessionTitleAttempt(s, sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
+			recordSessionTitleAttempt(s, sessionID, clientSource, operationID, auxiliary.AuxiliaryTextAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
 			}, "", execCtx.Decision, execCtx.HostAccountEmail)
 		}
@@ -160,8 +161,8 @@ func newSessionTitleAttemptRecorder(
 	sessionID, clientSource, operationID string,
 	attempts *int,
 	execCtx *auxiliaryExecutionContext,
-) func(session.AuxiliaryTextAttempt) {
-	return func(attempt session.AuxiliaryTextAttempt) {
+) func(auxiliary.AuxiliaryTextAttempt) {
+	return func(attempt auxiliary.AuxiliaryTextAttempt) {
 		*attempts++
 		reportAuxiliaryUpstreamFeedback(s, attempt, execCtx.takeReservation())
 		if !shouldRecordAuxiliaryAttempt(attempt) {
@@ -169,7 +170,7 @@ func newSessionTitleAttemptRecorder(
 		}
 		generatedTitle := ""
 		if attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400 && len(attempt.ResponseBody) > 0 {
-			if parsed := session.ParseLlmTitleResponse(string(attempt.ResponseBody)); len(parsed) > 0 {
+			if parsed := auxiliary.ParseLlmTitleResponse(string(attempt.ResponseBody)); len(parsed) > 0 {
 				generatedTitle = parsed[0]
 			}
 		}

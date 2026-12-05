@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -70,14 +70,14 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 				t.Fatal(err)
 			}
 			port := startProxy(t, server)
-			var attempts []session.PromptOptimizeAttempt
+			var attempts []auxiliary.PromptOptimizeAttempt
 			done := make(chan error, 1)
 			go func() {
-				_, err := session.OptimizePrompt(context.Background(), session.PromptOptimizeRequest{
+				_, err := auxiliary.OptimizePrompt(context.Background(), auxiliary.PromptOptimizeRequest{
 					Text: "improve this prompt " + strings.Repeat("x", 20*1024), ModelID: "studio-custom-model", ForceLocalProxy: true,
 					ConversationID: "opt-conversation", ClientSource: "Antigravity IDE", OperationID: "opt-operation",
 					LocalProxyBaseURL: proxyURL(port, ""),
-					OnAttempt:         func(a session.PromptOptimizeAttempt) { attempts = append(attempts, a) },
+					OnAttempt:         func(a auxiliary.PromptOptimizeAttempt) { attempts = append(attempts, a) },
 				})
 				done <- err
 			}()

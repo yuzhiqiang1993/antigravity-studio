@@ -1,4 +1,4 @@
-package session
+package auxiliary
 
 import (
 	"regexp"
@@ -7,16 +7,38 @@ import (
 	"unicode/utf8"
 )
 
+const titleContextTotalBudget = 6000
+
 var (
 	// 身份/规则/技能/MCP 等系统注入块整块剔除
 	titleIdentityBlockRe       = regexp.MustCompile(`(?is)<(identity|customizations|user_rules|artifacts|skills|mcp_servers)\b[^>]*>[\s\S]*?</(?:identity|customizations|user_rules|artifacts|skills|mcp_servers)>`)
+	titleCodeBlockRegex        = regexp.MustCompile("(?s)```.*?```")
 	titleConsecutiveNewlinesRe = regexp.MustCompile(`\n{3,}`)
 	titleListMarkerRe          = regexp.MustCompile(`^\s*(?:[0-9]{1,2}\s*[.)、]\s*|[-*•·]\s+|\d+[、]\s*)`)
 	titleSpaceRe               = regexp.MustCompile(`\s+`)
 	titleCompareStripRe        = regexp.MustCompile(`[\s\p{P}]+`)
 	titleWordsRe               = regexp.MustCompile(`\S+`)
 	titleClauseTrimRe          = regexp.MustCompile(`[，,、；;：:]+$`)
+	trivialCandidateFillerRe   = regexp.MustCompile(`^(嗯|恩|好|好的|可以|行|开始吧|开始|继续|收到|确认|没问题|ok|okay|yes|go|done|please)+$`)
+	trivialCandidateReplacer   = strings.NewReplacer("，", "", ",", "", " ", "", "、", "", "吧", "")
+	trivialCandidatePrompts    = map[string]bool{
+		"开始": true, "继续": true, "好的": true, "确认": true, "启动": true, "确定": true,
+		"运行": true, "收到": true, "同意": true, "执行": true, "提交": true, "开始吧": true,
+		"可以": true, "行": true, "没问题": true, "你好": true, "hi": true, "hello": true,
+		"在吗": true, "测试": true, "go": true, "yes": true, "ok": true, "run": true,
+		"start": true, "continue": true, "proceed": true, "done": true, "push": true,
+		"commit": true,
+	}
 )
+
+func isTrivialPrompt(text string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(text))
+	normalized = strings.Trim(normalized, "。！？!?.,，、~～ ")
+	if trivialCandidatePrompts[normalized] {
+		return true
+	}
+	return trivialCandidateFillerRe.MatchString(trivialCandidateReplacer.Replace(normalized))
+}
 
 func stripMarkdownNoise(text string) string {
 	cleaned := strings.NewReplacer("**", "", "__", "", "`", "", "###", "", "##", "", "#", "").Replace(text)
@@ -40,7 +62,7 @@ func sanitizeTitleCandidates(raw []string, isZh bool, currentTitle string, rejec
 
 	out := make([]string, 0, targetTitleCandidates)
 	for _, item := range raw {
-		title := strings.TrimSpace(SanitizeUTF8(item))
+		title := strings.TrimSpace(sanitizeUTF8(item))
 		if title == "" || strings.ContainsAny(title, "\n\r") {
 			continue
 		}
@@ -101,7 +123,7 @@ func containsLatinLetter(text string) bool {
 
 // formatTitleCandidate 清洗单条标题并按长度规则收敛。
 func formatTitleCandidate(raw string, isZh bool) string {
-	title := strings.TrimSpace(SanitizeUTF8(raw))
+	title := strings.TrimSpace(sanitizeUTF8(raw))
 	if title == "" {
 		return ""
 	}
