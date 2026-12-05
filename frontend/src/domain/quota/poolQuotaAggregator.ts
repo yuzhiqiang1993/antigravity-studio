@@ -21,6 +21,7 @@ import type {
   QuotaGroup,
 } from '../../types';
 import {
+  extractAppealUrl,
   extractVerificationUrl,
   isCredentialFailureMessage,
   isSnapshotCredentialExpired,
@@ -33,6 +34,7 @@ import {
 } from './accountAnomaly.ts';
 
 export {
+  extractAppealUrl,
   extractVerificationUrl,
   isCredentialFailureMessage,
   isSnapshotCredentialExpired,
