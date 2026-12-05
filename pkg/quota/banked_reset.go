@@ -16,47 +16,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-type quotaSummaryPayload struct {
-	Groups              []model.QuotaGroup
-	BankedResets        []model.BankedQuotaReset
-	ModelAvailabilities map[string]model.ModelAvailabilityState
-}
-
 // BankedQuotaResetOutcome 表示调用 claimBankedQuotaReset 后返回的汇总增量结果。
 type BankedQuotaResetOutcome struct {
 	HasSummary          bool
 	Groups              []model.QuotaGroup
 	BankedResets        []model.BankedQuotaReset
 	ModelAvailabilities map[string]model.ModelAvailabilityState
-}
-
-func parseQuotaSummaryResponse(body string) quotaSummaryPayload {
-	groups := parseQuotaSummaryGroups(body)
-	root := unwrapQuotaSummaryObject(body)
-	if root == nil {
-		return quotaSummaryPayload{Groups: groups}
-	}
-	return quotaSummaryPayload{
-		Groups:              groups,
-		BankedResets:        parseBankedQuotaResets(root),
-		ModelAvailabilities: parseModelAvailabilities(root),
-	}
-}
-
-func unwrapQuotaSummaryObject(body string) map[string]any {
-	var root map[string]any
-	if err := json.Unmarshal([]byte(body), &root); err != nil || root == nil {
-		return nil
-	}
-	if nested, ok := root["response"].(map[string]any); ok && nested != nil {
-		root = nested
-	}
-	for _, key := range []string{"quotaSummary", "quota_summary"} {
-		if nested, ok := root[key].(map[string]any); ok && nested != nil {
-			return nested
-		}
-	}
-	return root
 }
 
 func parseBankedQuotaResets(root map[string]any) []model.BankedQuotaReset {
@@ -389,24 +354,11 @@ func parseClaimBankedResetOutcome(body string) BankedQuotaResetOutcome {
 	if err := json.Unmarshal([]byte(body), &raw); err != nil || raw == nil {
 		return BankedQuotaResetOutcome{}
 	}
-	if nested, ok := raw["response"].(map[string]any); ok && nested != nil {
-		raw = nested
-	}
-	var summaryMap map[string]any
-	for _, key := range []string{"quotaSummary", "quota_summary"} {
-		if m, ok := raw[key].(map[string]any); ok && m != nil {
-			summaryMap = m
-			break
-		}
-	}
-	if summaryMap == nil {
+	summary := nestedQuotaSummary(quotaResponseObject(raw))
+	if summary == nil {
 		return BankedQuotaResetOutcome{}
 	}
-	encoded, err := json.Marshal(summaryMap)
-	if err != nil {
-		return BankedQuotaResetOutcome{}
-	}
-	parsed := parseQuotaSummaryResponse(string(encoded))
+	parsed := parseQuotaSummaryObject(summary)
 	return BankedQuotaResetOutcome{
 		HasSummary:          true,
 		Groups:              parsed.Groups,

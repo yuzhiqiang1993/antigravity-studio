@@ -78,6 +78,31 @@ func TestParseQuotaSummaryResponseExtractsBankedResetsAndAvailabilities(t *testi
 	}
 }
 
+func TestQuotaSummaryWrapperCompatibility(t *testing.T) {
+	const summary = `{
+		"buckets":[{"family":"gemini","window":"weekly","remainingFraction":0.6}],
+		"bankedResets":[{"resetId":"voucher-1"}]
+	}`
+	wrapped := `{"response":{"quota_summary":` + summary + `}}`
+
+	// 刷新只对附属数据识别 quota_summary，核销则把它当作显式汇总。
+	parsed := parseQuotaSummaryResponse(wrapped)
+	if len(parsed.Groups) != 0 || len(parsed.BankedResets) != 1 {
+		t.Fatalf("unexpected refresh summary: %+v", parsed)
+	}
+	claimed := parseClaimBankedResetOutcome(wrapped)
+	if !claimed.HasSummary || len(claimed.Groups) != 1 || len(claimed.BankedResets) != 1 {
+		t.Fatalf("unexpected claim summary: %+v", claimed)
+	}
+	if parseClaimBankedResetOutcome(summary).HasSummary {
+		t.Fatal("claim without an explicit summary wrapper must not report one")
+	}
+
+	if invalid, empty := parseQuotaSummaryResponse(`{`), parseQuotaSummaryResponse(`null`); invalid.Groups != nil || empty.Groups == nil || len(empty.Groups) != 0 {
+		t.Fatalf("malformed and null summaries must remain distinguishable: %+v, %+v", invalid, empty)
+	}
+}
+
 func TestClaimBankedQuotaResetReusesRequestIdAcross401Retry(t *testing.T) {
 	var mu sync.Mutex
 	var authHeaders []string
