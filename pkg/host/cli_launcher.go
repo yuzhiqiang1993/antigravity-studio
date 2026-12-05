@@ -59,15 +59,8 @@ func UninstallCliLauncher() error {
 	path := GetDefaultCliLauncherPath()
 	paths := cliLauncherFiles(path)
 	for _, file := range paths {
-		data, existed, err := readOwnedCliLauncher(file)
-		if err != nil {
+		if _, _, err := readOwnedCliLauncher(file); err != nil {
 			return err
-		}
-		// 卸载 CMP 旧版脚本前同样留档，避免升级用户失去唯一的启动入口。
-		if existed && !ownedCliLauncher(data) && legacyCmpCliLauncher(data) {
-			if err := backupLegacyCmpLauncher(file, data); err != nil {
-				return err
-			}
 		}
 	}
 	// Remove the entry first so a partially uninstalled launcher cannot run.
@@ -98,15 +91,6 @@ func IsCliLauncherInstalled() bool {
 }
 
 const cliLauncherMarker = "ANTIGRAVITY_STUDIO_CLI_LAUNCHER_V2"
-
-// CMP 版启动器的模板头与收据文件名，用于区分旧版启动器和用户自建的同名脚本。
-const (
-	legacyCmpLauncherHeader   = "# Antigravity Studio CLI Launcher"
-	legacyCmpPowerShellHeader = "# Antigravity Studio CLI Launcher (PowerShell)"
-	legacyCmpCmdHeader        = "rem Antigravity Studio CLI Launcher (CMD)"
-	legacyCmpLauncherReceipt  = "host-launch-ownership.json"
-	legacyCmpLauncherMaxSize  = 16 * 1024
-)
 
 func shellLiteral(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 
@@ -166,34 +150,6 @@ func ownedCliLauncher(data []byte) bool {
 	return normalized == "#!/usr/bin/env sh\nunset ANTIGRAVITY_LS_ADDRESS\nexport CLOUD_CODE_URL=\"ENDPOINT\"\nexec agy \"$@\"\n" || normalized == "@echo off\r\nset \"ANTIGRAVITY_LS_ADDRESS=\"\r\nset \"CLOUD_CODE_URL=ENDPOINT\"\r\nagy %*\r\n"
 }
 
-// legacyCmpCliLauncher 识别卸载前需要备份的 CMP 版启动器。各模板都须包含收据文件名。
-// PowerShell 匹配首行模板头；POSIX 和 CMD 匹配第二行模板头，并检查各自的首行启动语句。
-func legacyCmpCliLauncher(data []byte) bool {
-	if len(data) == 0 || len(data) > legacyCmpLauncherMaxSize {
-		return false
-	}
-	text := strings.TrimPrefix(string(data), "\ufeff")
-	if !strings.Contains(text, legacyCmpLauncherReceipt) {
-		return false
-	}
-	lines := strings.SplitN(text, "\n", 3)
-	if len(lines) < 2 {
-		return false
-	}
-	first := strings.TrimSpace(strings.TrimSuffix(lines[0], "\r"))
-	if first == legacyCmpPowerShellHeader {
-		return true
-	}
-	switch strings.TrimSpace(strings.TrimSuffix(lines[1], "\r")) {
-	case legacyCmpLauncherHeader:
-		return strings.HasPrefix(first, "#!") &&
-			(strings.Contains(first, "bash") || strings.HasSuffix(first, "/sh"))
-	case legacyCmpCmdHeader:
-		return strings.HasPrefix(strings.ToLower(first), "@echo off")
-	}
-	return false
-}
-
 // readOwnedCliLauncher 只读取大小受限的普通文件；调用方根据内容识别启动器并处理备份。
 func readOwnedCliLauncher(path string) ([]byte, bool, error) {
 	fi, err := os.Lstat(path)
@@ -213,10 +169,10 @@ func readOwnedCliLauncher(path string) ([]byte, bool, error) {
 	return data, true, nil
 }
 
-// backupLegacyCmpLauncher 在接管前把 CMP 旧版启动器原样留存，便于用户回滚。
-// 已存在备份时不覆盖，保留最早的一份，避免反复接入把原始脚本冲掉。
-func backupLegacyCmpLauncher(path string, data []byte) error {
-	backup := path + ".cmp.bak"
+// backupExistingCliLauncher 在覆盖非 Studio 管理的同名脚本前原样留存，防止误覆盖用户自定义脚本。
+// 已存在备份时不覆盖，保留最早的一份。
+func backupExistingCliLauncher(path string, data []byte) error {
+	backup := path + ".bak"
 	file, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return nil
@@ -231,7 +187,7 @@ func backupLegacyCmpLauncher(path string, data []byte) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	log.Printf("[CLI] 已备份 CMP 旧版启动器: %s", backup)
+	log.Printf("[CLI] 已备份已有启动器脚本: %s", backup)
 	return nil
 }
 
@@ -296,7 +252,7 @@ func replaceCliLauncherFiles(path, content, executable, receipt string, port int
 		if existed {
 			previous[file] = data
 			if !ownedCliLauncher(data) {
-				_ = backupLegacyCmpLauncher(file, data)
+				_ = backupExistingCliLauncher(file, data)
 			}
 		}
 	}
