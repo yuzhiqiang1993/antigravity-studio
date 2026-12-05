@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/tray"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -45,8 +47,8 @@ type desktopApp struct {
 	trayCreated       atomic.Bool
 
 	mainWindowPtr      atomic.Pointer[mygo.Window]
-	mainWinRecoveryPtr atomic.Pointer[pageRecoveryGuard]
-	trayCtrlPtr        atomic.Pointer[trayController]
+	mainWinRecoveryPtr atomic.Pointer[webview.PageRecoveryGuard]
+	trayCtrlPtr        atomic.Pointer[tray.Controller]
 
 	mainWinCreateMu  sync.Mutex
 	quitWatchdogOnce sync.Once
@@ -229,7 +231,8 @@ func (a *desktopApp) bindDesktopHooks() {
 }
 
 func (a *desktopApp) onAppReady() {
-	tc, err := newTrayController(trayControllerDeps{
+	tc, err := tray.NewController(tray.Deps{
+		TrayIconSolidMac:     trayIconSolidMac,
 		ConfigStore:          a.configStore,
 		AccountStore:         a.accountStore,
 		ActivityStore:        a.activityStore,
@@ -308,7 +311,7 @@ func (a *desktopApp) hasVisibleSurface() bool {
 		return true
 	}
 	if tc := a.trayCtrlPtr.Load(); tc != nil {
-		return tc.hasVisibleFlyout()
+		return tc.HasVisibleFlyout()
 	}
 	return false
 }
@@ -333,7 +336,7 @@ func (a *desktopApp) visibleEventWindows() []*mygo.Window {
 		}
 	}
 	if tc := a.trayCtrlPtr.Load(); tc != nil {
-		targets = append(targets, tc.visibleFlyouts()...)
+		targets = append(targets, tc.VisibleFlyouts()...)
 	}
 	return targets
 }
@@ -426,7 +429,7 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 	a.isWindowMinimized.Store(false)
 	service.SetMainWindow(a.studioService, mainWindow)
 
-	guard := attachPageRecovery(
+	guard := webview.BindWindowRecovery(
 		mainWindow,
 		"main",
 		"/",

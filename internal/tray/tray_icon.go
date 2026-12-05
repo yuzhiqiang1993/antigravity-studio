@@ -1,4 +1,4 @@
-package main
+package tray
 
 import (
 	"bytes"
@@ -41,8 +41,6 @@ func newTrayIconCache(basePNG ...[]byte) *trayIconCache {
 	var base []byte
 	if len(basePNG) > 0 && len(basePNG[0]) > 0 {
 		base = basePNG[0]
-	} else {
-		base = trayIconSolidMac
 	}
 	return &trayIconCache{
 		basePNG: base,
@@ -55,10 +53,6 @@ func newTrayIconCache(basePNG ...[]byte) *trayIconCache {
 // 当 state 为非 Idle 时，返回合成彩色角标与防遮挡镂空环的 PNG 字节，并缓存在内存中以供 O(1) 复用。
 func (c *trayIconCache) Icon(state trayVisualState, dark bool) ([]byte, bool) {
 	base := c.basePNG
-	if len(base) == 0 {
-		base = trayIconSolidMac
-	}
-
 	if state == trayStateIdle {
 		return base, true
 	}

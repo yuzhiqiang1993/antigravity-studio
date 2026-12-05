@@ -1,9 +1,10 @@
-package main
+package tray
 
 import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/webview"
 )
 
 const (
@@ -16,21 +17,22 @@ const (
 	trayFlyoutLightweightIdleTimeout = 20 * time.Second
 )
 
-func (c *trayController) currentFlyout() *mygo.Window {
+func (c *Controller) currentFlyout() *mygo.Window {
 	c.flyoutMu.Lock()
 	f := c.flyout
 	c.flyoutMu.Unlock()
 	return f
 }
 
-func (c *trayController) currentMenuFlyout() *mygo.Window {
+func (c *Controller) currentMenuFlyout() *mygo.Window {
 	c.flyoutMu.Lock()
 	mf := c.menuFlyout
 	c.flyoutMu.Unlock()
 	return mf
 }
 
-func (c *trayController) hasVisibleFlyout() bool {
+// HasVisibleFlyout 返回当前是否存在处于显示状态的托盘浮窗或右键菜单。
+func (c *Controller) HasVisibleFlyout() bool {
 	c.flyoutMu.Lock()
 	f, mf := c.flyout, c.menuFlyout
 	c.flyoutMu.Unlock()
@@ -38,8 +40,8 @@ func (c *trayController) hasVisibleFlyout() bool {
 		(mf != nil && !mf.IsDestroyed() && mf.IsVisible())
 }
 
-// visibleFlyouts 无主线程阻塞地返回当前可见的托盘浮窗，供高频事件总线精确派发。
-func (c *trayController) visibleFlyouts() []*mygo.Window {
+// VisibleFlyouts 无主线程阻塞地返回当前可见的托盘浮窗，供高频事件总线精确派发。
+func (c *Controller) VisibleFlyouts() []*mygo.Window {
 	fVis := c.flyoutVisible.Load()
 	mfVis := c.menuFlyoutVisible.Load()
 	if !fVis && !mfVis {
@@ -58,21 +60,21 @@ func (c *trayController) visibleFlyouts() []*mygo.Window {
 	return targets
 }
 
-func (c *trayController) currentFlyoutRecovery() *pageRecoveryGuard {
+func (c *Controller) currentFlyoutRecovery() *webview.PageRecoveryGuard {
 	c.flyoutMu.Lock()
 	g := c.flyoutRecovery
 	c.flyoutMu.Unlock()
 	return g
 }
 
-func (c *trayController) currentMenuFlyoutRecovery() *pageRecoveryGuard {
+func (c *Controller) currentMenuFlyoutRecovery() *webview.PageRecoveryGuard {
 	c.flyoutMu.Lock()
 	g := c.menuFlyoutRecovery
 	c.flyoutMu.Unlock()
 	return g
 }
 
-func (c *trayController) markMenuFlyoutReadyAndShow(mf *mygo.Window) {
+func (c *Controller) markMenuFlyoutReadyAndShow(mf *mygo.Window) {
 	var showNow bool
 	c.flyoutMu.Lock()
 	if c.menuFlyout == mf {
@@ -88,7 +90,7 @@ func (c *trayController) markMenuFlyoutReadyAndShow(mf *mygo.Window) {
 	}
 }
 
-func (c *trayController) cancelFlyoutIdleTimer() {
+func (c *Controller) cancelFlyoutIdleTimer() {
 	c.flyoutMu.Lock()
 	t := c.flyoutIdleTimer
 	c.flyoutIdleTimer = nil
@@ -99,7 +101,7 @@ func (c *trayController) cancelFlyoutIdleTimer() {
 }
 
 // ensureFlyout 按需懒创建托盘悬浮窗；已存在且未销毁时直接复用。
-func (c *trayController) ensureFlyout() *mygo.Window {
+func (c *Controller) ensureFlyout() *mygo.Window {
 	c.cancelFlyoutIdleTimer()
 
 	c.flyoutMu.Lock()
@@ -128,7 +130,7 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		Hidden:       true,
 		URL:          "/?tray=1",
 	})
-	guard := attachPageRecovery(
+	guard := webview.BindWindowRecovery(
 		flyout,
 		"tray-flyout",
 		"/?tray=1",
@@ -149,7 +151,7 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 	})
 
 	var redundant *mygo.Window
-	var prevGuard *pageRecoveryGuard
+	var prevGuard *webview.PageRecoveryGuard
 	c.flyoutMu.Lock()
 	c.flyoutSeq++
 	if c.flyout != nil && !c.flyout.IsDestroyed() {
@@ -175,7 +177,7 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 }
 
 // ensureMenuFlyout 按需懒创建托盘自定义右键悬浮菜单（由前端实测尺寸+缩放同步校准，兼容 Windows 文本缩放）。
-func (c *trayController) ensureMenuFlyout() *mygo.Window {
+func (c *Controller) ensureMenuFlyout() *mygo.Window {
 	c.cancelFlyoutIdleTimer()
 
 	c.flyoutMu.Lock()
@@ -206,7 +208,7 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		URL:          "/?tray=menu",
 	})
 
-	guard := attachPageRecovery(
+	guard := webview.BindWindowRecovery(
 		mf,
 		"tray-menu",
 		"/?tray=menu",
@@ -225,7 +227,7 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 	)
 
 	var redundant *mygo.Window
-	var prevGuard *pageRecoveryGuard
+	var prevGuard *webview.PageRecoveryGuard
 	c.flyoutMu.Lock()
 	c.menuFlyoutSeq++
 	if c.menuFlyout != nil && !c.menuFlyout.IsDestroyed() {
@@ -267,12 +269,12 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 }
 
 // HideFlyout 收起托盘悬浮卡片窗口，并在轻量模式下挂起静置回收定时器。
-func (c *trayController) HideFlyout() {
+func (c *Controller) HideFlyout() {
 	c.hideFlyoutAndScheduleIdle(c.currentFlyout())
 }
 
 // HideMenuFlyout 收起托盘自定义右键悬浮菜单，并清除尚未完成的等待展示标记。
-func (c *trayController) HideMenuFlyout() {
+func (c *Controller) HideMenuFlyout() {
 	c.flyoutMu.Lock()
 	c.pendingMenuShow = false
 	mf := c.menuFlyout
@@ -280,7 +282,7 @@ func (c *trayController) HideMenuFlyout() {
 	c.hideMenuFlyoutAndScheduleIdle(mf)
 }
 
-func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
+func (c *Controller) hideFlyoutAndScheduleIdle(f *mygo.Window) {
 	c.flyoutVisible.Store(false)
 	if f != nil && !f.IsDestroyed() && f.IsVisible() {
 		f.Hide()
@@ -291,7 +293,7 @@ func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
 	c.SyncLightweightIdleTimer()
 }
 
-func (c *trayController) hideMenuFlyoutAndScheduleIdle(mf *mygo.Window) {
+func (c *Controller) hideMenuFlyoutAndScheduleIdle(mf *mygo.Window) {
 	c.menuFlyoutVisible.Store(false)
 	c.flyoutMu.Lock()
 	c.pendingMenuShow = false
@@ -304,7 +306,7 @@ func (c *trayController) hideMenuFlyoutAndScheduleIdle(mf *mygo.Window) {
 
 // SyncLightweightIdleTimer 根据当前轻量模式开关与双浮窗可见性启停 20s 静置销毁定时器。
 // 仅当轻量模式开启、至少存在一个未销毁浮窗且所有浮窗均已隐藏时挂起定时回收。
-func (c *trayController) SyncLightweightIdleTimer() {
+func (c *Controller) SyncLightweightIdleTimer() {
 	if c.deps.IsLightweightMode == nil || !c.deps.IsLightweightMode() {
 		c.cancelFlyoutIdleTimer()
 		return
@@ -334,7 +336,7 @@ func (c *trayController) SyncLightweightIdleTimer() {
 	c.flyoutMu.Unlock()
 }
 
-func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
+func (c *Controller) releaseIdleFlyout(firedTimer *time.Timer) {
 	if c.ctx != nil && c.ctx.Err() != nil {
 		return
 	}
@@ -364,7 +366,7 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 	}
 
 	var targetMain, targetMenu *mygo.Window
-	var mainGuard, menuGuard *pageRecoveryGuard
+	var mainGuard, menuGuard *webview.PageRecoveryGuard
 	c.flyoutMu.Lock()
 	if c.flyout == f && c.flyoutSeq == fSeq && f != nil && !f.IsDestroyed() {
 		targetMain = c.flyout
@@ -409,12 +411,12 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 }
 
 // OnLightweightModeChanged 供主入口在切换轻量模式时同步静置回收计时并刷新菜单勾选状态。
-func (c *trayController) OnLightweightModeChanged(_ bool) {
+func (c *Controller) OnLightweightModeChanged(_ bool) {
 	c.SyncLightweightIdleTimer()
 	c.RequestRefresh()
 }
 
-func (c *trayController) showMainFlyoutWindow(f *mygo.Window) {
+func (c *Controller) showMainFlyoutWindow(f *mygo.Window) {
 	if f == nil || f.IsDestroyed() {
 		return
 	}
@@ -431,7 +433,7 @@ func (c *trayController) showMainFlyoutWindow(f *mygo.Window) {
 	}
 }
 
-func (c *trayController) showMenuFlyoutWindow(mf *mygo.Window) {
+func (c *Controller) showMenuFlyoutWindow(mf *mygo.Window) {
 	if mf == nil || mf.IsDestroyed() {
 		return
 	}
@@ -443,7 +445,7 @@ func (c *trayController) showMenuFlyoutWindow(mf *mygo.Window) {
 }
 
 // OpenFlyout 收起右键菜单并确定打开聚焦左键主托盘悬浮面板。
-func (c *trayController) OpenFlyout() {
+func (c *Controller) OpenFlyout() {
 	c.cancelFlyoutIdleTimer()
 	c.HideMenuFlyout()
 	f := c.ensureFlyout()
@@ -451,7 +453,7 @@ func (c *trayController) OpenFlyout() {
 }
 
 // ToggleFlyout 切换托盘悬浮卡片显隐；展开前重设尺寸以按当前屏幕托盘图标坐标精准居中定位。
-func (c *trayController) ToggleFlyout() {
+func (c *Controller) ToggleFlyout() {
 	c.cancelFlyoutIdleTimer()
 	c.HideMenuFlyout()
 	f := c.currentFlyout()
@@ -464,7 +466,7 @@ func (c *trayController) ToggleFlyout() {
 }
 
 // ToggleMenuFlyout 切换托盘右键自定义悬浮菜单显隐（macOS / Windows）。
-func (c *trayController) ToggleMenuFlyout() {
+func (c *Controller) ToggleMenuFlyout() {
 	c.cancelFlyoutIdleTimer()
 	c.HideFlyout()
 
