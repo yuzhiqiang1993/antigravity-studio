@@ -38,6 +38,43 @@ func TestActivityStoreAddsSessionIndexesWithInvalidMetadata(t *testing.T) {
 	}
 }
 
+func TestActivityStoreRequiredColumnsOnlyDefaultOnMigration(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	fresh, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+
+	var withoutDefault int
+	if err := fresh.DB().QueryRow(`SELECT count(*) FROM pragma_table_info('activity_logs')
+		WHERE name IN ('timestamp', 'method', 'path', 'status_code', 'duration_ms') AND dflt_value IS NULL`).Scan(&withoutDefault); err != nil || withoutDefault != 5 {
+		t.Fatalf("fresh activity table must not default required fields: count=%d err=%v", withoutDefault, err)
+	}
+	if _, err := fresh.DB().Exec(`
+		DROP TABLE activity_payloads;
+		DROP TABLE activity_logs;
+		CREATE TABLE activity_logs (id TEXT NOT NULL PRIMARY KEY);
+		INSERT INTO activity_logs(id) VALUES ('legacy');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Close()
+	logs, err := migrated.ListRecent(1)
+	if err != nil || len(logs) != 1 || logs[0].ID != "legacy" || logs[0].Timestamp != 0 ||
+		logs[0].Method != "" || logs[0].Path != "" || logs[0].StatusCode != 0 || logs[0].DurationMs != 0 {
+		t.Fatalf("migration must preserve the existing row and backfill required fields: logs=%+v err=%v", logs, err)
+	}
+}
+
 // 历史库（CMP Room v8）没有 first_text_ms：打开时必须幂等补列，且不丢失已有行。
 func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())

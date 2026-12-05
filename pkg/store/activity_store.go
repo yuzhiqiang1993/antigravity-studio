@@ -321,18 +321,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	}
 	defer tx.Rollback()
 
-	logStmt, err := tx.Prepare(`
-		INSERT OR REPLACE INTO activity_logs (` + fullActivityLogColumns + `) VALUES (
-			?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?,
-			?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?
-		)`)
+	logStmt, err := tx.Prepare(insertActivityLogSQL)
 	if err != nil {
 		return err
 	}

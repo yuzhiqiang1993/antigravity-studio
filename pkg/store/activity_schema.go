@@ -1,16 +1,21 @@
 package store
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
+// 列顺序同时对应完整日志的 Scan 目标和批量 INSERT 参数。
 var activityLogColumnDefs = []struct {
 	name string
 	decl string
 }{
-	{"timestamp", "INTEGER NOT NULL DEFAULT 0"},
-	{"method", "TEXT NOT NULL DEFAULT ''"},
-	{"path", "TEXT NOT NULL DEFAULT ''"},
-	{"status_code", "INTEGER NOT NULL DEFAULT 0"},
-	{"duration_ms", "INTEGER NOT NULL DEFAULT 0"},
+	{"id", "TEXT NOT NULL PRIMARY KEY"},
+	{"timestamp", "INTEGER NOT NULL"},
+	{"method", "TEXT NOT NULL"},
+	{"path", "TEXT NOT NULL"},
+	{"status_code", "INTEGER NOT NULL"},
+	{"duration_ms", "INTEGER NOT NULL"},
 	{"first_token_ms", "INTEGER"},
 	{"first_text_ms", "INTEGER"},
 	{"last_token_ms", "INTEGER"},
@@ -53,56 +58,23 @@ var activityLogColumnDefs = []struct {
 	{"is_subagent", "INTEGER NOT NULL DEFAULT 0"},
 }
 
-const createTablesSQL = `
-	CREATE TABLE IF NOT EXISTS activity_logs (
-		id TEXT NOT NULL PRIMARY KEY,
-		timestamp INTEGER NOT NULL,
-		method TEXT NOT NULL,
-		path TEXT NOT NULL,
-		status_code INTEGER NOT NULL,
-		duration_ms INTEGER NOT NULL,
-		first_token_ms INTEGER,
-		first_text_ms INTEGER,
-		last_token_ms INTEGER,
-		generation_duration_ms INTEGER,
-		tokens_per_second REAL,
-		time_per_output_token_ms REAL,
-		performance_output_tokens INTEGER,
-		first_chunk_performance_tokens INTEGER,
-		speed_metrics_version INTEGER,
-		speed_unmeasurable_reason TEXT,
-		max_chunk_gap_ms INTEGER,
-		stall_count INTEGER NOT NULL DEFAULT 0,
-		stall_duration_ms INTEGER,
-		input_tokens INTEGER,
-		output_tokens INTEGER,
-		cache_read_tokens INTEGER,
-		cache_write_tokens INTEGER,
-		reasoning_tokens INTEGER,
-		unattributed_tokens INTEGER,
-		total_tokens INTEGER,
-		model_id TEXT,
-		provider_name TEXT,
-		client_source TEXT,
-		is_official_passthrough INTEGER NOT NULL DEFAULT 0,
-		retry_count INTEGER NOT NULL DEFAULT 0,
-		session_id TEXT,
-		host_account_email TEXT,
-		routed_account_id TEXT,
-		routed_account_email TEXT,
-		is_relayed INTEGER NOT NULL DEFAULT 0,
-		error_message TEXT,
-		error_source TEXT,
-		has_payload INTEGER NOT NULL DEFAULT 0,
-		compression_state TEXT,
-		checkpoint_index INTEGER,
-		tool_call_name TEXT,
-		model_identity_json TEXT,
-		extra_metadata_json TEXT,
-		routing_strategy TEXT,
-		is_subagent INTEGER NOT NULL DEFAULT 0
-	);
+var fullActivityLogColumns, createTablesSQL = buildActivityLogSchema()
 
+var insertActivityLogSQL = `INSERT OR REPLACE INTO activity_logs (` + fullActivityLogColumns +
+	`) VALUES (` + strings.Repeat("?, ", len(activityLogColumnDefs)-1) + `?)`
+
+func buildActivityLogSchema() (columns, createTables string) {
+	names := make([]string, 0, len(activityLogColumnDefs))
+	declarations := make([]string, 0, len(activityLogColumnDefs))
+	for _, col := range activityLogColumnDefs {
+		names = append(names, col.name)
+		declarations = append(declarations, col.name+" "+col.decl)
+	}
+	return strings.Join(names, ", "), `CREATE TABLE IF NOT EXISTS activity_logs (` +
+		strings.Join(declarations, ", ") + `);` + createPayloadTableSQL
+}
+
+const createPayloadTableSQL = `
 	CREATE TABLE IF NOT EXISTS activity_payloads (
 		log_id TEXT NOT NULL PRIMARY KEY,
 		request_headers_json TEXT,
@@ -163,7 +135,7 @@ func (s *ActivityStore) ensureActivityLogColumns() error {
 		return err
 	}
 
-	existing := make(map[string]bool, len(activityLogColumnDefs)+1)
+	existing := make(map[string]bool, len(activityLogColumnDefs))
 	for rows.Next() {
 		var (
 			cid          int
@@ -186,12 +158,25 @@ func (s *ActivityStore) ensureActivityLogColumns() error {
 	rows.Close()
 
 	for _, col := range activityLogColumnDefs {
-		if existing[col.name] {
+		if col.name == "id" || existing[col.name] {
 			continue
 		}
-		if _, err := wdb.Exec(`ALTER TABLE activity_logs ADD COLUMN ` + col.name + ` ` + col.decl); err != nil {
+		decl := col.decl + activityLogMigrationDefault(col.name)
+		if _, err := wdb.Exec(`ALTER TABLE activity_logs ADD COLUMN ` + col.name + ` ` + decl); err != nil {
 			return fmt.Errorf("add column %s: %w", col.name, err)
 		}
 	}
 	return nil
+}
+
+// 补齐历史缺列时需要回填既有行；新库仍要求调用方显式提供这些值。
+func activityLogMigrationDefault(column string) string {
+	switch column {
+	case "timestamp", "status_code", "duration_ms":
+		return " DEFAULT 0"
+	case "method", "path":
+		return " DEFAULT ''"
+	default:
+		return ""
+	}
 }
