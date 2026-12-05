@@ -42,8 +42,6 @@ export const ZH_OVERVIEW = {
   hostConfigurePath: "配置路径",
   hostConfigureLaunch: "路径与启动参数",
   hostQuitTooltip: "关闭",
-  hostDiscoveryDialogTitle: "支持的客户端",
-  hostDiscoveryDialogSubtitle: "查看并接入已安装的 Antigravity 客户端",
   hostCliLaunchCommandCopied: "启动命令已复制，在终端运行 agy-studio 即可",
   hostIdeSubtitle: "官方定制 IDE",
   hostAppSubtitle: "官方桌面客户端",

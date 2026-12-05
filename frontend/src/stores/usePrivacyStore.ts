@@ -3,7 +3,6 @@ import { create } from 'zustand';
 interface PrivacyState {
   isPrivacyMode: boolean;
   togglePrivacyMode: () => void;
-  setPrivacyMode: (enabled: boolean) => void;
 }
 
 /**
@@ -13,5 +12,4 @@ interface PrivacyState {
 export const usePrivacyStore = create<PrivacyState>()((set) => ({
   isPrivacyMode: false,
   togglePrivacyMode: () => set((state) => ({ isPrivacyMode: !state.isPrivacyMode })),
-  setPrivacyMode: (isPrivacyMode) => set({ isPrivacyMode }),
 }));

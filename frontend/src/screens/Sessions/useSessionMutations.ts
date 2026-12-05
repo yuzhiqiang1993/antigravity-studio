@@ -105,9 +105,9 @@ function useSessionRowActions(
       const subCount = session.subagentCount ?? 0;
       const subNotice = subCount > 0 ? `\n${t('sessionsDeleteSubagentsWarning', { count: subCount })}` : '';
       notify.confirm({
-        title: t('sessionsDeleteConfirmTitle' as never) || '删除会话确认',
-        message: `确定删除会话「${session.title}」吗？该会话的对话记录与本地文件会一并删除，无法恢复。${t('sessionsDeleteSharedWarning' as never)}${subNotice}`,
-        confirmLabel: t('commonDelete' as never) || '确定删除',
+        title: t('sessionsDeleteConfirmTitle') || '删除会话确认',
+        message: `确定删除会话「${session.title}」吗？该会话的对话记录与本地文件会一并删除，无法恢复。${t('sessionsDeleteSharedWarning')}${subNotice}`,
+        confirmLabel: t('commonDelete') || '确定删除',
         isDestructive: true,
         onConfirm: async () => {
           let mutationError: string | null = null;
@@ -135,8 +135,8 @@ function useSessionRowActions(
     );
     const subNotice = totalSubagents > 0 ? `\n${t('sessionsDeleteSubagentsWarning', { count: totalSubagents })}` : '';
     notify.confirm({
-      title: t('sessionsBatchDeleteConfirmTitle' as never) || '批量删除确认',
-      message: `确定删除选中的 ${sessionIds.length} 个会话吗？关联的对话记录和本地文件会一并删除，无法恢复。${t('sessionsDeleteSharedWarning' as never)}${subNotice}`,
+      title: t('sessionsBatchDeleteConfirmTitle') || '批量删除确认',
+      message: `确定删除选中的 ${sessionIds.length} 个会话吗？关联的对话记录和本地文件会一并删除，无法恢复。${t('sessionsDeleteSharedWarning')}${subNotice}`,
       confirmLabel: `确定删除 (${sessionIds.length})`,
       isDestructive: true,
       onConfirm: async () => {

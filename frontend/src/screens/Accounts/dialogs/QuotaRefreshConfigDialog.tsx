@@ -90,8 +90,8 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
 
   return (
     <StudioDialogScaffold
-      title={t('quotaRefreshConfigTitle' as never) || '配额自动刷新设置'}
-      subtitle={t('quotaRefreshDialogCardDesc' as never) || '分别配置活跃账号与备用账号的自动同步频率'}
+      title={t('quotaRefreshConfigTitle') || '配额自动刷新设置'}
+      subtitle={t('quotaRefreshDialogCardDesc') || '分别配置活跃账号与备用账号的自动同步频率'}
       icon={<Timer size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
       maxWidth={520}
       onDismiss={dismiss}
@@ -104,7 +104,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
             disabled={saving}
             onClick={dismiss}
           >
-            {t('commonCancel' as never) || '取消'}
+            {t('commonCancel') || '取消'}
           </StudioButton>
           <StudioButton
             type="button"
@@ -113,7 +113,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
             size="sm"
             onClick={handleSave}
           >
-            {t('commonSave' as never) || '保存配置'}
+            {t('commonSave') || '保存配置'}
           </StudioButton>
         </div>
       }
@@ -154,10 +154,10 @@ function renderAutoRefreshToggle(isDark: boolean, t: (key: I18nKey, params?: Tra
   >
     <div>
       <div className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-        {t('quotaRefreshAutoToggle' as never) || '启用后台配额自动轮询'}
+        {t('quotaRefreshAutoToggle') || '启用后台配额自动轮询'}
       </div>
       <div className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] mt-0.5">
-        {t('quotaRefreshToggleHint' as never) || '关闭后需手动点击刷新按钮同步配额'}
+        {t('quotaRefreshToggleHint') || '关闭后需手动点击刷新按钮同步配额'}
       </div>
     </div>
     <StudioSwitch

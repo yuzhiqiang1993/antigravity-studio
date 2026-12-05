@@ -19,7 +19,6 @@ interface AccountViewState {
   sortDirection: AccountsSortDirection;
 
   toggleCompactMode: () => void;
-  setCompactMode: (enabled: boolean) => void;
   setModelTab: (tab: AccountModelTab) => void;
   setSearchQuery: (query: string) => void;
   setSelectedTag: (tag: string | null) => void;
@@ -45,7 +44,6 @@ export const useAccountViewStore = create<AccountViewState>()(
       sortDirection: 'DESC',
 
       toggleCompactMode: () => set((state) => ({ isCompactMode: !state.isCompactMode })),
-      setCompactMode: (isCompactMode) => set({ isCompactMode }),
       setModelTab: (modelTab) => set({ modelTab }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
       setSelectedTag: (selectedTag) => set({ selectedTag }),

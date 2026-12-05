@@ -17,7 +17,6 @@ import { readErrorMessage } from "../../utils/errorMessage";
 import { resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
-import { HostDiscoveryDialog } from "./components/HostDiscoveryDialog";
 import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmentNoticeBanner";
 import {
   HostComposerCdpDialog,
@@ -32,7 +31,6 @@ import { useConfigStore } from "../../stores/useConfigStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
 import { useIsDarkTheme } from "../../hooks/useIsDarkTheme";
 import { useTranslation } from "../../i18n";
-import type { HostKey } from "../../domain/topology/types";
 
 interface OverviewScreenProps {
   summary?: SystemSummary | null;
@@ -101,24 +99,16 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
 
 function OverviewDialogs({
   isDark,
-  hosts,
   showComposerCdpDialog,
   onCloseComposerCdp,
-  showDiscoveryDialog,
-  onCloseDiscovery,
-  configurePath,
   customPathDialog,
   hostOps,
   onOpenNetworkSettings,
   onNavigateTab,
 }: {
   isDark: boolean;
-  hosts: HostDetailedStatus[];
   showComposerCdpDialog: boolean;
   onCloseComposerCdp: () => void;
-  showDiscoveryDialog: boolean;
-  onCloseDiscovery: () => void;
-  configurePath: (k: HostKey, title?: string) => void;
   customPathDialog: React.ReactNode;
   hostOps: ReturnType<typeof useHostOperations>;
   onOpenNetworkSettings?: () => void;
@@ -127,9 +117,6 @@ function OverviewDialogs({
   return (
     <>
       {showComposerCdpDialog && <HostComposerCdpDialog isDark={isDark} onDismiss={onCloseComposerCdp} />}
-      {showDiscoveryDialog && (
-        <HostDiscoveryDialog hosts={hosts} onDismiss={onCloseDiscovery} onConfigurePath={configurePath} />
-      )}
       {customPathDialog}
       {hostOps.restartGuidePrompt && (
         <HostRestartGuideDialog
@@ -195,7 +182,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const isDark = useIsDarkTheme();
 
   const [tickerCollapsed, setTickerCollapsed] = useState(false);
-  const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
   const [showComposerCdpDialog, setShowComposerCdpDialog] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
@@ -272,12 +258,8 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
       <OverviewDialogs
         isDark={isDark}
-        hosts={hosts}
         showComposerCdpDialog={showComposerCdpDialog}
         onCloseComposerCdp={() => setShowComposerCdpDialog(false)}
-        showDiscoveryDialog={showDiscoveryDialog}
-        onCloseDiscovery={() => setShowDiscoveryDialog(false)}
-        configurePath={configurePath}
         customPathDialog={dialog}
         hostOps={hostOps}
         onOpenNetworkSettings={onOpenNetworkSettings}

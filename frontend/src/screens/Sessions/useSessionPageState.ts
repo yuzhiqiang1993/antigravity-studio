@@ -123,7 +123,7 @@ export function useSessionPageState({
   showCleanupRuleDialog,
 }: UseSessionPageStateProps) {
   const { t } = useTranslation();
-  const uncategorizedLabel = t('sessionsUncategorizedWorkspace' as never) || '未归类工作区';
+  const uncategorizedLabel = t('sessionsUncategorizedWorkspace') || '未归类工作区';
 
   const sessions = useSessionStore((state) => state.sessions);
   const sourceDetectionIncomplete = useSessionStore((state) => state.sourceDetectionIncomplete);

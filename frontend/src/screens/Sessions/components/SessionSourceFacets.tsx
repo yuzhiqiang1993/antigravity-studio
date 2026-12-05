@@ -138,7 +138,7 @@ export function SessionSourceFacets({
         {/* 左侧来源维度轻量标识：窄窗下收起释放空间避免选项卡截断 */}
         <span className="hidden @[640px]:inline-flex items-center gap-1.5 px-0.5 text-[11.5px] font-semibold text-[var(--studio-text-muted)] shrink-0">
           <Laptop size={13} className="text-[var(--studio-icon-muted)]" />
-          <span>{t('sessionsDimensionSource' as never) || '来源'}</span>
+          <span>{t('sessionsDimensionSource') || '来源'}</span>
         </span>
 
         {/* 来源分面：无外轨轻量胶囊（消除上下两行双层灰槽套娃），支持二次点击已选宿主返回「全部」 */}
@@ -177,16 +177,16 @@ export function SessionSourceFacets({
           onClick={onToggleAllGroups}
           aria-label={
             allExpanded
-              ? t('sessionsCollapseAll' as never) || '全部折叠'
-              : t('sessionsExpandAll' as never) || '全部展开'
+              ? t('sessionsCollapseAll') || '全部折叠'
+              : t('sessionsExpandAll') || '全部展开'
           }
           className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
         >
           {allExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           <span className="hidden @[600px]:inline">
             {allExpanded
-              ? t('sessionsCollapseAll' as never) || '全部折叠'
-              : t('sessionsExpandAll' as never) || '全部展开'}
+              ? t('sessionsCollapseAll') || '全部折叠'
+              : t('sessionsExpandAll') || '全部展开'}
           </span>
         </button>
       )}

@@ -71,7 +71,7 @@ export const SessionSubagentTreePanel: React.FC<SessionSubagentTreePanelProps> =
       {loading && !tree ? (
         <div className="flex items-center gap-2 py-2 text-[var(--studio-text-secondary)]">
           <Loader2 size={13} className="animate-spin text-[var(--md-sys-color-primary)]" />
-          <span>{t('sessionsSubagentTreeLoading' as never)}</span>
+          <span>{t('sessionsSubagentTreeLoading')}</span>
         </div>
       ) : error && !tree ? (
         <div className="flex items-center justify-between gap-2 py-1 text-[var(--md-sys-color-error)]">
@@ -81,11 +81,11 @@ export const SessionSubagentTreePanel: React.FC<SessionSubagentTreePanelProps> =
             onClick={() => void loadTree()}
             className="cursor-pointer rounded border border-current px-2 py-0.5 text-[11px] hover:opacity-80"
           >
-            {t('commonRetry' as never)}
+            {t('commonRetry')}
           </button>
         </div>
       ) : !tree || (tree.nodes.length === 0 && tree.subagent_calls === 0) ? (
-        <div className="py-1 text-[var(--studio-text-muted)]">{t('sessionsSubagentTreeEmpty' as never)}</div>
+        <div className="py-1 text-[var(--studio-text-muted)]">{t('sessionsSubagentTreeEmpty')}</div>
       ) : (
         <div className="flex flex-col gap-2.5">
           <SubagentBreakdownHeader tree={tree} refreshing={loading} onRefresh={() => void loadTree()} />
@@ -108,7 +108,7 @@ interface SubagentBreakdownHeaderProps {
 
 const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree, refreshing, onRefresh }) => {
   const { t } = useTranslation();
-  const callsUnit = t('sessionsSubagentCallsUnit' as never);
+  const callsUnit = t('sessionsSubagentCallsUnit');
   const totalTok = Math.max(tree.combined_total_tokens, 0);
   const mainRatio = totalTok > 0 ? Math.min(100, Math.round((tree.main_total_tokens / totalTok) * 100)) : 0;
   const subRatio = totalTok > 0 ? 100 - mainRatio : 0;
@@ -119,14 +119,14 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface)]">
             <span className="h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]" />
-            {t('sessionsSubagentMainLabel' as never)}：
+            {t('sessionsSubagentMainLabel')}：
             <span className="font-mono tabular-nums">
               {tree.main_calls} {callsUnit} · {formatTokensCompact(tree.main_total_tokens)} · {formatUsd(tree.main_cost_usd)}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface)]">
             <span className="h-2 w-2 rounded-full bg-[var(--studio-status-success)]" />
-            {t('sessionsSubagentChildrenLabel' as never)}：
+            {t('sessionsSubagentChildrenLabel')}：
             <span className="font-mono tabular-nums">
               {tree.subagent_calls} {callsUnit} · {formatTokensCompact(tree.subagent_total_tokens)} · {formatUsd(tree.subagent_cost_usd)}
             </span>
@@ -135,12 +135,12 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
 
         <div className="flex items-center gap-2">
           <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--md-sys-color-on-surface-variant)]">
-            {t('sessionsSubagentCombinedLabel' as never)} {formatTokensCompact(tree.combined_total_tokens)} · {formatUsd(tree.combined_cost_usd)}
+            {t('sessionsSubagentCombinedLabel')} {formatTokensCompact(tree.combined_total_tokens)} · {formatUsd(tree.combined_cost_usd)}
           </span>
           <button
             type="button"
             onClick={onRefresh}
-            title={t('commonReload' as never)}
+            title={t('commonReload')}
             className="cursor-pointer rounded p-1 text-[var(--studio-icon-muted)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] hover:text-[var(--md-sys-color-on-surface)]"
           >
             <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
@@ -217,7 +217,7 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id:
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--md-sys-color-on-surface-variant)]">
-          <span>{node.call_count} {t('sessionsSubagentCallsUnit' as never)}</span>
+          <span>{node.call_count} {t('sessionsSubagentCallsUnit')}</span>
           <span>·</span>
           <span>{formatTokensCompact(node.total_tokens)} tok</span>
           {node.estimated_cost_usd > 0 && (
@@ -269,14 +269,14 @@ function resolveSubagentStatusBadge(
 ): { variant: 'active' | 'warning' | 'error' | 'neutral'; label: string } {
   switch (status) {
     case 'streaming':
-      return { variant: 'active', label: actionLabel?.trim() || t('sessionsSubagentStatusStreaming' as never) };
+      return { variant: 'active', label: actionLabel?.trim() || t('sessionsSubagentStatusStreaming') };
     case 'waiting':
-      return { variant: 'warning', label: t('sessionsSubagentStatusWaiting' as never) };
+      return { variant: 'warning', label: t('sessionsSubagentStatusWaiting') };
     case 'error':
-      return { variant: 'error', label: t('sessionsSubagentStatusError' as never) };
+      return { variant: 'error', label: t('sessionsSubagentStatusError') };
     case 'killed':
-      return { variant: 'neutral', label: t('sessionsSubagentStatusKilled' as never) };
+      return { variant: 'neutral', label: t('sessionsSubagentStatusKilled') };
     default:
-      return { variant: 'neutral', label: t('sessionsSubagentStatusDone' as never) };
+      return { variant: 'neutral', label: t('sessionsSubagentStatusDone') };
   }
 }

@@ -155,19 +155,19 @@ function SessionEmptyState({
       <Inbox ref={emptyIconRef} size={42} strokeWidth={1.5} className="opacity-60" />
       <div className="text-sm font-semibold text-[var(--studio-text-primary,#0F172A)]">
         {sessionsError && state.sessions.length === 0
-          ? t('sessionsLoadFailed' as never)
+          ? t('sessionsLoadFailed')
           : sourceDetectionIncomplete && state.sessions.length === 0
-          ? t('sessionsSourceIncompleteEmpty' as never)
+          ? t('sessionsSourceIncompleteEmpty')
           : state.currentFilter.query || state.activeSourceTab || state.currentFilter.selectedWorkspace
-          ? t('sessionsNoMatchingSessions' as never) || '未找到匹配的会话记录'
-          : t('sessionsNoSessions' as never) || '暂无会话历史'}
+          ? t('sessionsNoMatchingSessions') || '未找到匹配的会话记录'
+          : t('sessionsNoSessions') || '暂无会话历史'}
       </div>
       <p className="max-w-md text-xs text-[var(--studio-text-muted,#4B5B70)]">
         {sessionsError && state.sessions.length === 0
           ? sessionsError
           : sourceDetectionIncomplete && state.sessions.length === 0
-          ? t('sessionsSourceIncompleteNotice' as never)
-          : t('sessionsSearchNoResultsDesc' as never) || '请尝试更换关键词，或重置筛选条件重新检索'}
+          ? t('sessionsSourceIncompleteNotice')
+          : t('sessionsSearchNoResultsDesc') || '请尝试更换关键词，或重置筛选条件重新检索'}
       </p>
     </div>
   );

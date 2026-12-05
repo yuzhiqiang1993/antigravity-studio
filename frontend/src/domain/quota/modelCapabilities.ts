@@ -5,16 +5,6 @@ export type NewModelCohort = 'enabled' | 'unopened' | 'partial' | 'unknown';
 export type CapabilityFilter = 'all' | 'opus55' | 'hydrogen';
 export type SchedulingGroup = 'gemini' | 'claude';
 
-export interface ModelCapabilityCandidate extends Pick<ModelQuotaInfo, 'id'> {
-  family?: string;
-  displayName?: string;
-  display_name?: string;
-  modelName?: string;
-  model_name?: string;
-  scheduling_group?: string;
-  schedulingGroup?: string;
-}
-
 export interface FeatureModelCapability {
   key: string;              // 基于接口展示名归一化的唯一键
   displayName: string;      // 接口返回并去除思考档位后缀的原始名称（如 'Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 3.8 Flash'）

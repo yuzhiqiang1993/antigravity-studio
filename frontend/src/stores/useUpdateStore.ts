@@ -100,13 +100,9 @@ interface UpdateStore {
   showUpdateRestrictedDialog: boolean;
   startupCheckStarted: boolean;
   lastAutoCheckAttemptAt: number;
-  setActiveRelease: (release: UpdateCheckResult) => void;
   applyEvent: (result: UpdateCheckResult) => void;
   setDownloadState: (state: UpdateDownloadState) => void;
-  setInstalling: (installing: boolean) => void;
-  setShowUpdateDialog: (show: boolean) => void;
   setBeaconMinimized: (minimized: boolean) => void;
-  setUpdateRestrictedError: (error: string | null) => void;
   setShowUpdateRestrictedDialog: (show: boolean) => void;
   openUpdateDialog: () => void;
   dismissUpdateDialog: () => void;
@@ -128,25 +124,8 @@ interface UpdateStore {
 }
 
 const createReleaseActions: ActionSlice<UpdateStore,
-  'setActiveRelease' | 'applyEvent' | 'setDownloadState' | 'setInstalling' | 'setShowUpdateDialog' | 'setBeaconMinimized' | 'setUpdateRestrictedError' | 'setShowUpdateRestrictedDialog'
+  'applyEvent' | 'setDownloadState' | 'setBeaconMinimized' | 'setShowUpdateRestrictedDialog'
 > = (set, get) => ({
-  setActiveRelease: (release) => {
-    if (!release?.has_update) {
-      set({
-        activeRelease: null,
-        hasNewVersionBadge: false,
-        beaconMinimized: false,
-      });
-      return;
-    }
-    const prevVersion = get().activeRelease?.latest_version;
-    set((state) => ({
-      activeRelease: release,
-      hasNewVersionBadge: true,
-      beaconMinimized: prevVersion === release.latest_version ? state.beaconMinimized : false,
-    }));
-  },
-
   applyEvent: (result) => {
     if (!result?.has_update) {
       downloadStateSeq++;
@@ -204,13 +183,7 @@ const createReleaseActions: ActionSlice<UpdateStore,
     });
   },
 
-  setInstalling: (installing) => set({ installing }),
-
-  setShowUpdateDialog: (showUpdateDialog) => set({ showUpdateDialog }),
-
   setBeaconMinimized: (beaconMinimized) => set({ beaconMinimized }),
-
-  setUpdateRestrictedError: (updateRestrictedError) => set({ updateRestrictedError }),
 
   setShowUpdateRestrictedDialog: (showUpdateRestrictedDialog) =>
     set({ showUpdateRestrictedDialog }),

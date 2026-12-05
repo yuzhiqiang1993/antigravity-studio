@@ -183,7 +183,6 @@ export const EN_COMMON = {
   sessionsBatchSelectAll: "Select All",
   sessionsMoveWorkspace: "Move Workspace",
   sessionsRefresh: "Refresh",
-  sessionsRename: "Rename Title",
   sessionsDelete: "Delete Session",
   sessionsDeleteConfirmTitle: "Delete Selected Session?",
   sessionsRenameDialogTitle: "Rename Session Title",

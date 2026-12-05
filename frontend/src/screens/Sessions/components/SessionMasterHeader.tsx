@@ -72,7 +72,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
               type="text"
               value={state.currentFilter.query}
               onChange={(e) => onFilterChange({ ...state.currentFilter, query: e.target.value })}
-              placeholder={t('sessionsSearchPlaceholder' as never) || '搜索标题、ID 或项目...'}
+              placeholder={t('sessionsSearchPlaceholder') || '搜索标题、ID 或项目...'}
               className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
             />
             {state.currentFilter.query !== '' && (
@@ -80,7 +80,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 type="button"
                 onClick={() => onFilterChange({ ...state.currentFilter, query: '' })}
                 className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
-                aria-label={t('commonClear' as never) || '清空'}
+                aria-label={t('commonClear') || '清空'}
               >
                 <X size={13} />
               </button>
@@ -143,7 +143,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
 
       {(sourceDetectionIncomplete || state.sessions.some((session) => session.sourceDetectionIncomplete)) && (
         <div role="status" className="px-4 pb-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-          {t('sessionsSourceIncompleteNotice' as never)}
+          {t('sessionsSourceIncompleteNotice')}
         </div>
       )}
     </StudioGlassSurface>
