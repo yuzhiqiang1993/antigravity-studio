@@ -42,8 +42,6 @@ export const EN_OVERVIEW = {
   hostConfigurePath: "Configure Path",
   hostConfigureLaunch: "Path & Launch Args",
   hostQuitTooltip: "Close",
-  hostDiscoveryDialogTitle: "Supported Antigravity Clients",
-  hostDiscoveryDialogSubtitle: "Unified proxy service for your favorite IDEs and development tools",
   hostCliLaunchCommandCopied: "Launch command copied. Run agy-studio in terminal",
   hostIdeSubtitle: "Official standalone IDE",
   hostAppSubtitle: "Official desktop application",

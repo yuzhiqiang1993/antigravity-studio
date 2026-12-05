@@ -53,11 +53,11 @@ export function SessionRefreshControls({
             : 'var(--studio-text-secondary)'
         }
         render={(events, animatedIcon) => (
-          <StudioTooltip text={t('sessionsRefresh' as never) || '刷新会话'}>
+          <StudioTooltip text={t('sessionsRefresh') || '刷新会话'}>
             <button
               type="button"
               disabled={isRefreshing}
-              aria-label={t('sessionsRefresh' as never) || '刷新会话'}
+              aria-label={t('sessionsRefresh') || '刷新会话'}
               {...events}
               onClick={(e) => {
                 events.onClick?.(e);
@@ -87,8 +87,8 @@ export function SessionRefreshControls({
             <StudioTooltip
               text={
                 isAutoActive
-                  ? t('sessionsAutoRefreshActive' as never, { seconds: autoInterval }) || `自动刷新：每${autoInterval}秒（点击修改）`
-                  : t('sessionsAutoRefreshInactive' as never) || '自动刷新：已关闭（点击设置）'
+                  ? t('sessionsAutoRefreshActive', { seconds: autoInterval }) || `自动刷新：每${autoInterval}秒（点击修改）`
+                  : t('sessionsAutoRefreshInactive') || '自动刷新：已关闭（点击设置）'
               }
             >
               <button
@@ -121,8 +121,8 @@ export function SessionRefreshControls({
               key={sec}
               text={
                 sec === 0
-                  ? t('sessionsAutoRefreshOff' as never) || '关闭自动刷新'
-                  : t('sessionsAutoRefreshSeconds' as never, { seconds: sec }) || `${sec}秒`
+                  ? t('sessionsAutoRefreshOff') || '关闭自动刷新'
+                  : t('sessionsAutoRefreshSeconds', { seconds: sec }) || `${sec}秒`
               }
               isSelected={autoInterval === sec}
               showCheckSlot

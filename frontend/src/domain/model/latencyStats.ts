@@ -414,7 +414,7 @@ export function formatLatencyDuration(durationMs?: number | null): string {
   if (durationMs < 1000) return `${durationMs} ms`;
   if (durationMs < 60_000) {
     const seconds = Math.round((durationMs / 1000) * 10) / 10;
-    return Number.isInteger(seconds) ? `${seconds}s` : `${seconds}s`;
+    return `${seconds}s`;
   }
   const minutes = Math.floor(durationMs / 60_000);
   const remaining = Math.floor((durationMs % 60_000) / 1000);
@@ -425,7 +425,7 @@ export function formatLatencyDuration(durationMs?: number | null): string {
 export function formatLatencyTps(tps?: number | null): string {
   if (tps === undefined || tps === null || tps <= 0) return '—';
   const rounded = Math.round(tps * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded} t/s` : `${rounded} t/s`;
+  return `${rounded} t/s`;
 }
 
 /** 清洗模型 id。 */

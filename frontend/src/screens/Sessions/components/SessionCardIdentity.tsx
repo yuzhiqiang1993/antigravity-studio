@@ -72,14 +72,14 @@ function SessionCopyButton({ onCopySessionId, session, isZh }: SessionCopyButton
   return (
     <StudioTooltip
       enabled={!copied}
-      text={`${t('sessionsCopySessionId' as never) || '复制会话 ID'}\n${session.id}`}
+      text={`${t('sessionsCopySessionId') || '复制会话 ID'}\n${session.id}`}
       className="inline-flex shrink-0"
     >
       <button
         ref={copyBtnRef}
         type="button"
         onClick={handleCopyId}
-        aria-label={t('sessionsCopySessionId' as never) || '复制会话 ID'}
+        aria-label={t('sessionsCopySessionId') || '复制会话 ID'}
         className={`inline-flex min-w-[74px] items-center gap-1 rounded py-[1px] font-mono text-[11px] transition-colors duration-150 cursor-pointer active:scale-95 ${
           copied
             ? 'justify-center px-1.5 studio-badge-success border font-semibold'
@@ -114,7 +114,7 @@ export function SessionIdentity({
   const workspaceLabel =
     session.workspaceName ||
     workspaceFileName(session.workspacePath) ||
-    t('sessionsGeneralWorkspace' as never) ||
+    t('sessionsGeneralWorkspace') ||
     '通用工程';
 
   const sources = getSessionSources(session);
@@ -141,7 +141,7 @@ export function SessionIdentity({
 
       {(session.sourceUnknown || sources.length === 0) && (
         <span className="inline-flex items-center gap-1 shrink-0 text-[var(--studio-text-muted)]">
-          <span>{t('sessionsSourceUnknown' as never)}</span>
+          <span>{t('sessionsSourceUnknown')}</span>
         </span>
       )}
 
@@ -150,7 +150,7 @@ export function SessionIdentity({
           <span className="text-[var(--studio-text-muted)] opacity-60">·</span>
           <span className="inline-flex items-center gap-1 shrink-0 text-[var(--studio-text-warning)] font-medium">
             <AlertTriangle size={11} className="shrink-0" />
-            <span>{t('sessionsSourceIncompleteBadge' as never)}</span>
+            <span>{t('sessionsSourceIncompleteBadge')}</span>
           </span>
         </>
       )}
@@ -206,7 +206,7 @@ export function SessionTitle({
   );
 
   const nativeTitle = onRename
-    ? `${session.title}\n(${t('sessionsDoubleClickRenameHint' as never) || '双击修改标题或使用 AI 提炼'})`
+    ? `${session.title}\n(${t('sessionsDoubleClickRenameHint') || '双击修改标题或使用 AI 提炼'})`
     : session.title;
 
   return (
@@ -249,7 +249,7 @@ export function SessionTitle({
       {session.isAbnormal && (
         <StatusBadge
           variant="warning"
-          label={t('sessionsCleanupAbnormal' as never) || '损坏会话'}
+          label={t('sessionsCleanupAbnormal') || '损坏会话'}
           size="sm"
           className="shrink-0"
         />

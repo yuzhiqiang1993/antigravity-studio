@@ -61,8 +61,8 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
 
   return (
     <StudioDialogScaffold
-      title={t('sessionsRenameDialogTitle' as never) || '重命名会话'}
-      subtitle={t('sessionsRenameDialogSubtitle' as never) || '手动修改标题或选用 Gemini AI 智能提炼生成的标题建议'}
+      title={t('sessionsRenameDialogTitle') || '重命名会话'}
+      subtitle={t('sessionsRenameDialogSubtitle') || '手动修改标题或选用 Gemini AI 智能提炼生成的标题建议'}
       icon={<Pencil size={20} />}
       maxWidth={580}
       onDismiss={onDismiss}
@@ -84,11 +84,11 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
           <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary,#0284C7)]/20">
             <Folder size={12} />
             <span className="max-w-[140px] truncate">
-              {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace' as never) || '通用工程'}
+              {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace') || '通用工程'}
             </span>
           </div>
           <span className="truncate text-xs text-[var(--studio-text-muted,#64748B)]">
-            {t('sessionsRenameOriginalLabel' as never, {
+            {t('sessionsRenameOriginalLabel', {
               original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
             }) ||
               `原标题: ${cleanDisplayTitle(session.title, session.id, true, session.workspacePath)}`}
@@ -98,12 +98,12 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
         {/* 输入框 */}
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-semibold text-[var(--md-sys-color-on-surface,#0F172A)]">
-            {t('sessionsRenameInputLabel' as never) || '会话标题'}
+            {t('sessionsRenameInputLabel') || '会话标题'}
           </label>
           <StudioTextField
             value={title}
             onValueChange={setTitle}
-            placeholder={t('sessionsRenameInputPlaceholder' as never) || '输入会话标题…'}
+            placeholder={t('sessionsRenameInputPlaceholder') || '输入会话标题…'}
             height={40}
             fontSize={14}
             autoFocus
@@ -113,7 +113,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
                   type="button"
                   onClick={() => setTitle('')}
                   className="rounded p-0.5 text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--studio-text-primary,#0F172A)]"
-                  aria-label={t('commonClear' as never) || '清空'}
+                  aria-label={t('commonClear') || '清空'}
                 >
                   <X size={14} />
                 </button>
@@ -174,7 +174,7 @@ function useTitleSuggestions(session: SessionSummary) {
         if (suggestions && suggestions.length > 0) {
           setAiSuggestions(suggestions);
         } else {
-          setAiError(tRef.current('sessionsAiNoSuggestions' as never) || '未生成有效标题建议');
+          setAiError(tRef.current('sessionsAiNoSuggestions') || '未生成有效标题建议');
         }
       } catch (err: unknown) {
         if (reqIdRef.current === currentReqId) {
@@ -402,7 +402,7 @@ function RenameActions({
             className="flex items-center gap-1 rounded px-2 py-1 text-xs text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
           >
             <RotateCcw size={12} />
-            <span>{t('sessionsRenameRestoreOriginal' as never) || '恢复原标题'}</span>
+            <span>{t('sessionsRenameRestoreOriginal') || '恢复原标题'}</span>
           </button>
         )}
       </div>
@@ -412,7 +412,7 @@ function RenameActions({
           onClick={onDismiss}
           className="rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
         >
-          {t('commonCancel' as never) || '取消'}
+          {t('commonCancel') || '取消'}
         </button>
         <StudioButton
           onClick={handleSubmit}
@@ -421,10 +421,10 @@ function RenameActions({
           {isSubmitting ? (
             <div className="flex items-center gap-1.5">
               <RefreshCw size={14} className="animate-spin" />
-              <span>{t('commonSaving' as never) || '保存中...'}</span>
+              <span>{t('commonSaving') || '保存中...'}</span>
             </div>
           ) : (
-            <span>{t('sessionsRenameConfirm' as never) || '确认修改'}</span>
+            <span>{t('sessionsRenameConfirm') || '确认修改'}</span>
           )}
         </StudioButton>
       </div>

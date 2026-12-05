@@ -66,8 +66,8 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
     <StudioDialogScaffold
       title={
         isMultiple
-          ? `${t('sessionsBatchMove' as never) || '批量迁移工作区'} (${sessions.length})`
-          : t('sessionsMoveWorkspace' as never) || '迁移所属工作区'
+          ? `${t('sessionsBatchMove') || '批量迁移工作区'} (${sessions.length})`
+          : t('sessionsMoveWorkspace') || '迁移所属工作区'
       }
       subtitle={
         isMultiple
@@ -80,10 +80,10 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
       actions={
         <div className="flex w-full items-center justify-end gap-2">
           <StudioButton variant="outlined" onClick={onDismiss}>
-            {t('commonCancel' as never) || '取消'}
+            {t('commonCancel') || '取消'}
           </StudioButton>
           <StudioButton onClick={handleSubmit} disabled={!isValidTarget} loading={isSubmitting}>
-            {isSubmitting ? '迁移中...' : t('commonConfirm' as never) || '确认迁移'}
+            {isSubmitting ? '迁移中...' : t('commonConfirm') || '确认迁移'}
           </StudioButton>
         </div>
       }
@@ -139,7 +139,7 @@ function WorkspacePathField({
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <label className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary,#475569)]">
-          {t('sessionsSelectTargetWorkspace' as never) || '选择或输入目标工作区工程目录'}
+          {t('sessionsSelectTargetWorkspace') || '选择或输入目标工作区工程目录'}
         </label>
         <span className="shrink-0 text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
           支持粘贴绝对路径
@@ -153,7 +153,7 @@ function WorkspacePathField({
           setCustomPath(value);
           setSelectedWorkspace(null);
         }}
-        placeholder={t('sessionsMoveWorkspaceSearchPlaceholder' as never) || '搜索工程名称，或粘贴绝对路径…'}
+        placeholder={t('sessionsMoveWorkspaceSearchPlaceholder') || '搜索工程名称，或粘贴绝对路径…'}
         leadingIcon={<Search size={14} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
         trailingIcon={
           searchQuery ? (
@@ -164,7 +164,7 @@ function WorkspacePathField({
                 setCustomPath('');
               }}
               className="rounded p-0.5 text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--md-sys-color-primary,#0284C7)]"
-              aria-label={t('commonClear' as never) || '清空'}
+              aria-label={t('commonClear') || '清空'}
             >
               <X size={13} />
             </button>
@@ -227,7 +227,7 @@ function WorkspaceChoices({
         {filteredWorkspaces.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
             <span className="text-xs text-[var(--studio-text-muted,#4B5B70)]">
-              {t('commonNoMatches' as never) || '没有匹配的现有工程'}
+              {t('commonNoMatches') || '没有匹配的现有工程'}
             </span>
             {sanitizeWorkspacePath(customPath) && (
               <span className="text-[11px] text-[var(--studio-text-accent)]">

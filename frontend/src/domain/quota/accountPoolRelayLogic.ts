@@ -150,20 +150,6 @@ export function relayCandidateIDsInPriority(
   return context.topRelayAccountIDs.filter((id) => selectableIDs.has(id));
 }
 
-/**
- * 聚合账号全部模型族的周窗口，
- * 任一族耗尽即视为 0，否则取最小剩余百分比。
- */
-export function relayAccountWeeklyPercentAcrossFamilies(
-  snapshot: AccountQuotaSnapshot | undefined
-): number {
-  if (!snapshot || snapshot.isForbidden || snapshot.isError) return 0;
-  const weekly = normalizedDisplayGroups(snapshot).flatMap((group) =>
-    group.buckets.filter((bucket) => bucket.window === 'weekly')
-  );
-  return weekly.length > 0 ? (percentOf(weekly) ?? 100) : 100;
-}
-
 export function relayCandidateSearchText(account: AccountInfo): string {
   return [
     account.profile?.email || '',

@@ -26,7 +26,7 @@ import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioDropdownMenu } from '../../components/StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
-import { useTranslation } from '../../i18n';
+import { useTranslation, type TranslationContext } from '../../i18n';
 import {
   AccountsSortDirection,
   AccountsSortMode,
@@ -44,28 +44,28 @@ function buildSortHint(
   sortMode: AccountsSortMode,
   direction: AccountsSortDirection,
   modelTab: AccountModelTab,
-  t: (key: never, params?: Record<string, string | number>) => string
+  t: TranslationContext['t']
 ): string {
   const isDesc = direction === 'DESC';
   switch (sortMode) {
     case 'DEFAULT':
-      return t('accountsDefaultSortHint' as never, { descending: String(isDesc) } as never);
+      return t('accountsDefaultSortHint', { descending: String(isDesc) });
     case 'CLAUDE_PRIORITY':
-      return t('accountsSortByClaudePriorityTooltip' as never, { descending: String(isDesc) } as never);
+      return t('accountsSortByClaudePriorityTooltip', { descending: String(isDesc) });
     case 'GEMINI_FIVE_HOUR_QUOTA_DESC':
     case 'GEMINI_WEEKLY_QUOTA_DESC':
       return modelTab === 'CLAUDE'
-        ? t('accountsClaudeFieldSortHint' as never, { descending: String(isDesc), isQuota: 'true' } as never)
-        : t('accountsGeminiFieldSortHint' as never, { descending: String(isDesc), isQuota: 'true' } as never);
+        ? t('accountsClaudeFieldSortHint', { descending: String(isDesc), isQuota: 'true' })
+        : t('accountsGeminiFieldSortHint', { descending: String(isDesc), isQuota: 'true' });
     case 'GEMINI_FIVE_HOUR_RESET_ASC':
     case 'GEMINI_WEEKLY_RESET_ASC':
       return modelTab === 'CLAUDE'
-        ? t('accountsClaudeFieldSortHint' as never, { descending: String(isDesc), isQuota: 'false' } as never)
-        : t('accountsGeminiFieldSortHint' as never, { descending: String(isDesc), isQuota: 'false' } as never);
+        ? t('accountsClaudeFieldSortHint', { descending: String(isDesc), isQuota: 'false' })
+        : t('accountsGeminiFieldSortHint', { descending: String(isDesc), isQuota: 'false' });
     case 'CLAUDE_AVAILABILITY':
-      return t('accountsSortByClaudeAvailabilityTooltip' as never, { descending: String(isDesc) } as never);
+      return t('accountsSortByClaudeAvailabilityTooltip', { descending: String(isDesc) });
     case 'EMAIL_ASC':
-      return t('accountsSortByEmailAscTooltip' as never);
+      return t('accountsSortByEmailAscTooltip');
     default:
       return '';
   }
@@ -209,7 +209,7 @@ export function useToolbarState(
     direction,
     s as unknown as Record<string, string>
   );
-  const sortHint = buildSortHint(sortMode, direction, modelTab, t as never);
+  const sortHint = buildSortHint(sortMode, direction, modelTab, t);
   const sortTooltip = [sortLabel, sortHint, t('accountsDisplayOnlyHint')]
     .filter((v) => v && v.trim() !== '')
     .join('\n');
@@ -225,20 +225,20 @@ export function useToolbarState(
 
   const formatIntervalText = (sec: number) => {
     if (sec >= 3600 && sec % 3600 === 0) {
-      return `${sec / 3600} ${t('quotaRefreshUnitHour' as never) || '小时'}`;
+      return `${sec / 3600} ${t('quotaRefreshUnitHour') || '小时'}`;
     }
     if (sec >= 60 && sec % 60 === 0) {
-      return `${sec / 60} ${t('quotaRefreshUnitMinute' as never) || '分钟'}`;
+      return `${sec / 60} ${t('quotaRefreshUnitMinute') || '分钟'}`;
     }
-    return `${sec} ${t('quotaRefreshUnitSecond' as never) || '秒'}`;
+    return `${sec} ${t('quotaRefreshUnitSecond') || '秒'}`;
   };
 
   const autoRefreshTooltip = isAutoRefreshActive
-    ? t('accountsAutoRefreshActiveTooltip' as never, {
+    ? t('accountsAutoRefreshActiveTooltip', {
       activeDesc: formatIntervalText(quotaActiveIntervalSeconds),
       bgDesc: formatIntervalText(quotaBackgroundIntervalSeconds),
     })
-    : t('accountsAutoRefreshDisabledTooltip' as never);
+    : t('accountsAutoRefreshDisabledTooltip');
 
   const chipContainer = hasPreference
     ? 'var(--md-sys-color-primary-container, #E0F2FE)'

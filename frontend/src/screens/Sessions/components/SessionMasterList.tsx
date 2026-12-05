@@ -78,7 +78,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
 
       {sessionsError && state.sessions.length > 0 && (
         <div role="alert" className="rounded-xl border border-[var(--md-sys-color-error)] bg-[var(--md-sys-color-error-container)] px-4 py-2 text-xs text-[var(--md-sys-color-on-error-container)]">
-          {t('sessionsLoadFailedStaleNotice' as never)}
+          {t('sessionsLoadFailedStaleNotice')}
         </div>
       )}
 

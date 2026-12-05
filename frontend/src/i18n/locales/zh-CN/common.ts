@@ -183,7 +183,6 @@ export const ZH_COMMON = {
   sessionsBatchSelectAll: "全选当前结果",
   sessionsMoveWorkspace: "迁移工作区",
   sessionsRefresh: "刷新会话",
-  sessionsRename: "重命名标题",
   sessionsDelete: "删除会话",
   sessionsDeleteConfirmTitle: "确认删除所选会话？",
   sessionsRenameDialogTitle: "修改会话标题",

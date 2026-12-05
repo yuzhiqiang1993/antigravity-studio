@@ -6,7 +6,7 @@ import {
   Clock, Loader2,
   MinusCircle
 } from 'lucide-react';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type I18nKey } from '../../../i18n';
 import {
   AccountWakeItemState,
   AccountWakeProgress, AccountWakeStatus
@@ -104,7 +104,7 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
   status,
 }) => {
   const { t } = useTranslation();
-  const map: Record<string, { badgeClass: string; key: string }> = {
+  const map: Record<string, { badgeClass: string; key: I18nKey }> = {
     AVAILABLE: {
       badgeClass: 'studio-badge-success',
       key: 'accountsWakeSyncAvailable',
@@ -125,7 +125,7 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
     <span
       className={`mt-0.5 inline-flex w-fit rounded border px-1.5 py-0.5 text-[10px] font-bold ${entry.badgeClass}`}
     >
-      {t('accountsWakeSyncStatus', { family, status: t(entry.key as never) })}
+      {t('accountsWakeSyncStatus', { family, status: t(entry.key) })}
     </span>
   );
 };

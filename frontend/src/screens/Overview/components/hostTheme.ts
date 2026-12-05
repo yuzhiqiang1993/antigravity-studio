@@ -32,24 +32,6 @@ function rgba(hex: string, alpha: number): string {
 }
 
 /**
- * 宿主官方品牌基准色（用于宿主卡片图标、文字强调等，在明暗主题下均具备高对比度）
- */
-export function hostBrandColor(hostType: HostKey | null, isDark: boolean): string {
-  switch (hostType) {
-    case 'app':
-      return isDark ? '#60A5FA' : '#2563EB';
-    case 'extension':
-      return isDark ? '#A855F7' : '#7C3AED';
-    case 'cli':
-      return isDark ? '#34D399' : '#047857';
-    case 'ide':
-      return isDark ? '#FB923C' : '#EA580C';
-    default:
-      return isDark ? '#94A3B8' : '#64748B';
-  }
-}
-
-/**
  * 获取指定宿主的拓扑大盘光缆与流光球色彩配置
  *
  * 色彩设计原则（四分独立大色系，杜绝近色混淆）：
@@ -156,20 +138,6 @@ export function hostTopologyColors(hostType: HostKey | null, isDark: boolean): H
 }
 
 /**
- * 根据模型名称推导品牌色
- */
-export function modelBrandColor(modelName: string, isDark: boolean): string {
-  const lower = String(modelName ?? '').toLowerCase();
-  if (lower.includes('gemini')) return isDark ? '#60A5FA' : '#1D4ED8';
-  if (lower.includes('claude')) return isDark ? '#FCD34D' : '#92400E';
-  if (lower.includes('gpt')) return isDark ? '#34D399' : '#065F46';
-  if (lower.includes('deepseek')) return isDark ? '#A5B4FC' : '#3730A3';
-  if (lower.includes('qwen') || lower.includes('通义')) return isDark ? '#D8B4FE' : '#6B21A8';
-  if (lower.includes('llama') || lower.includes('meta')) return isDark ? '#7DD3FC' : '#075985';
-  return isDark ? '#CBD5E1' : '#334155';
-}
-
-/**
  * 计算比当前主题色更深一个层次的流光颜色
  * - 浅色模式：主题色加深至 70%，在浅底上呈现对比鲜明的高级流光线；
  * - 深色模式：保持纯正饱满的高亮主题色。
@@ -183,11 +151,4 @@ export function deeperServingStreamerColor(primaryHex: string, isDark: boolean):
   const g = scale(Number.parseInt(normalized.slice(2, 4), 16));
   const b = scale(Number.parseInt(normalized.slice(4, 6), 16));
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-}
-
-/** 主题主色（读取 CSS 变量，回退到默认天蓝） */
-export function themePrimary(): string {
-  if (typeof window === 'undefined') return '#0284C7';
-  const value = getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim();
-  return value || '#0284C7';
 }

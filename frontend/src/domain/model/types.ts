@@ -182,9 +182,6 @@ export interface CatalogModelConfig {
   testLatencyMs?: number | null;
 }
 
-/** Provider 编辑器步骤。 */
-export type ProviderEditStep = 'SELECT_PRESET' | 'CONFIG_CONNECTION' | 'SELECT_MODELS';
-
 /** 模型选择过滤器。 */
 export type ModelSelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED' | 'INCOMPLETE';
 
@@ -239,13 +236,6 @@ export type CompressionPolicyTargetType =
   | 'official_catalog_model'
   | 'provider_model_binding'
   | 'model_route_variant';
-
-/** 压缩策略指派项（1:1 对齐 Go `ModelCompressionPolicyAssignment`）。 */
-export interface CompressionPolicyAssignment {
-  target_type: CompressionPolicyTargetType;
-  target_id: string;
-  policy: ModelCompressionPolicy;
-}
 
 /** 追加语义化 token 上限选项。 */
 export interface TokenLimitOption {
