@@ -112,7 +112,7 @@ func CloudCodeHostBuild() (version, buildCL string) {
 }
 
 // SetCloudCodeHostVersion 更新当前进程使用的宿主版本。
-// 接受 2~4 段数字版本号及可选合法预发布后缀；生产代码应优先使用 AdvanceCloudCodeHostVersion。
+// 接受 2~4 段数字版本号及可选合法预发布后缀。
 func SetCloudCodeHostVersion(version string) bool {
 	version = strings.TrimSpace(version)
 	if _, ok := parseCloudCodeHostVersion(version); !ok {
@@ -127,11 +127,6 @@ func SetCloudCodeHostVersion(version string) bool {
 	}
 	cloudCodeHostVersionMu.Unlock()
 	return true
-}
-
-// AdvanceCloudCodeHostVersion 更新历史版本，不能覆盖当前本机安装的版本。
-func AdvanceCloudCodeHostVersion(version string) bool {
-	return AdvanceCloudCodeHostBuild(version, "")
 }
 
 // AdvanceCloudCodeHostBuild 以原子“比较并更新”语义前移宿主版本与构建 CL。
@@ -246,24 +241,6 @@ func HostBuildProfileSnapshot() map[string]CloudCodeHostBuildProfile {
 	cloudCodeHostVersionMu.Lock()
 	defer cloudCodeHostVersionMu.Unlock()
 	return maps.Clone(cloudCodeHostProfiles)
-}
-
-// ObserveCloudCodeUserAgent 从代理经过的官方宿主 User-Agent（antigravity/hub/... 与 antigravity/cli/...）中动态提取并推进版本与构建 CL。
-func ObserveCloudCodeUserAgent(ua string) (version, buildCL string, changed bool) {
-	subclient, obsVer, obsCL, ok := parseOfficialHostUserAgent(ua)
-	if !ok {
-		return "", "", false
-	}
-	if subclient == "cli" {
-		profile, hostChanged := advanceHostBuildProfile(model.HostTypeCLI, subclient, obsVer, obsCL, true)
-		return profile.Version, profile.BuildCL, hostChanged
-	}
-	profile, hostChanged := advanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, obsVer, obsCL, true)
-	if !hostChanged {
-		curVer, curCL := CloudCodeHostBuild()
-		return curVer, curCL, false
-	}
-	return profile.Version, profile.BuildCL, true
 }
 
 // ObserveCloudCodeUserAgentForHost 按宿主维度提取官方 UA（支持 antigravity/hub/... 与 antigravity/cli/...）。

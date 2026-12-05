@@ -276,7 +276,7 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 		Tokens: model.OAuthTokens{AccessToken: "valid-token"},
 	}
 
-	okRes := TestOfficialModel(context.Background(), acc, "models/gemini-3.8-flash-high", srv.Client())
+	okRes := TestOfficialModelWithProjectWriter(context.Background(), acc, "models/gemini-3.8-flash-high", srv.Client(), nil)
 	if okRes.Status != "success" || seenModel != "gemini-3.8-flash-high" || !strings.Contains(okRes.Message, "gemini-3.8-flash-high") {
 		t.Fatalf("expected model probe success, got seen=%q res=%+v", seenModel, okRes)
 	}
@@ -284,11 +284,11 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 		t.Fatalf("expected official sessionId in envelope, got %+v", seenBody)
 	}
 
-	if res := TestOfficialModel(context.Background(), acc, "incomplete", srv.Client()); res.Status != "error" || res.StatusCode != http.StatusOK {
+	if res := TestOfficialModelWithProjectWriter(context.Background(), acc, "incomplete", srv.Client(), nil); res.Status != "error" || res.StatusCode != http.StatusOK {
 		t.Fatalf("empty generation must not report model success: %+v", res)
 	}
 
-	denyRes := TestOfficialModel(context.Background(), acc, "claude-opus-5-5", srv.Client())
+	denyRes := TestOfficialModelWithProjectWriter(context.Background(), acc, "claude-opus-5-5", srv.Client(), nil)
 	if denyRes.Status != "error" || denyRes.StatusCode != http.StatusForbidden || !strings.Contains(denyRes.Error, "claude-opus-5-5") {
 		t.Fatalf("expected 403 model probe failure, got %+v", denyRes)
 	}

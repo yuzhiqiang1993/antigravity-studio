@@ -49,7 +49,7 @@ func TestAdvanceCloudCodeHostVersionIsConcurrentAndMonotonic(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			AdvanceCloudCodeHostVersion(version)
+			AdvanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, version, "")
 		}()
 	}
 	wg.Wait()
@@ -119,14 +119,14 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	}
 
 	// 旧版非 hub/cli UA（如 google-api-nodejs-client）不得污染构建 CL
-	if _, _, changed := ObserveCloudCodeUserAgent("antigravity/2.7.0 darwin/arm64 google-api-nodejs-client/10.3.0"); changed {
+	if _, _, changed := ObserveCloudCodeUserAgentForHost("", "antigravity/2.7.0 darwin/arm64 google-api-nodejs-client/10.3.0"); changed {
 		t.Fatal("legacy non-hub UA unexpectedly changed host build state")
 	}
 
 	// 观测到正式 hub UA 携带 version + cl，应同步推进默认 UA
-	ver, cl, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.32.1 (aidev_client; os_type=darwin; arch=arm64; cl=900123456)")
-	if !changed || ver != "2.32.1" || cl != "900123456" {
-		t.Fatalf("ObserveCloudCodeUserAgent = (%q, %q, %v), want (2.32.1, 900123456, true)", ver, cl, changed)
+	_, prof, changed := ObserveCloudCodeUserAgentForHost("", "antigravity/hub/2.32.1 (aidev_client; os_type=darwin; arch=arm64; cl=900123456)")
+	if !changed || prof.Version != "2.32.1" || prof.BuildCL != "900123456" {
+		t.Fatalf("ObserveCloudCodeUserAgentForHost = (%+v, %v), want (2.32.1, 900123456, true)", prof, changed)
 	}
 	SetCloudCodeHostVersion("2.32.1") // 同版本的无 CL 更新保留真实构建记录。
 	if ua := DefaultCloudCodeHostUserAgent(); !strings.Contains(ua, "antigravity/hub/2.32.1 ") || !strings.Contains(ua, "; cl=900123456)") {
@@ -134,17 +134,17 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	}
 
 	// 同版本更高 CL 应单调前移，低 CL 应忽略
-	if _, _, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.32.1 (aidev_client; cl=900100000)"); changed {
+	if _, _, changed := ObserveCloudCodeUserAgentForHost("", "antigravity/hub/2.32.1 (aidev_client; cl=900100000)"); changed {
 		t.Fatal("older CL should not overwrite newer CL")
 	}
-	if ver, cl, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.32.1 (aidev_client; cl=900200000)"); !changed || ver != "2.32.1" || cl != "900200000" {
-		t.Fatalf("newer CL update = (%q, %q, %v)", ver, cl, changed)
+	if _, prof, changed := ObserveCloudCodeUserAgentForHost("", "antigravity/hub/2.32.1 (aidev_client; cl=900200000)"); !changed || prof.Version != "2.32.1" || prof.BuildCL != "900200000" {
+		t.Fatalf("newer CL update = (%+v, %v)", prof, changed)
 	}
 
 	// CLI（antigravity/cli/...）应独立抽取 version + cl，不得与 App 版本冲突，且不得被无 CL 本地探测覆盖
-	cliVer, cliCL, cliChanged := ObserveCloudCodeUserAgent("antigravity/cli/1.5.9 (aidev_client; os_type=darwin; arch=arm64; cl=900333444)")
-	if !cliChanged || cliVer != "1.5.9" || cliCL != "900333444" {
-		t.Fatalf("ObserveCloudCodeUserAgent(CLI) = (%q, %q, %v), want (1.5.9, 900333444, true)", cliVer, cliCL, cliChanged)
+	_, cliProfObs, cliChanged := ObserveCloudCodeUserAgentForHost("", "antigravity/cli/1.5.9 (aidev_client; os_type=darwin; arch=arm64; cl=900333444)")
+	if !cliChanged || cliProfObs.Version != "1.5.9" || cliProfObs.BuildCL != "900333444" {
+		t.Fatalf("ObserveCloudCodeUserAgentForHost(CLI) = (%+v, %v), want (1.5.9, 900333444, true)", cliProfObs, cliChanged)
 	}
 	// 同版本无 CL 的本地探测不得覆盖已观测到的 wire CL
 	if _, seeded := AdvanceHostBuildProfile("cli", "", "1.5.9", ""); seeded {
@@ -181,20 +181,20 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 	}
 
 	// 任意更高版本升级都清空旧 CL；旧版本流量也不得回填高版本的 CL
-	if !AdvanceCloudCodeHostVersion("2.32.2") {
-		t.Fatal("AdvanceCloudCodeHostVersion(2.32.2) failed")
+	if _, changed := AdvanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, "2.32.2", ""); !changed {
+		t.Fatal("AdvanceHostBuildProfile(2.32.2) failed")
 	}
 	if _, curCL := CloudCodeHostBuild(); curCL != "" {
 		t.Fatalf("version bump kept stale CL: %q", curCL)
 	}
-	if !AdvanceCloudCodeHostVersion("2.33.0") {
-		t.Fatal("AdvanceCloudCodeHostVersion(2.33.0) failed")
+	if _, changed := AdvanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, "2.33.0", ""); !changed {
+		t.Fatal("AdvanceHostBuildProfile(2.33.0) failed")
 	}
 	if _, curCL := CloudCodeHostBuild(); curCL != "" {
 		t.Fatalf("minor bump without CL kept stale CL: %q", curCL)
 	}
-	AdvanceCloudCodeHostVersion("2.33.1")
-	if _, _, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.33.0 (aidev_client; cl=910000001)"); changed {
+	AdvanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, "2.33.1", "")
+	if _, _, changed := ObserveCloudCodeUserAgentForHost("", "antigravity/hub/2.33.0 (aidev_client; cl=910000001)"); changed {
 		t.Fatalf("older version wire CL must not be adopted by newer version")
 	}
 }

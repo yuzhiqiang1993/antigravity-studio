@@ -158,8 +158,8 @@ func wireHostAndAuthServices(svc *StudioService) {
 	svc.accountWake = auth.NewAccountWakeRunner(
 		accountStore,
 		clientRegistry,
-		func(refreshToken string) (string, int64, error) {
-			accessToken, err := refreshAccountToken(svc, refreshToken)
+		func(ctx context.Context, refreshToken string) (string, int64, error) {
+			accessToken, err := refreshAccountTokenContext(svc, ctx, refreshToken)
 			return accessToken, 0, err
 		},
 		func() []model.OfficialCatalogModel {
@@ -179,10 +179,6 @@ func wireHostAndAuthServices(svc *StudioService) {
 			}
 		},
 	)
-	svc.accountWake.SetRefreshContext(func(ctx context.Context, refreshToken string) (string, int64, error) {
-		accessToken, err := refreshAccountTokenContext(svc, ctx, refreshToken)
-		return accessToken, 0, err
-	})
 	svc.accountWake.SetUserAgentProvider(svc.officialUserAgentProvider)
 }
 

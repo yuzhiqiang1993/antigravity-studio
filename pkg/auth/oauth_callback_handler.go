@@ -43,27 +43,6 @@ func ExtractAuthCode(rawInput string) (string, error) {
 	return "", fmt.Errorf("无法从输入中提取有效的授权码 code")
 }
 
-// SubmitManualCode 支持手动粘贴完整回调 URL 或 code。
-func (m *OAuthFlowManager) SubmitManualCode(rawInput string) (string, error) {
-	code, err := ExtractAuthCode(rawInput)
-	if err != nil {
-		return "", err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.activeFlow != nil {
-		if m.activeFlow.codeChan != nil {
-			trySend(m.activeFlow.codeChan, code)
-		}
-		if m.activeFlow.manualCodeChan != nil {
-			trySend(m.activeFlow.manualCodeChan, code)
-		}
-	}
-
-	return code, nil
-}
-
 func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/app-icon.png", handleAppIcon)
@@ -90,8 +69,6 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 			trySend(flow.errChan, fmt.Errorf("state mismatch or missing code"))
 			return
 		}
-
-		trySend(flow.codeChan, code)
 
 		acc, err := m.ExchangeTokenAndFetchProfile(code)
 		if err != nil {

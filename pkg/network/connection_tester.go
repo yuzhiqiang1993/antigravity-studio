@@ -252,11 +252,6 @@ func providerProbePayload(provider model.Provider, baseURL, modelID string) (str
 	return reqMethod, reqURL, reqBody
 }
 
-// TestOfficialModel 真实探测官方模型连通性与延迟。
-func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID string, client *http.Client) *model.ModelTestResult {
-	return TestOfficialModelWithProjectWriter(ctx, account, modelID, client, nil)
-}
-
 func TestOfficialModelWithProjectWriter(
 	ctx context.Context,
 	account *model.AccountInfo,

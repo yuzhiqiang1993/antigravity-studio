@@ -26,8 +26,7 @@ type AccountWakeRunner struct {
 	mu                sync.Mutex
 	account           *store.AccountStore
 	registry          *network.Registry
-	refresh           func(refreshToken string) (string, int64, error)
-	refreshCtx        func(ctx context.Context, refreshToken string) (string, int64, error)
+	refresh           func(ctx context.Context, refreshToken string) (string, int64, error)
 	getOfficialModels func() []model.OfficialCatalogModel
 	wake              accountWakeCandidatesFn
 	userAgentProvider func() string
@@ -44,7 +43,7 @@ type AccountWakeRunner struct {
 func NewAccountWakeRunner(
 	accountStore *store.AccountStore,
 	registry *network.Registry,
-	refresh func(refreshToken string) (string, int64, error),
+	refresh func(ctx context.Context, refreshToken string) (string, int64, error),
 	getOfficialModels func() []model.OfficialCatalogModel,
 	onProgress func(model.AccountWakeProgress),
 	onChanged func(),
@@ -62,13 +61,6 @@ func NewAccountWakeRunner(
 		},
 		singleCancels: make(map[string]context.CancelFunc),
 	}
-}
-
-// SetRefreshContext 注入支持 context.Context 取消的 Token 续期函数。
-func (r *AccountWakeRunner) SetRefreshContext(fn func(ctx context.Context, refreshToken string) (string, int64, error)) {
-	r.mu.Lock()
-	r.refreshCtx = fn
-	r.mu.Unlock()
 }
 
 // SetUserAgentProvider 注入可选宿主 User-Agent 解析器。
@@ -408,20 +400,11 @@ func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.Accou
 		return account.Tokens.AccessToken
 	}
 	r.mu.Lock()
-	refreshCtx := r.refreshCtx
 	refresh := r.refresh
 	r.mu.Unlock()
-	if strings.TrimSpace(account.Tokens.RefreshToken) != "" {
-		if refreshCtx != nil {
-			if token, _, err := refreshCtx(ctx, account.Tokens.RefreshToken); err == nil && token != "" {
-				return token
-			}
-			return account.Tokens.AccessToken
-		}
-		if refresh != nil {
-			if token, _, err := refresh(account.Tokens.RefreshToken); err == nil && token != "" {
-				return token
-			}
+	if strings.TrimSpace(account.Tokens.RefreshToken) != "" && refresh != nil {
+		if token, _, err := refresh(ctx, account.Tokens.RefreshToken); err == nil && token != "" {
+			return token
 		}
 	}
 	return account.Tokens.AccessToken

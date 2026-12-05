@@ -15,25 +15,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-// RefreshAccessToken 用 refresh_token 换取新的 access_token。
-//
-// 1:1 对齐 Google OAuth 2.0 `refresh_token` 授权类型（RFC 6749 §6）：
-// 返回新的 accessToken 与其过期时间（Unix 毫秒）。
-// 供官方模型拉取与代理链路的 401 自动续期复用。
-func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndRegistry ...any) (string, int64, error) {
-	return m.RefreshAccessTokenContext(context.Background(), refreshToken, accountAndRegistry...)
-}
-
-func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, accountAndRegistry ...any) (string, int64, error) {
-	var acc *model.AccountInfo
-	var reg *network.Registry
-	for _, arg := range accountAndRegistry {
-		if a, ok := arg.(*model.AccountInfo); ok {
-			acc = a
-		} else if r, ok := arg.(*network.Registry); ok {
-			reg = r
-		}
-	}
+// RefreshAccessTokenContext 支持取消地用 refresh_token 换取新的 access_token。
+func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, acc *model.AccountInfo, reg *network.Registry) (string, int64, error) {
 	return m.refreshAccessTokenWithClient(ctx, refreshToken, m.resolveHTTPClient(acc, reg))
 }
 
@@ -189,11 +172,6 @@ func tokenRefreshError(status int, body []byte) error {
 	}
 
 	return model.MarkTransientTokenRefreshError(fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body)))
-}
-
-// ImportEntryViaRefreshToken 通过给定的 RefreshTokenEntry 真实向 Google 兑换 access_token 并拉取用户信息
-func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (*model.AccountInfo, error) {
-	return m.ImportEntryViaRefreshTokenContext(context.Background(), entry)
 }
 
 // ImportEntryViaRefreshTokenContext 支持取消地通过 RefreshTokenEntry 兑换凭据并拉取用户信息。
@@ -368,11 +346,6 @@ type BatchImportResult struct {
 	Errors           []string            `json:"errors"`
 }
 
-// ImportBatchEntries 并发受限（<=2）、连接物理隔离、带随机抖动地批量导入多条 RefreshTokenEntry。
-func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concurrency int) (*BatchImportResult, error) {
-	return m.ImportBatchEntriesContext(context.Background(), entries, concurrency)
-}
-
 // ImportBatchEntriesContext 支持取消地批量导入多条 RefreshTokenEntry。
 func (m *OAuthFlowManager) ImportBatchEntriesContext(ctx context.Context, entries []RefreshTokenEntry, concurrency int) (*BatchImportResult, error) {
 	if ctx == nil {
@@ -440,11 +413,6 @@ func (m *OAuthFlowManager) ImportBatchEntriesContext(ctx context.Context, entrie
 	}
 
 	return result, nil
-}
-
-// ImportBatchRawText 解析并批量导入原始文本
-func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResult, error) {
-	return m.ImportBatchRawTextContext(context.Background(), rawText)
 }
 
 // ImportBatchRawTextContext 支持取消地解析并批量导入原始文本。
