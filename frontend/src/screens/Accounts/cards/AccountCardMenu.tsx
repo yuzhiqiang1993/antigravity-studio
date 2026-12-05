@@ -1,6 +1,6 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
-import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces, Ticket } from 'lucide-react';
+import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces, Ticket, ShieldCheck } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
 import bookmark from 'react-useanimations/lib/bookmark';
@@ -23,15 +23,17 @@ export const AccountCardMenu: React.FC<{
   s: TranslationContext['s'];
   t: TranslationContext['t'];
   includeActions?: boolean;
+  isAuthFailed?: boolean;
   isSuspended?: boolean;
   bankedResetCount?: number;
-}> = ({ open, onClose, actions, state, s, t, includeActions = false, isSuspended = false, bankedResetCount = 0 }) => {
+}> = ({ open, onClose, actions, state, s, t, includeActions = false, isAuthFailed = false, isSuspended = false, bankedResetCount = 0 }) => {
   const isIdeActive = state.isIdeActive ?? false;
   const isAppCliActive = state.isAppCliActive ?? false;
   const isAppActive = state.isAppActive ?? false;
   const isAnyActive = isIdeActive || isAppCliActive || isAppActive;
   const isSwitching = state.isSwitching ?? false;
   const isRefreshing = state.isRefreshing ?? false;
+  const isCheckingAvailability = state.isCheckingAvailability ?? false;
 
   return (
     <StudioDropdownMenu open={open} onClose={onClose} align="right" minWidth={200}>
@@ -84,6 +86,7 @@ export const AccountCardMenu: React.FC<{
           actions.onCopyToken();
         }}
       />
+      {renderAvailabilityMenuItem({ isRefreshing, isCheckingAvailability, isAuthFailed, t, onClose, actions })}
       {!isSuspended && actions.onWake && (
         <StudioDropdownMenuItem
           text={s.accountsWakeMenuLabel}
@@ -141,6 +144,29 @@ export const AccountCardMenu: React.FC<{
     </StudioDropdownMenu>
   );
 };
+
+function renderAvailabilityMenuItem(params: {
+  isRefreshing: boolean;
+  isCheckingAvailability: boolean;
+  isAuthFailed: boolean;
+  t: TranslationContext['t'];
+  onClose: () => void;
+  actions: AccountCardActions;
+}) {
+  const { isRefreshing, isCheckingAvailability, isAuthFailed, t, onClose, actions } = params;
+  if (!actions.onCheckAvailability) return null;
+  return (
+    <StudioDropdownMenuItem
+      text={isCheckingAvailability ? t('accountsCheckingAvailabilityMenuLabel') : t('accountsCheckAvailabilityMenuLabel')}
+      disabled={isRefreshing || isCheckingAvailability || isAuthFailed}
+      leadingIcon={<ShieldCheck size={16} />}
+      onClick={() => {
+        onClose();
+        actions.onCheckAvailability?.();
+      }}
+    />
+  );
+}
 
 function renderRefreshMenuItem(isRefreshing: boolean, t: TranslationContext['t'], onClose: () => void, actions: AccountCardActions) {
   return <StudioDropdownMenuItem

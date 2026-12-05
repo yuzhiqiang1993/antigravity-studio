@@ -683,6 +683,106 @@ test('useAccountStore refreshQuotas skips visual spin and failure marks for acco
   }
 });
 
+test('useAccountStore forwards checkAvailability option and deduplicates availability checks', async () => {
+  const origRefreshQuotas = StudioApi.refreshQuotas;
+  const origRefreshAccountQuota = StudioApi.refreshAccountQuota;
+  const origCheckAccountAvailability = StudioApi.checkAccountAvailability;
+  const origGetQuotas = StudioApi.getQuotas;
+  const origGetAccounts = StudioApi.getAccounts;
+
+  useAccountStore.getState().resetRuntime();
+  useAccountStore.setState({
+    accounts: [{ id: 'acc-1', status: 'ACTIVE', profile: { email: 'a1@example.com' } }],
+    quotas: {},
+    quotaRefreshFailures: {},
+  });
+
+  try {
+    let getQuotasCalls = 0;
+    let getAccountsCalls = 0;
+    StudioApi.getQuotas = async () => {
+      getQuotasCalls += 1;
+      return {};
+    };
+    StudioApi.getAccounts = async () => {
+      getAccountsCalls += 1;
+      return [];
+    };
+
+    // 1. 普通批量刷新进行中时，带 checkAvailability=true 的批量刷新不被吞掉，等待后独立发起
+    const plainGate = deferred();
+    const probeGate = deferred();
+    const refreshBatchArgs = [];
+    StudioApi.refreshQuotas = (checkAvailability) => {
+      refreshBatchArgs.push(checkAvailability);
+      return checkAvailability === true ? probeGate.promise : plainGate.promise;
+    };
+    const plainTask = useAccountStore.getState().refreshQuotas();
+    const probeTask = useAccountStore.getState().refreshQuotas(true);
+    assert.notEqual(plainTask, probeTask);
+    await Promise.resolve();
+    assert.deepEqual(refreshBatchArgs, [undefined]);
+    plainGate.resolve({
+      'acc-1': { accountId: 'acc-1', email: 'a1@example.com', success: true, fetchedAt: 1, groupCount: 0, modelCount: 0, isForbidden: false },
+    });
+    await plainTask;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(refreshBatchArgs, [undefined, true]);
+    probeGate.resolve({
+      'acc-1': { accountId: 'acc-1', email: 'a1@example.com', success: true, fetchedAt: 2, groupCount: 0, modelCount: 0, isForbidden: true, probeExecuted: true, probeStatus: 'suspended' },
+    });
+    const probeResults = await probeTask;
+    assert.equal(probeResults['acc-1'].probeStatus, 'suspended');
+
+    // 2. 单号刷新透传布尔参数
+    const singleArgs = [];
+    StudioApi.refreshAccountQuota = async (id, checkAvailability) => {
+      singleArgs.push([id, checkAvailability]);
+      return { accountId: id, email: 'a1@example.com', success: true, fetchedAt: 3, groupCount: 0, modelCount: 0, isForbidden: false };
+    };
+    await useAccountStore.getState().refreshAccountQuota('acc-1', true);
+    await useAccountStore.getState().refreshAccountQuota('acc-1', false);
+    assert.deepEqual(singleArgs, [['acc-1', true], ['acc-1', false]]);
+
+    // 3. checkAccountAvailability 同号去重并并入忙碌集合，完成后按状态同步刷新列表与快照
+    const availGate = deferred();
+    let availCalls = 0;
+    StudioApi.checkAccountAvailability = () => {
+      availCalls += 1;
+      return availGate.promise;
+    };
+    const c1 = useAccountStore.getState().checkAccountAvailability('acc-1');
+    const c2 = useAccountStore.getState().checkAccountAvailability('acc-1');
+    assert.equal(c1, c2);
+    await Promise.resolve();
+    assert.equal(availCalls, 1);
+    assert.equal(useAccountStore.getState().checkingAvailabilityAccountIds.has('acc-1'), true);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('acc-1'), true);
+
+    const beforeQuotas = getQuotasCalls;
+    const beforeAccounts = getAccountsCalls;
+    availGate.resolve({
+      accountId: 'acc-1',
+      email: 'a1@example.com',
+      status: 'suspended',
+      checkedAt: 100,
+    });
+    const availRes = await c1;
+    assert.equal(availRes.status, 'suspended');
+    assert.equal(useAccountStore.getState().checkingAvailabilityAccountIds.has('acc-1'), false);
+    assert.equal(useAccountStore.getState().refreshingAccountIds.has('acc-1'), false);
+    assert.equal(getQuotasCalls, beforeQuotas + 1);
+    assert.equal(getAccountsCalls, beforeAccounts + 1);
+  } finally {
+    StudioApi.refreshQuotas = origRefreshQuotas;
+    StudioApi.refreshAccountQuota = origRefreshAccountQuota;
+    StudioApi.checkAccountAvailability = origCheckAccountAvailability;
+    StudioApi.getQuotas = origGetQuotas;
+    StudioApi.getAccounts = origGetAccounts;
+    useAccountStore.getState().resetRuntime();
+  }
+});
+
 test('provider editor preserves headers, header_overrides and retry_delay_ms on save', async () => {
   const initialProvider = {
     id: 'prov-custom',

@@ -13,6 +13,7 @@ import { useQuotaResetClock } from '../../../hooks/useQuotaResetClock';
 import { useAccountsRuntimeSync } from './useAccountsRuntimeSync';
 import { useRelayConfigActions } from './useRelayConfigActions';
 import { useAccountsListPipeline } from './useAccountsListPipeline';
+import type { QuotaRefreshConfirmTarget } from '../dialogs/QuotaRefreshConfirmDialog';
 
 export interface AccountsScreenProps {
   onRefresh?: () => void;
@@ -41,6 +42,7 @@ export interface AccountCardDialogBridge {
   setAccountForBankedReset: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowBankedResetModal: Dispatch<SetStateAction<boolean>>;
   setShowAddModal: Dispatch<SetStateAction<boolean>>;
+  setRefreshConfirmTarget: Dispatch<SetStateAction<QuotaRefreshConfirmTarget | null>>;
 }
 
 export function useAccountsView() {
@@ -74,6 +76,7 @@ export function useAccountsView() {
 
   // 2. 刷新进度与自动刷新配置
   const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
+  const checkingAvailabilityAccountIds = useAccountStore((state) => state.checkingAvailabilityAccountIds);
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
   const quotaRefreshStates = useAccountStore((state) => state.quotaRefreshStates);
   const quotaAutoRefreshEnabled = useConfigStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
@@ -85,7 +88,7 @@ export function useAccountsView() {
     setModelTab, searchQuery, selectedTag, tierFilter, setTierFilter, sortMode, setSortMode,
     sortDirection, setSortDirection, isCompactMode, isPrivacyMode, availabilityNowSeconds, s,
     setSearchQuery, isRefreshingAll, togglePrivacyMode, toggleCompactMode, setSelectedTag,
-    quotaRefreshStates, refreshingAccountIds, quotaRefreshFailures
+    quotaRefreshStates, refreshingAccountIds, checkingAvailabilityAccountIds, quotaRefreshFailures
   };
 }
 
@@ -218,6 +221,7 @@ export function useAccountCommands(
   const {
     handleRefreshAllQuotas,
     handleRefreshSingleAccount,
+    handleCheckAccountAvailability,
     handleDeleteAccount,
     handleTogglePin,
     handleCleanInvalidAccounts,
@@ -232,8 +236,9 @@ export function useAccountCommands(
     onRefresh,
   });
   return {
-    handleRefreshSingleAccount, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail,
-    handleRefreshAllQuotas, exportAccountCount, handleCleanInvalidAccounts, handleAccountExport
+    handleRefreshSingleAccount, handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount,
+    handleTogglePin, handleCopyEmail, handleRefreshAllQuotas, exportAccountCount,
+    handleCleanInvalidAccounts, handleAccountExport
   };
 }
 
@@ -242,8 +247,9 @@ export function useCardHandlers(
   { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
     setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
-    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal }: AccountCardDialogBridge,
-  { handleRefreshSingleAccount, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
+    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
+    setRefreshConfirmTarget }: AccountCardDialogBridge,
+  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
   handlersRef.current = {
@@ -251,7 +257,14 @@ export function useCardHandlers(
       setAccountToSwitch(acc);
       setShowSwitchModal(true);
     },
-    onRefresh: handleRefreshSingleAccount,
+    onRefresh: (accountId) => {
+      const st = useAccountStore.getState();
+      if (st.singleRefreshingAccountIds.has(accountId) || st.checkingAvailabilityAccountIds.has(accountId)) {
+        return;
+      }
+      setRefreshConfirmTarget({ mode: 'single', accountId });
+    },
+    onCheckAvailability: handleCheckAccountAvailability,
     onCopyToken: handleCopyToken,
     onDelete: handleDeleteAccount,
     onTogglePin: handleTogglePin,
@@ -291,6 +304,7 @@ export function useCardHandlers(
   const stableHandlers = useMemo<AccountCardHandlers>(() => ({
     onSetActive: (acc) => handlersRef.current.onSetActive(acc),
     onRefresh: (id) => handlersRef.current.onRefresh(id),
+    onCheckAvailability: (id) => handlersRef.current.onCheckAvailability(id),
     onCopyToken: (acc) => handlersRef.current.onCopyToken(acc),
     onDelete: (acc) => handlersRef.current.onDelete(acc),
     onTogglePin: (id) => handlersRef.current.onTogglePin(id),

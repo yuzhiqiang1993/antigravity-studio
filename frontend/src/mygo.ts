@@ -25,6 +25,18 @@ export interface AccountAPIDebugResult {
   error: string;
 }
 
+/** AccountAvailabilityCheckResult 单个账号反重力 TOS 服务可用性检测结果。 */
+export interface AccountAvailabilityCheckResult {
+  accountId: string;
+  email: string;
+  status: AvailabilityProbeStatus;
+  modelId?: string;
+  message?: string;
+  rawError?: string;
+  restoredFromSuspension?: boolean;
+  checkedAt: number;
+}
+
 /** AccountClaudeScreeningState 单账号筛查进度。 */
 export interface AccountClaudeScreeningState {
   account_id: string;
@@ -500,6 +512,9 @@ export interface AppInfo {
   releases_url: string;
   issues_url: string;
 }
+
+/** AvailabilityProbeStatus 描述反重力 TOS 服务可用性推理探针的判定结论。 */
+export type AvailabilityProbeStatus = "" | "available" | "suspended" | "verification_required" | "restricted" | "expired" | "inconclusive";
 
 /** BankedQuotaReset 上游返回的账号配额重置券信息。 */
 export interface BankedQuotaReset {
@@ -1303,6 +1318,9 @@ export interface QuotaRefreshResult {
   isForbidden: boolean;
   tierName?: string;
   fetchedAt: number;
+  probeExecuted?: boolean;
+  probeStatus?: AvailabilityProbeStatus;
+  probeMessage?: string;
 }
 
 /**
@@ -1764,6 +1782,10 @@ export const StudioService = {
   cancelUpdateDownload(): Promise<void> {
     return call("StudioService.CancelUpdateDownload");
   },
+  /** CheckAccountAvailability 单独对指定账号发送一次推理探针，检测反重力 TOS 服务是否可用。 */
+  checkAccountAvailability(accountID: string): Promise<AccountAvailabilityCheckResult | null> {
+    return call("StudioService.CheckAccountAvailability", accountID);
+  },
   /**
    * CheckForUpdate 检查是否有可用新版本。
    *
@@ -2197,6 +2219,10 @@ export const StudioService = {
   refreshAccountQuota(accountID: string): Promise<QuotaRefreshResult | null> {
     return call("StudioService.RefreshAccountQuota", accountID);
   },
+  /** RefreshAccountQuotaWithOptions 单独拉取指定账号最新配额，并按需附带 TOS 服务可用性检测。 */
+  refreshAccountQuotaWithOptions(accountID: string, checkAvailability: boolean): Promise<QuotaRefreshResult | null> {
+    return call("StudioService.RefreshAccountQuotaWithOptions", accountID, checkAvailability);
+  },
   /** RefreshHosts 强制重新扫描宿主环境探测状态（绕过缓存，保证实时一致性） */
   refreshHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.RefreshHosts");
@@ -2204,6 +2230,10 @@ export const StudioService = {
   /** RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。 */
   refreshQuotas(): Promise<Record<string, QuotaRefreshResult>> {
     return call("StudioService.RefreshQuotas");
+  },
+  /** RefreshQuotasWithOptions 向 Google 官方上游拉取全部可刷新账号配额，并按需附带 TOS 服务可用性检测。 */
+  refreshQuotasWithOptions(checkAvailability: boolean): Promise<Record<string, QuotaRefreshResult>> {
+    return call("StudioService.RefreshQuotasWithOptions", checkAvailability);
   },
   /** RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。 */
   refreshUsageStats(timeRange: string, customRange: CustomDateRange | null, filters: UsageFilter | null): Promise<UsageStats | null> {

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
+import type { AccountAvailabilityCheckResult, QuotaRefreshResult } from '../../../types/ipc';
 import { StudioApi, type AccountExportFormat } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { readErrorMessage } from '../../../utils/errorMessage';
@@ -32,7 +33,11 @@ export function useAccountActions({
 }: UseAccountActionsParams) {
   const { t, language } = useTranslation();
 
-  const { handleRefreshAllQuotas, handleRefreshSingleAccount } = useQuotaRefreshActions(t, isPrivacyMode);
+  const {
+    handleRefreshAllQuotas,
+    handleRefreshSingleAccount,
+    handleCheckAccountAvailability,
+  } = useQuotaRefreshActions(t, isPrivacyMode);
 
   const handleDeleteAccount = useDeleteAccountAction(isPrivacyMode, resolvedHostEmails, language, t, onRefresh);
 
@@ -108,6 +113,7 @@ export function useAccountActions({
   return {
     handleRefreshAllQuotas,
     handleRefreshSingleAccount,
+    handleCheckAccountAvailability,
     handleDeleteAccount,
     handleTogglePin,
     handleCleanInvalidAccounts,
@@ -117,8 +123,146 @@ export function useAccountActions({
   };
 }
 
-function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) => string, isPrivacyMode: boolean) {
-  const handleRefreshAllQuotas = useCallback(async () => {
+type TranslateFn = (key: I18nKey, params?: TranslationParams) => string;
+
+function formatBatchProbeSuffix(t: TranslateFn, results: QuotaRefreshResult[], checkAvailability: boolean): string {
+  if (!checkAvailability) return '';
+  const probed = results.filter((item) => !item.skipped && (item.probeExecuted || Boolean(item.probeStatus)));
+  if (probed.length === 0) return '';
+  let availableCount = 0;
+  let suspendedCount = 0;
+  let restrictedCount = 0;
+  let inconclusiveCount = 0;
+  for (const item of probed) {
+    if (item.probeStatus === 'available') availableCount += 1;
+    else if (item.probeStatus === 'suspended') suspendedCount += 1;
+    else if (item.probeStatus === 'verification_required' || item.probeStatus === 'restricted') restrictedCount += 1;
+    else if (item.probeStatus === 'inconclusive') inconclusiveCount += 1;
+  }
+  return t('accountsRefreshBatchProbeSummary', {
+    availableCount,
+    suspendedCount,
+    restrictedCount,
+    inconclusiveCount,
+  });
+}
+
+function notifyBatchRefreshResult(
+  t: TranslateFn,
+  isPrivacyMode: boolean,
+  results: QuotaRefreshResult[],
+  checkAvailability: boolean,
+) {
+  const skipped = results.filter((result) => result.skipped);
+  const failures = results.filter((result) => !result.skipped && !result.success);
+  const attemptedCount = results.length - skipped.length;
+  const successCount = attemptedCount - failures.length;
+  const probeSuffix = formatBatchProbeSuffix(t, results, checkAvailability);
+  if (failures.length > 0) {
+    const message = skipped.length > 0
+      ? t('noticeQuotasRefreshSummaryWithSkipped', {
+          successCount,
+          failedCount: failures.length,
+          skippedCount: skipped.length,
+        })
+      : t('noticeQuotasRefreshSummary', {
+          successCount,
+          failedCount: failures.length,
+        });
+    const details = failures
+      .map(
+        (result) => `${isPrivacyMode ? maskEmail(result.email) : result.email || result.accountId}: ${result.message || t('commonError')}`
+      )
+      .join('\n');
+    notify[failures.length === attemptedCount ? 'error' : 'warning'](`${message}${probeSuffix}\n${details}`);
+    return;
+  }
+  if (attemptedCount > 0) {
+    const base = skipped.length > 0
+      ? t('noticeQuotasUpdatedWithSkipped', { successCount, skippedCount: skipped.length })
+      : t('noticeQuotasUpdatedAll');
+    const hasNewRestriction = checkAvailability && results.some(
+      (item) => item.probeStatus === 'suspended' || item.probeStatus === 'verification_required' || item.probeStatus === 'restricted',
+    );
+    notify[hasNewRestriction ? 'warning' : 'success'](`${base}${probeSuffix}`);
+    return;
+  }
+  if (skipped.length > 0) {
+    notify.info(t('noticeQuotasRefreshAllSkipped', { skippedCount: skipped.length }));
+    return;
+  }
+  notify.info(t('noticeQuotasRefreshEmpty'));
+}
+
+function notifySingleRefreshResult(t: TranslateFn, result: QuotaRefreshResult, checkAvailability?: boolean) {
+  if (!result.success) {
+    notify.error(t('noticeQuotaRefreshFailedSingle', { error: result.message || t('commonError') }));
+    return;
+  }
+  if (checkAvailability) {
+    if (result.probeStatus === 'suspended') {
+      notify.error(t('accountsRefreshSingleProbeSuspendedNotice'));
+      return;
+    }
+    if (result.probeStatus === 'verification_required') {
+      notify.warning(t('accountsRefreshSingleProbeVerificationNotice'));
+      return;
+    }
+    if (result.probeStatus === 'restricted') {
+      notify.warning(t('accountsRefreshSingleProbeRestrictedNotice'));
+      return;
+    }
+    if (result.probeStatus === 'inconclusive') {
+      notify.info(t('accountsRefreshSingleProbeInconclusiveNotice', {
+        detail: result.probeMessage || t('commonError'),
+      }));
+      return;
+    }
+  }
+  notify.success(t('noticeQuotaRefreshedSingle'));
+}
+
+function notifyAvailabilityCheckResult(t: TranslateFn, isPrivacyMode: boolean, result: AccountAvailabilityCheckResult) {
+  const rawEmail = result.email || result.accountId;
+  const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
+  if (result.status === 'available') {
+    if (result.restoredFromSuspension) {
+      notify.success(t('accountsAvailabilityRestoredNotice', { email }));
+    } else {
+      notify.success(t('accountsAvailabilityAvailableNotice', {
+        email,
+        modelId: result.modelId || 'streamGenerateContent',
+      }));
+    }
+    return;
+  }
+  if (result.status === 'suspended') {
+    notify.error(t('accountsAvailabilitySuspendedNotice', { email }));
+    return;
+  }
+  if (result.status === 'verification_required') {
+    notify.warning(t('accountsAvailabilityVerificationNotice', { email }));
+    return;
+  }
+  if (result.status === 'restricted') {
+    notify.warning(t('accountsAvailabilityRestrictedNotice', {
+      email,
+      detail: result.message || t('commonError'),
+    }));
+    return;
+  }
+  if (result.status === 'expired') {
+    notify.warning(t('accountsAvailabilityExpiredNotice', { email }));
+    return;
+  }
+  notify.info(t('accountsAvailabilityInconclusiveNotice', {
+    email,
+    detail: result.message || t('commonError'),
+  }));
+}
+
+function useQuotaRefreshActions(t: TranslateFn, isPrivacyMode: boolean) {
+  const handleRefreshAllQuotas = useCallback(async (checkAvailability?: boolean) => {
     const store = useAccountStore.getState();
     if (store.isRefreshingAll) return;
     const hasRefreshableAccount = store.accounts.some(
@@ -128,62 +272,47 @@ function useQuotaRefreshActions(t: (key: I18nKey, params?: TranslationParams) =>
       notify.info(t('accountsRefreshingTooltip'));
     }
     try {
-      const results = Object.values(await useAccountStore.getState().refreshQuotas());
-      const skipped = results.filter((result) => result.skipped);
-      const failures = results.filter((result) => !result.skipped && !result.success);
-      const attemptedCount = results.length - skipped.length;
-      const successCount = attemptedCount - failures.length;
-      if (failures.length > 0) {
-        const message = skipped.length > 0
-          ? t('noticeQuotasRefreshSummaryWithSkipped', {
-              successCount,
-              failedCount: failures.length,
-              skippedCount: skipped.length,
-            })
-          : t('noticeQuotasRefreshSummary', {
-              successCount,
-              failedCount: failures.length,
-            });
-        const details = failures
-          .map(
-            (result) => `${isPrivacyMode ? maskEmail(result.email) : result.email || result.accountId}: ${result.message || t('commonError')}`
-          )
-          .join('\n');
-        notify[failures.length === attemptedCount ? 'error' : 'warning'](`${message}\n${details}`);
-      } else if (attemptedCount > 0) {
-        if (skipped.length > 0) {
-          notify.success(t('noticeQuotasUpdatedWithSkipped', { successCount, skippedCount: skipped.length }));
-        } else {
-          notify.success(t('noticeQuotasUpdatedAll'));
-        }
-      } else if (skipped.length > 0) {
-        notify.info(t('noticeQuotasRefreshAllSkipped', { skippedCount: skipped.length }));
-      } else {
-        notify.info(t('noticeQuotasRefreshEmpty'));
-      }
+      const results = Object.values(await useAccountStore.getState().refreshQuotas(checkAvailability));
+      notifyBatchRefreshResult(t, isPrivacyMode, results, checkAvailability === true);
     } catch (err: unknown) {
       notify.error(t('noticeQuotasUpdateFailedAll', { error: readErrorMessage(err) || t('commonError') }));
     }
   }, [isPrivacyMode, t]);
 
   const handleRefreshSingleAccount = useCallback(
-    async (accountId: string) => {
+    async (accountId: string, checkAvailability?: boolean) => {
       const state = useAccountStore.getState();
-      if (state.singleRefreshingAccountIds.has(accountId)) return;
+      if (state.singleRefreshingAccountIds.has(accountId) || state.checkingAvailabilityAccountIds.has(accountId)) {
+        return;
+      }
       try {
-        const result = await state.refreshAccountQuota(accountId);
-        if (!result.success) {
-          notify.error(t('noticeQuotaRefreshFailedSingle', { error: result.message || t('commonError') }));
-          return;
-        }
-        notify.success(t('noticeQuotaRefreshedSingle'));
+        const result = await state.refreshAccountQuota(accountId, checkAvailability);
+        notifySingleRefreshResult(t, result, checkAvailability);
       } catch (err: unknown) {
         notify.error(t('noticeQuotaRefreshFailedSingle', { error: readErrorMessage(err) || t('commonError') }));
       }
     },
     [t]
   );
-  return { handleRefreshAllQuotas, handleRefreshSingleAccount };
+
+  const handleCheckAccountAvailability = useCallback(
+    async (accountId: string) => {
+      const state = useAccountStore.getState();
+      if (state.singleRefreshingAccountIds.has(accountId) || state.checkingAvailabilityAccountIds.has(accountId)) {
+        return;
+      }
+      notify.info(t('accountsAvailabilityCheckingNotice'));
+      try {
+        const result = await state.checkAccountAvailability(accountId);
+        notifyAvailabilityCheckResult(t, isPrivacyMode, result);
+      } catch (err: unknown) {
+        notify.error(t('accountsAvailabilityCheckFailedNotice', { error: readErrorMessage(err) || t('commonError') }));
+      }
+    },
+    [isPrivacyMode, t]
+  );
+
+  return { handleRefreshAllQuotas, handleRefreshSingleAccount, handleCheckAccountAvailability };
 }
 
 function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Record<string, string> | undefined, language: string, t: (key: I18nKey, params?: TranslationParams) => string, onRefresh: () => void) {

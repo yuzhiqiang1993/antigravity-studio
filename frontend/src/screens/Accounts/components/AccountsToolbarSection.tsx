@@ -76,7 +76,9 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         modelTab={modelTab}
         onAddAccountClick={() => dialogs.setShowAddModal(true)}
         isRefreshingQuotas={isRefreshingAll}
-        onRefreshAllQuotas={commands.handleRefreshAllQuotas}
+        onRefreshAllQuotas={() => {
+          if (!isRefreshingAll) dialogs.setRefreshConfirmTarget({ mode: 'batch' });
+        }}
         quotaAutoRefreshEnabled={quotaAutoRefreshEnabled}
         quotaActiveIntervalSeconds={quotaActiveIntervalSeconds}
         quotaBackgroundIntervalSeconds={quotaBackgroundIntervalSeconds}

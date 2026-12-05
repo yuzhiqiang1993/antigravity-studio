@@ -336,6 +336,7 @@ export interface AccountOperationFeedback {
 
 export interface AccountCardState {
   isRefreshing?: boolean;
+  isCheckingAvailability?: boolean;
   quotaRefreshState?: QuotaRefreshState;
   quotaRefreshFailed?: boolean;
   availabilityNowSeconds?: number;
@@ -369,6 +370,7 @@ export interface AccountCardState {
 export interface AccountCardActions {
   onSetActive: () => void;
   onRefresh: () => void;
+  onCheckAvailability?: (() => void) | null;
   onCopyToken: () => void;
   onDelete: () => void;
   onTogglePin?: (() => void) | null;

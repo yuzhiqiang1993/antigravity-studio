@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AccountInfo } from '../../../types';
+import type { QuotaRefreshConfirmTarget } from '../dialogs/QuotaRefreshConfirmDialog';
 
 export function useAccountsDialogState(params: {
   isDebugMode: boolean;
@@ -27,6 +28,7 @@ export function useAccountsDialogState(params: {
   const [claudeScreeningAccountId, setClaudeScreeningAccountId] = useState<string | null>(null);
   const [showBankedResetModal, setShowBankedResetModal] = useState(false);
   const [accountForBankedReset, setAccountForBankedReset] = useState<AccountInfo | null>(null);
+  const [refreshConfirmTarget, setRefreshConfirmTarget] = useState<QuotaRefreshConfirmTarget | null>(null);
 
   useEffect(() => {
     if (!isDebugMode) setDebugAccount(null);
@@ -75,5 +77,7 @@ export function useAccountsDialogState(params: {
     setShowBankedResetModal,
     accountForBankedReset,
     setAccountForBankedReset,
+    refreshConfirmTarget,
+    setRefreshConfirmTarget,
   };
 }

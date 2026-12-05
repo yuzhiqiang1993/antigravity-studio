@@ -1,6 +1,7 @@
 import { StudioService } from "../../mygo";
 import type {
   AccountAPIDebugResult,
+  AccountAvailabilityCheckResult,
   AccountInfo,
   AccountPoolRelayConfig,
   AccountProxyConfig,
@@ -56,7 +57,10 @@ export const accountApi = {
     return emails;
   },
 
-  refreshQuotas: (): Promise<Record<string, QuotaRefreshResult>> => StudioService.refreshQuotas(),
+  refreshQuotas: (checkAvailability?: boolean): Promise<Record<string, QuotaRefreshResult>> =>
+    checkAvailability === undefined
+      ? StudioService.refreshQuotas()
+      : StudioService.refreshQuotasWithOptions(checkAvailability),
 
   updateQuotaRefreshConfig: async (
     enabled: boolean,
@@ -82,8 +86,16 @@ export const accountApi = {
     await StudioService.setPrimaryAccount(id);
   },
 
-  refreshAccountQuota: (accountId: string): Promise<QuotaRefreshResult | null> =>
-    StudioService.refreshAccountQuota(accountId),
+  refreshAccountQuota: (accountId: string, checkAvailability?: boolean): Promise<QuotaRefreshResult | null> =>
+    checkAvailability === undefined
+      ? StudioService.refreshAccountQuota(accountId)
+      : StudioService.refreshAccountQuotaWithOptions(accountId, checkAvailability),
+
+  checkAccountAvailability: async (accountId: string): Promise<AccountAvailabilityCheckResult> => {
+    const result = await StudioService.checkAccountAvailability(accountId);
+    if (!result) throw new Error('可用性检测未返回结果');
+    return result;
+  },
 
   updateAccountTags: async (id: string, tags: string[], note: string): Promise<void> => {
     await StudioService.updateAccountTags(id, tags, note);
