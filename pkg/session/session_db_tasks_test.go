@@ -163,4 +163,15 @@ func TestLoadMergedSummaryStatesIncludesNotFullyIdle(t *testing.T) {
 	if _, ok := states["conv-normal-idle"]; ok {
 		t.Fatalf("expected normal idle session excluded, got %+v", states)
 	}
+
+	delete(states, "conv-bg-idle")
+	single, ok := ReadSummaryDBSubagentStates(filepath.Join(rootDir, "conversation_summaries.db"))
+	if !ok || !single["conv-bg-idle"].NotFullyIdle {
+		t.Fatalf("editing the merged result affected the cached state: %+v", single)
+	}
+	delete(single, "conv-bg-idle")
+	again, hasNotIdleCap := LoadMergedSummaryStatesWithCapabilities([]string{rootDir})
+	if !hasNotIdleCap || !again["conv-bg-idle"].NotFullyIdle {
+		t.Fatalf("editing the single-DB result affected the cached state: %+v", again)
+	}
 }
