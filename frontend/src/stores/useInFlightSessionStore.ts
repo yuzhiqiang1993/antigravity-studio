@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { create, type StoreApi } from 'zustand';
 import type { ActiveSessionInput, ActiveSessionTrack, SessionContextBreakdownSnapshot, SessionSnapshotEvent, TopologyEvent, TopologyEventPayload } from '../types';
 import { firstNonEmpty, normalizeHostKey } from '../domain/topology/types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
@@ -115,6 +115,22 @@ export interface InFlightSessionState {
   commitOverviewRead: (request: number, version: number, sessions: ActiveSessionInput[]) => ActiveSessionTrack[] | null;
 }
 
+function commitSessionTracks(
+  set: StoreApi<InFlightSessionState>['setState'],
+  sessions: ActiveSessionInput[],
+  latestEvent?: SessionSnapshotEvent,
+): ActiveSessionTrack[] {
+  const nextSessions = sessions.map(mapSessionToTrack);
+  set((state) => {
+    const same = activeSessionTracksEqual(state.activeSessions, nextSessions);
+    if (latestEvent) {
+      return { latestEvent, activeSessions: same ? state.activeSessions : nextSessions };
+    }
+    return same ? state : { activeSessions: nextSessions };
+  });
+  return nextSessions;
+}
+
 /**
  * 高频流式在途会话独立 Store：
  * 将实时拓扑节点流与高频 token/TPS 刷新从 OverviewStore 剥离，
@@ -130,13 +146,7 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set, get)
       get().setActiveSessions(event);
     } else if ('sessions' in event && Array.isArray(event.sessions)) {
       sessionsVersionGuard.invalidate();
-      const nextSessions = event.sessions.map(mapSessionToTrack);
-      set((state) => ({
-        latestEvent: event,
-        activeSessions: activeSessionTracksEqual(state.activeSessions, nextSessions)
-          ? state.activeSessions
-          : nextSessions,
-      }));
+      commitSessionTracks(set, event.sessions, event);
     } else {
       set({ latestEvent: event });
     }
@@ -145,12 +155,7 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set, get)
   setActiveSessions: (activeSessions) => {
     // Even a deduplicated/empty event must invalidate older RPC snapshots.
     sessionsVersionGuard.invalidate();
-    const nextSessions = (activeSessions ?? []).map(mapSessionToTrack);
-    set((state) =>
-      activeSessionTracksEqual(state.activeSessions, nextSessions)
-        ? state
-        : { activeSessions: nextSessions }
-    );
+    commitSessionTracks(set, activeSessions ?? []);
   },
 
   beginOverviewRead: () => ({
@@ -166,12 +171,6 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set, get)
     ) {
       return null;
     }
-    const nextSessions = sessions.map(mapSessionToTrack);
-    set((state) =>
-      activeSessionTracksEqual(state.activeSessions, nextSessions)
-        ? state
-        : { activeSessions: nextSessions }
-    );
-    return nextSessions;
+    return commitSessionTracks(set, sessions);
   },
 }));
