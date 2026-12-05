@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -50,7 +50,7 @@ type hostRuntimeRouteTracker struct {
 	lastKnownPIDs  map[model.HostType][]int
 }
 
-func (t *hostRuntimeRouteTracker) Init(statePath string, ownershipStore *host.HostOwnershipStore) {
+func (t *hostRuntimeRouteTracker) Init(statePath string, ownershipStore *ownership.HostOwnershipStore) {
 	if t == nil {
 		return
 	}
@@ -538,7 +538,7 @@ func loadPersistedGatewayRoutes(path string) map[model.HostType]hostGatewayRoute
 	return out
 }
 
-func readInitialManagedHosts(ownershipStore *host.HostOwnershipStore) map[model.HostType]bool {
+func readInitialManagedHosts(ownershipStore *ownership.HostOwnershipStore) map[model.HostType]bool {
 	if ownershipStore == nil {
 		return nil
 	}

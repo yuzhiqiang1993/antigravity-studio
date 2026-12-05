@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
@@ -61,17 +62,17 @@ func (s *Server) resolveRequestSessionContext(
 	purposeOverridden := false
 	if r != nil {
 		switch strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) {
-		case string(CompressionStatePromptOptimize):
+		case string(requestctx.CompressionStatePromptOptimize):
 			purpose = requestctx.RequestPurposeInfo{
-				CompressionState: CompressionStatePromptOptimize,
+				CompressionState: requestctx.CompressionStatePromptOptimize,
 				PurposeSubtype:   "prompt_optimize",
 				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
 			}
 			purposeOverridden = true
-		case string(CompressionStateTitleGeneration):
+		case string(requestctx.CompressionStateTitleGeneration):
 			purpose = requestctx.RequestPurposeInfo{
-				CompressionState: CompressionStateTitleGeneration,
-				PurposeSubtype:   StudioSessionTitlePurposeSubtype,
+				CompressionState: requestctx.CompressionStateTitleGeneration,
+				PurposeSubtype:   requestctx.StudioSessionTitlePurposeSubtype,
 				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
 			}
 			purposeOverridden = true
@@ -181,8 +182,8 @@ type terminalActivityParams struct {
 	RequestSucceeded    bool
 	RecordedTTFT        int64
 	RetryCount          int
-	ContextWeights      ContextWeights
-	ContextProfile      ModelContextProfile
+	ContextWeights      requestctx.ContextWeights
+	ContextProfile      requestctx.ModelContextProfile
 	ErrorMessage        string
 	ErrorSource         string
 	ResponseErrorSource string
@@ -227,7 +228,7 @@ func (ar ActivityRecorder) RecordPending(
 	modelID string,
 	ts int64,
 	isOfficial bool,
-	byokRoute *BYOKRoute,
+	byokRoute *byok.BYOKRoute,
 ) {
 	if ar.server == nil {
 		return
@@ -464,9 +465,9 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 		s.inFlightRegistry.SetLiveAction(reqID, "terminal_classifier", "", "", true)
 	case requestctx.CompressionStateChapterTitle:
 		s.inFlightRegistry.SetLiveAction(reqID, "chapter_title", "", "", true)
-	case CompressionStateTitleGeneration:
+	case requestctx.CompressionStateTitleGeneration:
 		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
-	case CompressionStatePromptOptimize:
+	case requestctx.CompressionStatePromptOptimize:
 		s.inFlightRegistry.SetLiveAction(reqID, "prompt_optimize", "", "", true)
 	default:
 		s.inFlightRegistry.SetLiveAction(reqID, "thinking", "", "", false)

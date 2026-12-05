@@ -38,9 +38,9 @@ func TestOwnershipWatcherStopsEnvironmentProbe(t *testing.T) {
 	})
 	t.Cleanup(func() { ownership.SetSystemEnvironmentHooksForTest(nil, nil, nil) })
 
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	gui := filepath.Join(home, "Antigravity.app", "Contents", "MacOS", "Antigravity")
 	pathFixture(t, gui, []byte("fixture, never executed"), 0700)
 	manager := NewHostManager()

@@ -12,7 +12,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 )
 
 func TestBYOKRouteAvoidsOfficialRuntimeSlotCollision(t *testing.T) {
@@ -33,7 +33,7 @@ func TestBYOKRouteAvoidsOfficialRuntimeSlotCollision(t *testing.T) {
 	}
 
 	// 官方 M403 请求绝不能被遗留冲突 BYOK 配置劫持
-	if route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, "MODEL_PLACEHOLDER_M403", false, officialOccupied); ok {
+	if route, ok := byok.ResolveBYOKRouteWithIntent(cfg, "MODEL_PLACEHOLDER_M403", false, officialOccupied); ok {
 		t.Fatalf("official runtime slot M403 hijacked by BYOK route: %+v", route)
 	}
 
@@ -55,7 +55,7 @@ func TestBYOKRouteAvoidsOfficialRuntimeSlotCollision(t *testing.T) {
 		t.Fatalf("unexpected injected slot: %q", injectedSlot)
 	}
 	for _, reqID := range []string{"byok-deepseek-low", injectedSlot} {
-		route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, reqID, false, officialOccupied)
+		route, ok := byok.ResolveBYOKRouteWithIntent(cfg, reqID, false, officialOccupied)
 		if !ok || route.VariantID != "v-ds-low" || route.Variant.RuntimeModelID != injectedSlot {
 			t.Fatalf("ResolveBYOKRouteWithIntent(%q) = (%+v, %v), want v-ds-low with slot %q", reqID, route, ok, injectedSlot)
 		}

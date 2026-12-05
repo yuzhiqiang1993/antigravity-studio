@@ -55,7 +55,7 @@ type officialPipeline struct {
 	pendingDecision    *model.AccountSelectionDecision
 	routingDenied      bool
 
-	contextWeights ContextWeights
+	contextWeights requestctx.ContextWeights
 	metrics        *sse.SSEMetrics
 	responseErr    error
 	responseFailed bool

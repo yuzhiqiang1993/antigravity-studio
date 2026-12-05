@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -235,10 +237,10 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 				t.Setenv(key, home)
 			}
 			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
-			ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-			previous := GetDefaultOwnershipStore()
-			SetDefaultOwnershipStoreForTest(ownership)
-			t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+			ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+			previous := ownership.GetDefaultOwnershipStore()
+			ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+			t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 			fakeOwnershipEnvironment(t, "", false)
 			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 			if err != nil {
@@ -250,11 +252,11 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 			original := `{"editor.fontSize":14,"http.proxy":"http://127.0.0.1:8321","nested":{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"},"jetski.cloudCodeUrl":"` + tt.endpoint + `"}`
 			writeOwnershipTestFile(t, settingsFile, original)
 			if tt.withReceipt {
-				if err := ownership.EnableIde(8321, settingsFile); err != nil {
+				if err := ownershipStore.EnableIde(8321, settingsFile); err != nil {
 					t.Fatal(err)
 				}
 			}
-			receipt, err := ownership.ReadIdeReceipt()
+			receipt, err := ownershipStore.ReadIdeReceipt()
 			if err != nil || (receipt != nil) != tt.withReceipt {
 				t.Fatalf("unexpected initial IDE receipt: %+v, %v", receipt, err)
 			}
@@ -290,7 +292,7 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("restore attempt %d changed unrelated settings or kept the gateway: got %#v, want %#v", attempt, got, want)
 				}
-				if receipt, err := ownership.ReadIdeReceipt(); err != nil || receipt != nil {
+				if receipt, err := ownershipStore.ReadIdeReceipt(); err != nil || receipt != nil {
 					t.Fatalf("restore attempt %d left an IDE receipt: %+v, %v", attempt, receipt, err)
 				}
 				status, err := manager.DetectHostContext(ctx, model.HostTypeIDE, 8321)
@@ -310,10 +312,10 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 				t.Setenv(key, home)
 			}
 			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
-			ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-			previous := GetDefaultOwnershipStore()
-			SetDefaultOwnershipStoreForTest(ownership)
-			t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+			ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+			previous := ownership.GetDefaultOwnershipStore()
+			ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+			t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 			env := fakeOwnershipEnvironment(t, "", false)
 			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 			if err != nil {
@@ -324,13 +326,13 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 			}
 			original := `{"http.proxy":"http://127.0.0.1:8321"}`
 			writeOwnershipTestFile(t, settingsFile, original)
-			if err := ownership.EnableIde(8321, settingsFile); err != nil {
+			if err := ownershipStore.EnableIde(8321, settingsFile); err != nil {
 				t.Fatal(err)
 			}
-			if err := ownership.EnableLaunchIntegration(model.HostTypeIDE, 8321); err != nil {
+			if err := ownershipStore.EnableLaunchIntegration(model.HostTypeIDE, 8321); err != nil {
 				t.Fatal(err)
 			}
-			if err := ownership.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
+			if err := ownershipStore.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
 				t.Fatal(err)
 			}
 
@@ -421,13 +423,13 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 			if got := readOwnershipTestFile(t, settingsFile); got != original || checkProxyInSettings(settingsFile, 8321) {
 				t.Errorf("restored IDE must be direct without losing unrelated settings: %s", got)
 			}
-			if receipt, err := ownership.ReadIdeReceipt(); err != nil || receipt != nil {
+			if receipt, err := ownershipStore.ReadIdeReceipt(); err != nil || receipt != nil {
 				t.Errorf("IDE receipt survived restore: %+v, %v", receipt, err)
 			}
-			if receipt, err := ownership.ReadLaunchReceipt(); err != nil || receipt != nil {
+			if receipt, err := ownershipStore.ReadLaunchReceipt(); err != nil || receipt != nil {
 				t.Errorf("launch receipt survived restore: %+v, %v", receipt, err)
 			}
-			if receipt, err := ownership.ReadEnvironmentReceipt(); err != nil || receipt != nil || env.exists {
+			if receipt, err := ownershipStore.ReadEnvironmentReceipt(); err != nil || receipt != nil || env.exists {
 				t.Errorf("environment ownership survived restore: %+v, %v, exists=%v", receipt, err, env.exists)
 			}
 		})
@@ -443,8 +445,8 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-		if err := ownership.EnableIde(8321, settingsFile); err != nil {
+		ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+		if err := ownershipStore.EnableIde(8321, settingsFile); err != nil {
 			t.Fatalf("take over IDE: %v", err)
 		}
 		managed, err := os.ReadFile(settingsFile)
@@ -459,7 +461,7 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			t.Fatal("managed IDE endpoint was not detected")
 		}
 
-		if err := ownership.DisableIde(settingsFile); err != nil {
+		if err := ownershipStore.DisableIde(settingsFile); err != nil {
 			t.Fatalf("restore IDE: %v", err)
 		}
 		restored, err := os.ReadFile(settingsFile)
@@ -472,26 +474,26 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		if checkProxyInSettings(settingsFile, 8321) {
 			t.Fatal("unrelated gateway address kept the restored IDE managed")
 		}
-		if receipt, err := ownership.ReadIdeReceipt(); err != nil || receipt != nil {
+		if receipt, err := ownershipStore.ReadIdeReceipt(); err != nil || receipt != nil {
 			t.Fatalf("restore must remove ownership receipt: receipt=%+v err=%v", receipt, err)
 		}
 	})
 
 	t.Run("failed environment takeover retains recovery receipt", func(t *testing.T) {
-		ownership := NewHostOwnershipStore(t.TempDir())
+		ownershipStore := ownership.NewHostOwnershipStore(t.TempDir())
 		writeErr := errors.New("permission denied")
-		SetSystemEnvHooksForTest(
+		ownership.SetSystemEnvHooksForTest(
 			func() string { return "" },
 			func(string) error { return writeErr },
 			func() error { return nil },
 		)
-		t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+		t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 
-		err := ownership.EnableEnvironment(model.HostTypeIDE, 8321)
+		err := ownershipStore.EnableEnvironment(model.HostTypeIDE, 8321)
 		if !errors.Is(err, writeErr) {
 			t.Fatalf("takeover error = %v, want %v", err, writeErr)
 		}
-		if receipt, readErr := ownership.ReadEnvironmentReceipt(); readErr != nil || receipt == nil || receipt.OriginalEndpoint != nil {
+		if receipt, readErr := ownershipStore.ReadEnvironmentReceipt(); readErr != nil || receipt == nil || receipt.OriginalEndpoint != nil {
 			t.Fatalf("failed takeover lost recovery evidence: receipt=%+v err=%v", receipt, readErr)
 		}
 	})
@@ -531,7 +533,7 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			if err := manager.RestoreProxy(unsupported); err == nil {
 				t.Fatalf("unrelated host %q restore succeeded", unsupported)
 			}
-			if _, err := ResolveStateDbPath(unsupported); err == nil {
+			if _, err := statedb.ResolveStateDbPath(unsupported); err == nil {
 				t.Fatalf("unrelated host %q database path resolved", unsupported)
 			}
 			if _, err := (&ProcessManager{}).ControlHostProcess(unsupported, "terminate"); err == nil {
@@ -782,10 +784,10 @@ func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
 	prevAdminPath := antigravityAdminSettingsPathForTest
 	t.Cleanup(func() { antigravityAdminSettingsPathForTest = prevAdminPath })
 
-	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	prevOwnership := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(prevOwnership) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	prevOwnership := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(prevOwnership) })
 	fakeOwnershipEnvironment(t, "", false)
 
 	// 创建假的 CLI 可执行文件并登记已接管收据
@@ -801,7 +803,7 @@ func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
 	if err := os.WriteFile(cliExe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
+	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
 		t.Fatal(err)
 	}
 

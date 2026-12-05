@@ -73,7 +73,7 @@ type byokPipeline struct {
 	in     byokForwardInput
 
 	// 运行时阶段状态
-	route            *BYOKRoute
+	route            *byok.BYOKRoute
 	exec             *codec.ResolvedExecution
 	diag             *model.DiagnosticCollector
 	downstream       codec.DownstreamProtocol
@@ -126,7 +126,7 @@ func (p *byokPipeline) onResponseModel(modelID string) {
 	}
 }
 
-func (p *byokPipeline) onResolved(route *BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
+func (p *byokPipeline) onResolved(route *byok.BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
 	for _, obs := range p.in.observations {
 		if obs.onResolved != nil {
 			obs.onResolved(route, exec, upstreamModelID)
@@ -168,7 +168,7 @@ func (p *byokPipeline) prepareExecution() bool {
 	}
 	p.route = route
 
-	upstreamURL, err := BuildUpstreamURL(route.Provider, route.ProviderModelID, p.in.stream)
+	upstreamURL, err := byok.BuildUpstreamURL(route.Provider, route.ProviderModelID, p.in.stream)
 	if err != nil {
 		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogValue(p.in.r, err))
 		return p.abortWithHTTP(http.StatusBadGateway, "STUDIO_PROXY", err, "上游地址组装失败: "+err.Error())

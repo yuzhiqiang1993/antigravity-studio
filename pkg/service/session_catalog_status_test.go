@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -20,7 +20,7 @@ func TestSessionSourceFilterUsesAllHostReferences(t *testing.T) {
 	root, id := filepath.Join(home, "app"), "filter-session"
 	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeVSCode} {
-		statePath, err := host.ResolveStateDbPath(hostType)
+		statePath, err := statedb.ResolveStateDbPath(hostType)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,7 @@ func TestSessionCatalogStatusWithEmptyResults(t *testing.T) {
 		t.Fatalf("legacy empty catalog = %+v, %v", legacy, err)
 	}
 
-	statePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	statePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -70,9 +71,9 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
 	for _, target := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
 		for _, reverse := range []bool{false, true} {
@@ -132,10 +133,10 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
 	snapshots := []ProcessSnapshot{{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub --csrf_token=fixture`, executablePath: `/tmp/agy`, startTime: 200}}
 	manager := NewHostManager()
@@ -153,7 +154,7 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := make(map[string]string)
-	for _, file := range []string{ownership.IdeFile(), ownership.LaunchFile(), settings} {
+	for _, file := range []string{ownershipStore.IdeFile(), ownershipStore.LaunchFile(), settings} {
 		before[file] = readOwnershipTestFile(t, file)
 	}
 	snapshots = append(snapshots, ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100})
@@ -169,7 +170,7 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 	if err := manager.RestoreProxyContext(ctx, model.HostTypeIDE, 9000); err != nil {
 		t.Fatalf("unrelated unknown hub blocked restore without LS: %v", err)
 	}
-	if hosts := activeIntegrationHosts(ownership); len(hosts) != 0 {
+	if hosts := activeIntegrationHosts(ownershipStore); len(hosts) != 0 {
 		t.Fatalf("restore retained receipts: %v", hosts)
 	}
 	if checkProxyInSettings(settings, 9000) {
@@ -187,10 +188,10 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 					t.Setenv(key, home)
 				}
 				t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
-				ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-				previous := GetDefaultOwnershipStore()
-				SetDefaultOwnershipStoreForTest(ownership)
-				t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+				ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+				previous := ownership.GetDefaultOwnershipStore()
+				ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+				t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 				fakeOwnershipEnvironment(t, "", false)
 				canonical := host
 				if canonical == model.HostTypeVSCode {
@@ -263,7 +264,7 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 				}
 				assertRestored := func() {
 					t.Helper()
-					if hosts := activeIntegrationHosts(ownership); len(hosts) != 0 {
+					if hosts := activeIntegrationHosts(ownershipStore); len(hosts) != 0 {
 						t.Fatalf("restore retained receipts: %v", hosts)
 					}
 					if settings != "" {

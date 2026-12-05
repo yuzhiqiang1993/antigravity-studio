@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -26,7 +28,7 @@ func isStudioAuxiliaryHeader(r *http.Request) (string, bool) {
 		return "", false
 	}
 	switch p := strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")); p {
-	case string(CompressionStatePromptOptimize), string(CompressionStateTitleGeneration):
+	case string(requestctx.CompressionStatePromptOptimize), string(requestctx.CompressionStateTitleGeneration):
 		return p, true
 	default:
 		return "", false
@@ -34,13 +36,13 @@ func isStudioAuxiliaryHeader(r *http.Request) (string, bool) {
 }
 
 func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
-	if log == nil || log.CompressionState == nil || *log.CompressionState != string(CompressionStateTitleGeneration) {
+	if log == nil || log.CompressionState == nil || *log.CompressionState != string(requestctx.CompressionStateTitleGeneration) {
 		return false
 	}
 	if strings.EqualFold(strings.TrimSpace(log.Path), "/studio/session-title") {
 		return true
 	}
-	if log.ExtraMetadataJSON != nil && strings.Contains(*log.ExtraMetadataJSON, `"`+StudioSessionTitlePurposeSubtype+`"`) {
+	if log.ExtraMetadataJSON != nil && strings.Contains(*log.ExtraMetadataJSON, `"`+requestctx.StudioSessionTitlePurposeSubtype+`"`) {
 		return true
 	}
 	return false
@@ -49,7 +51,7 @@ func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
 // applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
 // 普通请求保持历史零值语义；Studio 辅助请求（提示词优化、会话标题生成）的缺失上游用量保持 nil。
 func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, preserveUnknownOpt ...bool) {
-	preserveUnknown := (log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize)) ||
+	preserveUnknown := (log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptOptimize)) ||
 		isStudioSessionTitleActivityLog(log)
 	totalTokens := 0
 	if !preserveUnknown {
@@ -82,7 +84,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, prese
 	if preserveUnknown {
 		usage := metrics.UpstreamUsage
 		if usage == nil {
-			usage = &NeutralUsage{}
+			usage = &codec.NeutralUsage{}
 		}
 		observed := func(value int, raw *int64) *int {
 			if raw == nil {
@@ -109,7 +111,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, prese
 
 // recordPendingActivity 在请求进入转发前即时投递一条半成品日志（status_code=0），
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
-func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState requestctx.ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute, purpose *requestctx.RequestPurposeInfo) {
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState requestctx.ContextCompressionState, checkpointIndex *int, byokRoute *byok.BYOKRoute, purpose *requestctx.RequestPurposeInfo) {
 	if s.activityStore == nil {
 		return
 	}
@@ -264,7 +266,7 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 		return
 	}
 	if log.ErrorMessage != nil {
-		if log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize) {
+		if log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptOptimize) {
 			message := "Prompt optimization failed; upstream details omitted"
 			log.ErrorMessage = &message
 		} else if isStudioSessionTitleActivityLog(log) {

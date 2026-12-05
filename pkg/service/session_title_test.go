@@ -22,6 +22,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -198,7 +199,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 	if okLog.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*okLog.ExtraMetadataJSON), &meta) != nil {
 		t.Fatalf("missing metadata on success title log: %+v", okLog.ExtraMetadataJSON)
 	}
-	if meta["purpose_subtype"] != proxy.StudioSessionTitlePurposeSubtype || meta["generated_title"] != "排查代理超时原因" || meta["title_generation_operation_id"] == "" {
+	if meta["purpose_subtype"] != requestctx.StudioSessionTitlePurposeSubtype || meta["generated_title"] != "排查代理超时原因" || meta["title_generation_operation_id"] == "" {
 		t.Fatalf("unexpected title metadata: %+v", meta)
 	}
 	if failLog.ErrorSource == nil || *failLog.ErrorSource != "SESSION_TITLE" || failLog.Path != "/studio/session-title" {

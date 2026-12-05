@@ -9,7 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 )
 
 type auxiliaryModelPurpose uint8
@@ -122,7 +122,7 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 		if _, exists := byID[id]; exists || id == "" || !v.Enabled || v.Kind == model.ModelVariantTiered {
 			continue
 		}
-		route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, occupied)
+		route, ok := byok.ResolveBYOKRouteWithIntent(cfg, id, false, occupied)
 		if !ok || route.VariantID != v.VariantID {
 			continue
 		}
@@ -141,7 +141,7 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 
 func evaluateBYOKAuxiliaryRoute(
 	id string,
-	route *proxy.BYOKRoute,
+	route *byok.BYOKRoute,
 	listed map[string]listedModel,
 ) (model.TitleModelOption, bool) {
 	if route == nil || route.Variant == nil || !route.Variant.Enabled || route.Variant.Kind == model.ModelVariantTiered {
@@ -151,7 +151,7 @@ func evaluateBYOKAuxiliaryRoute(
 	if !found || reported.input == textUnsupported || reported.output == textUnsupported {
 		return model.TitleModelOption{}, false
 	}
-	if _, err := proxy.BuildUpstreamURL(route.Provider, route.ProviderModelID, false); err != nil {
+	if _, err := byok.BuildUpstreamURL(route.Provider, route.ProviderModelID, false); err != nil {
 		return model.TitleModelOption{}, false
 	}
 	caps := route.Binding.Capabilities
@@ -169,7 +169,7 @@ func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id 
 	if s == nil {
 		return model.TitleModelOption{}, false, nil
 	}
-	route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, officialRuntimeModelIDs(s.catalogProbe))
+	route, ok := byok.ResolveBYOKRouteWithIntent(cfg, id, false, officialRuntimeModelIDs(s.catalogProbe))
 	if !ok || route.Variant == nil || model.CatalogKey(*route.Variant) != id {
 		return model.TitleModelOption{}, false, nil
 	}

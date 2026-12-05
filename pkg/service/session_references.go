@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 const (
-	maxSessionStateBytes = host.MaxSessionStateBytes
-	layoutKeyPrefix      = host.LayoutKeyPrefix
+	maxSessionStateBytes = statedb.MaxSessionStateBytes
+	layoutKeyPrefix      = statedb.LayoutKeyPrefix
 )
 
 type sessionReferences struct {
@@ -45,7 +45,7 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
 	defer cancel()
 
-	hostRefs := host.CollectHostStateReferences(ctx, &s.sessionMgr.stateRefCache)
+	hostRefs := statedb.CollectHostStateReferences(ctx, &s.sessionMgr.stateRefCache)
 	r.incomplete = hostRefs.Incomplete
 	for id, sources := range hostRefs.ByID {
 		for src := range sources {

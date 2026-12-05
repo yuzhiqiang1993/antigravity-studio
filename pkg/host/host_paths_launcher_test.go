@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -101,7 +103,7 @@ func TestHostPathsSettingsShareSnapshotBase(t *testing.T) {
 		if dbType == model.HostTypeExtension {
 			dbType = model.HostTypeVSCode
 		}
-		db, err := ResolveStateDbPath(dbType)
+		db, err := statedb.ResolveStateDbPath(dbType)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,13 +324,13 @@ func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	failure := errors.New("fixture environment read denied")
-	SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, failure }, nil, nil)
-	t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, failure }, nil, nil)
+	t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 	exe := filepath.Join(home, "Antigravity.exe")
 	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
 	manager := NewHostManager()
@@ -347,11 +349,11 @@ func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "中文 ! %PATH% ' &")
 	exe := filepath.Join(dir, "real agy")
 	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$CLOUD_CODE_URL\" \"${ANTIGRAVITY_LS_ADDRESS-unset}\" \"${ANTIGRAVITY_CSRF_TOKEN-unset}\" \"${ANTIGRAVITY_AGENT-unset}\" \"${ANTIGRAVITY_AGENTAPI_EXE-unset}\" \"$@\"\nexit 23\n"), 0700)
-	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
 		t.Fatal(err)
 	}
-	script, err := buildCliLauncher("linux", exe, ownership.LaunchFile(), 8321)
+	script, err := buildCliLauncher("linux", exe, ownershipStore.LaunchFile(), 8321)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,25 +377,25 @@ func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
 		t.Fatalf("path/arguments/environment corrupted: %q", out)
 	}
 	// Changes to a different host must not disable CLI; compact JSON is also valid.
-	if err := ownership.EnableLaunchIntegration(model.HostTypeApp, 9000); err != nil {
+	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 9000); err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := ownership.ReadLaunchReceipt()
+	receipt, err := ownershipStore.ReadLaunchReceipt()
 	if err != nil {
 		t.Fatal(err)
 	}
 	compact, _ := json.Marshal(receipt)
-	pathFixture(t, ownership.LaunchFile(), compact, 0600)
+	pathFixture(t, ownershipStore.LaunchFile(), compact, 0600)
 	if _, err := run(); !errors.As(err, &exitErr) || exitErr.ExitCode() != 23 {
 		t.Fatalf("unrelated receipt update disabled CLI: %v", err)
 	}
 	for _, bad := range []string{"{\n\"schema_version\":1,\n\"cliEndpoint\":\"http://127.0.0.1:8321\"\n", `{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321","cliEndpoint":""}`, `{"schema_version":1,"cliEndpoint":""}`} {
-		pathFixture(t, ownership.LaunchFile(), []byte(bad), 0600)
+		pathFixture(t, ownershipStore.LaunchFile(), []byte(bad), 0600)
 		if out, err := run(); err == nil || strings.Contains(string(out), "unset") {
 			t.Fatalf("disabled/corrupt receipt launched CLI: %v %s", err, out)
 		}
 	}
-	if err := os.Remove(ownership.LaunchFile()); err != nil {
+	if err := os.Remove(ownershipStore.LaunchFile()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := run(); err == nil {
@@ -403,17 +405,17 @@ func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
 
 func TestHostLauncherPreservesUserFiles(t *testing.T) {
 	dir := t.TempDir()
-	previous := GetDefaultOwnershipStore()
-	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
 	t.Cleanup(func() { SetCliLauncherDirOverride("") })
-	SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
 		t.Fatal("CLI must not read unowned global environment")
 		return "", false, nil
 	}, func(string) error { t.Fatal("CLI changed global environment"); return nil }, func() error { t.Fatal("CLI unset global environment"); return nil })
-	t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+	t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
@@ -485,13 +487,13 @@ func TestHostLauncherMigratesLegacyCmpLauncher(t *testing.T) {
 		t.Skip("CMP POSIX launcher fixture")
 	}
 	dir := t.TempDir()
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(dir, "receipts")))
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts")))
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
 	t.Cleanup(func() { SetCliLauncherDirOverride("") })
-	SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, nil }, func(string) error { return nil }, func() error { return nil })
-	t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, nil }, func(string) error { return nil }, func() error { return nil })
+	t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
@@ -535,24 +537,24 @@ func TestHostLauncherReceiptFailureRollback(t *testing.T) {
 	dir := t.TempDir()
 	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
 	t.Cleanup(func() { SetCliLauncherDirOverride("") })
-	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
 	originalReceipt := []byte(`{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321"}`)
 	target := filepath.Join(dir, "receipt-target.json")
 	pathFixture(t, target, originalReceipt, 0600)
-	if err := os.MkdirAll(filepath.Dir(ownership.LaunchFile()), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(ownershipStore.LaunchFile()), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, ownership.LaunchFile()); err != nil {
+	if err := os.Symlink(target, ownershipStore.LaunchFile()); err != nil {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "agy")
 	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
-	originalScript, err := buildCliLauncher(runtime.GOOS, exe, ownership.LaunchFile(), 8321)
+	originalScript, err := buildCliLauncher(runtime.GOOS, exe, ownershipStore.LaunchFile(), 8321)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pathFixture(t, GetDefaultCliLauncherPath(), []byte(originalScript), 0700)
-	if err := enableCliLauncher(ownership, 9000, exe); err == nil {
+	if err := enableCliLauncher(ownershipStore, 9000, exe); err == nil {
 		t.Fatal("symlink receipt replacement unexpectedly succeeded")
 	}
 	data, err := os.ReadFile(GetDefaultCliLauncherPath())
@@ -581,10 +583,10 @@ func TestHostLauncherPOSIXStart(t *testing.T) {
 		t.Skip("POSIX fixture executable")
 	}
 	dir := t.TempDir()
-	ownership := NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	t.Setenv("CLOUD_CODE_URL", "inherited-stale")
 	exe := filepath.Join(dir, "real app ! % ' &")
 	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"${CLOUD_CODE_URL-unset}\" \"$@\" > started\n"), 0700)

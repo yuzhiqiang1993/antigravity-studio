@@ -145,12 +145,12 @@ func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
 }
 
 type byokObservation struct {
-	onResolved      func(*BYOKRoute, *codec.ResolvedExecution, string)
+	onResolved      func(*byok.BYOKRoute, *codec.ResolvedExecution, string)
 	onResponseModel func(string)
 	onStatusCode    func(int)
 }
 
-func resolvedBYOKModelIdentity(route *BYOKRoute, exec *codec.ResolvedExecution, requestedModelID string) *model.ActivityModelIdentity {
+func resolvedBYOKModelIdentity(route *byok.BYOKRoute, exec *codec.ResolvedExecution, requestedModelID string) *model.ActivityModelIdentity {
 	identity := &model.ActivityModelIdentity{
 		RequestedModelID: nonEmptyString(requestedModelID),
 		VariantID:        nonEmptyString(route.Variant.VariantID),
@@ -174,7 +174,7 @@ func resolvedBYOKModelIdentity(route *BYOKRoute, exec *codec.ResolvedExecution, 
 // 避免同一请求内重复读取配置、解析生图意图、路由与会话 ID。
 type byokPrepared struct {
 	cfg              model.AppConfig
-	route            *BYOKRoute
+	route            *byok.BYOKRoute
 	wantsImageOutput bool
 	sessionID        string
 }
@@ -182,14 +182,14 @@ type byokPrepared struct {
 func prepareBYOKRequest(cfg model.AppConfig, bodyBytes []byte, modelID, sessionID string, officialIDs map[string]bool) byokPrepared {
 	// 请求体中的显式生图意图使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
 	wantsImageOutput := byok.RequestWantsImageOutput(bodyBytes)
-	route, _ := ResolveBYOKRouteWithIntent(cfg, modelID, wantsImageOutput, officialIDs)
+	route, _ := byok.ResolveBYOKRouteWithIntent(cfg, modelID, wantsImageOutput, officialIDs)
 	return byokPrepared{cfg: cfg, route: route, wantsImageOutput: wantsImageOutput, sessionID: sessionID}
 }
 
 // buildBYOKPassthroughBody 构造同协议直通的上游请求体：剥壳或改写模型名，再应用生效参数。
 func (s *Server) buildBYOKPassthroughBody(
 	bodyBytes []byte,
-	route *BYOKRoute,
+	route *byok.BYOKRoute,
 	exec *codec.ResolvedExecution,
 	diag *model.DiagnosticCollector,
 	sessionID, thoughtScopeKey string,

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 )
 
 // SessionBroadcaster 以固定频率检查在途会话指标，与即时通知共用 registry 的去重出口。
@@ -14,7 +14,7 @@ import (
 // 仅靠 5s 汇总轮询会让光球错过发球窗口、阶段滞后。
 // 这里补齐事件驱动链路。
 type SessionBroadcaster struct {
-	registry *proxy.InFlightRegistry
+	registry *inflight.Registry
 	bus      *EventBus
 	interval time.Duration
 
@@ -25,7 +25,7 @@ type SessionBroadcaster struct {
 }
 
 // NewSessionBroadcaster 创建广播器。
-func NewSessionBroadcaster(registry *proxy.InFlightRegistry, bus *EventBus) *SessionBroadcaster {
+func NewSessionBroadcaster(registry *inflight.Registry, bus *EventBus) *SessionBroadcaster {
 	// 独立构造时也连接即时与周期出口，不依赖 StudioService 的装配顺序。
 	if registry != nil && bus != nil {
 		registry.SetBroadcasterIfUnset(func(sessions []model.ActiveSessionNodeState) {

@@ -10,6 +10,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -27,28 +28,28 @@ type StudioService struct {
 	desktopHost DesktopHostBridge
 
 	// 外部注入的核心存储与基础组件（装配后只读）。
-	paths                 *store.AppDataPaths
-	configStore           *store.ConfigStore
-	accountStore          *store.AccountStore
-	activityStore         *store.ActivityStore
-	accountPool           *pool.AccountPool
-	proxyServer           *proxy.Server
-	hostManager           *host.HostManager
-	cdpManager            *cdp.CDPManager
-	processManager        *host.ProcessManager
-	ownershipStore        *host.HostOwnershipStore
-	vsCodeSessionHelper   *host.VsCodeSessionStorageHelper
-	portHostTracker       *host.PortHostTracker
-	oauthManager          *auth.OAuthFlowManager
-	userAgentProvider     func() string
-	eventBus              *EventBus
-	catalogProbe          *catalog.Probe
-	quotaService          *QuotaService
-	clientRegistry        *network.Registry
-	hostAccountSync       *account.HostAccountSyncService
-	claudeScreening       *auth.ClaudeScreeningService
-	accountWake           *auth.AccountWakeRunner
-	quotaPoller           *quota.QuotaPoller
+	paths                    *store.AppDataPaths
+	configStore              *store.ConfigStore
+	accountStore             *store.AccountStore
+	activityStore            *store.ActivityStore
+	accountPool              *pool.AccountPool
+	proxyServer              *proxy.Server
+	hostManager              *host.HostManager
+	cdpManager               *cdp.CDPManager
+	processManager           *host.ProcessManager
+	ownershipStore           *ownership.HostOwnershipStore
+	vsCodeSessionHelper      *host.VsCodeSessionStorageHelper
+	portHostTracker          *host.PortHostTracker
+	oauthManager             *auth.OAuthFlowManager
+	userAgentProvider        func() string
+	eventBus                 *EventBus
+	catalogProbe             *catalog.Probe
+	quotaService             *QuotaService
+	clientRegistry           *network.Registry
+	hostAccountSync          *account.HostAccountSyncService
+	claudeScreening          *auth.ClaudeScreeningService
+	accountWake              *auth.AccountWakeRunner
+	quotaPoller              *quota.QuotaPoller
 	usageRepo                *usage.UsageRepository
 	parentSessionResolver    func(string) string
 	subagentIdentityResolver func(string) model.SubagentIdentity
@@ -60,10 +61,10 @@ type StudioService struct {
 	upstreamHealth upstreamHealthMonitor
 	hostSup        hostSupervisor
 	hostRoutes     hostRuntimeRouteTracker
-	hud           composerHUDCoordinator
-	sessionMgr    sessionCoordinator
-	overviewStats overviewStatsCache
-	updater       *updateManager
+	hud            composerHUDCoordinator
+	sessionMgr     sessionCoordinator
+	overviewStats  overviewStatsCache
+	updater        *updateManager
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -71,15 +72,15 @@ type StudioService struct {
 
 // StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
 type StudioServiceDependencies struct {
-	Paths                 *store.AppDataPaths
-	EventBus              *EventBus
-	PricingCatalog        *store.PricingCatalog
+	Paths                    *store.AppDataPaths
+	EventBus                 *EventBus
+	PricingCatalog           *store.PricingCatalog
 	ParentSessionResolver    func(string) string
 	SubagentIdentityResolver func(string) model.SubagentIdentity
 	CDPManager               *cdp.CDPManager
 	OAuthManager             *auth.OAuthFlowManager
 	ProcessManager           *host.ProcessManager
-	OwnershipStore           *host.HostOwnershipStore
+	OwnershipStore           *ownership.HostOwnershipStore
 	VsCodeSessionHelper      *host.VsCodeSessionStorageHelper
 	PortHostTracker          *host.PortHostTracker
 	DesktopHost              DesktopHostBridge
@@ -99,11 +100,11 @@ func (s *StudioService) processMgr() *host.ProcessManager {
 	return host.DefaultProcessManager
 }
 
-func (s *StudioService) ownership() *host.HostOwnershipStore {
+func (s *StudioService) ownership() *ownership.HostOwnershipStore {
 	if s != nil && s.ownershipStore != nil {
 		return s.ownershipStore
 	}
-	return host.GetDefaultOwnershipStore()
+	return ownership.GetDefaultOwnershipStore()
 }
 
 func (s *StudioService) vsCodeHelper() *host.VsCodeSessionStorageHelper {
@@ -173,7 +174,7 @@ func initStudioHostAndUsage(
 	hostManager := newStudioHostManager(eventBus, clientRegistry)
 	ownershipStore := deps.OwnershipStore
 	if ownershipStore == nil {
-		ownershipStore = host.GetDefaultOwnershipStore()
+		ownershipStore = ownership.GetDefaultOwnershipStore()
 	}
 	hostManager.SetOwnershipStore(ownershipStore)
 
@@ -244,7 +245,7 @@ func NewStudioServiceWithDependencies(
 
 	ownershipStore := deps.OwnershipStore
 	if ownershipStore == nil {
-		ownershipStore = host.GetDefaultOwnershipStore()
+		ownershipStore = ownership.GetDefaultOwnershipStore()
 	}
 	processManager := deps.ProcessManager
 	if processManager == nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -78,7 +79,7 @@ func (c *AccountSwitchCoordinator) SetProcessManager(pm *host.ProcessManager) {
 }
 
 // SetOwnershipStore 显式注入宿主接管仓储。
-func (c *AccountSwitchCoordinator) SetOwnershipStore(s *host.HostOwnershipStore) {
+func (c *AccountSwitchCoordinator) SetOwnershipStore(s *ownership.HostOwnershipStore) {
 	if c == nil {
 		return
 	}

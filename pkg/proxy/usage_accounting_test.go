@@ -12,11 +12,12 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 func TestPromptOptimizeActivityUnknownUsage(t *testing.T) {
-	state := string(CompressionStatePromptOptimize)
+	state := string(requestctx.CompressionStatePromptOptimize)
 	for _, body := range []string{`{}`, `{"usage":{"completion_tokens":0}}`} {
 		for _, stream := range []bool{false, true} {
 			metrics := sse.ObserveNonStreamUsage([]byte(body), nil)

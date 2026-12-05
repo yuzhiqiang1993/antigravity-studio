@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -86,7 +87,7 @@ func checkPidAlive(pid int) bool {
 type ProcessManager struct {
 	probe               *ProcessProbe
 	controller          HostProcessController
-	ownershipStore      *HostOwnershipStore
+	ownershipStore      *ownership.HostOwnershipStore
 	customPathsMu       sync.RWMutex
 	customPaths         map[string]string
 	customLaunchArgsMu  sync.RWMutex

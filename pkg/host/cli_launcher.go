@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -250,7 +251,7 @@ func cliTargetsLauncher(executable, launcher string) bool {
 	return targetErr == nil && entryErr == nil && os.SameFile(target, entry)
 }
 
-func enableCliLauncher(ownership *HostOwnershipStore, port int, custom string) error {
+func enableCliLauncher(ownership *ownership.HostOwnershipStore, port int, custom string) error {
 	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, custom)
 	if err != nil {
 		return err

@@ -32,6 +32,7 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 		"pkg/host":         {"pkg/auxiliary", "pkg/catalog", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/update", "pkg/usage"},
 	}
 	forbiddenExternal := map[string][]string{
+		"pkg/model":   {"os", "path/filepath", "runtime"},
 		"pkg/service": {"database/sql", "modernc.org/sqlite"},
 	}
 

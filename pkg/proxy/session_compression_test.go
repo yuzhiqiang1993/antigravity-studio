@@ -94,7 +94,7 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 			},
 		})
 		info := requestctx.DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
-		if info.CompressionState == CompressionStateTitleGeneration || info.CompressionState == requestctx.CompressionStateChapterTitle {
+		if info.CompressionState == requestctx.CompressionStateTitleGeneration || info.CompressionState == requestctx.CompressionStateChapterTitle {
 			t.Fatalf("unexpected title classification when systemInstruction is absent: %q", info.CompressionState)
 		}
 	})

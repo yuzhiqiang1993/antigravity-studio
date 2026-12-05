@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -54,11 +55,11 @@ func TestSessionReferencesStructuredWALAndCatalog(t *testing.T) {
 	ghost := "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
 	deleted := "cccccccc-dddd-eeee-ffff-000000000000"
 	child := "dddddddd-eeee-ffff-0000-111111111111"
-	idePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vsPath, err := host.ResolveStateDbPath(model.HostTypeVSCode)
+	vsPath, err := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestSessionReferencesPartialFailureKeepsAllEvidence(t *testing.T) {
 	}
 	id := "11111111-2222-3333-4444-555555555555"
 	second := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{
 		layoutKeyPrefix + "broken": "{bad json",
 		layoutKeyPrefix + "mixed": map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{
@@ -116,7 +117,7 @@ func TestSessionReferencesPartialFailureKeepsAllEvidence(t *testing.T) {
 			map[string]any{"type": "pane", "cascadeId": second},
 		}}},
 	}})
-	vsPath, _ := host.ResolveStateDbPath(model.HostTypeVSCode)
+	vsPath, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(vsPath)), "workspaceStorage", "workspace", "state.vscdb")
 	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
 	appRoot, cliRoot := filepath.Join(home, "app"), filepath.Join(home, "cli")
@@ -151,7 +152,7 @@ func TestSessionReferencesVSCodeStableAndInsiders(t *testing.T) {
 	insidersID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	workspaceID := "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
 	fallbackID := "cccccccc-dddd-eeee-ffff-000000000000"
-	stable, _ := host.ResolveStateDbPath(model.HostTypeVSCode)
+	stable, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	codeDir := filepath.Dir(filepath.Dir(filepath.Dir(stable)))
 	insiders := filepath.Join(filepath.Dir(codeDir), "Code - Insiders", "User", "globalStorage", "state.vscdb")
 	layout := func(id string) map[string]any {
@@ -253,7 +254,7 @@ func TestSessionReferenceOnlyDiscoveryPreservesMutationPriority(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	first := "11111111-2222-3333-4444-555555555555"
 	second := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{map[string]any{"type": "pane", "cascadeId": first}, map[string]any{"type": "pane", "cascadeId": second}}}}}})
@@ -286,7 +287,7 @@ func TestSessionReferencesMalformedLayoutIsIncomplete(t *testing.T) {
 	if refs := collectSessionReferences(svc); refs.incomplete {
 		t.Fatal("absent hosts must not be treated as errors")
 	}
-	path, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	sessionStateFixture(t, path, map[string]any{"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": `{"rootNode":{"type":"split","children":42}}`}})
 	if refs := collectSessionReferences(svc); !refs.incomplete {
 		t.Fatal("malformed layout reported as complete")
@@ -323,7 +324,7 @@ func TestSessionReferencesCLIHistoryJSONValues(t *testing.T) {
 	}
 
 	writeSessionFixture(t, path, fmt.Sprintf(`{"sessionId":%q}`+"\n", fallback))
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(idePath)), "workspaceStorage", "test", "state.vscdb")
 	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": fallback})
 	app := filepath.Join(home, "app")
@@ -351,12 +352,12 @@ func TestSessionReferencesIgnoreWeakVSCodeFingerprint(t *testing.T) {
 	appID := "11111111-2222-3333-4444-555555555555"
 	ideID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	vsID := "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
-	vsPath, _ := host.ResolveStateDbPath(model.HostTypeVSCode)
+	vsPath, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	sessionStateFixture(t, vsPath, map[string]any{
 		"unrelated":           []string{appID, ideID},
 		"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": vsID}}},
 	})
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": ideID}}}})
 	root := filepath.Join(home, "app")
 	for _, id := range []string{appID, ideID, vsID} {
@@ -392,7 +393,7 @@ func TestSessionReferencesTranscriptProbeErrors(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	id := "11111111-2222-3333-4444-555555555555"
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": id}}}})
 	root := filepath.Join(home, "app")
 	logs := filepath.Join(root, "brain", id, ".system_generated", "logs")
@@ -440,7 +441,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	priorityID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	unrelated := "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
 	partialID := "cccccccc-dddd-eeee-ffff-000000000000"
-	idePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +449,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM ItemTable WHERE key = 'google.google-antigravity'`); err != nil {
 		t.Fatal(err)
 	}
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	entry := func(id string) []byte {
 		row := codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(codec.EncodeStringField(1, unrelated)))
 		return codec.EncodeLengthDelimited(1, append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, row)...))
@@ -495,7 +496,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM ItemTable WHERE key IN ('broken.trajectorySummaries', 'bad.prioritizedTrajectories', 'large.trajectorySummaries', 'google.google-antigravity')`); err != nil {
 		t.Fatal(err)
 	}
-	vsPath, _ := host.ResolveStateDbPath(model.HostTypeVSCode)
+	vsPath, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(vsPath)), "workspaceStorage", "test", "state.vscdb")
 	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
 	if err := svc.DeleteSession(id); err != nil {
@@ -524,7 +525,7 @@ func TestSessionCatalogDeclaredHostSources(t *testing.T) {
 		writeSessionFixture(t, filepath.Join(root, "conversations", tc.id+".pb"), "physical")
 		writeSessionFixture(t, filepath.Join(root, "brain", tc.id, "custom-meta.json"), fmt.Sprintf(`{"hostClient":%q}`, tc.client))
 	}
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{layoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{
 		map[string]any{"type": "pane", "cascadeId": "declared-vscode"},
 		map[string]any{"type": "pane", "cascadeId": "declared-app"},
@@ -597,7 +598,7 @@ func TestSessionCatalogAppSummaryErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "agyhub_summaries_proto.pb")
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	entry := append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, codec.EncodeStringField(1, "title"))...)
 	valid := codec.EncodeLengthDelimited(1, entry)
 	if err := os.WriteFile(path, append(valid, 0x80), 0600); err != nil {
@@ -696,7 +697,7 @@ func TestSessionReferencesIncompleteAndCLIFallback(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	idePath, _ := host.ResolveStateDbPath(model.HostTypeIDE)
+	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	writeSessionFixture(t, idePath, "not sqlite")
 	root := filepath.Join(home, "cli")
 	id := "11111111-2222-3333-4444-555555555555"

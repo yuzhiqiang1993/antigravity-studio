@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -85,7 +86,7 @@ func TestSessionMutationAllowsMultipleHostReferences(t *testing.T) {
 	root, id := filepath.Join(home, "app"), "multi-host-session"
 	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeVSCode} {
-		statePath, err := host.ResolveStateDbPath(hostType)
+		statePath, err := statedb.ResolveStateDbPath(hostType)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +118,7 @@ func TestSessionMutationDoesNotRejectOtherRootMetadata(t *testing.T) {
 			meta := filepath.Join(app, "brain", id, "custom-meta.json")
 			writeSessionFixture(t, meta, `{"customTitle":"unchanged"}`)
 			writeSessionFixture(t, filepath.Join(ide, "brain", id, "custom-meta.json"), later)
-			statePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+			statePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,13 +146,13 @@ func TestSharedIDEMutationsOffline(t *testing.T) {
 	app, ide := filepath.Join(home, "app"), filepath.Join(home, "ide")
 	id := "shared-offline-session"
 	writeSessionFixture(t, filepath.Join(app, "conversations", id+".pb"), "physical")
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	workspace := codec.EncodeStringField(1, "file:///old")
 	summary := append(codec.EncodeStringField(1, "old"), codec.EncodeLengthDelimited(9, workspace)...)
 	entry := append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, summary)...)
 	appIndex := filepath.Join(app, "agyhub_summaries_proto.pb")
 	writeSessionFixture(t, appIndex, string(codec.EncodeLengthDelimited(1, entry)))
-	statePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	statePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +229,7 @@ func TestSessionPinIgnoresUnrelatedReferenceReadFailure(t *testing.T) {
 	}
 	root, id := filepath.Join(home, "app"), "ordinary-session"
 	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
-	statePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	statePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +338,7 @@ func TestDeleteUsesVisibleCandidateInsteadOfTombstonedPhysicalRoot(t *testing.T)
 	writeSessionFixture(t, stale, "tombstoned physical data")
 	writeSessionFixture(t, filepath.Join(hidden, ".trash", "deleted_sessions.txt"), id+"\n")
 	writeSessionFixture(t, filepath.Join(visible, "brain", id, "custom-meta.json"), `{"hostClient":"app"}`)
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	summary := codec.EncodeStringField(1, "visible")
 	entry := append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, summary)...)
 	index := codec.EncodeLengthDelimited(1, entry)
@@ -408,7 +409,7 @@ func TestDeleteSharedIDESession(t *testing.T) {
 				writeSessionFixture(t, filepath.Join(ide, "conversations", id+".pb"), "other physical copy")
 				writeSessionFixture(t, filepath.Join(ide, ".trash", "deleted_sessions.txt"), id+"\n")
 			}
-			codec := &host.ProtobufCodec{}
+			codec := &statedb.ProtobufCodec{}
 			entry := func(id string, ide bool) []byte {
 				summary := codec.EncodeStringField(1, "title")
 				if ide {
@@ -434,7 +435,7 @@ func TestDeleteSharedIDESession(t *testing.T) {
 			} else {
 				writeSessionFixture(t, ideAnnotation, `title: "shared"`)
 			}
-			idePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+			idePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -487,13 +488,13 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	for _, sessionID := range []string{id, vscode} {
 		writeSessionFixture(t, filepath.Join(root, "conversations", sessionID+".pb"), "physical")
 	}
-	statePath, err := host.ResolveStateDbPath(model.HostTypeVSCode)
+	statePath, err := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	if err != nil {
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb")
 	workspaceDB := sessionStateFixture(t, workspace, map[string]any{"lastConversationId": vscode})
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	entry := func(sessionID string) []byte {
 		summary := codec.EncodeStringField(1, "old title")
 		return codec.EncodeLengthDelimited(1, append(codec.EncodeStringField(1, sessionID), codec.EncodeLengthDelimited(2, summary)...))
@@ -636,7 +637,7 @@ func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(appRoot, "conversations", id+".db"), "physical")
 	writeSessionFixture(t, filepath.Join(appRoot, "brain", id, "custom-meta.json"), `{"hostClient":"app"}`)
 
-	statePath, err := host.ResolveStateDbPath(model.HostTypeVSCode)
+	statePath, err := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +758,7 @@ func TestMoveSessionWorkspaceUnifiedHostPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	oldBlob := append(
 		codec.EncodeStringField(6, id),
 		append(codec.EncodeStringField(18, "outside-of-project"), codec.EncodeStringField(7, "file:///old/workspace")...)...,
@@ -881,7 +882,7 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec := &host.ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	oldBlob := append(codec.EncodeStringField(6, id), codec.EncodeStringField(7, "file:///old/project")...)
 	if _, err := db.Exec(`CREATE TABLE trajectory_metadata_blob (id text DEFAULT "main", data blob, PRIMARY KEY (id));
 		INSERT INTO trajectory_metadata_blob VALUES ('main', ?);`, oldBlob); err != nil {
@@ -901,13 +902,13 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 	sdb.Close()
 
 	// 2. 模拟 IDE 与 VS Code 的 state.vscdb 中同时记录该会话引用（引发多宿主引用）
-	ideStatePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	ideStatePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(ideStatePath)), "workspaceStorage", "ws-ide", "state.vscdb"), map[string]any{"lastConversationId": id})
 
-	vscodeStatePath, err := host.ResolveStateDbPath(model.HostTypeVSCode)
+	vscodeStatePath, err := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	if err != nil {
 		t.Fatal(err)
 	}

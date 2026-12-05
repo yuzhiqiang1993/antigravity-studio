@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -69,7 +69,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 元数据更新失败: %w", r.rootDir, metaErr))
 			continue
 		}
-		if err := session.UpdateSummaryTitle(r.rootDir, sessionID, newTitle, host.RewriteSessionRawSummaryTitle); err != nil {
+		if err := session.UpdateSummaryTitle(r.rootDir, sessionID, newTitle, statedb.RewriteSessionRawSummaryTitle); err != nil {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 汇总库更新失败: %w", r.rootDir, err))
 		}
 		updatedCount++
@@ -200,7 +200,7 @@ func sessionIndexScope(root sessionRoot) (sessionrpc.ScopedSessionIndex, error) 
 	}
 	scope := sessionrpc.ScopedSessionIndex{Source: root.sourceType, RootDir: filepath.Clean(rootDir)}
 	if root.sourceType == model.SessionSourceIDE {
-		scope.IDEStateDB, err = host.ResolveStateDbPath(model.HostTypeIDE)
+		scope.IDEStateDB, err = statedb.ResolveStateDbPath(model.HostTypeIDE)
 	}
 	return scope, err
 }
@@ -226,7 +226,7 @@ func syncHostSessionRename(root sessionRoot, ideScope *sessionrpc.ScopedSessionI
 		return indexErr
 	}
 	for _, kind := range []model.HostType{model.HostTypeIDE, model.HostTypeVSCode} {
-		path, err := host.ResolveStateDbPath(kind)
+		path, err := statedb.ResolveStateDbPath(kind)
 		if err != nil {
 			return err
 		}
@@ -252,7 +252,7 @@ func syncHostSessionWorkspace(root sessionRoot, ideScope *sessionrpc.ScopedSessi
 	}
 
 	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeVSCode} {
-		if statePath, err := host.ResolveStateDbPath(hostType); err == nil && statePath != "" {
+		if statePath, err := statedb.ResolveStateDbPath(hostType); err == nil && statePath != "" {
 			if ideScope != nil && ideScope.IDEStateDB == statePath {
 				continue
 			}
