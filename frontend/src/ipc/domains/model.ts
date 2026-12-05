@@ -1,6 +1,6 @@
 import { StudioService } from "../../mygo";
 import type {
-  EffectiveContextProfile,
+
   ModelCompressionPolicy,
   ModelTestRequest,
   ModelTestResult,
@@ -59,18 +59,6 @@ export const modelApi = {
     return (await StudioService.getOfficialCatalogModified()) || '';
   },
 
-  resolveModelContextProfiles: async (
-    modelIDs: string[],
-  ): Promise<Record<string, EffectiveContextProfile>> => {
-    if (!Array.isArray(modelIDs) || modelIDs.length === 0) return {};
-    try {
-      const res = await StudioService.resolveModelContextProfiles(modelIDs);
-      return res && typeof res === 'object' ? res : {};
-    } catch (err) {
-      console.warn('[IPC] resolveModelContextProfiles fallback:', err);
-      return {};
-    }
-  },
 
   saveProviderWithBindings: async (provider: Provider, bindings: ProviderModelBinding[]): Promise<void> => {
     await StudioService.saveProviderWithBindings(provider, bindings);
