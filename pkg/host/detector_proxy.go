@@ -130,11 +130,8 @@ func (m *HostManager) injectSettingsProxy(
 	return delivered, nil
 }
 
-func activeIntegrationHosts() ([]model.HostType, error) {
-	return activeIntegrationHostsFrom(GetDefaultOwnershipStore())
-}
-
-func activeIntegrationHostsFrom(store *HostOwnershipStore) ([]model.HostType, error) {
+// activeIntegrationHosts only includes hosts with a readable receipt and a managed endpoint.
+func activeIntegrationHosts(store *HostOwnershipStore) []model.HostType {
 	launch, _ := store.ReadLaunchReceipt()
 	ext, _ := store.ReadExtensionReceipt()
 	ide, _ := store.ReadIdeReceipt()
@@ -151,7 +148,7 @@ func activeIntegrationHostsFrom(store *HostOwnershipStore) ([]model.HostType, er
 	if launch != nil && launch.CliEndpoint != "" {
 		hosts = append(hosts, model.HostTypeCLI)
 	}
-	return hosts, nil
+	return hosts
 }
 
 func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port int) error {
@@ -159,12 +156,8 @@ func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port
 		return err
 	}
 	defer m.integrationMu.Unlock()
-	hosts, err := activeIntegrationHostsFrom(m.ownership())
-	if err != nil {
-		return err
-	}
 	var failures []error
-	for _, hostType := range hosts {
+	for _, hostType := range activeIntegrationHosts(m.ownership()) {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(failures, err)...)
 		}
@@ -264,13 +257,9 @@ func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, 
 		return 0, err
 	}
 	defer m.integrationMu.Unlock()
-	hosts, err := activeIntegrationHostsFrom(m.ownership())
-	if err != nil {
-		return 0, err
-	}
 	total := 0
 	var failures []error
-	for _, hostType := range hosts {
+	for _, hostType := range activeIntegrationHosts(m.ownership()) {
 		if err := ctx.Err(); err != nil {
 			return total, errors.Join(append(failures, err)...)
 		}

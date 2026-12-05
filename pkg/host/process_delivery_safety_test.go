@@ -119,8 +119,8 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 					t.Fatalf("disconnect: %v", err)
 				}
 				assertDelivery(DefaultCloudCodeEndpoint)
-				if hosts, err := activeIntegrationHosts(); err != nil || len(hosts) != 0 {
-					t.Fatalf("disconnect retained receipts: %v %v", hosts, err)
+				if hosts := activeIntegrationHosts(manager.ownership()); len(hosts) != 0 {
+					t.Fatalf("disconnect retained receipts: %v", hosts)
 				}
 			})
 		}
@@ -169,8 +169,8 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 	if err := manager.RestoreProxyContext(ctx, model.HostTypeIDE, 9000); err != nil {
 		t.Fatalf("unrelated unknown hub blocked restore without LS: %v", err)
 	}
-	if hosts, err := activeIntegrationHosts(); err != nil || len(hosts) != 0 {
-		t.Fatalf("restore retained receipts: %v %v", hosts, err)
+	if hosts := activeIntegrationHosts(ownership); len(hosts) != 0 {
+		t.Fatalf("restore retained receipts: %v", hosts)
 	}
 	if checkProxyInSettings(settings, 9000) {
 		t.Fatal("restore retained gateway settings")
@@ -263,8 +263,8 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 				}
 				assertRestored := func() {
 					t.Helper()
-					if hosts, err := activeIntegrationHosts(); err != nil || len(hosts) != 0 {
-						t.Fatalf("restore retained receipts: %v %v", hosts, err)
+					if hosts := activeIntegrationHosts(ownership); len(hosts) != 0 {
+						t.Fatalf("restore retained receipts: %v", hosts)
 					}
 					if settings != "" {
 						var got, want map[string]any
