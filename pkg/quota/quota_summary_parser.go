@@ -16,22 +16,52 @@ type parsedQuotaBucket struct {
 	bucket      model.ModelQuotaInfo
 }
 
-// parseQuotaSummaryGroups 解析 retrieveUserQuotaSummary 响应为配额分组。
-//
-//   - 汇总中的 Claude / Anthropic / GPT / 3P 共享 claude 模型族，不改变模型目录分类；
-//   - 每个分组内按 5h / weekly 窗口归一化。
-func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
+type quotaSummaryPayload struct {
+	Groups              []model.QuotaGroup
+	BankedResets        []model.BankedQuotaReset
+	ModelAvailabilities map[string]model.ModelAvailabilityState
+}
+
+func parseQuotaSummaryResponse(body string) quotaSummaryPayload {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return nil
+		return quotaSummaryPayload{}
 	}
+	return parseQuotaSummaryObject(root)
+}
 
-	// 兼容 `{response:{...}}` 包装
+func parseQuotaSummaryObject(root map[string]any) quotaSummaryPayload {
+	root = quotaResponseObject(root)
+	groups := parseQuotaSummaryGroups(root)
+	if summary := nestedQuotaSummary(root); summary != nil {
+		root = summary
+	}
+	return quotaSummaryPayload{
+		Groups:              groups,
+		BankedResets:        parseBankedQuotaResets(root),
+		ModelAvailabilities: parseModelAvailabilities(root),
+	}
+}
+
+func quotaResponseObject(root map[string]any) map[string]any {
 	if nested, ok := root["response"].(map[string]any); ok {
-		root = nested
+		return nested
 	}
+	return root
+}
 
-	container := root
+func nestedQuotaSummary(root map[string]any) map[string]any {
+	for _, key := range []string{"quotaSummary", "quota_summary"} {
+		if nested, ok := root[key].(map[string]any); ok && nested != nil {
+			return nested
+		}
+	}
+	return nil
+}
+
+// parseQuotaSummaryGroups 归一化 5h / weekly 窗口，合并 Claude / Anthropic / GPT / 3P 模型族。
+func parseQuotaSummaryGroups(container map[string]any) []model.QuotaGroup {
+	// 保留分组与附属字段不同的旧包装规则：分组只下钻 quotaSummary。
 	if nested, ok := container["quotaSummary"].(map[string]any); ok {
 		container = nested
 	}

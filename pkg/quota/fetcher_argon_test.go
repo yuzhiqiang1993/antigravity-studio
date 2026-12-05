@@ -25,7 +25,7 @@ func TestParseQuotaSummaryUnifiedGeminiGroupOfOrder(t *testing.T) {
 		{claudeSummary, argonSummary, ordinaryGeminiSummary},
 	} {
 		body := `{"response":{"quotaSummary":{"groups":[` + strings.Join(entries, ",") + `]}}}`
-		groups := parseQuotaSummaryGroups(body)
+		groups := parseQuotaSummaryResponse(body).Groups
 		sortQuotaBuckets(groups)
 		if len(groups) != 2 {
 			t.Fatalf("unified groups = %+v", groups)
@@ -55,7 +55,7 @@ func TestParseQuotaSummaryMixedGeminiBuckets(t *testing.T) {
 	argon := `{"bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}`
 	for _, metadata := range []string{`"displayName":"Gemini Models",`, ""} {
 		for _, buckets := range []string{ordinary + "," + argon, argon + "," + ordinary} {
-			groups := parseQuotaSummaryGroups(`{"groups":[{` + metadata + `"buckets":[` + buckets + `]}]}`)
+			groups := parseQuotaSummaryResponse(`{"groups":[{` + metadata + `"buckets":[` + buckets + `]}]}`).Groups
 			if len(groups) != 1 || groups[0].ID != "gemini" || groups[0].Family != "gemini" || len(groups[0].Buckets) != 2 {
 				t.Fatalf("all Gemini buckets must stay in unified gemini group: %+v", groups)
 			}
@@ -70,7 +70,7 @@ func TestParseQuotaSummaryGeminiWeeklyOnly(t *testing.T) {
 		`{"groups":{"gemini-4":{"weekly":{"remainingFraction":0.17}}}}`,
 		`{"buckets":[{"family":"gemini","bucketId":"gemini-argon-wtu-weekly","remainingFraction":0.17}]}`,
 	} {
-		groups := parseQuotaSummaryGroups(body)
+		groups := parseQuotaSummaryResponse(body).Groups
 		if len(groups) != 1 || groups[0].ID != "gemini" || groups[0].Family != "gemini" || len(groups[0].Buckets) != 1 {
 			t.Fatalf("weekly-only summary = %+v for %s", groups, body)
 		}
@@ -87,7 +87,7 @@ func TestParseQuotaSummaryLegacyAndSameFamilyWindows(t *testing.T) {
 		"native split windows": `{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.8}]},{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.4}]}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			groups := parseQuotaSummaryGroups(body)
+			groups := parseQuotaSummaryResponse(body).Groups
 			sortQuotaBuckets(groups)
 			if len(groups) != 1 || groups[0].ID != "gemini" || len(groups[0].Buckets) != 2 {
 				t.Fatalf("legacy/same-family grouping = %+v", groups)
@@ -99,7 +99,7 @@ func TestParseQuotaSummaryLegacyAndSameFamilyWindows(t *testing.T) {
 			}
 		})
 	}
-	groups := parseQuotaSummaryGroups(`{"buckets":[{"family":"gpt","id":"shared","remainingFraction":0.2},{"family":"anthropic","id":"shared","window":"weekly","remainingFraction":0.3}]}`)
+	groups := parseQuotaSummaryResponse(`{"buckets":[{"family":"gpt","id":"shared","remainingFraction":0.2},{"family":"anthropic","id":"shared","window":"weekly","remainingFraction":0.3}]}`).Groups
 	if len(groups) != 1 || groups[0].ID != "claude" || groups[0].Buckets[0].Window != model.QuotaWindowFiveHour || groups[0].Buckets[1].ID != "shared#2" {
 		t.Fatalf("flat default/third-party merge/duplicate IDs changed: %+v", groups)
 	}
@@ -164,7 +164,7 @@ func TestParseModelQuotasArgonAndDisabled(t *testing.T) {
 }
 
 func TestParseModelQuotasUnifiedGeminiWindow(t *testing.T) {
-	groups := parseQuotaSummaryGroups(`{"groups":[` + ordinaryGeminiSummary + `,` + claudeSummary + `]}`)
+	groups := parseQuotaSummaryResponse(`{"groups":[` + ordinaryGeminiSummary + `,` + claudeSummary + `]}`).Groups
 	if len(groups) != 2 {
 		t.Fatalf("expected 2 unified groups: %+v", groups)
 	}
@@ -313,7 +313,7 @@ func TestParseQuotaSummaryAndModelsUltraSharedDescriptionWithArgon(t *testing.T)
 			}
 		]
 	}`
-	groups := parseQuotaSummaryGroups(summaryJSON)
+	groups := parseQuotaSummaryResponse(summaryJSON).Groups
 	if len(groups) != 2 {
 		t.Fatalf("expected 2 groups (gemini, claude), got %+v", groups)
 	}
@@ -350,7 +350,7 @@ func TestRefreshWindowLabelAndFreshDefaultSummaryReconciliation(t *testing.T) {
 			]
 		}
 	}`
-	groups := parseQuotaSummaryGroups(summaryJSON)
+	groups := parseQuotaSummaryResponse(summaryJSON).Groups
 	if len(groups) != 1 || len(groups[0].Buckets) != 2 {
 		t.Fatalf("expected 1 group with 2 buckets from refreshWindowLabel, got: %+v", groups)
 	}
@@ -391,7 +391,7 @@ func TestReconcileSummaryGroupsWindowMatchingAndSharedGemini(t *testing.T) {
 			]
 		}]
 	}`
-	groups := parseQuotaSummaryGroups(summaryBothFresh)
+	groups := parseQuotaSummaryResponse(summaryBothFresh).Groups
 	modelsWeeklyOnly := parseModelQuotas(`{
 		"models": {
 			"gemini-4-neon": {"displayName": "Gemini 4 Neon", "quotaInfo": {"remainingFraction": 0.41, "resetTime": "` + weeklyISO + `"}}
@@ -406,7 +406,7 @@ func TestReconcileSummaryGroupsWindowMatchingAndSharedGemini(t *testing.T) {
 	}
 
 	// 2. Gemini 4 编排器模型消耗统一归入 gemini 组对口修正对应窗口。
-	groupsShared := parseQuotaSummaryGroups(summaryBothFresh)
+	groupsShared := parseQuotaSummaryResponse(summaryBothFresh).Groups
 	modelsSharedArgon := parseModelQuotas(`{
 		"models": {
 			"gemini-pro-orchestrator-argon": {"displayName": "Orchestrator (Argon)", "quotaInfo": {"remainingFraction": 0.73, "resetTime": "` + fiveHourISO + `"}}
