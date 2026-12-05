@@ -246,21 +246,49 @@ func (s *AccountQuotaSnapshot) InheritTierMetadata(existing AccountQuotaSnapshot
 	}
 }
 
+// AvailabilityProbeStatus 描述反重力 TOS 服务可用性推理探针的判定结论。
+type AvailabilityProbeStatus string
+
+const (
+	AvailabilityProbeNone                 AvailabilityProbeStatus = ""
+	AvailabilityProbeAvailable            AvailabilityProbeStatus = "available"
+	AvailabilityProbeSuspended            AvailabilityProbeStatus = "suspended"
+	AvailabilityProbeVerificationRequired AvailabilityProbeStatus = "verification_required"
+	AvailabilityProbeRestricted           AvailabilityProbeStatus = "restricted"
+	AvailabilityProbeExpired              AvailabilityProbeStatus = "expired"
+	AvailabilityProbeInconclusive         AvailabilityProbeStatus = "inconclusive"
+)
+
 // QuotaRefreshResult 单个账号配额刷新的结果明细。
 //
 // 供 `StudioService.RefreshQuotas` 向前端返回每个账号的真实拉取结果，
 // 让 UI 能明确提示「哪些账号成功、哪些失败、哪些已跳过及原因」。
 type QuotaRefreshResult struct {
-	AccountID   string  `json:"accountId"`
-	Email       string  `json:"email"`
-	Success     bool    `json:"success"`
-	Skipped     bool    `json:"skipped,omitempty"`
-	Message     string  `json:"message,omitempty"`
-	GroupCount  int     `json:"groupCount"`
-	ModelCount  int     `json:"modelCount"`
-	IsForbidden bool    `json:"isForbidden"`
-	TierName    *string `json:"tierName,omitempty"`
-	FetchedAt   int64   `json:"fetchedAt"`
+	AccountID    string                  `json:"accountId"`
+	Email        string                  `json:"email"`
+	Success      bool                    `json:"success"`
+	Skipped      bool                    `json:"skipped,omitempty"`
+	Message      string                  `json:"message,omitempty"`
+	GroupCount   int                     `json:"groupCount"`
+	ModelCount   int                     `json:"modelCount"`
+	IsForbidden  bool                    `json:"isForbidden"`
+	TierName     *string                 `json:"tierName,omitempty"`
+	FetchedAt    int64                   `json:"fetchedAt"`
+	ProbeExecuted bool                   `json:"probeExecuted,omitempty"`
+	ProbeStatus  AvailabilityProbeStatus `json:"probeStatus,omitempty"`
+	ProbeMessage string                  `json:"probeMessage,omitempty"`
+}
+
+// AccountAvailabilityCheckResult 单个账号反重力 TOS 服务可用性检测结果。
+type AccountAvailabilityCheckResult struct {
+	AccountID              string                  `json:"accountId"`
+	Email                  string                  `json:"email"`
+	Status                 AvailabilityProbeStatus `json:"status"`
+	ModelID                string                  `json:"modelId,omitempty"`
+	Message                string                  `json:"message,omitempty"`
+	RawError               string                  `json:"rawError,omitempty"`
+	RestoredFromSuspension bool                    `json:"restoredFromSuspension,omitempty"`
+	CheckedAt              int64                   `json:"checkedAt"`
 }
 
 // QuotaRefreshState 是调度器的实时状态；时间戳为 Unix 毫秒，不触发上游请求。

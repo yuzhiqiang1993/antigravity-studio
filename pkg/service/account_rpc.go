@@ -259,7 +259,7 @@ func refreshQuotaAfterSignIn(s *StudioService, acc *model.AccountInfo) {
 	}
 	accountID := acc.ID
 	s.spawnBackground(false, false, func(ctx context.Context) {
-		if _, err := s.quotaService.refreshAccount(ctx, accountID, false); err != nil {
+		if _, err := s.quotaService.refreshAccount(ctx, accountID, false, nil); err != nil {
 			log.Printf("[Quota] 账号 %s 登录后首次额度刷新失败: %v", accountID, err)
 		}
 	})

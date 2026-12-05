@@ -432,39 +432,8 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 
 func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	if shouldProbeInference(ctx) {
-		if probeModel := selectProbeModel(q.models); probeModel != "" {
-			host := network.EffectiveCloudCodeBaseURL()
-			for attempt := 0; attempt < 2; attempt++ {
-				probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
-				body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
-				probeCancel()
-				if err != nil {
-					if ctx.Err() != nil {
-						break
-					}
-					log.Printf("[Quota] %s (%s) streamGenerateContent 探针异常 (%s, model=%s, attempt=%d): %v",
-						q.account.Profile.Email, q.account.ID, host, probeModel, attempt+1, err)
-					evictIdleConnections(q.client)
-					continue
-				}
-				if IsFatalAccountProbeError(body, status) {
-					return q.forbidden(body), nil
-				}
-				if status == http.StatusOK {
-					if network.CompletedCloudCodeProbe(body) {
-						markInferenceProbeVerified(ctx)
-					} else {
-						log.Printf("[Quota] %s (%s) streamGenerateContent 探针响应未完成 (%s, model=%s): %s",
-							q.account.Profile.Email, q.account.ID, host, probeModel, network.SummarizeCloudCodeErrorBody(body, 200))
-					}
-					break
-				}
-				log.Printf("[Quota] %s (%s) streamGenerateContent 探针 HTTP %d (%s, model=%s, attempt=%d): %s",
-					q.account.Profile.Email, q.account.ID, status, host, probeModel, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
-				if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
-					break
-				}
-			}
+		if snap, err := q.runStage4InferenceProbe(ctx); snap != nil || err != nil {
+			return snap, err
 		}
 	}
 
@@ -506,4 +475,100 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 	// 模型身份来自上游观测，不依赖账号额度快照是否随后提交。
 	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
 	return snapshot, nil
+}
+
+func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
+	probeModel := selectProbeModel(q.models)
+	if probeModel == "" {
+		recordInferenceProbeOutcome(ctx, ProbeOutcome{
+			Executed: false,
+			Status:   model.AvailabilityProbeInconclusive,
+			Message:  "未找到可用于探测的轻量文本模型",
+		})
+		return nil, nil
+	}
+	host := network.EffectiveCloudCodeBaseURL()
+	var lastMsg string
+	for attempt := 0; attempt < 2; attempt++ {
+		probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
+		body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
+		probeCancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastMsg = fmt.Sprintf("推理探针请求异常: %v", err)
+			log.Printf("[Quota] %s (%s) streamGenerateContent 探针异常 (%s, model=%s, attempt=%d): %v",
+				q.account.Profile.Email, q.account.ID, host, probeModel, attempt+1, err)
+			evictIdleConnections(q.client)
+			continue
+		}
+		if IsFatalAccountProbeError(body, status) {
+			snap := q.forbidden(body)
+			recordInferenceProbeOutcome(ctx, ProbeOutcome{
+				Executed: true,
+				Status:   model.AvailabilityProbeSuspended,
+				ModelID:  probeModel,
+				Message:  defaultProbeMessage(model.AvailabilityProbeSuspended),
+				RawError: derefString(snap.ErrorMessage),
+			})
+			return snap, nil
+		}
+		if status == http.StatusUnauthorized {
+			return nil, errQuotaUnauthorized()
+		}
+		if status == http.StatusForbidden && !network.IsCloudCodeInsufficientScope(body) && hasValidationChallengeMarker(body) {
+			snap := q.forbidden(body)
+			st := classifyForbiddenProbeReason(snap.IneligibleReason, body)
+			recordInferenceProbeOutcome(ctx, ProbeOutcome{
+				Executed: true,
+				Status:   st,
+				ModelID:  probeModel,
+				Message:  defaultProbeMessage(st),
+				RawError: derefString(snap.ErrorMessage),
+			})
+			return snap, nil
+		}
+		if status == http.StatusOK {
+			if network.CompletedCloudCodeProbe(body) {
+				markInferenceProbeVerified(ctx)
+				recordInferenceProbeOutcome(ctx, ProbeOutcome{
+					Executed: true,
+					Status:   model.AvailabilityProbeAvailable,
+					ModelID:  probeModel,
+					Message:  defaultProbeMessage(model.AvailabilityProbeAvailable),
+				})
+			} else {
+				lastMsg = "推理探针流式响应未正常完成"
+				log.Printf("[Quota] %s (%s) streamGenerateContent 探针响应未完成 (%s, model=%s): %s",
+					q.account.Profile.Email, q.account.ID, host, probeModel, network.SummarizeCloudCodeErrorBody(body, 200))
+			}
+			break
+		}
+		lastMsg = summarizeInconclusiveHTTPStatus(status, body)
+		log.Printf("[Quota] %s (%s) streamGenerateContent 探针 HTTP %d (%s, model=%s, attempt=%d): %s",
+			q.account.Profile.Email, q.account.ID, status, host, probeModel, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
+		if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+			break
+		}
+	}
+	if !isInferenceProbeVerified(ctx) {
+		if lastMsg == "" {
+			lastMsg = defaultProbeMessage(model.AvailabilityProbeInconclusive)
+		}
+		recordInferenceProbeOutcome(ctx, ProbeOutcome{
+			Executed: true,
+			Status:   model.AvailabilityProbeInconclusive,
+			ModelID:  probeModel,
+			Message:  lastMsg,
+		})
+	}
+	return nil, nil
+}
+
+func derefString(ptr *string) string {
+	if ptr == nil {
+		return ""
+	}
+	return *ptr
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -32,6 +31,7 @@ type QuotaService struct {
 	refreshCalls              map[string]*quotaRefreshCall
 	manualSlots               chan struct{}
 	singleSlots               chan struct{}
+	probeBatchSlots           chan struct{}
 	accountStore              *store.AccountStore
 	refresher                 *quota.Refresher
 	proxyServer               *proxy.Server
@@ -44,17 +44,20 @@ type QuotaService struct {
 }
 
 type quotaRefreshCall struct {
-	probe       bool
-	explicit    bool
-	skipped     bool
-	skipReason  string
-	done        chan struct{}
-	snapshot    *model.AccountQuotaSnapshot
-	err         error
-	requestedAt time.Time
+	probe        bool
+	forceProbe   bool
+	explicit     bool
+	skipped      bool
+	skipReason   string
+	done         chan struct{}
+	snapshot     *model.AccountQuotaSnapshot
+	probeOutcome quota.ProbeOutcome
+	err          error
+	requestedAt  time.Time
 }
 
 type quotaRefreshBatch struct {
+	probe   bool
 	done    chan struct{}
 	calls   map[string]*quotaRefreshCall
 	results map[string]model.QuotaRefreshResult
@@ -88,8 +91,9 @@ func NewQuotaService(
 	service := &QuotaService{
 		baseCtx:      baseCtx,
 		cancel:       cancel,
-		manualSlots:  make(chan struct{}, 2),
-		singleSlots:  make(chan struct{}, 2),
+		manualSlots:     make(chan struct{}, 2),
+		singleSlots:     make(chan struct{}, 2),
+		probeBatchSlots: make(chan struct{}, 1),
 		accountStore: accountStore,
 		proxyServer:  proxyServer,
 		accountPool:  accountPool,
@@ -139,78 +143,13 @@ func (s *QuotaService) spawnSharedRefresh(fn func(parent context.Context)) bool 
 }
 
 func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRefreshResult, error) {
-	if s == nil || s.accountStore == nil || s.refresher == nil {
-		return nil, fmt.Errorf("quota service not initialized")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s.refreshMu.Lock()
-	batch := s.refreshAll
-	if batch == nil {
-		accounts := s.accountStore.GetAccounts()
-		quotas := s.accountStore.QuotasSnapshotReadOnly()
-		pending := make([]model.AccountInfo, 0, len(accounts))
-		results := make(map[string]model.QuotaRefreshResult, len(accounts))
-		for _, account := range accounts {
-			var snap *model.AccountQuotaSnapshot
-			if existing, ok := quotas[account.ID]; ok {
-				snap = &existing
-			}
-			if reason := batchSkipReason(account, snap); reason != "" {
-				results[account.ID] = skippedQuotaRefreshWithReason(account, reason)
-				continue
-			}
-			pending = append(pending, account)
-		}
-		if len(pending) == 0 {
-			s.refreshMu.Unlock()
-			return results, nil
-		}
-		batch = &quotaRefreshBatch{
-			done:    make(chan struct{}),
-			calls:   make(map[string]*quotaRefreshCall, len(pending)),
-			results: results,
-		}
-		s.refreshAll = batch
-		calls := make([]*quotaRefreshCall, len(pending))
-		owned := make([]bool, len(pending))
-		// 入队前预留待刷新账号；单刷可以复用排队中及本批次已完成的账号任务。
-		for i, account := range pending {
-			calls[i], owned[i] = s.quotaCallLocked(account.ID, false, false)
-			batch.calls[account.ID] = calls[i]
-		}
-		if !s.spawnSharedRefresh(func(parent context.Context) {
-			batchCtx, batchCancel := context.WithTimeout(parent, 3*time.Minute)
-			defer batchCancel()
-			s.runQuotaBatch(batchCtx, batch, pending, calls, owned)
-		}) {
-			s.refreshAll = nil
-			for i, account := range pending {
-				if owned[i] {
-					close(calls[i].done)
-					delete(s.refreshCalls, account.ID)
-				}
-			}
-			close(batch.done)
-			s.refreshMu.Unlock()
-			return nil, context.Canceled
-		}
-	}
-	s.refreshMu.Unlock()
-
-	select {
-	case <-batch.done:
-		return maps.Clone(batch.results), nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return s.RefreshAllWithOptions(ctx, false)
 }
 
 // quotaCallLocked 要求持有 refreshMu。已完成任务仅保留至本次全刷结束，不是时间缓存。
-func (s *QuotaService) quotaCallLocked(accountID string, probe, explicit bool) (*quotaRefreshCall, bool) {
+func (s *QuotaService) quotaCallLocked(accountID string, probe, forceProbe, explicit bool) (*quotaRefreshCall, bool) {
 	canReuse := func(call *quotaRefreshCall) bool {
-		if call == nil || (probe && !call.probe) || (explicit && call.skipped) {
+		if call == nil || (probe && !call.probe) || (forceProbe && !call.forceProbe) || (explicit && call.skipped) {
 			return false
 		}
 		return true
@@ -232,7 +171,7 @@ func (s *QuotaService) quotaCallLocked(accountID string, probe, explicit bool) (
 	if s.refreshCalls == nil {
 		s.refreshCalls = make(map[string]*quotaRefreshCall)
 	}
-	call := &quotaRefreshCall{probe: probe, explicit: explicit, done: make(chan struct{}), requestedAt: time.Now()}
+	call := &quotaRefreshCall{probe: probe, forceProbe: forceProbe, explicit: explicit, done: make(chan struct{}), requestedAt: time.Now()}
 	s.refreshCalls[accountID] = call
 	return call, true
 }
@@ -248,7 +187,7 @@ func (s *QuotaService) markCallSkippedIfBatch(call *quotaRefreshCall, reason str
 	return true
 }
 
-func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter bool) {
+func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter, probeBatch bool) {
 	if slots == nil {
 		slots = s.manualSlots
 	}
@@ -263,7 +202,15 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 					break
 				}
 			}
-			if batchJitter && !waitManualBatchJitter(ctx) {
+			jitterOK := true
+			if batchJitter {
+				if probeBatch {
+					jitterOK = waitAvailabilityBatchJitter(ctx)
+				} else {
+					jitterOK = waitManualBatchJitter(ctx)
+				}
+			}
+			if !jitterOK {
 				call.err = ctx.Err()
 			} else {
 				latest, err := s.accountStore.GetAccount(ctx, account.ID)
@@ -274,10 +221,12 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 				} else if reason := s.batchSkipReasonFor(*latest); reason != "" && s.markCallSkippedIfBatch(call, reason) {
 					// 排队或抖动期间账号转为需重登或已封禁，跳过批量上游拉取。
 				} else {
-					if call.probe && s.restricted(*latest) {
-						ctx = quota.WithInferenceProbe(ctx)
+					if call.forceProbe || (call.probe && s.restricted(*latest)) {
+						runCtx := quota.WithInferenceProbe(ctx)
+						call.snapshot, call.probeOutcome, _, call.err = s.refresher.RefreshAccountSinceWithProbe(runCtx, *latest, call.requestedAt)
+					} else {
+						call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
 					}
-					call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
 					if s.onUpstreamOutcome != nil && ctx.Err() == nil {
 						s.onUpstreamOutcome(latest, call.err)
 					}
@@ -299,6 +248,10 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBatch, accounts []model.AccountInfo, calls []*quotaRefreshCall, owned []bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	slots := s.manualSlots
+	if batch.probe && s.probeBatchSlots != nil {
+		slots = s.probeBatchSlots
+	}
 	for i, account := range accounts {
 		call := calls[i]
 		owner := owned[i]
@@ -306,7 +259,7 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 		go func(idx int, account model.AccountInfo, call *quotaRefreshCall, owner bool) {
 			defer wg.Done()
 			if owner {
-				s.runQuotaCall(ctx, account, call, s.manualSlots, idx > 0 && len(accounts) > 1)
+				s.runQuotaCall(ctx, account, call, slots, idx > 0 && len(accounts) > 1, batch.probe)
 			}
 			var result model.QuotaRefreshResult
 			select {
@@ -315,8 +268,10 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 					result = skippedQuotaRefreshWithReason(account, call.skipReason)
 				} else if call.err != nil {
 					result = failedQuotaRefresh(account, call.snapshot, call.err)
+					applyProbeOutcomeToRefreshResult(&result, call.probeOutcome)
 				} else {
 					result = successfulQuotaRefresh(account, call.snapshot)
+					applyProbeOutcomeToRefreshResult(&result, call.probeOutcome)
 				}
 			case <-ctx.Done():
 				result = failedQuotaRefresh(account, nil, ctx.Err())
@@ -369,10 +324,10 @@ func (s *QuotaService) restricted(account model.AccountInfo) bool {
 }
 
 func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
-	return s.refreshAccount(ctx, accountID, true)
+	return s.refreshAccount(ctx, accountID, true, nil)
 }
 
-func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, explicit bool) (*model.QuotaRefreshResult, error) {
+func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, explicit bool, probeOverride *bool) (*model.QuotaRefreshResult, error) {
 	if s == nil || s.accountStore == nil || s.refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
@@ -385,14 +340,19 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 		return &result, err
 	}
 	probe := explicit && s.restricted(*account)
+	forceProbe := false
+	if probeOverride != nil {
+		probe = *probeOverride
+		forceProbe = *probeOverride
+	}
 	s.refreshMu.Lock()
-	call, owner := s.quotaCallLocked(account.ID, probe, true)
+	call, owner := s.quotaCallLocked(account.ID, probe, forceProbe, true)
 	s.refreshMu.Unlock()
 	if owner {
 		run := func(parent context.Context) {
 			callCtx, cancel := context.WithTimeout(parent, 45*time.Second)
 			defer cancel()
-			s.runQuotaCall(callCtx, *account, call, s.singleSlots, false)
+			s.runQuotaCall(callCtx, *account, call, s.singleSlots, false, false)
 		}
 		if explicit {
 			// RPC 等待者取消不应取消共享任务，但应用关闭（Close）会统一取消并等待。
@@ -420,9 +380,11 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 			return nil, fmt.Errorf("保存配额失败: %w", call.err)
 		}
 		result := failedQuotaRefresh(*account, nil, call.err)
+		applyProbeOutcomeToRefreshResult(&result, call.probeOutcome)
 		return &result, call.err
 	}
 	result := successfulQuotaRefresh(*account, call.snapshot)
+	applyProbeOutcomeToRefreshResult(&result, call.probeOutcome)
 	return &result, nil
 }
 

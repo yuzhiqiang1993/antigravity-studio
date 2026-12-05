@@ -342,9 +342,24 @@ func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, er
 	return s.quotaService.RefreshAll(s.operationContext())
 }
 
+// RefreshQuotasWithOptions 向 Google 官方上游拉取全部可刷新账号配额，并按需附带 TOS 服务可用性检测。
+func (s *StudioService) RefreshQuotasWithOptions(checkAvailability bool) (map[string]model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAllWithOptions(s.operationContext(), checkAvailability)
+}
+
 // RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额。
 func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error) {
 	return s.quotaService.RefreshAccount(s.operationContext(), accountID)
+}
+
+// RefreshAccountQuotaWithOptions 单独拉取指定账号最新配额，并按需附带 TOS 服务可用性检测。
+func (s *StudioService) RefreshAccountQuotaWithOptions(accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAccountWithOptions(s.operationContext(), accountID, checkAvailability)
+}
+
+// CheckAccountAvailability 单独对指定账号发送一次推理探针，检测反重力 TOS 服务是否可用。
+func (s *StudioService) CheckAccountAvailability(accountID string) (*model.AccountAvailabilityCheckResult, error) {
+	return s.quotaService.CheckAccountAvailability(s.operationContext(), accountID)
 }
 
 // refreshAccountTokenContext 用 refreshToken 换取新的 accessToken，并回写到账号存储。

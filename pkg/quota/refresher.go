@@ -19,11 +19,13 @@ type EventBroadcaster interface {
 }
 
 type refreshCall struct {
-	probe      bool
-	done       chan struct{}
-	snapshot   *model.AccountQuotaSnapshot
-	err        error
-	finishedAt time.Time
+	probe                  bool
+	done                   chan struct{}
+	snapshot               *model.AccountQuotaSnapshot
+	probeOutcome           ProbeOutcome
+	restoredFromSuspension bool
+	err                    error
+	finishedAt             time.Time
 }
 
 // Refresher 统一单账号抓取、提交与广播，手动和自动入口共享在途任务及完成时间。
@@ -62,14 +64,24 @@ func (r *Refresher) RefreshAccountIfDue(ctx context.Context, account model.Accou
 	return r.refresh(ctx, account, interval, time.Time{})
 }
 
+// RefreshAccountSinceWithProbe 在执行带/不带推理探针的刷新后，返回快照、探针结论及解封恢复标记。
+func (r *Refresher) RefreshAccountSinceWithProbe(ctx context.Context, account model.AccountInfo, since time.Time) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
+	return r.refreshWithOutcome(ctx, account, 0, since)
+}
+
 func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, interval time.Duration, since time.Time) (*model.AccountQuotaSnapshot, error) {
+	snap, _, _, err := r.refreshWithOutcome(ctx, account, interval, since)
+	return snap, err
+}
+
+func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.AccountInfo, interval time.Duration, since time.Time) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
 	if r == nil || r.fetcher == nil {
-		return nil, fmt.Errorf("quota fetcher not initialized")
+		return nil, ProbeOutcome{}, false, fmt.Errorf("quota fetcher not initialized")
 	}
 	probe := shouldProbeInference(ctx)
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, ProbeOutcome{}, false, err
 		}
 		r.mu.Lock()
 		call := r.inFlight[account.ID]
@@ -78,25 +90,25 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 		}
 		r.mu.Unlock()
 		if interval > 0 {
-			return nil, nil
+			return nil, ProbeOutcome{}, false, nil
 		}
 		select {
 		case <-call.done:
 			if !probe || call.probe {
-				return call.snapshot, call.err
+				return call.snapshot, call.probeOutcome, call.restoredFromSuspension, call.err
 			}
 			// 控制面刷新不替代显式复核；等它提交后再竞争同号任务。
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, ProbeOutcome{}, false, ctx.Err()
 		}
 	}
 	if last := r.completed[account.ID]; last != nil && (!probe || last.probe) && !since.IsZero() && !last.finishedAt.Before(since) {
 		r.mu.Unlock()
-		return last.snapshot, last.err
+		return last.snapshot, last.probeOutcome, last.restoredFromSuspension, last.err
 	}
 	if interval > 0 && r.refreshDelayLocked(account.ID, interval, time.Now()) > 0 {
 		r.mu.Unlock()
-		return nil, nil
+		return nil, ProbeOutcome{}, false, nil
 	}
 	call := &refreshCall{probe: probe, done: make(chan struct{})}
 	r.inFlight[account.ID] = call
@@ -106,7 +118,13 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 	if probe {
 		ctx = WithInferenceProbe(ctx) // 验证证据只属于这一次抓取，不能从上一次调用继承。
 	}
-	call.snapshot, call.err = r.fetchAndCommit(ctx, account)
+	snap, restored, err := r.fetchAndCommitWithOutcome(ctx, account)
+	call.snapshot = snap
+	call.restoredFromSuspension = restored
+	call.err = err
+	if probe {
+		call.probeOutcome = resolveFinalProbeOutcome(ctx, snap, err)
+	}
 	r.mu.Lock()
 	// 失败同样计时，不能因快照未更新而在下一次检查时立即重试。
 	call.finishedAt = time.Now()
@@ -117,7 +135,31 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 	if ctx.Err() == nil {
 		r.emitRefreshState(account.ID)
 	}
-	return call.snapshot, call.err
+	return call.snapshot, call.probeOutcome, call.restoredFromSuspension, call.err
+}
+
+func resolveFinalProbeOutcome(ctx context.Context, snap *model.AccountQuotaSnapshot, fetchErr error) ProbeOutcome {
+	outcome := readInferenceProbeOutcome(ctx)
+	if outcome.Status != "" {
+		return outcome
+	}
+	if fetchErr != nil {
+		if IsCredentialFailure(fetchErr) {
+			return ProbeOutcome{
+				Executed: false,
+				Status:   model.AvailabilityProbeExpired,
+				Message:  defaultProbeMessage(model.AvailabilityProbeExpired),
+				RawError: fetchErr.Error(),
+			}
+		}
+		return ProbeOutcome{
+			Executed: false,
+			Status:   model.AvailabilityProbeInconclusive,
+			Message:  fetchErr.Error(),
+			RawError: fetchErr.Error(),
+		}
+	}
+	return deriveProbeOutcomeFromSnapshot(snap)
 }
 
 // emitRefreshState 在锁外通知，接收方可安全回读最新调度状态。
@@ -181,7 +223,7 @@ func (r *Refresher) refreshDelayLocked(accountID string, interval time.Duration,
 	return last.Add(interval).Sub(now)
 }
 
-func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
+func (r *Refresher) fetchAndCommitWithOutcome(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, bool, error) {
 	if account.Profile.Tier == "" && r.accountStore != nil {
 		if prev, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok &&
 			!prev.IsError && !prev.IsForbidden && !prev.IsPro &&
@@ -192,19 +234,19 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 	snapshot, err := r.fetcher.FetchAccountQuotaContext(ctx, account)
 	if err != nil {
 		r.commitCredentialFailure(ctx, account, err)
-		return nil, err
+		return nil, false, err
 	}
 	if snapshot == nil {
-		return nil, fmt.Errorf("quota fetch returned an empty snapshot")
+		return nil, false, fmt.Errorf("quota fetch returned an empty snapshot")
 	}
 	if !snapshot.IsForbidden && !snapshot.IsError && snapshot.Models == nil {
-		return nil, fmt.Errorf("quota fetch returned unconfirmed model list")
+		return nil, false, fmt.Errorf("quota fetch returned unconfirmed model list")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if r.accountStore == nil {
-		return snapshot, fmt.Errorf("account store not initialized")
+		return snapshot, false, fmt.Errorf("account store not initialized")
 	}
 	if !snapshot.IsForbidden && !snapshot.IsError {
 		snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()
@@ -223,7 +265,7 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 		preserveConfirmedSuspensionState(snapshot, latestAccount, existing, hasExisting)
 	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, *snapshot); err != nil {
-		return snapshot, err
+		return snapshot, false, err
 	}
 
 	tierSynced, _ := r.accountStore.SyncAccountTierFromQuota(account.ID, *snapshot)
@@ -249,7 +291,7 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 			}
 		}
 	}
-	return snapshot, nil
+	return snapshot, restoredFromSuspension, nil
 }
 
 // IsCredentialFailure 仅识别凭据类刷新错误，不代表 Refresh Token 已撤销。
