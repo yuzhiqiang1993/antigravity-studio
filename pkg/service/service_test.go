@@ -22,6 +22,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
@@ -1060,9 +1061,9 @@ func TestResolveLocalCandidateHostCanonicalDisplayNames(t *testing.T) {
 		{"Antigravity CLI", model.SessionSourceCLI, "cli", "Antigravity CLI"},
 	}
 	for _, tc := range cases {
-		gotHost, gotClient := resolveLocalCandidateHost(tc.clientSource, tc.srcType)
+		gotHost, gotClient := hud.ResolveLocalCandidateHost(tc.clientSource, tc.srcType)
 		if gotHost != tc.wantHost || gotClient != tc.wantClient {
-			t.Fatalf("resolveLocalCandidateHost(%q, %q) = (%q, %q), want (%q, %q)",
+			t.Fatalf("hud.ResolveLocalCandidateHost(%q, %q) = (%q, %q), want (%q, %q)",
 				tc.clientSource, tc.srcType, gotHost, gotClient, tc.wantHost, tc.wantClient)
 		}
 	}

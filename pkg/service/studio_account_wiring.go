@@ -13,6 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -21,7 +22,7 @@ func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.Acti
 	ids := make(map[string]bool)
 	emails := make(map[string]bool)
 	for _, session := range sessions {
-		if !session.IsOfficial || session.IsRetiring || isLocalExecutionActionKind(session.ActionKind) {
+		if !session.IsOfficial || session.IsRetiring || hud.IsLocalExecutionActionKind(session.ActionKind) {
 			continue
 		}
 		if session.AccountID != "" {
@@ -65,7 +66,7 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
 	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
 	svc.quotaService.onQuotaCommitted = func(string) {
-		svc.hud.enqueuePush(svc.cdpManager, "")
+		svc.hud.EnqueuePush(svc.cdpManager, "")
 	}
 	svc.quotaService.onUpstreamOutcome = func(account *model.AccountInfo, err error) {
 		observeQuotaUpstreamOutcome(svc, account, err)
@@ -187,7 +188,7 @@ func wireTopologyEvents(svc *StudioService) {
 	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
 		var previousActiveIDs map[string]bool
 		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(func(now time.Time, inFlight []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
-			return collectLocalRunningTopologySessions(svc, now, inFlight)
+			return hud.CollectLocalRunningTopologySessions(svc.hudDeps(), now, inFlight)
 		})
 		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
 			if svc.quotaPoller != nil {
@@ -212,7 +213,7 @@ func wireTopologyEvents(svc *StudioService) {
 				}
 			}
 			enrichActiveSessionsTitles(svc, sessions)
-			notifyInFlightHUD(svc, sessions)
+			hud.NotifyInFlightHUD(svc.hudDeps(), sessions)
 			eventBus.Emit(EventTopology, sessions)
 		})
 	}

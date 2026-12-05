@@ -1,0 +1,162 @@
+package hud
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// PricingProvider 提供当前计价目录只读快照（解耦 pkg/service.pricingCoordinator）。
+type PricingProvider interface {
+	CurrentSnapshot() *store.PricingCatalog
+}
+
+// SessionRoot 表示一个宿主或 CLI 会话数据根目录。
+type SessionRoot struct {
+	SourceType model.SessionSourceType
+	RootDir    string
+}
+
+// Deps 收口 Composer HUD 编排与遥测所需的组合根只读/受控依赖。
+type Deps struct {
+	HUD                   *Coordinator
+	ActivityStore         *store.ActivityStore
+	ProxyServer           *proxy.Server
+	ConfigStore           *store.ConfigStore
+	AccountStore          *store.AccountStore
+	CDPManager            *cdp.CDPManager
+	CatalogProbe          *catalog.Probe
+	Paths                 *store.AppDataPaths
+	HostSup               *hostroute.HostSupervisor
+	HostManager           *host.HostManager
+	HostAccountSync       *account.HostAccountSyncService
+	Pricing               PricingProvider
+	ParentSessionResolver func(string) string
+
+	HasSessionRootsOverride bool
+	SessionRootsList        func() []SessionRoot
+	OpContext               func() context.Context
+	GoTracked               func(func())
+	TriggerQuotaRefresh     func(accountID string, since time.Time)
+	SkipAutoBackground      func() bool
+}
+
+func (d *Deps) currentPricingSnapshot() *store.PricingCatalog {
+	if d == nil || d.Pricing == nil {
+		return nil
+	}
+	return d.Pricing.CurrentSnapshot()
+}
+
+func (d *Deps) operationContext() context.Context {
+	if d != nil && d.OpContext != nil {
+		return d.OpContext()
+	}
+	return context.Background()
+}
+
+func (d *Deps) sessionRoots() []SessionRoot {
+	if d != nil && d.SessionRootsList != nil {
+		return d.SessionRootsList()
+	}
+	return nil
+}
+
+func (d *Deps) shouldSkipAutoBackground() bool {
+	return d != nil && d.SkipAutoBackground != nil && d.SkipAutoBackground()
+}
+
+func (d *Deps) triggerQuotaRefresh(accountID string, since time.Time) {
+	if d != nil && d.TriggerQuotaRefresh != nil {
+		d.TriggerQuotaRefresh(accountID, since)
+	}
+}
+
+func (d *Deps) goTracked(fn func()) {
+	if d != nil && d.GoTracked != nil {
+		d.GoTracked(fn)
+	}
+}
+
+// SessionRootDirs 提取各会话根目录的物理路径切片。
+func SessionRootDirs(roots []SessionRoot) []string {
+	dirs := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if root.RootDir != "" {
+			dirs = append(dirs, root.RootDir)
+		}
+	}
+	return dirs
+}
+
+func hostEmailMapKey(h string) string {
+	if h == model.HostTypeExtension {
+		return model.HostTypeVSCode
+	}
+	return h
+}
+
+// CurrentLanguage 返回规范化后的 HUD 显示语言。
+func CurrentLanguage(configStore *store.ConfigStore) string {
+	if configStore == nil {
+		return "zh-CN"
+	}
+	if snap := configStore.ReadOnlySnapshot(); snap != nil {
+		return model.NormalizeHUDLanguage(snap.Language)
+	}
+	return "zh-CN"
+}
+
+// CurrentOptimizeModel 返回当前配置的提示词优化默认模型 ID。
+func CurrentOptimizeModel(cfgStore *store.ConfigStore) string {
+	if cfgStore == nil {
+		return ""
+	}
+	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeModel
+}
+
+// NormalizeConversationID 严格校验 Composer HUD 传入的会话 ID：
+// 空字符串及前端常见占位符视为“新会话（空绑定）”返回 ("", true)；
+// 含路径穿越、分隔符或超出合法标识规范的非空值返回 ("", false)。
+func NormalizeConversationID(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || isPlaceholderConversationID(trimmed) {
+		return "", true
+	}
+	if !session.IsValidSessionID(trimmed) {
+		return "", false
+	}
+	return trimmed, true
+}
+
+// ChildConversationID 解析并规范化子代理会话 ID。
+func ChildConversationID(rawID, parentID string) (string, bool) {
+	cid := strings.TrimSpace(rawID)
+	if parent, child, found := strings.Cut(cid, "::"); found && parent == parentID {
+		cid = strings.TrimSpace(child)
+	}
+	norm, ok := NormalizeConversationID(cid)
+	if !ok || norm == "" || norm == parentID {
+		return "", false
+	}
+	return norm, true
+}
+
+func isPlaceholderConversationID(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "", "conversation", "new", "new-chat", "new_chat", "default", "placeholder", "null", "undefined":
+		return true
+	default:
+		return false
+	}
+}

@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -83,7 +82,7 @@ func (s *StudioService) InjectHostComposer(hostType string) error {
 		return err
 	}
 	emitCDPStatusChanged(s, ctx)
-	s.hud.enqueuePush(s.cdpManager, "")
+	s.hud.EnqueuePush(s.cdpManager, "")
 	return nil
 }
 
@@ -130,7 +129,7 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 	}); err != nil {
 		return err
 	}
-	s.hud.enqueuePush(s.cdpManager, "")
+	s.hud.EnqueuePush(s.cdpManager, "")
 	return nil
 }
 
@@ -145,8 +144,8 @@ func startCDPAutoInject(s *StudioService, ctx context.Context) {
 	if s == nil || s.cdpManager == nil || s.configStore == nil {
 		return
 	}
-	s.hud.ensureChannels()
-	wakeCh := s.hud.autoWakeCh
+	s.hud.EnsureChannels()
+	wakeCh := s.hud.AutoWakeCh()
 	s.lifecycle.goTracked(func() {
 		startupPending := true
 		var timer *time.Timer
@@ -209,10 +208,10 @@ func startCDPAutoInject(s *StudioService, ctx context.Context) {
 			if err != nil && len(statuses) == 0 {
 				emitCDPStatusChanged(s, ctx)
 			} else if len(statuses) > 0 {
-				s.hud.publishCDPStatuses(statuses, false, s.desktopHostBridge(), s.eventBus)
+				s.publishCDPStatuses(statuses, false)
 			}
 			if started {
-				s.hud.enqueuePush(s.cdpManager, "")
+				s.hud.EnqueuePush(s.cdpManager, "")
 			}
 		}
 	})
@@ -232,28 +231,22 @@ func emitCDPStatusChanged(s *StudioService, ctx context.Context) {
 	if err != nil {
 		return
 	}
-	s.hud.publishCDPStatuses(statuses, true, s.desktopHostBridge(), s.eventBus)
+	s.publishCDPStatuses(statuses, true)
 }
 
-func (h *composerHUDCoordinator) publishCDPStatuses(statuses []model.HostCDPStatus, force bool, bridge DesktopHostBridge, eventBus *EventBus) bool {
-	if h == nil || eventBus == nil {
+// NotifyActivityLogged 在活动日志落库后唤醒 HUD 即时推送通道（不暴露为 MyGo RPC）。
+func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
+	hud.NotifyActivityLogged(s.hudDeps(), record)
+}
+
+func (s *StudioService) publishCDPStatuses(statuses []model.HostCDPStatus, force bool) bool {
+	if s == nil || s.eventBus == nil || !s.hud.ShouldPublishCDPStatuses(statuses, force) {
 		return false
 	}
-	cloned := slices.Clone(statuses)
-	h.statusMu.Lock()
-	unchanged := !force && h.hasStatuses && slices.Equal(h.lastStatuses, cloned)
-	if !unchanged {
-		h.lastStatuses = cloned
-		h.hasStatuses = true
-	}
-	h.statusMu.Unlock()
-	if unchanged {
-		return false
-	}
-	if hook := bridge.SyncSessionBroadcaster; hook != nil {
+	if hook := s.desktopHostBridge().SyncSessionBroadcaster; hook != nil {
 		hook()
 	}
-	eventBus.EmitHostCDPStatusChanged(statuses)
+	s.eventBus.EmitHostCDPStatusChanged(statuses)
 	return true
 }
 
@@ -292,11 +285,11 @@ func handleCDPBridgeRequest(
 
 	switch strings.TrimSpace(req.Action) {
 	case hudBridgeActionGetMetrics:
-		convID, ok := normalizeHUDConversationID(rawConvID)
+		convID, ok := hud.NormalizeConversationID(rawConvID)
 		if !ok {
 			return "", hudLocalizedError(cfgStore, "会话 ID 格式非法", "Invalid conversation ID")
 		}
-		metrics := buildComposerHUDMetrics(s, ctx, hostType, convID, domCtxWin, domModelLabel)
+		metrics := hud.BuildMetrics(s.hudDeps(), ctx, hostType, convID, domCtxWin, domModelLabel)
 		raw, err := json.Marshal(metrics)
 		if err != nil {
 			return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)
@@ -328,18 +321,8 @@ func handleCDPBridgeRequest(
 	}
 }
 
-func currentHUDLanguage(configStore *store.ConfigStore) string {
-	if configStore == nil {
-		return "zh-CN"
-	}
-	if snap := configStore.ReadOnlySnapshot(); snap != nil {
-		return model.NormalizeHUDLanguage(snap.Language)
-	}
-	return "zh-CN"
-}
-
 func hudLocalizedError(configStore *store.ConfigStore, zh, en string) error {
-	if model.IsEnglishLanguage(currentHUDLanguage(configStore)) {
+	if model.IsEnglishLanguage(hud.CurrentLanguage(configStore)) {
 		return errors.New(en)
 	}
 	return errors.New(zh)
@@ -355,39 +338,4 @@ func normalizeCDPOperationTarget(raw string) (model.HostType, error) {
 		return "", fmt.Errorf("不支持的宿主类型 %q，仅支持 all / app / ide / extension(vscode)", raw)
 	}
 	return ht, nil
-}
-
-// normalizeHUDConversationID 严格校验 Composer HUD 传入的会话 ID：
-// 空字符串及前端常见占位符视为“新会话（空绑定）”返回 ("", true)；
-// 含路径穿越、分隔符或超出合法标识规范的非空值返回 ("", false)。
-func normalizeHUDConversationID(raw string) (string, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || isHUDPlaceholderConversationID(trimmed) {
-		return "", true
-	}
-	if !session.IsValidSessionID(trimmed) {
-		return "", false
-	}
-	return trimmed, true
-}
-
-func childHUDConversationID(rawID, parentID string) (string, bool) {
-	cid := strings.TrimSpace(rawID)
-	if parent, child, found := strings.Cut(cid, "::"); found && parent == parentID {
-		cid = strings.TrimSpace(child)
-	}
-	norm, ok := normalizeHUDConversationID(cid)
-	if !ok || norm == "" || norm == parentID {
-		return "", false
-	}
-	return norm, true
-}
-
-func isHUDPlaceholderConversationID(id string) bool {
-	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "", "conversation", "new", "new-chat", "new_chat", "default", "placeholder", "null", "undefined":
-		return true
-	default:
-		return false
-	}
 }

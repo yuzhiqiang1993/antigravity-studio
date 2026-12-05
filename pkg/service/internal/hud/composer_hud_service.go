@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"slices"
@@ -51,8 +51,8 @@ type hudSubagentDiskCacheEntry struct {
 	parsed []session.SubagentDiskEntry
 }
 
-// composerHUDCoordinator 收口 CDP 状态广播、自动注入唤醒、HUD 推送节流及本地步骤观测状态。
-type composerHUDCoordinator struct {
+// Coordinator 收口 CDP 状态广播、自动注入唤醒、HUD 推送节流及本地步骤观测状态。
+type Coordinator struct {
 	autoWakeCh chan struct{}
 
 	statusMu     sync.Mutex
@@ -75,18 +75,13 @@ type composerHUDCoordinator struct {
 	observedHostStates map[model.HostType]model.ClientIntegrationState
 	hostRestoredAtMs   map[model.HostType]int64
 
-	optimizeMu       sync.Mutex
-	optimizeInFlight int
-	optimizeLastAt   map[string]time.Time
-	optimizeCooldown time.Duration
-
 	directQuotaMu       sync.Mutex
 	directConvTurnCount map[string]int
 	directQuotaLastAt   map[string]time.Time
 	directQuotaHook     func(accountID string, since time.Time)
 }
 
-func (h *composerHUDCoordinator) loadL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64) (hudSessionAggregates, []model.ActivityLog, int, bool) {
+func (h *Coordinator) loadL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64) (hudSessionAggregates, []model.ActivityLog, int, bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.l1QueryCache == nil {
@@ -99,7 +94,7 @@ func (h *composerHUDCoordinator) loadL1SessionCache(convID string, activityVer u
 	return entry.agg, slices.Clone(entry.list), entry.stepsCount, true
 }
 
-func (h *composerHUDCoordinator) storeL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64, agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
+func (h *Coordinator) storeL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64, agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	h.l1QueryCache = retainBoundedCache(h.l1QueryCache, convID, maxHUDL1SessionCacheEntries)
@@ -113,7 +108,7 @@ func (h *composerHUDCoordinator) storeL1SessionCache(convID string, activityVer 
 	}
 }
 
-func (h *composerHUDCoordinator) loadSubagentActivityCache(convID string, activityVer uint64) ([]store.SubagentActivityRow, bool) {
+func (h *Coordinator) loadSubagentActivityCache(convID string, activityVer uint64) ([]store.SubagentActivityRow, bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.subagentActCache == nil {
@@ -126,7 +121,7 @@ func (h *composerHUDCoordinator) loadSubagentActivityCache(convID string, activi
 	return entry.rows, true
 }
 
-func (h *composerHUDCoordinator) storeSubagentActivityCache(convID string, activityVer uint64, rows []store.SubagentActivityRow) {
+func (h *Coordinator) storeSubagentActivityCache(convID string, activityVer uint64, rows []store.SubagentActivityRow) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	h.subagentActCache = retainBoundedCache(h.subagentActCache, convID, maxHUDL1SessionCacheEntries)
@@ -136,7 +131,7 @@ func (h *composerHUDCoordinator) storeSubagentActivityCache(convID string, activ
 	}
 }
 
-func (h *composerHUDCoordinator) loadStreamingDBCache(convID string, nowMs int64) (session.SessionDBHUDDetail, bool, bool) {
+func (h *Coordinator) loadStreamingDBCache(convID string, nowMs int64) (session.SessionDBHUDDetail, bool, bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.streamingDBCache == nil {
@@ -149,7 +144,7 @@ func (h *composerHUDCoordinator) loadStreamingDBCache(convID string, nowMs int64
 	return entry.detail, entry.ok, true
 }
 
-func (h *composerHUDCoordinator) storeStreamingDBCache(convID string, nowMs int64, detail session.SessionDBHUDDetail, ok bool) {
+func (h *Coordinator) storeStreamingDBCache(convID string, nowMs int64, detail session.SessionDBHUDDetail, ok bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	h.streamingDBCache = retainBoundedCache(h.streamingDBCache, convID, maxHUDL1SessionCacheEntries)
@@ -160,7 +155,7 @@ func (h *composerHUDCoordinator) storeStreamingDBCache(convID string, nowMs int6
 	}
 }
 
-func (h *composerHUDCoordinator) loadSubagentDiskCache(convID, stamp string) ([]session.SubagentDiskEntry, bool) {
+func (h *Coordinator) loadSubagentDiskCache(convID, stamp string) ([]session.SubagentDiskEntry, bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.subagentDiskCache == nil {
@@ -173,7 +168,7 @@ func (h *composerHUDCoordinator) loadSubagentDiskCache(convID, stamp string) ([]
 	return entry.parsed, true
 }
 
-func (h *composerHUDCoordinator) storeSubagentDiskCache(convID, stamp string, parsed []session.SubagentDiskEntry) {
+func (h *Coordinator) storeSubagentDiskCache(convID, stamp string, parsed []session.SubagentDiskEntry) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	h.subagentDiskCache = retainBoundedCache(h.subagentDiskCache, convID, maxHUDL1SessionCacheEntries)
@@ -183,7 +178,7 @@ func (h *composerHUDCoordinator) storeSubagentDiskCache(convID, stamp string, pa
 	}
 }
 
-func (h *composerHUDCoordinator) ensureChannels() {
+func (h *Coordinator) EnsureChannels() {
 	if h.autoWakeCh == nil {
 		h.autoWakeCh = make(chan struct{}, 1)
 	}
@@ -192,7 +187,7 @@ func (h *composerHUDCoordinator) ensureChannels() {
 	}
 }
 
-func (h *composerHUDCoordinator) wakeAutoInject() {
+func (h *Coordinator) WakeAutoInject() {
 	if h.autoWakeCh == nil {
 		return
 	}
@@ -208,7 +203,7 @@ const (
 	hudMaxDirectQuotaTrackConvs   = 64
 )
 
-func (h *composerHUDCoordinator) shouldTriggerDirectQuotaRefresh(
+func (h *Coordinator) shouldTriggerDirectQuotaRefresh(
 	convID string,
 	accountID string,
 	completedTurns int,
@@ -256,4 +251,64 @@ func (h *composerHUDCoordinator) shouldTriggerDirectQuotaRefresh(
 	}
 	h.directQuotaLastAt[accountID] = now
 	return true, now.Add(-hudDirectQuotaRefreshCooldown)
+}
+
+// NewCoordinator 创建 Composer HUD 内部状态协调器。
+func NewCoordinator() *Coordinator {
+	return &Coordinator{
+		autoWakeCh: make(chan struct{}, 1),
+		pushCh:     make(chan string, 16),
+	}
+}
+
+// AutoWakeCh 返回自动注入唤醒信号只读通道。
+func (h *Coordinator) AutoWakeCh() <-chan struct{} {
+	if h == nil {
+		return nil
+	}
+	return h.autoWakeCh
+}
+
+// PushCh 返回即时 HUD 推送会话 ID 通道。
+func (h *Coordinator) PushCh() chan string {
+	if h == nil {
+		return nil
+	}
+	return h.pushCh
+}
+
+// ShouldPublishCDPStatuses 记录并去重最近一次广播的宿主 CDP 状态；需要广播时返回 true。
+func (h *Coordinator) ShouldPublishCDPStatuses(statuses []model.HostCDPStatus, force bool) bool {
+	if h == nil {
+		return false
+	}
+	cloned := slices.Clone(statuses)
+	h.statusMu.Lock()
+	unchanged := !force && h.hasStatuses && slices.Equal(h.lastStatuses, cloned)
+	if !unchanged {
+		h.lastStatuses = cloned
+		h.hasStatuses = true
+	}
+	h.statusMu.Unlock()
+	return !unchanged
+}
+
+// ClearObservedHostStateForTest 清理指定宿主的已观测直连状态，仅用于单测。
+func (h *Coordinator) ClearObservedHostStateForTest(hostType model.HostType) {
+	if h == nil {
+		return
+	}
+	h.localStepMu.Lock()
+	delete(h.observedHostStates, hostType)
+	h.localStepMu.Unlock()
+}
+
+// SetDirectQuotaHookForTest 注入直连配额异步刷新观测钩子，仅用于单测。
+func (h *Coordinator) SetDirectQuotaHookForTest(hook func(accountID string, since time.Time)) {
+	if h == nil {
+		return
+	}
+	h.directQuotaMu.Lock()
+	h.directQuotaHook = hook
+	h.directQuotaMu.Unlock()
 }

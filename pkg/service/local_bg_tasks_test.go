@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 )
 
 func buildTestBgTaskStepPayloads(toolName string, startedMs, bgMs int64, taskID, logPath, cmd string, isDaemon bool, summary string) ([]byte, []byte) {
@@ -204,7 +205,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc.hud.invalidateLocalStepCandidates()
+	svc.hud.InvalidateLocalStepCandidates()
 	ov, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData: %v", err)
@@ -297,12 +298,12 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}
 
 	// 验证 host_cdp_hud_push 在 1 -> 2 数量变更时不被去重吞掉
-	svc.hud.ensureChannels()
+	svc.hud.EnsureChannels()
 	drainCh := func() []string {
 		var out []string
 		for {
 			select {
-			case id := <-svc.hud.pushCh:
+			case id := <-svc.hud.PushCh():
 				out = append(out, id)
 			default:
 				return out
@@ -310,11 +311,11 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		}
 	}
 	drainCh()
-	notifyInFlightHUD(svc, ov.TopologySessions)
+	hud.NotifyInFlightHUD(svc.hudDeps(), ov.TopologySessions)
 	if pushed := drainCh(); len(pushed) != 1 || pushed[0] != proxyConv {
 		t.Fatalf("expected initial bg task push for %s, got %+v", proxyConv, pushed)
 	}
-	notifyInFlightHUD(svc, ov2.TopologySessions)
+	hud.NotifyInFlightHUD(svc.hudDeps(), ov2.TopologySessions)
 	if pushed := drainCh(); len(pushed) != 1 || pushed[0] != proxyConv {
 		t.Fatalf("expected 1->2 bg task count change to trigger immediate HUD push, got %+v", pushed)
 	}

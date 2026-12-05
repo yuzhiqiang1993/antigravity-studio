@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
@@ -17,6 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -64,7 +66,8 @@ type StudioService struct {
 	upstreamHealth upstreamHealthMonitor
 	hostSup        hostroute.HostSupervisor
 	hostRoutes     hostroute.RuntimeRouteTracker
-	hud            composerHUDCoordinator
+	hud            hud.Coordinator
+	optimizeGuard  officialOptimizeGuard
 	sessionMgr     sessionstate.SessionCoordinator
 	overviewStats  overviewStatsCache
 	updater        *updatemgr.Manager
@@ -286,10 +289,7 @@ func NewStudioServiceWithDependencies(
 		subagentIdentityResolver: identityResolver,
 		pricing:                  pricingCoordinator{catalog: pricingCatalog},
 		lifecycle:                serviceLifecycle{closeDone: make(chan struct{})},
-		hud: composerHUDCoordinator{
-			autoWakeCh: make(chan struct{}, 1),
-			pushCh:     make(chan string, 16),
-		},
+		hud:                      *hud.NewCoordinator(),
 	}
 	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
@@ -327,4 +327,38 @@ func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry) 
 	})
 	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.GlobalTransport())
 	return hostManager
+}
+
+func (s *StudioService) hudDeps() *hud.Deps {
+	if s == nil {
+		return &hud.Deps{}
+	}
+	return &hud.Deps{
+		HUD:                     &s.hud,
+		ActivityStore:           s.activityStore,
+		ProxyServer:             s.proxyServer,
+		ConfigStore:             s.configStore,
+		AccountStore:            s.accountStore,
+		CDPManager:              s.cdpManager,
+		CatalogProbe:            s.catalogProbe,
+		Paths:                   s.paths,
+		HostSup:                 &s.hostSup,
+		HostManager:             s.hostManager,
+		HostAccountSync:         s.hostAccountSync,
+		Pricing:                 &s.pricing,
+		ParentSessionResolver:   s.parentSessionResolver,
+		HasSessionRootsOverride: len(s.sessionRootsOverride) > 0,
+		SessionRootsList: func() []hud.SessionRoot {
+			src := sessionRoots(s)
+			out := make([]hud.SessionRoot, len(src))
+			for i, r := range src {
+				out[i] = hud.SessionRoot{SourceType: r.sourceType, RootDir: r.rootDir}
+			}
+			return out
+		},
+		OpContext:           s.operationContext,
+		GoTracked:           s.lifecycle.goTracked,
+		TriggerQuotaRefresh: func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
+		SkipAutoBackground:  shouldSkipAutoBackgroundTasks,
+	}
 }

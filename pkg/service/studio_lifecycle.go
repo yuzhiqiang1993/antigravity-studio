@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
@@ -47,7 +48,7 @@ func (s *StudioService) start() {
 	}
 	startActivityLogPruner(s, ctx)
 	startHostWatcherWithParent(s, ctx)
-	startHUDPushWorker(s, ctx)
+	hud.StartPushWorker(s.hudDeps(), ctx)
 	if !shouldSkipAutoBackgroundTasks() {
 		s.startAutomaticTasks(ctx)
 		startCDPAutoInject(s, ctx)

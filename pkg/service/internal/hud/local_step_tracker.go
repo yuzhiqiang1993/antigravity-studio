@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	// hudMaxLiveStepAgeMs 本地工具步骤最长有效活跃窗口（15 分钟），防止宿主异常强退遗留的未闭环步骤长期挂起。
-	hudMaxLiveStepAgeMs = 15 * 60 * 1000
+	// MaxLiveStepAgeMs 本地工具步骤最长有效活跃窗口（15 分钟），防止宿主异常强退遗留的未闭环步骤长期挂起。
+	MaxLiveStepAgeMs = 15 * 60 * 1000
 	// localCandidateCacheTTL 候选活跃会话元数据缓存有效期。
 	localCandidateCacheTTL = 800 * time.Millisecond
 )
@@ -52,7 +52,7 @@ type localStepCandidateCache struct {
 	extraCandidates  []localSessionCandidate
 }
 
-func readSessionDBLiveStep(s *StudioService, convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
+func readSessionDBLiveStep(s *Deps, convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
 	if s == nil || convID == "" {
 		return nil, "", "", false
 	}
@@ -61,18 +61,18 @@ func readSessionDBLiveStep(s *StudioService, convID string) (*session.SessionDBL
 		bestSrc  model.SessionSourceType
 		bestPath string
 	)
-	for _, root := range sessionRoots(s) {
-		if root.rootDir == "" {
+	for _, root := range s.sessionRoots() {
+		if root.RootDir == "" {
 			continue
 		}
-		dbPath := session.ConversationDBPath(root.rootDir, convID)
+		dbPath := session.ConversationDBPath(root.RootDir, convID)
 		step, ok := session.ReadSessionDBLiveStep(dbPath)
 		if !ok || step == nil {
 			continue
 		}
 		if bestStep == nil || step.StartedAtMs > bestStep.StartedAtMs || (step.StartedAtMs == bestStep.StartedAtMs && step.StepIndex > bestStep.StepIndex) {
 			bestStep = step
-			bestSrc = root.sourceType
+			bestSrc = root.SourceType
 			bestPath = dbPath
 		}
 	}
@@ -82,8 +82,8 @@ func readSessionDBLiveStep(s *StudioService, convID string) (*session.SessionDBL
 	return bestStep, bestSrc, bestPath, true
 }
 
-func findValidLocalLiveStep(
-	s *StudioService,
+func FindValidLocalLiveStep(
+	s *Deps,
 	convID string,
 	lastTurnTs int64,
 	lastTurnEndMs int64,
@@ -94,7 +94,7 @@ func findValidLocalLiveStep(
 	if !ok || step == nil {
 		return nil, "", "", false
 	}
-	if step.StartedAtMs <= 0 || nowMs-step.StartedAtMs > hudMaxLiveStepAgeMs || step.StartedAtMs > nowMs+10000 {
+	if step.StartedAtMs <= 0 || nowMs-step.StartedAtMs > MaxLiveStepAgeMs || step.StartedAtMs > nowMs+10000 {
 		return nil, "", "", false
 	}
 	if lastTurnTs > 0 {
@@ -114,10 +114,10 @@ func findValidLocalLiveStep(
 }
 
 func resolveLocalStepAction(step *session.SessionDBLiveStep) (actionKind, toolName, actionLabel, actionTarget string) {
-	return resolveLocalStepActionForLang(step, "zh-CN")
+	return ResolveLocalStepActionForLang(step, "zh-CN")
 }
 
-func resolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string) (actionKind, toolName, actionLabel, actionTarget string) {
+func ResolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string) (actionKind, toolName, actionLabel, actionTarget string) {
 	if step == nil {
 		return "", "", "", ""
 	}
@@ -141,7 +141,7 @@ func resolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string)
 }
 
 func applyLocalStepHUDMetrics(
-	s *StudioService,
+	s *Deps,
 	base *model.ComposerHUDMetrics,
 	sess *model.ActiveSessionNodeState,
 	convID string,
@@ -161,7 +161,7 @@ func applyLocalStepHUDMetrics(
 
 	startedAtMs := nowMs - int64(sess.ElapsedSeconds)*1000
 	if strings.TrimSpace(sess.ActionKind) == "background_task" {
-		if bg, ok := findValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.EarliestStartedAtMs > 0 {
+		if bg, ok := FindValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.EarliestStartedAtMs > 0 {
 			startedAtMs = bg.EarliestStartedAtMs
 		}
 	} else if step, _, _, ok := readSessionDBLiveStep(s, convID); ok && step != nil && step.StartedAtMs > 0 {
@@ -222,8 +222,8 @@ func applyLocalStepHUDMetrics(
 	return &out
 }
 
-func collectLocalRunningTopologySessions(
-	s *StudioService,
+func CollectLocalRunningTopologySessions(
+	s *Deps,
 	now time.Time,
 	inFlight []model.ActiveSessionNodeState,
 ) []model.ActiveSessionNodeState {
@@ -262,11 +262,11 @@ func collectLocalRunningTopologySessions(
 }
 
 func matchLocalLiveStepNode(
-	s *StudioService,
+	s *Deps,
 	cand *localSessionCandidate,
 	lastTurnEndMs, nowMs int64,
 ) (model.ActiveSessionNodeState, bool) {
-	step, srcType, dbPath, ok := findValidLocalLiveStep(
+	step, srcType, dbPath, ok := FindValidLocalLiveStep(
 		s,
 		cand.convID,
 		cand.lastTimestamp,
@@ -287,15 +287,15 @@ func matchLocalLiveStepNode(
 	if step.TurnStartedAtMs > 0 && ((lastTurnEndMs > 0 && step.TurnStartedAtMs > lastTurnEndMs+1500) || (cand.lastTimestamp > 0 && step.TurnStartedAtMs > cand.lastTimestamp+3000)) {
 		return model.ActiveSessionNodeState{}, false
 	}
-	sourceHost, clientName := resolveLocalCandidateHost(cand.clientSource, srcType)
-	if s.hud.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
+	sourceHost, clientName := ResolveLocalCandidateHost(cand.clientSource, srcType)
+	if s.HUD.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
 		return model.ActiveSessionNodeState{}, false
 	}
 	return buildLocalRunningTopologyNode(s, cand, step, sourceHost, clientName, dbPath, nowMs), true
 }
 
 func matchLocalBackgroundTaskNode(
-	s *StudioService,
+	s *Deps,
 	cand *localSessionCandidate,
 	lastTurnEndMs, nowMs int64,
 	summaryStates map[string]session.SummaryDBConversationState,
@@ -309,8 +309,8 @@ func matchLocalBackgroundTaskNode(
 	if len(bgTasks) == 0 {
 		return model.ActiveSessionNodeState{}, false
 	}
-	sourceHost, clientName := resolveLocalCandidateHost(cand.clientSource, srcType)
-	if s.hud.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
+	sourceHost, clientName := ResolveLocalCandidateHost(cand.clientSource, srcType)
+	if s.HUD.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
 		return model.ActiveSessionNodeState{}, false
 	}
 	summary := summarizeBackgroundTasks(bgTasks, srcType, dbPath)
@@ -318,7 +318,7 @@ func matchLocalBackgroundTaskNode(
 }
 
 func resolveLocalCandidateNodeMeta(
-	s *StudioService,
+	s *Deps,
 	cand *localSessionCandidate,
 	dbPath string,
 ) (modelID string, ctxTokens int64, isSub bool, quotaBadge string) {
@@ -339,16 +339,16 @@ func resolveLocalCandidateNodeMeta(
 
 	isSub = cand.isSubagent
 	if !isSub {
-		if parentID, _ := resolveHUDParentSessionID(s, cand.convID, ""); parentID != "" && parentID != cand.convID {
+		if parentID, _ := ResolveParentSessionID(s, cand.convID, ""); parentID != "" && parentID != cand.convID {
 			isSub = true
 		}
 	}
-	quotaBadge = resolveHUDQuotaBadge(s.proxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
+	quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
 	return modelID, ctxTokens, isSub, quotaBadge
 }
 
 func buildLocalRunningTopologyNode(
-	s *StudioService,
+	s *Deps,
 	cand *localSessionCandidate,
 	step *session.SessionDBLiveStep,
 	sourceHost, clientName, dbPath string,
@@ -424,12 +424,12 @@ func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[strin
 		if sess.IsRetiring || sess.ActionKind == "terminal_classifier" {
 			continue
 		}
-		if norm, ok := normalizeHUDConversationID(sess.SessionID); ok && norm != "" {
+		if norm, ok := NormalizeConversationID(sess.SessionID); ok && norm != "" {
 			activeInFlightBySession[norm] = true
 		}
 		if strings.Contains(sess.SessionID, "::") {
 			if _, child, found := strings.Cut(sess.SessionID, "::"); found {
-				if norm, ok := normalizeHUDConversationID(child); ok && norm != "" {
+				if norm, ok := NormalizeConversationID(child); ok && norm != "" {
 					activeInFlightBySession[norm] = true
 				}
 			}
@@ -438,16 +438,16 @@ func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[strin
 	return activeInFlightBySession
 }
 
-func getLocalSessionCandidates(s *StudioService, now time.Time) []localSessionCandidate {
+func getLocalSessionCandidates(s *Deps, now time.Time) []localSessionCandidate {
 	nowMs := now.UnixMilli()
-	cutoffMs := nowMs - hudMaxLiveStepAgeMs
+	cutoffMs := nowMs - MaxLiveStepAgeMs
 	var currentVer uint64
-	if s.activityStore != nil {
-		currentVer = s.activityStore.Version()
+	if s.ActivityStore != nil {
+		currentVer = s.ActivityStore.Version()
 	}
 
-	s.hud.localStepMu.Lock()
-	c := &s.hud.localStepCache
+	s.HUD.localStepMu.Lock()
+	c := &s.HUD.localStepCache
 	if c.hasSnapshot && (c.activityVersion == currentVer || (!c.updatedAt.IsZero() && now.Sub(c.updatedAt) < localCandidateCacheTTL)) {
 		out := make([]localSessionCandidate, 0, len(c.candidates))
 		for i := range c.candidates {
@@ -455,18 +455,18 @@ func getLocalSessionCandidates(s *StudioService, now time.Time) []localSessionCa
 				out = append(out, c.candidates[i])
 			}
 		}
-		s.hud.localStepMu.Unlock()
+		s.HUD.localStepMu.Unlock()
 		return out
 	}
-	s.hud.localStepMu.Unlock()
+	s.HUD.localStepMu.Unlock()
 
 	byConv := make(map[string]localSessionCandidate, 16)
 	seen := make(map[string]bool, 16)
 	var order []string
 
-	if s.activityStore != nil {
+	if s.ActivityStore != nil {
 		ctx, cancel := context.WithTimeout(s.operationContext(), 200*time.Millisecond)
-		rows, err := s.activityStore.ListRecentLocalStepCandidates(ctx, cutoffMs, 64)
+		rows, err := s.ActivityStore.ListRecentLocalStepCandidates(ctx, cutoffMs, 64)
 		cancel()
 		if err == nil {
 			for _, row := range rows {
@@ -494,12 +494,12 @@ func getLocalSessionCandidates(s *StudioService, now time.Time) []localSessionCa
 		candidates = append(candidates, byConv[id])
 	}
 
-	s.hud.localStepMu.Lock()
-	s.hud.localStepCache.updatedAt = now
-	s.hud.localStepCache.activityVersion = currentVer
-	s.hud.localStepCache.hasSnapshot = true
-	s.hud.localStepCache.candidates = candidates
-	s.hud.localStepMu.Unlock()
+	s.HUD.localStepMu.Lock()
+	s.HUD.localStepCache.updatedAt = now
+	s.HUD.localStepCache.activityVersion = currentVer
+	s.HUD.localStepCache.hasSnapshot = true
+	s.HUD.localStepCache.candidates = candidates
+	s.HUD.localStepMu.Unlock()
 	return candidates
 }
 
@@ -517,7 +517,7 @@ func parseLocalStepCandidateRow(row store.LocalStepActivityRow) (string, bool, l
 			isSub = true
 		}
 	}
-	norm, ok := normalizeHUDConversationID(cid)
+	norm, ok := NormalizeConversationID(cid)
 	if !ok || norm == "" {
 		return "", false, localSessionCandidate{}
 	}

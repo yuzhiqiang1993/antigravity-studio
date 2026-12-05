@@ -153,12 +153,12 @@ func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 	s.hostSup.Watcher = host.NewHostWatcherWithContext(
 		func(ctx context.Context) []model.HostDetailedStatus {
 			hosts := getHostsContext(s, ctx, false)
-			s.hud.recordObservedHostStatuses(hosts, s.proxyServer, s.cdpManager)
+			s.hud.RecordObservedHostStatuses(hosts, s.proxyServer, s.cdpManager)
 			return hosts
 		},
 		3*time.Second,
 		func(ctx context.Context, changed []model.HostDetailedStatus) {
-			s.hud.recordObservedHostStatuses(changed, s.proxyServer, s.cdpManager)
+			s.hud.RecordObservedHostStatuses(changed, s.proxyServer, s.cdpManager)
 			mergeObservedHosts(s, changed)
 			if s.eventBus == nil {
 				return
@@ -363,7 +363,7 @@ func (s *StudioService) InjectHostProxy(hostType string) (*model.HostProxyToggle
 		res.RestartRequired = true
 	}
 
-	s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationManaged, s.proxyServer, s.cdpManager)
+	s.hud.MarkHostIntegrationState(model.HostType(hostType), model.IntegrationManaged, s.proxyServer, s.cdpManager)
 	if s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:          norm,
@@ -416,7 +416,7 @@ func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggl
 		res.Effect = model.HostToggleEffectDirect
 	}
 
-	s.hud.markHostIntegrationState(model.HostType(hostType), model.IntegrationDirect, s.proxyServer, s.cdpManager)
+	s.hud.MarkHostIntegrationState(model.HostType(hostType), model.IntegrationDirect, s.proxyServer, s.cdpManager)
 	if s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType:          norm,
@@ -462,7 +462,7 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 			s.hostManager.InvalidateDetectCache()
 			status := s.hostManager.DetectHost(model.HostType(hostType), port)
 			s.hostRoutes.EnrichSingle(&status, port)
-			s.hud.recordObservedHostStatuses([]model.HostDetailedStatus{status}, s.proxyServer, s.cdpManager)
+			s.hud.RecordObservedHostStatuses([]model.HostDetailedStatus{status}, s.proxyServer, s.cdpManager)
 			if s.eventBus != nil {
 				s.eventBus.EmitHostStatusChanged(toHostStatusEvent(status, port))
 			}
@@ -483,4 +483,8 @@ func (s *StudioService) MigrateSharedHostEnvironment() error {
 		})
 	}
 	return err
+}
+
+func normalizeObservedHostType(hostType model.HostType) model.HostType {
+	return model.NormalizeCoreHostType(string(hostType))
 }

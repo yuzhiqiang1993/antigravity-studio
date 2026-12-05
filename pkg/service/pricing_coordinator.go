@@ -43,3 +43,8 @@ func (p *pricingCoordinator) currentSnapshot() *store.PricingCatalog {
 	}
 	return catalog.Snapshot()
 }
+
+// CurrentSnapshot 返回当前计价目录只读快照。
+func (p *pricingCoordinator) CurrentSnapshot() *store.PricingCatalog {
+	return p.currentSnapshot()
+}

@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"math"

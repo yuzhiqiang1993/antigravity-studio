@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -27,12 +27,12 @@ func hudStringPtrVal(value *string) string {
 }
 
 func loadOrQueryHUDGatewayData(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	convID string,
 	pricingSnap *store.PricingCatalog,
 ) (agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
-	activityVer := s.activityStore.Version()
+	activityVer := s.ActivityStore.Version()
 	pricingRev := ""
 	if pricingSnap != nil {
 		pricingRev = pricingSnap.Revision()
@@ -43,38 +43,38 @@ func loadOrQueryHUDGatewayData(
 	}
 
 	var cached bool
-	agg, list, stepsCount, cached = s.hud.loadL1SessionCache(convID, activityVer, pricingRev, identityRev)
+	agg, list, stepsCount, cached = s.HUD.loadL1SessionCache(convID, activityVer, pricingRev, identityRev)
 	if cached {
 		return agg, list, stepsCount
 	}
 
-	agg, aggOK := queryConversationSessionAggregatesWithPricing(s.activityStore, ctx, convID, pricingSnap)
-	list, listErr := s.activityStore.ListRecentSessionActivity(ctx, convID)
+	agg, aggOK := queryConversationSessionAggregatesWithPricing(s.ActivityStore, ctx, convID, pricingSnap)
+	list, listErr := s.ActivityStore.ListRecentSessionActivity(ctx, convID)
 	if listErr != nil || len(list) == 0 {
 		if listErr == nil && aggOK && ctx.Err() == nil {
-			s.hud.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, nil, 0)
+			s.HUD.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, nil, 0)
 		}
 		return agg, nil, 0
 	}
-	stepsCount, stepsErr := s.activityStore.CountHUDCompletedSteps(ctx, convID)
+	stepsCount, stepsErr := s.ActivityStore.CountHUDCompletedSteps(ctx, convID)
 	if aggOK && stepsErr == nil && ctx.Err() == nil {
-		s.hud.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, list, stepsCount)
+		s.HUD.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, list, stepsCount)
 	}
 	return agg, list, stepsCount
 }
 
-func queryHUDGatewaySession(
-	s *StudioService,
+func QueryGatewaySession(
+	s *Deps,
 	ctx context.Context,
 	convID string,
 	style model.PromptOptimizeStyle,
 	domLimit int64,
 	lang string,
 ) (*model.ComposerHUDMetrics, hudSessionAggregates, bool) {
-	if s == nil || s.activityStore == nil || convID == "" {
+	if s == nil || s.ActivityStore == nil || convID == "" {
 		return nil, hudSessionAggregates{}, false
 	}
-	pricingSnap := s.pricing.currentSnapshot()
+	pricingSnap := s.currentPricingSnapshot()
 	agg, list, stepsCount := loadOrQueryHUDGatewayData(s, ctx, convID, pricingSnap)
 	if len(list) == 0 {
 		return nil, agg, false
@@ -97,10 +97,10 @@ func queryHUDGatewaySession(
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {
 		hasUsage = true
-		ctxMetrics = buildGatewayContextMetrics(s.configStore, s.catalogProbe, strings.TrimSpace(modelID), perf.SourceLabel, usedTokens, cb, stepsCount, domLimit)
+		ctxMetrics = buildGatewayContextMetrics(s.ConfigStore, s.CatalogProbe, strings.TrimSpace(modelID), perf.SourceLabel, usedTokens, cb, stepsCount, domLimit)
 	}
 
-	routing := buildComposerHUDRoutingFromActivity(s.proxyServer, latest, anchor, list, perf.QuotaBadge, lang)
+	routing := buildComposerHUDRoutingFromActivity(s.ProxyServer, latest, anchor, list, perf.QuotaBadge, lang)
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
@@ -115,7 +115,7 @@ func queryHUDGatewaySession(
 }
 
 func buildHUDPerfFromGatewayAnchor(
-	s *StudioService,
+	s *Deps,
 	pricingSnap *store.PricingCatalog,
 	latest model.ActivityLog,
 	anchor model.ActivityLog,
@@ -155,7 +155,7 @@ func buildHUDPerfFromGatewayAnchor(
 			agg.ReasoningTokens = int64(reasVal)
 		}
 	}
-	quotaBadge := resolveHUDQuotaBadge(s.proxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID)
+	quotaBadge := resolveHUDQuotaBadge(s.ProxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID)
 	srcLabel := model.LocalizedText(lang, "网关实时", "Gateway Live")
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:       ttftPtr,
@@ -224,10 +224,10 @@ func hudActivityTiming(anchor model.ActivityLog) (*int64, *int64, *float64) {
 	return durPtr, ttftPtr, tpsPtr
 }
 
-func queryConversationSessionAggregates(activityStore *store.ActivityStore, pricing *pricingCoordinator, ctx context.Context, conversationID string) hudSessionAggregates {
+func queryConversationSessionAggregates(activityStore *store.ActivityStore, pricing PricingProvider, ctx context.Context, conversationID string) hudSessionAggregates {
 	var snap *store.PricingCatalog
 	if pricing != nil {
-		snap = pricing.currentSnapshot()
+		snap = pricing.CurrentSnapshot()
 	}
 	agg, _ := queryConversationSessionAggregatesWithPricing(activityStore, ctx, conversationID, snap)
 	return agg
@@ -311,17 +311,17 @@ func queryConversationSessionAggregatesWithPricing(activityStore *store.Activity
 }
 
 func estimateHUDActivityCost(
-	pricing *pricingCoordinator,
+	pricing PricingProvider,
 	modelID string,
 	isOfficial bool,
 	extraJSON string,
 	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
 ) float64 {
-	return estimateHUDActivityCostWithIdentity(pricing, modelID, isOfficial, "", extraJSON, inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok)
+	return EstimateActivityCostWithIdentity(pricing, modelID, isOfficial, "", extraJSON, inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok)
 }
 
-// estimateSessionDBRowCost 用会话库行计价。OutputTotal 已含思考 Token，这里传 OutputText，避免和 reasoning 重复结算。
-func estimateSessionDBRowCost(pricing *pricingCoordinator, row session.SessionDBGenRow) float64 {
+// EstimateSessionDBRowCost 用会话库行计价。OutputTotal 已含思考 Token，这里传 OutputText，避免和 reasoning 重复结算。
+func EstimateSessionDBRowCost(pricing PricingProvider, row session.SessionDBGenRow) float64 {
 	return estimateHUDActivityCost(
 		pricing,
 		row.ModelID,
@@ -335,8 +335,8 @@ func estimateSessionDBRowCost(pricing *pricingCoordinator, row session.SessionDB
 	)
 }
 
-func estimateHUDActivityCostWithIdentity(
-	pricing *pricingCoordinator,
+func EstimateActivityCostWithIdentity(
+	pricing PricingProvider,
 	modelID string,
 	isOfficial bool,
 	identityJSON string,
@@ -345,7 +345,7 @@ func estimateHUDActivityCostWithIdentity(
 ) float64 {
 	var snap *store.PricingCatalog
 	if pricing != nil {
-		snap = pricing.currentSnapshot()
+		snap = pricing.CurrentSnapshot()
 	}
 	return estimateHUDActivityCostFromSnapshot(snap, modelID, isOfficial, identityJSON, extraJSON, inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok)
 }

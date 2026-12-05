@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"encoding/json"
@@ -35,7 +35,7 @@ func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel,
 	return reqModel, runModel, upModel, respModel, reasonCode, reason
 }
 
-func resolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {
+func ResolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {
 	lower := strings.ToLower(strings.TrimSpace(clientSource))
 	switch {
 	case strings.Contains(lower, "ide"):

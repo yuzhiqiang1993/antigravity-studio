@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -61,25 +61,25 @@ func applyHUDSubagentDiskEntries(parsed []session.SubagentDiskEntry, ensureState
 	}
 }
 
-func scanHUDSubagentDiskMetadata(s *StudioService, convID string, ensureState func(string) *hudSubagentWorkState) {
-	rootDirs := sessionRootDirs(sessionRoots(s))
+func scanHUDSubagentDiskMetadata(s *Deps, convID string, ensureState func(string) *hudSubagentWorkState) {
+	rootDirs := SessionRootDirs(s.sessionRoots())
 	stamp := session.ComputeSubagentDiskStamp(rootDirs, convID, hudSubagentMaxDiskScan)
-	if cached, ok := s.hud.loadSubagentDiskCache(convID, stamp); ok {
+	if cached, ok := s.HUD.loadSubagentDiskCache(convID, stamp); ok {
 		applyHUDSubagentDiskEntries(cached, ensureState)
 		return
 	}
 	parsed := session.ScanSubagentDiskEntries(rootDirs, convID, hudSubagentMaxDiskScan, 32)
-	s.hud.storeSubagentDiskCache(convID, stamp, parsed)
+	s.HUD.storeSubagentDiskCache(convID, stamp, parsed)
 	applyHUDSubagentDiskEntries(parsed, ensureState)
 }
 
 func mergeHUDSubagentSummaryStates(
-	s *StudioService,
+	s *Deps,
 	convID string,
 	ensureState func(string) *hudSubagentWorkState,
 	states map[string]*hudSubagentWorkState,
 ) {
-	summaryStates := session.LoadMergedSummarySubagentStates(sessionRootDirs(sessionRoots(s)))
+	summaryStates := session.LoadMergedSummarySubagentStates(SessionRootDirs(s.sessionRoots()))
 	if len(summaryStates) == 0 {
 		return
 	}
@@ -115,23 +115,23 @@ func mergeHUDSubagentSummaryStates(
 }
 
 func mergeHUDSubagentActivityLogs(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	convID string,
 	ensureState func(string) *hudSubagentWorkState,
 ) {
-	if s == nil || s.activityStore == nil {
+	if s == nil || s.ActivityStore == nil {
 		return
 	}
-	actVer := s.activityStore.Version()
-	rows, hit := s.hud.loadSubagentActivityCache(convID, actVer)
+	actVer := s.ActivityStore.Version()
+	rows, hit := s.HUD.loadSubagentActivityCache(convID, actVer)
 	if !hit {
 		var err error
-		rows, err = s.activityStore.ListSubagentActivities(ctx, convID, "")
+		rows, err = s.ActivityStore.ListSubagentActivities(ctx, convID, "")
 		if err != nil {
 			return
 		}
-		s.hud.storeSubagentActivityCache(convID, actVer, rows)
+		s.HUD.storeSubagentActivityCache(convID, actVer, rows)
 	}
 
 	for _, row := range rows {
@@ -147,7 +147,7 @@ func mergeHUDSubagentActivityLogs(
 		if hasSubagentRowRouting(row) {
 			applyActivityRowRoutingToSubagent(st, row)
 		}
-		if extra := parseHUDExtraSubagentMeta(row.ExtraMetadataJSON); extra.SubagentTask != "" || extra.TypeName != "" || extra.Role != "" || extra.PolicyMatch != "" {
+		if extra := ParseExtraSubagentMeta(row.ExtraMetadataJSON); extra.SubagentTask != "" || extra.TypeName != "" || extra.Role != "" || extra.PolicyMatch != "" {
 			if st.subagentTaskHint == "" && extra.SubagentTask != "" {
 				st.subagentTaskHint = extra.SubagentTask
 			}
@@ -190,7 +190,7 @@ func mergeHUDSubagentActivityLogs(
 		crVal, cwVal, reasVal := row.CacheReadTokens, row.CacheWriteTokens, row.ReasoningTokens
 
 		st.item.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
-		st.item.EstimatedCostUsd += estimateHUDActivityCostWithIdentity(&s.pricing, row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
+		st.item.EstimatedCostUsd += EstimateActivityCostWithIdentity(s.Pricing, row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
 		if row.DurationMs > 0 {
 			d := row.DurationMs
 			st.item.DurationMs = &d
@@ -203,16 +203,16 @@ func mergeHUDSubagentActivityLogs(
 }
 
 func mergeHUDSubagentInFlight(
-	s *StudioService,
+	s *Deps,
 	convID string,
 	nowMs int64,
 	lang string,
 	ensureState func(string) *hudSubagentWorkState,
 ) int64 {
-	if s == nil || s.proxyServer == nil {
+	if s == nil || s.ProxyServer == nil {
 		return 0
 	}
-	reg := s.proxyServer.GetInFlightRegistry()
+	reg := s.ProxyServer.GetInFlightRegistry()
 	if reg == nil {
 		return 0
 	}
@@ -225,7 +225,7 @@ func mergeHUDSubagentInFlight(
 			(sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted) {
 			continue
 		}
-		parentID, childID := resolveHUDParentSessionID(s, sess.SessionID, "")
+		parentID, childID := ResolveParentSessionID(s, sess.SessionID, "")
 		if parentID != convID || childID == "" {
 			continue
 		}
@@ -322,7 +322,7 @@ func applyInFlightSessionToSubagentState(
 	return 0
 }
 
-func formatHUDSubagentErrorShort(classified string, statusCode int, lang string) string {
+func FormatSubagentErrorShort(classified string, statusCode int, lang string) string {
 	switch classified {
 	case "rate_limited":
 		return model.LocalizedText(lang, "限流 (429)", "Rate Limited (429)")
@@ -411,7 +411,7 @@ func applyInFlightRoutingToSubagent(st *hudSubagentWorkState, sess *model.Active
 	}
 }
 
-func enrichHUDSubagentRoutingAndQuota(s *StudioService, st *hudSubagentWorkState, lang string) {
+func enrichHUDSubagentRoutingAndQuota(s *Deps, st *hudSubagentWorkState, lang string) {
 	if st == nil {
 		return
 	}
@@ -419,7 +419,7 @@ func enrichHUDSubagentRoutingAndQuota(s *StudioService, st *hudSubagentWorkState
 	if !hasCarrier {
 		return
 	}
-	st.item.StrategyLabel = formatHUDRoutingStrategyLabel(
+	st.item.StrategyLabel = FormatRoutingStrategyLabel(
 		st.item.Strategy,
 		st.item.IsOfficial,
 		st.item.ProviderName,
@@ -428,7 +428,7 @@ func enrichHUDSubagentRoutingAndQuota(s *StudioService, st *hudSubagentWorkState
 		lang,
 	)
 	if s != nil {
-		if q := resolveHUDQuotaBadge(s.proxyServer, st.accountID, st.item.AccountEmail, st.item.IsOfficial, st.item.ModelID); q != "" {
+		if q := resolveHUDQuotaBadge(s.ProxyServer, st.accountID, st.item.AccountEmail, st.item.IsOfficial, st.item.ModelID); q != "" {
 			st.item.QuotaBadge = localizeHUDQuotaBadge(q, lang)
 			return
 		}

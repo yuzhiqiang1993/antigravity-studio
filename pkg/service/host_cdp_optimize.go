@@ -14,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -44,7 +45,7 @@ func validatePromptOptimizeInput(
 		style = string(composerCfg.OptimizeStyle)
 	}
 	var convValid bool
-	convID, convValid = normalizeHUDConversationID(req.ConversationID)
+	convID, convValid = hud.NormalizeConversationID(req.ConversationID)
 	if !convValid {
 		return "", "", "", opt, errors.New(model.LocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
 	}
@@ -85,7 +86,7 @@ func optimizePromptWithEndpoint(
 	selected := opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"
 	if !forceLocalProxy {
-		releaseSlot, guardErr := s.hud.acquireOfficialOptimizeSlot(opCtx, convID, lang)
+		releaseSlot, guardErr := s.optimizeGuard.acquireOfficialOptimizeSlot(opCtx, convID, lang)
 		if guardErr != nil {
 			return nil, guardErr
 		}
@@ -562,11 +563,4 @@ func optimizeAccountOrder(accounts []model.AccountInfo, hostEmail, activeID stri
 		addIdx(i)
 	}
 	return orderedIdx
-}
-
-func currentOptimizeModel(cfgStore *store.ConfigStore) string {
-	if cfgStore == nil {
-		return ""
-	}
-	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeModel
 }
