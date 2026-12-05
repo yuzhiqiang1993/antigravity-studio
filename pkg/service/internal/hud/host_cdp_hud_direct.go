@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -13,39 +13,39 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func isHUDHostDirect(s *StudioService, ctx context.Context, hostType model.HostType, convID string) bool {
+func isHUDHostDirect(s *Deps, ctx context.Context, hostType model.HostType, convID string) bool {
 	if s == nil {
 		return false
 	}
 	norm := normalizeObservedHostType(hostType)
 	if norm == "" && convID != "" {
-		if clientSrc := latestHUDActivityClientSource(s.activityStore, ctx, convID); clientSrc != "" {
-			srcHost, _ := resolveLocalCandidateHost(clientSrc, "")
+		if clientSrc := latestHUDActivityClientSource(s.ActivityStore, ctx, convID); clientSrc != "" {
+			srcHost, _ := ResolveLocalCandidateHost(clientSrc, "")
 			norm = normalizeObservedHostType(model.HostType(srcHost))
 		}
 	}
 
-	s.hud.localStepMu.Lock()
+	s.HUD.localStepMu.Lock()
 	if norm != "" {
-		if state, known := s.hud.observedHostStates[norm]; known {
-			s.hud.localStepMu.Unlock()
+		if state, known := s.HUD.observedHostStates[norm]; known {
+			s.HUD.localStepMu.Unlock()
 			return state != model.IntegrationManaged
 		}
-	} else if len(s.hud.observedHostStates) > 0 {
+	} else if len(s.HUD.observedHostStates) > 0 {
 		anyManaged := false
-		for _, state := range s.hud.observedHostStates {
+		for _, state := range s.HUD.observedHostStates {
 			if state == model.IntegrationManaged {
 				anyManaged = true
 				break
 			}
 		}
-		s.hud.localStepMu.Unlock()
+		s.HUD.localStepMu.Unlock()
 		return !anyManaged
 	}
-	s.hud.localStepMu.Unlock()
+	s.HUD.localStepMu.Unlock()
 
 	if norm != "" {
-		for _, observed := range s.hostSup.ObservedSnapshot() {
+		for _, observed := range s.HostSup.ObservedSnapshot() {
 			if observed.IsRunning && normalizeObservedHostType(observed.Type) == norm {
 				return observed.IntegrationState != model.IntegrationManaged
 			}
@@ -140,7 +140,7 @@ func isHUDGatewaySnapshotStale(
 }
 
 func hudModelSlug(raw string) string {
-	s := stripHUDModelPrefix(model.StripContextWindowSuffix(raw))
+	s := StripModelPrefix(model.StripContextWindowSuffix(raw))
 	if s == "" {
 		return ""
 	}
@@ -295,7 +295,7 @@ func findAccountByEmailReadOnly(accountStore *store.AccountStore, email string) 
 }
 
 func resolveDirectHostHUDAccount(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -305,8 +305,8 @@ func resolveDirectHostHUDAccount(
 	}
 	norm := normalizeObservedHostType(hostType)
 	if norm == "" && convID != "" {
-		if clientSrc := latestHUDActivityClientSource(s.activityStore, ctx, convID); clientSrc != "" {
-			srcHost, _ := resolveLocalCandidateHost(clientSrc, "")
+		if clientSrc := latestHUDActivityClientSource(s.ActivityStore, ctx, convID); clientSrc != "" {
+			srcHost, _ := ResolveLocalCandidateHost(clientSrc, "")
 			norm = normalizeObservedHostType(model.HostType(srcHost))
 		}
 	}
@@ -315,16 +315,16 @@ func resolveDirectHostHUDAccount(
 	}
 	key := hostEmailMapKey(norm)
 
-	if s.hostAccountSync != nil {
-		emails := s.hostAccountSync.ActiveHostEmails()
+	if s.HostAccountSync != nil {
+		emails := s.HostAccountSync.ActiveHostEmails()
 		if active := strings.ToLower(strings.TrimSpace(emails[key])); model.IsValidAccountEmail(active) {
-			return active, findAccountByEmailReadOnly(s.accountStore, active)
+			return active, findAccountByEmailReadOnly(s.AccountStore, active)
 		}
 	}
 
 	seenObserved := false
 	hostRunning := false
-	for _, observed := range s.hostSup.ObservedSnapshot() {
+	for _, observed := range s.HostSup.ObservedSnapshot() {
 		if normalizeObservedHostType(observed.Type) != norm {
 			continue
 		}
@@ -332,7 +332,7 @@ func resolveDirectHostHUDAccount(
 		hostRunning = observed.IsRunning
 		if observed.IsRunning && observed.ActiveEmail != nil {
 			if active := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); model.IsValidAccountEmail(active) {
-				return active, findAccountByEmailReadOnly(s.accountStore, active)
+				return active, findAccountByEmailReadOnly(s.AccountStore, active)
 			}
 		}
 		break
@@ -345,7 +345,7 @@ func resolveDirectHostHUDAccount(
 		return "", nil
 	}
 	if cand := account.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
-		if acc := findAccountByEmailReadOnly(s.accountStore, cand); acc != nil {
+		if acc := findAccountByEmailReadOnly(s.AccountStore, cand); acc != nil {
 			return strings.ToLower(strings.TrimSpace(acc.Profile.Email)), acc
 		}
 	}
@@ -364,12 +364,12 @@ func hasUsableDirectQuotaToken(acc model.AccountInfo) bool {
 }
 
 func maybeRefreshDirectHostQuota(
-	s *StudioService,
+	s *Deps,
 	convID string,
 	out *model.ComposerHUDMetrics,
 	acc model.AccountInfo,
 ) {
-	if s == nil || s.accountStore == nil || !hasUsableDirectQuotaToken(acc) {
+	if s == nil || s.AccountStore == nil || !hasUsableDirectQuotaToken(acc) {
 		return
 	}
 	completedTurns := 0
@@ -383,25 +383,25 @@ func maybeRefreshDirectHostQuota(
 			completedTurns = out.Context.StepsCount
 		}
 	}
-	_, hasSnap := s.accountStore.GetQuotaSnapshot(acc.ID)
-	shouldRefresh, since := s.hud.shouldTriggerDirectQuotaRefresh(convID, acc.ID, completedTurns, isStreaming, !hasSnap, time.Now())
+	_, hasSnap := s.AccountStore.GetQuotaSnapshot(acc.ID)
+	shouldRefresh, since := s.HUD.shouldTriggerDirectQuotaRefresh(convID, acc.ID, completedTurns, isStreaming, !hasSnap, time.Now())
 	if !shouldRefresh {
 		return
 	}
-	s.hud.directQuotaMu.Lock()
-	hook := s.hud.directQuotaHook
-	s.hud.directQuotaMu.Unlock()
+	s.HUD.directQuotaMu.Lock()
+	hook := s.HUD.directQuotaHook
+	s.HUD.directQuotaMu.Unlock()
 	if hook != nil {
 		hook(acc.ID, since)
 		return
 	}
-	if !shouldSkipAutoBackgroundTasks() {
-		refreshAccountQuotaAsync(s, acc.ID, since)
+	if !s.shouldSkipAutoBackground() {
+		s.triggerQuotaRefresh(acc.ID, since)
 	}
 }
 
 func applyDirectHostHUDOverride(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -414,7 +414,7 @@ func applyDirectHostHUDOverride(
 		return
 	}
 	wasGateway := out.SourceKind == "gateway"
-	domModel := resolveHUDDOMModelID(s.catalogProbe, s.configStore, domModelLabel)
+	domModel := resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel)
 	curModel := currentHUDMetricsModelID(out)
 	effectiveModel := curModel
 	if domModel != "" && (curModel == "" || wasGateway || !hudModelsMatch(domModel, curModel)) {
@@ -428,7 +428,7 @@ func applyDirectHostHUDOverride(
 	}
 	quotaBadge := ""
 	if hostEmail != "" {
-		quotaBadge = localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.proxyServer, accID, hostEmail, true, effectiveModel), lang)
+		quotaBadge = localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, accID, hostEmail, true, effectiveModel), lang)
 	}
 
 	out.Routing = buildDirectHostHUDRouting(effectiveModel, hostEmail, quotaBadge, lang)
@@ -458,7 +458,7 @@ func applyDirectHostHUDOverride(
 		}
 		if effectiveModel != "" && (!hudModelsMatch(out.Context.ModelID, effectiveModel) || (wasGateway && domLimit > 0 && out.Context.LimitTokens != domLimit)) {
 			out.Context.ModelID = effectiveModel
-			limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, effectiveModel, 0, domLimit)
+			limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, effectiveModel, 0, domLimit)
 			if limitTokens > 0 {
 				out.Context.LimitTokens = limitTokens
 				out.Context.PhysicalContextLimit = physicalLimit

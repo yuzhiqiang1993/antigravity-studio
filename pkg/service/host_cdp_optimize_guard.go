@@ -34,8 +34,15 @@ func pruneOptimizeCooldownMap(m map[string]time.Time, now time.Time, cooldown ti
 	}
 }
 
+type officialOptimizeGuard struct {
+	mu       sync.Mutex
+	inFlight int
+	lastAt   map[string]time.Time
+	cooldown time.Duration
+}
+
 // acquireOfficialOptimizeSlot 为官方直连提示词优化施加并发上限与 HUD 来源短冷却防抖。
-func (h *composerHUDCoordinator) acquireOfficialOptimizeSlot(ctx context.Context, convID, lang string) (func(), error) {
+func (h *officialOptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context, convID, lang string) (func(), error) {
 	if h == nil {
 		return func() {}, nil
 	}
@@ -47,45 +54,45 @@ func (h *composerHUDCoordinator) acquireOfficialOptimizeSlot(ctx context.Context
 		}
 	}
 
-	h.optimizeMu.Lock()
-	if h.optimizeInFlight >= maxOfficialOptimizeInFlight {
-		h.optimizeMu.Unlock()
+	h.mu.Lock()
+	if h.inFlight >= maxOfficialOptimizeInFlight {
+		h.mu.Unlock()
 		return nil, errors.New(model.LocalizedText(lang,
 			"当前提示词优化请求较多，请稍候重试",
 			"Too many prompt optimization requests in progress; try again shortly"))
 	}
-	cooldown := h.optimizeCooldown
+	cooldown := h.cooldown
 	if cooldown == 0 {
 		cooldown = defaultOfficialOptimizeCooldown
 	}
 	scopeKey := optimizeScopeKey(hostType, convID)
 	if hasHost && cooldown > 0 {
-		if lastAt, ok := h.optimizeLastAt[scopeKey]; ok && time.Since(lastAt) < cooldown {
-			h.optimizeMu.Unlock()
+		if lastAt, ok := h.lastAt[scopeKey]; ok && time.Since(lastAt) < cooldown {
+			h.mu.Unlock()
 			return nil, errors.New(model.LocalizedText(lang,
 				"操作过于频繁，请稍候再试",
 				"Please wait a moment before polishing again"))
 		}
 	}
-	h.optimizeInFlight++
-	h.optimizeMu.Unlock()
+	h.inFlight++
+	h.mu.Unlock()
 
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			h.optimizeMu.Lock()
-			if h.optimizeInFlight > 0 {
-				h.optimizeInFlight--
+			h.mu.Lock()
+			if h.inFlight > 0 {
+				h.inFlight--
 			}
 			if hasHost && cooldown > 0 {
-				if h.optimizeLastAt == nil {
-					h.optimizeLastAt = make(map[string]time.Time, 8)
+				if h.lastAt == nil {
+					h.lastAt = make(map[string]time.Time, 8)
 				}
 				now := time.Now()
-				h.optimizeLastAt[scopeKey] = now
-				pruneOptimizeCooldownMap(h.optimizeLastAt, now, cooldown)
+				h.lastAt[scopeKey] = now
+				pruneOptimizeCooldownMap(h.lastAt, now, cooldown)
 			}
-			h.optimizeMu.Unlock()
+			h.mu.Unlock()
 		})
 	}, nil
 }

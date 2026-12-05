@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"encoding/json"
@@ -9,7 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
-func stripHUDModelPrefix(raw string) string {
+func StripModelPrefix(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return ""
@@ -25,11 +25,11 @@ func stripHUDModelPrefix(raw string) string {
 	return strings.TrimSpace(s)
 }
 
-func compactHUDModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
-	return stripHUDModelPrefix(model.FirstNonEmptyTrimmed(upstream, response, runtime, requested, displayName, fallback))
+func CompactModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
+	return StripModelPrefix(model.FirstNonEmptyTrimmed(upstream, response, runtime, requested, displayName, fallback))
 }
 
-func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, reasonCode, rawReason, lang string) string {
+func FormatRoutingStrategyLabel(strategy string, isOfficial bool, providerName, reasonCode, rawReason, lang string) string {
 	isEn := model.IsEnglishLanguage(lang)
 	key := strings.ToUpper(strings.TrimSpace(strategy))
 	switch key {
@@ -141,7 +141,7 @@ func legacyReasonCodeFromRaw(raw string) model.SelectionReasonCode {
 	}
 }
 
-func formatHUDDecisionReason(reasonCode, rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
+func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
 	code := strings.TrimSpace(reasonCode)
 	raw := strings.TrimSpace(rawReason)
 	if code == "" && raw != "" {
@@ -298,7 +298,7 @@ func englishHUDDecisionReason(code model.SelectionReasonCode, raw, t string, isO
 	return translated
 }
 
-func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fallbackModel, lang string) *model.ComposerHUDRoutingMetrics {
+func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fallbackModel, lang string) *model.ComposerHUDRoutingMetrics {
 	if sess == nil {
 		return nil
 	}
@@ -317,7 +317,7 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 	rawReason := strings.TrimSpace(sess.DecisionReason)
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strings.TrimSpace(sess.RoutingStrategy),
-		StrategyLabel:    formatHUDRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, reasonCode, rawReason, lang),
+		StrategyLabel:    FormatRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, reasonCode, rawReason, lang),
 		IsOfficial:       sess.IsOfficial,
 		IsRelayed:        sess.IsRelayed,
 		AccountEmail:     accEmail,
@@ -328,8 +328,8 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 		RuntimeModelID:   runModel,
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
-		DisplayModel:     compactHUDModelLabel(reqModel, runModel, upModel, respModel, "", fallbackModel),
-		DecisionReason:   formatHUDDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
+		DisplayModel:     CompactModelLabel(reqModel, runModel, upModel, respModel, "", fallbackModel),
+		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		StatusCode:       sess.StatusCode,
 	}
@@ -344,7 +344,7 @@ func buildPassiveModelHUDRouting(modelID string) *model.ComposerHUDRoutingMetric
 		IsOfficial:       true,
 		RequestedModelID: m,
 		RuntimeModelID:   m,
-		DisplayModel:     compactHUDModelLabel(m, m, "", "", "", m),
+		DisplayModel:     CompactModelLabel(m, m, "", "", "", m),
 	}
 }
 
@@ -357,7 +357,7 @@ func buildDirectHostHUDRouting(modelID, hostEmail, quotaBadge, lang string) *mod
 	}
 	var displayModel string
 	if m != "" {
-		displayModel = compactHUDModelLabel(m, m, "", "", "", m)
+		displayModel = CompactModelLabel(m, m, "", "", "", m)
 	}
 	return &model.ComposerHUDRoutingMetrics{
 		IsOfficial:       true,
@@ -449,7 +449,7 @@ func buildComposerHUDRoutingFromActivity(
 	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
 	upModel := model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
 	respModel := model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, extraDoc.ResponseModelID)
-	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, modelID)
+	displayModel := CompactModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, modelID)
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
@@ -461,7 +461,7 @@ func buildComposerHUDRoutingFromActivity(
 
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strategy,
-		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, reasonCode, rawReason, lang),
+		StrategyLabel:    FormatRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, reasonCode, rawReason, lang),
 		IsOfficial:       routingRow.IsOfficialPassthrough,
 		IsRelayed:        routingRow.IsRelayed,
 		AccountEmail:     accEmail,
@@ -473,7 +473,7 @@ func buildComposerHUDRoutingFromActivity(
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
 		DisplayModel:     displayModel,
-		DecisionReason:   formatHUDDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
+		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		RetryCount:       routingRow.RetryCount,
 		StatusCode:       routingRow.StatusCode,

@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	hudSubagentMaxItems       = 32
-	hudSubagentMaxDiskScan    = 64
-	hudSubagentPendingStaleMs = 10 * 60 * 1000
+	hudSubagentMaxItems    = 32
+	hudSubagentMaxDiskScan = 64
+	SubagentPendingStaleMs = 10 * 60 * 1000
 )
 
 type hudSubagentWorkState struct {
@@ -41,7 +41,7 @@ type hudSubagentWorkState struct {
 	subagentTaskHint  string
 }
 
-func truncateHUDSubagentRole(raw string, maxRunes int) string {
+func TruncateSubagentRole(raw string, maxRunes int) string {
 	clean := strings.TrimSpace(raw)
 	if clean == "" {
 		return ""
@@ -60,7 +60,7 @@ func truncateHUDSubagentRole(raw string, maxRunes int) string {
 	return clean
 }
 
-func shortHUDSubagentFallbackName(id, lang string) string {
+func ShortSubagentFallbackName(id, lang string) string {
 	clean := strings.TrimSpace(id)
 	if len(clean) > 8 {
 		clean = clean[:8]
@@ -81,7 +81,7 @@ type parsedHUDSubagentExtra struct {
 	PolicyMatch     string
 }
 
-func parseHUDExtraSubagentMeta(extraJSON string) parsedHUDSubagentExtra {
+func ParseExtraSubagentMeta(extraJSON string) parsedHUDSubagentExtra {
 	if strings.TrimSpace(extraJSON) == "" {
 		return parsedHUDSubagentExtra{}
 	}
@@ -107,13 +107,13 @@ func parseHUDExtraSubagentMeta(extraJSON string) parsedHUDSubagentExtra {
 }
 
 func parseHUDExtraParentAndTask(extraJSON string) (parentID, taskHint string) {
-	extra := parseHUDExtraSubagentMeta(extraJSON)
+	extra := ParseExtraSubagentMeta(extraJSON)
 	return extra.ParentSessionID, extra.SubagentTask
 }
 
-// resolveHUDParentSessionID 将子代理会话标识（原始 UUID 或 "parent::child" 复合格式）解析为其归属的根父会话 ID，
+// ResolveParentSessionID 将子代理会话标识（原始 UUID 或 "parent::child" 复合格式）解析为其归属的根父会话 ID，
 // 并返回规范化后的子会话 ID；若无法解析或会话 ID 非法，返回空 parentConvID。
-func resolveHUDParentSessionID(s *StudioService, rawSessionID, extraJSON string) (parentConvID, cleanChildID string) {
+func ResolveParentSessionID(s *Deps, rawSessionID, extraJSON string) (parentConvID, cleanChildID string) {
 	trimmed := strings.TrimSpace(rawSessionID)
 	if trimmed == "" {
 		return "", ""
@@ -133,14 +133,14 @@ func resolveHUDParentSessionID(s *StudioService, rawSessionID, extraJSON string)
 
 	resolvedParent := ""
 	if s != nil {
-		if s.parentSessionResolver != nil && cleanChildID != "" {
-			resolvedParent = strings.TrimSpace(s.parentSessionResolver(cleanChildID))
+		if s.ParentSessionResolver != nil && cleanChildID != "" {
+			resolvedParent = strings.TrimSpace(s.ParentSessionResolver(cleanChildID))
 		}
-		if resolvedParent == "" && len(s.sessionRootsOverride) > 0 && cleanChildID != "" {
+		if resolvedParent == "" && s.HasSessionRootsOverride && cleanChildID != "" {
 			resolvedParent = resolveHUDParentFromSessionRoots(s, cleanChildID)
 		}
-		if resolvedParent == "" && directParent != "" && s.parentSessionResolver != nil {
-			if ancestor := strings.TrimSpace(s.parentSessionResolver(directParent)); ancestor != "" {
+		if resolvedParent == "" && directParent != "" && s.ParentSessionResolver != nil {
+			if ancestor := strings.TrimSpace(s.ParentSessionResolver(directParent)); ancestor != "" {
 				resolvedParent = ancestor
 			}
 		}
@@ -152,24 +152,24 @@ func resolveHUDParentSessionID(s *StudioService, rawSessionID, extraJSON string)
 		return "", cleanChildID
 	}
 
-	normParent, ok := normalizeHUDConversationID(resolvedParent)
+	normParent, ok := NormalizeConversationID(resolvedParent)
 	if !ok || normParent == "" || normParent == cleanChildID {
 		return "", cleanChildID
 	}
-	if normChild, childOK := normalizeHUDConversationID(cleanChildID); childOK && normChild != "" {
+	if normChild, childOK := NormalizeConversationID(cleanChildID); childOK && normChild != "" {
 		cleanChildID = normChild
 	}
 	return normParent, cleanChildID
 }
 
-func resolveHUDParentFromSessionRoots(s *StudioService, childID string) string {
+func resolveHUDParentFromSessionRoots(s *Deps, childID string) string {
 	if s == nil || childID == "" {
 		return ""
 	}
-	return session.FindParentSessionInRoots(sessionRootDirs(sessionRoots(s)), childID)
+	return session.FindParentSessionInRoots(SessionRootDirs(s.sessionRoots()), childID)
 }
 
-// buildHUDInFlightSubagentDigest 为 notifyInFlightHUD 生成父会话下在途子代理的稳定变化指纹与累计流式计量，
+// buildHUDInFlightSubagentDigest 为 NotifyInFlightHUD 生成父会话下在途子代理的稳定变化指纹与累计流式计量，
 // 确保子代理启停、切工具或退场能第一时间唤醒父会话 HUD，而流式分块增量受节流保护。
 func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (sig string, tokenSum int64, tpsDeciSum int64) {
 	if len(children) == 0 {
@@ -217,7 +217,7 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 // 若当前没有任何活跃子代理，返回 (nil, 0)，避免顶栏暴露已结束的历史子代理信息。
 // 注意不轻信静态文件里的 SUBAGENT_STATE_ALIVE，而是严格基于网关在途流与 Swarm working 态判定活跃状态。
 func collectHUDSubagentsSummary(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	convID string,
 	nowMs int64,
@@ -229,7 +229,7 @@ func collectHUDSubagentsSummary(
 
 	states := make(map[string]*hudSubagentWorkState)
 	ensureState := func(rawID string) *hudSubagentWorkState {
-		norm, ok := childHUDConversationID(rawID, convID)
+		norm, ok := ChildConversationID(rawID, convID)
 		if !ok {
 			return nil
 		}
@@ -268,24 +268,24 @@ func collectHUDSubagentsSummary(
 	return summarizeActiveHUDSubagents(s, activeList, lang), inFlightTokensSum
 }
 
-func isHUDSubagentSummaryFresh(s *StudioService, st *hudSubagentWorkState, nowMs int64) bool {
+func isHUDSubagentSummaryFresh(s *Deps, st *hudSubagentWorkState, nowMs int64) bool {
 	if st == nil || !st.summaryRunning {
 		return false
 	}
-	freshMs := max(session.LatestSessionDBModTimeMillis(sessionRootDirs(sessionRoots(s)), st.item.ID), st.summaryModMs, st.diskModMs, st.lastActivityTs)
+	freshMs := max(session.LatestSessionDBModTimeMillis(SessionRootDirs(s.sessionRoots()), st.item.ID), st.summaryModMs, st.diskModMs, st.lastActivityTs)
 	if freshMs <= 0 {
 		return false
 	}
-	return nowMs-freshMs <= hudMaxLiveStepAgeMs && freshMs <= nowMs+60_000
+	return nowMs-freshMs <= MaxLiveStepAgeMs && freshMs <= nowMs+60_000
 }
 
-func activeHUDSubagents(s *StudioService, states map[string]*hudSubagentWorkState, nowMs int64, lang string) []*hudSubagentWorkState {
-	hasLiveRegistry := s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil
+func activeHUDSubagents(s *Deps, states map[string]*hudSubagentWorkState, nowMs int64, lang string) []*hudSubagentWorkState {
+	hasLiveRegistry := s.ProxyServer != nil && s.ProxyServer.GetInFlightRegistry() != nil
 	activeList := make([]*hudSubagentWorkState, 0, len(states))
 	for _, st := range states {
 		if !st.hasInFlightActive && !st.swarmWorking && !st.killed && !st.finishedOnDisk {
-			if step, _, _, ok := findValidLocalLiveStep(s, st.item.ID, st.lastActivityTs, st.lastActivityTs, true, nowMs); ok && step != nil {
-				actionKind, _, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
+			if step, _, _, ok := FindValidLocalLiveStep(s, st.item.ID, st.lastActivityTs, st.lastActivityTs, true, nowMs); ok && step != nil {
+				actionKind, _, actionLabel, actionTarget := ResolveLocalStepActionForLang(step, lang)
 				st.hasInFlightActive = true
 				if actionKind == "" {
 					actionKind = "tool_call"
@@ -301,7 +301,7 @@ func activeHUDSubagents(s *StudioService, states map[string]*hudSubagentWorkStat
 						st.item.DurationMs = &d
 					}
 				}
-			} else if bg, ok := findValidBackgroundTasksSummary(s, st.item.ID, nowMs); ok && bg.Count > 0 {
+			} else if bg, ok := FindValidBackgroundTasksSummary(s, st.item.ID, nowMs); ok && bg.Count > 0 {
 				st.hasInFlightActive = true
 				st.item.ActionKind = "background_task"
 				st.item.ActionLabel = model.FormatBackgroundTaskLabelForLang(bg.Count, lang)
@@ -330,23 +330,23 @@ func activeHUDSubagents(s *StudioService, states map[string]*hudSubagentWorkStat
 	return activeList
 }
 
-func summarizeActiveHUDSubagents(s *StudioService, activeList []*hudSubagentWorkState, lang string) *model.ComposerHUDSubagentSummary {
+func summarizeActiveHUDSubagents(s *Deps, activeList []*hudSubagentWorkState, lang string) *model.ComposerHUDSubagentSummary {
 	// 4. 仅对活跃子代理补充回退本地 conversations/<childID>.db（避免读取大量已结束子代理磁盘库）
 	var summaryTokens int64
 	var summaryCost float64
 	for _, st := range activeList {
 		if st.activityCount == 0 && st.item.TotalTokens == 0 {
-			if detail, ok := readSessionDBHUDDetail(s, st.item.ID); ok {
+			if detail, ok := ReadSessionDBHUDDetail(s, st.item.ID); ok {
 				if st.item.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
 					st.item.ModelID = strings.TrimSpace(detail.LastModelID)
-					st.item.DisplayModel = stripHUDModelPrefix(compactHUDModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
+					st.item.DisplayModel = StripModelPrefix(CompactModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
 				}
 				if detail.TotalTokens > 0 {
 					st.item.TotalTokens = detail.TotalTokens
 				}
 				for i := range detail.Rows {
 					r := detail.Rows[i]
-					st.item.EstimatedCostUsd += estimateSessionDBRowCost(&s.pricing, r)
+					st.item.EstimatedCostUsd += EstimateSessionDBRowCost(s.Pricing, r)
 				}
 				st.lastActivityTs = max(st.lastActivityTs, detail.UpdatedAtMs)
 			}
@@ -393,14 +393,14 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 	}
 	if st.item.Role == "" {
 		if st.subagentTaskHint != "" {
-			st.item.Role = truncateHUDSubagentRole(st.subagentTaskHint, 28)
+			st.item.Role = TruncateSubagentRole(st.subagentTaskHint, 28)
 		} else if st.item.TypeName != "" {
 			st.item.Role = st.item.TypeName
 		} else {
-			st.item.Role = shortHUDSubagentFallbackName(st.item.ID, lang)
+			st.item.Role = ShortSubagentFallbackName(st.item.ID, lang)
 		}
 	}
-	st.item.DisplayModel = stripHUDModelPrefix(compactHUDModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
+	st.item.DisplayModel = StripModelPrefix(CompactModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
 	if st.item.RoleBucket == "" {
 		st.item.RoleBucket = model.ClassifySubagentRoleBucket(st.item.TypeName, st.item.Role)
 	}
@@ -418,7 +418,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 		return
 	}
 	// 当网关运行且具备实时 InFlightRegistry 时，不将 SQLite 遗留的 status_code=0 孤立记录误判为运行中
-	if !hasLiveRegistry && st.hasPendingTurn && st.lastPendingTs > 0 && nowMs-st.lastPendingTs <= hudSubagentPendingStaleMs {
+	if !hasLiveRegistry && st.hasPendingTurn && st.lastPendingTs > 0 && nowMs-st.lastPendingTs <= SubagentPendingStaleMs {
 		st.item.Status = "streaming"
 		if st.item.SourceKind == "" {
 			st.item.SourceKind = "gateway"
@@ -431,7 +431,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 	if st.lastErrKind != "" && !st.killed {
 		st.item.Status = "error"
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = formatHUDSubagentErrorShort(st.lastErrKind, st.lastErrCode, lang)
+			st.item.ActionLabel = FormatSubagentErrorShort(st.lastErrKind, st.lastErrCode, lang)
 		}
 		return
 	}

@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -13,21 +13,21 @@ import (
 // buildComposerHUDQuotaSummary 提取当前会话归属账号的 Gemini / Claude 真实双窗口配额，
 // 供宿主上下文与额度统一弹窗展示；严格使用真实窗口，不复制 5h 伪造周窗口。
 func buildComposerHUDQuotaSummary(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
 	metrics *model.ComposerHUDMetrics,
 	nowSec int64,
 ) *model.ComposerHUDQuotaSummary {
-	if s == nil || s.accountStore == nil {
+	if s == nil || s.AccountStore == nil {
 		return nil
 	}
 	acc, isRelayed := resolveHUDQuotaAccount(s, ctx, hostType, convID, metrics)
 	if acc == nil {
 		return nil
 	}
-	snap, ok := s.accountStore.GetQuotaSnapshot(acc.ID)
+	snap, ok := s.AccountStore.GetQuotaSnapshot(acc.ID)
 	if !ok {
 		return nil
 	}
@@ -57,7 +57,7 @@ func buildComposerHUDQuotaSummary(
 }
 
 func resolveHUDQuotaAccount(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -65,12 +65,12 @@ func resolveHUDQuotaAccount(
 ) (*model.AccountInfo, bool) {
 	if metrics != nil && metrics.Routing != nil {
 		if metrics.Routing.IsOfficial && strings.TrimSpace(metrics.Routing.AccountEmail) != "" {
-			if acc := findAccountByEmailReadOnly(s.accountStore, metrics.Routing.AccountEmail); acc != nil {
+			if acc := findAccountByEmailReadOnly(s.AccountStore, metrics.Routing.AccountEmail); acc != nil {
 				return acc, metrics.Routing.IsRelayed
 			}
 		}
 		if strings.TrimSpace(metrics.Routing.HostAccountEmail) != "" {
-			if acc := findAccountByEmailReadOnly(s.accountStore, metrics.Routing.HostAccountEmail); acc != nil {
+			if acc := findAccountByEmailReadOnly(s.AccountStore, metrics.Routing.HostAccountEmail); acc != nil {
 				return acc, false
 			}
 		}

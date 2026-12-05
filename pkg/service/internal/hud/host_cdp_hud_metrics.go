@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
-func buildComposerHUDMetrics(
-	s *StudioService,
+func BuildMetrics(
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	conversationID string,
@@ -21,11 +21,11 @@ func buildComposerHUDMetrics(
 		ctx = context.Background()
 	}
 	style := model.PromptOptimizeStyleConcise
-	var cfgStore = s.configStore
-	optModel := currentOptimizeModel(cfgStore)
-	lang := currentHUDLanguage(cfgStore)
+	var cfgStore = s.ConfigStore
+	optModel := CurrentOptimizeModel(cfgStore)
+	lang := CurrentLanguage(cfgStore)
 	nowMs := time.Now().UnixMilli()
-	convID, ok := normalizeHUDConversationID(conversationID)
+	convID, ok := NormalizeConversationID(conversationID)
 	if !ok || convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, nowMs/1000)
@@ -34,7 +34,7 @@ func buildComposerHUDMetrics(
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
-	inFlight := findActiveInFlightSession(s.proxyServer, convID)
+	inFlight := findActiveInFlightSession(s.ProxyServer, convID)
 	hostDirect := inFlight == nil && isHUDHostDirect(s, ctx, hostType, convID)
 	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
 	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang)
@@ -47,7 +47,7 @@ func buildComposerHUDMetrics(
 	}
 	out := base
 	if inFlight != nil {
-		if isLocalExecutionActionKind(inFlight.ActionKind) {
+		if IsLocalExecutionActionKind(inFlight.ActionKind) {
 			out = applyLocalStepHUDMetrics(s, base, inFlight, convID, lang, nowMs)
 		} else {
 			out = applyInFlightHUDMetrics(s, base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
@@ -61,8 +61,8 @@ func buildComposerHUDMetrics(
 				lastEndMs += *out.Performance.DurationMs
 			}
 		}
-		if step, _, _, ok := findValidLocalLiveStep(s, convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
-			actionKind, toolName, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
+		if step, _, _, ok := FindValidLocalLiveStep(s, convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
+			actionKind, toolName, actionLabel, actionTarget := ResolveLocalStepActionForLang(step, lang)
 			localSess := model.ActiveSessionNodeState{
 				SessionID:      convID,
 				ActionKind:     actionKind,
@@ -72,7 +72,7 @@ func buildComposerHUDMetrics(
 				ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
 			}
 			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
-		} else if bg, ok := findValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.Count > 0 {
+		} else if bg, ok := FindValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.Count > 0 {
 			localSess := model.ActiveSessionNodeState{
 				SessionID:           convID,
 				ActionKind:          "background_task",
@@ -172,7 +172,7 @@ func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *mo
 }
 
 func resolveCommittedComposerHUDMetrics(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -183,20 +183,20 @@ func resolveCommittedComposerHUDMetrics(
 	lang string,
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
-	l1Metrics, l1Agg, l1HasUsage := queryHUDGatewaySession(s, ctx, convID, style, domLimit, lang)
+	l1Metrics, l1Agg, l1HasUsage := QueryGatewaySession(s, ctx, convID, style, domLimit, lang)
 	var dbDetail session.SessionDBHUDDetail
 	var dbOK bool
 	nowMs := time.Now().UnixMilli()
 	if skipSlowRPC && !hostDirect && l1Metrics != nil && l1HasUsage {
-		if cachedDetail, cachedOK, hit := s.hud.loadStreamingDBCache(convID, nowMs); hit {
+		if cachedDetail, cachedOK, hit := s.HUD.loadStreamingDBCache(convID, nowMs); hit {
 			dbDetail, dbOK = cachedDetail, cachedOK
 		} else {
-			dbDetail, dbOK = readSessionDBHUDDetail(s, convID)
-			s.hud.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
+			dbDetail, dbOK = ReadSessionDBHUDDetail(s, convID)
+			s.HUD.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
 		}
 	} else {
-		dbDetail, dbOK = readSessionDBHUDDetail(s, convID)
-		s.hud.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
+		dbDetail, dbOK = ReadSessionDBHUDDetail(s, convID)
+		s.HUD.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
 	}
 	l1Stale := isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
 
@@ -269,7 +269,7 @@ func resolveCommittedComposerHUDMetrics(
 }
 
 func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1HasUsage bool, l1Agg hudSessionAggregates, dbDetail session.SessionDBHUDDetail, dbOK bool, dbSteps int, hostDirect bool) *model.ComposerHUDMetrics {
-	if !hostDirect && l1Metrics != nil && l1HasUsage && isHUDL2aSameLatestTurn(l1Metrics, l2aMetrics) {
+	if !hostDirect && l1Metrics != nil && l1HasUsage && IsL2aSameLatestTurn(l1Metrics, l2aMetrics) {
 		var mergedSteps int
 		if dbOK && dbDetail.StepCount > 0 {
 			mergedSteps = dbDetail.StepCount
@@ -356,9 +356,9 @@ func hudAbsDiff(a, b int64) int64 {
 	return b - a
 }
 
-// isHUDL2aSameLatestTurn 判断 L2a (宿主 RPC) 返回的最新轮次是否与 L1 (网关实时) 指向同一轮生成，
+// IsL2aSameLatestTurn 判断 L2a (宿主 RPC) 返回的最新轮次是否与 L1 (网关实时) 指向同一轮生成，
 // 防止宿主在轮次结束后延迟落盘 conversations/<id>.db 导致误判 L1 过期并丢失路由与配额信息。
-func isHUDL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
+func IsL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
 	if l1 == nil || l2a == nil || l1.Performance == nil || l2a.Performance == nil {
 		return false
 	}

@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"math"
@@ -29,7 +29,7 @@ func findActiveInFlightSession(proxyServer *proxy.Server, convID string) *model.
 		if sess.IsSubagent && strings.Contains(sess.SessionID, "::") {
 			continue
 		}
-		if id, ok := normalizeHUDConversationID(sess.SessionID); ok && id == convID {
+		if id, ok := NormalizeConversationID(sess.SessionID); ok && id == convID {
 			if !sess.IsRetiring {
 				copySess := *sess
 				return &copySess
@@ -44,7 +44,7 @@ func findActiveInFlightSession(proxyServer *proxy.Server, convID string) *model.
 }
 
 func applyInFlightHUDMetrics(
-	s *StudioService,
+	s *Deps,
 	base *model.ComposerHUDMetrics,
 	sessionAgg hudSessionAggregates,
 	sess *model.ActiveSessionNodeState,
@@ -102,7 +102,7 @@ func applyInFlightHUDMetrics(
 		perf.ModelID = modelID
 	}
 	effectiveAgg, prevStepsCount := inFlightHUDAggregates(sessionAgg, prevPerf, prevCtx)
-	applyInFlightTiming(s.proxyServer, &perf, sess, isCompletedRetiring, nowMs)
+	applyInFlightTiming(s.ProxyServer, &perf, sess, isCompletedRetiring, nowMs)
 	if !isCompletedRetiring {
 		applySessionPerfFallback(&perf, effectiveAgg, false)
 	} else {
@@ -112,14 +112,14 @@ func applyInFlightHUDMetrics(
 		}
 	}
 	applySessionAggregatesToPerf(&perf, effectiveAgg, prevStepsCount)
-	applyInFlightUsage(s.proxyServer, &perf, sess, modelID)
+	applyInFlightUsage(s.ProxyServer, &perf, sess, modelID)
 
 	var routing *model.ComposerHUDRoutingMetrics
 	if isAuxLive && !isCompletedRetiring && base != nil && base.Routing != nil {
 		copyRouting := *base.Routing
 		routing = &copyRouting
 	} else {
-		routing = buildComposerHUDRoutingFromSession(sess, perf.QuotaBadge, modelID, lang)
+		routing = BuildRoutingFromSession(sess, perf.QuotaBadge, modelID, lang)
 	}
 
 	return &model.ComposerHUDMetrics{
@@ -169,7 +169,7 @@ func resolveInFlightHUDHeader(
 	return status, sourceLabel, modelID
 }
 
-func inFlightHUDContext(s *StudioService, sess *model.ActiveSessionNodeState, prevCtx *model.ComposerHUDContextMetrics, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
+func inFlightHUDContext(s *Deps, sess *model.ActiveSessionNodeState, prevCtx *model.ComposerHUDContextMetrics, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if keepContext && prevCtx != nil {
 		copyCtx := *prevCtx
@@ -181,7 +181,7 @@ func inFlightHUDContext(s *StudioService, sess *model.ActiveSessionNodeState, pr
 		if prevCtx != nil {
 			stepsCount = prevCtx.StepsCount
 		}
-		ctxMetrics = buildGatewayContextMetrics(s.configStore, s.catalogProbe, modelID, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
+		ctxMetrics = buildGatewayContextMetrics(s.ConfigStore, s.CatalogProbe, modelID, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
 	} else if prevCtx != nil {
 		copyCtx := *prevCtx
 		copyCtx.SourceKind = "gateway"

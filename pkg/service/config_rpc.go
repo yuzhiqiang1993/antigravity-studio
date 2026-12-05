@@ -61,12 +61,12 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	if s.cdpManager != nil {
 		s.cdpManager.SetHUDLanguage(nextLang)
 		if s.cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
-			s.hud.wakeAutoInject()
+			s.hud.WakeAutoInject()
 		}
 	}
 	s.pricing.commitMu.Unlock()
 	if prevLang != "" && prevLang != nextLang {
-		s.hud.enqueuePush(s.cdpManager, "")
+		s.hud.EnqueuePush(s.cdpManager, "")
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitConfigChanged(committed)

@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 )
 
 func queryHUDCascadeRPCSnapshot(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	hostType model.HostType,
 	convID string,
@@ -20,10 +20,10 @@ func queryHUDCascadeRPCSnapshot(
 	domLimit int64,
 	lang string,
 ) *model.ComposerHUDMetrics {
-	if s == nil || s.hostManager == nil {
+	if s == nil || s.HostManager == nil {
 		return nil
 	}
-	rpcHandler := s.hostManager.GetConnectRPCHandler()
+	rpcHandler := s.HostManager.GetConnectRPCHandler()
 	if rpcHandler == nil {
 		return nil
 	}
@@ -36,10 +36,10 @@ func queryHUDCascadeRPCSnapshot(
 		return nil
 	}
 
-	rpcAgg, latestCost := cascadeHUDUsage(&s.pricing, snap)
+	rpcAgg, latestCost := cascadeHUDUsage(s.Pricing, snap)
 
 	srcLabel := model.LocalizedText(lang, "实时同步", "Live Sync")
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, snap.LatestModelID, snap.MaxContextTokens, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, snap.LatestModelID, snap.MaxContextTokens, domLimit)
 	remaining, usedPct := computeHUDContextPercent(snap.LatestContextTokens, limitTokens)
 	ctxMetrics := &model.ComposerHUDContextMetrics{
 		UsedTokens:           snap.LatestContextTokens,
@@ -97,7 +97,7 @@ func queryHUDCascadeRPCSnapshot(
 	}
 }
 
-func cascadeHUDUsage(pricing *pricingCoordinator, snap *sessionrpc.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
+func cascadeHUDUsage(pricing PricingProvider, snap *sessionrpc.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
 	rpcAgg := hudSessionAggregates{
 		RequestCount:    len(snap.Turns),
 		AvgFirstTokenMs: snap.AvgFirstTokenMs,
@@ -145,17 +145,17 @@ func cascadeHUDUsage(pricing *pricingCoordinator, snap *sessionrpc.CascadeGenera
 	return rpcAgg, latestCost
 }
 
-func readSessionDBHUDDetail(s *StudioService, convID string) (session.SessionDBHUDDetail, bool) {
+func ReadSessionDBHUDDetail(s *Deps, convID string) (session.SessionDBHUDDetail, bool) {
 	if s == nil || convID == "" {
 		return session.SessionDBHUDDetail{}, false
 	}
 	var best session.SessionDBHUDDetail
 	found := false
-	for _, root := range sessionRoots(s) {
-		if root.rootDir == "" {
+	for _, root := range s.sessionRoots() {
+		if root.RootDir == "" {
 			continue
 		}
-		dbPath := session.ConversationDBPath(root.rootDir, convID)
+		dbPath := session.ConversationDBPath(root.RootDir, convID)
 		detail, ok := session.ReadSessionDBHUDDetail(dbPath)
 		if !ok {
 			continue
@@ -169,7 +169,7 @@ func readSessionDBHUDDetail(s *StudioService, convID string) (session.SessionDBH
 }
 
 func buildHUDMetricsFromSessionDB(
-	s *StudioService,
+	s *Deps,
 	convID string,
 	detail session.SessionDBHUDDetail,
 	style model.PromptOptimizeStyle,
@@ -180,14 +180,14 @@ func buildHUDMetricsFromSessionDB(
 		return nil
 	}
 
-	dbAgg, latestRow, latestCost := sessionDBHUDUsage(&s.pricing, detail)
+	dbAgg, latestRow, latestCost := sessionDBHUDUsage(s.Pricing, detail)
 
 	modelID := strings.TrimSpace(detail.LastModelID)
 	if modelID == "" {
 		modelID = strings.TrimSpace(latestRow.ModelID)
 	}
 	usedTokens := detail.LastContextTokens
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, modelID, 0, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, modelID, 0, domLimit)
 	remaining, usedPct := computeHUDContextPercent(usedTokens, limitTokens)
 	stepsCount := detail.StepCount
 	if stepsCount == 0 {
@@ -261,7 +261,7 @@ func buildHUDMetricsFromSessionDB(
 	}
 }
 
-func sessionDBHUDUsage(pricing *pricingCoordinator, detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {
+func sessionDBHUDUsage(pricing PricingProvider, detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {
 	dbAgg := hudSessionAggregates{
 		RequestCount:    len(detail.Rows),
 		AvgFirstTokenMs: detail.AvgFirstTokenMs,
@@ -290,7 +290,7 @@ func sessionDBHUDUsage(pricing *pricingCoordinator, detail session.SessionDBHUDD
 		if r.Reasoning > 0 {
 			dbAgg.ReasoningTokens += r.Reasoning
 		}
-		c := estimateSessionDBRowCost(pricing, r)
+		c := EstimateSessionDBRowCost(pricing, r)
 		if c > 0 {
 			dbAgg.TotalCostUSD += c
 			latestCost = c
@@ -300,7 +300,7 @@ func sessionDBHUDUsage(pricing *pricingCoordinator, detail session.SessionDBHUDD
 }
 
 func buildHUDMetricsFromTranscript(
-	s *StudioService,
+	s *Deps,
 	ctx context.Context,
 	convID string,
 	style model.PromptOptimizeStyle,
@@ -309,8 +309,8 @@ func buildHUDMetricsFromTranscript(
 ) *model.ComposerHUDMetrics {
 	var breakdown *session.ContextBreakdownResult
 	appDataDir := ""
-	if s.paths != nil {
-		appDataDir = s.paths.SharedRuntimeDir()
+	if s.Paths != nil {
+		appDataDir = s.Paths.SharedRuntimeDir()
 	}
 	if bd, err := session.AnalyzeSessionContext(ctx, convID, appDataDir); err == nil && hasTranscriptBreakdownData(bd) {
 		breakdown = bd
@@ -325,11 +325,11 @@ func buildHUDMetricsFromTranscript(
 				checkedRoots[filepath.Clean(filepath.Join(parent, "antigravity-cli"))] = true
 			}
 		}
-		for _, root := range sessionRoots(s) {
-			if root.rootDir == "" || checkedRoots[filepath.Clean(root.rootDir)] {
+		for _, root := range s.sessionRoots() {
+			if root.RootDir == "" || checkedRoots[filepath.Clean(root.RootDir)] {
 				continue
 			}
-			transcriptPath := filepath.Join(root.rootDir, "brain", convID, ".system_generated", "logs", "transcript.jsonl")
+			transcriptPath := filepath.Join(root.RootDir, "brain", convID, ".system_generated", "logs", "transcript.jsonl")
 			if bd, err := session.AnalyzeTranscriptFile(ctx, convID, transcriptPath); err == nil && hasTranscriptBreakdownData(bd) {
 				breakdown = bd
 				break
@@ -340,7 +340,7 @@ func buildHUDMetricsFromTranscript(
 		return nil
 	}
 
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.configStore, s.catalogProbe, breakdown.ModelID, breakdown.BudgetLimit, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, breakdown.ModelID, breakdown.BudgetLimit, domLimit)
 	if limitTokens > 0 {
 		breakdown.ApplyBudgetLimit(limitTokens)
 	}

@@ -30,6 +30,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -161,14 +162,14 @@ func TestComposerAutoInjectionConfigCommit(t *testing.T) {
 				t.Fatal("successful commit did not enable manager policy")
 			}
 			select {
-			case <-svc.hud.autoWakeCh:
+			case <-svc.hud.AutoWakeCh():
 			default:
 				t.Fatal("successful preference change did not wake worker")
 			}
 			if err := save(true); err != nil {
 				t.Fatal(err)
 			}
-			if len(svc.hud.autoWakeCh) != 0 {
+			if len(svc.hud.AutoWakeCh()) != 0 {
 				t.Fatal("unchanged preference should not wake worker")
 			}
 			before := svc.GetConfig()
@@ -181,7 +182,7 @@ func TestComposerAutoInjectionConfigCommit(t *testing.T) {
 			if err := save(false); err == nil {
 				t.Fatal("expected persistence failure")
 			}
-			if svc.GetConfig().ConfigRevision != before.ConfigRevision || svc.cdpManager.SetAutoInjectionEnabled(true) || len(svc.hud.autoWakeCh) != 0 {
+			if svc.GetConfig().ConfigRevision != before.ConfigRevision || svc.cdpManager.SetAutoInjectionEnabled(true) || len(svc.hud.AutoWakeCh()) != 0 {
 				t.Fatal("failed commit changed auto policy or woke worker")
 			}
 			if err := os.Remove(paths.ConfigFile()); err != nil {
@@ -190,7 +191,7 @@ func TestComposerAutoInjectionConfigCommit(t *testing.T) {
 			if err := save(false); err != nil {
 				t.Fatal(err)
 			}
-			if svc.cdpManager.SetAutoInjectionEnabled(false) || len(svc.hud.autoWakeCh) != 1 {
+			if svc.cdpManager.SetAutoInjectionEnabled(false) || len(svc.hud.AutoWakeCh()) != 1 {
 				t.Fatal("successful disable did not reach manager and worker")
 			}
 		})
@@ -218,7 +219,7 @@ func TestComposerAutoInjectionWorker(t *testing.T) {
 			}
 			// 模拟启动时直接加载已保存的偏好，而非配置变更唤醒。
 			select {
-			case <-svc.hud.autoWakeCh:
+			case <-svc.hud.AutoWakeCh():
 			default:
 			}
 			svc.lifecycle.mu.Lock()
@@ -337,14 +338,14 @@ func TestComposerAutoInjectionSingleScanAndDedupStatus(t *testing.T) {
 	if scans != 1 {
 		t.Fatalf("expected single process scan per reconcile round, got %d", scans)
 	}
-	if !svc.hud.publishCDPStatuses(statuses, false, svc.desktopHostBridge(), svc.eventBus) {
+	if !svc.publishCDPStatuses(statuses, false) {
 		t.Fatal("first status snapshot should be published")
 	}
-	if svc.hud.publishCDPStatuses(statuses, false, svc.desktopHostBridge(), svc.eventBus) {
+	if svc.publishCDPStatuses(statuses, false) {
 		t.Fatal("unchanged steady-state status snapshot should be deduplicated")
 	}
 	statuses[0].LastError = "updated"
-	if !svc.hud.publishCDPStatuses(statuses, false, svc.desktopHostBridge(), svc.eventBus) {
+	if !svc.publishCDPStatuses(statuses, false) {
 		t.Fatal("changed status snapshot should be published")
 	}
 	CloseStudioService(svc)
@@ -569,7 +570,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	NotifyActivityLogged(svc, &model.ActivityLog{ID: "ignored-sub", StatusCode: 200, SessionID: &sid, IsSubagent: true})
 	NotifyActivityLogged(svc, &model.ActivityLog{ID: "err-notify", StatusCode: 429, SessionID: &sid})
 	NotifyActivityLogged(svc, &model.ActivityLog{ID: "log-turn-2", StatusCode: 200, SessionID: &sid})
-	svc.hud.enqueuePush(svc.cdpManager, "")
+	svc.hud.EnqueuePush(svc.cdpManager, "")
 }
 
 func TestOptimizePromptViaService(t *testing.T) {
@@ -708,7 +709,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 		t.Fatalf("missing optimize attribution: %+v", optRow)
 	}
 
-	if metrics, agg, _ := queryHUDGatewaySession(svc, context.Background(), optimizeConvID, "concise", 0, "zh-CN"); metrics != nil || agg.RequestCount != 0 || agg.TotalTokens != 0 {
+	if metrics, agg, _ := hud.QueryGatewaySession(svc.hudDeps(), context.Background(), optimizeConvID, "concise", 0, "zh-CN"); metrics != nil || agg.RequestCount != 0 || agg.TotalTokens != 0 {
 		t.Fatal("optimization polluted main HUD metrics")
 	}
 
@@ -988,7 +989,7 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("optimization was not recorded")
 			}
-			if len(svc.hud.pushCh) != 0 {
+			if len(svc.hud.PushCh()) != 0 {
 				t.Fatal("optimization logs must not trigger a HUD push")
 			}
 			page, err := svc.activityStore.QueryLogsMulti(1, 1, "提示词优化", "", 0, &model.ActivityLogFilter{
@@ -1474,7 +1475,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 
 	// 通知限流节流函数覆盖（正常入队，不因空队列/子代理异常）
-	notifyInFlightHUD(svcWithProxy, reg.GetActiveSessions())
+	hud.NotifyInFlightHUD(svcWithProxy.hudDeps(), reg.GetActiveSessions())
 
 	// 完成请求后（即使 activity_logs 尚未 flush），PhaseCompleted 阶段即刻反映终态 4800 上下文
 	reg.CompleteSession(reqID, 320, 4800)
@@ -1617,7 +1618,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 	}
 
 	// 3. 在途路由/上游切换时，notifyInFlightHUD 无需等待节流间隔即刻入队推送
-	notifyInFlightHUD(svc, []model.ActiveSessionNodeState{{
+	hud.NotifyInFlightHUD(svc.hudDeps(), []model.ActiveSessionNodeState{{
 		SessionID:          convRelay,
 		RequestID:          "req-rt-1",
 		FlowPhase:          model.PhaseStreamingBack,
@@ -1627,14 +1628,14 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		SessionAttribution: model.SessionAttribution{RoutingStrategy: "FAILOVER_RELAY", UpstreamModelID: "gemini-3-pro"},
 	}})
 	select {
-	case got := <-svc.hud.pushCh:
+	case got := <-svc.hud.PushCh():
 		if got != convRelay {
 			t.Fatalf("first push = %q, want %q", got, convRelay)
 		}
 	default:
 		t.Fatalf("expected immediate first in-flight push")
 	}
-	notifyInFlightHUD(svc, []model.ActiveSessionNodeState{{
+	hud.NotifyInFlightHUD(svc.hudDeps(), []model.ActiveSessionNodeState{{
 		SessionID:    convRelay,
 		RequestID:    "req-rt-1",
 		FlowPhase:    model.PhaseStreamingBack,
@@ -1649,7 +1650,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		},
 	}})
 	select {
-	case got := <-svc.hud.pushCh:
+	case got := <-svc.hud.PushCh():
 		if got != convRelay {
 			t.Fatalf("failover push = %q, want %q", got, convRelay)
 		}
@@ -1920,7 +1921,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("write swarm working json: %v", err)
 	}
 
-	drainHUDPushChan(svc.hud.pushCh)
+	drainHUDPushChan(svc.hud.PushCh())
 	reg := proxySrv.GetInFlightRegistry()
 	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "a@example.com", "gemini-3-flash", true, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-3-flash",
@@ -1930,8 +1931,8 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	reg.RecordChunk(subReqID, 160, false, 1000)
 
 	// notifyInFlightHUD 对子代理变化必须唤醒父会话推送
-	notifyInFlightHUD(svc, reg.GetActiveSessions())
-	if !waitForHUDPush(svc.hud.pushCh, parentConv, 500*time.Millisecond) {
+	hud.NotifyInFlightHUD(svc.hudDeps(), reg.GetActiveSessions())
+	if !waitForHUDPush(svc.hud.PushCh(), parentConv, 500*time.Millisecond) {
 		t.Fatalf("expected in-flight subagent activity to enqueue parent HUD push %q", parentConv)
 	}
 
@@ -1972,10 +1973,10 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	}
 
 	// 4. 完成子代理 + 通知活动日志落库，均应唤醒父会话并恢复空闲计数
-	drainHUDPushChan(svc.hud.pushCh)
+	drainHUDPushChan(svc.hud.PushCh())
 	reg.CompleteSession(subReqID, 400, 2200)
-	notifyInFlightHUD(svc, reg.GetActiveSessions())
-	if !waitForHUDPush(svc.hud.pushCh, parentConv, 500*time.Millisecond) {
+	hud.NotifyInFlightHUD(svc.hudDeps(), reg.GetActiveSessions())
+	if !waitForHUDPush(svc.hud.PushCh(), parentConv, 500*time.Millisecond) {
 		t.Fatalf("expected completing subagent to enqueue parent HUD push %q", parentConv)
 	}
 
@@ -1988,7 +1989,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		StatusCode:        200,
 		ExtraMetadataJSON: &extraSub,
 	})
-	pushesAfterLog := drainHUDPushChan(svc.hud.pushCh)
+	pushesAfterLog := drainHUDPushChan(svc.hud.PushCh())
 	if len(pushesAfterLog) == 0 || pushesAfterLog[0] != parentConv {
 		t.Fatalf("expected notifyActivityLogged for subagent to enqueue %q, got %v", parentConv, pushesAfterLog)
 	}
@@ -2021,11 +2022,11 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("expected misclassified unparented root session to preserve gateway telemetry, got %+v", mCompRoot)
 	}
 
-	drainHUDPushChan(svc.hud.pushCh)
+	drainHUDPushChan(svc.hud.PushCh())
 	rootInFlightID := reg.RegisterSession(nil, compactedRootConv, "app", "acc@example.com", "gemini-4-hydrogen", true, true, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(rootInFlightID, "tool_call", "run_command", "go test", false)
-	notifyInFlightHUD(svc, reg.GetActiveSessions())
-	if !waitForHUDPush(svc.hud.pushCh, compactedRootConv, 500*time.Millisecond) {
+	hud.NotifyInFlightHUD(svc.hudDeps(), reg.GetActiveSessions())
+	if !waitForHUDPush(svc.hud.PushCh(), compactedRootConv, 500*time.Millisecond) {
 		t.Fatalf("expected unparented in-flight session marked is_subagent=true to still push to %q", compactedRootConv)
 	}
 	rawRootLive, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
@@ -2077,7 +2078,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	if _, err := parentSQLDB.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (1, 14, 3, NULL), (2, 15, 3, NULL), (3, 132, 2, ?)`, stepMeta); err != nil {
 		t.Fatalf("insert running command step: %v", err)
 	}
-	svc.hud.invalidateLocalStepCandidates()
+	svc.hud.InvalidateLocalStepCandidates()
 
 	ovLive, err := svc.GetOverviewData()
 	if err != nil {
@@ -2369,7 +2370,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		{1, 15, 2, makeStepMetadataProto(nowMs-1000, "")},
 	})
 
-	svc.hud.invalidateLocalStepCandidates()
+	svc.hud.InvalidateLocalStepCandidates()
 	ov, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData: %v", err)
@@ -2398,7 +2399,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		{2, 132, 2, makeStepMetadataProto(nowMs-1000, "edit_file")},
 	})
 
-	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
+	svc.hud.MarkHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
 	ovManaged, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData managed: %v", err)
@@ -2407,7 +2408,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		t.Fatalf("expected managed proxied follow-up tool session %s, got %+v", managedConv, ovManaged.TopologySessions)
 	}
 
-	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
+	svc.hud.MarkHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
 	ovDirect, err := svc.GetOverviewData()
 	if err != nil {
 		t.Fatalf("GetOverviewData direct: %v", err)
@@ -2439,12 +2440,12 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	t.Cleanup(func() { CloseStudioService(svc) })
 
 	// 1. 切换语言至 en-US 应触发 HUD 热刷新信标并更新注入语言
-	drainHUDPushChan(svc.hud.pushCh)
+	drainHUDPushChan(svc.hud.PushCh())
 	if err := svc.UpdateLanguage("en-US"); err != nil {
 		t.Fatalf("UpdateLanguage(en-US): %v", err)
 	}
 	select {
-	case pushed := <-svc.hud.pushCh:
+	case pushed := <-svc.hud.PushCh():
 		if pushed != "" {
 			t.Fatalf("expected empty convID config refresh push on language switch, got %q", pushed)
 		}
@@ -2526,13 +2527,13 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	}
 
 	// 6. 通过 SaveConfig 切回 zh-CN 同样应入队热刷新信标并恢复中文输出
-	drainHUDPushChan(svc.hud.pushCh)
+	drainHUDPushChan(svc.hud.PushCh())
 	cfg := svc.GetConfig()
 	cfg.Language = "zh-CN"
 	if err := svc.SaveConfig(cfg); err != nil {
 		t.Fatalf("SaveConfig(zh-CN): %v", err)
 	}
-	if !waitForHUDPush(svc.hud.pushCh, "", 500*time.Millisecond) {
+	if !waitForHUDPush(svc.hud.PushCh(), "", 500*time.Millisecond) {
 		t.Fatal("expected SaveConfig language change to enqueue HUD refresh push")
 	}
 	rawZh, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
@@ -2632,7 +2633,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	ideCtx := context.WithValue(context.Background(), promptOptimizeHostKey{}, model.HostTypeIDE)
 
 	// 1a. 关闭调度 + 宿主运行中但未登录账号 -> 直接报错，绝不偷用 acc-backup
-	svc.hud.optimizeCooldown = -1
+	svc.optimizeGuard.cooldown = -1
 	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: nil}})
 	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), "未登录") {
 		t.Fatalf("expected signed-out host rejection when relay disabled, got %v", err)
@@ -2822,7 +2823,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	svc.accountPool.SetStrategy(model.StrategyFailoverRelay)
 
 	// 3. 验证 HUD 官方直连 1.5s 冷却与最大 2 路并发门控
-	svc.hud.optimizeCooldown = 200 * time.Millisecond
+	svc.optimizeGuard.cooldown = 200 * time.Millisecond
 	const convThrottle = "22222222-2222-4222-8222-222222222222"
 	if _, err := optimizePromptWithEndpoint(svc, ideCtx, model.PromptOptimizeRequest{Text: "首次点击", ConversationID: convThrottle}, upstream.URL); err != nil {
 		t.Fatalf("first HUD optimize failed: %v", err)
@@ -2831,7 +2832,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 		t.Fatalf("expected rapid second HUD click to be throttled, got %v", err)
 	}
 
-	svc.hud.optimizeCooldown = -1
+	svc.optimizeGuard.cooldown = -1
 	gate := make(chan struct{})
 	mu.Lock()
 	blockCh = gate
@@ -2850,9 +2851,9 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		svc.hud.optimizeMu.Lock()
-		inFlight := svc.hud.optimizeInFlight
-		svc.hud.optimizeMu.Unlock()
+		svc.optimizeGuard.mu.Lock()
+		inFlight := svc.optimizeGuard.inFlight
+		svc.optimizeGuard.mu.Unlock()
 		if inFlight == maxOfficialOptimizeInFlight {
 			break
 		}
@@ -2928,8 +2929,8 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		t.Fatalf("insert latest relay row: %v", err)
 	}
 
-	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
-	drainHUDPushChan(svc.hud.pushCh)
+	svc.hud.MarkHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
+	drainHUDPushChan(svc.hud.PushCh())
 
 	rawManaged, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"1M","domModelLabel":"Gemini 4 Hydrogen XHigh"}`)
@@ -2948,9 +2949,9 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 
 	// 2. 从 Studio 断开连接（恢复直连）并在宿主切换模型为 Gemini 4 Carbon High：
 	// 应立即触发刷新信标，清除残留策略/池账号/配额，并同步当前选中的模型
-	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
+	svc.hud.MarkHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
 	select {
-	case sig := <-svc.hud.pushCh:
+	case sig := <-svc.hud.PushCh():
 		if sig != "" {
 			t.Fatalf("expected empty refresh signal on host disconnect, got %q", sig)
 		}
@@ -2992,9 +2993,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	}, 47)
 
 	// 清除宿主显式状态以同时验证纯 l1Stale 在 255M 会话下的检测能力
-	svc.hud.localStepMu.Lock()
-	delete(svc.hud.observedHostStates, model.HostTypeApp)
-	svc.hud.localStepMu.Unlock()
+	svc.hud.ClearObservedHostStateForTest(model.HostTypeApp)
 
 	rawAfterDirectTurn, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1",
 		`{"action":"get_metrics","conversationId":"`+convID+`","domContextWindow":"512K"}`)
@@ -3049,11 +3048,9 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "host-owner@example.com")
 
 	var refreshTriggered []string
-	svc.hud.directQuotaMu.Lock()
-	svc.hud.directQuotaHook = func(accountID string, _ time.Time) {
+	svc.hud.SetDirectQuotaHookForTest(func(accountID string, _ time.Time) {
 		refreshTriggered = append(refreshTriggered, accountID)
-	}
-	svc.hud.directQuotaMu.Unlock()
+	})
 
 	const pureDirectConv = "88888888-8888-4888-8888-888888888888"
 	pureDBPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", pureDirectConv+".db")
@@ -3126,12 +3123,12 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	}
 
 	// 配额刷新提交后自动向 HUD 广播刷新信标
-	drainHUDPushChan(svc.hud.pushCh)
+	drainHUDPushChan(svc.hud.PushCh())
 	svc.quotaService.EmitQuotaUpdated(model.QuotaUpdateEvent{
 		AccountID: hostOwner.ID,
 		Email:     hostOwner.Profile.Email,
 	})
-	if !waitForHUDPush(svc.hud.pushCh, "", 300*time.Millisecond) {
+	if !waitForHUDPush(svc.hud.PushCh(), "", 300*time.Millisecond) {
 		t.Fatal("expected EmitQuotaUpdated to enqueue HUD refresh beacon")
 	}
 
@@ -3444,7 +3441,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	svc, _ := newTestStudioServiceForCDP(t)
 
 	// 1. 携带自定义前缀且同时带 decision_reason_code 时，应优先按 ReasonCode 翻译
-	zhReason := formatHUDDecisionReason(
+	zhReason := hud.FormatDecisionReason(
 		model.ReasonPrimaryUnavailableFailover,
 		"[custom-prefix] Primary unavailable; failover relayed to optimal backup account",
 		"backup@example.com",
@@ -3457,7 +3454,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	if zhReason != "主账号暂不可用，切至备用账号：backup@example.com" {
 		t.Fatalf("zhReason = %q", zhReason)
 	}
-	enReason := formatHUDDecisionReason(
+	enReason := hud.FormatDecisionReason(
 		model.ReasonPrimaryUnavailableFailover,
 		"[custom-prefix] arbitrary changed raw reason",
 		"backup@example.com",
@@ -3472,15 +3469,15 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	}
 
 	// 2. ReasonRelayDisabledKeepHost 应识别为官方直连（不依赖英文前缀）
-	if label := formatHUDRoutingStrategyLabel("", true, "", model.ReasonRelayDisabledKeepHost, "custom raw", "zh-CN"); label != "官方直连" {
+	if label := hud.FormatRoutingStrategyLabel("", true, "", model.ReasonRelayDisabledKeepHost, "custom raw", "zh-CN"); label != "官方直连" {
 		t.Fatalf("relay disabled zh label = %q", label)
 	}
-	if label := formatHUDRoutingStrategyLabel("", false, "", model.ReasonRelayDisabledKeepHost, "custom raw", "en-US"); label != "Official Direct" {
+	if label := hud.FormatRoutingStrategyLabel("", false, "", model.ReasonRelayDisabledKeepHost, "custom raw", "en-US"); label != "Official Direct" {
 		t.Fatalf("relay disabled en label = %q", label)
 	}
 
 	// 3. 在途会话结构化 DecisionReasonCode 透传到 buildComposerHUDRoutingFromSession
-	sessRouting := buildComposerHUDRoutingFromSession(&model.ActiveSessionNodeState{
+	sessRouting := hud.BuildRoutingFromSession(&model.ActiveSessionNodeState{
 		AccountEmail: "pref@example.com",
 		IsOfficial:   true,
 		SessionAttribution: model.SessionAttribution{
@@ -3589,7 +3586,7 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 		Version:     "1.0.0",
 		ActiveEmail: &hostEmail,
 	}})
-	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
+	svc.hud.MarkHostIntegrationState(model.HostTypeApp, model.IntegrationManaged, svc.proxyServer, svc.cdpManager)
 
 	now := time.Now()
 	nowMs := now.UnixMilli()
@@ -3701,7 +3698,7 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 	}
 
 	// 宿主切回 DIRECT（关闭 Studio 代理）后，顶栏应恢复为宿主登录账号与宿主额度
-	svc.hud.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
+	svc.hud.MarkHostIntegrationState(model.HostTypeApp, model.IntegrationDirect, svc.proxyServer, svc.cdpManager)
 	raw2Direct, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-sub2-direct",
 		`{"action":"get_metrics","conversationId":"`+parentConv2+`","domContextWindow":"512K"}`)
 	if err != nil {
@@ -3725,7 +3722,7 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 		Context:     &model.ComposerHUDContextMetrics{UsedTokens: 369588},
 		Performance: &model.ComposerHUDPerfMetrics{ModelID: "gemini-4-neon-xhigh", OutputTokens: &out114},
 	}
-	if !isHUDL2aSameLatestTurn(l1Turn, l2aTurn) {
+	if !hud.IsL2aSameLatestTurn(l1Turn, l2aTurn) {
 		t.Fatal("expected isHUDL2aSameLatestTurn to match when L1 output+reasoning equals L2a output")
 	}
 }

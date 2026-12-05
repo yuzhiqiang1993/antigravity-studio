@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"time"
@@ -12,7 +12,7 @@ func normalizeObservedHostType(hostType model.HostType) model.HostType {
 	return model.NormalizeCoreHostType(string(hostType))
 }
 
-func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
+func (h *Coordinator) RecordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
 	if h == nil || len(hosts) == 0 {
 		return
 	}
@@ -53,11 +53,11 @@ func (h *composerHUDCoordinator) recordObservedHostStatuses(hosts []model.HostDe
 		proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
 	}
 	if stateChanged {
-		h.enqueuePush(cdpManager, "")
+		h.EnqueuePush(cdpManager, "")
 	}
 }
 
-func (h *composerHUDCoordinator) markHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
+func (h *Coordinator) MarkHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
 	if h == nil {
 		return
 	}
@@ -86,10 +86,10 @@ func (h *composerHUDCoordinator) markHostIntegrationState(hostType model.HostTyp
 	if state != model.IntegrationManaged && proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
 		proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
 	}
-	h.enqueuePush(cdpManager, "")
+	h.EnqueuePush(cdpManager, "")
 }
 
-func (h *composerHUDCoordinator) isObservedHostDisconnectedOrDirect(sourceHost string, turnTimestamp int64) bool {
+func (h *Coordinator) isObservedHostDisconnectedOrDirect(sourceHost string, turnTimestamp int64) bool {
 	if h == nil {
 		return false
 	}
@@ -109,7 +109,7 @@ func (h *composerHUDCoordinator) isObservedHostDisconnectedOrDirect(sourceHost s
 	return false
 }
 
-func (h *composerHUDCoordinator) invalidateLocalStepCandidates() {
+func (h *Coordinator) InvalidateLocalStepCandidates() {
 	if h == nil {
 		return
 	}

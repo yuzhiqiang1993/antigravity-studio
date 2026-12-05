@@ -1,4 +1,4 @@
-package service
+package hud
 
 import (
 	"context"
@@ -32,19 +32,19 @@ type backgroundTaskSummary struct {
 	DBPath              string
 }
 
-func isLocalExecutionActionKind(kind string) bool {
+func IsLocalExecutionActionKind(kind string) bool {
 	return kind == "local_tool" || kind == "background_task"
 }
 
-func loadSummaryStatesForBackgroundTasks(s *StudioService) (map[string]session.SummaryDBConversationState, bool) {
+func loadSummaryStatesForBackgroundTasks(s *Deps) (map[string]session.SummaryDBConversationState, bool) {
 	if s == nil {
 		return nil, false
 	}
-	return session.LoadMergedSummaryStatesWithCapabilities(sessionRootDirs(sessionRoots(s)))
+	return session.LoadMergedSummaryStatesWithCapabilities(SessionRootDirs(s.sessionRoots()))
 }
 
 func readSessionDBBackgroundTasks(
-	s *StudioService,
+	s *Deps,
 	convID string,
 ) ([]session.SessionDBBackgroundTask, model.SessionSourceType, string, bool) {
 	if s == nil || convID == "" {
@@ -57,11 +57,11 @@ func readSessionDBBackgroundTasks(
 		bestLatest int64
 		bestIdx    int64
 	)
-	for _, root := range sessionRoots(s) {
-		if root.rootDir == "" {
+	for _, root := range s.sessionRoots() {
+		if root.RootDir == "" {
 			continue
 		}
-		dbPath := session.ConversationDBPath(root.rootDir, convID)
+		dbPath := session.ConversationDBPath(root.RootDir, convID)
 		tasks, ok := session.ReadSessionDBBackgroundTasks(dbPath)
 		if !ok || len(tasks) == 0 {
 			continue
@@ -77,7 +77,7 @@ func readSessionDBBackgroundTasks(
 		}
 		if len(bestTasks) == 0 || latestStart > bestLatest || (latestStart == bestLatest && maxIdx > bestIdx) {
 			bestTasks = tasks
-			bestSrc = root.sourceType
+			bestSrc = root.SourceType
 			bestPath = dbPath
 			bestLatest = latestStart
 			bestIdx = maxIdx
@@ -90,7 +90,7 @@ func readSessionDBBackgroundTasks(
 }
 
 func findValidBackgroundTasks(
-	s *StudioService,
+	s *Deps,
 	convID string,
 	nowMs int64,
 	summaryStates map[string]session.SummaryDBConversationState,
@@ -127,7 +127,7 @@ func findValidBackgroundTasks(
 	return valid, srcType, dbPath, true
 }
 
-func findValidBackgroundTasksSummary(s *StudioService, convID string, nowMs int64) (backgroundTaskSummary, bool) {
+func FindValidBackgroundTasksSummary(s *Deps, convID string, nowMs int64) (backgroundTaskSummary, bool) {
 	summaryStates, hasNotIdleCap := loadSummaryStatesForBackgroundTasks(s)
 	tasks, srcType, dbPath, ok := findValidBackgroundTasks(s, convID, nowMs, summaryStates, hasNotIdleCap)
 	if !ok || len(tasks) == 0 {
@@ -220,7 +220,7 @@ func formatSingleBackgroundTaskTarget(t session.SessionDBBackgroundTask) string 
 }
 
 func buildLocalBackgroundTopologyNode(
-	s *StudioService,
+	s *Deps,
 	cand *localSessionCandidate,
 	summary backgroundTaskSummary,
 	sourceHost, clientName string,
@@ -238,11 +238,11 @@ func buildLocalBackgroundTopologyNode(
 }
 
 func mergeNotFullyIdleCandidates(
-	s *StudioService,
+	s *Deps,
 	base []localSessionCandidate,
 	summaryStates map[string]session.SummaryDBConversationState,
 ) []localSessionCandidate {
-	if s == nil || s.activityStore == nil || len(summaryStates) == 0 {
+	if s == nil || s.ActivityStore == nil || len(summaryStates) == 0 {
 		return base
 	}
 	inBase := make(map[string]bool, len(base))
@@ -254,7 +254,7 @@ func mergeNotFullyIdleCandidates(
 		if row.Killed || !row.NotFullyIdle {
 			continue
 		}
-		norm, ok := normalizeHUDConversationID(cid)
+		norm, ok := NormalizeConversationID(cid)
 		if !ok || norm == "" || inBase[norm] {
 			continue
 		}
@@ -265,22 +265,22 @@ func mergeNotFullyIdleCandidates(
 	}
 	sort.Strings(missing)
 	summaryKey := strings.Join(missing, ",")
-	currentVer := s.activityStore.Version()
+	currentVer := s.ActivityStore.Version()
 
-	s.hud.localStepMu.Lock()
-	c := &s.hud.localStepCache
+	s.HUD.localStepMu.Lock()
+	c := &s.HUD.localStepCache
 	if c.extraSummaryKey == summaryKey && c.extraActivityVer == currentVer {
 		extra := append([]localSessionCandidate(nil), c.extraCandidates...)
-		s.hud.localStepMu.Unlock()
+		s.HUD.localStepMu.Unlock()
 		if len(extra) == 0 {
 			return base
 		}
 		return append(append([]localSessionCandidate(nil), base...), extra...)
 	}
-	s.hud.localStepMu.Unlock()
+	s.HUD.localStepMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), 200*time.Millisecond)
-	rows, err := s.activityStore.ListLatestLocalStepCandidatesBySessions(ctx, missing)
+	rows, err := s.ActivityStore.ListLatestLocalStepCandidatesBySessions(ctx, missing)
 	cancel()
 	if err != nil {
 		return base
@@ -293,11 +293,11 @@ func mergeNotFullyIdleCandidates(
 		}
 	}
 
-	s.hud.localStepMu.Lock()
-	s.hud.localStepCache.extraActivityVer = currentVer
-	s.hud.localStepCache.extraSummaryKey = summaryKey
-	s.hud.localStepCache.extraCandidates = extra
-	s.hud.localStepMu.Unlock()
+	s.HUD.localStepMu.Lock()
+	s.HUD.localStepCache.extraActivityVer = currentVer
+	s.HUD.localStepCache.extraSummaryKey = summaryKey
+	s.HUD.localStepCache.extraCandidates = extra
+	s.HUD.localStepMu.Unlock()
 
 	if len(extra) == 0 {
 		return base

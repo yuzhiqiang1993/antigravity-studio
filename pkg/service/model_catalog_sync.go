@@ -75,7 +75,7 @@ func handleHostActiveAccountChanged(s *StudioService) {
 	if s == nil {
 		return
 	}
-	s.hud.enqueuePush(s.cdpManager, "")
+	s.hud.EnqueuePush(s.cdpManager, "")
 	if s.catalogProbe == nil {
 		return
 	}

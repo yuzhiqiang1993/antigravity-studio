@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
@@ -165,7 +166,7 @@ func applyActiveInFlightSubagentCounts(s *StudioService, items []model.SessionIt
 		if model.IsAuxiliaryActionKind(sess.ActionKind) {
 			continue
 		}
-		parentID, childID := resolveHUDParentSessionID(s, sess.SessionID, "")
+		parentID, childID := hud.ResolveParentSessionID(s.hudDeps(), sess.SessionID, "")
 		if parentID == "" || childID == "" {
 			continue
 		}
