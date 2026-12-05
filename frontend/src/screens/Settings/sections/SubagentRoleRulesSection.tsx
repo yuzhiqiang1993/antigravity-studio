@@ -25,7 +25,7 @@ import {
   type SubagentModelCandidate,
   type SubagentModelMode,
   type SubagentRoleBucket,
-} from '../subagentModelUtils';
+} from '../lib/subagentModelUtils';
 
 const QUICK_TYPE_EXAMPLES = [
   'DeepCoderWorkerL0',

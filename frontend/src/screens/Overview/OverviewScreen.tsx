@@ -46,7 +46,7 @@ interface OverviewScreenProps {
 import {
   useHostDetection,
   useHostOperations,
-} from './useOverviewHostControls';
+} from './hooks/useOverviewHostControls';
 
 function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNetworkSettings, onNavigateTab }: {
   s: ReturnType<typeof useTranslation>['s'];

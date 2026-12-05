@@ -6,7 +6,7 @@ import {
   resolveOfficialContextLimit,
   resolveThresholdSliderBounds,
 } from '../src/domain/model/policyUtils.ts';
-import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
+import { mergeDiscoveredTokenLimit } from '../src/screens/Models/lib/configMapper.ts';
 import { resolveModelContextProfile, resolveModelContextWindow } from '../src/domain/model/contextWindow.ts';
 import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/domain/model/contextBreakdown.ts';
 import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';

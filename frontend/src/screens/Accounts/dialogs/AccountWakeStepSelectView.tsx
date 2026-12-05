@@ -2,8 +2,8 @@ import React from 'react';
 import { UserSearch } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
-import { TierFilterChips, type TierFilterOption, type TierFilterValue } from '../TierFilterChips';
-import { AccountTagSearchField } from '../AccountTagSearchField';
+import { TierFilterChips, type TierFilterOption, type TierFilterValue } from '../components/TierFilterChips';
+import { AccountTagSearchField } from '../components/AccountTagSearchField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { maskEmail } from '../../../domain/quota/types';
 import {

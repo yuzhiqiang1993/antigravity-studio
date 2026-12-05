@@ -1,0 +1,83 @@
+import React from 'react';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
+
+/**
+ * 环形配额仪表盘
+ *
+ * - SVG 双环：底层轨道 + 前景进度弧；
+ * - 从 12 点方向顺时针绘制；
+ * - 百分比变化时以 400ms 缓动平滑过渡；
+ * - 尊重应用与系统的减少动态偏好。
+ */
+export interface StudioCircularGaugeProps {
+  /** 0~100 */
+  percentage: number;
+  /** 前景弧颜色（CSS 颜色值） */
+  barColor: string;
+  /** 直径（px），默认 26 */
+  size?: number;
+  /** 线宽（px），默认 4.5 */
+  strokeWidth?: number;
+  /** 轨道颜色，默认取 surface-container-highest */
+  trackColor?: string;
+  className?: string;
+}
+
+export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
+  percentage,
+  barColor,
+  size = 26,
+  strokeWidth = 4.5,
+  trackColor = 'var(--md-sys-color-surface-container-highest, #E2E8F0)',
+  className,
+}) => {
+  const reducedMotion = useReducedMotion();
+  const clamped = Math.min(Math.max(percentage, 0), 100);
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const targetOffset = circumference * (1 - clamped / 100);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      className={className}
+      style={{ flexShrink: 0 }}
+      aria-hidden="true"
+    >
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke={trackColor}
+        strokeWidth={strokeWidth}
+      />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke={barColor}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={targetOffset}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={{
+          transition: reducedMotion
+            ? 'none'
+            : 'stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1), stroke 200ms ease-out',
+        }}
+      />
+    </svg>
+  );
+};
+
+/**
+ * 平滑记忆数字动画
+ */
+export function useAnimatedQuotaPercentage(target: number, _duration: number = 400): number {
+  return target;
+}

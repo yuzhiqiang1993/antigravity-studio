@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import type { Provider } from '../../../domain/model/types';
-import { parseServiceAccountJson } from '../serviceAccountParser';
+import { parseServiceAccountJson } from '../lib/serviceAccountParser';
 import type { GoogleCloudFieldsProps, VertexAuthMode } from './ProviderConnectionStep';
 
 export interface VertexCredentialsDraftFields {

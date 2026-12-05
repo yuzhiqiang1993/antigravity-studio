@@ -18,7 +18,7 @@ import {
   formatFeatureCapabilityTooltip,
   type FeatureModelCapability,
 } from '../../../domain/quota/modelCapabilities';
-import type { AccountModelAvailability } from '../accountModelAvailability';
+import type { AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
 import type { TierBadgeStyle } from '../../../domain/quota/tierBadgeStyle';
 import { AccountEmailCopyButton, CardActionButton } from './AccountCardActionButtons';
 

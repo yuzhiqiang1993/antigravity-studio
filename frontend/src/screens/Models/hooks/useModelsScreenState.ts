@@ -16,7 +16,7 @@ import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useTranslation } from '../../../i18n';
 import { useTabContentTransition } from '../../../components/motion/motionPrimitives';
-import { useModelConnectionTests } from '../useModelConnectionTests';
+import { useModelConnectionTests } from './useModelConnectionTests';
 import { useOfficialCatalogSource } from './useOfficialCatalogSource';
 import { useProviderCrudActions } from './useProviderCrudActions';
 

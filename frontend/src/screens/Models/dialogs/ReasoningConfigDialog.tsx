@@ -13,7 +13,7 @@ import {
   levelLabel,
   REASONING_LEVEL_ORDER,
   resolveMapping,
-} from '../reasoningSupport';
+} from '../lib/reasoningSupport';
 import type { ProviderProtocol, ReasoningConfigDraft, ReasoningLevel } from '../../../domain/model/types';
 
 export interface ReasoningConfigDialogProps {

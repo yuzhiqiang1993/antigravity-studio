@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { mergeCredentialFiles, parseRefreshTokenInput, parseRefreshTokens } from '../src/screens/Accounts/refreshTokenParser.ts';
+import { mergeCredentialFiles, parseRefreshTokenInput, parseRefreshTokens } from '../src/screens/Accounts/lib/refreshTokenParser.ts';
 
 const fixtures = JSON.parse(readFileSync(new URL('../../pkg/auth/testdata/credential_formats.json', import.meta.url), 'utf8'));
 for (const fixture of fixtures.cases) {

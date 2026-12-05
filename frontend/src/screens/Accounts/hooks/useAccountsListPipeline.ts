@@ -18,21 +18,21 @@ import {
   type RelayPoolDisableReason,
 } from '../../../domain/quota/accountPoolRelayLogic';
 import { resolveTierGroup } from '../../../domain/quota/tierResolver';
-import { appendVisibleTierGroups, computeTierGroupCounts } from '../tierFilterGroups';
-import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
+import { appendVisibleTierGroups, computeTierGroupCounts } from '../lib/tierFilterGroups';
+import type { TierFilterOption, TierFilterValue } from '../components/TierFilterChips';
 import {
   collectAccountModelActivity,
   collectActiveAccountRelays,
 } from '../../../domain/quota/accountActivity';
-import { buildAccountRelayBadges } from '../accountRelayBadges';
+import { buildAccountRelayBadges } from '../lib/accountRelayBadges';
 import {
   applyActivePromotionOrder,
   calculateDisplayAccounts,
-} from '../displaySorter';
-import { useStickyActivePromotion } from '../activePromotionTracker';
+} from '../../../domain/quota/displaySorter';
+import { useStickyActivePromotion } from '../lib/activePromotionTracker';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../../hooks/useFlipGridAnimation';
-import { useAccountsTransition } from '../useAccountsTransition';
-import { computeAccountTagStats } from '../accountTagStats';
+import { useAccountsTransition } from './useAccountsTransition';
+import { computeAccountTagStats } from '../../../domain/quota/accountTagStats';
 
 export function useAccountsListPipeline(props: UseAccountsListPipelineOptions) {
 

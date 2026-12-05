@@ -6,7 +6,7 @@ import { useConfigStore } from "../../stores/useConfigStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
-import { useGatewayPort } from "./useGatewayPort";
+import { useGatewayPort } from "./hooks/useGatewayPort";
 import { dragRegionStyle } from "../../utils/windowControls";
 import { GeneralSettingsSection, type HostPathKey } from "./sections/GeneralSettingsSection";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
@@ -26,8 +26,8 @@ import {
   visibleSections,
   type SettingsSectionId,
 } from "./components/SettingsSection";
-import { NetworkSettingsTab } from './NetworkSettingsTab';
-import { useOutboundProxySettings } from './useOutboundProxySettings';
+import { NetworkSettingsTab } from './sections/NetworkSettingsTab';
+import { useOutboundProxySettings } from './hooks/useOutboundProxySettings';
 
 interface SettingsScreenProps {
   config?: AppConfig | null;

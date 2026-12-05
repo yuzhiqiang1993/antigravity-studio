@@ -9,7 +9,7 @@ import { useConfigStore } from '../../../stores/useConfigStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { maskEmail, type AccountProxyConfig } from '../../../domain/quota/types';
 import type { buildSwitchConfirmPayload } from '../dialogs/AccountSwitchDialog';
-import type { AccountSwitchBridge } from '../useAccountSwitchFeedback';
+import type { AccountSwitchBridge } from './useAccountSwitchFeedback';
 
 type AccountSwitchConfirmPayload = ReturnType<typeof buildSwitchConfirmPayload>;
 

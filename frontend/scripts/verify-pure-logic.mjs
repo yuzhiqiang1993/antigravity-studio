@@ -152,7 +152,7 @@ async function main() {
   const prov = await loadModule('src/domain/model/providerUtils.ts');
 
   // ---------- Accounts displaySorter ----------
-  const accountsSorter = await loadModule('src/screens/Accounts/displaySorter.ts');
+  const accountsSorter = await loadModule('src/domain/quota/displaySorter.ts');
   const account = (id, email, overrides = {}) => ({
     id,
     profile: { email, name: '', tier: 'PRO' },
@@ -899,7 +899,7 @@ async function main() {
   process.on('unhandledRejection', recordUnhandledSave);
   try {
     // 只执行页面的保存回调，不加载 React 页面或连接桌面 RPC。
-    const modelMapper = await loadModule('src/screens/Models/configMapper.ts');
+    const modelMapper = await loadModule('src/screens/Models/lib/configMapper.ts');
     let saveInitializer;
     for (const relPath of [
       'src/screens/Models/ModelsScreen.tsx',
@@ -1340,7 +1340,7 @@ async function main() {
 
     // 执行真实 hook 测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。
     const connectionTestsSource = ts.createSourceFile('useModelConnectionTests.ts',
-      readFileSync(join(FRONTEND, 'src/screens/Models/useModelConnectionTests.ts'), 'utf8'),
+      readFileSync(join(FRONTEND, 'src/screens/Models/hooks/useModelConnectionTests.ts'), 'utf8'),
       ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const statusMapper = connectionTestsSource.statements.find((node) =>
       ts.isFunctionDeclaration(node) && node.name?.text === 'toModelTestStatus');
@@ -2114,7 +2114,7 @@ async function main() {
   check('distinct product parentheses stay separate cards', distinctProductGroups.map((g) => g.baseName), ['Agent Mode (Argon)', 'Agent Mode (Carbon)']);
 
   // ---------- subagentModelUtils（策略候选与官方档位解析） ----------
-  const subagent = await loadModule('src/screens/Settings/subagentModelUtils.ts');
+  const subagent = await loadModule('src/screens/Settings/lib/subagentModelUtils.ts');
   const cfg = {
     disabled_official_catalog_model_ids: ['disabled-model'],
     providers: [

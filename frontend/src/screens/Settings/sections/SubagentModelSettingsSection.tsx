@@ -11,7 +11,7 @@ import {
   normalizeSubagentMode,
   resolveHostVisibleSubagentCandidates,
   type SubagentModelMode,
-} from '../subagentModelUtils';
+} from '../lib/subagentModelUtils';
 import { SubagentModelDropdown } from './SubagentModelDropdown';
 import { SubagentRoleRulesSection } from './SubagentRoleRulesSection';
 

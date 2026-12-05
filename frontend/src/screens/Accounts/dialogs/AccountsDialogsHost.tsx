@@ -7,7 +7,7 @@ import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
-import { computeAccountTagStats } from '../accountTagStats';
+import { computeAccountTagStats } from '../../../domain/quota/accountTagStats';
 import {
   AccountPoolRelayConfig,
   isClaudeEligibleAccount,
@@ -21,7 +21,7 @@ import {
   useAccountDialogMutations,
   type AccountDialogMutations,
 } from '../hooks/useAccountDialogMutations';
-import type { AccountSwitchBridge } from '../useAccountSwitchFeedback';
+import type { AccountSwitchBridge } from '../hooks/useAccountSwitchFeedback';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./AddAccountModal').then(m => ({ default: m.AddAccountModal })));

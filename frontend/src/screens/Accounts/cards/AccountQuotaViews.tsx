@@ -1,7 +1,7 @@
 import React from 'react';
 import type { QuotaGroup } from '../../../types';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { StudioCircularGauge, useAnimatedQuotaPercentage } from '../StudioCircularGauge';
+import { StudioCircularGauge, useAnimatedQuotaPercentage } from '../components/StudioCircularGauge';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import {
   formatQuotaPercent,
@@ -13,7 +13,7 @@ import {
 } from '../../../domain/quota/types';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import type { FeatureModelCapability } from '../../../domain/quota/modelCapabilities';
-import type { AccountModelAvailability } from '../accountModelAvailability';
+import type { AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
 import { FeatureCapabilityBadges, ModelStatusDot } from './AccountCardBadges';
 
 /** 单条环形配额行 */

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../domain/model/providerUtils';
-import { createManualCatalogModel } from '../configMapper';
+import { createManualCatalogModel } from '../lib/configMapper';
 import type { CatalogModelConfig, ModelSelectionFilter, ProviderProtocol } from '../../../domain/model/types';
 import { CatalogModelRowCard } from './CatalogModelRowCard';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StudioApi } from '../../ipc/bindings';
 import { readErrorMessage } from '../../utils/errorMessage';
-import { ActivityPaginationBar, ActivityTopHeader } from './ActivitySummaryStrip';
+import { ActivityPaginationBar, ActivityTopHeader } from './components/ActivitySummaryStrip';
 import type { CustomDateRange } from '../../types/ipc';
 import { isFilterActive } from '../../domain/activity/activityFilters';
 import type { ActivityLog } from '../../types';
@@ -10,11 +10,11 @@ import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useConfigStore } from '../../stores/useConfigStore';
-import { useActivityLogsQuery, type ActivityLogsQuery } from './useActivityLogsQuery';
+import { useActivityLogsQuery, type ActivityLogsQuery } from './hooks/useActivityLogsQuery';
 import { createDefaultActivityStats, type ActivityStatsSnapshot } from '../../domain/activity/activitySummary';
-import { ActivityScreenControls } from './ActivityScreenControls';
-import { ActivityResults } from './ActivityResults';
-import { ActivityScreenDialogs } from './ActivityScreenDialogs';
+import { ActivityScreenControls } from './components/ActivityScreenControls';
+import { ActivityResults } from './components/ActivityResults';
+import { ActivityScreenDialogs } from './dialogs/ActivityScreenDialogs';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
