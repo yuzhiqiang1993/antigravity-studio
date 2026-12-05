@@ -140,33 +140,28 @@ func ReasoningLevelToBudget(level ReasoningLevel) int {
 		return 0
 	case ReasoningLevelLow:
 		return 1024
-	case ReasoningLevelMedium:
-		return 4096
 	case ReasoningLevelHigh, ReasoningLevelXHigh, ReasoningLevelMax:
 		return GeminiMaxThinkingBudget
-	case ReasoningLevelAuto, ReasoningLevelAdaptive:
-		return 4096
 	}
 	return 4096
 }
 
 // LevelStringToBudget 把档位字符串换算为思考预算。
 func LevelStringToBudget(rawLevel string) int {
-	normalized := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(rawLevel)), "-", "_")
-	switch normalized {
-	case "off", "none", "disabled":
-		return 0
-	case "low", "minimal":
-		return 1024
-	case "medium":
-		return 4096
-	case "high", "x_high", "xhigh", "max":
-		return GeminiMaxThinkingBudget
-	}
-	if budget, err := strconv.Atoi(strings.TrimSpace(rawLevel)); err == nil {
+	trimmed := strings.TrimSpace(rawLevel)
+	if budget, err := strconv.Atoi(trimmed); err == nil {
 		return ClampGeminiThinkingBudget(budget)
 	}
-	return 4096
+	level := ReasoningLevel(strings.ReplaceAll(strings.ToLower(trimmed), "-", "_"))
+	switch level {
+	case "none", "disabled":
+		level = ReasoningLevelOff
+	case "minimal":
+		level = ReasoningLevelLow
+	case "xhigh":
+		level = ReasoningLevelXHigh
+	}
+	return ReasoningLevelToBudget(level)
 }
 
 // thinkingModelKey 归一化模型键：
