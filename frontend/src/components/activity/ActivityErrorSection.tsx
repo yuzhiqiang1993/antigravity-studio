@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Router } from 'lucide-react';
 import type { ActivityLog } from '../../types';
-import { StudioButton } from '../StudioButton';
+import { StudioButton } from '../ui/StudioButton';
 import { ERROR_SOURCE_KEYS, ERROR_SOURCE_LABELS, tryPrettyJson } from '../../domain/activity/activityDetailHelpers';
 import { SectionCard, DetailRow } from './ActivityDetailPrimitives';
 import { type resolveActivityStatusMeta } from '../../domain/activity/activityDetailHelpers';

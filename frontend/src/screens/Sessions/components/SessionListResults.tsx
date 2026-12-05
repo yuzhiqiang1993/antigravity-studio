@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Folder, ChevronDown, Inbox } from 'lucide-react';
-import { StudioCheckbox } from '../../../components/StudioCheckbox';
+import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';

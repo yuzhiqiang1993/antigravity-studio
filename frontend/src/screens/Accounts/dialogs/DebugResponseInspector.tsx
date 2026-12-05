@@ -10,9 +10,9 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { AccountAPIDebugAttempt } from '../../../types/ipc';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioSegmented } from '../../../components/StudioSegmented';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { DEBUG_DIVIDER_STYLE, DEBUG_PANEL_STYLE, DebugPreflightBadge, StatusChip } from './DebugAttemptList';
 

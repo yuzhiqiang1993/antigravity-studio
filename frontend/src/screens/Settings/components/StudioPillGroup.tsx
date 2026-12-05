@@ -1,5 +1,5 @@
 import React from 'react';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 
 export interface StudioPillOption<T extends string> {
   value: T;

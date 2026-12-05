@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 import { enUS } from '../src/i18n/locales/en-US/index.ts';
 
-mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
+mock.module('../src/components/ui/StudioDialogScaffold.tsx', () => ({
   StudioDialogScaffold: ({ title, children, actions }) => React.createElement(React.Fragment, null, title, children, actions),
 }));
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ t: (key) => zhCN[key] ?? key }) }));

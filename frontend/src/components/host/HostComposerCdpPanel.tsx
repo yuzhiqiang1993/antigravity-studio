@@ -5,19 +5,19 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useTranslation } from '../i18n';
-import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useTranslation } from '../../i18n';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useHostCdpController, useHostCdpHeaderStatus } from './useHostCdpController';
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
-import { noDragStyle } from '../utils/windowControls';
-import { StatusBadge } from './StatusBadge';
-import { StudioDialogScaffold } from './StudioDialogScaffold';
-import { StudioTooltip } from './StudioTooltip';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
+import { noDragStyle } from '../../utils/windowControls';
+import { StatusBadge } from '../ui/StatusBadge';
+import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
+import { StudioTooltip } from '../ui/StudioTooltip';
 import {
   type CdpHostKey,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
-} from '../domain/host/cdpLogic';
+} from '../../domain/host/cdpLogic';
 import {
   HostCdpAutoInjectControl,
   HostCdpEndpointList,

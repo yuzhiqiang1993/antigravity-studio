@@ -2,10 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Brain, AlertCircle, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../domain/model/providerUtils';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
 import { OptionalFieldBadge } from './VertexAuthSection';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import {
   customMapping,
   defaultLevels,

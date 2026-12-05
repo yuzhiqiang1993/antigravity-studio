@@ -1,7 +1,7 @@
 import React from 'react';
 import { Loader2, ShieldAlert, TriangleAlert } from 'lucide-react';
 import type { AccountAPIDebugAttempt, AccountAPIDebugResult } from '../../../types/ipc';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 
 export type StatusTone = 'success' | 'warning' | 'error' | 'neutral';

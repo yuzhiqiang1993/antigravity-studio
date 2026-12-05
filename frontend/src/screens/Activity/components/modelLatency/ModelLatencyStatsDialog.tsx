@@ -3,10 +3,10 @@ import { Timer, TimerOff, Loader2, ListFilter, Columns3, LayoutList, Trophy } fr
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 
-import { StudioDialogScaffold } from '../../../../components/StudioDialogScaffold';
-import { DialogGotItButton } from '../../../../components/DialogGotItButton';
-import { StudioButton } from '../../../../components/StudioButton';
-import { StudioSegmented } from '../../../../components/StudioSegmented';
+import { StudioDialogScaffold } from '../../../../components/ui/StudioDialogScaffold';
+import { DialogGotItButton } from '../../../../components/ui/DialogGotItButton';
+import { StudioButton } from '../../../../components/ui/StudioButton';
+import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
 import type { ActivityLogFilter, ModelLatencyOverview } from '../../../../types/ipc';
 import {
   aggregateModelLatencyStats,

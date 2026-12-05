@@ -2,18 +2,18 @@ import type { useUsageQuery } from './useUsageQuery';
 import type { CustomDateRange } from '../../types/ipc';
 import React, { useState, useEffect, useMemo } from 'react';
 import refresh from 'react-useanimations/lib/refresh';
-import { StudioIconButton } from '../../components/StudioIconButton';
+import { StudioIconButton } from '../../components/ui/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { UsageMultiFilterMenu } from './components/UsageMultiFilterMenu';
 import type { UsageStats } from '../../types';
-import { StudioGlassSurface } from '../../components/StudioGlassSurface';
-import { StudioSegmented } from '../../components/StudioSegmented';
+import { StudioGlassSurface } from '../../components/ui/StudioGlassSurface';
+import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
   StudioChipTrigger,
-} from '../../components/StudioMenu';
-import { StudioTooltip } from '../../components/StudioTooltip';
+} from '../../components/ui/StudioMenu';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { useTranslation, type I18nDictionary } from '../../i18n';
 import { useUsageStore } from '../../stores/useUsageStore';
 import { formatShortDate } from '../../domain/usage/usageNumberFormatter';

@@ -3,7 +3,7 @@ import { Trash2, DollarSign, Pencil, Tag } from 'lucide-react';
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
-import { SettingRow } from '../../../components/SettingRow';
+import { SettingRow } from '../../../components/ui/SettingRow';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';

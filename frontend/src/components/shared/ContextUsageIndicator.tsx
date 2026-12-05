@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, X } from 'lucide-react';
-import type { ContextBreakdown } from '../types/ipc';
-import { useTranslation } from '../i18n';
-import { StudioTooltip } from './StudioTooltip';
+import type { ContextBreakdown } from '../../types/ipc';
+import { useTranslation } from '../../i18n';
+import { StudioTooltip } from '../ui/StudioTooltip';
 import {
   formatContextSummaryText,
   formatContextTokensUpper,
   resolveContextLimitMeta,
   resolveContextUsage,
   type ResolvedContextUsage,
-} from '../domain/model/contextBreakdown';
-import type { ModelContextProfile } from '../domain/model/contextWindow';
+} from '../../domain/model/contextBreakdown';
+import type { ModelContextProfile } from '../../domain/model/contextWindow';
 
 export interface ContextUsageCardBodyProps {
   usage: ResolvedContextUsage;

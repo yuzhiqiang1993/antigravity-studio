@@ -2,7 +2,7 @@ import React from 'react';
 import { Zap, TrendingUp, ArrowDownToLine, ArrowUpFromLine, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { UsageStats } from '../../../types/ipc';
 import {
   formatTokens,

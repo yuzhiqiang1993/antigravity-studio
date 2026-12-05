@@ -11,7 +11,7 @@ import {
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import type { TranslationContext } from '../../../i18n/types';
 
 export type AddAccountMode = 'BROWSER_OAUTH' | 'MANUAL_TOKEN';

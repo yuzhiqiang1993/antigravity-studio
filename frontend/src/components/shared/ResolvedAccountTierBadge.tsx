@@ -1,11 +1,11 @@
 import React from 'react';
-import { StudioTierBadge } from './StudioTierBadge';
-import { StudioTooltip } from './StudioTooltip';
-import { resolveAccountTierBadge } from '../domain/quota/tierBadgeStyle';
-import { useAccountStore } from '../stores/useAccountStore';
-import { useIsDarkTheme } from '../hooks/useIsDarkTheme';
-import { useTranslation } from '../i18n';
-import type { AccountInfo, AccountQuotaSnapshot } from '../types';
+import { StudioTierBadge } from '../ui/StudioTierBadge';
+import { StudioTooltip } from '../ui/StudioTooltip';
+import { resolveAccountTierBadge } from '../../domain/quota/tierBadgeStyle';
+import { useAccountStore } from '../../stores/useAccountStore';
+import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
+import { useTranslation } from '../../i18n';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 
 export interface ResolvedAccountTierBadgeProps {
   accountId?: string | null;

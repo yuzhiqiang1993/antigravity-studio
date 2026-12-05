@@ -1,7 +1,7 @@
 import React from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioTierBadge } from '../../../components/StudioTierBadge';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { useTranslation } from '../../../i18n';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import {

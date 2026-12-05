@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
 
 /** 手动添加模型弹窗。 */

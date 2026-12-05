@@ -9,10 +9,10 @@ import {
   X,
   Check,
 } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioTextField } from '../../../components/StudioTextField';
-import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
+import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryModelSelector';
 import { buildOptimizeModelChoices } from '../../../domain/host/cdpLogic';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioTierBadge } from '../../../components/StudioTierBadge';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import {
   isProxyValid,

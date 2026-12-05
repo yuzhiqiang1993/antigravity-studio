@@ -3,8 +3,8 @@ import { clsx } from 'clsx';
 import { Users, Monitor } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { SettingRow, SettingsCard } from '../../../components/SettingRow';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { SettingRow, SettingsCard } from '../../../components/ui/SettingRow';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { GeneralPreferenceCard } from './GeneralPreferenceCard';
 import { TraySettingsCard } from './TraySettingsCard';
 

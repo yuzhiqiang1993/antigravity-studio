@@ -4,7 +4,7 @@ import { ChevronUp, ChevronDown, Laptop } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { getSourceDisplayName, type SessionSourceType, type SessionUiState, type SourceCounts } from '../../../domain/session/types';
 import { computeSourceCounts, filterSessionsWithoutSource } from '../../../domain/session/filterAndSorter';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 
 /** 来源 Tab 的完整顺序。 */
 const SOURCE_TABS: Array<SessionSourceType | null> = [

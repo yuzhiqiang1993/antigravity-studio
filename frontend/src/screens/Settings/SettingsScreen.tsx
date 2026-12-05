@@ -13,9 +13,9 @@ import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
-import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
-import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
-import { StudioSegmented } from "../../components/StudioSegmented";
+import { useCustomHostPathDialog } from "../../components/host/CustomHostPathDialog";
+import { HostComposerCdpPanel } from "../../components/host/HostComposerCdpPanel";
+import { StudioSegmented } from "../../components/ui/StudioSegmented";
 import { HostDeveloperModeCard } from "./sections/HostDeveloperModeCard";
 import { useTabContentTransition } from "../../components/motion/motionPrimitives";
 import {

@@ -13,7 +13,7 @@ import {
 import { ZH_ACTIVITY } from '../src/i18n/locales/zh-CN/activity.ts';
 import { EN_ACTIVITY } from '../src/i18n/locales/en-US/activity.ts';
 import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailDialog.tsx';
-import * as dialogScaffold from '../src/components/StudioDialogScaffold.tsx';
+import * as dialogScaffold from '../src/components/ui/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/ActivityFilterDialog.tsx';
 import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/domain/activity/activityDetailHelpers.ts';
 import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/domain/model/latencyStats.ts';

@@ -3,7 +3,7 @@ import { ChevronDown, GitBranch } from 'lucide-react';
 import { webMotion } from '../../../utils/webMotion';
 import type { ActivityLog } from '../../../types';
 import type { I18nDictionary } from '../../../i18n';
-import { StudioSegmented, type StudioSegmentedOption } from '../../../components/StudioSegmented';
+import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
 import { popElement } from '../../../components/motion/motionPrimitives';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../../hooks/useSmoothListMotion';

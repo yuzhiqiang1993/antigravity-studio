@@ -1,5 +1,5 @@
 import { Route } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { useTranslation } from '../../../i18n';
 import { relayDisableReasonTooltipKey } from '../../../domain/quota/accountPoolRelayLogic';
 import { RelayStrategySidebar } from './RelayStrategySidebar';

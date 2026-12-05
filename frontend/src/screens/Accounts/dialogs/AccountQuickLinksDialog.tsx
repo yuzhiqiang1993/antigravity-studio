@@ -25,10 +25,10 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioTextField } from '../../../components/StudioTextField';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';

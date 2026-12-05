@@ -1,6 +1,6 @@
 import React from 'react';
 import { Feather, Power } from 'lucide-react';
-import { StudioSwitch } from '../components/StudioSwitch';
+import { StudioSwitch } from '../components/ui/StudioSwitch';
 import type { TrayCopy } from './trayTokens';
 
 export const TrayAmbientGlow: React.FC<{ roundedClass?: string }> = ({

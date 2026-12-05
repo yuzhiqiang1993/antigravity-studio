@@ -1,7 +1,7 @@
 import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { dragRegionStyle, noDragStyle } from '../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 export interface PageHeaderProps {
   title: React.ReactNode;

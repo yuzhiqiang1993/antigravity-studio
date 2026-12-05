@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDownIcon } from '../../components/icons/StudioIcons';
-import { StudioTooltip } from '../../components/StudioTooltip';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { useTranslation } from '../../i18n';
 import {
   formatQuotaPercent,

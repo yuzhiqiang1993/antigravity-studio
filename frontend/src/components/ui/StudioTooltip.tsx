@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { webMotion, type MotionHandle } from '../utils/webMotion';
-import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotion';
+import { webMotion, type MotionHandle } from '../../utils/webMotion';
+import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
 
 export type TooltipPosition = 'above' | 'below' | 'left' | 'right';
 

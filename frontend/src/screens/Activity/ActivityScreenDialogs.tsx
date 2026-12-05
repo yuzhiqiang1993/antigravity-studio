@@ -1,4 +1,4 @@
-import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
+import { StudioDateRangePicker } from '../../components/ui/StudioDateRangePicker';
 import type { CustomDateRange } from '../../types/ipc';
 import { ActivityFilterDialog, EMPTY_FILTER } from './ActivityFilterDialog';
 import { ActivityDetailDialog } from '../../components/activity/ActivityDetailDialog';

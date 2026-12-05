@@ -21,11 +21,11 @@ import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmen
 import {
   HostComposerCdpDialog,
   HostComposerCdpHeaderControl,
-} from "../../components/HostComposerCdpPanel";
+} from "../../components/host/HostComposerCdpPanel";
 import { UpstreamHealthHeaderControl } from "./components/UpstreamHealthHeaderControl";
 import { HostLaunchPreflightDialog } from "./components/HostLaunchPreflightDialog";
 import { HostRestartGuideDialog } from "./components/HostRestartGuideDialog";
-import { useCustomHostPathDialog } from "../../components/CustomHostPathDialog";
+import { useCustomHostPathDialog } from "../../components/host/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useConfigStore } from "../../stores/useConfigStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";

@@ -6,8 +6,8 @@ import { useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { mergeCredentialFiles, parseRefreshTokenInput } from '../refreshTokenParser';
 import {
   type AddAccountMode,

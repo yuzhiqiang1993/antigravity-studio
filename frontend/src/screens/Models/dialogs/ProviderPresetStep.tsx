@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import type { PresetTagType } from '../../../domain/model/types';
 import type { PresetCategory, ProviderPresetTemplate } from '../../../types/ipc';
 

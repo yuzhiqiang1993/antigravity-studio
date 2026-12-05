@@ -11,7 +11,7 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
   StudioMenuSectionLabel,
-} from '../../../components/StudioMenu';
+} from '../../../components/ui/StudioMenu';
 
 export interface HostUpdateBadgeProps {
   hostKey: HostKey;

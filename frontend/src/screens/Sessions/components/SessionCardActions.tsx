@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Pin, FolderInput, Pencil, ExternalLink, Trash2, MoreHorizontal } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
 

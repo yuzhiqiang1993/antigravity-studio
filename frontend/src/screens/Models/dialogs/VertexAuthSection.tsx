@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, FileKey, Upload } from 'lucide-react';
-import { StudioSegmented } from '../../../components/StudioSegmented';
-import { StudioTextField } from '../../../components/StudioTextField';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { useTranslation } from '../../../i18n';
 import { vertexEndpointPreview } from '../../../domain/model/providerUtils';
 

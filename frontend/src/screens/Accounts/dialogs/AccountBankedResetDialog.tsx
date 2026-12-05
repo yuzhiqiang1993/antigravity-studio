@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Sparkles, Ticket } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioApi } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { notify } from '../../../stores/useNotificationStore';

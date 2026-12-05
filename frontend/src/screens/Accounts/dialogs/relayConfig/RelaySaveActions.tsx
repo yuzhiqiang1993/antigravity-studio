@@ -1,4 +1,4 @@
-import { StudioButton } from '../../../../components/StudioButton';
+import { StudioButton } from '../../../../components/ui/StudioButton';
 import { useTranslation } from '../../../../i18n';
 import type { useRelayDraftSave } from './useRelayDraft';
 

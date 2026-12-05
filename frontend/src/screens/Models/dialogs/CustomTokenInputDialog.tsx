@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
 import { fillTemplate, formatTokenDisplay } from '../../../domain/model/providerUtils';
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Tag, Plus, Pencil, Trash2, X } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';

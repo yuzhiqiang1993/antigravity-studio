@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ChevronRight } from 'lucide-react';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
-import { StudioTextField } from '../../../components/StudioTextField';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { useTranslation } from '../../../i18n';
 import {
   isSuggestedEndpoint,

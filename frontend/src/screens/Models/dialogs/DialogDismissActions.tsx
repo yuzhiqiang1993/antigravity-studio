@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioButton } from '../../../components/ui/StudioButton';
 
 /** 模型弹窗底部的取消与确认。确认按钮在不可提交时禁用。 */
 export function DialogDismissActions({

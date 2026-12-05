@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Clock, Eye, EyeOff, SearchX, Trash2, X, Zap } from 'lucide-react';
-import { PageHeader } from '../../components/PageHeader';
-import { StudioTooltip } from '../../components/StudioTooltip';
+import { PageHeader } from '../../components/layout/PageHeader';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import type { I18nDictionary } from '../../i18n';
 import type { CustomDateRange } from '../../types/ipc';
 import { ActivityFilterState } from './ActivityFilterDialog';

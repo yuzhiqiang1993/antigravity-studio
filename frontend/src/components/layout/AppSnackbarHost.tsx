@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
-import { useNotificationStore, type NoticeKind } from '../stores/useNotificationStore';
+import { useNotificationStore, type NoticeKind } from '../../stores/useNotificationStore';
 
 /** 自动消失时长 */
 const AUTO_DISMISS_MS = 4000;

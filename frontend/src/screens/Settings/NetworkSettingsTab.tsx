@@ -4,7 +4,7 @@ import { Network, RefreshCw } from "lucide-react";
 import { useTranslation } from "../../i18n";
 import { OutboundProxySettingsCard } from "./components/OutboundProxySettingsCard";
 import { NetworkDiagnosisCard } from "./components/NetworkDiagnosisCard";
-import { SettingsCard, SettingRow } from "../../components/SettingRow";
+import { SettingsCard, SettingRow } from "../../components/ui/SettingRow";
 
 function GatewayPortSetting({
   proxyPortError, proxyPort, setProxyPort, setProxyPortError, handleRestartProxy,

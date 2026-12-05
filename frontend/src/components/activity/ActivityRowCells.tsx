@@ -1,7 +1,7 @@
 import React from 'react';
 import { Bot, Check, Copy } from 'lucide-react';
-import { ContextUsageIndicator } from '../ContextUsageIndicator';
-import { StudioTooltip } from '../StudioTooltip';
+import { ContextUsageIndicator } from '../shared/ContextUsageIndicator';
+import { StudioTooltip } from '../ui/StudioTooltip';
 import { formatContextTokensUpper, resolveContextUsage } from '../../domain/model/contextBreakdown';
 import { EndpointBadge } from './EndpointBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';

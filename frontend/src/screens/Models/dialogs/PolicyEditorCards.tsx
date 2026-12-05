@@ -4,7 +4,7 @@ import { useTranslation, type I18nDictionary } from '../../../i18n';
 import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
 import type { ThresholdSliderBounds } from '../../../domain/model/policyUtils';
 import type { PolicyInputMode } from '../../../domain/model/types';
-import { StudioSlider } from '../../../components/StudioSlider';
+import { StudioSlider } from '../../../components/ui/StudioSlider';
 
 /** 预设模式只读容量卡片。 */
 export const MetricCard: React.FC<{

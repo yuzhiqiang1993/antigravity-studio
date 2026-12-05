@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { AccountWakeStepSelectView, type AccountWakeAccountSelection } from './AccountWakeStepSelectView';
 import { AccountWakeStepConfigureView, type AccountWakeModelConfig } from './AccountWakeStepConfigureView';
 import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';

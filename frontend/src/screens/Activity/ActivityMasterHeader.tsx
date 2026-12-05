@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import filterAnim from 'react-useanimations/lib/filter';
 import { ArrowUpRight, Calendar, ChevronDown, Database, Filter, Search, X, Zap } from 'lucide-react';
-import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
-import { StudioGlassSurface } from '../../components/StudioGlassSurface';
-import { StudioSegmented } from '../../components/StudioSegmented';
-import { StudioTooltip } from '../../components/StudioTooltip';
+import { StudioAnimatedIcon } from '../../components/ui/StudioAnimatedIcon';
+import { StudioGlassSurface } from '../../components/ui/StudioGlassSurface';
+import { StudioSegmented } from '../../components/ui/StudioSegmented';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import type { I18nDictionary } from '../../i18n';
 import type { CustomDateRange } from '../../types/ipc';
 import type { ActivityFilterState } from './ActivityFilterDialog';

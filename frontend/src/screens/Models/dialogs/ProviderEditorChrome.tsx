@@ -1,8 +1,8 @@
 import React from 'react';
 import { Check, Loader2, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { ConfirmDialog } from '../../../components/ConfirmDialog';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import type { Provider } from '../../../domain/model/types';
 
 export type ProviderEditStep = 'SELECT_PRESET' | 'CONFIG_CONNECTION' | 'SELECT_MODELS';

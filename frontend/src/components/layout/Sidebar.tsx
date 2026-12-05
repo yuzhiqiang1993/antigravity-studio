@@ -8,14 +8,14 @@ import messageCircle from 'react-useanimations/lib/messageCircle';
 import barChart from 'react-useanimations/lib/barChart';
 import fileText from 'react-useanimations/lib/fileText';
 import settings from 'react-useanimations/lib/settings';
-import { StudioAnimatedIcon } from './StudioAnimatedIcon';
-import { StudioBrandMark } from './StudioBrandMark';
-import type { NavTab } from '../types';
-import { useTranslation } from '../i18n';
-import { dragRegionStyle, noDragStyle } from '../utils/windowControls';
-import { StudioTooltip } from './StudioTooltip';
-import { UpdateBeacon } from './UpdateBeacon';
-import { useIsDarkTheme } from '../hooks/useIsDarkTheme';
+import { StudioAnimatedIcon } from '../ui/StudioAnimatedIcon';
+import { StudioBrandMark } from '../ui/StudioBrandMark';
+import type { NavTab } from '../../types';
+import { useTranslation } from '../../i18n';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
+import { StudioTooltip } from '../ui/StudioTooltip';
+import { UpdateBeacon } from '../update/UpdateBeacon';
+import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 
 interface SidebarProps {
   currentTab: NavTab;

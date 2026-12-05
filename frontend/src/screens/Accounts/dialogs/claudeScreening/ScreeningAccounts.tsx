@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Ban, Check, CheckCircle2, Clock, HelpCircle, Loader2, Search } from 'lucide-react';
-import { StatusBadge } from '../../../../components/StatusBadge';
-import { ResolvedAccountTierBadge } from '../../../../components/ResolvedAccountTierBadge';
+import { StatusBadge } from '../../../../components/ui/StatusBadge';
+import { ResolvedAccountTierBadge } from '../../../../components/shared/ResolvedAccountTierBadge';
 import { useTranslation } from '../../../../i18n';
 import { maskEmail } from '../../../../domain/quota/types';
 import type { AccountInfo } from '../../../../types';

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Bot, ChevronDown, Folder, MessageSquare } from 'lucide-react';
-import { StudioTooltip } from '../StudioTooltip';
+import { StudioTooltip } from '../ui/StudioTooltip';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import {
   ActivityStreamRow,

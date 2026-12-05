@@ -14,8 +14,8 @@ import {
 import { clsx } from 'clsx';
 import { useTranslation } from '../../../i18n';
 import type { UpstreamHealthStatus } from '../../../types/ipc';
-import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
-import { StudioButton } from '../../../components/StudioButton';
+import { ResolvedAccountTierBadge } from '../../../components/shared/ResolvedAccountTierBadge';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { CatalogModelPreviewList } from './CatalogHeaderModelList';
 import {
   formatCatalogStateText,

@@ -3,7 +3,7 @@ import { Bot, Info, RefreshCw, SlidersHorizontal, Sparkles, TriangleAlert } from
 import type { AppConfig, SubagentRoleRule } from '../../../types/ipc';
 import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
-import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/SettingRow';
+import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/ui/SettingRow';
 import { StudioPillGroup } from '../components/StudioPillGroup';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../../domain/model/types';

@@ -6,8 +6,8 @@ import {
   Download,
   ExternalLink,
 } from 'lucide-react';
-import { StudioBrandMark } from '../components/StudioBrandMark';
-import { StudioSegmented } from '../components/StudioSegmented';
+import { StudioBrandMark } from '../components/ui/StudioBrandMark';
+import { StudioSegmented } from '../components/ui/StudioSegmented';
 import { StudioApi } from '../ipc/bindings';
 import type {
   UpdateCheckResult,

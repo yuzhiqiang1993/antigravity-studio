@@ -5,7 +5,7 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
   StudioMenuSectionLabel,
-} from '../StudioMenu';
+} from '../ui/StudioMenu';
 import type { ActivityListDensity, ActivityListMode } from '../../domain/activity/activityCluster';
 
 import type { I18nDictionary } from '../../i18n';

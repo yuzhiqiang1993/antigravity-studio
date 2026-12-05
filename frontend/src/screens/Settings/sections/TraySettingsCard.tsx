@@ -2,11 +2,11 @@ import { useCallback, useMemo } from 'react';
 import { Sparkles, Activity, LayoutDashboard, Sliders, Radio, Clock, Gauge } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import type { TrayTitleConfig } from '../../../types/ipc';
-import { StudioBrandMark } from '../../../components/StudioBrandMark';
+import { StudioBrandMark } from '../../../components/ui/StudioBrandMark';
 import { useTranslation } from '../../../i18n';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
-import { StudioSegmented } from '../../../components/StudioSegmented';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
 interface TrayMetricSwitchesProps {
   trayConfig: TrayTitleConfig;

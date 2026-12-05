@@ -1,6 +1,6 @@
 import React from 'react';
 import type { QuotaGroup } from '../../../types';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from '../StudioCircularGauge';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import {

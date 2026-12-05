@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { Filter, Calendar, Zap, AlertTriangle, CheckSquare, Ban, ShieldCheck } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioSlider } from '../../../components/StudioSlider';
-import { StudioCheckbox } from '../../../components/StudioCheckbox';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioSlider } from '../../../components/ui/StudioSlider';
+import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import type { SessionCleanupMatchMode, SessionCleanupRule, SessionSummary } from '../../../domain/session/types';
 import {

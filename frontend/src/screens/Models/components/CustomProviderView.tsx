@@ -11,7 +11,7 @@ import trash2 from 'react-useanimations/lib/trash2';
 import { ProviderBatchTestControl, type CustomProviderViewProps } from './ProviderBatchTestControl';
 import { ModernToolButton } from './ModernToolButton';
 import { ModelCardGrid, UniversalModelCard } from './UniversalModelCard';
-import { StatusBadge } from '../../../components/StatusBadge';
+import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';

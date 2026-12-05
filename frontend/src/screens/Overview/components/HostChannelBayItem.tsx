@@ -23,7 +23,7 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
   StudioMenuSectionLabel,
-} from '../../../components/StudioMenu';
+} from '../../../components/ui/StudioMenu';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
 import { HOST_ICON_SRC } from '../../../domain/topology/types';

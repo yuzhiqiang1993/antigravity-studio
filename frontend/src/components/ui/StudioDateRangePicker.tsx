@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useTranslation } from '../i18n';
+import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioSegmented } from './StudioSegmented';
 import { StudioTextField } from './StudioTextField';

@@ -1,7 +1,7 @@
 import React from 'react';
 import { TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioTierBadge } from '../../../components/StudioTierBadge';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import {
   isQuotaTrulyExhausted,
   resolveQuotaPercent,

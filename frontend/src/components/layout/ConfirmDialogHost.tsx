@@ -1,6 +1,6 @@
 import React from 'react';
-import { useNotificationStore } from '../stores/useNotificationStore';
-import { ConfirmDialog } from './ConfirmDialog';
+import { useNotificationStore } from '../../stores/useNotificationStore';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 /**
  * 全局确认对话框宿主

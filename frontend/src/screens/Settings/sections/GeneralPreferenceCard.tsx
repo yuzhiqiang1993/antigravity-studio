@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import type { TitleModelOption } from '../../../types/ipc';
-import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
+import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryModelSelector';
 import { useTranslation } from '../../../i18n';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
@@ -19,9 +19,9 @@ import { useThemeStore } from '../../../stores/useThemeStore';
 import { type ThemePaletteId, normalizePaletteId } from '../../../theme/tokens';
 import { Palettes } from '../../../theme/palettes';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
-import { StudioSegmented } from '../../../components/StudioSegmented';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
 
 /** 主题调色板选项：白曜 / 赤霞 / 绿岚 / 蓝海。 */

@@ -1,8 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { webMotion } from '../../../utils/webMotion';
 import { ChevronDown, Clock, GitBranch } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { maskOverviewEmail } from '../../../domain/topology/types';
 import type { TickerAttribution } from '../../../domain/topology/tickerAttribution';

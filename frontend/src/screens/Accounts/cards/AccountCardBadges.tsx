@@ -9,7 +9,7 @@ import {
   ShieldAlert,
   Ticket,
 } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { AccountAnomaly } from '../../../domain/quota/types';

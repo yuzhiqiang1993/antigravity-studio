@@ -5,7 +5,7 @@ import type { SessionSubagentNode, SessionSubagentTree } from '../../../types/ip
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
-import { StatusBadge } from '../../../components/StatusBadge';
+import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { formatDuration, formatTokensCompact } from '../../../utils/format';
 
 export interface SessionSubagentTreePanelProps {

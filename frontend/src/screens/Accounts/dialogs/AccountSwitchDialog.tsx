@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
 
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioTierBadge } from '../../../components/StudioTierBadge';
-import { StudioCheckbox } from '../../../components/StudioCheckbox';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
+import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../../../domain/quota/types';
 import { normalizeHostKey } from '../../../domain/topology/types';
 import { TierBadgeStyle, resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';

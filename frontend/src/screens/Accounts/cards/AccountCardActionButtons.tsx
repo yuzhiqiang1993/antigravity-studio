@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Check } from 'lucide-react';
 import type { Animation, Interaction } from 'react-useanimations';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 
 /** 卡片操作按钮 */

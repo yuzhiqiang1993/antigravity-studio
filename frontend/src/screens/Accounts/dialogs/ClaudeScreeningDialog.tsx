@@ -1,5 +1,5 @@
 import { Sparkles, X } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { useTranslation } from '../../../i18n';
 import type { AccountInfo } from '../../../types';
 import { ScreeningAccounts } from './claudeScreening/ScreeningAccounts';
