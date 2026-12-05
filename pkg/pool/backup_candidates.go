@@ -138,10 +138,10 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 
 	servingID := p.selectors.FindServingAccount(effectiveStrategy, effectiveHostID, family)
 	switch effectiveStrategy {
-	case model.StrategyStickySession, model.StrategyRoundRobin:
-		return p.selectStickyTopRelayBackup(accounts, activeHostIDs, cfg, effectiveHostID, modelID, servingID)
 	case model.StrategyResetFirst:
 		return p.selectResetFirstTopRelayBackup(accounts, cfg, effectiveHostID, modelID, servingID)
+	case model.StrategyStickySession, model.StrategyRoundRobin:
+		fallthrough
 	default:
 		candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
 		for _, c := range candidates {
@@ -151,21 +151,6 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 		}
 		return nil
 	}
-}
-
-func (p *AccountPool) selectStickyTopRelayBackup(
-	accounts []model.AccountInfo,
-	activeHostIDs []string,
-	cfg model.AccountPoolRelayConfig,
-	effectiveHostID, modelID, servingID string,
-) []model.AccountInfo {
-	candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
-	for _, c := range candidates {
-		if c.ID != servingID {
-			return []model.AccountInfo{store.SnapshotAccount(c)}
-		}
-	}
-	return nil
 }
 
 func (p *AccountPool) selectResetFirstTopRelayBackup(

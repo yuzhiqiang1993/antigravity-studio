@@ -13,19 +13,6 @@ type accountStats struct {
 	lastObservationTime          time.Time
 	observationCount             int64
 	consecutiveTransportFailures int
-	totalTransportFailures       int64
-	totalAuthFailures            int64
-}
-
-// AccountRiskSummary 描述账号近期的网络代理与凭据风险遥测摘要。
-type AccountRiskSummary struct {
-	AccountID                    string
-	EWMALatencyMs                float64
-	EWMASuccessRate              float64
-	ConsecutiveTransportFailures int
-	TotalTransportFailures       int64
-	TotalAuthFailures            int64
-	HasProxyRisk                 bool
 }
 
 const proxyRiskConsecutiveTransportThreshold = 3
@@ -101,49 +88,17 @@ func (t *AccountTelemetryTracker) recordObservation(accountID string, durationMs
 	}
 }
 
-// RecordFailureSignal 记录代理传输异常或鉴权/封禁风险信号，返回当前连续传输故障次数。
+// RecordFailureSignal 记录代理传输异常信号，返回当前连续传输故障次数。
 func (t *AccountTelemetryTracker) RecordFailureSignal(accountID, signalKind string) int {
-	if accountID == "" {
+	if accountID == "" || strings.ToLower(strings.TrimSpace(signalKind)) != "transport" {
 		return 0
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	now := time.Now()
-	s := t.statsLocked(accountID, now)
-	switch strings.ToLower(strings.TrimSpace(signalKind)) {
-	case "transport":
-		s.consecutiveTransportFailures++
-		s.totalTransportFailures++
-	case "auth":
-		s.totalAuthFailures++
-	}
+	s := t.statsLocked(accountID, time.Now())
+	s.consecutiveTransportFailures++
 	return s.consecutiveTransportFailures
-}
-
-// GetRiskSummary 返回账号的网络与鉴权风险摘要。
-func (t *AccountTelemetryTracker) GetRiskSummary(accountID string) AccountRiskSummary {
-	summary := AccountRiskSummary{
-		AccountID:       accountID,
-		EWMALatencyMs:   DefaultBaselineLatencyMs,
-		EWMASuccessRate: 1.0,
-	}
-	if t == nil || accountID == "" {
-		return summary
-	}
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	s, exists := t.stats[accountID]
-	if !exists {
-		return summary
-	}
-	summary.EWMALatencyMs = s.ewmaLatencyMs
-	summary.EWMASuccessRate = s.ewmaSuccessRate
-	summary.ConsecutiveTransportFailures = s.consecutiveTransportFailures
-	summary.TotalTransportFailures = s.totalTransportFailures
-	summary.TotalAuthFailures = s.totalAuthFailures
-	summary.HasProxyRisk = s.consecutiveTransportFailures >= proxyRiskConsecutiveTransportThreshold
-	return summary
 }
 
 // GetHealthScore 计算动态健康分 [0.01, 1.0]

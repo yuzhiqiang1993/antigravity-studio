@@ -65,7 +65,6 @@ const (
 	ProviderStatusAvailable   ProviderStatus = "AVAILABLE"
 	ProviderStatusRateLimited ProviderStatus = "RATE_LIMITED"
 	ProviderStatusRestricted  ProviderStatus = "RESTRICTED"
-	ProviderStatusError       ProviderStatus = "ERROR"
 )
 
 type AccountInfo struct {
@@ -108,6 +107,25 @@ type OAuthTokens struct {
 	IDToken         *string `json:"id_token,omitempty"`
 }
 
+// NormalizedExpiryUnix 将秒或毫秒级的 ExpiryTimestamp 统一归一化为 Unix 秒。
+func (t OAuthTokens) NormalizedExpiryUnix() int64 {
+	expirySec := t.ExpiryTimestamp
+	if expirySec > 100_000_000_000 {
+		expirySec /= 1000
+	}
+	return expirySec
+}
+
+// HasUsableAccessToken 判断当前是否持有非空且未过期的有效 AccessToken（排除 "host:" 占位符）。
+func (t OAuthTokens) HasUsableAccessToken(now time.Time) bool {
+	access := strings.TrimSpace(t.AccessToken)
+	if access == "" || strings.HasPrefix(access, "host:") {
+		return false
+	}
+	expirySec := t.NormalizedExpiryUnix()
+	return expirySec == 0 || expirySec > now.Unix()
+}
+
 // IsExpiringSoon 判断凭据是否将在 bufferSeconds 内过期。
 // 兼容秒级与毫秒级 ExpiryTimestamp，并识别空值或 "host:" 宿主占位令牌。
 func (t OAuthTokens) IsExpiringSoon(bufferSeconds int64) bool {
@@ -115,10 +133,7 @@ func (t OAuthTokens) IsExpiringSoon(bufferSeconds int64) bool {
 	if (access == "" || strings.HasPrefix(access, "host:")) && strings.TrimSpace(t.RefreshToken) != "" {
 		return true
 	}
-	expirySec := t.ExpiryTimestamp
-	if expirySec > 100_000_000_000 {
-		expirySec /= 1000
-	}
+	expirySec := t.NormalizedExpiryUnix()
 	if expirySec <= 0 {
 		return false
 	}

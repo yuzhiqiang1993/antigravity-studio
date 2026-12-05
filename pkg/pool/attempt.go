@@ -327,9 +327,6 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			}
 			return
 		}
-		if result.StatusCode == 401 || (result.StatusCode == 403 && result.FailureKind != "location_unsupported") || result.FailureKind == "account_unavailable" {
-			p.telemetryTracker.RecordFailureSignal(a.accountID, "auth")
-		}
 		if result.FailureKind == "account_unavailable" {
 			p.cooldownTracker.RecordForbidden(a.accountID, "", 30*time.Minute)
 		} else if result.StatusCode == 429 {

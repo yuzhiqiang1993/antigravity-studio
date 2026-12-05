@@ -251,25 +251,6 @@ func (p *AccountPool) ClearCooldown(accountID string) {
 	p.ScheduleRuntimeStateSave()
 }
 
-// ReportRelayResult is the compatibility entry point. Upstream integrations should
-// retain BeginRelayAttempt before I/O and complete that attempt instead.
-func (p *AccountPool) ReportRelayResult(accountID string, result *model.RelayResult, modelOrFamily ...string) {
-	if result == nil || accountID == "" {
-		return
-	}
-	modelID := result.ModelID
-	if modelID == "" {
-		modelID = result.ModelName
-	}
-	if modelID == "" && len(modelOrFamily) > 0 {
-		modelID = modelOrFamily[0]
-	}
-	if modelID == "" && strings.Contains(strings.ToLower(result.Error), "claude") {
-		modelID = "claude"
-	}
-	p.BeginRelayAttempt(accountID, modelID).Complete(result)
-}
-
 // healthyCooldownFloorFraction smartCooldown 判定“配额整体健康”的真实余额下限。
 // 固定为 5%，不随可配置的 CandidateMinPercent 变化：冷却时长是失败反馈参数，
 // 不是准入门槛，二者口径分开才不会因用户调整候选阈值而改变退避行为。
