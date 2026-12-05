@@ -23,6 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
@@ -551,7 +552,7 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 
 func TestSessionBroadcasterSharesImmediateAndPeriodicSnapshots(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		registry := proxy.NewInFlightRegistry()
+		registry := inflight.NewRegistry()
 		defer registry.Close()
 		broadcaster := NewSessionBroadcaster(registry, NewEventBus())
 		if broadcaster.interval != 400*time.Millisecond {
@@ -609,7 +610,7 @@ func TestSessionBroadcasterSharesImmediateAndPeriodicSnapshots(t *testing.T) {
 }
 
 func TestSessionBroadcasterLifecycleIsIdempotent(t *testing.T) {
-	broadcaster := NewSessionBroadcaster(proxy.NewInFlightRegistry(), NewEventBus())
+	broadcaster := NewSessionBroadcaster(inflight.NewRegistry(), NewEventBus())
 	broadcaster.Stop()
 	broadcaster.Start()
 	broadcaster.Start()

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 const (
@@ -59,7 +60,7 @@ var (
 
 func GetDefaultOwnershipStore() *HostOwnershipStore {
 	ownershipOnce.Do(func() {
-		defaultOwnershipStore = NewHostOwnershipStore(model.GetAppDataDir())
+		defaultOwnershipStore = NewHostOwnershipStore(store.DefaultAppDataDir())
 	})
 	return defaultOwnershipStore
 }

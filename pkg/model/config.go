@@ -2,9 +2,6 @@ package model
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -280,39 +277,6 @@ type SubagentModelPolicy struct {
 	Mode      SubagentModelMode  `json:"mode"`
 	ModelID   *string            `json:"model_id"`
 	RoleRules []SubagentRoleRule `json:"role_rules,omitempty"`
-}
-
-// GetAppDataDir 获取标准的应用配置存储目录（支持环境变量覆盖）
-func GetAppDataDir() string {
-	if cfgEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_CONFIG_PATH")); cfgEnv != "" {
-		if fi, err := os.Stat(cfgEnv); err == nil && fi.IsDir() {
-			return cfgEnv
-		}
-		return filepath.Dir(cfgEnv)
-	}
-	if homeEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_HOME")); homeEnv != "" {
-		return homeEnv
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "."
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "Antigravity Studio")
-	case "windows":
-		appData := os.Getenv("APPDATA")
-		if strings.TrimSpace(appData) == "" {
-			appData = filepath.Join(home, "AppData", "Roaming")
-		}
-		return filepath.Join(appData, "Antigravity Studio")
-	default:
-		configHome := os.Getenv("XDG_CONFIG_HOME")
-		if strings.TrimSpace(configHome) == "" {
-			configHome = filepath.Join(home, ".config")
-		}
-		return filepath.Join(configHome, "Antigravity Studio")
-	}
 }
 
 // TrayTitleStyle 控制状态栏指标文字的排布风格

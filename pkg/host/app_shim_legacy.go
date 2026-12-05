@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	ShimMarkerTag            = "# ANTIGRAVITY_STUDIO_MANAGED_SHIM"
-	legacyWindowsShimMarker  = "ANTIGRAVITY_STUDIO_MANAGED_SHIM"
+	ShimMarkerTag           = "# ANTIGRAVITY_STUDIO_MANAGED_SHIM"
+	legacyWindowsShimMarker = "ANTIGRAVITY_STUDIO_MANAGED_SHIM"
 )
 
 // AppHostShimManager 负责识别并单向移除 Antigravity App 的历史 language_server shim。

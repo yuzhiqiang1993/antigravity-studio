@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -172,9 +173,9 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
 	ide := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100}
 	ls := ProcessSnapshot{PID: 30, PPID: 10, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=fixture`, executablePath: `/opt/custom/extensions/antigravity/bin/language_server`, executableUnverified: true, startTime: 200}
@@ -304,9 +305,9 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
 	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE} {
 		t.Run(string(hostType), func(t *testing.T) {

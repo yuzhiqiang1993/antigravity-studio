@@ -18,7 +18,7 @@ import (
 )
 
 func sendBYOKUpstreamRequest(
-	client *http.Client, r, req *http.Request, route *BYOKRoute, stream bool, googleToken string,
+	client *http.Client, r, req *http.Request, route *byok.BYOKRoute, stream bool, googleToken string,
 ) (*http.Response, *byokSendError) {
 	// 透传客户端头，再覆盖协议鉴权与 Provider 自定义头
 	for k, vv := range r.Header {
@@ -73,7 +73,7 @@ func sendBYOKUpstreamRequest(
 }
 
 func (s *Server) executeBYOKWithRetries(
-	r *http.Request, upstreamResp *http.Response, upstreamBody []byte, route *BYOKRoute,
+	r *http.Request, upstreamResp *http.Response, upstreamBody []byte, route *byok.BYOKRoute,
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
 	sendUpstream func([]byte) (*http.Response, *byokSendError),
 ) (*http.Response, []byte) {

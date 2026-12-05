@@ -6,6 +6,8 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -47,13 +49,13 @@ func TestAnalyzeRequestContextWeightsAndBreakdown(t *testing.T) {
 }
 
 func TestBuildContextBreakdownWithoutWeightsReturnsNil(t *testing.T) {
-	if breakdown := requestctx.BuildContextBreakdownWithProfile(ContextWeights{}, 169400, requestctx.ModelContextProfile{WorkingLimit: 1048576}); breakdown != nil {
+	if breakdown := requestctx.BuildContextBreakdownWithProfile(requestctx.ContextWeights{}, 169400, requestctx.ModelContextProfile{WorkingLimit: 1048576}); breakdown != nil {
 		t.Fatalf("expected nil breakdown when real weights are absent, got %+v", breakdown)
 	}
 }
 
 func TestBuildContextBreakdownWithoutKnownLimitKeepsZeroPercentages(t *testing.T) {
-	weights := ContextWeights{
+	weights := requestctx.ContextWeights{
 		SystemPromptLen: 300,
 		MessagesLen:     700,
 	}
@@ -76,13 +78,13 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 	probe := planACatalogProbe(t)
 
 	// 1. 官方检查点工作上限优先于 1M 物理窗口
-	officialProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, &model.AppConfig{}, probe)
+	officialProfile := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, &model.AppConfig{}, probe)
 	if officialProfile.WorkingLimit != 256000 || officialProfile.PhysicalLimit != 1048576 || officialProfile.CompressionThreshold != 50000 || officialProfile.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("unexpected official Plan A profile: %+v", officialProfile)
 	}
 
 	// Breakdown 携带完整方案 A 元信息
-	bd := requestctx.BuildContextBreakdownWithProfile(ContextWeights{SystemPromptLen: 300, MessagesLen: 700}, 169400, officialProfile)
+	bd := requestctx.BuildContextBreakdownWithProfile(requestctx.ContextWeights{SystemPromptLen: 300, MessagesLen: 700}, 169400, officialProfile)
 	if bd == nil || bd.ContextLimit != 256000 || bd.PhysicalContextLimit != 1048576 || bd.CompressionThreshold != 50000 || bd.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("unexpected ContextBreakdown metadata: %+v", bd)
 	}
@@ -105,24 +107,24 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 			},
 		},
 	}
-	customProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe)
+	customProfile := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe)
 	if customProfile.WorkingLimit != 500000 || customProfile.PhysicalLimit != 1048576 || customProfile.CompressionThreshold != 120000 || customProfile.LimitKind != requestctx.LimitKindCustomCompression {
 		t.Fatalf("unexpected custom override Plan A profile: %+v", customProfile)
 	}
 
 	// 3. 无 checkpointer 实验配置的官方模型回退物理窗口
-	noCheckpointerProfile := ResolveModelContextProfile([]string{"tab_jump_flash_lite_preview"}, customCfg, probe)
+	noCheckpointerProfile := resolveModelContextProfile([]string{"tab_jump_flash_lite_preview"}, customCfg, probe)
 	if noCheckpointerProfile.WorkingLimit != 16384 || noCheckpointerProfile.PhysicalLimit != 16384 || noCheckpointerProfile.CompressionThreshold != 0 || noCheckpointerProfile.LimitKind != requestctx.LimitKindPhysical {
 		t.Fatalf("unexpected non-checkpointer profile: %+v", noCheckpointerProfile)
 	}
 
 	// 4. BYOK 严格隔离（即使模型名与官方相同，未配上限时不得串读官方），配置了压缩线则优先用压缩线
-	unsetBYOK := &BYOKRoute{
+	unsetBYOK := &byok.BYOKRoute{
 		VariantID: "byok-argon",
 		BindingID: "binding-unset",
 		Binding:   &model.ProviderModelBinding{BindingID: "binding-unset", Source: "byok"},
 	}
-	if p := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe, unsetBYOK); p.WorkingLimit != 0 || p.PhysicalLimit != 0 || p.LimitKind != "" {
+	if p := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe, unsetBYOK); p.WorkingLimit != 0 || p.PhysicalLimit != 0 || p.LimitKind != "" {
 		t.Fatalf("expected empty profile for isolated unset BYOK, got %+v", p)
 	}
 
@@ -142,7 +144,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 			},
 		},
 	}
-	configuredBYOK := &BYOKRoute{
+	configuredBYOK := &byok.BYOKRoute{
 		VariantID: "byok-custom",
 		BindingID: "binding-byok-200k",
 		Binding: &model.ProviderModelBinding{
@@ -154,21 +156,21 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 			},
 		},
 	}
-	byokProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, byokCfg, probe, configuredBYOK)
+	byokProfile := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, byokCfg, probe, configuredBYOK)
 	if byokProfile.WorkingLimit != 120000 || byokProfile.PhysicalLimit != 200000 || byokProfile.CompressionThreshold != 40000 || byokProfile.LimitKind != requestctx.LimitKindCustomCompression {
 		t.Fatalf("unexpected BYOK Plan A profile: %+v", byokProfile)
 	}
 
-	// 5. InFlightRegistry 注入 ContextProfileResolver 后快照携带完整方案 A 元信息
-	reg := NewInFlightRegistry()
+	// 5. inflight.Registry 注入 ContextProfileResolver 后快照携带完整方案 A 元信息
+	reg := inflight.NewRegistry()
 	defer reg.Close()
-	reg.SetContextProfileResolver(func(candidates ...string) ModelContextProfile {
-		return ResolveModelContextProfile(candidates, &model.AppConfig{}, probe)
+	reg.SetContextProfileResolver(func(candidates ...string) requestctx.ModelContextProfile {
+		return resolveModelContextProfile(candidates, &model.AppConfig{}, probe)
 	})
 	reqID := reg.RegisterSession(nil, "sess-plan-a", "app", "a@example.com", "Gemini 4 Argon (Medium)", false, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-4-argon-medium",
 	})
-	reg.SetContextWeights(reqID, ContextWeights{SystemPromptLen: 200, MessagesLen: 800})
+	reg.SetContextWeights(reqID, requestctx.ContextWeights{SystemPromptLen: 200, MessagesLen: 800})
 	reg.SetContextTokens(reqID, 128000)
 	var entryBD *model.ContextBreakdown
 	for _, node := range reg.GetActiveSessions() {
@@ -178,7 +180,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 		}
 	}
 	if entryBD == nil || entryBD.ContextLimit != 256000 || entryBD.PhysicalContextLimit != 1048576 || entryBD.CompressionThreshold != 50000 || entryBD.LimitKind != requestctx.LimitKindOfficialCompression {
-		t.Fatalf("expected InFlightRegistry contextBreakdown to contain Plan A profile, got %+v", entryBD)
+		t.Fatalf("expected inflight.Registry contextBreakdown to contain Plan A profile, got %+v", entryBD)
 	}
 }
 
@@ -256,10 +258,10 @@ func TestResolveModelContextLimitPriority(t *testing.T) {
 	}
 
 	if got := requestctx.ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe, directRoute); got != 256000 {
-		t.Fatalf("expected BYOKRoute limit 256000 to win, got %d", got)
+		t.Fatalf("expected byok.BYOKRoute limit 256000 to win, got %d", got)
 	}
 	if got := requestctx.ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe, unsetRoute); got != 0 {
-		t.Fatalf("expected explicit unset BYOKRoute not to leak official catalog limit, got %d", got)
+		t.Fatalf("expected explicit unset byok.BYOKRoute not to leak official catalog limit, got %d", got)
 	}
 	if got := requestctx.ResolveModelContextLimit([]string{"byok-group-auto-deepseek"}, cfg, probe); got != 131072 {
 		t.Fatalf("expected BYOK config limit 131072, got %d", got)

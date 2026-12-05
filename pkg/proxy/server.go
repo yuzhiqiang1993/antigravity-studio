@@ -15,6 +15,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -41,7 +42,7 @@ type Server struct {
 	accountStore                  *store.AccountStore
 	activityStore                 *store.ActivityStore
 	accountPool                   *pool.AccountPool
-	inFlightRegistry              *InFlightRegistry
+	inFlightRegistry              *inflight.Registry
 	pricingCatalog                *store.PricingCatalog
 	catalogProbe                  *catalog.Probe
 	clientRegistry                *network.Registry
@@ -90,7 +91,7 @@ func NewServer(
 	pricingCatalog *store.PricingCatalog,
 	onEvent func(event model.TopologyEvent),
 ) *Server {
-	inFlight := NewInFlightRegistry()
+	inFlight := inflight.NewRegistry()
 
 	srv := &Server{
 		configStore:      configStore,
@@ -109,7 +110,7 @@ func NewServer(
 	inFlight.SetContextLimitResolver(func(modelCandidates ...string) int64 {
 		return srv.ResolveModelContextLimit(modelCandidates...)
 	})
-	inFlight.SetContextProfileResolver(func(modelCandidates ...string) ModelContextProfile {
+	inFlight.SetContextProfileResolver(func(modelCandidates ...string) requestctx.ModelContextProfile {
 		return srv.ResolveModelContextProfile(modelCandidates...)
 	})
 	inFlight.SetClientSourceDetector(func(r *http.Request, sessionID string) string {

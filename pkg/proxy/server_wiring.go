@@ -9,6 +9,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -19,14 +21,14 @@ func (s *Server) ResolveModelContextLimit(modelCandidates ...string) int64 {
 }
 
 // ResolveModelContextProfile 按动态优先级解析方案 A 完整上下文画像（WorkingLimit / PhysicalLimit / CompressionThreshold / LimitKind）。
-func (s *Server) ResolveModelContextProfile(modelCandidates ...string) ModelContextProfile {
+func (s *Server) ResolveModelContextProfile(modelCandidates ...string) requestctx.ModelContextProfile {
 	return s.ResolveBYOKModelContextProfile(nil, modelCandidates...)
 }
 
-// ResolveBYOKModelContextProfile 按动态优先级解析方案 A 上下文画像；当命中特定 BYOKRoute 时优先消费其真实绑定与压缩策略。
-func (s *Server) ResolveBYOKModelContextProfile(byokRoute *BYOKRoute, modelCandidates ...string) ModelContextProfile {
+// ResolveBYOKModelContextProfile 按动态优先级解析方案 A 上下文画像；当命中特定 byok.BYOKRoute 时优先消费其真实绑定与压缩策略。
+func (s *Server) ResolveBYOKModelContextProfile(byokRoute *byok.BYOKRoute, modelCandidates ...string) requestctx.ModelContextProfile {
 	if s == nil {
-		return ModelContextProfile{}
+		return requestctx.ModelContextProfile{}
 	}
 	s.mu.RLock()
 	var cfg *model.AppConfig
@@ -36,13 +38,13 @@ func (s *Server) ResolveBYOKModelContextProfile(byokRoute *BYOKRoute, modelCandi
 	probe := s.catalogProbe
 	s.mu.RUnlock()
 	if byokRoute != nil {
-		return ResolveModelContextProfile(modelCandidates, cfg, probe, byokRoute)
+		return resolveModelContextProfile(modelCandidates, cfg, probe, byokRoute)
 	}
-	return ResolveModelContextProfile(modelCandidates, cfg, probe)
+	return resolveModelContextProfile(modelCandidates, cfg, probe)
 }
 
 // GetInFlightRegistry 获取在途请求注册表
-func (s *Server) GetInFlightRegistry() *InFlightRegistry {
+func (s *Server) GetInFlightRegistry() *inflight.Registry {
 	return s.inFlightRegistry
 }
 
@@ -100,7 +102,7 @@ func (s *Server) SetTokenRefresher(fn TokenRefresherFunc) {
 }
 
 // SetClientSourceResolver 注入宿主来源探测器（VS Code 会话判定与本地端口反查）。
-func (s *Server) SetClientSourceResolver(resolver ClientSourceResolver) {
+func (s *Server) SetClientSourceResolver(resolver requestctx.ClientSourceResolver) {
 	if s == nil {
 		return
 	}
@@ -109,7 +111,7 @@ func (s *Server) SetClientSourceResolver(resolver ClientSourceResolver) {
 	s.clientSourceResolver = resolver
 }
 
-func (s *Server) getClientSourceResolver() ClientSourceResolver {
+func (s *Server) getClientSourceResolver() requestctx.ClientSourceResolver {
 	if s != nil {
 		s.mu.RLock()
 		resolver := s.clientSourceResolver
@@ -347,4 +349,32 @@ func (s *Server) recordOfficialRuntimeModelIDs(rawBody string, cfg *model.AppCon
 	}
 	probe.RecordOfficialRuntimeIDsFromRaw(rawBody, catalog.ExcludedCustomModelIDs(cfg)...)
 	return probe.OfficialRuntimeModelIDs()
+}
+
+func toBYOKRouteRefs(routes []*byok.BYOKRoute) []requestctx.BYOKRouteRef {
+	if len(routes) == 0 {
+		return nil
+	}
+	refs := make([]requestctx.BYOKRouteRef, 0, len(routes))
+	for _, route := range routes {
+		if route == nil {
+			continue
+		}
+		refs = append(refs, requestctx.BYOKRouteRef{
+			VariantID: route.VariantID,
+			BindingID: route.BindingID,
+			Variant:   route.Variant,
+			Binding:   route.Binding,
+		})
+	}
+	return refs
+}
+
+func resolveModelContextProfile(
+	modelCandidates []string,
+	cfg *model.AppConfig,
+	probe *catalog.Probe,
+	byokRoutes ...*byok.BYOKRoute,
+) requestctx.ModelContextProfile {
+	return requestctx.ResolveModelContextProfile(modelCandidates, cfg, probe, toBYOKRouteRefs(byokRoutes)...)
 }

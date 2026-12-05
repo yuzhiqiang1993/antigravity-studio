@@ -29,6 +29,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -1370,7 +1371,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	reqID := reg.RegisterSession(nil, convLive, "app", "a@example.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-3-flash",
 	})
-	reg.SetContextWeights(reqID, proxy.ContextWeights{
+	reg.SetContextWeights(reqID, requestctx.ContextWeights{
 		SystemPromptLen: 200,
 		ToolsLen:        300,
 		MessagesLen:     500,

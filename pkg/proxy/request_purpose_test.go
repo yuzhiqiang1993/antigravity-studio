@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
-	registry := NewInFlightRegistry()
+	registry := inflight.NewRegistry()
 	defer registry.Close()
 	s := &Server{inFlightRegistry: registry}
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
@@ -24,7 +25,7 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 	// 待优化内容引用压缩/标题指令时，不能改变显式用途或产生压缩检查点。
 	body := []byte(`{"requestId":"checkpoint/11111111-1111-1111-1111-111111111111","request":{"systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]}}}`)
 	sess := s.resolveRequestSessionContext(req, body, req.URL.Path, "", "model")
-	if sess.CompressionState != CompressionStatePromptOptimize || !sess.IsAuxTask || !requestctx.IsAuxiliaryTask(sess.CompressionState) || sess.CheckpointIndex != nil || sess.SessionID != "conversation" || sess.ClientSource != "Antigravity IDE" {
+	if sess.CompressionState != requestctx.CompressionStatePromptOptimize || !sess.IsAuxTask || !requestctx.IsAuxiliaryTask(sess.CompressionState) || sess.CheckpointIndex != nil || sess.SessionID != "conversation" || sess.ClientSource != "Antigravity IDE" {
 		t.Fatalf("session context = %+v", sess)
 	}
 	meta := make(map[string]any)
@@ -78,7 +79,7 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 	// 未识别用途不能仅凭 operation ID 变成优化任务。
 	req.Header.Set("X-Studio-Request-Purpose", "unknown")
 	unknown := s.resolveRequestSessionContext(req, nil, req.URL.Path, "", "model")
-	if unknown.Purpose.OperationID != "" || unknown.CompressionState == CompressionStatePromptOptimize {
+	if unknown.Purpose.OperationID != "" || unknown.CompressionState == requestctx.CompressionStatePromptOptimize {
 		t.Fatalf("unknown purpose trusted: %+v", unknown)
 	}
 
@@ -89,14 +90,14 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 	titleReq.Header.Set("X-Studio-Request-Purpose", "title_generation")
 	titleReq.Header.Set("X-Studio-Operation-Id", "title-op-1")
 	titleSess := s.resolveRequestSessionContext(titleReq, body, titleReq.URL.Path, "", "byok-model")
-	if titleSess.CompressionState != CompressionStateTitleGeneration || titleSess.Purpose.PurposeSubtype != StudioSessionTitlePurposeSubtype ||
+	if titleSess.CompressionState != requestctx.CompressionStateTitleGeneration || titleSess.Purpose.PurposeSubtype != requestctx.StudioSessionTitlePurposeSubtype ||
 		titleSess.Purpose.OperationID != "title-op-1" || titleSess.ClientSource != "Studio" || !titleSess.IsAuxTask {
 		t.Fatalf("title session context = %+v", titleSess)
 	}
 	titleMeta := make(map[string]any)
 	requestctx.ApplyPurposeToMetadata(titleMeta, titleSess.Purpose)
 	requestctx.ExtractResponsePurpose(`{"titles":["优化模型目录复用","对齐标题生成日志"]}`, titleSess.Purpose, titleMeta)
-	if titleMeta["purpose_subtype"] != StudioSessionTitlePurposeSubtype ||
+	if titleMeta["purpose_subtype"] != requestctx.StudioSessionTitlePurposeSubtype ||
 		titleMeta["title_generation_operation_id"] != "title-op-1" ||
 		titleMeta["generated_title"] != "优化模型目录复用" {
 		t.Fatalf("title metadata = %+v", titleMeta)
@@ -145,7 +146,7 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 	t.Run("long checkpoint title and chapter title not downgraded to compression_task", func(t *testing.T) {
 		convBody := []byte(`{"requestId":"checkpoint/22222222-2222-2222-2222-222222222222","request":{"contents":[{"role":"user","parts":[{"text":"` + padding + `"}]}],"systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]}}}`)
 		convInfo := requestctx.DetectRequestPurpose(convBody, "/v1internal:streamGenerateContent", "gemini-3.5-flash-lite")
-		if convInfo.CompressionState != CompressionStateTitleGeneration || convInfo.PurposeSubtype != "conversation_title" {
+		if convInfo.CompressionState != requestctx.CompressionStateTitleGeneration || convInfo.PurposeSubtype != "conversation_title" {
 			t.Fatalf("convInfo = %+v, want title_generation / conversation_title", convInfo)
 		}
 

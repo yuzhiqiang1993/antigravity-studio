@@ -55,7 +55,7 @@ func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType mod
 	return err
 }
 
-func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int) (context.Context, context.CancelFunc, *HostOwnershipStore, error) {
+func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int) (context.Context, context.CancelFunc, *ownership.HostOwnershipStore, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	if err := ctx.Err(); err != nil {
 		cancel()
@@ -85,7 +85,7 @@ func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) (bool
 }
 
 func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int) (bool, error) {
-	return m.injectSettingsProxy(ctx, model.HostTypeExtension, port, func(store *HostOwnershipStore, settingsFile string) error {
+	return m.injectSettingsProxy(ctx, model.HostTypeExtension, port, func(store *ownership.HostOwnershipStore, settingsFile string) error {
 		return store.EnableExtension(port, settingsFile)
 	})
 }
@@ -100,7 +100,7 @@ func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) (bool
 }
 
 func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) (bool, error) {
-	return m.injectSettingsProxy(ctx, model.HostTypeIDE, port, func(store *HostOwnershipStore, settingsFile string) error {
+	return m.injectSettingsProxy(ctx, model.HostTypeIDE, port, func(store *ownership.HostOwnershipStore, settingsFile string) error {
 		if err := store.EnableIde(port, settingsFile); err != nil {
 			return err
 		}
@@ -112,7 +112,7 @@ func (m *HostManager) injectSettingsProxy(
 	ctx context.Context,
 	hostType model.HostType,
 	port int,
-	enable func(store *HostOwnershipStore, settingsFile string) error,
+	enable func(store *ownership.HostOwnershipStore, settingsFile string) error,
 ) (bool, error) {
 	ctx, cancel, store, err := m.prepareProxyInjectionContext(ctx, port)
 	if err != nil {
@@ -131,7 +131,7 @@ func (m *HostManager) injectSettingsProxy(
 }
 
 // activeIntegrationHosts only includes hosts with a readable receipt and a managed endpoint.
-func activeIntegrationHosts(store *HostOwnershipStore) []model.HostType {
+func activeIntegrationHosts(store *ownership.HostOwnershipStore) []model.HostType {
 	launch, _ := store.ReadLaunchReceipt()
 	ext, _ := store.ReadExtensionReceipt()
 	ide, _ := store.ReadIdeReceipt()

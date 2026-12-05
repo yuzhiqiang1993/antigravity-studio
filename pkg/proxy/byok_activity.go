@@ -22,10 +22,10 @@ type byokActivity struct {
 	reqID, modelID string
 	sess           requestSessionContext
 	start          time.Time
-	route          *BYOKRoute
+	route          *byok.BYOKRoute
 	attribution    model.SessionAttribution
 	identity       *model.ActivityModelIdentity
-	weights        ContextWeights
+	weights        requestctx.ContextWeights
 	metrics        *sse.SSEMetrics
 	phase          model.SessionFlowPhase
 }
@@ -90,7 +90,7 @@ func (a *byokActivity) publish() {
 
 func (a *byokActivity) observation() byokObservation {
 	return byokObservation{
-		onResolved: func(route *BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
+		onResolved: func(route *byok.BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
 			a.route = route
 			a.attribution.RuntimeModelID = route.Variant.RuntimeModelID
 			if upstreamModelID != "" {
@@ -121,7 +121,7 @@ func (a *byokActivity) observation() byokObservation {
 	}
 }
 
-func (a *byokActivity) contextProfile() ModelContextProfile {
+func (a *byokActivity) contextProfile() requestctx.ModelContextProfile {
 	v := a.attribution
 	return a.s.ResolveBYOKModelContextProfile(a.route, v.UpstreamModelID, v.RuntimeModelID, v.ResponseModelID, v.RequestedModelID, a.modelID)
 }

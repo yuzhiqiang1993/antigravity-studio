@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -87,7 +88,7 @@ func (t *mainSessionModelTracker) Clear() {
 
 type subagentPolicyDecision struct {
 	TargetModelID string
-	BYOKRoute     *BYOKRoute
+	BYOKRoute     *byok.BYOKRoute
 	OfficialModel *model.OfficialCatalogModel
 	PolicyMatch   string
 	Applied       bool
@@ -204,7 +205,7 @@ func (s *Server) evaluateSubagentPolicyCandidate(
 			if strings.EqualFold(resolvedID, normCurrent) {
 				return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 			}
-			if curRoute, curOK := ResolveBYOKRouteWithIntent(cfg, normCurrent, false, s.officialRuntimeModelIDs()); curOK &&
+			if curRoute, curOK := byok.ResolveBYOKRouteWithIntent(cfg, normCurrent, false, s.officialRuntimeModelIDs()); curOK &&
 				curRoute != nil && curRoute.VariantID != "" && curRoute.VariantID == byokRoute.VariantID {
 				return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 			}
@@ -269,7 +270,7 @@ func (s *Server) applySubagentPolicyRewrite(
 func (s *Server) validateSubagentTargetModel(
 	cfg model.AppConfig,
 	rawTargetID string,
-) (string, *BYOKRoute, *model.OfficialCatalogModel, bool) {
+) (string, *byok.BYOKRoute, *model.OfficialCatalogModel, bool) {
 	candidate := model.NormalizeModelID(rawTargetID)
 	if candidate == "" {
 		return "", nil, nil, false
@@ -297,7 +298,7 @@ func (s *Server) validateSubagentTargetModel(
 		}
 	}
 	if matchesConfiguredVariant {
-		route, ok := ResolveBYOKRouteWithIntent(cfg, candidate, false, officialIDs)
+		route, ok := byok.ResolveBYOKRouteWithIntent(cfg, candidate, false, officialIDs)
 		if !ok || route == nil || route.Variant == nil {
 			return "", nil, nil, false
 		}

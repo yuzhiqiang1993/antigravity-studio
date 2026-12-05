@@ -14,6 +14,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 )
 
 func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
@@ -406,7 +407,7 @@ func TestOfficialDisabledPassthroughIgnoresPoolState(t *testing.T) {
 					breaker.RecordFailure("backup", "claude", 503)
 				}
 				_, _, retryAt := breaker.GetState("backup", "claude")
-				s.inFlightRegistry = NewInFlightRegistry()
+				s.inFlightRegistry = inflight.NewRegistry()
 				t.Cleanup(s.inFlightRegistry.Close)
 				attempts := 0
 				s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {

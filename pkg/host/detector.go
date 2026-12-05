@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -19,7 +20,7 @@ type HostManager struct {
 	probe             *ProcessProbe
 	connectRPCHandler *ConnectRPCHandler
 	versionChecker    *HostVersionChecker
-	ownershipStore    *HostOwnershipStore
+	ownershipStore    *ownership.HostOwnershipStore
 	// customPathsMu 保护 customPaths：GetHosts 会写入，而宿主监视器/账号同步
 	// 会在后台协程里并发读取（历史 race：SetCustomPaths vs DetectHost）。
 	customPathsMu sync.RWMutex
@@ -151,18 +152,18 @@ func (m *HostManager) SetProcessScanner(scan func(context.Context) ([]ProcessSna
 }
 
 // SetOwnershipStore 显式注入宿主接管仓储（nil 时在查询期回退默认全局仓储以兼容旧测试）。
-func (m *HostManager) SetOwnershipStore(store *HostOwnershipStore) {
+func (m *HostManager) SetOwnershipStore(store *ownership.HostOwnershipStore) {
 	if m == nil {
 		return
 	}
 	m.ownershipStore = store
 }
 
-func (m *HostManager) ownership() *HostOwnershipStore {
+func (m *HostManager) ownership() *ownership.HostOwnershipStore {
 	if m != nil && m.ownershipStore != nil {
 		return m.ownershipStore
 	}
-	return GetDefaultOwnershipStore()
+	return ownership.GetDefaultOwnershipStore()
 }
 
 // GetVersionChecker 获取宿主版本检测器实例
@@ -297,11 +298,11 @@ type hostScan struct {
 	launchReceipt     *model.LaunchReceipt
 	launchReceiptErr  error
 
-	ownershipStore *HostOwnershipStore
+	ownershipStore *ownership.HostOwnershipStore
 }
 
 func (s *hostScan) readExternalSystemUrl(ctx context.Context) (string, error) {
-	store := GetDefaultOwnershipStore()
+	store := ownership.GetDefaultOwnershipStore()
 	if s != nil && s.ownershipStore != nil {
 		store = s.ownershipStore
 	}
@@ -316,7 +317,7 @@ func (s *hostScan) readExternalSystemUrl(ctx context.Context) (string, error) {
 	return s.externalUrl, s.externalEnvErr
 }
 
-func (s *hostScan) readEnvironmentReceipt(store *HostOwnershipStore) (*model.EnvironmentReceipt, error) {
+func (s *hostScan) readEnvironmentReceipt(store *ownership.HostOwnershipStore) (*model.EnvironmentReceipt, error) {
 	if s == nil {
 		return store.ReadEnvironmentReceipt()
 	}
@@ -327,7 +328,7 @@ func (s *hostScan) readEnvironmentReceipt(store *HostOwnershipStore) (*model.Env
 	return s.envReceipt, s.envReceiptErr
 }
 
-func (s *hostScan) readLaunchReceipt(store *HostOwnershipStore) (*model.LaunchReceipt, error) {
+func (s *hostScan) readLaunchReceipt(store *ownership.HostOwnershipStore) (*model.LaunchReceipt, error) {
 	if s == nil {
 		return store.ReadLaunchReceipt()
 	}

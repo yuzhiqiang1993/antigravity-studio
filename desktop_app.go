@@ -13,6 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/tray"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -71,7 +72,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 
 	parentResolver := host.NewParentSessionResolver("")
 	parentSessionResolver := parentResolver.ResolveParentSessionID
-	ownershipStore := host.GetDefaultOwnershipStore()
+	ownershipStore := ownership.GetDefaultOwnershipStore()
 	processManager := host.NewProcessManager(ownershipStore)
 	vsCodeHelper := host.NewVsCodeSessionStorageHelper()
 	portTracker := host.NewPortHostTracker()

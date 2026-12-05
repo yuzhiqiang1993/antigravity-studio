@@ -8,7 +8,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -241,7 +241,7 @@ func mergeHUDSubagentInFlight(
 func applyInFlightSessionToSubagentState(
 	st *hudSubagentWorkState,
 	sess *model.ActiveSessionNodeState,
-	reg *proxy.InFlightRegistry,
+	reg *inflight.Registry,
 	nowMs int64,
 	lang string,
 ) int64 {

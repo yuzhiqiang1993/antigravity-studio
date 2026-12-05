@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -343,15 +344,15 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 					for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
 						t.Setenv(key, home)
 					}
-					ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-					previous := GetDefaultOwnershipStore()
-					SetDefaultOwnershipStoreForTest(ownership)
-					t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
-					SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+					ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+					previous := ownership.GetDefaultOwnershipStore()
+					ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+					t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+					ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
 						t.Fatal("unowned environment must not be probed")
 						return "", false, os.ErrPermission
 					}, nil, nil)
-					t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+					t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 					if hostType != model.HostTypeApp {
 						settings, err := hostSettingsPath(hostType)
 						if err != nil {
@@ -394,11 +395,11 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 					if (deliveries.Load() > 0) != partial {
 						t.Fatalf("wrong fixture delivery count: %d", deliveries.Load())
 					}
-					if hosts := activeIntegrationHosts(ownership); !reflect.DeepEqual(hosts, []model.HostType{hostType}) {
+					if hosts := activeIntegrationHosts(ownershipStore); !reflect.DeepEqual(hosts, []model.HostType{hostType}) {
 						t.Fatalf("failed broadcast removed recovery evidence: %v", hosts)
 					}
 					if hostType == model.HostTypeIDE {
-						receipt, err := ownership.ReadIdeReceipt()
+						receipt, err := ownershipStore.ReadIdeReceipt()
 						if err != nil || receipt == nil || receipt.OriginalContent != `{"user":"keep"}` {
 							t.Fatalf("original IDE recovery evidence lost: %+v %v", receipt, err)
 						}
@@ -527,15 +528,15 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
-	if err := ownership.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
+	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}
-	before := readOwnershipTestFile(t, ownership.LaunchFile())
+	before := readOwnershipTestFile(t, ownershipStore.LaunchFile())
 	gui := filepath.Join(home, "antigravity")
 	if runtime.GOOS == "darwin" {
 		gui = filepath.Join(home, "Antigravity.app", "Contents", "MacOS", "Antigravity")
@@ -564,7 +565,7 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 	if legacy.IntegrationState != model.IntegrationManaged || !legacy.CanDisable {
 		t.Fatalf("compatibility API lost managed state: %+v", legacy)
 	}
-	if readOwnershipTestFile(t, ownership.LaunchFile()) != before {
+	if readOwnershipTestFile(t, ownershipStore.LaunchFile()) != before {
 		t.Fatal("account probe changed recovery evidence")
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"golang.org/x/sys/windows/registry"
 )
@@ -86,8 +87,8 @@ func TestHostLauncherWindowsNative(t *testing.T) {
 	if copyErr != nil || closeErr != nil {
 		t.Fatalf("copy fixture: %v %v", copyErr, closeErr)
 	}
-	ownership := NewHostOwnershipStore(filepath.Join(special, "receipts"))
-	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(special, "receipts"))
+	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"exe", "cmd"} {
@@ -97,13 +98,13 @@ func TestHostLauncherWindowsNative(t *testing.T) {
 				entry = filepath.Join(special, "real agy.cmd")
 				pathFixture(t, entry, []byte("@echo off\r\n\"%~dp0real agy.exe\" %*\r\nexit /b %errorlevel%\r\n"), 0700)
 			}
-			content, err := buildCliLauncher("windows", entry, ownership.LaunchFile(), 8321)
+			content, err := buildCliLauncher("windows", entry, ownershipStore.LaunchFile(), 8321)
 			if err != nil {
 				t.Fatal(err)
 			}
 			launcher := filepath.Join(dir, "launcher.cmd")
 			pathFixture(t, launcher, []byte(content), 0700)
-			pathFixture(t, launcher+".ps1", []byte(buildWindowsCliLauncherHelper(entry, ownership.LaunchFile(), 8321)), 0700)
+			pathFixture(t, launcher+".ps1", []byte(buildWindowsCliLauncherHelper(entry, ownershipStore.LaunchFile(), 8321)), 0700)
 			runner := filepath.Join(dir, "runner.cmd")
 			// CALL is only in the test's parent, to verify setlocal is unwound.
 			// Production uses no CALL or delayed expansion.

@@ -18,6 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
@@ -30,7 +31,7 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 		for _, identity := range []string{"known token", "unknown token", "unknown token with current host", "host credentials", "expired token", "missing credentials", "host missing credentials"} {
 			t.Run(fmt.Sprintf("%s/direct=%t/%s", entry.path, entry.direct, identity), func(t *testing.T) {
 				s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-				s.SetClientSourceResolver(ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return "Antigravity IDE" }})
+				s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return "Antigravity IDE" }})
 				if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
 					t.Fatal(err)
 				}
@@ -64,7 +65,7 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 				if identity == "unknown token with current host" || identity == "host credentials" || identity == "host missing credentials" {
 					s.SetHostActiveEmailProvider(func(string) string { return "backup@example.invalid" })
 				}
-				s.inFlightRegistry = NewInFlightRegistry()
+				s.inFlightRegistry = inflight.NewRegistry()
 				t.Cleanup(s.inFlightRegistry.Close)
 				var refreshed []string
 				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (string, int64, error) {
@@ -243,7 +244,7 @@ func TestOfficialRoutingStrategyReflectsRequestRelayMode(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s.inFlightRegistry = NewInFlightRegistry()
+			s.inFlightRegistry = inflight.NewRegistry()
 			t.Cleanup(s.inFlightRegistry.Close)
 			want := ""
 			if mode == "pooled" {
@@ -468,7 +469,7 @@ func TestOfficialChatSessionCachesClientSourceWithoutRepeatedPortProbe(t *testin
 
 	var portProbes atomic.Int32
 	previous := requestctx.GetClientSourceResolver()
-	requestctx.SetDefaultClientSourceResolver(ClientSourceDetectors{
+	requestctx.SetDefaultClientSourceResolver(requestctx.ClientSourceDetectors{
 		ResolvePortClientFn: func(int, int) string {
 			portProbes.Add(1)
 			return "Antigravity IDE"
@@ -523,7 +524,7 @@ func TestOfficialChatSessionRefreshesClientSourceAcrossHostSwitch(t *testing.T) 
 		}
 		return ""
 	})
-	s.SetClientSourceResolver(ClientSourceDetectors{
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{
 		// 即便会话曾在 VS Code 打开过，实时连接进程身份仍必须优先。
 		IsKnownVsCodeSessionFn: func(string) bool { return true },
 		ResolvePortClientFn: func(int, int) string {

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -38,7 +39,7 @@ func hostSettingsPath(hostType model.HostType) (string, error) {
 	if hostType == model.HostTypeExtension {
 		hostType = model.HostTypeVSCode
 	}
-	db, err := ResolveStateDbPath(hostType)
+	db, err := statedb.ResolveStateDbPath(hostType)
 	if err != nil {
 		return "", err
 	}

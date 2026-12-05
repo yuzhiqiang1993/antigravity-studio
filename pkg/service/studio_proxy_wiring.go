@@ -10,6 +10,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -30,7 +31,7 @@ func wireProxyRouting(svc *StudioService) {
 			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
 		})
 		tracker := svc.portTracker()
-		proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
+		proxyServer.SetClientSourceResolver(requestctx.ClientSourceDetectors{
 			IsKnownVsCodeSessionFn: svc.vsCodeHelper().IsKnownVsCodeSession,
 			ResolvePortClientFn:    tracker.ResolveClient,
 			ResolveConnClientFn: func(remote, local string) string {

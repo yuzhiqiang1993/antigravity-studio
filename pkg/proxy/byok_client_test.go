@@ -213,7 +213,7 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 				original := &http.Response{StatusCode: tc.status, Header: http.Header{"Content-Type": {"application/json"}}, Body: previous}
 				retryBody := &trackingReadCloser{readFn: strings.NewReader("ok").Read}
 				retry := &http.Response{StatusCode: http.StatusOK, Body: retryBody}
-				route := &BYOKRoute{Provider: model.Provider{ID: "provider", Protocol: tc.protocol}}
+				route := &byok.BYOKRoute{Provider: model.Provider{ID: "provider", Protocol: tc.protocol}}
 				calls := 0
 				var nextBody []byte
 				resp, body := (&Server{}).executeBYOKWithRetries(req, original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, *byokSendError) {

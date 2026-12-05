@@ -13,6 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -36,7 +37,7 @@ func TestControlPlaneModelCannotOverrideHostIdentity(t *testing.T) {
 		return ""
 	})
 	source := ""
-	s.SetClientSourceResolver(ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return source }})
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return source }})
 	const body = `{"model":"byok-deepseek-v3","request":{"model":"claude-sonnet-4"}}`
 	for _, path := range []string{"/v1internal:loadCodeAssist", "/v1internal/hash/retrieveUserQuotaSummary", "/v1internal:fetchAvailableModels"} {
 		for _, owner := range []string{"", "Antigravity CLI", "VS Code"} {
@@ -223,7 +224,7 @@ func TestRelayDisabledGenerationRequiresConfirmedPortOwner(t *testing.T) {
 		return ""
 	})
 	portOwner := ""
-	s.SetClientSourceResolver(ClientSourceDetectors{
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{
 		ResolvePortClientFn: func(int, int) string { return "VS Code" },
 		ResolveConnClientFn: func(remote, local string) string {
 			if remote != "127.0.0.1:45678" || local != "127.0.0.1:8456" {
@@ -273,7 +274,7 @@ func TestHostCredentialAndObservationRequireConnection(t *testing.T) {
 			case "non-loopback remote":
 				r.RemoteAddr = "192.0.2.1:45678"
 			}
-			detectors := ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "VS Code" }}
+			detectors := requestctx.ClientSourceDetectors{ResolvePortClientFn: func(int, int) string { return "VS Code" }}
 			if tc != "port only" {
 				detectors.ResolveConnClientFn = func(string, string) string {
 					if tc == "unknown owner" {
@@ -283,7 +284,9 @@ func TestHostCredentialAndObservationRequireConnection(t *testing.T) {
 				}
 			}
 			if tc == "legacy resolver" {
-				s.SetClientSourceResolver(struct{ ClientSourceResolver }{detectors})
+				s.SetClientSourceResolver(struct {
+					requestctx.ClientSourceResolver
+				}{detectors})
 			} else {
 				s.SetClientSourceResolver(detectors)
 			}
@@ -462,7 +465,7 @@ func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
 					}
 				}
 			})
-			s.inFlightRegistry = NewInFlightRegistry()
+			s.inFlightRegistry = inflight.NewRegistry()
 			t.Cleanup(s.inFlightRegistry.Close)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

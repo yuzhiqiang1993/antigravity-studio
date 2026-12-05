@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -277,11 +278,11 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 	}
 
 	if hostType == model.HostTypeIDE || hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
-		dbPath, err := ResolveStateDbPath(hostType)
+		dbPath, err := statedb.ResolveStateDbPath(hostType)
 		if err != nil {
 			return nil, err
 		}
-		profile, err := NewSQLiteStateDbInjector().ReadProfile(parent, dbPath)
+		profile, err := statedb.NewSQLiteStateDbInjector().ReadProfile(parent, dbPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -294,7 +295,7 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 				trimmed := strings.TrimSpace(*email)
 				return &trimmed, nil
 			}
-			extEmail, extErr := NewSQLiteStateDbInjector().ReadVsCodeExtensionEmail(parent, dbPath)
+			extEmail, extErr := statedb.NewSQLiteStateDbInjector().ReadVsCodeExtensionEmail(parent, dbPath)
 			if extErr != nil && !errors.Is(extErr, os.ErrNotExist) {
 				return nil, extErr
 			}

@@ -13,7 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -118,7 +118,7 @@ func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 			m.CanonicalModelID,
 			m.BaseModelID,
 		}
-		profile := proxy.ResolveModelContextProfileWithCatalogModels(candidates, cfgPtr, visibleModels, identityModels)
+		profile := requestctx.ResolveModelContextProfileWithCatalogModels(candidates, cfgPtr, visibleModels, identityModels)
 		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
 			models[i].EffectiveContextProfile = &model.EffectiveContextProfile{
 				WorkingLimit:         profile.WorkingLimit,
@@ -154,7 +154,7 @@ func (s *StudioService) ResolveModelContextProfiles(modelIDs []string) map[strin
 		if _, exists := result[trimmed]; exists {
 			continue
 		}
-		profile := proxy.ResolveModelContextProfileWithCatalogModels([]string{trimmed}, cfgPtr, visibleModels, identityModels)
+		profile := requestctx.ResolveModelContextProfileWithCatalogModels([]string{trimmed}, cfgPtr, visibleModels, identityModels)
 		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
 			result[trimmed] = model.EffectiveContextProfile{
 				WorkingLimit:         profile.WorkingLimit,

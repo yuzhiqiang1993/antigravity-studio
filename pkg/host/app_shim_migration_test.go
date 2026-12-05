@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -57,12 +58,12 @@ func TestHostShimLegacyMacFailureKeepsReceipts(t *testing.T) {
 	bin, _ := appLanguageServerPaths(root, "darwin")
 	wrapper := []byte("#!/bin/bash\n" + ShimMarkerTag + "\nexec language_server.original\n")
 	pathFixture(t, bin, wrapper, 0700)
-	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(ownership)
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	fakeOwnershipEnvironment(t, "", false)
-	if err := ownership.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
+	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}
 	manager := NewHostManager()

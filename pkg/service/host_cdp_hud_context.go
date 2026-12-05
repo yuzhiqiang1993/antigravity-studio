@@ -8,7 +8,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -111,7 +111,7 @@ func resolveHUDContextProfile(
 		candidates = []string{m}
 	}
 	if len(candidates) > 0 {
-		profile := proxy.ResolveModelContextProfile(candidates, cfg, probe)
+		profile := requestctx.ResolveModelContextProfile(candidates, cfg, probe)
 		limitTokens = profile.WorkingLimit
 		physicalLimit = profile.PhysicalLimit
 		compressionThreshold = profile.CompressionThreshold

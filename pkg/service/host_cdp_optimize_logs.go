@@ -14,7 +14,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -44,8 +45,8 @@ var (
 	studioAuxLogSpecPromptOptimize = studioAuxiliaryLogSpec{
 		idPrefix:            "opt_",
 		path:                "/studio/prompt-optimize",
-		compressionState:    string(proxy.CompressionStatePromptOptimize),
-		purposeSubtype:      string(proxy.CompressionStatePromptOptimize),
+		compressionState:    string(requestctx.CompressionStatePromptOptimize),
+		purposeSubtype:      string(requestctx.CompressionStatePromptOptimize),
 		operationIDKey:      "prompt_optimize_operation_id",
 		errorSourceFallback: "PROMPT_OPTIMIZE",
 		actionEn:            "Prompt optimization",
@@ -53,8 +54,8 @@ var (
 	studioAuxLogSpecSessionTitle = studioAuxiliaryLogSpec{
 		idPrefix:            "title_",
 		path:                "/studio/session-title",
-		compressionState:    string(proxy.CompressionStateTitleGeneration),
-		purposeSubtype:      proxy.StudioSessionTitlePurposeSubtype,
+		compressionState:    string(requestctx.CompressionStateTitleGeneration),
+		purposeSubtype:      requestctx.StudioSessionTitlePurposeSubtype,
 		operationIDKey:      "title_generation_operation_id",
 		errorSourceFallback: "SESSION_TITLE",
 		actionEn:            "Session title generation",
@@ -180,7 +181,7 @@ func recordStudioAuxiliaryAttempt(
 	if source != "" {
 		row.ErrorSource, row.ErrorMessage = &source, &message
 	}
-	usage, complete := proxy.ObserveResponseUsage(attempt.ResponseBody)
+	usage, complete := sse.ObserveResponseUsage(attempt.ResponseBody)
 	complete = complete && attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400
 	meta := map[string]any{
 		"purpose_subtype":         spec.purposeSubtype,

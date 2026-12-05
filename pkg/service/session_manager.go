@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -37,7 +37,7 @@ type sessionCoordinator struct {
 	titleCache   map[string]cachedSessionTitle
 	titleNowFunc func() time.Time
 
-	stateRefCache      host.StateRefCache
+	stateRefCache      statedb.StateRefCache
 	cliHistoryRefCache session.CLIHistoryRefCache
 
 	subagentMarkerMu    sync.RWMutex

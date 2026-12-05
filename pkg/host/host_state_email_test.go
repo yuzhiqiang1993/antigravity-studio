@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -16,7 +17,7 @@ func TestHostManagerReadHostActiveEmailFromStateDB(t *testing.T) {
 		t.Setenv(key, home)
 	}
 
-	idePath, err := ResolveStateDbPath(model.HostTypeIDE)
+	idePath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +25,7 @@ func TestHostManagerReadHostActiveEmailFromStateDB(t *testing.T) {
 		t.Fatalf("missing account database: email=%v err=%v", email, err)
 	}
 
-	codec := &ProtobufCodec{}
+	codec := &statedb.ProtobufCodec{}
 	valid := codec.CreateUnifiedStateEntry("userStatusSentinelKey", codec.CreateMinimalUserStatus("fixture@example.com", ""))
 	if err := os.MkdirAll(filepath.Dir(idePath), 0700); err != nil {
 		t.Fatal(err)
@@ -42,7 +43,7 @@ func TestHostManagerReadHostActiveEmailFromStateDB(t *testing.T) {
 		t.Fatalf("readHostActiveEmailContext(ide) = (%v, %v), want fixture@example.com", email, err)
 	}
 
-	vsPath, err := ResolveStateDbPath(model.HostTypeExtension)
+	vsPath, err := statedb.ResolveStateDbPath(model.HostTypeExtension)
 	if err != nil {
 		t.Fatal(err)
 	}

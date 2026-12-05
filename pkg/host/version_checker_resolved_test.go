@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -94,9 +95,9 @@ func TestEditorAloneCannotSupplyExtensionIdentity(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := GetDefaultOwnershipStore()
-	SetDefaultOwnershipStoreForTest(NewHostOwnershipStore(home))
-	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
+	previous := ownership.GetDefaultOwnershipStore()
+	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(home))
+	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	write := func(path, data string, mode os.FileMode) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
