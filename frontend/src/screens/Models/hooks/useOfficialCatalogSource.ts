@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { I18nDictionary } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
-import { StudioEvents } from '../../../ipc/events';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { resolveAccountHostEmails } from '../../../domain/quota/accountActivity';
 import { maskTextEmails } from '../../../utils/privacy';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
@@ -42,7 +42,8 @@ function useCatalogSnapshot() {
   const catalogRefreshing = useModelStore((state) => state.catalogRefreshing);
   const catalogError = useModelStore((state) => state.catalogError);
 
-  const [hostEmails, setHostEmails] = useState<Record<string, string> | null>(null);
+  const hostEmails = useOverviewStore((state) => state.hostActiveEmails);
+  const hostEmailsLoaded = useOverviewStore((state) => state.hostActiveEmailsLoaded);
   const [isFetchingOfficial, setIsFetchingOfficial] = useState(false);
   const [isUpdatingOfficialHost, setIsUpdatingOfficialHost] = useState(false);
   const [officialModelsError, setOfficialModelsError] = useState<string | null>(null);
@@ -55,7 +56,7 @@ function useCatalogSnapshot() {
 
   return {
     applyConfig, catalogSource, catalogSuspended, catalogRefreshing,
-    catalogError, hostEmails, setHostEmails, isFetchingOfficial, setIsFetchingOfficial,
+    catalogError, hostEmails, hostEmailsLoaded, isFetchingOfficial, setIsFetchingOfficial,
     isUpdatingOfficialHost, setIsUpdatingOfficialHost, officialModelsError,
     setOfficialModelsError, officialSourceError, setOfficialSourceError, officialCatalogModels,
   };
@@ -63,53 +64,21 @@ function useCatalogSnapshot() {
 
 function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
   const { activeConfig, accounts, quotas = {}, hosts, hostsLoaded, isPrivacyMode, s } = params;
-  const { hostEmails, setHostEmails, setOfficialModelsError } = snapshot;
+  const { hostEmails, hostEmailsLoaded, setOfficialModelsError } = snapshot;
 
   useEffect(() => {
-    let version = 0;
+    if (hostEmailsLoaded) return undefined;
     let disposed = false;
-    const refresh = async () => {
-      const request = ++version;
-      try {
-        const emails = await StudioApi.getHostActiveEmails();
-        if (!disposed && request === version) setHostEmails(emails);
-      } catch (error) {
-        if (!disposed && request === version) setOfficialModelsError(String(error));
-      }
-    };
-    const unlistenEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
-      ++version;
-      setHostEmails(emails);
-    });
-    const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
-      void refresh();
-    });
-    const hasDocument = typeof document !== 'undefined';
-    let wasHidden = hasDocument && document.visibilityState === 'hidden';
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        wasHidden = true;
-        return;
-      }
-      if (document.visibilityState === 'visible' && wasHidden) {
-        wasHidden = false;
-        void refresh();
-      }
-    };
-    if (hasDocument) {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-    }
-    void refresh();
+    void useOverviewStore
+      .getState()
+      .fetchHostActiveEmails()
+      .catch((error) => {
+        if (!disposed) setOfficialModelsError(String(error));
+      });
     return () => {
       disposed = true;
-      ++version;
-      if (hasDocument) {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      }
-      unlistenEmails();
-      unlistenHosts();
     };
-  }, []);
+  }, [hostEmailsLoaded, setOfficialModelsError]);
 
   const officialHostResolution = useMemo(
     () => resolveOfficialCatalogHostState(activeConfig?.official_catalog_host, hosts),
@@ -117,7 +86,7 @@ function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnTy
   );
 
   const selectedAccountID = activeConfig?.official_catalog_account_id || '';
-  const resolvedEmails = resolveAccountHostEmails(hostEmails || {}, hosts);
+  const resolvedEmails = resolveAccountHostEmails(hostEmails, hosts);
   const hostKey =
     officialHostResolution.effectiveHost === 'extension'
       ? 'vscode'
@@ -134,7 +103,7 @@ function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnTy
     selectedAccountID ? selectedAccount?.profile.email || '' : currentEmail,
     selectedAccount?.id || '',
   ]);
-  const sourceReady = Boolean(activeConfig && hostsLoaded && hostEmails !== null);
+  const sourceReady = Boolean(activeConfig && hostsLoaded && hostEmailsLoaded);
   const unavailableSourceError = !selectedAccount
     ? selectedAccountID
       ? s.modelsOfficialAccountMissing

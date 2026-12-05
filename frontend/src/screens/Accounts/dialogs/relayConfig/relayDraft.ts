@@ -6,6 +6,7 @@ import {
   type AccountPoolRelayConfig,
   type AccountPoolRelayStrategy,
 } from '../../../../domain/quota/types';
+import { normalizeExcludedAccountIDs } from '../../../../domain/quota/accountPoolRelayLogic';
 import { normalizeAccountPoolStrategy } from '../../../../utils/accountPoolStrategy';
 
 export interface AccountPoolRelayConfigDialogProps {
@@ -27,17 +28,7 @@ export interface AccountPoolRelayConfigDialogProps {
   isDark: boolean;
 }
 
-export function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
-  const byEmail = new Map(
-    accounts.map((account) => [
-      String(account.profile?.email || '').toLowerCase(),
-      account.id,
-    ])
-  );
-  return new Set(
-    (ids || []).map((id) => byEmail.get(String(id).toLowerCase()) || id)
-  );
-}
+export { normalizeExcludedAccountIDs as normalizeExcludedIDs };
 
 export interface RelayDialogDraftState {
   baseRevision: number | null;
@@ -73,7 +64,7 @@ export function createInitialRelayDialogDraft(
     strategy: normalizeAccountPoolStrategy(config.strategy),
     candidateMinPercent: config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
     cooldownSeconds: config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
-    excludedIDs: normalizeExcludedIDs(config.excluded_account_ids, accounts),
+    excludedIDs: normalizeExcludedAccountIDs(config.excluded_account_ids, accounts),
     saveError: '',
   };
 }
@@ -101,7 +92,7 @@ export function relayDialogDraftReducer(
 export function relayPreviewMatchesDraft(
   draft: RelayDialogDraftState, config: AccountPoolRelayConfig, revision: number | null, accounts: AccountInfo[],
 ) {
-  const saved = normalizeExcludedIDs(config.excluded_account_ids, accounts);
+  const saved = normalizeExcludedAccountIDs(config.excluded_account_ids, accounts);
   return draft.baseRevision !== null && draft.baseRevision === revision &&
     draft.enabled === config.enabled &&
     draft.strategy === normalizeAccountPoolStrategy(config.strategy) &&

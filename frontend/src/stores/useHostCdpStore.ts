@@ -9,6 +9,7 @@ import {
   normalizeComposerConfig,
 } from '../domain/host/cdpLogic';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { formatErrorMessage } from '../utils/errorMessage';
 
 export interface HostCdpActionResult {
   ok: boolean;
@@ -44,12 +45,6 @@ interface HostCdpStoreGuards {
   modelOptionsGuard: ReturnType<typeof createLatestRequestGuard>;
 }
 
-function extractErrorMessage(err: unknown): string {
-  if (err instanceof Error && err.message.trim()) return err.message.trim();
-  if (typeof err === 'string' && err.trim()) return err.trim();
-  return 'Unknown error';
-}
-
 type HostCdpStoreAccess = Parameters<ActionSlice<HostCdpStoreState, 'fetchStatus'>>;
 
 async function runHostComposerAction(
@@ -66,7 +61,7 @@ async function runHostComposerAction(
     set({ pendingActionHost: null });
     return { ok: true };
   } catch (err) {
-    const message = extractErrorMessage(err);
+    const message = formatErrorMessage(err, 'Unknown error');
     await get().fetchStatus(true);
     set({ pendingActionHost: null, lastError: message });
     return { ok: false, error: message };
@@ -114,7 +109,7 @@ const createStatusActions = (
       set({
         isProbing: false,
         statusesLoaded: true,
-        lastError: extractErrorMessage(err),
+        lastError: formatErrorMessage(err, 'Unknown error'),
       });
     }
   },
@@ -146,7 +141,7 @@ const createStatusActions = (
       set({ pendingActionHost: null });
       return { ok: true };
     } catch (err) {
-      const message = extractErrorMessage(err);
+      const message = formatErrorMessage(err, 'Unknown error');
       set({ pendingActionHost: null, lastError: message });
       return { ok: false, error: message };
     }
@@ -183,7 +178,7 @@ const createComposerActions = (
       });
     } catch (err) {
       if (!guards.configGuard.isCurrent(gen)) return;
-      set({ configLoaded: false, lastError: extractErrorMessage(err) });
+      set({ configLoaded: false, lastError: formatErrorMessage(err, 'Unknown error') });
     }
   },
 
@@ -228,7 +223,7 @@ const createComposerActions = (
       });
       return { ok: true, config: confirmed };
     } catch (err) {
-      const message = extractErrorMessage(err);
+      const message = formatErrorMessage(err, 'Unknown error');
       set({
         configLoaded: !written,
         isSavingConfig: false,

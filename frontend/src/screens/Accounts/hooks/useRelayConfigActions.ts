@@ -16,6 +16,7 @@ import {
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
 import { accountPoolStrategyLabel, normalizeAccountPoolStrategy } from '../../../utils/accountPoolStrategy';
 import {
+  normalizeExcludedAccountIDs,
   relayCandidateSelectionState,
   resolveRelayPoolDisableReason,
 } from '../../../domain/quota/accountPoolRelayLogic';
@@ -102,7 +103,7 @@ function useRelayQuickHandlers(
 }
 
 export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
-  const relaySettingsSnapshotState = useRelaySettingsSnapshot();
+  const relaySettingsSnapshotState = useRelaySettingsSnapshot(props.accounts);
   const { configRevision, relayConfig, excludedAccountSet } = relaySettingsSnapshotState;
 
   const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
@@ -144,7 +145,7 @@ type UseRelayConfigActionsOptions = {
   language: string;
 };
 
-function useRelaySettingsSnapshot() {
+function useRelaySettingsSnapshot(accounts: AccountInfo[]) {
   const configRevision = useConfigStore((state) => state.config?.config_revision ?? null);
   const relayEnabled = useConfigStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
   const relayStrategy = useConfigStore((state) =>
@@ -173,17 +174,20 @@ function useRelaySettingsSnapshot() {
     rateLimitCooldownSeconds,
     excludedAccountIds,
   ]);
-  const excludedAccountSet = useMemo(() => new Set(excludedAccountIds), [excludedAccountIds]);
+  const excludedAccountSet = useMemo(
+    () => normalizeExcludedAccountIDs(excludedAccountIds, accounts),
+    [excludedAccountIds, accounts]
+  );
 
   return { relayConfig, excludedAccountSet, configRevision };
 }
 
 function useRelayMembership(
   { accounts, quotas, resolvedHostEmails }: UseRelayConfigActionsOptions,
-  { relayConfig, excludedAccountSet }: ReturnType<typeof useRelaySettingsSnapshot>
+  { excludedAccountSet }: ReturnType<typeof useRelaySettingsSnapshot>
 ) {
   const poolAccountCount = relayCandidateSelectionState(
-    accounts, quotas, new Set(relayConfig.excluded_account_ids)
+    accounts, quotas, excludedAccountSet
   ).selectedCount;
 
   // 仅以已确认的运行态宿主邮箱判定当前宿主账号，不回退到可能过期的 is_active 主账号，

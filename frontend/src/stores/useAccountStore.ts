@@ -5,6 +5,7 @@ import { StudioApi } from '../ipc/bindings';
 import type { QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
 import { isAccountNeedsReauth } from '../domain/quota/accountAnomaly';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { formatErrorMessage } from '../utils/errorMessage';
 import { sameStringList } from '../utils/sameStringList';
 
 export interface AccountState {
@@ -174,7 +175,7 @@ function buildFailedQuotaRefreshResult(
     accountId,
     email: accounts.find((account) => account.id === accountId)?.profile?.email ?? '',
     success: false,
-    message: error instanceof Error ? error.message : String(error),
+    message: formatErrorMessage(error),
     fetchedAt: 0,
     groupCount: 0,
     modelCount: 0,

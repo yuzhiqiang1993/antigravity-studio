@@ -498,6 +498,30 @@ export function normalizeTopologySessions(
   return result;
 }
 
+/**
+ * 带 requestId 起飞时间缓存的在途会话列表归一化，并自动回收已离开集合的旧键。
+ */
+export function normalizeTopologySessionsWithCache(
+  payload: unknown,
+  startedAtCache: Map<string, number>,
+): TopologySession[] {
+  const now = Date.now();
+  const activeIds = new Set<string>();
+  const sessions = normalizeTopologySessions(payload, (requestId, elapsedSeconds) => {
+    const key = requestId || 'default';
+    activeIds.add(key);
+    const cached = startedAtCache.get(key);
+    if (cached !== undefined) return cached;
+    const estimated = Math.max(0, now - Math.max(0, elapsedSeconds) * 1000);
+    startedAtCache.set(key, estimated);
+    return estimated;
+  });
+  for (const key of startedAtCache.keys()) {
+    if (!activeIds.has(key)) startedAtCache.delete(key);
+  }
+  return sessions;
+}
+
 // =============================================================================
 // 6. 通用小工具
 // =============================================================================

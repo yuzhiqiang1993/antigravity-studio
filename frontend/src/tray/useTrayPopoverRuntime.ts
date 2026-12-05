@@ -6,7 +6,7 @@ import type {
   UpdateDownloadState,
 } from '../types/ipc';
 import {
-  normalizeTopologySessions,
+  normalizeTopologySessionsWithCache,
   type TopologySession,
 } from '../domain/topology/types';
 import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
@@ -48,22 +48,7 @@ function useDispatchData() {
   const sessionStartMapRef = useRef<Map<string, number>>(new Map());
   const toNormalizedSessions = useCallback((rawList: unknown): TopologySession[] => {
     if (!Array.isArray(rawList)) return [];
-    const now = Date.now();
-    const map = sessionStartMapRef.current;
-    const activeIds = new Set<string>();
-    const sessions = normalizeTopologySessions(rawList, (requestId, elapsedSeconds) => {
-      const key = requestId || 'default';
-      activeIds.add(key);
-      const cached = map.get(key);
-      if (cached !== undefined) return cached;
-      const computed = now - Math.max(0, elapsedSeconds) * 1000;
-      map.set(key, computed);
-      return computed;
-    });
-    for (const k of Array.from(map.keys())) {
-      if (!activeIds.has(k)) map.delete(k);
-    }
-    return sessions;
+    return normalizeTopologySessionsWithCache(rawList, sessionStartMapRef.current);
   }, []);
   const fetchRecentDispatchLogs = useCallback(async () => {
     try {

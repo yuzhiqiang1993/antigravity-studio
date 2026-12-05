@@ -13,7 +13,11 @@ import {
   accountPoolStrategyLabel as relayStrategyLabel,
   normalizeAccountPoolStrategy,
 } from '../../utils/accountPoolStrategy';
-import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from '../../domain/quota/accountPoolRelayLogic';
+import {
+  normalizeExcludedAccountIDs,
+  relayDisableReasonTooltipKey,
+  type RelayPoolDisableReason,
+} from '../../domain/quota/accountPoolRelayLogic';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -359,7 +363,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
       calculatePoolQuotaSummaries(
         accounts,
         quotas,
-        new Set(relayConfig.excluded_account_ids || [])
+        normalizeExcludedAccountIDs(relayConfig.excluded_account_ids, accounts)
       ),
     [accounts, quotas, relayConfig.excluded_account_ids]
   );

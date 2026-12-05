@@ -5,6 +5,25 @@ import {
   resolveQuotaPercent,
 } from './types.ts';
 import type { SchedulingGroup } from './modelCapabilities.ts';
+import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
+
+export function normalizeExcludedAccountIDs(
+  ids: string[] | undefined,
+  accounts: AccountInfo[],
+): Set<string> {
+  const byEmail = new Map(
+    accounts.map((account) => [
+      String(account.profile?.email || '').trim().toLowerCase(),
+      account.id,
+    ]),
+  );
+  return new Set(
+    (ids || [])
+      .map((raw) => String(raw || '').trim())
+      .filter(Boolean)
+      .map((id) => byEmail.get(id.toLowerCase()) || id),
+  );
+}
 
 export type RelayStandbyRank =
   | 'PRIMARY'
@@ -22,22 +41,6 @@ export interface RelayCandidateContext {
   topRelayAccountIDs: string[];
   schedulingGroup?: SchedulingGroup;
   candidateMinPercent: number;
-}
-
-function isProAccount(account: AccountInfo, snapshot?: AccountQuotaSnapshot): boolean {
-  if (snapshot) {
-    // 先看快照的付费计划证据，绝不回退到账号资料的静态默认值。
-    const paid = String(snapshot.paidTierId || '').toLowerCase();
-    if (paid) {
-      if (paid === 'free-tier') return false;
-      return /pro|ultra|enterprise/.test(paid);
-    }
-    if (snapshot.isPro) return true;
-    const tier = String(snapshot.tier || '').toUpperCase();
-    return tier === 'PRO' || tier === 'ULTRA' || tier === 'ENTERPRISE';
-  }
-  const tier = String(account.profile?.tier || '').toUpperCase();
-  return tier === 'PRO' || tier === 'ULTRA' || tier === 'ENTERPRISE';
 }
 
 function familyBuckets(
@@ -58,12 +61,12 @@ function percentOf(buckets: ReturnType<typeof familyBuckets>): number | null {
 }
 
 export function relayAccountPercent(
-  account: AccountInfo,
+  _account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined,
   family: SchedulingGroup
 ): number | null {
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return null;
-  if (family === 'claude' && !isProAccount(account, snapshot)) return null;
+  if (family === 'claude' && !isPaidTier(resolveAccountTier(snapshot))) return null;
   return percentOf(familyBuckets(snapshot, family));
 }
 
