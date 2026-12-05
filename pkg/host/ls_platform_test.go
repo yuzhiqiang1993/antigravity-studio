@@ -394,9 +394,8 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 					if (deliveries.Load() > 0) != partial {
 						t.Fatalf("wrong fixture delivery count: %d", deliveries.Load())
 					}
-					hosts, err := activeIntegrationHosts()
-					if err != nil || !reflect.DeepEqual(hosts, []model.HostType{hostType}) {
-						t.Fatalf("failed broadcast removed recovery evidence: %v %v", hosts, err)
+					if hosts := activeIntegrationHosts(ownership); !reflect.DeepEqual(hosts, []model.HostType{hostType}) {
+						t.Fatalf("failed broadcast removed recovery evidence: %v", hosts)
 					}
 					if hostType == model.HostTypeIDE {
 						receipt, err := ownership.ReadIdeReceipt()
