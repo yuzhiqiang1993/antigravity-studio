@@ -384,12 +384,14 @@ test('useAccountsTransition determines correct slide directions and mode offsets
 
   const exports = {};
   const fn = new Function('exports', 'useReducedMotion', 'useRef', 'useLayoutEffect', 'webMotion', 'MOTION',
-    `${outputText}\nreturn exports;`
+    'CLEARED_MOTION_PROPS', 'releaseClearedMotion', `${outputText}\nreturn exports;`
   );
+  const clearedProps = 'cleared-props';
+  const released = [];
   const compiled = fn(exports, mockHooks.useReducedMotion, mockHooks.useRef, mockHooks.useLayoutEffect, fakeMotion, {
     entrance: { duration: 0.26, ease: 'power2.out' },
     structural: { duration: 0.32, ease: 'power3.out' },
-  });
+  }, clearedProps, (_tween, el) => released.push(el));
 
   const renderHook = (props) => {
     refCursor = 0;
@@ -414,10 +416,13 @@ test('useAccountsTransition determines correct slide directions and mode offsets
     isCompactMode: false,
     tierFilter: 'ALL',
   });
-  layoutEffectFn();
+  const cleanup = layoutEffectFn();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].from.x, 16);
   assert.equal(calls[0].to.x, 0);
+  assert.equal(calls[0].to.clearProps, clearedProps);
+  cleanup();
+  assert.deepEqual(released, [mockEl]);
 
   // 3. Compact mode toggle (standard -> compact: y = -8)
   renderHook({
