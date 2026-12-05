@@ -650,8 +650,8 @@ func TestEmbeddedManifestResolutionAndRejection(t *testing.T) {
 				t.Fatalf("expected invalid embedded manifest %q to be rejected without fallback, got %+v", tc.name, got)
 			}
 			res := buildResultResolvedWithKey(rel, "1.21.0", "darwin", "arm64", pubKey)
-			if res.DownloadURL != "" {
-				t.Fatalf("expected empty DownloadURL on invalid embedded manifest %q, got %q", tc.name, res.DownloadURL)
+			if !res.HasUpdate || res.AssetName != dmgName || res.DownloadURL != "" {
+				t.Fatalf("invalid embedded manifest %q must keep display metadata but block download: %+v", tc.name, res)
 			}
 		})
 	}

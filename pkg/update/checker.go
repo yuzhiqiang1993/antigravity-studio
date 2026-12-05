@@ -101,38 +101,39 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	return &release, nil
 }
 
-// ResolvePlatformAsset selects exact platform names with complete signing metadata.
+// ResolvePlatformAsset selects an exact platform asset with a verified embedded manifest.
 // Historical filenames are accepted only from the 1.12.0 release boundary onward.
 func ResolvePlatformAsset(release *model.ReleaseInfo, goos, goarch string) *model.ReleaseAsset {
 	return resolvePlatformAssetWithKey(release, goos, goarch, releaseSigningPublicKeyPEM)
 }
 
 func resolvePlatformAssetWithKey(release *model.ReleaseInfo, goos, goarch, publicKey string) *model.ReleaseAsset {
-	asset := resolvePlatformCandidateWithKey(release, goos, goarch, publicKey)
-	if asset == nil || !hasSignatureMetadataWithKey(release, asset, publicKey) {
+	asset, verified := resolvePlatformCandidateWithKey(release, goos, goarch, publicKey)
+	if !verified {
 		return nil
 	}
 	return asset
 }
 
-func resolvePlatformCandidateWithKey(release *model.ReleaseInfo, goos, goarch, publicKey string) *model.ReleaseAsset {
+// An unverified candidate is kept only for display; it cannot authorize a download.
+func resolvePlatformCandidateWithKey(release *model.ReleaseInfo, goos, goarch, publicKey string) (*model.ReleaseAsset, bool) {
 	if release == nil || release.Draft {
-		return nil
+		return nil, false
 	}
-	var unsigned *model.ReleaseAsset
+	var unverified *model.ReleaseAsset
 	for _, name := range platformAssetNames(release.CleanVersion(), goos, goarch) {
 		asset := uniqueAsset(release, name)
 		if asset == nil || asset.SizeBytes <= 0 || validateAssetURL(asset.DownloadURL) != nil {
 			continue
 		}
-		if hasSignatureMetadataWithKey(release, asset, publicKey) {
-			return asset
+		if manifest, _, _, err := extractEmbeddedManifest(release, *asset, release.CleanVersion(), publicKey); err == nil && manifest != nil {
+			return asset, true
 		}
-		if unsigned == nil {
-			unsigned = asset
+		if unverified == nil {
+			unverified = asset
 		}
 	}
-	return unsigned
+	return unverified, false
 }
 
 // Published names from release-build.sh are also used by older CMP packages. Gate only
@@ -200,13 +201,6 @@ func uniqueAsset(release *model.ReleaseInfo, name string) *model.ReleaseAsset {
 	return found
 }
 
-// Presence is only a preflight gate, not proof of trust. Downloader verifies the
-// signed bytes, version, final asset name, size and digest before publishing a file.
-func hasSignatureMetadataWithKey(release *model.ReleaseInfo, asset *model.ReleaseAsset, publicKey string) bool {
-	manifest, _, _, err := extractEmbeddedManifest(release, *asset, release.CleanVersion(), publicKey)
-	return err == nil && manifest != nil
-}
-
 // BuildResult 组装 RPC 返回体。
 func BuildResult(release *model.ReleaseInfo, currentVersion string) *model.UpdateCheckResult {
 	return BuildResultResolved(release, currentVersion, runtime.GOOS, runtime.GOARCH)
@@ -236,8 +230,8 @@ func buildResultResolvedWithKey(release *model.ReleaseInfo, currentVersion, goos
 	if release.PublishedAt != nil {
 		result.PublishedAt = *release.PublishedAt
 	}
-	if asset := resolvePlatformCandidateWithKey(release, goos, goarch, publicKey); asset != nil {
-		if hasSignatureMetadataWithKey(release, asset, publicKey) {
+	if asset, verified := resolvePlatformCandidateWithKey(release, goos, goarch, publicKey); asset != nil {
+		if verified {
 			result.DownloadURL = asset.DownloadURL
 		}
 		result.AssetName = asset.Name
