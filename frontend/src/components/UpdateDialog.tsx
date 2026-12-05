@@ -25,7 +25,7 @@ import {
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
   isDownloadConnecting,
-} from '../utils/updatePresentation';
+} from '../domain/update/updatePresentation';
 
 export { getUpdateAssetPresentation };
 

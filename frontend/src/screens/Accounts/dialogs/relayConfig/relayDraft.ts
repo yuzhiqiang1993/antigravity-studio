@@ -7,7 +7,7 @@ import {
   type AccountPoolRelayStrategy,
 } from '../../../../domain/quota/types';
 import { normalizeExcludedAccountIDs } from '../../../../domain/quota/accountPoolRelayLogic';
-import { normalizeAccountPoolStrategy } from '../../../../utils/accountPoolStrategy';
+import { normalizeAccountPoolStrategy } from '../../../../domain/quota/accountPoolStrategy';
 
 export interface AccountPoolRelayConfigDialogProps {
   open: boolean;

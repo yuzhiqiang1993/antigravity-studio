@@ -20,7 +20,7 @@ import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../.
 import {
   resolveOfficialCatalogHostState,
   type OfficialCatalogHostPreference,
-} from '../officialHost';
+} from '../../../domain/model/officialHost';
 
 interface CatalogSourceParams {
   activeConfig: Pick<AppConfig, 'official_catalog_host' | 'official_catalog_account_id'> | null;

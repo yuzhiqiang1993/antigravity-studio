@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { afterAll, mock, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { zhCN } from '../src/i18n/zh_CN.ts';
-import { enUS } from '../src/i18n/en_US.ts';
+import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
+import { enUS } from '../src/i18n/locales/en-US/index.ts';
 
 mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
   StudioDialogScaffold: ({ title, children, actions }) => React.createElement(React.Fragment, null, title, children, actions),

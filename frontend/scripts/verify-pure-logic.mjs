@@ -581,8 +581,8 @@ async function main() {
     const text = readFileSync(join(FRONTEND, rel), 'utf8');
     return new Set([...text.matchAll(/^\s{2}([a-zA-Z][a-zA-Z0-9_]*):/gm)].map((m) => m[1]));
   };
-  const zhKeys = dictKeys('src/i18n/zh_CN.ts');
-  const enKeys = dictKeys('src/i18n/en_US.ts');
+  const zhKeys = dictKeys('src/i18n/locales/zh-CN/index.ts');
+  const enKeys = dictKeys('src/i18n/locales/en-US/index.ts');
   const domainLocales = ['common', 'overview', 'accounts', 'models', 'sessions', 'activity', 'usage', 'settings', 'tray', 'global'];
   for (const domain of domainLocales) {
     for (const key of dictKeys(`src/i18n/locales/zh-CN/${domain}.ts`)) zhKeys.add(key);
@@ -1092,7 +1092,7 @@ async function main() {
       };
       const relayTypes = await loadModule('src/domain/quota/types.ts');
       const relayLogic = await loadModule('src/domain/quota/accountPoolRelayLogic.ts');
-      const strategies = await loadModule('src/utils/accountPoolStrategy.ts');
+      const strategies = await loadModule('src/domain/quota/accountPoolStrategy.ts');
       const relayError = new Error('fake relay disk full');
       const initial = { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
         rate_limit_cooldown_seconds: 60, excluded_account_ids: ['keep'] };
@@ -1709,7 +1709,7 @@ async function main() {
     // ---------- 会话刷新：跨挂载缓存、共享在途请求、完成后计时 ----------
     {
       const { useSessionStore } = await loadModule('src/stores/useSessionStore.ts');
-      const { getSessionRefreshDelay } = await loadModule('src/screens/Sessions/autoRefresh.ts');
+      const { getSessionRefreshDelay } = await loadModule('src/domain/session/autoRefresh.ts');
       const previousState = useSessionStore.getState();
       const originalGetSessions = StudioApi.getSessionsWithStatus;
       const originalNow = Date.now;
@@ -1845,7 +1845,7 @@ async function main() {
     check('rejected full save does not advance draft metadata', staleDraft.config_revision, 4);
     check('rejected full save preserves the latest committed configuration', revisionedConfig, { config_revision: 6, theme_mode: 'system' });
   // ---------- 会话清理规则（空壳会话必须被带走） ----------
-  const { matchesCleanupRule } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
+  const { matchesCleanupRule } = await loadModule('src/domain/session/filterAndSorter.ts');
   const emptyRule = {
     isCustomActive: true,
     inactiveDaysEnabled: false,
@@ -1967,9 +1967,9 @@ async function main() {
   );
 
   // ---------- 多宿主引用、旧载荷及刷新复用 ----------
-  const { mapSessionItemToSummary, mapSessionItems } = await loadModule('src/screens/Sessions/sessionMapping.ts');
-  const { computeSourceCounts, applyFilterAndSort, isSameSessionSummary } = await loadModule('src/screens/Sessions/filterAndSorter.ts');
-  const { DEFAULT_SESSION_FILTER, isSessionSourceInferred } = await loadModule('src/screens/Sessions/types.ts');
+  const { mapSessionItemToSummary, mapSessionItems } = await loadModule('src/domain/session/sessionMapping.ts');
+  const { computeSourceCounts, applyFilterAndSort, isSameSessionSummary } = await loadModule('src/domain/session/filterAndSorter.ts');
+  const { DEFAULT_SESSION_FILTER, isSessionSourceInferred } = await loadModule('src/domain/session/types.ts');
   const payload = { id: 'multi', title: 'Multi', source_type: 'ide', updated_at_epoch_millis: 1 };
   const multi = mapSessionItemToSummary({ ...payload, source_hosts: ['vscode', 'ide', 'cli', 'ide'] });
   check('multi-host list is deduplicated and ordered', multi.sourceHosts, ['IDE', 'CLI', 'VSCODE']);
@@ -2040,7 +2040,7 @@ async function main() {
   }
 
   // ---------- 宿主接管状态事件解析 ----------
-  const hostState = await loadModule('src/utils/hostIntegrationState.ts');
+  const hostState = await loadModule('src/domain/host/hostIntegrationState.ts');
   check('host state reads value', hostState.resolveHostIntegrationState({ integration_state: 'MANAGED' }), 'MANAGED');
   check('host state missing stays null', hostState.resolveHostIntegrationState({ host_type: 'ide' }), null);
   check('host state empty stays null', hostState.resolveHostIntegrationState({ integration_state: '' }), null);
@@ -2316,7 +2316,7 @@ async function main() {
   check('relay selection calculation does not mutate exclusions', [...selectionExclusions], ['excluded']);
 
   // ---------- 会话自动刷新时钟与失败回滚 ----------
-  const autoRefresh = await loadModule('src/screens/Sessions/autoRefresh.ts');
+  const autoRefresh = await loadModule('src/domain/session/autoRefresh.ts');
   for (const [name, last, interval, now, expected] of [
     ['first visible load', null, 60, 10000, 0],
     ['first load even when polling disabled', null, 0, 10000, 0],
@@ -2359,7 +2359,7 @@ async function main() {
   );
 
   // ---------- 账号池调度策略校验 ----------
-  const poolStrategies = await loadModule('src/utils/accountPoolStrategy.ts');
+  const poolStrategies = await loadModule('src/domain/quota/accountPoolStrategy.ts');
   check(
     'account pool strategies are strictly 4-choose-1',
     poolStrategies.ACCOUNT_POOL_STRATEGIES,

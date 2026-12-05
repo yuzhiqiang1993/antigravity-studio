@@ -14,7 +14,7 @@ import {
   type AccountPoolRelayStrategy,
 } from '../../../domain/quota/types';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
-import { accountPoolStrategyLabel, normalizeAccountPoolStrategy } from '../../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel, normalizeAccountPoolStrategy } from '../../../domain/quota/accountPoolStrategy';
 import {
   normalizeExcludedAccountIDs,
   relayCandidateSelectionState,

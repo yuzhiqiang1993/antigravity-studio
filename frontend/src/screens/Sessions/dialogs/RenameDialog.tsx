@@ -18,8 +18,8 @@ import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { StudioApi } from '../../../ipc/bindings';
 import type { TitleModelOption } from '../../../types/ipc';
-import type { SessionSummary } from '../types';
-import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
+import type { SessionSummary } from '../../../domain/session/types';
+import { cleanDisplayTitle, workspaceFileName } from '../../../domain/session/filterAndSorter';
 
 interface RenameDialogProps {
   session: SessionSummary;

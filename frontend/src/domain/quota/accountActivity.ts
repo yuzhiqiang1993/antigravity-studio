@@ -1,6 +1,6 @@
 import type { AccountInfo, HostDetailedStatus } from '../../types';
 import { runtimeSchedulingGroup } from './modelCapabilities.ts';
-import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
+import type { AccountPoolRelayStrategy } from './accountPoolStrategy.ts';
 
 /** Present keys, including empty values, are authoritative; never assign a legacy merged identity to one host. */
 export function resolveAccountHostEmails(emails: Record<string, string>, hosts: HostDetailedStatus[]) {

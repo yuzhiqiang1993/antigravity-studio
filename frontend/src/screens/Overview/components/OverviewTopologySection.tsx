@@ -16,7 +16,7 @@ import { StudioGatewayHub } from './StudioGatewayHub';
 import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar } from '../TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
-import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
+import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../domain/quota/accountPoolStrategy';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';

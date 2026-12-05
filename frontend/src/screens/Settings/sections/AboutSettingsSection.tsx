@@ -21,7 +21,7 @@ import { installReadyUpdateWhenIdle } from '../../../hooks/useStableInFlightGuar
 import {
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
-} from '../../../utils/updatePresentation';
+} from '../../../domain/update/updatePresentation';
 
 export interface AboutSettingsSectionProps {
   config: AppConfig | null;

@@ -8,7 +8,7 @@ import {
 } from '../src/domain/model/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
 import { resolveModelContextProfile, resolveModelContextWindow } from '../src/domain/model/contextWindow.ts';
-import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/utils/contextBreakdown.ts';
+import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/domain/model/contextBreakdown.ts';
 import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';
 
 test('official context uses the catalog window instead of smaller maxTokens', () => {

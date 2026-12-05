@@ -10,7 +10,7 @@ import {
   type SessionGroup,
   type SessionSummary,
   type SessionUiState,
-} from '../types';
+} from '../../../domain/session/types';
 
 /** 提取工作区父级目录路径（去除末尾已展示的目录名），避免分组头左右文字重复。 */
 function formatGroupParentPath(fullPath: string, label: string): string {

@@ -16,7 +16,7 @@ import type {
 import {
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
-} from '../utils/updatePresentation';
+} from '../domain/update/updatePresentation';
 import { TrayDispatchView } from './TrayDispatchView';
 import { TrayUsageView } from './TrayUsageView';
 import {

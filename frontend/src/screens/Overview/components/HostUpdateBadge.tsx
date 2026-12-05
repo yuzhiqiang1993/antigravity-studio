@@ -4,7 +4,7 @@ import { isMyGo } from 'mygo-runtime';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-import { getCliUpgradeCommands } from '../../../domain/overview/hostMeta';
+import { getCliUpgradeCommands } from '../../../domain/topology/hostMeta';
 import type { HostKey } from '../../../domain/topology/types';
 import {
   StudioDropdownMenu,

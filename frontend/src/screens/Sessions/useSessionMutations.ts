@@ -3,7 +3,7 @@ import { readErrorMessage } from '../../utils/errorMessage';
 import { useCallback } from 'react';
 import { notify } from '../../stores/useNotificationStore';
 import { StudioApi } from '../../ipc/bindings';
-import { type SessionSummary } from './types';
+import { type SessionSummary } from '../../domain/session/types';
 
 interface UseSessionMutationsProps {
   loadSessionsAfterMutation: () => Promise<void>;

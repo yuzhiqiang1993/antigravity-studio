@@ -7,7 +7,7 @@ import {
   accountPoolStrategyLabel,
   normalizeAccountPoolStrategy,
   type AccountPoolRelayStrategy,
-} from '../utils/accountPoolStrategy';
+} from '../domain/quota/accountPoolStrategy';
 
 export const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
   enabled: true,

@@ -9,9 +9,9 @@ import { useSessionStore } from '../src/stores/useSessionStore.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { SessionMasterList } from '../src/screens/Sessions/components/SessionMasterList.tsx';
-import { mapSessionItems } from '../src/screens/Sessions/sessionMapping.ts';
-import { applyFilterAndSort, cleanDisplayTitle, computeSourceCounts } from '../src/screens/Sessions/filterAndSorter.ts';
-import { DEFAULT_SESSION_FILTER } from '../src/screens/Sessions/types.ts';
+import { mapSessionItems } from '../src/domain/session/sessionMapping.ts';
+import { applyFilterAndSort, cleanDisplayTitle, computeSourceCounts } from '../src/domain/session/filterAndSorter.ts';
+import { DEFAULT_SESSION_FILTER } from '../src/domain/session/types.ts';
 
 const originalService = { ...StudioService };
 afterEach(() => Object.assign(StudioService, originalService));

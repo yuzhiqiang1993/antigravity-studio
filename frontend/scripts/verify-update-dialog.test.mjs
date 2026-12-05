@@ -28,7 +28,7 @@ const {
   countLiveInFlightSessions,
   getDownloadProgressInfo,
   isDownloadConnecting,
-} = await import('../src/utils/updatePresentation.ts');
+} = await import('../src/domain/update/updatePresentation.ts');
 const idle = { status: 'idle', bytes_downloaded: 0, total_bytes: 0, progress_ratio: 0, speed_bytes_per_sec: 0 };
 const release = (name = '', signed = true, canLaunch = false, canAutoInstall = false) => ({
   has_update: true, current_version: '1.1.0', latest_version: '1.2.0',

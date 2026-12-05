@@ -6,7 +6,7 @@ import { notify } from './useNotificationStore';
 import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
 import { formatErrorMessage } from '../utils/errorMessage';
-import { getUpdateAssetPresentation } from '../utils/updatePresentation';
+import { getUpdateAssetPresentation } from '../domain/update/updatePresentation';
 
 const storeMessage = (
   key:

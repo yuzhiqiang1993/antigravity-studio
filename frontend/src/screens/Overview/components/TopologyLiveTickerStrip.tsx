@@ -11,7 +11,7 @@ import { resolveModelContextProfile } from '../../../domain/model/contextWindow'
 import type { AppConfig } from '../../../types';
 import type { OfficialCatalogSnapshot } from '../../../types/ipc';
 import { formatDuration, formatTokens } from '../../../utils/format';
-import { readableModelName } from '../../../utils/modelDisplayName';
+import { readableModelName } from '../../../domain/model/modelDisplayName';
 
 export const TOPOLOGY_TICKER_HEIGHT = 66;
 

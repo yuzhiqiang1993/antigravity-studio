@@ -14,7 +14,7 @@ import { StudioApi } from '../ipc/bindings';
 import {
   accountPoolStrategyLabel,
   type AccountPoolRelayStrategy,
-} from '../utils/accountPoolStrategy';
+} from '../domain/quota/accountPoolStrategy';
 import {
   getTrayBentoCardStyle,
   getTrayCopy,

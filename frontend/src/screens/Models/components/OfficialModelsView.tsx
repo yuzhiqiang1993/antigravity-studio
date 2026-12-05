@@ -19,7 +19,7 @@ import type {
   CanonicalOfficialHost,
   OfficialCatalogHostPreference,
   OfficialCatalogHostResolution,
-} from '../officialHost';
+} from '../../../domain/model/officialHost';
 import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
   GroupedOfficialModel,

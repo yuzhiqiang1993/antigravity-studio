@@ -1,5 +1,5 @@
 import type { HostDetailedStatus } from '../../types';
-import { normalizeHostKey, type HostKey, type TopologySession } from '../topology/types';
+import { normalizeHostKey, type HostKey, type TopologySession } from './types';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'ide', 'cli'];
 

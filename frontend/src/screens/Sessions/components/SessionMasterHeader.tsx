@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { StudioGlassSurface } from '../../../components/StudioGlassSurface';
 import { useTranslation } from '../../../i18n';
-import { type SessionFilter, type SessionSourceType, type SessionUiState } from '../types';
+import { type SessionFilter, type SessionSourceType, type SessionUiState } from '../../../domain/session/types';
 import { SessionSourceFacets } from './SessionSourceFacets';
 import {
   SessionWorkspaceFilter,

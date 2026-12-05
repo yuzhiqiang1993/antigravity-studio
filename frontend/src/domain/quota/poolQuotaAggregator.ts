@@ -13,7 +13,7 @@ import {
   isQuotaTrulyFull,
   isValidQuotaItem,
   resolveRawQuotaPercent,
-} from '../../utils/quotaFormat.ts';
+} from './quotaFormat.ts';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,

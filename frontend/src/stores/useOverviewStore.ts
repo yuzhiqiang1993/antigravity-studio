@@ -9,12 +9,12 @@ import type {
 } from '../types';
 import { StudioApi, requireHostStatuses } from '../ipc/bindings';
 import { normalizeHostKey } from '../domain/topology/types';
-import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
+import { resolveHostIntegrationState } from '../domain/host/hostIntegrationState';
 import { formatErrorMessage } from '../utils/errorMessage';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useInFlightSessionStore } from './useInFlightSessionStore';
 
-import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
+import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../domain/activity/recentLogs';
 
 function hostProxyKey(hostType: string): string {
   return normalizeHostKey(hostType) ?? String(hostType ?? '').trim().toLowerCase();

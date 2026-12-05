@@ -2,7 +2,7 @@ import React from 'react';
 import type { TickerAttribution } from '../domain/topology/tickerAttribution';
 import type { AppConfig } from '../types';
 import { formatDuration, formatTokens } from '../utils/format';
-import { readableModelName } from '../utils/modelDisplayName';
+import { readableModelName } from '../domain/model/modelDisplayName';
 import { TrayExpandDetail } from './TrayExpandDetail';
 import type { TrayCopy } from './trayTokens';
 

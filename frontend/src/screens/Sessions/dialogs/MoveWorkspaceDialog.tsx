@@ -4,8 +4,8 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioTextField } from '../../../components/StudioTextField';
 import { useTranslation } from '../../../i18n';
-import type { SessionSummary } from '../types';
-import { sanitizeWorkspacePath, workspaceFileName } from '../filterAndSorter';
+import type { SessionSummary } from '../../../domain/session/types';
+import { sanitizeWorkspacePath, workspaceFileName } from '../../../domain/session/filterAndSorter';
 
 interface MoveWorkspaceDialogProps {
   sessions: SessionSummary[];

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Pin, FolderInput, Pencil, ExternalLink, Trash2, MoreHorizontal } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
-import type { SessionSummary } from '../types';
+import type { SessionSummary } from '../../../domain/session/types';
 
 interface SessionActionButtonsProps {
   session: SessionSummary;

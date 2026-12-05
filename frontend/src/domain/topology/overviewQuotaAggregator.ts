@@ -8,7 +8,7 @@ import {
   formatQuotaPercent,
   isValidQuotaItem,
   resolveQuotaPercent,
-} from '../../utils/quotaFormat.ts';
+} from '../quota/quotaFormat.ts';
 import type { SessionFlowPhase, TargetCardNode, TopologySession } from './topologyTypes.ts';
 import { deduplicateClientSourceNames, targetCardKey } from './topologyTypes.ts';
 
