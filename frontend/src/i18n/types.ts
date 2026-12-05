@@ -1,4 +1,4 @@
-import type { zhCN } from './zh_CN.ts';
+import type { zhCN } from './locales/zh-CN/index.ts';
 import type { ZH_SESSIONS } from './locales/zh-CN/sessions.ts';
 import type { ZH_ACTIVITY } from './locales/zh-CN/activity.ts';
 import type { ZH_USAGE } from './locales/zh-CN/usage.ts';

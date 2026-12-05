@@ -9,7 +9,7 @@ import {
   normalizeTopologySessionsWithCache,
   type TopologySession,
 } from '../domain/topology/types';
-import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
+import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../domain/activity/recentLogs';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { usePrivacyStore } from '../stores/usePrivacyStore';
 import type {

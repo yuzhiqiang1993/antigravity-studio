@@ -25,7 +25,7 @@ import {
   supportsArgvDebugEnable,
 } from '../src/domain/host/cdpLogic.ts';
 import { OverviewTopologySection } from '../src/screens/Overview/components/OverviewTopologySection.tsx';
-import { resolveHostTraffic } from '../src/domain/overview/hostTraffic.ts';
+import { resolveHostTraffic } from '../src/domain/topology/hostTraffic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import {
   advanceTickerQueue,
@@ -35,11 +35,11 @@ import {
 } from '../src/screens/Overview/useTickerQueue.ts';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
-import { getCliUpgradeCommands } from '../src/domain/overview/hostMeta.ts';
+import { getCliUpgradeCommands } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
-import { zhCN } from '../src/i18n/zh_CN.ts';
+import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };

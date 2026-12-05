@@ -12,8 +12,8 @@ import { useTranslation } from '../../../i18n';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import type { HostDetailedStatus } from '../../../types';
 import { HOST_ICON_SRC, type HostKey } from '../../../domain/topology/types';
-import { getHostMeta } from '../../../domain/overview/hostMeta';
-import { SORTED_HOST_KEYS, classifyHostChannels } from '../../../domain/overview/hostTraffic';
+import { getHostMeta } from '../../../domain/topology/hostMeta';
+import { SORTED_HOST_KEYS, classifyHostChannels } from '../../../domain/topology/hostTraffic';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 import { HostChannelBayItem } from './HostChannelBayItem';
 import { HostUpdateBadge } from './HostUpdateBadge';
@@ -21,7 +21,7 @@ import { IdleHostDrawer } from './IdleHostDrawer';
 
 export { SORTED_HOST_KEYS };
 
-export { getHostMeta, getCliInstallCommand, getCliLaunchCommand } from '../../../domain/overview/hostMeta';
+export { getHostMeta, getCliInstallCommand, getCliLaunchCommand } from '../../../domain/topology/hostMeta';
 
 export interface HostChannelControls {
   operatingHost?: string | null;

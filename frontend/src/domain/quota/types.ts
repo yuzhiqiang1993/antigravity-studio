@@ -11,10 +11,10 @@
 import type { AccountProxyConfig, QuotaRefreshState } from '../../types/ipc';
 export type { AccountProxyConfig };
 import type { SchedulingGroup } from './modelCapabilities.ts';
-import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
-export type { AccountPoolRelayStrategy, AccountServingStrategy } from '../../utils/accountPoolStrategy.ts';
-import type { AccountPoolRelayStrategy, AccountServingStrategy } from '../../utils/accountPoolStrategy.ts';
-import { isQuotaTrulyFull } from '../../utils/quotaFormat.ts';
+import { ACCOUNT_POOL_STRATEGIES } from './accountPoolStrategy.ts';
+export type { AccountPoolRelayStrategy, AccountServingStrategy } from './accountPoolStrategy.ts';
+import type { AccountPoolRelayStrategy, AccountServingStrategy } from './accountPoolStrategy.ts';
+import { isQuotaTrulyFull } from './quotaFormat.ts';
 export {
   clampQuotaPercent2,
   formatQuotaPercent,
@@ -23,7 +23,7 @@ export {
   isValidQuotaItem,
   resolveQuotaPercent,
   resolveRawQuotaPercent,
-} from '../../utils/quotaFormat.ts';
+} from './quotaFormat.ts';
 import { isPaidTier } from './tierResolver.ts';
 export { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';

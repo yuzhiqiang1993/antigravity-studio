@@ -10,7 +10,7 @@ import {
   maskOverviewEmail,
   quotaBadgeClass,
 } from '../../../domain/topology/types';
-import { formatQuotaPercent } from '../../../utils/quotaFormat';
+import { formatQuotaPercent } from '../../../domain/quota/quotaFormat';
 import { bindElementResizeReport } from './bindElementResizeReport';
 import { deeperServingStreamerColor, hostTopologyColors } from './hostTheme';
 import {

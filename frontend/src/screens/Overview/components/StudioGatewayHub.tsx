@@ -7,7 +7,7 @@ import { useThemeStore } from '../../../stores/useThemeStore';
 import { resolveThemeAccentHex } from '../../../theme/applyTheme';
 import { bindElementResizeReport } from './bindElementResizeReport';
 import { TopologyPin } from './TopologyPin';
-import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../../domain/quota/accountPoolStrategy';
 import { HubCenterVisual } from './HubCenterVisual';
 
 export interface HubPinItem {

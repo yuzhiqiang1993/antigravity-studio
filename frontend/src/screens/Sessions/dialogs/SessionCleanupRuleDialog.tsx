@@ -5,13 +5,13 @@ import { StudioButton } from '../../../components/StudioButton';
 import { StudioSlider } from '../../../components/StudioSlider';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
-import type { SessionCleanupMatchMode, SessionCleanupRule, SessionSummary } from '../types';
+import type { SessionCleanupMatchMode, SessionCleanupRule, SessionSummary } from '../../../domain/session/types';
 import {
   isInactiveCleanupSession,
   isLowInteractionSession,
   isProtectedCleanupSession,
   matchesCleanupRule,
-} from '../filterAndSorter';
+} from '../../../domain/session/filterAndSorter';
 
 interface SessionCleanupRuleDialogProps {
   currentRule: SessionCleanupRule;

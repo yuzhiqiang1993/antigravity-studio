@@ -15,8 +15,8 @@ import {
   summarizePricingOverride,
   stripProviderScopePrefix,
 } from '../src/domain/usage/pricingOverrideUtils.ts';
-import { zhCN } from '../src/i18n/zh_CN.ts';
-import { enUS } from '../src/i18n/en_US.ts';
+import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
+import { enUS } from '../src/i18n/locales/en-US/index.ts';
 
 for (const [locale, dict, known] of [
   ['zh-CN', zhCN, '已知费用'],

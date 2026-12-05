@@ -6,7 +6,7 @@ import { ChevronDown, RefreshCw, Timer } from 'lucide-react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
-import { type SessionUiState } from '../types';
+import { type SessionUiState } from '../../../domain/session/types';
 
 const AUTO_REFRESH_INTERVALS = [0, 10, 30, 60, 300];
 

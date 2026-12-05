@@ -1,4 +1,4 @@
-import { resolveAutoRefreshAfterSaveFailure } from './autoRefresh';
+import { resolveAutoRefreshAfterSaveFailure } from '../../domain/session/autoRefresh';
 import { StudioApi } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
 import type { SessionItem } from '../../types/ipc';
@@ -8,10 +8,10 @@ import { readErrorMessage } from '../../utils/errorMessage';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useConfigStore } from '../../stores/useConfigStore';
-import { DEFAULT_SESSION_FILTER, type SessionSummary, type SessionUiState } from './types';
-import { emptySourceCounts, updateWithSessions, updateFilter, isSameSessionSummary } from './filterAndSorter';
-import { getSessionRefreshDelay } from './autoRefresh';
-import { mapSessionItems } from './sessionMapping';
+import { DEFAULT_SESSION_FILTER, type SessionSummary, type SessionUiState } from '../../domain/session/types';
+import { emptySourceCounts, updateWithSessions, updateFilter, isSameSessionSummary } from '../../domain/session/filterAndSorter';
+import { getSessionRefreshDelay } from '../../domain/session/autoRefresh';
+import { mapSessionItems } from '../../domain/session/sessionMapping';
 
 interface UseSessionStoreSyncProps {
   pendingSearchQuery: string;

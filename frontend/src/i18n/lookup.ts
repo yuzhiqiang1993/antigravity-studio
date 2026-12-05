@@ -1,5 +1,5 @@
-import { zhCN } from './zh_CN.ts';
-import { enUS } from './en_US.ts';
+import { zhCN } from './locales/zh-CN/index.ts';
+import { enUS } from './locales/en-US/index.ts';
 import { ZH_SESSIONS } from './locales/zh-CN/sessions.ts';
 import { EN_SESSIONS } from './locales/en-US/sessions.ts';
 import { ZH_ACTIVITY } from './locales/zh-CN/activity.ts';

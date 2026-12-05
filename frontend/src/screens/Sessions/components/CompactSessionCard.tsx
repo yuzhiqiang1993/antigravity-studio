@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
-import type { SessionSummary } from '../types';
+import type { SessionSummary } from '../../../domain/session/types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { SessionIdentity, SessionTitle } from './SessionCardIdentity';
 import { SessionCardTelemetry } from './SessionCardTelemetry';

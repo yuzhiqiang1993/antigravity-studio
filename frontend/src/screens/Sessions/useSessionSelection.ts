@@ -4,14 +4,14 @@ import {
   type SessionFilter,
   type SessionSourceType,
   type SessionUiState,
-} from './types';
+} from '../../domain/session/types';
 import {
   updateFilter,
   toggleGroupExpanded,
   toggleAllGroupsExpanded,
   toggleSelectGroup,
   toggleSelectSession,
-} from './filterAndSorter';
+} from '../../domain/session/filterAndSorter';
 
 interface UseSessionSelectionProps {
   setUiState: React.Dispatch<React.SetStateAction<SessionUiState>>;

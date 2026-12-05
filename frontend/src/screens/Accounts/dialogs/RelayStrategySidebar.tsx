@@ -9,7 +9,7 @@ import {
   PRESET_CANDIDATE_MIN_PERCENTS,
   type AccountPoolRelayStrategy,
 } from '../../../domain/quota/types';
-import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../../domain/quota/accountPoolStrategy';
 
 export const STRATEGY_DETAILS = {
   FAILOVER_RELAY: {

@@ -2,8 +2,8 @@ import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { ChevronUp, ChevronDown, Laptop } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { getSourceDisplayName, type SessionSourceType, type SessionUiState, type SourceCounts } from '../types';
-import { computeSourceCounts, filterSessionsWithoutSource } from '../filterAndSorter';
+import { getSourceDisplayName, type SessionSourceType, type SessionUiState, type SourceCounts } from '../../../domain/session/types';
+import { computeSourceCounts, filterSessionsWithoutSource } from '../../../domain/session/filterAndSorter';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 
 /** 来源 Tab 的完整顺序。 */

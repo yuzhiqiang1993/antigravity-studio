@@ -15,8 +15,8 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation, type I18nKey } from '../../../i18n';
-import { type SessionFilter, type SessionSortOrder, type SessionUiState } from '../types';
-import { sanitizeWorkspacePath, workspaceFileName } from '../filterAndSorter';
+import { type SessionFilter, type SessionSortOrder, type SessionUiState } from '../../../domain/session/types';
+import { sanitizeWorkspacePath, workspaceFileName } from '../../../domain/session/filterAndSorter';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 
 /** 排序选项。 */

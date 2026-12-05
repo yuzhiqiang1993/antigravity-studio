@@ -16,9 +16,9 @@ import { StatusBadge } from '../../../components/StatusBadge';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
-import type { SessionSourceType, SessionSummary } from '../types';
-import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
-import { getSessionSources, resolveSourceDisplayName } from '../types';
+import type { SessionSourceType, SessionSummary } from '../../../domain/session/types';
+import { cleanDisplayTitle, workspaceFileName } from '../../../domain/session/filterAndSorter';
+import { getSessionSources, resolveSourceDisplayName } from '../../../domain/session/types';
 import { popElement } from '../../../components/motion/motionPrimitives';
 import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
 

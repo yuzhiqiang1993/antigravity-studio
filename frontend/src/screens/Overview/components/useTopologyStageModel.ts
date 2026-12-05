@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import type { HostDetailedStatus } from '../../../types';
-import { resolveHostTraffic } from '../../../domain/overview/hostTraffic';
+import { resolveHostTraffic } from '../../../domain/topology/hostTraffic';
 import { aggregateByAccountAndModel, targetCardKey, topologySlotKey, type TopologySession } from '../../../domain/topology/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useThemeStore } from '../../../stores/useThemeStore';

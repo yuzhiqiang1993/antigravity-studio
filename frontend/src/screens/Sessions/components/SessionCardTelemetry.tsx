@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import type { SessionSummary } from '../types';
+import type { SessionSummary } from '../../../domain/session/types';
 import {
   formatCompactTokens,
   resolveModelContextProfile,

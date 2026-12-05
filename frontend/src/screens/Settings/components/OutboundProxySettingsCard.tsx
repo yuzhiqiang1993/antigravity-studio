@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import type { AppConfig } from '../../../types';
 import type { OutboundProxyInspection } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
-import { StudioPillGroup } from '../components/StudioPillGroup';
+import { StudioPillGroup } from './StudioPillGroup';
 import {
   OutboundProxyStatusBar,
   type OutboundProxyDraft,

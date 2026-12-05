@@ -10,7 +10,7 @@ import {
   resolveContextLimitMeta,
   resolveContextUsage,
   type ResolvedContextUsage,
-} from '../utils/contextBreakdown';
+} from '../domain/model/contextBreakdown';
 import type { ModelContextProfile } from '../domain/model/contextWindow';
 
 export interface ContextUsageCardBodyProps {

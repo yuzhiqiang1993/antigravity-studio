@@ -1,4 +1,4 @@
-import type { AppConfig } from '../types';
+import type { AppConfig } from '../../types';
 
 export type ModelDisplayNameConfig = Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'>;
 

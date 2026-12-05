@@ -12,7 +12,7 @@ import { useTranslation } from '../../i18n';
 import {
   accountPoolStrategyLabel as relayStrategyLabel,
   normalizeAccountPoolStrategy,
-} from '../../utils/accountPoolStrategy';
+} from '../../domain/quota/accountPoolStrategy';
 import {
   normalizeExcludedAccountIDs,
   relayDisableReasonTooltipKey,
@@ -29,7 +29,7 @@ import {
 } from '../../domain/quota/types';
 import { PoolQuotaAction } from './PoolQuotaRunway';
 
-export { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
+export { accountPoolStrategyLabel as relayStrategyLabel } from '../../domain/quota/accountPoolStrategy';
 
 const STRATEGY_BRIEF_KEYS = {
   FAILOVER_RELAY: 'relayDialogStrategyFailoverBrief',

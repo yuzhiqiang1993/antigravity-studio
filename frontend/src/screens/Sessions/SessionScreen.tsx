@@ -10,8 +10,8 @@ import {
   type SessionFilter,
   type SessionSummary,
   type SessionUiState,
-} from './types';
-import { updateFilter, sanitizeWorkspacePath } from './filterAndSorter';
+} from '../../domain/session/types';
+import { updateFilter, sanitizeWorkspacePath } from '../../domain/session/filterAndSorter';
 import { useSessionPageState } from './useSessionPageState';
 import { useSessionSelection } from './useSessionSelection';
 import { useSessionMutations } from './useSessionMutations';

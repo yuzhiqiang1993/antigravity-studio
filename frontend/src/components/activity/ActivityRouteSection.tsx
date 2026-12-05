@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ActivityLog } from '../../types';
 import { formatDateTime } from '../../utils/format';
-import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../domain/quota/accountPoolStrategy';
 import { displayActivityEmail } from '../../domain/activity/displayPrivacy';
 import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
 import { SectionCard, DetailRow } from './ActivityDetailPrimitives';

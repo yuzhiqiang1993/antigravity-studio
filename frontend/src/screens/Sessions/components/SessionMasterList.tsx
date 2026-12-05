@@ -11,7 +11,7 @@ import {
   type SessionSourceType,
   type SessionSummary,
   type SessionUiState,
-} from '../types';
+} from '../../../domain/session/types';
 import { SessionListResults } from './SessionListResults';
 import { SessionBatchBar, SessionCleanupBanner } from './SessionBatchControls';
 

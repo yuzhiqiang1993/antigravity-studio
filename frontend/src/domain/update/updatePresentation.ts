@@ -1,5 +1,5 @@
-import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
-import { formatBytes } from './format';
+import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
+import { formatBytes } from '../../utils/format';
 
 export interface BilingualChangelog {
   zh: string;

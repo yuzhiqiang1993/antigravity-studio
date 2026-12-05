@@ -1,10 +1,10 @@
 import type { AppConfig, ActivityLog } from '../../types';
-import { readableModelName } from '../../utils/modelDisplayName';
+import { readableModelName } from '../model/modelDisplayName';
 import { parseModelIdentity, resolveLogModelLabel } from '../topology/types';
-import { selectionReason } from '../../utils/activityPresentation';
+import { selectionReason } from './activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
 
-export { activityFirstOutputMs, activityGenerationTps } from '../../utils/activityPresentation';
+export { activityFirstOutputMs, activityGenerationTps } from './activityPresentation';
 
 type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |

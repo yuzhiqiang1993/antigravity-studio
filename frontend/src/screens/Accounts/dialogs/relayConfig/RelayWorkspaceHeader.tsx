@@ -1,6 +1,6 @@
 import { Info, ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
-import { accountPoolStrategyLabel } from '../../../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../../../domain/quota/accountPoolStrategy';
 import { STRATEGY_DETAILS } from '../RelayStrategySidebar';
 import type { RelayCandidatePoolSectionProps } from '../RelayCandidatePoolSection';
 import type { RelayDialogDraftState } from './relayDraft';

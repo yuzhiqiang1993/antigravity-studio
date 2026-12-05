@@ -7,7 +7,7 @@ import { resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts
 import {
   normalizeOfficialCatalogHostPreference,
   resolveOfficialCatalogHostState,
-} from '../src/screens/Models/officialHost.ts';
+} from '../src/domain/model/officialHost.ts';
 import {
   buildOfficialCatalogAccountOptions,
   resolveOfficialCatalogAccountAvailability,

@@ -1,7 +1,7 @@
 import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import { resolveModelContextProfile } from '../model/contextWindow';
-import { parseContextBreakdownFromMetadata } from '../../utils/contextBreakdown';
+import { parseContextBreakdownFromMetadata } from '../model/contextBreakdown';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
 import { resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';

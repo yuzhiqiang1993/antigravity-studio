@@ -1,8 +1,8 @@
 import type { ActivityLog } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
-import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy';
 import { resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
-import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../../utils/activityPresentation';
+import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../activity/activityPresentation';
 import { activityCacheHitPercent } from '../activity/activityRow';
 import {
   formatClockTime,

@@ -6,7 +6,7 @@ import type { AppConfig } from '../types';
 import {
   normalizeAccountPoolStrategy,
   type AccountPoolRelayStrategy,
-} from '../utils/accountPoolStrategy';
+} from '../domain/quota/accountPoolStrategy';
 import { releaseTraySubscriptions, useTrayCoreState } from './useTrayCoreState';
 import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 

@@ -21,7 +21,7 @@ import {
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
   isDownloadConnecting,
-} from '../utils/updatePresentation';
+} from '../domain/update/updatePresentation';
 import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
 
 interface UpdateBeaconProps {

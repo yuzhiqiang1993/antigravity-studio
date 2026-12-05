@@ -1,4 +1,4 @@
-import type { ActivityLog } from '../types';
+import type { ActivityLog } from '../../types';
 
 export const RECENT_LOG_LIMIT = 20;
 

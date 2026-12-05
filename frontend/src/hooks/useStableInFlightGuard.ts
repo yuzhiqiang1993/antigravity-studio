@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
-import { countLiveInFlightSessions } from '../utils/updatePresentation';
+import { countLiveInFlightSessions } from '../domain/update/updatePresentation';
 
 /** 网关在途计数从 >0 归零后的空闲稳定防抖窗口（规避 Agent 多轮工具调用间隙 1→0→1 抖动）。 */
 export const IN_FLIGHT_IDLE_STABLE_MS = 2000;

@@ -2,7 +2,7 @@ import type { ActivityLog, ActivityPayload, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/StatusBadge';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
-import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
+import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../model/contextBreakdown';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { identityDisplayName, parseModelIdentity } from '../topology/types';
 import {

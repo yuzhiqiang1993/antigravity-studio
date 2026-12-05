@@ -2,7 +2,7 @@ import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { TickerAttribution } from '../topology/tickerAttribution';
 import { resolveModelContextProfile } from '../model/contextWindow';
-import { readableModelName } from '../../utils/modelDisplayName';
+import { readableModelName } from '../model/modelDisplayName';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
 import { parseCompressionState, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';

@@ -29,7 +29,7 @@ import type { HostKey } from '../../../domain/topology/types';
 import { HOST_ICON_SRC } from '../../../domain/topology/types';
 import { HostUpdateBadge } from './HostUpdateBadge';
 import { TopologyPin } from './TopologyPin';
-import { getHostMeta, getCliLaunchCommand } from '../../../domain/overview/hostMeta';
+import { getHostMeta, getCliLaunchCommand } from '../../../domain/topology/hostMeta';
 
 export interface HostChannelBayItemProps {
   hostKey: HostKey;

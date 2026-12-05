@@ -2,7 +2,7 @@ import React from 'react';
 import { Bot, Check, Copy } from 'lucide-react';
 import { ContextUsageIndicator } from '../ContextUsageIndicator';
 import { StudioTooltip } from '../StudioTooltip';
-import { formatContextTokensUpper, resolveContextUsage } from '../../utils/contextBreakdown';
+import { formatContextTokensUpper, resolveContextUsage } from '../../domain/model/contextBreakdown';
 import { EndpointBadge } from './EndpointBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
