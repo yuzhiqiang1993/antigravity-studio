@@ -45,7 +45,6 @@ function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError
     currentFilter: { ...DEFAULT_SESSION_FILTER, query }, selectedSessionIds: new Set(), collapsedGroupKeys: new Set(),
     expandedGroupKeys: new Set(), ideCount: 0, appCount: 0, cliCount: 0, vscodeCount: 0,
     intellijCount: 0, androidStudioCount: 0, xcodeCount: 0, jetbrainsCount: 0, zedCount: 0,
-    generatingTitleSessionIds: new Set(), suggestedTitles: {}, titleSuggestionErrors: {},
     availableWorkspaces: [], isSelectionMode: false, autoRefreshIntervalSeconds: 60,
   };
   try {
@@ -207,9 +206,6 @@ test('session title cleaning, context/size sorting and faceted source counts wor
         collapsedGroupKeys: new Set(),
         expandedGroupKeys: new Set(),
         ...counts,
-        generatingTitleSessionIds: new Set(),
-        suggestedTitles: {},
-        titleSuggestionErrors: {},
         availableWorkspaces: [ws, '/Users/fixture/workspaces/sample-lib'],
         isSelectionMode: false,
         autoRefreshIntervalSeconds: 60,
