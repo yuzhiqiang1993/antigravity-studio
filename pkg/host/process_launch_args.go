@@ -17,17 +17,6 @@ func (p *ProcessManager) SetCustomLaunchArgs(args map[string]string) {
 	}
 }
 
-// CustomLaunchArgsCopy 返回当前生效的自定义宿主启动参数浅拷贝。
-func (p *ProcessManager) CustomLaunchArgsCopy() map[string]string {
-	p.customLaunchArgsMu.RLock()
-	defer p.customLaunchArgsMu.RUnlock()
-	out := make(map[string]string, len(p.customLaunchArgs))
-	for key, value := range p.customLaunchArgs {
-		out[key] = value
-	}
-	return out
-}
-
 func hostSettingWithExtensionAlias(hostType model.HostType, values map[string]string) string {
 	if hostType == model.HostTypeVSCode {
 		hostType = model.HostTypeExtension

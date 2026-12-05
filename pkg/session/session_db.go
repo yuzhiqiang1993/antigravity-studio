@@ -3,10 +3,7 @@ package session
 import (
 	"database/sql"
 	"math"
-	"net/url"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -93,7 +90,7 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
-	if !sessionFileExists(dbFile) {
+	if !FileExists(dbFile) {
 		return result
 	}
 
@@ -127,7 +124,7 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 		return result
 	}
 
-	db, err := openSessionDBReadOnly(dbFile)
+	db, err := OpenReadOnlySQLite(dbFile)
 	if err != nil {
 		return result
 	}
@@ -236,13 +233,9 @@ func storeSessionDBMetaCache(dbFile string, entry sessionDBMetaCacheEntry) {
 	sessionDBMetaCache[dbFile] = entry
 }
 
-// ReadSessionDBWorkspace 从会话级 sqlite 的 trajectory_metadata_blob 提取工作区路径。
+// ReadSessionDBWorkspace 从会话级 sqlite 的 trajectory_metadata_blob 提取工作区路径（复用元数据签名缓存）。
 func ReadSessionDBWorkspace(dbFile string) string {
-	blob, ok := readSessionDBBlob(dbFile)
-	if !ok {
-		return ""
-	}
-	return parseWorkspaceFromBlob(blob)
+	return ReadSessionDBMetadata(dbFile, false, true, false).Workspace
 }
 
 // ReadSessionDBTotalTokens 汇总会话级 sqlite gen_metadata 中的累计 Token（含 .db/.db-wal 签名缓存）。
@@ -317,45 +310,4 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 	}
 	sessionDBSigMu.Unlock()
 	return sig, true
-}
-
-func readSessionDBBlob(dbFile string) ([]byte, bool) {
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
-
-	if !sessionFileExists(dbFile) {
-		return nil, false
-	}
-	db, err := openSessionDBReadOnly(dbFile)
-	if err != nil {
-		return nil, false
-	}
-	defer db.Close()
-
-	var blob []byte
-	if err := db.QueryRow("SELECT data FROM trajectory_metadata_blob WHERE id = 'main' LIMIT 1").Scan(&blob); err != nil {
-		return nil, false
-	}
-	if len(blob) == 0 {
-		return nil, false
-	}
-	return blob, true
-}
-
-func openSessionDBReadOnly(dbFile string) (*sql.DB, error) {
-	path, err := filepath.Abs(dbFile)
-	if err != nil {
-		return nil, err
-	}
-	path = filepath.ToSlash(path)
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
-	return sql.Open("sqlite", u.String())
-}
-
-func sessionFileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
 }

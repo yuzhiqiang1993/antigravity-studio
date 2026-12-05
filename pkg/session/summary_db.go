@@ -31,20 +31,28 @@ type SummaryTitleWorkspace struct {
 }
 
 // OpenReadOnlySQLite 以只读且 query_only 打开 SQLite，busy_timeout 为 2 秒。
-// Windows 盘符路径先转成正斜杠并补前导斜杠，避免盘符被当成 URI authority。
+// 先规范为绝对路径再转成正斜杠并补前导斜杠，避免 Windows 盘符被当成 URI authority。
 func OpenReadOnlySQLite(dbPath string) (*sql.DB, error) {
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
 	uri := url.URL{
 		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
 		RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)",
 	}
 	return sql.Open("sqlite", uri.String())
 }
 
 func openSummaryDBReadWrite(dbPath string) (*sql.DB, error) {
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
 	uri := url.URL{
 		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
 		RawQuery: "_pragma=busy_timeout(5000)",
 	}
 	return sql.Open("sqlite", uri.String())
@@ -86,8 +94,12 @@ func querySummaryDBColumnsWithErr(db *sql.DB) (map[string]bool, error) {
 
 // HasSummaryRow 判断指定根目录下 conversation_summaries 表是否包含给定会话。
 func HasSummaryRow(rootDir, sessionID string) bool {
-	db, err := openSessionSummaryWrite(rootDir)
-	if err != nil || db == nil {
+	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
+	if !FileExists(dbPath) {
+		return false
+	}
+	db, err := OpenReadOnlySQLite(dbPath)
+	if err != nil {
 		return false
 	}
 	defer db.Close()

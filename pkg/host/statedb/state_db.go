@@ -113,8 +113,16 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 		return fmt.Errorf("failed to create directory for state.vscdb: %w", err)
 	}
 
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return fmt.Errorf("failed to resolve state.vscdb path: %w", err)
+	}
+	uri := url.URL{
+		Scheme:   "file",
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",
+	}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return fmt.Errorf("failed to open state.vscdb: %w", err)
 	}

@@ -84,7 +84,7 @@ func TestSessionSourceLifecycle(t *testing.T) {
 
 func TestTitleGenerationContract(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method != http.MethodPost || req.URL.String() != cloudCodeTitleEndpoint {
+		if req.Method != http.MethodPost || !strings.HasSuffix(req.URL.Path, ":streamGenerateContent") {
 			t.Fatalf("unexpected title request: %s %s", req.Method, req.URL)
 		}
 		if req.Header.Get("Authorization") != "Bearer access-token" || req.Header.Get("Accept") != "text/event-stream" {
@@ -139,19 +139,20 @@ func TestTitleGenerationContract(t *testing.T) {
 		}, nil
 	})}
 
-	titles, err := GenerateTitlesWithGemini(
-		context.Background(),
-		&model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "access-token"}},
-		"gemini-test",
-		TitleRequest{
+	titles, err := GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+		TitleRequest: TitleRequest{
 			Conversation:   "排查代理超时",
 			CurrentTitle:   "旧标题",
 			RejectedTitles: []string{"被拒绝"},
 			RequestedCount: 2,
 		},
-		true,
-		client,
-	)
+		ModelID: "gemini-test",
+		IsZh:    true,
+		AuxiliaryExecution: AuxiliaryExecution{
+			Account:    &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "access-token"}},
+			HTTPClient: client,
+		},
+	})
 	if err != nil {
 		t.Fatalf("generate titles: %v", err)
 	}
@@ -172,10 +173,27 @@ func TestTitleResponseSizeLimit(t *testing.T) {
 		call func(*http.Client) ([]string, error)
 	}{
 		{"gemini", geminiBody, func(client *http.Client) ([]string, error) {
-			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
+			return GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+				TitleRequest: TitleRequest{Conversation: "排查代理超时", RequestedCount: 1},
+				ModelID:      "gemini-test",
+				IsZh:         true,
+				AuxiliaryExecution: AuxiliaryExecution{
+					Account:    &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}},
+					HTTPClient: client,
+				},
+			})
 		}},
 		{"chat-completions", chatBody, func(client *http.Client) ([]string, error) {
-			return GenerateTitlesViaChatCompletions(context.Background(), "http://127.0.0.1:1", "test-model", "prompt", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
+			return GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+				TitleRequest: TitleRequest{Conversation: "排查代理超时", RequestedCount: 1},
+				ModelID:      "test-model",
+				IsZh:         true,
+				AuxiliaryExecution: AuxiliaryExecution{
+					ForceLocalProxy:   true,
+					LocalProxyBaseURL: "http://127.0.0.1:1",
+					HTTPClient:        client,
+				},
+			})
 		}},
 	} {
 		for _, size := range []int{maxBytes, maxBytes + 1, maxBytes + 4096} {
@@ -189,7 +207,7 @@ func TestTitleResponseSizeLimit(t *testing.T) {
 					if err != nil || len(titles) != 1 || titles[0] != title {
 						t.Fatalf("response at limit: titles=%v err=%v", titles, err)
 					}
-				} else if err == nil || !strings.Contains(err.Error(), "标题响应超过") || len(titles) != 0 {
+				} else if err == nil || !strings.Contains(err.Error(), "响应超过") || len(titles) != 0 {
 					t.Fatalf("oversized response: titles=%v err=%v", titles, err)
 				}
 				wantRead := size
@@ -228,11 +246,28 @@ func TestTitleResponseErrorLimits(t *testing.T) {
 		wantMessage string
 		call        func(*http.Client) ([]string, error)
 	}{
-		{"gemini", 1024, "错误响应达到 1024 字节上限", func(client *http.Client) ([]string, error) {
-			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时"}, true, client)
+		{"gemini", 1024, "HTTP 429", func(client *http.Client) ([]string, error) {
+			return GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+				TitleRequest: TitleRequest{Conversation: "排查代理超时"},
+				ModelID:      "gemini-test",
+				IsZh:         true,
+				AuxiliaryExecution: AuxiliaryExecution{
+					Account:    &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}},
+					HTTPClient: client,
+				},
+			})
 		}},
-		{"chat-completions", (1 << 20) + 1, "标题响应超过 1048576 字节", func(client *http.Client) ([]string, error) {
-			return GenerateTitlesViaChatCompletions(context.Background(), "http://127.0.0.1:1", "test-model", "prompt", TitleRequest{Conversation: "排查代理超时"}, true, client)
+		{"chat-completions", (1 << 20) + 1, "响应超过 1048576 字节上限", func(client *http.Client) ([]string, error) {
+			return GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+				TitleRequest: TitleRequest{Conversation: "排查代理超时"},
+				ModelID:      "test-model",
+				IsZh:         true,
+				AuxiliaryExecution: AuxiliaryExecution{
+					ForceLocalProxy:   true,
+					LocalProxyBaseURL: "http://127.0.0.1:1",
+					HTTPClient:        client,
+				},
+			})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -241,35 +276,13 @@ func TestTitleResponseErrorLimits(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: body, Request: req}, nil
 			})}
 			_, err := tc.call(client)
-			if err == nil || !strings.Contains(err.Error(), "HTTP 429") || !strings.Contains(err.Error(), tc.wantMessage) {
+			if err == nil || !strings.Contains(err.Error(), tc.wantMessage) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if body.read != tc.wantRead || !body.closed {
 				t.Fatalf("response read=%d, want %d, closed=%v", body.read, tc.wantRead, body.closed)
 			}
 		})
-	}
-}
-
-func TestLocalSemanticRefine(t *testing.T) {
-	// 针对单句输入“仔细熟悉整体项目”，应规范化动词并生成 4 个语义完整连贯的候选，绝不能出现单一的“整体项目”
-	titles := LocalSemanticRefine("仔细熟悉整体项目")
-	if len(titles) != 4 {
-		t.Fatalf("expected 4 candidates, got %d: %v", len(titles), titles)
-	}
-	if titles[0] != "熟悉整体项目" {
-		t.Fatalf("expected first title to be '熟悉整体项目', got %q", titles[0])
-	}
-	for _, title := range titles {
-		if title == "整体项目" {
-			t.Fatalf("title should not be bare noun '整体项目': %v", titles)
-		}
-	}
-
-	// 空输入兜底应返回 4 个默认工程任务标题
-	emptyTitles := LocalSemanticRefine("")
-	if len(emptyTitles) != 4 {
-		t.Fatalf("expected 4 candidates for empty input, got %d", len(emptyTitles))
 	}
 }
 

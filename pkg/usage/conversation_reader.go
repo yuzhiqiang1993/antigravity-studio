@@ -332,7 +332,7 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 	fallbackTs := fi.ModTime().UnixMilli()
 	title, resolvedSource := resolveBrainTitleAndSource(dbPath, conversationID, appSource)
 
-	db, err := sql.Open("sqlite", usageReadOnlyDSN(dbPath))
+	db, err := session.OpenReadOnlySQLite(dbPath)
 	if err != nil {
 		if fbEntries, fbTitle, ok := readFallbackTranscript(dbPath, conversationID, appSource); ok {
 			return fbEntries, fbTitle, nil

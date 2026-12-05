@@ -135,7 +135,7 @@ func TestPromptOptimizeAttemptFailureDetails(t *testing.T) {
 		{name: "cancelled during error body", status: 503, body: "partial", readErr: context.Canceled, wantLen: 7},
 		{name: "timeout during body", status: 200, body: "partial", readErr: context.DeadlineExceeded, wantLen: 7},
 		{name: "unexpected EOF", status: 200, body: "partial", readErr: io.ErrUnexpectedEOF, wantLen: 7},
-		{name: "success body limit", status: 200, body: strings.Repeat("x", titleResponseMaxBytes+100), wantLen: titleResponseMaxBytes},
+		{name: "success body limit", status: 200, body: strings.Repeat("x", maxAuxiliaryResponseBytes+100), wantLen: maxAuxiliaryResponseBytes},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var attempts []PromptOptimizeAttempt
@@ -149,8 +149,15 @@ func TestPromptOptimizeAttemptFailureDetails(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(body)}, nil
 			})}
-			_, err := callCloudCodeOptimize(context.Background(), "https://optimizer.invalid/generate", &model.AccountInfo{ID: "account"}, "project", "gemini-3-flash", "system", "user", client, PromptOptimizeRequest{
-				Language: "en", OnAttempt: func(a PromptOptimizeAttempt) { attempts = append(attempts, a) },
+			_, err := callCloudCodeAuxiliaryText(context.Background(), "https://optimizer.invalid/generate", &model.AccountInfo{ID: "account"}, "project", "gemini-3-flash", client, AuxiliaryTextRequest{
+				ModelID: "gemini-3-flash", SystemPrompt: "system", UserInput: "user", Language: "en",
+				OnAttempt: func(a AuxiliaryTextAttempt) { attempts = append(attempts, a) },
+			}, promptOptimizeAuxiliarySpec, func(respBytes []byte) (string, error) {
+				cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
+				if cleaned == "" {
+					return "", errors.New("empty optimized prompt")
+				}
+				return cleaned, nil
 			})
 			if err == nil || len(attempts) != 1 {
 				t.Fatalf("err=%v attempts=%d", err, len(attempts))
@@ -329,9 +336,8 @@ func TestPromptOptimizeRequiresModelID(t *testing.T) {
 		_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
 			Text: "improve", Language: "en", ModelID: " \t", ForceLocalProxy: byok,
 			LocalProxyBaseURL: "http://proxy.invalid", HTTPClient: client,
-			Account:         &model.AccountInfo{ID: "account", Tokens: model.OAuthTokens{AccessToken: "token"}},
-			CandidateModels: []string{"gemini-3-flash"},
-			OnAttempt:       func(PromptOptimizeAttempt) { t.Error("unexpected attempt") },
+			Account:           &model.AccountInfo{ID: "account", Tokens: model.OAuthTokens{AccessToken: "token"}},
+			OnAttempt:         func(PromptOptimizeAttempt) { t.Error("unexpected attempt") },
 		})
 		if err == nil || !strings.Contains(err.Error(), "model") {
 			t.Fatalf("expected a missing-model error (BYOK=%t), got %v", byok, err)

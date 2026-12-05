@@ -33,7 +33,6 @@ type AccountSwitchCoordinator struct {
 	accountStore   *store.AccountStore
 	processManager *host.ProcessManager
 	hostManager    *host.HostManager
-	ownershipStore *host.HostOwnershipStore
 	oauthManager   *auth.OAuthFlowManager
 	clientRegistry *network.Registry
 	// switchLock 跨进程切号排他锁，防止外部 Cockpit/VSCode 插件并发切号。
@@ -83,7 +82,6 @@ func (c *AccountSwitchCoordinator) SetOwnershipStore(s *host.HostOwnershipStore)
 	if c == nil {
 		return
 	}
-	c.ownershipStore = s
 	if c.hostManager != nil {
 		c.hostManager.SetOwnershipStore(s)
 	}

@@ -15,6 +15,7 @@ import (
 const (
 	cloudCodeStreamGenerateSuffix = "/v1internal:streamGenerateContent?alt=sse"
 	promptOptimizeMaxOutputTokens = 4096
+	maxAuxiliaryResponseBytes     = 1 << 20
 )
 
 func resolveOptimizeEndpoint(rawEndpoint string) (endpoint string, baseURL string) {
@@ -54,42 +55,6 @@ func resolveOptimizeProjectID(
 	)
 }
 
-func callCloudCodeOptimize(
-	ctx context.Context,
-	endpoint string,
-	account *model.AccountInfo,
-	projectID string,
-	modelID string,
-	systemPrompt string,
-	userInput string,
-	client *http.Client,
-	optReq PromptOptimizeRequest,
-) (string, error) {
-	return callCloudCodeAuxiliaryText(
-		ctx,
-		endpoint,
-		account,
-		projectID,
-		modelID,
-		client,
-		AuxiliaryTextRequest{
-			ModelID:      modelID,
-			SystemPrompt: systemPrompt,
-			UserInput:    userInput,
-			Language:     optReq.Language,
-			OnAttempt:    optReq.OnAttempt,
-		},
-		promptOptimizeAuxiliarySpec,
-		func(respBytes []byte) (string, error) {
-			cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
-			if cleaned == "" {
-				return "", fmt.Errorf("%s", model.LocalizedText(optReq.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
-			}
-			return cleaned, nil
-		},
-	)
-}
-
 func allowOptimizeFinishReason(reason string) bool {
 	switch reason {
 	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
@@ -119,9 +84,9 @@ func extractOptimizeResponseText(respBytes []byte) string {
 }
 
 func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, titleResponseMaxBytes+1))
-	if len(raw) > titleResponseMaxBytes {
-		return raw[:titleResponseMaxBytes], fmt.Errorf(model.LocalizedText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, titleResponseMaxBytes)
+	raw, err := io.ReadAll(io.LimitReader(body, maxAuxiliaryResponseBytes+1))
+	if len(raw) > maxAuxiliaryResponseBytes {
+		return raw[:maxAuxiliaryResponseBytes], fmt.Errorf(model.LocalizedText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, maxAuxiliaryResponseBytes)
 	}
 	return raw, err
 }

@@ -79,16 +79,17 @@ func TestSessionStrictUserAgentAndProjectIDGuards(t *testing.T) {
 			t.Fatalf("expected OptimizePrompt ErrCloudCodeUserAgentUnavailable, got %v", optErr)
 		}
 
-		_, titleErr := GenerateTitlesWithGemini(
-			context.Background(),
-			&model.AccountInfo{ID: "acc-1", CloudCodeProjectID: "proj-1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-			"gemini-3-flash",
-			TitleRequest{Conversation: "测试对话内容"},
-			true,
-			client,
-		)
+		_, titleErr := GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+			TitleRequest: TitleRequest{Conversation: "测试对话内容"},
+			ModelID:      "gemini-3-flash",
+			IsZh:         true,
+			AuxiliaryExecution: AuxiliaryExecution{
+				Account:    &model.AccountInfo{ID: "acc-1", CloudCodeProjectID: "proj-1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+				HTTPClient: client,
+			},
+		})
 		if !errors.Is(titleErr, network.ErrCloudCodeUserAgentUnavailable) {
-			t.Fatalf("expected GenerateTitlesWithGemini ErrCloudCodeUserAgentUnavailable, got %v", titleErr)
+			t.Fatalf("expected GenerateTitles ErrCloudCodeUserAgentUnavailable, got %v", titleErr)
 		}
 		if hits.Load() != 0 {
 			t.Fatalf("expected zero upstream requests without UA, got %d", hits.Load())
@@ -116,16 +117,17 @@ func TestSessionStrictUserAgentAndProjectIDGuards(t *testing.T) {
 			t.Fatalf("expected OptimizePrompt ErrMissingCloudCodeProjectID, got %v", optErr)
 		}
 
-		_, titleErr := GenerateTitlesWithGemini(
-			context.Background(),
-			&model.AccountInfo{ID: "acc-no-proj-title", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-			"gemini-3-flash",
-			TitleRequest{Conversation: "测试对话内容"},
-			true,
-			client,
-		)
+		_, titleErr := GenerateTitles(context.Background(), SessionTitleGenerationRequest{
+			TitleRequest: TitleRequest{Conversation: "测试对话内容"},
+			ModelID:      "gemini-3-flash",
+			IsZh:         true,
+			AuxiliaryExecution: AuxiliaryExecution{
+				Account:    &model.AccountInfo{ID: "acc-no-proj-title", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+				HTTPClient: client,
+			},
+		})
 		if !errors.Is(titleErr, network.ErrMissingCloudCodeProjectID) {
-			t.Fatalf("expected GenerateTitlesWithGemini ErrMissingCloudCodeProjectID, got %v", titleErr)
+			t.Fatalf("expected GenerateTitles ErrMissingCloudCodeProjectID, got %v", titleErr)
 		}
 		if generateHits.Load() != 0 {
 			t.Fatalf("generation endpoint must not be called without real projectID, got %d", generateHits.Load())
