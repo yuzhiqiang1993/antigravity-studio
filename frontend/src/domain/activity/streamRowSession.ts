@@ -1,6 +1,6 @@
 import type { ActivityLog } from '../../types';
 import { maskActivityProject, maskActivityTitle } from './displayPrivacy';
-import { parseActivityPurposeDetail } from './activityRow';
+import type { ActivityPurposeDetail } from './activityRow';
 import { type ActivityStreamRowItem } from './streamRowTypes';
 
 /** 解析子代理对应的根父会话 ID：优先显式 `parentSessionId`，次之拆解 `"parent::child"` 复合格式。 */
@@ -41,6 +41,7 @@ export interface ActivitySubagentInput {
 
 interface SessionFieldsInput {
   log?: ActivityLog;
+  purpose: ActivityPurposeDetail | null;
   live?: ({
     sessionId?: string | null;
     sessionTitle?: string | null;
@@ -51,9 +52,8 @@ interface SessionFieldsInput {
 }
 
 export function resolveRowSessionFields({
-  log, live, sessionTitleMap, sessionWorkspaceMap, isPrivacyMode = false,
+  log, purpose, live, sessionTitleMap, sessionWorkspaceMap, isPrivacyMode = false,
 }: SessionFieldsInput) {
-  const purpose = log ? parseActivityPurposeDetail(log) : null;
   const rawParentId = purpose?.parentSessionId?.trim() || live?.parentSessionId?.trim();
   const sessionId = log?.session_id?.trim() || live?.sessionId?.trim() || rawParentId || '';
   const parentSessionId = resolveParentSessionId(sessionId, rawParentId);

@@ -523,7 +523,16 @@ const baseDispatch = {
 };
 
 test('child session rows in both sources inherit the parent workspace without exposing its path in privacy mode', () => {
-  const rawLog = log({ id: baseDispatch.id, session_id: 'parent::child', session_title: 'Sensitive session' });
+  const rawLog = log({
+    id: baseDispatch.id,
+    session_id: 'parent::child',
+    session_title: 'Sensitive session',
+    extra_metadata_json: JSON.stringify({
+      step_number: 3,
+      compression_before_tokens: 10000,
+      compression_after_tokens: 5000,
+    }),
+  });
   const workspace = { name: 'private-project', path: '/private/project' };
   for (const isPrivacyMode of [false, true]) {
     const options = {
@@ -536,6 +545,8 @@ test('child session rows in both sources inherit the parent workspace without ex
     ];
     for (const row of rows) {
       assert.equal(row.parentSessionId, 'parent');
+      assert.equal(row.sessionStep, 3);
+      assert.match(row.compressionSummary, /\(-50%\)$/);
       assert.equal(row.workspacePath, isPrivacyMode ? undefined : workspace.path);
       if (isPrivacyMode) {
         assert.match(row.workspaceName, /\*\*\*/);
