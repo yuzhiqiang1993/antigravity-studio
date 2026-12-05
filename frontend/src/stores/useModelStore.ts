@@ -1,6 +1,6 @@
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
-import type { EffectiveContextProfile, OfficialCatalogSnapshot } from '../types/ipc';
+import type { OfficialCatalogSnapshot } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
 import { useConfigStore } from './useConfigStore';
 
@@ -8,9 +8,6 @@ let ensureAvailableCatalogInFlight: { version: number; promise: Promise<void> } 
 
 export interface ModelState {
   officialCatalog: OfficialCatalogSnapshot | null;
-  /** 后端 `ResolveModelContextProfiles` 返回的权威上下文画像缓存（配置/目录变更时自动清空）。 */
-  resolvedContextProfiles: Record<string, EffectiveContextProfile>;
-  ensureContextProfiles: (modelIDs: string[]) => Promise<void>;
 
   catalogSource: string;
   catalogVersion: number;
@@ -27,31 +24,6 @@ export interface ModelState {
   refreshOfficialCatalog: () => Promise<void>;
 }
 
-const createContextProfileActions: ActionSlice<ModelState,
-  'ensureContextProfiles'
-> = (set, get) => ({
-  ensureContextProfiles: async (modelIDs: string[]) => {
-    const existing = get().resolvedContextProfiles;
-    const missing = Array.from(
-      new Set(modelIDs.map((id) => id.trim()).filter((id) => id && !existing[id])),
-    );
-    if (missing.length === 0) return;
-    const version = get().catalogVersion;
-    const configRev = useConfigStore.getState().config?.config_revision ?? 0;
-    const resolved = await StudioApi.resolveModelContextProfiles(missing);
-    if (
-      version !== get().catalogVersion ||
-      configRev !== (useConfigStore.getState().config?.config_revision ?? 0) ||
-      !resolved ||
-      Object.keys(resolved).length === 0
-    ) {
-      return;
-    }
-    set((state) => ({
-      resolvedContextProfiles: { ...state.resolvedContextProfiles, ...resolved },
-    }));
-  },
-});
 
 const createCatalogActions: ActionSlice<ModelState,
   'setCatalogSource' | 'suspendCatalog' | 'ensureOfficialCatalog' | 'ensureAvailableOfficialCatalog' | 'fetchOfficialCatalog' | 'refreshOfficialCatalog'
@@ -156,7 +128,6 @@ const createCatalogActions: ActionSlice<ModelState,
 
 export const useModelStore = create<ModelState>()((...args) => ({
   officialCatalog: null,
-  resolvedContextProfiles: {},
   catalogSource: '',
   catalogVersion: 0,
   catalogReadSequence: 0,
@@ -164,11 +135,11 @@ export const useModelStore = create<ModelState>()((...args) => ({
   catalogError: null,
   catalogSuspended: false,
   catalogRefreshing: false,
-  ...createContextProfileActions(...args),
+
   ...createCatalogActions(...args),
 }));
 
-// 单向订阅唯一真源 useConfigStore：在官方目录来源变化时使目录缓存失效，并清空上下文画像缓存。
+// 官方目录仅在配置中的目录来源变化时失效。
 // 冷启动未绑定显式 catalogSource 时首次拉取配置不清空并发加载的官方目录；若已选定来源且与新配置冲突则正常失效。
 useConfigStore.subscribe((nextState, prevState) => {
   const nextCfg = nextState.config;
@@ -187,14 +158,12 @@ useConfigStore.subscribe((nextState, prevState) => {
                 nextCfg.official_catalog_host !== 'auto' &&
                 !state.catalogSource.startsWith(`${nextCfg.official_catalog_host}:`)),
           );
-    return changed
-      ? {
-          officialCatalog: null,
-          resolvedContextProfiles: {},
-          catalogVersion: state.catalogVersion + 1,
-          catalogRefreshing: false,
-          catalogError: null,
-        }
-      : { resolvedContextProfiles: {} };
+    if (!changed) return state;
+    return {
+      officialCatalog: null,
+      catalogVersion: state.catalogVersion + 1,
+      catalogRefreshing: false,
+      catalogError: null,
+    };
   });
 });

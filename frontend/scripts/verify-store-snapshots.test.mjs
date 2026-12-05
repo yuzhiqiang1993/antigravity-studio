@@ -240,15 +240,22 @@ test('initial config hydration preserves concurrent official catalog load, while
   await catalogRead;
   assert.deepEqual(useModelStore.getState().officialCatalog, catalog('initial-model'));
 
-  // 已有配置后真正切换来源账号，必须清空旧目录并递增版本。
-  const prevVersion = useModelStore.getState().catalogVersion;
+  const modelState = useModelStore.getState();
   useConfigStore.getState().applyConfig({
     ...config(2),
+    official_catalog_host: 'app',
+    official_catalog_account_id: 'acc-1',
+  });
+  assert.equal(useModelStore.getState(), modelState);
+
+  // 已有配置后真正切换来源账号，必须清空旧目录并递增版本。
+  useConfigStore.getState().applyConfig({
+    ...config(3),
     official_catalog_host: 'app',
     official_catalog_account_id: 'acc-2',
   });
   assert.equal(useModelStore.getState().officialCatalog, null);
-  assert.equal(useModelStore.getState().catalogVersion, prevVersion + 1);
+  assert.equal(useModelStore.getState().catalogVersion, modelState.catalogVersion + 1);
 });
 
 test('account events, including empty lists, win over pending reads; only the latest read owns loading', async () => {
