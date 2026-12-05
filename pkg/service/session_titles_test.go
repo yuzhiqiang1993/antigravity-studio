@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sessionstate"
 )
 
 func TestEnrichActivitySessionTitles(t *testing.T) {
@@ -56,7 +57,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 			}
 			return ""
 		},
-		sessionMgr: sessionCoordinator{titleNowFunc: func() time.Time { return now }},
+		sessionMgr: sessionstate.SessionCoordinator{TitleNowFunc: func() time.Time { return now }},
 	}
 
 	strPtr := func(v string) *string { return &v }
@@ -110,7 +111,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 		t.Fatalf("expected cached title within TTL, got %+v", cachedLogs[0].SessionTitle)
 	}
 
-	svc.sessionMgr.invalidateTitles(customSessionID)
+	svc.sessionMgr.InvalidateTitles(customSessionID)
 	freshLogs := []model.ActivityLog{{ID: "10", SessionID: strPtr(customSessionID)}}
 	enrichActivityLogsSessionTitles(svc, freshLogs)
 	if freshLogs[0].SessionTitle == nil || *freshLogs[0].SessionTitle != "已重命名标题" {

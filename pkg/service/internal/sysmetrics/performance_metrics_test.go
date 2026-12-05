@@ -1,4 +1,4 @@
-package service
+package sysmetrics
 
 import (
 	"encoding/json"

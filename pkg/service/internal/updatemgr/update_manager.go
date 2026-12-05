@@ -1,4 +1,4 @@
-package service
+package updatemgr
 
 import (
 	"context"
@@ -15,9 +15,15 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
-// updateManager 独立管理应用自动更新检查、下载状态机与安装产物验证，
+// EventEmitter 接收更新状态与可升级版本通知（解耦 pkg/service.EventBus）。
+type EventEmitter interface {
+	EmitUpdateDownloadProgress(state model.UpdateDownloadState)
+	EmitUpdateAvailable(result model.UpdateCheckResult)
+}
+
+// Manager 独立管理应用自动更新检查、下载状态机与安装产物验证，
 // 拥有独立互斥锁与 WaitGroup，彻底与 StudioService 主锁及生命周期锁隔离。
-type updateManager struct {
+type Manager struct {
 	mu                  sync.RWMutex
 	wg                  sync.WaitGroup
 	closed              bool
@@ -35,8 +41,8 @@ type updateManager struct {
 	pendingOpenDialog   bool
 }
 
-func newUpdateManager(transport http.RoundTripper) *updateManager {
-	return &updateManager{
+func NewManager(transport http.RoundTripper) *Manager {
+	return &Manager{
 		checker:             update.NewCheckerWithTransport(transport),
 		checkerTransport:    transport,
 		downloader:          update.NewDownloaderWithTransport("", transport),
@@ -45,7 +51,7 @@ func newUpdateManager(transport http.RoundTripper) *updateManager {
 	}
 }
 
-func (m *updateManager) ensureChecker(transport http.RoundTripper) *update.Checker {
+func (m *Manager) EnsureChecker(transport http.RoundTripper) *update.Checker {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.checker == nil || (transport != nil && m.checkerTransport != transport) {
@@ -55,14 +61,14 @@ func (m *updateManager) ensureChecker(transport http.RoundTripper) *update.Check
 	return m.checker
 }
 
-func (m *updateManager) CheckForUpdate(
+func (m *Manager) CheckForUpdate(
 	ctx context.Context,
 	transport http.RoundTripper,
 	ignoredVersion *string,
 	saveTimestamp func(ts int64) error,
-	eventBus *EventBus,
+	eventBus EventEmitter,
 ) (*model.UpdateCheckResult, error) {
-	checker := m.ensureChecker(transport)
+	checker := m.EnsureChecker(transport)
 	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
@@ -121,13 +127,13 @@ func (m *updateManager) CheckForUpdate(
 	return result, nil
 }
 
-func (m *updateManager) DownloadState() model.UpdateDownloadState {
+func (m *Manager) DownloadState() model.UpdateDownloadState {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.downloadState
 }
 
-func (m *updateManager) Snapshot(ignoredVersion *string) model.UpdateSnapshot {
+func (m *Manager) Snapshot(ignoredVersion *string) model.UpdateSnapshot {
 	m.mu.RLock()
 	release := m.release
 	downloadState := m.downloadState
@@ -155,13 +161,13 @@ func (m *updateManager) Snapshot(ignoredVersion *string) model.UpdateSnapshot {
 	}
 }
 
-func (m *updateManager) MarkPendingOpenDialog() {
+func (m *Manager) MarkPendingOpenDialog() {
 	m.mu.Lock()
 	m.pendingOpenDialog = true
 	m.mu.Unlock()
 }
 
-func (m *updateManager) ConsumePendingOpenDialog() bool {
+func (m *Manager) ConsumePendingOpenDialog() bool {
 	m.mu.Lock()
 	pending := m.pendingOpenDialog
 	m.pendingOpenDialog = false
@@ -169,11 +175,11 @@ func (m *updateManager) ConsumePendingOpenDialog() bool {
 	return pending
 }
 
-func (m *updateManager) StartDownload(
+func (m *Manager) StartDownload(
 	parentCtx context.Context,
 	transport http.RoundTripper,
 	version string,
-	eventBus *EventBus,
+	eventBus EventEmitter,
 ) error {
 	if parentCtx == nil {
 		parentCtx = context.Background()
@@ -270,15 +276,15 @@ func (m *updateManager) StartDownload(
 	return nil
 }
 
-func (m *updateManager) setDownloadStateIfSeq(seq uint64, state model.UpdateDownloadState, eventBus *EventBus) {
+func (m *Manager) setDownloadStateIfSeq(seq uint64, state model.UpdateDownloadState, eventBus EventEmitter) {
 	m.publishDownloadState(seq, state, eventBus, false)
 }
 
-func (m *updateManager) finishDownloadFailed(seq uint64, state model.UpdateDownloadState, eventBus *EventBus) {
+func (m *Manager) finishDownloadFailed(seq uint64, state model.UpdateDownloadState, eventBus EventEmitter) {
 	m.publishDownloadState(seq, state, eventBus, true)
 }
 
-func (m *updateManager) publishDownloadState(seq uint64, state model.UpdateDownloadState, eventBus *EventBus, clearCancel bool) {
+func (m *Manager) publishDownloadState(seq uint64, state model.UpdateDownloadState, eventBus EventEmitter, clearCancel bool) {
 	m.mu.Lock()
 	if m.downloadSeq != seq {
 		m.mu.Unlock()
@@ -294,7 +300,7 @@ func (m *updateManager) publishDownloadState(seq uint64, state model.UpdateDownl
 	}
 }
 
-func (m *updateManager) finishDownloadCompleted(seq uint64, artifact *model.DownloadedUpdateArtifact, state model.UpdateDownloadState) bool {
+func (m *Manager) finishDownloadCompleted(seq uint64, artifact *model.DownloadedUpdateArtifact, state model.UpdateDownloadState) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.downloadSeq != seq {
@@ -306,7 +312,7 @@ func (m *updateManager) finishDownloadCompleted(seq uint64, artifact *model.Down
 	return true
 }
 
-func (m *updateManager) CancelDownload(eventBus *EventBus) {
+func (m *Manager) CancelDownload(eventBus EventEmitter) {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
@@ -321,7 +327,7 @@ func (m *updateManager) CancelDownload(eventBus *EventBus) {
 	}
 }
 
-func (m *updateManager) invalidateCorruptedArtifact(expectedPath string, verifyErr error, eventBus *EventBus) {
+func (m *Manager) invalidateCorruptedArtifact(expectedPath string, verifyErr error, eventBus EventEmitter) {
 	state := model.UpdateDownloadState{
 		Status: "failed",
 		Error:  fmt.Sprintf("安装包已失效，请重新下载（%v）", verifyErr),
@@ -339,7 +345,7 @@ func (m *updateManager) invalidateCorruptedArtifact(expectedPath string, verifyE
 	}
 }
 
-func (m *updateManager) Install(eventBus *EventBus) error {
+func (m *Manager) Install(eventBus EventEmitter) error {
 	m.mu.Lock()
 	if m.installing {
 		m.mu.Unlock()
@@ -365,7 +371,7 @@ func (m *updateManager) Install(eventBus *EventBus) error {
 	return update.LaunchInstaller(artifact.FilePath)
 }
 
-func (m *updateManager) AutoInstall(eventBus *EventBus) error {
+func (m *Manager) AutoInstall(eventBus EventEmitter) error {
 	m.mu.Lock()
 	if m.installing {
 		m.mu.Unlock()
@@ -400,7 +406,7 @@ func (m *updateManager) AutoInstall(eventBus *EventBus) error {
 	return nil
 }
 
-func (m *updateManager) ArtifactPath() (string, error) {
+func (m *Manager) ArtifactPath() (string, error) {
 	m.mu.RLock()
 	artifact := m.artifact
 	m.mu.RUnlock()
@@ -410,7 +416,7 @@ func (m *updateManager) ArtifactPath() (string, error) {
 	return artifact.FilePath, nil
 }
 
-func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
+func (m *Manager) ResetForIgnoredVersion(eventBus EventEmitter) {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
@@ -435,7 +441,7 @@ func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
 	}
 }
 
-func (m *updateManager) Close(eventBus *EventBus) {
+func (m *Manager) Close(eventBus EventEmitter) {
 	m.mu.Lock()
 	m.closed = true
 	m.installing = false
@@ -459,6 +465,42 @@ func artifactSize(path string) int64 {
 		return 0
 	}
 	return info.Size()
+}
+
+// Wait 等待所有后台更新任务协程结束。
+func (m *Manager) Wait() {
+	if m != nil {
+		m.wg.Wait()
+	}
+}
+
+// CheckerTransport 返回当前检查器绑定的传输层。
+func (m *Manager) CheckerTransport() http.RoundTripper {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.checkerTransport
+}
+
+// TestManagerOptions 构造供跨包测试使用的 Manager 预设状态。
+type TestManagerOptions struct {
+	Downloader    *update.Downloader
+	Release       *model.ReleaseInfo
+	Asset         *model.ReleaseAsset
+	Artifact      *model.DownloadedUpdateArtifact
+	DownloadState model.UpdateDownloadState
+	Cancel        context.CancelFunc
+}
+
+// NewTestManager 创建预设状态的更新管理器，仅用于服务层单元测试。
+func NewTestManager(opts TestManagerOptions) *Manager {
+	return &Manager{
+		downloader:    opts.Downloader,
+		release:       opts.Release,
+		asset:         opts.Asset,
+		artifact:      opts.Artifact,
+		downloadState: opts.DownloadState,
+		cancel:        opts.Cancel,
+	}
 }
 
 // classifyUpdateError 包装更新检查错误，附加可识别前缀供前端区分展示。

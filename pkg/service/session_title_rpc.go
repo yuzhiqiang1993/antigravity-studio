@@ -41,7 +41,7 @@ func generateSessionTitlesWithEndpoint(
 	defer cancel()
 
 	requestKey := buildTitleGenerationRequestKey(s.configStore, sessionID, rejectedTitles, officialEndpoint)
-	return s.sessionMgr.runTitleGeneration(opCtx, sessionID, requestKey, func() ([]string, error) {
+	return s.sessionMgr.RunTitleGeneration(opCtx, sessionID, requestKey, func() ([]string, error) {
 		return executeSessionTitleGeneration(s, opCtx, sessionID, rejectedTitles, officialEndpoint)
 	})
 }
@@ -194,7 +194,7 @@ func sessionRootFor(s *StudioService, sessionID string) (sessionRoot, bool) {
 		}
 		brainDir := filepath.Join(root.rootDir, "brain", sessionID)
 		transcriptPath := session.ResolveTranscriptPath(brainDir)
-		if transcriptPath != "" && s.sessionMgr.transcriptHasSubagentMarker(transcriptPath) {
+		if transcriptPath != "" && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath) {
 			continue
 		}
 		if session.HasConversationStoreFile(root.rootDir, sessionID) || transcriptPath != "" {

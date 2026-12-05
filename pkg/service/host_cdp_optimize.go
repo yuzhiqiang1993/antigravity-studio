@@ -322,7 +322,7 @@ func resolveAuxiliaryActiveHostIDs(s *StudioService, accounts []model.AccountInf
 			emailSet[email] = true
 		}
 	}
-	for _, observed := range s.hostSup.observedSnapshot() {
+	for _, observed := range s.hostSup.ObservedSnapshot() {
 		if observed.IsRunning && observed.ActiveEmail != nil {
 			if email := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); email != "" {
 				emailSet[email] = true

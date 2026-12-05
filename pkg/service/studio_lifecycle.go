@@ -134,7 +134,7 @@ func (s *StudioService) close() {
 		s.claudeScreening.StopScreening()
 	}
 	if s.updater != nil {
-		s.updater.Close(s.eventBus)
+		s.updater.Close(s.updateEventSink())
 	}
 	s.lifecycle.wait()
 	if s.cdpManager != nil {
@@ -177,7 +177,7 @@ func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
 		return
 	}
 	if lightweight {
-		s.sessionMgr.trimMemory()
+		s.sessionMgr.TrimMemory()
 		if repo := s.currentUsageRepo(); repo != nil {
 			repo.TrimMemory()
 		}

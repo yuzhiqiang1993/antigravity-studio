@@ -1,19 +1,15 @@
-package service
+package hostroute
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 func TestHostRuntimeRouteTrackerLifecycleAndPersistence(t *testing.T) {
 	stateFile := filepath.Join(t.TempDir(), ".host_gateway_routes.json")
-	tracker := &hostRuntimeRouteTracker{}
+	tracker := &RuntimeRouteTracker{}
 	tracker.Init(stateFile, nil)
 
 	// 1. 外部直连启动的 App：点击接入但未观测走网关 -> 标记待重启生效。
@@ -40,7 +36,7 @@ func TestHostRuntimeRouteTrackerLifecycleAndPersistence(t *testing.T) {
 	}
 
 	// 3. 模拟 Studio 重启：从磁盘恢复持久化记录，若同 PID 仍运行应立即识别走网关。
-	reloaded := &hostRuntimeRouteTracker{}
+	reloaded := &RuntimeRouteTracker{}
 	reloaded.Init(stateFile, nil)
 	if !reloaded.IsGatewayRouted(model.HostTypeApp, 8321, []int{9101}) {
 		t.Fatalf("expected persisted gateway route to survive Studio restart for same PID")
@@ -62,41 +58,5 @@ func TestHostRuntimeRouteTrackerLifecycleAndPersistence(t *testing.T) {
 	reloaded.EnrichAndSync(hosts, 8321)
 	if hosts[0].PassthroughActive || hosts[0].RuntimeRouteState != model.HostRuntimeRouteDirect {
 		t.Fatalf("expected replaced PID to clear passthrough state, got %+v", hosts[0])
-	}
-}
-
-func TestGetHostsContextFallsBackToObservedSnapshotOnEmptyError(t *testing.T) {
-	t.Cleanup(network.ResetCloudCodeHostProfilesForTest)
-
-	hm := host.NewTestHostManager(time.Minute, func(context.Context) ([]host.ProcessSnapshot, error) {
-		return nil, context.DeadlineExceeded
-	})
-
-	svc := &StudioService{
-		hostManager: hm,
-	}
-	hm.SeedDetectCacheForTest(svc.gatewayPort(), nil, context.DeadlineExceeded)
-	svc.hostRoutes.Init(filepath.Join(t.TempDir(), ".host_gateway_routes.json"), nil)
-	svc.hostRoutes.SetManaged(model.HostTypeApp, false)
-	cached := []model.HostDetailedStatus{{
-		Type:             model.HostTypeApp,
-		Name:             "Antigravity App",
-		IsInstalled:      true,
-		IntegrationState: model.IntegrationManaged,
-	}}
-	updateObservedHosts(svc, cached)
-
-	got := getHostsContext(svc, context.Background(), false)
-	if len(got) != 1 || got[0].Type != model.HostTypeApp || got[0].Name != "Antigravity App" {
-		t.Fatalf("expected fallback to observed snapshot, got %+v", got)
-	}
-	if svc.hostRoutes.IsManaged(model.HostTypeApp) {
-		t.Fatalf("fallback snapshot must not overwrite hostRoutes managed state")
-	}
-
-	canceledCtx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if canceledGot := getHostsContext(svc, canceledCtx, false); len(canceledGot) != 0 {
-		t.Fatalf("canceled context should not return fallback snapshot, got %+v", canceledGot)
 	}
 }

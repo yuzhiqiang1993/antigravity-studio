@@ -132,7 +132,7 @@ func resolveOfficialCatalogEmail(s *StudioService, source catalog.Source) string
 			return ""
 		}
 	}
-	return officialCatalogHostEmail(source.Host, s.GetHostActiveEmails(), s.hostSup.observedSnapshot())
+	return officialCatalogHostEmail(source.Host, s.GetHostActiveEmails(), s.hostSup.ObservedSnapshot())
 }
 
 func emitUpstreamHealthSnapshot(s *StudioService) {

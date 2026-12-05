@@ -45,7 +45,7 @@ func isHUDHostDirect(s *StudioService, ctx context.Context, hostType model.HostT
 	s.hud.localStepMu.Unlock()
 
 	if norm != "" {
-		for _, observed := range s.hostSup.observedSnapshot() {
+		for _, observed := range s.hostSup.ObservedSnapshot() {
 			if observed.IsRunning && normalizeObservedHostType(observed.Type) == norm {
 				return observed.IntegrationState != model.IntegrationManaged
 			}
@@ -324,7 +324,7 @@ func resolveDirectHostHUDAccount(
 
 	seenObserved := false
 	hostRunning := false
-	for _, observed := range s.hostSup.observedSnapshot() {
+	for _, observed := range s.hostSup.ObservedSnapshot() {
 		if normalizeObservedHostType(observed.Type) != norm {
 			continue
 		}

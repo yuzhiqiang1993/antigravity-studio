@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sysmetrics"
 )
 
 // SetMainWindow 设置关联的主窗口引用（包级函数，避免暴露为 MyGo 前端 RPC）。
@@ -205,7 +206,7 @@ func (s *StudioService) gatewayPort() int {
 
 // GetRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。
 func (s *StudioService) GetRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
-	return currentRuntimePerformanceSnapshot()
+	return sysmetrics.CurrentRuntimePerformanceSnapshot()
 }
 
 // RevealInFileManager 在操作系统文件管理器中高亮定位文件或目录

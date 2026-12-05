@@ -81,7 +81,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 	}
 
 	if updatedCount > 0 {
-		s.sessionMgr.invalidateTitles(sessionID)
+		s.sessionMgr.InvalidateTitles(sessionID)
 		_ = broadcastSessionRename(s, sessionID, newTitle)
 	}
 	if len(updateErrors) > 0 && updatedCount > 0 {

@@ -1,4 +1,4 @@
-package service
+package sessionstate
 
 import (
 	"context"
@@ -29,16 +29,26 @@ type subagentMarkerCacheEntry struct {
 	hasMarker bool
 }
 
-const maxTitleConcurrentRequests = 2
+const (
+	maxTitleConcurrentRequests   = 2
+	sessionTitlePositiveCacheTTL = 5 * time.Second
+	sessionTitleNegativeCacheTTL = 2 * time.Second
+	sessionTitleMaxCacheEntries  = 2048
+)
 
-// sessionCoordinator 收口实例级会话标题缓存、状态引用缓存、Token 统计缓存与标题生成并发控制。
-type sessionCoordinator struct {
+type cachedSessionTitle struct {
+	title     string
+	expiresAt time.Time
+}
+
+// SessionCoordinator 收口实例级会话标题缓存、状态引用缓存、Token 统计缓存与标题生成并发控制。
+type SessionCoordinator struct {
 	titleCacheMu sync.Mutex
 	titleCache   map[string]cachedSessionTitle
-	titleNowFunc func() time.Time
+	TitleNowFunc func() time.Time
 
-	stateRefCache      statedb.StateRefCache
-	cliHistoryRefCache session.CLIHistoryRefCache
+	StateRefCache      statedb.StateRefCache
+	CLIHistoryRefCache session.CLIHistoryRefCache
 
 	subagentMarkerMu    sync.RWMutex
 	subagentMarkerCache map[string]subagentMarkerCacheEntry
@@ -53,14 +63,14 @@ type sessionCoordinator struct {
 	titleActiveSessions map[string]*titleGenerationFlight
 }
 
-func (c *sessionCoordinator) now() time.Time {
-	if c.titleNowFunc != nil {
-		return c.titleNowFunc()
+func (c *SessionCoordinator) Now() time.Time {
+	if c.TitleNowFunc != nil {
+		return c.TitleNowFunc()
 	}
 	return time.Now()
 }
 
-func (c *sessionCoordinator) invalidateTitles(sessionIDs ...string) {
+func (c *SessionCoordinator) InvalidateTitles(sessionIDs ...string) {
 	c.titleCacheMu.Lock()
 	defer c.titleCacheMu.Unlock()
 	if c.titleCache == nil {
@@ -77,12 +87,12 @@ func (c *sessionCoordinator) invalidateTitles(sessionIDs ...string) {
 	}
 }
 
-func (c *sessionCoordinator) clearWorkspaceState() {
-	c.stateRefCache.Clear()
-	c.cliHistoryRefCache.Clear()
+func (c *SessionCoordinator) ClearWorkspaceState() {
+	c.StateRefCache.Clear()
+	c.CLIHistoryRefCache.Clear()
 }
 
-func (c *sessionCoordinator) transcriptHasSubagentMarker(path string) bool {
+func (c *SessionCoordinator) TranscriptHasSubagentMarker(path string) bool {
 	fi, err := os.Stat(path)
 	if err != nil || fi.IsDir() || fi.Size() <= 0 {
 		return false
@@ -117,7 +127,7 @@ func (c *sessionCoordinator) transcriptHasSubagentMarker(path string) bool {
 	return hasMarker
 }
 
-func (c *sessionCoordinator) querySessionTokenStats(activityStore *store.ActivityStore) map[string]store.SessionTokenStats {
+func (c *SessionCoordinator) QuerySessionTokenStats(activityStore *store.ActivityStore) map[string]store.SessionTokenStats {
 	if activityStore == nil {
 		return map[string]store.SessionTokenStats{}
 	}
@@ -147,7 +157,7 @@ func (c *sessionCoordinator) querySessionTokenStats(activityStore *store.Activit
 	return aggregated
 }
 
-func (c *sessionCoordinator) runTitleGeneration(
+func (c *SessionCoordinator) RunTitleGeneration(
 	ctx context.Context,
 	sessionID string,
 	requestKey string,
@@ -197,7 +207,7 @@ func shouldReuseTitleFlightResult(ctx context.Context, flightErr error) bool {
 	return !errors.Is(flightErr, context.Canceled) && !errors.Is(flightErr, context.DeadlineExceeded)
 }
 
-func (c *sessionCoordinator) executeTitleFlight(
+func (c *SessionCoordinator) executeTitleFlight(
 	ctx context.Context,
 	sessionID string,
 	sem chan struct{},
@@ -242,9 +252,9 @@ func (c *sessionCoordinator) executeTitleFlight(
 	return finish(titles, err)
 }
 
-func (c *sessionCoordinator) trimMemory() {
-	c.clearWorkspaceState()
-	c.invalidateTitles()
+func (c *SessionCoordinator) TrimMemory() {
+	c.ClearWorkspaceState()
+	c.InvalidateTitles()
 
 	c.subagentMarkerMu.Lock()
 	if c.subagentMarkerCache != nil {
@@ -256,4 +266,70 @@ func (c *sessionCoordinator) trimMemory() {
 	c.tokenStatsLoaded = false
 	c.tokenStatsCached = nil
 	c.tokenStatsMu.Unlock()
+}
+
+// CollectUncachedTitleIDs 收集尚未命中有效期缓存的会话 ID，已命中的直接写入 result。
+func (c *SessionCoordinator) CollectUncachedTitleIDs(requests, result map[string]string, now time.Time) []string {
+	uncached := make([]string, 0, len(requests))
+	seen := make(map[string]bool, len(requests))
+
+	c.titleCacheMu.Lock()
+	defer c.titleCacheMu.Unlock()
+	if c.titleCache == nil {
+		c.titleCache = make(map[string]cachedSessionTitle)
+	}
+	for id := range requests {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if entry, ok := c.titleCache[id]; ok && now.Before(entry.expiresAt) {
+			if entry.title != "" {
+				result[id] = entry.title
+			}
+			continue
+		}
+		uncached = append(uncached, id)
+	}
+	return uncached
+}
+
+// GetCachedTitle 查询单条仍在有效期内的会话标题缓存。
+func (c *SessionCoordinator) GetCachedTitle(id string, now time.Time) (string, bool) {
+	c.titleCacheMu.Lock()
+	defer c.titleCacheMu.Unlock()
+	if entry, ok := c.titleCache[id]; ok && now.Before(entry.expiresAt) {
+		return entry.title, true
+	}
+	return "", false
+}
+
+// StoreCachedSessionTitles 将批量查询到的会话标题写入短时正/负向缓存。
+func (c *SessionCoordinator) StoreCachedSessionTitles(ids []string, titles map[string]string, now time.Time) {
+	c.titleCacheMu.Lock()
+	defer c.titleCacheMu.Unlock()
+	if c.titleCache == nil {
+		c.titleCache = make(map[string]cachedSessionTitle)
+	}
+	if len(c.titleCache) > sessionTitleMaxCacheEntries {
+		for k, entry := range c.titleCache {
+			if !now.Before(entry.expiresAt) {
+				delete(c.titleCache, k)
+			}
+		}
+		if len(c.titleCache) > sessionTitleMaxCacheEntries {
+			clear(c.titleCache)
+		}
+	}
+	for _, id := range ids {
+		title := strings.TrimSpace(titles[id])
+		ttl := sessionTitleNegativeCacheTTL
+		if title != "" {
+			ttl = sessionTitlePositiveCacheTTL
+		}
+		c.titleCache[id] = cachedSessionTitle{
+			title:     title,
+			expiresAt: now.Add(ttl),
+		}
+	}
 }

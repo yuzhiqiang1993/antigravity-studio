@@ -10,17 +10,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
-const (
-	sessionTitlePositiveCacheTTL = 5 * time.Second
-	sessionTitleNegativeCacheTTL = 2 * time.Second
-	sessionTitleMaxCacheEntries  = 2048
-)
-
-type cachedSessionTitle struct {
-	title     string
-	expiresAt time.Time
-}
-
 // EnrichActivityLogsSessionTitles 由应用组合根调用，为单条或批量日志回填可读会话标题（不暴露为 MyGo RPC）。
 func EnrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog) {
 	enrichActivityLogsSessionTitles(s, logs)
@@ -117,8 +106,8 @@ func resolveSessionTitleMap(s *StudioService, requests map[string]string) map[st
 		return result
 	}
 
-	now := s.sessionMgr.now()
-	uncached := s.sessionMgr.collectUncachedTitleIDs(requests, result, now)
+	now := s.sessionMgr.Now()
+	uncached := s.sessionMgr.CollectUncachedTitleIDs(requests, result, now)
 	if len(uncached) == 0 {
 		return result
 	}
@@ -126,38 +115,13 @@ func resolveSessionTitleMap(s *StudioService, requests map[string]string) map[st
 	directTitles := lookupSessionTitlesUncached(s, uncached)
 	resolveMissingParentTitles(s, requests, uncached, result, directTitles, now)
 
-	s.sessionMgr.storeCachedSessionTitles(uncached, directTitles, now)
+	s.sessionMgr.StoreCachedSessionTitles(uncached, directTitles, now)
 	for _, id := range uncached {
 		if title := directTitles[id]; title != "" {
 			result[id] = title
 		}
 	}
 	return result
-}
-
-func (c *sessionCoordinator) collectUncachedTitleIDs(requests, result map[string]string, now time.Time) []string {
-	uncached := make([]string, 0, len(requests))
-	seen := make(map[string]bool, len(requests))
-
-	c.titleCacheMu.Lock()
-	defer c.titleCacheMu.Unlock()
-	if c.titleCache == nil {
-		c.titleCache = make(map[string]cachedSessionTitle)
-	}
-	for id := range requests {
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if entry, ok := c.titleCache[id]; ok && now.Before(entry.expiresAt) {
-			if entry.title != "" {
-				result[id] = entry.title
-			}
-			continue
-		}
-		uncached = append(uncached, id)
-	}
-	return uncached
 }
 
 func resolveMissingParentTitles(
@@ -183,7 +147,7 @@ func resolveMissingParentTitles(
 			continue
 		}
 		parentSeen[parentID] = true
-		cachedParent, hit := s.sessionMgr.getCachedTitle(parentID, now)
+		cachedParent, hit := s.sessionMgr.GetCachedTitle(parentID, now)
 		if hit {
 			if cachedParent != "" {
 				directTitles[parentID] = cachedParent
@@ -195,7 +159,7 @@ func resolveMissingParentTitles(
 
 	if len(parentQueries) > 0 {
 		extraParents := lookupSessionTitlesUncached(s, parentQueries)
-		s.sessionMgr.storeCachedSessionTitles(parentQueries, extraParents, now)
+		s.sessionMgr.StoreCachedSessionTitles(parentQueries, extraParents, now)
 		for pid, title := range extraParents {
 			if title != "" {
 				directTitles[pid] = title
@@ -221,44 +185,6 @@ func resolveTitleParentID(resolver func(string) string, id, hint string) string 
 		parentID = strings.TrimSpace(resolver(id))
 	}
 	return parentID
-}
-
-func (c *sessionCoordinator) getCachedTitle(id string, now time.Time) (string, bool) {
-	c.titleCacheMu.Lock()
-	defer c.titleCacheMu.Unlock()
-	if entry, ok := c.titleCache[id]; ok && now.Before(entry.expiresAt) {
-		return entry.title, true
-	}
-	return "", false
-}
-
-func (c *sessionCoordinator) storeCachedSessionTitles(ids []string, titles map[string]string, now time.Time) {
-	c.titleCacheMu.Lock()
-	defer c.titleCacheMu.Unlock()
-	if c.titleCache == nil {
-		c.titleCache = make(map[string]cachedSessionTitle)
-	}
-	if len(c.titleCache) > sessionTitleMaxCacheEntries {
-		for k, entry := range c.titleCache {
-			if !now.Before(entry.expiresAt) {
-				delete(c.titleCache, k)
-			}
-		}
-		if len(c.titleCache) > sessionTitleMaxCacheEntries {
-			clear(c.titleCache)
-		}
-	}
-	for _, id := range ids {
-		title := strings.TrimSpace(titles[id])
-		ttl := sessionTitleNegativeCacheTTL
-		if title != "" {
-			ttl = sessionTitlePositiveCacheTTL
-		}
-		c.titleCache[id] = cachedSessionTitle{
-			title:     title,
-			expiresAt: now.Add(ttl),
-		}
-	}
 }
 
 // lookupSessionTitlesUncached 定向查询指定会话 ID 的可读标题，不扫描全量历史会话目录。

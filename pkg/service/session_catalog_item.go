@@ -40,7 +40,7 @@ func resolveSessionCandidate(
 	if custom.IsSubagent || subagents[id] || (candidate.index != nil && candidate.index.IsSubagent) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
-	if hasTranscript && s.sessionMgr.transcriptHasSubagentMarker(transcriptPath) {
+	if hasTranscript && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 

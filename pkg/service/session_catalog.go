@@ -92,7 +92,7 @@ func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool)
 		return nil, references.incomplete
 	}
 
-	tokensBySession := s.sessionMgr.querySessionTokenStats(s.activityStore)
+	tokensBySession := s.sessionMgr.QuerySessionTokenStats(s.activityStore)
 	vsCodeHelper := s.vsCodeHelper()
 
 	items := make([]model.SessionItem, 0, len(candidates))

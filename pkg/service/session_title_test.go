@@ -23,6 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -930,7 +931,7 @@ func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) 
 }
 
 func TestSessionCoordinatorCoalescesConcurrentTitleGeneration(t *testing.T) {
-	var coord sessionCoordinator
+	var coord sessionstate.SessionCoordinator
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var runs atomic.Int32
@@ -939,7 +940,7 @@ func TestSessionCoordinatorCoalescesConcurrentTitleGeneration(t *testing.T) {
 	resCh := make(chan []string, 2)
 	for range 2 {
 		go func() {
-			titles, err := coord.runTitleGeneration(t.Context(), "sess-dup", "same-key", func() ([]string, error) {
+			titles, err := coord.RunTitleGeneration(t.Context(), "sess-dup", "same-key", func() ([]string, error) {
 				if runs.Add(1) == 1 {
 					close(started)
 				}
@@ -955,7 +956,7 @@ func TestSessionCoordinatorCoalescesConcurrentTitleGeneration(t *testing.T) {
 	// 同一会话、不同请求键在途时不立即报错，等待前序完成后按新参数执行
 	nextDone := make(chan []string, 1)
 	go func() {
-		titles, err := coord.runTitleGeneration(t.Context(), "sess-dup", "next-key", func() ([]string, error) {
+		titles, err := coord.RunTitleGeneration(t.Context(), "sess-dup", "next-key", func() ([]string, error) {
 			runs.Add(1)
 			return []string{"换一批标题"}, nil
 		})

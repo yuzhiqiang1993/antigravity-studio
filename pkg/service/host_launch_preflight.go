@@ -120,7 +120,7 @@ func isHostManagedForLaunch(s *StudioService, ht model.HostType) bool {
 	if s == nil {
 		return false
 	}
-	for _, h := range s.hostSup.observedSnapshot() {
+	for _, h := range s.hostSup.ObservedSnapshot() {
 		if normalizePreflightHostType(string(h.Type)) == ht {
 			return h.IntegrationState == model.IntegrationManaged
 		}

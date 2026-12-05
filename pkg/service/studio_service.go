@@ -16,6 +16,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sessionstate"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
@@ -59,12 +62,12 @@ type StudioService struct {
 	pricing        pricingCoordinator
 	catalogState   officialCatalogCoordinator
 	upstreamHealth upstreamHealthMonitor
-	hostSup        hostSupervisor
-	hostRoutes     hostRuntimeRouteTracker
+	hostSup        hostroute.HostSupervisor
+	hostRoutes     hostroute.RuntimeRouteTracker
 	hud            composerHUDCoordinator
-	sessionMgr     sessionCoordinator
+	sessionMgr     sessionstate.SessionCoordinator
 	overviewStats  overviewStatsCache
-	updater        *updateManager
+	updater        *updatemgr.Manager
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -278,7 +281,7 @@ func NewStudioServiceWithDependencies(
 		clientRegistry:           clientRegistry,
 		usageRepo:                usageRepo,
 		desktopHost:              deps.DesktopHost,
-		updater:                  newUpdateManager(clientRegistry.GlobalTransport()),
+		updater:                  updatemgr.NewManager(clientRegistry.GlobalTransport()),
 		parentSessionResolver:    resolver,
 		subagentIdentityResolver: identityResolver,
 		pricing:                  pricingCoordinator{catalog: pricingCatalog},

@@ -45,7 +45,7 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
 	defer cancel()
 
-	hostRefs := statedb.CollectHostStateReferences(ctx, &s.sessionMgr.stateRefCache)
+	hostRefs := statedb.CollectHostStateReferences(ctx, &s.sessionMgr.StateRefCache)
 	r.incomplete = hostRefs.Incomplete
 	for id, sources := range hostRefs.ByID {
 		for src := range sources {
@@ -61,7 +61,7 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 		if root.sourceType != model.SessionSourceCLI {
 			continue
 		}
-		cliIDs, cliErr := session.ReadCLIHistoryRefs(ctx, filepath.Join(root.rootDir, "history.jsonl"), &s.sessionMgr.cliHistoryRefCache)
+		cliIDs, cliErr := session.ReadCLIHistoryRefs(ctx, filepath.Join(root.rootDir, "history.jsonl"), &s.sessionMgr.CLIHistoryRefCache)
 		for _, id := range cliIDs {
 			r.add(id, model.SessionSourceCLI)
 		}
