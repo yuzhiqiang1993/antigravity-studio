@@ -77,7 +77,7 @@ export function resolveActivityPurposeMeta(
   label: ActivityLabelLookup,
 ) {
   const purpose = parseActivityPurposeDetail(log);
-  const compressionMetrics = activityCompressionMetrics(log, en);
+  const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const compression = parseCompressionState(log.compression_state);
   const sessionLookupId = (log.session_id || purpose?.parentSessionId || '').trim();
   const sessionTitle =

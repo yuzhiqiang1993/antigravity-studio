@@ -7,7 +7,7 @@ import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
 import { parseCompressionState, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
-import { activityCompressionMetrics, activityCost, activityTimeParts } from './activityRow';
+import { activityCompressionMetrics, activityCost, activityTimeParts, parseActivityPurposeDetail, type ActivityPurposeDetail } from './activityRow';
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
 import { extractActionTarget } from './streamRowActionTarget';
 import { resolveRowSessionFields } from './streamRowSession';
@@ -158,8 +158,12 @@ function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = fals
   };
 }
 
-function resolveTickerMetrics({ dispatch, rawLog, en, modelConfig, officialCatalog }: TickerRowParams, upstreamModel: string) {
-  const compressionMetrics = rawLog ? activityCompressionMetrics(rawLog, en) : null;
+function resolveTickerMetrics(
+  { dispatch, rawLog, en, modelConfig, officialCatalog }: TickerRowParams,
+  upstreamModel: string,
+  purpose: ActivityPurposeDetail | null,
+) {
+  const compressionMetrics = rawLog ? activityCompressionMetrics(rawLog, en, purpose) : null;
   const cost = rawLog ? activityCost(rawLog, en) : null;
 
   const tokenTooltip = [
@@ -208,6 +212,7 @@ function resolveTickerMetrics({ dispatch, rawLog, en, modelConfig, officialCatal
 
 export function buildStreamRowFromTickerDispatch(params: TickerRowParams): ActivityStreamRowItem {
   const { dispatch, rawLog, en, modelConfig } = params;
+  const purpose = rawLog ? parseActivityPurposeDetail(rawLog) : null;
   const modelDisplay = readableModelName(
     dispatch.requestedModel || dispatch.runtimeModel,
     dispatch.official && dispatch.requestedModel ? dispatch.requestedModel : dispatch.displayModel,
@@ -229,13 +234,13 @@ export function buildStreamRowFromTickerDispatch(params: TickerRowParams): Activ
     checkpointIndex: rawLog?.checkpoint_index,
     isCompressionTask: (rawLog?.compression_state || '').trim().toLowerCase() === 'compression_task',
     isSubagent: dispatch.isSubagent,
-    ...resolveRowSessionFields({ ...params, log: rawLog, live: dispatch }),
+    ...resolveRowSessionFields({ ...params, log: rawLog, purpose, live: dispatch }),
 
     displayModel: modelDisplay,
     upstreamModel: upstreamModel || undefined,
     modelTooltip,
     ...resolveTickerRoute(params),
-    ...resolveTickerMetrics(params, upstreamModel),
+    ...resolveTickerMetrics(params, upstreamModel, purpose),
 
     errorMessage: rawLog?.error_message,
   };

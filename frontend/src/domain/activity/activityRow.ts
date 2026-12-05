@@ -231,9 +231,9 @@ export function activityCompressionMetrics(
   log: Pick<ActivityLog, 'compression_state' | 'checkpoint_index' | 'extra_metadata_json'> &
     Partial<ActivityTokenFields>,
   en = false,
+  detail = parseActivityPurposeDetail(log),
 ): ActivityCompressionMetrics | null {
   const state = (log.compression_state || '').trim().toLowerCase();
-  const detail = parseActivityPurposeDetail(log);
   const isTask = state === 'compression_task';
   const justHappened = detail?.compressionJustHappened === true;
 
@@ -439,7 +439,7 @@ export function activityPurposeSummary(
     if (detail?.parentSessionId) {
       parts.push(en ? `Session ${detail.parentSessionId.slice(0, 8)}` : `会话 ${detail.parentSessionId.slice(0, 8)}`);
     }
-    const metrics = activityCompressionMetrics(log, en);
+    const metrics = activityCompressionMetrics(log, en, detail);
     if (metrics?.summaryLabel) {
       parts.push(metrics.summaryLabel);
     }
@@ -447,7 +447,7 @@ export function activityPurposeSummary(
   }
 
   if (state === 'compressed' && detail?.compressionJustHappened) {
-    const metrics = activityCompressionMetrics(log, en);
+    const metrics = activityCompressionMetrics(log, en, detail);
     if (metrics?.summaryLabel) {
       return en ? `Compressed · ${metrics.summaryLabel}` : `压缩续接 · ${metrics.summaryLabel}`;
     }

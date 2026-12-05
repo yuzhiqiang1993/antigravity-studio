@@ -20,6 +20,7 @@ import {
   activityTimeParts,
   activityTokenTooltip,
   activityTotalTokens,
+  parseActivityPurposeDetail,
 } from './activityRow';
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
 import { extractActionTarget } from './streamRowActionTarget';
@@ -145,7 +146,8 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   );
   const clientInfo = classifyClientSource(log.client_source);
   const firstTokenMs = activityFirstOutputMs(log);
-  const compressionMetrics = activityCompressionMetrics(log, en);
+  const purpose = parseActivityPurposeDetail(log);
+  const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
 
   const hostEmail = log.host_account_email?.trim() ? displayEmail(log.host_account_email) : null;
@@ -163,7 +165,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     checkpointIndex: log.checkpoint_index,
     isCompressionTask,
     isSubagent: log.is_subagent,
-    ...resolveRowSessionFields({ ...params, live: activeSession }),
+    ...resolveRowSessionFields({ ...params, purpose, live: activeSession }),
 
     displayModel: modelDisplay,
     upstreamModel: upstream || undefined,
