@@ -5,6 +5,7 @@ import type { I18nKey } from '../i18n/types';
 import {
   DEFAULT_ACCOUNT_POOL_STRATEGY,
   accountPoolStrategyLabel,
+  normalizeAccountPoolStrategy,
   type AccountPoolRelayStrategy,
 } from '../utils/accountPoolStrategy';
 
@@ -114,22 +115,11 @@ const STRATEGY_SUMMARY_KEYS: Record<AccountPoolRelayStrategy, I18nKey> = {
   ROUND_ROBIN: 'trayStrategySummaryRoundRobin',
 };
 
-export function normalizePoolStrategy(
-  strategy: string | null | undefined
-): AccountPoolRelayStrategy {
-  const raw = (strategy ?? '').trim().toUpperCase();
-  if (raw === 'SWRR' || raw === 'ROUND_ROBIN') return 'ROUND_ROBIN';
-  if (raw === 'RESET_FIRST') return 'RESET_FIRST';
-  if (raw === 'STICKY_SESSION') return 'STICKY_SESSION';
-  if (raw === 'FAILOVER_RELAY') return 'FAILOVER_RELAY';
-  return DEFAULT_ACCOUNT_POOL_STRATEGY;
-}
-
 export function resolvePoolStrategyDisplay(
   strategy: string | null | undefined,
   language: TrayLanguage
 ): { label: string; summary: string } {
-  const normalized = normalizePoolStrategy(strategy);
+  const normalized = normalizeAccountPoolStrategy(strategy);
   const label = accountPoolStrategyLabel(normalized, undefined, language);
   return {
     label,

@@ -83,7 +83,8 @@ function bindStoreEvents() {
   });
 
   // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
-  const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged(() => {
+  const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
+    useOverviewStore.getState().setHostActiveEmails(emails);
     if (isDocumentHidden()) return;
     useOverviewStore.getState().fetchSummary();
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
@@ -93,6 +94,7 @@ function bindStoreEvents() {
   const cancelHostStatus = StudioEvents.onHostStatusChanged((event) => {
     if (isDocumentHidden()) return;
     useOverviewStore.getState().handleHostStatusChanged(event);
+    void useOverviewStore.getState().fetchHostActiveEmails().catch(() => {});
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
   });
 
@@ -171,6 +173,7 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
     // 聚焦恢复时强制刷新宿主缓存、总览快照与目录来源状态
     useOverviewStore.getState().fetchSummary();
     useOverviewStore.getState().fetchHosts(true).catch(() => {});
+    void useOverviewStore.getState().fetchHostActiveEmails().catch(() => {});
     void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
     // 窗口回前台时按 30 分钟冷却静默复查更新（覆盖休眠唤醒与刚发版场景）；
@@ -297,6 +300,7 @@ export function useAppRuntime({
 
   const loadData = useCallback(() => {
     useOverviewStore.getState().fetchSummary();
+    void useOverviewStore.getState().fetchHostActiveEmails().catch(() => {});
     useAccountStore.getState().fetchAccounts();
     useAccountStore.getState().fetchCustomTags();
     useAccountStore.getState().fetchSuppressedHostSyncEmails();

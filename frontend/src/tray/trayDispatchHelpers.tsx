@@ -1,8 +1,5 @@
 import React from 'react';
-import { StudioTierBadge } from '../components/StudioTierBadge';
 import { familyQuotaBuckets, lowestQuota } from '../domain/quota/quotaBuckets';
-import { resolveAccountTierBadge, tierBadgeStyle } from '../domain/quota/tierBadgeStyle';
-import type { ResolvedTier } from '../domain/quota/tierResolver';
 import { quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
 import type {
   AccountInfo,
@@ -26,24 +23,6 @@ export {
   type TrayDispatchRowItemProps,
 };
 
-export function normalizeExcludedSet(
-  excludedIds: string[] | undefined,
-  accounts: AccountInfo[],
-): Set<string> {
-  const byEmail = new Map(
-    accounts.map((account) => [
-      String(account.profile?.email || '').trim().toLowerCase(),
-      account.id,
-    ]),
-  );
-  return new Set(
-    (excludedIds || [])
-      .map((raw) => String(raw || '').trim())
-      .filter(Boolean)
-      .map((id) => byEmail.get(id.toLowerCase()) || id),
-  );
-}
-
 export function formatSlotPercent(slot: ModelQuotaInfo): number {
   if (slot.isExhausted) return 0;
   if (typeof slot.remainingFraction === 'number' && Number.isFinite(slot.remainingFraction)) {
@@ -55,34 +34,6 @@ export function formatSlotPercent(slot: ModelQuotaInfo): number {
     return Math.round(Math.max(0, Math.min(100, slot.percentage)));
   }
   return 0;
-}
-
-export function renderTierBadge(
-  tier: ResolvedTier | null,
-  options?: {
-    snapshot?: AccountQuotaSnapshot;
-    fallbackTier?: string | null;
-    isDark?: boolean;
-    size?: 'xs' | 'sm' | 'md';
-  },
-) {
-  if (!tier && !options?.snapshot && !options?.fallbackTier) return null;
-  const isDark = options?.isDark === true;
-  const badge = options?.snapshot
-    ? resolveAccountTierBadge(options.snapshot, options.fallbackTier ?? tier, isDark)
-    : null;
-  const finalTier = badge?.tier ?? tier;
-  if (!finalTier) return null;
-  const label =
-    finalTier === 'ULTRA'
-      ? 'Ultra'
-      : finalTier === 'ENTERPRISE'
-        ? 'Enterprise'
-        : finalTier === 'PRO'
-          ? 'Pro'
-          : 'Free';
-  const style = badge?.style ?? tierBadgeStyle(finalTier, isDark);
-  return <StudioTierBadge tier={finalTier} label={label} style={style} size={options?.size ?? 'xs'} />;
 }
 
 export interface QuotaSummaryDisplay {

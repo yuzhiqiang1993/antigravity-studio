@@ -10,6 +10,7 @@ import type {
 import { StudioApi, requireHostStatuses } from '../ipc/bindings';
 import { normalizeHostKey } from '../domain/topology/types';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
+import { formatErrorMessage } from '../utils/errorMessage';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useInFlightSessionStore } from './useInFlightSessionStore';
 
@@ -103,6 +104,8 @@ export interface OverviewState {
   /** 首次宿主探测已结束（成功或失败）；安装态只能依据 hosts 中的记录。 */
   hostsLoaded: boolean;
   hostsError: string | null;
+  hostActiveEmails: Record<string, string>;
+  hostActiveEmailsLoaded: boolean;
   recentLogs: ActivityLog[];
   /** 进行中的 fetchRecentLogs 期间实时推送的日志合流缓冲（随 setState(initial, true) 自动复位）。 */
   _logsDuringRefresh: ActivityLog[] | null;
@@ -113,6 +116,8 @@ export interface OverviewState {
   fetchOverviewData: () => Promise<void>;
   /** Background-safe: resolves with the diagnostic error, or null on success. */
   fetchHosts: (fresh?: boolean) => Promise<string | null>;
+  fetchHostActiveEmails: () => Promise<Record<string, string>>;
+  setHostActiveEmails: (emails: Record<string, string>) => void;
   /** Force or cached host version check against official upstream endpoints. */
   checkHostVersions: (force?: boolean) => Promise<string | null>;
   fetchRecentLogs: () => Promise<void>;
@@ -127,6 +132,14 @@ interface OverviewStoreGuards {
   recentLogsGuard: ReturnType<typeof createLatestRequestGuard>;
   // Both snapshot endpoints write hosts; only the latest-started request may commit them.
   hostsGuard: ReturnType<typeof createLatestRequestGuard>;
+  hostActiveEmailsGuard: ReturnType<typeof createLatestRequestGuard>;
+}
+
+function hostEmailsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key) => a[key] === b[key]);
 }
 
 function commitHosts(
@@ -144,7 +157,7 @@ function commitHosts(
 const createSnapshotActions = (
   guards: OverviewStoreGuards,
   ...[set, get]: Parameters<ActionSlice<OverviewState, 'fetchSummary'>>
-): Pick<OverviewState, 'fetchSummary' | 'fetchOverviewData' | 'fetchHosts' | 'checkHostVersions'> => ({
+): Pick<OverviewState, 'fetchSummary' | 'fetchOverviewData' | 'fetchHosts' | 'fetchHostActiveEmails' | 'setHostActiveEmails' | 'checkHostVersions'> => ({
   fetchSummary: async () => {
     const request = guards.summaryGuard.next();
     try {
@@ -176,7 +189,7 @@ const createSnapshotActions = (
     } catch (e) {
       console.error('[useOverviewStore] fetchOverviewData error:', e);
       if (guards.hostsGuard.isCurrent(request)) {
-        set({ hostsLoaded: true, hostsError: e instanceof Error ? e.message : String(e) });
+        set({ hostsLoaded: true, hostsError: formatErrorMessage(e) });
       }
     }
   },
@@ -191,10 +204,33 @@ const createSnapshotActions = (
       return null;
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
-      const error = e instanceof Error ? e.message : String(e);
+      const error = formatErrorMessage(e);
       if (guards.hostsGuard.isCurrent(request)) set({ hostsLoaded: true, hostsError: error });
       return error;
     }
+  },
+
+  fetchHostActiveEmails: async () => {
+    const request = guards.hostActiveEmailsGuard.next();
+    const emails = (await StudioApi.getHostActiveEmails()) || {};
+    if (guards.hostActiveEmailsGuard.isCurrent(request)) {
+      set((state) =>
+        state.hostActiveEmailsLoaded && hostEmailsEqual(state.hostActiveEmails, emails)
+          ? state
+          : { hostActiveEmails: emails, hostActiveEmailsLoaded: true }
+      );
+    }
+    return emails;
+  },
+
+  setHostActiveEmails: (emails: Record<string, string>) => {
+    guards.hostActiveEmailsGuard.invalidate();
+    const next = emails || {};
+    set((state) =>
+      state.hostActiveEmailsLoaded && hostEmailsEqual(state.hostActiveEmails, next)
+        ? state
+        : { hostActiveEmails: next, hostActiveEmailsLoaded: true }
+    );
   },
 
   checkHostVersions: async (force: boolean = false) => {
@@ -208,7 +244,7 @@ const createSnapshotActions = (
       return null;
     } catch (e) {
       console.error('[useOverviewStore] checkHostVersions error:', e);
-      return e instanceof Error ? e.message : String(e);
+      return formatErrorMessage(e);
     }
   },
 });
@@ -403,12 +439,15 @@ export const useOverviewStore = create<OverviewState>()((...args) => {
     summaryGuard: createLatestRequestGuard(),
     recentLogsGuard: createLatestRequestGuard(),
     hostsGuard: createLatestRequestGuard(),
+    hostActiveEmailsGuard: createLatestRequestGuard(),
   };
   return {
     summary: null,
     hosts: [],
     hostsLoaded: false,
     hostsError: null,
+    hostActiveEmails: {},
+    hostActiveEmailsLoaded: false,
     recentLogs: [],
     _logsDuringRefresh: null,
     _hostProxyOperations: {},

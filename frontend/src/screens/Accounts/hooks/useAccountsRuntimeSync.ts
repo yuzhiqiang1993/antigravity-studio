@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AccountInfo, ActiveSessionTrack, HostDetailedStatus, RelayServingAssignment } from '../../../types';
 import {
   StudioApi,
@@ -32,8 +32,14 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
   const activeSessionSnapshotState = useActiveSessionSnapshot();
   const { activeSessions } = activeSessionSnapshotState;
 
-  const hostEmailSnapshotState = useHostEmailSnapshot(props);
-  const { refreshHostActiveEmails, hostEmailSnapshotVersion, setHostActiveEmails, resolvedHostEmails } = hostEmailSnapshotState;
+  const hostActiveEmails = useOverviewStore((state) => state.hostActiveEmails);
+  const refreshHostActiveEmails = useCallback(async () => {
+    await useOverviewStore.getState().fetchHostActiveEmails();
+  }, []);
+  const resolvedHostEmails = useMemo(
+    () => resolveAccountHostEmails(hostActiveEmails, props.hosts),
+    [hostActiveEmails, props.hosts]
+  );
 
   const [claudeScreeningProgress, setClaudeScreeningProgress] = useState<ClaudeScreeningProgress | null>(null);
   const [accountWakeProgress, setAccountWakeProgress] = useState<BackendWakeProgress | null>(null);
@@ -67,16 +73,6 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
       .then(() => refreshHostsAndSessions())
       .catch(() => refreshHostsAndSessions());
 
-    const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
-      if (disposed) return;
-      void refreshHostActiveEmails().catch(() => { });
-    });
-    const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
-      if (disposed) return;
-      ++hostEmailSnapshotVersion.current;
-      setHostActiveEmails(emails);
-    });
-
     const unlistenScreening = StudioEvents.onClaudeScreeningProgress((p: ClaudeScreeningProgress) => {
       if (!disposed && p) setClaudeScreeningProgress(p);
     });
@@ -93,10 +89,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
 
     return () => {
       disposed = true;
-      ++hostEmailSnapshotVersion.current;
       if (typeof unlistenServing === 'function') unlistenServing();
-      if (typeof unlistenHosts === 'function') unlistenHosts();
-      if (typeof unlistenActiveEmails === 'function') unlistenActiveEmails();
       if (typeof unlistenScreening === 'function') unlistenScreening();
       if (typeof unlistenWake === 'function') unlistenWake();
     };
@@ -197,21 +190,4 @@ function useAccountsVisibilityResume(options: {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [refreshServingState, refreshHostActiveEmails, setClaudeScreeningProgress, setAccountWakeProgress]);
-}
-
-function useHostEmailSnapshot(
-  { hosts }: UseAccountsRuntimeSyncOptions
-) {
-  const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
-  const resolvedHostEmails = useMemo(
-    () => resolveAccountHostEmails(hostActiveEmails, hosts),
-    [hostActiveEmails, hosts]
-  );
-  const hostEmailSnapshotVersion = useRef(0);
-  const refreshHostActiveEmails = useCallback(async () => {
-    const version = ++hostEmailSnapshotVersion.current;
-    const emails = await StudioApi.getHostActiveEmails();
-    if (version === hostEmailSnapshotVersion.current) setHostActiveEmails(emails);
-  }, []);
-  return { refreshHostActiveEmails, hostEmailSnapshotVersion, setHostActiveEmails, resolvedHostEmails };
 }

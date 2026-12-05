@@ -2,7 +2,11 @@ import React, { useMemo, useRef, useState, useCallback } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { ActiveSessionInput, ActivityLog, HostDetailedStatus, SystemSummary } from '../../../types';
-import { normalizeTopologySessions, type HostKey } from '../../../domain/topology/types';
+import {
+  normalizeTopologySessionsWithCache,
+  type HostKey,
+  type TopologySession,
+} from '../../../domain/topology/types';
 import { useTopologyStageModel } from './useTopologyStageModel';
 import { useTopologyStageLayout } from './useTopologyStageLayout';
 import { useTopologyMeasurements, type StageMeasurementOptions } from './useTopologyMeasurements';
@@ -36,7 +40,7 @@ export interface OverviewTopologySectionProps extends Partial<HostChannelControl
 const EMPTY_RECENT_LOGS: ActivityLog[] = [];
 
 const ConnectedTopologyTickerBar: React.FC<{
-  activeSessions: ReturnType<typeof normalizeTopologySessions>;
+  activeSessions: TopologySession[];
   propRecentLogs?: ActivityLog[];
   summaryRecentLogs?: ActivityLog[];
   proxyPort: number;
@@ -57,7 +61,7 @@ interface OverviewTopologyStageProps extends HostChannelControls {
   containerRef: React.RefObject<HTMLDivElement | null>;
   motionSyncRef: React.MutableRefObject<((durationMs: number) => void) | null>;
   hosts: HostDetailedStatus[];
-  normalizedSessions: ReturnType<typeof normalizeTopologySessions>;
+  normalizedSessions: TopologySession[];
   summary: OverviewTopologySectionProps['summary'];
   isDark: boolean;
   isPrivacy: boolean;
@@ -209,24 +213,10 @@ function useOverviewSessions(rawSessionsProp: OverviewTopologySectionProps['acti
   const rawSessions = rawSessionsProp ?? storeActiveSessions;
   const startedAtMapRef = useRef<Map<string, number>>(new Map());
 
-  return useMemo(() => {
-    const now = Date.now();
-    const map = startedAtMapRef.current;
-    const activeIds = new Set<string>();
-    const sessions = normalizeTopologySessions(rawSessions, (requestId, elapsedSeconds) => {
-      const key = requestId || 'default';
-      activeIds.add(key);
-      const cached = map.get(key);
-      if (cached !== undefined) return cached;
-      const estimated = Math.max(0, now - Math.max(0, elapsedSeconds) * 1000);
-      map.set(key, estimated);
-      return estimated;
-    });
-    for (const key of map.keys()) {
-      if (!activeIds.has(key)) map.delete(key);
-    }
-    return sessions;
-  }, [rawSessions]);
+  return useMemo(
+    () => normalizeTopologySessionsWithCache(rawSessions, startedAtMapRef.current),
+    [rawSessions],
+  );
 }
 
 export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = ({

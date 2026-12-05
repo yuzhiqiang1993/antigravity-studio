@@ -5,6 +5,7 @@ import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
 import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
+import { formatErrorMessage } from '../utils/errorMessage';
 import { getUpdateAssetPresentation } from '../utils/updatePresentation';
 
 const storeMessage = (
@@ -74,12 +75,6 @@ function emptyUpdateFields(): UpdateFields {
 
 // 单调递增版本号，防止滞后返回的快照查询覆写更新鲜的实时事件或乐观下载态。
 let downloadStateSeq = 0;
-
-function resolveErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) return err.message;
-  if (typeof err === 'string' && err) return err;
-  return fallback;
-}
 
 function stripUpdateErrorTag(message: string): string {
   return message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
@@ -249,7 +244,7 @@ const createDialogActions: ActionSlice<UpdateStore,
       } catch (err: unknown) {
         set({
           updateRestrictedError: stripUpdateErrorTag(
-            resolveErrorMessage(err, storeMessage('storeUpdateCheckFailed')),
+            formatErrorMessage(err, storeMessage('storeUpdateCheckFailed')),
           ),
         });
       }
@@ -371,7 +366,7 @@ const createDownloadActions: ActionSlice<UpdateStore,
         downloadStateSeq++;
         set({ downloadState: latest?.status ? latest : prevState });
       }
-      notify.error(resolveErrorMessage(err, storeMessage('storeUpdateStartDownloadFailed')));
+      notify.error(formatErrorMessage(err, storeMessage('storeUpdateStartDownloadFailed')));
     } finally {
       set({ startingDownload: false });
     }
@@ -385,7 +380,7 @@ const createDownloadActions: ActionSlice<UpdateStore,
     } catch (err: unknown) {
       notify.error(
         storeMessage('storeUpdateCancelDownloadFailed', {
-          error: resolveErrorMessage(err, 'Unknown error'),
+          error: formatErrorMessage(err, 'Unknown error'),
         }),
       );
     } finally {
@@ -404,7 +399,7 @@ const createInstallActions: ActionSlice<UpdateStore,
       await StudioApi.autoInstallUpdate();
       // 成功后后端短暂延迟即自动退出应用，由安装接力脚本覆盖并重启。
     } catch (err: unknown) {
-      const error = resolveErrorMessage(err, 'Unknown error');
+      const error = formatErrorMessage(err, 'Unknown error');
       const currentStatus = get().downloadState.status;
       set({
         installing: false,
@@ -423,7 +418,7 @@ const createInstallActions: ActionSlice<UpdateStore,
       await StudioApi.installUpdate();
       set({ installerLaunched: true, autoInstallError: null });
     } catch (err: unknown) {
-      const error = resolveErrorMessage(err, 'Unknown error');
+      const error = formatErrorMessage(err, 'Unknown error');
       notify.error(storeMessage('storeUpdateLaunchInstallerFailed', { error }));
     } finally {
       set({ launchingInstaller: false });
@@ -437,7 +432,7 @@ const createInstallActions: ActionSlice<UpdateStore,
       await StudioApi.quitAfterUpdate();
     } catch (err: unknown) {
       set({ quittingForUpdate: false });
-      const error = resolveErrorMessage(err, 'Unknown error');
+      const error = formatErrorMessage(err, 'Unknown error');
       notify.error(storeMessage('storeUpdateQuitFailed', { error }));
     }
   },
@@ -481,7 +476,7 @@ const createCheckActions: ActionSlice<UpdateStore,
         ...(isManual ? { showUpdateDialog: true } : {}),
       }));
     } catch (err: unknown) {
-      const message = resolveErrorMessage(err, storeMessage('storeUpdateCheckFailed'));
+      const message = formatErrorMessage(err, storeMessage('storeUpdateCheckFailed'));
       const isRateLimited = message.includes('[rate_limited]');
       const displayMessage = stripUpdateErrorTag(message);
       set({

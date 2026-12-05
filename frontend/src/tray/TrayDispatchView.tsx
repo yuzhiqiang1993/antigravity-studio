@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Activity, Info, Layers } from 'lucide-react';
-import { relayCandidateSelectionState } from '../domain/quota/accountPoolRelayLogic';
-import { resolveAccountTier } from '../domain/quota/tierResolver';
+import { ResolvedAccountTierBadge } from '../components/ResolvedAccountTierBadge';
+import {
+  normalizeExcludedAccountIDs,
+  relayCandidateSelectionState,
+} from '../domain/quota/accountPoolRelayLogic';
 import { calculatePoolQuotaSummaries } from '../domain/quota/types';
 import { buildTickerAttributions } from '../domain/topology/tickerAttribution';
 import { maskOverviewEmail, type TopologySession } from '../domain/topology/types';
@@ -20,9 +23,7 @@ import {
 } from './trayTokens';
 import {
   buildAccountQuotaDisplay,
-  normalizeExcludedSet,
   PoolWindowValue,
-  renderTierBadge,
   TrayDispatchRowItem,
 } from './trayDispatchHelpers';
 
@@ -45,7 +46,7 @@ interface TrayDispatchViewProps {
 
 function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchViewProps) {
   const excludedSet = useMemo(
-    () => normalizeExcludedSet(excludedAccountIds, accounts),
+    () => normalizeExcludedAccountIDs(excludedAccountIds, accounts),
     [excludedAccountIds, accounts]
   );
 
@@ -170,10 +171,6 @@ function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEma
     return buildAccountQuotaDisplay(hostAccount, quotas[hostAccount.id], copy);
   }, [hostAccount, quotas, copy]);
 
-  const hostTier = useMemo(() => {
-    if (!hostAccount) return null;
-    return resolveAccountTier(quotas[hostAccount.id]);
-  }, [hostAccount, quotas]);
   const hostQuotaColorStyle: React.CSSProperties =
     hostQuotaDisplay?.tone === 'error'
       ? { color: 'var(--studio-text-error)' }
@@ -201,11 +198,14 @@ function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEma
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {renderTierBadge(hostTier, {
-          snapshot: hostAccount ? quotas[hostAccount.id] : undefined,
-          fallbackTier: hostAccount?.profile?.tier,
-          isDark,
-        })}
+        {hostAccount && (
+          <ResolvedAccountTierBadge
+            account={hostAccount}
+            snapshot={quotas[hostAccount.id] ?? null}
+            isDark={isDark}
+            size="xs"
+          />
+        )}
         {hostQuotaDisplay && (
           <span
             className="text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0"
@@ -386,14 +386,14 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
       (dispatch.accountId ? accounts.find((a) => a.id === dispatch.accountId) : undefined) ??
       (rawEmail ? accounts.find((a) => a.profile?.email?.trim().toLowerCase() === rawEmail) : undefined);
     if (!matched) return null;
-    const snap = quotas[matched.id];
-    if (!snap && !matched.profile?.tier) return null;
-    return renderTierBadge(resolveAccountTier(snap), {
-      snapshot: snap,
-      fallbackTier: matched.profile?.tier,
-      isDark,
-      size: 'xs',
-    });
+    return (
+      <ResolvedAccountTierBadge
+        account={matched}
+        snapshot={quotas[matched.id] ?? null}
+        isDark={isDark}
+        size="xs"
+      />
+    );
   };
 
   // 复用 Overview 权威调度归因构建器（融合在途会话与最近已完成日志，按时间倒序）
