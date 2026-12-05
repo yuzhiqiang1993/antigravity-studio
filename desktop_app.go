@@ -100,8 +100,6 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		service.ApplyLightweightGCProfile()
 	}
 
-	app.startActivityEnricher()
-
 	proxyServer := proxy.NewServer(
 		configStore,
 		accountStore,
@@ -133,6 +131,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		},
 	)
 	service.RegisterProcessDefaultUserAgentProvider(app.studioService)
+	app.startActivityEnricher()
 
 	app.sessionBroadcaster = service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), app.eventBus)
 	app.trimmer = newMemoryTrimmer(app.isQuitting.Load, app.hasVisibleSurface)

@@ -90,15 +90,9 @@ func routingStrategySummaryName(s *StudioService) string {
 	if s.accountPool == nil {
 		return "故障转移"
 	}
-	switch s.accountPool.GetStrategy() {
-	case model.StrategyResetFirst:
-		return "重置优先"
-	case model.StrategyFailoverRelay:
-		return "故障转移"
-	case model.StrategyStickySession:
-		return "粘性会话"
-	case model.StrategyRoundRobin:
-		return "负载均衡"
+	switch strategy := s.accountPool.GetStrategy(); strategy {
+	case model.StrategyResetFirst, model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyRoundRobin:
+		return model.SelectionStrategyDisplayName(strategy)
 	default:
 		return "故障转移"
 	}

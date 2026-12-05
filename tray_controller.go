@@ -52,14 +52,12 @@ type trayController struct {
 	flyoutMu           sync.Mutex
 	flyout             *mygo.Window
 	flyoutRecovery     *pageRecoveryGuard
-	flyoutCreating     bool
 	flyoutIdleTimer    *time.Timer
 	flyoutSeq          uint64
 	mainFlyoutWidth    int
 	mainFlyoutHeight   int
 	menuFlyout         *mygo.Window
 	menuFlyoutRecovery *pageRecoveryGuard
-	menuFlyoutCreating bool
 	menuFlyoutReady    bool
 	menuFlyoutSeq      uint64
 	menuFlyoutWidth    int

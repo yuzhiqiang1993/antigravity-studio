@@ -444,12 +444,6 @@ func applyTokenUpdate(accounts []model.AccountInfo, activeID string, idx int, to
 	return accounts, nextActiveID
 }
 
-// MarkAccountError 将账号标记为 ERROR 并记录错误原因（对齐 AccountStore.markAccountError）。
-// 账号不存在时静默成功，避免巡检循环因个别脏数据中断。
-func (s *AccountStore) MarkAccountError(email string, errorMessage string) error {
-	return s.MarkAccountStatus(email, model.AccountStatusError, &errorMessage)
-}
-
 // MarkAccountStatus 按 ID 或邮箱更新账号状态与错误信息，errorMessage 传 nil 表示清除。
 // 状态未变化时跳过落盘，供配额巡检与续签自愈反复调用。
 func (s *AccountStore) MarkAccountStatus(idOrEmail string, status model.AccountStatus, errorMessage *string) error {

@@ -40,6 +40,25 @@ const (
 	StrategyRoundRobin    AccountSelectionStrategy = "ROUND_ROBIN"
 )
 
+// SelectionStrategyDisplayName 返回账号池调度策略的标准中文名称。
+func SelectionStrategyDisplayName(s AccountSelectionStrategy) string {
+	switch s {
+	case StrategyFailoverRelay:
+		return "故障转移"
+	case StrategyResetFirst:
+		return "重置优先"
+	case StrategyStickySession:
+		return "粘性会话"
+	case StrategyRoundRobin:
+		return "负载均衡"
+	default:
+		if s == "" {
+			return "故障转移"
+		}
+		return string(s)
+	}
+}
+
 // AccountDecisionContext 调度决策输入上下文
 type AccountDecisionContext struct {
 	ModelID          string   `json:"model_id"`

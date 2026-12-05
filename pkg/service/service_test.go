@@ -236,14 +236,6 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	if svc.hostSup.watcher != nil || svc.hostSup.reconcilerStop != nil {
 		t.Fatal("constructor started host background work")
 	}
-	if svc.lifecycle.prunerStopCh == nil {
-		t.Fatal("constructor did not initialize pruner stop channel")
-	}
-	select {
-	case <-svc.lifecycle.prunerStopCh:
-		t.Fatal("constructor closed pruner stop channel")
-	default:
-	}
 	if svc.paths != paths || svc.eventBus != bus || svc.pricing.catalog != pricing {
 		t.Fatal("constructor did not retain injected process dependencies")
 	}
@@ -549,11 +541,6 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 	case <-firstCtx.Done():
 	default:
 		t.Fatal("Close did not cancel lifecycle context")
-	}
-	select {
-	case <-svc.lifecycle.prunerStopCh:
-	default:
-		t.Fatal("Close did not close pruner stop channel")
 	}
 
 	StartStudioService(svc)

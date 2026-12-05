@@ -21,14 +21,13 @@ func shouldSkipAutoBackgroundTasks() bool {
 // serviceLifecycle 集中管理 StudioService 的启动、关闭、父上下文与后台协程计数，
 // 消除分散在各 RPC/同步文件中的重复锁+WaitGroup 样板。
 type serviceLifecycle struct {
-	mu           sync.Mutex
-	ctx          context.Context
-	cancel       context.CancelFunc
-	started      bool
-	closed       bool
-	closeDone    chan struct{}
-	wg           sync.WaitGroup
-	prunerStopCh chan struct{}
+	mu        sync.Mutex
+	ctx       context.Context
+	cancel    context.CancelFunc
+	started   bool
+	closed    bool
+	closeDone chan struct{}
+	wg        sync.WaitGroup
 }
 
 func (l *serviceLifecycle) beginStart() (context.Context, bool) {
@@ -39,9 +38,6 @@ func (l *serviceLifecycle) beginStart() (context.Context, bool) {
 	}
 	if l.ctx == nil {
 		l.ctx, l.cancel = context.WithCancel(context.Background())
-	}
-	if l.prunerStopCh == nil {
-		l.prunerStopCh = make(chan struct{})
 	}
 	l.started = true
 	return l.ctx, true
@@ -60,9 +56,6 @@ func (l *serviceLifecycle) beginClose() (cancel context.CancelFunc, done chan st
 	}
 	l.closed = true
 	cancel = l.cancel
-	if l.prunerStopCh != nil {
-		close(l.prunerStopCh)
-	}
 	l.mu.Unlock()
 	return cancel, done, true
 }
@@ -86,15 +79,6 @@ func (l *serviceLifecycle) operationContext() context.Context {
 		return l.ctx
 	}
 	return context.Background()
-}
-
-func (l *serviceLifecycle) prunerStop() <-chan struct{} {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.prunerStopCh == nil {
-		l.prunerStopCh = make(chan struct{})
-	}
-	return l.prunerStopCh
 }
 
 // addTrackedDirect 仅供 start() 持有或启动阶段直接受管后台循环使用。

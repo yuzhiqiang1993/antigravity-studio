@@ -38,7 +38,9 @@ func getHosts(s *StudioService, fresh bool) []model.HostDetailedStatus {
 
 func syncHostCustomPaths(s *StudioService) {
 	if s.hostManager != nil && s.configStore != nil {
-		s.hostManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			s.hostManager.SetCustomPaths(snap.CustomHostPaths)
+		}
 	}
 }
 

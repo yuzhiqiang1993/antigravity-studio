@@ -109,13 +109,9 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 		c.flyoutMu.Unlock()
 		return f
 	}
-	c.flyoutCreating = true
 	c.flyoutMu.Unlock()
 
 	if c.tray == nil {
-		c.flyoutMu.Lock()
-		c.flyoutCreating = false
-		c.flyoutMu.Unlock()
 		return nil
 	}
 
@@ -155,7 +151,6 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 	var redundant *mygo.Window
 	var prevGuard *pageRecoveryGuard
 	c.flyoutMu.Lock()
-	c.flyoutCreating = false
 	c.flyoutSeq++
 	if c.flyout != nil && !c.flyout.IsDestroyed() {
 		redundant = flyout
@@ -190,14 +185,10 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 		c.flyoutMu.Unlock()
 		return mf
 	}
-	c.menuFlyoutCreating = true
 	c.menuFlyoutReady = false
 	c.flyoutMu.Unlock()
 
 	if c.tray == nil {
-		c.flyoutMu.Lock()
-		c.menuFlyoutCreating = false
-		c.flyoutMu.Unlock()
 		return nil
 	}
 
@@ -236,7 +227,6 @@ func (c *trayController) ensureMenuFlyout() *mygo.Window {
 	var redundant *mygo.Window
 	var prevGuard *pageRecoveryGuard
 	c.flyoutMu.Lock()
-	c.menuFlyoutCreating = false
 	c.menuFlyoutSeq++
 	if c.menuFlyout != nil && !c.menuFlyout.IsDestroyed() {
 		redundant = mf

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -35,8 +34,6 @@ type ActivityStore struct {
 	writeDB         *sql.DB // 独立单连接写句柄，避免读查询占满连接池阻塞落盘并稳定维护 WAL 上限
 	path            string
 	queue           chan logItem
-	ctx             context.Context
-	cancel          context.CancelFunc
 	wg              sync.WaitGroup
 	closeOnce       sync.Once
 	mu              sync.RWMutex
@@ -123,7 +120,6 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 		path:    dbPath,
 		queue:   make(chan logItem, 2000),
 	}
-	store.ctx, store.cancel = context.WithCancel(context.Background())
 
 	if err := store.initTables(); err != nil {
 		_ = db.Close()

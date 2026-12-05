@@ -69,9 +69,9 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		}
 	})
 
-	if s.usageRepo != nil {
+	if s.currentUsageRepo() != nil {
 		s.lifecycle.goTracked(func() {
-			if s.configStore != nil && s.configStore.Get().LightweightMode {
+			if s.configStore != nil && s.configStore.ReadOnlySnapshot().LightweightMode {
 				return
 			}
 			timer := time.NewTimer(300 * time.Millisecond)
@@ -84,7 +84,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if s.configStore != nil && s.configStore.Get().LightweightMode {
+			if s.configStore != nil && s.configStore.ReadOnlySnapshot().LightweightMode {
 				return
 			}
 			if _, err := s.GetUsageStats("today", nil, nil); err != nil {
@@ -140,8 +140,8 @@ func (s *StudioService) close() {
 	if s.cdpManager != nil {
 		s.cdpManager.Close()
 	}
-	if s.usageRepo != nil {
-		_ = s.usageRepo.Close()
+	if repo := s.currentUsageRepo(); repo != nil {
+		_ = repo.Close()
 	}
 	if s.accountPool != nil {
 		s.accountPool.Close()
@@ -178,8 +178,8 @@ func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
 	}
 	if lightweight {
 		s.sessionMgr.trimMemory()
-		if s.usageRepo != nil {
-			s.usageRepo.TrimMemory()
+		if repo := s.currentUsageRepo(); repo != nil {
+			repo.TrimMemory()
 		}
 		if s.activityStore != nil {
 			s.activityStore.ShrinkMemory(true)
@@ -192,4 +192,14 @@ func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
 	if s.activityStore != nil {
 		s.activityStore.ShrinkMemory(false)
 	}
+}
+
+func (s *StudioService) currentUsageRepo() *usage.UsageRepository {
+	if s == nil {
+		return nil
+	}
+	s.pricing.commitMu.Lock()
+	repo := s.usageRepo
+	s.pricing.commitMu.Unlock()
+	return repo
 }

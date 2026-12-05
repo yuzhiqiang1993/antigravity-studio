@@ -21,7 +21,6 @@ func startActivityLogPruner(s *StudioService, ctx context.Context) {
 	if s.activityStore == nil {
 		return
 	}
-	prunerStop := s.lifecycle.prunerStop()
 	s.lifecycle.goTracked(func() {
 		pruneActivityLogsNowContext(s, ctx)
 		if shouldSkipAutoBackgroundTasks() {
@@ -32,8 +31,6 @@ func startActivityLogPruner(s *StudioService, ctx context.Context) {
 		for {
 			select {
 			case <-ctx.Done():
-				return
-			case <-prunerStop:
 				return
 			case <-ticker.C:
 				pruneActivityLogsNowContext(s, ctx)

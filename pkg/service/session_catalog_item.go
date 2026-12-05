@@ -14,6 +14,7 @@ import (
 func resolveSessionCandidate(
 	s *StudioService,
 	candidate sessionCandidate,
+	transcriptPath string,
 	subagents map[string]bool,
 	vsCodeHelper *host.VsCodeSessionStorageHelper,
 	tokensBySession map[string]store.SessionTokenStats,
@@ -27,7 +28,6 @@ func resolveSessionCandidate(
 	hasPhysicalDB := session.FileExists(dbFile) || session.FileExists(pbFile)
 	hasBrainDir := session.DirExists(brainDir)
 
-	transcriptPath := session.ResolveTranscriptPath(brainDir)
 	hasTranscript := transcriptPath != ""
 	inIndex := candidate.index != nil || candidate.cli != nil || candidate.row != nil
 
@@ -115,7 +115,7 @@ func buildCandidateSessionItem(
 		ModelCallCount:       dbMeta.ModelCallCount,
 		UpdatedAtEpochMillis: updatedMs,
 		CreatedAtEpochMillis: updatedMs,
-		SizeBytes:            session.SessionPhysicalSize(root.rootDir, id),
+		SizeBytes:            session.SessionPhysicalSizeWithTranscript(root.rootDir, id, transcriptPath),
 		IsAbnormal:           !hasPhysicalDB && transcriptPath == "",
 		IsEmpty:              transcriptPath == "",
 		IsPinned:             custom.IsPinned,

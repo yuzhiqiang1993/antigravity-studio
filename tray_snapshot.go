@@ -431,21 +431,7 @@ func hasSchedulableCandidateForFamily(
 
 // strategyDisplayName 返回调度策略的标准中文名称。
 func strategyDisplayName(s model.AccountSelectionStrategy) string {
-	switch s {
-	case model.StrategyFailoverRelay:
-		return "故障转移"
-	case model.StrategyResetFirst:
-		return "重置优先"
-	case model.StrategyStickySession:
-		return "粘性会话"
-	case model.StrategyRoundRobin:
-		return "负载均衡"
-	default:
-		if s == "" {
-			return "故障转移"
-		}
-		return string(s)
-	}
+	return model.SelectionStrategyDisplayName(s)
 }
 
 func suspendedReasonDisplayName(reason string) string {

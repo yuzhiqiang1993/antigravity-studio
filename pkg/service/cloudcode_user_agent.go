@@ -41,7 +41,9 @@ func detectLocalInstalledHosts(s *StudioService, ctx context.Context) []model.Ho
 	}
 	var customPaths map[string]string
 	if s.configStore != nil {
-		customPaths = s.configStore.Get().CustomHostPaths
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			customPaths = snap.CustomHostPaths
+		}
 	}
 	localHosts := host.DetectInstalledHostsLocal(ctx, customPaths)
 	if len(localHosts) > 0 {
@@ -56,7 +58,9 @@ func effectiveOfficialCatalogHost(s *StudioService) model.HostType {
 	}
 	pref := model.OfficialCatalogHostAuto
 	if s.configStore != nil {
-		pref = model.NormalizeOfficialCatalogHostPreference(s.configStore.Get().OfficialCatalogHost)
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
+		}
 	}
 	hosts := s.hostSup.observedSnapshot()
 	if len(hosts) == 0 {
@@ -73,7 +77,9 @@ func resolveOfficialCloudCodeUserAgent(s *StudioService) string {
 	}
 	pref := model.OfficialCatalogHostAuto
 	if s.configStore != nil {
-		pref = model.NormalizeOfficialCatalogHostPreference(s.configStore.Get().OfficialCatalogHost)
+		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
+			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
+		}
 	}
 	hosts := s.hostSup.observedSnapshot()
 	if len(hosts) == 0 {

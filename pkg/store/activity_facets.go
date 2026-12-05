@@ -119,12 +119,12 @@ func parseContextBreakdownFromExtraMetadata(raw string) *model.ContextBreakdown 
 func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec float64, err error) {
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
-	if err = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&todayRequests); err != nil {
-		return
-	}
 	var avgMs float64
-	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activityPerformanceEligibleSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
-		return
+	if err = s.db.QueryRow(`
+		SELECT count(*),
+		       coalesce(avg(CASE WHEN `+activityPerformanceEligibleSQL+` AND duration_ms > 0 THEN duration_ms END), 0)
+		FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&todayRequests, &avgMs); err != nil {
+		return 0, 0, err
 	}
 	avgLatencySec = avgMs / 1000.0
 	return

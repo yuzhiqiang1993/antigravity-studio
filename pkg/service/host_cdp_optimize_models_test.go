@@ -78,7 +78,7 @@ func TestPromptOptimizeDefaultByCatalogRole(t *testing.T) {
 	var cfg model.AppConfig
 	for _, want := range [][]string{{"z-first"}, {"z-second"}, {"c-query"}, {"b-command"}, {"a-search"}, nil} {
 		var got []string
-		for _, opt := range promptOptimizeModelOptions(s, cfg) {
+		for _, opt := range auxiliaryModelOptions(s, cfg) {
 			if opt.IsDefault {
 				got = append(got, opt.ID)
 			}
