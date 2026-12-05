@@ -140,12 +140,6 @@ export interface SessionUiState extends SourceCounts {
   selectedSessionIds: Set<string>;
   collapsedGroupKeys: Set<string>;
   expandedGroupKeys: Set<string>;
-  /** 正在生成 AI 标题的会话 ID 集合 */
-  generatingTitleSessionIds: Set<string>;
-  /** AI 标题建议缓存：会话 ID → 建议标题列表 */
-  suggestedTitles: Record<string, string[]>;
-  /** AI 标题生成错误：会话 ID → 错误信息 */
-  titleSuggestionErrors: Record<string, string>;
   /** 全部可用工作区路径 */
   availableWorkspaces: string[];
   /** 批量管理模式是否激活（激活时卡片展开复选框并展示浮动操作栏） */

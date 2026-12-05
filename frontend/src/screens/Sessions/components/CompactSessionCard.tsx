@@ -14,7 +14,6 @@ export interface CompactSessionCardProps {
   activeActionLabel?: string;
   isSelectionMode?: boolean;
   isSelected?: boolean;
-  isGeneratingTitle?: boolean;
   isGroupedChild?: boolean;
   onCardClick?: () => void;
   onToggleSelect: (session: SessionSummary) => void;
@@ -39,7 +38,6 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   activeActionLabel,
   isSelectionMode = false,
   isSelected = false,
-  isGeneratingTitle = false,
   isGroupedChild = false,
   onCardClick,
   onToggleSelect,
@@ -99,7 +97,6 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             <SessionTitle
               session={session}
               isZh={isZh}
-              isGeneratingTitle={isGeneratingTitle}
               isActive={isActive}
               activeActionLabel={activeActionLabel}
               subagentsExpanded={subagentsExpanded}

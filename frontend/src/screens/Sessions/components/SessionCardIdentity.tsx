@@ -8,7 +8,6 @@ import {
   AppWindow,
   Laptop,
   Terminal,
-  Loader2,
   AlertTriangle,
   ChevronDown,
   GitBranch,
@@ -184,7 +183,6 @@ export function SessionIdentity({
 interface SessionTitleProps {
   session: SessionSummary;
   isZh: boolean;
-  isGeneratingTitle: boolean;
   isActive: boolean;
   activeActionLabel: string | undefined;
   subagentsExpanded?: boolean;
@@ -195,7 +193,6 @@ interface SessionTitleProps {
 export function SessionTitle({
   session,
   isZh,
-  isGeneratingTitle,
   isActive,
   activeActionLabel,
   subagentsExpanded = false,
@@ -218,10 +215,6 @@ export function SessionTitle({
         <StudioTooltip text={isZh ? '已置顶会话' : 'Pinned session'}>
           <Pin size={12.5} className="shrink-0 text-[var(--studio-text-accent)] fill-current" />
         </StudioTooltip>
-      )}
-
-      {isGeneratingTitle && (
-        <Loader2 size={13} className="shrink-0 animate-spin text-[var(--studio-text-accent)]" />
       )}
 
       <span

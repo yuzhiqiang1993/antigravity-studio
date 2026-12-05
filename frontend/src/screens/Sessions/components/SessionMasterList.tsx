@@ -244,7 +244,6 @@ function useSessionRowRenderer({
       activeActionLabel={activeSessionMap.get(session.id)}
       isSelectionMode={state.isSelectionMode}
       isSelected={state.selectedSessionIds.has(session.id)}
-      isGeneratingTitle={state.generatingTitleSessionIds?.has(session.id)}
       isGroupedChild={grouped}
       showWorkspaceBadge={!grouped}
       onToggleSelect={handleToggleSelect}

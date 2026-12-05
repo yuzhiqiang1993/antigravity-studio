@@ -11,18 +11,11 @@ export interface SessionState {
   sessionsError: string | null;
   loading: boolean;
   lastFinishedAt: number | null;
-  activeHostFilter: string;
-  selectedWorkspace: string;
   searchQuery: string;
-  suggestedTitles: string[];
-  isGeneratingAiTitles: boolean;
 
   fetchSessions: () => Promise<void>;
   fetchSessionsAfterMutation: () => Promise<void>;
-  generateAiTitles: (id: string, rejectedTitles?: string[]) => Promise<string[]>;
 
-  setActiveHostFilter: (filter: string) => void;
-  setSelectedWorkspace: (workspace: string) => void;
   setSearchQuery: (query: string) => void;
 }
 
@@ -35,11 +28,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   sessionsError: null,
   loading: false,
   lastFinishedAt: null,
-  activeHostFilter: 'all',
-  selectedWorkspace: 'all',
   searchQuery: '',
-  suggestedTitles: [],
-  isGeneratingAiTitles: false,
 
   fetchSessions: () => {
     if (sessionsInFlight) return sessionsInFlight;
@@ -76,19 +65,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     return sessionsAfterMutation;
   },
 
-  generateAiTitles: async (id: string, rejectedTitles: string[] = []) => {
-    set({ isGeneratingAiTitles: true });
-    try {
-      const candidates = await StudioApi.generateSessionTitles(id, rejectedTitles);
-      set({ suggestedTitles: candidates, isGeneratingAiTitles: false });
-      return candidates;
-    } catch (e) {
-      set({ isGeneratingAiTitles: false });
-      return [];
-    }
-  },
 
-  setActiveHostFilter: (activeHostFilter) => set({ activeHostFilter }),
-  setSelectedWorkspace: (selectedWorkspace) => set({ selectedWorkspace }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
 }));
