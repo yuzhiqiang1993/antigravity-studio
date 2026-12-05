@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Animation, EventProps } from 'react-useanimations';
-import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
+import { StudioButton } from '../../../components/ui/StudioButton';
 
 export interface ModernToolButtonProps {
   /** 左侧图标元素 */

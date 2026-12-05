@@ -1,7 +1,7 @@
 import React from 'react';
 import type { TierFilterValue } from '../../domain/quota/tierResolver';
 import { tierGroupTone } from './tierGroupTone';
-import { StudioSegmented } from '../../components/StudioSegmented';
+import { StudioSegmented } from '../../components/ui/StudioSegmented';
 
 export type { TierFilterValue } from '../../domain/quota/tierResolver';
 

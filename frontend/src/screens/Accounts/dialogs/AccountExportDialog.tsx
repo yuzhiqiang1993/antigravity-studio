@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Copy, FolderOpen, ShieldAlert } from 'lucide-react';
 import type { AccountExportFormat } from '../../../ipc/bindings';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioSelect, type StudioSelectOption } from '../../../components/StudioMenu';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioSelect, type StudioSelectOption } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 
 interface AccountExportDialogProps {

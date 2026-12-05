@@ -1,6 +1,6 @@
 import React from 'react';
-import { StudioTooltip } from '../StudioTooltip';
-import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
+import { StudioTooltip } from '../ui/StudioTooltip';
+import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 import {
   ActivityActionBadgeGroup,

@@ -1,10 +1,10 @@
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
 import refresh from 'react-useanimations/lib/refresh';
 import clock from 'react-useanimations/lib/clock';
-import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
+import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { ChevronDown, RefreshCw, Timer } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { type SessionUiState } from '../../../domain/session/types';
 

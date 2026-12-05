@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { ErrorBoundary } from './components/ErrorBoundary'
+import { ErrorBoundary } from './components/layout/ErrorBoundary'
 import { enforceTransparentViewport } from './tray/transparentViewport'
 import './index.css'
 

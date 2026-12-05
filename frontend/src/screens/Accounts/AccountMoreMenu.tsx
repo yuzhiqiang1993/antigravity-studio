@@ -10,8 +10,8 @@ import {
 import {
   RefreshIcon, MoreVertIcon
 } from '../../components/icons/StudioIcons';
-import { StudioIconButton } from '../../components/StudioIconButton';
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../components/StudioMenu';
+import { StudioIconButton } from '../../components/ui/StudioIconButton';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../components/ui/StudioMenu';
 import type { I18nDictionary } from '../../i18n';
 
 export interface AccountMoreMenuProps {

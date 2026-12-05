@@ -1,9 +1,9 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { webMotion } from '../utils/webMotion';
-import { MOTION } from './motion/motionPrimitives';
-import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotion';
+import { webMotion } from '../../utils/webMotion';
+import { MOTION } from '../motion/motionPrimitives';
+import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
 
 export interface StudioSegmentedOption<T extends string | number | boolean = string> {
   value: T;

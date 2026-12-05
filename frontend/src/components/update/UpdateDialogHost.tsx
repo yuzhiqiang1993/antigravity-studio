@@ -1,9 +1,9 @@
 import React from 'react';
-import { StudioApi } from '../ipc/bindings';
+import { StudioApi } from '../../ipc/bindings';
 import { UpdateDialog } from './UpdateDialog';
-import { useUpdateStore } from '../stores/useUpdateStore';
-import { StudioDialogScaffold } from './StudioDialogScaffold';
-import { StudioButton } from './StudioButton';
+import { useUpdateStore } from '../../stores/useUpdateStore';
+import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
+import { StudioButton } from '../ui/StudioButton';
 
 /** 全局更新弹窗宿主，保证启动静默检查、侧栏红点和关于页共享同一份状态。 */
 export const UpdateDialogHost: React.FC = () => {

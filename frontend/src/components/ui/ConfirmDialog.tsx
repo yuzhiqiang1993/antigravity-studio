@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { useTranslation } from '../i18n';
+import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioButton } from './StudioButton';
 

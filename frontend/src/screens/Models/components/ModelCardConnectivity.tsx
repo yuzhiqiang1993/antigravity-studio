@@ -5,7 +5,7 @@ import {
   Activity,
   RotateCw,
 } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { I18nDictionary } from '../../../i18n';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';

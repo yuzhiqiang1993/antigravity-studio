@@ -1,6 +1,6 @@
 import React from 'react';
-import { StudioIconButton } from '../../../components/StudioIconButton';
-import type { TooltipPosition } from '../../../components/StudioTooltip';
+import { StudioIconButton } from '../../../components/ui/StudioIconButton';
+import type { TooltipPosition } from '../../../components/ui/StudioTooltip';
 
 export interface ActionSquareIconProps {
   /** 图标元素（lucide 图标实例） */

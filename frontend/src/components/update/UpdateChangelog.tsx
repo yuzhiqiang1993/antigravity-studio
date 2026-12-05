@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from '../i18n';
-import { StudioSegmented } from './StudioSegmented';
-import { parseBilingualChangelog, parseInlineMarkdown, parseMarkdownBlocks } from '../domain/update/updatePresentation';
+import { useTranslation } from '../../i18n';
+import { StudioSegmented } from '../ui/StudioSegmented';
+import { parseBilingualChangelog, parseInlineMarkdown, parseMarkdownBlocks } from '../../domain/update/updatePresentation';
 
 function renderInlineNodes(text: string): React.ReactNode {
   return parseInlineMarkdown(text).map((seg, idx) => {

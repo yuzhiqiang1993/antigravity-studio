@@ -1,7 +1,7 @@
 import React from 'react';
 import { Minimize2 } from 'lucide-react';
-import { StudioTooltip } from '../StudioTooltip';
-import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
+import { StudioTooltip } from '../ui/StudioTooltip';
+import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import {
   ActivityActionBadgeGroup,

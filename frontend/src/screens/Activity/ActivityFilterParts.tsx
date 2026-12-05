@@ -2,7 +2,7 @@ import React from 'react';
 import { Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import type { ActivityFilterFacet, AppConfig, SessionItem } from '../../types/ipc';
-import { StudioCheckbox } from '../../components/StudioCheckbox';
+import { StudioCheckbox } from '../../components/ui/StudioCheckbox';
 
 export const STATUS_CONFIG: Record<string, { label: string; desc: string; dotClass: string }> = {
   success: { label: '成功', desc: '正常完成', dotClass: 'bg-[var(--studio-badge-success-dot)]' },

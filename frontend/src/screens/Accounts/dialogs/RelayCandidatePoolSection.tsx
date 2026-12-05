@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Search, TriangleAlert } from 'lucide-react';
-import { StudioSelect } from '../../../components/StudioMenu';
+import { StudioSelect } from '../../../components/ui/StudioMenu';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { formatQuotaPercent, maskEmail } from '../../../domain/quota/types';
@@ -12,7 +12,7 @@ import {
 } from '../../../domain/quota/accountPoolRelayLogic';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
 import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
-import { StudioTierBadge } from '../../../components/StudioTierBadge';
+import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 
 export interface RelayCandidatePoolSectionProps {
   candidates: AccountInfo[];

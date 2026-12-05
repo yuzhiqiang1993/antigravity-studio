@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StudioCheckbox } from '../../../components/StudioCheckbox';
+import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';

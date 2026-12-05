@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Tag, Plus, X, NotebookPen } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioTextField } from '../../../components/StudioTextField';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialogSave } from './AccountDialogButtons';
 

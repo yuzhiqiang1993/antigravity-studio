@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { formatGroupedInt, splitLatencyText } from '../../../domain/topology/types';
 import { useThemeStore } from '../../../stores/useThemeStore';

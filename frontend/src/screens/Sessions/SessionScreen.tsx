@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { PageHeader } from '../../components/PageHeader';
+import { PageHeader } from '../../components/layout/PageHeader';
 import { AnimatedCount } from '../../components/motion/AnimatedCount';
 import { SessionMasterList } from './components/SessionMasterList';
 import { RenameDialog } from './dialogs/RenameDialog';

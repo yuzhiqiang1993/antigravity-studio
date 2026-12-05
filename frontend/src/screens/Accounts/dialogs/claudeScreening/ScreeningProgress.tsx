@@ -1,5 +1,5 @@
 import { Check, Play, Square } from 'lucide-react';
-import { StudioButton } from '../../../../components/StudioButton';
+import { StudioButton } from '../../../../components/ui/StudioButton';
 import type { ClaudeScreeningProgress } from '../../../../types/ipc';
 import { useTranslation } from '../../../../i18n';
 import type { useScreeningActions } from './useScreeningActions';

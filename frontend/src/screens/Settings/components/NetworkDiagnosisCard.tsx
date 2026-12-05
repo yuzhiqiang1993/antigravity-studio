@@ -14,7 +14,7 @@ import type { NetworkCheck, NetworkDiagnosis } from '../../../types/ipc';
 import { useTranslation, type I18nDictionary, type I18nKey } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
-import { SettingsCard } from '../../../components/SettingRow';
+import { SettingsCard } from '../../../components/ui/SettingRow';
 
 /**
  * 网络一键体检。

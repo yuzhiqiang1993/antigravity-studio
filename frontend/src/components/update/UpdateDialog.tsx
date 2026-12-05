@@ -9,23 +9,23 @@ import {
   RefreshCw,
   RotateCw,
 } from 'lucide-react';
-import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
-import { StudioApi } from '../ipc/bindings';
-import { useTranslation } from '../i18n';
-import { notify } from '../stores/useNotificationStore';
-import { useUpdateStore } from '../stores/useUpdateStore';
-import { useStableInFlightGuard } from '../hooks/useStableInFlightGuard';
-import { StudioDialogScaffold } from './StudioDialogScaffold';
-import { StudioButton } from './StudioButton';
+import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
+import { StudioApi } from '../../ipc/bindings';
+import { useTranslation } from '../../i18n';
+import { notify } from '../../stores/useNotificationStore';
+import { useUpdateStore } from '../../stores/useUpdateStore';
+import { useStableInFlightGuard } from '../../hooks/useStableInFlightGuard';
+import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
+import { StudioButton } from '../ui/StudioButton';
 import { UpdateChangelog } from './UpdateChangelog';
-import { formatBytes } from '../utils/format';
+import { formatBytes } from '../../utils/format';
 import {
   buildUpdateMetaParts,
   formatUpdateSpeed,
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
   isDownloadConnecting,
-} from '../domain/update/updatePresentation';
+} from '../../domain/update/updatePresentation';
 
 export { getUpdateAssetPresentation };
 

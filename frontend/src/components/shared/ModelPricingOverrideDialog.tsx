@@ -1,20 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { StudioTextField } from './StudioTextField';
+import { StudioTextField } from '../ui/StudioTextField';
 import { Check, DollarSign, Link2, RotateCcw, Search, Sparkles } from 'lucide-react';
-import type { ModelPricingOverride, PricingCatalogCandidate } from '../types/ipc';
-import { StudioApi } from '../ipc/bindings';
-import { useTranslation } from '../i18n';
-import { StudioDialogScaffold } from './StudioDialogScaffold';
-import { StudioButton } from './StudioButton';
-import { StudioSegmented } from './StudioSegmented';
-import { notify } from '../stores/useNotificationStore';
+import type { ModelPricingOverride, PricingCatalogCandidate } from '../../types/ipc';
+import { StudioApi } from '../../ipc/bindings';
+import { useTranslation } from '../../i18n';
+import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
+import { StudioButton } from '../ui/StudioButton';
+import { StudioSegmented } from '../ui/StudioSegmented';
+import { notify } from '../../stores/useNotificationStore';
 import {
   candidateToCustomDraft,
   derivePricingSearchHint,
   formatPricingRateNumber,
   stripProviderScopePrefix,
   type ModelPricingTarget,
-} from '../domain/usage/pricingOverrideUtils';
+} from '../../domain/usage/pricingOverrideUtils';
 
 export interface ModelPricingOverrideDialogProps {
   open: boolean;

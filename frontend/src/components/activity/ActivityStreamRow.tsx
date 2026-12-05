@@ -1,5 +1,5 @@
 import React from 'react';
-import { StudioTooltip } from '../StudioTooltip';
+import { StudioTooltip } from '../ui/StudioTooltip';
 import type { ActivityListDensity } from '../../domain/activity/activityCluster';
 import {
   type ActivityStreamLabels,

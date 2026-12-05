@@ -1,8 +1,8 @@
 import React from 'react';
 import { Check } from 'lucide-react';
-import { StudioSwitch } from '../../../components/StudioSwitch';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioSelect } from '../../../components/StudioMenu';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioSelect } from '../../../components/ui/StudioMenu';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import {
   ALL_RELAY_STRATEGIES,

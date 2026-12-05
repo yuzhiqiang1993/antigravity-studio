@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { SearchIcon, LocalOfferIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import { TranslationParams, I18nKey, useTranslation } from '../../i18n';
 
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/ui/StudioMenu';
 
 /**
  * 标签筛选菜单内容

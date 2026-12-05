@@ -14,7 +14,7 @@ import {
 import type { AppConfig } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
-import { StudioBrandMark } from '../../../components/StudioBrandMark';
+import { StudioBrandMark } from '../../../components/ui/StudioBrandMark';
 import { notify } from '../../../stores/useNotificationStore';
 import { useUpdateStore } from '../../../stores/useUpdateStore';
 import { installReadyUpdateWhenIdle } from '../../../hooks/useStableInFlightGuard';

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Activity, Info, Layers } from 'lucide-react';
-import { ResolvedAccountTierBadge } from '../components/ResolvedAccountTierBadge';
+import { ResolvedAccountTierBadge } from '../components/shared/ResolvedAccountTierBadge';
 import {
   normalizeExcludedAccountIDs,
   relayCandidateSelectionState,

@@ -11,13 +11,13 @@ import {
   CheckSquare,
   Filter,
 } from 'lucide-react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { useTranslation, type I18nKey } from '../../../i18n';
 import { type SessionFilter, type SessionSortOrder, type SessionUiState } from '../../../domain/session/types';
 import { sanitizeWorkspacePath, workspaceFileName } from '../../../domain/session/filterAndSorter';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 
 /** 排序选项。 */
 const SORT_OPTIONS: SessionSortOrder[] = ['RECENT', 'INTERACTIONS', 'CONTEXT', 'SIZE', 'TITLE'];

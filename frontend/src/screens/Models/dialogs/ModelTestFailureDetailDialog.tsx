@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertCircle, Copy, Check, RefreshCw } from 'lucide-react';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 
 export interface ModelTestFailureDetailDialogProps {
   modelName: string;

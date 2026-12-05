@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Network, Globe, User, Lock, CheckCircle2, CircleAlert, RefreshCw, ChevronDown } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioTextField } from '../../../components/StudioTextField';
-import { StudioSegmented } from '../../../components/StudioSegmented';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { AccountProxyConfig } from '../../../domain/quota/types';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialogSave } from './AccountDialogButtons';

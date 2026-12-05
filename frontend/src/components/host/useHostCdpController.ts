@@ -1,9 +1,9 @@
 import { useCallback, useEffect } from 'react';
-import { useTranslation } from '../i18n';
-import { notify } from '../stores/useNotificationStore';
-import { useHostCdpStore } from '../stores/useHostCdpStore';
-import type { ComposerHUDConfig } from '../types/ipc';
-import type { CdpHostKey } from '../domain/host/cdpLogic';
+import { useTranslation } from '../../i18n';
+import { notify } from '../../stores/useNotificationStore';
+import { useHostCdpStore } from '../../stores/useHostCdpStore';
+import type { ComposerHUDConfig } from '../../types/ipc';
+import type { CdpHostKey } from '../../domain/host/cdpLogic';
 
 /**
  * 顶栏轻量状态订阅，仅按需水合宿主连接状态而不触发模型候选列表与配置 RPC。

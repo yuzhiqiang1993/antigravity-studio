@@ -20,10 +20,10 @@ import {
   ArrowUpwardIcon
 } from '../../components/icons/StudioIcons';
 import type { AccountInfo } from '../../types';
-import { StudioTooltip } from '../../components/StudioTooltip';
-import { StudioIconButton } from '../../components/StudioIconButton';
-import { StudioGlassSurface } from '../../components/StudioGlassSurface';
-import { StudioDropdownMenu } from '../../components/StudioMenu';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
+import { StudioIconButton } from '../../components/ui/StudioIconButton';
+import { StudioGlassSurface } from '../../components/ui/StudioGlassSurface';
+import { StudioDropdownMenu } from '../../components/ui/StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
 import { useTranslation, type TranslationContext } from '../../i18n';

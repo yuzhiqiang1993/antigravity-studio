@@ -3,12 +3,12 @@ import { Database, Folder, Trash2, FileText, BarChart2, RefreshCw } from 'lucide
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { formatBytes } from '../../../utils/format';
-import { ModelPricingOverrideDialog } from '../../../components/ModelPricingOverrideDialog';
+import { ModelPricingOverrideDialog } from '../../../components/shared/ModelPricingOverrideDialog';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { type ModelPricingTarget } from '../../../domain/usage/pricingOverrideUtils';
 import { StorageDirectories } from './StorageDirectories';

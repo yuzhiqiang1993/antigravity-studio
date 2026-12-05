@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { AccountQuotaSnapshot } from '../../types';
-import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
+import { StudioMarqueeBorder } from '../../components/ui/StudioMarqueeBorder';
 import type {
   AccountCardActions,
   AccountCardState,

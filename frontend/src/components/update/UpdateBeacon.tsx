@@ -9,20 +9,20 @@ import {
   Download,
   RotateCw,
 } from 'lucide-react';
-import { useTranslation } from '../i18n';
-import { useUpdateStore } from '../stores/useUpdateStore';
-import { installReadyUpdateWhenIdle, useStableInFlightGuard } from '../hooks/useStableInFlightGuard';
-import { StudioTooltip } from './StudioTooltip';
-import { noDragStyle } from '../utils/windowControls';
-import { formatBytes } from '../utils/format';
+import { useTranslation } from '../../i18n';
+import { useUpdateStore } from '../../stores/useUpdateStore';
+import { installReadyUpdateWhenIdle, useStableInFlightGuard } from '../../hooks/useStableInFlightGuard';
+import { StudioTooltip } from '../ui/StudioTooltip';
+import { noDragStyle } from '../../utils/windowControls';
+import { formatBytes } from '../../utils/format';
 import {
   formatCompactTransferPair,
   formatUpdateSpeed,
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
   isDownloadConnecting,
-} from '../domain/update/updatePresentation';
-import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
+} from '../../domain/update/updatePresentation';
+import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
 
 interface UpdateBeaconProps {
   isCollapsed: boolean;

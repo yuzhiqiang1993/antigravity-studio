@@ -16,12 +16,12 @@ import {
 } from 'lucide-react';
 import { ActionSquareIcon } from './ActionSquareIcon';
 import { ModelBrandChip, MODEL_BRANDS } from './ModelBrand';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
   StudioMenuDivider,
-} from '../../../components/StudioMenu';
+} from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 

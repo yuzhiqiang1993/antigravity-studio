@@ -6,8 +6,8 @@ import { StudioApi } from '../../../ipc/bindings';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { useTranslation } from '../../../i18n';
-import { SettingRow, SettingsCard } from '../../../components/SettingRow';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { SettingRow, SettingsCard } from '../../../components/ui/SettingRow';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { configSaveErrorMessage } from '../../../utils/configSave';
 

@@ -15,8 +15,8 @@ import {
   HostComposerCdpDialogContent,
   HostComposerCdpHeaderControlView,
   HostComposerCdpPanelView,
-} from '../src/components/HostComposerCdpPanel.tsx';
-import { OptimizeModelSelector } from '../src/components/HostComposerCdpSections.tsx';
+} from '../src/components/host/HostComposerCdpPanel.tsx';
+import { OptimizeModelSelector } from '../src/components/host/HostComposerCdpSections.tsx';
 import {
   normalizeComposerConfig,
   buildOptimizeModelChoices,

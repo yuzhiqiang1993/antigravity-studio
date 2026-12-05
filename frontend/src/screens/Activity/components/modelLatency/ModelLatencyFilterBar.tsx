@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Check, Clock, Gauge, Layers, Search, Zap } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
-import { StudioButton } from '../../../../components/StudioButton';
-import { StudioSegmented } from '../../../../components/StudioSegmented';
-import { StudioTextField } from '../../../../components/StudioTextField';
+import { StudioButton } from '../../../../components/ui/StudioButton';
+import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
+import { StudioTextField } from '../../../../components/ui/StudioTextField';
 import {
   cleanModelId,
   formatLatencyDuration,

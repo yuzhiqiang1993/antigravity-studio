@@ -6,7 +6,7 @@ import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/use
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
 
 export interface PerformanceSettingsSectionProps {
   enabled: boolean;

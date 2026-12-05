@@ -1,8 +1,8 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Clock, Route } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { ResolvedAccountTierBadge } from '../../../components/ResolvedAccountTierBadge';
-import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
+import { ResolvedAccountTierBadge } from '../../../components/shared/ResolvedAccountTierBadge';
+import { StudioMarqueeBorder } from '../../../components/ui/StudioMarqueeBorder';
 import type { TargetCardNode } from '../../../domain/topology/types';
 import {
   composeModelLabel,

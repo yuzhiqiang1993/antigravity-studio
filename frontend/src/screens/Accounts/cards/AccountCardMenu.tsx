@@ -10,7 +10,7 @@ import zap from 'react-useanimations/lib/zap';
 import globe from 'react-useanimations/lib/globe';
 import trash2 from 'react-useanimations/lib/trash2';
 import code from 'react-useanimations/lib/code';
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
 

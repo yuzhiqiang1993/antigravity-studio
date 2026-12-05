@@ -7,9 +7,9 @@ import {
   Layers,
   LayoutGrid,
 } from 'lucide-react';
-import { StudioBrandMark } from '../components/StudioBrandMark';
-import { StudioSwitch } from '../components/StudioSwitch';
-import { StudioTooltip } from '../components/StudioTooltip';
+import { StudioBrandMark } from '../components/ui/StudioBrandMark';
+import { StudioSwitch } from '../components/ui/StudioSwitch';
+import { StudioTooltip } from '../components/ui/StudioTooltip';
 import { StudioApi } from '../ipc/bindings';
 import {
   accountPoolStrategyLabel,

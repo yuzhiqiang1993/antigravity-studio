@@ -3,7 +3,7 @@ import type { ActivityLog } from '../../types';
 import { formatDateTime } from '../../utils/format';
 import { accountPoolStrategyLabel } from '../../domain/quota/accountPoolStrategy';
 import { displayActivityEmail } from '../../domain/activity/displayPrivacy';
-import { ResolvedAccountTierBadge } from '../ResolvedAccountTierBadge';
+import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import { SectionCard, DetailRow } from './ActivityDetailPrimitives';
 import { type resolveActivityPurposeMeta, type resolveActivityRouteMeta } from '../../domain/activity/activityDetailHelpers';
 

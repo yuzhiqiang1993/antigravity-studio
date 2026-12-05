@@ -12,7 +12,7 @@ import {
   ModelListTokens,
   TypographyTokens,
 } from '../../../domain/usage/usageTokens';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 
 interface ModelCostProps {
   b: UsageModelBucket;

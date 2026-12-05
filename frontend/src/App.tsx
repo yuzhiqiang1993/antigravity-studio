@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar } from './components/layout/Sidebar';
 import { OverviewScreen } from './screens/Overview/OverviewScreen';
 import { AccountsScreen } from './screens/Accounts/AccountsScreen';
 import { ModelsScreen } from './screens/Models/ModelsScreen';
@@ -13,12 +13,12 @@ import type { NavTab } from './types';
 import { useSessionStore } from './stores/useSessionStore';
 
 // 全局 UI 基础设施
-import { StudioAmbientBackground } from './components/StudioAmbientBackground';
-import { AppSnackbarHost } from './components/AppSnackbarHost';
-import { ConfirmDialogHost } from './components/ConfirmDialogHost';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { StudioAmbientBackground } from './components/layout/StudioAmbientBackground';
+import { AppSnackbarHost } from './components/layout/AppSnackbarHost';
+import { ConfirmDialogHost } from './components/layout/ConfirmDialogHost';
+import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import { useAppRuntime } from './hooks/useAppRuntime';
-import { UpdateDialogHost } from './components/UpdateDialogHost';
+import { UpdateDialogHost } from './components/update/UpdateDialogHost';
 
 // 屏幕全部静态导入：本地内嵌资源没有网络往返，多解析约 500KB 只值几十毫秒，
 // 换来的是切 Tab 无骨架、无加载过程。真正的重型弹窗仍按需加载。

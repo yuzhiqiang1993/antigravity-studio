@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { SessionSummary } from '../../../domain/session/types';
 import {
   formatCompactTokens,
@@ -7,7 +7,7 @@ import {
 } from '../../../domain/model/contextWindow';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
-import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
+import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
 import { formatBytes } from '../../../utils/format';
 
 interface SessionCallsProps {

@@ -12,9 +12,9 @@ import { fillTemplate, formatTokenDisplay } from '../../../domain/model/provider
 import {
   cleanModelDisplayName, hasCompressionPolicyChanged, PRESET_TABS,
 } from '../../../domain/model/policyUtils';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import type { ModelCompressionPolicy, PolicyPresetTab } from '../../../domain/model/types';
 import {
   CapacityBarCard,

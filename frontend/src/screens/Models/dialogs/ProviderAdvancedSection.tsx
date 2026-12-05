@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
-import { StudioTextField } from '../../../components/StudioTextField';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { useTranslation } from '../../../i18n';
 
 export interface ProviderAdvancedFields {

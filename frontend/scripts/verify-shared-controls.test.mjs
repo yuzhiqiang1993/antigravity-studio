@@ -44,7 +44,7 @@ function compileInitializer(file, name, context) {
 }
 
 test('marquee heads and tails share a closed contour, clock and half-lap color separation', () => {
-  const Marquee = compileComponent('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
+  const Marquee = compileComponent('ui/StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
     useReducedMotion: () => false,
     useRef: () => ({ current: null }), useLayoutEffect: () => {},
@@ -83,7 +83,7 @@ test('marquee reduced motion removes SVG and observers while preserving card con
   let cleanup;
   const refs = [{ current: { clientWidth: 390, clientHeight: 450 } }, { current: null }];
   const child = React.createElement('button', null, 'Account');
-  const Marquee = compileComponent('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
+  const Marquee = compileComponent('ui/StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
     useReducedMotion: () => reduced,
     useRef: () => refs[cursor++],
@@ -132,7 +132,7 @@ function segmentedHarness(scale, value = 'selected') {
       width: 80 * scale, height: 28 * scale,
     }),
   };
-  const sync = compileInitializer('StudioSegmented.tsx', 'syncPill', {
+  const sync = compileInitializer('ui/StudioSegmented.tsx', 'syncPill', {
     useCallback: (fn) => fn,
     containerRef: { current: container },
     pillRef: { current: {} },
@@ -193,7 +193,7 @@ for (const value of [null, 'missing']) {
 
 test('static animated icons keep business actions and active state without binding a player container', () => {
   let activated = 0;
-  const AnimatedIcon = compileInitializer('StudioAnimatedIcon.tsx', 'StudioAnimatedIcon', {
+  const AnimatedIcon = compileInitializer('ui/StudioAnimatedIcon.tsx', 'StudioAnimatedIcon', {
     React, UseAnimations: 'animation-player', useReducedMotion: () => true,
   });
   const props = {
@@ -233,11 +233,11 @@ test('animation events cannot re-enable a disabled tool button', () => {
   assert.equal(button.props.onClick, undefined);
 });
 
-const studioButtonEventProps = compileComponent('StudioButton.tsx', 'studioButtonEventProps', {
+const studioButtonEventProps = compileComponent('ui/StudioButton.tsx', 'studioButtonEventProps', {
   React, clsx, twMerge, Loader2: 'loader', StudioAnimatedIcon: 'animated-icon',
 });
 
-const IconButton = compileComponent('StudioIconButton.tsx', 'StudioIconButton', {
+const IconButton = compileComponent('ui/StudioIconButton.tsx', 'StudioIconButton', {
   React, clsx, twMerge, Loader2: 'loader', StudioTooltip: (props) => props.children,
   StudioAnimatedIcon: 'animated-icon', studioButtonEventProps,
 });
@@ -266,7 +266,7 @@ test('animated icon button preserves explicit hover interaction for reverse rewi
   assert.equal(tree.props.interaction, 'hover');
 });
 
-const Button = compileInitializer('StudioButton.tsx', 'StudioButton', {
+const Button = compileInitializer('ui/StudioButton.tsx', 'StudioButton', {
   React, clsx, twMerge, Loader2: 'loader',
   StudioAnimatedIcon: 'animated-icon', studioButtonEventProps,
 });
@@ -330,7 +330,7 @@ test('policy dialog header dismissal is blocked during saving and restored after
   assert.equal(dismissed, 1, 'idle dialog can close');
 });
 
-const Slider = compileInitializer('StudioSlider.tsx', 'StudioSlider', { React, clsx, twMerge });
+const Slider = compileInitializer('ui/StudioSlider.tsx', 'StudioSlider', { React, clsx, twMerge });
 
 test('slider renders a visible focus-within outline outside the transparent native range', () => {
   const markup = renderToStaticMarkup(React.createElement(Slider, {
@@ -448,7 +448,7 @@ test('useAccountsTransition determines correct slide directions and mode offsets
 
 test('StudioTooltip only applies full-width flex wrapper for exact w-full class, not max-w-full', () => {
   const noop = () => {};
-  const Tooltip = compileComponent('StudioTooltip.tsx', 'StudioTooltip', {
+  const Tooltip = compileComponent('ui/StudioTooltip.tsx', 'StudioTooltip', {
     React,
     useState: (init) => [init, noop],
     useRef: (init) => ({ current: init }),

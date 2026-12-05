@@ -1,10 +1,10 @@
 import React from 'react';
 import { Copy, Check, Braces } from 'lucide-react';
 import copy from 'react-useanimations/lib/copy';
-import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
+import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { useTranslation } from '../../../i18n';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
 
 export interface DebugJsonDialogProps {
   title: string;

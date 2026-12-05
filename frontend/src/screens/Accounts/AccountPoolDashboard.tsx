@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import settings from 'react-useanimations/lib/settings';
-import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
+import { StudioAnimatedIcon } from '../../components/ui/StudioAnimatedIcon';
 import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
-import { StudioTooltip } from '../../components/StudioTooltip';
-import { StudioSwitch } from '../../components/StudioSwitch';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../components/StudioMenu';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
+import { StudioSwitch } from '../../components/ui/StudioSwitch';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../components/ui/StudioMenu';
 import { AccountModelTabBar } from './AccountModelTabBar';
 import { useTranslation } from '../../i18n';
 import {

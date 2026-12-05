@@ -14,14 +14,14 @@ afterAll(() => {
 
 // Render real dialog decisions without a DOM portal, IPC, downloads or installers.
 let lastScaffoldProps = null;
-mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
+mock.module('../src/components/ui/StudioDialogScaffold.tsx', () => ({
   StudioDialogScaffold: (props) => {
     lastScaffoldProps = props;
     return React.createElement(React.Fragment, null, props.children, props.actions);
   },
 }));
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
-const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/components/UpdateDialog.tsx');
+const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/components/update/UpdateDialog.tsx');
 const { useUpdateStore } = await import('../src/stores/useUpdateStore.ts');
 const {
   buildUpdateMetaParts,

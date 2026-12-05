@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ActivityLog } from '../../types';
 import { formatCompactTokens } from '../../domain/model/contextWindow';
-import { ContextUsageCardBody } from '../ContextUsageIndicator';
+import { ContextUsageCardBody } from '../shared/ContextUsageIndicator';
 import { TEXT_TERTIARY, formatTokens } from '../../domain/activity/activityDetailHelpers';
 import { SectionCard, MetricTile } from './ActivityDetailPrimitives';
 import { type resolveActivityTokenMetrics } from '../../domain/activity/activityDetailHelpers';

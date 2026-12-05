@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
-import { StudioIconButton } from '../../../components/StudioIconButton';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioIconButton } from '../../../components/ui/StudioIconButton';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../../../domain/model/providerUtils';

@@ -1,11 +1,11 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
   buildMarqueeOutline,
   calculateMarqueeBeamLength,
   calculateDampedMarqueeSpeed,
   MARQUEE_BASE_PERIMETER,
-} from './lib/marqueeGeometry';
+} from '../lib/marqueeGeometry';
 
 export interface StudioMarqueeBorderProps {
   enabled?: boolean;

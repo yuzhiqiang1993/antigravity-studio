@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Folder, Check, TriangleAlert } from 'lucide-react';
-import type { AppConfig, HostDetailedStatus } from '../types';
-import { useTranslation } from '../i18n';
-import { StudioDialogScaffold } from './StudioDialogScaffold';
-import { useConfigStore } from '../stores/useConfigStore';
-import { notify } from '../stores/useNotificationStore';
-import { configSaveErrorMessage, runConfigSave } from '../utils/configSave';
-import { StudioApi } from '../ipc/bindings';
-import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../domain/topology/types';
-import { StudioTextField } from './StudioTextField';
-import { StudioButton } from './StudioButton';
+import type { AppConfig, HostDetailedStatus } from '../../types';
+import { useTranslation } from '../../i18n';
+import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
+import { useConfigStore } from '../../stores/useConfigStore';
+import { notify } from '../../stores/useNotificationStore';
+import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
+import { StudioApi } from '../../ipc/bindings';
+import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../../domain/topology/types';
+import { StudioTextField } from '../ui/StudioTextField';
+import { StudioButton } from '../ui/StudioButton';
 
 export interface UseCustomHostPathDialogOptions {
   config?: AppConfig | Pick<AppConfig, 'custom_host_paths' | 'custom_host_launch_args'> | null;

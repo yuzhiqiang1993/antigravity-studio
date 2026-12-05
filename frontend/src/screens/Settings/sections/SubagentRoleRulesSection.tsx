@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { SubagentRoleRule } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioPillGroup } from '../components/StudioPillGroup';
 import { SubagentModelDropdown } from './SubagentModelDropdown';
 import {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
-import { StudioChipTrigger, StudioDropdownMenu } from '../../../components/StudioMenu';
-import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioChipTrigger, StudioDropdownMenu } from '../../../components/ui/StudioMenu';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 
 export interface UsageMultiFilterOption {

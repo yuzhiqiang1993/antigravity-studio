@@ -1,5 +1,5 @@
 
-import { useTranslation } from '../i18n';
+import { useTranslation } from '../../i18n';
 import { StudioButton } from './StudioButton';
 
 export function DialogGotItButton({ onDismiss }: { onDismiss: () => void }) {

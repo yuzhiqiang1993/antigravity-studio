@@ -12,7 +12,7 @@ import {
   ShieldAlert,
   ExternalLink,
 } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';

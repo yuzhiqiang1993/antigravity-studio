@@ -1,16 +1,16 @@
 import React, { useMemo } from 'react';
 import { Play, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useTranslation } from '../i18n';
-import type { ComposerHUDConfig, TitleModelOption } from '../types/ipc';
-import { SettingRow } from './SettingRow';
-import { AuxiliaryModelSelector } from './AuxiliaryModelSelector';
-import type { StatusBadgeVariant } from './StatusBadge';
-import { StudioButton } from './StudioButton';
-import { StudioIconButton } from './StudioIconButton';
-import { StudioSwitch } from './StudioSwitch';
-import { StudioTooltip } from './StudioTooltip';
-import type { HostCdpOverviewSummary } from '../domain/host/cdpLogic';
+import { useTranslation } from '../../i18n';
+import type { ComposerHUDConfig, TitleModelOption } from '../../types/ipc';
+import { SettingRow } from '../ui/SettingRow';
+import { AuxiliaryModelSelector } from '../shared/AuxiliaryModelSelector';
+import type { StatusBadgeVariant } from '../ui/StatusBadge';
+import { StudioButton } from '../ui/StudioButton';
+import { StudioIconButton } from '../ui/StudioIconButton';
+import { StudioSwitch } from '../ui/StudioSwitch';
+import { StudioTooltip } from '../ui/StudioTooltip';
+import type { HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
 import {
   HostCdpEndpointList,
   type HostCdpEndpointListProps,

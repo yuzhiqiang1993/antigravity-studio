@@ -1,6 +1,6 @@
 import React from 'react';
 import UseAnimations, { type Animation, type EventProps, type Interaction } from 'react-useanimations';
-import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 interface StudioAnimatedIconProps {
   animation: Animation;

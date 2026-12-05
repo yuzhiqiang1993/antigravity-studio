@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AccountModelTab } from '../../domain/quota/types';
-import { StudioSegmented } from '../../components/StudioSegmented';
+import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import { useTranslation } from '../../i18n';
 
 export interface AccountModelTabBarProps {

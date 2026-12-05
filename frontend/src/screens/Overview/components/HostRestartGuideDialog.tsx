@@ -2,9 +2,9 @@ import React from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { HostKey } from '../../../domain/topology/types';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioInlineAlert } from '../../../components/StudioInlineAlert';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
+import { StudioButton } from '../../../components/ui/StudioButton';
 
 export type HostRestartGuideMode =
   | 'connect_required'

@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckSquare, Filter, X, FolderInput, Trash2 } from 'lucide-react';
-import { StudioButton } from '../../../components/StudioButton';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { useTranslation } from '../../../i18n';
 import { type SessionSummary, type SessionUiState } from '../../../domain/session/types';
 

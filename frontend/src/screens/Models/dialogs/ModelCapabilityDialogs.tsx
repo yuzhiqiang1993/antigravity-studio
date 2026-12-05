@@ -1,8 +1,8 @@
 import React from 'react';
 import { Brain, Image as ImageIcon, FileText, Wrench, Info } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { DialogGotItButton } from '../../../components/DialogGotItButton';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { DialogGotItButton } from '../../../components/ui/DialogGotItButton';
 import { ModelMetaInfoRows } from '../components/ModelMetaInfo';
 import type { ModelMetaInfo } from '../../../domain/model/types';
 

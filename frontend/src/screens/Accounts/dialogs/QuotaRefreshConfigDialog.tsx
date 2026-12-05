@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Timer } from 'lucide-react';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 

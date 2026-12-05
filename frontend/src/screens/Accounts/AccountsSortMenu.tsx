@@ -1,8 +1,8 @@
 import React from 'react';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { StudioMenuSectionLabel, StudioMenuDivider, StudioDropdownMenuItem } from '../../components/StudioMenu';
-import { StudioSegmented } from '../../components/StudioSegmented';
+import { StudioMenuSectionLabel, StudioMenuDivider, StudioDropdownMenuItem } from '../../components/ui/StudioMenu';
+import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import {
   AccountsSortDirection,
   AccountsSortMode,
