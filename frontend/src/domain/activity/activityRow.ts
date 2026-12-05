@@ -22,7 +22,11 @@ export function activityThroughputTps(log: {
   return Number.isFinite(tps) && tps > 0 ? tps : null;
 }
 
-export function activityModelSubtitle(log: ActivityLog, config: AppConfig | null, en = false): string {
+export function activityModelSubtitle(
+  log: ActivityLog,
+  config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null,
+  en = false,
+): string {
   const identity = parseModelIdentity(log.model_identity_json);
   const modelId = log.model_id || identity?.catalog_model_id || identity?.runtime_model_id ||
     identity?.variant_id || identity?.provider_model_id || identity?.response_model_id || identity?.requested_model_id || '';

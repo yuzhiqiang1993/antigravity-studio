@@ -23,7 +23,7 @@ import {
 } from '../officialHost';
 
 interface CatalogSourceParams {
-  activeConfig: AppConfig | null;
+  activeConfig: Pick<AppConfig, 'official_catalog_host' | 'official_catalog_account_id'> | null;
   accounts: AccountInfo[];
   quotas?: Record<string, AccountQuotaSnapshot | undefined>;
   hosts: HostDetailedStatus[];

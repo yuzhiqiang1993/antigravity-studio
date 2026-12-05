@@ -5,8 +5,6 @@ import { useTranslation } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
-import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
-import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
 import { webMotion } from '../../../utils/webMotion';
 import {
   type SessionFilter,
@@ -128,54 +126,6 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   );
 };
 
-function useActiveSessionMap() {
-  const { language } = useTranslation();
-  const activeSessions = useInFlightSessionStore((st) => st.activeSessions);
-  const prevMapRef = useRef<Map<string, string>>(new Map());
-
-  const activeSessionMap = useMemo(() => {
-    const map = new Map<string, string>();
-    const en = language === 'en-US';
-    for (const raw of activeSessions) {
-      if (raw.is_retiring || raw.phase === 'completed') continue;
-      const rawSid = String(raw.session_id || raw.id || '').trim();
-      const sid = rawSid.includes('::') ? rawSid.split('::')[0].trim() : rawSid;
-      if (!sid) continue;
-      const label = resolveLiveSessionActionLabel(
-        {
-          phase: raw.flow_phase || raw.phase,
-          actionKind: raw.action_kind || ('actionKind' in raw && typeof raw.actionKind === 'string' ? raw.actionKind : undefined),
-          toolCallName: raw.tool_call_name || ('toolCallName' in raw && typeof raw.toolCallName === 'string' ? raw.toolCallName : undefined),
-          actionLabel: raw.action_label || ('actionLabel' in raw && typeof raw.actionLabel === 'string' ? raw.actionLabel : undefined),
-          backgroundTaskCount:
-            typeof raw.background_task_count === 'number'
-              ? raw.background_task_count
-              : 'backgroundTaskCount' in raw && typeof raw.backgroundTaskCount === 'number'
-                ? raw.backgroundTaskCount
-                : undefined,
-        },
-        en,
-      );
-      map.set(sid, label);
-    }
-    const prev = prevMapRef.current;
-    if (prev.size === map.size) {
-      let identical = true;
-      for (const [k, v] of map) {
-        if (prev.get(k) !== v) {
-          identical = false;
-          break;
-        }
-      }
-      if (identical) return prev;
-    }
-    prevMapRef.current = map;
-    return map;
-  }, [activeSessions, language]);
-
-  return activeSessionMap;
-}
-
 function useSessionListMotion(state: SessionUiState) {
   const reducedMotion = useReducedMotion();
 
@@ -225,7 +175,6 @@ function useSessionRowRenderer({
   onDelete,
   onTogglePin,
 }: SessionMasterListProps) {
-  const activeSessionMap = useActiveSessionMap();
   // 列表内只保留一份回调，避免给每张卡片现造闭包（否则 memo 永远失效）
   const handleToggleSelect = useCallback(
     (session: SessionSummary) => onToggleSelectSession(session.id),
@@ -236,22 +185,34 @@ function useSessionRowRenderer({
     [onTogglePin]
   );
 
-  return (session: SessionSummary, grouped: boolean) => (
-    <CompactSessionCard
-      key={session.id}
-      session={session}
-      isActive={activeSessionMap.has(session.id)}
-      activeActionLabel={activeSessionMap.get(session.id)}
-      isSelectionMode={state.isSelectionMode}
-      isSelected={state.selectedSessionIds.has(session.id)}
-      isGroupedChild={grouped}
-      showWorkspaceBadge={!grouped}
-      onToggleSelect={handleToggleSelect}
-      onRename={onRename}
-      onMove={onMove}
-      onReveal={onReveal}
-      onDelete={onDelete}
-      onTogglePin={handleTogglePin}
-    />
+  return useCallback(
+    (session: SessionSummary, grouped: boolean, activeActionLabel?: string) => (
+      <CompactSessionCard
+        key={session.id}
+        session={session}
+        isActive={activeActionLabel !== undefined}
+        activeActionLabel={activeActionLabel}
+        isSelectionMode={state.isSelectionMode}
+        isSelected={state.selectedSessionIds.has(session.id)}
+        isGroupedChild={grouped}
+        showWorkspaceBadge={!grouped}
+        onToggleSelect={handleToggleSelect}
+        onRename={onRename}
+        onMove={onMove}
+        onReveal={onReveal}
+        onDelete={onDelete}
+        onTogglePin={handleTogglePin}
+      />
+    ),
+    [
+      state.isSelectionMode,
+      state.selectedSessionIds,
+      handleToggleSelect,
+      onRename,
+      onMove,
+      onReveal,
+      onDelete,
+      handleTogglePin,
+    ]
   );
 }

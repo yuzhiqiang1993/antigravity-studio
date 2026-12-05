@@ -68,7 +68,7 @@ interface LogRowParams {
   en: boolean;
   includeDate?: boolean;
   isPrivacyMode: boolean;
-  modelConfig: AppConfig | null;
+  modelConfig: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   sessionTitleMap?: Map<string, string>;
   sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;

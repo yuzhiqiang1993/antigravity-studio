@@ -137,7 +137,7 @@ function bindStoreEvents() {
   };
 }
 
-function bindWindowActivation() {
+function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) {
   // 监听窗口重新获得焦点与可见性恢复：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
   let lastFocusTrigger = 0;
   let wasHidden = isDocumentHidden();
@@ -199,6 +199,7 @@ function bindWindowActivation() {
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
       wasHidden = true;
+      onVisibilityChanged?.(false);
       return;
     }
     if (document.visibilityState === 'visible') {
@@ -207,6 +208,7 @@ function bindWindowActivation() {
         syncSnapshotsAfterHidden();
       }
       handleWindowActive();
+      onVisibilityChanged?.(true);
     }
   };
   window.addEventListener('focus', handleWindowActive);
@@ -217,17 +219,23 @@ function bindWindowActivation() {
   };
 }
 
-function useOverviewPolling(currentTab: NavTab) {
+function useOverviewPolling(
+  currentTab: NavTab,
+  visibilityHandlerRef: React.MutableRefObject<((visible: boolean) => void) | null>,
+) {
   // 页面 + 视口感知心跳：仅当停留在「总览」页且窗口可见时才每 5s 刷新系统汇总。
   // summary / hosts / activeSessions 只被总览页消费，其它 Tab 停掉轮询可避免
   // 无谓的宿主探测（单次完整探测实测约 130ms）与 SQL 聚合。
   const hasPolledRef = useRef(false);
   useEffect(() => {
-    if (currentTab !== 'overview') return undefined;
+    if (currentTab !== 'overview') {
+      visibilityHandlerRef.current = null;
+      return undefined;
+    }
 
     let interval: ReturnType<typeof setInterval> | null = null;
     const tick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!isDocumentHidden()) {
         useOverviewStore.getState().fetchSummary();
       }
     };
@@ -240,17 +248,12 @@ function useOverviewPolling(currentTab: NavTab) {
         interval = null;
       }
     };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        useOverviewStore.getState().fetchSummary();
-        useOverviewStore.getState().fetchRecentLogs();
-        startPolling();
-      } else {
-        stopPolling();
-      }
+    // 窗口从隐藏恢复可见时，bindWindowActivation 已统一补齐 summary / recentLogs；此处仅联动启停轮询
+    visibilityHandlerRef.current = (visible) => {
+      if (visible) startPolling();
+      else stopPolling();
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
     // 首次挂载已由 loadData 拉取全量数据，切回总览时才需要立即补一次快照。
     if (hasPolledRef.current) {
       useOverviewStore.getState().fetchSummary();
@@ -260,10 +263,10 @@ function useOverviewPolling(currentTab: NavTab) {
     startPolling();
 
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      visibilityHandlerRef.current = null;
       stopPolling();
     };
-  }, [currentTab]);
+  }, [currentTab, visibilityHandlerRef]);
 }
 
 export function useAppRuntime({
@@ -305,10 +308,16 @@ export function useAppRuntime({
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
   }, []);
 
+  const overviewVisibilityRef = useRef<((visible: boolean) => void) | null>(null);
+  const handleToggleSidebar = useCallback(
+    () => setIsSidebarCollapsed((v) => !v),
+    [setIsSidebarCollapsed],
+  );
+
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新
   useAppKeyboardShortcuts({
     onSelectTab: setCurrentTab,
-    onToggleSidebar: () => setIsSidebarCollapsed((v) => !v),
+    onToggleSidebar: handleToggleSidebar,
     onRefreshAll: loadData,
   });
 
@@ -322,7 +331,9 @@ export function useAppRuntime({
       useUpdateStore.getState().openUpdateDialog();
     });
 
-    const cancelWindowActivation = bindWindowActivation();
+    const cancelWindowActivation = bindWindowActivation((visible) => {
+      overviewVisibilityRef.current?.(visible);
+    });
     loadData();
     void (async () => {
       await useUpdateStore.getState().syncFromSnapshot();
@@ -341,7 +352,7 @@ export function useAppRuntime({
     };
   }, [loadData, preloadDefaultUsageStats]);
 
-  useOverviewPolling(currentTab);
+  useOverviewPolling(currentTab, overviewVisibilityRef);
 
   useEffect(() => {
     if (autoCheckUpdate) {

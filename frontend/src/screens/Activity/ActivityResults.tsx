@@ -1,4 +1,5 @@
 import React, { useEffect, useCallback, useMemo, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { buildStreamRowFromActivityLog } from '../../components/activity/ActivityStreamRow';
 import { ActivityClusterList } from '../../components/activity/ActivityClusterList';
 import { ActivityEmptyState, ActivityLoadErrorBanner } from './ActivitySummaryStrip';
@@ -29,7 +30,16 @@ interface ResultsProps {
 function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelectedLog, isPrivacyMode }: ResultsProps) {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
-  const modelConfig = useConfigStore((state) => state.config);
+  const modelConfig = useConfigStore(
+    useShallow((state) =>
+      state.config
+        ? {
+            model_route_variants: state.config.model_route_variants,
+            provider_model_bindings: state.config.provider_model_bindings,
+          }
+        : null
+    )
+  );
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(logs);
   const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);
@@ -102,12 +112,15 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
 
 function useSessionCopy(en: boolean) {
   const { copiedKey: copiedId, markCopied } = useCopyFeedback<string>(1500);
-  const handleCopy = (sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
-      if (ok) markCopied(sessionId);
-    });
-  };
+  const handleCopy = useCallback(
+    (sessionId: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
+        if (ok) markCopied(sessionId);
+      });
+    },
+    [en, markCopied]
+  );
   return { copiedId, handleCopy };
 }
 

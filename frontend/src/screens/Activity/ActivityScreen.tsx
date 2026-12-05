@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { StudioApi } from '../../ipc/bindings';
 import { readErrorMessage } from '../../utils/errorMessage';
 import { ActivityPaginationBar, ActivityTopHeader } from './ActivitySummaryStrip';
@@ -24,16 +25,22 @@ function useActivityPreferences() {
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
-  const cfg = useConfigStore((state) => state.config);
+  const { hasConfig, activityAutoScroll, collectNonChat, activityRetentionDays } = useConfigStore(
+    useShallow((state) => ({
+      hasConfig: Boolean(state.config),
+      activityAutoScroll: state.config?.activity_auto_scroll,
+      collectNonChat: state.config?.collect_non_chat_logs === true,
+      activityRetentionDays: state.config?.activity_retention_days ?? 0,
+    }))
+  );
   useEffect(() => {
-
-    if (!cfg) return;
-    if (typeof cfg.activity_auto_scroll === 'boolean') {
-      setAutoScroll(cfg.activity_auto_scroll);
+    if (!hasConfig) return;
+    if (typeof activityAutoScroll === 'boolean') {
+      setAutoScroll(activityAutoScroll);
     }
-    setCollectNonChatLogs(cfg.collect_non_chat_logs === true);
-    setRetentionDays(cfg.activity_retention_days > 0 ? Math.min(cfg.activity_retention_days, 30) : 30);
-  }, [cfg]);
+    setCollectNonChatLogs(collectNonChat);
+    setRetentionDays(activityRetentionDays > 0 ? Math.min(activityRetentionDays, 30) : 30);
+  }, [hasConfig, activityAutoScroll, collectNonChat, activityRetentionDays]);
 
   const handleToggleAutoScroll = useCallback((next: boolean) => {
     setAutoScroll(next);

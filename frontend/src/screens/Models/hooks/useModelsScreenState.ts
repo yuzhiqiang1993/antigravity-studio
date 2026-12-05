@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type {
   AppConfig,
   CompressionPolicyTargetType,
@@ -31,25 +32,41 @@ function useModelsConfig(props: ModelsScreenProps) {
 
   const { s, t } = useTranslation();
 
-  const storeConfig = useConfigStore((state) => state.config);
+  const storeConfig = useConfigStore(
+    useShallow((state) =>
+      state.config
+        ? {
+            developer_mode: state.config.developer_mode,
+            providers: state.config.providers,
+            provider_model_bindings: state.config.provider_model_bindings,
+            disabled_official_catalog_model_ids: state.config.disabled_official_catalog_model_ids,
+            compression_policy_assignments: state.config.compression_policy_assignments,
+            official_catalog_host: state.config.official_catalog_host,
+            official_catalog_account_id: state.config.official_catalog_account_id,
+          }
+        : null
+    )
+  );
   const activeConfig = externalConfig || storeConfig;
   const accounts = useAccountStore((state) => state.accounts);
   const quotas = useAccountStore((state) => state.quotas);
   const hosts = useOverviewStore((state) => state.hosts);
   const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const hasStoreConfig = Boolean(storeConfig);
+  const hasAccounts = accounts.length > 0;
 
   useEffect(() => {
-    if (!storeConfig) {
+    if (!hasStoreConfig) {
       void useConfigStore.getState().fetchConfig();
     }
-    if (accounts.length === 0) {
+    if (!hasAccounts) {
       void useAccountStore.getState().fetchAccounts();
     }
     if (!hostsLoaded) {
       void useOverviewStore.getState().fetchHosts();
     }
-  }, [storeConfig, accounts.length, hostsLoaded]);
+  }, [hasStoreConfig, hasAccounts, hostsLoaded]);
   const [selectedTabId, setSelectedTabId] = useState<string>('official');
   const providers = useMemo(() => activeConfig?.providers || [], [activeConfig?.providers]);
   const providerModelBindings = useMemo(
