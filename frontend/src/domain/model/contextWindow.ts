@@ -142,9 +142,11 @@ function matchesCatalogModel(m: OfficialCatalogModel, candidate: string): boolea
  *    离线快照缺失该字段时仅回退至官方模型声明的基础物理窗口；
  * 4. 兜底解析显式容量标签（如 `[1m]` / `[256k]`）；未知模型诚实返回空。
  */
+export type ModelContextConfigSlice = Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'>;
+
 export function resolveModelContextProfile(
   modelInput: string | null | undefined | Array<string | null | undefined>,
-  config?: AppConfig | null,
+  config?: ModelContextConfigSlice | null,
   officialCatalog?: OfficialCatalogSnapshot | null,
   resolvedProfiles?: Record<string, EffectiveContextProfile> | null,
 ): ModelContextProfile {
@@ -230,7 +232,7 @@ export function resolveModelContextProfile(
 /** 快捷返回模型上下文工作上限（优先后端方案 A 工作上限）。 */
 export function resolveModelContextWindow(
   modelInput: string | null | undefined | Array<string | null | undefined>,
-  config?: AppConfig | null,
+  config?: ModelContextConfigSlice | null,
   officialCatalog?: OfficialCatalogSnapshot | null,
   resolvedProfiles?: Record<string, EffectiveContextProfile> | null,
 ): number | null {

@@ -53,7 +53,8 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
     let disposed = false;
     refreshServingState();
     const unlistenServing = StudioEvents.onAccountPoolServingChanged(() => {
-      refreshServingState();
+      if (disposed) return;
+      void refreshServingState();
     });
 
     const refreshHostsAndSessions = async () => {
@@ -67,7 +68,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
       .catch(() => refreshHostsAndSessions());
 
     const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
-      void useOverviewStore.getState().fetchHosts();
+      if (disposed) return;
       void refreshHostActiveEmails().catch(() => { });
     });
     const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
@@ -77,17 +78,17 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
     });
 
     const unlistenScreening = StudioEvents.onClaudeScreeningProgress((p: ClaudeScreeningProgress) => {
-      if (p) setClaudeScreeningProgress(p);
+      if (!disposed && p) setClaudeScreeningProgress(p);
     });
     const unlistenWake = StudioEvents.onAccountWakeProgress((p) => {
-      if (p) setAccountWakeProgress(p);
+      if (!disposed && p) setAccountWakeProgress(p);
     });
     // 挂载时拉取一次当前筛查与唤醒状态
     StudioApi.getClaudeScreeningProgress().then((p) => {
-      if (p) setClaudeScreeningProgress(p);
+      if (!disposed && p) setClaudeScreeningProgress(p);
     }).catch(() => { });
     StudioApi.getAccountWakeProgress().then((p) => {
-      if (p) setAccountWakeProgress(p);
+      if (!disposed && p) setAccountWakeProgress(p);
     }).catch(() => { });
 
     return () => {

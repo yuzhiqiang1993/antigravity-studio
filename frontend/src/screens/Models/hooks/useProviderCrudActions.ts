@@ -23,7 +23,7 @@ import type {
 type ApplyConfig = ReturnType<typeof useConfigStore.getState>['applyConfig'];
 
 interface ProviderActionsParams {
-  activeConfig: AppConfig | null;
+  activeConfig: Pick<AppConfig, 'developer_mode'> | null;
   providerModelBindings: ProviderModelBinding[];
   compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
   groupedOfficial: GroupedOfficialModel[];

@@ -135,7 +135,7 @@ export function useSessionPageState({
   const pendingSearchQuery = useSessionStore((state) => state.searchQuery);
   const isPageVisible = usePageVisibility();
   const sessionAutoRefreshSeconds = useConfigStore((state) => state.config?.session_auto_refresh_seconds);
-  const configLoaded = sessionAutoRefreshSeconds !== undefined || Boolean(useConfigStore.getState().config);
+  const configLoaded = useConfigStore((state) => Boolean(state.config));
 
   const [uiState, setUiState] = useState<SessionUiState>(() => updateWithSessions({
     sessions: [],

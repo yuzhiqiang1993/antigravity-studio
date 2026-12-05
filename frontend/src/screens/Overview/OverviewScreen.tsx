@@ -1,4 +1,5 @@
 import React, { useCallback, useState, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { Eye, EyeOff } from "lucide-react";
 import type {
   AccountInfo,
@@ -156,6 +157,20 @@ function OverviewDialogs({
   );
 }
 
+function useOverviewConfigSlice() {
+  return useConfigStore(
+    useShallow((st) =>
+      st.config
+        ? {
+            go_proxy_port: st.config.go_proxy_port,
+            custom_host_paths: st.config.custom_host_paths,
+            custom_host_launch_args: st.config.custom_host_launch_args,
+          }
+        : null
+    )
+  );
+}
+
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   summary: propSummary,
   recentLogs: propRecentLogs,
@@ -168,7 +183,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 }) => {
   const storeSummary = useOverviewStore((st) => st.summary);
   const storeHosts = useOverviewStore((st) => st.hosts);
-  const storeConfig = useConfigStore((st) => st.config);
+  const storeConfig = useOverviewConfigSlice();
 
   const config = propConfig ?? storeConfig;
   const summary = propSummary ?? storeSummary;

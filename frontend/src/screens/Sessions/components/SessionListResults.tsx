@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Folder, ChevronDown, Inbox } from 'lucide-react';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
+import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
+import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
 import { formatBytes } from '../../../utils/format';
 import {
   UNCATEGORIZED_WORKSPACE_KEY,
@@ -171,6 +173,50 @@ function SessionEmptyState({
   );
 }
 
+function useActiveSessionMap() {
+  const { language } = useTranslation();
+  const en = language === 'en-US';
+  // 只订阅序列化后的 sid->label 签名：无关心跳（tokens/bytes/耗时）变化时字符串全等，Zustand 不触发重渲染
+  const signature = useInFlightSessionStore((st) => {
+    const parts: string[] = [];
+    for (const raw of st.activeSessions) {
+      if (raw.is_retiring || raw.phase === 'completed') continue;
+      const rawSid = String(raw.session_id || raw.id || '').trim();
+      const sid = rawSid.includes('::') ? rawSid.split('::')[0].trim() : rawSid;
+      if (!sid) continue;
+      const label = resolveLiveSessionActionLabel(
+        {
+          phase: raw.flow_phase || raw.phase,
+          actionKind: raw.action_kind || ('actionKind' in raw && typeof raw.actionKind === 'string' ? raw.actionKind : undefined),
+          toolCallName: raw.tool_call_name || ('toolCallName' in raw && typeof raw.toolCallName === 'string' ? raw.toolCallName : undefined),
+          actionLabel: raw.action_label || ('actionLabel' in raw && typeof raw.actionLabel === 'string' ? raw.actionLabel : undefined),
+          backgroundTaskCount:
+            typeof raw.background_task_count === 'number'
+              ? raw.background_task_count
+              : 'backgroundTaskCount' in raw && typeof raw.backgroundTaskCount === 'number'
+                ? raw.backgroundTaskCount
+                : undefined,
+        },
+        en,
+      );
+      parts.push(`${sid}\t${label}`);
+    }
+    return parts.join('\n');
+  });
+
+  return useMemo(() => {
+    const map = new Map<string, string>();
+    if (!signature) return map;
+    for (const entry of signature.split('\n')) {
+      const tab = entry.indexOf('\t');
+      if (tab > 0) {
+        map.set(entry.slice(0, tab), entry.slice(tab + 1));
+      }
+    }
+    return map;
+  }, [signature]);
+}
+
 interface SessionListResultsProps {
   isRefreshing: boolean;
   state: SessionUiState;
@@ -183,7 +229,7 @@ interface SessionListResultsProps {
   onToggleGroupExpanded: (groupKey: string) => void;
   isSelectionMode: boolean;
   onToggleSelectGroup: (groupKey: string) => void;
-  renderSession: (session: SessionSummary, grouped: boolean) => React.JSX.Element;
+  renderSession: (session: SessionSummary, grouped: boolean, activeActionLabel?: string) => React.JSX.Element;
 }
 
 export function SessionListResults({
@@ -200,6 +246,8 @@ export function SessionListResults({
   onToggleSelectGroup,
   renderSession,
 }: SessionListResultsProps) {
+  const activeSessionMap = useActiveSessionMap();
+
   return (
     <div className="relative flex-1 overflow-hidden">
       {/* 有数据时的刷新指示：细进度条，不挤占布局 */}
@@ -245,7 +293,7 @@ export function SessionListResults({
                   {/* 分组内无嵌套纯分割行列表（相对组头缩进以对齐父子层级） */}
                   {group.isExpanded && (
                     <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
-                      {group.items.map((session) => renderSession(session, true))}
+                      {group.items.map((session) => renderSession(session, true, activeSessionMap.get(session.id)))}
                     </div>
                   )}
                 </section>
@@ -259,7 +307,7 @@ export function SessionListResults({
               ref={listRef}
               className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
             >
-              {deferredSessions.map((session) => renderSession(session, false))}
+              {deferredSessions.map((session) => renderSession(session, false, activeSessionMap.get(session.id)))}
             </div>
           </div>
         )}

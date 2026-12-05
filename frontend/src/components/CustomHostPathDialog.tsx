@@ -12,7 +12,7 @@ import { StudioTextField } from './StudioTextField';
 import { StudioButton } from './StudioButton';
 
 export interface UseCustomHostPathDialogOptions {
-  config?: AppConfig | null;
+  config?: AppConfig | Pick<AppConfig, 'custom_host_paths' | 'custom_host_launch_args'> | null;
   hostMap?: Record<string, HostDetailedStatus | undefined>;
   onSaved?: () => void;
 }
@@ -63,14 +63,18 @@ export function useCustomHostPathDialog({
       initialLaunchArgs={dialogState.launchArgs}
       detectedPath={dialogState.detectedPath}
       onSave={async (newPath, newLaunchArgs) => {
-        const baseConfig = latestRef.current.config ?? useConfigStore.getState().config;
-        const currentPaths = { ...(baseConfig?.custom_host_paths || {}) };
+        const latestConfig = latestRef.current.config;
+        const storeConfig = useConfigStore.getState().config;
+        const basePatchSource = latestConfig ?? storeConfig;
+        const fullBaseConfig: AppConfig | null =
+          latestConfig && 'schema_version' in latestConfig ? latestConfig : storeConfig;
+        const currentPaths = { ...(basePatchSource?.custom_host_paths || {}) };
         if (newPath) {
           currentPaths[dialogState.key] = newPath;
         } else {
           delete currentPaths[dialogState.key];
         }
-        const currentLaunchArgs = { ...(baseConfig?.custom_host_launch_args || {}) };
+        const currentLaunchArgs = { ...(basePatchSource?.custom_host_launch_args || {}) };
         if (dialogState.key !== 'cli') {
           if (dialogState.key === 'extension') {
             delete currentLaunchArgs.vscode;
@@ -86,7 +90,7 @@ export function useCustomHostPathDialog({
             custom_host_paths: currentPaths,
             custom_host_launch_args: currentLaunchArgs,
           },
-          baseConfig,
+          fullBaseConfig,
         );
         notify.success(t('overviewHostPathUpdated'));
         onSaved?.();
