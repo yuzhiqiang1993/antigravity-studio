@@ -12,6 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
 )
 
 const (
@@ -135,13 +136,20 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 	if len(reservations) > 0 {
 		reservation = reservations[0]
 	}
-	if s == nil || s.accountPool == nil || attempt.LocalProxy || attempt.Account == nil {
+	if s == nil || attempt.LocalProxy || attempt.Account == nil {
 		releaseAuxiliaryReservation(s, reservation)
 		return
 	}
 	accountID := strings.TrimSpace(attempt.Account.ID)
 	if accountID == "" {
 		releaseAuxiliaryReservation(s, reservation)
+		return
+	}
+	rawBody := string(attempt.ResponseBody)
+	if quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode) {
+		persistAuxiliaryAccountSuspended(s, accountID, rawBody)
+	}
+	if s.accountPool == nil {
 		return
 	}
 	var ra *pool.RelayAttempt
@@ -185,9 +193,10 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 		})
 		return
 	}
-	if attempt.StatusCode == http.StatusForbidden || attempt.StatusCode == http.StatusUnauthorized {
+	if attempt.StatusCode == http.StatusForbidden || attempt.StatusCode == http.StatusUnauthorized ||
+		quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode) {
 		kind := "auth_error"
-		if isAuxiliaryAccountUnavailableBody(string(attempt.ResponseBody)) {
+		if isAuxiliaryAccountUnavailableBody(rawBody) {
 			kind = "account_unavailable"
 		}
 		ra.Complete(&model.RelayResult{
@@ -220,4 +229,31 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 
 func isAuxiliaryAccountUnavailableBody(raw string) bool {
 	return model.IsAccountSuspendedMessage(raw)
+}
+
+func persistAuxiliaryAccountSuspended(s *StudioService, accountID, rawBody string) {
+	if s == nil || s.accountStore == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	errMsg := strings.TrimSpace(rawBody)
+	if errMsg == "" {
+		errMsg = "反重力服务已被封禁或暂停使用 (TOS_VIOLATION / SERVICE_DISABLED)"
+	}
+	if err := s.accountStore.MarkAccountStatus(accountID, model.AccountStatusError, &errMsg); err != nil {
+		return
+	}
+	if s.accountPool != nil {
+		s.accountPool.CheckAndRestoreHostRelay()
+	}
+	if s.eventBus != nil {
+		if snap, ok := s.accountStore.GetQuotaSnapshot(accountID); ok {
+			s.eventBus.EmitQuotaUpdated(model.QuotaUpdateEvent{
+				AccountID: accountID,
+				Email:     snap.Email,
+				Quota:     snap,
+			})
+		}
+		s.eventBus.EmitAccountPoolServingChanged()
+		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+	}
 }

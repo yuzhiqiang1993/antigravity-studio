@@ -3,7 +3,7 @@ package quota
 import (
 	"bytes"
 	"context"
-
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -17,8 +17,18 @@ import (
 
 type inferenceProbeContextKey struct{}
 
+// ProbeOutcome 记录单次可用性推理探针的执行状态与归因结论。
+type ProbeOutcome struct {
+	Executed bool
+	Status   model.AvailabilityProbeStatus
+	ModelID  string
+	Message  string
+	RawError string
+}
+
 type inferenceProbeState struct {
 	verifiedOK bool
+	outcome    ProbeOutcome
 }
 
 // WithInferenceProbe 为显式手动刷新启用 Stage 4 推理可用性探测（后台自动轮询不启用）。
@@ -50,6 +60,115 @@ func isInferenceProbeVerified(ctx context.Context) bool {
 		return st.verifiedOK
 	}
 	return false
+}
+
+func recordInferenceProbeOutcome(ctx context.Context, outcome ProbeOutcome) {
+	if ctx == nil {
+		return
+	}
+	if st, ok := ctx.Value(inferenceProbeContextKey{}).(*inferenceProbeState); ok && st != nil {
+		st.outcome = outcome
+	}
+}
+
+func readInferenceProbeOutcome(ctx context.Context) ProbeOutcome {
+	if ctx == nil {
+		return ProbeOutcome{}
+	}
+	if st, ok := ctx.Value(inferenceProbeContextKey{}).(*inferenceProbeState); ok && st != nil {
+		return st.outcome
+	}
+	return ProbeOutcome{}
+}
+
+// classifyForbiddenProbeReason 对 403 响应进行账号级别归因：
+// 区分 ToS 封禁、账号安全验证（VALIDATION_REQUIRED）与地区/订阅许可限制。
+func classifyForbiddenProbeReason(ineligibleReason, body string) model.AvailabilityProbeStatus {
+	if model.IsAccountSuspendedMessage(body) || model.IsAccountSuspendedMessage(ineligibleReason) {
+		return model.AvailabilityProbeSuspended
+	}
+	reasonUpper := strings.ToUpper(strings.TrimSpace(ineligibleReason))
+	lower := strings.ToLower(body)
+	if reasonUpper == "UNSUPPORTED_LOCATION" ||
+		reasonUpper == "USER_LOCATION_NOT_SUPPORTED" ||
+		reasonUpper == "LOCATION_NOT_SUPPORTED" ||
+		reasonUpper == "SUBSCRIPTION_REQUIRED" ||
+		network.HasLocationUnsupportedPhrase(lower) ||
+		strings.Contains(lower, "subscription_required") ||
+		strings.Contains(lower, "does not have a valid license") {
+		return model.AvailabilityProbeRestricted
+	}
+	if reasonUpper == "VALIDATION_REQUIRED" ||
+		strings.Contains(lower, "validation_required") ||
+		strings.Contains(lower, "verify your account") ||
+		extractValidationURLFromErrorBody(body) != "" ||
+		hasValidationChallengeMarker(body) {
+		return model.AvailabilityProbeVerificationRequired
+	}
+	return model.AvailabilityProbeRestricted
+}
+
+func deriveProbeOutcomeFromSnapshot(snap *model.AccountQuotaSnapshot) ProbeOutcome {
+	if snap == nil {
+		return ProbeOutcome{Status: model.AvailabilityProbeInconclusive}
+	}
+	rawErr := ""
+	if snap.ErrorMessage != nil {
+		rawErr = *snap.ErrorMessage
+	}
+	if snap.IsForbidden {
+		status := classifyForbiddenProbeReason(snap.IneligibleReason, rawErr)
+		return ProbeOutcome{
+			Executed: false,
+			Status:   status,
+			Message:  defaultProbeMessage(status),
+			RawError: rawErr,
+		}
+	}
+	if snap.IsError {
+		if model.IsAccountSuspendedMessage(rawErr) {
+			return ProbeOutcome{
+				Executed: false,
+				Status:   model.AvailabilityProbeSuspended,
+				Message:  defaultProbeMessage(model.AvailabilityProbeSuspended),
+				RawError: rawErr,
+			}
+		}
+		return ProbeOutcome{
+			Executed: false,
+			Status:   model.AvailabilityProbeInconclusive,
+			Message:  rawErr,
+			RawError: rawErr,
+		}
+	}
+	return ProbeOutcome{}
+}
+
+func defaultProbeMessage(status model.AvailabilityProbeStatus) string {
+	switch status {
+	case model.AvailabilityProbeAvailable:
+		return "反重力推理服务可用"
+	case model.AvailabilityProbeSuspended:
+		return "反重力服务已被封禁或停用"
+	case model.AvailabilityProbeVerificationRequired:
+		return "账号需要完成反重力安全验证"
+	case model.AvailabilityProbeRestricted:
+		return "账号当前受地区或订阅许可限制"
+	case model.AvailabilityProbeExpired:
+		return "账号登录凭据已失效，请重新登录"
+	case model.AvailabilityProbeInconclusive:
+		return "本次探针未得到明确结论，原账号状态未变更"
+	default:
+		return ""
+	}
+}
+
+func summarizeInconclusiveHTTPStatus(statusCode int, body string) string {
+	summary := network.SummarizeCloudCodeErrorBody(body, 160)
+	if summary == "" {
+		return fmt.Sprintf("推理探针返回 HTTP %d，暂不能判定封禁状态", statusCode)
+	}
+	return fmt.Sprintf("推理探针返回 HTTP %d: %s", statusCode, summary)
 }
 
 // probeAccountInference 使用与官方客户端一致的 SSE 请求信封执行轻量短流解封复核，
