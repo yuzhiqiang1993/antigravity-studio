@@ -35,9 +35,9 @@ Studio 是单进程桌面网关，有两个入口：React 窗口通过 **MyGo RP
 
 ## 更新：发现新版不等于信任安装包
 
-1. **发布端**：[发布工作流](.github/workflows/release.yml) 调用[清单签名工具](scripts/sign-manifest.go)，把版本、最终文件名、大小和 SHA-256 绑定到签名清单。单纯打包不会建立这份信任。
-2. **发现**：[Checker / BuildResultResolved](pkg/update/checker.go) 比较版本、匹配平台资产，确认关联清单与签名文件的元数据齐备才给出下载地址。`HasUpdate` 可以为真而没有下载地址；这里没有验证签名字节。
-3. **下载及安装**：[updateManager](pkg/service/update_manager.go) 使用 `SignatureRequired`。[Downloader](pkg/update/downloader.go) 取得清单和签名，调用[验签与产物校验](pkg/update/manifest_verify.go)：用内置公钥验证清单原始字节，对照资产名、版本、大小和摘要；临时文件通过校验才发布为成品，缓存命中也要校验。手动安装和自动安装前，管理器都调用 [VerifyDownloadedArtifact](pkg/update/installer.go) 重验签名和磁盘文件，不把“下载完成”当作安装授权。[信任生命周期测试](pkg/update/checker_test.go) 覆盖下载、缓存及篡改边界。
+1. **发布端**：[发布工作流](.github/workflows/release.yml) 调用[清单签名工具](scripts/sign-manifest.go)，把版本、最终文件名、大小和 SHA-256 绑定到签名清单，并把清单与 Ed25519 签名内嵌进 `latest.json`。单纯打包不会建立这份信任。
+2. **发现**：[Checker / BuildResultResolved](pkg/update/checker.go) 比较版本、匹配平台资产。只有内嵌清单的签名、版本、资产名和大小通过预检，才给出下载地址。`HasUpdate` 可以为真而没有下载地址；预检还没有验证安装包字节。
+3. **下载及安装**：[Downloader](pkg/update/downloader.go) 独立验证同一份内嵌清单与签名，不回退到侧车文件。临时文件通过[大小和摘要校验](pkg/update/manifest_verify.go)才发布为成品，缓存命中也要校验。手动或自动安装前，[updateManager](pkg/service/update_manager.go) 调用 [VerifyDownloadedArtifact](pkg/update/installer.go) 重验签名和磁盘文件，不把“下载完成”当作安装授权。[信任生命周期测试](pkg/update/checker_test.go) 覆盖下载、缓存及篡改边界。
 
 ## 四类改动的最短阅读路径
 
