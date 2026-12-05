@@ -11,10 +11,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -85,11 +85,11 @@ func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) 
 	}
 }
 
-func shouldRecordPromptOptimizeAttempt(attempt session.PromptOptimizeAttempt) bool {
+func shouldRecordPromptOptimizeAttempt(attempt auxiliary.PromptOptimizeAttempt) bool {
 	return shouldRecordAuxiliaryAttempt(attempt)
 }
 
-func shouldRecordAuxiliaryAttempt(attempt session.AuxiliaryTextAttempt) bool {
+func shouldRecordAuxiliaryAttempt(attempt auxiliary.AuxiliaryTextAttempt) bool {
 	if !attempt.LocalProxy {
 		return true
 	}
@@ -120,7 +120,7 @@ func truncateLogTitle(raw string) string {
 func recordPromptOptimizeAttempt(
 	s *StudioService,
 	convID, clientSource, operationID string,
-	attempt session.PromptOptimizeAttempt,
+	attempt auxiliary.PromptOptimizeAttempt,
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,
 ) {
@@ -130,7 +130,7 @@ func recordPromptOptimizeAttempt(
 func recordSessionTitleAttempt(
 	s *StudioService,
 	sessionID, clientSource, operationID string,
-	attempt session.AuxiliaryTextAttempt,
+	attempt auxiliary.AuxiliaryTextAttempt,
 	generatedTitle string,
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,
@@ -142,7 +142,7 @@ func recordStudioAuxiliaryAttempt(
 	s *StudioService,
 	spec studioAuxiliaryLogSpec,
 	convID, clientSource, operationID string,
-	attempt session.AuxiliaryTextAttempt,
+	attempt auxiliary.AuxiliaryTextAttempt,
 	generatedTitle string,
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,

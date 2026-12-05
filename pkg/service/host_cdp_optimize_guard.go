@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 const (
@@ -123,7 +123,7 @@ func releaseAuxiliaryReservation(s *StudioService, reservation *model.RelayReser
 	s.accountPool.GetCircuitBreaker().ReleaseLease(reservation.AccountID, reservation.SchedulingGroup, reservation.Generation)
 }
 
-func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt session.AuxiliaryTextAttempt, reservations ...*model.RelayReservation) {
+func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.AuxiliaryTextAttempt, reservations ...*model.RelayReservation) {
 	var reservation *model.RelayReservation
 	if len(reservations) > 0 {
 		reservation = reservations[0]

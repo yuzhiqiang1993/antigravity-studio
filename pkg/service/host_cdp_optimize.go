@@ -11,9 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -98,14 +98,14 @@ func optimizePromptWithEndpoint(
 	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
 
 	if cause := auxiliaryMissingAccountCause(execCtx, forceLocalProxy); cause != nil {
-		recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
+		recordPromptOptimizeAttempt(s, convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 		}, execCtx.Decision, execCtx.HostAccountEmail)
 		return nil, cause
 	}
 
 	attempts := 0
-	onAttempt := func(attempt session.PromptOptimizeAttempt) {
+	onAttempt := func(attempt auxiliary.PromptOptimizeAttempt) {
 		attempts++
 		reportAuxiliaryUpstreamFeedback(s, attempt, execCtx.takeReservation())
 		if shouldRecordPromptOptimizeAttempt(attempt) {
@@ -113,7 +113,7 @@ func optimizePromptWithEndpoint(
 		}
 	}
 
-	out, err := session.OptimizePrompt(opCtx, session.PromptOptimizeRequest{
+	out, err := auxiliary.OptimizePrompt(opCtx, auxiliary.PromptOptimizeRequest{
 		Text:               rawText,
 		Style:              style,
 		ModelID:            selected,
@@ -124,7 +124,7 @@ func optimizePromptWithEndpoint(
 	})
 	if err != nil {
 		if attempts == 0 {
-			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, session.PromptOptimizeAttempt{
+			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
 			}, execCtx.Decision, execCtx.HostAccountEmail)
 		}

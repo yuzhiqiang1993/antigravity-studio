@@ -1,4 +1,4 @@
-package session
+package auxiliary
 
 import (
 	"context"
@@ -226,7 +226,7 @@ func CleanOptimizedPrompt(raw string) string {
 }
 
 func cleanOptimizedPromptWithTag(raw, rawTag string) string {
-	text := strings.TrimSpace(SanitizeUTF8(raw))
+	text := strings.TrimSpace(sanitizeUTF8(raw))
 	if text == "" {
 		return ""
 	}

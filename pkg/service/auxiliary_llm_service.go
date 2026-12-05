@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -29,8 +29,8 @@ type auxiliaryExecutionContext struct {
 	ForceLocalProxy    bool
 }
 
-func (e auxiliaryExecutionContext) execution(userAgent func() string, endpoint, clientSource, operationID string) session.AuxiliaryExecution {
-	return session.AuxiliaryExecution{
+func (e auxiliaryExecutionContext) execution(userAgent func() string, endpoint, clientSource, operationID string) auxiliary.AuxiliaryExecution {
+	return auxiliary.AuxiliaryExecution{
 		Account:            e.Account,
 		Accounts:           e.Accounts,
 		PreselectedAccount: e.PreselectedAccount,

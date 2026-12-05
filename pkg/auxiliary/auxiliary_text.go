@@ -1,4 +1,4 @@
-package session
+package auxiliary
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -523,4 +524,12 @@ func extractChatCompletionContent(raw []byte) string {
 		return strings.TrimSpace(sb.String())
 	}
 	return ""
+}
+
+// sanitizeUTF8 丢弃非法 UTF-8 字节，避免辅助文本包耦合会话解析层。
+func sanitizeUTF8(value string) string {
+	if utf8.ValidString(value) {
+		return value
+	}
+	return strings.ToValidUTF8(value, "")
 }

@@ -23,12 +23,12 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -977,7 +977,7 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 				request += strings.Repeat("r", 17*1024)
 				response += strings.Repeat(" ", 17*1024)
 			}
-			recordPromptOptimizeAttempt(svc, convID, "ide", tc.name, session.PromptOptimizeAttempt{
+			recordPromptOptimizeAttempt(svc, convID, "ide", tc.name, auxiliary.PromptOptimizeAttempt{
 				StartedAt: time.Now(), DurationMs: 25, ModelID: "gemini-3-flash",
 				Account:    &model.AccountInfo{ID: "mock-account", Profile: model.AccountProfile{Email: "mock@example.invalid"}},
 				StatusCode: tc.status, Err: tc.err, RequestBody: []byte(request), ResponseBody: []byte(response),

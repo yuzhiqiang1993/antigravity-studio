@@ -15,16 +15,16 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func sessionAttemptFixture(accID, modelID string, status int, body string) session.AuxiliaryTextAttempt {
-	return session.AuxiliaryTextAttempt{
+func sessionAttemptFixture(accID, modelID string, status int, body string) auxiliary.AuxiliaryTextAttempt {
+	return auxiliary.AuxiliaryTextAttempt{
 		Account:      &model.AccountInfo{ID: accID},
 		ModelID:      modelID,
 		StatusCode:   status,
