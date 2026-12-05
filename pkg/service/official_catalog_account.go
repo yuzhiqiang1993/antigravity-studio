@@ -88,7 +88,7 @@ func resolveOfficialCatalogAccountWithHosts(s *StudioService, host string, hosts
 	email := ""
 	if id == "" {
 		if hosts == nil {
-			hosts = s.hostSup.observedSnapshot()
+			hosts = s.hostSup.ObservedSnapshot()
 		}
 		email = officialCatalogHostEmail(host, s.GetHostActiveEmails(), hosts)
 		if email == "" {
@@ -117,7 +117,7 @@ func officialCatalogSource(s *StudioService) catalog.Source {
 			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
 		}
 	}
-	hosts := s.hostSup.observedSnapshot()
+	hosts := s.hostSup.ObservedSnapshot()
 	host := model.ResolveEffectiveOfficialCatalogHost(pref, hosts)
 	if len(hosts) == 0 && pref != model.OfficialCatalogHostAuto {
 		host = pref

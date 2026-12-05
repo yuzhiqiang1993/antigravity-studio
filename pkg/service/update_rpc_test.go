@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
@@ -21,19 +22,19 @@ func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {
 	canceled := false
 	svc := &StudioService{
 		configStore: cfgStore,
-		updater: &updateManager{
-			release: &model.ReleaseInfo{
+		updater: updatemgr.NewTestManager(updatemgr.TestManagerOptions{
+			Release: &model.ReleaseInfo{
 				TagName: "v99.0.0",
 				HTMLURL: "https://example.invalid/releases/v99.0.0",
 			},
-			downloadState: model.UpdateDownloadState{
+			DownloadState: model.UpdateDownloadState{
 				Status:        "downloading",
 				ProgressRatio: 0.42,
 			},
-			cancel: func() {
+			Cancel: func() {
 				canceled = true
 			},
-		},
+		}),
 	}
 
 	// OpenUpdateDialog 设置待开窗标志，但 GetUpdateSnapshot 必须 100% 纯只读不消费它
@@ -83,20 +84,20 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 	}
 
 	svc := &StudioService{
-		configStore:     cfgStore,
+		configStore: cfgStore,
 		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
-		updater: &updateManager{
-			downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
-			release: &model.ReleaseInfo{
+		updater: updatemgr.NewTestManager(updatemgr.TestManagerOptions{
+			Downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
+			Release: &model.ReleaseInfo{
 				TagName: "v99.0.1",
 				HTMLURL: srv.URL + "/releases/v99.0.1",
 			},
-			asset: &model.ReleaseAsset{
+			Asset: &model.ReleaseAsset{
 				Name:        "Antigravity-Studio-99.0.1.dmg",
 				DownloadURL: srv.URL + "/download.dmg",
 				SizeBytes:   128,
 			},
-		},
+		}),
 	}
 
 	done := make(chan error, 1)
@@ -117,7 +118,7 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 	snapDone := make(chan struct{})
 	go func() {
 		_ = svc.GetUpdateSnapshot()
-		getUpdater(svc).wg.Wait()
+		getUpdater(svc).Wait()
 		close(snapDone)
 	}()
 
@@ -151,11 +152,11 @@ func TestStartUpdateDownloadSetsConnectingStateImmediately(t *testing.T) {
 	svc := &StudioService{
 		configStore: cfgStore,
 		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
-		updater: &updateManager{
-			downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
-			release:    &model.ReleaseInfo{TagName: "v99.0.2"},
-			asset:      &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.2-macos-arm64.dmg", DownloadURL: srv.URL + "/pkg.dmg", SizeBytes: 4096},
-		},
+		updater: updatemgr.NewTestManager(updatemgr.TestManagerOptions{
+			Downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
+			Release:    &model.ReleaseInfo{TagName: "v99.0.2"},
+			Asset:      &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.2-macos-arm64.dmg", DownloadURL: srv.URL + "/pkg.dmg", SizeBytes: 4096},
+		}),
 	}
 
 	if err := svc.StartUpdateDownload("v99.0.2"); err != nil {
@@ -169,7 +170,7 @@ func TestStartUpdateDownloadSetsConnectingStateImmediately(t *testing.T) {
 	if after := svc.GetUpdateDownloadState(); after.Status != "idle" {
 		t.Fatalf("expected idle after CancelUpdateDownload, got %+v", after)
 	}
-	getUpdater(svc).wg.Wait()
+	getUpdater(svc).Wait()
 }
 
 func TestInstallInvalidatesMissingArtifactForRetry(t *testing.T) {
@@ -180,17 +181,17 @@ func TestInstallInvalidatesMissingArtifactForRetry(t *testing.T) {
 	missingPath := t.TempDir() + "/missing-installer.dmg"
 	svc := &StudioService{
 		configStore: cfgStore,
-		updater: &updateManager{
-			release: &model.ReleaseInfo{TagName: "v99.0.3"},
-			asset:   &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.3-macos-arm64.dmg"},
-			artifact: &model.DownloadedUpdateArtifact{
+		updater: updatemgr.NewTestManager(updatemgr.TestManagerOptions{
+			Release: &model.ReleaseInfo{TagName: "v99.0.3"},
+			Asset:   &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.3-macos-arm64.dmg"},
+			Artifact: &model.DownloadedUpdateArtifact{
 				FilePath: missingPath,
 			},
-			downloadState: model.UpdateDownloadState{
+			DownloadState: model.UpdateDownloadState{
 				Status:   "completed",
 				FilePath: missingPath,
 			},
-		},
+		}),
 	}
 
 	if err := svc.InstallUpdate(); err == nil {
@@ -208,13 +209,13 @@ func TestInstallInvalidatesMissingArtifactForRetry(t *testing.T) {
 func TestUpdateManagerRefreshesTransportWhenRegistryChanges(t *testing.T) {
 	tr1 := &http.Transport{}
 	tr2 := &http.Transport{}
-	mgr := newUpdateManager(tr1)
-	c1 := mgr.ensureChecker(tr1)
-	if c1 == nil || mgr.checkerTransport != tr1 {
+	mgr := updatemgr.NewManager(tr1)
+	c1 := mgr.EnsureChecker(tr1)
+	if c1 == nil || mgr.CheckerTransport() != tr1 {
 		t.Fatal("expected initial checker bound to tr1")
 	}
-	c2 := mgr.ensureChecker(tr2)
-	if c2 == c1 || mgr.checkerTransport != tr2 {
+	c2 := mgr.EnsureChecker(tr2)
+	if c2 == c1 || mgr.CheckerTransport() != tr2 {
 		t.Fatal("expected checker to refresh when transport changes")
 	}
 }

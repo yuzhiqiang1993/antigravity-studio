@@ -108,7 +108,7 @@ func resolveAuxiliaryHostContext(s *StudioService, ctx context.Context) (model.H
 	if email := strings.ToLower(strings.TrimSpace(emails[key])); email != "" {
 		return normalized, email, true
 	}
-	for _, observed := range s.hostSup.observedSnapshot() {
+	for _, observed := range s.hostSup.ObservedSnapshot() {
 		if observed.IsRunning && runningHostUsesEmailKey(observed.Type, key) {
 			return normalized, loweredHostEmail(observed.ActiveEmail), true
 		}

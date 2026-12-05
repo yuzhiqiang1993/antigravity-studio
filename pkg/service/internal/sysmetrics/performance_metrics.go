@@ -1,4 +1,4 @@
-package service
+package sysmetrics
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// currentRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。
-func currentRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
+// CurrentRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。
+func CurrentRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
 	return sampleRuntimePerformance(runtime.GOOS, runtime.NumCPU(), performanceCommandOutput, os.ReadFile)
 }
 

@@ -96,7 +96,7 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, plansByID, cascadeRootsByID, results)
 	failures = append(failures, syncFailures...)
 	if deleted > 0 {
-		s.sessionMgr.invalidateTitles(cleaned...)
+		s.sessionMgr.InvalidateTitles(cleaned...)
 	}
 	if err := errors.Join(failures...); err != nil {
 		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)

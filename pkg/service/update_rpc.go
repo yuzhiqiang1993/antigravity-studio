@@ -9,17 +9,23 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/updatemgr"
 )
 
-func getUpdater(s *StudioService) *updateManager {
+func getUpdater(s *StudioService) *updatemgr.Manager {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.updater == nil {
-		s.updater = &updateManager{
-			downloadState: model.UpdateDownloadState{Status: "idle"},
-		}
+		s.updater = updatemgr.NewManager(nil)
 	}
 	return s.updater
+}
+
+func (s *StudioService) updateEventSink() updatemgr.EventEmitter {
+	if s == nil || s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus
 }
 
 func updateTransport(clientRegistry *network.Registry) http.RoundTripper {
@@ -48,7 +54,7 @@ func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 			})
 			return err
 		},
-		s.eventBus,
+		s.updateEventSink(),
 	)
 }
 
@@ -90,17 +96,17 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 	if closed {
 		return errors.New("服务已关闭")
 	}
-	return getUpdater(s).StartDownload(parentCtx, updateTransport(s.clientRegistry), version, s.eventBus)
+	return getUpdater(s).StartDownload(parentCtx, updateTransport(s.clientRegistry), version, s.updateEventSink())
 }
 
 // CancelUpdateDownload 取消进行中的下载并回到 idle。
 func (s *StudioService) CancelUpdateDownload() {
-	getUpdater(s).CancelDownload(s.eventBus)
+	getUpdater(s).CancelDownload(s.updateEventSink())
 }
 
 // InstallUpdate 启动已下载并校验过的安装包。
 func (s *StudioService) InstallUpdate() error {
-	return getUpdater(s).Install(s.eventBus)
+	return getUpdater(s).Install(s.updateEventSink())
 }
 
 // QuitAfterUpdate 退出应用；安装器已在 InstallUpdate 中启动。
@@ -111,7 +117,7 @@ func (s *StudioService) QuitAfterUpdate() {
 
 // AutoInstallUpdate 自动覆盖安装并重启应用。
 func (s *StudioService) AutoInstallUpdate() error {
-	if err := getUpdater(s).AutoInstall(s.eventBus); err != nil {
+	if err := getUpdater(s).AutoInstall(s.updateEventSink()); err != nil {
 		return err
 	}
 	// 短暂异步触发退出，确保前端收到成功响应并锁定界面后再平滑退出交接脚本。
@@ -140,7 +146,7 @@ func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	}); err != nil {
 		return err
 	}
-	getUpdater(s).ResetForIgnoredVersion(s.eventBus)
+	getUpdater(s).ResetForIgnoredVersion(s.updateEventSink())
 	return nil
 }
 

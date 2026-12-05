@@ -1,4 +1,4 @@
-package service
+package hostroute
 
 import (
 	"encoding/json"
@@ -37,9 +37,9 @@ type hostPendingRestartEntry struct {
 	PIDs []int
 }
 
-// hostRuntimeRouteTracker 追踪四宿主当前的接管意愿、真实网关路由态与待重启状态。
+// RuntimeRouteTracker 追踪四宿主当前的接管意愿、真实网关路由态与待重启状态。
 // 零值安全，持独立细粒度锁，不阻塞网关热路径。
-type hostRuntimeRouteTracker struct {
+type RuntimeRouteTracker struct {
 	mu        sync.Mutex
 	persistMu sync.Mutex
 	statePath string
@@ -50,7 +50,7 @@ type hostRuntimeRouteTracker struct {
 	lastKnownPIDs  map[model.HostType][]int
 }
 
-func (t *hostRuntimeRouteTracker) Init(statePath string, ownershipStore *ownership.HostOwnershipStore) {
+func (t *RuntimeRouteTracker) Init(statePath string, ownershipStore *ownership.HostOwnershipStore) {
 	if t == nil {
 		return
 	}
@@ -80,11 +80,11 @@ func (t *hostRuntimeRouteTracker) Init(statePath string, ownershipStore *ownersh
 	t.mu.Unlock()
 }
 
-func (t *hostRuntimeRouteTracker) canonicalRouteHost(hostType model.HostType, rejectCLI bool) (model.HostType, bool) {
+func (t *RuntimeRouteTracker) canonicalRouteHost(hostType model.HostType, rejectCLI bool) (model.HostType, bool) {
 	if t == nil {
 		return "", false
 	}
-	norm := normalizeObservedHostType(hostType)
+	norm := model.NormalizeCoreHostType(string(hostType))
 	if norm == "" || (rejectCLI && norm == model.HostTypeCLI) {
 		return "", false
 	}
@@ -92,7 +92,7 @@ func (t *hostRuntimeRouteTracker) canonicalRouteHost(hostType model.HostType, re
 }
 
 // IsHostDirectPassthrough 判断已识别的规范宿主当前是否被用户断开接管（应走网关透明直通）。
-func (t *hostRuntimeRouteTracker) IsHostDirectPassthrough(hostType model.HostType) bool {
+func (t *RuntimeRouteTracker) IsHostDirectPassthrough(hostType model.HostType) bool {
 	norm, ok := t.canonicalRouteHost(hostType, false)
 	if !ok {
 		return false
@@ -103,7 +103,7 @@ func (t *hostRuntimeRouteTracker) IsHostDirectPassthrough(hostType model.HostTyp
 	return known && !managed
 }
 
-func (t *hostRuntimeRouteTracker) IsManaged(hostType model.HostType) bool {
+func (t *RuntimeRouteTracker) IsManaged(hostType model.HostType) bool {
 	norm, ok := t.canonicalRouteHost(hostType, false)
 	if !ok {
 		return false
@@ -114,7 +114,7 @@ func (t *hostRuntimeRouteTracker) IsManaged(hostType model.HostType) bool {
 	return managed
 }
 
-func (t *hostRuntimeRouteTracker) SetManaged(hostType model.HostType, managed bool) {
+func (t *RuntimeRouteTracker) SetManaged(hostType model.HostType, managed bool) {
 	norm, ok := t.canonicalRouteHost(hostType, false)
 	if !ok {
 		return
@@ -132,7 +132,7 @@ func (t *hostRuntimeRouteTracker) SetManaged(hostType model.HostType, managed bo
 
 // ObserveGatewayTraffic 在网关收到某规范宿主的真实请求时记录该宿主正在经由本网关路由。
 // 返回 clearedPending=true 表示该宿主此前处于“待重启生效”，现已被真实流量证实已连上。
-func (t *hostRuntimeRouteTracker) ObserveGatewayTraffic(hostType model.HostType, port int) bool {
+func (t *RuntimeRouteTracker) ObserveGatewayTraffic(hostType model.HostType, port int) bool {
 	if port <= 0 {
 		return false
 	}
@@ -146,10 +146,10 @@ func (t *hostRuntimeRouteTracker) ObserveGatewayTraffic(hostType model.HostType,
 		t.routed = make(map[model.HostType]hostGatewayRouteEntry, 4)
 	}
 	prev, existed := t.routed[norm]
-	knownPIDs := cloneSortedPIDs(t.lastKnownPIDs[norm])
+	knownPIDs := CloneSortedPIDs(t.lastKnownPIDs[norm])
 	nextPIDs := knownPIDs
 	if len(nextPIDs) == 0 && existed && prev.Port == port {
-		nextPIDs = cloneSortedPIDs(prev.PIDs)
+		nextPIDs = CloneSortedPIDs(prev.PIDs)
 	}
 	changed := !existed || prev.Port != port || !slices.Equal(prev.PIDs, nextPIDs)
 	t.routed[norm] = hostGatewayRouteEntry{
@@ -173,13 +173,13 @@ func (t *hostRuntimeRouteTracker) ObserveGatewayTraffic(hostType model.HostType,
 	return clearedPending
 }
 
-func (t *hostRuntimeRouteTracker) RecordHotRPC(hostType model.HostType, managed bool, port int, runningPIDs []int) {
+func (t *RuntimeRouteTracker) RecordHotRPC(hostType model.HostType, managed bool, port int, runningPIDs []int) {
 	norm, ok := t.canonicalRouteHost(hostType, true)
 	if !ok {
 		return
 	}
 	now := time.Now()
-	pids := cloneSortedPIDs(runningPIDs)
+	pids := CloneSortedPIDs(runningPIDs)
 	t.mu.Lock()
 	if t.pendingRestart != nil {
 		delete(t.pendingRestart, norm)
@@ -209,7 +209,7 @@ func (t *hostRuntimeRouteTracker) RecordHotRPC(hostType model.HostType, managed 
 	}
 }
 
-func (t *hostRuntimeRouteTracker) RecordLaunched(hostType model.HostType, managed bool, port int) {
+func (t *RuntimeRouteTracker) RecordLaunched(hostType model.HostType, managed bool, port int) {
 	norm, ok := t.canonicalRouteHost(hostType, true)
 	if !ok {
 		return
@@ -244,7 +244,7 @@ func (t *hostRuntimeRouteTracker) RecordLaunched(hostType model.HostType, manage
 	}
 }
 
-func (t *hostRuntimeRouteTracker) RecordStopped(hostType model.HostType) {
+func (t *RuntimeRouteTracker) RecordStopped(hostType model.HostType) {
 	norm, ok := t.canonicalRouteHost(hostType, false)
 	if !ok {
 		return
@@ -270,7 +270,7 @@ func (t *hostRuntimeRouteTracker) RecordStopped(hostType model.HostType) {
 	}
 }
 
-func (t *hostRuntimeRouteTracker) MarkPendingRestart(hostType model.HostType, runningPIDs []int) {
+func (t *RuntimeRouteTracker) MarkPendingRestart(hostType model.HostType, runningPIDs []int) {
 	norm, ok := t.canonicalRouteHost(hostType, true)
 	if !ok {
 		return
@@ -279,11 +279,11 @@ func (t *hostRuntimeRouteTracker) MarkPendingRestart(hostType model.HostType, ru
 	if t.pendingRestart == nil {
 		t.pendingRestart = make(map[model.HostType]hostPendingRestartEntry, 4)
 	}
-	t.pendingRestart[norm] = hostPendingRestartEntry{PIDs: cloneSortedPIDs(runningPIDs)}
+	t.pendingRestart[norm] = hostPendingRestartEntry{PIDs: CloneSortedPIDs(runningPIDs)}
 	t.mu.Unlock()
 }
 
-func (t *hostRuntimeRouteTracker) ClearPendingRestart(hostType model.HostType) {
+func (t *RuntimeRouteTracker) ClearPendingRestart(hostType model.HostType) {
 	norm, ok := t.canonicalRouteHost(hostType, false)
 	if !ok {
 		return
@@ -295,7 +295,7 @@ func (t *hostRuntimeRouteTracker) ClearPendingRestart(hostType model.HostType) {
 	t.mu.Unlock()
 }
 
-func (t *hostRuntimeRouteTracker) IsGatewayRouted(hostType model.HostType, port int, runningPIDs []int) bool {
+func (t *RuntimeRouteTracker) IsGatewayRouted(hostType model.HostType, port int, runningPIDs []int) bool {
 	norm, ok := t.canonicalRouteHost(hostType, true)
 	if !ok {
 		return false
@@ -305,7 +305,7 @@ func (t *hostRuntimeRouteTracker) IsGatewayRouted(hostType model.HostType, port 
 	return t.isGatewayRoutedLocked(norm, port, runningPIDs, time.Now())
 }
 
-func (t *hostRuntimeRouteTracker) isGatewayRoutedLocked(norm model.HostType, port int, runningPIDs []int, now time.Time) bool {
+func (t *RuntimeRouteTracker) isGatewayRoutedLocked(norm model.HostType, port int, runningPIDs []int, now time.Time) bool {
 	rec, ok := t.routed[norm]
 	if !ok || len(runningPIDs) == 0 {
 		return false
@@ -323,7 +323,7 @@ func (t *hostRuntimeRouteTracker) isGatewayRoutedLocked(norm model.HostType, por
 }
 
 // EnrichAndSync 用运行态路由证据校准并回填各宿主的 RuntimeRouteState / RestartRequired / PassthroughActive。
-func (t *hostRuntimeRouteTracker) EnrichAndSync(hosts []model.HostDetailedStatus, port int) {
+func (t *RuntimeRouteTracker) EnrichAndSync(hosts []model.HostDetailedStatus, port int) {
 	if t == nil || len(hosts) == 0 {
 		return
 	}
@@ -343,7 +343,7 @@ func (t *hostRuntimeRouteTracker) EnrichAndSync(hosts []model.HostDetailedStatus
 	}
 }
 
-func (t *hostRuntimeRouteTracker) EnrichSingle(item *model.HostDetailedStatus, port int) {
+func (t *RuntimeRouteTracker) EnrichSingle(item *model.HostDetailedStatus, port int) {
 	if t == nil || item == nil {
 		return
 	}
@@ -358,8 +358,8 @@ func (t *hostRuntimeRouteTracker) EnrichSingle(item *model.HostDetailedStatus, p
 	}
 }
 
-func (t *hostRuntimeRouteTracker) enrichOneLocked(item *model.HostDetailedStatus, port int, now time.Time) bool {
-	norm := normalizeObservedHostType(item.Type)
+func (t *RuntimeRouteTracker) enrichOneLocked(item *model.HostDetailedStatus, port int, now time.Time) bool {
+	norm := model.NormalizeCoreHostType(string(item.Type))
 	if norm == "" || !item.IsInstalled {
 		return false
 	}
@@ -386,7 +386,7 @@ func (t *hostRuntimeRouteTracker) enrichOneLocked(item *model.HostDetailedStatus
 	}
 
 	dirty := false
-	pids := cloneSortedPIDs(item.PIDs)
+	pids := CloneSortedPIDs(item.PIDs)
 	if !item.IsRunning || len(pids) == 0 {
 		delete(t.lastKnownPIDs, norm)
 		if t.pendingRestart != nil {
@@ -470,7 +470,7 @@ func (t *hostRuntimeRouteTracker) enrichOneLocked(item *model.HostDetailedStatus
 	return dirty
 }
 
-func (t *hostRuntimeRouteTracker) persist() {
+func (t *RuntimeRouteTracker) persist() {
 	t.persistMu.Lock()
 	defer t.persistMu.Unlock()
 
@@ -489,7 +489,7 @@ func (t *hostRuntimeRouteTracker) persist() {
 			continue
 		}
 		payload.Hosts[string(hostType)] = hostGatewayRouteEntry{
-			PIDs:         cloneSortedPIDs(entry.PIDs),
+			PIDs:         CloneSortedPIDs(entry.PIDs),
 			Port:         entry.Port,
 			ObservedAtMs: entry.ObservedAt.UnixMilli(),
 		}
@@ -519,8 +519,8 @@ func loadPersistedGatewayRoutes(path string) map[model.HostType]hostGatewayRoute
 	}
 	out := make(map[model.HostType]hostGatewayRouteEntry, len(payload.Hosts))
 	for rawHost, entry := range payload.Hosts {
-		norm := normalizeObservedHostType(model.HostType(rawHost))
-		pids := cloneSortedPIDs(entry.PIDs)
+		norm := model.NormalizeCoreHostType(rawHost)
+		pids := CloneSortedPIDs(entry.PIDs)
 		if norm == "" || norm == model.HostTypeCLI || entry.Port <= 0 || len(pids) == 0 {
 			continue
 		}
@@ -554,7 +554,7 @@ func readInitialManagedHosts(ownershipStore *ownership.HostOwnershipStore) map[m
 	}
 }
 
-func cloneSortedPIDs(pids []int) []int {
+func CloneSortedPIDs(pids []int) []int {
 	if len(pids) == 0 {
 		return nil
 	}

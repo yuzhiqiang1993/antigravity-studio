@@ -7,13 +7,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
 )
 
 func updateObservedHosts(s *StudioService, hosts []model.HostDetailedStatus) {
 	if s == nil || len(hosts) == 0 {
 		return
 	}
-	s.hostSup.setObserved(hosts)
+	s.hostSup.SetObserved(hosts)
 	syncInstalledHostVersions(&s.hostSup)
 }
 
@@ -21,18 +22,16 @@ func mergeObservedHosts(s *StudioService, changed []model.HostDetailedStatus) {
 	if s == nil || len(changed) == 0 {
 		return
 	}
-	s.hostSup.mergeObserved(changed)
+	s.hostSup.MergeObserved(changed)
 	syncInstalledHostVersions(&s.hostSup)
 }
 
-func syncInstalledHostVersions(h *hostSupervisor) {
+func syncInstalledHostVersions(h *hostroute.HostSupervisor) {
 	if h == nil {
 		return
 	}
 	// 全量刷新与 watcher 增量通知可以交错；同步当前快照，而不是重放旧事件。
-	h.observedMu.RLock()
-	defer h.observedMu.RUnlock()
-	network.SetInstalledCloudCodeHosts(h.observedHosts)
+	h.WithObserved(network.SetInstalledCloudCodeHosts)
 }
 
 func detectLocalInstalledHosts(s *StudioService, ctx context.Context) []model.HostDetailedStatus {
@@ -62,7 +61,7 @@ func effectiveOfficialCatalogHost(s *StudioService) model.HostType {
 			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
 		}
 	}
-	hosts := s.hostSup.observedSnapshot()
+	hosts := s.hostSup.ObservedSnapshot()
 	if len(hosts) == 0 {
 		if localHosts := detectLocalInstalledHosts(s, s.operationContext()); len(localHosts) > 0 {
 			hosts = localHosts
@@ -81,7 +80,7 @@ func resolveOfficialCloudCodeUserAgent(s *StudioService) string {
 			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
 		}
 	}
-	hosts := s.hostSup.observedSnapshot()
+	hosts := s.hostSup.ObservedSnapshot()
 	if len(hosts) == 0 {
 		hosts = detectLocalInstalledHosts(s, s.operationContext())
 	}

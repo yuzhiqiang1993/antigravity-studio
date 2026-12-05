@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -66,7 +67,7 @@ func getHostsContext(s *StudioService, ctx context.Context, fresh bool) []model.
 		return hosts
 	}
 	if ctx.Err() == nil {
-		if fallback := s.hostSup.observedSnapshot(); len(fallback) > 0 {
+		if fallback := s.hostSup.ObservedSnapshot(); len(fallback) > 0 {
 			log.Printf("[Host] detect: %v (fallback to last observed snapshot)", err)
 			return fallback
 		}
@@ -142,14 +143,14 @@ func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 	if s == nil || s.proxyServer == nil || s.lifecycle.isClosed() {
 		return
 	}
-	s.hostSup.mu.Lock()
-	defer s.hostSup.mu.Unlock()
-	if s.hostSup.watcher != nil {
+	s.hostSup.Mu.Lock()
+	defer s.hostSup.Mu.Unlock()
+	if s.hostSup.Watcher != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s.hostSup.watcherCancel = cancel
-	s.hostSup.watcher = host.NewHostWatcherWithContext(
+	s.hostSup.WatcherCancel = cancel
+	s.hostSup.Watcher = host.NewHostWatcherWithContext(
 		func(ctx context.Context) []model.HostDetailedStatus {
 			hosts := getHostsContext(s, ctx, false)
 			s.hud.recordObservedHostStatuses(hosts, s.proxyServer, s.cdpManager)
@@ -177,12 +178,12 @@ func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 			}
 		},
 	)
-	s.hostSup.watcher.StartContext(ctx)
+	s.hostSup.Watcher.StartContext(ctx)
 
 	// 启动后按已有接管收据重新下发端点，并开启周期性对账：
 	// 接管是运行时状态，重启后只剩收据，必须主动补齐，否则界面显示已接管、实际直连。
 	reapplyDone := make(chan struct{})
-	s.hostSup.reapplyDone = reapplyDone
+	s.hostSup.ReapplyDone = reapplyDone
 	s.lifecycle.goTracked(func() {
 		defer close(reapplyDone)
 		reapplyHostIntegrations(s, ctx)
@@ -192,13 +193,13 @@ func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 
 // startHostReconcilerLocked 启动接管的周期性对账；调用方持有 hostSup.mu。
 func startHostReconcilerLocked(s *StudioService, ctx context.Context) {
-	if s.hostSup.watcher == nil || s.hostSup.reconcilerStop != nil {
+	if s.hostSup.Watcher == nil || s.hostSup.ReconcilerStop != nil {
 		return
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	s.hostSup.reconcilerStop = stop
-	s.hostSup.reconcilerDone = done
+	s.hostSup.ReconcilerStop = stop
+	s.hostSup.ReconcilerDone = done
 	s.lifecycle.goTracked(func() {
 		defer close(done)
 		ticker := time.NewTicker(hostReconcileInterval)
@@ -268,21 +269,21 @@ func stopHostWatcher(s *StudioService) {
 	if s == nil {
 		return
 	}
-	s.hostSup.mu.Lock()
-	cancel := s.hostSup.watcherCancel
-	watcher := s.hostSup.watcher
-	reapplyDone := s.hostSup.reapplyDone
-	reconcilerStop := s.hostSup.reconcilerStop
-	reconcilerDone := s.hostSup.reconcilerDone
-	s.hostSup.watcherCancel = nil
-	s.hostSup.watcher = nil
-	s.hostSup.reapplyDone = nil
-	s.hostSup.reconcilerStop = nil
-	s.hostSup.reconcilerDone = nil
+	s.hostSup.Mu.Lock()
+	cancel := s.hostSup.WatcherCancel
+	watcher := s.hostSup.Watcher
+	reapplyDone := s.hostSup.ReapplyDone
+	reconcilerStop := s.hostSup.ReconcilerStop
+	reconcilerDone := s.hostSup.ReconcilerDone
+	s.hostSup.WatcherCancel = nil
+	s.hostSup.Watcher = nil
+	s.hostSup.ReapplyDone = nil
+	s.hostSup.ReconcilerStop = nil
+	s.hostSup.ReconcilerDone = nil
 	if reconcilerStop != nil {
 		close(reconcilerStop)
 	}
-	s.hostSup.mu.Unlock()
+	s.hostSup.Mu.Unlock()
 
 	if cancel != nil {
 		cancel()
@@ -309,13 +310,13 @@ func (s *StudioService) currentHostRunningPIDs(ctx context.Context, ht model.Hos
 			pidHost = model.HostTypeExtension
 		}
 		if pids, err := s.hostManager.FindHostPIDsContext(ctx, pidHost); err == nil {
-			pids = cloneSortedPIDs(pids)
+			pids = hostroute.CloneSortedPIDs(pids)
 			return len(pids) > 0, pids
 		}
 	}
-	for _, h := range s.hostSup.observedSnapshot() {
+	for _, h := range s.hostSup.ObservedSnapshot() {
 		if normalizeObservedHostType(h.Type) == norm {
-			pids := cloneSortedPIDs(h.PIDs)
+			pids := hostroute.CloneSortedPIDs(h.PIDs)
 			return h.IsRunning || len(pids) > 0, pids
 		}
 	}
