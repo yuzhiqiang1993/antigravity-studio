@@ -26,13 +26,13 @@ import {
 } from '../src/domain/host/cdpLogic.ts';
 import { OverviewTopologySection } from '../src/screens/Overview/components/OverviewTopologySection.tsx';
 import { resolveHostTraffic } from '../src/domain/topology/hostTraffic.ts';
-import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
+import { TopologyTickerBar } from '../src/screens/Overview/components/TopologyTickerBar.tsx';
 import {
   advanceTickerQueue,
   createTickerQueueState,
   TICKER_IDLE_HOLD_MS,
   TICKER_MIN_DWELL_MS,
-} from '../src/screens/Overview/useTickerQueue.ts';
+} from '../src/screens/Overview/hooks/useTickerQueue.ts';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { getCliUpgradeCommands } from '../src/domain/topology/hostMeta.ts';

@@ -8,7 +8,7 @@ import {
   resolveTimeoutMs,
   resolveMaxRetries,
 } from '../../../domain/model/providerUtils';
-import { parseServiceAccountJson } from '../serviceAccountParser';
+import { parseServiceAccountJson } from '../lib/serviceAccountParser';
 import type {
   Provider,
   ProviderModelBinding,

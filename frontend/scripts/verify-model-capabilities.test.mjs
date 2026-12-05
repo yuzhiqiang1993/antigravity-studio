@@ -8,7 +8,7 @@ import {
   matchesCapabilityFilter,
   runtimeSchedulingGroup,
 } from '../src/domain/quota/modelCapabilities.ts';
-import { calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
+import { calculateDisplayAccounts } from '../src/domain/quota/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey, normalizedDisplayGroups } from '../src/domain/quota/types.ts';
 import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
 

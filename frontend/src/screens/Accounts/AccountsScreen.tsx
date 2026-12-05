@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { maskEmail } from '../../domain/quota/types';
-import { AccountsToolbarSection } from './AccountsToolbarSection';
-import { AccountsGridSection } from './AccountsGridSection';
+import { AccountsToolbarSection } from './components/AccountsToolbarSection';
+import { AccountsGridSection } from './components/AccountsGridSection';
 import { AccountsDialogsHost } from './dialogs/AccountsDialogsHost';
 import { useAccountsDialogState } from './hooks/useAccountsDialogState';
 import { useAccountSwitchAction } from './hooks/useAccountSwitchAction';
@@ -12,7 +12,7 @@ import {
   useAccountCommands,
   useCardHandlers,
   type AccountsScreenProps,
-} from './useAccountsScreenModel';
+} from './hooks/useAccountsScreenModel';
 
 export type { AccountsScreenProps };
 

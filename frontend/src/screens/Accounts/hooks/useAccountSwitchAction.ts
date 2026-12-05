@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
-import { useAccountSwitchFeedback } from '../useAccountSwitchFeedback';
+import { useAccountSwitchFeedback } from './useAccountSwitchFeedback';
 
 export function useAccountSwitchAction(switchingText: string) {
   const hosts = useOverviewStore((state) => state.hosts);

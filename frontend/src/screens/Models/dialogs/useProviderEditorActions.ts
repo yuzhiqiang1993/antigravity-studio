@@ -5,7 +5,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import { suggestedEndpoints } from '../../../domain/model/providerUtils';
 import {
   buildFinalProviderModelBindings,
-} from '../configMapper';
+} from '../lib/configMapper';
 import type {
   Provider, ProviderProtocol,
 } from '../../../domain/model/types';

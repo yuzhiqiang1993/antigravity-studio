@@ -7,7 +7,7 @@ import {
   StudioMenuDivider,
   StudioMenuSectionLabel,
 } from '../../../components/ui/StudioMenu';
-import type { SubagentModelCandidate } from '../subagentModelUtils';
+import type { SubagentModelCandidate } from '../lib/subagentModelUtils';
 
 export interface SubagentModelDropdownProps {
   selectedModelId: string | null | undefined;

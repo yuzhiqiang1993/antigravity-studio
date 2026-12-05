@@ -8,7 +8,7 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
-import { mergeCredentialFiles, parseRefreshTokenInput } from '../refreshTokenParser';
+import { mergeCredentialFiles, parseRefreshTokenInput } from '../lib/refreshTokenParser';
 import {
   type AddAccountMode,
   renderAuthorization,

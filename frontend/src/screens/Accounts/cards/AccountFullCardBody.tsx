@@ -8,7 +8,7 @@ import {
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
-import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
+import { QuotaRefreshCountdown } from '../components/QuotaRefreshCountdown';
 import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,

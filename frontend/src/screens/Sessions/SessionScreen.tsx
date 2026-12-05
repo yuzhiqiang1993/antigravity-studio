@@ -12,9 +12,9 @@ import {
   type SessionUiState,
 } from '../../domain/session/types';
 import { updateFilter, sanitizeWorkspacePath } from '../../domain/session/filterAndSorter';
-import { useSessionPageState } from './useSessionPageState';
-import { useSessionSelection } from './useSessionSelection';
-import { useSessionMutations } from './useSessionMutations';
+import { useSessionPageState } from './hooks/useSessionPageState';
+import { useSessionSelection } from './hooks/useSessionSelection';
+import { useSessionMutations } from './hooks/useSessionMutations';
 
 /**
  * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)。

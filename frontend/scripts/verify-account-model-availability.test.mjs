@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveAccountModelAvailability as resolve } from '../src/screens/Accounts/accountModelAvailability.ts';
+import { resolveAccountModelAvailability as resolve } from '../src/domain/quota/accountModelAvailability.ts';
 import { toUiModel } from '../src/domain/quota/types.ts';
 
 const now = 1_800_000_000;

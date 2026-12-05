@@ -14,7 +14,7 @@ import { ProviderModelSelectionStep } from './ProviderModelSelectionStep';
 import { ProviderEditorChrome } from './ProviderEditorChrome';
 import {
   vendorLabelOf,
-} from '../configMapper';
+} from '../lib/configMapper';
 
 export { resolveEditorOptions, type EditorOptions, type ProviderEditorDialogProps };
 

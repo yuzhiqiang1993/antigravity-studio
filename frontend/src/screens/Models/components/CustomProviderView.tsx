@@ -14,7 +14,7 @@ import { ModelCardGrid, UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
-import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
+import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../lib/stateFactory';
 import { protocolShortLabel } from '../../../domain/model/providerUtils';
 import { defaultForCustomModel, isSamePolicy } from '../../../domain/model/policyUtils';
 

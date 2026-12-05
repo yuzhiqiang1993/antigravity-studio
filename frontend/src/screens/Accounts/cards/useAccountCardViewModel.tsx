@@ -33,8 +33,8 @@ import {
   type SchedulingGroup,
 } from '../../../domain/quota/modelCapabilities';
 import { accountSessionStrategy, isWorkingAccountSession } from '../../../domain/quota/accountActivity';
-import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from '../displaySorter';
-import { resolveAccountModelAvailability, type AccountModelAvailability } from '../accountModelAvailability';
+import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from '../../../domain/quota/displaySorter';
+import { resolveAccountModelAvailability, type AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
 import { hasProAdvancedCohortBadge, resolveAccountTierStyle } from '../../../domain/quota/tierBadgeStyle';
 import {
   SessionBoundBadge,

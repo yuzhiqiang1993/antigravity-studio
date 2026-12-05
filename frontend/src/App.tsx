@@ -5,7 +5,7 @@ import { AccountsScreen } from './screens/Accounts/AccountsScreen';
 import { ModelsScreen } from './screens/Models/ModelsScreen';
 import { SessionScreen } from './screens/Sessions/SessionScreen';
 import { UsageScreen } from './screens/Usage/UsageScreen';
-import { preloadDefaultUsageStats } from './screens/Usage/useUsageQuery';
+import { preloadDefaultUsageStats } from './screens/Usage/hooks/useUsageQuery';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';

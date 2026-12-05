@@ -1,8 +1,8 @@
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
+import type { TierFilterOption, TierFilterValue } from '../components/TierFilterChips';
 import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
-import { appendVisibleTierGroups, computeTierGroupCounts } from '../tierFilterGroups';
+import { appendVisibleTierGroups, computeTierGroupCounts } from '../lib/tierFilterGroups';
 
 export type WakeTranslator = ReturnType<typeof useTranslation>['t'];
 

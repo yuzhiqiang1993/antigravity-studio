@@ -6,7 +6,7 @@ import { fillTemplate } from '../../../domain/model/providerUtils';
 import {
   createManualCatalogConfigs,
   mergeDiscoveredCatalogModels,
-} from '../configMapper';
+} from '../lib/configMapper';
 import type {
   CatalogModelConfig,
   Provider,

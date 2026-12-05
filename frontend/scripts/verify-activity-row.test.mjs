@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
 import { ActivityClusterList } from '../src/components/activity/ActivityClusterList.tsx';
-import { ActivityMasterHeader } from '../src/screens/Activity/ActivityMasterHeader.tsx';
+import { ActivityMasterHeader } from '../src/screens/Activity/components/ActivityMasterHeader.tsx';
 import {
   buildSessionCopyTooltip,
   resolveCompactActionTier,
@@ -14,7 +14,7 @@ import { ZH_ACTIVITY } from '../src/i18n/locales/zh-CN/activity.ts';
 import { EN_ACTIVITY } from '../src/i18n/locales/en-US/activity.ts';
 import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailDialog.tsx';
 import * as dialogScaffold from '../src/components/ui/StudioDialogScaffold.tsx';
-import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/ActivityFilterDialog.tsx';
+import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/dialogs/ActivityFilterDialog.tsx';
 import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/domain/activity/activityDetailHelpers.ts';
 import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/domain/model/latencyStats.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';

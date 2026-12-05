@@ -14,7 +14,7 @@ import { useAccountStore } from '../../../stores/useAccountStore';
 import { resolveGroupCongestionState } from '../../../domain/quota/bankedResetUtils';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import type { OfficialCatalogAccountStatusTone } from '../../../domain/model/officialCatalogAccounts';
-import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
+import { createOfficialCardState, buildOfficialMetaInfo } from '../lib/stateFactory';
 import type {
   CanonicalOfficialHost,
   OfficialCatalogHostPreference,

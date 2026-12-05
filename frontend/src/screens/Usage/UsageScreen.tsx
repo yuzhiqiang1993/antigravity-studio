@@ -11,10 +11,10 @@ import { useConfigStore } from '../../stores/useConfigStore';
 import { useTranslation } from '../../i18n';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useUsageStore } from '../../stores/useUsageStore';
-import { UsageToolbar } from './UsageToolbar';
-import { useUsageQuery } from './useUsageQuery';
+import { UsageToolbar } from './components/UsageToolbar';
+import { useUsageQuery } from './hooks/useUsageQuery';
 
-export { preloadDefaultUsageStats } from './useUsageQuery';
+export { preloadDefaultUsageStats } from './hooks/useUsageQuery';
 
 /**
  * 后端 GetUsageStats 返回的扩展统计。

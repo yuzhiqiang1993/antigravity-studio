@@ -9,7 +9,7 @@ import {
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
-import { QuotaRefreshCountdown } from '../QuotaRefreshCountdown';
+import { QuotaRefreshCountdown } from '../components/QuotaRefreshCountdown';
 import { AccountEmailCopyButton } from './AccountCardBadges';
 import { AccountCardActionsCluster } from './AccountCardActionsCluster';
 import { CompactQuotaBar } from './AccountQuotaViews';

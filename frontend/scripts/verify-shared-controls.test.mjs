@@ -353,7 +353,7 @@ test('slider preserves native disabled behavior', () => {
 });
 
 test('useAccountsTransition determines correct slide directions and mode offsets', () => {
-  const file = new URL('../src/screens/Accounts/useAccountsTransition.ts', import.meta.url);
+  const file = new URL('../src/screens/Accounts/hooks/useAccountsTransition.ts', import.meta.url);
   const source = ts.createSourceFile('useAccountsTransition.ts', readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const code = source.text.replace(/import\s+.*?from\s+['"].*?['"];?/g, '');
   const { outputText } = ts.transpileModule(code, {
