@@ -2,7 +2,7 @@ import React from 'react';
 import { Brain, Image as ImageIcon, FileText, Wrench, Info } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioButton } from '../../../components/StudioButton';
+import { DialogGotItButton } from '../../../components/DialogGotItButton';
 import { ModelMetaInfoRows } from '../components/ModelMetaInfo';
 import type { ModelMetaInfo } from '../../../domain/model/types';
 
@@ -30,8 +30,6 @@ const CapabilityDialogShell: React.FC<CapabilityDialogShellProps> = ({
   children,
   maxWidth = 480,
 }) => {
-  const { s } = useTranslation();
-
   return (
     <StudioDialogScaffold
       title={title}
@@ -40,15 +38,7 @@ const CapabilityDialogShell: React.FC<CapabilityDialogShellProps> = ({
       maxWidth={maxWidth}
       zIndex={9150}
       onDismiss={onDismiss}
-      actions={
-        <StudioButton
-          variant="primary"
-          size="sm"
-          onClick={onDismiss}
-        >
-          {s.commonGotIt}
-        </StudioButton>
-      }
+      actions={<DialogGotItButton onDismiss={onDismiss} />}
     >
       <div className="flex flex-col gap-4">
         {children}

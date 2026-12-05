@@ -4,6 +4,7 @@ import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 
 import { StudioDialogScaffold } from '../../../../components/StudioDialogScaffold';
+import { DialogGotItButton } from '../../../../components/DialogGotItButton';
 import { StudioButton } from '../../../../components/StudioButton';
 import { StudioSegmented } from '../../../../components/StudioSegmented';
 import type { ActivityLogFilter, ModelLatencyOverview } from '../../../../types/ipc';
@@ -70,15 +71,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
       headerAccessory={
         <ComparisonViewSelector effectiveView={effectiveView} setViewMode={setViewMode} canCompare={canCompare} canShowBest={canShowBest} />
       }
-      actions={
-        <StudioButton
-          variant="primary"
-          size="sm"
-          onClick={onDismiss}
-        >
-          {s.commonGotIt}
-        </StudioButton>
-      }
+      actions={<DialogGotItButton onDismiss={onDismiss} />}
       contentClassName="flex flex-col min-h-0"
     >
       <ComparisonSummary summaryHidden={summaryHidden} isFiltered={isFiltered} visibleSummary={visibleSummary} allStats={allStats} />
