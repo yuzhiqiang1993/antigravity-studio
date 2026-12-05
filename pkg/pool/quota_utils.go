@@ -224,7 +224,7 @@ func ResetSeconds(q *model.ModelQuotaInfo, nowSec int64) *int64 {
 	return &sec
 }
 
-// CredentialExpired 判定账号凭据是否失效（状态 EXPIRED 或配额快照呈现 401 特征）。
+// CredentialExpired 判定账号凭据是否失效（状态 EXPIRED 或配额快照呈现凭据失效特征）。
 func CredentialExpired(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
 	if acc.Status == model.AccountStatusExpired {
 		return true
@@ -232,23 +232,12 @@ func CredentialExpired(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) 
 	if snap == nil || snap.ErrorMessage == nil {
 		return false
 	}
-	msg := strings.ToLower(*snap.ErrorMessage)
-	for _, marker := range []string{"401", "unauthorized", "invalid_grant", "token expired", "token 已失效", "token revoked"} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
+	return model.IsCredentialFailureMessage(*snap.ErrorMessage)
 }
 
 // HasUsableCredential 判定账号是否持有可用凭据。
 func HasUsableCredential(acc model.AccountInfo) bool {
-	nowSec := time.Now().Unix()
-	access := strings.TrimSpace(acc.Tokens.AccessToken)
-	hasValidAccess := access != "" && !strings.HasPrefix(access, "host:") &&
-		(acc.Tokens.ExpiryTimestamp == 0 || acc.Tokens.ExpiryTimestamp > nowSec)
-	hasRefresh := strings.TrimSpace(acc.Tokens.RefreshToken) != ""
-	return hasValidAccess || hasRefresh
+	return acc.Tokens.HasUsableAccessToken(time.Now()) || strings.TrimSpace(acc.Tokens.RefreshToken) != ""
 }
 
 func effectiveCandidateMinPercent(percent int) int {

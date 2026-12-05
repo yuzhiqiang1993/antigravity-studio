@@ -21,6 +21,7 @@ type QuotaPoller struct {
 	accountStore           *store.AccountStore
 	configStore            *store.ConfigStore
 	activeAccountsProvider func() []model.AccountInfo
+	idleMu                 sync.RWMutex
 	idleDetector           func() bool
 	cancel                 context.CancelFunc
 	done                   chan struct{}
@@ -85,13 +86,21 @@ func (qp *QuotaPoller) Start(parent context.Context) {
 // Stop 取消并等待所有自动任务，禁止关闭后提交快照或广播。
 func (qp *QuotaPoller) Stop() {
 	qp.mu.Lock()
-	defer qp.mu.Unlock()
 	if !qp.isRunning {
+		qp.mu.Unlock()
 		return
 	}
-	qp.cancel()
-	<-qp.done
+	cancel := qp.cancel
+	done := qp.done
 	qp.cancel, qp.done, qp.isRunning = nil, nil, false
+	qp.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
 }
 
 // Restart 仅用于生命周期重建；配置变更使用 Wake，不取消共享在途任务。
@@ -113,9 +122,9 @@ func (qp *QuotaPoller) SetIdleDetector(fn func() bool) {
 	if qp == nil {
 		return
 	}
-	qp.mu.Lock()
+	qp.idleMu.Lock()
 	qp.idleDetector = fn
-	qp.mu.Unlock()
+	qp.idleMu.Unlock()
 	qp.Wake()
 }
 
@@ -123,9 +132,9 @@ func (qp *QuotaPoller) isBackgroundIdle() bool {
 	if qp == nil {
 		return false
 	}
-	qp.mu.Lock()
+	qp.idleMu.RLock()
 	fn := qp.idleDetector
-	qp.mu.Unlock()
+	qp.idleMu.RUnlock()
 	return fn != nil && fn()
 }
 

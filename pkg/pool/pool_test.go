@@ -149,7 +149,7 @@ func TestExplicitExhaustionCooldownUsesRealBalances(t *testing.T) {
 			}
 			p := pool.NewAccountPool(as)
 			before := time.Now()
-			p.ReportRelayResult(acc.ID, &model.RelayResult{StatusCode: 429, FailureKind: "quota_exhausted", ModelID: "gemini-2.5-pro"})
+			p.BeginRelayAttempt(acc.ID, "gemini-2.5-pro").Complete(&model.RelayResult{StatusCode: 429, FailureKind: "quota_exhausted", ModelID: "gemini-2.5-pro"})
 			after := time.Now()
 			until, ok := p.GetCooldownTracker().GetThawTime(acc.ID, "quota/gemini")
 			if !ok || until.Before(before.Add(tc.cooldown)) || until.After(after.Add(tc.cooldown)) {
@@ -611,22 +611,39 @@ func TestAccountPool_RuntimeStatePersistence(t *testing.T) {
 	}
 }
 
-func TestAccountTelemetry_ProxyRiskSummary(t *testing.T) {
+func TestAccountTelemetry_ConsecutiveTransportFailures(t *testing.T) {
 	tracker := pool.NewAccountTelemetryTracker()
-	for i := 0; i < 3; i++ {
-		tracker.RecordFailureSignal("acc-proxy", "transport")
-	}
-	tracker.RecordFailureSignal("acc-proxy", "auth")
-
-	summary := tracker.GetRiskSummary("acc-proxy")
-	if !summary.HasProxyRisk || summary.ConsecutiveTransportFailures != 3 || summary.TotalTransportFailures != 3 || summary.TotalAuthFailures != 1 {
-		t.Fatalf("unexpected risk summary: %+v", summary)
+	for i := 1; i <= 3; i++ {
+		if got := tracker.RecordFailureSignal("acc-proxy", "transport"); got != i {
+			t.Fatalf("consecutive failures = %d, want %d", got, i)
+		}
 	}
 
-	// 一次成功请求后连续传输失败清零并解除代理风险标记
+	// 一次成功请求后连续传输失败清零
 	tracker.RecordObservation("acc-proxy", 120, true, "gemini")
-	after := tracker.GetRiskSummary("acc-proxy")
-	if after.HasProxyRisk || after.ConsecutiveTransportFailures != 0 || after.TotalTransportFailures != 3 {
-		t.Fatalf("expected consecutive failures cleared after success, got %+v", after)
+	if got := tracker.RecordFailureSignal("acc-proxy", "transport"); got != 1 {
+		t.Fatalf("expected consecutive failures reset after success, got %d", got)
+	}
+}
+
+func TestHasUsableCredential_MillisecondExpiryAndSharedMarkers(t *testing.T) {
+	expiredMs := time.Now().Add(-time.Hour).UnixMilli()
+	acc := model.AccountInfo{
+		ID:     "acc-ms-expired",
+		Status: model.AccountStatusActive,
+		Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: expiredMs},
+	}
+	if pool.HasUsableCredential(acc) {
+		t.Fatal("expired millisecond ExpiryTimestamp without refresh token must not be usable")
+	}
+
+	acc.Tokens.ExpiryTimestamp = time.Now().Add(time.Hour).UnixMilli()
+	if !pool.HasUsableCredential(acc) {
+		t.Fatal("valid millisecond ExpiryTimestamp should be usable")
+	}
+
+	msg := "Upstream error: invalid grant"
+	if !pool.CredentialExpired(acc, &model.AccountQuotaSnapshot{ErrorMessage: &msg}) {
+		t.Fatal("CredentialExpired should recognize shared credential failure markers")
 	}
 }

@@ -672,3 +672,52 @@ func TestQuotaPollerIdleDetectorScalesBackgroundInterval(t *testing.T) {
 		t.Fatalf("restored background interval = %v, want 30m", got)
 	}
 }
+
+func TestQuotaPoller_StopWithConcurrentIdleDetectorNoDeadlock(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := model.AccountInfo{
+		ID:     "acc-idle-stop",
+		Status: model.AccountStatusActive,
+		Tokens: model.OAuthTokens{AccessToken: "tok", RefreshToken: "ref"},
+	}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{acc}); err != nil {
+		t.Fatal(err)
+	}
+
+	inDetector := make(chan struct{})
+	releaseDetector := make(chan struct{})
+	var enteredOnce sync.Once
+	poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, configStore, nil, nil)
+	poller.SetIdleDetector(func() bool {
+		enteredOnce.Do(func() { close(inDetector) })
+		<-releaseDetector
+		return true
+	})
+
+	poller.Start(context.Background())
+	<-inDetector
+
+	stopped := make(chan struct{})
+	go func() {
+		poller.Stop()
+		close(stopped)
+	}()
+
+	// 给 Stop 充分机会先进入锁阶段，再释放 idleDetector，确认不会形成双锁互等死锁。
+	time.Sleep(20 * time.Millisecond)
+	close(releaseDetector)
+
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Fatal("QuotaPoller.Stop deadlocked with concurrent idleDetector")
+	}
+}
