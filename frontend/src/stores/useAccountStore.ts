@@ -2,11 +2,13 @@ import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
-import type { QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
+import type { AccountAvailabilityCheckResult, QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
 import { isAccountNeedsReauth } from '../domain/quota/accountAnomaly';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
-import { sameStringList } from '../utils/sameStringList';
+import { isSameAccountRecord, reconcileAccountsList } from './accountRecordEquality';
+
+export { isSameAccountRecord };
 
 export interface AccountState {
   accounts: AccountInfo[];
@@ -19,6 +21,7 @@ export interface AccountState {
   isRefreshingAll: boolean;
   refreshingAccountIds: Set<string>;
   singleRefreshingAccountIds: Set<string>;
+  checkingAvailabilityAccountIds: Set<string>;
   quotaRefreshStates: Record<string, QuotaRefreshState>;
   /** 批量刷新的基线尝试时间戳，键集合即当前视觉刷新中的批量账号 ID（随 setState(initial, true) 自动复位）。 */
   _batchBaselineAttemptAt: Record<string, number>;
@@ -33,8 +36,9 @@ export interface AccountState {
   /** 用后端推送的最新列表直接替换本地状态，避免额外一次全量拉取 */
   applyAccountList: (accounts: AccountInfo[]) => void;
   applyQuotaSnapshot: (accountId: string, snapshot: AccountQuotaSnapshot) => void;
-  refreshQuotas: () => Promise<Record<string, QuotaRefreshResult>>;
-  refreshAccountQuota: (accountId: string) => Promise<QuotaRefreshResult>;
+  refreshQuotas: (checkAvailability?: boolean) => Promise<Record<string, QuotaRefreshResult>>;
+  refreshAccountQuota: (accountId: string, checkAvailability?: boolean) => Promise<QuotaRefreshResult>;
+  checkAccountAvailability: (accountId: string) => Promise<AccountAvailabilityCheckResult>;
   setPrimaryAccount: (id: string) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
   saveAccount: (account: AccountInfo) => Promise<void>;
@@ -48,89 +52,6 @@ const requireResult = (accountId: string, result: QuotaRefreshResult | null | un
   return result;
 };
 
-const isSameProfile = (a?: AccountInfo['profile'], b?: AccountInfo['profile']): boolean => {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    a.email === b.email &&
-    a.name === b.name &&
-    a.avatarUrl === b.avatarUrl &&
-    a.tier === b.tier &&
-    a.planName === b.planName
-  );
-};
-
-const isSameTokens = (a?: AccountInfo['tokens'], b?: AccountInfo['tokens']): boolean => {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    a.access_token === b.access_token &&
-    a.refresh_token === b.refresh_token &&
-    a.expiry_timestamp === b.expiry_timestamp &&
-    a.token_type === b.token_type &&
-    a.id_token === b.id_token
-  );
-};
-
-const isSameProxyConfig = (
-  a?: AccountInfo['proxy_config'] | null,
-  b?: AccountInfo['proxy_config'] | null,
-): boolean => {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    a.enabled === b.enabled &&
-    a.protocol === b.protocol &&
-    a.host === b.host &&
-    a.port === b.port &&
-    a.username === b.username &&
-    a.password === b.password
-  );
-};
-
-export const isSameAccountRecord = (prev: AccountInfo, next: AccountInfo): boolean => {
-  if (prev === next) return true;
-  if (!prev || !next || prev.id !== next.id) return false;
-  return (
-    prev.is_active === next.is_active &&
-    prev.is_pinned === next.is_pinned &&
-    prev.sort_order === next.sort_order &&
-    prev.status === next.status &&
-    prev.added_at === next.added_at &&
-    prev.last_refreshed_at === next.last_refreshed_at &&
-    prev.last_error_message === next.last_error_message &&
-    prev.custom_note === next.custom_note &&
-    prev.gemini_status === next.gemini_status &&
-    prev.claude_status === next.claude_status &&
-    prev.cloud_code_project_id === next.cloud_code_project_id &&
-    prev.has_usable_credential === next.has_usable_credential &&
-    prev.has_refresh_token === next.has_refresh_token &&
-    isSameProfile(prev.profile, next.profile) &&
-    isSameTokens(prev.tokens, next.tokens) &&
-    sameStringList(prev.tags, next.tags) &&
-    isSameProxyConfig(prev.proxy_config, next.proxy_config)
-  );
-};
-
-const reconcileAccountsList = (prev: AccountInfo[], incoming: AccountInfo[]): AccountInfo[] => {
-  if (prev.length === 0 || incoming.length === 0) return incoming;
-  const prevById = new Map<string, AccountInfo>();
-  for (const item of prev) {
-    if (item?.id) prevById.set(item.id, item);
-  }
-  let allSameOrderAndRef = prev.length === incoming.length;
-  const reconciled = incoming.map((item, idx) => {
-    const existing = item?.id ? prevById.get(item.id) : undefined;
-    if (existing && isSameAccountRecord(existing, item)) {
-      if (prev[idx] !== existing) allSameOrderAndRef = false;
-      return existing;
-    }
-    allSameOrderAndRef = false;
-    return item;
-  });
-  return allSameOrderAndRef ? prev : reconciled;
-};
-
 interface AccountStoreRuntime {
   epoch: number;
   accountsGuard: ReturnType<typeof createLatestRequestGuard>;
@@ -140,7 +61,9 @@ interface AccountStoreRuntime {
   refreshStatesGuard: ReturnType<typeof createLatestRequestGuard>;
   quotaReadTask: Promise<void> | null;
   refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null;
+  refreshAllProbe: boolean;
   singleTasks: Map<string, Promise<QuotaRefreshResult>>;
+  availabilityTasks: Map<string, Promise<AccountAvailabilityCheckResult>>;
   batchTasks: Map<string, Promise<QuotaRefreshResult>>;
 }
 
@@ -154,16 +77,19 @@ function createAccountStoreRuntime(): AccountStoreRuntime {
     refreshStatesGuard: createLatestRequestGuard(),
     quotaReadTask: null,
     refreshAllTask: null,
+    refreshAllProbe: false,
     singleTasks: new Map<string, Promise<QuotaRefreshResult>>(),
+    availabilityTasks: new Map<string, Promise<AccountAvailabilityCheckResult>>(),
     batchTasks: new Map<string, Promise<QuotaRefreshResult>>(),
   };
 }
 
 function computeRefreshingIds(
   singleKeys: Iterable<string>,
+  checkingKeys: Iterable<string>,
   batchBaselineAttemptAt: Record<string, number>,
 ): Set<string> {
-  return new Set([...singleKeys, ...Object.keys(batchBaselineAttemptAt)]);
+  return new Set([...singleKeys, ...checkingKeys, ...Object.keys(batchBaselineAttemptAt)]);
 }
 
 function buildFailedQuotaRefreshResult(
@@ -354,7 +280,11 @@ const createQuotaSnapshotActions = (
           ...(nextBaseline
             ? {
                 _batchBaselineAttemptAt: nextBaseline,
-                refreshingAccountIds: computeRefreshingIds(state.singleRefreshingAccountIds, nextBaseline),
+                refreshingAccountIds: computeRefreshingIds(
+                  state.singleRefreshingAccountIds,
+                  state.checkingAvailabilityAccountIds,
+                  nextBaseline,
+                ),
               }
             : null),
         };
@@ -369,7 +299,11 @@ const createQuotaSnapshotActions = (
           if (!nextBaseline) return state;
           return {
             _batchBaselineAttemptAt: nextBaseline,
-            refreshingAccountIds: computeRefreshingIds(state.singleRefreshingAccountIds, nextBaseline),
+            refreshingAccountIds: computeRefreshingIds(
+              state.singleRefreshingAccountIds,
+              state.checkingAvailabilityAccountIds,
+              nextBaseline,
+            ),
           };
         });
       }
@@ -401,7 +335,11 @@ function trackAccountRefresh(
       return {
         ...(removeBatchEntry ? { _batchBaselineAttemptAt: nextBaseline } : null),
         singleRefreshingAccountIds,
-        refreshingAccountIds: computeRefreshingIds(singleRefreshingAccountIds, nextBaseline),
+        refreshingAccountIds: computeRefreshingIds(
+          singleRefreshingAccountIds,
+          state.checkingAvailabilityAccountIds,
+          nextBaseline,
+        ),
       };
     });
   };
@@ -449,7 +387,11 @@ function trackAccountRefresh(
         return {
           _batchBaselineAttemptAt: nextBaseline,
           singleRefreshingAccountIds,
-          refreshingAccountIds: computeRefreshingIds(singleRefreshingAccountIds, nextBaseline),
+          refreshingAccountIds: computeRefreshingIds(
+            singleRefreshingAccountIds,
+            state.checkingAvailabilityAccountIds,
+            nextBaseline,
+          ),
         };
       });
     }
@@ -459,19 +401,76 @@ function trackAccountRefresh(
   return task;
 }
 
+function createCheckAvailabilityAction(
+  runtime: AccountStoreRuntime,
+  set: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>[0],
+  get: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>[1],
+): AccountState['checkAccountAvailability'] {
+  return (accountId) => {
+    const existing = runtime.availabilityTasks.get(accountId);
+    if (existing) return existing;
+    const startEpoch = runtime.epoch;
+    const syncChecking = () => {
+      if (runtime.epoch !== startEpoch) return;
+      set((state) => {
+        const checkingAvailabilityAccountIds = new Set(runtime.availabilityTasks.keys());
+        return {
+          checkingAvailabilityAccountIds,
+          refreshingAccountIds: computeRefreshingIds(
+            state.singleRefreshingAccountIds,
+            checkingAvailabilityAccountIds,
+            state._batchBaselineAttemptAt,
+          ),
+        };
+      });
+    };
+    const task = Promise.resolve()
+      .then(() => StudioApi.checkAccountAvailability(accountId))
+      .then(async (result) => {
+        if (
+          runtime.epoch === startEpoch &&
+          result.status !== 'inconclusive' &&
+          (result.status !== 'available' || result.restoredFromSuspension)
+        ) {
+          await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
+        }
+        return result;
+      })
+      .finally(() => {
+        if (runtime.epoch !== startEpoch) return;
+        runtime.availabilityTasks.delete(accountId);
+        syncChecking();
+      });
+    runtime.availabilityTasks.set(accountId, task);
+    syncChecking();
+    return task;
+  };
+}
+
 const createQuotaRefreshActions = (
   runtime: AccountStoreRuntime,
   ...[set, get]: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>
-): Pick<AccountState, 'refreshQuotas' | 'refreshAccountQuota'> => ({
-  refreshQuotas: () => {
-    if (runtime.refreshAllTask) return runtime.refreshAllTask;
+): Pick<AccountState, 'refreshQuotas' | 'refreshAccountQuota' | 'checkAccountAvailability'> => ({
+  refreshQuotas: (checkAvailability) => {
     const startEpoch = runtime.epoch;
+    if (runtime.refreshAllTask) {
+      if (checkAvailability !== true || runtime.refreshAllProbe) {
+        return runtime.refreshAllTask;
+      }
+      const previousBatch = runtime.refreshAllTask;
+      return previousBatch.catch(() => ({})).then(() => {
+        if (runtime.epoch !== startEpoch) return {};
+        return get().refreshQuotas(true);
+      });
+    }
     const { accounts, quotas } = get();
     const ids = accounts.map((account) => account.id);
     const skipVisualIds = new Set(
       accounts.filter((account) => isAccountNeedsReauth(account, quotas[account.id])).map((account) => account.id),
     );
-    const batch = Promise.resolve().then(() => StudioApi.refreshQuotas());
+    const batch = Promise.resolve().then(() =>
+      checkAvailability === undefined ? StudioApi.refreshQuotas() : StudioApi.refreshQuotas(checkAvailability),
+    );
     const tasks = ids.map((id) =>
       trackAccountRefresh(
         runtime,
@@ -483,6 +482,7 @@ const createQuotaRefreshActions = (
         !skipVisualIds.has(id),
       ),
     );
+    runtime.refreshAllProbe = checkAvailability === true;
     runtime.refreshAllTask = Promise.allSettled(tasks).then(async (settled) => {
       // Preserve a batch transport rejection rather than reporting an empty success.
       const results = { ...await batch };
@@ -498,18 +498,22 @@ const createQuotaRefreshActions = (
     }).finally(() => {
       if (runtime.epoch !== startEpoch) return;
       runtime.refreshAllTask = null;
+      runtime.refreshAllProbe = false;
       set({ isRefreshingAll: false });
     });
     set({ isRefreshingAll: true });
     return runtime.refreshAllTask;
   },
 
-  refreshAccountQuota: (accountId) => {
+  refreshAccountQuota: (accountId, checkAvailability) => {
     const startEpoch = runtime.epoch;
     return trackAccountRefresh(runtime, runtime.singleTasks, accountId, async () => {
       const snapshotAtStart = get().quotas[accountId];
       const accountsAtStart = get().accounts;
-      const result = requireResult(accountId, await StudioApi.refreshAccountQuota(accountId));
+      const rawResult = checkAvailability === undefined
+        ? await StudioApi.refreshAccountQuota(accountId)
+        : await StudioApi.refreshAccountQuota(accountId, checkAvailability);
+      const result = requireResult(accountId, rawResult);
       if (result.success && runtime.epoch === startEpoch) {
         const currentSnap = get().quotas[accountId];
         const quotaAlreadyPushed =
@@ -525,6 +529,8 @@ const createQuotaRefreshActions = (
       return result;
     }, set, get);
   },
+
+  checkAccountAvailability: createCheckAvailabilityAction(runtime, set, get),
 });
 
 export const useAccountStore = create<AccountState>()((...args) => {
@@ -540,6 +546,7 @@ export const useAccountStore = create<AccountState>()((...args) => {
     isRefreshingAll: false,
     refreshingAccountIds: new Set<string>(),
     singleRefreshingAccountIds: new Set<string>(),
+    checkingAvailabilityAccountIds: new Set<string>(),
     quotaRefreshStates: {},
     _batchBaselineAttemptAt: {},
     ...createAccountActions(runtime, ...args),
@@ -554,13 +561,16 @@ export const useAccountStore = create<AccountState>()((...args) => {
       runtime.refreshStatesGuard.invalidate();
       runtime.quotaReadTask = null;
       runtime.refreshAllTask = null;
+      runtime.refreshAllProbe = false;
       runtime.singleTasks.clear();
+      runtime.availabilityTasks.clear();
       runtime.batchTasks.clear();
       set({
         _batchBaselineAttemptAt: {},
         isRefreshingAll: false,
         refreshingAccountIds: new Set<string>(),
         singleRefreshingAccountIds: new Set<string>(),
+        checkingAvailabilityAccountIds: new Set<string>(),
       });
     },
   };

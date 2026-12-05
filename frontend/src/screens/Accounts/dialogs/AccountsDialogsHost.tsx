@@ -34,6 +34,7 @@ const AccountQuickLinksDialog = React.lazy(() => import('./AccountQuickLinksDial
 const AccountProxyConfigDialog = React.lazy(() => import('./AccountProxyConfigDialog').then(m => ({ default: m.AccountProxyConfigDialog })));
 const AccountPoolRelayConfigDialog = React.lazy(() => import('./AccountPoolRelayConfigDialog').then(m => ({ default: m.AccountPoolRelayConfigDialog })));
 const QuotaRefreshConfigDialog = React.lazy(() => import('./QuotaRefreshConfigDialog').then(m => ({ default: m.QuotaRefreshConfigDialog })));
+const QuotaRefreshConfirmDialog = React.lazy(() => import('./QuotaRefreshConfirmDialog').then(m => ({ default: m.QuotaRefreshConfirmDialog })));
 const ClaudeScreeningDialog = React.lazy(() => import('./ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
 const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDialog').then(m => ({ default: m.AccountBankedResetDialog })));
 
@@ -54,7 +55,8 @@ export interface AccountsDialogsHostProps {
   };
   commands: {
     onRefresh: () => void;
-    onRefreshSingleAccount: (accountId: string) => void;
+    onRefreshAllQuotas: (checkAvailability?: boolean) => void;
+    onRefreshSingleAccount: (accountId: string, checkAvailability?: boolean) => void;
   };
 }
 
@@ -341,7 +343,8 @@ function AccountMaintenanceDialogs({
 }) {
   const anomalyTarget = dialogs.showAnomalyModal ? dialogs.accountForAnomaly : null;
   const resetTarget = dialogs.showBankedResetModal ? dialogs.accountForBankedReset : null;
-  if (!anomalyTarget && !resetTarget) return null;
+  const refreshConfirmTarget = dialogs.refreshConfirmTarget;
+  if (!anomalyTarget && !resetTarget && !refreshConfirmTarget) return null;
   return (
     <>
       {anomalyTarget && (
@@ -365,7 +368,7 @@ function AccountMaintenanceDialogs({
             dialogs.setShowAnomalyModal(false);
             dialogs.setAccountForAnomaly(null);
           }}
-          onRefresh={() => commands.onRefreshSingleAccount(anomalyTarget.id)}
+          onRefresh={() => dialogs.setRefreshConfirmTarget({ mode: 'single', accountId: anomalyTarget.id })}
           onReauth={() => {
             dialogs.setShowAnomalyModal(false);
             dialogs.setAccountForAnomaly(null);
@@ -384,6 +387,17 @@ function AccountMaintenanceDialogs({
             dialogs.setShowBankedResetModal(false);
             dialogs.setAccountForBankedReset(null);
           }}
+        />
+      )}
+      {refreshConfirmTarget && (
+        <QuotaRefreshConfirmDialog
+          target={refreshConfirmTarget}
+          accounts={storeCtx.accounts}
+          quotas={storeCtx.quotas}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          onConfirmBatch={commands.onRefreshAllQuotas}
+          onConfirmSingle={commands.onRefreshSingleAccount}
+          onDismiss={() => dialogs.setRefreshConfirmTarget(null)}
         />
       )}
     </>

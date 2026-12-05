@@ -33,6 +33,7 @@ export function AccountCardActionsCluster({
     feedbackIcon,
     isSwitching,
     isAnyActive,
+    isAuthFailed,
     isSuspended,
     refreshFeedback,
     s,
@@ -102,6 +103,7 @@ export function AccountCardActionsCluster({
           state={state}
           s={s}
           t={t}
+          isAuthFailed={isAuthFailed}
           isSuspended={isSuspended}
           bankedResetCount={vm.bankedResetSummary.activeCount}
         />

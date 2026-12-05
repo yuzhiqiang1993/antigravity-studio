@@ -33,7 +33,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
   const { stableHandlers } = useCardHandlers(props, dialogActions, commands);
 
   const { isDebugMode, accounts, isPrivacyMode } = view;
-  const { exportAccountCount, handleAccountExport, handleRefreshSingleAccount } = commands;
+  const { exportAccountCount, handleAccountExport, handleRefreshAllQuotas, handleRefreshSingleAccount } = commands;
   const {
     exportMode, setExportMode, debugAccount, setDebugAccount,
     switchingAccountId, setSwitchingAccountId, switchFeedbackByAccountId,
@@ -91,6 +91,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
           relay={relay}
           commands={{
             onRefresh: props.onRefresh ?? (() => {}),
+            onRefreshAllQuotas: handleRefreshAllQuotas,
             onRefreshSingleAccount: handleRefreshSingleAccount,
           }}
         />

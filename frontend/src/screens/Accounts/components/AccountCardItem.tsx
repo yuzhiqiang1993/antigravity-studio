@@ -19,6 +19,7 @@ export const EMPTY_SESSIONS: AccountRuntimeSession[] = [];
 export interface AccountCardHandlers {
   onSetActive: (acc: AccountInfo) => void;
   onRefresh: (accountId: string) => void;
+  onCheckAvailability: (accountId: string) => void;
   onCopyToken: (acc: AccountInfo) => void;
   onDelete: (acc: AccountInfo) => void;
   onTogglePin: (accountId: string) => void;
@@ -39,6 +40,7 @@ interface AccountCardItemProps {
   acc: AccountInfo;
   snap: AccountQuotaSnapshot | null;
   isSingleRefreshing: boolean;
+  isCheckingAvailability: boolean;
   quotaRefreshState: QuotaRefreshState | undefined;
   quotaRefreshFailed: boolean;
   availabilityNowSeconds: number;
@@ -66,13 +68,14 @@ interface AccountCardItemProps {
 
 function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRuntimeSession[]) {
   const {
-    acc, isSingleRefreshing, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
+    acc, isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
     isClaudeActive, isDebugMode, modelTab,
   } = props;
   return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
+    isCheckingAvailability,
     quotaRefreshState,
     quotaRefreshFailed,
     availabilityNowSeconds,
@@ -93,7 +96,7 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     isDebugMode,
     modelTab,
   }), [
-    isSingleRefreshing, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
+    isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
     isGeminiActive, isClaudeActive, acc.is_pinned,
@@ -176,6 +179,7 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
   return useMemo<AccountCardActions>(() => ({
     onSetActive: () => handlers.onSetActive(acc),
     onRefresh: () => handlers.onRefresh(acc.id),
+    onCheckAvailability: () => handlers.onCheckAvailability(acc.id),
     onCopyToken: () => handlers.onCopyToken(acc),
     onDelete: () => handlers.onDelete(acc),
     onTogglePin: () => handlers.onTogglePin(acc.id),

@@ -17,6 +17,38 @@ export interface AccountsGridSectionProps {
   stableHandlers: AccountCardHandlers;
 }
 
+function renderEmptyAccountsState(params: {
+  tierFilter: ReturnType<typeof useAccountsView>['tierFilter'];
+  setSearchQuery: ReturnType<typeof useAccountsView>['setSearchQuery'];
+  setSelectedTag: ReturnType<typeof useAccountsView>['setSelectedTag'];
+  setTierFilter: ReturnType<typeof useAccountsView>['setTierFilter'];
+  t: ReturnType<typeof useAccountsView>['t'];
+}) {
+  const { tierFilter, setSearchQuery, setSelectedTag, setTierFilter, t } = params;
+  return (
+    <div className="flex flex-col items-center justify-center py-20 text-[var(--studio-text-muted)]">
+      <p className="text-sm">
+        {tierFilter === 'ALL'
+          ? t('accountsNoMatchingAccounts')
+          : tierFilter === 'POOL'
+            ? t('accountsPoolFilteredEmpty')
+            : t('accountsTierFilteredEmpty')}
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          setSearchQuery('');
+          setSelectedTag(null);
+          setTierFilter('ALL');
+        }}
+        className="mt-3 text-xs text-[var(--studio-text-accent)] underline cursor-pointer"
+      >
+        {t('accountsTierClearFilters')}
+      </button>
+    </div>
+  );
+}
+
 export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
   hasNavigateToSession,
   view,
@@ -28,7 +60,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
 }) => {
   const {
     t, s, isDark, tierFilter, setSearchQuery, setSelectedTag, setTierFilter, isCompactMode,
-    quotas, quotaRefreshStates, refreshingAccountIds, modelTab, quotaRefreshFailures,
+    quotas, quotaRefreshStates, refreshingAccountIds, checkingAvailabilityAccountIds, modelTab, quotaRefreshFailures,
     availabilityNowSeconds, isPrivacyMode, isDebugMode,
   } = view;
   const { unimportedHostEmail, resolvedHostEmails, excludedAccountSet } = relay;
@@ -51,26 +83,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
           </div>
         )}
         {visibleAccounts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-[var(--studio-text-muted)]">
-            <p className="text-sm">
-              {tierFilter === 'ALL'
-                ? t('accountsNoMatchingAccounts')
-                : tierFilter === 'POOL'
-                  ? t('accountsPoolFilteredEmpty')
-                  : t('accountsTierFilteredEmpty')}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedTag(null);
-                setTierFilter('ALL');
-              }}
-              className="mt-3 text-xs text-[var(--studio-text-accent)] underline cursor-pointer"
-            >
-              {t('accountsTierClearFilters')}
-            </button>
-          </div>
+          renderEmptyAccountsState({ tierFilter, setSearchQuery, setSelectedTag, setTierFilter, t })
         ) : (
           <div
             ref={gridContainerRef}
@@ -84,7 +97,11 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
           >
             {renderedAccounts.map((acc) => {
               const snap = quotas[acc.id] || null;
-              const isSingleRefreshing = Boolean(quotaRefreshStates[acc.id]?.isRefreshing) || refreshingAccountIds.has(acc.id);
+              const isCheckingAvailability = checkingAvailabilityAccountIds.has(acc.id);
+              const isSingleRefreshing =
+                Boolean(quotaRefreshStates[acc.id]?.isRefreshing) ||
+                refreshingAccountIds.has(acc.id) ||
+                isCheckingAvailability;
               const hostActivity = resolveAccountHostActivity(acc, resolvedHostEmails);
               const activity = accountActivity.get(acc.id);
               const isGeminiActive = activity?.gemini ?? false;
@@ -102,6 +119,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                   acc={acc}
                   snap={snap}
                   isSingleRefreshing={isSingleRefreshing}
+                  isCheckingAvailability={isCheckingAvailability}
                   quotaRefreshState={quotaRefreshStates[acc.id]}
                   quotaRefreshFailed={quotaRefreshFailed}
                   availabilityNowSeconds={availabilityNowSeconds}
