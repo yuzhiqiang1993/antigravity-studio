@@ -73,8 +73,6 @@ type activeOAuthFlow struct {
 	redirectURI    string
 	server         *http.Server
 	listeners      []net.Listener
-	codeChan       chan string
-	manualCodeChan chan string
 	errChan        chan error
 	accountChan    chan *model.AccountInfo
 	ctx            context.Context
@@ -250,8 +248,6 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 		codeVerifier:   codeVerifier,
 		redirectURI:    redirectURI,
 		listeners:      listeners,
-		codeChan:       make(chan string, 1),
-		manualCodeChan: make(chan string, 1),
 		errChan:        make(chan error, 1),
 		accountChan:    make(chan *model.AccountInfo, 1),
 		ctx:            ctx,
@@ -267,25 +263,6 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 			_ = server.Serve(l)
 		}(ln)
 	}
-
-	// 处理通过 SubmitManualCode 投递的手工授权码换票闭环（支持失败后继续重试）
-	go func() {
-		for {
-			select {
-			case code := <-flow.manualCodeChan:
-				acc, err := m.ExchangeTokenAndFetchProfile(code)
-				if err != nil {
-					trySend(flow.errChan, err)
-					continue
-				}
-				trySend(flow.accountChan, acc)
-				m.finishFlow(flow)
-				return
-			case <-flow.ctx.Done():
-				return
-			}
-		}
-	}()
 
 	params := url.Values{}
 	params.Set("client_id", GoogleClientID)

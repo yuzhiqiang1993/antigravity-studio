@@ -347,13 +347,9 @@ func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefre
 	return s.quotaService.RefreshAccount(s.operationContext(), accountID)
 }
 
-// refreshAccountToken 用 refreshToken 换取新的 accessToken，并回写到账号存储。
+// refreshAccountTokenContext 用 refreshToken 换取新的 accessToken，并回写到账号存储。
 //
 // 供 `SyncOfficialModels` 与代理链路的 401 自动续期复用。
-func refreshAccountToken(s *StudioService, refreshToken string) (string, error) {
-	return refreshAccountTokenContext(s, s.operationContext(), refreshToken)
-}
-
 func refreshAccountTokenContext(s *StudioService, ctx context.Context, refreshToken string) (string, error) {
 	var acc *model.AccountInfo
 	if s.accountStore != nil {

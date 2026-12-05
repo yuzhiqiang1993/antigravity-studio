@@ -112,7 +112,7 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 			})}
 			svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
 			run := func(t *testing.T) {
-				svc.screenOne(t.Context(), acc, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1)
+				svc.screenOneWithBreaker(t.Context(), acc, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
 			}
 			if tc.want == model.ProviderStatusRateLimited {
 				synctest.Test(t, run) // 真实执行原有限流分支，退避只推进虚拟时间。
@@ -159,7 +159,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		}
 
 		mgr := &OAuthFlowManager{tokenURL: "https://oauth.invalid/token"}
-		_, _, oauthErr := mgr.RefreshAccessTokenContext(context.Background(), "rt-1")
+		_, _, oauthErr := mgr.RefreshAccessTokenContext(context.Background(), "rt-1", nil, nil)
 		if !errors.Is(oauthErr, network.ErrCloudCodeUserAgentUnavailable) {
 			t.Fatalf("expected oauth ErrCloudCodeUserAgentUnavailable, got %v", oauthErr)
 		}
@@ -197,7 +197,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 			Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
 		}
 		svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
-		svc.screenOne(context.Background(), acc, []ClaudeModelOption{{ID: "claude-sonnet", DisplayName: "Claude Sonnet", CandidateIDs: []string{"claude-sonnet"}}}, 1, 1)
+		svc.screenOneWithBreaker(context.Background(), acc, []ClaudeModelOption{{ID: "claude-sonnet", DisplayName: "Claude Sonnet", CandidateIDs: []string{"claude-sonnet"}}}, 1, 1, nil, "")
 		st := svc.GetProgress().States[acc.ID]
 		if st.Status != ClaudeScreeningFailed || st.AssignedStatus != model.ProviderStatusUntested {
 			t.Fatalf("missing project must keep UNTESTED instead of RESTRICTED: %+v", st)
@@ -232,7 +232,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		runner := NewAccountWakeRunner(
 			accStore,
 			nil,
-			func(string) (string, int64, error) {
+			func(context.Context, string) (string, int64, error) {
 				refreshed++
 				return "fresh-tok", 0, nil
 			},
@@ -319,7 +319,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		for i := range entries {
 			entries[i] = RefreshTokenEntry{Token: "rt-" + string(rune('a'+i))}
 		}
-		res, err := mgr.ImportBatchEntries(entries, 6)
+		res, err := mgr.ImportBatchEntriesContext(context.Background(), entries, 6)
 		if err != nil || res.SuccessCount != 5 {
 			t.Fatalf("ImportBatchEntries failed: err=%v res=%+v", err, res)
 		}
@@ -399,10 +399,10 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		if screenSvc.GetProgress().States["sus"].IsSelected {
 			t.Fatal("expected suspended account unselected in Claude screening")
 		}
-		screenSvc.screenOne(context.Background(), accToTest, []ClaudeModelOption{
+		screenSvc.screenOneWithBreaker(context.Background(), accToTest, []ClaudeModelOption{
 			{ID: "claude-sonnet-4", DisplayName: "Sonnet", CandidateIDs: []string{"claude-sonnet-4", "claude-sonnet-fallback"}},
 			{ID: "claude-opus-4", DisplayName: "Opus", CandidateIDs: []string{"claude-opus-4"}},
-		}, 3, 6)
+		}, 3, 6, nil, "")
 		if probeHits.Load() != 1 {
 			t.Fatalf("expected immediate stop on fatal ToS after 1 probe, got %d", probeHits.Load())
 		}

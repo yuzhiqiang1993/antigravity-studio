@@ -142,7 +142,7 @@ func TestAccountProxyAuthenticationIsolation(t *testing.T) {
 				if got := registry.ActiveScopedTransportCount(); got != 5 {
 					t.Fatalf("distinct proxy transports = %d, want 5", got)
 				}
-				registry.UnregisterProxyClient(configs["alice nil password"])
+				registry.unregisterProxyClient(configs["alice nil password"])
 				unconfigured := configs["no credentials"]
 				if got := registry.GetAPIClient(&model.AccountInfo{ProxyConfig: &unconfigured}); got != clients["no credentials"] || registry.ActiveScopedTransportCount() != 4 {
 					t.Fatal("unregistering one credential must not evict a different proxy client")

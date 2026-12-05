@@ -430,8 +430,8 @@ func (r *Registry) ActiveScopedTransportCount() int {
 	return len(r.transports)
 }
 
-// UnregisterProxyClient 注销指定代理配置对应的客户端与底层连接池。
-func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
+// unregisterProxyClient 注销指定代理配置对应的客户端与底层连接池。
+func (r *Registry) unregisterProxyClient(cfg model.AccountProxyConfig) {
 	suffix := "|" + CacheKey(cfg)
 	r.mu.Lock()
 	var stale []*http.Transport

@@ -360,11 +360,6 @@ func (s *ClaudeScreeningService) markScreeningTripped(accountID, reason string) 
 	})
 }
 
-// screenOne 筛查单个账号并回写真实状态。
-func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int) {
-	s.screenOneWithBreaker(ctx, acc, models, rounds, totalSteps, nil, "")
-}
-
 func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int, breaker *batchRiskBreaker, routeKey string) {
 	effectiveModels := s.resolveAccountClaudeModels(acc, models)
 	effectiveTotalSteps := max(len(effectiveModels)*rounds, 1)

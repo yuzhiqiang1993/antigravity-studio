@@ -51,7 +51,7 @@ func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = previous })
 	result := make(chan error, 1)
 	go func() {
-		_, _, err := (&OAuthFlowManager{}).RefreshAccessTokenContext(ctx, "fixture-refresh")
+		_, _, err := (&OAuthFlowManager{}).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
 		result <- err
 	}()
 	select {
@@ -111,7 +111,7 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 				account.Tokens.AccessToken = ""
 			}
 			s.PrepareScreening([]model.AccountInfo{account}, 1, 1)
-			s.screenOne(ctx, account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1)
+			s.screenOneWithBreaker(ctx, account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
 			if !errors.Is(probeErr, context.Canceled) || commits != 0 || s.GetProgress().States[account.ID].Status != ClaudeScreeningPending {
 				t.Fatalf("cancellation error=%v commits=%d state=%+v", probeErr, commits, s.GetProgress().States[account.ID])
 			}
@@ -138,7 +138,7 @@ func TestClaudeScreeningSkipsChangedCredentials(t *testing.T) {
 	})
 	account := model.AccountInfo{ID: "fixture", Tokens: model.OAuthTokens{RefreshToken: "refresh"}}
 	s.PrepareScreening([]model.AccountInfo{account}, 1, 1)
-	s.screenOne(context.Background(), account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1)
+	s.screenOneWithBreaker(context.Background(), account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
 	state := s.GetProgress().States[account.ID]
 	if commits != 0 || state.Status != ClaudeScreeningFailed || state.AssignedStatus != model.ProviderStatusUntested {
 		t.Fatalf("local credential conflict changed model qualification: %+v", state)
@@ -204,7 +204,6 @@ func TestWaitForOAuthResultKeepsAccountWhenFlowCloses(t *testing.T) {
 		manager := &OAuthFlowManager{}
 		ctx, cancel := context.WithCancel(context.Background())
 		flow := &activeOAuthFlow{
-			codeChan:    make(chan string, 1),
 			errChan:     make(chan error, 1),
 			accountChan: make(chan *model.AccountInfo, 1),
 			ctx:         ctx,
@@ -387,14 +386,15 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 		t.Fatal("expected first WaitForOAuthResult to return error")
 	}
 
-	// 2. 修复上游后，用户复制地址栏 URL 手动提交，流程仍存活并成功换取账号
+	// 2. 修复上游后，手工提取授权码并再次兑换，流程仍存活并成功换取账号
 	failToken.Store(false)
-	if _, err := manager.SubmitManualCode(callbackURL); err != nil {
-		t.Fatalf("SubmitManualCode failed: %v", err)
-	}
-	acc, err := manager.WaitForOAuthResult(2 * time.Second)
+	code, err := ExtractAuthCode(callbackURL)
 	if err != nil {
-		t.Fatalf("WaitForOAuthResult after manual retry failed: %v", err)
+		t.Fatalf("ExtractAuthCode failed: %v", err)
+	}
+	acc, err := manager.ExchangeTokenAndFetchProfile(code)
+	if err != nil {
+		t.Fatalf("ExchangeTokenAndFetchProfile after manual retry failed: %v", err)
 	}
 	if acc == nil || acc.Profile.Email != "retry@example.com" {
 		t.Fatalf("unexpected account after manual retry: %+v", acc)
@@ -601,7 +601,7 @@ func TestGoogleAuthUserInfoRejectsNon200Response(t *testing.T) {
 		tokenURL:    srv.URL + "/token",
 		userInfoURL: srv.URL + "/userinfo",
 	}
-	_, err := mgr.ImportEntryViaRefreshToken(RefreshTokenEntry{
+	_, err := mgr.ImportEntryViaRefreshTokenContext(context.Background(), RefreshTokenEntry{
 		Token: "1//fake-refresh",
 		Email: "fallback@example.com",
 	})
