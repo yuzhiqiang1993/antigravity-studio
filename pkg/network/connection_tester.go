@@ -275,10 +275,7 @@ func TestOfficialModelWithProjectWriter(
 		}
 	}
 
-	baseURL := CloudCodeEnvBaseURL()
-	if baseURL == "" {
-		baseURL = DefaultCloudCodeBaseURL
-	}
+	baseURL := EffectiveCloudCodeBaseURL()
 	userAgent, uaErr := ResolveCloudCodeUserAgentStrict()
 	if uaErr != nil {
 		return &model.ModelTestResult{

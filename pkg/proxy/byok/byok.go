@@ -29,13 +29,6 @@ type BYOKRoute struct {
 	Binding *model.ProviderModelBinding
 }
 
-// ResolveBYOKRoute 按 ModelRouteVariant -> ProviderModelBinding -> Provider 解析自备模型路由。
-// 优先精确匹配 variant_id，其次匹配 catalog_model_id，
-// 最后匹配 runtime_model_id，仅接受 enabled 且已绑定 Provider 的路由。
-func ResolveBYOKRoute(cfg model.AppConfig, requestedModelID string) (*BYOKRoute, bool) {
-	return ResolveBYOKRouteWithIntent(cfg, requestedModelID, false)
-}
-
 // ResolveBYOKRouteWithIntent 在解析时额外考虑生图意图：
 // wantsImageOutput 为 true 时，未命中任何显式变体可重定向到已配置的 BYOK 生图模型。
 func ResolveBYOKRouteWithIntent(

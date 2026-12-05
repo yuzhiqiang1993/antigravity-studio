@@ -97,12 +97,17 @@ func rewriteOfficialHosts(v any, target string) any {
 		}
 		return node
 	case map[string]any:
+		var renamedKeys []string
 		for key, child := range node {
-			newKey := rewriteOfficialHosts(key, target).(string)
-			if newKey != key {
-				delete(node, key)
+			node[key] = rewriteOfficialHosts(child, target)
+			if rewriteOfficialHosts(key, target).(string) != key {
+				renamedKeys = append(renamedKeys, key)
 			}
-			node[newKey] = rewriteOfficialHosts(child, target)
+		}
+		for _, key := range renamedKeys {
+			newKey := rewriteOfficialHosts(key, target).(string)
+			node[newKey] = node[key]
+			delete(node, key)
 		}
 		return node
 	case []any:

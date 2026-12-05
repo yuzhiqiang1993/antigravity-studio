@@ -183,7 +183,7 @@ func (q *quotaFetch) noteTransportFailure(ctx context.Context, err error) error 
 func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	loadCodeAssistOK := false
 	lastLoadBody := ""
-	host := cloudCodeBaseURL()
+	host := network.EffectiveCloudCodeBaseURL()
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
 	for attempt := 0; attempt < 2; attempt++ {
@@ -309,7 +309,7 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 		return nil, fmt.Errorf("拉取账号配额失败: %w", network.ErrMissingCloudCodeProjectID)
 	}
 	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
-	host := cloudCodeBaseURL()
+	host := network.EffectiveCloudCodeBaseURL()
 	reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(q.projectID))
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:retrieveUserQuotaSummary", q.token, reqBody)
@@ -357,7 +357,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
 	var stage3Err error
 	stage3OK := false
-	host := cloudCodeBaseURL()
+	host := network.EffectiveCloudCodeBaseURL()
 	reqBody := network.BuildFetchAvailableModelsRequestBody(q.projectID)
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:fetchAvailableModels", q.token, reqBody)
@@ -433,7 +433,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
 	if shouldProbeInference(ctx) {
 		if probeModel := selectProbeModel(q.models); probeModel != "" {
-			host := cloudCodeBaseURL()
+			host := network.EffectiveCloudCodeBaseURL()
 			for attempt := 0; attempt < 2; attempt++ {
 				probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
 				body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)

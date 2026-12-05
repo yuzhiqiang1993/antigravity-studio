@@ -20,12 +20,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
-func officialUpstreamBaseURL() string {
-	return network.EffectiveCloudCodeBaseURL()
-}
-
 func officialUpstreamURL(r *http.Request, cleanPath string) string {
-	fullURL := officialUpstreamBaseURL() + cleanPath
+	fullURL := network.EffectiveCloudCodeBaseURL() + cleanPath
 	if r.URL.RawQuery != "" {
 		fullURL += "?" + r.URL.RawQuery
 	}
@@ -317,7 +313,7 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 	}
 	_, directBypass := s.observeAndShouldDirectPassthrough(r, "")
 
-	targetURL, err := url.Parse(officialUpstreamBaseURL())
+	targetURL, err := url.Parse(network.EffectiveCloudCodeBaseURL())
 	if err != nil || targetURL.Host == "" {
 		targetURL, _ = url.Parse(network.DefaultCloudCodeBaseURL)
 	}

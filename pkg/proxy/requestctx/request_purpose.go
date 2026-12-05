@@ -45,6 +45,10 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	}
 
 	snippet := bodyBytes[:min(len(bodyBytes), maxCompressionScanChars)]
+	var tailSnippet []byte
+	if len(bodyBytes) > maxCompressionScanChars {
+		tailSnippet = bodyBytes[max(maxCompressionScanChars, len(bodyBytes)-maxCompressionScanChars):]
+	}
 
 	// 1. 优先判定显式 agent_monitoring（安全与护栏审查）
 	if hasExplicitAgentMonitoringMarker(bodyBytes, snippet) {
@@ -58,7 +62,9 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	}
 
 	// 3. 主会话正常请求（requestId 包含 agent/）：不受历史消息正文关键词干扰
-	if agentRequestRegex.Match(snippet) || hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent/") {
+	if agentRequestRegex.Match(snippet) ||
+		(len(tailSnippet) > 0 && agentRequestRegex.Match(tailSnippet)) ||
+		(len(bodyBytes) > len(snippet) && hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent/")) {
 		if hasCompressedContextSummary(bodyBytes) {
 			info.CompressionState = CompressionStateCompressed
 			info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
@@ -191,6 +197,9 @@ func hasExplicitAgentMonitoringMarker(bodyBytes, snippet []byte) bool {
 	if agentMonitoringPattern.Match(snippet) {
 		return true
 	}
+	if len(bodyBytes) <= len(snippet) || !ContainsFoldASCII(bodyBytes, "agent_monitoring") {
+		return false
+	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "agent_monitoring") ||
 		hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent_monitoring/")
 }
@@ -199,7 +208,7 @@ func matchFiveSegmentCheckpoint(bodyBytes, snippet []byte) [][]byte {
 	if m := checkpointFiveSegmentRegex.FindSubmatch(snippet); len(m) >= 3 {
 		return m
 	}
-	if ContainsFoldASCII(bodyBytes, "checkpoint/") {
+	if len(bodyBytes) > len(snippet) && ContainsFoldASCII(bodyBytes, "checkpoint/") {
 		return checkpointFiveSegmentRegex.FindSubmatch(bodyBytes)
 	}
 	return nil
@@ -208,6 +217,9 @@ func matchFiveSegmentCheckpoint(bodyBytes, snippet []byte) [][]byte {
 func hasCheckpointMarker(bodyBytes, snippet []byte) bool {
 	if checkpointRequestRegex.Match(snippet) {
 		return true
+	}
+	if len(bodyBytes) <= len(snippet) || !ContainsFoldASCII(bodyBytes, "checkpoint") {
+		return false
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "checkpoint") ||
 		hasJSONStringFieldPrefix(bodyBytes, "requestid", "checkpoint/")
@@ -250,6 +262,14 @@ func parseSystemInstructionRaw(raw json.RawMessage) string {
 // extractPurposeSystemInstruction 从标准 Gemini / Cloud Code 请求 JSON 中精准抽取系统指令文本，
 // 避免长对话 history 中出现关键词时把正常对话或 Checkpointer 压缩误分类为系统后台任务。
 func extractPurposeSystemInstruction(bodyBytes []byte) (string, bool) {
+	if !bytes.Contains(bodyBytes, []byte("systemInstruction")) &&
+		!bytes.Contains(bodyBytes, []byte("system_instruction")) {
+		var probe struct{}
+		if json.Unmarshal(bodyBytes, &probe) != nil {
+			return "", false
+		}
+		return "", true
+	}
 	var root struct {
 		Request struct {
 			SystemInstruction      json.RawMessage `json:"systemInstruction"`

@@ -310,7 +310,7 @@ func (f *Fetcher) executeClaimBankedReset(
 	reqBody string,
 ) (BankedQuotaResetOutcome, error) {
 	client := f.clientFor(&account)
-	endpoint := cloudCodeBaseURL() + "/v1internal:claimBankedQuotaReset"
+	endpoint := network.EffectiveCloudCodeBaseURL() + "/v1internal:claimBankedQuotaReset"
 
 	for {
 		body, status, err := f.postJSON(ctx, client, endpoint, token, reqBody)

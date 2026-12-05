@@ -90,7 +90,20 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 	if cfg == nil {
 		return false
 	}
-	return len(buildLocalCatalogEntries(cfg)) > 0
+	for i := range cfg.ModelRouteVariants {
+		variant := cfg.ModelRouteVariants[i]
+		if variant.Kind == model.ModelVariantTiered || variant.BindingID == nil || !variant.Enabled {
+			continue
+		}
+		binding, ok := findBindingByID(cfg, *variant.BindingID)
+		if !ok || !binding.Enabled {
+			continue
+		}
+		if _, ok := findEnabledProviderByID(cfg, binding.ProviderConfigID); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (string, error) {

@@ -1,9 +1,9 @@
 package requestctx
 
 import (
+	"bytes"
 	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -60,7 +60,7 @@ func ExtractCheckpointIndex(rawBody []byte) *int {
 			return &idx
 		}
 	}
-	count := strings.Count(string(rawBody), "<CONTEXT_SUMMARY>")
+	count := bytes.Count(rawBody, []byte("<CONTEXT_SUMMARY>"))
 	if count > 0 {
 		return &count
 	}
@@ -76,8 +76,7 @@ func hasCompressedContextSummary(rawBody []byte) bool {
 	if len(haystack) > scanLimit {
 		haystack = haystack[:scanLimit]
 	}
-	s := string(haystack)
-	if strings.Contains(s, "<CONTEXT_SUMMARY>") && strings.Contains(s, "</CONTEXT_SUMMARY>") {
+	if bytes.Contains(haystack, []byte("<CONTEXT_SUMMARY>")) && bytes.Contains(haystack, []byte("</CONTEXT_SUMMARY>")) {
 		return true
 	}
 	return ContainsFoldASCII(haystack, `\u003ccontext_summary\u003e`) &&

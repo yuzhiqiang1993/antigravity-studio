@@ -172,7 +172,7 @@ func TestBYOKRouteResolution(t *testing.T) {
 		{"unknown route", "missing", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			route, ok := byok.ResolveBYOKRoute(cfg, tc.requested)
+			route, ok := byok.ResolveBYOKRouteWithIntent(cfg, tc.requested, false)
 			if ok != tc.wantOK {
 				t.Fatalf("resolved = %v, want %v (route=%+v)", ok, tc.wantOK, route)
 			}
