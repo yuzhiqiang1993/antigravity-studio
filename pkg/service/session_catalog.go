@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -87,11 +86,10 @@ func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool)
 	if s == nil {
 		return nil, false
 	}
-	raw, incomplete := s.sessionMgr.RunCatalogScanCoalesced(func() (any, bool) {
+	// 同一次扫描的结果只读共享；调用方在独立的筛选切片上排序。
+	return s.sessionMgr.RunCatalogScanCoalesced(func() ([]model.SessionItem, bool) {
 		return buildSessionCatalogOnceWithStatus(s)
 	})
-	items, _ := raw.([]model.SessionItem)
-	return slices.Clone(items), incomplete
 }
 
 func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, bool) {
