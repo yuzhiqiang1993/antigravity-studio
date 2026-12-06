@@ -173,6 +173,11 @@ func isTransientOAuthConnError(err error) bool {
 		strings.Contains(lower, "server closed idle connection")
 }
 
+var oauthRetryBackoffs = []time.Duration{
+	200 * time.Millisecond,
+	500 * time.Millisecond,
+}
+
 func doOAuthRequestWithRetry(
 	ctx context.Context,
 	client *http.Client,
@@ -182,7 +187,8 @@ func doOAuthRequestWithRetry(
 	headers map[string]string,
 	userAgentProvider ...func() string,
 ) (*http.Response, error) {
-	for attempt := 0; attempt < 2; attempt++ {
+	maxAttempts := 1 + len(oauthRetryBackoffs)
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		var bodyReader io.Reader
 		if body != "" {
 			bodyReader = strings.NewReader(body)
@@ -190,6 +196,9 @@ func doOAuthRequestWithRetry(
 		req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
 		if err != nil {
 			return nil, err
+		}
+		if attempt > 0 {
+			req.Close = true
 		}
 		for k, v := range headers {
 			req.Header.Set(k, v)
@@ -205,8 +214,17 @@ func doOAuthRequestWithRetry(
 		if err == nil {
 			return resp, nil
 		}
-		if attempt == 0 && ctx.Err() == nil && isTransientOAuthConnError(err) {
+		if attempt < len(oauthRetryBackoffs) && ctx.Err() == nil && isTransientOAuthConnError(err) {
 			client.CloseIdleConnections()
+			if backoff := oauthRetryBackoffs[attempt]; backoff > 0 {
+				timer := time.NewTimer(backoff)
+				select {
+				case <-timer.C:
+				case <-ctx.Done():
+					timer.Stop()
+					return nil, ctx.Err()
+				}
+			}
 			continue
 		}
 		return nil, err

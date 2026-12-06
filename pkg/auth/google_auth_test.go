@@ -680,3 +680,39 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 		t.Fatalf("expected 1 coalesced upstream token refresh, got %d", got)
 	}
 }
+
+func TestDoOAuthRequestWithRetryHandlesTwoConsecutiveEOFs(t *testing.T) {
+	origBackoffs := oauthRetryBackoffs
+	oauthRetryBackoffs = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { oauthRetryBackoffs = origBackoffs })
+
+	var attempts atomic.Int32
+	var closeOnAttempt []bool
+	client := &http.Client{
+		Transport: refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+			n := attempts.Add(1)
+			closeOnAttempt = append(closeOnAttempt, req.Close)
+			if n <= 2 {
+				return nil, io.EOF
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"access_token":"ok"}`)),
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+
+	resp, err := doOAuthRequestWithRetry(context.Background(), client, http.MethodPost, "https://oauth2.googleapis.com/token", "grant_type=refresh_token", nil)
+	if err != nil {
+		t.Fatalf("doOAuthRequestWithRetry failed after transient EOFs: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("attempts = %d, want 3", got)
+	}
+	if len(closeOnAttempt) != 3 || closeOnAttempt[0] || !closeOnAttempt[1] || !closeOnAttempt[2] {
+		t.Fatalf("req.Close per attempt = %v, want [false true true]", closeOnAttempt)
+	}
+}

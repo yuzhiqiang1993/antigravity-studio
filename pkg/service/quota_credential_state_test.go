@@ -207,3 +207,67 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 		t.Fatalf("only-expired account hit upstream (%d calls)", seenTokens["tok-only-exp"])
 	}
 }
+
+func TestQuotaSuccessClearsStale401EOFErrorOnActiveAccount(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	eofErr := `HTTP 401 Post "https://oauth2.googleapis.com/token": EOF`
+	otherErr := "upstream rate limit cooled down"
+	for _, acc := range []model.AccountInfo{
+		{
+			ID:               "acc-stale-eof",
+			Profile:          model.AccountProfile{Email: "stale@example.com"},
+			Tokens:           model.OAuthTokens{AccessToken: "tok-1"},
+			Status:           model.AccountStatusActive,
+			LastErrorMessage: &eofErr,
+		},
+		{
+			ID:               "acc-other-err",
+			Profile:          model.AccountProfile{Email: "other@example.com"},
+			Tokens:           model.OAuthTokens{AccessToken: "tok-2"},
+			Status:           model.AccountStatusActive,
+			LastErrorMessage: &otherErr,
+		},
+	} {
+		if err := accountStore.SaveAccount(acc); err != nil {
+			t.Fatalf("SaveAccount(%s): %v", acc.ID, err)
+		}
+	}
+
+	service := NewQuotaService(nil, accountStore, nil, nil, nil)
+
+	if changed := service.syncCredentialState(model.QuotaUpdateEvent{
+		AccountID: "acc-stale-eof",
+		Email:     "stale@example.com",
+		Quota:     model.AccountQuotaSnapshot{AccountID: "acc-stale-eof", FetchedAt: 1},
+	}); !changed {
+		t.Fatalf("syncCredentialState should report changed=true when clearing stale 401 EOF error")
+	}
+
+	acc1, err := accountStore.GetAccount(context.Background(), "acc-stale-eof")
+	if err != nil {
+		t.Fatalf("GetAccount(acc-stale-eof): %v", err)
+	}
+	if acc1.Status != model.AccountStatusActive || acc1.LastErrorMessage != nil {
+		t.Fatalf("acc-stale-eof = (%s, %v), want (ACTIVE, nil)", acc1.Status, acc1.LastErrorMessage)
+	}
+
+	if changed := service.syncCredentialState(model.QuotaUpdateEvent{
+		AccountID: "acc-other-err",
+		Email:     "other@example.com",
+		Quota:     model.AccountQuotaSnapshot{AccountID: "acc-other-err", FetchedAt: 1},
+	}); changed {
+		t.Fatalf("syncCredentialState should keep non-recoverable error on ACTIVE account unchanged")
+	}
+
+	acc2, err := accountStore.GetAccount(context.Background(), "acc-other-err")
+	if err != nil {
+		t.Fatalf("GetAccount(acc-other-err): %v", err)
+	}
+	if acc2.LastErrorMessage == nil || *acc2.LastErrorMessage != otherErr {
+		t.Fatalf("acc-other-err LastErrorMessage = %v, want preserved %q", acc2.LastErrorMessage, otherErr)
+	}
+}

@@ -446,10 +446,22 @@ func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	}
 }
 
+func isRecoverableQuotaAccountError(msg string) bool {
+	trimmed := strings.TrimSpace(msg)
+	if trimmed == "" || model.IsAccountSuspendedMessage(trimmed) {
+		return false
+	}
+	err := errors.New(trimmed)
+	return quota.IsCredentialFailure(err) ||
+		model.IsCredentialFailureMessage(trimmed) ||
+		model.IsTransientTokenRefreshError(err)
+}
+
 // syncCredentialState 让账号状态跟随配额结论，并返回是否需要向前端重推账号列表。
 //
 // 失效标记由 Refresher 在凭据类失败时统一写入；这里只负责广播，并把重新拉取成功的
-// 失效账号恢复为 ACTIVE：一次成功抓取本身就证明 Access Token 可用，不必等续签巡检。
+// 失效账号或保留 ACTIVE 状态但残留历史 401/瞬态 EOF 报错的账号清理恢复：
+// 一次成功抓取本身就证明 Access Token 可用，不必等续签巡检。
 func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
 	if s.accountStore == nil {
 		return false
@@ -465,14 +477,21 @@ func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
 		return event.Quota.ErrorMessage != nil && model.IsAccountSuspendedMessage(*event.Quota.ErrorMessage)
 	}
 
-	if account.Status != model.AccountStatusExpired {
+	switch account.Status {
+	case model.AccountStatusExpired:
+		// 既有失效原因不是凭据/瞬态恢复类问题时不擅自解除，交由对应流程处理。
+		if account.LastErrorMessage != nil && !isRecoverableQuotaAccountError(*account.LastErrorMessage) {
+			return false
+		}
+		return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
+	case model.AccountStatusActive:
+		if account.LastErrorMessage != nil && isRecoverableQuotaAccountError(*account.LastErrorMessage) {
+			return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
+		}
+		return false
+	default:
 		return false
 	}
-	// 既有失效原因不是凭据问题时不擅自解除，交由对应流程处理。
-	if account.LastErrorMessage != nil && !quota.IsCredentialFailure(errors.New(*account.LastErrorMessage)) {
-		return false
-	}
-	return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
 }
 
 // EmitAccountStatusChanged 在封禁账号经实测复核恢复 ACTIVE 时向前端与托盘广播最新账号列表。
