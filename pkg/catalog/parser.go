@@ -47,21 +47,10 @@ func ParseCatalogIdentityModels(body string) []model.OfficialCatalogModel {
 
 func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalogSnapshot {
 	_, response, modelsObject, ok := extractCatalogRootAndResponse(body)
-	if !ok {
+	if !ok || len(modelsObject) == 0 {
 		return model.OfficialCatalogSnapshot{}
 	}
 	return buildCatalogSnapshotFromObjects(response, modelsObject, includeHidden)
-}
-
-func parseCatalogBundle(body string, excludedModelIDs ...string) (model.OfficialCatalogSnapshot, []model.OfficialCatalogModel, map[string]bool) {
-	root, response, modelsObject, ok := extractCatalogRootAndResponse(body)
-	if !ok {
-		return model.OfficialCatalogSnapshot{}, nil, nil
-	}
-	visible := buildCatalogSnapshotFromObjects(response, modelsObject, false)
-	full := buildCatalogSnapshotFromObjects(response, modelsObject, true)
-	runtimeIDs := CollectOfficialRuntimeModelIDs(root, excludedModelIDs...)
-	return visible, full.Models, runtimeIDs
 }
 
 func buildCatalogSnapshotFromObjects(response, modelsObject map[string]any, includeHidden bool) model.OfficialCatalogSnapshot {
@@ -173,7 +162,7 @@ func extractCatalogRootAndResponse(body string) (map[string]any, map[string]any,
 	}
 
 	modelsObject, ok := response["models"].(map[string]any)
-	if !ok || len(modelsObject) == 0 {
+	if !ok {
 		return nil, nil, nil, false
 	}
 	return root, response, modelsObject, true
