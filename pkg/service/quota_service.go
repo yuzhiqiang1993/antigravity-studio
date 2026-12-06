@@ -483,15 +483,15 @@ func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
 		if account.LastErrorMessage != nil && !isRecoverableQuotaAccountError(*account.LastErrorMessage) {
 			return false
 		}
-		return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
 	case model.AccountStatusActive:
-		if account.LastErrorMessage != nil && isRecoverableQuotaAccountError(*account.LastErrorMessage) {
-			return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
+		if account.LastErrorMessage == nil || !isRecoverableQuotaAccountError(*account.LastErrorMessage) {
+			return false
 		}
-		return false
 	default:
 		return false
 	}
+	changed, _ := s.accountStore.RestoreAccountStatusIfCurrent(account.ID, account.Status, account.LastErrorMessage)
+	return changed
 }
 
 // EmitAccountStatusChanged 在封禁账号经实测复核恢复 ACTIVE 时向前端与托盘广播最新账号列表。
