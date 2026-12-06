@@ -78,8 +78,21 @@ func (i *ActivityModelIdentity) DetailedDisplayName() string {
 	if level == nil || *level == ReasoningLevelOff {
 		return base
 	}
-	label := ActivityReasoningLevelLabel(*level)
-	if label == "" || strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
+	return FormatActivityModelLabel(base, *level)
+}
+
+// FormatActivityModelLabel 保留目录中等价的档位写法，覆盖已过时的档位后缀。
+func FormatActivityModelLabel(base string, level ReasoningLevel) string {
+	label := ActivityReasoningLevelLabel(level)
+	if label == "" || level == ReasoningLevelOff {
+		return base
+	}
+	suffix := displayLevelSuffix.FindString(base)
+	tier := strings.Trim(strings.ToLower(suffix), " ()")
+	if tier == strings.ToLower(label) || (level == ReasoningLevelXHigh && (strings.HasPrefix(tier, "extra") || strings.HasPrefix(tier, "x"))) {
+		return base
+	}
+	if suffix == "" && strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
 		return base
 	}
 	return StripDisplayLevelSuffix(base) + " (" + label + ")"

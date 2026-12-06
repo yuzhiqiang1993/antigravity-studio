@@ -12,22 +12,12 @@ import {
 import type { SessionFlowPhase, TargetCardNode, TopologySession } from './topologyTypes.ts';
 import { deduplicateClientSourceNames, targetCardKey } from './topologyTypes.ts';
 
-const DISPLAY_LEVEL_TOKENS = [
-  'thinking',
-  'adaptive',
-  'x-high',
-  'x_high',
-  'xhigh',
-  'medium',
-  'auto',
-  'custom',
-  'default',
-  'high',
-  'max',
-  'low',
-  'off',
-  'minimal',
-] as const;
+const DISPLAY_LEVEL_TOKEN = 'extra[ _-]high|x[ _-]?high|thinking|adaptive|medium|auto|custom|default|high|max|low|off|minimal';
+const DISPLAY_LEVEL_SUFFIX = new RegExp(` (?:\\((${DISPLAY_LEVEL_TOKEN})\\)|(${DISPLAY_LEVEL_TOKEN}))$`, 'i');
+
+function normalizedTier(tier: string): string {
+  return tier.toLowerCase().replace(/^(?:extra|x)[ _-]?high$/, 'x_high');
+}
 
 const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
   STREAMING_BACK: 0,
@@ -302,7 +292,7 @@ export function composeModelLabel(modelName: string, inferenceTier: string): str
     return modelName;
   }
   if (modelName.toLowerCase().includes(`(${cleanTier.toLowerCase()})`)) return modelName;
-  return `${modelName} (${cleanTier})`;
+  return formatModelTier(modelName, cleanTier);
 }
 
 /** 推理档位展示标签。 */
@@ -321,22 +311,16 @@ export const REASONING_LEVEL_LABELS: Record<string, string> = {
 export function stripDisplayLevelSuffix(displayName: string): string {
   let value = String(displayName ?? '').trim();
   for (;;) {
-    const lower = value.toLowerCase();
-    let matched = false;
-    for (const token of DISPLAY_LEVEL_TOKENS) {
-      if (lower.endsWith(` (${token})`)) {
-        value = value.slice(0, value.length - token.length - 3).trim();
-        matched = true;
-        break;
-      }
-      if (lower.endsWith(` ${token}`)) {
-        value = value.slice(0, value.length - token.length - 1).trim();
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) return value;
+    const stripped = value.replace(DISPLAY_LEVEL_SUFFIX, '').trimEnd();
+    if (stripped === value) return value;
+    value = stripped;
   }
+}
+
+function formatModelTier(name: string, label: string): string {
+  const match = DISPLAY_LEVEL_SUFFIX.exec(name);
+  if (match && normalizedTier(match[1] ?? match[2]) === normalizedTier(label)) return name;
+  return `${stripDisplayLevelSuffix(name)} (${label})`;
 }
 
 export interface ParsedModelIdentity {
@@ -377,8 +361,8 @@ export function identityDisplayName(identity: ParsedModelIdentity | null | undef
   const level = String(identity.reasoning_profile?.level ?? '').toLowerCase();
   const label = REASONING_LEVEL_LABELS[level];
   if (!label || level === 'off') return name;
-  if (name.toLowerCase().includes(label.toLowerCase())) return name;
-  return `${stripDisplayLevelSuffix(name)} (${label})`;
+  if (!DISPLAY_LEVEL_SUFFIX.test(name) && name.toLowerCase().includes(label.toLowerCase())) return name;
+  return formatModelTier(name, label);
 }
 
 /** 活动日志的可读模型名：优先身份展示名，兜底原始 model_id。 */
