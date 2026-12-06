@@ -168,6 +168,7 @@ func (observer *DefaultStreamObserver) finishPassthrough(start time.Time, stream
 		PerformanceOutputTokens:     m.PerformanceOutputTokens,
 		FirstChunkPerformanceTokens: m.FirstChunkPerformanceTokens,
 		SpeedMetricsVersion:         m.SpeedMetricsVersion,
+		SpeedPrecision:              m.SpeedPrecision,
 		SpeedUnmeasurableReason:     m.SpeedUnmeasurableReason,
 		MaxChunkGapMs:               m.MaxChunkGapMs,
 		StallCount:                  m.StallCount,

@@ -1,6 +1,11 @@
 package sse
 
-import "github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+import (
+	"math"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+)
 
 // Speed Metrics Version 5 常量定义
 const (
@@ -9,6 +14,10 @@ const (
 	MaxPlausibleStreamTPS         = 1200.0 // TPS 上限：高于 1200 视为物理不可信异常
 	MinPlausibleChunkCount        = 2      // 最少有效 Chunk 数（至少首/尾两帧可形成时间跨度）
 	StreamStallThresholdMs        = 2000   // 毫秒：两块间隔超 2s 判定为卡顿
+	MaxExactFirstChunkTokens      = 2      // 首块估算 Token 上限：超出视为成块交付估算
+
+	SpeedPrecisionExact     = model.SpeedPrecisionExact
+	SpeedPrecisionEstimated = model.SpeedPrecisionEstimated
 )
 
 // SpeedUnmeasurableReason 不可测原因常量
@@ -28,7 +37,74 @@ type SpeedMetricsResult struct {
 	TokensPerSecond      *float64
 	TimePerOutputTokenMs *float64
 	SpeedMetricsVersion  int
+	SpeedPrecision       string
 	UnmeasurableReason   *string
+}
+
+// StreamSpeedInputs 流式测速校准后的分子、首块与精度判定
+type StreamSpeedInputs struct {
+	OutTokens        int
+	FirstChunkTokens int
+	Precision        string
+}
+
+// ResolveStreamSpeedInputs 根据流内分片特征与上游真实用量，决定首字后测速窗口的 Token 分子、首块扣减与精度级别。
+func ResolveStreamSpeedInputs(
+	hasTrustedUsage bool,
+	outputTokens int,
+	reasoningTokens int,
+	performanceTokens int,
+	firstChunkTokens int,
+	meaningfulChunkCount int,
+	sawThinkingChunk bool,
+	sawBatchedToolChunk bool,
+) StreamSpeedInputs {
+	calibrateFirstChunk := func(totalOut, firstEst int) int {
+		if meaningfulChunkCount >= 2 && firstEst > 0 && performanceTokens > firstEst {
+			calibrated := max(int(math.Round(float64(totalOut)*float64(firstEst)/float64(performanceTokens))), 1)
+			if totalOut > 1 {
+				calibrated = min(calibrated, totalOut-1)
+			}
+			return calibrated
+		}
+		return firstEst
+	}
+
+	if hasTrustedUsage {
+		if sawThinkingChunk {
+			if realWindow := outputTokens + reasoningTokens; realWindow > 0 {
+				return StreamSpeedInputs{
+					OutTokens:        realWindow,
+					FirstChunkTokens: calibrateFirstChunk(realWindow, firstChunkTokens),
+					Precision:        SpeedPrecisionEstimated,
+				}
+			}
+		} else if outputTokens > 0 {
+			// 流内无思考分片时，首字前的隐藏推理不计入首字后解码速率窗口。
+			if !sawBatchedToolChunk && firstChunkTokens >= 1 && firstChunkTokens <= MaxExactFirstChunkTokens {
+				exactFirst := firstChunkTokens
+				if meaningfulChunkCount >= 2 {
+					exactFirst = 1
+				}
+				return StreamSpeedInputs{
+					OutTokens:        outputTokens,
+					FirstChunkTokens: exactFirst,
+					Precision:        SpeedPrecisionExact,
+				}
+			}
+			return StreamSpeedInputs{
+				OutTokens:        outputTokens,
+				FirstChunkTokens: calibrateFirstChunk(outputTokens, firstChunkTokens),
+				Precision:        SpeedPrecisionEstimated,
+			}
+		}
+	}
+
+	return StreamSpeedInputs{
+		OutTokens:        performanceTokens,
+		FirstChunkTokens: firstChunkTokens,
+		Precision:        SpeedPrecisionEstimated,
+	}
 }
 
 // CalculateSpeedMetrics 计算 Version 5 标准速率指标
@@ -40,7 +116,12 @@ func CalculateSpeedMetrics(
 	durationMs int64,
 	isStreaming bool,
 	meaningfulChunkCount int,
+	precisionOpt ...string,
 ) SpeedMetricsResult {
+	precision := SpeedPrecisionEstimated
+	if len(precisionOpt) > 0 && precisionOpt[0] != "" {
+		precision = precisionOpt[0]
+	}
 	unavail := func(reason string) SpeedMetricsResult {
 		r := reason
 		v5 := SpeedMetricsVersionGeneration
@@ -63,7 +144,13 @@ func CalculateSpeedMetrics(
 		*firstTokenMs < 0 || *lastTokenMs < *firstTokenMs || *lastTokenMs > durationMs {
 		return unavail(ReasonMissingObservation)
 	}
-	if meaningfulChunkCount == 1 || firstChunkTokens >= outputTokens {
+	if meaningfulChunkCount == 1 {
+		return unavail(ReasonSingleChunk)
+	}
+	if precision == SpeedPrecisionExact && outputTokens <= 1 {
+		return unavail(ReasonInsufficientTokens)
+	}
+	if firstChunkTokens >= outputTokens {
 		return unavail(ReasonSingleChunk)
 	}
 
@@ -77,7 +164,7 @@ func CalculateSpeedMetrics(
 		return unavail(ReasonBufferedBurst)
 	}
 
-	// 纯生成 Token 数（扣减首块）
+	// 纯生成 Token 数（精确逐 Token 流扣首 Token 1；估算流扣首块估算量）
 	generatedTokens := outputTokens - firstChunkTokens
 	if generatedTokens <= 0 {
 		return unavail(ReasonSingleChunk)
@@ -101,6 +188,7 @@ func CalculateSpeedMetrics(
 		TokensPerSecond:      &streamTPS,
 		TimePerOutputTokenMs: &timePerToken,
 		SpeedMetricsVersion:  v5,
+		SpeedPrecision:       precision,
 		UnmeasurableReason:   nil,
 	}
 }

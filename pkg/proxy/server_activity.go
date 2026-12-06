@@ -301,6 +301,12 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 	if len(metrics.ToolCalls) > 0 {
 		metadata["tool_calls"] = metrics.ToolCalls
 	}
+	if metrics.SpeedMetricsVersion == sse.SpeedMetricsVersionGeneration &&
+		metrics.SpeedUnmeasurableReason == nil &&
+		metrics.TokensPerSecond > 0 &&
+		metrics.SpeedPrecision != "" {
+		metadata["speed_precision"] = metrics.SpeedPrecision
+	}
 	if id := sse.SafeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
 	}

@@ -37,6 +37,11 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		coalesce(tokens_per_second, 0),
 		coalesce(speed_metrics_version, 0),
 		coalesce(speed_unmeasurable_reason, ''),
+		coalesce(reasoning_tokens, 0),
+		coalesce(first_chunk_performance_tokens, 0),
+		is_official_passthrough,
+		coalesce(tool_call_name, ''),
+		coalesce(extra_metadata_json, ''),
 		coalesce(max_chunk_gap_ms, 0),
 		coalesce(stall_count, 0)
 	FROM activity_logs%s`, activityPerformanceEligibleSQL, whereSQL)
@@ -50,6 +55,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	acc := newModelLatencyAccumulator()
 	for rows.Next() {
 		var r modelLatencyRawRow
+		var isOfficial int
 		if err := rows.Scan(
 			&r.modelID,
 			&r.modelIdentityJSON,
@@ -59,11 +65,17 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 			&r.tokensPerSecond,
 			&r.speedMetricsVersion,
 			&r.speedUnmeasurableReason,
+			&r.reasoningTokens,
+			&r.firstChunkTokens,
+			&isOfficial,
+			&r.toolCallName,
+			&r.extraMetadataJSON,
 			&r.maxChunkGapMs,
 			&r.stallCount,
 		); err != nil {
 			return emptyOverview, err
 		}
+		r.isOfficial = isOfficial != 0
 		acc.addRow(r)
 	}
 
@@ -96,6 +108,11 @@ type modelLatencyRawRow struct {
 	tokensPerSecond         float64
 	speedMetricsVersion     int
 	speedUnmeasurableReason string
+	reasoningTokens         int
+	firstChunkTokens        int
+	isOfficial              bool
+	toolCallName            string
+	extraMetadataJSON       string
 	maxChunkGapMs           int64
 	stallCount              int
 }
@@ -108,6 +125,8 @@ type modelLatencyBucket struct {
 	firstTokenList  []int64
 	durationList    []int64
 	tpsList         []float64
+	exactTpsList    []float64
+	estTpsList      []float64
 	gapList         []int64
 	totalStallCount int
 }
@@ -129,6 +148,8 @@ type modelLatencyAccumulator struct {
 	ttftCount          int
 	totalTps           float64
 	tpsCount           int
+	allExactTpsList    []float64
+	allEstTpsList      []float64
 	totalCompletedAll  int
 	totalDurationAllMs int64
 }
@@ -183,11 +204,18 @@ func (a *modelLatencyAccumulator) addRow(r modelLatencyRawRow) {
 		a.totalTtftMs += r.firstTokenMs
 		a.ttftCount++
 	}
-	// TPS 样本：要求 Version 5 且无不可测原因
-	if r.tokensPerSecond > 0 && r.speedMetricsVersion == 5 && r.speedUnmeasurableReason == "" {
+	// TPS 样本：要求 Version 5 且无不可测原因，并拆分精确样本与估算样本
+	if IsActivityGenerationTpsValid(r.speedMetricsVersion, r.speedUnmeasurableReason, r.tokensPerSecond) {
 		b.tpsList = append(b.tpsList, r.tokensPerSecond)
 		a.totalTps += r.tokensPerSecond
 		a.tpsCount++
+		if IsActivitySpeedEstimated(r.extraMetadataJSON, r.reasoningTokens, r.firstChunkTokens, r.isOfficial, r.toolCallName) {
+			b.estTpsList = append(b.estTpsList, r.tokensPerSecond)
+			a.allEstTpsList = append(a.allEstTpsList, r.tokensPerSecond)
+		} else {
+			b.exactTpsList = append(b.exactTpsList, r.tokensPerSecond)
+			a.allExactTpsList = append(a.allExactTpsList, r.tokensPerSecond)
+		}
 	}
 	if r.maxChunkGapMs > 0 {
 		b.gapList = append(b.gapList, r.maxChunkGapMs)
@@ -230,6 +258,8 @@ func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 		slices.Sort(b.firstTokenList)
 		slices.Sort(b.durationList)
 		slices.Sort(b.tpsList)
+		slices.Sort(b.exactTpsList)
+		slices.Sort(b.estTpsList)
 		slices.Sort(b.gapList)
 		avgTtft, minTtft, maxTtft := summarizeInt64Metrics(b.firstTokenList)
 		avgDuration, minDuration, maxDuration := summarizeInt64Metrics(b.durationList)
@@ -252,8 +282,12 @@ func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 			AverageTps:            avgTpsPtr,
 			MinTps:                minTpsPtr,
 			MaxTps:                maxTpsPtr,
-			P50Tps:                percentileFromSortedFloat(b.tpsList, 50),
+			P50Tps:                MedianSortedFloat64(b.tpsList),
 			ThroughputSampleCount: len(b.tpsList),
+			ExactP50Tps:           MedianSortedFloat64(b.exactTpsList),
+			ExactSampleCount:      len(b.exactTpsList),
+			EstimatedP50Tps:       MedianSortedFloat64(b.estTpsList),
+			EstimatedSampleCount:  len(b.estTpsList),
 			P95MaxChunkGapMs:      percentileFromSortedInt(b.gapList, 95),
 			TotalStallCount:       b.totalStallCount,
 			CompletedCount:        b.completedCount,
@@ -293,7 +327,9 @@ func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 		}
 		validCount++
 		maxAvgTtft = max(maxAvgTtft, s.AverageFirstTokenMs)
-		if s.AverageTps != nil {
+		if primaryP50, _ := PrimarySplitP50Tps(s.ExactP50Tps, s.ExactSampleCount, s.EstimatedP50Tps, s.EstimatedSampleCount); primaryP50 != nil {
+			maxAvgTps = max(maxAvgTps, *primaryP50)
+		} else if s.AverageTps != nil {
 			maxAvgTps = max(maxAvgTps, *s.AverageTps)
 		}
 		maxAvgDuration = max(maxAvgDuration, s.AverageDurationMs)
@@ -313,17 +349,23 @@ func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 	if a.totalCompletedAll > 0 {
 		overallAvgDuration = a.totalDurationAllMs / int64(a.totalCompletedAll)
 	}
+	slices.Sort(a.allExactTpsList)
+	slices.Sort(a.allEstTpsList)
 
 	return model.ModelLatencyOverview{
-		ActiveModelCount:       validCount,
-		TotalCompletedRequests: a.totalCompletedAll,
-		OverallAvgTtft:         overallAvgTtft,
-		OverallAvgTps:          overallAvgTps,
-		OverallAvgDuration:     overallAvgDuration,
-		MaxAvgTtft:             maxAvgTtft,
-		MaxAvgTps:              maxAvgTps,
-		MaxAvgDuration:         maxAvgDuration,
-		Models:                 statsList,
+		ActiveModelCount:           validCount,
+		TotalCompletedRequests:     a.totalCompletedAll,
+		OverallAvgTtft:             overallAvgTtft,
+		OverallAvgTps:              overallAvgTps,
+		OverallExactP50Tps:         MedianSortedFloat64(a.allExactTpsList),
+		OverallExactTpsSamples:     len(a.allExactTpsList),
+		OverallEstimatedP50Tps:     MedianSortedFloat64(a.allEstTpsList),
+		OverallEstimatedTpsSamples: len(a.allEstTpsList),
+		OverallAvgDuration:         overallAvgDuration,
+		MaxAvgTtft:                 maxAvgTtft,
+		MaxAvgTps:                  maxAvgTps,
+		MaxAvgDuration:             maxAvgDuration,
+		Models:                     statsList,
 	}
 }
 
@@ -430,13 +472,4 @@ func percentileFromSortedInt(sorted []int64, percentile float64) int64 {
 	}
 	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
 	return sorted[idx]
-}
-
-func percentileFromSortedFloat(sorted []float64, percentile float64) *float64 {
-	if len(sorted) == 0 {
-		return nil
-	}
-	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
-	res := sorted[idx]
-	return &res
 }

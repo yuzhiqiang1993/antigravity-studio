@@ -135,18 +135,23 @@ type ActivityFilterFacets struct {
 // 首字/耗时/速率只统计成功请求（2xx–3xx）；
 // 缓存命中率统计所有具备输入与缓存字段的日志，分母包含缓存写入。
 type ActivityStatistics struct {
-	TotalCount          int     `json:"total_count"`
-	FailedCount         int     `json:"failed_count"`
-	AverageFirstTokenMs float64 `json:"average_first_token_ms"`
-	FirstTokenSamples   int     `json:"first_token_samples"`
-	AverageTps          float64 `json:"average_tps"`
-	TpsSamples          int     `json:"tps_samples"`
-	AverageE2eTps       float64 `json:"average_e2e_tps"`
-	E2eTpsSamples       int     `json:"e2e_tps_samples"`
-	AverageDuration     float64 `json:"average_duration"`
-	DurationSamples     int     `json:"duration_samples"`
-	CacheHitRate        float64 `json:"cache_hit_rate"`
-	CacheSamples        int     `json:"cache_samples"`
+	TotalCount           int     `json:"total_count"`
+	FailedCount          int     `json:"failed_count"`
+	AverageFirstTokenMs  float64 `json:"average_first_token_ms"`
+	FirstTokenSamples    int     `json:"first_token_samples"`
+	AverageTps           float64 `json:"average_tps"`
+	TpsSamples           int     `json:"tps_samples"`
+	ExactP50Tps          float64 `json:"exact_p50_tps"`
+	ExactTpsSamples      int     `json:"exact_tps_samples"`
+	EstimatedP50Tps      float64 `json:"estimated_p50_tps"`
+	EstimatedTpsSamples  int     `json:"estimated_tps_samples"`
+	AverageE2eTps        float64 `json:"average_e2e_tps"`
+	P50E2eTps            float64 `json:"p50_e2e_tps"`
+	E2eTpsSamples        int     `json:"e2e_tps_samples"`
+	AverageDuration      float64 `json:"average_duration"`
+	DurationSamples      int     `json:"duration_samples"`
+	CacheHitRate         float64 `json:"cache_hit_rate"`
+	CacheSamples         int     `json:"cache_samples"`
 }
 
 // ActivityLogPage 分页返回结构体
@@ -179,6 +184,10 @@ type ModelLatencyStat struct {
 	MaxTps                *float64 `json:"maxTps"`
 	P50Tps                *float64 `json:"p50Tps"`
 	ThroughputSampleCount int      `json:"throughputSampleCount"`
+	ExactP50Tps           *float64 `json:"exactP50Tps,omitempty"`
+	ExactSampleCount      int      `json:"exactSampleCount"`
+	EstimatedP50Tps       *float64 `json:"estimatedP50Tps,omitempty"`
+	EstimatedSampleCount  int      `json:"estimatedSampleCount"`
 	P95MaxChunkGapMs      int64    `json:"p95MaxChunkGapMs"`
 	TotalStallCount       int      `json:"totalStallCount"`
 	CompletedCount        int      `json:"completedCount"`
@@ -187,15 +196,19 @@ type ModelLatencyStat struct {
 
 // ModelLatencyOverview 模型耗时与速度综合统计（覆盖当前筛选条件的整库全量历史）。
 type ModelLatencyOverview struct {
-	ActiveModelCount       int                `json:"activeModelCount"`
-	TotalCompletedRequests int                `json:"totalCompletedRequests"`
-	OverallAvgTtft         *int64             `json:"overallAvgTtft"`
-	OverallAvgTps          *float64           `json:"overallAvgTps"`
-	OverallAvgDuration     int64              `json:"overallAvgDuration"`
-	MaxAvgTtft             int64              `json:"maxAvgTtft"`
-	MaxAvgTps              float64            `json:"maxAvgTps"`
-	MaxAvgDuration         int64              `json:"maxAvgDuration"`
-	Models                 []ModelLatencyStat `json:"models"`
+	ActiveModelCount           int                `json:"activeModelCount"`
+	TotalCompletedRequests     int                `json:"totalCompletedRequests"`
+	OverallAvgTtft             *int64             `json:"overallAvgTtft"`
+	OverallAvgTps              *float64           `json:"overallAvgTps"`
+	OverallExactP50Tps         *float64           `json:"overallExactP50Tps,omitempty"`
+	OverallExactTpsSamples     int                `json:"overallExactTpsSamples"`
+	OverallEstimatedP50Tps     *float64           `json:"overallEstimatedP50Tps,omitempty"`
+	OverallEstimatedTpsSamples int                `json:"overallEstimatedTpsSamples"`
+	OverallAvgDuration         int64              `json:"overallAvgDuration"`
+	MaxAvgTtft                 int64              `json:"maxAvgTtft"`
+	MaxAvgTps                  float64            `json:"maxAvgTps"`
+	MaxAvgDuration             int64              `json:"maxAvgDuration"`
+	Models                     []ModelLatencyStat `json:"models"`
 }
 
 // ActivityPage 别名兼容

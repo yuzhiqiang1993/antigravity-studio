@@ -281,3 +281,66 @@ func TestQuerySessionTokenStats(t *testing.T) {
 		t.Fatalf("LastModelID = %q, want %q", got.LastModelID, modelMain)
 	}
 }
+
+func TestSplitP50SpeedAndEndToEndEffectiveRateWithReasoning(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	int64Ptr := func(v int64) *int64 { return &v }
+	floatPtr := func(v float64) *float64 { return &v }
+	strPtr := func(v string) *string { return &v }
+	ver5 := 5
+	modelID := "gemini-4-neon"
+	ts := time.Now().UnixMilli()
+
+	mkLog := func(id string, tps float64, durMs int64, outTok, reasonTok int, extra string) *model.ActivityLog {
+		return &model.ActivityLog{
+			ID: id, ModelID: &modelID, Timestamp: ts, Method: "POST", Path: "/v1internal:streamGenerateContent",
+			StatusCode: 200, DurationMs: durMs, FirstTokenMs: int64Ptr(6010), GenerationDurationMs: int64Ptr(580),
+			TokensPerSecond: floatPtr(tps), SpeedMetricsVersion: &ver5,
+			InputTokens: intPtr(1000), OutputTokens: intPtr(outTok), ReasoningTokens: intPtr(reasonTok),
+			IsOfficialPassthrough: true, ExtraMetadataJSON: strPtr(extra),
+		}
+	}
+
+	// 精确桶 [40, 60, 80] -> P50 = 60 (3 条)
+	ex1 := mkLog("ex-1", 40, 2000, 80, 0, `{"speed_precision":"exact","usage_complete":true}`)
+	ex2 := mkLog("ex-2", 60, 2000, 120, 0, `{"speed_precision":"exact","usage_complete":true}`)
+	ex3 := mkLog("ex-3", 80, 2000, 160, 0, `{"speed_precision":"exact","usage_complete":true}`)
+
+	// 估算桶 [100, 200, 403, 900] -> P50 = (200+403)/2 = 301.5 (4 条)，含 125 output + 120 reasoning @ 6900ms (E2E=35.507 tok/s)
+	es1 := mkLog("es-1", 100, 10000, 500, 500, `{"speed_precision":"estimated","usage_complete":true}`)
+	es2 := mkLog("es-2", 200, 5000, 300, 200, `{"speed_precision":"estimated","usage_complete":true}`)
+	es3 := mkLog("es-3", 403, 6900, 125, 120, `{"speed_precision":"estimated","usage_complete":true}`)
+	es4 := mkLog("es-4", 900, 4000, 200, 0, `{"speed_precision":"estimated","usage_complete":false}`)
+
+	reader := persistedActivityLogs(t, ex1, ex2, ex3, es1, es2, es3, es4)
+
+	page, err := reader.QueryLogsMulti(1, 20, "", "", 0, nil)
+	if err != nil {
+		t.Fatalf("QueryLogsMulti: %v", err)
+	}
+	st := page.Statistics
+	if st.ExactTpsSamples != 3 || math.Abs(st.ExactP50Tps-60) > 0.001 {
+		t.Fatalf("Exact samples/P50 = %d/%v, want 3/60", st.ExactTpsSamples, st.ExactP50Tps)
+	}
+	if st.EstimatedTpsSamples != 4 || math.Abs(st.EstimatedP50Tps-301.5) > 0.001 {
+		t.Fatalf("Estimated samples/P50 = %d/%v, want 4/301.5", st.EstimatedTpsSamples, st.EstimatedP50Tps)
+	}
+	// usage_complete=false 的 es4 排除出 E2E 统计，共 6 条有效 E2E（含 reasoning_tokens）
+	if st.E2eTpsSamples != 6 {
+		t.Fatalf("E2eTpsSamples = %d, want 6 (excluding usage_complete=false)", st.E2eTpsSamples)
+	}
+
+	overview, err := reader.GetModelLatencyOverview(model.ActivityLogFilter{})
+	if err != nil {
+		t.Fatalf("GetModelLatencyOverview: %v", err)
+	}
+	if overview.OverallExactTpsSamples != 3 || overview.OverallExactP50Tps == nil || math.Abs(*overview.OverallExactP50Tps-60) > 0.001 {
+		t.Fatalf("OverallExact = %d/%v, want 3/60", overview.OverallExactTpsSamples, overview.OverallExactP50Tps)
+	}
+	if overview.OverallEstimatedTpsSamples != 4 || overview.OverallEstimatedP50Tps == nil || math.Abs(*overview.OverallEstimatedP50Tps-301.5) > 0.001 {
+		t.Fatalf("OverallEstimated = %d/%v, want 4/301.5", overview.OverallEstimatedTpsSamples, overview.OverallEstimatedP50Tps)
+	}
+	if len(overview.Models) != 1 || overview.Models[0].ExactSampleCount != 3 || overview.Models[0].EstimatedSampleCount != 4 {
+		t.Fatalf("unexpected model split stats: %+v", overview.Models)
+	}
+}
