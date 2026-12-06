@@ -400,10 +400,20 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	if len(sources) > 0 {
 		source = sources[0]
 	}
-	if strings.TrimSpace(body) == "" {
+	root, response, modelsObject, ok := extractCatalogRootAndResponse(body)
+	if !ok {
 		return false, nil
 	}
-	snapshot, rawIdentityModels, observedRuntimeIDs := parseCatalogBundle(body, excludedModelIDs...)
+	if len(modelsObject) == 0 {
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+		baseline, hasBaseline := p.baselineLocked(source)
+		if !fromDisk && hasBaseline && p.source == source && p.validSourceLocked() {
+			return false, validateCatalogCompleteness(nil, baseline, true)
+		}
+		return false, nil
+	}
+	snapshot := buildCatalogSnapshotFromObjects(response, modelsObject, false)
 	if len(snapshot.Models) == 0 {
 		return false, nil
 	}
@@ -419,7 +429,8 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	if len(incoming) == 0 {
 		return false, nil
 	}
-	identityModels := filterExcludedModels(rawIdentityModels, excluded)
+	identityModels := filterExcludedModels(buildCatalogSnapshotFromObjects(response, modelsObject, true).Models, excluded)
+	observedRuntimeIDs := CollectOfficialRuntimeModelIDs(root, excludedModelIDs...)
 	sortModels(incoming)
 	sortModels(identityModels)
 

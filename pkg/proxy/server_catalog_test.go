@@ -14,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -434,59 +435,58 @@ func TestOfficialCatalogIncompleteUpstreamFallsBackToHealthyCache(t *testing.T) 
 		"claude-opus-4-5-thinking":{"displayName":"Claude Opus 4.5 Thinking"},
 		"claude-opus-4-6-thinking":{"displayName":"Claude Opus 4.6 Thinking"}
 	}}`
-	if _, err := probe.ApplyRawCatalogForSource(healthyRaw, nil, source); err != nil {
-		t.Fatalf("seed healthy baseline: %v", err)
-	}
-
-	var signals []UpstreamHealthSignal
-	s.SetOnUpstreamHealthSignal(func(sig UpstreamHealthSignal) {
-		signals = append(signals, sig)
-	})
-
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return "Antigravity App" }})
+	hostEmail := "primary@example.invalid"
+	s.SetHostActiveEmailProvider(func(string) string { return hostEmail })
+	const emptyRaw = `{"models":{}}`
 	const incompleteRaw = `{"models":{"claude-sonnet-4-5":{"displayName":"Claude Sonnet 4.5"}}}`
-	cfg := s.configStore.ReadOnlySnapshot()
-	primaryAcc := s.findActiveAppAccount()
-	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
-	req.Header.Set("User-Agent", "antigravity/hub/2.38.0 (aidev_client)")
-	rec := httptest.NewRecorder()
-
-	s.writeOfficialCatalogSuccess(
-		rec,
-		req,
-		cfg,
-		8321,
-		"/v1internal:fetchAvailableModels",
-		[]byte(incompleteRaw),
-		http.StatusOK,
-		true,
-		source,
-		primaryAcc,
-		primaryAcc,
-		false,
-		"Antigravity App",
-	)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	upstream := emptyRaw
+	calls := 0
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(upstream)), Request: r}, nil
+	})}
+	var signals []UpstreamHealthSignal
+	s.SetOnUpstreamHealthSignal(func(sig UpstreamHealthSignal) { signals = append(signals, sig) })
+	request := func() string {
+		t.Helper()
+		req := withTestHostConnection(httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`)))
+		req.Header.Set("User-Agent", "antigravity/hub/2.38.0 (aidev_client)")
+		rec := httptest.NewRecorder()
+		before := calls
+		signals = nil
+		s.handleFallback(rec, req)
+		if rec.Code != http.StatusOK || calls != before+1 {
+			t.Fatalf("status=%d upstream calls=%d body=%s", rec.Code, calls-before, rec.Body.String())
+		}
+		return rec.Body.String()
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "gemini-3-flash") || !strings.Contains(body, "gemini-2.5-pro") {
-		t.Fatalf("incomplete upstream response did not fall back to cached healthy Gemini models: %s", body)
+	if body := request(); strings.Contains(body, "gemini-3-flash") || probe.HasData() || len(signals) != 0 {
+		t.Fatalf("empty first response: %s, signals=%+v", body, signals)
 	}
-	if !strings.Contains(body, "custom/deepseek-chat") {
-		t.Fatalf("fallback response missing injected BYOK model: %s", body)
+	if _, err := probe.LoadDiskCatalogForSource(healthyRaw, nil, source); err != nil {
+		t.Fatal(err)
 	}
-	if gotRaw := probe.RawBodyForSource(source); gotRaw != healthyRaw {
-		t.Fatalf("probe healthy cache was overwritten: %s", gotRaw)
-	}
-	foundIncompleteSignal := false
-	for _, sig := range signals {
-		if !sig.Healthy && sig.Kind == model.UpstreamHealthCatalogIncomplete {
-			foundIncompleteSignal = true
-			break
+	for raw, observed := range map[string]int{emptyRaw: 0, `{"response":{"models":{}}}`: 0, incompleteRaw: 1} {
+		upstream = raw
+		body := request()
+		if !strings.Contains(body, "gemini-3-flash") || !strings.Contains(body, "custom/deepseek-chat") || probe.RawBodyForSource(source) != healthyRaw {
+			t.Fatalf("failed to serve healthy catalog with BYOK: %s", body)
+		}
+		if len(signals) != 1 || signals[0].Healthy || signals[0].Kind != model.UpstreamHealthCatalogIncomplete || signals[0].ExpectedCount != 10 || signals[0].ObservedCount != observed {
+			t.Fatalf("unexpected health signals: %+v", signals)
 		}
 	}
-	if !foundIncompleteSignal {
-		t.Fatalf("expected UpstreamHealthCatalogIncomplete signal, got %+v", signals)
+	upstream = emptyRaw
+	hostEmail = "backup@example.invalid"
+	if body := request(); strings.Contains(body, "gemini-3-flash") || len(signals) != 0 {
+		t.Fatalf("borrowed another account's baseline: %s, signals=%+v", body, signals)
+	}
+	hostEmail = "primary@example.invalid"
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if body := request(); strings.Contains(body, "gemini-3-flash") || len(signals) != 0 || probe.RawBodyForSource(source) != healthyRaw {
+		t.Fatalf("disabled relay used healthy baseline: %s, signals=%+v", body, signals)
 	}
 }
