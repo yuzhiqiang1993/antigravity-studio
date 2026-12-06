@@ -101,6 +101,10 @@ export const accountApi = {
     await StudioService.updateAccountTags(id, tags, note);
   },
 
+  updateAccountNote: async (id: string, note: string): Promise<void> => {
+    await StudioService.updateAccountNote(id, note);
+  },
+
   updateAccountProxyConfig: async (id: string, proxyConfig: AccountProxyConfig | null): Promise<void> => {
     await StudioService.updateAccountProxyConfig(id, proxyConfig);
   },

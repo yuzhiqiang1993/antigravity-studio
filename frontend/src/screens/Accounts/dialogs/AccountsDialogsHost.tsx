@@ -37,6 +37,7 @@ const QuotaRefreshConfigDialog = React.lazy(() => import('./QuotaRefreshConfigDi
 const QuotaRefreshConfirmDialog = React.lazy(() => import('./QuotaRefreshConfirmDialog').then(m => ({ default: m.QuotaRefreshConfirmDialog })));
 const ClaudeScreeningDialog = React.lazy(() => import('./ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
 const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDialog').then(m => ({ default: m.AccountBankedResetDialog })));
+const AccountNotePopover = React.lazy(() => import('./AccountNotePopover').then(m => ({ default: m.AccountNotePopover })));
 
 export interface AccountsDialogsHostProps {
   dialogs: ReturnType<typeof useAccountsDialogState>;
@@ -57,6 +58,8 @@ export interface AccountsDialogsHostProps {
     onRefresh: () => void;
     onRefreshAllQuotas: (checkAvailability?: boolean) => void;
     onRefreshSingleAccount: (accountId: string, checkAvailability?: boolean) => void;
+    onSaveAccountNote: (account: AccountInfo, note: string) => Promise<void>;
+    onDeleteAccountNote: (account: AccountInfo) => Promise<void>;
   };
 }
 
@@ -344,7 +347,11 @@ function AccountMaintenanceDialogs({
   const anomalyTarget = dialogs.showAnomalyModal ? dialogs.accountForAnomaly : null;
   const resetTarget = dialogs.showBankedResetModal ? dialogs.accountForBankedReset : null;
   const refreshConfirmTarget = dialogs.refreshConfirmTarget;
-  if (!anomalyTarget && !resetTarget && !refreshConfirmTarget) return null;
+  const noteTarget = dialogs.noteEditorTarget;
+  const noteAccount = noteTarget
+    ? storeCtx.accounts.find((acc) => acc.id === noteTarget.accountId) ?? null
+    : null;
+  if (!anomalyTarget && !resetTarget && !refreshConfirmTarget && !noteAccount) return null;
   return (
     <>
       {anomalyTarget && (
@@ -398,6 +405,18 @@ function AccountMaintenanceDialogs({
           onConfirmBatch={commands.onRefreshAllQuotas}
           onConfirmSingle={commands.onRefreshSingleAccount}
           onDismiss={() => dialogs.setRefreshConfirmTarget(null)}
+        />
+      )}
+      {noteAccount && noteTarget && (
+        <AccountNotePopover
+          key={noteAccount.id}
+          account={noteAccount}
+          anchorRect={noteTarget.anchorRect}
+          isPrivacyMode={storeCtx.isPrivacyMode}
+          isDark={storeCtx.isDark}
+          onSave={commands.onSaveAccountNote}
+          onDelete={commands.onDeleteAccountNote}
+          onDismiss={() => dialogs.setNoteEditorTarget(null)}
         />
       )}
     </>

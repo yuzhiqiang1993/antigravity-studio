@@ -98,6 +98,26 @@ export const AppSnackbarHost: React.FC = () => {
         <span className="min-w-0 max-h-[calc(40vh-24px)] flex-1 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[14px] font-medium leading-snug">
           {notice.message}
         </span>
+        {notice.action && (
+          <button
+            type="button"
+            onClick={() => {
+              const run = notice.action?.onClick;
+              clearDismissTimer();
+              setVisible(false);
+              dismissNotice();
+              void run?.();
+            }}
+            className="shrink-0 cursor-pointer rounded-md border px-2.5 py-1 text-[12px] font-bold leading-none transition-opacity hover:opacity-90"
+            style={{
+              backgroundColor: 'color-mix(in srgb, currentColor 16%, transparent)',
+              borderColor: 'color-mix(in srgb, currentColor 34%, transparent)',
+              color: style.fg,
+            }}
+          >
+            {notice.action.label}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

@@ -6,11 +6,17 @@ import { create } from 'zustand';
  */
 export type NoticeKind = 'SUCCESS' | 'ERROR' | 'WARNING' | 'INFO';
 
+export interface NoticeAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 export interface NoticeState {
   message: string;
   kind: NoticeKind;
   id: number;
   durationMs?: number;
+  action?: NoticeAction;
 }
 
 /**
@@ -30,7 +36,7 @@ interface NotificationStore {
   notice: NoticeState | null;
   confirmDialog: ConfirmDialogState | null;
 
-  showNotice: (message: string, kind?: NoticeKind, durationMs?: number) => void;
+  showNotice: (message: string, kind?: NoticeKind, durationMs?: number, action?: NoticeAction) => void;
   dismissNotice: () => void;
   showConfirm: (state: ConfirmDialogState) => void;
   dismissConfirm: () => void;
@@ -52,14 +58,22 @@ export const useNotificationStore = create<NotificationStore>()((set) => ({
   notice: null,
   confirmDialog: null,
 
-  showNotice: (message, kind = 'SUCCESS', durationMs) => {
+  showNotice: (message, kind = 'SUCCESS', durationMs, action) => {
     const now = Date.now();
-    if (message === lastNoticeMessage && now - lastNoticeTime < DEBOUNCE_WINDOW_MS) {
+    if (!action && message === lastNoticeMessage && now - lastNoticeTime < DEBOUNCE_WINDOW_MS) {
       return;
     }
     lastNoticeMessage = message;
     lastNoticeTime = now;
-    set({ notice: { message, kind, id: now, ...(durationMs ? { durationMs } : {}) } });
+    set({
+      notice: {
+        message,
+        kind,
+        id: now,
+        ...(durationMs ? { durationMs } : {}),
+        ...(action ? { action } : {}),
+      },
+    });
   },
 
   dismissNotice: () => {
@@ -85,13 +99,13 @@ export const useNotificationStore = create<NotificationStore>()((set) => ({
  * 命令式快捷入口（供非 React 上下文 / store action 直接调用）
  */
 export const notify = {
-  success: (message: string, durationMs?: number) =>
-    useNotificationStore.getState().showNotice(message, 'SUCCESS', durationMs),
-  error: (message: string, durationMs?: number) =>
-    useNotificationStore.getState().showNotice(message, 'ERROR', durationMs),
-  warning: (message: string, durationMs?: number) =>
-    useNotificationStore.getState().showNotice(message, 'WARNING', durationMs),
-  info: (message: string, durationMs?: number) =>
-    useNotificationStore.getState().showNotice(message, 'INFO', durationMs),
+  success: (message: string, durationMs?: number, action?: NoticeAction) =>
+    useNotificationStore.getState().showNotice(message, 'SUCCESS', durationMs, action),
+  error: (message: string, durationMs?: number, action?: NoticeAction) =>
+    useNotificationStore.getState().showNotice(message, 'ERROR', durationMs, action),
+  warning: (message: string, durationMs?: number, action?: NoticeAction) =>
+    useNotificationStore.getState().showNotice(message, 'WARNING', durationMs, action),
+  info: (message: string, durationMs?: number, action?: NoticeAction) =>
+    useNotificationStore.getState().showNotice(message, 'INFO', durationMs, action),
   confirm: (state: ConfirmDialogState) => useNotificationStore.getState().showConfirm(state),
 };

@@ -27,6 +27,8 @@ export interface AccountCardHandlers {
   onConfigureProxy: (acc: AccountInfo) => void;
   onWake: (accountId: string) => void;
   onManageTags: (acc: AccountInfo) => void;
+  onEditNote: (acc: AccountInfo, anchorEl?: HTMLElement | null) => void;
+  onDeleteNote: (acc: AccountInfo) => void;
   onScreenClaude: (accountId: string) => void;
   onNavigateToSession: (sessionId: string) => void;
   onDebugAPI: (acc: AccountInfo) => void;
@@ -58,6 +60,8 @@ interface AccountCardItemProps {
   isGeminiActive: boolean;
   isClaudeActive: boolean;
   isDebugMode: boolean;
+  searchQuery: string;
+  isEditingNote: boolean;
   modelTab: AccountModelTab;
   isDark: boolean;
   isCompactMode: boolean;
@@ -71,7 +75,7 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     acc, isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
-    isClaudeActive, isDebugMode, modelTab,
+    isClaudeActive, isDebugMode, searchQuery, isEditingNote, modelTab,
   } = props;
   return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
@@ -94,13 +98,15 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     isClaudeActive,
     isPinned: acc.is_pinned,
     isDebugMode,
+    searchQuery,
+    isEditingNote,
     modelTab,
   }), [
     isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
     isGeminiActive, isClaudeActive, acc.is_pinned,
-    isDebugMode, modelTab,
+    isDebugMode, searchQuery, isEditingNote, modelTab,
   ]);
 }
 
@@ -187,6 +193,8 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onConfigureProxy: () => handlers.onConfigureProxy(acc),
     onWake: () => handlers.onWake(acc.id),
     onManageTags: () => handlers.onManageTags(acc),
+    onEditNote: (anchorEl) => handlers.onEditNote(acc, anchorEl),
+    onDeleteNote: () => handlers.onDeleteNote(acc),
     onScreenClaude: () => handlers.onScreenClaude(acc.id),
     onOpenBankedResets: () => handlers.onOpenBankedResets(acc),
     onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,

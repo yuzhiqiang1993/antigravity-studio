@@ -16,6 +16,7 @@ import {
   ProxyConfigBadge,
 } from './AccountCardBadges';
 import { AccountCardActionsCluster } from './AccountCardActionsCluster';
+import { AccountNoteFooterSlot } from './AccountNoteFooterSlot';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
@@ -55,7 +56,7 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
 };
 
 function renderCardIdentity({ actions, vm }: AccountFullCardBodyProps) {
-  const { t, displayEmail, account, isAnyActive, hostTooltip, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap } = vm;
+  const { t, displayEmail, isAnyActive, hostTooltip, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap } = vm;
   const hasRightBadges =
     isAnyActive ||
     (!isAuthFailed && tier != null && tierStyle != null);
@@ -65,7 +66,6 @@ function renderCardIdentity({ actions, vm }: AccountFullCardBodyProps) {
       <div className="flex min-w-0 flex-1 items-center">
         <AccountEmailCopyButton
           displayEmail={displayEmail}
-          customNote={account.customNote}
           tooltip={t('accountsEmailTooltip', { email: displayEmail })}
           onCopy={() => actions.onCopyEmail?.()}
         />
@@ -337,23 +337,34 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
 }
 
 function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: AccountFullCardBodyProps) {
-  const { operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
-  const { quotaRefreshState } = state;
+  const { account, isDark, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
+  const { quotaRefreshState, searchQuery, isEditingNote } = state;
   return (
-    <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
+    <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
         <StudioTooltip
           text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}
-          className="min-w-0"
+          className="shrink-0"
         >
           <span
-            className="block truncate font-mono text-[11px] font-medium"
+            className="block whitespace-nowrap font-mono text-[11px] font-medium"
             style={{ color: feedbackColor }}
           >
             {operationFeedback?.message ?? timeStr}
           </span>
         </StudioTooltip>
         <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />
+        {!operationFeedback && (
+          <AccountNoteFooterSlot
+            accountId={account.id}
+            customNote={account.customNote}
+            searchQuery={searchQuery}
+            isDark={isDark}
+            isEditing={isEditingNote}
+            onEditNote={actions.onEditNote}
+            onDeleteNote={actions.onDeleteNote}
+          />
+        )}
       </div>
 
       <AccountCardActionsCluster

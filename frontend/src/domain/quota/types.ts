@@ -364,6 +364,8 @@ export interface AccountCardState {
   isSwitching?: boolean;
   isDebugMode?: boolean;
   isPinned?: boolean;
+  searchQuery?: string;
+  isEditingNote?: boolean;
   modelTab: AccountModelTab;
 }
 
@@ -378,6 +380,8 @@ export interface AccountCardActions {
   onConfigureProxy?: (() => void) | null;
   onNavigateToSession?: ((sessionId: string) => void) | null;
   onManageTags?: (() => void) | null;
+  onEditNote?: ((anchorEl?: HTMLElement | null) => void) | null;
+  onDeleteNote?: (() => void) | null;
   onWake?: (() => void) | null;
   onScreenClaude?: (() => void) | null;
   onOpenBankedResets?: (() => void) | null;

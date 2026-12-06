@@ -617,6 +617,20 @@ func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 	if len(got[0].Tags) != 2 || got[0].CustomNote == nil || *got[0].CustomNote != "standby" {
 		t.Fatalf("unexpected account metadata: %+v", got[0])
 	}
+	if err := svc.UpdateAccountNote("backup", "  claude-primary  "); err != nil {
+		t.Fatalf("UpdateAccountNote: %v", err)
+	}
+	got = svc.GetAccounts()
+	if len(got[0].Tags) != 2 || got[0].CustomNote == nil || *got[0].CustomNote != "claude-primary" {
+		t.Fatalf("UpdateAccountNote should preserve tags and trim note: %+v", got[0])
+	}
+	if err := svc.UpdateAccountNote("backup", "   "); err != nil {
+		t.Fatalf("UpdateAccountNote clear: %v", err)
+	}
+	got = svc.GetAccounts()
+	if len(got[0].Tags) != 2 || got[0].CustomNote != nil {
+		t.Fatalf("UpdateAccountNote clear should unset note and keep tags: %+v", got[0])
+	}
 
 	reloadedConfig, err := store.NewConfigStore(paths)
 	if err != nil {

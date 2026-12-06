@@ -40,6 +40,7 @@ export function useAccountActions({
   } = useQuotaRefreshActions(t, isPrivacyMode);
 
   const handleDeleteAccount = useDeleteAccountAction(isPrivacyMode, resolvedHostEmails, language, t, onRefresh);
+  const { handleSaveAccountNote, handleDeleteAccountNote } = useAccountNoteActions(isPrivacyMode, t, onRefresh);
 
   const handleTogglePin = useCallback(
     async (accountId: string) => {
@@ -115,12 +116,76 @@ export function useAccountActions({
     handleRefreshSingleAccount,
     handleCheckAccountAvailability,
     handleDeleteAccount,
+    handleSaveAccountNote,
+    handleDeleteAccountNote,
     handleTogglePin,
     handleCleanInvalidAccounts,
     handleAccountExport,
     handleCopyToken,
     handleCopyEmail,
   };
+}
+
+function useAccountNoteActions(
+  isPrivacyMode: boolean,
+  t: TranslateFn,
+  onRefresh: () => void,
+) {
+  const formatEmail = useCallback(
+    (acc: AccountInfo) => {
+      const raw = acc.profile?.email || acc.id;
+      return isPrivacyMode ? maskEmail(raw) : raw;
+    },
+    [isPrivacyMode],
+  );
+
+  const handleSaveAccountNote = useCallback(
+    async (acc: AccountInfo, note: string) => {
+      const trimmed = note.trim();
+      try {
+        await StudioApi.updateAccountNote(acc.id, trimmed);
+        await useAccountStore.getState().fetchAccounts();
+        onRefresh();
+        notify.success(t('accountsNoteSavedNotice', { email: formatEmail(acc) }));
+      } catch (err: unknown) {
+        notify.error(t('accountsNoteSaveFailedNotice', { error: readErrorMessage(err) || t('commonError') }));
+        throw err;
+      }
+    },
+    [formatEmail, onRefresh, t],
+  );
+
+  const handleDeleteAccountNote = useCallback(
+    async (acc: AccountInfo) => {
+      const previousNote = acc.custom_note?.trim() ?? '';
+      if (!previousNote) return;
+      const email = formatEmail(acc);
+      try {
+        await StudioApi.updateAccountNote(acc.id, '');
+        await useAccountStore.getState().fetchAccounts();
+        onRefresh();
+        notify.info(t('accountsNoteDeletedNotice', { email }), 5000, {
+          label: t('accountsNoteUndoAction'),
+          onClick: async () => {
+            try {
+              await StudioApi.updateAccountNote(acc.id, previousNote);
+              await useAccountStore.getState().fetchAccounts();
+              onRefresh();
+              notify.success(t('accountsNoteRestoredNotice', { email }));
+            } catch (restoreErr: unknown) {
+              notify.error(t('accountsNoteSaveFailedNotice', { error: readErrorMessage(restoreErr) || t('commonError') }));
+            }
+          },
+        });
+      } catch (err: unknown) {
+        notify.error(t('accountsNoteSaveFailedNotice', { error: readErrorMessage(err) || t('commonError') }));
+        throw err;
+      }
+    },
+    [formatEmail, onRefresh, t],
+  );
+
+  return { handleSaveAccountNote, handleDeleteAccountNote };
 }
 
 type TranslateFn = (key: I18nKey, params?: TranslationParams) => string;

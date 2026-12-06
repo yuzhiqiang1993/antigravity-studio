@@ -2493,6 +2493,10 @@ export const StudioService = {
   triggerGC(): Promise<MemoryTrimStats> {
     return call("StudioService.TriggerGC");
   },
+  /** UpdateAccountNote 单独更新账号自定义备注（空串清除），保留既有标签不变 */
+  updateAccountNote(id: string, note: string): Promise<void> {
+    return call("StudioService.UpdateAccountNote", id, note);
+  },
   /** UpdateAccountProxyConfig 更新单个账号的专属出站代理配置 */
   updateAccountProxyConfig(id: string, proxyConfig: AccountProxyConfig | null): Promise<void> {
     return call("StudioService.UpdateAccountProxyConfig", id, proxyConfig);
