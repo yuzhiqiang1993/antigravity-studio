@@ -14,6 +14,7 @@ import { useAccountsRuntimeSync } from './useAccountsRuntimeSync';
 import { useRelayConfigActions } from './useRelayConfigActions';
 import { useAccountsListPipeline } from './useAccountsListPipeline';
 import type { QuotaRefreshConfirmTarget } from '../dialogs/QuotaRefreshConfirmDialog';
+import type { AccountNoteEditorTarget } from '../dialogs/AccountNotePopover';
 
 export interface AccountsScreenProps {
   onRefresh?: () => void;
@@ -43,6 +44,7 @@ export interface AccountCardDialogBridge {
   setShowBankedResetModal: Dispatch<SetStateAction<boolean>>;
   setShowAddModal: Dispatch<SetStateAction<boolean>>;
   setRefreshConfirmTarget: Dispatch<SetStateAction<QuotaRefreshConfirmTarget | null>>;
+  setNoteEditorTarget: Dispatch<SetStateAction<AccountNoteEditorTarget | null>>;
 }
 
 export function useAccountsView() {
@@ -223,6 +225,8 @@ export function useAccountCommands(
     handleRefreshSingleAccount,
     handleCheckAccountAvailability,
     handleDeleteAccount,
+    handleSaveAccountNote,
+    handleDeleteAccountNote,
     handleTogglePin,
     handleCleanInvalidAccounts,
     handleAccountExport,
@@ -237,8 +241,8 @@ export function useAccountCommands(
   });
   return {
     handleRefreshSingleAccount, handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount,
-    handleTogglePin, handleCopyEmail, handleRefreshAllQuotas, exportAccountCount,
-    handleCleanInvalidAccounts, handleAccountExport
+    handleSaveAccountNote, handleDeleteAccountNote, handleTogglePin, handleCopyEmail, handleRefreshAllQuotas,
+    exportAccountCount, handleCleanInvalidAccounts, handleAccountExport
   };
 }
 
@@ -248,8 +252,8 @@ export function useCardHandlers(
     setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
     setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
-    setRefreshConfirmTarget }: AccountCardDialogBridge,
-  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
+    setRefreshConfirmTarget, setNoteEditorTarget }: AccountCardDialogBridge,
+  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
   handlersRef.current = {
@@ -280,6 +284,18 @@ export function useCardHandlers(
     onManageTags: (acc) => {
       setAccountForTags(acc);
       setShowTagsModal(true);
+    },
+    onEditNote: (acc, anchorEl) => {
+      const rect = anchorEl?.getBoundingClientRect();
+      setNoteEditorTarget({
+        accountId: acc.id,
+        anchorRect: rect
+          ? { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
+          : null,
+      });
+    },
+    onDeleteNote: (acc) => {
+      void handleDeleteAccountNote(acc).catch(() => {});
     },
     onScreenClaude: (accountId) => {
       setClaudeScreeningAccountId(accountId);
@@ -312,6 +328,8 @@ export function useCardHandlers(
     onConfigureProxy: (acc) => handlersRef.current.onConfigureProxy(acc),
     onWake: (id) => handlersRef.current.onWake(id),
     onManageTags: (acc) => handlersRef.current.onManageTags(acc),
+    onEditNote: (acc, anchorEl) => handlersRef.current.onEditNote(acc, anchorEl),
+    onDeleteNote: (acc) => handlersRef.current.onDeleteNote(acc),
     onScreenClaude: (id) => handlersRef.current.onScreenClaude(id),
     onNavigateToSession: (sid) => handlersRef.current.onNavigateToSession(sid),
     onDebugAPI: (acc) => handlersRef.current.onDebugAPI(acc),

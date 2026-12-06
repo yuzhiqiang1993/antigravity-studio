@@ -205,6 +205,15 @@ func (s *StudioService) UpdateAccountTags(id string, tags []string, note string)
 	return nil
 }
 
+// UpdateAccountNote 单独更新账号自定义备注（空串清除），保留既有标签不变
+func (s *StudioService) UpdateAccountNote(id string, note string) error {
+	if err := s.accountStore.UpdateAccountNote(id, note); err != nil {
+		return err
+	}
+	emitAccountStoreAndPoolChanged(s)
+	return nil
+}
+
 // UpdateAccountProxyConfig 更新单个账号的专属出站代理配置
 func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
 	normalized, err := normalizeAccountProxyConfig(proxyConfig, s.gatewayPort())

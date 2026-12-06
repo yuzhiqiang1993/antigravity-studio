@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AccountInfo } from '../../../types';
 import type { QuotaRefreshConfirmTarget } from '../dialogs/QuotaRefreshConfirmDialog';
+import type { AccountNoteEditorTarget } from '../dialogs/AccountNotePopover';
 
 export function useAccountsDialogState(params: {
   isDebugMode: boolean;
@@ -29,6 +30,7 @@ export function useAccountsDialogState(params: {
   const [showBankedResetModal, setShowBankedResetModal] = useState(false);
   const [accountForBankedReset, setAccountForBankedReset] = useState<AccountInfo | null>(null);
   const [refreshConfirmTarget, setRefreshConfirmTarget] = useState<QuotaRefreshConfirmTarget | null>(null);
+  const [noteEditorTarget, setNoteEditorTarget] = useState<AccountNoteEditorTarget | null>(null);
 
   useEffect(() => {
     if (!isDebugMode) setDebugAccount(null);
@@ -79,5 +81,7 @@ export function useAccountsDialogState(params: {
     setAccountForBankedReset,
     refreshConfirmTarget,
     setRefreshConfirmTarget,
+    noteEditorTarget,
+    setNoteEditorTarget,
   };
 }

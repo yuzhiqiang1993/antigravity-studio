@@ -1,6 +1,6 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
-import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces, Ticket, ShieldCheck } from 'lucide-react';
+import { Key, Zap, Network, Trash2, Tags, Repeat, Pin, Braces, Ticket, ShieldCheck, NotebookPen } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
 import bookmark from 'react-useanimations/lib/bookmark';
@@ -25,8 +25,9 @@ export const AccountCardMenu: React.FC<{
   includeActions?: boolean;
   isAuthFailed?: boolean;
   isSuspended?: boolean;
+  hasNote?: boolean;
   bankedResetCount?: number;
-}> = ({ open, onClose, actions, state, s, t, includeActions = false, isAuthFailed = false, isSuspended = false, bankedResetCount = 0 }) => {
+}> = ({ open, onClose, actions, state, s, t, includeActions = false, isAuthFailed = false, isSuspended = false, hasNote = false, bankedResetCount = 0 }) => {
   const isIdeActive = state.isIdeActive ?? false;
   const isAppCliActive = state.isAppCliActive ?? false;
   const isAppActive = state.isAppActive ?? false;
@@ -77,6 +78,7 @@ export const AccountCardMenu: React.FC<{
           }}
         />
       )}
+      {renderNoteMenuItems({ hasNote, t, onClose, actions })}
       <StudioDropdownMenuItem
         text={s.accountsCopyToken}
         animation={key}
@@ -144,6 +146,41 @@ export const AccountCardMenu: React.FC<{
     </StudioDropdownMenu>
   );
 };
+
+function renderNoteMenuItems(params: {
+  hasNote: boolean;
+  t: TranslationContext['t'];
+  onClose: () => void;
+  actions: AccountCardActions;
+}) {
+  const { hasNote, t, onClose, actions } = params;
+  if (!actions.onEditNote && !(hasNote && actions.onDeleteNote)) return null;
+  return (
+    <>
+      {actions.onEditNote && (
+        <StudioDropdownMenuItem
+          text={t(hasNote ? 'accountsNoteEditAction' : 'accountsNoteAddAction')}
+          leadingIcon={<NotebookPen size={16} />}
+          onClick={() => {
+            onClose();
+            actions.onEditNote?.(null);
+          }}
+        />
+      )}
+      {hasNote && actions.onDeleteNote && (
+        <StudioDropdownMenuItem
+          text={t('accountsNoteDeleteAction')}
+          isDestructive
+          leadingIcon={<Trash2 size={16} />}
+          onClick={() => {
+            onClose();
+            actions.onDeleteNote?.();
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 function renderAvailabilityMenuItem(params: {
   isRefreshing: boolean;

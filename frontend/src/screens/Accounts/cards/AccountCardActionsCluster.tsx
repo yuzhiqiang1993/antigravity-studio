@@ -105,6 +105,7 @@ export function AccountCardActionsCluster({
           t={t}
           isAuthFailed={isAuthFailed}
           isSuspended={isSuspended}
+          hasNote={Boolean(vm.account.customNote?.trim())}
           bankedResetCount={vm.bankedResetSummary.activeCount}
         />
       </div>
