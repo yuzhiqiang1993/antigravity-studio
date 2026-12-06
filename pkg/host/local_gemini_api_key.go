@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -157,20 +158,20 @@ func (m *HostManager) ClearLocalGeminiAPIKeyContext(ctx context.Context, hostTyp
 	if norm != model.HostTypeApp {
 		return fmt.Errorf("当前仅支持为 %s 清除本地 Gemini API Key", model.HostDisplayName(model.HostTypeApp))
 	}
-	if m != nil {
-		var snapshots []ProcessSnapshot
-		if scan, err := m.scanHostsContext(ctx); err == nil && scan != nil {
-			snapshots = scan.processes
+	if m == nil {
+		return errors.New("宿主管理器不可用")
+	}
+	defer m.InvalidateDetectCache()
+	scan, runtimeErr := m.scanHostsContext(ctx)
+	if runtimeErr == nil {
+		var cleared bool
+		cleared, runtimeErr = clearLanguageServerLocalGeminiAPIKeyContext(ctx, norm, scan.processes)
+		if runtimeErr == nil && !cleared && len(scan.pidsFor(norm)) > 0 {
+			runtimeErr = errors.New("未找到运行中宿主的语言服务")
 		}
-		if _, err := clearLanguageServerLocalGeminiAPIKeyContext(ctx, model.HostTypeApp, snapshots); err != nil {
-			logProbeError("clear LS local Gemini API key", err)
-		}
 	}
-	if err := deleteLocalGeminiAPIKeyCredential(ctx); err != nil {
-		return err
+	if runtimeErr != nil {
+		runtimeErr = fmt.Errorf("无法确认运行中的本地 Gemini API Key 已清除，请在宿主的 Manage API Key 中检查: %w", runtimeErr)
 	}
-	if m != nil {
-		m.InvalidateDetectCache()
-	}
-	return nil
+	return errors.Join(runtimeErr, deleteLocalGeminiAPIKeyCredential(ctx), ctx.Err())
 }

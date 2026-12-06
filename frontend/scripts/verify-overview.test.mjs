@@ -41,6 +41,10 @@ import { SessionCompactColumn } from '../src/screens/Overview/components/Session
 import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 
+import { useHostOperations } from '../src/screens/Overview/hooks/useOverviewHostControls.ts';
+import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
+import { translateMessage, ZH_DICT } from '../src/i18n/lookup.ts';
+
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
 const initialState = useOverviewStore.getState();
@@ -1784,3 +1788,41 @@ test('advanceTickerQueue enforces >=1s dwell per item and terminal state, retain
 });
 
 
+
+test('清理和重试遵守启动选择，预检不可用时保留错误', async () => {
+  const notice = useNotificationStore.getState;
+  const hostName = 'Antigravity App';
+  const t = (key, params) => translateMessage('zh-CN', key, params);
+  const prompt = { hostKey: 'app', hostTitle: hostName, action: 'start', result: { status: 'failed', local_gemini_api_key_active: true } };
+  let actions;
+  function Harness() {
+    actions = useHostOperations({ t, s: ZH_DICT });
+    if (!actions.preflightPrompt) actions.setPreflightPrompt(prompt);
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+  let launches = 0;
+  const host = { type: 'app', is_running: true };
+  StudioApi.controlHostProcess = async () => { launches++; return { success: true }; };
+  StudioApi.clearHostLocalGeminiApiKey = async () => {};
+  StudioApi.getHosts = StudioApi.refreshHosts = async () => [host];
+  StudioApi.getUpstreamHealth = async () => ({ status: 'healthy' });
+  StudioService.prepareHostLaunch = async () => ({ status: 'ok', reused_recent_sync: true });
+  try {
+    await actions.handleClearPreflightLocalApiKey(false);
+    assert.equal(launches, 0);
+    assert.equal(notice().notice?.message, t('hostLocalApiKeyClearedRestartNotice', { hostName }));
+    StudioService.prepareHostLaunch = async () => ({ status: 'warning', local_gemini_api_key_active: true });
+    await actions.handleRetryPreflightAndLaunch();
+    assert.equal(launches, 0);
+    StudioService.prepareHostLaunch = async () => { throw new Error('bridge disconnected'); };
+    await actions.handleClearPreflightLocalApiKey(true);
+    assert.equal(launches, 0);
+    assert.match(notice().notice?.message, /bridge disconnected/);
+    StudioService.prepareHostLaunch = async () => ({ status: 'ok', reused_recent_sync: true });
+    await actions.handleClearPreflightLocalApiKey(true);
+    assert.equal(launches, 1);
+  } finally {
+    notice().reset();
+  }
+});

@@ -12,7 +12,7 @@ export interface HostLaunchPreflightDialogProps {
   isRetrying: boolean;
   isClearingLocalApiKey?: boolean;
   onRetryAndLaunch: () => void;
-  onClearLocalApiKeyAndLaunch?: () => void;
+  onClearLocalApiKey?: (launchAfterClear: boolean) => void;
   onForceLaunch: () => void;
   onOpenNetworkSettings?: () => void;
   onOpenAccounts?: () => void;
@@ -81,7 +81,7 @@ interface PreflightActionsProps {
   onForceLaunch: () => void;
   onSecondaryNavigate: () => void;
   onRetryAndLaunch: () => void;
-  onClearLocalApiKeyAndLaunch?: () => void;
+  onClearLocalApiKey?: (launchAfterClear: boolean) => void;
 }
 
 const PreflightDialogActions: React.FC<PreflightActionsProps> = ({
@@ -96,7 +96,7 @@ const PreflightDialogActions: React.FC<PreflightActionsProps> = ({
   onForceLaunch,
   onSecondaryNavigate,
   onRetryAndLaunch,
-  onClearLocalApiKeyAndLaunch,
+  onClearLocalApiKey,
 }) => {
   const { s } = useTranslation();
   return (
@@ -115,12 +115,12 @@ const PreflightDialogActions: React.FC<PreflightActionsProps> = ({
             {secondaryLabel}
           </StudioButton>
         )}
-        {isLocalKeyWarningOnly && hasClearAction && onClearLocalApiKeyAndLaunch ? (
+        {isLocalKeyWarningOnly && hasClearAction && onClearLocalApiKey ? (
           <StudioButton
             variant="primary"
             size="md"
             disabled={isBusy}
-            onClick={onClearLocalApiKeyAndLaunch}
+            onClick={() => onClearLocalApiKey(true)}
             icon={isClearingLocalApiKey ? <Loader2 size={14} className="animate-spin" /> : undefined}
           >
             {isClearingLocalApiKey ? s.hostLaunchPreflightClearingAndLaunching : s.hostLaunchPreflightClearAndLaunch}
@@ -148,7 +148,7 @@ export const HostLaunchPreflightDialog: React.FC<HostLaunchPreflightDialogProps>
   isRetrying,
   isClearingLocalApiKey = false,
   onRetryAndLaunch,
-  onClearLocalApiKeyAndLaunch,
+  onClearLocalApiKey,
   onForceLaunch,
   onOpenNetworkSettings,
   onOpenAccounts,
@@ -202,11 +202,11 @@ export const HostLaunchPreflightDialog: React.FC<HostLaunchPreflightDialogProps>
           forceLabel={forceLabel}
           secondaryLabel={secondaryLabel}
           hasSecondaryNavigate={Boolean(secondaryNavigate)}
-          hasClearAction={Boolean(onClearLocalApiKeyAndLaunch)}
+          hasClearAction={Boolean(onClearLocalApiKey)}
           onForceLaunch={onForceLaunch}
           onSecondaryNavigate={() => { onDismiss(); secondaryNavigate?.(); }}
           onRetryAndLaunch={onRetryAndLaunch}
-          onClearLocalApiKeyAndLaunch={onClearLocalApiKeyAndLaunch}
+          onClearLocalApiKey={onClearLocalApiKey}
         />
       }
     >
@@ -220,10 +220,10 @@ export const HostLaunchPreflightDialog: React.FC<HostLaunchPreflightDialogProps>
         {!isLocalKeyWarningOnly && hasLocalKeyConflict && (
           <StudioInlineAlert variant="warning" title={s.hostLaunchPreflightHeadlineLocalKey}>
             <div>{t('hostLaunchPreflightDescLocalKey', { hostName })}</div>
-            {onClearLocalApiKeyAndLaunch && (
+            {onClearLocalApiKey && (
               <div className="mt-2">
-                <StudioButton variant="outlined" size="sm" disabled={isBusy} onClick={onClearLocalApiKeyAndLaunch}>
-                  {isClearingLocalApiKey ? s.hostLaunchPreflightClearingAndLaunching : s.hostLocalApiKeyClearBtn}
+                <StudioButton variant="outlined" size="sm" disabled={isBusy} onClick={() => onClearLocalApiKey(false)}>
+                  {isClearingLocalApiKey ? s.hostLocalApiKeyClearing : s.hostLocalApiKeyClearBtn}
                 </StudioButton>
               </div>
             )}

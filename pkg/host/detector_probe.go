@@ -179,28 +179,22 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
-	var runtimeLocalGeminiAPIKey bool
+	credentialActive := status.IsInstalled && hostType == model.HostTypeApp && hasLocalGeminiAPIKeyCredential(ctx)
+	var runtimeActive bool
+	var accountErr error
 	if status.IsRunning {
 		if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-			email, usingLocalKey, err := m.readHostAppOrCLIStatusContext(ctx, hostType, scan)
-			if err != nil {
-				status.ActiveEmail = nil
-				return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", err)}
-			}
-			status.ActiveEmail = email
-			runtimeLocalGeminiAPIKey = usingLocalKey
+			status.ActiveEmail, runtimeActive, accountErr = m.readHostAppOrCLIStatusContext(ctx, hostType, scan)
 		} else {
-			var err error
-			status.ActiveEmail, err = m.readHostActiveEmailContext(ctx, hostType, scan)
-			if err != nil {
-				status.ActiveEmail = nil
-				return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", err)}
-			}
+			status.ActiveEmail, accountErr = m.readHostActiveEmailContext(ctx, hostType, scan)
 		}
 	}
 	if status.IsInstalled && hostType == model.HostTypeApp {
-		credActive := hasLocalGeminiAPIKeyCredential(ctx)
-		status.LocalGeminiApiKeyActive, status.LocalGeminiApiKeySource = mergeLocalGeminiAPIKeySource(runtimeLocalGeminiAPIKey, credActive)
+		status.LocalGeminiApiKeyActive, status.LocalGeminiApiKeySource = mergeLocalGeminiAPIKeySource(runtimeActive, credentialActive)
+	}
+	if accountErr != nil {
+		status.ActiveEmail = nil
+		return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", accountErr)}
 	}
 
 	// 附加上次检测到的最新版本与更新信息

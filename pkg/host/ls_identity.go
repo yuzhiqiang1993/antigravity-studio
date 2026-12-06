@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -222,7 +223,7 @@ func resolveAncestryWith(snapshots []ProcessSnapshot, mainOwner func(ProcessSnap
 		}
 		byPID[s.PID] = s
 	}
-	result := append([]ProcessSnapshot(nil), snapshots...)
+	result := slices.Clone(snapshots)
 	for i := range result {
 		s := &result[i]
 		s.ancestryOwner, s.ancestryPossible, s.ancestryKey, s.ancestryConflict = "", 0, "", false

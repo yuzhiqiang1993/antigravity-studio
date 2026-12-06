@@ -160,7 +160,7 @@ func clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType m
 	defer cancel()
 	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, string(hostType), snapshots)
 	if len(candidates) == 0 {
-		return false, discoveryErr
+		return false, errors.Join(discoveryErr, ctx.Err())
 	}
 	var clearedAny bool
 	var failures []error
@@ -174,10 +174,7 @@ func clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType m
 			failures = append(failures, err)
 		}
 	}
-	if clearedAny {
-		return true, nil
-	}
-	return false, errors.Join(append(failures, discoveryErr, ctx.Err())...)
+	return clearedAny, errors.Join(append(failures, discoveryErr, ctx.Err())...)
 }
 
 func clearCandidateLocalGeminiAPIKeyWithClient(ctx context.Context, c lsCandidate, client *http.Client) (bool, error) {

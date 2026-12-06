@@ -62,21 +62,14 @@ export const hostApi = {
 
   /** 启动或重启已接管宿主前的模型目录实时预检。 */
   prepareHostLaunch: async (hostType: string): Promise<HostLaunchPreflightResult> => {
-    try {
-      const res = await StudioService.prepareHostLaunch(hostType);
-      if (res && typeof res.status === 'string') {
-        return res;
-      }
-    } catch (err) {
-      console.warn('[IPC] prepareHostLaunch fallback:', err);
+    const result = await StudioService.prepareHostLaunch(hostType);
+    if (!result || !['ok', 'failed', 'warning', 'skipped'].includes(result.status)) {
+      throw new Error('PrepareHostLaunch: invalid preflight result');
     }
-    return {
-      host_type: hostType,
-      status: 'skipped',
-      skip_reason: 'ipc_unavailable',
-      model_count: 0,
-      has_cached_catalog: false,
-    };
+    if (result.status === 'skipped' && !['not_managed', 'no_catalog_account'].includes(result.skip_reason ?? '')) {
+      throw new Error(`PrepareHostLaunch: ${result.skip_reason || 'unknown skip reason'}`);
+    }
+    return result;
   },
 
   migrateSharedHostEnvironment: async (): Promise<void> => {

@@ -116,6 +116,29 @@ type HostProcessRunner = (
   noticeOverride?: { kind: 'success' | 'warning'; message: string },
 ) => Promise<void>;
 
+async function clearAndRefreshLocalApiKey(hostKey: HostKey, { t }: Pick<TranslationContext, 't'>) {
+  const hostName = HOST_DISPLAY_NAME[hostKey];
+  try {
+    await StudioApi.clearHostLocalGeminiApiKey(hostKey);
+  } catch (err) {
+    notify.error(t('hostLocalApiKeyClearFailedNotice', { error: readErrorMessage(err) || t('commonUnknownError') }));
+    await useOverviewStore.getState().fetchHosts(true);
+    return false;
+  }
+  const error = await useOverviewStore.getState().fetchHosts(true);
+  const host = useOverviewStore.getState().hosts.find((item) => normalizeHostKey(item.type) === hostKey);
+  if (error !== null || !host) {
+    notify.warning(t('hostLocalApiKeyClearedRefreshFailed', { hostName, error: error ?? t('commonUnknownError') }));
+    return false;
+  }
+  if (host.local_gemini_api_key_active) {
+    notify.warning(t('hostLaunchPreflightHeadlineLocalKey'));
+    return false;
+  }
+  notify.success(t(host.is_running ? 'hostLocalApiKeyClearedRestartNotice' : 'hostLocalApiKeyClearedNotice', { hostName }));
+  return true;
+}
+
 function useHostLaunchPreflightActions(
   i18nRef: React.MutableRefObject<Pick<TranslationContext, 's' | 't'>>,
   hostOperationInFlight: React.MutableRefObject<boolean>,
@@ -126,15 +149,14 @@ function useHostLaunchPreflightActions(
   const [isRetryingPreflight, setIsRetryingPreflight] = useState(false);
   const [isClearingLocalApiKey, setIsClearingLocalApiKey] = useState(false);
 
-  const handleClearLocalApiKeyAndLaunch = useCallback(async () => {
+  const handleClearPreflightLocalApiKey = useCallback(async (launchAfterClear: boolean) => {
     if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
     const { hostKey, hostTitle, action } = preflightPrompt;
     setIsClearingLocalApiKey(true);
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
     try {
-      await StudioApi.clearHostLocalGeminiApiKey(hostKey);
-      await useOverviewStore.getState().fetchHosts();
+      if (!await clearAndRefreshLocalApiKey(hostKey, i18nRef.current)) return;
       const next = await StudioApi.prepareHostLaunch(hostKey);
       void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
       if (next.status === 'failed' || next.status === 'warning') {
@@ -142,16 +164,14 @@ function useHostLaunchPreflightActions(
         return;
       }
       setPreflightPrompt(null);
-      void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
-      await runHostProcessControl(hostKey, action, {
-        kind: 'success',
-        message: i18nRef.current.t('hostLocalApiKeyClearedNotice', { hostName: hostTitle }),
-      });
+      if (next.status === 'ok' && !next.reused_recent_sync) {
+        void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+      }
+      if (launchAfterClear) await runHostProcessControl(hostKey, action);
     } catch (err) {
-      const curS = i18nRef.current.s;
-      notify.error(
-        curS.hostLocalApiKeyClearFailedNotice.replace('$error', readErrorMessage(err) || curS.commonUnknownError),
-      );
+      notify.error(i18nRef.current.t('hostActionFailed', {
+        host: hostTitle, error: readErrorMessage(err) || i18nRef.current.s.commonUnknownError,
+      }));
     } finally {
       setIsClearingLocalApiKey(false);
       hostOperationInFlight.current = false;
@@ -168,17 +188,15 @@ function useHostLaunchPreflightActions(
     try {
       const next = await StudioApi.prepareHostLaunch(hostKey);
       void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-      if (next.status === 'failed') {
+      if (next.status === 'failed' || next.status === 'warning') {
         setPreflightPrompt({ hostKey, hostTitle, action, result: next });
-        notify.warning(i18nRef.current.s.upstreamHealthStillIssueNotice);
         return;
       }
       setPreflightPrompt(null);
-      void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
-      await runHostProcessControl(hostKey, action, {
-        kind: 'success',
-        message: i18nRef.current.t('hostLaunchPreflightRecoveredLaunchedNotice', { hostName: hostTitle }),
-      });
+      if (next.status === 'ok' && !next.reused_recent_sync) {
+        void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+      }
+      await runHostProcessControl(hostKey, action);
     } catch (err) {
       const curS = i18nRef.current.s;
       notify.error(
@@ -202,7 +220,9 @@ function useHostLaunchPreflightActions(
     try {
       await runHostProcessControl(hostKey, action, {
         kind: 'warning',
-        message: i18nRef.current.t('hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle }),
+        message: i18nRef.current.t(preflightPrompt.result.local_gemini_api_key_active
+          ? 'hostLaunchPreflightKeptLocalKeyNotice'
+          : 'hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle }),
       });
     } catch (err) {
       const curS = i18nRef.current.s;
@@ -227,7 +247,7 @@ function useHostLaunchPreflightActions(
     isRetryingPreflight,
     isClearingLocalApiKey,
     handleRetryPreflightAndLaunch,
-    handleClearLocalApiKeyAndLaunch,
+    handleClearPreflightLocalApiKey,
     handleForceLaunchFromPreflight,
     dismissPreflightPrompt,
   };
@@ -284,20 +304,7 @@ function confirmClearLocalApiKeyAction(
       hostOperationInFlight.current = true;
       setOperatingHost(hostKey);
       try {
-        await StudioApi.clearHostLocalGeminiApiKey(hostKey);
-        const refreshedHosts = await useOverviewStore.getState().fetchHosts();
-        const current = Array.isArray(refreshedHosts) ? refreshedHosts.find((h) => h.type === hostKey) : undefined;
-        const msgTemplate = current?.is_running
-          ? i18nRef.current.s.hostLocalApiKeyClearedRestartNotice
-          : i18nRef.current.s.hostLocalApiKeyClearedNotice;
-        notify.success(msgTemplate.replace(/\$hostName/g, hostTitle));
-      } catch (err) {
-        notify.error(
-          i18nRef.current.s.hostLocalApiKeyClearFailedNotice.replace(
-            '$error',
-            readErrorMessage(err) || i18nRef.current.s.commonUnknownError,
-          ),
-        );
+        await clearAndRefreshLocalApiKey(hostKey, i18nRef.current);
       } finally {
         hostOperationInFlight.current = false;
         setOperatingHost(null);
