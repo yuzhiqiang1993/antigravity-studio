@@ -263,6 +263,10 @@ export interface ModelLatencyStat {
   maxTps?: number | null;
   p50Tps?: number | null;
   throughputSampleCount: number;
+  exactP50Tps?: number | null;
+  exactSampleCount?: number;
+  estimatedP50Tps?: number | null;
+  estimatedSampleCount?: number;
   p95MaxChunkGapMs: number;
   totalStallCount: number;
   completedCount: number;

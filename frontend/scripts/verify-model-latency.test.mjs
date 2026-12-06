@@ -3,6 +3,9 @@ import { test } from 'bun:test';
 import {
   aggregateModelLatencyStats,
   calculateModelLatencyStats,
+  formatLatencyTps,
+  resolveModelPrimaryTps,
+  resolveSplitTpsSummary,
   summarizeModelLatencyStats,
 } from '../src/domain/model/latencyStats.ts';
 
@@ -74,4 +77,35 @@ test('filtered summaries weight each metric by its own valid sample count', () =
     overallAvgTtft: 900, overallAvgTps: null, overallAvgDuration: 6000,
     maxAvgTtft: 900, maxAvgTps: 1, maxAvgDuration: 6000,
   });
+});
+
+test('split P50 summary separates exact and estimated samples without mixing arithmetic means', () => {
+  const splitLogs = [
+    log({
+      model_id: 'exact-m', first_token_ms: 200, duration_ms: 2000, tokens_per_second: 50,
+      speed_metrics_version: 5, first_chunk_performance_tokens: 1,
+      extra_metadata_json: '{"speed_precision":"exact","usage_complete":true}',
+    }),
+    log({
+      model_id: 'exact-m', first_token_ms: 220, duration_ms: 2100, tokens_per_second: 70,
+      speed_metrics_version: 5, first_chunk_performance_tokens: 1,
+      extra_metadata_json: '{"speed_precision":"exact","usage_complete":true}',
+    }),
+    log({
+      model_id: 'est-m', first_token_ms: 6000, duration_ms: 6900, tokens_per_second: 403,
+      speed_metrics_version: 5, reasoning_tokens: 120,
+      extra_metadata_json: '{"speed_precision":"estimated","usage_complete":true}',
+    }),
+  ];
+  const stats = calculateModelLatencyStats(splitLogs);
+  const split = resolveSplitTpsSummary(null, stats, false, splitLogs);
+  assert.equal(split.exactSamples, 2);
+  assert.equal(split.exactP50, 60);
+  assert.equal(split.estimatedSamples, 1);
+  assert.equal(split.estimatedP50, 403);
+  assert.deepEqual(split.primary, { value: 60, isEstimated: false, sampleCount: 2 });
+  assert.equal(formatLatencyTps(403.3, true), '≈403.3 t/s');
+  assert.equal(formatLatencyTps(60, false), '60 t/s');
+  const estModel = stats.find((s) => s.modelId === 'est-m');
+  assert.deepEqual(resolveModelPrimaryTps(estModel), { value: 403, isEstimated: true, sampleCount: 1 });
 });

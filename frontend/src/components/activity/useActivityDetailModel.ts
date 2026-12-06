@@ -3,7 +3,11 @@ import type { ActivityLog } from '../../types';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
-import { activityGenerationTps, activityThroughputTps } from '../../domain/activity/activityRow';
+import {
+  activityGenerationTps,
+  activityThroughputTps,
+  isActivitySpeedEstimated,
+} from '../../domain/activity/activityRow';
 import { useTranslation } from '../../i18n';
 import { resolveEndpointPhaseLabel } from '../../domain/activity/endpointClassifier';
 import {
@@ -41,6 +45,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const firstTextMs = log.first_text_ms != null && log.first_text_ms > 0 ? log.first_text_ms : null;
     const generationMs = log.generation_duration_ms != null ? Number(log.generation_duration_ms) : null;
     const generationTps = activityGenerationTps(log);
+    const isSpeedEstimated = generationTps != null ? isActivitySpeedEstimated(log) : false;
     const throughputTps = activityThroughputTps(log);
     const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
     const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
@@ -56,6 +61,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       firstTextMs,
       generationMs,
       generationTps,
+      isSpeedEstimated,
       throughputTps,
       speedReasonText,
       segments,

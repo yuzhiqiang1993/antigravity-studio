@@ -7,7 +7,15 @@ import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
 import { parseCompressionState, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
-import { activityCompressionMetrics, activityCost, activityTimeParts, parseActivityPurposeDetail, type ActivityPurposeDetail } from './activityRow';
+import {
+  activityCompressionMetrics,
+  activityCost,
+  activityThroughputTps,
+  activityTimeParts,
+  isActivitySpeedEstimated,
+  parseActivityPurposeDetail,
+  type ActivityPurposeDetail,
+} from './activityRow';
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
 import { extractActionTarget } from './streamRowActionTarget';
 import { resolveRowSessionFields } from './streamRowSession';
@@ -205,6 +213,18 @@ function resolveTickerMetrics(
     contextBreakdown: dispatch.contextBreakdown,
 
     tokensPerSecond: dispatch.tokensPerSecond,
+    isSpeedEstimated:
+      dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0
+        ? dispatch.isPending || !rawLog
+          ? true
+          : isActivitySpeedEstimated(rawLog)
+        : false,
+    generationDurationMs:
+      rawLog?.generation_duration_ms != null && rawLog.generation_duration_ms > 0
+        ? rawLog.generation_duration_ms
+        : null,
+    firstChunkTokens: rawLog?.first_chunk_performance_tokens ?? null,
+    endToEndTps: rawLog ? activityThroughputTps(rawLog) : null,
     costLabel: cost?.label || null,
     costTooltip: cost?.tooltip,
   };

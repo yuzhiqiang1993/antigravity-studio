@@ -5,6 +5,7 @@ import { fillTemplate } from '../../../../domain/model/providerUtils';
 import {
   formatLatencyDuration,
   formatLatencyTps,
+  resolveModelPrimaryTps,
   type ModelLatencyStat,
 } from '../../../../domain/model/latencyStats';
 import {
@@ -70,7 +71,7 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       {rows.map((row) => {
         const isHovered = hoveredModelId === row.modelId;
         return (
@@ -78,7 +79,7 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
             key={row.key}
             onMouseEnter={() => onHoverModel?.(row.modelId)}
             onMouseLeave={() => onHoverModel?.(null)}
-            className="flex flex-col gap-1.5 rounded-xl border px-3.5 py-2.5 transition-[border-color,box-shadow] duration-200 hover:shadow-sm"
+            className="flex flex-col justify-between gap-3 rounded-xl border p-4 transition-[border-color,box-shadow] duration-200 hover:shadow-sm"
             style={{
               backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
               borderColor: isHovered
@@ -88,7 +89,7 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <span
-                className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium"
+                className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold"
                 style={{ color: mutedColor }}
               >
                 <span
@@ -107,32 +108,35 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
               <BestBadge />
             </div>
 
-            <div className="flex items-end justify-between gap-3">
-              <span
-                className="min-w-0 flex-1 truncate text-[14px] font-bold"
+            <div className="space-y-1">
+              <div
+                className="font-mono text-[24px] font-bold leading-none tabular-nums"
+                style={{ color: row.valueColor }}
+              >
+                {row.valueText}
+              </div>
+              <div
+                className="truncate text-[13px] font-semibold"
                 style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
                 title={row.modelName}
               >
                 {row.modelName}
-              </span>
-              <span
-                className="shrink-0 text-[18px] font-bold tabular-nums"
-                style={{ color: row.valueColor }}
-              >
-                {row.valueText}
-              </span>
+              </div>
             </div>
 
             <div
-              className="flex items-center justify-between gap-2 text-[10px]"
-              style={{ color: subtleColor }}
+              className="space-y-0.5 border-t pt-2.5 text-[11px]"
+              style={{
+                color: subtleColor,
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 42%, transparent)',
+              }}
             >
-              <span className="truncate" title={row.footnote}>
+              <div className="truncate font-medium" title={row.footnote}>
                 {row.footnote}
-              </span>
-              <span className="shrink-0 truncate" title={row.detailText}>
+              </div>
+              <div className="truncate font-mono text-[11px] tabular-nums opacity-85" title={row.detailText}>
                 {row.detailText}
-              </span>
+              </div>
             </div>
           </div>
         );
@@ -163,7 +167,7 @@ function useHighlightRows(stats: ModelBestHighlightsProps["stats"]) {
     rows.push({
       key: 'ttft',
       icon: <Zap size={13} />,
-      label: s.activityModelLatencyColAvgTtft,
+      label: s.activityModelLatencyBestFastestTtft,
       modelId: ttft.best.modelId,
       modelName: modelDisplayName(ttft.best),
       valueText: formatLatencyDuration(ttft.value),
@@ -180,16 +184,22 @@ function useHighlightRows(stats: ModelBestHighlightsProps["stats"]) {
   }
 
   if (tps) {
+    const primaryTps = resolveModelPrimaryTps(tps.best);
     rows.push({
       key: 'tps',
       icon: <Gauge size={13} />,
-      label: s.activityModelLatencyColAvgTps,
+      label: s.activityModelLatencyBestFastestTps,
       modelId: tps.best.modelId,
       modelName: modelDisplayName(tps.best),
-      valueText: formatLatencyTps(tps.value),
+      valueText: formatLatencyTps(tps.value, Boolean(primaryTps?.isEstimated)),
       valueColor: tpsValueColor(tps.best),
-      footnote: leadFootnote(tps.delta, 0.5, formatLatencyTps),
-      detailText: tpsFootnoteText(tps.best, medianLabel),
+      footnote: leadFootnote(tps.delta, 0.5, (val) => formatLatencyTps(val, false)),
+      detailText: tpsFootnoteText(
+        tps.best,
+        medianLabel,
+        s.activityModelLatencyExactSamples,
+        s.activityModelLatencyEstimatedSamples,
+      ),
     });
   }
 
@@ -197,7 +207,7 @@ function useHighlightRows(stats: ModelBestHighlightsProps["stats"]) {
     rows.push({
       key: 'duration',
       icon: <Clock size={13} />,
-      label: s.activityModelLatencyColAvgDuration,
+      label: s.activityModelLatencyBestShortestDur,
       modelId: duration.best.modelId,
       modelName: modelDisplayName(duration.best),
       valueText: formatLatencyDuration(duration.value),

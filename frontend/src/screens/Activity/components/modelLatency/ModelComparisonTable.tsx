@@ -6,6 +6,7 @@ import {
   cleanModelId,
   formatLatencyDuration,
   formatLatencyTps,
+  resolveModelPrimaryTps,
   type ModelLatencyStat,
 } from '../../../../domain/model/latencyStats';
 import {
@@ -253,17 +254,22 @@ function useComparisonRows({ stats, maxAvgTtft, maxAvgTps, maxAvgDuration, bestM
       key: 'tps',
       icon: <Gauge size={12} />,
       label: s.activityModelLatencyColAvgTps,
-      cells: stats.map((stat) => ({
-        stat,
-        value:
-          stat.averageTps !== null && stat.averageTps !== undefined
-            ? formatLatencyTps(stat.averageTps)
-            : '--',
-        footnote: tpsFootnoteText(stat, medianLabel),
-        ratio: progressRatio(stat.averageTps ?? 0, maxAvgTps),
-        color: tpsValueColor(stat),
-        isBest: bestModelIds.tps === stat.modelId,
-      })),
+      cells: stats.map((stat) => {
+        const primaryTps = resolveModelPrimaryTps(stat);
+        return {
+          stat,
+          value: primaryTps !== null ? formatLatencyTps(primaryTps.value, primaryTps.isEstimated) : '--',
+          footnote: tpsFootnoteText(
+            stat,
+            medianLabel,
+            s.activityModelLatencyExactSamples,
+            s.activityModelLatencyEstimatedSamples,
+          ),
+          ratio: progressRatio(primaryTps?.value ?? 0, maxAvgTps),
+          color: tpsValueColor(stat),
+          isBest: bestModelIds.tps === stat.modelId,
+        };
+      }),
     },
     {
       key: 'duration',
@@ -323,7 +329,7 @@ function ComparisonBody({ rows, hoveredModelId, stickyShadow }: {
             }}
           >
             <span
-              className="flex items-center gap-1 text-[10px] leading-tight"
+              className="flex items-center gap-1 text-[11px] leading-tight"
               style={{ color: mutedColor }}
             >
               <span className="shrink-0">{row.icon}</span>
@@ -371,7 +377,7 @@ function ComparisonBody({ rows, hoveredModelId, stickyShadow }: {
                 )}
                 {cell.footnote !== '' && (
                   <span
-                    className="mt-1 block truncate text-[10px] tabular-nums"
+                    className="mt-1 block truncate text-[11px] tabular-nums"
                     style={{
                       color: 'var(--studio-text-muted, #4B5B70)',
                     }}

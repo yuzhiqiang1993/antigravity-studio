@@ -94,6 +94,10 @@ export interface ActivityStreamRowItem {
   contextBreakdown?: ContextBreakdown | null;
 
   tokensPerSecond?: number | null;
+  isSpeedEstimated?: boolean;
+  generationDurationMs?: number | null;
+  firstChunkTokens?: number | null;
+  endToEndTps?: number | null;
   costLabel?: string | null;
   costTooltip?: string;
 
