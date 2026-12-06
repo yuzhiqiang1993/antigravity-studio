@@ -14,6 +14,7 @@ interface TimingProps {
   firstTextMs: number | null;
   generationMs: number | null;
   generationTps: number | null;
+  isSpeedEstimated?: boolean;
   throughputTps: number | null;
   speedReasonText: string;
   segments: Array<{ label: string; ms: number; color: string }>;
@@ -51,6 +52,60 @@ function TimingBreakdown({ segments, durationMs, label }: TimingProps) {
   );
 }
 
+function resolveTimingSpeedNote(
+  generationTps: number | null,
+  isSpeedEstimated: boolean,
+  generationMs: number | null,
+  label: (key: string, fallback: string) => string,
+): string | null {
+  if (generationTps == null) return null;
+  const windowLabel =
+    generationMs != null && generationMs > 0 ? `${(generationMs / 1000).toFixed(3)}s` : null;
+  if (isSpeedEstimated) {
+    return windowLabel
+      ? label('activitySpeedEstimatedNote', '首块后交付速率估算 · 观测窗口 $window').replace(
+          '$window',
+          windowLabel,
+        )
+      : label('activitySpeedEstimatedNoteNoWindow', '首块后交付速率估算');
+  }
+  return windowLabel
+    ? label('activitySpeedExactNote', '精确逐 Token 解码速率 · 首字后观测窗口 $window').replace(
+        '$window',
+        windowLabel,
+      )
+    : label('activitySpeedExactNoteNoWindow', '精确逐 Token 解码速率 (剔除首 Token)');
+}
+
+function TimingStallAlert({ log, label }: Pick<TimingProps, 'log' | 'label'>) {
+  if ((log.stall_count ?? 0) <= 0) return null;
+  return (
+    <div
+      className="flex items-start gap-2 rounded-lg border p-2.5 text-xs"
+      style={{
+        backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+        borderColor: 'var(--studio-badge-warning-border)',
+        color: 'var(--studio-badge-warning-fg, #78350F)',
+      }}
+    >
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="space-y-0.5">
+        <div className="font-semibold">
+          {label('activityDetailStallDetected', '观测到流式传输卡顿 $count 次').replace(
+            '$count',
+            String(log.stall_count),
+          )}
+        </div>
+        <div className="text-[11px]">
+          {label('activityDetailStallDetail', '卡顿累计时长 $duration · 最大单分片等待间隔 $gap')
+            .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
+            .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
   const {
     log,
@@ -59,12 +114,15 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
     firstTextMs,
     generationMs,
     generationTps,
+    isSpeedEstimated = false,
     throughputTps,
     speedReasonText,
     label,
   } = props;
+  const speedNote = resolveTimingSpeedNote(generationTps, isSpeedEstimated, generationMs, label);
+
   return (
-    <SectionCard title={label('activityDetailTimingTitle', '时延与吞吐细分')}>
+    <SectionCard title={label('activityDetailTimingTitle', '时延与速率细分')}>
       <div className="grid grid-cols-2 gap-2">
         <MetricTile
           label={label('activityDetailDuration', '端到端总延迟')}
@@ -82,12 +140,12 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
           tone="var(--studio-text-secondary, #334155)"
         />
         <MetricTile
-          label={label('activityDetailTps', '生成速率 (TPS)')}
+          label={label('activityDetailTps', '输出速率 (TPS)')}
           value={
             isPending
               ? label('activityProcessing', '处理中...')
               : generationTps != null
-                ? `${generationTps.toFixed(1)} tok/s`
+                ? `${isSpeedEstimated ? '≈' : ''}${generationTps.toFixed(1)} tok/s`
                 : speedReasonText
                   ? `-- (${speedReasonText})`
                   : '--'
@@ -95,7 +153,7 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
           tone="var(--studio-text-accent, #075985)"
         />
         <MetricTile
-          label={label('activityDetailThroughput', '端到端吞吐')}
+          label={label('activityDetailThroughput', '端到端有效速率')}
           value={
             isPending
               ? label('activityProcessing', '处理中...')
@@ -105,6 +163,20 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
           }
         />
       </div>
+
+      {(speedNote || throughputTps != null) && (
+        <div className="space-y-0.5 text-[10px] leading-relaxed" style={{ color: TEXT_TERTIARY }}>
+          {speedNote && <p>{speedNote}</p>}
+          {throughputTps != null && (
+            <p>
+              {label(
+                'activityEffectiveRateNote',
+                '端到端有效速率：(输出 + 推理 Token) ÷ 总耗时，含首字等待',
+              )}
+            </p>
+          )}
+        </div>
+      )}
 
       {firstTextMs != null && (
         <DetailRow
@@ -121,32 +193,7 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
       </p>
 
       <TimingBreakdown {...props} />
-
-      {(log.stall_count ?? 0) > 0 && (
-        <div
-          className="flex items-start gap-2 rounded-lg border p-2.5 text-xs"
-          style={{
-            backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
-            borderColor: 'var(--studio-badge-warning-border)',
-            color: 'var(--studio-badge-warning-fg, #78350F)',
-          }}
-        >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="space-y-0.5">
-            <div className="font-semibold">
-              {label('activityDetailStallDetected', '观测到流式传输卡顿 $count 次').replace(
-                '$count',
-                String(log.stall_count),
-              )}
-            </div>
-            <div className="text-[11px]">
-              {label('activityDetailStallDetail', '卡顿累计时长 $duration · 最大单分片等待间隔 $gap')
-                .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
-                .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
-            </div>
-          </div>
-        </div>
-      )}
+      <TimingStallAlert log={log} label={label} />
     </SectionCard>
   );
 };

@@ -85,6 +85,7 @@ function CompactMetrics({ item, meta, tooltip }: {
       <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={tooltip}>
         {meta.hasTps ? (
           <span className="font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap text-[var(--studio-text-primary)]">
+            {item.isSpeedEstimated ? '≈' : ''}
             {Math.round(item.tokensPerSecond!)}
             <span className="text-[11.5px] font-medium text-[var(--studio-text-tertiary)] ml-0.5">t/s</span>
           </span>

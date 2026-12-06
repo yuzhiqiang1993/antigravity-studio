@@ -22,7 +22,7 @@ import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
-  activityFirstOutputMs, activityGenerationTps, activityThroughputTps,
+  activityFirstOutputMs, activityGenerationTps, activityThroughputTps, isActivitySpeedEstimated,
   activityAccountTooltip,
   activityPurposeSummary, parseActivityPurposeDetail,
   activityCompressionMetrics, activityCacheHitPercent,
@@ -250,8 +250,39 @@ test('generation TPS only accepts validated version-5 samples', () => {
   assert.equal(activityGenerationTps({ tokens_per_second: 0, speed_metrics_version: 5 }), null);
 });
 
-test('end-to-end throughput uses output tokens over total duration', () => {
+test('end-to-end effective rate includes reasoning tokens and skips incomplete usage', () => {
   assert.equal(activityThroughputTps({ output_tokens: 120, duration_ms: 2000 }), 60);
+  // 125 output + 120 reasoning over 6900ms = 35.5072... tok/s (matches CC Switch ~35 tok/s)
+  const neonTurn = {
+    output_tokens: 125,
+    reasoning_tokens: 120,
+    duration_ms: 6900,
+    tokens_per_second: 403.3,
+    speed_metrics_version: 5,
+    first_chunk_performance_tokens: 12,
+    generation_duration_ms: 580,
+    is_official_passthrough: true,
+    extra_metadata_json: '{"usage_complete":true,"speed_precision":"estimated"}',
+  };
+  assert.ok(Math.abs(activityThroughputTps(neonTurn) - 245000 / 6900) < 0.001);
+  assert.equal(isActivitySpeedEstimated(neonTurn), true);
+  assert.equal(
+    isActivitySpeedEstimated({
+      output_tokens: 80,
+      reasoning_tokens: 0,
+      first_chunk_performance_tokens: 1,
+      extra_metadata_json: '{"usage_complete":true,"speed_precision":"exact"}',
+    }),
+    false,
+  );
+  assert.equal(
+    activityThroughputTps({
+      output_tokens: 120,
+      duration_ms: 2000,
+      extra_metadata_json: '{"usage_complete":false}',
+    }),
+    null,
+  );
   assert.equal(activityThroughputTps({ output_tokens: 0, duration_ms: 2000 }), null);
   assert.equal(activityThroughputTps({ output_tokens: 120, duration_ms: 0 }), null);
   assert.equal(activityThroughputTps({ output_tokens: null, duration_ms: 2000 }), null);

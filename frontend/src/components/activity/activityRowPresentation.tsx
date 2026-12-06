@@ -85,7 +85,7 @@ export function resolveCompactGridLayout(
     return hasDatePrefix
       ? {
           gridClass:
-            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[1340px]:gap-x-3.5 @[1580px]:gap-x-4 @[880px]:grid-cols-[120px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_58px_46px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_70px_54px_64px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_76px_58px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_84px_62px_72px]',
+            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[1340px]:gap-x-3.5 @[1580px]:gap-x-4 @[880px]:grid-cols-[120px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_64px_46px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_74px_54px_64px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_80px_58px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_88px_62px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[880px]:flex @[880px]:items-center',
@@ -94,7 +94,7 @@ export function resolveCompactGridLayout(
         }
       : {
           gridClass:
-            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[1280px]:gap-x-3.5 @[1520px]:gap-x-4 @[820px]:grid-cols-[76px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_58px_46px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_70px_54px_64px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_76px_58px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_84px_62px_72px]',
+            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[1280px]:gap-x-3.5 @[1520px]:gap-x-4 @[820px]:grid-cols-[76px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_64px_46px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_74px_54px_64px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_80px_58px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_88px_62px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[820px]:flex @[820px]:items-center',
@@ -106,7 +106,7 @@ export function resolveCompactGridLayout(
   return hasDatePrefix
     ? {
         gridClass:
-          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(106px,1fr)_48px_54px_58px_46px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_58px_46px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_68px_52px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_74px_56px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_80px_60px_70px]',
+          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(106px,1fr)_48px_54px_64px_46px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_64px_46px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_74px_52px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_80px_56px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_86px_60px_70px]',
         gridStyle,
         headerColClass: 'hidden @[960px]:block',
         rowColClass: 'hidden @[960px]:flex @[960px]:items-center',
@@ -115,7 +115,7 @@ export function resolveCompactGridLayout(
       }
     : {
         gridClass:
-          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(106px,1fr)_48px_54px_58px_46px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_58px_46px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_68px_52px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_74px_56px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_80px_60px_70px]',
+          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(106px,1fr)_48px_54px_64px_46px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_64px_46px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_74px_52px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_80px_56px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_86px_60px_70px]',
         gridStyle,
         headerColClass: 'hidden @[900px]:block',
         rowColClass: 'hidden @[900px]:flex @[900px]:items-center',
@@ -385,6 +385,42 @@ export function resolveActivityRowVisualMeta(
   };
 }
 
+export function buildRowSpeedTooltip(
+  item: Pick<
+    ActivityStreamRowItem,
+    'tokensPerSecond' | 'isSpeedEstimated' | 'generationDurationMs' | 'endToEndTps'
+  >,
+  en: boolean,
+): string {
+  const parts: string[] = [];
+  const hasTps = item.tokensPerSecond != null && item.tokensPerSecond > 0;
+  const windowSec =
+    item.generationDurationMs != null && item.generationDurationMs > 0
+      ? `${(item.generationDurationMs / 1000).toFixed(3)}s`
+      : null;
+  if (hasTps) {
+    if (item.isSpeedEstimated) {
+      parts.push(
+        en
+          ? `Estimated post-first-chunk delivery rate${windowSec ? ` · window ${windowSec}` : ''}`
+          : `首块后交付速率估算${windowSec ? `，观测窗口 ${windowSec}` : ''}`,
+      );
+    } else {
+      parts.push(
+        en
+          ? `Exact per-token decode speed${windowSec ? ` · post-TTFT window ${windowSec}` : ''}`
+          : `精确逐 Token 解码速率${windowSec ? `，首字后窗口 ${windowSec}` : ''}`,
+      );
+    }
+  }
+  if (item.endToEndTps != null && item.endToEndTps > 0) {
+    parts.push(
+      `${en ? 'End-to-end effective rate' : '端到端有效速率'} ${item.endToEndTps.toFixed(1)} tok/s`,
+    );
+  }
+  return parts.join(' · ');
+}
+
 /** 组装精简模式悬停提示文案（模型路由 / 调度账号 / 遥测账本）。 */
 export function buildCompactRowTooltips(
   item: ActivityStreamRowItem,
@@ -426,10 +462,11 @@ export function buildCompactRowTooltips(
   const timingLine = `${en ? 'TTFT' : '首字'} ${
     meta.hasFirstToken ? compactDuration(meta.firstTokenMs!) : '—'
   } · ${en ? 'Duration' : '耗时'} ${compactDuration(item.durationMs)}${
-    meta.hasTps ? ` · ${Math.round(item.tokensPerSecond!)} t/s` : ''
+    meta.hasTps ? ` · ${item.isSpeedEstimated ? '≈' : ''}${Math.round(item.tokensPerSecond!)} t/s` : ''
   }`;
+  const speedDetailLine = buildRowSpeedTooltip(item, en);
   const usageLine = [ioText, cacheText, item.costLabel].filter(Boolean).join(' · ');
-  const metricsTooltipText = [timingLine, usageLine, item.tokenTooltip]
+  const metricsTooltipText = [timingLine, speedDetailLine, usageLine, item.tokenTooltip]
     .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
     .join('\n');
 

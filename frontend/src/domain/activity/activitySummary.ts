@@ -1,6 +1,7 @@
 import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog, ActivityLogPage, SessionItem } from '../../types';
 import { workspaceFileName } from '../../utils/path';
+import { pickPrimarySplitP50Tps } from './activityPresentation';
 
 export interface ActivityStatsSnapshot {
   total_count: number;
@@ -9,7 +10,12 @@ export interface ActivityStatsSnapshot {
   first_token_samples: number;
   average_tps: number;
   tps_samples: number;
+  exact_p50_tps?: number;
+  exact_tps_samples?: number;
+  estimated_p50_tps?: number;
+  estimated_tps_samples?: number;
   average_e2e_tps: number;
+  p50_e2e_tps?: number;
   e2e_tps_samples: number;
   average_duration: number;
   duration_samples: number;
@@ -25,7 +31,12 @@ export function createDefaultActivityStats(total: number): ActivityStatsSnapshot
     first_token_samples: 0,
     average_tps: 0,
     tps_samples: 0,
+    exact_p50_tps: 0,
+    exact_tps_samples: 0,
+    estimated_p50_tps: 0,
+    estimated_tps_samples: 0,
     average_e2e_tps: 0,
+    p50_e2e_tps: 0,
     e2e_tps_samples: 0,
     average_duration: 0,
     duration_samples: 0,
@@ -66,14 +77,39 @@ export function splitDuration(ms?: number | null): { value: string; unit: string
 export function resolveActivitySummaryMetrics(stats: ActivityStatsSnapshot) {
   const ttftSplit = stats.first_token_samples > 0 ? splitDuration(stats.average_first_token_ms) : null;
   const durationSplit = stats.duration_samples > 0 ? splitDuration(stats.average_duration) : null;
-  const generationTps = stats.tps_samples > 0 && stats.average_tps > 0 ? stats.average_tps : null;
-  const e2eTps =
-    generationTps == null && stats.e2e_tps_samples > 0 && stats.average_e2e_tps > 0
-      ? stats.average_e2e_tps
-      : null;
+
+  const exactSamples = stats.exact_tps_samples ?? 0;
+  const exactP50 = exactSamples > 0 && (stats.exact_p50_tps ?? 0) > 0 ? stats.exact_p50_tps! : null;
+  const estimatedSamples = stats.estimated_tps_samples ?? 0;
+  const estimatedP50 =
+    estimatedSamples > 0 && (stats.estimated_p50_tps ?? 0) > 0 ? stats.estimated_p50_tps! : null;
+
+  const primarySplit = pickPrimarySplitP50Tps(exactP50, exactSamples, estimatedP50, estimatedSamples);
+  const legacyGenerationTps =
+    primarySplit == null && stats.tps_samples > 0 && stats.average_tps > 0 ? stats.average_tps : null;
+  const generationTps = primarySplit?.value ?? legacyGenerationTps;
+  const tpsIsEstimated = primarySplit ? primarySplit.isEstimated : false;
+  const tpsSampleCount = primarySplit ? primarySplit.sampleCount : legacyGenerationTps != null ? stats.tps_samples : 0;
+
+  const rawE2e = (stats.p50_e2e_tps ?? 0) > 0 ? stats.p50_e2e_tps! : stats.average_e2e_tps;
+  const e2eTps = generationTps == null && stats.e2e_tps_samples > 0 && rawE2e > 0 ? rawE2e : null;
   const tpsValue = generationTps ?? e2eTps;
   const cacheAvailable = stats.cache_samples > 0;
-  return { ttftSplit, durationSplit, generationTps, e2eTps, tpsValue, cacheAvailable };
+  return {
+    ttftSplit,
+    durationSplit,
+    generationTps,
+    exactP50,
+    exactSamples,
+    estimatedP50,
+    estimatedSamples,
+    tpsIsEstimated,
+    tpsSampleCount,
+    e2eTps,
+    e2eSamples: stats.e2e_tps_samples,
+    tpsValue,
+    cacheAvailable,
+  };
 }
 
 export function activityColumnLabels(s: I18nDictionary) {

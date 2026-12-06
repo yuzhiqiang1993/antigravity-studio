@@ -4,23 +4,18 @@ import { parseModelIdentity, resolveLogModelLabel } from '../topology/types';
 import { selectionReason } from './activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
 
-export { activityFirstOutputMs, activityGenerationTps } from './activityPresentation';
+export {
+  activityFirstOutputMs,
+  activityGenerationTps,
+  activityThroughputTps,
+  isActivitySpeedEstimated,
+  medianOfNumbers,
+  pickPrimarySplitP50Tps,
+} from './activityPresentation';
 
 type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |
   'cache_read_tokens' | 'cache_write_tokens' | 'unattributed_tokens'>;
-
-/** 端到端吞吐（输出 Token ÷ 总耗时）。 */
-export function activityThroughputTps(log: {
-  output_tokens?: number | null;
-  duration_ms?: number | null;
-}): number | null {
-  const tokens = log.output_tokens;
-  const duration = log.duration_ms;
-  if (tokens == null || tokens <= 0 || duration == null || duration <= 0) return null;
-  const tps = tokens * 1000 / duration;
-  return Number.isFinite(tps) && tps > 0 ? tps : null;
-}
 
 export function activityModelSubtitle(
   log: ActivityLog,

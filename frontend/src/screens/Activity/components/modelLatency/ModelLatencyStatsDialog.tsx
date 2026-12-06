@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Timer, TimerOff, Loader2, ListFilter, Columns3, LayoutList, Trophy } from 'lucide-react';
+import { Timer, TimerOff, Loader2, ListFilter, Columns3, ListOrdered, Trophy } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 
@@ -10,6 +10,8 @@ import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
 import type { ActivityLogFilter, ModelLatencyOverview } from '../../../../types/ipc';
 import {
   aggregateModelLatencyStats,
+  resolveModelPrimaryTps,
+  resolveSplitTpsSummary,
   summarizeModelLatencyStats,
   sortModelLatencyStats,
   type LatencyAggregates,
@@ -24,7 +26,7 @@ import {
   pickBestStat,
 } from './latencyDialogHelpers';
 import { ComparisonFilters, ComparisonSummary } from './ModelLatencyFilterBar';
-import { MultiMetricModelCard } from './MultiMetricModelCard';
+import { MultiMetricModelCardList } from './MultiMetricModelCard';
 import { ModelBestHighlights } from './ModelBestHighlights';
 import { ModelComparisonTable } from './ModelComparisonTable';
 
@@ -47,9 +49,26 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
 }) => {
   const { s } = useTranslation();
 
-  const { loading, loadError, summary } = useLatencySummary(query, logs);
+  const { loading, loadError, summary, overview } = useLatencySummary(query, logs);
   const selection = useComparisonSelection(summary);
-  const { allStats, isFiltered, visibleSummary, effectiveView, canCompare, canShowBest, setViewMode } = selection;
+  const {
+    allStats,
+    isFiltered,
+    visibleStats,
+    visibleSummary,
+    effectiveView,
+    canCompare,
+    canShowBest,
+    setViewMode,
+  } = selection;
+  const splitTpsSummary = useMemo(
+    () => resolveSplitTpsSummary(overview, visibleStats, isFiltered, logs),
+    [overview, visibleStats, isFiltered, logs],
+  );
+  const maxPrimaryTps = useMemo(
+    () => Math.max(1, ...visibleStats.map((stat) => resolveModelPrimaryTps(stat)?.value ?? 0)),
+    [visibleStats],
+  );
   const summaryHidden = loading || loadError;
 
   return (
@@ -57,30 +76,47 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
       title={s.activityModelLatencyDialogTitle}
       subtitle={s.activityModelLatencyDialogSubtitle}
       icon={<Timer size={18} />}
-      maxWidth={800}
+      maxWidth={840}
       height={
         effectiveView === 'compare'
-          ? 'min(700px, 88vh)'
+          ? 'min(660px, 86vh)'
           : effectiveView === 'best'
-            ? 'min(720px, 88vh)'
-            : 'min(760px, 90vh)'
+            ? 'min(640px, 86vh)'
+            : 'min(700px, 88vh)'
       }
-      maxHeight="min(760px, 90vh)"
+      maxHeight="min(740px, 90vh)"
       zIndex={9100}
       onDismiss={onDismiss}
       headerAccessory={
         <ComparisonViewSelector effectiveView={effectiveView} setViewMode={setViewMode} canCompare={canCompare} canShowBest={canShowBest} />
       }
-      actions={<DialogGotItButton onDismiss={onDismiss} />}
+      actionsClassName="justify-between"
+      actions={
+        <>
+          <span
+            className="min-w-0 truncate text-[11px]"
+            style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          >
+            {s.activityModelLatencyFooterLegend}
+          </span>
+          <DialogGotItButton onDismiss={onDismiss} />
+        </>
+      }
       contentClassName="flex flex-col min-h-0"
     >
-      <ComparisonSummary summaryHidden={summaryHidden} isFiltered={isFiltered} visibleSummary={visibleSummary} allStats={allStats} />
+      <ComparisonSummary
+        summaryHidden={summaryHidden}
+        isFiltered={isFiltered}
+        visibleSummary={visibleSummary}
+        splitTpsSummary={splitTpsSummary}
+        allStats={allStats}
+      />
 
       {!summaryHidden && allStats.length > 0 && (
         <ComparisonFilters {...selection} />
       )}
 
-      <ComparisonResults {...selection} loading={loading} loadError={loadError} />
+      <ComparisonResults {...selection} maxPrimaryTps={maxPrimaryTps} loading={loading} loadError={loadError} />
     </StudioDialogScaffold>
   );
 };
@@ -116,13 +152,13 @@ function useLatencySummary(query?: ActivityLogFilter, logs?: LatencyLogLike[]) {
   }, [query, logs]);
 
   const summary = useMemo(() => summarizeModelLatencyStats(overview, logs), [overview, logs]);
-  return { loading, loadError, summary };
+  return { loading, loadError, summary, overview };
 }
 
 function ComparisonResults({
-  effectiveView, loading, loadError, allStats, visibleStats, setExcludedModels,
-  hoveredModelId, setHoveredModelId, visibleSummary, bestModelIds,
-}: ReturnType<typeof useComparisonSelection> & { loading: boolean; loadError: boolean }) {
+  effectiveView, loading, loadError, allStats, visibleStats, setExcludedModels, setModelQuery,
+  sortKey, setSortKey, hoveredModelId, setHoveredModelId, visibleSummary, bestModelIds, maxPrimaryTps,
+}: ReturnType<typeof useComparisonSelection> & { loading: boolean; loadError: boolean; maxPrimaryTps: number }) {
   const { s } = useTranslation();
   return (
     <div className="min-h-0 flex-1">
@@ -160,13 +196,16 @@ function ComparisonResults({
             <StudioButton
               variant="tonal"
               size="sm"
-              onClick={() => setExcludedModels(new Set())}
+              onClick={() => {
+                setExcludedModels(new Set());
+                setModelQuery('');
+              }}
             >
               {s.activityModelLatencyFilterSelectAll}
             </StudioButton>
           </div>
         ) : effectiveView === 'best' ? (
-          <div className="h-full overflow-y-auto pb-3">
+          <div className="h-full overflow-y-auto pb-2">
             <ModelBestHighlights
               stats={visibleStats}
               hoveredModelId={hoveredModelId}
@@ -178,26 +217,24 @@ function ComparisonResults({
             className="h-full"
             stats={visibleStats}
             maxAvgTtft={visibleSummary.maxAvgTtft}
-            maxAvgTps={visibleSummary.maxAvgTps}
+            maxAvgTps={maxPrimaryTps}
             maxAvgDuration={visibleSummary.maxAvgDuration}
             bestModelIds={bestModelIds}
             hoveredModelId={hoveredModelId}
             onHoverModel={setHoveredModelId}
           />
         ) : (
-          <div className="h-full overflow-y-auto pb-3">
-            <div className="flex flex-col gap-2.5">
-              {visibleStats.map((stat) => (
-                <MultiMetricModelCard
-                  key={stat.modelId}
-                  stat={stat}
-                  maxAvgTtft={visibleSummary.maxAvgTtft}
-                  maxAvgTps={visibleSummary.maxAvgTps}
-                  maxAvgDuration={visibleSummary.maxAvgDuration}
-                />
-              ))}
-            </div>
-          </div>
+          <MultiMetricModelCardList
+            stats={visibleStats}
+            sortKey={sortKey}
+            onSortChange={setSortKey}
+            maxAvgTtft={visibleSummary.maxAvgTtft}
+            maxAvgTps={maxPrimaryTps}
+            maxAvgDuration={visibleSummary.maxAvgDuration}
+            bestModelIds={bestModelIds}
+            hoveredModelId={hoveredModelId}
+            onHoverModel={setHoveredModelId}
+          />
         )}
       </div>
     </div>
@@ -220,7 +257,7 @@ function ComparisonViewSelector({effectiveView, setViewMode, canCompare, canShow
         {
           value: 'cards',
           label: s.activityModelLatencyViewCards,
-          icon: <LayoutList size={12} />,
+          icon: <ListOrdered size={12} />,
         },
         {
           value: 'compare',
@@ -250,20 +287,18 @@ function useComparisonSelection(summary: ReturnType<typeof summarizeModelLatency
   // 跨区域高亮：悬停 chip 或对比表某一列时，两边同步强调同一个模型。
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
   const allStats = summary.validStats;
-  const isFiltered = excludedModels.size > 0;
 
-  // 当前参与对比的模型（已应用筛选与排序）。
-  const visibleStats = useMemo(
-    () => sortModelLatencyStats(allStats.filter((stat) => !excludedModels.has(stat.modelId)), sortKey),
-    [allStats, excludedModels, sortKey],
-  );
-
-  // chip 列表：按搜索词匹配模型名 / id，不影响下方对比范围。
-  const chipStats = useMemo(() => {
+  // 当前参与对比的模型（已应用搜索、勾选筛选与排序）。
+  const visibleStats = useMemo(() => {
     const query = modelQuery.trim().toLowerCase();
-    if (query === '') return allStats;
-    return allStats.filter((stat) => modelLatencySearchText(stat).includes(query));
-  }, [allStats, modelQuery]);
+    const filtered = allStats.filter((stat) => {
+      if (excludedModels.has(stat.modelId)) return false;
+      if (query !== '' && !modelLatencySearchText(stat).includes(query)) return false;
+      return true;
+    });
+    return sortModelLatencyStats(filtered, sortKey);
+  }, [allStats, excludedModels, modelQuery, sortKey]);
+  const isFiltered = excludedModels.size > 0 || modelQuery.trim() !== '';
 
   // 汇总指标随对比范围重算；未筛选时沿用整库口径，保证与主界面看板一致。
   const visibleSummary = useMemo<LatencyAggregates>(() => {
@@ -299,6 +334,6 @@ function useComparisonSelection(summary: ReturnType<typeof summarizeModelLatency
     [visibleStats],
   );
   return { allStats, excludedModels, setExcludedModels, modelQuery, setModelQuery, sortKey, setSortKey,
-    isFiltered, visibleStats, chipStats, toggleModel, hoveredModelId, setHoveredModelId, bestModelIds,
+    isFiltered, visibleStats, toggleModel, hoveredModelId, setHoveredModelId, bestModelIds,
     visibleSummary, effectiveView, canCompare, canShowBest, setViewMode };
 }

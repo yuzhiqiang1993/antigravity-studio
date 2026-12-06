@@ -13,6 +13,7 @@ import {
   ActivityTimelineSpine,
   ActivityTimelineTimeCell,
   buildDetailedAccountTooltip,
+  buildRowSpeedTooltip,
   compactDuration,
   formatCacheHitPct,
   type ActivityRowFrameProps,
@@ -51,12 +52,16 @@ function PerformanceCells({ item, meta, en }: ActivityDetailedRowContentProps) {
         </strong>
       </div>
 
-      <div className="hidden @[760px]:block w-[84px] text-right truncate">
+      <div
+        className="hidden @[760px]:block w-[108px] text-right truncate"
+        title={buildRowSpeedTooltip(item, en) || undefined}
+      >
         <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-          {en ? 'TPS' : '速率'}
+          {en ? 'Out TPS' : '输出速率'}
         </span>
         {meta.hasTps ? (
           <span className="font-semibold text-[var(--studio-text-info)]">
+            {item.isSpeedEstimated ? '≈' : ''}
             {Math.round(item.tokensPerSecond!)}
             <span className="text-[11.5px] text-[var(--studio-text-tertiary)] font-normal ml-0.5">t/s</span>
           </span>
@@ -150,12 +155,12 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
         </span>
       )}
       {meta.hasTps && (
-        <span className="@[760px]:hidden">
+        <span className="@[760px]:hidden" title={buildRowSpeedTooltip(item, en) || undefined}>
           <span className="font-sans text-[11.5px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-            {en ? 'TPS' : '速率'}
+            {en ? 'Out TPS' : '输出速率'}
           </span>
           <span className="font-semibold text-[var(--studio-text-info)]">
-            {Math.round(item.tokensPerSecond!)} t/s
+            {item.isSpeedEstimated ? '≈' : ''}{Math.round(item.tokensPerSecond!)} t/s
           </span>
         </span>
       )}

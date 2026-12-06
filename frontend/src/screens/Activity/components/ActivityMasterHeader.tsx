@@ -67,108 +67,175 @@ export interface ActivityLatencyStripProps {
   };
   ttftSplit: { value: string; unit: string } | null;
   tpsValue: number | null;
+  tpsIsEstimated?: boolean;
+  tpsSampleCount?: number;
+  exactP50?: number | null;
+  exactSamples?: number;
+  estimatedP50?: number | null;
+  estimatedSamples?: number;
   e2eTps: number | null;
+  e2eSamples?: number;
   durationSplit: { value: string; unit: string } | null;
   cacheAvailable: boolean;
   onOpenLatencyStats: () => void;
   s: I18nDictionary;
 }
 
-/**
- * 集成在控制台下行中间的一体化性能摘要条（首字 / 速率 / 会话耗时点击下钻 + 缓存命中率展示）。
- */
-export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
-  stats,
-  ttftSplit,
-  tpsValue,
-  e2eTps,
-  durationSplit,
-  cacheAvailable,
-  onOpenLatencyStats,
-  s,
-}) => (
-  <div className="inline-flex h-8 items-center rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden text-xs max-w-full">
-    <StudioTooltip
-      position="below"
-      text={s.activityMetricLatencyDrillTitle}
-      className="h-full flex items-center"
-    >
-      <button
-        type="button"
-        onClick={onOpenLatencyStats}
-        className="group flex h-full items-center gap-1.5 px-2.5 cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,var(--md-sys-color-surface))] transition-colors whitespace-nowrap"
-      >
-        <div className="flex items-center gap-1">
-          <Zap size={12} className="text-[var(--studio-badge-warning-dot)] shrink-0" />
-          <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-            {s.activityMetricFirstToken}
-          </span>
-          <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
-            {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : '--'}
-          </span>
-        </div>
+function roundTps1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
 
-        <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)]/70 shrink-0" />
+function buildLatencyStripTooltip(props: ActivityLatencyStripProps): string {
+  const { exactP50, exactSamples = 0, estimatedP50, estimatedSamples = 0, e2eTps, e2eSamples = 0, s } = props;
+  const lines: string[] = [];
+  if (exactP50 != null && exactSamples > 0) {
+    lines.push(`${s.activitySplitP50ExactLabel}: ${roundTps1(exactP50)} t/s (${exactSamples})`);
+  }
+  if (estimatedP50 != null && estimatedSamples > 0) {
+    lines.push(`${s.activitySplitP50EstimatedLabel}: ≈${roundTps1(estimatedP50)} t/s (${estimatedSamples})`);
+  }
+  if (lines.length === 0 && e2eTps != null && e2eSamples > 0) {
+    lines.push(`${s.activitySplitP50E2eLabel}: ${roundTps1(e2eTps)} t/s (${e2eSamples})`);
+  }
+  lines.push(s.activityMetricLatencyDrillTitle);
+  return lines.join('\n');
+}
 
-        <div className="flex items-center gap-1">
-          <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-            {s.activityMetricTps}
+function LatencyStripTpsSegment(props: ActivityLatencyStripProps) {
+  const {
+    tpsValue,
+    tpsIsEstimated = false,
+    tpsSampleCount = 0,
+    exactP50 = null,
+    exactSamples = 0,
+    estimatedP50 = null,
+    estimatedSamples = 0,
+    e2eTps,
+    e2eSamples = 0,
+    s,
+  } = props;
+  const hasDualSplit =
+    exactP50 != null && exactSamples > 0 && estimatedP50 != null && estimatedSamples > 0;
+  const displaySampleCount = e2eTps != null ? e2eSamples : tpsSampleCount;
+
+  return (
+    <div className="flex items-center gap-1">
+      <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
+        {s.activityMetricTps}
+      </span>
+      {hasDualSplit ? (
+        <>
+          <span className="hidden 2xl:inline-flex items-center gap-1 font-mono tabular-nums">
+            <span className="font-bold text-[12.5px] text-[var(--studio-text-primary)]">
+              {roundTps1(exactP50!)}
+            </span>
+            <span className="text-[11px] text-[var(--studio-text-muted)]">({exactSamples})</span>
+            <span className="text-[var(--studio-text-muted)]">·</span>
+            <span className="font-bold text-[12.5px] text-[var(--studio-text-primary)]">
+              ≈{roundTps1(estimatedP50!)}
+            </span>
+            <span className="text-[11px] text-[var(--studio-text-muted)]">t/s ({estimatedSamples})</span>
           </span>
+          <span className="inline-flex 2xl:hidden items-center gap-1 font-mono tabular-nums">
+            <span className="font-bold text-[12.5px] text-[var(--studio-text-primary)]">
+              {tpsIsEstimated ? '≈' : ''}{tpsValue != null ? roundTps1(tpsValue) : '--'}
+            </span>
+            <span className="text-[11px] text-[var(--studio-text-muted)]">
+              t/s{displaySampleCount > 0 ? ` (${displaySampleCount})` : ''}
+            </span>
+          </span>
+        </>
+      ) : (
+        <>
           <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
-            {tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : '--'}
+            {tpsValue != null ? `${tpsIsEstimated && e2eTps == null ? '≈' : ''}${roundTps1(tpsValue)}` : '--'}
           </span>
           {tpsValue != null && (
-            <span className="font-mono text-[11px] text-[var(--studio-text-muted)]">t/s</span>
+            <span className="font-mono text-[11px] text-[var(--studio-text-muted)]">
+              t/s{displaySampleCount > 0 ? ` (${displaySampleCount})` : ''}
+            </span>
           )}
           {e2eTps != null && (
             <span className="text-[11px] font-mono font-semibold px-1 rounded bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] leading-tight">
               E2E
             </span>
           )}
-        </div>
+        </>
+      )}
+    </div>
+  );
+}
 
-        <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)]/70 shrink-0" />
+/**
+ * 集成在控制台下行中间的一体化性能摘要条（首字 / 输出速率 P50 / 会话耗时点击下钻 + 缓存命中率展示）。
+ */
+export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = (props) => {
+  const { stats, ttftSplit, durationSplit, cacheAvailable, onOpenLatencyStats, s } = props;
+  const tooltipText = buildLatencyStripTooltip(props);
 
-        <div className="flex items-center gap-1">
+  return (
+    <div className="inline-flex h-8 items-center rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden text-xs max-w-full">
+      <StudioTooltip position="below" text={tooltipText} className="h-full flex items-center">
+        <button
+          type="button"
+          onClick={onOpenLatencyStats}
+          className="group flex h-full items-center gap-1.5 px-2.5 cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,var(--md-sys-color-surface))] transition-colors whitespace-nowrap"
+        >
+          <div className="flex items-center gap-1">
+            <Zap size={12} className="text-[var(--studio-badge-warning-dot)] shrink-0" />
+            <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
+              {s.activityMetricFirstToken}
+            </span>
+            <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
+              {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : '--'}
+            </span>
+          </div>
+
+          <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)]/70 shrink-0" />
+          <LatencyStripTpsSegment {...props} />
+          <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)]/70 shrink-0" />
+
+          <div className="flex items-center gap-1">
+            <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
+              {s.activityMetricDuration}
+            </span>
+            <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
+              {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : '--'}
+            </span>
+          </div>
+
+          <ArrowUpRight
+            size={12}
+            className="text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
+          />
+        </button>
+      </StudioTooltip>
+
+      <span className="w-px h-4 bg-[var(--md-sys-color-outline-variant)]/80 shrink-0" />
+
+      <StudioTooltip
+        position="below"
+        text={s.activityMetricCacheHitTooltip}
+        className="h-full flex items-center"
+      >
+        <div className="flex h-full items-center gap-1.5 px-2.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] shrink-0 whitespace-nowrap">
+          <Database size={12} className="text-[var(--studio-badge-success-dot)] shrink-0" />
           <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-            {s.activityMetricDuration}
+            {s.activityMetricCacheHit}
           </span>
-          <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-text-primary)]">
-            {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : '--'}
+          <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-status-success)]">
+            {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : '--'}
           </span>
+          {cacheAvailable && (
+            <span className="hidden xl:inline font-mono text-[11px] text-[var(--studio-text-muted)]">
+              ({stats.cache_samples})
+            </span>
+          )}
         </div>
-
-        <ArrowUpRight
-          size={12}
-          className="text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
-        />
-      </button>
-    </StudioTooltip>
-
-    <span className="w-px h-4 bg-[var(--md-sys-color-outline-variant)]/80 shrink-0" />
-
-    <StudioTooltip
-      position="below"
-      text={s.activityMetricCacheHitTooltip}
-      className="h-full flex items-center"
-    >
-      <div className="flex h-full items-center gap-1.5 px-2.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] shrink-0 whitespace-nowrap">
-        <Database size={12} className="text-[var(--studio-badge-success-dot)] shrink-0" />
-        <span className="text-[var(--studio-text-tertiary)] font-medium text-xs">
-          {s.activityMetricCacheHit}
-        </span>
-        <span className="font-mono font-bold text-[12.5px] tabular-nums text-[var(--studio-status-success)]">
-          {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : '--'}
-        </span>
-        {cacheAvailable && (
-          <span className="hidden xl:inline font-mono text-[11px] text-[var(--studio-text-muted)]">
-            ({stats.cache_samples})
-          </span>
-        )}
-      </div>
-    </StudioTooltip>
-  </div>
-);
+      </StudioTooltip>
+    </div>
+  );
+};
 
 function TimeRangeControl({ timeRange, customRange, onTimeRangeChange, s }: ActivityMasterHeaderProps) {
   const customEnd = customRange?.follow_now || !customRange?.end_date

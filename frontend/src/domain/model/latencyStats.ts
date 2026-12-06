@@ -1,5 +1,10 @@
 import type { ModelLatencyStat } from './types';
 import type { ModelLatencyOverview } from '../../types/ipc';
+import {
+  isActivitySpeedEstimated,
+  medianOfNumbers,
+  pickPrimarySplitP50Tps,
+} from '../activity/activityPresentation';
 
 
 export type { ModelLatencyStat };
@@ -23,6 +28,10 @@ export interface LatencyLogLike {
   speed_unmeasurable_reason?: string | null;
   generation_duration_ms?: number | null;
   performance_output_tokens?: number | null;
+  first_chunk_performance_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  is_official_passthrough?: boolean | null;
+  tool_call_name?: string | null;
   max_chunk_gap_ms?: number | null;
   stall_count: number;
   model_id?: string | null;
@@ -124,9 +133,26 @@ export function calculatePercentile(values: number[], percentile: number): numbe
   return sorted[index];
 }
 
-/** 浮点百分位。 */
-function calculateDoublePercentile(values: number[], percentile: number): number | null {
-  return values.length === 0 ? null : calculatePercentile(values, percentile);
+/** 浮点中位数（P50）。 */
+function calculateDoubleMedian(values: number[]): number | null {
+  return medianOfNumbers(values);
+}
+
+function splitThroughputSamples(logs: LatencyLogLike[]): { exact: number[]; estimated: number[] } {
+  const exact: number[] = [];
+  const estimated: number[] = [];
+  for (const log of logs) {
+    if (!isSuccess(log)) continue;
+    if (log.speed_metrics_version !== 5 || log.speed_unmeasurable_reason) continue;
+    const tps = log.tokens_per_second;
+    if (typeof tps !== 'number' || !Number.isFinite(tps) || tps <= 0) continue;
+    if (isActivitySpeedEstimated(log)) {
+      estimated.push(tps);
+    } else {
+      exact.push(tps);
+    }
+  }
+  return { exact, estimated };
 }
 
 /**
@@ -166,6 +192,7 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
     const durationList = completedLogs.map((log) => log.duration_ms);
 
     const tpsList = throughputSamples(successfulLogs);
+    const { exact: exactTpsList, estimated: estTpsList } = splitThroughputSamples(successfulLogs);
     const gapList = successfulLogs
       .map((log) => log.max_chunk_gap_ms)
       .filter((value): value is number => typeof value === 'number' && value > 0);
@@ -187,8 +214,12 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
       averageTps: averageGenerationTokensPerSecond(successfulLogs),
       minTps: tpsList.length > 0 ? Math.min(...tpsList) : null,
       maxTps: tpsList.length > 0 ? Math.max(...tpsList) : null,
-      p50Tps: calculateDoublePercentile(tpsList, 50),
+      p50Tps: calculateDoubleMedian(tpsList),
       throughputSampleCount: tpsList.length,
+      exactP50Tps: calculateDoubleMedian(exactTpsList),
+      exactSampleCount: exactTpsList.length,
+      estimatedP50Tps: calculateDoubleMedian(estTpsList),
+      estimatedSampleCount: estTpsList.length,
       p95MaxChunkGapMs: calculatePercentile(gapList, 95),
       totalStallCount: successfulLogs.reduce((sum, log) => sum + (log.stall_count ?? 0), 0),
       completedCount: completedLogs.length,
@@ -354,10 +385,10 @@ export function sortModelLatencyStats(
         return stat.sampleCount > 0 && stat.averageFirstTokenMs > 0
           ? stat.averageFirstTokenMs
           : Number.POSITIVE_INFINITY;
-      case 'tps':
-        return stat.averageTps !== null && stat.averageTps !== undefined && stat.averageTps > 0
-          ? -stat.averageTps
-          : Number.POSITIVE_INFINITY;
+      case 'tps': {
+        const primary = resolveModelPrimaryTps(stat);
+        return primary ? -primary.value : Number.POSITIVE_INFINITY;
+      }
       case 'duration':
         return stat.averageDurationMs > 0 ? stat.averageDurationMs : Number.POSITIVE_INFINITY;
     }
@@ -421,11 +452,121 @@ export function formatLatencyDuration(durationMs?: number | null): string {
   return remaining > 0 ? `${minutes}m ${remaining}s` : `${minutes}m`;
 }
 
+/** 解析单模型的主展示 P50 输出速率、估算标记与样本数。 */
+export function resolveModelPrimaryTps(
+  stat: ModelLatencyStat,
+): { value: number; isEstimated: boolean; sampleCount: number } | null {
+  const split = pickPrimarySplitP50Tps(
+    stat.exactP50Tps,
+    stat.exactSampleCount ?? 0,
+    stat.estimatedP50Tps,
+    stat.estimatedSampleCount ?? 0,
+  );
+  if (split) return split;
+  const fallback = stat.p50Tps ?? stat.averageTps;
+  if (fallback != null && Number.isFinite(fallback) && fallback > 0) {
+    return { value: fallback, isEstimated: false, sampleCount: stat.throughputSampleCount };
+  }
+  return null;
+}
+
+export interface SplitTpsOverview {
+  exactP50: number | null;
+  exactSamples: number;
+  estimatedP50: number | null;
+  estimatedSamples: number;
+  primary: { value: number; isEstimated: boolean; sampleCount: number } | null;
+}
+
+/** 汇总当前可见模型范围的精确样本 P50 与估算样本 P50（严格分桶不混算）。 */
+export function resolveSplitTpsSummary(
+  overview: ModelLatencyOverview | null,
+  visibleStats: ModelLatencyStat[],
+  isFiltered: boolean,
+  logs?: LatencyLogLike[],
+): SplitTpsOverview {
+  if (!isFiltered && overview) {
+    const exactSamples = overview.overallExactTpsSamples ?? 0;
+    const exactP50 = exactSamples > 0 && overview.overallExactP50Tps ? overview.overallExactP50Tps : null;
+    const estimatedSamples = overview.overallEstimatedTpsSamples ?? 0;
+    const estimatedP50 =
+      estimatedSamples > 0 && overview.overallEstimatedP50Tps ? overview.overallEstimatedP50Tps : null;
+    if (exactSamples > 0 || estimatedSamples > 0) {
+      return {
+        exactP50,
+        exactSamples,
+        estimatedP50,
+        estimatedSamples,
+        primary: pickPrimarySplitP50Tps(exactP50, exactSamples, estimatedP50, estimatedSamples),
+      };
+    }
+  }
+
+  if (!isFiltered && !overview && logs && logs.length > 0) {
+    const { exact, estimated } = splitThroughputSamples(
+      logs.filter((l) => Boolean(l.model_identity_json?.trim() || l.model_id?.trim())),
+    );
+    const exactP50 = medianOfNumbers(exact);
+    const estimatedP50 = medianOfNumbers(estimated);
+    return {
+      exactP50,
+      exactSamples: exact.length,
+      estimatedP50,
+      estimatedSamples: estimated.length,
+      primary: pickPrimarySplitP50Tps(exactP50, exact.length, estimatedP50, estimated.length),
+    };
+  }
+
+  let exactSamples = 0;
+  let estimatedSamples = 0;
+  const exactMedians: number[] = [];
+  const estMedians: number[] = [];
+  for (const stat of visibleStats) {
+    const exN = stat.exactSampleCount ?? 0;
+    if (exN > 0 && stat.exactP50Tps != null && stat.exactP50Tps > 0) {
+      exactSamples += exN;
+      exactMedians.push(stat.exactP50Tps);
+    }
+    const esN = stat.estimatedSampleCount ?? 0;
+    if (esN > 0 && stat.estimatedP50Tps != null && stat.estimatedP50Tps > 0) {
+      estimatedSamples += esN;
+      estMedians.push(stat.estimatedP50Tps);
+    }
+  }
+  const exactP50 = medianOfNumbers(exactMedians);
+  const estimatedP50 = medianOfNumbers(estMedians);
+  if (exactSamples > 0 || estimatedSamples > 0) {
+    return {
+      exactP50,
+      exactSamples,
+      estimatedP50,
+      estimatedSamples,
+      primary: pickPrimarySplitP50Tps(exactP50, exactSamples, estimatedP50, estimatedSamples),
+    };
+  }
+
+  const fallbackMedians = visibleStats
+    .map((s) => s.p50Tps ?? s.averageTps)
+    .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
+  const fallbackSamples = visibleStats.reduce((sum, s) => sum + (s.throughputSampleCount ?? 0), 0);
+  const fallbackP50 = medianOfNumbers(fallbackMedians);
+  return {
+    exactP50: fallbackP50,
+    exactSamples: fallbackP50 != null ? fallbackSamples : 0,
+    estimatedP50: null,
+    estimatedSamples: 0,
+    primary:
+      fallbackP50 != null && fallbackSamples > 0
+        ? { value: fallbackP50, isEstimated: false, sampleCount: fallbackSamples }
+        : null,
+  };
+}
+
 /** 格式化速率。 */
-export function formatLatencyTps(tps?: number | null): string {
+export function formatLatencyTps(tps?: number | null, isEstimated = false): string {
   if (tps === undefined || tps === null || tps <= 0) return '—';
   const rounded = Math.round(tps * 10) / 10;
-  return `${rounded} t/s`;
+  return `${isEstimated ? '≈' : ''}${rounded} t/s`;
 }
 
 /** 清洗模型 id。 */

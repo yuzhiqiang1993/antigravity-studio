@@ -8,6 +8,7 @@ import {
   getDurationLatencyTier,
   getFirstTokenLatencyTier,
   latencyTierColor,
+  resolveModelPrimaryTps,
   type ModelLatencyStat,
 } from '../../../../domain/model/latencyStats';
 
@@ -43,7 +44,8 @@ export function ttftValueColor(stat: ModelLatencyStat): string {
 
 /** 生成速率数值颜色。 */
 export function tpsValueColor(stat: ModelLatencyStat): string {
-  return stat.averageTps !== null && stat.averageTps !== undefined && stat.averageTps > 0
+  const primary = resolveModelPrimaryTps(stat);
+  return primary && primary.value > 0
     ? 'var(--studio-text-info, #075985)'
     : 'var(--studio-text-secondary, #334155)';
 }
@@ -71,9 +73,42 @@ export function rangeFootnoteText(
   return '--';
 }
 
-/** 速率脚注：优先展示区间，单值时回落到中位数。 */
-export function tpsFootnoteText(stat: ModelLatencyStat, medianLabel: string): string {
+/** 速率脚注：列出精确/估算分桶样本数与 P50，或回落至有效速率区间。 */
+export function tpsFootnoteText(
+  stat: ModelLatencyStat,
+  medianLabel: string,
+  exactTemplate?: string,
+  estimatedTemplate?: string,
+): string {
+  const exactSamples = stat.exactSampleCount ?? 0;
+  const estSamples = stat.estimatedSampleCount ?? 0;
+  if (exactSamples > 0 && estSamples > 0) {
+    const exText = exactTemplate
+      ? fillTemplate(exactTemplate, { count: exactSamples })
+      : `n=${exactSamples}`;
+    const esText = estimatedTemplate
+      ? fillTemplate(estimatedTemplate, { count: estSamples })
+      : `≈n=${estSamples}`;
+    const exVal = stat.exactP50Tps ? `${Math.round(stat.exactP50Tps * 10) / 10}` : '';
+    const esVal = stat.estimatedP50Tps ? `≈${Math.round(stat.estimatedP50Tps * 10) / 10}` : '';
+    if (exVal && esVal) {
+      return `${exText} (${exVal}) · ${esText} (${esVal})`;
+    }
+    return `${exText} · ${esText}`;
+  }
+
   const { minTps, maxTps, p50Tps } = stat;
+  const sampleBadge =
+    exactSamples > 0
+      ? exactTemplate
+        ? fillTemplate(exactTemplate, { count: exactSamples })
+        : `(${exactSamples})`
+      : estSamples > 0
+        ? estimatedTemplate
+          ? fillTemplate(estimatedTemplate, { count: estSamples })
+          : `(${estSamples})`
+        : '';
+
   if (
     minTps !== null &&
     minTps !== undefined &&
@@ -83,8 +118,14 @@ export function tpsFootnoteText(stat: ModelLatencyStat, medianLabel: string): st
     maxTps > 0 &&
     Math.abs(maxTps - minTps) > 0.1
   ) {
-    return `${formatLatencyTps(minTps)} ~ ${formatLatencyTps(maxTps)}`;
+    const isEst = estSamples > 0 && exactSamples === 0;
+    const prefix = isEst ? '≈' : '';
+    const minStr = `${Math.round(minTps * 10) / 10}`;
+    const maxStr = `${Math.round(maxTps * 10) / 10}`;
+    const range = `${prefix}${minStr} ~ ${maxStr} t/s`;
+    return sampleBadge ? `${sampleBadge} · ${range}` : range;
   }
+  if (sampleBadge) return sampleBadge;
   if (p50Tps !== null && p50Tps !== undefined && p50Tps > 0) {
     return `${medianLabel}: ${formatLatencyTps(p50Tps)}`;
   }
@@ -96,11 +137,10 @@ export function ttftBestValue(stat: ModelLatencyStat): number | null {
   return stat.sampleCount > 0 && stat.averageFirstTokenMs > 0 ? stat.averageFirstTokenMs : null;
 }
 
-/** 生成速率参与最优判定的取值。 */
+/** 输出速率参与最优判定的取值（按模型主 P50 比较）。 */
 export function tpsBestValue(stat: ModelLatencyStat): number | null {
-  return stat.averageTps !== null && stat.averageTps !== undefined && stat.averageTps > 0
-    ? stat.averageTps
-    : null;
+  const primary = resolveModelPrimaryTps(stat);
+  return primary && primary.value > 0 ? primary.value : null;
 }
 
 /** 会话总耗时参与最优判定的取值。 */
@@ -135,7 +175,7 @@ export const BestBadge: React.FC = () => {
   const { s } = useTranslation();
   return (
     <span
-      className="shrink-0 rounded-full border px-1.5 py-[1px] text-[9px] font-bold leading-none studio-badge-success"
+      className="shrink-0 rounded-full border px-1.5 py-[1px] text-[11px] font-bold leading-none studio-badge-success"
     >
       {s.activityModelLatencyBest}
     </span>

@@ -92,7 +92,7 @@ function CompactHeader({ options, isClusterHead, actionTier, embedded }: {
       <div className={headerColClass}>{labels?.colAccount ?? (en ? 'Account' : '实际账号')}</div>
       <div className="text-right">{labels?.colTtft ?? (en ? 'TTFT' : '首字')}</div>
       <div className="text-right">{labels?.colDuration ?? (en ? 'Duration' : '耗时')}</div>
-      <div className="text-right">{labels?.colRate ?? (en ? 'TPS' : '速率')}</div>
+      <div className="text-right whitespace-nowrap">{labels?.colRate ?? (en ? 'Out TPS' : '输出速率')}</div>
       <div className="text-right">{labels?.colCache ?? (en ? 'Cache' : '缓存')}</div>
       <div className="text-right">{labels?.colContext ?? (en ? 'Context' : '上下文')}</div>
     </div>

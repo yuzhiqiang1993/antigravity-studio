@@ -431,7 +431,12 @@ export interface ActivityStatistics {
   first_token_samples: number;
   average_tps: number;
   tps_samples: number;
+  exact_p50_tps: number;
+  exact_tps_samples: number;
+  estimated_p50_tps: number;
+  estimated_tps_samples: number;
   average_e2e_tps: number;
+  p50_e2e_tps: number;
   e2e_tps_samples: number;
   average_duration: number;
   duration_samples: number;
@@ -882,6 +887,10 @@ export interface ModelLatencyOverview {
   totalCompletedRequests: number;
   overallAvgTtft: number | null;
   overallAvgTps: number | null;
+  overallExactP50Tps?: number;
+  overallExactTpsSamples: number;
+  overallEstimatedP50Tps?: number;
+  overallEstimatedTpsSamples: number;
   overallAvgDuration: number;
   maxAvgTtft: number;
   maxAvgTps: number;
@@ -909,6 +918,10 @@ export interface ModelLatencyStat {
   maxTps: number | null;
   p50Tps: number | null;
   throughputSampleCount: number;
+  exactP50Tps?: number;
+  exactSampleCount: number;
+  estimatedP50Tps?: number;
+  estimatedSampleCount: number;
   p95MaxChunkGapMs: number;
   totalStallCount: number;
   completedCount: number;

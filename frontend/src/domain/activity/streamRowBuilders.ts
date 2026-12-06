@@ -17,9 +17,11 @@ import {
   activityModelSubtitle,
   activityResponseModel,
   activityRoutingReason,
+  activityThroughputTps,
   activityTimeParts,
   activityTokenTooltip,
   activityTotalTokens,
+  isActivitySpeedEstimated,
   parseActivityPurposeDetail,
 } from './activityRow';
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
@@ -132,6 +134,8 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   const tokenTotal = activityTotalTokens(log);
   const ctxTokens = activityContextTokens(log);
   const genTps = activityGenerationTps(log);
+  const speedEstimated = genTps != null ? isActivitySpeedEstimated(log) : false;
+  const endToEndTps = activityThroughputTps(log);
   const cost = activityCost(log, en);
 
   const strategyLabel = resolveStrategyLabel(log.routing_strategy, log.is_relayed, labels);
@@ -206,6 +210,13 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     contextBreakdown: parseContextBreakdownFromMetadata(log.extra_metadata_json),
 
     tokensPerSecond: genTps,
+    isSpeedEstimated: speedEstimated,
+    generationDurationMs:
+      log.generation_duration_ms != null && log.generation_duration_ms > 0
+        ? log.generation_duration_ms
+        : null,
+    firstChunkTokens: log.first_chunk_performance_tokens ?? null,
+    endToEndTps,
     costLabel: cost?.label || null,
     costTooltip: cost?.tooltip,
 

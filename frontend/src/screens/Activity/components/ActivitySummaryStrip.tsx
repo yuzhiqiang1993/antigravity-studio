@@ -148,7 +148,20 @@ export const ActivitySummaryStrip: React.FC<ActivitySummaryStripProps> = ({
   onDensityChange,
   onListModeChange,
 }) => {
-  const { ttftSplit, durationSplit, e2eTps, tpsValue, cacheAvailable } = resolveActivitySummaryMetrics(stats);
+  const {
+    ttftSplit,
+    durationSplit,
+    exactP50,
+    exactSamples,
+    estimatedP50,
+    estimatedSamples,
+    tpsIsEstimated,
+    tpsSampleCount,
+    e2eTps,
+    e2eSamples,
+    tpsValue,
+    cacheAvailable,
+  } = resolveActivitySummaryMetrics(stats);
 
   return (
     <ActivityMasterHeader
@@ -168,7 +181,14 @@ export const ActivitySummaryStrip: React.FC<ActivitySummaryStripProps> = ({
           stats={stats}
           ttftSplit={ttftSplit}
           tpsValue={tpsValue}
+          tpsIsEstimated={tpsIsEstimated}
+          tpsSampleCount={tpsSampleCount}
+          exactP50={exactP50}
+          exactSamples={exactSamples}
+          estimatedP50={estimatedP50}
+          estimatedSamples={estimatedSamples}
           e2eTps={e2eTps}
+          e2eSamples={e2eSamples}
           durationSplit={durationSplit}
           cacheAvailable={cacheAvailable}
           onOpenLatencyStats={onOpenLatencyStats}
