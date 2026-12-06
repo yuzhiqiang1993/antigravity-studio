@@ -83,6 +83,10 @@ export const hostApi = {
     await StudioService.migrateSharedHostEnvironment();
   },
 
+  clearHostLocalGeminiApiKey: async (hostType: string): Promise<void> => {
+    await StudioService.clearHostLocalGeminiApiKey(hostType);
+  },
+
   getHostCDPStatus: async (): Promise<HostCDPStatus[]> => {
     return (await StudioService.getHostCDPStatus()) ?? [];
   },

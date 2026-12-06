@@ -179,13 +179,28 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
+	var runtimeLocalGeminiAPIKey bool
 	if status.IsRunning {
-		var err error
-		status.ActiveEmail, err = m.readHostActiveEmailContext(ctx, hostType, scan)
-		if err != nil {
-			status.ActiveEmail = nil
-			return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", err)}
+		if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
+			email, usingLocalKey, err := m.readHostAppOrCLIStatusContext(ctx, hostType, scan)
+			if err != nil {
+				status.ActiveEmail = nil
+				return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", err)}
+			}
+			status.ActiveEmail = email
+			runtimeLocalGeminiAPIKey = usingLocalKey
+		} else {
+			var err error
+			status.ActiveEmail, err = m.readHostActiveEmailContext(ctx, hostType, scan)
+			if err != nil {
+				status.ActiveEmail = nil
+				return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", err)}
+			}
 		}
+	}
+	if status.IsInstalled && hostType == model.HostTypeApp {
+		credActive := hasLocalGeminiAPIKeyCredential(ctx)
+		status.LocalGeminiApiKeyActive, status.LocalGeminiApiKeySource = mergeLocalGeminiAPIKeySource(runtimeLocalGeminiAPIKey, credActive)
 	}
 
 	// 附加上次检测到的最新版本与更新信息
@@ -258,6 +273,30 @@ func setHostConfigurationState(status *model.HostDetailedStatus, hostType model.
 	}
 }
 
+func (m *HostManager) readHostAppOrCLIStatusContext(parent context.Context, hostType model.HostType, scan *hostScan) (*string, bool, error) {
+	var snapshots []ProcessSnapshot
+	if scan != nil {
+		snapshots = scan.processes
+	}
+	info, err := probeLanguageServerUserStatusFromSnapshotContext(parent, hostType, snapshots)
+	var runtimeLocalKey bool
+	var email *string
+	if info != nil {
+		runtimeLocalKey = info.IsUsingLocalGeminiAPIKey
+		if info.Email != "" && model.IsValidAccountEmail(info.Email) {
+			trimmed := strings.TrimSpace(info.Email)
+			email = &trimmed
+		}
+	}
+	if err == nil && email != nil {
+		return email, runtimeLocalKey, nil
+	}
+	if observed := m.observedHostEmail(hostType); observed != "" {
+		return &observed, runtimeLocalKey, nil
+	}
+	return email, runtimeLocalKey, err
+}
+
 // readHostActiveEmailContext 读取宿主运行态账号；静态凭据不作为运行态证据。
 // App / CLI 通过常驻 language_server 的 GetUserStatus 读取。
 // scan 非空时复用其进程表快照，避免重复执行 ps。
@@ -267,13 +306,7 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 		snapshots = scan.processes
 	}
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-		email, err := probeLanguageServerEmailFromSnapshotContext(parent, hostType, snapshots)
-		if err == nil && email != nil && model.IsValidAccountEmail(*email) {
-			return email, nil
-		}
-		if observed := m.observedHostEmail(hostType); observed != "" {
-			return &observed, nil
-		}
+		email, _, err := m.readHostAppOrCLIStatusContext(parent, hostType, scan)
 		return email, err
 	}
 

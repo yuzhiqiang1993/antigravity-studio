@@ -28,6 +28,7 @@ import type { HostDetailedStatus } from '../../../types';
 import type { HostKey } from '../../../domain/topology/types';
 import { HOST_ICON_SRC } from '../../../domain/topology/types';
 import { HostUpdateBadge } from './HostUpdateBadge';
+import { HostLocalApiKeyNotice } from './HostLocalApiKeyNotice';
 import { TopologyPin } from './TopologyPin';
 import { getHostMeta, getCliLaunchCommand } from '../../../domain/topology/hostMeta';
 
@@ -47,6 +48,7 @@ export interface HostChannelBayItemProps {
   onControlHost: (hostKey: HostKey, action: string) => void;
   onRefreshHost: (hostKey: HostKey) => void;
   onConfigurePath?: (hostKey: HostKey) => void;
+  onClearLocalApiKey?: (hostKey: HostKey) => void;
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
   activeRequests?: string[];
   anchorOffsets?: Map<string, number>;
@@ -71,6 +73,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
   const isRunning = host?.is_running ?? false;
   const isConnected = isInstalled && host?.integration_state === 'MANAGED';
   const restartRequired = isConnected && isRunning && Boolean(host?.restart_required);
+  const localApiKeyConflict = isConnected && Boolean(host?.local_gemini_api_key_active);
   const needsUpdate = host?.configuration_state === 'NEEDS_UPDATE';
   const version = host?.version || '';
   const hasUpdate = host?.has_update ?? false;
@@ -87,7 +90,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
       }
     });
   };
-  return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, restartRequired, needsUpdate,
+  return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, restartRequired, localApiKeyConflict, needsUpdate,
     version, hasUpdate, latestVersion, meta, updateUrl, handleCopyCliLaunch };
 }
 
@@ -196,7 +199,7 @@ function bayIdentity(props: HostChannelBayItemProps, view: BayView) {
   );
 }
 
-function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }: HostChannelBayItemProps, { s, isInstalled, isConnected, restartRequired, meta }: BayView) {
+function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }: HostChannelBayItemProps, { s, isInstalled, isConnected, restartRequired, localApiKeyConflict, meta }: BayView) {
   return (
     <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden ${isInstalled ? 'shrink-0' : 'flex-1'}`}>
       {!isInstalled ? (
@@ -229,12 +232,30 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }
           {isLoading ? (
             <RotateCw size={10} className="animate-spin text-[var(--studio-text-accent)] shrink-0" />
           ) : (
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-text-accent)] shrink-0" />
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{
+                backgroundColor: localApiKeyConflict
+                  ? 'var(--studio-badge-warning-dot, var(--studio-status-warning, #D97706))'
+                  : 'var(--studio-text-accent)',
+              }}
+            />
           )}
-          <span className="text-[var(--studio-text-accent)] font-bold shrink-0">
+          <span
+            className="font-bold shrink-0"
+            style={{
+              color: localApiKeyConflict
+                ? 'var(--studio-badge-warning-fg, #B45309)'
+                : 'var(--studio-text-accent)',
+            }}
+          >
             {s.hostConnectedLabel}
           </span>
-          {activeCount > 0 ? (
+          {localApiKeyConflict ? (
+            <span className="text-[10px] font-medium truncate" style={{ color: 'var(--studio-badge-warning-fg, #B45309)' }}>
+              {s.hostLocalApiKeyInline}
+            </span>
+          ) : activeCount > 0 ? (
             <span className="font-mono text-[var(--studio-text-secondary)] text-[10px] shrink-0">
               {s.hostActiveSessionsLabel.replace('$count', String(activeCount))}
             </span>
@@ -454,9 +475,10 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
 }
 
 export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => {
-  const { hostKey, isSelected, onSelect, activeRequests = [], anchorOffsets, sessionColors, onRequestHover } = props;
+  const { hostKey, isSelected, onSelect, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests = [], anchorOffsets, sessionColors, onRequestHover } = props;
   const view = useBayControls(props);
-  const { bayRef, isInstalled, isConnected, restartRequired } = view;
+  const { bayRef, isInstalled, isConnected, restartRequired, localApiKeyConflict } = view;
+  const hasWarningState = restartRequired || localApiKeyConflict;
   return (
     <div
       ref={bayRef}
@@ -465,7 +487,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
       className={`group relative w-full min-w-0 rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
         !isInstalled
           ? 'border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_72%,transparent)]'
-          : restartRequired
+          : hasWarningState
             ? 'border-[var(--studio-badge-warning-border)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--studio-badge-warning-fg)]'
             : isSelected
               ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface-container-high))] shadow-xs'
@@ -497,10 +519,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
           <TopologyPin
             side="right"
             top="50%"
-            ringColor={restartRequired
+            ringColor={hasWarningState
               ? 'color-mix(in srgb, var(--studio-status-warning, #D97706) 70%, transparent)'
               : 'color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)'}
-            dotColor={restartRequired ? 'var(--studio-status-warning, #D97706)' : 'var(--md-sys-color-primary)'}
+            dotColor={hasWarningState ? 'var(--studio-status-warning, #D97706)' : 'var(--md-sys-color-primary)'}
             isActive={false}
           />
         )
@@ -508,6 +530,13 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
 
       {/* 1. 头部：图标 + 标题/运行状态 + 描述/连接状态 */}
       {bayIdentity(props, view)}
+
+      {localApiKeyConflict && (
+        <HostLocalApiKeyNotice
+          disabled={actionsDisabled || isLoading}
+          onClear={onClearLocalApiKey ? () => onClearLocalApiKey(hostKey) : undefined}
+        />
+      )}
 
       {/* 2. 下部操作栏：整行展示带文字说明的操作按钮（核心操作在左，更多设置在右） */}
       <div

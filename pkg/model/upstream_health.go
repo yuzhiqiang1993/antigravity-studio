@@ -42,22 +42,25 @@ type UpstreamHealthStatus struct {
 // HostLaunchPreflightStatus 宿主拉起前模型目录预检结果状态。
 const (
 	HostLaunchPreflightOK      = "ok"
+	HostLaunchPreflightWarning = "warning"
 	HostLaunchPreflightSkipped = "skipped"
 	HostLaunchPreflightFailed  = "failed"
 )
 
 // HostLaunchPreflightResult Studio 拉起或重启已接管宿主前的模型目录预检回执。
 type HostLaunchPreflightResult struct {
-	HostType           HostType           `json:"host_type"`
-	Status             string             `json:"status"`
-	SkipReason         string             `json:"skip_reason,omitempty"`
-	ErrorKind          UpstreamHealthKind `json:"error_kind,omitempty"`
-	ErrorCategory      string             `json:"error_category,omitempty"` // node, catalog, account, unknown
-	Message            string             `json:"message,omitempty"`
-	ModelCount         int                `json:"model_count"`
-	HasCachedCatalog   bool               `json:"has_cached_catalog"`
-	ExpectedModelCount int                `json:"expected_model_count,omitempty"`
-	ObservedModelCount int                `json:"observed_model_count,omitempty"`
-	OutboundEndpoint   string             `json:"outbound_endpoint,omitempty"`
-	ReusedRecentSync   bool               `json:"reused_recent_sync,omitempty"`
+	HostType                HostType           `json:"host_type"`
+	Status                  string             `json:"status"`
+	SkipReason              string             `json:"skip_reason,omitempty"`
+	ErrorKind               UpstreamHealthKind `json:"error_kind,omitempty"`
+	ErrorCategory           string             `json:"error_category,omitempty"` // node, catalog, account, unknown
+	Message                 string             `json:"message,omitempty"`
+	ModelCount              int                `json:"model_count"`
+	HasCachedCatalog        bool               `json:"has_cached_catalog"`
+	ExpectedModelCount      int                `json:"expected_model_count,omitempty"`
+	ObservedModelCount      int                `json:"observed_model_count,omitempty"`
+	OutboundEndpoint        string             `json:"outbound_endpoint,omitempty"`
+	ReusedRecentSync        bool               `json:"reused_recent_sync,omitempty"`
+	LocalGeminiApiKeyActive bool               `json:"local_gemini_api_key_active,omitempty"`
+	LocalGeminiApiKeySource string             `json:"local_gemini_api_key_source,omitempty"`
 }

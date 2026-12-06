@@ -32,6 +32,7 @@ export interface HostChannelControls {
   onControlHost: (hostKey: HostKey, action: string) => void;
   onRefreshHost: (hostKey: HostKey) => void;
   onConfigurePath?: (hostKey: HostKey) => void;
+  onClearLocalApiKey?: (hostKey: HostKey) => void;
 }
 
 export interface HostChannelColumnProps extends HostChannelControls {
@@ -111,6 +112,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   onControlHost,
   onRefreshHost,
   onConfigurePath,
+  onClearLocalApiKey,
   onAnchorPositioned,
   anchorOffsets,
   sessionColors,
@@ -179,6 +181,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 onControlHost={onControlHost}
                 onRefreshHost={onRefreshHost}
                 onConfigurePath={onConfigurePath}
+                onClearLocalApiKey={onClearLocalApiKey}
                 onAnchorPositioned={onAnchorPositioned}
                 activeRequests={activeRequestsByHost?.[key] ?? []}
                 anchorOffsets={anchorOffsets}

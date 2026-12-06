@@ -107,8 +107,10 @@ type HostDetailedStatus struct {
 	HasUpdate          bool                     `json:"has_update"`
 	RolloutPercent     *int                     `json:"rollout_percent,omitempty"`
 	VersionUpdateURL   string                   `json:"version_update_url,omitempty"`
-	ProxyEndpoint      string                   `json:"proxy_endpoint"`
-	LastCheckedAt      int64                    `json:"last_checked_at"`
+	ProxyEndpoint           string `json:"proxy_endpoint"`
+	LastCheckedAt           int64  `json:"last_checked_at"`
+	LocalGeminiApiKeyActive bool   `json:"local_gemini_api_key_active,omitempty"`
+	LocalGeminiApiKeySource string `json:"local_gemini_api_key_source,omitempty"`
 }
 
 // HostVersionInfo 宿主组件版本更新检测结果

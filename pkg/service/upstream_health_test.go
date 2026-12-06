@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -17,6 +18,10 @@ import (
 
 func newUpstreamHealthTestService(t *testing.T, cloudCodeURL string) (*StudioService, *model.AccountInfo) {
 	t.Helper()
+	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
+		func(context.Context) (bool, error) { return false, nil },
+		func(context.Context) error { return nil },
+	))
 	t.Setenv("ANTIGRAVITY_STUDIO_DISABLE_AUTO_TASKS", "1")
 	t.Setenv(network.EnvCloudCodeURL, cloudCodeURL)
 	network.SetDefaultCloudCodeUserAgentProvider(func() string {
@@ -237,5 +242,44 @@ func TestPrepareHostLaunchPreflightFlows(t *testing.T) {
 		h.CatalogLastOnlineSyncAt <= 0 ||
 		h.FromDiskCache {
 		t.Fatalf("upstream health should recover to healthy with catalog source metadata, got %+v", h)
+	}
+}
+
+func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if strings.Contains(r.URL.Path, "fetchAvailableModels") {
+			_, _ = w.Write([]byte(`{"models":{"gemini-1":{"displayName":"G1","model":"MODEL_PLACEHOLDER_M1"}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"cloudaicompanionProject":"proj-health-1"}`))
+	}))
+	defer server.Close()
+
+	svc, _ := newUpstreamHealthTestService(t, server.URL)
+	var credPresent atomic.Bool
+	credPresent.Store(true)
+	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
+		func(context.Context) (bool, error) { return credPresent.Load(), nil },
+		func(context.Context) error {
+			credPresent.Store(false)
+			return nil
+		},
+	))
+	hm := host.NewHostManager()
+	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) { return nil, nil })
+	svc.hostManager = hm
+
+	warnRes := svc.PrepareHostLaunch(string(model.HostTypeApp))
+	if warnRes.Status != model.HostLaunchPreflightWarning || !warnRes.LocalGeminiApiKeyActive || warnRes.LocalGeminiApiKeySource != "credential" {
+		t.Fatalf("expected warning with credential conflict, got %+v", warnRes)
+	}
+
+	if err := svc.ClearHostLocalGeminiApiKey(string(model.HostTypeApp)); err != nil {
+		t.Fatalf("ClearHostLocalGeminiApiKey: %v", err)
+	}
+	okRes := svc.PrepareHostLaunch(string(model.HostTypeApp))
+	if okRes.Status != model.HostLaunchPreflightOK || okRes.LocalGeminiApiKeyActive || okRes.LocalGeminiApiKeySource != "" {
+		t.Fatalf("expected ok without local key after clear, got %+v", okRes)
 	}
 }

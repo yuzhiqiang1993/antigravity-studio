@@ -58,20 +58,52 @@ type lsCandidate struct {
 	findPorts func(context.Context, int) ([]int, error)
 }
 
+type lsUserStatusInfo struct {
+	Email                    string
+	IsUsingLocalGeminiAPIKey bool
+}
+
 func probeLanguageServerEmailFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*string, error) {
+	info, err := probeLanguageServerUserStatusFromSnapshotContext(ctx, hostType, snapshots)
+	if err != nil || info == nil || info.Email == "" {
+		return nil, err
+	}
+	email := info.Email
+	return &email, nil
+}
+
+func probeLanguageServerUserStatusFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*lsUserStatusInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
 	defer cancel()
 	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
-	return probeLanguageServerCandidateEmails(ctx, candidates, discoveryErr, requestLanguageServerUserStatusContext)
+	return probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, requestLanguageServerUserStatusInfoContext)
 }
 
 func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCandidate, discoveryErr error, request func(context.Context, lsCandidate, int) (string, error)) (*string, error) {
+	info, err := probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, func(ctx context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
+		email, err := request(ctx, c, port)
+		return lsUserStatusInfo{Email: email}, err
+	})
+	if err != nil || info == nil || info.Email == "" {
+		return nil, err
+	}
+	email := info.Email
+	return &email, nil
+}
+
+func probeLanguageServerCandidateUserStatus(
+	ctx context.Context,
+	candidates []lsCandidate,
+	discoveryErr error,
+	request func(context.Context, lsCandidate, int) (lsUserStatusInfo, error),
+) (*lsUserStatusInfo, error) {
 	failures := []error{discoveryErr}
+	var fallbackInfo *lsUserStatusInfo
 	for _, c := range candidates {
 		var candidateErrors []error
 		confirmed := false
 		tried := make(map[int]bool, len(c.Ports))
-		tryPorts := func(ports []int) (*string, error) {
+		tryPorts := func(ports []int) (*lsUserStatusInfo, error) {
 			for _, port := range ports {
 				if tried[port] {
 					continue
@@ -80,7 +112,7 @@ func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCand
 				if err := ctx.Err(); err != nil {
 					return nil, errors.Join(discoveryErr, err)
 				}
-				email, err := request(ctx, c, port)
+				info, err := request(ctx, c, port)
 				if err != nil {
 					candidateErrors = append(candidateErrors, err)
 					continue
@@ -89,14 +121,19 @@ func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCand
 				if !c.identity.cacheUnsafe {
 					lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
 				}
-				if email != "" {
-					return &email, nil
+				if info.IsUsingLocalGeminiAPIKey && fallbackInfo == nil {
+					cp := info
+					fallbackInfo = &cp
+				}
+				if info.Email != "" {
+					cp := info
+					return &cp, nil
 				}
 			}
 			return nil, nil
 		}
-		if email, err := tryPorts(c.Ports); email != nil || err != nil {
-			return email, err
+		if info, err := tryPorts(c.Ports); info != nil || err != nil {
+			return info, err
 		}
 		if !confirmed && c.findPorts != nil {
 			lsPortCache.Delete(c.identity)
@@ -104,15 +141,67 @@ func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCand
 			if err != nil {
 				candidateErrors = append(candidateErrors, err)
 			}
-			if email, reqErr := tryPorts(discovered); email != nil || reqErr != nil {
-				return email, reqErr
+			if info, reqErr := tryPorts(discovered); info != nil || reqErr != nil {
+				return info, reqErr
 			}
 		}
 		if !confirmed {
 			failures = append(failures, candidateErrors...)
 		}
 	}
+	if fallbackInfo != nil {
+		return fallbackInfo, nil
+	}
 	return nil, errors.Join(append(failures, ctx.Err())...)
+}
+
+func clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType model.HostType, snapshots []ProcessSnapshot) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
+	defer cancel()
+	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, string(hostType), snapshots)
+	if len(candidates) == 0 {
+		return false, discoveryErr
+	}
+	var clearedAny bool
+	var failures []error
+	for _, c := range candidates {
+		ok, err := clearCandidateLocalGeminiAPIKeyWithClient(ctx, c, sharedLoopbackLSClient)
+		if ok {
+			clearedAny = true
+			continue
+		}
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	if clearedAny {
+		return true, nil
+	}
+	return false, errors.Join(append(failures, discoveryErr, ctx.Err())...)
+}
+
+func clearCandidateLocalGeminiAPIKeyWithClient(ctx context.Context, c lsCandidate, client *http.Client) (bool, error) {
+	payload := []byte(`{"apiKey":""}`)
+	var failures []error
+	for _, port := range c.Ports {
+		for _, scheme := range []string{"https", "http"} {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			statusCode, _, err := DoLanguageServerConnectRPC(
+				ctx, client, scheme, port, "SetGeminiApiKey", c.CSRFToken, payload, lsMaxResponse,
+			)
+			if err == nil && statusCode >= 200 && statusCode < 300 {
+				return true, nil
+			}
+			if err != nil {
+				failures = append(failures, err)
+			} else {
+				failures = append(failures, fmt.Errorf("LS SetGeminiApiKey HTTP %d", statusCode))
+			}
+		}
+	}
+	return false, errors.Join(failures...)
 }
 
 func discoverLanguageServerCandidatesContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) ([]lsCandidate, error) {
@@ -197,17 +286,27 @@ func appendUniquePort(ports []int, port int) []int {
 }
 
 // 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限，并复用共享环回连接池。
-func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
+func requestLanguageServerUserStatusInfoContext(parent context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
 	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)
 	defer cancel()
-	return requestLanguageServerUserStatusWithClient(ctx, c, port, sharedLoopbackLSClient)
+	return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, sharedLoopbackLSClient)
+}
+
+func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
+	info, err := requestLanguageServerUserStatusInfoContext(parent, c, port)
+	return info.Email, err
 }
 
 func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (string, error) {
+	info, err := requestLanguageServerUserStatusInfoWithClient(ctx, c, port, client)
+	return info.Email, err
+}
+
+func requestLanguageServerUserStatusInfoWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (lsUserStatusInfo, error) {
 	var failures []error
 	for _, scheme := range []string{"https", "http"} {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return lsUserStatusInfo{}, err
 		}
 		statusCode, body, err := DoLanguageServerConnectRPC(
 			ctx, client, scheme, port, "GetUserStatus", c.CSRFToken, []byte(lsRequestBody), lsMaxResponse,
@@ -226,38 +325,55 @@ func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidat
 			failures = append(failures, fmt.Errorf("LS user status HTTP %d", statusCode))
 			continue
 		}
-		email, parseErr := parseLanguageServerUserStatusChecked(body)
+		info, parseErr := parseLanguageServerUserStatusInfo(body)
 		if parseErr == nil {
-			return email, nil
+			return info, nil
 		}
 		failures = append(failures, parseErr)
 	}
-	return "", errors.Join(append(failures, ctx.Err())...)
+	return lsUserStatusInfo{}, errors.Join(append(failures, ctx.Err())...)
 }
 
 func parseLanguageServerUserStatusChecked(body []byte) (string, error) {
+	info, err := parseLanguageServerUserStatusInfo(body)
+	return info.Email, err
+}
+
+func parseLanguageServerUserStatusInfo(body []byte) (lsUserStatusInfo, error) {
 	var root map[string]any
 	if err := json.Unmarshal(body, &root); err != nil {
-		return "", fmt.Errorf("invalid LS user status JSON: %w", err)
+		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status JSON: %w", err)
 	}
 	status, _ := root["userStatus"].(map[string]any)
 	if status == nil {
 		status, _ = root["user_status"].(map[string]any)
 	}
 	if status == nil {
-		return "", fmt.Errorf("LS response has no user status object")
+		return lsUserStatusInfo{}, fmt.Errorf("LS response has no user status object")
 	}
+	usingLocalKey := readJSONBoolField(status, "isUsingLocalGeminiApiKey", "is_using_local_gemini_api_key")
 	value, exists := status["email"]
 	if !exists {
-		return "", nil
+		return lsUserStatusInfo{IsUsingLocalGeminiAPIKey: usingLocalKey}, nil
 	}
 	email, ok := value.(string)
 	if !ok {
-		return "", fmt.Errorf("invalid LS user status email type")
+		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status email type")
 	}
 	email = strings.TrimSpace(email)
 	if email != "" && !emailPattern.MatchString(email) {
-		return "", fmt.Errorf("invalid LS user status email")
+		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status email")
 	}
-	return email, nil
+	return lsUserStatusInfo{Email: email, IsUsingLocalGeminiAPIKey: usingLocalKey}, nil
+}
+
+func readJSONBoolField(obj map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		if raw, exists := obj[key]; exists {
+			if b, ok := raw.(bool); ok {
+				return b
+			}
+		}
+	}
+	return false
 }

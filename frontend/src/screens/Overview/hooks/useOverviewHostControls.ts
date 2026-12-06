@@ -124,6 +124,40 @@ function useHostLaunchPreflightActions(
 ) {
   const [preflightPrompt, setPreflightPrompt] = useState<HostLaunchPreflightPrompt | null>(null);
   const [isRetryingPreflight, setIsRetryingPreflight] = useState(false);
+  const [isClearingLocalApiKey, setIsClearingLocalApiKey] = useState(false);
+
+  const handleClearLocalApiKeyAndLaunch = useCallback(async () => {
+    if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
+    const { hostKey, hostTitle, action } = preflightPrompt;
+    setIsClearingLocalApiKey(true);
+    hostOperationInFlight.current = true;
+    setOperatingHost(hostKey);
+    try {
+      await StudioApi.clearHostLocalGeminiApiKey(hostKey);
+      await useOverviewStore.getState().fetchHosts();
+      const next = await StudioApi.prepareHostLaunch(hostKey);
+      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+      if (next.status === 'failed' || next.status === 'warning') {
+        setPreflightPrompt({ hostKey, hostTitle, action, result: next });
+        return;
+      }
+      setPreflightPrompt(null);
+      void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+      await runHostProcessControl(hostKey, action, {
+        kind: 'success',
+        message: i18nRef.current.t('hostLocalApiKeyClearedNotice', { hostName: hostTitle }),
+      });
+    } catch (err) {
+      const curS = i18nRef.current.s;
+      notify.error(
+        curS.hostLocalApiKeyClearFailedNotice.replace('$error', readErrorMessage(err) || curS.commonUnknownError),
+      );
+    } finally {
+      setIsClearingLocalApiKey(false);
+      hostOperationInFlight.current = false;
+      setOperatingHost(null);
+    }
+  }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
 
   const handleRetryPreflightAndLaunch = useCallback(async () => {
     if (!preflightPrompt || isRetryingPreflight || hostOperationInFlight.current) return;
@@ -184,14 +218,16 @@ function useHostLaunchPreflightActions(
   }, [preflightPrompt, isRetryingPreflight, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
 
   const dismissPreflightPrompt = useCallback(() => {
-    if (!isRetryingPreflight) setPreflightPrompt(null);
-  }, [isRetryingPreflight]);
+    if (!isRetryingPreflight && !isClearingLocalApiKey) setPreflightPrompt(null);
+  }, [isRetryingPreflight, isClearingLocalApiKey]);
 
   return {
     preflightPrompt,
     setPreflightPrompt,
     isRetryingPreflight,
+    isClearingLocalApiKey,
     handleRetryPreflightAndLaunch,
+    handleClearLocalApiKeyAndLaunch,
     handleForceLaunchFromPreflight,
     dismissPreflightPrompt,
   };
@@ -227,6 +263,47 @@ function confirmHostControlAction(
     return;
   }
   void execute(hostKey, action);
+}
+
+function confirmClearLocalApiKeyAction(
+  hostKey: HostKey,
+  hostOperationInFlight: React.MutableRefObject<boolean>,
+  setOperatingHost: React.Dispatch<React.SetStateAction<string | null>>,
+  i18nRef: React.MutableRefObject<Pick<TranslationContext, 's' | 't'>>,
+) {
+  const curS = i18nRef.current.s;
+  const hostTitle = HOST_DISPLAY_NAME[hostKey];
+  notify.confirm({
+    title: curS.hostLocalApiKeyConfirmTitle,
+    message: curS.hostLocalApiKeyConfirmMessage.replace(/\$hostName/g, hostTitle),
+    confirmLabel: curS.hostLocalApiKeyClearBtn,
+    cancelLabel: curS.commonCancel || '取消',
+    isDestructive: true,
+    onConfirm: async () => {
+      if (hostOperationInFlight.current) return;
+      hostOperationInFlight.current = true;
+      setOperatingHost(hostKey);
+      try {
+        await StudioApi.clearHostLocalGeminiApiKey(hostKey);
+        const refreshedHosts = await useOverviewStore.getState().fetchHosts();
+        const current = Array.isArray(refreshedHosts) ? refreshedHosts.find((h) => h.type === hostKey) : undefined;
+        const msgTemplate = current?.is_running
+          ? i18nRef.current.s.hostLocalApiKeyClearedRestartNotice
+          : i18nRef.current.s.hostLocalApiKeyClearedNotice;
+        notify.success(msgTemplate.replace(/\$hostName/g, hostTitle));
+      } catch (err) {
+        notify.error(
+          i18nRef.current.s.hostLocalApiKeyClearFailedNotice.replace(
+            '$error',
+            readErrorMessage(err) || i18nRef.current.s.commonUnknownError,
+          ),
+        );
+      } finally {
+        hostOperationInFlight.current = false;
+        setOperatingHost(null);
+      }
+    },
+  });
 }
 
 function notifyHostToggleResult(
@@ -352,7 +429,7 @@ export function useHostOperations({ s, t }: TranslationContext) {
       if (isLaunchAction && !skipPreflight) {
         const check = await StudioApi.prepareHostLaunch(hostKey);
         void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-        if (check.status === 'failed') {
+        if (check.status === 'failed' || check.status === 'warning') {
           setPreflightPrompt({ hostKey, hostTitle, action, result: check });
           return;
         }
@@ -399,5 +476,10 @@ export function useHostOperations({ s, t }: TranslationContext) {
     confirmHostControlAction(hostKey, action, i18nRef.current.s, executeControlHost);
   }, [executeControlHost]);
 
-  return { operatingHost, handleToggleProxy, handleControlHost, ...restartGuide, ...preflight };
+  const handleClearLocalApiKey = useCallback((hostKey: HostKey) => {
+    if (hostOperationInFlight.current) return;
+    confirmClearLocalApiKeyAction(hostKey, hostOperationInFlight, setOperatingHost, i18nRef);
+  }, []);
+
+  return { operatingHost, handleToggleProxy, handleControlHost, handleClearLocalApiKey, ...restartGuide, ...preflight };
 }
