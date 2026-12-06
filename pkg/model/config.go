@@ -17,6 +17,19 @@ func (c AppConfig) EffectiveGoProxyPort() int {
 	return DefaultGoProxyPort
 }
 
+// NormalizeThemeMode 将应用主题模式归一为 "light" / "dark" / "system"；
+// 缺省或非法值回退默认深色 "dark"，与配置默认值及前端主题存储保持一致。
+func NormalizeThemeMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "light":
+		return "light"
+	case "system":
+		return "system"
+	default:
+		return "dark"
+	}
+}
+
 // AppConfig 对应 config.v2.json 权威规范
 type AppConfig struct {
 	SchemaVersion                   int                                `json:"schema_version"` // 固定为 2

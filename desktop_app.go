@@ -205,9 +205,13 @@ func (a *desktopApp) bindDesktopHooks() {
 			}
 		},
 		SetLightweightMode:     a.applyLightweightMode,
+		SetThemeMode:           applyNativeThemeMode,
 		SyncSessionBroadcaster: a.syncSessionBroadcaster,
 		BeforeQuit:             a.armQuitWatchdog,
 	})
+
+	// 在 App.Run 初始化原生后端前预设外观源，确保首帧窗口、Windows 标题栏按钮与 WebView 与应用主题一致。
+	applyNativeThemeMode(a.configStore.Get().ThemeMode)
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		a.armQuitWatchdog()
@@ -571,4 +575,15 @@ func (a *desktopApp) applyLightweightMode(enabled bool) {
 		tc.OnLightweightModeChanged(false)
 	}
 	a.showMainWindow()
+}
+
+func applyNativeThemeMode(mode string) {
+	switch model.NormalizeThemeMode(mode) {
+	case "light":
+		mygo.Theme.SetSource(mygo.ThemeLight)
+	case "system":
+		mygo.Theme.SetSource(mygo.ThemeSystem)
+	default:
+		mygo.Theme.SetSource(mygo.ThemeDark)
+	}
 }

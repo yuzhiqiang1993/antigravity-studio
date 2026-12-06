@@ -33,8 +33,11 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error) {
 	s.pricing.commitMu.Lock()
 	prevLang := ""
+	prevThemeMode := ""
 	if s.configStore != nil {
-		prevLang = model.NormalizeHUDLanguage(s.configStore.Get().Language)
+		prev := s.configStore.Get()
+		prevLang = model.NormalizeHUDLanguage(prev.Language)
+		prevThemeMode = model.NormalizeThemeMode(prev.ThemeMode)
 	}
 	var accounts []model.AccountInfo
 	if s.accountStore != nil {
@@ -57,6 +60,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	}
 	committed := s.configStore.Get()
 	nextLang := model.NormalizeHUDLanguage(committed.Language)
+	nextThemeMode := model.NormalizeThemeMode(committed.ThemeMode)
 	// 与提交顺序一致地同步策略，覆盖 Composer 专用保存和全量 SaveConfig；不在 Update 回调内做副作用。
 	if s.cdpManager != nil {
 		s.cdpManager.SetHUDLanguage(nextLang)
@@ -65,6 +69,11 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 		}
 	}
 	s.pricing.commitMu.Unlock()
+	if prevThemeMode != "" && prevThemeMode != nextThemeMode {
+		if hook := s.desktopHostBridge().SetThemeMode; hook != nil {
+			hook(nextThemeMode)
+		}
+	}
 	if prevLang != "" && prevLang != nextLang {
 		s.hud.EnqueuePush(s.cdpManager, "")
 	}
