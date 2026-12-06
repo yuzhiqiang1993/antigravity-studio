@@ -2,6 +2,38 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.22.1]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 新增反重力 ToS 服务可用性检测：点击「刷新全部配额」时弹出确认窗口，支持按需勾选同时执行轻量推理探针并自动记住上次选择，单号卡片「更多」菜单亦提供独立检测入口，用于识别控制面正常但推理端已被 ToS 封禁的账号；辅助推理任务命中封禁时也会及时落盘停用。
+- 新增账号卡片备注管理：完整卡片与紧凑卡片底栏均支持新增、查看、编辑与清空备注，无备注时不额外占用卡片高度；清空备注后支持底部提示条一键撤销。
+- 优化网关转发与本地扫描性能：BYOK 请求命中自定义变体时不再重复解析请求体，多宿主子代理父会话改为按文件变更增量索引并去重并发查询，宿主并发探测合并重复进程表扫描；前端进一步收窄状态订阅粒度并清理冗余事件监听。
+
+#### 修复
+- 修复 Windows 平台下应用主题未同步到原生窗口外观，导致右上角最小化、最大化与关闭按钮颜色与背景融为一体难以辨认的问题；现在应用内切换深色、浅色或跟随系统时，原生窗口外观与标题栏按钮会实时对齐。
+- 修复账号封禁申诉链接与安全验证链接的解析错配问题，避免封禁状态误判为安全验证；调整安全验证弹窗的官方客户端操作引导，并将卡片主动作更新为「刷新账号」。
+- 修复账号凭据毫秒级过期时间戳在准入判断中的边界漏洞、配额轮询停止时的潜在死锁，以及服务初始化装配竞态与模型目录键重写异常。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added Antigravity ToS availability checks: clicking "Refresh All Quotas" now shows a confirmation dialog with a remembered option to run lightweight inference probes, and each account card's "More" menu adds a single-account availability check to catch accounts whose control plane works while inference is ToS-suspended; auxiliary tasks that hit suspension now persist the status as well.
+- Added account card note management (create, view, edit, and clear) in the card footer for both full and compact layouts without adding extra vertical height when empty, with one-click undo in the snackbar after clearing.
+- Improved gateway hot-path and local scanning performance: eliminated duplicate BYOK request decoding, added mtime-based incremental indexing and in-flight deduplication for parent-session resolution, coalesced concurrent host process scans, and narrowed frontend store subscriptions while removing redundant event listeners.
+
+#### Fixed
+- Fixed Windows native window controls (minimize, maximize, and close) blending into the background because the app theme mode was not synced to the native window appearance; switching between light, dark, and system themes now keeps native chrome and caption buttons aligned.
+- Fixed misclassification between suspension appeal URLs and security verification URLs, updated verification guidance to walk through the official Antigravity client, and changed the card primary action to "Refresh Account".
+- Fixed millisecond-timestamp credential expiry edge cases during pool admission, a potential deadlock when stopping quota polling, service wiring races, and map mutation during catalog key rewrites.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.22.0]
 
 ### 🇨🇳 中文
