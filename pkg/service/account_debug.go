@@ -29,7 +29,7 @@ func debugAccountAPI(s *StudioService, accountID, endpoint, targetModel string) 
 		}
 		ctx := s.operationContext()
 		fetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
-			return refreshAccountTokenContext(s, ctx, refreshToken)
+			return refreshAccountTokenForDebugContext(s, ctx, refreshToken)
 		}, s.clientRegistry, func() string {
 			return resolveOfficialCloudCodeUserAgent(s)
 		})

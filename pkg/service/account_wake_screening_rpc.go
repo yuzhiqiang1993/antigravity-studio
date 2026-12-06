@@ -362,10 +362,19 @@ func (s *StudioService) CheckAccountAvailability(accountID string) (*model.Accou
 	return s.quotaService.CheckAccountAvailability(s.operationContext(), accountID)
 }
 
-// refreshAccountTokenContext 用 refreshToken 换取新的 accessToken，并回写到账号存储。
+// refreshAccountTokenContext 用 refreshToken 换取新的 accessToken，并回写到账号存储（同步刷新 LastRefreshedAt）。
 //
-// 供 `SyncOfficialModels` 与代理链路的 401 自动续期复用。
+// 供配额刷新、`SyncOfficialModels` 与唤醒链路的 401 自动续期复用。
 func refreshAccountTokenContext(s *StudioService, ctx context.Context, refreshToken string) (string, error) {
+	return refreshAccountTokenWithMode(s, ctx, refreshToken, true)
+}
+
+// refreshAccountTokenForDebugContext 专供开发者账号接口调试：仅原地刷新 AccessToken 与过期时间，不触碰元数据时间戳。
+func refreshAccountTokenForDebugContext(s *StudioService, ctx context.Context, refreshToken string) (string, error) {
+	return refreshAccountTokenWithMode(s, ctx, refreshToken, false)
+}
+
+func refreshAccountTokenWithMode(s *StudioService, ctx context.Context, refreshToken string, touchLastRefreshed bool) (string, error) {
 	var acc *model.AccountInfo
 	if s.accountStore != nil {
 		for _, a := range s.accountStore.GetAccounts() {
@@ -385,9 +394,18 @@ func refreshAccountTokenContext(s *StudioService, ctx context.Context, refreshTo
 		return "", err
 	}
 
-	// 仅在账号仍存在且 RefreshToken 未变更时原地更新 AccessToken 与过期时间，避免删号并发下复活已删除账号。
+	// 仅在账号仍存在且 RefreshToken 未变更时原地更新，避免删号并发下复活已删除账号。
 	if s.accountStore != nil && acc != nil {
-		if committed, saveErr := s.accountStore.UpdateAccessTokenIfPresent(acc.ID, refreshToken, accessToken, expiresAt); saveErr == nil && committed && s.eventBus != nil {
+		var (
+			committed bool
+			saveErr   error
+		)
+		if touchLastRefreshed {
+			committed, saveErr = s.accountStore.RefreshAccessTokenIfPresent(acc.ID, refreshToken, accessToken, expiresAt)
+		} else {
+			committed, saveErr = s.accountStore.UpdateAccessTokenIfPresent(acc.ID, refreshToken, accessToken, expiresAt)
+		}
+		if saveErr == nil && committed && s.eventBus != nil {
 			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 		}
 	}

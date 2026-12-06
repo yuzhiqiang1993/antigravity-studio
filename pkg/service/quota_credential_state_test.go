@@ -314,3 +314,70 @@ func TestQuotaSuccessClearsStale401EOFErrorOnActiveAccount(t *testing.T) {
 		t.Fatalf("acc-other-err LastErrorMessage = %v, want preserved %q", acc2.LastErrorMessage, otherErr)
 	}
 }
+
+// 业务链路续签成功应同步刷新 LastRefreshedAt（使过时的 401 快照不再阻塞重登判定），
+// 同时保持非凭据错误不被误清，且只读调试路径的 UpdateAccessTokenIfPresent 仍不触碰元数据时间戳。
+func TestBusinessTokenRefreshUpdatesLastRefreshedAtAndUnblocksReauth(t *testing.T) {
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewAccountStore: %v", err)
+	}
+	nonCredErr := "custom note error"
+	acc := model.AccountInfo{
+		ID:               "acc-refresh-ts",
+		Profile:          model.AccountProfile{Email: "refresh@example.com"},
+		Tokens:           model.OAuthTokens{AccessToken: "old-token", RefreshToken: "rt-1", ExpiryTimestamp: 1},
+		Status:           model.AccountStatusActive,
+		LastErrorMessage: &nonCredErr,
+		LastRefreshedAt:  500,
+	}
+	if err := accountStore.SaveAccount(acc); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+
+	stale401Msg := "HTTP 401 Unauthorized: Access Token 已失效"
+	staleSnap := &model.AccountQuotaSnapshot{
+		AccountID:    acc.ID,
+		IsError:      true,
+		ErrorMessage: &stale401Msg,
+		FetchedAt:    1000,
+	}
+	if !quota.AccountNeedsReauth(acc, staleSnap) {
+		t.Fatal("expected stale 401 snapshot newer than LastRefreshedAt to require reauth before refresh")
+	}
+
+	// 1. 调试路径只更新 token/expiry，不触碰 LastRefreshedAt
+	if committed, err := accountStore.UpdateAccessTokenIfPresent(acc.ID, "rt-1", "debug-token", 2000); err != nil || !committed {
+		t.Fatalf("UpdateAccessTokenIfPresent = (%v, %v), want (true, nil)", committed, err)
+	}
+	afterDebug, err := accountStore.GetAccount(context.Background(), acc.ID)
+	if err != nil {
+		t.Fatalf("GetAccount after debug refresh: %v", err)
+	}
+	if afterDebug.LastRefreshedAt != 500 || afterDebug.Tokens.AccessToken != "debug-token" {
+		t.Fatalf("debug refresh altered LastRefreshedAt or missed token: %+v", afterDebug)
+	}
+
+	// 2. RefreshToken 不匹配时拒绝提交
+	if committed, err := accountStore.RefreshAccessTokenIfPresent(acc.ID, "rt-stale", "biz-token", 3000); err != nil || committed {
+		t.Fatalf("RefreshAccessTokenIfPresent with mismatched refresh token = (%v, %v), want (false, nil)", committed, err)
+	}
+
+	// 3. 业务链路续签更新 AccessToken/ExpiryTimestamp/LastRefreshedAt，解除旧 401 快照的 reauth 判定，且不误清其他错误
+	if committed, err := accountStore.RefreshAccessTokenIfPresent(acc.ID, "rt-1", "biz-token", 4000); err != nil || !committed {
+		t.Fatalf("RefreshAccessTokenIfPresent = (%v, %v), want (true, nil)", committed, err)
+	}
+	afterBiz, err := accountStore.GetAccount(context.Background(), acc.ID)
+	if err != nil {
+		t.Fatalf("GetAccount after business refresh: %v", err)
+	}
+	if afterBiz.Tokens.AccessToken != "biz-token" || afterBiz.Tokens.ExpiryTimestamp != 4000 || afterBiz.LastRefreshedAt <= staleSnap.FetchedAt {
+		t.Fatalf("business refresh did not update token/LastRefreshedAt: %+v", afterBiz)
+	}
+	if afterBiz.LastErrorMessage == nil || *afterBiz.LastErrorMessage != nonCredErr {
+		t.Fatalf("business refresh unexpectedly cleared unrelated error: %v", afterBiz.LastErrorMessage)
+	}
+	if quota.AccountNeedsReauth(*afterBiz, staleSnap) {
+		t.Fatalf("expected updated LastRefreshedAt (%d) > stale snapshot (%d) to unblock reauth", afterBiz.LastRefreshedAt, staleSnap.FetchedAt)
+	}
+}

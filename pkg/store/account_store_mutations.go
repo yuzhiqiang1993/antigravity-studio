@@ -394,8 +394,18 @@ func (s *AccountStore) UpdateTokensIfUnchanged(accountID string, expected, token
 }
 
 // UpdateAccessTokenIfPresent 仅在账号仍存在且 RefreshToken 未变化时原地更新 AccessToken 与过期时间。
-// 不修改账号状态、LastRefreshedAt 或其他字段，也不复活已删除账号。
+// 不修改账号状态、LastRefreshedAt 或其他字段，也不复活已删除账号（专供只读调试链路）。
 func (s *AccountStore) UpdateAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64) (bool, error) {
+	return s.updateAccessTokenIfPresent(accountID, refreshToken, accessToken, expiresAt, false)
+}
+
+// RefreshAccessTokenIfPresent 在账号仍存在且 RefreshToken 未变化时原地更新 AccessToken、过期时间与 LastRefreshedAt。
+// 不直接改写账号状态或错误原因（状态自愈由配额恢复链路按白名单原子提交），也不复活已删除账号。
+func (s *AccountStore) RefreshAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64) (bool, error) {
+	return s.updateAccessTokenIfPresent(accountID, refreshToken, accessToken, expiresAt, true)
+}
+
+func (s *AccountStore) updateAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64, touchLastRefreshed bool) (bool, error) {
 	if accountID == "" || refreshToken == "" {
 		return false, nil
 	}
@@ -407,6 +417,9 @@ func (s *AccountStore) UpdateAccessTokenIfPresent(accountID string, refreshToken
 		}
 		accounts[idx].Tokens.AccessToken = accessToken
 		accounts[idx].Tokens.ExpiryTimestamp = expiresAt
+		if touchLastRefreshed {
+			accounts[idx].LastRefreshedAt = time.Now().UnixMilli()
+		}
 		committed = true
 		return accounts, activeID, customTags, true, nil
 	})
