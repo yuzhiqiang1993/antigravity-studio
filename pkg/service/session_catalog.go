@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -83,6 +84,17 @@ func buildSessionCatalog(s *StudioService) []model.SessionItem {
 
 // buildSessionCatalogWithStatus 保留同一次来源扫描的完整性状态，即使没有候选会话。
 func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool) {
+	if s == nil {
+		return nil, false
+	}
+	raw, incomplete := s.sessionMgr.RunCatalogScanCoalesced(func() (any, bool) {
+		return buildSessionCatalogOnceWithStatus(s)
+	})
+	items, _ := raw.([]model.SessionItem)
+	return slices.Clone(items), incomplete
+}
+
+func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, bool) {
 	summaries := make(map[string]map[string]appSessionRow)
 	references := collectSessionReferencesWithSummaries(s, summaries)
 	candidates, catalogIncomplete := collectSessionCandidatesWithSummaries(s, references, summaries)

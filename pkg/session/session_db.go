@@ -63,7 +63,24 @@ var (
 	sessionDBSigCache  = make(map[string]sessionDBSigCacheEntry)
 )
 
-const maxSessionDBMetaCacheSize = 2048
+const (
+	maxSessionDBMetaCacheSize     = 16384
+	maxSessionDBLiveStepCacheSize = 2048
+)
+
+func evictCacheFraction[K comparable, V any](cache map[K]V, maxEntries int) {
+	if len(cache) < maxEntries {
+		return
+	}
+	evictCount := max(1, len(cache)/8)
+	for k := range cache {
+		delete(cache, k)
+		evictCount--
+		if evictCount <= 0 {
+			break
+		}
+	}
+}
 
 // 会话级 sqlite 读取。
 //
@@ -224,11 +241,8 @@ func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
 func storeSessionDBMetaCache(dbFile string, entry sessionDBMetaCacheEntry) {
 	sessionDBMetaMu.Lock()
 	defer sessionDBMetaMu.Unlock()
-	if _, exists := sessionDBMetaCache[dbFile]; !exists && len(sessionDBMetaCache) >= maxSessionDBMetaCacheSize {
-		for k := range sessionDBMetaCache {
-			delete(sessionDBMetaCache, k)
-			break
-		}
+	if _, exists := sessionDBMetaCache[dbFile]; !exists {
+		evictCacheFraction(sessionDBMetaCache, maxSessionDBMetaCacheSize)
 	}
 	sessionDBMetaCache[dbFile] = entry
 }
@@ -300,8 +314,8 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 	}
 
 	sessionDBSigMu.Lock()
-	if _, exists := sessionDBSigCache[dbFile]; !exists && len(sessionDBSigCache) >= maxSessionDBMetaCacheSize {
-		clear(sessionDBSigCache)
+	if _, exists := sessionDBSigCache[dbFile]; !exists {
+		evictCacheFraction(sessionDBSigCache, maxSessionDBMetaCacheSize)
 	}
 	sessionDBSigCache[dbFile] = sessionDBSigCacheEntry{
 		dbMtimeNano: dbMtime, dbSize: dbSize,

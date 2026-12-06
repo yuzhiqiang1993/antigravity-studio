@@ -16,6 +16,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+type catalogScanFlight struct {
+	done       chan struct{}
+	result     any
+	incomplete bool
+}
+
 type titleGenerationFlight struct {
 	key    string
 	done   chan struct{}
@@ -34,6 +40,7 @@ const (
 	sessionTitlePositiveCacheTTL = 5 * time.Second
 	sessionTitleNegativeCacheTTL = 2 * time.Second
 	sessionTitleMaxCacheEntries  = 2048
+	maxSubagentMarkerCacheSize   = 16384
 )
 
 type cachedSessionTitle struct {
@@ -61,6 +68,40 @@ type SessionCoordinator struct {
 	titleRunMu          sync.Mutex
 	titleInFlightSem    chan struct{}
 	titleActiveSessions map[string]*titleGenerationFlight
+
+	catalogMu     sync.Mutex
+	catalogFlight *catalogScanFlight
+}
+
+// RunCatalogScanCoalesced 合并同一服务实例上并发的在途目录扫描，避免多路调用叠加读盘；
+// 不缓存已完成结果，确保串行调用始终反映最新磁盘状态。
+func (c *SessionCoordinator) RunCatalogScanCoalesced(fn func() (any, bool)) (any, bool) {
+	if c == nil {
+		return fn()
+	}
+	c.catalogMu.Lock()
+	if f := c.catalogFlight; f != nil {
+		c.catalogMu.Unlock()
+		<-f.done
+		return f.result, f.incomplete
+	}
+	f := &catalogScanFlight{done: make(chan struct{})}
+	c.catalogFlight = f
+	c.catalogMu.Unlock()
+
+	defer func() {
+		c.catalogMu.Lock()
+		if c.catalogFlight == f {
+			c.catalogFlight = nil
+		}
+		c.catalogMu.Unlock()
+		close(f.done)
+	}()
+
+	res, incomplete := fn()
+	f.result = res
+	f.incomplete = incomplete
+	return res, incomplete
 }
 
 func (c *SessionCoordinator) Now() time.Time {
@@ -115,8 +156,15 @@ func (c *SessionCoordinator) TranscriptHasSubagentMarker(path string) bool {
 	if c.subagentMarkerCache == nil {
 		c.subagentMarkerCache = make(map[string]subagentMarkerCacheEntry)
 	}
-	if len(c.subagentMarkerCache) >= 2048 {
-		clear(c.subagentMarkerCache)
+	if _, exists := c.subagentMarkerCache[path]; !exists && len(c.subagentMarkerCache) >= maxSubagentMarkerCacheSize {
+		evict := max(1, len(c.subagentMarkerCache)/8)
+		for k := range c.subagentMarkerCache {
+			delete(c.subagentMarkerCache, k)
+			evict--
+			if evict <= 0 {
+				break
+			}
+		}
 	}
 	c.subagentMarkerCache[path] = subagentMarkerCacheEntry{
 		mtimeNano: mtimeNano,

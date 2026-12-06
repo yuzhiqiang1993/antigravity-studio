@@ -2282,3 +2282,41 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 		}
 	})
 }
+
+func TestConversationChangeSignatureIgnoresSHMChanges(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "conversations", "11111111-1111-4111-8111-111111111111.db")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dbPath, []byte("sqlite-db-content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	baseSig := conversationChangeSignatureWithInfo(dbPath, nil)
+	shmPath := dbPath + "-shm"
+	if err := os.WriteFile(shmPath, []byte("shm-index-1"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	afterSHMCreate := conversationChangeSignatureWithInfo(dbPath, nil)
+	if afterSHMCreate != baseSig {
+		t.Fatalf("creating -shm changed signature: got %d want %d", afterSHMCreate, baseSig)
+	}
+
+	if err := os.WriteFile(shmPath, []byte("shm-index-updated-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	afterSHMUpdate := conversationChangeSignatureWithInfo(dbPath, nil)
+	if afterSHMUpdate != baseSig {
+		t.Fatalf("updating -shm changed signature: got %d want %d", afterSHMUpdate, baseSig)
+	}
+
+	walPath := dbPath + "-wal"
+	if err := os.WriteFile(walPath, []byte("wal-commit-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	afterWAL := conversationChangeSignatureWithInfo(dbPath, nil)
+	if afterWAL == baseSig {
+		t.Fatalf("updating -wal did not change signature: %d", afterWAL)
+	}
+}
