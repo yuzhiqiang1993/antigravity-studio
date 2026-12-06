@@ -133,7 +133,9 @@ function OverviewDialogs({
           hostName={hostOps.preflightPrompt.hostTitle}
           result={hostOps.preflightPrompt.result}
           isRetrying={hostOps.isRetryingPreflight}
+          isClearingLocalApiKey={hostOps.isClearingLocalApiKey}
           onRetryAndLaunch={() => { void hostOps.handleRetryPreflightAndLaunch(); }}
+          onClearLocalApiKeyAndLaunch={() => { void hostOps.handleClearLocalApiKeyAndLaunch(); }}
           onForceLaunch={() => { void hostOps.handleForceLaunchFromPreflight(); }}
           onOpenNetworkSettings={onOpenNetworkSettings}
           onOpenAccounts={onNavigateTab ? () => onNavigateTab('accounts') : undefined}
@@ -243,6 +245,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           onControlHost={hostOps.handleControlHost}
           onRefreshHost={handleRefreshHost}
           onConfigurePath={configurePath}
+          onClearLocalApiKey={hostOps.handleClearLocalApiKey}
         />
 
         {/* 外部环境变量冲突预警条 */}

@@ -471,6 +471,28 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	return res, err
 }
 
+// ClearHostLocalGeminiApiKey 显式清除宿主（当前支持 Antigravity App）的本地 Gemini API Key（运行中 LS + 系统凭据），并刷新宿主状态。
+func (s *StudioService) ClearHostLocalGeminiApiKey(hostType string) error {
+	if s.hostManager == nil {
+		return nil
+	}
+	ctx := s.operationContext()
+	if err := s.hostManager.ClearLocalGeminiAPIKeyContext(ctx, model.HostType(hostType)); err != nil {
+		return err
+	}
+	syncHostCustomPaths(s)
+	port := s.gatewayPort()
+	s.hostManager.InvalidateDetectCache()
+	status, _ := s.hostManager.DetectHostContext(ctx, model.HostType(hostType), port)
+	s.hostRoutes.EnrichSingle(&status, port)
+	mergeObservedHosts(s, []model.HostDetailedStatus{status})
+	s.hud.RecordObservedHostStatuses([]model.HostDetailedStatus{status}, s.proxyServer, s.cdpManager)
+	if s.eventBus != nil {
+		s.eventBus.EmitHostStatusChanged(toHostStatusEvent(status, port))
+	}
+	return nil
+}
+
 // MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。
 func (s *StudioService) MigrateSharedHostEnvironment() error {
 	store := s.ownership()

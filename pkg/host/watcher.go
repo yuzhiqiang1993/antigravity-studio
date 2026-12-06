@@ -173,7 +173,9 @@ func hostStatusSignature(host model.HostDetailedStatus) string {
 		configPath + "|" +
 		host.Version + "|" +
 		host.LatestVersion + "|" +
-		boolMark(host.HasUpdate)
+		boolMark(host.HasUpdate) + "|" +
+		boolMark(host.LocalGeminiApiKeyActive) + "|" +
+		host.LocalGeminiApiKeySource
 }
 
 func boolMark(value bool) string {

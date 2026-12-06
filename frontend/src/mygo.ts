@@ -732,6 +732,8 @@ export interface HostDetailedStatus {
   version_update_url?: string;
   proxy_endpoint: string;
   last_checked_at: number;
+  local_gemini_api_key_active?: boolean;
+  local_gemini_api_key_source?: string;
 }
 
 /** HostExperimentsConfig 控制本地网关对宿主 /v1internal:listExperiments 响应的实验标志覆写规则。 */
@@ -768,6 +770,8 @@ export interface HostLaunchPreflightResult {
   observed_model_count?: number;
   outbound_endpoint?: string;
   reused_recent_sync?: boolean;
+  local_gemini_api_key_active?: boolean;
+  local_gemini_api_key_source?: string;
 }
 
 /** HostProxyToggleResult 返回接入/断开操作后的即时生效结论，供界面区分热生效与重启引导。 */
@@ -1805,6 +1809,10 @@ export const StudioService = {
   /** CleanInvalidAccounts 清理所有错误或过期的失效账号 */
   cleanInvalidAccounts(): Promise<number> {
     return call("StudioService.CleanInvalidAccounts");
+  },
+  /** ClearHostLocalGeminiApiKey 显式清除宿主（当前支持 Antigravity App）的本地 Gemini API Key（运行中 LS + 系统凭据），并刷新宿主状态。 */
+  clearHostLocalGeminiApiKey(hostType: string): Promise<void> {
+    return call("StudioService.ClearHostLocalGeminiApiKey", hostType);
   },
   /** ClearIgnoredVersion 清除已忽略的版本，下次检查更新时重新提示。 */
   clearIgnoredVersion(): Promise<void> {

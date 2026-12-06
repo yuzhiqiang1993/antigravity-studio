@@ -367,6 +367,13 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	scanProcesses := m.scanProcessesHook
 	if scanProcesses == nil {
 		probe := m.probe
+		if probe == nil {
+			return &hostScan{
+				ctx:            parent,
+				pidsByType:     make(map[model.HostType][]int, 4),
+				ownershipStore: m.ownership(),
+			}, nil
+		}
 		if runtime.GOOS == "darwin" && len(candidates) > 0 {
 			copy := *probe
 			copy.darwinCandidates = candidates

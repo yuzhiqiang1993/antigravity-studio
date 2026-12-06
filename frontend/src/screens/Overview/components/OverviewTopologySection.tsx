@@ -238,6 +238,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   onControlHost = NOOP_CONTROL_HOST,
   onRefreshHost = NOOP_REFRESH_HOST,
   onConfigurePath,
+  onClearLocalApiKey,
   onViewAllLogs,
   className,
 }) => {
@@ -295,6 +296,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         onControlHost={onControlHost}
         onRefreshHost={onRefreshHost}
         onConfigurePath={onConfigurePath}
+        onClearLocalApiKey={onClearLocalApiKey}
         onCopyAddress={onCopyAddress}
       />
 

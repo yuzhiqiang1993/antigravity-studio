@@ -36,12 +36,18 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 		return result
 	}
 
+	var localKeyActive bool
+	var localKeySource string
+	if ht == model.HostTypeApp && s.hostManager != nil {
+		localKeyActive, localKeySource = s.hostManager.DetectLocalGeminiAPIKeyContext(s.operationContext(), ht)
+	}
+
 	// 2. 当前尚无可用官方目录账号（未登录或未录入）时不阻断首次拉起登录。
 	_ = effectiveOfficialCatalogHost(s)
 	source := officialCatalogSource(s)
 	if _, err := resolveOfficialCatalogAccount(s, source.Host); err != nil {
 		result.SkipReason = "no_catalog_account"
-		return result
+		return applyLocalGeminiAPIKeyPreflight(result, localKeyActive, localKeySource)
 	}
 
 	// 3. 短窗口复用：15 秒内同源刚实时在线同步成功且节点健康，避免连点重复请求。
@@ -53,7 +59,7 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 			result.ModelCount = cachedCount
 			result.HasCachedCatalog = true
 			result.ReusedRecentSync = true
-			return result
+			return applyLocalGeminiAPIKeyPreflight(result, localKeyActive, localKeySource)
 		}
 	}
 
@@ -63,7 +69,7 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	defer cancel()
 
 	if err := syncOfficialModels(s, ctx); err != nil {
-		return buildFailedLaunchPreflightResult(s, result, err)
+		return applyLocalGeminiAPIKeyPreflight(buildFailedLaunchPreflightResult(s, result, err), localKeyActive, localKeySource)
 	}
 
 	modelCount := 0
@@ -73,7 +79,20 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	result.Status = model.HostLaunchPreflightOK
 	result.ModelCount = modelCount
 	result.HasCachedCatalog = modelCount > 0
-	return result
+	return applyLocalGeminiAPIKeyPreflight(result, localKeyActive, localKeySource)
+}
+
+func applyLocalGeminiAPIKeyPreflight(res model.HostLaunchPreflightResult, active bool, source string) model.HostLaunchPreflightResult {
+	if !active {
+		return res
+	}
+	res.LocalGeminiApiKeyActive = true
+	res.LocalGeminiApiKeySource = source
+	if res.Status == model.HostLaunchPreflightOK ||
+		(res.Status == model.HostLaunchPreflightSkipped && res.SkipReason == "no_catalog_account") {
+		res.Status = model.HostLaunchPreflightWarning
+	}
+	return res
 }
 
 func buildFailedLaunchPreflightResult(

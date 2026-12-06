@@ -10,7 +10,9 @@ export interface HostLaunchPreflightDialogProps {
   hostName: string;
   result: HostLaunchPreflightResult;
   isRetrying: boolean;
+  isClearingLocalApiKey?: boolean;
   onRetryAndLaunch: () => void;
+  onClearLocalApiKeyAndLaunch?: () => void;
   onForceLaunch: () => void;
   onOpenNetworkSettings?: () => void;
   onOpenAccounts?: () => void;
@@ -67,110 +69,167 @@ function resolvePreflightDetail(
   }
 }
 
-/**
- * 从 Studio 启动或重启已接管宿主前，官方模型目录拉取失败时的决策弹窗。
- *
- * 提供三条清晰路径：重试并启动 / 前往网络排查（或账号管理） / 仍要启动（兜底逃生舱）。
- */
+interface PreflightActionsProps {
+  isBusy: boolean;
+  isRetrying: boolean;
+  isClearingLocalApiKey: boolean;
+  isLocalKeyWarningOnly: boolean;
+  forceLabel: string;
+  secondaryLabel: string;
+  hasSecondaryNavigate: boolean;
+  hasClearAction: boolean;
+  onForceLaunch: () => void;
+  onSecondaryNavigate: () => void;
+  onRetryAndLaunch: () => void;
+  onClearLocalApiKeyAndLaunch?: () => void;
+}
+
+const PreflightDialogActions: React.FC<PreflightActionsProps> = ({
+  isBusy,
+  isRetrying,
+  isClearingLocalApiKey,
+  isLocalKeyWarningOnly,
+  forceLabel,
+  secondaryLabel,
+  hasSecondaryNavigate,
+  hasClearAction,
+  onForceLaunch,
+  onSecondaryNavigate,
+  onRetryAndLaunch,
+  onClearLocalApiKeyAndLaunch,
+}) => {
+  const { s } = useTranslation();
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2">
+      <button
+        type="button"
+        disabled={isBusy}
+        onClick={onForceLaunch}
+        className="cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {forceLabel}
+      </button>
+      <div className="flex items-center gap-2">
+        {!isLocalKeyWarningOnly && hasSecondaryNavigate && (
+          <StudioButton variant="outlined" size="md" disabled={isBusy} onClick={onSecondaryNavigate}>
+            {secondaryLabel}
+          </StudioButton>
+        )}
+        {isLocalKeyWarningOnly && hasClearAction && onClearLocalApiKeyAndLaunch ? (
+          <StudioButton
+            variant="primary"
+            size="md"
+            disabled={isBusy}
+            onClick={onClearLocalApiKeyAndLaunch}
+            icon={isClearingLocalApiKey ? <Loader2 size={14} className="animate-spin" /> : undefined}
+          >
+            {isClearingLocalApiKey ? s.hostLaunchPreflightClearingAndLaunching : s.hostLaunchPreflightClearAndLaunch}
+          </StudioButton>
+        ) : (
+          <StudioButton
+            variant="primary"
+            size="md"
+            disabled={isBusy}
+            onClick={onRetryAndLaunch}
+            icon={isRetrying ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+          >
+            {isRetrying ? s.hostLaunchPreflightRetrying : s.hostLaunchPreflightRetryAndLaunch}
+          </StudioButton>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** 从 Studio 启动或重启已接管宿主前，预检告警/阻断时的决策弹窗。 */
 export const HostLaunchPreflightDialog: React.FC<HostLaunchPreflightDialogProps> = ({
   hostName,
   result,
   isRetrying,
+  isClearingLocalApiKey = false,
   onRetryAndLaunch,
+  onClearLocalApiKeyAndLaunch,
   onForceLaunch,
   onOpenNetworkSettings,
   onOpenAccounts,
   onDismiss,
 }) => {
   const { s, t } = useTranslation();
-  const isAccountIssue = result.error_category === 'account';
-  const isCatalogIssue = result.error_category === 'catalog' || result.error_kind === 'catalog_incomplete';
+  const isBusy = isRetrying || isClearingLocalApiKey;
+  const hasLocalKeyConflict = Boolean(result.local_gemini_api_key_active);
+  const isLocalKeyWarningOnly = result.status === 'warning' && hasLocalKeyConflict;
+  const isAccountIssue = !isLocalKeyWarningOnly && result.error_category === 'account';
+  const isCatalogIssue = !isLocalKeyWarningOnly && (result.error_category === 'catalog' || result.error_kind === 'catalog_incomplete');
 
-  const title = isAccountIssue
-    ? t('hostLaunchPreflightTitleAccount', { hostName })
-    : isCatalogIssue
-      ? t('hostLaunchPreflightTitleCatalog', { hostName })
-      : t('hostLaunchPreflightTitleNode', { hostName });
+  const title = isLocalKeyWarningOnly
+    ? t('hostLaunchPreflightTitleLocalKey', { hostName })
+    : isAccountIssue
+      ? t('hostLaunchPreflightTitleAccount', { hostName })
+      : isCatalogIssue
+        ? t('hostLaunchPreflightTitleCatalog', { hostName })
+        : t('hostLaunchPreflightTitleNode', { hostName });
 
-  const detail = resolvePreflightDetail(hostName, result, s, t);
-  const riskText = isAccountIssue
-    ? s.hostLaunchPreflightRiskAccount
+  const detail = isLocalKeyWarningOnly
+    ? { variant: 'warning' as const, headline: s.hostLaunchPreflightHeadlineLocalKey, detail: t('hostLaunchPreflightDescLocalKey', { hostName }) }
+    : resolvePreflightDetail(hostName, result, s, t);
+  const riskText = isLocalKeyWarningOnly
+    ? ''
+    : isAccountIssue
+      ? s.hostLaunchPreflightRiskAccount
+      : result.has_cached_catalog
+        ? t('hostLaunchPreflightRiskWithCache', { hostName, count: result.model_count })
+        : t('hostLaunchPreflightRiskNoCache', { hostName });
+  const forceLabel = isLocalKeyWarningOnly
+    ? s.hostLaunchPreflightForceLocalKey
     : result.has_cached_catalog
-      ? t('hostLaunchPreflightRiskWithCache', { hostName, count: result.model_count })
-      : t('hostLaunchPreflightRiskNoCache', { hostName });
-
-  const forceLabel = result.has_cached_catalog
-    ? s.hostLaunchPreflightForceWithCache
-    : s.hostLaunchPreflightForceNoCache;
-
+      ? s.hostLaunchPreflightForceWithCache
+      : s.hostLaunchPreflightForceNoCache;
   const secondaryNavigate = isAccountIssue ? onOpenAccounts : onOpenNetworkSettings;
-  const secondaryLabel = isAccountIssue
-    ? s.hostLaunchPreflightGoAccounts
-    : s.hostLaunchPreflightGoNetwork;
+  const secondaryLabel = isAccountIssue ? s.hostLaunchPreflightGoAccounts : s.hostLaunchPreflightGoNetwork;
 
   return (
     <StudioDialogScaffold
       title={title}
       onDismiss={onDismiss}
       maxWidth={480}
-      icon={
-        <AlertTriangle
-          size={18}
-          style={{
-            color:
-              detail.variant === 'warning'
-                ? 'var(--studio-status-warning, #B45309)'
-                : 'var(--studio-status-error, #B91C1C)',
-          }}
-        />
-      }
+      icon={<AlertTriangle size={18} style={{ color: detail.variant === 'warning' ? 'var(--studio-status-warning, #B45309)' : 'var(--studio-status-error, #B91C1C)' }} />}
       actions={
-        <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={isRetrying}
-            onClick={onForceLaunch}
-            className="cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {forceLabel}
-          </button>
-
-          <div className="flex items-center gap-2">
-            {secondaryNavigate && (
-              <StudioButton
-                variant="outlined"
-                size="md"
-                disabled={isRetrying}
-                onClick={() => {
-                  onDismiss();
-                  secondaryNavigate();
-                }}
-              >
-                {secondaryLabel}
-              </StudioButton>
-            )}
-            <StudioButton
-              variant="primary"
-              size="md"
-              disabled={isRetrying}
-              onClick={onRetryAndLaunch}
-              icon={isRetrying ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-            >
-              {isRetrying ? s.hostLaunchPreflightRetrying : s.hostLaunchPreflightRetryAndLaunch}
-            </StudioButton>
-          </div>
-        </div>
+        <PreflightDialogActions
+          isBusy={isBusy}
+          isRetrying={isRetrying}
+          isClearingLocalApiKey={isClearingLocalApiKey}
+          isLocalKeyWarningOnly={isLocalKeyWarningOnly}
+          forceLabel={forceLabel}
+          secondaryLabel={secondaryLabel}
+          hasSecondaryNavigate={Boolean(secondaryNavigate)}
+          hasClearAction={Boolean(onClearLocalApiKeyAndLaunch)}
+          onForceLaunch={onForceLaunch}
+          onSecondaryNavigate={() => { onDismiss(); secondaryNavigate?.(); }}
+          onRetryAndLaunch={onRetryAndLaunch}
+          onClearLocalApiKeyAndLaunch={onClearLocalApiKeyAndLaunch}
+        />
       }
     >
       <div className="space-y-3">
         <StudioInlineAlert variant={detail.variant} title={detail.headline}>
           <div>{detail.detail}</div>
-          {result.message && result.message !== detail.detail && (
+          {!isLocalKeyWarningOnly && result.message && result.message !== detail.detail && (
             <div className="mt-1 break-all font-mono text-[11px] opacity-80">{result.message}</div>
           )}
         </StudioInlineAlert>
-
-        <p className="text-xs leading-relaxed text-[var(--studio-text-secondary)]">{riskText}</p>
+        {!isLocalKeyWarningOnly && hasLocalKeyConflict && (
+          <StudioInlineAlert variant="warning" title={s.hostLaunchPreflightHeadlineLocalKey}>
+            <div>{t('hostLaunchPreflightDescLocalKey', { hostName })}</div>
+            {onClearLocalApiKeyAndLaunch && (
+              <div className="mt-2">
+                <StudioButton variant="outlined" size="sm" disabled={isBusy} onClick={onClearLocalApiKeyAndLaunch}>
+                  {isClearingLocalApiKey ? s.hostLaunchPreflightClearingAndLaunching : s.hostLocalApiKeyClearBtn}
+                </StudioButton>
+              </div>
+            )}
+          </StudioInlineAlert>
+        )}
+        {riskText && <p className="text-xs leading-relaxed text-[var(--studio-text-secondary)]">{riskText}</p>}
       </div>
     </StudioDialogScaffold>
   );
