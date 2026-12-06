@@ -203,7 +203,8 @@ func extractTranscriptTitle(obj map[string]any) string {
 		if line == "" {
 			continue
 		}
-		return TruncateRunes(line, 50)
+		// 标题会进入长寿命缓存，短首行也要脱离整段提示词的底层存储。
+		return strings.Clone(TruncateRunes(line, 50))
 	}
 	return ""
 }

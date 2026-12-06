@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 type catalogScanFlight struct {
 	done       chan struct{}
-	result     any
+	result     []model.SessionItem
 	incomplete bool
 }
 
@@ -75,7 +76,7 @@ type SessionCoordinator struct {
 
 // RunCatalogScanCoalesced 合并同一服务实例上并发的在途目录扫描，避免多路调用叠加读盘；
 // 不缓存已完成结果，确保串行调用始终反映最新磁盘状态。
-func (c *SessionCoordinator) RunCatalogScanCoalesced(fn func() (any, bool)) (any, bool) {
+func (c *SessionCoordinator) RunCatalogScanCoalesced(fn func() ([]model.SessionItem, bool)) ([]model.SessionItem, bool) {
 	if c == nil {
 		return fn()
 	}
