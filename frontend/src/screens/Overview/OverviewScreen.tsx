@@ -135,7 +135,7 @@ function OverviewDialogs({
           isRetrying={hostOps.isRetryingPreflight}
           isClearingLocalApiKey={hostOps.isClearingLocalApiKey}
           onRetryAndLaunch={() => { void hostOps.handleRetryPreflightAndLaunch(); }}
-          onClearLocalApiKeyAndLaunch={() => { void hostOps.handleClearLocalApiKeyAndLaunch(); }}
+          onClearLocalApiKey={(launchAfterClear) => { void hostOps.handleClearPreflightLocalApiKey(launchAfterClear); }}
           onForceLaunch={() => { void hostOps.handleForceLaunchFromPreflight(); }}
           onOpenNetworkSettings={onOpenNetworkSettings}
           onOpenAccounts={onNavigateTab ? () => onNavigateTab('accounts') : undefined}

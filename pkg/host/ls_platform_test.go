@@ -524,6 +524,7 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 }
 
 func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
+	t.Cleanup(SetLocalGeminiAPIKeyCredentialHooksForTest(func(context.Context) (bool, error) { return true, nil }, nil))
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -552,6 +553,9 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 	}
 	status, err := manager.DetectHostContext(context.Background(), model.HostTypeApp, 8321)
 	var accountErr *hostAccountProbeError
+	if !status.LocalGeminiApiKeyActive || status.LocalGeminiApiKeySource != "credential" {
+		t.Fatalf("account failure hid credential conflict: %+v", status)
+	}
 	if !errors.As(err, &accountErr) {
 		t.Fatalf("account error lost instead of reaching sync: %v", err)
 	}

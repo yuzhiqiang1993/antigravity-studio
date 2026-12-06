@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -474,21 +475,26 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 // ClearHostLocalGeminiApiKey 显式清除宿主（当前支持 Antigravity App）的本地 Gemini API Key（运行中 LS + 系统凭据），并刷新宿主状态。
 func (s *StudioService) ClearHostLocalGeminiApiKey(hostType string) error {
 	if s.hostManager == nil {
-		return nil
+		return errors.New("宿主管理器不可用")
 	}
+	syncHostCustomPaths(s)
 	ctx := s.operationContext()
 	if err := s.hostManager.ClearLocalGeminiAPIKeyContext(ctx, model.HostType(hostType)); err != nil {
 		return err
 	}
-	syncHostCustomPaths(s)
 	port := s.gatewayPort()
-	s.hostManager.InvalidateDetectCache()
-	status, _ := s.hostManager.DetectHostContext(ctx, model.HostType(hostType), port)
+	status, err := s.hostManager.DetectHostContext(ctx, model.HostType(hostType), port)
+	if err != nil {
+		return err
+	}
 	s.hostRoutes.EnrichSingle(&status, port)
 	mergeObservedHosts(s, []model.HostDetailedStatus{status})
 	s.hud.RecordObservedHostStatuses([]model.HostDetailedStatus{status}, s.proxyServer, s.cdpManager)
 	if s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(toHostStatusEvent(status, port))
+	}
+	if status.LocalGeminiApiKeyActive {
+		return errors.New("仍检测到本地 Gemini API Key，请在宿主的 Manage API Key 中检查")
 	}
 	return nil
 }

@@ -3,11 +3,13 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -114,6 +116,10 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 
 	mgr := NewHostManager()
 	mgr.SetProcessScanner(func(context.Context) ([]ProcessSnapshot, error) { return nil, nil })
+	scan, err := mgr.scanHostsContext(ctx)
+	if err != nil || scan.processes == nil || len(scan.processes) != 0 {
+		t.Fatalf("empty scan must remain authoritative: scan=%v err=%v", scan, err)
+	}
 
 	if err := mgr.ClearLocalGeminiAPIKeyContext(ctx, model.HostTypeApp); err != nil {
 		t.Fatalf("ClearLocalGeminiAPIKeyContext: %v", err)
@@ -143,5 +149,32 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 		if active != tc.wantActive || source != tc.wantSource {
 			t.Fatalf("merge(%v, %v) = (%v, %q), want (%v, %q)", tc.runtime, tc.cred, active, source, tc.wantActive, tc.wantSource)
 		}
+	}
+}
+
+func TestLocalGeminiAPIKeyClearReportsPartialFailure(t *testing.T) {
+	mgr := NewHostManager()
+	scanErr := errors.New("scan unavailable")
+	deleteErr := errors.New("credential store unavailable")
+	for _, tc := range []struct {
+		name               string
+		processes          []ProcessSnapshot
+		scanErr, deleteErr error
+		wantRuntimeFailure bool
+	}{
+		{"credential deletion failed", nil, nil, deleteErr, false},
+		{"runtime scan failed", nil, scanErr, nil, true},
+		{"runtime and credential failed", nil, scanErr, deleteErr, true},
+		{"runtime inaccessible", []ProcessSnapshot{{PID: 42, CommandLine: "/opt/antigravity/resources/bin/language_server"}}, nil, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr.SetProcessScanner(func(context.Context) ([]ProcessSnapshot, error) { return tc.processes, tc.scanErr })
+			var deleted bool
+			t.Cleanup(SetLocalGeminiAPIKeyCredentialHooksForTest(nil, func(context.Context) error { deleted = true; return tc.deleteErr }))
+			err := mgr.ClearLocalGeminiAPIKeyContext(context.Background(), model.HostTypeApp)
+			if !deleted || err == nil || (tc.scanErr != nil && !errors.Is(err, tc.scanErr)) || (tc.deleteErr != nil && !errors.Is(err, tc.deleteErr)) || strings.Contains(err.Error(), "Manage API Key") != tc.wantRuntimeFailure {
+				t.Fatalf("deleted=%t, clear error=%v", deleted, err)
+			}
+		})
 	}
 }
