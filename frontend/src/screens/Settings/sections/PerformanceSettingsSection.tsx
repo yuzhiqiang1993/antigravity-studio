@@ -1,12 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { Activity, Cpu, MemoryStick, RefreshCw, Settings2 } from 'lucide-react';
+import { Activity, Cpu, Feather, MemoryStick, RefreshCw, Settings2 } from 'lucide-react';
 import type { RuntimePerformanceSnapshot } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/usePageVisibility';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
 export interface PerformanceSettingsSectionProps {
   enabled: boolean;
@@ -17,6 +19,8 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
   const { s } = useTranslation();
   const [snapshot, setSnapshot] = useState<RuntimePerformanceSnapshot | null>(null);
   const [isTrimming, setIsTrimming] = useState(false);
+  const [isTogglingLightweight, setIsTogglingLightweight] = useState(false);
+  const lightweightMode = useConfigStore((st) => Boolean(st.config?.lightweight_mode));
   const isPageVisible = usePageVisibility();
 
   const loadSnapshot = useCallback(async () => {
@@ -52,9 +56,39 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
     }
   };
 
+  const handleToggleLightweight = async (nextEnabled: boolean) => {
+    if (isTogglingLightweight) return;
+    setIsTogglingLightweight(true);
+    try {
+      await StudioApi.setLightweightMode(nextEnabled);
+      if (!nextEnabled) {
+        notify.success(s.settingsLightweightModeDisabledNotice);
+      }
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || s.commonError);
+    } finally {
+      setIsTogglingLightweight(false);
+    }
+  };
+
   return (
     <SettingsCard title={s.settingsPerfRealtimeTitle} icon={<Activity size={18} />}>
       <PerformanceResourcePanels snapshot={snapshot} />
+
+      <SettingsDivider />
+      <div className="py-1">
+        <SettingRow
+          icon={<Feather size={18} />}
+          title={s.settingsLightweightModeTitle}
+          description={s.settingsLightweightModeDesc}
+        >
+          <StudioSwitch
+            checked={lightweightMode}
+            disabled={isTogglingLightweight}
+            onChange={(checked) => void handleToggleLightweight(checked)}
+          />
+        </SettingRow>
+      </div>
 
       <SettingsDivider />
       <div className="py-1">

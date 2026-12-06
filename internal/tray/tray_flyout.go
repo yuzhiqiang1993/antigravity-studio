@@ -15,6 +15,7 @@ const (
 	trayContextMenuMinHeight         = 140
 	trayContextMenuMaxHeight         = 480
 	trayFlyoutLightweightIdleTimeout = 20 * time.Second
+	trayFlyoutNormalIdleTimeout      = 60 * time.Second
 )
 
 func (c *Controller) currentFlyout() *mygo.Window {
@@ -304,13 +305,16 @@ func (c *Controller) hideMenuFlyoutAndScheduleIdle(mf *mygo.Window) {
 	c.SyncLightweightIdleTimer()
 }
 
-// SyncLightweightIdleTimer 根据当前轻量模式开关与双浮窗可见性启停 20s 静置销毁定时器。
-// 仅当轻量模式开启、至少存在一个未销毁浮窗且所有浮窗均已隐藏时挂起定时回收。
-func (c *Controller) SyncLightweightIdleTimer() {
-	if c.deps.IsLightweightMode == nil || !c.deps.IsLightweightMode() {
-		c.cancelFlyoutIdleTimer()
-		return
+func (c *Controller) currentFlyoutIdleTimeout() time.Duration {
+	if c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode() {
+		return trayFlyoutLightweightIdleTimeout
 	}
+	return trayFlyoutNormalIdleTimeout
+}
+
+// SyncLightweightIdleTimer 根据当前轻量运行态与双浮窗可见性启停静置销毁定时器（轻量 20s / 普通 60s）。
+// 当至少存在一个未销毁浮窗且所有浮窗均已隐藏时挂起定时回收，释放隐藏 WebView2 渲染进程。
+func (c *Controller) SyncLightweightIdleTimer() {
 	f := c.currentFlyout()
 	mf := c.currentMenuFlyout()
 	fAlive := f != nil && !f.IsDestroyed()
@@ -324,12 +328,13 @@ func (c *Controller) SyncLightweightIdleTimer() {
 		return
 	}
 
+	timeout := c.currentFlyoutIdleTimeout()
 	c.flyoutMu.Lock()
 	if c.flyoutIdleTimer != nil {
 		c.flyoutIdleTimer.Stop()
 	}
 	var timer *time.Timer
-	timer = time.AfterFunc(trayFlyoutLightweightIdleTimeout, func() {
+	timer = time.AfterFunc(timeout, func() {
 		c.releaseIdleFlyout(timer)
 	})
 	c.flyoutIdleTimer = timer
@@ -341,9 +346,6 @@ func (c *Controller) releaseIdleFlyout(firedTimer *time.Timer) {
 		return
 	}
 	if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
-		return
-	}
-	if c.deps.IsLightweightMode == nil || !c.deps.IsLightweightMode() {
 		return
 	}
 

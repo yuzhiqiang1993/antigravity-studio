@@ -172,4 +172,7 @@ export const ZH_SETTINGS = {
   settingsHostDevModeWaitingSync: "等待 Antigravity App 同步 /v1internal:listExperiments",
   settingsHostDevModeSynced: "最近同步 $time · 已拦截 $count 次",
   settingsHostDevModeGatewayStopped: "本地网关未运行，暂不拦截请求",
+  settingsLightweightModeTitle: "轻量模式（关闭主窗口时释放界面内存）",
+  settingsLightweightModeDesc: "开启后立即销毁主界面渲染进程仅保留后台网关与托盘驻留；通过托盘临时打开主窗口不会取消该偏好，再次关闭窗口后自动恢复释放内存",
+  settingsLightweightModeDisabledNotice: "已关闭轻量模式，关闭主窗口将保留后台界面缓存",
 } as const;
