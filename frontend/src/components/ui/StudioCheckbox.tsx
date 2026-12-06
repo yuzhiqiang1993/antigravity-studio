@@ -87,7 +87,10 @@ export const StudioCheckbox: React.FC<StudioCheckboxProps> = ({
           className
         )
       )}
-      onClick={toggle}
+      onClick={(e) => {
+        e.preventDefault();
+        toggle(e);
+      }}
     >
       {box}
       <span className="text-xs font-medium text-[var(--md-sys-color-on-surface,#0F172A)]">
