@@ -5,6 +5,10 @@ import type { TierFilterValue } from '../domain/quota/tierResolver';
 
 interface AccountViewState {
   isCompactMode: boolean;
+  /** 批量刷新确认弹窗：是否记住「同时检测反重力 TOS 服务可用性」 */
+  refreshBatchCheckAvailability: boolean;
+  /** 单账号刷新确认弹窗（非封禁号）：是否记住「同时检测反重力 TOS 服务可用性」 */
+  refreshSingleCheckAvailability: boolean;
   /** 账号页面：模型族分段 (Gemini / Claude)，切页后保留（内存态） */
   modelTab: AccountModelTab;
   /** 账号页面：搜索关键词，切页后保留（内存态） */
@@ -19,6 +23,8 @@ interface AccountViewState {
   sortDirection: AccountsSortDirection;
 
   toggleCompactMode: () => void;
+  setRefreshBatchCheckAvailability: (enabled: boolean) => void;
+  setRefreshSingleCheckAvailability: (enabled: boolean) => void;
   setModelTab: (tab: AccountModelTab) => void;
   setSearchQuery: (query: string) => void;
   setSelectedTag: (tag: string | null) => void;
@@ -29,13 +35,15 @@ interface AccountViewState {
 
 /**
  * 账号列表页面视图与筛选状态管理。
- * `isCompactMode` 持久化到 LocalStorage；其余页面筛选与排序条件仅保留内存切页态，
- * 彻底从领域数据 `useAccountStore` 解耦。
+ * `isCompactMode` 与配额刷新可用性检测勾选偏好持久化到 LocalStorage；
+ * 其余页面筛选与排序条件仅保留内存切页态，彻底从领域数据 `useAccountStore` 解耦。
  */
 export const useAccountViewStore = create<AccountViewState>()(
   persist(
     (set) => ({
       isCompactMode: false,
+      refreshBatchCheckAvailability: false,
+      refreshSingleCheckAvailability: false,
       modelTab: 'GEMINI',
       searchQuery: '',
       selectedTag: null,
@@ -44,6 +52,10 @@ export const useAccountViewStore = create<AccountViewState>()(
       sortDirection: 'DESC',
 
       toggleCompactMode: () => set((state) => ({ isCompactMode: !state.isCompactMode })),
+      setRefreshBatchCheckAvailability: (refreshBatchCheckAvailability) =>
+        set({ refreshBatchCheckAvailability }),
+      setRefreshSingleCheckAvailability: (refreshSingleCheckAvailability) =>
+        set({ refreshSingleCheckAvailability }),
       setModelTab: (modelTab) => set({ modelTab }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
       setSelectedTag: (selectedTag) => set({ selectedTag }),
@@ -53,7 +65,11 @@ export const useAccountViewStore = create<AccountViewState>()(
     }),
     {
       name: 'antigravity-accounts-view',
-      partialize: (state) => ({ isCompactMode: state.isCompactMode }),
+      partialize: (state) => ({
+        isCompactMode: state.isCompactMode,
+        refreshBatchCheckAvailability: state.refreshBatchCheckAvailability,
+        refreshSingleCheckAvailability: state.refreshSingleCheckAvailability,
+      }),
     },
   ),
 );
