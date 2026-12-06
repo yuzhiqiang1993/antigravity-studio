@@ -366,17 +366,20 @@ func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 6. SaveConfig 变更 LightweightMode 与 ThemeMode 同步触发 hook
+	// 6. SaveConfig 开启 LightweightMode 仅保存偏好并更新主题，不立刻销毁当前设置窗口；关闭时通知恢复。
 	cfg := s.configStore.Get()
 	cfg.LightweightMode = true
 	cfg.ThemeMode = "light"
 	if err := s.SaveConfig(cfg); err != nil {
 		t.Fatalf("SaveConfig failed: %v", err)
 	}
+	if !s.configStore.Get().LightweightMode {
+		t.Fatal("expected SaveConfig to persist LightweightMode=true")
+	}
 
 	mu.Lock()
-	if len(hookCalls) != 3 || !hookCalls[2] {
-		t.Fatalf("expected hook to be called after SaveConfig, got %+v", hookCalls)
+	if len(hookCalls) != 2 {
+		t.Fatalf("SaveConfig enabling LightweightMode should not destroy main window immediately, got hookCalls=%+v", hookCalls)
 	}
 	if len(themeCalls) != 1 || themeCalls[0] != "light" {
 		t.Fatalf("expected theme hook to be called with [light], got %+v", themeCalls)
@@ -384,11 +387,15 @@ func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 	mu.Unlock()
 
 	cfg = s.configStore.Get()
+	cfg.LightweightMode = false
 	cfg.ThemeMode = "system"
 	if err := s.SaveConfig(cfg); err != nil {
 		t.Fatalf("SaveConfig(system) failed: %v", err)
 	}
 	mu.Lock()
+	if len(hookCalls) != 3 || hookCalls[2] {
+		t.Fatalf("SaveConfig disabling LightweightMode should call hook(false), got %+v", hookCalls)
+	}
 	if len(themeCalls) != 2 || themeCalls[1] != "system" {
 		t.Fatalf("expected theme hook to be called with [light, system], got %+v", themeCalls)
 	}

@@ -60,10 +60,10 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
     if (isTogglingLightweight) return;
     setIsTogglingLightweight(true);
     try {
-      await StudioApi.setLightweightMode(nextEnabled);
-      if (!nextEnabled) {
-        notify.success(s.settingsLightweightModeDisabledNotice);
-      }
+      await useConfigStore.getState().patchAndSave({ lightweight_mode: nextEnabled });
+      notify.success(
+        nextEnabled ? s.settingsLightweightModeEnabledNotice : s.settingsLightweightModeDisabledNotice,
+      );
     } catch (err: unknown) {
       notify.error(readErrorMessage(err) || s.commonError);
     } finally {

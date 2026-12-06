@@ -173,6 +173,7 @@ export const EN_SETTINGS = {
   settingsHostDevModeSynced: "Last sync $time · $count intercepted",
   settingsHostDevModeGatewayStopped: "Gateway is stopped; overrides will apply once running",
   settingsLightweightModeTitle: "Lightweight Mode (Release UI memory on close)",
-  settingsLightweightModeDesc: "Destroys the main WebView UI while keeping the background gateway and tray active. Temporarily opening the main window from tray preserves this preference and re-releases memory when closed again.",
+  settingsLightweightModeDesc: "Automatically destroys the main WebView UI when closing the main window while keeping the background gateway and tray active. Temporarily opening the main window from tray preserves this preference and re-releases memory when closed again.",
+  settingsLightweightModeEnabledNotice: "Lightweight mode enabled; UI memory will be released when closing the main window",
   settingsLightweightModeDisabledNotice: "Lightweight mode disabled; main window cache stays warm when closed",
 } as const;

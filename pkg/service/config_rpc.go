@@ -143,9 +143,11 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
 		s.clientRegistry.InvalidateGlobalPool()
 	}
-	if lightweightChanged {
+	if lightweightChanged && !s.configStore.GetLightweightMode() {
+		// 通过保存配置开启轻量模式仅持久化关窗释放偏好，不立刻销毁当前主窗口；
+		// 关闭偏好时若主窗口正处于轻量销毁态则恢复显示。即时销毁由托盘入口 SetLightweightMode 触发。
 		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
-			hook(s.configStore.GetLightweightMode())
+			hook(false)
 		}
 	}
 	if s.quotaPoller != nil {
