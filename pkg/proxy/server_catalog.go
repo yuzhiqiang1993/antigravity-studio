@@ -132,6 +132,15 @@ func (s *Server) writeOfficialCatalogSuccess(
 	} else {
 		catalogIncomplete = s.learnAndSeedOfficialCatalogWithParsed(rawStr, identityModels, excludedIDs, canRefreshAuthoritative, catalogAccountID)
 	}
+	if catalogIncomplete && !relayDisabled {
+		if cachedRaw := s.cachedHealthyCatalogRaw(scopedCatalog, catalogSource); cachedRaw != "" {
+			log.Printf("[ProxyCatalog] upstream returned incomplete catalog; serving cached healthy catalog to client=%q account=%s",
+				clientSource, catalogAccountID)
+			rawStr = cachedRaw
+			respBody = []byte(cachedRaw)
+			respStatus = http.StatusOK
+		}
+	}
 	if !catalogIncomplete && network.UsesGlobalOutboundRoute(catalogAccount) && len(identityModels) > 0 {
 		s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 			Healthy:     true,
@@ -153,6 +162,19 @@ func (s *Server) writeOfficialCatalogSuccess(
 	}
 	w.WriteHeader(respStatus)
 	_, _ = w.Write(respBody)
+}
+
+func (s *Server) cachedHealthyCatalogRaw(scopedCatalog bool, catalogSource catalog.Source) string {
+	s.mu.RLock()
+	probe := s.catalogProbe
+	s.mu.RUnlock()
+	if probe == nil {
+		return ""
+	}
+	if scopedCatalog {
+		return strings.TrimSpace(probe.RawBodyForSource(catalogSource))
+	}
+	return strings.TrimSpace(probe.RawBody())
 }
 
 func (s *Server) writeOfficialCatalogFallback(

@@ -391,3 +391,102 @@ func TestOfficialCatalogBootstrapPassthroughBreaksLoginDeadlock(t *testing.T) {
 		t.Fatalf("explicit OfficialCatalogAccountID must still fail 502, got %d %s", explicitRec.Code, explicitRec.Body.String())
 	}
 }
+
+func TestOfficialCatalogIncompleteUpstreamFallsBackToHealthyCache(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	probe := catalog.NewProbe()
+	s.SetCatalogProbe(probe)
+	source := catalog.Source{Host: "app", AccountID: "primary"}
+	provider := func() catalog.Source { return source }
+	probe.SetSourceProvider(provider)
+	s.SetOfficialCatalogSourceProvider(provider)
+
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		bindingID := "binding"
+		apiKey := "test-key"
+		cfg.Providers = []model.Provider{{
+			ID: "provider", Name: "Test Provider", Protocol: model.ProtocolOpenAIChatCompletions,
+			BaseURL: "https://api.example.com/v1", APIKey: &apiKey, Enabled: true,
+		}}
+		cfg.ProviderModelBindings = []model.ProviderModelBinding{{
+			BindingID: bindingID, ProviderConfigID: "provider", ProviderModelID: "deepseek-chat",
+			ProviderVendor: "test", DisplayName: "DeepSeek Chat", Enabled: true,
+		}}
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+			VariantID: "custom/deepseek-chat", BindingID: &bindingID,
+			CatalogModelID: "custom/deepseek-chat", RuntimeModelID: "custom/deepseek-chat",
+			DisplayName: "DeepSeek Chat", Kind: model.ModelVariantDirect, Enabled: true,
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	const healthyRaw = `{"models":{
+		"gemini-3-flash":{"displayName":"Gemini 3 Flash"},
+		"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro"},
+		"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash"},
+		"gemini-2.5-flash-lite":{"displayName":"Gemini 2.5 Flash Lite"},
+		"gemini-3-pro-high":{"displayName":"Gemini 3 Pro High"},
+		"gemini-3-pro-low":{"displayName":"Gemini 3 Pro Low"},
+		"claude-sonnet-4-5":{"displayName":"Claude Sonnet 4.5"},
+		"claude-sonnet-4-5-thinking":{"displayName":"Claude Sonnet 4.5 Thinking"},
+		"claude-opus-4-5-thinking":{"displayName":"Claude Opus 4.5 Thinking"},
+		"claude-opus-4-6-thinking":{"displayName":"Claude Opus 4.6 Thinking"}
+	}}`
+	if _, err := probe.ApplyRawCatalogForSource(healthyRaw, nil, source); err != nil {
+		t.Fatalf("seed healthy baseline: %v", err)
+	}
+
+	var signals []UpstreamHealthSignal
+	s.SetOnUpstreamHealthSignal(func(sig UpstreamHealthSignal) {
+		signals = append(signals, sig)
+	})
+
+	const incompleteRaw = `{"models":{"claude-sonnet-4-5":{"displayName":"Claude Sonnet 4.5"}}}`
+	cfg := s.configStore.ReadOnlySnapshot()
+	primaryAcc := s.findActiveAppAccount()
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	req.Header.Set("User-Agent", "antigravity/hub/2.38.0 (aidev_client)")
+	rec := httptest.NewRecorder()
+
+	s.writeOfficialCatalogSuccess(
+		rec,
+		req,
+		cfg,
+		8321,
+		"/v1internal:fetchAvailableModels",
+		[]byte(incompleteRaw),
+		http.StatusOK,
+		true,
+		source,
+		primaryAcc,
+		primaryAcc,
+		false,
+		"Antigravity App",
+	)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "gemini-3-flash") || !strings.Contains(body, "gemini-2.5-pro") {
+		t.Fatalf("incomplete upstream response did not fall back to cached healthy Gemini models: %s", body)
+	}
+	if !strings.Contains(body, "custom/deepseek-chat") {
+		t.Fatalf("fallback response missing injected BYOK model: %s", body)
+	}
+	if gotRaw := probe.RawBodyForSource(source); gotRaw != healthyRaw {
+		t.Fatalf("probe healthy cache was overwritten: %s", gotRaw)
+	}
+	foundIncompleteSignal := false
+	for _, sig := range signals {
+		if !sig.Healthy && sig.Kind == model.UpstreamHealthCatalogIncomplete {
+			foundIncompleteSignal = true
+			break
+		}
+	}
+	if !foundIncompleteSignal {
+		t.Fatalf("expected UpstreamHealthCatalogIncomplete signal, got %+v", signals)
+	}
+}
