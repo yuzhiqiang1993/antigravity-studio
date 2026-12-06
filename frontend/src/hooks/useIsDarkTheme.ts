@@ -13,12 +13,12 @@ function readSystemDark(): boolean {
  */
 export function useIsDarkTheme(): boolean {
   const themeMode = useThemeStore((s) => s.themeMode);
-  const palette = useThemeStore((s) => s.palette);
   const [systemDark, setSystemDark] = useState(readSystemDark);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemDark(mql.matches);
     const onChange = (e: MediaQueryListEvent) => {
       setSystemDark(e.matches);
       if (useThemeStore.getState().themeMode === 'system') {
@@ -27,7 +27,13 @@ export function useIsDarkTheme(): boolean {
     };
     mql.addEventListener?.('change', onChange);
     return () => mql.removeEventListener?.('change', onChange);
-  }, [themeMode, palette]);
+  }, []);
+
+  useEffect(() => {
+    if (themeMode === 'system') {
+      setSystemDark(readSystemDark());
+    }
+  }, [themeMode]);
 
   return themeMode === 'dark' || (themeMode === 'system' && systemDark);
 }

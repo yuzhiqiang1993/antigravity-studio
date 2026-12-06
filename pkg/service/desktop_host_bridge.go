@@ -12,6 +12,7 @@ type DesktopHostBridge struct {
 	OpenTrayPanel          func()
 	SyncTrayFlyoutSize     func(kind string, contentWidth, contentHeight, viewportWidth float64)
 	SetLightweightMode     func(enabled bool)
+	SetThemeMode           func(mode string)
 	SyncSessionBroadcaster func()
 	BeforeQuit             func()
 	DesktopNotifier        func(ctx context.Context, title, message string)

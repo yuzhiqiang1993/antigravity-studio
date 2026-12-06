@@ -76,6 +76,12 @@ export function useTrayWindowLifecycle({
 
   // 2. 应用本地/跟随系统主题并保持透明背景
   useEffect(() => {
+    if (themeMode === 'system' && typeof window !== 'undefined' && window.matchMedia) {
+      setSystemPrefersDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+  }, [themeMode]);
+
+  useEffect(() => {
     applyDocumentTheme(themeMode, palette);
   }, [themeMode, palette, systemPrefersDark]);
 
