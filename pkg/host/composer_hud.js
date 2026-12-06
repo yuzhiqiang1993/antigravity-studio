@@ -892,9 +892,15 @@
       ttftAvgTip: "当前会话平均首字延迟 {val}",
       ttftTip: "首字延迟 {val}",
       sessAvgTtftTip: "会话平均首字 {val}",
-      tpsAvgTip: "当前步暂无数据，显示会话平均速率 {val} tok/s",
+      tpsAvgTip: "当前步暂无数据，回退会话输出速率 {val} tok/s",
       tpsTip: "输出速率 {val} tok/s",
-      sessAvgTpsTip: "会话平均速率 {val} tok/s",
+      tpsEstTip: "首块后交付速率估算 ≈{val} tok/s",
+      tpsWindowSuffix: " · 观测窗口 {win}",
+      tpsE2eSuffix: " · 端到端有效速率 {e2e} tok/s",
+      sessAvgTpsTip: "会话输出速率 P50 {val} tok/s",
+      sessP50BothTip: "会话输出速率 P50 · 精确 {exact} tok/s ({en}) · 估算 ≈{est} tok/s ({esn})",
+      sessP50ExactTip: "会话输出速率 P50 {val} tok/s（精确样本 {n} 条）",
+      sessP50EstTip: "会话输出速率 P50 ≈{val} tok/s（估算样本 {n} 条）",
       durAvgSuffix: " (会话均值)",
       durAvgTip: "当前会话平均耗时 {val}",
       durTip: "总耗时 {val}",
@@ -1079,9 +1085,15 @@
       ttftAvgTip: "Session avg TTFT {val}",
       ttftTip: "TTFT {val}",
       sessAvgTtftTip: "Session avg TTFT {val}",
-      tpsAvgTip: "No turn data, session avg speed {val} tok/s",
+      tpsAvgTip: "No turn data, fallback to session output speed {val} tok/s",
       tpsTip: "Output speed {val} tok/s",
-      sessAvgTpsTip: "Session avg speed {val} tok/s",
+      tpsEstTip: "Post-first-chunk delivery estimate ≈{val} tok/s",
+      tpsWindowSuffix: " · {win} window",
+      tpsE2eSuffix: " · E2E effective rate {e2e} tok/s",
+      sessAvgTpsTip: "Session output speed P50 {val} tok/s",
+      sessP50BothTip: "Session output speed P50 · Exact {exact} tok/s ({en}) · Est. ≈{est} tok/s ({esn})",
+      sessP50ExactTip: "Session output speed P50 {val} tok/s ({n} exact)",
+      sessP50EstTip: "Session output speed P50 ≈{val} tok/s ({n} est.)",
       durAvgSuffix: " (session avg)",
       durAvgTip: "Session avg duration {val}",
       durTip: "Duration {val}",
@@ -2706,12 +2718,13 @@
     return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
   }
 
-  function renderSessionAverages(e, ttftMs, durationMs, tps) {
-    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tps > 0 && formatCompactTps(tps)];
+  function renderSessionAverages(e, ttftMs, durationMs, tps, tpsEstimated, tpsTip) {
+    var tpsVal = tps > 0 && ((tpsEstimated ? "≈" : "") + formatCompactTps(tps));
+    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tpsVal];
     setClassFlag(e.sessionAvg, "is-hidden", !values.some(Boolean));
     e.sessionAvgItems.forEach(function (item, i) {
       setClassFlag(item.wrap, "is-hidden", !values[i]);
-      if (values[i]) setKVItem(item, values[i]);
+      if (values[i]) setKVItem(item, values[i], i === 2 ? (tpsTip || "") : "");
     });
   }
 
@@ -3249,6 +3262,7 @@
         pick(it, "action_target", "actionTarget") || "",
         pick(it, "display_model", "displayModel", "model_id", "modelId") || "",
         numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1),
+        pick(it, "tps_estimated", "tpsEstimated") ? "1" : "0",
         iDurRound,
         numVal(pick(it, "total_tokens", "totalTokens"), 0),
         numVal(pick(it, "estimated_cost_usd", "estimatedCostUsd"), 0).toFixed(4)
@@ -3368,9 +3382,10 @@
 
     var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
     var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
+    var subTpsEst = Boolean(pick(sub, "tps_estimated", "tpsEstimated"));
     var liveParts = [];
     if (subDur > 0) liveParts.push(formatSubagentElapsed(subDur));
-    if (subTps > 0) liveParts.push((subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
+    if (subTps > 0) liveParts.push((subTpsEst ? "≈" : "") + (subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
 
     var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
     var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);
@@ -4312,11 +4327,47 @@
     setClassFlag(e.heroTurnCostSub, "is-hidden", !hasTurnCost);
   }
 
+  function buildHudTurnTpsTip(tpsNum, tpsFallback, tpsEstimated, genDurMs, e2eTpsNum) {
+    if (tpsFallback) {
+      return tHud("tpsAvgTip", { val: (tpsEstimated ? "≈" : "") + tpsNum.toFixed(1) });
+    }
+    var tip = tHud(tpsEstimated ? "tpsEstTip" : "tpsTip", { val: tpsNum.toFixed(1) });
+    if (genDurMs > 0) {
+      tip += tHud("tpsWindowSuffix", { win: (genDurMs / 1000).toFixed(3) + "s" });
+    }
+    if (e2eTpsNum > 0) {
+      tip += tHud("tpsE2eSuffix", { e2e: e2eTpsNum.toFixed(1) });
+    }
+    return tip;
+  }
+
+  function buildHudSessionTpsTip(avgTpsNum, sessEst, exactP50, exactN, estP50, estN) {
+    if (avgTpsNum <= 0) return "";
+    if (exactN > 0 && estN > 0 && exactP50 > 0 && estP50 > 0) {
+      return tHud("sessP50BothTip", {
+        exact: exactP50.toFixed(1),
+        en: exactN,
+        est: estP50.toFixed(1),
+        esn: estN
+      });
+    }
+    if (exactN > 0 && exactP50 > 0) {
+      return tHud("sessP50ExactTip", { val: exactP50.toFixed(1), n: exactN });
+    }
+    if (estN > 0 && estP50 > 0) {
+      return tHud("sessP50EstTip", { val: estP50.toFixed(1), n: estN });
+    }
+    return tHud("sessAvgTpsTip", { val: (sessEst ? "≈" : "") + avgTpsNum.toFixed(1) });
+  }
+
   function renderTurnLatency(e, perfData, isStreaming, liveStatus) {
     var ttft = pick(perfData, "first_token_ms", "firstTokenMs", "ttft_ms", "ttftMs");
     var ttftFallback = Boolean(pick(perfData, "first_token_fallback_used", "firstTokenFallbackUsed"));
     var tps = pick(perfData, "tokens_per_second", "tokensPerSecond", "tps");
     var tpsFallback = Boolean(pick(perfData, "tps_fallback_used", "tpsFallbackUsed"));
+    var tpsEstimated = Boolean(pick(perfData, "tps_estimated", "tpsEstimated"));
+    var genDurMs = numVal(pick(perfData, "generation_duration_ms", "generationDurationMs"), 0);
+    var e2eTpsNum = numVal(pick(perfData, "end_to_end_tokens_per_second", "endToEndTokensPerSecond"), 0);
     var dur = pick(perfData, "duration_ms", "durationMs", "latency_ms", "latencyMs");
     var durFallback = Boolean(pick(perfData, "duration_fallback_used", "durationFallbackUsed"));
     var tpsValid = tps !== undefined && numVal(tps, 0) > 0;
@@ -4331,9 +4382,11 @@
       ttftFallback = false;
     }
     var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
-    var tpsText = tpsValid ? (tpsFallback ? "~" : "") + formatCompactTps(tpsNum) : "-";
+    var tpsPrefix = tpsFallback ? "~" : (tpsEstimated ? "≈" : "");
+    var tpsText = tpsValid ? tpsPrefix + formatCompactTps(tpsNum) : "-";
+    var tpsTipText = tpsValid ? buildHudTurnTpsTip(tpsNum, tpsFallback, tpsEstimated, genDurMs, e2eTpsNum) : "";
     setKVItem(e.ttftKV, ttftText, ttftValid ? tHud(ttftFallback ? "ttftAvgTip" : "ttftTip", { val: formatDurationMs(ttftNum) }) : "", !ttftValid);
-    setKVItem(e.tpsKV, tpsText, tpsValid ? tHud(tpsFallback ? "tpsAvgTip" : "tpsTip", { val: tpsNum.toFixed(1) }) : "", !tpsValid);
+    setKVItem(e.tpsKV, tpsText, tpsTipText, !tpsValid);
     setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
 
     var durText = "-";
@@ -4365,17 +4418,23 @@
     }
     return {
       ttftValid, ttftFallback, ttftNum, ttftText, durValid, durFallback, durNum, durText,
-      durRowText, tpsValid, tpsFallback, tpsNum, tpsText
+      durRowText, tpsValid, tpsFallback, tpsEstimated, tpsNum, tpsText, tpsTipText
     };
   }
 
   function renderLatencyTrace(e, perfData, latency, isStreaming, liveStatus) {
-    var { ttftValid, ttftFallback, ttftNum, durFallback, durValid, durNum, durRowText, tpsFallback, tpsValid, tpsNum } = latency;
+    var { ttftValid, ttftFallback, ttftNum, durFallback, durValid, durNum, durRowText, tpsFallback, tpsEstimated, tpsValid, tpsNum, tpsTipText } = latency;
     var avgTtftNum = numVal(pick(perfData, "session_avg_first_token_ms", "sessionAvgFirstTokenMs"), 0);
     var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
     var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
-    // 底栏只展示显式的会话均值，不使用下方详情里的旧版回退值。
-    renderSessionAverages(e, avgTtftNum, avgDurNum, avgTpsNum);
+    var sessTpsEst = Boolean(pick(perfData, "session_tps_estimated", "sessionTpsEstimated"));
+    var exactP50 = numVal(pick(perfData, "session_exact_p50_tps", "sessionExactP50Tps"), 0);
+    var exactN = numVal(pick(perfData, "session_exact_tps_samples", "sessionExactTpsSamples"), 0);
+    var estP50 = numVal(pick(perfData, "session_estimated_p50_tps", "sessionEstimatedP50Tps"), 0);
+    var estN = numVal(pick(perfData, "session_estimated_tps_samples", "sessionEstimatedTpsSamples"), 0);
+    var sessTpsTip = buildHudSessionTpsTip(avgTpsNum, sessTpsEst, exactP50, exactN, estP50, estN);
+    // 底栏只展示显式的会话汇总值，不使用下方详情里的旧版回退值。
+    renderSessionAverages(e, avgTtftNum, avgDurNum, avgTpsNum, sessTpsEst, sessTpsTip);
 
     if (avgTtftNum <= 0 && ttftFallback && ttftValid) avgTtftNum = ttftNum;
     setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? tHud("ttftTip", { val: formatDurationMs(ttftNum) }) : "");
@@ -4388,9 +4447,15 @@
     setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
     setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
 
-    if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
-    setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
-    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
+    if (avgTpsNum <= 0 && tpsFallback && tpsValid) {
+      avgTpsNum = tpsNum;
+      sessTpsEst = tpsEstimated;
+      sessTpsTip = buildHudSessionTpsTip(avgTpsNum, sessTpsEst, exactP50, exactN, estP50, estN);
+    }
+    var turnTpsCell = (tpsValid && !tpsFallback) ? (tpsEstimated ? "≈" : "") + tpsNum.toFixed(1) + " t/s" : "-";
+    var sessTpsCell = avgTpsNum > 0 ? (sessTpsEst ? "≈" : "") + avgTpsNum.toFixed(1) + " t/s" : "-";
+    setTraceCell(e.mxTps.turn, turnTpsCell, "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsTipText : "");
+    setTraceCell(e.mxTps.sess, sessTpsCell, "", "", avgTpsNum > 0 ? sessTpsTip : "");
 
     // 空闲态当底栏已显示显式会话均值时，顶眉第 2 行不再重复呈现降级兜底的 ~TTFT/~耗时/~速率。
     var hideIdleTtft = !isStreaming && !liveStatus.isHostLive && ttftFallback && avgTtftNum > 0;

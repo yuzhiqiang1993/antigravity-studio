@@ -2,6 +2,7 @@ package hud
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -58,12 +59,21 @@ func queryHUDCascadeRPCSnapshot(
 
 	var perf *model.ComposerHUDPerfMetrics
 	if len(snap.Turns) > 0 || snap.Status != "" {
+		var e2ePtr *float64
+		if snap.LatestDurationMs != nil && *snap.LatestDurationMs > 0 && !snap.DurationFallbackUsed && snap.LatestOutputTokens > 0 {
+			e2e := math.Round((float64(snap.LatestOutputTokens)*1000.0/float64(*snap.LatestDurationMs))*10) / 10
+			if e2e > 0 {
+				e2ePtr = &e2e
+			}
+		}
 		perf = &model.ComposerHUDPerfMetrics{
-			FirstTokenMs:           snap.LatestFirstTokenMs,
-			FirstTokenFallbackUsed: snap.FirstTokenFallbackUsed,
-			TokensPerSecond:        snap.LatestTPS,
-			TpsFallbackUsed:        snap.TpsFallbackUsed,
-			DurationMs:             snap.LatestDurationMs,
+			FirstTokenMs:            snap.LatestFirstTokenMs,
+			FirstTokenFallbackUsed:  snap.FirstTokenFallbackUsed,
+			TokensPerSecond:         snap.LatestTPS,
+			TpsFallbackUsed:         snap.TpsFallbackUsed,
+			TpsEstimated:            snap.LatestTPS != nil && *snap.LatestTPS > 0,
+			EndToEndTokensPerSecond: e2ePtr,
+			DurationMs:              snap.LatestDurationMs,
 			DurationFallbackUsed:   snap.DurationFallbackUsed,
 			InputTokens:            positiveInt64Ptr(snap.LatestInputTokens),
 			OutputTokens:           positiveInt64Ptr(snap.LatestOutputTokens),
@@ -99,14 +109,20 @@ func queryHUDCascadeRPCSnapshot(
 
 func cascadeHUDUsage(pricing PricingProvider, snap *sessionrpc.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
 	rpcAgg := hudSessionAggregates{
-		RequestCount:    len(snap.Turns),
-		AvgFirstTokenMs: snap.AvgFirstTokenMs,
-		AvgDurationMs:   snap.AvgDurationMs,
-		AvgTPS:          snap.AvgTPS,
+		RequestCount:        len(snap.Turns),
+		AvgFirstTokenMs:     snap.AvgFirstTokenMs,
+		AvgDurationMs:       snap.AvgDurationMs,
+		AvgTPS:              snap.AvgTPS,
+		SessionTpsEstimated: snap.AvgTPS != nil && *snap.AvgTPS > 0,
+		EstimatedP50Tps:     snap.AvgTPS,
 	}
+	var estSamples int
 	var latestCost float64
 	for i := range snap.Turns {
 		t := &snap.Turns[i]
+		if t.TokensPerSecond != nil && *t.TokensPerSecond > 0 {
+			estSamples++
+		}
 		if t.InputTokens > 0 {
 			rpcAgg.InputTokens += t.InputTokens
 		}
@@ -141,6 +157,9 @@ func cascadeHUDUsage(pricing PricingProvider, snap *sessionrpc.CascadeGeneratorS
 				latestCost = c
 			}
 		}
+	}
+	if estSamples > 0 && snap.AvgTPS != nil {
+		rpcAgg.EstimatedTpsSamples = estSamples
 	}
 	return rpcAgg, latestCost
 }
@@ -221,15 +240,29 @@ func buildHUDMetricsFromSessionDB(
 			v := latestRow.DurationMs
 			durPtr = &v
 		}
-		var tpsPtr *float64
+		var tpsPtr, e2ePtr *float64
+		var genDurPtr *int64
 		if latestRow.TokensPerSecond > 0 {
 			v := latestRow.TokensPerSecond
 			tpsPtr = &v
+			if latestRow.StreamingDurationMs > 0 {
+				g := latestRow.StreamingDurationMs
+				genDurPtr = &g
+			}
+		}
+		if latestRow.DurationMs > 0 && latestRow.OutputTotal > 0 {
+			e2e := math.Round((float64(latestRow.OutputTotal)*1000.0/float64(latestRow.DurationMs))*10) / 10
+			if e2e > 0 {
+				e2ePtr = &e2e
+			}
 		}
 		perf = &model.ComposerHUDPerfMetrics{
-			FirstTokenMs:       ttftPtr,
-			TokensPerSecond:    tpsPtr,
-			DurationMs:         durPtr,
+			FirstTokenMs:            ttftPtr,
+			TokensPerSecond:         tpsPtr,
+			TpsEstimated:            tpsPtr != nil,
+			GenerationDurationMs:    genDurPtr,
+			EndToEndTokensPerSecond: e2ePtr,
+			DurationMs:              durPtr,
 			InputTokens:        positiveInt64Ptr(latestRow.InputTokens),
 			OutputTokens:       positiveInt64Ptr(latestRow.OutputTotal),
 			CacheReadTokens:    positiveInt64Ptr(latestRow.CacheRead),
@@ -263,15 +296,21 @@ func buildHUDMetricsFromSessionDB(
 
 func sessionDBHUDUsage(pricing PricingProvider, detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {
 	dbAgg := hudSessionAggregates{
-		RequestCount:    len(detail.Rows),
-		AvgFirstTokenMs: detail.AvgFirstTokenMs,
-		AvgDurationMs:   detail.AvgDurationMs,
-		AvgTPS:          detail.AvgTPS,
+		RequestCount:        len(detail.Rows),
+		AvgFirstTokenMs:     detail.AvgFirstTokenMs,
+		AvgDurationMs:       detail.AvgDurationMs,
+		AvgTPS:              detail.AvgTPS,
+		SessionTpsEstimated: detail.AvgTPS != nil && *detail.AvgTPS > 0,
+		EstimatedP50Tps:     detail.AvgTPS,
 	}
+	var estSamples int
 	var latestRow session.SessionDBGenRow
 	var latestCost float64
 	for i := range detail.Rows {
 		r := detail.Rows[i]
+		if r.TokensPerSecond > 0 {
+			estSamples++
+		}
 		if r.TotalTokens > 0 || r.ModelID != "" {
 			latestRow = r
 		}
@@ -295,6 +334,9 @@ func sessionDBHUDUsage(pricing PricingProvider, detail session.SessionDBHUDDetai
 			dbAgg.TotalCostUSD += c
 			latestCost = c
 		}
+	}
+	if estSamples > 0 && detail.AvgTPS != nil {
+		dbAgg.EstimatedTpsSamples = estSamples
 	}
 	return dbAgg, latestRow, latestCost
 }

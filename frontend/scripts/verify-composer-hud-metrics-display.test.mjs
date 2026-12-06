@@ -588,3 +588,67 @@ test('HUD context popover renders stacked segments, Free row, and dual-pool Gemi
 
   env.window.__studioHudUnmount();
 });
+
+test('composer_hud renders ≈ prefix and window/split-P50 tooltips for estimated output speed', () => {
+  const convId = '55555555-5555-4555-8555-555555555555';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const topHud = env.topHud();
+  const hud = env.hud();
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 6000,
+    context: { used_tokens: 50000, limit_tokens: 200000, used_percent: 25 },
+    performance: {
+      input_tokens: 50000,
+      output_tokens: 125,
+      reasoning_tokens: 120,
+      first_token_ms: 6010,
+      duration_ms: 6900,
+      generation_duration_ms: 580,
+      tokens_per_second: 403.3,
+      tps_estimated: true,
+      end_to_end_tokens_per_second: 35.5,
+      session_avg_first_token_ms: 5500,
+      session_avg_duration_ms: 11200,
+      session_avg_tokens_per_second: 213.8,
+      session_tps_estimated: true,
+      session_exact_p50_tps: 55.8,
+      session_exact_tps_samples: 3,
+      session_estimated_p50_tps: 213.8,
+      session_estimated_tps_samples: 12,
+      status: 'ok',
+      source_label: '网关实时',
+    },
+    subagents: {
+      total_count: 1,
+      active_count: 1,
+      done_count: 0,
+      items: [
+        {
+          id: 'sub-est',
+          role: 'research',
+          status: 'streaming',
+          action_label: '检索代码',
+          duration_ms: 4200,
+          tokens_per_second: 310,
+          tps_estimated: true,
+        },
+      ],
+    },
+  });
+  env.flushRAF();
+
+  assert.match(topHud.textContent, /速率\s*≈403 t\/s/);
+  const mx = matrixTextMap(topHud);
+  assert.equal(mx.get('速率')?.turnVal, '≈403.3 t/s');
+  assert.equal(mx.get('速率')?.sessVal, '≈213.8 t/s');
+  const summary = hud.querySelector('.agy-studio-hud-session-avg');
+  assert.equal(kvTextMap(summary).get('速率'), '≈214 t/s');
+  const subCard = topHud.querySelector('.agy-studio-hud-sa-live-stats');
+  assert.equal(subCard?.textContent, '4.2s · ≈310 t/s');
+
+  env.window.__studioHudUnmount();
+});

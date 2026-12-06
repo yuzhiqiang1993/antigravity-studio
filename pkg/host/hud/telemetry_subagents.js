@@ -69,6 +69,7 @@
         pick(it, "action_target", "actionTarget") || "",
         pick(it, "display_model", "displayModel", "model_id", "modelId") || "",
         numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1),
+        pick(it, "tps_estimated", "tpsEstimated") ? "1" : "0",
         iDurRound,
         numVal(pick(it, "total_tokens", "totalTokens"), 0),
         numVal(pick(it, "estimated_cost_usd", "estimatedCostUsd"), 0).toFixed(4)
@@ -188,9 +189,10 @@
 
     var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
     var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
+    var subTpsEst = Boolean(pick(sub, "tps_estimated", "tpsEstimated"));
     var liveParts = [];
     if (subDur > 0) liveParts.push(formatSubagentElapsed(subDur));
-    if (subTps > 0) liveParts.push((subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
+    if (subTps > 0) liveParts.push((subTpsEst ? "≈" : "") + (subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
 
     var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
     var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);

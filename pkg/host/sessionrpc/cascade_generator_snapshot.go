@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,8 +22,7 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 		ttftCount     int
 		durSum        int64
 		durCount      int
-		tpsSum        float64
-		tpsCount      int
+		tpsSamples    []float64
 		latestChatErr json.RawMessage
 		hadRetry      bool
 		latestRetry   json.RawMessage
@@ -76,8 +76,7 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 				durCount++
 			}
 			if turn.TokensPerSecond != nil && *turn.TokensPerSecond > 0 {
-				tpsSum += *turn.TokensPerSecond
-				tpsCount++
+				tpsSamples = append(tpsSamples, *turn.TokensPerSecond)
 			}
 		}
 
@@ -87,7 +86,7 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 	if snap.LatestContextTokens == 0 && snap.EstimatedTokensUsed > 0 {
 		snap.LatestContextTokens = snap.EstimatedTokensUsed
 	}
-	finalizeCascadeSnapshotMetrics(snap, ttftSum, ttftCount, durSum, durCount, tpsSum, tpsCount)
+	finalizeCascadeSnapshotMetrics(snap, ttftSum, ttftCount, durSum, durCount, tpsSamples)
 	snap.Status, snap.ErrorHint = classifyCascadeErrorStatus(latestChatErr, hadRetry, latestRetry, snap.LatestOutputTokens > 0)
 	return snap
 }
@@ -96,7 +95,7 @@ func finalizeCascadeSnapshotMetrics(
 	snap *CascadeGeneratorSnapshot,
 	ttftSum int64, ttftCount int,
 	durSum int64, durCount int,
-	tpsSum float64, tpsCount int,
+	tpsSamples []float64,
 ) {
 	if ttftCount > 0 {
 		avg := int64(math.Round(float64(ttftSum) / float64(ttftCount)))
@@ -106,9 +105,17 @@ func finalizeCascadeSnapshotMetrics(
 		avg := int64(math.Round(float64(durSum) / float64(durCount)))
 		snap.AvgDurationMs = &avg
 	}
-	if tpsCount > 0 {
-		avg := math.Round((tpsSum/float64(tpsCount))*10) / 10
-		snap.AvgTPS = &avg
+	if len(tpsSamples) > 0 {
+		slices.Sort(tpsSamples)
+		n := len(tpsSamples)
+		var med float64
+		if n%2 == 1 {
+			med = tpsSamples[n/2]
+		} else {
+			med = (tpsSamples[n/2-1] + tpsSamples[n/2]) / 2.0
+		}
+		rounded := math.Round(med*10) / 10
+		snap.AvgTPS = &rounded
 	}
 	if (snap.LatestFirstTokenMs == nil || *snap.LatestFirstTokenMs <= 0) && snap.AvgFirstTokenMs != nil {
 		v := *snap.AvgFirstTokenMs

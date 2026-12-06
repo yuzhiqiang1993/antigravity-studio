@@ -195,9 +195,19 @@ func mergeHUDSubagentActivityLogs(
 			d := row.DurationMs
 			st.item.DurationMs = &d
 		}
-		if row.TokensPerSecond != nil && *row.TokensPerSecond > 0 {
+		if row.TokensPerSecond != nil && store.IsActivityGenerationTpsValid(row.SpeedMetricsVersion, row.SpeedUnmeasurableReason, *row.TokensPerSecond) {
 			v := math.Round(*row.TokensPerSecond*10) / 10
 			st.item.TokensPerSecond = &v
+			st.item.TpsEstimated = store.IsActivitySpeedEstimated(
+				row.ExtraMetadataJSON,
+				row.ReasoningTokens,
+				row.FirstChunkTokens,
+				row.IsOfficialPassthrough,
+				row.ToolCallName,
+			)
+		} else {
+			st.item.TokensPerSecond = nil
+			st.item.TpsEstimated = false
 		}
 	}
 }
@@ -278,6 +288,7 @@ func applyInFlightSessionToSubagentState(
 		if sess.TokensPerSecond > 0 {
 			tps := math.Round(sess.TokensPerSecond*10) / 10
 			st.item.TokensPerSecond = &tps
+			st.item.TpsEstimated = true
 		}
 		if sess.RequestID != "" {
 			if start, end, ok := reg.GetSessionTimingMillis(sess.RequestID); ok && start > 0 && end >= start {
@@ -296,6 +307,7 @@ func applyInFlightSessionToSubagentState(
 	if sess.TokensPerSecond > 0 {
 		tps := math.Round(sess.TokensPerSecond*10) / 10
 		st.item.TokensPerSecond = &tps
+		st.item.TpsEstimated = true
 	}
 	var startedMs int64
 	if sess.RequestID != "" {

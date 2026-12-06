@@ -430,16 +430,20 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 			errSrc = "upstream"
 			errMsg = "rate limited"
 		}
+		var speedVer any
+		if tps != nil && *tps > 0 {
+			speedVer = 5
+		}
 		if _, err := db.Exec(`
 			INSERT INTO activity_logs (
 				id, timestamp, method, path, status_code, duration_ms,
-				first_token_ms, tokens_per_second,
+				first_token_ms, tokens_per_second, speed_metrics_version,
 				input_tokens, output_tokens, cache_read_tokens,
 				model_id, is_official_passthrough, session_id,
 				error_source, error_message, compression_state,
 				extra_metadata_json, is_subagent
-			) VALUES (?, ?, 'POST', '/v1/generateContent', ?, ?, ?, ?, ?, ?, ?, 'gemini-3-flash', 1, ?, ?, ?, ?, ?, ?)
-		`, id, ts, statusCode, durMs, firstTokenMs, tps, inTok, outTok, cacheRead, sessionID, errSrc, errMsg, compState, extraJSON, subVal); err != nil {
+			) VALUES (?, ?, 'POST', '/v1/generateContent', ?, ?, ?, ?, ?, ?, ?, ?, 'gemini-3-flash', 1, ?, ?, ?, ?, ?, ?)
+		`, id, ts, statusCode, durMs, firstTokenMs, tps, speedVer, inTok, outTok, cacheRead, sessionID, errSrc, errMsg, compState, extraJSON, subVal); err != nil {
 			t.Fatalf("insert activity_log %s: %v", id, err)
 		}
 	}
@@ -1157,14 +1161,18 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 		if row.ttft == 0 {
 			ttftVal = nil
 		}
+		var speedVer any
+		if row.tps > 0 {
+			speedVer = 5
+		}
 		if _, err := db.Exec(`
 			INSERT INTO activity_logs (
 				id, timestamp, method, path, status_code, duration_ms,
-				first_token_ms, tokens_per_second,
+				first_token_ms, tokens_per_second, speed_metrics_version,
 				input_tokens, output_tokens, cache_read_tokens,
 				model_id, is_official_passthrough, session_id, is_subagent
-			) VALUES (?, ?, 'POST', '/v1/generateContent', ?, ?, ?, ?, ?, ?, ?, 'gemini-3-flash', 1, ?, 0)
-		`, row.id, row.ts, row.status, row.dur, ttftVal, row.tps, row.inTok, row.outTok, row.crTok, convTPS); err != nil {
+			) VALUES (?, ?, 'POST', '/v1/generateContent', ?, ?, ?, ?, ?, ?, ?, ?, 'gemini-3-flash', 1, ?, 0)
+		`, row.id, row.ts, row.status, row.dur, ttftVal, row.tps, speedVer, row.inTok, row.outTok, row.crTok, convTPS); err != nil {
 			t.Fatalf("insert %s: %v", row.id, err)
 		}
 	}
@@ -1360,10 +1368,10 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO activity_logs (
 			id, timestamp, method, path, status_code, duration_ms,
-			first_token_ms, tokens_per_second,
+			first_token_ms, tokens_per_second, speed_metrics_version,
 			input_tokens, output_tokens, cache_read_tokens,
 			model_id, is_official_passthrough, session_id, is_subagent, extra_metadata_json
-		) VALUES ('prior-turn', 1000, 'POST', '/v1/generateContent', 200, 500, 180, 50.0, 900, 100, 100, 'gemini-3-flash', 1, ?, 0, '{"cost_usd":0.0042}')
+		) VALUES ('prior-turn', 1000, 'POST', '/v1/generateContent', 200, 500, 180, 50.0, 5, 900, 100, 100, 'gemini-3-flash', 1, ?, 0, '{"cost_usd":0.0042}')
 	`, convLive); err != nil {
 		t.Fatalf("insert prior turn: %v", err)
 	}
@@ -1539,7 +1547,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO activity_logs (
 			id, timestamp, method, path, status_code, duration_ms,
-			first_token_ms, tokens_per_second,
+			first_token_ms, tokens_per_second, speed_metrics_version,
 			input_tokens, output_tokens, cache_read_tokens,
 			model_id, is_official_passthrough, session_id, is_subagent,
 			routed_account_id, routed_account_email, host_account_email,
@@ -1547,7 +1555,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 			model_identity_json, extra_metadata_json
 		) VALUES (
 			'relay-turn-1', ?, 'POST', '/v1/generateContent', 200, 23000,
-			10680, 140.0,
+			10680, 140.0, 5,
 			5000, 3100, 270000,
 			'gemini-3-pro-high', 1, ?, 0,
 			'acc-backup', 'backup@example.com', 'primary@example.com',
@@ -2917,11 +2925,11 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	extraJSON := `{"requested_model_id":"gemini-4-hydrogen-xhigh","routing_strategy":"RESET_FIRST","decision_reason":"Selected by earliest weekly reset priority"}`
 	if _, err := actDB.Exec(`
 		INSERT INTO activity_logs (
-			id, timestamp, method, path, status_code, duration_ms, first_token_ms, tokens_per_second,
+			id, timestamp, method, path, status_code, duration_ms, first_token_ms, tokens_per_second, speed_metrics_version,
 			input_tokens, output_tokens, cache_read_tokens,
 			routed_account_id, routed_account_email, host_account_email, routing_strategy, is_relayed,
 			model_id, extra_metadata_json, is_official_passthrough, session_id, is_subagent, client_source
-		) VALUES ('gw-latest-relay', ?, 'POST', '/v1/generateContent', 200, 12000, 7740, 285.0,
+		) VALUES ('gw-latest-relay', ?, 'POST', '/v1/generateContent', 200, 12000, 7740, 285.0, 5,
 			7000, 10900, 273000,
 			'acc-pool-1', 'pool-account@example.test', 'host-owner@example.test', 'RESET_FIRST', 1,
 			'gemini-4-hydrogen-xhigh', ?, 1, ?, 0, 'antigravity_app')

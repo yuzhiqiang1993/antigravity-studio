@@ -189,12 +189,13 @@
     return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
   }
 
-  function renderSessionAverages(e, ttftMs, durationMs, tps) {
-    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tps > 0 && formatCompactTps(tps)];
+  function renderSessionAverages(e, ttftMs, durationMs, tps, tpsEstimated, tpsTip) {
+    var tpsVal = tps > 0 && ((tpsEstimated ? "≈" : "") + formatCompactTps(tps));
+    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tpsVal];
     setClassFlag(e.sessionAvg, "is-hidden", !values.some(Boolean));
     e.sessionAvgItems.forEach(function (item, i) {
       setClassFlag(item.wrap, "is-hidden", !values[i]);
-      if (values[i]) setKVItem(item, values[i]);
+      if (values[i]) setKVItem(item, values[i], i === 2 ? (tpsTip || "") : "");
     });
   }
 

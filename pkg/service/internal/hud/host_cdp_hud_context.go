@@ -156,17 +156,22 @@ func computeHUDContextPercent(usedTokens, limitTokens int64) (remaining int64, u
 }
 
 type hudSessionAggregates struct {
-	TotalCostUSD     float64
-	TotalTokens      int64
-	InputTokens      int64
-	OutputTokens     int64
-	CacheReadTokens  int64
-	CacheWriteTokens int64
-	ReasoningTokens  int64
-	RequestCount     int
-	AvgFirstTokenMs  *int64
-	AvgDurationMs    *int64
-	AvgTPS           *float64
+	TotalCostUSD        float64
+	TotalTokens         int64
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheWriteTokens    int64
+	ReasoningTokens     int64
+	RequestCount        int
+	AvgFirstTokenMs     *int64
+	AvgDurationMs       *int64
+	AvgTPS              *float64
+	SessionTpsEstimated bool
+	ExactP50Tps         *float64
+	ExactTpsSamples     int
+	EstimatedP50Tps     *float64
+	EstimatedTpsSamples int
 }
 
 func applySessionAggregatesToPerf(perf *model.ComposerHUDPerfMetrics, agg hudSessionAggregates, dbStepCount int) {
@@ -201,6 +206,17 @@ func applySessionAggregatesToPerf(perf *model.ComposerHUDPerfMetrics, agg hudSes
 	if (perf.SessionAvgTokensPerSecond == nil || *perf.SessionAvgTokensPerSecond <= 0) && agg.AvgTPS != nil && *agg.AvgTPS > 0 {
 		v := *agg.AvgTPS
 		perf.SessionAvgTokensPerSecond = &v
+		perf.SessionTpsEstimated = agg.SessionTpsEstimated
+	}
+	if perf.SessionExactTpsSamples == 0 && agg.ExactTpsSamples > 0 && agg.ExactP50Tps != nil {
+		v := *agg.ExactP50Tps
+		perf.SessionExactP50Tps = &v
+		perf.SessionExactTpsSamples = agg.ExactTpsSamples
+	}
+	if perf.SessionEstimatedTpsSamples == 0 && agg.EstimatedTpsSamples > 0 && agg.EstimatedP50Tps != nil {
+		v := *agg.EstimatedP50Tps
+		perf.SessionEstimatedP50Tps = &v
+		perf.SessionEstimatedTpsSamples = agg.EstimatedTpsSamples
 	}
 }
 
@@ -213,6 +229,7 @@ func applySessionPerfFallback(perf *model.ComposerHUDPerfMetrics, agg hudSession
 			v := *agg.AvgTPS
 			perf.TokensPerSecond = &v
 			perf.TpsFallbackUsed = true
+			perf.TpsEstimated = agg.SessionTpsEstimated
 		}
 		return
 	}
@@ -230,6 +247,7 @@ func applySessionPerfFallback(perf *model.ComposerHUDPerfMetrics, agg hudSession
 		v := *agg.AvgTPS
 		perf.TokensPerSecond = &v
 		perf.TpsFallbackUsed = true
+		perf.TpsEstimated = agg.SessionTpsEstimated
 	}
 }
 
