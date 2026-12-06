@@ -9,17 +9,19 @@ type ProxyStatusEvent struct {
 
 // HostStatusEvent 宿主状态变更事件（推送至前端宿主卡片）
 type HostStatusEvent struct {
-	HostType          HostType `json:"host_type"`
-	Name              string   `json:"name"`
-	IsInstalled       bool     `json:"is_installed"`
-	InstallPath       string   `json:"install_path,omitempty"`
-	Version           string   `json:"version,omitempty"`
-	IsRunning         bool     `json:"is_running"`
-	IntegrationState  string   `json:"integration_state"`
-	RuntimeRouteState string   `json:"runtime_route_state,omitempty"`
-	RestartRequired   bool     `json:"restart_required,omitempty"`
-	PassthroughActive bool     `json:"passthrough_active,omitempty"`
-	Port              int      `json:"port"`
+	HostType                HostType `json:"host_type"`
+	Name                    string   `json:"name"`
+	IsInstalled             bool     `json:"is_installed"`
+	InstallPath             string   `json:"install_path,omitempty"`
+	Version                 string   `json:"version,omitempty"`
+	IsRunning               bool     `json:"is_running"`
+	IntegrationState        string   `json:"integration_state"`
+	RuntimeRouteState       string   `json:"runtime_route_state,omitempty"`
+	RestartRequired         bool     `json:"restart_required,omitempty"`
+	PassthroughActive       bool     `json:"passthrough_active,omitempty"`
+	LocalGeminiApiKeyActive *bool    `json:"local_gemini_api_key_active,omitempty"`
+	LocalGeminiApiKeySource string   `json:"local_gemini_api_key_source,omitempty"`
+	Port                    int      `json:"port"`
 }
 
 // QuotaUpdateEvent 账号配额刷新事件（推送至前端账号卡片配额环）

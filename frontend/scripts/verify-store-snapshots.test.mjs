@@ -1074,3 +1074,75 @@ test('failed model toggles do not pollute global config snapshot saved by theme 
   assert.equal(savedPayload.model_route_variants[0].enabled, true);
   assert.deepEqual(savedPayload.disabled_official_catalog_model_ids, []);
 });
+
+test('overview store syncs local Gemini API Key state from events and full fetches without partial clobbering', async () => {
+  const store = useOverviewStore.getState;
+  const baseHost = {
+    type: 'app',
+    name: 'Antigravity App',
+    is_installed: true,
+    is_running: true,
+    integration_state: 'MANAGED',
+    configuration_state: 'MANAGED',
+    runtime_route_state: 'MANAGED',
+    restart_required: false,
+    passthrough_active: false,
+    local_gemini_api_key_active: false,
+    local_gemini_api_key_source: '',
+    last_checked_at: 1000,
+    pids: [101],
+  };
+  StudioApi.getHosts = async () => [baseHost];
+  await store().fetchHosts();
+  assert.equal(store().hosts[0].local_gemini_api_key_active, false);
+
+  // 1. 事件推送激活状态
+  store().handleHostStatusChanged({
+    host_type: 'app',
+    name: 'Antigravity App',
+    is_installed: true,
+    is_running: true,
+    integration_state: 'MANAGED',
+    local_gemini_api_key_active: true,
+    local_gemini_api_key_source: 'credential',
+    port: 8321,
+  });
+  assert.equal(store().hosts[0].local_gemini_api_key_active, true);
+  assert.equal(store().hosts[0].local_gemini_api_key_source, 'credential');
+
+  // 2. 不携带本地密钥字段的局部事件不得覆盖既有状态
+  store().handleHostStatusChanged({
+    host_type: 'app',
+    name: 'Antigravity App',
+    is_installed: true,
+    is_running: true,
+    integration_state: 'DIRECT',
+    port: 8321,
+  });
+  assert.equal(store().hosts[0].integration_state, 'DIRECT');
+  assert.equal(store().hosts[0].local_gemini_api_key_active, true);
+  assert.equal(store().hosts[0].local_gemini_api_key_source, 'credential');
+
+  // 3. 事件显式推送 false 时清空状态与来源
+  store().handleHostStatusChanged({
+    host_type: 'app',
+    name: 'Antigravity App',
+    is_installed: true,
+    is_running: true,
+    integration_state: 'MANAGED',
+    local_gemini_api_key_active: false,
+    port: 8321,
+  });
+  assert.equal(store().hosts[0].local_gemini_api_key_active, false);
+  assert.equal(store().hosts[0].local_gemini_api_key_source, '');
+
+  // 4. 全量拉取在 last_checked_at 不变但本地密钥字段变化时，hostEqual 必须识别变更
+  StudioApi.getHosts = async () => [{
+    ...baseHost,
+    local_gemini_api_key_active: true,
+    local_gemini_api_key_source: 'runtime',
+  }];
+  await store().fetchHosts();
+  assert.equal(store().hosts[0].local_gemini_api_key_active, true);
+  assert.equal(store().hosts[0].local_gemini_api_key_source, 'runtime');
+});

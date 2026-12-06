@@ -797,6 +797,8 @@ export interface HostStatusEvent {
   runtime_route_state?: string;
   restart_required?: boolean;
   passthrough_active?: boolean;
+  local_gemini_api_key_active?: boolean;
+  local_gemini_api_key_source?: string;
   port: number;
 }
 

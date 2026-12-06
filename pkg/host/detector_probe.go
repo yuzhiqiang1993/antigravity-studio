@@ -56,6 +56,11 @@ type hostAccountProbeError struct{ error }
 
 func (e *hostAccountProbeError) Unwrap() error { return e.error }
 
+// IsOnlyHostAccountProbeError 判断错误是否全部来自非致命的宿主账号探测失败（安装态与本地密钥状态仍可用）。
+func IsOnlyHostAccountProbeError(err error) bool {
+	return err != nil && onlyHostAccountProbeErrors(err)
+}
+
 func onlyHostAccountProbeErrors(err error) bool {
 	if err == nil {
 		return true

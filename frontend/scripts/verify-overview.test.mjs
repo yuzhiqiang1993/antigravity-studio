@@ -1801,14 +1801,18 @@ test('清理和重试遵守启动选择，预检不可用时保留错误', async
   const notice = useNotificationStore.getState;
   const hostName = 'Antigravity App';
   const t = (key, params) => translateMessage('zh-CN', key, params);
-  const prompt = { hostKey: 'app', hostTitle: hostName, action: 'start', result: { status: 'failed', local_gemini_api_key_active: true } };
-  let actions;
-  function Harness() {
-    actions = useHostOperations({ t, s: ZH_DICT });
-    if (!actions.preflightPrompt) actions.setPreflightPrompt(prompt);
-    return null;
-  }
-  renderToStaticMarkup(React.createElement(Harness));
+  const mountWithPrompt = (prompt) => {
+    let actions;
+    function Harness() {
+      actions = useHostOperations({ t, s: ZH_DICT });
+      if (!actions.preflightPrompt) actions.setPreflightPrompt(prompt);
+      return null;
+    }
+    renderToStaticMarkup(React.createElement(Harness));
+    return actions;
+  };
+  const mixedPrompt = { hostKey: 'app', hostTitle: hostName, action: 'start', result: { status: 'failed', local_gemini_api_key_active: true } };
+  const actions = mountWithPrompt(mixedPrompt);
   let launches = 0;
   const host = { type: 'app', is_running: true };
   StudioApi.controlHostProcess = async () => { launches++; return { success: true }; };
@@ -1823,6 +1827,10 @@ test('清理和重试遵守启动选择，预检不可用时保留错误', async
     StudioService.prepareHostLaunch = async () => ({ status: 'warning', local_gemini_api_key_active: true });
     await actions.handleRetryPreflightAndLaunch();
     assert.equal(launches, 0);
+    StudioService.prepareHostLaunch = async () => ({ status: 'failed', error_kind: 'location_unsupported' });
+    await actions.handleRetryPreflightAndLaunch();
+    assert.equal(launches, 0);
+    assert.equal(notice().notice?.message, ZH_DICT.upstreamHealthStillIssueNotice);
     StudioService.prepareHostLaunch = async () => { throw new Error('bridge disconnected'); };
     await actions.handleClearPreflightLocalApiKey(true);
     assert.equal(launches, 0);
@@ -1830,6 +1838,17 @@ test('清理和重试遵守启动选择，预检不可用时保留错误', async
     StudioService.prepareHostLaunch = async () => ({ status: 'ok', reused_recent_sync: true });
     await actions.handleClearPreflightLocalApiKey(true);
     assert.equal(launches, 1);
+
+    // 混合失败态（节点异常 + 本地密钥冲突）强制启动应提示跳过预检而非仅保留密钥
+    await mountWithPrompt(mixedPrompt).handleForceLaunchFromPreflight();
+    assert.equal(launches, 2);
+    assert.equal(notice().notice?.message, t('hostLaunchPreflightForceLaunchedNotice', { hostName }));
+
+    // 仅本地密钥警告时强制启动才提示保留本地密钥
+    const warningPrompt = { hostKey: 'app', hostTitle: hostName, action: 'start', result: { status: 'warning', local_gemini_api_key_active: true } };
+    await mountWithPrompt(warningPrompt).handleForceLaunchFromPreflight();
+    assert.equal(launches, 3);
+    assert.equal(notice().notice?.message, t('hostLaunchPreflightKeptLocalKeyNotice', { hostName }));
   } finally {
     notice().reset();
   }

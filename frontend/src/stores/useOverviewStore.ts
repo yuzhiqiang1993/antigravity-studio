@@ -47,6 +47,8 @@ function hostEqual(x: HostDetailedStatus, y: HostDetailedStatus): boolean {
     x.runtime_route_state === y.runtime_route_state &&
     Boolean(x.restart_required) === Boolean(y.restart_required) &&
     Boolean(x.passthrough_active) === Boolean(y.passthrough_active) &&
+    Boolean(x.local_gemini_api_key_active) === Boolean(y.local_gemini_api_key_active) &&
+    (x.local_gemini_api_key_source ?? '') === (y.local_gemini_api_key_source ?? '') &&
     x.configured_endpoint === y.configured_endpoint &&
     x.external_endpoint === y.external_endpoint &&
     x.target_endpoint === y.target_endpoint &&
@@ -318,6 +320,14 @@ function applyHostStatusEventToItem(
         : {}),
       ...(!operating && typeof event.passthrough_active === 'boolean'
         ? { passthrough_active: event.passthrough_active }
+        : {}),
+      ...(typeof event.local_gemini_api_key_active === 'boolean'
+        ? {
+            local_gemini_api_key_active: event.local_gemini_api_key_active,
+            local_gemini_api_key_source: event.local_gemini_api_key_active
+              ? (event.local_gemini_api_key_source ?? h.local_gemini_api_key_source ?? '')
+              : '',
+          }
         : {}),
     },
   };

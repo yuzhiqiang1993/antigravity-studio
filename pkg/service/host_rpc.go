@@ -125,18 +125,21 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 }
 
 func toHostStatusEvent(item model.HostDetailedStatus, port int) model.HostStatusEvent {
+	localKeyActive := item.LocalGeminiApiKeyActive
 	return model.HostStatusEvent{
-		HostType:          item.Type,
-		Name:              item.Name,
-		IsInstalled:       item.IsInstalled,
-		InstallPath:       item.InstallPath,
-		Version:           item.Version,
-		IsRunning:         item.IsRunning,
-		IntegrationState:  string(item.IntegrationState),
-		RuntimeRouteState: string(item.RuntimeRouteState),
-		RestartRequired:   item.RestartRequired,
-		PassthroughActive: item.PassthroughActive,
-		Port:              port,
+		HostType:                item.Type,
+		Name:                    item.Name,
+		IsInstalled:             item.IsInstalled,
+		InstallPath:             item.InstallPath,
+		Version:                 item.Version,
+		IsRunning:               item.IsRunning,
+		IntegrationState:        string(item.IntegrationState),
+		RuntimeRouteState:       string(item.RuntimeRouteState),
+		RestartRequired:         item.RestartRequired,
+		PassthroughActive:       item.PassthroughActive,
+		LocalGeminiApiKeyActive: &localKeyActive,
+		LocalGeminiApiKeySource: item.LocalGeminiApiKeySource,
+		Port:                    port,
 	}
 }
 
@@ -484,7 +487,7 @@ func (s *StudioService) ClearHostLocalGeminiApiKey(hostType string) error {
 	}
 	port := s.gatewayPort()
 	status, err := s.hostManager.DetectHostContext(ctx, model.HostType(hostType), port)
-	if err != nil {
+	if err != nil && !host.IsOnlyHostAccountProbeError(err) {
 		return err
 	}
 	s.hostRoutes.EnrichSingle(&status, port)
