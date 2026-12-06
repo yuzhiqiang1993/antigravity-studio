@@ -88,38 +88,20 @@ func CatalogFamilyBase(variant ModelRouteVariant) string {
 	return ModelFamilyBase(CatalogKey(variant))
 }
 
-// StripDisplayLevelSuffix 去掉展示名尾部的推理档位标记（1:1 对齐 `ModelIdentity.stripDisplayLevelSuffix`）。
+// 括号与空格形式都可作为展示后缀；多词档位须整体匹配。
+const displayLevelToken = `extra[ _-]high|x[ _-]?high|thinking|adaptive|medium|auto|custom|default|high|max|low|off|minimal`
+
+var displayLevelSuffix = regexp.MustCompile(`(?i) (?:\((?:` + displayLevelToken + `)\)|(?:` + displayLevelToken + `))$`)
+
+// StripDisplayLevelSuffix 去掉展示名尾部的推理档位标记。
 func StripDisplayLevelSuffix(displayName string) string {
-	s := strings.TrimSpace(displayName)
+	name := strings.TrimSpace(displayName)
 	for {
-		lower := strings.ToLower(s)
-		matched := false
-		for _, token := range []string{
-			"thinking", "adaptive", "x-high", "x_high", "xhigh", "medium",
-			"auto", "custom", "default", "high", "max", "low", "off",
-		} {
-			// 形如 " (High)" 或 " (thinking adaptive)" 的尾随括号
-			for _, close := range []string{")"} {
-				idx := strings.LastIndex(lower, "("+token)
-				if idx >= 0 && strings.HasSuffix(lower, " "+close) {
-					s = strings.TrimSpace(s[:idx])
-					matched = true
-					break
-				}
-			}
-			if matched {
-				break
-			}
-			// 形如 " High" 的尾随空格 + 档位词
-			if strings.HasSuffix(lower, " "+token) {
-				s = strings.TrimSpace(s[:len(s)-len(token)-1])
-				matched = true
-				break
-			}
+		loc := displayLevelSuffix.FindStringIndex(name)
+		if loc == nil {
+			return name
 		}
-		if !matched {
-			return s
-		}
+		name = strings.TrimSpace(name[:loc[0]])
 	}
 }
 

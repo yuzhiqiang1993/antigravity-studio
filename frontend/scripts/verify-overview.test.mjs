@@ -38,8 +38,16 @@ import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '..
 import { getCliUpgradeCommands } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
-import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
+import { composeModelLabel, identityDisplayName, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
+
+test('会话卡片和调用信息保留目录档位的等价写法', () => {
+  const name = 'GPT-6.2-Astra (Extra High)';
+  for (const [level, label, expected] of [['x_high', 'X-High', name], ['high', 'High', 'GPT-6.2-Astra (High)']]) {
+    assert.equal(composeModelLabel(name, label), expected);
+    assert.equal(identityDisplayName({ display_name: name, reasoning_profile: { level } }), expected);
+  }
+});
 
 import { useHostOperations } from '../src/screens/Overview/hooks/useOverviewHostControls.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';

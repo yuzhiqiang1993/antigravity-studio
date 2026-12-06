@@ -371,11 +371,7 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 			}
 			if profile != nil && profile.Level != nil {
 				level := model.ReasoningLevel(strings.ToLower(strings.TrimSpace(string(*profile.Level))))
-				if level != "" && level != model.ReasoningLevelOff {
-					if label := model.ActivityReasoningLevelLabel(level); label != "" && !strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
-						return model.StripDisplayLevelSuffix(base) + " (" + label + ")"
-					}
-				}
+				return model.FormatActivityModelLabel(base, level)
 			}
 			return base
 		}

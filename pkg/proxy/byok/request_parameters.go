@@ -395,13 +395,5 @@ func ResolveTopologyModelLabel(cfg model.AppConfig, requestedModelID string, bod
 	if err != nil || exec.FinalReasoningLevel == nil {
 		return base
 	}
-	level := *exec.FinalReasoningLevel
-	if level == "" || level == model.ReasoningLevelOff {
-		return base
-	}
-	label := model.ActivityReasoningLevelLabel(level)
-	if label == "" || strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
-		return base
-	}
-	return model.StripDisplayLevelSuffix(base) + " (" + label + ")"
+	return model.FormatActivityModelLabel(base, *exec.FinalReasoningLevel)
 }
