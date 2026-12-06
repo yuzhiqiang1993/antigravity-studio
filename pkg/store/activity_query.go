@@ -136,7 +136,9 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	//    *Samples 为 0 时前端展示“--”，不能用 0 冒充真实测量值。
 	const success = activityPerformanceEligibleSQL
 	const tpsEligible = activityTpsEligibleSQL
-	const e2eEligible = success + " and output_tokens > 0 and duration_ms > 0"
+	const totalGeneratedSQL = "((case when coalesce(output_tokens, 0) > 0 then output_tokens else 0 end) + (case when coalesce(reasoning_tokens, 0) > 0 then reasoning_tokens else 0 end))"
+	const usageNotIncompleteSQL = "NOT (extra_metadata_json IS NOT NULL AND json_valid(extra_metadata_json) = 1 AND coalesce(json_extract(extra_metadata_json, '$.usage_complete'), 1) = 0)"
+	const e2eEligible = success + " and " + totalGeneratedSQL + " > 0 and duration_ms > 0 and " + usageNotIncompleteSQL
 	const ttftEligible = success + " and first_token_ms > 0"
 	const durationEligible = success + " and duration_ms > 0"
 	const cacheEligible = "input_tokens >= 0 and cache_read_tokens >= 0 and coalesce(cache_write_tokens, 0) >= 0"
@@ -147,7 +149,7 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(avg(case when %s then tokens_per_second end), 0),
 	                      coalesce(count(case when %s then 1 end), 0),
-	                      coalesce(avg(case when %s then output_tokens * 1000.0 / duration_ms end), 0),
+	                      coalesce(avg(case when %s then %s * 1000.0 / duration_ms end), 0),
 	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(avg(case when %s then duration_ms end), 0),
 	                      coalesce(count(case when %s then 1 end), 0),
@@ -155,7 +157,7 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	                        nullif(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0), 0),
 	                      coalesce(count(case when %s then 1 end), 0)
 	               FROM activity_logs%s`,
-		activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, e2eEligible,
+		activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, totalGeneratedSQL, e2eEligible,
 		durationEligible, durationEligible, cacheEligible, cacheEligible, cacheEligible, statsWhereSQL)
 	var stats model.ActivityStatistics
 	err := s.db.QueryRow(statsQuery, statsArgs...).Scan(
@@ -166,7 +168,72 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 		&stats.AverageDuration, &stats.DurationSamples,
 		&stats.CacheHitRate, &stats.CacheSamples,
 	)
-	return stats, err
+	if err != nil {
+		return stats, err
+	}
+	if stats.TpsSamples > 0 || stats.E2eTpsSamples > 0 {
+		s.populateActivitySpeedPercentiles(&stats, statsWhereSQL, statsArgs)
+	}
+	return stats, nil
+}
+
+func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivityStatistics, statsWhereSQL string, statsArgs []any) {
+	condSQL := "(" + activityPerformanceEligibleSQL + " AND (tokens_per_second > 0 OR duration_ms > 0))"
+	whereClause := " WHERE " + condSQL
+	if statsWhereSQL != "" {
+		whereClause = statsWhereSQL + " AND " + condSQL
+	}
+	rows, err := s.db.Query(`SELECT
+		coalesce(tokens_per_second, 0),
+		coalesce(speed_metrics_version, 0),
+		coalesce(speed_unmeasurable_reason, ''),
+		coalesce(output_tokens, 0),
+		coalesce(reasoning_tokens, 0),
+		coalesce(first_chunk_performance_tokens, 0),
+		coalesce(duration_ms, 0),
+		is_official_passthrough,
+		coalesce(tool_call_name, ''),
+		coalesce(extra_metadata_json, '')
+	FROM activity_logs`+whereClause, statsArgs...)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	var exactList, estList, e2eList []float64
+	for rows.Next() {
+		var (
+			tps                              float64
+			ver, outTok, reasTok, firstChunk int
+			isOff                            int
+			durMs                            int64
+			reason, toolName, extraJSON      string
+		)
+		if rows.Scan(&tps, &ver, &reason, &outTok, &reasTok, &firstChunk, &durMs, &isOff, &toolName, &extraJSON) != nil {
+			continue
+		}
+		if IsActivityGenerationTpsValid(ver, reason, tps) {
+			if IsActivitySpeedEstimated(extraJSON, reasTok, firstChunk, isOff != 0, toolName) {
+				estList = append(estList, tps)
+			} else {
+				exactList = append(exactList, tps)
+			}
+		}
+		if e2e, ok := ResolveActivityEndToEndTps(outTok, reasTok, durMs, extraJSON); ok {
+			e2eList = append(e2eList, e2e)
+		}
+	}
+	stats.ExactTpsSamples = len(exactList)
+	if p50, ok := MedianFloat64(exactList); ok {
+		stats.ExactP50Tps = p50
+	}
+	stats.EstimatedTpsSamples = len(estList)
+	if p50, ok := MedianFloat64(estList); ok {
+		stats.EstimatedP50Tps = p50
+	}
+	if p50, ok := MedianFloat64(e2eList); ok {
+		stats.P50E2eTps = p50
+	}
 }
 
 // QueryLogsMulti 按多维过滤条件分页查询调用日志。

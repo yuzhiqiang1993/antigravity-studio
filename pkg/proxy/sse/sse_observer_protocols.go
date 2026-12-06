@@ -210,6 +210,7 @@ func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[strin
 			obs.hasThinking = true
 		}
 		if fc, ok := partMap["functionCall"].(map[string]any); ok {
+			obs.hasBatchedTool = true
 			if name, ok := fc["name"].(string); ok && name != "" {
 				o.toolCallName = name
 				chars += len(name)

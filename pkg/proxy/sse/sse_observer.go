@@ -3,7 +3,6 @@ package sse
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +33,7 @@ type SSEMetrics struct {
 	PerformanceOutputTokens     int
 	FirstChunkPerformanceTokens int
 	SpeedMetricsVersion         int
+	SpeedPrecision              string
 	SpeedUnmeasurableReason     *string
 	MaxChunkGapMs               int64
 	StallCount                  int
@@ -64,6 +64,8 @@ type DefaultStreamObserver struct {
 	firstChunkTokens     int
 	performanceTokens    int
 	meaningfulChunkCount int
+	sawThinkingChunk     bool
+	sawBatchedToolChunk  bool
 	maxChunkGapMs        int64
 	stallCount           int
 	stallDurationMs      int64
@@ -315,6 +317,7 @@ type sseFrameObservation struct {
 	hasText         bool
 	deliversText    bool // 只认正文文本（不含思考、工具参数），用于 first_text_ms。
 	hasThinking     bool
+	hasBatchedTool  bool
 	frameToolName   string
 	frameToolTarget string
 }
@@ -401,6 +404,8 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 	}
 
 	o.meaningfulChunkCount++
+	o.sawThinkingChunk = o.sawThinkingChunk || obs.hasThinking
+	o.sawBatchedToolChunk = o.sawBatchedToolChunk || obs.hasBatchedTool
 	o.lastTokenMs = &elapsed
 	o.performanceTokens += chunkTokens
 	o.lastChunkTime = now
@@ -457,33 +462,28 @@ func (o *DefaultStreamObserver) finishEvents() {
 func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *model.StreamMetrics {
 	o.finishEvents()
 
-	realTotalGenerated := 0
-	if o.hasUpstreamUsage && !o.usageInvalid && !o.usageInconsistent &&
-		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses")) {
-		realTotalGenerated = o.outputTokens + o.reasoningTokens
-	}
-	outTokens := o.performanceTokens
-	if realTotalGenerated > 0 {
-		outTokens = realTotalGenerated
-	}
-	firstChunkTokens := o.firstChunkTokens
-	if realTotalGenerated > 0 && o.meaningfulChunkCount >= 2 &&
-		firstChunkTokens > 0 && o.performanceTokens > firstChunkTokens {
-		calibrated := max(int(math.Round(float64(outTokens)*float64(firstChunkTokens)/float64(o.performanceTokens))), 1)
-		if outTokens > 1 {
-			calibrated = min(calibrated, outTokens-1)
-		}
-		firstChunkTokens = calibrated
-	}
+	hasTrustedUsage := o.hasUpstreamUsage && !o.usageInvalid && !o.usageInconsistent &&
+		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses"))
+	speedInputs := ResolveStreamSpeedInputs(
+		hasTrustedUsage,
+		o.outputTokens,
+		o.reasoningTokens,
+		o.performanceTokens,
+		o.firstChunkTokens,
+		o.meaningfulChunkCount,
+		o.sawThinkingChunk,
+		o.sawBatchedToolChunk,
+	)
 
 	metrics := CalculateSpeedMetrics(
-		outTokens,
-		firstChunkTokens,
+		speedInputs.OutTokens,
+		speedInputs.FirstChunkTokens,
 		o.firstTokenMs,
 		o.lastTokenMs,
 		durationMs,
 		true,
 		o.meaningfulChunkCount,
+		speedInputs.Precision,
 	)
 
 	total := o.totalTokens
@@ -515,9 +515,10 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		GenerationDurationMs:        genDuration,
 		TokensPerSecond:             metrics.TokensPerSecond,
 		TimePerOutputTokenMs:        metrics.TimePerOutputTokenMs,
-		PerformanceOutputTokens:     outTokens,
-		FirstChunkPerformanceTokens: firstChunkTokens,
+		PerformanceOutputTokens:     speedInputs.OutTokens,
+		FirstChunkPerformanceTokens: speedInputs.FirstChunkTokens,
 		SpeedMetricsVersion:         metrics.SpeedMetricsVersion,
+		SpeedPrecision:              metrics.SpeedPrecision,
 		SpeedUnmeasurableReason:     metrics.UnmeasurableReason,
 		MaxChunkGapMs:               o.maxChunkGapMs,
 		StallCount:                  o.stallCount,

@@ -1,5 +1,10 @@
 package model
 
+const (
+	SpeedPrecisionExact     = "exact"
+	SpeedPrecisionEstimated = "estimated"
+)
+
 // StreamMetrics 流式响应性能指标（由 SSE 字节流观测器生成并写入日志库）
 type StreamMetrics struct {
 	FirstTokenMs int64 `json:"first_token_ms"`
@@ -12,6 +17,7 @@ type StreamMetrics struct {
 	PerformanceOutputTokens     int      `json:"performance_output_tokens"`
 	FirstChunkPerformanceTokens int      `json:"first_chunk_performance_tokens"`
 	SpeedMetricsVersion         int      `json:"speed_metrics_version"`
+	SpeedPrecision              string   `json:"speed_precision,omitempty"`
 	SpeedUnmeasurableReason     *string  `json:"speed_unmeasurable_reason,omitempty"`
 	MaxChunkGapMs               int64    `json:"max_chunk_gap_ms"`
 	StallCount                  int      `json:"stall_count"`

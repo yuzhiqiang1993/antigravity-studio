@@ -233,6 +233,7 @@ func (o *DefaultStreamObserver) ApplyUsageWithSpeed(metrics *SSEMetrics, speed *
 		metrics.PerformanceOutputTokens = speed.PerformanceOutputTokens
 		metrics.FirstChunkPerformanceTokens = speed.FirstChunkPerformanceTokens
 		metrics.SpeedMetricsVersion = speed.SpeedMetricsVersion
+		metrics.SpeedPrecision = speed.SpeedPrecision
 		metrics.SpeedUnmeasurableReason = speed.SpeedUnmeasurableReason
 		metrics.MaxChunkGapMs = speed.MaxChunkGapMs
 		metrics.StallCount = speed.StallCount

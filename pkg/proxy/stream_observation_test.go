@@ -3,6 +3,7 @@ package proxy
 import (
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -233,6 +234,59 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 					got = *metrics.TokensPerSecond
 				}
 				t.Fatalf("TokensPerSecond = %.2f, expected > 150 including reasoning tokens", got)
+			}
+			if metrics.SpeedPrecision != model.SpeedPrecisionEstimated {
+				t.Fatalf("SpeedPrecision = %q, want %q", metrics.SpeedPrecision, model.SpeedPrecisionEstimated)
+			}
+		})
+	})
+
+	t.Run("Per-token stream uses exact (output-1)/window formula and excludes pre-first-token hidden reasoning", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			reqStart := time.Now()
+			obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
+			time.Sleep(1200 * time.Millisecond)
+
+			for i := range 5 {
+				chunk := fmt.Sprintf(`data: {"choices":[{"delta":{"content":"t%d"}}]}`, i) + "\n\n"
+				if err := obs.FeedBytes([]byte(chunk)); err != nil {
+					t.Fatal(err)
+				}
+				if i < 4 {
+					time.Sleep(250 * time.Millisecond)
+				}
+			}
+			usageChunk := `data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":601,"completion_tokens_details":{"reasoning_tokens":500}}}` + "\n\n"
+			if err := obs.FeedBytes([]byte(usageChunk)); err != nil {
+				t.Fatal(err)
+			}
+
+			// OpenAI completion_tokens(601) includes reasoning_tokens(500) -> visible outputTokens = 101;
+			// stream window = 4 * 250ms = 1000ms; hidden reasoning (500) was NOT streamed -> exact = (101 - 1) * 1000 / 1000 = 100.0 t/s
+			metrics := obs.Finalize(2300, http.StatusOK)
+			if metrics.SpeedPrecision != model.SpeedPrecisionExact {
+				t.Fatalf("SpeedPrecision = %q, want %q", metrics.SpeedPrecision, model.SpeedPrecisionExact)
+			}
+			if metrics.TokensPerSecond == nil || math.Abs(*metrics.TokensPerSecond-100.0) > 0.01 {
+				t.Fatalf("TokensPerSecond = %v, want 100.0", metrics.TokensPerSecond)
+			}
+		})
+	})
+
+	t.Run("Single output token marks insufficient_tokens instead of zero or inflated TPS", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			reqStart := time.Now()
+			obs := sse.NewStreamObserverWithStartTime(reqStart, nil)
+			time.Sleep(200 * time.Millisecond)
+			_ = obs.FeedBytes([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"))
+			time.Sleep(200 * time.Millisecond)
+			_ = obs.FeedBytes([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n"))
+			metrics := obs.Finalize(500, http.StatusOK)
+			if metrics.TokensPerSecond != nil {
+				t.Fatalf("TokensPerSecond = %v, want nil", metrics.TokensPerSecond)
+			}
+			if metrics.SpeedUnmeasurableReason == nil || *metrics.SpeedUnmeasurableReason != sse.ReasonInsufficientTokens {
+				t.Fatalf("SpeedUnmeasurableReason = %v, want %q", metrics.SpeedUnmeasurableReason, sse.ReasonInsufficientTokens)
 			}
 		})
 	})
