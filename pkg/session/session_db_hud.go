@@ -302,11 +302,8 @@ func loadSessionDBLiveView[T any](
 func storeSessionDBLiveStepCache(dbFile string, sig int64, liveStep *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) {
 	sessionDBHUDMu.Lock()
 	defer sessionDBHUDMu.Unlock()
-	if _, exists := sessionDBLiveStepCache[dbFile]; !exists && len(sessionDBLiveStepCache) >= maxSessionDBMetaCacheSize {
-		for k := range sessionDBLiveStepCache {
-			delete(sessionDBLiveStepCache, k)
-			break
-		}
+	if _, exists := sessionDBLiveStepCache[dbFile]; !exists {
+		evictCacheFraction(sessionDBLiveStepCache, maxSessionDBLiveStepCacheSize)
 	}
 	sessionDBLiveStepCache[dbFile] = sessionDBLiveStepCacheEntry{
 		sig:      sig,

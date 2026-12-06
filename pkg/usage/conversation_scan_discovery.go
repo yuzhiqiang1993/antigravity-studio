@@ -210,8 +210,6 @@ func conversationChangeSignatureWithInfo(databasePath string, dbInfo os.FileInfo
 	}
 	walInfo, walErr := os.Stat(databasePath + "-wal")
 	signature = appendFileSignature(signature, walInfo, walErr)
-	shmInfo, shmErr := os.Stat(databasePath + "-shm")
-	signature = appendFileSignature(signature, shmInfo, shmErr)
 	if hasTranscript {
 		signature = appendFileSignature(signature, transcriptInfo, nil)
 	}

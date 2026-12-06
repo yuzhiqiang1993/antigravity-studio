@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,5 +161,38 @@ func TestSummaryDBLegacySchemaAndDeleteRoot(t *testing.T) {
 	}
 	if !LoadDeletedSessionIDs(rootDir)["33333333-3333-3333-3333-333333333333"] {
 		t.Fatal("expected tombstone recorded")
+	}
+}
+
+func TestSessionDBCacheRetainsMoreThan2048SessionsAndEvictsFractionally(t *testing.T) {
+	sessionDBMetaMu.Lock()
+	prevMeta := sessionDBMetaCache
+	sessionDBMetaCache = make(map[string]sessionDBMetaCacheEntry)
+	sessionDBMetaMu.Unlock()
+	t.Cleanup(func() {
+		sessionDBMetaMu.Lock()
+		sessionDBMetaCache = prevMeta
+		sessionDBMetaMu.Unlock()
+	})
+
+	for i := 0; i < 4000; i++ {
+		key := fmt.Sprintf("/tmp/conv-%04d.db", i)
+		storeSessionDBMetaCache(key, sessionDBMetaCacheEntry{sig: int64(i + 1), stepCount: i, hasStepCount: true})
+	}
+	sessionDBMetaMu.Lock()
+	gotLen := len(sessionDBMetaCache)
+	_, firstKept := sessionDBMetaCache["/tmp/conv-0000.db"]
+	sessionDBMetaMu.Unlock()
+	if gotLen != 4000 || !firstKept {
+		t.Fatalf("expected all 4000 session cache entries retained (got=%d, firstKept=%v)", gotLen, firstKept)
+	}
+
+	m := make(map[string]int, 16)
+	for i := 0; i < 16; i++ {
+		m[fmt.Sprintf("k-%d", i)] = i
+	}
+	evictCacheFraction(m, 16)
+	if len(m) != 14 {
+		t.Fatalf("expected 1/8 fractional eviction leaving 14 entries, got %d", len(m))
 	}
 }

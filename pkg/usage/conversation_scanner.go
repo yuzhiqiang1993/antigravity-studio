@@ -14,6 +14,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+const usageScanWorkerConcurrency = 2
+
 var scanGlobalMutex sync.Mutex
 
 type conversationScanRoot struct {
@@ -208,7 +210,7 @@ func (r *UsageRepository) loadIncrementalTargets(
 		wg         sync.WaitGroup
 		readErrors []error
 	)
-	sem := make(chan struct{}, 8)
+	sem := make(chan struct{}, usageScanWorkerConcurrency)
 	for _, target := range d.targets {
 		key := usageScanKey(target.appSource, target.convoID)
 		if mtime, exists := r.scannedMtimes[target.path]; exists && mtime == target.modTime {

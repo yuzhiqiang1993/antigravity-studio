@@ -38,7 +38,7 @@ const (
 	transcriptHeadProbeLines   = 100
 	transcriptFullScanLimit    = 5 * 1024 * 1024
 	transcriptEstimateDivisor  = 8 * 1024
-	maxTranscriptMetaCacheSize = 1024
+	maxTranscriptMetaCacheSize = 16384
 
 	transcriptReaderBufSize = 64 * 1024
 	// MaxTranscriptLineBytes 流式 JSONL 单行读取上限；超出该上限的单行会被流式丢弃而不中断后续行。
@@ -182,8 +182,8 @@ func scanTranscriptMetaLine(line string, meta *TranscriptMeta, includeTokens boo
 func storeTranscriptMetaCache(path string, mtimeNano, size int64, meta TranscriptMeta) {
 	transcriptMetaCacheMu.Lock()
 	defer transcriptMetaCacheMu.Unlock()
-	if _, exists := transcriptMetaCache[path]; !exists && len(transcriptMetaCache) >= maxTranscriptMetaCacheSize {
-		clear(transcriptMetaCache)
+	if _, exists := transcriptMetaCache[path]; !exists {
+		evictCacheFraction(transcriptMetaCache, maxTranscriptMetaCacheSize)
 	}
 	transcriptMetaCache[path] = transcriptMetaCacheEntry{
 		mtimeNano: mtimeNano,
