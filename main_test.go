@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -69,5 +70,36 @@ func TestGenerateBindingsWithRunningInstance(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("generation initialized shared runtime data: %v", entries)
+	}
+}
+
+func TestIdleFlyoutTrimUsesRuntimeMode(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", t.TempDir())
+	activity, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = activity.Close() })
+	svc := service.NewStudioService(nil, nil, activity, nil, nil, paths)
+	t.Cleanup(func() { service.CloseStudioService(svc) })
+	a := desktopApp{studioService: svc}
+	a.trimmer = newMemoryTrimmer(a.isQuitting.Load, a.hasVisibleSurface)
+	db := activity.DB()
+	if err := db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	before := db.Stats().MaxIdleClosed
+	for _, visible := range []bool{true, false} {
+		a.isWindowVisible.Store(visible)
+		a.trimServiceAndOSMemory()
+		if db.Stats().MaxIdleClosed != before {
+			t.Fatalf("普通模式回收浮窗时关闭了 SQLite 空闲连接，主窗口可见 %t", visible)
+		}
+	}
+	a.isLightweight.Store(true)
+	a.trimServiceAndOSMemory()
+	if db.Stats().MaxIdleClosed == before {
+		t.Fatal("轻量模式应释放 SQLite 空闲连接")
 	}
 }

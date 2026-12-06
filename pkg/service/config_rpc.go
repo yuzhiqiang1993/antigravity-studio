@@ -87,7 +87,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	relayChanged := false
 	previousOutbound := s.configStore.GetOutboundProxy()
-	previousLightweight := s.configStore.GetLightweightMode()
+	lightweightChanged := false
 	if _, err := s.updateConfigWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
@@ -97,6 +97,12 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		}
 		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
 			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
+				return err
+			}
+		}
+		lightweightChanged = cfg.LightweightMode != current.LightweightMode
+		if lightweightChanged && cfg.LightweightMode {
+			if err := s.requireLightweightTray(); err != nil {
 				return err
 			}
 		}
@@ -137,10 +143,9 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
 		s.clientRegistry.InvalidateGlobalPool()
 	}
-	nextLightweight := s.configStore.GetLightweightMode()
-	if previousLightweight != nextLightweight {
+	if lightweightChanged {
 		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
-			hook(nextLightweight)
+			hook(s.configStore.GetLightweightMode())
 		}
 	}
 	if s.quotaPoller != nil {
@@ -153,13 +158,24 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	return nil
 }
 
+func (s *StudioService) requireLightweightTray() error {
+	available := s.desktopHostBridge().IsTrayAvailable
+	if available == nil || !available() {
+		return fmt.Errorf("系统托盘不可用，无法开启轻量模式")
+	}
+	return nil
+}
+
 // SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。
 func (s *StudioService) SetLightweightMode(enabled bool) error {
 	prev := false
-	if s.configStore != nil {
-		prev = s.configStore.Get().LightweightMode
+	if enabled {
+		if err := s.requireLightweightTray(); err != nil {
+			return err
+		}
 	}
 	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		prev = cfg.LightweightMode
 		cfg.LightweightMode = enabled
 		return nil
 	}); err != nil {
@@ -167,7 +183,7 @@ func (s *StudioService) SetLightweightMode(enabled bool) error {
 	}
 	if prev != enabled || enabled {
 		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
-			hook(enabled)
+			hook(s.configStore.GetLightweightMode())
 		}
 	}
 	return nil

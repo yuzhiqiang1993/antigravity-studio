@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -398,6 +399,17 @@ func TestTrayIconCacheEncoding(t *testing.T) {
 				t.Errorf("cache failed to reuse slice buffer for state=%v dark=%v", state, dark)
 			}
 		}
+	}
+}
+
+func TestCancelledFlyoutTimerCannotReleaseWindow(t *testing.T) {
+	window := &mygo.Window{}
+	ctrl := &Controller{flyout: window}
+	oldSeq := ctrl.flyoutIdleSeq
+	ctrl.cancelFlyoutIdleTimer()
+	ctrl.releaseIdleFlyout(oldSeq)
+	if ctrl.flyout != window {
+		t.Fatal("过期定时器回收了仍在使用的浮窗")
 	}
 }
 

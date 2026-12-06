@@ -252,6 +252,37 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 	wg.Wait()
 }
 
+func TestLightweightModeRequiresTrayBeforeCommit(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &StudioService{configStore: cfgStore, eventBus: NewEventBus()}
+	SetDesktopHostBridge(s, DesktopHostBridge{
+		IsTrayAvailable:    func() bool { return false },
+		SetLightweightMode: func(bool) { t.Fatal("无托盘时不应切换窗口") },
+	})
+	before := cfgStore.Get()
+	requested := before
+	requested.LightweightMode = true
+	if err := s.SetLightweightMode(true); err == nil {
+		t.Fatal("专用设置应拒绝无托盘时开启轻量模式")
+	}
+	if err := s.SaveConfig(requested); err == nil {
+		t.Fatal("全量保存应拒绝无托盘时开启轻量模式")
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cfg := range []model.AppConfig{cfgStore.Get(), reloaded.Get()} {
+		if cfg.LightweightMode || cfg.ConfigRevision != before.ConfigRevision {
+			t.Fatalf("拒绝后配置仍被改动：轻量模式 %t，版本 %d", cfg.LightweightMode, cfg.ConfigRevision)
+		}
+	}
+}
+
 func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 	// 1. 验证 GC Profile 切换函数正常调用
 	ApplyLightweightGCProfile()
@@ -283,6 +314,7 @@ func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 	var themeCalls []string
 	var mu sync.Mutex
 	SetDesktopHostBridge(s, DesktopHostBridge{
+		IsTrayAvailable: func() bool { return true },
 		SetLightweightMode: func(enabled bool) {
 			mu.Lock()
 			defer mu.Unlock()

@@ -56,6 +56,7 @@ type Controller struct {
 	flyout             *mygo.Window
 	flyoutRecovery     *webview.PageRecoveryGuard
 	flyoutIdleTimer    *time.Timer
+	flyoutIdleSeq      uint64
 	flyoutSeq          uint64
 	mainFlyoutWidth    int
 	mainFlyoutHeight   int
