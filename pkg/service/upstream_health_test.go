@@ -2,9 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -281,5 +286,143 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 	okRes := svc.PrepareHostLaunch(string(model.HostTypeApp))
 	if okRes.Status != model.HostLaunchPreflightOK || okRes.LocalGeminiApiKeyActive || okRes.LocalGeminiApiKeySource != "" {
 		t.Fatalf("expected ok without local key after clear, got %+v", okRes)
+	}
+}
+
+func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *testing.T) {
+	// 1. 完整状态事件应显式序列化 false 与 true；局部事件留 nil 省略该键避免覆盖前端状态。
+	clearedEv := toHostStatusEvent(model.HostDetailedStatus{
+		Type:                    model.HostTypeApp,
+		IsInstalled:             true,
+		IntegrationState:        model.IntegrationManaged,
+		LocalGeminiApiKeyActive: false,
+	}, 8321)
+	if clearedEv.LocalGeminiApiKeyActive == nil || *clearedEv.LocalGeminiApiKeyActive {
+		t.Fatalf("expected explicit false pointer, got %+v", clearedEv)
+	}
+	clearedRaw, err := json.Marshal(clearedEv)
+	if err != nil {
+		t.Fatalf("marshal cleared event: %v", err)
+	}
+	if !strings.Contains(string(clearedRaw), `"local_gemini_api_key_active":false`) {
+		t.Fatalf("expected explicit false in JSON, got %s", clearedRaw)
+	}
+
+	activeEv := toHostStatusEvent(model.HostDetailedStatus{
+		Type:                    model.HostTypeApp,
+		IsInstalled:             true,
+		IntegrationState:        model.IntegrationManaged,
+		LocalGeminiApiKeyActive: true,
+		LocalGeminiApiKeySource: "credential",
+	}, 8321)
+	activeRaw, err := json.Marshal(activeEv)
+	if err != nil {
+		t.Fatalf("marshal active event: %v", err)
+	}
+	if !strings.Contains(string(activeRaw), `"local_gemini_api_key_active":true`) ||
+		!strings.Contains(string(activeRaw), `"local_gemini_api_key_source":"credential"`) {
+		t.Fatalf("expected active key fields in JSON, got %s", activeRaw)
+	}
+
+	partialRaw, err := json.Marshal(model.HostStatusEvent{
+		HostType:         model.HostTypeApp,
+		IntegrationState: model.IntegrationManaged,
+		Port:             8321,
+	})
+	if err != nil {
+		t.Fatalf("marshal partial event: %v", err)
+	}
+	if strings.Contains(string(partialRaw), "local_gemini_api_key_active") {
+		t.Fatalf("partial event must omit local_gemini_api_key_active, got %s", partialRaw)
+	}
+
+	// 2. ClearHostLocalGeminiApiKey 清理完成后若仅遇到非致命账号探测错误（GetUserStatus 失败），
+	// 不应误报为清理失败，且应继续更新观测快照；若仍存在本地密钥或遭遇致命扫描错误则如实报错。
+	lsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/SetGeminiApiKey") {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer lsServer.Close()
+	parsedLS, err := url.Parse(lsServer.URL)
+	if err != nil {
+		t.Fatalf("parse lsServer URL: %v", err)
+	}
+
+	svc, _ := newUpstreamHealthTestService(t, "http://127.0.0.1:1")
+	fakeApp := filepath.Join(t.TempDir(), "Antigravity.exe")
+	if err := os.WriteFile(fakeApp, []byte("fixture"), 0o700); err != nil {
+		t.Fatalf("write fake app: %v", err)
+	}
+	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.CustomHostPaths = map[string]string{string(model.HostTypeApp): fakeApp}
+		return nil
+	}); err != nil {
+		t.Fatalf("set custom host path: %v", err)
+	}
+
+	var credPresent atomic.Bool
+	var deleteShouldClear atomic.Bool
+	deleteShouldClear.Store(true)
+	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
+		func(context.Context) (bool, error) { return credPresent.Load(), nil },
+		func(context.Context) error {
+			if deleteShouldClear.Load() {
+				credPresent.Store(false)
+			}
+			return nil
+		},
+	))
+
+	lsCmd := fmt.Sprintf("/opt/antigravity/resources/bin/language_server --csrf_token=csrf-clear-test --https_server_port=%s", parsedLS.Port())
+	var scanCall atomic.Int32
+	var failSecondScan atomic.Bool
+	scanErr := errors.New("process table denied")
+	hm := host.NewHostManager()
+	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
+		if failSecondScan.Load() && scanCall.Add(1) >= 2 {
+			return nil, scanErr
+		}
+		return []host.ProcessSnapshot{{PID: os.Getpid(), CommandLine: lsCmd}}, nil
+	})
+	svc.hostManager = hm
+
+	// 2a. 清除成功但二次探测遇到账号读取失败（500）→ 仍应返回 nil 且已清空观测状态
+	credPresent.Store(true)
+	updateObservedHosts(svc, []model.HostDetailedStatus{{
+		Type:                    model.HostTypeApp,
+		IsInstalled:             true,
+		IntegrationState:        model.IntegrationManaged,
+		LocalGeminiApiKeyActive: true,
+		LocalGeminiApiKeySource: "credential",
+	}})
+	if err := svc.ClearHostLocalGeminiApiKey(string(model.HostTypeApp)); err != nil {
+		t.Fatalf("expected nil despite non-fatal account probe error, got: %v", err)
+	}
+	observed := svc.hostSup.ObservedSnapshot()
+	if len(observed) == 0 || observed[0].LocalGeminiApiKeyActive || observed[0].LocalGeminiApiKeySource != "" {
+		t.Fatalf("expected observed host cleared after ClearHostLocalGeminiApiKey, got %+v", observed)
+	}
+
+	// 2b. 凭据未能清除（仍为 true）+ 账号探测失败 → 必须返回残留密钥提示，且观测状态反映残留
+	credPresent.Store(true)
+	deleteShouldClear.Store(false)
+	if err := svc.ClearHostLocalGeminiApiKey(string(model.HostTypeApp)); err == nil || !strings.Contains(err.Error(), "仍检测到本地 Gemini API Key") {
+		t.Fatalf("expected remaining key error, got: %v", err)
+	}
+	observed = svc.hostSup.ObservedSnapshot()
+	if len(observed) == 0 || !observed[0].LocalGeminiApiKeyActive || observed[0].LocalGeminiApiKeySource != "credential" {
+		t.Fatalf("expected observed host still reporting credential conflict, got %+v", observed)
+	}
+
+	// 2c. 二次探测遇到致命扫描错误 → 必须原样返回错误
+	deleteShouldClear.Store(true)
+	scanCall.Store(0)
+	failSecondScan.Store(true)
+	if err := svc.ClearHostLocalGeminiApiKey(string(model.HostTypeApp)); !errors.Is(err, scanErr) {
+		t.Fatalf("expected fatal scan error %v, got: %v", scanErr, err)
 	}
 }

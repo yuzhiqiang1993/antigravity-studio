@@ -180,7 +180,7 @@ function useHostLaunchPreflightActions(
   }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
 
   const handleRetryPreflightAndLaunch = useCallback(async () => {
-    if (!preflightPrompt || isRetryingPreflight || hostOperationInFlight.current) return;
+    if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
     const { hostKey, hostTitle, action } = preflightPrompt;
     setIsRetryingPreflight(true);
     hostOperationInFlight.current = true;
@@ -190,6 +190,9 @@ function useHostLaunchPreflightActions(
       void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
       if (next.status === 'failed' || next.status === 'warning') {
         setPreflightPrompt({ hostKey, hostTitle, action, result: next });
+        if (next.status === 'failed') {
+          notify.warning(i18nRef.current.s.upstreamHealthStillIssueNotice);
+        }
         return;
       }
       setPreflightPrompt(null);
@@ -209,18 +212,21 @@ function useHostLaunchPreflightActions(
       hostOperationInFlight.current = false;
       setOperatingHost(null);
     }
-  }, [preflightPrompt, isRetryingPreflight, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
+  }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
 
   const handleForceLaunchFromPreflight = useCallback(async () => {
-    if (!preflightPrompt || isRetryingPreflight || hostOperationInFlight.current) return;
+    if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
     const { hostKey, hostTitle, action } = preflightPrompt;
     setPreflightPrompt(null);
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
     try {
+      const keptOnlyLocalKey =
+        preflightPrompt.result.status === 'warning' &&
+        Boolean(preflightPrompt.result.local_gemini_api_key_active);
       await runHostProcessControl(hostKey, action, {
         kind: 'warning',
-        message: i18nRef.current.t(preflightPrompt.result.local_gemini_api_key_active
+        message: i18nRef.current.t(keptOnlyLocalKey
           ? 'hostLaunchPreflightKeptLocalKeyNotice'
           : 'hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle }),
       });
@@ -235,7 +241,7 @@ function useHostLaunchPreflightActions(
       hostOperationInFlight.current = false;
       setOperatingHost(null);
     }
-  }, [preflightPrompt, isRetryingPreflight, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
+  }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
 
   const dismissPreflightPrompt = useCallback(() => {
     if (!isRetryingPreflight && !isClearingLocalApiKey) setPreflightPrompt(null);
