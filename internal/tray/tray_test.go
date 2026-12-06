@@ -417,19 +417,36 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 	if trayFlyoutLightweightIdleTimeout != 20*time.Second {
 		t.Fatalf("trayFlyoutLightweightIdleTimeout = %v, want 20s", trayFlyoutLightweightIdleTimeout)
 	}
+	if trayFlyoutNormalIdleTimeout != 60*time.Second {
+		t.Fatalf("trayFlyoutNormalIdleTimeout = %v, want 60s", trayFlyoutNormalIdleTimeout)
+	}
 
 	var lightweight atomic.Bool
+	var preferred atomic.Bool
 	lightweight.Store(true)
+	preferred.Store(true)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	ctrl := &Controller{
 		deps: Deps{
-			IsLightweightMode: lightweight.Load,
+			IsLightweightMode:      lightweight.Load,
+			IsLightweightPreferred: preferred.Load,
 		},
 		refreshCh: make(chan struct{}, 1),
 		ctx:       ctx,
 		cancel:    cancel,
 	}
+	if got := ctrl.currentFlyoutIdleTimeout(); got != 20*time.Second {
+		t.Fatalf("lightweight currentFlyoutIdleTimeout = %v, want 20s", got)
+	}
+	lightweight.Store(false)
+	if got := ctrl.currentFlyoutIdleTimeout(); got != 60*time.Second {
+		t.Fatalf("normal currentFlyoutIdleTimeout = %v, want 60s", got)
+	}
+	if !ctrl.isLightweightPreferred() {
+		t.Fatalf("expected isLightweightPreferred() to preserve true preference when temporarily showing main window")
+	}
+	lightweight.Store(true)
 
 	// 1. 预置一个挂起的 idle 定时器，验证退出轻量模式时能立即取消并置空
 	ctrl.flyoutMu.Lock()

@@ -28,6 +28,7 @@ type Deps struct {
 	IsWindowVisible           func() bool
 	IsQuitting                func() bool
 	IsLightweightMode         func() bool
+	IsLightweightPreferred    func() bool
 	OnShowWindow              func()
 	OnHideWindow              func()
 	OnSetLightweightMode      func(enabled bool)
@@ -122,17 +123,9 @@ func NewController(deps Deps) (*Controller, error) {
 		cancel:    cancel,
 	}
 
-	lightweight := deps.IsLightweightMode != nil && deps.IsLightweightMode()
-	if !lightweight {
-		ctrl.ensureFlyout()
-	}
-
 	if runtime.GOOS == "linux" {
-		ctrl.setupLinuxTrayMenu(deps, lightweight)
+		ctrl.setupLinuxTrayMenu(deps, ctrl.isLightweightPreferred())
 	} else {
-		if !lightweight {
-			ctrl.ensureMenuFlyout()
-		}
 		ctrl.offClick = tray.OnClick(func() {
 			ctrl.ToggleFlyout()
 		})
@@ -367,10 +360,17 @@ func (c *Controller) refresh() {
 		}
 	}
 	if c.linuxLightweightItem != nil {
-		lightweight := c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode()
+		lightweight := c.isLightweightPreferred()
 		if lightweight != c.lastLightweightChecked {
 			c.linuxLightweightItem.SetChecked(lightweight)
 			c.lastLightweightChecked = lightweight
 		}
 	}
+}
+
+func (c *Controller) isLightweightPreferred() bool {
+	if c.deps.IsLightweightPreferred != nil {
+		return c.deps.IsLightweightPreferred()
+	}
+	return c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode()
 }

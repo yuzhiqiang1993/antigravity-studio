@@ -244,10 +244,11 @@ func (a *desktopApp) onAppReady() {
 		ProxyServer:          a.proxyServer,
 		AccountPool:          a.accountPool,
 		EventBus:             a.eventBus,
-		IsWindowVisible:      a.isWindowVisible.Load,
-		IsQuitting:           a.isQuitting.Load,
-		IsLightweightMode:    a.isLightweight.Load,
-		OnShowWindow:         a.showMainWindow,
+		IsWindowVisible:        a.isWindowVisible.Load,
+		IsQuitting:             a.isQuitting.Load,
+		IsLightweightMode:      a.isLightweight.Load,
+		IsLightweightPreferred: func() bool { return a.configStore.Get().LightweightMode },
+		OnShowWindow:           a.showMainWindow,
 		OnHideWindow:         a.hideMainWindow,
 		OnSetLightweightMode: func(enabled bool) { _ = a.studioService.SetLightweightMode(enabled) },
 		OnFlyoutVisibilityChanged: func(v bool) {
@@ -476,6 +477,10 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 			mygo.App.Quit()
 			return
 		}
+		if a.configStore.Get().LightweightMode {
+			a.applyLightweightMode(true)
+			return
+		}
 		a.hideMainWindow()
 	})
 
@@ -504,13 +509,8 @@ func (a *desktopApp) showMainWindow() {
 		tc.HideFlyout()
 		tc.HideMenuFlyout()
 	}
-	if a.isLightweight.Load() || a.configStore.Get().LightweightMode {
-		if err := a.configStore.Update(func(cfg *model.AppConfig) error {
-			cfg.LightweightMode = false
-			return nil
-		}); err == nil {
-			a.eventBus.EmitConfigChanged(a.configStore.Get())
-		}
+	if a.isLightweight.Load() {
+		// 仅临时恢复主窗口运行态，保留配置中的 lightweight_mode 长期偏好；再次关窗时按偏好自动释放。
 		a.isLightweight.Store(false)
 		mygo.App.Dock.Show()
 		service.TrimStudioServiceMemory(a.studioService, false)
