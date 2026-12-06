@@ -444,6 +444,25 @@ func applyTokenUpdate(accounts []model.AccountInfo, activeID string, idx int, to
 	return accounts, nextActiveID
 }
 
+// RestoreAccountStatusIfCurrent 仅在状态和错误原因仍与读取时一致时恢复账号。
+func (s *AccountStore) RestoreAccountStatusIfCurrent(id string, expected model.AccountStatus, expectedError *string) (bool, error) {
+	if expected == model.AccountStatusActive && expectedError == nil {
+		return false, nil
+	}
+	changed := false
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := findAccountIndex(accounts, id, accountLookupByID)
+		if idx < 0 || accounts[idx].Status != expected || !reflect.DeepEqual(accounts[idx].LastErrorMessage, expectedError) {
+			return nil, "", nil, false, nil
+		}
+		accounts[idx].Status = model.AccountStatusActive
+		accounts[idx].LastErrorMessage = nil
+		changed = true
+		return accounts, activeID, customTags, true, nil
+	})
+	return changed && err == nil, err
+}
+
 // MarkAccountStatus 按 ID 或邮箱更新账号状态与错误信息，errorMessage 传 nil 表示清除。
 // 状态未变化时跳过落盘，供配额巡检与续签自愈反复调用。
 func (s *AccountStore) MarkAccountStatus(idOrEmail string, status model.AccountStatus, errorMessage *string) error {

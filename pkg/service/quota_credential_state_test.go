@@ -58,6 +58,49 @@ func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
 	}
 }
 
+// 旧凭据恢复不能覆盖判定后写入的新状态或新错误。
+func TestQuotaCredentialRecoveryPreservesInterveningError(t *testing.T) {
+	ban := "TOS_VIOLATION: account has been suspended"
+	for _, tc := range []struct {
+		name            string
+		initial, latest model.AccountStatus
+		message         string
+	}{
+		{"expired_then_suspended", model.AccountStatusExpired, model.AccountStatusError, ban},
+		{"active_then_suspended", model.AccountStatusActive, model.AccountStatusError, ban},
+		{"active_with_new_error", model.AccountStatusActive, model.AccountStatusActive, "quota unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason := "HTTP 401 Unauthorized"
+			account := model.AccountInfo{
+				ID:               "recovering",
+				Profile:          model.AccountProfile{Email: "recovering@example.com"},
+				Tokens:           model.OAuthTokens{AccessToken: "token"},
+				Status:           tc.initial,
+				LastErrorMessage: &reason,
+			}
+			if err := accountStore.SaveAccount(account); err != nil {
+				t.Fatal(err)
+			}
+			if err := accountStore.MarkAccountStatus(account.ID, tc.latest, &tc.message); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := accountStore.RestoreAccountStatusIfCurrent(account.ID, account.Status, account.LastErrorMessage)
+			if err != nil || changed {
+				t.Fatalf("stale recovery: changed=%v err=%v", changed, err)
+			}
+			got, err := accountStore.GetAccount(context.Background(), account.ID)
+			if err != nil || got.Status != tc.latest || got.LastErrorMessage == nil || *got.LastErrorMessage != tc.message {
+				t.Fatalf("new status or error lost: account=%+v err=%v", got, err)
+			}
+		})
+	}
+}
+
 // 非凭据类失效原因不能被一次成功的额度拉取顺手清除。
 func TestQuotaSuccessKeepsNonCredentialFailure(t *testing.T) {
 	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
