@@ -41,6 +41,10 @@ type SubagentActivityRow struct {
 	Timestamp             int64
 	DurationMs            int64
 	TokensPerSecond       *float64
+	SpeedMetricsVersion   int
+	SpeedUnmeasurableReason string
+	FirstChunkTokens      int
+	ToolCallName          string
 	InputTokens           int
 	OutputTokens          int
 	CacheReadTokens       int
@@ -62,21 +66,26 @@ type SubagentActivityRow struct {
 
 // ConversationHUDActivityRow 表示单会话 HUD 汇总所需的成功活动日志行。
 type ConversationHUDActivityRow struct {
-	SessionID             string
-	IsSubagent            bool
-	CompressionState      string
-	ModelID               string
-	IsOfficialPassthrough bool
-	ModelIdentityJSON     string
-	ExtraMetadataJSON     string
-	InputTokens           int
-	OutputTokens          int
-	CacheReadTokens       int
-	CacheWriteTokens      int
-	ReasoningTokens       int
-	DurationMs            *int64
-	FirstTokenMs          *int64
-	TokensPerSecond       *float64
+	SessionID               string
+	IsSubagent              bool
+	CompressionState        string
+	ModelID                 string
+	IsOfficialPassthrough   bool
+	ModelIdentityJSON       string
+	ExtraMetadataJSON       string
+	InputTokens             int
+	OutputTokens            int
+	CacheReadTokens         int
+	CacheWriteTokens        int
+	ReasoningTokens         int
+	DurationMs              *int64
+	FirstTokenMs            *int64
+	GenerationDurationMs    *int64
+	TokensPerSecond         *float64
+	SpeedMetricsVersion     int
+	SpeedUnmeasurableReason string
+	FirstChunkTokens        int
+	ToolCallName            string
 }
 
 const localStepCandidateSelectSQL = `
@@ -176,7 +185,9 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 	rangeEnd := parentConvID + ":;"
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
-		       tokens_per_second, coalesce(input_tokens, 0), coalesce(output_tokens, 0),
+		       tokens_per_second, coalesce(speed_metrics_version, 0), coalesce(speed_unmeasurable_reason, ''),
+		       coalesce(first_chunk_performance_tokens, 0), coalesce(tool_call_name, ''),
+		       coalesce(input_tokens, 0), coalesce(output_tokens, 0),
 		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
 		       coalesce(model_id, ''), is_official_passthrough,
 		       coalesce(routed_account_id, ''), coalesce(routed_account_email, ''), coalesce(host_account_email, ''),
@@ -202,7 +213,9 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 		var tps sql.NullFloat64
 		if err := rows.Scan(
 			&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
-			&tps, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
+			&tps, &r.SpeedMetricsVersion, &r.SpeedUnmeasurableReason,
+			&r.FirstChunkTokens, &r.ToolCallName,
+			&r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
 			&r.CacheWriteTokens, &r.ReasoningTokens, &r.ModelID,
 			&r.IsOfficialPassthrough,
 			&r.RoutedAccountID, &r.RoutedAccountEmail, &r.HostAccountEmail,
@@ -246,7 +259,9 @@ func (s *ActivityStore) ListConversationHUDActivityRows(ctx context.Context, con
 		       coalesce(model_id, ''), is_official_passthrough, coalesce(model_identity_json, ''), coalesce(extra_metadata_json, ''),
 		       coalesce(input_tokens, 0), coalesce(output_tokens, 0),
 		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
-		       duration_ms, first_token_ms, tokens_per_second
+		       duration_ms, first_token_ms, generation_duration_ms, tokens_per_second,
+		       coalesce(speed_metrics_version, 0), coalesce(speed_unmeasurable_reason, ''),
+		       coalesce(first_chunk_performance_tokens, 0), coalesce(tool_call_name, '')
 		FROM activity_logs
 		WHERE `+hudCompletedSuccessWhereSQL+`
 		  AND `+hudExcludeStudioAuxWhereSQL+`
@@ -261,14 +276,16 @@ func (s *ActivityStore) ListConversationHUDActivityRows(ctx context.Context, con
 	for rows.Next() {
 		var r ConversationHUDActivityRow
 		var isSubInt int
-		var durMs, ftMs sql.NullInt64
+		var durMs, ftMs, genMs sql.NullInt64
 		var tps sql.NullFloat64
 		if err := rows.Scan(
 			&r.SessionID, &isSubInt, &r.CompressionState,
 			&r.ModelID, &r.IsOfficialPassthrough, &r.ModelIdentityJSON, &r.ExtraMetadataJSON,
 			&r.InputTokens, &r.OutputTokens,
 			&r.CacheReadTokens, &r.CacheWriteTokens, &r.ReasoningTokens,
-			&durMs, &ftMs, &tps,
+			&durMs, &ftMs, &genMs, &tps,
+			&r.SpeedMetricsVersion, &r.SpeedUnmeasurableReason,
+			&r.FirstChunkTokens, &r.ToolCallName,
 		); err != nil {
 			continue
 		}
@@ -279,6 +296,10 @@ func (s *ActivityStore) ListConversationHUDActivityRows(ctx context.Context, con
 		if ftMs.Valid {
 			v := ftMs.Int64
 			r.FirstTokenMs = &v
+		}
+		if genMs.Valid {
+			v := genMs.Int64
+			r.GenerationDurationMs = &v
 		}
 		if tps.Valid {
 			v := tps.Float64

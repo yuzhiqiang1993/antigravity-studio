@@ -228,9 +228,23 @@ func (work *sessionDBHUDCacheEntry) updateAverages() {
 	} else {
 		work.detail.AvgDurationMs = nil
 	}
-	if work.tpsCount > 0 {
-		avg := math.Round((work.tpsSum/float64(work.tpsCount))*10) / 10
-		work.detail.AvgTPS = &avg
+	var tpsSamples []float64
+	for _, r := range work.detail.Rows {
+		if r.TokensPerSecond > 0 {
+			tpsSamples = append(tpsSamples, r.TokensPerSecond)
+		}
+	}
+	if len(tpsSamples) > 0 {
+		slices.Sort(tpsSamples)
+		n := len(tpsSamples)
+		var med float64
+		if n%2 == 1 {
+			med = tpsSamples[n/2]
+		} else {
+			med = (tpsSamples[n/2-1] + tpsSamples[n/2]) / 2.0
+		}
+		rounded := math.Round(med*10) / 10
+		work.detail.AvgTPS = &rounded
 	} else {
 		work.detail.AvgTPS = nil
 	}

@@ -129,7 +129,7 @@ func buildHUDPerfFromGatewayAnchor(
 	cwVal := int(hudIntPtrVal(anchor.CacheWriteTokens))
 	reasVal := int(hudIntPtrVal(anchor.ReasoningTokens))
 
-	durPtr, ttftPtr, tpsPtr := hudActivityTiming(anchor)
+	durPtr, ttftPtr, genDurPtr, tpsPtr, tpsEstimated, e2eTpsPtr := hudActivityTiming(anchor)
 	modelID, identityJSON, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ModelIdentityJSON), hudStringPtrVal(anchor.ExtraMetadataJSON)
 	costUSD := estimateHUDActivityCostFromSnapshot(pricingSnap, modelID, anchor.IsOfficialPassthrough, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
 	sessionCostUSD := agg.TotalCostUSD
@@ -158,10 +158,13 @@ func buildHUDPerfFromGatewayAnchor(
 	quotaBadge := resolveHUDQuotaBadge(s.ProxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID)
 	srcLabel := model.LocalizedText(lang, "网关实时", "Gateway Live")
 	perf := &model.ComposerHUDPerfMetrics{
-		FirstTokenMs:       ttftPtr,
-		TokensPerSecond:    tpsPtr,
-		DurationMs:         durPtr,
-		InputTokens:        anchor.InputTokens,
+		FirstTokenMs:            ttftPtr,
+		TokensPerSecond:         tpsPtr,
+		TpsEstimated:            tpsEstimated,
+		GenerationDurationMs:    genDurPtr,
+		EndToEndTokensPerSecond: e2eTpsPtr,
+		DurationMs:              durPtr,
+		InputTokens:             anchor.InputTokens,
 		OutputTokens:       anchor.OutputTokens,
 		CacheReadTokens:    anchor.CacheReadTokens,
 		CacheWriteTokens:   anchor.CacheWriteTokens,
@@ -207,21 +210,41 @@ func hudGatewayUsageAnchor(list []model.ActivityLog) (model.ActivityLog, bool) {
 	return list[0], false
 }
 
-func hudActivityTiming(anchor model.ActivityLog) (*int64, *int64, *float64) {
-	var durPtr *int64
+func hudActivityTiming(anchor model.ActivityLog) (durPtr, ttftPtr, genDurPtr *int64, tpsPtr *float64, tpsEstimated bool, e2eTpsPtr *float64) {
 	if anchor.DurationMs > 0 {
 		v := anchor.DurationMs
 		durPtr = &v
 	}
-	var ttftPtr *int64
 	if anchor.FirstTokenMs != nil && *anchor.FirstTokenMs > 0 {
 		ttftPtr = anchor.FirstTokenMs
+	} else if anchor.FirstTextMs != nil && *anchor.FirstTextMs > 0 {
+		ttftPtr = anchor.FirstTextMs
 	}
-	var tpsPtr *float64
-	if anchor.TokensPerSecond != nil && *anchor.TokensPerSecond > 0 {
-		tpsPtr = anchor.TokensPerSecond
+	ver := int(hudIntPtrVal(anchor.SpeedMetricsVersion))
+	reason := hudStringPtrVal(anchor.SpeedUnmeasurableReason)
+	extraJSON := hudStringPtrVal(anchor.ExtraMetadataJSON)
+	outVal := int(hudIntPtrVal(anchor.OutputTokens))
+	reasVal := int(hudIntPtrVal(anchor.ReasoningTokens))
+	if anchor.TokensPerSecond != nil && store.IsActivityGenerationTpsValid(ver, reason, *anchor.TokensPerSecond) {
+		tps := math.Round(*anchor.TokensPerSecond*10) / 10
+		tpsPtr = &tps
+		tpsEstimated = store.IsActivitySpeedEstimated(
+			extraJSON,
+			reasVal,
+			int(hudIntPtrVal(anchor.FirstChunkPerformanceTokens)),
+			anchor.IsOfficialPassthrough,
+			hudStringPtrVal(anchor.ToolCallName),
+		)
+		if anchor.GenerationDurationMs != nil && *anchor.GenerationDurationMs > 0 {
+			g := *anchor.GenerationDurationMs
+			genDurPtr = &g
+		}
 	}
-	return durPtr, ttftPtr, tpsPtr
+	if e2e, ok := store.ResolveActivityEndToEndTps(outVal, reasVal, anchor.DurationMs, extraJSON); ok {
+		rounded := math.Round(e2e*10) / 10
+		e2eTpsPtr = &rounded
+	}
+	return durPtr, ttftPtr, genDurPtr, tpsPtr, tpsEstimated, e2eTpsPtr
 }
 
 func queryConversationSessionAggregates(activityStore *store.ActivityStore, pricing PricingProvider, ctx context.Context, conversationID string) hudSessionAggregates {
@@ -246,8 +269,8 @@ func queryConversationSessionAggregatesWithPricing(activityStore *store.Activity
 	var (
 		ttftSum, durSum     int64
 		ttftCount, durCount int
-		tpsSum              float64
-		tpsCount            int
+		exactTpsList        []float64
+		estTpsList          []float64
 	)
 	for _, row := range rows {
 		out.TotalCostUSD += estimateHUDActivityCostFromSnapshot(
@@ -289,9 +312,12 @@ func queryConversationSessionAggregatesWithPricing(activityStore *store.Activity
 				durSum += *row.DurationMs
 				durCount++
 			}
-			if row.TokensPerSecond != nil && *row.TokensPerSecond > 0 {
-				tpsSum += *row.TokensPerSecond
-				tpsCount++
+			if row.TokensPerSecond != nil && store.IsActivityGenerationTpsValid(row.SpeedMetricsVersion, row.SpeedUnmeasurableReason, *row.TokensPerSecond) {
+				if store.IsActivitySpeedEstimated(row.ExtraMetadataJSON, row.ReasoningTokens, row.FirstChunkTokens, row.IsOfficialPassthrough, row.ToolCallName) {
+					estTpsList = append(estTpsList, *row.TokensPerSecond)
+				} else {
+					exactTpsList = append(exactTpsList, *row.TokensPerSecond)
+				}
 			}
 		}
 	}
@@ -303,9 +329,20 @@ func queryConversationSessionAggregatesWithPricing(activityStore *store.Activity
 		v := int64(math.Round(float64(durSum) / float64(durCount)))
 		out.AvgDurationMs = &v
 	}
-	if tpsCount > 0 {
-		v := math.Round((tpsSum/float64(tpsCount))*10) / 10
+	out.ExactTpsSamples = len(exactTpsList)
+	if p50, ok := store.MedianFloat64(exactTpsList); ok {
+		rounded := math.Round(p50*10) / 10
+		out.ExactP50Tps = &rounded
+	}
+	out.EstimatedTpsSamples = len(estTpsList)
+	if p50, ok := store.MedianFloat64(estTpsList); ok {
+		rounded := math.Round(p50*10) / 10
+		out.EstimatedP50Tps = &rounded
+	}
+	if primary, isEst := store.PrimarySplitP50Tps(out.ExactP50Tps, out.ExactTpsSamples, out.EstimatedP50Tps, out.EstimatedTpsSamples); primary != nil {
+		v := *primary
 		out.AvgTPS = &v
+		out.SessionTpsEstimated = isEst
 	}
 	return out, true
 }

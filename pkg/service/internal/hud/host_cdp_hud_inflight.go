@@ -223,10 +223,22 @@ func inFlightHUDAggregates(effectiveAgg hudSessionAggregates, prevPerf *model.Co
 			if prevPerf.SessionAvgTokensPerSecond != nil && *prevPerf.SessionAvgTokensPerSecond > 0 {
 				v := *prevPerf.SessionAvgTokensPerSecond
 				effectiveAgg.AvgTPS = &v
+				effectiveAgg.SessionTpsEstimated = prevPerf.SessionTpsEstimated
 			} else if prevPerf.TokensPerSecond != nil && *prevPerf.TokensPerSecond > 0 {
 				v := *prevPerf.TokensPerSecond
 				effectiveAgg.AvgTPS = &v
+				effectiveAgg.SessionTpsEstimated = prevPerf.TpsEstimated
 			}
+		}
+		if effectiveAgg.ExactTpsSamples == 0 && prevPerf.SessionExactTpsSamples > 0 && prevPerf.SessionExactP50Tps != nil {
+			v := *prevPerf.SessionExactP50Tps
+			effectiveAgg.ExactP50Tps = &v
+			effectiveAgg.ExactTpsSamples = prevPerf.SessionExactTpsSamples
+		}
+		if effectiveAgg.EstimatedTpsSamples == 0 && prevPerf.SessionEstimatedTpsSamples > 0 && prevPerf.SessionEstimatedP50Tps != nil {
+			v := *prevPerf.SessionEstimatedP50Tps
+			effectiveAgg.EstimatedP50Tps = &v
+			effectiveAgg.EstimatedTpsSamples = prevPerf.SessionEstimatedTpsSamples
 		}
 	}
 	if prevStepsCount == 0 && prevCtx != nil && prevCtx.StepsCount > 0 {
@@ -280,13 +292,17 @@ func applyInFlightTiming(proxyServer *proxy.Server, perf *model.ComposerHUDPerfM
 			}
 		}
 	}
+	perf.GenerationDurationMs = nil
+	perf.EndToEndTokensPerSecond = nil
 	if sess.TokensPerSecond > 0 {
 		tps := math.Round(sess.TokensPerSecond*10) / 10
 		perf.TokensPerSecond = &tps
 		perf.TpsFallbackUsed = false
+		perf.TpsEstimated = !isCompletedRetiring
 	} else {
 		perf.TokensPerSecond = nil
 		perf.TpsFallbackUsed = false
+		perf.TpsEstimated = false
 	}
 }
 
