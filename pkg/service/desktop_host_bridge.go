@@ -11,6 +11,7 @@ type DesktopHostBridge struct {
 	HasVisibleSurface      func() bool
 	OpenTrayPanel          func()
 	SyncTrayFlyoutSize     func(kind string, contentWidth, contentHeight, viewportWidth float64)
+	IsTrayAvailable        func() bool
 	SetLightweightMode     func(enabled bool)
 	SetThemeMode           func(mode string)
 	SyncSessionBroadcaster func()

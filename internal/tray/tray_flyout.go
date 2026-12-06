@@ -93,6 +93,7 @@ func (c *Controller) markMenuFlyoutReadyAndShow(mf *mygo.Window) {
 
 func (c *Controller) cancelFlyoutIdleTimer() {
 	c.flyoutMu.Lock()
+	c.flyoutIdleSeq++
 	t := c.flyoutIdleTimer
 	c.flyoutIdleTimer = nil
 	c.flyoutMu.Unlock()
@@ -333,15 +334,15 @@ func (c *Controller) SyncLightweightIdleTimer() {
 	if c.flyoutIdleTimer != nil {
 		c.flyoutIdleTimer.Stop()
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(timeout, func() {
-		c.releaseIdleFlyout(timer)
+	c.flyoutIdleSeq++
+	seq := c.flyoutIdleSeq
+	c.flyoutIdleTimer = time.AfterFunc(timeout, func() {
+		c.releaseIdleFlyout(seq)
 	})
-	c.flyoutIdleTimer = timer
 	c.flyoutMu.Unlock()
 }
 
-func (c *Controller) releaseIdleFlyout(firedTimer *time.Timer) {
+func (c *Controller) releaseIdleFlyout(seq uint64) {
 	if c.ctx != nil && c.ctx.Err() != nil {
 		return
 	}
@@ -350,9 +351,11 @@ func (c *Controller) releaseIdleFlyout(firedTimer *time.Timer) {
 	}
 
 	c.flyoutMu.Lock()
-	if firedTimer != nil && c.flyoutIdleTimer == firedTimer {
-		c.flyoutIdleTimer = nil
+	if seq != c.flyoutIdleSeq {
+		c.flyoutMu.Unlock()
+		return
 	}
+	c.flyoutIdleTimer = nil
 	if c.pendingMenuShow {
 		c.flyoutMu.Unlock()
 		return
@@ -370,6 +373,10 @@ func (c *Controller) releaseIdleFlyout(firedTimer *time.Timer) {
 	var targetMain, targetMenu *mygo.Window
 	var mainGuard, menuGuard *webview.PageRecoveryGuard
 	c.flyoutMu.Lock()
+	if seq != c.flyoutIdleSeq || c.pendingMenuShow {
+		c.flyoutMu.Unlock()
+		return
+	}
 	if c.flyout == f && c.flyoutSeq == fSeq && f != nil && !f.IsDestroyed() {
 		targetMain = c.flyout
 		c.flyout = nil

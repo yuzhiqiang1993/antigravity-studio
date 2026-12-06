@@ -204,6 +204,7 @@ func (a *desktopApp) bindDesktopHooks() {
 				tc.SyncFlyoutSize(kind, contentWidth, contentHeight, viewportWidth)
 			}
 		},
+		IsTrayAvailable:        a.trayCreated.Load,
 		SetLightweightMode:     a.applyLightweightMode,
 		SetThemeMode:           applyNativeThemeMode,
 		SyncSessionBroadcaster: a.syncSessionBroadcaster,
@@ -256,7 +257,7 @@ func (a *desktopApp) onAppReady() {
 			a.syncSessionBroadcaster()
 			service.NotifySurfaceVisibilityChanged(a.studioService)
 		},
-		OnIdleFlyoutReleased: a.trimServiceAndOSMemoryAsync,
+		OnIdleFlyoutReleased: func() { go a.trimServiceAndOSMemory() },
 		OnQuitApp:            a.quitApplication,
 	})
 	if err == nil && tc != nil {
@@ -268,13 +269,14 @@ func (a *desktopApp) onAppReady() {
 			}
 			a.isWindowVisible.Store(true)
 		} else {
-			a.trimServiceAndOSMemoryAsync()
+			go a.trimServiceAndOSMemory()
 		}
 		return
 	}
 
 	log.Printf("[Tray] creation failed; close-to-hide disabled: %v", err)
 	a.isLightweight.Store(false)
+	service.ApplyGCProfile(false)
 	mygo.App.Dock.Show()
 	if win := a.ensureMainWindow(); win != nil {
 		win.Show()
@@ -361,11 +363,14 @@ func (a *desktopApp) requestTrayRefresh() {
 	}
 }
 
-func (a *desktopApp) trimServiceAndOSMemoryAsync() {
-	go func() {
+func (a *desktopApp) trimServiceAndOSMemory() {
+	if a.isQuitting.Load() || a.hasVisibleSurface() {
+		return
+	}
+	if a.isLightweight.Load() {
 		service.TrimStudioServiceMemory(a.studioService, true)
-		a.trimmer.Trim(true)
-	}()
+	}
+	a.trimmer.Trim(true)
 }
 
 func (a *desktopApp) saveWindowBounds(win *mygo.Window) {
@@ -555,6 +560,9 @@ func (a *desktopApp) hideMainWindow() {
 }
 
 func (a *desktopApp) applyLightweightMode(enabled bool) {
+	if enabled && !a.trayCreated.Load() {
+		return
+	}
 	a.isLightweight.Store(enabled)
 	if enabled {
 		a.destroyMainWindow()
@@ -565,7 +573,7 @@ func (a *desktopApp) applyLightweightMode(enabled bool) {
 		if tc := a.trayCtrlPtr.Load(); tc != nil {
 			tc.OnLightweightModeChanged(true)
 		}
-		a.trimServiceAndOSMemoryAsync()
+		go a.trimServiceAndOSMemory()
 		return
 	}
 
