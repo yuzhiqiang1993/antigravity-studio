@@ -315,15 +315,15 @@ func canSendBackgroundDesktopNotice(s *StudioService) bool {
 func formatUpstreamDesktopNotice(kind model.UpstreamHealthKind, expectedCount, observedCount int) string {
 	switch kind {
 	case model.UpstreamHealthLocationUnsupported:
-		return "当前代理节点所在地区不支持反重力服务，请在代理工具中切换节点后重试。"
+		return "当前代理节点所在地区不支持 Antigravity 服务，请在代理工具中切换节点后重试。"
 	case model.UpstreamHealthProxyIntercepted:
-		return "代理节点响应异常或存在拦截，无法正常访问反重力官方服务，请更换节点。"
+		return "代理节点响应异常或被拦截，无法正常访问 Antigravity 官方服务，请更换节点。"
 	case model.UpstreamHealthCatalogIncomplete:
 		if expectedCount > 0 && observedCount > 0 {
-			return fmt.Sprintf("官方模型列表不完整（仅获取到 %d/%d 个），疑似代理节点受限，已保护本地缓存。", observedCount, expectedCount)
+			return fmt.Sprintf("官方模型列表不完整（仅获取到 %d/%d 个），当前代理节点可能受限，已保留本地缓存。", observedCount, expectedCount)
 		}
-		return "获取到的官方模型列表不完整，疑似当前代理节点受限，请切换节点后刷新。"
+		return "获取到的官方模型列表不完整，当前代理节点可能受限，请切换节点后刷新。"
 	default:
-		return "无法通过当前网络/代理连接反重力官方接口，模型同步与请求可能失败，请检查代理节点。"
+		return "无法通过当前网络或代理连接 Antigravity 官方接口，模型同步与请求可能失败，请检查代理节点。"
 	}
 }

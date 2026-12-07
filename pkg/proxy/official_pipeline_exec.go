@@ -452,7 +452,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 			errMsg = inspection.RawBody
 		}
 		if strings.TrimSpace(errMsg) == "" {
-			errMsg = "反重力服务已被封禁或暂停使用 (TOS_VIOLATION / SERVICE_DISABLED)"
+			errMsg = "Antigravity 服务已被封禁或暂停使用 (TOS_VIOLATION / SERVICE_DISABLED)"
 		}
 		_ = s.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 	}
@@ -464,7 +464,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 	if inspection.FailureKind == "location_unsupported" && network.UsesGlobalOutboundRoute(p.finalAccount) {
 		msg := strings.TrimSpace(inspection.Message)
 		if msg == "" {
-			msg = "当前代理节点所在地区不支持反重力服务"
+			msg = "当前代理节点所在地区不支持 Antigravity 服务"
 		}
 		s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 			Healthy:     false,
