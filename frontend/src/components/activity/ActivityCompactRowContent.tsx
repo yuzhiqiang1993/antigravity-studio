@@ -294,6 +294,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
         errorMessage={item.errorMessage}
         searchTerm={searchTerm}
         spacingClass={`mx-3.5 mb-2.5 ${isClustered ? 'ml-[34px]' : ''}`}
+        tone={meta.isCancelled || item.statusTone === 'neutral' ? 'neutral' : 'error'}
       />
     </div>
   );

@@ -38,6 +38,7 @@ import {
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
 } from '../src/domain/activity/streamRowBuilders.ts';
+import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { groupActivityStreamRows } from '../src/domain/activity/activityCluster.ts';
 import {
   createListMotionTracker,
@@ -1357,6 +1358,52 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
   assert.match(html, />会话回复</);
   assert.match(html, />502</);
   assert.match(html, /上游返回状态码: 502/);
+  // 取消横幅使用中性灰令牌，真实错误横幅保留错误红令牌
+  assert.match(html, /border-\[var\(--studio-badge-neutral-border\)\][^>]*>客户端取消了请求</);
+  assert.match(html, /border-\[var\(--studio-badge-error-border\)\][^>]*>上游返回状态码: 502</);
+
+  // IDE Tab 补全被 499 防抖取消：展示真实模型名与「Tab 补全」动作，且中枢链路与日志页一致使用中性样式
+  const tabCancelLog = log({
+    id: 'tab-cancel-499',
+    timestamp: Date.now(),
+    path: '/v1internal:streamGenerateContent',
+    status_code: 499,
+    duration_ms: 189,
+    error_source: 'REQUEST_CANCELLED',
+    error_message: '客户端取消了请求',
+    client_source: 'Antigravity IDE',
+    model_id: 'tab_flash_lite_preview',
+    is_official_passthrough: true,
+    routed_account_email: 'worker@example.test',
+  });
+  const [tabDispatch] = buildTickerAttributions([], [tabCancelLog], 'zh-CN', false, null);
+  const tabTickerRow = buildStreamRowFromTickerDispatch({
+    dispatch: tabDispatch,
+    rawLog: tabCancelLog,
+    en: false,
+    modelConfig: null,
+    officialCatalog: null,
+  });
+  assert.equal(tabTickerRow.displayModel, 'tab_flash_lite_preview');
+  assert.equal(tabTickerRow.phaseLabel, 'Tab 补全');
+  assert.equal(tabTickerRow.visualCategory, 'code_edit');
+  assert.equal(tabTickerRow.statusTone, 'cancelled');
+  assert.equal(resolveEndpointPhaseLabel(tabCancelLog, true), 'Tab Autocomplete');
+
+  const tabHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [{ key: tabTickerRow.id, item: tabTickerRow }],
+      en: false,
+      mode: 'flat',
+      density: 'compact',
+    }),
+  );
+  assert.match(tabHtml, /tab_flash_lite_preview/);
+  assert.doesNotMatch(tabHtml, /未知模型/);
+  assert.match(tabHtml, />Tab 补全</);
+  assert.doesNotMatch(tabHtml, />499</);
+  assert.match(tabHtml, /border-\[var\(--studio-badge-neutral-border\)\][^>]*>客户端取消了请求</);
+  assert.doesNotMatch(tabHtml, /--studio-badge-error-border/);
 
   // 若历史旧数据缺失 error_message，仍兜底展示请求已取消标签不丢失提示
   const cancelledNoMsgRow = buildStreamRowFromActivityLog({
