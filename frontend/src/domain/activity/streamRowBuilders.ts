@@ -208,6 +208,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 
     tokensPerSecond: genTps,
     isSpeedEstimated: speedEstimated,
+    speedUnmeasurableReason: log.speed_unmeasurable_reason?.trim() || null,
     generationDurationMs:
       log.generation_duration_ms != null && log.generation_duration_ms > 0
         ? log.generation_duration_ms

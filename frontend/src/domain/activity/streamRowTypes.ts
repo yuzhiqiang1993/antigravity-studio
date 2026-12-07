@@ -97,6 +97,7 @@ export interface ActivityStreamRowItem {
 
   tokensPerSecond?: number | null;
   isSpeedEstimated?: boolean;
+  speedUnmeasurableReason?: string | null;
   generationDurationMs?: number | null;
   firstChunkTokens?: number | null;
   endToEndTps?: number | null;
