@@ -383,7 +383,7 @@ func localTopologyNode(
 		SessionAttribution: model.SessionAttribution{
 			RequestedModelID:   model.FirstNonEmptyTrimmed(cand.requestedModelID, modelID),
 			RuntimeModelID:     model.FirstNonEmptyTrimmed(cand.runtimeModelID, modelID),
-			UpstreamModelID:    model.FirstNonEmptyTrimmed(cand.upstreamModelID, modelID),
+			UpstreamModelID:    cand.upstreamModelID,
 			ResponseModelID:    cand.responseModelID,
 			RoutingStrategy:    cand.routingStrategy,
 			DecisionReasonCode: cand.decisionReasonCode,

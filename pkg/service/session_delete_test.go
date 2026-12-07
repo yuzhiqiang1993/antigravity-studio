@@ -452,7 +452,7 @@ func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
 	inTok, outTok, totalTok := 1000, 200, 1200
 	subIn, subOut, subTotal := 400, 100, 500
 	mainModel := "gemini-4-argon-medium"
-	subModel := "gemini-3.8-flash-high"
+	subModel := "byok-gpt-6-2-astra-db498837"
 	actStore.Enqueue(&model.ActivityLog{
 		ID: "act-main-1", Timestamp: now - 3000, Method: "POST", Path: "/v1internal:generateContent",
 		StatusCode: 200, DurationMs: 1200, ModelID: &mainModel, SessionID: strPtr(parentID),
@@ -461,8 +461,8 @@ func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
 	actStore.Enqueue(&model.ActivityLog{
 		ID: "act-child-1", Timestamp: now - 2000, Method: "POST", Path: "/v1internal:generateContent",
 		StatusCode: 200, DurationMs: 800, ModelID: &subModel, SessionID: strPtr(childID),
-		IsOfficialPassthrough: true, IsSubagent: true, InputTokens: &subIn, OutputTokens: &subOut, TotalTokens: &subTotal,
-		ModelIdentityJSON: strPtr(`{"requested_model_id":"gemini-4-argon-medium"}`),
+		IsOfficialPassthrough: false, IsSubagent: true, InputTokens: &subIn, OutputTokens: &subOut, TotalTokens: &subTotal,
+		ModelIdentityJSON: strPtr(`{"requested_model_id":"gemini-4-argon-medium","display_name":"GPT-6.2-Astra","reasoning_profile":{"level":"max"}}`),
 		ExtraMetadataJSON: strPtr(`{"parent_session_id":"` + parentID + `","subagent_type_name":"research","subagent_role":"Codebase Explorer","subagent_policy_match":"role:research","subagent_task":"Inspect subagents"}`),
 	}, nil)
 	deadline := time.Now().Add(2 * time.Second)
@@ -493,7 +493,7 @@ func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
 		t.Fatalf("unexpected tree summary: %+v", tree)
 	}
 	if tree.Nodes[0].ID != childID || tree.Nodes[0].Depth != 1 || tree.Nodes[0].RoleBucket != model.SubagentRoleResearch ||
-		tree.Nodes[0].PolicyMatch != "role:research" || tree.Nodes[0].RequestedModelID != mainModel {
+		tree.Nodes[0].PolicyMatch != "role:research" || tree.Nodes[0].RequestedModelID != mainModel || tree.Nodes[0].DisplayModel != "GPT-6.2-Astra (Max)" {
 		t.Fatalf("unexpected child node: %+v", tree.Nodes[0])
 	}
 	if tree.Nodes[1].ID != nestedID || tree.Nodes[1].ParentID != childID || tree.Nodes[1].Depth != 2 || tree.Nodes[1].RoleBucket != model.SubagentRoleCoder {

@@ -479,7 +479,7 @@ func currentHUDMetricsModelID(out *model.ComposerHUDMetrics) string {
 	}
 	var routeModel, ctxModel, perfModel string
 	if out.Routing != nil {
-		routeModel = model.FirstNonEmptyTrimmed(out.Routing.DisplayModel, out.Routing.RequestedModelID, out.Routing.RuntimeModelID, out.Routing.ResponseModelID)
+		routeModel = model.FirstNonEmptyTrimmed(out.Routing.RequestedModelID, out.Routing.RuntimeModelID)
 	}
 	if out.Context != nil {
 		ctxModel = strings.TrimSpace(out.Context.ModelID)

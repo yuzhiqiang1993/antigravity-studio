@@ -119,7 +119,7 @@ func applyInFlightHUDMetrics(
 		copyRouting := *base.Routing
 		routing = &copyRouting
 	} else {
-		routing = BuildRoutingFromSession(sess, perf.QuotaBadge, modelID, lang)
+		routing = BuildRoutingFromSession(sess, perf.QuotaBadge, lang)
 	}
 
 	return &model.ComposerHUDMetrics{

@@ -67,7 +67,11 @@
         it.status || "",
         pick(it, "action_label", "actionLabel") || "",
         pick(it, "action_target", "actionTarget") || "",
-        pick(it, "display_model", "displayModel", "model_id", "modelId") || "",
+        pick(it, "display_model", "displayModel") || "",
+        pick(it, "model_id", "modelId") || "",
+        pick(it, "requested_model_id", "requestedModelId") || "",
+        pick(it, "upstream_model_id", "upstreamModelId") || "",
+        pick(it, "response_model_id", "responseModelId") || "",
         numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1),
         pick(it, "tps_estimated", "tpsEstimated") ? "1" : "0",
         iDurRound,
@@ -91,6 +95,7 @@
     }
     var provider = String(pick(sub, "provider_name", "providerName") || "").trim();
     var quotaText = String(pick(sub, "quota_badge", "quotaBadge") || "").trim();
+    if (quotaText === stratLabel) quotaText = "";
     var carrierText = accEmail || provider || hostEmail || "";
     if (!stratLabel && !carrierText && !quotaText) {
       return null;
@@ -123,6 +128,34 @@
       quotaEl.title = [carrierText, tHud("availableQuotaTip", { val: quotaText })].filter(Boolean).join(" · ");
       row.appendChild(quotaEl);
     }
+    return row;
+  }
+
+  function buildSubagentModelRow(sub) {
+    var rawRequested = pick(sub, "requested_model_id", "requestedModelId");
+    var display = pick(sub, "display_model", "displayModel");
+    var upstream = pick(sub, "upstream_model_id", "upstreamModelId");
+    var response = pick(sub, "response_model_id", "responseModelId");
+    var policy = formatSubagentPolicyLabel(pick(sub, "policy_match", "policyMatch"));
+    var requested = visibleRouteModel(display) || visibleRouteModel(rawRequested);
+    if (!requested && !display && !rawRequested && !upstream && !response) {
+      requested = visibleRouteModel(pick(sub, "model_id", "modelId"));
+    }
+    if (!requested && !upstream && !response && !policy && !display && !rawRequested && !pick(sub, "model_id", "modelId")) return null;
+
+    var reported = visibleRouteModel(response);
+    var value = requested || tHud("routeUnknown");
+    if (reported && reported !== requested) value += " → " + reported;
+    var row = el("div", "agy-studio-hud-sa-model-row");
+    var modelEl = el("span", "agy-studio-hud-sa-model", value);
+    modelEl.title = [
+      tHud("routeModelLabel") + " · " + (requested || tHud("routeUnknown")),
+      tHud("routeUpstream") + " · " + routeModelEvidence(upstream, "routeUnknown"),
+      tHud("routeResponse") + " · " + routeModelEvidence(response, "routeNotReported")
+    ].join("\n");
+    modelEl.setAttribute("aria-label", modelEl.title);
+    row.appendChild(modelEl);
+    if (policy) row.appendChild(el("span", "agy-studio-hud-sa-policy", policy));
     return row;
   }
 
@@ -164,20 +197,8 @@
       card.appendChild(routeRow);
     }
 
-    var subModel = String(pick(sub, "display_model", "displayModel", "model_id", "modelId") || "").trim();
-    var policyMatch = String(pick(sub, "policy_match", "policyMatch") || "").trim();
-    if (subModel || policyMatch) {
-      var modelRow = el("div", "agy-studio-hud-sa-model-row");
-      var modelEl = el("span", "agy-studio-hud-sa-model", subModel || sub.id || "");
-      modelEl.title = subModel || sub.id || "";
-      modelRow.appendChild(modelEl);
-      if (policyMatch) {
-        var policyEl = el("span", "agy-studio-hud-sa-policy", formatSubagentPolicyLabel(policyMatch));
-        policyEl.title = policyMatch;
-        modelRow.appendChild(policyEl);
-      }
-      card.appendChild(modelRow);
-    }
+    var modelRow = buildSubagentModelRow(sub);
+    if (modelRow) card.appendChild(modelRow);
 
     var rawTarget = String(pick(sub, "action_target", "actionTarget") || "").trim();
     var subTarget = compactSubagentTarget(rawTarget);

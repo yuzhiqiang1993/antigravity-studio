@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func StripModelPrefix(raw string) string {
@@ -26,7 +27,12 @@ func StripModelPrefix(raw string) string {
 }
 
 func CompactModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
-	return StripModelPrefix(model.FirstNonEmptyTrimmed(upstream, response, runtime, requested, displayName, fallback))
+	for _, raw := range []string{displayName, upstream, response, runtime, requested, fallback} {
+		if name := store.FirstNonInternalModelCandidate(StripModelPrefix(raw)); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 func FormatRoutingStrategyLabel(strategy string, isOfficial bool, providerName, reasonCode, rawReason, lang string) string {
@@ -298,21 +304,25 @@ func englishHUDDecisionReason(code model.SelectionReasonCode, raw, t string, isO
 	return translated
 }
 
-func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fallbackModel, lang string) *model.ComposerHUDRoutingMetrics {
+func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
 	if sess == nil {
 		return nil
 	}
 	reqModel := strings.TrimSpace(sess.RequestedModelID)
-	runModel := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.ModelName, fallbackModel)
+	runModel := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.ModelName)
 	upModel := strings.TrimSpace(sess.UpstreamModelID)
 	respModel := strings.TrimSpace(sess.ResponseModelID)
 	if reqModel == "" {
-		reqModel = model.FirstNonEmptyTrimmed(sess.ModelName, fallbackModel)
+		reqModel = strings.TrimSpace(sess.ModelName)
 	}
 	accEmail := strings.TrimSpace(sess.AccountEmail)
 	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
 	provider := strings.TrimSpace(sess.ProviderName)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
+	displayName := ""
+	if !sess.IsOfficial {
+		displayName = sess.ModelName
+	}
 	reasonCode := strings.TrimSpace(sess.DecisionReasonCode)
 	rawReason := strings.TrimSpace(sess.DecisionReason)
 	return &model.ComposerHUDRoutingMetrics{
@@ -328,7 +338,7 @@ func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fal
 		RuntimeModelID:   runModel,
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
-		DisplayModel:     CompactModelLabel(reqModel, runModel, upModel, respModel, "", fallbackModel),
+		DisplayModel:     store.FirstNonInternalModelCandidate(displayName, reqModel, runModel),
 		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		StatusCode:       sess.StatusCode,
@@ -383,13 +393,15 @@ func localizeHUDQuotaBadge(badge, lang string) string {
 }
 
 type hudModelIdentityPayload struct {
-	RequestedModelID string `json:"requested_model_id"`
-	CatalogModelID   string `json:"catalog_model_id"`
-	RuntimeModelID   string `json:"runtime_model_id"`
-	ProviderModelID  string `json:"provider_model_id"`
-	UpstreamModelID  string `json:"upstream_model_id"`
-	ResponseModelID  string `json:"response_model_id"`
-	DisplayName      string `json:"display_name"`
+	RequestedModelID    string                          `json:"requested_model_id"`
+	CatalogModelID      string                          `json:"catalog_model_id"`
+	RuntimeModelID      string                          `json:"runtime_model_id"`
+	ProviderModelID     string                          `json:"provider_model_id"`
+	UpstreamModelID     string                          `json:"upstream_model_id"`
+	ResponseModelID     string                          `json:"response_model_id"`
+	DisplayName         string                          `json:"display_name"`
+	DetailedDisplayName string                          `json:"detailed_display_name"`
+	ReasoningProfile    *model.ActivityReasoningProfile `json:"reasoning_profile"`
 }
 
 type hudExtraMetaPayload struct {
@@ -412,6 +424,24 @@ func parseHUDActivityIdentityAndExtra(r model.ActivityLog) (hudModelIdentityPayl
 		_ = json.Unmarshal([]byte(*r.ExtraMetadataJSON), &extraDoc)
 	}
 	return idDoc, extraDoc
+}
+
+func activityHUDModels(modelID string, idDoc hudModelIdentityPayload, evidence hudExtraMetaPayload) model.ComposerHUDRoutingMetrics {
+	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, evidence.RequestedModelID, modelID)
+	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
+	upModel := model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, evidence.UpstreamModelID)
+	respModel := model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, evidence.ResponseModelID)
+	displayModel := store.FirstNonInternalModelCandidate(idDoc.DetailedDisplayName, idDoc.DisplayName, reqModel, runModel, modelID)
+	if profile := idDoc.ReasoningProfile; displayModel != "" && profile != nil && profile.Level != nil {
+		displayModel = model.FormatActivityModelLabel(displayModel, *profile.Level)
+	}
+	return model.ComposerHUDRoutingMetrics{
+		RequestedModelID: reqModel,
+		RuntimeModelID:   runModel,
+		UpstreamModelID:  upModel,
+		ResponseModelID:  respModel,
+		DisplayModel:     displayModel,
+	}
 }
 
 func buildComposerHUDRoutingFromActivity(
@@ -439,24 +469,24 @@ func buildComposerHUDRoutingFromActivity(
 		}
 	}
 
-	idDoc, extraDoc := parseHUDActivityIdentityAndExtra(routingRow)
+	idDoc, evidence := parseHUDActivityIdentityAndExtra(latest)
+	extraDoc := evidence
+	if routingRow.ID != latest.ID {
+		_, extraDoc = parseHUDActivityIdentityAndExtra(routingRow)
+	}
 	strategy := model.FirstNonEmptyTrimmed(hudStringPtrVal(routingRow.RoutingStrategy), extraDoc.RoutingStrategy)
 	accEmail := strings.TrimSpace(hudStringPtrVal(routingRow.RoutedAccountEmail))
 	hostEmail := strings.TrimSpace(hudStringPtrVal(routingRow.HostAccountEmail))
 	provider := strings.TrimSpace(hudStringPtrVal(routingRow.ProviderName))
-	modelID := hudStringPtrVal(routingRow.ModelID)
-	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, extraDoc.RequestedModelID, modelID)
-	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
-	upModel := model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
-	respModel := model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, extraDoc.ResponseModelID)
-	displayModel := CompactModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, modelID)
+	modelID := hudStringPtrVal(latest.ModelID)
+	route := activityHUDModels(modelID, idDoc, evidence)
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
 
 	quota := anchorQuotaBadge
 	if routingRow.ID != anchor.ID || quota == "" {
-		quota = resolveHUDQuotaBadge(proxyServer, hudStringPtrVal(routingRow.RoutedAccountID), hudStringPtrVal(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, modelID)
+		quota = resolveHUDQuotaBadge(proxyServer, hudStringPtrVal(routingRow.RoutedAccountID), hudStringPtrVal(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, hudStringPtrVal(routingRow.ModelID))
 	}
 
 	return &model.ComposerHUDRoutingMetrics{
@@ -468,11 +498,11 @@ func buildComposerHUDRoutingFromActivity(
 		HostAccountEmail: hostEmail,
 		ProviderName:     provider,
 		QuotaBadge:       strings.TrimSpace(quota),
-		RequestedModelID: reqModel,
-		RuntimeModelID:   runModel,
-		UpstreamModelID:  upModel,
-		ResponseModelID:  respModel,
-		DisplayModel:     displayModel,
+		RequestedModelID: route.RequestedModelID,
+		RuntimeModelID:   route.RuntimeModelID,
+		UpstreamModelID:  route.UpstreamModelID,
+		ResponseModelID:  route.ResponseModelID,
+		DisplayModel:     route.DisplayModel,
 		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		RetryCount:       routingRow.RetryCount,
