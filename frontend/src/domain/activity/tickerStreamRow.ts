@@ -218,6 +218,7 @@ function resolveTickerMetrics(
           ? true
           : isActivitySpeedEstimated(rawLog)
         : false,
+    speedUnmeasurableReason: rawLog?.speed_unmeasurable_reason?.trim() || null,
     generationDurationMs:
       rawLog?.generation_duration_ms != null && rawLog.generation_duration_ms > 0
         ? rawLog.generation_duration_ms

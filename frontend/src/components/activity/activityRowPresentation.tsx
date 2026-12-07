@@ -3,8 +3,11 @@ import React from 'react';
 import { AppWindow, Braces, Code2, Monitor, Terminal, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { activityDuration, activityTokenLabel } from '../../domain/activity/activityRow';
+import { resolveSpeedReasonText } from '../../domain/activity/activityDetailHelpers';
 import { maskActivitySessionId } from '../../domain/activity/displayPrivacy';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
+import { translateMessage } from '../../i18n/lookup';
+import type { I18nKey } from '../../i18n/types';
 
 export type CompactActionWidthTier = 'compact' | 'status' | 'subagent';
 export type CompactRouteProfile = 'official' | 'byok' | 'mixed';
@@ -484,7 +487,7 @@ export function resolveActivityRowVisualMeta(
 export function buildRowSpeedTooltip(
   item: Pick<
     ActivityStreamRowItem,
-    'tokensPerSecond' | 'isSpeedEstimated' | 'generationDurationMs' | 'endToEndTps'
+    'tokensPerSecond' | 'isSpeedEstimated' | 'speedUnmeasurableReason' | 'generationDurationMs' | 'endToEndTps'
   >,
   en: boolean,
 ): string {
@@ -508,6 +511,17 @@ export function buildRowSpeedTooltip(
           : `精确逐 Token 解码速率${windowSec ? `，首字后窗口 ${windowSec}` : ''}`,
       );
     }
+  } else if (item.speedUnmeasurableReason) {
+    const lang = en ? 'en-US' : 'zh-CN';
+    const reasonText = resolveSpeedReasonText(
+      item.speedUnmeasurableReason,
+      (key, fallback) => translateMessage(lang, key as I18nKey) || fallback,
+    );
+    parts.push(
+      en
+        ? `Stream rate unavailable (${reasonText})`
+        : `流式速率不可测（${reasonText}）`,
+    );
   }
   if (item.endToEndTps != null && item.endToEndTps > 0) {
     parts.push(
