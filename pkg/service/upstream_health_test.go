@@ -262,6 +262,19 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 	defer server.Close()
 
 	svc, _ := newUpstreamHealthTestService(t, server.URL)
+	fakeApp := filepath.Join(t.TempDir(), "Antigravity.exe")
+	if err := os.WriteFile(fakeApp, []byte("fixture"), 0o700); err != nil {
+		t.Fatalf("write fake app: %v", err)
+	}
+	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.CustomHostPaths = map[string]string{string(model.HostTypeApp): fakeApp}
+		return nil
+	}); err != nil {
+		t.Fatalf("set custom host path: %v", err)
+	}
+	if err := svc.ownership().EnableLaunchIntegration(model.HostTypeApp, svc.gatewayPort()); err != nil {
+		t.Fatalf("EnableLaunchIntegration: %v", err)
+	}
 	var credPresent atomic.Bool
 	credPresent.Store(true)
 	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
@@ -272,6 +285,7 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 		},
 	))
 	hm := host.NewHostManager()
+	hm.SetOwnershipStore(svc.ownership())
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) { return nil, nil })
 	svc.hostManager = hm
 
@@ -382,6 +396,7 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 	var failSecondScan atomic.Bool
 	scanErr := errors.New("process table denied")
 	hm := host.NewHostManager()
+	hm.SetOwnershipStore(svc.ownership())
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
 		if failSecondScan.Load() && scanCall.Add(1) >= 2 {
 			return nil, scanErr
