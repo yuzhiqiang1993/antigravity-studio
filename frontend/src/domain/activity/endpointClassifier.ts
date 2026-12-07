@@ -239,12 +239,35 @@ export type ActivityEndpointVisualCategory =
   | 'ai_chat'
   | 'default';
 
+/** 识别编辑器 Tab 自动补全模型（如 tab_flash_lite_preview）。 */
+export function isTabAutocompleteModel(
+  modelId?: string | null,
+  extraMetadataJson?: string | null,
+): boolean {
+  const normalize = (value: unknown) =>
+    typeof value === 'string' ? value.trim().replace(/^models\//i, '') : '';
+  if (/^tab_/i.test(normalize(modelId))) return true;
+  if (!extraMetadataJson) return false;
+  try {
+    const extra = typeof extraMetadataJson === 'string'
+      ? JSON.parse(extraMetadataJson)
+      : extraMetadataJson;
+    if (extra && typeof extra === 'object') {
+      return /^tab_/i.test(normalize((extra as Record<string, unknown>).requested_model_id));
+    }
+  } catch {
+    // ignore invalid metadata
+  }
+  return false;
+}
+
 /**
  * 解析日志行的端点视觉分类。
- * 压缩状态优先，其次工具动作；普通 AI 对话归入 ai_chat，其余走 default。
+ * 压缩状态优先，其次工具动作；Tab 补全归入 code_edit，普通 AI 对话归入 ai_chat，其余走 default。
  */
 export function resolveEndpointVisualCategory(log: {
   path?: string;
+  model_id?: string | null;
   compression_state?: string | null;
   tool_call_name?: string | null;
   extra_metadata_json?: string | null;
@@ -289,17 +312,22 @@ export function resolveEndpointVisualCategory(log: {
       break;
   }
 
+  if (isTabAutocompleteModel(log.model_id, log.extra_metadata_json)) {
+    return 'code_edit';
+  }
+
   const endpoint = resolveActivityEndpoint(log.path ?? '/');
   return endpoint.category === 'ai_chat' || endpoint.category === 'code_assist' ? 'ai_chat' : 'default';
 }
 
 /**
  * 端点阶段展示名（1:1 对齐 `ActivityLogRowUiModel.valPhase`）。
- * 优先级：压缩状态 > 工具动作 > 会话响应 > 路径兜底。
+ * 优先级：压缩状态 > 工具动作 > Tab 补全 > 会话响应 > 路径兜底。
  */
 export function resolveEndpointPhaseLabel(
   log: {
     path?: string;
+    model_id?: string | null;
     status_code?: number;
     error_source?: string | null;
     error_message?: string | null;
@@ -323,6 +351,10 @@ export function resolveEndpointPhaseLabel(
 
   if (log.tool_call_name && log.tool_call_name.trim() !== '') {
     return resolveToolActionLabel(log.tool_call_name, isEnglish);
+  }
+
+  if (isTabAutocompleteModel(log.model_id, log.extra_metadata_json)) {
+    return isEnglish ? 'Tab Autocomplete' : 'Tab 补全';
   }
 
   const rawPath = (log.path ?? '').trim();

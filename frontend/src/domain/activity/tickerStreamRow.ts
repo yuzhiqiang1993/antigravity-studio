@@ -4,7 +4,12 @@ import type { TickerAttribution } from '../topology/tickerAttribution';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
-import { parseCompressionState, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
+import {
+  isTabAutocompleteModel,
+  parseCompressionState,
+  resolveEndpointPhaseLabel,
+  resolveEndpointVisualCategory,
+} from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityCompressionMetrics,
@@ -60,18 +65,27 @@ interface TickerRowParams {
 
 function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) {
   const statusCode = rawLog?.status_code ?? 0;
+  const isCancelled = !dispatch.isPending && (
+    rawLog?.error_source === 'REQUEST_CANCELLED'
+    || statusCode === 499
+    || dispatch.phase?.toUpperCase() === 'CANCELLED'
+  );
   const statusTone: ActivityStreamRowItem['statusTone'] = dispatch.isPending
     ? 'pending'
-    : dispatch.statusTone === 'error'
-      ? 'error'
-      : dispatch.statusTone === 'neutral'
-        ? 'neutral'
-        : 'success';
+    : isCancelled
+      ? 'cancelled'
+      : dispatch.statusTone === 'error'
+        ? 'error'
+        : dispatch.statusTone === 'neutral'
+          ? 'neutral'
+          : 'success';
   const statusText = dispatch.isPending
     ? (labels?.pending || (en ? 'Pending' : '请求中'))
-    : dispatch.statusTone === 'error'
-      ? (statusCode > 0 ? String(statusCode) : 'Err')
-      : String(statusCode > 0 ? statusCode : 200);
+    : isCancelled
+      ? (labels?.cancelled || (en ? 'Cancelled' : '请求已取消'))
+      : dispatch.statusTone === 'error'
+        ? (statusCode > 0 ? String(statusCode) : 'Err')
+        : String(statusCode > 0 ? statusCode : 200);
 
   const timeParts = rawLog?.timestamp ? activityTimeParts(rawLog.timestamp, false) : null;
   const mainTime = timeParts ? timeParts.time : dispatch.timeStr;
@@ -82,6 +96,13 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
     : null;
   const rawAuxState = rawLog ? parseCompressionState(rawLog.compression_state) : 'none';
   const rawAuxKind = rawAuxState !== 'none' && rawAuxState !== 'compressed' ? rawAuxState : undefined;
+  const isTabAutocomplete = isTabAutocompleteModel(
+    rawLog?.model_id || dispatch.requestedModel || dispatch.upstreamModel,
+    rawLog?.extra_metadata_json,
+  );
+  const hasExplicitAction = Boolean(
+    rawAuxKind || dispatch.actionKind || dispatch.toolCallName || rawLog?.tool_call_name || dispatch.actionLabel,
+  );
   let isSecondReview = false;
   if (rawAuxKind === 'agent_monitoring' && rawLog?.extra_metadata_json) {
     try {
@@ -91,14 +112,16 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
     }
   }
   const phaseLabel = dispatch.isPending
-    ? resolveLiveSessionActionLabel({
-        phase: dispatch.phase,
-        actionKind: rawAuxKind ?? dispatch.actionKind,
-        toolCallName: dispatch.toolCallName || rawLog?.tool_call_name,
-        actionLabel: dispatch.actionLabel,
-        backgroundTaskCount: dispatch.backgroundTaskCount,
-        isSecondReview,
-      }, en)
+    ? (isTabAutocomplete && !hasExplicitAction
+        ? (en ? 'Tab Autocomplete' : 'Tab 补全')
+        : resolveLiveSessionActionLabel({
+            phase: dispatch.phase,
+            actionKind: rawAuxKind ?? dispatch.actionKind,
+            toolCallName: dispatch.toolCallName || rawLog?.tool_call_name,
+            actionLabel: dispatch.actionLabel,
+            backgroundTaskCount: dispatch.backgroundTaskCount,
+            isSecondReview,
+          }, en))
     : rawLog
       ? resolveEndpointPhaseLabel(rawLog, en)
       : syntheticToolLog || dispatch.actionKind
@@ -109,12 +132,16 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
             actionLabel: dispatch.actionLabel,
             backgroundTaskCount: dispatch.backgroundTaskCount,
           }, en)
-        : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
+        : isTabAutocomplete
+          ? (en ? 'Tab Autocomplete' : 'Tab 补全')
+          : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
   const visualCategory: ActivityStreamRowItem['visualCategory'] = rawLog
     ? resolveEndpointVisualCategory(rawLog)
     : syntheticToolLog
       ? resolveEndpointVisualCategory(syntheticToolLog)
-      : 'ai_chat';
+      : isTabAutocomplete
+        ? 'code_edit'
+        : 'ai_chat';
   return { statusCode, statusTone, statusText, mainTime, millisPart, phaseLabel, visualCategory };
 }
 

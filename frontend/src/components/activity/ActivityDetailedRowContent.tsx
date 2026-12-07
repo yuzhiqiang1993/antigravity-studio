@@ -424,6 +424,7 @@ export const ActivityDetailedRowContent: React.FC<ActivityDetailedRowContentProp
         errorMessage={item.errorMessage}
         searchTerm={searchTerm}
         spacingClass={`mt-2 ${showSpineOrDot ? 'ml-[18px]' : ''}`}
+        tone={meta.isCancelled || item.statusTone === 'neutral' ? 'neutral' : 'error'}
       />
     </div>
   );

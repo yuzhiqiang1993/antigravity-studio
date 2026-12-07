@@ -300,15 +300,20 @@ export const ActivitySessionCopyButton: React.FC<{
   </StudioTooltip>
 );
 
-/** 错误横幅（compact / detailed 共用）。 */
+/** 错误/取消原因横幅（compact / detailed 共用）。 */
 export const ActivityErrorBanner: React.FC<{
   errorMessage?: string | null;
   searchTerm: string;
   spacingClass: string;
-}> = ({ errorMessage, searchTerm, spacingClass }) =>
+  tone?: 'error' | 'neutral';
+}> = ({ errorMessage, searchTerm, spacingClass, tone = 'error' }) =>
   errorMessage?.trim() ? (
     <div
-      className={`${spacingClass} line-clamp-2 break-all rounded-md border border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] px-3 py-1.5 font-mono text-[12.5px] font-medium text-[var(--studio-badge-error-fg)]`}
+      className={`${spacingClass} line-clamp-2 break-all rounded-md border px-3 py-1.5 font-mono text-[12.5px] font-medium ${
+        tone === 'neutral'
+          ? 'border-[var(--studio-badge-neutral-border)] bg-[var(--studio-badge-neutral-bg)] text-[var(--studio-badge-neutral-fg)]'
+          : 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)]'
+      }`}
     >
       {highlightMatch(errorMessage, searchTerm)}
     </div>

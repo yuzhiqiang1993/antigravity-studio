@@ -4,7 +4,7 @@ import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseContextBreakdownFromMetadata } from '../model/contextBreakdown';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
-import { resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
+import { isTabAutocompleteModel, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveAuxiliaryActionLabel, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityAccountTooltip,
@@ -83,8 +83,14 @@ function resolveLogStatus({ log, en, labels, activeSession }: LogRowParams) {
   const hasError = Boolean(log.error_source || log.error_message);
   const isZero = code === 0 && !hasError;
   const auxiliaryLabel = resolveAuxiliaryActionLabel(log.compression_state, en);
+  const isTabAutocomplete = isTabAutocompleteModel(log.model_id, log.extra_metadata_json);
+  const hasActiveToolOrAux = Boolean(
+    activeSession && (activeSession.toolCallName || activeSession.actionKind || activeSession.actionLabel),
+  );
   const phaseLabel = isZero && auxiliaryLabel
     ? resolveEndpointPhaseLabel(log, en)
+    : isZero && isTabAutocomplete && !log.tool_call_name?.trim() && !hasActiveToolOrAux
+      ? resolveEndpointPhaseLabel(log, en)
     : isZero && activeSession
     ? resolveLiveSessionActionLabel(activeSession, en)
     : isZero && !log.path?.trim()
@@ -96,7 +102,7 @@ function resolveLogStatus({ log, en, labels, activeSession }: LogRowParams) {
       : log
   );
 
-  const isCancelled = log.error_source === 'REQUEST_CANCELLED';
+  const isCancelled = log.error_source === 'REQUEST_CANCELLED' || code === 499;
   const isBodyError = code < 400 && hasError;
   const isError = code >= 500 || code >= 400 || isBodyError;
   const statusTone: ActivityStreamRowItem['statusTone'] = isZero

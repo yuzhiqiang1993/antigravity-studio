@@ -9,7 +9,7 @@ function unwrapModelName(value: string): string {
 /** 网关目录、运行槽位及内部任务标识不作为用户界面上的模型名称。 */
 export function isInternalModelIdentifier(raw: string): boolean {
   const name = unwrapModelName(raw);
-  return !name || /^(?:unknown$|(?:byok|variant|binding|catalog|runtime)-|model[_-]placeholder[_-]|tab_|chat_|internal_|checkpointer|summarizer)/i.test(name);
+  return !name || /^(?:unknown$|(?:byok|variant|binding|catalog|runtime)-|model[_-]placeholder[_-]|chat_|internal_|checkpointer|summarizer)/i.test(name);
 }
 
 /** 优先保留请求发生时的名称。旧记录只按精确标识关联变体，不按模型族猜测档位。 */
