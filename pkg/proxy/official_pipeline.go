@@ -279,11 +279,6 @@ func (p *officialPipeline) resolveHostAccountContext() {
 		HostAccountEmail: p.dCtx.HostAccountEmail,
 	}
 	p.wireUpstreamModelID = outgoingModelIDFromEnvelope(p.selectorEnv, p.hasSelectorEnv, p.cleanPath)
-	if initialUpstreamModel := outgoingModelIDFromEnvelope(p.selectorEnv, p.hasSelectorEnv, p.r.URL.Path); initialUpstreamModel != "" {
-		p.attribution.UpstreamModelID = initialUpstreamModel
-	} else if p.modelID != "" {
-		p.attribution.UpstreamModelID = p.modelID
-	}
 }
 
 func (p *officialPipeline) selectInitialAccount() bool {

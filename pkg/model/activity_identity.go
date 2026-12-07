@@ -21,6 +21,7 @@ type ActivityModelIdentity struct {
 	BindingID        *string `json:"binding_id,omitempty"`
 	ProviderConfigID *string `json:"provider_config_id,omitempty"`
 	ProviderModelID  *string `json:"provider_model_id,omitempty"`
+	UpstreamModelID  *string `json:"upstream_model_id,omitempty"`
 	ResponseModelID  *string `json:"response_model_id,omitempty"`
 	CanonicalModelID *string `json:"canonical_model_id,omitempty"`
 	ProviderVendor   *string `json:"provider_vendor,omitempty"`
@@ -75,7 +76,7 @@ func (i *ActivityModelIdentity) DetailedDisplayName() string {
 	}
 
 	level := i.reasoningLevel()
-	if level == nil || *level == ReasoningLevelOff {
+	if level == nil {
 		return base
 	}
 	return FormatActivityModelLabel(base, *level)
@@ -84,13 +85,16 @@ func (i *ActivityModelIdentity) DetailedDisplayName() string {
 // FormatActivityModelLabel 保留目录中等价的档位写法，覆盖已过时的档位后缀。
 func FormatActivityModelLabel(base string, level ReasoningLevel) string {
 	label := ActivityReasoningLevelLabel(level)
-	if label == "" || level == ReasoningLevelOff {
+	if label == "" {
 		return base
 	}
-	suffix := displayLevelSuffix.FindString(base)
+	suffix := displayLevelSuffix.FindString(strings.TrimSpace(base))
 	tier := strings.Trim(strings.ToLower(suffix), " ()")
 	if tier == strings.ToLower(label) || (level == ReasoningLevelXHigh && (strings.HasPrefix(tier, "extra") || strings.HasPrefix(tier, "x"))) {
 		return base
+	}
+	if level == ReasoningLevelOff {
+		return StripDisplayLevelSuffix(base)
 	}
 	if suffix == "" && strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
 		return base

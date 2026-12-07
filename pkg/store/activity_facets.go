@@ -360,26 +360,25 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 		}
 	}
 
-	if hasDoc {
-		if detailed := model.FirstNonEmptyTrimmed(doc.DetailedDisplayNameSnake, doc.DetailedDisplayName); detailed != "" && !isInternalModelIdentifier(detailed) && !upperConstantRegex.MatchString(detailed) {
-			return detailed
+	profile := doc.ReasoningProfile
+	if profile == nil {
+		profile = doc.ReasoningProfileCamel
+	}
+	withLevel := func(name string) string {
+		if profile == nil || profile.Level == nil {
+			return name
 		}
-		if base := model.FirstNonEmptyTrimmed(doc.DisplayNameSnake, doc.DisplayName); base != "" && !isInternalModelIdentifier(base) && !upperConstantRegex.MatchString(base) {
-			profile := doc.ReasoningProfile
-			if profile == nil {
-				profile = doc.ReasoningProfileCamel
-			}
-			if profile != nil && profile.Level != nil {
-				level := model.ReasoningLevel(strings.ToLower(strings.TrimSpace(string(*profile.Level))))
-				return model.FormatActivityModelLabel(base, level)
-			}
-			return base
+		return model.FormatActivityModelLabel(name, model.ReasoningLevel(strings.ToLower(strings.TrimSpace(string(*profile.Level)))))
+	}
+	for _, name := range []string{doc.DetailedDisplayNameSnake, doc.DetailedDisplayName, doc.DisplayNameSnake, doc.DisplayName} {
+		if cleaned := stripModelWrapperPrefix(name); !isInternalModelIdentifier(cleaned) && !upperConstantRegex.MatchString(cleaned) {
+			return withLevel(cleaned)
 		}
 	}
 
 	cleanedModelID := stripModelWrapperPrefix(rawModelID)
 	if cleanedModelID != "" && !isInternalModelIdentifier(cleanedModelID) {
-		return cleanedModelID
+		return withLevel(cleanedModelID)
 	}
 
 	reg := DefaultOfficialIdentityRegistry()
@@ -395,7 +394,7 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 			doc.RuntimeModelIDSnake, doc.RuntimeModelID,
 		} {
 			if cleaned := stripModelWrapperPrefix(candidate); cleaned != "" && !isInternalModelIdentifier(cleaned) {
-				return cleaned
+				return withLevel(cleaned)
 			}
 		}
 
@@ -407,15 +406,12 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 			doc.RuntimeModelIDSnake, doc.RuntimeModelID,
 		} {
 			if canonical, ok := reg.LookupPlaceholder(placeholder); ok {
-				return canonical
+				return withLevel(canonical)
 			}
 		}
 	} else if canonical, ok := reg.LookupPlaceholder(cleanedModelID); ok {
-		return canonical
+		return withLevel(canonical)
 	}
 
-	if strings.EqualFold(cleanedModelID, "unknown") {
-		return ""
-	}
-	return cleanedModelID
+	return ""
 }

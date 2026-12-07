@@ -120,6 +120,9 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 	ts := time.Now().UnixMilli()
 	l1 := latencyLog("m1-req-1", m1, ts, 2000, 400, 50)
 	l2 := latencyLog("m1-req-2", m1, ts, 4000, 600, 70)
+	nameHigh := `{"primary_model_id":"gemini-3.8-flash-high","display_name":"Gemini Flash (High)","reasoning_profile":{"level":"high"}}`
+	nameMax := `{"primaryModelId":"gemini-3.8-flash-high","detailedDisplayName":"Gemini Flash (Max)"}`
+	l1.ModelIdentityJSON, l2.ModelIdentityJSON = &nameHigh, &nameMax
 	l3 := latencyLog("m2-req-1", m2, ts, 3000, 800, 30)
 	l4 := latencyLog("m2-req-2", m2, ts, 5000, 5000, 10)
 	errorMessage := "unexpected EOF"
@@ -179,6 +182,9 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 	mod1 := overview.Models[0]
 	if mod1.ModelID != m1 {
 		t.Errorf("first model = %s, want %s", mod1.ModelID, m1)
+	}
+	if mod1.DisplayName == nil || *mod1.DisplayName != "Gemini Flash" {
+		t.Errorf("mixed reasoning levels have aggregate label %v, want Gemini Flash", mod1.DisplayName)
 	}
 	if mod1.CompletedCount != 2 || mod1.TotalRequests != 3 {
 		t.Errorf("mod1 completed/total = %d/%d, want 2/3", mod1.CompletedCount, mod1.TotalRequests)

@@ -39,15 +39,6 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 			a.attribution.RuntimeModelID = byokRoute.Variant.RuntimeModelID
 		}
 		a.attribution.ProviderName = strings.TrimSpace(byokRoute.Provider.Name)
-		if byokRoute.Binding != nil {
-			a.attribution.UpstreamModelID = model.StripContextWindowSuffix(byokRoute.Binding.ProviderModelID)
-		}
-	} else {
-		if initialUpstreamModel := outgoingModelID(bodyBytes, r.URL.Path); initialUpstreamModel != "" {
-			a.attribution.UpstreamModelID = initialUpstreamModel
-		} else if modelID != "" {
-			a.attribution.UpstreamModelID = modelID
-		}
 	}
 	a.weights = requestctx.AnalyzeRequestContextWeights(bodyBytes)
 	if s.inFlightRegistry != nil {
@@ -93,13 +84,10 @@ func (a *byokActivity) observation() byokObservation {
 		onResolved: func(route *byok.BYOKRoute, exec *codec.ResolvedExecution, upstreamModelID string) {
 			a.route = route
 			a.attribution.RuntimeModelID = route.Variant.RuntimeModelID
-			if upstreamModelID != "" {
-				a.attribution.UpstreamModelID = upstreamModelID
-			} else if exec != nil && exec.TargetUpstreamModelID != "" {
-				a.attribution.UpstreamModelID = exec.TargetUpstreamModelID
-			}
+			a.attribution.UpstreamModelID = upstreamModelID
 			a.attribution.ProviderName = strings.TrimSpace(route.Provider.Name)
 			a.identity = resolvedBYOKModelIdentity(route, exec, a.attribution.RequestedModelID)
+			a.identity.UpstreamModelID = nonEmptyString(upstreamModelID)
 			if registry := a.s.inFlightRegistry; registry != nil {
 				registry.SetContextProfile(a.reqID, a.contextProfile())
 			}

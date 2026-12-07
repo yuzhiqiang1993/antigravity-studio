@@ -27,9 +27,17 @@ func TestFormatActivityModelLabel(t *testing.T) {
 		{"GPT-6.2-Astra (Extra High)", ReasoningLevelHigh, "GPT-6.2-Astra (High)"},
 		{"GPT-6.2-Astra (High)", ReasoningLevelXHigh, "GPT-6.2-Astra (X-High)"},
 		{"GPT-6.2-Astra", ReasoningLevelXHigh, "GPT-6.2-Astra (X-High)"},
+		{"GPT-6.2-Astra (High)", ReasoningLevelOff, "GPT-6.2-Astra"},
+		{"GPT-6.2-Astra Extra High", ReasoningLevelOff, "GPT-6.2-Astra"},
+		{"GPT-6.2-Astra", ReasoningLevelOff, "GPT-6.2-Astra"},
+		{"GPT-6.2-Astra (Off)", ReasoningLevelOff, "GPT-6.2-Astra (Off)"},
 	} {
 		if got := FormatActivityModelLabel(tc.name, tc.level); got != tc.want {
 			t.Errorf("FormatActivityModelLabel(%q, %q) = %q, want %q", tc.name, tc.level, got, tc.want)
+		}
+		identity := ActivityModelIdentity{DisplayName: &tc.name, ReasoningProfile: &ActivityReasoningProfile{Level: &tc.level}}
+		if got := identity.DetailedDisplayName(); got != tc.want {
+			t.Errorf("DetailedDisplayName(%q, %q) = %q, want %q", tc.name, tc.level, got, tc.want)
 		}
 	}
 }
