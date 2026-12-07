@@ -9,6 +9,7 @@ import {
   buildSessionCopyTooltip,
   resolveCompactActionTier,
   resolveCompactGridLayout,
+  resolveCompactRouteLayout,
 } from '../src/components/activity/ActivityStreamRow.tsx';
 import { ZH_ACTIVITY } from '../src/i18n/locales/zh-CN/activity.ts';
 import { EN_ACTIVITY } from '../src/i18n/locales/en-US/activity.ts';
@@ -1381,6 +1382,116 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
     }),
   );
   assert.match(fallbackHtml, />请求已取消</);
+});
+
+test('compact table adapts column header, width tier, BYOK marker, and secondary response model across official, BYOK, and mixed traffic', () => {
+  const mkItem = (id, patch) => ({
+    id,
+    statusCode: 200,
+    statusTone: 'success',
+    statusText: '200',
+    mainTime: '14:55:39',
+    phaseLabel: '执行命令',
+    visualCategory: 'command',
+    retryCount: 0,
+    displayModel: 'GPT-6.2-Astra (MAX)',
+    modelRoute: { requested: 'GPT-6.2-Astra (MAX)', upstream: 'gpt-6.2-astra', response: 'codex/gpt-6.2-astra' },
+    clientKind: 'antigravity_app',
+    clientLabel: 'Antigravity App',
+    isOfficial: false,
+    providerName: 'Magpie',
+    durationMs: 6530,
+    sessionId: 'sess-adaptive',
+    timestamp: 1000,
+    ...patch,
+  });
+
+  const byok1 = mkItem('b1', { timestamp: 2000 });
+  const byok2 = mkItem('b2', { timestamp: 1000 });
+  const officialLong = mkItem('o1', {
+    isOfficial: true,
+    providerName: undefined,
+    routedAccount: 'long.account.demo@lab.test',
+    routedAccountRaw: 'long.account.demo@lab.test',
+    displayModel: 'Gemini 4 Neon (X-High)',
+    modelRoute: { requested: 'Gemini 4 Neon (X-High)', upstream: 'gemini-4-neon', response: 'gemini-4-neon' },
+    timestamp: 3000,
+  });
+  const officialMasked = mkItem('o2', {
+    isOfficial: true,
+    providerName: undefined,
+    routedAccount: 'dem***@lab.test',
+    routedAccountRaw: 'long.account.demo@lab.test',
+    displayModel: 'Gemini 4 Neon (X-High)',
+    timestamp: 2500,
+  });
+
+  assert.deepEqual(resolveCompactRouteLayout([byok1, byok2]), { profile: 'byok', accountTier: 'narrow' });
+  assert.deepEqual(resolveCompactRouteLayout([officialMasked]), { profile: 'official', accountTier: 'medium' });
+  assert.deepEqual(resolveCompactRouteLayout([officialLong]), { profile: 'official', accountTier: 'wide' });
+  assert.deepEqual(resolveCompactRouteLayout([byok1, officialLong]), { profile: 'mixed', accountTier: 'wide' });
+
+  const narrowGrid = resolveCompactGridLayout(true, false, 'subagent', 'narrow');
+  assert.equal(narrowGrid.gridStyle['--mdl-md'], 'minmax(164px,1fr)');
+  assert.equal(narrowGrid.gridStyle['--acc-md'], 'minmax(84px,118px)');
+
+  const byokHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [{ key: 'b1', item: byok1 }, { key: 'b2', item: byok2 }],
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  assert.match(byokHtml, />服务商</);
+  assert.doesNotMatch(byokHtml, />实际账号</);
+  assert.doesNotMatch(byokHtml, />BYOK</);
+  assert.match(byokHtml, /codex\/gpt-6\.2-astra/);
+  assert.match(byokHtml, /@\[256px\]\/model:inline-flex/);
+  assert.doesNotMatch(
+    renderToStaticMarkup(
+      React.createElement(ActivityClusterList, {
+        entries: [{
+          key: 'equiv',
+          item: mkItem('equiv', {
+            isOfficial: true,
+            providerName: undefined,
+            routedAccount: 'dem***@lab.test',
+            displayModel: 'Gemini 4 Neon (X-High)',
+            modelRoute: { requested: 'Gemini 4 Neon (X-High)', upstream: 'gemini-4-neon-xhigh', response: 'gemini-4-neon-xhigh' },
+          }),
+        }],
+        en: false,
+        mode: 'cluster',
+        density: 'compact',
+      }),
+    ),
+    /→/,
+  );
+
+  const mixedHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [{ key: 'o1', item: officialLong }, { key: 'b1', item: byok1 }],
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  assert.match(mixedHtml, />账号 \/ 服务商</);
+  assert.match(mixedHtml, />BYOK</);
+  assert.match(mixedHtml, /long\.account\.demo@lab\.test/);
+  assert.match(mixedHtml, /Magpie/);
+
+  const officialHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [{ key: 'o1', item: officialLong }, { key: 'o2', item: officialMasked }],
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  assert.match(officialHtml, />实际账号</);
+  assert.doesNotMatch(officialHtml, />BYOK</);
 });
 
 

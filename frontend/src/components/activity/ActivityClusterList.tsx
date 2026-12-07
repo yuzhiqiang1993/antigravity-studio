@@ -8,10 +8,12 @@ import {
   highlightMatch,
   resolveCompactActionTier,
   resolveCompactGridLayout,
+  resolveCompactRouteLayout,
   resolveParentSessionId,
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
   type CompactActionWidthTier,
+  type CompactRouteLayout,
 } from './ActivityStreamRow';
 import { groupActivityStreamRows, type ActivityListDensity, type ActivityListMode } from '../../domain/activity/activityCluster';
 import { ActivitySessionCopyButton } from './ActivityRowCells';
@@ -49,8 +51,8 @@ type Group = ActivityClusterGroup<ActivityClusterEntryInput>;
 function EntryRow({ entry, options, ...layout }: {
   entry: ActivityClusterEntryInput;
   options: RowOptions;
-} & Pick<ActivityStreamRowProps, 'variant' | 'embedded' | 'compactActionTier' | 'hasTimelineSpine' |
-  'isFirstInCluster' | 'isLastInCluster' | 'accountChanged' | 'modelChanged'>) {
+} & Pick<ActivityStreamRowProps, 'variant' | 'embedded' | 'compactActionTier' | 'compactRouteProfile' | 'compactAccountTier' |
+  'hasTimelineSpine' | 'isFirstInCluster' | 'isLastInCluster' | 'accountChanged' | 'modelChanged'>) {
   const { onSelectEntry, ...shared } = options;
   return (
     <ActivityStreamRow
@@ -68,15 +70,26 @@ function EntryRow({ entry, options, ...layout }: {
   );
 }
 
-function CompactHeader({ options, isClusterHead, actionTier, embedded }: {
+function CompactHeader({ options, isClusterHead, actionTier, routeLayout, embedded }: {
   options: RowOptions;
   isClusterHead: boolean;
   actionTier: CompactActionWidthTier;
+  routeLayout: CompactRouteLayout;
   embedded?: boolean;
 }) {
   const { density, en, labels, hasDatePrefix } = options;
   if (density !== 'compact') return null;
-  const { gridClass, gridStyle, headerColClass } = resolveCompactGridLayout(isClusterHead, hasDatePrefix, actionTier);
+  const { gridClass, gridStyle, headerColClass } = resolveCompactGridLayout(
+    isClusterHead,
+    hasDatePrefix,
+    actionTier,
+    routeLayout.accountTier,
+  );
+  const routeColLabel = routeLayout.profile === 'byok'
+    ? (labels?.colProvider ?? (en ? 'Provider' : '服务商'))
+    : routeLayout.profile === 'mixed'
+      ? (labels?.colRouteTarget ?? (en ? 'Account / Provider' : '账号 / 服务商'))
+      : (labels?.colAccount ?? (en ? 'Account' : '实际账号'));
   return (
     <div
       aria-hidden="true"
@@ -89,7 +102,7 @@ function CompactHeader({ options, isClusterHead, actionTier, embedded }: {
       <div>{labels?.colAction ?? (en ? 'Action' : '动作')}</div>
       {!isClusterHead && <div>{labels?.colSession ?? (en ? 'Session' : '所属会话')}</div>}
       <div className={headerColClass}>{labels?.colModel ?? (en ? 'Model' : '实际模型')}</div>
-      <div className={headerColClass}>{labels?.colAccount ?? (en ? 'Account' : '实际账号')}</div>
+      <div className={headerColClass}>{routeColLabel}</div>
       <div className="text-right">{labels?.colTtft ?? (en ? 'TTFT' : '首字')}</div>
       <div className="text-right">{labels?.colDuration ?? (en ? 'Duration' : '耗时')}</div>
       <div className="text-right whitespace-nowrap">{labels?.colRate ?? (en ? 'Out TPS' : '输出速率')}</div>
@@ -232,14 +245,13 @@ function ClusterRows({ group, options, clusterIdentity }: { group: Group; option
       ? group.entries.slice(0, DEFAULT_VISIBLE_CLUSTER_ITEMS)
       : group.entries;
   const hiddenCount = group.entries.length - visibleEntries.length;
-  const groupActionTier = resolveCompactActionTier(
-    visibleEntries.map((v) => v.entry.item),
-    true,
-  );
+  const visibleItems = visibleEntries.map((v) => v.entry.item);
+  const groupActionTier = resolveCompactActionTier(visibleItems, true);
+  const groupRouteLayout = resolveCompactRouteLayout(visibleItems);
 
   return (
     <div className="flex flex-col">
-      <CompactHeader options={options} isClusterHead actionTier={groupActionTier} />
+      <CompactHeader options={options} isClusterHead actionTier={groupActionTier} routeLayout={groupRouteLayout} />
       {visibleEntries.map(({ entry, accountChanged, modelChanged }, idx) => (
         <EntryRow
           key={entry.key}
@@ -247,6 +259,8 @@ function ClusterRows({ group, options, clusterIdentity }: { group: Group; option
           options={options}
           variant="clustered"
           compactActionTier={groupActionTier}
+          compactRouteProfile={groupRouteLayout.profile}
+          compactAccountTier={groupRouteLayout.accountTier}
           hasTimelineSpine={visibleEntries.length > 1}
           isFirstInCluster={idx === 0}
           isLastInCluster={idx === visibleEntries.length - 1}
@@ -321,9 +335,14 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
 }) => {
   const groups = useMemo(() => groupActivityStreamRows(entries, mode), [entries, mode]);
   const hasDatePrefix = useMemo(() => entries.some((e) => e.item.mainTime.includes(' ')), [entries]);
+  const timelineItems = useMemo(() => entries.map((e) => e.item), [entries]);
   const timelineActionTier = useMemo(
-    () => (mode === 'timeline' ? resolveCompactActionTier(entries.map((e) => e.item), false) : 'status'),
-    [entries, mode],
+    () => (mode === 'timeline' ? resolveCompactActionTier(timelineItems, false) : 'status'),
+    [timelineItems, mode],
+  );
+  const timelineRouteLayout = useMemo(
+    () => resolveCompactRouteLayout(timelineItems),
+    [timelineItems],
   );
   const options = { density, en, labels, searchTerm, copiedSessionId, onCopySessionId, onSelectEntry, hasDatePrefix };
   if (mode === 'timeline') {
@@ -335,12 +354,27 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
             : '@container rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden'
         }
       >
-        <CompactHeader options={options} isClusterHead={false} actionTier={timelineActionTier} embedded={embedded} />
+        <CompactHeader
+          options={options}
+          isClusterHead={false}
+          actionTier={timelineActionTier}
+          routeLayout={timelineRouteLayout}
+          embedded={embedded}
+        />
         <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
           {groups.map((group) => {
             const { entry } = group.entries[0];
             return (
-              <EntryRow key={entry.key} entry={entry} options={options} variant="timeline" compactActionTier={timelineActionTier} embedded={embedded} />
+              <EntryRow
+                key={entry.key}
+                entry={entry}
+                options={options}
+                variant="timeline"
+                compactActionTier={timelineActionTier}
+                compactRouteProfile={timelineRouteLayout.profile}
+                compactAccountTier={timelineRouteLayout.accountTier}
+                embedded={embedded}
+              />
             );
           })}
         </div>
@@ -353,7 +387,18 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
       {groups.map((group) => {
         if (group.kind === 'standalone') {
           const { entry } = group.entries[0];
-          return <EntryRow key={entry.key} entry={entry} options={options} variant="standalone" />;
+          const soloRouteLayout = resolveCompactRouteLayout([entry.item]);
+          return (
+            <EntryRow
+              key={entry.key}
+              entry={entry}
+              options={options}
+              variant="standalone"
+              compactActionTier={resolveCompactActionTier([entry.item], false)}
+              compactRouteProfile={soloRouteLayout.profile}
+              compactAccountTier={soloRouteLayout.accountTier}
+            />
+          );
         }
         return <ClusterCard key={group.key} group={group} options={options} embedded={embedded} />;
       })}

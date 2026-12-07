@@ -140,6 +140,8 @@ export const ZH_ACTIVITY = {
   activityColSession: "所属会话",
   activityColModel: "实际模型",
   activityColAccount: "实际账号",
+  activityColProvider: "服务商",
+  activityColRouteTarget: "账号 / 服务商",
   activityColTtft: "首字",
   activityColDuration: "耗时",
   activityColRate: "输出速率",

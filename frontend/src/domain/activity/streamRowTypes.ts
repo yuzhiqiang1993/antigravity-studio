@@ -20,6 +20,8 @@ export interface ActivityStreamLabels {
   colSession?: string;
   colModel?: string;
   colAccount?: string;
+  colProvider?: string;
+  colRouteTarget?: string;
   colTtft?: string;
   colDuration?: string;
   colRate?: string;

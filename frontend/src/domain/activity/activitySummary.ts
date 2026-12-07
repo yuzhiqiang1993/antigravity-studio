@@ -119,6 +119,8 @@ export function activityColumnLabels(s: I18nDictionary) {
     colSession: s.activityColSession,
     colModel: s.activityColModel,
     colAccount: s.activityColAccount,
+    colProvider: s.activityColProvider,
+    colRouteTarget: s.activityColRouteTarget,
     colTtft: s.activityColTtft,
     colDuration: s.activityColDuration,
     colRate: s.activityColRate,

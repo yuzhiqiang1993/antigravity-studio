@@ -334,7 +334,11 @@ function RouteAndUsage(props: ActivityDetailedRowContentProps) {
                     className="shrink-0 max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[460px] overflow-hidden"
                     text={buildDetailedAccountTooltip(item, meta.accountLabel)}
                   >
-                    <span className="truncate font-semibold text-[var(--studio-status-success)]">
+                    <span
+                      className={`truncate font-semibold ${
+                        item.isOfficial ? 'text-[var(--studio-status-success)]' : 'text-[var(--studio-text-primary)]'
+                      }`}
+                    >
                       {meta.accountLabel}
                     </span>
                   </StudioTooltip>
@@ -354,7 +358,11 @@ function RouteAndUsage(props: ActivityDetailedRowContentProps) {
                     className="shrink-0 max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden"
                     text={buildDetailedAccountTooltip(item, meta.accountLabel)}
                   >
-                    <span className="truncate font-semibold text-[var(--studio-status-success)]">
+                    <span
+                      className={`truncate font-semibold ${
+                        item.isOfficial ? 'text-[var(--studio-status-success)]' : 'text-[var(--studio-text-primary)]'
+                      }`}
+                    >
                       {meta.accountLabel}
                     </span>
                   </StudioTooltip>
