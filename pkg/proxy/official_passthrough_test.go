@@ -619,3 +619,126 @@ func TestOfficialChatSessionRefreshesClientSourceAcrossHostSwitch(t *testing.T) 
 		t.Fatalf("unexpected observed host traffic sequence: %v", observed)
 	}
 }
+
+func TestOfficialSameModelAccountSwitchPreservesThoughtsAndFallbackOn400(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.accountStore.UpdateCloudCodeProjectID(model.AccountInfo{ID: "backup", Profile: model.AccountProfile{Email: "backup@example.invalid"}}, "proj-backup-real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, accID := range []string{"primary", "backup"} {
+		snap, ok := s.accountStore.GetQuotaSnapshot(accID)
+		if !ok {
+			t.Fatalf("missing quota snapshot for %s", accID)
+		}
+		snap.Models = append(snap.Models,
+			model.ModelQuotaInfo{ID: "gemini-4-carbon-high", Window: model.QuotaWindowFiveHour, RemainingFraction: 1},
+			model.ModelQuotaInfo{ID: "gemini-4-neon-xhigh", Window: model.QuotaWindowFiveHour, RemainingFraction: 1},
+		)
+		if err := s.accountStore.SaveQuotaSnapshot(accID, snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const (
+		sessionID = "sess-same-model-switch"
+		sigTurn1  = "sig-carbon-turn-1"
+		sigTurn2  = "sig-carbon-turn-2"
+	)
+	makeBody := func(modelName, historyThought, historySig string) string {
+		return fmt.Sprintf(`{"model":%q,"project":"proj-host","requestId":"agent/req-1","request":{"sessionId":%q,"contents":[`+
+			`{"role":"user","parts":[{"text":"step 1"}]},`+
+			`{"role":"model","parts":[{"thought":true,"text":%q,"thoughtSignature":%q},{"functionCall":{"id":"call_1","name":"read_file","args":{"path":"a.go"}},"thoughtSignature":%q}]},`+
+			`{"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"read_file","response":{"ok":true}}}]}]}}`,
+			modelName, sessionID, historyThought, historySig, historySig)
+	}
+
+	type sentRecord struct {
+		token string
+		body  string
+	}
+	var seen []sentRecord
+	rejectOnBackup := false
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		bodyStr := string(raw)
+		tok := extractBearerToken(r.Header.Get("Authorization"))
+		seen = append(seen, sentRecord{token: tok, body: bodyStr})
+		if rejectOnBackup && tok == "backup-token" && strings.Contains(bodyStr, sigTurn2) {
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"code":400,"message":"Invalid thought signature."}}`)),
+				Request:    r,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"response":{"candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"ok","thoughtSignature":"` + sigTurn2 + `"}]}}]}}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	send := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("X-Antigravity-Client", "Antigravity IDE")
+		w := httptest.NewRecorder()
+		s.handleOfficialRequest(w, req)
+		return w
+	}
+
+	// 1. 第 1 轮命中 primary。
+	if w := send(makeBody("gemini-4-carbon-high", "先分析需求", sigTurn1)); w.Code != http.StatusOK {
+		t.Fatalf("turn 1 status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// 2. 排除 primary 强制切到 backup（同模型）：必须保留历史 thought 与原签名，不主动替换为 skip 哨兵。
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"primary"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w := send(makeBody("gemini-4-carbon-high", "先分析需求", sigTurn1)); w.Code != http.StatusOK {
+		t.Fatalf("turn 2 status=%d body=%s", w.Code, w.Body.String())
+	}
+	if len(seen) != 2 || seen[1].token != "backup-token" {
+		t.Fatalf("expected turn 2 on backup, got %+v", seen)
+	}
+	if !strings.Contains(seen[1].body, "先分析需求") || !strings.Contains(seen[1].body, sigTurn1) {
+		t.Fatalf("same-model account switch stripped historical thought/signature: %s", seen[1].body)
+	}
+	if strings.Contains(seen[1].body, geminiSkipThoughtSignatureValidatorBase64) {
+		t.Fatalf("same-model account switch unexpectedly injected skip sentinel: %s", seen[1].body)
+	}
+
+	// 3. 若上游实际返回 400 Invalid thought signature，仍走 SanitizeOnError 被动清洗并原地重试成功。
+	rejectOnBackup = true
+	if w := send(makeBody("gemini-4-carbon-high", "第二轮思考", sigTurn2)); w.Code != http.StatusOK {
+		t.Fatalf("turn 3 400 fallback status=%d body=%s", w.Code, w.Body.String())
+	}
+	if len(seen) != 4 {
+		t.Fatalf("expected 400 + sanitized retry (total 4 attempts), got %d", len(seen))
+	}
+	if !strings.Contains(seen[3].body, geminiSkipThoughtSignatureValidatorBase64) || strings.Contains(seen[3].body, sigTurn2) {
+		t.Fatalf("400 fallback did not sanitize rejected signature: %s", seen[3].body)
+	}
+
+	// 4. 同会话切换至不同官方模型时，仍主动清洗异源历史思考块与签名。
+	rejectOnBackup = false
+	if w := send(makeBody("gemini-4-neon-xhigh", "异模型思考", sigTurn1)); w.Code != http.StatusOK {
+		t.Fatalf("cross-model turn status=%d body=%s", w.Code, w.Body.String())
+	}
+	last := seen[len(seen)-1]
+	if strings.Contains(last.body, "异模型思考") || strings.Contains(last.body, sigTurn1) ||
+		!strings.Contains(last.body, geminiSkipThoughtSignatureValidatorBase64) {
+		t.Fatalf("cross-model switch did not proactively sanitize foreign thought/signature: %s", last.body)
+	}
+}
