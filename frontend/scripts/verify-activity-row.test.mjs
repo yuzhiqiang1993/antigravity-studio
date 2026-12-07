@@ -13,6 +13,7 @@ import {
 import { ZH_ACTIVITY } from '../src/i18n/locales/zh-CN/activity.ts';
 import { EN_ACTIVITY } from '../src/i18n/locales/en-US/activity.ts';
 import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailDialog.tsx';
+import * as studioTooltip from '../src/components/ui/StudioTooltip.tsx';
 import * as dialogScaffold from '../src/components/ui/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/dialogs/ActivityFilterDialog.tsx';
 import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/domain/activity/activityDetailHelpers.ts';
@@ -20,7 +21,7 @@ import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/d
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
-  activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
+  activityCost, activityDuration, activityModelSubtitle, activityModelRoute, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
   activityFirstOutputMs, activityGenerationTps, activityThroughputTps, isActivitySpeedEstimated,
   activityAccountTooltip,
@@ -56,8 +57,8 @@ test('CMP list model title and upstream tag have distinct sources', () => {
     model_identity_json: JSON.stringify({ display_name: 'Gemini 3', response_model_id: 'gemini-3' }),
   });
   assert.equal(activityModelSubtitle(item, null), 'Gemini 3');
-  assert.equal(activityResponseModel(item), 'gemini-3', 'same response ID is still shown');
-  assert.equal(activityResponseModel({ ...item, model_identity_json: '{}' }), '', 'requested ID is not a response');
+  assert.equal(activityModelRoute(item, null).response, 'gemini-3', 'same response ID is still shown');
+  assert.equal(activityModelRoute({ ...item, model_identity_json: '{}' }, null).response, '', 'requested ID is not a response');
   assert.equal(activityModelSubtitle(log(), null), '');
   assert.equal(activityModelSubtitle(log({ is_official_passthrough: true }), null), '官方直连');
   assert.equal(activityModelSubtitle(log({ model_id: 'other-model' }), null), '未知服务商 / other-model');
@@ -67,6 +68,35 @@ test('CMP list model title and upstream tag have distinct sources', () => {
   assert.equal(activityModelSubtitle(log({ status_code: 0, model_id: 'Step-5-Preview', provider_name: 'Magpie' }), null), 'Magpie / Step-5-Preview');
   assert.equal(activityRoutingReason(log({ extra_metadata_json: '{"decision_reason":"quota exhausted"}' })), 'quota exhausted');
   assert.equal(activityRoutingReason(log({ extra_metadata_json: '{broken' })), '');
+});
+
+test('model cells keep request, sent model and observed response distinct in both densities', () => {
+  const tooltip = spyOn(studioTooltip, 'StudioTooltip').mockImplementation(({ children, text }) =>
+    React.createElement('span', { title: text }, children));
+  try {
+    for (const response of ['reported-version', '', 'MODEL_PLACEHOLDER_M18']) {
+      const request = log({
+        id: 'route', timestamp: 1000, status_code: 200, duration_ms: 400, path: '/v1/responses',
+        model_identity_json: JSON.stringify({ display_name: 'Model A', reasoning_profile: { level: 'high' },
+          provider_model_id: 'configured-alias', response_model_id: response }),
+        extra_metadata_json: JSON.stringify({ upstream_model_id: 'forwarded-alias' }),
+      });
+      const item = buildStreamRowFromActivityLog({ log: request, en: false, isPrivacyMode: false, modelConfig: null, officialCatalog: null });
+      const observed = response === 'reported-version';
+      for (const density of ['compact', 'detailed']) {
+        const html = renderToStaticMarkup(React.createElement(ActivityClusterList, {
+          entries: [{ key: item.id, item }], en: false, mode: 'timeline', density,
+        }));
+        assert.ok(html.includes(`调用模型：Model A (High)\n发给服务商：forwarded-alias\n实际响应模型：${observed ? response : '未记录'}`));
+        assert.equal(html.includes('→ reported-version'), observed && density === 'detailed');
+        assert.doesNotMatch(html, /configured-alias|MODEL_PLACEHOLDER_M18/);
+      }
+    }
+    assert.deepEqual(activityModelRoute(log({ model_identity_json: '{"response_model_id":"returned-only","provider_model_id":"binding"}' }), null),
+      { requested: '', upstream: '', response: 'returned-only' });
+  } finally {
+    tooltip.mockRestore();
+  }
 });
 
 test('unknown metrics stay absent, known zero stays visible', () => {
@@ -200,13 +230,18 @@ test('prompt optimization details retain developer-only payloads and never claim
         configSnapshot.config = { developer_mode: developerMode };
         const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
           log: log({ id: 'optimize', timestamp: 1000, status_code: 200, duration_ms: 1000,
-            path: '/studio/prompt-optimize', compression_state: 'prompt_optimize', session_id: 'real-session',
+            path: '/v1beta/models/byok-auto-test:generateContent', compression_state: 'prompt_optimize', session_id: 'real-session',
+            model_identity_json: JSON.stringify({ display_name: 'Model A', requested_model_id: 'byok-auto-test',
+              response_model_id: 'MODEL_PLACEHOLDER_TEST', reasoning_profile: { level: 'high' } }),
             extra_metadata_json: '{"purpose_subtype":"prompt_optimize","prompt_optimize_operation_id":"op-1"}' }),
           payload: { request_body: 'private-request-marker', response_body: 'private-response-marker' },
           loadingPayload: false, isPrivacyMode: false, onClose() {},
         }));
         assert.ok(html.includes(dict.activityPromptOptimizeResultHint));
         assert.ok(html.includes('op-1'));
+        assert.ok(html.includes('Model A (High)'));
+        assert.equal(html.includes('byok-auto-test'), developerMode);
+        assert.equal(html.includes('MODEL_PLACEHOLDER_TEST'), developerMode);
         assert.equal(html.includes('private-request-marker'), developerMode);
         assert.equal(html.includes('private-response-marker'), developerMode);
       }
@@ -740,8 +775,8 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
     sessionId: 'sess-ui-1',
     sessionTitle: '重构日志列表',
     workspaceName: 'integration-sample-repo',
-    displayModel: 'gemini-4-hydrogen-high',
-    upstreamModel: 'gemini-4-hydrogen',
+    displayModel: 'Gemini 4 Hydrogen (High)',
+    upstreamModel: 'MODEL_PLACEHOLDER_M18',
     clientKind: 'antigravity_app',
     clientLabel: 'Antigravity App',
     isOfficial: true,
@@ -770,7 +805,8 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
       density: 'detailed',
     }),
   );
-  assert.match(detailedHtml, /gemini-4-hydrogen-high/);
+  assert.match(detailedHtml, /Gemini 4 Hydrogen \(High\)/);
+  assert.doesNotMatch(detailedHtml, /MODEL_PLACEHOLDER/);
   assert.match(detailedHtml, /粘性会话/);
   assert.match(detailedHtml, /host\.origin@example\.test/);
   assert.match(detailedHtml, /actual\.worker@example\.test/);
@@ -792,9 +828,9 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
   assert.match(compactClusterHtml, />缓存</);
   assert.match(compactClusterHtml, /97%/);
   assert.match(compactClusterHtml, /5\.85s/);
-  assert.match(compactClusterHtml, /gemini-4-hydrogen/);
+  assert.match(compactClusterHtml, /Gemini 4 Hydrogen \(High\)/);
   assert.match(compactClusterHtml, /actual\.worker@example\.test/);
-  assert.doesNotMatch(compactClusterHtml, /gemini-4-hydrogen-high/);
+  assert.doesNotMatch(compactClusterHtml, /MODEL_PLACEHOLDER/);
   assert.doesNotMatch(compactClusterHtml, /粘性会话/);
   assert.doesNotMatch(compactClusterHtml, /host\.origin@example\.test/);
   assert.doesNotMatch(compactClusterHtml, /≈\$0\.011/);

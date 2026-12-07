@@ -74,7 +74,7 @@ function modelCategory(en: boolean, modelConfig: AppConfig | null): FacetCategor
     emptyMessage: en ? 'No model records found' : '当前暂无模型调用记录',
     resolveEntries: (fc) =>
       (fc.models || []).map((it) => {
-        const meta = resolveModelPresentation(it.key, modelConfig, en);
+        const meta = resolveModelPresentation(it.key, modelConfig, en, it.label);
         return {
           key: it.key,
           count: it.count,
@@ -88,7 +88,7 @@ function modelCategory(en: boolean, modelConfig: AppConfig | null): FacetCategor
           ),
         };
       }),
-    resolvePillLabel: (k) => resolveModelPresentation(k, modelConfig, en).displayName,
+    resolvePillLabel: (k, fc) => resolveModelPresentation(k, modelConfig, en, fc?.models?.find((it) => it.key === k)?.label).displayName,
   };
 }
 

@@ -33,12 +33,13 @@ import {
   TICKER_IDLE_HOLD_MS,
   TICKER_MIN_DWELL_MS,
 } from '../src/screens/Overview/hooks/useTickerQueue.ts';
+import { TopologyLiveTickerStrip } from '../src/screens/Overview/components/TopologyLiveTickerStrip.tsx';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { getCliUpgradeCommands } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
-import { composeModelLabel, identityDisplayName, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
+import { composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 
 test('会话卡片和调用信息保留目录档位的等价写法', () => {
@@ -47,6 +48,23 @@ test('会话卡片和调用信息保留目录档位的等价写法', () => {
     assert.equal(composeModelLabel(name, label), expected);
     assert.equal(identityDisplayName({ display_name: name, reasoning_profile: { level } }), expected);
   }
+});
+
+test('历史身份保留已记录的名称和实际档位，隐藏内部路由与占位符', () => {
+  const archived = 'byok-previous-slot-deadbeef';
+  const label = (identity) => resolveLogModelLabel({ model_identity_json: JSON.stringify(identity) });
+  assert.equal(label({ requestedModelId: archived, upstreamModelId: 'GPT-6.2-Astra',
+    reasoningProfile: { level: 'x_high' } }), 'GPT-6.2-Astra (X-High)');
+  assert.equal(label({ displayName: '基础名', detailedDisplayName: '目录名 (High)',
+    reasoningProfile: { level: 'low' } }), '目录名 (Low)');
+  assert.equal(label({ display_name: 'GPT (High)', reasoning_profile: { level: 'off' } }), 'GPT');
+  assert.equal(label({ display_name: 'GPT', reasoning_profile: { level: 'off' } }), 'GPT');
+  assert.equal(label({ display_name: 'GPT (Off)', reasoning_profile: { level: 'off' } }), 'GPT (Off)');
+  assert.equal(label({ requested_model_id: 'MODEL_PLACEHOLDER_20', runtime_model_id: 'internal_task',
+    reasoning_profile: { level: 'high' } }), '');
+  const [session] = normalizeTopologySessions([{ request_id: 'req', model_name: archived,
+    upstream_model_id: 'GPT-6.2-Astra', inference_tier: 'high' }], () => 0);
+  assert.equal(buildTickerAttributions([session], [], 'zh-CN', false)[0].displayModel, 'GPT-6.2-Astra (High)');
 });
 
 import { useHostOperations } from '../src/screens/Overview/hooks/useOverviewHostControls.ts';
@@ -306,11 +324,30 @@ test('dispatch table uses captured identity, handles missing fields and masks ac
     const model = render([log('model', { model_id: 'response-model', model_identity_json: '{"requested_model_id":"selected-model"}' })]);
     assert.match(model, /selected-model/);
     assert.doesNotMatch(model, /response-model/);
-    const upstreamMapped = render([log('upstream', {
-      model_identity_json: '{"requested_model_id":"gemini-4-argon-medium","response_model_id":"gemini-4-argon-trial"}',
-    })]);
-    assert.match(upstreamMapped, /gemini-4-argon-medium/);
-    assert.match(upstreamMapped, /gemini-4-argon-trial/);
+    const routeLog = (id, fields) => log(id, { model_identity_json: JSON.stringify(fields) });
+    const renderTicker = (entry) => renderToStaticMarkup(React.createElement(TopologyLiveTickerStrip, {
+      currentItem: buildTickerAttributions([], [entry], 'zh-CN', false)[0], s: zhCN, language: 'zh-CN', en: false,
+      queuedCount: 0, config: null, officialCatalog: null,
+    }));
+    const upstreamLog = routeLog('upstream', {
+      display_name: 'Gemini Argon', reasoning_profile: { level: 'medium' },
+      upstream_model_id: 'gemini-4-argon-medium', response_model_id: 'gemini-4-argon-trial',
+    });
+    const table = render([upstreamLog]);
+    assert.match(table, /Gemini Argon \(Medium\)/);
+    assert.match(table, /gemini-4-argon-trial/);
+    const upstreamMapped = renderTicker(upstreamLog);
+    assert.match(upstreamMapped, /调用模型：Gemini Argon \(Medium\)/);
+    assert.match(upstreamMapped, /发给服务商：gemini-4-argon-medium/);
+    assert.match(upstreamMapped, /实际响应模型：gemini-4-argon-trial/);
+    const sentOnly = renderTicker(routeLog('sent', { upstream_model_id: 'sent-model' }));
+    assert.match(sentOnly, /调用模型：未记录/);
+    assert.match(sentOnly, /发给服务商：sent-model/);
+    assert.match(sentOnly, /实际响应模型：未记录/);
+    const responseOnly = renderTicker(routeLog('reply', { provider_model_id: 'binding-target', response_model_id: 'reply-model' }));
+    assert.match(responseOnly, /调用模型：未记录/);
+    assert.match(responseOnly, /实际响应模型：reply-model/);
+    assert.doesNotMatch(responseOnly, /发给服务商：binding-target/);
     const failed = render([log('failed', { error_source: 'UPSTREAM_TRANSPORT' })]);
     assert.match(failed, /studio-badge-error/);
     assert.match(failed, /--studio-badge-error-dot/);

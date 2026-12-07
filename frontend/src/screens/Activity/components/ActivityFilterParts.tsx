@@ -2,6 +2,7 @@ import React from 'react';
 import { Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import type { ActivityFilterFacet, AppConfig, SessionItem } from '../../../types/ipc';
+import { readableModelName } from '../../../domain/model/modelDisplayName';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 
 export const STATUS_CONFIG: Record<string, { label: string; desc: string; dotClass: string }> = {
@@ -47,81 +48,23 @@ export function getModelFamily(modelId: string): { name: string; badgeClass: str
 export function resolveModelPresentation(
   rawModelId: string,
   config: AppConfig | null,
-  en = false
+  en = false,
+  capturedLabel = '',
 ): { displayName: string; family: { name: string; badgeClass: string }; sourceDesc: string } {
   const raw = rawModelId.trim();
-  let displayName = '';
-  let providerName = '';
-
-  // 1. 优先从配置的反向路由变体反查
-  const variant = config?.model_route_variants?.find(
-    (v) => v.catalog_model_id === raw || v.variant_id === raw || v.runtime_model_id === raw
+  const variant = config?.model_route_variants?.find((item) =>
+    [item.catalog_model_id, item.variant_id, item.runtime_model_id].includes(raw),
   );
-  if (variant) {
-    displayName = variant.display_name?.trim() || '';
-    if (variant.binding_id) {
-      const b = config?.provider_model_bindings?.find((item) => item.binding_id === variant.binding_id);
-      if (b?.provider_config_id) {
-        providerName = config?.providers?.find((p) => p.id === b.provider_config_id)?.name || '';
-      }
-    }
-  }
-
-  // 2. 尝试从服务商绑定中反查
-  if (!displayName) {
-    const binding = config?.provider_model_bindings?.find(
-      (b) => b.binding_id === raw || b.provider_model_id === raw
-    );
-    if (binding) {
-      displayName = binding.display_name?.trim() || '';
-      if (binding.provider_config_id) {
-        providerName = config?.providers?.find((p) => p.id === binding.provider_config_id)?.name || '';
-      }
-    }
-  }
-
-  // 3. 语法清洗与友好格式化
-  if (!displayName) {
-    let cleaned = raw;
-    // 剥离 byok- 与哈希后缀
-    cleaned = cleaned.replace(/^byok-auto-/i, '').replace(/^byok-/i, '');
-    cleaned = cleaned.replace(/-[0-9a-fA-F]{8}(-[a-z0-9]+)?$/i, (_match, suffix) => suffix || '');
-
-    let tierNote = '';
-    if (cleaned.endsWith('-tiered')) {
-      cleaned = cleaned.replace(/-tiered$/, '');
-      tierNote = en ? ' (Tiered)' : ' (分档)';
-    }
-
-    cleaned = cleaned
-      .replace(/-high$/i, ' (High)')
-      .replace(/-max$/i, ' (Max)')
-      .replace(/-medium$/i, ' (Medium)')
-      .replace(/-low$/i, ' (Low)');
-
-    // 格式化已知厂商
-    cleaned = cleaned
-      .replace(/\bgemini\b/gi, 'Gemini')
-      .replace(/\bclaude\b/gi, 'Claude')
-      .replace(/\bgpt\b/gi, 'GPT')
-      .replace(/\bdeepseek\b/gi, 'DeepSeek')
-      .replace(/\bglm\b/gi, 'GLM')
-      .replace(/\bqwen\b/gi, 'Qwen')
-      .replace(/-/g, ' ');
-
-    displayName = cleaned + tierNote;
-  }
-
-  const isByok = raw.startsWith('byok-') || Boolean(providerName);
-  const sourceDesc = isByok
-    ? providerName
-      ? `${providerName} · BYOK`
-      : 'BYOK 自定义'
-    : (en ? 'Official' : '官方通道');
-
+  const binding = config?.provider_model_bindings?.find((item) =>
+    item.binding_id === (variant?.binding_id || raw) || item.provider_model_id === raw,
+  );
+  const providerName = config?.providers?.find((item) => item.id === binding?.provider_config_id)?.name;
+  const name = readableModelName(raw, capturedLabel || variant?.display_name || binding?.display_name || '', config);
+  const sourceDesc = providerName ? `${providerName} · BYOK` : /^byok-/i.test(raw) || binding
+    ? 'BYOK' : (en ? 'Official' : '官方通道');
   return {
-    displayName,
-    family: getModelFamily(raw),
+    displayName: name || (en ? 'Unknown model' : '未知模型'),
+    family: getModelFamily(name),
     sourceDesc,
   };
 }

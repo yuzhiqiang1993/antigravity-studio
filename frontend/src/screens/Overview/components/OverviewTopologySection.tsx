@@ -210,12 +210,13 @@ const NOOP_REFRESH_HOST = () => {};
 
 function useOverviewSessions(rawSessionsProp: OverviewTopologySectionProps['activeSessions']) {
   const storeActiveSessions = useInFlightSessionStore((st) => st.activeSessions);
+  const config = useConfigStore((st) => st.config);
   const rawSessions = rawSessionsProp ?? storeActiveSessions;
   const startedAtMapRef = useRef<Map<string, number>>(new Map());
 
   return useMemo(
-    () => normalizeTopologySessionsWithCache(rawSessions, startedAtMapRef.current),
-    [rawSessions],
+    () => normalizeTopologySessionsWithCache(rawSessions, startedAtMapRef.current, config),
+    [rawSessions, config],
   );
 }
 

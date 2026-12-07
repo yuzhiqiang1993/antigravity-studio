@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { StudioTextField } from '../ui/StudioTextField';
 import { Check, DollarSign, Link2, RotateCcw, Search, Sparkles } from 'lucide-react';
 import type { ModelPricingOverride, PricingCatalogCandidate } from '../../types/ipc';
+import { isInternalModelIdentifier } from '../../domain/model/modelDisplayName';
 import { StudioApi } from '../../ipc/bindings';
 import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
@@ -194,9 +195,11 @@ function PricingScope({target, scopeKey, setScopeKey}: {
           <span className="text-sm font-bold text-[var(--studio-text-primary)] truncate">
             {target.title}
           </span>
-          <span className="text-[11px] font-mono text-[var(--studio-text-muted)] truncate max-w-[230px]">
-            {target.modelId}
-          </span>
+          {target.modelId !== target.title && !isInternalModelIdentifier(target.modelId) && (
+            <span className="text-[11px] font-mono text-[var(--studio-text-muted)] truncate max-w-[230px]">
+              {target.modelId}
+            </span>
+          )}
         </div>
         {target.matchedKey && (
           <div className="text-[11px] font-mono text-[var(--studio-text-secondary)]">

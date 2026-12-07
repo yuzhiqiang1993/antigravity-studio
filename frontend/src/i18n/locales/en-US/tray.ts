@@ -66,7 +66,6 @@ export const EN_TRAY = {
   trayDispatchFetchError: 'Fetch error',
   trayDispatchDetailHost: 'Host Account',
   trayDispatchDetailServing: 'Serving Account',
-  trayDispatchDetailRequested: 'Requested Model',
   trayDispatchDetailResponse: 'Response Model',
   trayDispatchDetailTokens: 'Tokens',
   trayDispatchDetailDuration: 'Duration',

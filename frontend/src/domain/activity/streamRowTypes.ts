@@ -1,3 +1,4 @@
+import type { ModelRouteDetails } from '../model/modelRouteDetails';
 import type { ContextBreakdown } from '../../types/ipc';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { type ActivityEndpointVisualCategory } from './endpointClassifier';
@@ -13,7 +14,6 @@ export interface ActivityStreamLabels {
   thirdPartyService?: string;
   subagent?: string;
   subagentTitle?: string;
-  upstreamModelTooltip?: string;
   officialAccount?: string;
   colTime?: string;
   colAction?: string;
@@ -58,8 +58,8 @@ export interface ActivityStreamRowItem {
   isPrivacyMode?: boolean;
 
   displayModel: string;
+  modelRoute?: ModelRouteDetails;
   upstreamModel?: string;
-  modelTooltip?: string;
 
   clientKind: string;
   clientLabel: string;

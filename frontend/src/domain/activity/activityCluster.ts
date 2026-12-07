@@ -124,7 +124,7 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
           };
 
     const baseSig = extractRouteSignature(baseItem);
-    const baseModel = normalizeModel(baseSig.upstreamModel || baseSig.displayModel);
+    const baseModel = normalizeModel(baseSig.displayModel || baseSig.upstreamModel);
 
     group.headerItem = headerItem;
     group.headerSignature = baseSig;
@@ -135,7 +135,7 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
       itemEntry.accountChanged = Boolean(
         sig.account && baseSig.account && sig.account !== baseSig.account,
       );
-      const childModel = normalizeModel(sig.upstreamModel || sig.displayModel);
+      const childModel = normalizeModel(sig.displayModel || sig.upstreamModel);
       itemEntry.modelChanged = Boolean(
         !(child.statusTone === 'pending' && !sig.upstreamModel) &&
           childModel &&

@@ -1,3 +1,4 @@
+import { readableModelName } from '../domain/model/modelDisplayName';
 import React, { useMemo } from 'react';
 import type { UsageStats } from '../types';
 import type { UsageModelBucket } from '../types/ipc';
@@ -58,7 +59,7 @@ function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDa
       ? Math.min(100, Math.max(5, Math.round((modelTokens / maxModelTokens) * 100)))
       : 0;
 
-  const modelIdClean = (b.id || b.display_name || '--').replace(/^models\//i, '');
+  const modelName = readableModelName(b.id, b.display_name, null) || '—';
 
   const rowBg = isExpanded
     ? isDark
@@ -67,13 +68,13 @@ function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDa
     : 'transparent';
   return {
     cardKey, isExpanded, inputTokens, cacheReadTokens, outputTokens, reasoningTokens, unattributedTokens,
-    modelTokens, cachePct, isUnpriced, usdVal, cnyVal, costPrefix, sharePct, modelIdClean, rowBg,
+    modelTokens, cachePct, isUnpriced, usdVal, cnyVal, costPrefix, sharePct, modelName, rowBg,
   };
 }
 
 type ModelRowView = ModelRowProps & ReturnType<typeof modelRowValues>;
 
-function ModelRowSummary({ idx, b, modelIdClean, modelTokens, isEn, isUnpriced, costPrefix, cnyVal, sharePct, isDark }: ModelRowView) {
+function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, isUnpriced, costPrefix, cnyVal, sharePct, isDark }: ModelRowView) {
   return (
     <div className="px-3 pt-1.5 pb-1.5 flex flex-col gap-1">
       <div className="flex items-center gap-2 min-w-0">
@@ -91,9 +92,9 @@ function ModelRowSummary({ idx, b, modelIdClean, modelTokens, isEn, isUnpriced, 
 
         <span
           className="flex-1 min-w-0 font-mono text-[11.5px] font-semibold text-[var(--studio-text-primary)] truncate"
-          title={b.display_name || b.id}
+          title={modelName}
         >
-          {modelIdClean}
+          {modelName}
         </span>
 
         <span
@@ -179,7 +180,7 @@ function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningT
 
 function ModelRow(props: ModelRowProps) {
   const row = { ...props, ...modelRowValues(props) };
-  const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isEn, modelIdClean, isUnpriced, usdVal, cachePct, copy } = row;
+  const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isEn, isUnpriced, usdVal, cachePct, copy } = row;
   return (
     <div
       onClick={() => onToggleExpandModel(isExpanded ? null : cardKey)}
@@ -196,9 +197,6 @@ function ModelRow(props: ModelRowProps) {
             {isEn
               ? `${formatCount(b.calls ?? 0)} reqs`
               : `${formatCount(b.calls ?? 0)} 次调用`}
-            {b.display_name && b.display_name !== modelIdClean
-              ? ` · ${b.display_name}`
-              : ''}
           </span>
           <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
             {!isUnpriced && (

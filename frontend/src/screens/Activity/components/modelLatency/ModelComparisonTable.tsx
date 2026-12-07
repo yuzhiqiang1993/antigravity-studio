@@ -3,7 +3,6 @@ import { Zap, Gauge, Clock, Activity } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { fillTemplate } from '../../../../domain/model/providerUtils';
 import {
-  cleanModelId,
   formatLatencyDuration,
   formatLatencyTps,
   resolveModelPrimaryTps,
@@ -110,7 +109,6 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
               />
               {stats.map((stat) => {
                 const name = modelDisplayName(stat);
-                const cleanedId = cleanModelId(stat.modelId);
                 const isHovered = hoveredModelId === stat.modelId;
                 return (
                   <th
@@ -127,7 +125,7 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
                     <span
                       className="line-clamp-2 break-words text-[12px] font-bold leading-[1.3]"
                       style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                      title={name !== cleanedId ? `${name} · ${cleanedId}` : name}
+                      title={name}
                     >
                       {name}
                     </span>

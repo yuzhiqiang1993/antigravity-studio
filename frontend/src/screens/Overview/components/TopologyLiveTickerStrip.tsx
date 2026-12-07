@@ -7,11 +7,12 @@ import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { maskOverviewEmail } from '../../../domain/topology/types';
 import type { TickerAttribution } from '../../../domain/topology/tickerAttribution';
 import { displayActivityEmail, maskActivityTextEmails } from '../../../domain/activity/displayPrivacy';
+import { modelRouteDetails } from '../../../domain/model/modelRouteDetails';
+import { readableModelName } from '../../../domain/model/modelDisplayName';
 import { resolveModelContextProfile } from '../../../domain/model/contextWindow';
 import type { AppConfig } from '../../../types';
 import type { OfficialCatalogSnapshot } from '../../../types/ipc';
 import { formatDuration, formatTokens } from '../../../utils/format';
-import { readableModelName } from '../../../domain/model/modelDisplayName';
 
 export const TOPOLOGY_TICKER_HEIGHT = 66;
 
@@ -177,46 +178,20 @@ export interface TopologyLiveTickerStripProps {
 
 type ActiveTickerProps = TopologyLiveTickerStripProps & { currentItem: TickerAttribution };
 
-function tickerModel({ currentItem, config, en, isPrivacy }: ActiveTickerProps) {
+function tickerModel({ currentItem, isPrivacy, en }: ActiveTickerProps) {
   const display = (text: string) =>
     isPrivacy
       ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
       : text;
 
-  const modelName =
-    currentItem &&
-    readableModelName(
-      currentItem.requestedModel || currentItem.runtimeModel,
-      currentItem.official && currentItem.requestedModel
-        ? currentItem.requestedModel
-        : currentItem.displayModel,
-      config,
-    );
-  const upstreamModel = (currentItem?.responseModel || currentItem?.upstreamModel || '')
-    .replace(/^models\//i, '')
-    .trim();
-  const showUpstream = Boolean(upstreamModel);
-  const isReported = Boolean(currentItem?.responseModel);
-  const modelDetails = currentItem
-    ? [
-        `${en ? 'Source' : '会话来源'}: ${display(currentItem.source)}`,
-        `${en ? 'Requested model' : '请求模型'}: ${currentItem.requestedModel || (en ? 'Not recorded' : '未记录')}`,
-        currentItem.runtimeModel && `${en ? 'Configured mapping' : '配置映射'}: ${currentItem.runtimeModel}`,
-        `${en ? 'Sent upstream' : '实际发往'}: ${currentItem.upstreamModel || (en ? 'Not recorded' : '未记录')}`,
-        currentItem.responseModel
-          ? `${en ? 'Reported upstream' : '实际响应'}: ${currentItem.responseModel}`
-          : currentItem.isPending
-            ? (en ? 'Waiting for upstream reply confirmation' : '等待上游响应确认')
-            : (en ? 'Provider did not return a model identifier' : '服务商未返回具体模型标识'),
-      ]
-        .filter(Boolean)
-        .join('\n')
-    : '';
-  return { modelDetails, modelName, display, upstreamModel, isReported, showUpstream };
+  const upstream = readableModelName('', currentItem.upstreamModel, null);
+  const response = readableModelName('', currentItem.responseModel, null);
+  const details = modelRouteDetails({ requested: currentItem.requestedModelLabel, upstream, response }, en);
+  return { modelName: currentItem.displayModel, display, details, upstream, response };
 }
 
 function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
-  { modelDetails, modelName, display }: ReturnType<typeof tickerModel>) {
+  { modelName, display, details }: ReturnType<typeof tickerModel>) {
   const statusClass =
     currentItem?.statusTone === 'pending'
       ? 'studio-badge-active'
@@ -233,18 +208,13 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
         <span className="shrink-0 font-bold text-[var(--studio-text-primary)] text-xs">
           {currentItem.official ? s.topologyTickerLatestDispatch : s.topologyTickerLatestCall}
         </span>
-        <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={modelDetails}>
-          <span className="block truncate text-[var(--studio-text-secondary)] text-xs">
+        <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={details}>
+          <span tabIndex={0} aria-description={details} className="block truncate text-[var(--studio-text-secondary)] text-xs">
             {en ? 'Session from ' : '来自 '}
             <span className="font-bold text-[var(--studio-text-primary)]">{display(currentItem.source)}</span>
             {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
-            {en ? ' chose ' : ' 的会话，选择模型 '}
-            {modelName && (
-              <>
-                <span className="font-bold font-mono text-[var(--studio-text-accent)]">{modelName}</span>
-                {en ? ' model' : ''}
-              </>
-            )}
+            {' · '}
+            <span className="font-bold font-mono text-[var(--studio-text-accent)]">{modelName}</span>
           </span>
         </StudioTooltip>
       </div>
@@ -274,7 +244,7 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
 }
 
 function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps,
-  { modelDetails, display, showUpstream, isReported, upstreamModel }: ReturnType<typeof tickerModel>) {
+  { display, details, upstream, response }: ReturnType<typeof tickerModel>) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       {currentItem.official && (
@@ -301,16 +271,10 @@ function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps
           {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
         </span>
       </StudioTooltip>
-      {showUpstream && (
-        <StudioTooltip position="above" maxWidth={560} className="shrink-0" text={modelDetails}>
-          <span
-            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-bold shadow-2xs ${
-              isReported
-                ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-secondary)]'
-                : 'studio-badge-active'
-            }`}
-          >
-            {en ? 'Upstream' : '上游'} {upstreamModel}
+      {(response || upstream) && (
+        <StudioTooltip position="above" maxWidth={560} className="min-w-0 shrink" text={details}>
+          <span className="block truncate rounded-md border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-xs text-[var(--studio-text-secondary)]">
+            {response ? (en ? 'Response model' : '实际响应模型') : (en ? 'Sent to provider' : '发给服务商')} {response || upstream}
           </span>
         </StudioTooltip>
       )}

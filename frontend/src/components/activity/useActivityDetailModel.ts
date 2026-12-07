@@ -51,7 +51,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
     const phaseLabel = resolveEndpointPhaseLabel(log, en);
     const purposeMeta = resolveActivityPurposeMeta(log, storeSessions, en, label);
-    const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata);
+    const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, appConfig);
 
     return {
       statusMeta,

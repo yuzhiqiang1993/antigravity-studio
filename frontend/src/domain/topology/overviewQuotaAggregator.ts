@@ -3,6 +3,7 @@
  */
 
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
+export * from './modelIdentity.ts';
 import { lowestQuota } from '../quota/quotaBuckets.ts';
 import {
   formatQuotaPercent,
@@ -11,13 +12,6 @@ import {
 } from '../quota/quotaFormat.ts';
 import type { SessionFlowPhase, TargetCardNode, TopologySession } from './topologyTypes.ts';
 import { deduplicateClientSourceNames, targetCardKey } from './topologyTypes.ts';
-
-const DISPLAY_LEVEL_TOKEN = 'extra[ _-]high|x[ _-]?high|thinking|adaptive|medium|auto|custom|default|high|max|low|off|minimal';
-const DISPLAY_LEVEL_SUFFIX = new RegExp(` (?:\\((${DISPLAY_LEVEL_TOKEN})\\)|(${DISPLAY_LEVEL_TOKEN}))$`, 'i');
-
-function normalizedTier(tier: string): string {
-  return tier.toLowerCase().replace(/^(?:extra|x)[ _-]?high$/, 'x_high');
-}
 
 const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
   STREAMING_BACK: 0,
@@ -277,98 +271,6 @@ export function aggregateByAccountAndModel(
     });
   });
   return result;
-}
-
-/** 把模型名与推理档位拼合为展示文本（1:1 对齐 SessionCompactColumn 的档位清洗逻辑） */
-export function composeModelLabel(modelName: string, inferenceTier: string): string {
-  const rawTier = String(inferenceTier ?? '').trim();
-  const cleanTier = rawTier.replace(/推理/g, '').trim();
-  if (
-    !cleanTier ||
-    cleanTier.toLowerCase() === 'off' ||
-    cleanTier.toLowerCase() === 'fast' ||
-    cleanTier === '标准'
-  ) {
-    return modelName;
-  }
-  if (modelName.toLowerCase().includes(`(${cleanTier.toLowerCase()})`)) return modelName;
-  return formatModelTier(modelName, cleanTier);
-}
-
-/** 推理档位展示标签。 */
-export const REASONING_LEVEL_LABELS: Record<string, string> = {
-  off: 'Off',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  x_high: 'X-High',
-  max: 'Max',
-  adaptive: 'Adaptive',
-  auto: 'Auto',
-};
-
-/** 去掉展示名末尾的档位后缀。 */
-export function stripDisplayLevelSuffix(displayName: string): string {
-  let value = String(displayName ?? '').trim();
-  for (;;) {
-    const stripped = value.replace(DISPLAY_LEVEL_SUFFIX, '').trimEnd();
-    if (stripped === value) return value;
-    value = stripped;
-  }
-}
-
-function formatModelTier(name: string, label: string): string {
-  const match = DISPLAY_LEVEL_SUFFIX.exec(name);
-  if (match && normalizedTier(match[1] ?? match[2]) === normalizedTier(label)) return name;
-  return `${stripDisplayLevelSuffix(name)} (${label})`;
-}
-
-export interface ParsedModelIdentity {
-  display_name?: string | null;
-  catalog_model_id?: string | null;
-  runtime_model_id?: string | null;
-  variant_id?: string | null;
-  provider_model_id?: string | null;
-  upstream_model_id?: string | null;
-  response_model_id?: string | null;
-  requested_model_id?: string | null;
-  reasoning_profile?: { level?: string | null } | null;
-}
-
-/** 解析活动日志的 model_identity_json，失败返回 null。 */
-export function parseModelIdentity(raw: unknown): ParsedModelIdentity | null {
-  if (!raw) return null;
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    return parsed && typeof parsed === 'object' ? (parsed as ParsedModelIdentity) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 由模型身份计算展示名。 */
-export function identityDisplayName(identity: ParsedModelIdentity | null | undefined): string {
-  if (!identity) return '';
-  const base = String(identity.display_name ?? '').trim();
-  const primary = String(
-    identity.catalog_model_id ?? identity.runtime_model_id ?? identity.variant_id ?? identity.provider_model_id ?? '',
-  )
-    .replace(/^(official-variant:|official-binding:|variant:|binding:|catalog:|runtime:|models\/)/, '')
-    .trim();
-  const name = base || primary;
-  if (!name) return '';
-
-  const level = String(identity.reasoning_profile?.level ?? '').toLowerCase();
-  const label = REASONING_LEVEL_LABELS[level];
-  if (!label || level === 'off') return name;
-  if (!DISPLAY_LEVEL_SUFFIX.test(name) && name.toLowerCase().includes(label.toLowerCase())) return name;
-  return formatModelTier(name, label);
-}
-
-/** 活动日志的可读模型名：优先身份展示名，兜底原始 model_id。 */
-export function resolveLogModelLabel(log: { model_identity_json?: string | null; model_id?: string | null } | null): string {
-  if (!log) return '';
-  return identityDisplayName(parseModelIdentity(log.model_identity_json)) || String(log.model_id ?? '');
 }
 
 /** 5 小时额度徽章共享语义类（使用 index.css 统一 `--studio-badge-*` 令牌） */

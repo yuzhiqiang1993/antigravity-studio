@@ -2,17 +2,38 @@ import type { AppConfig } from '../../types';
 
 export type ModelDisplayNameConfig = Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'>;
 
-/** Prefer the captured label; resolve older/internal BYOK IDs from the current model configuration. */
-export function readableModelName(modelId: string, displayName: string, config: ModelDisplayNameConfig | null): string {
-  if (displayName && !/^byok-auto-/i.test(displayName)) return displayName;
+function unwrapModelName(value: string): string {
+  return value.trim().replace(/^(?:(?:(?:official-)?(?:variant|binding)|catalog|runtime):\s*|models\/)+/i, '');
+}
 
-  const variant = config?.model_route_variants?.find((item) =>
-    [item.variant_id, item.catalog_model_id, item.runtime_model_id].includes(modelId)
-  );
-  const binding = config?.provider_model_bindings?.find((item) =>
-    item.binding_id === variant?.binding_id
-  );
-  return [variant?.display_name, binding?.display_name]
-    .map((name) => name?.trim() || '')
-    .find((name) => name && !/^byok-auto-/i.test(name)) || displayName || modelId;
+/** 网关目录、运行槽位及内部任务标识不作为用户界面上的模型名称。 */
+export function isInternalModelIdentifier(raw: string): boolean {
+  const name = unwrapModelName(raw);
+  return !name || /^(?:unknown$|(?:byok|variant|binding|catalog|runtime)-|model[_-]placeholder[_-]|tab_|chat_|internal_|checkpointer|summarizer)/i.test(name);
+}
+
+/** 优先保留请求发生时的名称。旧记录只按精确标识关联变体，不按模型族猜测档位。 */
+export function readableModelName(
+  modelId: string,
+  displayName: string,
+  config: ModelDisplayNameConfig | null,
+  recoverArchived = true,
+): string {
+  const captured = unwrapModelName(displayName);
+  if (!isInternalModelIdentifier(captured)) return captured;
+
+  const id = unwrapModelName(modelId);
+  const key = id.toLowerCase();
+  const variant = key ? config?.model_route_variants?.find((item) =>
+    [item.variant_id, item.catalog_model_id, item.runtime_model_id].some((candidate) => candidate?.toLowerCase() === key)
+  ) : undefined;
+  const bindingId = variant?.binding_id || id;
+  const binding = bindingId ? config?.provider_model_bindings?.find((item) => item.binding_id === bindingId) : undefined;
+  for (const value of [variant?.display_name, binding?.display_name, binding?.provider_model_id, id]) {
+    if (value && !isInternalModelIdentifier(value)) return unwrapModelName(value);
+  }
+  // 配置已经删除的历史会话仍保留生成目录 ID 中可辨认的模型名和档位。
+  if (!recoverArchived) return '';
+  const archived = /^byok-(.+)-[0-9a-f]{8}(-.*)?$/i.exec(id);
+  return archived ? archived[1] + (archived[2] || '') : '';
 }

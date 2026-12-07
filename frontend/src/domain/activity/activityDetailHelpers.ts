@@ -4,10 +4,11 @@ import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
 import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../model/contextBreakdown';
 import { resolveModelContextProfile } from '../model/contextWindow';
-import { identityDisplayName, parseModelIdentity } from '../topology/types';
+import { parseModelIdentity } from '../topology/types';
 import {
   activityContextTokens,
   activityCost,
+  activityModelRoute,
   activityRoutingReason,
   activityTotalTokens,
 } from './activityRow';
@@ -366,8 +367,9 @@ export function resolveActivityRouteMeta(
   log: ActivityLog,
   identity: ReturnType<typeof parseModelIdentity>,
   extraMetadata?: Record<string, unknown> | null,
+  config: AppConfig | null = null,
 ) {
-  const targetModel = identityDisplayName(identity).trim() || (log.model_id || '').trim();
+  const modelRoute = activityModelRoute(log, config);
   const requestedModel =
     typeof identity?.requested_model_id === 'string' ? identity.requested_model_id.trim() : '';
   const responseModel =
@@ -405,7 +407,7 @@ export function resolveActivityRouteMeta(
       : activityRoutingReason(log);
 
   return {
-    targetModel,
+    modelRoute,
     requestedModel,
     responseModel,
     strategy,

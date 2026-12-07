@@ -1,8 +1,7 @@
 import React from 'react';
 import type { TickerAttribution } from '../domain/topology/tickerAttribution';
-import type { AppConfig } from '../types';
 import { formatDuration, formatTokens } from '../utils/format';
-import { readableModelName } from '../domain/model/modelDisplayName';
+import { modelRouteDetails } from '../domain/model/modelRouteDetails';
 import { TrayExpandDetail } from './TrayExpandDetail';
 import type { TrayCopy } from './trayTokens';
 
@@ -60,34 +59,14 @@ export interface TrayDispatchRowItemProps {
   isExpanded: boolean;
   isDark: boolean;
   copy: TrayCopy;
-  appConfig: AppConfig | null;
   accountTierBadge?: React.ReactNode;
   onToggle: () => void;
 }
 
-function dispatchRowValues({ dispatch, copy, appConfig, isDark, isExpanded }: TrayDispatchRowItemProps) {
+function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchRowItemProps) {
   const accountDisplay = dispatch.official
     ? dispatch.account
     : dispatch.provider || '--';
-
-  const modelDisplay = readableModelName(
-    dispatch.requestedModel || dispatch.runtimeModel,
-    dispatch.official && dispatch.requestedModel
-      ? dispatch.requestedModel
-      : dispatch.displayModel,
-    appConfig,
-  );
-  const rowUpstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '')
-    .replace(/^models\//i, '')
-    .trim();
-  const isUpstreamDifferent = Boolean(
-    rowUpstreamModel &&
-      rowUpstreamModel.toLowerCase() !== modelDisplay.replace(/^models\//i, '').toLowerCase(),
-  );
-  const activeModelText = (isUpstreamDifferent ? rowUpstreamModel : modelDisplay).replace(
-    /^models\//i,
-    '',
-  );
 
   const hasDifferentHost = Boolean(
     dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account,
@@ -150,12 +129,14 @@ function dispatchRowValues({ dispatch, copy, appConfig, isDark, isExpanded }: Tr
     : dispatch.isPending
       ? 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)'
       : 'transparent';
+  const routeDetails = modelRouteDetails({
+    requested: dispatch.requestedModelLabel,
+    upstream: dispatch.upstreamModel,
+    response: dispatch.responseModel,
+  }, copy.isEn);
   return {
+    routeDetails,
     accountDisplay,
-    modelDisplay,
-    rowUpstreamModel,
-    isUpstreamDifferent,
-    activeModelText,
     hasDifferentHost,
     rawStrategyText,
     showStrategyText,
@@ -175,17 +156,14 @@ function DispatchRowSummary({
   copy,
   isExpanded,
   dotColor,
-  isUpstreamDifferent,
-  modelDisplay,
-  rowUpstreamModel,
-  activeModelText,
+  routeDetails,
   pendingShortText,
   pendingTitle,
   errorShortText,
 }: DispatchRowView) {
   return (
     <div className="px-3 min-h-[37px] py-1.5 flex items-center justify-between gap-2.5 min-w-0">
-      {/* 第 1 列：状态点 + 实际生效模型 (+ 子代理简标) */}
+      {/* 第 1 列：状态点 + 请求模型 (+ 子代理简标) */}
       <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
         <span
           className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -194,14 +172,14 @@ function DispatchRowSummary({
           style={{ backgroundColor: dotColor }}
         />
         <span
-          title={isUpstreamDifferent ? `${modelDisplay} ➔ ${rowUpstreamModel}` : activeModelText}
+          title={routeDetails}
           className={`font-mono text-[12px] font-semibold truncate ${
             isExpanded || dispatch.isPending
               ? 'text-[var(--studio-text-accent)]'
               : 'text-[var(--studio-text-primary)]'
           }`}
         >
-          {activeModelText}
+          {dispatch.displayModel}
         </span>
         {dispatch.isSubagent && (
           <span
@@ -326,9 +304,7 @@ function DispatchReceipt({
   baseReason,
   hasDifferentHost,
   accountDisplay,
-  isUpstreamDifferent,
-  modelDisplay,
-  rowUpstreamModel,
+  routeDetails,
   accountTierBadge,
 }: DispatchRowView) {
   return (
@@ -379,22 +355,11 @@ function DispatchReceipt({
         {accountTierBadge}
       </div>
 
-      {/* 3. 原始请求模型（仅当发生别名映射时呈现，主行已展示实际响应模型，故此处单列展示确保不截断） */}
-      {isUpstreamDifferent && (
-        <div
-          className="flex items-center gap-1.5 min-w-0 truncate"
-          title={`${dispatch.requestedModel || modelDisplay} ➔ ${rowUpstreamModel}`}
-        >
-          <span className="text-[var(--studio-text-secondary)] shrink-0">
-            {copy.dispatch.detailRequested}:
-          </span>
-          <span className="font-mono font-medium text-[var(--studio-text-primary)] truncate">
-            {dispatch.requestedModel || modelDisplay}
-          </span>
-        </div>
-      )}
+      <div className="whitespace-pre-line [overflow-wrap:anywhere] text-[var(--studio-text-secondary)]">
+        {routeDetails}
+      </div>
 
-      {/* 3b. 活跃动作目标摘要（如后台任务 toolSummary） */}
+      {/* 3. 活跃动作目标摘要（如后台任务 toolSummary） */}
       {dispatch.isPending && dispatch.actionTarget && (
         <div
           className="flex items-center gap-1.5 min-w-0 truncate"
@@ -418,7 +383,7 @@ function DispatchReceipt({
 /**
  * 账本式单条调度记录行：
  * - 折叠态固定为 37px 单行三列对齐（状态点+完整模型名 | 自适应状态/耗时 | 38px 时间），主行不展示账号；
- * - 点击原地滑出带左侧 2px 主题色导轨的内嵌归因票据，完整呈现实际调度账号、来源、策略、请求➔实际模型及 Token/速率指标。
+ * - 点击原地滑出带左侧 2px 主题色导轨的内嵌归因票据，完整呈现实际调度账号、来源、策略、模型路由及 Token/速率指标。
  */
 export const TrayDispatchRowItem: React.FC<TrayDispatchRowItemProps> = (props) => {
   const row = { ...props, ...dispatchRowValues(props) };

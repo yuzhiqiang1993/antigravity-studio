@@ -1,3 +1,4 @@
+import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
 import type { ActivityLog } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
 import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy';
@@ -8,6 +9,9 @@ import {
   formatClockTime,
   HOST_DISPLAY_NAME,
   identityDisplayName,
+  requestedModelDisplayName,
+  parseModelIdentity,
+  composeModelLabel,
   isPhaseInFlight,
   maskOverviewEmail,
   type TickerQueueItem,
@@ -24,6 +28,7 @@ export interface TickerAttribution extends TickerQueueItem {
   isSubagent: boolean;
   isRelayed: boolean;
   requestedModel: string;
+  requestedModelLabel: string;
   runtimeModel: string;
   displayModel: string;
   upstreamModel: string;
@@ -207,6 +212,7 @@ export function buildTickerAttributions(
   logs: ActivityLog[],
   language: string,
   privacy: boolean,
+  config: ModelDisplayNameConfig | null = null,
 ): TickerAttribution[] {
   const en = language === 'en-US';
   const mask = (text: string): string => privacy
@@ -232,23 +238,38 @@ export function buildTickerAttributions(
   }
 
   return [...new Set([...live.keys(), ...terminal.keys()])]
-    .map((id) => describeDispatch(id, live.get(id), terminal.get(id), en, mask))
+    .map((id) => describeDispatch(id, live.get(id), terminal.get(id), en, mask, config))
     .sort((a, b) => a.timestamp - b.timestamp);
 }
 
-function describeDispatch(id: string, session: TopologySession | undefined, log: ActivityLog | undefined,
-  en: boolean, mask: (text: string) => string): TickerAttribution {
-  const metadata = {
-    ...parseMetadata(log?.model_identity_json),
-    ...parseMetadata(log?.extra_metadata_json),
-  };
-  // Keep each identity's meaning: neither requested nor response is a display fallback.
+function dispatchModels(metadata: Record<string, unknown>, session: TopologySession | undefined,
+  log: ActivityLog | undefined, config: ModelDisplayNameConfig | null, en: boolean) {
   const requestedModel = capturedText(metadata.requested_model_id, session?.requestModelId);
   const runtimeModel = capturedText(metadata.runtime_model_id, session?.runtimeModelId);
-  const upstreamModel = capturedText(metadata.upstream_model_id, metadata.provider_model_id, session?.upstreamModelId);
+  const upstreamModel = capturedText(metadata.upstream_model_id, session?.upstreamModelId);
   const responseModel = capturedText(metadata.response_model_id, session?.responseModelId);
-  const displayModel = identityDisplayName(metadata) || session?.modelName || runtimeModel
-    || log?.model_id || upstreamModel || requestedModel || (en ? 'Unknown model' : '未知模型');
+  const identity = {
+    ...metadata,
+    display_name: capturedText(metadata.display_name, session?.requestedModelLabel ?? session?.modelName),
+    requested_model_id: requestedModel,
+    runtime_model_id: runtimeModel,
+    upstream_model_id: upstreamModel,
+    response_model_id: responseModel,
+  };
+  const tier = metadata.reasoning_profile ? '' : session?.inferenceTier ?? '';
+  const requestedModelLabel = composeModelLabel(requestedModelDisplayName(identity, config), tier);
+  const display = identityDisplayName({ ...identity, display_name: capturedText(metadata.display_name, session?.modelName) },
+    config, log?.model_id ?? '');
+  return { requestedModel, requestedModelLabel, runtimeModel, upstreamModel, responseModel,
+    displayModel: composeModelLabel(display, tier) || (en ? 'Unknown model' : '未知模型') };
+}
+
+function describeDispatch(id: string, session: TopologySession | undefined, log: ActivityLog | undefined,
+  en: boolean, mask: (text: string) => string, config: ModelDisplayNameConfig | null): TickerAttribution {
+  const metadata: Record<string, unknown> = {
+    ...parseMetadata(log?.extra_metadata_json),
+    ...parseModelIdentity(log?.model_identity_json),
+  };
   const rawProvider = capturedText(log?.provider_name, session?.providerName);
   const rawAccount = firstNonBlankText(
     log?.routed_account_email,
@@ -312,11 +333,7 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     sessionTitle,
     isSubagent: log?.is_subagent ?? session?.isSubagent ?? false,
     isRelayed: log?.is_relayed ?? session?.isRelayed ?? false,
-    requestedModel,
-    runtimeModel,
-    displayModel,
-    upstreamModel,
-    responseModel,
+    ...dispatchModels(metadata, session, log, config, en),
     account,
     accountRaw: official && accountKnown ? rawAccount.trim() : undefined,
     accountId: official ? (log?.routed_account_id?.trim() || undefined) : undefined,

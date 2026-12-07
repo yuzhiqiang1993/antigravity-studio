@@ -3,6 +3,8 @@
  */
 
 import type { ContextBreakdown } from '../../types/ipc';
+import { composeModelLabel, resolveCapturedModelName } from './modelIdentity.ts';
+import type { ModelDisplayNameConfig } from '../model/modelDisplayName.ts';
 import type { HostKey } from '../../types';
 
 // =============================================================================
@@ -244,6 +246,7 @@ export interface TopologySession {
   /** 配额窗口类型 */
   quotaWindow?: '5h' | 'weekly' | null;
   modelName: string;
+  requestedModelLabel?: string;
   /** 如 "Fast 推理" */
   inferenceTier: string;
   elapsedSeconds: number;
@@ -293,7 +296,7 @@ export function targetCardKey(session: TopologySession): string {
     session.sourceHost ??
     session.clientSourceName ??
     'unknown';
-  return `${hostPart}@@${session.accountEmailOrProvider}@@${session.modelName}@@${session.isSubagent}`;
+  return `${hostPart}@@${session.accountEmailOrProvider}@@${composeModelLabel(session.modelName, session.inferenceTier)}@@${session.isSubagent}`;
 }
 
 // =============================================================================
@@ -358,14 +361,19 @@ function toNullableNumber(value: unknown): number | null {
 }
 
 /** 将后端任意形状的在途会话载荷归一化为 TopologySession */
-function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: number): TopologySession | null {
+function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: number, config: ModelDisplayNameConfig | null): TopologySession | null {
   if (!raw || typeof raw !== 'object') return null;
 
   const sessionId = firstNonEmpty(raw.session_id, raw.sessionId, raw.id, raw.request_id, raw.requestId);
   if (!sessionId) return null;
 
   const requestId = firstNonEmpty(raw.request_id, raw.requestId, sessionId);
-  const modelName = firstNonEmpty(raw.model_name, raw.modelName, raw.model_id, raw.modelId, raw.title);
+  const names = [raw.model_name, raw.modelName, raw.title];
+  const requestIds = [raw.requested_model_id, raw.requestModelId, raw.runtime_model_id, raw.runtimeModelId,
+    raw.model_id, raw.modelId];
+  const requestedModelLabel = resolveCapturedModelName(names, requestIds, config);
+  const modelName = resolveCapturedModelName(names, [...requestIds, raw.upstream_model_id, raw.upstreamModelId,
+    raw.response_model_id, raw.responseModelId], config);
   const account = firstNonEmpty(
     raw.account_email,
     raw.accountEmail,
@@ -432,6 +440,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     quotaPercent: isOfficial ? quotaPercent : null,
     quotaWindow: isOfficial ? quotaWindow : null,
     modelName,
+    requestedModelLabel,
     inferenceTier: firstNonEmpty(raw.inference_tier, raw.inferenceTier),
     elapsedSeconds,
     tokenCount: toNullableNumber(raw.token_count ?? raw.tokenCount ?? raw.total_tokens),
@@ -480,6 +489,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
 export function normalizeTopologySessions(
   payload: unknown,
   startedAt: (requestId: string, elapsedSeconds: number) => number,
+  config: ModelDisplayNameConfig | null = null,
 ): TopologySession[] {
   const list: unknown[] = Array.isArray(payload)
     ? payload
@@ -492,7 +502,7 @@ export function normalizeTopologySessions(
     const raw = item as Record<string, unknown>;
     const requestId = firstNonEmpty(raw.request_id, raw.requestId, raw.session_id, raw.sessionId, raw.id);
     const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
-    const session = normalizeTopologySession(raw, startedAt(requestId, elapsedSeconds));
+    const session = normalizeTopologySession(raw, startedAt(requestId, elapsedSeconds), config);
     if (session) result.push(session);
   }
   return result;
@@ -504,6 +514,7 @@ export function normalizeTopologySessions(
 export function normalizeTopologySessionsWithCache(
   payload: unknown,
   startedAtCache: Map<string, number>,
+  config: ModelDisplayNameConfig | null = null,
 ): TopologySession[] {
   const now = Date.now();
   const activeIds = new Set<string>();
@@ -515,7 +526,7 @@ export function normalizeTopologySessionsWithCache(
     const estimated = Math.max(0, now - Math.max(0, elapsedSeconds) * 1000);
     startedAtCache.set(key, estimated);
     return estimated;
-  });
+  }, config);
   for (const key of startedAtCache.keys()) {
     if (!activeIds.has(key)) startedAtCache.delete(key);
   }

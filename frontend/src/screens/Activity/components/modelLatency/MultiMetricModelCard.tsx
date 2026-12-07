@@ -3,7 +3,6 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { StudioTooltip } from '../../../../components/ui/StudioTooltip';
 import {
-  cleanModelId,
   formatLatencyDuration,
   formatLatencyTps,
   resolveModelPrimaryTps,
@@ -161,7 +160,7 @@ interface ModelRankingRowProps {
   onHover: (hovering: boolean) => void;
 }
 
-function ModelIdentityCell({ rank, displayName, cleanedId }: { rank: number; displayName: string; cleanedId: string }) {
+function ModelIdentityCell({ rank, displayName }: { rank: number; displayName: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <span
@@ -184,15 +183,6 @@ function ModelIdentityCell({ rank, displayName, cleanedId }: { rank: number; dis
         >
           {displayName}
         </span>
-        {displayName !== cleanedId && (
-          <span
-            className="truncate font-mono text-[11px] leading-tight"
-            style={{ color: 'var(--studio-text-muted, #64748B)' }}
-            title={cleanedId}
-          >
-            {cleanedId}
-          </span>
-        )}
       </div>
     </div>
   );
@@ -234,7 +224,6 @@ function ModelRankingRow({
   onHover,
 }: ModelRankingRowProps) {
   const { s } = useTranslation();
-  const cleanedId = cleanModelId(stat.modelId);
   const displayName = modelDisplayName(stat);
   const primaryTps = resolveModelPrimaryTps(stat);
 
@@ -278,7 +267,7 @@ function ModelRankingRow({
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 38%, transparent)',
       }}
     >
-      <ModelIdentityCell rank={rank} displayName={displayName} cleanedId={cleanedId} />
+      <ModelIdentityCell rank={rank} displayName={displayName} />
 
       <MetricBarCell
         value={stat.sampleCount > 0 ? formatLatencyDuration(stat.averageFirstTokenMs) : '--'}
