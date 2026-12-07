@@ -19,7 +19,7 @@
 | 装不上，或者分不清端口和代理 | [第 1 章：安装与 3 分钟上手](01-getting-started.md) |
 | 客户端接进去还是直连官方 | [第 2 章：中枢与四端接入](02-overview-and-hosts.md) |
 | 输入框上面看额度、速度，或者优化一段提示词 | [第 3 章：客户端界面增强 (Composer HUD)](03-composer-hud.md) |
-| 加账号、看额度、处理红色异常标签 | [第 4 章：多账号管理与配额诊断](04-accounts-and-quotas.md) |
+| 加账号、看额度、处理红色异常标签 | [第 4 章：多账号管理与额度诊断](04-accounts-and-quotas.md) |
 | 额度用完自动换号，或者改客户端登录号 | [第 5 章：账号池自动调度与切号](05-account-pool-scheduling.md) |
 | 接第三方、Vertex 或本地模型 | [第 6 章：模型管理与自带 Key (BYOK)](06-models-and-byok.md) |
 | 子代理不要总用主力模型 | [第 7 章：子代理分角色路由](07-subagent-routing.md) |
@@ -42,7 +42,7 @@
 
 ### 第二卷 · 账号
 
-4. **[第 4 章：多账号管理与配额诊断](04-accounts-and-quotas.md)**
+4. **[第 4 章：多账号管理与额度诊断](04-accounts-and-quotas.md)**
    浏览器登录、回调贴回来、批量导入导出。Gemini 和 Claude 的 5 小时、周额度，六种异常标签，单号代理、唤醒、Claude 筛查和重置券。
 5. **[第 5 章：账号池自动调度与切号](05-account-pool-scheduling.md)**
    故障转移、重置优先、粘性会话、负载均衡。阈值、429 冷却、按标签选号，以及手动切换登录账号时哪些客户端会重启。

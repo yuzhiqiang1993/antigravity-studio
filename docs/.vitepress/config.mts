@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress';
 export default defineConfig({
   lang: 'zh-CN',
   title: 'Antigravity Studio',
-  description: '面向 Antigravity 全家桶的桌面端多账号调度与模型代理使用指南',
+  description: '面向 Antigravity 四端客户端的桌面端多账号调度与模型代理使用指南',
   base: '/antigravity-studio/',
   cleanUrls: true,
   lastUpdated: true,
@@ -49,7 +49,7 @@ export default defineConfig({
         text: '第二卷 · 账号与调度池',
         collapsed: false,
         items: [
-          { text: '第 4 章：多账号管理与配额诊断', link: '/04-accounts-and-quotas' },
+          { text: '第 4 章：多账号管理与额度诊断', link: '/04-accounts-and-quotas' },
           { text: '第 5 章：账号池自动调度与切号', link: '/05-account-pool-scheduling' },
         ],
       },

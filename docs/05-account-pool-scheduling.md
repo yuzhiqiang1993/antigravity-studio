@@ -1,4 +1,4 @@
-[← 上一章：多账号管理与配额诊断](04-accounts-and-quotas.md) · [全书目录](README.md) · [下一章：模型管理与自带 Key (BYOK) →](06-models-and-byok.md)
+[← 上一章：多账号管理与额度诊断](04-accounts-and-quotas.md) · [全书目录](README.md) · [下一章：模型管理与自带 Key (BYOK) →](06-models-and-byok.md)
 
 # 第 5 章：账号池自动调度与切号
 
@@ -102,4 +102,4 @@ VS Code 是整个应用退出再打开，不只是重载插件，窗口都会关
 
 ---
 
-[← 上一章：多账号管理与配额诊断](04-accounts-and-quotas.md) · [返回全书目录](README.md) · [下一章：模型管理与自带 Key (BYOK) →](06-models-and-byok.md)
+[← 上一章：多账号管理与额度诊断](04-accounts-and-quotas.md) · [返回全书目录](README.md) · [下一章：模型管理与自带 Key (BYOK) →](06-models-and-byok.md)
