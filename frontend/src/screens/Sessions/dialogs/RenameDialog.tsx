@@ -289,8 +289,8 @@ function TitleSuggestionsPanel({
         <Sparkles size={14} className="shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />
         <span>
           {isAiGenerating
-            ? '正在让 AI 提炼候选标题…'
-            : `让 AI 提炼 4 个候选标题，点击即可填入微调`}
+            ? '正在生成候选标题…'
+            : `让 AI 生成 4 个候选标题，点击即可填入微调`}
         </span>
       </div>
 
@@ -358,7 +358,7 @@ function TitleSuggestionsPanel({
             className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_18%,transparent)] disabled:opacity-50"
           >
             <RefreshCw size={12} className={isAiGenerating ? 'animate-spin' : undefined} />
-            <span>{isAiGenerating ? '提炼中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>
+            <span>{isAiGenerating ? '生成中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>
           </button>
         </div>
         {modelOptions !== null && activeModel.trim() !== '' && !activeModelMatched && (

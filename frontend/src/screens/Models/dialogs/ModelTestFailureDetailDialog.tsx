@@ -31,7 +31,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
 
   return (
     <StudioDialogScaffold
-      title="模型探测失败诊断"
+      title="模型测试失败详情"
       subtitle={modelName}
       icon={<AlertCircle size={18} className="text-[var(--studio-badge-error-dot)]" />}
       maxWidth={520}
@@ -55,7 +55,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
               className="px-4 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             >
               <RefreshCw size={12} />
-              <span>{s.commonRetry || '重试探测'}</span>
+              <span>{s.commonRetry || '重试'}</span>
             </button>
           )}
         </div>

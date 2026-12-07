@@ -316,7 +316,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
             className="shrink-0"
           />
           <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-            {isEn ? 'Top Models' : '热门模型消耗'}
+            {isEn ? 'Top Models' : '模型用量排行'}
           </span>
         </div>
 

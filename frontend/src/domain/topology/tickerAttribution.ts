@@ -110,7 +110,7 @@ function outcomeReason(log: ActivityLog | undefined, status: ReturnType<typeof r
     case 'UPSTREAM_TRANSPORT': return en ? 'Communication with upstream failed' : '与模型服务通信失败';
     case 'DOWNSTREAM_TRANSPORT': return en ? 'Connection interrupted while returning the reply' : '回传结果时网络中断';
     case 'UPSTREAM_PROTOCOL': return en ? 'Could not parse the upstream response' : '模型返回数据解析失败';
-    case 'ACCOUNT_POOL_PREFLIGHT': return en ? 'No eligible account (quota, rate limit, or model permission)' : '无符合配额或模型权限的可用账号';
+    case 'ACCOUNT_POOL_PREFLIGHT': return en ? 'No eligible account (quota, rate limit, or model permission)' : '无符合额度或模型权限的可用账号';
     case 'STUDIO_ADAPTER': return en ? 'Response conversion failed' : '响应数据格式转换失败';
     case 'STUDIO_PROXY': return en ? 'The local proxy could not complete the request' : '本地代理处理请求失败';
     case 'UPSTREAM_RESPONSE':

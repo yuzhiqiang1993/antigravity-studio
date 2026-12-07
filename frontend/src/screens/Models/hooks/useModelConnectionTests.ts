@@ -116,12 +116,12 @@ function useProviderBatchTest(probes: ReturnType<typeof useProviderProbeState>) 
 
         const total = results.length;
         if (successCount === total) {
-          notify.success(`服务商全部 ${total} 款模型连通性测试通过！`);
+          notify.success(`服务商全部 ${total} 款模型连通测试通过`);
         } else {
           notify.warning(`测试完成：${successCount} 款成功，${total - successCount} 款异常`);
         }
       } catch (err: unknown) {
-        notify.error(`批量测试失败: ${readErrorMessage(err) || '未知错误'}`);
+        notify.error(`批量测试失败：${readErrorMessage(err) || '未知错误'}`);
       } finally {
         if (pendingBindingIds.length > 0) {
           setModelTestStatuses((prev) => {
@@ -200,7 +200,7 @@ function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
             latencyMs,
             onRetry: () => handleTestSingleModel(model),
           });
-          notify.error(`模型「${modelLabel}」连通失败: ${error}`);
+          notify.error(`模型「${modelLabel}」连通失败：${error}`);
         }
       } catch (err: unknown) {
         setModelTestStatuses((prev) => ({
@@ -217,7 +217,7 @@ function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
           errorMessage: readErrorMessage(err) || '网络连接中断',
           onRetry: () => handleTestSingleModel(model),
         });
-        notify.error(`测试异常: ${readErrorMessage(err) || '网络中断'}`);
+        notify.error(`测试异常：${readErrorMessage(err) || '网络中断'}`);
       }
     },
     []
@@ -300,7 +300,7 @@ function useFailedModelRetry(probes: ReturnType<typeof useProviderProbeState>) {
         );
 
         if (recoveredCount === total) {
-          notify.success(`全部 ${total} 款异常模型已恢复连通！`);
+          notify.success(`全部 ${total} 款异常模型已恢复连通`);
         } else {
           notify.warning(`重试完成：${recoveredCount} 款恢复，${total - recoveredCount} 款仍异常`);
         }

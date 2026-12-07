@@ -30,7 +30,7 @@ export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialog
   if (!open) return null;
   return (
     <StudioDialogScaffold
-      title={t('accountsRelayConfigTitle') || '智能切号与自动接力调度配置'}
+      title={t('accountsRelayConfigTitle') || '账号池调度配置'}
       icon={<Route size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
       maxWidth={1040}
       contentClassName="flex min-h-0 flex-col !overflow-hidden max-sm:!overflow-y-auto"

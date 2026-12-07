@@ -105,7 +105,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
               title={
                 en
                   ? `Underlying model hardware window: ${physicalStr} (${physicalRatioPct}% used)`
-                  : `底层模型完整物理窗口：${physicalStr}（当前占硬件窗口 ${physicalRatioPct}%）`
+                  : `模型完整物理窗口：${physicalStr}（当前占 ${physicalRatioPct}%）`
               }
             >
               {en ? `Model max ${physicalStr}` : `物理窗口 ${physicalStr}`}
@@ -338,7 +338,7 @@ function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
         <div className="mt-3 text-[12px] text-[var(--studio-text-muted)] leading-relaxed">
           {en
             ? 'Detailed category breakdown unavailable (no request body weights captured).'
-            : '当前记录未采集到请求体结构权重，暂无五大分类拆解。'}
+            : '当前记录未采集到请求体结构占比，暂无分类明细。'}
         </div>
       )}
     </>

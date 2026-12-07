@@ -175,7 +175,7 @@ export function resolveContextUsage(
         },
         {
           key: 'tools',
-          labelZh: '工具及子智能体',
+          labelZh: '工具与子代理',
           labelEn: 'Tools & Subagents',
           color: CONTEXT_CATEGORY_COLORS.tools,
           tokens: backendBreakdown.tools_tokens,
@@ -193,7 +193,7 @@ export function resolveContextUsage(
         },
         {
           key: 'mcp',
-          labelZh: '连接器及MCP',
+          labelZh: '连接器与 MCP',
           labelEn: 'Connectors & MCP',
           color: CONTEXT_CATEGORY_COLORS.mcp,
           tokens: backendBreakdown.mcp_tokens,

@@ -306,7 +306,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
             type="button"
             onClick={handleExpandTicker}
             className="absolute bottom-full right-6 z-30 px-3 py-1 rounded-t-md text-xs font-medium flex items-center gap-1 shadow-sm transition-colors cursor-pointer bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container-highest)] border border-b-0 border-[var(--md-sys-color-outline-variant)]"
-            title="展开调度情报栏"
+            title={s.topologyTickerExpand || '展开调度信息'}
           >
             <span>{s.topologyTickerExpand || '展开调度信息'}</span>
             <ChevronDown size={12} className="rotate-180" />

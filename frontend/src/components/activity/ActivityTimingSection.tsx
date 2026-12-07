@@ -91,13 +91,13 @@ function TimingStallAlert({ log, label }: Pick<TimingProps, 'log' | 'label'>) {
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="space-y-0.5">
         <div className="font-semibold">
-          {label('activityDetailStallDetected', '观测到流式传输卡顿 $count 次').replace(
+          {label('activityDetailStallDetected', '流式传输卡顿 $count 次').replace(
             '$count',
             String(log.stall_count),
           )}
         </div>
         <div className="text-[11px]">
-          {label('activityDetailStallDetail', '卡顿累计时长 $duration · 最大单分片等待间隔 $gap')
+          {label('activityDetailStallDetail', '累计卡顿 $duration · 最大分片间隔 $gap')
             .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
             .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
         </div>
@@ -125,17 +125,17 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
     <SectionCard title={label('activityDetailTimingTitle', '时延与速率细分')}>
       <div className="grid grid-cols-2 gap-2">
         <MetricTile
-          label={label('activityDetailDuration', '端到端总延迟')}
+          label={label('activityDetailDuration', '总耗时')}
           value={isPending ? label('activityProcessing', '处理中...') : formatDuration(log.duration_ms)}
           tone="var(--studio-text-info, #075985)"
         />
         <MetricTile
-          label={label('activityDetailFirstToken', '首字生成延迟 (TTFT)')}
+          label={label('activityDetailFirstToken', '首字耗时 (TTFT)')}
           value={firstTokenMs != null ? formatDuration(firstTokenMs) : '—'}
           tone="var(--studio-text-accent, #075985)"
         />
         <MetricTile
-          label={label('activityDetailGenerationDuration', '生成吐字耗时')}
+          label={label('activityDetailGenerationDuration', '内容生成耗时')}
           value={generationMs != null ? formatDuration(generationMs) : '—'}
           tone="var(--studio-text-secondary, #334155)"
         />
@@ -180,7 +180,7 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
 
       {firstTextMs != null && (
         <DetailRow
-          name={label('activityFirstTextLabel', '首文本')}
+          name={label('activityFirstTextLabel', '首字')}
           value={formatDuration(firstTextMs)}
           mono
         />
@@ -188,7 +188,7 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
       <p className="text-[10px] leading-relaxed" style={{ color: TEXT_TERTIARY }}>
         {label(
           'activityFirstTextExplanation',
-          '从请求开始到首个内容或文字成功写出的耗时 (TTFT)。',
+          '从发起请求到收到首批有效内容的耗时 (TTFT)。',
         )}
       </p>
 
