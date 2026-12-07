@@ -145,15 +145,15 @@ func (s *Server) resolveRelayedAccountProjectID(
 	return pid, err
 }
 
+// prepareThoughtSignaturesForAccount 按官方通道与目标模型隔离思考签名作用域：
+// 同模型跨账号接力时保留历史思考块与签名，避免主动剥离诱发模型退化为无思考输出；
+// 跨模型或跨通道（官方/BYOK）仍主动清洗，若上游对特定签名返回 400 Invalid thought signature
+// 则由 SanitizeOnError 被动清洗并原地重试兜底。
 func (p *officialPipeline) prepareThoughtSignaturesForAccount() {
 	if !p.isAiChat || p.server == nil {
 		return
 	}
-	accKey := "host"
-	if p.finalAccount != nil && strings.TrimSpace(p.finalAccount.ID) != "" {
-		accKey = p.finalAccount.ID
-	}
-	p.thoughtScopeKey = "official:" + accKey + ":" + p.modelID
+	p.thoughtScopeKey = "official:" + p.modelID
 	baseBody := p.rawBodyBytes
 	if len(baseBody) == 0 {
 		baseBody = p.bodyBytes
