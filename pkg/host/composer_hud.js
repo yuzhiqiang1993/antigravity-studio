@@ -3724,7 +3724,7 @@
       setTextIfChanged(e.pctLabel, pctDisplay);
       syncTopContextControl(e, true, pct, pctDisplay, color);
 
-      var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
+      var ctxModel = pick(ctxData, "model_display_name", "modelDisplayName") || pick(ctxData, "model_id", "modelId", "model") || "";
       var ctxSummary = limit > 0 ? formatTokens(used) + "/" + formatTokens(limit) : (used > 0 ? formatTokens(used) : "");
       setTextIfChanged(e.capLabel, ctxSummary);
       setClassFlag(e.capSep, "is-hidden", !ctxSummary);

@@ -130,6 +130,7 @@ type ComposerHUDContextMetrics struct {
 	StepsCount           int     `json:"steps_count"`
 	CharCount            int64   `json:"char_count"`
 	ModelID              string  `json:"model_id,omitempty"`
+	ModelDisplayName     string  `json:"model_display_name,omitempty"`
 }
 
 // ComposerHUDPerfMetrics 宿主 HUD 展示的生成性能与参考费用指标
