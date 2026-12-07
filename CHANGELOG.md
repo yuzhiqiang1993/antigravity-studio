@@ -2,6 +2,42 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.22.2]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 新增本地 Gemini API Key 冲突检测与一键清除：当客户端本机存在会绕过 Studio 账号池和自定义模型的 Gemini API Key 时，在中枢宿主卡片与启动预检弹窗中明确提示，支持按需清除或保留（#51）。
+- 改进流式输出速率口径与模型统计：区分精确逐 Token 速率与含思考或成块交付的估算速率（`≈`），模型统计弹窗与编辑器 HUD 会话汇总改用分桶 P50 口径并补充端到端有效速率展示，同时重构模型统计弹窗排版。
+- 改进轻量模式与托盘内存管理：记住「关闭主窗口时释放界面内存」的偏好，通过托盘临时打开主窗口后再次关闭仍自动释放；托盘浮窗改为按需创建并在空闲后自动回收（#53）。
+- 统一中文界面与文档文案：全量梳理前端界面、编辑器 HUD、后端提示、服务商预设与使用指南，统一 `Antigravity`、额度、服务商、代理等术语并精简冗余表述。
+
+#### 修复
+- 修复多历史会话场景下的缓存抖动、SQLite `-shm` 变动触发用量缓存误失效与后台高并发扫盘问题，并释放短标题引用的长正文内存（#54）。
+- 修复上游返回空模型或残缺目录导致客户端模型列表缺失的问题，异常时自动回退并复用同源健康缓存（#50）。
+- 修复 OAuth 偶发瞬态 EOF 中断及额度恢复后残留 401/EOF 报错的问题，区分业务续签与调试续签并在业务续签后及时更新刷新时间（#52）。
+- 修复模型展示名重复拼接等价推理档位后缀的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added local Gemini API Key conflict detection and explicit cleanup: surfaces a warning on Overview host cards and launch preflight when a local Gemini API Key would bypass the Studio account pool and custom BYOK models, with one-click cleanup or keep options (#51).
+- Improved streaming output speed metrics and model statistics: distinguishes exact token-by-token decoding speed from estimated speeds (`≈`) for thinking or bursty chunks, switches model statistics and Composer HUD session summaries to bucketed P50 with end-to-end effective rate, and refreshes the model latency dialog layout.
+- Improved Lightweight Mode and tray memory management: preserves the release-UI-memory-on-close preference across temporary main-window openings from the tray, and creates tray flyouts on demand with idle reclamation (#53).
+- Standardized Chinese UI and documentation copy across the frontend, Composer HUD, backend messages, provider presets, and user guide.
+
+#### Fixed
+- Fixed cache thrashing, spurious usage cache invalidation on SQLite `-shm` changes, and high-concurrency disk scans with large session histories, and released retained full text referenced by short session titles (#54).
+- Fixed missing client models when upstream returns empty or incomplete catalogs by falling back to and reusing the last healthy same-source catalog cache (#50).
+- Fixed transient OAuth EOF retries and lingering 401/EOF errors after quota recovery, splitting normal token refreshes from debug refreshes and updating `LastRefreshedAt` on normal refresh (#52).
+- Fixed duplicate equivalent reasoning-level suffixes on model display names.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.22.1]
 
 ### 🇨🇳 中文
