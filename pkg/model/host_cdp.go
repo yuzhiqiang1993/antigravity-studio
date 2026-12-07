@@ -207,6 +207,9 @@ type ComposerHUDRoutingMetrics struct {
 
 // ComposerHUDSubagentItem 宿主 HUD 展示的单个所属子代理实时与累计状态
 type ComposerHUDSubagentItem struct {
+	RequestedModelID string   `json:"requested_model_id,omitempty"`
+	UpstreamModelID  string   `json:"upstream_model_id,omitempty"`
+	ResponseModelID  string   `json:"response_model_id,omitempty"`
 	ID               string   `json:"id"`
 	Role             string   `json:"role,omitempty"`
 	TypeName         string   `json:"type_name,omitempty"`

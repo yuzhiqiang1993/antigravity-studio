@@ -2,6 +2,53 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 import { createFakeDOMSandbox } from './composer-hud-harness.mjs';
 
+test('BYOK 顶栏与调度弹窗展示同一推理档位，隐藏内部路由标识', () => {
+  const convId = '11111111-1111-4111-8111-111111111111';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    source_kind: 'gateway',
+    updated_at: 5000,
+    routing: {
+      strategy_label: 'BYOK', provider_name: 'Magpie', quota_badge: 'BYOK',
+      requested_model_id: 'byok-gpt-6-2-astra-ed9e8edc-max', runtime_model_id: 'MODEL_PLACEHOLDER_M995',
+      upstream_model_id: 'gpt-6.2-astra', display_model: 'GPT-6.2-Astra Max',
+    },
+  });
+  env.flushRAF();
+  const top = env.topHud();
+  const chip = top.querySelector('.agy-studio-hud-model-chip');
+  const details = top.querySelector('.agy-studio-hud-hop-box');
+  assert.equal(chip.textContent, 'GPT-6.2-Astra Max');
+  assert.equal(chip.title, chip.textContent);
+  assert.equal(details.querySelector('.is-model').textContent, chip.textContent);
+  assert.equal(details.querySelector('.is-upstream').textContent, 'gpt-6.2-astra');
+  assert.equal(details.querySelector('.is-response').textContent, '上游未回报');
+  assert.equal(details.querySelector('.agy-studio-hud-pipe-quota').classList.contains('is-hidden'), true);
+  assert.match(details.textContent, /调用模型/);
+  assert.match(details.textContent, /实际发往/);
+  assert.match(details.textContent, /实际响应/);
+  assert.doesNotMatch(details.textContent, /ed9e8edc|PLACEHOLDER/);
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId, source_kind: 'gateway', updated_at: 6000,
+    routing: { display_model: 'GPT-6.2-Astra Max', response_model_id: 'MODEL_PLACEHOLDER_M995' },
+  });
+  env.flushRAF();
+  assert.equal(details.querySelector('.is-upstream').textContent, '未记录');
+  assert.equal(details.querySelector('.is-response').textContent, '内部标识');
+  assert.doesNotMatch(details.textContent, /M995|ed9e8edc/);
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId, source_kind: 'gateway', updated_at: 7000,
+    routing: { response_model_id: 'provider/reported-only' },
+    performance: { model_id: 'provider/reported-only' },
+  });
+  env.flushRAF();
+  assert.equal(details.querySelector('.is-model').textContent, '未记录');
+  assert.equal(details.querySelector('.is-upstream').textContent, '未记录');
+  assert.equal(details.querySelector('.is-response').textContent, 'provider/reported-only');
+  env.window.__studioHudUnmount();
+});
+
 test('composer_hud renders dual-tier routing brow, full routing popover drawer, and guards against stale slow pull replies', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const topHud = env.topHud();
@@ -41,7 +88,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
       runtime_model_id: 'gemini-3-pro-high',
       upstream_model_id: 'gemini-3-pro-preview-05',
       response_model_id: 'gemini-3-pro-preview-05',
-      display_model: 'gemini-3-pro-preview-05',
+      display_model: 'Gemini 3 Pro (High)',
       decision_reason: '主账号暂不可用，切至备用账号：backup@example.com（已重试 1 次）',
       retry_count: 1,
     },
@@ -74,24 +121,23 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   assert.equal(topHud.querySelector('.agy-studio-hud-relay-mark')?.classList.contains('is-hidden'), false);
   assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'backup@example.com');
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 82%');
-  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-3-pro-preview-05');
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'Gemini 3 Pro (High)');
 
-  // Verify popover hop drawer & model chain
+  // The popover shows the same model as the chip.
   const hopBox = topHud.querySelector('.agy-studio-hud-hop-box');
   assert.equal(hopBox?.classList.contains('is-hidden'), false);
   assert.match(topHud.querySelector('.agy-studio-hud-hop-reason')?.textContent || '', /主账号暂不可用，切至备用账号/);
-  const modelChain = topHud.querySelector('.agy-studio-hud-model-chain');
-  assert.equal(modelChain?.classList.contains('is-hidden'), false);
-  assert.match(modelChain?.textContent || '', /请求模型.*gemini-3-pro/);
-  assert.match(modelChain?.textContent || '', /运行变体.*gemini-3-pro-high/);
-  assert.match(modelChain?.textContent || '', /上游实际.*gemini-3-pro-preview-05/);
+  assert.equal(hopBox.querySelector('.is-model').textContent, 'Gemini 3 Pro (High)');
+  assert.equal(hopBox.querySelector('.is-upstream').textContent, 'gemini-3-pro-preview-05');
+  assert.equal(hopBox.querySelector('.is-response').textContent, 'gemini-3-pro-preview-05');
+  assert.doesNotMatch(hopBox.textContent, /请求模型|运行变体|上游实际/);
 
   // Verify collapsed summary includes 调度路由
   const foldBtn = topHud.querySelector('.agy-studio-hud-fold-btn');
   foldBtn.click();
   assert.match(foldBtn.textContent, /故障转移/);
   assert.match(foldBtn.textContent, /backup@example\.com/);
-  assert.match(foldBtn.textContent, /gemini-3-pro-preview-05/);
+  assert.match(foldBtn.textContent, /Gemini 3 Pro \(High\)/);
 
   // Inactive RPC & local transcript snapshots show "空闲中" chip while preserving data source in popover badge and hiding "未经网关"
   env.window.__studioOnMetricsUpdate({
@@ -656,10 +702,8 @@ test('HUD perf popover refines decision reason copy without duplicate email in z
   env.flushRAF();
 
   const reasonNode = topHud.querySelector('.agy-studio-hud-hop-reason');
-  const shortReasonNode = topHud.querySelector('.agy-studio-hud-pipe-short-reason');
   assert.equal(reasonNode?.textContent, '按周重置时间优先');
   assert.equal(reasonNode?.classList.contains('is-hidden'), false);
-  assert.equal(shortReasonNode?.classList.contains('is-hidden'), true);
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: convId,

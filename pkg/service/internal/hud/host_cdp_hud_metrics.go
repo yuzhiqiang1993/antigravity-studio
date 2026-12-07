@@ -161,7 +161,7 @@ func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *mo
 		nextRouting.QuotaBadge = chosen.QuotaBadge
 	}
 	if nextRouting.DisplayModel == "" {
-		nextRouting.DisplayModel = model.FirstNonEmptyTrimmed(chosen.DisplayModel, chosen.ModelID)
+		nextRouting.DisplayModel = CompactModelLabel("", "", "", "", chosen.DisplayModel, chosen.ModelID)
 	}
 	base.Routing = &nextRouting
 	if base.Performance != nil {

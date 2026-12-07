@@ -421,17 +421,12 @@
 .agy-studio-hud-hop-node.is-relay{ color: var(--hud-fg-body); }
 .agy-studio-hud-hop-node.is-warn{ background: var(--hud-warn-soft); color: var(--hud-warn); }
 .agy-studio-hud-hop-node.is-acc{ font-size: 11.5px; font-weight: 500; color: var(--hud-fg-strong); }
-.agy-studio-hud-hop-node.is-mono{ flex: 1; min-width: 0; font-family: var(--hud-mono); font-size: 10.5px; color: var(--hud-sec); font-weight: 450; }
+.agy-studio-hud-pipe-sub .agy-studio-hud-hop-node{ text-align: right; font-size: 10.5px; color: var(--hud-sec); font-weight: 450; }
 .agy-studio-hud-pipe-quota{ font-family: var(--hud-mono); font-size: 11px; font-weight: 550; padding: 0; background: transparent; color: var(--hud-sec); white-space: nowrap; flex-shrink: 0; }
 .agy-studio-hud-pipe-quota.is-ok{ color: var(--hud-ring-ok); } .agy-studio-hud-pipe-quota.is-warn{ color: var(--hud-ring-warn); } .agy-studio-hud-pipe-quota.is-danger{ color: var(--hud-ring-danger); }
 .agy-studio-hud-pipe-sub{ display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--hud-muted); min-width: 0; }
-.agy-studio-hud-pipe-short-reason{ display: none; }
 .agy-studio-hud-hop-reason{ font-size: 10.5px; color: var(--hud-muted); line-height: 1.4; word-break: break-word; }
-.agy-studio-hud-model-chain{ display: flex; flex-direction: column; gap: 3px; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--hud-hair); font-size: 10.5px; }
-.agy-studio-hud-mc-row{ display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.agy-studio-hud-hop-box.is-hidden, .agy-studio-hud-pipe-row.is-hidden, .agy-studio-hud-hop-node.is-hidden, .agy-studio-hud-pipe-quota.is-hidden, .agy-studio-hud-pipe-sub.is-hidden, .agy-studio-hud-pipe-short-reason.is-hidden, .agy-studio-hud-hop-reason.is-hidden, .agy-studio-hud-model-chain.is-hidden, .agy-studio-hud-mc-row.is-hidden{ display: none; }
-.agy-studio-hud-mc-k{ color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; font-weight: 400; }
-.agy-studio-hud-mc-v{ font-family: var(--hud-mono); font-size: 10.5px; font-weight: 500; color: var(--hud-fg-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 244px; }
+.agy-studio-hud-hop-box.is-hidden, .agy-studio-hud-pipe-row.is-hidden, .agy-studio-hud-hop-node.is-hidden, .agy-studio-hud-pipe-quota.is-hidden, .agy-studio-hud-pipe-sub.is-hidden, .agy-studio-hud-hop-reason.is-hidden{ display: none; }
 .agy-studio-hud-hero-grid{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .agy-studio-hud-hero-card{ padding: 0; border-radius: 0; background: transparent; border: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .agy-studio-hud-hero-card-r{ align-items: flex-end; text-align: right; }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 const (
@@ -38,7 +39,17 @@ type hudSubagentWorkState struct {
 	inFlightTokens    int64
 	hasInFlightActive bool
 	inFlightStartedMs int64
+	modelStartedMs    int64
+	reasoningProfile  *model.ActivityReasoningProfile
 	subagentTaskHint  string
+}
+
+func (st *hudSubagentWorkState) applyModelEvidence(route model.ComposerHUDRoutingMetrics, profile *model.ActivityReasoningProfile) {
+	st.item.RequestedModelID = route.RequestedModelID
+	st.item.UpstreamModelID = route.UpstreamModelID
+	st.item.ResponseModelID = route.ResponseModelID
+	st.item.DisplayModel = route.DisplayModel
+	st.reasoningProfile = profile
 }
 
 func TruncateSubagentRole(raw string, maxRunes int) string {
@@ -183,13 +194,6 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 		tokenSum += sess.TokenCount
 		tpsDeciSum += int64(math.Round(sess.TokensPerSecond * 10))
 		kind, label, target := model.ResolveSessionActionLabel(sess)
-		modelID := model.FirstNonEmptyTrimmed(
-			sess.RuntimeModelID,
-			sess.UpstreamModelID,
-			sess.ResponseModelID,
-			sess.RequestedModelID,
-			sess.ModelName,
-		)
 		retireMark := "0"
 		if sess.IsRetiring {
 			retireMark = "1"
@@ -201,7 +205,7 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 			kind,
 			label,
 			target,
-			modelID,
+			sess.ModelName, sess.RequestedModelID, sess.RuntimeModelID, sess.UpstreamModelID, sess.ResponseModelID,
 			sess.AccountEmail,
 			sess.RoutingStrategy,
 			sess.QuotaBadgeText,
@@ -337,9 +341,8 @@ func summarizeActiveHUDSubagents(s *Deps, activeList []*hudSubagentWorkState, la
 	for _, st := range activeList {
 		if st.activityCount == 0 && st.item.TotalTokens == 0 {
 			if detail, ok := ReadSessionDBHUDDetail(s, st.item.ID); ok {
-				if st.item.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
+				if st.modelStartedMs == 0 && st.item.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
 					st.item.ModelID = strings.TrimSpace(detail.LastModelID)
-					st.item.DisplayModel = StripModelPrefix(CompactModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
 				}
 				if detail.TotalTokens > 0 {
 					st.item.TotalTokens = detail.TotalTokens
@@ -349,6 +352,13 @@ func summarizeActiveHUDSubagents(s *Deps, activeList []*hudSubagentWorkState, la
 					st.item.EstimatedCostUsd += EstimateSessionDBRowCost(s.Pricing, r)
 				}
 				st.lastActivityTs = max(st.lastActivityTs, detail.UpdatedAtMs)
+			}
+		}
+		if st.item.DisplayModel == "" {
+			cfg := s.ConfigStore.ReadOnlySnapshot()
+			st.item.DisplayModel = store.FirstNonInternalModelCandidate(hudContextModelName(st.item.ModelID, cfg), st.item.ModelID)
+			if profile := st.reasoningProfile; st.item.DisplayModel != "" && profile != nil && profile.Level != nil {
+				st.item.DisplayModel = model.FormatActivityModelLabel(st.item.DisplayModel, *profile.Level)
 			}
 		}
 		enrichHUDSubagentRoutingAndQuota(s, st, lang)
@@ -400,7 +410,6 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 			st.item.Role = ShortSubagentFallbackName(st.item.ID, lang)
 		}
 	}
-	st.item.DisplayModel = StripModelPrefix(CompactModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
 	if st.item.RoleBucket == "" {
 		st.item.RoleBucket = model.ClassifySubagentRoleBucket(st.item.TypeName, st.item.Role)
 	}

@@ -146,26 +146,6 @@
     return { row: card, val: val };
   }
 
-  function createModelChainRow(labelKey) {
-    var row = el("div", "agy-studio-hud-mc-row is-hidden");
-    var k = bindI18n(el("span", "agy-studio-hud-mc-k", ""), labelKey);
-    var v = el("span", "agy-studio-hud-mc-v", "");
-    row.appendChild(k);
-    row.appendChild(v);
-    return { row: row, val: v };
-  }
-
-  function setModelChainRow(item, visible, text) {
-    if (!item || !item.row) {
-      return;
-    }
-    setClassFlag(item.row, "is-hidden", !visible);
-    if (visible && item.val) {
-      setTextIfChanged(item.val, text);
-      item.val.title = text;
-    }
-  }
-
   function createTraceMatrixRow(labelKey) {
     var row = el("div", "agy-studio-hud-tm-row");
     var label = bindI18n(el("span", "agy-studio-hud-tm-label", ""), labelKey);

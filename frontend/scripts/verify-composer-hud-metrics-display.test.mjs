@@ -2,6 +2,37 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 import { createFakeDOMSandbox, matrixTextMap, kvTextMap } from './composer-hud-harness.mjs';
 
+test('子代理模型按各自请求展示，实际回包到达后刷新对应卡片', () => {
+  const convId = '11111111-1111-4111-8111-111111111111';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const items = [
+    { id: 'child-a', role: '活动日志展示', status: 'streaming', model_id: 'MODEL_PLACEHOLDER_M995',
+      display_model: 'GPT-6.2-Astra (Max)', upstream_model_id: 'gpt-6.2-astra',
+      strategy_label: 'BYOK', quota_badge: 'BYOK', provider_name: 'Magpie' },
+    { id: 'child-b', role: '拓扑模型展示', status: 'streaming', display_model: 'MODEL_PLACEHOLDER_M995',
+      policy_match: 'global:official_default' },
+  ];
+  function update(updated_at) {
+    env.window.__studioOnMetricsUpdate({ conversation_id: convId, updated_at, source_kind: 'gateway',
+      routing: { display_model: 'Parent model' }, subagents: { active_count: 2, total_count: 2, items } });
+    env.flushRAF();
+    return env.topHud().querySelector('.agy-studio-hud-sa-list').children;
+  }
+  let cards = update(1000);
+  const model = (card) => card.querySelector('.agy-studio-hud-sa-model');
+  assert.equal(model(cards[0]).textContent, 'GPT-6.2-Astra (Max)');
+  assert.match(model(cards[0]).title, /实际发往 · gpt-6.2-astra\n实际响应 · 上游未回报/);
+  assert.equal(cards[0].querySelector('.agy-studio-hud-sa-quota'), null);
+  assert.equal(model(cards[1]).textContent, '未记录');
+  assert.doesNotMatch(model(cards[1]).title, /PLACEHOLDER|child-b|Parent model|Astra/);
+  items[0].response_model_id = 'provider-snapshot';
+  cards = update(2000);
+  assert.equal(model(cards[0]).textContent, 'GPT-6.2-Astra (Max) → provider-snapshot');
+  assert.match(model(cards[0]).title, /实际响应 · provider-snapshot/);
+  assert.equal(model(cards[1]).textContent, '未记录');
+  env.window.__studioHudUnmount();
+});
+
 test('composer_hud shows active subagents, hides finished-only history pills, and tracks host stop button state', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const topHud = env.topHud();
@@ -159,7 +190,6 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-ok'), true);
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-model')?.textContent, 'gemini-4-hydrogen-tiered-high');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-policy')?.textContent, '全局默认');
-  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-policy')?.title, 'global:official_default');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-target')?.textContent, '↳ config.ts');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-live-stats')?.textContent, '9.3s · 192 t/s');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-stats')?.textContent, '146K · $0.102');

@@ -1588,7 +1588,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 	}
 	if mRelay.Routing.StrategyLabel != "故障转移" || !mRelay.Routing.IsRelayed ||
 		mRelay.Routing.AccountEmail != "backup@example.com" || mRelay.Routing.HostAccountEmail != "primary@example.com" ||
-		mRelay.Routing.UpstreamModelID != "gemini-3-pro-preview-05" || mRelay.Routing.DisplayModel != "gemini-3-pro-preview-05" ||
+		mRelay.Routing.UpstreamModelID != "gemini-3-pro-preview-05" || mRelay.Routing.DisplayModel != "gemini-3-pro" ||
 		mRelay.Routing.RetryCount != 1 {
 		t.Fatalf("unexpected relay routing metrics: %+v", mRelay.Routing)
 	}
@@ -1598,7 +1598,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 
 	// 2. BYOK 路由归因：展示服务商名与上游实际模型
 	const convBYOK = "conv-routing-byok-01"
-	byokIdentity := `{"requested_model_id":"byok-sonnet","provider_model_id":"anthropic/claude-sonnet-4.5","display_name":"Claude Sonnet 4.5"}`
+	byokIdentity := `{"requested_model_id":"byok-sonnet","provider_model_id":"anthropic/claude-sonnet-4.5","display_name":"Claude Sonnet 4.5 (High)","reasoning_profile":{"level":"max"}}`
 	if _, err := db.Exec(`
 		INSERT INTO activity_logs (
 			id, timestamp, method, path, status_code, duration_ms,
@@ -1621,7 +1621,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		t.Fatalf("unmarshal mBYOK: %v", err)
 	}
 	if mBYOK.Routing == nil || mBYOK.Routing.StrategyLabel != "BYOK" ||
-		mBYOK.Routing.ProviderName != "OpenRouter" || mBYOK.Routing.DisplayModel != "anthropic/claude-sonnet-4.5" {
+		mBYOK.Routing.ProviderName != "OpenRouter" || mBYOK.Routing.UpstreamModelID != "" || mBYOK.Routing.ResponseModelID != "" || mBYOK.Routing.DisplayModel != "Claude Sonnet 4.5 (Max)" {
 		t.Fatalf("unexpected BYOK routing metrics: %+v", mBYOK.Routing)
 	}
 
@@ -1876,6 +1876,16 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("insert baseline rows: %v", err)
 	}
 
+	// 两个子代理的历史回报不同，下一轮开始后不得沿用旧响应。
+	for _, child := range []string{"sub-live-gateway-3", "sub-worker-swarm-2"} {
+		if _, err := db.Exec(`INSERT INTO activity_logs (id,timestamp,method,path,status_code,duration_ms,model_id,session_id,is_subagent,model_identity_json,extra_metadata_json)
+			VALUES (?,?,'POST','/v1/messages',200,5,'MODEL_PLACEHOLDER_M995',?,1,?,?)`, "history-"+child, nowMs-5000, child,
+			`{"requested_model_id":"child-choice","display_name":"Child Model (High)","reasoning_profile":{"level":"low"},"upstream_model_id":"sent-child","response_model_id":"reported-child"}`,
+			`{"parent_session_id":"conv-sub-parent-01"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// 2. 磁盘写入静态 SUBAGENT_STATE_ALIVE（真实宿主完成子代理后仍保持 ALIVE）以及 Swarm members.json
 	subagentsDir := filepath.Join(paths.SharedRuntimeDir(), "brain", parentConv, ".system_generated", "subagents")
 	if err := os.MkdirAll(subagentsDir, 0o755); err != nil {
@@ -1931,8 +1941,11 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 
 	drainHUDPushChan(svc.hud.PushCh())
 	reg := proxySrv.GetInFlightRegistry()
-	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "a@example.com", "gemini-3-flash", true, true, "acc-1", model.SessionAttribution{
-		RuntimeModelID: "gemini-3-flash",
+	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "", "GPT-6.2-Astra (Max)", true, false, "", model.SessionAttribution{
+		RequestedModelID: "byok-gpt-6-2-astra-ed9e8edc-max",
+		RuntimeModelID: "MODEL_PLACEHOLDER_M995",
+		UpstreamModelID: "provider/actual-target",
+		ProviderName: "Magpie",
 	})
 	reg.SetLiveAction(subReqID, "tool_call", "replace_file_content", "/repo/pkg/service/host_cdp_rpc.go", false)
 	reg.RecordChunk(subReqID, 240, true, 180)
@@ -1975,6 +1988,12 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	}
 	if got := byID["sub-worker-swarm-2"]; got.Status != "streaming" || got.Role != "cdp-engine" || got.SourceKind != "swarm" {
 		t.Fatalf("unexpected swarm working item: %+v", got)
+	}
+	if got := byID["sub-live-gateway-3"]; got.DisplayModel != "GPT-6.2-Astra (Max)" || got.RequestedModelID != "byok-gpt-6-2-astra-ed9e8edc-max" || got.UpstreamModelID != "provider/actual-target" || got.ResponseModelID != "" {
+		t.Fatalf("unexpected live child model evidence: %+v", got)
+	}
+	if got := byID["sub-worker-swarm-2"]; got.DisplayModel != "Child Model (Low)" || got.RequestedModelID != "child-choice" || got.UpstreamModelID != "sent-child" || got.ResponseModelID != "reported-child" {
+		t.Fatalf("unexpected historical child model evidence: %+v", got)
 	}
 	if _, hasDone := byID["sub-research-alive-1"]; hasDone {
 		t.Fatalf("expected finished subagent sub-research-alive-1 to be excluded, got %+v", byID["sub-research-alive-1"])
@@ -3283,6 +3302,12 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 		subIdle    = "sub-direct-finished-idle"
 	)
 
+	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "child-max", CatalogModelID: "byok-gpt-6-2-astra-ed9e8edc-max", RuntimeModelID: "MODEL_PLACEHOLDER_M995", DisplayName: "GPT-6.2-Astra (Max)", Enabled: true}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	nowMs := now.UnixMilli()
 	sharedDir := paths.SharedRuntimeDir()
@@ -3296,7 +3321,7 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 	// 子代理 A：处于模型流式生成阶段 (step_type=15, status=8)，未走 Studio 代理
 	subGenDB := filepath.Join(convDir, subGen+".db")
 	createTestSessionDBWithSteps(t, subGenDB, [][]byte{
-		encodeTestGenMetadataBlob("gemini-4-carbon-high", 32000, 0, 28000, 0, 520),
+		encodeTestGenMetadataBlob("MODEL_PLACEHOLDER_M995", 32000, 0, 28000, 0, 520),
 	}, [][3]int64{
 		{0, 132, 3},
 		{1, 15, 8},
@@ -3307,7 +3332,7 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 	// 子代理 B：刚处两步切换间隙（steps 末尾均为 status=3），且缺少 subagents/*.json，仅由 conversation_summaries.db 标为 RUNNING
 	subGapDB := filepath.Join(convDir, subGap+".db")
 	createTestSessionDBWithSteps(t, subGapDB, [][]byte{
-		encodeTestGenMetadataBlob("gemini-4-carbon-high", 18000, 0, 12000, 0, 240),
+		encodeTestGenMetadataBlob("MODEL_PLACEHOLDER_M996", 18000, 0, 12000, 0, 240),
 	}, [][3]int64{{0, 132, 3}, {1, 15, 3}}, nil)
 
 	// 子代理 C：宿主异常崩溃遗留的 2 小时前僵尸 RUNNING（steps 全已完成且 .db 2 小时未改）
@@ -3391,6 +3416,12 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 	}
 	if got := hudByID[subGap]; got.Status != "streaming" || got.ActionLabel != "运行中" || got.TypeName != "research" || got.TotalTokens <= 0 {
 		t.Fatalf("unexpected summary-running gap subagent HUD item: %+v", got)
+	}
+	if got := hudByID[subGen]; got.DisplayModel != "GPT-6.2-Astra (Max)" || got.UpstreamModelID != "" || got.ResponseModelID != "" {
+		t.Fatalf("child DB slot must resolve without inventing transport evidence: %+v", got)
+	}
+	if got := hudByID[subGap]; got.DisplayModel != "" || got.UpstreamModelID != "" || got.ResponseModelID != "" {
+		t.Fatalf("unmapped child slot must not inherit another child's model: %+v", got)
 	}
 	if _, bad := hudByID[subStale]; bad {
 		t.Fatalf("stale crashed summary RUNNING row must be filtered out: %+v", hudByID[subStale])
@@ -3494,7 +3525,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 			DecisionReasonCode: model.ReasonStickyTempModelPermission,
 			DecisionReason:     "[custom-prefix] Temporary account for model-scoped permission; sticky binding preserved",
 		},
-	}, "", "gemini-3-pro", "zh-CN")
+	}, "", "zh-CN")
 	if sessRouting == nil || sessRouting.DecisionReason != "当前模型权限临时切号（保留原绑定）：pref@example.com" {
 		t.Fatalf("unexpected session routing: %+v", sessRouting)
 	}

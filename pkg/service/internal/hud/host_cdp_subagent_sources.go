@@ -2,7 +2,6 @@ package hud
 
 import (
 	"context"
-	"encoding/json"
 	"math"
 	"strings"
 
@@ -141,11 +140,11 @@ func mergeHUDSubagentActivityLogs(
 		}
 		st.activityCount++
 		st.lastActivityTs = max(st.lastActivityTs, row.Timestamp)
-		if m := strings.TrimSpace(row.ModelID); m != "" {
-			st.item.ModelID = m
-		}
+		idDoc, extraDoc := parseHUDActivityIdentityAndExtra(model.ActivityLog{ModelIdentityJSON: &row.ModelIdentityJSON, ExtraMetadataJSON: &row.ExtraMetadataJSON})
+		st.item.ModelID = model.FirstNonEmptyTrimmed(row.ModelID, idDoc.CatalogModelID, idDoc.RuntimeModelID, idDoc.RequestedModelID)
+		st.applyModelEvidence(activityHUDModels(row.ModelID, idDoc, extraDoc), idDoc.ReasoningProfile)
 		if hasSubagentRowRouting(row) {
-			applyActivityRowRoutingToSubagent(st, row)
+			applyActivityRowRoutingToSubagent(st, row, extraDoc)
 		}
 		if extra := ParseExtraSubagentMeta(row.ExtraMetadataJSON); extra.SubagentTask != "" || extra.TypeName != "" || extra.Role != "" || extra.PolicyMatch != "" {
 			if st.subagentTaskHint == "" && extra.SubagentTask != "" {
@@ -255,15 +254,12 @@ func applyInFlightSessionToSubagentState(
 	nowMs int64,
 	lang string,
 ) int64 {
-	modelID := model.FirstNonEmptyTrimmed(
-		sess.RuntimeModelID,
-		sess.UpstreamModelID,
-		sess.ResponseModelID,
-		sess.RequestedModelID,
-		sess.ModelName,
-	)
-	if modelID != "" {
-		st.item.ModelID = modelID
+	started, _, observed := reg.GetSessionTimingMillis(sess.RequestID)
+	// 宿主工具步骤沿用该子代理最新网关记录；退场请求不能覆盖下一轮在途证据。
+	if observed && started >= st.modelStartedMs && (!sess.IsRetiring || (!st.hasInFlightActive && started >= st.lastActivityTs)) {
+		st.modelStartedMs = started
+		st.item.ModelID = model.FirstNonEmptyTrimmed(sess.RequestedModelID, sess.RuntimeModelID, sess.ModelName)
+		st.applyModelEvidence(*BuildRoutingFromSession(sess, "", lang), nil)
 	}
 	if st.item.TypeName == "" && strings.TrimSpace(sess.SubagentTypeName) != "" {
 		st.item.TypeName = strings.TrimSpace(sess.SubagentTypeName)
@@ -365,13 +361,9 @@ func hasSubagentRowRouting(row store.SubagentActivityRow) bool {
 		strings.TrimSpace(row.RoutingStrategy) != ""
 }
 
-func applyActivityRowRoutingToSubagent(st *hudSubagentWorkState, row store.SubagentActivityRow) {
+func applyActivityRowRoutingToSubagent(st *hudSubagentWorkState, row store.SubagentActivityRow, extraDoc hudExtraMetaPayload) {
 	if st == nil {
 		return
-	}
-	var extraDoc hudExtraMetaPayload
-	if strings.TrimSpace(row.ExtraMetadataJSON) != "" {
-		_ = json.Unmarshal([]byte(row.ExtraMetadataJSON), &extraDoc)
 	}
 	st.accountID = strings.TrimSpace(row.RoutedAccountID)
 	st.item.AccountEmail = strings.TrimSpace(row.RoutedAccountEmail)

@@ -118,12 +118,22 @@
     }
   }
 
+  function visibleRouteModel(raw) {
+    var text = stripModelPrefixFE(raw);
+    return /^(?:unknown$|(?:byok|variant|binding|catalog|runtime)-|model[_-]placeholder[_-]|m\d+$|tab_|chat_|internal_|checkpointer|summarizer)/i.test(text) ? "" : text;
+  }
+
+  function routeModelEvidence(raw, missingKey) {
+    return visibleRouteModel(raw) || tHud(String(raw || "").trim() ? "routeInternalModel" : missingKey);
+  }
+
   function renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge) {
     var routing = data ? pick(data, "routing") : null;
-    var ctxModelFallback = ctxData ? String(pick(ctxData, "model_id", "modelId", "model") || "").trim() : "";
+    var ctxModelID = pick(ctxData, "model_id", "modelId", "model") || "";
+    var ctxModelName = pick(ctxData, "model_display_name", "modelDisplayName") || "";
     var hasRouteData = Boolean(
       rootSrcKind !== "empty" &&
-      ((routing && typeof routing === "object") || (perfData && typeof perfData === "object") || ctxModelFallback !== "")
+      ((routing && typeof routing === "object") || (perfData && typeof perfData === "object") || ctxModelName || ctxModelID)
     );
     if (!hasRouteData) {
       clearRoutingTelemetry(e);
@@ -143,18 +153,14 @@
       hostEmail = maskHudEmail(hostEmail);
     }
     var provider = routing ? String(pick(routing, "provider_name", "providerName") || "").trim() : "";
-    var reqModel = routing ? String(pick(routing, "requested_model_id", "requestedModelId") || "").trim() : "";
-    var runModel = routing ? String(pick(routing, "runtime_model_id", "runtimeModelId") || "").trim() : "";
-    var upModel = routing ? String(pick(routing, "upstream_model_id", "upstreamModelId") || "").trim() : "";
-    var respModel = routing ? String(pick(routing, "response_model_id", "responseModelId") || "").trim() : "";
-    var displayModel = routing ? String(pick(routing, "display_model", "displayModel") || "").trim() : "";
-    if (!displayModel) {
-      displayModel = stripModelPrefixFE(
-        (perfData && pick(perfData, "model_id", "modelId")) ||
-        ctxModelFallback ||
-        ""
-      );
+    var displayModel = pick(routing, "display_model", "displayModel");
+    if (!routing) {
+      var perfModel = pick(perfData, "model_id", "modelId");
+      displayModel = perfModel && perfModel !== ctxModelID ? perfModel : ctxModelName || ctxModelID;
     }
+    displayModel = visibleRouteModel(displayModel);
+    var upstreamModel = pick(routing, "upstream_model_id", "upstreamModelId");
+    var responseModel = pick(routing, "response_model_id", "responseModelId");
     var rawDecisionReason = routing ? String(pick(routing, "decision_reason", "decisionReason") || "").trim() : "";
     var decisionReason = rawDecisionReason.indexOf("未经过 Studio 代理网关") >= 0 ? "" : rawDecisionReason;
     if (privacyMode && decisionReason) {
@@ -162,6 +168,7 @@
     }
     var routingQuota = routing ? String(pick(routing, "quota_badge", "quotaBadge") || "").trim() : "";
     var quotaText = routingQuota || quotaBadge || "";
+    if (quotaText === stratLabel) quotaText = "";
     var carrierText = accEmail || provider || hostEmail || "";
 
     setTextIfChanged(e.strategyTag, stratLabel);
@@ -194,11 +201,11 @@
 
     setTextIfChanged(e.modelChip, displayModel);
     setClassFlag(e.modelChip, "is-hidden", !displayModel);
-    e.modelChip.title = upModel ? tHud("upstreamModelTip", { model: upModel }) : displayModel;
+    e.modelChip.title = displayModel;
     setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || quotaText)));
 
     renderRouteDetails(e, {
-      stratLabel, reqModel, runModel, upModel, respModel, displayModel,
+      stratLabel, displayModel, upstreamModel, responseModel,
       decisionReason, carrierText, quotaText, quotaTone, isRelayed, retryCount
     });
   }
@@ -224,10 +231,7 @@
     setClassFlag(e.modelChip, "is-hidden", true);
     setClassFlag(e.hopBox, "is-hidden", true);
     setClassFlag(e.hopQuotaNode, "is-hidden", true);
-    setClassFlag(e.pipeSub, "is-hidden", true);
-    setClassFlag(e.pipeShortReason, "is-hidden", true);
     setClassFlag(e.hopReason, "is-hidden", true);
-    setClassFlag(e.modelChainBox, "is-hidden", true);
     setClassFlag(e.foldRouteTop, "is-hidden", true);
     setTextIfChanged(e.foldRouteStrat, "");
     setTextIfChanged(e.foldRouteAcc, "");
@@ -239,33 +243,12 @@
   }
 
   function renderRouteDetails(e, route) {
-    var { stratLabel, reqModel, runModel, upModel, respModel, displayModel,
+    var { stratLabel, displayModel, upstreamModel, responseModel,
       decisionReason, carrierText, quotaText, quotaTone, isRelayed, retryCount } = route;
-    var hopStrat = stratLabel;
-    var showReq = Boolean(reqModel);
-    var showRun = Boolean(runModel && runModel !== reqModel && runModel !== upModel);
-    var showUp = Boolean(upModel);
-    var showResp = Boolean(respModel && respModel !== upModel);
-    var hasModelRemap = Boolean(showRun || (showReq && showUp && reqModel !== upModel));
     var conciseReason = formatConciseDecisionReason(decisionReason, carrierText);
-    var compactModelText = "";
-    if (!hasModelRemap) {
-      var baseModelName = upModel || reqModel || displayModel;
-      if (baseModelName && showResp) {
-        compactModelText = baseModelName + " → " + respModel;
-      } else if (baseModelName) {
-        compactModelText = baseModelName;
-      }
-    }
-    var modelTitleParts = [];
-    if (reqModel) modelTitleParts.push(tHud("chainReqTip", { model: reqModel }));
-    if (showRun) modelTitleParts.push(tHud("chainRunTip", { model: runModel }));
-    if (upModel && upModel !== reqModel) modelTitleParts.push(tHud("chainUpTip", { model: upModel }));
-    if (showResp) modelTitleParts.push(tHud("chainRespTip", { model: respModel }));
-    var modelFullTitle = modelTitleParts.join(" · ") || compactModelText;
 
-    setTextIfChanged(e.hopStratNode, hopStrat);
-    setClassFlag(e.hopStratNode, "is-hidden", !hopStrat);
+    setTextIfChanged(e.hopStratNode, stratLabel);
+    setClassFlag(e.hopStratNode, "is-hidden", !stratLabel);
     setClassFlag(e.hopStratNode, "is-relay", Boolean(isRelayed && retryCount <= 0));
     setClassFlag(e.hopStratNode, "is-warn", retryCount > 0);
     setTextIfChanged(e.hopAccNode, carrierText);
@@ -274,24 +257,20 @@
     setTextIfChanged(e.hopQuotaNode, quotaText);
     setClassFlag(e.hopQuotaNode, "is-hidden", !quotaText);
     applyQuotaTone(e.hopQuotaNode, quotaTone);
-    setClassFlag(e.pipeRow, "is-hidden", !(hopStrat || carrierText || quotaText));
+    setClassFlag(e.pipeRow, "is-hidden", !(stratLabel || carrierText || quotaText));
 
-    setTextIfChanged(e.pipeShortReason, "");
-    setClassFlag(e.pipeShortReason, "is-hidden", true);
-    setTextIfChanged(e.hopModelNode, compactModelText);
-    e.hopModelNode.title = modelFullTitle;
-    setClassFlag(e.hopModelNode, "is-hidden", !compactModelText);
-    setClassFlag(e.pipeSub, "is-hidden", !compactModelText);
+    for (var [node, text] of [
+      [e.hopModelNode, displayModel || tHud("routeUnknown")],
+      [e.hopUpstreamNode, routeModelEvidence(upstreamModel, "routeUnknown")],
+      [e.hopResponseNode, routeModelEvidence(responseModel, "routeNotReported")]
+    ]) {
+      setTextIfChanged(node, text);
+      node.title = text;
+    }
 
     setTextIfChanged(e.hopReason, conciseReason);
     setClassFlag(e.hopReason, "is-hidden", !conciseReason);
-    setClassFlag(e.hopBox, "is-hidden", !(hopStrat || carrierText || quotaText || compactModelText || conciseReason || hasModelRemap));
-
-    setModelChainRow(e.mcReqRow, hasModelRemap && showReq, reqModel);
-    setModelChainRow(e.mcRunRow, hasModelRemap && showRun, runModel);
-    setModelChainRow(e.mcUpRow, hasModelRemap && showUp, upModel);
-    setModelChainRow(e.mcRespRow, hasModelRemap && showResp, respModel);
-    setClassFlag(e.modelChainBox, "is-hidden", !hasModelRemap);
+    setClassFlag(e.hopBox, "is-hidden", !(stratLabel || carrierText || quotaText || displayModel || upstreamModel || responseModel || conciseReason));
 
     setTextIfChanged(e.foldRouteStrat, stratLabel);
     setClassFlag(e.foldRouteStrat, "is-hidden", !stratLabel);
@@ -305,7 +284,7 @@
     var hasFoldTop = Boolean(stratLabel || carrierText || quotaText);
     setClassFlag(e.foldRouteTop, "is-hidden", !hasFoldTop);
     setTextIfChanged(e.foldRouteModel, displayModel);
-    e.foldRouteModel.title = modelFullTitle || displayModel || "";
+    e.foldRouteModel.title = displayModel;
     setClassFlag(e.foldRouteModel, "is-hidden", !displayModel);
     var hasFoldAny = Boolean(hasFoldTop || displayModel);
     setTextIfChanged(e.foldRouteEmpty, hasFoldAny ? "" : "-");

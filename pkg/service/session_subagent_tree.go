@@ -198,22 +198,22 @@ func mergeSubagentTreeActivities(
 		if m := strings.TrimSpace(row.ModelID); m != "" {
 			wn.node.ModelID = m
 		}
-		if ident := parseActivityModelIdentityJSON(row.ModelIdentityJSON); ident.RequestedModelID != nil && strings.TrimSpace(*ident.RequestedModelID) != "" {
-			wn.node.RequestedModelID = strings.TrimSpace(*ident.RequestedModelID)
+		ident := parseActivityModelIdentityJSON(row.ModelIdentityJSON)
+		wn.node.RequestedModelID = strings.TrimSpace(derefStr(ident.RequestedModelID))
+		wn.node.DisplayModel = hud.CompactModelLabel("", row.ModelID, derefStr(ident.ProviderModelID), derefStr(ident.ResponseModelID), derefStr(ident.DisplayName), "")
+		if profile := ident.ReasoningProfile; wn.node.DisplayModel != "" && profile != nil && profile.Level != nil {
+			wn.node.DisplayModel = model.FormatActivityModelLabel(wn.node.DisplayModel, *profile.Level)
 		}
-		if extra := hud.ParseExtraSubagentMeta(row.ExtraMetadataJSON); extra.SubagentTask != "" || extra.TypeName != "" || extra.Role != "" || extra.PolicyMatch != "" {
-			if wn.node.Task == "" && extra.SubagentTask != "" {
-				wn.node.Task = extra.SubagentTask
-			}
-			if wn.node.TypeName == "" && extra.TypeName != "" {
-				wn.node.TypeName = extra.TypeName
-			}
-			if wn.node.Role == "" && extra.Role != "" {
-				wn.node.Role = extra.Role
-			}
-			if extra.PolicyMatch != "" {
-				wn.node.PolicyMatch = extra.PolicyMatch
-			}
+		extra := hud.ParseExtraSubagentMeta(row.ExtraMetadataJSON)
+		wn.node.PolicyMatch = extra.PolicyMatch
+		if wn.node.Task == "" {
+			wn.node.Task = extra.SubagentTask
+		}
+		if wn.node.TypeName == "" {
+			wn.node.TypeName = extra.TypeName
+		}
+		if wn.node.Role == "" {
+			wn.node.Role = extra.Role
 		}
 		if wn.node.SourceKind == "" || wn.node.SourceKind == "disk" {
 			wn.node.SourceKind = "gateway"
@@ -280,18 +280,15 @@ func mergeSubagentTreeInFlight(
 		if mid := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.UpstreamModelID, sess.ResponseModelID, sess.RequestedModelID, sess.ModelName); mid != "" {
 			wn.node.ModelID = mid
 		}
-		if reqMid := strings.TrimSpace(sess.RequestedModelID); reqMid != "" && wn.node.RequestedModelID == "" {
-			wn.node.RequestedModelID = reqMid
-		}
+		wn.node.DisplayModel = hud.BuildRoutingFromSession(&sess, "", lang).DisplayModel
+		wn.node.RequestedModelID = strings.TrimSpace(sess.RequestedModelID)
 		if wn.node.TypeName == "" && sess.SubagentTypeName != "" {
 			wn.node.TypeName = sess.SubagentTypeName
 		}
 		if wn.node.Role == "" && sess.SubagentRole != "" {
 			wn.node.Role = sess.SubagentRole
 		}
-		if sess.SubagentPolicyMatch != "" {
-			wn.node.PolicyMatch = sess.SubagentPolicyMatch
-		}
+		wn.node.PolicyMatch = sess.SubagentPolicyMatch
 		if wn.node.Task == "" && sess.SubagentTask != "" {
 			wn.node.Task = sess.SubagentTask
 		}
@@ -352,7 +349,9 @@ func finalizeSubagentTree(
 			}
 		}
 		wn.node.RoleBucket = model.ClassifySubagentRoleBucket(wn.node.TypeName, wn.node.Role)
-		wn.node.DisplayModel = hud.StripModelPrefix(hud.CompactModelLabel("", wn.node.ModelID, wn.node.ModelID, "", "", wn.node.ModelID))
+		if wn.node.DisplayModel == "" {
+			wn.node.DisplayModel = hud.CompactModelLabel("", "", "", "", "", wn.node.ModelID)
+		}
 		if wn.node.ParentID == "" {
 			wn.node.ParentID = convID
 		}

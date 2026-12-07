@@ -56,31 +56,24 @@
     pipeRow.appendChild(pipeLeft);
     pipeRow.appendChild(hopQuotaNode);
 
-    var pipeSub = el("div", "agy-studio-hud-pipe-sub is-hidden");
-    var pipeShortReason = el("span", "agy-studio-hud-pipe-short-reason is-hidden", "");
-    var hopModelNode = el("span", "agy-studio-hud-hop-node is-mono is-hidden", "");
-    pipeSub.appendChild(pipeShortReason);
-    pipeSub.appendChild(hopModelNode);
-
-    var hopReason = el("div", "agy-studio-hud-hop-reason is-hidden", "");
-    var modelChainBox = el("div", "agy-studio-hud-model-chain is-hidden");
-    var mcReqRow = createModelChainRow("chainReq");
-    var mcRunRow = createModelChainRow("chainRun");
-    var mcUpRow = createModelChainRow("chainUp");
-    var mcRespRow = createModelChainRow("chainResp");
-    modelChainBox.appendChild(mcReqRow.row);
-    modelChainBox.appendChild(mcRunRow.row);
-    modelChainBox.appendChild(mcUpRow.row);
-    modelChainBox.appendChild(mcRespRow.row);
+    function appendModelRow(labelKey, valueClass) {
+      var row = el("div", "agy-studio-hud-pipe-sub");
+      var value = el("span", "agy-studio-hud-hop-node " + valueClass);
+      row.appendChild(bindI18n(el("span"), labelKey));
+      row.appendChild(value);
+      hopBox.appendChild(row);
+      return value;
+    }
 
     hopBox.appendChild(pipeRow);
-    hopBox.appendChild(pipeSub);
+    var hopModelNode = appendModelRow("routeModelLabel", "is-model");
+    var hopUpstreamNode = appendModelRow("routeUpstream", "is-upstream");
+    var hopResponseNode = appendModelRow("routeResponse", "is-response");
+    var hopReason = el("div", "agy-studio-hud-hop-reason is-hidden", "");
     hopBox.appendChild(hopReason);
-    hopBox.appendChild(modelChainBox);
     return {
       perfPop, perfOriginBadge, perfScopeBadge, hopBox, pipeRow, hopStratNode, hopAccNode,
-      hopQuotaNode, pipeSub, hopModelNode, pipeShortReason, hopReason, modelChainBox,
-      mcReqRow, mcRunRow, mcUpRow, mcRespRow
+      hopQuotaNode, hopModelNode, hopUpstreamNode, hopResponseNode, hopReason
     };
   }
 
