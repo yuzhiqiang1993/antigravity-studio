@@ -84,6 +84,9 @@ func BuildMetrics(
 			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
 		}
 	}
+	if out.Context != nil && cfgStore != nil {
+		out.Context.ModelDisplayName = hudContextModelName(out.Context.ModelID, cfgStore.ReadOnlySnapshot())
+	}
 	out.Subagents = subagents
 	out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, convID, out, nowMs/1000)
 	if out.Performance != nil && inFlightSubTokens > 0 {

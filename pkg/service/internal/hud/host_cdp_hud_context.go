@@ -15,6 +15,29 @@ import (
 
 var hudDOMContextWindowPattern = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([kKmM])$`)
 
+var hudBYOKCatalogID = regexp.MustCompile(`^byok-(.+)-[0-9a-f]{8}(-.*)?$`)
+
+func hudContextModelName(id string, cfg *model.AppConfig) string {
+	key := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "models/")
+	if key == "" {
+		return ""
+	}
+	if cfg != nil {
+		for _, v := range cfg.ModelRouteVariants {
+			if strings.EqualFold(key, v.CatalogModelID) || strings.EqualFold(key, v.VariantID) || strings.EqualFold(key, v.RuntimeModelID) {
+				if name := strings.TrimSpace(v.DisplayName); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	// 已删除的 BYOK 配置仍可能出现在历史会话中。
+	if parts := hudBYOKCatalogID.FindStringSubmatch(key); parts != nil {
+		return parts[1] + parts[2]
+	}
+	return ""
+}
+
 func buildGatewayContextMetrics(
 	cfgStore *store.ConfigStore,
 	catalogProbe *catalog.Probe,

@@ -531,7 +531,8 @@ test('HUD context popover renders stacked segments, Free row, and dual-pool Gemi
         mcp_tokens: 8000,
         skills_tokens: 4000,
         messages_tokens: 336000,
-        model_id: 'gemini-4-neon-high',
+        model_id: 'byok-gpt-6-2-astra-ed9e8edc-max',
+        model_display_name: 'GPT-6.2-Astra Max',
       },
       performance: { status: 'ok', input_tokens: 384000, output_tokens: 600 },
       quota: {
@@ -555,6 +556,7 @@ test('HUD context popover renders stacked segments, Free row, and dual-pool Gemi
   env.flushRAF();
 
   const ctxPop = hud.querySelector('.agy-studio-hud-ctx-pop');
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-model').textContent, 'GPT-6.2-Astra Max');
   assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-pct').textContent, '75% used');
   assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-ratio').textContent, '384K / 512K');
 
