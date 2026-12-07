@@ -149,7 +149,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
 
   const compactModelNode = (
     <CompactRouteValue tooltip={modelTooltipText} tone="text-[var(--studio-text-accent)]">
-      {meta.activeModel ? highlight(meta.activeModel) : null}
+      {meta.activeModel ? <span tabIndex={0} aria-description={modelTooltipText}>{highlight(meta.activeModel)}</span> : null}
     </CompactRouteValue>
   );
   const compactAccountNode = (

@@ -1,3 +1,5 @@
+import { isInternalModelIdentifier, readableModelName } from './modelDisplayName';
+import { stripDisplayLevelSuffix } from '../topology/overviewQuotaAggregator';
 import type { ModelLatencyStat } from './types';
 import type { ModelLatencyOverview } from '../../types/ipc';
 import {
@@ -43,7 +45,6 @@ export interface LatencyLogLike {
 export interface ResolvedModelIdentity {
   primaryModelId: string;
   displayName?: string | null;
-  detailedDisplayName?: string | null;
 }
 
 /** 解析 `model_identity_json`。 */
@@ -52,19 +53,17 @@ export function resolveModelIdentity(log: LatencyLogLike): ResolvedModelIdentity
   if (raw && raw.trim() !== '') {
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const primary =
-        pickString(parsed.primaryModelId) ??
-        pickString(parsed.primary_model_id) ??
-        pickString(parsed.runtimeModelId) ??
-        pickString(parsed.runtime_model_id);
+      const ids = [parsed.primaryModelId, parsed.primary_model_id, parsed.canonicalModelId, parsed.canonical_model_id,
+        parsed.upstreamModelId, parsed.upstream_model_id, parsed.catalogModelId, parsed.catalog_model_id,
+        parsed.providerModelId, parsed.provider_model_id, parsed.requestedModelId, parsed.requested_model_id,
+        parsed.runtimeModelId, parsed.runtime_model_id, log.model_id].map(pickString);
+      const primary = ids.find((id) => id && !isInternalModelIdentifier(id)) || ids.find(Boolean);
       if (primary) {
-        return {
-          primaryModelId: primary,
-          displayName:
-            pickString(parsed.displayName) ?? pickString(parsed.display_name) ?? null,
-          detailedDisplayName:
-            pickString(parsed.detailedDisplayName) ?? pickString(parsed.detailed_display_name) ?? null,
-        };
+        const base = [parsed.displayName, parsed.display_name].map(pickString).find((v) => v && !isInternalModelIdentifier(v));
+        const detail = pickString(parsed.detailedDisplayName) || pickString(parsed.detailed_display_name);
+        const label = base || detail || '';
+        const displayName = !base || parsed.reasoning_profile || parsed.reasoningProfile ? stripDisplayLevelSuffix(label) : label;
+        return { primaryModelId: primary.trim(), displayName: readableModelName('', displayName, null) || null };
       }
     } catch {
       // 身份 JSON 损坏时回落到 model_id
@@ -72,7 +71,7 @@ export function resolveModelIdentity(log: LatencyLogLike): ResolvedModelIdentity
   }
 
   const fallback = log.model_id?.trim();
-  if (fallback) return { primaryModelId: fallback, displayName: null, detailedDisplayName: null };
+  if (fallback) return { primaryModelId: fallback, displayName: null };
   return null;
 }
 
@@ -170,9 +169,6 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
     if (bucket) {
       bucket.logs.push(log);
       if (!bucket.identity.displayName && identity.displayName) bucket.identity.displayName = identity.displayName;
-      if (!bucket.identity.detailedDisplayName && identity.detailedDisplayName) {
-        bucket.identity.detailedDisplayName = identity.detailedDisplayName;
-      }
     } else {
       grouped.set(identity.primaryModelId, { identity, logs: [log] });
     }
@@ -199,7 +195,7 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
 
     stats.push({
       modelId,
-      displayName: identity.detailedDisplayName ?? identity.displayName ?? null,
+      displayName: identity.displayName ?? null,
       sampleCount: firstTokenList.length,
       averageFirstTokenMs,
       minFirstTokenMs,

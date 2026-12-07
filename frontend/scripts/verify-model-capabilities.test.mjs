@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readableModelName } from '../src/domain/model/modelDisplayName.ts';
 import {
   accountCapabilities,
   extractFeatureCapabilities,
@@ -446,4 +447,15 @@ test('advanced Gemini 4+ cohort, low-end Pro sonar/4.6 exclusion, raw notice too
     calculateDisplayAccounts(accounts, '', 'DEFAULT', 'ASC', quotas, null, 'GEMINI', now, { pinActive: false }).map((acc) => acc.id),
     ['b-healthy', 'a-restricted'],
   );
+});
+
+test('模型名称优先保留请求快照，旧记录可从精确配置或目录 ID 恢复', () => {
+  const catalog = 'byok-gpt-6-2-astra-ed9e8edc-max';
+  const runtime = 'MODEL_PLACEHOLDER_M995';
+  const config = { model_route_variants: [{ catalog_model_id: catalog, runtime_model_id: runtime, display_name: '重命名的模型 (Max)' }] };
+  assert.equal(readableModelName(catalog, 'GPT-6.2-Astra (High)', config), 'GPT-6.2-Astra (High)');
+  assert.equal(readableModelName(`models/${catalog}`, runtime, config), '重命名的模型 (Max)');
+  assert.equal(readableModelName(catalog, '', null), 'gpt-6-2-astra-max');
+  assert.equal(readableModelName(runtime, '', null), '');
+  assert.equal(readableModelName(catalog, '', null, false), '');
 });

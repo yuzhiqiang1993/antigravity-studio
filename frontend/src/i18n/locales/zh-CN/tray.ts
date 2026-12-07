@@ -66,7 +66,6 @@ export const ZH_TRAY = {
   trayDispatchFetchError: '拉取异常',
   trayDispatchDetailHost: '宿主账号',
   trayDispatchDetailServing: '调度账号',
-  trayDispatchDetailRequested: '请求模型',
   trayDispatchDetailResponse: '实际响应',
   trayDispatchDetailTokens: '消耗 Token',
   trayDispatchDetailDuration: '响应耗时',

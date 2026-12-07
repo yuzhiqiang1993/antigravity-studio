@@ -1,3 +1,4 @@
+import { readableModelName } from '../../domain/model/modelDisplayName';
 import React, { useState, useCallback } from 'react';
 import { UsageTrendChart } from './components/UsageTrendChart';
 import { UsageKpiGrid } from './components/UsageKpiGrid';
@@ -43,7 +44,7 @@ export const UsageScreen: React.FC = () => {
 
   const handleOpenPricingModal = useCallback((bucket: UsageModelBucket) => {
     setPricingTarget({
-      title: bucket.display_name || bucket.id,
+      title: readableModelName(bucket.id, bucket.display_name, null) || '—',
       modelId: bucket.id,
       targetKey: bucket.pricing_target_key || bucket.id,
       responseKey: bucket.pricing_response_key || undefined,

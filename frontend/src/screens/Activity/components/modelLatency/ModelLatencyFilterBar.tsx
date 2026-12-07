@@ -5,6 +5,7 @@ import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
 import { StudioTextField } from '../../../../components/ui/StudioTextField';
 import { StudioChipTrigger, StudioDropdownMenu } from '../../../../components/ui/StudioMenu';
 import { StudioTooltip } from '../../../../components/ui/StudioTooltip';
+import { modelDisplayName } from './latencyDialogHelpers';
 import { fillTemplate } from '../../../../domain/model/providerUtils';
 import {
   cleanModelId,
@@ -306,8 +307,7 @@ function ModelSelectOptionRow({
   onHover: (hovering: boolean) => void;
   onToggle: () => void;
 }) {
-  const cleanedId = cleanModelId(stat.modelId);
-  const label = stat.displayName?.trim() || cleanedId;
+  const label = modelDisplayName(stat);
   return (
     <button
       type="button"
@@ -340,7 +340,7 @@ function ModelSelectOptionRow({
         >
           {selected && <Check size={9.5} strokeWidth={3.2} color="#FFFFFF" />}
         </span>
-        <span className="truncate" title={label !== cleanedId ? `${label} · ${cleanedId}` : label}>
+        <span className="truncate" title={label}>
           {label}
         </span>
       </span>

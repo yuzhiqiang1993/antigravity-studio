@@ -230,7 +230,7 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
   const displayAccount = rawAccountLabel
     ? (isPrivacy && card.isOfficial ? maskOverviewEmail(rawAccountLabel) : rawAccountLabel)
     : (card.isOfficial ? s.overviewOfficialDirect : (clientNames[0] || s.overviewOfficialDirect));
-  const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
+  const modelLabel = composeModelLabel(card.modelName, card.inferenceTier) || (language === 'en-US' ? 'Unknown model' : '未知模型');
   const clientLabel = clientNames.join(', ');
   const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
   const phaseBadgeClass = phaseBadge(card);

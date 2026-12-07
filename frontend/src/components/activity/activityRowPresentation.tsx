@@ -1,3 +1,4 @@
+import { modelRouteDetails } from '../../domain/model/modelRouteDetails';
 import React from 'react';
 import { AppWindow, Braces, Code2, Monitor, Terminal, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -244,7 +245,6 @@ export interface ActivityRowVisualMeta {
   accountLabel: string | null | undefined;
   activeModel: string;
   showRelayedHost: boolean;
-  isUpstreamDifferent: boolean;
   hasCacheCell: boolean;
   hasAnyUsage: boolean;
   spineDotClass: string;
@@ -310,18 +310,13 @@ export function resolveActivityRowVisualMeta(
   const cacheHitTone = resolveCacheHitToneClass(hasCacheHit ? item.cacheHitPct : null);
 
   const accountLabel = item.isOfficial ? item.routedAccount : item.providerName;
-  const activeModel = item.upstreamModel || item.displayModel;
+  const activeModel = item.displayModel;
   const showRelayedHost = Boolean(
     item.isOfficial &&
       item.isRelayed &&
       item.hostAccount &&
       item.routedAccount &&
       item.hostAccount !== item.routedAccount,
-  );
-  const isUpstreamDifferent = Boolean(
-    item.upstreamModel &&
-      item.upstreamModel.replace(/^models\//i, '').toLowerCase() !==
-        item.displayModel.replace(/^models\//i, '').toLowerCase(),
   );
   const hasCacheCell = Boolean(item.compressionSummary) || hasCacheHit;
   const hasAnyUsage = hasIn || hasOut || hasCacheCell || Boolean(item.costLabel);
@@ -374,7 +369,6 @@ export function resolveActivityRowVisualMeta(
     accountLabel,
     activeModel,
     showRelayedHost,
-    isUpstreamDifferent,
     hasCacheCell,
     hasAnyUsage,
     spineDotClass,
@@ -427,10 +421,7 @@ export function buildCompactRowTooltips(
   meta: ActivityRowVisualMeta,
   en: boolean,
 ) {
-  const modelTooltipText =
-    meta.isUpstreamDifferent && item.upstreamModel
-      ? `${en ? 'Model route' : '模型路由'}: ${item.displayModel} → ${item.upstreamModel}${item.modelTooltip ? `\n${item.modelTooltip}` : ''}`
-      : item.modelTooltip || meta.activeModel || '';
+  const modelTooltipText = item.modelRoute ? modelRouteDetails(item.modelRoute, en) : meta.activeModel;
 
   const accountChain = meta.showRelayedHost
     ? `${item.hostAccount} → ${meta.accountLabel}`

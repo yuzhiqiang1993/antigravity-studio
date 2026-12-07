@@ -220,6 +220,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         log={log}
         purposeMeta={purposeMeta}
         routeMeta={routeMeta}
+        isDebugMode={isDebugMode}
         isPrivacyMode={isPrivacyMode}
         en={en}
         label={label}

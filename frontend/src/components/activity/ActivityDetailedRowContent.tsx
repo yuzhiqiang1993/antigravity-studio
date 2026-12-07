@@ -1,5 +1,7 @@
 import React from 'react';
 import { Minimize2 } from 'lucide-react';
+import { modelRouteDetails } from '../../domain/model/modelRouteDetails';
+import { readableModelName } from '../../domain/model/modelDisplayName';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
@@ -168,45 +170,19 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
   );
 }
 
-function ModelRoute({ item, meta, highlight, showModelOnFirstRow }: ActivityDetailedRowContentProps) {
+function ModelRoute({ item, meta, en, highlight, showModelOnFirstRow }: ActivityDetailedRowContentProps) {
   const modelTargetClass = `${showModelOnFirstRow ? 'min-w-0 shrink' : 'shrink-0'} max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[480px] overflow-hidden`;
-  return item.displayModel || meta.activeModel ? (
-    meta.isUpstreamDifferent && item.upstreamModel ? (
-      <>
-        <StudioTooltip
-          position="above"
-          maxWidth={480}
-          className="min-w-[24px] shrink-[99] overflow-hidden"
-          text={item.modelTooltip || item.displayModel || meta.activeModel}
-        >
-          <span className="truncate text-[var(--studio-text-tertiary)]">
-            {highlight(item.displayModel)}
-          </span>
-        </StudioTooltip>
-        <span className="text-[var(--studio-text-muted)] font-bold shrink-0">→</span>
-        <StudioTooltip
-          position="above"
-          maxWidth={480}
-          className={modelTargetClass}
-          text={item.modelTooltip || item.upstreamModel}
-        >
-          <span className="truncate font-semibold text-[var(--studio-text-accent)]">
-            {highlight(item.upstreamModel)}
-          </span>
-        </StudioTooltip>
-      </>
-    ) : (
-      <StudioTooltip
-        position="above"
-        maxWidth={480}
-        className={modelTargetClass}
-        text={item.modelTooltip || item.displayModel || meta.activeModel}
-      >
-        <span className="truncate font-semibold text-[var(--studio-text-accent)]">
-          {highlight(item.displayModel || meta.activeModel)}
-        </span>
-      </StudioTooltip>
-    )
+  const route = item.modelRoute;
+  const response = readableModelName('', route?.response || '', null);
+  const showResponse = !!route?.requested && !!response && response.toLowerCase() !== route.requested.toLowerCase();
+  const tooltip = route ? modelRouteDetails(route, en) : meta.activeModel;
+  return meta.activeModel ? (
+    <StudioTooltip position="above" maxWidth={480} className={modelTargetClass} text={tooltip}>
+      <span aria-description={tooltip} tabIndex={0} className="truncate font-semibold text-[var(--studio-text-accent)]">
+        {highlight(meta.activeModel)}
+        {showResponse && <span className="text-[var(--studio-text-secondary)]"> → {highlight(response)}</span>}
+      </span>
+    </StudioTooltip>
   ) : null;
 }
 

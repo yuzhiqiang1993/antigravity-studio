@@ -2,7 +2,6 @@ import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { TickerAttribution } from '../topology/tickerAttribution';
 import { resolveModelContextProfile } from '../model/contextWindow';
-import { readableModelName } from '../model/modelDisplayName';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
 import { parseCompressionState, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
@@ -231,21 +230,9 @@ function resolveTickerMetrics(
 }
 
 export function buildStreamRowFromTickerDispatch(params: TickerRowParams): ActivityStreamRowItem {
-  const { dispatch, rawLog, en, modelConfig } = params;
+  const { dispatch, rawLog } = params;
   const purpose = rawLog ? parseActivityPurposeDetail(rawLog) : null;
-  const modelDisplay = readableModelName(
-    dispatch.requestedModel || dispatch.runtimeModel,
-    dispatch.official && dispatch.requestedModel ? dispatch.requestedModel : dispatch.displayModel,
-    modelConfig,
-  );
   const upstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '').replace(/^models\//i, '').trim();
-  const modelTooltip = [
-    `${en ? 'Requested model' : '请求模型'}: ${dispatch.requestedModel || modelDisplay}`,
-    dispatch.runtimeModel && `${en ? 'Configured mapping' : '配置映射'}: ${dispatch.runtimeModel}`,
-    dispatch.upstreamModel && `${en ? 'Sent upstream' : '实际发往'}: ${dispatch.upstreamModel}`,
-    dispatch.responseModel && `${en ? 'Reported upstream' : '实际响应'}: ${dispatch.responseModel}`,
-  ].filter(Boolean).join('\n');
-
   return {
     id: dispatch.id,
     ...resolveTickerStatus(params),
@@ -256,9 +243,13 @@ export function buildStreamRowFromTickerDispatch(params: TickerRowParams): Activ
     isSubagent: dispatch.isSubagent,
     ...resolveRowSessionFields({ ...params, log: rawLog, purpose, live: dispatch }),
 
-    displayModel: modelDisplay,
+    displayModel: dispatch.displayModel,
+    modelRoute: {
+      requested: dispatch.requestedModelLabel,
+      upstream: dispatch.upstreamModel,
+      response: dispatch.responseModel,
+    },
     upstreamModel: upstreamModel || undefined,
-    modelTooltip,
     ...resolveTickerRoute(params),
     ...resolveTickerMetrics(params, upstreamModel, purpose),
 

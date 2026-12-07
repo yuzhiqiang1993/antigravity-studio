@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import type { ActivityLog } from '../../../types';
+import type { ActivityLog, AppConfig } from '../../../types';
 import { ActivityDetailDialog } from '../../../components/activity/ActivityDetailDialog';
 import { isPhaseInFlight, type TopologySession } from '../../../domain/topology/types';
 import { useTickerQueue } from '../hooks/useTickerQueue';
@@ -81,6 +81,7 @@ function useDispatchQueue(
   logMap: Map<string, ActivityLog>,
   isCollapsed: boolean,
   isHovered: boolean,
+  config: AppConfig | null,
 ) {
   const liveIds = useMemo(
     () =>
@@ -92,8 +93,8 @@ function useDispatchQueue(
     [activeSessions],
   );
   const candidates = useMemo(
-    () => buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy),
-    [activeSessions, recentLogs, language, isPrivacy],
+    () => buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy, config),
+    [activeSessions, recentLogs, language, isPrivacy, config],
   );
   const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, isCollapsed, {
     pauseAdvance: isHovered,
@@ -147,6 +148,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
     logMap,
     isCollapsed,
     isTickerHovered,
+    config,
   );
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(
     recentLogs,

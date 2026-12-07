@@ -30,6 +30,23 @@ const emptySummary = {
   maxAvgDuration: 1,
 };
 
+test('latency groups keep the model name across different observed reasoning levels', () => {
+  for (const nameField of ['detailed_display_name', 'display_name']) {
+    const samples = ['Max', 'Low'].map((level) => log({
+      model_id: 'byok-auto-slot', duration_ms: 200,
+      model_identity_json: JSON.stringify({
+        runtime_model_id: 'MODEL_PLACEHOLDER_SLOT', canonical_model_id: 'model-a',
+        [nameField]: `Model A (${level})`, reasoning_profile: { level: level.toLowerCase() },
+      }),
+    }));
+    const stats = calculateModelLatencyStats(samples);
+    assert.equal(stats.length, 1);
+    assert.equal(stats[0].modelId, 'model-a');
+    assert.equal(stats[0].displayName, 'Model A');
+    assert.equal(stats[0].totalRequests, 2);
+  }
+});
+
 test('empty summaries retain their missing-value and scale defaults', () => {
   assert.deepEqual(summarizeModelLatencyStats(null), emptySummary);
   assert.deepEqual(summarizeModelLatencyStats(null, []), emptySummary);

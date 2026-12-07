@@ -1,3 +1,4 @@
+import { readableModelName } from '../../../domain/model/modelDisplayName';
 import type { useUsageQuery } from '../hooks/useUsageQuery';
 import type { CustomDateRange } from '../../../types/ipc';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -129,12 +130,12 @@ function UsageModelFilter({
       .filter((id) => id !== 'all' && !availIds.has(id))
       .map((id) => ({
         id,
-        label: knownModelNames[id] || id,
+        label: readableModelName(id, knownModelNames[id] || '', null) || '—',
         trailingText: '0 calls',
       }));
     const current = avail.map((m) => ({
       id: m.id,
-      label: m.display_name || m.id,
+      label: readableModelName(m.id, m.display_name, null) || '—',
       trailingText: m.call_count > 0 ? `${m.call_count} calls` : '0 calls',
     }));
     return [...missingSelected, ...current];

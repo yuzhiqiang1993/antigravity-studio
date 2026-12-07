@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ActivityLog } from '../../types';
+import { readableModelName } from '../../domain/model/modelDisplayName';
 import { formatDateTime } from '../../utils/format';
 import { accountPoolStrategyLabel } from '../../domain/quota/accountPoolStrategy';
 import { displayActivityEmail } from '../../domain/activity/displayPrivacy';
@@ -21,20 +22,46 @@ function renderAccountValue(
   );
 }
 
+function ModelRouteRows({ routeMeta, en, isDebugMode }: {
+  routeMeta: ReturnType<typeof resolveActivityRouteMeta>;
+  en: boolean;
+  isDebugMode: boolean;
+}) {
+  const { modelRoute, requestedModel, responseModel } = routeMeta;
+  const missingModel = en ? 'Not recorded' : '未记录';
+  const sentModel = readableModelName('', modelRoute.upstream, null);
+  const reportedModel = readableModelName('', modelRoute.response, null);
+  return (
+    <>
+      {(modelRoute.requested || modelRoute.upstream || modelRoute.response) && (
+        <>
+          <DetailRow name={en ? 'Requested model' : '调用模型'} value={modelRoute.requested || missingModel} mono />
+          {sentModel && <DetailRow name={en ? 'Sent to provider' : '发给服务商'} value={sentModel} mono />}
+          <DetailRow name={en ? 'Response model' : '实际响应模型'} value={reportedModel || missingModel} mono />
+        </>
+      )}
+      {isDebugMode && requestedModel && requestedModel !== modelRoute.requested && (
+        <DetailRow name={en ? 'Request model ID' : '请求模型 ID'} value={requestedModel} mono />
+      )}
+      {isDebugMode && responseModel && responseModel !== reportedModel && (
+        <DetailRow name={en ? 'Response model ID' : '响应模型 ID'} value={responseModel} mono />
+      )}
+    </>
+  );
+}
+
 /** 3. 路由与调用信息板块 */
 export const ActivityRouteSection: React.FC<{
   log: ActivityLog;
   purposeMeta: ReturnType<typeof resolveActivityPurposeMeta>;
   routeMeta: ReturnType<typeof resolveActivityRouteMeta>;
   isPrivacyMode: boolean;
+  isDebugMode: boolean;
   en: boolean;
   label: (key: string, fallback: string) => string;
-}> = ({ log, purposeMeta, routeMeta, isPrivacyMode, en, label }) => {
+}> = ({ log, purposeMeta, routeMeta, isPrivacyMode, isDebugMode, en, label }) => {
   const { purpose, sessionTitle, compressionText, toolName, actionText } = purposeMeta;
   const {
-    targetModel,
-    requestedModel,
-    responseModel,
     strategy,
     isDifferentAccount,
     routeStatusKey,
@@ -43,13 +70,14 @@ export const ActivityRouteSection: React.FC<{
     decisionReasonText,
   } = routeMeta;
 
+  const displayPath = isDebugMode ? log.path : log.path?.replace(/(\/models\/)[^/:?#]+/i, '$1{model}');
   const displayEmail = (email?: string | null) =>
     displayActivityEmail(email, isPrivacyMode, label('activityDetailOfficialAccount', '官方直连'));
 
   return (
     <SectionCard title={label('activityDetailRouteSection', '路由与调用信息')}>
       <DetailRow name={label('activityDetailMethod', '请求方法')} value={(log.method || '').toUpperCase()} mono />
-      <DetailRow name={label('activityDetailPath', '请求路径')} value={log.path} mono />
+      <DetailRow name={label('activityDetailPath', '请求路径')} value={displayPath} mono />
       <DetailRow name={label('activityDetailTimestamp', '发起时间')} value={formatDateTime(log.timestamp)} />
       <DetailRow name={label('activityDetailContextStateLabel', '上下文状态')} value={compressionText} />
       {toolName && <DetailRow name={label('activityDetailToolCall', '代理操作')} value={actionText} />}
@@ -134,13 +162,7 @@ export const ActivityRouteSection: React.FC<{
             : label('activityDetailForwardMode', '第三方服务商 (BYOK)')
         }
       />
-      {targetModel && <DetailRow name={label('activityDetailTargetModel', '目标模型')} value={targetModel} mono />}
-      {requestedModel && requestedModel !== targetModel && (
-        <DetailRow name={label('activityDetailRequestedModel', '请求模型')} value={requestedModel} mono />
-      )}
-      {responseModel && (
-        <DetailRow name={label('activityDetailResponseModel', '响应模型')} value={responseModel} mono />
-      )}
+      <ModelRouteRows routeMeta={routeMeta} en={en} isDebugMode={isDebugMode} />
       {!log.is_official_passthrough && log.provider_name && (
         <DetailRow name={label('activityDetailProvider', '服务商')} value={log.provider_name} />
       )}

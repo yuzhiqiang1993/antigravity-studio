@@ -81,7 +81,6 @@ export interface TrayCopy {
     fetchError: string;
     detailHost: string;
     detailServing: string;
-    detailRequested: string;
     detailResponse: string;
     detailTokens: string;
     detailDuration: string;
@@ -201,7 +200,6 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
       fetchError: t('trayDispatchFetchError'),
       detailHost: t('trayDispatchDetailHost'),
       detailServing: t('trayDispatchDetailServing'),
-      detailRequested: t('trayDispatchDetailRequested'),
       detailResponse: t('trayDispatchDetailResponse'),
       detailTokens: t('trayDispatchDetailTokens'),
       detailDuration: t('trayDispatchDetailDuration'),

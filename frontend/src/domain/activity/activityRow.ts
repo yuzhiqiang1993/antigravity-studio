@@ -1,6 +1,5 @@
 import type { AppConfig, ActivityLog } from '../../types';
-import { readableModelName } from '../model/modelDisplayName';
-import { parseModelIdentity, resolveLogModelLabel } from '../topology/types';
+import { requestedModelDisplayName, parseModelIdentity, resolveLogModelLabel } from '../topology/types';
 import { selectionReason } from './activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
 
@@ -22,19 +21,23 @@ export function activityModelSubtitle(
   config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null,
   en = false,
 ): string {
-  const identity = parseModelIdentity(log.model_identity_json);
-  const modelId = log.model_id || identity?.catalog_model_id || identity?.runtime_model_id ||
-    identity?.variant_id || identity?.provider_model_id || identity?.response_model_id || identity?.requested_model_id || '';
-  const label = readableModelName(modelId, resolveLogModelLabel(log) || modelId, config).trim();
+  const label = resolveLogModelLabel(log, config);
   const provider = log.provider_name?.trim() || '';
   if (label) return log.is_official_passthrough || (log.status_code === 0 && !provider)
     ? label : `${provider || (en ? 'Unknown provider' : '未知服务商')} / ${label}`;
   return log.is_official_passthrough ? (en ? 'Official' : '官方直连') : provider;
 }
 
-export function activityResponseModel(log: ActivityLog): string {
-  const identity = parseModelIdentity(log.model_identity_json);
-  return typeof identity?.response_model_id === 'string' ? identity.response_model_id.trim() : '';
+/** 仅用同一次调用的身份与转发记录构造模型链。绑定配置和响应不能补作调用证据。 */
+export function activityModelRoute(log: ActivityLog, config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null) {
+  const identity = { ...parseModelIdentity(log.extra_metadata_json), ...parseModelIdentity(log.model_identity_json) };
+  const upstream = identity.upstream_model_id?.trim() || '';
+  const response = identity.response_model_id?.trim() || '';
+  const requested = requestedModelDisplayName({
+    ...identity,
+    requested_model_id: identity.requested_model_id || log.model_id,
+  }, config);
+  return { requested, upstream, response };
 }
 
 export function activityRoutingReason(log: ActivityLog): string {

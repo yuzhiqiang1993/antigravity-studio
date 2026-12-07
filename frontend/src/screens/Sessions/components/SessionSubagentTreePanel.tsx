@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Bot, Copy, GitBranch, Loader2, RefreshCw } from 'lucide-react';
+import { readableModelName } from '../../../domain/model/modelDisplayName';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { StudioApi } from '../../../ipc/bindings';
 import type { SessionSubagentNode, SessionSubagentTree } from '../../../types/ipc';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
@@ -167,9 +169,11 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id:
   const copied = copiedKey === 'id';
   const indentPx = Math.max(0, Math.min(node.depth - 1, 5)) * 16;
   const title = node.role?.trim() || node.type_name?.trim() || node.id.slice(0, 8);
-  const actualModel = node.display_model?.trim() || node.model_id?.trim() || '';
-  const requestedModel = node.requested_model_id?.trim() || '';
-  const isRewritten = Boolean(requestedModel && node.model_id && requestedModel !== node.model_id);
+  const config = useConfigStore((state) => state.config);
+  const actualModel = readableModelName(node.model_id || '', node.display_model || '', config);
+  const requestedModel = readableModelName(node.requested_model_id || '', '', config);
+  const isRewritten = Boolean(node.policy_match && requestedModel && actualModel
+    && node.requested_model_id !== node.model_id && requestedModel !== actualModel);
   const statusBadge = resolveSubagentStatusBadge(node.status, node.action_label, t);
 
   const handleCopy = () => {

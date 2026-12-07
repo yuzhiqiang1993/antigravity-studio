@@ -138,7 +138,6 @@ export function buildActivityStreamLabels(s: I18nDictionary) {
     resetFirst: s.accountsPoolStrategyResetFirst || s.activityStrategyResetFirst,
     subagent: s.activityBadgeSubagent,
     subagentTitle: s.activityBadgeSubagentTitle,
-    upstreamModelTooltip: s.topologyTickerUpstreamModelTooltip,
     officialAccount: s.activityDefaultAccount,
     ...activityColumnLabels(s),
   };

@@ -398,9 +398,9 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
 
   // 复用 Overview 权威调度归因构建器（融合在途会话与最近已完成日志，按时间倒序）
   const allDispatches = useMemo(() => {
-    const items = buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy);
+    const items = buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy, appConfig);
     return [...items].reverse().slice(0, 20);
-  }, [activeSessions, recentLogs, language, isPrivacy]);
+  }, [activeSessions, recentLogs, language, isPrivacy, appConfig]);
 
   const errorCount = useMemo(
     () => allDispatches.filter((d) => d.statusTone === 'error').length,
@@ -446,7 +446,6 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
                 isExpanded={expandedId === dispatch.id}
                 isDark={isDark}
                 copy={copy}
-                appConfig={appConfig}
                 accountTierBadge={resolveDispatchTierBadge(dispatch)}
                 onToggle={() => setExpandedId(expandedId === dispatch.id ? null : dispatch.id)}
               />

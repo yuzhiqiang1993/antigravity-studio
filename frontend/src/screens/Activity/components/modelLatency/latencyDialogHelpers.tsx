@@ -17,9 +17,9 @@ export function modelLatencySearchText(stat: ModelLatencyStat): string {
   return `${stat.displayName ?? ''} ${stat.modelId} ${cleanModelId(stat.modelId)}`.toLowerCase();
 }
 
-/** 模型展示名（无友好名称时回落到清洗后的 id）。 */
+/** 仅展示统计视图已解析的名称。 */
 export function modelDisplayName(stat: ModelLatencyStat): string {
-  return stat.displayName?.trim() || cleanModelId(stat.modelId);
+  return stat.displayName?.trim() || '—';
 }
 
 /** 调用次数徽标文案（全部完成时省略完成数）。 */

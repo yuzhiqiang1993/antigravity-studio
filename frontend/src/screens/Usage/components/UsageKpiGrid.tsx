@@ -1,3 +1,4 @@
+import { readableModelName } from '../../../domain/model/modelDisplayName';
 import React from 'react';
 import { Zap, TrendingUp, ArrowDownToLine, ArrowUpFromLine, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
@@ -121,7 +122,7 @@ function UsageCostSummary({ stats, isEnglish }: UsageCostSummaryProps) {
     const pct = ((pricedCalls / totalCalls) * 100).toFixed(1).replace(/\.0$/, '');
     const unpricedModels = (stats.model_buckets ?? [])
       .filter((b) => !b.pricing_matched || b.pricing_status === 'unpriced')
-      .map((b) => b.display_name || b.id)
+      .map((b) => readableModelName(b.id, b.display_name, null))
       .filter(Boolean);
     const preview = unpricedModels.slice(0, 3).join(', ');
     const more = unpricedModels.length > 3 ? ` +${unpricedModels.length - 3}` : '';

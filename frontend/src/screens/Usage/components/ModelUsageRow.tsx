@@ -1,3 +1,4 @@
+import { readableModelName } from '../../../domain/model/modelDisplayName';
 import { SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import {
@@ -281,6 +282,7 @@ export function ModelUsageRow({
   colors,
 }: ModelUsageRowProps) {
   const { s } = useTranslation();
+  const modelName = readableModelName(b.id, b.display_name, null) || '—';
   const lookupOverride = (key?: string) =>
     key ? pricingOverrides?.[key] ?? pricingOverrides?.[key.toLowerCase()] : undefined;
   const activeOverride =
@@ -339,8 +341,8 @@ export function ModelUsageRow({
           >
             {idx + 1}
           </span>
-          <span className="text-sm font-bold text-[var(--studio-text-primary)] truncate transition-colors group-hover:text-[var(--studio-text-accent)]" title={b.id}>
-            {b.display_name || b.id}
+          <span className="text-sm font-bold text-[var(--studio-text-primary)] truncate transition-colors group-hover:text-[var(--studio-text-accent)]" title={modelName}>
+            {modelName}
           </span>
           {overrideBadgeLabel && (
             <span

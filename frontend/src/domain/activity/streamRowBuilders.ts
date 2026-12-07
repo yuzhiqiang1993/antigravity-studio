@@ -15,7 +15,7 @@ import {
   activityFirstOutputMs,
   activityGenerationTps,
   activityModelSubtitle,
-  activityResponseModel,
+  activityModelRoute,
   activityRoutingReason,
   activityThroughputTps,
   activityTimeParts,
@@ -130,7 +130,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
   const { isZero, ...status } = resolveLogStatus(params);
   const modelDisplay = activityModelSubtitle(log, modelConfig, en);
-  const upstream = activityResponseModel(log);
+  const modelRoute = activityModelRoute(log, modelConfig);
   const tokenTotal = activityTotalTokens(log);
   const ctxTokens = activityContextTokens(log);
   const genTps = activityGenerationTps(log);
@@ -172,11 +172,8 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     ...resolveRowSessionFields({ ...params, purpose, live: activeSession }),
 
     displayModel: modelDisplay,
-    upstreamModel: upstream || undefined,
-    modelTooltip: upstream && upstream !== modelDisplay
-      ? `${labels?.upstreamModelTooltip || (en ? 'Upstream actual model' : '上游实际模型')}: ${upstream}`
-      : undefined,
-
+    modelRoute,
+    upstreamModel: modelRoute.response || undefined,
     clientKind: clientInfo.kind,
     clientLabel: clientInfo.label,
     isOfficial: Boolean(log.is_official_passthrough || (isZero && !log.provider_name)),
@@ -205,7 +202,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 
     contextTokens: ctxTokens,
     contextLimitProfile: ctxTokens != null && ctxTokens > 0
-      ? resolveModelContextProfile([upstream, log.model_id], modelConfig, officialCatalog)
+      ? resolveModelContextProfile([modelRoute.response, modelRoute.upstream, log.model_id], modelConfig, officialCatalog)
       : undefined,
     contextBreakdown: parseContextBreakdownFromMetadata(log.extra_metadata_json),
 
