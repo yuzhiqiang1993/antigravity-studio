@@ -1,4 +1,6 @@
 import React from 'react';
+import { readableModelName } from '../../domain/model/modelDisplayName';
+import { stripDisplayLevelSuffix } from '../../domain/topology/types';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
@@ -15,13 +17,17 @@ import {
   resolveCompactGridLayout,
   type ActivityRowFrameProps,
   type ActivityRowVisualMeta,
+  type CompactAccountWidthTier,
   type CompactActionWidthTier,
+  type CompactRouteProfile,
 } from './activityStreamRowHelpers';
 
 export interface ActivityCompactRowContentProps extends ActivityRowFrameProps {
   isClustered: boolean;
   hasDatePrefix?: boolean;
   compactActionTier: CompactActionWidthTier;
+  compactRouteProfile: CompactRouteProfile;
+  compactAccountTier: CompactAccountWidthTier;
   renderSessionTitleNode: (showClientPrefix: boolean) => React.ReactNode;
 }
 
@@ -39,14 +45,74 @@ function CompactRouteValue({ tooltip, tone, maxWidth = 480, children }: {
   );
 }
 
-function CompactAccountValue({ item, meta, tooltip }: {
+function normalizeModelSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\b(?:extra|x)[ _-]?high\b/g, 'xhigh')
+    .replace(/[^a-z0-9/]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function isEquivalentModelLabel(requested: string, response: string): boolean {
+  const respSlug = normalizeModelSlug(response);
+  if (!respSlug) return true;
+  if (respSlug === normalizeModelSlug(requested)) return true;
+  const baseSlug = normalizeModelSlug(stripDisplayLevelSuffix(requested));
+  return Boolean(baseSlug) && respSlug === baseSlug;
+}
+
+function CompactModelValue({ item, meta, tooltip, highlight }: {
   item: ActivityStreamRowItem;
   meta: ActivityRowVisualMeta;
   tooltip: string;
+  highlight: (text: string) => React.ReactNode;
 }) {
+  if (!meta.activeModel) {
+    return <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>;
+  }
+  const response = readableModelName('', item.modelRoute?.response || '', null);
+  const requested = item.modelRoute?.requested || '';
+  const showResponse = Boolean(
+    requested &&
+      response &&
+      !isEquivalentModelLabel(requested, response) &&
+      !isEquivalentModelLabel(meta.activeModel, response),
+  );
+
+  return (
+    <StudioTooltip position="above" maxWidth={480} className="min-w-0 max-w-full overflow-hidden" text={tooltip}>
+      <span
+        tabIndex={0}
+        aria-description={tooltip}
+        className="inline-flex min-w-0 max-w-full items-baseline font-mono text-[13px]"
+      >
+        <span className="shrink-0 max-w-full truncate font-semibold text-[var(--studio-text-accent)]">
+          {highlight(meta.activeModel)}
+        </span>
+        {showResponse && (
+          <span className="hidden @[256px]/model:inline-flex min-w-0 flex-1 items-baseline overflow-hidden pl-1 text-[12px] font-medium text-[var(--studio-text-tertiary)]">
+            <span className="mr-1 shrink-0 text-[var(--studio-text-muted)]">→</span>
+            <span className="truncate">{highlight(response)}</span>
+          </span>
+        )}
+      </span>
+    </StudioTooltip>
+  );
+}
+
+function CompactAccountValue({ item, meta, tooltip, showByokBadge }: {
+  item: ActivityStreamRowItem;
+  meta: ActivityRowVisualMeta;
+  tooltip: string;
+  showByokBadge: boolean;
+}) {
+  const tone = item.isOfficial
+    ? 'text-[var(--studio-status-success)]'
+    : 'text-[var(--studio-text-primary)]';
   return (
     <div className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-      <CompactRouteValue tooltip={tooltip} tone="text-[var(--studio-status-success)]" maxWidth={520}>
+      <CompactRouteValue tooltip={tooltip} tone={tone} maxWidth={520}>
         {meta.accountLabel}
       </CompactRouteValue>
       {item.isOfficial && meta.accountLabel && (item.routedAccountId || item.routedAccountRaw) && (
@@ -55,6 +121,11 @@ function CompactAccountValue({ item, meta, tooltip }: {
           email={item.routedAccountRaw}
           size="xs"
         />
+      )}
+      {showByokBadge && (
+        <span className="inline-flex shrink-0 items-center rounded border px-1.5 py-[0.5px] font-sans text-[11px] font-semibold leading-tight studio-badge-neutral select-none">
+          BYOK
+        </span>
       )}
     </div>
   );
@@ -125,6 +196,8 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
   isLastInCluster,
   hasDatePrefix,
   compactActionTier,
+  compactRouteProfile,
+  compactAccountTier,
   displayTime,
   timeTitle,
   showClusteredSubagentBadge,
@@ -145,15 +218,22 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
     rowColClass,
     sublineHideClass,
     sessionOrderClass,
-  } = resolveCompactGridLayout(isClustered, effectiveHasDate, compactActionTier);
+  } = resolveCompactGridLayout(isClustered, effectiveHasDate, compactActionTier, compactAccountTier);
 
+  const isStandalone = !isClustered && !isFlatTimeline;
+  const showByokBadge = Boolean(
+    !item.isOfficial && meta.accountLabel && (compactRouteProfile === 'mixed' || isStandalone),
+  );
   const compactModelNode = (
-    <CompactRouteValue tooltip={modelTooltipText} tone="text-[var(--studio-text-accent)]">
-      {meta.activeModel ? <span tabIndex={0} aria-description={modelTooltipText}>{highlight(meta.activeModel)}</span> : null}
-    </CompactRouteValue>
+    <CompactModelValue item={item} meta={meta} tooltip={modelTooltipText} highlight={highlight} />
   );
   const compactAccountNode = (
-    <CompactAccountValue item={item} meta={meta} tooltip={accountTooltipText} />
+    <CompactAccountValue
+      item={item}
+      meta={meta}
+      tooltip={accountTooltipText}
+      showByokBadge={showByokBadge}
+    />
   );
 
   return (
@@ -189,7 +269,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
           </div>
         )}
 
-        <div className={`min-w-0 overflow-hidden ${rowColClass}`}>
+        <div className={`@container/model min-w-0 overflow-hidden ${rowColClass}`}>
           {compactModelNode}
         </div>
 

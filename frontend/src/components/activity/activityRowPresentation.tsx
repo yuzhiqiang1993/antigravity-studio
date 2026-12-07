@@ -7,6 +7,13 @@ import { maskActivitySessionId } from '../../domain/activity/displayPrivacy';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
 
 export type CompactActionWidthTier = 'compact' | 'status' | 'subagent';
+export type CompactRouteProfile = 'official' | 'byok' | 'mixed';
+export type CompactAccountWidthTier = 'narrow' | 'medium' | 'wide';
+
+export interface CompactRouteLayout {
+  profile: CompactRouteProfile;
+  accountTier: CompactAccountWidthTier;
+}
 
 const COMPACT_ACTION_STYLE_MAP: Record<CompactActionWidthTier, React.CSSProperties> = {
   compact: {
@@ -27,6 +34,44 @@ const COMPACT_ACTION_STYLE_MAP: Record<CompactActionWidthTier, React.CSSProperti
     '--act-lg': '174px',
     '--act-xl': '182px',
   } as React.CSSProperties,
+};
+
+const routeTrackVars = (
+  mdl: readonly [string, string, string, string],
+  acc: readonly [string, string, string, string],
+): React.CSSProperties => ({
+  '--mdl-sm': mdl[0], '--mdl-md': mdl[1], '--mdl-lg': mdl[2], '--mdl-xl': mdl[3],
+  '--acc-sm': acc[0], '--acc-md': acc[1], '--acc-lg': acc[2], '--acc-xl': acc[3],
+} as React.CSSProperties);
+
+const COMPACT_CLUSTER_ROUTE_TRACKS: Record<CompactAccountWidthTier, React.CSSProperties> = {
+  narrow: routeTrackVars(
+    ['minmax(132px,1fr)', 'minmax(164px,1fr)', 'minmax(196px,1fr)', 'minmax(224px,1fr)'],
+    ['minmax(76px,108px)', 'minmax(84px,118px)', 'minmax(92px,128px)', 'minmax(100px,144px)'],
+  ),
+  medium: routeTrackVars(
+    ['minmax(124px,1.22fr)', 'minmax(156px,1.32fr)', 'minmax(186px,1fr)', 'minmax(216px,1fr)'],
+    ['minmax(116px,0.85fr)', 'minmax(136px,0.86fr)', 'minmax(156px,210px)', 'minmax(172px,232px)'],
+  ),
+  wide: routeTrackVars(
+    ['minmax(122px,1fr)', 'minmax(160px,1.08fr)', 'minmax(188px,1.12fr)', 'minmax(216px,1.16fr)'],
+    ['minmax(136px,1.08fr)', 'minmax(164px,1.08fr)', 'minmax(204px,1.18fr)', 'minmax(228px,1.2fr)'],
+  ),
+};
+
+const COMPACT_TIMELINE_ROUTE_TRACKS: Record<CompactAccountWidthTier, React.CSSProperties> = {
+  narrow: routeTrackVars(
+    ['minmax(126px,1.12fr)', 'minmax(156px,1.18fr)', 'minmax(180px,1.15fr)', 'minmax(208px,1.18fr)'],
+    ['minmax(76px,108px)', 'minmax(84px,118px)', 'minmax(92px,128px)', 'minmax(100px,140px)'],
+  ),
+  medium: routeTrackVars(
+    ['minmax(116px,0.96fr)', 'minmax(144px,1fr)', 'minmax(168px,1.05fr)', 'minmax(192px,1.1fr)'],
+    ['minmax(116px,0.9fr)', 'minmax(136px,0.92fr)', 'minmax(152px,198px)', 'minmax(168px,220px)'],
+  ),
+  wide: routeTrackVars(
+    ['minmax(112px,0.92fr)', 'minmax(138px,0.96fr)', 'minmax(162px,1fr)', 'minmax(186px,1.05fr)'],
+    ['minmax(128px,1.05fr)', 'minmax(160px,1.12fr)', 'minmax(192px,1.12fr)', 'minmax(216px,1.18fr)'],
+  ),
 };
 
 /**
@@ -70,23 +115,80 @@ export function resolveCompactActionTier(
   return hasStatus ? 'status' : 'compact';
 }
 
+function weightedCarrierLength(label: string): number {
+  let width = 0;
+  for (const ch of label) {
+    width += ch.charCodeAt(0) > 0x7f ? 1.7 : 1;
+  }
+  return width;
+}
+
 /**
- * 精简模式网格列定义与断点解析：静态 Tailwind 类名保证 v4 编译识别，动态动作列宽通过 CSS 变量按档位注入；
- * 适度收紧模型列宽度占用，将更多横向空间让给账号（含等级徽章）与会话标题，并为 1280px+ / 1520px+ 大窗口保持舒展分布。
+ * 按当前组/表实际通道来源（纯官方 / 纯三方 / 混用）与最长承接名长度，
+ * 动态决定精简模式表头语义及「模型 / 账号或服务商」列宽档位。
+ */
+export function resolveCompactRouteLayout(
+  items: readonly Pick<ActivityStreamRowItem, 'isOfficial' | 'routedAccount' | 'routedAccountId' | 'routedAccountRaw' | 'providerName'>[],
+): CompactRouteLayout {
+  let hasOfficial = false;
+  let hasByok = false;
+  for (const item of items) {
+    if (item.isOfficial) hasOfficial = true;
+    else hasByok = true;
+  }
+  const profile: CompactRouteProfile = hasOfficial && hasByok
+    ? 'mixed'
+    : hasByok && !hasOfficial
+      ? 'byok'
+      : 'official';
+
+  let maxCarrierWidth = 0;
+  let hasNonEmptyCarrier = false;
+  for (const item of items) {
+    const rawLabel = (item.isOfficial ? item.routedAccount : item.providerName)?.trim() || '';
+    if (!rawLabel) continue;
+    hasNonEmptyCarrier = true;
+    let width = weightedCarrierLength(rawLabel);
+    if (item.isOfficial && (item.routedAccountId || item.routedAccountRaw)) {
+      width += 5;
+    } else if (!item.isOfficial && profile === 'mixed') {
+      width += 6;
+    }
+    if (width > maxCarrierWidth) maxCarrierWidth = width;
+  }
+
+  if (!hasNonEmptyCarrier) {
+    return { profile, accountTier: profile === 'byok' ? 'narrow' : 'medium' };
+  }
+  const accountTier: CompactAccountWidthTier =
+    maxCarrierWidth <= 12.5 ? 'narrow' : maxCarrierWidth <= 22 ? 'medium' : 'wide';
+  return { profile, accountTier };
+}
+
+/**
+ * 精简模式网格列定义与断点解析：静态 Tailwind 类名保证 v4 编译识别，
+ * 动作列与「模型 / 账号或服务商」列按组内实际内容通过 CSS 变量动态分档，表头与所有行严格对齐。
  */
 export function resolveCompactGridLayout(
   isCluster: boolean,
   hasDatePrefix: boolean,
   actionTier: CompactActionWidthTier = 'status',
+  accountTier: CompactAccountWidthTier = 'wide',
 ) {
   const effectiveTier = !isCluster && actionTier === 'subagent' ? 'status' : actionTier;
-  const gridStyle = COMPACT_ACTION_STYLE_MAP[effectiveTier];
+  const routeTracks = isCluster
+    ? COMPACT_CLUSTER_ROUTE_TRACKS[accountTier]
+    : COMPACT_TIMELINE_ROUTE_TRACKS[accountTier];
+  const gridStyle = {
+    ...COMPACT_ACTION_STYLE_MAP[effectiveTier],
+    ...routeTracks,
+  } as React.CSSProperties;
 
   if (isCluster) {
     return hasDatePrefix
       ? {
           gridClass:
-            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[1340px]:gap-x-3.5 @[1580px]:gap-x-4 @[880px]:grid-cols-[120px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_64px_46px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_74px_54px_64px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_80px_58px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_88px_62px_72px]',
+            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[1340px]:gap-x-3.5 @[1580px]:gap-x-4 @[880px]:grid-cols-[120px_var(--act-sm)_var(--mdl-sm)_var(--acc-sm)_48px_54px_64px_46px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_var(--mdl-md)_var(--acc-md)_58px_64px_74px_54px_64px] @[1340px]:grid-cols-[128px_var(--act-lg)_var(--mdl-lg)_var(--acc-lg)_64px_70px_80px_58px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_var(--mdl-xl)_var(--acc-xl)_70px_76px_88px_62px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[880px]:flex @[880px]:items-center',
@@ -95,7 +197,7 @@ export function resolveCompactGridLayout(
         }
       : {
           gridClass:
-            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[1280px]:gap-x-3.5 @[1520px]:gap-x-4 @[820px]:grid-cols-[76px_var(--act-sm)_minmax(96px,0.78fr)_minmax(128px,1.35fr)_48px_54px_64px_46px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(130px,0.85fr)_minmax(175px,1.4fr)_58px_64px_74px_54px_64px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(156px,220px)_minmax(220px,1fr)_64px_70px_80px_58px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(176px,250px)_minmax(240px,1fr)_70px_76px_88px_62px_72px]',
+            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[1280px]:gap-x-3.5 @[1520px]:gap-x-4 @[820px]:grid-cols-[76px_var(--act-sm)_var(--mdl-sm)_var(--acc-sm)_48px_54px_64px_46px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_var(--mdl-md)_var(--acc-md)_58px_64px_74px_54px_64px] @[1280px]:grid-cols-[84px_var(--act-lg)_var(--mdl-lg)_var(--acc-lg)_64px_70px_80px_58px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_var(--mdl-xl)_var(--acc-xl)_70px_76px_88px_62px_72px]',
           gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[820px]:flex @[820px]:items-center',
@@ -107,7 +209,7 @@ export function resolveCompactGridLayout(
   return hasDatePrefix
     ? {
         gridClass:
-          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(106px,1fr)_48px_54px_64px_46px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_64px_46px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_74px_52px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_80px_56px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_86px_60px_70px]',
+          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(106px,1fr)_48px_54px_64px_46px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(100px,1.22fr)_var(--mdl-sm)_var(--acc-sm)_48px_54px_64px_46px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(132px,1.28fr)_var(--mdl-md)_var(--acc-md)_56px_62px_74px_52px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(180px,1.35fr)_var(--mdl-lg)_var(--acc-lg)_62px_68px_80px_56px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(220px,1.45fr)_var(--mdl-xl)_var(--acc-xl)_68px_74px_86px_60px_70px]',
         gridStyle,
         headerColClass: 'hidden @[960px]:block',
         rowColClass: 'hidden @[960px]:flex @[960px]:items-center',
@@ -116,7 +218,7 @@ export function resolveCompactGridLayout(
       }
     : {
         gridClass:
-          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(106px,1fr)_48px_54px_64px_46px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(100px,1.22fr)_minmax(94px,0.7fr)_minmax(128px,1.15fr)_48px_54px_64px_46px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(132px,1.28fr)_minmax(112px,0.7fr)_minmax(164px,1.2fr)_56px_62px_74px_52px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(180px,1.35fr)_minmax(136px,190px)_minmax(195px,1.15fr)_62px_68px_80px_56px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(220px,1.45fr)_minmax(154px,215px)_minmax(220px,1.25fr)_68px_74px_86px_60px_70px]',
+          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(106px,1fr)_48px_54px_64px_46px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(100px,1.22fr)_var(--mdl-sm)_var(--acc-sm)_48px_54px_64px_46px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(132px,1.28fr)_var(--mdl-md)_var(--acc-md)_56px_62px_74px_52px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(180px,1.35fr)_var(--mdl-lg)_var(--acc-lg)_62px_68px_80px_56px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(220px,1.45fr)_var(--mdl-xl)_var(--acc-xl)_68px_74px_86px_60px_70px]',
         gridStyle,
         headerColClass: 'hidden @[900px]:block',
         rowColClass: 'hidden @[900px]:flex @[900px]:items-center',
@@ -428,7 +530,9 @@ export function buildCompactRowTooltips(
     : meta.accountLabel;
   const accountTooltipText = [
     item.strategyLabel ? `${en ? 'Dispatch' : '调度策略'}: ${item.strategyLabel}` : null,
-    accountChain ? `${en ? 'Account' : '路由账号'}: ${accountChain}` : null,
+    accountChain
+      ? `${item.isOfficial ? (en ? 'Account' : '路由账号') : (en ? 'Provider' : '服务商')}: ${accountChain}`
+      : null,
     item.accountTooltip,
     item.routingReasonTitle || item.routingReason,
   ]

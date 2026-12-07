@@ -140,6 +140,8 @@ export const EN_ACTIVITY = {
   activityColSession: "Session",
   activityColModel: "Model",
   activityColAccount: "Account",
+  activityColProvider: "Provider",
+  activityColRouteTarget: "Account / Provider",
   activityColTtft: "TTFT",
   activityColDuration: "Duration",
   activityColRate: "Out TPS",

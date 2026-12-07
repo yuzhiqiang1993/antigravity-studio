@@ -235,7 +235,7 @@ export const ActivityClientBadge: React.FC<{
       <ClientIcon size={12.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
       <span>{shortClientLabel}</span>
       {isSubagent && (
-        <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[1px] text-[10.5px] font-semibold border studio-badge-info">
+        <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[1px] text-[11px] font-semibold border studio-badge-info">
           <Bot size={10} />
           {en ? 'Sub' : '子代理'}
         </span>

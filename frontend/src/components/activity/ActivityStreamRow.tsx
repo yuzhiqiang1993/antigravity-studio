@@ -20,9 +20,13 @@ import {
   resolveActivityRowVisualMeta,
   resolveCompactActionTier,
   resolveCompactGridLayout,
+  resolveCompactRouteLayout,
   resolveShortClientLabel,
   type ActivityRowFrameProps,
+  type CompactAccountWidthTier,
   type CompactActionWidthTier,
+  type CompactRouteLayout,
+  type CompactRouteProfile,
 } from './activityStreamRowHelpers';
 import { ActivityCompactRowContent } from './ActivityCompactRowContent';
 import { ActivityDetailedRowContent } from './ActivityDetailedRowContent';
@@ -30,13 +34,17 @@ import { ActivityDetailedRowContent } from './ActivityDetailedRowContent';
 export {
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
+  type CompactAccountWidthTier,
   type CompactActionWidthTier,
+  type CompactRouteLayout,
+  type CompactRouteProfile,
   extractActionTarget,
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
   resolveParentSessionId,
   resolveCompactActionTier,
   resolveCompactGridLayout,
+  resolveCompactRouteLayout,
   clientSourceIcon,
   highlightMatch,
   buildSessionCopyTooltip,
@@ -55,6 +63,8 @@ export interface ActivityStreamRowProps {
   variant?: 'clustered' | 'standalone' | 'timeline';
   density?: ActivityListDensity;
   compactActionTier?: CompactActionWidthTier;
+  compactRouteProfile?: CompactRouteProfile;
+  compactAccountTier?: CompactAccountWidthTier;
   hasDatePrefix?: boolean;
   embedded?: boolean;
   hasTimelineSpine?: boolean;
@@ -144,6 +154,8 @@ function RowBody(props: ActivityStreamRowProps) {
     variant = 'standalone',
     density = 'compact',
     compactActionTier = 'status',
+    compactRouteProfile = 'official',
+    compactAccountTier = 'wide',
     hasDatePrefix,
     embedded = false,
     hasTimelineSpine = false,
@@ -205,6 +217,8 @@ function RowBody(props: ActivityStreamRowProps) {
       isClustered={isClustered}
       hasDatePrefix={hasDatePrefix}
       compactActionTier={compactActionTier}
+      compactRouteProfile={compactRouteProfile}
+      compactAccountTier={compactAccountTier}
       renderSessionTitleNode={(showClientPrefix) => (
         <CompactSessionTitle
           {...props}
