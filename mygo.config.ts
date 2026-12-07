@@ -3,7 +3,7 @@ import { defineConfig } from "mygo-cli";
 export default defineConfig({
   name: "Antigravity Studio",
   identifier: "com.yuzhiqiang.antigravity.studio.go",
-  version: "1.22.1",
+  version: "1.22.2",
   copyright: "Copyright © 2026 yuzhiqiang. All rights reserved.",
   devUrl: "http://127.0.0.1:9245",
   devCommand: "bun run --cwd frontend dev",
