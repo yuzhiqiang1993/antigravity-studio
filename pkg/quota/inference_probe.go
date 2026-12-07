@@ -147,11 +147,11 @@ func deriveProbeOutcomeFromSnapshot(snap *model.AccountQuotaSnapshot) ProbeOutco
 func defaultProbeMessage(status model.AvailabilityProbeStatus) string {
 	switch status {
 	case model.AvailabilityProbeAvailable:
-		return "反重力推理服务可用"
+		return "Antigravity 推理服务可用"
 	case model.AvailabilityProbeSuspended:
-		return "反重力服务已被封禁或停用"
+		return "Antigravity 服务已被封禁或停用"
 	case model.AvailabilityProbeVerificationRequired:
-		return "账号需要完成反重力安全验证"
+		return "账号需要完成 Antigravity 安全验证"
 	case model.AvailabilityProbeRestricted:
 		return "账号当前受地区或订阅许可限制"
 	case model.AvailabilityProbeExpired:

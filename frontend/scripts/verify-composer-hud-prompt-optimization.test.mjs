@@ -201,7 +201,7 @@ test('composer_hud allows user to stop in-flight optimization immediately and ig
   // 优化进行中再次点击按钮主动停止
   optBtn.click();
   assert.equal(optBtn.classList.contains('is-loading'), false, 'clicking optimize button during loading should stop immediately');
-  assert.match(toast.textContent, /已停止提示词增强/);
+  assert.match(toast.textContent, /已停止提示词优化/);
   const cancelCall = env.bridgeCalls.findLast((c) => c.action === 'cancel_optimize');
   assert.ok(cancelCall, 'stopping optimize should notify backend with cancel_optimize');
   assert.equal(cancelCall.targetReqId, optCall.reqId);

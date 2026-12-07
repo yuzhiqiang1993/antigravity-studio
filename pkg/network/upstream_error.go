@@ -246,7 +246,7 @@ func DescribeUpstreamHTTPFailure(endpoint string, status int, body string) error
 			return &UpstreamNodeError{
 				Kind:       model.UpstreamHealthLocationUnsupported,
 				StatusCode: status,
-				Detail:     fmt.Sprintf("当前代理节点所在地区不支持反重力服务（HTTP %d）", status),
+				Detail:     fmt.Sprintf("当前代理节点所在地区不支持 Antigravity 服务（HTTP %d）", status),
 			}
 		}
 	}

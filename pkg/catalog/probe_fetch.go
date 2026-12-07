@@ -192,7 +192,7 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 					return "", &network.UpstreamNodeError{
 						Kind:       model.UpstreamHealthLocationUnsupported,
 						StatusCode: status,
-						Detail:     fmt.Sprintf("当前代理节点所在地区不支持反重力服务（%s）", reason),
+						Detail:     fmt.Sprintf("当前代理节点所在地区不支持 Antigravity 服务（%s）", reason),
 					}
 				}
 				onboarded, onboardErr := p.onboardMissingProject(ctx, host, token, body)

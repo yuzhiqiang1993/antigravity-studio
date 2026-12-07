@@ -237,7 +237,7 @@ func persistAuxiliaryAccountSuspended(s *StudioService, accountID, rawBody strin
 	}
 	errMsg := strings.TrimSpace(rawBody)
 	if errMsg == "" {
-		errMsg = "反重力服务已被封禁或暂停使用 (TOS_VIOLATION / SERVICE_DISABLED)"
+		errMsg = "Antigravity 服务已被封禁或暂停使用 (TOS_VIOLATION / SERVICE_DISABLED)"
 	}
 	if err := s.accountStore.MarkAccountStatus(accountID, model.AccountStatusError, &errMsg); err != nil {
 		return

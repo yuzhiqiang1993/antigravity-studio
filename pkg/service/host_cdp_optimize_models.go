@@ -176,7 +176,7 @@ func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id 
 	listed := s.catalogState.listedProviderModels(route.Provider)
 	if _, found := listed[route.ProviderModelID]; !found {
 		return model.TitleModelOption{}, false, fmt.Errorf(model.LocalizedText(cfg.Language,
-			"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
+			"当前服务商列表中没有所选自定义模型 %q，请在「模型」页打开服务商 %q 并重新获取模型列表；若仍未列出，请改选其他模型",
 			"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
 			id, model.FirstNonEmptyTrimmed(route.Provider.Name, route.Provider.ID))
 	}

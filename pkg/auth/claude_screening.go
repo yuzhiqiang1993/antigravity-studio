@@ -69,7 +69,7 @@ var errScreeningTokenCommit = errors.New("筛查凭据未保存，未执行探�
 
 var errClaudeModelDenied = errors.New("403 Forbidden: 无 Claude 访问权限")
 
-var errClaudeAccountSuspended = errors.New("403 Forbidden: 反重力服务因违反服务条款已被封禁 (TOS_VIOLATION)")
+var errClaudeAccountSuspended = errors.New("403 Forbidden: Antigravity 服务因违反服务条款已被封禁 (TOS_VIOLATION)")
 
 // RateLimitedError 表示本轮模型调用限流，不代表账号缺少 Claude 资格。
 type RateLimitedError struct{ Msg string }
