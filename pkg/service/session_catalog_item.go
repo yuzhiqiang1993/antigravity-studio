@@ -164,19 +164,15 @@ func sessionCandidateTitleWithAnnotation(
 	brainDir string,
 ) string {
 	rowTitle := ""
-	rowModMs := candidate.rowModMs
 	if candidate.row != nil {
 		rowTitle = candidate.row.Title
-		if ts := parseSessionTimestampMillis(candidate.row.LastModTime); ts > rowModMs {
-			rowModMs = ts
-		}
 	}
 	indexTitle := ""
 	if candidate.index != nil {
 		indexTitle = candidate.index.Title
 	}
 	title := model.FirstNonEmptyTrimmed(
-		selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, candidate.indexModMs, rowTitle, rowModMs),
+		selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle),
 		sessionCLITitle(candidate),
 		transcriptMetaTitle(meta),
 		sessionRowTitle(candidate.row),

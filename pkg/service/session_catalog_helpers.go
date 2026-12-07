@@ -110,28 +110,24 @@ func sessionCandidateSubagentsWithStatus(s *StudioService, candidates []sessionC
 	return scan.children, scan.incomplete
 }
 
+// selectSessionAuthoritativeTitle 在 Studio 自定义标题与宿主标题来源间做权威裁决：
+//   - 无自定义标题时按 annotation > index > row 回退；
+//   - 有自定义标题时，仅单会话独占的 annotations/<id>.pbtxt 修改时间晚于 titleUpdatedAt
+//     且标题不同才视为宿主端后续改名，避免全库共享索引（agyhub_summaries_proto.pb /
+//     conversation_summaries.db）被无关会话刷新 mtime 后用陈旧标题覆盖自定义标题。
 func selectSessionAuthoritativeTitle(
 	custom sessionCustomMeta,
 	annotationTitle string, annotationModMs int64,
-	indexTitle string, indexModMs int64,
-	rowTitle string, rowModMs int64,
+	indexTitle string,
+	rowTitle string,
 ) string {
 	customTitle := strings.TrimSpace(custom.Title)
 	if customTitle == "" {
 		return model.FirstNonEmptyTrimmed(annotationTitle, indexTitle, rowTitle)
 	}
 	if custom.TitleUpdatedAt > 0 {
-		for _, candidate := range []struct {
-			title string
-			modMs int64
-		}{
-			{annotationTitle, annotationModMs},
-			{indexTitle, indexModMs},
-			{rowTitle, rowModMs},
-		} {
-			if t := strings.TrimSpace(candidate.title); t != "" && t != customTitle && candidate.modMs > custom.TitleUpdatedAt {
-				return t
-			}
+		if t := strings.TrimSpace(annotationTitle); t != "" && t != customTitle && annotationModMs > custom.TitleUpdatedAt {
+			return t
 		}
 	}
 	return customTitle
