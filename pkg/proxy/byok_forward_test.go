@@ -196,7 +196,7 @@ func TestBYOKForwardingAndAttribution(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		captured <- capturedRequest{r.URL.Path, r.Header.Get("Authorization"), fmt.Sprint(body["model"])}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"model\":\"provider-model\",\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"model\":\"provider-model-snapshot\",\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\n")
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
@@ -232,7 +232,8 @@ func TestBYOKForwardingAndAttribution(t *testing.T) {
 	if identity.RequestedModelID == nil || *identity.RequestedModelID != "studio-custom-model" ||
 		identity.VariantID == nil || *identity.VariantID != "studio-custom-model" ||
 		identity.ProviderModelID == nil || *identity.ProviderModelID != "provider-model" ||
-		identity.ResponseModelID == nil || *identity.ResponseModelID != "provider-model" {
+		identity.UpstreamModelID == nil || *identity.UpstreamModelID != got.model ||
+		identity.ResponseModelID == nil || *identity.ResponseModelID != "provider-model-snapshot" {
 		t.Fatalf("model identity = %+v", identity)
 	}
 }

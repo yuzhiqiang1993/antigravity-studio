@@ -192,10 +192,26 @@ func TestGetTodayTrayMetricsResolvesLatestModelDisplay(t *testing.T) {
 			want:         "GLM-5.3-Flash (High)",
 		},
 		{
+			name:         "历史展示名按实际关闭档位清理旧后缀",
+			modelID:      "MODEL_PLACEHOLDER_M999",
+			identityJSON: `{"detailedDisplayName":"Astra (High)","reasoningProfile":{"level":"off"}}`,
+			want:         "Astra",
+		},
+		{
 			name:         "BYOK 缺失有效 display_name 时回退到 provider_model_id",
 			modelID:      "byok-group-auto-deepseek-2c5c041e-max",
 			identityJSON: `{"catalog_model_id":"byok-group-auto-deepseek-2c5c041e-max","provider_model_id":"group/auto-deepseek","display_name":"byok-auto-fallback"}`,
 			want:         "group/auto-deepseek",
+		},
+		{
+			name:         "历史详细名使用实际档位",
+			modelID:      "MODEL_PLACEHOLDER_M995",
+			identityJSON: `{"detailedDisplayName":"GPT-6.2-Astra (High)","reasoningProfile":{"level":"max"}}`,
+			want:         "GPT-6.2-Astra (Max)",
+		},
+		{
+			name:    "无映射的占位符不显示",
+			modelID: "MODEL_PLACEHOLDER_M995",
 		},
 		{
 			name:         "官方请求保留完整 model_id，不退化为截断 response_model_id",

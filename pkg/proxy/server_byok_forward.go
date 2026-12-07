@@ -187,7 +187,7 @@ func (p *byokPipeline) prepareExecution() bool {
 		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "执行参数解析失败: "+err.Error())
 	}
 	p.exec = exec
-	p.onResolved(route, exec, exec.TargetUpstreamModelID)
+	p.onResolved(route, exec, "")
 
 	// 输入 Token 本地预检：仅在协议与绑定实际开启预算闸门时才解码完整请求体。
 	if requestctx.NeedsInputTokenBudgetCheck(route.Provider, *route.Binding) {

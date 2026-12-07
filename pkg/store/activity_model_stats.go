@@ -370,26 +370,28 @@ func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 }
 
 type modelIdentityDoc struct {
-	PrimaryModelID           string `json:"primaryModelId"`
-	PrimaryModelIDSnake      string `json:"primary_model_id"`
-	CanonicalModelID         string `json:"canonicalModelId"`
-	CanonicalModelIDSnake    string `json:"canonical_model_id"`
-	UpstreamModelID          string `json:"upstreamModelId"`
-	UpstreamModelIDSnake     string `json:"upstream_model_id"`
-	RequestedModelID         string `json:"requestedModelId"`
-	RequestedModelIDSnake    string `json:"requested_model_id"`
-	CatalogModelID           string `json:"catalogModelId"`
-	CatalogModelIDSnake      string `json:"catalog_model_id"`
-	ProviderModelID          string `json:"providerModelId"`
-	ProviderModelIDSnake     string `json:"provider_model_id"`
-	RuntimeModelID           string `json:"runtimeModelId"`
-	RuntimeModelIDSnake      string `json:"runtime_model_id"`
-	ResponseModelID          string `json:"responseModelId"`
-	ResponseModelIDSnake     string `json:"response_model_id"`
-	DisplayName              string `json:"displayName"`
-	DisplayNameSnake         string `json:"display_name"`
-	DetailedDisplayName      string `json:"detailedDisplayName"`
-	DetailedDisplayNameSnake string `json:"detailed_display_name"`
+	ReasoningProfile         *model.ActivityReasoningProfile `json:"reasoning_profile"`
+	ReasoningProfileCamel    *model.ActivityReasoningProfile `json:"reasoningProfile"`
+	PrimaryModelID           string                          `json:"primaryModelId"`
+	PrimaryModelIDSnake      string                          `json:"primary_model_id"`
+	CanonicalModelID         string                          `json:"canonicalModelId"`
+	CanonicalModelIDSnake    string                          `json:"canonical_model_id"`
+	UpstreamModelID          string                          `json:"upstreamModelId"`
+	UpstreamModelIDSnake     string                          `json:"upstream_model_id"`
+	RequestedModelID         string                          `json:"requestedModelId"`
+	RequestedModelIDSnake    string                          `json:"requested_model_id"`
+	CatalogModelID           string                          `json:"catalogModelId"`
+	CatalogModelIDSnake      string                          `json:"catalog_model_id"`
+	ProviderModelID          string                          `json:"providerModelId"`
+	ProviderModelIDSnake     string                          `json:"provider_model_id"`
+	RuntimeModelID           string                          `json:"runtimeModelId"`
+	RuntimeModelIDSnake      string                          `json:"runtime_model_id"`
+	ResponseModelID          string                          `json:"responseModelId"`
+	ResponseModelIDSnake     string                          `json:"response_model_id"`
+	DisplayName              string                          `json:"displayName"`
+	DisplayNameSnake         string                          `json:"display_name"`
+	DetailedDisplayName      string                          `json:"detailedDisplayName"`
+	DetailedDisplayNameSnake string                          `json:"detailed_display_name"`
 }
 
 func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string, displayName *string) {
@@ -399,7 +401,7 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 	if s := strings.TrimSpace(rawJSON); s != "" {
 		var doc modelIdentityDoc
 		if err := json.Unmarshal([]byte(s), &doc); err == nil {
-			id := firstNonInternalModelCandidate(
+			id := FirstNonInternalModelCandidate(
 				doc.PrimaryModelID, doc.PrimaryModelIDSnake,
 				doc.CanonicalModelID, doc.CanonicalModelIDSnake,
 				doc.UpstreamModelID, doc.UpstreamModelIDSnake,
@@ -430,10 +432,12 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 				)
 			}
 			if id != "" {
-				name := firstNonInternalModelCandidate(
-					doc.DetailedDisplayName, doc.DetailedDisplayNameSnake,
-					doc.DisplayName, doc.DisplayNameSnake,
-				)
+				name := FirstNonInternalModelCandidate(doc.DisplayName, doc.DisplayNameSnake)
+				if name == "" {
+					name = model.StripDisplayLevelSuffix(FirstNonInternalModelCandidate(doc.DetailedDisplayName, doc.DetailedDisplayNameSnake))
+				} else if doc.ReasoningProfile != nil || doc.ReasoningProfileCamel != nil {
+					name = model.StripDisplayLevelSuffix(name)
+				}
 				var ptr *string
 				if name != "" {
 					ptr = &name
@@ -456,7 +460,8 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 	return "", nil
 }
 
-func firstNonInternalModelCandidate(values ...string) string {
+// FirstNonInternalModelCandidate 返回首个适合展示的模型名，跳过内部标识。
+func FirstNonInternalModelCandidate(values ...string) string {
 	for _, value := range values {
 		cleaned := stripModelWrapperPrefix(value)
 		if cleaned != "" && !isInternalModelIdentifier(cleaned) {
