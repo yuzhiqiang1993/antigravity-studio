@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -387,8 +388,39 @@ func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
 		t.Fatalf("after studio rename = %+v, %v", items, err)
 	}
 
-	// 模拟宿主端修改标题：先实时写 annotations/<id>.pbtxt（汇总库尚未异步落盘）
+	// 模拟其他会话活动刷新全库共享索引文件 mtime，且内存旧缓存将陈旧标题回写进 agyhub_summaries_proto.pb
+	// 与 conversation_summaries.db，但单会话 annotations/<id>.pbtxt 仍保持修改后的新标题。
+	codec := &statedb.ProtobufCodec{}
+	staleSummary := append(codec.EncodeStringField(1, "RN Container Hot Update Optimization"),
+		codec.EncodeLengthDelimited(15, codec.EncodeStringField(1, "RN Container Hot Update Optimization"))...)
+	stalePB := codec.EncodeLengthDelimited(1, append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, staleSummary)...))
+	pbPath := filepath.Join(root, "agyhub_summaries_proto.pb")
+	writeSessionFixture(t, pbPath, string(stalePB))
+	if _, err := db.Exec(`UPDATE conversation_summaries SET title = 'RN Container Hot Update Optimization', last_modified_time = '2099-01-01 00:00:00+00:00' WHERE conversation_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
 	annPath := filepath.Join(root, "annotations", id+".pbtxt")
+	writeSessionFixture(t, annPath, `title:"修改ccswitch模型统计用量"  last_user_view_time:{seconds:1794301140  nanos:0}`)
+	staleFuture := time.Now().Add(time.Second)
+	for _, p := range []string{pbPath, filepath.Join(root, "conversation_summaries.db"), annPath} {
+		if err := os.Chtimes(p, staleFuture, staleFuture); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err = svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(items) != 1 || items[0].Title != "修改ccswitch模型统计用量" {
+		t.Fatalf("stale shared summary index overrode studio rename = %+v, %v", items, err)
+	}
+	if got := sessionCurrentTitle(svc, id, appRoot); got != "修改ccswitch模型统计用量" {
+		t.Fatalf("sessionCurrentTitle overridden by stale shared index = %q", got)
+	}
+	logs := []model.ActivityLog{{ID: "log-1", SessionID: strPtr(id)}}
+	enrichActivityLogsSessionTitles(svc, logs)
+	if logs[0].SessionTitle == nil || *logs[0].SessionTitle != "修改ccswitch模型统计用量" {
+		t.Fatalf("activity log title overridden by stale shared index = %+v", logs[0].SessionTitle)
+	}
+
+	// 模拟宿主端真正修改标题：实时写单会话 annotations/<id>.pbtxt（汇总库尚未异步落盘）
 	writeSessionFixture(t, annPath, `title:"Token 上报"  last_user_view_time:{seconds:1794301150  nanos:554000000}`)
 	future := time.Now().Add(2 * time.Second)
 	if err := os.Chtimes(annPath, future, future); err != nil {
@@ -401,6 +433,12 @@ func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
 	}
 	if got := sessionCurrentTitle(svc, id, appRoot); got != "Token 上报" {
 		t.Fatalf("sessionCurrentTitle = %q, want Token 上报", got)
+	}
+	svc.sessionMgr.InvalidateTitles(id)
+	logs = []model.ActivityLog{{ID: "log-2", SessionID: strPtr(id)}}
+	enrichActivityLogsSessionTitles(svc, logs)
+	if logs[0].SessionTitle == nil || *logs[0].SessionTitle != "Token 上报" {
+		t.Fatalf("activity log title after host rename = %+v", logs[0].SessionTitle)
 	}
 
 	// 置顶不应刷新 titleUpdatedAt 导致旧 customTitle 重新盖过宿主标题

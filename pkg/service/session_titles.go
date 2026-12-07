@@ -211,10 +211,9 @@ func lookupSessionTitlesUncached(s *StudioService, ids []string) map[string]stri
 }
 
 func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
-	summaryRows, rowModMs := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, "conversation_summaries.db"), validIDs)
+	summaryRows, _ := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, "conversation_summaries.db"), validIDs)
 
 	var pbIndex map[string]session.AgyHubSummaryItem
-	var pbModMs int64
 	pbLoaded := false
 
 	var cliHistory map[string]session.CliConversation
@@ -231,13 +230,12 @@ func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[stri
 		annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
 		row, hasRow := summaryRows[id]
 
-		needIndex := !hasRow || strings.TrimSpace(row.Title) == "" || custom.TitleUpdatedAt > 0
+		needIndex := strings.TrimSpace(custom.Title) == "" && strings.TrimSpace(annotationTitle) == "" && (!hasRow || strings.TrimSpace(row.Title) == "")
 		var indexTitle string
 		if needIndex {
 			if !pbLoaded {
 				pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
 				if session.FileExists(pbPath) {
-					pbModMs = session.LatestFileModTimeMillis(pbPath)
 					pbIndex = session.DecodeAgyHubSummaries(pbPath)
 				}
 				pbLoaded = true
@@ -248,15 +246,11 @@ func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[stri
 		}
 
 		rowTitle := ""
-		thisRowModMs := rowModMs
 		if hasRow {
 			rowTitle = row.Title
-			if ts := parseSessionTimestampMillis(row.LastModTime); ts > thisRowModMs {
-				thisRowModMs = ts
-			}
 		}
 
-		title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, pbModMs, rowTitle, thisRowModMs)
+		title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle)
 		if title == "" && root.sourceType == model.SessionSourceCLI {
 			if !cliLoaded {
 				cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))

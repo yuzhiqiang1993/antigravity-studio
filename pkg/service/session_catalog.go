@@ -35,13 +35,11 @@ type appSessionRow = session.SummaryRow
 
 // sessionCandidate 待解析的会话候选，承载各宿主索引来源。
 type sessionCandidate struct {
-	id         string
-	root       sessionRoot
-	index      *session.AgyHubSummaryItem
-	indexModMs int64
-	cli        *session.CliConversation
-	row        *appSessionRow
-	rowModMs   int64
+	id    string
+	root  sessionRoot
+	index *session.AgyHubSummaryItem
+	cli   *session.CliConversation
+	row   *appSessionRow
 }
 
 // sessionRoots 返回三端物理根目录。
@@ -320,10 +318,8 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 
 	incomplete := false
 	var index map[string]session.AgyHubSummaryItem
-	var indexModMs int64
 	if root.sourceType == model.SessionSourceStandaloneApp || root.sourceType == model.SessionSourceCLI {
 		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
-		indexModMs = session.LatestFileModTimeMillis(pbPath)
 		index, err = session.DecodeAgyHubSummariesWithStatus(pbPath)
 		if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
 			incomplete = true
@@ -334,7 +330,6 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 		cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
 	}
 	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
-	rowModMs := session.LatestFileModTimeMillis(dbPath, dbPath+"-wal")
 	rows, loaded := summaries[dbPath]
 	if !loaded {
 		rows, err = session.LoadSummaryRows(dbPath)
@@ -372,7 +367,7 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 			continue
 		}
 		dup[rootKey] = true
-		candidate := sessionCandidate{id: id, root: root, indexModMs: indexModMs, rowModMs: rowModMs}
+		candidate := sessionCandidate{id: id, root: root}
 		if index != nil {
 			if entry, ok := index[id]; ok {
 				copied := entry

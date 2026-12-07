@@ -231,22 +231,21 @@ func extractSessionTitleInputContext(s *StudioService, ctx context.Context, sess
 	return contextText
 }
 
-// sessionCurrentTitle 读取会话当前标题（结合宿主实时注解/索引与自定义标题更新时间裁决）。
+// sessionCurrentTitle 读取会话当前标题（结合宿主实时注解与自定义标题更新时间裁决）。
 func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) string {
 	custom, _ := readSessionCustomMeta(s, sessionID, root)
 	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, sessionID)
 
-	rowTitle, rowModMs := session.QuerySummaryTitle(filepath.Join(root.rootDir, "conversation_summaries.db"), sessionID)
-
-	var indexTitle string
-	var indexModMs int64
-	pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
-	if session.FileExists(pbPath) {
-		indexModMs = session.LatestFileModTimeMillis(pbPath)
-		indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
+	var rowTitle, indexTitle string
+	if strings.TrimSpace(custom.Title) == "" && strings.TrimSpace(annotationTitle) == "" {
+		rowTitle, _ = session.QuerySummaryTitle(filepath.Join(root.rootDir, "conversation_summaries.db"), sessionID)
+		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+		if session.FileExists(pbPath) {
+			indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
+		}
 	}
 
-	if title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, indexModMs, rowTitle, rowModMs); title != "" {
+	if title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle); title != "" {
 		return title
 	}
 	if root.sourceType == model.SessionSourceCLI {
