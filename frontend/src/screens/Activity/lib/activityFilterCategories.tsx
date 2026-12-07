@@ -96,9 +96,9 @@ function routeCategory(en: boolean): FacetCategoryDescriptor {
   return {
     id: 'routes',
     sidebarIcon: <Network size={15} />,
-    sidebarLabel: en ? 'Providers' : '供应商 / 路由',
+    sidebarLabel: en ? 'Providers' : '服务商 / 路由',
     pillDimLabel: en ? 'Provider' : '服务商',
-    headerTitle: en ? 'Providers & Routes' : '服务商 / 供应商',
+    headerTitle: en ? 'Providers & Routes' : '服务商与路由',
     headerSubtitle: en ? 'Official passthrough or BYOK providers' : '官方直连与第三方服务商',
     searchPlaceholder: en ? 'Search provider...' : '搜索服务商...',
     resolveEntries: (fc) =>

@@ -300,7 +300,7 @@ function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnTyp
             : `已停用模型「${group.baseName}」`
         );
       } catch (err: unknown) {
-        notify.error(`切换模型状态失败: ${readErrorMessage(err) || '未知错误'}`);
+        notify.error(`切换模型状态失败：${readErrorMessage(err) || '未知错误'}`);
       } finally {
         setPendingDisabledOverrides((prev) => {
           let changed = false;

@@ -49,10 +49,10 @@ export const ActivityRouteSection: React.FC<{
   return (
     <SectionCard title={label('activityDetailRouteSection', '路由与调用信息')}>
       <DetailRow name={label('activityDetailMethod', '请求方法')} value={(log.method || '').toUpperCase()} mono />
-      <DetailRow name={label('activityDetailPath', '完整请求路径')} value={log.path} mono />
-      <DetailRow name={label('activityDetailTimestamp', '请求发起时间')} value={formatDateTime(log.timestamp)} />
+      <DetailRow name={label('activityDetailPath', '请求路径')} value={log.path} mono />
+      <DetailRow name={label('activityDetailTimestamp', '发起时间')} value={formatDateTime(log.timestamp)} />
       <DetailRow name={label('activityDetailContextStateLabel', '上下文状态')} value={compressionText} />
-      {toolName && <DetailRow name={label('activityDetailToolCall', '智能体操作')} value={actionText} />}
+      {toolName && <DetailRow name={label('activityDetailToolCall', '代理操作')} value={actionText} />}
       {log.retry_count > 0 && (
         <DetailRow
           name={label('activityRetryCount', '重试次数')}
@@ -60,7 +60,7 @@ export const ActivityRouteSection: React.FC<{
         />
       )}
       <DetailRow
-        name={label('activityDetailClientSource', '请求客户端')}
+        name={label('activityDetailClientSource', '来源客户端')}
         value={log.client_source || label('activityDetailUnknownHost', '未知客户端')}
       />
       {sessionTitle && (
@@ -97,7 +97,7 @@ export const ActivityRouteSection: React.FC<{
       )}
       {isDifferentAccount && log.host_account_email && (
         <DetailRow
-          name={label('activityDetailHostAccount', '客户端当前账号')}
+          name={label('activityDetailHostAccount', '宿主账号')}
           value={renderAccountValue(
             displayEmail(log.host_account_email),
             Boolean(log.is_official_passthrough),
@@ -107,7 +107,7 @@ export const ActivityRouteSection: React.FC<{
       )}
       {(accountEmail || log.is_official_passthrough) && (
         <DetailRow
-          name={label('activityDetailRoutedAccount', '出口账号')}
+          name={label('activityDetailRoutedAccount', '实际账号')}
           value={
             accountEmail
               ? renderAccountValue(
@@ -130,19 +130,19 @@ export const ActivityRouteSection: React.FC<{
         name={label('activityDetailRouteMode', '路由模式')}
         value={
           log.is_official_passthrough
-            ? label('activityDetailPassthroughMode', '官方直连透传')
-            : label('activityDetailForwardMode', '三方服务商转发 (BYOK)')
+            ? label('activityDetailPassthroughMode', '官方直连')
+            : label('activityDetailForwardMode', '第三方服务商 (BYOK)')
         }
       />
-      {targetModel && <DetailRow name={label('activityDetailTargetModel', '目标匹配模型')} value={targetModel} mono />}
+      {targetModel && <DetailRow name={label('activityDetailTargetModel', '目标模型')} value={targetModel} mono />}
       {requestedModel && requestedModel !== targetModel && (
-        <DetailRow name={label('activityDetailRequestedModel', '原始请求模型')} value={requestedModel} mono />
+        <DetailRow name={label('activityDetailRequestedModel', '请求模型')} value={requestedModel} mono />
       )}
       {responseModel && (
-        <DetailRow name={label('activityDetailResponseModel', '上游响应模型')} value={responseModel} mono />
+        <DetailRow name={label('activityDetailResponseModel', '响应模型')} value={responseModel} mono />
       )}
       {!log.is_official_passthrough && log.provider_name && (
-        <DetailRow name={label('activityDetailProvider', '接入服务商')} value={log.provider_name} />
+        <DetailRow name={label('activityDetailProvider', '服务商')} value={log.provider_name} />
       )}
     </SectionCard>
   );

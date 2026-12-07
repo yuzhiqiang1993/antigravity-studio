@@ -141,14 +141,14 @@ export const NetworkDiagnosisCard: React.FC = () => {
               ? str.settingsNetworkDiagRunning || '检测中…'
               : result
                 ? str.settingsNetworkDiagRerun || '重新体检'
-                : str.settingsNetworkDiagRun || '一键体检'}
+                : str.settingsNetworkDiagRun || '开始体检'}
           </span>
         </button>
       }
     >
       <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
         {str.settingsNetworkDiagSubtitle ||
-          '分层检查系统解析、直连出网与本地网关，定位问题出在哪个环节。'}
+          '分层检测系统 DNS、直连出网与本地网关，排查网络故障环节。'}
       </p>
 
       {error && (

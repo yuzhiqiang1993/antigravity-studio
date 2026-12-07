@@ -171,7 +171,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="truncate text-base font-bold leading-tight" style={{ color: TEXT_PRIMARY }}>
-              {label('activityDetailTitle', '请求调用详情')}
+              {label('activityDetailTitle', '调用详情')}
             </h2>
             <StatusBadge variant={statusVariant} label={statusText} showDot={isPending} ping={isPending} size="sm" />
             {phaseLabel && <StatusBadge variant="neutral" label={phaseLabel} size="sm" />}

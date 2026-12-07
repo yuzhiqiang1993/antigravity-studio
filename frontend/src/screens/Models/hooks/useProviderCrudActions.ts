@@ -87,8 +87,8 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
   const handleDeleteProvider = useCallback(
     (provider: Provider) => {
       notify.confirm({
-        title: s.modelsDeleteProviderConfirmTitle || '删除服务商确认',
-        message: `确定要删除服务商「${provider.name}」吗？其绑定的模型及路由配置将被彻底移除。`,
+        title: s.modelsDeleteProviderConfirmTitle || '删除服务商',
+        message: `确定删除服务商「${provider.name}」吗？名下绑定的模型和路由配置会一并移除。`,
         confirmLabel: s.commonDelete || '删除',
         isDestructive: true,
         onConfirm: async () => {
@@ -102,7 +102,7 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
             setSelectedTabId('official');
             notify.success(`已删除服务商「${provider.name}」`);
           } catch (err: unknown) {
-            notify.error(`删除服务商失败: ${readErrorMessage(err) || '未知错误'}`);
+            notify.error(`删除服务商失败：${readErrorMessage(err) || '未知错误'}`);
           }
         },
       });
@@ -136,7 +136,7 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
           // 后端已提交，后续 config_changed 事件仍会完成对账。
         }
       } catch (err: unknown) {
-        notify.error(`切换模型状态失败: ${readErrorMessage(err) || '未知错误'}`);
+        notify.error(`切换模型状态失败：${readErrorMessage(err) || '未知错误'}`);
       } finally {
         if (toggleSeqRef.current[bindingId] === seq) {
           setPendingBindingEnabled((prev) => {
@@ -154,8 +154,8 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
   const handleDeleteSingleModel = useCallback(
     (model: ProviderModelBinding) => {
       notify.confirm({
-        title: s.modelsDeleteModelConfirmTitle || '删除模型确认',
-        message: `确定要从当前服务商中删除模型「${model.display_name}」吗？`,
+        title: s.modelsDeleteModelConfirmTitle || '删除模型',
+        message: `确定从当前服务商删除模型「${model.display_name}」吗？`,
         confirmLabel: s.commonDelete || '删除',
         isDestructive: true,
         onConfirm: async () => {
@@ -165,7 +165,7 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
             if (cfg) applyConfig(cfg);
             notify.success(`已删除模型「${model.display_name}」`);
           } catch (err: unknown) {
-            notify.error(`删除模型失败: ${readErrorMessage(err) || '未知错误'}`);
+            notify.error(`删除模型失败：${readErrorMessage(err) || '未知错误'}`);
           }
         },
       });

@@ -155,7 +155,7 @@ function useAuthorizationFlow(
             if (msg.includes('取消')) return;
             setIsAuthorizing(false);
             if (msg) {
-              notify.error(`授权未完成: ${msg}`);
+              notify.error(`授权未完成：${msg}`);
             } else {
               console.warn('[AddAccountModal] waitForOAuthResult error:', waitErr);
             }
@@ -164,7 +164,7 @@ function useAuthorizationFlow(
         notify.error(t('accountsAuthFailed') || '启动 Google 授权失败');
       }
     } catch (err: unknown) {
-      notify.error(`${t('accountsAuthFailed') || '启动授权失败'}: ${readErrorMessage(err) || '未知错误'}`);
+      notify.error(`${t('accountsAuthFailed') || '启动授权失败'}：${readErrorMessage(err) || '未知错误'}`);
     }
   };
 
@@ -192,12 +192,12 @@ function useAuthorizationFlow(
     setIsSubmittingCallback(true);
     try {
       await StudioApi.submitOAuthCode(manualCallback.trim());
-      notify.success('账号已成功授权并入池');
+      notify.success('账号已授权并加入列表');
       resetAll();
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      notify.error(`授权码无效: ${readErrorMessage(err) || '请确认粘贴了完整的回调 URL 或 code'}`);
+      notify.error(`授权码无效：${readErrorMessage(err) || '请确认粘贴了完整的回调 URL 或 code'}`);
     } finally {
       setIsSubmittingCallback(false);
     }
@@ -215,7 +215,7 @@ function useCredentialImport(
     try {
       const res = await StudioApi.importBatchInput(tokenInput);
       if (res && res.success_count > 0 && res.failed_count === 0) {
-        notify.success(`成功导入 ${res.success_count} 个账号！`);
+        notify.success(`已导入 ${res.success_count} 个账号`);
         resetAll();
         onSuccess();
         onClose();
@@ -225,13 +225,13 @@ function useCredentialImport(
         onSuccess();
         onClose();
       } else if (res && res.failed_count > 0) {
-        const detail = res.errors && res.errors.length > 0 ? `: ${res.errors[0]}` : '';
+        const detail = res.errors && res.errors.length > 0 ? `：${res.errors[0]}` : '';
         notify.error(`批量导入失败，凭据均无法兑换${detail}`);
       } else {
         notify.error('未能识别或兑换有效的账号凭据');
       }
     } catch (err: unknown) {
-      notify.error(`导入失败: ${readErrorMessage(err) || '请检查 Token 有效性'}`);
+      notify.error(`导入失败：${readErrorMessage(err) || '请检查 Token 有效性'}`);
     } finally {
       setIsSubmittingManual(false);
     }
@@ -289,7 +289,7 @@ function useOAuthCompletion(isOpen: boolean, onSuccess: () => void, onClose: () 
         onSuccess();
         onClose();
       } else if (event.error) {
-        notify.error(`授权未完成: ${event.error}`);
+        notify.error(`授权未完成：${event.error}`);
         setIsAuthorizing(false);
       }
     });

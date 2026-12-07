@@ -134,18 +134,18 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
   if (clean.includes('streamgeneratecontent')) {
     return endpointInfo(path, {
       zh: '流式内容生成', en: 'Stream Generation',
-      zhDesc: '核心大模型对话与流式文本生成', enDesc: 'Model chat and streaming text generation',
+      zhDesc: '模型对话与流式文本生成', enDesc: 'Model chat and streaming text generation',
     }, 'ai_chat', isEnglish);
   }
   if (clean.includes('generatecontent')) {
     return endpointInfo(path, {
       zh: '内容生成 (非流式)', en: 'Content Generation',
-      zhDesc: '大模型单次文本生成', enDesc: 'Single-turn text generation',
+      zhDesc: '模型单次文本生成', enDesc: 'Single-turn text generation',
     }, 'ai_chat', isEnglish);
   }
   if (clean.includes('completecode') || clean.includes('inlinecompletion') || clean.includes('getcompletions')) {
     return endpointInfo(path, {
-      zh: '代码智能补全', en: 'Code Completion',
+      zh: '代码补全', en: 'Code Completion',
       zhDesc: '编辑器代码补全与续写', enDesc: 'Editor code completion and generation',
     }, 'code_assist', isEnglish);
   }
@@ -216,7 +216,7 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
   return endpointInfo(path, {
     zh: cleanEndpointDisplayPath(path),
     en: cleanEndpointDisplayPath(path),
-    zhDesc: isAi ? '大模型生成请求' : '通用系统请求',
+    zhDesc: isAi ? '模型生成请求' : '通用系统请求',
     enDesc: isAi ? 'AI generation request' : 'General system request',
   }, isAi ? 'ai_chat' : 'system', isEnglish);
 }

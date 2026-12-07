@@ -172,7 +172,7 @@ export const ActivityDebugSection: React.FC<{
     >
       {loadingPayload ? (
         <div className="py-6 text-center text-xs" style={{ color: TEXT_TERTIARY }}>
-          {label('activityDetailPayloadLoading', '正在检索存储报文...')}
+          {label('activityDetailPayloadLoading', '正在读取请求报文…')}
         </div>
       ) : (
         <>
@@ -218,7 +218,7 @@ export const ActivityDebugSection: React.FC<{
               >
                 {label(
                   'activityDetailPayloadDisabled',
-                  '该请求没有可用的持久化报文（可能已被保留期清理）',
+                  '该请求没有保存的报文（可能已超保留期被清理）',
                 )}
               </div>
             )}

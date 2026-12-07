@@ -89,7 +89,7 @@ export default function App() {
                 {currentTab === 'sessions' && <SessionScreen />}
 
                 {currentTab === 'usage' && (
-                  <ErrorBoundary fallbackTitle="用量大盘加载异常">
+                  <ErrorBoundary fallbackTitle="用量页加载异常">
                     <UsageScreen />
                   </ErrorBoundary>
                 )}

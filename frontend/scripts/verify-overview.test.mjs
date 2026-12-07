@@ -268,7 +268,7 @@ test('missing host records show checking or unknown, never uninstalled or downlo
     assert.ok(!initial.includes(`href="${HOST_OFFICIAL_URL.cli}"`));
     const failed = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'zh-CN', props);
     assert.match(failed, /role="status"/);
-    assert.match(failed, /检查宿主状态异常：bridge unavailable/);
+    assert.match(failed, /检查宿主状态失败：bridge unavailable/);
     assert.match(failed, /未知/);
     assert.doesNotMatch(failed, /未安装|未检测到|下载/);
   }
@@ -276,7 +276,7 @@ test('missing host records show checking or unknown, never uninstalled or downlo
   assert.match(partial, /未知/);
   assert.doesNotMatch(partial, /未安装|未检测到|下载/);
   const retained = renderHosts(installedHosts, { hostsLoaded: true, hostsError: 'bridge unavailable' });
-  assert.match(retained, /检查宿主状态异常：bridge unavailable/);
+  assert.match(retained, /检查宿主状态失败：bridge unavailable/);
   assert.match(retained, /待命就绪/);
   assert.doesNotMatch(retained, /未安装|未检测到|下载/);
   const english = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'en-US');
@@ -585,11 +585,11 @@ test('compact hosts retain path and process controls, and busy controls cannot r
     for (const integration_state of ['DIRECT', 'MANAGED']) {
       const stopped = render([{ ...direct, type, integration_state, is_running: false }]);
       assert.match(stopped, launch, `${type}: stopped host can launch`);
-      assert.doesNotMatch(stopped, /aria-label="重启"|aria-label="关闭"|title="重启此软件进程"|title="退出\/强制关闭此软件进程"/,
+      assert.doesNotMatch(stopped, /aria-label="重启"|aria-label="关闭"|title="重启此客户端"|title="退出或强制关闭此客户端"/,
         `${type}: stopped host hides restart and terminate`);
       const running = render([{ ...direct, type, integration_state }]);
-      assert.match(running, /aria-label="重启"|title="重启此软件进程"/, `${type}: running host can restart`);
-      assert.match(running, /aria-label="关闭"|title="退出\/强制关闭此软件进程"/, `${type}: running host can terminate`);
+      assert.match(running, /aria-label="重启"|title="重启此客户端"/, `${type}: running host can restart`);
+      assert.match(running, /aria-label="关闭"|title="退出或强制关闭此客户端"/, `${type}: running host can terminate`);
       assert.doesNotMatch(running, launch, `${type}: running host hides launch`);
     }
   }
