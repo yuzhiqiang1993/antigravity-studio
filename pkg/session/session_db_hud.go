@@ -52,7 +52,8 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 
 	sessionDBHUDMu.Lock()
 	cached, hasCached := sessionDBHUDCache[dbFile]
-	if hasCached && (cached.sig == sig || isWithinSessionDBWALCooldownLocked(dbFile, walSize, now)) {
+	// 活步骤轮询可以更新自己的缓存，但不能延长 HUD 用量快照的寿命。
+	if hasCached && (cached.sig == sig || now.Sub(cached.checkedAt) < sessionDBWALCooldown(walSize)) {
 		detail := cloneSessionDBHUDDetail(cached.detail)
 		detail.UpdatedAtMs = updatedAtMs
 		if cached.sig != sig {
