@@ -181,6 +181,91 @@ func sameHUDWindowModel(a, b string) bool {
 	return hudModelsMatch(a, b)
 }
 
+func hudModelWindowSuffix(raw string) string {
+	norm := strings.ToLower(strings.TrimSpace(raw))
+	start := strings.IndexByte(norm, '[')
+	end := strings.LastIndexByte(norm, ']')
+	if start >= 0 && end > start {
+		return norm[start : end+1]
+	}
+	return ""
+}
+
+func compactHUDModelIDs(values ...string) []string {
+	out := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, raw := range values {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func hudMetricsModelIDs(m *model.ComposerHUDMetrics) []string {
+	if m == nil {
+		return nil
+	}
+	var raw []string
+	if m.Context != nil {
+		raw = append(raw, m.Context.ModelID)
+	}
+	if m.Performance != nil {
+		raw = append(raw, m.Performance.ModelID)
+	}
+	if r := m.Routing; r != nil {
+		raw = append(raw, r.RequestedModelID, r.RuntimeModelID, r.UpstreamModelID, r.ResponseModelID)
+	}
+	return compactHUDModelIDs(raw...)
+}
+
+func hudInFlightModelIDs(sess *model.ActiveSessionNodeState, fallbackModelID string) []string {
+	var raw []string
+	if sess != nil {
+		raw = append(raw,
+			sess.RuntimeModelID,
+			sess.UpstreamModelID,
+			sess.ResponseModelID,
+			sess.RequestedModelID,
+			sess.ModelName,
+		)
+	}
+	raw = append(raw, fallbackModelID)
+	return compactHUDModelIDs(raw...)
+}
+
+func sameHUDWindowModelSet(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	firstSuffix := func(list []string) string {
+		for _, item := range list {
+			if s := hudModelWindowSuffix(item); s != "" {
+				return s
+			}
+		}
+		return ""
+	}
+	if sa, sb := firstSuffix(a), firstSuffix(b); (sa != "" || sb != "") && sa != sb {
+		return false
+	}
+	for _, x := range a {
+		for _, y := range b {
+			if sameHUDWindowModel(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hudMatchesGatewayModel(l1 *model.ComposerHUDMetrics, candidate string) bool {
 	candSlug := hudModelSlug(candidate)
 	if l1 == nil || candSlug == "" {

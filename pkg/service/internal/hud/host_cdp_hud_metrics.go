@@ -91,7 +91,7 @@ func BuildMetrics(
 		}
 	}
 	if cfgStore == nil || cfgStore.ReadOnlySnapshot().ConfigRevision == configRevision {
-		s.HUD.reconcileWorkingWindow(convID, out.Context, configRevision, started)
+		s.HUD.reconcileWorkingWindow(convID, out.Context, configRevision, started, hudMetricsModelIDs(out)...)
 	}
 	if out.Context != nil && cfgStore != nil {
 		out.Context.ModelDisplayName = hudContextModelName(out.Context.ModelID, cfgStore.ReadOnlySnapshot())
@@ -257,7 +257,7 @@ func resolveCommittedComposerHUDMetrics(
 			if !hostDirect {
 				applyDBRouteAttribution(dbMetrics, l1Metrics)
 			} else if l1Metrics != nil {
-				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false)
+				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false, hudMetricsModelIDs(dbMetrics), hudMetricsModelIDs(l1Metrics))
 			}
 			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
 			applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
@@ -322,17 +322,23 @@ func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1H
 		}
 	}
 	if l1Metrics != nil {
-		inheritWorkingContextLimit(l2aMetrics.Context, l1Metrics.Context, false)
+		inheritWorkingContextLimit(l2aMetrics.Context, l1Metrics.Context, false, hudMetricsModelIDs(l2aMetrics), hudMetricsModelIDs(l1Metrics))
 	}
 	return l2aMetrics
 }
 
-func inheritWorkingContextLimit(dst, src *model.ComposerHUDContextMetrics, force bool) {
+func inheritWorkingContextLimit(dst, src *model.ComposerHUDContextMetrics, force bool, dstModels, srcModels []string) {
 	if dst == nil || src == nil || src.LimitTokens <= 0 {
 		return
 	}
 	if !force {
-		if !sameHUDWindowModel(dst.ModelID, src.ModelID) || (dst.PhysicalContextLimit > 0 && src.LimitTokens > dst.PhysicalContextLimit) || dst.LimitTokens > 0 || (src.LimitKind != requestctx.LimitKindOfficialCompression && src.LimitKind != "host_reported") {
+		if len(dstModels) == 0 {
+			dstModels = compactHUDModelIDs(dst.ModelID)
+		}
+		if len(srcModels) == 0 {
+			srcModels = compactHUDModelIDs(src.ModelID)
+		}
+		if !sameHUDWindowModelSet(dstModels, srcModels) || (dst.PhysicalContextLimit > 0 && src.LimitTokens > dst.PhysicalContextLimit) || dst.LimitTokens > 0 || (src.LimitKind != requestctx.LimitKindOfficialCompression && src.LimitKind != "host_reported") {
 			return
 		}
 	}
@@ -364,7 +370,7 @@ func applyDBRouteAttribution(dbMetrics, l1Metrics *model.ComposerHUDMetrics) {
 				if studioModel != "" {
 					dbMetrics.Context.ModelID = studioModel
 				}
-				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, true)
+				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, true, nil, nil)
 			}
 			if dbMetrics.Performance != nil && studioModel != "" {
 				dbMetrics.Performance.ModelID = studioModel
@@ -373,7 +379,7 @@ func applyDBRouteAttribution(dbMetrics, l1Metrics *model.ComposerHUDMetrics) {
 		}
 	}
 	if dbMetrics.Context != nil && l1Metrics.Context != nil && hudMatchesGatewayModel(l1Metrics, dbMetrics.Context.ModelID) {
-		inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false)
+		inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false, hudMetricsModelIDs(dbMetrics), hudMetricsModelIDs(l1Metrics))
 	}
 }
 

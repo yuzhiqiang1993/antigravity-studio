@@ -242,3 +242,112 @@ func TestHUDWorkingWindowAcrossSnapshots(t *testing.T) {
 		t.Fatalf("unverified gateway physical limit used as working limit: %+v", ctx)
 	}
 }
+
+func TestInFlightHUDContextPreservesBYOKAliasAndRecalculatesOnModelSwitch(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatalf("NewConfigStore: %v", err)
+	}
+	byokWindow := int64(400_000)
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, model.ProviderModelBinding{
+			BindingID:        "bind-sol",
+			ProviderConfigID: "prov-magpie",
+			Source:           "byok",
+			ProviderModelID:  "gpt-6.2-sol",
+			DisplayName:      "GPT-6.2-Sol (MAX)",
+			TokenLimits:      model.ModelTokenLimits{ContextWindow: &byokWindow},
+		})
+		bindingID := "bind-sol"
+		cfg.ModelRouteVariants = append(cfg.ModelRouteVariants, model.ModelRouteVariant{
+			VariantID:      "var-sol",
+			CatalogModelID: "MODEL_PLACEHOLDER_M995",
+			RuntimeModelID: "custom-gpt-6.2-sol-max",
+			DisplayName:    "GPT-6.2-Sol (MAX)",
+			BindingID:      &bindingID,
+		})
+		return nil
+	}); err != nil {
+		t.Fatalf("cfgStore.Update: %v", err)
+	}
+	deps := &Deps{ConfigStore: cfgStore}
+
+	// 1. BYOK 同模型在途流式尚未返回 usage 时，anchor.ModelID（请求占位 ID）与 sess.RuntimeModelID 不同，
+	//    仍应识别为同一模型并完整保留上下文，不得置空隐藏。
+	baseSame := &model.ComposerHUDMetrics{
+		ConversationID: "conv-byok",
+		SourceKind:     "gateway",
+		Context: &model.ComposerHUDContextMetrics{
+			ModelID:       "MODEL_PLACEHOLDER_M995",
+			UsedTokens:    299_000,
+			LimitTokens:   400_000,
+			UsedPercent:   74.8,
+			LimitKind:     requestctx.LimitKindPhysical,
+			BreakdownKind: "gateway_5",
+			StepsCount:    79,
+		},
+		Routing: &model.ComposerHUDRoutingMetrics{
+			IsOfficial:       false,
+			RequestedModelID: "MODEL_PLACEHOLDER_M995",
+			RuntimeModelID:   "custom-gpt-6.2-sol-max",
+			UpstreamModelID:  "gpt-6.2-sol",
+			DisplayModel:     "GPT-6.2-Sol (MAX)",
+		},
+	}
+	sessSame := &model.ActiveSessionNodeState{
+		SessionID:        "conv-byok",
+		ModelName:        "GPT-6.2-Sol (MAX)",
+		RequestedModelID: "MODEL_PLACEHOLDER_M995",
+		RuntimeModelID:   "custom-gpt-6.2-sol-max",
+		UpstreamModelID:  "gpt-6.2-sol",
+		ActionKind:       "responding",
+		ActionLabel:      "生成回复",
+	}
+	outSame := applyInFlightHUDMetrics(deps, baseSame, hudSessionAggregates{}, sessSame, "conv-byok", model.PromptOptimizeStyleConcise, 0, "zh-CN", time.Now().UnixMilli())
+	if outSame.Context == nil {
+		t.Fatal("in-flight BYOK same-model snapshot hid context")
+	}
+	if outSame.Context.UsedTokens != 299_000 || outSame.Context.LimitTokens != 400_000 || outSame.Context.BreakdownKind != "gateway_5" {
+		t.Fatalf("unexpected same-model in-flight context: %+v", outSame.Context)
+	}
+
+	// 2. 同会话切换到新模型且本轮尚未返回 usage：不隐藏上下文，保留已用 token 并按新模型重算分母。
+	baseOther := &model.ComposerHUDMetrics{
+		ConversationID: "conv-switch",
+		SourceKind:     "gateway",
+		Context: &model.ComposerHUDContextMetrics{
+			ModelID:       "gemini-4-hydrogen-high",
+			UsedTokens:    299_000,
+			LimitTokens:   896_000,
+			UsedPercent:   33.4,
+			LimitKind:     requestctx.LimitKindOfficialCompression,
+			BreakdownKind: "gateway_5",
+			StepsCount:    20,
+		},
+		Routing: &model.ComposerHUDRoutingMetrics{
+			IsOfficial:       true,
+			RequestedModelID: "gemini-4-hydrogen-high",
+			RuntimeModelID:   "gemini-4-hydrogen-high",
+		},
+	}
+	outSwitchBYOK := applyInFlightHUDMetrics(deps, baseOther, hudSessionAggregates{}, sessSame, "conv-switch", model.PromptOptimizeStyleConcise, 0, "zh-CN", time.Now().UnixMilli())
+	if outSwitchBYOK.Context == nil {
+		t.Fatal("in-flight model-switch snapshot hid context")
+	}
+	if outSwitchBYOK.Context.UsedTokens != 299_000 || outSwitchBYOK.Context.LimitTokens != 400_000 || outSwitchBYOK.Context.BreakdownKind != "total_only" {
+		t.Fatalf("model switch should recalculate new working window without hiding context: %+v", outSwitchBYOK.Context)
+	}
+
+	// 3. 切换到冷启动未知工作窗口的官方模型：保留已用 token 且分母清零（不泄露旧模型 896K 分母）。
+	sessUnknown := &model.ActiveSessionNodeState{
+		SessionID:        "conv-switch",
+		RequestedModelID: "unseen-official-model",
+		RuntimeModelID:   "unseen-official-model",
+		ActionKind:       "thinking",
+	}
+	outSwitchUnknown := applyInFlightHUDMetrics(deps, baseOther, hudSessionAggregates{}, sessUnknown, "conv-switch", model.PromptOptimizeStyleConcise, 0, "zh-CN", time.Now().UnixMilli())
+	if outSwitchUnknown.Context == nil || outSwitchUnknown.Context.UsedTokens != 299_000 || outSwitchUnknown.Context.LimitTokens != 0 {
+		t.Fatalf("switch to unknown-limit model should keep used tokens with zero limit: %+v", outSwitchUnknown.Context)
+	}
+}

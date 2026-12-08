@@ -83,7 +83,7 @@ func applyInFlightHUDMetrics(
 		prevPerf = base.Performance
 	}
 
-	ctxMetrics := inFlightHUDContext(s, sess, prevCtx, isAuxLive && !isCompletedRetiring, modelID, sourceLabel, domLimit)
+	ctxMetrics := inFlightHUDContext(s, base, sess, isAuxLive && !isCompletedRetiring, modelID, sourceLabel, domLimit)
 
 	var perf model.ComposerHUDPerfMetrics
 	if prevPerf != nil {
@@ -169,37 +169,61 @@ func resolveInFlightHUDHeader(
 	return status, sourceLabel, modelID
 }
 
-func inFlightHUDContext(s *Deps, sess *model.ActiveSessionNodeState, prevCtx *model.ComposerHUDContextMetrics, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
-	var ctxMetrics *model.ComposerHUDContextMetrics
+func inFlightHUDContext(s *Deps, base *model.ComposerHUDMetrics, sess *model.ActiveSessionNodeState, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
+	var prevCtx *model.ComposerHUDContextMetrics
+	if base != nil {
+		prevCtx = base.Context
+	}
 	if keepContext && prevCtx != nil {
 		copyCtx := *prevCtx
 		copyCtx.SourceKind = "gateway"
 		copyCtx.SourceLabel = sourceLabel
-		ctxMetrics = &copyCtx
-	} else if sess.ContextBreakdown != nil || sess.ContextTokens > 0 {
+		return &copyCtx
+	}
+	candidates := hudInFlightModelIDs(sess, modelID)
+	prevModelIDs := hudMetricsModelIDs(base)
+	sameModel := modelID == "" || sameHUDWindowModelSet(prevModelIDs, candidates)
+
+	if sess.ContextBreakdown != nil || sess.ContextTokens > 0 {
 		stepsCount := 0
 		if prevCtx != nil {
 			stepsCount = prevCtx.StepsCount
 		}
-		candidates := []string{
-			sess.UpstreamModelID,
-			sess.RuntimeModelID,
-			sess.ResponseModelID,
-			sess.RequestedModelID,
-			sess.ModelName,
+		ctxMetrics := buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, modelID, candidates, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
+		if sameModel {
+			inheritWorkingContextLimit(ctxMetrics, prevCtx, false, candidates, prevModelIDs)
 		}
-		ctxMetrics = buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, modelID, candidates, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
-		inheritWorkingContextLimit(ctxMetrics, prevCtx, false)
-	} else if prevCtx != nil && (modelID == "" || sameHUDWindowModel(prevCtx.ModelID, modelID)) {
+		return ctxMetrics
+	}
+	if prevCtx == nil {
+		return nil
+	}
+	if sameModel {
 		copyCtx := *prevCtx
 		copyCtx.SourceKind = "gateway"
 		copyCtx.SourceLabel = sourceLabel
 		if modelID != "" {
 			copyCtx.ModelID = modelID
 		}
-		ctxMetrics = &copyCtx
+		return &copyCtx
 	}
-	return ctxMetrics
+	// 会话中切换模型后本轮尚未返回 usage：保留当前已用上下文水位，按新模型重算窗口上限，避免误隐藏整块上下文。
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfileCandidates(s.ConfigStore, s.CatalogProbe, candidates, 0, "", domLimit)
+	remaining, usedPct := computeHUDContextPercent(prevCtx.UsedTokens, limitTokens)
+	return &model.ComposerHUDContextMetrics{
+		UsedTokens:           prevCtx.UsedTokens,
+		LimitTokens:          limitTokens,
+		RemainingTokens:      remaining,
+		UsedPercent:          usedPct,
+		PhysicalContextLimit: physicalLimit,
+		CompressionThreshold: compThreshold,
+		LimitKind:            limitKind,
+		BreakdownKind:        "total_only",
+		SourceKind:           "gateway",
+		SourceLabel:          sourceLabel,
+		StepsCount:           prevCtx.StepsCount,
+		ModelID:              modelID,
+	}
 }
 
 func inFlightHUDAggregates(effectiveAgg hudSessionAggregates, prevPerf *model.ComposerHUDPerfMetrics, prevCtx *model.ComposerHUDContextMetrics) (hudSessionAggregates, int) {
