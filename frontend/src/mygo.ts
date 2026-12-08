@@ -496,6 +496,10 @@ export interface AppConfig {
   subagent_model_policy: SubagentModelPolicy;
   composer_hud: ComposerHUDConfig;
   host_experiments?: HostExperimentsConfig;
+  /** HostLaunchProxyEnvEnabled 控制通过 Studio 启动或重启桌面宿主时，是否将当前可达的无认证 HTTP 出站代理透传到子进程环境变量；nil 视为默认开启。 */
+  host_launch_proxy_env_enabled?: boolean;
+  /** HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。 */
+  host_launch_excluded_injections?: Record<string, string[]>;
   model_presets?: ModelPreset[];
 }
 
@@ -760,6 +764,40 @@ export interface HostExperimentsStatus {
   last_error?: string;
 }
 
+/** HostLaunchArgItem 描述从 Studio 启动宿主时自动附加的单条命令行参数。 */
+export interface HostLaunchArgItem {
+  id: string;
+  arg: string;
+  /** "composer_hud" */
+  source: string;
+  removable: boolean;
+  excluded?: boolean;
+}
+
+/** HostLaunchCheckItem 表示宿主启动配置一键检测中的单个实测分项结果。 */
+export interface HostLaunchCheckItem {
+  /** "host_path" | "loopback_bypass" | "proxy_tunnel" | "oauth_reachability" */
+  id: string;
+  /** "ok" | "warn" | "fail" | "skipped" */
+  status: string;
+  /** 简短结论（如代理地址、端口或放行状态） */
+  summary: string;
+  /** 详细说明或失败排查建议 */
+  detail?: string;
+  latency_ms?: number;
+}
+
+/** HostLaunchEnvItem 描述从 Studio 启动宿主时自动注入的单条环境变量。 */
+export interface HostLaunchEnvItem {
+  id: string;
+  key: string;
+  value: string;
+  /** "gateway" | "proxy" */
+  source: string;
+  removable: boolean;
+  excluded?: boolean;
+}
+
 /** HostLaunchPreflightResult Studio 拉起或重启已接管宿主前的模型目录预检回执。 */
 export interface HostLaunchPreflightResult {
   host_type: string;
@@ -777,6 +815,27 @@ export interface HostLaunchPreflightResult {
   reused_recent_sync?: boolean;
   local_gemini_api_key_active?: boolean;
   local_gemini_api_key_source?: string;
+}
+
+/** HostLaunchPreview 描述从 Studio 启动指定桌面宿主时的自动注入参数与环境变量实时预览。 */
+export interface HostLaunchPreview {
+  host_type: string;
+  auto_args: HostLaunchArgItem[];
+  auto_env: HostLaunchEnvItem[];
+  proxy_env_enabled: boolean;
+  /** "injected" | "disabled" | "direct" | "auth_skipped" | "unavailable" | "excluded" */
+  proxy_env_status: string;
+  resolved_proxy_url?: string;
+}
+
+/** HostLaunchVerificationResult 汇总宿主启动参数与代理透传配置的一键真实检测结果。 */
+export interface HostLaunchVerificationResult {
+  host_type: string;
+  /** "ok" | "warn" | "fail" */
+  overall: string;
+  summary: string;
+  preview: HostLaunchPreview;
+  checks: HostLaunchCheckItem[];
 }
 
 /** HostProxyToggleResult 返回接入/断开操作后的即时生效结论，供界面区分热生效与重启引导。 */
@@ -2021,6 +2080,10 @@ export const StudioService = {
   getHostExperimentsStatus(): Promise<HostExperimentsStatus> {
     return call("StudioService.GetHostExperimentsStatus");
   },
+  /** GetHostLaunchPreview 返回通过 Studio 启动指定宿主时将自动附加的命令行参数与环境变量预览。 */
+  getHostLaunchPreview(hostType: string): Promise<HostLaunchPreview | null> {
+    return call("StudioService.GetHostLaunchPreview", hostType);
+  },
   /** GetHosts 扫描并返回宿主环境探测状态 */
   getHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.GetHosts");
@@ -2543,6 +2606,13 @@ export const StudioService = {
   /** UpdateSessionAutoRefresh 持久化会话页自动刷新周期（秒，0 表示关闭）。 */
   updateSessionAutoRefresh(seconds: number): Promise<void> {
     return call("StudioService.UpdateSessionAutoRefresh", seconds);
+  },
+  /**
+   * VerifyHostLaunchConfig 对通过 Studio 启动宿主时的路径、参数、回环放行、透传代理和 Google OAuth 认证链路执行一键真实探测。
+   * hostType 为空时执行网络页的全局透传环境校验；非空时同时校验该宿主的安装路径和自定义参数。
+   */
+  verifyHostLaunchConfig(hostType: string): Promise<HostLaunchVerificationResult | null> {
+    return call("StudioService.VerifyHostLaunchConfig", hostType);
   },
   /** WaitForOAuthResult 供前端显式挂起等待 OAuth 结果 */
   waitForOAuthResult(timeoutSeconds: number): Promise<AccountInfo | null> {

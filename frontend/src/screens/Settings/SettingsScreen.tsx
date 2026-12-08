@@ -127,7 +127,14 @@ function SettingsTabBody({
         />
       );
     case "network":
-      return <NetworkSettingsTab gateway={gateway} outbound={outbound} />;
+      return (
+        <NetworkSettingsTab
+          config={activeConfig}
+          onUpdateConfig={handleUpdateConfig}
+          gateway={gateway}
+          outbound={outbound}
+        />
+      );
     case "subagent":
       return <SubagentModelSettingsSection config={activeConfig} onUpdateConfig={handleUpdateConfig} />;
     case "data":
