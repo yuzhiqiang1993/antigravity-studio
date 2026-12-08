@@ -244,32 +244,40 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 		t.Fatalf("incremental read = %+v (ok=%v), want total=450 rows=2", d2, ok)
 	}
 
-	// 2. 模拟大 WAL（>= 4 MiB）：冷却期内即使文件签名变化也复用缓存、不重复冷开；超过冷却期后再刷新
-	db, err = sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO gen_metadata VALUES (3, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 300, 100)); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	walPath := dbPath + "-wal"
-	if err := os.WriteFile(walPath, make([]byte, sessionDBMediumWALBytes), 0600); err != nil {
-		t.Fatal(err)
-	}
-	// 仅推进 500ms（仍在 2s 冷却期内）→ 命中缓存返回旧值 450，不冷开大 WAL
-	now = now.Add(500 * time.Millisecond)
-	dCooldown, ok := ReadSessionDBHUDDetail(dbPath)
-	if !ok || dCooldown.TotalTokens != 450 || len(dCooldown.Rows) != 2 {
-		t.Fatalf("cooldown read = %+v (ok=%v), want cached total=450 during cooldown", dCooldown, ok)
-	}
-	// 清理模拟的空 WAL 占位文件并推进超过 2s 冷却期 → 恢复读取到 idx=3（总计 850）
-	_ = os.Remove(walPath)
-	now = now.Add(3 * time.Second)
-	dAfter, ok := ReadSessionDBHUDDetail(dbPath)
-	if !ok || dAfter.TotalTokens != 850 || len(dAfter.Rows) != 3 {
-		t.Fatalf("post-cooldown read = %+v (ok=%v), want total=850 rows=3", dAfter, ok)
-	}
+	// 保持真实大 WAL 打开，让活步骤先刷新，模拟随后发起的 HUD 请求。
+	func() {
+		writer, err := sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer writer.Close()
+		writer.SetMaxOpenConns(1)
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := writer.Exec(query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`PRAGMA wal_autocheckpoint=0; CREATE TABLE padding (data BLOB)`)
+		exec(`INSERT INTO padding VALUES (zeroblob(?))`, sessionDBMediumWALBytes)
+		exec(`INSERT INTO steps VALUES (2, 15, 8, NULL)`)
+		exec(`INSERT INTO gen_metadata VALUES (3, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 300, 100))
+		if _, _, walSize, ok := sessionDBFileMeta(dbPath); !ok || walSize < sessionDBMediumWALBytes {
+			t.Fatalf("expected a large WAL, got %d bytes", walSize)
+		}
+
+		now = now.Add(500 * time.Millisecond)
+		if detail, ok := ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 450 {
+			t.Fatalf("during cooldown: total=%d, ok=%v", detail.TotalTokens, ok)
+		}
+		now = now.Add(sessionDBMediumWALCooldown)
+		if step, ok := ReadSessionDBLiveStep(dbPath); !ok || step.StepIndex != 2 {
+			t.Fatalf("live step did not refresh: %+v", step)
+		}
+		if detail, ok := ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 850 || len(detail.Rows) != 3 {
+			t.Fatalf("HUD did not refresh after live step: total=%d, rows=%d, ok=%v", detail.TotalTokens, len(detail.Rows), ok)
+		}
+	}()
 
 	// 3. 截断重建回退（maxGenIdx < cached.lastGenIdx）：无需 COUNT(*) 仍能回退全量重读
 	db, err = sql.Open("sqlite", dbPath)
