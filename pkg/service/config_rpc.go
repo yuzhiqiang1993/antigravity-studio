@@ -122,6 +122,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 			return err
 		}
 		cfg.CustomHostLaunchArgs = normalizedLaunchArgs
+		cfg.HostLaunchExcludedInjections = model.NormalizeHostLaunchExcludedInjections(cfg.HostLaunchExcludedInjections)
 		normalizedExperiments, err := model.NormalizeHostExperimentsConfig(cfg.HostExperiments)
 		if err != nil {
 			return err

@@ -34,6 +34,27 @@ func (p *ProcessManager) customHostLaunchArgs(hostType model.HostType) string {
 	return hostSettingWithExtensionAlias(hostType, p.customLaunchArgs)
 }
 
+// SetExcludedLaunchInjections 注入各桌面宿主被用户显式移除的自动注入项映射。
+func (p *ProcessManager) SetExcludedLaunchInjections(excluded map[string][]string) {
+	if p == nil {
+		return
+	}
+	normalized := model.NormalizeHostLaunchExcludedInjections(excluded)
+	p.excludedInjectionsMu.Lock()
+	defer p.excludedInjectionsMu.Unlock()
+	p.excludedInjections = normalized
+}
+
+func (p *ProcessManager) isLaunchInjectionExcluded(hostType model.HostType, id string) bool {
+	if p == nil {
+		return false
+	}
+	p.excludedInjectionsMu.RLock()
+	excluded := p.excludedInjections
+	p.excludedInjectionsMu.RUnlock()
+	return model.HostLaunchInjectionExcluded(excluded, hostType, id)
+}
+
 func (p *ProcessManager) resolveHostLaunchArgs(hostType model.HostType, extraArgs []string) ([]string, error) {
 	customArgs, err := model.ParseHostLaunchArgs(p.customHostLaunchArgs(hostType))
 	if err != nil {
@@ -42,7 +63,9 @@ func (p *ProcessManager) resolveHostLaunchArgs(hostType model.HostType, extraArg
 	args := make([]string, 0, len(customArgs)+len(extraArgs)+1)
 	args = append(args, customArgs...)
 	args = append(args, extraArgs...)
-	if p.shouldLaunchWithRemoteDebug(hostType) && !containsArgPrefix(args, "--remote-debugging-port") {
+	if p.shouldLaunchWithRemoteDebug(hostType) &&
+		!p.isLaunchInjectionExcluded(hostType, model.HostLaunchInjectionArgRemoteDebug) &&
+		!containsArgPrefix(args, "--remote-debugging-port") {
 		args = append(args, "--remote-debugging-port=0")
 	}
 	return args, nil

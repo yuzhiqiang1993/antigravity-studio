@@ -10,6 +10,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -436,14 +437,34 @@ func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggl
 	return res, nil
 }
 
+func bindHostLaunchProxyResolver(pm *host.ProcessManager, configStore *store.ConfigStore) {
+	if pm == nil {
+		return
+	}
+	if configStore == nil {
+		pm.SetLaunchProxyEnvResolver(nil)
+		return
+	}
+	pm.SetLaunchProxyEnvResolver(func(ctx context.Context) (string, string) {
+		cfg := configStore.Get()
+		if !cfg.IsHostLaunchProxyEnvEnabled() {
+			return "", ""
+		}
+		targets := network.ResolveHostLaunchProxyTargets(ctx, cfg.OutboundProxy, cfg.EffectiveGoProxyPort())
+		return targets.HTTPProxyURL, targets.HTTPSProxyURL
+	})
+}
+
 func syncHostLaunchConfig(pm *host.ProcessManager, configStore *store.ConfigStore) {
 	if pm == nil {
 		pm = host.DefaultProcessManager
 	}
+	bindHostLaunchProxyResolver(pm, configStore)
 	if configStore != nil {
 		cfg := configStore.Get()
 		pm.SetCustomPaths(cfg.CustomHostPaths)
 		pm.SetCustomLaunchArgs(cfg.CustomHostLaunchArgs)
+		pm.SetExcludedLaunchInjections(cfg.HostLaunchExcludedInjections)
 		pm.SetRemoteDebugLaunch(model.HostTypeApp, model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 	}
 }
