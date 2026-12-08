@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 import {
-  Settings as SettingsIcon,
   Palette,
   Languages,
   Sparkles,
@@ -10,8 +8,6 @@ import {
   Bell,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
-import type { TitleModelOption } from '../../../types/ipc';
-import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryModelSelector';
 import { useTranslation } from '../../../i18n';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
@@ -22,7 +18,6 @@ import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
-import { StudioApi } from '../../../ipc/bindings';
 
 /** 主题调色板选项：白曜 / 赤霞 / 绿岚 / 蓝海。 */
 const PALETTE_IDS: ThemePaletteId[] = ['white', 'red', 'green', 'blue'];
@@ -161,76 +156,32 @@ function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
   );
 }
 
-interface TitleModelPreferenceProps {
-  currentModel: string;
+interface AppearancePreferenceCardProps {
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }
 
-function TitleModelPreference({ currentModel, onUpdateConfig }: TitleModelPreferenceProps) {
+/** 外观与界面卡片：界面语言、外观主题、配色方案、减少动态效果。 */
+export function AppearancePreferenceCard({ onUpdateConfig }: AppearancePreferenceCardProps) {
   const { s } = useTranslation();
-  // 与提示词优化共用同一后端模型目录与轻量默认模型规则。
-  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOption[] | null>([]);
-
-  useEffect(() => {
-    let active = true;
-    StudioApi.getAiTitleModelOptions()
-      .then((options) => {
-        if (active) setTitleModelOptions(Array.isArray(options) ? options : null);
-      })
-      .catch(() => {
-        if (active) setTitleModelOptions(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   return (
-    <div className="py-1">
-      <SettingRow
-        icon={<Sparkles size={18} />}
-        title={s.settingsAiTitleModel}
-        description={s.settingsAiTitleModelDescription}
-      >
-        <AuxiliaryModelSelector
-          activeModel={currentModel}
-          options={titleModelOptions}
-          widthClassName="w-[248px]"
-          menuMinWidth={248}
-          menuAlign="right"
-          icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
-          ariaLabelPrefix={s.settingsAiTitleModel}
-          onSelectModel={(modelId) => onUpdateConfig({ ai_title_model: modelId })}
-        />
-      </SettingRow>
-    </div>
+    <SettingsCard title={s.settingsAppearanceCardTitle} icon={<Palette size={18} />}>
+      <AppearancePreferences onUpdateConfig={onUpdateConfig} />
+    </SettingsCard>
   );
 }
 
-interface GeneralPreferenceCardProps {
-  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
-  currentModel: string;
+interface SystemPreferenceCardProps {
   config: AppConfig | null;
+  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }
 
-export function GeneralPreferenceCard({
-  onUpdateConfig,
-  currentModel,
-  config,
-}: GeneralPreferenceCardProps) {
+/** 通知与更新卡片：自动检查更新、桌面通知。 */
+export function SystemPreferenceCard({ config, onUpdateConfig }: SystemPreferenceCardProps) {
   const { s } = useTranslation();
 
   return (
-    <SettingsCard title={s.settingsGeneral} icon={<SettingsIcon size={18} />}>
-      <AppearancePreferences onUpdateConfig={onUpdateConfig} />
-
-      <SettingsDivider />
-
-      {/* 会话标题提炼模型（与提示词优化共用模型目录与默认轻量模型规则） */}
-      <TitleModelPreference currentModel={currentModel} onUpdateConfig={onUpdateConfig} />
-
-      <SettingsDivider />
-
+    <SettingsCard title={s.settingsSystemCardTitle} icon={<Bell size={18} />}>
       {/* 自动检查更新 */}
       <SettingRow
         icon={<RefreshCw size={18} />}
@@ -251,7 +202,7 @@ export function GeneralPreferenceCard({
         title={s.settingsDesktopNotifications || '桌面通知'}
         description={
           s.settingsDesktopNotificationsDesc ||
-          '账号切换等后台操作完成后，弹出系统级通知提醒'
+          '切号等耗时后台操作跑完后，发一条系统通知提醒你。'
         }
       >
         <StudioSwitch

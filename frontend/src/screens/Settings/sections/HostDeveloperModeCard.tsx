@@ -22,7 +22,7 @@ export interface HostDeveloperModeCardProps {
   config: AppConfig | null;
 }
 
-/** 开发者模式下展示的「开启 Antigravity App 原生 Settings -> Developer 面板」卡片。 */
+/** 「开启 Antigravity App 原生 Settings -> Developer 面板」卡片。 */
 export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ config }) => {
   const { s } = useTranslation();
   const enabled = isHostDeveloperModeEnabled(config);

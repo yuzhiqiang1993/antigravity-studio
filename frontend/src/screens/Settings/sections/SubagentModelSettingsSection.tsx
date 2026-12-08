@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, Info, RefreshCw, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react';
-import type { AppConfig, SubagentRoleRule } from '../../../types/ipc';
+import type { AppConfig, SubagentRoleRule, TitleModelOption } from '../../../types/ipc';
+import { StudioApi } from '../../../ipc/bindings';
+import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryModelSelector';
 import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
 import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/ui/SettingRow';
@@ -88,66 +90,123 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
     });
   };
 
+  const currentTitleModel = ((config?.ai_title_model as string) || '').trim();
+
   return (
-    <SettingsCard title={s.settingsSubagentModel} icon={<Bot size={18} />}>
+    <div className="flex w-full flex-col gap-4">
+      <SettingsCard title={s.settingsSubagentModel} icon={<Bot size={18} />}>
+        <div className="py-1">
+          <SettingRow
+            icon={<SlidersHorizontal size={18} />}
+            title={s.settingsSubagentModeTitle}
+            description={s.settingsSubagentModeDesc}
+          >
+            <StudioPillGroup<SubagentModelMode>
+              selectedValue={selectedMode}
+              onSelect={(mode) =>
+                updatePolicy(
+                  mode,
+                  mode === 'custom' ? selectedModelId || candidates[0]?.id || null : selectedModelId,
+                )
+              }
+              options={[
+                { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
+                { value: 'inherit', label: s.settingsSubagentModeInherit },
+                { value: 'custom', label: s.settingsSubagentModeCustom },
+              ]}
+            />
+          </SettingRow>
+        </div>
+
+        <PolicyModeBanner
+          mode={selectedMode}
+          isModelAvailable={isCurrentModelAvailable || isCatalogLoading}
+        />
+
+        {selectedMode === 'custom' && (
+          <>
+            <SettingsDivider />
+            <div className="py-1">
+              <SettingRow
+                icon={<Bot size={18} />}
+                title={s.settingsSubagentTargetModel}
+                description={s.settingsSubagentTargetModelDesc}
+              >
+                <SubagentModelDropdown
+                  selectedModelId={selectedModelId}
+                  candidates={candidates}
+                  groupedCandidates={groupedCandidates}
+                  onSelect={(modelId) => updatePolicy('custom', modelId)}
+                />
+              </SettingRow>
+            </div>
+          </>
+        )}
+
+        <SettingsDivider />
+        <SubagentRoleRulesSection
+          rules={roleRules}
+          candidates={candidates}
+          groupedCandidates={groupedCandidates}
+          onChangeRules={(nextRules) => updatePolicy(selectedMode, selectedModelId, nextRules)}
+        />
+      </SettingsCard>
+
+      <AuxiliaryModelCard
+        currentModel={currentTitleModel}
+        onUpdateConfig={onUpdateConfig}
+      />
+    </div>
+  );
+};
+
+interface AuxiliaryModelCardProps {
+  currentModel: string;
+  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
+}
+
+/** 辅助模型设置卡片：统一管理会话标题生成等辅助推理任务所使用的模型。 */
+function AuxiliaryModelCard({ currentModel, onUpdateConfig }: AuxiliaryModelCardProps) {
+  const { s } = useTranslation();
+  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOption[] | null>([]);
+
+  useEffect(() => {
+    let active = true;
+    StudioApi.getAiTitleModelOptions()
+      .then((options) => {
+        if (active) setTitleModelOptions(Array.isArray(options) ? options : null);
+      })
+      .catch(() => {
+        if (active) setTitleModelOptions(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <SettingsCard title={s.settingsAuxiliaryModelCardTitle} icon={<Sparkles size={18} />}>
       <div className="py-1">
         <SettingRow
-          icon={<SlidersHorizontal size={18} />}
-          title={s.settingsSubagentModeTitle}
-          description={s.settingsSubagentModeDesc}
+          icon={<Sparkles size={18} />}
+          title={s.settingsAiTitleModel}
+          description={s.settingsAiTitleModelDescription}
         >
-          <StudioPillGroup<SubagentModelMode>
-            selectedValue={selectedMode}
-            onSelect={(mode) =>
-              updatePolicy(
-                mode,
-                mode === 'custom' ? selectedModelId || candidates[0]?.id || null : selectedModelId,
-              )
-            }
-            options={[
-              { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
-              { value: 'inherit', label: s.settingsSubagentModeInherit },
-              { value: 'custom', label: s.settingsSubagentModeCustom },
-            ]}
+          <AuxiliaryModelSelector
+            activeModel={currentModel}
+            options={titleModelOptions}
+            widthClassName="w-[248px]"
+            menuMinWidth={248}
+            menuAlign="right"
+            icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
+            ariaLabelPrefix={s.settingsAiTitleModel}
+            onSelectModel={(modelId) => onUpdateConfig({ ai_title_model: modelId })}
           />
         </SettingRow>
       </div>
-
-      <PolicyModeBanner
-        mode={selectedMode}
-        isModelAvailable={isCurrentModelAvailable || isCatalogLoading}
-      />
-
-      {selectedMode === 'custom' && (
-        <>
-          <SettingsDivider />
-          <div className="py-1">
-            <SettingRow
-              icon={<Bot size={18} />}
-              title={s.settingsSubagentTargetModel}
-              description={s.settingsSubagentTargetModelDesc}
-            >
-              <SubagentModelDropdown
-                selectedModelId={selectedModelId}
-                candidates={candidates}
-                groupedCandidates={groupedCandidates}
-                onSelect={(modelId) => updatePolicy('custom', modelId)}
-              />
-            </SettingRow>
-          </div>
-        </>
-      )}
-
-      <SettingsDivider />
-      <SubagentRoleRulesSection
-        rules={roleRules}
-        candidates={candidates}
-        groupedCandidates={groupedCandidates}
-        onChangeRules={(nextRules) => updatePolicy(selectedMode, selectedModelId, nextRules)}
-      />
     </SettingsCard>
   );
-};
+}
 
 /** 模式说明与自定义模型失效提示。 */
 const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: boolean }> = ({

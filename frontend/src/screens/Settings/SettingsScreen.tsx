@@ -8,15 +8,14 @@ import { useUpdateStore } from "../../stores/useUpdateStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { useGatewayPort } from "./hooks/useGatewayPort";
 import { dragRegionStyle } from "../../utils/windowControls";
-import { GeneralSettingsSection, type HostPathKey } from "./sections/GeneralSettingsSection";
+import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
+import { HostSettingsSection, type HostPathKey } from "./sections/HostSettingsSection";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { useCustomHostPathDialog } from "../../components/host/CustomHostPathDialog";
-import { HostComposerCdpPanel } from "../../components/host/HostComposerCdpPanel";
 import { StudioSegmented } from "../../components/ui/StudioSegmented";
-import { HostDeveloperModeCard } from "./sections/HostDeveloperModeCard";
 import { useTabContentTransition } from "../../components/motion/motionPrimitives";
 import {
   SETTINGS_SECTION_ORDER,
@@ -77,15 +76,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       />
 
       {/* 下方设置内容独立滚动容器 */}
-      <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
-        <SettingsTabBody
-          activeTab={activeTab}
-          activeConfig={activeConfig}
-          handleUpdateConfig={handleUpdateConfig}
-          gateway={gateway}
-          outbound={outbound}
-          onConfigureHostPath={openHostPathDialog}
-        />
+      <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12">
+        <div className="w-full max-w-5xl space-y-6">
+          <SettingsTabBody
+            activeTab={activeTab}
+            activeConfig={activeConfig}
+            handleUpdateConfig={handleUpdateConfig}
+            gateway={gateway}
+            outbound={outbound}
+            onConfigureHostPath={openHostPathDialog}
+          />
+        </div>
       </div>
 
       {hostPathDialog}
@@ -113,20 +114,17 @@ function SettingsTabBody({
   switch (activeTab) {
     case "general":
       return (
-        <div className="flex w-full flex-col gap-4">
-          <GeneralSettingsSection
-            config={activeConfig}
-            onUpdateConfig={handleUpdateConfig}
-            onConfigureHostPath={onConfigureHostPath}
-          />
-          <HostComposerCdpPanel
-            variant="settings"
-            onConfigSaved={(cfg) => useConfigStore.getState().patchConfig({ composer_hud: cfg })}
-          />
-          {Boolean(activeConfig?.developer_mode) && (
-            <HostDeveloperModeCard config={activeConfig} />
-          )}
-        </div>
+        <GeneralSettingsSection
+          config={activeConfig}
+          onUpdateConfig={handleUpdateConfig}
+        />
+      );
+    case "host":
+      return (
+        <HostSettingsSection
+          config={activeConfig}
+          onConfigureHostPath={onConfigureHostPath}
+        />
       );
     case "network":
       return <NetworkSettingsTab gateway={gateway} outbound={outbound} />;
