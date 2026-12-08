@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -69,6 +70,7 @@ type Coordinator struct {
 	subagentActCache  map[string]hudSubagentActivityCacheEntry
 	subagentDiskCache map[string]hudSubagentDiskCacheEntry
 	streamingDBCache  map[string]hudStreamingDBThrottleEntry
+	workingWindows    map[string]hudWorkingWindow
 
 	localStepMu        sync.Mutex
 	localStepCache     localStepCandidateCache
@@ -79,6 +81,45 @@ type Coordinator struct {
 	directConvTurnCount map[string]int
 	directQuotaLastAt   map[string]time.Time
 	directQuotaHook     func(accountID string, since time.Time)
+}
+
+// 只记录最近一次同模型、同配置的工作窗口，其余数据始终使用当前快照。
+type hudWorkingWindow struct {
+	modelID        string
+	configRevision int64
+	observed       time.Time
+	limit          int64
+	physical       int64
+	threshold      int64
+	kind           string
+}
+
+func (h *Coordinator) reconcileWorkingWindow(convID string, ctx *model.ComposerHUDContextMetrics, configRevision int64, started time.Time) {
+	if h == nil || ctx == nil || ctx.ModelID == "" {
+		return
+	}
+	h.l1CacheMu.Lock()
+	defer h.l1CacheMu.Unlock()
+	prev := h.workingWindows[convID]
+	if prev.observed.After(started) {
+		return
+	}
+	sameModel := sameHUDWindowModel(prev.modelID, ctx.ModelID)
+	reportsPhysical := ctx.LimitKind == "host_reported" && ctx.LimitTokens == prev.physical && prev.limit < prev.physical
+	fitsCapacity := ctx.PhysicalContextLimit <= 0 || prev.limit <= ctx.PhysicalContextLimit
+	if (ctx.LimitTokens == 0 || reportsPhysical) && prev.limit > 0 && prev.configRevision == configRevision && sameModel && fitsCapacity {
+		ctx.LimitTokens, ctx.CompressionThreshold, ctx.LimitKind = prev.limit, prev.threshold, prev.kind
+		if ctx.PhysicalContextLimit <= 0 {
+			ctx.PhysicalContextLimit = prev.physical
+		}
+		ctx.RemainingTokens, ctx.UsedPercent = computeHUDContextPercent(ctx.UsedTokens, ctx.LimitTokens)
+	}
+	next := hudWorkingWindow{modelID: ctx.ModelID, configRevision: configRevision, observed: started}
+	if ctx.LimitKind == requestctx.LimitKindOfficialCompression || ctx.LimitKind == "host_reported" {
+		next.limit, next.physical, next.threshold, next.kind = ctx.LimitTokens, ctx.PhysicalContextLimit, ctx.CompressionThreshold, ctx.LimitKind
+	}
+	h.workingWindows = retainBoundedCache(h.workingWindows, convID, maxHUDL1SessionCacheEntries)
+	h.workingWindows[convID] = next
 }
 
 func (h *Coordinator) loadL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64) (hudSessionAggregates, []model.ActivityLog, int, bool) {

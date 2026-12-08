@@ -219,3 +219,16 @@ func TestClassifyHUDErrorStatusAndShortStreamFilter(t *testing.T) {
 		t.Fatalf("expected <250ms burst turn excluded from TPS and fallback to valid turn 100.0, got tps=%v fallback=%v", snap.LatestTPS, snap.TpsFallbackUsed)
 	}
 }
+
+func TestCascadeContextWindowDoesNotCarryAcrossModels(t *testing.T) {
+	entries := []rawCascadeGeneratorEntry{
+		{ChatModel: &rawCascadeChatModel{Model: "previous", ChatStartMetadata: &rawCascadeChatStartMeta{
+			ContextWindowMetadata: &rawCascadeContextWindowMeta{MaxContextTokens: 1048576, EstimatedTokensUsed: 90000},
+		}}},
+		{ChatModel: &rawCascadeChatModel{Model: "current", Usage: &rawCascadeUsage{InputTokens: 76600}}},
+	}
+	snapshot := buildCascadeGeneratorSnapshot("conversation", entries)
+	if snapshot.MaxContextTokens != 0 || snapshot.EstimatedTokensUsed != 0 || snapshot.LatestContextTokens != 76600 {
+		t.Fatalf("换模型后仍含旧窗口或用量：%+v", snapshot)
+	}
+}

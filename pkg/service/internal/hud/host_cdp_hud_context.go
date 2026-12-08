@@ -9,7 +9,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -91,14 +90,8 @@ func buildGatewayContextMetricsWithCandidates(
 	if cbPhysical > 0 && (physicalLimit <= 0 || limitKind == "" || limitKind == "host_reported" || (limitTokens == cbLimit && cbPhysical > physicalLimit)) {
 		physicalLimit = cbPhysical
 	}
-	if compThreshold <= 0 && cbThreshold > 0 && (limitTokens <= 0 || limitTokens == cbLimit) {
+	if compThreshold <= 0 && cbThreshold > 0 && limitKind == cbLimitKind && limitTokens == cbLimit && limitTokens > 0 {
 		compThreshold = cbThreshold
-	}
-	if cbLimitKind != "" && limitTokens == cbLimit && (limitKind == "" || limitKind == "host_reported") {
-		limitKind = cbLimitKind
-	}
-	if limitTokens <= 0 && physicalLimit > 0 {
-		limitTokens = physicalLimit
 	}
 	remaining, usedPct := computeHUDContextPercent(usedTokens, limitTokens)
 	return &model.ComposerHUDContextMetrics{
@@ -140,7 +133,7 @@ func resolveHUDContextProfile(
 	overrideLimit int64,
 	domLimit int64,
 ) (limitTokens, physicalLimit, compressionThreshold int64, limitKind string) {
-	return resolveHUDContextProfileCandidates(cfgStore, probe, []string{modelID}, overrideLimit, "", domLimit)
+	return resolveHUDContextProfileCandidates(cfgStore, probe, []string{modelID}, overrideLimit, "host_reported", domLimit)
 }
 
 func resolveHUDContextProfileCandidates(
@@ -155,62 +148,30 @@ func resolveHUDContextProfileCandidates(
 	if cfgStore != nil {
 		cfg = cfgStore.ReadOnlySnapshot()
 	}
-	candidates := make([]string, 0, len(modelCandidates))
-	seen := make(map[string]struct{}, len(modelCandidates))
-	for _, raw := range modelCandidates {
-		if m := strings.TrimSpace(raw); m != "" {
-			if _, dup := seen[m]; !dup {
-				seen[m] = struct{}{}
-				candidates = append(candidates, m)
+	profile := requestctx.ResolveModelContextProfile(modelCandidates, cfg, probe)
+	physicalLimit = profile.PhysicalLimit
+	// DOM 只报告模型选择按钮上的标称容量，可能经过取整。
+	if physicalLimit <= 0 {
+		physicalLimit = domLimit
+	}
+	if profile.WorkingLimitConfirmed {
+		limitTokens, compressionThreshold, limitKind = profile.WorkingLimit, profile.CompressionThreshold, profile.LimitKind
+	}
+	if overrideLimit > 0 && (profile.PhysicalLimit <= 0 || overrideLimit <= profile.PhysicalLimit) {
+		switch overrideKind {
+		case requestctx.LimitKindOfficialCompression:
+			if limitTokens == 0 {
+				limitTokens, limitKind = overrideLimit, overrideKind
+			}
+		case "host_reported":
+			if (limitTokens == 0 && overrideLimit != profile.PhysicalLimit) || (limitKind == requestctx.LimitKindPhysical && overrideLimit < limitTokens) {
+				limitTokens, limitKind = overrideLimit, overrideKind
+			}
+		case requestctx.LimitKindPhysical:
+			if physicalLimit == 0 {
+				physicalLimit = overrideLimit
 			}
 		}
-	}
-	if len(candidates) > 0 {
-		profile := requestctx.ResolveModelContextProfile(candidates, cfg, probe)
-		limitTokens = profile.WorkingLimit
-		physicalLimit = profile.PhysicalLimit
-		compressionThreshold = profile.CompressionThreshold
-		limitKind = profile.LimitKind
-	}
-	if overrideLimit > 0 {
-		if physicalLimit <= 0 {
-			physicalLimit = overrideLimit
-		}
-		if limitTokens <= 0 {
-			limitTokens = overrideLimit
-			if limitKind == "" {
-				limitKind = model.FirstNonEmptyTrimmed(overrideKind, "host_reported")
-			}
-		} else if limitKind == "" || limitKind == requestctx.LimitKindPhysical || limitKind == "host_reported" || limitKind == "dom" {
-			// 仅解析出物理上限或未知上限时，不得丢弃官方压缩工作窗口或宿主实报的更小工作上限。
-			switch strings.TrimSpace(overrideKind) {
-			case requestctx.LimitKindOfficialCompression:
-				if physicalLimit <= 0 || overrideLimit <= physicalLimit {
-					limitTokens = overrideLimit
-					limitKind = requestctx.LimitKindOfficialCompression
-				}
-			case "", "host_reported":
-				if overrideLimit < limitTokens {
-					limitTokens = overrideLimit
-					limitKind = "host_reported"
-				}
-			}
-		}
-	}
-	if limitTokens <= 0 && domLimit > 0 {
-		limitTokens = domLimit
-		if limitKind == "" {
-			limitKind = "dom"
-		}
-	}
-	if limitTokens <= 0 && len(candidates) > 0 {
-		limitTokens = session.DefaultModelContextBudget(candidates[0])
-		if physicalLimit <= 0 {
-			physicalLimit = limitTokens
-		}
-	}
-	if limitTokens <= 0 && physicalLimit > 0 {
-		limitTokens = physicalLimit
 	}
 	return limitTokens, physicalLimit, compressionThreshold, limitKind
 }

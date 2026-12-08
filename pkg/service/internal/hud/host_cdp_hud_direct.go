@@ -9,7 +9,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -172,6 +171,14 @@ func hudModelSlug(raw string) string {
 func hudModelsMatch(a, b string) bool {
 	sa, sb := hudModelSlug(a), hudModelSlug(b)
 	return sa != "" && sb != "" && sa == sb
+}
+
+// 容量后缀属于工作窗口的身份，不能像展示名称那样忽略。
+func sameHUDWindowModel(a, b string) bool {
+	if strings.Contains(a, "[") || strings.Contains(b, "[") {
+		return strings.EqualFold(StripModelPrefix(a), StripModelPrefix(b))
+	}
+	return hudModelsMatch(a, b)
 }
 
 func hudMatchesGatewayModel(l1 *model.ComposerHUDMetrics, candidate string) bool {
@@ -418,7 +425,7 @@ func applyDirectHostHUDOverride(
 	domModel := resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel)
 	curModel := currentHUDMetricsModelID(out)
 	effectiveModel := curModel
-	if domModel != "" && (curModel == "" || wasGateway || !hudModelsMatch(domModel, curModel)) {
+	if domModel != "" && (curModel == "" || wasGateway || !sameHUDWindowModel(domModel, curModel)) {
 		effectiveModel = domModel
 	}
 
@@ -457,19 +464,10 @@ func applyDirectHostHUDOverride(
 			out.Context.SourceKind = "session_db"
 			out.Context.SourceLabel = localLabel
 		}
-		sameModel := hudModelsMatch(out.Context.ModelID, effectiveModel)
-		hasCompressionLimit := out.Context.LimitKind == requestctx.LimitKindOfficialCompression ||
-			out.Context.LimitKind == requestctx.LimitKindCustomCompression
-		if effectiveModel != "" && (!sameModel || (wasGateway && domLimit > 0 && out.Context.LimitTokens != domLimit && !hasCompressionLimit)) {
+		if effectiveModel != "" && !sameHUDWindowModel(out.Context.ModelID, effectiveModel) {
 			out.Context.ModelID = effectiveModel
-			limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, effectiveModel, 0, domLimit)
-			if limitTokens > 0 {
-				out.Context.LimitTokens = limitTokens
-				out.Context.PhysicalContextLimit = physicalLimit
-				out.Context.CompressionThreshold = compThreshold
-				out.Context.LimitKind = limitKind
-				out.Context.RemainingTokens, out.Context.UsedPercent = computeHUDContextPercent(out.Context.UsedTokens, limitTokens)
-			}
+			out.Context.LimitTokens, out.Context.PhysicalContextLimit, out.Context.CompressionThreshold, out.Context.LimitKind = resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, effectiveModel, 0, domLimit)
+			out.Context.RemainingTokens, out.Context.UsedPercent = computeHUDContextPercent(out.Context.UsedTokens, out.Context.LimitTokens)
 		}
 	}
 	if hostAcc != nil {

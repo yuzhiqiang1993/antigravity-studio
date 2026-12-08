@@ -573,6 +573,7 @@ test('composer_hud forwards domModelLabel and clears stale pool account/model on
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.classList.contains('is-hidden'), true);
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-carbon-high');
   assert.doesNotMatch(topHud.textContent, /重置优先|pool-account|40\.78%/);
+  assert.equal(env.hud().querySelector('.agy-studio-hud-cap').textContent, '');
 
   // 3. 直连态（source_label: 本地记录）下浮窗不展示冗余的「本地记录」徽章，避免误导用户
   env.window.__studioOnMetricsUpdate(

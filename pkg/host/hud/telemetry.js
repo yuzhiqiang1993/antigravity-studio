@@ -257,8 +257,10 @@
         status: pick(prevPerf, "status") === "streaming" ? "ok" : (pick(prevPerf, "status") || "ok")
       });
     }
-    if (prevCtx && typeof prevCtx === "object" && fallbackModel) {
-      next.context = Object.assign({}, prevCtx, { model_id: fallbackModel });
+    if (prevCtx && domModel && domModel !== normalizeDomModelFallback(pick(prevCtx, "model_id", "modelId", "model"))) {
+      // 断线时只能确认选中的模型；旧快照的窗口仍属于上一模型。
+      next.context = null;
+      next.breakdown = null;
     }
     state.metrics = next;
     scheduleRenderMetrics(next);
