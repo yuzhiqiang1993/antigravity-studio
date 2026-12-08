@@ -17,6 +17,12 @@ func (c AppConfig) EffectiveGoProxyPort() int {
 	return DefaultGoProxyPort
 }
 
+// IsHostLaunchProxyEnvEnabled 返回从 Studio 启动宿主时是否透传代理环境变量。
+// 未显式配置（nil）时默认开启，兼容老版本 config.v2.json 平滑生效。
+func (c AppConfig) IsHostLaunchProxyEnvEnabled() bool {
+	return c.HostLaunchProxyEnvEnabled == nil || *c.HostLaunchProxyEnvEnabled
+}
+
 // NormalizeThemeMode 将应用主题模式归一为 "light" / "dark" / "system"；
 // 缺省或非法值回退默认深色 "dark"，与配置默认值及前端主题存储保持一致。
 func NormalizeThemeMode(mode string) string {
@@ -78,7 +84,11 @@ type AppConfig struct {
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
 	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`
 	HostExperiments                 HostExperimentsConfig              `json:"host_experiments,omitempty"`
-	ModelPresets                    []ModelPreset                      `json:"model_presets,omitempty"`
+	// HostLaunchProxyEnvEnabled 控制通过 Studio 启动或重启桌面宿主时，是否将当前可达的无认证 HTTP 出站代理透传到子进程环境变量；nil 视为默认开启。
+	HostLaunchProxyEnvEnabled *bool `json:"host_launch_proxy_env_enabled,omitempty"`
+	// HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。
+	HostLaunchExcludedInjections map[string][]string `json:"host_launch_excluded_injections,omitempty"`
+	ModelPresets                 []ModelPreset       `json:"model_presets,omitempty"`
 }
 
 // ModelPricingOverride 单模型用户自定义计价覆盖规则。

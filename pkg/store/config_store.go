@@ -487,6 +487,19 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 		cfg.SubagentModelPolicy.RoleRules = rules
 	}
 	cfg.HostExperiments.Overrides = maps.Clone(cfg.HostExperiments.Overrides)
+	cfg.HostLaunchProxyEnvEnabled = clonePtr(cfg.HostLaunchProxyEnvEnabled)
+	cfg.HostLaunchExcludedInjections = cloneStringSliceMap(cfg.HostLaunchExcludedInjections)
 	cfg.ModelPresets = slices.Clone(cfg.ModelPresets)
 	return cfg
+}
+
+func cloneStringSliceMap(src map[string][]string) map[string][]string {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(src))
+	for k, list := range src {
+		out[k] = slices.Clone(list)
+	}
+	return out
 }

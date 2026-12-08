@@ -257,6 +257,7 @@ func NewStudioServiceWithDependencies(
 	if processManager == nil {
 		processManager = host.NewProcessManager(ownershipStore)
 	}
+	syncHostLaunchConfig(processManager, configStore)
 	vsCodeHelper := deps.VsCodeSessionHelper
 	if vsCodeHelper == nil {
 		vsCodeHelper = host.NewVsCodeSessionStorageHelper()

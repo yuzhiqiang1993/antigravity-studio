@@ -226,3 +226,142 @@ type HostControlResult struct {
 	Message  string   `json:"message"`
 	PID      int      `json:"pid,omitempty"`
 }
+
+// 自动注入项的稳定标识常量，用于前端展示与用户单项移除/恢复。
+const (
+	HostLaunchInjectionArgRemoteDebug = "arg:--remote-debugging-port=0"
+	HostLaunchInjectionEnvGateway     = "env:CLOUD_CODE_URL"
+	HostLaunchInjectionEnvHTTPProxy   = "env:HTTP_PROXY"
+	HostLaunchInjectionEnvHTTPSProxy  = "env:HTTPS_PROXY"
+	HostLaunchInjectionEnvNoProxy     = "env:NO_PROXY"
+)
+
+// IsRemovableHostLaunchInjection 判定指定自动注入项是否允许用户单独移除。
+// NO_PROXY（保护登录回调与本机回环）与 CLOUD_CODE_URL（由网关接管收据托管）不允许在此绕过移除。
+func IsRemovableHostLaunchInjection(id string) bool {
+	switch strings.TrimSpace(id) {
+	case HostLaunchInjectionArgRemoteDebug, HostLaunchInjectionEnvHTTPProxy, HostLaunchInjectionEnvHTTPSProxy:
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeExcludedHostKey(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case string(HostTypeApp):
+		return string(HostTypeApp)
+	case string(HostTypeIDE):
+		return string(HostTypeIDE)
+	case string(HostTypeExtension), string(HostTypeVSCode):
+		return string(HostTypeExtension)
+	default:
+		return ""
+	}
+}
+
+// NormalizeHostLaunchExcludedInjections 规范化并过滤用户排除的自动注入项，确保只保留合法宿主与可移除项。
+func NormalizeHostLaunchExcludedInjections(raw map[string][]string) map[string][]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(raw))
+	for hostKey, items := range raw {
+		normHost := normalizeExcludedHostKey(hostKey)
+		if normHost == "" || len(items) == 0 {
+			continue
+		}
+		seen := make(map[string]struct{}, len(out[normHost])+len(items))
+		for _, existing := range out[normHost] {
+			seen[existing] = struct{}{}
+		}
+		for _, item := range items {
+			id := strings.TrimSpace(item)
+			if !IsRemovableHostLaunchInjection(id) {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			out[normHost] = append(out[normHost], id)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// HostLaunchInjectionExcluded 检查某宿主的指定自动注入项是否已被用户显式移除。
+func HostLaunchInjectionExcluded(excluded map[string][]string, hostType HostType, id string) bool {
+	if len(excluded) == 0 || !IsRemovableHostLaunchInjection(id) {
+		return false
+	}
+	normHost := normalizeExcludedHostKey(string(hostType))
+	if normHost == "" {
+		return false
+	}
+	checkList := func(list []string) bool {
+		for _, item := range list {
+			if strings.TrimSpace(item) == id {
+				return true
+			}
+		}
+		return false
+	}
+	if checkList(excluded[normHost]) {
+		return true
+	}
+	if normHost == string(HostTypeExtension) {
+		return checkList(excluded[string(HostTypeVSCode)])
+	}
+	return false
+}
+
+// HostLaunchArgItem 描述从 Studio 启动宿主时自动附加的单条命令行参数。
+type HostLaunchArgItem struct {
+	ID        string `json:"id"`
+	Arg       string `json:"arg"`
+	Source    string `json:"source"` // "composer_hud"
+	Removable bool   `json:"removable"`
+	Excluded  bool   `json:"excluded,omitempty"`
+}
+
+// HostLaunchEnvItem 描述从 Studio 启动宿主时自动注入的单条环境变量。
+type HostLaunchEnvItem struct {
+	ID        string `json:"id"`
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	Source    string `json:"source"` // "gateway" | "proxy"
+	Removable bool   `json:"removable"`
+	Excluded  bool   `json:"excluded,omitempty"`
+}
+
+// HostLaunchPreview 描述从 Studio 启动指定桌面宿主时的自动注入参数与环境变量实时预览。
+type HostLaunchPreview struct {
+	HostType         HostType            `json:"host_type"`
+	AutoArgs         []HostLaunchArgItem `json:"auto_args"`
+	AutoEnv          []HostLaunchEnvItem `json:"auto_env"`
+	ProxyEnvEnabled  bool                `json:"proxy_env_enabled"`
+	ProxyEnvStatus   string              `json:"proxy_env_status"` // "injected" | "disabled" | "direct" | "auth_skipped" | "unavailable" | "excluded"
+	ResolvedProxyURL string              `json:"resolved_proxy_url,omitempty"`
+}
+
+// HostLaunchCheckItem 表示宿主启动配置一键检测中的单个实测分项结果。
+type HostLaunchCheckItem struct {
+	ID        string `json:"id"`               // "host_path" | "loopback_bypass" | "proxy_tunnel" | "oauth_reachability"
+	Status    string `json:"status"`           // "ok" | "warn" | "fail" | "skipped"
+	Summary   string `json:"summary"`          // 简短结论（如代理地址、端口或放行状态）
+	Detail    string `json:"detail,omitempty"` // 详细说明或失败排查建议
+	LatencyMs int64  `json:"latency_ms,omitempty"`
+}
+
+// HostLaunchVerificationResult 汇总宿主启动参数与代理透传配置的一键真实检测结果。
+type HostLaunchVerificationResult struct {
+	HostType string                `json:"host_type"`
+	Overall  string                `json:"overall"` // "ok" | "warn" | "fail"
+	Summary  string                `json:"summary"`
+	Preview  HostLaunchPreview     `json:"preview"`
+	Checks   []HostLaunchCheckItem `json:"checks"`
+}

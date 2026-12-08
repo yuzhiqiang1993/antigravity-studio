@@ -73,15 +73,9 @@ func parseMacSystemProxies(output string) []model.NetworkProxyEndpoint {
 	return dedupeEndpoints(out)
 }
 
-// parseWindowsSystemProxies 解析 reg query；支持统一代理与分协议格式。
+// parseWindowsSystemProxies 解析 reg query；支持统一代理、带协议前缀与分协议格式。
 func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
-	values := map[string]string{}
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) >= 3 {
-			values[fields[0]] = fields[len(fields)-1]
-		}
-	}
+	values := parseWindowsRegValues(output)
 	if values["ProxyEnable"] != "0x1" && values["ProxyEnable"] != "1" {
 		return nil
 	}
@@ -89,25 +83,9 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 	if raw == "" {
 		return nil
 	}
-	parseEndpoint := func(value string, protocol model.OutboundProxyProtocol) *model.NetworkProxyEndpoint {
-		raw := strings.TrimSpace(value)
-		if strings.Contains(raw, "=") {
-			_, raw, _ = strings.Cut(raw, "=")
-			raw = strings.TrimSpace(raw)
-		}
-		host, portText, ok := strings.Cut(raw, ":")
-		if !ok {
-			return nil
-		}
-		port, err := strconv.Atoi(portText)
-		if err != nil || host == "" || port < 1 || port > 65535 {
-			return nil
-		}
-		return &model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port}
-	}
 	var out []model.NetworkProxyEndpoint
 	if !strings.Contains(raw, "=") {
-		if endpoint := parseEndpoint(raw, model.OutboundProxyProtocolHTTP); endpoint != nil {
+		if endpoint := parseWindowsProxyValue(raw, model.OutboundProxyProtocolHTTP); endpoint != nil {
 			out = append(out, *endpoint)
 		}
 		return out
@@ -117,15 +95,71 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 		if !ok {
 			continue
 		}
-		protocol := model.OutboundProxyProtocolHTTP
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(key)), "socks") {
+		scheme := strings.ToLower(strings.TrimSpace(key))
+		var protocol model.OutboundProxyProtocol
+		switch {
+		case scheme == "http" || scheme == "https":
+			protocol = model.OutboundProxyProtocolHTTP
+		case strings.HasPrefix(scheme, "socks"):
 			protocol = model.OutboundProxyProtocolSOCKS5
+		default:
+			// 忽略 ftp 等非 HTTP/SOCKS 代理条目，防止把无关端口当成 HTTP 代理。
+			continue
 		}
-		if endpoint := parseEndpoint(value, protocol); endpoint != nil {
+		if endpoint := parseWindowsProxyValue(value, protocol); endpoint != nil {
 			out = append(out, *endpoint)
 		}
 	}
 	return dedupeEndpoints(out)
+}
+
+func parseWindowsRegValues(output string) map[string]string {
+	values := map[string]string{}
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) >= 3 {
+			values[fields[0]] = strings.Join(fields[2:], " ")
+		}
+	}
+	return values
+}
+
+func parseWindowsProxyValue(raw string, defaultProtocol model.OutboundProxyProtocol) *model.NetworkProxyEndpoint {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	protocol := defaultProtocol
+	if strings.Contains(trimmed, "://") {
+		parsed, err := url.Parse(trimmed)
+		if err != nil || parsed.User != nil {
+			return nil
+		}
+		lowerScheme := strings.ToLower(parsed.Scheme)
+		switch {
+		case lowerScheme == "http" || lowerScheme == "https":
+			protocol = model.OutboundProxyProtocolHTTP
+		case strings.HasPrefix(lowerScheme, "socks"):
+			protocol = model.OutboundProxyProtocolSOCKS5
+		default:
+			return nil
+		}
+		host := strings.TrimSpace(parsed.Hostname())
+		port, err := strconv.Atoi(parsed.Port())
+		if err != nil || host == "" || port < 1 || port > 65535 {
+			return nil
+		}
+		return &model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port}
+	}
+	host, portText, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return nil
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || strings.TrimSpace(host) == "" || port < 1 || port > 65535 {
+		return nil
+	}
+	return &model.NetworkProxyEndpoint{Protocol: protocol, Host: strings.TrimSpace(host), Port: port}
 }
 
 // parseLinuxGSettingsProxies 解析 `gsettings list-recursively org.gnome.system.proxy`。

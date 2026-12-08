@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -92,9 +91,13 @@ type ProcessManager struct {
 	customPaths         map[string]string
 	customLaunchArgsMu  sync.RWMutex
 	customLaunchArgs    map[string]string
-	remoteDebugLaunchMu sync.RWMutex
-	remoteDebugLaunch   map[model.HostType]bool
-	scanProcesses       func(context.Context) ([]ProcessSnapshot, error)
+	remoteDebugLaunchMu    sync.RWMutex
+	remoteDebugLaunch      map[model.HostType]bool
+	excludedInjectionsMu   sync.RWMutex
+	excludedInjections     map[string][]string
+	launchProxyEnvMu       sync.RWMutex
+	launchProxyEnvResolver func(context.Context) (httpProxyURL string, httpsProxyURL string)
+	scanProcesses          func(context.Context) ([]ProcessSnapshot, error)
 	verifyProcess       func(int) (processIdentity, error)
 	resolveInstallation func(context.Context, model.HostType, string) (hostInstallation, error)
 	launchHostHook      func(context.Context, model.HostType) error
@@ -234,24 +237,7 @@ func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType
 	if err != nil {
 		return fmt.Errorf("resolve %s installation: %w", hostType, err)
 	}
-	store := p.ownership()
-	receipt, _ := store.ReadLaunchReceipt()
-	endpoint := ""
-	if receipt != nil {
-		switch hostType {
-		case model.HostTypeApp:
-			endpoint = receipt.AppEndpoint
-		case model.HostTypeIDE:
-			endpoint = receipt.IdeEndpoint
-		case model.HostTypeCLI:
-			endpoint = receipt.CliEndpoint
-		}
-	}
-	if hostType == model.HostTypeExtension {
-		if ext, _ := store.ReadExtensionReceipt(); ext != nil {
-			endpoint = ext.ManagedEndpoint
-		}
-	}
+	endpoint := p.managedLaunchEndpoint(hostType)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -261,23 +247,18 @@ func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType
 		return err
 	}
 
+	inheritedEnv := os.Environ()
+	proxyEnv := p.resolveHostLaunchProxyEnv(ctx, hostType, inheritedEnv)
+
 	if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(installation.Root), ".app") {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		openArgs := []string{"-n"}
-		if endpoint != "" {
-			openArgs = append(openArgs, "--env", "CLOUD_CODE_URL="+endpoint)
-		}
-		openArgs = append(openArgs, installation.Root)
-		if len(args) > 0 {
-			openArgs = append(openArgs, "--args")
-			openArgs = append(openArgs, args...)
-		}
+		openArgs := buildDarwinOpenArgs(installation.Root, endpoint, proxyEnv, args)
 		openCmd := exec.CommandContext(ctx, "open", openArgs...)
-		openCmd.Env = sanitizedHostLaunchEnv(os.Environ(), "")
+		openCmd.Env = sanitizedHostLaunchEnv(inheritedEnv, "")
 		return openCmd.Run()
 	}
-	cmd := hostLaunchCommandWithArgs(installation.Executable, endpoint, os.Environ(), args...)
+	cmd := hostLaunchCommandWithEnv(installation.Executable, endpoint, inheritedEnv, proxyEnv, args...)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", hostType, err)
 	}
@@ -480,25 +461,11 @@ func launchEnvBlocked(key string) bool {
 }
 
 func sanitizedHostLaunchEnv(inherited []string, endpoint string) []string {
-	env := make([]string, 0, len(inherited)+1)
-	for _, value := range inherited {
-		key, _, _ := strings.Cut(value, "=")
-		if launchEnvBlocked(key) {
-			continue
-		}
-		env = append(env, value)
-	}
-	if endpoint != "" {
-		env = append(env, "CLOUD_CODE_URL="+endpoint)
-	}
-	return env
+	return sanitizedHostLaunchEnvWithExtra(inherited, endpoint, nil)
 }
 
 func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, extraArgs ...string) *exec.Cmd {
-	cmd := exec.Command(executable, extraArgs...)
-	cmd.Dir = filepath.Dir(executable)
-	cmd.Env = sanitizedHostLaunchEnv(inherited, endpoint)
-	return cmd
+	return hostLaunchCommandWithEnv(executable, endpoint, inherited, nil, extraArgs...)
 }
 
 // hostProcessUnavailable 在上下文已取消时返回错误；进程已退出时返回 true。
