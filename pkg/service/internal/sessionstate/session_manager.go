@@ -30,6 +30,13 @@ type titleGenerationFlight struct {
 	err    error
 }
 
+type tokenStatsFlight struct {
+	ver    uint64
+	done   chan struct{}
+	result map[string]store.SessionTokenStats
+	ok     bool
+}
+
 type subagentMarkerCacheEntry struct {
 	mtimeNano int64
 	size      int64
@@ -65,6 +72,7 @@ type SessionCoordinator struct {
 	tokenStatsVer    uint64
 	tokenStatsLoaded bool
 	tokenStatsCached map[string]store.SessionTokenStats
+	tokenStatsFlight *tokenStatsFlight
 
 	titleRunMu          sync.Mutex
 	titleInFlightSem    chan struct{}
@@ -180,30 +188,51 @@ func (c *SessionCoordinator) QuerySessionTokenStats(activityStore *store.Activit
 	if activityStore == nil {
 		return map[string]store.SessionTokenStats{}
 	}
-	ver := activityStore.Version()
+	for {
+		ver := activityStore.Version()
 
-	c.tokenStatsMu.Lock()
-	if c.tokenStatsLoaded && c.tokenStatsVer == ver && c.tokenStatsCached != nil {
-		cp := maps.Clone(c.tokenStatsCached)
+		c.tokenStatsMu.Lock()
+		if c.tokenStatsLoaded && c.tokenStatsVer == ver && c.tokenStatsCached != nil {
+			cp := maps.Clone(c.tokenStatsCached)
+			c.tokenStatsMu.Unlock()
+			return cp
+		}
+		if f := c.tokenStatsFlight; f != nil {
+			c.tokenStatsMu.Unlock()
+			<-f.done
+			if f.ok && f.ver == ver {
+				return maps.Clone(f.result)
+			}
+			continue
+		}
+		f := &tokenStatsFlight{ver: ver, done: make(chan struct{})}
+		c.tokenStatsFlight = f
 		c.tokenStatsMu.Unlock()
-		return cp
-	}
-	c.tokenStatsMu.Unlock()
 
-	aggregated, err := activityStore.QuerySessionTokenStats()
-	if err != nil {
-		return map[string]store.SessionTokenStats{}
-	}
-	if aggregated == nil {
-		aggregated = map[string]store.SessionTokenStats{}
-	}
+		aggregated, err := activityStore.QuerySessionTokenStats()
+		if err == nil && aggregated == nil {
+			aggregated = map[string]store.SessionTokenStats{}
+		}
 
-	c.tokenStatsMu.Lock()
-	c.tokenStatsVer = ver
-	c.tokenStatsLoaded = true
-	c.tokenStatsCached = maps.Clone(aggregated)
-	c.tokenStatsMu.Unlock()
-	return aggregated
+		c.tokenStatsMu.Lock()
+		if err == nil {
+			f.result = aggregated
+			f.ok = true
+			c.tokenStatsVer = ver
+			c.tokenStatsLoaded = true
+			c.tokenStatsCached = maps.Clone(aggregated)
+		}
+		if c.tokenStatsFlight == f {
+			c.tokenStatsFlight = nil
+		}
+		c.tokenStatsMu.Unlock()
+		close(f.done)
+
+		if err != nil {
+			return map[string]store.SessionTokenStats{}
+		}
+		return aggregated
+	}
 }
 
 func (c *SessionCoordinator) RunTitleGeneration(

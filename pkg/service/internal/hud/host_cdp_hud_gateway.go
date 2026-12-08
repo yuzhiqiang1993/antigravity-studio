@@ -42,25 +42,15 @@ func loadOrQueryHUDGatewayData(
 		identityRev = reg.IdentityRevision()
 	}
 
-	var cached bool
-	agg, list, stepsCount, cached = s.HUD.loadL1SessionCache(convID, activityVer, pricingRev, identityRev)
-	if cached {
-		return agg, list, stepsCount
-	}
-
-	agg, aggOK := queryConversationSessionAggregatesWithPricing(s.ActivityStore, ctx, convID, pricingSnap)
-	list, listErr := s.ActivityStore.ListRecentSessionActivity(ctx, convID)
-	if listErr != nil || len(list) == 0 {
-		if listErr == nil && aggOK && ctx.Err() == nil {
-			s.HUD.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, nil, 0)
+	return s.HUD.loadOrRunL1SessionQuery(ctx, convID, activityVer, pricingRev, identityRev, func() (hudSessionAggregates, []model.ActivityLog, int, bool) {
+		agg, aggOK := queryConversationSessionAggregatesWithPricing(s.ActivityStore, ctx, convID, pricingSnap)
+		list, listErr := s.ActivityStore.ListRecentSessionActivity(ctx, convID)
+		if listErr != nil || len(list) == 0 {
+			return agg, nil, 0, listErr == nil && aggOK
 		}
-		return agg, nil, 0
-	}
-	stepsCount, stepsErr := s.ActivityStore.CountHUDCompletedSteps(ctx, convID)
-	if aggOK && stepsErr == nil && ctx.Err() == nil {
-		s.HUD.storeL1SessionCache(convID, activityVer, pricingRev, identityRev, agg, list, stepsCount)
-	}
-	return agg, list, stepsCount
+		stepsCount, stepsErr := s.ActivityStore.CountHUDCompletedSteps(ctx, convID)
+		return agg, list, stepsCount, aggOK && stepsErr == nil
+	})
 }
 
 func QueryGatewaySession(

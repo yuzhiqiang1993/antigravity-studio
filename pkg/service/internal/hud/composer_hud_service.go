@@ -1,6 +1,7 @@
 package hud
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"time"
@@ -47,6 +48,24 @@ type hudStreamingDBThrottleEntry struct {
 	ok          bool
 }
 
+type hudGatewayQueryFlight struct {
+	activityVer uint64
+	pricingRev  string
+	identityRev uint64
+	done        chan struct{}
+	agg         hudSessionAggregates
+	list        []model.ActivityLog
+	stepsCount  int
+	ok          bool
+}
+
+type hudSubagentActFlight struct {
+	activityVer uint64
+	done        chan struct{}
+	rows        []store.SubagentActivityRow
+	ok          bool
+}
+
 type hudSubagentDiskCacheEntry struct {
 	stamp  string
 	parsed []session.SubagentDiskEntry
@@ -65,12 +84,14 @@ type Coordinator struct {
 	inFlightMu    sync.Mutex
 	inFlightCache map[string]hudInFlightPushState
 
-	l1CacheMu         sync.Mutex
-	l1QueryCache      map[string]hudGatewayQueryCacheEntry
-	subagentActCache  map[string]hudSubagentActivityCacheEntry
-	subagentDiskCache map[string]hudSubagentDiskCacheEntry
-	streamingDBCache  map[string]hudStreamingDBThrottleEntry
-	workingWindows    map[string]hudWorkingWindow
+	l1CacheMu          sync.Mutex
+	l1QueryCache       map[string]hudGatewayQueryCacheEntry
+	l1QueryFlights     map[string]*hudGatewayQueryFlight
+	subagentActCache   map[string]hudSubagentActivityCacheEntry
+	subagentActFlights map[string]*hudSubagentActFlight
+	subagentDiskCache  map[string]hudSubagentDiskCacheEntry
+	streamingDBCache   map[string]hudStreamingDBThrottleEntry
+	workingWindows     map[string]hudWorkingWindow
 
 	localStepMu        sync.Mutex
 	localStepCache     localStepCandidateCache
@@ -122,53 +143,136 @@ func (h *Coordinator) reconcileWorkingWindow(convID string, ctx *model.ComposerH
 	h.workingWindows[convID] = next
 }
 
-func (h *Coordinator) loadL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64) (hudSessionAggregates, []model.ActivityLog, int, bool) {
-	h.l1CacheMu.Lock()
-	defer h.l1CacheMu.Unlock()
-	if h.l1QueryCache == nil {
-		return hudSessionAggregates{}, nil, 0, false
+func (h *Coordinator) loadOrRunL1SessionQuery(
+	ctx context.Context,
+	convID string,
+	activityVer uint64,
+	pricingRev string,
+	identityRev uint64,
+	queryFn func() (hudSessionAggregates, []model.ActivityLog, int, bool),
+) (hudSessionAggregates, []model.ActivityLog, int) {
+	if h == nil {
+		agg, list, steps, _ := queryFn()
+		return agg, list, steps
 	}
-	entry, ok := h.l1QueryCache[convID]
-	if !ok || entry.activityVer != activityVer || entry.pricingRev != pricingRev || entry.identityRev != identityRev {
-		return hudSessionAggregates{}, nil, 0, false
+	for {
+		h.l1CacheMu.Lock()
+		if h.l1QueryCache != nil {
+			if entry, ok := h.l1QueryCache[convID]; ok &&
+				entry.activityVer == activityVer && entry.pricingRev == pricingRev && entry.identityRev == identityRev {
+				h.l1CacheMu.Unlock()
+				return entry.agg, slices.Clone(entry.list), entry.stepsCount
+			}
+		}
+		if f := h.l1QueryFlights[convID]; f != nil &&
+			f.activityVer == activityVer && f.pricingRev == pricingRev && f.identityRev == identityRev {
+			h.l1CacheMu.Unlock()
+			select {
+			case <-f.done:
+				if f.ok {
+					return f.agg, slices.Clone(f.list), f.stepsCount
+				}
+				if ctx.Err() != nil {
+					return hudSessionAggregates{}, nil, 0
+				}
+				continue
+			case <-ctx.Done():
+				return hudSessionAggregates{}, nil, 0
+			}
+		}
+		if h.l1QueryFlights == nil {
+			h.l1QueryFlights = make(map[string]*hudGatewayQueryFlight, 8)
+		}
+		f := &hudGatewayQueryFlight{
+			activityVer: activityVer,
+			pricingRev:  pricingRev,
+			identityRev: identityRev,
+			done:        make(chan struct{}),
+		}
+		h.l1QueryFlights[convID] = f
+		h.l1CacheMu.Unlock()
+
+		agg, list, steps, cacheable := queryFn()
+
+		h.l1CacheMu.Lock()
+		if cacheable && ctx.Err() == nil {
+			f.agg, f.list, f.stepsCount, f.ok = agg, slices.Clone(list), steps, true
+			h.l1QueryCache = retainBoundedCache(h.l1QueryCache, convID, maxHUDL1SessionCacheEntries)
+			h.l1QueryCache[convID] = hudGatewayQueryCacheEntry{
+				activityVer: activityVer,
+				pricingRev:  pricingRev,
+				identityRev: identityRev,
+				agg:         agg,
+				list:        slices.Clone(list),
+				stepsCount:  steps,
+			}
+		}
+		if h.l1QueryFlights[convID] == f {
+			delete(h.l1QueryFlights, convID)
+		}
+		h.l1CacheMu.Unlock()
+		close(f.done)
+		return agg, list, steps
 	}
-	return entry.agg, slices.Clone(entry.list), entry.stepsCount, true
 }
 
-func (h *Coordinator) storeL1SessionCache(convID string, activityVer uint64, pricingRev string, identityRev uint64, agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
-	h.l1CacheMu.Lock()
-	defer h.l1CacheMu.Unlock()
-	h.l1QueryCache = retainBoundedCache(h.l1QueryCache, convID, maxHUDL1SessionCacheEntries)
-	h.l1QueryCache[convID] = hudGatewayQueryCacheEntry{
-		activityVer: activityVer,
-		pricingRev:  pricingRev,
-		identityRev: identityRev,
-		agg:         agg,
-		list:        slices.Clone(list),
-		stepsCount:  stepsCount,
+func (h *Coordinator) loadOrRunSubagentActivityQuery(
+	ctx context.Context,
+	convID string,
+	activityVer uint64,
+	queryFn func() ([]store.SubagentActivityRow, error),
+) ([]store.SubagentActivityRow, error) {
+	if h == nil {
+		return queryFn()
 	}
-}
+	for {
+		h.l1CacheMu.Lock()
+		if h.subagentActCache != nil {
+			if entry, ok := h.subagentActCache[convID]; ok && entry.activityVer == activityVer {
+				h.l1CacheMu.Unlock()
+				return entry.rows, nil
+			}
+		}
+		if f := h.subagentActFlights[convID]; f != nil && f.activityVer == activityVer {
+			h.l1CacheMu.Unlock()
+			select {
+			case <-f.done:
+				if f.ok {
+					return f.rows, nil
+				}
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if h.subagentActFlights == nil {
+			h.subagentActFlights = make(map[string]*hudSubagentActFlight, 8)
+		}
+		f := &hudSubagentActFlight{activityVer: activityVer, done: make(chan struct{})}
+		h.subagentActFlights[convID] = f
+		h.l1CacheMu.Unlock()
 
-func (h *Coordinator) loadSubagentActivityCache(convID string, activityVer uint64) ([]store.SubagentActivityRow, bool) {
-	h.l1CacheMu.Lock()
-	defer h.l1CacheMu.Unlock()
-	if h.subagentActCache == nil {
-		return nil, false
-	}
-	entry, ok := h.subagentActCache[convID]
-	if !ok || entry.activityVer != activityVer {
-		return nil, false
-	}
-	return entry.rows, true
-}
+		rows, err := queryFn()
 
-func (h *Coordinator) storeSubagentActivityCache(convID string, activityVer uint64, rows []store.SubagentActivityRow) {
-	h.l1CacheMu.Lock()
-	defer h.l1CacheMu.Unlock()
-	h.subagentActCache = retainBoundedCache(h.subagentActCache, convID, maxHUDL1SessionCacheEntries)
-	h.subagentActCache[convID] = hudSubagentActivityCacheEntry{
-		activityVer: activityVer,
-		rows:        slices.Clone(rows),
+		h.l1CacheMu.Lock()
+		if err == nil && ctx.Err() == nil {
+			cloned := slices.Clone(rows)
+			f.rows, f.ok = cloned, true
+			h.subagentActCache = retainBoundedCache(h.subagentActCache, convID, maxHUDL1SessionCacheEntries)
+			h.subagentActCache[convID] = hudSubagentActivityCacheEntry{
+				activityVer: activityVer,
+				rows:        cloned,
+			}
+		}
+		if h.subagentActFlights[convID] == f {
+			delete(h.subagentActFlights, convID)
+		}
+		h.l1CacheMu.Unlock()
+		close(f.done)
+		return rows, err
 	}
 }
 
