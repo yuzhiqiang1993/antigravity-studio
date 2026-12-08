@@ -277,28 +277,39 @@ func sessionDBModTimeMillis(dbFile string) (int64, bool) {
 }
 
 func sessionDBFileSignature(dbFile string) (int64, bool) {
+	sig, _, _, ok := sessionDBFileMeta(dbFile)
+	return sig, ok
+}
+
+// sessionDBFileMeta 单次 stat 同时返回 .db/.db-wal 的内容签名、最新修改时间毫秒值与 WAL 体积，
+// 供会话 HUD 与活步骤缓存避免重复 stat 及按 WAL 体积实施冷却节流。
+func sessionDBFileMeta(dbFile string) (sig int64, updatedAtMs int64, walSize int64, ok bool) {
 	info, err := os.Stat(dbFile)
 	if err != nil || info.IsDir() || info.Size() <= 0 {
-		return 0, false
+		return 0, 0, 0, false
 	}
 	dbMtime := info.ModTime().UnixNano()
 	dbSize := info.Size()
-	var walMtime, walSize int64
+	updatedAtMs = info.ModTime().UnixMilli()
+	var walMtime int64
 	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
 		walMtime = walInfo.ModTime().UnixNano()
 		walSize = walInfo.Size()
+		if walMs := walInfo.ModTime().UnixMilli(); walMs > updatedAtMs {
+			updatedAtMs = walMs
+		}
 	}
 
 	sessionDBSigMu.Lock()
-	if cached, ok := sessionDBSigCache[dbFile]; ok &&
+	if cached, hit := sessionDBSigCache[dbFile]; hit &&
 		cached.dbMtimeNano == dbMtime && cached.dbSize == dbSize &&
 		cached.walMtimeNano == walMtime && cached.walSize == walSize {
 		sessionDBSigMu.Unlock()
-		return cached.sig, true
+		return cached.sig, updatedAtMs, walSize, true
 	}
 	sessionDBSigMu.Unlock()
 
-	sig := (int64(17)*31+dbMtime)*31 + dbSize
+	sig = (int64(17)*31+dbMtime)*31 + dbSize
 	if f, openErr := os.Open(dbFile); openErr == nil {
 		var hdr [4]byte
 		if n, readErr := f.ReadAt(hdr[:], 24); readErr == nil && n == 4 {
@@ -323,5 +334,5 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 		sig: sig,
 	}
 	sessionDBSigMu.Unlock()
-	return sig, true
+	return sig, updatedAtMs, walSize, true
 }

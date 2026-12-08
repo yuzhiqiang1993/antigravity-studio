@@ -52,7 +52,7 @@ func StartPushWorker(s *Deps, ctx context.Context) {
 						break drainLoop
 					}
 				}
-				if ctx.Err() != nil || s.CDPManager == nil {
+				if ctx.Err() != nil || s.CDPManager == nil || !s.CDPManager.HasActiveTargets() {
 					continue
 				}
 				if len(queuedIDs) == 0 {

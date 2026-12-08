@@ -445,6 +445,32 @@ func (m *CDPManager) StopInjection(hostType model.HostType) error {
 	return nil
 }
 
+// HasActiveTargets 判断当前是否存在至少一个活跃且已完成 HUD 注入的宿主 Target。
+func (m *CDPManager) HasActiveTargets() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	if m.closed || len(m.sessions) == 0 {
+		m.mu.RUnlock()
+		return false
+	}
+	sessions := make([]*cdpHostSession, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		if s != nil && s.isAlive() {
+			sessions = append(sessions, s)
+		}
+	}
+	m.mu.RUnlock()
+
+	for _, s := range sessions {
+		if s.hasActiveInjectedTargets() {
+			return true
+		}
+	}
+	return false
+}
+
 // BroadcastMetrics 将最新会话性能指标与上下文快照推送到所有已注入的宿主 Target。
 func (m *CDPManager) BroadcastMetrics(payloadJSON string) {
 	if strings.TrimSpace(payloadJSON) == "" {

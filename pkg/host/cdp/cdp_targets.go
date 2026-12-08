@@ -450,3 +450,14 @@ func (s *cdpHostSession) activeInjectedTargets() []*cdpAttachedTarget {
 	}
 	return targets
 }
+
+func (s *cdpHostSession) hasActiveInjectedTargets() bool {
+	s.targetsMu.Lock()
+	defer s.targetsMu.Unlock()
+	for _, t := range s.targetsBySess {
+		if t.injected.Load() && t.ctx.Err() == nil {
+			return true
+		}
+	}
+	return false
+}
