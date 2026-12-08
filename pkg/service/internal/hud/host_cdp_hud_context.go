@@ -48,6 +48,20 @@ func buildGatewayContextMetrics(
 	stepsCount int,
 	domLimit int64,
 ) *model.ComposerHUDContextMetrics {
+	return buildGatewayContextMetricsWithCandidates(cfgStore, catalogProbe, modelID, nil, sourceLabel, usedTokens, cb, stepsCount, domLimit)
+}
+
+func buildGatewayContextMetricsWithCandidates(
+	cfgStore *store.ConfigStore,
+	catalogProbe *catalog.Probe,
+	modelID string,
+	modelCandidates []string,
+	sourceLabel string,
+	usedTokens int64,
+	cb *model.ContextBreakdown,
+	stepsCount int,
+	domLimit int64,
+) *model.ComposerHUDContextMetrics {
 	var cbLimit, cbPhysical, cbThreshold int64
 	var cbLimitKind string
 	breakdownKind := "total_only"
@@ -72,14 +86,15 @@ func buildGatewayContextMetrics(
 		}
 	}
 
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(cfgStore, catalogProbe, modelID, cbLimit, domLimit)
-	if cbPhysical > 0 && (physicalLimit <= 0 || limitKind == "" || limitKind == "host_reported") {
+	candidates := append(append([]string(nil), modelCandidates...), modelID)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfileCandidates(cfgStore, catalogProbe, candidates, cbLimit, cbLimitKind, domLimit)
+	if cbPhysical > 0 && (physicalLimit <= 0 || limitKind == "" || limitKind == "host_reported" || (limitTokens == cbLimit && cbPhysical > physicalLimit)) {
 		physicalLimit = cbPhysical
 	}
-	if compThreshold <= 0 && cbThreshold > 0 {
+	if compThreshold <= 0 && cbThreshold > 0 && (limitTokens <= 0 || limitTokens == cbLimit) {
 		compThreshold = cbThreshold
 	}
-	if cbLimitKind != "" && (limitKind == "" || limitKind == "host_reported") {
+	if cbLimitKind != "" && limitTokens == cbLimit && (limitKind == "" || limitKind == "host_reported") {
 		limitKind = cbLimitKind
 	}
 	if limitTokens <= 0 && physicalLimit > 0 {
@@ -125,13 +140,30 @@ func resolveHUDContextProfile(
 	overrideLimit int64,
 	domLimit int64,
 ) (limitTokens, physicalLimit, compressionThreshold int64, limitKind string) {
+	return resolveHUDContextProfileCandidates(cfgStore, probe, []string{modelID}, overrideLimit, "", domLimit)
+}
+
+func resolveHUDContextProfileCandidates(
+	cfgStore *store.ConfigStore,
+	probe *catalog.Probe,
+	modelCandidates []string,
+	overrideLimit int64,
+	overrideKind string,
+	domLimit int64,
+) (limitTokens, physicalLimit, compressionThreshold int64, limitKind string) {
 	var cfg *model.AppConfig
 	if cfgStore != nil {
 		cfg = cfgStore.ReadOnlySnapshot()
 	}
-	var candidates []string
-	if m := strings.TrimSpace(modelID); m != "" {
-		candidates = []string{m}
+	candidates := make([]string, 0, len(modelCandidates))
+	seen := make(map[string]struct{}, len(modelCandidates))
+	for _, raw := range modelCandidates {
+		if m := strings.TrimSpace(raw); m != "" {
+			if _, dup := seen[m]; !dup {
+				seen[m] = struct{}{}
+				candidates = append(candidates, m)
+			}
+		}
 	}
 	if len(candidates) > 0 {
 		profile := requestctx.ResolveModelContextProfile(candidates, cfg, probe)
@@ -141,14 +173,28 @@ func resolveHUDContextProfile(
 		limitKind = profile.LimitKind
 	}
 	if overrideLimit > 0 {
+		if physicalLimit <= 0 {
+			physicalLimit = overrideLimit
+		}
 		if limitTokens <= 0 {
 			limitTokens = overrideLimit
 			if limitKind == "" {
-				limitKind = "host_reported"
+				limitKind = model.FirstNonEmptyTrimmed(overrideKind, "host_reported")
 			}
-		}
-		if physicalLimit <= 0 {
-			physicalLimit = overrideLimit
+		} else if limitKind == "" || limitKind == requestctx.LimitKindPhysical || limitKind == "host_reported" || limitKind == "dom" {
+			// 仅解析出物理上限或未知上限时，不得丢弃官方压缩工作窗口或宿主实报的更小工作上限。
+			switch strings.TrimSpace(overrideKind) {
+			case requestctx.LimitKindOfficialCompression:
+				if physicalLimit <= 0 || overrideLimit <= physicalLimit {
+					limitTokens = overrideLimit
+					limitKind = requestctx.LimitKindOfficialCompression
+				}
+			case "", "host_reported":
+				if overrideLimit < limitTokens {
+					limitTokens = overrideLimit
+					limitKind = "host_reported"
+				}
+			}
 		}
 	}
 	if limitTokens <= 0 && domLimit > 0 {

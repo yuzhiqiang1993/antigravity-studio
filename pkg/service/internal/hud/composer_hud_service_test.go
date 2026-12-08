@@ -1,9 +1,15 @@
 package hud
 
 import (
+	"context"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func TestRetainBoundedCacheInitializesAndEvictsOnlyNewKeys(t *testing.T) {
@@ -76,5 +82,114 @@ func TestCalledModelNeverFallsBackToResponseEvidence(t *testing.T) {
 		if route.DisplayModel != "" || route.RequestedModelID != "" || route.UpstreamModelID != "" || route.ResponseModelID != reported {
 			t.Fatalf("response used as called or sent model: %+v", route)
 		}
+	}
+}
+
+func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
+	phys := int64(1_048_576)
+	reg := store.NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{
+		CatalogModelID: "gemini-4-neon-high",
+		DisplayName:    "Gemini 4 Neon (High)",
+		MaxTokens:      &phys,
+		ContextWindow:  &phys,
+	}})
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatalf("NewConfigStore: %v", err)
+	}
+	probe := catalog.NewProbe()
+
+	// 1. L1 在 CatalogProbe 缺席退回物理窗口(1048576)时，保留网关落盘的 official_compression 工作窗口
+	cb := &model.ContextBreakdown{
+		ContextLimit:         896_000,
+		PhysicalContextLimit: phys,
+		CompressionThreshold: 120_000,
+		LimitKind:            requestctx.LimitKindOfficialCompression,
+	}
+	l1Ctx := buildGatewayContextMetrics(cfgStore, probe, "gemini-4-neon-high", "本地记录", 92_700, cb, 47, 1_000_000)
+	if l1Ctx.LimitTokens != 896_000 || l1Ctx.PhysicalContextLimit != phys ||
+		l1Ctx.CompressionThreshold != 120_000 || l1Ctx.LimitKind != requestctx.LimitKindOfficialCompression {
+		t.Fatalf("L1 fallback overwrote working limit with physical: %+v", l1Ctx)
+	}
+
+	// 若历史是 custom_compression 但当前配置已移除该自定义策略，则应回归当前物理上限（不复活旧配置）
+	cbRemovedCustom := &model.ContextBreakdown{
+		ContextLimit:         500_000,
+		PhysicalContextLimit: phys,
+		CompressionThreshold: 100_000,
+		LimitKind:            requestctx.LimitKindCustomCompression,
+	}
+	removedCtx := buildGatewayContextMetrics(cfgStore, probe, "gemini-4-neon-high", "本地记录", 92_700, cbRemovedCustom, 47, 0)
+	if removedCtx.LimitTokens != phys || removedCtx.LimitKind != requestctx.LimitKindPhysical || removedCtx.CompressionThreshold != 0 {
+		t.Fatalf("stale custom_compression should not survive config removal: %+v", removedCtx)
+	}
+
+	// 2. L2a 宿主语言服务回报更小的 MaxContextTokens 时，不因物理窗口退化而被丢弃
+	l2aLimit, l2aPhys, _, l2aKind := resolveHUDContextProfile(cfgStore, probe, "gemini-4-neon-high", 896_000, 1_000_000)
+	if l2aLimit != 896_000 || l2aPhys != phys || l2aKind != "host_reported" {
+		t.Fatalf("L2a MaxContextTokens lost to physical fallback: limit=%d phys=%d kind=%q", l2aLimit, l2aPhys, l2aKind)
+	}
+
+	// 3. L2b (session_db) 在同官方模型下仅解析出 physical 时，继承 L1 的工作窗口与阈值
+	l1Metrics := &model.ComposerHUDMetrics{
+		Routing: &model.ComposerHUDRoutingMetrics{IsOfficial: true, DisplayModel: "gemini-4-neon-high"},
+		Context: l1Ctx,
+	}
+	dbLimit, dbPhys, dbThresh, dbKind := resolveHUDContextProfile(cfgStore, probe, "gemini-4-neon-high", 0, 1_000_000)
+	dbRem, dbPct := computeHUDContextPercent(92_700, dbLimit)
+	dbMetrics := &model.ComposerHUDMetrics{
+		Context: &model.ComposerHUDContextMetrics{
+			UsedTokens:           92_700,
+			LimitTokens:          dbLimit,
+			RemainingTokens:      dbRem,
+			UsedPercent:          dbPct,
+			PhysicalContextLimit: dbPhys,
+			CompressionThreshold: dbThresh,
+			LimitKind:            dbKind,
+			ModelID:              "gemini-4-neon-high",
+		},
+	}
+	applyDBRouteAttribution(dbMetrics, l1Metrics)
+	if dbMetrics.Context.LimitTokens != 896_000 || dbMetrics.Context.CompressionThreshold != 120_000 ||
+		dbMetrics.Context.LimitKind != requestctx.LimitKindOfficialCompression {
+		t.Fatalf("L2b failed to inherit official working limit from L1: %+v", dbMetrics.Context)
+	}
+
+	// 3b. mergeCascadeHUDMetrics (L2a 胜出但仅拿到物理窗口时) 继承同模型 L1 的工作窗口
+	l2aFallback := &model.ComposerHUDMetrics{
+		Context: &model.ComposerHUDContextMetrics{
+			UsedTokens:           92_700,
+			LimitTokens:          phys,
+			PhysicalContextLimit: phys,
+			LimitKind:            requestctx.LimitKindPhysical,
+			ModelID:              "gemini-4-neon-high",
+		},
+		Performance: &model.ComposerHUDPerfMetrics{ModelID: "gemini-4-neon-high"},
+	}
+	mergedL2a := mergeCascadeHUDMetrics(l1Metrics, l2aFallback, true, hudSessionAggregates{}, session.SessionDBHUDDetail{}, false, 0, false)
+	if mergedL2a.Context.LimitTokens != 896_000 || mergedL2a.Context.CompressionThreshold != 120_000 ||
+		mergedL2a.Context.LimitKind != requestctx.LimitKindOfficialCompression {
+		t.Fatalf("mergeCascadeHUDMetrics failed to inherit official working limit from L1: %+v", mergedL2a.Context)
+	}
+
+	// 4. 直连覆写带有 "Orchestrator " 前缀与粗糙 "1M" DOM 标签时，同模型不得抹除压缩工作窗口
+	directMetrics := &model.ComposerHUDMetrics{
+		SourceKind: "gateway",
+		Context: &model.ComposerHUDContextMetrics{
+			UsedTokens:           92_700,
+			LimitTokens:          896_000,
+			PhysicalContextLimit: phys,
+			CompressionThreshold: 120_000,
+			LimitKind:            requestctx.LimitKindOfficialCompression,
+			ModelID:              "gemini-4-neon-high",
+		},
+	}
+	applyDirectHostHUDOverride(&Deps{ConfigStore: cfgStore, CatalogProbe: probe, HostSup: &hostroute.HostSupervisor{}}, context.Background(), model.HostTypeIDE, "conv-1", directMetrics, "Orchestrator Gemini 4 Neon High", 1_000_000, "zh-CN")
+	if directMetrics.Context.LimitTokens != 896_000 || directMetrics.Context.LimitKind != requestctx.LimitKindOfficialCompression {
+		t.Fatalf("direct host override clobbered working limit with dom/physical: %+v", directMetrics.Context)
 	}
 }

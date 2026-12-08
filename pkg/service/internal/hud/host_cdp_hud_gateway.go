@@ -94,13 +94,23 @@ func QueryGatewaySession(
 		}
 	}
 
+	routing := buildComposerHUDRoutingFromActivity(s.ProxyServer, latest, anchor, list, perf.QuotaBadge, lang)
+
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {
 		hasUsage = true
-		ctxMetrics = buildGatewayContextMetrics(s.ConfigStore, s.CatalogProbe, strings.TrimSpace(modelID), perf.SourceLabel, usedTokens, cb, stepsCount, domLimit)
+		var candidates []string
+		if routing != nil {
+			candidates = []string{
+				routing.UpstreamModelID,
+				routing.RuntimeModelID,
+				routing.ResponseModelID,
+				routing.RequestedModelID,
+				routing.DisplayModel,
+			}
+		}
+		ctxMetrics = buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, strings.TrimSpace(modelID), candidates, perf.SourceLabel, usedTokens, cb, stepsCount, domLimit)
 	}
-
-	routing := buildComposerHUDRoutingFromActivity(s.ProxyServer, latest, anchor, list, perf.QuotaBadge, lang)
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,

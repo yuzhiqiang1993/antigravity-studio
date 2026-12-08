@@ -9,6 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -456,7 +457,10 @@ func applyDirectHostHUDOverride(
 			out.Context.SourceKind = "session_db"
 			out.Context.SourceLabel = localLabel
 		}
-		if effectiveModel != "" && (!hudModelsMatch(out.Context.ModelID, effectiveModel) || (wasGateway && domLimit > 0 && out.Context.LimitTokens != domLimit)) {
+		sameModel := hudModelsMatch(out.Context.ModelID, effectiveModel)
+		hasCompressionLimit := out.Context.LimitKind == requestctx.LimitKindOfficialCompression ||
+			out.Context.LimitKind == requestctx.LimitKindCustomCompression
+		if effectiveModel != "" && (!sameModel || (wasGateway && domLimit > 0 && out.Context.LimitTokens != domLimit && !hasCompressionLimit)) {
 			out.Context.ModelID = effectiveModel
 			limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, effectiveModel, 0, domLimit)
 			if limitTokens > 0 {
