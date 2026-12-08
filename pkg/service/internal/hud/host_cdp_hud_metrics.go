@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
@@ -310,14 +311,46 @@ func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1H
 			l2aMetrics.Routing = l1Metrics.Routing
 		}
 	}
+	if !hostDirect && l1Metrics != nil && l1Metrics.Context != nil && l2aMetrics != nil && l2aMetrics.Context != nil &&
+		hudMatchesGatewayModel(l1Metrics, l2aMetrics.Context.ModelID) {
+		inheritWorkingContextLimit(l2aMetrics.Context, l1Metrics.Context, false)
+	}
 	return l2aMetrics
 }
 
+func inheritWorkingContextLimit(dst, src *model.ComposerHUDContextMetrics, force bool) {
+	if dst == nil || src == nil || src.LimitTokens <= 0 {
+		return
+	}
+	if !force {
+		dstUncompressed := dst.LimitTokens <= 0 || dst.LimitKind == "" || dst.LimitKind == requestctx.LimitKindPhysical || dst.LimitKind == "dom"
+		if !dstUncompressed {
+			return
+		}
+		srcWorking := src.LimitKind == requestctx.LimitKindOfficialCompression ||
+			src.LimitKind == "host_reported" ||
+			(dst.LimitTokens > 0 && src.LimitTokens < dst.LimitTokens && src.LimitKind != requestctx.LimitKindCustomCompression)
+		if !srcWorking {
+			return
+		}
+	}
+	dst.LimitTokens = src.LimitTokens
+	if src.PhysicalContextLimit > 0 {
+		dst.PhysicalContextLimit = src.PhysicalContextLimit
+	}
+	dst.CompressionThreshold = src.CompressionThreshold
+	dst.LimitKind = src.LimitKind
+	dst.RemainingTokens, dst.UsedPercent = computeHUDContextPercent(dst.UsedTokens, dst.LimitTokens)
+}
+
 func applyDBRouteAttribution(dbMetrics, l1Metrics *model.ComposerHUDMetrics) {
+	if dbMetrics == nil || l1Metrics == nil {
+		return
+	}
 	// 宿主库只保存上游回写的响应模型名（如 Magpie 的 raccoon/sn-deepseek-v4-1-flash），
 	// 无法反解 Studio 的 BYOK 变体与压缩策略；会话结束后回退到 L2b 时，
 	// 沿用同会话网关记录已解析的路由归因与上下文上限，避免误显示为通用 128K。
-	if l1Metrics != nil && l1Metrics.Routing != nil && !l1Metrics.Routing.IsOfficial {
+	if l1Metrics.Routing != nil && !l1Metrics.Routing.IsOfficial {
 		respModel := strings.TrimSpace(l1Metrics.Routing.ResponseModelID)
 		upModel := strings.TrimSpace(l1Metrics.Routing.UpstreamModelID)
 		matched := dbMetrics.Context != nil && ((respModel != "" && strings.EqualFold(dbMetrics.Context.ModelID, respModel)) ||
@@ -329,19 +362,16 @@ func applyDBRouteAttribution(dbMetrics, l1Metrics *model.ComposerHUDMetrics) {
 				if studioModel != "" {
 					dbMetrics.Context.ModelID = studioModel
 				}
-				if l1Metrics.Context != nil && l1Metrics.Context.LimitTokens > 0 {
-					ctxMetrics := dbMetrics.Context
-					ctxMetrics.LimitTokens = l1Metrics.Context.LimitTokens
-					ctxMetrics.PhysicalContextLimit = l1Metrics.Context.PhysicalContextLimit
-					ctxMetrics.CompressionThreshold = l1Metrics.Context.CompressionThreshold
-					ctxMetrics.LimitKind = l1Metrics.Context.LimitKind
-					ctxMetrics.RemainingTokens, ctxMetrics.UsedPercent = computeHUDContextPercent(ctxMetrics.UsedTokens, ctxMetrics.LimitTokens)
-				}
+				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, true)
 			}
 			if dbMetrics.Performance != nil && studioModel != "" {
 				dbMetrics.Performance.ModelID = studioModel
 			}
+			return
 		}
+	}
+	if dbMetrics.Context != nil && l1Metrics.Context != nil && hudMatchesGatewayModel(l1Metrics, dbMetrics.Context.ModelID) {
+		inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false)
 	}
 }
 

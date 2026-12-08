@@ -181,7 +181,14 @@ func inFlightHUDContext(s *Deps, sess *model.ActiveSessionNodeState, prevCtx *mo
 		if prevCtx != nil {
 			stepsCount = prevCtx.StepsCount
 		}
-		ctxMetrics = buildGatewayContextMetrics(s.ConfigStore, s.CatalogProbe, modelID, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
+		candidates := []string{
+			sess.UpstreamModelID,
+			sess.RuntimeModelID,
+			sess.ResponseModelID,
+			sess.RequestedModelID,
+			sess.ModelName,
+		}
+		ctxMetrics = buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, modelID, candidates, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
 	} else if prevCtx != nil {
 		copyCtx := *prevCtx
 		copyCtx.SourceKind = "gateway"
