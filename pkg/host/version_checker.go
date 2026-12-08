@@ -23,7 +23,8 @@ const (
 	officialAppURL     = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/"
 	officialIdeURL     = "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/"
 	vsMarketplaceURL   = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery"
-	defaultCacheTTL    = 6 * time.Hour
+	defaultCacheTTL    = 30 * time.Minute
+	fallbackCacheTTL   = 5 * time.Minute
 )
 
 var (
@@ -60,16 +61,19 @@ type vsMarketplaceResponse struct {
 //
 //   - 优先通过 Google 官方 Cloud Run 自动更新集群与 VS Marketplace API 实时拉取最新版本；
 //   - 支持识别官方灰度发布比例（如 "Rolled out to 10%"）；
-//   - 6 小时内存防雪崩缓存，网络抖动或失败绝不污染缓存；
+//   - 官方源 30 分钟缓存、Homebrew Cask 降级源 5 分钟短缓存，并发在途去重且网络失败不污染缓存；
 //   - 支持单元测试无缝 Mock。
 type HostVersionChecker struct {
-	mu          sync.RWMutex
-	cache       map[string]model.HostVersionInfo
-	cacheTTL    time.Duration
-	httpClient  *http.Client
-	httpFetcher HostHTTPFetcher
-	onUpdate    func(hostKey string, info model.HostVersionInfo)
-	onResolved  func(hostKey string, info model.HostVersionInfo)
+	mu            sync.RWMutex
+	cache         map[string]model.HostVersionInfo
+	cacheFallback map[string]bool
+	inFlight      map[string]bool
+	cacheTTL      time.Duration
+	fallbackTTL   time.Duration
+	httpClient    *http.Client
+	httpFetcher   HostHTTPFetcher
+	onUpdate      func(hostKey string, info model.HostVersionInfo)
+	onResolved    func(hostKey string, info model.HostVersionInfo)
 }
 
 // NewHostVersionChecker 创建宿主版本检测器实例
@@ -80,8 +84,11 @@ func NewHostVersionChecker(onUpdate ...func(hostKey string, info model.HostVersi
 	}
 
 	return &HostVersionChecker{
-		cache:    make(map[string]model.HostVersionInfo),
-		cacheTTL: defaultCacheTTL,
+		cache:         make(map[string]model.HostVersionInfo),
+		cacheFallback: make(map[string]bool),
+		inFlight:      make(map[string]bool),
+		cacheTTL:      defaultCacheTTL,
+		fallbackTTL:   fallbackCacheTTL,
 		httpClient: &http.Client{
 			Timeout: 8 * time.Second,
 		},
@@ -166,35 +173,64 @@ func (c *HostVersionChecker) CheckAll(ctx context.Context, versions map[string]s
 	return results
 }
 
+func (c *HostVersionChecker) effectiveTTL(hostKey string) time.Duration {
+	ttl := c.cacheTTL
+	if c.cacheFallback[hostKey] && c.fallbackTTL > 0 && c.fallbackTTL < ttl {
+		return c.fallbackTTL
+	}
+	return ttl
+}
+
 // CheckVersion 检查单个宿主的最新版本
 func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, currentVersion string, force bool) model.HostVersionInfo {
 	now := time.Now().UnixMilli()
 
-	c.mu.RLock()
+	c.mu.Lock()
 	cached, hasCached := c.cache[hostKey]
-	c.mu.RUnlock()
-
-	if !force && hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < c.cacheTTL.Milliseconds() {
-		if cached.CurrentVersion != currentVersion {
+	ttl := c.effectiveTTL(hostKey)
+	cacheValid := hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < ttl.Milliseconds()
+	if !force && cacheValid {
+		changed := cached.CurrentVersion != currentVersion
+		if changed {
 			cached.CurrentVersion = currentVersion
 			cached.HasUpdate = currentVersion != "" && model.IsNewer(cached.LatestVersion, currentVersion)
-			c.mu.Lock()
 			c.cache[hostKey] = cached
-			c.mu.Unlock()
-			if c.onUpdate != nil {
-				c.onUpdate(hostKey, cached)
-			}
+		}
+		c.mu.Unlock()
+		if changed && c.onUpdate != nil {
+			c.onUpdate(hostKey, cached)
 		}
 		c.notifyResolved(hostKey, cached)
 		return cached
 	}
+	if !force && c.inFlight[hostKey] {
+		c.mu.Unlock()
+		if hasCached {
+			c.notifyResolved(hostKey, cached)
+			return cached
+		}
+		return model.HostVersionInfo{HostKey: hostKey, CurrentVersion: currentVersion}
+	}
+	if !force {
+		if c.inFlight == nil {
+			c.inFlight = make(map[string]bool)
+		}
+		c.inFlight[hostKey] = true
+		defer func() {
+			c.mu.Lock()
+			delete(c.inFlight, hostKey)
+			c.mu.Unlock()
+		}()
+	}
+	c.mu.Unlock()
 
 	var result model.HostVersionInfo
+	var isFallback bool
 	switch strings.ToLower(hostKey) {
 	case "ide":
-		result = c.checkOfficialThenCask(ctx, "ide", officialIdeURL, "antigravity-ide", currentVersion, "https://antigravity.google/download#antigravity-ide")
+		result, isFallback = c.checkOfficialThenCask(ctx, "ide", officialIdeURL, "antigravity-ide", currentVersion, "https://antigravity.google/download#antigravity-ide")
 	case "app":
-		result = c.checkOfficialThenCask(ctx, "app", officialAppURL, "antigravity", currentVersion, "https://antigravity.google/download#antigravity-2")
+		result, isFallback = c.checkOfficialThenCask(ctx, "app", officialAppURL, "antigravity", currentVersion, "https://antigravity.google/download#antigravity-2")
 	case "cli":
 		result = c.checkCLI(ctx, currentVersion)
 	case "extension", "vscode":
@@ -209,10 +245,14 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	finalInfo := result
 	finalInfo.LastCheckedAt = now
 
-	// 关键防护：仅当成功获取到非空的最新版本时才写入缓存，防止网络故障导致空值污染缓存 6 小时
+	// 关键防护：仅当成功获取到非空的最新版本时才写入缓存，防止网络故障导致空值污染缓存。
 	if finalInfo.LatestVersion != "" {
 		c.mu.Lock()
+		if c.cacheFallback == nil {
+			c.cacheFallback = make(map[string]bool)
+		}
 		c.cache[hostKey] = finalInfo
+		c.cacheFallback[hostKey] = isFallback
 		c.mu.Unlock()
 
 		if c.onUpdate != nil {
@@ -234,12 +274,12 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 }
 
 // checkOfficialThenCask 先查官方更新根，没有版本号时再查 Homebrew Cask。
-func (c *HostVersionChecker) checkOfficialThenCask(ctx context.Context, hostKey, officialURL, caskName, currentVersion, releaseURL string) model.HostVersionInfo {
+func (c *HostVersionChecker) checkOfficialThenCask(ctx context.Context, hostKey, officialURL, caskName, currentVersion, releaseURL string) (model.HostVersionInfo, bool) {
 	official := c.checkOfficialUpdaterRoot(ctx, hostKey, officialURL, currentVersion, releaseURL)
 	if official.LatestVersion != "" {
-		return official
+		return official, false
 	}
-	return c.checkCask(ctx, hostKey, caskName, currentVersion, releaseURL)
+	return c.checkCask(ctx, hostKey, caskName, currentVersion, releaseURL), true
 }
 
 func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string) model.HostVersionInfo {
