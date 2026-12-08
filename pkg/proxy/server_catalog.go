@@ -32,7 +32,6 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		s.serveHostDirectPassthrough(w, r, cleanPath, bodyBytes, false)
 		return
 	}
-	catalogSource, scopedCatalog := s.officialCatalogSource()
 	var cfg model.AppConfig
 	if s.configStore != nil {
 		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
@@ -44,6 +43,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	s.observeRequestHostAccount(r, incomingToken)
+	catalogSource, scopedCatalog := s.officialCatalogSource()
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
 	// 未手动固定官方目录账号，且当前尚未解析到已录入的宿主活跃账号时（如首次登录、登录新账号或切号重启恢复期），
 	// 若客户端已携带自身 Bearer Token，允许透传给上游，避免 502 导致宿主 GetUserStatus 丢失 email 形成环形死锁。
@@ -151,11 +151,21 @@ func (s *Server) writeOfficialCatalogSuccess(
 	}
 	officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, cfg)
 	if catalog.ShouldBypassCatalogModification(rawStr, cfg, proxyPort) {
+		if !relayDisabled {
+			if projected := s.projectCatalogQuotaForRelay(rawStr, cfg); projected != rawStr {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(projected))
+				return
+			}
+		}
 		w.WriteHeader(respStatus)
 		_, _ = w.Write(respBody)
 		return
 	}
 	if modified, modErr := catalog.BuildModifiedCatalog(rawStr, cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
+		if !relayDisabled {
+			modified = s.projectCatalogQuotaForRelay(modified, cfg)
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(modified))
 		return
@@ -203,6 +213,9 @@ func (s *Server) writeOfficialCatalogFallback(
 	}
 	if cachedRaw != "" {
 		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, cfg, proxyPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
+			if cfg != nil && cfg.AccountPoolRelayConfig.Enabled {
+				modified = s.projectCatalogQuotaForRelay(modified, cfg)
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(modified))
 			return
@@ -301,6 +314,7 @@ func (s *Server) handleSelectedOfficialCatalog(w http.ResponseWriter, r *http.Re
 	if r.Context().Err() != nil {
 		return
 	}
+	body = s.projectCatalogQuotaForRelay(body, cfg)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body))
