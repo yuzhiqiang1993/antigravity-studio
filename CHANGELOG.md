@@ -2,6 +2,42 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.22.3]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 新增桌面宿主启动代理透传与注入配置管理：从 Studio 启动宿主时可自动透传本机可达的无认证 HTTP 代理并保留本机回环直连；启动项配置弹窗支持预览即将注入的参数与环境变量、按项移除单个配置，以及一键检测路径、回环直连、代理链路和登录认证通道。
+- 统一模型名称与推理档位展示：独立记录实际发往和响应模型，在活动日志、中枢实时播报条、托盘浮窗与编辑器 HUD（路由弹层、上下文弹层和子代理卡片）统一展示带推理档位的模型名与自定义 BYOK 模型名；活动页调度列按官方、三方与混用场景自适应列宽和表头。
+- 调整设置页布局与交互反馈：拆分「宿主增强」独立标签页并归并辅助模型设置；活动列表速率列悬停可查看不可测原因；客户端界面增强启用补充生效前加载状态与动作反馈；识别 Tab 补全模型并将 499 取消横幅调整为中性提示；缩短宿主版本检测缓存并在全局刷新时强制复查。
+
+#### 修复
+- 修复多历史会话场景下活动日志库持续高读盘、高 CPU 与多窗口并发重查放大问题（#54）。
+- 修复活跃长会话带大 WAL 文件时后台高频冷开和整表扫描导致的持续高读盘问题，同时避免活步骤轮询推迟 HUD 用量刷新，并在无活跃注入窗口时跳过后台推送构建（#55）。
+- 修复开启账号池调度时，官方 App 用量页有余量但对话输入框仍提示已达上限且重置时间错位的问题；开启调度时按账号池最新配额动态刷新目录中的配额状态，缺少有效额度证据时省略旧状态，关闭调度保持原样直通（#56）。
+- 修复编辑器 HUD 上下文窗口在刷新或无活跃会话时退回物理上限，以及在途流式请求尚未返回用量时隐藏上下文条的问题。
+- 修复官方同模型跨账号切换时思考签名作用域未保留，以及共享摘要索引时间变化覆盖 Studio 自定义会话标题的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added desktop host launch proxy passthrough and injection controls: launching a host from Studio can forward a reachable unauthenticated local HTTP proxy while keeping loopback direct; the launch config dialog previews injected flags and environment variables, lets you remove individual entries, and validates paths, loopback bypass, proxy reachability, and sign-in endpoints in one click.
+- Unified model names and reasoning tiers across views: separately tracks upstream and response models, displays tiered official model names and BYOK names consistently across Activity, Overview live bar, tray flyout, and Composer HUD (routing popover, context popover, and subagent cards), and adapts Activity routing table columns for official, third-party, and mixed traffic.
+- Refined settings layout and activity feedback: split Host Enhancement into its own settings tab with auxiliary model settings grouped together, added hover tooltips explaining unmeasurable speed values in Activity, added pending feedback when enabling host UI enhancement, recognized Tab completion models with a neutral banner for 499 cancellations, and shortened host version cache TTL with forced recheck on global refresh.
+
+#### Fixed
+- Fixed high disk read, high CPU usage, and concurrent re-query amplification on the activity log database with large session histories (#54).
+- Fixed sustained high disk reads on active long sessions with large WAL files by removing full-table count scans, adding WAL-size cooldown and concurrent coalescing without holding host file handles open, keeping live-step polling from delaying HUD usage refreshes, and skipping push builds when no injected HUD target is active (#55).
+- Fixed official App composer quota lockouts and mismatched reset times when pool relay is enabled while the usage page still shows remaining quota; catalog quota entries now project live pool snapshots and omit stale unknown entries, while disabled relay keeps raw passthrough (#56).
+- Fixed Composer HUD context limits snapping back to the physical limit on refresh or idle state, and hiding the context bar while a streaming request has not yet returned usage.
+- Fixed dropped thought-signature scope across same-model official account failovers and Studio custom session titles being overwritten by shared summary index timestamp changes.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.22.2]
 
 ### 🇨🇳 中文
