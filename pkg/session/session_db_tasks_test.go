@@ -175,3 +175,115 @@ func TestLoadMergedSummaryStatesIncludesNotFullyIdle(t *testing.T) {
 		t.Fatalf("editing the single-DB result affected the cached state: %+v", again)
 	}
 }
+
+func encodeTestGenMetadataBlob(modelID string, inputTokens, outputTokens uint64) []byte {
+	var usage []byte
+	usage = encodeTestProtoVarint(usage, 2, inputTokens)
+	usage = encodeTestProtoVarint(usage, 10, outputTokens)
+	var chat []byte
+	chat = encodeTestProtoBytes(chat, 19, []byte(modelID))
+	chat = encodeTestProtoBytes(chat, 4, usage)
+	return encodeTestProtoBytes(nil, 1, chat)
+}
+
+func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "wal-cooldown.db")
+
+	origNow := sessionDBNowFunc
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	sessionDBNowFunc = func() time.Time { return now }
+	t.Cleanup(func() {
+		sessionDBNowFunc = origNow
+		sessionDBHUDMu.Lock()
+		delete(sessionDBHUDCache, dbPath)
+		delete(sessionDBLiveStepCache, dbPath)
+		delete(sessionDBLastOpenAt, dbPath)
+		sessionDBHUDMu.Unlock()
+	})
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		PRAGMA journal_mode=WAL;
+		CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);
+		CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO steps VALUES (1, 14, 3, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO gen_metadata VALUES (1, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 100, 50)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	// 1. 首次读取 + 增量追加（无 WAL 冷却，立即反映最新写入）
+	d1, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || d1.TotalTokens != 150 || len(d1.Rows) != 1 {
+		t.Fatalf("first read = %+v (ok=%v), want total=150 rows=1", d1, ok)
+	}
+
+	db, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO gen_metadata VALUES (2, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 200, 100)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	// 更新 mtime 确保跨平台时间戳变化触发签名更新
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(dbPath, future, future)
+
+	d2, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || d2.TotalTokens != 450 || len(d2.Rows) != 2 {
+		t.Fatalf("incremental read = %+v (ok=%v), want total=450 rows=2", d2, ok)
+	}
+
+	// 2. 模拟大 WAL（>= 4 MiB）：冷却期内即使文件签名变化也复用缓存、不重复冷开；超过冷却期后再刷新
+	db, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO gen_metadata VALUES (3, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 300, 100)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	walPath := dbPath + "-wal"
+	if err := os.WriteFile(walPath, make([]byte, sessionDBMediumWALBytes), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// 仅推进 500ms（仍在 2s 冷却期内）→ 命中缓存返回旧值 450，不冷开大 WAL
+	now = now.Add(500 * time.Millisecond)
+	dCooldown, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || dCooldown.TotalTokens != 450 || len(dCooldown.Rows) != 2 {
+		t.Fatalf("cooldown read = %+v (ok=%v), want cached total=450 during cooldown", dCooldown, ok)
+	}
+	// 清理模拟的空 WAL 占位文件并推进超过 2s 冷却期 → 恢复读取到 idx=3（总计 850）
+	_ = os.Remove(walPath)
+	now = now.Add(3 * time.Second)
+	dAfter, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || dAfter.TotalTokens != 850 || len(dAfter.Rows) != 3 {
+		t.Fatalf("post-cooldown read = %+v (ok=%v), want total=850 rows=3", dAfter, ok)
+	}
+
+	// 3. 截断重建回退（maxGenIdx < cached.lastGenIdx）：无需 COUNT(*) 仍能回退全量重读
+	db, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM gen_metadata; INSERT INTO gen_metadata VALUES (1, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 70, 30)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	future2 := time.Now().Add(4 * time.Second)
+	_ = os.Chtimes(dbPath, future2, future2)
+	dTrunc, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || dTrunc.TotalTokens != 100 || len(dTrunc.Rows) != 1 {
+		t.Fatalf("truncation fallback read = %+v (ok=%v), want total=100 rows=1", dTrunc, ok)
+	}
+}
