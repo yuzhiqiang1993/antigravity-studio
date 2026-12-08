@@ -2,14 +2,17 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -488,5 +491,169 @@ func TestOfficialCatalogIncompleteUpstreamFallsBackToHealthyCache(t *testing.T) 
 	}
 	if body := request(); strings.Contains(body, "gemini-3-flash") || len(signals) != 0 || probe.RawBodyForSource(source) != healthyRaw {
 		t.Fatalf("disabled relay used healthy baseline: %s, signals=%+v", body, signals)
+	}
+}
+
+func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyResetFirst)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.Enabled = true
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	probe := catalog.NewProbe()
+	s.SetCatalogProbe(probe)
+	source := catalog.Source{Host: "app", AccountID: "primary"}
+	provider := func() catalog.Source { return source }
+	probe.SetSourceProvider(provider)
+	s.SetOfficialCatalogSourceProvider(provider)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	staleReset := now.Add(20 * time.Minute).Format(time.RFC3339)
+	expiredReset := now.Add(-10 * time.Minute).Format(time.RFC3339)
+	freshWeekly := now.Add(5 * 24 * time.Hour)
+	fresh5h := now.Add(2 * time.Hour)
+	claudeEarlier := now.Add(30 * time.Minute)
+	claudeLater := now.Add(90 * time.Minute)
+	argonReset := now.Add(4 * time.Hour)
+
+	// 冻结缓存中所有模型均带有旧耗尽 quotaInfo（缺失 remainingFraction 或为 0）。
+	frozenCatalog := `{"models":{` +
+		`"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"resetTime":"` + staleReset + `"}},` +
+		`"gemini-4-argon":{"displayName":"Gemini 4 Argon","quotaInfo":{"remainingFraction":0,"resetTime":"` + staleReset + `"}},` +
+		`"claude-sonnet-4-5":{"displayName":"Claude Sonnet 4.5","quotaInfo":{"remainingFraction":0,"resetTime":"` + staleReset + `"}},` +
+		`"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash","quotaInfo":{"resetTime":"` + expiredReset + `"}}` +
+		`}}`
+	if _, err := probe.ApplyRawCatalogForSource(frozenCatalog, nil, source); err != nil {
+		t.Fatal(err)
+	}
+	s.SetOfficialCatalogSync(func(context.Context) error {
+		t.Error("warm cache must not refetch upstream during quota projection")
+		return nil
+	})
+
+	strPtr := func(v string) *string { return &v }
+	i64Ptr := func(v int64) *int64 { return &v }
+	// primary：Gemini 周 56% / 5h 100%（但 gemini-4-argon 单独无权限或耗尽），Claude 确认耗尽至 T+90m
+	// backup：支持 gemini-3-pro（10%）、支持 gemini-4-argon（耗尽至 T+4h）、Claude 确认耗尽至 T+30m
+	if err := s.accountStore.SaveQuotaSnapshot("primary", model.AccountQuotaSnapshot{
+		AccountID: "primary", FetchedAt: now.UnixMilli(),
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-3-pro", Family: strPtr("gemini"), Window: model.QuotaWindowFiveHour, RemainingFraction: 1.0, ResetTimeIso: strPtr(fresh5h.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(fresh5h.Unix())},
+			{ID: "claude-sonnet-4-5", Family: strPtr("claude"), Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true, ResetTimeIso: strPtr(claudeLater.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(claudeLater.Unix())},
+		},
+		Groups: []model.QuotaGroup{
+			{ID: "gemini", Family: "gemini", Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-5h", Family: strPtr("gemini"), Window: model.QuotaWindowFiveHour, RemainingFraction: 1.0, ResetTimeIso: strPtr(fresh5h.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(fresh5h.Unix())},
+				{ID: "gemini-weekly", Family: strPtr("gemini"), Window: model.QuotaWindowWeekly, RemainingFraction: 0.56, ResetTimeIso: strPtr(freshWeekly.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(freshWeekly.Unix())},
+			}},
+			{ID: "claude", Family: "claude", Buckets: []model.ModelQuotaInfo{
+				{ID: "claude-5h", Family: strPtr("claude"), Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true, ResetTimeIso: strPtr(claudeLater.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(claudeLater.Unix())},
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.accountStore.SaveQuotaSnapshot("backup", model.AccountQuotaSnapshot{
+		AccountID: "backup", FetchedAt: now.UnixMilli(),
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-3-pro", Family: strPtr("gemini"), Window: model.QuotaWindowFiveHour, RemainingFraction: 0.1, ResetTimeIso: strPtr(argonReset.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(argonReset.Unix())},
+			{ID: "gemini-4-argon", Family: strPtr("gemini"), Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true, ResetTimeIso: strPtr(argonReset.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(argonReset.Unix())},
+			{ID: "claude-sonnet-4-5", Family: strPtr("claude"), Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true, ResetTimeIso: strPtr(claudeEarlier.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(claudeEarlier.Unix())},
+		},
+		Groups: []model.QuotaGroup{
+			{ID: "claude", Family: "claude", Buckets: []model.ModelQuotaInfo{
+				{ID: "claude-5h", Family: strPtr("claude"), Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true, ResetTimeIso: strPtr(claudeEarlier.Format(time.RFC3339)), ResetTimeEpochSeconds: i64Ptr(claudeEarlier.Unix())},
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	fetch := func() map[string]map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("User-Agent", "antigravity/hub/2.38.0 (aidev_client)")
+		rec := httptest.NewRecorder()
+		s.handleOfficialCatalogRequest(rec, req, req.URL.Path)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var doc struct {
+			Models map[string]map[string]any `json:"models"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatalf("unmarshal: %v body=%s", err, rec.Body.String())
+		}
+		return doc.Models
+	}
+
+	models := fetch()
+	// 1. 池内 primary 有 Gemini 56%/5h 100%：解除冻结缓存锁死，下发 0.56 与最新周重置时间，不污染原始 probe 缓存。
+	qPro := models["gemini-3-pro"]["quotaInfo"].(map[string]any)
+	if got, _ := qPro["remainingFraction"].(float64); math.Abs(got-0.56) > 1e-6 {
+		t.Fatalf("gemini-3-pro remainingFraction = %v, want 0.56", qPro)
+	}
+	if got, _ := qPro["resetTime"].(string); got != freshWeekly.Format(time.RFC3339) {
+		t.Fatalf("gemini-3-pro resetTime = %q, want %q", got, freshWeekly.Format(time.RFC3339))
+	}
+	if probe.RawBodyForSource(source) != frozenCatalog {
+		t.Fatal("quota projection must not mutate probe rawBody")
+	}
+
+	// 2. 精确模型权限隔离：primary 无 gemini-4-argon 权限，仅 backup 支持且耗尽至 argonReset → 不借用 primary 的 56%。
+	qArgon := models["gemini-4-argon"]["quotaInfo"].(map[string]any)
+	if got, _ := qArgon["remainingFraction"].(float64); got != 0 {
+		t.Fatalf("gemini-4-argon remainingFraction = %v, want 0", qArgon)
+	}
+	if got, _ := qArgon["resetTime"].(string); got != argonReset.Format(time.RFC3339) {
+		t.Fatalf("gemini-4-argon resetTime = %q, want %q", got, argonReset.Format(time.RFC3339))
+	}
+
+	// 3. 全池确认耗尽：claude-sonnet-4-5 取全池最早恢复时间（backup 的 T+30m 而非 primary 的 T+90m）。
+	qClaude := models["claude-sonnet-4-5"]["quotaInfo"].(map[string]any)
+	if got, _ := qClaude["remainingFraction"].(float64); got != 0 {
+		t.Fatalf("claude-sonnet-4-5 remainingFraction = %v, want 0", qClaude)
+	}
+	if got, _ := qClaude["resetTime"].(string); got != claudeEarlier.Format(time.RFC3339) {
+		t.Fatalf("claude-sonnet-4-5 resetTime = %q, want earliest %q", got, claudeEarlier.Format(time.RFC3339))
+	}
+
+	// 4. 冻结缓存本身已过重置时刻且池内无支持快照：自动解除过期锁，不让旧 resetTime 锁死输入框。
+	qFlash := models["gemini-2.5-flash"]["quotaInfo"].(map[string]any)
+	if got, _ := qFlash["remainingFraction"].(float64); got != 1 {
+		t.Fatalf("expired frozen gemini-2.5-flash remainingFraction = %v, want 1", qFlash)
+	}
+	if _, hasReset := qFlash["resetTime"]; hasReset {
+		t.Fatalf("expired frozen gemini-2.5-flash must drop expired resetTime: %v", qFlash)
+	}
+
+	// 5. 调度关闭时直通上游原样返回，不做账号池配额投影。
+	upstreamExhausted := `{"models":{"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"resetTime":"` + staleReset + `"}}}}`
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(upstreamExhausted)),
+			Request:    r,
+		}, nil
+	})}
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.Enabled = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	disabledModels := fetch()
+	qDisabled := disabledModels["gemini-3-pro"]["quotaInfo"].(map[string]any)
+	if _, hasFrac := qDisabled["remainingFraction"]; hasFrac {
+		t.Fatalf("disabled relay must passthrough upstream quotaInfo untouched, got %v", qDisabled)
+	}
+	if got, _ := qDisabled["resetTime"].(string); got != staleReset {
+		t.Fatalf("disabled relay resetTime = %q, want %q", got, staleReset)
 	}
 }
