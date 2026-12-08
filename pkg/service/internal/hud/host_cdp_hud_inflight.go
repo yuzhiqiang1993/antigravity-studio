@@ -189,7 +189,8 @@ func inFlightHUDContext(s *Deps, sess *model.ActiveSessionNodeState, prevCtx *mo
 			sess.ModelName,
 		}
 		ctxMetrics = buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, modelID, candidates, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
-	} else if prevCtx != nil {
+		inheritWorkingContextLimit(ctxMetrics, prevCtx, false)
+	} else if prevCtx != nil && (modelID == "" || sameHUDWindowModel(prevCtx.ModelID, modelID)) {
 		copyCtx := *prevCtx
 		copyCtx.SourceKind = "gateway"
 		copyCtx.SourceLabel = sourceLabel

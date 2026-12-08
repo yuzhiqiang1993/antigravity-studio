@@ -1213,7 +1213,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	if mDB.SourceKind != "session_db" || mDB.SourceLabel != "本地记录" || mDB.Context == nil {
 		t.Fatalf("expected session_db source, got %+v", mDB)
 	}
-	if mDB.Context.UsedTokens != 6650 || mDB.Context.LimitTokens != 900000 || mDB.Context.LimitKind != "dom" || mDB.Context.StepsCount != 2 {
+	if mDB.Context.UsedTokens != 6650 || mDB.Context.LimitTokens != 0 || mDB.Context.PhysicalContextLimit != 900000 || mDB.Context.StepsCount != 2 {
 		t.Fatalf("unexpected L2b context metrics: %+v", mDB.Context)
 	}
 	// 精确校验 L2b session_db 费用（不得对 Reasoning Token 双重计费）：

@@ -3,6 +3,7 @@ package hud
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -116,7 +117,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		t.Fatalf("L1 fallback overwrote working limit with physical: %+v", l1Ctx)
 	}
 
-	// 若历史是 custom_compression 但当前配置已移除该自定义策略，则应回归当前物理上限（不复活旧配置）
+	// 若历史是 custom_compression 但当前配置已移除该自定义策略，则仅保留物理容量
 	cbRemovedCustom := &model.ContextBreakdown{
 		ContextLimit:         500_000,
 		PhysicalContextLimit: phys,
@@ -124,7 +125,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		LimitKind:            requestctx.LimitKindCustomCompression,
 	}
 	removedCtx := buildGatewayContextMetrics(cfgStore, probe, "gemini-4-neon-high", "本地记录", 92_700, cbRemovedCustom, 47, 0)
-	if removedCtx.LimitTokens != phys || removedCtx.LimitKind != requestctx.LimitKindPhysical || removedCtx.CompressionThreshold != 0 {
+	if removedCtx.LimitTokens != 0 || removedCtx.PhysicalContextLimit != phys || removedCtx.LimitKind != "" || removedCtx.CompressionThreshold != 0 {
 		t.Fatalf("stale custom_compression should not survive config removal: %+v", removedCtx)
 	}
 
@@ -163,9 +164,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 	l2aFallback := &model.ComposerHUDMetrics{
 		Context: &model.ComposerHUDContextMetrics{
 			UsedTokens:           92_700,
-			LimitTokens:          phys,
 			PhysicalContextLimit: phys,
-			LimitKind:            requestctx.LimitKindPhysical,
 			ModelID:              "gemini-4-neon-high",
 		},
 		Performance: &model.ComposerHUDPerfMetrics{ModelID: "gemini-4-neon-high"},
@@ -191,5 +190,55 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 	applyDirectHostHUDOverride(&Deps{ConfigStore: cfgStore, CatalogProbe: probe, HostSup: &hostroute.HostSupervisor{}}, context.Background(), model.HostTypeIDE, "conv-1", directMetrics, "Orchestrator Gemini 4 Neon High", 1_000_000, "zh-CN")
 	if directMetrics.Context.LimitTokens != 896_000 || directMetrics.Context.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("direct host override clobbered working limit with dom/physical: %+v", directMetrics.Context)
+	}
+}
+
+func TestHUDWorkingWindowAcrossSnapshots(t *testing.T) {
+	const id = "gemini-test[1m]"
+	const physical = int64(1_048_576)
+	const working = int64(896_000)
+	reg := store.NewOfficialIdentityRegistry("")
+	capacity := physical
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{CatalogModelID: id, ContextWindow: &capacity}})
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+	coordinator := NewCoordinator()
+	now := time.Now()
+	frame := func(conversation, modelID string, revision, reported, used int64) *model.ComposerHUDContextMetrics {
+		limit, phys, threshold, kind := resolveHUDContextProfile(nil, nil, modelID, reported, 1_000_000)
+		ctx := &model.ComposerHUDContextMetrics{ModelID: modelID, UsedTokens: used, LimitTokens: limit, PhysicalContextLimit: phys, CompressionThreshold: threshold, LimitKind: kind}
+		ctx.RemainingTokens, ctx.UsedPercent = computeHUDContextPercent(used, limit)
+		now = now.Add(time.Millisecond)
+		coordinator.reconcileWorkingWindow(conversation, ctx, revision, now)
+		return ctx
+	}
+	if ctx := frame("a", id, 1, physical, 40_000); ctx.LimitTokens != 0 || ctx.PhysicalContextLimit != physical {
+		t.Fatalf("cold capacity-only frame = %+v", ctx)
+	}
+	frame("a", id, 1, working, 75_000)
+	for _, reported := range []int64{0, physical} {
+		ctx := frame("a", id, 1, reported, 89_600)
+		if ctx.LimitTokens != working || ctx.UsedPercent != 10 || ctx.RemainingTokens != working-89_600 {
+			t.Fatalf("working window after host reported %d = %+v", reported, ctx)
+		}
+	}
+	if ctx := frame("b", id, 1, 0, 90_000); ctx.LimitTokens != 0 {
+		t.Fatalf("cross-session inheritance = %+v", ctx)
+	}
+	if ctx := frame("a", id, 2, 0, 90_000); ctx.LimitTokens != 0 {
+		t.Fatalf("cross-config inheritance = %+v", ctx)
+	}
+	frame("a", id, 2, working, 90_000)
+	if ctx := frame("a", "gemini-test[128k]", 2, 0, 90_000); ctx.LimitTokens != 0 {
+		t.Fatalf("cross-model inheritance = %+v", ctx)
+	}
+	frame("a", id, 2, working, 90_000)
+	smaller := &model.ComposerHUDContextMetrics{ModelID: id, PhysicalContextLimit: 128_000}
+	coordinator.reconcileWorkingWindow("a", smaller, 2, now.Add(time.Millisecond))
+	if smaller.LimitTokens != 0 || smaller.PhysicalContextLimit != 128_000 {
+		t.Fatalf("working window exceeds new capacity: %+v", smaller)
+	}
+	cb := &model.ContextBreakdown{ContextLimit: physical, PhysicalContextLimit: physical, LimitKind: requestctx.LimitKindPhysical}
+	if ctx := buildGatewayContextMetrics(nil, nil, id, "", 89_600, cb, 0, 0); ctx.LimitTokens != 0 || ctx.PhysicalContextLimit != physical {
+		t.Fatalf("unverified gateway physical limit used as working limit: %+v", ctx)
 	}
 }

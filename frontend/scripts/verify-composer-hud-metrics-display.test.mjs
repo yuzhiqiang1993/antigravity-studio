@@ -684,3 +684,24 @@ test('composer_hud renders ≈ prefix and window/split-P50 tooltips for estimate
 
   env.window.__studioHudUnmount();
 });
+
+test('工作窗口待确认时只显示用量，确认后更新页脚与详情', () => {
+  const convId = '11111111-1111-4111-8111-111111111111';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const text = (selector) => env.hud().querySelector(selector).textContent;
+  function frame(context) {
+    env.window.__studioOnMetricsUpdate({ conversation_id: convId, source_kind: 'gateway',
+      context: { used_tokens: 76600, physical_context_limit: 1048576, ...context } });
+    env.flushRAF();
+  }
+  frame({ limit_tokens: 0, used_percent: 0 });
+  assert.equal(text('.agy-studio-hud-cap'), '76.6K');
+  assert.equal(text('.agy-studio-hud-pct'), '--%');
+  assert.equal(text('.agy-studio-hud-ctx-pct'), '--%');
+  assert.equal(text('.agy-studio-hud-ctx-ratio'), '76.6K');
+  frame({ limit_tokens: 200000, used_percent: 38.3 });
+  assert.equal(text('.agy-studio-hud-cap'), '76.6K/200K');
+  assert.equal(text('.agy-studio-hud-pct'), '38%');
+  assert.match(text('.agy-studio-hud-ctx-ratio'), /200K/);
+  env.window.__studioHudUnmount();
+});

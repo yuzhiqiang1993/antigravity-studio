@@ -382,10 +382,8 @@ func buildHUDMetricsFromTranscript(
 		return nil
 	}
 
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, breakdown.ModelID, breakdown.BudgetLimit, domLimit)
-	if limitTokens > 0 {
-		breakdown.ApplyBudgetLimit(limitTokens)
-	}
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, breakdown.ModelID, 0, domLimit)
+	breakdown.ApplyBudgetLimit(limitTokens)
 	srcLabel := model.LocalizedText(lang, "本地估算", "Local Estimate")
 	ctxMetrics := breakdown.ToHUDContextMetrics()
 	ctxMetrics.SourceKind = "transcript"

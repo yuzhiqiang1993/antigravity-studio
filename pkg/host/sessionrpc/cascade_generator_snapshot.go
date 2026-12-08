@@ -35,7 +35,11 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 		}
 		snap.StepCount++
 		modelID := pickCascadeModelID(cm)
-		if modelID != "" {
+		if modelID != "" && !strings.EqualFold(modelID, snap.LatestModelID) {
+			// 换模型后，前一模型上报的窗口和用量不能用于当前轮次。
+			snap.MaxContextTokens = 0
+			snap.EstimatedTokensUsed = 0
+			snap.LatestContextTokens = 0
 			snap.LatestModelID = modelID
 		}
 		if cm.ChatStartMetadata != nil && cm.ChatStartMetadata.ContextWindowMetadata != nil {

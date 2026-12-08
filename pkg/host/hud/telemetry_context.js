@@ -221,7 +221,7 @@
       if (pct === undefined) {
         pct = limit > 0 ? (used / limit) * 100 : 0;
       }
-      pct = Math.max(0, Math.min(100, numVal(pct, 0)));
+      pct = limit > 0 ? Math.max(0, Math.min(100, numVal(pct, 0))) : 0;
 
       var earlyPerfStatus = perfData ? (pick(perfData, "status") || "") : "";
       var color = "var(--hud-ring-ok)";
@@ -234,7 +234,7 @@
       var offset = e.circumference * (1 - pct / 100);
       e.ringFill.style.strokeDashoffset = offset.toFixed(2);
       e.ringFill.style.stroke = color;
-      var pctDisplay = (pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + "%";
+      var pctDisplay = limit > 0 ? (pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + "%" : "--%";
       setTextIfChanged(e.pctLabel, pctDisplay);
       syncTopContextControl(e, true, pct, pctDisplay, color);
 
@@ -244,7 +244,7 @@
       setClassFlag(e.capSep, "is-hidden", !ctxSummary);
       setClassFlag(e.capLabel, "is-hidden", !ctxSummary);
 
-      setTextIfChanged(e.ctxPopPct, tHud("ctxUsedPct", { pct: pctDisplay }));
+      setTextIfChanged(e.ctxPopPct, limit > 0 ? tHud("ctxUsedPct", { pct: pctDisplay }) : pctDisplay);
       e.ctxPopPct.style.color = color === "var(--hud-ring-ok)" ? "" : color;
       var ratioText = limit > 0 ? tHud("ctxRatioTokens", { used: formatTokens(used), limit: formatTokens(limit) }) : (used > 0 ? formatTokens(used) : "");
       setTextIfChanged(e.ctxPopRatio, ratioText);
@@ -269,8 +269,7 @@
       applyAlertStyle(e.ctxSourceBadge, isStreamingCtx ? "streaming" : "");
 
       var segments = renderContextRows(e, ctxData, perfData, used, compThreshold, limit, remaining);
-      var barBase = limit > 0 ? limit : used;
-      renderStackedContextBar(e, segments, barBase, pct, color);
+      renderStackedContextBar(e, segments, limit, pct, color);
     }
   }
 

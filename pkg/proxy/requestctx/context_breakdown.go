@@ -100,10 +100,12 @@ const (
 
 // ModelContextProfile 保存方案 A 解析出的模型上下文画像
 type ModelContextProfile struct {
-	WorkingLimit         int64
-	PhysicalLimit        int64
-	CompressionThreshold int64
-	LimitKind            string
+	// WorkingLimitConfirmed 表示有当前目录、模型绑定或显式压缩配置佐证工作窗口。
+	WorkingLimitConfirmed bool
+	WorkingLimit          int64
+	PhysicalLimit         int64
+	CompressionThreshold  int64
+	LimitKind             string
 }
 
 // BuildContextBreakdownWithProfile 基于真实请求体权重分布与模型上下文画像构建 ContextBreakdown 结构体。

@@ -25,7 +25,12 @@ func BuildMetrics(
 	var cfgStore = s.ConfigStore
 	optModel := CurrentOptimizeModel(cfgStore)
 	lang := CurrentLanguage(cfgStore)
-	nowMs := time.Now().UnixMilli()
+	started := time.Now()
+	nowMs := started.UnixMilli()
+	var configRevision int64
+	if cfgStore != nil {
+		configRevision = cfgStore.ReadOnlySnapshot().ConfigRevision
+	}
 	convID, ok := NormalizeConversationID(conversationID)
 	if !ok || convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
@@ -84,6 +89,9 @@ func BuildMetrics(
 			}
 			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
 		}
+	}
+	if cfgStore == nil || cfgStore.ReadOnlySnapshot().ConfigRevision == configRevision {
+		s.HUD.reconcileWorkingWindow(convID, out.Context, configRevision, started)
 	}
 	if out.Context != nil && cfgStore != nil {
 		out.Context.ModelDisplayName = hudContextModelName(out.Context.ModelID, cfgStore.ReadOnlySnapshot())
@@ -248,6 +256,8 @@ func resolveCommittedComposerHUDMetrics(
 		if dbMetrics := buildHUDMetricsFromSessionDB(s, convID, dbDetail, style, domLimit, lang); dbMetrics != nil {
 			if !hostDirect {
 				applyDBRouteAttribution(dbMetrics, l1Metrics)
+			} else if l1Metrics != nil {
+				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false)
 			}
 			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
 			applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
@@ -311,8 +321,7 @@ func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1H
 			l2aMetrics.Routing = l1Metrics.Routing
 		}
 	}
-	if !hostDirect && l1Metrics != nil && l1Metrics.Context != nil && l2aMetrics != nil && l2aMetrics.Context != nil &&
-		hudMatchesGatewayModel(l1Metrics, l2aMetrics.Context.ModelID) {
+	if l1Metrics != nil {
 		inheritWorkingContextLimit(l2aMetrics.Context, l1Metrics.Context, false)
 	}
 	return l2aMetrics
@@ -323,19 +332,12 @@ func inheritWorkingContextLimit(dst, src *model.ComposerHUDContextMetrics, force
 		return
 	}
 	if !force {
-		dstUncompressed := dst.LimitTokens <= 0 || dst.LimitKind == "" || dst.LimitKind == requestctx.LimitKindPhysical || dst.LimitKind == "dom"
-		if !dstUncompressed {
-			return
-		}
-		srcWorking := src.LimitKind == requestctx.LimitKindOfficialCompression ||
-			src.LimitKind == "host_reported" ||
-			(dst.LimitTokens > 0 && src.LimitTokens < dst.LimitTokens && src.LimitKind != requestctx.LimitKindCustomCompression)
-		if !srcWorking {
+		if !sameHUDWindowModel(dst.ModelID, src.ModelID) || (dst.PhysicalContextLimit > 0 && src.LimitTokens > dst.PhysicalContextLimit) || dst.LimitTokens > 0 || (src.LimitKind != requestctx.LimitKindOfficialCompression && src.LimitKind != "host_reported") {
 			return
 		}
 	}
 	dst.LimitTokens = src.LimitTokens
-	if src.PhysicalContextLimit > 0 {
+	if src.PhysicalContextLimit > 0 && (force || dst.PhysicalContextLimit <= 0) {
 		dst.PhysicalContextLimit = src.PhysicalContextLimit
 	}
 	dst.CompressionThreshold = src.CompressionThreshold

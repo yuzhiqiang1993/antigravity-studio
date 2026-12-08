@@ -240,16 +240,23 @@ func resolveOfficialProfile(
 	if catalogModel != nil && catalogModel.CompressionPolicy != nil {
 		return resolvePolicyBounds(catalogModel.CompressionPolicy, physicalLimit, outputLimit, LimitKindOfficialCompression)
 	}
-	return resolvePolicyBounds(nil, physicalLimit, outputLimit, LimitKindPhysical)
+	// 仅同源目录能够确认官方模型没有压缩策略；绑定、身份仓和后缀只提供物理容量。
+	return ModelContextProfile{
+		WorkingLimitConfirmed: catalogModel != nil,
+		WorkingLimit:          physicalLimit,
+		PhysicalLimit:         physicalLimit,
+		LimitKind:             LimitKindPhysical,
+	}
 }
 
 func resolvePolicyBounds(policy *model.ModelCompressionPolicy, physicalLimit int64, outputLimit *int64, kind string) ModelContextProfile {
 	if policy == nil || !policy.Enabled {
 		if physicalLimit > 0 {
 			return ModelContextProfile{
-				WorkingLimit:  physicalLimit,
-				PhysicalLimit: physicalLimit,
-				LimitKind:     LimitKindPhysical,
+				WorkingLimitConfirmed: true,
+				WorkingLimit:          physicalLimit,
+				PhysicalLimit:         physicalLimit,
+				LimitKind:             LimitKindPhysical,
 			}
 		}
 		return ModelContextProfile{}
@@ -258,10 +265,11 @@ func resolvePolicyBounds(policy *model.ModelCompressionPolicy, physicalLimit int
 		capLimit := physicalLimit
 		if eff := model.ResolveEffectiveCompressionPolicy(policy, &capLimit, outputLimit); eff != nil && eff.MaxTokenLimit > 0 {
 			return ModelContextProfile{
-				WorkingLimit:         eff.MaxTokenLimit,
-				PhysicalLimit:        physicalLimit,
-				CompressionThreshold: eff.TokenThreshold,
-				LimitKind:            kind,
+				WorkingLimitConfirmed: true,
+				WorkingLimit:          eff.MaxTokenLimit,
+				PhysicalLimit:         physicalLimit,
+				CompressionThreshold:  eff.TokenThreshold,
+				LimitKind:             kind,
 			}
 		}
 		return ModelContextProfile{
@@ -273,9 +281,10 @@ func resolvePolicyBounds(policy *model.ModelCompressionPolicy, physicalLimit int
 	if policy.MaxTokenLimit > 0 {
 		threshold := min(max(policy.TokenThreshold, 0), policy.MaxTokenLimit)
 		return ModelContextProfile{
-			WorkingLimit:         policy.MaxTokenLimit,
-			CompressionThreshold: threshold,
-			LimitKind:            kind,
+			WorkingLimitConfirmed: true,
+			WorkingLimit:          policy.MaxTokenLimit,
+			CompressionThreshold:  threshold,
+			LimitKind:             kind,
 		}
 	}
 	return ModelContextProfile{}
