@@ -10,6 +10,7 @@ import (
 type CatalogQuotaInfoOverride struct {
 	RemainingFraction float64
 	ResetTimeISO      string
+	Omit              bool // 缺少有效配额证据时省略 quotaInfo，避免空对象被解释为零额度。
 }
 
 var quotaAliasKeysToClean = []string{
@@ -62,7 +63,10 @@ func ApplyCatalogQuotaOverrides(
 		if !changed {
 			continue
 		}
-		if applyQuotaInfoMapOverride(existing, override) {
+		if override.Omit {
+			delete(item, "quotaInfo")
+			dirty = true
+		} else if applyQuotaInfoMapOverride(existing, override) {
 			dirty = true
 		}
 	}

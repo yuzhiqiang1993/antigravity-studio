@@ -67,15 +67,15 @@ func resolveRelayModelQuotaOverride(
 	family := pool.ResolveModelFamily(lookupID)
 
 	var (
-		hasAvailable          bool
-		bestFrac              float64
-		bestResetISO          string
-		bestResetEpoch        int64
-		hasUnknownAccount     bool
-		hasExpiredExhausted   bool
-		confirmedExhausted    int
-		earliestExhaustedSec  int64
-		earliestExhaustedISO  string
+		hasAvailable         bool
+		bestFrac             float64
+		bestResetISO         string
+		bestResetEpoch       int64
+		hasUnknownAccount    bool
+		hasExpiredExhausted  bool
+		confirmedExhausted   int
+		earliestExhaustedSec int64
+		earliestExhaustedISO string
 	)
 
 	for _, acc := range accounts {
@@ -128,18 +128,9 @@ func resolveRelayModelQuotaOverride(
 		}, true
 	}
 
-	existingFrac, existingResetISO, existingResetEpoch := inspectRawCatalogQuotaInfo(existing)
-	if hasExpiredExhausted || hasUnknownAccount {
-		if existingFrac <= 0 {
-			return catalog.CatalogQuotaInfoOverride{RemainingFraction: 1}, true
-		}
-		if existingResetEpoch > 0 && existingResetEpoch <= nowSec {
-			return catalog.CatalogQuotaInfoOverride{RemainingFraction: existingFrac}, true
-		}
-		return catalog.CatalogQuotaInfoOverride{}, false
-	}
-	if existingFrac <= 0 && existingResetEpoch > 0 && existingResetEpoch <= nowSec && existingResetISO != "" {
-		return catalog.CatalogQuotaInfoOverride{RemainingFraction: 1}, true
+	resetEpoch := rawCatalogQuotaResetEpoch(existing)
+	if hasUnknownAccount || hasExpiredExhausted || (resetEpoch > 0 && resetEpoch <= nowSec) {
+		return catalog.CatalogQuotaInfoOverride{Omit: true}, true
 	}
 	return catalog.CatalogQuotaInfoOverride{}, false
 }
@@ -316,34 +307,20 @@ func quotaBucketResetTime(q model.ModelQuotaInfo) (int64, string) {
 	return sec, iso
 }
 
-func inspectRawCatalogQuotaInfo(quotaObj map[string]any) (frac float64, resetISO string, resetEpoch int64) {
-	if quotaObj == nil {
-		return 0, "", 0
-	}
-	for _, key := range []string{"remainingFraction", "remaining_fraction"} {
-		if v, ok := quotaObj[key].(float64); ok && isFiniteCatalogFraction(v) {
-			frac = v
-			break
-		}
-	}
+func rawCatalogQuotaResetEpoch(quotaObj map[string]any) int64 {
 	for _, key := range []string{"resetTime", "reset_time"} {
-		if v, ok := quotaObj[key].(string); ok && strings.TrimSpace(v) != "" {
-			resetISO = strings.TrimSpace(v)
-			if parsed, err := time.Parse(time.RFC3339, resetISO); err == nil {
-				resetEpoch = parsed.Unix()
-			}
-			break
-		}
-	}
-	if resetEpoch == 0 {
-		for _, key := range []string{"resetTimeEpochSeconds", "resetTimeEpoch", "resetTimestamp"} {
-			if v, ok := quotaObj[key].(float64); ok && v > 0 {
-				resetEpoch = int64(v)
-				break
+		if v, ok := quotaObj[key].(string); ok {
+			if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(v)); err == nil {
+				return parsed.Unix()
 			}
 		}
 	}
-	return frac, resetISO, resetEpoch
+	for _, key := range []string{"resetTimeEpochSeconds", "resetTimeEpoch", "resetTimestamp"} {
+		if v, ok := quotaObj[key].(float64); ok && v > 0 {
+			return int64(v)
+		}
+	}
+	return 0
 }
 
 func isFiniteCatalogFraction(v float64) bool {

@@ -525,7 +525,8 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 		`"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"resetTime":"` + staleReset + `"}},` +
 		`"gemini-4-argon":{"displayName":"Gemini 4 Argon","quotaInfo":{"remainingFraction":0,"resetTime":"` + staleReset + `"}},` +
 		`"claude-sonnet-4-5":{"displayName":"Claude Sonnet 4.5","quotaInfo":{"remainingFraction":0,"resetTime":"` + staleReset + `"}},` +
-		`"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash","quotaInfo":{"resetTime":"` + expiredReset + `"}}` +
+		`"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash","quotaInfo":{"resetTime":"` + expiredReset + `"}},` +
+		`"gemini-flash-unknown":{"displayName":"Flash Unknown","quotaInfo":{"resetTime":"` + staleReset + `"}}` +
 		`}}`
 	if _, err := probe.ApplyRawCatalogForSource(frozenCatalog, nil, source); err != nil {
 		t.Fatal(err)
@@ -623,13 +624,22 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 		t.Fatalf("claude-sonnet-4-5 resetTime = %q, want earliest %q", got, claudeEarlier.Format(time.RFC3339))
 	}
 
-	// 4. 冻结缓存本身已过重置时刻且池内无支持快照：自动解除过期锁，不让旧 resetTime 锁死输入框。
-	qFlash := models["gemini-2.5-flash"]["quotaInfo"].(map[string]any)
-	if got, _ := qFlash["remainingFraction"].(float64); got != 1 {
-		t.Fatalf("expired frozen gemini-2.5-flash remainingFraction = %v, want 1", qFlash)
+	// 4. 已过重置时刻和缺少有效额度证据都保持未知，且保留模型条目。
+	if err := s.accountStore.SaveQuotaSnapshot("backup", model.AccountQuotaSnapshot{
+		AccountID: "backup", FetchedAt: now.UnixMilli(),
+		Models: []model.ModelQuotaInfo{{ID: "gemini-flash-unknown", Window: model.QuotaWindowUnknown}},
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if _, hasReset := qFlash["resetTime"]; hasReset {
-		t.Fatalf("expired frozen gemini-2.5-flash must drop expired resetTime: %v", qFlash)
+	models = fetch()
+	for _, id := range []string{"gemini-2.5-flash", "gemini-flash-unknown"} {
+		item := models[id]
+		if item == nil {
+			t.Fatalf("missing model %s", id)
+		}
+		if q, present := item["quotaInfo"]; present {
+			t.Fatalf("%s: expected unknown quota, got %v", id, q)
+		}
 	}
 
 	// 5. 调度关闭时直通上游原样返回，不做账号池配额投影。
