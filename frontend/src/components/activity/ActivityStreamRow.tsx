@@ -6,9 +6,9 @@ import {
   type ActivityStreamRowItem,
   extractActionTarget,
   buildStreamRowFromActivityLog,
-  buildStreamRowFromTickerDispatch,
   resolveParentSessionId,
 } from '../../domain/activity/streamRowBuilders';
+import { buildStreamRowFromTickerDispatch } from '../../domain/activity/tickerStreamRow';
 import {
   ActivityClientBadge,
   ActivitySessionCopyButton,

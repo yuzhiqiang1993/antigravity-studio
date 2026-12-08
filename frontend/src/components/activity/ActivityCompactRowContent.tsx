@@ -1,6 +1,4 @@
 import React from 'react';
-import { readableModelName } from '../../domain/model/modelDisplayName';
-import { stripDisplayLevelSuffix } from '../../domain/topology/types';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
@@ -15,6 +13,7 @@ import {
   compactDuration,
   formatCacheHitPct,
   resolveCompactGridLayout,
+  visibleActivityResponseModel,
   type ActivityRowFrameProps,
   type ActivityRowVisualMeta,
   type CompactAccountWidthTier,
@@ -45,23 +44,6 @@ function CompactRouteValue({ tooltip, tone, maxWidth = 480, children }: {
   );
 }
 
-function normalizeModelSlug(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/\b(?:extra|x)[ _-]?high\b/g, 'xhigh')
-    .replace(/[^a-z0-9/]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-function isEquivalentModelLabel(requested: string, response: string): boolean {
-  const respSlug = normalizeModelSlug(response);
-  if (!respSlug) return true;
-  if (respSlug === normalizeModelSlug(requested)) return true;
-  const baseSlug = normalizeModelSlug(stripDisplayLevelSuffix(requested));
-  return Boolean(baseSlug) && respSlug === baseSlug;
-}
-
 function CompactModelValue({ item, meta, tooltip, highlight }: {
   item: ActivityStreamRowItem;
   meta: ActivityRowVisualMeta;
@@ -71,14 +53,7 @@ function CompactModelValue({ item, meta, tooltip, highlight }: {
   if (!meta.activeModel) {
     return <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>;
   }
-  const response = readableModelName('', item.modelRoute?.response || '', null);
-  const requested = item.modelRoute?.requested || '';
-  const showResponse = Boolean(
-    requested &&
-      response &&
-      !isEquivalentModelLabel(requested, response) &&
-      !isEquivalentModelLabel(meta.activeModel, response),
-  );
+  const response = visibleActivityResponseModel(item);
 
   return (
     <StudioTooltip position="above" maxWidth={480} className="min-w-0 max-w-full overflow-hidden" text={tooltip}>
@@ -90,7 +65,7 @@ function CompactModelValue({ item, meta, tooltip, highlight }: {
         <span className="shrink-0 max-w-full truncate font-semibold text-[var(--studio-text-accent)]">
           {highlight(meta.activeModel)}
         </span>
-        {showResponse && (
+        {response && (
           <span className="hidden @[256px]/model:inline-flex min-w-0 flex-1 items-baseline overflow-hidden pl-1 text-[12px] font-medium text-[var(--studio-text-tertiary)]">
             <span className="mr-1 shrink-0 text-[var(--studio-text-muted)]">→</span>
             <span className="truncate">{highlight(response)}</span>
@@ -256,10 +231,11 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
           title={timeTitle}
           spineDotClass={meta.spineDotClass}
           timeToneClass={meta.timeToneClass}
+          pendingStatus={meta.isPending ? item.statusText : undefined}
         />
         <ActivityActionBadgeGroup
           {...activityActionBadgeProps({
-            item, en, meta, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
+            item, en, meta, hasTimeDot: isClustered, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
           })}
         />
 

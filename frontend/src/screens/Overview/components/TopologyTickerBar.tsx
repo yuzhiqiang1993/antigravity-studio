@@ -10,11 +10,10 @@ import { useModelStore } from '../../../stores/useModelStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../../hooks/useActivityLogPayload';
-import { activityColumnLabels } from '../../../domain/activity/activitySummary';
+import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
 import { useActivitySessionMaps } from '../../../hooks/useActivitySessionMaps';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
-import type { ActivityStreamLabels } from '../../../components/activity/ActivityStreamRow';
 import {
   TopologyLiveTickerStrip,
   TOPOLOGY_TICKER_HEIGHT,
@@ -155,13 +154,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
     activeSessions,
   );
 
-  const streamLabels = useMemo<ActivityStreamLabels>(() => ({
-    pending: en ? 'Pending' : '进行中',
-    thirdPartyService: s.topologyTickerThirdPartyService,
-    subagent: s.dispatchTableSubagentBadge,
-    subagentTitle: en ? 'Subagent session' : '子代理会话',
-    ...activityColumnLabels(s),
-  }), [en, s]);
+  const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);
 
   return (
     <div className="w-full shrink-0">

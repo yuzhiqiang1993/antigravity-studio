@@ -24,6 +24,10 @@ export interface TickerAttribution extends TickerQueueItem {
   sessionId?: string;
   parentSessionId?: string;
   subagentTask?: string;
+  subagentTypeName?: string;
+  subagentRole?: string;
+  subagentRoleBucket?: string;
+  subagentPolicyMatch?: string;
   sessionTitle?: string;
   isSubagent: boolean;
   isRelayed: boolean;
@@ -316,7 +320,7 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
   const subagentTask = [metadata.subagent_task, session?.subagentTask]
     .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-  const sessionId = [log?.session_id, parentSessionId, session?.sessionId]
+  const sessionId = [log?.session_id, session?.sessionId, parentSessionId]
     .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
   const sessionTitle = [log?.session_title, session?.sessionTitle]
     .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
@@ -330,6 +334,10 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     sessionId,
     parentSessionId,
     subagentTask,
+    subagentTypeName: session?.subagentTypeName,
+    subagentRole: session?.subagentRole,
+    subagentRoleBucket: session?.subagentRoleBucket,
+    subagentPolicyMatch: session?.subagentPolicyMatch,
     sessionTitle,
     isSubagent: log?.is_subagent ?? session?.isSubagent ?? false,
     isRelayed: log?.is_relayed ?? session?.isRelayed ?? false,

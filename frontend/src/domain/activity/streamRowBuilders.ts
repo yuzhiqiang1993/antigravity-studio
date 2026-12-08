@@ -1,9 +1,11 @@
 import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
+import { HOST_DISPLAY_NAME } from '../topology/topologyTypes';
+import { resolveLogModelLabel } from '../topology/modelIdentity';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseContextBreakdownFromMetadata } from '../model/contextBreakdown';
 import { classifyClientSource } from './clientClassifier';
-import { displayActivityEmail } from './displayPrivacy';
+import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { isTabAutocompleteModel, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveAuxiliaryActionLabel, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
@@ -14,7 +16,6 @@ import {
   activityCost,
   activityFirstOutputMs,
   activityGenerationTps,
-  activityModelSubtitle,
   activityModelRoute,
   activityRoutingReason,
   activityThroughputTps,
@@ -80,7 +81,7 @@ interface LogRowParams {
 
 function resolveLogStatus({ log, en, labels, activeSession }: LogRowParams) {
   const code = log.status_code || 0;
-  const hasError = Boolean(log.error_source || log.error_message);
+  const hasError = Boolean(log.error_source?.trim() || log.error_message?.trim());
   const isZero = code === 0 && !hasError;
   const auxiliaryLabel = resolveAuxiliaryActionLabel(log.compression_state, en);
   const isTabAutocomplete = isTabAutocompleteModel(log.model_id, log.extra_metadata_json);
@@ -135,7 +136,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   } = params;
   const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
   const { isZero, ...status } = resolveLogStatus(params);
-  const modelDisplay = activityModelSubtitle(log, modelConfig, en);
+  const modelDisplay = resolveLogModelLabel(log, modelConfig) || (en ? 'Unknown model' : '未知模型');
   const modelRoute = activityModelRoute(log, modelConfig);
   const tokenTotal = activityTotalTokens(log);
   const ctxTokens = activityContextTokens(log);
@@ -144,24 +145,35 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   const endToEndTps = activityThroughputTps(log);
   const cost = activityCost(log, en);
 
-  const strategyLabel = resolveStrategyLabel(log.routing_strategy, log.is_relayed, labels);
+  const isOfficial = Boolean(log.is_official_passthrough || (isZero && !log.provider_name));
+  const routingReason = activityRoutingReason(log);
+  const direct = isOfficial && !log.routing_strategy?.trim() && /^Relay disabled\b/i.test(routingReason.trim());
+  const strategyLabel = isOfficial
+    ? resolveStrategyLabel(log.routing_strategy, log.is_relayed, labels) ?? (
+      direct ? (en ? 'Direct' : '官方直连') :
+      !isZero ? (en ? 'Strategy not recorded' : '策略未记录') : null
+    )
+    : (labels?.thirdPartyService || (en ? 'Third-party' : '第三方服务'));
   const displayEmail = (email?: string | null) =>
     displayActivityEmail(email, isPrivacyMode, labels?.officialAccount || (en ? 'Official' : '官方直连'));
-  const accountTooltip = activityAccountTooltip(
+  const accountTooltip = isOfficial ? activityAccountTooltip(
     log,
     strategyLabel ?? undefined,
     en,
     displayEmail,
     isPrivacyMode,
-  );
+  ) : undefined;
   const clientInfo = classifyClientSource(log.client_source);
+  const clientLabel = clientInfo.kind === 'cli' ? HOST_DISPLAY_NAME.cli
+    : log.client_source?.trim() ? (en ? clientInfo.labelEn : clientInfo.label)
+    : (en ? 'Unknown source' : '来源未知');
   const firstTokenMs = activityFirstOutputMs(log);
   const purpose = parseActivityPurposeDetail(log);
   const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
 
   const hostEmail = log.host_account_email?.trim() ? displayEmail(log.host_account_email) : null;
-  const routedEmail = log.routed_account_email?.trim() ? displayEmail(log.routed_account_email) : null;
+  const routedEmail = log.routed_account_email?.trim() ? displayEmail(log.routed_account_email) : (direct ? hostEmail : null);
   const isRelayed = Boolean(log.is_relayed || (log.host_account_email && log.routed_account_email && log.host_account_email !== log.routed_account_email));
 
   return {
@@ -181,8 +193,8 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     modelRoute,
     upstreamModel: modelRoute.response || undefined,
     clientKind: clientInfo.kind,
-    clientLabel: clientInfo.label,
-    isOfficial: Boolean(log.is_official_passthrough || (isZero && !log.provider_name)),
+    clientLabel,
+    isOfficial,
     providerName: log.provider_name,
     routingStrategy: log.routing_strategy,
     strategyLabel,
@@ -192,7 +204,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     routedAccountId: log.routed_account_id?.trim() || null,
     routedAccountRaw: (log.routed_account_email?.trim() || log.host_account_email?.trim()) || null,
     accountTooltip,
-    routingReason: activityRoutingReason(log) || undefined,
+    routingReason: maskActivityTextEmails(routingReason, isPrivacyMode) || undefined,
 
     durationMs: log.duration_ms,
     firstTokenMs,
@@ -231,4 +243,3 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 export type { ActivityStreamLabels, ActivityStreamRowItem } from './streamRowTypes';
 export { resolveParentSessionId, resolveClusterSessionId } from './streamRowSession';
 export { extractActionTarget } from './streamRowActionTarget';
-export { buildStreamRowFromTickerDispatch } from './tickerStreamRow';

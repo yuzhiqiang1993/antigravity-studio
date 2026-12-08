@@ -22,7 +22,7 @@ import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/d
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
-  activityCost, activityDuration, activityModelSubtitle, activityModelRoute, activityRoutingReason,
+  activityCost, activityDuration, activityModelRoute, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
   activityFirstOutputMs, activityGenerationTps, activityThroughputTps, isActivitySpeedEstimated,
   activityAccountTooltip,
@@ -36,8 +36,9 @@ import {
 } from '../src/domain/activity/endpointClassifier.ts';
 import {
   buildStreamRowFromActivityLog,
-  buildStreamRowFromTickerDispatch,
 } from '../src/domain/activity/streamRowBuilders.ts';
+import { buildStreamRowFromTickerDispatch } from '../src/domain/activity/tickerStreamRow.ts';
+import { normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { groupActivityStreamRows } from '../src/domain/activity/activityCluster.ts';
 import {
@@ -58,16 +59,8 @@ test('CMP list model title and upstream tag have distinct sources', () => {
     is_official_passthrough: true, model_id: 'gemini-3',
     model_identity_json: JSON.stringify({ display_name: 'Gemini 3', response_model_id: 'gemini-3' }),
   });
-  assert.equal(activityModelSubtitle(item, null), 'Gemini 3');
   assert.equal(activityModelRoute(item, null).response, 'gemini-3', 'same response ID is still shown');
   assert.equal(activityModelRoute({ ...item, model_identity_json: '{}' }, null).response, '', 'requested ID is not a response');
-  assert.equal(activityModelSubtitle(log(), null), '');
-  assert.equal(activityModelSubtitle(log({ is_official_passthrough: true }), null), '官方直连');
-  assert.equal(activityModelSubtitle(log({ model_id: 'other-model' }), null), '未知服务商 / other-model');
-  assert.equal(activityModelSubtitle(log({ model_identity_json: '{"requested_model_id":"requested-only"}' }), null), '未知服务商 / requested-only');
-  assert.equal(activityModelSubtitle(log({ status_code: 0, model_id: 'Step-5-Preview' }), null), 'Step-5-Preview',
-    'legacy pending rows have no resolved provider, not an unknown provider');
-  assert.equal(activityModelSubtitle(log({ status_code: 0, model_id: 'Step-5-Preview', provider_name: 'Magpie' }), null), 'Magpie / Step-5-Preview');
   assert.equal(activityRoutingReason(log({ extra_metadata_json: '{"decision_reason":"quota exhausted"}' })), 'quota exhausted');
   assert.equal(activityRoutingReason(log({ extra_metadata_json: '{broken' })), '');
 });
@@ -99,6 +92,41 @@ test('model cells keep request, sent model and observed response distinct in bot
   } finally {
     tooltip.mockRestore();
   }
+});
+
+test('overview and activity render the same BYOK model, live metrics and subagent status', () => {
+  const opts = { en: false, isPrivacyMode: false, modelConfig: null, officialCatalog: null };
+  const rawPending = log({ id: 'live-byok', status_code: 0, duration_ms: 0, timestamp: 1000,
+    path: '/v1/responses', session_id: 'parent::child' });
+  const sessions = normalizeTopologySessions([{
+    request_id: rawPending.id, session_id: rawPending.session_id, is_official: false, provider_name: 'Magpie',
+    model_name: 'GPT-6.2-Astra (MAX)', flow_phase: 'STREAMING_BACK', action_kind: 'thinking',
+    is_subagent: true, parent_session_id: 'parent', subagent_role_bucket: 'self',
+    elapsed_seconds: 2, time_to_first_token_ms: 740, tokens_per_second: 27, context_tokens: 173900,
+  }], () => rawPending.timestamp);
+  const [dispatch] = buildTickerAttributions(sessions, [], 'zh-CN', false);
+  const overviewRow = buildStreamRowFromTickerDispatch({ ...opts, dispatch });
+  const activityRow = buildStreamRowFromTickerDispatch({ ...opts, dispatch, rawLog: rawPending });
+  for (const row of [overviewRow, activityRow]) {
+    assert.equal(row.displayModel, 'GPT-6.2-Astra (MAX)');
+    assert.equal(row.providerName, 'Magpie');
+    assert.equal(row.durationMs, 2000);
+    assert.equal(row.firstTokenMs, 740);
+    assert.equal(row.tokensPerSecond, 27);
+    assert.equal(row.contextTokens, 173900);
+    assert.equal(row.subagentRoleBucket, 'self');
+    assert.equal(row.sessionId, rawPending.session_id);
+    assert.equal(row.phaseLabel, '模型思考');
+  }
+
+  const rawCompleted = log({ ...rawPending, status_code: 200, duration_ms: 4250, provider_name: 'Magpie',
+    extra_metadata_json: JSON.stringify({ display_name: 'GPT-6.2-Astra (MAX)', response_model_id: 'codex/gpt-6.2-astra' }) });
+  const [completedDispatch] = buildTickerAttributions(sessions, [rawCompleted], 'zh-CN', false);
+  const completed = buildStreamRowFromActivityLog({ ...opts, log: rawCompleted });
+  assert.deepEqual(buildStreamRowFromTickerDispatch({ ...opts, dispatch: completedDispatch, rawLog: rawCompleted }), completed);
+  assert.equal(completed.displayModel, 'GPT-6.2-Astra (MAX)');
+  assert.equal(completed.providerName, 'Magpie');
+  assert.equal(completed.modelRoute.response, 'codex/gpt-6.2-astra');
 });
 
 test('unknown metrics stay absent, known zero stays visible', () => {
@@ -1117,7 +1145,17 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   );
   const [, compactBody] = compactHtml.split('</header>');
   assert.equal(compactBody.match(/>子代理</g)?.length, 2);
-  assert.match(compactBody, /studio-dot-ripple/);
+  assert.doesNotMatch(compactBody, /studio-dot-ripple/);
+  assert.doesNotMatch(bodyPart, /studio-dot-ripple/);
+  assert.equal(compactBody.match(/role="status"/g)?.length, 1);
+  assert.equal(bodyPart.match(/role="status"/g)?.length, 1);
+  for (const density of ['compact', 'detailed']) {
+    const timeline = renderToStaticMarkup(React.createElement(ActivityClusterList, {
+      entries, en: false, mode: 'timeline', density,
+    }));
+    assert.equal(timeline.match(/studio-dot-ripple/g)?.length, 1);
+    assert.equal(timeline.match(/role="status"/g)?.length, 1);
+  }
   assert.match(compactBody, /aria-label="请求中"/);
   assert.doesNotMatch(compactBody, />请求中</);
 });

@@ -1,7 +1,6 @@
 import React from 'react';
 import { Minimize2 } from 'lucide-react';
 import { modelRouteDetails } from '../../domain/model/modelRouteDetails';
-import { readableModelName } from '../../domain/model/modelDisplayName';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
@@ -18,6 +17,7 @@ import {
   buildRowSpeedTooltip,
   compactDuration,
   formatCacheHitPct,
+  visibleActivityResponseModel,
   type ActivityRowFrameProps,
 } from './activityStreamRowHelpers';
 
@@ -173,14 +173,13 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
 function ModelRoute({ item, meta, en, highlight, showModelOnFirstRow }: ActivityDetailedRowContentProps) {
   const modelTargetClass = `${showModelOnFirstRow ? 'min-w-0 shrink' : 'shrink-0'} max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[480px] overflow-hidden`;
   const route = item.modelRoute;
-  const response = readableModelName('', route?.response || '', null);
-  const showResponse = !!route?.requested && !!response && response.toLowerCase() !== route.requested.toLowerCase();
+  const response = visibleActivityResponseModel(item);
   const tooltip = route ? modelRouteDetails(route, en) : meta.activeModel;
   return meta.activeModel ? (
     <StudioTooltip position="above" maxWidth={480} className={modelTargetClass} text={tooltip}>
       <span aria-description={tooltip} tabIndex={0} className="truncate font-semibold text-[var(--studio-text-accent)]">
         {highlight(meta.activeModel)}
-        {showResponse && <span className="text-[var(--studio-text-secondary)]"> → {highlight(response)}</span>}
+        {response && <span className="text-[var(--studio-text-secondary)]"> → {highlight(response)}</span>}
       </span>
     </StudioTooltip>
   ) : null;
@@ -212,13 +211,14 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
         title={timeTitle}
         spineDotClass={meta.spineDotClass}
         timeToneClass={meta.timeToneClass}
+        pendingStatus={meta.isPending ? item.statusText : undefined}
         dotContainerClassName="min-w-[82px]"
         plainClassName="min-w-[64px]"
       />
 
       <ActivityActionBadgeGroup
         {...activityActionBadgeProps({
-          item, en, meta, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
+          item, en, meta, hasTimeDot: showSpineOrDot, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
         })}
       />
 
