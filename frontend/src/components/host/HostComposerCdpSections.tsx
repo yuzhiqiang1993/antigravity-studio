@@ -11,6 +11,7 @@ import { StudioIconButton } from '../ui/StudioIconButton';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import type { HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
+import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
 import {
   HostCdpEndpointList,
   type HostCdpEndpointListProps,
@@ -235,6 +236,7 @@ export interface HostGlobalCtaButtonsProps {
   summary: HostCdpOverviewSummary;
   isProbing: boolean;
   pendingActionHost: string | null;
+  pendingActionKind?: HostCdpActionKind | null;
   size?: 'xs' | 'sm';
   showRefresh?: boolean;
   onRefresh?: () => void;
@@ -246,6 +248,7 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
   summary,
   isProbing,
   pendingActionHost,
+  pendingActionKind = null,
   size = 'xs',
   showRefresh = true,
   onRefresh,
@@ -254,6 +257,12 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
 }) => {
   const { s } = useTranslation();
   const isBusy = pendingActionHost !== null;
+  const isInjectAllLoading = pendingActionHost === 'all'
+    && pendingActionKind !== 'stop'
+    && (pendingActionKind === 'inject' || !summary.hasInjected);
+  const isStopAllLoading = pendingActionHost === 'all'
+    && pendingActionKind !== 'inject'
+    && (pendingActionKind === 'stop' || summary.hasInjected);
   const iconSize = size === 'sm' ? 12 : 11;
 
   const injectAllBtn = (
@@ -261,11 +270,12 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
       variant={summary.hasReady ? 'primary' : 'neutral'}
       size={size}
       icon={<Play size={iconSize} />}
-      loading={pendingActionHost === 'all' && !summary.hasInjected}
+      loading={isInjectAllLoading}
       disabled={isBusy || !summary.hasReady}
+      className={isInjectAllLoading ? 'disabled:opacity-80' : undefined}
       onClick={() => void onInject('all')}
     >
-      {s.composerHudInjectAllBtn}
+      {isInjectAllLoading ? s.composerHudInjectingBtn : s.composerHudInjectAllBtn}
     </StudioButton>
   );
 
@@ -276,11 +286,12 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
           variant="destructive-outline"
           size={size}
           icon={<Square size={iconSize} />}
-          loading={pendingActionHost === 'all'}
+          loading={isStopAllLoading}
           disabled={isBusy}
+          className={isStopAllLoading ? 'disabled:opacity-80' : undefined}
           onClick={() => void onStop('all')}
         >
-          {s.composerHudStopAllBtn}
+          {isStopAllLoading ? s.composerHudStoppingBtn : s.composerHudStopAllBtn}
         </StudioButton>
       )}
 

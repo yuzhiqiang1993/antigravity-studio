@@ -8,6 +8,7 @@ import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useHostCdpController, useHostCdpHeaderStatus } from './useHostCdpController';
+import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
 import { noDragStyle } from '../../utils/windowControls';
 import { StatusBadge } from '../ui/StatusBadge';
@@ -43,6 +44,7 @@ export interface HostComposerCdpSharedActionProps {
   optimizeModelOptions?: TitleModelOption[] | null;
   isProbing?: boolean;
   pendingActionHost?: string | null;
+  pendingActionKind?: HostCdpActionKind | null;
   isSavingConfig?: boolean;
   restartNoticeHosts?: Record<string, boolean>;
   onRefresh: () => void;
@@ -164,6 +166,7 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
   optimizeModelOptions = [],
   isProbing = false,
   pendingActionHost = null,
+  pendingActionKind = null,
   isSavingConfig = false,
   restartNoticeHosts = {},
   onRefresh,
@@ -189,6 +192,7 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
         <HostCdpEndpointList
           orderedHosts={orderedHosts}
           pendingActionHost={pendingActionHost}
+          pendingActionKind={pendingActionKind}
           restartNoticeHosts={restartNoticeHosts}
           reducedMotion={reducedMotion}
           headerBar={
@@ -210,6 +214,7 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
                 summary={summary}
                 isProbing={isProbing}
                 pendingActionHost={pendingActionHost}
+                pendingActionKind={pendingActionKind}
                 size="xs"
                 showRefresh={Boolean(onRefresh)}
                 onRefresh={onRefresh}
@@ -323,6 +328,7 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
   optimizeModelOptions = [],
   isProbing = false,
   pendingActionHost = null,
+  pendingActionKind = null,
   isSavingConfig = false,
   restartNoticeHosts = {},
   onRefresh,
@@ -376,6 +382,7 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
             summary={summary}
             isProbing={isProbing}
             pendingActionHost={pendingActionHost}
+            pendingActionKind={pendingActionKind}
             size="xs"
             onRefresh={onRefresh}
             onInject={onInject}
@@ -405,6 +412,7 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
         <HostCdpEndpointList
           orderedHosts={orderedHosts}
           pendingActionHost={pendingActionHost}
+          pendingActionKind={pendingActionKind}
           restartNoticeHosts={restartNoticeHosts}
           reducedMotion={reducedMotion}
           surfaceClassName="bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)]"
@@ -437,6 +445,7 @@ function hostCdpSharedActionProps(
     optimizeModelOptions: controller.optimizeModelOptions,
     isProbing: controller.isProbing,
     pendingActionHost: controller.pendingActionHost,
+    pendingActionKind: controller.pendingActionKind,
     isSavingConfig: controller.isSavingConfig,
     restartNoticeHosts: controller.restartNoticeHosts,
     onRefresh: controller.handleRefresh,

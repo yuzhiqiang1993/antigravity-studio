@@ -7,9 +7,41 @@ import {
   DEFAULT_COMPOSER_HUD_CONFIG,
   normalizeCdpHostKey,
   normalizeComposerConfig,
+  resolveHostCdpState,
 } from '../domain/host/cdpLogic';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
+
+export type HostCdpActionKind = 'enable_debug' | 'inject' | 'stop';
+
+const INJECT_EFFECTIVE_POLL_INTERVAL_MS = 350;
+const INJECT_EFFECTIVE_MAX_ATTEMPTS = 12;
+
+let statusUpdateWaiters: Array<() => void> = [];
+
+function notifyStatusUpdateWaiters(): void {
+  if (statusUpdateWaiters.length === 0) return;
+  const waiters = statusUpdateWaiters;
+  statusUpdateWaiters = [];
+  for (const wake of waiters) {
+    wake();
+  }
+}
+
+function waitForNextStatusOrDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      statusUpdateWaiters = statusUpdateWaiters.filter((fn) => fn !== finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    statusUpdateWaiters.push(finish);
+  });
+}
 
 export interface HostCdpActionResult {
   ok: boolean;
@@ -24,6 +56,7 @@ interface HostCdpStoreState {
   optimizeModelOptions: TitleModelOption[] | null;
   isProbing: boolean;
   pendingActionHost: string | null;
+  pendingActionKind: HostCdpActionKind | null;
   isSavingConfig: boolean;
   restartNoticeHosts: Record<string, boolean>;
   lastError: string | null;
@@ -47,23 +80,57 @@ interface HostCdpStoreGuards {
 
 type HostCdpStoreAccess = Parameters<ActionSlice<HostCdpStoreState, 'fetchStatus'>>;
 
+function isHostInjectPendingEffective(
+  statuses: HostCdpStoreState['statuses'],
+  target: string,
+): boolean {
+  const candidates = target === 'all'
+    ? statuses
+    : statuses.filter((item) => (normalizeCdpHostKey(item.host_type) ?? item.host_type) === target);
+
+  return candidates.some((item) => {
+    const resolvedState = resolveHostCdpState(item);
+    return resolvedState === 'ready' && !item.last_error?.trim();
+  });
+}
+
+async function waitForInjectEffective(
+  get: HostCdpStoreAccess[1],
+  target: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < INJECT_EFFECTIVE_MAX_ATTEMPTS; attempt += 1) {
+    if (!isHostInjectPendingEffective(get().statuses, target)) {
+      return;
+    }
+    await waitForNextStatusOrDelay(INJECT_EFFECTIVE_POLL_INTERVAL_MS);
+    if (!isHostInjectPendingEffective(get().statuses, target)) {
+      return;
+    }
+    await get().fetchStatus(true);
+  }
+}
+
 async function runHostComposerAction(
   set: HostCdpStoreAccess[0],
   get: HostCdpStoreAccess[1],
   hostType: string,
+  kind: HostCdpActionKind,
   run: (target: string) => Promise<void>,
 ): Promise<HostCdpActionResult> {
   const target = hostType === 'all' ? 'all' : normalizeCdpHostKey(hostType) ?? hostType;
-  set({ pendingActionHost: target, lastError: null });
+  set({ pendingActionHost: target, pendingActionKind: kind, lastError: null });
   try {
     await run(target);
     await get().fetchStatus(true);
-    set({ pendingActionHost: null });
+    if (kind === 'inject') {
+      await waitForInjectEffective(get, target);
+    }
+    set({ pendingActionHost: null, pendingActionKind: null });
     return { ok: true };
   } catch (err) {
     const message = formatErrorMessage(err, 'Unknown error');
     await get().fetchStatus(true);
-    set({ pendingActionHost: null, lastError: message });
+    set({ pendingActionHost: null, pendingActionKind: null, lastError: message });
     return { ok: false, error: message };
   }
 }
@@ -124,11 +191,12 @@ const createStatusActions = (
       lastError: null,
       restartNoticeHosts: pruneResolvedRestartNotices(state.restartNoticeHosts, list),
     }));
+    notifyStatusUpdateWaiters();
   },
 
   enableDebug: async (hostType) => {
     const hostKey = normalizeCdpHostKey(hostType) ?? hostType;
-    set({ pendingActionHost: hostKey, lastError: null });
+    set({ pendingActionHost: hostKey, pendingActionKind: 'enable_debug', lastError: null });
     try {
       await StudioApi.enableHostCDPDebug(hostKey);
       set((state) => ({
@@ -138,11 +206,11 @@ const createStatusActions = (
         },
       }));
       await get().fetchStatus(true);
-      set({ pendingActionHost: null });
+      set({ pendingActionHost: null, pendingActionKind: null });
       return { ok: true };
     } catch (err) {
       const message = formatErrorMessage(err, 'Unknown error');
-      set({ pendingActionHost: null, lastError: message });
+      set({ pendingActionHost: null, pendingActionKind: null, lastError: message });
       return { ok: false, error: message };
     }
   },
@@ -151,6 +219,7 @@ const createStatusActions = (
     set,
     get,
     hostType,
+    'inject',
     (target) => StudioApi.injectHostComposer(target),
   ),
 
@@ -158,6 +227,7 @@ const createStatusActions = (
     set,
     get,
     hostType,
+    'stop',
     (target) => StudioApi.stopHostComposer(target),
   ),
 });
@@ -248,6 +318,7 @@ export const useHostCdpStore = create<HostCdpStoreState>()((...args) => {
     optimizeModelOptions: null,
     isProbing: false,
     pendingActionHost: null,
+    pendingActionKind: null,
     isSavingConfig: false,
     restartNoticeHosts: {},
     lastError: null,

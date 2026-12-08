@@ -1890,3 +1890,111 @@ test('清理和重试遵守启动选择，预检不可用时保留错误', async
     notice().reset();
   }
 });
+
+test('HostComposerCdpPanelView separates inject and stop loading states', () => {
+  const partialStatuses = [
+    {
+      host_type: 'app',
+      host_name: 'Antigravity App',
+      installed: true,
+      running: true,
+      debug_enabled: true,
+      is_injected: true,
+      state: 'injected',
+    },
+    {
+      host_type: 'ide',
+      host_name: 'Antigravity IDE',
+      installed: true,
+      running: true,
+      debug_enabled: true,
+      is_injected: false,
+      state: 'ready',
+    },
+    {
+      host_type: 'vscode',
+      host_name: 'VS Code',
+      installed: true,
+      running: false,
+      debug_enabled: false,
+      is_injected: false,
+      state: 'not_running',
+    },
+  ];
+  const baseProps = {
+    statuses: partialStatuses,
+    statusesLoaded: true,
+    config: { auto_inject: true, optimize_style: 'concise', optimize_model: '' },
+    optimizeModelOptions: null,
+    restartNoticeHosts: {},
+    isProbing: false,
+    isSavingConfig: false,
+    onRefresh: async () => {},
+    onEnableDebug: async () => {},
+    onInject: async () => {},
+    onStop: async () => {},
+    onToggleAutoInject: async () => {},
+    onChangeStyle: async () => {},
+    onChangeOptimizeModel: async () => {},
+  };
+
+  const injectAllHtml = renderToStaticMarkup(React.createElement(HostComposerCdpPanelView, {
+    ...baseProps,
+    pendingActionHost: 'all',
+    pendingActionKind: 'inject',
+  }));
+  assert.match(injectAllHtml, /启用中\.\.\./);
+  assert.match(injectAllHtml, /animate-spin/);
+  assert.doesNotMatch(injectAllHtml, /停用中\.\.\./);
+  assert.match(injectAllHtml, /全部停用/);
+
+  const injectSingleHtml = renderToStaticMarkup(React.createElement(HostComposerCdpPanelView, {
+    ...baseProps,
+    pendingActionHost: 'ide',
+    pendingActionKind: 'inject',
+  }));
+  assert.match(injectSingleHtml, /启用中\.\.\./);
+  assert.match(injectSingleHtml, /全部启用/);
+  assert.doesNotMatch(injectSingleHtml, /停用中\.\.\./);
+});
+
+test('useHostCdpStore.injectHost keeps loading until host state transitions to injected', async () => {
+  const prevInject = StudioApi.injectHostComposer;
+  const prevGetStatus = StudioApi.getHostCDPStatus;
+  try {
+    StudioApi.injectHostComposer = async () => {};
+    StudioApi.getHostCDPStatus = async () => [{
+      host_type: 'ide',
+      host_name: 'Antigravity IDE',
+      installed: true,
+      running: true,
+      debug_enabled: true,
+      is_injected: false,
+      state: 'ready',
+    }];
+
+    const pendingInject = useHostCdpStore.getState().injectHost('ide');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(useHostCdpStore.getState().pendingActionHost, 'ide');
+    assert.equal(useHostCdpStore.getState().pendingActionKind, 'inject');
+
+    useHostCdpStore.getState().setStatuses([{
+      host_type: 'ide',
+      host_name: 'Antigravity IDE',
+      installed: true,
+      running: true,
+      debug_enabled: true,
+      is_injected: true,
+      state: 'injected',
+    }]);
+
+    const result = await pendingInject;
+    assert.equal(result.ok, true);
+    assert.equal(useHostCdpStore.getState().pendingActionHost, null);
+    assert.equal(useHostCdpStore.getState().pendingActionKind, null);
+  } finally {
+    StudioApi.injectHostComposer = prevInject;
+    StudioApi.getHostCDPStatus = prevGetStatus;
+  }
+});
