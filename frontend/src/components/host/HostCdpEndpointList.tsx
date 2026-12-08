@@ -6,6 +6,7 @@ import type { HostCDPStatus } from '../../types/ipc';
 import { StatusBadge, type StatusBadgeVariant } from '../ui/StatusBadge';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioTooltip } from '../ui/StudioTooltip';
+import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
 import {
   CDP_HOST_ICON_SRC,
   type CdpHostKey,
@@ -47,6 +48,7 @@ function useHostBadgeMapper() {
 export interface HostCdpEndpointListProps {
   orderedHosts: OrderedHostItem[];
   pendingActionHost: string | null;
+  pendingActionKind?: HostCdpActionKind | null;
   restartNoticeHosts: Record<string, boolean>;
   reducedMotion: boolean;
   surfaceClassName?: string;
@@ -172,13 +174,13 @@ type EndpointProps = Omit<HostCdpEndpointListProps, 'orderedHosts' | 'headerBar'
 function HostEndpoint({
   host,
   pendingActionHost,
+  pendingActionKind = null,
   restartNoticeHosts,
   reducedMotion,
   onEnableDebug,
   onInject,
   onStop,
 }: EndpointProps) {
-  const { s } = useTranslation();
   const getHostBadgeMeta = useHostBadgeMapper();
   const isBusy = pendingActionHost !== null;
   const badgeMeta = getHostBadgeMeta(host.resolvedState);
@@ -242,48 +244,89 @@ function HostEndpoint({
       />
 
       {hasAction && (
-        <div className="flex shrink-0 items-center justify-end gap-2">
-          {showEnableDebugBtn && (
-            <StudioTooltip text={s.composerHudEnableDebugTooltip} position="above">
-              <StudioButton
-                variant={host.resolvedState === 'debug_disabled' ? 'tonal' : 'outlined'}
-                size="xs"
-                icon={<Wrench size={12} />}
-                loading={isRowBusy}
-                disabled={isBusy}
-                onClick={() => void onEnableDebug(host.hostKey, host.name)}
-              >
-                {s.composerHudEnableDebugBtn}
-              </StudioButton>
-            </StudioTooltip>
-          )}
+        <HostEndpointActions
+          host={host}
+          showEnableDebugBtn={showEnableDebugBtn}
+          isRowBusy={isRowBusy}
+          isBusy={isBusy}
+          pendingActionKind={pendingActionKind}
+          onEnableDebug={onEnableDebug}
+          onInject={onInject}
+          onStop={onStop}
+        />
+      )}
+    </div>
+  );
+}
 
-          {host.resolvedState === 'ready' && (
-            <StudioButton
-              variant="primary"
-              size="xs"
-              icon={<Play size={11} />}
-              loading={isRowBusy}
-              disabled={isBusy}
-              onClick={() => void onInject(host.hostKey)}
-            >
-              {s.composerHudInjectHostBtn}
-            </StudioButton>
-          )}
+function HostEndpointActions({
+  host,
+  showEnableDebugBtn,
+  isRowBusy,
+  isBusy,
+  pendingActionKind,
+  onEnableDebug,
+  onInject,
+  onStop,
+}: {
+  host: OrderedHostItem;
+  showEnableDebugBtn: boolean;
+  isRowBusy: boolean;
+  isBusy: boolean;
+  pendingActionKind: HostCdpActionKind | null;
+  onEnableDebug: (hostKey: CdpHostKey, hostName: string) => void | Promise<void>;
+  onInject: (hostType?: string) => void | Promise<void>;
+  onStop: (hostType?: string) => void | Promise<void>;
+}) {
+  const { s } = useTranslation();
+  const isEnableDebugLoading = isRowBusy && (pendingActionKind === null || pendingActionKind === 'enable_debug');
+  const isInjectLoading = isRowBusy && (pendingActionKind === null || pendingActionKind === 'inject');
+  const isStopLoading = isRowBusy && (pendingActionKind === null || pendingActionKind === 'stop');
 
-          {host.resolvedState === 'injected' && (
-            <StudioButton
-              variant="destructive-outline"
-              size="xs"
-              icon={<Square size={11} />}
-              loading={isRowBusy}
-              disabled={isBusy}
-              onClick={() => void onStop(host.hostKey)}
-            >
-              {s.composerHudStopHostBtn}
-            </StudioButton>
-          )}
-        </div>
+  return (
+    <div className="flex shrink-0 items-center justify-end gap-2">
+      {showEnableDebugBtn && (
+        <StudioTooltip text={s.composerHudEnableDebugTooltip} position="above">
+          <StudioButton
+            variant={host.resolvedState === 'debug_disabled' ? 'tonal' : 'outlined'}
+            size="xs"
+            icon={<Wrench size={12} />}
+            loading={isEnableDebugLoading}
+            disabled={isBusy}
+            className={isEnableDebugLoading ? 'disabled:opacity-80' : undefined}
+            onClick={() => void onEnableDebug(host.hostKey, host.name)}
+          >
+            {s.composerHudEnableDebugBtn}
+          </StudioButton>
+        </StudioTooltip>
+      )}
+
+      {host.resolvedState === 'ready' && (
+        <StudioButton
+          variant="primary"
+          size="xs"
+          icon={<Play size={11} />}
+          loading={isInjectLoading}
+          disabled={isBusy}
+          className={isInjectLoading ? 'disabled:opacity-80' : undefined}
+          onClick={() => void onInject(host.hostKey)}
+        >
+          {isInjectLoading ? s.composerHudInjectingBtn : s.composerHudInjectHostBtn}
+        </StudioButton>
+      )}
+
+      {host.resolvedState === 'injected' && (
+        <StudioButton
+          variant="destructive-outline"
+          size="xs"
+          icon={<Square size={11} />}
+          loading={isStopLoading}
+          disabled={isBusy}
+          className={isStopLoading ? 'disabled:opacity-80' : undefined}
+          onClick={() => void onStop(host.hostKey)}
+        >
+          {isStopLoading ? s.composerHudStoppingBtn : s.composerHudStopHostBtn}
+        </StudioButton>
       )}
     </div>
   );

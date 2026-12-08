@@ -36,6 +36,7 @@ export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig)
   const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
   const isProbing = useHostCdpStore((state) => state.isProbing);
   const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
+  const pendingActionKind = useHostCdpStore((state) => state.pendingActionKind);
   const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
   const restartNoticeHosts = useHostCdpStore((state) => state.restartNoticeHosts);
 
@@ -116,6 +117,7 @@ export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig)
     optimizeModelOptions,
     isProbing,
     pendingActionHost,
+    pendingActionKind,
     isSavingConfig,
     restartNoticeHosts,
     handleRefresh,
