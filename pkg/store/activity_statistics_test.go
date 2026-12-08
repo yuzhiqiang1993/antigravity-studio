@@ -1,7 +1,9 @@
 package store_test
 
 import (
+	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -348,5 +350,98 @@ func TestSplitP50SpeedAndEndToEndEffectiveRateWithReasoning(t *testing.T) {
 	}
 	if len(overview.Models) != 1 || overview.Models[0].ExactSampleCount != 3 || overview.Models[0].EstimatedSampleCount != 4 {
 		t.Fatalf("unexpected model split stats: %+v", overview.Models)
+	}
+}
+
+func TestListSubagentActivitiesQueryPlanUsesIndexes(t *testing.T) {
+	strPtr := func(v string) *string { return &v }
+	intPtr := func(v int) *int { return &v }
+	parent := "conv-parent-plan"
+	auxComp := "title_generation"
+	noneComp := "none"
+
+	reader := persistedActivityLogs(t,
+		&model.ActivityLog{
+			ID: "sub-json-only", Timestamp: 1000, Method: "POST", Path: "/v1internal:streamGenerateContent",
+			StatusCode: 200, DurationMs: 500, SessionID: strPtr("child-a"), IsSubagent: true,
+			CompressionState: &noneComp, InputTokens: intPtr(10),
+			ExtraMetadataJSON: strPtr(`{"parent_session_id":"conv-parent-plan"}`),
+		},
+		&model.ActivityLog{
+			ID: "sub-prefix-nocase", Timestamp: 2000, Method: "POST", Path: "/v1internal:streamGenerateContent",
+			StatusCode: 200, DurationMs: 500, SessionID: strPtr("CONV-PARENT-PLAN::child-b"), IsSubagent: true,
+			CompressionState: &noneComp, InputTokens: intPtr(20),
+			ExtraMetadataJSON: strPtr(`not-json`),
+		},
+		&model.ActivityLog{
+			ID: "sub-both-dedup", Timestamp: 3000, Method: "POST", Path: "/v1internal:streamGenerateContent",
+			StatusCode: 200, DurationMs: 500, SessionID: strPtr("conv-parent-plan::child-c"), IsSubagent: true,
+			CompressionState: &noneComp, InputTokens: intPtr(30),
+			ExtraMetadataJSON: strPtr(`{"parent_session_id":"conv-parent-plan"}`),
+		},
+		&model.ActivityLog{
+			ID: "sub-aux-excluded", Timestamp: 4000, Method: "POST", Path: "/v1internal:generateContent",
+			StatusCode: 200, DurationMs: 200, SessionID: strPtr("conv-parent-plan::child-aux"), IsSubagent: true,
+			CompressionState: &auxComp, InputTokens: intPtr(5),
+			ExtraMetadataJSON: strPtr(`{"parent_session_id":"conv-parent-plan"}`),
+		},
+		&model.ActivityLog{
+			ID: "unrelated", Timestamp: 5000, Method: "POST", Path: "/v1internal:streamGenerateContent",
+			StatusCode: 200, DurationMs: 500, SessionID: strPtr("other-conv::child"), IsSubagent: true,
+			CompressionState: &noneComp, InputTokens: intPtr(99),
+			ExtraMetadataJSON: strPtr(`{"parent_session_id":"other-conv"}`),
+		},
+	)
+
+	got, err := reader.ListSubagentActivities(context.Background(), parent, "")
+	if err != nil {
+		t.Fatalf("ListSubagentActivities: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("ListSubagentActivities returned %d rows, want 3: %+v", len(got), got)
+	}
+	wantIDs := []string{"child-a", "CONV-PARENT-PLAN::child-b", "conv-parent-plan::child-c"}
+	for i, want := range wantIDs {
+		if got[i].SessionID != want {
+			t.Fatalf("row[%d].SessionID = %q, want %q", i, got[i].SessionID, want)
+		}
+	}
+
+	// 回归门禁：断言 CTE UNION 执行计划命中两个部分索引，禁止退化为全表扫描 SCAN activity_logs。
+	planRows, err := reader.DB().Query(`
+		EXPLAIN QUERY PLAN
+		WITH matched AS (
+			SELECT rowid FROM activity_logs
+			WHERE json_valid(extra_metadata_json)
+			  AND json_extract(extra_metadata_json, '$.parent_session_id') = ?
+			UNION
+			SELECT rowid FROM activity_logs
+			WHERE is_subagent = 1
+			  AND session_id >= ? COLLATE NOCASE
+			  AND session_id < ? COLLATE NOCASE
+		)
+		SELECT activity_logs.rowid FROM matched
+		JOIN activity_logs ON activity_logs.rowid = matched.rowid
+		ORDER BY activity_logs.timestamp ASC, activity_logs.rowid ASC
+	`, parent, parent+"::", parent+":;")
+	if err != nil {
+		t.Fatalf("EXPLAIN QUERY PLAN: %v", err)
+	}
+	defer planRows.Close()
+	var details []string
+	for planRows.Next() {
+		var id, pid, notused int
+		var detail string
+		if err := planRows.Scan(&id, &pid, &notused, &detail); err != nil {
+			t.Fatalf("scan plan: %v", err)
+		}
+		details = append(details, detail)
+	}
+	joined := strings.Join(details, "\n")
+	if strings.Contains(joined, "SCAN activity_logs") {
+		t.Fatalf("ListSubagentActivities regressed to full table scan:\n%s", joined)
+	}
+	if !strings.Contains(joined, "index_activity_logs_parent_session") || !strings.Contains(joined, "index_activity_logs_subagent_session") {
+		t.Fatalf("expected both partial indexes in query plan, got:\n%s", joined)
 	}
 }

@@ -183,7 +183,18 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 	}
 	rangeStart := parentConvID + "::"
 	rangeEnd := parentConvID + ":;"
+	// 用 CTE + UNION 拆分两个不同部分索引分支，避免 OR + COLLATE NOCASE 范围触发整表扫描。
 	rows, err := s.db.QueryContext(ctx, `
+		WITH matched AS (
+			SELECT rowid FROM activity_logs
+			WHERE json_valid(extra_metadata_json)
+			  AND json_extract(extra_metadata_json, '$.parent_session_id') = ?
+			UNION
+			SELECT rowid FROM activity_logs
+			WHERE is_subagent = 1
+			  AND session_id >= ? COLLATE NOCASE
+			  AND session_id < ? COLLATE NOCASE
+		)
 		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
 		       tokens_per_second, coalesce(speed_metrics_version, 0), coalesce(speed_unmeasurable_reason, ''),
 		       coalesce(first_chunk_performance_tokens, 0), coalesce(tool_call_name, ''),
@@ -194,13 +205,10 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 		       coalesce(provider_name, ''), coalesce(routing_strategy, ''), is_relayed,
 		       coalesce(model_identity_json, ''),
 		       coalesce(error_source, ''), coalesce(error_message, ''), coalesce(extra_metadata_json, '')
-		FROM activity_logs
-		WHERE (
-			(json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
-			OR (is_subagent = 1 AND session_id >= ? COLLATE NOCASE AND session_id < ? COLLATE NOCASE)
-		)
-		AND `+hudNonAuxCompressionWhereSQL+`
-		ORDER BY timestamp ASC, rowid ASC
+		FROM matched
+		JOIN activity_logs ON activity_logs.rowid = matched.rowid
+		WHERE `+hudNonAuxCompressionWhereSQL+`
+		ORDER BY activity_logs.timestamp ASC, activity_logs.rowid ASC
 	`, parentConvID, rangeStart, rangeEnd)
 	if err != nil {
 		return nil, err

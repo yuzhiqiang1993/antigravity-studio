@@ -104,7 +104,7 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 	writeDB.SetMaxIdleConns(1)
 	writeDB.SetConnMaxLifetime(0)
 
-	readDSN := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=cache_size(-1024)", dbPath)
+	readDSN := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=cache_size(-4096)", dbPath)
 	db, err := sql.Open("sqlite", readDSN)
 	if err != nil {
 		_ = writeDB.Close()

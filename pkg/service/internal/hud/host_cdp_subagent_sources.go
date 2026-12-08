@@ -123,14 +123,11 @@ func mergeHUDSubagentActivityLogs(
 		return
 	}
 	actVer := s.ActivityStore.Version()
-	rows, hit := s.HUD.loadSubagentActivityCache(convID, actVer)
-	if !hit {
-		var err error
-		rows, err = s.ActivityStore.ListSubagentActivities(ctx, convID, "")
-		if err != nil {
-			return
-		}
-		s.HUD.storeSubagentActivityCache(convID, actVer, rows)
+	rows, err := s.HUD.loadOrRunSubagentActivityQuery(ctx, convID, actVer, func() ([]store.SubagentActivityRow, error) {
+		return s.ActivityStore.ListSubagentActivities(ctx, convID, "")
+	})
+	if err != nil {
+		return
 	}
 
 	for _, row := range rows {
