@@ -227,6 +227,7 @@ export const OutboundProxySettingsCard: React.FC<{
   title: React.ReactNode;
   icon: React.ReactNode;
   children?: React.ReactNode;
+  footer?: React.ReactNode;
 }> = ({
   savedConfig,
   inspection,
@@ -239,6 +240,7 @@ export const OutboundProxySettingsCard: React.FC<{
   title,
   icon,
   children,
+  footer,
 }) => {
   const { s } = useTranslation();
   const {
@@ -317,6 +319,8 @@ export const OutboundProxySettingsCard: React.FC<{
           isTesting={isTesting}
           onTest={() => onTest(draft)}
         />
+
+        {footer}
       </div>
     </section>
   );

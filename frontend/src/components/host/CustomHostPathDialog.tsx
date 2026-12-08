@@ -10,6 +10,7 @@ import { StudioApi } from '../../ipc/bindings';
 import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../../domain/topology/types';
 import { StudioTextField } from '../ui/StudioTextField';
 import { StudioButton } from '../ui/StudioButton';
+import { HostLaunchInjectionPreview } from './HostLaunchInjectionPreview';
 
 export interface UseCustomHostPathDialogOptions {
   config?: AppConfig | Pick<AppConfig, 'custom_host_paths' | 'custom_host_launch_args'> | null;
@@ -168,7 +169,7 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
       title={dialogTitle}
       subtitle={dialogSubtitle}
       icon={<Folder size={18} className="text-[var(--md-sys-color-primary)]" />}
-      maxWidth={520}
+      maxWidth={560}
       onDismiss={onDismiss}
       actions={
         <>
@@ -202,13 +203,16 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
         />
 
         {supportsLaunchArgs && (
-          <HostLaunchArgsField
-            hostTitle={hostTitle}
-            value={launchArgsInput}
-            error={launchArgsError}
-            onChange={setLaunchArgsInput}
-            onEnter={handleSave}
-          />
+          <>
+            <HostLaunchArgsField
+              hostTitle={hostTitle}
+              value={launchArgsInput}
+              error={launchArgsError}
+              onChange={setLaunchArgsInput}
+              onEnter={handleSave}
+            />
+            <HostLaunchInjectionPreview hostKey={hostKey} />
+          </>
         )}
       </div>
     </StudioDialogScaffold>

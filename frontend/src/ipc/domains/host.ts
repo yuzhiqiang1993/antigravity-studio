@@ -7,6 +7,8 @@ import type {
   HostExperimentsConfig,
   HostExperimentsStatus,
   HostLaunchPreflightResult,
+  HostLaunchPreview,
+  HostLaunchVerificationResult,
   HostProxyToggleResult,
   PromptOptimizeRequest,
   PromptOptimizeResult,
@@ -58,6 +60,25 @@ export const hostApi = {
       console.warn('[IPC] controlHostProcess fallback:', err);
       return { success: false, message: String(err), host_type: hostType, action };
     }
+  },
+
+  /** 获取通过 Studio 启动宿主时自动注入的命令行参数与环境变量预览。 */
+  getHostLaunchPreview: async (hostType: string): Promise<HostLaunchPreview | null> => {
+    try {
+      return (await StudioService.getHostLaunchPreview(hostType)) ?? null;
+    } catch (err) {
+      console.warn('[IPC] getHostLaunchPreview fallback:', err);
+      return null;
+    }
+  },
+
+  /** 一键真实检测宿主启动路径、回环放行、透传代理与 Google 认证链路。 */
+  verifyHostLaunchConfig: async (hostType = ''): Promise<HostLaunchVerificationResult> => {
+    const result = await StudioService.verifyHostLaunchConfig(hostType);
+    if (!result) {
+      throw new Error('VerifyHostLaunchConfig returned empty result');
+    }
+    return result;
   },
 
   /** 启动或重启已接管宿主前的模型目录实时预检。 */
