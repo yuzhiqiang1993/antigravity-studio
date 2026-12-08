@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -188,5 +189,66 @@ func TestHostVersionCheckerTransportAndNotifyResolvedVersion(t *testing.T) {
 	info := checker.CheckVersion(context.Background(), "app", "2.98.0", true)
 	if transportHits == 0 || info.LatestVersion != "2.99.0" || !info.HasUpdate {
 		t.Fatalf("CheckVersion via injected transport = %+v (hits=%d)", info, transportHits)
+	}
+}
+
+func TestHostVersionCheckerFallbackUsesShortTTLAndRecoversToOfficial(t *testing.T) {
+	checker := NewHostVersionChecker()
+	officialOnline := false
+	var officialCalls, caskCalls int
+
+	checker.httpFetcher = func(_ context.Context, targetURL, _ string, _ map[string]string, _ string) (string, error) {
+		if strings.Contains(targetURL, "run.app") {
+			officialCalls++
+			if !officialOnline {
+				return "", errors.New("upstream timeout")
+			}
+			return "Antigravity Hub auto updater is running. Stable Version: 2.39.0. Rolled out to 10%", nil
+		}
+		if strings.Contains(targetURL, "formulae.brew.sh") {
+			caskCalls++
+			return `{"version":"2.38.0,123","homepage":"https://antigravity.google/download"}`, nil
+		}
+		return "", errors.New("unexpected url")
+	}
+
+	// 1. 官方源失败时降级到 Homebrew Cask，拿到 2.38.0 且走 5 分钟短缓存。
+	first := checker.CheckVersion(context.Background(), "app", "2.38.0", false)
+	if first.LatestVersion != "2.38.0" || first.HasUpdate || officialCalls != 1 || caskCalls != 1 {
+		t.Fatalf("first fallback = %+v (official=%d cask=%d)", first, officialCalls, caskCalls)
+	}
+
+	// 立即二次检查应命中降级短缓存，不重复发外网请求。
+	second := checker.CheckVersion(context.Background(), "app", "2.38.0", false)
+	if second.LatestVersion != "2.38.0" || officialCalls != 1 || caskCalls != 1 {
+		t.Fatalf("expected short fallback cache hit, got %+v (official=%d cask=%d)", second, officialCalls, caskCalls)
+	}
+
+	// 2. 越过 5 分钟降级 TTL（仍远小于 30 分钟主 TTL）后，官方源恢复即应自动拉回 2.39.0。
+	checker.mu.Lock()
+	entry := checker.cache["app"]
+	entry.LastCheckedAt = time.Now().Add(-(fallbackCacheTTL + time.Second)).UnixMilli()
+	checker.cache["app"] = entry
+	checker.mu.Unlock()
+
+	officialOnline = true
+	third := checker.CheckVersion(context.Background(), "app", "2.38.0", false)
+	if third.LatestVersion != "2.39.0" || !third.HasUpdate || third.RolloutPercent == nil || *third.RolloutPercent != 10 {
+		t.Fatalf("expected recovered official 2.39.0 with 10%% rollout, got %+v", third)
+	}
+	if officialCalls != 2 || caskCalls != 1 {
+		t.Fatalf("unexpected fetch counts after recovery: official=%d cask=%d", officialCalls, caskCalls)
+	}
+
+	// 3. 切回官方缓存后在 30 分钟内应复用官方版本，不因超过 5 分钟降级 TTL 而提前穿透。
+	checker.mu.Lock()
+	entry = checker.cache["app"]
+	entry.LastCheckedAt = time.Now().Add(-(fallbackCacheTTL + time.Second)).UnixMilli()
+	checker.cache["app"] = entry
+	checker.mu.Unlock()
+
+	fourth := checker.CheckVersion(context.Background(), "app", "2.38.0", false)
+	if fourth.LatestVersion != "2.39.0" || officialCalls != 2 {
+		t.Fatalf("expected official cache hit within 30m TTL, got %+v (official=%d)", fourth, officialCalls)
 	}
 }

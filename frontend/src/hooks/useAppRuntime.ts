@@ -317,12 +317,16 @@ export function useAppRuntime({
     () => setIsSidebarCollapsed((v) => !v),
     [setIsSidebarCollapsed],
   );
+  const handleGlobalRefresh = useCallback(() => {
+    loadData();
+    void useOverviewStore.getState().checkHostVersions(true).catch(() => {});
+  }, [loadData]);
 
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新
   useAppKeyboardShortcuts({
     onSelectTab: setCurrentTab,
     onToggleSidebar: handleToggleSidebar,
-    onRefreshAll: loadData,
+    onRefreshAll: handleGlobalRefresh,
   });
 
   useEffect(() => {
