@@ -1,6 +1,6 @@
 import React, { useEffect, useCallback, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { buildStreamRowFromActivityLog } from '../../../components/activity/ActivityStreamRow';
+import { buildStreamRowFromActivityLog, buildStreamRowFromTickerDispatch } from '../../../components/activity/ActivityStreamRow';
 import { ActivityClusterList } from '../../../components/activity/ActivityClusterList';
 import { ActivityEmptyState, ActivityLoadErrorBanner } from './ActivitySummaryStrip';
 import type { ActivityLog } from '../../../types';
@@ -16,7 +16,9 @@ import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
 import { type ActivityLogsQuery } from '../hooks/useActivityLogsQuery';
 import { type ActivityListMode, type ActivityListDensity } from '../../../domain/activity/activityCluster';
-import { buildActiveSessionMap, buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
+import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
+import { buildTickerAttributions } from '../../../domain/topology/tickerAttribution';
+import { normalizeTopologySessionsWithCache } from '../../../domain/topology/types';
 
 interface ResultsProps {
   data: ActivityLogsQuery;
@@ -25,6 +27,10 @@ interface ResultsProps {
   hasActiveQuery: boolean;
   autoScroll: boolean;
   isPrivacyMode: boolean;
+}
+
+function isPendingActivityLog(log: ActivityLog): boolean {
+  return (log.status_code || 0) === 0 && !log.error_source?.trim() && !log.error_message?.trim();
 }
 
 function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelectedLog, isPrivacyMode }: ResultsProps) {
@@ -43,33 +49,28 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(logs);
   const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);
-  const hasPendingLog = useMemo(
-    () => logs.some((log) => (log.status_code || 0) === 0 && !log.error_source && !log.error_message),
-    [logs]
-  );
+  const hasPendingLog = useMemo(() => logs.some(isPendingActivityLog), [logs]);
   const liveActiveSessions = useInFlightSessionStore((st) => (hasPendingLog ? st.activeSessions : null));
-  const activeSessionByReqId = useMemo(
-    () => buildActiveSessionMap(hasPendingLog, liveActiveSessions),
-    [hasPendingLog, liveActiveSessions]
-  );
+  const startedAtCache = useRef(new Map<string, number>());
+  const pendingDispatchById = useMemo(() => {
+    const sessions = normalizeTopologySessionsWithCache(
+      liveActiveSessions?.filter((session) => !session.is_retiring), startedAtCache.current, modelConfig,
+    );
+    const dispatches = buildTickerAttributions(sessions, [], language, isPrivacyMode, modelConfig);
+    return new Map(dispatches.filter((dispatch) => dispatch.isPending).map((dispatch) => [dispatch.id, dispatch]));
+  }, [liveActiveSessions, modelConfig, language, isPrivacyMode]);
 
   const streamItems = useMemo(() => {
     const includeDate = timeRange !== 'today';
-    return logs.map((log) => ({
-      log,
-      item: buildStreamRowFromActivityLog({
-        log,
-        en,
-        includeDate,
-        isPrivacyMode,
-        modelConfig,
-        officialCatalog,
-        sessionTitleMap,
-        sessionWorkspaceMap,
-        labels: streamLabels,
-        activeSession: activeSessionByReqId?.get(log.id) ?? null,
-      }),
-    }));
+    const options = { en, includeDate, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap,
+      sessionWorkspaceMap, labels: streamLabels };
+    return logs.map((log) => {
+      const dispatch = isPendingActivityLog(log) ? pendingDispatchById.get(log.id) : undefined;
+      const item = dispatch
+        ? buildStreamRowFromTickerDispatch({ ...options, dispatch, rawLog: log })
+        : buildStreamRowFromActivityLog({ ...options, log });
+      return { log, item };
+    });
   }, [
     logs,
     en,
@@ -80,7 +81,7 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
     sessionTitleMap,
     sessionWorkspaceMap,
     streamLabels,
-    activeSessionByReqId,
+    pendingDispatchById,
   ]);
   const logByIdMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();

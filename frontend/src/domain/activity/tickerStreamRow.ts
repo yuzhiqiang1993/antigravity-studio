@@ -1,4 +1,5 @@
-import type { ActivityLog, AppConfig } from '../../types';
+import type { ActivityLog } from '../../types';
+import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { TickerAttribution } from '../topology/tickerAttribution';
 import { resolveModelContextProfile } from '../model/contextWindow';
@@ -7,7 +8,6 @@ import { displayActivityEmail } from './displayPrivacy';
 import {
   isTabAutocompleteModel,
   parseCompressionState,
-  resolveEndpointPhaseLabel,
   resolveEndpointVisualCategory,
 } from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
@@ -21,6 +21,7 @@ import {
   type ActivityPurposeDetail,
 } from './activityRow';
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
+import { buildStreamRowFromActivityLog } from './streamRowBuilders';
 import { extractActionTarget } from './streamRowActionTarget';
 import { resolveRowSessionFields } from './streamRowSession';
 
@@ -55,15 +56,16 @@ interface TickerRowParams {
   dispatch: TickerAttribution;
   rawLog?: ActivityLog;
   en: boolean;
+  includeDate?: boolean;
   isPrivacyMode?: boolean;
-  modelConfig: AppConfig | null;
+  modelConfig: ModelDisplayNameConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   sessionTitleMap?: Map<string, string>;
   sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
   labels?: ActivityStreamLabels;
 }
 
-function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) {
+function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: TickerRowParams) {
   const statusCode = rawLog?.status_code ?? 0;
   const isCancelled = !dispatch.isPending && (
     rawLog?.error_source === 'REQUEST_CANCELLED'
@@ -87,13 +89,11 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
         ? (statusCode > 0 ? String(statusCode) : 'Err')
         : String(statusCode > 0 ? statusCode : 200);
 
-  const timeParts = rawLog?.timestamp ? activityTimeParts(rawLog.timestamp, false) : null;
-  const mainTime = timeParts ? timeParts.time : dispatch.timeStr;
-  const millisPart = timeParts?.millis || '';
+  const timeParts = activityTimeParts(rawLog?.timestamp || dispatch.timestamp, includeDate);
+  const mainTime = timeParts.time === '-' ? dispatch.timeStr : timeParts.time;
+  const millisPart = timeParts.millis;
 
-  const syntheticToolLog = !rawLog && dispatch.toolCallName
-    ? { path: '/v1/generateContent', tool_call_name: dispatch.toolCallName }
-    : null;
+  const toolCallName = dispatch.toolCallName || rawLog?.tool_call_name;
   const rawAuxState = rawLog ? parseCompressionState(rawLog.compression_state) : 'none';
   const rawAuxKind = rawAuxState !== 'none' && rawAuxState !== 'compressed' ? rawAuxState : undefined;
   const isTabAutocomplete = isTabAutocompleteModel(
@@ -117,31 +117,28 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) 
         : resolveLiveSessionActionLabel({
             phase: dispatch.phase,
             actionKind: rawAuxKind ?? dispatch.actionKind,
-            toolCallName: dispatch.toolCallName || rawLog?.tool_call_name,
+            toolCallName,
             actionLabel: dispatch.actionLabel,
             backgroundTaskCount: dispatch.backgroundTaskCount,
             isSecondReview,
           }, en))
-    : rawLog
-      ? resolveEndpointPhaseLabel(rawLog, en)
-      : syntheticToolLog || dispatch.actionKind
-        ? resolveLiveSessionActionLabel({
-            phase: 'COMPLETED',
-            actionKind: dispatch.actionKind,
-            toolCallName: dispatch.toolCallName,
-            actionLabel: dispatch.actionLabel,
-            backgroundTaskCount: dispatch.backgroundTaskCount,
-          }, en)
-        : isTabAutocomplete
-          ? (en ? 'Tab Autocomplete' : 'Tab 补全')
-          : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
-  const visualCategory: ActivityStreamRowItem['visualCategory'] = rawLog
-    ? resolveEndpointVisualCategory(rawLog)
-    : syntheticToolLog
-      ? resolveEndpointVisualCategory(syntheticToolLog)
+    : toolCallName || dispatch.actionKind
+      ? resolveLiveSessionActionLabel({
+          phase: 'COMPLETED',
+          actionKind: dispatch.actionKind,
+          toolCallName,
+          actionLabel: dispatch.actionLabel,
+          backgroundTaskCount: dispatch.backgroundTaskCount,
+        }, en)
       : isTabAutocomplete
-        ? 'code_edit'
-        : 'ai_chat';
+        ? (en ? 'Tab Autocomplete' : 'Tab 补全')
+        : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
+  const visualCategory = resolveEndpointVisualCategory({
+    ...rawLog,
+    path: '/v1/generateContent',
+    model_id: rawLog?.model_id || dispatch.requestedModel || dispatch.upstreamModel,
+    tool_call_name: toolCallName,
+  });
   return { statusCode, statusTone, statusText, mainTime, millisPart, phaseLabel, visualCategory };
 }
 
@@ -259,6 +256,10 @@ function resolveTickerMetrics(
 
 export function buildStreamRowFromTickerDispatch(params: TickerRowParams): ActivityStreamRowItem {
   const { dispatch, rawLog } = params;
+  if (rawLog && !dispatch.isPending) {
+    return buildStreamRowFromActivityLog({ ...params, log: rawLog, isPrivacyMode: params.isPrivacyMode ?? false });
+  }
+
   const purpose = rawLog ? parseActivityPurposeDetail(rawLog) : null;
   const upstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '').replace(/^models\//i, '').trim();
   return {
@@ -268,7 +269,7 @@ export function buildStreamRowFromTickerDispatch(params: TickerRowParams): Activ
     retryCount: rawLog?.retry_count || 0,
     checkpointIndex: rawLog?.checkpoint_index,
     isCompressionTask: (rawLog?.compression_state || '').trim().toLowerCase() === 'compression_task',
-    isSubagent: dispatch.isSubagent,
+    isSubagent: dispatch.isSubagent || Boolean(rawLog?.is_subagent),
     ...resolveRowSessionFields({ ...params, log: rawLog, purpose, live: dispatch }),
 
     displayModel: dispatch.displayModel,

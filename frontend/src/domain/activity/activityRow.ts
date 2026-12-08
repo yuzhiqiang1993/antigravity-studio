@@ -1,5 +1,6 @@
 import type { AppConfig, ActivityLog } from '../../types';
-import { requestedModelDisplayName, parseModelIdentity, resolveLogModelLabel } from '../topology/types';
+import { readableModelName } from '../model/modelDisplayName';
+import { requestedModelDisplayName, parseModelIdentity, stripDisplayLevelSuffix } from '../topology/types';
 import { selectionReason } from './activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
 
@@ -16,18 +17,6 @@ type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |
   'cache_read_tokens' | 'cache_write_tokens' | 'unattributed_tokens'>;
 
-export function activityModelSubtitle(
-  log: ActivityLog,
-  config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null,
-  en = false,
-): string {
-  const label = resolveLogModelLabel(log, config);
-  const provider = log.provider_name?.trim() || '';
-  if (label) return log.is_official_passthrough || (log.status_code === 0 && !provider)
-    ? label : `${provider || (en ? 'Unknown provider' : '未知服务商')} / ${label}`;
-  return log.is_official_passthrough ? (en ? 'Official' : '官方直连') : provider;
-}
-
 /** 仅用同一次调用的身份与转发记录构造模型链。绑定配置和响应不能补作调用证据。 */
 export function activityModelRoute(log: ActivityLog, config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null) {
   const identity = { ...parseModelIdentity(log.extra_metadata_json), ...parseModelIdentity(log.model_identity_json) };
@@ -38,6 +27,32 @@ export function activityModelRoute(log: ActivityLog, config: Pick<AppConfig, 'mo
     requested_model_id: identity.requested_model_id || log.model_id,
   }, config);
   return { requested, upstream, response };
+}
+
+function normalizeModelSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\b(?:extra|x)[ _-]?high\b/g, 'xhigh')
+    .replace(/[^a-z0-9/]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function isEquivalentModelLabel(requested: string, response: string): boolean {
+  const respSlug = normalizeModelSlug(response);
+  if (!respSlug) return true;
+  if (respSlug === normalizeModelSlug(requested)) return true;
+  const baseSlug = normalizeModelSlug(stripDisplayLevelSuffix(requested));
+  return Boolean(baseSlug) && respSlug === baseSlug;
+}
+
+export function visibleActivityResponseModel(
+  item: { displayModel: string; modelRoute?: { requested?: string | null; response?: string | null } | null },
+): string {
+  const response = readableModelName('', item.modelRoute?.response || '', null);
+  const requested = item.modelRoute?.requested;
+  return requested && response && !isEquivalentModelLabel(requested, response) &&
+    !isEquivalentModelLabel(item.displayModel, response) ? response : '';
 }
 
 export function activityRoutingReason(log: ActivityLog): string {

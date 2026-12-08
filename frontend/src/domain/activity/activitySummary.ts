@@ -141,6 +141,7 @@ export function buildActivityStreamLabels(s: I18nDictionary) {
     subagent: s.activityBadgeSubagent,
     subagentTitle: s.activityBadgeSubagentTitle,
     officialAccount: s.activityDefaultAccount,
+    thirdPartyService: s.topologyTickerThirdPartyService,
     ...activityColumnLabels(s),
   };
 }
@@ -173,54 +174,6 @@ export function buildSessionWorkspaceMap(
         map.set(sess.id, { name, path: sess.workspace_path });
       }
     }
-  }
-  return map;
-}
-
-export type ActiveSessionLiveInfo = {
-  phase?: string;
-  actionKind?: string;
-  toolCallName?: string;
-  actionLabel?: string;
-  backgroundTaskCount?: number;
-  parentSessionId?: string;
-  subagentTask?: string;
-  subagentTypeName?: string;
-  subagentRole?: string;
-  subagentRoleBucket?: string;
-  subagentPolicyMatch?: string;
-};
-
-export function buildActiveSessionMap(
-  hasPendingLog: boolean,
-  liveActiveSessions: unknown[] | null | undefined,
-): Map<string, ActiveSessionLiveInfo> | null {
-  if (!hasPendingLog || !liveActiveSessions || liveActiveSessions.length === 0) return null;
-  const map = new Map<string, ActiveSessionLiveInfo>();
-  for (const item of liveActiveSessions) {
-    if (!item || typeof item !== 'object') continue;
-    const raw = item as Record<string, unknown>;
-    if (raw.is_retiring) continue;
-    const reqId = String(raw.request_id || raw.id || '').trim();
-    if (!reqId) continue;
-    map.set(reqId, {
-      phase: (raw.flow_phase || raw.phase) as string | undefined,
-      actionKind: (raw.action_kind || raw.actionKind) as string | undefined,
-      toolCallName: (raw.tool_call_name || raw.toolCallName) as string | undefined,
-      actionLabel: (raw.action_label || raw.actionLabel) as string | undefined,
-      backgroundTaskCount:
-        typeof raw.background_task_count === 'number'
-          ? raw.background_task_count
-          : typeof raw.backgroundTaskCount === 'number'
-            ? raw.backgroundTaskCount
-            : undefined,
-      parentSessionId: ((raw.parent_session_id || raw.parentSessionId) as string | undefined) || undefined,
-      subagentTask: ((raw.subagent_task || raw.subagentTask) as string | undefined) || undefined,
-      subagentTypeName: ((raw.subagent_type_name || raw.subagentTypeName) as string | undefined) || undefined,
-      subagentRole: ((raw.subagent_role || raw.subagentRole) as string | undefined) || undefined,
-      subagentRoleBucket: ((raw.subagent_role_bucket || raw.subagentRoleBucket) as string | undefined) || undefined,
-      subagentPolicyMatch: ((raw.subagent_policy_match || raw.subagentPolicyMatch) as string | undefined) || undefined,
-    });
   }
   return map;
 }

@@ -264,6 +264,10 @@ export interface TopologySession {
   isSubagent: boolean;
   parentSessionId?: string;
   subagentTask?: string;
+  subagentTypeName?: string;
+  subagentRole?: string;
+  subagentRoleBucket?: string;
+  subagentPolicyMatch?: string;
   isActivelyWorking: boolean;
   isRelayed?: boolean;
   requestModelId?: string;
@@ -360,6 +364,35 @@ function toNullableNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+// 5h / 周额度百分比：优先取显式字段，其次从 "5h 92%" 或 "周 85%" 形式的徽章文案解析
+function resolveSessionQuota(raw: Record<string, unknown>, quotaBadgeText: string) {
+  let fiveHourQuotaPercent = toNullableNumber(raw.five_hour_quota_percent ?? raw.fiveHourQuotaPercent);
+  let quotaPercent = toNullableNumber(raw.quota_percent ?? raw.quotaPercent ?? fiveHourQuotaPercent);
+  const rawWindow = raw.quota_window ?? raw.quotaWindow;
+  let quotaWindow: '5h' | 'weekly' | null =
+    rawWindow === '5h' || rawWindow === 'weekly' ? rawWindow : null;
+
+  if (quotaPercent === null && quotaBadgeText) {
+    if (/^5h\s+/i.test(quotaBadgeText)) {
+      const parsed = Number.parseFloat(quotaBadgeText.replace(/^5h\s+/i, '').replace('%', '').trim());
+      if (Number.isFinite(parsed)) {
+        quotaPercent = parsed;
+        quotaWindow = '5h';
+      }
+    } else if (/^(?:周|7d|weekly)\s+/i.test(quotaBadgeText)) {
+      const parsed = Number.parseFloat(quotaBadgeText.replace(/^(?:周|7d|weekly)\s+/i, '').replace('%', '').trim());
+      if (Number.isFinite(parsed)) {
+        quotaPercent = parsed;
+        quotaWindow = 'weekly';
+      }
+    }
+  }
+  if (quotaWindow === '5h' && fiveHourQuotaPercent === null) {
+    fiveHourQuotaPercent = quotaPercent;
+  }
+  return { fiveHourQuotaPercent, quotaPercent, quotaWindow };
+}
+
 /** 将后端任意形状的在途会话载荷归一化为 TopologySession */
 function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: number, config: ModelDisplayNameConfig | null): TopologySession | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -385,33 +418,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     raw.hostAccountEmail,
   );
   const quotaBadgeText = firstNonEmpty(raw.quota_badge_text, raw.quotaBadgeText, raw.quota_badge);
-
-  // 5h / 周额度百分比：优先取显式字段，其次从 "5h 92%" 或 "周 85%" 形式的徽章文案解析
-  let fiveHourQuotaPercent = toNullableNumber(raw.five_hour_quota_percent ?? raw.fiveHourQuotaPercent);
-  let quotaPercent = toNullableNumber(raw.quota_percent ?? raw.quotaPercent ?? fiveHourQuotaPercent);
-  const rawWindow = raw.quota_window ?? raw.quotaWindow;
-  let quotaWindow: '5h' | 'weekly' | null =
-    rawWindow === '5h' || rawWindow === 'weekly' ? rawWindow : null;
-
-  if (quotaPercent === null && quotaBadgeText) {
-    if (/^5h\s+/i.test(quotaBadgeText)) {
-      const parsed = Number.parseFloat(quotaBadgeText.replace(/^5h\s+/i, '').replace('%', '').trim());
-      if (Number.isFinite(parsed)) {
-        quotaPercent = parsed;
-        quotaWindow = '5h';
-      }
-    } else if (/^(?:周|7d|weekly)\s+/i.test(quotaBadgeText)) {
-      const parsed = Number.parseFloat(quotaBadgeText.replace(/^(?:周|7d|weekly)\s+/i, '').replace('%', '').trim());
-      if (Number.isFinite(parsed)) {
-        quotaPercent = parsed;
-        quotaWindow = 'weekly';
-      }
-    }
-  }
-
-  if (quotaWindow === '5h' && fiveHourQuotaPercent === null) {
-    fiveHourQuotaPercent = quotaPercent;
-  }
+  const { fiveHourQuotaPercent, quotaPercent, quotaWindow } = resolveSessionQuota(raw, quotaBadgeText);
 
   const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
   const phase = normalizePhase(raw.flow_phase ?? raw.flowPhase ?? raw.phase);
@@ -446,7 +453,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     tokenCount: toNullableNumber(raw.token_count ?? raw.tokenCount ?? raw.total_tokens),
     contextTokens: toNullableNumber(raw.context_tokens ?? raw.contextTokens),
     contextBreakdown: (raw.context_breakdown ?? raw.contextBreakdown ?? null) as ContextBreakdown | null,
-    tokensPerSecond: toNullableNumber(raw.tokens_per_second ?? raw.tokensPerSecond),
+    tokensPerSecond: toNullableNumber(raw.tokens_per_second ?? raw.tokensPerSecond ?? raw.speedTps),
     timeToFirstTokenMs: toNullableNumber(raw.time_to_first_token_ms ?? raw.timeToFirstTokenMs),
     exitAlpha: Math.max(0, Math.min(1, toNumber(raw.exit_alpha ?? raw.exitAlpha, 1))),
     startedAtMs,
@@ -463,6 +470,10 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     isSubagent: Boolean(raw.is_subagent ?? raw.isSubagent),
     parentSessionId: firstNonEmpty(raw.parent_session_id, raw.parentSessionId) || undefined,
     subagentTask: firstNonEmpty(raw.subagent_task, raw.subagentTask) || undefined,
+    subagentTypeName: firstNonEmpty(raw.subagent_type_name, raw.subagentTypeName) || undefined,
+    subagentRole: firstNonEmpty(raw.subagent_role, raw.subagentRole) || undefined,
+    subagentRoleBucket: firstNonEmpty(raw.subagent_role_bucket, raw.subagentRoleBucket) || undefined,
+    subagentPolicyMatch: firstNonEmpty(raw.subagent_policy_match, raw.subagentPolicyMatch) || undefined,
     isActivelyWorking: isPhaseInFlight(phase),
     isRelayed: Boolean(raw.is_relayed ?? raw.isRelayed),
     requestModelId: firstNonEmpty(raw.requested_model_id, raw.requestModelId),

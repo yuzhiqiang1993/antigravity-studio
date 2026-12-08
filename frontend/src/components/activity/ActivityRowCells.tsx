@@ -30,6 +30,7 @@ export interface ActivityTimelineTimeCellProps {
   title: string;
   spineDotClass: string;
   timeToneClass: string;
+  pendingStatus?: string;
   dotContainerClassName?: string;
   plainClassName?: string;
 }
@@ -41,6 +42,7 @@ export const ActivityTimelineTimeCell: React.FC<ActivityTimelineTimeCellProps> =
   title,
   spineDotClass,
   timeToneClass,
+  pendingStatus,
   dotContainerClassName = '',
   plainClassName = '',
 }) =>
@@ -49,7 +51,12 @@ export const ActivityTimelineTimeCell: React.FC<ActivityTimelineTimeCellProps> =
       className={`relative z-10 flex items-center gap-2 shrink-0 ${dotContainerClassName ? `${dotContainerClassName} ` : ''}font-mono text-[12.5px] tabular-nums whitespace-nowrap`}
       title={title}
     >
-      <span className={`size-[10px] rounded-full border-2 shrink-0 ml-[0.5px] ${spineDotClass}`} />
+      <span
+        role={pendingStatus ? 'status' : undefined}
+        aria-label={pendingStatus}
+        aria-hidden={pendingStatus ? undefined : true}
+        className={`size-[10px] rounded-full border-2 shrink-0 ml-[0.5px] ${spineDotClass}`}
+      />
       <span className={timeToneClass}>{displayTime}</span>
     </div>
   ) : (
@@ -121,6 +128,7 @@ export function activityActionBadgeProps(input: {
   item: ActivityStreamRowItem;
   en: boolean;
   meta: { showStatusBadge: boolean; statusBadgeClass: string };
+  hasTimeDot: boolean;
   showClusteredSubagentBadge: boolean;
   subagentBadgeLabel: string;
   subagentBadgeTooltip?: string;
@@ -128,7 +136,7 @@ export function activityActionBadgeProps(input: {
   return {
     item: input.item,
     en: input.en,
-    showStatusBadge: input.meta.showStatusBadge,
+    showStatusBadge: input.meta.showStatusBadge && !(input.hasTimeDot && input.item.statusTone === 'pending'),
     statusBadgeClass: input.meta.statusBadgeClass,
     showSubagentBadge: input.showClusteredSubagentBadge,
     subagentLabel: input.subagentBadgeLabel,

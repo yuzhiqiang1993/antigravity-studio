@@ -103,10 +103,11 @@ export function requestedModelDisplayName(
 
 /** 活动日志优先使用请求当时记录的展示名和实际推理档位。 */
 export function resolveLogModelLabel(
-  log: { model_identity_json?: string | null; model_id?: string | null } | null,
+  log: { model_identity_json?: string | null; extra_metadata_json?: string | null; model_id?: string | null } | null,
   config: ModelDisplayNameConfig | null = null,
 ): string {
-  return identityDisplayName(parseModelIdentity(log?.model_identity_json), config, log?.model_id ?? '');
+  const identity = { ...parseModelIdentity(log?.extra_metadata_json), ...parseModelIdentity(log?.model_identity_json) };
+  return identityDisplayName(identity, config, log?.model_id ?? '');
 }
 
 /** 优先采用捕获名称和可核实的映射，最后才还原已删除的 BYOK 目录别名。 */
