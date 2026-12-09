@@ -8,7 +8,6 @@ import {
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
-import { QuotaRefreshCountdown } from '../components/QuotaRefreshCountdown';
 import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,
@@ -16,7 +15,7 @@ import {
   ProxyConfigBadge,
 } from './AccountCardBadges';
 import { AccountCardActionsCluster } from './AccountCardActionsCluster';
-import { AccountNoteFooterSlot } from './AccountNoteFooterSlot';
+import { AccountCardFooterStatus } from './AccountCardFooterStatus';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
@@ -337,35 +336,22 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
 }
 
 function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: AccountFullCardBodyProps) {
-  const { account, isDark, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
-  const { quotaRefreshState, searchQuery, isEditingNote } = state;
+  const { account, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
+  const { quotaRefreshState } = state;
   return (
     <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
-        <StudioTooltip
-          text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}
-          className="shrink-0"
-        >
-          <span
-            className="block whitespace-nowrap font-mono text-[11px] font-medium"
-            style={{ color: feedbackColor }}
-          >
-            {operationFeedback?.message ?? timeStr}
-          </span>
-        </StudioTooltip>
-        <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />
-        {!operationFeedback && (
-          <AccountNoteFooterSlot
-            accountId={account.id}
-            customNote={account.customNote}
-            searchQuery={searchQuery}
-            isDark={isDark}
-            isEditing={isEditingNote}
-            onEditNote={actions.onEditNote}
-            onDeleteNote={actions.onDeleteNote}
-          />
-        )}
-      </div>
+      <AccountCardFooterStatus
+        accountId={account.id}
+        customNote={account.customNote}
+        operationFeedback={operationFeedback}
+        syncTimeText={timeStr}
+        syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
+        syncTimeColor={feedbackColor}
+        feedbackColor={feedbackColor}
+        quotaRefreshState={quotaRefreshState}
+        isRefreshingNow={isRefreshingNow}
+        onEditNote={actions.onEditNote}
+      />
 
       <AccountCardActionsCluster
         actions={actions}

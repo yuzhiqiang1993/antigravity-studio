@@ -9,10 +9,9 @@ import {
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
-import { QuotaRefreshCountdown } from '../components/QuotaRefreshCountdown';
 import { AccountEmailCopyButton } from './AccountCardBadges';
 import { AccountCardActionsCluster } from './AccountCardActionsCluster';
-import { AccountNoteFooterSlot } from './AccountNoteFooterSlot';
+import { AccountCardFooterStatus } from './AccountCardFooterStatus';
 import { CompactQuotaBar } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
@@ -208,9 +207,9 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
 
 function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: AccountCompactCardBodyProps) {
   const {
-    account, isDark, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow,
+    account, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow,
   } = vm;
-  const { quotaRefreshState, searchQuery, isEditingNote } = state;
+  const { quotaRefreshState } = state;
 
   return (
     <div
@@ -219,40 +218,19 @@ function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: Acco
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
       }}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        {operationFeedback ? (
-          <StudioTooltip text={operationFeedback.message} className="min-w-0">
-            <span
-              className="block truncate font-mono text-[10.5px] font-medium"
-              style={{ color: feedbackColor }}
-            >
-              {operationFeedback.message}
-            </span>
-          </StudioTooltip>
-        ) : (
-          <>
-            <StudioTooltip text={t('accountsLastSyncTime', { time: timeStr })} className="shrink-0">
-              <span
-                className="block whitespace-nowrap font-mono text-[10.5px] font-medium tabular-nums"
-                style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
-              >
-                {formatCompactSyncTime(timeStr)}
-              </span>
-            </StudioTooltip>
-            <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} compact />
-            <AccountNoteFooterSlot
-              accountId={account.id}
-              customNote={account.customNote}
-              searchQuery={searchQuery}
-              compact
-              isDark={isDark}
-              isEditing={isEditingNote}
-              onEditNote={actions.onEditNote}
-              onDeleteNote={actions.onDeleteNote}
-            />
-          </>
-        )}
-      </div>
+      <AccountCardFooterStatus
+        accountId={account.id}
+        customNote={account.customNote}
+        operationFeedback={operationFeedback}
+        syncTimeText={formatCompactSyncTime(timeStr)}
+        syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
+        syncTimeColor="var(--studio-text-muted, #4B5B70)"
+        feedbackColor={feedbackColor}
+        quotaRefreshState={quotaRefreshState}
+        isRefreshingNow={isRefreshingNow}
+        compact
+        onEditNote={actions.onEditNote}
+      />
 
       <AccountCardActionsCluster
         actions={actions}
