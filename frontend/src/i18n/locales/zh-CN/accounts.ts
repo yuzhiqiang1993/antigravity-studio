@@ -419,7 +419,7 @@ export const ZH_ACCOUNTS = {
   accountsTierGroupUltra: "Ultra",
   accountsTierGroupPro: "Pro",
   accountsTierGroupFree: "Free",
-  accountsTierGroupUnavailable: "不可用",
+  accountsTierGroupUnavailable: "异常",
   accountsTierGroupUnknown: "未拉取",
   accountsTierFilteredEmpty: "该层级下没有账号",
   accountsPoolFilteredEmpty: "账号池下没有匹配的账号",

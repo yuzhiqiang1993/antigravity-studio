@@ -419,7 +419,7 @@ export const EN_ACCOUNTS = {
   accountsTierGroupUltra: "Ultra",
   accountsTierGroupPro: "Pro",
   accountsTierGroupFree: "Free",
-  accountsTierGroupUnavailable: "Unavailable",
+  accountsTierGroupUnavailable: "Anomaly",
   accountsTierGroupUnknown: "Not fetched",
   accountsTierFilteredEmpty: "No accounts in this tier",
   accountsPoolFilteredEmpty: "No matching accounts in pool",

@@ -29,7 +29,7 @@ export function computeTierGroupCounts(
   return counts;
 }
 
-/** 只追加数量大于 0 的层级筛选项，顺序固定为 Ultra、Pro、Free、不可用、未知。 */
+/** 只追加数量大于 0 的层级筛选项，顺序固定为 Ultra、Pro、Free、异常、未知。 */
 export function appendVisibleTierGroups(
   options: TierFilterOption[],
   t: TranslationContext['t'],
