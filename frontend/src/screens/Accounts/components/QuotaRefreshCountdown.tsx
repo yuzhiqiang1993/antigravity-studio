@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { Timer } from 'lucide-react';
+import { Timer, TimerOff } from 'lucide-react';
 import type { QuotaRefreshState } from '../../../types/ipc';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { usePageVisibility } from '../../../hooks/usePageVisibility';
@@ -54,14 +54,15 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
   const isVisible = usePageVisibility();
   const hasSchedule = Boolean(state?.autoRefreshEnabled && state.nextRefreshAt > 0);
   const deadline = hasSchedule && !isRefreshing ? state!.nextRefreshAt : 0;
-  const activeTick = Boolean(isVisible && deadline > Date.now());
+  const renderNow = Date.now();
+  const activeTick = isVisible && deadline > renderNow;
   const now = useSyncExternalStore(
     activeTick ? subscribeSecondTick : noopSubscribe,
-    () => (activeTick ? sharedSecondNow : deadline),
+    () => (activeTick ? Math.max(sharedSecondNow, renderNow) : renderNow),
     () => deadline,
   );
 
-  if (!isRefreshing && !hasSchedule) {
+  if (!isRefreshing && !state) {
     return null;
   }
 
@@ -69,14 +70,17 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
   const countdown = seconds >= 3600
     ? `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
     : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const isManualOnly = state?.autoRefreshEnabled === false;
   const label = isRefreshing
     ? t('accountsQuotaRefreshRunning')
-    : seconds === 0
-      ? t('accountsQuotaRefreshDue')
-      : countdown;
+    : !hasSchedule
+      ? t(isManualOnly ? 'accountsQuotaRefreshManual' : 'accountsQuotaRefreshPaused')
+      : seconds === 0 ? t('accountsQuotaRefreshDue') : countdown;
   const tooltip = !state
     ? t('accountsRefreshingTooltip')
-    : [
+    : !hasSchedule && !isRefreshing
+      ? t(isManualOnly ? 'accountsQuotaRefreshManualHint' : 'accountsQuotaRefreshPausedHint')
+      : [
         t(state.isActive ? 'accountsQuotaRefreshActive' : 'accountsQuotaRefreshBackground', {
           interval: formatRefreshInterval(state.intervalSeconds, t),
         }),
@@ -110,7 +114,11 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
         }}
         aria-label={tooltip}
       >
-        <Timer size={compact ? 10 : 11} aria-hidden="true" />
+        {!hasSchedule && !isRefreshing ? (
+          <TimerOff size={compact ? 10 : 11} aria-hidden="true" />
+        ) : (
+          <Timer size={compact ? 10 : 11} aria-hidden="true" />
+        )}
         {label}
       </span>
     </StudioTooltip>
