@@ -13,7 +13,6 @@ export interface AccountsGridSectionProps {
   relay: ReturnType<typeof useScreenRelay>;
   list: ReturnType<typeof useAccountList>;
   switchingAccountId: string | null;
-  editingNoteAccountId: string | null;
   switchFeedbackByAccountId: Record<string, AccountOperationFeedback>;
   stableHandlers: AccountCardHandlers;
 }
@@ -56,12 +55,11 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
   relay,
   list,
   switchingAccountId,
-  editingNoteAccountId,
   switchFeedbackByAccountId,
   stableHandlers,
 }) => {
   const {
-    t, s, isDark, tierFilter, searchQuery, setSearchQuery, setSelectedTag, setTierFilter, isCompactMode,
+    t, s, isDark, tierFilter, setSearchQuery, setSelectedTag, setTierFilter, isCompactMode,
     quotas, quotaRefreshStates, refreshingAccountIds, checkingAvailabilityAccountIds, modelTab, quotaRefreshFailures,
     availabilityNowSeconds, isPrivacyMode, isDebugMode,
   } = view;
@@ -139,8 +137,6 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                   isGeminiActive={isGeminiActive}
                   isClaudeActive={isClaudeActive}
                   isDebugMode={isDebugMode}
-                  searchQuery={searchQuery}
-                  isEditingNote={editingNoteAccountId === acc.id}
                   modelTab={modelTab}
                   isDark={isDark}
                   isCompactMode={isCompactMode}

@@ -40,7 +40,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
   const {
     exportMode, setExportMode, debugAccount, setDebugAccount,
     switchingAccountId, setSwitchingAccountId, switchFeedbackByAccountId,
-    beginSwitchFeedback, finishSwitchFeedback, noteEditorTarget,
+    beginSwitchFeedback, finishSwitchFeedback,
   } = dialogActions;
 
   return (
@@ -62,7 +62,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
         relay={relay}
         list={list}
         switchingAccountId={switchingAccountId}
-        editingNoteAccountId={noteEditorTarget?.accountId ?? null}
         switchFeedbackByAccountId={switchFeedbackByAccountId}
         stableHandlers={stableHandlers}
       />

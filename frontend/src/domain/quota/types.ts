@@ -364,8 +364,6 @@ export interface AccountCardState {
   isSwitching?: boolean;
   isDebugMode?: boolean;
   isPinned?: boolean;
-  searchQuery?: string;
-  isEditingNote?: boolean;
   modelTab: AccountModelTab;
 }
 

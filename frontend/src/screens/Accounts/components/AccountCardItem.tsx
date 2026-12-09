@@ -60,8 +60,6 @@ interface AccountCardItemProps {
   isGeminiActive: boolean;
   isClaudeActive: boolean;
   isDebugMode: boolean;
-  searchQuery: string;
-  isEditingNote: boolean;
   modelTab: AccountModelTab;
   isDark: boolean;
   isCompactMode: boolean;
@@ -75,7 +73,7 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     acc, isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
-    isClaudeActive, isDebugMode, searchQuery, isEditingNote, modelTab,
+    isClaudeActive, isDebugMode, modelTab,
   } = props;
   return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
@@ -98,15 +96,13 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     isClaudeActive,
     isPinned: acc.is_pinned,
     isDebugMode,
-    searchQuery,
-    isEditingNote,
     modelTab,
   }), [
     isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
     isGeminiActive, isClaudeActive, acc.is_pinned,
-    isDebugMode, searchQuery, isEditingNote, modelTab,
+    isDebugMode, modelTab,
   ]);
 }
 
