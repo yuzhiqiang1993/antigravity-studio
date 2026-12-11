@@ -3,6 +3,7 @@ package codec
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -125,7 +126,7 @@ func TestResponsesReplayIdentityAndGeneration(t *testing.T) {
 			Kind: NeutralContentToolCall, ToolName: "lookup", ToolCallID: id, Arguments: rawArgs, syntheticCallID: synthetic,
 		}}}}}
 		cache.Attach(req, "s", scope, generation)
-		if got := len(req.ResponsesReplay) > 0; got != want {
+		if got := req.Messages[0].Contents[0].responsesReplay != nil; got != want {
 			t.Fatalf("id=%q args=%q synthetic=%t replay=%t, want %t", id, rawArgs, synthetic, got, want)
 		}
 	}
@@ -148,6 +149,55 @@ func TestResponsesReplayIdentityAndGeneration(t *testing.T) {
 	store()
 	cache.Begin("s", [32]byte{2}, true)
 	check("two", args, false, false)
+}
+
+func TestResponsesReplayStaysWithCallAfterHistoryPruning(t *testing.T) {
+	const raw = `{"contents":[{"role":"user","parts":[{"text":"run"}]},{"role":"model","parts":[{"text":"thought only","thought":true}]},{"role":"model","parts":[{"text":"discard this too","thought":true},{"functionCall":{"id":"call_a","name":"lookup","args":{"n":1}}},{"functionCall":{"id":"call_b","name":"lookup","args":{"n":2}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_a","name":"lookup","response":{}}},{"functionResponse":{"id":"call_b","name":"lookup","response":{}}}]}]}`
+	req, err := ParseInboundRequestWithDiagnostics([]byte(raw), true, nil, DownstreamGemini)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cache ResponsesReasoningCache
+	var scope [32]byte
+	generation := cache.Begin("fixture", scope, true)
+	cache.Store("fixture", scope, []ResponsesReasoningBundle{{
+		CallID: "call_a", ToolName: "lookup", CanonicalArgs: `{"n":1}`,
+		PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "fixture-for-a"}},
+	}}, generation)
+	cache.Attach(req, "fixture", scope, generation)
+
+	encode := func() []map[string]any {
+		t.Helper()
+		body, err := BuildUpstreamBody("openai_responses", req, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct{ Input []map[string]any }
+		if err := json.Unmarshal(body, &wire); err != nil {
+			t.Fatal(err)
+		}
+		return wire.Input
+	}
+	got := encode()
+	if len(got) != 6 || got[1]["encrypted_content"] != "fixture-for-a" || got[2]["call_id"] != "call_a" || got[3]["call_id"] != "call_b" {
+		t.Fatalf("replay shifted after pruning: %+v", got)
+	}
+	if len(req.Messages) != 5 || len(req.Messages[2].Contents) != 3 {
+		t.Fatalf("encoding changed original history: %+v", req.Messages)
+	}
+	req.Messages[2].Contents[1].ToolCallID = "replaced"
+	for _, item := range encode() {
+		if item["type"] == "reasoning" {
+			t.Fatalf("reused replay for a replaced call: %+v", item)
+		}
+	}
+	req.Messages[2].Contents[1].ToolCallID = "call_a"
+	cache.Attach(req, "fixture", [32]byte{1}, generation)
+	for _, item := range encode() {
+		if item["type"] == "reasoning" {
+			t.Fatalf("retained replay across scopes: %+v", item)
+		}
+	}
 }
 
 func TestResponsesObserverDropsOversizedTurn(t *testing.T) {

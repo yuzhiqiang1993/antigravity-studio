@@ -50,7 +50,7 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 		if message.Role != NeutralRoleTool {
 			nextUpdate = applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, msgIdx, appendUpdate)
 		}
-		items, err := encodeResponsesMessage(message, msgIdx, req.ResponsesReplay)
+		items, err := encodeResponsesMessage(message)
 		if err != nil {
 			return nil, err
 		}
@@ -176,7 +176,7 @@ func countFunctionTools(tools []NeutralToolDefinition) int {
 }
 
 // encodeResponsesMessage 把单条中立消息编码为 Responses input 条目。
-func encodeResponsesMessage(message NeutralMessage, msgIdx int, replay map[string][]map[string]any) ([]any, error) {
+func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 	if result := firstToolResult(message.Contents); result != nil {
 		return []any{map[string]any{
 			"type":    "function_call_output",
@@ -193,7 +193,7 @@ func encodeResponsesMessage(message NeutralMessage, msgIdx int, replay map[strin
 	reasonings := make([]any, 0, 1)
 	toolCalls := make([]any, 0, 1)
 	content := make([]any, 0, 2)
-	for partIdx, block := range message.Contents {
+	for _, block := range message.Contents {
 		switch block.Kind {
 		case NeutralContentText:
 			if block.Text == "" {
@@ -226,16 +226,18 @@ func encodeResponsesMessage(message NeutralMessage, msgIdx int, replay map[strin
 				"content": []any{},
 			})
 		case NeutralContentToolCall:
-			if replayItems := replay[fmt.Sprintf("%d:%d", msgIdx, partIdx)]; len(replayItems) > 0 {
-				for _, item := range replayItems {
-					toolCalls = append(toolCalls, cloneJSONObject(item))
+			args := CanonicalJSONString(block.Arguments)
+			if replay := block.responsesReplay; message.Role == NeutralRoleAssistant && replay != nil &&
+				replay.CallID == block.ToolCallID && replay.ToolName == block.ToolName && replay.CanonicalArgs == args {
+				for _, item := range replay.PrefixItems {
+					toolCalls = append(toolCalls, item)
 				}
 			}
 			toolCalls = append(toolCalls, map[string]any{
 				"type":      "function_call",
 				"call_id":   block.ToolCallID,
 				"name":      block.ToolName,
-				"arguments": CanonicalJSONString(block.Arguments),
+				"arguments": args,
 			})
 		}
 	}
