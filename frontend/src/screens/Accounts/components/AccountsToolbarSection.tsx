@@ -149,19 +149,34 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
   );
 };
 
-function useAntigravityRegionsRefresh() {
+function useVisibleEgressRefresh() {
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === 'visible') {
         void useEgressRegionStore.getState().refreshAntigravityRegions();
       }
     };
-    refresh();
+    let lastProbeAt = Number.NEGATIVE_INFINITY;
+    const refreshOnActivation = () => {
+      if (document.visibilityState === 'hidden') {
+        lastProbeAt = Number.NEGATIVE_INFINITY;
+        return;
+      }
+      const now = performance.now();
+      // 窗口恢复可能同时触发 focus 和 visibilitychange。
+      if (now - lastProbeAt < 800) return;
+      lastProbeAt = now;
+      void useEgressRegionStore.getState().detectGlobalEgress();
+      refresh();
+    };
+    refreshOnActivation();
     const interval = window.setInterval(refresh, 15 * 60_000);
-    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', refreshOnActivation);
+    window.addEventListener('focus', refreshOnActivation);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('visibilitychange', refreshOnActivation);
+      window.removeEventListener('focus', refreshOnActivation);
     };
   }, []);
 }
@@ -170,11 +185,10 @@ function useAccountsEgress() {
   const globalEgress = useEgressRegionStore((st) => st.globalEgress);
   const isDetectingGlobal = useEgressRegionStore((st) => st.isDetectingGlobal);
   const isDetectingAccounts = useEgressRegionStore((st) => st.isDetectingAccounts);
-  useAntigravityRegionsRefresh();
+  useVisibleEgressRefresh();
 
   useEffect(() => {
     const store = useEgressRegionStore.getState();
-    store.ensureInitialEgress();
     void store.detectAccountProxyEgress();
     return useAccountStore.subscribe((current, previous) => {
       if (current.accounts !== previous.accounts && !sameProxyConfigs(
