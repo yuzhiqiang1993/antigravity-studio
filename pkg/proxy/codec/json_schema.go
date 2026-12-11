@@ -246,6 +246,16 @@ func defaultObjectToolSchema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{}}
 }
 
+func normalizeToolDefinitionParameters(tool NeutralToolDefinition, protocol string, diag *model.DiagnosticCollector) map[string]any {
+	if tool.RawJSONSchema {
+		if tool.Parameters == nil {
+			return defaultObjectToolSchema()
+		}
+		return tool.Parameters
+	}
+	return normalizeToolParameters(tool.Name, tool.Parameters, protocol, diag)
+}
+
 func normalizeToolParameters(toolName string, params map[string]any, protocol string, diag *model.DiagnosticCollector) map[string]any {
 	if params == nil {
 		return defaultObjectToolSchema()

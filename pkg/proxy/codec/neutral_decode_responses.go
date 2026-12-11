@@ -1,7 +1,10 @@
 package codec
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
+	"hash"
 	"strings"
 )
 
@@ -13,13 +16,21 @@ type ResponsesStreamDecoder struct {
 	toolItems     map[string]int
 	toolDeltas    map[int]bool
 	reasoningSeen map[string]bool
+	textSeen      map[string]bool
+	anonymousText map[string]hash.Hash
+	stateSeen     map[string]bool
 	usage         *NeutralUsage
 }
 
 // NewResponsesStreamDecoder 创建解码器。
 func NewResponsesStreamDecoder() *ResponsesStreamDecoder {
 	return &ResponsesStreamDecoder{
-		toolItems: make(map[string]int), toolDeltas: make(map[int]bool), reasoningSeen: make(map[string]bool),
+		toolItems:     make(map[string]int),
+		toolDeltas:    make(map[int]bool),
+		reasoningSeen: make(map[string]bool),
+		textSeen:      make(map[string]bool),
+		anonymousText: make(map[string]hash.Hash),
+		stateSeen:     make(map[string]bool),
 	}
 }
 
@@ -29,7 +40,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(d.toolItems) > 1024 || len(d.reasoningSeen) > 1024 {
+	if len(d.toolItems) > 1024 || len(d.reasoningSeen) > 1024 || len(d.textSeen) > 2048 || len(d.anonymousText) > 1024 || len(d.stateSeen) > 1024 {
 		return nil, fmt.Errorf("Responses 流中未收尾的工具或思考分段过多")
 	}
 	if _, ok := root["choices"].([]any); ok {
@@ -46,18 +57,31 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	switch eventType {
 	case "response.created", "response.in_progress":
 		if response, ok := mapValue(root, "response"); ok {
-			if modelID := stringValue(response, "model"); modelID != "" {
-				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID})
+			modelID := stringValue(response, "model")
+			respID := stringValue(response, "id")
+			if modelID != "" || respID != "" {
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 			}
 		}
 
 	case "response.output_item.added":
 		chunks = d.decodeAddedItem(chunks, root)
 
-	case "response.output_text.delta":
-		if delta := stringValue(root, "delta"); delta != "" {
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: delta})
+	case "response.output_text.delta", "response.refusal.delta", "response.output_text.done", "response.refusal.done":
+		kind := strings.Split(eventType, ".")[1]
+		delta := strings.HasSuffix(eventType, ".delta")
+		field := "text"
+		if delta {
+			field = "delta"
+		} else if kind == "refusal" {
+			field = "refusal"
 		}
+		outIdx, ok := intValue(root, "output_index")
+		if !ok {
+			outIdx = -1
+		}
+		partIdx, _ := intValue(root, "content_index")
+		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, stringValue(root, field), delta)
 
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
 		"response.reasoning_text.done", "response.reasoning_summary_text.done",
@@ -72,6 +96,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 			if status := stringValue(response, "status"); status != "" && status != "completed" {
 				return []NeutralChunk{{Kind: NeutralChunkError, ErrMessage: "Responses 上游响应状态: " + status, ErrStatus: 502}}, nil
 			}
+			chunks = d.appendCompletedSnapshotItems(chunks, response)
 			if usage, ok := mapValue(response, "usage"); ok {
 				d.usage = d.usage.Merge(responsesUsage(usage))
 			}
@@ -212,8 +237,8 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 		return nil, fmt.Errorf("Responses 上游未正常完成: %s", message)
 	}
 	chunks := make([]NeutralChunk, 0, 4)
-	if modelID := stringValue(root, "model"); modelID != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID})
+	if modelID, respID := stringValue(root, "model"), stringValue(root, "id"); modelID != "" || respID != "" {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 	}
 
 	for index, itemValue := range arrayValue(root, "output") {
@@ -228,11 +253,14 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 				if !ok {
 					continue
 				}
-				if text := stringValue(content, "text"); text != "" {
+				if text := responsesMessagePartText(content); text != "" {
 					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
 				}
 			}
 		case "reasoning":
+			if stringValue(item, "encrypted_content") != "" {
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
+			}
 			for _, text := range responsesReasoningTexts(item) {
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text})
 			}
@@ -298,6 +326,12 @@ func (d *ResponsesStreamDecoder) appendFinishedItem(chunks []NeutralChunk, root 
 		delete(d.toolDeltas, index)
 		delete(d.toolItems, itemID)
 	} else if item != nil && stringValue(item, "type") == "reasoning" {
+		if stateKey := responsesStateKey(root, item); stringValue(item, "encrypted_content") != "" && (d.stateSeen == nil || !d.stateSeen[stateKey]) {
+			if d.stateSeen != nil {
+				d.stateSeen[stateKey] = true
+			}
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
+		}
 		base := responsesReasoningBase(root)
 		for _, part := range responsesReasoningParts(item) {
 			key := fmt.Sprintf("%s:%s:%d", base, part.kind, part.index)
@@ -312,6 +346,97 @@ func (d *ResponsesStreamDecoder) appendFinishedItem(chunks []NeutralChunk, root 
 		}
 	}
 	return chunks
+}
+
+func (d *ResponsesStreamDecoder) appendCompletedSnapshotItems(chunks []NeutralChunk, response map[string]any) []NeutralChunk {
+	for outIdx, itemVal := range arrayValue(response, "output") {
+		item, ok := itemVal.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch stringValue(item, "type") {
+		case "reasoning":
+			if stringValue(item, "encrypted_content") == "" {
+				continue
+			}
+			stateKey := fmt.Sprintf("idx:%d", outIdx)
+			if id := stringValue(item, "id"); id != "" {
+				stateKey = "id:" + id
+			}
+			if d.stateSeen == nil || !d.stateSeen[stateKey] {
+				if d.stateSeen != nil {
+					d.stateSeen[stateKey] = true
+				}
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
+			}
+		case "message":
+			itemID := stringValue(item, "id")
+			for partIdx, partVal := range arrayValue(item, "content") {
+				part, ok := partVal.(map[string]any)
+				if !ok {
+					continue
+				}
+				chunks = d.appendTextPart(chunks, itemID, outIdx, partIdx, stringValue(part, "type"), responsesMessagePartText(part), false)
+			}
+		}
+	}
+	return chunks
+}
+
+// 少数兼容端点不发 item_id 或 output_index。只保存这类增量的滚动摘要，
+// 完成快照按实际内容认领，避免吞掉位置相同的其他消息或缓存整段文本。
+func (d *ResponsesStreamDecoder) appendTextPart(chunks []NeutralChunk, itemID string, outIdx, partIdx int, kind, text string, delta bool) []NeutralChunk {
+	if text == "" {
+		return chunks
+	}
+	partKey := fmt.Sprintf("%d:%s", partIdx, kind)
+	indexKey, idKey := fmt.Sprintf("idx:%d:%s", outIdx, partKey), "id:"+itemID+":"+partKey
+	seen := (outIdx >= 0 && d.textSeen[indexKey]) || (itemID != "" && d.textSeen[idKey])
+	anonymous := itemID == "" && outIdx < 0
+	if !delta {
+		if pending := d.anonymousText[partKey]; pending != nil {
+			digest := sha256.Sum256([]byte(text))
+			if bytes.Equal(pending.Sum(nil), digest[:]) {
+				seen = true
+				if !anonymous {
+					delete(d.anonymousText, partKey)
+				}
+			}
+		}
+	}
+	if outIdx >= 0 {
+		d.textSeen[indexKey] = true
+	}
+	if itemID != "" {
+		d.textSeen[idKey] = true
+	}
+	if !delta && seen {
+		return chunks
+	}
+	if anonymous {
+		if !delta || d.anonymousText[partKey] == nil {
+			d.anonymousText[partKey] = sha256.New()
+		}
+		_, _ = d.anonymousText[partKey].Write([]byte(text))
+	}
+	return append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
+}
+
+func responsesStateKey(root, item map[string]any) string {
+	if id := stringValue(item, "id"); id != "" {
+		return "id:" + id
+	}
+	if outIdx, ok := intValue(root, "output_index"); ok {
+		return fmt.Sprintf("idx:%d", outIdx)
+	}
+	return "id:" + stringValue(root, "item_id")
+}
+
+func responsesMessagePartText(part map[string]any) string {
+	if stringValue(part, "type") == "refusal" {
+		return stringValue(part, "refusal")
+	}
+	return stringValue(part, "text")
 }
 
 func (d *ResponsesStreamDecoder) toolIndex(itemID string) int {

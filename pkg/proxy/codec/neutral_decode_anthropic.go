@@ -37,9 +37,11 @@ func (d *AnthropicStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	switch eventType {
 	case "message_start":
 		if message, ok := mapValue(root, "message"); ok {
-			if model := stringValue(message, "model"); model != "" {
-				d.model = model
-				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model})
+			modelID := stringValue(message, "model")
+			respID := stringValue(message, "id")
+			if modelID != "" || respID != "" {
+				d.model = modelID
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 			}
 			if usage, ok := mapValue(message, "usage"); ok {
 				d.usage = d.usage.Merge(anthropicUsage(usage))
@@ -172,8 +174,8 @@ func DecodeAnthropicResponse(data []byte) ([]NeutralChunk, error) {
 	}
 
 	chunks := make([]NeutralChunk, 0, 4)
-	if model := stringValue(root, "model"); model != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model})
+	if modelID, respID := stringValue(root, "model"), stringValue(root, "id"); modelID != "" || respID != "" {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 	}
 	for index, item := range arrayValue(root, "content") {
 		block, ok := item.(map[string]any)

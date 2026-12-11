@@ -20,18 +20,42 @@ const anthropicMinThinkingBudget = 1024
 
 // anthropicProtectedKeys 不允许被 extra_body 覆盖的字段。
 var anthropicProtectedKeys = map[string]struct{}{
-	"model":      {},
-	"messages":   {},
-	"max_tokens": {},
-	"stream":     {},
-	"system":     {},
-	"tools":      {},
+	"model":       {},
+	"messages":    {},
+	"max_tokens":  {},
+	"stream":      {},
+	"system":      {},
+	"tools":       {},
+	"tool_choice": {},
 }
 
 // BuildAnthropicRequestBody 构造 Anthropic Messages 上游请求体。
 func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, diag *model.DiagnosticCollector) ([]byte, error) {
-	messages := make([]any, 0, len(req.Messages))
-	for _, message := range req.Messages {
+	messages := make([]any, 0, len(req.Messages)+len(req.HistoryUpdates))
+	appendAnthropicMsg := func(encoded map[string]any) {
+		if encoded == nil {
+			return
+		}
+		if len(messages) > 0 {
+			last := messages[len(messages)-1].(map[string]any)
+			if last["role"] == encoded["role"] {
+				last["content"] = append(last["content"].([]any), encoded["content"].([]any)...)
+				return
+			}
+		}
+		messages = append(messages, encoded)
+	}
+	appendAnthropicUpdate := func(text string) {
+		appendAnthropicMsg(map[string]any{
+			"role":    "user",
+			"content": []any{map[string]any{"type": "text", "text": text}},
+		})
+	}
+	nextUpdate := 0
+	for msgIdx, message := range req.Messages {
+		if message.Role != NeutralRoleTool {
+			nextUpdate = applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, msgIdx, appendAnthropicUpdate)
+		}
 		if message.Role == NeutralRoleSystem {
 			continue
 		}
@@ -39,18 +63,9 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 		if err != nil {
 			return nil, err
 		}
-		if encoded == nil {
-			continue
-		}
-		if len(messages) > 0 {
-			last := messages[len(messages)-1].(map[string]any)
-			if last["role"] == encoded["role"] {
-				last["content"] = append(last["content"].([]any), encoded["content"].([]any)...)
-				continue
-			}
-		}
-		messages = append(messages, encoded)
+		appendAnthropicMsg(encoded)
 	}
+	applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendAnthropicUpdate)
 
 	body := map[string]any{
 		"model":    req.TargetModelID,
@@ -64,8 +79,14 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 	hasThinking := applyAnthropicThinkingAndMaxTokens(body, req, exec, diag)
 	applyAnthropicSampling(body, req, exec, hasThinking, diag)
 
-	if tools := buildAnthropicTools(req.Tools); len(tools) > 0 {
+	filteredTools := filterToolsByAllowedNames(req.Tools, req.ToolChoice)
+	if tools := buildAnthropicTools(filteredTools); len(tools) > 0 {
 		body["tools"] = tools
+		if choice := anthropicToolChoice(req.ToolChoice, hasThinking, diag); choice != nil {
+			body["tool_choice"] = choice
+		}
+	} else if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone && len(req.Tools) > 0 {
+		body["tool_choice"] = map[string]any{"type": "none"}
 	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, anthropicProtectedKeys)
@@ -227,7 +248,12 @@ func buildAnthropicTools(tools []NeutralToolDefinition) []any {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		schema := tool.Parameters
+		var schema map[string]any
+		if tool.RawJSONSchema {
+			schema = tool.Parameters
+		} else {
+			schema = normalizeToolParameters(tool.Name, tool.Parameters, model.ProtocolAnthropicMessages, nil)
+		}
 		if schema == nil {
 			schema = defaultObjectToolSchema()
 		}
@@ -238,6 +264,31 @@ func buildAnthropicTools(tools []NeutralToolDefinition) []any {
 		})
 	}
 	return result
+}
+
+func anthropicToolChoice(choice *NeutralToolChoice, hasThinking bool, diag *model.DiagnosticCollector) any {
+	if choice == nil {
+		return nil
+	}
+	switch choice.Mode {
+	case NeutralToolChoiceNone:
+		return map[string]any{"type": "none"}
+	case NeutralToolChoiceRequired:
+		if hasThinking {
+			diag.RecordWarning(model.DiagnosticUnsupportedToolChoice, "Anthropic 开启 thinking 时不支持强制 tool_choice=any，已放宽为 auto", model.ProtocolAnthropicMessages)
+			return nil
+		}
+		return map[string]any{"type": "any"}
+	case NeutralToolChoiceTool:
+		if hasThinking {
+			diag.RecordWarning(model.DiagnosticUnsupportedToolChoice, "Anthropic 开启 thinking 时不支持指定 tool_choice，已放宽为 auto", model.ProtocolAnthropicMessages)
+			return nil
+		}
+		if choice.ToolName != "" {
+			return map[string]any{"type": "tool", "name": choice.ToolName}
+		}
+	}
+	return nil
 }
 
 // mergeExtraBodyWithProtection 合并透传字段，跳过协议骨架字段。

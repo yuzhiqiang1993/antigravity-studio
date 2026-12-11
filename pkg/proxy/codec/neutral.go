@@ -44,6 +44,8 @@ type NeutralContent struct {
 	Signature *string
 	// replayable 只由网关按来源回执确认当前模型的工具轮次，不能由请求字段指定。
 	replayable bool
+	// syntheticCallID 标记解析入站调用时补齐的 ID，仅该类调用可按名称和参数寻找回放。
+	syntheticCallID bool
 	// ToolCallID / ToolName / Arguments 工具调用与工具结果。
 	ToolCallID string
 	ToolName   string
@@ -59,14 +61,38 @@ const (
 	NeutralToolHostedWebSearch NeutralToolKind = "hosted_web_search"
 )
 
+// NeutralToolChoiceMode 工具调用策略模式。
+type NeutralToolChoiceMode string
+
+const (
+	NeutralToolChoiceAuto     NeutralToolChoiceMode = "auto"
+	NeutralToolChoiceRequired NeutralToolChoiceMode = "required"
+	NeutralToolChoiceNone     NeutralToolChoiceMode = "none"
+	NeutralToolChoiceTool     NeutralToolChoiceMode = "tool"
+)
+
+// NeutralToolChoice 描述宿主传入或缓存层限制的工具调用策略。
+type NeutralToolChoice struct {
+	Mode         NeutralToolChoiceMode
+	ToolName     string
+	AllowedNames []string
+}
+
+// NeutralHistoryUpdate 描述待插入到历史消息边界的系统/工具可用性更新文本。
+type NeutralHistoryUpdate struct {
+	AfterIndex int
+	Text       string
+}
+
 // NeutralToolDefinition 工具定义。
 type NeutralToolDefinition struct {
-	Name         string
-	Description  string
-	Parameters   map[string]any
-	Kind         NeutralToolKind
-	Namespace    string
-	CustomFormat string
+	Name          string
+	Description   string
+	Parameters    map[string]any
+	RawJSONSchema bool
+	Kind          NeutralToolKind
+	Namespace     string
+	CustomFormat  string
 }
 
 // NeutralMessage 单条消息。
@@ -97,6 +123,22 @@ type NeutralRequest struct {
 	OutputModalities []string
 	// IncludeThoughts 是否回传思考过程。
 	IncludeThoughts *bool
+	// ToolChoice 工具调用约束与允许白名单。
+	ToolChoice *NeutralToolChoice
+	// HasStrippedToolIDs 标识入站历史中是否存在缺失 call_id 的工具调用或结果。
+	HasStrippedToolIDs bool
+	// OfficialOpenAI 标识上游是否为官方 api.openai.com（控制 max_completion_tokens / allowed_tools / include 等专属特性）。
+	OfficialOpenAI bool
+	// PreferDeveloperRole 标识 Responses 系统消息与历史更新优先使用 developer 角色。
+	PreferDeveloperRole bool
+	// SingleToolCall 强制下发 parallel_tool_calls=false（当历史存在剥离的 tool id 时由网关降级）。
+	SingleToolCall bool
+	// PromptCacheKey 路由与前缀缓存稳定标识。
+	PromptCacheKey string
+	// HistoryUpdates 按消息下标边界插入的系统提示或工具可用性增量更新。
+	HistoryUpdates []NeutralHistoryUpdate
+	// ResponsesReplay 按 "msgIdx:partIdx" 挂载待原样回放的 Responses 原始推理前缀项。
+	ResponsesReplay map[string][]map[string]any
 }
 
 // NeutralUsage 上游汇报的用量。
@@ -176,6 +218,7 @@ const (
 	NeutralChunkMetadata NeutralChunkKind = iota
 	NeutralChunkText
 	NeutralChunkReasoning
+	NeutralChunkReasoningState
 	NeutralChunkInlineData
 	NeutralChunkToolCall
 	NeutralChunkCompleted
@@ -193,6 +236,8 @@ type NeutralChunk struct {
 	Data     string
 	// Signature 思考签名。
 	Signature *string
+	// RawItem 透传供同通道加密推理状态缓存的原样对象（如 Responses reasoning item）。
+	RawItem map[string]any
 
 	// ToolCall
 	ToolIndex     int
@@ -207,7 +252,8 @@ type NeutralChunk struct {
 	Usage        *NeutralUsage
 
 	// Metadata
-	ModelID string
+	ModelID    string
+	ResponseID string
 
 	// Error
 	ErrMessage string

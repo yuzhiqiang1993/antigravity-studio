@@ -25,7 +25,9 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 	chunks := make([]NeutralChunk, 0, 4)
 
 	if model, ok := root["model"].(string); ok && model != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model})
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: stringValue(root, "id")})
+	} else if respID := stringValue(root, "id"); respID != "" {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ResponseID: respID})
 	}
 
 	choices, _ := root["choices"].([]any)
@@ -125,7 +127,9 @@ func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
 
 	chunks := make([]NeutralChunk, 0, 6)
 	if model, ok := root["model"].(string); ok && model != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model})
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: stringValue(root, "id")})
+	} else if respID := stringValue(root, "id"); respID != "" {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ResponseID: respID})
 	}
 
 	usage := parseOpenAIUsage(root)

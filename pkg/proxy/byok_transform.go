@@ -246,11 +246,16 @@ func (g *gzipReadCloser) Close() error {
 
 var optionalBYOKStripCandidates = []string{
 	"reasoning_effort",
+	"reasoning",
 	"temperature",
 	"top_p",
 	"top_k",
 	"stream_options",
 	"web_search_options",
+	"prompt_cache_key",
+	"include",
+	"store",
+	"parallel_tool_calls",
 }
 
 var unsupportedParamErrorHints = []string{
