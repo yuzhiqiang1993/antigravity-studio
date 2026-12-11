@@ -206,3 +206,61 @@ func TestInFlightAuxiliaryLock(t *testing.T) {
 		t.Fatalf("expected locked compression_task action, got %+v", active)
 	}
 }
+
+func TestInFlightReopenResumesTickerAndSkipsExpiredSnapshots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := make(chan []model.ActiveSessionNodeState, 32)
+		r := NewRegistry(func(snapshot []model.ActiveSessionNodeState) {
+			events <- snapshot
+		})
+		defer r.Close()
+
+		drain := func() [][]model.ActiveSessionNodeState {
+			synctest.Wait()
+			var out [][]model.ActiveSessionNodeState
+			for len(events) > 0 {
+				out = append(out, <-events)
+			}
+			return out
+		}
+
+		// Close 后应忽略新注册，避免关闭窗口期遗留无法清理的孤儿条目。
+		r.Close()
+		r.RegisterSession(nil, "closed-sess", "app", "closed@example.com", "model", false)
+		if got := r.GetActiveSessions(); len(got) != 0 {
+			t.Fatalf("expected closed registry to stay empty, got %+v", got)
+		}
+
+		// Reopen 后恢复定时器（耗时递增 + 退场回收）与广播能力。
+		r.Reopen()
+		reqID := r.RegisterSession(nil, "reopened-sess", "app", "user@example.com", "gemini-4-neon-xhigh", false)
+		_ = drain()
+
+		time.Sleep(1100 * time.Millisecond)
+		synctest.Wait()
+		active := r.GetActiveSessions()
+		if len(active) != 1 || active[0].ElapsedSeconds < 1 {
+			t.Fatalf("expected reopened ticker to advance elapsedSeconds, got %+v", active)
+		}
+
+		r.CompleteSession(reqID, 42)
+		_ = drain()
+
+		// 即使在 stepTickerLocked 尚未删除前的临界时刻，snapshotLocked 也不得下发 ExitAlpha==0 的已过期幽灵节点。
+		r.mu.RLock()
+		expiredSnap := r.snapshotLocked(time.Now().Add(300 * time.Millisecond))
+		r.mu.RUnlock()
+		if len(expiredSnap) != 0 {
+			t.Fatalf("expected expired retiring session to be omitted from snapshot, got %+v", expiredSnap)
+		}
+
+		time.Sleep(320 * time.Millisecond)
+		snaps := drain()
+		if got := r.GetActiveSessions(); len(got) != 0 {
+			t.Fatalf("expected reopened ticker to reap retired session, got %+v", got)
+		}
+		if len(snaps) == 0 || len(snaps[len(snaps)-1]) != 0 {
+			t.Fatalf("expected empty final broadcast after retirement, got %+v", snaps)
+		}
+	})
+}

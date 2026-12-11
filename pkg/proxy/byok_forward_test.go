@@ -460,3 +460,31 @@ func TestOfficialForwardingRelayAndAttribution(t *testing.T) {
 		t.Fatalf("total tokens = %v, want 8", activity.TotalTokens)
 	}
 }
+
+func TestProxyServerRestartReopensInFlightRegistry(t *testing.T) {
+	_, _, _, server := newSandboxServer(t)
+	port := startProxy(t, server)
+
+	if err := server.Stop(); err != nil {
+		t.Fatalf("stop proxy: %v", err)
+	}
+	if _, err := server.Start(port); err != nil {
+		t.Fatalf("restart proxy: %v", err)
+	}
+
+	reg := server.GetInFlightRegistry()
+	reqID := reg.RegisterSession(nil, "sess-after-restart", "app", "user@example.com", "gemini-4-neon-xhigh", false)
+	if got := reg.GetActiveSessions(); len(got) != 1 {
+		t.Fatalf("expected 1 active session after restart, got %+v", got)
+	}
+	reg.CompleteSession(reqID, 12)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(reg.GetActiveSessions()) == 0 {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatalf("retired session leaked after proxy restart: %+v", reg.GetActiveSessions())
+}
