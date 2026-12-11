@@ -233,7 +233,7 @@ func patchExperimentsResponseBody(respBody []byte, overrides map[string]bool) ([
 		}
 	}
 
-	patchedFlags, changed, err := patchExperimentsFlagsArray(target["flags"], effective, len(overrides) > 0)
+	patchedFlags, appliedCount, changed, err := patchExperimentsFlagsArray(target["flags"], overrides, effective, len(overrides) > 0)
 	if err != nil {
 		return nil, upstreamCount, 0, false, err
 	}
@@ -254,7 +254,7 @@ func patchExperimentsResponseBody(respBody []byte, overrides map[string]bool) ([
 	if err != nil {
 		return nil, upstreamCount, 0, false, err
 	}
-	return out, upstreamCount, len(overrides), true, nil
+	return out, upstreamCount, appliedCount, true, nil
 }
 
 func countExperimentFlags(rawFlags json.RawMessage) int {
@@ -268,16 +268,22 @@ func countExperimentFlags(rawFlags json.RawMessage) int {
 	return len(items)
 }
 
-func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]bool, appendMissing bool) (json.RawMessage, bool, error) {
+func patchExperimentsFlagsArray(
+	rawFlags json.RawMessage,
+	overrides map[string]bool,
+	effective map[string]bool,
+	appendMissing bool,
+) (json.RawMessage, int, bool, error) {
 	var items []json.RawMessage
 	if len(rawFlags) > 0 && string(rawFlags) != "null" {
 		if err := json.Unmarshal(rawFlags, &items); err != nil {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 	}
 
 	changed := false
 	seen := make(map[string]bool, len(effective))
+	applied := make(map[string]struct{}, len(effective))
 	for i, rawItem := range items {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(rawItem, &obj); err != nil || obj == nil {
@@ -287,11 +293,12 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 		if rawName, ok := obj["name"]; ok {
 			_ = json.Unmarshal(rawName, &name)
 		}
-		val, matched := effective[name]
+		val, matched := overrides[name]
 		if !matched {
 			if _, isRoutingFlag := aicodeRoutingFlags[name]; !isRoutingFlag {
 				continue
 			}
+			seen[name] = true
 			// 仅当上游路由开关为 true 时就地压制为 false；原本为 false 时保持不动。
 			if !experimentFlagIsTrue(obj) {
 				continue
@@ -301,9 +308,10 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 			seen[name] = true
 		}
 		changed = true
+		applied[name] = struct{}{}
 		valBytes, err := marshalJSONNoEscapeHTML(val)
 		if err != nil {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 		if _, hasSnake := obj["bool_value"]; hasSnake {
 			obj["bool_value"] = valBytes
@@ -312,7 +320,7 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 		}
 		encoded, err := marshalJSONNoEscapeHTML(obj)
 		if err != nil {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 		items[i] = encoded
 	}
@@ -327,12 +335,13 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 		sort.Strings(missingKeys)
 		for _, key := range missingKeys {
 			changed = true
+			applied[key] = struct{}{}
 			encoded, err := marshalJSONNoEscapeHTML(map[string]any{
 				"name":      key,
 				"boolValue": effective[key],
 			})
 			if err != nil {
-				return nil, false, err
+				return nil, 0, false, err
 			}
 			items = append(items, encoded)
 		}
@@ -340,9 +349,9 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 
 	out, err := marshalJSONNoEscapeHTML(items)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
-	return out, changed, nil
+	return out, len(applied), changed, nil
 }
 
 func experimentFlagIsTrue(obj map[string]json.RawMessage) bool {
