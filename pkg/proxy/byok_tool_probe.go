@@ -2,16 +2,19 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -22,8 +25,20 @@ import (
 )
 
 const (
-	toolProbeName = "studio_read_sample"
-	toolProbeMode = "sample"
+	toolProbeName          = "studio_read_sample"
+	toolProbeMode          = "sample"
+	toolProbeMaxTokens     = 4096
+	maxToolProbeErrorBytes = 2 << 10
+	maxToolProbeErrorRunes = 200
+)
+
+var (
+	toolProbeURLQueryRe = regexp.MustCompile(`(https?://[^\s"'<>?#]+)\?[^\s"'<>#]+`)
+	toolProbeQueryKeyRe = regexp.MustCompile(`(?i)([?&](?:key|api_key|token|access_token|secret|auth|signature|sig|x-goog-api-key)=)[^&\s"'<>#]+`)
+	toolProbeBearerRe   = regexp.MustCompile(`(?i)\bBearer\s+[^\s"',;]+`)
+	toolProbeSKRe       = regexp.MustCompile(`\bsk-[A-Za-z0-9._-]{8,}`)
+	toolProbeAIzaRe     = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{12,}`)
+	toolProbeSpaceRe    = regexp.MustCompile(`\s+`)
 )
 
 // TestProviderTools 检查一次工具调用与工具结果续接。探测工具只返回随机文本，不执行外部操作。
@@ -71,13 +86,52 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	}
 	// 第二轮会带回原生推理状态。固定两轮的目标端点，并避免 POST 被重定向后重发。
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 	var randomSample [12]byte
 	if _, err := rand.Read(randomSample[:]); err != nil {
 		return 0, fmt.Errorf("无法生成工具测试样本: %w", err)
 	}
 	sample := hex.EncodeToString(randomSample[:])
-	maxTokens := 1024
-	req := &codec.NeutralRequest{
+	req := buildToolProbeRequest(provider, modelID, stream)
+
+	first, status, err := executeToolProbeFirstTurn(ctx, adapter, client, provider, endpoint, bearer, req, stream)
+	if err != nil {
+		return status, fmt.Errorf("第 1 轮工具调用: %w", err)
+	}
+	call, err := decodeToolProbeCall(adapter, provider.Protocol, first)
+	if err != nil {
+		return status, fmt.Errorf("第 1 轮工具调用: %w", err)
+	}
+
+	setToolProbeChoice(req, provider.Protocol, codec.NeutralToolChoiceNone)
+	req.Messages = append(req.Messages,
+		codec.NeutralMessage{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{
+			Kind: codec.NeutralContentToolCall, ToolCallID: call.ToolID, ToolName: call.ToolName, Arguments: call.ArgsText,
+		}}},
+		codec.NeutralMessage{Role: codec.NeutralRoleTool, Contents: []codec.NeutralContent{{
+			Kind: codec.NeutralContentToolResult, ToolCallID: call.ToolID, ToolName: call.ToolName, Text: sample,
+		}}},
+	)
+	body, err := adapter.BuildUpstreamBody(req, nil, nil)
+	if err == nil {
+		body, err = replayToolProbeTurn(provider.Protocol, body, first)
+	}
+	if err != nil {
+		return status, fmt.Errorf("构造工具结果回传请求失败: %w", err)
+	}
+	second, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body, stream, sample)
+	if err == nil && !stream {
+		err = checkToolProbeAnswer(adapter, provider.Protocol, second, sample)
+	}
+	if err != nil {
+		return status, fmt.Errorf("第 2 轮工具结果回传: %w", err)
+	}
+	return status, nil
+}
+
+func buildToolProbeRequest(provider model.Provider, modelID string, stream bool) *codec.NeutralRequest {
+	maxTokens := toolProbeMaxTokens
+	return &codec.NeutralRequest{
 		TargetModelID:  modelID,
 		MaxTokens:      &maxTokens,
 		OfficialOpenAI: isOfficialOpenAIProvider(provider),
@@ -97,43 +151,33 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 			},
 		}},
 	}
-	setToolProbeChoice(req, provider.Protocol, false)
+}
+
+func executeToolProbeFirstTurn(
+	ctx context.Context,
+	adapter codec.ProtocolAdapter,
+	client *http.Client,
+	provider model.Provider,
+	endpoint, bearer string,
+	req *codec.NeutralRequest,
+	stream bool,
+) ([]byte, int, error) {
+	setToolProbeChoice(req, provider.Protocol, codec.NeutralToolChoiceRequired)
 	body, err := adapter.BuildUpstreamBody(req, nil, nil)
 	if err != nil {
-		return 0, fmt.Errorf("构造工具调用请求失败: %w", err)
+		return nil, 0, fmt.Errorf("构造工具调用请求失败: %w", err)
 	}
 	first, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body, stream, "")
-	if err != nil {
-		return status, fmt.Errorf("第 1 轮工具调用: %w", err)
+	if err != nil && status == http.StatusBadRequest {
+		// 开启思考/推理或部分兼容网关不支持强制 tool_choice，遇 400 自动降级为 auto 重试一次。
+		setToolProbeChoice(req, provider.Protocol, codec.NeutralToolChoiceAuto)
+		retryBody, buildErr := adapter.BuildUpstreamBody(req, nil, nil)
+		if buildErr != nil {
+			return nil, 0, fmt.Errorf("构造工具调用请求失败: %w", buildErr)
+		}
+		return sendToolProbeTurn(ctx, client, provider, endpoint, bearer, retryBody, stream, "")
 	}
-	call, err := decodeToolProbeCall(adapter, provider.Protocol, first)
-	if err != nil {
-		return status, fmt.Errorf("第 1 轮工具调用: %w", err)
-	}
-	setToolProbeChoice(req, provider.Protocol, true)
-	req.Messages = append(req.Messages,
-		codec.NeutralMessage{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{
-			Kind: codec.NeutralContentToolCall, ToolCallID: call.ToolID, ToolName: call.ToolName, Arguments: call.ArgsText,
-		}}},
-		codec.NeutralMessage{Role: codec.NeutralRoleTool, Contents: []codec.NeutralContent{{
-			Kind: codec.NeutralContentToolResult, ToolCallID: call.ToolID, ToolName: call.ToolName, Text: sample,
-		}}},
-	)
-	body, err = adapter.BuildUpstreamBody(req, nil, nil)
-	if err == nil {
-		body, err = replayToolProbeTurn(provider.Protocol, body, first)
-	}
-	if err != nil {
-		return status, fmt.Errorf("构造工具结果回传请求失败: %w", err)
-	}
-	second, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body, stream, sample)
-	if err == nil && !stream {
-		err = checkToolProbeAnswer(adapter, provider.Protocol, second, sample)
-	}
-	if err != nil {
-		return status, fmt.Errorf("第 2 轮工具结果回传: %w", err)
-	}
-	return status, nil
+	return first, status, err
 }
 
 func toolProbeGeminiEndpoint(endpoint string, stream bool) (string, error) {
@@ -156,30 +200,39 @@ func toolProbeGeminiEndpoint(endpoint string, stream bool) (string, error) {
 		}
 	}
 	query := parsed.Query()
-	if stream && query.Get("alt") != "sse" {
-		query.Set("alt", "sse")
-		parsed.RawQuery = query.Encode()
-	} else if !stream && query.Get("alt") == "sse" && converted {
+	if stream {
+		if strings.Contains(parsed.Path, ":streamGenerateContent") && query.Get("alt") != "sse" {
+			query.Set("alt", "sse")
+			parsed.RawQuery = query.Encode()
+		}
+	} else if query.Get("alt") == "sse" {
 		query.Del("alt")
 		parsed.RawQuery = query.Encode()
 	}
 	return parsed.String(), nil
 }
 
-func setToolProbeChoice(req *codec.NeutralRequest, protocol string, returnResult bool) {
-	mode := codec.NeutralToolChoiceRequired
-	geminiMode := "ANY"
-	if returnResult {
-		mode, geminiMode = codec.NeutralToolChoiceNone, "NONE"
-	}
+func setToolProbeChoice(req *codec.NeutralRequest, protocol string, mode codec.NeutralToolChoiceMode) {
 	req.ToolChoice = &codec.NeutralToolChoice{Mode: mode}
-	if protocol == model.ProtocolGeminiGenerateContent {
-		req.ExtraBody = map[string]any{"toolConfig": map[string]any{"functionCallingConfig": map[string]string{"mode": geminiMode}}}
+	if protocol != model.ProtocolGeminiGenerateContent {
+		req.ExtraBody = nil
+		return
+	}
+	switch mode {
+	case codec.NeutralToolChoiceRequired:
+		req.ExtraBody = map[string]any{"toolConfig": map[string]any{"functionCallingConfig": map[string]string{"mode": "ANY"}}}
+	case codec.NeutralToolChoiceNone:
+		req.ExtraBody = map[string]any{"toolConfig": map[string]any{"functionCallingConfig": map[string]string{"mode": "NONE"}}}
+	default:
+		req.ExtraBody = nil
 	}
 }
 
 func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.Provider, endpoint, bearer string, body []byte, stream bool, sample string) ([]byte, int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	turnCtx, cancelTurn := context.WithCancel(ctx)
+	defer cancelTurn()
+
+	req, err := http.NewRequestWithContext(turnCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, fmt.Errorf("生成端点无效")
 	}
@@ -188,24 +241,29 @@ func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.
 	network.ApplyProviderHeaders(req.Header, provider)
 	network.ApplyGoogleBearer(req.Header, provider, bearer)
 	stripInternalRequestHeaders(req.Header)
+	req.Header.Set("Accept-Encoding", "identity")
 	if stream {
 		req.Header.Set("Accept", "text/event-stream")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		// 传输错误可能包含签名 URL 或代理凭据，仅返回类别。
-		var networkErr net.Error
-		switch {
-		case errors.Is(err, context.Canceled):
-			return nil, 0, fmt.Errorf("工具测试已取消")
-		case errors.As(err, &networkErr) && networkErr.Timeout():
-			return nil, 0, fmt.Errorf("上游请求超时")
-		default:
-			return nil, 0, fmt.Errorf("无法连接上游")
-		}
+		return nil, 0, classifyToolProbeTransportError(err)
 	}
-	defer resp.Body.Close()
+	respBody, decompressErr := decodeToolProbeBody(resp)
+	if decompressErr != nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return nil, resp.StatusCode, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
+		}
+		return nil, resp.StatusCode, decompressErr
+	}
+	defer respBody.Close()
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		rawErr, _ := io.ReadAll(io.LimitReader(respBody, maxToolProbeErrorBytes))
+		if summary := extractToolProbeErrorSummary(rawErr); summary != "" {
+			return nil, resp.StatusCode, fmt.Errorf("上游返回 HTTP %d: %s", resp.StatusCode, summary)
+		}
 		return nil, resp.StatusCode, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
 	}
 	if stream {
@@ -213,14 +271,106 @@ func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.
 		if contentType != "text/event-stream" {
 			return nil, resp.StatusCode, fmt.Errorf("上游未返回 text/event-stream 响应")
 		}
-		raw, err := readToolProbeStream(ctx, provider.Protocol, resp.Body, sample)
+		raw, err := readToolProbeStream(ctx, cancelTurn, provider.Protocol, respBody, sample)
 		return raw, resp.StatusCode, err
 	}
-	raw, err := readLimitedBody(resp.Body, maxToolProbeResponseBytes)
+	raw, err := readLimitedBody(respBody, maxToolProbeResponseBytes)
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("上游响应读取失败或超过体积上限")
 	}
 	return raw, resp.StatusCode, nil
+}
+
+func classifyToolProbeTransportError(err error) error {
+	// 传输错误可能包含签名 URL 或代理凭据，仅返回类别。
+	var networkErr net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("工具测试已取消")
+	case errors.As(err, &networkErr) && networkErr.Timeout():
+		return fmt.Errorf("上游请求超时")
+	default:
+		return fmt.Errorf("无法连接上游")
+	}
+}
+
+func decodeToolProbeBody(resp *http.Response) (io.ReadCloser, error) {
+	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ",")))
+	switch encoding {
+	case "", "identity":
+		return resp.Body, nil
+	case "gzip", "x-gzip":
+		decoded, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("上游响应解压失败")
+		}
+		return &gzipReadCloser{Reader: decoded, underlying: resp.Body}, nil
+	default:
+		return nil, fmt.Errorf("不支持的上游 Content-Encoding: %s", encoding)
+	}
+}
+
+func extractToolProbeErrorSummary(raw []byte) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	summary := extractJSONErrorMessage(trimmed)
+	if summary == "" {
+		for _, line := range strings.Split(string(trimmed), "\n") {
+			if candidate := strings.TrimSpace(line); candidate != "" {
+				summary = candidate
+				break
+			}
+		}
+	}
+	summary = strings.TrimSpace(toolProbeSpaceRe.ReplaceAllString(summary, " "))
+	if summary == "" {
+		return ""
+	}
+	summary = sanitizeToolProbeError(summary)
+	runes := []rune(summary)
+	if len(runes) > maxToolProbeErrorRunes {
+		summary = string(runes[:maxToolProbeErrorRunes]) + "…"
+	}
+	return summary
+}
+
+func extractJSONErrorMessage(raw []byte) string {
+	var items []json.RawMessage
+	if raw[0] == '[' && json.Unmarshal(raw, &items) == nil && len(items) > 0 {
+		raw = bytes.TrimSpace(items[0])
+	}
+	var obj map[string]json.RawMessage
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &obj) != nil {
+		return ""
+	}
+	if errRaw := obj["error"]; len(errRaw) > 0 {
+		if msg := toolProbeRawString(errRaw); msg != "" {
+			return msg
+		}
+		var nested map[string]json.RawMessage
+		if json.Unmarshal(errRaw, &nested) == nil {
+			if msg := toolProbeRawString(nested["message"]); msg != "" {
+				return msg
+			}
+		}
+	}
+	for _, key := range []string{"message", "detail"} {
+		if msg := toolProbeRawString(obj[key]); msg != "" {
+			return msg
+		}
+	}
+	return ""
+}
+
+func sanitizeToolProbeError(text string) string {
+	text = toolProbeURLQueryRe.ReplaceAllString(text, "${1}?[REDACTED]")
+	text = toolProbeQueryKeyRe.ReplaceAllString(text, "${1}[REDACTED]")
+	text = toolProbeBearerRe.ReplaceAllString(text, "Bearer [REDACTED]")
+	text = toolProbeSKRe.ReplaceAllString(text, "sk-[REDACTED]")
+	text = toolProbeAIzaRe.ReplaceAllString(text, "AIza[REDACTED]")
+	return text
 }
 
 func decodeToolProbeResponse(adapter codec.ProtocolAdapter, protocol string, raw []byte) ([]codec.NeutralChunk, error) {
@@ -320,7 +470,7 @@ func checkToolProbeAnswer(adapter codec.ProtocolAdapter, protocol string, raw []
 			text.WriteString(chunk.Text)
 		}
 	}
-	if !completed || strings.TrimSpace(text.String()) != sample {
+	if !completed || !strings.Contains(text.String(), sample) {
 		return fmt.Errorf("模型未完整复述测试工具返回的文本")
 	}
 	return nil

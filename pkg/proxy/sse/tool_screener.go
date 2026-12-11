@@ -19,35 +19,42 @@ type ScreenedToolCall struct {
 // ToolScreenOutcome 汇总单次流式筛选的文字回声、被拒绝的工具调用与可复用的编码器。
 type ToolScreenOutcome struct {
 	RejectedCalls []ScreenedToolCall
-	DroppedCount  int
 	EmittedText   string
 	Encoder       codec.NeutralEncoder
 }
 
 const (
-	maxGuardTextBytes = 4 << 20
-	maxGuardToolBytes = 4 << 20
-	maxGuardCalls     = 1024
+	maxGuardTextBytes           = 4 << 20
+	maxGuardToolBytes           = 4 << 20
+	maxGuardCalls               = 1024
+	maxScreenerPendingReasoning = 8
 )
 
 type bufferedToolCall struct {
-	order     int
-	toolIndex int
-	choiceIdx int
-	id        string
-	name      string
-	args      strings.Builder
+	order           int
+	toolIndex       int
+	choiceIdx       int
+	id              string
+	name            string
+	args            strings.Builder
+	complete        bool
+	prefixReasoning []codec.NeutralChunk
+}
+
+type screenedAllowedCall struct {
+	chunk           codec.NeutralChunk
+	prefixReasoning []codec.NeutralChunk
 }
 
 // toolCallScreener 在上游流式转换期间缓存工具调用，直至流结束确认合法/非法组合后再决定下发或纠偏。
 type toolCallScreener struct {
-	offered      map[string]struct{}
-	calls        map[[2]int]*bufferedToolCall
-	toolBytes    int
-	textOverflow bool
-	nextOrder    int
-	emittedText  strings.Builder
-	dropped      int
+	offered          map[string]struct{}
+	calls            map[[2]int]*bufferedToolCall
+	pendingReasoning []codec.NeutralChunk
+	toolBytes        int
+	textOverflow     bool
+	nextOrder        int
+	emittedText      strings.Builder
 }
 
 func newToolCallScreener(offered map[string]struct{}) *toolCallScreener {
@@ -74,6 +81,11 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 			s.emittedText.WriteString(chunk.Text)
 		}
 		return false, nil
+	case codec.NeutralChunkReasoningState:
+		if len(s.pendingReasoning) <= maxScreenerPendingReasoning {
+			s.pendingReasoning = append(s.pendingReasoning, chunk)
+		}
+		return true, nil
 	case codec.NeutralChunkToolCall:
 		key := [2]int{chunk.Index, chunk.ToolIndex}
 		entry, ok := s.calls[key]
@@ -83,18 +95,18 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 			}
 			s.nextOrder++
 			entry = &bufferedToolCall{
-				order:     s.nextOrder,
-				toolIndex: chunk.ToolIndex,
-				choiceIdx: chunk.Index,
+				order:           s.nextOrder,
+				toolIndex:       chunk.ToolIndex,
+				choiceIdx:       chunk.Index,
+				prefixReasoning: s.pendingReasoning,
 			}
+			s.pendingReasoning = nil
 			s.calls[key] = entry
 		}
-		delta := len(chunk.ArgsText)
+		nextName := mergeScreenedToolName(entry.name, chunk.ToolName, chunk.IsComplete)
+		delta := len(chunk.ArgsText) + (len(nextName) - len(entry.name))
 		if chunk.ToolID != "" {
 			delta += len(chunk.ToolID) - len(entry.id)
-		}
-		if chunk.ToolName != "" {
-			delta += len(chunk.ToolName) - len(entry.name)
 		}
 		if delta > maxGuardToolBytes-s.toolBytes {
 			return true, fmt.Errorf("流式工具调用累计超过 %d 字节", maxGuardToolBytes)
@@ -103,11 +115,12 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 		if chunk.ToolID != "" {
 			entry.id = chunk.ToolID
 		}
-		if chunk.ToolName != "" {
-			entry.name = chunk.ToolName
-		}
+		entry.name = nextName
 		if chunk.ArgsText != "" {
 			entry.args.WriteString(chunk.ArgsText)
+		}
+		if chunk.IsComplete {
+			entry.complete = true
 		}
 		return true, nil
 	case codec.NeutralChunkCompleted:
@@ -118,10 +131,38 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 	}
 }
 
+func mergeScreenedToolName(existing, incoming string, complete bool) string {
+	if incoming == "" {
+		return existing
+	}
+	if existing == "" || incoming == existing {
+		return incoming
+	}
+	if complete || strings.HasPrefix(incoming, existing) {
+		return incoming
+	}
+	return existing + incoming
+}
+
+// dropTruncatedOrDisallowed 在 MAX_TOKENS / SAFETY 受限终帧时丢弃残缺或未提供的工具调用，
+// 仅保留此前已完成（IsComplete）且合法的工具，避免吞掉已完成工具或触发纠偏续发。
+func (s *toolCallScreener) dropTruncatedOrDisallowed() {
+	if s == nil {
+		return
+	}
+	s.pendingReasoning = nil
+	for key, entry := range s.calls {
+		_, allowed := s.offered[entry.name]
+		if !entry.complete || !allowed || strings.TrimSpace(entry.name) == "" {
+			delete(s.calls, key)
+		}
+	}
+}
+
 // Resolve 在上游流正常完成时分拣合法与未提供的工具调用。
-func (s *toolCallScreener) Resolve() (allowed []codec.NeutralChunk, rejected []ScreenedToolCall, dropped int) {
+func (s *toolCallScreener) Resolve() (allowed []screenedAllowedCall, rejected []ScreenedToolCall) {
 	if s == nil || len(s.calls) == 0 {
-		return nil, nil, 0
+		return nil, nil
 	}
 	ordered := make([]*bufferedToolCall, 0, len(s.calls))
 	for _, entry := range s.calls {
@@ -134,18 +175,27 @@ func (s *toolCallScreener) Resolve() (allowed []codec.NeutralChunk, rejected []S
 		return a.toolIndex - b.toolIndex
 	})
 
-	var kept []codec.NeutralChunk
+	var kept []screenedAllowedCall
 	var disallowed []ScreenedToolCall
+	nextToolIdx := make(map[int]int)
 	for _, entry := range ordered {
+		if strings.TrimSpace(entry.name) == "" {
+			continue
+		}
 		if _, ok := s.offered[entry.name]; ok {
-			kept = append(kept, codec.NeutralChunk{
-				Kind:       codec.NeutralChunkToolCall,
-				Index:      entry.choiceIdx,
-				ToolIndex:  entry.toolIndex,
-				ToolID:     entry.id,
-				ToolName:   entry.name,
-				ArgsText:   entry.args.String(),
-				IsComplete: true,
+			reindexed := nextToolIdx[entry.choiceIdx]
+			nextToolIdx[entry.choiceIdx] = reindexed + 1
+			kept = append(kept, screenedAllowedCall{
+				chunk: codec.NeutralChunk{
+					Kind:       codec.NeutralChunkToolCall,
+					Index:      entry.choiceIdx,
+					ToolIndex:  reindexed,
+					ToolID:     entry.id,
+					ToolName:   entry.name,
+					ArgsText:   entry.args.String(),
+					IsComplete: true,
+				},
+				prefixReasoning: entry.prefixReasoning,
 			})
 			continue
 		}
@@ -160,8 +210,7 @@ func (s *toolCallScreener) Resolve() (allowed []codec.NeutralChunk, rejected []S
 	// 混杂合法与非法调用时：只放行合法调用并直接结束本轮，静默丢弃非法调用；
 	// 仅当全部调用均非法时才触发本地纠偏续跑。
 	if len(kept) > 0 {
-		s.dropped += len(disallowed)
-		return kept, nil, len(disallowed)
+		return kept, nil
 	}
-	return nil, disallowed, 0
+	return nil, disallowed
 }

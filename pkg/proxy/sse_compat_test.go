@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,44 @@ func TestSSECompatTransportErrors(t *testing.T) {
 		if strings.Contains(w.Body.String(), `"type":"error"`) != wantErrorEvent || strings.Contains(w.Body.String(), `"type":"response.completed"`) {
 			t.Fatalf("transport error frame: %s", w.Body.String())
 		}
+	}
+}
+
+func TestSSECompatStopsReadingAtEntireStreamTerminal(t *testing.T) {
+	for _, tc := range []struct{ protocol, terminal string }{
+		{model.ProtocolOpenAIResponses, "event: response.completed\ndata: {\"response\":{\"status\":\"completed\"}}\n\n"},
+		{model.ProtocolAnthropicMessages, "event: message_stop\ndata: {}\n\n"},
+		{model.ProtocolOpenAIChatCompletions, "data: [DONE]\n\n"},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			upstream := io.MultiReader(strings.NewReader(tc.terminal), sseCompatErrorReader{io.ErrUnexpectedEOF})
+			metrics, err := sse.ConvertStream(w, upstream, tc.protocol, codec.DownstreamGemini, false, "client", nil)
+			if err != nil || metrics.ResponseError || !strings.Contains(w.Body.String(), `"finishReason":"STOP"`) {
+				t.Fatalf("expected valid terminal frame to end stream: err=%v body=%s", err, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestSSECompatCandidateEndKeepsTrailingUsage(t *testing.T) {
+	for _, tc := range []struct{ protocol, candidates, usage string }{
+		{model.ProtocolOpenAIChatCompletions,
+			"data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[{\"index\":1,\"delta\":{\"content\":\"other candidate\"},\"finish_reason\":\"stop\"}]}\n\n",
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}\n\ndata: [DONE]\n\n"},
+		{model.ProtocolGeminiGenerateContent,
+			"data: {\"candidates\":[{\"index\":0,\"finishReason\":\"STOP\"}]}\n\n" +
+				"data: {\"candidates\":[{\"index\":1,\"content\":{\"parts\":[{\"text\":\"other candidate\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+			"data: {\"usageMetadata\":{\"promptTokenCount\":3,\"candidatesTokenCount\":4,\"totalTokenCount\":7}}\n\n"},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			metrics, err := sse.ConvertStream(w, strings.NewReader(tc.candidates+tc.usage), tc.protocol, codec.DownstreamGemini, false, "client", nil)
+			if err != nil || metrics.TotalTokens != 7 || !strings.Contains(w.Body.String(), "other candidate") {
+				t.Fatalf("candidate finish lost subsequent events: err=%v metrics=%+v body=%s", err, metrics, w.Body.String())
+			}
+		})
 	}
 }
 
@@ -142,6 +181,36 @@ func TestBYOKStreamHTTPDelivery(t *testing.T) {
 			if resp.StatusCode != tc.status || !strings.HasPrefix(resp.Header.Get("Content-Type"), tc.contentType) ||
 				!strings.Contains(string(raw), `"error"`) || strings.Contains(string(raw), `"finishReason":"STOP"`) {
 				t.Fatalf("status=%d content type=%q body=%s", resp.StatusCode, resp.Header.Get("Content-Type"), raw)
+			}
+		})
+	}
+}
+
+func TestBYOKResponsesIncompleteDelivery(t *testing.T) {
+	for _, tc := range []struct{ reason, finish string }{
+		{"max_output_tokens", "MAX_TOKENS"},
+		{"content_filter", "SAFETY"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, `data: {"type":"response.output_text.delta","delta":"partial answer"}`+"\n\n"+
+					`data: {"type":"response.output_item.done","item":{"id":"fc_1","call_id":"call_1","type":"function_call","name":"forbidden","arguments":"{}"}}`+"\n\n"+
+					"event: response.incomplete\ndata: "+`{"response":{"status":"incomplete","incomplete_details":{"reason":"`+tc.reason+`"},"usage":{"input_tokens":5,"output_tokens":3,"total_tokens":8}}}`+"\n\n")
+			}))
+			defer upstream.Close()
+			cfg, _, _, server := newSandboxServer(t)
+			configureProvider(t, cfg, model.ProtocolOpenAIResponses, upstream.URL, "fixture-model")
+			port := startProxy(t, server)
+			const input = `{"model":"studio-custom-model","session_id":"fixture","request":{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"tools":[{"functionDeclarations":[{"name":"allowed"}]}],"toolConfig":{"functionCallingConfig":{"mode":"NONE"}}}}`
+			resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1internal:streamGenerateContent"), input, nil)
+			body := string(raw)
+			if resp.StatusCode != http.StatusOK || calls.Load() != 1 || !strings.Contains(body, `"finishReason":"`+tc.finish+`"`) ||
+				!strings.Contains(body, "partial answer") || !strings.Contains(body, `"totalTokenCount":8`) ||
+				strings.Contains(body, `"functionCall"`) || strings.Contains(body, `"error"`) {
+				t.Fatalf("unexpected bounded response: status=%d attempts=%d body=%s", resp.StatusCode, calls.Load(), body)
 			}
 		})
 	}

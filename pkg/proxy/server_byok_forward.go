@@ -123,7 +123,7 @@ func (p *byokPipeline) run() byokForwardResult {
 	if !ok {
 		return p.result
 	}
-	defer upstreamResp.Body.Close()
+	defer func() { sse.CloseReaderIfCloser(upstreamResp.Body) }()
 
 	p.deliverResponse(upstreamResp)
 	return p.result
@@ -228,9 +228,18 @@ func (p *byokPipeline) prepareExecution() bool {
 	p.replayGeneration = replayGeneration
 
 	scopeJSON, _ := json.Marshal(struct {
-		Provider  model.Provider
-		Execution *codec.ResolvedExecution
-	}{route.Provider, exec})
+		ProviderID       string                  `json:"provider_id"`
+		Protocol         model.ProviderProtocol  `json:"protocol"`
+		BaseURL          string                  `json:"base_url"`
+		UpstreamModelID  string                  `json:"upstream_model_id"`
+		ReasoningMapping *model.ReasoningMapping `json:"reasoning_mapping,omitempty"`
+	}{
+		ProviderID:       route.Provider.ID,
+		Protocol:         route.Provider.Protocol,
+		BaseURL:          route.Provider.BaseURL,
+		UpstreamModelID:  exec.TargetUpstreamModelID,
+		ReasoningMapping: exec.ReasoningMapping,
+	})
 	p.replayScope = sha256.Sum256(scopeJSON)
 	p.reasoningGeneration = p.server.responsesReasoning.Begin(p.replaySessionID, p.replayScope,
 		p.convertProtocol && route.Provider.Protocol == model.ProtocolOpenAIResponses)
@@ -327,6 +336,10 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 }
 
 func (p *byokPipeline) doSendUpstream(bodyBytes []byte) (*http.Response, *byokSendError) {
+	return p.doSendUpstreamWithStream(bodyBytes, p.in.stream)
+}
+
+func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool) (*http.Response, *byokSendError) {
 	req, reqErr := http.NewRequestWithContext(p.in.r.Context(), http.MethodPost, p.upstreamURL, bytes.NewReader(bodyBytes))
 	if reqErr != nil {
 		return nil, &byokSendError{kind: upstreamErrRequestBuild, err: reqErr}
@@ -335,7 +348,7 @@ func (p *byokPipeline) doSendUpstream(bodyBytes []byte) (*http.Response, *byokSe
 		p.resolvedNotified = true
 		p.onResolved(p.route, p.exec, outgoingModelID(bodyBytes, req.URL.Path))
 	}
-	return sendBYOKUpstreamRequest(p.client, p.in.r, req, p.route, p.in.stream, p.googleToken, p.in.prepared.sessionID, p.in.isAuxTask)
+	return sendBYOKUpstreamRequest(p.client, p.in.r, req, p.route, stream, p.googleToken, p.in.prepared.sessionID, p.in.isAuxTask)
 }
 
 func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, bool) {

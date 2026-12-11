@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
@@ -35,6 +36,35 @@ func TestObserveResponseUsage(t *testing.T) {
 	}
 	if u, complete := ObserveResponseUsage([]byte("data: " + body)); u == nil || complete {
 		t.Fatalf("truncated usage=%+v complete=%v", u, complete)
+	}
+}
+
+func TestResponsesIncompleteUsage(t *testing.T) {
+	const initial = `{"type":"response.in_progress","response":{"status":"in_progress","usage":{"input_tokens":12,"output_tokens":0,"total_tokens":12}}}`
+	for _, tc := range []struct {
+		name, response string
+		output         int
+		complete       bool
+		failed         bool
+	}{
+		{"token limit", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":12,"output_tokens":3,"total_tokens":15}}`, 3, true, false},
+		{"filtered", `{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"usage":{"input_tokens":12,"output_tokens":0,"total_tokens":12}}`, 0, true, false},
+		{"missing final usage", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, 0, false, false},
+		{"unknown reason", `{"status":"incomplete","incomplete_details":{"reason":"unknown"},"usage":{"input_tokens":12,"output_tokens":3,"total_tokens":15}}`, 3, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			terminal := `{"type":"response.incomplete","response":` + tc.response + `}`
+			body := "data: " + initial + "\n\ndata: " + terminal + "\n\n"
+			metrics, err := StreamSSEThrough(httptest.NewRecorder(), strings.NewReader(body), nil)
+			if err != nil || metrics.ResponseError != tc.failed || metrics.UsageComplete != tc.complete ||
+				metrics.InputTokens != 12 || metrics.OutputTokens != tc.output {
+				t.Fatalf("stream metrics=%+v, error=%v", metrics, err)
+			}
+			metrics = ObserveNonStreamUsage([]byte(tc.response), nil)
+			if metrics.ResponseError != tc.failed || metrics.UsageComplete != tc.complete || metrics.OutputTokens != tc.output {
+				t.Fatalf("non-stream metrics=%+v", metrics)
+			}
+		})
 	}
 }
 
@@ -151,3 +181,60 @@ func checkResponseIDSafety(t *testing.T) {
 type usageErrorReader struct{}
 
 func (usageErrorReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+func TestObserverStatusContinuationAndResponsesFallbacks(t *testing.T) {
+	t.Run("non-completed status in response.completed does not mark streamCompleted", func(t *testing.T) {
+		for _, status := range []string{"in_progress", "queued", "failed"} {
+			obs := NewStreamObserver(nil)
+			obs.FeedPayloadBytes([]byte(`{"type":"response.completed","response":{"id":"r1","status":"` + status + `","usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}`))
+			if obs.streamCompleted || obs.usageComplete() {
+				t.Fatalf("status=%s must not mark streamCompleted or usageComplete", status)
+			}
+		}
+	})
+
+	t.Run("BeginContinuation clears blocked tool calls text and resets lastChunkTime", func(t *testing.T) {
+		obs := NewStreamObserver(nil)
+		obs.FeedPayloadBytes([]byte(`{"choices":[{"delta":{"content":"draft","tool_calls":[{"index":0,"id":"t1","function":{"name":"forbidden","arguments":"{}"}}]}}]}`))
+		obs.FeedPayloadBytes([]byte(`{"choices":[{"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14}}`))
+		obs.lastChunkTime = time.Now().Add(-10 * time.Second)
+		before := time.Now()
+		obs.BeginContinuation()
+		if len(obs.toolCalls) != 0 || obs.toolCallName != "" || obs.outputText.Len() != 0 {
+			t.Fatalf("continuation leaked previous turn state: tools=%+v name=%q text=%q", obs.toolCalls, obs.toolCallName, obs.outputText.String())
+		}
+		if obs.lastChunkTime.Before(before) {
+			t.Fatalf("lastChunkTime was not reset on BeginContinuation")
+		}
+		obs.FeedPayloadBytes([]byte(`{"choices":[{"delta":{"content":"clean"},"finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":3,"total_tokens":11}}`))
+		m := obs.ApplyUsage(nil, true)
+		if len(m.ToolCalls) != 0 || m.ToolCallName != "" || m.OutputText != "clean" || m.TotalTokens != 25 {
+			t.Fatalf("unexpected continuation metrics: %+v", m)
+		}
+	})
+
+	t.Run("responses observer skips incomplete function_call and backfills text without duplication", func(t *testing.T) {
+		obs := NewStreamObserver(nil)
+		obs.FeedPayloadBytes([]byte(`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_inc","call_id":"c_inc","name":"partial_tool","status":"incomplete","arguments":"{"}}`))
+		obs.FeedPayloadBytes([]byte(`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_prog","call_id":"c_prog","name":"prog_tool","status":"in_progress","arguments":"{"}}`))
+		obs.FeedPayloadBytes([]byte(`{"type":"response.output_text.done","text":"hello done"}`))
+		obs.FeedPayloadBytes([]byte(`{"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"hello done"}]}}`))
+		m := obs.ApplyUsage(nil, true)
+		if len(m.ToolCalls) != 0 || m.ToolCallName != "" {
+			t.Fatalf("incomplete/in_progress function_call polluted observer: %+v", m.ToolCalls)
+		}
+		if m.OutputText != "hello done" {
+			t.Fatalf("fallback OutputText = %q, want %q", m.OutputText, "hello done")
+		}
+
+		// 有 delta 后不再被 done 事件重复拼接。
+		obsDelta := NewStreamObserver(nil)
+		obsDelta.FeedPayloadBytes([]byte(`{"type":"response.output_text.delta","delta":"streamed "}`))
+		obsDelta.FeedPayloadBytes([]byte(`{"type":"response.output_text.delta","delta":"text"}`))
+		obsDelta.FeedPayloadBytes([]byte(`{"type":"response.output_text.done","text":"streamed text"}`))
+		obsDelta.FeedPayloadBytes([]byte(`{"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"streamed text"}]}}`))
+		if got := obsDelta.ApplyUsage(nil, true).OutputText; got != "streamed text" {
+			t.Fatalf("delta + done duplicated OutputText: %q", got)
+		}
+	})
+}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -67,5 +68,25 @@ func TestModelConnectionChecksToolsOnlyWhenRequested(t *testing.T) {
 	if strings.Contains(first, `"tools"`) || !strings.Contains(second, `"tool_choice":"required"`) || strings.Contains(second, `"stream":true`) ||
 		!strings.Contains(third, `"tool_choice":"required"`) || !strings.Contains(third, `"stream":true`) {
 		t.Fatalf("ordinary=%s, non-streaming tool probe=%s, streaming tool probe=%s", first, second, third)
+	}
+}
+
+func TestToolProbeTimeoutBudget(t *testing.T) {
+	cases := []struct {
+		timeoutMs int64
+		want      time.Duration
+	}{
+		{0, 45 * time.Second},
+		{5000, 45 * time.Second},
+		{15000, 45 * time.Second},
+		{20000, 45 * time.Second},
+		{25000, 55 * time.Second},
+		{30000, 65 * time.Second},
+		{120000, 65 * time.Second},
+	}
+	for _, tc := range cases {
+		if got := toolProbeTimeout(model.Provider{RequestTimeoutMs: tc.timeoutMs}); got != tc.want {
+			t.Errorf("toolProbeTimeout(%dms) = %v, want %v", tc.timeoutMs, got, tc.want)
+		}
 	}
 }

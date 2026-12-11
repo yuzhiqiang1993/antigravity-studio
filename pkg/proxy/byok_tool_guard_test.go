@@ -82,9 +82,16 @@ func TestToolGuardContinuationDelivery(t *testing.T) {
 					nextBody = "data: " + `{"choices":[{"delta":{"content":"fixed"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}` + "\n\ndata: [DONE]\n\n"
 				}
 				sends := 0
+				var observedStatus int
 				p := byokPipeline{
-					server: &Server{}, in: byokForwardInput{w: w, r: r.WithContext(ctx), stream: stream, start: time.Now()},
-					offeredTools: map[string]struct{}{}, neutralReq: &codec.NeutralRequest{TargetModelID: "model", Stream: stream},
+					server: &Server{}, in: byokForwardInput{
+						w: w, r: r.WithContext(ctx), stream: stream, start: time.Now(),
+						observations: []byokObservation{{onStatusCode: func(code int) { observedStatus = code }}},
+					},
+					offeredTools: map[string]struct{}{}, neutralReq: &codec.NeutralRequest{
+						TargetModelID: "model", Stream: stream,
+						Tools: []codec.NeutralToolDefinition{{Name: "forbidden"}},
+					},
 					upstreamURL: "http://upstream.invalid", route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIChatCompletions}},
 					downstream: codec.DownstreamGemini, diag: model.NewDiagnosticCollector(), exec: &codec.ResolvedExecution{},
 					client: &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
@@ -98,7 +105,13 @@ func TestToolGuardContinuationDelivery(t *testing.T) {
 						case "upstream":
 							return &http.Response{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("rate limited"))}, nil
 						}
-						return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(nextBody))}, nil
+						hdr := make(http.Header)
+						if stream {
+							hdr.Set("Content-Type", "text/event-stream")
+						} else {
+							hdr.Set("Content-Type", "application/json")
+						}
+						return &http.Response{StatusCode: 200, Header: hdr, Body: io.NopCloser(strings.NewReader(nextBody))}, nil
 					})},
 				}
 				status, m := p.deliverConvertedResponse(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(firstBody))}, stream)
@@ -112,22 +125,63 @@ func TestToolGuardContinuationDelivery(t *testing.T) {
 					return
 				}
 				wantSource := map[string]string{"cancel": "REQUEST_CANCELLED", "transport": "UPSTREAM_TRANSPORT", "upstream": "UPSTREAM_RESPONSE"}[mode]
-				if p.result.errorSource == nil || *p.result.errorSource != wantSource || !m.ResponseError || m.UsageComplete || m.TotalTokens != 13 {
-					t.Fatalf("source=%v metrics=%+v body=%s", p.result.errorSource, m, w.Body.String())
+				wantStatus := map[string]int{"cancel": 499, "transport": http.StatusBadGateway, "upstream": http.StatusTooManyRequests}[mode]
+				if p.result.errorSource == nil || *p.result.errorSource != wantSource || !m.ResponseError || m.UsageComplete || m.TotalTokens != 13 || status != wantStatus || observedStatus != wantStatus {
+					t.Fatalf("source=%v status=%d(want %d) observed=%d metrics=%+v body=%s", p.result.errorSource, status, wantStatus, observedStatus, m, w.Body.String())
 				}
 				if stream && mode != "cancel" {
 					body := w.Body.String()
-					if status != http.StatusBadGateway || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") ||
+					if !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") ||
 						!json.Valid(w.Body.Bytes()) || strings.Contains(body, "data: ") || strings.Count(body, `"error"`) != 1 {
 						t.Fatalf("expected one HTTP error before streaming: status=%d body=%s", status, body)
 					}
 				}
-				if mode == "cancel" && status != 499 || !stream && mode == "transport" && strings.Count(w.Body.String(), "connection interrupted") != 1 {
+				if !stream && mode == "transport" && strings.Count(w.Body.String(), "connection interrupted") != 1 {
 					t.Fatalf("status=%d body=%s", status, w.Body.String())
 				}
 			})
 		}
 	}
+}
+
+func TestBYOKResponsesContinuationClosesPreviousStreamBeforeSend(t *testing.T) {
+	const first = `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","call_id":"call_1","name":"forbidden","arguments":"{}"}]}}` + "\n\n"
+	const second = `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"corrected"}]}]}}` + "\n\n"
+	body := &observedSSEBody{Reader: io.MultiReader(strings.NewReader(first), failingSSEReader{io.ErrUnexpectedEOF})}
+	w := httptest.NewRecorder()
+	p := byokPipeline{
+		server: &Server{}, in: byokForwardInput{w: w, r: httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil), stream: true, start: time.Now()},
+		offeredTools: map[string]struct{}{}, neutralReq: &codec.NeutralRequest{
+			TargetModelID: "model", Stream: true,
+			Tools: []codec.NeutralToolDefinition{{Name: "forbidden"}},
+		},
+		upstreamURL: "http://upstream.invalid", route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIResponses}},
+		downstream: codec.DownstreamGemini, exec: &codec.ResolvedExecution{},
+		client: &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+			if !body.closed {
+				t.Fatal("previous connection was still open when correction was sent")
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(second)),
+			}, nil
+		})},
+	}
+	status, metrics := p.deliverConvertedStreamWithToolGuard(&http.Response{StatusCode: http.StatusOK, Body: body})
+	if status != http.StatusOK || metrics.ResponseError || !strings.Contains(w.Body.String(), "corrected") || strings.Contains(w.Body.String(), "forbidden") {
+		t.Fatalf("unexpected correction delivery: status=%d metrics=%+v body=%s", status, metrics, w.Body.String())
+	}
+}
+
+type observedSSEBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *observedSSEBody) Close() error {
+	b.closed = true
+	return nil
 }
 
 func TestBYOKConvertedStreamFailureStatus(t *testing.T) {
@@ -233,3 +287,92 @@ func (w *keepAliveRecorder) Flush() {
 type failingSSEReader struct{ err error }
 
 func (r failingSSEReader) Read([]byte) (int, error) { return 0, r.err }
+
+func TestToolGuardHardeningZeroToolsNonSSEAnthropicReplayAndCacheKey(t *testing.T) {
+	t.Run("zero tools does not send continuation", func(t *testing.T) {
+		for _, stream := range []bool{false, true} {
+			sends := 0
+			w := httptest.NewRecorder()
+			firstBody := `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"t","function":{"name":"ghost","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`
+			if stream {
+				firstBody = "data: " + `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t","function":{"name":"ghost","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+			}
+			p := byokPipeline{
+				server: &Server{}, in: byokForwardInput{w: w, r: httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil), stream: stream, start: time.Now()},
+				offeredTools: map[string]struct{}{}, neutralReq: &codec.NeutralRequest{TargetModelID: "model", Stream: stream},
+				upstreamURL: "http://upstream.invalid", route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIChatCompletions}},
+				downstream: codec.DownstreamGemini, diag: model.NewDiagnosticCollector(), exec: &codec.ResolvedExecution{},
+				client: &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+					sends++
+					return nil, errors.New("must not send")
+				})},
+			}
+			status, m := p.deliverConvertedResponse(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(firstBody))}, stream)
+			if sends != 0 || status != http.StatusBadGateway || !m.ResponseError {
+				t.Fatalf("stream=%t expected 502 without continuation, sends=%d status=%d metrics=%+v", stream, sends, status, m)
+			}
+		}
+	})
+
+	t.Run("stream continuation rejects non-SSE response", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		firstBody := "data: " + `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t","function":{"name":"forbidden","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+		p := byokPipeline{
+			server: &Server{}, in: byokForwardInput{w: w, r: httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil), stream: true, start: time.Now()},
+			offeredTools: map[string]struct{}{}, neutralReq: &codec.NeutralRequest{
+				TargetModelID: "model", Stream: true,
+				Tools: []codec.NeutralToolDefinition{{Name: "forbidden"}},
+			},
+			upstreamURL: "http://upstream.invalid", route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIChatCompletions}},
+			downstream: codec.DownstreamGemini, diag: model.NewDiagnosticCollector(), exec: &codec.ResolvedExecution{},
+			client: &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"json"}}]}`)),
+				}, nil
+			})},
+		}
+		status, m := p.deliverConvertedResponse(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(firstBody))}, true)
+		if status != http.StatusBadGateway || !m.ResponseError || !strings.Contains(w.Body.String(), "未返回 SSE 流") {
+			t.Fatalf("expected 502 on non-SSE continuation, status=%d body=%s", status, w.Body.String())
+		}
+	})
+
+	t.Run("non-stream anthropic downstream preserves HistoryReplay under tool guard", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		raw := `{"model":"deepseek-r1","choices":[{"message":{"role":"assistant","reasoning_content":"deep thought","tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`
+		p := byokPipeline{
+			server: &Server{}, in: byokForwardInput{w: w, r: httptest.NewRequest(http.MethodPost, "/v1/messages", nil), stream: false, start: time.Now()},
+			offeredTools: map[string]struct{}{"read_file": {}},
+			route:        &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIChatCompletions}},
+			downstream:   codec.DownstreamAnthropic, diag: model.NewDiagnosticCollector(), exec: &codec.ResolvedExecution{},
+		}
+		status, m := p.deliverConvertedNonStreamWithToolGuard(http.StatusOK, []byte(raw), false)
+		if status != http.StatusOK || m.ResponseError || m.HistoryReplay == nil {
+			t.Fatalf("expected HistoryReplay preserved for Anthropic downstream, status=%d metrics=%+v body=%s", status, m, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "deep thought") || !strings.Contains(w.Body.String(), "read_file") {
+			t.Fatalf("unexpected Anthropic body: %s", w.Body.String())
+		}
+	})
+
+	t.Run("applyStabilityAndReplay mixes sessionID into PromptCacheKey", func(t *testing.T) {
+		srv := &Server{}
+		mkKey := func(sessionID string) string {
+			req := &codec.NeutralRequest{}
+			p := byokPipeline{
+				server: srv,
+				in:     byokForwardInput{prepared: byokPrepared{sessionID: sessionID}},
+				route:  &byok.BYOKRoute{Provider: model.Provider{ID: "p1", Protocol: model.ProtocolOpenAIResponses}},
+				exec:   &codec.ResolvedExecution{TargetUpstreamModelID: "gpt-5.4"},
+			}
+			p.applyStabilityAndReplay(req)
+			return req.PromptCacheKey
+		}
+		k1, k2 := mkKey("sess-1"), mkKey("sess-2")
+		if k1 == "" || k1 == k2 {
+			t.Fatalf("expected distinct PromptCacheKey per session, got k1=%q k2=%q", k1, k2)
+		}
+	})
+}
