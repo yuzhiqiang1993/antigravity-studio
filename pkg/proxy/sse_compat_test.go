@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -113,6 +114,34 @@ func TestSSECompatFailureAcrossDownstreams(t *testing.T) {
 				if strings.Contains(w.Body.String(), marker) {
 					t.Fatalf("failure must not synthesize success %q: %s", marker, w.Body.String())
 				}
+			}
+		})
+	}
+}
+
+func TestBYOKStreamHTTPDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload, contentType string
+		status                     int
+	}{
+		{"before first event", "", "application/json", http.StatusBadGateway},
+		{"after text", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n", "text/event-stream", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, tc.payload)
+			}))
+			defer upstream.Close()
+			cfg, _, _, server := newSandboxServer(t)
+			configureProvider(t, cfg, model.ProtocolOpenAIResponses, upstream.URL, "fixture-model")
+			port := startProxy(t, server)
+			const input = `{"model":"studio-custom-model","request":{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}}`
+			resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1internal:streamGenerateContent"), input, nil)
+			if resp.StatusCode != tc.status || !strings.HasPrefix(resp.Header.Get("Content-Type"), tc.contentType) ||
+				!strings.Contains(string(raw), `"error"`) || strings.Contains(string(raw), `"finishReason":"STOP"`) {
+				t.Fatalf("status=%d content type=%q body=%s", resp.StatusCode, resp.Header.Get("Content-Type"), raw)
 			}
 		})
 	}

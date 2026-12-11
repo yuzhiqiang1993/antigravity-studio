@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -147,6 +148,52 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 	}
 	p.result.statusCode = upstreamResp.StatusCode
 	p.result.metrics = metrics
+}
+
+// writeBYOKStreamHTTPError 仅在下游尚未收到响应头时使用普通协议错误体。
+func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
+	w := p.in.w
+	for _, key := range []string{"Content-Encoding", "Content-Length", "Content-Range", "ETag"} {
+		w.Header().Del(key)
+	}
+	if status == 499 {
+		emitDiagnostics(w, p.diag)
+		w.WriteHeader(status)
+		return cause
+	}
+
+	detail := map[string]any{"message": cause.Error()}
+	payload := map[string]any{"error": detail}
+	switch p.downstream {
+	case codec.DownstreamGemini:
+		detail["code"] = status
+		if rpcStatus := byokStreamRPCStatus[status]; rpcStatus != "" {
+			detail["status"] = rpcStatus
+		}
+	case codec.DownstreamAnthropic:
+		payload["type"] = "error"
+		detail["type"] = "api_error"
+	default:
+		detail["type"] = "upstream_error"
+		detail["code"] = status
+	}
+	w.Header().Set("Content-Type", "application/json")
+	emitDiagnostics(w, p.diag)
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		return codec.NewConversionFailure("DOWNSTREAM_TRANSPORT", err)
+	}
+	return cause
+}
+
+var byokStreamRPCStatus = map[int]string{
+	http.StatusBadRequest:         "INVALID_ARGUMENT",
+	http.StatusUnauthorized:       "UNAUTHENTICATED",
+	http.StatusForbidden:          "PERMISSION_DENIED",
+	http.StatusTooManyRequests:    "RESOURCE_EXHAUSTED",
+	http.StatusBadGateway:         "UNAVAILABLE",
+	http.StatusServiceUnavailable: "UNAVAILABLE",
+	http.StatusGatewayTimeout:     "DEADLINE_EXCEEDED",
 }
 
 func writeJSONPayloadWithDiagnostics(

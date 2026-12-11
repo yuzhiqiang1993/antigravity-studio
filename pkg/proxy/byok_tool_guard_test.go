@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
 
 func TestVendorCacheAffinityHeadersAndAuxIsolation(t *testing.T) {
@@ -113,17 +115,121 @@ func TestToolGuardContinuationDelivery(t *testing.T) {
 				if p.result.errorSource == nil || *p.result.errorSource != wantSource || !m.ResponseError || m.UsageComplete || m.TotalTokens != 13 {
 					t.Fatalf("source=%v metrics=%+v body=%s", p.result.errorSource, m, w.Body.String())
 				}
-				if stream {
-					for _, line := range strings.Split(w.Body.String(), "\n") {
-						if line != "" && !strings.HasPrefix(line, "data: ") {
-							t.Fatalf("unexpected SSE line %q", line)
-						}
+				if stream && mode != "cancel" {
+					body := w.Body.String()
+					if status != http.StatusBadGateway || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") ||
+						!json.Valid(w.Body.Bytes()) || strings.Contains(body, "data: ") || strings.Count(body, `"error"`) != 1 {
+						t.Fatalf("expected one HTTP error before streaming: status=%d body=%s", status, body)
 					}
 				}
-				if mode == "cancel" && status != 499 || !stream && mode == "transport" && strings.Count(w.Body.String(), "connection interrupted") != 1 || stream && mode != "cancel" && strings.Count(w.Body.String(), "data: ") != 1 {
+				if mode == "cancel" && status != 499 || !stream && mode == "transport" && strings.Count(w.Body.String(), "connection interrupted") != 1 {
 					t.Fatalf("status=%d body=%s", status, w.Body.String())
 				}
 			})
 		}
 	}
 }
+
+func TestBYOKConvertedStreamFailureStatus(t *testing.T) {
+	const metadata = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"fixture\",\"model\":\"fixture-model\"}}\n\n"
+	const text = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial answer\"}\n\n"
+	const upstreamError = "data: {\"type\":\"error\",\"error\":{\"code\":429,\"message\":\"fixture limited\"}}\n\n"
+	for _, tc := range []struct {
+		name, payload string
+		readErr       error
+		status        int
+		source        string
+	}{
+		{name: "EOF", status: 502, source: "UPSTREAM_PROTOCOL"},
+		{name: "metadata then EOF", payload: metadata, status: 502, source: "UPSTREAM_PROTOCOL"},
+		{name: "invalid SSE data", payload: "data: {\n\n", status: 502, source: "UPSTREAM_PROTOCOL"},
+		{name: "upstream error event", payload: upstreamError, status: 429, source: "UPSTREAM_PROTOCOL"},
+		{name: "upstream read timeout", readErr: context.DeadlineExceeded, status: 504, source: "UPSTREAM_TRANSPORT"},
+		{name: "cancel before data", readErr: context.Canceled, status: 499, source: "REQUEST_CANCELLED"},
+		{name: "EOF after data", payload: text, status: 200, source: "UPSTREAM_PROTOCOL"},
+		{name: "error event after data", payload: text + upstreamError, status: 200, source: "UPSTREAM_PROTOCOL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &guardResponseRecorder{ResponseRecorder: httptest.NewRecorder()}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("ETag", "stream-representation")
+			var body io.Reader = strings.NewReader(tc.payload)
+			if tc.readErr != nil {
+				body = io.MultiReader(body, failingSSEReader{tc.readErr})
+			}
+			r := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil)
+			p := byokPipeline{
+				server: &Server{}, in: byokForwardInput{w: w, r: r, stream: true, start: time.Now()},
+				route:      &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIResponses}},
+				downstream: codec.DownstreamGemini,
+			}
+			status, metrics := p.deliverConvertedStreamWithToolGuard(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)})
+			if w.commits != 1 || status != tc.status || w.Code != tc.status || !metrics.ResponseError || metrics.UsageComplete ||
+				p.result.errorSource == nil || *p.result.errorSource != tc.source {
+				t.Fatalf("commits=%d status=%d/%d source=%v metrics=%+v body=%s", w.commits, status, w.Code, p.result.errorSource, metrics, w.Body.String())
+			}
+			wire := w.Body.String()
+			switch status {
+			case 499:
+				if wire != "" {
+					t.Fatalf("canceled request wrote body %q", wire)
+				}
+			case 200:
+				if !strings.Contains(wire, "partial answer") || strings.Count(wire, `"error"`) != 1 || strings.Contains(wire, `"finishReason":"STOP"`) || w.Header().Get("Content-Type") != "text/event-stream" {
+					t.Fatalf("unexpected committed SSE: %s", wire)
+				}
+			default:
+				var payload struct {
+					Error struct{ Code int }
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || payload.Error.Code != status ||
+					w.Header().Get("Content-Type") != "application/json" || w.Header().Get("ETag") != "" {
+					t.Fatalf("unexpected uncommitted response: %s, %v", wire, err)
+				}
+			}
+		})
+	}
+}
+
+func TestBYOKConvertedStreamFailureAfterKeepAlive(t *testing.T) {
+	restore := sse.SetSSEKeepAliveIntervalForTest(time.Millisecond)
+	defer restore()
+	body, upstream := io.Pipe()
+	recorder := &keepAliveRecorder{ResponseRecorder: httptest.NewRecorder(), flushed: make(chan struct{}, 1)}
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	go func() {
+		select {
+		case <-recorder.flushed:
+		case <-timer.C:
+		}
+		_ = upstream.CloseWithError(io.ErrUnexpectedEOF)
+	}()
+	defer body.Close()
+	p := byokPipeline{
+		server: &Server{}, in: byokForwardInput{w: recorder, r: httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil), stream: true},
+		route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIResponses}}, downstream: codec.DownstreamGemini,
+	}
+	status, metrics := p.deliverConvertedStreamWithToolGuard(&http.Response{StatusCode: http.StatusOK, Body: body})
+	wire := recorder.Body.String()
+	if status != http.StatusOK || !metrics.ResponseError || !strings.HasPrefix(wire, ": keepalive\n\n") || strings.Count(wire, `"error"`) != 1 {
+		t.Fatalf("expected committed SSE error after keepalive, status=%d body=%s", status, wire)
+	}
+}
+
+type keepAliveRecorder struct {
+	*httptest.ResponseRecorder
+	flushed chan struct{}
+}
+
+func (w *keepAliveRecorder) Flush() {
+	w.ResponseRecorder.Flush()
+	select {
+	case w.flushed <- struct{}{}:
+	default:
+	}
+}
+
+type failingSSEReader struct{ err error }
+
+func (r failingSSEReader) Read([]byte) (int, error) { return 0, r.err }

@@ -87,7 +87,9 @@ type ConvertStreamHooks struct {
 	AccumulatedUsage   func() *codec.NeutralUsage
 	DeferFinish        bool
 	OnBeforeFirstWrite func()
-	OnScreenOutcome    func(ToolScreenOutcome)
+	// DeferErrorFrame 允许交付层在响应尚未提交时接管错误，返回 true 时不写 SSE 错误帧。
+	DeferErrorFrame func(status int) bool
+	OnScreenOutcome func(ToolScreenOutcome)
 }
 
 // ConvertStreamWithStart 使用请求进入 handler 时的起点统计流式指标。
@@ -223,15 +225,42 @@ func (c *conversionStream) writeFrames(frames []string) {
 }
 
 func (c *conversionStream) failStream(source string, err error) (*SSEMetrics, error) {
+	return c.failStreamWithChunk(source, err, codec.NeutralChunk{
+		Kind: codec.NeutralChunkError, ErrMessage: err.Error(), ErrStatus: http.StatusBadGateway,
+	})
+}
+
+func (c *conversionStream) failStreamWithChunk(source string, err error, chunk codec.NeutralChunk) (*SSEMetrics, error) {
 	c.metrics.ResponseError = true
 	if !c.failed && c.downstreamWriteErr == nil && !errors.Is(err, context.Canceled) {
 		c.failed = true
-		c.writeFrames(c.encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkError, ErrMessage: err.Error(), ErrStatus: 502}))
+		if c.hooks.DeferErrorFrame == nil || !c.hooks.DeferErrorFrame(chunk.ErrStatus) {
+			c.writeFrames(c.encoder.Encode(chunk))
+		}
 	}
 	if c.downstreamWriteErr != nil {
 		return c.metrics, codec.NewConversionFailure("DOWNSTREAM_TRANSPORT", c.downstreamWriteErr)
 	}
 	return c.metrics, codec.NewConversionFailure(source, err)
+}
+
+// writeEncoded 先检查编码器是否生成了错误帧，避免用错误帧提交尚未开始的响应。
+func (c *conversionStream) writeEncoded(frames []string) error {
+	var failure error
+	if encoder, ok := c.encoder.(interface{ Failure() error }); ok {
+		failure = encoder.Failure()
+	}
+	if failure == nil || c.hooks.DeferErrorFrame == nil || !c.hooks.DeferErrorFrame(http.StatusBadGateway) {
+		c.writeFrames(frames)
+	}
+	if err := c.writeFailure(); err != nil {
+		return err
+	}
+	if failure != nil {
+		c.metrics.ResponseError = true
+		return codec.NewConversionFailure("STUDIO_ADAPTER", failure)
+	}
+	return nil
 }
 
 func (c *conversionStream) keepAlive() error {
@@ -349,27 +378,15 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 		return nil
 	}
 	if chunk.Kind == codec.NeutralChunkError {
-		c.metrics.ResponseError = true
-		c.failed = true
+		_, err := c.failStreamWithChunk("UPSTREAM_PROTOCOL", fmt.Errorf("上游返回错误事件: %s", chunk.ErrMessage), chunk)
+		return err
 	}
 	if chunk.Kind == codec.NeutralChunkMetadata && c.responseModelID == "" && chunk.ModelID != "" {
 		c.responseModelID = chunk.ModelID
 		NotifyResponseModel(c.responseModelID, c.hooks.OnModel)
 	}
 	c.observeOutput(chunk)
-	c.writeFrames(c.encoder.Encode(chunk))
-	if err := c.writeFailure(); err != nil {
-		return err
-	}
-	if errored, ok := c.encoder.(interface{ Failure() error }); ok && chunk.Kind != codec.NeutralChunkError && errored.Failure() != nil {
-		c.metrics.ResponseError = true
-		return codec.NewConversionFailure("STUDIO_ADAPTER", errored.Failure())
-	}
-	if chunk.Kind == codec.NeutralChunkError {
-		_, failErr := c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游返回错误事件: %s", chunk.ErrMessage))
-		return failErr
-	}
-	return nil
+	return c.writeEncoded(c.encoder.Encode(chunk))
 }
 
 func (c *conversionStream) observeOutput(chunk codec.NeutralChunk) {
@@ -411,8 +428,7 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 			c.replayObserver.Observe(tc)
 			c.responsesObserver.Observe(tc)
 			c.observeOutput(tc)
-			c.writeFrames(c.encoder.Encode(tc))
-			if err := c.writeFailure(); err != nil {
+			if err := c.writeEncoded(c.encoder.Encode(tc)); err != nil {
 				return c.metrics, err
 			}
 		}
@@ -451,19 +467,13 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 		if c.screenerFinishChunk != nil {
 			c.replayObserver.Observe(*c.screenerFinishChunk)
 			c.responsesObserver.Observe(*c.screenerFinishChunk)
-			c.writeFrames(c.encoder.Encode(*c.screenerFinishChunk))
-			if err := c.writeFailure(); err != nil {
+			if err := c.writeEncoded(c.encoder.Encode(*c.screenerFinishChunk)); err != nil {
 				return c.metrics, err
 			}
 		}
 	}
-	c.writeFrames(c.encoder.Finish())
-	if err := c.writeFailure(); err != nil {
+	if err := c.writeEncoded(c.encoder.Finish()); err != nil {
 		return c.metrics, err
-	}
-	if errored, ok := c.encoder.(interface{ Failure() error }); ok && errored.Failure() != nil {
-		c.metrics.ResponseError = true
-		return c.metrics, codec.NewConversionFailure("STUDIO_ADAPTER", errored.Failure())
 	}
 	totalDuration := time.Since(c.start).Milliseconds()
 	c.metrics.FirstTokenMs = c.firstTokenMs
