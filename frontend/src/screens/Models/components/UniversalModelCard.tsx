@@ -29,7 +29,7 @@ export interface UniversalModelCardProps {
   state: UniversalModelCardUiState;
   /** 测试状态（由卡片状态携带，单独传入便于外部订阅） */
   testStatus?: ModelTestStatus | null;
-  toolTests?: Omit<ToolCallTestControlProps, 'modelName'>[];
+  toolTest?: Omit<ToolCallTestControlProps, 'modelName'> | null;
   className?: string;
 }
 
@@ -426,9 +426,15 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
             {progressTrack}
           </button>
         </StudioTooltip>
-        {props.toolTests && (
-          <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-            {props.toolTests.map((test) => <ToolCallTestControl key={test.mode} modelName={state.title} {...test} />)}
+        {props.toolTest && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span
+              className="truncate text-[11.5px] font-medium"
+              style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+            >
+              {s.modelsTools}
+            </span>
+            <ToolCallTestControl modelName={state.title} {...props.toolTest} />
           </div>
         )}
       </div>

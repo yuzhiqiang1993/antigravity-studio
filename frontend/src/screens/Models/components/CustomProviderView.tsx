@@ -17,8 +17,20 @@ import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../lib/stateFactory';
 import { protocolShortLabel } from '../../../domain/model/providerUtils';
 import { defaultForCustomModel, isSamePolicy } from '../../../domain/model/policyUtils';
+import type { ProviderModelBinding } from '../../../domain/model/types';
 
 export type { CustomProviderViewProps };
+
+/** 判定自定义模型是否具备工具调用能力（隐藏明确关闭 tools 或纯生图模型）。 */
+function supportsToolCallTest(model: ProviderModelBinding): boolean {
+  if (model.capabilities?.tools === false) return false;
+  const roles = model.capabilities?.roles ?? [];
+  const isImageOnly =
+    roles.includes('image_generation') &&
+    !roles.includes('agent') &&
+    !roles.includes('chat');
+  return !(isImageOnly && !model.capabilities?.tools);
+}
 
 /**
  * 自定义 Provider 模型视图。
@@ -69,20 +81,20 @@ function useProviderModelCards(props: CustomProviderViewProps) {
         const effectivePolicy = assignment?.policy ?? model.compression_policy ?? null;
         const defaultPolicy = defaultForCustomModel(contextWindow, model.token_limits?.output_token_limit ?? null);
         const testStatus = modelTestStatuses[model.binding_id] ?? null;
+        const toolStatus = toolTestStatuses[model.binding_id] ?? null;
         return {
           key: model.binding_id,
           testStatus,
-          toolTests: (['non-streaming', 'streaming'] as const).map((mode) => {
-            const status = toolTestStatuses[model.binding_id]?.[mode];
-            return {
-              mode,
-              status,
-              onTest: () => onTestTools(model, mode),
-              onOpenFailure: status?.status === 'ERROR'
-                ? () => onOpenToolTestFailure(model, mode, status)
-                : undefined,
-            };
-          }),
+          toolTest: supportsToolCallTest(model)
+            ? {
+                status: toolStatus,
+                onTest: () => onTestTools(model),
+                onOpenFailure:
+                  toolStatus?.status === 'ERROR'
+                    ? () => onOpenToolTestFailure(model, toolStatus)
+                    : undefined,
+              }
+            : null,
           state: createCustomCardState(
             {
               model,
@@ -267,7 +279,7 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
               key={card.key}
               state={card.state}
               testStatus={card.testStatus}
-              toolTests={card.toolTests}
+              toolTest={card.toolTest}
             />
           ))}
         </ModelCardGrid>

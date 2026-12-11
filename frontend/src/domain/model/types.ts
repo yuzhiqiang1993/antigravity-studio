@@ -33,8 +33,18 @@ export interface ModelTestStatus {
   statusCode?: number | null;
 }
 
-export type ToolTestMode = 'non-streaming' | 'streaming';
-export type ToolTestStatuses = Record<string, Partial<Record<ToolTestMode, ModelTestStatus>>>;
+export type ToolTestStatuses = Record<string, ModelTestStatus>;
+
+/** 模型连通性或工具调用测试的失败详情。 */
+export interface ModelTestFailureDetail {
+  bindingId: string;
+  modelName: string;
+  errorMessage: string;
+  statusCode?: number;
+  latencyMs?: number;
+  isToolTest?: boolean;
+  onRetry?: () => void;
+}
 
 /** 官方目录模型条目。 */
 export interface OfficialCatalogModel {

@@ -1,10 +1,10 @@
 import React from 'react';
 import { AlertCircle, Copy, Check, RefreshCw } from 'lucide-react';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type I18nDictionary } from '../../../i18n';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { fillTemplate } from '../../../domain/model/providerUtils';
-import type { ToolTestMode } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
 
 export interface ModelTestFailureDetailDialogProps {
@@ -12,9 +12,29 @@ export interface ModelTestFailureDetailDialogProps {
   errorMessage: string;
   statusCode?: number;
   latencyMs?: number;
-  toolTestMode?: ToolTestMode;
+  isToolTest?: boolean;
   onDismiss: () => void;
   onRetryTest?: () => void;
+}
+
+export function resolveFailureDiagnosis(statusCode: number | undefined, s: I18nDictionary): string | null {
+  switch (statusCode) {
+    case 401:
+      return s.modelsTestDiagnosis401;
+    case 403:
+      return s.modelsTestDiagnosis403;
+    case 429:
+      return s.modelsTestDiagnosis429;
+    case 404:
+      return s.modelsTestDiagnosis404;
+    case 0:
+      return s.modelsTestDiagnosisNetwork;
+    default:
+      if (statusCode !== undefined && statusCode >= 200 && statusCode < 300) {
+        return null;
+      }
+      return s.modelsTestDiagnosisUpstream;
+  }
 }
 
 export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialogProps> = ({
@@ -22,15 +42,14 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   errorMessage,
   statusCode,
   latencyMs,
-  toolTestMode,
+  isToolTest,
   onDismiss,
   onRetryTest,
 }) => {
   const { s } = useTranslation();
   const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(2000);
   const copied = copiedKey === 'err';
-  const toolFailureTitle = toolTestMode === 'streaming'
-    ? s.modelsStreamingToolTestFailureDetails : s.modelsToolTestFailureDetails;
+  const diagnosis = resolveFailureDiagnosis(statusCode, s);
 
   const handleCopy = () => {
     void triggerCopy('err', errorMessage);
@@ -38,32 +57,29 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
 
   return (
     <StudioDialogScaffold
-      title={toolTestMode ? toolFailureTitle : '模型测试失败详情'}
+      title={isToolTest ? s.modelsToolTestFailureDetails : s.modelsTestFailureDetails}
       subtitle={modelName}
       icon={<AlertCircle size={18} className="text-[var(--studio-badge-error-dot)]" />}
       maxWidth={520}
       onDismiss={onDismiss}
       actions={
         <div className="flex items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="px-4 py-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold text-[var(--studio-text-secondary,#334155)] cursor-pointer transition-colors"
-          >
-            {s.commonClose || '关闭'}
-          </button>
+          <StudioButton type="button" size="sm" variant="outlined" onClick={onDismiss}>
+            {s.commonClose}
+          </StudioButton>
           {onRetryTest && (
-            <button
+            <StudioButton
               type="button"
+              size="sm"
+              variant="primary"
+              icon={<RefreshCw size={12} />}
               onClick={() => {
                 onDismiss();
                 onRetryTest();
               }}
-              className="px-4 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             >
-              <RefreshCw size={12} />
-              <span>{s.commonRetry || '重试'}</span>
-            </button>
+              {s.commonRetry}
+            </StudioButton>
           )}
         </div>
       }
@@ -81,19 +97,9 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
               {fillTemplate(s.modelsTestLatencySingleTooltip, { latency: formatDuration(latencyMs) })}
             </span>
           )}
-          {!toolTestMode && (
+          {diagnosis && (
             <span className="text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
-              {statusCode === 401
-                ? '鉴权失败：请检查 API Key 或服务账号凭据是否有效'
-                : statusCode === 403
-                  ? '权限不足：当前凭据未获授权访问该模型或项目'
-                  : statusCode === 429
-                    ? '上游限流：配额已耗尽或请求过于频繁'
-                    : statusCode === 404
-                      ? '端点未找到：请检查模型名称或 Base URL'
-                      : statusCode === 0
-                        ? '网络连接失败或请求超时'
-                        : '网络通信或服务商内部错误'}
+              {diagnosis}
             </span>
           )}
         </div>
@@ -101,7 +107,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
         {/* Error Code Box */}
         <div className="relative">
           <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-rose-200 font-mono text-xs max-h-56 overflow-y-auto whitespace-pre-wrap break-all select-text">
-            {errorMessage || '未知异常或网络超时'}
+            {errorMessage || s.modelsTestUnknownError}
           </pre>
           <button
             type="button"

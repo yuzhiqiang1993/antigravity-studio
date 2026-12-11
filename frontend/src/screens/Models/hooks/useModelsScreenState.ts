@@ -16,7 +16,6 @@ import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useTranslation } from '../../../i18n';
 import { useTabContentTransition } from '../../../components/motion/motionPrimitives';
-import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { useModelConnectionTests } from './useModelConnectionTests';
 import { useOfficialCatalogSource } from './useOfficialCatalogSource';
 import { useProviderCrudActions } from './useProviderCrudActions';
@@ -199,9 +198,7 @@ function useProviderTabs(
 
 export function useModelsScreenState(props: ModelsScreenProps) {
   const config = useModelsConfig(props);
-  const actualPort = useOverviewStore((state) => state.summary?.proxy_port);
-  const gatewayPort = resolveGatewayPort(actualPort, config.activeConfig?.go_proxy_port);
-  const tests = useModelConnectionTests(config.s, config.activeConfig, gatewayPort);
+  const tests = useModelConnectionTests(config.s, config.activeConfig);
   const source = useOfficialCatalogSource({ ...config, setOfficialTestSummaryText: tests.setOfficialTestSummaryText });
   const dialogs = useModelsDialogs(config.s);
   const changes = useProviderCrudActions({
