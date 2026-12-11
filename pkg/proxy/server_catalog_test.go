@@ -17,9 +17,56 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func TestOfficialCatalogPersistsBYOKSlotBeforePublishing(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	s.SetCatalogProbe(catalog.NewProbe())
+	const oldSlot = "MODEL_PLACEHOLDER_M990"
+	binding := model.ProviderModelBinding{BindingID: "b", ProviderConfigID: "p", ProviderModelID: "custom", Enabled: true}
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Providers = []model.Provider{{ID: "p", Enabled: true}}
+		cfg.ProviderModelBindings = []model.ProviderModelBinding{binding}
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+			VariantID: "v", BindingID: &binding.BindingID, CatalogModelID: "byok-custom", RuntimeModelID: oldSlot, Enabled: true,
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const raw = `{"response":{"models":{"official-new":{"model":"MODEL_PLACEHOLDER_M990","displayName":"Official New","roles":["agent"]}}}}`
+	r := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", nil)
+	rec := httptest.NewRecorder()
+	before := s.configStore.Get()
+	s.writeOfficialCatalogSuccess(rec, r, &before, 8321, r.URL.Path, []byte(raw), http.StatusOK, false, catalog.Source{}, nil, nil, false, "")
+	after := s.configStore.Get()
+	newSlot := after.ModelRouteVariants[0].RuntimeModelID
+	if newSlot == oldSlot || !after.CustomRuntimeModelSlots[oldSlot].Retired ||
+		after.CustomRuntimeModelSlots[newSlot].ProviderModelID != binding.ProviderModelID {
+		t.Fatalf("unexpected stored slot %q with reservations %+v", newSlot, after.CustomRuntimeModelSlots)
+	}
+	var doc struct {
+		Response struct {
+			Models map[string]struct{ Model string } `json:"models"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Response.Models["official-new"].Model != oldSlot || doc.Response.Models["byok-custom"].Model != newSlot {
+		t.Fatalf("directory did not publish the committed slots: %s", rec.Body.String())
+	}
+	s.SetCatalogProbe(catalog.NewProbe()) // 切换来源后也不能恢复被官方占用过的旧槽位。
+	if route, ok := byok.ResolveBYOKRouteWithIntent(after, oldSlot, false); ok {
+		t.Fatalf("retired slot unexpectedly resolved to %+v", route)
+	}
+	if route, ok := byok.ResolveBYOKRouteWithIntent(after, newSlot, false); !ok || route.ProviderModelID != binding.ProviderModelID {
+		t.Fatalf("published slot unexpectedly resolved to %+v", route)
+	}
+}
 
 func TestOfficialCatalogSelectedSourceColdStartAndPassthrough(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)

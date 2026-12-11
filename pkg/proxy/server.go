@@ -60,6 +60,7 @@ type Server struct {
 	subagentIdentityResolver      func(sessionID string) model.SubagentIdentity
 	quotaRefreshTrigger           func(accountID string, since time.Time)
 	onOfficialCatalogUpdated      func(rawBody string, accountID string)
+	customRuntimeModelReconciler  func(map[string]bool) error
 	onOfficialHostBuildUpdated    func(version string, buildCL string)
 	onUpstreamHealthSignal        func(signal UpstreamHealthSignal)
 	officialCatalogHostProvider   func() model.HostType

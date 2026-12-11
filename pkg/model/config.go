@@ -47,6 +47,7 @@ type AppConfig struct {
 	CanonicalModels                 []CanonicalModel                   `json:"canonical_models"`
 	ProviderModelBindings           []ProviderModelBinding             `json:"provider_model_bindings"`
 	ModelRouteVariants              []ModelRouteVariant                `json:"model_route_variants"`
+	CustomRuntimeModelSlots         map[string]CustomRuntimeModelSlot  `json:"custom_runtime_model_slots,omitempty"`
 	CompressionPolicyAssignments    []ModelCompressionPolicyAssignment `json:"compression_policy_assignments"`
 	DisabledOfficialCatalogModelIDs []string                           `json:"disabled_official_catalog_model_ids"`
 	OfficialCatalogHost             string                             `json:"official_catalog_host"`

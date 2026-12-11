@@ -340,6 +340,24 @@ func (s *Server) officialRuntimeModelIDs() map[string]bool {
 	return probe.OfficialRuntimeModelIDs()
 }
 
+// SetCustomRuntimeModelReconciler 注入官方槽位冲突处理，成功提交后由服务层广播配置。
+func (s *Server) SetCustomRuntimeModelReconciler(reconcile func(map[string]bool) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.customRuntimeModelReconciler = reconcile
+}
+
+func (s *Server) reconcileCustomRuntimeModelIDs(officialIDs map[string]bool) error {
+	s.mu.RLock()
+	reconcile := s.customRuntimeModelReconciler
+	s.mu.RUnlock()
+	if reconcile != nil {
+		return reconcile(officialIDs)
+	}
+	_, err := s.configStore.ReconcileCustomRuntimeModelIDs(officialIDs)
+	return err
+}
+
 func (s *Server) recordOfficialRuntimeModelIDs(rawBody string, cfg *model.AppConfig) map[string]bool {
 	s.mu.RLock()
 	probe := s.catalogProbe

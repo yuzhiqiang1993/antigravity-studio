@@ -1,7 +1,9 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -227,6 +229,7 @@ func TestLoadMigratesLegacyPlaceholderRuntimeModelIDs(t *testing.T) {
 	legacy := DefaultAppConfig()
 	legacy.ConfigRevision = 5
 	b1, b2 := "b-hy3", "b-ds"
+	legacy.ProviderModelBindings = []model.ProviderModelBinding{{BindingID: b1, ProviderConfigID: "p-hy3", ProviderModelID: "hy3"}}
 	legacy.ModelRouteVariants = []model.ModelRouteVariant{
 		{VariantID: "v-hy3", BindingID: &b1, CatalogModelID: "byok-hy3", RuntimeModelID: "MODEL_PLACEHOLDER_M400", Kind: model.ModelVariantDirect, Enabled: true},
 		{VariantID: "v-ds-low", BindingID: &b2, CatalogModelID: "byok-ds-low", RuntimeModelID: "MODEL_PLACEHOLDER_M403", Kind: model.ModelVariantReasoningVariant, Enabled: true},
@@ -256,6 +259,12 @@ func TestLoadMigratesLegacyPlaceholderRuntimeModelIDs(t *testing.T) {
 	if got.ModelRouteVariants[2].RuntimeModelID != "studio-custom-model" {
 		t.Fatalf("non-placeholder explicit runtime id changed: %q", got.ModelRouteVariants[2].RuntimeModelID)
 	}
+	if old := got.CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M400"]; !old.Retired || old.ProviderModelID != "hy3" {
+		t.Fatalf("legacy slot ownership was not retained: %+v", old)
+	}
+	if len(got.CustomRuntimeModelSlots) != 2 || got.CustomRuntimeModelSlots[got.ModelRouteVariants[0].RuntimeModelID].ProviderModelID != "hy3" {
+		t.Fatalf("unexpected inferred ownership: %+v", got.CustomRuntimeModelSlots)
+	}
 
 	reloaded, err := NewConfigStore(paths)
 	if err != nil {
@@ -263,6 +272,36 @@ func TestLoadMigratesLegacyPlaceholderRuntimeModelIDs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reloaded.Get(), got) {
 		t.Fatal("runtime id migration was not persisted or not idempotent on reload")
+	}
+}
+
+func TestSaveRejectsExhaustedRuntimeSlotsWithoutCommitting(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	cs, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := cs.Get()
+	diskBefore, err := os.ReadFile(paths.ConfigFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := cs.Get()
+	draft.CustomRuntimeModelSlots = make(map[string]model.CustomRuntimeModelSlot)
+	for i := 51; i <= 1650; i++ {
+		draft.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{Retired: true}
+	}
+	// 先分配一个有效别名，再遇到缺槽的变体，防止发布一部分配置。
+	draft.ModelRouteVariants = []model.ModelRouteVariant{
+		{VariantID: "named", RuntimeModelID: "named-model"},
+		{VariantID: "missing"},
+	}
+	if err := cs.Save(draft); err == nil {
+		t.Fatal("save succeeded despite exhausted runtime slots")
+	}
+	diskAfter, err := os.ReadFile(paths.ConfigFile())
+	if err != nil || !bytes.Equal(diskBefore, diskAfter) || !reflect.DeepEqual(cs.Get(), before) {
+		t.Fatalf("failed slot allocation changed committed configuration: %v", err)
 	}
 }
 

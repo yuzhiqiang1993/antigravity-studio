@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -41,21 +42,20 @@ func officialRuntimeModelIDs(probe *catalog.Probe) map[string]bool {
 }
 
 func reconcileCustomRuntimeModelIDs(s *StudioService) {
+	if err := persistCustomRuntimeModelIDs(s, officialRuntimeModelIDs(s.catalogProbe)); err != nil {
+		log.Printf("[ModelCatalog] 保存自定义模型运行期槽位失败: %v", err)
+	}
+}
+
+func persistCustomRuntimeModelIDs(s *StudioService, officialIDs map[string]bool) error {
 	if s.configStore == nil {
-		return
-	}
-	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
-	if len(officialIDs) == 0 {
-		return
-	}
-	snapshot := s.configStore.Get()
-	if !model.MigrateCustomRuntimeModelIDs(&snapshot, officialIDs) {
-		return
-	}
-	_, _ = s.updateConfig(func(cfg *model.AppConfig) error {
-		model.MigrateCustomRuntimeModelIDs(cfg, officialIDs)
 		return nil
-	})
+	}
+	changed, err := s.configStore.ReconcileCustomRuntimeModelIDs(officialIDs)
+	if changed && s.eventBus != nil {
+		s.eventBus.EmitConfigChanged(s.GetConfig())
+	}
+	return err
 }
 
 // providerHTTPClient 返回复用全局出站代理策略的 HTTP 客户端；未注入 Registry 时回退 nil（使用默认客户端）。

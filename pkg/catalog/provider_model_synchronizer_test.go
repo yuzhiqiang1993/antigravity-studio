@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,6 +109,56 @@ func TestSynchronizeProviderModelsReservesSelectedBindingBeforeAddingAnother(t *
 	}
 }
 
+func TestSynchronizeProviderModelsPreservesRemovedReasoningSlots(t *testing.T) {
+	provider := model.Provider{ID: "provider", Protocol: model.ProtocolOpenAIChatCompletions}
+	binding := model.ProviderModelBinding{BindingID: "binding", ProviderConfigID: provider.ID, ProviderModelID: "reasoning", Enabled: true}
+	cfg := model.AppConfig{}
+	syncLevels := func(levels ...string) map[string]string {
+		t.Helper()
+		binding.Capabilities.Reasoning.Levels = make(map[string]any)
+		for _, level := range levels {
+			binding.Capabilities.Reasoning.Levels[level] = map[string]any{}
+		}
+		res, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.ProviderModelBindings = res.ProviderModelBindings
+		cfg.ModelRouteVariants = res.ModelRouteVariants
+		cfg.CustomRuntimeModelSlots = res.CustomRuntimeModelSlots
+		ids := make(map[string]string)
+		for _, variant := range cfg.ModelRouteVariants {
+			ids[*variant.ReasoningProfile.Level] = variant.RuntimeModelID
+		}
+		return ids
+	}
+	original := syncLevels("low", "high")
+	changed := syncLevels("medium", "high")
+	if changed["high"] != original["high"] || slices.Contains([]string{original["low"], original["high"]}, changed["medium"]) {
+		t.Fatalf("reasoning variants reused another variant's slot: from %v to %v", original, changed)
+	}
+	if restored := syncLevels("low", "high"); !reflect.DeepEqual(restored, original) {
+		t.Fatalf("restored reasoning variants have slots %v, want %v", restored, original)
+	}
+}
+
+func TestSynchronizeProviderModelsFailsWhenReservedSlotsFillThePool(t *testing.T) {
+	provider := model.Provider{ID: "provider"}
+	binding := model.ProviderModelBinding{BindingID: "new", ProviderModelID: "new"}
+	cfg := model.AppConfig{CustomRuntimeModelSlots: make(map[string]model.CustomRuntimeModelSlot)}
+	for i := 51; i <= 1650; i++ {
+		cfg.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{
+			ProviderConfigID: provider.ID, ProviderModelID: "removed", Retired: true,
+		}
+	}
+	if _, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding}); err == nil || !strings.Contains(err.Error(), "槽位已耗尽") {
+		t.Fatalf("expected exhaustion, got %v", err)
+	}
+	if len(cfg.CustomRuntimeModelSlots) != 1600 || len(cfg.ModelRouteVariants) != 0 || len(cfg.ProviderModelBindings) != 0 {
+		t.Fatal("allocation modified the input during exhaustion")
+	}
+}
+
 func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T) {
 	provider := model.Provider{ID: "provider-ds", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
 	selected := []model.ProviderModelBinding{{
@@ -159,12 +210,12 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 	cfg.ProviderModelBindings = res.ProviderModelBindings
 	cfg.ModelRouteVariants = res.ModelRouteVariants
 	officialOccupied["MODEL_PLACEHOLDER_M997"] = true
-	effective := model.ResolveEffectiveRuntimeModelIDs(cfg.ModelRouteVariants, officialOccupied)
+	effective := model.ResolveEffectiveRuntimeModelIDs(&cfg, officialOccupied)
 	if cfg.ModelRouteVariants[1].RuntimeModelID != "MODEL_PLACEHOLDER_M997" {
 		t.Fatal("read-only runtime ID resolution changed the configuration")
 	}
-	if !model.MigrateCustomRuntimeModelIDs(&cfg, officialOccupied) {
-		t.Fatal("expected migration when official catalog occupies M997")
+	if changed, err := model.MigrateCustomRuntimeModelIDs(&cfg, officialOccupied); err != nil || !changed {
+		t.Fatalf("expected migration when official catalog occupies M997: changed=%t err=%v", changed, err)
 	}
 	if cfg.ModelRouteVariants[0].RuntimeModelID != "MODEL_PLACEHOLDER_M998" ||
 		cfg.ModelRouteVariants[2].RuntimeModelID != "MODEL_PLACEHOLDER_M996" ||
@@ -176,7 +227,7 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 			t.Fatalf("resolved and migrated IDs differ for %q", variant.VariantID)
 		}
 	}
-	if model.MigrateCustomRuntimeModelIDs(&cfg, officialOccupied) {
-		t.Fatal("MigrateCustomRuntimeModelIDs must be idempotent")
+	if changed, err := model.MigrateCustomRuntimeModelIDs(&cfg, officialOccupied); err != nil || changed {
+		t.Fatalf("expected idempotent migration: changed=%t err=%v", changed, err)
 	}
 }

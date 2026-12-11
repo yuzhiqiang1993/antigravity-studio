@@ -22,6 +22,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
@@ -250,6 +251,120 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 		t.Fatal("legacy constructor compatibility or inert construction regressed")
 	}
 	CloseStudioService(legacy)
+}
+
+func TestCustomRuntimeSlotSurvivesRemovalAndRestart(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &StudioService{configStore: configStore}
+	provider := model.Provider{ID: "provider", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
+	original := model.ProviderModelBinding{BindingID: "first-binding", ProviderModelID: "original", Enabled: true}
+	if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{original}); err != nil {
+		t.Fatal(err)
+	}
+	first := svc.GetConfig()
+	slot := first.ModelRouteVariants[0].RuntimeModelID
+	if err := svc.DeleteSingleModel(original.BindingID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveConfig(first); !errors.Is(err, ErrConfigConflict) {
+		t.Fatalf("stale settings save returned %v", err)
+	}
+	settings := svc.GetConfig()
+	settings.CustomRuntimeModelSlots = nil
+	if err := svc.SaveConfig(settings); err != nil {
+		t.Fatal(err)
+	}
+	svc.configStore, err = store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := svc.GetConfig()
+	if removed.CustomRuntimeModelSlots[slot].ProviderModelID != original.ProviderModelID || len(removed.ModelRouteVariants) != 0 {
+		t.Fatalf("removed model or its slot was not restored correctly from disk: %+v", removed.CustomRuntimeModelSlots)
+	}
+
+	// 选择与原模型落入同一首选槽位的另一个上游模型。
+	hash := model.FNV1a32(provider.ID+"\x00"+original.ProviderModelID) % 200
+	other := model.ProviderModelBinding{BindingID: "other-binding", Enabled: true}
+	for n := 0; ; n++ {
+		other.ProviderModelID = fmt.Sprintf("other-%d", n)
+		if model.FNV1a32(provider.ID+"\x00"+other.ProviderModelID)%200 == hash {
+			break
+		}
+	}
+	if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{other}); err != nil {
+		t.Fatal(err)
+	}
+	collision := svc.GetConfig()
+	if collision.ModelRouteVariants[0].RuntimeModelID == slot {
+		t.Fatalf("another model reused removed slot %q", slot)
+	}
+	if route, ok := byok.ResolveBYOKRouteWithIntent(collision, slot, true); ok {
+		t.Fatalf("removed slot unexpectedly resolved to %+v", route)
+	}
+
+	original.BindingID = "new-binding"
+	if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{other, original}); err != nil {
+		t.Fatal(err)
+	}
+	current := svc.GetConfig()
+	route, ok := byok.ResolveBYOKRouteWithIntent(current, slot, false)
+	if !ok || route.BindingID != original.BindingID || route.ProviderModelID != original.ProviderModelID {
+		t.Fatalf("restored slot %q resolved to %+v", slot, route)
+	}
+}
+
+func TestSaveConfigPublishesMigratedCustomRuntimeSlot(t *testing.T) {
+	for _, initialID := range []string{"", "MODEL_PLACEHOLDER_M400", "MODEL_PLACEHOLDER_M990"} {
+		t.Run(initialID, func(t *testing.T) {
+			paths := store.NewAppDataPaths(t.TempDir())
+			cs, err := store.NewConfigStore(paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc := &StudioService{configStore: cs}
+			cfg := svc.GetConfig()
+			binding := model.ProviderModelBinding{BindingID: "b", ProviderConfigID: "p", ProviderModelID: "before", Enabled: true}
+			cfg.Providers = []model.Provider{{ID: "p", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}}
+			cfg.ProviderModelBindings = []model.ProviderModelBinding{binding}
+			cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+				VariantID: "v", CatalogModelID: "byok-custom", RuntimeModelID: initialID, Kind: model.ModelVariantDirect,
+				BindingID: &binding.BindingID, Enabled: true,
+			}}
+			if err := svc.SaveConfig(cfg); err != nil {
+				t.Fatal(err)
+			}
+			committed := svc.GetConfig()
+			if cfg.ModelRouteVariants[0].RuntimeModelID != initialID {
+				t.Fatal("save mutated caller's snapshot")
+			}
+			before := committed.ModelRouteVariants[0].RuntimeModelID
+			if before == "" || before == "MODEL_PLACEHOLDER_M400" {
+				t.Fatalf("save published unusable runtime ID %q", before)
+			}
+			committed.ProviderModelBindings[0].ProviderModelID = "after"
+			if err := svc.SaveConfig(committed); err != nil {
+				t.Fatal(err)
+			}
+			got := svc.GetConfig()
+			after := got.ModelRouteVariants[0].RuntimeModelID
+			body, err := catalog.BuildLocalCatalogResponse(&got)
+			if err != nil || after == before || !strings.Contains(body, after) || got.CustomRuntimeModelSlots[before].ProviderModelID != "before" {
+				t.Fatalf("old=%q new=%q slots=%+v directory=%s err=%v", before, after, got.CustomRuntimeModelSlots, body, err)
+			}
+			if route, ok := byok.ResolveBYOKRouteWithIntent(got, after, false); !ok || route.ProviderModelID != "after" {
+				t.Fatalf("published slot points to %+v", route)
+			}
+			reopened, err := store.NewConfigStore(paths)
+			if err != nil || !reflect.DeepEqual(reopened.Get(), got) {
+				t.Fatalf("saved migration changed on reopen: %v", err)
+			}
+		})
+	}
 }
 
 func TestSaveSingleProviderModelPreservesSiblingToggleState(t *testing.T) {

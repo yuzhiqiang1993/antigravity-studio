@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -174,7 +175,8 @@ func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, po
 		}
 		p.mu.RUnlock()
 	}
-	body, err := BuildModifiedCatalog(raw, cfg, port, p.OfficialRuntimeModelIDs())
+	officialIDs := p.OfficialRuntimeModelIDs()
+	body, err := BuildModifiedCatalog(raw, cfg, port, officialIDs)
 	if err != nil {
 		return "", err
 	}
@@ -183,7 +185,7 @@ func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, po
 	}
 	if canCache {
 		p.mu.Lock()
-		if p.source == source && p.rawBody == raw && p.validSourceLocked() {
+		if p.source == source && p.rawBody == raw && p.validSourceLocked() && maps.Equal(p.officialRuntimeIDs, officialIDs) {
 			p.modifiedCache = modifiedCatalogCacheEntry{
 				valid:          true,
 				source:         source,
@@ -324,7 +326,10 @@ func (p *Probe) recordRuntimeIDsLocked(observed map[string]bool) {
 		p.officialRuntimeIDs = make(map[string]bool, len(observed))
 	}
 	for k := range observed {
-		p.officialRuntimeIDs[k] = true
+		if !p.officialRuntimeIDs[k] {
+			p.officialRuntimeIDs[k] = true
+			p.modifiedCache = modifiedCatalogCacheEntry{}
+		}
 	}
 }
 

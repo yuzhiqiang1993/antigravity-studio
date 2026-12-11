@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,94 +21,204 @@ const (
 	customRuntimeIDMaxSlot        = 1650
 )
 
-// MigrateCustomRuntimeModelIDs 原地迁移旧版或冲突的槽位，返回配置是否改变；是否持久化由调用方决定。
-func MigrateCustomRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) bool {
-	if cfg == nil || len(cfg.ModelRouteVariants) == 0 {
-		return false
-	}
-	return migrateVariantRuntimeModelIDs(cfg.ModelRouteVariants, NormalizeModelIDSet(officialOccupiedOpt...))
+// CustomRuntimeModelSlot 保存运行期 ID 的逻辑归属。停用的槽位永久保留，避免旧会话转发到别的模型。
+type CustomRuntimeModelSlot struct {
+	ProviderConfigID string         `json:"provider_config_id"`
+	ProviderModelID  string         `json:"provider_model_id"`
+	ReasoningLevel   ReasoningLevel `json:"reasoning_level,omitempty"`
+	Retired          bool           `json:"retired,omitempty"`
 }
 
-// ResolveEffectiveRuntimeModelIDs 在不改动原切片的前提下返回各变体经冲突避让与槽位迁移后的生效运行期 ID。
-func ResolveEffectiveRuntimeModelIDs(variants []ModelRouteVariant, officialOccupiedOpt ...map[string]bool) map[string]string {
-	if len(variants) == 0 {
+// CustomRuntimeModelAllocator 使用同一份槽位归属执行旧配置迁移和服务商模型同步。
+type CustomRuntimeModelAllocator struct {
+	Slots     map[string]CustomRuntimeModelSlot
+	occupied  map[string]bool
+	available map[CustomRuntimeModelSlot]string
+	legacy    map[string]string
+	assigned  map[string]bool
+}
+
+// NewCustomRuntimeModelAllocator 复制历史归属，并从存量变体回填可识别的槽位。
+func NewCustomRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) *CustomRuntimeModelAllocator {
+	official := NormalizeModelIDSet(officialOccupiedOpt...)
+	a := &CustomRuntimeModelAllocator{
+		Slots:     maps.Clone(cfg.CustomRuntimeModelSlots),
+		occupied:  NormalizeModelIDSet(official),
+		available: make(map[CustomRuntimeModelSlot]string),
+		legacy:    make(map[string]string),
+		assigned:  make(map[string]bool),
+	}
+	if a.Slots == nil {
+		a.Slots = make(map[string]CustomRuntimeModelSlot)
+	}
+	for id, slot := range a.Slots {
+		a.occupied[id] = true
+		if official[id] && !slot.Retired {
+			slot.Retired = true
+			a.Slots[id] = slot
+		}
+		if !slot.Retired && (a.available[slot] == "" || id < a.available[slot]) {
+			a.available[slot] = id
+		}
+	}
+
+	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
+	// 先预占稳定的高位槽，再迁移旧低位槽。已分配的溢出槽保留原位。
+	for _, lowRange := range []bool{false, true} {
+		for _, variant := range cfg.ModelRouteVariants {
+			id := NormalizeModelID(variant.RuntimeModelID)
+			slot, placeholder := parsePlaceholderSlot(id)
+			if id == "" || variant.Kind == ModelVariantTiered || placeholder && !isValidPlaceholderSlot(slot) ||
+				(placeholder && !isHighSlot(slot)) != lowRange {
+				continue
+			}
+			if _, known := a.Slots[id]; known {
+				continue
+			}
+			if a.occupied[id] && !official[id] {
+				continue
+			}
+			retire := official[id] || lowRange && hasAvailableHighSlot(a.occupied)
+			owner := CustomRuntimeModelSlot{}
+			if placeholder {
+				owner = runtimeSlotOwner(bindings[variantBindingID(variant)], variant)
+			}
+			if owner.ProviderConfigID != "" {
+				retire = retire || a.available[owner] != ""
+				if !retire {
+					a.available[owner] = id
+				}
+				owner.Retired = retire
+				a.Slots[id] = owner
+				a.occupied[id] = true
+			} else if !retire {
+				a.legacy[variant.VariantID] = id
+				a.occupied[id] = true
+			}
+		}
+	}
+	return a
+}
+
+// Assign 优先恢复同一逻辑变体的可用槽位。新分配永远跳过历史槽位。
+func (a *CustomRuntimeModelAllocator) Assign(binding ProviderModelBinding, variant ModelRouteVariant, seed string) (string, error) {
+	owner := runtimeSlotOwner(binding, variant)
+	id := a.legacy[variant.VariantID]
+	if id == "" && owner.ProviderConfigID != "" {
+		id = a.available[owner]
+	}
+	if id != "" {
+		if a.assigned[id] {
+			return "", fmt.Errorf("自定义模型运行期槽位归属重复: %s", variant.VariantID)
+		}
+		a.assigned[id] = true
+		return id, nil
+	}
+	id, err := allocateCustomRuntimeModelID(seed, a.occupied)
+	if err == nil && owner.ProviderConfigID != "" {
+		a.Slots[id] = owner
+		a.available[owner] = id
+		a.assigned[id] = true
+	}
+	return id, err
+}
+
+// MigrateCustomRuntimeModelIDs 仅在所有分配成功后，一并更新变体 ID 和槽位归属。
+func MigrateCustomRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) (bool, error) {
+	if cfg == nil || len(cfg.ModelRouteVariants) == 0 && len(cfg.CustomRuntimeModelSlots) == 0 {
+		return false, nil
+	}
+	a := NewCustomRuntimeModelAllocator(cfg, officialOccupiedOpt...)
+	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
+	var updated []ModelRouteVariant
+	for i, variant := range cfg.ModelRouteVariants {
+		if variant.Kind == ModelVariantTiered {
+			continue
+		}
+		id, err := a.Assign(bindings[variantBindingID(variant)], variant, variantRuntimeSeed(variant))
+		if err != nil {
+			return false, fmt.Errorf("分配自定义模型 %q 的运行期槽位: %w", variant.VariantID, err)
+		}
+		if variant.RuntimeModelID != id {
+			if updated == nil {
+				updated = slices.Clone(cfg.ModelRouteVariants)
+			}
+			updated[i].RuntimeModelID = id
+		}
+	}
+	slotsChanged := !maps.Equal(cfg.CustomRuntimeModelSlots, a.Slots)
+	if updated != nil {
+		cfg.ModelRouteVariants = updated
+	}
+	if slotsChanged {
+		cfg.CustomRuntimeModelSlots = a.Slots
+	}
+	return updated != nil || slotsChanged, nil
+}
+
+// ResolveEffectiveRuntimeModelIDs 返回可对宿主公布和接受的槽位。已落盘配置只使用已发放的 ID。
+func ResolveEffectiveRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) map[string]string {
+	if len(cfg.ModelRouteVariants) == 0 {
 		return nil
 	}
-	copied := append([]ModelRouteVariant(nil), variants...)
-	migrateVariantRuntimeModelIDs(copied, NormalizeModelIDSet(officialOccupiedOpt...))
-	out := make(map[string]string, len(copied))
-	for _, v := range copied {
-		if v.VariantID != "" {
-			out[v.VariantID] = EffectiveRuntimeModelID(v)
+	if cfg.ConfigRevision == 0 && len(cfg.CustomRuntimeModelSlots) == 0 {
+		legacy := *cfg
+		if _, err := MigrateCustomRuntimeModelIDs(&legacy, officialOccupiedOpt...); err == nil {
+			cfg = &legacy
 		}
+	}
+	out := make(map[string]string, len(cfg.ModelRouteVariants))
+	official := NormalizeModelIDSet(officialOccupiedOpt...)
+	seen := make(map[string]bool)
+	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
+	for _, v := range cfg.ModelRouteVariants {
+		id := NormalizeModelID(v.RuntimeModelID)
+		if id == "" || seen[id] || official[id] || v.Kind == ModelVariantTiered {
+			continue
+		}
+		if slot, placeholder := parsePlaceholderSlot(id); placeholder && !isValidPlaceholderSlot(slot) {
+			continue
+		}
+		owner := runtimeSlotOwner(bindings[variantBindingID(v)], v)
+		if slot, ok := cfg.CustomRuntimeModelSlots[id]; ok && slot != owner {
+			continue
+		}
+		out[v.VariantID] = id
+		seen[id] = true
 	}
 	return out
 }
 
-func migrateVariantRuntimeModelIDs(variants []ModelRouteVariant, officialOccupied map[string]bool) bool {
-	occupied := NormalizeModelIDSet(officialOccupied)
-	locked := make([]bool, len(variants))
-	changed := false
-
-	// 第一遍：锁定已在高位段 [800, 1650] 或显式非占位符且无冲突的变体槽位。
-	for i := range variants {
-		if variants[i].Kind == ModelVariantTiered {
-			locked[i] = true
-			continue
-		}
-		norm := NormalizeModelID(EffectiveRuntimeModelID(variants[i]))
-		if norm == "" || occupied[norm] {
-			continue
-		}
-		if slot, ok := parsePlaceholderSlot(norm); ok {
-			if !isHighSlot(slot) {
-				continue
-			}
-		}
-		occupied[norm] = true
-		locked[i] = true
-		if variants[i].RuntimeModelID != norm {
-			variants[i].RuntimeModelID = norm
-			changed = true
-		}
+func runtimeSlotOwner(binding ProviderModelBinding, variant ModelRouteVariant) CustomRuntimeModelSlot {
+	if binding.ProviderConfigID == "" || binding.ProviderModelID == "" {
+		return CustomRuntimeModelSlot{}
 	}
-
-	// 若高位段已全满，则保留低位溢出段 [51, 800) 内无冲突的合法槽位。
-	if !hasAvailableHighSlot(occupied) {
-		for i := range variants {
-			if locked[i] {
-				continue
-			}
-			norm := NormalizeModelID(EffectiveRuntimeModelID(variants[i]))
-			if norm == "" || occupied[norm] {
-				continue
-			}
-			if slot, ok := parsePlaceholderSlot(norm); ok && isValidPlaceholderSlot(slot) {
-				occupied[norm] = true
-				locked[i] = true
-				if variants[i].RuntimeModelID != norm {
-					variants[i].RuntimeModelID = norm
-					changed = true
-				}
-			}
+	var level ReasoningLevel
+	if profile := variant.ReasoningProfile; profile != nil && profile.Level != nil {
+		parsed, ok := ParseReasoningLevelKey(*profile.Level)
+		if !ok {
+			return CustomRuntimeModelSlot{}
 		}
+		level = parsed
+	} else if variant.Kind == ModelVariantReasoningVariant {
+		return CustomRuntimeModelSlot{}
 	}
+	return CustomRuntimeModelSlot{ProviderConfigID: binding.ProviderConfigID, ProviderModelID: binding.ProviderModelID, ReasoningLevel: level}
+}
 
-	// 第二遍：为旧低位（如 400..599）、越界、空值、重复或与官方撞号的变体重新分配槽位。
-	for i := range variants {
-		if locked[i] {
-			continue
-		}
-		nextID, err := ResolveCustomRuntimeModelID(variantRuntimeSeed(variants[i]), "", occupied)
-		if err != nil {
-			continue
-		}
-		if variants[i].RuntimeModelID != nextID {
-			variants[i].RuntimeModelID = nextID
-			changed = true
-		}
+func variantBindingID(v ModelRouteVariant) string {
+	if v.BindingID == nil {
+		return ""
 	}
-	return changed
+	return *v.BindingID
+}
+
+func runtimeSlotBindings(bindings []ProviderModelBinding) map[string]ProviderModelBinding {
+	byID := make(map[string]ProviderModelBinding, len(bindings))
+	for _, b := range bindings {
+		byID[b.BindingID] = b
+	}
+	return byID
 }
 
 func variantRuntimeSeed(v ModelRouteVariant) string {
@@ -167,37 +279,6 @@ func hasAvailableHighSlot(occupied map[string]bool) bool {
 	return false
 }
 
-// IsReusableCustomRuntimeID 判断运行期模型 ID 在当前占用集下是否可直接沿用。
-func IsReusableCustomRuntimeID(id string, occupied map[string]bool) bool {
-	norm := NormalizeModelID(id)
-	if norm == "" || occupied[norm] {
-		return false
-	}
-	slot, isPlaceholder := parsePlaceholderSlot(norm)
-	if !isPlaceholder {
-		return true
-	}
-	if isHighSlot(slot) {
-		return true
-	}
-	return isValidPlaceholderSlot(slot) && !hasAvailableHighSlot(occupied)
-}
-
-// ResolveCustomRuntimeModelID 解析运行期模型 ID（优先保留合规存量，否则散列至高位段并动态避让）。
-func ResolveCustomRuntimeModelID(seed, configured string, occupied map[string]bool) (string, error) {
-	candidate := NormalizeModelID(configured)
-	if IsReusableCustomRuntimeID(candidate, occupied) {
-		occupied[candidate] = true
-		return candidate, nil
-	}
-	hashed := hashedRuntimeModelID(seed)
-	if !occupied[hashed] {
-		occupied[hashed] = true
-		return hashed, nil
-	}
-	return AllocateCustomRuntimeModelID(occupied)
-}
-
 // hashedRuntimeModelID 基于 FNV-1a 在首选高位段 [800, 1000) 内计算槽位。
 func hashedRuntimeModelID(seed string) string {
 	slotCount := uint32(customRuntimeIDPreferredEnd - customRuntimeIDPreferredStart)
@@ -205,8 +286,14 @@ func hashedRuntimeModelID(seed string) string {
 	return fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)
 }
 
-// AllocateCustomRuntimeModelID 按高位倒序分配空闲槽位（999->800, 1650->1000, 799->51）。
-func AllocateCustomRuntimeModelID(occupied map[string]bool) (string, error) {
+// allocateCustomRuntimeModelID 优先使用首选散列槽，再按高位倒序分配（999→800、1650→1000、799→51）。
+func allocateCustomRuntimeModelID(seed string, occupied map[string]bool) (string, error) {
+	if seed != "" {
+		if candidate := hashedRuntimeModelID(seed); !occupied[candidate] {
+			occupied[candidate] = true
+			return candidate, nil
+		}
+	}
 	ranges := [][2]int{
 		{customRuntimeIDPreferredEnd - 1, customRuntimeIDPreferredStart},
 		{customRuntimeIDMaxSlot, customRuntimeIDPreferredEnd},

@@ -51,14 +51,14 @@ func ResolveBYOKRouteWithIntent(
 		providersByID[p.ID] = p
 	}
 
-	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg.ModelRouteVariants, officialOccupiedOpt...)
+	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(&cfg, officialOccupiedOpt...)
 	withEffectiveRuntime := func(v *model.ModelRouteVariant) *model.ModelRouteVariant {
 		if v == nil {
 			return nil
 		}
 		copied := *v
-		if effectiveID, ok := effectiveRuntimeIDs[copied.VariantID]; ok && effectiveID != "" {
-			copied.RuntimeModelID = effectiveID
+		if copied.Kind != model.ModelVariantTiered {
+			copied.RuntimeModelID = effectiveRuntimeIDs[copied.VariantID]
 		}
 		return &copied
 	}
@@ -66,12 +66,16 @@ func ResolveBYOKRouteWithIntent(
 	// 请求 ID 归一化，并准备不带上下文窗口后缀的形式
 	normalizedRequestID := model.NormalizeModelID(requestedModelID)
 	strippedRequestID := model.StripContextWindowSuffix(normalizedRequestID)
+	_, reservedID := cfg.CustomRuntimeModelSlots[strippedRequestID]
 
 	// 通过 acceptedIds 统一匹配：覆盖 variantId / 生效 runtimeModelId / catalogModelId
 	// （含各自的上下文窗口剥离形式）
 	var matched *model.ModelRouteVariant
 	for i := range cfg.ModelRouteVariants {
 		candidate := withEffectiveRuntime(&cfg.ModelRouteVariants[i])
+		if reservedID && effectiveRuntimeIDs[candidate.VariantID] != strippedRequestID {
+			continue
+		}
 		for _, accepted := range model.AcceptedIDs(*candidate) {
 			if accepted == normalizedRequestID || accepted == strippedRequestID {
 				matched = candidate
@@ -85,6 +89,9 @@ func ResolveBYOKRouteWithIntent(
 	// 未命中任何显式变体：依次尝试 tiered 合成下沉与生图重定向
 	// （调用顺序：exactVariant -> syntheticTiered -> imageGeneration -> 404）
 	if matched == nil {
+		if reservedID {
+			return nil, false
+		}
 		for _, candidate := range []string{normalizedRequestID, strippedRequestID} {
 			if !strings.HasSuffix(candidate, "-tiered") {
 				continue

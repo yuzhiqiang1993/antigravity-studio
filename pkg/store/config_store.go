@@ -136,7 +136,7 @@ func (s *ConfigStore) load() error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config.v2.json: %w", err)
 	}
-	migrated := false
+	migrated := cfg.ConfigRevision <= 0 && len(cfg.ModelRouteVariants) > 0
 	if strings.EqualFold(strings.TrimSpace(string(cfg.AccountPoolRelayConfig.Strategy)), "MODEL_DISPATCH") {
 		cfg.AccountPoolRelayConfig.Strategy = legacyModelDispatchFallbackStrategy(data)
 		migrated = true
@@ -160,9 +160,11 @@ func (s *ConfigStore) load() error {
 		cfg.TrayConfig = normalizedTray
 		migrated = true
 	}
-	if model.MigrateCustomRuntimeModelIDs(&cfg) {
-		migrated = true
+	slotsMigrated, err := model.MigrateCustomRuntimeModelIDs(&cfg)
+	if err != nil {
+		return err
 	}
+	migrated = migrated || slotsMigrated
 	cfg.OfficialCatalogHost = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
 	sanitizedExperiments := model.SanitizeHostExperimentsConfig(cfg.HostExperiments)
 	if !reflect.DeepEqual(cfg.HostExperiments, sanitizedExperiments) {
@@ -304,6 +306,25 @@ func (s *ConfigStore) Update(mutator func(*model.AppConfig) error) error {
 	return s.saveLocked(draft)
 }
 
+// ReconcileCustomRuntimeModelIDs 持久化目录新观测到的冲突，仅在槽位发生变化时写盘。
+func (s *ConfigStore) ReconcileCustomRuntimeModelIDs(officialIDs map[string]bool) (bool, error) {
+	if len(officialIDs) == 0 {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	draft := s.config
+	changed, err := model.MigrateCustomRuntimeModelIDs(&draft, officialIDs)
+	if err != nil || !changed {
+		return false, err
+	}
+	if err := s.saveLocked(draft); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 	relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
 	if err != nil {
@@ -315,6 +336,27 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 		return err
 	}
 	cfg.HostExperiments = experiments
+	if !maps.Equal(s.config.CustomRuntimeModelSlots, cfg.CustomRuntimeModelSlots) {
+		slots := make(map[string]model.CustomRuntimeModelSlot, len(cfg.CustomRuntimeModelSlots))
+		maps.Copy(slots, cfg.CustomRuntimeModelSlots)
+		for id, old := range s.config.CustomRuntimeModelSlots {
+			next := slots[id]
+			next.Retired = old.Retired
+			if next != old || old.Retired {
+				slots[id] = old
+			}
+		}
+		cfg.CustomRuntimeModelSlots = slots
+	}
+	if !reflect.DeepEqual(s.config.ModelRouteVariants, cfg.ModelRouteVariants) ||
+		!reflect.DeepEqual(s.config.ProviderModelBindings, cfg.ProviderModelBindings) {
+		if _, err := model.MigrateCustomRuntimeModelIDs(&cfg); err != nil {
+			return err
+		}
+	}
+	if len(cfg.CustomRuntimeModelSlots) == 0 {
+		cfg.CustomRuntimeModelSlots = nil
+	}
 	// 版本与数据一起原子落盘；失败写入不得推进内存中的版本。
 	revision := max(s.config.ConfigRevision, cfg.ConfigRevision)
 	if revision == 1<<63-1 {
@@ -378,6 +420,7 @@ func cloneAnyValue(v any) any {
 }
 
 func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
+	cfg.CustomRuntimeModelSlots = maps.Clone(cfg.CustomRuntimeModelSlots)
 	cfg.OutboundProxy.Auth = clonePtr(cfg.OutboundProxy.Auth)
 
 	if cfg.Providers != nil {
