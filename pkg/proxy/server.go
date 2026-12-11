@@ -242,12 +242,16 @@ func (s *Server) Start(desiredPort int) (int, error) {
 	}
 	s.isRunning.Store(true)
 
-	go func() {
-		if serveErr := s.httpServer.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
+	go func(server *http.Server) {
+		if serveErr := server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
 			log.Printf("[ProxyServer] 服务异常退出: %v", serveErr)
-			s.isRunning.Store(false)
+			s.mu.Lock()
+			if s.httpServer == server {
+				s.isRunning.Store(false)
+			}
+			s.mu.Unlock()
 		}
-	}()
+	}(s.httpServer)
 
 	if boundPort != desiredPort {
 		log.Printf("⚠️ [ProxyServer] 默认代理端口 %d 已被外部占用，本地代理已自动顺延绑定至端口 %d", desiredPort, boundPort)
