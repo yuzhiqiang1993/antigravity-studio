@@ -465,6 +465,7 @@ export interface AppConfig {
   canonical_models: CanonicalModel[];
   provider_model_bindings: ProviderModelBinding[];
   model_route_variants: ModelRouteVariant[];
+  custom_runtime_model_slots?: Record<string, CustomRuntimeModelSlot>;
   compression_policy_assignments: ModelCompressionPolicyAssignment[];
   disabled_official_catalog_model_ids: string[];
   official_catalog_host: string;
@@ -633,6 +634,14 @@ export interface CustomModelCheckpointRetryConfig {
   initial_sleep_duration_ms: number;
   exponential_multiplier: number;
   include_error_feedback: boolean;
+}
+
+/** CustomRuntimeModelSlot 保存运行期 ID 的逻辑归属。停用的槽位永久保留，避免旧会话转发到别的模型。 */
+export interface CustomRuntimeModelSlot {
+  provider_config_id: string;
+  provider_model_id: string;
+  reasoning_level?: string;
+  retired?: boolean;
 }
 
 /** DailyUsageBucket 每日用量聚合桶 */

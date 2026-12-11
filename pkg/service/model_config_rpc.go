@@ -157,8 +157,8 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 
 // SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
 func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
-	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
 	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+		officialIDs := officialRuntimeModelIDs(s.catalogProbe)
 		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == provider.ID })
 		if i < 0 {
 			cfg.Providers = append(cfg.Providers, provider)
@@ -174,8 +174,8 @@ func (s *StudioService) SaveSingleProviderModel(binding model.ProviderModelBindi
 	if strings.TrimSpace(binding.ProviderConfigID) == "" || strings.TrimSpace(binding.BindingID) == "" {
 		return fmt.Errorf("服务商 ID 和模型绑定 ID 不能为空")
 	}
-	officialIDs := officialRuntimeModelIDs(s.catalogProbe)
 	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+		officialIDs := officialRuntimeModelIDs(s.catalogProbe)
 		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == binding.ProviderConfigID })
 		if i < 0 {
 			return fmt.Errorf("服务商 %q 不存在", binding.ProviderConfigID)
@@ -227,6 +227,7 @@ func syncProviderBindingsLocked(
 
 	cfg.ProviderModelBindings = syncResult.ProviderModelBindings
 	cfg.ModelRouteVariants = syncResult.ModelRouteVariants
+	cfg.CustomRuntimeModelSlots = syncResult.CustomRuntimeModelSlots
 	cfg.CompressionPolicyAssignments = reconciled
 	return nil
 }

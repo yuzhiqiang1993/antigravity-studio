@@ -10,8 +10,9 @@ import (
 
 // ProviderSyncResult 是替换指定服务商绑定和变体后的完整列表。
 type ProviderSyncResult struct {
-	ProviderModelBindings []model.ProviderModelBinding
-	ModelRouteVariants    []model.ModelRouteVariant
+	ProviderModelBindings   []model.ProviderModelBinding
+	ModelRouteVariants      []model.ModelRouteVariant
+	CustomRuntimeModelSlots map[string]model.CustomRuntimeModelSlot
 }
 
 // SynchronizeProviderModels 根据配置快照、所选绑定和已知的官方占用集计算新列表，不修改输入。
@@ -34,7 +35,7 @@ func SynchronizeProviderModels(
 
 	variantsByBinding := make(map[string][]model.ModelRouteVariant)
 	synchronizedVariants := []model.ModelRouteVariant{}
-	pinnedRuntimeIDs := model.NormalizeModelIDSet(officialOccupiedOpt...)
+	runtimeSlots := model.NewCustomRuntimeModelAllocator(cfg, officialOccupiedOpt...)
 	occupiedVariantIDs := make(map[string]bool, len(cfg.ModelRouteVariants))
 	occupiedCatalogIDs := make(map[string]bool, len(cfg.ModelRouteVariants))
 	for _, v := range cfg.ModelRouteVariants {
@@ -45,14 +46,9 @@ func SynchronizeProviderModels(
 			continue
 		}
 		synchronizedVariants = append(synchronizedVariants, v)
-		if norm := model.NormalizeModelID(model.EffectiveRuntimeModelID(v)); norm != "" {
-			pinnedRuntimeIDs[norm] = true
-		}
 	}
 
 	selectedBindings = dedupeByProviderModelID(selectedBindings)
-	occupiedRuntimeIDs := model.NormalizeModelIDSet(pinnedRuntimeIDs)
-	reserveSelectedRuntimeIDs(currentBindings, selectedBindings, variantsByBinding, occupiedRuntimeIDs)
 
 	for _, selected := range selectedBindings {
 		var existingVariants []model.ModelRouteVariant
@@ -63,34 +59,12 @@ func SynchronizeProviderModels(
 				break
 			}
 		}
-		// 释放该绑定旧变体的预占（官方与其它服务商占用的槽位绝不释放），稍后按需重新分配
-		for _, v := range existingVariants {
-			norm := model.NormalizeModelID(model.EffectiveRuntimeModelID(v))
-			if !pinnedRuntimeIDs[norm] {
-				delete(occupiedRuntimeIDs, norm)
-			}
-		}
-
-		// 新绑定才需要主 runtimeId
-		var primaryRuntimeID string
-		if len(existingVariants) == 0 {
-			id, err := model.ResolveCustomRuntimeModelID(
-				provider.ID+"\x00"+selected.ProviderModelID,
-				"",
-				occupiedRuntimeIDs,
-			)
-			if err != nil {
-				return ProviderSyncResult{}, err
-			}
-			primaryRuntimeID = id
-		}
-
 		selected.ProviderConfigID = provider.ID
 		bindings = append(bindings, selected)
 
 		variants, err := synchronizeVariants(
-			provider.Protocol, selected, existingVariants, primaryRuntimeID,
-			occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs,
+			provider.Protocol, selected, existingVariants,
+			occupiedVariantIDs, occupiedCatalogIDs, runtimeSlots,
 		)
 		if err != nil {
 			return ProviderSyncResult{}, err
@@ -99,28 +73,10 @@ func SynchronizeProviderModels(
 	}
 
 	return ProviderSyncResult{
-		ProviderModelBindings: bindings,
-		ModelRouteVariants:    synchronizedVariants,
+		ProviderModelBindings:   bindings,
+		ModelRouteVariants:      synchronizedVariants,
+		CustomRuntimeModelSlots: runtimeSlots.Slots,
 	}, nil
-}
-
-// reserveSelectedRuntimeIDs 在分配新槽位前，按配置顺序预占所选存量绑定的合规槽位。
-func reserveSelectedRuntimeIDs(current, selected []model.ProviderModelBinding, variantsByBinding map[string][]model.ModelRouteVariant, occupied map[string]bool) {
-	selectedModels := make(map[string]bool, len(selected))
-	for _, b := range selected {
-		selectedModels[b.ProviderModelID] = true
-	}
-	for _, b := range current {
-		if !selectedModels[b.ProviderModelID] {
-			continue
-		}
-		for _, v := range variantsByBinding[b.BindingID] {
-			norm := model.NormalizeModelID(model.EffectiveRuntimeModelID(v))
-			if model.IsReusableCustomRuntimeID(norm, occupied) {
-				occupied[norm] = true
-			}
-		}
-	}
 }
 
 // synchronizeVariants 依据期望档位同步单绑定的变体集合。
@@ -128,8 +84,8 @@ func synchronizeVariants(
 	protocol model.ProviderProtocol,
 	binding model.ProviderModelBinding,
 	existingVariants []model.ModelRouteVariant,
-	primaryRuntimeID string,
-	occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs map[string]bool,
+	occupiedVariantIDs, occupiedCatalogIDs map[string]bool,
+	runtimeSlots *model.CustomRuntimeModelAllocator,
 ) ([]model.ModelRouteVariant, error) {
 	desired := desiredReasoningLevels(protocol, binding, existingVariants)
 
@@ -137,11 +93,11 @@ func synchronizeVariants(
 	if len(existingVariants) == 0 {
 		var out []model.ModelRouteVariant
 		for idx, level := range desired {
-			preferred := ""
+			seed := ""
 			if idx == 0 {
-				preferred = primaryRuntimeID
+				seed = binding.ProviderConfigID + "\x00" + binding.ProviderModelID
 			}
-			v, err := createVariant(binding, level, occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs, preferred)
+			v, err := createVariant(binding, level, occupiedVariantIDs, occupiedCatalogIDs, runtimeSlots, seed)
 			if err != nil {
 				return nil, err
 			}
@@ -169,21 +125,15 @@ func synchronizeVariants(
 	var out []model.ModelRouteVariant
 	existingLevels := map[string]bool{}
 	for _, v := range retained {
+		a := v.ReasoningProfile
 		key := ""
-		if v.ReasoningProfile != nil && v.ReasoningProfile.Level != nil {
-			key = levelKeyOrEmpty(v.ReasoningProfile.Level)
+		if a != nil && a.Level != nil {
+			key = levelKeyOrEmpty(a.Level)
+		}
+		if existingLevels[key] {
+			continue
 		}
 		existingLevels[key] = true
-
-		runtimeID, err := model.ResolveCustomRuntimeModelID(
-			binding.BindingID+"\x00"+v.VariantID,
-			model.EffectiveRuntimeModelID(v),
-			occupiedRuntimeIDs,
-		)
-		if err != nil {
-			return nil, err
-		}
-		occupiedRuntimeIDs[model.NormalizeModelID(runtimeID)] = true
 
 		level := (*model.ReasoningLevel)(nil)
 		if v.ReasoningProfile != nil {
@@ -191,10 +141,14 @@ func synchronizeVariants(
 		}
 		updated := v
 		updated.BindingID = &binding.BindingID
-		updated.RuntimeModelID = runtimeID
 		updated.DisplayName = reasoningDisplayName(binding, level)
 		updated.Kind = kindFor(level)
 		updated.Enabled = binding.Enabled
+		runtimeID, err := runtimeSlots.Assign(binding, updated, binding.BindingID+"\x00"+v.VariantID)
+		if err != nil {
+			return nil, err
+		}
+		updated.RuntimeModelID = runtimeID
 		out = append(out, updated)
 	}
 
@@ -203,7 +157,7 @@ func synchronizeVariants(
 		if existingLevels[levelKeyOrEmpty(level)] {
 			continue
 		}
-		v, err := createVariant(binding, level, occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs, "")
+		v, err := createVariant(binding, level, occupiedVariantIDs, occupiedCatalogIDs, runtimeSlots, "")
 		if err != nil {
 			return nil, err
 		}
@@ -216,27 +170,17 @@ func synchronizeVariants(
 func createVariant(
 	binding model.ProviderModelBinding,
 	level *model.ReasoningLevel,
-	occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs map[string]bool,
-	preferredRuntimeID string,
+	occupiedVariantIDs, occupiedCatalogIDs map[string]bool,
+	runtimeSlots *model.CustomRuntimeModelAllocator,
+	seed string,
 ) (model.ModelRouteVariant, error) {
 	variantID := createModelRouteVariantID(binding, occupiedVariantIDs, level)
 	catalogModelID := createCatalogModelID(binding, occupiedCatalogIDs, level)
-
-	runtimeID := model.NormalizeModelID(preferredRuntimeID)
-	if runtimeID == "" {
-		id, err := model.AllocateCustomRuntimeModelID(occupiedRuntimeIDs)
-		if err != nil {
-			return model.ModelRouteVariant{}, err
-		}
-		runtimeID = id
-	}
-	occupiedRuntimeIDs[runtimeID] = true
 
 	variant := model.ModelRouteVariant{
 		VariantID:      variantID,
 		BindingID:      &binding.BindingID,
 		CatalogModelID: catalogModelID,
-		RuntimeModelID: runtimeID,
 		DisplayName:    reasoningDisplayName(binding, level),
 		Kind:           kindFor(level),
 		Enabled:        binding.Enabled,
@@ -247,6 +191,11 @@ func createVariant(
 			Source: identitySourceProviderCatalog,
 		}
 	}
+	runtimeID, err := runtimeSlots.Assign(binding, variant, seed)
+	if err != nil {
+		return model.ModelRouteVariant{}, err
+	}
+	variant.RuntimeModelID = runtimeID
 	return variant, nil
 }
 
@@ -278,9 +227,11 @@ func desiredReasoningLevels(protocol model.ProviderProtocol, binding model.Provi
 
 	// 1. 能力表显式配置的档位优先（剔除 off）
 	var configured []model.ReasoningLevel
+	seenLevels := make(map[model.ReasoningLevel]bool)
 	for raw := range reasoning.Levels {
-		if level, ok := model.ParseReasoningLevelKey(raw); ok && level != model.ReasoningLevelOff {
+		if level, ok := model.ParseReasoningLevelKey(raw); ok && level != model.ReasoningLevelOff && !seenLevels[level] {
 			configured = append(configured, level)
+			seenLevels[level] = true
 		}
 	}
 	if len(configured) == 0 {

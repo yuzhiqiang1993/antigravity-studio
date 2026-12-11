@@ -27,6 +27,9 @@ func wireProxyRouting(svc *StudioService) {
 			return ensureOfficialCatalog(svc, ctx)
 		})
 		proxyServer.SetCatalogProbe(svc.catalogProbe)
+		proxyServer.SetCustomRuntimeModelReconciler(func(officialIDs map[string]bool) error {
+			return persistCustomRuntimeModelIDs(svc, officialIDs)
+		})
 		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
 			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
 		})

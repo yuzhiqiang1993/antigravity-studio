@@ -150,6 +150,14 @@ func (s *Server) writeOfficialCatalogSuccess(
 		})
 	}
 	officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, cfg)
+	if s.configStore != nil {
+		if err := s.reconcileCustomRuntimeModelIDs(officialIDs); err != nil {
+			log.Printf("[ProxyCatalog] 保存自定义模型运行期槽位失败: %v", err)
+		}
+		if snapshot := s.configStore.ReadOnlySnapshot(); snapshot != nil {
+			cfg = snapshot
+		}
+	}
 	if catalog.ShouldBypassCatalogModification(rawStr, cfg, proxyPort) {
 		if !relayDisabled {
 			if projected := s.projectCatalogQuotaForRelay(rawStr, cfg); projected != rawStr {
@@ -222,7 +230,7 @@ func (s *Server) writeOfficialCatalogFallback(
 		}
 	}
 	if catalog.HasCustomModels(cfg) {
-		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, codec.IsCloudCodeEnvelope(rawPath)); fbErr == nil && fallback != "" {
+		if fallback, fbErr := catalog.BuildFallbackCatalog(cfg, codec.IsCloudCodeEnvelope(rawPath), s.officialRuntimeModelIDs()); fbErr == nil && fallback != "" {
 			if network.UsesGlobalOutboundRoute(catalogAccount) {
 				s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 					Healthy:     false,
@@ -332,7 +340,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	body, err := catalog.BuildLocalCatalogResponse(&cfg)
+	body, err := catalog.BuildLocalCatalogResponse(&cfg, s.officialRuntimeModelIDs())
 	if err != nil {
 		log.Printf("[ProxyServer] 本地模型目录拼装失败: %v", err)
 		http.Error(w, "模型目录生成失败: "+err.Error(), http.StatusInternalServerError)

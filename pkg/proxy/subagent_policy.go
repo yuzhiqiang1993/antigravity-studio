@@ -277,15 +277,19 @@ func (s *Server) validateSubagentTargetModel(
 	}
 
 	officialIDs := s.officialRuntimeModelIDs()
-	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg.ModelRouteVariants, officialIDs)
+	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(&cfg, officialIDs)
 	strippedCandidate := model.StripContextWindowSuffix(candidate)
+	_, reservedID := cfg.CustomRuntimeModelSlots[strippedCandidate]
 
 	// 1. 先检查是否声明在本地自定义模型变体中
 	matchesConfiguredVariant := false
 	for i := range cfg.ModelRouteVariants {
 		v := cfg.ModelRouteVariants[i]
-		if effectiveID, ok := effectiveRuntimeIDs[v.VariantID]; ok && effectiveID != "" {
-			v.RuntimeModelID = effectiveID
+		if v.Kind != model.ModelVariantTiered {
+			v.RuntimeModelID = effectiveRuntimeIDs[v.VariantID]
+		}
+		if reservedID && effectiveRuntimeIDs[v.VariantID] != strippedCandidate {
+			continue
 		}
 		for _, accepted := range model.AcceptedIDs(v) {
 			if accepted == candidate || accepted == strippedCandidate {
@@ -309,7 +313,7 @@ func (s *Server) validateSubagentTargetModel(
 		return resolved, route, nil, true
 	}
 	// 防止已删除的历史 byok-* 变体泄漏至官方上游
-	if strings.HasPrefix(strings.ToLower(candidate), "byok-") {
+	if strings.HasPrefix(strings.ToLower(candidate), "byok-") || reservedID && !officialIDs[strippedCandidate] {
 		return "", nil, nil, false
 	}
 

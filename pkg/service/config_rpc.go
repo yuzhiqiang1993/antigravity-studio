@@ -128,6 +128,15 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 			return err
 		}
 		cfg.HostExperiments = normalizedExperiments
+		cfg.CustomRuntimeModelSlots = current.CustomRuntimeModelSlots
+		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
+			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) {
+			if officialIDs := officialRuntimeModelIDs(s.catalogProbe); len(officialIDs) != 0 {
+				if _, err := model.MigrateCustomRuntimeModelIDs(&cfg, officialIDs); err != nil {
+					return err
+				}
+			}
+		}
 		*current = cfg
 		return nil
 	}); err != nil {

@@ -12,8 +12,8 @@ import (
 // 角色引用与分层档位引用，并按需覆写子代理模型档位。
 
 // BuildLocalCatalogResponse 生成 `/v1/models` 的本地目录响应报文。
-func BuildLocalCatalogResponse(cfg *model.AppConfig) (string, error) {
-	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg)
+func BuildLocalCatalogResponse(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
+	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, officialOccupiedOpt...)
 }
 
 // BuildFallbackCatalog 生成「上游目录不可用」时的兜底目录。
@@ -21,13 +21,13 @@ func BuildLocalCatalogResponse(cfg *model.AppConfig) (string, error) {
 // cloudCode=true 时使用宿主原生信封 {"response":{"models":{}}}（fetchAvailableModels），
 // 否则使用 {"models":[]}（OpenAI 风格 /v1/models）。
 // 两种形态都会注入本地自定义模型，保证宿主断网时仍能看到 BYOK 模型。
-func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool) (string, error) {
+func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool, officialOccupiedOpt ...map[string]bool) (string, error) {
 	if cloudCode {
 		return buildLocalCatalogFromRoot(map[string]any{
 			"response": map[string]any{"models": map[string]any{}},
-		}, cfg)
+		}, cfg, officialOccupiedOpt...)
 	}
-	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg)
+	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, officialOccupiedOpt...)
 }
 
 // InjectCustomModels 把本地 BYOK 路由变体注入目录根。
@@ -106,7 +106,7 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 	return false
 }
 
-func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (string, error) {
+func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
 	// 先按官方目录口径应用压缩策略指派。
 	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
 
@@ -117,7 +117,7 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 		hasResponse = true
 	}
 
-	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, extractOfficialIconsByProvider(container))
+	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, extractOfficialIconsByProvider(container), officialOccupiedOpt...)
 	if len(entries) == 0 {
 		return marshalIndent(root)
 	}
@@ -149,10 +149,7 @@ func buildLocalCatalogEntriesWithGroups(
 	officialIcons map[string]catalogIconDetails,
 	officialOccupiedOpt ...map[string]bool,
 ) ([]map[string]any, []byokModelGroup) {
-	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(
-		cfg.ModelRouteVariants,
-		model.NormalizeModelIDSet(officialOccupiedOpt...),
-	)
+	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg, officialOccupiedOpt...)
 
 	var entries []map[string]any
 	var records []byokVariantRecord
@@ -175,8 +172,9 @@ func buildLocalCatalogEntriesWithGroups(
 		if !variant.Enabled || !binding.Enabled {
 			continue
 		}
-		if effectiveID, ok := effectiveRuntimeIDs[variant.VariantID]; ok && effectiveID != "" {
-			variant.RuntimeModelID = effectiveID
+		variant.RuntimeModelID = effectiveRuntimeIDs[variant.VariantID]
+		if variant.RuntimeModelID == "" {
+			continue
 		}
 		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), officialIcons)
 		entries = append(entries, entry)
