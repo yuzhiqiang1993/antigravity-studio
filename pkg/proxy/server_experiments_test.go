@@ -126,8 +126,8 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		t.Fatalf("non-routing flag enable-legacy unexpectedly altered: %+v", guardedMap)
 	}
 	stGuard := s.HostExperimentsStatus()
-	if stGuard.InterceptCount != 2 || stGuard.LastAppliedCount != 0 {
-		t.Fatalf("routing guard polluted LastAppliedCount: %+v", stGuard)
+	if stGuard.InterceptCount != 2 || stGuard.LastAppliedCount != 6 || stGuard.ActiveOverrideCount != 0 {
+		t.Fatalf("routing guard telemetry mismatch (want applied=6, activeOverrides=0): %+v", stGuard)
 	}
 
 	upstreamBody = `{"experimentIds":["exp-1"],"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"enable-legacy","bool_value":true},{"name":"use-aicode-mendel","boolValue":true}],"debugString":"ok"}`
@@ -196,8 +196,8 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		}
 	}
 	st2 := s.HostExperimentsStatus()
-	if st2.InterceptCount != 3 || st2.LastAppliedCount != 4 || st2.ActiveOverrideCount != 4 || !st2.Enabled {
-		t.Fatalf("unexpected telemetry after patch: %+v", st2)
+	if st2.InterceptCount != 3 || st2.LastAppliedCount != 5 || st2.ActiveOverrideCount != 4 || !st2.Enabled {
+		t.Fatalf("unexpected telemetry after patch (want applied=5: 4 overrides + 1 suppressed routing flag): %+v", st2)
 	}
 
 	// 3. 验证包装字段 {"response":{"flags":[...]}} 以及显式设置 use-aicode-mendel=true 时保留用户值。
@@ -233,6 +233,9 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 	if !foundMendel {
 		t.Fatalf("expected explicit use-aicode-mendel=true to win, got %s", rec3.Body.String())
 	}
+	if st3 := s.HostExperimentsStatus(); st3.LastAppliedCount != 5 || st3.ActiveOverrideCount != 5 {
+		t.Fatalf("unexpected telemetry after explicit override patch: %+v", st3)
+	}
 
 	// 4. 断开接管宿主走透明直通，不应修改响应。
 	upstreamBody = `{"flags":[{"name":"enable-battle-mode","boolValue":false}]}`
@@ -263,4 +266,30 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 	if stErr := s.HostExperimentsStatus(); stErr.LastError == "" {
 		t.Fatalf("expected LastError to be populated on upstream 503")
 	}
+}
+
+func TestPatchExperimentsAppliedCountSemantics(t *testing.T) {
+	t.Run("no overrides and already false routing flags", func(t *testing.T) {
+		body := []byte(`{"flags":[{"name":"use-aicode-mendel","boolValue":false}]}`)
+		_, upstream, applied, changed, err := patchExperimentsResponseBody(body, nil)
+		if err != nil || upstream != 1 || applied != 0 || changed {
+			t.Fatalf("got upstream=%d applied=%d changed=%v err=%v", upstream, applied, changed, err)
+		}
+	})
+
+	t.Run("override with already false mendel does not overcount", func(t *testing.T) {
+		body := []byte(`{"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"use-aicode-mendel","boolValue":false}]}`)
+		_, upstream, applied, changed, err := patchExperimentsResponseBody(body, map[string]bool{"enable-battle-mode": true})
+		if err != nil || upstream != 2 || applied != 1 || !changed {
+			t.Fatalf("got upstream=%d applied=%d changed=%v err=%v", upstream, applied, changed, err)
+		}
+	})
+
+	t.Run("override with missing mendel counts appended protection flag", func(t *testing.T) {
+		body := []byte(`{"flags":[{"name":"enable-battle-mode","boolValue":false}]}`)
+		patched, upstream, applied, changed, err := patchExperimentsResponseBody(body, map[string]bool{"enable-battle-mode": true})
+		if err != nil || upstream != 1 || applied != 2 || !changed || !strings.Contains(string(patched), `"use-aicode-mendel"`) {
+			t.Fatalf("got upstream=%d applied=%d changed=%v err=%v body=%s", upstream, applied, changed, err, patched)
+		}
+	})
 }
