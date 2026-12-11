@@ -20,6 +20,7 @@ const (
 type SSEMetrics struct {
 	UpstreamUsage               *codec.NeutralUsage
 	HistoryReplay               *codec.HistoryReplayReceipt
+	ResponsesReasoning          []codec.ResponsesReasoningBundle
 	ResponseError               bool
 	ResponseID                  string
 	UsageComplete               bool
@@ -49,6 +50,25 @@ type SSEMetrics struct {
 	OutputText                  string
 }
 
+// turnUsage 保存单个上游请求的累计快照。
+type turnUsage struct {
+	inputTokens              int
+	outputTokens             int
+	cacheReadTokens          int
+	reasoningTokens          int
+	totalTokens              int
+	hasUpstreamUsage         bool
+	responseID               string
+	usage                    *codec.NeutralUsage
+	usageProtocol            string
+	usageInvalid             bool
+	usageInconsistent        bool
+	streamCompleted          bool
+	finalUsageObserved       bool
+	responseStatusIncomplete bool
+	cacheWriteTokens         int
+}
+
 // DefaultStreamObserver 遵循 RFC 双换行状态机的 SSE 字节流观测器
 type DefaultStreamObserver struct {
 	requestStartTime   time.Time
@@ -71,29 +91,15 @@ type DefaultStreamObserver struct {
 	stallDurationMs      int64
 	lastChunkTime        time.Time
 
-	// 上游汇报的真实 Usage
-	inputTokens              int
-	outputTokens             int
-	cacheReadTokens          int
-	reasoningTokens          int
-	totalTokens              int
-	hasUpstreamUsage         bool
-	toolCallName             string
-	toolCalls                []model.ActivityToolCall
-	thoughtSignatures        []string
-	responseModelID          string
-	responseError            bool
-	responseID               string
-	usage                    *codec.NeutralUsage
-	usageProtocol            string
-	usageInvalid             bool
-	usageInconsistent        bool
-	streamCompleted          bool
-	finalUsageObserved       bool
-	responseStatusIncomplete bool
-	cacheWriteTokens         int
-	outputText               strings.Builder
-	lastActivityKey          string
+	turnUsage
+	previousTurns     *SSEMetrics
+	toolCallName      string
+	toolCalls         []model.ActivityToolCall
+	thoughtSignatures []string
+	responseModelID   string
+	responseError     bool
+	outputText        strings.Builder
+	lastActivityKey   string
 
 	onChunk    func(tokens int, isFirst bool)
 	onContext  func(contextTokens int64)
@@ -464,10 +470,16 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 
 	hasTrustedUsage := o.hasUpstreamUsage && !o.usageInvalid && !o.usageInconsistent &&
 		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses"))
+	outputTokens, reasoningTokens := o.outputTokens, o.reasoningTokens
+	if prev := o.previousTurns; prev != nil {
+		hasTrustedUsage = hasTrustedUsage && prev.UsageComplete
+		outputTokens += prev.OutputTokens
+		reasoningTokens += prev.ReasoningTokens
+	}
 	speedInputs := ResolveStreamSpeedInputs(
 		hasTrustedUsage,
-		o.outputTokens,
-		o.reasoningTokens,
+		outputTokens,
+		reasoningTokens,
 		o.performanceTokens,
 		o.firstChunkTokens,
 		o.meaningfulChunkCount,
@@ -491,6 +503,11 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		total = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
 	}
 
+	inputTokens := o.inputTokens
+	if prev := o.previousTurns; prev != nil {
+		inputTokens += prev.InputTokens
+		total += prev.TotalTokens
+	}
 	firstMs := int64(0)
 	if o.firstTokenMs != nil {
 		firstMs = *o.firstTokenMs
@@ -523,8 +540,8 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		MaxChunkGapMs:               o.maxChunkGapMs,
 		StallCount:                  o.stallCount,
 		StallDurationMs:             o.stallDurationMs,
-		InputTokens:                 o.inputTokens,
-		OutputTokens:                o.outputTokens,
+		InputTokens:                 inputTokens,
+		OutputTokens:                outputTokens,
 		TotalTokens:                 total,
 	}
 }

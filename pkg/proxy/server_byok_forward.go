@@ -56,6 +56,7 @@ type byokForwardInput struct {
 	stream           bool
 	reqID            string
 	clientSource     string
+	isAuxTask        bool
 	start            time.Time
 	prepared         byokPrepared
 	observations     []byokObservation
@@ -73,27 +74,37 @@ type byokPipeline struct {
 	in     byokForwardInput
 
 	// 运行时阶段状态
-	route            *byok.BYOKRoute
-	exec             *codec.ResolvedExecution
-	diag             *model.DiagnosticCollector
-	downstream       codec.DownstreamProtocol
-	convertProtocol  bool
-	imageIntent      bool
-	upstreamURL      string
-	upstreamBody     []byte
-	thoughtScopeKey  string
-	replayScope      [32]byte
-	replayGeneration uint64
-	releaseReplay    func()
+	route               *byok.BYOKRoute
+	exec                *codec.ResolvedExecution
+	diag                *model.DiagnosticCollector
+	downstream          codec.DownstreamProtocol
+	convertProtocol     bool
+	imageIntent         bool
+	upstreamURL         string
+	upstreamBody        []byte
+	thoughtScopeKey     string
+	replayScope         [32]byte
+	replaySessionID     string
+	reasoningGeneration uint64
+	replayGeneration    uint64
+	promptGeneration    uint64
+	promptDraft         codec.PromptStabilityResult
+	releaseReplay       func()
+	offeredTools        map[string]struct{}
+	neutralReq          *codec.NeutralRequest
+	client              *http.Client
+	googleToken         string
+	resolvedNotified    bool
 
 	result byokForwardResult
 }
 
 func (s *Server) runBYOKPipeline(in byokForwardInput) byokForwardResult {
 	p := &byokPipeline{
-		server: s,
-		in:     in,
-		diag:   model.NewDiagnosticCollector(),
+		server:           s,
+		in:               in,
+		promptGeneration: s.promptStability.Generation(),
+		diag:             model.NewDiagnosticCollector(),
 	}
 	return p.run()
 }
@@ -202,7 +213,10 @@ func (p *byokPipeline) prepareExecution() bool {
 	p.convertProtocol = codec.NeedsConversion(p.downstream, route.Provider.Protocol) &&
 		codec.CanConvert(p.downstream, route.Provider.Protocol)
 
-	releaseReplay, replayGeneration, replayErr := p.server.historyReplay.Acquire(p.in.r.Context(), p.in.prepared.sessionID)
+	if !p.in.isAuxTask {
+		p.replaySessionID = p.in.prepared.sessionID
+	}
+	releaseReplay, replayGeneration, replayErr := p.server.historyReplay.Acquire(p.in.r.Context(), p.replaySessionID)
 	if replayErr != nil {
 		status, source := http.StatusServiceUnavailable, "STUDIO_PROXY"
 		if p.in.r.Context().Err() != nil {
@@ -218,6 +232,8 @@ func (p *byokPipeline) prepareExecution() bool {
 		Execution *codec.ResolvedExecution
 	}{route.Provider, exec})
 	p.replayScope = sha256.Sum256(scopeJSON)
+	p.reasoningGeneration = p.server.responsesReasoning.Begin(p.replaySessionID, p.replayScope,
+		p.convertProtocol && route.Provider.Protocol == model.ProtocolOpenAIResponses)
 	p.thoughtScopeKey = "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
 	return true
 }
@@ -246,9 +262,9 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		}
 		neutralReq.Stream = p.in.stream
 		if route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
-			p.server.historyReplay.Allow(neutralReq, sessionID, p.replayScope)
+			p.server.historyReplay.Allow(neutralReq, p.replaySessionID, p.replayScope)
 		} else {
-			p.server.historyReplay.Store(sessionID, p.replayScope, nil, p.replayGeneration)
+			p.server.historyReplay.Store(p.replaySessionID, p.replayScope, nil, p.replayGeneration)
 		}
 
 		if codec.IsImageIntent(neutralReq) && route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
@@ -262,6 +278,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		if p.imageIntent {
 			p.upstreamBody, err = codec.BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
 		} else {
+			p.applyStabilityAndReplay(neutralReq)
 			p.upstreamBody, err = codec.BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, p.diag)
 			if err == nil && route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
 				p.upstreamBody, _ = p.server.thoughtSignatures.PrepareRequest(sessionID, p.thoughtScopeKey, p.upstreamBody)
@@ -272,7 +289,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 			return p.abortWithHTTP(http.StatusBadGateway, "STUDIO_ADAPTER", err, "上游请求体构造失败: "+err.Error())
 		}
 	} else {
-		p.server.historyReplay.Store(sessionID, p.replayScope, nil, p.replayGeneration)
+		p.server.historyReplay.Store(p.replaySessionID, p.replayScope, nil, p.replayGeneration)
 		p.upstreamBody = p.server.buildBYOKPassthroughBody(p.in.bodyBytes, route, exec, p.diag, sessionID, p.thoughtScopeKey)
 	}
 
@@ -295,41 +312,50 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 		return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_AUTH", err, err.Error())
 	}
 	p.upstreamURL = upstreamURL
+	p.client = client
+	p.googleToken = googleToken
 
-	resolvedNotified := false
-	sendUpstream := func(bodyBytes []byte) (*http.Response, *byokSendError) {
-		req, reqErr := http.NewRequestWithContext(p.in.r.Context(), http.MethodPost, p.upstreamURL, bytes.NewReader(bodyBytes))
-		if reqErr != nil {
-			return nil, &byokSendError{kind: upstreamErrRequestBuild, err: reqErr}
-		}
-		if !resolvedNotified {
-			resolvedNotified = true
-			p.onResolved(p.route, p.exec, outgoingModelID(bodyBytes, req.URL.Path))
-		}
-		return sendBYOKUpstreamRequest(client, p.in.r, req, p.route, p.in.stream, googleToken)
-	}
-
-	upstreamResp, sendErr := sendUpstream(p.upstreamBody)
-	if sendErr != nil {
-		switch sendErr.kind {
-		case upstreamErrDecompress:
-			return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_PROTOCOL", sendErr.err, sendErr.Error())
-		case upstreamErrRequestBuild:
-			return nil, p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", sendErr.err, "无法创建上游请求: "+sendErr.Error())
-		default:
-			log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, sendErr.err))
-			source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
-			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
-				source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
-			}
-			return nil, p.abortWithHTTP(statusCode, source, errors.New(message), message)
-		}
+	upstreamResp, ok := p.sendUpstreamWithBody(p.upstreamBody)
+	if !ok {
+		return nil, false
 	}
 
 	upstreamResp, p.upstreamBody = p.server.executeBYOKWithRetries(
-		p.in.r, upstreamResp, p.upstreamBody, p.route, p.exec.TargetUpstreamModelID, p.in.prepared.sessionID, p.thoughtScopeKey, sendUpstream,
+		p.in.r, upstreamResp, p.upstreamBody, p.route, p.exec.TargetUpstreamModelID, p.in.prepared.sessionID, p.thoughtScopeKey, p.doSendUpstream,
 	)
 	return upstreamResp, true
+}
+
+func (p *byokPipeline) doSendUpstream(bodyBytes []byte) (*http.Response, *byokSendError) {
+	req, reqErr := http.NewRequestWithContext(p.in.r.Context(), http.MethodPost, p.upstreamURL, bytes.NewReader(bodyBytes))
+	if reqErr != nil {
+		return nil, &byokSendError{kind: upstreamErrRequestBuild, err: reqErr}
+	}
+	if !p.resolvedNotified {
+		p.resolvedNotified = true
+		p.onResolved(p.route, p.exec, outgoingModelID(bodyBytes, req.URL.Path))
+	}
+	return sendBYOKUpstreamRequest(p.client, p.in.r, req, p.route, p.in.stream, p.googleToken, p.in.prepared.sessionID, p.in.isAuxTask)
+}
+
+func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, bool) {
+	upstreamResp, sendErr := p.doSendUpstream(bodyBytes)
+	if sendErr == nil {
+		return upstreamResp, true
+	}
+	switch sendErr.kind {
+	case upstreamErrDecompress:
+		return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_PROTOCOL", sendErr.err, sendErr.Error())
+	case upstreamErrRequestBuild:
+		return nil, p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", sendErr.err, "无法创建上游请求: "+sendErr.Error())
+	default:
+		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, sendErr.err))
+		source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
+		if errors.Is(p.in.r.Context().Err(), context.Canceled) {
+			source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
+		}
+		return nil, p.abortWithHTTP(statusCode, source, errors.New(message), message)
+	}
 }
 
 // decodeJSONControlRoot 仅解码请求体顶层（及 request 包装层）的非消息控制字段，跳过大型历史消息与内联媒体切片。

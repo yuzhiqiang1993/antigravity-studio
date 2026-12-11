@@ -192,6 +192,67 @@ func (o *DefaultStreamObserver) usageComplete() bool {
 		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses"))
 }
 
+// BeginContinuation 封存上一轮的实际用量，保留整条下游流的时间线。
+func (o *DefaultStreamObserver) BeginContinuation() {
+	o.previousTurns = o.ApplyUsage(nil, true)
+	o.turnUsage = turnUsage{}
+}
+
+// AccumulatedUsage 返回当前下游响应中所有上游请求的协议用量。
+func (o *DefaultStreamObserver) AccumulatedUsage() *codec.NeutralUsage {
+	if o.previousTurns == nil {
+		return o.usage
+	}
+	return o.ApplyUsage(nil, true).UpstreamUsage
+}
+
+// AddPreviousUsage 只对独立上游请求相加，同一请求内的事件使用累计快照。
+func (m *SSEMetrics) AddPreviousUsage(previous *SSEMetrics) {
+	if previous == nil {
+		return
+	}
+	m.InputTokens += previous.InputTokens
+	m.OutputTokens += previous.OutputTokens
+	m.CacheReadTokens += previous.CacheReadTokens
+	m.CacheWriteTokens += previous.CacheWriteTokens
+	m.ReasoningTokens += previous.ReasoningTokens
+	m.TotalTokens += previous.TotalTokens
+	m.UpstreamUsage = sumTurnUsage(previous.UpstreamUsage, m.UpstreamUsage, int64(m.TotalTokens))
+	m.UsageComplete = m.UsageComplete && previous.UsageComplete
+}
+
+func sumTurnUsage(a, b *codec.NeutralUsage, total int64) *codec.NeutralUsage {
+	if a == nil && b == nil {
+		return nil
+	}
+	if a == nil {
+		a = &codec.NeutralUsage{}
+	}
+	if b == nil {
+		b = &codec.NeutralUsage{}
+	}
+	add := func(x, y *int64) *int64 {
+		if x == nil {
+			return y
+		}
+		if y == nil {
+			return x
+		}
+		n := *x + *y
+		return &n
+	}
+	return &codec.NeutralUsage{
+		InputTokens:             add(a.InputTokens, b.InputTokens),
+		OutputTokens:            add(a.OutputTokens, b.OutputTokens),
+		CacheReadTokens:         add(a.CacheReadTokens, b.CacheReadTokens),
+		CacheWriteTokens:        add(a.CacheWriteTokens, b.CacheWriteTokens),
+		ReasoningTokens:         add(a.ReasoningTokens, b.ReasoningTokens),
+		TotalTokens:             &total,
+		InputExcludesCache:      a.InputExcludesCache || b.InputExcludesCache,
+		OutputExcludesReasoning: a.OutputExcludesReasoning || b.OutputExcludesReasoning,
+	}
+}
+
 // ApplyUsage 将流观测器的累计用量回填至 SSEMetrics。
 func (o *DefaultStreamObserver) ApplyUsage(metrics *SSEMetrics, complete bool) *SSEMetrics {
 	return o.ApplyUsageWithSpeed(metrics, nil, complete)
@@ -209,6 +270,7 @@ func (o *DefaultStreamObserver) ApplyUsageWithSpeed(metrics *SSEMetrics, speed *
 	metrics.InputTokens, metrics.OutputTokens = o.inputTokens, o.outputTokens
 	metrics.CacheReadTokens, metrics.CacheWriteTokens = o.cacheReadTokens, o.cacheWriteTokens
 	metrics.ReasoningTokens, metrics.TotalTokens = o.reasoningTokens, o.totalTokens
+	metrics.AddPreviousUsage(o.previousTurns)
 	metrics.ToolCallName = o.toolCallName
 	metrics.ToolCalls = o.toolCalls
 	metrics.ThoughtSignatures = o.thoughtSignatures

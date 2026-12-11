@@ -19,7 +19,12 @@ func TestHistorySwitchAndToolContinuation(t *testing.T) {
 			replies := make(chan string, 1)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, _ := io.ReadAll(r.Body)
-				captured <- body
+				select {
+				case captured <- body:
+				default:
+					http.Error(w, "unexpected extra upstream request", http.StatusBadRequest)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				if stream {
 					w.Header().Set("Content-Type", "text/event-stream")
@@ -54,7 +59,10 @@ func TestHistorySwitchAndToolContinuation(t *testing.T) {
 					reply, path = step.sse, "/v1internal:streamGenerateContent"
 				}
 				replies <- reply
-				body, _ := json.Marshal(map[string]any{"model": "studio-custom-model", "session_id": "switch-session", "stream": stream, "request": map[string]any{"contents": contents}})
+				body, _ := json.Marshal(map[string]any{"model": "studio-custom-model", "session_id": "switch-session", "stream": stream, "request": map[string]any{
+					"contents": contents,
+					"tools":    []any{map[string]any{"functionDeclarations": []any{map[string]any{"name": "lookup"}}}},
+				}})
 				resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, path), string(body), nil)
 				if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"error"`) {
 					t.Fatalf("step %d: status=%d body=%s", i, resp.StatusCode, raw)

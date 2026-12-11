@@ -8,8 +8,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
@@ -18,7 +20,7 @@ import (
 )
 
 func sendBYOKUpstreamRequest(
-	client *http.Client, r, req *http.Request, route *byok.BYOKRoute, stream bool, googleToken string,
+	client *http.Client, r, req *http.Request, route *byok.BYOKRoute, stream bool, googleToken string, sessionID string, isAuxTask bool,
 ) (*http.Response, *byokSendError) {
 	// 透传客户端头，再覆盖协议鉴权与 Provider 自定义头
 	for k, vv := range r.Header {
@@ -41,6 +43,7 @@ func sendBYOKUpstreamRequest(
 	byok.ApplyProviderAuth(req.Header, route.Provider)
 	network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
 	stripInternalRequestHeaders(req.Header)
+	applyVendorCacheAffinityHeaders(req.Header, route.Provider, sessionID, isAuxTask)
 	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
 	req.Header.Set("Accept-Encoding", "identity")
@@ -134,4 +137,72 @@ func (s *Server) executeBYOKWithRetries(
 		}
 	}
 	return upstreamResp, upstreamBody
+}
+
+func isOfficialOpenAIProvider(provider model.Provider) bool {
+	parsed, err := url.Parse(strings.TrimSpace(provider.BaseURL))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(parsed.Scheme, "https") && strings.EqualFold(parsed.Hostname(), "api.openai.com")
+}
+
+func providerPromptCacheKey(providerID, modelID string) string {
+	return "agy-studio-" + codec.DigestShortHex(providerID, modelID)
+}
+
+func providerHostKind(baseURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") {
+		return ""
+	}
+	host := strings.ToLower(parsed.Hostname())
+	switch {
+	case host == "api.x.ai":
+		return "xai"
+	case host == "opencode.ai" || strings.HasSuffix(host, ".opencode.ai"):
+		return "opencode"
+	default:
+		return ""
+	}
+}
+
+func applyVendorCacheAffinityHeaders(header http.Header, provider model.Provider, sessionID string, isAuxTask bool) {
+	if isAuxTask || header == nil {
+		return
+	}
+	kind := providerHostKind(provider.BaseURL)
+	if kind == "" {
+		return
+	}
+	hasCustom := func(target string) bool {
+		for k := range provider.Headers {
+			if strings.EqualFold(k, target) {
+				return true
+			}
+		}
+		for k := range provider.HeaderOverrides {
+			if strings.EqualFold(k, target) {
+				return true
+			}
+		}
+		return false
+	}
+	sessionToken := ""
+	if sessionID != "" {
+		sessionToken = "agy-studio-" + codec.DigestShortHex(provider.ID, provider.BaseURL, sessionID)
+	}
+	switch kind {
+	case "xai":
+		if sessionToken != "" && !hasCustom("x-grok-conv-id") {
+			header.Set("x-grok-conv-id", sessionToken)
+		}
+	case "opencode":
+		if !hasCustom("x-opencode-session") {
+			if sessionToken == "" {
+				sessionToken = "agy-studio-" + uuid.NewString()
+			}
+			header.Set("x-opencode-session", sessionToken)
+		}
+	}
 }

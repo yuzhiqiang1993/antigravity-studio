@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
@@ -56,56 +55,23 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isStreaming bool) (int, *sse.SSEMetrics) {
 	cloudCode := codec.IsCloudCodeEnvelope(p.in.r.URL.Path)
 	if isStreaming {
-		sse.SetSSEHeaders(p.in.w)
-		emitDiagnostics(p.in.w, p.diag)
-		p.in.w.WriteHeader(upstreamResp.StatusCode)
-
-		var recordedTTFT int64
-		usageObserver := sse.NewStreamObserverWithStartTime(p.in.start, nil)
-		usageObserver.SetContextCallback(p.server.newStreamContextCallback(p.in.reqID, true))
-		usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
-		// 复用 ConvertStreamWithHooks 的单次 SSE 拆帧，直接向 usageObserver 投喂 JSON 帧，彻底消除 TeeReader 二次 SSE 拆帧。
-		metrics, convertErr := sse.ConvertStreamWithHooks(
-			p.in.w,
-			upstreamResp.Body,
-			p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.in.start,
-			sse.ConvertStreamHooks{
-				OnChunk:         p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
-				OnPayloadBytes:  usageObserver.FeedPayloadBytes,
-				OnDoneMarker:    usageObserver.ObserveDoneMarker,
-				OnTruncatedTail: usageObserver.MarkTruncatedTail,
-				OnModel:         []func(string){p.onResponseModel},
-			},
-		)
-		streamMetrics := usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), upstreamResp.StatusCode)
-		metrics = usageObserver.ApplyUsageWithSpeed(metrics, streamMetrics, convertErr == nil)
-		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
-			metrics.FirstTokenMs = recordedTTFT
-		}
-		if convertErr != nil {
-			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
-			source := codec.ConversionFailureSource(convertErr)
-			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
-				source = "REQUEST_CANCELLED"
-			}
-			p.markFailure(source, convertErr)
-		} else {
-			p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.HistoryReplay, p.replayGeneration)
-		}
-		return upstreamResp.StatusCode, metrics
+		return p.deliverConvertedStreamWithToolGuard(upstreamResp)
 	}
 
 	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 	if readErr != nil {
 		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, readErr))
-		source := "UPSTREAM_TRANSPORT"
-		if errors.Is(p.in.r.Context().Err(), context.Canceled) {
-			source = "REQUEST_CANCELLED"
+		source, status := "UPSTREAM_TRANSPORT", http.StatusBadGateway
+		if errors.Is(readErr, context.Canceled) || errors.Is(p.in.r.Context().Err(), context.Canceled) {
+			source, status = "REQUEST_CANCELLED", 499
 		}
 		p.markFailure(source, readErr)
 		emitDiagnostics(p.in.w, p.diag)
-		http.Error(p.in.w, "读取上游响应失败", http.StatusBadGateway)
-		return http.StatusBadGateway, nil
+		http.Error(p.in.w, "读取上游响应失败", status)
+		return status, nil
+	}
+	if p.offeredTools != nil {
+		return p.deliverConvertedNonStreamWithToolGuard(upstreamResp.StatusCode, rawBody, cloudCode)
 	}
 	converted, metrics, convertErr := sse.ConvertNonStream(rawBody, p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.onResponseModel)
 	metrics = sse.ObserveNonStreamUsage(rawBody, metrics)
@@ -119,7 +85,7 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 		return http.StatusBadGateway, metrics
 	}
 	if writeJSONPayloadWithDiagnostics(p.in.w, upstreamResp.StatusCode, converted, p.diag, p.markFailure) {
-		p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.HistoryReplay, p.replayGeneration)
+		p.storeSuccessReplayState(metrics)
 	}
 	return upstreamResp.StatusCode, metrics
 }
