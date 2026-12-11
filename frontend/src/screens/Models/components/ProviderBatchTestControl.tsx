@@ -23,6 +23,7 @@ export interface CustomProviderViewProps {
   provider: Provider;
   models: ProviderModelBinding[];
   modelTestStatuses: Record<string, ModelTestStatus>;
+  toolTestStatuses: Record<string, ModelTestStatus>;
   isProviderTesting: boolean;
   retryProgress?: { done: number; total: number } | null;
   compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
@@ -34,6 +35,8 @@ export interface CustomProviderViewProps {
   onDeleteSingleModel: (model: ProviderModelBinding) => void;
   onTestSingleModel: (model: ProviderModelBinding) => void;
   onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
+  onTestTools: (model: ProviderModelBinding) => void;
+  onOpenToolTestFailure: (model: ProviderModelBinding, status: ModelTestStatus) => void;
   onToggleModelEnabled: (model: ProviderModelBinding) => void;
   onEditPolicy: (bindingId: string) => void;
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;

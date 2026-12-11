@@ -61,6 +61,7 @@ export interface ModelsDialogsHostProps {
     errorMessage: string;
     statusCode?: number;
     latencyMs?: number;
+    isToolTest?: boolean;
     onRetry?: () => void;
   } | null;
   setFailureDetail: (detail: ModelsDialogsHostProps['failureDetail']) => void;
@@ -175,6 +176,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
           errorMessage={failureDetail.errorMessage}
           statusCode={failureDetail.statusCode}
           latencyMs={failureDetail.latencyMs}
+          isToolTest={failureDetail.isToolTest}
           onDismiss={() => setFailureDetail(null)}
           onRetryTest={failureDetail.onRetry}
         />

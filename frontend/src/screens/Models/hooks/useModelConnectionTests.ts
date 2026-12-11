@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { shallow } from 'zustand/shallow';
 import type { I18nDictionary } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import type { ModelTestResult } from '../../../types/ipc';
@@ -7,13 +8,15 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
+import { stripContextWindowSuffix } from '../../../domain/model/grouping';
 import { fillTemplate } from '../../../domain/model/providerUtils';
-import type { ModelTestStatus, ProviderModelBinding } from '../../../domain/model/types';
+import type { AppConfig, ModelTestStatus, ProviderModelBinding } from '../../../domain/model/types';
 
 function toModelTestStatus(
   bindingId: string,
   result: ModelTestResult | null | undefined,
   elapsed?: number,
+  fallbackError = '测试未返回明确成功结果',
 ): ModelTestStatus {
   const isSuccess = result?.status === 'success';
   // 批量测试保留上游字段，单模型测试与重试才补本地耗时和失败说明。
@@ -24,7 +27,7 @@ function toModelTestStatus(
     statusCode: result?.status_code,
     error: elapsed === undefined
       ? result?.error
-      : isSuccess ? undefined : result?.error || '测试未返回明确成功结果',
+      : isSuccess ? undefined : result?.error || fallbackError,
   };
 }
 
@@ -161,6 +164,8 @@ function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
     errorMessage: string;
     statusCode?: number;
     latencyMs?: number;
+    isToolTest?: boolean;
+    toolStatus?: ModelTestStatus;
     onRetry?: () => void;
   } | null>(null);
   const handleTestSingleModel = useCallback(
@@ -237,6 +242,130 @@ function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
   );
 
   return { failureDetail, setFailureDetail, handleTestSingleModel, handleOpenTestFailure };
+}
+
+type ToolProbeConfig = Pick<AppConfig, 'providers' | 'provider_model_bindings' | 'outbound_proxy'>;
+
+function toolProbeInputs(
+  providers: ToolProbeConfig['providers'] | undefined,
+  bindings: ToolProbeConfig['provider_model_bindings'] | undefined,
+  proxy: ToolProbeConfig['outbound_proxy'] | undefined,
+  gatewayPort: number,
+) {
+  // 只比较实际探测使用的已保存字段。凭据仅参与内存中的值比较。
+  const providerInputs = new Map(providers?.map((provider) => [provider.id, {
+    fields: [
+      provider.protocol,
+      provider.base_url.trim().replace(/\/+$/, ''),
+      provider.generate_endpoint?.trim() || '',
+      provider.api_key?.trim() || '',
+      provider.credentials_file?.trim() || '',
+      provider.gcp_project_id?.trim() || '',
+      provider.gcp_location?.trim() || '',
+      provider.request_timeout_ms >= 3000 ? Math.min(provider.request_timeout_ms, 30000) : 10000,
+    ],
+    headers: provider.headers ?? {},
+    headerOverrides: provider.header_overrides ?? {},
+  }]));
+  const byBinding = new Map((bindings ?? []).flatMap((binding) => {
+    const provider = providerInputs.get(binding.provider_config_id);
+    return provider ? [[binding.binding_id, {
+      providerId: binding.provider_config_id,
+      modelId: stripContextWindowSuffix(binding.provider_model_id),
+      provider,
+    }] as const] : [];
+  }));
+  const mode = proxy?.mode || 'auto';
+  const username = proxy?.auth?.username?.trim() || '';
+  const outbound = mode === 'direct' ? [mode] : [
+    mode, username, username ? proxy?.auth?.password ?? '' : '',
+    ...(mode === 'manual'
+      ? [proxy?.protocol, proxy?.host?.trim(), proxy?.port, proxy?.port === gatewayPort, Boolean(proxy?.fallback_to_direct)]
+      : [gatewayPort, mode === 'system' && Boolean(proxy?.fallback_to_direct)]),
+  ];
+  return { byBinding, outbound };
+}
+
+function sameToolProbeInputs(
+  before: ReturnType<typeof toolProbeInputs>,
+  after: ReturnType<typeof toolProbeInputs>,
+  bindingId: string,
+) {
+  const previous = before.byBinding.get(bindingId);
+  const next = after.byBinding.get(bindingId);
+  return previous && next && previous.providerId === next.providerId && previous.modelId === next.modelId
+    && shallow(before.outbound, after.outbound) && shallow(previous.provider.fields, next.provider.fields)
+    && shallow(previous.provider.headers, next.provider.headers)
+    && shallow(previous.provider.headerOverrides, next.provider.headerOverrides);
+}
+
+function useToolCallTest(
+  s: Pick<I18nDictionary, 'modelsToolTestNoResult'>,
+  config: ToolProbeConfig | null,
+  gatewayPort: number,
+  setFailureDetail: ReturnType<typeof useSingleModelTest>['setFailureDetail'],
+) {
+  const providers = config?.providers;
+  const bindings = config?.provider_model_bindings;
+  const proxy = config?.outbound_proxy;
+  const inputs = useMemo(() => toolProbeInputs(providers, bindings, proxy, gatewayPort), [providers, bindings, proxy, gatewayPort]);
+  const currentInputs = useRef(inputs);
+  const [toolTestStatuses, setToolTestStatuses] = useState<Record<string, ModelTestStatus>>({});
+  const currentStatuses = useRef(toolTestStatuses);
+  const publish = useCallback((next: Record<string, ModelTestStatus>) => {
+    currentStatuses.current = next;
+    setToolTestStatuses(next);
+  }, []);
+
+  useLayoutEffect(() => {
+    const previous = currentInputs.current;
+    if (previous === inputs) return;
+    currentInputs.current = inputs;
+    const entries = Object.entries(currentStatuses.current);
+    const kept = entries.filter(([bindingId]) => sameToolProbeInputs(previous, inputs, bindingId));
+    if (kept.length !== entries.length) publish(Object.fromEntries(kept));
+  }, [inputs, publish]);
+
+  const handleTestTools = useCallback(async (model: ProviderModelBinding) => {
+    const bindingId = model.binding_id;
+    if (!sameToolProbeInputs(inputs, currentInputs.current, bindingId) || currentStatuses.current[bindingId]?.status === 'PENDING') return;
+    const pending: ModelTestStatus = { bindingId, status: 'PENDING' };
+    publish({ ...currentStatuses.current, [bindingId]: pending });
+
+    const startTime = performance.now();
+    let status: ModelTestStatus;
+    try {
+      const result = await StudioApi.testModelConnection({ binding_id: bindingId, check_tools: true });
+      const elapsed = Math.round(performance.now() - startTime);
+      status = toModelTestStatus(bindingId, result, elapsed, result?.message || s.modelsToolTestNoResult);
+    } catch (err: unknown) {
+      status = {
+        bindingId,
+        status: 'ERROR',
+        latencyMs: Math.round(performance.now() - startTime),
+        error: readErrorMessage(err) || s.modelsToolTestNoResult,
+      };
+    }
+    if (currentStatuses.current[bindingId] === pending) publish({ ...currentStatuses.current, [bindingId]: status });
+  }, [inputs, publish, s.modelsToolTestNoResult]);
+
+  const handleOpenToolTestFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
+    const bindingId = model.binding_id;
+    if (status.status !== 'ERROR' || currentStatuses.current[bindingId] !== status) return;
+    setFailureDetail({
+      modelName: model.display_name || model.provider_model_id,
+      errorMessage: status.error || s.modelsToolTestNoResult,
+      statusCode: status.statusCode ?? undefined,
+      latencyMs: status.latencyMs ?? undefined,
+      isToolTest: true,
+      toolStatus: status,
+      onRetry: () => {
+        if (currentStatuses.current[bindingId] === status) return handleTestTools(model);
+      },
+    });
+  }, [handleTestTools, s.modelsToolTestNoResult, setFailureDetail]);
+
+  return { toolTestStatuses, handleTestTools, handleOpenToolTestFailure };
 }
 
 function useFailedModelRetry(probes: ReturnType<typeof useProviderProbeState>) {
@@ -324,12 +453,18 @@ function useFailedModelRetry(probes: ReturnType<typeof useProviderProbeState>) {
 }
 
 export function useModelConnectionTests(
-  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>,
+  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed' | 'modelsToolTestNoResult'>,
+  config: ToolProbeConfig | null,
+  gatewayPort: number,
 ) {
   const probes = useProviderProbeState();
   const official = useOfficialConnectionTest(s);
   const testProvider = useProviderBatchTest(probes);
   const single = useSingleModelTest(probes);
+  const toolCall = useToolCallTest(s, config, gatewayPort, single.setFailureDetail);
+  const toolStatus = single.failureDetail?.toolStatus;
+  const failureDetail = toolStatus && toolCall.toolTestStatuses[toolStatus.bindingId] !== toolStatus
+    ? null : single.failureDetail;
   const retryFailedModels = useFailedModelRetry(probes);
   return {
     modelTestStatuses: probes.modelTestStatuses,
@@ -337,6 +472,8 @@ export function useModelConnectionTests(
     providerRetryProgress: probes.providerRetryProgress,
     ...official,
     ...single,
+    ...toolCall,
+    failureDetail,
     handleTestProvider: testProvider,
     handleRetryFailedModels: retryFailedModels,
   };

@@ -93,6 +93,7 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
   const {
     modelTestStatuses, providerTestingIds, providerRetryProgress, handleTestProvider,
     handleTestSingleModel, handleRetryFailedModels, handleOpenTestFailure,
+    toolTestStatuses, handleTestTools, handleOpenToolTestFailure,
   } = tests;
   const {
     setShowProviderEditor, setEditingProvider, setEditingSingleModel, setPolicyEditingTarget,
@@ -107,6 +108,7 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       provider={currentProvider}
       models={currentProviderModels}
       modelTestStatuses={modelTestStatuses}
+      toolTestStatuses={toolTestStatuses}
       isProviderTesting={providerTestingIds.has(currentProvider.id)}
       retryProgress={providerRetryProgress[currentProvider.id] ?? null}
       compressionPolicyAssignments={compressionPolicyAssignments}
@@ -133,6 +135,8 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       onDeleteSingleModel={handleDeleteSingleModel}
       onTestSingleModel={handleTestSingleModel}
       onOpenTestFailure={handleOpenTestFailure}
+      onTestTools={handleTestTools}
+      onOpenToolTestFailure={handleOpenToolTestFailure}
       onToggleModelEnabled={handleToggleCustomModel}
       onEditPolicy={(bindingId) => {
         setPolicyEditingTarget({

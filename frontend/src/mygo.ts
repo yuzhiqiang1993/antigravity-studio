@@ -1077,6 +1077,8 @@ export interface ModelTestRequest {
   model_id?: string;
   prompt?: string;
   account_id?: string;
+  /** CheckTools 仅对单个 BYOK 模型执行两轮工具探测。 */
+  check_tools?: boolean;
 }
 
 export interface ModelTestResult {
@@ -2565,7 +2567,7 @@ export const StudioService = {
   testAccountProxy(accountID: string, proxyConfig: AccountProxyConfig): Promise<OutboundProxyTestResult | null> {
     return call("StudioService.TestAccountProxy", accountID, proxyConfig);
   },
-  /** TestModelConnection 真实测试模型连通性与往返延迟 */
+  /** TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测。 */
   testModelConnection(req: ModelTestRequest): Promise<ModelTestResult | null> {
     return call("StudioService.TestModelConnection", req);
   },

@@ -98,23 +98,25 @@ func IsAPIVersionSegment(segment string) bool {
 	return rest == ""
 }
 
-// TestProviderModelWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）探测自定义 Provider 模型连通性。
-func TestProviderModelWithClient(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
-	start := time.Now()
-
+// NewProviderModelProbeClient 复用出站策略和重定向限制。返回的清理函数只释放为本次探测创建的连接池。
+func NewProviderModelProbeClient(baseClient *http.Client, provider model.Provider) (*http.Client, func()) {
 	timeoutMs := provider.RequestTimeoutMs
 	if timeoutMs < 3000 {
 		timeoutMs = 10000
 	}
-	timeoutMs = min(timeoutMs, 30000)
-	timeout := time.Duration(timeoutMs) * time.Millisecond
-
+	timeout := time.Duration(min(timeoutMs, 30000)) * time.Millisecond
+	closeIdle := func() {}
 	if baseClient == nil {
-		var closeIdle func()
 		baseClient, closeIdle = newAutoProxyClient(timeout)
-		defer closeIdle()
 	}
-	client := ProviderProbeClient(baseClient, timeout, provider)
+	return ProviderProbeClient(baseClient, timeout, provider), closeIdle
+}
+
+// TestProviderModelWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）探测自定义 Provider 模型连通性。
+func TestProviderModelWithClient(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
+	start := time.Now()
+	client, closeIdle := NewProviderModelProbeClient(baseClient, provider)
+	defer closeIdle()
 
 	baseURL := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 	if baseURL == "" {
