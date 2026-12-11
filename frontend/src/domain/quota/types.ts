@@ -8,7 +8,7 @@
  * - `presentation/ModelQuotaUiExt.kt`      —— 配额倒计时文案
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
-import type { AccountProxyConfig, QuotaRefreshState } from '../../types/ipc';
+import type { AccountProxyConfig, EgressRegionResult, QuotaRefreshState } from '../../types/ipc';
 export type { AccountProxyConfig };
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { ACCOUNT_POOL_STRATEGIES } from './accountPoolStrategy.ts';
@@ -364,6 +364,7 @@ export interface AccountCardState {
   isSwitching?: boolean;
   isDebugMode?: boolean;
   isPinned?: boolean;
+  proxyEgress?: EgressRegionResult | null;
   modelTab: AccountModelTab;
 }
 

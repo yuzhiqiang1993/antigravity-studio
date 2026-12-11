@@ -14,7 +14,6 @@ import {
   effectiveGeminiActive,
   effectiveProChannelTier,
   formatAccountCardDate,
-  isProxyValid,
   isServingInCurrentTab,
   isSnapshotCredentialExpired,
   maskEmail,
@@ -132,7 +131,7 @@ export function useAccountCardViewModel(params: {
 
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
   const proxy = account.proxyConfig;
-  const hasRuntimeBadges = Boolean(currentRuntimeBadges || bankedResetSummary.activeCount > 0 || isProxyValid(proxy) || anomaly != null);
+  const hasRuntimeBadges = Boolean(currentRuntimeBadges || anomaly != null);
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
 
   const { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel } = deriveCardAnomalyState(

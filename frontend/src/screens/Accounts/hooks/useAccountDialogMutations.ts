@@ -213,9 +213,11 @@ function useAccountSettingMutations(
   const saveProxyConfig = useCallback(
     async (cfg: AccountProxyConfig | null) => {
       if (!accountForProxy) return;
-      await StudioApi.updateAccountProxyConfig(accountForProxy.id, cfg);
+      const targetId = accountForProxy.id;
+      await StudioApi.updateAccountProxyConfig(targetId, cfg);
       setShowProxyModal(false);
       setAccountForProxy(null);
+      await useAccountStore.getState().fetchAccounts();
       onRefresh();
     },
     [accountForProxy, setShowProxyModal, setAccountForProxy, onRefresh],
@@ -232,6 +234,8 @@ function useAccountSettingMutations(
         latencyMs: res?.latency_ms ?? 0,
         warning: res?.warning || null,
         error: res?.error || null,
+        regionCode: res?.region_code || null,
+        countryName: res?.country_name || null,
       };
     },
     [accountForProxy, t],

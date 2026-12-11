@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Globe, Loader2 } from 'lucide-react';
 import settings from 'react-useanimations/lib/settings';
 import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { SettingsIcon, ChevronDownIcon } from '../../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import type { EgressRegionResult } from '../../../types/ipc';
+import {
+  egressShortCode,
+  formatEgressCountryDisplay,
+  egressAvailability,
+} from '../../../domain/quota/egressRegions';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { AccountModelTabBar } from './AccountModelTabBar';
+import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import { useTranslation } from '../../../i18n';
 import {
   accountPoolStrategyLabel as relayStrategyLabel,
@@ -315,6 +322,73 @@ function resolveEffectiveDisableReason(
   return null;
 }
 
+/** 全局代理出口地区胶囊（点击重新探测） */
+const GlobalEgressBadge: React.FC<{
+  egress: EgressRegionResult | null;
+  isDetecting: boolean;
+  onRefresh?: () => void;
+  isDark: boolean;
+}> = ({ egress, isDetecting, onRefresh, isDark }) => {
+  const { t, language } = useTranslation();
+  const regions = useEgressRegionStore((st) => st.antigravityRegions);
+  const isEn = language === 'en-US';
+  const shortCode = egressShortCode(egress);
+  const fullRegion = formatEgressCountryDisplay(egress, isEn);
+  const availability = egressAvailability(egress, regions?.countries);
+  const restricted = availability === 'unlisted';
+
+  const tooltipText = fullRegion
+    ? t(
+        restricted ? 'accountsGlobalEgressRestrictedTooltip' : 'accountsGlobalEgressTooltip',
+        { region: fullRegion },
+      ) + (availability === 'unknown' ? t('accountsEgressAvailabilityUnknown') : restricted ? '' : t('accountsEgressAvailabilityListed'))
+      + (regions?.error && regions.checked_at ? t('accountsEgressCached') : '')
+    : t('accountsGlobalEgressUnknownTooltip');
+
+  const badgeStyle = restricted
+    ? {
+        backgroundColor: `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${isDark ? 42 : 78}%, transparent)`,
+        borderColor: `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 45 : 32}%, transparent)`,
+        color: 'var(--studio-status-on-error-container, #7F1D1D)',
+      }
+    : {
+        ...neutralChipStyle(isDark, { dark: 35, light: 50 }),
+        color: 'var(--md-sys-color-on-surface, #0F172A)',
+      };
+
+  return (
+    <StudioTooltip text={tooltipText}>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={isDetecting || !onRefresh}
+        aria-label={tooltipText}
+        className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[12px] transition-colors hover:brightness-[0.98] disabled:cursor-wait"
+        style={badgeStyle}
+      >
+        {isDetecting ? (
+          <Loader2 size={12} className="shrink-0 animate-spin opacity-75" />
+        ) : (
+          <Globe size={12} className="shrink-0 opacity-75" />
+        )}
+        <span
+          className="font-medium"
+          style={{
+            color: restricted
+              ? 'var(--studio-status-on-error-container, #7F1D1D)'
+              : 'var(--md-sys-color-on-surface-variant, #475569)',
+          }}
+        >
+          {t('accountsGlobalEgressPrefix')}
+        </span>
+        <span className="font-mono font-bold">
+          {isDetecting && !shortCode ? '...' : shortCode || '--'}
+        </span>
+      </button>
+    </StudioTooltip>
+  );
+};
+
 /**
  * 账号页调度状态栏
  *
@@ -335,27 +409,20 @@ export interface AccountPoolDashboardProps {
   onSelectModelTab?: (tab: AccountModelTab) => void;
   geminiCount?: number;
   claudeCount?: number;
+  globalEgress?: EgressRegionResult | null;
+  isDetectingGlobalEgress?: boolean;
+  onRefreshEgress?: () => void;
   isDark: boolean;
   containerWidth?: number;
 }
 
-export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
-  accounts,
-  totalAccountCount,
-  poolAccountCount,
-  relayDisableReason,
-  quotas,
-  relayConfig,
-  onOpenSettings,
-  onToggleEnabled,
-  onSelectStrategy,
-  onUpdateCandidateMinPercent,
-  modelTab,
-  onSelectModelTab,
-  geminiCount,
-  claudeCount,
-  isDark,
-}) => {
+export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props) => {
+  const {
+    accounts, totalAccountCount, poolAccountCount, relayDisableReason, quotas, relayConfig,
+    onOpenSettings, onToggleEnabled, onSelectStrategy, onUpdateCandidateMinPercent, modelTab,
+    onSelectModelTab, geminiCount, claudeCount, globalEgress = null,
+    isDetectingGlobalEgress = false, onRefreshEgress, isDark,
+  } = props;
   const { t } = useTranslation();
 
   const summaries = useMemo(
@@ -378,7 +445,6 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   const disabledTooltip = effectiveDisableReason
     ? t(relayDisableReasonTooltipKey(effectiveDisableReason))
     : '';
-
   const offHintText =
     effectiveDisableReason === 'no_accounts' || effectiveDisableReason === 'single_account'
       ? t('accountsPoolNeedMoreAccountsHint')
@@ -412,11 +478,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
 
       {relayEnabled ? (
         <>
-          <PoolStrategySelector
-            relayConfig={relayConfig}
-            onSelectStrategy={onSelectStrategy}
-            isDark={isDark}
-          />
+          <PoolStrategySelector relayConfig={relayConfig} onSelectStrategy={onSelectStrategy} isDark={isDark} />
           <PoolThresholdBadge
             relayConfig={relayConfig}
             onUpdateCandidateMinPercent={onUpdateCandidateMinPercent}
@@ -443,7 +505,13 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
         </>
       )}
 
-      <div className="ml-auto max-w-full">
+      <div className="ml-auto flex max-w-full items-center gap-1.5">
+        <GlobalEgressBadge
+          egress={globalEgress}
+          isDetecting={isDetectingGlobalEgress}
+          onRefresh={onRefreshEgress}
+          isDark={isDark}
+        />
         <PoolQuotaAction summaries={summaries} modelTab={modelTab} isDark={isDark} />
       </div>
     </div>

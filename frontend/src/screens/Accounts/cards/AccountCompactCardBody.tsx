@@ -10,6 +10,7 @@ import {
   type AccountCardState,
 } from '../../../domain/quota/types';
 import { AccountEmailCopyButton } from './AccountCardBadges';
+import { AccountAssetBelt } from './AccountAssetBelt';
 import { AccountCardActionsCluster } from './AccountCardActionsCluster';
 import { AccountCardFooterStatus } from './AccountCardFooterStatus';
 import { CompactQuotaBar } from './AccountQuotaViews';
@@ -33,7 +34,21 @@ export const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = (pr
       {/* 2. 紧凑配额条列表 / 异常卡片 */}
       {renderCompactQuota(props)}
 
-      {/* 3. Footer: 刷新时间 + 下次倒计时 + 切换/刷新/更多操作 */}
+      {/* 3. 紧凑底部资产与备注腰带 */}
+      <AccountAssetBelt
+        accountId={props.vm.account.id}
+        bankedResetSummary={props.vm.bankedResetSummary}
+        proxy={props.vm.proxy}
+        proxyEgress={props.state.proxyEgress}
+        customNote={props.vm.account.customNote}
+        isDark={props.vm.isDark}
+        compact
+        onOpenBankedResets={props.actions.onOpenBankedResets}
+        onConfigureProxy={props.actions.onConfigureProxy}
+        onEditNote={props.actions.onEditNote}
+      />
+
+      {/* 4. Footer: 刷新时间 + 下次倒计时 + 切换/刷新/更多操作 */}
       {renderCompactFooter(props)}
     </div>
   );
@@ -220,7 +235,6 @@ function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: Acco
     >
       <AccountCardFooterStatus
         accountId={account.id}
-        customNote={account.customNote}
         operationFeedback={operationFeedback}
         syncTimeText={formatCompactSyncTime(timeStr)}
         syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
@@ -229,7 +243,6 @@ function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: Acco
         quotaRefreshState={quotaRefreshState}
         isRefreshingNow={isRefreshingNow}
         compact
-        onEditNote={actions.onEditNote}
       />
 
       <AccountCardActionsCluster

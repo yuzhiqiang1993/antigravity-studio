@@ -156,6 +156,9 @@ func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe
 		Warning:         outcome.warning,
 		Error:           outcome.err,
 	}
+	if result.Success && strings.TrimSpace(probe.BaseURL) == "" {
+		detectOutboundProxyEgressRegion(ctx, proxyURL, result)
+	}
 	if result.Success || proxyURL == nil || !directDiagnosticAllowed(cfg) {
 		return result
 	}
@@ -170,6 +173,23 @@ func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe
 		result.Error += "；直连同样不可用：" + direct.err
 	}
 	return result
+}
+
+func detectOutboundProxyEgressRegion(ctx context.Context, proxyURL *url.URL, result *model.OutboundProxyTestResult) {
+	if result == nil {
+		return
+	}
+	egressCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	client := outboundProbeClient(proxyURL)
+	if tr, ok := client.Transport.(*http.Transport); ok {
+		defer tr.CloseIdleConnections()
+	}
+	egress := DetectEgressRegion(egressCtx, client)
+	if egress != nil && egress.Error == "" {
+		result.RegionCode = egress.RegionCode
+		result.CountryName = egress.CountryName
+	}
 }
 
 // directDiagnosticAllowed 判断是否允许为诊断补测直连。

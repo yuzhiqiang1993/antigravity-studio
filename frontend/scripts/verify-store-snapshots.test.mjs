@@ -8,6 +8,7 @@ import { StudioEvents } from '../src/ipc/events.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
+import { useEgressRegionStore } from '../src/stores/useEgressRegionStore.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { useHostCdpStore, bindHostCdpEvents } from '../src/stores/useHostCdpStore.ts';
@@ -18,7 +19,7 @@ import { useOfficialCatalogSource } from '../src/screens/Models/hooks/useOfficia
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
-const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore];
+const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore];
 const initialStates = stores.map((store) => store.getState());
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
@@ -1145,4 +1146,42 @@ test('overview store syncs local Gemini API Key state from events and full fetch
   await store().fetchHosts();
   assert.equal(store().hosts[0].local_gemini_api_key_active, true);
   assert.equal(store().hosts[0].local_gemini_api_key_source, 'runtime');
+});
+
+
+test('account egress ignores superseded probes after proxy authentication changes or removal', async () => {
+  const probe = useEgressRegionStore.getState;
+  const account = (password) => ({ id: 'account-a', proxy_config: {
+    enabled: true, protocol: 'http', host: 'proxy.example.invalid', port: 8080, username: 'user', password,
+  } });
+  const region = (region_code) => ({ 'account-a': { region_code, country_name: region_code, checked_at: 1 } });
+  const old = deferred();
+  const next = deferred();
+  const last = deferred();
+  const requests = [old, next, last];
+  const received = [];
+  StudioApi.detectAccountProxyEgressRegions = (configs) => {
+    received.push(configs['account-a'].password);
+    return requests.shift().promise;
+  };
+
+  useAccountStore.setState({ accounts: [account('old')] });
+  const first = probe().detectAccountProxyEgress();
+  assert.equal(probe().detectAccountProxyEgress(), first);
+  useAccountStore.setState({ accounts: [account('new')] });
+  const second = probe().detectAccountProxyEgress();
+  assert.deepEqual(received, ['old', 'new']);
+  next.resolve(region('JP'));
+  await second;
+  old.resolve(region('US'));
+  await first;
+  assert.equal(probe().accountEgressById['account-a'].result.region_code, 'JP');
+
+  const third = probe().detectAccountProxyEgress();
+  useAccountStore.setState({ accounts: [] });
+  await probe().detectAccountProxyEgress();
+  last.resolve(region('JP'));
+  await third;
+  assert.deepEqual(probe().accountEgressById, {});
+  assert.equal(probe().isDetectingAccounts, false);
 });

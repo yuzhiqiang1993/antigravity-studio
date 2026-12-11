@@ -25,7 +25,7 @@ const isSameTokens = (a?: AccountInfo['tokens'], b?: AccountInfo['tokens']): boo
   );
 };
 
-const isSameProxyConfig = (
+export const isSameProxyConfig = (
   a?: AccountInfo['proxy_config'] | null,
   b?: AccountInfo['proxy_config'] | null,
 ): boolean => {

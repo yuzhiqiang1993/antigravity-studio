@@ -4,16 +4,14 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import {
-  isProxyValid,
   type AccountCardActions,
   type AccountCardState,
 } from '../../../domain/quota/types';
 import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,
-  BankedResetBadge,
-  ProxyConfigBadge,
 } from './AccountCardBadges';
+import { AccountAssetBelt } from './AccountAssetBelt';
 import { AccountCardActionsCluster } from './AccountCardActionsCluster';
 import { AccountCardFooterStatus } from './AccountCardFooterStatus';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
@@ -48,7 +46,18 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
         </>
       )}
 
-      {/* 3. 底部元数据与操作栏 */}
+      {/* 3. 底部资产腰带 + 元数据与操作栏 */}
+      <AccountAssetBelt
+        accountId={props.vm.account.id}
+        bankedResetSummary={props.vm.bankedResetSummary}
+        proxy={props.vm.proxy}
+        proxyEgress={props.state.proxyEgress}
+        customNote={props.vm.account.customNote}
+        isDark={props.vm.isDark}
+        onOpenBankedResets={props.actions.onOpenBankedResets}
+        onConfigureProxy={props.actions.onConfigureProxy}
+        onEditNote={props.actions.onEditNote}
+      />
       {renderCardActions(props)}
     </div>
   );
@@ -144,8 +153,8 @@ function resolveAnomalyPanelAction(
 }
 
 function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
-  const { actions, onOpenAnomaly, vm } = props;
-  const { anomaly, anomalyTone, isDark, proxy, t } = vm;
+  const { onOpenAnomaly, vm } = props;
+  const { anomaly, anomalyTone, isDark, t } = vm;
   if (!anomaly) return null;
 
   const isErrorTone = anomalyTone === 'error';
@@ -201,15 +210,6 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
                 {anomaly.title}
               </span>
             </div>
-            {isProxyValid(proxy) && proxy && (
-              <ProxyConfigBadge
-                protocol={proxy.protocol}
-                host={proxy.host}
-                port={proxy.port}
-                isDark={isDark}
-                onConfigureProxy={actions.onConfigureProxy}
-              />
-            )}
           </div>
 
           <p
@@ -252,7 +252,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 }
 
 function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCardBodyProps) {
-  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges, proxy, bankedResetSummary } = vm;
+  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges } = vm;
   const { modelTab } = state;
   return (
     <RingQuotaMatrixBlock
@@ -270,23 +270,6 @@ function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCar
         hasRuntimeBadges ? (
           <>
             {currentRuntimeBadges}
-            {bankedResetSummary.activeCount > 0 && (
-              <BankedResetBadge
-                claimableCount={bankedResetSummary.claimableCount}
-                activeCount={bankedResetSummary.activeCount}
-                isDark={isDark}
-                onClick={actions.onOpenBankedResets}
-              />
-            )}
-            {isProxyValid(proxy) && proxy && (
-              <ProxyConfigBadge
-                protocol={proxy.protocol}
-                host={proxy.host}
-                port={proxy.port}
-                isDark={isDark}
-                onConfigureProxy={actions.onConfigureProxy}
-              />
-            )}
             {anomaly != null && (
               <AccountAnomalyBadge anomaly={anomaly} isDark={isDark} onClick={onOpenAnomaly || (() => { })} />
             )}
@@ -339,10 +322,9 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
   const { account, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
   const { quotaRefreshState } = state;
   return (
-    <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between gap-2">
+    <div className="flex h-[30px] w-full shrink-0 items-center justify-between gap-2">
       <AccountCardFooterStatus
         accountId={account.id}
-        customNote={account.customNote}
         operationFeedback={operationFeedback}
         syncTimeText={timeStr}
         syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
@@ -350,7 +332,6 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
         feedbackColor={feedbackColor}
         quotaRefreshState={quotaRefreshState}
         isRefreshingNow={isRefreshingNow}
-        onEditNote={actions.onEditNote}
       />
 
       <AccountCardActionsCluster

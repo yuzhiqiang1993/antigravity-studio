@@ -1,8 +1,11 @@
 import { StudioService } from "../../mygo";
 import { currentWindow, isMyGo } from "mygo-runtime";
 import type {
+  AccountProxyConfig,
   AppConfig,
   AppInfo,
+  AntigravityRegions,
+  EgressRegionResult,
   NetworkDiagnosis,
   OutboundProxyConfig,
   OutboundProxyInspection,
@@ -68,6 +71,17 @@ export const systemApi = {
 
   testOutboundProxy: async (cfg: OutboundProxyConfig): Promise<OutboundProxyTestResult | null> => {
     return await StudioService.testOutboundProxy(cfg);
+  },
+
+  getAntigravityRegions: (force: boolean): Promise<AntigravityRegions> =>
+    StudioService.getAntigravityRegions(force),
+
+  detectGlobalEgressRegion: async (): Promise<EgressRegionResult | null> => {
+    return await StudioService.detectGlobalEgressRegion();
+  },
+
+  detectAccountProxyEgressRegions: async (expected: Record<string, AccountProxyConfig>): Promise<Record<string, EgressRegionResult>> => {
+    return (await StudioService.detectAccountProxyEgressRegions(expected)) ?? {};
   },
 
   /** 获取当前上游代理节点与官方模型目录健康状态快照。 */

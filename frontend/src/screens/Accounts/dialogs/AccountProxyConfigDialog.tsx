@@ -8,6 +8,7 @@ import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { AccountProxyConfig } from '../../../domain/quota/types';
+import { formatEgressCountryDisplay } from '../../../domain/quota/egressRegions';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialogSave } from './AccountDialogButtons';
 
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
@@ -25,6 +26,8 @@ export interface AccountProxyTestResult {
   latencyMs: number;
   warning?: string | null;
   error?: string | null;
+  regionCode?: string | null;
+  countryName?: string | null;
 }
 
 export interface AccountProxyConfigDialogProps {
@@ -149,7 +152,8 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
 function useProxyDraft(
   { account, onTestProxy }: AccountProxyConfigDialogProps
 ) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const isEn = language === 'en-US';
   const initial = account.proxy_config as AccountProxyConfig | null | undefined;
 
   const [isCustomMode, setIsCustomMode] = useState(initial?.enabled === true);
@@ -194,15 +198,22 @@ function useProxyDraft(
     setTestResult(null);
     try {
       const result = await onTestProxy(buildProxyPayload());
+      const egressLabel = formatEgressCountryDisplay(
+        { region_code: result.regionCode, country_name: result.countryName },
+        isEn,
+      );
+      const egressSuffix = egressLabel
+        ? t('accountsProxyEgressTooltipSuffix', { region: egressLabel })
+        : '';
       if (result.success && !result.warning) {
         setTestResult({
           status: 'success',
-          text: `${t('accountsProxyTestSuccess')} (${result.latencyMs}ms)`,
+          text: `${t('accountsProxyTestSuccess')} (${result.latencyMs}ms)${egressSuffix}`,
         });
       } else if (result.success && result.warning) {
         setTestResult({
           status: 'warning',
-          text: `${result.warning} (${result.latencyMs}ms)`,
+          text: `${result.warning} (${result.latencyMs}ms)${egressSuffix}`,
         });
       } else {
         setTestResult({
