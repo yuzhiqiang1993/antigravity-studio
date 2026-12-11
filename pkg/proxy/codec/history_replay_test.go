@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -107,5 +108,53 @@ func TestHistoryReplayScopeAndToolTurn(t *testing.T) {
 				t.Fatalf("reasoning provenance: %+v", req.Messages)
 			}
 		})
+	}
+}
+
+func TestResponsesReplayIdentityAndGeneration(t *testing.T) {
+	const args = `{"n":9007199254740993}`
+	scope := [32]byte{1}
+	var cache ResponsesReasoningCache
+	generation := cache.Begin("s", scope, true)
+	bundle := ResponsesReasoningBundle{CallID: "one", ToolName: "lookup", CanonicalArgs: args,
+		PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "first"}}}
+	store := func() { cache.Store("s", scope, []ResponsesReasoningBundle{bundle}, generation) }
+	check := func(id, rawArgs string, synthetic, want bool) {
+		t.Helper()
+		req := &NeutralRequest{Messages: []NeutralMessage{{Role: NeutralRoleAssistant, Contents: []NeutralContent{{
+			Kind: NeutralContentToolCall, ToolName: "lookup", ToolCallID: id, Arguments: rawArgs, syntheticCallID: synthetic,
+		}}}}}
+		cache.Attach(req, "s", scope, generation)
+		if got := len(req.ResponsesReplay) > 0; got != want {
+			t.Fatalf("id=%q args=%q synthetic=%t replay=%t, want %t", id, rawArgs, synthetic, got, want)
+		}
+	}
+	store()
+	check("one", args, false, true)
+	check("different", args, false, false)
+	check("one", `{"n":9007199254740992}`, false, false)
+	check("generated", args, true, true)
+	bundle.CallID = "two"
+	store()
+	check("generated", args, true, false)
+	check("two", args, false, true)
+	cache.Clear()
+	store()
+	generation = cache.Begin("s", scope, true)
+	check("two", args, false, false)
+	store()
+	cache.Begin("s", scope, false)
+	check("two", args, false, false)
+	store()
+	cache.Begin("s", [32]byte{2}, true)
+	check("two", args, false, false)
+}
+
+func TestResponsesObserverDropsOversizedTurn(t *testing.T) {
+	obs := NewResponsesReasoningObserver()
+	obs.Observe(NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: map[string]any{"encrypted_content": "short"}})
+	obs.Observe(NeutralChunk{Kind: NeutralChunkToolCall, ToolID: "call", ToolName: "lookup", ArgsText: strings.Repeat("a", maxResponsesObservationBytes), IsComplete: true})
+	if bundles := obs.Bundles(); len(bundles) != 0 || !obs.disabled || len(obs.pendingPrefix) != 0 || obs.firstTool != nil {
+		t.Fatal("超限调用仍保留加密推理状态")
 	}
 }

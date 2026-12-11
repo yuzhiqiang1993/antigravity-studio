@@ -10,56 +10,95 @@ import (
 
 // OpenAI Responses 请求体构造。
 //
-// input 数组（message / function_call / function_call_output）、instructions、
-// 扁平化工具定义与 max_output_tokens。
+// input 数组（首条系统消息 / message / function_call / function_call_output / 加密推理回放）、
+// store=false、reasoning.effort、扁平化工具定义、allowed_tools 与 max_output_tokens。
 
 var responsesProtectedKeys = map[string]struct{}{
-	"model":             {},
-	"input":             {},
-	"instructions":      {},
-	"tools":             {},
-	"stream":            {},
-	"max_output_tokens": {},
+	"model":               {},
+	"input":               {},
+	"instructions":        {},
+	"tools":               {},
+	"tool_choice":         {},
+	"parallel_tool_calls": {},
+	"stream":              {},
+	"store":               {},
+	"reasoning":           {},
+	"include":             {},
+	"prompt_cache_key":    {},
+	"max_output_tokens":   {},
 }
 
-// BuildOpenAIResponsesRequestBody 构造 Responses 上游请求体。
+// BuildOpenAIResponsesRequestBody 构造 OpenAI Responses 上游请求体。
 func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecution, diag *model.DiagnosticCollector) ([]byte, error) {
-	input := make([]any, 0, len(req.Messages))
-	for _, message := range req.Messages {
-		items, err := encodeResponsesMessage(message)
+	input := make([]any, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
+	if req.OfficialOpenAI && req.SystemPrompt != "" {
+		systemRole := "system"
+		if req.PreferDeveloperRole {
+			systemRole = "developer"
+		}
+		input = append(input, map[string]any{"role": systemRole, "content": req.SystemPrompt})
+	}
+	updateRole := "user"
+	if req.OfficialOpenAI || req.PreferDeveloperRole {
+		updateRole = "developer"
+	}
+	appendUpdate := func(text string) {
+		input = append(input, map[string]any{"role": updateRole, "content": text})
+	}
+	nextUpdate := 0
+	for msgIdx, message := range req.Messages {
+		if message.Role != NeutralRoleTool {
+			nextUpdate = applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, msgIdx, appendUpdate)
+		}
+		items, err := encodeResponsesMessage(message, msgIdx, req.ResponsesReplay)
 		if err != nil {
 			return nil, err
 		}
 		input = append(input, items...)
 	}
+	applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendUpdate)
 
 	body := map[string]any{
 		"model":  req.TargetModelID,
 		"input":  input,
+		"store":  false,
 		"stream": req.Stream,
 	}
-	if req.SystemPrompt != "" {
+	if !req.OfficialOpenAI && req.SystemPrompt != "" {
 		body["instructions"] = req.SystemPrompt
 	}
 	if exec != nil {
 		if exec.Temperature != nil {
 			body["temperature"] = *exec.Temperature
 		}
+		if exec.TopP != nil {
+			body["top_p"] = *exec.TopP
+		}
 		if exec.MaxTokens != nil {
 			body["max_output_tokens"] = *exec.MaxTokens
+		}
+		if effort := reasoningEffortOf(exec); effort != "" {
+			body["reasoning"] = map[string]any{"effort": effort}
 		}
 	} else {
 		if req.Temperature != nil {
 			body["temperature"] = *req.Temperature
 		}
+		if req.TopP != nil {
+			body["top_p"] = *req.TopP
+		}
 		if req.MaxTokens != nil {
 			body["max_output_tokens"] = *req.MaxTokens
 		}
 	}
-
-	if tools := buildResponsesTools(req.Tools, diag); len(tools) > 0 {
-		body["tools"] = tools
+	if req.OfficialOpenAI {
+		body["include"] = []string{"reasoning.encrypted_content"}
+		if req.PromptCacheKey != "" {
+			body["prompt_cache_key"] = req.PromptCacheKey
+		}
 	}
+
+	applyResponsesTools(body, req, diag)
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, responsesProtectedKeys)
 
@@ -70,8 +109,74 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 	return raw, nil
 }
 
+func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.DiagnosticCollector) {
+	allTools := buildResponsesTools(req.Tools, diag)
+	if len(allTools) == 0 {
+		return
+	}
+	choice := req.ToolChoice
+	if req.SingleToolCall || req.HasStrippedToolIDs {
+		body["parallel_tool_calls"] = false
+	}
+	if choice == nil {
+		body["tools"] = allTools
+		return
+	}
+	if choice.Mode == NeutralToolChoiceNone {
+		body["tools"] = allTools
+		body["tool_choice"] = "none"
+		return
+	}
+	if choice.Mode == NeutralToolChoiceTool && choice.ToolName != "" {
+		body["tools"] = allTools
+		body["tool_choice"] = map[string]any{"type": "function", "name": choice.ToolName}
+		return
+	}
+	mode := "auto"
+	if choice.Mode == NeutralToolChoiceRequired {
+		mode = "required"
+	}
+	if len(choice.AllowedNames) > 0 && len(choice.AllowedNames) < countFunctionTools(req.Tools) {
+		if req.OfficialOpenAI {
+			allowedRefs := make([]any, 0, len(choice.AllowedNames))
+			for _, name := range choice.AllowedNames {
+				allowedRefs = append(allowedRefs, map[string]any{"type": "function", "name": name})
+			}
+			body["tools"] = allTools
+			body["tool_choice"] = map[string]any{
+				"type":  "allowed_tools",
+				"mode":  mode,
+				"tools": allowedRefs,
+			}
+			return
+		}
+		filtered := buildResponsesTools(filterToolsByAllowedNames(req.Tools, choice), diag)
+		if len(filtered) > 0 {
+			body["tools"] = filtered
+			if mode == "required" {
+				body["tool_choice"] = "required"
+			}
+			return
+		}
+	}
+	body["tools"] = allTools
+	if mode == "required" {
+		body["tool_choice"] = "required"
+	}
+}
+
+func countFunctionTools(tools []NeutralToolDefinition) int {
+	count := 0
+	for _, t := range tools {
+		if t.Kind == "" || t.Kind == NeutralToolFunction {
+			count++
+		}
+	}
+	return count
+}
+
 // encodeResponsesMessage 把单条中立消息编码为 Responses input 条目。
-func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
+func encodeResponsesMessage(message NeutralMessage, msgIdx int, replay map[string][]map[string]any) ([]any, error) {
 	if result := firstToolResult(message.Contents); result != nil {
 		return []any{map[string]any{
 			"type":    "function_call_output",
@@ -88,7 +193,7 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 	reasonings := make([]any, 0, 1)
 	toolCalls := make([]any, 0, 1)
 	content := make([]any, 0, 2)
-	for _, block := range message.Contents {
+	for partIdx, block := range message.Contents {
 		switch block.Kind {
 		case NeutralContentText:
 			if block.Text == "" {
@@ -121,11 +226,16 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 				"content": []any{},
 			})
 		case NeutralContentToolCall:
+			if replayItems := replay[fmt.Sprintf("%d:%d", msgIdx, partIdx)]; len(replayItems) > 0 {
+				for _, item := range replayItems {
+					toolCalls = append(toolCalls, cloneJSONObject(item))
+				}
+			}
 			toolCalls = append(toolCalls, map[string]any{
 				"type":      "function_call",
 				"call_id":   block.ToolCallID,
 				"name":      block.ToolName,
-				"arguments": block.Arguments,
+				"arguments": CanonicalJSONString(block.Arguments),
 			})
 		}
 	}
@@ -145,12 +255,13 @@ func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCo
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		parameters := normalizeToolParameters(tool.Name, tool.Parameters, model.ProtocolOpenAIResponses, diag)
+		parameters := normalizeToolDefinitionParameters(tool, model.ProtocolOpenAIResponses, diag)
 		result = append(result, map[string]any{
 			"type":        "function",
 			"name":        tool.Name,
 			"description": tool.Description,
 			"parameters":  parameters,
+			"strict":      false,
 		})
 	}
 	return result

@@ -38,6 +38,7 @@ type GeminiStreamEncoder struct {
 	// cloudCode 为 true 时（/v1internal 路径）输出 {"response": {...}} 信封。
 	cloudCode    bool
 	modelVersion string
+	responseID   string
 
 	pendingTools      map[int]*geminiPendingStreamTool
 	bufferedToolBytes int
@@ -68,6 +69,9 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 	case NeutralChunkMetadata:
 		if chunk.ModelID != "" {
 			e.modelVersion = chunk.ModelID
+		}
+		if chunk.ResponseID != "" {
+			e.responseID = chunk.ResponseID
 		}
 		return nil
 
@@ -170,6 +174,9 @@ func (e *GeminiStreamEncoder) Finish() []string {
 	if e.modelVersion != "" {
 		payload["modelVersion"] = e.modelVersion
 	}
+	if e.responseID != "" {
+		payload["responseId"] = e.responseID
+	}
 	if e.usage != nil {
 		payload["usageMetadata"] = geminiUsageMetadata(e.usage)
 	}
@@ -209,6 +216,9 @@ func (e *GeminiStreamEncoder) candidatePayload(index int, parts []any, extra map
 	}
 	if e.modelVersion != "" {
 		payload["modelVersion"] = e.modelVersion
+	}
+	if e.responseID != "" {
+		payload["responseId"] = e.responseID
 	}
 	for key, value := range extra {
 		payload[key] = value
@@ -319,6 +329,9 @@ func (e *GeminiStreamEncoder) errorFrames(chunk NeutralChunk) []string {
 	}
 	if e.modelVersion != "" {
 		payload["modelVersion"] = e.modelVersion
+	}
+	if e.responseID != "" {
+		payload["responseId"] = e.responseID
 	}
 	frames := []string{e.sse(payload)}
 	if !e.cloudCode {

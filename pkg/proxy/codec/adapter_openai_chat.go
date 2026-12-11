@@ -16,11 +16,13 @@ import (
 //
 // 协议骨架字段（model / messages / stream / tools）一旦被覆盖会破坏整条链路。
 var openAIChatProtectedKeys = map[string]struct{}{
-	"model":       {},
-	"messages":    {},
-	"stream":      {},
-	"tools":       {},
-	"tool_choice": {},
+	"model":                 {},
+	"messages":              {},
+	"stream":                {},
+	"tools":                 {},
+	"tool_choice":           {},
+	"max_completion_tokens": {},
+	"prompt_cache_key":      {},
 }
 
 // BuildOpenAIChatRequestBody 构造 OpenAI Chat 上游请求体。
@@ -34,11 +36,18 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 
-	messages := make([]any, 0, len(req.Messages)+1)
+	messages := make([]any, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
 	if req.SystemPrompt != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": req.SystemPrompt})
 	}
-	for _, message := range req.Messages {
+	appendChatUpdate := func(text string) {
+		messages = append(messages, map[string]any{"role": "user", "content": text})
+	}
+	nextUpdate := 0
+	for msgIdx, message := range req.Messages {
+		if message.Role != NeutralRoleTool {
+			nextUpdate = applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, msgIdx, appendChatUpdate)
+		}
 		encoded, err := encodeOpenAIChatMessage(message)
 		if err != nil {
 			return nil, err
@@ -47,7 +56,16 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 			messages = append(messages, encoded)
 		}
 	}
+	applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendChatUpdate)
 	body["messages"] = messages
+
+	maxTokensField := "max_tokens"
+	if req.OfficialOpenAI {
+		maxTokensField = "max_completion_tokens"
+		if req.PromptCacheKey != "" {
+			body["prompt_cache_key"] = req.PromptCacheKey
+		}
+	}
 
 	// 参数以执行解析结果为准（已包含推理档位映射与客户端覆盖）
 	if exec != nil {
@@ -55,7 +73,7 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 			body["temperature"] = *exec.Temperature
 		}
 		if exec.MaxTokens != nil {
-			body["max_tokens"] = *exec.MaxTokens
+			body[maxTokensField] = *exec.MaxTokens
 		}
 		if exec.TopP != nil {
 			body["top_p"] = *exec.TopP
@@ -68,15 +86,21 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 			body["temperature"] = *req.Temperature
 		}
 		if req.MaxTokens != nil {
-			body["max_tokens"] = *req.MaxTokens
+			body[maxTokensField] = *req.MaxTokens
 		}
 		if req.TopP != nil {
 			body["top_p"] = *req.TopP
 		}
 	}
 
-	if tools := buildOpenAIChatTools(req.Tools, diag); len(tools) > 0 {
+	filteredTools := filterToolsByAllowedNames(req.Tools, req.ToolChoice)
+	if tools := buildOpenAIChatTools(filteredTools, diag); len(tools) > 0 {
 		body["tools"] = tools
+		if choice := openAIChatToolChoice(req.ToolChoice); choice != nil {
+			body["tool_choice"] = choice
+		}
+	} else if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone && len(req.Tools) > 0 {
+		body["tool_choice"] = "none"
 	}
 
 	// 托管搜索工具映射为 web_search_options
@@ -213,7 +237,7 @@ func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticC
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		params := normalizeToolParameters(tool.Name, tool.Parameters, model.ProtocolOpenAIChatCompletions, diag)
+		params := normalizeToolDefinitionParameters(tool, model.ProtocolOpenAIChatCompletions, diag)
 		result = append(result, map[string]any{
 			"type": "function",
 			"function": map[string]any{
@@ -224,6 +248,58 @@ func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticC
 		})
 	}
 	return result
+}
+
+func openAIChatToolChoice(choice *NeutralToolChoice) any {
+	if choice == nil {
+		return nil
+	}
+	switch choice.Mode {
+	case NeutralToolChoiceNone:
+		return "none"
+	case NeutralToolChoiceRequired:
+		return "required"
+	case NeutralToolChoiceTool:
+		if choice.ToolName != "" {
+			return map[string]any{
+				"type":     "function",
+				"function": map[string]any{"name": choice.ToolName},
+			}
+		}
+	}
+	return nil
+}
+
+func filterToolsByAllowedNames(tools []NeutralToolDefinition, choice *NeutralToolChoice) []NeutralToolDefinition {
+	if choice == nil || len(choice.AllowedNames) == 0 {
+		return tools
+	}
+	allowed := make(map[string]struct{}, len(choice.AllowedNames))
+	for _, name := range choice.AllowedNames {
+		allowed[name] = struct{}{}
+	}
+	filtered := make([]NeutralToolDefinition, 0, len(tools))
+	for _, tool := range tools {
+		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
+			filtered = append(filtered, tool)
+			continue
+		}
+		if _, ok := allowed[tool.Name]; ok {
+			filtered = append(filtered, tool)
+		}
+	}
+	return filtered
+}
+
+func applyHistoryUpdatesAt(next int, updates []NeutralHistoryUpdate, boundary int, emit func(string)) int {
+	for next < len(updates) && updates[next].AfterIndex <= boundary {
+		// 连续工具结果期间跳过的边界在本次一起补发。
+		if updates[next].Text != "" {
+			emit(updates[next].Text)
+		}
+		next++
+	}
+	return next
 }
 
 // reasoningEffortOf 从执行解析结果提取 reasoning_effort。

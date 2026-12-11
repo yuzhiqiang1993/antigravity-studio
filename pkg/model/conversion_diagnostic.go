@@ -25,14 +25,16 @@ const (
 
 // DiagnosticCodes 诊断编码常量。
 const (
-	DiagnosticAnthropicSamplingStripped   = "ANTHROPIC_SAMPLING_STRIPPED"
-	DiagnosticClaudeBudgetClamped         = "CLAUDE_BUDGET_CLAMPED"
-	DiagnosticGeminiBudgetClamped         = "GEMINI_BUDGET_CLAMPED"
-	DiagnosticResponsesNamespaceFlattened = "RESPONSES_NAMESPACE_FLATTENED"
-	DiagnosticToolSchemaSanitized         = "TOOL_SCHEMA_SANITIZED"
-	DiagnosticUnsupportedToolType         = "UNSUPPORTED_TOOL_TYPE"
-	DiagnosticUnsupportedInputContent     = "UNSUPPORTED_INPUT_CONTENT"
-	DiagnosticHistoryReasoningStripped    = "HISTORY_REASONING_STRIPPED"
+	DiagnosticAnthropicSamplingStripped       = "ANTHROPIC_SAMPLING_STRIPPED"
+	DiagnosticClaudeBudgetClamped             = "CLAUDE_BUDGET_CLAMPED"
+	DiagnosticGeminiAttachmentCharsetFallback = "GEMINI_ATTACHMENT_CHARSET_FALLBACK"
+	DiagnosticGeminiBudgetClamped             = "GEMINI_BUDGET_CLAMPED"
+	DiagnosticResponsesNamespaceFlattened     = "RESPONSES_NAMESPACE_FLATTENED"
+	DiagnosticToolSchemaSanitized             = "TOOL_SCHEMA_SANITIZED"
+	DiagnosticUnsupportedToolType             = "UNSUPPORTED_TOOL_TYPE"
+	DiagnosticUnsupportedToolChoice           = "UNSUPPORTED_TOOL_CHOICE"
+	DiagnosticUnsupportedInputContent         = "UNSUPPORTED_INPUT_CONTENT"
+	DiagnosticHistoryReasoningStripped        = "HISTORY_REASONING_STRIPPED"
 )
 
 // ConversionDiagnostic 单条诊断记录。

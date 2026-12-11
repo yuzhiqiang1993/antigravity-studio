@@ -1,7 +1,9 @@
 package proxy_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,7 +65,9 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	responsesItems := arrayField(t, responsesBody["input"], "input")
-	if len(responsesItems) != 3 || objectField(t, responsesItems[0], "answer")["role"] != "assistant" || strings.Contains(string(responsesRaw), `"type":"reasoning"`) {
+	if responsesBody["instructions"] != "use tools carefully" || len(responsesItems) != 3 ||
+		objectField(t, responsesItems[0], "answer")["role"] != "assistant" ||
+		strings.Contains(string(responsesRaw), `"type":"reasoning"`) {
 		t.Fatalf("Responses input must preserve answer/tools without foreign reasoning: %+v", responsesItems)
 	}
 	withoutThinking := strings.Replace(inbound, `{"type":"thinking","thinking":"look it up"},`, "", 1)
@@ -81,7 +85,11 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := arrayField(t, output["input"], "input")
-	if output["instructions"] != "use tools carefully" || len(items) != 3 || objectField(t, items[1], "call")["call_id"] != "call_1" || objectField(t, items[2], "result")["call_id"] != "call_1" || objectField(t, items[2], "result")["output"] != "found" {
+	if output["instructions"] != "use tools carefully" || output["store"] != false ||
+		len(items) != 3 ||
+		objectField(t, items[1], "call")["call_id"] != "call_1" ||
+		objectField(t, items[2], "result")["call_id"] != "call_1" ||
+		objectField(t, items[2], "result")["output"] != "found" {
 		t.Errorf("Anthropic tool round trip -> Responses = %+v", output)
 	}
 	signed, err := codec.ParseInboundRequest([]byte(strings.Replace(inbound, `"thinking":"look it up"`, `"thinking":"look it up","signature":"opaque"`, 1)), false)
@@ -247,5 +255,96 @@ func TestChatSystemToAnthropicAndGemini(t *testing.T) {
 				t.Errorf("Chat system -> Gemini: %+v", output)
 			}
 		}
+	}
+}
+
+func TestHistoryUpdatesFollowAllToolResults(t *testing.T) {
+	const history = `{"messages":[{"role":"assistant","tool_calls":[{"id":"one","type":"function","function":{"name":"a","arguments":"{}"}},{"id":"two","type":"function","function":{"name":"b","arguments":"{}"}}]},{"role":"tool","tool_call_id":"one","content":"result one"},{"role":"tool","tool_call_id":"two","content":"result two"}]}`
+	req, err := codec.ParseInboundRequest([]byte(history), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HistoryUpdates = []codec.NeutralHistoryUpdate{{AfterIndex: 1, Text: "update one"}, {AfterIndex: 2, Text: "update two"}}
+	for _, protocol := range []model.ProviderProtocol{model.ProtocolOpenAIChatCompletions, model.ProtocolAnthropicMessages, model.ProtocolOpenAIResponses} {
+		t.Run(string(protocol), func(t *testing.T) {
+			for _, withFollowup := range []bool{false, true} {
+				turn := *req
+				want := []string{"result one", "result two", "update one", "update two"}
+				if withFollowup {
+					turn.Messages = append(turn.Messages, codec.NeutralMessage{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "next turn"}}})
+					want = append(want, "next turn")
+				}
+				raw, err := codec.BuildUpstreamBody(protocol, &turn, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				last := -1
+				for _, marker := range want {
+					pos := strings.Index(string(raw), marker)
+					if pos <= last || strings.Count(string(raw), marker) != 1 {
+						t.Fatalf("history marker %q missing, duplicated or out of order: %s", marker, raw)
+					}
+					last = pos
+				}
+			}
+		})
+	}
+}
+
+func TestGeminiFunctionResponsePartsShareOneUserTurn(t *testing.T) {
+	const body = `{"contents":[{"role":"model","parts":[{"functionCall":{"id":"one","name":"a"}},{"functionCall":{"id":"two","name":"b"}}]},{"role":"user","parts":[{"text":"before"},{"functionResponse":{"id":"one","name":"a","response":{},"parts":[{"text":"nested"},{"inlineData":{"mimeType":"image/png","data":"aW1n"}}]}},{"text":"between"},{"functionResponse":{"id":"two","name":"b","response":{},"parts":[{"inlineData":{"mimeType":"text/plain; charset=gbk","data":"1tDOxA=="}}]}},{"text":"after"}]}]}`
+	req, err := codec.ParseInboundRequest([]byte(body), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Messages) != 4 || req.Messages[1].Role != codec.NeutralRoleTool || req.Messages[1].ToolCallID != "one" || req.Messages[2].Role != codec.NeutralRoleTool || req.Messages[2].ToolCallID != "two" || req.Messages[3].Role != codec.NeutralRoleUser {
+		t.Fatalf("incorrect tool result/user grouping: %+v", req.Messages)
+	}
+	parts := req.Messages[3].Contents
+	if len(parts) != 6 || parts[0].Text != "before" || parts[1].Text != "nested" || parts[2].Kind != codec.NeutralContentImage || parts[2].Data != "aW1n" || parts[3].Text != "between" || parts[4].Text != "[text/plain]\n中文" || parts[5].Text != "after" {
+		t.Fatalf("user parts = %+v", parts)
+	}
+}
+
+func TestGeminiTextAttachmentDecoding(t *testing.T) {
+	for _, tt := range []struct {
+		name, charset, raw, want string
+		warning                  bool
+	}{
+		{"UTF-8 literal replacement rune", "", "�", "�", false},
+		{"UTF-16 BOM overrides declaration", "windows-1252", "\xFF\xFE\x60\x4F", "你", false},
+		{"UTF-32 BOM", "", "\x00\x00\xFE\xFF\x00\x00\x4F\x60", "你", false},
+		{"Windows-1252", "windows-1252", "\x80", "€", false},
+		{"GBK", "gbk", "\xD6\xD0", "中", false},
+		{"unknown charset", "unknown", "ok\xff", "ok�", true},
+		{"invalid UTF-8", "utf-8", "a\xffz", "a�z", true},
+		{"truncated UTF-16", "utf16le", "a\x00\x01", "a�", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mimeType := "text/plain"
+			if tt.charset != "" {
+				mimeType += "; charset=" + tt.charset
+			}
+			body := fmt.Sprintf(`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":%q,"data":%q,"displayName":"note"}}]}]}`, mimeType, base64.StdEncoding.EncodeToString([]byte(tt.raw)))
+			diag := model.NewDiagnosticCollector()
+			req, err := codec.ParseInboundRequestWithDiagnostics([]byte(body), false, diag)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := req.Messages[0].Contents[0].Text; got != "[note (text/plain)]\n"+tt.want {
+				t.Fatalf("decoded %q, want %q", got, tt.want)
+			}
+			items := diag.GetAll()
+			if tt.warning {
+				if len(items) != 1 || items[0].Severity != model.DiagnosticSeverityWarning || items[0].Code != model.DiagnosticGeminiAttachmentCharsetFallback || items[0].Path == nil || *items[0].Path != "contents[0].parts[0]" {
+					t.Fatalf("warning = %+v", items)
+				}
+			} else if len(items) != 0 {
+				t.Fatalf("unexpected warning: %+v", items)
+			}
+		})
+	}
+	if _, err := codec.ParseInboundRequest([]byte(`{"contents":[{"parts":[{"inlineData":{"mimeType":"text/plain","data":"!"}}]}]}`), false); err == nil {
+		t.Fatal("invalid base64 must fail")
 	}
 }

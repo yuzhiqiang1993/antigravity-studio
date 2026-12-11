@@ -533,3 +533,23 @@ func TestNormalizeJSONSchemaForStrictUpstreams(t *testing.T) {
 		t.Fatalf("self-referencing $ref cycle should resolve to empty object {}, got %+v", childItems)
 	}
 }
+
+func TestResponsesSnapshotAfterAnonymousDeltas(t *testing.T) {
+	w := httptest.NewRecorder()
+	ssePayload := strings.Join([]string{
+		`event: response.output_text.delta`,
+		`data: {"type":"response.output_text.delta","delta":"hello"}`,
+		``,
+		`data: {"type":"response.output_text.delta","delta":" world"}`,
+		``,
+		`event: response.completed`,
+		`data: {"type":"response.completed","response":{"id":"resp_tail","model":"gpt-5.4","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"hello world"},{"type":"refusal","refusal":"extra"}]},{"type":"message","content":[{"type":"output_text","text":"more"}]}]}}`,
+	}, "\n") + "\n"
+	_, err := sse.ConvertStream(w, strings.NewReader(ssePayload), model.ProtocolOpenAIResponses, codec.DownstreamGemini, false, "test-model", nil)
+	if err != nil {
+		t.Fatalf("ConvertStream failed: %v", err)
+	}
+	if body := w.Body.String(); strings.Count(body, "hello") != 1 || strings.Count(body, "world") != 1 || !strings.Contains(body, `"text":"extra"`) || !strings.Contains(body, `"text":"more"`) {
+		t.Fatalf("unexpected converted stream output: %s", w.Body.String())
+	}
+}

@@ -79,7 +79,8 @@ func parseOpenAIChatMessage(
 		}
 		name := stringValue(fn, "name")
 		id := stringValue(call, "id")
-		if id == "" {
+		syntheticID := id == ""
+		if syntheticID {
 			id = pending.next(name, msgIdx, callIdx)
 		}
 		args := jsonTextValue(fn, "arguments", "args")
@@ -89,10 +90,11 @@ func parseOpenAIChatMessage(
 		pending.add(name, id)
 		toolNames[id] = name
 		contents = append(contents, NeutralContent{
-			Kind:       NeutralContentToolCall,
-			ToolCallID: id,
-			ToolName:   name,
-			Arguments:  args,
+			Kind:            NeutralContentToolCall,
+			syntheticCallID: syntheticID,
+			ToolCallID:      id,
+			ToolName:        name,
+			Arguments:       args,
 		})
 	}
 
@@ -185,7 +187,8 @@ func parseResponsesInputItem(
 	case "function_call":
 		name := stringValue(item, "name")
 		id := firstStringValue([]string{"call_id", "id"}, item)
-		if id == "" {
+		syntheticID := id == ""
+		if syntheticID {
 			id = pending.next(name, itemIdx, 0)
 		}
 		args := stringValue(item, "arguments")
@@ -197,7 +200,7 @@ func parseResponsesInputItem(
 		req.Messages = append(req.Messages, NeutralMessage{
 			Role: NeutralRoleAssistant,
 			Contents: []NeutralContent{{
-				Kind: NeutralContentToolCall, ToolCallID: id, ToolName: name, Arguments: args,
+				Kind: NeutralContentToolCall, ToolCallID: id, ToolName: name, Arguments: args, syntheticCallID: syntheticID,
 			}},
 		})
 	case "function_call_output":

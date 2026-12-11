@@ -11,12 +11,13 @@ import (
 
 // NonStreamResult 保存中立非流式编解码结果与原始用量/回放信息，供上层组装 SSEMetrics。
 type NonStreamResult struct {
-	Payload         []byte
-	Usage           *NeutralUsage
-	OutputChars     int
-	ResponseModelID string
-	ResponseError   bool
-	HistoryReplay   *HistoryReplayReceipt
+	Payload            []byte
+	Usage              *NeutralUsage
+	OutputChars        int
+	ResponseModelID    string
+	ResponseError      bool
+	HistoryReplay      *HistoryReplayReceipt
+	ResponsesReasoning []ResponsesReasoningBundle
 }
 
 // ConvertNonStreamRaw 把上游非流式响应转换为下游协议响应体及元信息。
@@ -36,9 +37,11 @@ func ConvertNonStreamRaw(
 		return nil, NewConversionFailure("UPSTREAM_PROTOCOL", err)
 	}
 	replayObserver := NewHistoryReplayObserver()
+	responsesObserver := NewResponsesReasoningObserver()
 	portable := make([]NeutralChunk, 0, len(chunks))
 	for _, chunk := range chunks {
 		replayObserver.Observe(chunk)
+		responsesObserver.Observe(chunk)
 		if chunk.Kind == NeutralChunkError {
 			return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("上游响应异常: %s", chunk.ErrMessage))
 		}
@@ -63,6 +66,7 @@ func ConvertNonStreamRaw(
 	}
 	result.ResponseModelID = responseModelID
 	result.HistoryReplay = replayObserver.Receipt()
+	result.ResponsesReasoning = responsesObserver.Bundles()
 	return result, nil
 }
 
@@ -124,8 +128,9 @@ type neutralImage struct {
 }
 
 type aggregatedNeutral struct {
-	modelID string
-	text    strings.Builder
+	modelID    string
+	responseID string
+	text       strings.Builder
 	// reasoning 供 OpenAI / Anthropic / Responses 非流式聚合
 	reasoning strings.Builder
 	// geminiParts 保留逐 delta 的 parts 顺序
@@ -141,7 +146,12 @@ func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
 	for _, chunk := range chunks {
 		switch chunk.Kind {
 		case NeutralChunkMetadata:
-			agg.modelID = chunk.ModelID
+			if chunk.ModelID != "" {
+				agg.modelID = chunk.ModelID
+			}
+			if chunk.ResponseID != "" {
+				agg.responseID = chunk.ResponseID
+			}
 		case NeutralChunkText:
 			agg.text.WriteString(chunk.Text)
 			agg.geminiParts = append(agg.geminiParts, map[string]any{"text": chunk.Text})
@@ -217,6 +227,9 @@ func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, erro
 	}
 	if agg.modelID != "" {
 		payload["modelVersion"] = agg.modelID
+	}
+	if agg.responseID != "" {
+		payload["responseId"] = agg.responseID
 	}
 	if agg.usage != nil {
 		payload["usageMetadata"] = geminiUsageMetadata(agg.usage)
