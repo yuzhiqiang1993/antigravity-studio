@@ -50,6 +50,36 @@ func TestBuildUpstreamURLPresets(t *testing.T) {
 			},
 			want: "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent",
 		},
+		{
+			name: "Gemini 自定义端点带 query 流式切换 SSE",
+			provider: model.Provider{
+				Protocol:         model.ProtocolGeminiGenerateContent,
+				BaseURL:          "https://generativelanguage.googleapis.com/v1beta",
+				GenerateEndpoint: strPtr("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=secret-key"),
+			},
+			stream: true,
+			want:   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:streamGenerateContent?alt=sse&key=secret-key",
+		},
+		{
+			name: "Gemini 自定义流式端点带 query 非流式切回 generateContent",
+			provider: model.Provider{
+				Protocol:         model.ProtocolGeminiGenerateContent,
+				BaseURL:          "https://generativelanguage.googleapis.com/v1beta",
+				GenerateEndpoint: strPtr("https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key=secret-key"),
+			},
+			stream: false,
+			want:   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent?key=secret-key",
+		},
+		{
+			name: "Gemini 无占位符完整端点带 query 流式切换 SSE",
+			provider: model.Provider{
+				Protocol:         model.ProtocolGeminiGenerateContent,
+				BaseURL:          "https://generativelanguage.googleapis.com/v1beta",
+				GenerateEndpoint: strPtr("https://generativelanguage.googleapis.com/v1beta/models/fixed-model:generateContent?key=secret-key"),
+			},
+			stream: true,
+			want:   "https://generativelanguage.googleapis.com/v1beta/models/fixed-model:streamGenerateContent?alt=sse&key=secret-key",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,6 +91,30 @@ func TestBuildUpstreamURLPresets(t *testing.T) {
 				t.Fatalf("got %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestResolveBYOKRouteSkipsHiddenVariantWithoutEffectiveRuntimeID(t *testing.T) {
+	bID := "b-1"
+	cfg := model.AppConfig{
+		ConfigRevision: 5,
+		Providers:      []model.Provider{{ID: "p-1", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}},
+		ProviderModelBindings: []model.ProviderModelBinding{{
+			BindingID: bID, ProviderConfigID: "p-1", ProviderModelID: "upstream-m", Enabled: true,
+		}},
+		ModelRouteVariants: []model.ModelRouteVariant{{
+			VariantID: "v-hidden", BindingID: &bID, CatalogModelID: "byok-hidden",
+			RuntimeModelID: "MODEL_PLACEHOLDER_M900", Kind: model.ModelVariantDirect, Enabled: true,
+		}},
+		CustomRuntimeModelSlots: map[string]model.CustomRuntimeModelSlot{
+			"MODEL_PLACEHOLDER_M900": {ProviderConfigID: "p-1", ProviderModelID: "upstream-m"},
+		},
+	}
+	official := map[string]bool{"MODEL_PLACEHOLDER_M900": true}
+	for _, reqID := range []string{"v-hidden", "byok-hidden", "MODEL_PLACEHOLDER_M900"} {
+		if route, ok := ResolveBYOKRouteWithIntent(cfg, reqID, false, official); ok {
+			t.Fatalf("hidden variant unexpectedly routed via %q: %+v", reqID, route)
+		}
 	}
 }
 

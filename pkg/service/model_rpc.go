@@ -49,14 +49,19 @@ func reconcileCustomRuntimeModelIDs(s *StudioService) {
 }
 
 func persistCustomRuntimeModelIDs(s *StudioService, officialIDs map[string]bool) error {
-	if s.configStore == nil {
+	if s.configStore == nil || len(officialIDs) == 0 {
 		return nil
 	}
+	s.pricing.commitMu.Lock()
+	defer s.pricing.commitMu.Unlock()
 	changed, err := s.configStore.ReconcileCustomRuntimeModelIDs(officialIDs)
-	if changed && s.eventBus != nil {
+	if err != nil || !changed {
+		return err
+	}
+	if s.eventBus != nil {
 		s.eventBus.EmitConfigChanged(s.GetConfig())
 	}
-	return err
+	return nil
 }
 
 // providerHTTPClient 返回复用全局出站代理策略的 HTTP 客户端；未注入 Registry 时回退 nil（使用默认客户端）。

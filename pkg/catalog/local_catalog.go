@@ -90,9 +90,13 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 	if cfg == nil {
 		return false
 	}
+	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg)
 	for i := range cfg.ModelRouteVariants {
 		variant := cfg.ModelRouteVariants[i]
 		if variant.Kind == model.ModelVariantTiered || variant.BindingID == nil || !variant.Enabled {
+			continue
+		}
+		if effectiveRuntimeIDs[variant.VariantID] == "" {
 			continue
 		}
 		binding, ok := findBindingByID(cfg, *variant.BindingID)

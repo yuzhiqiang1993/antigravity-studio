@@ -304,6 +304,15 @@ func (s *Server) handleSelectedOfficialCatalog(w http.ResponseWriter, r *http.Re
 		empty := model.AppConfig{}
 		cfg = &empty
 	}
+	if s.configStore != nil {
+		if officialIDs := probe.OfficialRuntimeModelIDs(); hasConflictingCustomRuntimeModelID(cfg, officialIDs) {
+			if err := s.reconcileCustomRuntimeModelIDs(officialIDs); err != nil {
+				log.Printf("[ProxyCatalog] 保存自定义模型运行期槽位失败: %v", err)
+			} else if snapshot := s.configStore.ReadOnlySnapshot(); snapshot != nil {
+				cfg = snapshot
+			}
+		}
+	}
 	body, err := probe.ModifiedCatalogForSource(source, cfg, s.GetActualPort())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -326,6 +335,21 @@ func (s *Server) handleSelectedOfficialCatalog(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body))
+}
+
+func hasConflictingCustomRuntimeModelID(cfg *model.AppConfig, officialIDs map[string]bool) bool {
+	if cfg == nil || len(officialIDs) == 0 || len(cfg.ModelRouteVariants) == 0 {
+		return false
+	}
+	for _, variant := range cfg.ModelRouteVariants {
+		if variant.Kind == model.ModelVariantTiered || !variant.Enabled {
+			continue
+		}
+		if id := model.NormalizeModelID(variant.RuntimeModelID); id != "" && officialIDs[id] {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {

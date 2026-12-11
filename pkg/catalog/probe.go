@@ -346,14 +346,12 @@ func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
 	if err := validateCatalogCompleteness(worker.models, baseline, hasBaseline); err != nil {
 		return err
 	}
-	if p.source != source {
-		p.officialRuntimeIDs = nil
-	}
 	p.source = source
 	p.rawBody = worker.rawBody
 	p.models = slices.Clone(worker.models)
 	p.identityModels = slices.Clone(worker.identityModels)
 	p.snapshot = worker.snapshot
+	// 切源时保留历史已观测到的官方槽位并增量合并新源 ID，避免切源空窗期让 BYOK 撞上官方槽位。
 	p.recordRuntimeIDsLocked(worker.officialRuntimeIDs)
 	p.modifiedCache = modifiedCatalogCacheEntry{}
 	p.lastOnlineSyncAt = time.Now()
@@ -458,7 +456,6 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 		p.rawBody = ""
 		p.models = nil
 		p.identityModels = nil
-		p.officialRuntimeIDs = nil
 		p.lastOnlineSyncAt = time.Time{}
 		p.fromDiskCache = false
 	}

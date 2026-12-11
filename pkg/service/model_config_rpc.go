@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -58,6 +59,18 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 		removeBindingsCascade(cfg, func(b model.ProviderModelBinding) bool {
 			return b.ProviderConfigID == providerID
 		})
+		if len(cfg.CustomRuntimeModelSlots) > 0 {
+			now := time.Now().Unix()
+			for id, slot := range cfg.CustomRuntimeModelSlots {
+				if slot.ProviderConfigID == providerID {
+					slot.Retired = true
+					if slot.RetiredAt == 0 {
+						slot.RetiredAt = now
+					}
+					cfg.CustomRuntimeModelSlots[id] = slot
+				}
+			}
+		}
 		return nil
 	})
 	if err == nil {

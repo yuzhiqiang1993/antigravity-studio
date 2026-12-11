@@ -142,13 +142,16 @@ func TestSynchronizeProviderModelsPreservesRemovedReasoningSlots(t *testing.T) {
 	}
 }
 
-func TestSynchronizeProviderModelsFailsWhenReservedSlotsFillThePool(t *testing.T) {
+func TestSynchronizeProviderModelsFailsWhenActiveSlotsFillThePool(t *testing.T) {
 	provider := model.Provider{ID: "provider"}
 	binding := model.ProviderModelBinding{BindingID: "new", ProviderModelID: "new"}
-	cfg := model.AppConfig{CustomRuntimeModelSlots: make(map[string]model.CustomRuntimeModelSlot)}
+	cfg := model.AppConfig{
+		Providers:               []model.Provider{provider},
+		CustomRuntimeModelSlots: make(map[string]model.CustomRuntimeModelSlot),
+	}
 	for i := 51; i <= 1650; i++ {
 		cfg.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{
-			ProviderConfigID: provider.ID, ProviderModelID: "removed", Retired: true,
+			ProviderConfigID: provider.ID, ProviderModelID: fmt.Sprintf("active-%d", i),
 		}
 	}
 	if _, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding}); err == nil || !strings.Contains(err.Error(), "槽位已耗尽") {
@@ -156,6 +159,31 @@ func TestSynchronizeProviderModelsFailsWhenReservedSlotsFillThePool(t *testing.T
 	}
 	if len(cfg.CustomRuntimeModelSlots) != 1600 || len(cfg.ModelRouteVariants) != 0 || len(cfg.ProviderModelBindings) != 0 {
 		t.Fatal("allocation modified the input during exhaustion")
+	}
+}
+
+func TestSynchronizeProviderModelsReclaimsOldestRetiredSlotWhenPoolFull(t *testing.T) {
+	provider := model.Provider{ID: "provider"}
+	binding := model.ProviderModelBinding{BindingID: "new", ProviderModelID: "new"}
+	cfg := model.AppConfig{
+		Providers:               []model.Provider{provider},
+		CustomRuntimeModelSlots: make(map[string]model.CustomRuntimeModelSlot),
+	}
+	for i := 51; i <= 1650; i++ {
+		retiredAt := int64(2000 + i)
+		if i == 888 {
+			retiredAt = 100
+		}
+		cfg.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{
+			ProviderConfigID: provider.ID, ProviderModelID: fmt.Sprintf("removed-%d", i), Retired: true, RetiredAt: retiredAt,
+		}
+	}
+	res, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding})
+	if err != nil {
+		t.Fatalf("SynchronizeProviderModels should reclaim oldest retired slot, got %v", err)
+	}
+	if len(res.ModelRouteVariants) != 1 || res.ModelRouteVariants[0].RuntimeModelID != "MODEL_PLACEHOLDER_M888" {
+		t.Fatalf("reclaimed slot = %+v, want MODEL_PLACEHOLDER_M888", res.ModelRouteVariants)
 	}
 }
 

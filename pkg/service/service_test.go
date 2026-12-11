@@ -1197,3 +1197,65 @@ func TestResolveLocalCandidateHostCanonicalDisplayNames(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteProviderRetiresSlotsAndAllowsReclaimWhenFull(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &StudioService{configStore: configStore}
+	provider := model.Provider{ID: "prov-del", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
+	binding := model.ProviderModelBinding{BindingID: "b-del", ProviderModelID: "m-del", Enabled: true}
+	if err := svc.SaveProviderWithBindings(provider, []model.ProviderModelBinding{binding}); err != nil {
+		t.Fatal(err)
+	}
+	slot := svc.GetConfig().ModelRouteVariants[0].RuntimeModelID
+
+	if err := svc.DeleteProviderConfig(provider.ID); err != nil {
+		t.Fatalf("DeleteProviderConfig: %v", err)
+	}
+	after := svc.GetConfig()
+	retiredSlot, exists := after.CustomRuntimeModelSlots[slot]
+	if !exists || !retiredSlot.Retired || retiredSlot.RetiredAt == 0 || retiredSlot.ProviderConfigID != provider.ID {
+		t.Fatalf("deleted provider slot not retained as retired with timestamp: exists=%v slot=%+v", exists, retiredSlot)
+	}
+
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Get().CustomRuntimeModelSlots[slot]; !got.Retired || got.RetiredAt != retiredSlot.RetiredAt {
+		t.Fatalf("retired slot did not persist across restart: %+v", got)
+	}
+
+	// 填满其余 1599 个现存 Provider 的槽位，仅剩该已删 Provider 的孤儿槽可回收，验证不死锁且能成功落盘。
+	other := model.Provider{ID: "prov-alive", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Providers = []model.Provider{other}
+		for i := 51; i <= 1650; i++ {
+			id := fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)
+			if id == slot {
+				continue
+			}
+			cfg.CustomRuntimeModelSlots[id] = model.CustomRuntimeModelSlot{
+				ProviderConfigID: other.ID,
+				ProviderModelID:  fmt.Sprintf("existing-%d", i),
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	newBinding := model.ProviderModelBinding{BindingID: "b-new", ProviderModelID: "brand-new", Enabled: true}
+	if err := svc.SaveProviderWithBindings(other, []model.ProviderModelBinding{newBinding}); err != nil {
+		t.Fatalf("SaveProviderWithBindings deadlocked instead of reclaiming deleted provider slot: %v", err)
+	}
+	committed := svc.GetConfig()
+	if got := committed.ModelRouteVariants[0].RuntimeModelID; got != slot {
+		t.Fatalf("reclaimed slot = %q, want %q", got, slot)
+	}
+	if owner := committed.CustomRuntimeModelSlots[slot]; owner.Retired || owner.ProviderConfigID != other.ID || owner.ProviderModelID != newBinding.ProviderModelID {
+		t.Fatalf("reclaimed slot ownership not persisted: %+v", owner)
+	}
+}
