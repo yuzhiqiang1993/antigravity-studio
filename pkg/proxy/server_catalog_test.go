@@ -714,3 +714,69 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 		t.Fatalf("disabled relay resetTime = %q, want %q", got, staleReset)
 	}
 }
+
+func TestHandleSelectedOfficialCatalogReconcilesBYOKConflictAndPreservesObservedIDsOnSourceSwitch(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	probe := catalog.NewProbe()
+	s.SetCatalogProbe(probe)
+
+	sourceA := catalog.Source{Host: "app", AccountID: "primary", Generation: 1}
+	sourceB := catalog.Source{Host: "cli", AccountID: "backup", Generation: 2}
+	currentSource := sourceA
+	provider := func() catalog.Source { return currentSource }
+	probe.SetSourceProvider(provider)
+	s.SetOfficialCatalogSourceProvider(provider)
+
+	const conflictSlot = "MODEL_PLACEHOLDER_M990"
+	binding := model.ProviderModelBinding{BindingID: "b", ProviderConfigID: "p", ProviderModelID: "custom", Enabled: true}
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.Enabled = true
+		cfg.Providers = []model.Provider{{ID: "p", Enabled: true}}
+		cfg.ProviderModelBindings = []model.ProviderModelBinding{binding}
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+			VariantID: "v", BindingID: &binding.BindingID, CatalogModelID: "byok-custom", RuntimeModelID: conflictSlot, Enabled: true,
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 来源 A 包含占用 M990 的官方模型；走默认调度路径 handleSelectedOfficialCatalog 时应先对账再构建目录
+	if _, err := probe.ApplyRawCatalogForSource(
+		`{"response":{"models":{"official-a":{"model":"`+conflictSlot+`","displayName":"Official A","roles":["agent"]}}}}`,
+		nil, sourceA,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	req.Header.Set("User-Agent", "antigravity/hub/2.38.0 (aidev_client)")
+	rec := httptest.NewRecorder()
+	s.handleOfficialCatalogRequest(rec, req, req.URL.Path)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	after := s.configStore.Get()
+	migratedSlot := after.ModelRouteVariants[0].RuntimeModelID
+	if migratedSlot == "" || migratedSlot == conflictSlot {
+		t.Fatalf("selected catalog did not reconcile conflicting BYOK slot: %q", migratedSlot)
+	}
+	if !strings.Contains(rec.Body.String(), `"byok-custom"`) || !strings.Contains(rec.Body.String(), migratedSlot) {
+		t.Fatalf("selected catalog dropped BYOK model instead of publishing reconciled slot %q: %s", migratedSlot, rec.Body.String())
+	}
+
+	// 切换到来源 B（仅含 M991）后，历史上已观测到的 M990 仍须保留在 OfficialRuntimeModelIDs 中
+	currentSource = sourceB
+	if _, err := probe.ApplyRawCatalogForSource(
+		`{"response":{"models":{"official-b":{"model":"MODEL_PLACEHOLDER_M991","displayName":"Official B","roles":["agent"]}}}}`,
+		nil, sourceB,
+	); err != nil {
+		t.Fatal(err)
+	}
+	observed := probe.OfficialRuntimeModelIDs()
+	if !observed[conflictSlot] || !observed["MODEL_PLACEHOLDER_M991"] {
+		t.Fatalf("source switch cleared historical officialRuntimeIDs: %+v", observed)
+	}
+}

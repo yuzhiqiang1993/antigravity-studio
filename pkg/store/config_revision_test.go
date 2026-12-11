@@ -287,9 +287,13 @@ func TestSaveRejectsExhaustedRuntimeSlotsWithoutCommitting(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := cs.Get()
+	draft.Providers = []model.Provider{{ID: "p-active", Enabled: true}}
 	draft.CustomRuntimeModelSlots = make(map[string]model.CustomRuntimeModelSlot)
 	for i := 51; i <= 1650; i++ {
-		draft.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{Retired: true}
+		draft.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{
+			ProviderConfigID: "p-active",
+			ProviderModelID:  fmt.Sprintf("model-%d", i),
+		}
 	}
 	// 先分配一个有效别名，再遇到缺槽的变体，防止发布一部分配置。
 	draft.ModelRouteVariants = []model.ModelRouteVariant{
@@ -302,6 +306,50 @@ func TestSaveRejectsExhaustedRuntimeSlotsWithoutCommitting(t *testing.T) {
 	diskAfter, err := os.ReadFile(paths.ConfigFile())
 	if err != nil || !bytes.Equal(diskBefore, diskAfter) || !reflect.DeepEqual(cs.Get(), before) {
 		t.Fatalf("failed slot allocation changed committed configuration: %v", err)
+	}
+}
+
+func TestLoadDoesNotPolluteReloadedConfigWithStaleMemorySlots(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	cs, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.Providers = []model.Provider{{ID: "p-mem", Enabled: true}}
+		cfg.CustomRuntimeModelSlots = map[string]model.CustomRuntimeModelSlot{
+			"MODEL_PLACEHOLDER_M955": {ProviderConfigID: "p-mem", ProviderModelID: "stale-in-memory"},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 用一份需要迁移写盘的新磁盘配置覆盖文件（不含 M955）。
+	fresh := DefaultAppConfig()
+	fresh.ConfigRevision = 2
+	fresh.GoProxyPort = previousDefaultGoProxyPort
+	raw, err := json.Marshal(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.ConfigFile(), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := cs.Load(t.Context())
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if _, polluted := loaded.CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M955"]; polluted {
+		t.Fatalf("load polluted reloaded config with stale memory slot: %+v", loaded.CustomRuntimeModelSlots)
+	}
+	reopened, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, polluted := reopened.Get().CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M955"]; polluted {
+		t.Fatalf("load persisted stale memory slot to disk: %+v", reopened.Get().CustomRuntimeModelSlots)
 	}
 }
 

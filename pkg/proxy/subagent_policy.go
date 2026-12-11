@@ -293,6 +293,9 @@ func (s *Server) validateSubagentTargetModel(
 		}
 		for _, accepted := range model.AcceptedIDs(v) {
 			if accepted == candidate || accepted == strippedCandidate {
+				if v.Kind != model.ModelVariantTiered && v.RuntimeModelID == "" {
+					return "", nil, nil, false
+				}
 				matchesConfiguredVariant = true
 				break
 			}

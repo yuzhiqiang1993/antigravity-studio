@@ -61,12 +61,15 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	committed := s.configStore.Get()
 	nextLang := model.NormalizeHUDLanguage(committed.Language)
 	nextThemeMode := model.NormalizeThemeMode(committed.ThemeMode)
-	// 与提交顺序一致地同步策略，覆盖 Composer 专用保存和全量 SaveConfig；不在 Update 回调内做副作用。
+	// 与提交顺序一致地同步策略与配置广播，覆盖 Composer 专用保存、槽位对账和全量 SaveConfig；不在 Update 回调内做副作用。
 	if s.cdpManager != nil {
 		s.cdpManager.SetHUDLanguage(nextLang)
 		if s.cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
 			s.hud.WakeAutoInject()
 		}
+	}
+	if s.eventBus != nil {
+		s.eventBus.EmitConfigChanged(committed)
 	}
 	s.pricing.commitMu.Unlock()
 	if prevThemeMode != "" && prevThemeMode != nextThemeMode {
@@ -76,9 +79,6 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	}
 	if prevLang != "" && prevLang != nextLang {
 		s.hud.EnqueuePush(s.cdpManager, "")
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitConfigChanged(committed)
 	}
 	return committed, nil
 }
@@ -130,7 +130,8 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		cfg.HostExperiments = normalizedExperiments
 		cfg.CustomRuntimeModelSlots = current.CustomRuntimeModelSlots
 		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
-			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) {
+			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) ||
+			!reflect.DeepEqual(cfg.Providers, current.Providers) {
 			if officialIDs := officialRuntimeModelIDs(s.catalogProbe); len(officialIDs) != 0 {
 				if _, err := model.MigrateCustomRuntimeModelIDs(&cfg, officialIDs); err != nil {
 					return err

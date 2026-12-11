@@ -194,12 +194,39 @@ func (p *officialPipeline) prepareRequest() bool {
 		}
 	}
 
-	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理（直接移交已读 body 与上下文）
-	if p.isAiChat && s.configStore != nil && explicitModelID != "" &&
-		len(p.requestCfg.ModelRouteVariants) > 0 &&
+	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理；
+	// 若命中已停用或已删除的历史 BYOK 槽位（且未被官方占用），直接返回 404，绝不流入官方账号池与 Google 上游。
+	if p.tryDispatchOrRejectBYOK(explicitModelID) {
+		return true
+	}
+
+	p.modelID = explicitModelID
+	if p.modelID == "" && p.isAiChat {
+		p.modelID = s.resolveOfficialDefaultModelID(&p.requestCfg)
+		if p.modelID == "" {
+			http.Error(p.w, "model is required", http.StatusBadRequest)
+			return true
+		}
+	}
+	if p.isAiChat && !p.sess.IsAuxTask && p.sess.SessionID != "" {
+		s.responsesReasoning.Begin(p.sess.SessionID, [32]byte{}, false)
+	}
+	return false
+}
+
+func (p *officialPipeline) tryDispatchOrRejectBYOK(explicitModelID string) bool {
+	s := p.server
+	if !p.isAiChat || s.configStore == nil || explicitModelID == "" {
+		return false
+	}
+	hasBYOKConfig := len(p.requestCfg.ModelRouteVariants) > 0 &&
 		len(p.requestCfg.ProviderModelBindings) > 0 &&
-		len(p.requestCfg.Providers) > 0 {
-		officialIDs := s.officialRuntimeModelIDs()
+		len(p.requestCfg.Providers) > 0
+	if !hasBYOKConfig && len(p.requestCfg.CustomRuntimeModelSlots) == 0 {
+		return false
+	}
+	officialIDs := s.officialRuntimeModelIDs()
+	if hasBYOKConfig {
 		wantsImage := byok.RequestWantsImageOutput(p.bodyBytes)
 		if route, ok := byok.ResolveBYOKRouteWithIntent(p.requestCfg, explicitModelID, wantsImage, officialIDs); ok {
 			requestedModelID := originalRequestedModelFromRequest(p.r, explicitModelID)
@@ -224,12 +251,10 @@ func (p *officialPipeline) prepareRequest() bool {
 			return true
 		}
 	}
-
-	p.modelID = explicitModelID
-	if p.modelID == "" && p.isAiChat {
-		p.modelID = s.resolveOfficialDefaultModelID(&p.requestCfg)
-		if p.modelID == "" {
-			http.Error(p.w, "model is required", http.StatusBadRequest)
+	if len(p.requestCfg.CustomRuntimeModelSlots) > 0 {
+		strippedID := model.StripContextWindowSuffix(model.NormalizeModelID(explicitModelID))
+		if _, reserved := p.requestCfg.CustomRuntimeModelSlots[strippedID]; reserved && !officialIDs[strippedID] {
+			http.Error(p.w, "自定义模型已停用或删除，请重新选择可用模型", http.StatusNotFound)
 			return true
 		}
 	}

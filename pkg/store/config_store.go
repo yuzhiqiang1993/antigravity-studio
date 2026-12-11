@@ -172,7 +172,7 @@ func (s *ConfigStore) load() error {
 		migrated = true
 	}
 	if migrated {
-		return s.saveLocked(cfg)
+		return s.saveLocked(cfg, false)
 	}
 
 	s.publishLocked(cfg)
@@ -287,7 +287,7 @@ func cloneAccountPoolRelayConfig(src model.AccountPoolRelayConfig) model.Account
 func (s *ConfigStore) Save(cfg model.AppConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.saveLocked(cfg)
+	return s.saveLocked(cfg, true)
 }
 
 // Update 在独立草稿上执行修改，持久化成功后一次性发布。
@@ -303,7 +303,7 @@ func (s *ConfigStore) Update(mutator func(*model.AppConfig) error) error {
 	if err := mutator(&draft); err != nil {
 		return err
 	}
-	return s.saveLocked(draft)
+	return s.saveLocked(draft, true)
 }
 
 // ReconcileCustomRuntimeModelIDs 持久化目录新观测到的冲突，仅在槽位发生变化时写盘。
@@ -319,13 +319,13 @@ func (s *ConfigStore) ReconcileCustomRuntimeModelIDs(officialIDs map[string]bool
 	if err != nil || !changed {
 		return false, err
 	}
-	if err := s.saveLocked(draft); err != nil {
+	if err := s.saveLocked(draft, true); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
+func (s *ConfigStore) saveLocked(cfg model.AppConfig, mergeExistingSlots bool) error {
 	relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
 	if err != nil {
 		return err
@@ -336,20 +336,12 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 		return err
 	}
 	cfg.HostExperiments = experiments
-	if !maps.Equal(s.config.CustomRuntimeModelSlots, cfg.CustomRuntimeModelSlots) {
-		slots := make(map[string]model.CustomRuntimeModelSlot, len(cfg.CustomRuntimeModelSlots))
-		maps.Copy(slots, cfg.CustomRuntimeModelSlots)
-		for id, old := range s.config.CustomRuntimeModelSlots {
-			next := slots[id]
-			next.Retired = old.Retired
-			if next != old || old.Retired {
-				slots[id] = old
-			}
-		}
-		cfg.CustomRuntimeModelSlots = slots
+	if mergeExistingSlots && !maps.Equal(s.config.CustomRuntimeModelSlots, cfg.CustomRuntimeModelSlots) {
+		cfg.CustomRuntimeModelSlots = model.MergeProtectedCustomRuntimeSlots(s.config.CustomRuntimeModelSlots, &cfg)
 	}
-	if !reflect.DeepEqual(s.config.ModelRouteVariants, cfg.ModelRouteVariants) ||
-		!reflect.DeepEqual(s.config.ProviderModelBindings, cfg.ProviderModelBindings) {
+	if mergeExistingSlots && (!reflect.DeepEqual(s.config.ModelRouteVariants, cfg.ModelRouteVariants) ||
+		!reflect.DeepEqual(s.config.ProviderModelBindings, cfg.ProviderModelBindings) ||
+		!reflect.DeepEqual(s.config.Providers, cfg.Providers)) {
 		if _, err := model.MigrateCustomRuntimeModelIDs(&cfg); err != nil {
 			return err
 		}
@@ -358,7 +350,10 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 		cfg.CustomRuntimeModelSlots = nil
 	}
 	// 版本与数据一起原子落盘；失败写入不得推进内存中的版本。
-	revision := max(s.config.ConfigRevision, cfg.ConfigRevision)
+	revision := cfg.ConfigRevision
+	if mergeExistingSlots {
+		revision = max(s.config.ConfigRevision, cfg.ConfigRevision)
+	}
 	if revision == 1<<63-1 {
 		return fmt.Errorf("config revision exhausted")
 	}

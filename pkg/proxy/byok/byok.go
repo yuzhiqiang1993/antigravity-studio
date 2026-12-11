@@ -73,6 +73,9 @@ func ResolveBYOKRouteWithIntent(
 	var matched *model.ModelRouteVariant
 	for i := range cfg.ModelRouteVariants {
 		candidate := withEffectiveRuntime(&cfg.ModelRouteVariants[i])
+		if candidate.Kind != model.ModelVariantTiered && candidate.RuntimeModelID == "" {
+			continue
+		}
 		if reservedID && effectiveRuntimeIDs[candidate.VariantID] != strippedRequestID {
 			continue
 		}
@@ -96,14 +99,14 @@ func ResolveBYOKRouteWithIntent(
 			if !strings.HasSuffix(candidate, "-tiered") {
 				continue
 			}
-			if member := resolveSyntheticTieredVariant(cfg, candidate, bindingByID, providersByID); member != nil {
+			if member := resolveSyntheticTieredVariant(cfg, candidate, bindingByID, providersByID, effectiveRuntimeIDs); member != nil {
 				if route, ok := buildBYOKRoute(withEffectiveRuntime(member), bindingByID, providersByID); ok {
 					return route, true
 				}
 			}
 			return nil, false
 		}
-		if imageVariant := resolveImageGenerationVariant(cfg, normalizedRequestID, wantsImageOutput, bindingByID, providersByID); imageVariant != nil {
+		if imageVariant := resolveImageGenerationVariant(cfg, normalizedRequestID, wantsImageOutput, bindingByID, providersByID, effectiveRuntimeIDs); imageVariant != nil {
 			return buildBYOKRoute(withEffectiveRuntime(imageVariant), bindingByID, providersByID)
 		}
 		return nil, false
@@ -115,7 +118,7 @@ func ResolveBYOKRouteWithIntent(
 
 	// tiered 变体不直接绑定 Provider，需要下沉到成员变体
 	if matched.Kind == model.ModelVariantTiered {
-		if member := resolveTierMember(cfg, matched, bindingByID, providersByID); member != nil {
+		if member := resolveTierMember(cfg, matched, bindingByID, providersByID, effectiveRuntimeIDs); member != nil {
 			if route, ok := buildBYOKRoute(withEffectiveRuntime(member), bindingByID, providersByID); ok {
 				return route, true
 			}
@@ -131,13 +134,14 @@ func ResolveBYOKRouteWithIntent(
 // 解析顺序：
 //  1. 显式声明的 tierMemberVariantIds；
 //  2. 显式成员为空时，回落到同一模型族（catalogFamilyBase）下的其它具体变体；
-//  3. 候选必须可路由（启用 + 绑定启用 + Provider 启用）；
+//  3. 候选必须可路由（启用 + 绑定启用 + Provider 启用 + 生效运行期槽位非空）；
 //  4. 按 REASONING_LEVEL_PRIORITY 优选档位。
 func resolveTierMember(
 	cfg model.AppConfig,
 	tiered *model.ModelRouteVariant,
 	bindingByID map[string]model.ProviderModelBinding,
 	providersByID map[string]model.Provider,
+	effectiveRuntimeIDs map[string]string,
 ) *model.ModelRouteVariant {
 	var candidates []*model.ModelRouteVariant
 	collect := func(ids []string, useFamily bool) {
@@ -160,7 +164,7 @@ func resolveTierMember(
 			} else if !slices.Contains(ids, v.VariantID) {
 				continue
 			}
-			if !isConcreteVariantRoutable(*v, bindingByID, providersByID) {
+			if !isConcreteVariantRoutable(*v, bindingByID, providersByID, effectiveRuntimeIDs) {
 				continue
 			}
 			candidates = append(candidates, v)
@@ -181,6 +185,7 @@ func resolveSyntheticTieredVariant(
 	normalizedRequestedID string,
 	bindingByID map[string]model.ProviderModelBinding,
 	providersByID map[string]model.Provider,
+	effectiveRuntimeIDs map[string]string,
 ) *model.ModelRouteVariant {
 	familyBase, ok := strings.CutSuffix(normalizedRequestedID, "-tiered")
 	if !ok {
@@ -196,7 +201,7 @@ func resolveSyntheticTieredVariant(
 		if model.CatalogFamilyBase(*v) != familyBase {
 			continue
 		}
-		if !isConcreteVariantRoutable(*v, bindingByID, providersByID) {
+		if !isConcreteVariantRoutable(*v, bindingByID, providersByID, effectiveRuntimeIDs) {
 			continue
 		}
 		candidates = append(candidates, v)
@@ -209,8 +214,12 @@ func isConcreteVariantRoutable(
 	variant model.ModelRouteVariant,
 	bindingByID map[string]model.ProviderModelBinding,
 	providersByID map[string]model.Provider,
+	effectiveRuntimeIDs map[string]string,
 ) bool {
 	if !variant.Enabled || variant.Kind == model.ModelVariantTiered {
+		return false
+	}
+	if effectiveRuntimeIDs[variant.VariantID] == "" {
 		return false
 	}
 	if variant.BindingID == nil {
@@ -353,10 +362,11 @@ func findActiveCustomImageVariant(
 	cfg model.AppConfig,
 	bindingByID map[string]model.ProviderModelBinding,
 	providersByID map[string]model.Provider,
+	effectiveRuntimeIDs map[string]string,
 ) *model.ModelRouteVariant {
 	for i := range cfg.ModelRouteVariants {
 		v := &cfg.ModelRouteVariants[i]
-		if !isConcreteVariantRoutable(*v, bindingByID, providersByID) {
+		if !isConcreteVariantRoutable(*v, bindingByID, providersByID, effectiveRuntimeIDs) {
 			continue
 		}
 		binding, ok := bindingByID[*v.BindingID]
@@ -378,11 +388,12 @@ func resolveImageGenerationVariant(
 	wantsImageOutput bool,
 	bindingByID map[string]model.ProviderModelBinding,
 	providersByID map[string]model.Provider,
+	effectiveRuntimeIDs map[string]string,
 ) *model.ModelRouteVariant {
 	if !wantsImageOutput && !IsOfficialImageModelID(normalizedRequestedID) {
 		return nil
 	}
-	return findActiveCustomImageVariant(cfg, bindingByID, providersByID)
+	return findActiveCustomImageVariant(cfg, bindingByID, providersByID, effectiveRuntimeIDs)
 }
 
 // preferredVariant 按推理档位优先级优选候选。
@@ -458,17 +469,17 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 		if raw != "" {
 			if strings.Contains(raw, "{model}") {
 				target := strings.ReplaceAll(raw, "{model}", url.PathEscape(providerModelID))
-				// 前端推荐的 Gemini 端点固定为 :generateContent，流式请求需切换到 SSE 方法
-				if stream && provider.Protocol == model.ProtocolGeminiGenerateContent {
-					if baseTarget, ok := strings.CutSuffix(target, ":generateContent"); ok {
-						target = baseTarget + ":streamGenerateContent?alt=sse"
-					}
+				if provider.Protocol == model.ProtocolGeminiGenerateContent {
+					return normalizeGeminiUpstreamURL(target, stream)
 				}
 				return target, nil
 			}
 			// 未带占位符但已包含完整路径时直接使用
 			if strings.Contains(raw, "://") && strings.Contains(raw, "/") &&
 				!strings.HasSuffix(raw, "/v1") && !strings.HasSuffix(raw, "/v1beta") {
+				if provider.Protocol == model.ProtocolGeminiGenerateContent {
+					return normalizeGeminiUpstreamURL(raw, stream)
+				}
 				return raw, nil
 			}
 		}
@@ -508,6 +519,37 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 	default:
 		return "", fmt.Errorf("不支持的 Provider 协议: %s", provider.Protocol)
 	}
+}
+
+// normalizeGeminiUpstreamURL 精确改写 Gemini 自定义端点路径后缀与 alt=sse 参数，保留原有 query 参数与路径转义。
+func normalizeGeminiUpstreamURL(endpoint string, stream bool) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", fmt.Errorf("Gemini 生成端点无效: %w", err)
+	}
+	from, to := ":streamGenerateContent", ":generateContent"
+	if stream {
+		from, to = to, from
+	}
+	path, converted := strings.CutSuffix(parsed.Path, from)
+	if converted {
+		rawPath, _ := strings.CutSuffix(parsed.EscapedPath(), from)
+		parsed.Path = path + to
+		if rawPath != "" {
+			parsed.RawPath = rawPath + to
+		} else {
+			parsed.RawPath = ""
+		}
+	}
+	query := parsed.Query()
+	if stream && (converted || strings.HasSuffix(parsed.Path, ":streamGenerateContent")) && query.Get("alt") != "sse" {
+		query.Set("alt", "sse")
+		parsed.RawQuery = query.Encode()
+	} else if !stream && query.Get("alt") == "sse" && (converted || strings.HasSuffix(parsed.Path, ":generateContent")) {
+		query.Del("alt")
+		parsed.RawQuery = query.Encode()
+	}
+	return parsed.String(), nil
 }
 
 // ApplyProviderAuth 按协议写入真实鉴权头，并叠加用户自定义 headers / header_overrides。
