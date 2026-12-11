@@ -417,6 +417,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     raw.host_account_email,
     raw.hostAccountEmail,
   );
+  const providerName = firstNonEmpty(raw.provider_name, raw.providerName);
   const quotaBadgeText = firstNonEmpty(raw.quota_badge_text, raw.quotaBadgeText, raw.quota_badge);
   const { fiveHourQuotaPercent, quotaPercent, quotaWindow } = resolveSessionQuota(raw, quotaBadgeText);
 
@@ -432,16 +433,18 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
   const isOfficial =
     raw.is_official !== undefined
       ? Boolean(raw.is_official)
-      : quotaBadgeText === 'BYOK' || raw.quota_badge_text === 'BYOK' || raw.quotaBadgeText === 'BYOK'
-        ? false
-        : true;
+      : raw.isOfficial !== undefined
+        ? Boolean(raw.isOfficial)
+        : quotaBadgeText === 'BYOK' || raw.quota_badge_text === 'BYOK' || raw.quotaBadgeText === 'BYOK'
+          ? false
+          : !providerName;
 
   return {
     sessionId,
     sessionTitle: firstNonEmpty(raw.session_title, raw.sessionTitle) || undefined,
     sourceHost,
     isOfficial,
-    accountEmailOrProvider: account || firstNonEmpty(raw.provider_name, raw.providerName),
+    accountEmailOrProvider: isOfficial ? account : providerName,
     quotaBadgeText,
     fiveHourQuotaPercent: isOfficial ? fiveHourQuotaPercent : null,
     quotaPercent: isOfficial ? quotaPercent : null,
@@ -483,7 +486,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     routingStrategy: firstNonEmpty(raw.routing_strategy, raw.routingStrategy),
     decisionReason: firstNonEmpty(raw.decision_reason, raw.decisionReason),
     hostAccountEmail: firstNonEmpty(raw.host_account_email, raw.hostAccountEmail),
-    providerName: firstNonEmpty(raw.provider_name, raw.providerName),
+    providerName,
     statusCode: toNullableNumber(raw.status_code ?? raw.statusCode),
     actionKind: firstNonEmpty(raw.action_kind, raw.actionKind) || undefined,
     actionLabel: firstNonEmpty(raw.action_label, raw.actionLabel) || undefined,
