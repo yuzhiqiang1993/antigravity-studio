@@ -138,7 +138,7 @@ func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
 	recorder.RecordPending(activity.reqID, d.r, d.r.URL.Path, d.sess, d.modelID, d.start.UnixMilli(), false, activity.route)
 	result := s.runBYOKPipeline(byokForwardInput{
 		w: d.w, r: d.r, bodyBytes: d.bodyBytes, requestedModelID: d.modelID, stream: d.isStream,
-		reqID: activity.reqID, clientSource: d.sess.ClientSource, start: d.start, prepared: d.prepared,
+		reqID: activity.reqID, clientSource: d.sess.ClientSource, isAuxTask: d.sess.IsAuxTask, start: d.start, prepared: d.prepared,
 		observations: []byokObservation{activity.observation()},
 	})
 	activity.settle(d.r, d.bodyBytes, result)

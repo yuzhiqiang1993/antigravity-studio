@@ -75,6 +75,8 @@ type Server struct {
 	onEvent                       func(event model.TopologyEvent) // 拓扑图事件回调
 	activeReqs                    atomic.Int64
 	historyReplay                 codec.HistoryReplayCache
+	responsesReasoning            codec.ResponsesReasoningCache
+	promptStability               codec.PromptStabilityCache
 	mainSessionModels             mainSessionModelTracker
 	thoughtSignatures             geminiThoughtSignatureCache
 	sessionCompressions           sessionCompressionTracker
@@ -287,6 +289,8 @@ func (s *Server) Stop() error {
 		_ = s.httpServer.Shutdown(ctx)
 	}
 	s.historyReplay.Clear()
+	s.responsesReasoning.Clear()
+	s.promptStability.Clear()
 	s.mainSessionModels.Clear()
 	s.thoughtSignatures.Clear()
 	requestctx.ClearSessionSourceCache()

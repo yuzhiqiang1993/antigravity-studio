@@ -36,6 +36,7 @@ func ConvertNonStream(
 		SpeedMetricsVersion: SpeedMetricsVersionGeneration,
 		ResponseError:       result.ResponseError,
 		HistoryReplay:       result.HistoryReplay,
+		ResponsesReasoning:  result.ResponsesReasoning,
 	}
 	FillUsageMetrics(metrics, result.Usage, result.OutputChars, 0)
 	return result.Payload, metrics, nil
@@ -76,11 +77,17 @@ func ConvertStream(
 
 // ConvertStreamHooks 描述协议转换流期间的可选回调，允许上层复用单次 SSE 拆帧做实时观测，避免 TeeReader 二次解析。
 type ConvertStreamHooks struct {
-	OnChunk         func(tokens int, isFirst bool)
-	OnPayloadBytes  func(payload []byte)
-	OnDoneMarker    func()
-	OnTruncatedTail func()
-	OnModel         []func(string)
+	OnChunk            func(tokens int, isFirst bool)
+	OnPayloadBytes     func(payload []byte)
+	OnDoneMarker       func()
+	OnTruncatedTail    func()
+	OnModel            []func(string)
+	OfferedTools       map[string]struct{}
+	ReuseEncoder       codec.NeutralEncoder
+	AccumulatedUsage   func() *codec.NeutralUsage
+	DeferFinish        bool
+	OnBeforeFirstWrite func()
+	OnScreenOutcome    func(ToolScreenOutcome)
 }
 
 // ConvertStreamWithStart 使用请求进入 handler 时的起点统计流式指标。
@@ -120,15 +127,23 @@ func ConvertStreamWithHooks(
 		return nil, codec.NewConversionFailure("STUDIO_ADAPTER", fmt.Errorf("暂不支持的下游协议: %s", downstream))
 	}
 	flusher, _ := w.(http.Flusher)
-	SetSSEHeaders(w)
+	if hooks.OnBeforeFirstWrite == nil {
+		SetSSEHeaders(w)
+	}
 	if start.IsZero() {
 		start = time.Now()
+	}
+	encoder := hooks.ReuseEncoder
+	if encoder == nil {
+		encoder = codec.NewDownstreamEncoder(downstream, cloudCode, modelID)
 	}
 	c := conversionStream{
 		w: w, flusher: flusher, body: body,
 		providerProtocol: providerProtocol, downstream: downstream, start: start, hooks: hooks,
-		adapter: adapter, encoder: codec.NewDownstreamEncoder(downstream, cloudCode, modelID), decoder: adapter.NewDecoder(),
+		adapter: adapter, encoder: encoder, decoder: adapter.NewDecoder(),
 		metrics: &SSEMetrics{SpeedMetricsVersion: SpeedMetricsVersionGeneration}, replayObserver: codec.NewHistoryReplayObserver(),
+		responsesObserver: codec.NewResponsesReasoningObserver(),
+		screener:          newToolCallScreener(hooks.OfferedTools),
 	}
 	reader := bufio.NewReaderSize(body, 16*1024)
 
@@ -171,11 +186,31 @@ type conversionStream struct {
 	downstreamWriteErr                     error
 	completed, failed                      bool
 	replayObserver                         *codec.HistoryReplayObserver
+	responsesObserver                      *codec.ResponsesReasoningObserver
+	screener                               *toolCallScreener
+	screenerFinishChunk                    *codec.NeutralChunk
+	wroteAny                               bool
 	dataEvents, decodedEvents              int
 	sawDone                                bool
 }
 
 func (c *conversionStream) writeFrames(frames []string) {
+	hasNonEmpty := false
+	for _, frame := range frames {
+		if frame != "" {
+			hasNonEmpty = true
+			break
+		}
+	}
+	if !hasNonEmpty {
+		return
+	}
+	if !c.wroteAny {
+		c.wroteAny = true
+		if c.hooks.OnBeforeFirstWrite != nil {
+			c.hooks.OnBeforeFirstWrite()
+		}
+	}
 	for _, frame := range frames {
 		if frame == "" || c.downstreamWriteErr != nil {
 			continue
@@ -289,7 +324,26 @@ func typedEventPayload(providerProtocol, event string, payloadBytes []byte) []by
 }
 
 func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
+	if handled, err := c.screener.ObserveChunk(chunk); err != nil {
+		_, failure := c.failStream("UPSTREAM_PROTOCOL", err)
+		return failure
+	} else if handled {
+		return nil
+	}
 	c.replayObserver.Observe(chunk)
+	c.responsesObserver.Observe(chunk)
+	if c.screener != nil && chunk.Kind == codec.NeutralChunkCompleted {
+		if c.screenerFinishChunk == nil {
+			c.screenerFinishChunk = &chunk
+		} else {
+			usage := c.screenerFinishChunk.Usage.Merge(chunk.Usage)
+			if chunk.FinishReason != nil {
+				c.screenerFinishChunk = &chunk
+			}
+			c.screenerFinishChunk.Usage = usage
+		}
+		return nil
+	}
 	chunk, keep := codec.NormalizeChunkForDownstream(chunk, c.providerProtocol, c.downstream)
 	if !keep {
 		return nil
@@ -351,6 +405,58 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 		return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游 SSE 在收到 %s 协议终止事件前结束 (data_events=%d decoded_events=%d saw_done=%t)",
 			c.providerProtocol, c.dataEvents, c.decodedEvents, c.sawDone))
 	}
+	if c.screener != nil {
+		kept, rejected, dropped := c.screener.Resolve()
+		for _, tc := range kept {
+			c.replayObserver.Observe(tc)
+			c.responsesObserver.Observe(tc)
+			c.observeOutput(tc)
+			c.writeFrames(c.encoder.Encode(tc))
+			if err := c.writeFailure(); err != nil {
+				return c.metrics, err
+			}
+		}
+		if len(rejected) > 0 {
+			if c.hooks.DeferFinish {
+				if c.screener.textOverflow {
+					return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("工具纠偏需要的文本超过 %d 字节", maxGuardTextBytes))
+				}
+				if c.hooks.OnScreenOutcome != nil {
+					c.hooks.OnScreenOutcome(ToolScreenOutcome{
+						RejectedCalls: rejected,
+						DroppedCount:  dropped,
+						EmittedText:   c.screener.emittedText.String(),
+						Encoder:       c.encoder,
+					})
+				}
+				totalDuration := time.Since(c.start).Milliseconds()
+				c.metrics.FirstTokenMs = c.firstTokenMs
+				c.metrics.FirstTextMs = c.firstTextMs
+				c.metrics.LastTokenMs = c.lastTokenMs
+				c.metrics.GenerationDurationMs = totalDuration
+				FillUsageMetrics(c.metrics, c.encoder.Usage(), c.outputChars, totalDuration)
+				return c.metrics, nil
+			}
+			// 未启用纠偏续跑时也拦截未提供工具并回传明确错误。
+			return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("模型调用了本轮未提供的工具 (%s)", rejected[0].Name))
+		}
+		if c.hooks.AccumulatedUsage != nil {
+			if usage := c.hooks.AccumulatedUsage(); usage != nil {
+				if c.screenerFinishChunk == nil {
+					c.screenerFinishChunk = &codec.NeutralChunk{Kind: codec.NeutralChunkCompleted}
+				}
+				c.screenerFinishChunk.Usage = usage
+			}
+		}
+		if c.screenerFinishChunk != nil {
+			c.replayObserver.Observe(*c.screenerFinishChunk)
+			c.responsesObserver.Observe(*c.screenerFinishChunk)
+			c.writeFrames(c.encoder.Encode(*c.screenerFinishChunk))
+			if err := c.writeFailure(); err != nil {
+				return c.metrics, err
+			}
+		}
+	}
 	c.writeFrames(c.encoder.Finish())
 	if err := c.writeFailure(); err != nil {
 		return c.metrics, err
@@ -366,6 +472,7 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 	c.metrics.GenerationDurationMs = totalDuration
 	FillUsageMetrics(c.metrics, c.encoder.Usage(), c.outputChars, totalDuration)
 	c.metrics.HistoryReplay = c.replayObserver.Receipt()
+	c.metrics.ResponsesReasoning = c.responsesObserver.Bundles()
 	return c.metrics, nil
 }
 
