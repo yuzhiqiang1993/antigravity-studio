@@ -150,7 +150,11 @@ func pumpWithKeepAlive[T any](
 	onItem func(item T) (stop bool, err error),
 	onEOF func() error,
 ) error {
-	itemCh := make(chan T)
+	type pumpItem struct {
+		item     T
+		waitNext bool
+	}
+	itemCh := make(chan pumpItem)
 	nextRead := make(chan struct{})
 	stopRead := make(chan struct{})
 	done := make(chan struct{})
@@ -171,7 +175,7 @@ func pumpWithKeepAlive[T any](
 		defer close(itemCh)
 		produce(func(item T, waitNext bool) bool {
 			select {
-			case itemCh <- item:
+			case itemCh <- pumpItem{item: item, waitNext: waitNext}:
 			case <-stopRead:
 				return false
 			}
@@ -202,7 +206,7 @@ func pumpWithKeepAlive[T any](
 
 	for {
 		select {
-		case item, ok := <-itemCh:
+		case wrapped, ok := <-itemCh:
 			resetKeepAlive()
 			if !ok {
 				if onEOF != nil {
@@ -210,12 +214,16 @@ func pumpWithKeepAlive[T any](
 				}
 				return nil
 			}
-			stop, err := onItem(item)
+			stop, err := onItem(wrapped.item)
 			if err != nil {
 				return err
 			}
 			if stop {
 				return nil
+			}
+			// 生产者发送最后一条且 waitNext=false 时会直接退出；避免向无监听方的 nextRead 发送导致死锁。
+			if !wrapped.waitNext {
+				continue
 			}
 			select {
 			case nextRead <- struct{}{}:
