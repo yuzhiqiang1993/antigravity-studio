@@ -83,3 +83,12 @@ func TestGeminiToChatNonstreamGolden(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestConvertStreamTerminatesWithoutTrailingBlankLine(t *testing.T) {
+	w := httptest.NewRecorder()
+	input := `data: {"type":"response.completed","response":{"status":"completed"}}` + "\n"
+	_, err := ConvertStream(w, strings.NewReader(input), model.ProtocolOpenAIResponses, codec.DownstreamGemini, false, "test-model", nil)
+	if err != nil || !strings.Contains(w.Body.String(), "[DONE]") {
+		t.Fatalf("trailing event did not finish: %v, body=%s", err, w.Body.String())
+	}
+}
