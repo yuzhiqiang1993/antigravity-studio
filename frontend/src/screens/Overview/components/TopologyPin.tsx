@@ -17,6 +17,8 @@ export interface TopologyPinProps {
   dotSize?: number;
   /** 标识是否处于活跃会话工作态（半圆波纹向外荡漾扩散） */
   isActive?: boolean;
+  /** 退场透明度（0~1），与连线/卡片同步淡出 */
+  opacity?: number;
 }
 
 /**
@@ -38,6 +40,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
   size = 8,
   dotSize = 4,
   isActive,
+  opacity,
 }) => {
   const reduceMotion = useThemeStore((s) => s.reduceMotion);
   const isLeft = side === 'left';
@@ -65,6 +68,8 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
         height,
         transform: 'translateY(-50%)',
         overflow: 'hidden', // 严格限制在卡片内侧，绝不溢出到卡片外边缘
+        opacity: opacity === undefined ? undefined : Math.max(0, Math.min(1, opacity)),
+        transition: opacity === undefined ? undefined : 'opacity 140ms linear',
       }}
     >
       <svg

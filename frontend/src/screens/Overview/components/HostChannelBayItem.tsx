@@ -53,6 +53,7 @@ export interface HostChannelBayItemProps {
   activeRequests?: string[];
   anchorOffsets?: Map<string, number>;
   sessionColors?: Map<string, string>;
+  sessionAlphas?: Map<string, number>;
   onRequestHover?: (requestId: string | null) => void;
 }
 
@@ -475,7 +476,7 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
 }
 
 export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => {
-  const { hostKey, isSelected, onSelect, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests = [], anchorOffsets, sessionColors, onRequestHover } = props;
+  const { hostKey, isSelected, onSelect, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests = [], anchorOffsets, sessionColors, sessionAlphas, onRequestHover } = props;
   const view = useBayControls(props);
   const { bayRef, isInstalled, isConnected, restartRequired, localApiKeyConflict } = view;
   const hasWarningState = restartRequired || localApiKeyConflict;
@@ -512,6 +513,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
                 requestId={requestId}
                 onHover={onRequestHover}
                 isActive={true}
+                opacity={sessionAlphas?.get(requestId)}
               />
             );
           })

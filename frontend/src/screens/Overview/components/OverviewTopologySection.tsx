@@ -113,7 +113,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
 }) => {
   const { s } = useTranslation();
   const model = useTopologyStageModel(hosts, normalizedSessions, isDark);
-  const { activeHostKeys, targetCards, activeSessionCounts, activeRequestsByHost, sessionColorMap } = model;
+  const { activeHostKeys, targetCards, activeSessionCounts, activeRequestsByHost, sessionColorMap, sessionAlphaMap } = model;
   const measured = usePositionedStage({
     containerRef, motionSyncRef, reducedMotion, isTickerCollapsed,
     activeHostKeysSig: activeHostKeys.join(','),
@@ -162,6 +162,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
             onAnchorPositioned={measured.handleHostPositioned}
             anchorOffsets={hostOffsetByRequest}
             sessionColors={sessionColorMap}
+            sessionAlphas={sessionAlphaMap}
             activeRequestsByHost={activeRequestsByHost}
             onRequestHover={setHoveredRequestId}
             onMotion={measured.requestMotionSync}
@@ -244,6 +245,11 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   className,
 }) => {
   const normalizedSessions = useOverviewSessions(rawSessionsProp);
+  // 拓扑画布与端口只渲染尚未完全退场的会话，防止异常或瞬态 exitAlpha=0 快照留下隐形占位卡片和孤立端口。
+  const stageSessions = useMemo(
+    () => normalizedSessions.filter((session) => session.exitAlpha > 0),
+    [normalizedSessions],
+  );
   const { s } = useTranslation();
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -282,7 +288,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         containerRef={containerRef}
         motionSyncRef={motionSyncRef}
         hosts={hosts}
-        normalizedSessions={normalizedSessions}
+        normalizedSessions={stageSessions}
         summary={summary}
         isDark={isDark}
         isPrivacy={isPrivacy}
