@@ -444,6 +444,13 @@ export interface ActivityStatistics {
   cache_samples: number;
 }
 
+/** AntigravityRegions 是官方地理可用性名单及最近一次成功获取时间。 */
+export interface AntigravityRegions {
+  countries: string[];
+  checked_at: number;
+  error?: string;
+}
+
 /** AppConfig 对应 config.v2.json 权威规范 */
 export interface AppConfig {
   /** 固定为 2 */
@@ -672,6 +679,14 @@ export interface EffectiveContextProfile {
   physical_limit?: number;
   compression_threshold?: number;
   limit_kind?: string;
+}
+
+/** EgressRegionResult 描述通过 Google 条款页探测到的当前出站代理出口国家/地区。 */
+export interface EgressRegionResult {
+  region_code: string;
+  country_name: string;
+  checked_at: number;
+  error?: string;
 }
 
 /** GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。 */
@@ -1226,6 +1241,9 @@ export interface OutboundProxyTestResult {
   /** Warning 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。 */
   warning?: string;
   error?: string;
+  /** RegionCode 与 CountryName 为当前代理出口 IP 经 Google 条款页判定的国家/地区。 */
+  region_code?: string;
+  country_name?: string;
 }
 
 /** OverviewData 全景调度驾驶舱综合状态数据 DTO */
@@ -1942,6 +1960,14 @@ export const StudioService = {
   deleteSingleModel(bindingID: string): Promise<void> {
     return call("StudioService.DeleteSingleModel", bindingID);
   },
+  /** DetectAccountProxyEgressRegions 探测所有已配置有效专属代理的账号对应的出口国家/地区（按代理配置去重）。 */
+  detectAccountProxyEgressRegions(expected: Record<string, AccountProxyConfig>): Promise<Record<string, EgressRegionResult>> {
+    return call("StudioService.DetectAccountProxyEgressRegions", expected);
+  },
+  /** DetectGlobalEgressRegion 通过 Google 条款页自动探测当前全局出站代理的实际出口国家/地区。 */
+  detectGlobalEgressRegion(): Promise<EgressRegionResult | null> {
+    return call("StudioService.DetectGlobalEgressRegion");
+  },
   /**
    * DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
    *
@@ -2039,6 +2065,10 @@ export const StudioService = {
   /** GetAiTitleModelOptions 返回 AI 标题可选的模型（与提示词优化共用同一数据源与默认轻量模型规则）。 */
   getAiTitleModelOptions(): Promise<TitleModelOption[]> {
     return call("StudioService.GetAiTitleModelOptions");
+  },
+  /** GetAntigravityRegions 返回官方地区名单。force 请求立即刷新，连续点击仍会合并。 */
+  getAntigravityRegions(force: boolean): Promise<AntigravityRegions> {
+    return call("StudioService.GetAntigravityRegions", force);
   },
   /** GetAppConfig 规范别名 */
   getAppConfig(): Promise<AppConfig> {

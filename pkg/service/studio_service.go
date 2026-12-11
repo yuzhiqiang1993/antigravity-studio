@@ -51,6 +51,7 @@ type StudioService struct {
 	catalogProbe             *catalog.Probe
 	quotaService             *QuotaService
 	clientRegistry           *network.Registry
+	antigravityRegions       network.AntigravityRegionCache
 	hostAccountSync          *account.HostAccountSyncService
 	claudeScreening          *auth.ClaudeScreeningService
 	accountWake              *auth.AccountWakeRunner

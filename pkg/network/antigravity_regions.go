@@ -1,0 +1,144 @@
+package network
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"golang.org/x/net/html"
+)
+
+const antigravityRegionsURL = "https://antigravity.google/docs/faq/"
+
+// AntigravityRegionCache 缓存官方名单，合并并发刷新，失败时保留最近一次完整结果。
+type AntigravityRegionCache struct {
+	mu          sync.Mutex
+	lastAttempt time.Time
+	snapshot    model.AntigravityRegions
+}
+
+func (c *AntigravityRegionCache) Get(ctx context.Context, client *http.Client, force bool) model.AntigravityRegions {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := time.Now()
+	if ctx.Err() != nil || now.Sub(c.lastAttempt) < time.Minute || (!force &&
+		(now.Sub(c.lastAttempt) < 15*time.Minute || (c.snapshot.CheckedAt > 0 && c.snapshot.Error == "" && now.Sub(time.UnixMilli(c.snapshot.CheckedAt)) < 24*time.Hour))) {
+		return c.snapshot
+	}
+	c.lastAttempt = now
+	countries, err := fetchAntigravityRegions(ctx, client)
+	if err != nil {
+		c.snapshot.Error = err.Error()
+	} else {
+		c.snapshot = model.AntigravityRegions{Countries: countries, CheckedAt: time.Now().UnixMilli()}
+	}
+	return c.snapshot
+}
+
+func fetchAntigravityRegions(ctx context.Context, client *http.Client) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, antigravityRegionsURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept-Language", "en")
+	probe := *client
+	probe.Jar = nil
+	probe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := probe.Do(req)
+	if err != nil {
+		return nil, errors.New("无法访问 Antigravity 官方名单")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("官方名单返回 HTTP %d", resp.StatusCode)
+	}
+	return parseAntigravityRegions(io.LimitReader(resp.Body, 1<<20))
+}
+
+var regionGroupCount = regexp.MustCompile(`\((\d+) countries and territories\)$`)
+
+// 只读地理可用性区块。官方标题计数可能滞后，仍要求分组闭合及下一节边界。
+func parseAntigravityRegions(body io.Reader) ([]string, error) {
+	z := html.NewTokenizer(body)
+	var countries []string
+	seen := make(map[string]bool)
+	var text strings.Builder
+	var section, group bool
+	var field string
+	var expected, count, groups int
+	invalid := errors.New("Antigravity 官方地区名单结构不完整")
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return nil, invalid
+		case html.StartTagToken:
+			tok := z.Token()
+			if tok.Data == "h2" {
+				if section {
+					if groups < 5 || group || len(countries) < 150 {
+						return nil, invalid
+					}
+					return countries, nil
+				}
+				for _, attr := range tok.Attr {
+					section = section || (attr.Key == "id" && attr.Val == "what-is-google-antigravitys-geographical-availability")
+				}
+			}
+			if !section {
+				continue
+			}
+			if tok.Data == "details" {
+				group, expected, count = true, 0, 0
+			}
+			if group && (tok.Data == "summary" || tok.Data == "li") {
+				field = tok.Data
+				text.Reset()
+			}
+		case html.TextToken:
+			if field != "" {
+				text.Write(z.Text())
+			}
+		case html.EndTagToken:
+			tag, _ := z.TagName()
+			if !group {
+				continue
+			}
+			if string(tag) == field {
+				name := strings.Join(strings.Fields(text.String()), " ")
+				if field == "summary" {
+					match := regionGroupCount.FindStringSubmatch(name)
+					if match == nil {
+						return nil, invalid
+					}
+					expected, _ = strconv.Atoi(match[1])
+				} else {
+					if name == "" || seen[name] {
+						return nil, invalid
+					}
+					seen[name] = true
+					countries = append(countries, name)
+					count++
+				}
+				field = ""
+			}
+			if string(tag) == "details" {
+				if count == 0 || count < expected-1 || count > expected+1 {
+					return nil, invalid
+				}
+				groups++
+				group = false
+			}
+		}
+	}
+}

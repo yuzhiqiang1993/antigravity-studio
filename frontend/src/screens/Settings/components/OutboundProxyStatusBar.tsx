@@ -2,6 +2,7 @@ import React from 'react';
 import type { OutboundProxyInspection } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { Loader2, ArrowRight } from 'lucide-react';
+import { formatEgressCountryDisplay } from '../../../domain/quota/egressRegions';
 
 /** 出站代理连接方式。 */
 export type OutboundProxyMode = 'auto' | 'direct' | 'system' | 'manual';
@@ -32,6 +33,8 @@ export interface OutboundProxyTestResult {
   session_verified: boolean;
   warning?: string;
   error?: string;
+  region_code?: string;
+  country_name?: string;
 }
 
 /** 端点格式化。 */
@@ -52,7 +55,8 @@ export const OutboundProxyStatusBar: React.FC<{
   isTesting: boolean;
   onTest: () => void;
 }> = ({ draft, inspection, environmentProxyLabel, testResult, isTesting, onTest }) => {
-  const { t, s } = useTranslation();
+  const { t, s, language } = useTranslation();
+  const isEn = language === 'en-US';
 
   const isFallback = testResult?.fell_back_to_direct === true;
   const isWarning = !isFallback && testResult?.success === true && Boolean(testResult?.warning);
@@ -101,17 +105,22 @@ export const OutboundProxyStatusBar: React.FC<{
       ? s.settingsOutboundDirectRoute
       : formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`));
 
+  const egressDisplay = formatEgressCountryDisplay(testResult, isEn);
+  const egressSuffix = egressDisplay
+    ? t('accountsProxyEgressTooltipSuffix', { region: egressDisplay })
+    : '';
+
   const displayText = isTesting
     ? s.settingsOutboundTesting
     : isFallback
       ? s.settingsOutboundTestFallback
       : isWarning
-        ? `${s.settingsOutboundTestWarningPrefix}${testResult?.warning ?? ''}`
+        ? `${s.settingsOutboundTestWarningPrefix}${testResult?.warning ?? ''}${egressSuffix}`
         : isSuccess
           ? `${t('settingsOutboundTestSuccess', {
               endpoint: endpointLabel,
               latencyMs: String(testResult?.latency_ms ?? 0),
-            })}${testResult?.session_verified ? s.settingsOutboundTestSessionVerified : ''}`
+            })}${testResult?.session_verified ? s.settingsOutboundTestSessionVerified : ''}${egressSuffix}`
           : isFailed
             ? t('settingsOutboundTestFailed', { error: testResult?.error ?? s.commonUnknown })
             : defaultDescription;

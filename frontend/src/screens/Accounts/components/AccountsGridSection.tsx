@@ -3,6 +3,8 @@ import { RefreshCw } from 'lucide-react';
 import { AccountCardItem, EMPTY_SESSIONS, type AccountCardHandlers } from './AccountCardItem';
 import { resolveAccountHostActivity } from '../lib/accountRelayBadges';
 import { type AccountCardState, type AccountOperationFeedback, isAccountPoolMember } from '../../../domain/quota/types';
+import { isSameProxyConfig } from '../../../stores/accountRecordEquality';
+import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import type { useAccountsView, useScreenRelay, useAccountList } from '../hooks/useAccountsScreenModel';
 
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
@@ -65,6 +67,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
   } = view;
   const { unimportedHostEmail, resolvedHostEmails, excludedAccountSet } = relay;
   const { transitionRef, visibleAccounts, gridContainerRef, setIsGridHovered, renderedAccounts, accountActivity, targetFamily, relayByGroupByAccountId } = list;
+  const accountEgressById = useEgressRegionStore((st) => st.accountEgressById);
 
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-8 pt-3.5 min-h-0">
@@ -112,6 +115,10 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
               const quotaRefreshFailed =
                 quotaRefreshFailures[acc.id] !== undefined &&
                 (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]);
+              const probe = accountEgressById[acc.id];
+              const proxyEgress = probe && isSameProxyConfig(probe.config, acc.proxy_config)
+                ? probe.result
+                : null;
 
               return (
                 <AccountCardItem
@@ -140,6 +147,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                   modelTab={modelTab}
                   isDark={isDark}
                   isCompactMode={isCompactMode}
+                  proxyEgress={proxyEgress}
                   hasNavigateToSession={hasNavigateToSession}
                   handlers={stableHandlers}
                   s={s}

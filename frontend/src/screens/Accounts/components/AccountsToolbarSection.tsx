@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { TierFilterChips } from './TierFilterChips';
 import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
 import { SORT_MODE_DEFAULT_DIRECTION } from '../../../domain/quota/types';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { accountProxyConfigs, sameProxyConfigs, useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import type { useAccountsView, useScreenRelay, useAccountList, useAccountCommands } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 
@@ -56,6 +58,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, isPrivacyMode, togglePrivacyMode,
     isCompactMode, toggleCompactMode, selectedTag, setSelectedTag, accounts, quotas,
   } = view;
+  const { globalEgress, isDetectingEgress } = useAccountsEgress();
 
   return (
     <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
@@ -132,6 +135,9 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
               onSelectModelTab={list.handleSelectModelTab}
               geminiCount={list.geminiCount}
               claudeCount={list.claudeCount}
+              globalEgress={globalEgress}
+              isDetectingGlobalEgress={isDetectingEgress}
+              onRefreshEgress={() => void useEgressRegionStore.getState().refreshAllEgress()}
               accounts={list.targetScopeAccounts}
               quotas={quotas}
               isDark={isDark}
@@ -142,3 +148,42 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     </div>
   );
 };
+
+function useAntigravityRegionsRefresh() {
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') {
+        void useEgressRegionStore.getState().refreshAntigravityRegions();
+      }
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 15 * 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+}
+
+function useAccountsEgress() {
+  const globalEgress = useEgressRegionStore((st) => st.globalEgress);
+  const isDetectingGlobal = useEgressRegionStore((st) => st.isDetectingGlobal);
+  const isDetectingAccounts = useEgressRegionStore((st) => st.isDetectingAccounts);
+  useAntigravityRegionsRefresh();
+
+  useEffect(() => {
+    const store = useEgressRegionStore.getState();
+    store.ensureInitialEgress();
+    void store.detectAccountProxyEgress();
+    return useAccountStore.subscribe((current, previous) => {
+      if (current.accounts !== previous.accounts && !sameProxyConfigs(
+        accountProxyConfigs(current.accounts), accountProxyConfigs(previous.accounts),
+      )) {
+        void store.detectAccountProxyEgress();
+      }
+    });
+  }, []);
+
+  return { globalEgress, isDetectingEgress: isDetectingGlobal || isDetectingAccounts };
+}

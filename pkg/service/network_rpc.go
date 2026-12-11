@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -191,4 +193,95 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 		return ""
 	}
 	return advice
+}
+
+// DetectGlobalEgressRegion 通过 Google 条款页自动探测当前全局出站代理的实际出口国家/地区。
+func (s *StudioService) DetectGlobalEgressRegion() (*model.EgressRegionResult, error) {
+	network.InvalidateSystemProxyCache()
+	ctx, cancel := context.WithTimeout(s.operationContext(), 10*time.Second)
+	defer cancel()
+
+	var client *http.Client
+	if s.clientRegistry != nil {
+		var cleanup func()
+		client, cleanup = s.clientRegistry.NewEphemeralAPIClient(8 * time.Second)
+		defer cleanup()
+	}
+	return network.DetectEgressRegion(ctx, client), nil
+}
+
+// DetectAccountProxyEgressRegions 探测所有已配置有效专属代理的账号对应的出口国家/地区（按代理配置去重）。
+func (s *StudioService) DetectAccountProxyEgressRegions(expected map[string]model.AccountProxyConfig) (map[string]model.EgressRegionResult, error) {
+	out := map[string]model.EgressRegionResult{}
+	if s.accountStore == nil || s.clientRegistry == nil || len(expected) == 0 {
+		return out, nil
+	}
+
+	type proxyGroup struct {
+		rep     model.AccountInfo
+		members []string
+	}
+	groups := make(map[string]*proxyGroup)
+	var keys []string
+	for _, acc := range s.accountStore.GetAccounts() {
+		cfg, ok := expected[acc.ID]
+		if !ok || acc.ProxyConfig == nil || !network.IsValidProxyConfig(*acc.ProxyConfig) {
+			continue
+		}
+		key := network.CacheKey(*acc.ProxyConfig)
+		if !network.IsValidProxyConfig(cfg) || network.CacheKey(cfg) != key {
+			continue
+		}
+		grp, exists := groups[key]
+		if !exists {
+			grp = &proxyGroup{rep: acc}
+			groups[key] = grp
+			keys = append(keys, key)
+		}
+		grp.members = append(grp.members, acc.ID)
+	}
+	if len(keys) == 0 {
+		return out, nil
+	}
+
+	ctx, cancel := context.WithTimeout(s.operationContext(), 15*time.Second)
+	defer cancel()
+
+	resultsByKey := make(map[string]*model.EgressRegionResult, len(keys))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+
+	for _, key := range keys {
+		grp := groups[key]
+		wg.Add(1)
+		go func(k string, rep model.AccountInfo) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			res := network.DetectEgressRegion(ctx, s.clientRegistry.GetAPIClient(&rep))
+			mu.Lock()
+			resultsByKey[k] = res
+			mu.Unlock()
+		}(key, grp.rep)
+	}
+	wg.Wait()
+
+	for _, key := range keys {
+		if res := resultsByKey[key]; res != nil {
+			for _, id := range groups[key].members {
+				out[id] = *res
+			}
+		}
+	}
+	return out, nil
+}
+
+// GetAntigravityRegions 返回官方地区名单。force 请求立即刷新，连续点击仍会合并。
+func (s *StudioService) GetAntigravityRegions(force bool) model.AntigravityRegions {
+	if s.clientRegistry == nil {
+		return model.AntigravityRegions{Error: "出站网络尚未初始化"}
+	}
+	return s.antigravityRegions.Get(s.operationContext(), s.clientRegistry.GetAPIClient(nil), force)
 }

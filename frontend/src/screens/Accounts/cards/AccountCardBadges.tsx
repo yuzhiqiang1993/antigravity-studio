@@ -1,3 +1,4 @@
+import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import React from 'react';
 import {
   Network,
@@ -13,6 +14,12 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { AccountAnomaly } from '../../../domain/quota/types';
+import type { EgressRegionResult } from '../../../types/ipc';
+import {
+  egressShortCode,
+  formatEgressCountryDisplay,
+  egressAvailability,
+} from '../../../domain/quota/egressRegions';
 import {
   formatCompactFeatureLabel,
   formatFeatureCapabilityTooltip,
@@ -214,25 +221,41 @@ export const SessionBoundBadge: React.FC<{
   );
 };
 
-/** 专属代理微徽章（点击唤起代理配置弹窗） */
+/** 专属代理微徽章（点击唤起代理配置弹窗，若探测到出口国家则一并展示） */
 export const ProxyConfigBadge: React.FC<{
   protocol: string;
   host: string;
   port: number;
   isDark: boolean;
+  egressRegion?: EgressRegionResult | null;
   onConfigureProxy?: (() => void) | null;
-}> = ({ protocol, host, port, isDark, onConfigureProxy }) => {
-  const { t } = useTranslation();
-  const style = proxyBadgeStyle(isDark);
+}> = ({ protocol, host, port, isDark, egressRegion, onConfigureProxy }) => {
+  const { t, language } = useTranslation();
+  const isEn = language === 'en-US';
+  const shortCode = egressShortCode(egressRegion);
+  const regions = useEgressRegionStore((state) => state.antigravityRegions);
+  const availability = egressAvailability(egressRegion, regions?.countries);
+  const restricted = availability === 'unlisted';
+  const fullRegion = formatEgressCountryDisplay(egressRegion, isEn);
+  const style = restricted ? errorBadgeStyle(isDark) : proxyBadgeStyle(isDark);
+  const baseTooltip = `${t('accountsProxyConfigTitle')}: ${protocol}://${host}:${port}`;
+  const tooltip = fullRegion
+    ? `${baseTooltip}${t('accountsProxyEgressTooltipSuffix', { region: fullRegion })}${
+        t(availability === 'unknown' ? 'accountsEgressAvailabilityUnknown' : restricted ? 'accountsProxyEgressRestrictedHint' : 'accountsEgressAvailabilityListed')
+        + (regions?.error && regions.checked_at ? t('accountsEgressCached') : '')
+      }`
+    : baseTooltip;
+
   return (
-    <StudioTooltip text={`${t('accountsProxyConfigTitle')}: ${protocol}://${host}:${port}`}>
+    <StudioTooltip text={tooltip}>
       <PillBadge
-        style={{ ...style, bg: `color-mix(in srgb, ${style.bg} ${isDark ? 45 : 65}%, transparent)` }}
+        style={restricted ? style : { ...style, bg: `color-mix(in srgb, ${style.bg} ${isDark ? 45 : 65}%, transparent)` }}
         icon={<Network size={10} />}
         onClick={onConfigureProxy ?? undefined}
         isDark={isDark}
       >
         {protocol.toUpperCase()} {port}
+        {shortCode ? ` · ${shortCode}` : ''}
       </PillBadge>
     </StudioTooltip>
   );

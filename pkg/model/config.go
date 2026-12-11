@@ -167,6 +167,24 @@ type OutboundProxyTestResult struct {
 	// Warning 链路可用但未完成真实会话验证时的说明（未登录、凭据被拒等）。
 	Warning string `json:"warning,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// RegionCode 与 CountryName 为当前代理出口 IP 经 Google 条款页判定的国家/地区。
+	RegionCode  string `json:"region_code,omitempty"`
+	CountryName string `json:"country_name,omitempty"`
+}
+
+// EgressRegionResult 描述通过 Google 条款页探测到的当前出站代理出口国家/地区。
+type EgressRegionResult struct {
+	RegionCode  string `json:"region_code"`
+	CountryName string `json:"country_name"`
+	CheckedAt   int64  `json:"checked_at"`
+	Error       string `json:"error,omitempty"`
+}
+
+// AntigravityRegions 是官方地理可用性名单及最近一次成功获取时间。
+type AntigravityRegions struct {
+	Countries []string `json:"countries"`
+	CheckedAt int64    `json:"checked_at"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // NetworkProxyEndpoint 系统/环境代理端点。

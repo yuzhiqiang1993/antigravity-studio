@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
-import type { QuotaRefreshState } from '../../../types/ipc';
+import type { QuotaRefreshState, EgressRegionResult } from '../../../types/ipc';
 import type { I18nDictionary } from '../../../i18n';
 import { AccountCard } from './AccountCard';
 import { runtimeSchedulingGroup } from '../../../domain/quota/modelCapabilities';
@@ -63,6 +63,7 @@ interface AccountCardItemProps {
   modelTab: AccountModelTab;
   isDark: boolean;
   isCompactMode: boolean;
+  proxyEgress: EgressRegionResult | null;
   hasNavigateToSession: boolean;
   handlers: AccountCardHandlers;
   s: I18nDictionary;
@@ -73,7 +74,7 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     acc, isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
-    isClaudeActive, isDebugMode, modelTab,
+    isClaudeActive, isDebugMode, modelTab, proxyEgress,
   } = props;
   return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
@@ -96,13 +97,14 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     isClaudeActive,
     isPinned: acc.is_pinned,
     isDebugMode,
+    proxyEgress,
     modelTab,
   }), [
     isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
     isGeminiActive, isClaudeActive, acc.is_pinned,
-    isDebugMode, modelTab,
+    isDebugMode, proxyEgress, modelTab,
   ]);
 }
 
