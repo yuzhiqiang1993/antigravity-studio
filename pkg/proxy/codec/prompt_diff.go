@@ -1,7 +1,10 @@
 package codec
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
+	"hash"
 	"strings"
 )
 
@@ -54,40 +57,19 @@ func DiffPromptParagraphs(base, current []string) (removed, added []string) {
 	oldPos := uniqueParagraphPositions(base, start, baseEnd)
 	newPos := uniqueParagraphPositions(current, start, currentEnd)
 
-	type anchor struct {
-		oldIndex   int
-		newIndex   int
-		nextLowest int
-	}
-	var matches []anchor
+	var matches []promptAnchor
 	for i := start; i < baseEnd; i++ {
 		p := base[i]
 		oi, okOld := oldPos[p]
 		ni, okNew := newPos[p]
 		if okOld && okNew && oi >= 0 && ni >= 0 {
-			matches = append(matches, anchor{oldIndex: oi, newIndex: ni})
-		}
-	}
-
-	nextLowest := currentEnd
-	for i := len(matches) - 1; i >= 0; i-- {
-		matches[i].nextLowest = nextLowest
-		if matches[i].newIndex < nextLowest {
-			nextLowest = matches[i].newIndex
+			matches = append(matches, promptAnchor{oldIndex: oi, newIndex: ni})
 		}
 	}
 
 	oldStart := start
 	newStart := start
-	prevHighest := start - 1
-	for _, m := range matches {
-		inOrder := m.newIndex > prevHighest && m.newIndex < m.nextLowest
-		if m.newIndex > prevHighest {
-			prevHighest = m.newIndex
-		}
-		if !inOrder {
-			continue
-		}
+	for _, m := range longestIncreasingAnchors(matches) {
 		removed = append(removed, base[oldStart:m.oldIndex]...)
 		added = append(added, current[newStart:m.newIndex]...)
 		oldStart = m.oldIndex + 1
@@ -96,6 +78,49 @@ func DiffPromptParagraphs(base, current []string) (removed, added []string) {
 	removed = append(removed, base[oldStart:baseEnd]...)
 	added = append(added, current[newStart:currentEnd]...)
 	return removed, added
+}
+
+type promptAnchor struct {
+	oldIndex int
+	newIndex int
+}
+
+// longestIncreasingAnchors 对按 oldIndex 递增的唯一锚点按 newIndex 求最长严格递增子序列，
+// 防止单个段落移动到首尾时破坏中间所有未改段落的稳定锚点。
+func longestIncreasingAnchors(matches []promptAnchor) []promptAnchor {
+	n := len(matches)
+	if n == 0 {
+		return nil
+	}
+	tails := make([]int, 0, n)
+	prev := make([]int, n)
+	for i, m := range matches {
+		lo, hi := 0, len(tails)
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if matches[tails[mid]].newIndex < m.newIndex {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		if lo > 0 {
+			prev[i] = tails[lo-1]
+		} else {
+			prev[i] = -1
+		}
+		if lo == len(tails) {
+			tails = append(tails, i)
+		} else {
+			tails[lo] = i
+		}
+	}
+	anchors := make([]promptAnchor, len(tails))
+	for k, idx := len(tails)-1, tails[len(tails)-1]; k >= 0; k-- {
+		anchors[k] = matches[idx]
+		idx = prev[idx]
+	}
+	return anchors
 }
 
 func uniqueParagraphPositions(paragraphs []string, start, end int) map[string]int {
@@ -142,4 +167,105 @@ func FormatToolAvailabilityDelta(unavailable []string) string {
 		"Tool availability update from the host application. This replaces the previous availability notice. These tools are not available at this step; do not call them: %s.",
 		strings.Join(unavailable, ", "),
 	)
+}
+
+var emptyPrefixHash = sha256.Sum256([]byte("prompt-prefix-v2"))
+
+type messagePrefixHasher struct {
+	messages          []NeutralMessage
+	normalizeToolJSON bool
+	hashes            [][32]byte
+}
+
+func newMessagePrefixHasher(messages []NeutralMessage, normalizeToolJSON bool) *messagePrefixHasher {
+	hashes := make([][32]byte, 1, len(messages)+1)
+	hashes[0] = emptyPrefixHash
+	return &messagePrefixHasher{messages: messages, normalizeToolJSON: normalizeToolJSON, hashes: hashes}
+}
+
+func (h *messagePrefixHasher) at(prefixLen int) [32]byte {
+	if prefixLen < 0 {
+		prefixLen = 0
+	}
+	if prefixLen > len(h.messages) {
+		prefixLen = len(h.messages)
+	}
+	for len(h.hashes) <= prefixLen {
+		idx := len(h.hashes) - 1
+		msgDigest := hashNeutralMessage(h.messages[idx], h.normalizeToolJSON)
+		var buf [64]byte
+		copy(buf[:32], h.hashes[idx][:])
+		copy(buf[32:], msgDigest[:])
+		h.hashes = append(h.hashes, sha256.Sum256(buf[:]))
+	}
+	return h.hashes[prefixLen]
+}
+
+func hashNeutralMessage(msg NeutralMessage, normalizeToolJSON bool) [32]byte {
+	h := sha256.New()
+	writeLenString(h, string(msg.Role))
+	writeLenString(h, msg.ToolCallID)
+	writeLenString(h, msg.Name)
+	for _, block := range msg.Contents {
+		// 跳过不可移植的思考块，避免宿主后续省略思考文本或签名导致前缀缓存失效。
+		if block.Kind == NeutralContentThinking {
+			continue
+		}
+		writeLenString(h, string(block.Kind))
+		switch block.Kind {
+		case NeutralContentText:
+			writeLenString(h, block.Text)
+		case NeutralContentImage:
+			writeLenString(h, block.MimeType)
+			writeUint64(h, uint64(len(block.Data)))
+			imgHash := sha256.New()
+			writeStringBytes(imgHash, block.Data)
+			_, _ = h.Write(imgHash.Sum(nil))
+		case NeutralContentToolCall:
+			args := block.Arguments
+			if normalizeToolJSON {
+				args = CanonicalJSONString(args)
+			}
+			writeLenString(h, block.ToolCallID)
+			writeLenString(h, block.ToolName)
+			writeLenString(h, args)
+		case NeutralContentToolResult:
+			text := block.Text
+			if normalizeToolJSON {
+				text = CanonicalJSONString(text)
+			}
+			writeLenString(h, block.ToolCallID)
+			writeLenString(h, block.ToolName)
+			writeLenString(h, text)
+		default:
+			writeLenString(h, block.Text)
+			writeLenString(h, block.MimeType)
+			writeLenString(h, block.ToolCallID)
+			writeLenString(h, block.ToolName)
+			writeLenString(h, block.Arguments)
+		}
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+func writeUint64(h hash.Hash, v uint64) {
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], v)
+	_, _ = h.Write(buf[:])
+}
+
+func writeLenString(h hash.Hash, s string) {
+	writeUint64(h, uint64(len(s)))
+	writeStringBytes(h, s)
+}
+
+func writeStringBytes(h hash.Hash, s string) {
+	var buf [4096]byte
+	for len(s) > 0 {
+		n := copy(buf[:], s)
+		_, _ = h.Write(buf[:n])
+		s = s[n:]
+	}
 }

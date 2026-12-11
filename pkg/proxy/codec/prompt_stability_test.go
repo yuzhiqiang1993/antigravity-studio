@@ -41,6 +41,19 @@ func TestDiffPromptParagraphsAnchorsAndReordering(t *testing.T) {
 	if len(rem2) == 0 || len(add2) == 0 {
 		t.Fatalf("expected non-empty diff on crossing reorder: rem=%v add=%v", rem2, add2)
 	}
+
+	// 单段落首尾移动：LIS 应保住中间所有未改段落，仅产生移动那 1 段的移除与新增。
+	moveBase := []string{"p0", "p1", "p2", "p3", "p4"}
+	moveHeadToTail := []string{"p1", "p2", "p3", "p4", "p0"}
+	remMove, addMove := codec.DiffPromptParagraphs(moveBase, moveHeadToTail)
+	if !slices.Equal(remMove, []string{"p0"}) || !slices.Equal(addMove, []string{"p0"}) {
+		t.Fatalf("head-to-tail move should diff only moved paragraph, got rem=%v add=%v", remMove, addMove)
+	}
+	moveTailToHead := []string{"p4", "p0", "p1", "p2", "p3"}
+	remMove2, addMove2 := codec.DiffPromptParagraphs(moveBase, moveTailToHead)
+	if !slices.Equal(remMove2, []string{"p4"}) || !slices.Equal(addMove2, []string{"p4"}) {
+		t.Fatalf("tail-to-head move should diff only moved paragraph, got rem=%v add=%v", remMove2, addMove2)
+	}
 }
 
 func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
@@ -59,7 +72,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	res1.Commit()
-	if !res1.Applied || !res1.PlanLane || !strings.Contains(req1.SystemPrompt, "core rules") || len(res1.OfferedTools) != 2 {
+	if !res1.Applied || !res1.PlanLane || !strings.Contains(req1.SystemPrompt, "core rules") || res1.OfferedTools != nil {
 		t.Fatalf("unexpected initial plan result: res=%+v sys=%q", res1, req1.SystemPrompt)
 	}
 
@@ -81,8 +94,8 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	res2.Commit()
-	if !res2.Applied || len(req2.Tools) != 2 || req2.Tools[0].Name != "enter_plan_mode" || req2.Tools[1].Name != "read_file" {
-		t.Fatalf("stable tools order lost: %+v", req2.Tools)
+	if !res2.Applied || len(res2.OfferedTools) != 1 || len(req2.Tools) != 2 || req2.Tools[0].Name != "enter_plan_mode" || req2.Tools[1].Name != "read_file" {
+		t.Fatalf("stable tools order or offeredTools lost: res=%+v tools=%+v", res2, req2.Tools)
 	}
 	if !strings.HasPrefix(req2.SystemPrompt, "core rules\n\nplan step 1") {
 		t.Fatalf("opening system prompt drifted: %q", req2.SystemPrompt)
@@ -180,14 +193,19 @@ func TestPromptStabilityEmptyPermissionsAndCapacity(t *testing.T) {
 				t.Fatalf("无需筛选时应返回 nil: %v", first.OfferedTools)
 			}
 			first.Commit()
+			plainReq := &codec.NeutralRequest{SystemPrompt: "plain sys"}
+			plainRes := cache.Apply(plainReq, opts)
+			if !plainRes.Applied || plainRes.OfferedTools != nil || len(plainReq.Tools) != 0 {
+				t.Fatalf("无工具普通请求应走 plain 轨道且不引入历史工具或开启守卫: req=%+v res=%+v", plainReq, plainRes)
+			}
 			for _, req := range []*codec.NeutralRequest{
-				{},
+				{ToolChoice: &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceNone}},
 				{Tools: []codec.NeutralToolDefinition{{Name: "now"}}, ToolChoice: &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceNone}},
 			} {
 				original := slices.Clone(req.Tools)
 				res := cache.Apply(req, opts)
 				if res.OfferedTools == nil || len(res.OfferedTools) != 0 || len(req.Tools) != len(original) || len(original) > 0 && req.Tools[0].Name != "now" {
-					t.Fatalf("零权限请求引入历史工具或丢失拦截集合: req=%+v res=%+v", req, res)
+					t.Fatalf("ToolChoice=NONE 请求引入历史工具或丢失拦截集合: req=%+v res=%+v", req, res)
 				}
 			}
 			newTool := &codec.NeutralRequest{Tools: []codec.NeutralToolDefinition{{Name: "new"}}}
@@ -255,4 +273,122 @@ func TestGeminiInboundSchemaToolConfigAndTextInlineData(t *testing.T) {
 	if req.ToolChoice == nil || req.ToolChoice.Mode != codec.NeutralToolChoiceRequired || len(req.ToolChoice.AllowedNames) != 1 || req.ToolChoice.AllowedNames[0] != "run_tool" {
 		t.Fatalf("unexpected ToolChoice: %+v", req.ToolChoice)
 	}
+}
+
+func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
+	t.Run("empty opening resets on non-empty prompt", func(t *testing.T) {
+		var cache codec.PromptStabilityCache
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "empty-init"}
+		r1 := &codec.NeutralRequest{
+			SystemPrompt: "",
+			Messages:     []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}}},
+		}
+		cache.Apply(r1, opts).Commit()
+		r2 := &codec.NeutralRequest{
+			SystemPrompt: "real system instructions",
+			Messages: []codec.NeutralMessage{
+				{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}},
+				{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "a1"}}},
+			},
+		}
+		cache.Apply(r2, opts).Commit()
+		if r2.SystemPrompt != "real system instructions" || len(r2.HistoryUpdates) != 0 {
+			t.Fatalf("expected opening rebuild from empty prompt, got sys=%q updates=%+v", r2.SystemPrompt, r2.HistoryUpdates)
+		}
+	})
+
+	t.Run("tool_choice none preserves unavailable snapshot", func(t *testing.T) {
+		var cache codec.PromptStabilityCache
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "none-preserve"}
+		msgs := []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}}}
+		r1 := &codec.NeutralRequest{
+			SystemPrompt: "s1\n\ns2",
+			Messages:     msgs,
+			Tools:        []codec.NeutralToolDefinition{{Name: "a"}, {Name: "b"}},
+			ToolChoice:   &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceAuto, AllowedNames: []string{"a"}},
+		}
+		cache.Apply(r1, opts).Commit()
+		msgs = append(msgs, codec.NeutralMessage{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "ok"}}})
+		r2 := &codec.NeutralRequest{
+			SystemPrompt: "s1\n\ns2",
+			Messages:     msgs,
+			Tools:        []codec.NeutralToolDefinition{{Name: "a"}, {Name: "b"}},
+			ToolChoice:   &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceNone},
+		}
+		cache.Apply(r2, opts).Commit()
+		for _, u := range r2.HistoryUpdates {
+			if strings.Contains(u.Text, "no longer applies") {
+				t.Fatalf("ToolChoice=NONE emitted contradictory notice: %+v", r2.HistoryUpdates)
+			}
+		}
+	})
+
+	t.Run("plain lane ignores thinking omission and hashes images", func(t *testing.T) {
+		var cache codec.PromptStabilityCache
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "plain-think-img"}
+		sig := "sig-1"
+		r1 := &codec.NeutralRequest{
+			SystemPrompt: "p1\n\np2\n\np3\n\np4",
+			Messages: []codec.NeutralMessage{
+				{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{
+					{Kind: codec.NeutralContentText, Text: "look"},
+					{Kind: codec.NeutralContentImage, MimeType: "image/png", Data: strings.Repeat("A", 8192)},
+				}},
+				{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{
+					{Kind: codec.NeutralContentThinking, Text: "private thoughts", Signature: &sig},
+					{Kind: codec.NeutralContentText, Text: "answer"},
+				}},
+			},
+		}
+		res1 := cache.Apply(r1, opts)
+		res1.Commit()
+		if !res1.Applied || res1.OfferedTools != nil {
+			t.Fatalf("plain lane failed: %+v", res1)
+		}
+		// 下一轮宿主省略了历史 thinking 块，但增量前缀哈希仍应命中缓存，保留 openingSystem。
+		r2 := &codec.NeutralRequest{
+			SystemPrompt: "p1\n\np2\n\np3\n\np4-updated",
+			Messages: []codec.NeutralMessage{
+				{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{
+					{Kind: codec.NeutralContentText, Text: "look"},
+					{Kind: codec.NeutralContentImage, MimeType: "image/png", Data: strings.Repeat("A", 8192)},
+				}},
+				{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{
+					{Kind: codec.NeutralContentText, Text: "answer"},
+				}},
+				{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "next"}}},
+			},
+		}
+		cache.Apply(r2, opts).Commit()
+		if r2.SystemPrompt != "p1\n\np2\n\np3\n\np4" || len(r2.HistoryUpdates) != 1 || !strings.Contains(r2.HistoryUpdates[0].Text, "p4-updated") {
+			t.Fatalf("thinking omission busted prefix cache: sys=%q updates=%+v", r2.SystemPrompt, r2.HistoryUpdates)
+		}
+	})
+
+	t.Run("update count and bytes caps reset opening", func(t *testing.T) {
+		var cache codec.PromptStabilityCache
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "cap-plan"}
+		msgs := []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "start"}}}}
+		baseParas := make([]string, 20)
+		for i := range baseParas {
+			baseParas[i] = fmt.Sprintf("para-%d", i)
+		}
+		// 使用 plan lane 绕过 50% shift，专注验证 16 条硬上限触发重置。
+		planTools := []codec.NeutralToolDefinition{{Name: "enter_plan_mode"}}
+		req0 := &codec.NeutralRequest{SystemPrompt: strings.Join(baseParas, "\n\n"), Messages: slices.Clone(msgs), Tools: planTools}
+		cache.Apply(req0, opts).Commit()
+
+		var lastReq *codec.NeutralRequest
+		for step := 1; step <= 17; step++ {
+			msgs = append(msgs, codec.NeutralMessage{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: fmt.Sprintf("m-%d", step)}}})
+			paras := slices.Clone(baseParas)
+			paras[0] = fmt.Sprintf("para-0-v%d", step)
+			req := &codec.NeutralRequest{SystemPrompt: strings.Join(paras, "\n\n"), Messages: slices.Clone(msgs), Tools: planTools}
+			cache.Apply(req, opts).Commit()
+			lastReq = req
+		}
+		if len(lastReq.HistoryUpdates) != 0 || !strings.Contains(lastReq.SystemPrompt, "para-0-v17") {
+			t.Fatalf("expected hard cap reset at 17th update, got updates=%d sys=%q", len(lastReq.HistoryUpdates), lastReq.SystemPrompt)
+		}
+	})
 }
