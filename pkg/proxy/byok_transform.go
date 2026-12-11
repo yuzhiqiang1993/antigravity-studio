@@ -253,8 +253,6 @@ var optionalBYOKStripCandidates = []string{
 	"stream_options",
 	"web_search_options",
 	"prompt_cache_key",
-	"include",
-	"store",
 	"parallel_tool_calls",
 }
 
@@ -267,11 +265,59 @@ var unsupportedParamErrorHints = []string{
 	"not allowed",
 	"extra_forbidden",
 	"extra inputs are not permitted",
-	"invalid_request_error",
+	"additional properties",
 }
 
 func byokUnsupportedCacheKey(providerID, modelID string) string {
 	return providerID + "\x00" + modelID
+}
+
+func isASCIIIdentifierByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// containsIdentifierToken 按独立标识符边界匹配参数名，避免 "restore" 命中 "store" 或 "reasoning_tokens" 误伤 "reasoning"。
+func containsIdentifierToken(text, token string) bool {
+	if token == "" || len(token) > len(text) {
+		return false
+	}
+	for offset := 0; offset <= len(text)-len(token); {
+		idx := strings.Index(text[offset:], token)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(token)
+		leftOK := start == 0 || !isASCIIIdentifierByte(text[start-1])
+		rightOK := end == len(text) || !isASCIIIdentifierByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func isReasoningNoneRaw(param string, raw json.RawMessage) bool {
+	switch param {
+	case "reasoning_effort":
+		var effort string
+		return json.Unmarshal(raw, &effort) == nil && strings.EqualFold(strings.TrimSpace(effort), "none")
+	case "reasoning":
+		var obj struct {
+			Effort string `json:"effort"`
+		}
+		return json.Unmarshal(raw, &obj) == nil && strings.EqualFold(strings.TrimSpace(obj.Effort), "none")
+	default:
+		return false
+	}
+}
+
+func unsupportedBYOKParamCacheEntry(param string, raw json.RawMessage) string {
+	if isReasoningNoneRaw(param, raw) {
+		return param + ":none"
+	}
+	return param
 }
 
 func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, body []byte) []byte {
@@ -288,9 +334,12 @@ func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, bo
 	}
 	hasAny := false
 	paramSet.Range(func(k, _ any) bool {
-		if key, ok := k.(string); ok && bytes.Contains(body, []byte(key)) {
-			hasAny = true
-			return false
+		if entry, ok := k.(string); ok {
+			paramName, _, _ := strings.Cut(entry, ":")
+			if paramName != "" && bytes.Contains(body, []byte(paramName)) {
+				hasAny = true
+				return false
+			}
 		}
 		return true
 	})
@@ -303,12 +352,20 @@ func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, bo
 	}
 	changed := false
 	paramSet.Range(func(k, _ any) bool {
-		if key, ok := k.(string); ok {
-			if _, exists := root[key]; exists {
-				delete(root, key)
-				changed = true
-			}
+		entry, ok := k.(string)
+		if !ok {
+			return true
 		}
+		paramName, cond, hasCond := strings.Cut(entry, ":")
+		raw, exists := root[paramName]
+		if !exists {
+			return true
+		}
+		if hasCond && cond == "none" && !isReasoningNoneRaw(paramName, raw) {
+			return true
+		}
+		delete(root, paramName)
+		changed = true
 		return true
 	})
 	if !changed {
@@ -336,16 +393,19 @@ func (s *Server) tryStripUnsupportedBYOKParams(providerID, modelID string, body,
 	if !hasRejectionHint {
 		return nil, nil
 	}
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
 		return nil, nil
 	}
 	var stripped []string
+	var cacheEntries []string
 	for _, candidate := range optionalBYOKStripCandidates {
-		if _, exists := root[candidate]; !exists {
+		rawVal, exists := root[candidate]
+		if !exists {
 			continue
 		}
-		if strings.Contains(errLower, strings.ToLower(candidate)) {
+		if containsIdentifierToken(errLower, strings.ToLower(candidate)) {
+			cacheEntries = append(cacheEntries, unsupportedBYOKParamCacheEntry(candidate, rawVal))
 			delete(root, candidate)
 			stripped = append(stripped, candidate)
 		}
@@ -360,8 +420,8 @@ func (s *Server) tryStripUnsupportedBYOKParams(providerID, modelID string, body,
 	if s != nil && providerID != "" && modelID != "" {
 		actual, _ := s.unsupportedBYOKParams.LoadOrStore(byokUnsupportedCacheKey(providerID, modelID), &sync.Map{})
 		if paramSet, ok := actual.(*sync.Map); ok {
-			for _, key := range stripped {
-				paramSet.Store(key, true)
+			for _, entry := range cacheEntries {
+				paramSet.Store(entry, true)
 			}
 		}
 	}
