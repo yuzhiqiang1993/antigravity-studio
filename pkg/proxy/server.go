@@ -237,6 +237,9 @@ func (s *Server) Start(desiredPort int) (int, error) {
 		IdleTimeout:  120 * time.Second,
 	}
 
+	if s.inFlightRegistry != nil {
+		s.inFlightRegistry.Reopen()
+	}
 	s.isRunning.Store(true)
 
 	go func() {

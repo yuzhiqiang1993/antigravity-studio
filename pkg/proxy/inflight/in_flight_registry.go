@@ -294,6 +294,9 @@ func (r *Registry) RegisterSessionWithParams(params RegisterSessionParams) strin
 
 	req := params.Request
 	reqID := generateRequestID(req)
+	if r.closed {
+		return reqID
+	}
 	sessID := params.SessionID
 	if sessID == "" && req != nil {
 		sessID = req.Header.Get("X-Session-Id")

@@ -94,7 +94,11 @@ func (r *Registry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState 
 		}
 		alpha := e.exitAlpha
 		if e.isRetiring {
-			alpha, _ = retiringExitAlpha(e.completedAt, now)
+			var expired bool
+			alpha, expired = retiringExitAlpha(e.completedAt, now)
+			if expired {
+				continue
+			}
 		}
 		_, actionLabel, _ := model.ResolveActionLabel(e.flowPhase, e.actionKind, e.toolCallName, e.actionTarget)
 		result = append(result, model.ActiveSessionNodeState{
@@ -351,6 +355,20 @@ func (r *Registry) triggerBroadcast() {
 	r.broadcasting = false
 	r.broadcastPending = false
 	r.mu.Unlock()
+}
+
+// Reopen 重新开启已关闭的注册表（如代理服务重启后复用同一实例），恢复定时器与广播能力。
+func (r *Registry) Reopen() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.closed {
+		return
+	}
+	r.closed = false
+	r.lastBroadcast = nil
+	r.broadcastPending = r.broadcasting
+	r.sessions = make(map[string]*activeEntry)
+	r.bySessionID = make(map[string]string)
 }
 
 // Close 关闭在途注册表并停止全部后台定时器。
