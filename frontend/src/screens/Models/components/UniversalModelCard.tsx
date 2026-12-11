@@ -1,4 +1,4 @@
-import { renderConnectivityControl } from './ModelCardConnectivity';
+import { renderConnectivityControl, ToolCallTestControl, type ToolCallTestControlProps } from './ModelCardConnectivity';
 import React, { useState } from 'react';
 import {
   Sparkles,
@@ -29,6 +29,7 @@ export interface UniversalModelCardProps {
   state: UniversalModelCardUiState;
   /** 测试状态（由卡片状态携带，单独传入便于外部订阅） */
   testStatus?: ModelTestStatus | null;
+  toolTest?: Omit<ToolCallTestControlProps, 'modelName'>;
   className?: string;
 }
 
@@ -425,6 +426,7 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
             {progressTrack}
           </button>
         </StudioTooltip>
+        {props.toolTest && <ToolCallTestControl modelName={state.title} {...props.toolTest} />}
       </div>
     );
   }

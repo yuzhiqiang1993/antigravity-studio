@@ -219,6 +219,8 @@ type ModelTestRequest struct {
 	ModelID   string `json:"model_id,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	AccountID string `json:"account_id,omitempty"`
+	// CheckTools 仅对单个 BYOK 模型执行两轮工具探测。
+	CheckTools bool `json:"check_tools,omitempty"`
 }
 
 type ModelTestResult struct {

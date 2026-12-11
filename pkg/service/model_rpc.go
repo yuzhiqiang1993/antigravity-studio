@@ -14,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -275,7 +276,7 @@ func (s *StudioService) TestProviderModels(providerID string) ([]model.ModelTest
 	return results, nil
 }
 
-// TestModelConnection 真实测试模型连通性与往返延迟
+// TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测。
 func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error) {
 	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
 	defer cancel()
@@ -288,15 +289,26 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	// 1. 优先在自定义 ProviderModelBindings 中查找
 	cfg := s.configStore.Get()
 	for _, b := range cfg.ProviderModelBindings {
-		if b.BindingID == modelID || b.ProviderModelID == modelID {
+		// 工具测试必须按绑定定位，避免同名上游模型把两轮请求发到其他供应商。
+		if b.BindingID == modelID || (!req.CheckTools && b.ProviderModelID == modelID) {
 			for _, p := range cfg.Providers {
 				if p.ID == b.ProviderConfigID {
-					res := network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, providerHTTPClient(s.clientRegistry))
+					client := providerHTTPClient(s.clientRegistry)
+					var res *model.ModelTestResult
+					if req.CheckTools {
+						res = proxy.TestProviderTools(ctx, p, b.ProviderModelID, client)
+					} else {
+						res = network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, client)
+					}
 					res.BindingID = b.BindingID
 					return res, nil
 				}
 			}
 		}
+	}
+
+	if req.CheckTools {
+		return &model.ModelTestResult{BindingID: modelID, Status: "error", Error: "请选择一个已保存的自定义模型进行工具测试"}, nil
 	}
 
 	// 2. 若指定了 Provider 自身 ID（未选定具体模型），直接测试服务商端点健康

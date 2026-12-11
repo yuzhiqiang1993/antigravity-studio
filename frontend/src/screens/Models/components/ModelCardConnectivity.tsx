@@ -4,9 +4,12 @@ import {
   AlertCircle,
   Activity,
   RotateCw,
+  Wrench,
 } from 'lucide-react';
+import { StatusBadge } from '../../../components/ui/StatusBadge';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import type { I18nDictionary } from '../../../i18n';
+import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../../../domain/model/providerUtils';
@@ -19,6 +22,56 @@ interface ConnectivityCardState {
   s: I18nDictionary;
   effectiveTestStatus: ModelTestStatus | null;
   hasConnectivitySlot: boolean;
+}
+
+export interface ToolCallTestControlProps {
+  modelName: string;
+  status?: ModelTestStatus;
+  onTest: () => void;
+  onOpenFailure?: () => void;
+}
+
+export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure }: ToolCallTestControlProps) {
+  const { s } = useTranslation();
+  const testing = status?.status === 'PENDING';
+  const passed = status?.status === 'SUCCESS';
+  const action = testing ? s.modelsToolTesting : s.modelsTestTools;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <StudioButton
+        type="button"
+        size="xs"
+        variant="outlined"
+        icon={<Wrench size={12} aria-hidden="true" />}
+        loading={testing}
+        aria-label={`${action} · ${modelName}`}
+        onClick={onTest}
+      >
+        {action}
+      </StudioButton>
+      {onOpenFailure && (
+        <StudioButton
+          type="button"
+          size="xs"
+          variant="destructive-outline"
+          aria-haspopup="dialog"
+          aria-label={`${s.modelsToolTestFailed} · ${modelName} · ${s.modelsToolTestFailureDetails}`}
+          onClick={onOpenFailure}
+        >
+          {s.modelsToolTestFailed}
+        </StudioButton>
+      )}
+      <span role="status">
+        {passed ? (
+          <StatusBadge size="sm" variant="success" label={s.modelsToolTestPassed} />
+        ) : status && (
+          <span className="sr-only">{testing ? s.modelsToolTesting : s.modelsToolTestFailed}</span>
+        )}
+        {status && <span className="sr-only"> · {modelName}</span>}
+      </span>
+    </div>
+  );
 }
 
 function renderFailedConnection(props: ConnectivityCardProps, card: ConnectivityCardState) {
