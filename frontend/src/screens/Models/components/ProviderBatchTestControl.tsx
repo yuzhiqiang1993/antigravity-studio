@@ -17,7 +17,6 @@ import type {
   ModelTestStatus,
   Provider,
   ProviderModelBinding,
-  ToolTestMode,
   ToolTestStatuses,
 } from '../../../domain/model/types';
 
@@ -37,8 +36,8 @@ export interface CustomProviderViewProps {
   onDeleteSingleModel: (model: ProviderModelBinding) => void;
   onTestSingleModel: (model: ProviderModelBinding) => void;
   onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
-  onTestTools: (model: ProviderModelBinding, mode: ToolTestMode) => void;
-  onOpenToolTestFailure: (model: ProviderModelBinding, mode: ToolTestMode, status: ModelTestStatus) => void;
+  onTestTools: (model: ProviderModelBinding) => void;
+  onOpenToolTestFailure: (model: ProviderModelBinding, status: ModelTestStatus) => void;
   onToggleModelEnabled: (model: ProviderModelBinding) => void;
   onEditPolicy: (bindingId: string) => void;
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
@@ -49,7 +48,7 @@ export interface CustomProviderViewProps {
 }
 
 function useProviderTestSummary(props: CustomProviderViewProps) {
-  const { models, modelTestStatuses, isProviderTesting } = props;
+  const { models, modelTestStatuses, toolTestStatuses, isProviderTesting } = props;
 
   const { s } = useTranslation();
   const passedModels = models.filter(
@@ -59,7 +58,9 @@ function useProviderTestSummary(props: CustomProviderViewProps) {
     (model) => modelTestStatuses[model.binding_id]?.status === 'ERROR',
   );
   const pendingCount = models.filter(
-    (model) => modelTestStatuses[model.binding_id]?.status === 'PENDING',
+    (model) =>
+      modelTestStatuses[model.binding_id]?.status === 'PENDING' ||
+      toolTestStatuses[model.binding_id]?.status === 'PENDING',
   ).length;
   const passedCount = passedModels.length;
   const failedCount = failedModels.length;

@@ -6,9 +6,9 @@ import type {
   CompressionPolicyTargetType,
   ModelCompressionPolicy,
   ModelMetaInfo,
+  ModelTestFailureDetail,
   Provider,
   ProviderModelBinding,
-  ToolTestMode,
 } from '../../../domain/model/types';
 import { ProviderEditorDialog } from './ProviderEditorDialog';
 import { PolicyEditorDialog } from './PolicyEditorDialog';
@@ -57,15 +57,8 @@ export interface ModelsDialogsHostProps {
   activeModelMetaInfo: ModelMetaInfo | null;
   setActiveModelMetaInfo: (meta: ModelMetaInfo | null) => void;
 
-  failureDetail: {
-    modelName: string;
-    errorMessage: string;
-    statusCode?: number;
-    latencyMs?: number;
-    toolTestMode?: ToolTestMode;
-    onRetry?: () => void;
-  } | null;
-  setFailureDetail: (detail: ModelsDialogsHostProps['failureDetail']) => void;
+  failureDetail: ModelTestFailureDetail | null;
+  setFailureDetail: (detail: ModelTestFailureDetail | null) => void;
 }
 
 export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
@@ -177,7 +170,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
           errorMessage={failureDetail.errorMessage}
           statusCode={failureDetail.statusCode}
           latencyMs={failureDetail.latencyMs}
-          toolTestMode={failureDetail.toolTestMode}
+          isToolTest={failureDetail.isToolTest}
           onDismiss={() => setFailureDetail(null)}
           onRetryTest={failureDetail.onRetry}
         />

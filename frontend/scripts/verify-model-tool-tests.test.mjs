@@ -4,7 +4,9 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CustomProviderView } from '../src/screens/Models/components/CustomProviderView';
-import { ZH_DICT } from '../src/i18n';
+import { resolveFailureDiagnosis } from '../src/screens/Models/dialogs/ModelTestFailureDetailDialog';
+import { EN_DICT, ZH_DICT } from '../src/i18n';
+import { useNotificationStore } from '../src/stores/useNotificationStore';
 import { useModelConnectionTests } from '../src/screens/Models/hooks/useModelConnectionTests';
 
 const originalWindow = globalThis.window;
@@ -17,29 +19,44 @@ afterEach(async () => {
   globalThis.window = originalWindow;
   globalThis.IS_REACT_ACT_ENVIRONMENT = originalAct;
   globalThis.mygo = originalRuntime;
+  useNotificationStore.getState().reset();
 });
 
 const provider = {
   id: 'p', name: 'Provider', protocol: 'openai_chat_completions', base_url: 'https://p.example.invalid/v1',
   api_key: 'fixture-key', headers: { 'X-First': 'a', 'X-Second': 'b' }, request_timeout_ms: 10000,
 };
-const target = { binding_id: 'a', provider_config_id: 'p', provider_model_id: 'model-a' };
+const target = {
+  binding_id: 'a', provider_config_id: 'p', provider_model_id: 'model-a',
+  capabilities: { roles: ['agent'], tools: true, input_modalities: ['text'], output_modalities: ['text'], input_mime_types: [], reasoning: { supported: false, levels: [] } },
+};
 const other = { binding_id: 'b', provider_config_id: 'q', provider_model_id: 'model-b' };
+const noToolsModel = {
+  binding_id: 'no-tools', provider_config_id: 'p', provider_model_id: 'model-no-tools',
+  capabilities: { roles: ['agent'], tools: false, input_modalities: ['text'], output_modalities: ['text'], input_mime_types: [], reasoning: { supported: false, levels: [] } },
+};
+const imageOnlyModel = {
+  binding_id: 'img-only', provider_config_id: 'p', provider_model_id: 'flux-image',
+  capabilities: { roles: ['image_generation'], input_modalities: ['text'], output_modalities: ['image'], input_mime_types: [], reasoning: { supported: false, levels: [] } },
+};
 const config = {
   providers: [provider, { ...provider, id: 'q', base_url: 'https://q.example.invalid/v1' }],
   provider_model_bindings: [target, other],
   outbound_proxy: { mode: 'manual', protocol: 'http', host: 'proxy.example.invalid', port: 3128,
     auth: { username: 'fixture', password: 'fixture-password' } },
 };
-const labels = { modelsToolTestNoResult: 'No conclusive result' };
-const success = { status: 'success', latency_ms: 12 };
+const labels = {
+  modelsTestSuccess: ZH_DICT.modelsTestSuccess,
+  modelsTestFailed: ZH_DICT.modelsTestFailed,
+  modelsToolTestNoResult: 'No conclusive result',
+  modelsToolTestFailed: ZH_DICT.modelsToolTestFailed,
+};
+const success = { status: 'success', latency_ms: 1200 };
 const missingTool = { status: 'error', status_code: 200, message: 'Missing tool call' };
-const nonStreaming = 'non-streaming';
-const streaming = 'streaming';
-const toolRequest = (model, mode = nonStreaming) => ['StudioService.TestModelConnection', {
+const toolRequest = (model) => ['StudioService.TestModelConnection', {
   binding_id: model.binding_id,
   check_tools: true,
-  ...(mode === streaming ? { tool_probe_stream: true } : {}),
+  tool_probe_stream: true,
 }];
 
 async function mount(initial = config) {
@@ -56,33 +73,47 @@ async function mount(initial = config) {
   };
   let latest;
   function TestHook({ snapshot }) {
-    latest = useModelConnectionTests(labels, snapshot, 8321);
+    latest = useModelConnectionTests(labels, snapshot);
     return null;
   }
   const render = (snapshot) => act(() => root.render(React.createElement(TestHook, { snapshot })));
   await render(initial);
   return {
     calls, render,
-    status: (model = target, mode = nonStreaming) => latest.toolTestStatuses[model.binding_id]?.[mode],
+    status: (model = target) => latest.toolTestStatuses[model.binding_id],
+    connStatus: (model = target) => latest.modelTestStatuses[model.binding_id],
     get detail() { return latest.failureDetail; },
     probe: (...bindings) => act(async () => {
-      for (const binding of bindings) void latest.handleTestTools(binding, nonStreaming);
+      for (const binding of bindings) void latest.handleTestTools(binding);
     }),
-    probeStreaming: (...bindings) => act(async () => {
-      for (const binding of bindings) void latest.handleTestTools(binding, streaming);
+    open: (model, status) => act(() => latest.handleOpenToolTestFailure(model, status)),
+    openConn: (model, status) => act(() => latest.handleOpenTestFailure(model, status)),
+    testConnection: (...bindings) => act(async () => {
+      for (const binding of bindings) void latest.handleTestSingleModel(binding);
     }),
-    open: (model, status, mode = nonStreaming) => act(() => latest.handleOpenToolTestFailure(model, mode, status)),
-    testConnection: (model) => act(async () => { void latest.handleTestSingleModel(model); }),
     testProvider: () => act(async () => { void latest.handleTestProvider(provider.id, [target.binding_id]); }),
-    renderCards: () => renderToStaticMarkup(React.createElement(CustomProviderView, {
+    renderCards: (models = [target]) => renderToStaticMarkup(React.createElement(CustomProviderView, {
       provider,
-      models: [target],
+      models,
       modelTestStatuses: latest.modelTestStatuses,
       toolTestStatuses: latest.toolTestStatuses,
-      isProviderTesting: false,
+      isProviderTesting: latest.providerTestingIds.has(provider.id),
       compressionPolicyAssignments: [],
+      onEditProvider: () => {},
+      onDeleteProvider: () => {},
+      onTestProvider: () => {},
+      onEditSingleModel: () => {},
+      onDeleteSingleModel: () => {},
+      onTestSingleModel: latest.handleTestSingleModel,
+      onOpenTestFailure: latest.handleOpenTestFailure,
       onTestTools: latest.handleTestTools,
       onOpenToolTestFailure: latest.handleOpenToolTestFailure,
+      onToggleModelEnabled: () => {},
+      onEditPolicy: () => {},
+      onOpenVisionDetail: () => {},
+      onOpenReasoningDetail: () => {},
+      onOpenInfoDetail: () => {},
+      onCopyNotice: () => {},
     })),
   };
 }
@@ -91,13 +122,17 @@ function withProvider(patch) {
   return { ...config, providers: [{ ...provider, ...patch }, config.providers[1]] };
 }
 
-test('工具探测去重，配置刷新仍保留结果，当前失败可重试', async () => {
+test('单一流式工具探测去重、失败通知、配置刷新保留结果与失败重试', async () => {
   const ui = await mount();
   await ui.probe(target, target, other);
   assert.deepEqual(ui.calls.map(({ args }) => args), [toolRequest(target), toolRequest(other)]);
   await act(() => ui.calls[1].reject(new Error('Probe RPC rejected')));
   assert.equal(ui.status().status, 'PENDING');
   assert.equal(ui.status(other).error, 'Probe RPC rejected');
+  const notice = useNotificationStore.getState().notice;
+  assert.equal(notice?.kind, 'ERROR');
+  assert.ok(notice?.message.includes('Probe RPC rejected'));
+
   await act(() => ui.calls[0].resolve(missingTool));
   const failure = ui.status();
   assert.deepEqual([failure.status, failure.statusCode, failure.error], ['ERROR', 200, 'Missing tool call']);
@@ -107,130 +142,122 @@ test('工具探测去重，配置刷新仍保留结果，当前失败可重试',
       headers: { 'X-Second': 'b', 'X-First': 'a' } }, { ...config.providers[1] }],
     provider_model_bindings: [{ ...target, display_name: 'Renamed model', enabled: false }, { ...other }] });
   assert.equal(ui.status(), failure);
-  assert.deepEqual([ui.detail.toolTestMode, ui.detail.errorMessage], [nonStreaming, 'Missing tool call']);
-  await act(async () => { void ui.detail.onRetry(); });
+  assert.deepEqual([ui.detail.isToolTest, ui.detail.errorMessage], [true, 'Missing tool call']);
+
+  await act(async () => { void ui.detail.onRetry(); void ui.detail.onRetry(); });
+  assert.equal(ui.calls.length, 3);
   assert.deepEqual(ui.calls[2].args, toolRequest(target));
   assert.equal(ui.detail, null);
   await act(() => ui.calls[2].resolve(success));
   assert.deepEqual([ui.status().status, ui.status(other).status], ['SUCCESS', 'ERROR']);
 });
 
-test('卡片按需发起流式和非流式探测，同模型的结果和失败重试各自更新', async () => {
+test('卡片收口为单一工具测试入口、按模型能力过滤且顶部批量控件感知进行中状态', async () => {
   const ui = await mount();
-  const idle = ui.renderCards();
+  const idle = ui.renderCards([target, noToolsModel, imageOnlyModel]);
   assert.ok(idle.includes(`aria-label="${ZH_DICT.modelsTestTools} · model-a"`));
-  assert.ok(idle.includes(`aria-label="${ZH_DICT.modelsTestStreamingTools} · model-a"`));
-  assert.equal(ui.calls.length, 0);
+  assert.ok(!idle.includes(`${ZH_DICT.modelsTestTools} · model-no-tools`));
+  assert.ok(!idle.includes(`${ZH_DICT.modelsTestTools} · flux-image`));
 
-  await ui.probeStreaming(target, target);
-  assert.deepEqual(ui.calls.map(({ args }) => args), [toolRequest(target, streaming)]);
-  assert.equal(ui.status(target, streaming).status, 'PENDING');
-  assert.equal(ui.status(), undefined);
-  const streamingPending = ui.renderCards();
-  assert.ok(streamingPending.includes(`aria-label="${ZH_DICT.modelsTestTools} · model-a"`));
-  assert.ok(streamingPending.includes(`aria-label="${ZH_DICT.modelsStreamingToolTesting} · model-a"`));
+  await ui.probe(target);
+  const pendingHtml = ui.renderCards([target]);
+  assert.ok(pendingHtml.includes(`aria-label="${ZH_DICT.modelsToolTesting} · model-a"`));
+  assert.ok(pendingHtml.includes(ZH_DICT.modelsTesting));
 
-  await ui.probe(target, target);
-  assert.deepEqual(ui.calls.map(({ args }) => args), [toolRequest(target, streaming), toolRequest(target)]);
-  await act(() => ui.calls[0].resolve(missingTool));
-  const streamingFailure = ui.status(target, streaming);
-  assert.equal(streamingFailure.status, 'ERROR');
-  assert.equal(ui.status().status, 'PENDING');
-  await ui.open(target, streamingFailure, nonStreaming);
-  assert.equal(ui.detail, null);
-  await ui.open(target, streamingFailure, streaming);
-  const detail = ui.detail;
-  assert.deepEqual([detail.toolTestMode, detail.errorMessage], [streaming, 'Missing tool call']);
-  await act(() => ui.calls[1].resolve(success));
-  assert.equal(ui.detail, detail);
-  const nonStreamingSuccess = ui.status();
-  const results = ui.renderCards();
-  assert.ok(results.includes(ZH_DICT.modelsToolTestPassed));
-  assert.ok(results.includes(ZH_DICT.modelsStreamingToolTestFailureDetails));
+  await act(() => ui.calls[0].resolve(success));
+  const successHtml = ui.renderCards([target]);
+  assert.ok(successHtml.includes(ZH_DICT.modelsToolTestPassed));
+  assert.ok(successHtml.includes('1.20s'));
 
-  await act(async () => { void detail.onRetry(); void detail.onRetry(); });
-  assert.equal(ui.calls.length, 3);
-  assert.deepEqual(ui.calls[2].args, toolRequest(target, streaming));
-  assert.equal(ui.detail, null);
-  assert.equal(ui.status(), nonStreamingSuccess);
-  await act(() => ui.calls[2].resolve(success));
-  assert.equal(ui.status(target, streaming).status, 'SUCCESS');
-  assert.equal(ui.status(), nonStreamingSuccess);
+  await ui.probe(target);
+  await act(() => ui.calls[1].resolve(missingTool));
+  const failureHtml = ui.renderCards([target]);
+  assert.ok(failureHtml.includes(ZH_DICT.modelsToolTestFailureDetails));
+  assert.ok(failureHtml.includes(ZH_DICT.modelsRetryToolTestTooltip));
 });
 
-test('普通连通性和批量测试不会请求工具探测或覆盖两种工具探测结果', async () => {
+test('普通连通性测试防重入、配置变化自动失效且与工具测试互不覆盖', async () => {
   const ui = await mount();
-  await ui.probe(target);
-  await ui.probeStreaming(target);
-  await ui.testConnection(target);
-  assert.deepEqual(ui.calls[2].args, ['StudioService.TestModelConnection', {
+  await ui.testConnection(target, target);
+  assert.deepEqual(ui.calls.map(({ args }) => args), [['StudioService.TestModelConnection', {
     binding_id: target.binding_id,
     model_id: target.provider_model_id,
-  }]);
+  }]]);
+  await ui.probe(target);
   await act(() => {
     ui.calls[0].resolve(success);
     ui.calls[1].resolve(missingTool);
-    ui.calls[2].resolve(success);
   });
-  const nonStreamingResult = ui.status();
-  const streamingResult = ui.status(target, streaming);
+  assert.equal(ui.connStatus().status, 'SUCCESS');
+  assert.equal(ui.status().status, 'ERROR');
+
   await ui.testProvider();
-  assert.deepEqual(ui.calls[3].args, ['StudioService.TestProviderModels', provider.id]);
-  await act(() => ui.calls[3].resolve([{ ...success, binding_id: target.binding_id }]));
-  assert.equal(ui.status(), nonStreamingResult);
-  assert.equal(ui.status(target, streaming), streamingResult);
+  assert.deepEqual(ui.calls[2].args, ['StudioService.TestProviderModels', provider.id]);
+  await act(() => ui.calls[2].resolve([{ ...success, binding_id: target.binding_id }]));
+  assert.equal(ui.connStatus().status, 'SUCCESS');
+  assert.equal(ui.status().status, 'ERROR');
+
+  await ui.render(withProvider({ api_key: 'fixture-key-changed' }));
+  assert.equal(ui.connStatus(), undefined);
+  assert.equal(ui.status(), undefined);
 });
 
-test('连接换回原值后，过期的成功和异常均不会覆盖当前探测', async () => {
+test('连接换回原值后，过期的工具与连通性响应均不会覆盖当前探测', async () => {
   const ui = await mount();
   await ui.probe(target, other);
-  await ui.probeStreaming(target);
+  await ui.testConnection(target);
   const otherPending = ui.status(other);
   await ui.render(withProvider({ base_url: 'https://new.example.invalid/v1' }));
   assert.equal(ui.status(), undefined);
-  assert.equal(ui.status(target, streaming), undefined);
+  assert.equal(ui.connStatus(), undefined);
   assert.equal(ui.status(other), otherPending);
-  await ui.probe(target);
   await ui.render(config);
   await ui.probe(target, target);
-  await ui.probeStreaming(target, target);
-  assert.equal(ui.calls.length, 6);
-  const currentPending = ui.status();
-  const currentStreamingPending = ui.status(target, streaming);
+  await ui.testConnection(target, target);
+  assert.equal(ui.calls.length, 5);
+  const currentToolPending = ui.status();
+  const currentConnPending = ui.connStatus();
   await act(() => {
     ui.calls[0].resolve(success);
     ui.calls[1].resolve(success);
-    ui.calls[2].resolve(success);
-    ui.calls[3].reject(new Error('Expired RPC error'));
+    ui.calls[2].reject(new Error('Expired conn error'));
   });
-  assert.equal(ui.status(), currentPending);
-  assert.equal(ui.status(target, streaming), currentStreamingPending);
+  assert.equal(ui.status(), currentToolPending);
+  assert.equal(ui.connStatus(), currentConnPending);
   assert.equal(ui.status(other).status, 'SUCCESS');
   await act(() => {
-    ui.calls[4].resolve(missingTool);
-    ui.calls[5].resolve(success);
+    ui.calls[3].resolve(missingTool);
+    ui.calls[4].resolve(success);
   });
   assert.equal(ui.status().error, 'Missing tool call');
-  assert.equal(ui.status(target, streaming).status, 'SUCCESS');
+  assert.equal(ui.connStatus().status, 'SUCCESS');
 });
 
-for (const mode of [nonStreaming, streaming]) {
-  test(`凭据更换后 ${mode} 的旧失败详情关闭，旧入口和重试均失效`, async () => {
-    const ui = await mount();
-    await (mode === streaming ? ui.probeStreaming(target) : ui.probe(target));
-    await act(() => ui.calls[0].resolve(missingTool));
-    const failure = ui.status(target, mode);
-    await ui.open(target, failure, mode);
-    const retry = ui.detail.onRetry;
-    await ui.render(withProvider({ api_key: 'fixture-key-new' }));
-    assert.equal(ui.detail, null);
-    assert.equal(ui.status(target, mode), undefined);
-    await ui.open(target, failure, mode);
-    await act(async () => { void retry(); });
-    assert.equal(ui.detail, null);
-    assert.equal(ui.calls.length, 1);
-  });
-}
+test('凭据更换后旧失败详情立即清空，旧入口和重试均失效', async () => {
+  const ui = await mount();
+  await ui.probe(target);
+  await act(() => ui.calls[0].resolve(missingTool));
+  const failure = ui.status();
+  await ui.open(target, failure);
+  const retry = ui.detail.onRetry;
+  await ui.render(withProvider({ api_key: 'fixture-key-new' }));
+  assert.equal(ui.detail, null);
+  assert.equal(ui.status(), undefined);
+  await ui.open(target, failure);
+  await act(async () => { void retry(); });
+  assert.equal(ui.detail, null);
+  assert.equal(ui.calls.length, 1);
+});
+
+test('失败详情诊断映射走中英文 i18n 且对 2xx 工具失败不误报网络错误', () => {
+  assert.equal(resolveFailureDiagnosis(401, ZH_DICT), ZH_DICT.modelsTestDiagnosis401);
+  assert.equal(resolveFailureDiagnosis(403, EN_DICT), EN_DICT.modelsTestDiagnosis403);
+  assert.equal(resolveFailureDiagnosis(429, EN_DICT), EN_DICT.modelsTestDiagnosis429);
+  assert.equal(resolveFailureDiagnosis(404, ZH_DICT), ZH_DICT.modelsTestDiagnosis404);
+  assert.equal(resolveFailureDiagnosis(0, EN_DICT), EN_DICT.modelsTestDiagnosisNetwork);
+  assert.equal(resolveFailureDiagnosis(502, EN_DICT), EN_DICT.modelsTestDiagnosisUpstream);
+  assert.equal(resolveFailureDiagnosis(200, ZH_DICT), null);
+});
 
 for (const [name, next, invalidateOther] of [
   ['协议', withProvider({ protocol: 'openai_responses' }), false],
@@ -243,9 +270,12 @@ for (const [name, next, invalidateOther] of [
   test(`${name}变化会清除受影响的探测结果`, async () => {
     const ui = await mount();
     await ui.probe(target, other);
+    await ui.testConnection(target, other);
     await act(() => { for (const call of ui.calls) call.resolve(success); });
     await ui.render(next);
     assert.equal(ui.status(), undefined);
+    assert.equal(ui.connStatus(), undefined);
     assert.equal(ui.status(other)?.status, invalidateOther ? undefined : 'SUCCESS');
+    assert.equal(ui.connStatus(other)?.status, invalidateOther ? undefined : 'SUCCESS');
   });
 }
