@@ -12,9 +12,11 @@ import (
 
 // ResponsesStreamDecoder Responses SSE 有状态解码器。
 type ResponsesStreamDecoder struct {
-	nextToolIndex int
-	toolItems     map[string]int
-	toolDeltas    map[int]bool
+	tools         []*responsesStreamTool
+	toolItems     map[responsesToolKey]*responsesStreamTool
+	toolBytes     int
+	responseID    string
+	sawModel      bool
 	reasoningSeen map[string]bool
 	textSeen      map[string]bool
 	anonymousText map[string]hash.Hash
@@ -25,8 +27,7 @@ type ResponsesStreamDecoder struct {
 // NewResponsesStreamDecoder 创建解码器。
 func NewResponsesStreamDecoder() *ResponsesStreamDecoder {
 	return &ResponsesStreamDecoder{
-		toolItems:     make(map[string]int),
-		toolDeltas:    make(map[int]bool),
+		toolItems:     make(map[responsesToolKey]*responsesStreamTool),
 		reasoningSeen: make(map[string]bool),
 		textSeen:      make(map[string]bool),
 		anonymousText: make(map[string]hash.Hash),
@@ -40,17 +41,15 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(d.toolItems) > 1024 || len(d.reasoningSeen) > 1024 || len(d.textSeen) > 2048 || len(d.anonymousText) > 1024 || len(d.stateSeen) > 1024 {
-		return nil, fmt.Errorf("Responses 流中未收尾的工具或思考分段过多")
+	if len(d.reasoningSeen) > 1024 || len(d.textSeen) > 2048 || len(d.anonymousText) > 1024 || len(d.stateSeen) > 1024 {
+		return nil, fmt.Errorf("Responses 流中的文本或思考分段过多")
 	}
 	if _, ok := root["choices"].([]any); ok {
 		return nil, fmt.Errorf("Responses 协议形状不匹配: 收到 Chat Completions choices")
 	}
 	eventType := stringValue(root, "type")
-	if _, hasType := root["type"]; !hasType {
-		if _, ok := mapValue(root, "error"); ok {
-			eventType = "error"
-		}
+	if _, ok := mapValue(root, "error"); ok {
+		eventType = "error"
 	}
 	chunks := make([]NeutralChunk, 0, 3)
 
@@ -59,13 +58,25 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		if response, ok := mapValue(root, "response"); ok {
 			modelID := stringValue(response, "model")
 			respID := stringValue(response, "id")
+			if err := d.checkResponseID(respID); err != nil {
+				return nil, err
+			}
+			if modelID != "" {
+				d.sawModel = true
+			}
 			if modelID != "" || respID != "" {
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 			}
 		}
 
-	case "response.output_item.added":
-		chunks = d.decodeAddedItem(chunks, root)
+	case "response.output_item.added", "response.output_item.done":
+		item, _ := mapValue(root, "item")
+		if stringValue(item, "type") == "function_call" {
+			return d.decodeToolEvent(root, item, eventType)
+		}
+		if eventType == "response.output_item.done" {
+			chunks = d.appendFinishedReasoning(chunks, root, item)
+		}
 
 	case "response.output_text.delta", "response.refusal.delta", "response.output_text.done", "response.refusal.done":
 		kind := strings.Split(eventType, ".")[1]
@@ -84,25 +95,14 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, stringValue(root, field), delta)
 
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
-		"response.reasoning_text.done", "response.reasoning_summary_text.done",
-		"response.function_call_arguments.delta", "response.function_call_arguments.done":
-		chunks = d.decodeReasoningOrToolArgEvent(chunks, root, eventType)
+		"response.reasoning_text.done", "response.reasoning_summary_text.done":
+		chunks = d.decodeReasoningEvent(chunks, root, eventType)
 
-	case "response.output_item.done":
-		chunks = d.appendFinishedItem(chunks, root)
+	case "response.function_call_arguments.delta", "response.function_call_arguments.done":
+		return d.decodeToolEvent(root, nil, eventType)
 
 	case "response.completed", "response.done":
-		if response, ok := mapValue(root, "response"); ok {
-			if status := stringValue(response, "status"); status != "" && status != "completed" {
-				return []NeutralChunk{{Kind: NeutralChunkError, ErrMessage: "Responses 上游响应状态: " + status, ErrStatus: 502}}, nil
-			}
-			chunks = d.appendCompletedSnapshotItems(chunks, response)
-			if usage, ok := mapValue(response, "usage"); ok {
-				d.usage = d.usage.Merge(responsesUsage(usage))
-			}
-		}
-		finish := "stop"
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish, Usage: d.usage})
+		return d.decodeCompleted(root)
 
 	case "response.failed", "response.incomplete", "error":
 		chunks = append(chunks, responsesErrorChunk(root, eventType))
@@ -111,24 +111,69 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	return chunks, nil
 }
 
-func (d *ResponsesStreamDecoder) decodeAddedItem(chunks []NeutralChunk, root map[string]any) []NeutralChunk {
-	item, _ := mapValue(root, "item")
-	if item != nil && stringValue(item, "type") == "function_call" {
-		itemID := stringValue(item, "id")
-		index := d.nextToolIndex
-		d.nextToolIndex++
-		d.toolItems[itemID] = index
-		chunks = append(chunks, NeutralChunk{
-			Kind:      NeutralChunkToolCall,
-			ToolIndex: index,
-			ToolID:    firstStringValue([]string{"call_id", "id"}, item),
-			ToolName:  stringValue(item, "name"),
-		})
+func (d *ResponsesStreamDecoder) decodeCompleted(root map[string]any) ([]NeutralChunk, error) {
+	response, ok := mapValue(root, "response")
+	if !ok && root["response"] != nil {
+		return nil, fmt.Errorf("Responses 终帧的 response 不是对象")
 	}
-	return chunks
+	if status := response["status"]; status != nil && status != "" && status != "completed" {
+		if status, ok := status.(string); ok {
+			return []NeutralChunk{{Kind: NeutralChunkError, ErrMessage: "Responses 上游响应状态: " + status, ErrStatus: 502}}, nil
+		}
+		return nil, fmt.Errorf("Responses 终帧的 status 不是字符串")
+	}
+	if response["error"] != nil || response["incomplete_details"] != nil {
+		return []NeutralChunk{responsesErrorChunk(root, "response.incomplete")}, nil
+	}
+	respID, modelID := stringValue(response, "id"), stringValue(response, "model")
+	previousID := d.responseID
+	if err := d.checkResponseID(respID); err != nil {
+		return nil, err
+	}
+	var chunks []NeutralChunk
+	if (previousID == "" && respID != "") || (!d.sawModel && modelID != "") {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
+	}
+	chunks, err := d.appendCompletedSnapshotItems(chunks, response)
+	if err != nil {
+		return nil, err
+	}
+	for _, tool := range d.tools {
+		if tool.completed {
+			continue
+		}
+		// 兼容省略 output 的终帧，但仍需验证此前收到的完整参数。
+		if response["output"] != nil || tool.args.Len() == 0 {
+			return nil, fmt.Errorf("Responses 终帧缺少未完成的工具调用")
+		}
+		chunk, err := d.finishTool(tool, nil)
+		if err != nil {
+			return nil, err
+		}
+		chunks = append(chunks, chunk...)
+	}
+	if usage, ok := mapValue(response, "usage"); ok {
+		d.usage = d.usage.Merge(responsesUsage(usage))
+	}
+	finish := "stop"
+	if len(d.tools) > 0 {
+		finish = "tool_calls"
+	}
+	return append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish, Usage: d.usage}), nil
 }
 
-func (d *ResponsesStreamDecoder) decodeReasoningOrToolArgEvent(chunks []NeutralChunk, root map[string]any, eventType string) []NeutralChunk {
+func (d *ResponsesStreamDecoder) checkResponseID(id string) error {
+	if id == "" {
+		return nil
+	}
+	if d.responseID != "" && d.responseID != id {
+		return fmt.Errorf("Responses 流中的响应 ID 不一致")
+	}
+	d.responseID = id
+	return nil
+}
+
+func (d *ResponsesStreamDecoder) decodeReasoningEvent(chunks []NeutralChunk, root map[string]any, eventType string) []NeutralChunk {
 	switch eventType {
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		if text := stringValue(root, "delta"); text != "" {
@@ -141,22 +186,6 @@ func (d *ResponsesStreamDecoder) decodeReasoningOrToolArgEvent(chunks []NeutralC
 			if text := stringValue(root, "text"); text != "" {
 				d.reasoningSeen[key] = true
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text})
-			}
-		}
-	case "response.function_call_arguments.delta":
-		itemID := stringValue(root, "item_id")
-		index := d.toolIndex(itemID)
-		if delta := stringValue(root, "delta"); delta != "" {
-			d.toolDeltas[index] = true
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkToolCall, ToolIndex: index, ArgsText: delta})
-		}
-	case "response.function_call_arguments.done":
-		itemID := stringValue(root, "item_id")
-		index := d.toolIndex(itemID)
-		if !d.toolDeltas[index] {
-			if args := stringValue(root, "arguments"); args != "" {
-				d.toolDeltas[index] = true
-				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkToolCall, ToolIndex: index, ArgsText: args})
 			}
 		}
 	}
@@ -309,23 +338,8 @@ func responsesUsage(usage map[string]any) *NeutralUsage {
 	return result
 }
 
-func (d *ResponsesStreamDecoder) appendFinishedItem(chunks []NeutralChunk, root map[string]any) []NeutralChunk {
-	item, _ := mapValue(root, "item")
-	if item != nil && stringValue(item, "type") == "function_call" {
-		itemID := stringValue(item, "id")
-		index := d.toolIndex(itemID)
-		args := ""
-		if !d.toolDeltas[index] {
-			args = stringValue(item, "arguments")
-		}
-		chunks = append(chunks, NeutralChunk{
-			Kind: NeutralChunkToolCall, ToolIndex: index,
-			ToolID:   firstStringValue([]string{"call_id", "id"}, item),
-			ToolName: stringValue(item, "name"), ArgsText: args, IsComplete: true,
-		})
-		delete(d.toolDeltas, index)
-		delete(d.toolItems, itemID)
-	} else if item != nil && stringValue(item, "type") == "reasoning" {
+func (d *ResponsesStreamDecoder) appendFinishedReasoning(chunks []NeutralChunk, root, item map[string]any) []NeutralChunk {
+	if stringValue(item, "type") == "reasoning" {
 		if stateKey := responsesStateKey(root, item); stringValue(item, "encrypted_content") != "" && (d.stateSeen == nil || !d.stateSeen[stateKey]) {
 			if d.stateSeen != nil {
 				d.stateSeen[stateKey] = true
@@ -348,8 +362,12 @@ func (d *ResponsesStreamDecoder) appendFinishedItem(chunks []NeutralChunk, root 
 	return chunks
 }
 
-func (d *ResponsesStreamDecoder) appendCompletedSnapshotItems(chunks []NeutralChunk, response map[string]any) []NeutralChunk {
-	for outIdx, itemVal := range arrayValue(response, "output") {
+func (d *ResponsesStreamDecoder) appendCompletedSnapshotItems(chunks []NeutralChunk, response map[string]any) ([]NeutralChunk, error) {
+	output, ok := response["output"].([]any)
+	if !ok && response["output"] != nil {
+		return nil, fmt.Errorf("Responses 终帧的 output 不是数组")
+	}
+	for outIdx, itemVal := range output {
 		item, ok := itemVal.(map[string]any)
 		if !ok {
 			continue
@@ -369,6 +387,16 @@ func (d *ResponsesStreamDecoder) appendCompletedSnapshotItems(chunks []NeutralCh
 				}
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
 			}
+		case "function_call":
+			tool, err := d.findTool(stringValue(item, "id"), stringValue(item, "call_id"), stringValue(item, "name"), outIdx)
+			if err != nil {
+				return nil, err
+			}
+			completed, err := d.finishTool(tool, item)
+			if err != nil {
+				return nil, err
+			}
+			chunks = append(chunks, completed...)
 		case "message":
 			itemID := stringValue(item, "id")
 			for partIdx, partVal := range arrayValue(item, "content") {
@@ -380,7 +408,7 @@ func (d *ResponsesStreamDecoder) appendCompletedSnapshotItems(chunks []NeutralCh
 			}
 		}
 	}
-	return chunks
+	return chunks, nil
 }
 
 // 少数兼容端点不发 item_id 或 output_index。只保存这类增量的滚动摘要，
@@ -437,16 +465,6 @@ func responsesMessagePartText(part map[string]any) string {
 		return stringValue(part, "refusal")
 	}
 	return stringValue(part, "text")
-}
-
-func (d *ResponsesStreamDecoder) toolIndex(itemID string) int {
-	index, ok := d.toolItems[itemID]
-	if !ok {
-		index = d.nextToolIndex
-		d.nextToolIndex++
-		d.toolItems[itemID] = index
-	}
-	return index
 }
 
 func responsesErrorChunk(root map[string]any, eventType string) NeutralChunk {

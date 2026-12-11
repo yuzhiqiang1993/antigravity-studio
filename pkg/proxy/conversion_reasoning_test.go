@@ -295,3 +295,31 @@ func TestResponsesFunctionArgumentsNotDuplicated(t *testing.T) {
 		t.Errorf("functionCall emitted %d times, want once; events=%+v", calls, events)
 	}
 }
+
+func TestResponsesTerminalOnlyToolAcrossDownstreams(t *testing.T) {
+	const snapshot = `data: {"type":"response.completed","response":{"status":"completed","id":"resp_snapshot","model":"upstream-model","output":[{"type":"reasoning","id":"reason_1","encrypted_content":"snapshot-secret"},{"type":"function_call","id":"fc_1","call_id":"call_snapshot","name":"lookup","arguments":"{\"place\":\"Tokyo\"}"}]}}` + "\n\n"
+	for _, tc := range []struct {
+		downstream codec.DownstreamProtocol
+		finish     string
+		metadata   string
+	}{
+		{codec.DownstreamOpenAIChat, `"finish_reason":"tool_calls"`, `"model":"upstream-model"`},
+		{codec.DownstreamAnthropic, `"stop_reason":"tool_use"`, ""},
+		{codec.DownstreamGemini, `"finishReason":"TOOL_CALL"`, `"responseId":"resp_snapshot"`},
+	} {
+		t.Run(string(tc.downstream), func(t *testing.T) {
+			w := httptest.NewRecorder()
+			metrics, err := sse.ConvertStream(w, strings.NewReader(snapshot), model.ProtocolOpenAIResponses, tc.downstream, false, "client-model", nil)
+			if err != nil {
+				t.Fatalf("ConvertStream: %v", err)
+			}
+			if bundles := metrics.ResponsesReasoning; len(bundles) != 1 || bundles[0].CallID != "call_snapshot" || bundles[0].CanonicalArgs != `{"place":"Tokyo"}` || len(bundles[0].PrefixItems) != 1 || bundles[0].PrefixItems[0]["encrypted_content"] != "snapshot-secret" {
+				t.Fatalf("terminal reasoning replay bundles = %+v", bundles)
+			}
+			body := w.Body.String()
+			if strings.Count(body, "call_snapshot") != 1 || strings.Count(body, "lookup") != 1 || strings.Count(body, "Tokyo") != 1 || !strings.Contains(body, tc.finish) || !strings.Contains(body, tc.metadata) {
+				t.Fatalf("unexpected converted terminal tool: %s", body)
+			}
+		})
+	}
+}
