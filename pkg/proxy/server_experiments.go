@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"maps"
 	"net/http"
 	"sort"
 	"sync"
@@ -13,7 +12,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-const aicodeMendelRoutingFlag = "use-aicode-mendel"
+var aicodeRoutingFlags = map[string]struct{}{
+	"use-aicode-mendel":                  {},
+	"shadow-call-aicode-mendel":          {},
+	"use-aicode-jetski-endpoint":         {},
+	"use-aicode-preprod-endpoint":        {},
+	"enable-inference-traffic-migration": {},
+	"shadow-call-aicode-models":          {},
+}
 
 type hostExperimentsTracker struct {
 	mu                    sync.RWMutex
@@ -103,14 +109,14 @@ func (s *Server) handleOfficialExperiments(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	patched, upstreamCount, appliedCount, patchErr := patchExperimentsResponseBody(respBody, overrides)
+	patched, upstreamCount, appliedCount, changed, patchErr := patchExperimentsResponseBody(respBody, overrides)
 	if patchErr != nil {
 		s.experimentsState.recordError(clientSource, "上游实验响应解析失败")
 		writeExperimentsPassthroughResponse(w, respStatus, respHeader, respBody)
 		return
 	}
 	s.experimentsState.recordSuccess(clientSource, upstreamCount, appliedCount)
-	if appliedCount > 0 {
+	if changed {
 		log.Printf("[ProxyExperiments] client=%q upstream=%d applied=%d", clientSource, upstreamCount, appliedCount)
 		writeExperimentsPatchedResponse(w, respStatus, respHeader, patched)
 		return
@@ -199,10 +205,10 @@ func writeExperimentsPatchedResponse(w http.ResponseWriter, status int, srcHeade
 	_, _ = w.Write(body)
 }
 
-func patchExperimentsResponseBody(respBody []byte, overrides map[string]bool) ([]byte, int, int, error) {
+func patchExperimentsResponseBody(respBody []byte, overrides map[string]bool) ([]byte, int, int, bool, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(respBody, &top); err != nil || top == nil {
-		return nil, 0, 0, fmt.Errorf("invalid experiments response json")
+		return nil, 0, 0, false, fmt.Errorf("invalid experiments response json")
 	}
 
 	target := top
@@ -216,35 +222,39 @@ func patchExperimentsResponseBody(respBody []byte, overrides map[string]bool) ([
 	}
 
 	upstreamCount := countExperimentFlags(target["flags"])
-	if len(overrides) == 0 {
-		return respBody, upstreamCount, 0, nil
+	effective := make(map[string]bool, len(overrides)+1)
+	for k, v := range overrides {
+		effective[k] = v
+	}
+	if len(overrides) > 0 {
+		if _, hasMendel := effective["use-aicode-mendel"]; !hasMendel {
+			// 阻止上游通过 use-aicode-mendel 将后续实验配置拉取切换至外部 fetchConfig 端点，导致网关覆写旁路失效。
+			effective["use-aicode-mendel"] = false
+		}
 	}
 
-	effective := maps.Clone(overrides)
-	if _, hasMendel := effective[aicodeMendelRoutingFlag]; !hasMendel {
-		// 阻止上游通过 use-aicode-mendel 将后续实验配置拉取切换至外部 fetchConfig 端点，导致网关覆写旁路失效。
-		effective[aicodeMendelRoutingFlag] = false
-	}
-
-	patchedFlags, err := patchExperimentsFlagsArray(target["flags"], effective)
+	patchedFlags, changed, err := patchExperimentsFlagsArray(target["flags"], effective, len(overrides) > 0)
 	if err != nil {
-		return nil, upstreamCount, 0, err
+		return nil, upstreamCount, 0, false, err
+	}
+	if !changed && len(overrides) == 0 {
+		return respBody, upstreamCount, 0, false, nil
 	}
 	target["flags"] = patchedFlags
 
 	if wrapped {
 		innerBytes, err := marshalJSONNoEscapeHTML(target)
 		if err != nil {
-			return nil, upstreamCount, 0, err
+			return nil, upstreamCount, 0, false, err
 		}
 		top["response"] = innerBytes
 	}
 
 	out, err := marshalJSONNoEscapeHTML(top)
 	if err != nil {
-		return nil, upstreamCount, 0, err
+		return nil, upstreamCount, 0, false, err
 	}
-	return out, upstreamCount, len(overrides), nil
+	return out, upstreamCount, len(overrides), true, nil
 }
 
 func countExperimentFlags(rawFlags json.RawMessage) int {
@@ -258,14 +268,15 @@ func countExperimentFlags(rawFlags json.RawMessage) int {
 	return len(items)
 }
 
-func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]bool) (json.RawMessage, error) {
+func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]bool, appendMissing bool) (json.RawMessage, bool, error) {
 	var items []json.RawMessage
 	if len(rawFlags) > 0 && string(rawFlags) != "null" {
 		if err := json.Unmarshal(rawFlags, &items); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
+	changed := false
 	seen := make(map[string]bool, len(effective))
 	for i, rawItem := range items {
 		var obj map[string]json.RawMessage
@@ -278,12 +289,21 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 		}
 		val, matched := effective[name]
 		if !matched {
-			continue
+			if _, isRoutingFlag := aicodeRoutingFlags[name]; !isRoutingFlag {
+				continue
+			}
+			// 仅当上游路由开关为 true 时就地压制为 false；原本为 false 时保持不动。
+			if !experimentFlagIsTrue(obj) {
+				continue
+			}
+			val = false
+		} else {
+			seen[name] = true
 		}
-		seen[name] = true
+		changed = true
 		valBytes, err := marshalJSONNoEscapeHTML(val)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if _, hasSnake := obj["bool_value"]; hasSnake {
 			obj["bool_value"] = valBytes
@@ -292,28 +312,47 @@ func patchExperimentsFlagsArray(rawFlags json.RawMessage, effective map[string]b
 		}
 		encoded, err := marshalJSONNoEscapeHTML(obj)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		items[i] = encoded
 	}
 
-	missingKeys := make([]string, 0, len(effective))
-	for key := range effective {
-		if !seen[key] {
-			missingKeys = append(missingKeys, key)
+	if appendMissing {
+		missingKeys := make([]string, 0, len(effective))
+		for key := range effective {
+			if !seen[key] {
+				missingKeys = append(missingKeys, key)
+			}
 		}
-	}
-	sort.Strings(missingKeys)
-	for _, key := range missingKeys {
-		encoded, err := marshalJSONNoEscapeHTML(map[string]any{
-			"name":      key,
-			"boolValue": effective[key],
-		})
-		if err != nil {
-			return nil, err
+		sort.Strings(missingKeys)
+		for _, key := range missingKeys {
+			changed = true
+			encoded, err := marshalJSONNoEscapeHTML(map[string]any{
+				"name":      key,
+				"boolValue": effective[key],
+			})
+			if err != nil {
+				return nil, false, err
+			}
+			items = append(items, encoded)
 		}
-		items = append(items, encoded)
 	}
 
-	return marshalJSONNoEscapeHTML(items)
+	out, err := marshalJSONNoEscapeHTML(items)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, changed, nil
+}
+
+func experimentFlagIsTrue(obj map[string]json.RawMessage) bool {
+	for _, key := range []string{"boolValue", "bool_value"} {
+		if raw, ok := obj[key]; ok {
+			var b bool
+			if json.Unmarshal(raw, &b) == nil && b {
+				return true
+			}
+		}
+	}
+	return false
 }
