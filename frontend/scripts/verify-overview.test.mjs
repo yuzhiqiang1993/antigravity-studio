@@ -39,7 +39,7 @@ import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '..
 import { getCliUpgradeCommands } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
-import { composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
+import { aggregateByAccountAndModel, composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 
 test('会话卡片和调用信息保留目录档位的等价写法', () => {
@@ -873,6 +873,80 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
   }));
   assert.match(fallbackDirectHtml, /官方默认直连/);
   assert.match(fallbackDirectHtml, /Antigravity App · gemini-3\.8-flash-high/);
+});
+
+test('third-party in-flight sessions show provider name instead of host Antigravity account', () => {
+  const sessions = normalizeTopologySessions(
+    [
+      {
+        request_id: 'req-byok-1',
+        session_id: 'sess-byok-1',
+        source_host: 'app',
+        client_source_name: 'Antigravity App',
+        is_official: false,
+        account_email: '',
+        host_account_email: 'host-user@example.com',
+        provider_name: 'Magpie',
+        quota_badge_text: 'BYOK',
+        model_name: 'GPT-6.2-Sol (MAX)',
+        flow_phase: 'THINKING',
+        elapsed_seconds: 18,
+      },
+      {
+        request_id: 'req-byok-2',
+        session_id: 'sess-byok-2',
+        source_host: 'app',
+        client_source_name: 'Antigravity App',
+        is_official: false,
+        account_email: '',
+        host_account_email: 'host-user@example.com',
+        provider_name: '',
+        quota_badge_text: 'BYOK',
+        model_name: 'Custom-Model',
+        flow_phase: 'THINKING',
+        elapsed_seconds: 3,
+      },
+      {
+        request_id: 'req-official-direct',
+        session_id: 'sess-official-direct',
+        source_host: 'app',
+        client_source_name: 'Antigravity App',
+        is_official: true,
+        account_email: '',
+        host_account_email: 'official-host@example.com',
+        model_name: 'gemini-4-neon-xhigh',
+        flow_phase: 'THINKING',
+        elapsed_seconds: 10,
+      },
+    ],
+    () => 1000,
+  );
+
+  assert.equal(sessions[0].accountEmailOrProvider, 'Magpie');
+  assert.equal(sessions[1].accountEmailOrProvider, '');
+  assert.equal(sessions[2].accountEmailOrProvider, 'official-host@example.com');
+
+  const byokCards = aggregateByAccountAndModel(sessions.slice(0, 2));
+  const byokHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: byokCards,
+  }));
+  assert.match(byokHtml, /Magpie/);
+  assert.match(byokHtml, /第三方服务/);
+  assert.doesNotMatch(byokHtml, /host-user@example\.com|官方默认直连/);
+
+  const officialCards = aggregateByAccountAndModel(sessions.slice(2));
+  const officialHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: officialCards,
+  }));
+  assert.match(officialHtml, /official-host@example\.com/);
 });
 
 test('host CDP helper orders three hosts, normalizes vscode alias, and guards argv support', () => {

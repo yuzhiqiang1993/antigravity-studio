@@ -259,7 +259,7 @@ function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps
           [
             currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
             currentItem.reason && maskActivityTextEmails(currentItem.reason, effectivePrivacy),
-            currentItem.hostAccount &&
+            currentItem.official && currentItem.hostAccount &&
               `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, effectivePrivacy, '')}`,
             currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, effectivePrivacy),
           ]
