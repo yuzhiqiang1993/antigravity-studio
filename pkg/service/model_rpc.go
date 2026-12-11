@@ -281,11 +281,21 @@ func (s *StudioService) TestProviderModels(providerID string) ([]model.ModelTest
 	return results, nil
 }
 
+func toolProbeTimeout(provider model.Provider) time.Duration {
+	const (
+		minPerTurn = 10 * time.Second
+		maxPerTurn = 30 * time.Second
+		minTotal   = 45 * time.Second
+		maxTotal   = 65 * time.Second
+		extraGrace = 5 * time.Second
+	)
+	perTurn := time.Duration(provider.RequestTimeoutMs) * time.Millisecond
+	perTurn = min(max(perTurn, minPerTurn), maxPerTurn)
+	return min(max(2*perTurn+extraGrace, minTotal), maxTotal)
+}
+
 // TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测。
 func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error) {
-	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
-	defer cancel()
-
 	modelID := req.BindingID
 	if modelID == "" {
 		modelID = req.ModelID
@@ -298,6 +308,12 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 		if b.BindingID == modelID || (!req.CheckTools && b.ProviderModelID == modelID) {
 			for _, p := range cfg.Providers {
 				if p.ID == b.ProviderConfigID {
+					timeout := 25 * time.Second
+					if req.CheckTools {
+						timeout = toolProbeTimeout(p)
+					}
+					ctx, cancel := context.WithTimeout(s.operationContext(), timeout)
+					defer cancel()
 					client := providerHTTPClient(s.clientRegistry)
 					var res *model.ModelTestResult
 					if req.CheckTools {
@@ -315,6 +331,9 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	if req.CheckTools {
 		return &model.ModelTestResult{BindingID: modelID, Status: "error", Error: "请选择一个已保存的自定义模型进行工具测试"}, nil
 	}
+
+	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
+	defer cancel()
 
 	// 2. 若指定了 Provider 自身 ID（未选定具体模型），直接测试服务商端点健康
 	for _, p := range cfg.Providers {

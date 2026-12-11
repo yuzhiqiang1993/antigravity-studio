@@ -244,26 +244,30 @@ func assertResponsesToAnthropic(t *testing.T, got capturedUpstreamRequest) {
 }
 
 func TestFailedResponsesNeverCompleteConversion(t *testing.T) {
-	for _, status := range []string{"failed", "incomplete"} {
-		t.Run(status, func(t *testing.T) {
-			input := fmt.Sprintf(`{"status":%q,"incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}]}`, status)
+	for _, tc := range []struct{ status, reason string }{
+		{"failed", "max_output_tokens"}, // 失败状态优先于受限原因。
+		{"incomplete", "unknown_reason"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			input := fmt.Sprintf(`{"status":%q,"incomplete_details":{"reason":%q},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}]}`, tc.status, tc.reason)
 			if output, _, err := sse.ConvertNonStream([]byte(input), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIChat, false, "client-model"); err == nil {
-				t.Errorf("%s converted into successful Chat response: %s", status, output)
+				t.Errorf("%s converted into successful Chat response: %s", tc.status, output)
 			}
 			w := httptest.NewRecorder()
-			stream := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\ndata: {\"type\":\"response.%s\",\"response\":{\"status\":%q}}\n\n", status, status)
+			stream := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\ndata: " +
+				fmt.Sprintf(`{"type":"response.%s","response":%s}`, tc.status, input) + "\n\n"
 			_, err := sse.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIResponses, false, "client-model", nil)
 			var errorsSeen int
 			for _, event := range conversionEvents(t, w.Body.String()) {
 				if event["type"] == "response.completed" {
-					t.Errorf("%s stream synthesized completed: %+v", status, event)
+					t.Errorf("%s stream synthesized completed: %+v", tc.status, event)
 				}
 				if event["type"] == "error" {
 					errorsSeen++
 				}
 			}
-			if err == nil && errorsSeen != 1 {
-				t.Errorf("%s stream should report one error, got %d: %s", status, errorsSeen, w.Body.String())
+			if err == nil || errorsSeen != 1 {
+				t.Errorf("%s stream should report one error, err=%v count=%d: %s", tc.status, err, errorsSeen, w.Body.String())
 			}
 		})
 	}

@@ -89,9 +89,19 @@ type ProtocolAdapter struct {
 	BuildUpstreamBody   func(*NeutralRequest, *ResolvedExecution, *model.DiagnosticCollector) ([]byte, error)
 	NewDecoder          func() UpstreamDecoder
 	DecodeResponse      func([]byte) ([]NeutralChunk, error)
-	StreamCompleted     func([]byte, []NeutralChunk) bool
-	DoneMarkerCompletes bool
+	finishReasonEnd     StreamEnd
+	terminalEvent       string
+	doneMarkerCompletes bool
 }
+
+// StreamEnd 区分候选结束和整流结束。候选结束后仍可能收到用量或其他候选。
+type StreamEnd uint8
+
+const (
+	StreamContinues StreamEnd = iota
+	StreamCandidateEnded
+	StreamEnded
+)
 
 type openAIChunkDecoder struct{}
 
@@ -112,15 +122,15 @@ var protocolAdapters = map[string]ProtocolAdapter{
 		BuildUpstreamBody:   BuildOpenAIChatRequestBody,
 		NewDecoder:          func() UpstreamDecoder { return openAIChunkDecoder{} },
 		DecodeResponse:      DecodeOpenAIChatResponse,
-		StreamCompleted:     completedWithFinishReason,
-		DoneMarkerCompletes: true,
+		finishReasonEnd:     StreamCandidateEnded,
+		doneMarkerCompletes: true,
 	},
 	model.ProtocolAnthropicMessages: {
 		NativeDownstream:  DownstreamAnthropic,
 		BuildUpstreamBody: BuildAnthropicRequestBody,
 		NewDecoder:        func() UpstreamDecoder { return NewAnthropicStreamDecoder() },
 		DecodeResponse:    DecodeAnthropicResponse,
-		StreamCompleted:   completedByEventType("message_stop"),
+		terminalEvent:     "message_stop",
 	},
 	model.ProtocolGeminiGenerateContent: {
 		NativeDownstream: DownstreamGemini,
@@ -129,15 +139,15 @@ var protocolAdapters = map[string]ProtocolAdapter{
 		},
 		NewDecoder:          func() UpstreamDecoder { return geminiChunkDecoder{} },
 		DecodeResponse:      DecodeGeminiResponse,
-		StreamCompleted:     completedWithFinishReason,
-		DoneMarkerCompletes: true,
+		finishReasonEnd:     StreamCandidateEnded,
+		doneMarkerCompletes: true,
 	},
 	model.ProtocolOpenAIResponses: {
 		NativeDownstream:  DownstreamOpenAIResponses,
 		BuildUpstreamBody: BuildOpenAIResponsesRequestBody,
 		NewDecoder:        func() UpstreamDecoder { return NewResponsesStreamDecoder() },
 		DecodeResponse:    DecodeResponsesResponse,
-		StreamCompleted:   completedByEventType("response.completed", "response.done"),
+		finishReasonEnd:   StreamEnded,
 	},
 }
 
@@ -147,40 +157,27 @@ func LookupProtocolAdapter(providerProtocol string) (ProtocolAdapter, bool) {
 	return adapter, ok
 }
 
-func completedWithFinishReason(_ []byte, chunks []NeutralChunk) bool {
-	for _, chunk := range chunks {
-		if chunk.Kind == NeutralChunkCompleted && chunk.FinishReason != nil {
-			return true
-		}
+// StreamEnd 判断已解码的事件是否结束了一个候选或完整响应。
+func (a ProtocolAdapter) StreamEnd(payload []byte, chunks []NeutralChunk, done bool) StreamEnd {
+	if done && a.doneMarkerCompletes {
+		return StreamEnded
 	}
-	return false
-}
-
-func completedByEventType(types ...string) func([]byte, []NeutralChunk) bool {
-	return func(payload []byte, _ []NeutralChunk) bool {
-		matchedHint := false
-		for _, eventType := range types {
-			if bytes.Contains(payload, []byte(eventType)) {
-				matchedHint = true
-				break
+	if a.finishReasonEnd != StreamContinues {
+		for _, chunk := range chunks {
+			if chunk.Kind == NeutralChunkCompleted && chunk.FinishReason != nil {
+				return a.finishReasonEnd
 			}
 		}
-		if !matchedHint {
-			return false
-		}
+	}
+	if a.terminalEvent != "" && bytes.Contains(payload, []byte(a.terminalEvent)) {
 		var event struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal(payload, &event) != nil {
-			return false
+		if json.Unmarshal(payload, &event) == nil && event.Type == a.terminalEvent {
+			return StreamEnded
 		}
-		for _, eventType := range types {
-			if event.Type == eventType {
-				return true
-			}
-		}
-		return false
 	}
+	return StreamContinues
 }
 
 // SupportsDownstream 判定下游协议是否受支持。

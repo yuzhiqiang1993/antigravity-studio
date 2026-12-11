@@ -26,19 +26,22 @@ func (p *byokPipeline) deliverConvertedNonStreamWithToolGuard(status int, body [
 			return p.failNonStreamGuard(metrics, http.StatusBadGateway, "UPSTREAM_PROTOCOL", err)
 		}
 		if len(screened.rejectedCalls) == 0 || screened.hasAllowedCall {
-			return p.finalizeNonStreamGuarded(status, cloudCode, screened.portable, metrics)
+			return p.finalizeNonStreamGuarded(status, cloudCode, screened, metrics)
 		}
-		if attempt >= maxUnofferedToolCorrections || p.neutralReq == nil {
+		if attempt >= maxUnofferedToolCorrections || p.neutralReq == nil || len(p.neutralReq.Tools) == 0 {
 			err := fmt.Errorf("模型调用本轮未提供的工具 (%s)，已停止自动纠偏。", screened.rejectedCalls[0].Name)
-			return p.failNonStreamGuard(metrics, http.StatusBadRequest, "UPSTREAM_PROTOCOL", err)
+			return p.failNonStreamGuard(metrics, http.StatusBadGateway, "UPSTREAM_PROTOCOL", err)
 		}
-		resp, err := p.sendUnofferedToolContinuation(&sse.ToolScreenOutcome{RejectedCalls: screened.rejectedCalls, EmittedText: screened.turnText})
+		resp, upstreamStatus, err := p.sendUnofferedToolContinuation(
+			&sse.ToolScreenOutcome{RejectedCalls: screened.rejectedCalls, EmittedText: screened.turnText},
+			false,
+		)
 		if err != nil {
-			return p.failNonStreamGuard(metrics, http.StatusBadGateway, codec.ConversionFailureSource(err), err)
+			failStatus := byokStreamFailureStatus(err, upstreamStatus)
+			return p.failNonStreamGuard(metrics, failStatus, codec.ConversionFailureSource(err), err)
 		}
 		status = resp.StatusCode
-		body, err = readLimitedBody(resp.Body, maxUpstreamBodyBytes)
-		_ = resp.Body.Close()
+		body, err = readAndCloseLimitedBody(resp.Body, maxUpstreamBodyBytes)
 		if err != nil {
 			return p.failNonStreamGuard(metrics, http.StatusBadGateway, "UPSTREAM_TRANSPORT", err)
 		}
@@ -46,10 +49,16 @@ func (p *byokPipeline) deliverConvertedNonStreamWithToolGuard(status int, body [
 	}
 }
 
+func readAndCloseLimitedBody(body io.ReadCloser, limit int64) ([]byte, error) {
+	defer func() { _ = body.Close() }()
+	return readLimitedBody(body, limit)
+}
+
 func (p *byokPipeline) failNonStreamGuard(metrics *sse.SSEMetrics, status int, source string, err error) (int, *sse.SSEMetrics) {
 	if errors.Is(p.in.r.Context().Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 		source, status = "REQUEST_CANCELLED", 499
 	}
+	p.onStatusCode(status)
 	p.markFailure(source, err)
 	emitDiagnostics(p.in.w, p.diag)
 	http.Error(p.in.w, err.Error(), status)
@@ -58,10 +67,12 @@ func (p *byokPipeline) failNonStreamGuard(metrics *sse.SSEMetrics, status int, s
 }
 
 type nonStreamScreenResult struct {
-	portable       []codec.NeutralChunk
-	turnText       string
-	hasAllowedCall bool
-	rejectedCalls  []sse.ScreenedToolCall
+	portable           []codec.NeutralChunk
+	turnText           string
+	hasAllowedCall     bool
+	rejectedCalls      []sse.ScreenedToolCall
+	historyReplay      *codec.HistoryReplayReceipt
+	responsesReasoning []codec.ResponsesReasoningBundle
 }
 
 func (p *byokPipeline) screenNonStreamBody(body []byte) (*nonStreamScreenResult, error) {
@@ -70,48 +81,71 @@ func (p *byokPipeline) screenNonStreamBody(body []byte) (*nonStreamScreenResult,
 		return nil, fmt.Errorf("上游响应无法转换为客户端协议: %w", err)
 	}
 	res := &nonStreamScreenResult{portable: make([]codec.NeutralChunk, 0, len(chunks))}
+	replayObs := codec.NewHistoryReplayObserver()
+	responsesObs := codec.NewResponsesReasoningObserver()
+	var pendingReasoning []codec.NeutralChunk
+	nextToolIdx := make(map[int]int)
 	var turnText strings.Builder
 	for _, chunk := range chunks {
 		if chunk.Kind == codec.NeutralChunkError {
 			return nil, fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)
 		}
+		if chunk.Kind == codec.NeutralChunkReasoningState {
+			if len(pendingReasoning) <= 8 {
+				pendingReasoning = append(pendingReasoning, chunk)
+			}
+			continue
+		}
+		if chunk.Kind == codec.NeutralChunkToolCall {
+			if strings.TrimSpace(chunk.ToolName) == "" {
+				pendingReasoning = nil
+				continue
+			}
+			if _, offered := p.offeredTools[chunk.ToolName]; p.offeredTools != nil && !offered {
+				res.rejectedCalls = append(res.rejectedCalls, sse.ScreenedToolCall{
+					ID: chunk.ToolID, Name: chunk.ToolName, Arguments: chunk.ArgsText, Index: chunk.ToolIndex,
+				})
+				pendingReasoning = nil
+				continue
+			}
+			for _, reasoning := range pendingReasoning {
+				responsesObs.Observe(reasoning)
+			}
+			pendingReasoning = nil
+			res.hasAllowedCall = true
+			reindexed := nextToolIdx[chunk.Index]
+			nextToolIdx[chunk.Index] = reindexed + 1
+			chunk.ToolIndex = reindexed
+		}
+		// 先对未裁剪的合法分片执行回放与推理观测，再按下游协议裁剪，避免 Anthropic 下游丢失 HistoryReplay。
+		replayObs.Observe(chunk)
+		responsesObs.Observe(chunk)
 		normalized, keep := codec.NormalizeChunkForDownstream(chunk, p.route.Provider.Protocol, p.downstream)
 		if !keep {
 			continue
 		}
-		switch normalized.Kind {
-		case codec.NeutralChunkText:
+		if normalized.Kind == codec.NeutralChunkText {
 			turnText.WriteString(normalized.Text)
-		case codec.NeutralChunkToolCall:
-			call := sse.ScreenedToolCall{
-				ID: normalized.ToolID, Name: normalized.ToolName, Arguments: normalized.ArgsText, Index: normalized.ToolIndex,
-			}
-			if _, offered := p.offeredTools[call.Name]; p.offeredTools != nil && !offered {
-				res.rejectedCalls = append(res.rejectedCalls, call)
-				continue
-			}
-			res.hasAllowedCall = true
 		}
 		res.portable = append(res.portable, normalized)
 	}
 	res.turnText = turnText.String()
+	res.historyReplay = replayObs.Receipt()
+	res.responsesReasoning = responsesObs.Bundles()
 	return res, nil
 }
 
 func (p *byokPipeline) finalizeNonStreamGuarded(
 	statusCode int,
 	cloudCode bool,
-	portable []codec.NeutralChunk,
+	screened *nonStreamScreenResult,
 	metrics *sse.SSEMetrics,
 ) (int, *sse.SSEMetrics) {
-	replayObs := codec.NewHistoryReplayObserver()
-	responsesObs := codec.NewResponsesReasoningObserver()
+	portable := screened.portable
 	for i, chunk := range portable {
 		if chunk.Kind == codec.NeutralChunkCompleted {
 			portable[i].Usage = metrics.UpstreamUsage
 		}
-		replayObs.Observe(chunk)
-		responsesObs.Observe(chunk)
 		if chunk.Kind == codec.NeutralChunkMetadata && chunk.ModelID != "" {
 			p.onResponseModel(chunk.ModelID)
 		}
@@ -120,8 +154,8 @@ func (p *byokPipeline) finalizeNonStreamGuarded(
 	if encErr != nil {
 		return p.failNonStreamGuard(metrics, http.StatusBadGateway, "STUDIO_ADAPTER", encErr)
 	}
-	metrics.HistoryReplay = replayObs.Receipt()
-	metrics.ResponsesReasoning = responsesObs.Bundles()
+	metrics.HistoryReplay = screened.historyReplay
+	metrics.ResponsesReasoning = screened.responsesReasoning
 	if writeJSONPayloadWithDiagnostics(p.in.w, statusCode, converted, p.diag, p.markFailure) {
 		p.storeSuccessReplayState(metrics)
 	}
@@ -152,12 +186,12 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 	if p.in.isAuxTask {
 		return
 	}
-	neutralReq.PromptCacheKey = providerPromptCacheKey(p.route.Provider.ID, p.exec.TargetUpstreamModelID)
+	sessionID := p.in.prepared.sessionID
+	neutralReq.PromptCacheKey = providerSessionPromptCacheKey(p.route.Provider.ID, p.exec.TargetUpstreamModelID, sessionID)
 	if neutralReq.ToolChoice != nil && neutralReq.ToolChoice.Mode == codec.NeutralToolChoiceNone {
 		p.offeredTools = map[string]struct{}{}
 		p.neutralReq = neutralReq
 	}
-	sessionID := p.in.prepared.sessionID
 	if sessionID == "" {
 		return
 	}
@@ -201,6 +235,11 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 	usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
 
 	curResp := upstreamResp
+	defer func() {
+		if curResp != nil && curResp != upstreamResp {
+			sse.CloseReaderIfCloser(curResp.Body)
+		}
+	}()
 	var reuseEncoder codec.NeutralEncoder
 	onChunk := p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT)
 	var metrics *sse.SSEMetrics
@@ -217,14 +256,14 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			OnModel:            []func(string){p.onResponseModel},
 			OfferedTools:       p.offeredTools,
 			ReuseEncoder:       reuseEncoder,
-			DeferFinish:        p.offeredTools != nil && p.neutralReq != nil,
+			DeferFinish:        p.offeredTools != nil && p.neutralReq != nil && len(p.neutralReq.Tools) > 0,
 			OnBeforeFirstWrite: func() { ensureHeaders(curResp.StatusCode) },
 			DeferErrorFrame: func(status int) bool {
 				failureStatus = status
 				return httpStatus == 0
 			},
+			OnScreenOutcome: func(res sse.ToolScreenOutcome) { outcome = &res },
 		}
-		hooks.OnScreenOutcome = func(res sse.ToolScreenOutcome) { outcome = &res }
 
 		metrics, convertErr = sse.ConvertStreamWithHooks(
 			p.in.w,
@@ -232,16 +271,16 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.in.start,
 			hooks,
 		)
-		if attempt > 0 {
-			_ = curResp.Body.Close()
-		}
+		// 已读到整流终帧时，上游可能仍未关闭连接。先释放这一轮，再决定是否续发。
+		sse.CloseReaderIfCloser(curResp.Body)
+		curResp.Body = nil
 		if convertErr != nil || outcome == nil || len(outcome.RejectedCalls) == 0 {
 			break
 		}
 		if attempt >= maxUnofferedToolCorrections {
 			msg := fmt.Sprintf("模型多次调用本轮未提供的工具 (%s)，已停止自动纠偏。", outcome.RejectedCalls[0].Name)
 			convertErr = codec.NewConversionFailure("UPSTREAM_PROTOCOL", errors.New(msg))
-			failureStatus = http.StatusBadRequest
+			failureStatus = http.StatusBadGateway
 			if httpStatus != 0 {
 				convertErr = p.emitGuardedStreamError(outcome.Encoder, convertErr, failureStatus)
 			}
@@ -249,11 +288,14 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		}
 
 		reuseEncoder = outcome.Encoder
-		nextResp, nextErr := p.sendUnofferedToolContinuation(outcome)
+		nextResp, upstreamStatus, nextErr := p.sendUnofferedToolContinuation(outcome, true)
 		if nextErr != nil {
 			convertErr = nextErr
+			if upstreamStatus >= 400 && upstreamStatus <= 599 {
+				failureStatus = upstreamStatus
+			}
 			if httpStatus != 0 && !errors.Is(p.in.r.Context().Err(), context.Canceled) && !errors.Is(nextErr, context.Canceled) {
-				convertErr = p.emitGuardedStreamError(reuseEncoder, nextErr, byokStreamFailureStatus(nextErr, 0))
+				convertErr = p.emitGuardedStreamError(reuseEncoder, nextErr, byokStreamFailureStatus(nextErr, failureStatus))
 			}
 			break
 		}
@@ -261,12 +303,24 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		curResp = nextResp
 	}
 
+	return p.finalizeGuardedStream(upstreamResp.StatusCode, curResp.StatusCode, httpStatus, failureStatus, recordedTTFT, ensureHeaders, usageObserver, metrics, convertErr)
+}
+
+func (p *byokPipeline) finalizeGuardedStream(
+	initialStatus, curStatus, httpStatus, failureStatus int,
+	recordedTTFT int64,
+	ensureHeaders func(int),
+	usageObserver *sse.DefaultStreamObserver,
+	metrics *sse.SSEMetrics,
+	convertErr error,
+) (int, *sse.SSEMetrics) {
 	if ctxErr := p.in.r.Context().Err(); ctxErr != nil && convertErr == nil {
 		convertErr = ctxErr
 	}
 	if httpStatus == 0 {
 		if convertErr == nil {
-			ensureHeaders(curResp.StatusCode)
+			ensureHeaders(curStatus)
+			httpStatus = curStatus
 		} else {
 			httpStatus = byokStreamFailureStatus(convertErr, failureStatus)
 			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
@@ -275,7 +329,7 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			convertErr = p.writeBYOKStreamHTTPError(httpStatus, convertErr)
 		}
 	}
-	if httpStatus != upstreamResp.StatusCode {
+	if httpStatus != initialStatus {
 		p.onStatusCode(httpStatus)
 	}
 	streamMetrics := usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), httpStatus)
@@ -323,9 +377,9 @@ func (p *byokPipeline) emitGuardedStreamError(enc codec.NeutralEncoder, cause er
 	return cause
 }
 
-func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutcome) (*http.Response, error) {
-	if p.neutralReq == nil || outcome == nil || len(outcome.RejectedCalls) == 0 {
-		return nil, fmt.Errorf("缺少工具纠偏上下文")
+func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutcome, stream bool) (*http.Response, int, error) {
+	if p.neutralReq == nil || len(p.neutralReq.Tools) == 0 || outcome == nil || len(outcome.RejectedCalls) == 0 {
+		return nil, 0, codec.NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("缺少工具纠偏上下文"))
 	}
 	var assistantBlocks []codec.NeutralContent
 	if outcome.EmittedText != "" {
@@ -356,18 +410,19 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 			}},
 		})
 	}
+	p.neutralReq.Stream = stream
 	p.neutralReq.Messages = append(p.neutralReq.Messages, codec.NeutralMessage{
 		Role:     codec.NeutralRoleAssistant,
 		Contents: assistantBlocks,
 	})
 	p.neutralReq.Messages = append(p.neutralReq.Messages, toolMsgs...)
 
-	nextBody, err := codec.BuildUpstreamBody(p.route.Provider.Protocol, p.neutralReq, p.exec, p.diag)
+	nextBody, err := codec.BuildUpstreamBody(p.route.Provider.Protocol, p.neutralReq, p.exec, model.NewDiagnosticCollector())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	nextBody = p.server.stripCachedUnsupportedBYOKParams(p.route.Provider.ID, p.exec.TargetUpstreamModelID, nextBody)
-	nextResp, sendErr := p.doSendUpstream(nextBody)
+	nextResp, sendErr := p.doSendUpstreamWithStream(nextBody, stream)
 	if sendErr != nil {
 		source := "UPSTREAM_TRANSPORT"
 		switch sendErr.kind {
@@ -376,14 +431,19 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 		case upstreamErrDecompress:
 			source = "UPSTREAM_PROTOCOL"
 		}
-		return nil, codec.NewConversionFailure(source, fmt.Errorf("工具纠偏续发失败: %w", sendErr))
+		return nil, 0, codec.NewConversionFailure(source, fmt.Errorf("工具纠偏续发失败: %w", sendErr))
 	}
 	if nextResp.StatusCode < 200 || nextResp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(nextResp.Body, 2048))
 		_ = nextResp.Body.Close()
-		return nil, codec.NewConversionFailure("UPSTREAM_RESPONSE", fmt.Errorf("纠偏续发返回 HTTP %d: %s", nextResp.StatusCode, strings.TrimSpace(string(snippet))))
+		return nil, nextResp.StatusCode, codec.NewConversionFailure("UPSTREAM_RESPONSE", fmt.Errorf("纠偏续发返回 HTTP %d: %s", nextResp.StatusCode, strings.TrimSpace(string(snippet))))
 	}
-	return nextResp, nil
+	if stream && !strings.Contains(strings.ToLower(nextResp.Header.Get("Content-Type")), "text/event-stream") {
+		ct := nextResp.Header.Get("Content-Type")
+		_ = nextResp.Body.Close()
+		return nil, 0, codec.NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("纠偏续发未返回 SSE 流 (Content-Type=%q)", ct))
+	}
+	return nextResp, nextResp.StatusCode, nil
 }
 
 func (p *byokPipeline) storeSuccessReplayState(metrics *sse.SSEMetrics) {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
@@ -248,6 +249,8 @@ func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *
 			obs.deliversText = true
 			o.appendOutputText(delta)
 		}
+	case "response.output_text.done":
+		o.appendResponsesFallbackText(codec.StringValue(root, "text"), obs)
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		if delta := codec.StringValue(root, "delta"); delta != "" {
 			obs.chunkTokens += max(1, len(delta)/3)
@@ -268,26 +271,67 @@ func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *
 			}
 		}
 	case "response.output_item.done":
+		o.observeResponsesDoneItem(root, obs)
+	}
+}
+
+func (o *DefaultStreamObserver) observeResponsesDoneItem(root map[string]any, obs *sseFrameObservation) {
+	item, ok := codec.MapValue(root, "item")
+	if !ok {
+		return
+	}
+	switch codec.StringValue(item, "type") {
+	case "function_call":
+		if status := codec.StringValue(item, "status"); status == "incomplete" || status == "in_progress" {
+			return
+		}
 		// 工具调用的可读身份只在 item 收尾事件上完整；增量事件只有参数片段。
-		if item, ok := codec.MapValue(root, "item"); ok && codec.StringValue(item, "type") == "function_call" {
-			if name := codec.StringValue(item, "name"); name != "" {
-				o.toolCallName = name
-				digest := model.ActivityToolCall{ID: codec.FirstStringValue([]string{"call_id", "id"}, item), Name: name}
-				if args := codec.StringValue(item, "arguments"); args != "" {
-					var callArgs map[string]any
-					_ = json.Unmarshal([]byte(args), &callArgs)
-					parsed := ExtractToolDigest(name, callArgs)
-					if parsed.ID == "" {
-						parsed.ID = digest.ID
-					}
-					digest = parsed
+		if name := codec.StringValue(item, "name"); name != "" {
+			o.toolCallName = name
+			digest := model.ActivityToolCall{ID: codec.FirstStringValue([]string{"call_id", "id"}, item), Name: name}
+			if args := codec.StringValue(item, "arguments"); args != "" {
+				var callArgs map[string]any
+				_ = json.Unmarshal([]byte(args), &callArgs)
+				parsed := ExtractToolDigest(name, callArgs)
+				if parsed.ID == "" {
+					parsed.ID = digest.ID
 				}
-				obs.frameToolName = name
-				obs.frameToolTarget = digest.Target
-				o.recordToolCall(digest)
+				digest = parsed
+			}
+			obs.frameToolName = name
+			obs.frameToolTarget = digest.Target
+			o.recordToolCall(digest)
+		}
+	case "message":
+		for _, contentVal := range codec.ArrayValue(item, "content") {
+			part, ok := contentVal.(map[string]any)
+			if !ok {
+				continue
+			}
+			switch codec.StringValue(part, "type") {
+			case "output_text", "text", "":
+				o.appendResponsesFallbackText(codec.StringValue(part, "text"), obs)
+			case "refusal":
+				o.appendResponsesFallbackText(codec.StringValue(part, "refusal"), obs)
 			}
 		}
 	}
+}
+
+func (o *DefaultStreamObserver) appendResponsesFallbackText(text string, obs *sseFrameObservation) {
+	if text == "" {
+		return
+	}
+	if existing := o.outputText.String(); existing != "" {
+		if strings.HasSuffix(existing, text) ||
+			(o.outputText.Len() >= maxObservedOutputTextBytes-utf8.UTFMax && strings.HasPrefix(text, existing)) {
+			return
+		}
+	}
+	obs.chunkTokens += max(1, len(text)/3)
+	obs.hasText = true
+	obs.deliversText = true
+	o.appendOutputText(text)
 }
 
 // ExtractToolDigest 从工具名与参数字典中提取语义特征

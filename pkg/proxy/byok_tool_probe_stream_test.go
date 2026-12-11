@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -60,11 +62,8 @@ event: response.completed
 data: {"response":{"status":"completed"}}
 
 `,
-			`event: response.output_text.delta
-data: {"item_id":"msg_one","output_index":0,"content_index":0,"delta":%q}
-
-event: response.output_text.delta
-data: {"item_id":"msg_one","output_index":0,"content_index":0,"delta":%q}
+			`event: response.output_item.done
+data: {"output_index":0,"item":{"type":"message","id":"msg_one","content":[{"type":"output_text","text":%q},{"type":"output_text","text":%q}]}}
 
 event: response.completed
 data: {"response":{"status":"completed"}}
@@ -129,10 +128,14 @@ data: {}
 
 data: {"candidates":[{"index":0,"finishReason":"STOP"}]}
 
+data: [DONE]
+
 `,
 			`data: {"candidates":[{"index":0,"content":{"parts":[{"text":%q}]}}]}
 
 data: {"candidates":[{"index":0,"content":{"parts":[{"text":%q}]},"finishReason":"STOP"}]}
+
+data: [DONE]
 
 `,
 			`"thoughtSignature":"native-signature"`, `"functionResponse":{"id":"call_one"`, true,
@@ -227,11 +230,12 @@ func TestProviderToolProbeStreamRejectsInvalidFirstTurn(t *testing.T) {
 func TestProviderToolProbeStreamReportsFailedSecondTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, want string
+		skipSample        bool
 	}{
-		{"interrupted after sample", "", "协议终止事件前结束"},
-		{"too many tokens", "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"length\"}]}\n\n", "正常的生成结束原因"},
-		{"second tool call", toolProbeChatStreamCall, "再次调用了工具"},
-		{"wrong sample", "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"extra\"}}]}\n\n", "未完整复述"},
+		{"interrupted after sample", "", "协议终止事件前结束", false},
+		{"too many tokens", "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"length\"}]}\n\n", "正常的生成结束原因", false},
+		{"second tool call", toolProbeChatStreamCall, "再次调用了工具", false},
+		{"wrong sample", "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"different\"}}]}\n\n", "未完整复述", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -250,7 +254,9 @@ func TestProviderToolProbeStreamReportsFailedSecondTurn(t *testing.T) {
 					t.Error("missing tool result")
 					return
 				}
-				_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%s}}]}\n\n", body.Messages[2].Content)
+				if !tc.skipSample {
+					_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%s}}]}\n\n", body.Messages[2].Content)
+				}
 				_, _ = io.WriteString(w, tc.reply)
 			}))
 			defer upstream.Close()
@@ -260,5 +266,141 @@ func TestProviderToolProbeStreamReportsFailedSecondTurn(t *testing.T) {
 				t.Fatalf("result=%+v calls=%d", result, calls.Load())
 			}
 		})
+	}
+}
+
+func TestProviderToolProbeStreamResponsesEmptyOutputArray(t *testing.T) {
+	var calls atomic.Int32
+	samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch calls.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, `event: response.output_item.done
+data: {"output_index":0,"item":{"type":"reasoning","id":"rs_one","encrypted_content":"fixture"}}
+
+event: response.output_item.done
+data: {"output_index":1,"item":{"type":"function_call","id":"fc_one","call_id":"call_one","name":"studio_read_sample","arguments":"{\"mode\":\"sample\"}"}}
+
+event: response.completed
+data: {"response":{"status":"completed","output":[]}}
+
+`)
+		case 2:
+			if !strings.Contains(string(raw), `"encrypted_content":"fixture"`) || !strings.Contains(string(raw), `"call_id":"call_one"`) {
+				t.Errorf("missing replayed output items: %s", raw)
+			}
+			match := samplePattern.FindSubmatch(raw)
+			if len(match) != 2 {
+				t.Errorf("missing sample in %s", raw)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `event: response.output_item.done
+data: {"output_index":0,"item":{"type":"message","id":"msg_one","content":[{"type":"output_text","text":"value: %s"}]}}
+
+event: response.completed
+data: {"response":{"status":"completed","output":[]}}
+
+`, match[1])
+		}
+	}))
+	defer upstream.Close()
+
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIResponses, BaseURL: upstream.URL + "/v1"}, "probe-model", upstream.Client(), true)
+	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
+		t.Fatalf("result=%+v calls=%d", res, calls.Load())
+	}
+}
+
+func TestProviderToolProbeStreamMissingDoneUsesShortTailWait(t *testing.T) {
+	prev := toolProbeTailWaitTimeout
+	toolProbeTailWaitTimeout = 80 * time.Millisecond
+	t.Cleanup(func() { toolProbeTailWaitTimeout = prev })
+
+	for _, tc := range []struct {
+		protocol, first, reply string
+	}{
+		{
+			model.ProtocolOpenAIChatCompletions,
+			toolProbeChatStreamCall,
+			"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"`%s`\"},\"finish_reason\":\"stop\"}]}\n\n",
+		},
+		{
+			model.ProtocolGeminiGenerateContent,
+			`data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"functionCall":{"id":"call_one","name":"studio_read_sample","args":{"mode":"sample"}}}]}}]}
+
+data: {"candidates":[{"index":0,"finishReason":"STOP"}]}
+
+`,
+			"data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"text\":\"%s\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+		},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			var calls atomic.Int32
+			samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				w.Header().Set("Content-Type", "text/event-stream")
+				if calls.Add(1) == 1 {
+					_, _ = io.WriteString(w, tc.first)
+				} else {
+					match := samplePattern.FindSubmatch(raw)
+					if len(match) != 2 {
+						t.Errorf("missing sample in %s", raw)
+						return
+					}
+					_, _ = fmt.Fprintf(w, tc.reply, match[1])
+				}
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+			}))
+			defer upstream.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			start := time.Now()
+			res := TestProviderToolsWithStream(ctx, model.Provider{Protocol: tc.protocol, BaseURL: upstream.URL + "/v1"}, "probe-model", upstream.Client(), true)
+			if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
+				t.Fatalf("result=%+v calls=%d", res, calls.Load())
+			}
+			if elapsed := time.Since(start); elapsed > time.Second {
+				t.Fatalf("missing [DONE] waited too long: %v", elapsed)
+			}
+		})
+	}
+}
+
+func TestProviderToolProbeStreamDoneBeatsReadAheadLimitAndDecompressesGzip(t *testing.T) {
+	var calls atomic.Int32
+	samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
+	trailingPadding := strings.Repeat(": pad\n\n", maxToolProbeResponseBytes/len(": pad\n\n")+16)
+	writeGzip := func(w http.ResponseWriter, body string) {
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		_, _ = io.WriteString(gz, body)
+		_ = gz.Close()
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(buf.Bytes())
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if calls.Add(1) == 1 {
+			writeGzip(w, toolProbeChatStreamCall+"data: [DONE]\n\n"+trailingPadding)
+			return
+		}
+		match := samplePattern.FindSubmatch(raw)
+		if len(match) != 2 {
+			t.Errorf("missing sample in %s", raw)
+			return
+		}
+		writeGzip(w, fmt.Sprintf("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", match[1])+trailingPadding)
+	}))
+	defer upstream.Close()
+
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL + "/v1"}, "probe-model", upstream.Client(), true)
+	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
+		t.Fatalf("result=%+v calls=%d", res, calls.Load())
 	}
 }

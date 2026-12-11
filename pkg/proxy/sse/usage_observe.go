@@ -25,12 +25,18 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	case "response.created", "response.in_progress", "response.completed", "response.done", "response.incomplete", "response.failed":
 		o.usageProtocol = "responses"
 	}
-	if eventType == "message_stop" || eventType == "response.completed" || eventType == "response.done" {
+	statusVal := codec.StringValue(effective, "status")
+	_, hasStatus := effective["status"]
+	statusNonCompleted := hasStatus && statusVal != "completed"
+	knownIncomplete := codec.ResponsesIncompleteFinishReason(root) != ""
+	responsesTerminal := ((eventType == "response.completed" || eventType == "response.done") && (!statusNonCompleted || knownIncomplete)) ||
+		(eventType == "response.incomplete" && knownIncomplete)
+	if eventType == "message_stop" || responsesTerminal {
 		o.streamCompleted = true
 		o.responseStatusIncomplete = false
 	}
-	if _, present := effective["status"]; present {
-		o.responseStatusIncomplete = codec.StringValue(effective, "status") != "completed"
+	if hasStatus {
+		o.responseStatusIncomplete = !knownIncomplete && statusVal != "completed"
 	}
 	if message, ok := codec.MapValue(root, "message"); ok && eventType == "message_start" {
 		effective = message
@@ -64,7 +70,7 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	}
 	o.hasUpstreamUsage = true
 	if (eventType == "message_delta" && next.OutputTokens != nil) ||
-		((eventType == "response.completed" || eventType == "response.done") && next.InputTokens != nil && next.OutputTokens != nil) {
+		(responsesTerminal && next.InputTokens != nil && next.OutputTokens != nil) {
 		o.finalUsageObserved = true
 	}
 	o.mergeUsageSnapshot(next)
@@ -196,6 +202,11 @@ func (o *DefaultStreamObserver) usageComplete() bool {
 func (o *DefaultStreamObserver) BeginContinuation() {
 	o.previousTurns = o.ApplyUsage(nil, true)
 	o.turnUsage = turnUsage{}
+	o.toolCalls = nil
+	o.toolCallName = ""
+	o.outputText.Reset()
+	o.lastActivityKey = ""
+	o.lastChunkTime = time.Now()
 }
 
 // AccumulatedUsage 返回当前下游响应中所有上游请求的协议用量。
@@ -410,7 +421,11 @@ func rawResponseFailed(value any) bool {
 		if feedback, ok := codec.MapValue(root, "promptFeedback"); ok && codec.StringValue(feedback, "blockReason") != "" {
 			return true
 		}
-		if root["error"] != nil || root["type"] == "error" || root["type"] == "response.failed" || root["type"] == "response.incomplete" || root["status"] == "failed" || root["status"] == "incomplete" {
+		if codec.ResponsesIncompleteFinishReason(root) != "" {
+			return false
+		}
+		if root["error"] != nil || root["incomplete_details"] != nil || root["type"] == "error" ||
+			root["type"] == "response.failed" || root["type"] == "response.incomplete" || root["status"] == "failed" || root["status"] == "incomplete" {
 			return true
 		}
 		for _, key := range []string{"response", "message"} {

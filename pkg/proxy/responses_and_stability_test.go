@@ -219,17 +219,27 @@ func TestResponsesEncryptedReasoningReplayAndScopeIsolation(t *testing.T) {
 		t.Fatalf("expected encrypted reasoning replayed on turn 2, got: %+v", seenBodies)
 	}
 
+	// 客户端仅微调 temperature / maxOutputTokens 时，不应清空同一会话的加密推理缓存。
+	step2TunedBody := strings.Replace(step2Body, `"tools":`, `"generationConfig":{"temperature":0.25,"maxOutputTokens":2048},"tools":`, 1)
+	respTuned, rawTuned := requestJSON(t, http.MethodPost, proxyURL(port, "/v1internal:streamGenerateContent"), step2TunedBody, nil)
+	if respTuned.StatusCode != http.StatusOK || !strings.Contains(string(rawTuned), "done") {
+		t.Fatalf("step 2 tuned failed: status=%d body=%s", respTuned.StatusCode, rawTuned)
+	}
+	if len(seenBodies) != 4 || !strings.Contains(seenBodies[3], `"encrypted_content":"enc-secret-blob-123"`) {
+		t.Fatalf("temperature/maxTokens tweak busted encrypted reasoning replay: %+v", seenBodies)
+	}
+
 	configureProvider(t, cfgStore, model.ProtocolOpenAIResponses, upstream.URL, "gpt-5.5-other")
 	resp3, _ := requestJSON(t, http.MethodPost, proxyURL(port, "/v1internal:streamGenerateContent"), step2Body, nil)
 	if resp3.StatusCode != http.StatusOK {
 		t.Fatalf("step 3 failed: status=%d", resp3.StatusCode)
 	}
-	if len(seenBodies) != 4 || strings.Contains(seenBodies[3], "enc-secret-blob-123") {
+	if len(seenBodies) != 5 || strings.Contains(seenBodies[4], "enc-secret-blob-123") {
 		t.Fatalf("encrypted reasoning leaked across scope change: %+v", seenBodies)
 	}
 	configureProvider(t, cfgStore, model.ProtocolOpenAIResponses, upstream.URL, "gpt-5.4")
 	resp4, _ := requestJSON(t, http.MethodPost, proxyURL(port, "/v1internal:streamGenerateContent"), step2Body, nil)
-	if resp4.StatusCode != http.StatusOK || len(seenBodies) != 5 || strings.Contains(seenBodies[4], "enc-secret-blob-123") {
+	if resp4.StatusCode != http.StatusOK || len(seenBodies) != 6 || strings.Contains(seenBodies[5], "enc-secret-blob-123") {
 		t.Fatal("切回原模型后恢复了已失效的推理状态")
 	}
 }

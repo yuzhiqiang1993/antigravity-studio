@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -49,14 +51,14 @@ func TestProviderToolProbeRoundTrip(t *testing.T) {
 			var calls atomic.Int32
 			samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodPost || r.URL.Path != tc.path || r.Header.Get("X-Probe") != "fixture" {
-					t.Errorf("unexpected request %s %s, header %q", r.Method, r.URL.Path, r.Header.Get("X-Probe"))
+				if r.Method != http.MethodPost || r.URL.Path != tc.path || r.Header.Get("X-Probe") != "fixture" || r.Header.Get("Accept-Encoding") != "identity" {
+					t.Errorf("unexpected request %s %s, header %q accept-encoding %q", r.Method, r.URL.Path, r.Header.Get("X-Probe"), r.Header.Get("Accept-Encoding"))
 				}
 				raw, _ := io.ReadAll(r.Body)
 				body := string(raw)
 				switch calls.Add(1) {
 				case 1:
-					if !strings.Contains(body, tc.firstChoice) || !strings.Contains(body, `"name":"studio_read_sample"`) || samplePattern.Match(raw) {
+					if !strings.Contains(body, tc.firstChoice) || !strings.Contains(body, `"name":"studio_read_sample"`) || !strings.Contains(body, "4096") || samplePattern.Match(raw) {
 						t.Errorf("unexpected first request: %s", raw)
 					}
 					if tc.protocol == model.ProtocolGeminiGenerateContent && !strings.Contains(body, `"parameters":{"properties":{"mode":{"type":"string"}},"required":["mode"],"type":"object"}`) {
@@ -207,5 +209,147 @@ func TestProviderToolProbeDoesNotForwardResultOnRedirect(t *testing.T) {
 	res := TestProviderTools(ctx, model.Provider{BaseURL: upstream.URL, Protocol: model.ProtocolOpenAIChatCompletions}, "probe-model", upstream.Client())
 	if res.StatusCode != http.StatusTemporaryRedirect || res.Status != "error" || forwards.Load() != 0 {
 		t.Fatalf("result=%+v redirected requests=%d", res, forwards.Load())
+	}
+}
+
+func TestToolProbeAnswerAllowsWrappedSample(t *testing.T) {
+	adapter, ok := codec.LookupProtocolAdapter(model.ProtocolOpenAIChatCompletions)
+	if !ok {
+		t.Fatal("missing OpenAI chat adapter")
+	}
+	wrapped := `{"choices":[{"message":{"content":"The tool returned ` + "`abc123`" + `."},"finish_reason":"stop"}]}`
+	if err := checkToolProbeAnswer(adapter, model.ProtocolOpenAIChatCompletions, []byte(wrapped), "abc123"); err != nil {
+		t.Fatalf("expected wrapped sample to pass, got %v", err)
+	}
+}
+
+func TestProviderToolProbeFallbackToAutoOnBadRequest(t *testing.T) {
+	var calls atomic.Int32
+	samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		switch calls.Add(1) {
+		case 1:
+			if !strings.Contains(body, `"tool_choice":"required"`) {
+				t.Errorf("first attempt should use required tool_choice: %s", body)
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"Thinking may not be enabled when tool_choice forces tool use"}}`)
+		case 2:
+			if strings.Contains(body, `"tool_choice":"required"`) {
+				t.Errorf("fallback attempt should not use required tool_choice: %s", body)
+			}
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"tool_calls":[{"id":"call_one","type":"function","function":{"name":"studio_read_sample","arguments":"{\"mode\":\"sample\"}"}}]},"finish_reason":"tool_calls"}]}`)
+		case 3:
+			match := samplePattern.FindStringSubmatch(body)
+			if len(match) != 2 {
+				t.Errorf("missing sample in second turn: %s", body)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":"value: %s."},"finish_reason":"stop"}]}`, match[1])
+		default:
+			t.Error("unexpected extra request")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	res := TestProviderTools(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "reasoning-model", server.Client())
+	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 3 {
+		t.Fatalf("result=%+v calls=%d", res, calls.Load())
+	}
+}
+
+func TestProviderToolProbeDecompressesGzipResponse(t *testing.T) {
+	var calls atomic.Int32
+	samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
+	writeGzip := func(w http.ResponseWriter, payload string) {
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		_, _ = io.WriteString(gz, payload)
+		_ = gz.Close()
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(buf.Bytes())
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if calls.Add(1) == 1 {
+			writeGzip(w, `{"choices":[{"message":{"tool_calls":[{"id":"call_gz","type":"function","function":{"name":"studio_read_sample","arguments":"{\"mode\":\"sample\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			return
+		}
+		match := samplePattern.FindStringSubmatch(string(raw))
+		if len(match) != 2 {
+			t.Errorf("missing sample in second turn: %s", raw)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		writeGzip(w, fmt.Sprintf(`{"choices":[{"message":{"content":%q},"finish_reason":"stop"}]}`, match[1]))
+	}))
+	defer server.Close()
+
+	res := TestProviderTools(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "probe-model", server.Client())
+	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
+		t.Fatalf("result=%+v calls=%d", res, calls.Load())
+	}
+}
+
+func TestProviderToolProbeSanitizesUpstreamErrorSummary(t *testing.T) {
+	longTail := strings.Repeat("x", 260)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprintf(w, `{"error":{"message":"invalid key sk-proj-secret123456 and AIzaSyD1234567890abcd via Bearer tok-secret-999 at https://api.example.com/v1?key=topsecret&foo=1 %s"}}`, longTail)
+	}))
+	defer server.Close()
+
+	res := TestProviderTools(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "probe-model", server.Client())
+	if res.Status != "error" || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("result=%+v", res)
+	}
+	for _, secret := range []string{"sk-proj-secret123456", "AIzaSyD1234567890abcd", "tok-secret-999", "topsecret", "foo=1"} {
+		if strings.Contains(res.Error, secret) {
+			t.Fatalf("error leaked secret %q: %s", secret, res.Error)
+		}
+	}
+	for _, marker := range []string{"HTTP 401:", "sk-[REDACTED]", "AIza[REDACTED]", "Bearer [REDACTED]", "https://api.example.com/v1?[REDACTED]", "…"} {
+		if !strings.Contains(res.Error, marker) {
+			t.Fatalf("error missing expected marker %q: %s", marker, res.Error)
+		}
+	}
+}
+
+func TestToolProbeGeminiEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		stream   bool
+		want     string
+	}{
+		{
+			name:     "non-stream strips stray alt=sse without suffix conversion",
+			endpoint: "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?alt=sse&key=keep",
+			stream:   false,
+			want:     "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?key=keep",
+		},
+		{
+			name:     "stream skips alt=sse for custom path without streamGenerateContent",
+			endpoint: "https://custom.example.invalid/proxy/gemini?foo=bar",
+			stream:   true,
+			want:     "https://custom.example.invalid/proxy/gemini?foo=bar",
+		},
+		{
+			name:     "stream converts generateContent and preserves query",
+			endpoint: "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?foo=bar",
+			stream:   true,
+			want:     "https://generativelanguage.googleapis.com/v1beta/models/m:streamGenerateContent?alt=sse&foo=bar",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := toolProbeGeminiEndpoint(tc.endpoint, tc.stream)
+			if err != nil || got != tc.want {
+				t.Fatalf("got=(%q, %v), want %q", got, err, tc.want)
+			}
+		})
 	}
 }

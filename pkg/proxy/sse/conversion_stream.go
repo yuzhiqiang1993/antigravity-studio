@@ -192,6 +192,7 @@ type conversionStream struct {
 	screener                               *toolCallScreener
 	screenerFinishChunk                    *codec.NeutralChunk
 	wroteAny                               bool
+	deferredInitialKeepAlive               bool
 	dataEvents, decodedEvents              int
 	sawDone                                bool
 }
@@ -264,6 +265,11 @@ func (c *conversionStream) writeEncoded(frames []string) error {
 }
 
 func (c *conversionStream) keepAlive() error {
+	// 首包尚未提交且配置了 DeferErrorFrame 时，跳过首次保活以给慢模型留出宽限，避免过早提交 HTTP 200 头。
+	if !c.wroteAny && c.hooks.DeferErrorFrame != nil && !c.deferredInitialKeepAlive {
+		c.deferredInitialKeepAlive = true
+		return nil
+	}
 	c.writeFrames([]string{": keepalive\n\n"})
 	return c.writeFailure()
 }
@@ -296,7 +302,7 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 	c.dataEvents++
 	if done {
 		c.sawDone = true
-		c.completed = c.completed || c.adapter.DoneMarkerCompletes
+		c.completed = c.completed || c.adapter.StreamEnd(nil, nil, true) == codec.StreamEnded
 		if c.hooks.OnDoneMarker != nil {
 			c.hooks.OnDoneMarker()
 		}
@@ -306,11 +312,10 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 		return false, nil
 	}
 
-	payloadBytes := []byte(payload)
+	payloadBytes := NormalizeUpstreamEvent(c.providerProtocol, event, []byte(payload))
 	if c.hooks.OnPayloadBytes != nil {
 		c.hooks.OnPayloadBytes(payloadBytes)
 	}
-	payloadBytes = NormalizeUpstreamEvent(c.providerProtocol, event, payloadBytes)
 	chunks, decodeErr := c.decoder.Decode(payloadBytes)
 	if decodeErr != nil {
 		_, failErr := c.failStream("UPSTREAM_PROTOCOL", decodeErr)
@@ -319,15 +324,14 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 	if len(chunks) > 0 {
 		c.decodedEvents++
 	}
-	if c.adapter.StreamCompleted(payloadBytes, chunks) {
-		c.completed = true
-	}
+	end := c.adapter.StreamEnd(payloadBytes, chunks, false)
 	for _, chunk := range chunks {
 		if err := c.deliverChunk(chunk); err != nil {
 			return true, err
 		}
 	}
-	return false, nil
+	c.completed = c.completed || end != codec.StreamContinues
+	return end == codec.StreamEnded, nil
 }
 
 // NormalizeUpstreamEvent 补齐 Anthropic 与 Responses 仅在 SSE event 字段声明的事件类型。
@@ -338,9 +342,9 @@ func NormalizeUpstreamEvent(providerProtocol, event string, payloadBytes []byte)
 		}
 		var root map[string]json.RawMessage
 		if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
-			_, hasType := root["type"]
-			_, hasError := root["error"]
-			// 显式 type 不覆盖；错误负载优先于 event 中的完成标记。
+			hasType := hasNonNullJSONField(root, "type")
+			hasError := hasNonNullJSONField(root, "error")
+			// 显式非 null type 不覆盖；非 null 错误负载优先于 event 中的完成标记。
 			if !hasType && (hasError || (event != "" && event != "message")) {
 				if hasError {
 					event = "error"
@@ -353,6 +357,15 @@ func NormalizeUpstreamEvent(providerProtocol, event string, payloadBytes []byte)
 	return payloadBytes
 }
 
+func hasNonNullJSONField(root map[string]json.RawMessage, key string) bool {
+	raw, ok := root[key]
+	if !ok {
+		return false
+	}
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
 func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 	if handled, err := c.screener.ObserveChunk(chunk); err != nil {
 		_, failure := c.failStream("UPSTREAM_PROTOCOL", err)
@@ -363,6 +376,13 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 	c.replayObserver.Observe(chunk)
 	c.responsesObserver.Observe(chunk)
 	if c.screener != nil && chunk.Kind == codec.NeutralChunkCompleted {
+		if chunk.FinishReason != nil {
+			switch codec.NeutralFinishReason(chunk.FinishReason) {
+			case "MAX_TOKENS", "SAFETY":
+				// 全协议受限终帧保留可用正文、用量及此前已完成的合法工具，丢弃残缺/未提供工具且不启动纠偏。
+				c.screener.dropTruncatedOrDisallowed()
+			}
+		}
 		if c.screenerFinishChunk == nil {
 			c.screenerFinishChunk = &chunk
 		} else {
@@ -424,12 +444,15 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 			c.providerProtocol, c.dataEvents, c.decodedEvents, c.sawDone))
 	}
 	if c.screener != nil {
-		kept, rejected, dropped := c.screener.Resolve()
-		for _, tc := range kept {
-			c.replayObserver.Observe(tc)
-			c.responsesObserver.Observe(tc)
-			c.observeOutput(tc)
-			if err := c.writeEncoded(c.encoder.Encode(tc)); err != nil {
+		kept, rejected := c.screener.Resolve()
+		for _, item := range kept {
+			for _, reasoning := range item.prefixReasoning {
+				c.responsesObserver.Observe(reasoning)
+			}
+			c.replayObserver.Observe(item.chunk)
+			c.responsesObserver.Observe(item.chunk)
+			c.observeOutput(item.chunk)
+			if err := c.writeEncoded(c.encoder.Encode(item.chunk)); err != nil {
 				return c.metrics, err
 			}
 		}
@@ -441,7 +464,6 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 				if c.hooks.OnScreenOutcome != nil {
 					c.hooks.OnScreenOutcome(ToolScreenOutcome{
 						RejectedCalls: rejected,
-						DroppedCount:  dropped,
 						EmittedText:   c.screener.emittedText.String(),
 						Encoder:       c.encoder,
 					})
@@ -482,7 +504,9 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 	c.metrics.LastTokenMs = c.lastTokenMs
 	c.metrics.GenerationDurationMs = totalDuration
 	FillUsageMetrics(c.metrics, c.encoder.Usage(), c.outputChars, totalDuration)
-	c.metrics.HistoryReplay = c.replayObserver.Receipt()
+	if c.replayObserver != nil {
+		c.metrics.HistoryReplay = c.replayObserver.Receipt()
+	}
 	c.metrics.ResponsesReasoning = c.responsesObserver.Bundles()
 	return c.metrics, nil
 }
