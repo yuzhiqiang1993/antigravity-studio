@@ -33,8 +33,6 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 		prependResponseBody(upstreamResp, snippet)
 	}
 
-	copyUpstreamResponseHeaders(p.in.w.Header(), upstreamResp.Header)
-
 	isStreaming := strings.Contains(upstreamResp.Header.Get("Content-Type"), "event-stream")
 
 	if p.imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
@@ -53,9 +51,46 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 	p.deliverPassthroughResponse(upstreamResp, isStreaming)
 }
 
+var upstreamRepresentationHeaders = []string{
+	"Cache-Control",
+	"ETag",
+	"Last-Modified",
+	"Content-Disposition",
+	"Content-Range",
+	"Content-Encoding",
+	"Content-Length",
+	"Content-MD5",
+	"Expires",
+	"Pragma",
+	"X-Accel-Buffering",
+}
+
+func isUpstreamRepresentationHeader(key string) bool {
+	switch strings.ToLower(key) {
+	case "cache-control", "etag", "last-modified", "content-disposition", "content-range",
+		"content-encoding", "content-length", "content-md5", "expires", "pragma",
+		"x-accel-buffering", "content-type":
+		return true
+	}
+	return false
+}
+
+// copySafeUpstreamConversionHeaders 仅复制安全的非表示层上游头，避免上游实体/缓存头污染协议转换后的响应或错误体。
+func copySafeUpstreamConversionHeaders(dst, src http.Header) {
+	for k, vv := range src {
+		if isHopByHopHeader(k) || isUpstreamRepresentationHeader(k) {
+			continue
+		}
+		for _, v := range vv {
+			dst.Add(k, v)
+		}
+	}
+}
+
 func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isStreaming bool) (int, *sse.SSEMetrics) {
 	cloudCode := codec.IsCloudCodeEnvelope(p.in.r.URL.Path)
 	if isStreaming {
+		copySafeUpstreamConversionHeaders(p.in.w.Header(), upstreamResp.Header)
 		return p.deliverConvertedStreamWithToolGuard(upstreamResp)
 	}
 
@@ -67,11 +102,14 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 			source, status = "REQUEST_CANCELLED", 499
 		}
 		p.markFailure(source, readErr)
-		emitDiagnostics(p.in.w, p.diag)
-		http.Error(p.in.w, "读取上游响应失败", status)
+		if status != upstreamResp.StatusCode {
+			p.onStatusCode(status)
+		}
+		_ = p.writeBYOKStreamHTTPError(status, fmt.Errorf("读取上游响应失败: %w", readErr))
 		return status, nil
 	}
 	if p.offeredTools != nil {
+		copySafeUpstreamConversionHeaders(p.in.w.Header(), upstreamResp.Header)
 		return p.deliverConvertedNonStreamWithToolGuard(upstreamResp.StatusCode, rawBody, cloudCode)
 	}
 	converted, metrics, convertErr := sse.ConvertNonStream(rawBody, p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.onResponseModel)
@@ -79,12 +117,18 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 	if convertErr != nil {
 		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
 		p.markFailure(codec.ConversionFailureSource(convertErr), convertErr)
-		emitDiagnostics(p.in.w, p.diag)
-		http.Error(p.in.w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)
+		if http.StatusBadGateway != upstreamResp.StatusCode {
+			p.onStatusCode(http.StatusBadGateway)
+		}
+		_ = p.writeBYOKStreamHTTPError(http.StatusBadGateway, fmt.Errorf("上游响应无法转换为客户端协议: %w", convertErr))
+		if metrics == nil {
+			metrics = &sse.SSEMetrics{}
+		}
 		metrics.ResponseError = true
 		metrics.UsageComplete = false
 		return http.StatusBadGateway, metrics
 	}
+	copySafeUpstreamConversionHeaders(p.in.w.Header(), upstreamResp.Header)
 	if writeJSONPayloadWithDiagnostics(p.in.w, upstreamResp.StatusCode, converted, p.diag, p.markFailure) {
 		p.storeSuccessReplayState(metrics)
 	}
@@ -92,6 +136,7 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 }
 
 func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, isStreaming bool) {
+	copyUpstreamResponseHeaders(p.in.w.Header(), upstreamResp.Header)
 	needsCloudCodeWrap := p.route.Provider.Protocol == model.ProtocolGeminiGenerateContent &&
 		codec.IsCloudCodeEnvelope(p.in.r.URL.Path) &&
 		upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300
@@ -153,16 +198,21 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 // writeBYOKStreamHTTPError 仅在下游尚未收到响应头时使用普通协议错误体。
 func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 	w := p.in.w
-	for _, key := range []string{"Content-Encoding", "Content-Length", "Content-Range", "ETag"} {
+	for _, key := range upstreamRepresentationHeaders {
 		w.Header().Del(key)
 	}
 	if status == 499 {
+		w.Header().Del("Content-Type")
 		emitDiagnostics(w, p.diag)
 		w.WriteHeader(status)
 		return cause
 	}
 
-	detail := map[string]any{"message": cause.Error()}
+	errMessage := http.StatusText(status)
+	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
+		errMessage = cause.Error()
+	}
+	detail := map[string]any{"message": errMessage}
 	payload := map[string]any{"error": detail}
 	switch p.downstream {
 	case codec.DownstreamGemini:
@@ -226,6 +276,7 @@ func deliverBYOKImageResponse(
 	if decodeErr != nil {
 		markFailure("UPSTREAM_PROTOCOL", decodeErr)
 		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogValue(r, decodeErr))
+		copySafeUpstreamConversionHeaders(w.Header(), upstreamResp.Header)
 		w.Header().Set("Content-Type", "application/json")
 		emitDiagnostics(w, diag)
 		w.WriteHeader(upstreamResp.StatusCode)
@@ -241,6 +292,7 @@ func deliverBYOKImageResponse(
 		w.WriteHeader(upstreamResp.StatusCode)
 		return upstreamResp.StatusCode, nil
 	}
+	copySafeUpstreamConversionHeaders(w.Header(), upstreamResp.Header)
 	writeJSONPayloadWithDiagnostics(w, upstreamResp.StatusCode, payload, diag, markFailure)
 	return upstreamResp.StatusCode, metrics
 }
