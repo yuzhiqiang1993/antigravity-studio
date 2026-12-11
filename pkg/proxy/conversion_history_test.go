@@ -264,12 +264,16 @@ func TestHistoryUpdatesFollowAllToolResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.HistoryUpdates = []codec.NeutralHistoryUpdate{{AfterIndex: 1, Text: "update one"}, {AfterIndex: 2, Text: "update two"}}
+	req.Messages = append(req.Messages, codec.NeutralMessage{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentThinking, Text: "discarded thought"}}})
+	req.HistoryUpdates = []codec.NeutralHistoryUpdate{
+		{AfterIndex: 1, Text: "update one"}, {AfterIndex: 2, Text: "update two"},
+		{AfterIndex: len(req.Messages), Text: "after discarded message"},
+	}
 	for _, protocol := range []model.ProviderProtocol{model.ProtocolOpenAIChatCompletions, model.ProtocolAnthropicMessages, model.ProtocolOpenAIResponses} {
 		t.Run(string(protocol), func(t *testing.T) {
 			for _, withFollowup := range []bool{false, true} {
 				turn := *req
-				want := []string{"result one", "result two", "update one", "update two"}
+				want := []string{"result one", "result two", "update one", "update two", "after discarded message"}
 				if withFollowup {
 					turn.Messages = append(turn.Messages, codec.NeutralMessage{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "next turn"}}})
 					want = append(want, "next turn")

@@ -46,6 +46,8 @@ type NeutralContent struct {
 	replayable bool
 	// syntheticCallID 标记解析入站调用时补齐的 ID，仅该类调用可按名称和参数寻找回放。
 	syntheticCallID bool
+	// responsesReplay 由网关匹配到当前工具调用的原始推理项，随内容块一起裁剪或复制。
+	responsesReplay *ResponsesReasoningBundle
 	// ToolCallID / ToolName / Arguments 工具调用与工具结果。
 	ToolCallID string
 	ToolName   string
@@ -137,8 +139,6 @@ type NeutralRequest struct {
 	PromptCacheKey string
 	// HistoryUpdates 按消息下标边界插入的系统提示或工具可用性增量更新。
 	HistoryUpdates []NeutralHistoryUpdate
-	// ResponsesReplay 按 "msgIdx:partIdx" 挂载待原样回放的 Responses 原始推理前缀项。
-	ResponsesReplay map[string][]map[string]any
 }
 
 // NeutralUsage 上游汇报的用量。

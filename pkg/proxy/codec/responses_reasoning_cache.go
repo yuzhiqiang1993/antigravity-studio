@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"strings"
 	"sync"
@@ -243,21 +242,23 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 		return
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	entry := c.entries[sessionID]
 	if entry == nil || generation != c.generation || entry.scope != scope {
-		c.mu.Unlock()
-		return
+		entry = nil
+	} else {
+		c.order++
+		entry.order = c.order
 	}
-	c.order++
-	entry.order = c.order
 
-	replay := make(map[string][]map[string]any)
-	for msgIdx, msg := range req.Messages {
+	for _, msg := range req.Messages {
 		if msg.Role != NeutralRoleAssistant {
 			continue
 		}
-		for partIdx, block := range msg.Contents {
-			if block.Kind != NeutralContentToolCall {
+		for i := range msg.Contents {
+			block := &msg.Contents[i]
+			block.responsesReplay = nil
+			if entry == nil || block.Kind != NeutralContentToolCall {
 				continue
 			}
 			args := CanonicalJSONString(block.Arguments)
@@ -266,14 +267,12 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 				bundle = entry.byHash[responsesCallSignatureHash(block.ToolName, args)]
 			}
 			if bundle != nil && bundle.ToolName == block.ToolName && bundle.CanonicalArgs == args {
-				replay[fmt.Sprintf("%d:%d", msgIdx, partIdx)] = cloneJSONObjectSlice(bundle.PrefixItems)
+				block.responsesReplay = &ResponsesReasoningBundle{
+					CallID: block.ToolCallID, ToolName: block.ToolName, CanonicalArgs: args,
+					PrefixItems: cloneJSONObjectSlice(bundle.PrefixItems),
+				}
 			}
 		}
-	}
-	c.mu.Unlock()
-
-	if len(replay) > 0 {
-		req.ResponsesReplay = replay
 	}
 }
 

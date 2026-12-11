@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -214,8 +215,12 @@ func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecu
 	// 思考或签名冒充目标模型的原生推理状态。正文与工具轮次保持不变。
 	portable := *req
 	portable.Messages = make([]NeutralMessage, 0, len(req.Messages))
+	var boundaries []int
+	if len(req.HistoryUpdates) > 0 {
+		boundaries = make([]int, len(req.Messages)+1)
+	}
 	stripped := false
-	for _, message := range req.Messages {
+	for i, message := range req.Messages {
 		contents := make([]NeutralContent, 0, len(message.Contents))
 		for _, content := range message.Contents {
 			if content.Kind == NeutralContentThinking && !(content.replayable && protocol == model.ProtocolOpenAIChatCompletions) {
@@ -227,6 +232,18 @@ func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecu
 		if len(contents) > 0 {
 			message.Contents = contents
 			portable.Messages = append(portable.Messages, message)
+		}
+		if boundaries != nil {
+			boundaries[i+1] = len(portable.Messages)
+		}
+	}
+	if boundaries != nil && len(portable.Messages) != len(req.Messages) {
+		portable.HistoryUpdates = slices.Clone(req.HistoryUpdates)
+		for i := range portable.HistoryUpdates {
+			update := &portable.HistoryUpdates[i]
+			if update.AfterIndex >= 0 && update.AfterIndex < len(boundaries) {
+				update.AfterIndex = boundaries[update.AfterIndex]
+			}
 		}
 	}
 	if stripped {
