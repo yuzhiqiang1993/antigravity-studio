@@ -3,7 +3,6 @@ package codec
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"maps"
 	"slices"
 	"sync"
@@ -11,10 +10,12 @@ import (
 )
 
 const (
-	promptToolTTL              = 14 * 24 * time.Hour
-	maxToolsPerPromptCatalog   = 256
-	maxTrackedPromptSessions   = 256
-	planOpeningInstructionNote = "\n\nThe mode instructions above describe the starting step. When the host changes plan mode, " +
+	promptToolTTL               = 14 * 24 * time.Hour
+	maxToolsPerPromptCatalog    = 256
+	maxTrackedPromptSessions    = 256
+	maxPromptHistoryUpdates     = 16
+	maxPromptHistoryUpdateBytes = 32 << 10
+	planOpeningInstructionNote  = "\n\nThe mode instructions above describe the starting step. When the host changes plan mode, " +
 		"follow its updated mode instructions and tool availability from that step onward. Other instructions still apply."
 )
 
@@ -125,8 +126,8 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	req.SingleToolCall = req.SingleToolCall || draft.stripped
 	commit := func() { c.commit(key, generation, previous, &draft) }
 	var res PromptStabilityResult
-	if hasUnsupportedStabilityTools(req.Tools) || (!opts.ServerLimitsTools && len(req.Tools) == 0) {
-		if len(req.Tools) == 0 || req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone {
+	if hasUnsupportedStabilityTools(req.Tools) {
+		if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone {
 			res.OfferedTools = map[string]struct{}{}
 		}
 		if req.HasStrippedToolIDs && (previous == nil || !previous.stripped) {
@@ -148,7 +149,9 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 		lane = "tools"
 	}
 
-	draft.tools = mergeStableTools(draft.tools, req.Tools, now)
+	if len(req.Tools) > 0 {
+		draft.tools = mergeStableTools(draft.tools, req.Tools, now)
+	}
 	// 超过缓存容量时原样转发本轮声明。空集合和 NONE 同样只发送本轮声明。
 	if len(allowedSet) > 0 && len(req.Tools) <= maxToolsPerPromptCatalog {
 		req.Tools = extractToolDefs(draft.tools)
@@ -163,7 +166,8 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	}
 	history := draft.lanes[lane]
 	history.updates = slices.Clone(history.updates)
-	applyHistoryDelta(&history, req, res.PlanLane, unavailable, opts.NormalizeToolJSON)
+	preserveUnavailable := len(allowedSet) == 0
+	applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts.NormalizeToolJSON)
 	draft.lanes = maps.Clone(draft.lanes)
 	if draft.lanes == nil {
 		draft.lanes = make(map[string]promptSessionState)
@@ -172,9 +176,11 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 
 	switch {
 	case len(allowedSet) == 0:
-		res.OfferedTools = allowedSet
 		if len(req.Tools) != 0 {
 			req.ToolChoice = &NeutralToolChoice{Mode: NeutralToolChoiceNone}
+			res.OfferedTools = allowedSet
+		} else if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone {
+			res.OfferedTools = allowedSet
 		}
 	case opts.ServerLimitsTools:
 		if req.ToolChoice == nil {
@@ -185,7 +191,7 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 		if req.ToolChoice != nil {
 			req.ToolChoice.AllowedNames = nil
 		}
-		if res.PlanLane || len(unavailable) > 0 {
+		if len(unavailable) > 0 {
 			res.OfferedTools = allowedSet
 		}
 	}
@@ -223,12 +229,12 @@ func applyHistoryDelta(
 	req *NeutralRequest,
 	planTools bool,
 	unavailable []string,
+	preserveUnavailable bool,
 	normalizeToolJSON bool,
 ) {
 	msgLen := len(req.Messages)
-	hashAt := func(prefixLen int) [32]byte {
-		return messagesPrefixHash(req.Messages[:prefixLen], normalizeToolJSON)
-	}
+	hasher := newMessagePrefixHasher(req.Messages, normalizeToolJSON)
+	hashAt := hasher.at
 
 	if state.hasInitialized {
 		latest := state.initialMark
@@ -247,24 +253,30 @@ func applyHistoryDelta(
 		paragraphs:  SplitPromptParagraphs(req.SystemPrompt),
 		unavailable: slices.Clone(unavailable),
 	}
-	if state.hasInitialized && !planTools && exceedsStableShift(state, msgLen, current.paragraphs) {
+	if state.hasInitialized && ((len(state.initialSnap.paragraphs) == 0 && len(current.paragraphs) > 0) ||
+		(!planTools && exceedsStableShift(state, msgLen, current.paragraphs))) {
 		state.hasInitialized = false
 		state.updates = nil
 	}
 
 	if !state.hasInitialized {
-		opening := req.SystemPrompt
-		if planTools && opening != "" {
-			opening += planOpeningInstructionNote
+		initOpeningState(state, req.SystemPrompt, planTools, msgLen, hashAt, current.paragraphs)
+	}
+	if preserveUnavailable {
+		lastSnap := state.initialSnap
+		if n := len(state.updates); n > 0 {
+			lastSnap = state.updates[n-1].snapshot
 		}
-		state.openingSystem = opening
-		state.updates = nil
-		state.initialMark = historyCheckpoint{length: msgLen, hash: hashAt(msgLen)}
-		state.initialSnap = promptSnapshot{paragraphs: slices.Clone(current.paragraphs)}
-		state.hasInitialized = true
+		current.unavailable = slices.Clone(lastSnap.unavailable)
 	}
 
 	recordPromptUpdate(state, msgLen, hashAt, current)
+	if exceedsUpdateBudget(state.updates) {
+		initOpeningState(state, req.SystemPrompt, planTools, msgLen, hashAt, current.paragraphs)
+		if !preserveUnavailable && len(current.unavailable) > 0 {
+			recordPromptUpdate(state, msgLen, hashAt, current)
+		}
+	}
 
 	if len(state.updates) > 0 {
 		updates := make([]NeutralHistoryUpdate, len(state.updates))
@@ -276,6 +288,39 @@ func applyHistoryDelta(
 		req.HistoryUpdates = nil
 	}
 	req.SystemPrompt = state.openingSystem
+}
+
+func initOpeningState(
+	state *promptSessionState,
+	systemPrompt string,
+	planTools bool,
+	msgLen int,
+	hashAt func(int) [32]byte,
+	paragraphs []string,
+) {
+	opening := systemPrompt
+	if planTools && opening != "" {
+		opening += planOpeningInstructionNote
+	}
+	state.openingSystem = opening
+	state.updates = nil
+	state.initialMark = historyCheckpoint{length: msgLen, hash: hashAt(msgLen)}
+	state.initialSnap = promptSnapshot{paragraphs: slices.Clone(paragraphs)}
+	state.hasInitialized = true
+}
+
+func exceedsUpdateBudget(updates []promptHistoryUpdate) bool {
+	if len(updates) > maxPromptHistoryUpdates {
+		return true
+	}
+	totalBytes := 0
+	for _, u := range updates {
+		totalBytes += len(u.text)
+		if totalBytes > maxPromptHistoryUpdateBytes {
+			return true
+		}
+	}
+	return false
 }
 
 func checkpointContinues(mark historyCheckpoint, msgLen int, hashAt func(int) [32]byte) bool {
@@ -310,11 +355,16 @@ func exceedsStableShift(state *promptSessionState, msgLen int, currentParagraphs
 			before = state.updates[n-1].snapshot
 		}
 	}
-	if len(before.paragraphs) == 0 {
-		return false
+	return paragraphsExceedShift(before.paragraphs, currentParagraphs) ||
+		paragraphsExceedShift(state.initialSnap.paragraphs, currentParagraphs)
+}
+
+func paragraphsExceedShift(base, current []string) bool {
+	if len(base) == 0 {
+		return len(current) > 0
 	}
-	removed, added := DiffPromptParagraphs(before.paragraphs, currentParagraphs)
-	return 2*(len(removed)+len(added)) > len(before.paragraphs)
+	removed, added := DiffPromptParagraphs(base, current)
+	return 2*(len(removed)+len(added)) > len(base)
 }
 
 func recordPromptUpdate(state *promptSessionState, msgLen int, hashAt func(int) [32]byte, current promptSnapshot) {
@@ -463,34 +513,6 @@ func resolveAllowedToolNames(tools []NeutralToolDefinition, choice *NeutralToolC
 	return names, set
 }
 
-func messagesPrefixHash(messages []NeutralMessage, normalizeToolJSON bool) [32]byte {
-	hash := sha256.New()
-	if !normalizeToolJSON {
-		raw, _ := json.Marshal(messages)
-		_, _ = hash.Write(raw)
-	} else {
-		normalized := make([]NeutralMessage, len(messages))
-		for i, msg := range messages {
-			copied := msg
-			copied.Contents = make([]NeutralContent, len(msg.Contents))
-			for j, block := range msg.Contents {
-				if block.Kind == NeutralContentToolCall {
-					block.Arguments = CanonicalJSONString(block.Arguments)
-				} else if block.Kind == NeutralContentToolResult {
-					block.Text = CanonicalJSONString(block.Text)
-				}
-				copied.Contents[j] = block
-			}
-			normalized[i] = copied
-		}
-		raw, _ := json.Marshal(normalized)
-		_, _ = hash.Write(raw)
-	}
-	var out [32]byte
-	copy(out[:], hash.Sum(nil))
-	return out
-}
-
 // DigestShortHex 生成确定性短十六进制摘要（用于 prompt_cache_key 与会话亲和头）。
 func DigestShortHex(parts ...string) string {
 	h := sha256.New()
@@ -499,14 +521,4 @@ func DigestShortHex(parts ...string) string {
 		_, _ = h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
-}
-
-// NormalizeToolChoiceAfterFilter 当缓存层不需要改变 ToolChoice 的其它部分时保持原样；供测试/上层克隆配置。
-func CloneToolChoice(src *NeutralToolChoice) *NeutralToolChoice {
-	if src == nil {
-		return nil
-	}
-	cp := *src
-	cp.AllowedNames = slices.Clone(src.AllowedNames)
-	return &cp
 }
