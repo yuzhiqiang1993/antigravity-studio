@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -182,7 +183,7 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 
 func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Response) (int, *sse.SSEMetrics) {
 	cloudCode := codec.IsCloudCodeEnvelope(p.in.r.URL.Path)
-	var httpStatus int
+	var httpStatus, failureStatus int
 	ensureHeaders := func(status int) {
 		if httpStatus != 0 {
 			return
@@ -192,9 +193,6 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		sse.SetSSEHeaders(p.in.w)
 		emitDiagnostics(p.in.w, p.diag)
 		p.in.w.WriteHeader(status)
-	}
-	if p.offeredTools == nil {
-		ensureHeaders(upstreamResp.StatusCode)
 	}
 
 	var recordedTTFT int64
@@ -211,17 +209,19 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 	for attempt := 0; ; attempt++ {
 		var outcome *sse.ToolScreenOutcome
 		hooks := sse.ConvertStreamHooks{
-			OnChunk:          func(tokens int, first bool) { onChunk(tokens, first && recordedTTFT == 0) },
-			AccumulatedUsage: usageObserver.AccumulatedUsage,
-			OnPayloadBytes:   usageObserver.FeedPayloadBytes,
-			OnDoneMarker:     usageObserver.ObserveDoneMarker,
-			OnTruncatedTail:  usageObserver.MarkTruncatedTail,
-			OnModel:          []func(string){p.onResponseModel},
-			OfferedTools:     p.offeredTools,
-			ReuseEncoder:     reuseEncoder,
-			DeferFinish:      p.offeredTools != nil && p.neutralReq != nil,
-			OnBeforeFirstWrite: func() {
-				ensureHeaders(curResp.StatusCode)
+			OnChunk:            func(tokens int, first bool) { onChunk(tokens, first && recordedTTFT == 0) },
+			AccumulatedUsage:   usageObserver.AccumulatedUsage,
+			OnPayloadBytes:     usageObserver.FeedPayloadBytes,
+			OnDoneMarker:       usageObserver.ObserveDoneMarker,
+			OnTruncatedTail:    usageObserver.MarkTruncatedTail,
+			OnModel:            []func(string){p.onResponseModel},
+			OfferedTools:       p.offeredTools,
+			ReuseEncoder:       reuseEncoder,
+			DeferFinish:        p.offeredTools != nil && p.neutralReq != nil,
+			OnBeforeFirstWrite: func() { ensureHeaders(curResp.StatusCode) },
+			DeferErrorFrame: func(status int) bool {
+				failureStatus = status
+				return httpStatus == 0
 			},
 		}
 		hooks.OnScreenOutcome = func(res sse.ToolScreenOutcome) { outcome = &res }
@@ -241,8 +241,10 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		if attempt >= maxUnofferedToolCorrections {
 			msg := fmt.Sprintf("模型多次调用本轮未提供的工具 (%s)，已停止自动纠偏。", outcome.RejectedCalls[0].Name)
 			convertErr = codec.NewConversionFailure("UPSTREAM_PROTOCOL", errors.New(msg))
-			ensureHeaders(http.StatusBadRequest)
-			convertErr = p.emitGuardedStreamError(outcome.Encoder, convertErr, http.StatusBadRequest)
+			failureStatus = http.StatusBadRequest
+			if httpStatus != 0 {
+				convertErr = p.emitGuardedStreamError(outcome.Encoder, convertErr, failureStatus)
+			}
 			break
 		}
 
@@ -250,11 +252,8 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		nextResp, nextErr := p.sendUnofferedToolContinuation(outcome)
 		if nextErr != nil {
 			convertErr = nextErr
-			if errors.Is(p.in.r.Context().Err(), context.Canceled) || errors.Is(nextErr, context.Canceled) {
-				ensureHeaders(499)
-			} else {
-				ensureHeaders(http.StatusBadGateway)
-				convertErr = p.emitGuardedStreamError(reuseEncoder, nextErr, http.StatusBadGateway)
+			if httpStatus != 0 && !errors.Is(p.in.r.Context().Err(), context.Canceled) && !errors.Is(nextErr, context.Canceled) {
+				convertErr = p.emitGuardedStreamError(reuseEncoder, nextErr, byokStreamFailureStatus(nextErr, 0))
 			}
 			break
 		}
@@ -262,12 +261,24 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		curResp = nextResp
 	}
 
-	if errors.Is(convertErr, context.Canceled) || errors.Is(p.in.r.Context().Err(), context.Canceled) {
-		ensureHeaders(499)
-	} else {
-		ensureHeaders(curResp.StatusCode)
+	if ctxErr := p.in.r.Context().Err(); ctxErr != nil && convertErr == nil {
+		convertErr = ctxErr
 	}
-	streamMetrics := usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), curResp.StatusCode)
+	if httpStatus == 0 {
+		if convertErr == nil {
+			ensureHeaders(curResp.StatusCode)
+		} else {
+			httpStatus = byokStreamFailureStatus(convertErr, failureStatus)
+			if errors.Is(p.in.r.Context().Err(), context.Canceled) {
+				httpStatus = 499
+			}
+			convertErr = p.writeBYOKStreamHTTPError(httpStatus, convertErr)
+		}
+	}
+	if httpStatus != upstreamResp.StatusCode {
+		p.onStatusCode(httpStatus)
+	}
+	streamMetrics := usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), httpStatus)
 	metrics = usageObserver.ApplyUsageWithSpeed(metrics, streamMetrics, convertErr == nil)
 	if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 		metrics.FirstTokenMs = recordedTTFT
@@ -284,6 +295,20 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 		p.storeSuccessReplayState(metrics)
 	}
 	return httpStatus, metrics
+}
+
+func byokStreamFailureStatus(err error, reported int) int {
+	if errors.Is(err, context.Canceled) {
+		return 499
+	}
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return http.StatusGatewayTimeout
+	}
+	if reported >= 400 && reported <= 599 {
+		return reported
+	}
+	return http.StatusBadGateway
 }
 
 func (p *byokPipeline) emitGuardedStreamError(enc codec.NeutralEncoder, cause error, status int) error {
