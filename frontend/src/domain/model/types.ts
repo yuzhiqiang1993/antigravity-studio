@@ -33,6 +33,9 @@ export interface ModelTestStatus {
   statusCode?: number | null;
 }
 
+export type ToolTestMode = 'non-streaming' | 'streaming';
+export type ToolTestStatuses = Record<string, Partial<Record<ToolTestMode, ModelTestStatus>>>;
+
 /** 官方目录模型条目。 */
 export interface OfficialCatalogModel {
   catalogModelId: string;

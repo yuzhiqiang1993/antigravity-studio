@@ -13,7 +13,7 @@ import (
 )
 
 func TestModelConnectionChecksToolsOnlyWhenRequested(t *testing.T) {
-	requests := make(chan string, 2)
+	requests := make(chan string, 3)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		select {
@@ -21,7 +21,12 @@ func TestModelConnectionChecksToolsOnlyWhenRequested(t *testing.T) {
 		default:
 			t.Error("unexpected upstream request")
 		}
-		// 连接有效，但没有按请求调用工具。
+		// 可以生成正文，但没有按请求调用工具。
+		if strings.Contains(string(body), `"stream":true`) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}`)
 	}))
 	defer upstream.Close()
@@ -47,15 +52,20 @@ func TestModelConnectionChecksToolsOnlyWhenRequested(t *testing.T) {
 	if err != nil || tools == nil || tools.Status != "error" || tools.BindingID != "binding" || !strings.Contains(tools.Error, "第 1 轮") {
 		t.Fatalf("tool test = %+v, %v", tools, err)
 	}
+	streaming, err := svc.TestModelConnection(model.ModelTestRequest{BindingID: "binding", CheckTools: true, ToolProbeStream: true})
+	if err != nil || streaming == nil || streaming.Status != "error" || streaming.BindingID != "binding" || !strings.Contains(streaming.Error, "第 1 轮") {
+		t.Fatalf("streaming tool test = %+v, %v", streaming, err)
+	}
 	unknown, err := svc.TestModelConnection(model.TestModelRequest{ModelID: "probe-model", CheckTools: true})
 	if err != nil || unknown == nil || unknown.Status != "error" {
 		t.Fatalf("tool probe without saved binding = %+v, %v", unknown, err)
 	}
-	if len(requests) != 2 {
+	if len(requests) != 3 {
 		t.Fatalf("upstream received %d requests", len(requests))
 	}
-	first, second := <-requests, <-requests
-	if strings.Contains(first, `"tools"`) || !strings.Contains(second, `"tool_choice":"required"`) {
-		t.Fatalf("ordinary request=%s, tool probe=%s", first, second)
+	first, second, third := <-requests, <-requests, <-requests
+	if strings.Contains(first, `"tools"`) || !strings.Contains(second, `"tool_choice":"required"`) || strings.Contains(second, `"stream":true`) ||
+		!strings.Contains(third, `"tool_choice":"required"`) || !strings.Contains(third, `"stream":true`) {
+		t.Fatalf("ordinary=%s, non-streaming tool probe=%s, streaming tool probe=%s", first, second, third)
 	}
 }

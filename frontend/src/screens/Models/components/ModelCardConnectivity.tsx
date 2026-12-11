@@ -10,7 +10,7 @@ import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
-import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
+import type { ModelTestStatus, ToolTestMode, UniversalModelCardUiState } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 
@@ -26,16 +26,30 @@ interface ConnectivityCardState {
 
 export interface ToolCallTestControlProps {
   modelName: string;
+  mode: ToolTestMode;
   status?: ModelTestStatus;
   onTest: () => void;
   onOpenFailure?: () => void;
 }
 
-export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure }: ToolCallTestControlProps) {
+export function ToolCallTestControl({ modelName, mode, status, onTest, onOpenFailure }: ToolCallTestControlProps) {
   const { s } = useTranslation();
   const testing = status?.status === 'PENDING';
   const passed = status?.status === 'SUCCESS';
-  const action = testing ? s.modelsToolTesting : s.modelsTestTools;
+  const labels = mode === 'streaming' ? {
+    test: s.modelsTestStreamingTools,
+    testing: s.modelsStreamingToolTesting,
+    passed: s.modelsStreamingToolTestPassed,
+    failed: s.modelsStreamingToolTestFailed,
+    details: s.modelsStreamingToolTestFailureDetails,
+  } : {
+    test: s.modelsTestTools,
+    testing: s.modelsToolTesting,
+    passed: s.modelsToolTestPassed,
+    failed: s.modelsToolTestFailed,
+    details: s.modelsToolTestFailureDetails,
+  };
+  const action = testing ? labels.testing : labels.test;
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -56,17 +70,17 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure }
           size="xs"
           variant="destructive-outline"
           aria-haspopup="dialog"
-          aria-label={`${s.modelsToolTestFailed} · ${modelName} · ${s.modelsToolTestFailureDetails}`}
+          aria-label={`${labels.failed} · ${modelName} · ${labels.details}`}
           onClick={onOpenFailure}
         >
-          {s.modelsToolTestFailed}
+          {labels.failed}
         </StudioButton>
       )}
       <span role="status">
         {passed ? (
-          <StatusBadge size="sm" variant="success" label={s.modelsToolTestPassed} />
+          <StatusBadge size="sm" variant="success" label={labels.passed} />
         ) : status && (
-          <span className="sr-only">{testing ? s.modelsToolTesting : s.modelsToolTestFailed}</span>
+          <span className="sr-only">{testing ? labels.testing : labels.failed}</span>
         )}
         {status && <span className="sr-only"> · {modelName}</span>}
       </span>

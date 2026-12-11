@@ -310,7 +310,7 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 	if c.hooks.OnPayloadBytes != nil {
 		c.hooks.OnPayloadBytes(payloadBytes)
 	}
-	payloadBytes = typedEventPayload(c.providerProtocol, event, payloadBytes)
+	payloadBytes = NormalizeUpstreamEvent(c.providerProtocol, event, payloadBytes)
 	chunks, decodeErr := c.decoder.Decode(payloadBytes)
 	if decodeErr != nil {
 		_, failErr := c.failStream("UPSTREAM_PROTOCOL", decodeErr)
@@ -330,7 +330,8 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 	return false, nil
 }
 
-func typedEventPayload(providerProtocol, event string, payloadBytes []byte) []byte {
+// NormalizeUpstreamEvent 补齐 Anthropic 与 Responses 仅在 SSE event 字段声明的事件类型。
+func NormalizeUpstreamEvent(providerProtocol, event string, payloadBytes []byte) []byte {
 	if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
 		if (event == "" || event == "message") && !bytes.Contains(payloadBytes, []byte(`"error"`)) {
 			return payloadBytes

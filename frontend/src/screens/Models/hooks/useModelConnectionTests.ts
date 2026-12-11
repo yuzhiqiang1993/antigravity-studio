@@ -10,7 +10,7 @@ import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
 import { stripContextWindowSuffix } from '../../../domain/model/grouping';
 import { fillTemplate } from '../../../domain/model/providerUtils';
-import type { AppConfig, ModelTestStatus, ProviderModelBinding } from '../../../domain/model/types';
+import type { AppConfig, ModelTestStatus, ProviderModelBinding, ToolTestMode, ToolTestStatuses } from '../../../domain/model/types';
 
 function toModelTestStatus(
   bindingId: string,
@@ -164,7 +164,7 @@ function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
     errorMessage: string;
     statusCode?: number;
     latencyMs?: number;
-    isToolTest?: boolean;
+    toolTestMode?: ToolTestMode;
     toolStatus?: ModelTestStatus;
     onRetry?: () => void;
   } | null>(null);
@@ -310,9 +310,9 @@ function useToolCallTest(
   const proxy = config?.outbound_proxy;
   const inputs = useMemo(() => toolProbeInputs(providers, bindings, proxy, gatewayPort), [providers, bindings, proxy, gatewayPort]);
   const currentInputs = useRef(inputs);
-  const [toolTestStatuses, setToolTestStatuses] = useState<Record<string, ModelTestStatus>>({});
+  const [toolTestStatuses, setToolTestStatuses] = useState<ToolTestStatuses>({});
   const currentStatuses = useRef(toolTestStatuses);
-  const publish = useCallback((next: Record<string, ModelTestStatus>) => {
+  const publish = useCallback((next: ToolTestStatuses) => {
     currentStatuses.current = next;
     setToolTestStatuses(next);
   }, []);
@@ -326,16 +326,20 @@ function useToolCallTest(
     if (kept.length !== entries.length) publish(Object.fromEntries(kept));
   }, [inputs, publish]);
 
-  const handleTestTools = useCallback(async (model: ProviderModelBinding) => {
+  const handleTestTools = useCallback(async (model: ProviderModelBinding, mode: ToolTestMode) => {
     const bindingId = model.binding_id;
-    if (!sameToolProbeInputs(inputs, currentInputs.current, bindingId) || currentStatuses.current[bindingId]?.status === 'PENDING') return;
+    const previous = currentStatuses.current[bindingId];
+    if (!sameToolProbeInputs(inputs, currentInputs.current, bindingId) || previous?.[mode]?.status === 'PENDING') return;
     const pending: ModelTestStatus = { bindingId, status: 'PENDING' };
-    publish({ ...currentStatuses.current, [bindingId]: pending });
+    publish({ ...currentStatuses.current, [bindingId]: { ...previous, [mode]: pending } });
 
     const startTime = performance.now();
     let status: ModelTestStatus;
     try {
-      const result = await StudioApi.testModelConnection({ binding_id: bindingId, check_tools: true });
+      const request = { binding_id: bindingId, check_tools: true };
+      const result = await StudioApi.testModelConnection(
+        mode === 'streaming' ? { ...request, tool_probe_stream: true } : request,
+      );
       const elapsed = Math.round(performance.now() - startTime);
       status = toModelTestStatus(bindingId, result, elapsed, result?.message || s.modelsToolTestNoResult);
     } catch (err: unknown) {
@@ -346,21 +350,24 @@ function useToolCallTest(
         error: readErrorMessage(err) || s.modelsToolTestNoResult,
       };
     }
-    if (currentStatuses.current[bindingId] === pending) publish({ ...currentStatuses.current, [bindingId]: status });
+    const current = currentStatuses.current[bindingId];
+    if (current?.[mode] === pending) {
+      publish({ ...currentStatuses.current, [bindingId]: { ...current, [mode]: status } });
+    }
   }, [inputs, publish, s.modelsToolTestNoResult]);
 
-  const handleOpenToolTestFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
+  const handleOpenToolTestFailure = useCallback((model: ProviderModelBinding, mode: ToolTestMode, status: ModelTestStatus) => {
     const bindingId = model.binding_id;
-    if (status.status !== 'ERROR' || currentStatuses.current[bindingId] !== status) return;
+    if (status.status !== 'ERROR' || currentStatuses.current[bindingId]?.[mode] !== status) return;
     setFailureDetail({
       modelName: model.display_name || model.provider_model_id,
       errorMessage: status.error || s.modelsToolTestNoResult,
       statusCode: status.statusCode ?? undefined,
       latencyMs: status.latencyMs ?? undefined,
-      isToolTest: true,
+      toolTestMode: mode,
       toolStatus: status,
       onRetry: () => {
-        if (currentStatuses.current[bindingId] === status) return handleTestTools(model);
+        if (currentStatuses.current[bindingId]?.[mode] === status) return handleTestTools(model, mode);
       },
     });
   }, [handleTestTools, s.modelsToolTestNoResult, setFailureDetail]);
@@ -462,8 +469,8 @@ export function useModelConnectionTests(
   const testProvider = useProviderBatchTest(probes);
   const single = useSingleModelTest(probes);
   const toolCall = useToolCallTest(s, config, gatewayPort, single.setFailureDetail);
-  const toolStatus = single.failureDetail?.toolStatus;
-  const failureDetail = toolStatus && toolCall.toolTestStatuses[toolStatus.bindingId] !== toolStatus
+  const { toolStatus, toolTestMode } = single.failureDetail ?? {};
+  const failureDetail = toolStatus && toolTestMode && toolCall.toolTestStatuses[toolStatus.bindingId]?.[toolTestMode] !== toolStatus
     ? null : single.failureDetail;
   const retryFailedModels = useFailedModelRetry(probes);
   return {

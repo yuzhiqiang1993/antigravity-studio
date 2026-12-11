@@ -1079,6 +1079,8 @@ export interface ModelTestRequest {
   account_id?: string;
   /** CheckTools 仅对单个 BYOK 模型执行两轮工具探测。 */
   check_tools?: boolean;
+  /** ToolProbeStream 仅在 CheckTools 开启时让两轮探测使用 SSE。 */
+  tool_probe_stream?: boolean;
 }
 
 export interface ModelTestResult {

@@ -8,6 +8,7 @@ import type {
   ModelMetaInfo,
   Provider,
   ProviderModelBinding,
+  ToolTestMode,
 } from '../../../domain/model/types';
 import { ProviderEditorDialog } from './ProviderEditorDialog';
 import { PolicyEditorDialog } from './PolicyEditorDialog';
@@ -61,7 +62,7 @@ export interface ModelsDialogsHostProps {
     errorMessage: string;
     statusCode?: number;
     latencyMs?: number;
-    isToolTest?: boolean;
+    toolTestMode?: ToolTestMode;
     onRetry?: () => void;
   } | null;
   setFailureDetail: (detail: ModelsDialogsHostProps['failureDetail']) => void;
@@ -176,7 +177,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
           errorMessage={failureDetail.errorMessage}
           statusCode={failureDetail.statusCode}
           latencyMs={failureDetail.latencyMs}
-          isToolTest={failureDetail.isToolTest}
+          toolTestMode={failureDetail.toolTestMode}
           onDismiss={() => setFailureDetail(null)}
           onRetryTest={failureDetail.onRetry}
         />

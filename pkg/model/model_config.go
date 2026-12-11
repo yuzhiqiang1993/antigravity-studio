@@ -221,6 +221,8 @@ type ModelTestRequest struct {
 	AccountID string `json:"account_id,omitempty"`
 	// CheckTools 仅对单个 BYOK 模型执行两轮工具探测。
 	CheckTools bool `json:"check_tools,omitempty"`
+	// ToolProbeStream 仅在 CheckTools 开启时让两轮探测使用 SSE。
+	ToolProbeStream bool `json:"tool_probe_stream,omitempty"`
 }
 
 type ModelTestResult struct {

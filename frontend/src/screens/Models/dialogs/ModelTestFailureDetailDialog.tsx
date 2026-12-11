@@ -4,6 +4,7 @@ import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { fillTemplate } from '../../../domain/model/providerUtils';
+import type { ToolTestMode } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
 
 export interface ModelTestFailureDetailDialogProps {
@@ -11,7 +12,7 @@ export interface ModelTestFailureDetailDialogProps {
   errorMessage: string;
   statusCode?: number;
   latencyMs?: number;
-  isToolTest?: boolean;
+  toolTestMode?: ToolTestMode;
   onDismiss: () => void;
   onRetryTest?: () => void;
 }
@@ -21,13 +22,15 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   errorMessage,
   statusCode,
   latencyMs,
-  isToolTest = false,
+  toolTestMode,
   onDismiss,
   onRetryTest,
 }) => {
   const { s } = useTranslation();
   const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(2000);
   const copied = copiedKey === 'err';
+  const toolFailureTitle = toolTestMode === 'streaming'
+    ? s.modelsStreamingToolTestFailureDetails : s.modelsToolTestFailureDetails;
 
   const handleCopy = () => {
     void triggerCopy('err', errorMessage);
@@ -35,7 +38,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
 
   return (
     <StudioDialogScaffold
-      title={isToolTest ? s.modelsToolTestFailureDetails : '模型测试失败详情'}
+      title={toolTestMode ? toolFailureTitle : '模型测试失败详情'}
       subtitle={modelName}
       icon={<AlertCircle size={18} className="text-[var(--studio-badge-error-dot)]" />}
       maxWidth={520}
@@ -78,7 +81,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
               {fillTemplate(s.modelsTestLatencySingleTooltip, { latency: formatDuration(latencyMs) })}
             </span>
           )}
-          {!isToolTest && (
+          {!toolTestMode && (
             <span className="text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
               {statusCode === 401
                 ? '鉴权失败：请检查 API Key 或服务账号凭据是否有效'
