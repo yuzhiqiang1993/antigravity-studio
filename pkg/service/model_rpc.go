@@ -296,7 +296,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 					client := providerHTTPClient(s.clientRegistry)
 					var res *model.ModelTestResult
 					if req.CheckTools {
-						res = proxy.TestProviderTools(ctx, p, b.ProviderModelID, client)
+						res = proxy.TestProviderToolsWithStream(ctx, p, b.ProviderModelID, client, req.ToolProbeStream)
 					} else {
 						res = network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, client)
 					}

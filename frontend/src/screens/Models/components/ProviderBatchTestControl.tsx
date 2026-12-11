@@ -17,13 +17,15 @@ import type {
   ModelTestStatus,
   Provider,
   ProviderModelBinding,
+  ToolTestMode,
+  ToolTestStatuses,
 } from '../../../domain/model/types';
 
 export interface CustomProviderViewProps {
   provider: Provider;
   models: ProviderModelBinding[];
   modelTestStatuses: Record<string, ModelTestStatus>;
-  toolTestStatuses: Record<string, ModelTestStatus>;
+  toolTestStatuses: ToolTestStatuses;
   isProviderTesting: boolean;
   retryProgress?: { done: number; total: number } | null;
   compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
@@ -35,8 +37,8 @@ export interface CustomProviderViewProps {
   onDeleteSingleModel: (model: ProviderModelBinding) => void;
   onTestSingleModel: (model: ProviderModelBinding) => void;
   onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
-  onTestTools: (model: ProviderModelBinding) => void;
-  onOpenToolTestFailure: (model: ProviderModelBinding, status: ModelTestStatus) => void;
+  onTestTools: (model: ProviderModelBinding, mode: ToolTestMode) => void;
+  onOpenToolTestFailure: (model: ProviderModelBinding, mode: ToolTestMode, status: ModelTestStatus) => void;
   onToggleModelEnabled: (model: ProviderModelBinding) => void;
   onEditPolicy: (bindingId: string) => void;
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;

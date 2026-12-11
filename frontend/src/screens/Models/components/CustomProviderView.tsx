@@ -69,17 +69,20 @@ function useProviderModelCards(props: CustomProviderViewProps) {
         const effectivePolicy = assignment?.policy ?? model.compression_policy ?? null;
         const defaultPolicy = defaultForCustomModel(contextWindow, model.token_limits?.output_token_limit ?? null);
         const testStatus = modelTestStatuses[model.binding_id] ?? null;
-        const toolTestStatus = toolTestStatuses[model.binding_id];
         return {
           key: model.binding_id,
           testStatus,
-          toolTest: {
-            status: toolTestStatus,
-            onTest: () => onTestTools(model),
-            onOpenFailure: toolTestStatus?.status === 'ERROR'
-              ? () => onOpenToolTestFailure(model, toolTestStatus)
-              : undefined,
-          },
+          toolTests: (['non-streaming', 'streaming'] as const).map((mode) => {
+            const status = toolTestStatuses[model.binding_id]?.[mode];
+            return {
+              mode,
+              status,
+              onTest: () => onTestTools(model, mode),
+              onOpenFailure: status?.status === 'ERROR'
+                ? () => onOpenToolTestFailure(model, mode, status)
+                : undefined,
+            };
+          }),
           state: createCustomCardState(
             {
               model,
@@ -264,7 +267,7 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
               key={card.key}
               state={card.state}
               testStatus={card.testStatus}
-              toolTest={card.toolTest}
+              toolTests={card.toolTests}
             />
           ))}
         </ModelCardGrid>

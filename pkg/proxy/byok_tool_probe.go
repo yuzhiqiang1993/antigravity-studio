@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,8 +28,13 @@ const (
 
 // TestProviderTools 检查一次工具调用与工具结果续接。探测工具只返回随机文本，不执行外部操作。
 func TestProviderTools(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
+	return TestProviderToolsWithStream(ctx, provider, modelID, baseClient, false)
+}
+
+// TestProviderToolsWithStream 选择两轮工具探测的响应模式。
+func TestProviderToolsWithStream(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client, stream bool) *model.ModelTestResult {
 	start := time.Now()
-	status, err := probeProviderTools(ctx, provider, modelID, baseClient)
+	status, err := probeProviderTools(ctx, provider, modelID, baseClient, stream)
 	result := &model.ModelTestResult{BindingID: modelID, LatencyMs: time.Since(start).Milliseconds(), StatusCode: status}
 	if err != nil {
 		result.Status, result.Error = "error", err.Error()
@@ -38,7 +44,7 @@ func TestProviderTools(ctx context.Context, provider model.Provider, modelID str
 	return result
 }
 
-func probeProviderTools(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) (int, error) {
+func probeProviderTools(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client, stream bool) (int, error) {
 	adapter, ok := codec.LookupProtocolAdapter(provider.Protocol)
 	if !ok {
 		return 0, fmt.Errorf("当前供应商协议不支持工具探测")
@@ -47,12 +53,12 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	if modelID == "" {
 		return 0, fmt.Errorf("请选择要测试工具调用的模型")
 	}
-	endpoint, err := byok.BuildUpstreamURL(provider, modelID, false)
+	endpoint, err := byok.BuildUpstreamURL(provider, modelID, stream)
 	if err != nil {
 		return 0, err
 	}
 	if provider.Protocol == model.ProtocolGeminiGenerateContent {
-		endpoint, err = toolProbeGeminiEndpoint(endpoint)
+		endpoint, err = toolProbeGeminiEndpoint(endpoint, stream)
 		if err != nil {
 			return 0, err
 		}
@@ -75,6 +81,7 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 		TargetModelID:  modelID,
 		MaxTokens:      &maxTokens,
 		OfficialOpenAI: isOfficialOpenAIProvider(provider),
+		Stream:         stream,
 		Messages: []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{
 			Kind: codec.NeutralContentText,
 			Text: `Call ` + toolProbeName + ` once with {"mode":"` + toolProbeMode + `"}. Then reply with only the exact value returned by the tool.`,
@@ -95,7 +102,7 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	if err != nil {
 		return 0, fmt.Errorf("构造工具调用请求失败: %w", err)
 	}
-	first, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body)
+	first, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body, stream, "")
 	if err != nil {
 		return status, fmt.Errorf("第 1 轮工具调用: %w", err)
 	}
@@ -119,8 +126,8 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	if err != nil {
 		return status, fmt.Errorf("构造工具结果回传请求失败: %w", err)
 	}
-	second, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body)
-	if err == nil {
+	second, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body, stream, sample)
+	if err == nil && !stream {
 		err = checkToolProbeAnswer(adapter, provider.Protocol, second, sample)
 	}
 	if err != nil {
@@ -129,22 +136,32 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	return status, nil
 }
 
-func toolProbeGeminiEndpoint(endpoint string) (string, error) {
+func toolProbeGeminiEndpoint(endpoint string, stream bool) (string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
 		return "", fmt.Errorf("Gemini 工具探测的生成端点无效")
 	}
-	if path, ok := strings.CutSuffix(parsed.Path, ":streamGenerateContent"); ok {
-		if rawPath, ok := strings.CutSuffix(parsed.RawPath, ":streamGenerateContent"); ok {
-			parsed.RawPath = rawPath + ":generateContent"
+	from, to := ":streamGenerateContent", ":generateContent"
+	if stream {
+		from, to = to, from
+	}
+	path, converted := strings.CutSuffix(parsed.Path, from)
+	if converted {
+		rawPath, _ := strings.CutSuffix(parsed.EscapedPath(), from)
+		parsed.Path = path + to
+		if rawPath != "" {
+			parsed.RawPath = rawPath + to
 		} else {
 			parsed.RawPath = ""
 		}
-		parsed.Path = path + ":generateContent"
-		if query := parsed.Query(); query.Get("alt") == "sse" {
-			query.Del("alt")
-			parsed.RawQuery = query.Encode()
-		}
+	}
+	query := parsed.Query()
+	if stream && query.Get("alt") != "sse" {
+		query.Set("alt", "sse")
+		parsed.RawQuery = query.Encode()
+	} else if !stream && query.Get("alt") == "sse" && converted {
+		query.Del("alt")
+		parsed.RawQuery = query.Encode()
 	}
 	return parsed.String(), nil
 }
@@ -161,7 +178,7 @@ func setToolProbeChoice(req *codec.NeutralRequest, protocol string, returnResult
 	}
 }
 
-func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.Provider, endpoint, bearer string, body []byte) ([]byte, int, error) {
+func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.Provider, endpoint, bearer string, body []byte, stream bool, sample string) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, fmt.Errorf("生成端点无效")
@@ -171,6 +188,9 @@ func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.
 	network.ApplyProviderHeaders(req.Header, provider)
 	network.ApplyGoogleBearer(req.Header, provider, bearer)
 	stripInternalRequestHeaders(req.Header)
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		// 传输错误可能包含签名 URL 或代理凭据，仅返回类别。
@@ -188,7 +208,15 @@ func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, resp.StatusCode, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
 	}
-	raw, err := readLimitedBody(resp.Body, 1<<20)
+	if stream {
+		contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if contentType != "text/event-stream" {
+			return nil, resp.StatusCode, fmt.Errorf("上游未返回 text/event-stream 响应")
+		}
+		raw, err := readToolProbeStream(ctx, provider.Protocol, resp.Body, sample)
+		return raw, resp.StatusCode, err
+	}
+	raw, err := readLimitedBody(resp.Body, maxToolProbeResponseBytes)
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("上游响应读取失败或超过体积上限")
 	}
@@ -258,11 +286,21 @@ func decodeToolProbeCall(adapter codec.ProtocolAdapter, protocol string, raw []b
 	if !completed || !call.IsComplete || (protocol != model.ProtocolGeminiGenerateContent && strings.TrimSpace(call.ToolID) == "") {
 		return call, fmt.Errorf("缺少已完成的测试工具调用或调用 ID")
 	}
-	var params map[string]string
-	if json.Unmarshal([]byte(call.ArgsText), &params) != nil || len(params) != 1 || params["mode"] != toolProbeMode {
+	if !validToolProbeArguments(call.ArgsText) {
 		return call, fmt.Errorf("测试工具的参数必须是 {\"mode\":%q}", toolProbeMode)
 	}
 	return call, nil
+}
+
+func validToolProbeArguments(args string) bool {
+	if !json.Valid([]byte(args)) {
+		return false
+	}
+	decoder := json.NewDecoder(strings.NewReader(args))
+	opening, _ := decoder.Token()
+	key, _ := decoder.Token()
+	var mode string
+	return opening == json.Delim('{') && key == "mode" && decoder.Decode(&mode) == nil && mode == toolProbeMode && !decoder.More()
 }
 
 func checkToolProbeAnswer(adapter codec.ProtocolAdapter, protocol string, raw []byte, sample string) error {
@@ -329,7 +367,7 @@ func replayToolProbeTurn(protocol string, body, first []byte) ([]byte, error) {
 			}
 			// 某些推理模型要求下轮原样传回推理字段。其余响应元数据无需回放。
 			assistant := map[string]json.RawMessage{"role": json.RawMessage(`"assistant"`), "content": chat["content"]}
-			for _, key := range []string{"tool_calls", "reasoning_content", "reasoning"} {
+			for _, key := range []string{"tool_calls", "reasoning_content", "reasoning", "reasoning_details"} {
 				if value, ok := chat[key]; ok {
 					assistant[key] = value
 				}
