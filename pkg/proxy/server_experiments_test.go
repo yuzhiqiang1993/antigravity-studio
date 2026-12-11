@@ -50,7 +50,7 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 
 	var upstreamStatus = http.StatusOK
-	var upstreamBody = `{"experimentIds":["exp-1"],"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"enable-legacy","bool_value":true},{"name":"use-aicode-mendel","boolValue":true}],"debugString":"ok"}`
+	var upstreamBody = `{"experimentIds":["exp-1"],"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"enable-legacy","bool_value":true},{"name":"use-aicode-mendel","boolValue":false}],"debugString":"ok"}`
 	var upstreamHeaders = http.Header{"Content-Type": []string{"application/json"}}
 	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -60,7 +60,7 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		}, nil
 	})}
 
-	// 1. 未启用覆写时：原样透传，但观测统计正确记账。
+	// 1. 未启用覆写且无活跃路由开关时：原样透传，但观测统计正确记账。
 	req := httptest.NewRequest(http.MethodPost, "/v1internal:listExperiments", strings.NewReader(`{}`))
 	req.Header.Set("X-Antigravity-Client", "Antigravity App")
 	req.Header.Set("Authorization", "Bearer host-token")
@@ -73,6 +73,64 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 	if st.InterceptCount != 1 || st.LastUpstreamFlagCount != 3 || st.LastAppliedCount != 0 {
 		t.Fatalf("unexpected telemetry after passthrough: %+v", st)
 	}
+
+	// 1b. 未启用 HostExperiments 覆写时，上游下发全部 6 个 AICODE 路由开关为 true 也必须自动压制为 false。
+	upstreamBody = `{"flags":[` +
+		`{"name":"enable-legacy","boolValue":true},` +
+		`{"name":"use-aicode-mendel","boolValue":true},` +
+		`{"name":"shadow-call-aicode-mendel","boolValue":true},` +
+		`{"name":"use-aicode-jetski-endpoint","bool_value":true},` +
+		`{"name":"use-aicode-preprod-endpoint","boolValue":true},` +
+		`{"name":"enable-inference-traffic-migration","boolValue":true},` +
+		`{"name":"shadow-call-aicode-models","boolValue":true}` +
+		`]}`
+	reqGuard := httptest.NewRequest(http.MethodPost, "/v1internal:listExperiments", strings.NewReader(`{}`))
+	reqGuard.Header.Set("X-Antigravity-Client", "Antigravity App")
+	reqGuard.Header.Set("Authorization", "Bearer host-token")
+	recGuard := httptest.NewRecorder()
+	s.handleOfficialRequest(recGuard, reqGuard)
+	if recGuard.Code != http.StatusOK {
+		t.Fatalf("routing guard status = %d body=%s", recGuard.Code, recGuard.Body.String())
+	}
+	var guarded struct {
+		Flags []struct {
+			Name      string `json:"name"`
+			BoolValue *bool  `json:"boolValue"`
+			BoolSnake *bool  `json:"bool_value"`
+		} `json:"flags"`
+	}
+	if err := json.Unmarshal(recGuard.Body.Bytes(), &guarded); err != nil {
+		t.Fatalf("unmarshal guarded body: %v", err)
+	}
+	guardedMap := make(map[string]bool)
+	for _, f := range guarded.Flags {
+		if f.BoolValue != nil {
+			guardedMap[f.Name] = *f.BoolValue
+		} else if f.BoolSnake != nil {
+			guardedMap[f.Name] = *f.BoolSnake
+		}
+	}
+	for _, flagName := range []string{
+		"use-aicode-mendel",
+		"shadow-call-aicode-mendel",
+		"use-aicode-jetski-endpoint",
+		"use-aicode-preprod-endpoint",
+		"enable-inference-traffic-migration",
+		"shadow-call-aicode-models",
+	} {
+		if val, ok := guardedMap[flagName]; !ok || val {
+			t.Fatalf("routing flag %s = (%v, %v), want false", flagName, val, ok)
+		}
+	}
+	if !guardedMap["enable-legacy"] {
+		t.Fatalf("non-routing flag enable-legacy unexpectedly altered: %+v", guardedMap)
+	}
+	stGuard := s.HostExperimentsStatus()
+	if stGuard.InterceptCount != 2 || stGuard.LastAppliedCount != 0 {
+		t.Fatalf("routing guard polluted LastAppliedCount: %+v", stGuard)
+	}
+
+	upstreamBody = `{"experimentIds":["exp-1"],"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"enable-legacy","bool_value":true},{"name":"use-aicode-mendel","boolValue":true}],"debugString":"ok"}`
 
 	// 2. 开启覆写且关闭账号池调度（relayDisabled = true）：覆写仍必须生效，且默认屏蔽 use-aicode-mendel。
 	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
@@ -138,7 +196,7 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		}
 	}
 	st2 := s.HostExperimentsStatus()
-	if st2.InterceptCount != 2 || st2.LastAppliedCount != 4 || st2.ActiveOverrideCount != 4 || !st2.Enabled {
+	if st2.InterceptCount != 3 || st2.LastAppliedCount != 4 || st2.ActiveOverrideCount != 4 || !st2.Enabled {
 		t.Fatalf("unexpected telemetry after patch: %+v", st2)
 	}
 
