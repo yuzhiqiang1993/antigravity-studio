@@ -30,6 +30,7 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 	}
 
 	appendChatTools(req, firstArrayValue([]string{"tools"}, payload, root), diag)
+	req.ToolChoice = readInboundToolChoice(payload, root)
 	return req, nil
 }
 
@@ -172,6 +173,7 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 	if err := appendResponsesTools(req, firstArrayValue([]string{"tools"}, payload, root)); err != nil {
 		return nil, err
 	}
+	req.ToolChoice = readInboundToolChoice(payload, root)
 	return req, nil
 }
 
@@ -432,4 +434,84 @@ func appendResponsesReasoning(req *NeutralRequest, item map[string]any, diag *mo
 		req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleAssistant, Contents: thinking})
 	}
 	return nil
+}
+
+func readInboundToolChoice(payload, root map[string]any) *NeutralToolChoice {
+	raw, ok := firstElementValue([]string{"tool_choice", "toolChoice"}, payload, root)
+	if !ok {
+		return nil
+	}
+	return parseInboundToolChoice(raw)
+}
+
+func parseInboundToolChoice(raw any) *NeutralToolChoice {
+	switch value := raw.(type) {
+	case string:
+		if mode := parseToolChoiceMode(value); mode != "" {
+			return &NeutralToolChoice{Mode: mode}
+		}
+	case map[string]any:
+		kind := strings.ToLower(strings.TrimSpace(stringValue(value, "type")))
+		switch kind {
+		case "auto", "none", "required", "any":
+			return &NeutralToolChoice{Mode: parseToolChoiceMode(kind)}
+		case "function", "tool", "custom":
+			name := firstStringValue([]string{"name"}, value)
+			if name == "" {
+				if fn, ok := mapValue(value, "function", "custom"); ok {
+					name = firstStringValue([]string{"name"}, fn)
+				}
+			}
+			if name != "" {
+				return &NeutralToolChoice{Mode: NeutralToolChoiceTool, ToolName: name}
+			}
+		case "allowed_tools":
+			return parseAllowedToolsChoice(value)
+		}
+	}
+	return nil
+}
+
+func parseToolChoiceMode(raw string) NeutralToolChoiceMode {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "auto":
+		return NeutralToolChoiceAuto
+	case "none":
+		return NeutralToolChoiceNone
+	case "required", "any":
+		return NeutralToolChoiceRequired
+	default:
+		return ""
+	}
+}
+
+func parseAllowedToolsChoice(obj map[string]any) *NeutralToolChoice {
+	src := obj
+	if nested, ok := mapValue(obj, "allowed_tools"); ok {
+		src = nested
+	}
+	mode := parseToolChoiceMode(stringValue(src, "mode"))
+	var allowed []string
+	for _, item := range arrayValue(src, "tools") {
+		tool, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		name := firstStringValue([]string{"name"}, tool)
+		if name == "" {
+			if fn, ok := mapValue(tool, "function", "custom"); ok {
+				name = firstStringValue([]string{"name"}, fn)
+			}
+		}
+		if name != "" {
+			allowed = append(allowed, name)
+		}
+	}
+	if mode == "" && len(allowed) == 0 {
+		return nil
+	}
+	if mode == "" {
+		mode = NeutralToolChoiceAuto
+	}
+	return &NeutralToolChoice{Mode: mode, AllowedNames: allowed}
 }

@@ -99,8 +99,6 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		if choice := openAIChatToolChoice(req.ToolChoice); choice != nil {
 			body["tool_choice"] = choice
 		}
-	} else if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone && len(req.Tools) > 0 {
-		body["tool_choice"] = "none"
 	}
 
 	// 托管搜索工具映射为 web_search_options

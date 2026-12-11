@@ -15,6 +15,7 @@ const (
 	maxResponsesPendingPrefix     = 8
 	maxResponsesTrackedSessions   = 512
 	maxResponsesBundlesPerSession = 128
+	maxResponsesCacheTotalBytes   = 32 << 20
 )
 
 // ResponsesReasoningBundle 保存 Responses 工具轮次前导的原始加密推理/消息项，供后续轮次无损回放。
@@ -138,17 +139,36 @@ func (o *ResponsesReasoningObserver) Bundles() []ResponsesReasoningBundle {
 	return out
 }
 
+type responsesCachedBundle struct {
+	bundle   *ResponsesReasoningBundle
+	hashKey  string
+	approxSz int
+}
+
 type responsesReasoningEntry struct {
-	scope    [32]byte
-	byCallID map[string]*ResponsesReasoningBundle
-	byHash   map[string]*ResponsesReasoningBundle
-	order    uint64
+	scope      [32]byte
+	items      []*responsesCachedBundle
+	byCallID   map[string]*responsesCachedBundle
+	byHash     map[string]*ResponsesReasoningBundle
+	hashCounts map[string]int
+	approxSize int
+	order      uint64
+}
+
+func newResponsesReasoningEntry(scope [32]byte) *responsesReasoningEntry {
+	return &responsesReasoningEntry{
+		scope:      scope,
+		byCallID:   make(map[string]*responsesCachedBundle),
+		byHash:     make(map[string]*ResponsesReasoningBundle),
+		hashCounts: make(map[string]int),
+	}
 }
 
 // ResponsesReasoningCache 有界保存同会话、同目标模型作用域的 Responses 加密推理项。
 type ResponsesReasoningCache struct {
 	mu         sync.Mutex
 	entries    map[string]*responsesReasoningEntry
+	totalBytes int
 	order      uint64
 	generation uint64
 }
@@ -161,6 +181,7 @@ func (c *ResponsesReasoningCache) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries = nil
+	c.totalBytes = 0
 	c.generation++
 }
 
@@ -169,7 +190,7 @@ func (c *ResponsesReasoningCache) Begin(sessionID string, scope [32]byte, conver
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if entry := c.entries[sessionID]; entry != nil && (!convertedResponses || entry.scope != scope) {
-		delete(c.entries, sessionID)
+		c.removeEntry(sessionID)
 	}
 	return c.generation
 }
@@ -190,18 +211,14 @@ func (c *ResponsesReasoningCache) Store(sessionID string, scope [32]byte, bundle
 	entry := c.entries[sessionID]
 	if entry == nil {
 		if len(c.entries) >= maxResponsesTrackedSessions {
-			evictOldestResponsesEntry(c.entries)
+			c.evictOldestSession("")
 		}
-		entry = &responsesReasoningEntry{
-			scope:    scope,
-			byCallID: make(map[string]*ResponsesReasoningBundle),
-			byHash:   make(map[string]*ResponsesReasoningBundle),
-		}
+		entry = newResponsesReasoningEntry(scope)
 		c.entries[sessionID] = entry
 	} else if entry.scope != scope {
-		entry.scope = scope
-		entry.byCallID = make(map[string]*ResponsesReasoningBundle)
-		entry.byHash = make(map[string]*ResponsesReasoningBundle)
+		c.totalBytes -= entry.approxSize
+		entry = newResponsesReasoningEntry(scope)
+		c.entries[sessionID] = entry
 	}
 	c.order++
 	entry.order = c.order
@@ -210,29 +227,41 @@ func (c *ResponsesReasoningCache) Store(sessionID string, scope [32]byte, bundle
 		if len(bundle.PrefixItems) == 0 {
 			continue
 		}
-		if len(entry.byCallID) >= maxResponsesBundlesPerSession || len(entry.byHash) >= maxResponsesBundlesPerSession {
-			entry.byCallID = make(map[string]*ResponsesReasoningBundle)
-			entry.byHash = make(map[string]*ResponsesReasoningBundle)
+		stored := bundle
+		var itemsBytes int
+		stored.PrefixItems, itemsBytes = cloneJSONObjectSliceWithSize(bundle.PrefixItems)
+		approxSz := len(stored.CallID) + len(stored.ToolName) + len(stored.CanonicalArgs) + itemsBytes + 128
+		if approxSz > maxResponsesCacheTotalBytes {
+			continue
 		}
-		bundle.PrefixItems = cloneJSONObjectSlice(bundle.PrefixItems)
-		if bundle.CallID != "" {
-			if previous := entry.byCallID[bundle.CallID]; previous != nil {
-				oldKey := responsesCallSignatureHash(previous.ToolName, previous.CanonicalArgs)
-				if entry.byHash[oldKey] == previous {
-					delete(entry.byHash, oldKey)
-				}
+
+		if stored.CallID != "" {
+			if prev := entry.byCallID[stored.CallID]; prev != nil {
+				c.removeBundleNode(entry, prev)
 			}
-			entry.byCallID[bundle.CallID] = &bundle
 		}
-		if bundle.ToolName != "" {
-			key := responsesCallSignatureHash(bundle.ToolName, bundle.CanonicalArgs)
-			previous, exists := entry.byHash[key]
-			if !exists || (previous != nil && bundle.CallID != "" && previous.CallID == bundle.CallID) {
-				entry.byHash[key] = &bundle
+		for len(entry.items) >= maxResponsesBundlesPerSession {
+			c.evictOldestBundle(entry)
+		}
+		node := &responsesCachedBundle{bundle: &stored, approxSz: approxSz}
+		if stored.ToolName != "" {
+			node.hashKey = responsesCallSignatureHash(stored.ToolName, stored.CanonicalArgs)
+		}
+		entry.items = append(entry.items, node)
+		entry.approxSize += node.approxSz
+		c.totalBytes += node.approxSz
+		if stored.CallID != "" {
+			entry.byCallID[stored.CallID] = node
+		}
+		if node.hashKey != "" {
+			entry.hashCounts[node.hashKey]++
+			if _, exists := entry.byHash[node.hashKey]; !exists {
+				entry.byHash[node.hashKey] = &stored
 			} else {
-				entry.byHash[key] = nil // 名称和参数对应多个调用，缺失 ID 时无法确认来源。
+				entry.byHash[node.hashKey] = nil // 名称和参数对应多个调用，缺失 ID 时无法确认来源。
 			}
 		}
+		c.enforceTotalBytesBudget(sessionID)
 	}
 }
 
@@ -262,9 +291,11 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 				continue
 			}
 			args := CanonicalJSONString(block.Arguments)
-			bundle := entry.byCallID[block.ToolCallID]
+			var bundle *ResponsesReasoningBundle
 			if block.ToolCallID == "" || block.syntheticCallID {
 				bundle = entry.byHash[responsesCallSignatureHash(block.ToolName, args)]
+			} else if node := entry.byCallID[block.ToolCallID]; node != nil {
+				bundle = node.bundle
 			}
 			if bundle != nil && bundle.ToolName == block.ToolName && bundle.CanonicalArgs == args {
 				block.responsesReplay = &ResponsesReasoningBundle{
@@ -276,17 +307,78 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 	}
 }
 
-func evictOldestResponsesEntry(entries map[string]*responsesReasoningEntry) {
+func (c *ResponsesReasoningCache) removeEntry(sessionID string) {
+	if entry := c.entries[sessionID]; entry != nil {
+		c.totalBytes -= entry.approxSize
+		delete(c.entries, sessionID)
+	}
+}
+
+func (c *ResponsesReasoningCache) removeBundleNode(entry *responsesReasoningEntry, target *responsesCachedBundle) {
+	for i, item := range entry.items {
+		if item == target {
+			copy(entry.items[i:], entry.items[i+1:])
+			entry.items[len(entry.items)-1] = nil
+			entry.items = entry.items[:len(entry.items)-1]
+			break
+		}
+	}
+	if target.bundle.CallID != "" && entry.byCallID[target.bundle.CallID] == target {
+		delete(entry.byCallID, target.bundle.CallID)
+	}
+	if target.hashKey != "" {
+		entry.hashCounts[target.hashKey]--
+		if entry.hashCounts[target.hashKey] <= 0 {
+			delete(entry.hashCounts, target.hashKey)
+			delete(entry.byHash, target.hashKey)
+		} else if entry.byHash[target.hashKey] == target.bundle {
+			entry.byHash[target.hashKey] = nil
+		}
+	}
+	entry.approxSize -= target.approxSz
+	c.totalBytes -= target.approxSz
+}
+
+func (c *ResponsesReasoningCache) evictOldestBundle(entry *responsesReasoningEntry) {
+	if len(entry.items) == 0 {
+		return
+	}
+	c.removeBundleNode(entry, entry.items[0])
+}
+
+func (c *ResponsesReasoningCache) evictOldestSession(keepSessionID string) bool {
 	var oldestKey string
 	var oldestOrder uint64 = ^uint64(0)
-	for key, entry := range entries {
+	for key, entry := range c.entries {
+		if key == keepSessionID {
+			continue
+		}
 		if entry.order < oldestOrder {
 			oldestKey = key
 			oldestOrder = entry.order
 		}
 	}
-	if oldestKey != "" {
-		delete(entries, oldestKey)
+	if oldestKey == "" {
+		return false
+	}
+	c.removeEntry(oldestKey)
+	return true
+}
+
+func (c *ResponsesReasoningCache) enforceTotalBytesBudget(activeSessionID string) {
+	for c.totalBytes > maxResponsesCacheTotalBytes {
+		if c.evictOldestSession(activeSessionID) {
+			continue
+		}
+		entry := c.entries[activeSessionID]
+		if entry == nil || len(entry.items) == 0 {
+			break
+		}
+		c.evictOldestBundle(entry)
+		if len(entry.items) == 0 {
+			c.removeEntry(activeSessionID)
+			break
+		}
 	}
 }
 
@@ -314,28 +406,41 @@ func CanonicalJSONString(raw string) string {
 	return string(encoded)
 }
 
-func cloneJSONObject(src map[string]any) map[string]any {
+func cloneJSONObjectWithSize(src map[string]any) (map[string]any, int) {
 	if src == nil {
-		return nil
+		return nil, 0
 	}
 	raw, err := json.Marshal(src)
 	if err != nil {
-		return maps.Clone(src)
+		return maps.Clone(src), 0
 	}
 	var cloned map[string]any
 	if json.Unmarshal(raw, &cloned) != nil {
-		return maps.Clone(src)
+		return maps.Clone(src), len(raw)
 	}
+	return cloned, len(raw)
+}
+
+func cloneJSONObject(src map[string]any) map[string]any {
+	cloned, _ := cloneJSONObjectWithSize(src)
 	return cloned
 }
 
-func cloneJSONObjectSlice(src []map[string]any) []map[string]any {
+func cloneJSONObjectSliceWithSize(src []map[string]any) ([]map[string]any, int) {
 	if len(src) == 0 {
-		return nil
+		return nil, 0
 	}
 	out := make([]map[string]any, len(src))
+	total := 0
 	for i, item := range src {
-		out[i] = cloneJSONObject(item)
+		var sz int
+		out[i], sz = cloneJSONObjectWithSize(item)
+		total += sz
 	}
+	return out, total
+}
+
+func cloneJSONObjectSlice(src []map[string]any) []map[string]any {
+	out, _ := cloneJSONObjectSliceWithSize(src)
 	return out
 }

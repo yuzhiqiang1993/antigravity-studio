@@ -149,8 +149,8 @@ func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
 			if chunk.ModelID != "" {
 				agg.modelID = chunk.ModelID
 			}
-			if chunk.ResponseID != "" {
-				agg.responseID = chunk.ResponseID
+			if id := safeResponseID(chunk.ResponseID); id != "" {
+				agg.responseID = id
 			}
 		case NeutralChunkText:
 			agg.text.WriteString(chunk.Text)

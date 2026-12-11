@@ -32,8 +32,8 @@ func decodeGeminiPayload(root map[string]any) []NeutralChunk {
 	if errObj, ok := mapValue(root, "error"); ok {
 		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status")}
 	}
-	if model := stringValue(root, "modelVersion"); model != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model})
+	if model, respID := stringValue(root, "modelVersion"), stringValue(root, "responseId"); model != "" || respID != "" {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: respID})
 	}
 	if feedback, ok := mapValue(root, "promptFeedback"); ok {
 		if reason := stringValue(feedback, "blockReason"); reason != "" {

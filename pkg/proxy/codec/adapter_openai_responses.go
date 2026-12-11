@@ -136,27 +136,30 @@ func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.D
 	if choice.Mode == NeutralToolChoiceRequired {
 		mode = "required"
 	}
-	if len(choice.AllowedNames) > 0 && len(choice.AllowedNames) < countFunctionTools(req.Tools) {
-		if req.OfficialOpenAI {
-			allowedRefs := make([]any, 0, len(choice.AllowedNames))
-			for _, name := range choice.AllowedNames {
-				allowedRefs = append(allowedRefs, map[string]any{"type": "function", "name": name})
+	if len(choice.AllowedNames) > 0 {
+		allowedNames, fnCount := intersectAllowedFunctionTools(req.Tools, choice.AllowedNames)
+		if len(allowedNames) > 0 && len(allowedNames) < fnCount {
+			if req.OfficialOpenAI {
+				allowedRefs := make([]any, 0, len(allowedNames))
+				for _, name := range allowedNames {
+					allowedRefs = append(allowedRefs, map[string]any{"type": "function", "name": name})
+				}
+				body["tools"] = allTools
+				body["tool_choice"] = map[string]any{
+					"type":  "allowed_tools",
+					"mode":  mode,
+					"tools": allowedRefs,
+				}
+				return
 			}
-			body["tools"] = allTools
-			body["tool_choice"] = map[string]any{
-				"type":  "allowed_tools",
-				"mode":  mode,
-				"tools": allowedRefs,
+			filtered := buildResponsesTools(filterToolsByAllowedNames(req.Tools, choice), diag)
+			if len(filtered) > 0 {
+				body["tools"] = filtered
+				if mode == "required" {
+					body["tool_choice"] = "required"
+				}
+				return
 			}
-			return
-		}
-		filtered := buildResponsesTools(filterToolsByAllowedNames(req.Tools, choice), diag)
-		if len(filtered) > 0 {
-			body["tools"] = filtered
-			if mode == "required" {
-				body["tool_choice"] = "required"
-			}
-			return
 		}
 	}
 	body["tools"] = allTools
@@ -165,18 +168,33 @@ func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.D
 	}
 }
 
-func countFunctionTools(tools []NeutralToolDefinition) int {
-	count := 0
+func intersectAllowedFunctionTools(tools []NeutralToolDefinition, allowedNames []string) ([]string, int) {
+	declared := make(map[string]struct{}, len(tools))
 	for _, t := range tools {
 		if t.Kind == "" || t.Kind == NeutralToolFunction {
-			count++
+			declared[t.Name] = struct{}{}
 		}
 	}
-	return count
+	seen := make(map[string]struct{}, len(allowedNames))
+	matched := make([]string, 0, len(allowedNames))
+	for _, name := range allowedNames {
+		if _, ok := declared[name]; !ok {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		matched = append(matched, name)
+	}
+	return matched, len(declared)
 }
 
 // encodeResponsesMessage 把单条中立消息编码为 Responses input 条目。
 func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
+	if message.Role == NeutralRoleSystem {
+		return nil, nil
+	}
 	if result := firstToolResult(message.Contents); result != nil {
 		return []any{map[string]any{
 			"type":    "function_call_output",
@@ -191,6 +209,7 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 	}
 
 	reasonings := make([]any, 0, 1)
+	prefixItems := make([]any, 0, 1)
 	toolCalls := make([]any, 0, 1)
 	content := make([]any, 0, 2)
 	for _, block := range message.Contents {
@@ -230,7 +249,7 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 			if replay := block.responsesReplay; message.Role == NeutralRoleAssistant && replay != nil &&
 				replay.CallID == block.ToolCallID && replay.ToolName == block.ToolName && replay.CanonicalArgs == args {
 				for _, item := range replay.PrefixItems {
-					toolCalls = append(toolCalls, item)
+					prefixItems = append(prefixItems, item)
 				}
 			}
 			toolCalls = append(toolCalls, map[string]any{
@@ -242,8 +261,9 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 		}
 	}
 
-	items := make([]any, 0, len(reasonings)+1+len(toolCalls))
+	items := make([]any, 0, len(reasonings)+len(prefixItems)+1+len(toolCalls))
 	items = append(items, reasonings...)
+	items = append(items, prefixItems...)
 	if len(content) > 0 {
 		items = append(items, map[string]any{"role": role, "content": content})
 	}

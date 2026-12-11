@@ -208,3 +208,55 @@ func TestResponsesObserverDropsOversizedTurn(t *testing.T) {
 		t.Fatal("超限调用仍保留加密推理状态")
 	}
 }
+
+func TestResponsesReasoningCacheFIFOEvictionAndGlobalByteBudget(t *testing.T) {
+	var cache ResponsesReasoningCache
+	scope := [32]byte{9}
+	gen := cache.Begin("sess", scope, true)
+
+	// 单会话存入 maxResponsesBundlesPerSession + 5 个束：淘汰最旧 5 个，保留最近 128 个。
+	for i := 0; i < maxResponsesBundlesPerSession+5; i++ {
+		cache.Store("sess", scope, []ResponsesReasoningBundle{{
+			CallID:        fmt.Sprintf("call_%d", i),
+			ToolName:      "lookup",
+			CanonicalArgs: fmt.Sprintf(`{"i":%d}`, i),
+			PrefixItems:   []map[string]any{{"type": "reasoning", "encrypted_content": "blob"}},
+		}}, gen)
+	}
+	hasCall := func(sessionID string, i int) bool {
+		req := &NeutralRequest{Messages: []NeutralMessage{{Role: NeutralRoleAssistant, Contents: []NeutralContent{{
+			Kind: NeutralContentToolCall, ToolCallID: fmt.Sprintf("call_%d", i), ToolName: "lookup", Arguments: fmt.Sprintf(`{"i":%d}`, i),
+		}}}}}
+		cache.Attach(req, sessionID, scope, gen)
+		return req.Messages[0].Contents[0].responsesReplay != nil
+	}
+	if hasCall("sess", 0) || hasCall("sess", 4) {
+		t.Fatal("expected oldest 5 bundles to be evicted in FIFO order")
+	}
+	if !hasCall("sess", 5) || !hasCall("sess", maxResponsesBundlesPerSession+4) {
+		t.Fatal("expected recent 128 bundles to be preserved instead of wiping session cache")
+	}
+
+	// 全局字节预算：写入超过 32 MiB 后按 LRU 淘汰最旧会话，且总字节不超过预算。
+	cache.Clear()
+	bigPayload := strings.Repeat("x", 1<<20) // ~1 MiB per bundle
+	gen = cache.Begin("s0", scope, true)
+	for s := 0; s < 40; s++ {
+		sid := fmt.Sprintf("s%d", s)
+		cache.Store(sid, scope, []ResponsesReasoningBundle{{
+			CallID:        "c",
+			ToolName:      "lookup",
+			CanonicalArgs: `{}`,
+			PrefixItems:   []map[string]any{{"type": "reasoning", "encrypted_content": bigPayload}},
+		}}, gen)
+	}
+	if cache.totalBytes > maxResponsesCacheTotalBytes {
+		t.Fatalf("totalBytes = %d exceeds budget %d", cache.totalBytes, maxResponsesCacheTotalBytes)
+	}
+	if _, exists := cache.entries["s0"]; exists {
+		t.Fatal("expected oldest session s0 to be evicted by global byte budget")
+	}
+	if _, exists := cache.entries["s39"]; !exists {
+		t.Fatal("expected most recent session s39 to be retained")
+	}
+}

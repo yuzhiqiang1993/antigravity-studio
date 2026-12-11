@@ -211,6 +211,8 @@ func readGeminiPart(
 	return nil
 }
 
+const maxGeminiTextInlineBytes = 2 << 20
+
 func parseGeminiInlineData(inline map[string]any, diag *model.DiagnosticCollector, path string) (NeutralContent, error) {
 	rawMime := firstStringValue([]string{"mimeType", "mime_type"}, inline, nil)
 	base := normalizeBaseMime(rawMime)
@@ -221,9 +223,9 @@ func parseGeminiInlineData(inline map[string]any, diag *model.DiagnosticCollecto
 		}
 		return NeutralContent{Kind: NeutralContentImage, MimeType: base, Data: data}, nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(data)
+	raw, err := decodeBase64Bounded(data, maxGeminiTextInlineBytes)
 	if err != nil {
-		return NeutralContent{}, fmt.Errorf("文本内联附件 base64 解码失败: %w", err)
+		return NeutralContent{}, err
 	}
 	_, params, _ := mime.ParseMediaType(rawMime)
 	text, warning := decodeTextAttachmentBytes(raw, params["charset"])
@@ -244,6 +246,57 @@ func parseGeminiInlineData(inline map[string]any, diag *model.DiagnosticCollecto
 	return NeutralContent{Kind: NeutralContentText, Text: fmt.Sprintf("[%s]\n%s", label, text)}, nil
 }
 
+func decodeBase64Bounded(data string, maxDecodedBytes int) ([]byte, error) {
+	maxChars := ((maxDecodedBytes + 2) / 3) * 4
+	nonWS := 0
+	urlSafe := false
+	hasPadding := false
+	for i := 0; i < len(data); i++ {
+		b := data[i]
+		if b == ' ' || b == '\n' || b == '\r' || b == '\t' || b == '\v' || b == '\f' {
+			continue
+		}
+		nonWS++
+		if nonWS > maxChars {
+			return nil, fmt.Errorf("文本内联附件解码体积超过 %d 字节上限", maxDecodedBytes)
+		}
+		if b == '-' || b == '_' {
+			urlSafe = true
+		} else if b == '=' {
+			hasPadding = true
+		}
+	}
+	if nonWS == 0 {
+		return nil, nil
+	}
+	var cleaned strings.Builder
+	cleaned.Grow(nonWS)
+	for i := 0; i < len(data); i++ {
+		b := data[i]
+		if b == ' ' || b == '\n' || b == '\r' || b == '\t' || b == '\v' || b == '\f' {
+			continue
+		}
+		cleaned.WriteByte(b)
+	}
+	enc := base64.RawStdEncoding
+	switch {
+	case urlSafe && hasPadding:
+		enc = base64.URLEncoding
+	case urlSafe:
+		enc = base64.RawURLEncoding
+	case hasPadding:
+		enc = base64.StdEncoding
+	}
+	raw, err := enc.DecodeString(cleaned.String())
+	if err != nil {
+		return nil, fmt.Errorf("文本内联附件 base64 解码失败: %w", err)
+	}
+	if len(raw) > maxDecodedBytes {
+		return nil, fmt.Errorf("文本内联附件解码体积超过 %d 字节上限", maxDecodedBytes)
+	}
+	return raw, nil
+}
+
 func normalizeBaseMime(mimeType string) string {
 	base, _, _ := strings.Cut(mimeType, ";")
 	base = strings.ToLower(strings.TrimSpace(base))
@@ -254,11 +307,13 @@ func normalizeBaseMime(mimeType string) string {
 }
 
 func isTextInlineMime(baseMime string) bool {
-	if strings.HasPrefix(baseMime, "text/") {
+	if strings.HasPrefix(baseMime, "text/") || strings.HasSuffix(baseMime, "+json") || strings.HasSuffix(baseMime, "+xml") {
 		return true
 	}
 	switch baseMime {
-	case "application/json", "application/xml", "application/javascript", "image/svg+xml":
+	case "application/json", "application/xml", "application/javascript",
+		"application/yaml", "application/x-yaml", "application/toml",
+		"application/typescript", "application/x-sh":
 		return true
 	default:
 		return false
@@ -284,11 +339,11 @@ func decodeTextAttachmentBytes(raw []byte, charset string) (string, string) {
 			return string(raw), ""
 		}
 		return strings.ToValidUTF8(string(raw), "�"), "文本附件中的无效 UTF-8 字节已替换为 �"
-	case "utf-32le":
+	case "utf-32le", "utf32le":
 		enc = utf32.UTF32(utf32.LittleEndian, utf32.IgnoreBOM)
-	case "utf-32", "utf-32be":
+	case "utf-32", "utf32", "utf-32be", "utf32be":
 		enc = utf32.UTF32(utf32.BigEndian, utf32.IgnoreBOM)
-	case "utf16le", "utf16be":
+	case "utf16", "utf16le", "utf16be":
 		enc, _ = ianaindex.MIME.Encoding("utf-" + charset[3:])
 	default:
 		enc, _ = ianaindex.MIME.Encoding(charset)
