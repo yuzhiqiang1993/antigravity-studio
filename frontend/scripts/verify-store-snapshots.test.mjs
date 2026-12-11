@@ -1185,3 +1185,28 @@ test('account egress ignores superseded probes after proxy authentication change
   assert.deepEqual(probe().accountEgressById, {});
   assert.equal(probe().isDetectingAccounts, false);
 });
+
+test('global egress probes again after completion and clears a stale country when refresh fails', async () => {
+  const probe = useEgressRegionStore.getState;
+  const firstResult = deferred();
+  let calls = 0;
+  StudioApi.detectGlobalEgressRegion = () => {
+    calls++;
+    return firstResult.promise;
+  };
+  const first = probe().detectGlobalEgress();
+  assert.equal(probe().detectGlobalEgress(), first);
+  assert.equal(calls, 1);
+  firstResult.resolve({ region_code: 'US', country_name: 'United States', checked_at: 1 });
+  await first;
+  assert.equal(probe().globalEgress.region_code, 'US');
+
+  StudioApi.detectGlobalEgressRegion = async () => {
+    calls++;
+    throw new Error('offline');
+  };
+  await probe().detectGlobalEgress();
+  assert.equal(calls, 2);
+  assert.equal(probe().globalEgress, null);
+  assert.equal(probe().isDetectingGlobal, false);
+});

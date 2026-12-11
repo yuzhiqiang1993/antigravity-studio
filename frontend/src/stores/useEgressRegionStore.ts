@@ -17,11 +17,9 @@ export interface EgressRegionState {
   isDetectingGlobal: boolean;
   accountEgressById: Record<string, AccountEgress>;
   isDetectingAccounts: boolean;
-  hasInitialized: boolean;
   detectGlobalEgress: () => Promise<EgressRegionResult | null>;
   detectAccountProxyEgress: () => Promise<void>;
   refreshAllEgress: () => Promise<void>;
-  ensureInitialEgress: () => void;
 }
 
 let inFlightRegions: Promise<void> | null = null;
@@ -56,17 +54,19 @@ export const useEgressRegionStore = create<EgressRegionState>((set, get) => ({
   isDetectingGlobal: false,
   accountEgressById: {},
   isDetectingAccounts: false,
-  hasInitialized: false,
 
   detectGlobalEgress: () => {
     if (inFlightGlobal) return inFlightGlobal;
     set({ isDetectingGlobal: true });
     inFlightGlobal = StudioApi.detectGlobalEgressRegion()
       .then((res) => {
-        if (res) set({ globalEgress: res });
+        set({ globalEgress: res });
         return res;
       })
-      .catch(() => null)
+      .catch(() => {
+        set({ globalEgress: null });
+        return null;
+      })
       .finally(() => {
         inFlightGlobal = null;
         set({ isDetectingGlobal: false });
@@ -107,11 +107,5 @@ export const useEgressRegionStore = create<EgressRegionState>((set, get) => ({
 
   refreshAllEgress: async () => {
     await Promise.all([get().detectGlobalEgress(), get().detectAccountProxyEgress(), get().refreshAntigravityRegions(true)]);
-  },
-
-  ensureInitialEgress: () => {
-    if (get().hasInitialized) return;
-    set({ hasInitialized: true });
-    void get().detectGlobalEgress();
   },
 }));
