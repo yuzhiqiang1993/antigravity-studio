@@ -309,6 +309,7 @@ func (e *GeminiStreamEncoder) errorFrames(chunk NeutralChunk) []string {
 					"role":  "model",
 					"parts": []any{map[string]any{"text": fmt.Sprintf("\n\n[上游返回错误 (%d)]: %s", status, message)}},
 				},
+				"finishReason": "OTHER",
 			},
 		},
 		"error": map[string]any{

@@ -456,6 +456,11 @@ func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
 	if recExhausted.Code != http.StatusOK || !strings.Contains(recExhausted.Body.String(), "额度已耗尽") {
 		t.Fatalf("truly exhausted stream preflight: status=%d body=%s", recExhausted.Code, recExhausted.Body.String())
 	}
+	if strings.Contains(recExhausted.Body.String(), `"code":429`) ||
+		strings.Contains(recExhausted.Body.String(), "RESOURCE_EXHAUSTED") ||
+		!strings.Contains(recExhausted.Body.String(), `"finishReason":"OTHER"`) {
+		t.Fatalf("terminal preflight still looks retryable: %s", recExhausted.Body.String())
+	}
 }
 
 func TestLocationUnsupportedFailoverAndDirectHostEquivalentModelRewrite(t *testing.T) {

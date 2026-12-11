@@ -153,9 +153,11 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 		p.w.Header().Set("X-Accel-Buffering", "no")
 		p.w.WriteHeader(http.StatusOK)
 		// Cloud Code 逐帧按 protobuf JSON 解析，不能混入 OpenAI 的 [DONE] 标记。
+		// 池内确定无合格账号是终态错误：不能复用 429/RESOURCE_EXHAUSTED，
+		// 否则客户端会把每次拒绝都当成可恢复的额度错误并连续重发。
 		encoder := codec.NewGeminiStreamEncoder(codec.IsCloudCodeEnvelope(p.r.URL.Path) || codec.IsCloudCodeEnvelope(p.cleanPath))
 		for _, frame := range encoder.Encode(codec.NeutralChunk{
-			Kind: codec.NeutralChunkError, ErrMessage: errorMessage, ErrStatus: statusCode,
+			Kind: codec.NeutralChunkError, ErrMessage: errorMessage, ErrStatus: http.StatusPreconditionFailed,
 		}) {
 			_, _ = io.WriteString(p.w, frame)
 		}
