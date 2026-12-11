@@ -100,6 +100,10 @@ func (d *AnthropicStreamDecoder) decodeContentBlockStart(chunks []NeutralChunk, 
 		return chunks
 	}
 	switch stringValue(block, "type") {
+	case "text":
+		if text := stringValue(block, "text"); text != "" {
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
+		}
 	case "tool_use":
 		ref := anthropicToolRef{id: stringValue(block, "id"), name: stringValue(block, "name")}
 		if ref.id == "" {

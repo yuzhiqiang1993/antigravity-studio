@@ -71,6 +71,7 @@ func parseAnthropicNeutral(root, payload map[string]any, streamHint bool, diag *
 		params, _ := tool["input_schema"].(map[string]any)
 		req.Tools = append(req.Tools, NeutralToolDefinition{Name: stringValue(tool, "name"), Description: stringValue(tool, "description"), Parameters: params, Kind: NeutralToolFunction})
 	}
+	req.ToolChoice = readInboundToolChoice(payload, root)
 	return req, nil
 }
 

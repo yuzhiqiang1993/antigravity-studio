@@ -85,8 +85,6 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 		if choice := anthropicToolChoice(req.ToolChoice, hasThinking, diag); choice != nil {
 			body["tool_choice"] = choice
 		}
-	} else if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone && len(req.Tools) > 0 {
-		body["tool_choice"] = map[string]any{"type": "none"}
 	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, anthropicProtectedKeys)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Gemini / Cloud Code 下游 SSE 编码器。
@@ -31,7 +33,16 @@ type geminiPendingStreamTool struct {
 const (
 	maxGeminiBufferedToolArgs = 4 << 20
 	maxGeminiPendingTools     = 1024
+	maxResponseIDBytes        = 256
 )
+
+func safeResponseID(id string) string {
+	if id == "" || len(id) > maxResponseIDBytes || !utf8.ValidString(id) ||
+		strings.IndexFunc(id, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
+		return ""
+	}
+	return id
+}
 
 // GeminiStreamEncoder 把中立分片编码为 Gemini 协议 SSE 帧。
 type GeminiStreamEncoder struct {
@@ -70,8 +81,8 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if chunk.ModelID != "" {
 			e.modelVersion = chunk.ModelID
 		}
-		if chunk.ResponseID != "" {
-			e.responseID = chunk.ResponseID
+		if id := safeResponseID(chunk.ResponseID); id != "" {
+			e.responseID = id
 		}
 		return nil
 

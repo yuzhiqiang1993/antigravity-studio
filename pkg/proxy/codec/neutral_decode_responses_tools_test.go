@@ -37,12 +37,8 @@ func TestResponsesStreamCompletedSnapshotTools(t *testing.T) {
 		}
 	}
 	want := []NeutralChunk{
-		{Kind: NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_0", ToolName: "lookup"},
-		{Kind: NeutralChunkToolCall, ToolIndex: 0, ArgsText: `{}`},
-		{Kind: NeutralChunkToolCall, ToolIndex: 0, IsComplete: true},
-		{Kind: NeutralChunkToolCall, ToolIndex: 1, ToolID: "call_1", ToolName: "lookup"},
-		{Kind: NeutralChunkToolCall, ToolIndex: 1, ArgsText: `{"q":`},
-		{Kind: NeutralChunkToolCall, ToolIndex: 1, ArgsText: `"北京"}`, IsComplete: true},
+		{Kind: NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_0", ToolName: "lookup", ArgsText: `{}`, IsComplete: true},
+		{Kind: NeutralChunkToolCall, ToolIndex: 1, ToolID: "call_1", ToolName: "lookup", ArgsText: `{"q":"北京"}`, IsComplete: true},
 		{Kind: NeutralChunkToolCall, ToolIndex: 2, ToolID: "call_2", ToolName: "read", ArgsText: `{"path":"docs"}`, IsComplete: true},
 		{Kind: NeutralChunkToolCall, ToolIndex: 3, ToolID: "call_3", ToolName: "read", ArgsText: `{"path":"docs"}`, IsComplete: true},
 		{Kind: NeutralChunkToolCall, ToolIndex: 4, ToolID: "call_4", ToolName: "refresh", ArgsText: `{}`, IsComplete: true},
@@ -127,9 +123,65 @@ func TestResponsesStreamToolCompletedWithoutSnapshotOutput(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || len(chunks) != 2 || !chunks[0].IsComplete || chunks[0].ToolIndex != 0 || chunks[0].ArgsText != "" || NeutralFinishReason(chunks[1].FinishReason) != "TOOL_CALL" {
+			if err != nil || len(chunks) != 2 || !chunks[0].IsComplete || chunks[0].ToolIndex != 0 || chunks[0].ArgsText != tc.delta || NeutralFinishReason(chunks[1].FinishReason) != "TOOL_CALL" {
 				t.Fatalf("finished call returned chunks %+v, error %v", chunks, err)
 			}
 		})
+	}
+}
+
+func TestResponsesStreamToolEdgeCases(t *testing.T) {
+	// 1. 终帧省略前置 reasoning 导致 function_call 的 outIdx 偏移，以及 arguments.done JSON 空白等价、已完成空对象终帧 arguments=""。
+	decoder := NewResponsesStreamDecoder()
+	var tools []NeutralChunk
+	for _, event := range []string{
+		`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup"}}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{ \"q\": \"a\" }"}`,
+		`{"type":"response.function_call_arguments.done","output_index":1,"arguments":"{\"q\":\"a\"}"}`,
+		`{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"ping"}}`,
+		`{"type":"response.function_call_arguments.done","output_index":2,"arguments":"{}"}`,
+		`{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"ping","arguments":"{}"}}`,
+		`{"type":"response.completed","response":{"status":"completed","output":[
+			{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"a\"}"},
+			{"type":"function_call","id":"fc_2","call_id":"call_2","name":"ping","arguments":""}
+		]}}`,
+	} {
+		chunks, err := decoder.Decode([]byte(event))
+		if err != nil {
+			t.Fatalf("Decode(%s): %v", event, err)
+		}
+		for _, c := range chunks {
+			if c.Kind == NeutralChunkToolCall {
+				tools = append(tools, c)
+			}
+		}
+	}
+	if len(tools) != 2 || tools[0].ToolID != "call_2" || tools[0].ArgsText != "{}" || tools[1].ToolID != "call_1" {
+		t.Fatalf("unexpected tools = %+v", tools)
+	}
+
+	// 2. 收到 arguments.done（空字符串）的无参工具，在省略 output 的终帧中应正常完成为 {}。
+	decoder = NewResponsesStreamDecoder()
+	for _, event := range []string{
+		`{"type":"response.output_item.added","item":{"type":"function_call","id":"fc_empty","call_id":"call_empty","name":"ping"}}`,
+		`{"type":"response.function_call_arguments.done","item_id":"fc_empty","arguments":""}`,
+	} {
+		if _, err := decoder.Decode([]byte(event)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chunks, err := decoder.Decode([]byte(`{"type":"response.completed","response":{"status":"completed"}}`))
+	if err != nil || len(chunks) != 2 || chunks[0].Kind != NeutralChunkToolCall || chunks[0].ArgsText != "{}" {
+		t.Fatalf("empty-arg tool without output: chunks=%+v err=%v", chunks, err)
+	}
+
+	// 3. 受限结束（MAX_TOKENS）终帧保留 status=completed 工具、跳过 status=incomplete 工具。
+	decoder = NewResponsesStreamDecoder()
+	chunks, err = decoder.Decode([]byte(`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[
+		{"type":"function_call","id":"fc_done","call_id":"call_done","name":"read","status":"completed","arguments":"{\"p\":\"x\"}"},
+		{"type":"function_call","id":"fc_inc","call_id":"call_inc","name":"write","status":"incomplete","arguments":"{\"p\":"}
+	]}}`))
+	if err != nil || len(chunks) != 2 || chunks[0].Kind != NeutralChunkToolCall || chunks[0].ToolID != "call_done" || NeutralFinishReason(chunks[1].FinishReason) != "MAX_TOKENS" {
+		t.Fatalf("incomplete with completed tool: chunks=%+v err=%v", chunks, err)
 	}
 }
