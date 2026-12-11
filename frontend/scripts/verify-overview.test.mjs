@@ -1998,3 +1998,53 @@ test('useHostCdpStore.injectHost keeps loading until host state transitions to i
     StudioApi.getHostCDPStatus = prevGetStatus;
   }
 });
+
+test('OverviewTopologySection ignores fully retired exit_alpha=0 sessions on the stage', () => {
+  const hosts = [
+    { type: 'app', is_installed: true, is_running: true, integration_state: 'MANAGED', configuration_state: 'CONFIGURED' },
+  ];
+  const activeSessions = [
+    {
+      request_id: 'ghost-retired-1',
+      session_id: 'sess-ghost-1',
+      source_host: 'app',
+      account_email: 'ghost@example.com',
+      model_name: 'gemini-4-hydrogen',
+      flow_phase: 'COMPLETED',
+      exit_alpha: 0,
+      is_retiring: true,
+    },
+    {
+      request_id: 'live-req-1',
+      session_id: 'sess-live-1',
+      source_host: 'app',
+      account_email: 'live@example.com',
+      model_name: 'gemini-4-neon-xhigh',
+      flow_phase: 'THINKING',
+      exit_alpha: 1,
+      is_retiring: false,
+    },
+  ];
+  const html = renderToStaticMarkup(React.createElement(OverviewTopologySection, {
+    hosts,
+    activeSessions,
+    summary: { proxy_port: 8321, is_running: true, active_reqs: 1 },
+  }));
+
+  const targetCardKeys = [];
+  let hostPinCount = 0;
+  new HTMLRewriter()
+    .on('[data-topo-card-key]', {
+      element(card) { targetCardKeys.push(card.getAttribute('data-topo-card-key')); },
+    })
+    .on('[data-topo-host="app"] .studio-topology-pin', {
+      element() { hostPinCount += 1; },
+    })
+    .transform(html);
+
+  assert.equal(targetCardKeys.length, 1, 'exit_alpha=0 ghost session must not occupy a target card slot');
+  assert.ok(targetCardKeys[0].includes('live@example.com'));
+  assert.equal(hostPinCount, 1, 'exit_alpha=0 ghost session must not render an orphan host pin');
+  assert.doesNotMatch(html, /\(2 会话\)/);
+  assert.match(html, /\(1 会话\)/);
+});

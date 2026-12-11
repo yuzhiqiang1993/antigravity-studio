@@ -43,6 +43,7 @@ export interface HostChannelColumnProps extends HostChannelControls {
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
   anchorOffsets?: Map<string, number>;
   sessionColors?: Map<string, string>;
+  sessionAlphas?: Map<string, number>;
   activeRequestsByHost?: Record<string, string[]>;
   onRequestHover?: (requestId: string | null) => void;
   onMotion?: TopologyMotionScheduler;
@@ -116,6 +117,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   onAnchorPositioned,
   anchorOffsets,
   sessionColors,
+  sessionAlphas,
   activeRequestsByHost,
   onRequestHover,
   onMotion,
@@ -186,6 +188,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 activeRequests={activeRequestsByHost?.[key] ?? []}
                 anchorOffsets={anchorOffsets}
                 sessionColors={sessionColors}
+                sessionAlphas={sessionAlphas}
                 onRequestHover={onRequestHover}
               />
             ))}

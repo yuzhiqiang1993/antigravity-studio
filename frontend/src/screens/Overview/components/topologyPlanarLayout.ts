@@ -261,6 +261,7 @@ export function computeHubEdgePins(params: {
           dotColor: color,
           requestId: sess.requestId,
           isActive: true,
+          opacity: sess.exitAlpha,
         });
       }
     });
@@ -296,6 +297,7 @@ export function computeHubEdgePins(params: {
           dotColor: color,
           requestId: sess.requestId,
           isActive: true,
+          opacity: sess.exitAlpha,
         });
       }
     });

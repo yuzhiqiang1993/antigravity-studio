@@ -17,6 +17,7 @@ export interface HubPinItem {
   dotColor?: string;
   requestId?: string;
   isActive?: boolean;
+  opacity?: number;
 }
 
 export interface StudioGatewayHubProps {
@@ -269,6 +270,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
           requestId={pin.requestId}
           onHover={onRequestHover}
           isActive={pin.isActive}
+          opacity={pin.opacity}
         />
       )))}
 
