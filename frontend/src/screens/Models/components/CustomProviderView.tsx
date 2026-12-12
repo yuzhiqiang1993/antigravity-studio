@@ -173,16 +173,16 @@ function ProviderHeader(props: CustomProviderViewProps) {
     <div
       className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3"
       style={{
-        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        backgroundColor: 'var(--md-sys-color-surface)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
       }}
     >
       <div className="flex min-w-0 items-center gap-3">
         <div
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
-            color: 'var(--md-sys-color-primary, #0284C7)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
+            color: 'var(--md-sys-color-primary)',
           }}
         >
           <Server size={18} />
@@ -190,7 +190,7 @@ function ProviderHeader(props: CustomProviderViewProps) {
 
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            <span className="truncate text-sm font-bold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
               {provider.name}
             </span>
             <StatusBadge variant="info" label={protocolShortLabel(provider.protocol)} size="sm" showDot={false} />
@@ -203,20 +203,20 @@ function ProviderHeader(props: CustomProviderViewProps) {
               title={baseUrl}
               className="inline-flex w-fit max-w-[420px] cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors hover:brightness-[1.03]"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
-                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
               }}
             >
               <span
                 className="truncate font-mono text-[12px]"
-                style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
               >
                 {baseUrl}
               </span>
               {urlCopied ? (
-                <Check size={12} className="shrink-0" style={{ color: 'var(--studio-badge-success-dot, #065F46)' }} />
+                <Check size={12} className="shrink-0" style={{ color: 'var(--studio-badge-success-dot)' }} />
               ) : (
-                <Copy size={12} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+                <Copy size={12} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
               )}
             </button>
           )}
@@ -229,7 +229,7 @@ function ProviderHeader(props: CustomProviderViewProps) {
         <span
           aria-hidden="true"
           className="mx-0.5 hidden h-4 w-px sm:inline-block"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 75%, transparent)' }}
+          style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)' }}
         />
 
         <ModernToolButton
@@ -267,12 +267,12 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
         <div
           className="flex w-full flex-col items-center gap-3 rounded-2xl border px-8 py-12"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
           }}
         >
-          <Layers size={36} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
-          <span className="text-base font-semibold" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          <Layers size={36} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
+          <span className="text-base font-semibold" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
             {s.modelsNoModelsHint}
           </span>
           <button
@@ -280,8 +280,8 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
             onClick={onEditProvider}
             className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
             style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+              backgroundColor: 'var(--md-sys-color-primary)',
+              color: 'var(--md-sys-color-on-primary)',
             }}
           >
             <Settings size={14} />

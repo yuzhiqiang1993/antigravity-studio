@@ -54,9 +54,9 @@ function renderToolCallFailure(
     <div
       className="inline-flex h-[26px] max-w-full shrink-0 items-center overflow-hidden rounded-lg border"
       style={{
-        backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+        backgroundColor: 'var(--studio-badge-error-bg)',
         borderColor: 'var(--studio-badge-error-border)',
-        color: 'var(--studio-badge-error-fg, #7F1D1D)',
+        color: 'var(--studio-badge-error-fg)',
       }}
     >
       <StudioTooltip text={tooltip} position="above">
@@ -102,9 +102,9 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure, 
             aria-label={`${s.modelsToolTesting} · ${modelName}`}
             className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
             style={{
-              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              backgroundColor: 'var(--studio-badge-warning-bg)',
               borderColor: 'var(--studio-badge-warning-border)',
-              color: 'var(--studio-badge-warning-fg, #78350F)',
+              color: 'var(--studio-badge-warning-fg)',
             }}
           >
             <RefreshCw size={12} className="animate-spin shrink-0" aria-hidden="true" />
@@ -126,9 +126,9 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure, 
             aria-label={`${s.modelsToolTestPassed} · ${modelName}`}
             className="group/tool inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 hover:bg-[var(--studio-badge-success-hover-bg)] active:scale-[0.98]"
             style={{
-              backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+              backgroundColor: 'var(--studio-badge-success-bg)',
               borderColor: 'var(--studio-badge-success-border)',
-              color: 'var(--studio-badge-success-fg, #064E3B)',
+              color: 'var(--studio-badge-success-fg)',
             }}
           >
             <CheckCircle2 size={12.5} className="shrink-0 group-hover/tool:hidden group-focus-visible/tool:hidden" aria-hidden="true" />
@@ -152,7 +152,7 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure, 
             type="button"
             onClick={onTest}
             aria-label={`${s.modelsTestTools} · ${modelName}`}
-            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant,#CBD5E1)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant,#E2E8F0)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary,#334155)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
+            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
           >
             <Wrench size={12} className="shrink-0" aria-hidden="true" />
             <span className="whitespace-nowrap">{s.modelsTestTools}</span>
@@ -194,9 +194,9 @@ function renderFastTierFailure(
     <div
       className="inline-flex h-[26px] max-w-full shrink-0 items-center overflow-hidden rounded-lg border"
       style={{
-        backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+        backgroundColor: 'var(--studio-badge-error-bg)',
         borderColor: 'var(--studio-badge-error-border)',
-        color: 'var(--studio-badge-error-fg, #7F1D1D)',
+        color: 'var(--studio-badge-error-fg)',
       }}
     >
       <StudioTooltip text={tooltip} position="above">
@@ -238,9 +238,9 @@ export function FastTierTestControl({ modelName, status, onTest, onOpenFailure, 
             aria-label={`${s.modelsFastTesting} · ${modelName}`}
             className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
             style={{
-              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              backgroundColor: 'var(--studio-badge-warning-bg)',
               borderColor: 'var(--studio-badge-warning-border)',
-              color: 'var(--studio-badge-warning-fg, #78350F)',
+              color: 'var(--studio-badge-warning-fg)',
             }}
           >
             <RefreshCw size={12} className="animate-spin shrink-0" aria-hidden="true" />
@@ -265,13 +265,13 @@ export function FastTierTestControl({ modelName, status, onTest, onOpenFailure, 
             aria-label={`${label} · ${modelName}`}
             className="group/fast inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 hover:brightness-[0.97] active:scale-[0.98]"
             style={confirmed ? {
-              backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+              backgroundColor: 'var(--studio-badge-success-bg)',
               borderColor: 'var(--studio-badge-success-border)',
-              color: 'var(--studio-badge-success-fg, #064E3B)',
+              color: 'var(--studio-badge-success-fg)',
             } : {
-              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              backgroundColor: 'var(--studio-badge-warning-bg)',
               borderColor: 'var(--studio-badge-warning-border)',
-              color: 'var(--studio-badge-warning-fg, #78350F)',
+              color: 'var(--studio-badge-warning-fg)',
             }}
           >
             {confirmed ? (
@@ -299,7 +299,7 @@ export function FastTierTestControl({ modelName, status, onTest, onOpenFailure, 
             type="button"
             onClick={onTest}
             aria-label={`${s.modelsTestFast} · ${modelName}`}
-            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant,#CBD5E1)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant,#E2E8F0)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary,#334155)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
+            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
           >
             <Zap size={12} className="shrink-0" aria-hidden="true" />
             <span className="whitespace-nowrap">{s.modelsTestFast}</span>
@@ -326,9 +326,9 @@ function renderFailedConnection(props: ConnectivityCardProps, card: Connectivity
     <div
       className="inline-flex h-[26px] shrink-0 items-center overflow-hidden rounded-lg border"
       style={{
-        backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+        backgroundColor: 'var(--studio-badge-error-bg)',
         borderColor: 'var(--studio-badge-error-border)',
-        color: 'var(--studio-badge-error-fg, #7F1D1D)',
+        color: 'var(--studio-badge-error-fg)',
       }}
     >
       <StudioTooltip text={primaryTooltip} position="above">
@@ -384,9 +384,9 @@ export function renderConnectivityControl(props: ConnectivityCardProps, card: Co
           <span
             className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
             style={{
-              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              backgroundColor: 'var(--studio-badge-warning-bg)',
               borderColor: 'var(--studio-badge-warning-border)',
-              color: 'var(--studio-badge-warning-fg, #78350F)',
+              color: 'var(--studio-badge-warning-fg)',
             }}
           >
             <RefreshCw size={12} className="animate-spin shrink-0" />
@@ -414,9 +414,9 @@ export function renderConnectivityControl(props: ConnectivityCardProps, card: Co
                 : 'cursor-default'
             }`}
             style={{
-              backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+              backgroundColor: 'var(--studio-badge-success-bg)',
               borderColor: 'var(--studio-badge-success-border)',
-              color: 'var(--studio-badge-success-fg, #064E3B)',
+              color: 'var(--studio-badge-success-fg)',
             }}
           >
             {state.onTest ? (
@@ -442,7 +442,7 @@ export function renderConnectivityControl(props: ConnectivityCardProps, card: Co
             type="button"
             onClick={state.onTest}
             aria-label={s.modelsTestConnection}
-            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant,#CBD5E1)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant,#E2E8F0)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary,#334155)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
+            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
           >
             <Activity size={12.5} className="shrink-0" />
             <span className="whitespace-nowrap">{s.providerTestBtn}</span>

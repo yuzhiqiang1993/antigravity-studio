@@ -124,9 +124,9 @@ function renderFailedTests(
       <div
         className="inline-flex h-8 items-center overflow-hidden rounded-lg border"
         style={{
-          backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+          backgroundColor: 'var(--studio-badge-error-bg)',
           borderColor: 'var(--studio-badge-error-border)',
-          color: 'var(--studio-badge-error-fg, #7F1D1D)',
+          color: 'var(--studio-badge-error-fg)',
         }}
       >
         <StudioTooltip text={failedTooltip} position="above">
@@ -217,9 +217,9 @@ function renderPassedTests(
     <div
       className="inline-flex h-8 items-center overflow-hidden rounded-lg border"
       style={{
-        backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+        backgroundColor: 'var(--studio-badge-success-bg)',
         borderColor: 'var(--studio-badge-success-border)',
-        color: 'var(--studio-badge-success-fg, #064E3B)',
+        color: 'var(--studio-badge-success-fg)',
       }}
     >
       <StudioTooltip text={statusTooltip} position="above">

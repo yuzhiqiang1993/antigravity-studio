@@ -174,8 +174,8 @@ function useOfficialHostOptions(props: OfficialModelsViewProps) {
       className="h-2 w-2 shrink-0 rounded-full"
       style={{
         backgroundColor: isRunning
-          ? 'var(--studio-badge-success-dot, #10B981)'
-          : 'var(--studio-text-muted, #64748B)',
+          ? 'var(--studio-badge-success-dot)'
+          : 'var(--studio-text-muted)',
         opacity: isRunning ? 1 : 0.5,
       }}
     />
@@ -261,7 +261,7 @@ function toAccountSelectOption(
           <span className="inline-flex shrink-0 items-center gap-1.5">
             {statusPill}
             {option.description && (
-              <span className="font-mono text-[11px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+              <span className="font-mono text-[11px]" style={{ color: 'var(--studio-text-muted)' }}>
                 {option.description}
               </span>
             )}
@@ -311,9 +311,9 @@ function renderSourceSelectors(props: OfficialModelsViewProps, host: ReturnType<
           <span
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium select-none"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--studio-text-primary, #0F172A)',
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)',
+              borderColor: 'var(--md-sys-color-outline-variant)',
+              color: 'var(--studio-text-primary)',
             }}
           >
             {renderHostDot(effectiveRunning)}
@@ -359,10 +359,10 @@ function OfficialCatalogStatus(props: OfficialModelsViewProps) {
           : s.modelsOfficialWaitingSync);
 
   const statusColor = (() => {
-    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-badge-warning-dot, #92400E)';
-    if (hasError) return 'var(--studio-badge-error-dot, #B91C1C)';
-    if (groupedModels.length > 0) return 'var(--studio-badge-success-dot, #065F46)';
-    return 'var(--studio-badge-neutral-dot, #475569)';
+    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-badge-warning-dot)';
+    if (hasError) return 'var(--studio-badge-error-dot)';
+    if (groupedModels.length > 0) return 'var(--studio-badge-success-dot)';
+    return 'var(--studio-badge-neutral-dot)';
   })();
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -372,7 +372,7 @@ function OfficialCatalogStatus(props: OfficialModelsViewProps) {
       />
       <span
         className="truncate text-[14px]"
-        style={{ color: hasError ? 'var(--studio-text-error, #7F1D1D)' : 'var(--studio-text-primary, #0F172A)' }}
+        style={{ color: hasError ? 'var(--studio-text-error)' : 'var(--studio-text-primary)' }}
         title={statusText}
       >
         {statusText}
@@ -465,19 +465,19 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
         <div
           className="flex w-full flex-col items-center gap-3 rounded-2xl border px-8 py-12"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
           }}
         >
           {hasAccounts ? (
-            <Layers size={44} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+            <Layers size={44} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
           ) : (
-            <CircleUserRound size={44} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+            <CircleUserRound size={44} style={{ color: 'var(--md-sys-color-primary)' }} />
           )}
-          <span className="text-base font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          <span className="text-base font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
             {hasAccounts ? s.modelsNoOfficialDetected : s.modelsNoAccountTitle}
           </span>
-          <span className="text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          <span className="text-xs" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
             {hasAccounts ? s.modelsNoOfficialHint : s.modelsNoAccountHint}
           </span>
 
@@ -488,8 +488,8 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
                 onClick={onNavigateToAccounts}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
                 style={{
-                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                  backgroundColor: 'var(--md-sys-color-primary)',
+                  color: 'var(--md-sys-color-on-primary)',
                 }}
               >
                 <LogIn size={14} />
@@ -503,8 +503,8 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
                 onClick={onRefresh}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
                 style={{
-                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                  backgroundColor: 'var(--md-sys-color-primary)',
+                  color: 'var(--md-sys-color-on-primary)',
                 }}
               >
                 <RefreshCw size={14} />
@@ -517,8 +517,8 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
                 onClick={onRefresh}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.03] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
                 style={{
-                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                  color: 'var(--md-sys-color-on-surface, #0F172A)',
+                  borderColor: 'var(--md-sys-color-outline-variant)',
+                  color: 'var(--md-sys-color-on-surface)',
                 }}
               >
                 <RefreshCw size={14} />

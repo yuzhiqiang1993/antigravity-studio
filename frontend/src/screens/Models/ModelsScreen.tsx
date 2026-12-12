@@ -242,8 +242,8 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
               }}
               className="inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold shadow-xs cursor-pointer transition-all duration-150 hover:opacity-90 active:scale-[0.98]"
               style={{
-                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                backgroundColor: 'var(--md-sys-color-primary)',
+                color: 'var(--md-sys-color-on-primary)',
               }}
             >
               <Plus size={16} />
