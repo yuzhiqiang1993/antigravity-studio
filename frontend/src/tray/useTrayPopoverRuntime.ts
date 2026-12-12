@@ -1,20 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import { useUpdateStore } from '../stores/useUpdateStore';
-import {
-  normalizeTopologySessionsWithCache,
-  type TopologySession,
-} from '../domain/topology/types';
-import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../domain/activity/recentLogs';
+import { normalizeTopologySessionsWithCache } from '../domain/topology/types';
+import { useAccountStore } from '../stores/useAccountStore';
+import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
+import { useOverviewStore } from '../stores/useOverviewStore';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { usePrivacyStore } from '../stores/usePrivacyStore';
-import type {
-  AccountInfo,
-  AccountQuotaSnapshot,
-  ActivityLog,
-  UsageStats,
-} from '../types';
+import type { AppConfig, UsageStats } from '../types';
 import {
   TRAY_ACTIVE_TAB_STORAGE_KEY,
   type TrayMainTab,
@@ -35,29 +29,18 @@ function readInitialTab(): TrayMainTab {
   return 'dispatch';
 }
 
-function useDispatchData() {
-  const [accounts, setAccounts] = useState<AccountInfo[]>([]);
-  const [quotas, setQuotas] = useState<Record<string, AccountQuotaSnapshot>>({});
-  const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
-  const [activeSessions, setActiveSessions] = useState<TopologySession[]>([]);
-  const [recentLogs, setRecentLogs] = useState<ActivityLog[]>([]);
-  const sessionStartMapRef = useRef<Map<string, number>>(new Map());
-  const toNormalizedSessions = useCallback((rawList: unknown): TopologySession[] => {
-    if (!Array.isArray(rawList)) return [];
-    return normalizeTopologySessionsWithCache(rawList, sessionStartMapRef.current);
-  }, []);
-  const fetchRecentDispatchLogs = useCallback(async () => {
-    try {
-      const snapshot = await StudioApi.getRecentLogs(RECENT_LOG_LIMIT);
-      if (Array.isArray(snapshot)) {
-        setRecentLogs((prev) => mergeRecentLogs([...snapshot, ...prev]));
-      }
-    } catch {
-      // 忽略轻量日志查询失败
-    }
-  }, []);
-  return { accounts, setAccounts, quotas, setQuotas, hostActiveEmails, setHostActiveEmails,
-    activeSessions, setActiveSessions, recentLogs, setRecentLogs, toNormalizedSessions, fetchRecentDispatchLogs };
+function useDispatchData(config: AppConfig | null) {
+  const accounts = useAccountStore((state) => state.accounts);
+  const quotas = useAccountStore((state) => state.quotas);
+  const hostActiveEmails = useOverviewStore((state) => state.hostActiveEmails);
+  const recentLogs = useOverviewStore((state) => state.recentLogs);
+  const sessions = useInFlightSessionStore((state) => state.activeSessions);
+  const [startedAt] = useState(() => new Map<string, number>());
+  const activeSessions = useMemo(
+    () => normalizeTopologySessionsWithCache(sessions, startedAt, config),
+    [sessions, startedAt, config],
+  );
+  return { accounts, quotas, hostActiveEmails, activeSessions, recentLogs };
 }
 
 function useUsageData(mountedRef: RefObject<boolean>) {
@@ -102,47 +85,25 @@ function useUsageData(mountedRef: RefObject<boolean>) {
 
 interface PopoverSources {
   core: ReturnType<typeof useTrayCoreState>;
-  dispatch: ReturnType<typeof useDispatchData>;
   usage: ReturnType<typeof useUsageData>;
 }
 
-function useSyncPopover({ core, dispatch, usage }: PopoverSources) {
+function useSyncPopover({ core, usage }: PopoverSources) {
   const { applySummaryBase, fetchLatestConfig } = core;
-  const { setActiveSessions, toNormalizedSessions, setAccounts, setQuotas, setHostActiveEmails, fetchRecentDispatchLogs } = dispatch;
   const { fetchUsageForRange, timeRangeRef } = usage;
   const syncAllCoreState = useCallback(
     async (includeUsage = true, forceUsage = false) => {
+      const accounts = useAccountStore.getState();
+      const overview = useOverviewStore.getState();
       const tasks: Promise<unknown>[] = [
-        StudioApi.getSummary()
-          .then((summary) => applySummaryBase(summary))
-          .catch(() => {}),
-        StudioApi.getOverviewData()
-          .then((ov) => {
-            if (!ov) return;
-            const rawSessions = ov.topology_sessions ?? ov.active_sessions;
-            if (Array.isArray(rawSessions)) {
-              setActiveSessions(toNormalizedSessions(rawSessions));
-            }
-          })
-          .catch(() => {}),
+        StudioApi.getSummary().then(applySummaryBase).catch(() => {}),
+        overview.fetchOverviewData(),
+        overview.fetchHostActiveEmails().catch(() => {}),
+        overview.fetchRecentLogs(),
+        accounts.fetchAccounts(),
+        accounts.fetchQuotas(),
         fetchLatestConfig(),
-        StudioApi.getAccounts()
-          .then((accs) => {
-            if (Array.isArray(accs)) setAccounts(accs);
-          })
-          .catch(() => {}),
-        StudioApi.getQuotas()
-          .then((q) => {
-            if (q && typeof q === 'object') setQuotas(q);
-          })
-          .catch(() => {}),
-        StudioApi.getHostActiveEmails()
-          .then((emails) => {
-            if (emails && typeof emails === 'object') setHostActiveEmails(emails);
-          })
-          .catch(() => {}),
         useUpdateStore.getState().syncFromSnapshot().catch(() => {}),
-        fetchRecentDispatchLogs(),
       ];
 
       if (includeUsage) {
@@ -151,20 +112,13 @@ function useSyncPopover({ core, dispatch, usage }: PopoverSources) {
 
       await Promise.all(tasks);
     },
-    [
-      applySummaryBase,
-      fetchLatestConfig,
-      fetchRecentDispatchLogs,
-      fetchUsageForRange,
-      toNormalizedSessions,
-    ]
+    [applySummaryBase, fetchLatestConfig, fetchUsageForRange, timeRangeRef]
   );
   return syncAllCoreState;
 }
 
-function usePopoverEvents({ core, dispatch, usage }: PopoverSources, mountedRef: RefObject<boolean>, activeTabRef: RefObject<TrayMainTab>) {
+function usePopoverEvents({ core, usage }: PopoverSources, mountedRef: RefObject<boolean>, activeTabRef: RefObject<TrayMainTab>) {
   const { applyAppConfig, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
-  const { setActiveSessions, toNormalizedSessions, setAccounts, setQuotas, setHostActiveEmails, setRecentLogs } = dispatch;
   const { fetchUsageForRange, timeRangeRef, clearLogUsageDebounce, logUsageDebounceRef } = usage;
   useEffect(() => {
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -175,15 +129,15 @@ function usePopoverEvents({ core, dispatch, usage }: PopoverSources, mountedRef:
       }),
       StudioEvents.onAccountListUpdated((nextAccounts) => {
         if (isHidden()) return;
-        if (Array.isArray(nextAccounts)) setAccounts(nextAccounts);
+        if (Array.isArray(nextAccounts)) useAccountStore.getState().applyAccountList(nextAccounts);
       }),
       StudioEvents.onQuotaUpdated((evt) => {
         if (isHidden() || !evt?.account_id || !evt?.quota) return;
-        setQuotas((prev) => ({ ...prev, [evt.account_id]: evt.quota }));
+        useAccountStore.getState().applyQuotaSnapshot(evt.account_id, evt.quota);
       }),
       StudioEvents.onHostActiveEmailsChanged((emails) => {
         if (isHidden()) return;
-        if (emails && typeof emails === 'object') setHostActiveEmails(emails);
+        if (emails && typeof emails === 'object') useOverviewStore.getState().setHostActiveEmails(emails);
       }),
       StudioEvents.onProxyStatusChanged((evt) => {
         if (isHidden()) return;
@@ -192,7 +146,7 @@ function usePopoverEvents({ core, dispatch, usage }: PopoverSources, mountedRef:
       StudioEvents.onActiveSessions((sessions) => {
         if (isHidden() || !Array.isArray(sessions)) return;
         setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
-        setActiveSessions(toNormalizedSessions(sessions));
+        useInFlightSessionStore.getState().setActiveSessions(sessions);
       }),
       StudioEvents.onAccountPoolServingChanged(() => {
         if (isHidden()) return;
@@ -207,9 +161,7 @@ function usePopoverEvents({ core, dispatch, usage }: PopoverSources, mountedRef:
       }),
       StudioEvents.onActivityLogAppended((newLog) => {
         if (isHidden()) return;
-        if (newLog && newLog.id && newLog.status_code !== 0) {
-          setRecentLogs((prev) => mergeRecentLogs([newLog, ...prev]));
-        }
+        useOverviewStore.getState().applyActivityLog(newLog);
         clearLogUsageDebounce();
         logUsageDebounceRef.current = setTimeout(() => {
           logUsageDebounceRef.current = null;
@@ -236,7 +188,6 @@ function usePopoverEvents({ core, dispatch, usage }: PopoverSources, mountedRef:
     fetchUsageForRange,
     mountedRef,
     setInFlightCount,
-    toNormalizedSessions,
   ]);
 }
 
@@ -257,9 +208,9 @@ export function useTrayPopoverRuntime() {
   });
 
   const core = useTrayCoreState({ mountedRef });
-  const dispatch = useDispatchData();
+  const dispatch = useDispatchData(core.appConfig);
   const usage = useUsageData(mountedRef);
-  const sources = { core, dispatch, usage };
+  const sources = { core, usage };
   const { fetchUsageForRange, timeRange, timeRangeRef } = usage;
   const syncAllCoreState = useSyncPopover(sources);
   syncAllCoreStateRef.current = () => {
