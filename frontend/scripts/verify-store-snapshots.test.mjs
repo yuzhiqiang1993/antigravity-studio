@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useAccountDialogMutations } from '../src/screens/Accounts/hooks/useAccountDialogMutations.ts';
+import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useTrayMenuRuntime } from '../src/tray/useTrayMenuRuntime.ts';
 import { useUpstreamHealthStore } from '../src/stores/useUpstreamHealthStore.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
@@ -49,6 +51,41 @@ const config = (config_revision, excluded_account_ids = []) => ({
 });
 
 const catalog = (id) => ({ models: [{ catalog_model_id: id }] });
+
+test('重复确认只切号一次，后续刷新失败不会把已提交的切号改报失败', async () => {
+  const gate = deferred();
+  const results = [];
+  let confirm, switches = 0, refreshes = 0;
+  function Harness() {
+    confirm = useAccountDialogMutations({
+      accountToSwitch: { id: 'target' }, switchingAccountId: null,
+      beginSwitchFeedback: () => 1, finishSwitchFeedback: (_account, _id, _message, kind) => results.push(kind),
+      setSwitchingAccountId() {}, setShowSwitchModal() {}, setAccountToSwitch() {},
+      refreshHostActiveEmails: async () => {}, refreshServingState: async () => {},
+      onRefresh() { if (++refreshes === 1) throw new Error('refresh failed'); },
+    }).confirmAccountSwitch;
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+  StudioApi.switchAccount = () => { switches++; return gate.promise; };
+  StudioApi.syncHostAccounts = async () => [];
+  StudioApi.getHosts = async () => hosts;
+  StudioApi.getConfig = async () => config(8);
+  const target = { status: 'NOT_AVAILABLE' };
+  try {
+    const requests = [confirm({}), confirm({})];
+    gate.resolve({ primaryAccountUpdated: true, overallStatus: 'SUCCESS', ide: target, appCli: target });
+    const completed = await Promise.allSettled(requests);
+    assert.deepEqual([switches, refreshes, results], [1, 1, ['SUCCESS']]);
+    assert.ok(completed.every((result) => result.status === 'fulfilled'));
+    StudioApi.switchAccount = async () => { throw new Error('switch failed'); };
+    await confirm({});
+    assert.deepEqual(results, ['SUCCESS', 'ERROR']);
+    assert.equal(refreshes, 2);
+  } finally {
+    useNotificationStore.getState().reset();
+  }
+});
 
 test('托盘同一轮触发两次开关时，每项设置只提交一次', async () => {
   let menu;

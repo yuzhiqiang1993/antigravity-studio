@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { AccountInfo } from '../../../types';
 import type { AccountSwitchReport } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
@@ -39,7 +39,7 @@ async function syncPostSwitchState(
   await Promise.all([
     useOverviewStore.getState().fetchHosts(),
     refreshHostActiveEmails().catch(() => {}),
-    refreshServingState(),
+    refreshServingState().catch(() => {}),
   ]);
   if (
     report &&
@@ -49,11 +49,9 @@ async function syncPostSwitchState(
       report.appCli.status === 'PENDING_RESTART')
   ) {
     await StudioApi.syncOfficialModels().catch(() => {});
-    await useConfigStore.getState().fetchConfig();
-  } else if (report) {
-    await useConfigStore.getState().fetchConfig();
   }
-  onRefresh();
+  if (report) await useConfigStore.getState().fetchConfig();
+  await onRefresh();
 }
 
 function useSwitchConfirmMutation(
@@ -74,10 +72,12 @@ function useSwitchConfirmMutation(
     onRefresh,
   } = params;
 
+  const switchPending = useRef(false);
   return useCallback(
     async (payload: AccountSwitchConfirmPayload) => {
       const acc = accountToSwitch;
-      if (!acc || switchingAccountId !== null) return;
+      if (!acc || switchingAccountId !== null || switchPending.current) return;
+      switchPending.current = true;
 
       const switchedAccountId = acc.id;
       const feedbackId = beginSwitchFeedback(switchedAccountId);
@@ -90,7 +90,7 @@ function useSwitchConfirmMutation(
         }),
       );
       try {
-        const report = await StudioApi.switchAccount({ ...payload, targetAccountId: acc.id });
+        const report = await StudioApi.switchAccount({ ...payload, targetAccountId: acc.id }).catch(() => null);
         const hasFailedTarget = Object.values(report?.targets ?? {}).some(
           (target) => target.status === 'FAILED',
         );
@@ -107,13 +107,12 @@ function useSwitchConfirmMutation(
         else if (kind === 'WARNING') notify.warning(summary);
         else notify.error(summary);
         finishSwitchFeedback(switchedAccountId, feedbackId, summary, kind);
-        await syncPostSwitchState(report, refreshHostActiveEmails, refreshServingState, onRefresh);
-      } catch {
-        const message = t('accountsHostSwitchFailed');
-        notify.error(message);
-        finishSwitchFeedback(switchedAccountId, feedbackId, message, 'ERROR');
-        await syncPostSwitchState(null, refreshHostActiveEmails, refreshServingState, onRefresh);
+        // 宿主切换已经结束，后续刷新失败不能改写切换结果或再次触发同步。
+        await syncPostSwitchState(report, refreshHostActiveEmails, refreshServingState, onRefresh).catch((error) => {
+          console.warn('[AccountsScreen] post-switch refresh failed:', error);
+        });
       } finally {
+        switchPending.current = false;
         setSwitchingAccountId(null);
       }
     },
