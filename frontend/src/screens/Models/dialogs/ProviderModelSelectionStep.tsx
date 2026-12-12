@@ -194,8 +194,8 @@ function renderSelectionResults(
     <>
       {filteredModels.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2.5">
-          <SearchX size={36} style={{ color: 'var(--studio-icon-muted, #4B5B70)' }} />
-          <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          <SearchX size={36} style={{ color: 'var(--studio-icon-muted)' }} />
+          <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
             {query.trim() !== ''
               ? fillTemplate(s.providerNoModelsFound, { query })
               : filterTab !== 'ALL'
@@ -211,8 +211,8 @@ function renderSelectionResults(
               }}
               className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-[12px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
               style={{
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--studio-text-accent, #075985)',
+                borderColor: 'var(--md-sys-color-outline-variant)',
+                color: 'var(--studio-text-accent)',
               }}
             >
               <Plus size={15} />
@@ -228,8 +228,8 @@ function renderSelectionResults(
                 }}
                 className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
                 style={{
-                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                  backgroundColor: 'var(--md-sys-color-primary)',
+                  color: 'var(--md-sys-color-on-primary)',
                 }}
               >
                 <Plus size={16} />

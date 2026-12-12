@@ -57,12 +57,12 @@ export function renderInputLimit(props: CatalogModelRowCardProps, tokens: Return
         className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[10px] transition-colors hover:brightness-[1.03]"
         style={{
           backgroundColor: isInputMissing
-            ? 'var(--studio-badge-warning-bg, #FBF0D9)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 50%, transparent)',
+            ? 'var(--studio-badge-warning-bg)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 50%, transparent)',
           borderColor: isInputMissing
             ? 'var(--studio-badge-warning-border)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-          color: isInputMissing ? 'var(--studio-badge-warning-fg, #78350F)' : 'var(--md-sys-color-on-surface, #0F172A)',
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+          color: isInputMissing ? 'var(--studio-badge-warning-fg)' : 'var(--md-sys-color-on-surface)',
           fontWeight: isInputMissing ? 600 : 400,
         }}
       >
@@ -133,12 +133,12 @@ export function renderOutputLimit(props: CatalogModelRowCardProps, tokens: Retur
         className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[10px] transition-colors hover:brightness-[1.03]"
         style={{
           backgroundColor: isOutputMissing
-            ? 'var(--studio-badge-warning-bg, #FBF0D9)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 50%, transparent)',
+            ? 'var(--studio-badge-warning-bg)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 50%, transparent)',
           borderColor: isOutputMissing
             ? 'var(--studio-badge-warning-border)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-          color: isOutputMissing ? 'var(--studio-badge-warning-fg, #78350F)' : 'var(--md-sys-color-on-surface, #0F172A)',
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+          color: isOutputMissing ? 'var(--studio-badge-warning-fg)' : 'var(--md-sys-color-on-surface)',
           fontWeight: isOutputMissing ? 600 : 400,
         }}
       >

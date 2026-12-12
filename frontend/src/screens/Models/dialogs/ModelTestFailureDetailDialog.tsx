@@ -104,7 +104,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
             </span>
           )}
           {diagnosis && (
-            <span className="text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
+            <span className="text-[11px] text-[var(--studio-text-muted)]">
               {diagnosis}
             </span>
           )}

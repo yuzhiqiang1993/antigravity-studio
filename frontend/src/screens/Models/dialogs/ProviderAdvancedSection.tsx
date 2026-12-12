@@ -32,7 +32,7 @@ function ProviderNetworkFields(props: ProviderAdvancedSectionProps) {
   } = props;
 
   const { s } = useTranslation();
-  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  const hintColor = 'var(--studio-text-muted)';
 
   const networkRowPairs = [
     [
@@ -71,7 +71,7 @@ function ProviderNetworkFields(props: ProviderAdvancedSectionProps) {
   ] as const;
   return (
     <>
-      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
         {s.providerAdvancedNetworkSectionTitle}
       </span>
 
@@ -79,7 +79,7 @@ function ProviderNetworkFields(props: ProviderAdvancedSectionProps) {
         <div key={rowIndex} className="flex flex-col gap-3.5 sm:flex-row">
           {pair.map((field) => (
             <div key={field.label} className="flex flex-1 flex-col gap-1.5">
-              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                 {field.label}
               </span>
               <StudioTextField
@@ -111,13 +111,13 @@ export const ProviderAdvancedSection: React.FC<ProviderAdvancedSectionProps> = (
   } = props;
 
   const { s } = useTranslation();
-  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  const hintColor = 'var(--studio-text-muted)';
   return (
     <div
       className="w-full overflow-hidden rounded-[10px] border"
       style={{
-        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+        backgroundColor: 'var(--md-sys-color-surface)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
       <button
@@ -129,9 +129,9 @@ export const ProviderAdvancedSection: React.FC<ProviderAdvancedSectionProps> = (
           <ChevronRight
             size={15}
             className={`transition-transform duration-200 ${showAdvanced ? 'rotate-90' : ''}`}
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           />
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
             {s.providerAdvancedSettings}
           </span>
         </span>
@@ -142,13 +142,13 @@ export const ProviderAdvancedSection: React.FC<ProviderAdvancedSectionProps> = (
 
       {showAdvanced && (
         <div className="flex w-full flex-col gap-3 px-3.5 pb-3.5">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
             {s.providerAdvancedEndpointsSectionTitle}
           </span>
 
           <div className="flex flex-col gap-3.5 sm:flex-row">
             <div className="flex flex-1 flex-col gap-1.5">
-              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                 {s.providerCustomModelsEndpoint}
               </span>
               <StudioTextField
@@ -162,7 +162,7 @@ export const ProviderAdvancedSection: React.FC<ProviderAdvancedSectionProps> = (
               />
             </div>
             <div className="flex flex-1 flex-col gap-1.5">
-              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                 {s.providerCustomCompletionsEndpoint}
               </span>
               <StudioTextField
@@ -179,7 +179,7 @@ export const ProviderAdvancedSection: React.FC<ProviderAdvancedSectionProps> = (
 
           <div
             className="h-px w-full"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
+            style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)' }}
           />
 
           <ProviderNetworkFields {...props} />

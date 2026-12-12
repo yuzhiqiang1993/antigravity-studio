@@ -59,9 +59,9 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
             placeholder={config.id}
             className="h-7 min-w-0 flex-1 rounded-md border px-2 text-[13px] font-semibold outline-none transition-colors"
             style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
+              backgroundColor: 'var(--md-sys-color-surface)',
+              borderColor: 'var(--md-sys-color-primary)',
+              color: 'var(--md-sys-color-on-surface)',
             }}
           />
           <button
@@ -70,9 +70,9 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
             onClick={commitNameEdit}
             className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors hover:brightness-105"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
-              color: 'var(--studio-text-accent, #075985)',
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)',
+              color: 'var(--studio-text-accent)',
             }}
             title={s.commonSave || '保存'}
           >
@@ -83,7 +83,7 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
         <div className="group/name flex min-w-0 items-center gap-1.5">
           <span
             className="min-w-0 truncate text-[14px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
             title={config.name}
           >
             {config.name}
@@ -95,7 +95,7 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
               setNameDraft(config.name);
               setIsEditingName(true);
             }}
-            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--studio-text-accent,#075985)]"
+            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--studio-text-accent)]"
             title={s.providerModelNameEditTooltip || '修改模型显示名称'}
           >
             <Pencil size={12} />
@@ -104,8 +104,8 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
             <span
               className="shrink-0 rounded px-1.5 py-px text-[10px] font-medium"
               style={{
-                backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
-                color: 'var(--studio-badge-warning-fg, #78350F)',
+                backgroundColor: 'var(--studio-badge-warning-bg)',
+                color: 'var(--studio-badge-warning-fg)',
               }}
             >
               {s.providerUnprobedCatalog}
@@ -115,7 +115,7 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
       )}
       <span
         className="truncate font-mono text-[12px]"
-        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+        style={{ color: 'var(--studio-text-muted)' }}
         title={config.id}
       >
         {config.id}
@@ -144,8 +144,8 @@ function CatalogModelTestActions(props: CatalogModelRowCardProps) {
         <span
           className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-[10px]"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface-variant, #E2E8F0)',
-            color: 'var(--md-sys-color-on-surface-variant, #475569)',
+            backgroundColor: 'var(--md-sys-color-surface-variant)',
+            color: 'var(--md-sys-color-on-surface-variant)',
           }}
         >
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -161,19 +161,19 @@ function CatalogModelTestActions(props: CatalogModelRowCardProps) {
           className="inline-flex h-[26px] items-center gap-1 rounded-md px-2 text-[10px] font-semibold transition-all enabled:cursor-pointer enabled:hover:brightness-[1.04] disabled:cursor-default"
           style={{
             backgroundColor: config.isTestSuccess
-              ? 'var(--studio-badge-success-bg, #E6F2EC)'
-              : 'var(--studio-badge-error-bg, #FDECEC)',
+              ? 'var(--studio-badge-success-bg)'
+              : 'var(--studio-badge-error-bg)',
             color: config.isTestSuccess
-              ? 'var(--studio-badge-success-fg, #064E3B)'
-              : 'var(--studio-badge-error-fg, #7F1D1D)',
+              ? 'var(--studio-badge-success-fg)'
+              : 'var(--studio-badge-error-fg)',
           }}
         >
           <span
             className="h-1.5 w-1.5 rounded-full"
             style={{
               backgroundColor: config.isTestSuccess
-                ? 'var(--studio-badge-success-dot, #065F46)'
-                : 'var(--studio-badge-error-dot, #B91C1C)',
+                ? 'var(--studio-badge-success-dot)'
+                : 'var(--studio-badge-error-dot)',
             }}
           />
           {config.testStatusText}
@@ -185,8 +185,8 @@ function CatalogModelTestActions(props: CatalogModelRowCardProps) {
           onClick={onTestModel}
           className="h-[26px] rounded-md border px-2.5 text-[12px] transition-colors enabled:cursor-pointer enabled:hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10"
           style={{
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-            color: 'var(--studio-text-accent, #075985)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
+            color: 'var(--studio-text-accent)',
           }}
         >
           {s.providerTestBtn}
@@ -224,14 +224,14 @@ function CatalogCapabilityControls(props: CatalogModelRowCardProps) {
         className="h-6 cursor-pointer rounded-md border px-2 text-[10px] transition-all hover:brightness-[1.04]"
         style={{
           backgroundColor: config.isVision
-            ? 'var(--studio-feature-vision-bg, #F0F6FA)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
+            ? 'var(--studio-feature-vision-bg)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
           borderColor: config.isVision
-            ? 'var(--studio-feature-border, #CBD5E1)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+            ? 'var(--studio-feature-border)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
           color: config.isVision
-            ? 'var(--studio-feature-vision-fg, #075985)'
-            : 'var(--studio-text-muted, #4B5B70)',
+            ? 'var(--studio-feature-vision-fg)'
+            : 'var(--studio-text-muted)',
           fontWeight: config.isVision ? 600 : 400,
         }}
       >
@@ -244,14 +244,14 @@ function CatalogCapabilityControls(props: CatalogModelRowCardProps) {
         className="h-6 cursor-pointer rounded-md border px-2 text-[10px] transition-all hover:brightness-[1.04]"
         style={{
           backgroundColor: config.isTools
-            ? 'var(--studio-feature-tools-bg, #F0F7F6)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
+            ? 'var(--studio-feature-tools-bg)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
           borderColor: config.isTools
-            ? 'var(--studio-feature-border, #CBD5E1)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+            ? 'var(--studio-feature-border)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
           color: config.isTools
-            ? 'var(--studio-feature-tools-fg, #115E59)'
-            : 'var(--studio-text-muted, #4B5B70)',
+            ? 'var(--studio-feature-tools-fg)'
+            : 'var(--studio-text-muted)',
           fontWeight: config.isTools ? 600 : 400,
         }}
       >
@@ -264,14 +264,14 @@ function CatalogCapabilityControls(props: CatalogModelRowCardProps) {
         className="h-6 cursor-pointer rounded-md border px-2 text-[10px] transition-all hover:brightness-[1.04]"
         style={{
           backgroundColor: config.isReasoning
-            ? 'var(--studio-feature-reasoning-bg, #F7F3FA)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
+            ? 'var(--studio-feature-reasoning-bg)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
           borderColor: config.isReasoning
-            ? 'var(--studio-feature-border, #CBD5E1)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+            ? 'var(--studio-feature-border)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
           color: config.isReasoning
-            ? 'var(--studio-feature-reasoning-fg, #6B21A8)'
-            : 'var(--studio-text-muted, #4B5B70)',
+            ? 'var(--studio-feature-reasoning-fg)'
+            : 'var(--studio-text-muted)',
           fontWeight: config.isReasoning ? 600 : 400,
         }}
         title={protocol}
@@ -304,11 +304,11 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
       className="flex w-full flex-col gap-2.5 rounded-xl border px-3.5 py-3 transition-colors duration-150"
       style={{
         backgroundColor: isChecked
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 4%, transparent)'
-          : 'var(--md-sys-color-surface, #FFFFFF)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 4%, transparent)'
+          : 'var(--md-sys-color-surface)',
         borderColor: isChecked
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
       }}
     >
       {/* 顶行 */}
@@ -320,15 +320,15 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
               onClick={onToggleCheck}
               className="flex h-[22px] w-[22px] shrink-0 cursor-pointer items-center justify-center rounded-lg border-2 transition-all"
               style={{
-                backgroundColor: isChecked ? 'var(--md-sys-color-primary, #0284C7)' : 'var(--md-sys-color-surface, #FFFFFF)',
+                backgroundColor: isChecked ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface)',
                 borderColor: isChecked
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : 'color-mix(in srgb, var(--md-sys-color-outline, #94A3B8) 75%, transparent)',
+                  ? 'var(--md-sys-color-primary)'
+                  : 'color-mix(in srgb, var(--md-sys-color-outline) 75%, transparent)',
                 borderWidth: isChecked ? 1 : 2,
               }}
               aria-label={config.name}
             >
-              {isChecked && <span className="text-[12px] font-bold leading-none" style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }}>✓</span>}
+              {isChecked && <span className="text-[12px] font-bold leading-none" style={{ color: 'var(--md-sys-color-on-primary)' }}>✓</span>}
             </button>
           )}
 
@@ -336,9 +336,9 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
             <span
               className="h-[26px] shrink-0 truncate rounded-lg border px-2 text-[10px] leading-[24px] font-medium"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
-                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-                color: 'var(--md-sys-color-on-surface-variant, #475569)',
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+                color: 'var(--md-sys-color-on-surface-variant)',
                 maxWidth: 120,
               }}
             >

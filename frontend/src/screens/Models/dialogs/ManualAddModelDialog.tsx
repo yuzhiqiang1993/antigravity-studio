@@ -77,8 +77,8 @@ export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props)
       }
     >
       <div className="flex flex-col gap-1.5">
-        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-          Model ID <span style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>*</span>
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+          Model ID <span style={{ color: 'var(--md-sys-color-error)' }}>*</span>
         </span>
         <input
           value={inputId}
@@ -91,15 +91,15 @@ export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props)
           placeholder={s.providerModelIdPlaceholder}
           className={fieldClass}
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         />
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
           {s.providerModelNamePlaceholder}
         </span>
         <input
@@ -109,15 +109,15 @@ export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props)
           placeholder={s.providerModelNamePlaceholder}
           className={fieldClass}
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         />
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
           {s.providerModelVendorPlaceholder}
         </span>
         <input
@@ -127,15 +127,15 @@ export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props)
           placeholder={s.providerModelVendorPlaceholder}
           className={fieldClass}
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         />
       </div>
 
       {errorMessage && (
-        <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+        <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error)' }}>
           {errorMessage}
         </span>
       )}

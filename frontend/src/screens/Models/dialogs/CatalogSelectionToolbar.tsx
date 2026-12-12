@@ -96,17 +96,17 @@ export function renderSelectionToolbar(
         <div
           className="flex h-8 w-[220px] items-center gap-1.5 rounded-lg border px-2.5"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
           }}
         >
-          <Search size={14} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+          <Search size={14} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={s.providerSearchModelsPlaceholder}
             className="min-w-0 flex-1 bg-transparent text-[12px] outline-none"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
           />
           {query.length > 0 && (
             <button
@@ -129,7 +129,7 @@ export function renderSelectionToolbar(
             value: tab.filter,
             label: tab.label,
             activeColor: tab.isWarning
-              ? 'var(--studio-text-warning, #78350F)'
+              ? 'var(--studio-text-warning)'
               : undefined,
           }))}
         />
@@ -147,8 +147,8 @@ export function renderSelectionToolbar(
           }
           className="h-[30px] cursor-pointer rounded-lg border px-2.5 text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
           style={{
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         >
           {isAllVisibleSelected ? s.providerUnselectAll : fillTemplate(s.providerSelectAll, { count: visibleIds.length })}
@@ -162,8 +162,8 @@ export function renderSelectionToolbar(
           }}
           className="inline-flex h-[30px] cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
           style={{
-            backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-            color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+            backgroundColor: 'var(--md-sys-color-primary)',
+            color: 'var(--md-sys-color-on-primary)',
           }}
         >
           <Plus size={14} />
@@ -188,12 +188,12 @@ export function renderSelectionWarnings(
         <div
           className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',
           }}
         >
-          <Info size={15} className="shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          <Info size={15} className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
+          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface)' }}>
             {fillTemplate(s.providerModelSelectionHint, { total: fetchedModelConfigs.length })}
           </span>
         </div>
@@ -204,13 +204,13 @@ export function renderSelectionWarnings(
         <div
           className="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2"
           style={{
-            backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+            backgroundColor: 'var(--studio-badge-warning-bg)',
             borderColor: 'var(--studio-badge-warning-border)',
           }}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Info size={16} className="shrink-0" style={{ color: 'var(--studio-badge-warning-dot, #92400E)' }} />
-            <span className="text-[12px]" style={{ color: 'var(--studio-badge-warning-fg, #78350F)' }}>
+            <Info size={16} className="shrink-0" style={{ color: 'var(--studio-badge-warning-dot)' }} />
+            <span className="text-[12px]" style={{ color: 'var(--studio-badge-warning-fg)' }}>
               {fillTemplate(s.providerIncompleteWarningMessage, { count: incompleteModels.length })}
             </span>
           </div>
@@ -218,7 +218,7 @@ export function renderSelectionWarnings(
             type="button"
             onClick={() => setFilterTab('INCOMPLETE')}
             className="h-[26px] shrink-0 cursor-pointer rounded px-2 text-[12px] font-bold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--studio-badge-warning-fg, #78350F)' }}
+            style={{ color: 'var(--studio-badge-warning-fg)' }}
           >
             {fillTemplate(s.providerFilterIncomplete, { count: incompleteModels.length })}
           </button>
@@ -245,8 +245,8 @@ function renderOutputLimitMenu(
         onClick={() => setBatchOutputOpen((open) => !open)}
         className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
         style={{
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-          color: 'var(--studio-text-accent, #075985)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
+          color: 'var(--studio-text-accent)',
         }}
       >
         <span>{s.providerBatchSetOutput}</span>
@@ -300,11 +300,11 @@ export function renderBatchTools(
     <div
       className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 35%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 35%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)',
       }}
     >
-      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
         {fillTemplate(s.providerFilterSelected, { count: selectedModelIds.length })}
       </span>
 
@@ -315,8 +315,8 @@ export function renderBatchTools(
           disabled={batchTest.running}
           className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-white/10"
           style={{
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-            color: 'var(--studio-text-accent, #075985)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
+            color: 'var(--studio-text-accent)',
           }}
         >
           <span>
@@ -332,8 +332,8 @@ export function renderBatchTools(
             onClick={() => setBatchContextOpen((open) => !open)}
             className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
             style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-              color: 'var(--studio-text-accent, #075985)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
+              color: 'var(--studio-text-accent)',
             }}
           >
             <span>{s.providerBatchSetContext}</span>
