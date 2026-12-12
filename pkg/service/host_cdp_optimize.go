@@ -105,7 +105,7 @@ func optimizePromptWithEndpoint(
 	onAttempt := func(attempt auxiliary.PromptOptimizeAttempt) {
 		attempts++
 		reportAuxiliaryUpstreamFeedback(s, attempt, execCtx.takeReservation())
-		if shouldRecordPromptOptimizeAttempt(attempt) {
+		if shouldRecordAuxiliaryAttempt(attempt) {
 			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, attempt, execCtx.Decision, execCtx.HostAccountEmail)
 		}
 	}
@@ -125,7 +125,7 @@ func optimizePromptWithEndpoint(
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
 			}, execCtx.Decision, execCtx.HostAccountEmail)
 		}
-		source, message := optimizeActivityError(err, 0)
+		source, message := auxiliaryActivityError(studioAuxLogSpecPromptOptimize, err, 0)
 		log.Printf("[ComposerHUD] 提示词优化失败 (%s): %s", source, message)
 		return nil, err
 	}
