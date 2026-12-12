@@ -1,6 +1,6 @@
 import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
-import { HOST_DISPLAY_NAME } from '../topology/topologyTypes';
+import { HOST_DISPLAY_NAME } from '../host/hostIdentity';
 import { unknownModelName } from '../model/modelDisplayName';
 import { resolveLogModelLabel } from '../topology/modelIdentity';
 import { resolveModelContextProfile } from '../model/contextWindow';

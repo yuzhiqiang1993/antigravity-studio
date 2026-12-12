@@ -1,5 +1,5 @@
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
-import { normalizeHostKey } from '../topology/topologyTypes';
+import { HOST_DISPLAY_NAME, HOST_ICON_SRC, normalizeHostKey } from './hostIdentity';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
@@ -8,15 +8,15 @@ export type ComposerOptimizeStyle = 'concise';
 export const CDP_HOST_ORDER: readonly CdpHostKey[] = ['app', 'ide', 'extension'];
 
 export const CDP_HOST_DEFAULT_NAMES: Record<CdpHostKey, string> = {
-  app: 'Antigravity App',
-  ide: 'Antigravity IDE',
+  app: HOST_DISPLAY_NAME.app,
+  ide: HOST_DISPLAY_NAME.ide,
   extension: 'VS Code',
 };
 
 export const CDP_HOST_ICON_SRC: Record<CdpHostKey, string> = {
-  app: '/ic_host_antigravity_app.svg',
-  ide: '/ic_host_antigravity_ide.svg',
-  extension: '/ic_host_antigravity_extension.svg',
+  app: HOST_ICON_SRC.app,
+  ide: HOST_ICON_SRC.ide,
+  extension: HOST_ICON_SRC.extension,
 };
 
 export const DEFAULT_COMPOSER_HUD_CONFIG: ComposerHUDConfig = {
