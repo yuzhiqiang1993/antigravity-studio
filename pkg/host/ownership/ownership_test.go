@@ -355,6 +355,49 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	})
 }
 
+func TestOwnershipTrailingCommaEdits(t *testing.T) {
+	t.Run("IDE appends to settings with a trailing comma", func(t *testing.T) {
+		s := NewHostOwnershipStore(t.TempDir())
+		path := filepath.Join(t.TempDir(), "settings.json")
+		original := "{\r\n  \"user\": true, // keep , and }\r\n}\r\n"
+		writeOwnershipTestFile(t, path, original)
+		if err := s.EnableIde(8321, path); err != nil {
+			t.Fatal(err)
+		}
+		managed := readOwnershipTestFile(t, path)
+		if endpoint, ok := ExtractJetskiEndpoint(managed); !ok || endpoint != "http://127.0.0.1:8321" {
+			t.Fatalf("missing managed endpoint: %s", managed)
+		}
+		if err := s.DisableIde(path); err != nil {
+			t.Fatal(err)
+		}
+		if got := readOwnershipTestFile(t, path); got != original {
+			t.Fatalf("settings changed after restore: %s", got)
+		}
+	})
+	t.Run("extension removes the only setting and preserves comments", func(t *testing.T) {
+		s := NewHostOwnershipStore(t.TempDir())
+		path := filepath.Join(t.TempDir(), "settings.json")
+		writeOwnershipTestFile(t, path, "{\"http.proxy\":\"http://127.0.0.1:8321\" /* a,b */, // keep\n}")
+		if err := s.EnableExtension(8321, path); err != nil {
+			t.Fatal(err)
+		}
+		got := readOwnershipTestFile(t, path)
+		if got != "{ /* a,b */ // keep\n}" {
+			t.Errorf("invalid settings after removing proxy: %s", got)
+		}
+		writeOwnershipTestFile(t, path, "{\"user\":1, /* keep , */}")
+		if err := s.DisableExtension(path); err != nil {
+			t.Fatal(err)
+		}
+		got = readOwnershipTestFile(t, path)
+		fields, err := ParseOwnershipSettings(got)
+		if err != nil || string(fields["http.proxy"].Value) != "\"http://127.0.0.1:8321\"" || string(fields["user"].Value) != "1" || !strings.Contains(got, "/* keep , */") {
+			t.Fatalf("invalid settings after restore: %s", got)
+		}
+	})
+}
+
 func TestOwnershipSettingsRecovery(t *testing.T) {
 	t.Run("extension preserves user edits and exact unrelated bytes", func(t *testing.T) {
 		dir := t.TempDir()

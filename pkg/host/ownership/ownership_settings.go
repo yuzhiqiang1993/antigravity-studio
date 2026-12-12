@@ -37,6 +37,30 @@ type OwnershipSetting struct {
 // SanitizeJSONCForOffsets 将 JSONC 中的注释（//、/* */）与尾随逗号替换成等长空格，
 // 保持每个字段与原文本字节偏移 1:1 对应，从而在不破坏用户注释的前提下安全编辑。
 func SanitizeJSONCForOffsets(raw []byte) []byte {
+	out := maskJSONCComments(raw)
+	// 消除尾随逗号（如 {"a": 1, } 或 [1, ]）
+	inString := false
+	for i := 0; i < len(out); i++ {
+		var handled bool
+		i, inString, handled = stepJSONCString(out, i, inString)
+		if handled {
+			continue
+		}
+		if out[i] == ',' {
+			j := i + 1
+			for j < len(out) && (out[j] == ' ' || out[j] == '\t' || out[j] == '\r' || out[j] == '\n') {
+				j++
+			}
+			if j < len(out) && (out[j] == '}' || out[j] == ']') {
+				out[i] = ' '
+			}
+		}
+	}
+	return out
+}
+
+// 编辑字段时必须识别真实尾逗号，只遮掉注释并保留原始偏移。
+func maskJSONCComments(raw []byte) []byte {
 	out := slices.Clone(raw)
 	inString := false
 	for i := 0; i < len(out); i++ {
@@ -72,24 +96,6 @@ func SanitizeJSONCForOffsets(raw []byte) []byte {
 					i++
 				}
 				continue
-			}
-		}
-	}
-	// 消除尾随逗号（如 {"a": 1, } 或 [1, ]）
-	inString = false
-	for i := 0; i < len(out); i++ {
-		var handled bool
-		i, inString, handled = stepJSONCString(out, i, inString)
-		if handled {
-			continue
-		}
-		if out[i] == ',' {
-			j := i + 1
-			for j < len(out) && (out[j] == ' ' || out[j] == '\t' || out[j] == '\r' || out[j] == '\n') {
-				j++
-			}
-			if j < len(out) && (out[j] == '}' || out[j] == ']') {
-				out[i] = ' '
 			}
 		}
 	}
@@ -180,13 +186,19 @@ func editOwnershipSetting(content, key string, value json.RawMessage) (string, e
 			start = previousEnd
 		} else if nextStart < len(content) {
 			end = nextStart
+		} else {
+			// 唯一字段后也可有尾逗号。只移除逗号，保留两侧的注释。
+			tail := content[end:]
+			if comma := bytes.IndexByte(maskJSONCComments([]byte(tail)), ','); comma >= 0 {
+				return content[:start] + tail[:comma] + tail[comma+1:], nil
+			}
 		}
 		return content[:start] + content[end:], nil
 	}
 	if value == nil {
 		return content, nil
 	}
-	sanitized := string(SanitizeJSONCForOffsets([]byte(content)))
+	sanitized := string(maskJSONCComments([]byte(content)))
 	end := strings.LastIndex(sanitized, "}")
 	if end < 0 {
 		end = strings.LastIndex(content, "}")
@@ -355,7 +367,7 @@ func UpsertJSONCStringField(content, key, value string, fields map[string]Owners
 		return content[:field.ValueStart] + string(encodedValue) + content[field.End:], nil
 	}
 
-	sanitized := string(SanitizeJSONCForOffsets([]byte(content)))
+	sanitized := string(maskJSONCComments([]byte(content)))
 	closingBrace := strings.LastIndex(sanitized, "}")
 	if closingBrace < 0 {
 		return "", fmt.Errorf("argv.json 缺少结束大括号")
@@ -396,7 +408,7 @@ func UpsertJSONCStringField(content, key, value string, fields map[string]Owners
 		return "", fmt.Errorf("argv.json 末字段偏移越界")
 	}
 
-	hasTrailingComma := hasNonCommentComma(content[lastEnd:closingBrace])
+	hasTrailingComma := strings.Contains(sanitized[lastEnd:closingBrace], ",")
 
 	var b strings.Builder
 	b.Grow(len(content) + len(encodedKey) + len(encodedValue) + 16)
@@ -416,33 +428,6 @@ func UpsertJSONCStringField(content, key, value string, fields map[string]Owners
 	b.WriteString(lineBreak)
 	b.WriteString(content[closingBrace:])
 	return b.String(), nil
-}
-
-// hasNonCommentComma 判断 JSONC 片段中（忽略 // 与 /* */ 注释后）是否已包含逗号。
-func hasNonCommentComma(segment string) bool {
-	for i := 0; i < len(segment); i++ {
-		if segment[i] == '/' && i+1 < len(segment) {
-			if segment[i+1] == '/' {
-				i += 2
-				for i < len(segment) && segment[i] != '\n' {
-					i++
-				}
-				continue
-			}
-			if segment[i+1] == '*' {
-				i += 2
-				for i+1 < len(segment) && !(segment[i] == '*' && segment[i+1] == '/') {
-					i++
-				}
-				i++
-				continue
-			}
-		}
-		if segment[i] == ',' {
-			return true
-		}
-	}
-	return false
 }
 
 // detectJSONCIndent 探测已有 JSONC 对象中的字段行首缩进风格（如 \t 或空格）。
