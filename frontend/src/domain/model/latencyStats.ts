@@ -425,11 +425,11 @@ export function getDurationLatencyTier(durationMs?: number | null): LatencyTier 
 export function latencyTierColor(tier: LatencyTier | null): string | undefined {
   switch (tier) {
     case 'FAST':
-      return 'var(--studio-text-success, #064E3B)';
+      return 'var(--studio-text-success)';
     case 'MODERATE':
-      return 'var(--studio-text-warning, #78350F)';
+      return 'var(--studio-text-warning)';
     case 'SLOW':
-      return 'var(--studio-text-error, #7F1D1D)';
+      return 'var(--studio-text-error)';
     default:
       return undefined;
   }

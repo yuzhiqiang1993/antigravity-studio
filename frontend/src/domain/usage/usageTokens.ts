@@ -6,6 +6,13 @@
 // 布局与卡片基础尺寸（遵循 8dp 网格体系）
 export const CardPadding = 16;
 
+// 数据点保留白色内芯，网格和标注只随明暗模式切换，避免与曲线主色混淆。
+export const TrendColors = {
+  point: '#ffffff',
+  light: { grid: 'rgba(15,23,42,0.06)', axis: 'rgba(15,23,42,0.14)', badge: '#ffffff' },
+  dark: { grid: 'rgba(255,255,255,0.06)', axis: 'rgba(255,255,255,0.14)', badge: '#1e293b' },
+} as const;
+
 export const TooltipTokens = {
   width: 206,
   cornerRadius: 8,
@@ -62,19 +69,19 @@ export interface UsageTokenColors {
 }
 
 export const LIGHT_TOKEN_COLORS: UsageTokenColors = {
-  input: 'var(--studio-text-accent, #075985)',
+  input: 'var(--studio-text-accent)',
   cacheRead: '#9A3412',
   output: '#065F46',
   reasoning: '#6B21A8',
-  unattributed: 'var(--studio-text-muted, #4B5B70)',
+  unattributed: 'var(--studio-text-muted)',
 };
 
 export const DARK_TOKEN_COLORS: UsageTokenColors = {
-  input: 'var(--studio-text-accent, #38BDF8)',
+  input: 'var(--studio-text-accent)',
   cacheRead: '#FDBA74',
   output: '#6EE7B7',
   reasoning: '#C4B5FD',
-  unattributed: 'var(--studio-text-muted, #98A8BD)',
+  unattributed: 'var(--studio-text-muted)',
 };
 
 export function usageTokenColors(isDark: boolean): UsageTokenColors {

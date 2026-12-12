@@ -8,18 +8,18 @@ import type { TierFilterValue } from './tierResolver';
 export function tierGroupTone(value: TierFilterValue): string {
   switch (value) {
     case 'POOL':
-      return 'var(--studio-status-success, #065F46)';
+      return 'var(--studio-status-success)';
     case 'ULTRA':
-      return 'var(--studio-tier-ultra-accent, #B45309)';
+      return 'var(--studio-tier-ultra-accent)';
     case 'PRO':
-      return 'var(--studio-tier-pro-accent, #4338CA)';
+      return 'var(--studio-tier-pro-accent)';
     case 'FREE':
-      return 'var(--studio-text-secondary, #334155)';
+      return 'var(--studio-text-secondary)';
     case 'UNAVAILABLE':
-      return 'var(--studio-text-error, #7F1D1D)';
+      return 'var(--studio-text-error)';
     case 'UNKNOWN':
-      return 'var(--studio-text-muted, #4B5B70)';
+      return 'var(--studio-text-muted)';
     default:
-      return 'var(--studio-text-accent, #075985)';
+      return 'var(--studio-text-accent)';
   }
 }
