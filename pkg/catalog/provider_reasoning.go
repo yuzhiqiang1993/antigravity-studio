@@ -38,6 +38,8 @@ func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]an
 		"effort", "supported_efforts", "supportedEfforts",
 		"supported_reasoning_levels", "supportedReasoningLevels",
 		"reasoning_levels", "reasoningLevels",
+		"supported_reasoning_efforts", "supportedReasoningEfforts",
+		"reasoning_efforts", "reasoningEfforts",
 	}
 	for _, key := range reasoningKeys {
 		collector.collect(object[key])
@@ -96,7 +98,7 @@ func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]an
 	if collector.defaultLevel != "" {
 		info.DefaultReasoningLevel = collector.defaultLevel
 	} else {
-		if rawDefault := model.FirstTrimmedMapString(object, "default_reasoning_level", "defaultReasoningLevel", "reasoning_effort", "reasoningEffort"); rawDefault != "" {
+		if rawDefault := model.FirstTrimmedMapString(object, "default_reasoning_level", "defaultReasoningLevel", "default_reasoning_effort", "defaultReasoningEffort", "reasoning_effort", "reasoningEffort"); rawDefault != "" {
 			if lv, ok := normalizeCatalogReasoningLevel(rawDefault); ok {
 				info.DefaultReasoningLevel = lv
 			}

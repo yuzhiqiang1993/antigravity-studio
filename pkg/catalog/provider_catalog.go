@@ -251,13 +251,13 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	}
 	info.Vendor = model.FirstTrimmedMapString(object, "owned_by", "ownedBy", "provider", "vendor", "organization")
 
-	info.ContextWindow = firstInt(object, "context_window", "contextWindow", "context_length", "contextLength", "max_context_tokens", "maxContextTokens")
-	info.InputTokenLimit = firstInt(object, "input_token_limit", "inputTokenLimit")
+	info.ContextWindow = firstInt(object, "context_window", "contextWindow", "context_length", "contextLength", "max_context_tokens", "maxContextTokens", "max_context_length", "maxContextLength")
+	info.InputTokenLimit = firstInt(object, "input_token_limit", "inputTokenLimit", "max_input_tokens", "maxInputTokens")
 	info.MaxTokens = firstInt(object, "max_tokens", "maxTokens", "max_output_tokens", "maxOutputTokens")
 	info.OutputTokenLimit = firstInt(object, "output_token_limit", "outputTokenLimit")
 
 	info.SupportsVision = itemBool(object, "supports_vision", "supportsVision", "vision")
-	info.SupportsTools = itemBool(object, "supports_tools", "supportsTools", "function_calling", "functionCalling")
+	info.SupportsTools = resolveDiscoveredToolsSupport(object)
 
 	if architecture, ok := object["architecture"].(map[string]any); ok {
 		info.InputModalities = stringSlice(architecture["input_modalities"])
@@ -290,6 +290,31 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 
 	populateReasoningInfo(&info, object, protocol)
 	return info, true
+}
+
+func resolveDiscoveredToolsSupport(object map[string]any) *bool {
+	toolKeys := []string{
+		"supports_tools", "supportsTools", "function_calling", "functionCalling",
+		"tool_call", "toolCall", "tool_calling", "toolCalling",
+	}
+	if v := itemBool(object, toolKeys...); v != nil {
+		return v
+	}
+	capabilities, _ := object["capabilities"].(map[string]any)
+	if v := itemBool(capabilities, toolKeys...); v != nil {
+		return v
+	}
+	params := mergeStringSlices(
+		stringSlice(object["supported_parameters"]),
+		stringSlice(object["supportedParameters"]),
+		stringSlice(capabilities["supported_parameters"]),
+		stringSlice(capabilities["supportedParameters"]),
+	)
+	if containsAnyFold(params, "tools", "tool_choice", "function_calling", "functions") {
+		t := true
+		return &t
+	}
+	return nil
 }
 
 func mergeStringSlices(slices ...[]string) []string {
