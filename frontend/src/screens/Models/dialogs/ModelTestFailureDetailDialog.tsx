@@ -120,7 +120,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
             onClick={handleCopy}
             className="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
           >
-            {copied ? <Check size={12} className="text-[#A7F3D0]" /> : <Copy size={12} />}
+            {copied ? <Check size={12} className="text-[var(--studio-text-success-inverse)]" /> : <Copy size={12} />}
             <span>{copied ? s.commonCopied : s.activityDetailCopyError}</span>
           </button>
         </div>

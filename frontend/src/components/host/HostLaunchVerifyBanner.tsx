@@ -32,8 +32,8 @@ function statusPalette(status: string) {
       };
     case 'warn':
       return {
-        bg: 'var(--studio-badge-warning-bg, color-mix(in srgb, #D97706 10%, transparent))',
-        border: 'var(--studio-badge-warning-border, color-mix(in srgb, #D97706 32%, transparent))',
+        bg: 'var(--studio-badge-warning-bg)',
+        border: 'var(--studio-badge-warning-border)',
         fg: 'var(--studio-badge-warning-fg)',
         Icon: AlertTriangle,
       };

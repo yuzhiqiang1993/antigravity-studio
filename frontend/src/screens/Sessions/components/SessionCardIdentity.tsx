@@ -257,7 +257,7 @@ export function SessionTitle({
             {t('sessionsSubagentBadge', { count: Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) })}
           </span>
           {(session.activeSubagentCount ?? 0) > 0 && (
-            <span className="inline-flex items-center gap-1 text-[var(--studio-status-success-fg,#10B981)]">
+            <span className="inline-flex items-center gap-1 text-[var(--studio-status-success-fg)]">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
               <span className="tabular-nums">{t('sessionsSubagentActiveSuffix', { count: session.activeSubagentCount ?? 0 })}</span>
             </span>

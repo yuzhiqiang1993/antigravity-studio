@@ -222,7 +222,7 @@ function renderDiagnosticAlert(t: (key: I18nKey, params?: TranslationParams) => 
           target="_blank"
           rel="noreferrer noopener"
           className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors hover:brightness-110 active:brightness-95"
-          style={{ backgroundColor: 'var(--studio-status-error)', color: '#FFFFFF' }}
+          style={{ backgroundColor: 'var(--studio-status-error)', color: 'var(--color-white)' }}
         >
           <span>{t('accountsDebugApiAppealAction')}</span>
           <ExternalLink size={12} />
