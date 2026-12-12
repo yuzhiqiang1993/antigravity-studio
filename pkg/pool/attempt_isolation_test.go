@@ -1009,6 +1009,25 @@ func TestRateLimitedAttemptHonorsRetryAfterCooldown(t *testing.T) {
 	}
 }
 
+func TestRateLimitedAttemptConcurrentRetryAfter(t *testing.T) {
+	p := NewAccountPool(nil)
+	attempt := p.BeginRelayAttempt("a", "gemini")
+	// 两个退避值均超过上限，先后顺序不应影响结算。
+	attempt.SetRetryAfter(6 * time.Minute)
+	start := time.Now()
+	var wg sync.WaitGroup
+	wg.Go(func() { attempt.SetRetryAfter(10 * time.Minute) })
+	wg.Go(func() {
+		attempt.Complete(&model.RelayResult{StatusCode: 429, FailureKind: model.RelayFailureRateLimited})
+	})
+	wg.Wait()
+
+	until, ok := p.cooldownTracker.GetThawTime("a", "gemini")
+	if !ok || until.Before(start.Add(5*time.Minute)) || until.After(time.Now().Add(5*time.Minute)) {
+		t.Fatalf("expected capped five-minute cooldown, got %v", until)
+	}
+}
+
 func TestCircuitBreakerIdleDecayAndPreflightDistinction(t *testing.T) {
 	acc := relayTestAccount("a", true)
 	snap := geminiModelTestQuota("a", .8, time.Hour)
