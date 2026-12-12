@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { useAccountStore } from '../../../stores/useAccountStore';
-import { useConfigStore } from '../../../stores/useConfigStore';
+import { useQuotaRefreshSettings } from '../hooks/useQuotaRefreshSettings';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
@@ -75,9 +75,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   const selectedTag = useAccountViewStore((st) => st.selectedTag);
   const setSelectedTag = useAccountViewStore((st) => st.setSelectedTag);
   const modelTab = useAccountViewStore((st) => st.modelTab);
-  const quotaAutoRefreshEnabled = useConfigStore((st) => st.config?.quota_auto_refresh_enabled ?? true);
-  const quotaActiveIntervalSeconds = useConfigStore((st) => st.config?.quota_active_interval_seconds ?? 60);
-  const quotaBackgroundIntervalSeconds = useConfigStore((st) => st.config?.quota_background_interval_seconds ?? 1800);
+  const { quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds } = useQuotaRefreshSettings();
 
   const { allAvailableTags, tagCounts } = useMemo(
     () => computeAccountTagStats(accounts, customTags),

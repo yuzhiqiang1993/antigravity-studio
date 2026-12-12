@@ -3,7 +3,8 @@ import { Timer, TimerOff } from 'lucide-react';
 import type { QuotaRefreshState } from '../../../types/ipc';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { usePageVisibility } from '../../../hooks/usePageVisibility';
-import { useTranslation } from '../../../i18n';
+import { formatQuotaInterval } from '../../../domain/quota/refreshInterval';
+import { useTranslation, type I18nDictionary } from '../../../i18n';
 
 let sharedSecondNow = Date.now();
 let sharedSecondTimer: ReturnType<typeof setInterval> | null = null;
@@ -31,17 +32,12 @@ function noopSubscribe(): () => void {
   return () => {};
 }
 
-function formatRefreshInterval(seconds: number, t: ReturnType<typeof useTranslation>['t']): string {
-  if (seconds >= 3600 && seconds % 3600 === 0) {
-    return `${seconds / 3600} ${t('quotaRefreshUnitHour')}`;
+// 倒计时提示保留分、秒组合，设置面板的非整分钟间隔仍展示总秒数。
+function formatRefreshInterval(seconds: number, s: I18nDictionary): string {
+  if (seconds > 60 && seconds % 60 !== 0) {
+    return `${Math.floor(seconds / 60)} ${s.quotaRefreshUnitMinute} ${seconds % 60} ${s.quotaRefreshUnitSecond}`;
   }
-  if (seconds >= 60 && seconds % 60 === 0) {
-    return `${seconds / 60} ${t('quotaRefreshUnitMinute')}`;
-  }
-  if (seconds > 60) {
-    return `${Math.floor(seconds / 60)} ${t('quotaRefreshUnitMinute')} ${seconds % 60} ${t('quotaRefreshUnitSecond')}`;
-  }
-  return `${seconds} ${t('quotaRefreshUnitSecond')}`;
+  return formatQuotaInterval(seconds, s);
 }
 
 /** Display-only clock: deadlines and retry timing always come from the backend. */
@@ -50,7 +46,7 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
   isRefreshing: boolean;
   compact?: boolean;
 }) {
-  const { t, language } = useTranslation();
+  const { t, s, language } = useTranslation();
   const isVisible = usePageVisibility();
   const hasSchedule = Boolean(state?.autoRefreshEnabled && state.nextRefreshAt > 0);
   const deadline = hasSchedule && !isRefreshing ? state!.nextRefreshAt : 0;
@@ -82,7 +78,7 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
       ? t(isManualOnly ? 'accountsQuotaRefreshManualHint' : 'accountsQuotaRefreshPausedHint')
       : [
         t(state.isActive ? 'accountsQuotaRefreshActive' : 'accountsQuotaRefreshBackground', {
-          interval: formatRefreshInterval(state.intervalSeconds, t),
+          interval: formatRefreshInterval(state.intervalSeconds, s),
         }),
         isRefreshing
           ? t('accountsRefreshingTooltip')

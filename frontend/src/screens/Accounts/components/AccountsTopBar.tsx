@@ -26,6 +26,7 @@ import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
 import { StudioDropdownMenu } from '../../../components/ui/StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
+import { formatQuotaInterval } from '../../../domain/quota/refreshInterval';
 import { useTranslation, type TranslationContext } from '../../../i18n';
 import {
   AccountsSortDirection,
@@ -218,20 +219,10 @@ export function useToolbarState(
     quotaAutoRefreshEnabled &&
     (quotaActiveIntervalSeconds > 0 || quotaBackgroundIntervalSeconds > 0);
 
-  const formatIntervalText = (sec: number) => {
-    if (sec >= 3600 && sec % 3600 === 0) {
-      return `${sec / 3600} ${t('quotaRefreshUnitHour') || '小时'}`;
-    }
-    if (sec >= 60 && sec % 60 === 0) {
-      return `${sec / 60} ${t('quotaRefreshUnitMinute') || '分钟'}`;
-    }
-    return `${sec} ${t('quotaRefreshUnitSecond') || '秒'}`;
-  };
-
   const autoRefreshTooltip = isAutoRefreshActive
     ? t('accountsAutoRefreshActiveTooltip', {
-      activeDesc: formatIntervalText(quotaActiveIntervalSeconds),
-      bgDesc: formatIntervalText(quotaBackgroundIntervalSeconds),
+      activeDesc: formatQuotaInterval(quotaActiveIntervalSeconds, s),
+      bgDesc: formatQuotaInterval(quotaBackgroundIntervalSeconds, s),
     })
     : t('accountsAutoRefreshDisabledTooltip');
 

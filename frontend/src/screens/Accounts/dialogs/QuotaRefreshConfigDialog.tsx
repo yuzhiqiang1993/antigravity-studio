@@ -3,10 +3,11 @@ import { Timer } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
-import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { DEFAULT_ACTIVE_INTERVAL_SECONDS, DEFAULT_BACKGROUND_INTERVAL_SECONDS } from '../../../domain/quota/refreshInterval';
+import { type I18nDictionary, useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 
-import { QuotaIntervalField, type IntervalPreset } from './QuotaIntervalField';
+import { QuotaIntervalField } from './QuotaIntervalField';
 
 export interface QuotaRefreshConfigDialogProps {
   onClose: () => void;
@@ -21,22 +22,6 @@ export interface QuotaRefreshConfigDialogProps {
   isDark: boolean;
 }
 
-const getActivePresets = (t: (key: string) => string): IntervalPreset[] => [
-  { label: '30 秒', seconds: 30, desc: t('quotaRefreshActiveDesc30s') || '快速感知' },
-  { label: '1 分钟', seconds: 60, desc: t('quotaRefreshActiveDesc1m') || '推荐' },
-  { label: '5 分钟', seconds: 300, desc: t('quotaRefreshActiveDesc5m') || '偶有延迟' },
-  { label: '15 分钟', seconds: 900, desc: t('quotaRefreshActiveDesc15m') || '延迟明显' },
-  { label: '30 分钟', seconds: 1800, desc: t('quotaRefreshActiveDesc30m') || '极少同步' },
-];
-
-const getBackgroundPresets = (t: (key: string) => string): IntervalPreset[] => [
-  { label: '30 秒', seconds: 30, desc: t('quotaRefreshBgDesc30s') || '过频易限流' },
-  { label: '1 分钟', seconds: 60, desc: t('quotaRefreshBgDesc1m') || '偏频' },
-  { label: '5 分钟', seconds: 300, desc: t('quotaRefreshBgDesc5m') || '偏快' },
-  { label: '15 分钟', seconds: 900, desc: t('quotaRefreshBgDesc15m') || '平稳' },
-  { label: '30 分钟', seconds: 1800, desc: t('quotaRefreshBgDesc30m') || '推荐' },
-];
-
 export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> = ({
   onClose,
   enabled: initialEnabled,
@@ -45,21 +30,18 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   onSave,
   isDark,
 }) => {
-  const { t } = useTranslation();
+  const { s } = useTranslation();
   const [enabled, setEnabled] = useState(initialEnabled);
-  const [activeSeconds, setActiveSeconds] = useState(initialActive || 60);
-  const [bgSeconds, setBgSeconds] = useState(initialBg > 0 ? initialBg : 1800);
+  const [activeSeconds, setActiveSeconds] = useState(initialActive || DEFAULT_ACTIVE_INTERVAL_SECONDS);
+  const [bgSeconds, setBgSeconds] = useState(initialBg > 0 ? initialBg : DEFAULT_BACKGROUND_INTERVAL_SECONDS);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-
-  const activePresets = getActivePresets(t as (key: string) => string);
-  const backgroundPresets = getBackgroundPresets(t as (key: string) => string);
 
   useEffect(() => {
     if (savingRef.current) return;
     setEnabled(initialEnabled);
-    setActiveSeconds(initialActive || 60);
-    setBgSeconds(initialBg > 0 ? initialBg : 1800);
+    setActiveSeconds(initialActive || DEFAULT_ACTIVE_INTERVAL_SECONDS);
+    setBgSeconds(initialBg > 0 ? initialBg : DEFAULT_BACKGROUND_INTERVAL_SECONDS);
   }, [initialEnabled, initialActive, initialBg]);
 
   const dismiss = () => {
@@ -77,7 +59,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
       });
       onClose();
     } catch (err: unknown) {
-      notify.error(`${t('commonError')}: ${err instanceof Error ? err.message : String(err)}`);
+      notify.error(`${s.commonError}: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -86,8 +68,8 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
 
   return (
     <StudioDialogScaffold
-      title={t('quotaRefreshConfigTitle') || '配额自动刷新设置'}
-      subtitle={t('quotaRefreshDialogCardDesc') || '分别配置活跃账号与备用账号的自动同步频率'}
+      title={s.quotaRefreshConfigTitle}
+      subtitle={s.quotaRefreshDialogCardDesc}
       icon={<Timer size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={520}
       onDismiss={dismiss}
@@ -100,7 +82,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
             disabled={saving}
             onClick={dismiss}
           >
-            {t('commonCancel') || '取消'}
+            {s.commonCancel}
           </StudioButton>
           <StudioButton
             type="button"
@@ -109,28 +91,25 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
             size="sm"
             onClick={handleSave}
           >
-            {t('commonSave') || '保存配置'}
+            {s.commonSave}
           </StudioButton>
         </div>
       }
     >
       <div className="space-y-5 py-1">
         {/* 全局开关 */}
-        {renderAutoRefreshToggle(isDark, t, enabled, setEnabled)}
+        {renderAutoRefreshToggle(isDark, s, enabled, setEnabled)}
 
         {enabled && (
           <>
-            {/* 活跃账号刷新频率 */}
+            <QuotaIntervalField s={s} kind="active" seconds={activeSeconds} onChange={setActiveSeconds} />
             <QuotaIntervalField
-              title={t('quotaRefreshActiveTitle') || '活跃服务中账号同步间隔'}
-              description={t('quotaRefreshActiveSectionDesc') || '当前正在执行会话的账号。刷新越快，额度用尽时自动切号越平滑，但上游查额度请求也更频繁。'}
-              seconds={activeSeconds} presets={activePresets} onChange={setActiveSeconds} />
-
-            {/* 备用账号刷新频率 */}
-            <QuotaIntervalField className="space-y-2 pt-1"
-              title={t('quotaRefreshBackgroundTitle') || '其他账号同步间隔'}
-              description={t('quotaRefreshBackgroundSectionDesc') || '当前无会话的闲置账号。平时无额度消耗，主要用于等待 5 小时周期恢复，建议保持较长间隔避免被限流。'}
-              seconds={bgSeconds} presets={backgroundPresets} onChange={setBgSeconds} />
+              s={s}
+              kind="background"
+              seconds={bgSeconds}
+              onChange={setBgSeconds}
+              className="space-y-2 pt-1"
+            />
           </>
         )}
       </div>
@@ -138,7 +117,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   );
 };
 
-function renderAutoRefreshToggle(isDark: boolean, t: (key: I18nKey, params?: TranslationParams) => string, enabled: boolean, setEnabled: React.Dispatch<React.SetStateAction<boolean>>) {
+function renderAutoRefreshToggle(isDark: boolean, s: I18nDictionary, enabled: boolean, setEnabled: React.Dispatch<React.SetStateAction<boolean>>) {
   return <div
     className="flex items-center justify-between p-3.5 rounded-xl border transition-colors"
     style={{
@@ -150,10 +129,10 @@ function renderAutoRefreshToggle(isDark: boolean, t: (key: I18nKey, params?: Tra
   >
     <div>
       <div className="text-xs font-semibold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]">
-        {t('quotaRefreshAutoToggle') || '启用后台配额自动轮询'}
+        {s.quotaRefreshAutoToggle}
       </div>
       <div className="text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] mt-0.5">
-        {t('quotaRefreshToggleHint') || '关闭后需手动点击刷新按钮同步配额'}
+        {s.quotaRefreshToggleHint}
       </div>
     </div>
     <StudioSwitch
