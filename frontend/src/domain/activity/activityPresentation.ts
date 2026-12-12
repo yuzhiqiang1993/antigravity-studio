@@ -1,3 +1,5 @@
+import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata.ts';
+
 /**
  * 首个有效输出的耗时：优先首字，缺失时回退首文本。
  *
@@ -31,23 +33,6 @@ export function activityGenerationTps(log: {
   return tps;
 }
 
-export function parseActivitySpeedMeta(raw?: string | null): {
-  speedPrecision: string;
-  usageComplete: boolean | null;
-} {
-  if (!raw || raw.trim() === '') return { speedPrecision: '', usageComplete: null };
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const speedPrecision =
-      typeof parsed.speed_precision === 'string' ? parsed.speed_precision.trim() : '';
-    const usageComplete =
-      typeof parsed.usage_complete === 'boolean' ? parsed.usage_complete : null;
-    return { speedPrecision, usageComplete };
-  } catch {
-    return { speedPrecision: '', usageComplete: null };
-  }
-}
-
 /**
  * 判断有效 V5 速率样本是否属于成块交付估算（需展示 `≈` 前缀）。
  * 与后端 store.IsActivitySpeedEstimated 严格同源。
@@ -58,11 +43,11 @@ export function isActivitySpeedEstimated(log: {
   first_chunk_performance_tokens?: number | null;
   is_official_passthrough?: boolean | null;
   tool_call_name?: string | null;
-}): boolean {
-  const { speedPrecision, usageComplete } = parseActivitySpeedMeta(log.extra_metadata_json);
+}, extra = parseActivityExtraMetadata(log.extra_metadata_json)): boolean {
+  const speedPrecision = typeof extra?.speed_precision === 'string' ? extra.speed_precision.trim() : '';
   if (speedPrecision === 'exact') return false;
   if (speedPrecision === 'estimated') return true;
-  if (usageComplete !== true) return true;
+  if (extra?.usage_complete !== true) return true;
   if ((log.reasoning_tokens ?? 0) > 0) return true;
   const fc = log.first_chunk_performance_tokens;
   if (fc == null || fc < 1 || fc > 2) return true;
@@ -79,11 +64,11 @@ export function activityThroughputTps(log: {
   reasoning_tokens?: number | null;
   duration_ms?: number | null;
   extra_metadata_json?: string | null;
-}): number | null {
+}, extra?: ActivityMetadata): number | null {
   const duration = log.duration_ms;
   if (duration == null || !Number.isFinite(duration) || duration <= 0) return null;
-  const { usageComplete } = parseActivitySpeedMeta(log.extra_metadata_json);
-  if (usageComplete === false) return null;
+  const metadata = extra === undefined ? parseActivityExtraMetadata(log.extra_metadata_json) : extra;
+  if (metadata?.usage_complete === false) return null;
   const out = log.output_tokens != null && log.output_tokens > 0 ? log.output_tokens : 0;
   const reas = log.reasoning_tokens != null && log.reasoning_tokens > 0 ? log.reasoning_tokens : 0;
   const totalGenerated = out + reas;

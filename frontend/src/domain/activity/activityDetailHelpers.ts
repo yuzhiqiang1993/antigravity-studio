@@ -12,9 +12,10 @@ import {
   activityRoutingReason,
   activityTotalTokens,
 } from './activityRow';
+import { parseActivityExtraMetadata } from './activityMetadata.ts';
 import { resolveActivityPurposeMeta, type ActivityLabelLookup } from './activityPurposeMeta.ts';
 
-export { resolveActivityPurposeMeta, type ActivityLabelLookup };
+export { parseActivityExtraMetadata, resolveActivityPurposeMeta, type ActivityLabelLookup };
 
 /** 超长报文渲染保护阈值。 */
 export const MAX_SAFE_RENDER_CHARS = 24_000;
@@ -183,19 +184,6 @@ export function resolveActivityStatusMeta(
     errorTone,
     errorSurface,
   };
-}
-
-/** 解析活动日志扩展元数据 JSON；非对象或非法 JSON 返回 null。 */
-export function parseActivityExtraMetadata(raw?: string | null): Record<string, unknown> | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 const retryLabels = new Map([

@@ -1,9 +1,11 @@
 import type { AppConfig, ActivityLog } from '../../types';
 import { readableModelName } from '../model/modelDisplayName';
 import { requestedModelDisplayName, parseModelIdentity, stripDisplayLevelSuffix } from '../topology/types';
+import { parseActivityExtraMetadata, parseActivityPurposeDetail } from './activityMetadata';
 import { selectionReason } from './activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
 
+export { parseActivityPurposeDetail, type ActivityPurposeDetail } from './activityMetadata';
 export {
   activityFirstOutputMs,
   activityGenerationTps,
@@ -55,14 +57,9 @@ export function visibleActivityResponseModel(
     !isEquivalentModelLabel(item.displayModel, response) ? response : '';
 }
 
-export function activityRoutingReason(log: ActivityLog): string {
-  if (!log.extra_metadata_json) return '';
-  try {
-    const reason = JSON.parse(log.extra_metadata_json)?.decision_reason;
-    return typeof reason === 'string' ? reason.trim() : '';
-  } catch {
-    return '';
-  }
+export function activityRoutingReason(log: ActivityLog, extra = parseActivityExtraMetadata(log.extra_metadata_json)): string {
+  const reason = extra?.decision_reason;
+  return typeof reason === 'string' ? reason.trim() : '';
 }
 
 export function activityTimeParts(timestamp: number, includeDate = false): { time: string; millis: string } {
@@ -145,22 +142,21 @@ export function activityTokenTooltip(log: ActivityTokenFields, total: number | n
   return items.join('\n');
 }
 
-export function activityCost(log: ActivityLog, en = false): { label: string; tooltip: string } | null {
-  if (!log.extra_metadata_json) return null;
-  try {
-    const extra = JSON.parse(log.extra_metadata_json);
-    if (!extra?.pricing_matched || !Number.isFinite(extra.cost_usd) || extra.cost_usd <= 0) return null;
-    const lower = extra.cost_lower_bound === true;
-    const rounded = lower ? Math.floor(extra.cost_usd * 1000) / 1000 : Math.round(extra.cost_usd * 1000) / 1000;
-    const label = rounded === 0 ? '<$0.001' : `${lower ? '≥' : '≈'}$${rounded.toFixed(3)}`;
-    const tooltip = [
-      en ? 'Estimated from the local price catalog; not an actual bill.' : '按本地价格目录估算，不代表实际账单。',
-      ...(lower ? [en ? 'Only known costs are included.' : '仅展示已知费用下限。'] : []),
-    ].join('\n');
-    return { label, tooltip };
-  } catch {
-    return null;
-  }
+export function activityCost(
+  log: ActivityLog,
+  en = false,
+  extra = parseActivityExtraMetadata(log.extra_metadata_json),
+): { label: string; tooltip: string } | null {
+  const cost = extra?.cost_usd;
+  if (!extra?.pricing_matched || typeof cost !== 'number' || !Number.isFinite(cost) || cost <= 0) return null;
+  const lower = extra.cost_lower_bound === true;
+  const rounded = lower ? Math.floor(cost * 1000) / 1000 : Math.round(cost * 1000) / 1000;
+  const label = rounded === 0 ? '<$0.001' : `${lower ? '≥' : '≈'}$${rounded.toFixed(3)}`;
+  const tooltip = [
+    en ? 'Estimated from the local price catalog; not an actual bill.' : '按本地价格目录估算，不代表实际账单。',
+    ...(lower ? [en ? 'Only known costs are included.' : '仅展示已知费用下限。'] : []),
+  ].join('\n');
+  return { label, tooltip };
 }
 
 /**
@@ -197,36 +193,6 @@ export function activityAccountTooltip(
     strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}`,
     reason && reason !== strategyLabel && `${en ? 'Reason' : '选号原因'}: ${reason}`,
   ].filter(Boolean).join('\n');
-}
-
-export interface ActivityPurposeDetail {
-  subtype?: string;
-  promptOptimizeOperationId?: string;
-  titleGenerationOperationId?: string;
-  pendingTool?: string;
-  pendingTarget?: string;
-  stepNumber?: number;
-  stepTitle?: string;
-  searchQuery?: string;
-  generatedTitle?: string;
-  verdict?: string;
-  severity?: number;
-  confidence?: number;
-  reason?: string;
-  isSecondReview?: boolean;
-  parentSessionId?: string;
-  subagentTask?: string;
-  subagentTypeName?: string;
-  subagentRole?: string;
-  subagentRoleBucket?: string;
-  subagentPolicyMatch?: string;
-  compressionBeforeTokens?: number | null;
-  compressionAfterTokens?: number | null;
-  compressionSummaryTokens?: number | null;
-  compressionSavedTokens?: number | null;
-  compressionJustHappened?: boolean;
-  compressionBeforeEstimated?: boolean;
-  compressionTaskLogId?: string | null;
 }
 
 /** 结构化上下文压缩指标（包含前后对比与人类可读标签）。 */
@@ -341,55 +307,6 @@ export function activityCompressionMetrics(
     summaryLabel,
     tooltip: tooltipLines.join('\n'),
   };
-}
-
-/** 解析后台与辅助请求在 extra_metadata_json 中携带的结构化用途与结果。 */
-export function parseActivityPurposeDetail(
-  log: Pick<ActivityLog, 'extra_metadata_json'>,
-): ActivityPurposeDetail | null {
-  if (!log.extra_metadata_json) return null;
-  try {
-    const raw = JSON.parse(log.extra_metadata_json);
-    if (!raw || typeof raw !== 'object') return null;
-    const str = (k: string): string | undefined =>
-      typeof raw[k] === 'string' && raw[k].trim() ? raw[k].trim() : undefined;
-    const num = (k: string): number | undefined =>
-      typeof raw[k] === 'number' && Number.isFinite(raw[k]) ? raw[k] : undefined;
-
-    const detail: ActivityPurposeDetail = {
-      subtype: str('purpose_subtype'),
-      promptOptimizeOperationId: str('prompt_optimize_operation_id'),
-      titleGenerationOperationId: str('title_generation_operation_id'),
-      pendingTool: str('pending_tool'),
-      pendingTarget: str('pending_target'),
-      stepNumber: num('step_number'),
-      stepTitle: str('step_title'),
-      searchQuery: str('search_query'),
-      generatedTitle: str('generated_title'),
-      verdict: str('verdict'),
-      severity: num('severity'),
-      confidence: num('confidence'),
-      reason: str('reason'),
-      isSecondReview: raw.is_second_review === true ? true : undefined,
-      parentSessionId: str('parent_session_id'),
-      subagentTask: str('subagent_task'),
-      subagentTypeName: str('subagent_type_name'),
-      subagentRole: str('subagent_role'),
-      subagentRoleBucket: str('subagent_role_bucket'),
-      subagentPolicyMatch: str('subagent_policy_match'),
-      compressionBeforeTokens: num('compression_before_tokens'),
-      compressionAfterTokens: num('compression_after_tokens'),
-      compressionSummaryTokens: num('compression_summary_tokens'),
-      compressionSavedTokens: num('compression_saved_tokens'),
-      compressionJustHappened: raw.compression_just_happened === true ? true : undefined,
-      compressionBeforeEstimated: raw.compression_before_estimated === true ? true : undefined,
-      compressionTaskLogId: str('compression_task_log_id'),
-    };
-    const hasAny = Object.values(detail).some((v) => v !== undefined);
-    return hasAny ? detail : null;
-  } catch {
-    return null;
-  }
 }
 
 /** 格式化列表行中“为什么出现、做了什么”的单行紧凑摘要（统一用 ` · ` 分隔）。 */
