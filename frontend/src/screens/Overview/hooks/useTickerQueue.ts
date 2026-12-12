@@ -3,7 +3,7 @@ import type { TickerQueueItem } from "../../../domain/topology/types";
 
 export type { TickerQueueItem };
 
-/** 新信息切入或进入终态后的最小停留时长（含 ~450ms GSAP 过渡，确保静止可读时间 ≥ 1 秒）。 */
+/** 新信息切入或进入终态后的最小停留时长（含 ~450ms 过渡，确保静止可读时间 ≥ 1 秒）。 */
 export const TICKER_MIN_DWELL_MS = 1450;
 /** 队列为空时，终态结果回落到空闲提示前的余韵停留时长，避免连续请求间闪回空闲态。 */
 export const TICKER_IDLE_HOLD_MS = 2400;
@@ -90,6 +90,32 @@ export interface TickerStepResult<T extends TickerQueueItem> {
   nextDelayMs: number;
 }
 
+/** 优先切到队列头，清空队列后才考虑在途回退或空闲停留。 */
+function advanceVisibleItem<T extends TickerQueueItem>(
+  state: TickerQueueState<T>,
+  liveItems: T[],
+  show: (item: T | null) => void,
+): number {
+  if (state.paused || (state.currentActive && !state.queue.length)) return Infinity;
+
+  const fallback = state.queue.length
+    ? null
+    : liveItems.find((item) => item.isPending && item.id !== state.current?.id) ?? null;
+  if (state.current) {
+    const deadline = state.queue.length || fallback ? state.holdUntil : state.idleHoldUntil;
+    const remaining = deadline - state.elapsed;
+    if (remaining > 0) return remaining;
+  }
+
+  const next = state.queue.shift() ?? fallback;
+  if (!next && !state.current) return Infinity;
+  show(next);
+
+  // 切换已重置可见时长。后面还有排队项或当前已结束时才需要定时唤醒。
+  if (state.queue.length) return Math.max(0, state.holdUntil);
+  return next && !state.currentActive ? Math.max(0, state.idleHoldUntil) : Infinity;
+}
+
 /** 推进一次调度播报队列状态机（纯时间驱动，便于单元测试与精确控制停留节奏）。 */
 export function advanceTickerQueue<T extends TickerQueueItem>(
   state: TickerQueueState<T>,
@@ -114,7 +140,6 @@ export function advanceTickerQueue<T extends TickerQueueItem>(
     state.elapsed = 0;
     state.holdUntil = item ? minDwellMs : 0;
     state.idleHoldUntil = item ? (state.currentActive ? minDwellMs : idleHoldMs) : 0;
-    state.updatedAt = nowMs;
     if (item) rememberId(state.seen, item.id);
   };
 
@@ -158,42 +183,8 @@ export function advanceTickerQueue<T extends TickerQueueItem>(
     }
   }
 
-  const effectivePaused = collapsed || (pauseAdvance && state.current !== null);
-  state.paused = effectivePaused;
-
-  let nextDelayMs = Infinity;
-  if (!effectivePaused) {
-    const fallback = liveItems.find((item) => item.isPending && item.id !== state.current?.id) ?? null;
-    if (!state.current) {
-      if (!collapsed) {
-        const next = state.queue.shift() ?? fallback;
-        if (next) show(next);
-      }
-    } else if (state.queue.length > 0) {
-      const remain = state.holdUntil - state.elapsed;
-      if (remain <= 0) show(state.queue.shift()!);
-      else nextDelayMs = remain;
-    } else if (!state.currentActive) {
-      if (fallback) {
-        const remain = state.holdUntil - state.elapsed;
-        if (remain <= 0) show(fallback);
-        else nextDelayMs = remain;
-      } else {
-        const remain = state.idleHoldUntil - state.elapsed;
-        if (remain <= 0) show(null);
-        else nextDelayMs = remain;
-      }
-    }
-  }
-
-  // 刚切到新项后如果后面还有队列或该项本身已终态，立即计算下一次切换定时
-  if (!effectivePaused && state.current && !Number.isFinite(nextDelayMs)) {
-    if (state.queue.length > 0) {
-      nextDelayMs = Math.max(0, state.holdUntil - state.elapsed);
-    } else if (!state.currentActive) {
-      nextDelayMs = Math.max(0, state.idleHoldUntil - state.elapsed);
-    }
-  }
+  state.paused = collapsed || (pauseAdvance && state.current !== null);
+  const nextDelayMs = advanceVisibleItem(state, liveItems, show);
 
   return {
     currentItem: state.current,
@@ -213,16 +204,17 @@ export function useTickerQueue<T extends TickerQueueItem>(
   const minDwellMs = options?.minDwellMs ?? TICKER_MIN_DWELL_MS;
   const idleHoldMs = options?.idleHoldMs ?? TICKER_IDLE_HOLD_MS;
 
-  const stateRef = useRef<TickerQueueState<T>>(createTickerQueueState(collapsed));
+  const stateRef = useRef<TickerQueueState<T> | null>(null);
   const [view, setView] = useState<{ currentItem: T | null; queuedCount: number }>({
     currentItem: null,
     queuedCount: 0,
   });
 
   useEffect(() => {
+    const state = stateRef.current ??= createTickerQueueState<T>(collapsed);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = () => {
-      const step = advanceTickerQueue(stateRef.current, items, liveIds, collapsed, performance.now(), {
+      const step = advanceTickerQueue(state, items, liveIds, collapsed, performance.now(), {
         pauseAdvance,
         minDwellMs,
         idleHoldMs,
