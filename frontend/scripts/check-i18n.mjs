@@ -11,6 +11,8 @@ import { ZH_OVERVIEW } from '../src/i18n/locales/zh-CN/overview.ts';
 import { EN_OVERVIEW } from '../src/i18n/locales/en-US/overview.ts';
 import { ZH_ACCOUNTS } from '../src/i18n/locales/zh-CN/accounts.ts';
 import { EN_ACCOUNTS } from '../src/i18n/locales/en-US/accounts.ts';
+import { ZH_ACCOUNT_DIAGNOSTICS } from '../src/i18n/locales/zh-CN/accountDiagnostics.ts';
+import { EN_ACCOUNT_DIAGNOSTICS } from '../src/i18n/locales/en-US/accountDiagnostics.ts';
 import { ZH_MODELS } from '../src/i18n/locales/zh-CN/models.ts';
 import { EN_MODELS } from '../src/i18n/locales/en-US/models.ts';
 import { ZH_SESSIONS } from '../src/i18n/locales/zh-CN/sessions.ts';
@@ -30,6 +32,7 @@ const MODULES = [
   { name: 'locales/common', zh: ZH_COMMON, en: EN_COMMON },
   { name: 'locales/overview', zh: ZH_OVERVIEW, en: EN_OVERVIEW },
   { name: 'locales/accounts', zh: ZH_ACCOUNTS, en: EN_ACCOUNTS },
+  { name: 'locales/accountDiagnostics', zh: ZH_ACCOUNT_DIAGNOSTICS, en: EN_ACCOUNT_DIAGNOSTICS },
   { name: 'locales/models', zh: ZH_MODELS, en: EN_MODELS },
   { name: 'locales/sessions', zh: ZH_SESSIONS, en: EN_SESSIONS },
   { name: 'locales/activity', zh: ZH_ACTIVITY, en: EN_ACTIVITY },
