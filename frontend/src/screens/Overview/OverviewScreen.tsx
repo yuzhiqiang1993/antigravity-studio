@@ -97,7 +97,6 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
 }
 
 function OverviewDialogs({
-  isDark,
   showComposerCdpDialog,
   onCloseComposerCdp,
   customPathDialog,
@@ -105,7 +104,6 @@ function OverviewDialogs({
   onOpenNetworkSettings,
   onNavigateTab,
 }: {
-  isDark: boolean;
   showComposerCdpDialog: boolean;
   onCloseComposerCdp: () => void;
   customPathDialog: React.ReactNode;
@@ -115,7 +113,7 @@ function OverviewDialogs({
 }) {
   return (
     <>
-      {showComposerCdpDialog && <HostComposerCdpDialog isDark={isDark} onDismiss={onCloseComposerCdp} />}
+      {showComposerCdpDialog && <HostComposerCdpDialog onDismiss={onCloseComposerCdp} />}
       {customPathDialog}
       {hostOps.restartGuidePrompt && (
         <HostRestartGuideDialog
@@ -254,7 +252,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       </div>
 
       <OverviewDialogs
-        isDark={isDark}
         showComposerCdpDialog={showComposerCdpDialog}
         onCloseComposerCdp={() => setShowComposerCdpDialog(false)}
         customPathDialog={dialog}

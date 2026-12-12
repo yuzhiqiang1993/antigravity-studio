@@ -1175,7 +1175,6 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
 
   const html = renderToStaticMarkup(
     React.createElement(HostComposerCdpPanelView, {
-      variant: 'overview',
       statuses: sampleStatuses,
       statusesLoaded: true,
       config: sampleConfig,
@@ -1208,7 +1207,6 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
 
   const settingsHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpPanelView, {
-      variant: 'settings',
       statuses: sampleStatuses,
       statusesLoaded: true,
       config: { ...sampleConfig, optimize_model: sampleModelOptions[0].id },
@@ -1230,7 +1228,6 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
 
   const settingsOffHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpPanelView, {
-      variant: 'settings',
       statuses: sampleStatuses,
       statusesLoaded: true,
       config: { ...sampleConfig, auto_inject: false },
