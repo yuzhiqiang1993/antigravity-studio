@@ -98,82 +98,55 @@ func routingStrategySummaryName(s *StudioService) string {
 	}
 }
 
+// gatewayOverview 从同一份在途快照统计请求和宿主接力的本地步骤，退场节点仅用于展示。
+func (s *StudioService) gatewayOverview() model.OverviewData {
+	todayReqs, avgLatencySec := s.overviewStats.cachedTodayStats(s.activityStore)
+	overview := model.OverviewData{
+		GatewayPort:         s.gatewayPort(),
+		TotalRequestsToday:  todayReqs,
+		AvgLatencyText:      "--",
+		RoutingStrategyName: routingStrategySummaryName(s),
+	}
+	if avgLatencySec > 0 {
+		overview.AvgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
+	}
+	if s.proxyServer == nil {
+		return overview
+	}
+	overview.IsGatewayRunning = s.proxyServer.IsRunning()
+	registry := s.proxyServer.GetInFlightRegistry()
+	if registry == nil {
+		overview.ActiveChannelsCount = s.proxyServer.GetActiveRequestsCount()
+		return overview
+	}
+	overview.TopologySessions = registry.GetActiveSessions()
+	for i := range overview.TopologySessions {
+		if !overview.TopologySessions[i].IsRetiring {
+			overview.ActiveChannelsCount++
+		}
+	}
+	return overview
+}
+
 // GetOverviewData 聚合全景调度驾驶舱综合状态数据。
 func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
-	port := s.gatewayPort()
-	isRunning := false
-	activeReqs := 0
-	if s.proxyServer != nil {
-		isRunning = s.proxyServer.IsRunning()
-		activeReqs = s.proxyServer.GetActiveRequestsCount()
-	}
-
-	todayReqs, avgLatencySec := s.overviewStats.cachedTodayStats(s.activityStore)
-	avgLatencyText := "--"
-	if avgLatencySec > 0 {
-		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
-	}
-
 	hosts := getHosts(s, false)
-	strategyName := routingStrategySummaryName(s)
-
-	// 仅返回实际在途请求。空列表时前端展示「静息待命」待机卡片。
-	var activeSessions []model.SessionItem
-	var topologySessions []model.ActiveSessionNodeState
-	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
-		topologySessions = s.proxyServer.GetInFlightRegistry().GetActiveSessions()
-		enrichActiveSessionsTitles(s, topologySessions)
-		activeSessions = make([]model.SessionItem, 0, len(topologySessions))
-		nonRetiring := 0
-		for _, session := range topologySessions {
-			activeSessions = append(activeSessions, session.ToSessionItem())
-			if !session.IsRetiring {
-				nonRetiring++
-			}
+	overview := s.gatewayOverview()
+	overview.Hosts = hosts
+	if overview.TopologySessions != nil {
+		enrichActiveSessionsTitles(s, overview.TopologySessions)
+		overview.ActiveSessions = make([]model.SessionItem, len(overview.TopologySessions))
+		for i := range overview.TopologySessions {
+			overview.ActiveSessions[i] = overview.TopologySessions[i].ToSessionItem()
 		}
-		activeReqs = max(activeReqs, nonRetiring)
 	}
-
-	return &model.OverviewData{
-		GatewayPort:         port,
-		IsGatewayRunning:    isRunning,
-		TotalRequestsToday:  todayReqs,
-		AvgLatencyText:      avgLatencyText,
-		ActiveChannelsCount: activeReqs,
-		RoutingStrategyName: strategyName,
-		Hosts:               hosts,
-		ActiveSessions:      activeSessions,
-		TopologySessions:    topologySessions,
-	}, nil
+	return &overview, nil
 }
 
 // GetSummary 获取系统汇总指标。
 func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	reqCount, tokenCount := s.overviewStats.cachedSummaryStats(s.activityStore)
-	todayReqs, avgLatencySec := s.overviewStats.cachedTodayStats(s.activityStore)
-	avgLatencyText := "--"
-	if avgLatencySec > 0 {
-		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
-	}
-
-	port := s.gatewayPort()
-	isRunning := false
-	activeReqs := 0
-	if s.proxyServer != nil {
-		isRunning = s.proxyServer.IsRunning()
-		activeReqs = s.proxyServer.GetActiveRequestsCount()
-		if reg := s.proxyServer.GetInFlightRegistry(); reg != nil {
-			nonRetiring := 0
-			for _, sess := range reg.GetActiveSessions() {
-				if !sess.IsRetiring {
-					nonRetiring++
-				}
-			}
-			activeReqs = max(activeReqs, nonRetiring)
-		}
-	}
-
-	strategyName := routingStrategySummaryName(s)
+	overview := s.gatewayOverview()
 
 	var accounts []model.AccountInfo
 	if s.accountStore != nil {
@@ -190,17 +163,17 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 
 	return model.SystemSummaryDTO{
 		TotalRequests:           reqCount,
-		TodayRequests:           todayReqs,
+		TodayRequests:           overview.TotalRequestsToday,
 		TotalTokens:             tokenCount,
-		ProxyPort:               port,
-		IsRunning:               isRunning,
+		ProxyPort:               overview.GatewayPort,
+		IsRunning:               overview.IsGatewayRunning,
 		WindowVisible:           s.isMainWindowVisible(),
 		AccountCount:            accountCount,
 		RelayPoolCount:          relayStatus.PoolMemberCount,
 		RelayPoolDisabledReason: relayStatus.DisableReason,
-		ActiveReqs:              activeReqs,
-		AvgLatency:              avgLatencyText,
-		Strategy:                strategyName,
+		ActiveReqs:              overview.ActiveChannelsCount,
+		AvgLatency:              overview.AvgLatencyText,
+		Strategy:                overview.RoutingStrategyName,
 	}
 }
 
