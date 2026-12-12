@@ -60,31 +60,22 @@ export const EMPTY_WAKE_PROGRESS: AccountWakeProgress = {
 /** 向导步骤 */
 export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
 
-type DialogWakeProgress = AccountWakeProgress;
-
-/** 可选唤醒模型 */
-export interface WakeModelOption {
-  id: string;
-  displayName: string;
-  providerBadge: string;
-}
-
 /** 单账号唤醒会话缓存（跨弹窗开关保持实时计时与子目标进度）。 */
 export interface SingleWakeSession {
-  progress: DialogWakeProgress;
+  progress: AccountWakeProgress;
   wakeGemini: boolean;
   wakeClaude: boolean;
   wakePrompt: string;
   startedAtMs: number;
   elapsedMs: number;
-  listeners: Set<(next: DialogWakeProgress, elapsedMs: number) => void>;
+  listeners: Set<(next: AccountWakeProgress, elapsedMs: number) => void>;
 }
 
 export const singleWakeSessions = new Map<string, SingleWakeSession>();
 
 export function updateSingleWakeProgress(
   accountId: string,
-  progress: DialogWakeProgress,
+  progress: AccountWakeProgress,
   elapsedMs?: number,
 ): void {
   const session = singleWakeSessions.get(accountId);
@@ -128,7 +119,7 @@ export function mapBackendWakeItemState(
 }
 
 /** 将后端 snake_case 唤醒进度映射为三步向导使用的 camelCase 结构。 */
-export function mapBackendWakeProgress(progress: BackendWakeProgress): DialogWakeProgress {
+export function mapBackendWakeProgress(progress: BackendWakeProgress): AccountWakeProgress {
   const states: Record<string, AccountWakeItemState> = {};
   Object.entries(progress.states || {}).forEach(([accountID, state]) => {
     states[accountID] = mapBackendWakeItemState(state);

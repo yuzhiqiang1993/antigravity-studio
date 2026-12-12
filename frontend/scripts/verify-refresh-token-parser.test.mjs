@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { mergeCredentialFiles, parseRefreshTokenInput, parseRefreshTokens } from '../src/screens/Accounts/lib/refreshTokenParser.ts';
+import { mergeCredentialFiles, parseRefreshTokenInput } from '../src/screens/Accounts/lib/refreshTokenParser.ts';
 
 const fixtures = JSON.parse(readFileSync(new URL('../../pkg/auth/testdata/credential_formats.json', import.meta.url), 'utf8'));
 for (const fixture of fixtures.cases) {
@@ -28,7 +28,7 @@ test('多个 CPA 文件合并为可导入凭据，混入其他平台时整批拒
   await assert.rejects(mergeCredentialFiles([file(first), file({ type: 'gemini', refresh_token: '1//fake-other' })]), /Antigravity OAuth/);
 });
 
-test('歧义续行不返回部分凭据，提示行号和修正方法', () => {
+test('歧义续行不返回部分凭据，提示行号和修正方法', async () => {
   const head = '1//synthetic-token-head-';
   for (const tail of ['note', 'ProductionAccountBackup', 'SyntheticTail_'.repeat(8)]) {
     for (const separator of ['\n', '\r\n', '\n   ']) {
@@ -39,7 +39,7 @@ test('歧义续行不返回部分凭据，提示行号和修正方法', () => {
       assert.match(error, /行首加 #/);
       assert.ok(!error.includes(head));
       assert.ok(!error.includes(tail));
-      assert.deepEqual(parseRefreshTokens(input), []);
+      await assert.rejects(mergeCredentialFiles([{ text: async () => input }]), /第 2 行/);
     }
   }
 });
