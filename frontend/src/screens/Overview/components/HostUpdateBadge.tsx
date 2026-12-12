@@ -58,7 +58,7 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
   latestVersion,
   updateUrl,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [runtimePlatform, setRuntimePlatform] = useState<string | undefined>(cachedRuntimePlatform);
   const cleanVersion = latestVersion.replace(/^v/, '');
@@ -84,7 +84,7 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
         rel="noreferrer"
         onClick={(e) => e.stopPropagation()}
         className={BADGE_CLASS}
-        title={s.hostNewVersionAvailableTitle.replace('$version', cleanVersion)}
+        title={t('hostNewVersionAvailableTitle', { version: cleanVersion })}
       >
         <span>↑ v{cleanVersion}</span>
       </a>
@@ -104,7 +104,7 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen((prev) => !prev)}
         className={BADGE_CLASS}
-        title={s.hostCliUpgradeTitle.replace('$version', cleanVersion)}
+        title={t('hostCliUpgradeTitle', { version: cleanVersion })}
       >
         <span>↑ v{cleanVersion}</span>
         <ChevronDown
@@ -120,7 +120,7 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
         minWidth={240}
       >
         <StudioMenuSectionLabel
-          text={s.hostCliUpgradeMenuTitle.replace('$version', cleanVersion)}
+          text={t('hostCliUpgradeMenuTitle', { version: cleanVersion })}
         />
         {upgradeCommands.map((option) => (
           <StudioDropdownMenuItem

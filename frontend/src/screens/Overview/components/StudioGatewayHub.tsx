@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { formatGroupedInt, splitLatencyText } from '../../../domain/topology/types';
@@ -48,7 +49,7 @@ function GatewayAddress({ gatewayPort, isGatewayRunning, isDark, onCopyAddress, 
     <StudioTooltip
       text={
         isGatewayRunning
-          ? interpolatePort(s.overviewGatewayRunningTooltip, gatewayPort)
+          ? fillTemplate(s.overviewGatewayRunningTooltip, { port: gatewayPort })
           : s.overviewGatewayStoppedTooltip
       }
     >
@@ -300,11 +301,4 @@ function formatStrategyName(rawName: string, s: Record<string, string>): string 
     return pick('accountsPoolDisabledStatus', rawName);
   }
   return accountPoolStrategyLabel(rawName || undefined, (key) => s[key]);
-}
-
-function interpolatePort(template: string, port: number): string {
-  return String(template ?? '')
-    .split('{{port}}')
-    .join(String(port))
-    .replace(/\$port\b/g, String(port));
 }

@@ -254,7 +254,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             key={endpoint}
             endpoint={endpoint}
             onMigrate={handleMigrateEnvironment}
-            isDark={isDark}
           />
         ))}
       </div>
