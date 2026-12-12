@@ -2008,6 +2008,9 @@ async function main() {
 
   // ---------- 刷新时的会话复用判定 ----------
   const reuseBase = mkCleanupSession();
+  const withUsage = { ...reuseBase, contextBreakdown: { total_tokens: 300, tools_tokens: 100 } };
+  check('same total with changed breakdown invalidates reuse', isSameSessionSummary(withUsage,
+    { ...withUsage, contextBreakdown: { total_tokens: 300, tools_tokens: 200 } }), false);
   check('same summary is reused', isSameSessionSummary(reuseBase, { ...reuseBase }), true);
   check('title change invalidates reuse', isSameSessionSummary(reuseBase, { ...reuseBase, title: 'x' }), false);
   check('step change invalidates reuse', isSameSessionSummary(reuseBase, { ...reuseBase, stepCount: 9 }), false);

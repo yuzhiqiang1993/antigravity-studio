@@ -1,5 +1,6 @@
 import { create, type StoreApi } from 'zustand';
-import type { ActiveSessionInput, ActiveSessionTrack, SessionContextBreakdownSnapshot, SessionSnapshotEvent, TopologyEvent, TopologyEventPayload } from '../types';
+import type { ActiveSessionInput, ActiveSessionTrack, SessionSnapshotEvent, TopologyEvent, TopologyEventPayload } from '../types';
+import { sameContextBreakdown } from '../domain/model/contextBreakdown';
 import { firstNonEmpty, normalizeHostKey } from '../domain/topology/types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
@@ -35,21 +36,6 @@ export function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
   };
 }
 
-function contextBreakdownsEqual(
-  a?: SessionContextBreakdownSnapshot | null,
-  b?: SessionContextBreakdownSnapshot | null,
-): boolean {
-  if (a === b) return true;
-  if (!a || !b) return !a && !b;
-  return (
-    a.context_tokens === b.context_tokens &&
-    a.working_limit === b.working_limit &&
-    a.physical_limit === b.physical_limit &&
-    a.compression_threshold === b.compression_threshold &&
-    a.limit_kind === b.limit_kind
-  );
-}
-
 export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -63,6 +49,11 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.session_title !== y.session_title ||
       x.parent_session_id !== y.parent_session_id ||
       x.subagent_task !== y.subagent_task ||
+      x.subagent_type_name !== y.subagent_type_name ||
+      x.subagent_role !== y.subagent_role ||
+      x.subagent_role_bucket !== y.subagent_role_bucket ||
+      x.subagent_policy_match !== y.subagent_policy_match ||
+      x.client_source_name !== y.client_source_name ||
       x.sourceHost !== y.sourceHost ||
       x.modelId !== y.modelId ||
       x.accountEmail !== y.accountEmail ||
@@ -74,6 +65,7 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.upstream_model_id !== y.upstream_model_id ||
       x.response_model_id !== y.response_model_id ||
       x.routing_strategy !== y.routing_strategy ||
+      x.decision_reason_code !== y.decision_reason_code ||
       x.decision_reason !== y.decision_reason ||
       x.host_account_email !== y.host_account_email ||
       x.provider_name !== y.provider_name ||
@@ -91,7 +83,7 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.speedTps !== y.speedTps ||
       x.time_to_first_token_ms !== y.time_to_first_token_ms ||
       x.context_tokens !== y.context_tokens ||
-      !contextBreakdownsEqual(x.context_breakdown, y.context_breakdown) ||
+      !sameContextBreakdown(x.context_breakdown, y.context_breakdown) ||
       x.exit_alpha !== y.exit_alpha ||
       x.is_retiring !== y.is_retiring ||
       x.quota_badge_text !== y.quota_badge_text ||
