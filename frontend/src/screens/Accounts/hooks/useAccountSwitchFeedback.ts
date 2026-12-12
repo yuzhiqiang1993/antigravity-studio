@@ -27,12 +27,15 @@ export function useAccountSwitchFeedback(
   const [switchFeedbackByAccountId, setSwitchFeedbackByAccountId] = useState<
     Record<string, AccountOperationFeedback>
   >({});
+  const mounted = useRef(false);
   const sequenceRef = useRef(0);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   useEffect(() => {
+    mounted.current = true;
     const timers = timersRef.current;
     return () => {
+      mounted.current = false;
       timers.forEach((timer) => window.clearTimeout(timer));
       timers.clear();
     };
@@ -57,6 +60,7 @@ export function useAccountSwitchFeedback(
       message: string,
       kind: 'SUCCESS' | 'WARNING' | 'ERROR'
     ) => {
+      if (!mounted.current) return;
       setSwitchFeedbackByAccountId((prev) => {
         if (prev[accountId]?.id !== id) return prev;
         return { ...prev, [accountId]: { id, message, kind } };
