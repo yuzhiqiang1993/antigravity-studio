@@ -96,72 +96,30 @@ func resolveHostLaunchProxyTargets(
 		dialProbe = probeProxyEndpointReachable
 	}
 
-	var httpCandidates, httpsCandidates []model.NetworkProxyEndpoint
-	switch cfg.Mode {
-	case model.OutboundProxyModeManual:
-		if cfg.Protocol == model.OutboundProxyProtocolHTTP && strings.TrimSpace(cfg.Host) != "" && cfg.Port >= 1 && cfg.Port <= 65535 {
-			ep := model.NetworkProxyEndpoint{Protocol: model.OutboundProxyProtocolHTTP, Host: strings.TrimSpace(cfg.Host), Port: cfg.Port}
-			httpCandidates = append(httpCandidates, ep)
-			httpsCandidates = append(httpsCandidates, ep)
-		}
-	case model.OutboundProxyModeSystem:
-		if nativeProvider != nil {
-			native := nativeProvider()
-			if native.httpEndpoint != nil {
-				httpCandidates = append(httpCandidates, *native.httpEndpoint)
-			}
-			if native.httpsEndpoint != nil {
-				httpsCandidates = append(httpsCandidates, *native.httpsEndpoint)
-			}
-		}
-	default: // auto：优先实时原生系统代理，无系统代理时回退实时环境代理（遵守 NO_PROXY 与无认证约束）
-		if nativeProvider != nil {
-			native := nativeProvider()
-			if native.httpEndpoint != nil {
-				httpCandidates = append(httpCandidates, *native.httpEndpoint)
-			}
-			if native.httpsEndpoint != nil {
-				httpsCandidates = append(httpsCandidates, *native.httpsEndpoint)
-			}
-		}
-		if len(httpCandidates) == 0 && len(httpsCandidates) == 0 {
-			req, _ := http.NewRequest(http.MethodGet, DefaultCloudCodeBaseURL, nil)
-			if !noProxyBypass(req, environment) {
-				if ep := parseEnvHTTPProxy(environment, "HTTP_PROXY", "http_proxy"); ep != nil {
-					httpCandidates = append(httpCandidates, *ep)
-				}
-				if ep := parseEnvHTTPProxy(environment, "HTTPS_PROXY", "https_proxy"); ep != nil {
-					httpsCandidates = append(httpsCandidates, *ep)
-				}
-			}
-		}
-	}
-
+	candidates := hostLaunchProxyCandidates(cfg, environment, nativeProvider)
 	probeCache := map[string]bool{}
-	pickReachable := func(candidates []model.NetworkProxyEndpoint) string {
-		for _, ep := range candidates {
-			if ep.Protocol != model.OutboundProxyProtocolHTTP {
-				continue
-			}
-			host := strings.TrimSpace(ep.Host)
-			if host == "" || ep.Port < 1 || ep.Port > 65535 || isSelfProxy(ep, actualProxyPort) {
-				continue
-			}
-			addr := net.JoinHostPort(host, strconv.Itoa(ep.Port))
-			ok, seen := probeCache[addr]
-			if !seen {
-				ok = dialProbe(ctx, addr)
-				probeCache[addr] = ok
-			}
-			if ok {
-				return "http://" + addr
-			}
+	pickReachable := func(ep *model.NetworkProxyEndpoint) string {
+		if ep == nil || ep.Protocol != model.OutboundProxyProtocolHTTP {
+			return ""
 		}
-		return ""
+		host := strings.TrimSpace(ep.Host)
+		if host == "" || ep.Port < 1 || ep.Port > 65535 || isSelfProxy(*ep, actualProxyPort) {
+			return ""
+		}
+		addr := net.JoinHostPort(host, strconv.Itoa(ep.Port))
+		ok, seen := probeCache[addr]
+		if !seen {
+			ok = dialProbe(ctx, addr)
+			probeCache[addr] = ok
+		}
+		if !ok {
+			return ""
+		}
+		return "http://" + addr
 	}
 
-	httpURL := pickReachable(httpCandidates)
-	httpsURL := pickReachable(httpsCandidates)
+	httpURL := pickReachable(candidates.httpEndpoint)
+	httpsURL := pickReachable(candidates.httpsEndpoint)
 	if httpURL == "" && httpsURL == "" {
 		return HostLaunchProxyTargets{Status: HostLaunchProxyStatusUnavailable}
 	}
@@ -169,6 +127,33 @@ func resolveHostLaunchProxyTargets(
 		HTTPProxyURL:  httpURL,
 		HTTPSProxyURL: httpsURL,
 		Status:        HostLaunchProxyStatusInjected,
+	}
+}
+
+// 每种协议至多一个候选。auto 仅在两个系统端点都缺失时回退环境变量，探活失败不切换来源。
+func hostLaunchProxyCandidates(
+	cfg model.OutboundProxyConfig,
+	environment map[string]string,
+	nativeProvider func() nativeLaunchProxyEndpoints,
+) nativeLaunchProxyEndpoints {
+	if cfg.Mode == model.OutboundProxyModeManual {
+		ep := &model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port}
+		return nativeLaunchProxyEndpoints{httpEndpoint: ep, httpsEndpoint: ep}
+	}
+	var native nativeLaunchProxyEndpoints
+	if nativeProvider != nil {
+		native = nativeProvider()
+	}
+	if cfg.Mode == model.OutboundProxyModeSystem || native.httpEndpoint != nil || native.httpsEndpoint != nil {
+		return native
+	}
+	req, _ := http.NewRequest(http.MethodGet, DefaultCloudCodeBaseURL, nil)
+	if noProxyBypass(req, environment) {
+		return nativeLaunchProxyEndpoints{}
+	}
+	return nativeLaunchProxyEndpoints{
+		httpEndpoint:  parseEnvHTTPProxy(environment, "HTTP_PROXY", "http_proxy"),
+		httpsEndpoint: parseEnvHTTPProxy(environment, "HTTPS_PROXY", "https_proxy"),
 	}
 }
 
