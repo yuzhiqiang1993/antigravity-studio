@@ -7,11 +7,11 @@ interface ParameterChoicesProps {
   options: number[];
   value: number;
   disabled: boolean;
-  suffix?: string;
+  formatValue?: (value: number) => string;
   onChange: (value: number) => void;
 }
 
-function ParameterChoices({ label, options, value, disabled, onChange, suffix = '' }: ParameterChoicesProps) {
+function ParameterChoices({ label, options, value, disabled, onChange, formatValue }: ParameterChoicesProps) {
   return (
     <div className="flex items-center justify-between">
       <span className="text-[12px] font-semibold text-[var(--studio-text-secondary)]">
@@ -30,7 +30,7 @@ function ParameterChoices({ label, options, value, disabled, onChange, suffix = 
                 : 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--studio-text-primary)]'
             }`}
           >
-            {r}{suffix}
+            {formatValue ? formatValue(r) : r}
           </button>
         ))}
       </div>
@@ -94,7 +94,8 @@ export function ScreeningConfig({ session }: { session: ScreeningSession }) {
         }}
       >
         <ParameterChoices label={t('claudeScreeningRounds')} options={[1, 2, 3]} value={rounds}
-          suffix=" 轮" disabled={progress.is_running} onChange={setRounds} />
+          formatValue={(count) => count === 1 ? t('claudeScreeningOneRound') : t('claudeScreeningRoundCount', { count })}
+          disabled={progress.is_running} onChange={setRounds} />
         <ParameterChoices label={t('claudeScreeningConcurrency')} options={[1, 2, 3, 4, 6]} value={concurrency}
           disabled={progress.is_running} onChange={setConcurrency} />
       </div>

@@ -23,7 +23,7 @@ function ScreeningStatus({ state, account }: { state?: AccountState; account: Ac
   const assigned = state?.assigned_status || account.claude_status;
   const [Icon, variant, key] = statusDetails[assigned as keyof typeof statusDetails] ?? statusDetails.UNTESTED;
   const testing = state?.status === 'TESTING';
-  const label = testing ? <><Loader2 className="h-3 w-3 animate-spin" />轮次 {state.current_attempt}/{state.total_attempts}</>
+  const label = testing ? <><Loader2 className="h-3 w-3 animate-spin" />{t('claudeScreeningCurrentRound')} {state.current_attempt}/{state.total_attempts}</>
     : <><Icon className="h-3 w-3" />{t(key)}</>;
   return <StatusBadge variant={testing ? 'warning' : variant} size="sm" showDot={false}
     className={testing ? 'px-2.5 shadow-none' : 'shadow-none'}
@@ -158,7 +158,7 @@ export function ScreeningAccounts({ accounts, isPrivacyMode, progress, selection
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索邮箱或备注..."
+            placeholder={t('claudeScreeningSearch')}
             className="w-36 bg-transparent text-[11px] text-[var(--studio-text-primary)] outline-none placeholder:text-[var(--studio-text-muted)]"
           />
         </div>
@@ -172,7 +172,7 @@ export function ScreeningAccounts({ accounts, isPrivacyMode, progress, selection
         ))}
         {filteredAccounts.length === 0 && (
           <div className="flex h-32 items-center justify-center text-[12px] text-[var(--studio-text-muted)]">
-            没有匹配的账号
+            {t('accountsNoMatchingAccounts')}
           </div>
         )}
       </div>

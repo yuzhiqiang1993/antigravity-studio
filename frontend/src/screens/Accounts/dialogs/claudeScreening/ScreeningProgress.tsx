@@ -57,11 +57,11 @@ export function ScreeningFooter({ progress, actions, accountCount, modelCount }:
       }}
     >
       <div className="text-xs text-[var(--studio-text-secondary)]">
-        <span>已选 </span>
+        <span>{t('claudeScreeningSelected')} </span>
         <span className="font-semibold text-[var(--studio-text-accent)]">
           {actions.selectedCount}
         </span>
-        <span> / {accountCount} 账号</span>
+        <span> / {accountCount} {t('navAccounts')}</span>
       </div>
 
       <div className="flex items-center gap-2.5">
@@ -103,7 +103,7 @@ export function ScreeningFooter({ progress, actions, accountCount, modelCount }:
               size="sm"
               onClick={actions.close}
             >
-              {t('commonCancel') || '取消'}
+              {t('commonCancel')}
             </StudioButton>
             <StudioButton
               type="button"

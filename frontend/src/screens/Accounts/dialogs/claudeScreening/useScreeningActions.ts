@@ -62,7 +62,7 @@ export function useScreeningActions(
     try {
       await StudioApi.startClaudeScreening([...selectedModelIds], rounds, concurrency);
     } catch (err: unknown) {
-      notify.error(readErrorMessage(err) || 'Failed to start screening');
+      notify.error(readErrorMessage(err) || t('claudeScreeningStartFailed'));
     }
   }
   async function stop() {
@@ -70,7 +70,7 @@ export function useScreeningActions(
       await StudioApi.stopClaudeScreening();
       notify.info(t('claudeScreeningStopped'));
     } catch (err: unknown) {
-      notify.error(readErrorMessage(err) || 'Failed to stop screening');
+      notify.error(readErrorMessage(err) || t('claudeScreeningStopFailed'));
     }
   }
   async function apply() {
@@ -81,7 +81,7 @@ export function useScreeningActions(
       onApplied?.();
       onDismiss();
     } catch (err: unknown) {
-      notify.error(readErrorMessage(err) || 'Failed to apply screening results');
+      notify.error(readErrorMessage(err) || t('claudeScreeningApplyFailed'));
     } finally {
       setIsApplying(false);
     }
