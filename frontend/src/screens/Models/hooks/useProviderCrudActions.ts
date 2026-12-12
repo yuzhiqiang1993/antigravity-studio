@@ -51,18 +51,12 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
     async (provider: Provider, bindings: ProviderModelBinding[]) => {
       try {
         if (editingSingleModel) {
-          const updated = bindings.find(
-            (binding) =>
-              binding.binding_id === editingSingleModel.binding_id &&
-              binding.provider_config_id === provider.id &&
-              binding.provider_model_id === editingSingleModel.provider_model_id,
-          );
-          const targetExists = providerModelBindings.some(
-            (binding) =>
-              binding.provider_config_id === provider.id &&
-              binding.binding_id === editingSingleModel.binding_id,
-          );
-          if (editingSingleModel.provider_config_id !== provider.id || !updated || !targetExists) {
+          const matchesTarget = (binding: ProviderModelBinding) =>
+            binding.binding_id === editingSingleModel.binding_id &&
+            binding.provider_config_id === provider.id &&
+            binding.provider_model_id === editingSingleModel.provider_model_id;
+          const updated = bindings.find(matchesTarget);
+          if (editingSingleModel.provider_config_id !== provider.id || !updated || !providerModelBindings.some(matchesTarget)) {
             throw new Error('待编辑模型不存在或编辑结果不匹配，请关闭编辑器后重试');
           }
           // 单模型保存走后端锁内原子更新，未编辑的兄弟绑定沿用后端当前已提交状态。

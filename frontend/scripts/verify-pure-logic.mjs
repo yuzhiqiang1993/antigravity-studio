@@ -935,7 +935,7 @@ async function main() {
     }).outputText;
     const makeSaveHandler = new Function('context', `
       const { useCallback, StudioApi, applyConfig, onSaveConfig, setSelectedTabId,
-        editingSingleModel, providerModelBindings, resolveProviderBindingsForSave, readErrorMessage } = context;
+        editingSingleModel, providerModelBindings, readErrorMessage } = context;
       ${saveHandlerCode}
       return handler;
     `);
@@ -1016,7 +1016,6 @@ async function main() {
         onSaveConfig: () => effects.push('publish'),
         setSelectedTabId: () => effects.push('select'),
         editingSingleModel, providerModelBindings,
-        resolveProviderBindingsForSave: modelMapper.resolveProviderBindingsForSave,
       });
       const error = await handler({ id: 'p', name: 'Provider P' }, bindings);
       return { error, calls, effects };
@@ -1032,13 +1031,14 @@ async function main() {
       [submitted[0].display_name, submitted[0].token_limits.context_window], ['Edited A', 262144]);
     const extraEdits = await runModelSave(target, [...submitted, { ...sibling, enabled: true }]);
     check('single model save ignores unrelated submitted sibling changes', extraEdits.calls[0].binding, submitted[0]);
-    const resolvedFallback = modelMapper.resolveProviderBindingsForSave('p', submitted, currentBindings, target);
-    check('resolveProviderBindingsForSave keeps siblings in provider order', resolvedFallback.map((item) => item.binding_id), ['b', 'a', 'd']);
-    check('resolveProviderBindingsForSave excludes other provider with same upstream model ID',
-      resolvedFallback.some((item) => item.provider_config_id !== 'p'), false);
+    const foreignFirst = await runModelSave(target, [{ ...submitted[0], provider_config_id: 'q' }, ...submitted]);
+    check('single model save excludes a foreign provider with the same model and binding IDs',
+      foreignFirst.calls[0].binding, submitted[0]);
+    check('single model save preserves sibling order', currentBindings.map((item) => item.binding_id), ['b', 'c', 'a', 'd']);
     for (const [name, edited, bindings, current] of [
       ['missing edit result', target, [], currentBindings],
       ['deleted target', target, submitted, currentBindings.filter((item) => item.binding_id !== 'a')],
+      ['reassigned binding', target, submitted, [{ ...target, provider_model_id: 'replaced' }]],
       ['wrong provider target', otherProvider, submitted, currentBindings],
       ['mismatched upstream model', target, [{ ...submitted[0], provider_model_id: sibling.provider_model_id }], currentBindings],
     ]) {
