@@ -2,12 +2,12 @@ import React, { useMemo } from 'react';
 import { Sparkles, Laptop, Network, Activity, Cpu, MessageSquare } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { useTranslation } from '../../../i18n';
+import { ZH_DICT, type I18nDictionary, type I18nKey } from '../../../i18n';
 import { useSessionStore } from '../../../stores/useSessionStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { buildCompressionFilterLabels } from '../../../domain/activity/endpointClassifier';
-import { STATUS_CONFIG, SOURCE_LABELS, resolveModelPresentation, resolveSessionPresentation } from '../components/ActivityFilterParts';
-import type { ActivityFilterFacets, AppConfig, SessionItem } from '../../../types/ipc';
+import { readableModelName } from '../../../domain/model/modelDisplayName';
+import type { ActivityFilterFacet, ActivityFilterFacets, AppConfig, SessionItem } from '../../../types/ipc';
 
 export type Facets = ActivityFilterFacets;
 
@@ -35,20 +35,114 @@ export interface FacetCategoryDescriptor {
   resolvePillLabel: (key: string, facets: Facets | null) => string;
 }
 
-function clientCategory(en: boolean): FacetCategoryDescriptor {
+const STATUS_CONFIG: Record<string, { label: I18nKey; desc: I18nKey; dotClass: string }> = {
+  success: { label: 'activityFilterSuccess', desc: 'activityFilterSuccessDesc', dotClass: 'bg-[var(--studio-badge-success-dot)]' },
+  failed: { label: 'activityFilterFailedStatus', desc: 'activityFilterFailedDesc', dotClass: 'bg-[var(--studio-badge-error-dot)]' },
+  pending: { label: 'activityPending', desc: 'activityFilterPendingDesc', dotClass: 'bg-[var(--studio-badge-active-dot)] studio-dot-gentle' },
+  retried: { label: 'activityFilterRetried', desc: 'activityFilterRetriedDesc', dotClass: 'bg-[var(--studio-badge-warning-dot)]' },
+};
+
+const SOURCE_LABELS: Record<string, { label: string; desc: I18nKey }> = {
+  vscode: { label: 'VS Code', desc: 'activityFilterExtensionDesc' },
+  app: { label: 'Antigravity App', desc: 'activityFilterAppDesc' },
+  ide: { label: 'Antigravity IDE', desc: 'activityFilterIdeDesc' },
+  cli: { label: 'Antigravity CLI', desc: 'activityFilterCliDesc' },
+  cursor: { label: 'Cursor', desc: 'activityFilterEditorDesc' },
+  windsurf: { label: 'Windsurf', desc: 'activityFilterEditorDesc' },
+};
+
+function getModelFamily(modelId: string): { name: string; badgeClass: string } {
+  const lower = modelId.toLowerCase();
+  if (lower.includes('gemini')) {
+    return { name: 'Gemini', badgeClass: 'studio-badge-info' };
+  }
+  if (lower.includes('claude')) {
+    return { name: 'Claude', badgeClass: 'studio-badge-warning' };
+  }
+  if (lower.includes('gpt') || lower.includes('o1') || lower.includes('o3') || lower.includes('o4') || lower.includes('openai')) {
+    return { name: 'OpenAI', badgeClass: 'studio-badge-success' };
+  }
+  if (lower.includes('deepseek')) {
+    return { name: 'DeepSeek', badgeClass: 'studio-badge-active' };
+  }
+  if (lower.includes('glm')) {
+    return { name: 'GLM', badgeClass: 'studio-badge-info' };
+  }
+  if (lower.includes('qwen')) {
+    return { name: 'Qwen', badgeClass: 'studio-badge-neutral' };
+  }
+  return { name: 'Model', badgeClass: 'studio-badge-neutral' };
+}
+
+/** 深度美化并解析模型选项，彻底消除内部 raw id（如 byok-gemini-4-argon-85033c7b-high）。 */
+function resolveModelPresentation(
+  rawModelId: string,
+  config: AppConfig | null,
+  s: I18nDictionary,
+  capturedLabel = '',
+): { displayName: string; family: { name: string; badgeClass: string }; sourceDesc: string } {
+  const raw = rawModelId.trim();
+  const variant = config?.model_route_variants?.find((item) =>
+    [item.catalog_model_id, item.variant_id, item.runtime_model_id].includes(raw),
+  );
+  const binding = config?.provider_model_bindings?.find((item) =>
+    item.binding_id === (variant?.binding_id || raw) || item.provider_model_id === raw,
+  );
+  const providerName = config?.providers?.find((item) => item.id === binding?.provider_config_id)?.name;
+  const name = readableModelName(raw, capturedLabel || variant?.display_name || binding?.display_name || '', config);
+  const sourceDesc = providerName ? `${providerName} · BYOK` : /^byok-/i.test(raw) || binding
+    ? 'BYOK' : s.activityFilterOfficialChannel;
+  return {
+    displayName: name || s.activityFilterUnknownModel,
+    family: getModelFamily(name),
+    sourceDesc,
+  };
+}
+
+/** 深度美化并解析会话选项，优先使用后端或本地真实标题并折叠子代理。 */
+function resolveSessionPresentation(
+  item: ActivityFilterFacet,
+  sessions: SessionItem[],
+  s: I18nDictionary
+): { title: string; subtitle: string; hasTitle: boolean } {
+  const found = sessions.find((session) => session.id === item.key);
+  const title = item.label?.trim() || found?.title?.trim() || '';
+  const workspace = found?.workspace_name;
+
+  if (title) {
+    return {
+      title,
+      subtitle: workspace
+        ? `${workspace} · ${item.key.slice(0, 8)}...`
+        : `${s.activityFilterSession} · ${item.key.slice(0, 12)}...`,
+      hasTitle: true,
+    };
+  }
+
+  const shortId = item.key.slice(0, 8);
+  return {
+    title: workspace
+      ? `${workspace} · ${s.activityFilterSession} (${shortId})`
+      : `${s.activityFilterUntitledSession} (${shortId})`,
+    subtitle: `ID: ${item.key.slice(0, 18)}...`,
+    hasTitle: false,
+  };
+}
+
+function clientCategory(s: I18nDictionary): FacetCategoryDescriptor {
   return {
     id: 'clients',
     sidebarIcon: <Laptop size={15} />,
-    sidebarLabel: en ? 'Hosts & Clients' : '宿主环境',
-    pillDimLabel: en ? 'Host' : '宿主',
-    headerTitle: en ? 'Host Environments' : '宿主环境',
-    headerSubtitle: en ? 'Filter by connecting IDE, app, or CLI' : 'IDE、CLI 或独立应用',
-    searchPlaceholder: en ? 'Search host client...' : '搜索客户端...',
+    sidebarLabel: s.activityFilterClientTab,
+    pillDimLabel: s.activityFilterHost,
+    headerTitle: s.activityFilterClientTitle,
+    headerSubtitle: s.activityFilterClientHint,
+    searchPlaceholder: s.activityFilterClientSearch,
     resolveEntries: (fc) =>
       (fc.clients || []).map((it) => {
         const info = SOURCE_LABELS[it.key];
         const title = info?.label || it.key;
-        const subtitle = info?.desc || it.key;
+        const subtitle = info?.desc ? s[info.desc] : it.key;
         return {
           key: it.key,
           count: it.count,
@@ -62,19 +156,19 @@ function clientCategory(en: boolean): FacetCategoryDescriptor {
   };
 }
 
-function modelCategory(en: boolean, modelConfig: AppConfig | null): FacetCategoryDescriptor {
+function modelCategory(s: I18nDictionary, modelConfig: AppConfig | null): FacetCategoryDescriptor {
   return {
     id: 'models',
     sidebarIcon: <Cpu size={15} />,
-    sidebarLabel: en ? 'AI Models' : 'AI 模型',
-    pillDimLabel: en ? 'Model' : '模型',
-    headerTitle: en ? 'AI Models' : 'AI 模型',
-    headerSubtitle: en ? 'Filter by model name' : 'Gemini、Claude、DeepSeek 等',
-    searchPlaceholder: en ? 'Search model...' : '搜索模型...',
-    emptyMessage: en ? 'No model records found' : '当前暂无模型调用记录',
+    sidebarLabel: s.activityFilterModels,
+    pillDimLabel: s.activityFilterModel,
+    headerTitle: s.activityFilterModels,
+    headerSubtitle: s.activityFilterModelHint,
+    searchPlaceholder: s.activityFilterModelSearch,
+    emptyMessage: s.activityFilterNoModels,
     resolveEntries: (fc) =>
       (fc.models || []).map((it) => {
-        const meta = resolveModelPresentation(it.key, modelConfig, en, it.label);
+        const meta = resolveModelPresentation(it.key, modelConfig, s, it.label);
         return {
           key: it.key,
           count: it.count,
@@ -88,30 +182,30 @@ function modelCategory(en: boolean, modelConfig: AppConfig | null): FacetCategor
           ),
         };
       }),
-    resolvePillLabel: (k, fc) => resolveModelPresentation(k, modelConfig, en, fc?.models?.find((it) => it.key === k)?.label).displayName,
+    resolvePillLabel: (k, fc) => resolveModelPresentation(k, modelConfig, s, fc?.models?.find((it) => it.key === k)?.label).displayName,
   };
 }
 
-function routeCategory(en: boolean): FacetCategoryDescriptor {
+function routeCategory(s: I18nDictionary): FacetCategoryDescriptor {
   return {
     id: 'routes',
     sidebarIcon: <Network size={15} />,
-    sidebarLabel: en ? 'Providers' : '服务商 / 路由',
-    pillDimLabel: en ? 'Provider' : '服务商',
-    headerTitle: en ? 'Providers & Routes' : '服务商与路由',
-    headerSubtitle: en ? 'Official passthrough or BYOK providers' : '官方直连与第三方服务商',
-    searchPlaceholder: en ? 'Search provider...' : '搜索服务商...',
+    sidebarLabel: s.activityFilterRouteTab,
+    pillDimLabel: s.activityFilterProvider,
+    headerTitle: s.activityFilterRouteTitle,
+    headerSubtitle: s.activityFilterRouteHint,
+    searchPlaceholder: s.activityFilterRouteSearch,
     resolveEntries: (fc) =>
       (fc.routes || []).map((it) => {
         const isOfficial = it.key === '__official_passthrough__';
         const title = isOfficial
-          ? (en ? 'Google Official Direct' : 'Google 官方直连')
+          ? s.activityFilterGoogleRoute
           : it.key === '__unknown_provider__'
-            ? (en ? 'Unknown Provider' : '未知服务商')
+            ? s.activityUnknownProvider
             : it.key;
         const subtitle = isOfficial
-          ? (en ? 'Google Cloud Code API' : '官方直通账号池调度')
-          : (en ? 'BYOK protocol adapter' : '第三方协议转换接入');
+          ? s.activityFilterGoogleHint
+          : s.activityFilterByokHint;
         return {
           key: it.key,
           count: it.count,
@@ -120,7 +214,7 @@ function routeCategory(en: boolean): FacetCategoryDescriptor {
           searchText: `${title} ${it.key}`.toLowerCase(),
           icon: isOfficial ? (
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border studio-badge-active shrink-0">
-              {en ? 'Official' : '官方'}
+              {s.activityFilterOfficial}
             </span>
           ) : (
             <Network size={14} className="text-[var(--md-sys-color-primary)]" />
@@ -129,27 +223,27 @@ function routeCategory(en: boolean): FacetCategoryDescriptor {
       }),
     resolvePillLabel: (k) =>
       k === '__official_passthrough__'
-        ? (en ? 'Official' : '官方直连')
+        ? s.activityFilterOfficialDirect
         : k === '__unknown_provider__'
-          ? (en ? 'Unknown' : '未知服务商')
+          ? s.activityFilterUnknownRoute
           : k,
   };
 }
 
-function sessionCategory(en: boolean, storeSessions: SessionItem[]): FacetCategoryDescriptor {
+function sessionCategory(s: I18nDictionary, storeSessions: SessionItem[]): FacetCategoryDescriptor {
   return {
     id: 'sessions',
     sidebarIcon: <MessageSquare size={15} />,
-    sidebarLabel: en ? 'Sessions' : '关联会话',
-    pillDimLabel: en ? 'Session' : '会话',
-    headerTitle: en ? 'Conversation Sessions' : '关联会话',
-    headerSubtitle: en ? 'Filter logs by workspace session' : '按工作区与会话标题筛选',
-    searchPlaceholder: en ? 'Search session or ID...' : '搜索会话标题或 ID...',
-    emptyMessage: en ? 'No session records found' : '当前暂无会话记录',
+    sidebarLabel: s.activityFilterSessionTab,
+    pillDimLabel: s.activityFilterSession,
+    headerTitle: s.activityFilterSessionTitle,
+    headerSubtitle: s.activityFilterSessionHint,
+    searchPlaceholder: s.activityFilterSessionSearch,
+    emptyMessage: s.activityFilterNoSessions,
     resolveEntries: (fc) => {
       const mapped = (fc.sessions || []).map((it) => ({
         facet: it,
-        meta: resolveSessionPresentation(it, storeSessions, en),
+        meta: resolveSessionPresentation(it, storeSessions, s),
       }));
       mapped.sort((a, b) => {
         if (a.meta.hasTitle !== b.meta.hasTitle) return a.meta.hasTitle ? -1 : 1;
@@ -166,40 +260,42 @@ function sessionCategory(en: boolean, storeSessions: SessionItem[]): FacetCatego
     },
     resolvePillLabel: (k, fc) => {
       const facet = fc?.sessions?.find((item) => item.key === k);
-      return resolveSessionPresentation(facet || { key: k, count: 0 }, storeSessions, en).title;
+      return resolveSessionPresentation(facet || { key: k, count: 0 }, storeSessions, s).title;
     },
   };
 }
 
-function statusCategory(en: boolean): FacetCategoryDescriptor {
+function statusCategory(s: I18nDictionary): FacetCategoryDescriptor {
   return {
     id: 'statuses',
     sidebarIcon: <Activity size={15} />,
-    sidebarLabel: en ? 'Status' : '请求状态',
-    pillDimLabel: en ? 'Status' : '状态',
-    headerTitle: en ? 'Request Status' : '请求状态',
-    headerSubtitle: en ? 'Filter by outcome or retries' : '成功、失败、重试与在途',
-    searchPlaceholder: en ? 'Search status...' : '搜索状态...',
+    sidebarLabel: s.activityFilterStatusTab,
+    pillDimLabel: s.activityFilterStatus,
+    headerTitle: s.activityFilterStatusTitle,
+    headerSubtitle: s.activityFilterStatusHint,
+    searchPlaceholder: s.activityFilterStatusSearch,
     resolveEntries: (fc) =>
       (fc.statuses || []).map((it) => {
         const cfg = STATUS_CONFIG[it.key];
-        const title = cfg?.label || it.key;
+        const title = cfg?.label ? s[cfg.label] : it.key;
+        // 旧版两种语言都能按中文状态名和原始键检索。
+        const searchLabel = cfg?.label ? ZH_DICT[cfg.label] : it.key;
         return {
           key: it.key,
           count: it.count,
           title,
-          subtitle: cfg?.desc,
-          searchText: `${title} ${it.key}`.toLowerCase(),
+          subtitle: cfg?.desc ? s[cfg.desc] : undefined,
+          searchText: `${searchLabel} ${it.key}`.toLowerCase(),
           icon: (
             <span className={clsx('size-2 rounded-full shadow-xs shrink-0', cfg?.dotClass || 'bg-[var(--studio-badge-neutral-dot)]')} />
           ),
         };
       }),
-    resolvePillLabel: (k) => STATUS_CONFIG[k]?.label || k,
+    resolvePillLabel: (k) => STATUS_CONFIG[k]?.label ? s[STATUS_CONFIG[k].label] : k,
   };
 }
 
-function purposeCategory(en: boolean, s: ReturnType<typeof useTranslation>['s']): FacetCategoryDescriptor {
+function purposeCategory(en: boolean, s: I18nDictionary): FacetCategoryDescriptor {
   const purposeLabels = buildCompressionFilterLabels(en);
   return {
     id: 'compressionStates',
@@ -224,15 +320,15 @@ function purposeCategory(en: boolean, s: ReturnType<typeof useTranslation>['s'])
   };
 }
 
-export function useFilterCategories(en: boolean, s: ReturnType<typeof useTranslation>['s']) {
+export function useFilterCategories(en: boolean, s: I18nDictionary) {
   const storeSessions = useSessionStore((state) => state.sessions);
   const modelConfig = useConfigStore((state) => state.config);
   return useMemo(() => [
-    clientCategory(en),
-    modelCategory(en, modelConfig),
-    routeCategory(en),
-    sessionCategory(en, storeSessions),
-    statusCategory(en),
+    clientCategory(s),
+    modelCategory(s, modelConfig),
+    routeCategory(s),
+    sessionCategory(s, storeSessions),
+    statusCategory(s),
     purposeCategory(en, s),
   ], [en, s, modelConfig, storeSessions]);
 }

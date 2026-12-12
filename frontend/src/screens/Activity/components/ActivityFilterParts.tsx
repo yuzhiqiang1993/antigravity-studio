@@ -1,105 +1,11 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
-import type { ActivityFilterFacet, AppConfig, SessionItem } from '../../../types/ipc';
-import { readableModelName } from '../../../domain/model/modelDisplayName';
+import type { I18nDictionary } from '../../../i18n';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 
-export const STATUS_CONFIG: Record<string, { label: string; desc: string; dotClass: string }> = {
-  success: { label: '成功', desc: '正常完成', dotClass: 'bg-[var(--studio-badge-success-dot)]' },
-  failed: { label: '失败', desc: '报错或中断', dotClass: 'bg-[var(--studio-badge-error-dot)]' },
-  pending: { label: '请求中', desc: '正在处理中', dotClass: 'bg-[var(--studio-badge-active-dot)] studio-dot-gentle' },
-  retried: { label: '有重试', desc: '触发过换号重试', dotClass: 'bg-[var(--studio-badge-warning-dot)]' },
-};
-
-export const SOURCE_LABELS: Record<string, { label: string; desc: string }> = {
-  vscode: { label: 'VS Code', desc: '插件扩展' },
-  app: { label: 'Antigravity App', desc: '独立桌面端' },
-  ide: { label: 'Antigravity IDE', desc: '集成开发环境' },
-  cli: { label: 'Antigravity CLI', desc: '终端命令行' },
-  cursor: { label: 'Cursor', desc: '编辑器接入' },
-  windsurf: { label: 'Windsurf', desc: '编辑器接入' },
-};
-
-function getModelFamily(modelId: string): { name: string; badgeClass: string } {
-  const lower = modelId.toLowerCase();
-  if (lower.includes('gemini')) {
-    return { name: 'Gemini', badgeClass: 'studio-badge-info' };
-  }
-  if (lower.includes('claude')) {
-    return { name: 'Claude', badgeClass: 'studio-badge-warning' };
-  }
-  if (lower.includes('gpt') || lower.includes('o1') || lower.includes('o3') || lower.includes('o4') || lower.includes('openai')) {
-    return { name: 'OpenAI', badgeClass: 'studio-badge-success' };
-  }
-  if (lower.includes('deepseek')) {
-    return { name: 'DeepSeek', badgeClass: 'studio-badge-active' };
-  }
-  if (lower.includes('glm')) {
-    return { name: 'GLM', badgeClass: 'studio-badge-info' };
-  }
-  if (lower.includes('qwen')) {
-    return { name: 'Qwen', badgeClass: 'studio-badge-neutral' };
-  }
-  return { name: 'Model', badgeClass: 'studio-badge-neutral' };
-}
-
-/** 深度美化并解析模型选项，彻底消除内部 raw id（如 byok-gemini-4-argon-85033c7b-high）。 */
-export function resolveModelPresentation(
-  rawModelId: string,
-  config: AppConfig | null,
-  en = false,
-  capturedLabel = '',
-): { displayName: string; family: { name: string; badgeClass: string }; sourceDesc: string } {
-  const raw = rawModelId.trim();
-  const variant = config?.model_route_variants?.find((item) =>
-    [item.catalog_model_id, item.variant_id, item.runtime_model_id].includes(raw),
-  );
-  const binding = config?.provider_model_bindings?.find((item) =>
-    item.binding_id === (variant?.binding_id || raw) || item.provider_model_id === raw,
-  );
-  const providerName = config?.providers?.find((item) => item.id === binding?.provider_config_id)?.name;
-  const name = readableModelName(raw, capturedLabel || variant?.display_name || binding?.display_name || '', config);
-  const sourceDesc = providerName ? `${providerName} · BYOK` : /^byok-/i.test(raw) || binding
-    ? 'BYOK' : (en ? 'Official' : '官方通道');
-  return {
-    displayName: name || (en ? 'Unknown model' : '未知模型'),
-    family: getModelFamily(name),
-    sourceDesc,
-  };
-}
-
-/** 深度美化并解析会话选项，优先使用后端或本地真实标题并折叠子代理。 */
-export function resolveSessionPresentation(
-  item: ActivityFilterFacet,
-  sessions: SessionItem[],
-  en = false
-): { title: string; subtitle: string; hasTitle: boolean } {
-  const found = sessions.find((s) => s.id === item.key);
-  const title = item.label?.trim() || found?.title?.trim() || '';
-  const workspace = found?.workspace_name;
-
-  if (title) {
-    return {
-      title,
-      subtitle: workspace
-        ? `${workspace} · ${item.key.slice(0, 8)}...`
-        : `${en ? 'Session' : '会话'} · ${item.key.slice(0, 12)}...`,
-      hasTitle: true,
-    };
-  }
-
-  const shortId = item.key.slice(0, 8);
-  return {
-    title: workspace
-      ? `${workspace} · ${en ? 'Session' : '会话'} (${shortId})`
-      : `${en ? 'Session' : '未命名会话'} (${shortId})`,
-    subtitle: `ID: ${item.key.slice(0, 18)}...`,
-    hasTitle: false,
-  };
-}
-
-export interface SidebarTabItemProps {
+interface SidebarTabItemProps {
   active: boolean;
   onClick: () => void;
   icon: React.ReactNode;
@@ -139,7 +45,8 @@ export const SidebarTabItem: React.FC<SidebarTabItemProps> = ({ active, onClick,
   </button>
 );
 
-export interface CategoryHeaderProps {
+interface CategoryHeaderProps {
+  s: I18nDictionary;
   title: string;
   subtitle: string;
   search: string;
@@ -152,6 +59,7 @@ export interface CategoryHeaderProps {
 }
 
 export const CategoryHeader: React.FC<CategoryHeaderProps> = ({
+  s,
   title,
   subtitle,
   search,
@@ -175,7 +83,7 @@ export const CategoryHeader: React.FC<CategoryHeaderProps> = ({
             onClick={onSelectAll}
             className="text-[11px] text-[var(--studio-text-accent)] hover:underline cursor-pointer font-medium"
           >
-            全选
+            {s.activityModelLatencyFilterSelectAll}
           </button>
         )}
         {selectedCount > 0 && (
@@ -184,7 +92,7 @@ export const CategoryHeader: React.FC<CategoryHeaderProps> = ({
             onClick={onClear}
             className="text-[11px] text-[var(--studio-status-destructive)] hover:underline cursor-pointer font-medium"
           >
-            清空本类 ({selectedCount})
+            {fillTemplate(s.activityFilterClearCategory, { count: selectedCount })}
           </button>
         )}
       </div>
@@ -212,7 +120,7 @@ export const CategoryHeader: React.FC<CategoryHeaderProps> = ({
   </div>
 );
 
-export interface FacetItemRowProps {
+interface FacetItemRowProps {
   checked: boolean;
   onToggle: () => void;
   icon?: React.ReactNode;
@@ -265,7 +173,7 @@ export const FacetItemRow: React.FC<FacetItemRowProps> = ({ checked, onToggle, i
   </div>
 );
 
-export const EmptyFacetHint: React.FC<{ message?: string }> = ({ message = '暂无匹配项' }) => (
+export const EmptyFacetHint: React.FC<{ message: string }> = ({ message }) => (
   <div className="py-8 flex flex-col items-center justify-center text-xs text-[var(--studio-text-muted)] gap-1">
     <span>{message}</span>
   </div>
