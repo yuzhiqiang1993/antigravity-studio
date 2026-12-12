@@ -6,7 +6,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { formatQuotaPercent, maskEmail } from '../../../domain/quota/types';
 import {
   isRelayTokenInvalid,
-  relayAccountPercent,
+  relayAccountPercents,
   relayCandidateRank,
   type RelayCandidateContext,
 } from '../../../domain/quota/accountPoolRelayLogic';
@@ -286,8 +286,7 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
         const included = !invalidToken && !excludedIDs.has(account.id);
         const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
         const rank = relayCandidateRank(account, relayContext, primaryStandbyID);
-        const geminiPercent = relayAccountPercent(account, snapshot, 'gemini');
-        const claudePercent = relayAccountPercent(account, snapshot, 'claude');
+        const { gemini, claude } = relayAccountPercents(snapshot);
         return (
           <div
             key={account.id}
@@ -332,8 +331,8 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
               size="sm"
               title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
             />
-            <QuotaPill label="Gemini" percent={geminiPercent} />
-            {hasClaudeAccounts && <QuotaPill label="Claude" percent={claudePercent} />}
+            <QuotaPill label="Gemini" percent={gemini} />
+            {hasClaudeAccounts && <QuotaPill label="Claude" percent={claude} />}
             <RankBadge rank={rank} />
           </div>
         );

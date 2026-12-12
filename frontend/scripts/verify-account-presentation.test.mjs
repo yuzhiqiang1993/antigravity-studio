@@ -1,6 +1,9 @@
 import { test, expect } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { relayAccountPercents } from '../src/domain/quota/accountPoolRelayLogic.ts';
+import { calculatePoolQuotaSummaries } from '../src/domain/quota/poolQuotaAggregator.ts';
+import { buildAccountQuotaDisplay } from '../src/tray/trayDispatchHelpers.tsx';
 import { ZH_DICT } from '../src/i18n/lookup.ts';
 import { AccountCardItem } from '../src/screens/Accounts/components/AccountCardItem.tsx';
 import { RingQuotaMatrixBlock } from '../src/screens/Accounts/cards/AccountQuotaViews.tsx';
@@ -26,6 +29,25 @@ test('5 小时额度受周额度限制时显示剩余时间，缺失重置时间
   const reset = Math.floor(Date.now() / 1000) + 26 * 3600 + 1800;
   expect(render(reset)).toContain('待周重置 (1 天 2 小时)');
   expect(render(undefined)).not.toContain('待周重置 ()');
+});
+
+test('候选、池汇总和托盘同时读取分组及模型中分开的真实额度窗口', () => {
+  const account = { id: 'a', has_usable_credential: true };
+  const five = { id: 'five', family: 'gemini', window: '5h', remainingFraction: 0.8 };
+  const weekly = { id: 'week', family: 'gemini', window: 'weekly', remainingFraction: 0 };
+  const group = { family: 'gemini', buckets: [five] };
+  const copy = { dispatch: { fiveHourPrefix: '5h', weeklyPrefix: '周' } };
+  for (const snapshot of [
+    { groups: [group, { family: 'gemini', buckets: [weekly] }] },
+    { groups: [group], models: [weekly, { ...five, remainingFraction: 0.01 }] },
+  ]) {
+    expect(relayAccountPercents(snapshot).gemini).toBe(0);
+    const [summary] = calculatePoolQuotaSummaries([account], { a: snapshot }, new Set());
+    expect(summary.fiveHour.overallPercentage).toBe(80);
+    expect(summary.weekly.overallPercentage).toBe(0);
+    expect(summary.effectiveCapacity.overallPercentage).toBe(0);
+    expect(buildAccountQuotaDisplay(account, snapshot, copy).text).toBe('5h 80% · 周 0%');
+  }
 });
 
 test('账号徽标仅统计当前模型组正在工作的会话，同一粘性会话只计一次', () => {

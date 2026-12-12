@@ -6,7 +6,7 @@
  * - `./accountAnomaly.ts`                            —— 卡片基础枚举与异常诊断（重导出保持兼容）
  */
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
-import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
+import { familyQuotaBuckets, representativeQuotaWindows } from './quotaBuckets.ts';
 import {
   clampQuotaPercent2,
   isQuotaTrulyExhausted,
@@ -148,11 +148,10 @@ function summarizeWindow(
 }
 
 /** 单模型族池配额聚合 */
-export function aggregateFamilyQuota(
+function aggregateFamilyQuota(
   family: string,
   label: string,
-  accounts: AccountInfo[],
-  quotas: Record<string, AccountQuotaSnapshot>,
+  memberGroups: QuotaGroup[][],
 ): PoolFamilyQuotaSummary | null {
   let fiveHourRemainingSum = 0;
   let fiveHourValidAccounts = 0;
@@ -169,30 +168,8 @@ export function aggregateFamilyQuota(
   let effectiveExhaustedAccounts = 0;
   let effectiveFullAccounts = 0;
 
-  const targetFamily = family.toLowerCase();
-
-  for (const acc of accounts) {
-    const snapshot = quotas[acc.id];
-    if (!snapshot || snapshot.isForbidden || snapshot.isError) continue;
-
-    const groups = snapshot.groups || [];
-    let fiveHourBucket: ModelQuotaInfo | null = null;
-    let weeklyBucket: ModelQuotaInfo | null = null;
-
-    if (groups.length > 0) {
-      fiveHourBucket = lowestQuota(familyQuotaBuckets(groups, targetFamily, '5h'));
-      weeklyBucket = lowestQuota(familyQuotaBuckets(groups, targetFamily, 'weekly'));
-    } else {
-      const familyModels = (snapshot.models || []).filter(
-        (m) =>
-          !m.disabled &&
-          ((m.family || '').toLowerCase() === targetFamily ||
-            m.id.toLowerCase().includes(targetFamily)),
-      );
-      fiveHourBucket = lowestQuota(familyModels.filter((b) => b.window === '5h'));
-      weeklyBucket = lowestQuota(familyModels.filter((b) => b.window === 'weekly'));
-    }
-
+  for (const groups of memberGroups) {
+    const { fiveHour: fiveHourBucket, weekly: weeklyBucket } = representativeQuotaWindows(groups, family);
     const hasValidFiveHour = isValidQuotaItem(fiveHourBucket);
     const hasValidWeekly = isValidQuotaItem(weeklyBucket);
 
@@ -260,13 +237,13 @@ export function calculatePoolQuotaSummaries(
   quotas: Record<string, AccountQuotaSnapshot>,
   excludedAccountIds: Set<string>,
 ): PoolFamilyQuotaSummary[] {
-  const members = accounts.filter((acc) =>
-    isAccountPoolMember(acc, quotas[acc.id], excludedAccountIds),
-  );
+  const memberGroups = accounts
+    .filter((acc) => isAccountPoolMember(acc, quotas[acc.id], excludedAccountIds))
+    .map((acc) => normalizedDisplayGroups(quotas[acc.id]));
   const result: PoolFamilyQuotaSummary[] = [];
-  const gemini = aggregateFamilyQuota('gemini', 'Gemini', members, quotas);
+  const gemini = aggregateFamilyQuota('gemini', 'Gemini', memberGroups);
   if (gemini) result.push(gemini);
-  const claude = aggregateFamilyQuota('claude', 'Claude', members, quotas);
+  const claude = aggregateFamilyQuota('claude', 'Claude', memberGroups);
   if (claude) result.push(claude);
   return result;
 }

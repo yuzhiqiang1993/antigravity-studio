@@ -4,6 +4,7 @@ import {
   normalizedDisplayGroups,
   resolveQuotaPercent,
 } from './types.ts';
+import { representativeQuotaWindows } from './quotaBuckets.ts';
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 
@@ -43,31 +44,18 @@ export interface RelayCandidateContext {
   candidateMinPercent: number;
 }
 
-function familyBuckets(
-  snapshot: AccountQuotaSnapshot | undefined,
-  family: 'gemini' | 'claude',
-  window?: '5h' | 'weekly'
-) {
-  const buckets =
-    normalizedDisplayGroups(snapshot).find(
-      (group) => (group.family || '').toLowerCase() === family
-    )?.buckets || [];
-  return window ? buckets.filter((bucket) => bucket.window === window) : buckets;
-}
-
-function percentOf(buckets: ReturnType<typeof familyBuckets>): number | null {
-  if (buckets.length === 0) return null;
-  return Math.min(...buckets.map((bucket) => resolveQuotaPercent(bucket)));
-}
-
-export function relayAccountPercent(
-  _account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  family: SchedulingGroup
-): number | null {
-  if (!snapshot || snapshot.isForbidden || snapshot.isError) return null;
-  if (family === 'claude' && !isPaidTier(resolveAccountTier(snapshot))) return null;
-  return percentOf(familyBuckets(snapshot, family));
+export function relayAccountPercents(snapshot: AccountQuotaSnapshot | undefined) {
+  if (!snapshot || snapshot.isForbidden || snapshot.isError) return { gemini: null, claude: null };
+  const groups = normalizedDisplayGroups(snapshot);
+  const remaining = (family: SchedulingGroup) => {
+    const { fiveHour, weekly } = representativeQuotaWindows(groups, family);
+    if (!fiveHour && !weekly) return null;
+    return Math.min(fiveHour ? resolveQuotaPercent(fiveHour) : 100, weekly ? resolveQuotaPercent(weekly) : 100);
+  };
+  return {
+    gemini: remaining('gemini'),
+    claude: isPaidTier(resolveAccountTier(snapshot)) ? remaining('claude') : null,
+  };
 }
 
 export function isRelayTokenInvalid(
