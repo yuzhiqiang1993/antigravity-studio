@@ -288,13 +288,9 @@ function RouteAndUsage(props: ActivityDetailedRowContentProps) {
   const { item, meta, showModelOnFirstRow, showSpineOrDot } = props;
   const hasModelRoute = Boolean(item.displayModel || meta.activeModel);
   const showModelInSecondRow = !showModelOnFirstRow && hasModelRoute;
-  const showSecondRow =
-    showModelInSecondRow ||
-    Boolean(item.strategyLabel || meta.accountLabel) ||
-    meta.hasAnyUsage ||
-    meta.hasFirstToken ||
-    meta.hasTps;
-  if (!showSecondRow) return null;
+  const hasRoute = Boolean(item.strategyLabel || meta.accountLabel);
+  const showUsage = meta.hasAnyUsage || meta.hasFirstToken || meta.hasTps;
+  if (!showModelInSecondRow && !hasRoute && !showUsage) return null;
   return (
     <div
       className={`mt-1.5 flex flex-col @[780px]:flex-row @[780px]:items-center @[780px]:justify-between gap-y-1 @[780px]:gap-x-3 min-w-0 font-mono text-[12.5px] tabular-nums ${
@@ -304,83 +300,59 @@ function RouteAndUsage(props: ActivityDetailedRowContentProps) {
       <div className="flex items-center flex-wrap @[780px]:flex-nowrap gap-x-1.5 gap-y-0.5 min-w-0 flex-1 overflow-hidden">
         {showModelInSecondRow && <ModelRoute {...props} />}
 
-        {(item.strategyLabel || meta.accountLabel) && (
+        {showModelInSecondRow && hasRoute && (
+          <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+        )}
+        {item.strategyLabel && (
+          <span className="font-sans text-[12px] font-semibold px-2 py-[0.5px] rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_52%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_86%,var(--md-sys-color-outline-variant)_14%)] text-[var(--studio-text-primary)] shrink-0">
+            {item.strategyLabel}
+          </span>
+        )}
+        {meta.accountLabel && (
           <>
-            {showModelInSecondRow && (
-              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+            {meta.showRelayedHost && (
+              <>
+                <StudioTooltip
+                  position="above"
+                  maxWidth={520}
+                  className="min-w-[24px] shrink-[99] overflow-hidden"
+                  text={buildDetailedAccountTooltip(item, item.hostAccount || '')}
+                >
+                  <span className="truncate text-[var(--studio-text-tertiary)]">
+                    {item.hostAccount}
+                  </span>
+                </StudioTooltip>
+                <span className="text-[var(--studio-text-muted)] shrink-0">→</span>
+              </>
             )}
-            {item.strategyLabel && (
-              <span className="font-sans text-[12px] font-semibold px-2 py-[0.5px] rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_52%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_86%,var(--md-sys-color-outline-variant)_14%)] text-[var(--studio-text-primary)] shrink-0">
-                {item.strategyLabel}
+            <StudioTooltip
+              position="above"
+              maxWidth={520}
+              className={meta.showRelayedHost
+                ? 'shrink-0 max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[460px] overflow-hidden'
+                : 'shrink-0 max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden'}
+              text={buildDetailedAccountTooltip(item, meta.accountLabel)}
+            >
+              <span
+                className={`truncate font-semibold ${
+                  item.isOfficial ? 'text-[var(--studio-status-success)]' : 'text-[var(--studio-text-primary)]'
+                }`}
+              >
+                {meta.accountLabel}
               </span>
-            )}
-            {meta.accountLabel && (
-              meta.showRelayedHost ? (
-                <>
-                  <StudioTooltip
-                    position="above"
-                    maxWidth={520}
-                    className="min-w-[24px] shrink-[99] overflow-hidden"
-                    text={buildDetailedAccountTooltip(item, item.hostAccount || '')}
-                  >
-                    <span className="truncate text-[var(--studio-text-tertiary)]">
-                      {item.hostAccount}
-                    </span>
-                  </StudioTooltip>
-                  <span className="text-[var(--studio-text-muted)] shrink-0">→</span>
-                  <StudioTooltip
-                    position="above"
-                    maxWidth={520}
-                    className="shrink-0 max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[460px] overflow-hidden"
-                    text={buildDetailedAccountTooltip(item, meta.accountLabel)}
-                  >
-                    <span
-                      className={`truncate font-semibold ${
-                        item.isOfficial ? 'text-[var(--studio-status-success)]' : 'text-[var(--studio-text-primary)]'
-                      }`}
-                    >
-                      {meta.accountLabel}
-                    </span>
-                  </StudioTooltip>
-                  {item.isOfficial && (item.routedAccountId || item.routedAccountRaw) && (
-                    <ResolvedAccountTierBadge
-                      accountId={item.routedAccountId}
-                      email={item.routedAccountRaw}
-                      size="xs"
-                    />
-                  )}
-                </>
-              ) : (
-                <>
-                  <StudioTooltip
-                    position="above"
-                    maxWidth={520}
-                    className="shrink-0 max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden"
-                    text={buildDetailedAccountTooltip(item, meta.accountLabel)}
-                  >
-                    <span
-                      className={`truncate font-semibold ${
-                        item.isOfficial ? 'text-[var(--studio-status-success)]' : 'text-[var(--studio-text-primary)]'
-                      }`}
-                    >
-                      {meta.accountLabel}
-                    </span>
-                  </StudioTooltip>
-                  {item.isOfficial && (item.routedAccountId || item.routedAccountRaw) && (
-                    <ResolvedAccountTierBadge
-                      accountId={item.routedAccountId}
-                      email={item.routedAccountRaw}
-                      size="xs"
-                    />
-                  )}
-                </>
-              )
+            </StudioTooltip>
+            {item.isOfficial && (item.routedAccountId || item.routedAccountRaw) && (
+              <ResolvedAccountTierBadge
+                accountId={item.routedAccountId}
+                email={item.routedAccountRaw}
+                size="xs"
+              />
             )}
           </>
         )}
       </div>
 
-      {(meta.hasAnyUsage || meta.hasFirstToken || meta.hasTps) && <UsageCells {...props} />}
+      {showUsage && <UsageCells {...props} />}
     </div>
   );
 }
