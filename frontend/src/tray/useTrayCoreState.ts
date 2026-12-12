@@ -1,55 +1,68 @@
-import { useCallback, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { useThemeStore } from '../stores/useThemeStore';
 import type { AppConfig } from '../types';
+import { countLiveInFlightSessions } from '../domain/update/updatePresentation';
+import { DEFAULT_GATEWAY_PORT } from '../utils/gatewayPort';
 import { normalizeRelayConfig } from '../domain/quota/accountPoolRelayLogic';
 import { enforceTransparentViewport } from './transparentViewport';
 
 const DEFAULT_RELAY_CONFIG = normalizeRelayConfig();
 
-type SummarySnapshot = Awaited<ReturnType<typeof StudioApi.getSummary>>;
-
 export interface UseTrayCoreStateOptions {
-  mountedRef: MutableRefObject<boolean>;
+  mountedRef: RefObject<boolean>;
 }
 
-function useTrayProxyState() {
+function useTrayProxyState(mountedRef: RefObject<boolean>) {
+  const versions = useRef({ summary: 0, proxy: 0, sessions: 0, window: 0 });
   const [proxyRunning, setProxyRunning] = useState<boolean>(false);
   const proxyRunningRef = useRef<boolean>(false);
-  const [proxyPort, setProxyPort] = useState<number>(8321);
+  const [proxyPort, setProxyPort] = useState(DEFAULT_GATEWAY_PORT);
   const [inFlightCount, setInFlightCount] = useState<number>(0);
   const [windowVisible, setWindowVisible] = useState<boolean>(false);
 
-  const applySummaryBase = useCallback((summary: SummarySnapshot | null | undefined) => {
-    if (!summary) return;
-    const running = Boolean(summary.is_running);
+  const applyProxy = useCallback((running: boolean, port?: number) => {
     proxyRunningRef.current = running;
     setProxyRunning(running);
-    if (typeof summary.proxy_port === 'number' && summary.proxy_port > 0) {
-      setProxyPort(summary.proxy_port);
-    }
-    if (typeof summary.active_reqs === 'number') {
+    if (typeof port === 'number' && port > 0) setProxyPort(port);
+  }, []);
+
+  const applyProxyStatusEvent = useCallback((event: { isRunning?: boolean; is_running?: boolean; port?: number }) => {
+    if (!event) return;
+    versions.current.proxy++;
+    applyProxy(Boolean(event.is_running ?? event.isRunning), event.port);
+  }, [applyProxy]);
+
+  const applyActiveSessions = useCallback((sessions: readonly unknown[]) => {
+    versions.current.sessions++;
+    setInFlightCount(countLiveInFlightSessions(sessions));
+  }, []);
+
+  const markWindowHidden = useCallback(() => {
+    versions.current.window++;
+    setWindowVisible(false);
+  }, []);
+
+  const fetchSummary = useCallback(async () => {
+    const request = ++versions.current.summary;
+    const { proxy, sessions, window: windowVersion } = versions.current;
+    const summary = await StudioApi.getSummary().catch(() => null);
+    if (!summary || !mountedRef.current || request !== versions.current.summary) return null;
+
+    // 各类事件只更新自己的字段，较早发出的摘要仍可补齐其他信息。
+    if (proxy === versions.current.proxy) applyProxy(Boolean(summary.is_running), summary.proxy_port);
+    if (sessions === versions.current.sessions && typeof summary.active_reqs === 'number') {
       setInFlightCount(Math.max(0, summary.active_reqs));
     }
-    if (typeof summary.window_visible === 'boolean') {
+    if (windowVersion === versions.current.window && typeof summary.window_visible === 'boolean') {
       setWindowVisible(summary.window_visible);
     }
-  }, []);
-
-  const applyProxyStatusEvent = useCallback((evt: unknown) => {
-    if (!evt) return;
-    const raw = evt as { isRunning?: boolean; is_running?: boolean; port?: number };
-    const running = Boolean(raw.is_running ?? raw.isRunning);
-    proxyRunningRef.current = running;
-    setProxyRunning(running);
-    if (typeof raw.port === 'number' && raw.port > 0) {
-      setProxyPort(raw.port);
-    }
-  }, []);
+    return summary;
+  }, [applyProxy, mountedRef]);
 
   return {
-    proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, setInFlightCount,
-    windowVisible, setWindowVisible, applySummaryBase, applyProxyStatusEvent,
+    proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, applyActiveSessions,
+    windowVisible, markWindowHidden, fetchSummary, applyProxyStatusEvent,
   };
 }
 
@@ -65,9 +78,9 @@ export function releaseTraySubscriptions(unsubs: ReadonlyArray<() => void>) {
 
 export function useTrayCoreState({ mountedRef }: UseTrayCoreStateOptions) {
   const {
-    proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, setInFlightCount,
-    windowVisible, setWindowVisible, applySummaryBase, applyProxyStatusEvent,
-  } = useTrayProxyState();
+    proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, applyActiveSessions,
+    windowVisible, markWindowHidden, fetchSummary, applyProxyStatusEvent,
+  } = useTrayProxyState(mountedRef);
 
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const appConfigRef = useRef<AppConfig | null>(null);
@@ -121,7 +134,7 @@ export function useTrayCoreState({ mountedRef }: UseTrayCoreStateOptions) {
         await StudioApi.setLightweightMode(nextEnabled);
         if (appConfigRef.current?.lightweight_mode !== nextEnabled) await fetchLatestConfig();
         if (mountedRef.current && nextEnabled && appConfigRef.current?.lightweight_mode) {
-          setWindowVisible(false);
+          markWindowHidden();
         }
       } catch {
         await fetchLatestConfig();
@@ -130,7 +143,7 @@ export function useTrayCoreState({ mountedRef }: UseTrayCoreStateOptions) {
         if (mountedRef.current) setLightweightSaving(false);
       }
     },
-    [fetchLatestConfig, mountedRef, setWindowVisible]
+    [fetchLatestConfig, mountedRef, markWindowHidden]
   );
 
   const handleQuitApp = useCallback(() => {
@@ -142,7 +155,7 @@ export function useTrayCoreState({ mountedRef }: UseTrayCoreStateOptions) {
   return {
     proxyPort,
     inFlightCount,
-    setInFlightCount,
+    applyActiveSessions,
     windowVisible,
     appConfig,
     appConfigRef,
@@ -152,7 +165,7 @@ export function useTrayCoreState({ mountedRef }: UseTrayCoreStateOptions) {
     isOnline,
     applyAppConfig,
     fetchLatestConfig,
-    applySummaryBase,
+    fetchSummary,
     applyProxyStatusEvent,
     handleToggleLightweight,
     handleQuitApp,

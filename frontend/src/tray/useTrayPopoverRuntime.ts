@@ -91,11 +91,11 @@ function useUsageData(activeTab: TrayMainTab) {
   return { timeRange, setTimeRange, ...display, refreshUsage, scheduleUsageRefresh };
 }
 
-function useSyncPopover({ applySummaryBase, fetchLatestConfig }: ReturnType<typeof useTrayCoreState>) {
+function useSyncPopover({ fetchSummary, fetchLatestConfig }: ReturnType<typeof useTrayCoreState>) {
   return useCallback(() => {
     const accounts = useAccountStore.getState();
     const overview = useOverviewStore.getState();
-    void StudioApi.getSummary().then(applySummaryBase).catch(() => {});
+    void fetchSummary();
     void overview.fetchOverviewData();
     void overview.fetchHostActiveEmails().catch(() => {});
     void overview.fetchRecentLogs();
@@ -103,11 +103,11 @@ function useSyncPopover({ applySummaryBase, fetchLatestConfig }: ReturnType<type
     void accounts.fetchQuotas();
     void fetchLatestConfig();
     void useUpdateStore.getState().syncFromSnapshot().catch(() => {});
-  }, [applySummaryBase, fetchLatestConfig]);
+  }, [fetchSummary, fetchLatestConfig]);
 }
 
 function usePopoverEvents(core: ReturnType<typeof useTrayCoreState>, scheduleUsageRefresh: () => void) {
-  const { applyAppConfig, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
+  const { applyAppConfig, applyProxyStatusEvent, applyActiveSessions, fetchLatestConfig } = core;
   useEffect(() => {
     const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
@@ -132,7 +132,7 @@ function usePopoverEvents(core: ReturnType<typeof useTrayCoreState>, scheduleUsa
       }),
       StudioEvents.onActiveSessions((sessions) => {
         if (isTrayDocumentHidden() || !Array.isArray(sessions)) return;
-        setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
+        applyActiveSessions(sessions);
         useInFlightSessionStore.getState().setActiveSessions(sessions);
       }),
       StudioEvents.onAccountPoolServingChanged(() => {
@@ -153,21 +153,18 @@ function usePopoverEvents(core: ReturnType<typeof useTrayCoreState>, scheduleUsa
       }),
     ];
     return () => releaseTraySubscriptions(unsubs);
-  }, [applyAppConfig, applyProxyStatusEvent, fetchLatestConfig, setInFlightCount, scheduleUsageRefresh]);
+  }, [applyAppConfig, applyProxyStatusEvent, fetchLatestConfig, applyActiveSessions, scheduleUsageRefresh]);
 }
 
 export function useTrayPopoverRuntime() {
   const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
 
   const [activeTab, setActiveTab] = useState<TrayMainTab>(readInitialTab);
-  const syncAllCoreStateRef = useRef<() => void>(() => {});
-
-  const handleWindowSync = useCallback(() => {
-    syncAllCoreStateRef.current();
-  }, []);
-
   const { language, isDark, mountedRef } = useTrayWindowLifecycle({
-    onSync: handleWindowSync,
+    onSync: () => {
+      syncAllCoreState();
+      usage.refreshUsage();
+    },
     throttleMs: 500,
   });
 
@@ -175,10 +172,6 @@ export function useTrayPopoverRuntime() {
   const dispatch = useDispatchData(core.appConfig);
   const usage = useUsageData(activeTab);
   const syncAllCoreState = useSyncPopover(core);
-  syncAllCoreStateRef.current = () => {
-    syncAllCoreState();
-    usage.refreshUsage();
-  };
 
   useEffect(syncAllCoreState, [syncAllCoreState]);
   usePopoverEvents(core, usage.scheduleUsageRefresh);
