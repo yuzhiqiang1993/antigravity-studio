@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'bun:test';
 import { act } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AccountEmailCopyButton } from '../src/screens/Accounts/cards/AccountCardActionButtons';
 import { createHookRenderer } from './react-hook-harness.mjs';
 import { useCopyFeedback } from '../src/hooks/useCopyFeedback';
 import { copyTextToClipboard } from '../src/utils/clipboard';
@@ -36,6 +38,36 @@ test('fallback selects the entire payload and removes the temporary field even w
   assert.equal(await copyTextToClipboard('fixture', 'copied'), false);
   assert.equal(field, null);
   assert.equal(useNotificationStore.getState().notice.kind, 'ERROR');
+});
+
+test('account email stays masked in the button and tooltip until explicitly copied', async () => {
+  const copyValue = 'private@example.invalid';
+  const displayEmail = 'pri***@example.invalid';
+  const writes = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    writeText: async (value) => {
+      if (writes.length) throw new Error('denied');
+      writes.push(value);
+    },
+  } });
+  let tooltip;
+  function Probe() {
+    tooltip = AccountEmailCopyButton({ displayEmail, copyValue });
+    return null;
+  }
+  await renderHook(Probe);
+  const button = tooltip.props.children;
+  const html = renderToStaticMarkup(button);
+  assert.ok(html.includes(displayEmail) && tooltip.props.text.includes(displayEmail));
+  assert.ok(!html.includes(copyValue) && !tooltip.props.text.includes(copyValue));
+  assert.deepEqual(writes, []);
+  await act(async () => button.props.onClick());
+  assert.deepEqual(writes, [copyValue]);
+  assert.equal(useNotificationStore.getState().notice.kind, 'SUCCESS');
+  assert.notEqual(renderToStaticMarkup(tooltip.props.children), html);
+  await act(async () => tooltip.props.children.props.onClick());
+  assert.equal(useNotificationStore.getState().notice.kind, 'ERROR');
+  assert.equal(renderToStaticMarkup(tooltip.props.children), html);
 });
 
 test('feedback only confirms the latest successful clipboard write', async () => {

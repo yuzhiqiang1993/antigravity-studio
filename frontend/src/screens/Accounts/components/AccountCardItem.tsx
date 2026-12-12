@@ -22,7 +22,6 @@ export interface AccountCardHandlers {
   onCopyToken: (acc: AccountInfo) => void;
   onDelete: (acc: AccountInfo) => void;
   onTogglePin: (accountId: string) => void;
-  onCopyEmail: (acc: AccountInfo) => void;
   onConfigureProxy: (acc: AccountInfo) => void;
   onWake: (accountId: string) => void;
   onManageTags: (acc: AccountInfo) => void;
@@ -174,7 +173,6 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onCopyToken: () => handlers.onCopyToken(acc),
     onDelete: () => handlers.onDelete(acc),
     onTogglePin: () => handlers.onTogglePin(acc.id),
-    onCopyEmail: () => handlers.onCopyEmail(acc),
     onConfigureProxy: () => handlers.onConfigureProxy(acc),
     onWake: () => handlers.onWake(acc.id),
     onManageTags: () => handlers.onManageTags(acc),

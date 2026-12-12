@@ -4,6 +4,7 @@ import type { Animation, Interaction } from 'react-useanimations';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { useTranslation } from '../../../i18n';
 
 /** 卡片操作按钮 */
 export const CardActionButton: React.FC<{
@@ -101,30 +102,23 @@ export const CardActionButton: React.FC<{
   return <StudioTooltip text={tooltip}>{buttonElement}</StudioTooltip>;
 };
 
-/** 账号邮箱复制微按钮（全视图与精简视图共用：悬停显露复制提示，点击即刻反馈） */
+/** 卡片与提示仅展示脱敏文本，用户点击时复制原始邮箱。 */
 export const AccountEmailCopyButton: React.FC<{
   displayEmail: string;
-  customNote?: string | null;
-  tooltip: string;
-  onCopy?: () => void;
+  copyValue: string;
   compact?: boolean;
-}> = ({ displayEmail, customNote, tooltip, onCopy, compact = false }) => {
-  const { copiedKey, markCopied } = useCopyFeedback<'email'>(1200);
+}> = ({ displayEmail, copyValue, compact = false }) => {
+  const { t, s } = useTranslation();
+  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(1200);
   const copied = copiedKey === 'email';
-
-  const handleClick = () => {
-    onCopy?.();
-    markCopied('email');
-  };
-
-  const trimmedNote = customNote?.trim() ?? '';
+  const tooltip = t('accountsEmailTooltip', { email: displayEmail });
   const iconSize = compact ? 10.5 : 11.5;
 
   return (
     <StudioTooltip text={tooltip} position="below">
       <button
         type="button"
-        onClick={handleClick}
+        onClick={() => void triggerCopy('email', copyValue, s.accountsEmailCopiedNotice)}
         className="group/email flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 -ml-1 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
       >
         <span
@@ -133,14 +127,6 @@ export const AccountEmailCopyButton: React.FC<{
         >
           {displayEmail}
         </span>
-        {trimmedNote !== '' && (
-          <span
-            className={`${compact ? 'hidden truncate text-[11px] sm:inline' : 'truncate text-[12px]'} font-medium`}
-            style={{ color: 'var(--studio-text-secondary, #334155)' }}
-          >
-            ({trimmedNote})
-          </span>
-        )}
         <span
           aria-hidden="true"
           className={`inline-flex shrink-0 items-center transition-opacity duration-150 ${

@@ -358,7 +358,6 @@ export interface AccountCardActions {
   onCopyToken: () => void;
   onDelete: () => void;
   onTogglePin?: (() => void) | null;
-  onCopyEmail?: () => void;
   onConfigureProxy?: (() => void) | null;
   onNavigateToSession?: ((sessionId: string) => void) | null;
   onManageTags?: (() => void) | null;

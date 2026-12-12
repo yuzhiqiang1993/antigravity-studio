@@ -231,7 +231,6 @@ export function useAccountCommands(
     handleCleanInvalidAccounts,
     handleAccountExport,
     handleCopyToken,
-    handleCopyEmail,
   } = useAccountActions({
     isPrivacyMode,
     exportMode,
@@ -241,7 +240,7 @@ export function useAccountCommands(
   });
   return {
     handleRefreshSingleAccount, handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount,
-    handleSaveAccountNote, handleDeleteAccountNote, handleTogglePin, handleCopyEmail, handleRefreshAllQuotas,
+    handleSaveAccountNote, handleDeleteAccountNote, handleTogglePin, handleRefreshAllQuotas,
     exportAccountCount, handleCleanInvalidAccounts, handleAccountExport
   };
 }
@@ -253,7 +252,7 @@ export function useCardHandlers(
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
     setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
     setRefreshConfirmTarget, setNoteEditorTarget }: AccountCardDialogBridge,
-  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
+  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleTogglePin }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
   handlersRef.current = {
@@ -272,7 +271,6 @@ export function useCardHandlers(
     onCopyToken: handleCopyToken,
     onDelete: handleDeleteAccount,
     onTogglePin: handleTogglePin,
-    onCopyEmail: handleCopyEmail,
     onConfigureProxy: (acc) => {
       setAccountForProxy(acc);
       setShowProxyModal(true);
@@ -324,7 +322,6 @@ export function useCardHandlers(
     onCopyToken: (acc) => handlersRef.current.onCopyToken(acc),
     onDelete: (acc) => handlersRef.current.onDelete(acc),
     onTogglePin: (id) => handlersRef.current.onTogglePin(id),
-    onCopyEmail: (acc) => handlersRef.current.onCopyEmail(acc),
     onConfigureProxy: (acc) => handlersRef.current.onConfigureProxy(acc),
     onWake: (id) => handlersRef.current.onWake(id),
     onManageTags: (acc) => handlersRef.current.onManageTags(acc),

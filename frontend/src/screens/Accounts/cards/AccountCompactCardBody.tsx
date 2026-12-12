@@ -74,10 +74,10 @@ function renderCompactAnomalyIcon(anomaly: AccountAnomaly, anomalyTone: 'error' 
   return <TriangleAlert size={11} className="shrink-0" />;
 }
 
-function renderCompactIdentity({ actions, vm }: AccountCompactCardBodyProps) {
+function renderCompactIdentity({ vm }: AccountCompactCardBodyProps) {
   const {
     dotTooltip, isAnyActive, isServingNow, primaryColor, isAnomaly, anomalyTone,
-    t, displayEmail, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap,
+    displayEmail, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap,
   } = vm;
   return (
     <div className="flex h-6 w-full items-center justify-between gap-1.5">
@@ -106,8 +106,7 @@ function renderCompactIdentity({ actions, vm }: AccountCompactCardBodyProps) {
 
         <AccountEmailCopyButton
           displayEmail={displayEmail}
-          tooltip={t('accountsEmailTooltip', { email: displayEmail })}
-          onCopy={() => actions.onCopyEmail?.()}
+          copyValue={vm.account.email || vm.account.id}
           compact
         />
       </div>
