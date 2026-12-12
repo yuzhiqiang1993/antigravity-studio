@@ -97,6 +97,7 @@ async function mount(initial = config) {
       for (const binding of bindings) void latest.handleTestSingleModel(binding);
     }),
     testProvider: () => act(async () => { void latest.handleTestProvider(provider.id, [target.binding_id]); }),
+    retryFailed: (models) => act(async () => { void latest.handleRetryFailedModels(provider.id, models); }),
     renderCards: (models = [target]) => renderToStaticMarkup(React.createElement(CustomProviderView, {
       provider,
       models,
@@ -246,6 +247,33 @@ test('切换隐私开关时已有错误的提示、详情和编辑器内联提�
     tip.mockRestore();
     modal.mockRestore();
   }
+});
+
+test('重试中途改地址后旧批次不再汇总，新批次仍能正常报告恢复', async () => {
+  const models = [target, { ...other, provider_config_id: provider.id }];
+  const initial = { ...config, provider_model_bindings: models };
+  const ui = await mount(initial);
+  await ui.retryFailed(models);
+  await act(() => ui.calls[0].resolve(success));
+  assert.equal(ui.connStatus().status, 'SUCCESS');
+  await ui.render({ ...initial, providers: [{ ...provider, base_url: 'https://new.example.invalid/v1' }] });
+  await act(() => ui.calls[1].resolve({ status: 'error' }));
+  assert.equal(ui.connStatus(), undefined);
+  assert.equal(ui.connStatus(other), undefined);
+  assert.equal(useNotificationStore.getState().notice, null);
+  await ui.render(initial);
+  await ui.retryFailed(models);
+  await act(() => ui.calls[2].resolve(success));
+  const changed = [{ ...target, provider_model_id: 'updated' }, models[1]];
+  await ui.render({ ...initial, provider_model_bindings: changed });
+  await act(() => ui.calls[3].resolve(success));
+  assert.equal(ui.connStatus(), undefined);
+  assert.equal(ui.connStatus(other).status, 'SUCCESS');
+  assert.equal(useNotificationStore.getState().notice, null);
+
+  await ui.retryFailed(changed);
+  await act(() => { ui.calls[4].resolve(success); ui.calls[5].resolve(success); });
+  assert.equal(useNotificationStore.getState().notice.message, '全部 2 款异常模型已恢复连通');
 });
 
 test('普通连通性测试防重入、配置变化自动失效且与工具测试互不覆盖', async () => {

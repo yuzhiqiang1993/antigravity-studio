@@ -1475,6 +1475,7 @@ async function main() {
         StudioApi,
         notify: Object.fromEntries(['success', 'warning'].map((kind) =>
           [kind, (message) => notices.push({ kind, message })])),
+        modelStatusesRef: { get current() { return statuses; } },
         setModelTestStatuses: (update) => { statuses = update(statuses); },
         setProviderTestingIds: (update) => { testingIds = update(testingIds); },
         setProviderRetryProgress: (update) => {
