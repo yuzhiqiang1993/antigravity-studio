@@ -59,7 +59,7 @@ func (o *ResponsesReasoningObserver) Observe(chunk NeutralChunk) {
 			return
 		}
 		raw, err := json.Marshal(chunk.RawItem)
-		if err != nil {
+		if err != nil || len(raw) > maxResponsesEncryptedBytes {
 			*o = ResponsesReasoningObserver{disabled: true}
 			return
 		}
@@ -325,6 +325,28 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 		entry.order = c.order
 	}
 
+	// 读取侧与写入侧保持双向唯一：历史中同一工具名+参数出现多次时，无 ID 调用一律跳过回放，
+	// 防止同一密文重复挂载或错绑到未携带推理的同名调用。
+	var sigCounts map[string]int
+	var usedCallIDs map[string]bool
+	if entry != nil {
+		sigCounts = make(map[string]int)
+		usedCallIDs = make(map[string]bool)
+		for _, msg := range req.Messages {
+			if msg.Role != NeutralRoleAssistant {
+				continue
+			}
+			for i := range msg.Contents {
+				block := &msg.Contents[i]
+				if block.Kind != NeutralContentToolCall {
+					continue
+				}
+				sig := responsesCallSignatureHash(block.ToolName, CanonicalJSONString(block.Arguments))
+				sigCounts[sig]++
+			}
+		}
+	}
+
 	for _, msg := range req.Messages {
 		if msg.Role != NeutralRoleAssistant {
 			continue
@@ -338,9 +360,15 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 			args := CanonicalJSONString(block.Arguments)
 			var bundle *ResponsesReasoningBundle
 			if block.ToolCallID == "" || block.syntheticCallID {
-				bundle = entry.byHash[responsesCallSignatureHash(block.ToolName, args)]
-			} else if node := entry.byCallID[block.ToolCallID]; node != nil {
-				bundle = node.bundle
+				sig := responsesCallSignatureHash(block.ToolName, args)
+				if sigCounts[sig] == 1 {
+					bundle = entry.byHash[sig]
+				}
+			} else if !usedCallIDs[block.ToolCallID] {
+				if node := entry.byCallID[block.ToolCallID]; node != nil {
+					bundle = node.bundle
+					usedCallIDs[block.ToolCallID] = true
+				}
 			}
 			if bundle != nil && bundle.ToolName == block.ToolName && bundle.CanonicalArgs == args {
 				block.responsesReplay = &ResponsesReasoningBundle{

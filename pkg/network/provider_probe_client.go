@@ -37,6 +37,30 @@ func ProviderProbeClient(base *http.Client, timeout time.Duration, provider mode
 	return client
 }
 
+// ProviderGenerationClient 为 BYOK 正式生成复制客户端策略，保留底层连接池、代理与超时配置，
+// 默认拦截跨源重定向和 HTTPS 降级，避免对话正文或凭据被自动发送到非预期端点。
+func ProviderGenerationClient(base *http.Client) *http.Client {
+	var client http.Client
+	if base != nil {
+		client = *base
+	}
+	previous := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if previous != nil {
+			if err := previous(req, via); err != nil {
+				return err
+			}
+		} else if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if len(via) > 0 && !sameProviderOrigin(via[len(via)-1].URL, req.URL) {
+			return errors.New("拒绝服务商生成请求跨源重定向或协议降级，请检查供应商端点配置")
+		}
+		return nil
+	}
+	return &client
+}
+
 func probeRequestHasIdentity(r *http.Request) bool {
 	// 自定义端点也可能用签名查询串鉴权，不能只检查重定向后仍可见的 Authorization。
 	return r.URL.User != nil || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" ||

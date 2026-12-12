@@ -75,6 +75,12 @@ func (o *DefaultStreamObserver) observeOpenAIChatFrame(root, effectiveRoot map[s
 		obs.deliversText = true
 		o.appendOutputText(content)
 	}
+	if refusal, ok := delta["refusal"].(string); ok && len(refusal) > 0 {
+		obs.chunkTokens += max(1, len(refusal)/3)
+		obs.hasText = true
+		obs.deliversText = true
+		o.appendOutputText(refusal)
+	}
 	if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
 		obs.chunkTokens += max(1, len(reasoning)/3)
 		obs.hasText = true
@@ -242,6 +248,7 @@ func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[strin
 func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *sseFrameObservation) {
 	switch codec.StringValue(root, "type") {
 	case "response.output_text.delta", "response.output_text.done", "response.refusal.delta", "response.refusal.done",
+		"response.content_part.done",
 		"response.output_item.added", "response.output_item.done", "response.completed", "response.done", "response.incomplete":
 		for _, chunk := range o.responsesText.ObserveText(root) {
 			obs.chunkTokens += max(1, len(chunk.Text)/3)

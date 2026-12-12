@@ -18,7 +18,12 @@ type responsesToolKey struct {
 	value string
 }
 
-// 完成后保留标识与参数，以便和 response.completed 的完整输出去重。
+type stagedReasoningState struct {
+	keys []string
+	item map[string]any
+}
+
+// 完成后保留标识与参数，在终帧核对后再统一交付。
 type responsesStreamTool struct {
 	index         int
 	keys          [3]responsesToolKey
@@ -27,6 +32,8 @@ type responsesStreamTool struct {
 	unfinished    bool
 	argumentsDone bool
 	completed     bool
+	emitted       bool
+	prefixStates  []stagedReasoningState
 }
 
 func (d *ResponsesStreamDecoder) findTool(itemID, callID, name string, outIdx int, terminal bool) (*responsesStreamTool, error) {
@@ -46,6 +53,10 @@ func (d *ResponsesStreamDecoder) findTool(itemID, callID, name string, outIdx in
 			return nil, fmt.Errorf("Responses 流中工具调用超过 %d 个", maxResponsesStreamTools)
 		}
 		tool = &responsesStreamTool{index: len(d.tools)}
+		if !terminal && len(d.pendingStates) > 0 {
+			tool.prefixStates = d.pendingStates
+			d.pendingStates = nil
+		}
 		d.tools = append(d.tools, tool)
 	}
 	for i, key := range keys {
@@ -154,27 +165,186 @@ func (d *ResponsesStreamDecoder) decodeToolEvent(root, item map[string]any, even
 			tool.unfinished = true
 			return nil, nil
 		}
-		return d.finishTool(tool, item)
+		if len(d.pendingStates) > 0 && len(tool.prefixStates) == 0 {
+			tool.prefixStates = d.pendingStates
+			d.pendingStates = nil
+		}
+		if err := d.completeStreamTool(tool, item); err != nil {
+			return nil, err
+		}
+		return nil, nil
 	}
 	return nil, nil
 }
 
-func (d *ResponsesStreamDecoder) finishTool(tool *responsesStreamTool, item map[string]any) ([]NeutralChunk, error) {
+func (d *ResponsesStreamDecoder) completeStreamTool(tool *responsesStreamTool, item map[string]any) error {
 	if status := item["status"]; status != nil && status != "" && status != "completed" {
-		return nil, fmt.Errorf("Responses 工具调用状态未完成")
+		return fmt.Errorf("Responses 工具调用状态未完成")
 	}
 	if err := d.completeToolArgs(tool, item, true); err != nil {
-		return nil, err
+		return err
 	}
 	if tool.completed {
-		return nil, nil
+		return nil
 	}
 	chunk := tool.chunk(NeutralChunkToolCall)
 	if chunk.ToolID == "" || strings.TrimSpace(tool.name) == "" {
-		return nil, fmt.Errorf("Responses 工具调用缺少 ID 或名称")
+		return fmt.Errorf("Responses 工具调用缺少 ID 或名称")
 	}
 	tool.completed = true
-	return []NeutralChunk{chunk}, nil
+	return nil
+}
+
+func (d *ResponsesStreamDecoder) deliverTool(chunks []NeutralChunk, tool *responsesStreamTool, item map[string]any) ([]NeutralChunk, error) {
+	if err := d.completeStreamTool(tool, item); err != nil {
+		return nil, err
+	}
+	if tool.emitted {
+		return chunks, nil
+	}
+	for _, state := range tool.prefixStates {
+		if !d.hasEmittedState(state.keys) {
+			d.markEmittedState(state.keys)
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: state.item})
+		}
+	}
+	tool.prefixStates = nil
+	tool.emitted = true
+	return append(chunks, tool.chunk(NeutralChunkToolCall)), nil
+}
+
+func (d *ResponsesStreamDecoder) hasEmittedTool() bool {
+	for _, tool := range d.tools {
+		if tool.emitted {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *ResponsesStreamDecoder) stageReasoningState(item map[string]any, keys []string) {
+	if d.hasSeenState(keys) {
+		return
+	}
+	d.markSeenState(keys)
+	encrypted := stringValue(item, "encrypted_content")
+	if len(encrypted) > maxResponsesEncryptedBytes || len(d.pendingStates) >= maxResponsesPendingPrefix {
+		return
+	}
+	cloned, size := cloneJSONObjectWithSize(item)
+	if size <= 0 || size > maxResponsesEncryptedBytes || size > maxResponsesObservationBytes-d.stagedStateBytes {
+		return
+	}
+	d.stagedStateBytes += size
+	d.pendingStates = append(d.pendingStates, stagedReasoningState{keys: keys, item: cloned})
+}
+
+// responsesCommentaryReplayItem 为工具调用前的 assistant commentary 消息构造可安全回放的 Responses message 项。
+// 仅保留显式 phase="commentary" 且含非空 output_text 的消息，排除 final_answer 与拒答。
+func responsesCommentaryReplayItem(item map[string]any) map[string]any {
+	if stringValue(item, "type") != "message" || stringValue(item, "phase") != "commentary" {
+		return nil
+	}
+	phase := "commentary"
+	rawContent := arrayValue(item, "content")
+	if len(rawContent) == 0 {
+		return nil
+	}
+	parts := make([]any, 0, len(rawContent))
+	totalTextBytes := 0
+	for _, contentVal := range rawContent {
+		part, ok := contentVal.(map[string]any)
+		if !ok {
+			continue
+		}
+		kind := stringValue(part, "type")
+		if kind == "refusal" {
+			return nil
+		}
+		if kind != "" && kind != "output_text" {
+			continue
+		}
+		text := stringValue(part, "text")
+		if text == "" {
+			continue
+		}
+		totalTextBytes += len(text)
+		if totalTextBytes > maxResponsesEncryptedBytes {
+			return nil
+		}
+		parts = append(parts, map[string]any{"type": "output_text", "text": text})
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	replay := map[string]any{
+		"type":    "message",
+		"role":    "assistant",
+		"content": parts,
+	}
+	if phase != "" {
+		replay["phase"] = phase
+	}
+	if id := stringValue(item, "id"); id != "" {
+		replay["id"] = id
+	}
+	if status := stringValue(item, "status"); status != "" {
+		replay["status"] = status
+	}
+	return replay
+}
+
+func (d *ResponsesStreamDecoder) stageCommentaryItem(item, root map[string]any) {
+	replay := responsesCommentaryReplayItem(item)
+	if replay == nil {
+		return
+	}
+	outIdx := intValueOr(root, -1, "output_index")
+	itemID := stringValue(item, "id")
+	if itemID == "" {
+		itemID = stringValue(root, "item_id")
+	}
+	itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
+	d.stageReasoningState(replay, responsesStateKeys(itemID, outIdx))
+}
+
+func (d *ResponsesStreamDecoder) appendCommentaryItem(chunks []NeutralChunk, item map[string]any, outIdx int) []NeutralChunk {
+	replay := responsesCommentaryReplayItem(item)
+	if replay == nil {
+		return chunks
+	}
+	itemID := stringValue(item, "id")
+	if itemID != "" {
+		if idx, ok := d.itemToIndex[itemID]; ok {
+			outIdx = idx
+		} else if owner := d.indexToItem[outIdx]; owner != "" && owner != itemID {
+			outIdx = -1
+		}
+	}
+	stateKeys := responsesStateKeys(itemID, outIdx)
+	if !d.hasEmittedState(stateKeys) {
+		d.markEmittedState(stateKeys)
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: replay})
+	}
+	return chunks
+}
+
+func (d *ResponsesStreamDecoder) hasEmittedState(keys []string) bool {
+	for _, key := range keys {
+		if d.emittedStates[key] {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *ResponsesStreamDecoder) markEmittedState(keys []string) {
+	if d.emittedStates == nil {
+		d.emittedStates = make(map[string]bool)
+	}
+	for _, key := range keys {
+		d.emittedStates[key] = true
+	}
 }
 
 func (tool *responsesStreamTool) chunk(kind NeutralChunkKind) NeutralChunk {
@@ -307,18 +477,31 @@ func (d *ResponsesStreamDecoder) reserveToolBytes(size int) error {
 
 func (d *ResponsesStreamDecoder) finishRemainingTools(chunks []NeutralChunk, hasOutput bool) ([]NeutralChunk, error) {
 	for _, tool := range d.tools {
+		if tool.emitted {
+			continue
+		}
+		if d.SawRefusal() {
+			// 流中出现拒答且终帧未确认该工具时，放弃暂存工具与前置推理状态。
+			tool.prefixStates = nil
+			continue
+		}
 		if tool.completed {
+			var err error
+			chunks, err = d.deliverTool(chunks, tool, nil)
+			if err != nil {
+				return nil, err
+			}
 			continue
 		}
 		// 兼容省略 output 的终帧，但仍需验证此前收到的完整参数或已显式结束的无参调用。
 		if hasOutput || tool.unfinished || (!tool.argumentsDone && tool.args.Len() == 0) {
 			return nil, fmt.Errorf("Responses 终帧缺少未完成的工具调用")
 		}
-		completed, err := d.finishTool(tool, nil)
+		var err error
+		chunks, err = d.deliverTool(chunks, tool, nil)
 		if err != nil {
 			return nil, err
 		}
-		chunks = append(chunks, completed...)
 	}
 	return chunks, nil
 }

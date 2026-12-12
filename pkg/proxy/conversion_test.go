@@ -325,7 +325,6 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 				for _, chunk := range []codec.NeutralChunk{
 					{Kind: codec.NeutralChunkToolCall, ToolIndex: 2, ToolID: "call_2", ToolName: "empty"},
 					{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_0", ToolName: "lookup", ArgsText: `{"q":"`},
-					{Kind: codec.NeutralChunkToolCall, ToolIndex: 1, ToolID: "call_1", ToolName: "raw", ArgsText: `{"bad":`},
 					{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ArgsText: `zed"}`},
 				} {
 					if frames := encoder.Encode(chunk); len(frames) != 0 {
@@ -335,7 +334,7 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 				var frames []string
 				switch flush {
 				case "tool":
-					for _, index := range []int{2, 0, 1} {
+					for _, index := range []int{2, 0} {
 						toolFrames := encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: index, IsComplete: true})
 						if len(toolFrames) != 1 {
 							t.Fatalf("completed tool %d emitted %d frames", index, len(toolFrames))
@@ -345,11 +344,14 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 				case "completed":
 					reason := "tool_calls"
 					frames = encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkCompleted, FinishReason: &reason})
-					if len(frames) != 3 {
+					if len(frames) != 2 {
 						t.Fatalf("normal completion emitted %d tool frames", len(frames))
 					}
 				}
 				frames = append(frames, encoder.Finish()...)
+				if encoder.Failure() != nil {
+					t.Fatalf("unexpected encoder failure: %v", encoder.Failure())
+				}
 				var calls []string
 				for _, event := range conversionEvents(t, strings.Join(frames, "")) {
 					if cloudCode {
@@ -367,17 +369,29 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 				}
 				want := []string{
 					`{"args":{"q":"zed"},"id":"call_0","name":"lookup"}`,
-					`{"args":{"_raw":"{\"bad\":"},"id":"call_1","name":"raw"}`,
 					`{"args":{},"id":"call_2","name":"empty"}`,
 				}
 				if flush == "tool" {
-					want = []string{want[2], want[0], want[1]}
+					want = []string{want[1], want[0]}
 				}
 				if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 					t.Fatalf("tool calls = %v, want %v", calls, want)
 				}
 				if len(encoder.Finish()) != 0 || len(encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, IsComplete: true})) != 0 {
 					t.Fatal("finished encoder emitted more frames")
+				}
+			})
+		}
+		for _, badArgs := range []string{`{"bad":`, `[]`} {
+			t.Run(fmt.Sprintf("cloudCode=%t/reject_%s", cloudCode, badArgs), func(t *testing.T) {
+				encoder := codec.NewGeminiStreamEncoder(cloudCode)
+				encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_bad", ToolName: "raw", ArgsText: badArgs})
+				reason := "tool_calls"
+				frames := encoder.Encode(codec.NeutralChunk{Kind: codec.NeutralChunkCompleted, FinishReason: &reason})
+				frames = append(frames, encoder.Finish()...)
+				wire := strings.Join(frames, "")
+				if encoder.Failure() == nil || strings.Contains(wire, `"_raw"`) || strings.Contains(wire, `"functionCall"`) {
+					t.Fatalf("expected invalid tool args rejected without _raw, err=%v wire=%s", encoder.Failure(), wire)
 				}
 			})
 		}

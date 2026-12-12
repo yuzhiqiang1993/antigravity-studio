@@ -178,8 +178,7 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	history.updates = slices.Clone(history.updates)
 	preserveUnavailable := len(allowedSet) == 0
 	hasher := newMessagePrefixHasher(req.Messages, opts.NormalizeToolJSON)
-	res.Diagnostics = draft.prefix.compare(neutralPromptPrefix(req, lane, hasher))
-	res.Diagnostics.ResetReason = applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts, hasher.at)
+	resetReason := applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts, hasher.at)
 	draft.lanes = maps.Clone(draft.lanes)
 	if draft.lanes == nil {
 		draft.lanes = make(map[string]promptSessionState)
@@ -208,6 +207,9 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 			res.OfferedTools = allowedSet
 		}
 	}
+	// 在稳定化与 tool_choice 改写完成后采样，确保诊断结果与实际出站报文及权限集合一致。
+	res.Diagnostics = draft.prefix.compare(neutralPromptPrefix(req, lane, opts.ServerLimitsTools, allowedNames, hasher))
+	res.Diagnostics.ResetReason = resetReason
 	res.Applied = true
 	return res
 }

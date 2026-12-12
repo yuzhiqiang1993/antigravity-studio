@@ -63,9 +63,26 @@ func stripBYOKGatewayInternalHeaders(header http.Header) {
 	}
 }
 
-func sendBYOKUpstreamRequest(
-	client *http.Client, r, req *http.Request, route *byok.BYOKRoute, stream bool, googleToken string, sessionID string, isAuxTask bool,
-) (*http.Response, *byokSendError) {
+func isBYOKNonIdentityReplayHeader(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	switch lower {
+	case "accept", "accept-encoding", "accept-language", "content-type", "user-agent",
+		"cache-control", "pragma", "origin", "referer", "dnt", "priority", "date",
+		"x-request-id", "request-id", "x-client-request-id", "client-request-id",
+		"x-correlation-id", "correlation-id", "x-trace-id", "trace-id",
+		"traceparent", "tracestate", "baggage", "x-cloud-trace-context", "x-amzn-trace-id",
+		"idempotency-key", "x-idempotency-key":
+		return true
+	}
+	return strings.HasPrefix(lower, "sec-") ||
+		strings.HasPrefix(lower, "x-b3-") ||
+		strings.HasPrefix(lower, "x-stainless-") ||
+		strings.HasPrefix(lower, "if-")
+}
+
+// buildBYOKOutboundHeaders 按统一规则合成发往 BYOK 上游的基础头，供实际发送与回放身份摘要共用。
+func buildBYOKOutboundHeaders(r *http.Request, route *byok.BYOKRoute, applyDefaults, stream bool) http.Header {
+	header := make(http.Header)
 	if r != nil {
 		extraHopHeaders := collectConnectionHopHeaders(r.Header)
 		// 透传客户端头（剥离逐跳头、代理转发头与网关内部头），再覆盖协议鉴权与 Provider 自定义头
@@ -78,22 +95,40 @@ func sendBYOKUpstreamRequest(
 				continue
 			}
 			for _, v := range vv {
-				req.Header.Add(k, v)
+				header.Add(k, v)
 			}
 		}
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if stream {
-		req.Header.Set("Accept", "text/event-stream")
+	if applyDefaults {
+		header.Set("Content-Type", "application/json")
+		if stream {
+			header.Set("Accept", "text/event-stream")
+		}
 	}
 	// /v1internal 入站携带的是宿主访问官方 Cloud Code 的 OAuth 令牌，禁止透传给 BYOK 上游
 	if r != nil && r.URL != nil && codec.IsCloudCodeEnvelope(r.URL.Path) {
-		req.Header.Del("Authorization")
+		header.Del("Authorization")
 	}
-	byok.ApplyProviderAuth(req.Header, route.Provider)
-	if route.Variant != nil && route.Variant.Fast {
-		// 仅用请求体声明档位，避免 fast 和 priority 两个别名在头与正文之间冲突。
-		req.Header.Del("OpenAI-Service-Tier")
+	if route != nil {
+		byok.ApplyProviderAuth(header, route.Provider)
+		if route.Variant != nil && route.Variant.Fast {
+			// 仅用请求体声明档位，避免 fast 和 priority 两个别名在头与正文之间冲突。
+			header.Del("OpenAI-Service-Tier")
+		}
+	}
+	stripInternalRequestHeaders(header)
+	stripProxyForwardHeaders(header)
+	stripBYOKGatewayInternalHeaders(header)
+	return header
+}
+
+func sendBYOKUpstreamRequest(
+	client *http.Client, r, req *http.Request, route *byok.BYOKRoute, stream bool, googleToken string, sessionID string, isAuxTask bool,
+) (*http.Response, *byokSendError) {
+	for k, vv := range buildBYOKOutboundHeaders(r, route, true, stream) {
+		for _, v := range vv {
+			req.Header.Add(k, v)
+		}
 	}
 	network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
 	stripInternalRequestHeaders(req.Header)

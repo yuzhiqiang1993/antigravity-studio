@@ -156,7 +156,7 @@ func TestResponsesStreamToolEdgeCases(t *testing.T) {
 			}
 		}
 	}
-	if len(tools) != 2 || tools[0].ToolID != "call_2" || tools[0].ArgsText != "{}" || tools[1].ToolID != "call_1" {
+	if len(tools) != 2 || tools[0].ToolID != "call_1" || tools[1].ToolID != "call_2" || tools[1].ArgsText != "{}" {
 		t.Fatalf("unexpected tools = %+v", tools)
 	}
 

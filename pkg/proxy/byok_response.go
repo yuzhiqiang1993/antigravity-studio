@@ -1,12 +1,14 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -33,7 +35,7 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 		prependResponseBody(upstreamResp, snippet)
 	}
 
-	isStreaming := strings.Contains(upstreamResp.Header.Get("Content-Type"), "event-stream")
+	isStreaming := isEventStreamContentType(upstreamResp.Header.Get("Content-Type"))
 
 	if p.imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
 		p.result.statusCode, p.result.metrics = deliverBYOKImageResponse(
@@ -44,11 +46,75 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 
 	// 仅在上游 2xx 时做协议转换；错误响应保持原样透传，便于客户端看到上游原始报错。
 	if p.convertProtocol && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
+		isStreaming = sniffConvertedStreamMode(upstreamResp, isStreaming)
 		p.result.statusCode, p.result.metrics = p.deliverConvertedResponse(upstreamResp, isStreaming)
 		return
 	}
 
 	p.deliverPassthroughResponse(upstreamResp, isStreaming)
+}
+
+func isEventStreamContentType(headerValue string) bool {
+	if mediaType, _, err := mime.ParseMediaType(headerValue); err == nil && mediaType != "" {
+		return strings.EqualFold(mediaType, "text/event-stream")
+	}
+	return strings.Contains(strings.ToLower(headerValue), "event-stream")
+}
+
+// sniffConvertedStreamMode 在协议转换路径上做有界前导字节嗅探，兼容错误标注 Content-Type 的上游响应。
+// 读到首个决定性字节或单次 Read 即返回，不阻塞慢流式响应，并把已读字节无损放回 Body。
+func sniffConvertedStreamMode(resp *http.Response, headerIsStream bool) bool {
+	if resp == nil || resp.Body == nil {
+		return headerIsStream
+	}
+	const maxSniffBytes = 256
+	var peeked []byte
+	buf := make([]byte, maxSniffBytes)
+	for len(peeked) < maxSniffBytes {
+		n, err := resp.Body.Read(buf[:maxSniffBytes-len(peeked)])
+		if n > 0 {
+			peeked = append(peeked, buf[:n]...)
+			if decided, ok := classifySniffedStreamPrefix(peeked); ok {
+				prependResponseBody(resp, peeked)
+				return decided
+			}
+			// 读到首行换行符或单次大块仍未决定时不再继续阻塞等待慢流。
+			if bytes.IndexByte(peeked, '\n') >= 0 || len(peeked) >= 32 {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if len(peeked) > 0 {
+		prependResponseBody(resp, peeked)
+	}
+	return headerIsStream
+}
+
+func classifySniffedStreamPrefix(raw []byte) (isStream bool, decided bool) {
+	trimmed := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	trimmed = bytes.TrimLeft(trimmed, " \t\r\n")
+	if len(trimmed) == 0 {
+		return false, false
+	}
+	switch trimmed[0] {
+	case '{', '[':
+		return false, true
+	case ':':
+		return true, true
+	}
+	lower := bytes.ToLower(trimmed)
+	for _, prefix := range [][]byte{[]byte("data:"), []byte("event:"), []byte("id:"), []byte("retry:")} {
+		if bytes.HasPrefix(lower, prefix) {
+			return true, true
+		}
+		if len(lower) < len(prefix) && bytes.HasPrefix(prefix, lower) {
+			return false, false
+		}
+	}
+	return false, false
 }
 
 var upstreamRepresentationHeaders = []string{

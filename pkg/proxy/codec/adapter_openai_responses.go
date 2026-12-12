@@ -168,27 +168,18 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 			"output":  result.Text,
 		}}, nil
 	}
-
-	role := "user"
 	if message.Role == NeutralRoleAssistant {
-		role = "assistant"
+		return encodeResponsesAssistantMessage(message)
 	}
 
-	reasonings := make([]any, 0, 1)
-	prefixItems := make([]any, 0, 1)
-	toolCalls := make([]any, 0, 1)
-	content := make([]any, 0, 2)
+	content := make([]any, 0, len(message.Contents))
 	for _, block := range message.Contents {
 		switch block.Kind {
 		case NeutralContentText:
 			if block.Text == "" {
 				continue
 			}
-			partType := "input_text"
-			if role == "assistant" {
-				partType = "output_text"
-			}
-			content = append(content, map[string]any{"type": partType, "text": block.Text})
+			content = append(content, map[string]any{"type": "input_text", "text": block.Text})
 		case NeutralContentImage:
 			if block.Data == "" {
 				return nil, fmt.Errorf("Responses 图片缺少可转换的 base64 数据")
@@ -197,33 +188,109 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 				"type":      "input_image",
 				"image_url": fmt.Sprintf("data:%s;base64,%s", block.MimeType, block.Data),
 			})
+		}
+	}
+	if len(content) == 0 {
+		return nil, nil
+	}
+	return []any{map[string]any{"role": "user", "content": content}}, nil
+}
+
+// encodeResponsesAssistantMessage 按原始顺序编码助手的思考、commentary、正文与工具调用，
+// 宿主合并多段 commentary 文本时自动按缓存边界拆回各工具前且不重复发送文本。
+func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
+	reasonings := make([]any, 0, 1)
+	var inboundTexts []string
+	var replayMsgTexts []string
+
+	for _, block := range message.Contents {
+		switch block.Kind {
+		case NeutralContentText:
+			if block.Text != "" {
+				inboundTexts = append(inboundTexts, block.Text)
+			}
 		case NeutralContentThinking:
-			// 可见思考作为 reasoning summary 回放，
-			// 签名只对来源协议有效，不能带到 Responses。
 			if strings.TrimSpace(block.Text) == "" {
 				continue
 			}
 			reasonings = append(reasonings, map[string]any{
-				"type": "reasoning",
-				"summary": []any{
-					map[string]any{"type": "summary_text", "text": block.Text},
-				},
+				"type":    "reasoning",
+				"summary": []any{map[string]any{"type": "summary_text", "text": block.Text}},
 				"content": []any{},
 			})
 		case NeutralContentToolCall:
-			args := CanonicalJSONString(block.Arguments)
-			if replay := block.responsesReplay; message.Role == NeutralRoleAssistant && replay != nil &&
-				replay.CallID == block.ToolCallID && replay.ToolName == block.ToolName && replay.CanonicalArgs == args {
-				// 首个调用的推理在助手正文之前，后续调用各自保留紧邻的前缀。
+			if replay := matchingResponsesReplay(block); replay != nil {
 				for _, item := range replay.PrefixItems {
-					if len(toolCalls) == 0 {
-						prefixItems = append(prefixItems, item)
-					} else {
-						toolCalls = append(toolCalls, item)
+					if text, ok := replayAssistantMessageText(item); ok {
+						replayMsgTexts = append(replayMsgTexts, text)
 					}
 				}
 			}
-			toolCalls = append(toolCalls, map[string]any{
+		}
+	}
+
+	useReplayMessages := false
+	if len(replayMsgTexts) > 0 {
+		if len(inboundTexts) == 0 {
+			useReplayMessages = true
+		} else if _, ok := consumeReplayMessageTexts(inboundTexts, replayMsgTexts); ok {
+			useReplayMessages = true
+		}
+	}
+
+	items := make([]any, 0, len(reasonings)+len(message.Contents)+2)
+	items = append(items, reasonings...)
+
+	pendingContent := make([]any, 0, 2)
+	trailingContent := make([]any, 0, 1)
+	flushContent := func(parts *[]any) {
+		if len(*parts) == 0 {
+			return
+		}
+		items = append(items, map[string]any{"role": "assistant", "content": *parts})
+		*parts = nil
+	}
+	remainingReplay := replayMsgTexts
+	lastToolPos := -1
+	for idx, block := range message.Contents {
+		if block.Kind == NeutralContentToolCall {
+			lastToolPos = idx
+		}
+	}
+
+	for idx, block := range message.Contents {
+		switch block.Kind {
+		case NeutralContentText:
+			if block.Text == "" {
+				continue
+			}
+			text := block.Text
+			if useReplayMessages && len(remainingReplay) > 0 {
+				var consumed int
+				text, consumed = stripReplayPrefixesFromText(text, remainingReplay)
+				remainingReplay = remainingReplay[consumed:]
+				if text == "" {
+					continue
+				}
+				// 合并文本被全部 commentary 剥离后若仍有尾随正文，放到最后一个工具之后。
+				if len(remainingReplay) == 0 && idx < lastToolPos {
+					trailingContent = append(trailingContent, map[string]any{"type": "output_text", "text": text})
+					continue
+				}
+			}
+			pendingContent = append(pendingContent, map[string]any{"type": "output_text", "text": text})
+		case NeutralContentToolCall:
+			args := CanonicalJSONString(block.Arguments)
+			if replay := matchingResponsesReplay(block); replay != nil {
+				for _, item := range replay.PrefixItems {
+					if !useReplayMessages && stringValue(item, "type") == "message" {
+						continue
+					}
+					items = append(items, item)
+				}
+			}
+			flushContent(&pendingContent)
+			items = append(items, map[string]any{
 				"type":      "function_call",
 				"call_id":   block.ToolCallID,
 				"name":      block.ToolName,
@@ -231,15 +298,75 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 			})
 		}
 	}
-
-	items := make([]any, 0, len(reasonings)+len(prefixItems)+1+len(toolCalls))
-	items = append(items, reasonings...)
-	items = append(items, prefixItems...)
-	if len(content) > 0 {
-		items = append(items, map[string]any{"role": role, "content": content})
-	}
-	items = append(items, toolCalls...)
+	flushContent(&pendingContent)
+	flushContent(&trailingContent)
 	return items, nil
+}
+
+func matchingResponsesReplay(block NeutralContent) *ResponsesReasoningBundle {
+	replay := block.responsesReplay
+	if replay == nil {
+		return nil
+	}
+	args := CanonicalJSONString(block.Arguments)
+	if replay.CallID != block.ToolCallID || replay.ToolName != block.ToolName || replay.CanonicalArgs != args {
+		return nil
+	}
+	return replay
+}
+
+func replayAssistantMessageText(item map[string]any) (string, bool) {
+	if stringValue(item, "type") != "message" {
+		return "", false
+	}
+	var b strings.Builder
+	for _, raw := range arrayValue(item, "content") {
+		if part, ok := raw.(map[string]any); ok {
+			if text := stringValue(part, "text"); text != "" {
+				b.WriteString(text)
+			}
+		}
+	}
+	text := strings.TrimSpace(b.String())
+	return text, text != ""
+}
+
+func consumeReplayMessageTexts(inboundTexts, replayTexts []string) (string, bool) {
+	remaining := strings.TrimSpace(strings.Join(inboundTexts, "\n"))
+	for _, seg := range replayTexts {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
+		}
+		remaining = strings.TrimLeft(remaining, " \t\r\n")
+		if !strings.HasPrefix(remaining, seg) {
+			return "", false
+		}
+		remaining = remaining[len(seg):]
+	}
+	return strings.TrimSpace(remaining), true
+}
+
+func stripReplayPrefixesFromText(text string, replayTexts []string) (string, int) {
+	remaining := text
+	consumed := 0
+	for consumed < len(replayTexts) {
+		seg := strings.TrimSpace(replayTexts[consumed])
+		if seg == "" {
+			consumed++
+			continue
+		}
+		trimmed := strings.TrimLeft(remaining, " \t\r\n")
+		if !strings.HasPrefix(trimmed, seg) {
+			break
+		}
+		remaining = trimmed[len(seg):]
+		consumed++
+	}
+	if consumed > 0 {
+		remaining = strings.TrimSpace(remaining)
+	}
+	return remaining, consumed
 }
 
 func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) []any {

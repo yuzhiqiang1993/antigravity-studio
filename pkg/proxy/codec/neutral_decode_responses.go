@@ -11,15 +11,18 @@ import (
 // ResponsesStreamDecoder Responses SSE 有状态解码器。
 type ResponsesStreamDecoder struct {
 	ResponsesTextTracker
-	tools          []*responsesStreamTool
-	toolItems      map[responsesToolKey]*responsesStreamTool
-	toolBytes      int
-	responseID     string
-	sawModel       bool
-	reasoningSeen  map[string]bool
-	reasoningParts []*responsesTextPart
-	stateSeen      map[string]bool
-	usage          *NeutralUsage
+	tools            []*responsesStreamTool
+	toolItems        map[responsesToolKey]*responsesStreamTool
+	toolBytes        int
+	responseID       string
+	sawModel         bool
+	reasoningSeen    map[string]bool
+	reasoningParts   []*responsesTextPart
+	stateSeen        map[string]bool
+	emittedStates    map[string]bool
+	pendingStates    []stagedReasoningState
+	stagedStateBytes int
+	usage            *NeutralUsage
 }
 
 // NewResponsesStreamDecoder 创建解码器。
@@ -28,6 +31,7 @@ func NewResponsesStreamDecoder() *ResponsesStreamDecoder {
 		toolItems:     make(map[responsesToolKey]*responsesStreamTool),
 		reasoningSeen: make(map[string]bool),
 		stateSeen:     make(map[string]bool),
+		emittedStates: make(map[string]bool),
 	}
 }
 
@@ -42,6 +46,9 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	}
 	if _, ok := root["choices"].([]any); ok {
 		return nil, fmt.Errorf("Responses 协议形状不匹配: 收到 Chat Completions choices")
+	}
+	if err := d.checkResponseID(stringValue(root, "response_id")); err != nil {
+		return nil, err
 	}
 	eventType := stringValue(root, "type")
 	if root["error"] != nil {
@@ -71,7 +78,11 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 			return d.decodeToolEvent(root, item, eventType)
 		}
 		if stringValue(item, "type") == "message" {
-			return d.ObserveText(root), nil
+			textChunks := d.ObserveText(root)
+			if eventType == "response.output_item.done" {
+				d.stageCommentaryItem(item, root)
+			}
+			return textChunks, nil
 		}
 		outIdx, ok := intValue(root, "output_index")
 		if !ok {
@@ -86,7 +97,8 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 			chunks = d.appendReasoningItem(chunks, item, itemID, outIdx, false)
 		}
 
-	case "response.output_text.delta", "response.refusal.delta", "response.output_text.done", "response.refusal.done":
+	case "response.output_text.delta", "response.refusal.delta", "response.output_text.done", "response.refusal.done",
+		"response.content_part.done":
 		return d.ObserveText(root), nil
 
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
@@ -141,8 +153,19 @@ func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType s
 			return nil, err
 		}
 		finish = "stop"
-		if len(d.tools) > 0 {
+		if d.hasEmittedTool() {
 			finish = "tool_calls"
+		}
+	} else if !d.SawRefusal() && response["output"] == nil {
+		// 受限结束省略 output 快照时，保留流中已完整完成的工具调用，丢弃未完成项。
+		for _, tool := range d.tools {
+			if tool.emitted || !tool.completed {
+				continue
+			}
+			chunks, err = d.deliverTool(chunks, tool, nil)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if usage, ok := mapValue(response, "usage"); ok {
@@ -291,6 +314,9 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
 				}
 			}
+			if replay := responsesCommentaryReplayItem(item); replay != nil {
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: replay})
+			}
 		case "reasoning":
 			if stringValue(item, "encrypted_content") != "" {
 				pendingReasoning = true
@@ -367,8 +393,10 @@ func (d *ResponsesStreamDecoder) appendReasoningItem(chunks []NeutralChunk, item
 	}
 	if stringValue(item, "encrypted_content") != "" {
 		stateKeys := responsesStateKeys(itemID, outIdx)
-		if !d.hasSeenState(stateKeys) {
-			d.markSeenState(stateKeys)
+		if !terminal {
+			d.stageReasoningState(item, stateKeys)
+		} else if !d.hasEmittedState(stateKeys) {
+			d.markEmittedState(stateKeys)
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
 		}
 	}
@@ -383,8 +411,6 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 	if !ok && response["output"] != nil {
 		return nil, fmt.Errorf("Responses 终帧的 output 不是数组")
 	}
-	var latePrefix bool
-	var prefixOrder []string
 	for outIdx, itemVal := range output {
 		item, ok := itemVal.(map[string]any)
 		if !ok {
@@ -392,39 +418,26 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 		}
 		switch stringValue(item, "type") {
 		case "reasoning":
-			if encrypted := stringValue(item, "encrypted_content"); encrypted != "" && len(prefixOrder) < maxResponsesPendingPrefix {
-				prefixOrder = append(prefixOrder, encrypted)
-			}
-			before := len(chunks)
 			chunks = d.appendReasoningItem(chunks, item, "", outIdx, true)
-			latePrefix = latePrefix || (len(chunks) > before && chunks[before].Kind == NeutralChunkReasoningState)
 		case "function_call":
 			if !normal && stringValue(item, "status") != "completed" {
 				// 丢弃当前调用的前缀，避免误绑到下一次已完成的调用。
-				if len(d.stateSeen) > 0 {
+				if len(d.emittedStates) > 0 {
 					chunks = append(chunks, NeutralChunk{Kind: neutralChunkReplayTool})
 				}
-				latePrefix, prefixOrder = false, nil
 				continue
 			}
 			tool, err := d.findTool(stringValue(item, "id"), stringValue(item, "call_id"), stringValue(item, "name"), outIdx, true)
 			if err != nil {
 				return nil, err
 			}
-			completed, err := d.finishTool(tool, item)
+			chunks, err = d.deliverTool(chunks, tool, item)
 			if err != nil {
 				return nil, err
 			}
-			if latePrefix {
-				if len(completed) == 0 {
-					completed = []NeutralChunk{tool.chunk(neutralChunkReplayTool)}
-				}
-				completed[0].replayOrder = prefixOrder
-			}
-			latePrefix, prefixOrder = false, nil
-			chunks = append(chunks, completed...)
 		case "message":
 			chunks = d.appendMessageText(chunks, item, "", outIdx, true)
+			chunks = d.appendCommentaryItem(chunks, item, outIdx)
 		}
 	}
 	return chunks, nil

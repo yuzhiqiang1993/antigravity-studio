@@ -15,6 +15,12 @@ type ResponsesTextTracker struct {
 	anonymousText map[string]*responsesTextPart
 	itemToIndex   map[string]int
 	indexToItem   map[int]string
+	sawRefusal    bool
+}
+
+// SawRefusal 返回当前流是否观察到非空拒答文本。
+func (d *ResponsesTextTracker) SawRefusal() bool {
+	return d != nil && d.sawRefusal
 }
 
 func (d *ResponsesTextTracker) full() bool {
@@ -44,6 +50,22 @@ func (d *ResponsesTextTracker) ObserveText(root map[string]any) []NeutralChunk {
 		}
 		partIdx, _ := intValue(root, "content_index")
 		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, stringValue(root, field), delta, false)
+
+	case "response.content_part.done":
+		part, ok := mapValue(root, "part")
+		if !ok {
+			return nil
+		}
+		kind := stringValue(part, "type")
+		if kind != "output_text" && kind != "refusal" {
+			return nil
+		}
+		outIdx, ok := intValue(root, "output_index")
+		if !ok {
+			outIdx = -1
+		}
+		partIdx, _ := intValue(root, "content_index")
+		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, responsesMessagePartText(part), false, false)
 
 	case "response.output_item.added", "response.output_item.done":
 		item, _ := mapValue(root, "item")
@@ -157,6 +179,9 @@ func matchUnboundPart(parts []*responsesTextPart, partKey, itemID string, outIdx
 func (d *ResponsesTextTracker) appendTextPart(chunks []NeutralChunk, itemID string, outIdx, partIdx int, kind, text string, delta, terminal bool) []NeutralChunk {
 	if text == "" || d.full() {
 		return chunks
+	}
+	if kind == "refusal" {
+		d.sawRefusal = true
 	}
 	if d.textParts == nil {
 		d.textParts = make(map[string]*responsesTextPart)

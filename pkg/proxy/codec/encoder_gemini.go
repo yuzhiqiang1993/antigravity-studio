@@ -171,6 +171,9 @@ func (e *GeminiStreamEncoder) Finish() []string {
 		return nil
 	}
 	frames := e.flushTools(-1, -1)
+	if e.err != nil {
+		return frames
+	}
 
 	candidates := make([]any, 0, len(e.finishReasons)+1)
 	indexes := e.candidateIndexes()
@@ -267,12 +270,11 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 		if pending.emitted || pending.name == "" {
 			continue
 		}
-		args := map[string]any{}
-		if arguments := pending.arguments.String(); arguments != "" {
-			if err := json.Unmarshal([]byte(arguments), &args); err != nil {
-				// 参数不是合法 JSON 时，以空对象下发并保留原始文本，避免整条流失败
-				args = map[string]any{"_raw": arguments}
-			}
+		args, err := ParseToolArgumentsObject(pending.arguments.String())
+		if err != nil {
+			e.err = fmt.Errorf("工具 %s 参数无效: %w", pending.name, err)
+			e.finished = true
+			return append(frames, e.errorFrames(NeutralChunk{Kind: NeutralChunkError, ErrMessage: e.err.Error(), ErrStatus: 502})...)
 		}
 		functionCall := map[string]any{"name": pending.name, "args": args}
 		if pending.id != "" {
