@@ -305,7 +305,7 @@ func stopHostWatcher(s *StudioService) {
 }
 
 func (s *StudioService) currentHostRunningPIDs(ctx context.Context, ht model.HostType) (bool, []int) {
-	norm := normalizeObservedHostType(ht)
+	norm := model.NormalizeCoreHostType(ht)
 	if norm == "" || norm == model.HostTypeCLI {
 		return false, nil
 	}
@@ -320,7 +320,7 @@ func (s *StudioService) currentHostRunningPIDs(ctx context.Context, ht model.Hos
 		}
 	}
 	for _, h := range s.hostSup.ObservedSnapshot() {
-		if normalizeObservedHostType(h.Type) == norm {
+		if model.NormalizeCoreHostType(h.Type) == norm {
 			pids := hostroute.CloneSortedPIDs(h.PIDs)
 			return h.IsRunning || len(pids) > 0, pids
 		}
@@ -341,7 +341,7 @@ func (s *StudioService) InjectHostProxy(hostType string) (*model.HostProxyToggle
 		return nil, err
 	}
 
-	norm := normalizeObservedHostType(model.HostType(hostType))
+	norm := model.NormalizeCoreHostType(hostType)
 	s.hostRoutes.SetManaged(norm, true)
 	running, pids := s.currentHostRunningPIDs(ctx, model.HostType(hostType))
 
@@ -397,7 +397,7 @@ func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggl
 		return nil, err
 	}
 
-	norm := normalizeObservedHostType(model.HostType(hostType))
+	norm := model.NormalizeCoreHostType(hostType)
 	s.hostRoutes.SetManaged(norm, false)
 	running, pids := s.currentHostRunningPIDs(ctx, model.HostType(hostType))
 
@@ -475,7 +475,7 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	syncHostLaunchConfig(pm, s.configStore)
 	res, err := pm.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil {
-		norm := normalizeObservedHostType(model.HostType(hostType))
+		norm := model.NormalizeCoreHostType(hostType)
 		port := s.gatewayPort()
 		switch action {
 		case "start", "launch", "restart":
@@ -535,8 +535,4 @@ func (s *StudioService) MigrateSharedHostEnvironment() error {
 		})
 	}
 	return err
-}
-
-func normalizeObservedHostType(hostType model.HostType) model.HostType {
-	return model.NormalizeCoreHostType(string(hostType))
 }

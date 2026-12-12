@@ -248,13 +248,9 @@ func IsRemovableHostLaunchInjection(id string) bool {
 }
 
 func normalizeExcludedHostKey(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case string(HostTypeApp):
-		return string(HostTypeApp)
-	case string(HostTypeIDE):
-		return string(HostTypeIDE)
-	case string(HostTypeExtension), string(HostTypeVSCode):
-		return string(HostTypeExtension)
+	switch host := NormalizeCoreHostType(raw); host {
+	case HostTypeApp, HostTypeIDE, HostTypeExtension:
+		return host
 	default:
 		return ""
 	}
@@ -298,7 +294,7 @@ func HostLaunchInjectionExcluded(excluded map[string][]string, hostType HostType
 	if len(excluded) == 0 || !IsRemovableHostLaunchInjection(id) {
 		return false
 	}
-	normHost := normalizeExcludedHostKey(string(hostType))
+	normHost := normalizeExcludedHostKey(hostType)
 	if normHost == "" {
 		return false
 	}

@@ -166,16 +166,9 @@ func hostLaunchCommandWithEnv(executable, endpoint string, inherited []string, e
 	return cmd
 }
 
-func normalizePreviewHostType(hostType model.HostType) model.HostType {
-	if hostType == model.HostTypeVSCode {
-		return model.HostTypeExtension
-	}
-	return hostType
-}
-
 // managedLaunchEndpoint 返回该宿主在当前接管收据下应注入的 CLOUD_CODE_URL。
 func (p *ProcessManager) managedLaunchEndpoint(hostType model.HostType) string {
-	norm := normalizePreviewHostType(hostType)
+	norm := canonicalHostType(hostType)
 	store := p.ownership()
 	receipt, _ := store.ReadLaunchReceipt()
 	if receipt != nil {
@@ -206,7 +199,7 @@ func (p *ProcessManager) PreviewHostLaunchContext(
 	httpsProxyURL string,
 	proxyStatus string,
 ) model.HostLaunchPreview {
-	norm := normalizePreviewHostType(hostType)
+	norm := canonicalHostType(hostType)
 	resolvedDisplay := strings.TrimSpace(httpsProxyURL)
 	if resolvedDisplay == "" {
 		resolvedDisplay = strings.TrimSpace(httpProxyURL)

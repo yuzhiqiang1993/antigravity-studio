@@ -17,11 +17,11 @@ func isHUDHostDirect(s *Deps, ctx context.Context, hostType model.HostType, conv
 	if s == nil {
 		return false
 	}
-	norm := normalizeObservedHostType(hostType)
+	norm := model.NormalizeCoreHostType(hostType)
 	if norm == "" && convID != "" {
 		if clientSrc := latestHUDActivityClientSource(s.ActivityStore, ctx, convID); clientSrc != "" {
 			srcHost, _ := ResolveLocalCandidateHost(clientSrc, "")
-			norm = normalizeObservedHostType(model.HostType(srcHost))
+			norm = model.NormalizeCoreHostType(srcHost)
 		}
 	}
 
@@ -46,7 +46,7 @@ func isHUDHostDirect(s *Deps, ctx context.Context, hostType model.HostType, conv
 
 	if norm != "" {
 		for _, observed := range s.HostSup.ObservedSnapshot() {
-			if observed.IsRunning && normalizeObservedHostType(observed.Type) == norm {
+			if observed.IsRunning && model.NormalizeCoreHostType(observed.Type) == norm {
 				return observed.IntegrationState != model.IntegrationManaged
 			}
 		}
@@ -396,11 +396,11 @@ func resolveDirectHostHUDAccount(
 	if s == nil {
 		return "", nil
 	}
-	norm := normalizeObservedHostType(hostType)
+	norm := model.NormalizeCoreHostType(hostType)
 	if norm == "" && convID != "" {
 		if clientSrc := latestHUDActivityClientSource(s.ActivityStore, ctx, convID); clientSrc != "" {
 			srcHost, _ := ResolveLocalCandidateHost(clientSrc, "")
-			norm = normalizeObservedHostType(model.HostType(srcHost))
+			norm = model.NormalizeCoreHostType(srcHost)
 		}
 	}
 	if norm == "" {
@@ -418,7 +418,7 @@ func resolveDirectHostHUDAccount(
 	seenObserved := false
 	hostRunning := false
 	for _, observed := range s.HostSup.ObservedSnapshot() {
-		if normalizeObservedHostType(observed.Type) != norm {
+		if model.NormalizeCoreHostType(observed.Type) != norm {
 			continue
 		}
 		seenObserved = true

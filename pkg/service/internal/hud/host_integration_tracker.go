@@ -8,10 +8,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
-func normalizeObservedHostType(hostType model.HostType) model.HostType {
-	return model.NormalizeCoreHostType(string(hostType))
-}
-
 func (h *Coordinator) RecordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {
 	if h == nil || len(hosts) == 0 {
 		return
@@ -28,7 +24,7 @@ func (h *Coordinator) RecordObservedHostStatuses(hosts []model.HostDetailedStatu
 		h.hostRestoredAtMs = make(map[model.HostType]int64, 4)
 	}
 	for _, item := range hosts {
-		norm := normalizeObservedHostType(item.Type)
+		norm := model.NormalizeCoreHostType(item.Type)
 		if norm == "" {
 			continue
 		}
@@ -61,7 +57,7 @@ func (h *Coordinator) MarkHostIntegrationState(hostType model.HostType, state mo
 	if h == nil {
 		return
 	}
-	norm := normalizeObservedHostType(hostType)
+	norm := model.NormalizeCoreHostType(hostType)
 	if norm == "" {
 		return
 	}
@@ -93,7 +89,7 @@ func (h *Coordinator) isObservedHostDisconnectedOrDirect(sourceHost string, turn
 	if h == nil {
 		return false
 	}
-	norm := normalizeObservedHostType(model.HostType(sourceHost))
+	norm := model.NormalizeCoreHostType(sourceHost)
 	if norm == "" {
 		return false
 	}
