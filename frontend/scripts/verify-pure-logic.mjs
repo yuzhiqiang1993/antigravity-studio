@@ -107,13 +107,16 @@ async function main() {
   check('path two', geo.appendSmoothSegments([{ x: 0, y: 10 }, { x: 100, y: 20 }]),
     'M 0 10 C 50 10, 50 20, 100 20');
 
-  const pts = geo.buildPlotPoints(3, [0, 50, 100], 200, 20, 200);
+  const { points: pts } = geo.buildTrendPlot([0, 50, 100], 0, 200, 20, 200);
   check('plot count', pts.length, 3);
   close('plot yMin', pts[0].y, 200);
   close('plot yMax', pts[2].y, 20);
   close('plot yMid', pts[1].y, 110);
-  check('plot single x centered', geo.buildPlotPoints(1, [42], 200, 20, 200)[0].x, 100);
-  check('plot all zero', geo.buildPlotPoints(3, [0, 0, 0], 200, 20, 200).map((p) => p.y), [200, 200, 200]);
+  const single = geo.buildTrendPlot([42], 16, 216, 20, 200);
+  check('plot single x centered', single.points[0].x, 116);
+  check('plot single y reflects the only non-zero sample', single.points[0].y, 20);
+  check('plot first peak on ties', geo.buildTrendPlot([1, 3, 3], 0, 200, 20, 200).peakIndex, 1);
+  check('plot all zero', geo.buildTrendPlot([0, 0, 0], 0, 200, 20, 200).points.map((p) => p.y), [200, 200, 200]);
 
   // ---------- downsampleBuckets ----------
   const mk = (i) => ({

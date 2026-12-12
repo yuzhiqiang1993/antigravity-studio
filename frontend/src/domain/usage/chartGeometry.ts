@@ -4,6 +4,8 @@
  * 从渲染层彻底解耦纯数学逻辑，保证高可测性与高内聚。
  */
 
+import { formatTokens } from './usageNumberFormatter.ts';
+
 /**
  * 计算 X 轴可见刻度索引集合。
  *
@@ -87,34 +89,110 @@ export interface PlotPoint {
   index: number;
 }
 
-/**
- * 将桶序列映射为绘图坐标。
- *
- * y 轴按 maxTokens 归一化到
- * [plotBottom, plotTop] 区间，x 轴均匀铺满 plotWidth。
- */
-export function buildPlotPoints(
-  bucketCount: number,
+/** 按同一组样本计算峰值、总量和坐标，单点在绘图区水平居中。 */
+export function buildTrendPlot(
   values: number[],
-  plotWidth: number,
+  plotLeft: number,
+  plotRight: number,
   plotTop: number,
-  plotBottom: number
-): PlotPoint[] {
-  if (bucketCount <= 0 || values.length === 0) return [];
-  const maxValue = Math.max(1, ...values.map((v) => (Number.isFinite(v) ? v : 0)));
-  const stepX = bucketCount > 1 ? plotWidth / (bucketCount - 1) : 0;
-  return values.map((v, idx) => {
-    const safe = Number.isFinite(v) ? Math.max(0, v) : 0;
-    // 单点场景无横向铺开需求，直接落在绘图区底部作为基线锚点
-    if (bucketCount <= 1) {
-      return { x: plotWidth / 2, y: plotBottom, index: idx };
+  plotBottom: number,
+) {
+  let totalTokensInTrend = 0;
+  let peak = 0;
+  let peakIndex: number | null = null;
+  for (const [index, value] of values.entries()) {
+    if (!Number.isFinite(value)) continue;
+    totalTokensInTrend += value;
+    if (value > peak) {
+      peak = value;
+      peakIndex = index;
     }
+  }
+
+  const maxValue = Math.max(1, peak);
+  const stepX = values.length > 1 ? (plotRight - plotLeft) / (values.length - 1) : 0;
+  const points = values.map((value, index) => {
+    const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
     return {
-      x: idx * stepX,
+      x: values.length === 1 ? (plotLeft + plotRight) / 2 : plotLeft + index * stepX,
       y: plotBottom - (safe / maxValue) * (plotBottom - plotTop),
-      index: idx,
+      index,
     };
   });
+  return { points, maxValue, peakIndex: totalTokensInTrend > 0 ? peakIndex : null, totalTokensInTrend };
+}
+
+export interface BadgeLayout {
+  index: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  text: string;
+  isPeak: boolean;
+}
+
+/**
+ * 水平碰撞检测与关键转折点气泡筛选（仅依赖静态目标点 x 坐标，与纵向补间帧解耦）。
+ */
+export function computeTrendBadgeLayouts(params: {
+  points: PlotPoint[];
+  values: number[];
+  peakIndex: number | null;
+  isEnglish: boolean;
+  plotLeft: number;
+  plotRight: number;
+  plotTop: number;
+}): BadgeLayout[] {
+  const { points, values, peakIndex, isEnglish, plotLeft, plotRight, plotTop } = params;
+  if (points.length === 0) return [];
+
+  const activeIndices = values
+    .map((tokens, idx) => ({ idx, tokens }))
+    .filter((item) => item.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens)
+    .map((item) => item.idx);
+
+  const occupiedRanges: { start: number; end: number }[] = [];
+  const result: BadgeLayout[] = [];
+
+  for (const idx of activeIndices) {
+    const pt = points[idx];
+    if (!pt) continue;
+
+    const isPeak = idx === peakIndex;
+    const text = formatTokens(values[idx], isEnglish);
+    const badgeW = Math.max(
+      isPeak ? 50 : 42,
+      Math.round(text.length * (isPeak ? 6.8 : 6.2) + (isPeak ? 14 : 10)),
+    );
+    const badgeH = isPeak ? 20 : 18;
+
+    const badgeLeft = Math.max(plotLeft, Math.min(plotRight - badgeW, pt.x - badgeW / 2));
+    const badgeRight = badgeLeft + badgeW;
+    const clearance = 4;
+    const candidateRange = { start: badgeLeft - clearance, end: badgeRight + clearance };
+
+    const collides = occupiedRanges.some(
+      (r) => candidateRange.start < r.end && candidateRange.end > r.start,
+    );
+
+    if (!collides) {
+      occupiedRanges.push(candidateRange);
+      const badgeTop = Math.max(plotTop, pt.y - badgeH - 8);
+      result.push({
+        index: idx,
+        left: badgeLeft,
+        top: badgeTop,
+        width: badgeW,
+        height: badgeH,
+        text,
+        isPeak,
+      });
+    }
+  }
+
+  return result;
 }
 
 export interface DownsampleableBucket {
