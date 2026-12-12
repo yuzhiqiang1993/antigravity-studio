@@ -173,7 +173,7 @@ export const OutboundProxySettingsCard: React.FC<{
     <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs">
       <div className="flex flex-col gap-1 px-5 py-4">
         <div className="flex items-center gap-2">
-          <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
+          <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
             {icon}
           </span>
           <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{title}</span>

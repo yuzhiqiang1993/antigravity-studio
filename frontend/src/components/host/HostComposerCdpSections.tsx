@@ -55,7 +55,7 @@ export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOve
     if (isBusy) {
       return {
         wrapperClass:
-          'border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_38%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]',
+          'border-[color-mix(in_srgb,var(--md-sys-color-primary)_38%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]',
         hoverClass: 'hover:bg-[var(--md-sys-color-surface-container-high)]',
         statusText: s.composerHudHeaderBusy,
       };
@@ -182,14 +182,14 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
         <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
           <div className="flex h-6 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0" style={{ color: 'var(--studio-text-accent, #075985)' }}>
+              <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
                 <Zap size={15} />
               </span>
               <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
                 {s.composerHudOptimizeModelLabel}
               </span>
             </div>
-            <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[11px] font-medium leading-none text-[var(--studio-text-muted,#4B5B70)]">
+            <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[11px] font-medium leading-none text-[var(--studio-text-muted)]">
               {s.composerHudConcisePolicyBadge}
             </span>
           </div>

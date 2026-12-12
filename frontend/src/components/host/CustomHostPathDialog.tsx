@@ -252,12 +252,12 @@ function HostPathField({
         }
       />
       {!pathInput.trim() && activeDetectedPath && (
-        <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
+        <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success)' }}>
           {s.settingsHostPathUsingDetected}
         </p>
       )}
       {pathStatus === 'valid' && (
-        <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
+        <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success)' }}>
           {s.settingsHostPathValid}
         </p>
       )}
