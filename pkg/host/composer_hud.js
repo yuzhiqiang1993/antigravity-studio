@@ -4891,6 +4891,14 @@
     return out;
   }
 
+  function cleanChipLabel(text) {
+    return text.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function chipToken(idx, label) {
+    return label ? ("[[CHIP_" + idx + ":" + label + "]]") : ("[[CHIP_" + idx + "]]");
+  }
+
   function extractLexicalChipLabel(nodeJSON, fallbackLabel, liveTextContent) {
     var nodeType = nodeJSON && nodeJSON.type ? String(nodeJSON.type) : "";
     if (fallbackLabel) {
@@ -4911,12 +4919,12 @@
       for (var i = 0; i < keys.length; i++) {
         var v = obj[keys[i]];
         if (typeof v === "string" && v.trim() !== "" && v.trim() !== nodeType) {
-          return v.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+          return cleanChipLabel(v);
         }
       }
     }
     if (typeof liveTextContent === "string") {
-      var cleanLive = liveTextContent.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+      var cleanLive = cleanChipLabel(liveTextContent);
       if (cleanLive && cleanLive !== nodeType && cleanLive !== "@contextScopeItemMention") {
         return cleanLive;
       }
@@ -4927,16 +4935,31 @@
   function appendLexicalChipToken(lineParts, chips, key, nodeJSON, domChips, liveTextContent) {
     var idx = chips.length;
     var fallback = domChips && domChips[idx]
-      ? String(domChips[idx].textContent || "").replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim()
+      ? cleanChipLabel(String(domChips[idx].textContent || ""))
       : "";
     var label = extractLexicalChipLabel(nodeJSON, fallback, liveTextContent);
-    var token = label ? ("[[CHIP_" + idx + ":" + label + "]]") : ("[[CHIP_" + idx + "]]");
+    var token = chipToken(idx, label);
     var prev = lineParts.length > 0 ? lineParts[lineParts.length - 1] : "";
     if (prev && !/[\s\n]$/.test(prev)) {
       lineParts.push(" ");
     }
     lineParts.push(token);
     chips.push({ index: idx, key: key || "", label: label, token: token, nodeJSON: cloneJSONValue(nodeJSON) });
+  }
+
+  function appendLexicalText(lineParts, text) {
+    var cleanText = String(text).replace(/[\u200B\uFEFF]/g, "");
+    if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
+      lineParts.push(" ");
+    }
+    lineParts.push(cleanText);
+  }
+
+  function normalizeSerializedPrompt(text) {
+    return text
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
   }
 
   function readLiveLexicalBlocks(editor, liveRoot, domChips, parts) {
@@ -4953,11 +4976,7 @@
           parts.textTemplate = cloneJSONValue(node.exportJSON());
           parts.textTemplate.text = "";
         }
-        var cleanText = String(typeof node.getTextContent === "function" ? node.getTextContent() : "").replace(/[\u200B\uFEFF]/g, "");
-        if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
-          lineParts.push(" ");
-        }
-        lineParts.push(cleanText);
+        appendLexicalText(lineParts, typeof node.getTextContent === "function" ? node.getTextContent() : "");
         return;
       }
       if (t === "linebreak") {
@@ -5048,11 +5067,7 @@
           parts.textTemplate = cloneJSONValue(node);
           parts.textTemplate.text = "";
         }
-        var cleanText = String(node.text || "").replace(/[\u200B\uFEFF]/g, "");
-        if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
-          lineParts.push(" ");
-        }
-        lineParts.push(cleanText);
+        appendLexicalText(lineParts, node.text || "");
         return;
       }
       if (t === "linebreak") {
@@ -5141,13 +5156,8 @@
         return null;
       }
 
-      var fullText = parts.blockLines.join("\n")
-        .replace(/[ \t]+\n/g, "\n")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
-
       return {
-        text: fullText,
+        text: normalizeSerializedPrompt(parts.blockLines.join("\n")),
         chips: parts.chips,
         lexicalSnapshot: {
           stateJSON: stateJSON,
@@ -5177,11 +5187,8 @@
     var chipIndexMap = new Map();
     var records = [];
     for (var i = 0; i < domChips.length; i++) {
-      var label = String(domChips[i].textContent || "")
-        .replace(/[\u200B\uFEFF\]\r\n]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      var token = label ? ("[[CHIP_" + i + ":" + label + "]]") : ("[[CHIP_" + i + "]]");
+      var label = cleanChipLabel(String(domChips[i].textContent || ""));
+      var token = chipToken(i, label);
       chipIndexMap.set(domChips[i], { index: i, label: label, token: token });
       records.push({ index: i, label: label, token: token });
     }
@@ -5231,11 +5238,7 @@
       }
     }
     walkSerialize(inputEl);
-    var serializedText = parts.join("")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
-    return { text: serializedText, chips: records };
+    return { text: normalizeSerializedPrompt(parts.join("")), chips: records };
   }
 
   function normalizeReturnedChipTokens(optimizedText, chips) {
@@ -5486,32 +5489,28 @@
     return ok;
   }
 
-  function tryPasteFallbackOnce(inputEl, text) {
+  function tryPasteFallbackOnce(inputEl, text, lexicalData) {
     if (typeof ClipboardEvent !== "function" || typeof DataTransfer !== "function") {
       return false;
     }
     try {
-      var dt = new DataTransfer();
-      dt.setData("text/plain", text);
-      // 先仅向目标编辑器派发非冒泡 paste，避免同时命中外层 React/宿主的第二个 paste 监听器造成重复粘贴
-      var localEvt = new ClipboardEvent("paste", {
-        bubbles: false,
-        cancelable: true,
-        clipboardData: dt
-      });
-      inputEl.dispatchEvent(localEvt);
-      if (localEvt.defaultPrevented) {
-        return true;
+      var payload = lexicalData ? JSON.stringify(lexicalData) : null;
+      function dispatchPaste(bubbles) {
+        var dt = new DataTransfer();
+        if (lexicalData) {
+          dt.setData("application/x-lexical-editor", payload);
+        }
+        dt.setData("text/plain", text);
+        var evt = new ClipboardEvent("paste", {
+          bubbles: bubbles,
+          cancelable: true,
+          clipboardData: dt
+        });
+        inputEl.dispatchEvent(evt);
+        return Boolean(evt.defaultPrevented);
       }
-      var dtBubble = new DataTransfer();
-      dtBubble.setData("text/plain", text);
-      var bubbleEvt = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dtBubble
-      });
-      inputEl.dispatchEvent(bubbleEvt);
-      return Boolean(bubbleEvt.defaultPrevented);
+      // 先仅向目标编辑器派发非冒泡 paste，避免同时命中外层 React/宿主的第二个 paste 监听器造成重复粘贴
+      return dispatchPaste(false) || dispatchPaste(true);
     } catch (_) {
       return false;
     }
@@ -5779,36 +5778,10 @@
 
   function tryPasteLexicalNodesOnce(inputEl, lexicalEditor, paragraphNodes, plainText) {
     var ns = lexicalEditor && lexicalEditor._config && lexicalEditor._config.namespace;
-    if (!ns || typeof ClipboardEvent !== "function" || typeof DataTransfer !== "function") {
+    if (!ns) {
       return false;
     }
-    try {
-      var payload = JSON.stringify({ namespace: ns, nodes: paragraphNodes });
-      var dt = new DataTransfer();
-      dt.setData("application/x-lexical-editor", payload);
-      dt.setData("text/plain", plainText);
-      var localEvt = new ClipboardEvent("paste", {
-        bubbles: false,
-        cancelable: true,
-        clipboardData: dt
-      });
-      inputEl.dispatchEvent(localEvt);
-      if (localEvt.defaultPrevented) {
-        return true;
-      }
-      var dtBubble = new DataTransfer();
-      dtBubble.setData("application/x-lexical-editor", payload);
-      dtBubble.setData("text/plain", plainText);
-      var bubbleEvt = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dtBubble
-      });
-      inputEl.dispatchEvent(bubbleEvt);
-      return Boolean(bubbleEvt.defaultPrevented);
-    } catch (_) {
-      return false;
-    }
+    return tryPasteFallbackOnce(inputEl, plainText, { namespace: ns, nodes: paragraphNodes });
   }
 
   function indexLiveLexicalNodes(lexicalEditor, activeState, oldTopNodes, mediaKeySet, chips) {
