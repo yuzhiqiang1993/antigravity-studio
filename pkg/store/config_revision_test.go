@@ -142,6 +142,34 @@ func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
 	}
 }
 
+func TestLoadMigratesLegacyGatewayPortButKeepsExplicitChoice(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	if err := os.WriteFile(paths.ConfigFile(), []byte(`{"go_proxy_port":8345}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port := cs.Get().GoProxyPort; port != model.DefaultGoProxyPort {
+		t.Fatalf("unversioned default not migrated: %d", port)
+	}
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.GoProxyPort = previousDefaultGoProxyPort
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := cs.Get()
+	reopened, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Get(); got.GoProxyPort != before.GoProxyPort || got.ConfigRevision != before.ConfigRevision {
+		t.Fatalf("explicit port migrated again: port=%d revision=%d", got.GoProxyPort, got.ConfigRevision)
+	}
+}
+
 func TestLoadMigratesLegacyRelayDefaultsWithoutChangingEnablement(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
 	if err := os.MkdirAll(paths.RootDir(), 0700); err != nil {
@@ -381,7 +409,7 @@ func TestLoadDoesNotPolluteReloadedConfigWithStaleMemorySlots(t *testing.T) {
 	// 用一份需要迁移写盘的新磁盘配置覆盖文件（不含 M955）。
 	fresh := DefaultAppConfig()
 	fresh.ConfigRevision = 2
-	fresh.GoProxyPort = previousDefaultGoProxyPort
+	fresh.QuotaBackgroundIntervalSeconds = 0
 	raw, err := json.Marshal(fresh)
 	if err != nil {
 		t.Fatal(err)

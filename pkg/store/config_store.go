@@ -147,7 +147,8 @@ func (s *ConfigStore) load() error {
 	}
 	migrated = migrated || !reflect.DeepEqual(cfg.AccountPoolRelayConfig, relay)
 	cfg.AccountPoolRelayConfig = relay
-	if cfg.GoProxyPort == previousDefaultGoProxyPort {
+	// 旧默认端口早于 config_revision。已有版本号时，8345 是用户选择或顺延后的实际端口。
+	if cfg.ConfigRevision <= 0 && cfg.GoProxyPort == previousDefaultGoProxyPort {
 		cfg.GoProxyPort = model.DefaultGoProxyPort
 		migrated = true
 	}
