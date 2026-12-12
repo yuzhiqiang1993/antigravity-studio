@@ -296,11 +296,11 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 		softStart := a.softBypassStart
 		a.mu.Unlock()
 
-		if result.StatusCode == 499 || IsNonAccountFailureKind(result.FailureKind) || result.FailureKind == "insufficient_scope" {
+		if result.StatusCode == model.StatusClientClosedRequest || IsNonAccountFailureKind(result.FailureKind) || result.FailureKind == model.RelayFailureInsufficientScope {
 			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 			return
 		}
-		transportFailure := result.FailureKind == "upstream_transport"
+		transportFailure := result.FailureKind == model.RelayFailureUpstreamTransport
 		p.telemetryTracker.RecordObservation(a.accountID, result.DurationMs, result.IsSuccess && !transportFailure, a.group)
 		if transportFailure {
 			// No upstream HTTP response exists: trip the breaker, never infer any denial scope.
@@ -308,7 +308,7 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 				log.Printf("[AccountPool] 账号 %s 连续发生 %d 次上游传输故障，建议检查专属出站代理节点连通性与 TLS 状态", a.accountID, consecutive)
 			}
 			if !skipBreaker {
-				p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, 502, "upstream_transport", gen)
+				p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, 502, model.RelayFailureUpstreamTransport, gen)
 			}
 			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 			p.ScheduleRuntimeStateSave()
@@ -321,10 +321,10 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			}
 			return
 		}
-		if result.FailureKind == "account_unavailable" {
+		if result.FailureKind == model.RelayFailureAccountUnavailable {
 			p.cooldownTracker.RecordForbidden(a.accountID, "", 30*time.Minute)
 		} else if result.StatusCode == 429 {
-			if result.FailureKind == "quota_exhausted" || a.quotaExhausted {
+			if result.FailureKind == model.RelayFailureQuotaExhausted || a.quotaExhausted {
 				if !a.cooldownDeadline.IsZero() {
 					p.cooldownTracker.record429Until(a.accountID, "quota/"+a.quotaScope, a.cooldownDeadline, a.version)
 				} else {
@@ -333,14 +333,14 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			} else {
 				// 短时限流（rate_limited 或未明示的 RESOURCE_EXHAUSTED/429）仅标记模型族短冷却，不写入配额版本锁。
 				cooldown := a.transientCooldown
-				if result.FailureKind == "rate_limited" && a.retryAfter > 0 {
+				if result.FailureKind == model.RelayFailureRateLimited && a.retryAfter > 0 {
 					cooldown = min(a.retryAfter, 5*time.Minute)
 				}
 				p.cooldownTracker.MarkCooldown(a.accountID, cooldown, a.group)
 			}
-		} else if result.FailureKind == "location_unsupported" {
+		} else if result.FailureKind == model.RelayFailureLocationUnsupported {
 			p.MarkCooldown(a.accountID, max(a.transientCooldown, time.Minute))
-		} else if result.FailureKind == "model_unsupported" {
+		} else if result.FailureKind == model.RelayFailureModelUnsupported {
 			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 15*time.Minute)
 		} else if result.StatusCode == 403 {
 			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 30*time.Minute)

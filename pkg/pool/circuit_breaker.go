@@ -186,7 +186,7 @@ func (cb *AccountCircuitBreaker) RecordSoftBypassSuccess(accountID, family strin
 // 这类失败与账号自身配额或可用性无关，不得触发账号断路器失败计数或账号异常标记。
 func IsNonAccountFailureKind(failureKind string) bool {
 	switch strings.TrimSpace(strings.ToLower(failureKind)) {
-	case "context_overflow", "client_cancelled", "downstream_error", "server_overloaded":
+	case model.RelayFailureContextOverflow, model.RelayFailureClientCancelled, model.RelayFailureDownstreamError, model.RelayFailureServerOverloaded:
 		return true
 	default:
 		return false
@@ -196,7 +196,7 @@ func IsNonAccountFailureKind(failureKind string) bool {
 // RecordAttemptFailure 结合 HTTP 状态码与失败归因记录断路器失败计数；
 // 对 context_overflow、客户端取消（499 / client_cancelled）、下游写入失败与服务端全局算力过载显式豁免，防止误判熔断。
 func (cb *AccountCircuitBreaker) RecordAttemptFailure(accountID, family string, statusCode int, failureKind string, generation ...uint64) {
-	if statusCode == 499 || IsNonAccountFailureKind(failureKind) {
+	if statusCode == model.StatusClientClosedRequest || IsNonAccountFailureKind(failureKind) {
 		return
 	}
 	cb.recordFailure(accountID, family, statusCode, strings.TrimSpace(strings.ToLower(failureKind)), generation...)
@@ -209,7 +209,7 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 }
 
 func (cb *AccountCircuitBreaker) recordFailure(accountID, family string, statusCode int, failureKind string, generation ...uint64) {
-	if statusCode == 499 || (statusCode != 429 && (statusCode < 500 || statusCode > 599)) {
+	if statusCode == model.StatusClientClosedRequest || (statusCode != 429 && (statusCode < 500 || statusCode > 599)) {
 		return
 	}
 
@@ -317,7 +317,7 @@ func (cb *AccountCircuitBreaker) CanSoftBypassTransportFailure(accountID, family
 	defer entry.mu.Unlock()
 	return entry.state == model.CircuitBreakerOpen &&
 		time.Now().Before(entry.nextRetryTime) &&
-		entry.lastFailureKind == "upstream_transport"
+		entry.lastFailureKind == model.RelayFailureUpstreamTransport
 }
 
 // IsBlockedByTransportFailure 在同一把锁内判断该账号分组当前是否被断路器拦截，以及是否源于 upstream_transport。
@@ -326,7 +326,7 @@ func (cb *AccountCircuitBreaker) IsBlockedByTransportFailure(accountID, family s
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 	blocked = entry.blockedLocked(time.Now())
-	return blocked, blocked && entry.lastFailureKind == "upstream_transport"
+	return blocked, blocked && entry.lastFailureKind == model.RelayFailureUpstreamTransport
 }
 
 // RemainingOpenWait 返回断路器从 OPEN 转入 HALF_OPEN 所需的剩余等待时间。
