@@ -181,18 +181,18 @@ type CustomModelCheckpointRetryConfig struct {
 }
 
 type ModelCompressionPolicy struct {
-	Enabled                     bool                             `json:"enabled"`
-	CheckpointModel             string                           `json:"checkpoint_model"`
-	Strategy                    string                           `json:"strategy"`
-	MaxOverheadRatio            string                           `json:"max_overhead_ratio"`
-	MovingWindowSize            string                           `json:"moving_window_size"`
-	UseLastPlannerModel         bool                             `json:"use_last_planner_model"`
-	IsSync                      bool                             `json:"is_sync"`
-	MaxUserRequests             int                              `json:"max_user_requests"`
-	IncludeLastUserMessage      bool                             `json:"include_last_user_message"`
-	IncludeConversationLog      bool                             `json:"include_conversation_log"`
-	IncludeRunningTaskSnapshots bool                             `json:"include_running_task_snapshots"`
-	IncludeSubagentSnapshots    bool                             `json:"include_subagent_snapshots"`
+	Enabled                      bool                             `json:"enabled"`
+	CheckpointModel              string                           `json:"checkpoint_model"`
+	Strategy                     string                           `json:"strategy"`
+	MaxOverheadRatio             string                           `json:"max_overhead_ratio"`
+	MovingWindowSize             string                           `json:"moving_window_size"`
+	UseLastPlannerModel          bool                             `json:"use_last_planner_model"`
+	IsSync                       bool                             `json:"is_sync"`
+	MaxUserRequests              int                              `json:"max_user_requests"`
+	IncludeLastUserMessage       bool                             `json:"include_last_user_message"`
+	IncludeConversationLog       bool                             `json:"include_conversation_log"`
+	IncludeRunningTaskSnapshots  bool                             `json:"include_running_task_snapshots"`
+	IncludeSubagentSnapshots     bool                             `json:"include_subagent_snapshots"`
 	IncludeArtifactSnapshots     bool                             `json:"include_artifact_snapshots"`
 	UseModelReportedTokenCount   bool                             `json:"use_model_reported_token_count,omitempty"`
 	SessionSummaryPromptOverride string                           `json:"session_summary_prompt_override,omitempty"`
@@ -225,6 +225,10 @@ type ModelTestRequest struct {
 	CheckTools bool `json:"check_tools,omitempty"`
 	// ToolProbeStream 仅在 CheckTools 开启时让两轮探测使用 SSE。
 	ToolProbeStream bool `json:"tool_probe_stream,omitempty"`
+	// CheckFast 仅对单个支持 Fast 的 BYOK 模型发起真实 Fast 加速档探测（不自动降级）。
+	CheckFast bool `json:"check_fast,omitempty"`
+	// VariantID 可选指定已保存的路由变体（按绑定与变体档位测试）。
+	VariantID string `json:"variant_id,omitempty"`
 }
 
 type ModelTestResult struct {
@@ -234,4 +238,12 @@ type ModelTestResult struct {
 	StatusCode int    `json:"status_code,omitempty"`
 	Error      string `json:"error,omitempty"`
 	Message    string `json:"message,omitempty"`
+	// RequestedServiceTier 探测时申请的服务档位（如 priority）。
+	RequestedServiceTier string `json:"requested_service_tier,omitempty"`
+	// ResponseServiceTier 服务商实际回报的服务档位（如 priority / default）。
+	ResponseServiceTier string `json:"response_service_tier,omitempty"`
+	// ServiceTierStatus 加速档核验结果：confirmed / default / unreported / other。
+	ServiceTierStatus string `json:"service_tier_status,omitempty"`
+	// ReasoningLevel 探测时携带的推理档位（若指定了变体）。
+	ReasoningLevel string `json:"reasoning_level,omitempty"`
 }

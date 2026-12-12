@@ -1084,6 +1084,10 @@ export interface ModelTestRequest {
   check_tools?: boolean;
   /** ToolProbeStream 仅在 CheckTools 开启时让两轮探测使用 SSE。 */
   tool_probe_stream?: boolean;
+  /** CheckFast 仅对单个支持 Fast 的 BYOK 模型发起真实 Fast 加速档探测（不自动降级）。 */
+  check_fast?: boolean;
+  /** VariantID 可选指定已保存的路由变体（按绑定与变体档位测试）。 */
+  variant_id?: string;
 }
 
 export interface ModelTestResult {
@@ -1094,6 +1098,14 @@ export interface ModelTestResult {
   status_code?: number;
   error?: string;
   message?: string;
+  /** RequestedServiceTier 探测时申请的服务档位（如 priority）。 */
+  requested_service_tier?: string;
+  /** ResponseServiceTier 服务商实际回报的服务档位（如 priority / default）。 */
+  response_service_tier?: string;
+  /** ServiceTierStatus 加速档核验结果：confirmed / default / unreported / other。 */
+  service_tier_status?: string;
+  /** ReasoningLevel 探测时携带的推理档位（若指定了变体）。 */
+  reasoning_level?: string;
 }
 
 export interface ModelTokenLimits {
@@ -2574,7 +2586,7 @@ export const StudioService = {
   testAccountProxy(accountID: string, proxyConfig: AccountProxyConfig): Promise<OutboundProxyTestResult | null> {
     return call("StudioService.TestAccountProxy", accountID, proxyConfig);
   },
-  /** TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测。 */
+  /** TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测；CheckFast 核验 Fast 服务档位。 */
   testModelConnection(req: ModelTestRequest): Promise<ModelTestResult | null> {
     return call("StudioService.TestModelConnection", req);
   },

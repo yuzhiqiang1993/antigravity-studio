@@ -30,12 +30,17 @@ export interface ModelTestStatus {
   status: ModelTestStatusKind;
   latencyMs?: number | null;
   error?: string | null;
+  message?: string | null;
   statusCode?: number | null;
+  requestedServiceTier?: string | null;
+  responseServiceTier?: string | null;
+  serviceTierStatus?: string | null;
 }
 
 export type ToolTestStatuses = Record<string, ModelTestStatus>;
+export type FastTestStatuses = Record<string, ModelTestStatus>;
 
-/** 模型连通性或工具调用测试的失败详情。 */
+/** 模型连通性、工具调用或 Fast 档位测试的失败详情。 */
 export interface ModelTestFailureDetail {
   bindingId: string;
   modelName: string;
@@ -43,6 +48,7 @@ export interface ModelTestFailureDetail {
   statusCode?: number;
   latencyMs?: number;
   isToolTest?: boolean;
+  isFastTest?: boolean;
   onRetry?: () => void;
 }
 

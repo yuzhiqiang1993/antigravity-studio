@@ -16,29 +16,11 @@ import (
 
 // ConnectionTester 负责对各模型与服务商发起真实网络探测。
 
-// joinProviderPath 拼接版本化端点，避免 Base URL 已含版本段（如 /v1、/v1/publishers/google、/v4）时出现双前缀。
-func joinProviderPath(baseURL, versionedPath, plainPath string) string {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if HasAPIVersionSegment(base) {
-		return base + plainPath
-	}
-	return base + versionedPath
-}
-
-// probeGenerateURL 优先使用服务商自定义生成地址，并替换 {model}。
-// Gemini 的自定义流式地址在连通性探测时改为非流式 generateContent。
-func probeGenerateURL(provider model.Provider, baseURL, modelID, versionedPath, plainPath string) string {
-	if provider.GenerateEndpoint != nil {
-		ep := strings.TrimSpace(*provider.GenerateEndpoint)
-		if ep != "" {
-			ep = strings.ReplaceAll(ep, "{model}", modelID)
-			if provider.Protocol == model.ProtocolGeminiGenerateContent {
-				ep = strings.ReplaceAll(ep, ":streamGenerateContent", ":generateContent")
-			}
-			return ep
-		}
-	}
-	return joinProviderPath(baseURL, versionedPath, plainPath)
+// ProviderModelProbeOptions 控制单模型连通性探测的可选变体参数（如 Fast 档位与推理档位）。
+type ProviderModelProbeOptions struct {
+	Fast             bool
+	ReasoningLevel   string
+	ReasoningMapping map[string]any
 }
 
 // WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；base 为空时回落默认 Transport。
@@ -114,73 +96,134 @@ func NewProviderModelProbeClient(baseClient *http.Client, provider model.Provide
 
 // TestProviderModelWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）探测自定义 Provider 模型连通性。
 func TestProviderModelWithClient(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
+	return TestProviderModelWithOptions(ctx, provider, modelID, baseClient, ProviderModelProbeOptions{})
+}
+
+// TestProviderModelWithOptions 探测自定义 Provider 模型连通性，并可选核验 Fast 加速档或指定推理档位。
+func TestProviderModelWithOptions(
+	ctx context.Context,
+	provider model.Provider,
+	modelID string,
+	baseClient *http.Client,
+	opts ProviderModelProbeOptions,
+) *model.ModelTestResult {
 	start := time.Now()
 	client, closeIdle := NewProviderModelProbeClient(baseClient, provider)
 	defer closeIdle()
 
-	baseURL := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
-	if baseURL == "" {
+	effectiveProvider := provider
+	if effectiveProvider.Protocol == "" {
+		effectiveProvider.Protocol = model.ProtocolOpenAIChatCompletions
+	}
+	cleanModelID := model.StripContextWindowSuffix(strings.TrimSpace(modelID))
+	reqMethod, reqURL, reqBody, buildErr := providerProbeRequest(effectiveProvider, cleanModelID, opts)
+	if buildErr != nil {
 		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  0,
-			StatusCode: 0,
-			Error:      "服务商未配置有效 Base URL",
+			BindingID:            modelID,
+			Status:               "error",
+			LatencyMs:            0,
+			StatusCode:           0,
+			Error:                buildErr.Error(),
+			RequestedServiceTier: requestedProbeServiceTier(opts),
+			ReasoningLevel:       opts.ReasoningLevel,
 		}
 	}
-
-	reqMethod, reqURL, reqBody := providerProbePayload(provider, baseURL, modelID)
 
 	// 服务账号 JSON 鉴权：换取 access token，并补全 Vertex 项目级地址
-	reqURL, googleToken, err := ResolveGoogleServiceAccountAuth(ctx, client, provider, reqURL)
+	reqURL, googleToken, err := ResolveGoogleServiceAccountAuth(ctx, client, effectiveProvider, reqURL)
 	if err != nil {
 		return &model.ModelTestResult{
-			BindingID: modelID,
-			Status:    "error",
-			LatencyMs: time.Since(start).Milliseconds(),
-			Error:     err.Error(),
+			BindingID:            modelID,
+			Status:               "error",
+			LatencyMs:            time.Since(start).Milliseconds(),
+			Error:                err.Error(),
+			RequestedServiceTier: requestedProbeServiceTier(opts),
+			ReasoningLevel:       opts.ReasoningLevel,
 		}
 	}
-	if modelID == "" {
+	if cleanModelID == "" {
 		reqURL = VertexPublisherModelsEndpoint(reqURL)
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, reqMethod, reqURL, bytes.NewReader(reqBody))
 	if err != nil {
 		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  0,
-			StatusCode: 0,
-			Error:      "构造探测请求失败: " + err.Error(),
+			BindingID:            modelID,
+			Status:               "error",
+			LatencyMs:            0,
+			StatusCode:           0,
+			Error:                "构造探测请求失败: " + err.Error(),
+			RequestedServiceTier: requestedProbeServiceTier(opts),
+			ReasoningLevel:       opts.ReasoningLevel,
 		}
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
-	ApplyProviderHeaders(httpReq.Header, provider)
-	ApplyGoogleBearer(httpReq.Header, provider, googleToken)
+	ApplyProviderHeaders(httpReq.Header, effectiveProvider)
+	if opts.Fast {
+		httpReq.Header.Del("OpenAI-Service-Tier")
+	}
+	ApplyGoogleBearer(httpReq.Header, effectiveProvider, googleToken)
+	httpReq.Header.Set("Accept-Encoding", "identity")
 
 	resp, err := client.Do(httpReq)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  latency,
-			StatusCode: 0,
-			Error:      "网络探测异常: " + err.Error(),
-		}
+		return newModelProbeError(modelID, opts, latency, 0, "网络探测异常: "+err.Error())
 	}
 	defer resp.Body.Close()
 
+	return finalizeProviderModelProbeResponse(effectiveProvider.Protocol, modelID, cleanModelID, opts, resp, latency)
+}
+
+func newModelProbeError(modelID string, opts ProviderModelProbeOptions, latency int64, status int, errMsg string) *model.ModelTestResult {
+	return &model.ModelTestResult{
+		BindingID:            modelID,
+		Status:               "error",
+		LatencyMs:            latency,
+		StatusCode:           status,
+		Error:                errMsg,
+		RequestedServiceTier: requestedProbeServiceTier(opts),
+		ReasoningLevel:       opts.ReasoningLevel,
+	}
+}
+
+func finalizeProviderModelProbeResponse(
+	protocol, modelID, cleanModelID string,
+	opts ProviderModelProbeOptions,
+	resp *http.Response,
+	latency int64,
+) *model.ModelTestResult {
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "success",
-			LatencyMs:  latency,
-			StatusCode: resp.StatusCode,
-			Message:    fmt.Sprintf("HTTP %d OK", resp.StatusCode),
+		result := &model.ModelTestResult{
+			BindingID:            modelID,
+			Status:               "success",
+			LatencyMs:            latency,
+			StatusCode:           resp.StatusCode,
+			Message:              fmt.Sprintf("HTTP %d OK", resp.StatusCode),
+			RequestedServiceTier: requestedProbeServiceTier(opts),
+			ReasoningLevel:       opts.ReasoningLevel,
 		}
+		if cleanModelID == "" {
+			return result
+		}
+		rawBody, readErr := readModelProbeBody(resp)
+		if readErr != nil {
+			result.Status, result.Message, result.Error = "error", "", readErr.Error()
+			return result
+		}
+		parsed, valErr := validateModelProbeResponse(protocol, resp.Header.Get("Content-Type"), rawBody)
+		if valErr != nil {
+			result.Status, result.Message, result.Error = "error", "", valErr.Error()
+			return result
+		}
+		result.ResponseServiceTier = parsed.serviceTier
+		if opts.Fast {
+			tierStatus, tierMsg := classifyFastTierStatus(parsed.serviceTier)
+			result.ServiceTierStatus = tierStatus
+			result.Message = tierMsg
+		}
+		return result
 	}
 
 	rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
@@ -188,70 +231,97 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 	if errText == "" {
 		errText = http.StatusText(resp.StatusCode)
 	}
-	return &model.ModelTestResult{
-		BindingID:  modelID,
-		Status:     "error",
-		LatencyMs:  latency,
-		StatusCode: resp.StatusCode,
-		Error:      fmt.Sprintf("HTTP %d: %s", resp.StatusCode, errText),
-	}
+	return newModelProbeError(modelID, opts, latency, resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, errText))
 }
 
-func providerProbePayload(provider model.Provider, baseURL, modelID string) (string, string, []byte) {
-	var reqURL string
-	var reqMethod string
-	var reqBody []byte
-
-	if modelID != "" {
-		reqMethod = http.MethodPost
-		switch provider.Protocol {
-		case model.ProtocolAnthropicMessages:
-			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1/messages", "/messages")
-			payload := map[string]any{
-				"model":      modelID,
-				"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
-				"max_tokens": 8,
-			}
-			reqBody, _ = json.Marshal(payload)
-
-		case model.ProtocolGeminiGenerateContent:
-			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1beta/models/"+modelID+":generateContent", "/models/"+modelID+":generateContent")
-			payload := map[string]any{
-				"contents": []map[string]any{
-					{"role": "user", "parts": []map[string]string{{"text": "Reply with OK."}}},
-				},
-				"generationConfig": map[string]any{
-					"maxOutputTokens": 8,
-				},
-			}
-			reqBody, _ = json.Marshal(payload)
-
-		case model.ProtocolOpenAIResponses:
-			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1/responses", "/responses")
-			payload := map[string]any{
-				"model":             modelID,
-				"input":             []map[string]string{{"role": "user", "content": "Reply with OK."}},
-				"stream":            false,
-				"max_output_tokens": 8,
-			}
-			reqBody, _ = json.Marshal(payload)
-
-		default: // model.ProtocolOpenAIChatCompletions
-			reqURL = probeGenerateURL(provider, baseURL, modelID, "/v1/chat/completions", "/chat/completions")
-			payload := map[string]any{
-				"model":      modelID,
-				"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
-				"max_tokens": 8,
-				"stream":     false,
-			}
-			reqBody, _ = json.Marshal(payload)
-		}
-	} else {
-		// 仅探测服务商可达性
-		reqMethod = http.MethodGet
-		reqURL = ResolveModelsEndpoint(provider)
+func requestedProbeServiceTier(opts ProviderModelProbeOptions) string {
+	if opts.Fast {
+		return "priority"
 	}
-	return reqMethod, reqURL, reqBody
+	return ""
+}
+
+func providerProbeRequest(provider model.Provider, modelID string, opts ProviderModelProbeOptions) (string, string, []byte, error) {
+	if modelID == "" {
+		reqURL := ResolveModelsEndpoint(provider)
+		if reqURL == "" {
+			return "", "", nil, fmt.Errorf("服务商未配置有效 Base URL")
+		}
+		return http.MethodGet, reqURL, nil, nil
+	}
+
+	reqURL, err := BuildProviderUpstreamURL(provider, modelID, false)
+	if err != nil {
+		return "", "", nil, err
+	}
+	var payload map[string]any
+	switch provider.Protocol {
+	case model.ProtocolAnthropicMessages:
+		payload = map[string]any{
+			"model":      modelID,
+			"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
+			"max_tokens": 16,
+		}
+	case model.ProtocolGeminiGenerateContent:
+		payload = map[string]any{
+			"contents": []map[string]any{
+				{"role": "user", "parts": []map[string]string{{"text": "Reply with OK."}}},
+			},
+			"generationConfig": map[string]any{
+				"maxOutputTokens": 16,
+			},
+		}
+	case model.ProtocolOpenAIResponses:
+		payload = map[string]any{
+			"model":             modelID,
+			"input":             []map[string]string{{"role": "user", "content": "Reply with OK."}},
+			"stream":            false,
+			"store":             false,
+			"max_output_tokens": 16,
+		}
+		if opts.Fast {
+			payload["service_tier"] = "priority"
+		}
+		applyProbeReasoningMapping(provider.Protocol, payload, opts.ReasoningMapping)
+	default: // model.ProtocolOpenAIChatCompletions
+		payload = map[string]any{
+			"model":      modelID,
+			"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
+			"max_tokens": 16,
+			"stream":     false,
+		}
+		if opts.Fast {
+			payload["service_tier"] = "priority"
+		}
+		applyProbeReasoningMapping(provider.Protocol, payload, opts.ReasoningMapping)
+	}
+	reqBody, err := json.Marshal(payload)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("构造探测报文失败: %w", err)
+	}
+	return http.MethodPost, reqURL, reqBody, nil
+}
+
+func applyProbeReasoningMapping(protocol string, payload map[string]any, mapping map[string]any) {
+	if len(mapping) == 0 {
+		return
+	}
+	kind, _ := mapping["kind"].(string)
+	val := mapping["value"]
+	if kind != "effort" {
+		return
+	}
+	effort, _ := val.(string)
+	effort = strings.TrimSpace(effort)
+	if effort == "" {
+		return
+	}
+	switch protocol {
+	case model.ProtocolOpenAIResponses:
+		payload["reasoning"] = map[string]any{"effort": effort}
+	case model.ProtocolOpenAIChatCompletions:
+		payload["reasoning_effort"] = effort
+	}
 }
 
 func TestOfficialModelWithProjectWriter(

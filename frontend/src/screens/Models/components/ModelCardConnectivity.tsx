@@ -5,6 +5,8 @@ import {
   Activity,
   RotateCw,
   Wrench,
+  Zap,
+  AlertTriangle,
 } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
@@ -154,6 +156,153 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure, 
           >
             <Wrench size={12} className="shrink-0" aria-hidden="true" />
             <span className="whitespace-nowrap">{s.modelsTestTools}</span>
+          </button>
+        </StudioTooltip>
+      );
+  }
+}
+
+function fastTierLabel(status: ModelTestStatus, s: I18nDictionary): string {
+  switch (status.serviceTierStatus) {
+    case 'confirmed':
+      return s.modelsFastTestConfirmed;
+    case 'default':
+      return s.modelsFastTestDefaultEcho;
+    case 'other':
+      return fillTemplate(s.modelsFastTestOtherTier, { tier: status.responseServiceTier || 'other' });
+    default:
+      return s.modelsFastTestUnreported;
+  }
+}
+
+function renderFastTierFailure(
+  modelName: string,
+  status: ModelTestStatus,
+  onTest: () => void,
+  onOpenFailure: (() => void) | undefined,
+  s: I18nDictionary,
+  isPrivacyMode: boolean,
+) {
+  const primaryAction = onOpenFailure ?? onTest;
+  const error = maskTextEmails(status.error || s.modelsFastTestFailed, isPrivacyMode);
+  const tooltip = onOpenFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error;
+  const label =
+    status.statusCode && status.statusCode > 0 && (status.statusCode < 200 || status.statusCode >= 300)
+      ? `${status.statusCode} ${s.modelsFastTestFailed}`
+      : s.modelsFastTestFailed;
+  return (
+    <div
+      className="inline-flex h-[26px] max-w-full shrink-0 items-center overflow-hidden rounded-lg border"
+      style={{
+        backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+        borderColor: 'var(--studio-badge-error-border)',
+        color: 'var(--studio-badge-error-fg, #7F1D1D)',
+      }}
+    >
+      <StudioTooltip text={tooltip} position="above">
+        <button
+          type="button"
+          onClick={primaryAction}
+          aria-haspopup={onOpenFailure ? 'dialog' : undefined}
+          aria-label={`${s.modelsFastTestFailed} · ${modelName} · ${s.modelsFastTestFailureDetails}`}
+          className="inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 px-2 text-xs font-medium transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
+        >
+          <AlertCircle size={12.5} className="shrink-0" aria-hidden="true" />
+          <span className="truncate whitespace-nowrap">{label}</span>
+        </button>
+      </StudioTooltip>
+      <span aria-hidden="true" className="h-3.5 w-px shrink-0" style={{ backgroundColor: 'var(--studio-badge-error-border)' }} />
+      <StudioTooltip text={s.modelsRetryFastTestTooltip} position="above">
+        <button
+          type="button"
+          onClick={onTest}
+          aria-label={`${s.modelsRetryFastTestTooltip} · ${modelName}`}
+          className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
+        >
+          <RotateCw size={12} aria-hidden="true" />
+        </button>
+      </StudioTooltip>
+    </div>
+  );
+}
+
+export function FastTierTestControl({ modelName, status, onTest, onOpenFailure, isPrivacyMode }: ToolCallTestControlProps) {
+  const { s } = useTranslation();
+
+  switch (status?.status) {
+    case 'PENDING':
+      return (
+        <StudioTooltip text={s.modelsFastTesting} position="above">
+          <span
+            role="status"
+            aria-label={`${s.modelsFastTesting} · ${modelName}`}
+            className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
+            style={{
+              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              borderColor: 'var(--studio-badge-warning-border)',
+              color: 'var(--studio-badge-warning-fg, #78350F)',
+            }}
+          >
+            <RefreshCw size={12} className="animate-spin shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">{s.modelsFastTesting}</span>
+          </span>
+        </StudioTooltip>
+      );
+    case 'SUCCESS': {
+      const confirmed = status.serviceTierStatus === 'confirmed';
+      const label = fastTierLabel(status, s);
+      const hasLatency = typeof status.latencyMs === 'number' && Number.isFinite(status.latencyMs) && status.latencyMs >= 0;
+      const formattedLatency = hasLatency ? formatDuration(status.latencyMs!) : '';
+      const summary = status.message || label;
+      const tooltip = hasLatency
+        ? fillTemplate(s.modelsFastTestClickToRetest, { summary, latency: formattedLatency })
+        : summary;
+      return (
+        <StudioTooltip text={tooltip} position="above">
+          <button
+            type="button"
+            onClick={onTest}
+            aria-label={`${label} · ${modelName}`}
+            className="group/fast inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 hover:brightness-[0.97] active:scale-[0.98]"
+            style={confirmed ? {
+              backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+              borderColor: 'var(--studio-badge-success-border)',
+              color: 'var(--studio-badge-success-fg, #064E3B)',
+            } : {
+              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              borderColor: 'var(--studio-badge-warning-border)',
+              color: 'var(--studio-badge-warning-fg, #78350F)',
+            }}
+          >
+            {confirmed ? (
+              <CheckCircle2 size={12.5} className="shrink-0 group-hover/fast:hidden group-focus-visible/fast:hidden" aria-hidden="true" />
+            ) : (
+              <AlertTriangle size={12.5} className="shrink-0 group-hover/fast:hidden group-focus-visible/fast:hidden" aria-hidden="true" />
+            )}
+            <RotateCw size={12.5} className="hidden shrink-0 group-hover/fast:block group-focus-visible/fast:block" aria-hidden="true" />
+            <span role="status" className="whitespace-nowrap">
+              {label}
+              {formattedLatency && (
+                <span className="ml-1 font-mono tabular-nums opacity-85">· {formattedLatency}</span>
+              )}
+            </span>
+          </button>
+        </StudioTooltip>
+      );
+    }
+    case 'ERROR':
+      return renderFastTierFailure(modelName, status, onTest, onOpenFailure, s, isPrivacyMode);
+    default:
+      return (
+        <StudioTooltip text={s.modelsTestFastTooltip} position="above">
+          <button
+            type="button"
+            onClick={onTest}
+            aria-label={`${s.modelsTestFast} · ${modelName}`}
+            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant,#CBD5E1)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant,#E2E8F0)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary,#334155)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
+          >
+            <Zap size={12} className="shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">{s.modelsTestFast}</span>
           </button>
         </StudioTooltip>
       );

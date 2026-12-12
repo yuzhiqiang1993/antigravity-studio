@@ -294,7 +294,37 @@ func toolProbeTimeout(provider model.Provider) time.Duration {
 	return min(max(2*perTurn+extraGrace, minTotal), maxTotal)
 }
 
-// TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测。
+func resolveModelTestVariant(cfg model.AppConfig, req model.TestModelRequest, modelID string) (string, network.ProviderModelProbeOptions, bool, string) {
+	opts := network.ProviderModelProbeOptions{Fast: req.CheckFast}
+	strictBinding := req.CheckTools || req.CheckFast
+	if strings.TrimSpace(req.VariantID) == "" {
+		return modelID, opts, strictBinding, ""
+	}
+	for i := range cfg.ModelRouteVariants {
+		v := &cfg.ModelRouteVariants[i]
+		if v.VariantID != req.VariantID {
+			continue
+		}
+		if v.BindingID == nil || strings.TrimSpace(*v.BindingID) == "" {
+			return "", opts, true, "未找到指定的模型变体配置"
+		}
+		if v.Fast {
+			opts.Fast = true
+		}
+		if v.ReasoningProfile != nil {
+			if v.ReasoningProfile.Level != nil {
+				opts.ReasoningLevel = strings.TrimSpace(*v.ReasoningProfile.Level)
+			}
+			if mapping, ok := v.ReasoningProfile.Mapping.(map[string]any); ok && len(mapping) > 0 {
+				opts.ReasoningMapping = mapping
+			}
+		}
+		return strings.TrimSpace(*v.BindingID), opts, true, ""
+	}
+	return "", opts, true, "未找到指定的模型变体配置"
+}
+
+// TestModelConnection 测试模型连通性。CheckTools 启用单个 BYOK 模型的两轮工具探测；CheckFast 核验 Fast 服务档位。
 func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error) {
 	modelID := req.BindingID
 	if modelID == "" {
@@ -303,11 +333,19 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 
 	// 1. 优先在自定义 ProviderModelBindings 中查找
 	cfg := s.configStore.Get()
+	resolvedID, probeOpts, strictBinding, variantErr := resolveModelTestVariant(cfg, req, modelID)
+	if variantErr != "" {
+		return &model.ModelTestResult{BindingID: modelID, Status: "error", Error: variantErr}, nil
+	}
+	modelID = resolvedID
 	for _, b := range cfg.ProviderModelBindings {
-		// 工具测试必须按绑定定位，避免同名上游模型把两轮请求发到其他供应商。
-		if b.BindingID == modelID || (!req.CheckTools && b.ProviderModelID == modelID) {
+		// 工具测试与 Fast/变体测试必须按绑定定位，避免同名上游模型把请求发到其他供应商。
+		if b.BindingID == modelID || (!strictBinding && b.ProviderModelID == modelID) {
 			for _, p := range cfg.Providers {
 				if p.ID == b.ProviderConfigID {
+					if probeOpts.Fast && !b.CanOfferFast(p.Protocol) {
+						return &model.ModelTestResult{BindingID: b.BindingID, Status: "error", Error: "当前模型或协议不支持 Fast 加速档测试"}, nil
+					}
 					timeout := 25 * time.Second
 					if req.CheckTools {
 						timeout = toolProbeTimeout(p)
@@ -319,7 +357,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 					if req.CheckTools {
 						res = proxy.TestProviderToolsWithStream(ctx, p, b.ProviderModelID, client, req.ToolProbeStream)
 					} else {
-						res = network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, client)
+						res = network.TestProviderModelWithOptions(ctx, p, b.ProviderModelID, client, probeOpts)
 					}
 					res.BindingID = b.BindingID
 					return res, nil
@@ -330,6 +368,9 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 
 	if req.CheckTools {
 		return &model.ModelTestResult{BindingID: modelID, Status: "error", Error: "请选择一个已保存的自定义模型进行工具测试"}, nil
+	}
+	if probeOpts.Fast {
+		return &model.ModelTestResult{BindingID: modelID, Status: "error", Error: "请选择一个已保存的自定义模型进行 Fast 测试"}, nil
 	}
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)

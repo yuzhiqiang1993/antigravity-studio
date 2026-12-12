@@ -15,6 +15,7 @@ export interface ModelTestFailureDetailDialogProps {
   statusCode?: number;
   latencyMs?: number;
   isToolTest?: boolean;
+  isFastTest?: boolean;
   onDismiss: () => void;
   onRetryTest?: () => void;
 }
@@ -45,6 +46,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   statusCode,
   latencyMs,
   isToolTest,
+  isFastTest,
   onDismiss,
   onRetryTest,
 }) => {
@@ -61,7 +63,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
 
   return (
     <StudioDialogScaffold
-      title={isToolTest ? s.modelsToolTestFailureDetails : s.modelsTestFailureDetails}
+      title={isFastTest ? s.modelsFastTestFailureDetails : isToolTest ? s.modelsToolTestFailureDetails : s.modelsTestFailureDetails}
       subtitle={maskTextEmails(modelName, isPrivacyMode)}
       icon={<AlertCircle size={18} className="text-[var(--studio-badge-error-dot)]" />}
       maxWidth={520}
