@@ -324,20 +324,17 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 		incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 		client = s.apiHTTPClient(s.controlPlaneAccount(r, incomingToken))
 	}
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	if client != nil && client.Transport != nil {
-		proxy.Transport = client.Transport
+	proxy := httputil.ReverseProxy{
+		Rewrite: func(req *httputil.ProxyRequest) {
+			req.SetURL(targetURL)
+			req.Out.URL.Path = cleanPath
+			req.Out.Host = targetURL.Host
+			stripInternalRequestHeaders(req.Out.Header)
+			stripProxyForwardHeaders(req.Out.Header)
+		},
 	}
-	originalDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		originalDirector(req)
-		stripInternalRequestHeaders(req.Header)
-		stripProxyForwardHeaders(req.Header)
-		// 显式置 nil 抑制 httputil.ReverseProxy 自动追加 X-Forwarded-For: 127.0.0.1。
-		req.Header["X-Forwarded-For"] = nil
-		req.URL.Path = cleanPath
-		req.Host = targetURL.Host
-		req.Header.Set("Host", targetURL.Host)
+	if client != nil {
+		proxy.Transport = client.Transport
 	}
 	proxy.ServeHTTP(w, r)
 }

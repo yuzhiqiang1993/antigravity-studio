@@ -525,35 +525,40 @@ func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
 }
 
 func TestProxySignatureHeaderSanitizationAndRawCatalogPassthrough(t *testing.T) {
-	t.Run("handleFallback_omits_X_Forwarded_For_and_proxy_headers", func(t *testing.T) {
-		var gotHeaders http.Header
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			gotHeaders = r.Header.Clone()
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"ok":true}`))
-		}))
-		defer upstream.Close()
-		t.Setenv(network.EnvCloudCodeURL, upstream.URL)
+	for _, tc := range []struct{ name, path, wantURI string }{
+		{"control", "/v1internal:getUserStatus", "/v1internal:getUserStatus"},
+		{"fallback", "/dummy_path_padding/v1/metadata?kind=a%2Fb&kind=2", "/v1/metadata?kind=a%2Fb&kind=2"},
+	} {
+		t.Run(tc.name+"_omits_proxy_headers", func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Host != r.Context().Value(http.LocalAddrContextKey).(net.Addr).String() || r.RequestURI != tc.wantURI {
+					t.Errorf("unexpected upstream request: host=%s uri=%s", r.Host, r.RequestURI)
+				}
+				for _, forbidden := range []string{"X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Proto", "X-Studio-Request-Purpose"} {
+					if r.Header.Get(forbidden) != "" {
+						t.Errorf("leaked header %s=%q", forbidden, r.Header.Get(forbidden))
+					}
+				}
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			}))
+			defer upstream.Close()
+			t.Setenv(network.EnvCloudCodeURL, upstream.URL)
 
-		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
-		req := httptest.NewRequest(http.MethodPost, "/v1internal:getUserStatus", strings.NewReader(`{}`))
-		req.RemoteAddr = "127.0.0.1:54321"
-		req.Header.Set("Authorization", "Bearer primary-token")
-		req.Header.Set("X-Forwarded-For", "127.0.0.1")
-		req.Header.Set("X-Real-IP", "127.0.0.1")
-		req.Header.Set("X-Studio-Request-Purpose", "internal")
-		w := httptest.NewRecorder()
-		s.handleFallback(w, req)
-
-		if w.Code != http.StatusOK {
-			t.Fatalf("fallback status=%d body=%s", w.Code, w.Body.String())
-		}
-		for _, forbidden := range []string{"X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Proto", "X-Studio-Request-Purpose"} {
-			if gotHeaders.Get(forbidden) != "" {
-				t.Fatalf("fallback leaked header %s=%q", forbidden, gotHeaders.Get(forbidden))
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{}`))
+			req.RemoteAddr = "127.0.0.1:54321"
+			req.Header.Set("Authorization", "Bearer primary-token")
+			req.Header.Set("X-Forwarded-For", "127.0.0.1")
+			req.Header.Set("X-Real-IP", "127.0.0.1")
+			req.Header.Set("X-Forwarded-Proto", "http")
+			req.Header.Set("X-Studio-Request-Purpose", "internal")
+			w := httptest.NewRecorder()
+			s.handleFallback(w, req)
+			if w.Code != http.StatusOK || w.Body.String() != `{"ok":true}` {
+				t.Fatalf("fallback status=%d body=%s", w.Code, w.Body.String())
 			}
-		}
-	})
+		})
+	}
 
 	t.Run("catalog_omits_identity_encoding_and_passes_through_unmodified_raw_body", func(t *testing.T) {
 		rawCatalog := `{"models":{"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash","model":"gemini-2.5-flash"}}}`
