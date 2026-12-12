@@ -106,12 +106,9 @@ func (m *Manager) CheckForUpdate(
 	m.asset = update.ResolvePlatformAsset(release, runtime.GOOS, runtime.GOARCH)
 	resetDownload := !result.HasUpdate || (prevVersion != "" && prevVersion != nextVersion)
 	if resetDownload {
-		prevCancel = m.cancel
-		m.cancel = nil
+		prevCancel = m.resetDownloadLocked()
 		m.installing = false
-		m.downloadSeq++
 		m.artifact = nil
-		m.downloadState = model.UpdateDownloadState{Status: "idle"}
 	}
 	m.mu.Unlock()
 	if prevCancel != nil {
@@ -312,12 +309,18 @@ func (m *Manager) finishDownloadCompleted(seq uint64, artifact *model.Downloaded
 	return true
 }
 
-func (m *Manager) CancelDownload(eventBus EventEmitter) {
-	m.mu.Lock()
+// resetDownloadLocked 使旧下载的进度回调失效。取消函数交给调用方在释放锁后执行。
+func (m *Manager) resetDownloadLocked() context.CancelFunc {
 	cancel := m.cancel
 	m.cancel = nil
 	m.downloadSeq++
 	m.downloadState = model.UpdateDownloadState{Status: "idle"}
+	return cancel
+}
+
+func (m *Manager) CancelDownload(eventBus EventEmitter) {
+	m.mu.Lock()
+	cancel := m.resetDownloadLocked()
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -416,16 +419,17 @@ func (m *Manager) ArtifactPath() (string, error) {
 	return artifact.FilePath, nil
 }
 
-func (m *Manager) ResetForIgnoredVersion(eventBus EventEmitter) {
+func (m *Manager) ResetForIgnoredVersion(version string, eventBus EventEmitter) {
 	m.mu.Lock()
-	cancel := m.cancel
-	m.cancel = nil
+	if m.release != nil && m.release.CleanVersion() != version {
+		m.mu.Unlock()
+		return
+	}
+	cancel := m.resetDownloadLocked()
 	m.installing = false
-	m.downloadSeq++
 	m.release = nil
 	m.asset = nil
 	m.artifact = nil
-	m.downloadState = model.UpdateDownloadState{Status: "idle"}
 	m.pendingOpenDialog = false
 	m.mu.Unlock()
 
@@ -445,10 +449,7 @@ func (m *Manager) Close(eventBus EventEmitter) {
 	m.mu.Lock()
 	m.closed = true
 	m.installing = false
-	cancel := m.cancel
-	m.cancel = nil
-	m.downloadSeq++
-	m.downloadState = model.UpdateDownloadState{Status: "idle"}
+	cancel := m.resetDownloadLocked()
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()

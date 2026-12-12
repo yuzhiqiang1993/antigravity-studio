@@ -30,59 +30,7 @@ const IDLE_DOWNLOAD_STATE: UpdateDownloadState = {
   speed_bytes_per_sec: 0,
 };
 
-type UpdateFields = Pick<
-  UpdateStore,
-  | 'activeRelease'
-  | 'downloadState'
-  | 'isChecking'
-  | 'startingDownload'
-  | 'cancelingDownload'
-  | 'installing'
-  | 'launchingInstaller'
-  | 'quittingForUpdate'
-  | 'installerLaunched'
-  | 'autoInstallError'
-  | 'showUpdateDialog'
-  | 'hasNewVersionBadge'
-  | 'beaconMinimized'
-  | 'updateRestrictedError'
-  | 'showUpdateRestrictedDialog'
-  | 'startupCheckStarted'
-  | 'lastAutoCheckAttemptAt'
->;
-
-function emptyUpdateFields(): UpdateFields {
-  return {
-    activeRelease: null,
-    downloadState: IDLE_DOWNLOAD_STATE,
-    isChecking: false,
-    startingDownload: false,
-    cancelingDownload: false,
-    installing: false,
-    launchingInstaller: false,
-    quittingForUpdate: false,
-    installerLaunched: false,
-    autoInstallError: null,
-    showUpdateDialog: false,
-    hasNewVersionBadge: false,
-    beaconMinimized: false,
-    updateRestrictedError: null,
-    showUpdateRestrictedDialog: false,
-    startupCheckStarted: false,
-    lastAutoCheckAttemptAt: 0,
-  };
-}
-
-// 单调递增版本号，防止滞后返回的快照查询覆写更新鲜的实时事件或乐观下载态。
-let downloadStateSeq = 0;
-
-function stripUpdateErrorTag(message: string): string {
-  return message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
-}
-
-const AUTO_UPDATE_FOCUS_COOLDOWN_MS = 30 * 60 * 1000;
-
-interface UpdateStore {
+interface UpdateFields {
   activeRelease: UpdateCheckResult | null;
   downloadState: UpdateDownloadState;
   isChecking: boolean;
@@ -100,7 +48,58 @@ interface UpdateStore {
   showUpdateRestrictedDialog: boolean;
   startupCheckStarted: boolean;
   lastAutoCheckAttemptAt: number;
-  applyEvent: (result: UpdateCheckResult) => void;
+}
+
+const idleDownloadFields = {
+  downloadState: IDLE_DOWNLOAD_STATE,
+  installing: false,
+  installerLaunched: false,
+  autoInstallError: null,
+  beaconMinimized: false,
+};
+
+const noReleaseFields = {
+  ...idleDownloadFields,
+  activeRelease: null,
+  hasNewVersionBadge: false,
+  showUpdateDialog: false,
+};
+
+const initialUpdateFields: UpdateFields = {
+  ...noReleaseFields,
+  isChecking: false,
+  startingDownload: false,
+  cancelingDownload: false,
+  launchingInstaller: false,
+  quittingForUpdate: false,
+  updateRestrictedError: null,
+  showUpdateRestrictedDialog: false,
+  startupCheckStarted: false,
+  lastAutoCheckAttemptAt: 0,
+};
+
+// 版本通知与下载进度可以独立到达。旧快照不能覆盖新版本，进度先到时仍可补齐版本信息。
+let releaseSeq = 0;
+let downloadStateSeq = 0;
+
+function downloadFields(downloadState: UpdateDownloadState) {
+  const { status } = downloadState;
+  return {
+    downloadState,
+    ...(status === 'failed' || status === 'idle' ? { installing: false } : {}),
+    ...(status !== 'completed' ? { autoInstallError: null, installerLaunched: false } : {}),
+    ...(status === 'downloading' || status === 'completed' || status === 'failed' ? { beaconMinimized: false } : {}),
+  };
+}
+
+function stripUpdateErrorTag(message: string): string {
+  return message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
+}
+
+const AUTO_UPDATE_FOCUS_COOLDOWN_MS = 30 * 60 * 1000;
+
+interface UpdateStore extends UpdateFields {
+  applyEvent: (result: UpdateCheckResult | null, download?: UpdateDownloadState) => void;
   setDownloadState: (state: UpdateDownloadState) => void;
   setBeaconMinimized: (minimized: boolean) => void;
   setShowUpdateRestrictedDialog: (show: boolean) => void;
@@ -126,60 +125,29 @@ interface UpdateStore {
 const createReleaseActions: ActionSlice<UpdateStore,
   'applyEvent' | 'setDownloadState' | 'setBeaconMinimized' | 'setShowUpdateRestrictedDialog'
 > = (set, get) => ({
-  applyEvent: (result) => {
+  applyEvent: (result, download) => {
+    releaseSeq++;
     if (!result?.has_update) {
       downloadStateSeq++;
-      set({
-        activeRelease: null,
-        downloadState: IDLE_DOWNLOAD_STATE,
-        installing: false,
-        installerLaunched: false,
-        autoInstallError: null,
-        hasNewVersionBadge: false,
-        beaconMinimized: false,
-        showUpdateDialog: false,
-      });
+      set(noReleaseFields);
       return;
     }
-    const prevVersion = get().activeRelease?.latest_version;
-    const versionChanged = Boolean(prevVersion && prevVersion !== result.latest_version);
-    if (versionChanged) {
-      downloadStateSeq++;
-    }
-    set((state) => ({
+    const previous = get().activeRelease?.latest_version;
+    const versionChanged = previous && previous !== result.latest_version;
+    if (versionChanged || download) downloadStateSeq++;
+    set({
       activeRelease: result,
       hasNewVersionBadge: true,
-      beaconMinimized: versionChanged ? false : state.beaconMinimized,
-      ...(versionChanged
-        ? {
-            downloadState: IDLE_DOWNLOAD_STATE,
-            installing: false,
-            installerLaunched: false,
-            autoInstallError: null,
-          }
-        : {}),
-    }));
+      ...(versionChanged ? idleDownloadFields : {}),
+      ...(download ? downloadFields(download) : {}),
+    });
   },
 
   setDownloadState: (downloadState) => {
     downloadStateSeq++;
-    set((state) => {
-      const stillCompleted = downloadState.status === 'completed';
-      const shouldUnlockInstall =
-        downloadState.status === 'failed' || downloadState.status === 'idle';
-      return {
-        downloadState,
-        installing: shouldUnlockInstall ? false : state.installing,
-        autoInstallError: stillCompleted ? state.autoInstallError : null,
-        installerLaunched: stillCompleted ? state.installerLaunched : false,
-        hasNewVersionBadge: Boolean(state.activeRelease?.has_update),
-        beaconMinimized:
-          downloadState.status === 'downloading' ||
-          downloadState.status === 'completed' ||
-          downloadState.status === 'failed'
-            ? false
-            : state.beaconMinimized,
-      };
+    set({
+      ...downloadFields(downloadState),
+      hasNewVersionBadge: Boolean(get().activeRelease?.has_update),
     });
   },
 
@@ -209,11 +177,8 @@ const createDialogActions: ActionSlice<UpdateStore,
       try {
         const result = await StudioApi.checkForUpdate();
         if (!result?.has_update) return;
-        set({
-          activeRelease: result,
-          hasNewVersionBadge: true,
-          showUpdateDialog: true,
-        });
+        get().applyEvent(result);
+        set({ showUpdateDialog: true });
       } catch (err: unknown) {
         set({
           updateRestrictedError: stripUpdateErrorTag(
@@ -230,17 +195,9 @@ const createDialogActions: ActionSlice<UpdateStore,
     const release = get().activeRelease;
     if (!release) return;
     await StudioApi.ignoreUpdateVersion(release.latest_version);
-    downloadStateSeq++;
-    set({
-      showUpdateDialog: false,
-      activeRelease: null,
-      downloadState: IDLE_DOWNLOAD_STATE,
-      installing: false,
-      installerLaunched: false,
-      autoInstallError: null,
-      hasNewVersionBadge: false,
-      beaconMinimized: false,
-    });
+    if (get().activeRelease?.latest_version === release.latest_version) {
+      get().applyEvent(null);
+    }
     notify.info(storeMessage('storeUpdateIgnoredNotice', { version: release.latest_version }));
   },
 });
@@ -257,50 +214,21 @@ const createDownloadActions: ActionSlice<UpdateStore,
   },
 
   syncFromSnapshot: async () => {
-    const seq = downloadStateSeq;
+    const releaseAtStart = releaseSeq;
+    const downloadAtStart = downloadStateSeq;
     const snapshot = await StudioApi.getUpdateSnapshot();
     if (!snapshot) return;
-    const release = snapshot.release?.has_update ? snapshot.release : null;
-    const downloadState = snapshot.download_state?.status
-      ? snapshot.download_state
-      : IDLE_DOWNLOAD_STATE;
 
-    if (!release) {
-      if (seq !== downloadStateSeq) return;
-      downloadStateSeq++;
-      set({
-        activeRelease: null,
-        downloadState: IDLE_DOWNLOAD_STATE,
-        installing: false,
-        installerLaunched: false,
-        autoInstallError: null,
-        hasNewVersionBadge: false,
-        beaconMinimized: false,
-      });
+    const release = snapshot.release?.has_update ? snapshot.release : null;
+    const download = snapshot.download_state?.status ? snapshot.download_state : IDLE_DOWNLOAD_STATE;
+    const freshDownload = downloadAtStart === downloadStateSeq;
+    if (releaseAtStart !== releaseSeq) {
+      if (freshDownload && release && release.latest_version === get().activeRelease?.latest_version) {
+        get().setDownloadState(download);
+      }
       return;
     }
-
-    const applyDownload = seq === downloadStateSeq;
-    if (applyDownload) {
-      downloadStateSeq++;
-    }
-    set((state) => {
-      const nextDownload = applyDownload ? downloadState : state.downloadState;
-      const stillCompleted = nextDownload.status === 'completed';
-      return {
-        activeRelease: release,
-        downloadState: nextDownload,
-        autoInstallError: stillCompleted ? state.autoInstallError : null,
-        installerLaunched: stillCompleted ? state.installerLaunched : false,
-        hasNewVersionBadge: true,
-        beaconMinimized:
-          nextDownload.status === 'downloading' ||
-          nextDownload.status === 'completed' ||
-          nextDownload.status === 'failed'
-            ? false
-            : state.beaconMinimized,
-      };
-    });
+    if (release || freshDownload) get().applyEvent(release, freshDownload ? download : undefined);
   },
 
   startDownload: async () => {
@@ -419,35 +347,13 @@ const createCheckActions: ActionSlice<UpdateStore,
     try {
       const result = await StudioApi.checkForUpdate();
       set({ updateRestrictedError: null });
+      get().applyEvent(result);
       if (!result?.has_update) {
-        downloadStateSeq++;
-        set({
-          activeRelease: null,
-          downloadState: IDLE_DOWNLOAD_STATE,
-          installing: false,
-          installerLaunched: false,
-          autoInstallError: null,
-          hasNewVersionBadge: false,
-        });
-        if (isManual) {
-          notify.success(storeMessage('storeUpdateAlreadyLatest'));
-        }
+        if (isManual) notify.success(storeMessage('storeUpdateAlreadyLatest'));
         return;
       }
-
-      const seq = downloadStateSeq;
-      const downloadState = await StudioApi.getUpdateDownloadState();
-      const nextDownload = downloadState?.status ? downloadState : IDLE_DOWNLOAD_STATE;
-      const applyDownload = seq === downloadStateSeq;
-      if (applyDownload) {
-        downloadStateSeq++;
-      }
-      set((state) => ({
-        activeRelease: result,
-        downloadState: applyDownload ? nextDownload : state.downloadState,
-        hasNewVersionBadge: true,
-        ...(isManual ? { showUpdateDialog: true } : {}),
-      }));
+      if (isManual) set({ showUpdateDialog: true });
+      await get().refreshDownloadState();
     } catch (err: unknown) {
       const message = formatErrorMessage(err, storeMessage('storeUpdateCheckFailed'));
       const isRateLimited = message.includes('[rate_limited]');
@@ -493,14 +399,15 @@ const createCheckActions: ActionSlice<UpdateStore,
     },
 
     reset: () => {
+      releaseSeq++;
       downloadStateSeq++;
-      set(emptyUpdateFields());
+      set(initialUpdateFields);
     },
   };
 };
 
 export const useUpdateStore = create<UpdateStore>()((...args) => ({
-  ...emptyUpdateFields(),
+  ...initialUpdateFields,
   ...createReleaseActions(...args),
   ...createDialogActions(...args),
   ...createDownloadActions(...args),

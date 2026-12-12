@@ -134,7 +134,7 @@ func (s *StudioService) ShowUpdateInFolder() error {
 	return s.RevealInFileManager(filePath)
 }
 
-// IgnoreUpdateVersion 持久化用户忽略的版本，并同步清空后端更新缓存、取消在途下载与广播清空。
+// IgnoreUpdateVersion 持久化忽略版本；仅当该版本仍是当前更新时清理下载和缓存。
 func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	version = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V"))
 	if version == "" {
@@ -146,7 +146,7 @@ func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	}); err != nil {
 		return err
 	}
-	getUpdater(s).ResetForIgnoredVersion(s.updateEventSink())
+	getUpdater(s).ResetForIgnoredVersion(version, s.updateEventSink())
 	return nil
 }
 

@@ -2247,7 +2247,7 @@ export const StudioService = {
   hostPathExists(targetPath: string): Promise<boolean> {
     return call("StudioService.HostPathExists", targetPath);
   },
-  /** IgnoreUpdateVersion 持久化用户忽略的版本，并同步清空后端更新缓存、取消在途下载与广播清空。 */
+  /** IgnoreUpdateVersion 持久化忽略版本；仅当该版本仍是当前更新时清理下载和缓存。 */
   ignoreUpdateVersion(version: string): Promise<void> {
     return call("StudioService.IgnoreUpdateVersion", version);
   },
