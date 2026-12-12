@@ -2,7 +2,6 @@ package sse
 
 import (
 	"bufio"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,12 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+)
+
+const (
+	conversionReadBufferBytes = 16 << 10
+	maxDraftChunks            = 32
+	draftFlushDelay           = 100 * time.Millisecond
 )
 
 // ConvertNonStream 把上游非流式响应转换为下游协议响应体及 SSEMetrics。
@@ -149,7 +154,7 @@ func ConvertStreamWithHooks(
 		candidateTools:    make(map[int]int),
 		seenToolKeys:      make(map[[2]int]bool),
 	}
-	reader := bufio.NewReaderSize(body, 16*1024)
+	reader := bufio.NewReaderSize(body, conversionReadBufferBytes)
 
 	pumpErr := pumpWithKeepAlive[sseEventReadResult](
 		currentSSEKeepAliveInterval(),
@@ -205,91 +210,6 @@ type conversionStream struct {
 	candidateFinish                        map[int]string
 	candidateTools                         map[int]int
 	seenToolKeys                           map[[2]int]bool
-}
-
-func (c *conversionStream) writeFrames(frames []string) {
-	hasNonEmpty := false
-	for _, frame := range frames {
-		if frame != "" {
-			hasNonEmpty = true
-			break
-		}
-	}
-	if !hasNonEmpty {
-		return
-	}
-	if !c.wroteAny {
-		c.wroteAny = true
-		if c.hooks.OnBeforeFirstWrite != nil {
-			c.hooks.OnBeforeFirstWrite()
-		}
-	}
-	for _, frame := range frames {
-		if frame == "" || c.downstreamWriteErr != nil {
-			continue
-		}
-		_, c.downstreamWriteErr = io.WriteString(c.w, frame)
-	}
-	if c.downstreamWriteErr == nil && c.flusher != nil {
-		c.flusher.Flush()
-	}
-}
-
-func (c *conversionStream) failStream(source string, err error) (*SSEMetrics, error) {
-	return c.failStreamWithChunk(source, err, codec.NeutralChunk{
-		Kind: codec.NeutralChunkError, ErrMessage: err.Error(), ErrStatus: http.StatusBadGateway,
-	})
-}
-
-func (c *conversionStream) failStreamWithChunk(source string, err error, chunk codec.NeutralChunk) (*SSEMetrics, error) {
-	c.metrics.ResponseError = true
-	if !c.failed && c.downstreamWriteErr == nil && !errors.Is(err, context.Canceled) {
-		c.failed = true
-		if c.hooks.DeferErrorFrame == nil || !c.hooks.DeferErrorFrame(chunk.ErrStatus) {
-			c.writeFrames(c.encoder.Encode(chunk))
-		}
-	}
-	if c.downstreamWriteErr != nil {
-		return c.metrics, codec.NewConversionFailure(model.ErrorSourceDownstreamTransport, c.downstreamWriteErr)
-	}
-	return c.metrics, codec.NewConversionFailure(source, err)
-}
-
-// writeEncoded 先检查编码器是否生成了错误帧，避免用错误帧提交尚未开始的响应。
-func (c *conversionStream) writeEncoded(frames []string) error {
-	var failure error
-	if encoder, ok := c.encoder.(interface{ Failure() error }); ok {
-		failure = encoder.Failure()
-	}
-	if failure == nil || c.hooks.DeferErrorFrame == nil || !c.hooks.DeferErrorFrame(http.StatusBadGateway) {
-		c.writeFrames(frames)
-	}
-	if err := c.writeFailure(); err != nil {
-		return err
-	}
-	if failure != nil {
-		c.metrics.ResponseError = true
-		return codec.NewConversionFailure(model.ErrorSourceStudioAdapter, failure)
-	}
-	return nil
-}
-
-func (c *conversionStream) keepAlive() error {
-	// 首包尚未提交且配置了 DeferErrorFrame 时，跳过首次保活以给慢模型留出宽限，避免过早提交 HTTP 200 头。
-	if !c.wroteAny && c.hooks.DeferErrorFrame != nil && !c.deferredInitialKeepAlive {
-		c.deferredInitialKeepAlive = true
-		return nil
-	}
-	c.writeFrames([]string{": keepalive\n\n"})
-	return c.writeFailure()
-}
-
-func (c *conversionStream) writeFailure() error {
-	if c.downstreamWriteErr != nil {
-		CloseReaderIfCloser(c.body)
-		return codec.NewConversionFailure(model.ErrorSourceDownstreamTransport, c.downstreamWriteErr)
-	}
-	return nil
 }
 
 func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
@@ -369,9 +289,9 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 	c.trackDeliveryEvidence(chunk)
 	if c.shouldBufferDraft(chunk) {
 		// 仅给可纠偏流短前言或开头的纯空白留一个有界窗口，超时或超量后恢复正常增量交付。
-		if len(c.draft) < 32 && len(chunk.Text) <= maxGuardTextBytes-c.draftBytes {
+		if len(c.draft) < maxDraftChunks && len(chunk.Text) <= maxGuardTextBytes-c.draftBytes {
 			if len(c.draft) == 0 && c.screener != nil && c.hooks.DeferFinish {
-				c.flush = pendingFlush{deadline: time.After(100 * time.Millisecond), emit: c.flushDraft}
+				c.flush = pendingFlush{deadline: time.After(draftFlushDelay), emit: c.flushDraft}
 			}
 			c.draft = append(c.draft, chunk)
 			c.draftBytes += len(chunk.Text)
@@ -411,32 +331,32 @@ func (c *conversionStream) trackDeliveryEvidence(chunk codec.NeutralChunk) {
 			c.hasInlineData = true
 		}
 	case codec.NeutralChunkToolCall:
-		if strings.TrimSpace(chunk.ToolName) != "" {
-			if c.seenToolKeys == nil {
-				c.seenToolKeys = make(map[[2]int]bool)
-				c.candidateTools = make(map[int]int)
-			}
-			key := [2]int{chunk.Index, chunk.ToolIndex}
-			if !c.seenToolKeys[key] {
-				c.seenToolKeys[key] = true
-				c.candidateTools[chunk.Index]++
-			}
+		if strings.TrimSpace(chunk.ToolName) == "" {
+			return
+		}
+		if c.seenToolKeys == nil {
+			c.seenToolKeys = make(map[[2]int]bool)
+			c.candidateTools = make(map[int]int)
+		}
+		key := [2]int{chunk.Index, chunk.ToolIndex}
+		if !c.seenToolKeys[key] {
+			c.seenToolKeys[key] = true
+			c.candidateTools[chunk.Index]++
 		}
 	case codec.NeutralChunkCompleted:
-		if chunk.FinishReason != nil {
-			if c.candidateFinish == nil {
-				c.candidateFinish = make(map[int]string)
-			}
-			reason := codec.NeutralFinishReason(chunk.FinishReason)
-			if !codec.IsRestrictedFinishReason(&reason) {
-				if prev, ok := c.candidateFinish[chunk.Index]; !ok || !codec.IsRestrictedFinishReason(&prev) {
-					c.candidateFinish[chunk.Index] = reason
-				}
-			} else {
-				c.candidateFinish[chunk.Index] = reason
-				c.restricted = true
-			}
+		if chunk.FinishReason == nil {
+			return
 		}
+		if c.candidateFinish == nil {
+			c.candidateFinish = make(map[int]string)
+		}
+		reason := codec.NeutralFinishReason(chunk.FinishReason)
+		if codec.IsRestrictedFinishReason(&reason) {
+			c.restricted = true
+		} else if prev, ok := c.candidateFinish[chunk.Index]; ok && codec.IsRestrictedFinishReason(&prev) {
+			return
+		}
+		c.candidateFinish[chunk.Index] = reason
 	}
 }
 
@@ -506,21 +426,12 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 		return c.failStream(model.ErrorSourceUpstreamProtocol, fmt.Errorf("上游 SSE 在收到 %s 协议终止事件前结束 (data_events=%d decoded_events=%d saw_done=%t)",
 			c.providerProtocol, c.dataEvents, c.decodedEvents, c.sawDone))
 	}
+	var kept, finishChunks []codec.NeutralChunk
 	if c.screener != nil {
-		kept, rejected := c.screener.Resolve()
+		var rejected []ScreenedToolCall
+		kept, rejected = c.screener.Resolve()
 		if len(rejected) > 0 {
-			// 已输出的正文或思考无法撤回，禁止再把另一轮的回答拼到当前流。
-			if c.sawFirst || !c.hooks.DeferFinish || c.hooks.OnScreenOutcome == nil {
-				return c.failStream(model.ErrorSourceUpstreamProtocol, fmt.Errorf("模型调用了本轮未提供的工具 (%s)", rejected[0].Name))
-			}
-			var text strings.Builder
-			for _, chunk := range c.draft {
-				if chunk.Kind == codec.NeutralChunkText {
-					text.WriteString(chunk.Text)
-				}
-			}
-			c.hooks.OnScreenOutcome(ToolScreenOutcome{RejectedCalls: rejected, DraftText: text.String(), Encoder: c.encoder})
-			return c.metrics, nil
+			return c.rejectTools(rejected)
 		}
 		for _, item := range kept {
 			if _, err := codec.ParseToolArgumentsObject(item.ArgsText); err != nil {
@@ -528,33 +439,26 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 			}
 			c.trackDeliveryEvidence(item)
 		}
-		finishChunks := c.screener.finishChunks(c.hooks.AccumulatedUsage)
+		finishChunks = c.screener.finishChunks(c.hooks.AccumulatedUsage)
 		for _, chunk := range finishChunks {
 			c.trackDeliveryEvidence(chunk)
 		}
-		if err := c.validateDelivery(); err != nil {
-			return c.failStream(model.ErrorSourceUpstreamProtocol, err)
-		}
-		if err := c.flushDraft(); err != nil {
+	}
+	if err := c.validateDelivery(); err != nil {
+		return c.failStream(model.ErrorSourceUpstreamProtocol, err)
+	}
+	if err := c.flushDraft(); err != nil {
+		return c.metrics, err
+	}
+	for _, item := range kept {
+		c.replayObserver.Observe(item)
+		c.observeOutput(item)
+		if err := c.writeEncoded(c.encoder.Encode(item)); err != nil {
 			return c.metrics, err
 		}
-		for _, item := range kept {
-			c.replayObserver.Observe(item)
-			c.observeOutput(item)
-			if err := c.writeEncoded(c.encoder.Encode(item)); err != nil {
-				return c.metrics, err
-			}
-		}
-		for _, chunk := range finishChunks {
-			if err := c.writeEncoded(c.encoder.Encode(chunk)); err != nil {
-				return c.metrics, err
-			}
-		}
-	} else {
-		if err := c.validateDelivery(); err != nil {
-			return c.failStream(model.ErrorSourceUpstreamProtocol, err)
-		}
-		if err := c.flushDraft(); err != nil {
+	}
+	for _, chunk := range finishChunks {
+		if err := c.writeEncoded(c.encoder.Encode(chunk)); err != nil {
 			return c.metrics, err
 		}
 	}
@@ -571,6 +475,21 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 		c.metrics.HistoryReplay = c.replayObserver.Receipt()
 	}
 	c.metrics.ResponsesReasoning = c.responsesObserver.BundlesForTools(c.hooks.OfferedTools)
+	return c.metrics, nil
+}
+
+func (c *conversionStream) rejectTools(rejected []ScreenedToolCall) (*SSEMetrics, error) {
+	// 已输出的正文或思考无法撤回，禁止再把另一轮的回答拼到当前流。
+	if c.sawFirst || !c.hooks.DeferFinish || c.hooks.OnScreenOutcome == nil {
+		return c.failStream(model.ErrorSourceUpstreamProtocol, fmt.Errorf("模型调用了本轮未提供的工具 (%s)", rejected[0].Name))
+	}
+	var text strings.Builder
+	for _, chunk := range c.draft {
+		if chunk.Kind == codec.NeutralChunkText {
+			text.WriteString(chunk.Text)
+		}
+	}
+	c.hooks.OnScreenOutcome(ToolScreenOutcome{RejectedCalls: rejected, DraftText: text.String(), Encoder: c.encoder})
 	return c.metrics, nil
 }
 
