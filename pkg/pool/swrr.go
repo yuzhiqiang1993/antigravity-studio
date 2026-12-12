@@ -10,6 +10,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+const (
+	swrrInitialFiveHourScore = 35
+	swrrRetryFiveHourScore   = 20
+)
+
 // SWRRAccountSelector NGINX 平滑加权轮询算法调度器。
 //
 // 权重公式：
@@ -72,6 +77,33 @@ func (s *SWRRAccountSelector) stickySelector() *StickySessionAccountSelector {
 	return s.sticky
 }
 
+// 首选和失败重选共用临期判定，但对 5h 分数的要求不同。
+// 失败重选单独使用临期判定，即使综合分为零也要保留周窗口的加权资格。
+func swrrUrgency(
+	acc model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	family string,
+	thresholdPercent int,
+	nowSec int64,
+	minFiveHourScore float64,
+) (score float64, urgent bool) {
+	snap, ok := quotas[acc.ID]
+	if !ok || !quotaSnapshotAvailable(&snap) || CredentialExpired(acc, &snap) {
+		return 0, false
+	}
+	weekly, fiveHour := ExtractFamilyQuotaInfo(&snap, family)
+	if quotaWindowsLow(weekly, fiveHour, thresholdPercent) {
+		return 0, false
+	}
+
+	weeklyUrgent := quotaWindowUrgent(weekly, thresholdPercent, nowSec, weeklyUrgentWindowSeconds)
+	if !weeklyUrgent && !quotaWindowUrgent(fiveHour, thresholdPercent, nowSec, fiveHourUrgentWindowSeconds) {
+		return 0, false
+	}
+	fiveHourScore, combinedScore := windowUrgencyScores(weekly, fiveHour, nowSec)
+	return combinedScore, weeklyUrgent || fiveHourScore >= minFiveHourScore
+}
+
 func (s *SWRRAccountSelector) computeEffectiveWeights(
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
@@ -82,23 +114,9 @@ func (s *SWRRAccountSelector) computeEffectiveWeights(
 	weights := make(map[string]int, len(accounts))
 
 	for _, acc := range accounts {
-		var snap *model.AccountQuotaSnapshot
-		if quotas != nil {
-			if v, ok := quotas[acc.ID]; ok {
-				cp := v
-				snap = &cp
-			}
-		}
-
-		// 濒死判定与 5h 分各算一次，综合分复用 5h 分，避免同一账号重复遍历配额桶。
-		nearDeath := IsNearDeath(acc, snap, family, thresholdPercent)
-		weeklyUrgent := !nearDeath && IsWeeklyUrgent(snap, family, thresholdPercent, nowSec)
-		fiveHourUrgent := !nearDeath && !weeklyUrgent && IsFiveHourUrgent(snap, family, thresholdPercent, nowSec)
-		fiveHourScore := FiveHourUrgencyScore(snap, family, nowSec)
-		combinedScore := fiveHourScore + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
-
+		combinedScore, urgent := swrrUrgency(acc, quotas, family, thresholdPercent, nowSec, swrrInitialFiveHourScore)
 		urgencyBoost := 1.0
-		if weeklyUrgent || (fiveHourUrgent && fiveHourScore >= 35.0) {
+		if urgent {
 			urgencyBoost = 1.0 + clamp(combinedScore/80.0, 0.0, 1.5)
 		}
 
@@ -205,17 +223,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	// 失败重选时按效用排序，并对临期最优账号施加 2x 权重。
 	sorted := SortAccountsByUtility(remaining, quotas, family, threshold)
 	top := sorted[0]
-	var topSnap *model.AccountQuotaSnapshot
-	if quotas != nil {
-		if v, ok := quotas[top.ID]; ok {
-			cp := v
-			topSnap = &cp
-		}
-	}
-	hasHighUrgency := !IsNearDeath(top, topSnap, family, threshold) &&
-		(IsWeeklyUrgent(topSnap, family, threshold, nowSec) ||
-			(IsFiveHourUrgent(topSnap, family, threshold, nowSec) &&
-				FiveHourUrgencyScore(topSnap, family, nowSec) >= 20.0))
+	_, hasHighUrgency := swrrUrgency(top, quotas, family, threshold, nowSec, swrrRetryFiveHourScore)
 
 	weights := make(map[string]int, len(remaining))
 	for _, acc := range remaining {
