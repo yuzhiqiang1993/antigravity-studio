@@ -41,9 +41,12 @@ func TestAppVersionMatchesPackagingConfig(t *testing.T) {
 
 func TestGenerateLatestGHAssets(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "latest.json")
+	generate := func(assets []byte, prerelease bool) error {
+		return generateLatestWithOptions("v1.12.0", "notes", "owner/repo", out, assets, prerelease, "", "", nil, releaseSigningPublicKeyPEM)
+	}
 	assets := []byte(`[{"name":"installer.dmg","url":"https://github.com/owner/repo/releases/download/untagged-draft/installer.dmg","size":42,"contentType":"application/x-apple-diskimage"},{"name":"latest.json"}]`)
 	for _, prerelease := range []bool{false, true} {
-		if err := cmdGenerateLatest("v1.12.0", "notes", "owner/repo", out, assets, prerelease); err != nil {
+		if err := generate(assets, prerelease); err != nil {
 			t.Fatal(err)
 		}
 		data, err := os.ReadFile(out)
@@ -70,7 +73,7 @@ func TestGenerateLatestGHAssets(t *testing.T) {
 		`[{"name":"installer.dmg","url":"https://example.com/file","size":42}]`,
 		`[{"name":"installer.dmg","browser_download_url":"https://example.com/file","size":42,"content_type":"application/octet-stream"}]`,
 	} {
-		if err := cmdGenerateLatest("v1.12.0", "notes", "owner/repo", out, []byte(input), false); err == nil {
+		if err := generate([]byte(input), false); err == nil {
 			t.Fatalf("accepted incomplete gh metadata: %s", input)
 		}
 	}
