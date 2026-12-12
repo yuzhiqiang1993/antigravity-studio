@@ -194,7 +194,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		unpriced := !estimate.Complete || entry.Unattributed > 0
 		addUsageTotals(stats, entry, estimate, uncertain, costUncertain, unpriced)
 		addUsageCacheCoverage(stats, &reportedCacheRead, entry)
-		if key, ok := makeUsageConvKey(entry); ok {
+		if key, ok := entry.convKey(); ok {
 			conversations[key] = true
 		}
 		addUsageModel(models, entry, estimate, uncertain, costUncertain, unpriced)
