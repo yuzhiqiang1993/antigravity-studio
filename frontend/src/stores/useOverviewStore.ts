@@ -410,8 +410,10 @@ const createHostActions: ActionSlice<OverviewState,
           if (!isCurrentOwner(state._hostProxyOperations)) return state;
           return {
             hosts: state.hosts.map((host) => {
-              const previous = previousHosts.find((item) => item.type === host.type);
-              return matchesHost(host) && previous ? { ...host, integration_state: previous.integration_state } : host;
+              if (!matchesHost(host)) return host;
+              // 在途探测可能把 vscode 换成 extension。优先精确记录，缺失时按同一把操作锁回滚。
+              const previous = previousHosts.find((item) => item.type === host.type) ?? previousHosts.find(matchesHost);
+              return previous ? { ...host, integration_state: previous.integration_state } : host;
             }),
           };
         });
