@@ -42,7 +42,7 @@ func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 		lruList:               list.New(),
 		bindingCounts:         make(map[string]map[string]int),
 		capacity:              StickySessionMaxCapacity,
-		thresholdPercent:      5,
+		thresholdPercent:      model.DefaultCandidateMinPercent,
 		parentSessionResolver: model.ParseParentSessionID,
 	}
 }

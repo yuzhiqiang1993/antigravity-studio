@@ -30,7 +30,7 @@ func NewSWRRAccountSelector(telemetry *AccountTelemetryTracker, sticky ...*Stick
 	s := &SWRRAccountSelector{
 		currentWeights:   make(map[string]int),
 		telemetry:        telemetry,
-		thresholdPercent: 5,
+		thresholdPercent: model.DefaultCandidateMinPercent,
 	}
 	if len(sticky) > 0 {
 		s.sticky = sticky[0]
@@ -46,9 +46,7 @@ func (s *SWRRAccountSelector) Clear() {
 
 // storeSelectorThreshold 写入配额准入阈值。小于等于 0 时使用默认 5%。
 func storeSelectorThreshold(mu *sync.Mutex, dst *int, thresholdPercent int) {
-	if thresholdPercent <= 0 {
-		thresholdPercent = 5
-	}
+	thresholdPercent = model.EffectiveCandidateMinPercent(thresholdPercent)
 	mu.Lock()
 	*dst = thresholdPercent
 	mu.Unlock()

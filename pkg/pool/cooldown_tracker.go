@@ -234,7 +234,7 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		// Recovery needs positive balances, not the thresholds or reset metadata used for selection.
 		return allQuotaBalancesPositive(buckets)
 	}
-	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
+	thresholdFraction := float64(model.EffectiveCandidateMinPercent(thresholdPercent)) / 100.0
 
 	var checks []model.ModelQuotaInfo
 	if family == "default" {

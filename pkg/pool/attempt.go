@@ -96,7 +96,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 		host := resolveDisabledHost(accounts, dCtx)
 		return nil, host != nil && host.ID == accountID
 	}
-	p.cooldownTracker.CleanRecovered(quotas, effectiveCandidateMinPercent(cfg.CandidateMinPercent))
+	p.cooldownTracker.CleanRecovered(quotas, model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent))
 	if len(accounts) < 2 {
 		for i := range accounts {
 			if accounts[i].ID == accountID {
@@ -191,7 +191,7 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 	}
 	configured := time.Duration(p.getRelayConfig().RateLimitCooldownSeconds) * time.Second
 	if configured <= 0 {
-		configured = time.Minute
+		configured = model.DefaultRateLimitCooldownSeconds * time.Second
 	}
 	scope := ResolveQuotaScope(&snap, modelID)
 	cooldown, deadline := smartCooldown(&snap, scope, configured)
