@@ -35,7 +35,7 @@ func (s *ClaudeScreeningService) resolveAccountClaudeModels(account model.Accoun
 		opt := buildClaudeOptionFromQuota(q)
 		snapshotOptions = append(snapshotOptions, opt)
 		for _, c := range opt.CandidateIDs {
-			if norm := strings.ToLower(model.NormalizeModelID(c)); norm != "" {
+			if norm := wakeModelKey(c); norm != "" {
 				allowedByID[norm] = q
 			}
 		}
@@ -67,11 +67,11 @@ func (s *ClaudeScreeningService) resolveAccountClaudeModels(account model.Accoun
 }
 
 func matchQuotaForClaudeOption(opt ClaudeModelOption, allowed map[string]model.ModelQuotaInfo) (model.ModelQuotaInfo, bool) {
-	if q, ok := allowed[strings.ToLower(model.NormalizeModelID(opt.ID))]; ok {
+	if q, ok := allowed[wakeModelKey(opt.ID)]; ok {
 		return q, true
 	}
 	for _, c := range opt.CandidateIDs {
-		if q, ok := allowed[strings.ToLower(model.NormalizeModelID(c))]; ok {
+		if q, ok := allowed[wakeModelKey(c)]; ok {
 			return q, true
 		}
 	}
@@ -150,9 +150,9 @@ func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas m
 	}
 	seen := make(map[string]bool, len(out)*2)
 	for _, opt := range out {
-		seen[strings.ToLower(model.NormalizeModelID(opt.ID))] = true
+		seen[wakeModelKey(opt.ID)] = true
 		for _, c := range opt.CandidateIDs {
-			seen[strings.ToLower(model.NormalizeModelID(c))] = true
+			seen[wakeModelKey(c)] = true
 		}
 	}
 	var extra []ClaudeModelOption
@@ -164,7 +164,7 @@ func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas m
 			if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
 				continue
 			}
-			norm := strings.ToLower(model.NormalizeModelID(q.ID))
+			norm := wakeModelKey(q.ID)
 			if norm == "" || seen[norm] {
 				continue
 			}
