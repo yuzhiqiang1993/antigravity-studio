@@ -4,7 +4,7 @@ import { ChevronDown, Clock, GitBranch } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
-import { maskOverviewEmail } from '../../../domain/topology/types';
+import { maskOverviewTextEmails } from '../../../utils/privacy';
 import type { TickerAttribution } from '../../../domain/topology/tickerAttribution';
 import { displayActivityEmail, maskActivityTextEmails } from '../../../domain/activity/displayPrivacy';
 import { modelRouteDetails } from '../../../domain/model/modelRouteDetails';
@@ -163,7 +163,6 @@ export interface TopologyLiveTickerStripProps {
   isGatewayRunning?: boolean;
   isDark: boolean;
   isPrivacy: boolean;
-  effectivePrivacy: boolean;
   isCollapsed: boolean;
   isHovered?: boolean;
   onHoverChange?: (hovered: boolean) => void;
@@ -179,10 +178,7 @@ export interface TopologyLiveTickerStripProps {
 type ActiveTickerProps = TopologyLiveTickerStripProps & { currentItem: TickerAttribution };
 
 function tickerModel({ currentItem, isPrivacy, en }: ActiveTickerProps) {
-  const display = (text: string) =>
-    isPrivacy
-      ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
-      : text;
+  const display = (text: string) => maskOverviewTextEmails(text, isPrivacy);
 
   const upstream = readableModelName('', currentItem.upstreamModel, null);
   const response = readableModelName('', currentItem.responseModel, null);
@@ -243,7 +239,7 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
   );
 }
 
-function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps,
+function tickerRoute({ currentItem, en, s, isPrivacy }: ActiveTickerProps,
   { display, details, upstream, response }: ReturnType<typeof tickerModel>) {
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -258,10 +254,10 @@ function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps
         text={display(
           [
             currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
-            currentItem.reason && maskActivityTextEmails(currentItem.reason, effectivePrivacy),
+            currentItem.reason && maskActivityTextEmails(currentItem.reason, isPrivacy),
             currentItem.official && currentItem.hostAccount &&
-              `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, effectivePrivacy, '')}`,
-            currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, effectivePrivacy),
+              `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, isPrivacy, '')}`,
+            currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, isPrivacy),
           ]
             .filter(Boolean)
             .join('\n'),

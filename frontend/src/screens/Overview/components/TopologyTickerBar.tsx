@@ -7,7 +7,6 @@ import { buildTickerAttributions } from '../../../domain/topology/tickerAttribut
 import { useTranslation } from '../../../i18n';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
-import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../../hooks/useActivityLogPayload';
 import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
@@ -110,8 +109,6 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
   const en = language === 'en-US';
   const config = useConfigStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
-  const isGlobalPrivacy = usePrivacyStore((state) => state.isPrivacyMode);
-  const effectivePrivacy = Boolean(isPrivacy ?? isGlobalPrivacy);
   const density = useActivityViewStore((st) => st.density);
   const setDensity = useActivityViewStore((st) => st.setDensity);
   const listMode = useActivityViewStore((st) => st.overviewListMode);
@@ -148,7 +145,6 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
         isGatewayRunning={isGatewayRunning}
         isDark={isDark}
         isPrivacy={isPrivacy}
-        effectivePrivacy={effectivePrivacy}
         isCollapsed={isCollapsed}
         isHovered={isTickerHovered}
         onHoverChange={setIsTickerHovered}
@@ -172,7 +168,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
         listMode={listMode}
         onListModeChange={setListMode}
         en={en}
-        effectivePrivacy={effectivePrivacy}
+        effectivePrivacy={isPrivacy}
         config={config}
         officialCatalog={officialCatalog}
         s={s}
@@ -186,7 +182,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
           log={inspectingLog}
           payload={inspectingPayload}
           loadingPayload={loadingPayload}
-          isPrivacyMode={effectivePrivacy}
+          isPrivacyMode={isPrivacy}
           onClose={handleCloseInspect}
         />
       )}

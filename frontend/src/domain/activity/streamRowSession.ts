@@ -1,5 +1,5 @@
 import type { ActivityLog } from '../../types';
-import { maskActivityProject, maskActivityTitle } from './displayPrivacy';
+import { maskActivityLabel } from './displayPrivacy';
 import type { ActivityPurposeDetail } from './activityRow';
 import { type ActivityStreamRowItem } from './streamRowTypes';
 
@@ -68,17 +68,15 @@ export function resolveRowSessionFields({
   return {
     sessionStep: purpose?.stepNumber ?? null,
     parentSessionId,
-    subagentTask: rawSubagentTask
-      ? (isPrivacyMode ? maskActivityTitle(rawSubagentTask, true) : rawSubagentTask)
-      : undefined,
+    subagentTask: maskActivityLabel(rawSubagentTask, isPrivacyMode),
     subagentTypeName: purpose?.subagentTypeName?.trim() || live?.subagentTypeName?.trim() || undefined,
     subagentRole: purpose?.subagentRole?.trim() || live?.subagentRole?.trim() || undefined,
     subagentRoleBucket: purpose?.subagentRoleBucket?.trim() || live?.subagentRoleBucket?.trim() || undefined,
     subagentPolicyMatch: purpose?.subagentPolicyMatch?.trim() || live?.subagentPolicyMatch?.trim() || undefined,
 
     sessionId: sessionId || undefined,
-    sessionTitle: isPrivacyMode ? maskActivityTitle(sessionTitle, true) : (sessionTitle || undefined),
-    workspaceName: isPrivacyMode ? maskActivityProject(wsInfo?.name, true) : wsInfo?.name,
+    sessionTitle: maskActivityLabel(sessionTitle, isPrivacyMode),
+    workspaceName: isPrivacyMode ? maskActivityLabel(wsInfo?.name, true) : wsInfo?.name,
     workspacePath: isPrivacyMode ? undefined : wsInfo?.path,
     isPrivacyMode,
   };
