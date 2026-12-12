@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -51,13 +52,13 @@ type GeminiStreamEncoder struct {
 	modelVersion string
 	responseID   string
 
-	pendingTools      map[int]*geminiPendingStreamTool
+	pendingTools      map[[2]int]*geminiPendingStreamTool // 候选序号、工具序号
 	bufferedToolBytes int
 	finishReasons     map[int]*string
 	usage             *NeutralUsage
 	finished          bool
 	hasContent        bool
-	toolEmitted       bool
+	toolEmitted       map[int]bool
 	err               error
 }
 
@@ -65,7 +66,8 @@ type GeminiStreamEncoder struct {
 func NewGeminiStreamEncoder(cloudCode bool) *GeminiStreamEncoder {
 	return &GeminiStreamEncoder{
 		cloudCode:     cloudCode,
-		pendingTools:  make(map[int]*geminiPendingStreamTool),
+		pendingTools:  make(map[[2]int]*geminiPendingStreamTool),
+		toolEmitted:   make(map[int]bool),
 		finishReasons: make(map[int]*string),
 	}
 }
@@ -114,7 +116,8 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 		}, nil))}
 
 	case NeutralChunkToolCall:
-		pending, ok := e.pendingTools[chunk.ToolIndex]
+		key := [2]int{chunk.Index, chunk.ToolIndex}
+		pending, ok := e.pendingTools[key]
 		if !ok {
 			if len(e.pendingTools) >= maxGeminiPendingTools {
 				e.err = fmt.Errorf("Gemini 流式工具调用条目数超过 %d 上限", maxGeminiPendingTools)
@@ -122,7 +125,7 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 				return e.errorFrames(NeutralChunk{Kind: NeutralChunkError, ErrMessage: e.err.Error(), ErrStatus: 502})
 			}
 			pending = &geminiPendingStreamTool{}
-			e.pendingTools[chunk.ToolIndex] = pending
+			e.pendingTools[key] = pending
 		}
 		if chunk.ToolID != "" {
 			pending.id = chunk.ToolID
@@ -244,18 +247,21 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 	if len(e.pendingTools) == 0 {
 		return nil
 	}
-	indexes := make([]int, 0, len(e.pendingTools))
-	for index := range e.pendingTools {
-		indexes = append(indexes, index)
-	}
-	slices.Sort(indexes)
-
-	frames := make([]string, 0, len(indexes))
-	for _, index := range indexes {
-		if toolIndex >= 0 && index != toolIndex {
+	indexes := make([][2]int, 0, len(e.pendingTools))
+	for key := range e.pendingTools {
+		if (choiceIndex >= 0 && key[0] != choiceIndex) || (toolIndex >= 0 && key[1] != toolIndex) {
 			continue
 		}
-		pending := e.pendingTools[index]
+		// 已完成的工具在 IsComplete 时已经发出，受限候选不能在 Finish 时补发残缺参数。
+		if !IsRestrictedFinishReason(e.finishReasons[key[0]]) {
+			indexes = append(indexes, key)
+		}
+	}
+	slices.SortFunc(indexes, func(a, b [2]int) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+
+	frames := make([]string, 0, len(indexes))
+	for _, key := range indexes {
+		pending := e.pendingTools[key]
 		if pending.emitted || pending.name == "" {
 			continue
 		}
@@ -274,7 +280,7 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 		payload := map[string]any{
 			"candidates": []any{
 				map[string]any{
-					"index": choiceIndex,
+					"index": key[0],
 					"content": map[string]any{
 						"role":  "model",
 						"parts": []any{map[string]any{"functionCall": functionCall}},
@@ -284,7 +290,7 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 		}
 		frames = append(frames, e.sse(payload))
 		pending.emitted = true
-		e.toolEmitted = true
+		e.toolEmitted[key[0]] = true
 	}
 	return frames
 }
@@ -307,7 +313,7 @@ func (e *GeminiStreamEncoder) candidateIndexes() []int {
 
 func (e *GeminiStreamEncoder) finishReasonFor(index int) string {
 	reason := NeutralFinishReason(e.finishReasons[index])
-	if e.toolEmitted && (reason == "STOP" || reason == "TOOL_CALL") {
+	if e.toolEmitted[index] && (reason == "STOP" || reason == "TOOL_CALL") {
 		return "TOOL_CALL"
 	}
 	return reason

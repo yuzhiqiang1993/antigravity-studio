@@ -33,7 +33,7 @@ func (p *byokPipeline) deliverConvertedNonStreamWithToolGuard(status int, body [
 			return p.failNonStreamGuard(metrics, http.StatusBadGateway, "UPSTREAM_PROTOCOL", err)
 		}
 		resp, upstreamStatus, err := p.sendUnofferedToolContinuation(
-			&sse.ToolScreenOutcome{RejectedCalls: screened.rejectedCalls, EmittedText: screened.turnText},
+			&sse.ToolScreenOutcome{RejectedCalls: screened.rejectedCalls, DraftText: screened.turnText},
 			false,
 		)
 		if err != nil {
@@ -236,7 +236,6 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			sse.CloseReaderIfCloser(curResp.Body)
 		}
 	}()
-	var reuseEncoder codec.NeutralEncoder
 	onChunk := p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT)
 	var metrics *sse.SSEMetrics
 	var convertErr error
@@ -251,7 +250,6 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			OnTruncatedTail:    usageObserver.MarkTruncatedTail,
 			OnModel:            []func(string){p.onResponseModel},
 			OfferedTools:       p.offeredTools,
-			ReuseEncoder:       reuseEncoder,
 			DeferFinish:        p.offeredTools != nil && p.neutralReq != nil && len(p.neutralReq.Tools) > 0,
 			OnBeforeFirstWrite: func() { ensureHeaders(curResp.StatusCode) },
 			DeferErrorFrame: func(status int) bool {
@@ -283,7 +281,6 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			break
 		}
 
-		reuseEncoder = outcome.Encoder
 		nextResp, upstreamStatus, nextErr := p.sendUnofferedToolContinuation(outcome, true)
 		if nextErr != nil {
 			convertErr = nextErr
@@ -291,7 +288,7 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 				failureStatus = upstreamStatus
 			}
 			if httpStatus != 0 && !errors.Is(p.in.r.Context().Err(), context.Canceled) && !errors.Is(nextErr, context.Canceled) {
-				convertErr = p.emitGuardedStreamError(reuseEncoder, nextErr, byokStreamFailureStatus(nextErr, failureStatus))
+				convertErr = p.emitGuardedStreamError(outcome.Encoder, nextErr, byokStreamFailureStatus(nextErr, failureStatus))
 			}
 			break
 		}
@@ -378,8 +375,8 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 		return nil, 0, codec.NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("缺少工具纠偏上下文"))
 	}
 	var assistantBlocks []codec.NeutralContent
-	if outcome.EmittedText != "" {
-		assistantBlocks = append(assistantBlocks, codec.NeutralContent{Kind: codec.NeutralContentText, Text: outcome.EmittedText})
+	if outcome.DraftText != "" {
+		assistantBlocks = append(assistantBlocks, codec.NeutralContent{Kind: codec.NeutralContentText, Text: outcome.DraftText})
 	}
 	var toolMsgs []codec.NeutralMessage
 	for idx, call := range outcome.RejectedCalls {

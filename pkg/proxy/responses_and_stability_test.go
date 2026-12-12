@@ -374,7 +374,8 @@ func TestBYOKUnofferedToolLocalGuardStreamAndNonStream(t *testing.T) {
 		}
 	}`
 	respS, rawS := requestJSON(t, http.MethodPost, proxyURL(port, "/v1internal:streamGenerateContent"), streamReq, nil)
-	if respS.StatusCode != http.StatusOK || !strings.Contains(string(rawS), "recovered stream") || strings.Contains(string(rawS), "enter_plan_mode") {
+	if respS.StatusCode != http.StatusOK || !strings.Contains(string(rawS), "recovered stream") ||
+		strings.Contains(string(rawS), "draft ") || strings.Contains(string(rawS), "enter_plan_mode") {
 		t.Fatalf("stream guard unexpected output: status=%d body=%s", respS.StatusCode, rawS)
 	}
 
