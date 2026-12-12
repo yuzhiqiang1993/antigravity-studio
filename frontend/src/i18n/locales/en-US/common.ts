@@ -186,6 +186,7 @@ export const EN_COMMON = {
   sessionsDeleteConfirmTitle: "Delete Selected Session?",
   sessionsRenameDialogTitle: "Rename Session Title",
   sessionsAutoRefreshOff: "Auto-refresh Off",
+  sessionsAutoRefreshSaveFailed: "Failed to save the session auto-refresh interval",
   sessionsOpenWorkspace: "Open Project Directory",
   sessionsExpandAll: "Expand All",
   sessionsCollapseAll: "Collapse All",
