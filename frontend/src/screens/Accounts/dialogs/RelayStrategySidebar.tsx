@@ -71,9 +71,9 @@ export const RelayStrategySidebar: React.FC<RelayStrategySidebarProps> = ({
       aria-label={t('relayDialogStrategyLabel')}
       style={{
         backgroundColor: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 68%, transparent)'
-          : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 68%, transparent)'
+          : 'var(--md-sys-color-surface-container-low)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
       }}
     >
       {renderPoolControls(switchDisabledTooltip, insufficientAccounts, t, effectiveEnabled, onEnabledChange, candidateMinPercent, onCandidateMinPercentChange, cooldownSeconds, onCooldownSecondsChange)}

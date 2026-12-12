@@ -88,7 +88,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
     <StudioDialogScaffold
       title={t('quotaRefreshConfigTitle') || '配额自动刷新设置'}
       subtitle={t('quotaRefreshDialogCardDesc') || '分别配置活跃账号与备用账号的自动同步频率'}
-      icon={<Timer size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+      icon={<Timer size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={520}
       onDismiss={dismiss}
       actions={
@@ -143,16 +143,16 @@ function renderAutoRefreshToggle(isDark: boolean, t: (key: I18nKey, params?: Tra
     className="flex items-center justify-between p-3.5 rounded-xl border transition-colors"
     style={{
       backgroundColor: isDark
-        ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 70%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
-      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent)'
+        : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 80%, transparent)',
+      borderColor: 'var(--md-sys-color-outline-variant)',
     }}
   >
     <div>
-      <div className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
+      <div className="text-xs font-semibold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]">
         {t('quotaRefreshAutoToggle') || '启用后台配额自动轮询'}
       </div>
-      <div className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] mt-0.5">
+      <div className="text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] mt-0.5">
         {t('quotaRefreshToggleHint') || '关闭后需手动点击刷新按钮同步配额'}
       </div>
     </div>

@@ -24,7 +24,7 @@ export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialog
   return (
     <StudioDialogScaffold
       title={t('accountsRelayConfigTitle') || '账号池调度配置'}
-      icon={<Route size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+      icon={<Route size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={1040}
       contentClassName="flex min-h-0 flex-col !overflow-hidden max-sm:!overflow-y-auto"
       onDismiss={actions.close}

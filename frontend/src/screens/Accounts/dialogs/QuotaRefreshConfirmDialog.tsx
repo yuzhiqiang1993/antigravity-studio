@@ -93,16 +93,16 @@ const AvailabilityCheckOptionCard: React.FC<{
     aria-checked={checked}
     disabled={disabled}
     onClick={onToggle}
-    className={`group flex w-full flex-col gap-2 rounded-xl border p-3.5 text-left transition-colors select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary,#0284C7)] ${
+    className={`group flex w-full flex-col gap-2 rounded-xl border p-3.5 text-left transition-colors select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)] ${
       disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
     }`}
     style={{
       backgroundColor: checked
-        ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 7%, color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent))'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
+        ? 'color-mix(in srgb, var(--md-sys-color-primary) 7%, color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent))'
+        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
       borderColor: checked
-        ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 42%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
+        ? 'color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent)'
+        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
     }}
   >
     <div className="flex items-center gap-2">
@@ -110,28 +110,28 @@ const AvailabilityCheckOptionCard: React.FC<{
         aria-hidden="true"
         className="flex h-4 w-4 shrink-0 items-center justify-center rounded transition-all duration-150 group-active:scale-95"
         style={{
-          backgroundColor: checked ? 'var(--md-sys-color-primary, #0284C7)' : 'transparent',
+          backgroundColor: checked ? 'var(--md-sys-color-primary)' : 'transparent',
           border: checked
-            ? '1px solid var(--md-sys-color-primary, #0284C7)'
-            : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 90%, transparent)',
+            ? '1px solid var(--md-sys-color-primary)'
+            : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 90%, transparent)',
         }}
       >
         {checked && (
           <Check
             size={12}
             strokeWidth={3.2}
-            style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }}
+            style={{ color: 'var(--md-sys-color-on-primary)' }}
           />
         )}
       </span>
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--md-sys-color-on-surface,#0F172A)]">
-        <ShieldCheck size={14} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--md-sys-color-on-surface)]">
+        <ShieldCheck size={14} style={{ color: 'var(--md-sys-color-primary)' }} />
         <span>{label}</span>
       </span>
     </div>
     <p
       className="m-0 pl-6 text-[12px] leading-relaxed"
-      style={{ color: 'var(--studio-text-secondary, #475569)' }}
+      style={{ color: 'var(--studio-text-secondary)' }}
     >
       {hintText}
     </p>
