@@ -1,14 +1,5 @@
 import type { SessionItem } from '../../types';
-import { normalizeSessionSource, type SessionSourceType, type SessionSummary } from './types';
-
-// 局部扩展载荷类型，避免依赖尚未生成的 RPC 绑定。
-type SessionItemWithSources = SessionItem & {
-  model_call_count?: number;
-  source_hosts?: string[];
-  source_inferred_hosts?: string[];
-  source_inferred?: boolean;
-  source_detection_incomplete?: boolean;
-};
+import { getSessionSources, isSessionSourceInferred, normalizeSessionSource, type SessionSourceType, type SessionSummary } from './types';
 
 const HOSTS: Record<string, SessionSourceType> = {
   standalone_app: 'STANDALONE_APP',
@@ -18,12 +9,13 @@ const HOSTS: Record<string, SessionSourceType> = {
 };
 const HOST_ORDER: SessionSourceType[] = ['STANDALONE_APP', 'IDE', 'CLI', 'VSCODE'];
 
-export function mapSessionItemToSummary(item: SessionItemWithSources): SessionSummary {
+export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
   const hasNewSources = item.source_hosts != null || item.source_inferred_hosts != null || item.source_inferred != null || item.source_detection_incomplete != null;
   const rawHosts = Array.isArray(item.source_hosts) ? item.source_hosts : [];
   const rawInferredHosts = Array.isArray(item.source_inferred_hosts) ? item.source_inferred_hosts : null;
   const isKnownHost = (host: string) => Object.prototype.hasOwnProperty.call(HOSTS, host);
-  const hosts = new Set([...rawHosts, ...rawInferredHosts ?? []].filter(isKnownHost).map((host) => HOSTS[host]));
+  const reportedHosts = [...rawHosts, ...(rawInferredHosts ?? [])];
+  const hosts = new Set(reportedHosts.filter(isKnownHost).map((host) => HOSTS[host]));
   const inferredHosts = new Set((rawInferredHosts ?? []).filter(isKnownHost).map((host) => HOSTS[host]));
   const legacySource = normalizeSessionSource(item.source_type);
   const sourceHosts = hasNewSources ? HOST_ORDER.filter((host) => hosts.has(host)) : legacySource ? [legacySource] : [];
@@ -50,7 +42,7 @@ export function mapSessionItemToSummary(item: SessionItemWithSources): SessionSu
     sourceInferredHosts,
     sourceInferred: Boolean(item.source_inferred),
     sourceDetectionIncomplete: Boolean(item.source_detection_incomplete),
-    sourceUnknown: sourceHosts.length === 0 || (hasNewSources && [...rawHosts, ...rawInferredHosts ?? []].some((host) => !isKnownHost(host))),
+    sourceUnknown: sourceHosts.length === 0 || (hasNewSources && reportedHosts.some((host) => !isKnownHost(host))),
     hostDetail: hasNewSources ? undefined : item.host_detail || item.client_source_name || undefined,
     isSubagent: Boolean(item.is_subagent),
     subagentCount: item.subagent_count ?? 0,
@@ -62,7 +54,7 @@ export function mapSessionItemToSummary(item: SessionItemWithSources): SessionSu
   };
 }
 
-export function mapSessionItems(items: SessionItemWithSources[]): SessionSummary[] {
+export function mapSessionItems(items: SessionItem[]): SessionSummary[] {
   const byId = new Map<string, SessionSummary>();
   for (const item of items) {
     const next = mapSessionItemToSummary(item);
@@ -71,11 +63,14 @@ export function mapSessionItems(items: SessionItemWithSources[]): SessionSummary
       byId.set(next.id, next);
       continue;
     }
-    const sources = new Set([...previous.sourceHosts ?? [], ...next.sourceHosts ?? []]);
-    const confirmed = new Set([
-      ...(previous.sourceHosts ?? []).filter((host) => !previous.sourceInferredHosts?.includes(host)),
-      ...(next.sourceHosts ?? []).filter((host) => !next.sourceInferredHosts?.includes(host)),
-    ]);
+    const sources = new Set<SessionSourceType>();
+    const confirmed = new Set<SessionSourceType>();
+    for (const summary of [previous, next]) {
+      for (const source of getSessionSources(summary)) {
+        sources.add(source);
+        if (!isSessionSourceInferred(summary, source)) confirmed.add(source);
+      }
+    }
     byId.set(next.id, {
       ...previous,
       modelCallCount: Math.max(previous.modelCallCount || 0, next.modelCallCount || 0),
