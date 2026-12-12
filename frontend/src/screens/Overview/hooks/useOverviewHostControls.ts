@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createLatestRequestGuard } from '../../../utils/latestRequestGuard';
 import { formatErrorMessage } from '../../../utils/errorMessage';
 import { StudioApi } from '../../../ipc/bindings';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
@@ -25,23 +26,28 @@ export interface HostRestartGuidePrompt {
   mode: HostRestartGuideMode;
 }
 
-export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => void, s: TranslationContext['s']) {
+export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => void, t: TranslationContext['t']) {
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
+  const [refreshRequests] = useState(createLatestRequestGuard);
   const refreshingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hostMap = useMemo(() => indexHostsByKey(hosts), [hosts]);
 
-  // 挂载及切入概览页时即时同步宿主探测状态，并在卸载时清理微延时定时器
+  const clearRefreshTimer = useCallback(() => {
+    if (refreshingTimerRef.current !== null) {
+      clearTimeout(refreshingTimerRef.current);
+      refreshingTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     if (!useOverviewStore.getState().hostsLoaded) {
       useOverviewStore.getState().fetchHosts().catch(() => {});
     }
     return () => {
-      if (refreshingTimerRef.current !== null) {
-        clearTimeout(refreshingTimerRef.current);
-        refreshingTimerRef.current = null;
-      }
+      refreshRequests.invalidate();
+      clearRefreshTimer();
     };
-  }, []);
+  }, [refreshRequests, clearRefreshTimer]);
 
   const hasUninstalledHosts = SORTED_HOST_KEYS.some((key) => !hostMap[key]?.is_installed);
 
@@ -57,41 +63,42 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
     return () => clearInterval(timer);
   }, [hasUninstalledHosts]);
 
-  // 提取系统残留外部端点
   const externalEndpoints = useMemo(() => {
-    const list: string[] = [];
-    hosts.forEach((h) => {
-      if (h.external_endpoint && !list.includes(h.external_endpoint)) {
-        list.push(h.external_endpoint);
-      }
-    });
-    return list;
+    const endpoints = new Set<string>();
+    for (const host of hosts) {
+      if (host.external_endpoint) endpoints.add(host.external_endpoint);
+    }
+    return [...endpoints];
   }, [hosts]);
-  const detectionCallbacksRef = useRef({ onRefresh, s });
-  detectionCallbacksRef.current = { onRefresh, s };
+
+  const detectionCallbacksRef = useRef({ onRefresh, t });
+  detectionCallbacksRef.current = { onRefresh, t };
   const handleRefreshHost = useCallback(async (hostKey: HostKey) => {
+    const request = refreshRequests.next();
+    clearRefreshTimer();
     setRefreshingHost(hostKey);
     try {
       const error = await useOverviewStore.getState().fetchHosts(true);
+      if (!refreshRequests.isCurrent(request)) return;
       if (error !== null) {
-        notify.error(detectionCallbacksRef.current.s.hostStatusCheckFailed.replace('$error', () => error));
-      } else {
-        await useOverviewStore.getState().checkHostVersions(true);
-        detectionCallbacksRef.current.onRefresh();
+        notify.error(detectionCallbacksRef.current.t('hostStatusCheckFailed', { error }));
+        return;
       }
+      await useOverviewStore.getState().checkHostVersions(true);
+      if (refreshRequests.isCurrent(request)) detectionCallbacksRef.current.onRefresh();
     } catch (error) {
-      notify.error(detectionCallbacksRef.current.s.hostStatusCheckFailed.replace('$error', () =>
-        error instanceof Error ? error.message : String(error)));
-    } finally {
-      if (refreshingTimerRef.current !== null) {
-        clearTimeout(refreshingTimerRef.current);
+      if (refreshRequests.isCurrent(request)) {
+        notify.error(detectionCallbacksRef.current.t('hostStatusCheckFailed', { error: formatErrorMessage(error) }));
       }
-      refreshingTimerRef.current = setTimeout(() => {
-        refreshingTimerRef.current = null;
-        setRefreshingHost(null);
-      }, 600);
+    } finally {
+      if (refreshRequests.isCurrent(request)) {
+        refreshingTimerRef.current = setTimeout(() => {
+          refreshingTimerRef.current = null;
+          setRefreshingHost(null);
+        }, 600);
+      }
     }
-  }, []);
+  }, [refreshRequests, clearRefreshTimer]);
   return { hostMap, externalEndpoints, refreshingHost, handleRefreshHost };
 }
 
