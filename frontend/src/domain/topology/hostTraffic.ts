@@ -3,37 +3,33 @@ import { normalizeHostKey, type HostKey, type TopologySession } from './types';
 
 export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'ide', 'cli'];
 
-export function isManagedTopologyHost(host?: HostDetailedStatus) {
+export function indexHostsByKey(hosts: HostDetailedStatus[]) {
+  const hostMap: Partial<Record<HostKey, HostDetailedStatus>> = {};
+  for (const host of hosts ?? []) {
+    const key = normalizeHostKey(host.type);
+    if (key) hostMap[key] = host;
+  }
+  return hostMap;
+}
+
+function isManagedTopologyHost(host?: HostDetailedStatus) {
   return host?.integration_state === 'MANAGED' && host.configuration_state !== 'NEEDS_UPDATE';
 }
 
 /** Idle managed hosts get a passive cable; any host with traffic gets a cable regardless of configuration. */
 export function resolveHostTraffic(hosts: HostDetailedStatus[], sessions: TopologySession[]) {
-  const managed = new Set((hosts ?? []).filter(isManagedTopologyHost).map((host) => normalizeHostKey(host.type)));
+  const hostMap = indexHostsByKey(hosts);
   const activeRequestsByHost: Record<HostKey, string[]> = { app: [], extension: [], ide: [], cli: [] };
   for (const session of sessions) {
     if (session.sourceHost) activeRequestsByHost[session.sourceHost].push(session.requestId);
   }
-  const activeSessionCounts: Record<HostKey, number> = {
-    app: activeRequestsByHost.app.length,
-    extension: activeRequestsByHost.extension.length,
-    ide: activeRequestsByHost.ide.length,
-    cli: activeRequestsByHost.cli.length,
-  };
-  const activeHostKeys = SORTED_HOST_KEYS.filter((key) => managed.has(key) || activeSessionCounts[key] > 0);
+  const activeHostKeys = SORTED_HOST_KEYS.filter((key) =>
+    isManagedTopologyHost(hostMap[key]) || activeRequestsByHost[key].length > 0
+  );
+  const idleKeys = SORTED_HOST_KEYS.filter((key) => !activeHostKeys.includes(key));
   const hostIndexMap = new Map<string, number>(activeHostKeys.map((key, index) => [key, index]));
-  const activeHostIndices = new Set(activeHostKeys.flatMap((key, index) => activeSessionCounts[key] ? [index] : []));
-  return { activeHostKeys, activeHostIndices, hostIndexMap, activeRequestsByHost, activeSessionCounts };
+  const activeHostIndices = new Set(activeHostKeys.flatMap((key, index) => activeRequestsByHost[key].length ? [index] : []));
+  return { hostMap, activeHostKeys, idleKeys, activeHostIndices, hostIndexMap, activeRequestsByHost };
 }
 
-/** Installation records use backend host types, not session client display names. */
-export function classifyHostChannels(hosts: HostDetailedStatus[], activeSessionCounts: Record<string, number>) {
-  const hostMap: Partial<Record<HostKey, HostDetailedStatus>> = {};
-  (hosts ?? []).forEach((h) => {
-    const key = normalizeHostKey(h.type);
-    if (key) hostMap[key] = h;
-  });
-  const connectedKeys = SORTED_HOST_KEYS.filter((key) => isManagedTopologyHost(hostMap[key]) || activeSessionCounts[key] > 0);
-  const idleKeys = SORTED_HOST_KEYS.filter((key) => !connectedKeys.includes(key));
-  return { hostMap, connectedKeys, idleKeys };
-}
+export type HostTraffic = ReturnType<typeof resolveHostTraffic>;

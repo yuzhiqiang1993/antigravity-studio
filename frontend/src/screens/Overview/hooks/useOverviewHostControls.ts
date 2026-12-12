@@ -8,6 +8,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import type { HostDetailedStatus } from '../../../types';
 import type { HostLaunchPreflightResult, HostProxyToggleResult } from '../../../types/ipc';
 import { HOST_DISPLAY_NAME, normalizeHostKey, type HostKey } from '../../../domain/topology/types';
+import { indexHostsByKey, SORTED_HOST_KEYS } from '../../../domain/topology/hostTraffic';
 import type { TranslationContext } from '../../../i18n/types';
 import type { HostRestartGuideMode } from '../components/HostRestartGuideDialog';
 
@@ -27,15 +28,7 @@ export interface HostRestartGuidePrompt {
 export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => void, s: TranslationContext['s']) {
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
   const refreshingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // 宿主映射表
-  const hostMap = useMemo(() => {
-    const map: Record<string, HostDetailedStatus | undefined> = {};
-    hosts.forEach((h) => {
-      const key = normalizeHostKey(h.type);
-      if (key) map[key] = h;
-    });
-    return map;
-  }, [hosts]);
+  const hostMap = useMemo(() => indexHostsByKey(hosts), [hosts]);
 
   // 挂载及切入概览页时即时同步宿主探测状态，并在卸载时清理微延时定时器
   useEffect(() => {
@@ -50,15 +43,7 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
     };
   }, []);
 
-  // 当存在尚未安装的宿主时，设置 8 秒温和后台探测轮询，一旦全部安装完成立即自动停止
-  const hasUninstalledHosts = useMemo(() => {
-    return (
-      !hostMap['app']?.is_installed ||
-      !hostMap['extension']?.is_installed ||
-      !hostMap['cli']?.is_installed ||
-      !hostMap['ide']?.is_installed
-    );
-  }, [hostMap]);
+  const hasUninstalledHosts = SORTED_HOST_KEYS.some((key) => !hostMap[key]?.is_installed);
 
   useEffect(() => {
     if (!hasUninstalledHosts) return;

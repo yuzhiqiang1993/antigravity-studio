@@ -35,8 +35,8 @@ import {
 } from '../src/screens/Overview/hooks/useTickerQueue.ts';
 import { TopologyLiveTickerStrip } from '../src/screens/Overview/components/TopologyLiveTickerStrip.tsx';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
-import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
-import { getCliUpgradeCommands } from '../src/domain/topology/hostMeta.ts';
+import { HostChannelColumn } from '../src/screens/Overview/components/HostChannelColumn.tsx';
+import { getCliUpgradeCommands, getCliInstallCommand, getCliLaunchCommand } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { aggregateByAccountAndModel, composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
@@ -103,7 +103,7 @@ const installedHosts = ['app', 'extension', 'cli', 'ide'].map((type) => ({
   type, is_installed: true, is_running: false, integration_state: 'DIRECT',
 }));
 
-function renderHosts(hosts, state = {}, language = 'zh-CN', props = {}) {
+function renderHosts(hosts, state = {}, language = 'zh-CN', { sessions = [], ...props } = {}) {
   // React SSR reads Zustand's initial snapshots, not its current client state.
   const overviewSnapshot = useOverviewStore.getInitialState();
   const previousOverview = { ...overviewSnapshot };
@@ -113,7 +113,7 @@ function renderHosts(hosts, state = {}, language = 'zh-CN', props = {}) {
   themeSnapshot.language = language;
   try {
     return renderToStaticMarkup(React.createElement(HostChannelColumn, {
-      hosts, actualPort: 8321, isDark: false,
+      traffic: resolveHostTraffic(hosts, sessions), actualPort: 8321, isDark: false,
       onToggleProxy() {}, onControlHost() {}, onRefreshHost() {}, onConfigurePath() {}, onAnchorPositioned() {},
       ...props,
     }));
@@ -264,9 +264,10 @@ test('topology keeps managed hosts on standby and routes only attributed traffic
   const traffic = resolveHostTraffic(hosts, normalizeTopologySessions(rawSessions, () => 0));
   assert.deepEqual(traffic.activeHostKeys, ['app', 'extension', 'cli']);
   assert.deepEqual(traffic.activeHostIndices, new Set([1, 2]));
-  assert.deepEqual(traffic.activeSessionCounts, { app: 0, extension: 2, ide: 0, cli: 1 });
-  assert.deepEqual(traffic.activeRequestsByHost.extension, ['v1', 'v2']);
+  assert.deepEqual(traffic.activeRequestsByHost, { app: [], extension: ['v1', 'v2'], ide: [], cli: ['c'] });
   assert.deepEqual(resolveHostTraffic(hosts, []).activeHostKeys, ['app']);
+  const aliased = [{ type: 'vscode', integration_state: 'MANAGED' }, { type: 'extension', integration_state: 'DIRECT' }];
+  assert.deepEqual(resolveHostTraffic(aliased, []).activeHostKeys, [], 'links follow the same last host record as the card');
 
   const html = renderToStaticMarkup(React.createElement(OverviewTopologySection, {
     hosts, activeSessions: rawSessions, summary: {},
@@ -279,7 +280,7 @@ test('topology keeps managed hosts on standby and routes only attributed traffic
 });
 
 test('missing host records show checking or unknown, never uninstalled or download actions', () => {
-  for (const props of [{}, { activeSessionCounts: { cli: 1 } }]) {
+  for (const props of [{}, { sessions: [{ sourceHost: 'cli', requestId: 'cli-1' }] }]) {
     const initial = renderHosts([], {}, 'zh-CN', props);
     assert.ok(initial.includes(ZH_GLOBAL.hostStatusChecking));
     assert.doesNotMatch(initial, /未安装|未检测到|下载/);
@@ -678,11 +679,8 @@ test('CLI install command is POSIX-only and unknown platform renders official ma
   }
 
   // SSR has no backend platform yet: both the cold-start and active CLI card must fail closed.
-  for (const activeSessionCounts of [{}, { cli: 1 }]) {
-    const html = renderToStaticMarkup(React.createElement(HostChannelColumn, {
-      hosts: [{ type: 'cli', is_installed: false }], activeSessionCounts, actualPort: 8321, isDark: false,
-      onToggleProxy() {}, onControlHost() {}, onRefreshHost() {}, onAnchorPositioned() {},
-    }));
+  for (const sessions of [[], [{ sourceHost: 'cli', requestId: 'cli-1' }]]) {
+    const html = renderHosts([{ type: 'cli', is_installed: false }], {}, 'zh-CN', { sessions });
     assert.ok(html.includes(`href="${HOST_OFFICIAL_URL.cli}"`));
     assert.ok(html.includes(zhCN.hostCliInstallManual));
     assert.ok(html.includes(zhCN.hostCliInstallManualHint));
@@ -704,19 +702,10 @@ test('CLI upgrade badge offers platform-specific copy commands and menu trigger'
     ],
   );
 
-  const html = renderToStaticMarkup(React.createElement(HostChannelColumn, {
-    hosts: [
-      { type: 'cli', is_installed: true, version: '1.5.14', has_update: true, latest_version: '1.5.16' },
-      { type: 'app', is_installed: true, version: '2.35.0', has_update: true, latest_version: '2.36.0' },
-    ],
-    activeSessionCounts: {},
-    actualPort: 8321,
-    isDark: false,
-    onToggleProxy() {},
-    onControlHost() {},
-    onRefreshHost() {},
-    onAnchorPositioned() {},
-  }));
+  const html = renderHosts([
+    { type: 'cli', is_installed: true, version: '1.5.14', has_update: true, latest_version: '1.5.16' },
+    { type: 'app', is_installed: true, version: '2.35.0', has_update: true, latest_version: '2.36.0' },
+  ]);
   assert.match(html, /aria-haspopup="menu"[^>]*title="[^"]*1\.5\.16[^"]*"/);
   assert.match(html, /↑ v1\.5\.16/);
   assert.match(html, /<a href="https:\/\/antigravity\.google\/download#antigravity-2"[^>]*><span>↑ v2\.36\.0<\/span><\/a>/);

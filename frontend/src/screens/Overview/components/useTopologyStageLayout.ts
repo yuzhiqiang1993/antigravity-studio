@@ -13,8 +13,9 @@ export interface StageMeasurements {
 export function useTopologyStageLayout(
   normalizedSessions: TopologySession[],
   { hostBounds, targetCardBounds, hubCenterBounds, idleAnchor }: StageMeasurements,
-  { activeHostKeys, hostIndexMap, cardOrderMap, targetSlotMap, hostSlotMap, activeHostIndices, sessionColorMap }: TopologyStageModel,
+  { traffic, cardOrderMap, targetSlotMap, hostSlotMap, sessionColorMap }: TopologyStageModel,
 ) {
+  const { activeHostKeys, hostIndexMap, activeHostIndices } = traffic;
   const { byHost, byCard, cardKeys, hubOrder } = useMemo(
     () => planSessionOrder(normalizedSessions, hostIndexMap, cardOrderMap, targetSlotMap, hostSlotMap),
     [normalizedSessions, hostIndexMap, cardOrderMap, targetSlotMap, hostSlotMap],

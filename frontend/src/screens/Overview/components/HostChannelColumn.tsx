@@ -13,15 +13,11 @@ import { useOverviewStore } from '../../../stores/useOverviewStore';
 import type { HostDetailedStatus } from '../../../types';
 import { HOST_ICON_SRC, type HostKey } from '../../../domain/topology/types';
 import { getHostMeta } from '../../../domain/topology/hostMeta';
-import { SORTED_HOST_KEYS, classifyHostChannels } from '../../../domain/topology/hostTraffic';
+import type { HostTraffic } from '../../../domain/topology/hostTraffic';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 import { HostChannelBayItem } from './HostChannelBayItem';
 import { HostUpdateBadge } from './HostUpdateBadge';
 import { IdleHostDrawer } from './IdleHostDrawer';
-
-export { SORTED_HOST_KEYS };
-
-export { getHostMeta, getCliInstallCommand, getCliLaunchCommand } from '../../../domain/topology/hostMeta';
 
 export interface HostChannelControls {
   operatingHost?: string | null;
@@ -36,15 +32,13 @@ export interface HostChannelControls {
 }
 
 export interface HostChannelColumnProps extends HostChannelControls {
-  hosts: HostDetailedStatus[];
-  activeSessionCounts?: Record<string, number>;
+  traffic: HostTraffic;
   actualPort: number;
   isDark: boolean;
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
   anchorOffsets?: Map<string, number>;
   sessionColors?: Map<string, string>;
   sessionAlphas?: Map<string, number>;
-  activeRequestsByHost?: Record<string, string[]>;
   onRequestHover?: (requestId: string | null) => void;
   onMotion?: TopologyMotionScheduler;
   className?: string;
@@ -101,8 +95,7 @@ function HostDiscoveryPanel({ isDetecting, onRefresh, children }: {
 }
 
 export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
-  hosts,
-  activeSessionCounts = {},
+  traffic,
   actualPort,
   isDark,
   operatingHost,
@@ -118,21 +111,18 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   anchorOffsets,
   sessionColors,
   sessionAlphas,
-  activeRequestsByHost,
   onRequestHover,
   onMotion,
   className,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
   const hostsError = useOverviewStore((state) => state.hostsError);
   const missingHostStatus = hostsError || hostsLoaded ? s.commonUnknown : s.hostStatusChecking;
   const isBusy = !!operatingHost;
   const isDetecting = !hostsLoaded || Boolean(refreshingHost);
 
-  const { hostMap, connectedKeys, idleKeys } = React.useMemo(
-    () => classifyHostChannels(hosts, activeSessionCounts), [hosts, activeSessionCounts],
-  );
+  const { hostMap, activeHostKeys: connectedKeys, idleKeys, activeRequestsByHost } = traffic;
 
   const renderIdleRow = (key: HostKey, compact = false) => (
     <HostIdleRow
@@ -154,14 +144,14 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
     <div className={className ?? 'w-[336px] xl:w-[356px] 2xl:w-[380px] shrink-0 transition-all duration-200'}>
       {hostsError && (
         <div role="status" className="mb-2 text-xs text-[var(--md-sys-color-error)] break-words">
-          {s.hostStatusCheckFailed.replace('$error', () => hostsError)}
+          {t('hostStatusCheckFailed', { error: hostsError })}
         </div>
       )}
       {/* 活跃接入通道机架列表 */}
       <div>
         {connectedKeys.length === 0 ? (
           <HostDiscoveryPanel isDetecting={isDetecting} onRefresh={() => onRefreshHost('cli')}>
-            {SORTED_HOST_KEYS.map((key) => renderIdleRow(key))}
+            {idleKeys.map((key) => renderIdleRow(key))}
           </HostDiscoveryPanel>
         ) : (
           <div className="grid grid-cols-1 gap-2 w-full">
@@ -171,7 +161,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 hostKey={key}
                 host={hostMap[key]}
                 missingHostStatus={missingHostStatus}
-                activeCount={activeSessionCounts[key] ?? 0}
                 actualPort={actualPort}
                 isDark={isDark}
                 isSelected={selectedHost === key}
@@ -185,7 +174,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 onConfigurePath={onConfigurePath}
                 onClearLocalApiKey={onClearLocalApiKey}
                 onAnchorPositioned={onAnchorPositioned}
-                activeRequests={activeRequestsByHost?.[key] ?? []}
+                activeRequests={activeRequestsByHost[key]}
                 anchorOffsets={anchorOffsets}
                 sessionColors={sessionColors}
                 sessionAlphas={sessionAlphas}

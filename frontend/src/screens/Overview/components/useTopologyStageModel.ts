@@ -41,7 +41,7 @@ export function useTopologyStageModel(hosts: HostDetailedStatus[], sessions: Top
     () => new Map(sessions.map((session) => [session.requestId, session.exitAlpha])),
     [sessions],
   );
-  return { ...traffic, targetCards, cardOrderMap, hostSlotMap, targetSlotMap, sessionColorMap, sessionAlphaMap };
+  return { traffic, targetCards, cardOrderMap, hostSlotMap, targetSlotMap, sessionColorMap, sessionAlphaMap };
 }
 
 export type TopologyStageModel = ReturnType<typeof useTopologyStageModel>;
