@@ -3,7 +3,7 @@ import { Minimize2 } from 'lucide-react';
 import { modelRouteDetails } from '../../domain/model/modelRouteDetails';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
-import { activityTokenLabel } from '../../domain/activity/activityRow';
+import { activityTokenLabel, visibleActivityResponseModel } from '../../domain/activity/activityRow';
 import {
   ActivityActionBadgeGroup,
   activityActionBadgeProps,
@@ -13,13 +13,14 @@ import {
   ActivitySessionCopyButton,
   ActivityTimelineSpine,
   ActivityTimelineTimeCell,
+} from './ActivityRowCells';
+import {
   buildDetailedAccountTooltip,
   buildRowSpeedTooltip,
   compactDuration,
   formatCacheHitPct,
-  visibleActivityResponseModel,
   type ActivityRowFrameProps,
-} from './activityStreamRowHelpers';
+} from './activityRowPresentation';
 
 export interface ActivityDetailedRowContentProps extends ActivityRowFrameProps {
   copiedSessionId?: string | null;

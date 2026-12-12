@@ -8,25 +8,26 @@ import {
   buildStreamRowFromActivityLog,
 } from '../../domain/activity/streamRowBuilders';
 import { buildStreamRowFromTickerDispatch } from '../../domain/activity/tickerStreamRow';
+import { ActivityClientBadge, ActivitySessionCopyButton } from './ActivityRowCells';
 import {
-  ActivityClientBadge,
-  ActivitySessionCopyButton,
   buildSessionCopyTooltip,
   buildSessionTitleHoverText,
   clientSourceIcon,
   formatCompactTimeLabel,
   highlightMatch,
   resolveActivityRowVisualMeta,
+  resolveShortClientLabel,
+  type ActivityRowFrameProps,
+} from './activityRowPresentation';
+import {
   resolveCompactActionTier,
   resolveCompactGridLayout,
   resolveCompactRouteLayout,
-  resolveShortClientLabel,
-  type ActivityRowFrameProps,
   type CompactAccountWidthTier,
   type CompactActionWidthTier,
   type CompactRouteLayout,
   type CompactRouteProfile,
-} from './activityStreamRowHelpers';
+} from './activityRowLayout';
 import { ActivityCompactRowContent } from './ActivityCompactRowContent';
 import { ActivityDetailedRowContent } from './ActivityDetailedRowContent';
 
