@@ -166,65 +166,44 @@ func classifyTranscriptEventBucket(
 	source := strings.ToUpper(strings.TrimSpace(ev.Source))
 	role := strings.ToLower(strings.TrimSpace(ev.Role))
 
-	var targetBucket *tokenBucket
-	nextSawToolCalls := prevSawToolCalls
-
+	userSource := source == "USER_EXPLICIT" || source == "USER"
 	switch {
-	case eventType == "USER_INPUT" || role == "user" || ((eventType == "" || eventType == "MESSAGE") && (source == "USER_EXPLICIT" || source == "USER")):
+	case eventType == "USER_INPUT" || role == "user" || ((eventType == "" || eventType == "MESSAGE") && userSource):
 		res.StepsCount++
-		targetBucket = &buckets.user
-		nextSawToolCalls = false
+		return &buckets.user, false
 	case eventType == "THINKING" || eventType == "THOUGHT" || eventType == "REASONING":
-		targetBucket = &buckets.thinking
+		return &buckets.thinking, prevSawToolCalls
 	case eventType == "TOOL_CALL" || eventType == "TOOL_RESULT" || eventType == "TOOL_RESPONSE" ||
 		eventType == "FUNCTION_CALL" || eventType == "FUNCTION_RESPONSE" || role == "tool" || source == "TOOL":
-		targetBucket = &buckets.tools
-		nextSawToolCalls = true
+		return &buckets.tools, true
 	case isSummaryEventType(eventType) || role == "summary" || role == "system" || source == "SYSTEM":
-		targetBucket = &buckets.summaries
-		nextSawToolCalls = false
-		if len(bytes.TrimSpace(ev.Error)) > 0 {
-			buckets.summaries.addRawJSON(ev.Error)
-		}
+		buckets.summaries.addRawJSON(ev.Error)
+		return &buckets.summaries, false
 	case eventType == "PLANNER_RESPONSE" || eventType == "ASSISTANT" || eventType == "MODEL_RESPONSE" ||
 		role == "assistant" || role == "model":
-		targetBucket = &buckets.assistant
-		nextSawToolCalls = hasToolCalls
+		return &buckets.assistant, hasToolCalls
 	case eventType == "GENERIC":
-		switch source {
-		case "USER", "USER_EXPLICIT":
+		// 显式角色优先于 GENERIC 的来源。通用模型事件沿用上一条的工具调用状态。
+		if userSource {
 			res.StepsCount++
-			targetBucket = &buckets.user
-			nextSawToolCalls = false
-		case "SYSTEM":
-			targetBucket = &buckets.summaries
-			nextSawToolCalls = false
-		case "MODEL":
-			if hasToolCalls || prevSawToolCalls || looksLikeToolOutputRaw(ev.Content) {
-				targetBucket = &buckets.tools
-			} else {
-				targetBucket = &buckets.assistant
-			}
-		default:
-			targetBucket = &buckets.assistant
+			return &buckets.user, false
 		}
+		if source == "MODEL" && (hasToolCalls || prevSawToolCalls || looksLikeToolOutputRaw(ev.Content)) {
+			return &buckets.tools, prevSawToolCalls
+		}
+		return &buckets.assistant, prevSawToolCalls
+	case hasToolCalls:
+		return &buckets.tools, true
+	case source == "MODEL":
+		return &buckets.assistant, prevSawToolCalls
 	default:
-		if hasToolCalls {
-			targetBucket = &buckets.tools
-			nextSawToolCalls = true
-		} else if source == "MODEL" {
-			targetBucket = &buckets.assistant
-		} else {
-			targetBucket = &buckets.summaries
-		}
+		return &buckets.summaries, prevSawToolCalls
 	}
-	return targetBucket, nextSawToolCalls
 }
 
 func isSummaryEventType(eventType string) bool {
 	switch eventType {
-	case "SUMMARY", "CHECKPOINT", "COMPACTION", "CONVERSATION_SUMMARY",
-		"MEMORY_SUMMARY", "ERA_SUMMARY", "TASK_BOUNDARY", "SYSTEM_MESSAGE", "ERROR_MESSAGE":
+	case "COMPACTION", "TASK_BOUNDARY", "SYSTEM_MESSAGE", "ERROR_MESSAGE":
 		return true
 	default:
 		return strings.Contains(eventType, "SUMMARY") || strings.Contains(eventType, "CHECKPOINT")
