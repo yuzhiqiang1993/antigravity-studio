@@ -8,6 +8,7 @@
  * - `presentation/ModelQuotaUiExt.kt`      —— 配额倒计时文案
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
+import type { I18nDictionary } from '../../i18n/types.ts';
 import type { AccountProxyConfig, EgressRegionResult, QuotaRefreshState } from '../../types/ipc';
 export type { AccountProxyConfig };
 import type { SchedulingGroup } from './modelCapabilities.ts';
@@ -423,14 +424,14 @@ export function isServingInCurrentTab(state: AccountCardState): boolean {
 
 export function directionLabel(
   direction: AccountsSortDirection,
-  s: Record<string, string>
+  s: I18nDictionary
 ): string {
   return direction === 'ASC' ? s.accountsDirectionAsc : s.accountsDirectionDesc;
 }
 
 export function sortTabAwareFieldLabel(
   mode: AccountsSortMode,
-  s: Record<string, string>
+  s: I18nDictionary
 ): string {
   switch (mode) {
     case 'DEFAULT':
@@ -456,7 +457,7 @@ export function sortTabAwareFieldLabel(
 export function sortTabAwareChipLabel(
   mode: AccountsSortMode,
   direction: AccountsSortDirection,
-  s: Record<string, string>
+  s: I18nDictionary
 ): string {
   const field = sortTabAwareFieldLabel(mode, s);
   const isDefaultOrder = mode === 'DEFAULT' || mode === 'CLAUDE_PRIORITY';
