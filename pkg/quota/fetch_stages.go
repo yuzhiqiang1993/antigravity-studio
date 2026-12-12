@@ -186,7 +186,7 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 	host := network.EffectiveCloudCodeBaseURL()
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range maxQuotaStageAttempts {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:loadCodeAssist", q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 		if err != nil {
 			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
@@ -311,7 +311,7 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
 	host := network.EffectiveCloudCodeBaseURL()
 	reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(q.projectID))
-	for attempt := 0; attempt < 2; attempt++ {
+	for range maxQuotaStageAttempts {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:retrieveUserQuotaSummary", q.token, reqBody)
 		if err != nil {
 			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
@@ -359,7 +359,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	stage3OK := false
 	host := network.EffectiveCloudCodeBaseURL()
 	reqBody := network.BuildFetchAvailableModelsRequestBody(q.projectID)
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range maxQuotaStageAttempts {
 		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:fetchAvailableModels", q.token, reqBody)
 		if err != nil {
 			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
@@ -489,10 +489,8 @@ func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.Accoun
 	}
 	host := network.EffectiveCloudCodeBaseURL()
 	var lastMsg string
-	for attempt := 0; attempt < 2; attempt++ {
-		probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
-		body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
-		probeCancel()
+	for attempt := range maxInferenceProbeAttempts {
+		body, status, err := q.fetcher.probeAccountInference(ctx, q.client, host, q.token, q.projectID, probeModel)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -517,7 +515,7 @@ func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.Accoun
 		if status == http.StatusUnauthorized {
 			return nil, errQuotaUnauthorized()
 		}
-		if status == http.StatusForbidden && !network.IsCloudCodeInsufficientScope(body) && hasValidationChallengeMarker(body) {
+		if isInferenceProbeChallenge(status, body) {
 			snap := q.forbidden(body)
 			st := classifyForbiddenProbeReason(snap.IneligibleReason, body)
 			recordInferenceProbeOutcome(ctx, ProbeOutcome{
