@@ -7,13 +7,13 @@ import { useConfigStore } from "../../../stores/useConfigStore";
 import { useEgressRegionStore } from "../../../stores/useEgressRegionStore";
 import { notify } from "../../../stores/useNotificationStore";
 import { configSaveErrorMessage, runConfigSave } from "../../../utils/configSave";
-import type { OutboundProxyInspection } from "../../../types/ipc";
+import type { OutboundProxyInspection, OutboundProxyTestResult } from "../../../types/ipc";
 import {
+  outboundProxyConfig,
+  outboundProxyRoute,
   readOutboundProxy,
-  writeOutboundProxy,
   type OutboundProxyDraft,
-  type OutboundProxyTestResult,
-} from "../components/OutboundProxySettingsCard";
+} from "../lib/outboundProxy";
 import { type SettingsSectionId } from "../components/SettingsSection";
 
 interface UseOutboundProxySettingsProps {
@@ -35,19 +35,13 @@ export function useOutboundProxySettings({
   const [rollbackNonce, setRollbackNonce] = useState(0);
 
   const savedOutboundConfig = useMemo(
-    () => readOutboundProxy(activeConfig),
+    () => readOutboundProxy(activeConfig?.outbound_proxy),
     [activeConfig, rollbackNonce],
   );
 
   const inspectOutbound = useCallback(async (draft: OutboundProxyDraft) => {
     try {
-      const inspection = await StudioApi.inspectOutboundProxy({
-        mode: draft.mode,
-        protocol: draft.protocol,
-        host: draft.host,
-        port: draft.port,
-        fallback_to_direct: draft.fallbackToDirect,
-      });
+      const inspection = await StudioApi.inspectOutboundProxy(outboundProxyRoute(draft));
       setOutboundInspection(inspection);
       return inspection;
     } catch {
@@ -58,7 +52,7 @@ export function useOutboundProxySettings({
 
   useEffect(() => {
     if (activeTab === "network" && activeConfig) {
-      void inspectOutbound(readOutboundProxy(activeConfig));
+      void inspectOutbound(readOutboundProxy(activeConfig?.outbound_proxy));
     }
   }, [activeTab, activeConfig, inspectOutbound]);
 
@@ -66,16 +60,7 @@ export function useOutboundProxySettings({
     setIsTestingOutbound(true);
     setOutboundTestResult(null);
     try {
-      const res = await StudioApi.testOutboundProxy({
-        mode: draft.mode,
-        protocol: draft.protocol,
-        host: draft.host,
-        port: draft.port,
-        fallback_to_direct: draft.fallbackToDirect,
-        ...(draft.username?.trim()
-          ? { auth: { username: draft.username.trim(), password: draft.password ?? "" } }
-          : {}),
-      });
+      const res = await StudioApi.testOutboundProxy(outboundProxyConfig(draft));
       setOutboundTestResult(res);
       if (res?.success) {
         // 链路可达但会话未验证（未登录、凭据被拒）：给黄色提示，避免误报为完全成功。
@@ -106,9 +91,8 @@ export function useOutboundProxySettings({
 
   const handleSaveOutboundProxy = async (draft: OutboundProxyDraft) => {
     if (!activeConfig) return;
-    const updated = writeOutboundProxy(activeConfig, draft);
     await runConfigSave(
-      () => useConfigStore.getState().patchAndSave({ outbound_proxy: updated.outbound_proxy }, activeConfig),
+      () => useConfigStore.getState().patchAndSave({ outbound_proxy: outboundProxyConfig(draft) }, activeConfig),
       () => {
         notify.success(s.settingsOutboundProxySaved);
         onRefresh();

@@ -1,41 +1,9 @@
 import React from 'react';
-import type { OutboundProxyInspection } from '../../../types/ipc';
+import type { OutboundProxyInspection, OutboundProxyTestResult } from '../../../types/ipc';
+import { validateManualProxy, type OutboundProxyDraft, type OutboundProxyProtocol } from '../lib/outboundProxy';
 import { useTranslation } from '../../../i18n';
 import { Loader2, ArrowRight } from 'lucide-react';
 import { formatEgressCountryDisplay } from '../../../domain/quota/egressRegions';
-
-/** 出站代理连接方式。 */
-export type OutboundProxyMode = 'auto' | 'direct' | 'system' | 'manual';
-
-/** 出站代理协议。 */
-export type OutboundProxyProtocol = 'http' | 'socks5';
-
-/** 出站代理配置。 */
-export interface OutboundProxyDraft {
-  mode: OutboundProxyMode;
-  protocol: OutboundProxyProtocol;
-  host: string;
-  port: number;
-  fallbackToDirect: boolean;
-  /** 代理基础认证（可选），与后端 `outbound_proxy.auth` 一一对应。 */
-  username?: string;
-  password?: string;
-}
-
-/** 连通性测试结果（字段与 Go 端 `OutboundProxyTestResult` 的 json tag 严格对齐）。 */
-export interface OutboundProxyTestResult {
-  success: boolean;
-  latency_ms: number;
-  status_code?: number;
-  direct: boolean;
-  fell_back_to_direct: boolean;
-  endpoint_label?: string;
-  session_verified: boolean;
-  warning?: string;
-  error?: string;
-  region_code?: string;
-  country_name?: string;
-}
 
 /** 端点格式化。 */
 const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): string =>
@@ -50,11 +18,10 @@ const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): strin
 export const OutboundProxyStatusBar: React.FC<{
   draft: OutboundProxyDraft;
   inspection: OutboundProxyInspection | null;
-  environmentProxyLabel?: string;
   testResult: OutboundProxyTestResult | null;
   isTesting: boolean;
   onTest: () => void;
-}> = ({ draft, inspection, environmentProxyLabel, testResult, isTesting, onTest }) => {
+}> = ({ draft, inspection, testResult, isTesting, onTest }) => {
   const { t, s, language } = useTranslation();
   const isEn = language === 'en-US';
 
@@ -97,7 +64,8 @@ export const OutboundProxyStatusBar: React.FC<{
         ? 'var(--studio-badge-error-fg, #7F1D1D)'
         : 'var(--md-sys-color-on-surface-variant)';
 
-  const defaultDescription = useProxyModeDescription({ draft, inspection, environmentProxyLabel });
+  const { invalid } = validateManualProxy(draft);
+  const defaultDescription = useProxyModeDescription(draft, inspection, invalid);
 
   const endpointLabel =
     testResult?.endpoint_label ??
@@ -143,7 +111,7 @@ export const OutboundProxyStatusBar: React.FC<{
       <button
         type="button"
         onClick={onTest}
-        disabled={isTesting}
+        disabled={isTesting || invalid}
         className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface)] transition-colors disabled:cursor-not-allowed disabled:opacity-60"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 85%, transparent)',
@@ -161,17 +129,12 @@ export const OutboundProxyStatusBar: React.FC<{
   );
 };
 
-interface UseProxyModeDescriptionProps {
-  draft: OutboundProxyDraft;
-  inspection: OutboundProxyInspection | null;
-  environmentProxyLabel: string | undefined;
-}
-
-function useProxyModeDescription({
-  draft,
-  inspection,
-  environmentProxyLabel,
-}: UseProxyModeDescriptionProps) {
+function useProxyModeDescription(
+  draft: OutboundProxyDraft,
+  inspection: OutboundProxyInspection | null,
+  invalid: boolean,
+) {
+  const environment = inspection?.environment_proxy;
   const { t, s } = useTranslation();
   /** 未测试时的默认说明。 */
   let defaultDescription: string;
@@ -182,8 +145,8 @@ function useProxyModeDescription({
     case 'auto':
       defaultDescription = inspection?.system_proxies.length
         ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: formatEndpoint(inspection.system_proxies[0].protocol as OutboundProxyProtocol, `${inspection.system_proxies[0].host}:${inspection.system_proxies[0].port}`) })
-        : environmentProxyLabel
-          ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: environmentProxyLabel })
+        : environment
+          ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: `${environment.host}:${environment.port}` })
           : s.settingsOutboundAutoActiveNoProxyDesc;
       break;
     case 'system':
@@ -193,7 +156,7 @@ function useProxyModeDescription({
       break;
     case 'manual':
       defaultDescription =
-        draft.host.trim() !== '' && draft.port >= 1 && draft.port <= 65535
+        !invalid
           ? `${s.settingsOutboundManualActivePrefix}${formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`)}${draft.fallbackToDirect ? s.settingsOutboundFallbackEnabledSuffix : s.settingsOutboundStrictSuffix}`
           : s.settingsOutboundManualInvalidDesc;
       break;
