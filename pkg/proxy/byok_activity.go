@@ -156,7 +156,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 	} else if statusCode < 400 {
 		if upstreamErrorSource == nil && (metrics == nil || !metrics.ResponseError) {
 			a.phase = model.PhaseCompleted
-		} else if upstreamErrorSource != nil && (*upstreamErrorSource == "UPSTREAM_TRANSPORT" || *upstreamErrorSource == "DOWNSTREAM_TRANSPORT") {
+		} else if upstreamErrorSource != nil && (*upstreamErrorSource == model.ErrorSourceUpstreamTransport || *upstreamErrorSource == model.ErrorSourceDownstreamTransport) {
 			a.phase = model.PhaseInterrupted
 		}
 	}
@@ -166,7 +166,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 		errMsg, errSrc := "", ""
 		if statusCode >= 400 || upstreamErrorSource != nil {
 			errMsg = fmt.Sprintf("上游返回状态码 %d", statusCode)
-			errSrc = "UPSTREAM_RESPONSE"
+			errSrc = model.ErrorSourceUpstreamResponse
 			if upstreamErrorMessage != nil {
 				errMsg = *upstreamErrorMessage
 			}
@@ -176,7 +176,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 		}
 		responseErrorSource, responseErrorMessage := "", ""
 		if metrics != nil && metrics.ResponseError {
-			responseErrorSource = "UPSTREAM_RESPONSE"
+			responseErrorSource = model.ErrorSourceUpstreamResponse
 			responseErrorMessage = "上游流返回错误事件"
 		}
 		recorder.RecordTerminal(terminalActivityParams{

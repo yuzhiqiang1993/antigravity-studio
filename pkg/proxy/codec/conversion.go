@@ -37,7 +37,7 @@ func ConversionFailureSource(err error) string {
 	if errors.As(err, &failure) {
 		return failure.Source
 	}
-	return "STUDIO_ADAPTER"
+	return model.ErrorSourceStudioAdapter
 }
 
 // DownstreamProtocol 客户端侧协议。

@@ -74,7 +74,7 @@ func (p *officialPipeline) buildUpstreamRequest(fullURL string) (*http.Request, 
 	}
 	upstreamReq, buildErr := newOfficialUpstreamRequest(p.r, attemptURL, upstreamBody)
 	if buildErr != nil {
-		p.abortBeforeDelivery(http.StatusInternalServerError, "无法创建上游请求", "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusInternalServerError, "无法创建上游请求", model.ErrorSourceStudioProxy)
 		return nil, errAbortedBeforeDelivery
 	}
 	if p.isCrossAccountRelay() {
@@ -107,7 +107,7 @@ func (p *officialPipeline) completeProjectResolveAttempt(code int, kind string) 
 func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err error) (retry bool, aborted bool) {
 	var resolveErr *relayedProjectResolveError
 	abort := func() (bool, bool) {
-		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), model.ErrorSourceStudioProxy)
 		return false, true
 	}
 	if p.r.Context().Err() != nil || !errors.As(err, &resolveErr) || !p.isAiChat || !p.relayEnabled || p.finalAccount == nil {
@@ -153,7 +153,7 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 		return false, false
 	}
 	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
 		return false, true
 	}
 	if attempt < maxOfficialRetries && p.tryFailoverNextAccount() {
@@ -166,7 +166,7 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 		return false, false
 	}
 	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
 		return false, true
 	}
 	return abort()
@@ -253,7 +253,7 @@ func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (req
 		return nil, false, true, false
 	}
 	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
 		return nil, false, false, true
 	}
 	p.attemptStart = time.Now()
@@ -282,7 +282,7 @@ func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (req
 		return nil, false, true, false
 	}
 	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
 		return nil, false, false, true
 	}
 	return upstreamReq, false, false, false
@@ -346,7 +346,7 @@ func (p *officialPipeline) applyUpstreamAuth(upstreamReq *http.Request) bool {
 		if p.relayDisabled || !p.isAiChat {
 			message = "宿主未提供可用凭据，已停止转发"
 		}
-		p.abortBeforeDelivery(http.StatusBadGateway, message, "STUDIO_PROXY")
+		p.abortBeforeDelivery(http.StatusBadGateway, message, model.ErrorSourceStudioProxy)
 		return false
 	}
 	if overrideToken != "" {

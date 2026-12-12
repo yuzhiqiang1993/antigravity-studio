@@ -30,7 +30,7 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 		log.Printf("[ProxyServer] BYOK 上游错误 provider=%s model=%s status=%d body=%s",
 			p.route.Provider.Name, p.exec.TargetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(p.in.r, truncateForLog(snippet, 800)))
 		if payload, ok := parseOfficialErrorPayload(snippet); ok && strings.TrimSpace(payload.Error.Message) != "" {
-			p.markFailure("UPSTREAM_RESPONSE", errors.New(strings.TrimSpace(payload.Error.Message)))
+			p.markFailure(model.ErrorSourceUpstreamResponse, errors.New(strings.TrimSpace(payload.Error.Message)))
 		}
 		prependResponseBody(upstreamResp, snippet)
 	}
@@ -163,9 +163,9 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 	if readErr != nil {
 		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, readErr))
-		source, status := "UPSTREAM_TRANSPORT", http.StatusBadGateway
+		source, status := model.ErrorSourceUpstreamTransport, http.StatusBadGateway
 		if errors.Is(readErr, context.Canceled) || errors.Is(p.in.r.Context().Err(), context.Canceled) {
-			source, status = "REQUEST_CANCELLED", 499
+			source, status = model.ErrorSourceRequestCancelled, model.StatusClientClosedRequest
 		}
 		p.markFailure(source, readErr)
 		if status != upstreamResp.StatusCode {
@@ -255,7 +255,7 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 	}
 	p.markFailure(responseBody.errorSource(copyErr), copyErr)
 	if metrics.ResponseError {
-		p.markFailure("UPSTREAM_RESPONSE", fmt.Errorf("上游响应包含错误"))
+		p.markFailure(model.ErrorSourceUpstreamResponse, fmt.Errorf("上游响应包含错误"))
 	}
 	p.result.statusCode = upstreamResp.StatusCode
 	p.result.metrics = metrics
@@ -267,7 +267,7 @@ func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 	for _, key := range upstreamRepresentationHeaders {
 		w.Header().Del(key)
 	}
-	if status == 499 {
+	if status == model.StatusClientClosedRequest {
 		w.Header().Del("Content-Type")
 		emitDiagnostics(w, p.diag)
 		w.WriteHeader(status)
@@ -297,7 +297,7 @@ func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 	emitDiagnostics(w, p.diag)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		return codec.NewConversionFailure("DOWNSTREAM_TRANSPORT", err)
+		return codec.NewConversionFailure(model.ErrorSourceDownstreamTransport, err)
 	}
 	return cause
 }
@@ -321,7 +321,7 @@ func writeJSONPayloadWithDiagnostics(
 	emitDiagnostics(w, diag)
 	w.WriteHeader(statusCode)
 	_, writeErr := w.Write(payload)
-	markFailure("DOWNSTREAM_TRANSPORT", writeErr)
+	markFailure(model.ErrorSourceDownstreamTransport, writeErr)
 	return writeErr == nil
 }
 
@@ -332,7 +332,7 @@ func deliverBYOKImageResponse(
 ) (int, *sse.SSEMetrics) {
 	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 	if readErr != nil {
-		markFailure("UPSTREAM_TRANSPORT", readErr)
+		markFailure(model.ErrorSourceUpstreamTransport, readErr)
 		emitDiagnostics(w, diag)
 		w.WriteHeader(upstreamResp.StatusCode)
 		return upstreamResp.StatusCode, nil
@@ -340,7 +340,7 @@ func deliverBYOKImageResponse(
 	sse.ObserveResponseModel(rawBody, onResponseModel)
 	chunks, decodeErr := codec.DecodeOpenAIImageResponse(rawBody)
 	if decodeErr != nil {
-		markFailure("UPSTREAM_PROTOCOL", decodeErr)
+		markFailure(model.ErrorSourceUpstreamProtocol, decodeErr)
 		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogValue(r, decodeErr))
 		copySafeUpstreamConversionHeaders(w.Header(), upstreamResp.Header)
 		w.Header().Set("Content-Type", "application/json")
@@ -353,7 +353,7 @@ func deliverBYOKImageResponse(
 		chunks, downstream, codec.IsCloudCodeEnvelope(r.URL.Path), requestedModelID)
 	metrics = sse.ObserveNonStreamUsage(rawBody, metrics)
 	if encodeErr != nil {
-		markFailure("STUDIO_ADAPTER", encodeErr)
+		markFailure(model.ErrorSourceStudioAdapter, encodeErr)
 		emitDiagnostics(w, diag)
 		w.WriteHeader(upstreamResp.StatusCode)
 		return upstreamResp.StatusCode, nil

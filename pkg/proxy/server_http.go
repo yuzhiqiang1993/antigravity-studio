@@ -205,15 +205,15 @@ func readLimitedBody(r io.Reader, limit int64) ([]byte, error) {
 // 打印诊断日志并按需写入活动日志，避免超大报文被拒时在控制台与活动列表中静默消失。
 func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Request, start time.Time, isOfficial bool, err error) {
 	statusCode := http.StatusBadRequest
-	errorSource := "DOWNSTREAM_TRANSPORT"
+	errorSource := model.ErrorSourceDownstreamTransport
 	var maxBytesErr *http.MaxBytesError
 	switch {
 	case errors.As(err, &maxBytesErr):
 		statusCode = http.StatusRequestEntityTooLarge
-		errorSource = "STUDIO_PROXY"
+		errorSource = model.ErrorSourceStudioProxy
 	case errors.Is(err, context.Canceled) || r.Context().Err() != nil:
-		statusCode = 499
-		errorSource = "REQUEST_CANCELLED"
+		statusCode = model.StatusClientClosedRequest
+		errorSource = model.ErrorSourceRequestCancelled
 	}
 
 	cleanPath := requestctx.NormalizeProxyPath(r.URL.Path)
@@ -304,7 +304,7 @@ func (r *responseTransportReader) errorSource(err error) string {
 		return ""
 	}
 	if errors.Is(err, sse.ErrIncompleteSSE) || (r.readErr != nil && errors.Is(err, r.readErr)) {
-		return "UPSTREAM_TRANSPORT"
+		return model.ErrorSourceUpstreamTransport
 	}
-	return "DOWNSTREAM_TRANSPORT"
+	return model.ErrorSourceDownstreamTransport
 }

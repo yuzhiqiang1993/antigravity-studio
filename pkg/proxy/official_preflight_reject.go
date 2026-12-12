@@ -78,9 +78,9 @@ func (p *officialPipeline) handlePreflightRejected() {
 func resolvePreflightErrorSource(diag pool.PreflightDiagnosis) string {
 	if diag.Reason == model.PreflightNoAccountReasonAllCircuitBroken {
 		if diag.BreakerTransportInduced {
-			return "UPSTREAM_TRANSPORT"
+			return model.ErrorSourceUpstreamTransport
 		}
-		return "UPSTREAM_RESPONSE"
+		return model.ErrorSourceUpstreamResponse
 	}
 	return "ACCOUNT_POOL_PREFLIGHT"
 }
