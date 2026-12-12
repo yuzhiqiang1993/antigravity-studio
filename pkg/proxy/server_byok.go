@@ -198,6 +198,9 @@ func resolvedBYOKModelIdentity(route *byok.BYOKRoute, exec *codec.ResolvedExecut
 		CanonicalModelID: nonEmptyString(route.CanonicalModelID),
 		DisplayName:      nonEmptyString(route.DisplayName),
 	}
+	if route.Variant.Fast {
+		identity.RequestedServiceTier = codec.OpenAIFastTier
+	}
 	if exec != nil && exec.FinalReasoningLevel != nil {
 		level := *exec.FinalReasoningLevel
 		identity.ReasoningProfile = &model.ActivityReasoningProfile{Level: &level}

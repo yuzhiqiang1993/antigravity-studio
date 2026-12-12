@@ -362,7 +362,7 @@ func findActiveCustomImageVariant(
 ) *model.ModelRouteVariant {
 	for i := range cfg.ModelRouteVariants {
 		v := &cfg.ModelRouteVariants[i]
-		if !isConcreteVariantRoutable(*v, bindingByID, providersByID, effectiveRuntimeIDs) {
+		if v.Fast || !isConcreteVariantRoutable(*v, bindingByID, providersByID, effectiveRuntimeIDs) {
 			continue
 		}
 		binding, ok := bindingByID[*v.BindingID]
@@ -421,6 +421,9 @@ func buildBYOKRoute(
 	}
 	provider, ok := providers[binding.ProviderConfigID]
 	if !ok || !provider.Enabled {
+		return nil, false
+	}
+	if variant.Fast && (!binding.ShowFast || !binding.CanOfferFast(provider.Protocol)) {
 		return nil, false
 	}
 

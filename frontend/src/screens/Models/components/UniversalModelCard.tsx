@@ -2,6 +2,7 @@ import { renderConnectivityControl, ToolCallTestControl, type ToolCallTestContro
 import React, { useState } from 'react';
 import {
   Sparkles,
+  Zap,
   Wrench,
   Brain,
   Braces,
@@ -314,6 +315,15 @@ function renderCapabilities(props: UniversalModelCardProps, card: ReturnType<typ
             fgVar="var(--studio-feature-tools-fg, #0F766E)"
             bgVar="var(--studio-feature-tools-bg, #F0F7F6)"
             onClick={null}
+          />
+        )}
+        {state.showFast && (
+          <CapabilityPill
+            icon={<Zap size={14} />}
+            label={s.modelsFastVariant}
+            fgVar="var(--md-sys-color-on-primary-container)"
+            bgVar="var(--md-sys-color-primary-container)"
+            onClick={state.onEdit}
           />
         )}
         {state.supportsReasoning && state.reasoningVariants.length === 0 && (

@@ -185,7 +185,13 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 		if provider := FirstUsageString(identity.ProviderConfigID); provider != "" {
 			providerModel := FirstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &rawModelID)
 			responseModel := FirstUsageString(identity.ResponseModelID)
-			return BYOKUsagePriceKeys(provider, providerModel, responseModel)
+			keys := BYOKUsagePriceKeys(provider, providerModel, responseModel)
+			if suffix := identity.BYOKPriceSuffix(); suffix != "" {
+				for i := range keys {
+					keys[i] += suffix
+				}
+			}
+			return keys
 		}
 	}
 	if isOfficial {

@@ -254,6 +254,9 @@ func buildBYOKGroupedModels(records []byokVariantRecord) []byokModelGroup {
 		b, exists := builders[id]
 		if !exists {
 			baseName := strings.TrimSpace(model.StripDisplayLevelSuffix(rec.binding.EffectiveDisplayName()))
+			if rec.variant.Fast {
+				baseName += " Fast"
+			}
 			if baseName == "" {
 				if dn, _ := rec.entry["displayName"].(string); dn != "" {
 					baseName = strings.TrimSpace(model.StripDisplayLevelSuffix(dn))

@@ -323,7 +323,7 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 		snapshot := catalog.Snapshot()
 		metadata["pricing_revision"] = snapshot.Revision()
 		keys := store.UsagePriceKeys(modelID, official, identity)
-		if !official && strings.TrimSpace(modelID) != "" {
+		if !official && identity.BYOKPriceSuffix() == "" && strings.TrimSpace(modelID) != "" {
 			hasModelID := false
 			for _, k := range keys {
 				if k == modelID {

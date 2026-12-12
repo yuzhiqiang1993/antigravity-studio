@@ -1,4 +1,14 @@
-import type { PresetProviderTemplate, ProviderProtocol, TokenLimitOption } from './types';
+import type { CatalogModelConfig, PresetProviderTemplate, ProviderProtocol, TokenLimitOption } from './types';
+
+/** 和后端 CanOfferFast 一致，只判断能否显示选项，服务商仍需支持该档位。 */
+export function canOfferFast(protocol: ProviderProtocol, config: CatalogModelConfig): boolean {
+  if (protocol !== 'openai_responses' && protocol !== 'openai_chat_completions') return false;
+  const id = config.id.replace(/\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi, '').trim();
+  return /^(?:models\/)?(?:openai\/)?gpt-[0-9]/i.test(id)
+    && !/-(?:audio|realtime|transcribe|tts|image|embeddings?)(?:-|$)/i.test(id)
+    && (!config.outputModalities?.length || config.outputModalities.includes('text'))
+    && !config.isImageGeneration && (!config.roles?.length || config.roles.includes('agent'));
+}
 
 /** 输入上下文窗口快捷选项。 */
 export const INPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [

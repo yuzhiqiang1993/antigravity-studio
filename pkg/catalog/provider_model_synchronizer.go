@@ -60,6 +60,9 @@ func SynchronizeProviderModels(
 			}
 		}
 		selected.ProviderConfigID = provider.ID
+		if selected.ShowFast && !selected.CanOfferFast(provider.Protocol) {
+			return ProviderSyncResult{}, fmt.Errorf("模型 %q 的 Fast 版本仅适用于 OpenAI Chat 或 Responses 协议的 GPT 对话模型", selected.ProviderModelID)
+		}
 		bindings = append(bindings, selected)
 
 		variants, err := synchronizeVariants(
@@ -89,79 +92,54 @@ func synchronizeVariants(
 ) ([]model.ModelRouteVariant, error) {
 	desired := desiredReasoningLevels(protocol, binding, existingVariants)
 
-	// 无存量变体：按期望档位全量创建
-	if len(existingVariants) == 0 {
-		var out []model.ModelRouteVariant
-		for idx, level := range desired {
+	var out []model.ModelRouteVariant
+	// 普通版始终优先。每个速度组独立保留其原有 ID、顺序和推理配置。
+	for _, fast := range []bool{false, true} {
+		if fast && !binding.ShowFast {
+			continue
+		}
+		missing := make(map[string]bool, len(desired))
+		for _, level := range desired {
+			missing[levelKeyOrEmpty(level)] = true
+		}
+		for _, v := range existingVariants {
+			if v.Fast != fast {
+				continue
+			}
+			var level *model.ReasoningLevel
+			if v.ReasoningProfile != nil {
+				level = v.ReasoningProfile.Level
+			}
+			key := levelKeyOrEmpty(level)
+			if !missing[key] {
+				continue
+			}
+			delete(missing, key)
+			v.BindingID = &binding.BindingID
+			v.DisplayName = reasoningDisplayName(binding, level, fast)
+			v.Kind = kindFor(level)
+			v.Enabled = binding.Enabled
+			runtimeID, err := runtimeSlots.Assign(binding, v, binding.BindingID+"\x00"+v.VariantID)
+			if err != nil {
+				return nil, err
+			}
+			v.RuntimeModelID = runtimeID
+			out = append(out, v)
+		}
+		for _, level := range desired {
+			if !missing[levelKeyOrEmpty(level)] {
+				continue
+			}
 			seed := ""
-			if idx == 0 {
+			if len(existingVariants) == 0 && len(out) == 0 {
 				seed = binding.ProviderConfigID + "\x00" + binding.ProviderModelID
 			}
-			v, err := createVariant(binding, level, occupiedVariantIDs, occupiedCatalogIDs, runtimeSlots, seed)
+			v, err := createVariant(binding, level, fast, occupiedVariantIDs, occupiedCatalogIDs, runtimeSlots, seed)
 			if err != nil {
 				return nil, err
 			}
 			out = append(out, v)
 		}
-		return out, nil
-	}
-
-	// 有存量变体：保留仍被期望的，补齐新增档位
-	desiredSet := make(map[string]bool, len(desired))
-	for _, l := range desired {
-		desiredSet[levelKeyOrEmpty(l)] = true
-	}
-	var retained []model.ModelRouteVariant
-	for _, v := range existingVariants {
-		key := ""
-		if v.ReasoningProfile != nil && v.ReasoningProfile.Level != nil {
-			key = levelKeyOrEmpty(v.ReasoningProfile.Level)
-		}
-		if desiredSet[key] {
-			retained = append(retained, v)
-		}
-	}
-
-	var out []model.ModelRouteVariant
-	existingLevels := map[string]bool{}
-	for _, v := range retained {
-		a := v.ReasoningProfile
-		key := ""
-		if a != nil && a.Level != nil {
-			key = levelKeyOrEmpty(a.Level)
-		}
-		if existingLevels[key] {
-			continue
-		}
-		existingLevels[key] = true
-
-		level := (*model.ReasoningLevel)(nil)
-		if v.ReasoningProfile != nil {
-			level = v.ReasoningProfile.Level
-		}
-		updated := v
-		updated.BindingID = &binding.BindingID
-		updated.DisplayName = reasoningDisplayName(binding, level)
-		updated.Kind = kindFor(level)
-		updated.Enabled = binding.Enabled
-		runtimeID, err := runtimeSlots.Assign(binding, updated, binding.BindingID+"\x00"+v.VariantID)
-		if err != nil {
-			return nil, err
-		}
-		updated.RuntimeModelID = runtimeID
-		out = append(out, updated)
-	}
-
-	// 补齐期望但缺失的档位
-	for _, level := range desired {
-		if existingLevels[levelKeyOrEmpty(level)] {
-			continue
-		}
-		v, err := createVariant(binding, level, occupiedVariantIDs, occupiedCatalogIDs, runtimeSlots, "")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
 	}
 	return out, nil
 }
@@ -170,18 +148,28 @@ func synchronizeVariants(
 func createVariant(
 	binding model.ProviderModelBinding,
 	level *model.ReasoningLevel,
+	fast bool,
 	occupiedVariantIDs, occupiedCatalogIDs map[string]bool,
 	runtimeSlots *model.CustomRuntimeModelAllocator,
 	seed string,
 ) (model.ModelRouteVariant, error) {
-	variantID := createModelRouteVariantID(binding, occupiedVariantIDs, level)
-	catalogModelID := createCatalogModelID(binding, occupiedCatalogIDs, level)
+	// 推理后缀必须位于 ID 末尾，宿主据此前缀将普通版和 Fast 分成两组。
+	suffix := ""
+	if fast {
+		suffix = "-fast"
+	}
+	if level != nil {
+		suffix += "-" + reasoningSlug(*level)
+	}
+	variantID := reserveUnique("variant-"+stableHash(binding.BindingID)+suffix, occupiedVariantIDs)
+	catalogModelID := createCatalogModelID(binding, occupiedCatalogIDs, suffix)
 
 	variant := model.ModelRouteVariant{
 		VariantID:      variantID,
 		BindingID:      &binding.BindingID,
 		CatalogModelID: catalogModelID,
-		DisplayName:    reasoningDisplayName(binding, level),
+		DisplayName:    reasoningDisplayName(binding, level, fast),
+		Fast:           fast,
 		Kind:           kindFor(level),
 		Enabled:        binding.Enabled,
 	}
@@ -202,10 +190,10 @@ func createVariant(
 const identitySourceProviderCatalog = "PROVIDER_CATALOG"
 
 // reasoningDisplayName 生成展示名。
-func reasoningDisplayName(binding model.ProviderModelBinding, level *model.ReasoningLevel) string {
-	base := strings.TrimSpace(binding.DisplayName)
-	if base == "" {
-		base = binding.ProviderModelID
+func reasoningDisplayName(binding model.ProviderModelBinding, level *model.ReasoningLevel, fast bool) string {
+	base := strings.TrimSpace(binding.EffectiveDisplayName())
+	if fast {
+		base += " Fast"
 	}
 	if level == nil {
 		return base
@@ -361,27 +349,14 @@ func dedupeByProviderModelID(bindings []model.ProviderModelBinding) []model.Prov
 	return out
 }
 
-// createModelRouteVariantID 分配唯一变体 ID（1:1 对齐 ModelIdentity.createModelRouteVariantId）。
-func createModelRouteVariantID(binding model.ProviderModelBinding, occupied map[string]bool, level *model.ReasoningLevel) string {
-	levelSuffix := ""
-	if level != nil {
-		levelSuffix = "-" + reasoningSlug(*level)
-	}
-	return reserveUnique("variant-"+stableHash(binding.BindingID)+levelSuffix, occupied)
-}
-
 // createCatalogModelID 分配唯一目录模型 ID（1:1 对齐 ModelIdentity.createCatalogModelId）。
-func createCatalogModelID(binding model.ProviderModelBinding, occupied map[string]bool, level *model.ReasoningLevel) string {
+func createCatalogModelID(binding model.ProviderModelBinding, occupied map[string]bool, suffix string) string {
 	readable := slugify(binding.ProviderModelID)
 	if readable == "" {
 		readable = "model"
 	}
-	levelSuffix := ""
-	if level != nil {
-		levelSuffix = "-" + reasoningSlug(*level)
-	}
 	seed := binding.ProviderConfigID + "\x00" + binding.ProviderModelID
-	return reserveUnique("byok-"+readable+"-"+stableHash(seed)+levelSuffix, occupied)
+	return reserveUnique("byok-"+readable+"-"+stableHash(seed)+suffix, occupied)
 }
 
 // slugify 把模型 ID 规约为小写短横线形式。

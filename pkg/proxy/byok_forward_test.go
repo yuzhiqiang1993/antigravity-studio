@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -544,4 +545,123 @@ func TestProxyServerRestartReopensInFlightRegistry(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 	}
 	t.Fatalf("retired session leaked after proxy restart: %+v", reg.GetActiveSessions())
+}
+
+func TestBYOKFastIsSelectedPerRequest(t *testing.T) {
+	for _, protocol := range []string{model.ProtocolOpenAIChatCompletions, model.ProtocolOpenAIResponses} {
+		t.Run(protocol, func(t *testing.T) {
+			responses := protocol == model.ProtocolOpenAIResponses
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				effort := body["reasoning_effort"]
+				if responses {
+					reasoning, _ := body["reasoning"].(map[string]any)
+					effort = reasoning["effort"]
+				}
+				if effort != "high" || body["model"] != "gpt-5.4" || r.Header.Get("OpenAI-Service-Tier") != "" || body["extra_body"] != nil {
+					t.Errorf("wrong GPT request on call %d: %+v", n, body)
+				}
+				if (n == 1 && body["service_tier"] != nil) || (n > 1 && body["service_tier"] != "priority") {
+					t.Errorf("unexpected service tier on call %d: %v", n, body["service_tier"])
+				}
+				w.Header().Set("Content-Type", "application/json")
+				switch n {
+				case 2:
+					http.Error(w, `{"error":{"message":"Unsupported parameter: temperature"}}`, 400)
+				case 4:
+					w.Header().Set("Content-Type", "text/event-stream")
+					if responses {
+						io.WriteString(w, `data: {"type":"response.created","response":{"id":"resp_1","service_tier":"priority"}}`+"\n\n")
+						io.WriteString(w, `data: {"type":"response.output_text.delta","delta":"ok"}`+"\n\n")
+						io.WriteString(w, `data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","service_tier":"default"}}`+"\n\n")
+					} else {
+						io.WriteString(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"service_tier":"fast"}`+"\n\ndata: [DONE]\n\n")
+					}
+				case 5:
+					http.Error(w, `{"error":{"message":"Unsupported parameter: service_tier"}}`, 400)
+				default:
+					tier := ""
+					if n == 3 {
+						tier = `"service_tier":"priority",`
+					}
+					fmt.Fprintf(w, `{%s"model":"gpt-5.4","usage":{"input_tokens":1,"output_tokens":1}}`, tier)
+				}
+			}))
+			defer upstream.Close()
+
+			cfgStore, _, logs, server := newSandboxServer(t)
+			provider := model.Provider{ID: "p", Name: "Test", Protocol: protocol, BaseURL: upstream.URL, Enabled: true}
+			binding := model.ProviderModelBinding{
+				BindingID: "gpt", ProviderModelID: "gpt-5.4", Enabled: true, ShowFast: true,
+				Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]any{
+					"high": map[string]any{"kind": "effort", "value": "high"},
+				}}},
+			}
+			save := func(show bool) {
+				t.Helper()
+				binding.ShowFast = show
+				if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+					cfg.Providers = []model.Provider{provider}
+					sync, err := catalog.SynchronizeProviderModels(cfg, provider, []model.ProviderModelBinding{binding})
+					if err != nil {
+						return err
+					}
+					cfg.ProviderModelBindings, cfg.ModelRouteVariants = sync.ProviderModelBindings, sync.ModelRouteVariants
+					cfg.CustomRuntimeModelSlots = sync.CustomRuntimeModelSlots
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			save(true)
+			cfg := cfgStore.Get()
+			ordinary, fast := cfg.ModelRouteVariants[0], cfg.ModelRouteVariants[1]
+			port := startProxy(t, server)
+			path, body := "/v1/chat/completions", `{"model":%q,"temperature":0.2,"messages":[{"role":"user","content":"hi"}]}`
+			if responses {
+				path, body = "/v1/responses", `{"model":%q,"temperature":0.2,"input":"hi"}`
+			}
+			send := func(path, json string, headers map[string]string, status int, expected int32) {
+				t.Helper()
+				resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, path), json, headers)
+				if resp.StatusCode != status || calls.Load() != expected {
+					t.Fatalf("status=%d upstream calls=%d, body=%s", resp.StatusCode, calls.Load(), raw)
+				}
+			}
+			checkTier := func(id, want string) {
+				t.Helper()
+				waitActivity(t, logs, func(row model.ActivityLog) bool {
+					var m model.ActivityModelIdentity
+					return row.StatusCode == 200 && row.ModelIdentityJSON != nil && json.Unmarshal([]byte(*row.ModelIdentityJSON), &m) == nil &&
+						m.RequestedModelID != nil && *m.RequestedModelID == id && m.RequestedServiceTier == "priority" && m.ResponseServiceTier == want
+				})
+			}
+			send(path, fmt.Sprintf(body, ordinary.CatalogModelID), nil, 200, 1)
+			fastBody := strings.Replace(body, `"temperature"`, `"extra_body":{"service_tier":"fast"},"temperature"`, 1)
+			send(path, fmt.Sprintf(fastBody, fast.RuntimeModelID), map[string]string{"OpenAI-Service-Tier": "fast"}, 200, 3)
+			checkTier(fast.RuntimeModelID, "priority")
+			group := model.CatalogFamilyBase(fast) + "-tiered"
+			envelope := fmt.Sprintf(`{"model":%q,"request":{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}}`, group)
+			send("/v1internal:streamGenerateContent", envelope, nil, 200, 4)
+			if responses {
+				checkTier(group, "default")
+			} else {
+				checkTier(group, "fast")
+			}
+			send(path, fmt.Sprintf(body, fast.CatalogModelID), nil, 400, 5)
+			send(path, fmt.Sprintf(body, fast.CatalogModelID), map[string]string{"OpenAI-Service-Tier": "default"}, 400, 5)
+			send(path, fmt.Sprintf(`{"model":%q,"extra_body":{"service_tier":"flex"}}`, fast.CatalogModelID), nil, 400, 5)
+			send(path, fmt.Sprintf(body, fast.CatalogModelID), nil, 200, 6)
+			checkTier(fast.CatalogModelID, "")
+			save(false)
+			if _, ok := byok.ResolveBYOKRouteWithIntent(cfgStore.Get(), fast.RuntimeModelID, false); ok {
+				t.Fatal("disabled Fast slot still resolves")
+			}
+		})
+	}
 }

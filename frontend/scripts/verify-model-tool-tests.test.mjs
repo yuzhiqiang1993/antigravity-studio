@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CustomProviderView } from '../src/screens/Models/components/CustomProviderView';
 import { ModelTestFailureDetailDialog, resolveFailureDiagnosis } from '../src/screens/Models/dialogs/ModelTestFailureDetailDialog';
 import { CatalogModelRowCard } from '../src/screens/Models/dialogs/CatalogModelRowCard';
+import { buildFinalProviderModelBindings, toCatalogModelConfig, mergeDiscoveredCatalogModels } from '../src/screens/Models/lib/configMapper';
 import * as tooltip from '../src/components/ui/StudioTooltip';
 import * as backdrop from '../src/components/ui/StudioModalBackdrop';
 import { usePrivacyStore } from '../src/stores/usePrivacyStore';
@@ -117,6 +118,26 @@ async function mount(initial = config) {
 function withProvider(patch) {
   return { ...config, providers: [{ ...provider, ...patch }, config.providers[1]] };
 }
+
+test('显示 Fast 版本仅对 GPT 对话协议开放，重新探测与编辑可保留和关闭', () => {
+  const model = { ...target, provider_model_id: 'openai/gpt-5.4', display_name: 'Custom' };
+  const config = toCatalogModelConfig(model);
+  const render = (item, protocol) => renderToStaticMarkup(React.createElement(CatalogModelRowCard, { config: item, protocol }));
+  const save = (item, protocol) => buildFinalProviderModelBindings([item], [item.id], [model], 'p', protocol)[0];
+  assert.match(render(config, 'openai_responses'), /aria-pressed="false"/);
+  const saved = save({ ...config, showFast: true }, 'openai_responses');
+  assert.equal(saved.binding_id, target.binding_id);
+  assert.equal(saved.show_fast, true);
+  const { models } = mergeDiscoveredCatalogModels([{ id: config.id }], [toCatalogModelConfig(saved)], provider.protocol);
+  assert.match(render(models[0], provider.protocol), /aria-pressed="true"/);
+  assert.ok(render(models[0], provider.protocol).includes(ZH_DICT.modelsFastHint));
+  assert.ok(!save({ ...models[0], showFast: false }, provider.protocol).show_fast);
+  for (const [id, protocol] of [['gpt-image-1', provider.protocol], ['other', provider.protocol], [config.id, 'anthropic_messages']]) {
+    const item = { ...models[0], id, name: 'GPT-5.4' };
+    assert.ok(!render(item, protocol).includes(ZH_DICT.modelsShowFast));
+    assert.ok(!save(item, protocol).show_fast);
+  }
+});
 
 test('单一流式工具探测去重、失败通知、配置刷新保留结果与失败重试', async () => {
   const ui = await mount();

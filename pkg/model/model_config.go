@@ -132,6 +132,7 @@ type ProviderModelBinding struct {
 	TokenLimits        ModelTokenLimits        `json:"token_limits"`
 	CompressionPolicy  *ModelCompressionPolicy `json:"compression_policy,omitempty"`
 	Tokenizer          any                     `json:"tokenizer,omitempty"`
+	ShowFast           bool                    `json:"show_fast,omitempty"` // 额外公布 Fast 变体，保持普通变体不变。
 	Enabled            bool                    `json:"enabled"`
 }
 
@@ -158,6 +159,7 @@ type ModelRouteVariant struct {
 	RuntimeModelID       string            `json:"runtime_model_id"`
 	DisplayName          string            `json:"display_name"`
 	Kind                 ModelVariantKind  `json:"kind"`
+	Fast                 bool              `json:"fast,omitempty"`
 	ReasoningProfile     *ReasoningProfile `json:"reasoning_profile,omitempty"`
 	TierMemberVariantIDs []string          `json:"tier_member_variant_ids"`
 	Enabled              bool              `json:"enabled"`

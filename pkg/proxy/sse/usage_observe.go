@@ -31,6 +31,13 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	knownIncomplete := codec.ResponsesIncompleteFinishReason(root) != ""
 	responsesTerminal := ((eventType == "response.completed" || eventType == "response.done") && (!statusNonCompleted || knownIncomplete)) ||
 		(eventType == "response.incomplete" && knownIncomplete)
+	// Responses 只采信最终事件或非流式回包，忽略 created 中的预设档位。
+	if responsesTerminal || (eventType == "" && (!statusNonCompleted || knownIncomplete)) {
+		switch tier := codec.StringValue(effective, "service_tier"); tier {
+		case "priority", "fast", "default":
+			o.serviceTier = tier
+		}
+	}
 	if eventType == "message_stop" || responsesTerminal {
 		o.streamCompleted = true
 		o.responseStatusIncomplete = false
@@ -231,6 +238,14 @@ func (m *SSEMetrics) AddPreviousUsage(previous *SSEMetrics) {
 	m.ReasoningTokens += previous.ReasoningTokens
 	m.TotalTokens += previous.TotalTokens
 	m.UsageReports += previous.UsageReports
+	if m.ServiceTier != previous.ServiceTier {
+		switch {
+		case m.ServiceTier == "" || previous.ServiceTier == "":
+			m.ServiceTier = ""
+		case m.ServiceTier == "default" || previous.ServiceTier == "default" || previous.ServiceTier == "mixed":
+			m.ServiceTier = "mixed"
+		}
+	}
 	m.UpstreamUsage = sumTurnUsage(previous.UpstreamUsage, m.UpstreamUsage, int64(m.TotalTokens))
 	m.UsageComplete = m.UsageComplete && previous.UsageComplete
 }
@@ -295,6 +310,7 @@ func (o *DefaultStreamObserver) ApplyUsageWithSpeed(metrics *SSEMetrics, speed *
 	metrics.UpstreamUsage = o.usage
 	metrics.UsageReports = o.usageReportCount()
 	metrics.ResponseID = o.responseID
+	metrics.ServiceTier = o.serviceTier
 	metrics.ResponseError = metrics.ResponseError || o.responseError
 	metrics.UsageComplete = complete && o.usageComplete() && !metrics.ResponseError
 	metrics.InputTokens, metrics.OutputTokens = o.inputTokens, o.outputTokens

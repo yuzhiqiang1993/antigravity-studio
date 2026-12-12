@@ -91,6 +91,10 @@ func sendBYOKUpstreamRequest(
 		req.Header.Del("Authorization")
 	}
 	byok.ApplyProviderAuth(req.Header, route.Provider)
+	if route.Variant != nil && route.Variant.Fast {
+		// 仅用请求体声明档位，避免 fast 和 priority 两个别名在头与正文之间冲突。
+		req.Header.Del("OpenAI-Service-Tier")
+	}
 	network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
 	stripInternalRequestHeaders(req.Header)
 	stripProxyForwardHeaders(req.Header)

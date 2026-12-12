@@ -240,7 +240,7 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 				entries = append(entries, entry)
 				evidence = append(evidence, usageMergeEvidence{})
 			}
-			observeAt(index, entry, exists, false, respKey, hasResp)
+			observeAt(index, entry, exists, entry.ServiceTierSuffix != "", respKey, hasResp)
 		}
 		if hasResp {
 			if _, exists := responses[respKey]; exists {
@@ -387,7 +387,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
 	}
 	for _, entry := range excluded {
-		if inRange(entry) && matcher.matchModel(entry.ModelID) {
+		if inRange(entry) && matcher.matchModel(entry.ModelID+entry.ServiceTierSuffix) {
 			stats.ExcludedCalls++
 			stats.ExcludedTokens += entry.TotalTokens
 		}
@@ -403,6 +403,14 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		// 屏蔽未解析占位符/未知模型且没有任何 Token 消耗的脏数据（通常为流读取中断 unexpected EOF 或异常占位）
 		if zeroTokenPlaceholder(entry.ModelID, entry.TotalTokens) {
 			continue
+		}
+		// 与宿主按真实模型和响应去重后，才按服务档拆分统计与自定义计价。
+		if entry.ServiceTierSuffix != "" {
+			entry.ModelID += entry.ServiceTierSuffix
+			entry.DisplayName += " Fast"
+			if entry.ServiceTierSuffix == "#fast-unconfirmed" {
+				entry.DisplayName += " (?)"
+			}
 		}
 		candidate := candidates[entry.ModelID]
 		if candidate == nil {

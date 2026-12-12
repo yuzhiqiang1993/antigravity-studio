@@ -27,6 +27,7 @@ type CustomRuntimeModelSlot struct {
 	ProviderConfigID string         `json:"provider_config_id"`
 	ProviderModelID  string         `json:"provider_model_id"`
 	ReasoningLevel   ReasoningLevel `json:"reasoning_level,omitempty"`
+	Fast             bool           `json:"fast,omitempty"`
 	Retired          bool           `json:"retired,omitempty"`
 	RetiredAt        int64          `json:"retired_at,omitempty"`
 }
@@ -35,6 +36,7 @@ type runtimeSlotOwnerKey struct {
 	providerConfigID string
 	providerModelID  string
 	reasoningLevel   ReasoningLevel
+	fast             bool
 }
 
 func (s CustomRuntimeModelSlot) ownerKey() runtimeSlotOwnerKey {
@@ -42,6 +44,7 @@ func (s CustomRuntimeModelSlot) ownerKey() runtimeSlotOwnerKey {
 		providerConfigID: s.ProviderConfigID,
 		providerModelID:  s.ProviderModelID,
 		reasoningLevel:   s.ReasoningLevel,
+		fast:             s.Fast,
 	}
 }
 
@@ -317,7 +320,10 @@ func runtimeSlotOwner(binding ProviderModelBinding, variant ModelRouteVariant) C
 	} else if variant.Kind == ModelVariantReasoningVariant {
 		return CustomRuntimeModelSlot{}
 	}
-	return CustomRuntimeModelSlot{ProviderConfigID: binding.ProviderConfigID, ProviderModelID: binding.ProviderModelID, ReasoningLevel: level}
+	return CustomRuntimeModelSlot{
+		ProviderConfigID: binding.ProviderConfigID, ProviderModelID: binding.ProviderModelID,
+		ReasoningLevel: level, Fast: variant.Fast,
+	}
 }
 
 func variantBindingID(v ModelRouteVariant) string {
