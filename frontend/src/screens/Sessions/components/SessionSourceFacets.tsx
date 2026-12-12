@@ -3,22 +3,10 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { ChevronUp, ChevronDown, Laptop } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { getSourceDisplayName, type SessionSourceType, type SessionUiState, type SourceCounts } from '../../../domain/session/types';
-import { computeSourceCounts, filterSessionsWithoutSource } from '../../../domain/session/filterAndSorter';
+import { computeSourceCounts, filterSessionsWithoutSource, SESSION_SOURCE_COUNTS } from '../../../domain/session/filterAndSorter';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 
-/** 来源 Tab 的完整顺序。 */
-const SOURCE_TABS: Array<SessionSourceType | null> = [
-  null,
-  'STANDALONE_APP',
-  'IDE',
-  'CLI',
-  'VSCODE',
-  'INTELLIJ_IDEA',
-  'ANDROID_STUDIO',
-  'XCODE',
-  'JETBRAINS',
-  'ZED',
-];
+const SOURCE_TABS = [null, ...SESSION_SOURCE_COUNTS.keys()];
 
 function useSourceOverflow(state: SessionUiState) {
   // 检测来源分面横向溢出，仅在真正需要滚动时加右侧渐变提示遮罩
@@ -66,30 +54,9 @@ interface SessionSourceFacetsProps {
 }
 
 function readCountFromBucket(counts: SourceCounts, total: number, source: SessionSourceType | null): number {
-  switch (source) {
-    case null:
-      return total;
-    case 'STANDALONE_APP':
-      return counts.appCount;
-    case 'IDE':
-      return counts.ideCount;
-    case 'CLI':
-      return counts.cliCount;
-    case 'VSCODE':
-      return counts.vscodeCount;
-    case 'INTELLIJ_IDEA':
-      return counts.intellijCount;
-    case 'ANDROID_STUDIO':
-      return counts.androidStudioCount;
-    case 'XCODE':
-      return counts.xcodeCount;
-    case 'JETBRAINS':
-      return counts.jetbrainsCount;
-    case 'ZED':
-      return counts.zedCount;
-    default:
-      return 0;
-  }
+  if (source === null) return total;
+  const field = SESSION_SOURCE_COUNTS.get(source);
+  return field ? counts[field] : 0;
 }
 
 export function SessionSourceFacets({
