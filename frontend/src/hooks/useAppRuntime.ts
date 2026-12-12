@@ -6,6 +6,7 @@ import { useOverviewStore } from '../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useModelStore } from '../stores/useModelStore';
+import { useNodeCheckStore } from '../stores/useNodeCheckStore';
 import { useThemeStore } from '../stores/useThemeStore';
 import { useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
 import { bindHostCdpEvents, useHostCdpStore } from '../stores/useHostCdpStore';
@@ -119,6 +120,8 @@ function bindStoreEvents() {
   });
 
   const cancelHostCdp = bindHostCdpEvents();
+  const cancelNodeCheck = StudioEvents.onNodeCheckProgress((value) => useNodeCheckStore.getState().apply(value));
+  if (isMyGo()) void useNodeCheckStore.getState().restore();
 
   return () => {
     cancelTopology();
@@ -136,6 +139,7 @@ function bindStoreEvents() {
     cancelUpdateDownload();
     cancelUpstreamHealth();
     cancelHostCdp();
+    cancelNodeCheck();
   };
 }
 
@@ -151,6 +155,7 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
     void useConfigStore.getState().fetchConfig().catch(() => {});
     void useOverviewStore.getState().fetchRecentLogs().catch(() => {});
     void useUpdateStore.getState().syncFromSnapshot().catch(() => {});
+    void useNodeCheckStore.getState().restore();
     const cdpStore = useHostCdpStore.getState();
     if (cdpStore.statusesLoaded) {
       void cdpStore.fetchStatus(true).catch(() => {});

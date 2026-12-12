@@ -9,6 +9,7 @@ import { useTranslation } from "../../../i18n";
 import { StudioApi } from "../../../ipc/bindings";
 import { readErrorMessage } from "../../../utils/errorMessage";
 import { OutboundProxySettingsCard } from "../components/OutboundProxySettingsCard";
+import { NodeCheckCard } from "../components/NodeCheckCard";
 import { NetworkDiagnosisCard } from "../components/NetworkDiagnosisCard";
 import { SettingsCard, SettingRow, SettingsDivider } from "../../../components/ui/SettingRow";
 import { StudioSwitch } from "../../../components/ui/StudioSwitch";
@@ -80,6 +81,7 @@ export function NetworkSettingsTab({ config, onUpdateConfig, gateway, onRefresh 
     <div className="flex w-full flex-col gap-4">
       {/* 网络体检：分层探测后给出唯一结论，放在代理配置之前 */}
       <NetworkDiagnosisCard />
+      <NodeCheckCard />
 
       {/* 本地代理端口配置卡片 */}
       <GatewayPortSetting {...gateway} />
