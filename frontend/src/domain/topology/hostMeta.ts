@@ -24,13 +24,13 @@ export interface CliUpgradeCommandOption {
 export function isWindowsPlatform(platform?: string): boolean {
   const normalized = (platform ?? '').trim().toLowerCase();
   if (normalized) {
-    return normalized === 'windows' || normalized.startsWith('win');
+    return normalized.startsWith('win');
   }
   if (typeof navigator === 'undefined') {
     return false;
   }
-  const hint = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`.toLowerCase();
-  return hint.includes('win');
+  const hint = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`;
+  return /\bwin(?:dows|32|64)?\b/i.test(hint);
 }
 
 export function getCliUpgradeCommands(platform?: string): CliUpgradeCommandOption[] {

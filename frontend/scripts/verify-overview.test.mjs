@@ -694,6 +694,19 @@ test('CLI install command is POSIX-only and unknown platform renders official ma
   }
 });
 
+test('CLI upgrade fallback distinguishes Darwin from Windows before platform RPC completes', () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    for (const [hint, id] of [['Darwin/24.0', 'bash'], ['Win32', 'powershell'], ['Windows NT 10.0', 'powershell']]) {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: hint } });
+      assert.equal(getCliUpgradeCommands()[0].id, id);
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'navigator', saved);
+    else delete globalThis.navigator;
+  }
+});
+
 test('CLI upgrade badge offers platform-specific copy commands and menu trigger', () => {
   assert.deepEqual(
     getCliUpgradeCommands('darwin').map((item) => item.command),
