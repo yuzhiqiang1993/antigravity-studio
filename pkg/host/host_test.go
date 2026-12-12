@@ -648,11 +648,11 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			"64289": "/Users/test/.vscode/extensions/google.google-antigravity-1.0/bin/agy --hub --hub-port=50473 --app_data_dir=antigravity",
 			"70001": "/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone",
 		}
-		client, pid := parseLsofPortOwner(lsofOut, 63512, 8321, "39243", func(p string) string {
-			return ClassifyProcessCommand(cmds[p])
-		})
+		classify := func(pid string) string { return ClassifyProcessCommand(cmds[pid]) }
+		var anyIP netip.Addr
+		client, pid := parseLsofConnOwner(lsofOut, anyIP, 63512, anyIP, 8321, "39243", classify)
 		if client != "VS Code" || pid != "64289" {
-			t.Fatalf("parseLsofPortOwner = (%q, %q), want (\"VS Code\", \"64289\")", client, pid)
+			t.Fatalf("parseLsofConnOwner = (%q, %q), want (\"VS Code\", \"64289\")", client, pid)
 		}
 
 		// Windows netstat：无关外网连接、连接其他本地端口的连接绝不能冒充当前网关宿主。
@@ -661,11 +661,9 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			"  TCP    127.0.0.1:63512        127.0.0.1:9999         ESTABLISHED     70001\n" +
 			"  TCP    127.0.0.1:8321         127.0.0.1:63512        ESTABLISHED     39243\n" +
 			"  TCP    127.0.0.1:63512        127.0.0.1:8321         ESTABLISHED     64289\n"
-		wClient, wPID := parseNetstatPortOwner(netstatOut, 63512, 8321, "39243", func(p string) string {
-			return ClassifyProcessCommand(cmds[p])
-		})
+		wClient, wPID := parseNetstatConnOwner(netstatOut, anyIP, 63512, anyIP, 8321, "39243", classify)
 		if wClient != "VS Code" || wPID != "64289" {
-			t.Fatalf("parseNetstatPortOwner = (%q, %q), want (\"VS Code\", \"64289\")", wClient, wPID)
+			t.Fatalf("parseNetstatConnOwner = (%q, %q), want (\"VS Code\", \"64289\")", wClient, wPID)
 		}
 
 		// 当仅按端口匹配时出现 IPv4/IPv6 两个不同进程（归属歧义），仅端口解析必须 fail-closed 返回空；
@@ -673,15 +671,11 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		ambiguousNetstat := "  Proto  Local Address          Foreign Address        State           PID\n" +
 			"  TCP    127.0.0.1:63512        127.0.0.1:8321         ESTABLISHED     70001\n" +
 			"  TCP    [::1]:63512            [::1]:8321             ESTABLISHED     64289\n"
-		if ambClient, ambPID := parseNetstatPortOwner(ambiguousNetstat, 63512, 8321, "39243", func(p string) string {
-			return ClassifyProcessCommand(cmds[p])
-		}); ambClient != "" || ambPID != "" {
+		if ambClient, ambPID := parseNetstatConnOwner(ambiguousNetstat, anyIP, 63512, anyIP, 8321, "39243", classify); ambClient != "" || ambPID != "" {
 			t.Fatalf("ambiguous netstat match must fail closed, got (%q, %q)", ambClient, ambPID)
 		}
 		v6 := netip.MustParseAddr("::1")
-		if exactClient, exactPID := parseNetstatConnOwner(ambiguousNetstat, v6, 63512, v6, 8321, "39243", func(p string) string {
-			return ClassifyProcessCommand(cmds[p])
-		}); exactClient != "VS Code" || exactPID != "64289" {
+		if exactClient, exactPID := parseNetstatConnOwner(ambiguousNetstat, v6, 63512, v6, 8321, "39243", classify); exactClient != "VS Code" || exactPID != "64289" {
 			t.Fatalf("exact IPv6 4-tuple netstat match = (%q, %q), want (\"VS Code\", \"64289\")", exactClient, exactPID)
 		}
 	})

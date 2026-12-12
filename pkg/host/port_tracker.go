@@ -157,11 +157,7 @@ func matchLoopbackEndpoints(srcRaw, dstRaw string, expectedSrcIP netip.Addr, exp
 	return true
 }
 
-// parseLsofPortOwner 从 lsof 输出中提取发起端（localPort == remotePort -> proxyPort）的唯一真实客户端进程。
-func parseLsofPortOwner(out string, remotePort, proxyPort int, selfPID string, classify func(string) string) (string, string) {
-	return parseLsofConnOwner(out, netip.Addr{}, remotePort, netip.Addr{}, proxyPort, selfPID, classify)
-}
-
+// parseLsofConnOwner 从 lsof 输出中提取发起端（localPort == remotePort -> proxyPort）的唯一真实客户端进程。
 func parseLsofConnOwner(out string, remoteIP netip.Addr, remotePort int, localIP netip.Addr, proxyPort int, selfPID string, classify func(string) string) (string, string) {
 	return uniqueClassifiedPID(out, remotePort, proxyPort, classify, func(line string) string {
 		if !strings.Contains(line, "->") {
@@ -190,11 +186,7 @@ func parseLsofConnOwner(out string, remoteIP netip.Addr, remotePort int, localIP
 	})
 }
 
-// parseNetstatPortOwner 从 Windows netstat -ano 输出中按两端地址与端口提取唯一发起端进程。
-func parseNetstatPortOwner(out string, remotePort, proxyPort int, selfPID string, classify func(string) string) (string, string) {
-	return parseNetstatConnOwner(out, netip.Addr{}, remotePort, netip.Addr{}, proxyPort, selfPID, classify)
-}
-
+// parseNetstatConnOwner 从 Windows netstat -ano 输出中按两端地址与端口提取唯一发起端进程。
 func parseNetstatConnOwner(out string, remoteIP netip.Addr, remotePort int, localIP netip.Addr, proxyPort int, selfPID string, classify func(string) string) (string, string) {
 	return uniqueClassifiedPID(out, remotePort, proxyPort, classify, func(line string) string {
 		if !strings.Contains(line, "ESTABLISHED") {

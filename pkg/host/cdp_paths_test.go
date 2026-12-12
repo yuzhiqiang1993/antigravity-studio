@@ -267,8 +267,8 @@ func TestProcessManagerRemoteDebugLaunch(t *testing.T) {
 		t.Fatal("expected ide with configured argv.json to launch with remote debugging flag")
 	}
 
-	// 4. hostLaunchCommandWithArgs 传递参数并屏蔽 Electron 污染变量
-	cmd := hostLaunchCommandWithArgs("/tmp/fake-ide", "http://127.0.0.1:8321", []string{"PATH=/bin", "ELECTRON_RUN_AS_NODE=1"}, "--remote-debugging-port=0")
+	// 4. hostLaunchCommandWithEnv 传递参数并屏蔽 Electron 污染变量
+	cmd := hostLaunchCommandWithEnv("/tmp/fake-ide", "http://127.0.0.1:8321", []string{"PATH=/bin", "ELECTRON_RUN_AS_NODE=1"}, nil, "--remote-debugging-port=0")
 	if len(cmd.Args) != 2 || cmd.Args[1] != "--remote-debugging-port=0" {
 		t.Fatalf("unexpected args: %+v", cmd.Args)
 	}

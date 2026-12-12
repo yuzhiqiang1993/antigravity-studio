@@ -18,6 +18,18 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType model.HostType) ([]int, error) {
+	processes, err := p.findHostProcessesContext(parent, hostType)
+	if err != nil {
+		return nil, err
+	}
+	pids := make([]int, 0, len(processes))
+	for _, process := range processes {
+		pids = append(pids, process.PID)
+	}
+	return pids, nil
+}
+
 func TestHostControlResolvedSharedHub(t *testing.T) {
 	for _, tt := range []struct {
 		name, main, target string
@@ -218,7 +230,7 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 				if err := manager.injectProxyByTypeContext(context.Background(), host, 8321); err != nil {
 					t.Fatalf("%s takeover failed: %v", host, err)
 				}
-				if err := manager.restoreProxyByTypeContext(context.Background(), host, 8321); err != nil {
+				if _, err := manager.restoreProxyByTypeWithDeliveryContext(context.Background(), host, 8321); err != nil {
 					t.Fatalf("%s restore failed: %v", host, err)
 				}
 			}
@@ -338,7 +350,7 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err != nil {
 				t.Fatalf("takeover failed: %v", err)
 			}
-			if err := manager.restoreProxyByTypeContext(context.Background(), hostType, 8321); err != nil {
+			if _, err := manager.restoreProxyByTypeWithDeliveryContext(context.Background(), hostType, 8321); err != nil {
 				t.Fatalf("restore failed: %v", err)
 			}
 			knownPath := `/opt/antigravity/resources/bin/language_server`

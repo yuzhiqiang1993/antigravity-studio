@@ -59,14 +59,10 @@ func statCliSignature(cliPath string) (string, bool) {
 	return sig, true
 }
 
-// readCliVersion 读取 CLI 可执行文件的真实版本号。
+// readCliVersionContext 读取 CLI 可执行文件的真实版本号。
 //
 // 解析失败或命令超时返回空串，由前端隐藏版本徽章；
 // 严禁回退硬编码版本（历史上曾固定为 1.3.3）。
-func readCliVersion(cliPath string) string {
-	return readCliVersionContext(context.Background(), cliPath)
-}
-
 func readCliVersionContext(ctx context.Context, cliPath string) string {
 	cliPath = strings.TrimSpace(cliPath)
 	if cliPath == "" {

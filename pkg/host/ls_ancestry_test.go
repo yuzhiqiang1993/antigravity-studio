@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -422,7 +423,7 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 	if got := tracker.classifyPID("30"); got != "" {
 		t.Fatalf("permission fallback=%q", got)
 	}
-	if got, _ := parseLsofPortOwner("agy 30 user TCP 127.0.0.1:8321->127.0.0.1:12345 (ESTABLISHED)", 12345, 8321, "99", func(string) string { return "VS Code" }); got != "" {
+	if got, _ := parseLsofConnOwner("agy 30 user TCP 127.0.0.1:8321->127.0.0.1:12345 (ESTABLISHED)", netip.Addr{}, 12345, netip.Addr{}, 8321, "99", func(string) string { return "VS Code" }); got != "" {
 		t.Fatalf("server-side socket matched as client: %q", got)
 	}
 }
