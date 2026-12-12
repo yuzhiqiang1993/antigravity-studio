@@ -1,56 +1,13 @@
 package hud
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
-
-const (
-	// MaxLiveStepAgeMs 本地工具步骤最长有效活跃窗口（15 分钟），防止宿主异常强退遗留的未闭环步骤长期挂起。
-	MaxLiveStepAgeMs = 15 * 60 * 1000
-	// localCandidateCacheTTL 候选活跃会话元数据缓存有效期。
-	localCandidateCacheTTL = 800 * time.Millisecond
-)
-
-type localSessionCandidate struct {
-	convID             string
-	clientSource       string
-	modelID            string
-	requestedModelID   string
-	runtimeModelID     string
-	upstreamModelID    string
-	responseModelID    string
-	accountID          string
-	accountEmail       string
-	hostAccountEmail   string
-	routingStrategy    string
-	decisionReasonCode model.SelectionReasonCode
-	decisionReason     string
-	isRelayed          bool
-	providerName       string
-	isOfficial         bool
-	isSubagent         bool
-	lastTimestamp      int64
-	lastDurationMs     int64
-	lastToolCallName   string
-	contextTokens      int64
-}
-
-type localStepCandidateCache struct {
-	updatedAt        time.Time
-	activityVersion  uint64
-	hasSnapshot      bool
-	candidates       []localSessionCandidate
-	extraActivityVer uint64
-	extraSummaryKey  string
-	extraCandidates  []localSessionCandidate
-}
 
 func readSessionDBLiveStep(s *Deps, convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
 	if s == nil || convID == "" {
@@ -427,125 +384,11 @@ func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[strin
 		if norm, ok := NormalizeConversationID(sess.SessionID); ok && norm != "" {
 			activeInFlightBySession[norm] = true
 		}
-		if strings.Contains(sess.SessionID, "::") {
-			if _, child, found := strings.Cut(sess.SessionID, "::"); found {
-				if norm, ok := NormalizeConversationID(child); ok && norm != "" {
-					activeInFlightBySession[norm] = true
-				}
+		if _, child, found := strings.Cut(sess.SessionID, "::"); found {
+			if norm, ok := NormalizeConversationID(child); ok && norm != "" {
+				activeInFlightBySession[norm] = true
 			}
 		}
 	}
 	return activeInFlightBySession
-}
-
-func getLocalSessionCandidates(s *Deps, now time.Time) []localSessionCandidate {
-	nowMs := now.UnixMilli()
-	cutoffMs := nowMs - MaxLiveStepAgeMs
-	var currentVer uint64
-	if s.ActivityStore != nil {
-		currentVer = s.ActivityStore.Version()
-	}
-
-	s.HUD.localStepMu.Lock()
-	c := &s.HUD.localStepCache
-	if c.hasSnapshot && (c.activityVersion == currentVer || (!c.updatedAt.IsZero() && now.Sub(c.updatedAt) < localCandidateCacheTTL)) {
-		out := make([]localSessionCandidate, 0, len(c.candidates))
-		for i := range c.candidates {
-			if c.candidates[i].lastTimestamp >= cutoffMs {
-				out = append(out, c.candidates[i])
-			}
-		}
-		s.HUD.localStepMu.Unlock()
-		return out
-	}
-	s.HUD.localStepMu.Unlock()
-
-	byConv := make(map[string]localSessionCandidate, 16)
-	seen := make(map[string]bool, 16)
-	var order []string
-
-	if s.ActivityStore != nil {
-		ctx, cancel := context.WithTimeout(s.operationContext(), 200*time.Millisecond)
-		rows, err := s.ActivityStore.ListRecentLocalStepCandidates(ctx, cutoffMs, 64)
-		cancel()
-		if err == nil {
-			for _, row := range rows {
-				norm, isValidRow, cand := parseLocalStepCandidateRow(row)
-				if norm == "" {
-					continue
-				}
-				// 只看该会话时间最新的一条非辅助网关记录；若最新尝试本身是失败/限流（如 429）或异常中断，
-				// 绝不能跨越失败记录去认领更早的成功记录。
-				if seen[norm] {
-					continue
-				}
-				seen[norm] = true
-				if !isValidRow {
-					continue
-				}
-				byConv[norm] = cand
-				order = append(order, norm)
-			}
-		}
-	}
-
-	candidates := make([]localSessionCandidate, 0, len(order))
-	for _, id := range order {
-		candidates = append(candidates, byConv[id])
-	}
-
-	s.HUD.localStepMu.Lock()
-	s.HUD.localStepCache.updatedAt = now
-	s.HUD.localStepCache.activityVersion = currentVer
-	s.HUD.localStepCache.hasSnapshot = true
-	s.HUD.localStepCache.candidates = candidates
-	s.HUD.localStepMu.Unlock()
-	return candidates
-}
-
-func localCandidateFromActivityRow(row store.LocalStepActivityRow) (string, localSessionCandidate, bool) {
-	norm, ok, cand := parseLocalStepCandidateRow(row)
-	return norm, cand, ok
-}
-
-func parseLocalStepCandidateRow(row store.LocalStepActivityRow) (string, bool, localSessionCandidate) {
-	cid := strings.TrimSpace(row.SessionID)
-	isSub := row.IsSubagent
-	if strings.Contains(cid, "::") {
-		if _, child, found := strings.Cut(cid, "::"); found {
-			cid = strings.TrimSpace(child)
-			isSub = true
-		}
-	}
-	norm, ok := NormalizeConversationID(cid)
-	if !ok || norm == "" {
-		return "", false, localSessionCandidate{}
-	}
-	if row.StatusCode < 200 || row.StatusCode >= 400 {
-		return norm, false, localSessionCandidate{}
-	}
-	reqModel, runModel, upModel, respModel, reasonCode, reason := parseHUDCandidateIdentity(row.ModelIdentityJSON, row.ExtraMetadataJSON)
-	return norm, true, localSessionCandidate{
-		convID:             norm,
-		clientSource:       row.ClientSource,
-		modelID:            row.ModelID,
-		requestedModelID:   reqModel,
-		runtimeModelID:     runModel,
-		upstreamModelID:    upModel,
-		responseModelID:    respModel,
-		accountID:          row.RoutedAccountID,
-		accountEmail:       row.RoutedAccountEmail,
-		hostAccountEmail:   row.HostAccountEmail,
-		routingStrategy:    row.RoutingStrategy,
-		decisionReasonCode: reasonCode,
-		decisionReason:     reason,
-		isRelayed:          row.IsRelayed,
-		providerName:       row.ProviderName,
-		isOfficial:         row.IsOfficialPassthrough,
-		isSubagent:         isSub,
-		lastTimestamp:      row.Timestamp,
-		lastDurationMs:     row.DurationMs,
-		lastToolCallName:   strings.TrimSpace(row.ToolCallName),
-		contextTokens:      row.ContextTokens,
-	}
 }
