@@ -7,11 +7,7 @@ import {
   type AccountPoolRelayStrategy,
 } from '../domain/quota/accountPoolStrategy';
 import { releaseTraySubscriptions, useTrayCoreState } from './useTrayCoreState';
-import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
-
-function isTrayDocumentHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-}
+import { isTrayDocumentHidden, useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
 function useMenuEvents(
   core: ReturnType<typeof useTrayCoreState>,
