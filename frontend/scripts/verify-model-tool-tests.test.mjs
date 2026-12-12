@@ -110,7 +110,6 @@ async function mount(initial = config) {
       onOpenVisionDetail: () => {},
       onOpenReasoningDetail: () => {},
       onOpenInfoDetail: () => {},
-      onCopyNotice: () => {},
     })),
   };
 }

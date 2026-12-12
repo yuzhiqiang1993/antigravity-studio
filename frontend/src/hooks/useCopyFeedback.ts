@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 /**
  * 通用复制反馈 Hook：
@@ -59,19 +60,17 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
   );
 
   const triggerCopy = useCallback(
-    async (key: K, text: string): Promise<boolean> => {
+    async (key: K, text: string, successNotice?: string): Promise<boolean> => {
       const token = ++seqRef.current;
       clearTimer();
-      try {
-        await navigator.clipboard.writeText(text);
-        return scheduleCopied(key, token);
-      } catch {
-        if (mountedRef.current && token === seqRef.current) {
-          clearTimer();
-          setCopiedKey(null);
-        }
+      const isCurrent = () => mountedRef.current && token === seqRef.current;
+      const ok = await copyTextToClipboard(text, successNotice, isCurrent);
+      if (!isCurrent()) return false;
+      if (!ok) {
+        setCopiedKey(null);
         return false;
       }
+      return scheduleCopied(key, token);
     },
     [clearTimer, scheduleCopied],
   );

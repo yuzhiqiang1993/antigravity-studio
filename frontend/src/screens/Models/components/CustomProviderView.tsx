@@ -40,22 +40,16 @@ function supportsToolCallTest({ capabilities }: ProviderModelBinding): boolean {
  */
 
 function useProviderUrlCopy(props: CustomProviderViewProps) {
-  const { provider, onCopyNotice } = props;
-
+  const { provider } = props;
   const { s } = useTranslation();
-  const { copiedKey, markCopied, clear } = useCopyFeedback<'url'>(1600);
-
+  const { copiedKey, triggerCopy, clear } = useCopyFeedback<'url'>(1600);
+  const baseUrl = provider.base_url?.trim() ?? '';
   useEffect(() => {
     clear();
-  }, [provider.id, clear]);
-  const baseUrl = provider.base_url?.trim() ?? '';
+  }, [provider.id, baseUrl, clear]);
+
   const handleCopyUrl = () => {
-    if (!baseUrl) return;
-    const notifyCopied = () => {
-      markCopied('url');
-      onCopyNotice(s.modelsCopiedProviderUrl);
-    };
-    navigator.clipboard.writeText(baseUrl).then(notifyCopied, notifyCopied);
+    void triggerCopy('url', baseUrl, s.modelsCopiedProviderUrl);
   };
 
   return { s, urlCopied: copiedKey === 'url', baseUrl, handleCopyUrl };

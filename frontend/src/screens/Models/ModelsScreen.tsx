@@ -5,7 +5,6 @@ import {
 } from './hooks/useModelsScreenState';
 import React from 'react';
 import { Plus, AlertTriangle } from 'lucide-react';
-import { notify } from '../../stores/useNotificationStore';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { StudioGlassSurface } from '../../components/ui/StudioGlassSurface';
 import { SegmentedTab } from './components/SegmentedTab';
@@ -153,7 +152,6 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       onOpenInfoDetail={(meta) => {
         setActiveModelMetaInfo(meta);
       }}
-      onCopyNotice={(msg) => notify.info(msg)}
     />
   );
 }
