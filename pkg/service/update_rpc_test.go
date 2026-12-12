@@ -53,6 +53,14 @@ func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {
 		t.Fatal("expected ConsumePendingUpdateDialog to clear pending flag after first read")
 	}
 
+	// 旧对话框提交的忽略操作不能取消后来发现的新版本下载。
+	if err := svc.IgnoreUpdateVersion("v98.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.GetUpdateSnapshot(); canceled || got.Release == nil || got.Release.LatestVersion != "99.0.0" || got.DownloadState != snap.DownloadState {
+		t.Fatal("ignoring a previous version changed the active release or canceled its download")
+	}
+
 	// IgnoreUpdateVersion 应持久化忽略版本、取消在途下载、清空内存缓存与复位下载状态
 	if err := svc.IgnoreUpdateVersion("v99.0.0"); err != nil {
 		t.Fatalf("IgnoreUpdateVersion failed: %v", err)

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterAll, mock, test } from 'bun:test';
+import { afterAll, afterEach, mock, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ZH_SETTINGS as s } from '../src/i18n/locales/zh-CN/settings.ts';
@@ -23,12 +23,24 @@ mock.module('../src/components/ui/StudioDialogScaffold.tsx', () => ({
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
 const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/components/update/UpdateDialog.tsx');
 const { useUpdateStore } = await import('../src/stores/useUpdateStore.ts');
+const { StudioApi } = await import('../src/ipc/bindings.ts');
 const {
   buildUpdateMetaParts,
   countLiveInFlightSessions,
   getDownloadProgressInfo,
   isDownloadConnecting,
 } = await import('../src/domain/update/updatePresentation.ts');
+const updateApi = {
+  getUpdateSnapshot: StudioApi.getUpdateSnapshot,
+  ignoreUpdateVersion: StudioApi.ignoreUpdateVersion,
+  checkForUpdate: StudioApi.checkForUpdate,
+  getUpdateDownloadState: StudioApi.getUpdateDownloadState,
+};
+afterEach(() => {
+  Object.assign(StudioApi, updateApi);
+  useUpdateStore.getState().reset();
+});
+
 const idle = { status: 'idle', bytes_downloaded: 0, total_bytes: 0, progress_ratio: 0, speed_bytes_per_sec: 0 };
 const release = (name = '', signed = true, canLaunch = false, canAutoInstall = false) => ({
   has_update: true, current_version: '1.1.0', latest_version: '1.2.0',
@@ -173,4 +185,54 @@ test('update store resets stale state on version change and unlocks install on f
   assert.equal(useUpdateStore.getState().activeRelease?.latest_version, '1.3.0');
 
   useUpdateStore.getState().reset();
+});
+
+test('late update snapshots cannot replace a newer version or restore a cleared release', async () => {
+  const previous = release();
+  const next = { ...previous, latest_version: '1.3.0' };
+  StudioApi.getUpdateSnapshot = async () => ({ release: previous, download_state: idle });
+  for (const initial of [null, previous]) {
+    useUpdateStore.getState().reset();
+    if (initial) useUpdateStore.getState().applyEvent(initial);
+    const pending = useUpdateStore.getState().syncFromSnapshot();
+    useUpdateStore.getState().applyEvent(next);
+    await pending;
+    assert.equal(useUpdateStore.getState().activeRelease?.latest_version, '1.3.0');
+  }
+
+  const pending = useUpdateStore.getState().syncFromSnapshot();
+  useUpdateStore.getState().applyEvent({ ...previous, has_update: false });
+  await pending;
+  assert.equal(useUpdateStore.getState().activeRelease, null);
+  assert.equal(useUpdateStore.getState().hasNewVersionBadge, false);
+});
+
+test('ignoring a release does not clear a newer release that arrived while saving', async () => {
+  useUpdateStore.getState().applyEvent(release());
+  StudioApi.ignoreUpdateVersion = async () => {};
+  const pending = useUpdateStore.getState().ignoreActiveVersion();
+  useUpdateStore.getState().applyEvent({ ...release(), latest_version: '1.3.0' });
+  await pending;
+  assert.equal(useUpdateStore.getState().activeRelease?.latest_version, '1.3.0');
+});
+
+test('a stale download query after a manual check cannot re-open a cleared release', async () => {
+  StudioApi.checkForUpdate = async () => release();
+  StudioApi.getUpdateDownloadState = async () => {
+    useUpdateStore.getState().applyEvent({ ...release(), has_update: false });
+    return { ...idle, status: 'completed' };
+  };
+  await useUpdateStore.getState().checkForUpdates(true);
+  assert.equal(useUpdateStore.getState().activeRelease, null);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, false);
+  assert.equal(useUpdateStore.getState().downloadState.status, 'idle');
+});
+
+test('download progress can arrive before the first snapshot supplies release metadata', async () => {
+  StudioApi.getUpdateSnapshot = async () => ({ release: release(), download_state: idle });
+  const pending = useUpdateStore.getState().syncFromSnapshot();
+  useUpdateStore.getState().setDownloadState({ ...idle, status: 'downloading', bytes_downloaded: 512 });
+  await pending;
+  assert.equal(useUpdateStore.getState().activeRelease?.latest_version, '1.2.0');
+  assert.equal(useUpdateStore.getState().downloadState.bytes_downloaded, 512);
 });
