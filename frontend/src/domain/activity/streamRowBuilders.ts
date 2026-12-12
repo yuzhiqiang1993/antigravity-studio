@@ -5,6 +5,7 @@ import { unknownModelName } from '../model/modelDisplayName';
 import { resolveLogModelLabel } from '../topology/modelIdentity';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseContextBreakdownFromMetadata, recordedContextProfile } from '../model/contextBreakdown';
+import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { isTabAutocompleteModel, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
@@ -80,33 +81,34 @@ interface LogRowParams {
   activeSession?: StreamRowLiveSession | null;
 }
 
-function resolveLogStatus({ log, en, labels, activeSession }: LogRowParams) {
+function resolveLogPhase({ log, en, activeSession }: LogRowParams, pending: boolean, extra: ActivityMetadata) {
+  if (pending && !resolveAuxiliaryActionLabel(log.compression_state, en)) {
+    const hasLiveAction = activeSession?.toolCallName || activeSession?.actionKind || activeSession?.actionLabel;
+    const tabOnly = !hasLiveAction && !log.tool_call_name?.trim() && isTabAutocompleteModel(log.model_id, extra);
+    if (!tabOnly) {
+      if (activeSession) return resolveLiveSessionActionLabel(activeSession, en);
+      if (!log.path?.trim()) return en ? FLOW_PHASE_LABELS.DISPATCHING.en : FLOW_PHASE_LABELS.DISPATCHING.zh;
+    }
+  }
+  return resolveEndpointPhaseLabel(log, en, extra);
+}
+
+function resolveLogStatus(params: LogRowParams, extra: ActivityMetadata) {
+  const { log, en, labels, activeSession } = params;
   const code = log.status_code || 0;
   const hasError = Boolean(log.error_source?.trim() || log.error_message?.trim());
   const isZero = code === 0 && !hasError;
-  const auxiliaryLabel = resolveAuxiliaryActionLabel(log.compression_state, en);
-  const isTabAutocomplete = isTabAutocompleteModel(log.model_id, log.extra_metadata_json);
-  const hasActiveToolOrAux = Boolean(
-    activeSession && (activeSession.toolCallName || activeSession.actionKind || activeSession.actionLabel),
-  );
-  const phaseLabel = isZero && auxiliaryLabel
-    ? resolveEndpointPhaseLabel(log, en)
-    : isZero && isTabAutocomplete && !log.tool_call_name?.trim() && !hasActiveToolOrAux
-      ? resolveEndpointPhaseLabel(log, en)
-    : isZero && activeSession
-    ? resolveLiveSessionActionLabel(activeSession, en)
-    : isZero && !log.path?.trim()
-      ? (en ? FLOW_PHASE_LABELS.DISPATCHING.en : FLOW_PHASE_LABELS.DISPATCHING.zh)
-      : resolveEndpointPhaseLabel(log, en);
+  const phaseLabel = resolveLogPhase(params, isZero, extra);
   const visualCategory = resolveEndpointVisualCategory(
-    isZero && activeSession && !log.tool_call_name && activeSession.toolCallName
+    isZero && !log.tool_call_name && activeSession?.toolCallName
       ? { ...log, tool_call_name: activeSession.toolCallName }
-      : log
+      : log,
+    extra,
   );
 
   const isCancelled = log.error_source === 'REQUEST_CANCELLED' || code === 499;
   const isBodyError = code < 400 && hasError;
-  const isError = code >= 500 || code >= 400 || isBodyError;
+  const isError = code >= 400 || isBodyError;
   const statusTone: ActivityStreamRowItem['statusTone'] = isZero
     ? 'pending'
     : isCancelled
@@ -136,19 +138,20 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     activeSession,
   } = params;
   const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
-  const { isZero, ...status } = resolveLogStatus(params);
+  const extra = parseActivityExtraMetadata(log.extra_metadata_json);
+  const { isZero, ...status } = resolveLogStatus(params, extra);
   const modelDisplay = resolveLogModelLabel(log, modelConfig) || unknownModelName(en);
   const modelRoute = activityModelRoute(log, modelConfig);
   const tokenTotal = activityTotalTokens(log);
   const contextBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
   const ctxTokens = contextBreakdown?.total_tokens || activityContextTokens(log);
   const genTps = activityGenerationTps(log);
-  const speedEstimated = genTps != null ? isActivitySpeedEstimated(log) : false;
-  const endToEndTps = activityThroughputTps(log);
-  const cost = activityCost(log, en);
+  const speedEstimated = genTps != null ? isActivitySpeedEstimated(log, extra) : false;
+  const endToEndTps = activityThroughputTps(log, extra);
+  const cost = activityCost(log, en, extra);
 
   const isOfficial = Boolean(log.is_official_passthrough || (isZero && !log.provider_name));
-  const routingReason = activityRoutingReason(log);
+  const routingReason = activityRoutingReason(log, extra);
   const direct = isOfficial && !log.routing_strategy?.trim() && /^Relay disabled\b/i.test(routingReason.trim());
   const strategyLabel = isOfficial
     ? resolveStrategyLabel(log.routing_strategy, log.is_relayed, labels) ?? (
@@ -170,7 +173,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     : log.client_source?.trim() ? (en ? clientInfo.labelEn : clientInfo.label)
     : (en ? 'Unknown source' : '来源未知');
   const firstTokenMs = activityFirstOutputMs(log);
-  const purpose = parseActivityPurposeDetail(log);
+  const purpose = parseActivityPurposeDetail(log, extra);
   const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
 
@@ -184,7 +187,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     mainTime,
     millisPart,
 
-    actionTarget: extractActionTarget(log),
+    actionTarget: extractActionTarget(log, extra),
     retryCount: log.retry_count || 0,
     checkpointIndex: log.checkpoint_index,
     isCompressionTask,
