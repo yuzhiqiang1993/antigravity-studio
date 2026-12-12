@@ -512,7 +512,8 @@ func TestHostLauncherPOSIXStart(t *testing.T) {
 	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 	t.Setenv("CLOUD_CODE_URL", "inherited-stale")
 	exe := filepath.Join(dir, "real app ! % ' &")
-	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"${CLOUD_CODE_URL-unset}\" \"$@\" > started\n"), 0700)
+	// 启动器异步执行，等 shell 写完环境和全部参数后再让轮询读到结果。
+	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"${CLOUD_CODE_URL-unset}\" \"$@\" > started.tmp && mv started.tmp started\n"), 0700)
 	manager := &ProcessManager{}
 	manager.SetRemoteDebugLaunch(model.HostTypeApp, true)
 	manager.SetCustomPaths(map[string]string{"app": exe})
