@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ModelQuotaInfo } from '../../../types';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { StudioCircularGauge, useAnimatedQuotaPercentage } from '../components/StudioCircularGauge';
+import { StudioCircularGauge } from '../components/StudioCircularGauge';
 import { useTranslation } from '../../../i18n';
 import {
   formattedCountdown,
@@ -31,8 +31,6 @@ const RingQuotaRow: React.FC<{
       const countdown = formattedCountdown(blockingWeekly, t);
       description = countdown ? t('accountsQuotaWaitWeeklyReset', { countdown }) : t('accountsQuotaResetSoon');
     }
-
-    const animatedPct = useAnimatedQuotaPercentage(pct, 400);
 
     return (
       <div className="flex h-11 w-full items-center justify-between">
@@ -84,7 +82,7 @@ const RingQuotaRow: React.FC<{
             className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
             style={{ color: barColor }}
           >
-            {formatQuotaPercent(animatedPct)}%
+            {formatQuotaPercent(pct)}%
           </span>
           <StudioCircularGauge percentage={pct} barColor={barColor} size={24} strokeWidth={4} />
         </div>

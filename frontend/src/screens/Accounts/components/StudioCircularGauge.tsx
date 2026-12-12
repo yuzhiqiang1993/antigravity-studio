@@ -74,10 +74,3 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
     </svg>
   );
 };
-
-/**
- * 平滑记忆数字动画
- */
-export function useAnimatedQuotaPercentage(target: number, _duration: number = 400): number {
-  return target;
-}
