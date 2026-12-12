@@ -188,7 +188,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const contentRef = useRef<HTMLDivElement | null>(null);
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
   const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
-  const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, s);
+  const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, t);
   const hostOps = useHostOperations(translation);
   const { openHostPathDialog: configurePath, hostPathDialog: dialog } = useCustomHostPathDialog({ config, hostMap, onSaved: onRefresh });
   const handleMigrateEnvironment = async () => {
