@@ -134,17 +134,7 @@ func (r *Registry) InvalidateGlobalPool() {
 	old := r.globalTransport
 	// 已交给调用方的客户端保持不变，避免与在途 Do 并发读写 Transport。
 	r.resetGlobalClients()
-	var stale []*http.Transport
-	for key, tr := range r.transports {
-		if strings.HasSuffix(key, "|global") {
-			delete(r.apiClients, key)
-			delete(r.gatewayClients, key)
-			delete(r.transports, key)
-			if tr != nil {
-				stale = append(stale, tr)
-			}
-		}
-	}
+	stale := r.detachTransportsLocked(func(key string) bool { return strings.HasSuffix(key, "|global") })
 	r.mu.Unlock()
 	if old != nil {
 		old.CloseIdleConnections()
@@ -278,84 +268,53 @@ func clientPoolIdentity(account *model.AccountInfo) (key string, accID string, c
 	return "acc:" + accID + "|global", accID, nil, true
 }
 
+// clientSetLocked 同时选取同一类请求的全局客户端、账号缓存和超时。调用方持有读锁或写锁。
+func (r *Registry) clientSetLocked(streaming bool) (*http.Client, map[string]*http.Client, time.Duration) {
+	if streaming {
+		return r.gatewayClient, r.gatewayClients, GatewayTimeout
+	}
+	return r.apiClient, r.apiClients, APITimeout
+}
+
 func (r *Registry) getClient(account *model.AccountInfo, isStreaming bool) *http.Client {
 	key, accID, cfg, isGlobal := clientPoolIdentity(account)
 
 	r.mu.RLock()
-	if key == "" {
-		client := r.apiClient
-		if isStreaming {
-			client = r.gatewayClient
-		}
+	global, clients, _ := r.clientSetLocked(isStreaming)
+	// 全局出口的 Transport 可由调用方替换，账号专用代理不受该覆盖影响。
+	if key == "" || (isGlobal && global.Transport != r.globalTransport) {
 		r.mu.RUnlock()
+		return global
+	}
+	client, ok := clients[key]
+	r.mu.RUnlock()
+	if ok {
 		return client
 	}
-	// 测试通过替换 GlobalAPIClient().Transport / GetGatewayClient(nil).Transport 拦截全局出口流量时尊重其覆盖。
-	if isGlobal {
-		if isStreaming && r.gatewayClient.Transport != r.globalTransport {
-			client := r.gatewayClient
-			r.mu.RUnlock()
-			return client
-		}
-		if !isStreaming && r.apiClient.Transport != r.globalTransport {
-			client := r.apiClient
-			r.mu.RUnlock()
-			return client
-		}
-	}
-	fastMap := r.apiClients
-	if isStreaming {
-		fastMap = r.gatewayClients
-	}
-	if cached, ok := fastMap[key]; ok {
-		r.mu.RUnlock()
-		return cached
-	}
-	r.mu.RUnlock()
 
 	r.mu.Lock()
-	if isGlobal {
-		if isStreaming && r.gatewayClient.Transport != r.globalTransport {
-			client := r.gatewayClient
-			r.mu.Unlock()
-			return client
-		}
-		if !isStreaming && r.apiClient.Transport != r.globalTransport {
-			client := r.apiClient
-			r.mu.Unlock()
-			return client
-		}
+	// 读写锁之间可能发生全局池替换或账号客户端创建，重新获取两者。
+	global, clients, timeout := r.clientSetLocked(isStreaming)
+	if isGlobal && global.Transport != r.globalTransport {
+		r.mu.Unlock()
+		return global
 	}
 
 	var stale []*http.Transport
 	if accID != "" {
 		prefix := "acc:" + accID + "|"
-		for existingKey, tr := range r.transports {
-			if strings.HasPrefix(existingKey, prefix) && existingKey != key {
-				delete(r.apiClients, existingKey)
-				delete(r.gatewayClients, existingKey)
-				delete(r.transports, existingKey)
-				if tr != nil {
-					stale = append(stale, tr)
-				}
-			}
-		}
+		stale = r.detachTransportsLocked(func(existingKey string) bool {
+			return strings.HasPrefix(existingKey, prefix) && existingKey != key
+		})
 	}
 
-	clientsMap := r.apiClients
-	timeout := APITimeout
-	if isStreaming {
-		clientsMap = r.gatewayClients
-		timeout = GatewayTimeout
-	}
-	client, ok := clientsMap[key]
+	client, ok = clients[key]
 	if !ok {
-		transport := r.scopedTransportLocked(key, cfg, isGlobal, isStreaming)
 		client = &http.Client{
 			Timeout:   timeout,
-			Transport: transport,
+			Transport: r.scopedTransportLocked(key, cfg, isGlobal, isStreaming),
 		}
-		clientsMap[key] = client
+		clients[key] = client
 	}
 	r.mu.Unlock()
 
@@ -429,21 +388,31 @@ func (r *Registry) PruneUnusedProxyClients(accounts []model.AccountInfo) int {
 	}
 
 	r.mu.Lock()
-	var stale []*http.Transport
-	for key, tr := range r.transports {
-		if _, keep := activeKeys[key]; !keep {
-			delete(r.apiClients, key)
-			delete(r.gatewayClients, key)
-			delete(r.transports, key)
-			if tr != nil {
-				stale = append(stale, tr)
-			}
-		}
-	}
+	stale := r.detachTransportsLocked(func(key string) bool {
+		_, keep := activeKeys[key]
+		return !keep
+	})
 	r.mu.Unlock()
 
 	closeIdleTransports(stale)
 	return len(stale)
+}
+
+// 同步移除共享同一 Transport 的两类账号客户端，空闲连接由调用方在锁外关闭。
+func (r *Registry) detachTransportsLocked(remove func(string) bool) []*http.Transport {
+	var stale []*http.Transport
+	for key, tr := range r.transports {
+		if !remove(key) {
+			continue
+		}
+		delete(r.apiClients, key)
+		delete(r.gatewayClients, key)
+		delete(r.transports, key)
+		if tr != nil {
+			stale = append(stale, tr)
+		}
+	}
+	return stale
 }
 
 func closeIdleTransports(list []*http.Transport) {
