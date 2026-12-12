@@ -12,8 +12,6 @@ import { AccountCardFooter } from '../cards/AccountCardFooter';
 import { AccountFullCardBody } from '../cards/AccountFullCardBody';
 import { AccountCompactCardBody } from '../cards/AccountCompactCardBody';
 
-export { AccountCardMenu } from '../cards/AccountCardMenu';
-
 export interface AccountCardProps {
   account: AccountCardUiModel;
   quotaSnapshot?: AccountQuotaSnapshot | null;
