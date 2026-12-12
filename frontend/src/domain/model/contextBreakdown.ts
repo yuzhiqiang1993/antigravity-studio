@@ -73,11 +73,11 @@ export function formatContextTokensUpper(tokens: number): string {
  * 从 ActivityLog 的 extra_metadata_json 解析持久化下来的 context_breakdown
  */
 export function parseContextBreakdownFromMetadata(
-  extraMetaJson: string | null | undefined,
+  metadata: string | Record<string, unknown> | null | undefined,
 ): ContextBreakdown | null {
-  if (!extraMetaJson) return null;
+  if (!metadata) return null;
   try {
-    const parsed = JSON.parse(extraMetaJson);
+    const parsed = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
     const cb = parsed?.context_breakdown;
     if (cb && typeof cb === 'object' && typeof cb.total_tokens === 'number') {
       return cb as ContextBreakdown;

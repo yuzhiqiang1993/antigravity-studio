@@ -2,7 +2,7 @@ import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import { HOST_DISPLAY_NAME } from '../host/hostIdentity';
 import { unknownModelName } from '../model/modelDisplayName';
-import { resolveLogModelLabel } from '../topology/modelIdentity';
+import { resolveLogModelIdentity, resolveLogModelLabel } from '../topology/modelIdentity';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseContextBreakdownFromMetadata, recordedContextProfile } from '../model/contextBreakdown';
 import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata';
@@ -126,30 +126,14 @@ function resolveLogStatus(params: LogRowParams, extra: ActivityMetadata) {
   return { statusCode: code, isZero, statusTone, statusText, phaseLabel, visualCategory };
 }
 
-export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStreamRowItem {
-  const {
-    log,
-    en,
-    includeDate = false,
-    isPrivacyMode,
-    modelConfig,
-    officialCatalog,
-    labels,
-    activeSession,
-  } = params;
-  const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
-  const extra = parseActivityExtraMetadata(log.extra_metadata_json);
-  const { isZero, ...status } = resolveLogStatus(params, extra);
-  const modelDisplay = resolveLogModelLabel(log, modelConfig) || unknownModelName(en);
-  const modelRoute = activityModelRoute(log, modelConfig);
-  const tokenTotal = activityTotalTokens(log);
-  const contextBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
-  const ctxTokens = contextBreakdown?.total_tokens || activityContextTokens(log);
-  const genTps = activityGenerationTps(log);
-  const speedEstimated = genTps != null ? isActivitySpeedEstimated(log, extra) : false;
-  const endToEndTps = activityThroughputTps(log, extra);
-  const cost = activityCost(log, en, extra);
-
+function resolveLogRoute(
+  { log, en, isPrivacyMode, labels, modelConfig }: LogRowParams,
+  isZero: boolean,
+  extra: ActivityMetadata,
+) {
+  const identity = resolveLogModelIdentity(log, extra);
+  const modelDisplay = resolveLogModelLabel(log, modelConfig, identity) || unknownModelName(en);
+  const modelRoute = activityModelRoute(log, modelConfig, identity);
   const isOfficial = Boolean(log.is_official_passthrough || (isZero && !log.provider_name));
   const routingReason = activityRoutingReason(log, extra);
   const direct = isOfficial && !log.routing_strategy?.trim() && /^Relay disabled\b/i.test(routingReason.trim());
@@ -167,33 +151,17 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     en,
     displayEmail,
     isPrivacyMode,
+    routingReason,
   ) : undefined;
   const clientInfo = classifyClientSource(log.client_source);
   const clientLabel = clientInfo.kind === 'cli' ? HOST_DISPLAY_NAME.cli
     : log.client_source?.trim() ? (en ? clientInfo.labelEn : clientInfo.label)
     : (en ? 'Unknown source' : '来源未知');
-  const firstTokenMs = activityFirstOutputMs(log);
-  const purpose = parseActivityPurposeDetail(log, extra);
-  const compressionMetrics = activityCompressionMetrics(log, en, purpose);
-  const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
-
   const hostEmail = log.host_account_email?.trim() ? displayEmail(log.host_account_email) : null;
   const routedEmail = log.routed_account_email?.trim() ? displayEmail(log.routed_account_email) : (direct ? hostEmail : null);
   const isRelayed = Boolean(log.is_relayed || (log.host_account_email && log.routed_account_email && log.host_account_email !== log.routed_account_email));
 
   return {
-    id: log.id,
-    ...status,
-    mainTime,
-    millisPart,
-
-    actionTarget: extractActionTarget(log, extra),
-    retryCount: log.retry_count || 0,
-    checkpointIndex: log.checkpoint_index,
-    isCompressionTask,
-    isSubagent: log.is_subagent,
-    ...resolveRowSessionFields({ ...params, purpose, live: activeSession }),
-
     displayModel: modelDisplay,
     modelRoute,
     upstreamModel: modelRoute.response || undefined,
@@ -210,6 +178,49 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
     routedAccountRaw: (log.routed_account_email?.trim() || log.host_account_email?.trim()) || null,
     accountTooltip,
     routingReason: maskActivityTextEmails(routingReason, isPrivacyMode) || undefined,
+  };
+}
+
+export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStreamRowItem {
+  const {
+    log,
+    en,
+    includeDate = false,
+    modelConfig,
+    officialCatalog,
+    activeSession,
+  } = params;
+  const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
+  const extra = parseActivityExtraMetadata(log.extra_metadata_json);
+  const { isZero, ...status } = resolveLogStatus(params, extra);
+  const route = resolveLogRoute(params, isZero, extra);
+  const tokenTotal = activityTotalTokens(log);
+  const contextBreakdown = parseContextBreakdownFromMetadata(extra);
+  const ctxTokens = contextBreakdown?.total_tokens || activityContextTokens(log);
+  const genTps = activityGenerationTps(log);
+  const speedEstimated = genTps != null ? isActivitySpeedEstimated(log, extra) : false;
+  const endToEndTps = activityThroughputTps(log, extra);
+  const cost = activityCost(log, en, extra);
+
+  const firstTokenMs = activityFirstOutputMs(log);
+  const purpose = parseActivityPurposeDetail(log, extra);
+  const compressionMetrics = activityCompressionMetrics(log, en, purpose);
+  const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
+
+  return {
+    id: log.id,
+    ...status,
+    mainTime,
+    millisPart,
+
+    actionTarget: extractActionTarget(log, extra),
+    retryCount: log.retry_count || 0,
+    checkpointIndex: log.checkpoint_index,
+    isCompressionTask,
+    isSubagent: log.is_subagent,
+    ...resolveRowSessionFields({ ...params, purpose, live: activeSession }),
+
+    ...route,
 
     durationMs: log.duration_ms,
     firstTokenMs,
@@ -225,7 +236,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 
     contextTokens: ctxTokens,
     contextLimitProfile: ctxTokens != null && ctxTokens > 0
-      ? recordedContextProfile(contextBreakdown) ?? resolveModelContextProfile([modelRoute.response, modelRoute.upstream, log.model_id], modelConfig, officialCatalog)
+      ? recordedContextProfile(contextBreakdown) ?? resolveModelContextProfile([route.modelRoute.response, route.modelRoute.upstream, log.model_id], modelConfig, officialCatalog)
       : undefined,
     contextBreakdown,
 

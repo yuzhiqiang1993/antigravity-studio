@@ -1,6 +1,6 @@
 import type { AppConfig, ActivityLog } from '../../types';
 import { readableModelName } from '../model/modelDisplayName';
-import { requestedModelDisplayName, parseModelIdentity, stripDisplayLevelSuffix } from '../topology/types';
+import { requestedModelDisplayName, resolveLogModelIdentity, stripDisplayLevelSuffix } from '../topology/types';
 import { parseActivityExtraMetadata, parseActivityPurposeDetail } from './activityMetadata';
 import { selectionReason } from './activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
@@ -20,8 +20,11 @@ type ActivityTokenFields = Pick<ActivityLog,
   'cache_read_tokens' | 'cache_write_tokens' | 'unattributed_tokens'>;
 
 /** 仅用同一次调用的身份与转发记录构造模型链。绑定配置和响应不能补作调用证据。 */
-export function activityModelRoute(log: ActivityLog, config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null) {
-  const identity = { ...parseModelIdentity(log.extra_metadata_json), ...parseModelIdentity(log.model_identity_json) };
+export function activityModelRoute(
+  log: ActivityLog,
+  config: Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'> | null,
+  identity = resolveLogModelIdentity(log),
+) {
   const upstream = identity.upstream_model_id?.trim() || '';
   const response = identity.response_model_id?.trim() || '';
   const requested = requestedModelDisplayName({
@@ -168,10 +171,10 @@ export function activityAccountTooltip(
   en = false,
   displayEmailFn: (email: string) => string = (email) => email,
   isPrivacy = false,
+  rawReason = activityRoutingReason(log),
 ): string {
   const hostAccount = log.host_account_email ? displayEmailFn(log.host_account_email) : '';
   const accountDisplay = log.routed_account_email ? displayEmailFn(log.routed_account_email) : '';
-  const rawReason = activityRoutingReason(log);
   const target = accountDisplay || hostAccount;
   const reasonText = target ? selectionReason(rawReason, target, en) : '';
   const reason = isPrivacy ? maskActivityTextEmails(reasonText, true) : reasonText;
