@@ -158,11 +158,11 @@ const variantClassesByName = {
   outlined:
     'border border-[var(--md-sys-color-outline-variant)] bg-transparent text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container)] hover:border-[var(--md-sys-color-outline)]',
   text:
-    'bg-transparent text-[var(--studio-icon-base,#334155)] dark:text-[var(--studio-icon-base,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--studio-text-accent,#075985)]',
+    'bg-transparent text-[var(--studio-icon-base)] dark:text-[var(--studio-icon-base)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--studio-text-accent)]',
   danger:
-    'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] hover:brightness-105 active:brightness-95',
+    'bg-[var(--studio-status-destructive)] text-[var(--studio-status-on-destructive)] hover:brightness-105 active:brightness-95',
   destructive:
-    'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] hover:brightness-105 active:brightness-95',
+    'bg-[var(--studio-status-destructive)] text-[var(--studio-status-on-destructive)] hover:brightness-105 active:brightness-95',
   'destructive-outline':
-    'border border-[color-mix(in_srgb,var(--md-sys-color-error,#B91C1C)_55%,transparent)] bg-transparent text-[var(--md-sys-color-error,#B91C1C)] hover:bg-[var(--studio-badge-error-bg)] active:scale-[0.97]',
+    'border border-[color-mix(in_srgb,var(--md-sys-color-error)_55%,transparent)] bg-transparent text-[var(--md-sys-color-error)] hover:bg-[var(--studio-badge-error-bg)] active:scale-[0.97]',
 };

@@ -42,7 +42,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({
       <div className="flex min-w-[220px] flex-1 items-center gap-4">
         <span
           className="shrink-0"
-          style={{ color: iconColor ?? 'var(--md-sys-color-primary, #0284C7)' }}
+          style={{ color: iconColor ?? 'var(--md-sys-color-primary)' }}
         >
           {icon}
         </span>
@@ -81,7 +81,7 @@ export interface SettingsCardTitleProps {
  */
 export const SettingsCardTitle: React.FC<SettingsCardTitleProps> = ({ icon, title }) => (
   <div className="flex items-center gap-2">
-    <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
+    <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
       {icon}
     </span>
     <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{title}</span>

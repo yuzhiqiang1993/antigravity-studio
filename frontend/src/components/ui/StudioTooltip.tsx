@@ -139,8 +139,8 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
               top: coords!.top,
               left: coords!.left,
               maxWidth,
-              backgroundColor: 'var(--md-sys-color-inverse-surface, #0F172A)',
-              color: 'var(--md-sys-color-inverse-on-surface, #F8FAFC)',
+              backgroundColor: 'var(--md-sys-color-inverse-surface)',
+              color: 'var(--md-sys-color-inverse-on-surface)',
               borderColor: 'rgba(248, 250, 252, 0.14)',
               willChange: 'transform, opacity',
             }}

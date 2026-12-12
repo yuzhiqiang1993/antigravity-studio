@@ -32,16 +32,16 @@ export const StudioSlider: React.FC<StudioSliderProps> = ({
     <div
       className={twMerge(
         clsx(
-          'group relative flex h-6 w-full items-center select-none rounded-full focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-[var(--md-sys-color-primary,#0284C7)]',
+          'group relative flex h-6 w-full items-center select-none rounded-full focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-[var(--md-sys-color-primary)]',
           disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer',
           className
         )
       )}
     >
       {/* Background and active progress track */}
-      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)]">
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-highest)]">
         <div
-          className="h-full rounded-full bg-[var(--md-sys-color-primary,#0284C7)] transition-[width] duration-75 ease-out"
+          className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-75 ease-out"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -51,8 +51,8 @@ export const StudioSlider: React.FC<StudioSliderProps> = ({
         aria-hidden="true"
         className={clsx(
           'pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white shadow-sm transition-transform duration-150 ease-out',
-          'border-[var(--md-sys-color-primary,#0284C7)]',
-          !disabled && 'group-hover:scale-115 group-active:scale-125 group-active:ring-4 group-active:ring-[var(--md-sys-color-primary,#0284C7)]/20'
+          'border-[var(--md-sys-color-primary)]',
+          !disabled && 'group-hover:scale-115 group-active:scale-125 group-active:ring-4 group-active:ring-[var(--md-sys-color-primary)]/20'
         )}
         style={{ left: `${pct}%` }}
       />

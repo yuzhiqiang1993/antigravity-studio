@@ -54,8 +54,8 @@ export const StudioSwitch: React.FC<StudioSwitchProps> = ({
       )}
       style={{
         backgroundColor: checked
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : 'var(--md-sys-color-surface-container-highest, #E2E8F0)',
+          ? 'var(--md-sys-color-primary)'
+          : 'var(--md-sys-color-surface-container-highest)',
       }}
     >
       <span

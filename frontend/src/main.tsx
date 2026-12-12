@@ -43,7 +43,7 @@ function renderEntryLoadFallback(title: string, error: unknown) {
         <button
           type="button"
           onClick={reloadCurrentView}
-          className="px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary,#1a73e8)] hover:brightness-95 text-[var(--md-sys-color-on-primary,#ffffff)] text-xs font-bold transition-all cursor-pointer active:scale-95"
+          className="px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold transition-all cursor-pointer active:scale-95"
         >
           重新加载
         </button>

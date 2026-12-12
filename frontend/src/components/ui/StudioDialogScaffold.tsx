@@ -113,11 +113,11 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
           minWidth: Math.min(360, maxWidth),
           height: resolvedHeight,
           maxHeight: resolvedMaxHeight,
-          backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-          color: 'var(--studio-text-primary, #0F172A)',
+          backgroundColor: 'var(--md-sys-color-surface-container-high)',
+          borderColor: 'var(--md-sys-color-outline-variant)',
+          color: 'var(--studio-text-primary)',
           boxShadow:
-            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+            '0 25px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
           transform: visible ? 'scale(1)' : 'scale(0.96)',
           opacity: visible ? 1 : 0,
           ...cardStyle,
@@ -171,21 +171,21 @@ export const SkeletonCard: React.FC<SkeletonCardProps> = ({ height = 72, classNa
     className={`studio-skeleton-shimmer flex w-full items-center gap-4 rounded-xl border px-5 ${className ?? ''}`}
     style={{
       height,
-      borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+      borderColor: 'var(--md-sys-color-outline-variant)',
     }}
   >
     <div
       className="h-9 w-9 shrink-0 rounded-lg"
-      style={{ backgroundColor: 'var(--md-sys-color-surface-container-highest, #E2E8F0)' }}
+      style={{ backgroundColor: 'var(--md-sys-color-surface-container-highest)' }}
     />
     <div className="flex flex-1 flex-col gap-1.5">
       <div
         className="h-3.5 w-2/5 rounded"
-        style={{ backgroundColor: 'var(--md-sys-color-surface-container-highest, #E2E8F0)' }}
+        style={{ backgroundColor: 'var(--md-sys-color-surface-container-highest)' }}
       />
       <div
         className="h-2.5 w-[70%] rounded"
-        style={{ backgroundColor: 'var(--md-sys-color-surface-container-highest, #E2E8F0)' }}
+        style={{ backgroundColor: 'var(--md-sys-color-surface-container-highest)' }}
       />
     </div>
   </div>
@@ -257,10 +257,10 @@ function DialogHeader({icon, title, subtitle, headerAccessory, onDismiss}: {
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
-              color: 'var(--studio-text-accent, #075985)',
+                'color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent)',
+              color: 'var(--studio-text-accent)',
             }}
           >
             {icon}
@@ -275,7 +275,7 @@ function DialogHeader({icon, title, subtitle, headerAccessory, onDismiss}: {
           {subtitle && subtitle.trim() !== '' && (
             <p
               className="truncate text-xs leading-snug"
-              style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+              style={{ color: 'var(--studio-text-tertiary)' }}
             >
               {subtitle}
             </p>
@@ -289,7 +289,7 @@ function DialogHeader({icon, title, subtitle, headerAccessory, onDismiss}: {
           type="button"
           onClick={onDismiss}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+          style={{ color: 'var(--studio-text-tertiary)' }}
           aria-label="Close"
         >
           <X size={18} />

@@ -23,7 +23,7 @@ export const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
     }}
     className={twMerge(
       clsx(
-        'rounded-full p-0.5 text-[var(--studio-text-muted,#4B5B70)] hover:text-[var(--md-sys-color-on-surface,#0F172A)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer',
+        'rounded-full p-0.5 text-[var(--studio-text-muted)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer',
         className
       )
     )}
@@ -76,9 +76,9 @@ export interface StudioTextFieldProps {
 }
 
 const SURFACE_BG: Record<StudioTextFieldSurface, string> = {
-  default: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
-  card: 'var(--md-sys-color-surface, #FFFFFF)',
-  subtle: 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
+  default: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
+  card: 'var(--md-sys-color-surface)',
+  subtle: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 80%, transparent)',
 };
 
 export const StudioTextField: React.FC<StudioTextFieldProps> = ({
@@ -92,13 +92,13 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
   const [revealed, setRevealed] = React.useState(false);
 
   const borderColor = isError
-    ? 'var(--md-sys-color-error, #B91C1C)'
+    ? 'var(--md-sys-color-error)'
     : focused
-      ? 'var(--md-sys-color-primary, #0284C7)'
-      : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)';
+      ? 'var(--md-sys-color-primary)'
+      : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)';
 
   const sharedClass =
-    'w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--studio-text-muted,#4B5B70)] disabled:cursor-not-allowed';
+    'w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--studio-text-muted)] disabled:cursor-not-allowed';
 
   const sanitizeValue = (raw: string): string => {
     if (!digitsOnly) return raw;
@@ -139,7 +139,7 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
   const fieldProps = {
     id, name, value, disabled, maxLength, autoFocus, placeholder, 'aria-label': ariaLabel,
     onKeyDown: handleKeyDown, onChange: handleChange, onFocus: () => setFocused(true), onBlur: handleBlur,
-    style: { fontSize, color: 'var(--md-sys-color-on-surface, #0F172A)' },
+    style: { fontSize, color: 'var(--md-sys-color-on-surface)' },
   };
 
   return (
@@ -147,7 +147,7 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
       className={twMerge(
         clsx(
           'flex items-center gap-2 rounded-lg border px-2.5 transition-colors',
-          focused && 'ring-1 ring-[var(--md-sys-color-primary,#0284C7)]/20',
+          focused && 'ring-1 ring-[var(--md-sys-color-primary)]/20',
           className
         )
       )}
@@ -188,7 +188,7 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
           tabIndex={-1}
           disabled={disabled}
           onClick={() => setRevealed((prev) => !prev)}
-          className="flex shrink-0 cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted,#4B5B70)] transition-colors hover:text-[var(--md-sys-color-on-surface,#0F172A)] disabled:cursor-not-allowed"
+          className="flex shrink-0 cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--md-sys-color-on-surface)] disabled:cursor-not-allowed"
           aria-label={revealed ? 'Hide secret' : 'Show secret'}
         >
           {revealed ? <EyeOff size={14} /> : <Eye size={14} />}

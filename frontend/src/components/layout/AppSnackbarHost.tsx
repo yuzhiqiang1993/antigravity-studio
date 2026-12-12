@@ -10,23 +10,23 @@ const AUTO_DISMISS_MS = 4000;
 const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: string }> = {
   SUCCESS: {
     icon: <CheckCircle2 size={20} />,
-    bg: 'var(--studio-status-success, #047857)',
-    fg: 'var(--studio-status-on-success, #FFFFFF)',
+    bg: 'var(--studio-status-success)',
+    fg: 'var(--studio-status-on-success)',
   },
   ERROR: {
     icon: <XCircle size={20} />,
-    bg: 'var(--studio-status-destructive, #B91C1C)',
-    fg: 'var(--studio-status-on-destructive, #FFFFFF)',
+    bg: 'var(--studio-status-destructive)',
+    fg: 'var(--studio-status-on-destructive)',
   },
   WARNING: {
     icon: <AlertTriangle size={20} />,
-    bg: 'var(--studio-status-warning, #92400E)',
-    fg: 'var(--studio-status-on-warning, #FFFFFF)',
+    bg: 'var(--studio-status-warning)',
+    fg: 'var(--studio-status-on-warning)',
   },
   INFO: {
     icon: <Info size={20} />,
-    bg: 'var(--md-sys-color-inverse-surface, #0F172A)',
-    fg: 'var(--md-sys-color-inverse-on-surface, #F8FAFC)',
+    bg: 'var(--md-sys-color-inverse-surface)',
+    fg: 'var(--md-sys-color-inverse-on-surface)',
   },
 };
 

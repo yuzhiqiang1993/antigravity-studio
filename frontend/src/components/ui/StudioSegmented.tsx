@@ -82,7 +82,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   const activeOption = options.find(
     (opt) => value !== null && value !== undefined && opt.value === value
   );
-  const activeColorVar = activeOption?.activeColor || 'var(--md-sys-color-primary, #0284C7)';
+  const activeColorVar = activeOption?.activeColor || 'var(--md-sys-color-primary)';
 
   return (
     <div
@@ -310,7 +310,7 @@ function SegmentOption<T extends string | number | boolean>({ opt, isSelected, e
   opt: StudioSegmentedOption<T>; isSelected: boolean; elementRef: React.Ref<HTMLButtonElement>;
   onChange?: (value: T) => void; equalWidth: boolean; itemSizeClasses: string; size: StudioSegmentedProps<T>['size'];
 }) {
-  const effectiveActiveColor = opt.activeColor || 'var(--studio-text-accent, #075985)';
+  const effectiveActiveColor = opt.activeColor || 'var(--studio-text-accent)';
 
   return (
     <button
@@ -335,7 +335,7 @@ function SegmentOption<T extends string | number | boolean>({ opt, isSelected, e
         opt.disabled && 'opacity-40 cursor-not-allowed',
         isSelected
           ? 'font-semibold'
-          : 'font-medium text-[var(--studio-text-secondary,#334155)] hover:text-[var(--md-sys-color-on-surface,#0F172A)]'
+          : 'font-medium text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-on-surface)]'
       )}
     >
       {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
@@ -353,8 +353,8 @@ function SegmentOption<T extends string | number | boolean>({ opt, isSelected, e
           style={{
             backgroundColor: isSelected
               ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
-              : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
-            color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted, #4B5B70)',
+              : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 75%, transparent)',
+            color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted)',
           }}
         >
           {opt.count}
@@ -368,10 +368,10 @@ function SegmentOption<T extends string | number | boolean>({ opt, isSelected, e
             style={{
               backgroundColor: isSelected
                 ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
-                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 75%, transparent)',
               color: isSelected
                 ? effectiveActiveColor
-                : 'var(--studio-text-secondary, #475569)',
+                : 'var(--studio-text-secondary)',
             }}
           >
             {opt.badge}
