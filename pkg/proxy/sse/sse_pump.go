@@ -2,6 +2,7 @@ package sse
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -85,7 +86,7 @@ func ReadSSEEventBounded(reader *bufio.Reader) (payload, event string, done, com
 			}
 			return "", "", false, false, readErr
 		}
-		if line == "" {
+		if len(line) == 0 {
 			if hasData {
 				payload = data.String()
 				return payload, event, payload == "[DONE]", true, nil
@@ -98,13 +99,13 @@ func ReadSSEEventBounded(reader *bufio.Reader) (payload, event string, done, com
 			return "", "", false, false, &SSEProtocolError{Message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", MaxSSEEventBytes)}
 		}
 		eventBytes += len(line) + 1
-		if after, ok := strings.CutPrefix(line, "event:"); ok {
-			event = strings.TrimPrefix(after, " ")
-		} else if rawData, ok := strings.CutPrefix(line, "data:"); ok {
+		if after, ok := bytes.CutPrefix(line, []byte("event:")); ok {
+			event = string(bytes.TrimPrefix(after, []byte(" ")))
+		} else if rawData, ok := bytes.CutPrefix(line, []byte("data:")); ok {
 			if hasData {
 				data.WriteByte('\n')
 			}
-			data.WriteString(strings.TrimSpace(rawData))
+			data.Write(bytes.TrimSpace(rawData))
 			hasData = true
 		}
 		if !completeLine {
@@ -117,26 +118,30 @@ func ReadSSEEventBounded(reader *bufio.Reader) (payload, event string, done, com
 	}
 }
 
-func readBoundedSSELineWithState(reader *bufio.Reader) (string, bool, error) {
-	var line strings.Builder
+// 完整短行借用 reader 的缓冲，只在下次读取前有效。事件名和 data 在调用方立即复制。
+func readBoundedSSELineWithState(reader *bufio.Reader) ([]byte, bool, error) {
+	var line []byte
 	for {
 		fragment, err := reader.ReadSlice('\n')
-		if len(fragment) > MaxSSELineBytes-line.Len() {
-			return "", false, &SSEProtocolError{Message: fmt.Sprintf("SSE 单行超过 %d 字节上限", MaxSSELineBytes)}
+		if len(fragment) > MaxSSELineBytes-len(line) {
+			return nil, false, &SSEProtocolError{Message: fmt.Sprintf("SSE 单行超过 %d 字节上限", MaxSSELineBytes)}
 		}
-		line.Write(fragment)
+		if len(line) == 0 && err == nil {
+			return bytes.TrimRight(fragment, "\r\n"), true, nil
+		}
+		line = append(line, fragment...)
 		switch {
 		case err == nil:
-			return strings.TrimRight(line.String(), "\r\n"), true, nil
+			return bytes.TrimRight(line, "\r\n"), true, nil
 		case errors.Is(err, bufio.ErrBufferFull):
 			continue
 		case errors.Is(err, io.EOF):
-			if line.Len() == 0 {
-				return "", false, io.EOF
+			if len(line) == 0 {
+				return nil, false, io.EOF
 			}
-			return strings.TrimRight(line.String(), "\r\n"), false, nil
+			return bytes.TrimRight(line, "\r\n"), false, nil
 		default:
-			return "", false, err
+			return nil, false, err
 		}
 	}
 }
