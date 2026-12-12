@@ -32,18 +32,13 @@ type loadCodeAssistResult struct {
 	AICredits       *float64
 }
 
-// parseLoadCodeAssist 解析 loadCodeAssist 响应，提取项目 ID、订阅层级与 AI 积分。
+// tryParseLoadCodeAssist 解析 loadCodeAssist 响应，提取项目 ID、订阅层级与 AI 积分。
 //
 // 层级判据要点：
 //   - currentTier.id 是产品层级（free-tier / standard-tier），付费用户也可能仍是 free-tier；
 //   - paidTier.id 才是订阅判据（g1-pro-tier = Google AI Pro）；
 //   - 上游所有层级的 name 都可能叫 "Antigravity"，不能用名称判断套餐；
 //   - allowedTiers 只是可用层级集合，不能当作当前层级。
-func parseLoadCodeAssist(body string) loadCodeAssistResult {
-	out, _ := tryParseLoadCodeAssist(body)
-	return out
-}
-
 func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 	out := loadCodeAssistResult{Tier: model.TierFree}
 
