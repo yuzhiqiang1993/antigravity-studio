@@ -81,7 +81,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 	p.cooldownTracker.CleanRecovered(quotas, opts.MinPercent)
 	candidates := admittedCandidates(remaining, opts)
 	if relaxed {
-		candidates = prioritizeHostCandidate(filterCandidatesWithKnownQuota(candidates, quotas), dCtx.HostAccountID)
+		candidates = prioritizeKnownCandidates(candidates, quotas, dCtx.HostAccountID)
 	}
 	if len(candidates) == 0 {
 		if !relaxed {
