@@ -1,6 +1,6 @@
 import type { I18nDictionary } from '../../../i18n';
 import { resolveModelBrand } from '../components/ModelBrand';
-import { resolveGroupPolicy, isGroupDisabled } from '../../../domain/model/grouping';
+import { resolveGroupCatalogPolicy, resolveGroupPolicy, isGroupDisabled } from '../../../domain/model/grouping';
 import { defaultForCustomModel, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from '../../../domain/model/providerUtils';
@@ -43,10 +43,7 @@ export function createOfficialCardState(
   const item = group.baseItem;
   const policy = resolveGroupPolicy(group, compressionPolicyAssignments);
   const hasPolicy = policy !== null;
-  const officialCatalogPolicy =
-    item.compressionPolicy ??
-    group.variants.find((variant) => variant.model.compressionPolicy)?.model.compressionPolicy ??
-    null;
+  const officialCatalogPolicy = resolveGroupCatalogPolicy(group);
 
   const compressionLabel = policy
     ? formatTokenDisplay(policy.max_token_limit, s.commonNotSet)

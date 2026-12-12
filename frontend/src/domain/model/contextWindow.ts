@@ -229,16 +229,6 @@ export function resolveModelContextProfile(
   return EMPTY_PROFILE;
 }
 
-/** 快捷返回模型上下文工作上限（优先后端方案 A 工作上限）。 */
-export function resolveModelContextWindow(
-  modelInput: string | null | undefined | Array<string | null | undefined>,
-  config?: ModelContextConfigSlice | null,
-  officialCatalog?: OfficialCatalogSnapshot | null,
-  resolvedProfiles?: Record<string, EffectiveContextProfile> | null,
-): number | null {
-  return resolveModelContextProfile(modelInput, config, officialCatalog, resolvedProfiles).workingLimit;
-}
-
 /** 格式化 Token 容量标签（如 1048576 -> "1M" / 256000 -> "256K"）。 */
 export function formatCompactTokens(tokens?: number | null): string {
   if (tokens == null || !Number.isFinite(tokens) || tokens <= 0) return '--';
