@@ -2,12 +2,10 @@ import React from 'react';
 import { TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
-import {
-  isQuotaTrulyExhausted,
-  resolveQuotaPercent,
-  type AccountAnomaly,
-  type AccountCardActions,
-  type AccountCardState,
+import type {
+  AccountAnomaly,
+  AccountCardActions,
+  AccountCardState,
 } from '../../../domain/quota/types';
 import { AccountEmailCopyButton } from './AccountCardBadges';
 import { AccountAssetBelt } from './AccountAssetBelt';
@@ -190,10 +188,7 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
     <div className="flex flex-col gap-1 py-0.5">
       <CompactQuotaBar
         label={t('accountsQuotaFiveHourShort')}
-        percentage={resolveQuotaPercent(fiveHour)}
-        resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
-        isExhausted={isQuotaTrulyExhausted(fiveHour)}
-        unavailable={!fiveHour}
+        quota={fiveHour}
         activeColor={
           isGeminiServing
             ? 'var(--studio-model-gemini)'
@@ -211,10 +206,7 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
       />
       <CompactQuotaBar
         label={t('accountsQuotaWeeklyShort')}
-        percentage={resolveQuotaPercent(weekly)}
-        resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
-        isExhausted={isQuotaTrulyExhausted(weekly)}
-        unavailable={!weekly}
+        quota={weekly}
       />
     </div>
   );

@@ -1,8 +1,8 @@
 import React from 'react';
-import type { QuotaGroup } from '../../../types';
+import type { ModelQuotaInfo } from '../../../types';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from '../components/StudioCircularGauge';
-import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { useTranslation } from '../../../i18n';
 import {
   formattedCountdown,
   formatQuotaPercent,
@@ -12,66 +12,25 @@ import {
   resetDisplayText,
   type AccountModelTab,
 } from '../../../domain/quota/types';
-import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import type { FeatureModelCapability } from '../../../domain/quota/modelCapabilities';
 import type { AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
 import { FeatureCapabilityBadges, ModelStatusDot } from './AccountCardBadges';
 
 /** 单条环形配额行 */
-export const RingQuotaRow: React.FC<{
+const RingQuotaRow: React.FC<{
   title: string;
-  percentage: number;
-  resetTimeEpochSeconds?: number;
-  isExhausted: boolean;
-  isBlockedByWeekly: boolean;
-  weeklyResetCountdown?: string | null;
-  unavailable?: boolean;
-  prominentTitle?: boolean;
-  titleTrailing?: React.ReactNode;
-  descriptionOverride?: string;
+  quota: ModelQuotaInfo;
+  blockingWeekly?: ModelQuotaInfo | null;
   isDark: boolean;
-}> = ({
-  title,
-  percentage,
-  resetTimeEpochSeconds,
-  isExhausted,
-  isBlockedByWeekly,
-  weeklyResetCountdown,
-  unavailable = false,
-  prominentTitle = false,
-  titleTrailing,
-  descriptionOverride,
-  isDark,
-}) => {
+}> = ({ title, quota, blockingWeekly, isDark }) => {
     const { t } = useTranslation();
-    const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
-    const barColor = unavailable || isBlockedByWeekly
-      ? 'var(--studio-text-muted, #4B5B70)'
-      : quotaColorVar(pct);
-
-    const [description, formattedDate] = unavailable
-      ? [descriptionOverride || t('accountsQuotaUnknown'), null]
-      : descriptionOverride
-        ? [descriptionOverride, null]
-        : resetDisplayText(
-          {
-            id: '',
-            displayName: '',
-            window: '5h',
-            remainingFraction: pct / 100,
-            percentage: pct,
-            isExhausted,
-            resetTimeEpochSeconds,
-          },
-          t,
-        );
-
-    const descText =
-      isBlockedByWeekly && !formattedDate
-        ? weeklyResetCountdown
-          ? t('accountsQuotaWaitWeeklyReset', { countdown: weeklyResetCountdown })
-          : t('accountsQuotaResetSoon')
-        : description;
+    const pct = resolveQuotaPercent(quota);
+    const barColor = blockingWeekly ? 'var(--studio-text-muted, #4B5B70)' : quotaColorVar(pct);
+    let [description, formattedDate] = resetDisplayText(quota, t);
+    if (blockingWeekly && !formattedDate) {
+      const countdown = formattedCountdown(blockingWeekly, t);
+      description = countdown ? t('accountsQuotaWaitWeeklyReset', { countdown }) : t('accountsQuotaResetSoon');
+    }
 
     const animatedPct = useAnimatedQuotaPercentage(pct, 400);
 
@@ -81,18 +40,12 @@ export const RingQuotaRow: React.FC<{
           <div className="flex items-center gap-1">
             <span
               title={title}
-              className={prominentTitle ? 'truncate text-[14px] font-bold' : 'text-[12px] font-medium'}
-              style={{
-                color:
-                  prominentTitle && !unavailable
-                    ? 'var(--md-sys-color-on-surface)'
-                    : 'var(--md-sys-color-on-surface-variant, #475569)',
-              }}
+              className="text-[12px] font-medium"
+              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
             >
               {title}
             </span>
-            {titleTrailing}
-            {isBlockedByWeekly && (
+            {blockingWeekly && (
               <span
                 className="rounded-[3px] border px-1 text-[10px] font-medium leading-[14px]"
                 style={{
@@ -111,12 +64,12 @@ export const RingQuotaRow: React.FC<{
             className="truncate text-[11px] leading-tight"
             style={{
               color:
-                unavailable || isBlockedByWeekly
+                blockingWeekly
                   ? 'var(--studio-text-muted, #4B5B70)'
                   : 'var(--md-sys-color-on-surface-variant, #475569)',
             }}
           >
-            {descText}
+            {description}
             {formattedDate && (
               <span className="font-mono" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
                 {' '}
@@ -131,7 +84,7 @@ export const RingQuotaRow: React.FC<{
             className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
             style={{ color: barColor }}
           >
-            {unavailable ? '—' : `${formatQuotaPercent(animatedPct)}%`}
+            {formatQuotaPercent(animatedPct)}%
           </span>
           <StudioCircularGauge percentage={pct} barColor={barColor} size={24} strokeWidth={4} />
         </div>
@@ -139,7 +92,7 @@ export const RingQuotaRow: React.FC<{
     );
   };
 
-export const MissingQuotaRow: React.FC<{ label: string; description: string }> = ({ label, description }) => (
+const MissingQuotaRow: React.FC<{ label: string; description: string }> = ({ label, description }) => (
   <div className="flex h-11 w-full items-center justify-between">
     <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
       <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">{label}</span>
@@ -156,7 +109,9 @@ export const MissingQuotaRow: React.FC<{ label: string; description: string }> =
 
 /** 环形配额矩阵区块 */
 export const RingQuotaMatrixBlock: React.FC<{
-  groups: QuotaGroup[];
+  hasQuotaGroup: boolean;
+  fiveHour: ModelQuotaInfo | null;
+  weekly: ModelQuotaInfo | null;
   isDark: boolean;
   modelTab: AccountModelTab;
   isRefreshing: boolean;
@@ -168,7 +123,9 @@ export const RingQuotaMatrixBlock: React.FC<{
   features?: FeatureModelCapability[];
   onScreenClaude?: (() => void) | null;
 }> = ({
-  groups,
+  hasQuotaGroup,
+  fiveHour,
+  weekly,
   isDark,
   modelTab,
   isRefreshing,
@@ -181,21 +138,14 @@ export const RingQuotaMatrixBlock: React.FC<{
   onScreenClaude,
 }) => {
     const { t } = useTranslation();
-    const family = modelTab === 'GEMINI' ? 'gemini' : 'claude';
     const familyLabel = modelTab === 'GEMINI' ? 'Gemini' : 'Claude';
-    const group = groups.find((g) => (g.family || '').toLowerCase() === family);
-
-    const fiveHour = lowestQuota(familyQuotaBuckets(groups, family, '5h'));
-    const weekly = lowestQuota(familyQuotaBuckets(groups, family, 'weekly'));
-    const isWeeklyExhausted = isQuotaTrulyExhausted(weekly);
-
     const header = (
       <div className="flex h-6 w-full items-center justify-between">
         <div className="flex items-center gap-1.5">
           <span
             className="text-[14px] font-bold"
             style={{
-              color: group
+              color: hasQuotaGroup
                 ? 'var(--md-sys-color-on-surface, #0F172A)'
                 : 'var(--studio-text-muted, #4B5B70)',
             }}
@@ -223,47 +173,28 @@ export const RingQuotaMatrixBlock: React.FC<{
       </div>
     );
 
-    if (!group) {
-      const statusText =
-        statusLabel ||
-        (isForbidden
-          ? t('accountsQuotaRestricted')
-          : isError
-            ? t('accountsQuotaFetchFailed')
-            : t('accountsNoQuotaData'));
+    const renderRow = (label: string, quota: ModelQuotaInfo | null, blockingWeekly?: ModelQuotaInfo | null) => {
+      if (quota) {
+        return <RingQuotaRow title={label} quota={quota} blockingWeekly={blockingWeekly} isDark={isDark} />;
+      }
+      if (hasQuotaGroup) {
+        return <MissingQuotaRow label={label} description={t('accountsNoQuotaData')} />;
+      }
+      const statusText = statusLabel || t(isForbidden ? 'accountsQuotaRestricted' : isError ? 'accountsQuotaFetchFailed' : 'accountsNoQuotaData');
       return (
-        renderMissingQuotaMatrix(header, t, isForbidden, isError, isRefreshing, statusText, features, isDark)
+        <MissingGroupRow
+          label={label}
+          description={isRefreshing ? t('accountsFetchingQuota') : statusText}
+          isError={isForbidden || isError}
+        />
       );
-    }
+    };
 
     return (
       <div className="flex w-full flex-col gap-1.5 py-0.5">
         {header}
-        {fiveHour ? (
-          <RingQuotaRow
-            title={t('accountsQuotaFiveHour')}
-            percentage={resolveQuotaPercent(fiveHour)}
-            resetTimeEpochSeconds={fiveHour.resetTimeEpochSeconds}
-            isExhausted={isQuotaTrulyExhausted(fiveHour)}
-            isBlockedByWeekly={isWeeklyExhausted}
-            weeklyResetCountdown={isWeeklyExhausted && weekly ? formattedCountdown(weekly, t) : null}
-            isDark={isDark}
-          />
-        ) : (
-          <MissingQuotaRow label={t('accountsQuotaFiveHour')} description={t('accountsNoQuotaData')} />
-        )}
-        {weekly ? (
-          <RingQuotaRow
-            title={t('accountsQuotaWeekly')}
-            percentage={resolveQuotaPercent(weekly)}
-            resetTimeEpochSeconds={weekly.resetTimeEpochSeconds}
-            isExhausted={isQuotaTrulyExhausted(weekly)}
-            isBlockedByWeekly={false}
-            isDark={isDark}
-          />
-        ) : (
-          <MissingQuotaRow label={t('accountsQuotaWeekly')} description={t('accountsNoQuotaData')} />
-        )}
+        {renderRow(t('accountsQuotaFiveHour'), fiveHour, isQuotaTrulyExhausted(weekly) ? weekly : null)}
+        {renderRow(t('accountsQuotaWeekly'), weekly)}
         <div className="pt-0.5">
           <FeatureCapabilityBadges
             features={features ?? []}
@@ -278,50 +209,16 @@ export const RingQuotaMatrixBlock: React.FC<{
 /** 紧凑配额横条（精简模式专用） */
 export const CompactQuotaBar: React.FC<{
   label: string;
-  percentage?: number;
-  resetTimeEpochSeconds?: number;
-  isExhausted?: boolean;
-  unavailable?: boolean;
-  descriptionOverride?: string;
-  isBlockedByWeekly?: boolean;
+  quota: ModelQuotaInfo | null;
   activeColor?: string;
   activeStatusLabel?: string;
-}> = ({
-  label,
-  percentage,
-  resetTimeEpochSeconds,
-  isExhausted = false,
-  unavailable = false,
-  descriptionOverride,
-  isBlockedByWeekly = false,
-  activeColor,
-  activeStatusLabel,
-}) => {
+}> = ({ label, quota, activeColor, activeStatusLabel }) => {
     const { t } = useTranslation();
-    const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
-    const barColor = unavailable || isBlockedByWeekly
-      ? 'var(--studio-text-muted, #4B5B70)'
-      : quotaColorVar(pct);
-
-    const [description, formattedDate] = unavailable
-      ? [descriptionOverride || t('accountsQuotaUnknown'), null]
-      : descriptionOverride
-        ? [descriptionOverride, null]
-        : resetDisplayText(
-          {
-            id: '',
-            displayName: '',
-            window: '5h',
-            remainingFraction: pct / 100,
-            percentage: pct,
-            isExhausted,
-            resetTimeEpochSeconds,
-          },
-          t,
-        );
-
-    const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${unavailable ? '--%' : `${formatQuotaPercent(pct)}%`
-      }${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
+    const pct = resolveQuotaPercent(quota);
+    const barColor = quota ? quotaColorVar(pct) : 'var(--studio-text-muted, #4B5B70)';
+    const [description, formattedDate] = quota ? resetDisplayText(quota, t) : [t('accountsQuotaUnknown'), null];
+    const percentLabel = quota ? `${formatQuotaPercent(pct)}%` : '--%';
+    const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${percentLabel}${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
 
     return (
       <StudioTooltip text={tooltipText} position="below">
@@ -346,56 +243,45 @@ export const CompactQuotaBar: React.FC<{
           <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-highest)]">
             <div
               className="h-full rounded-full transition-all duration-300"
-              style={{ width: unavailable ? '0%' : `${pct}%`, backgroundColor: barColor }}
+              style={{ width: `${pct}%`, backgroundColor: barColor }}
             />
           </div>
           <span
             className="min-w-[44px] shrink-0 text-right font-mono text-[11px] font-bold tabular-nums whitespace-nowrap"
             style={{ color: barColor }}
           >
-            {unavailable ? '--%' : `${formatQuotaPercent(pct)}%`}
+            {percentLabel}
           </span>
         </div>
       </StudioTooltip>
     );
   };
 
-function renderMissingQuotaMatrix(header: React.JSX.Element, t: (key: I18nKey, params?: TranslationParams) => string, isForbidden: boolean, isError: boolean, isRefreshing: boolean, statusText: string, features: FeatureModelCapability[] | undefined, isDark: boolean): React.ReactNode | Promise<React.ReactNode> {
-  return <div className="flex w-full flex-col gap-1.5 py-0.5">
-    {header}
-    {[t('accountsQuotaFiveHour'), t('accountsQuotaWeekly')].map((label) => (
-      <div key={label} className="flex h-11 w-full items-center justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
-            {label}
-          </span>
-          <span
-            className="truncate text-[11px]"
-            style={{
-              color: isForbidden || isError
-                ? 'var(--studio-text-error, #7F1D1D)'
-                : 'var(--md-sys-color-on-surface-variant, #475569)',
-            }}
-          >
-            {isRefreshing ? t('accountsFetchingQuota') : statusText}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span
-            className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
-            style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
-          >
-            --%
-          </span>
-          <StudioCircularGauge percentage={0} barColor="transparent" size={24} strokeWidth={4} />
-        </div>
-      </div>
-    ))}
-    <div className="pt-0.5">
-      <FeatureCapabilityBadges
-        features={features ?? []}
-        isDark={isDark}
-        emptyLabel={t('accountsNoFeatureModels')} />
+const MissingGroupRow: React.FC<{ label: string; description: string; isError: boolean }> = ({ label, description, isError }) => (
+  <div className="flex h-11 w-full items-center justify-between">
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+        {label}
+      </span>
+      <span
+        className="truncate text-[11px]"
+        style={{
+          color: isError
+            ? 'var(--studio-text-error, #7F1D1D)'
+            : 'var(--md-sys-color-on-surface-variant, #475569)',
+        }}
+      >
+        {description}
+      </span>
     </div>
-  </div>;
-}
+    <div className="flex shrink-0 items-center gap-1.5">
+      <span
+        className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
+        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+      >
+        --%
+      </span>
+      <StudioCircularGauge percentage={0} barColor="transparent" size={24} strokeWidth={4} />
+    </div>
+  </div>
+);

@@ -252,11 +252,13 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 }
 
 function renderFamilyQuota({ actions, onOpenAnomaly, state, vm }: AccountFullCardBodyProps) {
-  const { groups, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges } = vm;
+  const { hasQuotaGroup, fiveHour, weekly, isDark, isRefreshing, geminiAvailability, claudeAvailability, isRestricted, quotaSnapshot, isAnomaly, anomaly, geminiFeatures, claudeFeatures, hasRuntimeBadges, currentRuntimeBadges } = vm;
   const { modelTab } = state;
   return (
     <RingQuotaMatrixBlock
-      groups={groups}
+      hasQuotaGroup={hasQuotaGroup}
+      fiveHour={fiveHour}
+      weekly={weekly}
       isDark={isDark}
       modelTab={modelTab}
       isRefreshing={isRefreshing}
