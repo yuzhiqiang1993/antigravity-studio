@@ -48,7 +48,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }, [initialSection]);
 
   const handleUpdateConfig = useSaveConfig(activeConfig);
-  const gateway = useGatewayPort(activeConfig, handleUpdateConfig);
+  const gateway = useGatewayPort(activeConfig);
   const { openHostPathDialog, hostPathDialog } = useCustomHostPathDialog({
     config: activeConfig,
     onSaved: onRefresh,

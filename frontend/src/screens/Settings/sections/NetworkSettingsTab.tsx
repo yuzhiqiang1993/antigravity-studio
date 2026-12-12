@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useGatewayPort, MIN_GATEWAY_PORT, MAX_GATEWAY_PORT } from '../hooks/useGatewayPort';
+import type { useGatewayPort } from '../hooks/useGatewayPort';
+import { MIN_GATEWAY_PORT, MAX_GATEWAY_PORT } from '../../../utils/gatewayPort';
 import { useOutboundProxySettings } from '../hooks/useOutboundProxySettings';
 import { Globe, Loader2, Network, RefreshCw, ShieldCheck } from "lucide-react";
 import type { AppConfig } from "../../../types";
@@ -14,7 +15,7 @@ import { StudioSwitch } from "../../../components/ui/StudioSwitch";
 import { HostLaunchVerifyBanner } from "../../../components/host/HostLaunchVerifyBanner";
 
 function GatewayPortSetting({
-  proxyPortError, proxyPort, setProxyPort, setProxyPortError, handleRestartProxy,
+  proxyPortError, proxyPort, setProxyPort, handleRestartProxy,
   isRestartingProxy
 }: ReturnType<typeof useGatewayPort>) {
   const { t, s } = useTranslation();
@@ -32,16 +33,9 @@ function GatewayPortSetting({
             type="number"
             min={MIN_GATEWAY_PORT}
             max={MAX_GATEWAY_PORT}
-            value={proxyPort}
-            onChange={(e) => {
-              const next = Number(e.target.value);
-              setProxyPort(next);
-              setProxyPortError(
-                Number.isInteger(next) && next >= MIN_GATEWAY_PORT && next <= MAX_GATEWAY_PORT
-                  ? null
-                  : t("settingsPortInvalidRange", { min: MIN_GATEWAY_PORT, max: MAX_GATEWAY_PORT }),
-              );
-            }}
+            value={proxyPort || ''}
+            disabled={isRestartingProxy}
+            onChange={(e) => setProxyPort(Number(e.target.value))}
             onKeyDown={(e) => {
               if (e.key === "Enter") void handleRestartProxy();
             }}

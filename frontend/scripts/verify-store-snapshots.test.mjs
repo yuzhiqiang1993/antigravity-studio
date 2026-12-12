@@ -21,6 +21,7 @@ import { useEditorDraft, useEditorDiscovery } from '../src/screens/Models/dialog
 import { useProviderSave } from '../src/screens/Models/dialogs/useProviderEditorActions.ts';
 import { useProviderCrudActions } from '../src/screens/Models/hooks/useProviderCrudActions.ts';
 import { useOfficialCatalogSource } from '../src/screens/Models/hooks/useOfficialCatalogSource.ts';
+import { useGatewayPort } from '../src/screens/Settings/hooks/useGatewayPort.ts';
 import { useOutboundProxySettings } from '../src/screens/Settings/hooks/useOutboundProxySettings.ts';
 import { OutboundProxyStatusBar } from '../src/screens/Settings/components/OutboundProxyStatusBar.tsx';
 
@@ -1279,6 +1280,41 @@ test('overview store syncs local Gemini API Key state from events and full fetch
   assert.equal(store().hosts[0].local_gemini_api_key_source, 'runtime');
 });
 
+
+test('gateway port ignores unrelated snapshots and repeated submits while the RPC commits the fallback port', async () => {
+  const pending = deferred();
+  const calls = [];
+  const cfg = { go_proxy_port: 8321 };
+  useConfigStore.setState({ config: cfg });
+  StudioApi.restartProxy = (port) => { calls.push(port); return pending.promise; };
+  StudioApi.saveConfig = async () => { calls.push('save'); };
+  StudioApi.getConfig = async () => { calls.push('read'); return cfg; };
+  let gateway;
+  function Port({ config }) {
+    gateway = useGatewayPort(config);
+    return null;
+  }
+  await renderHook(Port, { config: cfg });
+  await act(() => gateway.setProxyPort(9000));
+  await renderHook(Port, { config: { ...cfg, developer_mode: true } });
+  assert.equal(gateway.proxyPort, 9000);
+  let submitted;
+  await act(() => {
+    submitted = gateway.handleRestartProxy();
+    void gateway.handleRestartProxy();
+  });
+  assert.deepEqual(calls, [9000]);
+  assert.equal(gateway.isRestartingProxy, true);
+  await act(async () => {
+    useConfigStore.setState({ config: { ...cfg, go_proxy_port: 9001 } });
+    pending.resolve(9001);
+    await submitted;
+  });
+  assert.equal(gateway.proxyPort, 9001);
+  assert.equal(gateway.isRestartingProxy, false);
+  assert.deepEqual(calls, [9000], 'no second save or reload after receiving the configuration event');
+  useNotificationStore.getState().reset();
+});
 
 test('auto mode only reports an environment proxy when it is effective for the target', () => {
   const endpoint = { protocol: 'http', host: 'proxy.invalid', port: 8080 };

@@ -34,6 +34,7 @@ type UpstreamHealthSignal struct {
 }
 
 type Server struct {
+	lifecycleMu         sync.Mutex // 串行化端口切换与启停，不阻塞处理请求时读取运行状态。
 	catalogSyncMu       sync.Mutex
 	syncOfficialCatalog func(context.Context) error
 
@@ -65,7 +66,6 @@ type Server struct {
 	onUpstreamHealthSignal        func(signal UpstreamHealthSignal)
 	officialCatalogHostProvider   func() model.HostType
 	officialCatalogSourceProvider func() catalog.Source
-	listener                      net.Listener
 	httpServer                    *http.Server
 	httpClient                    *http.Client
 	refreshAccessToken            func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
@@ -178,19 +178,32 @@ func (s *Server) generationHTTPClient(account *model.AccountInfo) *http.Client {
 	return &gatewayClient
 }
 
-// Start 启动本地代理服务，支持指定端口与自动顺延容错 (最多顺延 20 个端口: desiredPort ~ desiredPort+20)
+// Start 启动本地代理服务，目标端口不可用时最多顺延 20 个端口。
 func (s *Server) Start(desiredPort int) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.isRunning.Load() {
-		return s.actualPort, nil
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.IsRunning() {
+		return s.GetActualPort(), nil
 	}
-
-	if desiredPort < 1024 || desiredPort > 65535 {
-		desiredPort = 8321
+	if !model.ValidGoProxyPort(desiredPort) {
+		desiredPort = model.DefaultGoProxyPort
 	}
+	return s.bindPort(desiredPort, nil)
+}
 
+// RebindPort 先预留端口，再持久化实际地址。任一步失败都保留旧监听。
+func (s *Server) RebindPort(desiredPort int, persist func(int) error) (int, error) {
+	if !model.ValidGoProxyPort(desiredPort) {
+		return 0, fmt.Errorf("无效的代理端口: %d", desiredPort)
+	}
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	return s.bindPort(desiredPort, persist)
+}
+
+// 调用方持有 lifecycleMu。当前监听也可能是顺延区间内第一个可用端口。
+func (s *Server) bindPort(desiredPort int, persist func(int) error) (int, error) {
+	current := s.GetActualPort()
 	var listener net.Listener
 	var err error
 	var boundPort int
@@ -198,6 +211,10 @@ func (s *Server) Start(desiredPort int) (int, error) {
 	maxPort := min(desiredPort+20, 65535)
 
 	for port := desiredPort; port <= maxPort; port++ {
+		if port == current && s.IsRunning() {
+			boundPort = port
+			break
+		}
 		addr := fmt.Sprintf("127.0.0.1:%d", port)
 		listener, err = net.Listen("tcp", addr)
 		if err == nil {
@@ -210,11 +227,34 @@ func (s *Server) Start(desiredPort int) (int, error) {
 		}
 	}
 
-	if listener == nil {
+	if boundPort == 0 {
 		return 0, fmt.Errorf("无法绑定代理端口 (%d..%d): %w", desiredPort, maxPort, err)
 	}
+	if persist != nil {
+		if err := persist(boundPort); err != nil {
+			if listener != nil {
+				_ = listener.Close()
+			}
+			return 0, err
+		}
+	}
+	if listener == nil {
+		return boundPort, nil
+	}
 
-	s.listener = listener
+	s.stopLocked()
+	s.serve(listener, boundPort)
+	if boundPort != desiredPort {
+		log.Printf("⚠️ [ProxyServer] 默认代理端口 %d 已被外部占用，本地代理已自动顺延绑定至端口 %d", desiredPort, boundPort)
+	} else {
+		log.Printf("[ProxyServer] 本地代理启动成功，监听: 127.0.0.1:%d", boundPort)
+	}
+	return boundPort, nil
+}
+
+func (s *Server) serve(listener net.Listener, boundPort int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.actualPort = boundPort
 	s.httpClient = s.buildHttpClientWithRegistry(s.clientRegistry)
 	s.observeCtx, s.observeCancel = context.WithCancel(context.Background())
@@ -251,51 +291,53 @@ func (s *Server) Start(desiredPort int) (int, error) {
 			s.mu.Lock()
 			if s.httpServer == server {
 				s.isRunning.Store(false)
+				s.actualPort = 0
 			}
 			s.mu.Unlock()
 		}
 	}(s.httpServer)
-
-	if boundPort != desiredPort {
-		log.Printf("⚠️ [ProxyServer] 默认代理端口 %d 已被外部占用，本地代理已自动顺延绑定至端口 %d", desiredPort, boundPort)
-	} else {
-		log.Printf("[ProxyServer] 本地代理启动成功，监听: 127.0.0.1:%d", boundPort)
-	}
-	return boundPort, nil
 }
 
 // Stop 优雅关闭代理服务
 func (s *Server) Stop() error {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.stopLocked()
+	return nil
+}
+
+func (s *Server) stopLocked() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.isRunning.Load() {
-		return nil
+	server := s.httpServer
+	if server == nil {
+		s.mu.Unlock()
+		return
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
 	s.isRunning.Store(false)
+	s.httpServer = nil
 	if s.observeCancel != nil {
 		s.observeCancel()
 		s.observeCancel = nil
 		s.observeCtx = nil
 	}
+	s.mu.Unlock()
 	s.observedTokenEmails.clear()
 	if s.inFlightRegistry != nil {
 		s.inFlightRegistry.Close()
 	}
-	if s.httpServer != nil {
-		_ = s.httpServer.Shutdown(ctx)
-	}
+	// Shutdown 会等待处理中的请求，不能占用它们读取依赖所需的 mu。
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+	s.mu.Lock()
+	s.actualPort = 0
+	s.mu.Unlock()
 	s.historyReplay.Clear()
 	s.responsesReasoning.Clear()
 	s.promptStability.Clear()
 	s.mainSessionModels.Clear()
 	s.thoughtSignatures.Clear()
 	requestctx.ClearSessionSourceCache()
-	return nil
 }
 
 func (s *Server) GetActualPort() int {
