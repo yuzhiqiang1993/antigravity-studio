@@ -213,46 +213,19 @@ func (work *sessionDBHUDCacheEntry) readGenerationRows(rows *sql.Rows) {
 			work.durSum += row.DurationMs
 			work.durCount++
 		}
-		if row.TokensPerSecond > 0 {
-			work.tpsSum += row.TokensPerSecond
-			work.tpsCount++
-		}
 	}
 }
 
 func (work *sessionDBHUDCacheEntry) updateAverages() {
-	if work.ttftCount > 0 {
-		avg := int64(math.Round(float64(work.ttftSum) / float64(work.ttftCount)))
-		work.detail.AvgFirstTokenMs = &avg
-	} else {
-		work.detail.AvgFirstTokenMs = nil
-	}
-	if work.durCount > 0 {
-		avg := int64(math.Round(float64(work.durSum) / float64(work.durCount)))
-		work.detail.AvgDurationMs = &avg
-	} else {
-		work.detail.AvgDurationMs = nil
-	}
+	work.detail.AvgFirstTokenMs = model.MeanDurationMs(work.ttftSum, work.ttftCount)
+	work.detail.AvgDurationMs = model.MeanDurationMs(work.durSum, work.durCount)
 	var tpsSamples []float64
 	for _, r := range work.detail.Rows {
 		if r.TokensPerSecond > 0 {
 			tpsSamples = append(tpsSamples, r.TokensPerSecond)
 		}
 	}
-	if len(tpsSamples) > 0 {
-		slices.Sort(tpsSamples)
-		n := len(tpsSamples)
-		var med float64
-		if n%2 == 1 {
-			med = tpsSamples[n/2]
-		} else {
-			med = (tpsSamples[n/2-1] + tpsSamples[n/2]) / 2.0
-		}
-		rounded := math.Round(med*10) / 10
-		work.detail.AvgTPS = &rounded
-	} else {
-		work.detail.AvgTPS = nil
-	}
+	work.detail.AvgTPS = model.SessionMedianTPS(tpsSamples)
 }
 
 // ReadSessionDBLiveStep 轻量读取会话物理库 steps 表尾部的实时活跃步骤（带 .db/.db-wal 签名缓存）。

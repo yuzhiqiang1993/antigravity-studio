@@ -96,24 +96,11 @@ func ResolveActivityEndToEndTps(outputTokens, reasoningTokens int, durationMs in
 
 // MedianSortedFloat64 计算已升序排列切片的标准数学中位数（P50）。
 func MedianSortedFloat64(sorted []float64) *float64 {
-	n := len(sorted)
-	if n == 0 {
-		return nil
-	}
-	var res float64
-	if n%2 == 1 {
-		res = sorted[n/2]
-	} else {
-		res = (sorted[n/2-1] + sorted[n/2]) / 2.0
-	}
-	return &res
+	return model.MedianSortedFloat64(sorted)
 }
 
 // MedianFloat64 拷贝并排序样本后返回标准数学中位数（P50）。
 func MedianFloat64(samples []float64) (float64, bool) {
-	if len(samples) == 0 {
-		return 0, false
-	}
 	copied := slices.Clone(samples)
 	slices.Sort(copied)
 	p := MedianSortedFloat64(copied)

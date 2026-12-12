@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGeneratorEntry) *CascadeGeneratorSnapshot {
@@ -101,26 +102,9 @@ func finalizeCascadeSnapshotMetrics(
 	durSum int64, durCount int,
 	tpsSamples []float64,
 ) {
-	if ttftCount > 0 {
-		avg := int64(math.Round(float64(ttftSum) / float64(ttftCount)))
-		snap.AvgFirstTokenMs = &avg
-	}
-	if durCount > 0 {
-		avg := int64(math.Round(float64(durSum) / float64(durCount)))
-		snap.AvgDurationMs = &avg
-	}
-	if len(tpsSamples) > 0 {
-		slices.Sort(tpsSamples)
-		n := len(tpsSamples)
-		var med float64
-		if n%2 == 1 {
-			med = tpsSamples[n/2]
-		} else {
-			med = (tpsSamples[n/2-1] + tpsSamples[n/2]) / 2.0
-		}
-		rounded := math.Round(med*10) / 10
-		snap.AvgTPS = &rounded
-	}
+	snap.AvgFirstTokenMs = model.MeanDurationMs(ttftSum, ttftCount)
+	snap.AvgDurationMs = model.MeanDurationMs(durSum, durCount)
+	snap.AvgTPS = model.SessionMedianTPS(tpsSamples)
 	if (snap.LatestFirstTokenMs == nil || *snap.LatestFirstTokenMs <= 0) && snap.AvgFirstTokenMs != nil {
 		v := *snap.AvgFirstTokenMs
 		snap.LatestFirstTokenMs = &v

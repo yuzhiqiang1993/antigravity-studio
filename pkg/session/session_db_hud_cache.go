@@ -29,8 +29,6 @@ type sessionDBHUDCacheEntry struct {
 	ttftCount  int
 	durSum     int64
 	durCount   int
-	tpsSum     float64
-	tpsCount   int
 }
 
 type sessionDBHUDFlight struct {
