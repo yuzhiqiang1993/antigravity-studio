@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'bun:test';
-import React from 'react';
+import React, { act } from 'react';
+import { createHookRenderer } from './react-hook-harness.mjs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
@@ -20,7 +21,10 @@ import { useEditorDraft, useEditorDiscovery } from '../src/screens/Models/dialog
 import { useProviderSave } from '../src/screens/Models/dialogs/useProviderEditorActions.ts';
 import { useProviderCrudActions } from '../src/screens/Models/hooks/useProviderCrudActions.ts';
 import { useOfficialCatalogSource } from '../src/screens/Models/hooks/useOfficialCatalogSource.ts';
+import { useOutboundProxySettings } from '../src/screens/Settings/hooks/useOutboundProxySettings.ts';
+import { OutboundProxyStatusBar } from '../src/screens/Settings/components/OutboundProxyStatusBar.tsx';
 
+const renderHook = createHookRenderer();
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
 const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore, useUpstreamHealthStore];
@@ -1275,6 +1279,49 @@ test('overview store syncs local Gemini API Key state from events and full fetch
   assert.equal(store().hosts[0].local_gemini_api_key_source, 'runtime');
 });
 
+
+test('auto mode only reports an environment proxy when it is effective for the target', () => {
+  const endpoint = { protocol: 'http', host: 'proxy.invalid', port: 8080 };
+  const render = (effective_proxies) => renderToStaticMarkup(React.createElement(OutboundProxyStatusBar, {
+    draft: { mode: 'auto', host: '', port: 0, protocol: 'http' },
+    inspection: { environment_proxy: endpoint, system_proxies: [], effective_proxies },
+  }));
+  assert.doesNotMatch(render([]), /proxy\.invalid/);
+  assert.match(render([endpoint]), /proxy\.invalid:8080/);
+});
+
+test('outbound drafts survive unrelated snapshots and stale probes cannot overwrite a new route', async () => {
+  const first = deferred();
+  const pending = deferred();
+  const latest = { system_proxies: [], effective_proxies: [] };
+  let ui;
+  let reads = 0;
+  StudioApi.inspectOutboundProxy = async () => ++reads === 1 ? first.promise : latest;
+  StudioApi.testOutboundProxy = () => pending.promise;
+  function Probe({ activeConfig }) {
+    ui = useOutboundProxySettings({ activeConfig, onRefresh() {} });
+    return null;
+  }
+  const proxy = { mode: 'manual', host: 'proxy.invalid', port: 8080, protocol: 'http' };
+  await renderHook(Probe, { activeConfig: { outbound_proxy: proxy } });
+  const original = ui.savedOutboundConfig;
+  await renderHook(Probe, { activeConfig: { outbound_proxy: { ...proxy }, developer_mode: true } });
+  assert.equal(ui.savedOutboundConfig, original);
+  assert.equal(reads, 1);
+
+  let probe;
+  await act(() => { probe = ui.handleTestOutboundProxy(original); });
+  assert.equal(ui.isTestingOutbound, true);
+  await renderHook(Probe, { activeConfig: { outbound_proxy: { ...proxy, port: 9000 } } });
+  await act(async () => {
+    first.resolve({ system_proxies: [proxy] });
+    pending.resolve({ success: true });
+    await probe;
+  });
+  assert.equal(ui.outboundInspection, latest);
+  assert.equal(ui.outboundTestResult, null);
+  assert.equal(ui.isTestingOutbound, false);
+});
 
 test('account egress ignores superseded probes after proxy authentication changes or removal', async () => {
   const probe = useEgressRegionStore.getState;

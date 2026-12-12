@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import type { AppConfig, SystemSummary } from "../../types";
+import type { AppConfig } from "../../types";
 import { useTranslation } from "../../i18n";
 import { notify } from "../../stores/useNotificationStore";
 import { useConfigStore } from "../../stores/useConfigStore";
@@ -26,11 +26,9 @@ import {
   type SettingsSectionId,
 } from "./components/SettingsSection";
 import { NetworkSettingsTab } from './sections/NetworkSettingsTab';
-import { useOutboundProxySettings } from './hooks/useOutboundProxySettings';
 
 interface SettingsScreenProps {
   config?: AppConfig | null;
-  summary?: SystemSummary | null;
   onRefresh?: () => void;
   initialSection?: SettingsSectionId;
 }
@@ -51,7 +49,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handleUpdateConfig = useSaveConfig(activeConfig);
   const gateway = useGatewayPort(activeConfig, handleUpdateConfig);
-  const outbound = useOutboundProxySettings({ activeTab, activeConfig, onRefresh });
   const { openHostPathDialog, hostPathDialog } = useCustomHostPathDialog({
     config: activeConfig,
     onSaved: onRefresh,
@@ -83,7 +80,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             activeConfig={activeConfig}
             handleUpdateConfig={handleUpdateConfig}
             gateway={gateway}
-            outbound={outbound}
+            onRefresh={onRefresh}
             onConfigureHostPath={openHostPathDialog}
           />
         </div>
@@ -99,7 +96,7 @@ interface SettingsTabBodyProps {
   activeConfig: AppConfig | null;
   handleUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean>;
   gateway: ReturnType<typeof useGatewayPort>;
-  outbound: ReturnType<typeof useOutboundProxySettings>;
+  onRefresh: () => void;
   onConfigureHostPath: (key: HostPathKey, title: string) => void;
 }
 
@@ -108,7 +105,7 @@ function SettingsTabBody({
   activeConfig,
   handleUpdateConfig,
   gateway,
-  outbound,
+  onRefresh,
   onConfigureHostPath,
 }: SettingsTabBodyProps) {
   switch (activeTab) {
@@ -132,7 +129,7 @@ function SettingsTabBody({
           config={activeConfig}
           onUpdateConfig={handleUpdateConfig}
           gateway={gateway}
-          outbound={outbound}
+          onRefresh={onRefresh}
         />
       );
     case "subagent":
