@@ -12,12 +12,12 @@ export interface ModelMetaInfoRowsProps {
 /** 单行键值对。 */
 const InfoRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({ label, value, mono }) => (
   <div className="flex w-full items-center justify-between gap-4">
-    <span className="shrink-0 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+    <span className="shrink-0 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
       {label}
     </span>
     <span
       className={`truncate text-[12px] font-semibold ${mono ? 'font-mono' : ''}`}
-      style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+      style={{ color: 'var(--md-sys-color-on-surface)' }}
       title={value}
     >
       {value}
@@ -47,8 +47,8 @@ export const ModelMetaInfoRows: React.FC<ModelMetaInfoRowsProps> = ({ meta, s, c
     <div
       className={`flex w-full flex-col gap-3 rounded-xl border px-4 py-3.5 ${className ?? ''}`}
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
       }}
     >
       <InfoRow label={s.modelSpecsId} value={meta.id} mono />

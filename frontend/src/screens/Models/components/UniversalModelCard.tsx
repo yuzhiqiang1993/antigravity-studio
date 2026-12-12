@@ -58,7 +58,7 @@ const CapabilityPill: React.FC<CapabilityPillProps> = ({ icon, label, fgVar, bgV
       }`}
       style={{
         backgroundColor: bgVar,
-        borderColor: 'var(--studio-feature-border, #CBD5E1)',
+        borderColor: 'var(--studio-feature-border)',
         color: fgVar,
       }}
     >
@@ -82,10 +82,10 @@ function getAllocationBarStyle(ratio: number, isCustom: boolean): React.CSSPrope
   return {
     width: `${ratio}%`,
     background: isCustom
-      ? 'linear-gradient(90deg, var(--md-sys-color-primary, #2563EB) 0%, color-mix(in srgb, var(--md-sys-color-primary, #0EA5E9) 46%, var(--md-sys-color-tertiary, #06B6D4)) 100%)'
-      : 'linear-gradient(90deg, color-mix(in srgb, var(--md-sys-color-primary, #0EA5E9) 54%, var(--md-sys-color-secondary, #64748B)) 0%, color-mix(in srgb, var(--md-sys-color-tertiary, #14B8A6) 42%, var(--md-sys-color-primary, #38BDF8)) 100%)',
+      ? 'linear-gradient(90deg, var(--md-sys-color-primary) 0%, color-mix(in srgb, var(--md-sys-color-primary) 46%, var(--md-sys-color-tertiary)) 100%)'
+      : 'linear-gradient(90deg, color-mix(in srgb, var(--md-sys-color-primary) 54%, var(--md-sys-color-secondary)) 0%, color-mix(in srgb, var(--md-sys-color-tertiary) 42%, var(--md-sys-color-primary)) 100%)',
     boxShadow: isCustom
-      ? '0 0 8px color-mix(in srgb, var(--md-sys-color-primary, #2563EB) 32%, transparent)'
+      ? '0 0 8px color-mix(in srgb, var(--md-sys-color-primary) 32%, transparent)'
       : undefined,
   };
 }
@@ -112,12 +112,12 @@ function useModelCardState(props: UniversalModelCardProps) {
   // hover 时高亮为对应品牌的 accent 颜色 (50%)
   const borderColor = (() => {
     if (!state.isEnabled) {
-      return 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)';
+      return 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)';
     }
     if (isHovered) {
       return `color-mix(in srgb, ${brand.colorVar} 50%, transparent)`;
     }
-    return 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)';
+    return 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)';
   })();
 
   return {
@@ -139,7 +139,7 @@ function renderModelActions(props: UniversalModelCardProps, card: ReturnType<typ
           <ActionSquareIcon
             icon={<MoreVertical size={16} />}
             contentDescription={s.accountsMoreActionsTooltip}
-            tint="var(--md-sys-color-on-surface-variant, #475569)"
+            tint="var(--md-sys-color-on-surface-variant)"
             onClick={() => setMenuOpen((open) => !open)}
           />
 
@@ -153,9 +153,9 @@ function renderModelActions(props: UniversalModelCardProps, card: ReturnType<typ
               <StudioDropdownMenuItem
                 leadingIcon={
                   isTesting ? (
-                    <RefreshCw size={14} className="animate-spin text-[var(--studio-status-warning,#92400E)]" />
+                    <RefreshCw size={14} className="animate-spin text-[var(--studio-status-warning)]" />
                   ) : (
-                    <Gauge size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+                    <Gauge size={14} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
                   )
                 }
                 text={isTesting ? s.modelsTesting : s.modelsTestConnection}
@@ -168,7 +168,7 @@ function renderModelActions(props: UniversalModelCardProps, card: ReturnType<typ
             )}
             {state.onOpenInfoDetail && (
               <StudioDropdownMenuItem
-                leadingIcon={<Info size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />}
+                leadingIcon={<Info size={14} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />}
                 text={s.modelsSpecsDesc}
                 onClick={() => {
                   setMenuOpen(false);
@@ -178,7 +178,7 @@ function renderModelActions(props: UniversalModelCardProps, card: ReturnType<typ
             )}
             {state.onEdit && (
               <StudioDropdownMenuItem
-                leadingIcon={<Pencil size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />}
+                leadingIcon={<Pencil size={14} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />}
                 text={s.modelsEditModel}
                 onClick={() => {
                   setMenuOpen(false);
@@ -215,13 +215,13 @@ function renderAvailabilityBadge(
   const isCongested = availabilityState === 'CONGESTED';
   const label = isCongested ? s.modelAvailabilityCongested : s.modelAvailabilityHighTraffic;
   const tooltip = isCongested ? s.modelAvailabilityCongestedTooltip : s.modelAvailabilityHighTrafficTooltip;
-  const fg = isCongested ? 'var(--studio-status-on-error-container, #7F1D1D)' : 'var(--studio-status-on-warning-container, #78350F)';
+  const fg = isCongested ? 'var(--studio-status-on-error-container)' : 'var(--studio-status-on-warning-container)';
   const bg = isCongested
-    ? 'color-mix(in srgb, var(--studio-status-error-container, #FDECEC) 85%, transparent)'
-    : 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 85%, transparent)';
+    ? 'color-mix(in srgb, var(--studio-status-error-container) 85%, transparent)'
+    : 'color-mix(in srgb, var(--studio-status-warning-container) 85%, transparent)';
   const border = isCongested
-    ? 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)'
-    : 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)';
+    ? 'color-mix(in srgb, var(--studio-status-error) 30%, transparent)'
+    : 'color-mix(in srgb, var(--studio-status-warning) 30%, transparent)';
 
   return (
     <StudioTooltip text={tooltip} position="above">
@@ -255,7 +255,7 @@ function renderCardHeader(props: UniversalModelCardProps, card: ReturnType<typeo
           {subtitle && subtitle !== title && (
             <span
               className="truncate font-mono text-xs leading-snug"
-              style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+              style={{ color: 'var(--studio-text-tertiary)' }}
               title={subtitle}
             >
               {subtitle}
@@ -270,18 +270,18 @@ function renderCardHeader(props: UniversalModelCardProps, card: ReturnType<typeo
           contentDescription={state.isEnabled ? s.modelsEnabledDesc : s.modelsDisabledDesc}
           tint={
             state.isEnabled
-              ? 'var(--studio-text-accent, #075985)'
-              : 'var(--studio-icon-muted, #4B5B70)'
+              ? 'var(--studio-text-accent)'
+              : 'var(--studio-icon-muted)'
           }
           containerColor={
             state.isEnabled
-              ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 35%, transparent)'
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 35%, transparent)'
           }
           borderColor={
             state.isEnabled
-              ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 30%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)'
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)'
           }
           onClick={state.onToggleEnabled}
         />
@@ -304,8 +304,8 @@ function renderCapabilities(props: UniversalModelCardProps, card: ReturnType<typ
           <CapabilityPill
             icon={<Sparkles size={14} />}
             label={s.modelsVision}
-            fgVar="var(--studio-feature-vision-fg, #0369A1)"
-            bgVar="var(--studio-feature-vision-bg, #F0F6FA)"
+            fgVar="var(--studio-feature-vision-fg)"
+            bgVar="var(--studio-feature-vision-bg)"
             onClick={state.onOpenVisionDetail}
           />
         )}
@@ -313,8 +313,8 @@ function renderCapabilities(props: UniversalModelCardProps, card: ReturnType<typ
           <CapabilityPill
             icon={<Wrench size={14} />}
             label={s.modelsTools}
-            fgVar="var(--studio-feature-tools-fg, #0F766E)"
-            bgVar="var(--studio-feature-tools-bg, #F0F7F6)"
+            fgVar="var(--studio-feature-tools-fg)"
+            bgVar="var(--studio-feature-tools-bg)"
             onClick={null}
           />
         )}
@@ -331,8 +331,8 @@ function renderCapabilities(props: UniversalModelCardProps, card: ReturnType<typ
           <CapabilityPill
             icon={<Brain size={14} />}
             label={s.modelsReasoning}
-            fgVar="var(--studio-feature-reasoning-fg, #6B21A8)"
-            bgVar="var(--studio-feature-reasoning-bg, #F7F3FA)"
+            fgVar="var(--studio-feature-reasoning-fg)"
+            bgVar="var(--studio-feature-reasoning-bg)"
             onClick={state.onOpenReasoningDetail}
           />
         )}
@@ -340,8 +340,8 @@ function renderCapabilities(props: UniversalModelCardProps, card: ReturnType<typ
           <CapabilityPill
             icon={<Braces size={14} />}
             label={contextLabel}
-            fgVar="var(--studio-feature-info-fg, #475569)"
-            bgVar="var(--studio-feature-info-bg, #F1F5F9)"
+            fgVar="var(--studio-feature-info-fg)"
+            bgVar="var(--studio-feature-info-bg)"
             onClick={state.onOpenInfoDetail}
           />
         )}
@@ -373,7 +373,7 @@ function renderCardProbeRows(props: UniversalModelCardProps, card: ReturnType<ty
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <span
             className="truncate text-[11.5px] font-medium"
-            style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+            style={{ color: 'var(--studio-text-tertiary)' }}
           >
             {s.modelsTools}
           </span>
@@ -384,7 +384,7 @@ function renderCardProbeRows(props: UniversalModelCardProps, card: ReturnType<ty
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <span
             className="truncate text-[11.5px] font-medium"
-            style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+            style={{ color: 'var(--studio-text-tertiary)' }}
           >
             {s.modelsFastVariant}
           </span>
@@ -401,11 +401,11 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
 
   const ratio = computeAllocationRatio(state);
   const trackBg =
-    'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 9%, transparent))';
+    'color-mix(in srgb, var(--md-sys-color-primary) 9%, color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent))';
   const contextLabelNode = (
     <span
       className="truncate text-[11.5px] font-medium"
-      style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+      style={{ color: 'var(--studio-text-tertiary)' }}
     >
       {s.modelsContextLimitLabel}
     </span>
@@ -416,13 +416,13 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
       style={{
         backgroundColor: state.isCompressionCustom
           ? 'var(--studio-badge-active-bg)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
         borderColor: state.isCompressionCustom
           ? 'var(--studio-badge-active-border)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
         color: state.isCompressionCustom
           ? 'var(--studio-badge-active-fg)'
-          : 'var(--md-sys-color-on-surface-variant, #475569)',
+          : 'var(--md-sys-color-on-surface-variant)',
         fontWeight: state.isCompressionCustom ? 600 : 500,
       }}
     >
@@ -445,7 +445,7 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
     return (
       <div
         className="mt-auto flex flex-col gap-2 border-t pt-3"
-        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
+        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
@@ -484,7 +484,7 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
         onClick={state.onEditCompressionPolicy}
         aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
         className="group/policy mt-auto flex w-full cursor-pointer flex-col gap-1.5 border-t pt-3 text-left transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
-        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
+        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)' }}
       >
         <div className="flex w-full items-center justify-between gap-2">
           {contextLabelNode}
@@ -513,9 +513,9 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = (props) => 
           : 'opacity-55'
       } ${className ?? ''}`}
       style={{
-        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+        backgroundColor: 'var(--md-sys-color-surface)',
         borderColor,
-        color: 'var(--studio-text-primary, #0F172A)',
+        color: 'var(--studio-text-primary)',
       }}
     >
       {/* 1. Header：品牌图标 + 标题/副标题 + 右侧动作栏 */}
