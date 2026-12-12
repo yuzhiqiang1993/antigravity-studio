@@ -63,7 +63,7 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
   );
 };
 
-function renderCardIdentity({ actions, vm }: AccountFullCardBodyProps) {
+function renderCardIdentity({ vm }: AccountFullCardBodyProps) {
   const { t, displayEmail, isAnyActive, hostTooltip, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap } = vm;
   const hasRightBadges =
     isAnyActive ||
@@ -74,8 +74,7 @@ function renderCardIdentity({ actions, vm }: AccountFullCardBodyProps) {
       <div className="flex min-w-0 flex-1 items-center">
         <AccountEmailCopyButton
           displayEmail={displayEmail}
-          tooltip={t('accountsEmailTooltip', { email: displayEmail })}
-          onCopy={() => actions.onCopyEmail?.()}
+          copyValue={vm.account.email || vm.account.id}
         />
       </div>
 

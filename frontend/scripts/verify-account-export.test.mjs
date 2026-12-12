@@ -28,7 +28,8 @@ test('single-account copy reads credentials on demand without relying on redacte
   getAccountToken.mockRejectedValueOnce(failure);
   await assert.rejects(StudioApi.getAccountToken('missing'), (error) => error === failure);
   const actions = readFileSync(new URL('../src/screens/Accounts/hooks/useAccountActions.tsx', import.meta.url), 'utf8');
-  const action = actions.slice(actions.indexOf('const handleCopyToken'), actions.indexOf('const handleCopyEmail'));
+  const start = actions.indexOf('const handleCopyToken');
+  const action = actions.slice(start, actions.indexOf('\n  return {', start));
   assert.match(action, /await StudioApi\.getAccountToken\(acc\.id\)/);
   assert.doesNotMatch(action, /acc\.tokens/);
 });

@@ -106,11 +106,6 @@ export function useAccountActions({
     [t]
   );
 
-  const handleCopyEmail = useCallback((acc: AccountInfo) => {
-    const email = acc.profile?.email || acc.id;
-    void copyTextToClipboard(email, t('accountsEmailCopiedNotice'));
-  }, [t]);
-
   return {
     handleRefreshAllQuotas,
     handleRefreshSingleAccount,
@@ -122,7 +117,6 @@ export function useAccountActions({
     handleCleanInvalidAccounts,
     handleAccountExport,
     handleCopyToken,
-    handleCopyEmail,
   };
 }
 
