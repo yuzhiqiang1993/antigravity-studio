@@ -45,20 +45,20 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 	// observations. Keep source + conversation + strong response identity intact.
 	related := make(map[usageRespKey]bool)
 	sessions := make(map[string]bool)
-	seed := func(entry ParsedEntry) {
+	seed := func(entry *ParsedEntry) {
 		if entry.EpochMillis < start || entry.EpochMillis > end {
 			return
 		}
-		if key, ok := makeUsageRespKey(entry); ok {
+		if key, ok := entry.respKey(); ok {
 			related[key] = true
 			sessions[entry.ConversationID] = true
 		}
 	}
-	for _, entry := range host {
-		seed(entry)
+	for i := range host {
+		seed(&host[i])
 	}
-	for _, entry := range entries {
-		seed(entry)
+	for i := range entries {
+		seed(&entries[i])
 	}
 	if len(related) == 0 {
 		return entries, nil
@@ -121,7 +121,7 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		}
 		entry.ResponseID = metadata.ResponseID
 		if related != nil {
-			if key, ok := makeUsageRespKey(entry); !ok || !related[key] {
+			if key, ok := entry.respKey(); !ok || !related[key] {
 				continue
 			}
 		}

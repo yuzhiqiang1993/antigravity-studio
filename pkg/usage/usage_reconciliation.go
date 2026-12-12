@@ -8,14 +8,14 @@ type usageRespKey struct {
 	convID, respID string
 }
 
-func makeUsageConvKey(entry ParsedEntry) (usageConvKey, bool) {
+func (entry *ParsedEntry) convKey() (usageConvKey, bool) {
 	if entry.ConversationID == "" {
 		return usageConvKey{}, false
 	}
 	return usageConvKey{source: usageScanSource(entry.AppSource), id: entry.ConversationID}, true
 }
 
-func makeUsageRespKey(entry ParsedEntry) (usageRespKey, bool) {
+func (entry *ParsedEntry) respKey() (usageRespKey, bool) {
 	id := strongUsageResponseID(entry.ResponseID)
 	if id == "" || entry.ConversationID == "" {
 		return usageRespKey{}, false
@@ -118,7 +118,7 @@ func preferClonedHostEntry(candidate, current ParsedEntry, respID string, activi
 func buildReconcileHints(host, activity []ParsedEntry) (map[usageRespKey]bool, map[string]int) {
 	activityRespConvs := make(map[usageRespKey]bool, len(activity))
 	for i := range activity {
-		if key, ok := makeUsageRespKey(activity[i]); ok {
+		if key, ok := activity[i].respKey(); ok {
 			activityRespConvs[key] = true
 		}
 	}
@@ -142,89 +142,75 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 	covered := make(map[usageConvKey]bool, 64) // value indicates host observations without a strong ID
 	responses := make(map[usageRespKey]int, totalCap)
 	hostByResp := make(map[string][]int, len(host))
+	// 每条宿主记录最多新增一个索引。首项共用存储，限制切片容量以免追加时覆盖相邻记录。
+	firstIndexes := make([]int, len(host))
 	records := make(map[string]int, totalCap)
 	evidence := make([]usageMergeEvidence, 0, totalCap)
 	activityRespConvs, hostConvCounts := buildReconcileHints(host, activity)
-	observeAt := func(index int, entry ParsedEntry, exists, preferOnTie bool, respKey usageRespKey, hasResp bool) {
-		evidence[index].observeEntry(&entries[index], entry, exists, preferOnTie)
-		if hasResp {
-			responses[respKey] = index
+	responseIndex := func(key usageRespKey) (int, bool) {
+		if key.respID == "" {
+			return 0, false
 		}
-		if entry.RecordID != "" {
-			records[entry.RecordID] = index
-		}
+		index, exists := responses[key]
+		return index, exists
 	}
-	for _, entry := range host {
-		convKey, hasConv := makeUsageConvKey(entry)
-		respKey, hasResp := makeUsageRespKey(entry)
-		if hasConv {
-			covered[convKey] = covered[convKey] || !hasResp
-		}
-		index, exists, preferOnTie := 0, false, false
-		if hasResp {
-			index, exists = responses[respKey]
-			if !exists {
-				for _, candIdx := range hostByResp[respKey.respID] {
-					if isClonedHostResponse(entries[candIdx], entry) {
-						index, exists = candIdx, true
-						preferOnTie = preferClonedHostEntry(entry, entries[candIdx], respKey.respID, activityRespConvs, hostConvCounts)
-						break
-					}
-				}
-			}
-		}
+	// 两种来源共用响应/记录索引和冲突证据，来源特有的克隆和排除规则留在各自循环。
+	merge := func(entry *ParsedEntry, respKey usageRespKey, index int, exists, preferOnTie bool) (int, bool) {
 		if !exists && entry.RecordID != "" {
 			index, exists = records[entry.RecordID]
 		}
 		if !exists {
 			index = len(entries)
-			entries = append(entries, entry)
+			entries = append(entries, *entry)
 			evidence = append(evidence, usageMergeEvidence{})
-			if hasResp {
-				hostByResp[respKey.respID] = append(hostByResp[respKey.respID], index)
+		}
+		evidence[index].observeEntry(&entries[index], *entry, exists, preferOnTie)
+		if respKey.respID != "" {
+			responses[respKey] = index
+		}
+		if entry.RecordID != "" {
+			records[entry.RecordID] = index
+		}
+		return index, !exists
+	}
+	for i := range host {
+		entry := &host[i]
+		convKey, hasConv := entry.convKey()
+		respKey, hasResp := entry.respKey()
+		if hasConv {
+			covered[convKey] = covered[convKey] || !hasResp
+		}
+		index, exists := responseIndex(respKey)
+		preferOnTie := false
+		if hasResp && !exists {
+			for _, candidate := range hostByResp[respKey.respID] {
+				if isClonedHostResponse(entries[candidate], *entry) {
+					index, exists = candidate, true
+					preferOnTie = preferClonedHostEntry(*entry, entries[candidate], respKey.respID, activityRespConvs, hostConvCounts)
+					break
+				}
 			}
 		}
-		observeAt(index, entry, exists, preferOnTie, respKey, hasResp)
+		if at, added := merge(entry, respKey, index, exists, preferOnTie); added && hasResp {
+			if existing := hostByResp[respKey.respID]; existing != nil {
+				hostByResp[respKey.respID] = append(existing, at)
+			} else {
+				firstIndexes[at] = at
+				hostByResp[respKey.respID] = firstIndexes[at : at+1 : at+1]
+			}
+		}
 	}
 	for _, entry := range activity {
-		convKey, hasConv := makeUsageConvKey(entry)
-		respKey, hasResp := makeUsageRespKey(entry)
-		addActivity := func() {
-			index, exists := 0, false
-			if hasResp {
-				index, exists = responses[respKey]
-			}
-			if !exists && entry.RecordID != "" {
-				index, exists = records[entry.RecordID]
-			}
-			if !exists {
-				index = len(entries)
-				entries = append(entries, entry)
-				evidence = append(evidence, usageMergeEvidence{})
-			}
-			observeAt(index, entry, exists, entry.ServiceTierSuffix != "", respKey, hasResp)
-		}
-		if hasResp {
-			if _, exists := responses[respKey]; exists {
-				addActivity()
-				continue
-			}
-			// Distinct strong IDs establish separate calls only if the host records
-			// also have strong IDs; otherwise the same call may still be unlinked.
-			weak, overlap := covered[convKey]
-			if !overlap || !weak {
-				addActivity()
-				continue
-			}
-		}
-		if hasConv {
-			if _, exists := covered[convKey]; exists {
-				excluded = append(excluded, entry)
-				continue
-			}
+		convKey, hasConv := entry.convKey()
+		respKey, hasResp := entry.respKey()
+		index, exists := responseIndex(respKey)
+		// 未匹配的活动记录遇到同一宿主会话时，双方都有强响应 ID 才能确认是独立请求。
+		if weak, overlap := covered[convKey]; !exists && overlap && (!hasResp || weak) {
+			excluded = append(excluded, entry)
+			continue
 		}
 		entry.UsageIncomplete = entry.UsageIncomplete || !hasConv
-		addActivity()
+		merge(&entry, respKey, index, exists, entry.ServiceTierSuffix != "")
 	}
 	for i, observed := range evidence {
 		observed.apply(&entries[i])
