@@ -82,7 +82,7 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
         <div className="flex flex-col gap-1.5">
           <span
             className="text-[12px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
           >
             {t('accountsCustomNoteLabel')}
           </span>
@@ -90,7 +90,7 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
             value={customNote}
             onValueChange={setCustomNote}
             placeholder={t('accountsCustomNotePlaceholder')}
-            leadingIcon={<NotebookPen size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+            leadingIcon={<NotebookPen size={16} style={{ color: 'var(--studio-text-muted)' }} />}
           />
         </div>
       </div>
@@ -102,13 +102,13 @@ function renderAssignedTags(t: (key: I18nKey, params?: TranslationParams) => str
   return <div className="flex flex-col gap-1.5">
     <span
       className="text-[12px] font-semibold"
-      style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+      style={{ color: 'var(--md-sys-color-on-surface)' }}
     >
       {t('accountsCurrentTagsLabel')}
     </span>
 
     {currentTags.length === 0 ? (
-      <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+      <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
         {t('accountsTagUntagged')}
       </span>
     ) : (
@@ -140,7 +140,7 @@ function renderNewTagField(newTagInput: string, setNewTagInput: React.Dispatch<R
       value={newTagInput}
       onValueChange={setNewTagInput}
       placeholder={t('accountsQuickAddTagPlaceholder')}
-      leadingIcon={<Tag size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+      leadingIcon={<Tag size={16} style={{ color: 'var(--studio-text-muted)' }} />}
       onKeyDown={(e) => {
         if (e.key === 'Enter') addNewTag();
       }}
@@ -151,8 +151,8 @@ function renderNewTagField(newTagInput: string, setNewTagInput: React.Dispatch<R
       onClick={addNewTag}
       className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors ${newTagInput.trim() !== '' ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10' : 'cursor-not-allowed opacity-50'}`}
       style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-        color: 'var(--md-sys-color-on-surface, #0F172A)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+        color: 'var(--md-sys-color-on-surface)',
       }}
     >
       <Plus size={14} />
@@ -165,7 +165,7 @@ function renderAvailableTags(t: (key: I18nKey, params?: TranslationParams) => st
   return <div className="flex flex-col gap-1.5">
     <span
       className="text-[10px] font-semibold"
-      style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
     >
       {t('accountsAvailableTagsLabel')}
     </span>
@@ -179,9 +179,9 @@ function renderAvailableTags(t: (key: I18nKey, params?: TranslationParams) => st
           }}
           className="inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[12px] transition-colors hover:brightness-[0.97]"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 50%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-            color: 'var(--md-sys-color-on-surface-variant, #475569)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 50%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+            color: 'var(--md-sys-color-on-surface-variant)',
           }}
         >
           <Plus size={12} />

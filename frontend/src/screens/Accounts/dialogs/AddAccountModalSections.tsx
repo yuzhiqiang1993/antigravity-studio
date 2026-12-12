@@ -52,8 +52,8 @@ export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps)
       data-app-region="no-drag"
       className="flex w-full items-center gap-1 rounded-xl p-1 border select-none"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 85%, transparent)',
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 85%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
       }}
     >
       <button
@@ -61,7 +61,7 @@ export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps)
         onClick={() => setMode('BROWSER_OAUTH')}
         className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-xs transition-all ${mode === 'BROWSER_OAUTH'
             ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-xs'
-            : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:text-[var(--md-sys-color-on-surface)] font-medium'
+            : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-on-surface)] font-medium'
           }`}
       >
         <Globe size={14} />
@@ -73,7 +73,7 @@ export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps)
         onClick={() => setMode('MANUAL_TOKEN')}
         className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-xs transition-all ${mode === 'MANUAL_TOKEN'
             ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-xs'
-            : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:text-[var(--md-sys-color-on-surface)] font-medium'
+            : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-on-surface)] font-medium'
           }`}
       >
         <Key size={14} />
@@ -89,7 +89,7 @@ export function renderAuthorization(
 ) {
   return (
     <div className="space-y-4 pt-1">
-      <p className="text-xs text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] leading-relaxed">
+      <p className="text-xs text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] leading-relaxed">
         {t('accountsAddDialogBrowserDesc') ||
           '点击下方按钮将在您的默认浏览器中打开 Google 授权页面。在浏览器中完成登录并同意授权后，账号将自动保存到 Antigravity Studio。'}
       </p>
@@ -125,8 +125,8 @@ export function renderAuthorization(
         <div
           className="flex items-center justify-between rounded-xl px-3.5 py-2.5 border transition-all animate-fadeIn"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 28%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent)',
           }}
         >
           <div className="flex items-center gap-2.5">
@@ -150,7 +150,7 @@ export function renderAuthorization(
         className="rounded-xl border p-3.5 space-y-2.5"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 38%, transparent)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
         <label className="text-[11px] font-medium text-[var(--studio-text-secondary)] block">

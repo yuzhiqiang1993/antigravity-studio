@@ -38,7 +38,7 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
     <StudioDialogScaffold
       title={t('accountsTagManage')}
       subtitle={t('accountsTagManageDesc')}
-      icon={<Tag size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+      icon={<Tag size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={460}
       onDismiss={onClose}
       actions={
@@ -173,8 +173,8 @@ function renderCreateTag(t: (key: I18nKey, params?: TranslationParams) => string
   return <div
     className="flex items-center gap-2 p-2.5 rounded-xl border animate-fadeIn"
     style={{
-      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 60%, transparent)',
-      borderColor: 'var(--md-sys-color-primary, #0284C7)',
+      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 60%, transparent)',
+      borderColor: 'var(--md-sys-color-primary)',
     }}
   >
     <input
@@ -279,7 +279,7 @@ function renderTagRow(tag: string, count: number, t: (key: I18nKey, params?: Tra
       <span className="text-xs font-medium text-[var(--studio-text-primary)] truncate">
         {tag}
       </span>
-      <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-mono">
+      <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] font-mono">
         {count}
       </span>
     </div>

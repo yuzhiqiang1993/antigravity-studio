@@ -15,20 +15,20 @@ export function statusTone(code: number): StatusTone {
 
 const toneStyle: Record<StatusTone, React.CSSProperties> = {
   success: {
-    backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
-    color: 'var(--studio-badge-success-fg, #064E3B)',
+    backgroundColor: 'var(--studio-badge-success-bg)',
+    color: 'var(--studio-badge-success-fg)',
   },
   warning: {
-    backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
-    color: 'var(--studio-badge-warning-fg, #78350F)',
+    backgroundColor: 'var(--studio-badge-warning-bg)',
+    color: 'var(--studio-badge-warning-fg)',
   },
   error: {
-    backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
-    color: 'var(--studio-badge-error-fg, #7F1D1D)',
+    backgroundColor: 'var(--studio-badge-error-bg)',
+    color: 'var(--studio-badge-error-fg)',
   },
   neutral: {
-    backgroundColor: 'var(--studio-badge-neutral-bg, #F1F5F9)',
-    color: 'var(--studio-badge-neutral-fg, #334155)',
+    backgroundColor: 'var(--studio-badge-neutral-bg)',
+    color: 'var(--studio-badge-neutral-fg)',
   },
 };
 
@@ -50,8 +50,8 @@ export const DebugPreflightBadge: React.FC = () => {
     <span
       className="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold leading-none"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 85%, transparent)',
-        color: 'var(--studio-text-tertiary, #475569)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 85%, transparent)',
+        color: 'var(--studio-text-tertiary)',
       }}
     >
       {t('accountsDebugApiPreflight')}
@@ -60,12 +60,12 @@ export const DebugPreflightBadge: React.FC = () => {
 };
 
 export const DEBUG_PANEL_STYLE: React.CSSProperties = {
-  backgroundColor: 'var(--md-sys-color-surface-container-low, #F8FAFC)',
-  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+  backgroundColor: 'var(--md-sys-color-surface-container-low)',
+  borderColor: 'var(--md-sys-color-outline-variant)',
 };
 
 export const DEBUG_DIVIDER_STYLE: React.CSSProperties = {
-  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+  borderColor: 'var(--md-sys-color-outline-variant)',
 };
 
 export interface DebugAttemptListProps {
@@ -93,7 +93,7 @@ export const DebugAttemptList: React.FC<DebugAttemptListProps> = ({
     >
       <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3" style={DEBUG_DIVIDER_STYLE}>
         <StudioTooltip text={t('accountsDebugApiAttemptsTooltip')}>
-          <span className="text-[11px] font-semibold" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+          <span className="text-[11px] font-semibold" style={{ color: 'var(--studio-text-secondary)' }}>
             {t('accountsDebugApiAttempts')}
           </span>
         </StudioTooltip>
@@ -101,10 +101,10 @@ export const DebugAttemptList: React.FC<DebugAttemptListProps> = ({
           <Loader2
             size={13}
             className="animate-spin motion-reduce:animate-none"
-            style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+            style={{ color: 'var(--md-sys-color-primary)' }}
           />
         ) : (
-          <span className="font-mono text-[10px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+          <span className="font-mono text-[10px]" style={{ color: 'var(--studio-text-muted)' }}>
             {result?.attempts.length ?? 0}
           </span>
         )}
@@ -128,19 +128,19 @@ export const DebugAttemptList: React.FC<DebugAttemptListProps> = ({
                     style={
                       selected
                         ? {
-                            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-                            boxShadow: 'inset 2px 0 0 var(--md-sys-color-primary, #0284C7)',
+                            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
+                            boxShadow: 'inset 2px 0 0 var(--md-sys-color-primary)',
                           }
                         : undefined
                     }
                   >
                     <span className="flex w-full items-center gap-1.5">
-                      <span className="font-mono text-[10px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+                      <span className="font-mono text-[10px]" style={{ color: 'var(--studio-text-muted)' }}>
                         #{index + 1}
                       </span>
                       <span
                         className="min-w-0 flex-1 truncate font-mono text-[11px]"
-                        style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+                        style={{ color: 'var(--studio-text-primary)' }}
                         title={item.endpoint}
                       >
                         {item.endpoint}
@@ -150,11 +150,11 @@ export const DebugAttemptList: React.FC<DebugAttemptListProps> = ({
                     <span className="flex w-full items-center gap-1.5">
                       <StatusChip code={item.statusCode} />
                       {isBannedAttempt(item) ? (
-                        <ShieldAlert size={12} style={{ color: 'var(--studio-status-error, #B91C1C)' }} />
+                        <ShieldAlert size={12} style={{ color: 'var(--studio-status-error)' }} />
                       ) : item.truncated || (item.error && !item.error.startsWith('HTTP ')) ? (
-                        <TriangleAlert size={11} style={{ color: 'var(--studio-status-warning, #92400E)' }} />
+                        <TriangleAlert size={11} style={{ color: 'var(--studio-status-warning)' }} />
                       ) : null}
-                      <span className="ml-auto font-mono text-[10px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+                      <span className="ml-auto font-mono text-[10px]" style={{ color: 'var(--studio-text-muted)' }}>
                         {item.durationMs} ms
                       </span>
                     </span>
@@ -164,7 +164,7 @@ export const DebugAttemptList: React.FC<DebugAttemptListProps> = ({
             })}
           </ol>
         ) : (
-          <p className="px-2 py-8 text-center text-[11px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+          <p className="px-2 py-8 text-center text-[11px]" style={{ color: 'var(--studio-text-muted)' }}>
             {t('accountsDebugApiIdle')}
           </p>
         )}

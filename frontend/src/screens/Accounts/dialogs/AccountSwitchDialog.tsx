@@ -159,8 +159,8 @@ function SwitchTarget({ targetAccount, snapshot, isDark, isPrivacyMode }:
   return <div
     className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
     style={{
-      backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 35 : 45}%, transparent)`,
-      borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 30 : 45}%, transparent)`,
+      backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 35 : 45}%, transparent)`,
+      borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 30 : 45}%, transparent)`,
     }}
   >
     <div className="flex min-w-0 flex-1 items-center gap-2.5">

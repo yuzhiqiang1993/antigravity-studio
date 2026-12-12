@@ -38,7 +38,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
     <StudioDialogScaffold
       title={t('accountsAddDialogTitle') || '添加 Google 账号'}
       subtitle={t('accountsSubtitle') || '管理并调度您的 Google AI Pro 账号'}
-      icon={<Key size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+      icon={<Key size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={560}
       onDismiss={handleClose}
       disableBackdropClose={isAuthorizing || isSubmittingManual}
