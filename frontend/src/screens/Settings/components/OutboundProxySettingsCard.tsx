@@ -1,65 +1,16 @@
 import React, { useState } from 'react';
 import { clsx } from 'clsx';
-import type { AppConfig } from '../../../types';
-import type { OutboundProxyInspection } from '../../../types/ipc';
+import { shallow } from 'zustand/shallow';
+import type { OutboundProxyInspection, OutboundProxyTestResult } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
-  OutboundProxyStatusBar,
+  validateManualProxy,
   type OutboundProxyDraft,
   type OutboundProxyMode,
   type OutboundProxyProtocol,
-  type OutboundProxyTestResult,
-} from './OutboundProxyStatusBar';
-
-export type {
-  OutboundProxyDraft,
-  OutboundProxyMode,
-  OutboundProxyProtocol,
-  OutboundProxyTestResult,
-};
-
-const DEFAULT_OUTBOUND_PROXY: OutboundProxyDraft = {
-  mode: 'auto',
-  protocol: 'http',
-  host: '',
-  port: 0,
-  fallbackToDirect: true,
-};
-
-/** 从 AppConfig 读取出站代理草稿。 */
-export function readOutboundProxy(config: AppConfig | null): OutboundProxyDraft {
-  const raw = (config as unknown as { outbound_proxy?: Record<string, unknown> } | null)?.outbound_proxy;
-  if (!raw) return DEFAULT_OUTBOUND_PROXY;
-  const auth = raw.auth as { username?: string; password?: string } | undefined;
-  return {
-    mode: ((raw.mode as OutboundProxyMode) ?? 'auto'),
-    protocol: ((raw.protocol as OutboundProxyProtocol) ?? 'http'),
-    host: String(raw.host ?? ''),
-    port: Number(raw.port ?? 0),
-    fallbackToDirect: raw.fallback_to_direct !== false,
-    username: auth?.username ?? '',
-    password: auth?.password ?? '',
-  };
-}
-
-/** 写回 AppConfig（保持其余字段不变）。 */
-export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft): AppConfig {
-  // 任一凭据为空时不写 auth，避免把空用户名下发给上游。
-  const username = (draft.username ?? '').trim();
-  const auth = username ? { username, password: draft.password ?? '' } : undefined;
-  return {
-    ...config,
-    outbound_proxy: {
-      mode: draft.mode,
-      protocol: draft.protocol,
-      host: draft.host,
-      port: draft.port,
-      fallback_to_direct: draft.fallbackToDirect,
-      ...(auth ? { auth } : {}),
-    },
-  } as unknown as AppConfig;
-}
+} from '../lib/outboundProxy';
+import { OutboundProxyStatusBar } from './OutboundProxyStatusBar';
 
 /**
  * 手动代理紧凑表单。
@@ -79,8 +30,11 @@ const CompactManualProxyForm: React.FC<{
 }> = ({ draft, hasChanges, onProtocolChange, onHostChange, onPortChange, onAuthChange, onApply }) => {
   const { t, s } = useTranslation();
 
-  const hostError = draft.host.trim() === '' || draft.host.includes('://') || draft.host.includes('/');
-  const portError = draft.port < 1 || draft.port > 65535;
+  const { hostError, portError, invalid } = validateManualProxy(draft);
+  const canSave = hasChanges && !invalid;
+  const applyOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && canSave) onApply();
+  };
 
   const inputBase =
     'h-[30px] rounded-md border bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 text-xs font-medium text-[var(--md-sys-color-on-surface)] outline-none transition-colors';
@@ -111,9 +65,7 @@ const CompactManualProxyForm: React.FC<{
           value={draft.host}
           placeholder={s.settingsOutboundHost}
           onChange={(e) => onHostChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !hostError && !portError) onApply();
-          }}
+          onKeyDown={applyOnEnter}
           className={clsx(inputBase, 'min-w-0 flex-1')}
           style={{
             borderColor: hostError
@@ -134,9 +86,7 @@ const CompactManualProxyForm: React.FC<{
             const digits = e.target.value.replace(/\D/g, '');
             onPortChange(digits === '' ? 0 : Number(digits));
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !hostError && !portError) onApply();
-          }}
+          onKeyDown={applyOnEnter}
           className={clsx(inputBase, 'w-[76px] text-center font-mono')}
           style={{
             borderColor: portError
@@ -148,7 +98,7 @@ const CompactManualProxyForm: React.FC<{
         <button
           type="button"
           onClick={onApply}
-          disabled={hostError || portError || !hasChanges}
+          disabled={!canSave}
           className="h-[30px] shrink-0 cursor-pointer rounded-md bg-[var(--md-sys-color-primary)] px-3 text-[11px] font-semibold text-[var(--md-sys-color-on-primary)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
         >
           {s.commonSave}
@@ -193,7 +143,6 @@ const CompactManualProxyForm: React.FC<{
 export const OutboundProxySettingsCard: React.FC<{
   savedConfig: OutboundProxyDraft;
   inspection: OutboundProxyInspection | null;
-  environmentProxyLabel?: string;
   isTesting: boolean;
   testResult: OutboundProxyTestResult | null;
   onSave: (draft: OutboundProxyDraft) => void;
@@ -205,7 +154,6 @@ export const OutboundProxySettingsCard: React.FC<{
 }> = ({
   savedConfig,
   inspection,
-  environmentProxyLabel,
   isTesting,
   testResult,
   onSave,
@@ -218,7 +166,7 @@ export const OutboundProxySettingsCard: React.FC<{
   const { s } = useTranslation();
   const {
     draft, handleSelectMode, showFallbackSwitch, updateDraftAndSave,
-    hasChanges, hostError, portError, updateDraftOnly, systemUnavailable
+    hasChanges, updateDraftOnly, systemUnavailable
   } = useOutboundDraft({ savedConfig, inspection, onClearTestResult, onSave });
 
   return (
@@ -264,7 +212,7 @@ export const OutboundProxySettingsCard: React.FC<{
               hasChanges={hasChanges}
               onProtocolChange={(protocol) => {
                 const updated = { ...draft, protocol };
-                if (!hostError && !portError && savedConfig.mode === 'manual') {
+                if (savedConfig.mode === 'manual') {
                   updateDraftAndSave(updated);
                 } else {
                   updateDraftOnly(updated);
@@ -273,9 +221,7 @@ export const OutboundProxySettingsCard: React.FC<{
               onHostChange={(host) => updateDraftOnly({ ...draft, host })}
               onPortChange={(port) => updateDraftOnly({ ...draft, port })}
               onAuthChange={(auth) => updateDraftOnly({ ...draft, ...auth })}
-              onApply={() => {
-                if (!hostError && !portError) updateDraftAndSave(draft);
-              }}
+              onApply={() => updateDraftAndSave(draft)}
             />
           </div>
         )}
@@ -292,7 +238,6 @@ export const OutboundProxySettingsCard: React.FC<{
         <OutboundProxyStatusBar
           draft={draft}
           inspection={inspection}
-          environmentProxyLabel={environmentProxyLabel}
           testResult={testResult}
           isTesting={isTesting}
           onTest={() => onTest(draft)}
@@ -373,24 +318,20 @@ function useOutboundDraft({
     setDraft(savedConfig);
   }, [savedConfig]);
 
-  const hostError = draft.mode === 'manual' && (draft.host.trim() === '' || draft.host.includes('://'));
-  const portError = draft.mode === 'manual' && (draft.port < 1 || draft.port > 65535);
   const systemUnavailable = draft.mode === 'system' && !inspection?.system_proxies.length && !draft.fallbackToDirect;
-
-  const updateDraftAndSave = (updated: OutboundProxyDraft) => {
-    setDraft(updated);
-    onClearTestResult();
-    onSave(updated);
-  };
 
   const updateDraftOnly = (updated: OutboundProxyDraft) => {
     setDraft(updated);
     onClearTestResult();
   };
 
+  const updateDraftAndSave = (updated: OutboundProxyDraft) => {
+    updateDraftOnly(updated);
+    if (!validateManualProxy(updated).invalid) onSave(updated);
+  };
+
   const handleInspectForManual = () => {
-    const defaults = DEFAULT_OUTBOUND_PROXY;
-    const isPristine = draft.host === defaults.host && draft.port === defaults.port;
+    const isPristine = draft.host === '' && draft.port === 0;
     const detected = inspection?.system_proxies[0] ?? inspection?.environment_proxy;
     updateDraftOnly({
       ...draft,
@@ -407,7 +348,7 @@ function useOutboundDraft({
 
   const handleSelectMode = (newMode: OutboundProxyMode) => {
     if (newMode === 'manual') {
-      // 切到 MANUAL 前用默认 AUTO 配置做一次探测，提取实际代理地址预填
+      // 切到手动模式时复用最近的检测结果预填地址。
       handleInspectForManual();
     } else {
       updateDraftAndSave({ ...draft, mode: newMode });
@@ -415,10 +356,10 @@ function useOutboundDraft({
   };
 
   const showFallbackSwitch = draft.mode === 'system' || draft.mode === 'manual';
-  const hasChanges = JSON.stringify(draft) !== JSON.stringify(savedConfig);
+  const hasChanges = !shallow(draft, savedConfig);
 
   return {
     draft, handleSelectMode, showFallbackSwitch, updateDraftAndSave, hasChanges,
-    hostError, portError, updateDraftOnly, systemUnavailable
+    updateDraftOnly, systemUnavailable
   };
 }

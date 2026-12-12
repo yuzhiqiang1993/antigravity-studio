@@ -95,11 +95,6 @@ export function NetworkSettingsTab({ config, onUpdateConfig, gateway, outbound }
         icon={<Network size={18} />}
         savedConfig={outbound.savedOutboundConfig}
         inspection={outboundInspection}
-        environmentProxyLabel={
-          outboundInspection?.environment_proxy
-            ? `${outboundInspection.environment_proxy.host}:${outboundInspection.environment_proxy.port}`
-            : undefined
-        }
         isTesting={outbound.isTestingOutbound}
         testResult={outboundTestResult}
         onSave={outbound.handleSaveOutboundProxy}

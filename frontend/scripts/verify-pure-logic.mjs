@@ -2134,6 +2134,19 @@ async function main() {
   ]);
   check('distinct product parentheses stay separate cards', distinctProductGroups.map((g) => g.baseName), ['Agent Mode (Argon)', 'Agent Mode (Carbon)']);
 
+  const proxy = await loadModule('src/screens/Settings/lib/outboundProxy.ts');
+  const manual = { ...proxy.readOutboundProxy(), mode: 'manual', host: '::1', port: 8080 };
+  check('manual endpoint validation', [
+    manual, { ...manual, host: 'host/path' }, { ...manual, host: '' },
+    { ...manual, port: 0 }, { ...manual, port: 65536 }, { ...manual, port: 65535 },
+    { ...manual, mode: 'system', host: '', port: 0 },
+  ].map((draft) => proxy.validateManualProxy(draft).invalid), [false, true, true, true, true, false, false]);
+  const authenticated = { ...manual, username: ' user ', password: ' fixture ' };
+  check('proxy route inspection omits authentication', proxy.outboundProxyRoute(authenticated).auth, undefined);
+  check('proxy save and test preserve password whitespace', proxy.outboundProxyConfig(authenticated).auth,
+    { username: 'user', password: ' fixture ' });
+  check('blank proxy user clears authentication', proxy.outboundProxyConfig({ ...authenticated, username: ' ' }).auth, undefined);
+
   // ---------- subagentModelUtils（策略候选与官方档位解析） ----------
   const subagent = await loadModule('src/screens/Settings/lib/subagentModelUtils.ts');
   const cfg = {
