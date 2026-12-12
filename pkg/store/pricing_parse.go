@@ -111,7 +111,7 @@ func normalizePricingOverrides(overrides map[string]model.ModelPricingOverride) 
 	}
 	norm := make(map[string]normalizedPricingOverride, len(overrides))
 	rawClean := make(map[string]model.ModelPricingOverride, len(overrides))
-	for _, k := range sortedPricingKeysAny(overrides) {
+	for _, k := range sortedPricingKeys(overrides) {
 		cleanKey := pricingKey(k)
 		if cleanKey == "" {
 			return nil, nil, fmt.Errorf("empty pricing override key")
@@ -134,7 +134,7 @@ func normalizePricingOverrides(overrides map[string]model.ModelPricingOverride) 
 	return norm, rawClean, nil
 }
 
-func sortedPricingKeysAny[V any](m map[string]V) []string {
+func sortedPricingKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -225,15 +225,6 @@ func parsePricingJSON(raw []byte) (*pricingData, error) {
 		}
 	}
 	return &pricingData{rates: rates, hash: sha256.Sum256(raw)}, nil
-}
-
-func sortedPricingKeys(obj map[string]any) []string {
-	keys := make([]string, 0, len(obj))
-	for key := range obj {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func qualifiedPricingKey(provider, key string) string {
@@ -360,15 +351,31 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 		rate.Reasoning = rate.Output
 		rate.present |= pricingReasoning
 	}
+	if err := rate.addCatalogTiers(cost); err != nil {
+		return rate, false, err
+	}
+	if err := rate.addTokenTiers(cost); err != nil {
+		return rate, false, err
+	}
+	sort.Slice(rate.tiers, func(i, j int) bool { return rate.tiers[i].ThresholdTokens < rate.tiers[j].ThresholdTokens })
+
+	if len(rate.tiers) > 0 {
+		first := rate.tiers[0]
+		rate.AboveTier = &first
+	}
+	return rate, rate.present != 0 || len(rate.tiers) != 0, nil
+}
+
+func (rate *ModelPricingRate) addCatalogTiers(cost map[string]any) error {
 	if raw, exists := cost["tiers"]; exists {
 		tiers, ok := raw.([]any)
 		if !ok {
-			return rate, false, fmt.Errorf("tiers must be an array")
+			return fmt.Errorf("tiers must be an array")
 		}
 		for _, rawTier := range tiers {
 			tier, ok := rawTier.(map[string]any)
 			if !ok {
-				return rate, false, fmt.Errorf("tier must be an object")
+				return fmt.Errorf("tier must be an object")
 			}
 			size := tier["threshold_tokens"]
 			if meta, ok := tier["tier"].(map[string]any); ok && size == nil {
@@ -376,22 +383,26 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 			}
 			threshold, ok := toInt64(size)
 			if !ok {
-				return rate, false, fmt.Errorf("tier needs an explicit integer threshold")
+				return fmt.Errorf("tier needs an explicit integer threshold")
 			}
 			if err := rate.addTier(threshold, tier); err != nil {
-				return rate, false, err
+				return err
 			}
 		}
 	}
 	if raw, exists := cost["context_over_200k"]; exists {
 		tier, ok := raw.(map[string]any)
 		if !ok {
-			return rate, false, fmt.Errorf("context_over_200k must be an object")
+			return fmt.Errorf("context_over_200k must be an object")
 		}
 		if err := rate.addTier(200000, tier); err != nil {
-			return rate, false, err
+			return err
 		}
 	}
+	return nil
+}
+
+func (rate *ModelPricingRate) addTokenTiers(cost map[string]any) error {
 	// LiteLLM keeps tiered per-token prices in sibling *_above_200k_tokens
 	// (and analogous threshold) fields rather than the nested cost schema.
 	tokenTiers := make(map[int64]map[string]any)
@@ -409,7 +420,7 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 		}
 		threshold, err := strconv.ParseInt(parts[2], 10, 64)
 		if err != nil || (parts[3] == "k" && threshold > math.MaxInt64/1000) {
-			return rate, false, fmt.Errorf("invalid tier threshold %q", key)
+			return fmt.Errorf("invalid tier threshold %q", key)
 		}
 		if parts[3] == "k" {
 			threshold *= 1000
@@ -418,22 +429,16 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 			tokenTiers[threshold] = make(map[string]any)
 		}
 		if _, exists := tokenTiers[threshold][parts[1]]; exists {
-			return rate, false, fmt.Errorf("duplicate tier dimension %q at threshold %d", parts[1], threshold)
+			return fmt.Errorf("duplicate tier dimension %q at threshold %d", parts[1], threshold)
 		}
 		tokenTiers[threshold][parts[1]] = value
 	}
 	for threshold, tier := range tokenTiers {
 		if err := rate.addTier(threshold, tier); err != nil {
-			return rate, false, err
+			return err
 		}
 	}
-	sort.Slice(rate.tiers, func(i, j int) bool { return rate.tiers[i].ThresholdTokens < rate.tiers[j].ThresholdTokens })
-
-	if len(rate.tiers) > 0 {
-		first := rate.tiers[0]
-		rate.AboveTier = &first
-	}
-	return rate, rate.present != 0 || len(rate.tiers) != 0, nil
+	return nil
 }
 
 func toFloat(val any) (float64, bool) {
