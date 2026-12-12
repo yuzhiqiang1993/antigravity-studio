@@ -12,6 +12,7 @@ import * as backdrop from '../src/components/ui/StudioModalBackdrop';
 import { usePrivacyStore } from '../src/stores/usePrivacyStore';
 import { EN_DICT, ZH_DICT } from '../src/i18n';
 import { useNotificationStore } from '../src/stores/useNotificationStore';
+import { useProviderModelDiscovery } from '../src/screens/Models/dialogs/useProviderModelDiscovery';
 import { useModelConnectionTests } from '../src/screens/Models/hooks/useModelConnectionTests';
 
 const renderHook = createHookRenderer();
@@ -136,6 +137,29 @@ test('显示 Fast 版本仅对 GPT 对话协议开放，重新探测与编辑可
     assert.ok(!render(item, protocol).includes(ZH_DICT.modelsShowFast));
     assert.ok(!save(item, protocol).show_fast);
   }
+});
+
+test('编辑中模型的连通测试只把明确成功的响应显示为通过', async () => {
+  let result;
+  globalThis.mygo = {
+    call: async (method) => {
+      assert.equal(method, 'StudioService.TestProviderModelInline');
+      return result;
+    },
+  };
+  let probe;
+  function TestDiscovery() {
+    probe = useProviderModelDiscovery({ initialModels: [], buildDraftProvider: () => provider });
+    return null;
+  }
+  await renderHook(TestDiscovery, {});
+  const outcomes = [];
+  for (const response of [null, {}, { status: 'pending' }, missingTool, success]) {
+    result = response;
+    const checked = await probe.handleTestModel(target.provider_model_id);
+    outcomes.push(checked.success);
+  }
+  assert.deepEqual(outcomes, [false, false, false, false, true]);
 });
 
 test('关闭 Fast 只清理加速档状态，重新开启后迟到的结果不会覆盖新探测', async () => {
