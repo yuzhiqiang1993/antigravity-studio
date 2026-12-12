@@ -241,5 +241,4 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 }
 
 export type { ActivityStreamLabels, ActivityStreamRowItem } from './streamRowTypes';
-export { resolveParentSessionId, resolveClusterSessionId } from './streamRowSession';
 export { extractActionTarget } from './streamRowActionTarget';

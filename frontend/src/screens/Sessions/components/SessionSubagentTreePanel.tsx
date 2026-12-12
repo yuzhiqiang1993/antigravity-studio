@@ -13,7 +13,6 @@ import { formatDuration, formatTokensCompact } from '../../../utils/format';
 export interface SessionSubagentTreePanelProps {
   sessionId: string;
   activeSubagentCount?: number;
-  onCopySubagentId?: (id: string) => void;
 }
 
 function formatUsd(usd?: number): string {
@@ -26,7 +25,6 @@ function formatUsd(usd?: number): string {
 export const SessionSubagentTreePanel: React.FC<SessionSubagentTreePanelProps> = ({
   sessionId,
   activeSubagentCount = 0,
-  onCopySubagentId,
 }) => {
   const { t } = useTranslation();
   const [tree, setTree] = useState<SessionSubagentTree | null>(null);
@@ -93,7 +91,7 @@ export const SessionSubagentTreePanel: React.FC<SessionSubagentTreePanelProps> =
           <SubagentBreakdownHeader tree={tree} refreshing={loading} onRefresh={() => void loadTree()} />
           <div className="flex flex-col gap-1.5">
             {tree.nodes.map((node) => (
-              <SubagentTreeNodeRow key={node.id} node={node} onCopyId={onCopySubagentId} />
+              <SubagentTreeNodeRow key={node.id} node={node} />
             ))}
           </div>
         </div>
@@ -160,12 +158,9 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
   );
 };
 
-const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id: string) => void }> = ({
-  node,
-  onCopyId,
-}) => {
+const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode }> = ({ node }) => {
   const { t } = useTranslation();
-  const { copiedKey, markCopied, triggerCopy } = useCopyFeedback<'id'>(1200);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'id'>(1200);
   const copied = copiedKey === 'id';
   const indentPx = Math.max(0, Math.min(node.depth - 1, 5)) * 16;
   const title = node.role?.trim() || node.type_name?.trim() || node.id.slice(0, 8);
@@ -175,15 +170,6 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id:
   const isRewritten = Boolean(node.policy_match && requestedModel && actualModel
     && node.requested_model_id !== node.model_id && requestedModel !== actualModel);
   const statusBadge = resolveSubagentStatusBadge(node.status, node.action_label, t);
-
-  const handleCopy = () => {
-    if (onCopyId) {
-      onCopyId(node.id);
-      markCopied('id');
-    } else {
-      void triggerCopy('id', node.id);
-    }
-  };
 
   return (
     <div
@@ -211,7 +197,7 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode; onCopyId?: (id:
           <StatusBadge variant={statusBadge.variant} label={statusBadge.label} ping={node.status === 'streaming'} size="sm" />
           <button
             type="button"
-            onClick={handleCopy}
+            onClick={() => void triggerCopy('id', node.id)}
             title={node.id}
             className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 font-mono text-[10px] text-[var(--studio-text-muted)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] hover:text-[var(--md-sys-color-on-surface)]"
           >

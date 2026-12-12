@@ -1,10 +1,9 @@
-import React, { useEffect, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useCallback, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { buildStreamRowFromActivityLog, buildStreamRowFromTickerDispatch } from '../../../components/activity/ActivityStreamRow';
 import { ActivityClusterList } from '../../../components/activity/ActivityClusterList';
 import { ActivityEmptyState, ActivityLoadErrorBanner } from './ActivitySummaryStrip';
 import type { ActivityLog } from '../../../types';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../../hooks/useSmoothListMotion';
 import { useActivitySessionMaps } from '../../../hooks/useActivitySessionMaps';
@@ -13,7 +12,6 @@ import { useConfigStore } from '../../../stores/useConfigStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useActivityViewStore } from '../../../stores/useActivityViewStore';
-import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
 import { type ActivityLogsQuery } from '../hooks/useActivityLogsQuery';
 import { type ActivityListMode, type ActivityListDensity } from '../../../domain/activity/activityCluster';
 import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
@@ -111,20 +109,6 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
   return { streamLabels, clusterEntries, handleSelectLogByKey };
 }
 
-function useSessionCopy(en: boolean) {
-  const { copiedKey: copiedId, markCopied } = useCopyFeedback<string>(1500);
-  const handleCopy = useCallback(
-    (sessionId: string, e: React.MouseEvent) => {
-      e.stopPropagation();
-      void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
-        if (ok) markCopied(sessionId);
-      });
-    },
-    [en, markCopied]
-  );
-  return { copiedId, handleCopy };
-}
-
 function useLogListScroll(data: ActivityLogsQuery, autoScroll: boolean, listMode: ActivityListMode, density: ActivityListDensity) {
   const {
     logs,
@@ -182,7 +166,6 @@ export function ActivityResults(props: ResultsProps) {
   const en = language === 'en-US';
   const density = useActivityViewStore((st) => st.density);
   const listMode = useActivityViewStore((st) => st.activityListMode);
-  const { copiedId, handleCopy } = useSessionCopy(en);
   const { streamLabels, clusterEntries, handleSelectLogByKey } = useStreamEntries(props);
   const { listTopRef, listContainerRef, scrollContainerRef } = useLogListScroll(data, autoScroll, listMode, density);
   return (
@@ -215,10 +198,8 @@ export function ActivityResults(props: ResultsProps) {
               mode={listMode}
               density={density}
               searchTerm={searchTerm}
-              copiedSessionId={copiedId}
               labels={streamLabels}
               onSelectEntry={handleSelectLogByKey}
-              onCopySessionId={handleCopy}
             />
           </div>
         </div>

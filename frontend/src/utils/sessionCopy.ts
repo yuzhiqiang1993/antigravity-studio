@@ -1,5 +1,4 @@
 import { useSessionStore } from '../stores/useSessionStore';
-import { copyTextToClipboard } from './clipboard';
 
 /** 优先使用给定路径，再尝试从会话索引取值；找不到路径时只复制 ID。 */
 export function formatSessionCopyText(sessionId: string, explicitPath?: string): string {
@@ -22,25 +21,4 @@ export function formatSessionCopyText(sessionId: string, explicitPath?: string):
     return `${trimmed} (路径: ${baseDir}${trimmed})`;
   }
   return trimmed;
-}
-
-/**
- * 统一复制会话 ID（及归属目录路径）到剪贴板，供会话卡片、中枢拓扑栏与调用日志共同复用。
- */
-export async function copySessionIdToClipboard(
-  sessionId: string,
-  options?: {
-    explicitPath?: string;
-    en?: boolean;
-    notifySuccess?: boolean;
-  },
-): Promise<boolean> {
-  const copyText = formatSessionCopyText(sessionId, options?.explicitPath);
-  const successNotice =
-    options?.notifySuccess === false
-      ? undefined
-      : options?.en
-        ? 'Session ID and path copied to clipboard'
-        : '已复制会话 ID 与路径到剪贴板';
-  return copyTextToClipboard(copyText, successNotice);
 }
