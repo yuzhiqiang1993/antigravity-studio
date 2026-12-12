@@ -27,6 +27,8 @@ const (
 	// ScopedMaxConnsPerHost 单宿主最大并发连接数（对齐 maxRequestsPerHost = 8）。
 	ScopedMaxConnsPerHost = 8
 
+	registryTCPKeepAlive = 30 * time.Second
+
 	// ConnectTimeout 连接超时，api 与 gateway 一致。
 	ConnectTimeout = 15 * time.Second
 	// APITimeout 控制面与短任务的单次请求总超时（含连接及读取）。
@@ -68,9 +70,7 @@ func NewRegistry() *Registry {
 		gatewayClients: map[string]*http.Client{},
 		transports:     map[string]*http.Transport{},
 	}
-	r.globalTransport = r.buildGlobalTransport()
-	r.apiClient = &http.Client{Timeout: APITimeout, Transport: r.globalTransport}
-	r.gatewayClient = &http.Client{Timeout: GatewayTimeout, Transport: r.globalTransport}
+	r.resetGlobalClients()
 	return r
 }
 
@@ -132,10 +132,8 @@ func (r *Registry) IsSelfGatewayURL(rawURL string) bool {
 func (r *Registry) InvalidateGlobalPool() {
 	r.mu.Lock()
 	old := r.globalTransport
-	r.globalTransport = r.buildGlobalTransport()
 	// 已交给调用方的客户端保持不变，避免与在途 Do 并发读写 Transport。
-	r.apiClient = &http.Client{Timeout: APITimeout, Transport: r.globalTransport}
-	r.gatewayClient = &http.Client{Timeout: GatewayTimeout, Transport: r.globalTransport}
+	r.resetGlobalClients()
 	var stale []*http.Transport
 	for key, tr := range r.transports {
 		if strings.HasSuffix(key, "|global") {
@@ -154,31 +152,31 @@ func (r *Registry) InvalidateGlobalPool() {
 	closeIdleTransports(stale)
 }
 
-func defaultHTTP2Config() *http.HTTP2Config {
-	return &http.HTTP2Config{
-		SendPingTimeout:  ScopedGatewayPingInterval,
-		PingTimeout:      ScopedGatewayPingTimeout,
-		WriteByteTimeout: ConnectTimeout,
+// 各池使用相同的连接与 HTTP/2 保活策略，但每次构造独立的 Transport。
+func newRegistryTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport {
+	return &http.Transport{
+		Proxy:               proxy,
+		DialContext:         (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: registryTCPKeepAlive}).DialContext,
+		TLSHandshakeTimeout: ConnectTimeout,
+		ForceAttemptHTTP2:   true,
+		HTTP2: &http.HTTP2Config{
+			SendPingTimeout:  ScopedGatewayPingInterval,
+			PingTimeout:      ScopedGatewayPingTimeout,
+			WriteByteTimeout: ConnectTimeout,
+		},
 	}
 }
 
-// buildGlobalTransport 共享 Transport，参数对齐 `StudioHttpClientFactory` 的共享池。
-//
-// Proxy 走动态选路：未配置出站代理时等价于 `http.ProxyFromEnvironment`，
-// 配置了 auto/system/manual 时按 Studio 设置下发。
-func (r *Registry) buildGlobalTransport() *http.Transport {
-	return &http.Transport{
-		Proxy:                 r.globalProxyFunc(),
-		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:          ScopedPoolMaxIdleConns,
-		MaxIdleConnsPerHost:   ScopedMaxConnsPerHost,
-		MaxConnsPerHost:       ScopedMaxConnsPerHost,
-		IdleConnTimeout:       ScopedPoolKeepAlive,
-		TLSHandshakeTimeout:   ConnectTimeout,
-		ResponseHeaderTimeout: 0,
-		ForceAttemptHTTP2:     true,
-		HTTP2:                 defaultHTTP2Config(),
-	}
+// resetGlobalClients 在初始化或持有写锁时替换全局客户端。两种超时共用同一个动态选路连接池。
+func (r *Registry) resetGlobalClients() {
+	tr := newRegistryTransport(r.globalProxyFunc())
+	tr.MaxIdleConns = ScopedPoolMaxIdleConns
+	tr.MaxIdleConnsPerHost = ScopedMaxConnsPerHost
+	tr.MaxConnsPerHost = ScopedMaxConnsPerHost
+	tr.IdleConnTimeout = ScopedPoolKeepAlive
+	r.globalTransport = tr
+	r.apiClient = &http.Client{Timeout: APITimeout, Transport: tr}
+	r.gatewayClient = &http.Client{Timeout: GatewayTimeout, Transport: tr}
 }
 
 // globalProxyFunc 返回全局出站代理的动态选路函数。
@@ -245,19 +243,13 @@ func (r *Registry) NewEphemeralAPIClient(timeout time.Duration) (*http.Client, f
 	if r == nil {
 		return newAutoProxyClient(timeout)
 	}
-	tr := &http.Transport{
-		Proxy:                 r.globalProxyFunc(),
-		DialContext:           (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:          2,
-		MaxIdleConnsPerHost:   1,
-		MaxConnsPerHost:       2,
-		IdleConnTimeout:       30 * time.Second,
-		TLSHandshakeTimeout:   ConnectTimeout,
-		TLSClientConfig:       isolatedAccountTLSConfig(),
-		ForceAttemptHTTP2:     true,
-		HTTP2:                 defaultHTTP2Config(),
-		ResponseHeaderTimeout: timeout,
-	}
+	tr := newRegistryTransport(r.globalProxyFunc())
+	tr.MaxIdleConns = 2
+	tr.MaxIdleConnsPerHost = 1
+	tr.MaxConnsPerHost = 2
+	tr.IdleConnTimeout = 30 * time.Second
+	tr.TLSClientConfig = isolatedAccountTLSConfig()
+	tr.ResponseHeaderTimeout = timeout
 	return &http.Client{Timeout: timeout, Transport: tr}, tr.CloseIdleConnections
 }
 
@@ -381,18 +373,12 @@ func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConf
 	if !isGlobal && cfg != nil {
 		proxyFn = r.scopedProxyFunc(cfg)
 	}
-	transport := &http.Transport{
-		Proxy:               proxyFn,
-		DialContext:         (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:        8,
-		MaxIdleConnsPerHost: 2,
-		MaxConnsPerHost:     4,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: ConnectTimeout,
-		TLSClientConfig:     isolatedAccountTLSConfig(),
-		ForceAttemptHTTP2:   true,
-		HTTP2:               defaultHTTP2Config(),
-	}
+	transport := newRegistryTransport(proxyFn)
+	transport.MaxIdleConns = 8
+	transport.MaxIdleConnsPerHost = 2
+	transport.MaxConnsPerHost = 4
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.TLSClientConfig = isolatedAccountTLSConfig()
 	if isStreaming {
 		transport.IdleConnTimeout = ScopedGatewayPingInterval * 3
 	}
