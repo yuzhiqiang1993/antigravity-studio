@@ -208,12 +208,38 @@ type OutboundProxyInspection struct {
 	DirectEnabled    bool                   `json:"direct_enabled"`
 }
 
+const (
+	DefaultQuotaActiveIntervalSeconds     = 60
+	DefaultQuotaBackgroundIntervalSeconds = 1800
+	DefaultCandidateMinPercent            = 5
+	DefaultRateLimitCooldownSeconds       = 60
+)
+
 type AccountPoolRelayConfig struct {
 	Enabled                  bool                     `json:"enabled"`
 	Strategy                 AccountSelectionStrategy `json:"strategy"`
 	ExcludedAccountIDs       []string                 `json:"excluded_account_ids"`
 	CandidateMinPercent      int                      `json:"candidate_min_percent"`
 	RateLimitCooldownSeconds int                      `json:"rate_limit_cooldown_seconds"`
+}
+
+// DefaultAccountPoolRelayConfig 用于新配置；读取旧配置时保留显式关闭的调度开关。
+func DefaultAccountPoolRelayConfig() AccountPoolRelayConfig {
+	return AccountPoolRelayConfig{
+		Enabled:                  true,
+		Strategy:                 StrategyFailoverRelay,
+		ExcludedAccountIDs:       []string{},
+		CandidateMinPercent:      DefaultCandidateMinPercent,
+		RateLimitCooldownSeconds: DefaultRateLimitCooldownSeconds,
+	}
+}
+
+// EffectiveCandidateMinPercent 只回填旧配置缺失的下限，超过 100 的输入仍由配置校验拒绝。
+func EffectiveCandidateMinPercent(percent int) int {
+	if percent < 1 {
+		return DefaultCandidateMinPercent
+	}
+	return percent
 }
 
 // NormalizeAccountPoolRelayConfig 将旧配置的缺省值归一化为运行时规范值。
@@ -228,14 +254,12 @@ func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRel
 	default:
 		return cfg, fmt.Errorf("unsupported account pool strategy: %q", cfg.Strategy)
 	}
-	if cfg.CandidateMinPercent < 1 {
-		cfg.CandidateMinPercent = 5
-	}
+	cfg.CandidateMinPercent = EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	if cfg.CandidateMinPercent > 100 {
 		return cfg, fmt.Errorf("candidate quota threshold must not exceed 100%%")
 	}
 	if cfg.RateLimitCooldownSeconds <= 0 {
-		cfg.RateLimitCooldownSeconds = 60
+		cfg.RateLimitCooldownSeconds = DefaultRateLimitCooldownSeconds
 	}
 	if int64(cfg.RateLimitCooldownSeconds) > int64((1<<63-1)/time.Second) {
 		return cfg, fmt.Errorf("rate limit cooldown exceeds the supported duration")
