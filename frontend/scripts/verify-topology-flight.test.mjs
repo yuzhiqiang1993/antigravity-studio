@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
+import { Palettes } from '../src/theme/palettes.ts';
+import { hostReturnColor } from '../src/screens/Overview/components/hostTheme.ts';
 import { hasDeliveredReply, isPhaseInFlight, isZeroPoint, ZERO_POINT } from '../src/domain/topology/types.ts';
 
 // Run the actual geometry, flight engine and canvas with a deterministic clock.
@@ -138,7 +140,7 @@ function setup(component = 'TopologyCanvas') {
     MutationObserver: Observer, ResizeObserver: Observer, Path2D,
     performance: { now: () => now }, Date: { now: () => now },
     ZERO_POINT, isZeroPoint, isPhaseInFlight, hasDeliveredReply,
-    hostTopologyColors: () => ({ returnPipe: '#0284C7' }),
+    hostReturnColor, Palettes,
     lightenColor: (color) => color,
   };
   dependencies.useLayoutEffect = dependencies.useEffect;
