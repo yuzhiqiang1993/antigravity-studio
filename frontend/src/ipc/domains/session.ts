@@ -23,14 +23,18 @@ export type SessionWorkspaceSyncStatus = Pick<
 
 export type { SessionWorkspaceMoveResult };
 
-function requireSessionWorkspaceSyncStatus(value: unknown, method: string): SessionWorkspaceSyncStatus {
-  const status = value as SessionWorkspaceSyncStatus | null;
-  if (!status || ![status.synced_hosts, status.pending_hosts, status.warnings].every(
-    (items) => Array.isArray(items) && items.every((item) => typeof item === "string")
-  )) {
-    throw new Error(`${method}: invalid response`);
-  }
-  return status;
+function sessionQueryPayload(filter: SessionQueryFilter): SessionFilter {
+  return {
+    query: filter.query ?? '',
+    source_type: filter.source_type ?? undefined,
+    selected_workspace: filter.selected_workspace ?? undefined,
+    group_by_path: filter.group_by_path ?? false,
+    sort_order: filter.sort_order ?? 'recent',
+  };
+}
+
+function isStringList(items: unknown): items is string[] {
+  return Array.isArray(items) && items.every((item) => typeof item === 'string');
 }
 
 const titleGenerationInFlight = new Map<string, Promise<string[]>>();
@@ -46,25 +50,11 @@ export const sessionApi = {
 
   // Sessions Roaming
   getSessions: async (filter: SessionQueryFilter = {}): Promise<SessionItem[]> => {
-    const payload = {
-      query: filter.query ?? '',
-      source_type: filter.source_type ?? undefined,
-      selected_workspace: filter.selected_workspace ?? undefined,
-      group_by_path: filter.group_by_path ?? false,
-      sort_order: filter.sort_order ?? 'recent',
-    };
-    return (await StudioService.getSessions(payload)) || [];
+    return (await StudioService.getSessions(sessionQueryPayload(filter))) || [];
   },
 
   getSessionsWithStatus: async (filter: SessionQueryFilter = {}): Promise<SessionsWithStatus> => {
-    const payload = {
-      query: filter.query ?? '',
-      source_type: filter.source_type ?? undefined,
-      selected_workspace: filter.selected_workspace ?? undefined,
-      group_by_path: filter.group_by_path ?? false,
-      sort_order: filter.sort_order ?? 'recent',
-    };
-    const result = await StudioService.getSessionsWithStatus(payload);
+    const result = await StudioService.getSessionsWithStatus(sessionQueryPayload(filter));
     if (!result || !Array.isArray(result.items) || typeof result.source_detection_incomplete !== 'boolean') {
       throw new Error('StudioService.GetSessionsWithStatus: invalid response');
     }
@@ -113,11 +103,17 @@ export const sessionApi = {
 
   moveSessionWorkspace: async (sessionId: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult> => {
     const result = await StudioService.moveSessionWorkspaceWithStatus(sessionId, newWorkspace);
-    const status = requireSessionWorkspaceSyncStatus(result, 'StudioService.MoveSessionWorkspaceWithStatus');
-    if (!result || typeof result.workspace !== 'string' || typeof result.project_id !== 'string') {
+    if (
+      !result ||
+      !isStringList(result.synced_hosts) ||
+      !isStringList(result.pending_hosts) ||
+      !isStringList(result.warnings) ||
+      typeof result.workspace !== 'string' ||
+      typeof result.project_id !== 'string'
+    ) {
       throw new Error('StudioService.MoveSessionWorkspaceWithStatus: invalid response');
     }
-    return { ...status, workspace: result.workspace, project_id: result.project_id };
+    return { ...result };
   },
 
   togglePinSession: async (sessionId: string) => {
