@@ -185,14 +185,17 @@ func (p *ProtobufCodec) CreateOAuthInfo(accessToken, refreshToken string, expiry
 
 // CreateUnifiedStateEntry 构造统一状态封装体 (返回 Base64 编码的最终 Topic 字符串)
 func (p *ProtobufCodec) CreateUnifiedStateEntry(sentinelKey string, payload []byte) string {
-	base64Payload := base64.StdEncoding.EncodeToString(payload)
+	topic := p.encodeUnifiedStateEntry(sentinelKey, base64.StdEncoding.EncodeToString(payload))
+	return base64.StdEncoding.EncodeToString(topic)
+}
+
+func (p *ProtobufCodec) encodeUnifiedStateEntry(sentinelKey, base64Payload string) []byte {
 	row := p.EncodeStringField(1, base64Payload)
 	var dataEntry []byte
 	dataEntry = append(dataEntry, p.EncodeStringField(1, sentinelKey)...)
 	dataEntry = append(dataEntry, p.EncodeLengthDelimited(2, row)...)
 
-	topic := p.EncodeLengthDelimited(1, dataEntry)
-	return base64.StdEncoding.EncodeToString(topic)
+	return p.EncodeLengthDelimited(1, dataEntry)
 }
 
 // forEachUnifiedEntryPayload 解码 UnifiedStateSync Base64 主题串并遍历匹配 sentinelKey 的内层载荷字段。
