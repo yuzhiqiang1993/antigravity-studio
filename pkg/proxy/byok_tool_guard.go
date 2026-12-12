@@ -421,7 +421,7 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 	if err != nil {
 		return nil, 0, err
 	}
-	nextBody = p.server.stripCachedUnsupportedBYOKParams(p.route.Provider.ID, p.exec.TargetUpstreamModelID, nextBody)
+	nextBody = p.server.stripCachedUnsupportedBYOKParams(p.route.Provider, p.exec.TargetUpstreamModelID, nextBody)
 	nextResp, sendErr := p.doSendUpstreamWithStream(nextBody, stream)
 	if sendErr != nil {
 		source := "UPSTREAM_TRANSPORT"
