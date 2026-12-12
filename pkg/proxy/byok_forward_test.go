@@ -238,6 +238,63 @@ func TestBYOKForwardingAndAttribution(t *testing.T) {
 	}
 }
 
+func TestCLIGatewayCompressionAndActivity(t *testing.T) {
+	const ua = "antigravity/cli/1.5.30 (aidev_client; os_type=darwin; auth_method=gateway)"
+	const endpoint = "/v1beta/models/studio-custom-model:streamGenerateContent"
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tokens := 1000
+		if calls.Add(1) == 1 {
+			tokens = 90000
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: "+`{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":%d,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":0}}}`+"\n\ndata: [DONE]\n\n", tokens)
+	}))
+	defer upstream.Close()
+	cfg, _, activities, server := newSandboxServer(t)
+	configureProvider(t, cfg, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	if err := cfg.Update(func(c *model.AppConfig) error {
+		window, output := int64(256000), int64(128000)
+		b := &c.ProviderModelBindings[0]
+		b.TokenLimits = model.ModelTokenLimits{ContextWindow: &window, InputTokenLimit: &window, OutputTokenLimit: &output}
+		b.CompressionPolicy = &model.ModelCompressionPolicy{Enabled: true, MaxTokenLimit: 90000, MaxOutputTokens: 16384, TokenThreshold: 50000}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	port := startProxy(t, server)
+	for client, want := range map[string]int{ua: 218000, "other": 256000} {
+		_, raw := requestJSON(t, http.MethodGet, proxyURL(port, "/v1beta/models"), "", map[string]string{"User-Agent": client})
+		var got struct {
+			Models []struct{ InputTokenLimit, OutputTokenLimit, ContextWindow int }
+		}
+		if json.Unmarshal(raw, &got) != nil || len(got.Models) != 1 || got.Models[0].InputTokenLimit != want ||
+			got.Models[0].OutputTokenLimit != 128000 || got.Models[0].ContextWindow != 256000 {
+			t.Fatalf("model limits for %q: %+v", client, got)
+		}
+	}
+	const summary = "You have been working on the task ... Write a continuation summary. Wrap your response in <summary></summary> tags."
+	for _, prompt := range []string{"<USER_REQUEST>" + summary + "</USER_REQUEST>", summary, "<CONTEXT_SUMMARY>ok</CONTEXT_SUMMARY>"} {
+		body := fmt.Sprintf(`{"session_id":"gateway-session","contents":[{"role":"user","parts":[{"text":%q}]}]}`, prompt)
+		resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, endpoint), body, map[string]string{"User-Agent": ua})
+		if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), "[DONE]") || !strings.Contains(string(raw), "finishReason") {
+			t.Fatalf("CLI expects only Gemini JSON frames: %d %s", resp.StatusCode, raw)
+		}
+	}
+	row := waitActivity(t, activities, func(l model.ActivityLog) bool {
+		return l.StatusCode == 200 && l.CompressionState != nil && *l.CompressionState == "compressed"
+	})
+	if row.ExtraMetadataJSON == nil || row.CacheReadTokens == nil || *row.CacheReadTokens != 0 {
+		t.Fatalf("missing metrics: %+v", row)
+	}
+	meta := *row.ExtraMetadataJSON
+	for _, field := range []string{`"context_limit":90000`, `"compression_before_tokens":90000`, `"compression_after_tokens":1000`, `"compression_before_estimated":true`, `"reset_reason":"history_reset"`} {
+		if !strings.Contains(meta, field) {
+			t.Fatalf("missing %s in %s", field, meta)
+		}
+	}
+}
+
 func TestBYOKPendingActivityHasRequestIdentity(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

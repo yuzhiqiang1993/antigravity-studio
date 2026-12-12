@@ -3,7 +3,7 @@ import type { ActivityLog } from '../../types';
 import { formatCompactTokens } from '../../domain/model/contextWindow';
 import { ContextUsageCardBody } from '../shared/ContextUsageIndicator';
 import { TEXT_TERTIARY, formatTokens } from '../../domain/activity/activityDetailHelpers';
-import { SectionCard, MetricTile } from './ActivityDetailPrimitives';
+import { SectionCard, MetricTile, DetailRow } from './ActivityDetailPrimitives';
 import { type resolveActivityTokenMetrics } from '../../domain/activity/activityDetailHelpers';
 
 /** 4. Token 消耗明细板块 */
@@ -52,6 +52,12 @@ export const ActivityTokenSection: React.FC<{
       {resolvedContextUsage && (
         <div className="mt-2 pt-3 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
           <ContextUsageCardBody usage={resolvedContextUsage} embedded />
+          {!!resolvedContextUsage.compressionThreshold && (
+            <DetailRow
+              name={label('policyCheckpoint', '压缩预备线')}
+              value={formatTokens(resolvedContextUsage.compressionThreshold)}
+            />
+          )}
         </div>
       )}
       {(log.reasoning_tokens != null ||
@@ -66,7 +72,9 @@ export const ActivityTokenSection: React.FC<{
           />
           <MetricTile
             label={label('activityDetailCacheReadTokens', '缓存读取 (Read)')}
-            value={formatTokens(log.cache_read_tokens)}
+            value={log.cache_read_tokens == null && !log.is_official_passthrough
+              ? label('activityCacheUnreported', '上游未回报')
+              : formatTokens(log.cache_read_tokens)}
           />
           {log.cache_write_tokens != null && (
             <MetricTile label={label('activityCacheWriteLabel', '缓存写入')} value={formatTokens(log.cache_write_tokens)} />

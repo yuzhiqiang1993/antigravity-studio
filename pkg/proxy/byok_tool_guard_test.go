@@ -139,6 +139,9 @@ func TestToolGuardContinuationDelivery(t *testing.T) {
 					t.Fatalf("sends=%d commits=%d status=%d/%d body=%s", sends, w.commits, status, w.Code, w.Body.String())
 				}
 				if mode == "success" {
+					if m.ContextTokens() != 7 || m.UsageReports != 2 {
+						t.Fatalf("latest context=%d reports=%d", m.ContextTokens(), m.UsageReports)
+					}
 					if status != 200 || !m.UsageComplete || m.InputTokens != 18 || m.OutputTokens != 5 || m.TotalTokens != 23 || m.UpstreamUsage == nil || m.UpstreamUsage.InputTokens == nil || *m.UpstreamUsage.InputTokens != 18 || !strings.Contains(w.Body.String(), `"totalTokenCount":23`) || !strings.Contains(w.Body.String(), "fixed") || strings.Contains(w.Body.String(), "forbidden") {
 						t.Fatalf("metrics=%+v body=%s", m, w.Body.String())
 					}

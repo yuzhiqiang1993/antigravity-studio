@@ -3,7 +3,7 @@ import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import { HOST_DISPLAY_NAME } from '../topology/topologyTypes';
 import { resolveLogModelLabel } from '../topology/modelIdentity';
 import { resolveModelContextProfile } from '../model/contextWindow';
-import { parseContextBreakdownFromMetadata } from '../model/contextBreakdown';
+import { parseContextBreakdownFromMetadata, recordedContextProfile } from '../model/contextBreakdown';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { isTabAutocompleteModel, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
@@ -139,7 +139,8 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   const modelDisplay = resolveLogModelLabel(log, modelConfig) || (en ? 'Unknown model' : '未知模型');
   const modelRoute = activityModelRoute(log, modelConfig);
   const tokenTotal = activityTotalTokens(log);
-  const ctxTokens = activityContextTokens(log);
+  const contextBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
+  const ctxTokens = contextBreakdown?.total_tokens || activityContextTokens(log);
   const genTps = activityGenerationTps(log);
   const speedEstimated = genTps != null ? isActivitySpeedEstimated(log) : false;
   const endToEndTps = activityThroughputTps(log);
@@ -220,9 +221,9 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 
     contextTokens: ctxTokens,
     contextLimitProfile: ctxTokens != null && ctxTokens > 0
-      ? resolveModelContextProfile([modelRoute.response, modelRoute.upstream, log.model_id], modelConfig, officialCatalog)
+      ? recordedContextProfile(contextBreakdown) ?? resolveModelContextProfile([modelRoute.response, modelRoute.upstream, log.model_id], modelConfig, officialCatalog)
       : undefined,
-    contextBreakdown: parseContextBreakdownFromMetadata(log.extra_metadata_json),
+    contextBreakdown,
 
     tokensPerSecond: genTps,
     isSpeedEstimated: speedEstimated,

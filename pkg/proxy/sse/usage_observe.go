@@ -222,14 +222,25 @@ func (m *SSEMetrics) AddPreviousUsage(previous *SSEMetrics) {
 	if previous == nil {
 		return
 	}
+	current := m.ContextTokens()
+	m.lastTurnContext = &current
 	m.InputTokens += previous.InputTokens
 	m.OutputTokens += previous.OutputTokens
 	m.CacheReadTokens += previous.CacheReadTokens
 	m.CacheWriteTokens += previous.CacheWriteTokens
 	m.ReasoningTokens += previous.ReasoningTokens
 	m.TotalTokens += previous.TotalTokens
+	m.UsageReports += previous.UsageReports
 	m.UpstreamUsage = sumTurnUsage(previous.UpstreamUsage, m.UpstreamUsage, int64(m.TotalTokens))
 	m.UsageComplete = m.UsageComplete && previous.UsageComplete
+}
+
+// ContextTokens 返回最新一轮的输入水位，计费字段仍累加所有纠偏轮次。
+func (m *SSEMetrics) ContextTokens() int64 {
+	if m.lastTurnContext != nil {
+		return *m.lastTurnContext
+	}
+	return int64(m.InputTokens) + int64(m.CacheReadTokens) + int64(m.CacheWriteTokens)
 }
 
 func sumTurnUsage(a, b *codec.NeutralUsage, total int64) *codec.NeutralUsage {
@@ -264,6 +275,13 @@ func sumTurnUsage(a, b *codec.NeutralUsage, total int64) *codec.NeutralUsage {
 	}
 }
 
+func (o *DefaultStreamObserver) usageReportCount() int {
+	if u := o.usage; u != nil && (u.InputTokens != nil || u.OutputTokens != nil || u.TotalTokens != nil) {
+		return 1
+	}
+	return 0
+}
+
 // ApplyUsage 将流观测器的累计用量回填至 SSEMetrics。
 func (o *DefaultStreamObserver) ApplyUsage(metrics *SSEMetrics, complete bool) *SSEMetrics {
 	return o.ApplyUsageWithSpeed(metrics, nil, complete)
@@ -275,6 +293,7 @@ func (o *DefaultStreamObserver) ApplyUsageWithSpeed(metrics *SSEMetrics, speed *
 		metrics = &SSEMetrics{}
 	}
 	metrics.UpstreamUsage = o.usage
+	metrics.UsageReports = o.usageReportCount()
 	metrics.ResponseID = o.responseID
 	metrics.ResponseError = metrics.ResponseError || o.responseError
 	metrics.UsageComplete = complete && o.usageComplete() && !metrics.ResponseError

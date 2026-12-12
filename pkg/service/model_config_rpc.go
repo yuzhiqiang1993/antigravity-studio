@@ -161,7 +161,7 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 
 	// 有窗口时按真实容量再收敛一次（1:1 对齐 resolveEffective）
 	if hasWindow {
-		if resolved := model.ResolveEffectiveCompressionPolicy(policy, binding.TokenLimits.ContextWindow, &output); resolved != nil {
+		if resolved := model.ResolveEffectiveCompressionPolicy(policy, binding.TokenLimits.ContextWindow, binding.TokenLimits.OutputTokenLimit); resolved != nil {
 			return resolved
 		}
 	}

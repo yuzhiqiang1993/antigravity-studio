@@ -556,6 +556,23 @@ func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 	}
 	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
 
+	// 旧策略超过主模型扣除最大输出后的可用窗口时，仅收敛下发值，保留原配置。
+	generationLimit := int64(128000)
+	binding.TokenLimits.OutputTokenLimit = &generationLimit
+	large := *defaultCompressionPolicyFor(binding)
+	large.MaxTokenLimit, large.TokenThreshold = 224000, 200000
+	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, &large); err != nil {
+		t.Fatal(err)
+	}
+	cfg = save()
+	if got := assignment(cfg); got != large {
+		t.Fatalf("existing custom policy overwritten: %+v", got)
+	}
+	effective := large
+	effective.MaxTokenLimit, effective.TokenThreshold = 128000, 111616
+	assertCatalog(cfg, effective)
+	binding.TokenLimits.OutputTokenLimit = nil
+
 	custom := *defaultCompressionPolicyFor(binding)
 	custom.TokenThreshold = 9000
 	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, &custom); err != nil {

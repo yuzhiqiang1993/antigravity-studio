@@ -216,7 +216,11 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 				route := &byok.BYOKRoute{Provider: model.Provider{ID: "provider", Protocol: tc.protocol}}
 				calls := 0
 				var nextBody []byte
-				resp, body := (&Server{}).executeBYOKWithRetries(req, original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, *byokSendError) {
+				resp, body := (&Server{}).executeBYOKWithRetries(req, original, []byte(tc.request), route, "model", "session", "scope", func(next []byte, reason string) (*http.Response, *byokSendError) {
+					want := map[string]string{"413": "historical_media", "signature": "thought_signature", "parameter": "unsupported_parameters"}
+					if reason != want[tc.name] {
+						t.Fatalf("retry reason = %q, want %q", reason, want[tc.name])
+					}
 					calls++
 					if !previous.closed {
 						t.Fatal("previous response body is still open when retry starts")

@@ -155,6 +155,7 @@ func (observer *DefaultStreamObserver) finishPassthrough(start time.Time, stream
 
 	return &SSEMetrics{
 		UpstreamUsage:               observer.usage,
+		UsageReports:                observer.usageReportCount(),
 		ResponseError:               observer.responseError,
 		ResponseID:                  observer.responseID,
 		UsageComplete:               observer.usageComplete() && streamErr == nil,

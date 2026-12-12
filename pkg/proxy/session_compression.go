@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	gatewayCheckpointSubtype      = "gateway_checkpoint"
 	sessionCompressionTTL         = 30 * time.Minute
 	maxTrackedCompressionSessions = 512
 )
@@ -22,6 +23,7 @@ type sessionContextSample struct {
 type pendingCompressionState struct {
 	logID        string
 	beforeTokens int64
+	estimated    bool
 	recordedAt   time.Time
 }
 
@@ -82,7 +84,7 @@ func sseMetricsContextAndOutputTokens(metrics *sse.SSEMetrics) (ctxTokens, outpu
 	if metrics == nil {
 		return 0, 0
 	}
-	ctxTokens = int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens)
+	ctxTokens = metrics.ContextTokens()
 	outputTokens = int64(metrics.OutputTokens)
 	return ctxTokens, outputTokens
 }
@@ -116,7 +118,7 @@ func (t *sessionCompressionTracker) record(
 		t.recordCompressionTaskLocked(metaMap, logID, purpose, sessionID, ctxTokens, outputTokens, success, now)
 		return nil
 	}
-	if isAuxTask || isSubagent || sessionID == "" || ctxTokens <= 0 {
+	if !success || isAuxTask || isSubagent || sessionID == "" || ctxTokens <= 0 {
 		return nil
 	}
 	t.lastCtx[sessionID] = sessionContextSample{ctxTokens: ctxTokens, updatedAt: now}
@@ -137,6 +139,9 @@ func (t *sessionCompressionTracker) record(
 	savedTokens := max(int64(0), pending.beforeTokens-ctxTokens)
 	metaMap["compression_just_happened"] = true
 	metaMap["compression_before_tokens"] = pending.beforeTokens
+	if pending.estimated {
+		metaMap["compression_before_estimated"] = true
+	}
 	metaMap["compression_after_tokens"] = ctxTokens
 	metaMap["compression_saved_tokens"] = savedTokens
 	if pending.logID == "" {
@@ -167,7 +172,8 @@ func (t *sessionCompressionTracker) recordCompressionTaskLocked(
 	}
 	beforeTokens := ctxTokens
 	beforeEstimated := false
-	if beforeTokens <= 0 && targetSession != "" {
+	// Gateway 摘要请求只带入选片段，不能用其输入量代替压缩前主会话的水位。
+	if (beforeTokens <= 0 || purpose.PurposeSubtype == gatewayCheckpointSubtype) && targetSession != "" {
 		if prev, ok := t.lastCtx[targetSession]; ok && now.Sub(prev.updatedAt) <= sessionCompressionTTL && prev.ctxTokens > 0 {
 			beforeTokens = prev.ctxTokens
 			beforeEstimated = true
@@ -186,6 +192,7 @@ func (t *sessionCompressionTracker) recordCompressionTaskLocked(
 		t.pending[targetSession] = &pendingCompressionState{
 			logID:        logID,
 			beforeTokens: beforeTokens,
+			estimated:    beforeEstimated,
 			recordedAt:   now,
 		}
 	}

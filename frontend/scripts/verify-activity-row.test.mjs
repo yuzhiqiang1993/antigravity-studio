@@ -244,6 +244,46 @@ test('prompt optimization remains a request record without diluting local main-s
   assert.equal(summary.overallAvgTps, 25);
 });
 
+test('BYOK activity keeps the request-time window and only renders known diagnostic fields', () => {
+  const theme = useThemeStore.getInitialState();
+  const previous = theme.language;
+  const request = log({
+    id: 'byok', timestamp: 1000, status_code: 200, model_id: 'example', path: '/v1/responses',
+    duration_ms: 100, input_tokens: 112000, reasoning_tokens: 0, retry_count: 1,
+    extra_metadata_json: JSON.stringify({
+      context_breakdown: { total_tokens: 112000, context_limit: 224000, compression_threshold: 200000,
+        physical_context_limit: 256000, limit_kind: 'custom_compression' },
+      byok_diagnostics: { post_attempts: 2, generations: 1, usage_reports: 1,
+        retry_reasons: ['unsupported_parameters', 'secret-marker'],
+        prefix: { matched: 2, compared: 3, tools_changed: true, reset_reason: 'secret-marker' } },
+    }),
+  });
+  const config = { provider_model_bindings: [{ binding_id: 'b', provider_model_id: 'example', token_limits: { context_window: 512000 } }] };
+  const row = buildStreamRowFromActivityLog({ log: request, en: false, isPrivacyMode: false, modelConfig: config });
+  assert.equal(row.contextLimitProfile.workingLimit, 224000);
+  const metrics = resolveActivityTokenMetrics(request, config, null, false);
+  assert.equal(metrics.contextUsagePercent, 50);
+  assert.equal(metrics.resolvedContextUsage.compressionThreshold, 200000);
+  assert.equal(metrics.cacheHitRate, null);
+  const scaffold = spyOn(dialogScaffold, 'StudioDialogScaffold').mockImplementation(({ children }) => children);
+  try {
+    for (const en of [false, true]) {
+      theme.language = en ? 'en-US' : 'zh-CN';
+      const dict = en ? EN_ACTIVITY : ZH_ACTIVITY;
+      const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
+        log: request, loadingPayload: false, isPrivacyMode: true, onClose() {},
+      }));
+      assert.ok(html.includes(dict.activityRetryParameters) && html.includes(dict.activityPrefixTools));
+      assert.ok(html.includes(dict.activityCacheUnreported));
+      assert.ok(html.includes('2/3') && html.includes('200,000'));
+      assert.ok(!html.includes('secret-marker') && !html.includes('undefined'));
+    }
+  } finally {
+    theme.language = previous;
+    scaffold.mockRestore();
+  }
+});
+
 test('prompt optimization details retain developer-only payloads and never claim the input was applied', () => {
   const configSnapshot = useConfigStore.getInitialState();
   const themeSnapshot = useThemeStore.getInitialState();

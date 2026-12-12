@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
+import { act } from 'react';
+import { createHookRenderer } from './react-hook-harness.mjs';
+import {
+  usePolicyInputs, usePolicyValues, usePolicyValidation, usePolicyInputChanges,
+} from '../src/screens/Models/dialogs/usePolicyDraft.ts';
 import {
   defaultForCustomModel,
   hasCompressionPolicyChanged,
+  resolveEffectivePolicy,
   resolveOfficialContextLimit,
   resolveThresholdSliderBounds,
 } from '../src/domain/model/policyUtils.ts';
@@ -10,6 +16,38 @@ import { mergeDiscoveredTokenLimit } from '../src/screens/Models/lib/configMappe
 import { resolveModelContextProfile } from '../src/domain/model/contextWindow.ts';
 import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/domain/model/contextBreakdown.ts';
 import { resolveGroupCatalogPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';
+
+const renderPolicy = createHookRenderer();
+
+test('policy editor applies the same output reserve to presets, token and percent inputs', async () => {
+  let draft;
+  function Editor(props) {
+    const inputs = usePolicyInputs(props);
+    const values = usePolicyValues(props, inputs);
+    draft = { ...usePolicyValidation(props, inputs, values), ...usePolicyInputChanges(props, inputs, values) };
+    return null;
+  }
+  await renderPolicy(Editor, { contextWindow: 320000, outputTokenLimit: 128000, isCustomModel: true });
+  assert.ok(draft.isValid);
+  assert.equal(draft.isPresetAvailable('K256'), false);
+  await act(() => draft.updateLimit('60%'));
+  assert.ok(draft.isValid);
+  await act(() => draft.updateLimit('192001'));
+  assert.ok(!draft.isValid && draft.validationError.includes('192,001') && draft.validationError.includes('192,000'));
+  await act(() => draft.updateLimit('192000'));
+  assert.ok(draft.isValid);
+  await act(() => draft.updateThreshold('175617'));
+  assert.equal(draft.isValid, false);
+});
+
+test('the main output bounds the working window and the summary reserve bounds the threshold', () => {
+  const policy = { ...defaultForCustomModel(256000, 128000), max_token_limit: 224000, token_threshold: 200000 };
+  assert.deepEqual(resolveEffectivePolicy(policy, 256000, 128000),
+    { ...policy, max_token_limit: 128000, token_threshold: 111616 });
+  assert.equal(defaultForCustomModel(256000, 160000).max_token_limit, 96000);
+  assert.deepEqual(resolveEffectivePolicy(policy, 200000, 8000),
+    { ...policy, max_token_limit: 192000, token_threshold: 184000, max_output_tokens: 8000 });
+});
 
 test('official context uses the catalog window instead of smaller maxTokens', () => {
   assert.equal(resolveOfficialContextLimit({ contextWindow: 10000, maxTokens: 2000, inputTokenLimit: 10000 }), 10000);

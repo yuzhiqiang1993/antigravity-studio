@@ -78,6 +78,7 @@ func ConvertStream(
 
 // ConvertStreamHooks 描述协议转换流期间的可选回调，允许上层复用单次 SSE 拆帧做实时观测，避免 TeeReader 二次解析。
 type ConvertStreamHooks struct {
+	GeminiJSONOnly     bool
 	OnChunk            func(tokens int, isFirst bool)
 	OnPayloadBytes     func(payload []byte)
 	OnDoneMarker       func()
@@ -136,6 +137,9 @@ func ConvertStreamWithHooks(
 		start = time.Now()
 	}
 	encoder := codec.NewDownstreamEncoder(downstream, cloudCode, modelID)
+	if gemini, ok := encoder.(*codec.GeminiStreamEncoder); ok {
+		gemini.JSONOnly = hooks.GeminiJSONOnly
+	}
 	c := conversionStream{
 		w: w, flusher: flusher, body: body,
 		providerProtocol: providerProtocol, downstream: downstream, start: start, hooks: hooks,

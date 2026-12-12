@@ -67,6 +67,16 @@ type byokForwardResult struct {
 	metrics      *sse.SSEMetrics
 	errorSource  *string
 	errorMessage *string
+	diagnostics  byokDiagnostics
+}
+
+// 一次下游调用可以包含兼容重试和多轮工具纠偏。这里只保留计数、固定原因和本地前缀状态。
+type byokDiagnostics struct {
+	PostAttempts int                      `json:"post_attempts"`
+	Generations  int                      `json:"generations"`
+	UsageReports int                      `json:"usage_reports"`
+	RetryReasons []string                 `json:"retry_reasons,omitempty"`
+	Prefix       *codec.PromptDiagnostics `json:"prefix,omitempty"`
 }
 
 type byokPipeline struct {
@@ -126,6 +136,13 @@ func (p *byokPipeline) run() byokForwardResult {
 	defer func() { sse.CloseReaderIfCloser(upstreamResp.Body) }()
 
 	p.deliverResponse(upstreamResp)
+	if p.result.metrics != nil {
+		p.result.diagnostics.UsageReports = p.result.metrics.UsageReports
+		if p.result.statusCode >= 200 && p.result.statusCode < 300 && p.result.errorSource == nil &&
+			!p.result.metrics.ResponseError && p.in.r.Context().Err() == nil {
+			p.promptDraft.Commit()
+		}
+	}
 	return p.result
 }
 
@@ -330,6 +347,13 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 	return true
 }
 
+func (p *byokPipeline) promptOptions() codec.PromptStabilityOptions {
+	return codec.PromptStabilityOptions{
+		Generation: p.promptGeneration, Enabled: true, SessionID: p.replaySessionID,
+		CatalogKey: fmt.Sprintf("%s:%x", p.downstream, p.replayScope),
+	}
+}
+
 // 阶段 3：解析服务账号鉴权、发送上游请求并执行被动降级重试（413 媒体剥离 / 思考签名清洗 / 不支持参数剔除）。
 func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 	client := p.server.generationHTTPClient(nil)
@@ -353,11 +377,11 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 	return upstreamResp, true
 }
 
-func (p *byokPipeline) doSendUpstream(bodyBytes []byte) (*http.Response, *byokSendError) {
-	return p.doSendUpstreamWithStream(bodyBytes, p.in.stream)
+func (p *byokPipeline) doSendUpstream(bodyBytes []byte, reason string) (*http.Response, *byokSendError) {
+	return p.doSendUpstreamWithStream(bodyBytes, p.in.stream, reason)
 }
 
-func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool) (*http.Response, *byokSendError) {
+func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, reason string) (*http.Response, *byokSendError) {
 	req, reqErr := http.NewRequestWithContext(p.in.r.Context(), http.MethodPost, p.upstreamURL, bytes.NewReader(bodyBytes))
 	if reqErr != nil {
 		return nil, &byokSendError{kind: upstreamErrRequestBuild, err: reqErr}
@@ -366,11 +390,26 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool) (
 		p.resolvedNotified = true
 		p.onResolved(p.route, p.exec, outgoingModelID(bodyBytes, req.URL.Path))
 	}
+	// 兼容重试可能已剥离媒体或签名，以实际发出的请求更新草稿。工具纠偏仍属于原轮次。
+	protocol := p.route.Provider.Protocol
+	if reason != "tool_correction" && p.replaySessionID != "" && !p.imageIntent &&
+		(!p.convertProtocol || protocol == model.ProtocolAnthropicMessages || protocol == model.ProtocolGeminiGenerateContent) {
+		p.promptDraft = p.server.promptStability.ObservePrefix(bodyBytes, p.promptOptions())
+	}
+	d := &p.result.diagnostics
+	d.PostAttempts++
+	d.Prefix = p.promptDraft.Diagnostics
+	if reason == "" || reason == "tool_correction" {
+		d.Generations++
+	}
+	if reason != "" {
+		d.RetryReasons = append(d.RetryReasons, reason)
+	}
 	return sendBYOKUpstreamRequest(p.client, p.in.r, req, p.route, stream, p.googleToken, p.in.prepared.sessionID, p.in.isAuxTask)
 }
 
 func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, bool) {
-	upstreamResp, sendErr := p.doSendUpstream(bodyBytes)
+	upstreamResp, sendErr := p.doSendUpstream(bodyBytes, "")
 	if sendErr == nil {
 		return upstreamResp, true
 	}

@@ -26,6 +26,7 @@ type byokActivity struct {
 	attribution    model.SessionAttribution
 	identity       *model.ActivityModelIdentity
 	weights        requestctx.ContextWeights
+	profile        requestctx.ModelContextProfile
 	metrics        *sse.SSEMetrics
 	phase          model.SessionFlowPhase
 }
@@ -39,6 +40,18 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 			a.attribution.RuntimeModelID = byokRoute.Variant.RuntimeModelID
 		}
 		a.attribution.ProviderName = strings.TrimSpace(byokRoute.Provider.Name)
+		// 在途和终态沿用本次路由的配置，避免请求中途修改压缩策略后重算历史水位。
+		a.profile = resolveModelContextProfile(nil, &cfg, nil, byokRoute)
+		if isCLIGeminiGateway(r) && byokRoute.Binding != nil {
+			if _, limit := byokRoute.Binding.TokenLimits.CLIGatewayWindow(a.profile.WorkingLimit); limit > 0 {
+				if limit < a.profile.WorkingLimit {
+					a.profile.LimitKind = requestctx.LimitKindOfficialCompression
+				}
+				a.profile.WorkingLimit = limit
+				// 此入口不消费独立预备线，不能把目录实验值当作已生效阈值。
+				a.profile.CompressionThreshold = 0
+			}
+		}
 	}
 	a.weights = requestctx.AnalyzeRequestContextWeights(bodyBytes)
 	if s.inFlightRegistry != nil {
@@ -61,7 +74,7 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 		})
 		s.inFlightRegistry.SetContextWeights(a.reqID, a.weights)
 		if isBYOK {
-			s.inFlightRegistry.SetContextProfile(a.reqID, s.ResolveBYOKModelContextProfile(byokRoute, a.attribution.UpstreamModelID, a.attribution.RuntimeModelID, a.attribution.RequestedModelID, modelID))
+			s.inFlightRegistry.SetContextProfile(a.reqID, a.profile)
 			s.inFlightRegistry.SetQuotaBadge(a.reqID, "BYOK")
 		} else if badge := s.resolveQuotaBadgeText("", "", modelID); badge != "" {
 			s.inFlightRegistry.SetQuotaBadge(a.reqID, badge)
@@ -88,9 +101,6 @@ func (a *byokActivity) observation() byokObservation {
 			a.attribution.ProviderName = strings.TrimSpace(route.Provider.Name)
 			a.identity = resolvedBYOKModelIdentity(route, exec, a.attribution.RequestedModelID)
 			a.identity.UpstreamModelID = nonEmptyString(upstreamModelID)
-			if registry := a.s.inFlightRegistry; registry != nil {
-				registry.SetContextProfile(a.reqID, a.contextProfile())
-			}
 			a.publish()
 		},
 		onResponseModel: func(modelID string) {
@@ -109,18 +119,13 @@ func (a *byokActivity) observation() byokObservation {
 	}
 }
 
-func (a *byokActivity) contextProfile() requestctx.ModelContextProfile {
-	v := a.attribution
-	return a.s.ResolveBYOKModelContextProfile(a.route, v.UpstreamModelID, v.RuntimeModelID, v.ResponseModelID, v.RequestedModelID, a.modelID)
-}
-
 func (a *byokActivity) complete() {
 	if a.s.inFlightRegistry != nil {
 		tokens := int64(0)
 		ctxTokens := int64(0)
 		if a.metrics != nil {
 			tokens = int64(a.metrics.TotalTokens)
-			ctxTokens = int64(a.metrics.InputTokens) + int64(a.metrics.CacheReadTokens) + int64(a.metrics.CacheWriteTokens)
+			ctxTokens = a.metrics.ContextTokens()
 		}
 		a.publish()
 		a.s.inFlightRegistry.UpdatePhase(a.reqID, a.phase, 0, 0)
@@ -178,12 +183,14 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 			Attribution:         a.attribution,
 			Identity:            a.identity,
 			ByokProviderName:    a.attribution.ProviderName,
+			ByokDiagnostics:     &forwardRes.diagnostics,
+			RetryCount:          len(forwardRes.diagnostics.RetryReasons),
 			StatusCode:          statusCode,
 			Metrics:             metrics,
 			UsageComplete:       upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil,
 			RequestSucceeded:    upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil && (metrics == nil || !metrics.ResponseError),
 			ContextWeights:      a.weights,
-			ContextProfile:      a.contextProfile(),
+			ContextProfile:      a.profile,
 			ErrorMessage:        errMsg,
 			ErrorSource:         errSrc,
 			ResponseErrorSource: responseErrorSource,

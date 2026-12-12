@@ -2,7 +2,7 @@ import type { ActivityLog, ActivityPayload, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
-import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../model/contextBreakdown';
+import { parseContextBreakdownFromMetadata, recordedContextProfile, resolveContextUsage } from '../model/contextBreakdown';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseModelIdentity } from '../topology/types';
 import {
@@ -198,6 +198,55 @@ export function parseActivityExtraMetadata(raw?: string | null): Record<string, 
   }
 }
 
+const retryLabels = new Map([
+  ['historical_media', 'activityRetryMedia'],
+  ['thought_signature', 'activityRetrySignature'],
+  ['unsupported_parameters', 'activityRetryParameters'],
+  ['tool_correction', 'activityRetryTool'],
+]);
+const resetLabels = new Map([
+  ['rewind', 'activityPrefixRewind'],
+  ['history_reset', 'activityPrefixReset'],
+  ['system_shift', 'activityPrefixSystemReset'],
+  ['update_limit', 'activityPrefixUpdateLimit'],
+  ['capability_changed', 'activityPrefixCapability'],
+]);
+
+/** 只展示已知的原因和计数，不渲染日志中的自由文本。 */
+export function resolveByokDiagnostics(raw: unknown, label: ActivityLabelLookup) {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  if (!count(d.post_attempts) || !d.post_attempts || !count(d.generations) || !count(d.usage_reports)) return null;
+  const attempts = label('activityByokCounts', '发送 $posts 次 · 生成 $rounds 轮 · 用量回报 $reports 次')
+    .replace('$posts', String(d.post_attempts))
+    .replace('$rounds', String(d.generations))
+    .replace('$reports', String(d.usage_reports));
+  const reasons: string[] = [];
+  if (Array.isArray(d.retry_reasons)) {
+    for (const reason of d.retry_reasons) {
+      const key = retryLabels.get(reason);
+      if (key) reasons.push(label(key, ''));
+    }
+  }
+  const changes: string[] = [];
+  if (d.prefix && typeof d.prefix === 'object') {
+    const p = d.prefix as Record<string, unknown>;
+    if (p.first === true) changes.push(label('activityPrefixFirst', '暂无上一轮记录'));
+    if (p.mode_changed === true) changes.push(label('activityPrefixMode', '模式切换'));
+    if (p.system_changed === true) changes.push(label('activityPrefixSystem', '系统指令变化'));
+    if (p.tools_changed === true) changes.push(label('activityPrefixTools', '工具声明或权限变化'));
+    if (p.shortened === true) changes.push(label('activityPrefixShorter', '历史缩短'));
+    const reset = typeof p.reset_reason === 'string' && resetLabels.get(p.reset_reason);
+    if (reset) changes.push(label(reset, ''));
+    if (count(p.matched) && count(p.compared) && p.compared > 0 && p.matched <= p.compared) {
+      changes.push(label('activityPrefixMatch', '历史前缀匹配 $matched/$compared 条')
+        .replace('$matched', String(p.matched)).replace('$compared', String(p.compared)));
+    }
+  }
+  return { attempts, reasons: reasons.join(' → '), prefix: changes.join(' · ') };
+}
+
 /** 计算缓存命中率：分母含缓存写入。 */
 export function calculateActivityCacheHitRate(log: ActivityLog): number | null {
   const inputTokens = log.input_tokens;
@@ -220,9 +269,10 @@ export function resolveActivityTokenMetrics(
 ) {
   const cost = activityCost(log, en);
   const displayTotalTokens = activityTotalTokens(log);
-  const displayContextTokens = activityContextTokens(log);
   const identity = parseModelIdentity(log.model_identity_json);
-  const contextProfile = resolveModelContextProfile(
+  const savedBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
+  const displayContextTokens = savedBreakdown?.total_tokens || activityContextTokens(log);
+  const contextProfile = recordedContextProfile(savedBreakdown) ?? resolveModelContextProfile(
     [
       identity?.variant_id,
       identity?.provider_model_id,
@@ -237,7 +287,6 @@ export function resolveActivityTokenMetrics(
     appConfig,
     officialCatalog,
   );
-  const savedBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
   const resolvedContextUsage =
     displayContextTokens != null && displayContextTokens > 0
       ? resolveContextUsage(displayContextTokens, contextProfile, savedBreakdown)
@@ -408,6 +457,7 @@ export function resolveActivityRouteMeta(
 
   return {
     modelRoute,
+    byokDiagnostics: extraMetadata?.byok_diagnostics,
     requestedModel,
     responseModel,
     strategy,

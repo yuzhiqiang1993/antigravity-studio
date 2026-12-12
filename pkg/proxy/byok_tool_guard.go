@@ -193,16 +193,10 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 		p.server.responsesReasoning.Attach(neutralReq, p.replaySessionID, p.replayScope, p.reasoningGeneration)
 	}
 
-	catalogKey := fmt.Sprintf("%s:%x", p.downstream, p.replayScope)
-	serverLimitsTools := officialOpenAI && p.route.Provider.Protocol == model.ProtocolOpenAIResponses
-	p.promptDraft = p.server.promptStability.Apply(neutralReq, codec.PromptStabilityOptions{
-		Generation:        p.promptGeneration,
-		Enabled:           true,
-		CatalogKey:        catalogKey,
-		SessionID:         sessionID,
-		ServerLimitsTools: serverLimitsTools,
-		NormalizeToolJSON: true,
-	})
+	opts := p.promptOptions()
+	opts.ServerLimitsTools = officialOpenAI && p.route.Provider.Protocol == model.ProtocolOpenAIResponses
+	opts.NormalizeToolJSON = true
+	p.promptDraft = p.server.promptStability.Apply(neutralReq, opts)
 	if p.promptDraft.OfferedTools != nil {
 		p.offeredTools = p.promptDraft.OfferedTools
 		if len(p.offeredTools) > 0 {
@@ -243,6 +237,7 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 	for attempt := 0; ; attempt++ {
 		var outcome *sse.ToolScreenOutcome
 		hooks := sse.ConvertStreamHooks{
+			GeminiJSONOnly:     isCLIGeminiGateway(p.in.r),
 			OnChunk:            func(tokens int, first bool) { onChunk(tokens, first && recordedTTFT == 0) },
 			AccumulatedUsage:   usageObserver.AccumulatedUsage,
 			OnPayloadBytes:     usageObserver.FeedPayloadBytes,
@@ -415,7 +410,7 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 		return nil, 0, err
 	}
 	nextBody = p.server.stripCachedUnsupportedBYOKParams(p.route.Provider, p.exec.TargetUpstreamModelID, nextBody)
-	nextResp, sendErr := p.doSendUpstreamWithStream(nextBody, stream)
+	nextResp, sendErr := p.doSendUpstreamWithStream(nextBody, stream, "tool_correction")
 	if sendErr != nil {
 		source := "UPSTREAM_TRANSPORT"
 		switch sendErr.kind {
@@ -442,9 +437,6 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 func (p *byokPipeline) storeSuccessReplayState(metrics *sse.SSEMetrics) {
 	if p == nil || p.server == nil || metrics == nil {
 		return
-	}
-	if !metrics.ResponseError && p.in.r.Context().Err() == nil {
-		p.promptDraft.Commit()
 	}
 	p.server.historyReplay.Store(p.replaySessionID, p.replayScope, metrics.HistoryReplay, p.replayGeneration)
 	if p.route != nil && p.route.Provider.Protocol == model.ProtocolOpenAIResponses && len(metrics.ResponsesReasoning) > 0 {

@@ -13,6 +13,41 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
+func isCLIGeminiGateway(r *http.Request) bool {
+	if r == nil || r.URL == nil || (r.URL.Path != "/v1beta/models" && !strings.HasPrefix(r.URL.Path, "/v1beta/models/")) {
+		return false
+	}
+	ua := r.UserAgent()
+	return strings.HasPrefix(ua, "antigravity/cli/") &&
+		(strings.HasSuffix(ua, " auth_method=gateway)") || strings.Contains(ua, " auth_method=gateway;"))
+}
+
+// CLI Gateway 不发送 Cloud Code 的 checkpoint 请求标记。只认最后一条独立摘要指令，
+// 避免历史里引用的指令或被 <USER_REQUEST> 包裹的用户消息触发压缩记录。
+func isGatewayCheckpoint(body []byte) bool {
+	if !bytes.Contains(body, []byte("Write a continuation summary")) {
+		return false
+	}
+	root, ok := codec.IndexTopObjectSpans(body, 0)
+	if !ok {
+		return false
+	}
+	var last []byte
+	codec.ScanJSONArraySpans(root["contents"].Raw, 0, func(_, _ int, raw []byte) {
+		last = raw
+	})
+	var msg struct {
+		Role  string
+		Parts []struct{ Text string }
+	}
+	if len(last) > 64<<10 || json.Unmarshal(last, &msg) != nil || msg.Role != "user" || len(msg.Parts) != 1 {
+		return false
+	}
+	text := strings.TrimSpace(msg.Parts[0].Text)
+	return strings.HasPrefix(text, "You have been working on the task") &&
+		strings.Contains(text, "Write a continuation summary") && strings.HasSuffix(text, "<summary></summary> tags.")
+}
+
 type preparedBYOKDispatch struct {
 	w                http.ResponseWriter
 	r                *http.Request

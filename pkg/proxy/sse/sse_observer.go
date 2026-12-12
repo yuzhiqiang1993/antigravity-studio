@@ -19,6 +19,8 @@ const (
 // SSEMetrics 流式性能指标结构体
 type SSEMetrics struct {
 	UpstreamUsage               *codec.NeutralUsage
+	UsageReports                int // 有实际用量回报的上游轮数，同一轮的流式快照只计一次。
+	lastTurnContext             *int64
 	HistoryReplay               *codec.HistoryReplayReceipt
 	ResponsesReasoning          []codec.ResponsesReasoningBundle
 	ResponseError               bool

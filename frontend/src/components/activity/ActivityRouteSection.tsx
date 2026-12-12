@@ -6,7 +6,7 @@ import { accountPoolStrategyLabel } from '../../domain/quota/accountPoolStrategy
 import { displayActivityEmail } from '../../domain/activity/displayPrivacy';
 import { ResolvedAccountTierBadge } from '../shared/ResolvedAccountTierBadge';
 import { SectionCard, DetailRow } from './ActivityDetailPrimitives';
-import { type resolveActivityPurposeMeta, type resolveActivityRouteMeta } from '../../domain/activity/activityDetailHelpers';
+import { resolveByokDiagnostics, type resolveActivityPurposeMeta, type resolveActivityRouteMeta } from '../../domain/activity/activityDetailHelpers';
 
 function renderAccountValue(
   displayText: string,
@@ -71,6 +71,7 @@ export const ActivityRouteSection: React.FC<{
   } = routeMeta;
 
   const displayPath = isDebugMode ? log.path : log.path?.replace(/(\/models\/)[^/:?#]+/i, '$1{model}');
+  const byok = !log.is_official_passthrough && resolveByokDiagnostics(routeMeta.byokDiagnostics, label);
   const displayEmail = (email?: string | null) =>
     displayActivityEmail(email, isPrivacyMode, label('activityDetailOfficialAccount', '官方直连'));
 
@@ -81,11 +82,18 @@ export const ActivityRouteSection: React.FC<{
       <DetailRow name={label('activityDetailTimestamp', '发起时间')} value={formatDateTime(log.timestamp)} />
       <DetailRow name={label('activityDetailContextStateLabel', '上下文状态')} value={compressionText} />
       {toolName && <DetailRow name={label('activityDetailToolCall', '代理操作')} value={actionText} />}
+      {byok && <DetailRow name={label('activityByokCalls', '上游调用')} value={byok.attempts} />}
+      {byok && byok.prefix && (
+        <DetailRow name={label('activityByokPrefix', '本地前缀对比')} value={byok.prefix} />
+      )}
       {log.retry_count > 0 && (
         <DetailRow
           name={label('activityRetryCount', '重试次数')}
           value={label('activityRetryBadge', '重试 $count 次').replace('$count', String(log.retry_count))}
         />
+      )}
+      {byok && byok.reasons && (
+        <DetailRow name={label('activityRetryReasons', '重试原因')} value={byok.reasons} />
       )}
       <DetailRow
         name={label('activityDetailClientSource', '来源客户端')}

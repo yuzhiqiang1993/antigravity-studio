@@ -364,7 +364,11 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	body, err := catalog.BuildLocalCatalogResponse(&cfg, s.officialRuntimeModelIDs())
+	build := catalog.BuildLocalCatalogResponse
+	if isCLIGeminiGateway(r) {
+		build = catalog.BuildCLIGatewayCatalog
+	}
+	body, err := build(&cfg, s.officialRuntimeModelIDs())
 	if err != nil {
 		log.Printf("[ProxyServer] 本地模型目录拼装失败: %v", err)
 		http.Error(w, "模型目录生成失败: "+err.Error(), http.StatusInternalServerError)

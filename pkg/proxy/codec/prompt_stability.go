@@ -35,6 +35,7 @@ type PromptStabilityResult struct {
 	Applied      bool
 	OfferedTools map[string]struct{}
 	PlanLane     bool
+	Diagnostics  *PromptDiagnostics
 	commit       func()
 }
 
@@ -80,6 +81,7 @@ type promptSessionKey struct{ catalog, session string }
 type promptSession struct {
 	tools    []stableToolEntry
 	lanes    map[string]promptSessionState
+	prefix   promptPrefix
 	stripped bool
 	order    uint64
 }
@@ -106,31 +108,39 @@ func (c *PromptStabilityCache) Clear() {
 	c.generation++
 }
 
-// Apply 使用最后一次成功交付的快照构造请求，缓存只在 Commit 时改变。
-func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOptions) PromptStabilityResult {
-	if c == nil || req == nil || !opts.Enabled || opts.SessionID == "" || len(opts.SessionID) > 512 {
-		return PromptStabilityResult{}
+func (c *PromptStabilityCache) draft(opts PromptStabilityOptions) (*promptSession, func()) {
+	if c == nil || !opts.Enabled || opts.SessionID == "" || len(opts.SessionID) > 512 {
+		return nil, nil
 	}
 	key := promptSessionKey{opts.CatalogKey, opts.SessionID}
 	c.mu.Lock()
 	previous, generation := c.sessions[key], c.generation
 	c.mu.Unlock()
 	if generation != opts.Generation {
-		return PromptStabilityResult{}
+		return nil, nil
 	}
 	var draft promptSession
 	if previous != nil {
 		draft = *previous
 	}
+	return &draft, func() { c.commit(key, generation, previous, &draft) }
+}
+
+// Apply 使用最后一次成功交付的快照构造请求，缓存只在 Commit 时改变。
+func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOptions) PromptStabilityResult {
+	draft, commit := c.draft(opts)
+	if req == nil || draft == nil {
+		return PromptStabilityResult{}
+	}
+	wasStripped := draft.stripped
 	draft.stripped = draft.stripped || req.HasStrippedToolIDs
 	req.SingleToolCall = req.SingleToolCall || draft.stripped
-	commit := func() { c.commit(key, generation, previous, &draft) }
 	var res PromptStabilityResult
 	if hasUnsupportedStabilityTools(req.Tools) {
 		if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone {
 			res.OfferedTools = map[string]struct{}{}
 		}
-		if req.HasStrippedToolIDs && (previous == nil || !previous.stripped) {
+		if req.HasStrippedToolIDs && !wasStripped {
 			res.commit = commit
 		}
 		return res
@@ -167,7 +177,9 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	history := draft.lanes[lane]
 	history.updates = slices.Clone(history.updates)
 	preserveUnavailable := len(allowedSet) == 0
-	applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts)
+	hasher := newMessagePrefixHasher(req.Messages, opts.NormalizeToolJSON)
+	res.Diagnostics = draft.prefix.compare(neutralPromptPrefix(req, lane, hasher))
+	res.Diagnostics.ResetReason = applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts, hasher.at)
 	draft.lanes = maps.Clone(draft.lanes)
 	if draft.lanes == nil {
 		draft.lanes = make(map[string]promptSessionState)
@@ -232,7 +244,9 @@ func applyHistoryDelta(
 	unavailable []string,
 	preserveUnavailable bool,
 	opts PromptStabilityOptions,
-) {
+	hashAt func(int) [32]byte,
+) string {
+	reason := ""
 	// 只有官方 Responses 能以 developer 同级更新指令。Chat 和第三方 Responses
 	// 原样发送本轮系统提示，历史只记录工具可用性，避免把指令降为 user。
 	var systemPrompt string
@@ -241,11 +255,10 @@ func applyHistoryDelta(
 	} else if state.openingSystem != "" {
 		// 同一缓存键不再支持 developer 时，丢弃旧指令和增量。
 		*state = promptSessionState{}
+		reason = "capability_changed"
 	}
 
 	msgLen := len(req.Messages)
-	hasher := newMessagePrefixHasher(req.Messages, opts.NormalizeToolJSON)
-	hashAt := hasher.at
 
 	if state.hasInitialized {
 		latest := state.initialMark
@@ -253,9 +266,11 @@ func applyHistoryDelta(
 			latest = state.updates[n-1].checkpoint
 		}
 		if !checkpointContinues(latest, msgLen, hashAt) {
+			reason = "rewind"
 			if !rewindUpdates(state, msgLen, hashAt) {
 				state.hasInitialized = false
 				state.updates = nil
+				reason = "history_reset"
 			}
 		}
 	}
@@ -268,6 +283,7 @@ func applyHistoryDelta(
 		(!planTools && exceedsStableShift(state, msgLen, current.paragraphs))) {
 		state.hasInitialized = false
 		state.updates = nil
+		reason = "system_shift"
 	}
 
 	if !state.hasInitialized {
@@ -283,6 +299,7 @@ func applyHistoryDelta(
 
 	recordPromptUpdate(state, msgLen, hashAt, current)
 	if exceedsUpdateBudget(state.updates) {
+		reason = "update_limit"
 		initOpeningState(state, systemPrompt, planTools, msgLen, hashAt, current.paragraphs)
 		if !preserveUnavailable && len(current.unavailable) > 0 {
 			recordPromptUpdate(state, msgLen, hashAt, current)
@@ -301,6 +318,7 @@ func applyHistoryDelta(
 	if opts.ServerLimitsTools {
 		req.SystemPrompt = state.openingSystem
 	}
+	return reason
 }
 
 func initOpeningState(
