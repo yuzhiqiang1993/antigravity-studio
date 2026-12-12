@@ -73,6 +73,39 @@ func TestGuardFlushesShortTextWhileUpstreamIsIdle(t *testing.T) {
 	}
 }
 
+func TestLateResponsesReasoningBindsOnlyToDeliveredTools(t *testing.T) {
+	const call = `{"type":"function_call","id":"fc1","call_id":"c1","status":"completed","name":"lookup","arguments":"{}"}`
+	input := `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"r1"}}` + "\n\n" +
+		`data: {"type":"response.output_item.done","output_index":1,"item":` + call + "}\n\n" +
+		`data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","id":"r1","encrypted_content":"late"},` + call + "]}}\n\n"
+	for _, allowed := range []map[string]struct{}{nil, {"lookup": {}}} {
+		w := httptest.NewRecorder()
+		m, err := ConvertStreamWithHooks(w, strings.NewReader(input), model.ProtocolOpenAIResponses, codec.DownstreamGemini, false, "m", time.Time{}, ConvertStreamHooks{OfferedTools: allowed})
+		if err != nil || strings.Count(w.Body.String(), `"functionCall"`) != 1 || strings.Contains(w.Body.String(), "late") ||
+			len(m.ResponsesReasoning) != 1 || m.ResponsesReasoning[0].CallID != "c1" || m.ResponsesReasoning[0].PrefixItems[0]["encrypted_content"] != "late" {
+			t.Fatalf("终帧补齐密文不能重复下发工具: %v %s", err, w.Body.String())
+		}
+	}
+}
+
+func TestLateResponsesReasoningMergesWithEarlierItems(t *testing.T) {
+	const early = `{"type":"reasoning","id":"r2","encrypted_content":"early"}`
+	const late = `{"type":"reasoning","id":"r1","encrypted_content":"late"}`
+	const call = `{"type":"function_call","id":"f1","call_id":"c1","name":"lookup","arguments":"{}"}`
+	input := `data: {"type":"response.output_item.done","output_index":1,"item":` + early + "}\n\n" +
+		`data: {"type":"response.output_item.done","output_index":2,"item":` + call + "}\n\n" +
+		`data: {"type":"response.completed","response":{"status":"completed","output":[` + late + "," + early + "," + call + "]}}\n\n"
+	w := httptest.NewRecorder()
+	m, err := ConvertStreamWithHooks(w, strings.NewReader(input), model.ProtocolOpenAIResponses, codec.DownstreamGemini, false, "m", time.Time{}, ConvertStreamHooks{OfferedTools: map[string]struct{}{"lookup": {}}})
+	if err != nil || strings.Count(w.Body.String(), `"functionCall"`) != 1 || len(m.ResponsesReasoning) != 1 {
+		t.Fatalf("同一调用只能交付和缓存一次: %v %s", err, w.Body.String())
+	}
+	items := m.ResponsesReasoning[0].PrefixItems
+	if len(items) != 2 || items[0]["id"] != "r1" || items[1]["id"] != "r2" {
+		t.Fatal("补齐密文后应保留终帧中的原始顺序")
+	}
+}
+
 func TestRestrictedChoiceKeepsOtherGeminiStreamTools(t *testing.T) {
 	input := `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"partial","arguments":"{"}}]}},{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"name":"lookup","arguments":"{}"}}]}}]}` + "\n\n" +
 		`data: {"choices":[{"index":0,"finish_reason":"length"},{"index":1,"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"

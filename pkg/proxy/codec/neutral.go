@@ -223,6 +223,8 @@ const (
 	NeutralChunkToolCall
 	NeutralChunkCompleted
 	NeutralChunkError
+	// 仅供回放观察器关联终帧才补全的密文，下游不能再次发出工具调用。
+	neutralChunkReplayTool
 )
 
 // NeutralChunk 中立流式分片。
@@ -238,6 +240,8 @@ type NeutralChunk struct {
 	Signature *string
 	// RawItem 透传供同通道加密推理状态缓存的原样对象（如 Responses reasoning item）。
 	RawItem map[string]any
+	// replayOrder 仅在 Responses 终帧补齐密文时记录对应工具的前缀顺序。
+	replayOrder []string
 
 	// ToolCall
 	ToolIndex     int

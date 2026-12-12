@@ -274,6 +274,7 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 	}
 
 	toolCount := 0
+	pendingReasoning := false
 	for _, itemValue := range arrayValue(root, "output") {
 		item, ok := itemValue.(map[string]any)
 		if !ok {
@@ -292,6 +293,7 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 			}
 		case "reasoning":
 			if stringValue(item, "encrypted_content") != "" {
+				pendingReasoning = true
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
 			}
 			for _, text := range responsesReasoningTexts(item) {
@@ -305,7 +307,10 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 			if keep {
 				chunks = append(chunks, chunk)
 				toolCount++
+			} else if pendingReasoning {
+				chunks = append(chunks, NeutralChunk{Kind: neutralChunkReplayTool})
 			}
+			pendingReasoning = false
 		}
 	}
 	if finish == "stop" && toolCount > 0 {
@@ -378,6 +383,8 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 	if !ok && response["output"] != nil {
 		return nil, fmt.Errorf("Responses 终帧的 output 不是数组")
 	}
+	var latePrefix bool
+	var prefixOrder []string
 	for outIdx, itemVal := range output {
 		item, ok := itemVal.(map[string]any)
 		if !ok {
@@ -385,9 +392,19 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 		}
 		switch stringValue(item, "type") {
 		case "reasoning":
+			if encrypted := stringValue(item, "encrypted_content"); encrypted != "" && len(prefixOrder) < maxResponsesPendingPrefix {
+				prefixOrder = append(prefixOrder, encrypted)
+			}
+			before := len(chunks)
 			chunks = d.appendReasoningItem(chunks, item, "", outIdx, true)
+			latePrefix = latePrefix || (len(chunks) > before && chunks[before].Kind == NeutralChunkReasoningState)
 		case "function_call":
 			if !normal && stringValue(item, "status") != "completed" {
+				// 丢弃当前调用的前缀，避免误绑到下一次已完成的调用。
+				if len(d.stateSeen) > 0 {
+					chunks = append(chunks, NeutralChunk{Kind: neutralChunkReplayTool})
+				}
+				latePrefix, prefixOrder = false, nil
 				continue
 			}
 			tool, err := d.findTool(stringValue(item, "id"), stringValue(item, "call_id"), stringValue(item, "name"), outIdx, true)
@@ -398,6 +415,13 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 			if err != nil {
 				return nil, err
 			}
+			if latePrefix {
+				if len(completed) == 0 {
+					completed = []NeutralChunk{tool.chunk(neutralChunkReplayTool)}
+				}
+				completed[0].replayOrder = prefixOrder
+			}
+			latePrefix, prefixOrder = false, nil
 			chunks = append(chunks, completed...)
 		case "message":
 			chunks = d.appendMessageText(chunks, item, "", outIdx, true)

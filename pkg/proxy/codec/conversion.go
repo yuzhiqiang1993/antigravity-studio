@@ -272,6 +272,9 @@ func NewDownstreamEncoder(downstream DownstreamProtocol, cloudCode bool, modelID
 
 // NormalizeChunkForDownstream 按下游协议裁剪不可移植的思考块或签名。
 func NormalizeChunkForDownstream(chunk NeutralChunk, providerProtocol string, downstream DownstreamProtocol) (NeutralChunk, bool) {
+	if chunk.Kind == NeutralChunkReasoningState || chunk.Kind == neutralChunkReplayTool {
+		return chunk, false
+	}
 	if chunk.Kind == NeutralChunkReasoning {
 		if downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
 			// Anthropic thinking 必须有原生签名；省略不可回放的思考，
