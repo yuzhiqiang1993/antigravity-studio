@@ -52,6 +52,7 @@ type SSEMetrics struct {
 
 // turnUsage 保存单个上游请求的累计快照。
 type turnUsage struct {
+	responsesText            codec.ResponsesTextTracker
 	inputTokens              int
 	outputTokens             int
 	cacheReadTokens          int

@@ -182,6 +182,26 @@ type usageErrorReader struct{}
 
 func (usageErrorReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
+func TestResponsesObserverTracksEachOutputPart(t *testing.T) {
+	o := NewStreamObserver(nil)
+	for _, event := range []string{
+		`{"type":"response.output_text.delta","item_id":"m1","delta":"abc"}`,
+		`{"type":"response.output_text.done","item_id":"m1","text":"abcdef"}`,
+		`{"type":"response.output_item.done","item":{"type":"message","id":"m1","content":[{"type":"output_text","text":"abcdef"},{"type":"output_text","text":"def"}]}}`,
+		`{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","id":"m1","content":[{"text":"abcdef"},{"text":"def"}]},{"type":"message","id":"m2","content":[{"text":"def"}]}]}}`,
+	} {
+		o.FeedPayloadBytes([]byte(event))
+	}
+	if got := o.ApplyUsage(nil, true).OutputText; got != "abcdefdefdef" {
+		t.Fatalf("分段快照重复或丢失: %q", got)
+	}
+	o.BeginContinuation()
+	o.FeedPayloadBytes([]byte(`{"type":"response.output_text.done","item_id":"m1","text":"abcdef"}`))
+	if got := o.ApplyUsage(nil, true).OutputText; got != "abcdef" {
+		t.Fatalf("新一轮误用旧正文摘要: %q", got)
+	}
+}
+
 func TestObserverStatusContinuationAndResponsesFallbacks(t *testing.T) {
 	t.Run("non-completed status in response.completed does not mark streamCompleted", func(t *testing.T) {
 		for _, status := range []string{"in_progress", "queued", "failed"} {

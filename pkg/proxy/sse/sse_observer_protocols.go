@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
@@ -242,15 +241,25 @@ func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[strin
 
 func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *sseFrameObservation) {
 	switch codec.StringValue(root, "type") {
-	case "response.output_text.delta":
-		if delta := codec.StringValue(root, "delta"); delta != "" {
-			obs.chunkTokens += max(1, len(delta)/3)
+	case "response.output_text.delta", "response.output_text.done", "response.refusal.delta", "response.refusal.done",
+		"response.output_item.added", "response.output_item.done", "response.completed", "response.done", "response.incomplete":
+		for _, chunk := range o.responsesText.ObserveText(root) {
+			obs.chunkTokens += max(1, len(chunk.Text)/3)
 			obs.hasText = true
 			obs.deliversText = true
-			o.appendOutputText(delta)
+			o.appendOutputText(chunk.Text)
 		}
-	case "response.output_text.done":
-		o.appendResponsesFallbackText(codec.StringValue(root, "text"), obs)
+		if root["type"] == "response.output_item.done" {
+			o.observeResponsesDoneItem(root, obs)
+		} else if root["type"] == "response.output_item.added" {
+			if item, ok := codec.MapValue(root, "item"); ok && codec.StringValue(item, "type") == "function_call" {
+				if name := codec.StringValue(item, "name"); name != "" {
+					o.toolCallName = name
+					obs.frameToolName = name
+					obs.frameToolTarget = ""
+				}
+			}
+		}
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		if delta := codec.StringValue(root, "delta"); delta != "" {
 			obs.chunkTokens += max(1, len(delta)/3)
@@ -262,16 +271,6 @@ func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *
 			obs.chunkTokens += max(1, len(delta)/3)
 			obs.hasText = true
 		}
-	case "response.output_item.added":
-		if item, ok := codec.MapValue(root, "item"); ok && codec.StringValue(item, "type") == "function_call" {
-			if name := codec.StringValue(item, "name"); name != "" {
-				o.toolCallName = name
-				obs.frameToolName = name
-				obs.frameToolTarget = ""
-			}
-		}
-	case "response.output_item.done":
-		o.observeResponsesDoneItem(root, obs)
 	}
 }
 
@@ -302,36 +301,7 @@ func (o *DefaultStreamObserver) observeResponsesDoneItem(root map[string]any, ob
 			obs.frameToolTarget = digest.Target
 			o.recordToolCall(digest)
 		}
-	case "message":
-		for _, contentVal := range codec.ArrayValue(item, "content") {
-			part, ok := contentVal.(map[string]any)
-			if !ok {
-				continue
-			}
-			switch codec.StringValue(part, "type") {
-			case "output_text", "text", "":
-				o.appendResponsesFallbackText(codec.StringValue(part, "text"), obs)
-			case "refusal":
-				o.appendResponsesFallbackText(codec.StringValue(part, "refusal"), obs)
-			}
-		}
 	}
-}
-
-func (o *DefaultStreamObserver) appendResponsesFallbackText(text string, obs *sseFrameObservation) {
-	if text == "" {
-		return
-	}
-	if existing := o.outputText.String(); existing != "" {
-		if strings.HasSuffix(existing, text) ||
-			(o.outputText.Len() >= maxObservedOutputTextBytes-utf8.UTFMax && strings.HasPrefix(text, existing)) {
-			return
-		}
-	}
-	obs.chunkTokens += max(1, len(text)/3)
-	obs.hasText = true
-	obs.deliversText = true
-	o.appendOutputText(text)
 }
 
 // ExtractToolDigest 从工具名与参数字典中提取语义特征
