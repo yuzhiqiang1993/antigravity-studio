@@ -35,7 +35,6 @@ export const HostSettingsSection: React.FC<HostSettingsSectionProps> = ({
     <div className="flex w-full flex-col gap-4">
       <HostDeveloperModeCard config={config} />
       <HostComposerCdpPanel
-        variant="settings"
         onConfigSaved={(cfg) => useConfigStore.getState().patchConfig({ composer_hud: cfg })}
       />
       <HostPathSettingsCard config={config} onConfigureHostPath={onConfigureHostPath} />

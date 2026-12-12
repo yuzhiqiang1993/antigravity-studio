@@ -29,11 +29,7 @@ import {
 } from './HostComposerCdpSections';
 
 export interface HostComposerCdpPanelProps {
-  /** 'overview'：紧凑生态控制卡；'settings'：对齐 SettingRow 的设置分区卡片；'modal'：弹窗内容视图 */
-  variant?: 'overview' | 'settings' | 'modal';
-  isDark?: boolean;
   onConfigSaved?: (config: ComposerHUDConfig) => void;
-  className?: string;
 }
 
 export interface HostComposerCdpSharedActionProps {
@@ -54,12 +50,6 @@ export interface HostComposerCdpSharedActionProps {
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
 }
 
-export interface HostComposerCdpPanelViewProps extends HostComposerCdpSharedActionProps {
-  variant?: 'overview' | 'settings' | 'modal';
-  isDark?: boolean;
-  className?: string;
-}
-
 export interface HostComposerCdpHeaderControlViewProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
@@ -73,17 +63,9 @@ export interface HostComposerCdpHeaderControlProps {
   className?: string;
 }
 
-export interface HostComposerCdpDialogViewProps extends HostComposerCdpSharedActionProps {
-  isDark?: boolean;
-  onDismiss: () => void;
-}
-
 export interface HostComposerCdpDialogProps {
-  isDark?: boolean;
   onDismiss: () => void;
-  onConfigSaved?: (config: ComposerHUDConfig) => void;
 }
-
 
 /** 状态与管理入口使用同一个点击目标，避免查看状态时误停用全部宿主。 */
 export const HostComposerCdpHeaderControlView: React.FC<HostComposerCdpHeaderControlViewProps> = ({
@@ -150,15 +132,11 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
   );
 };
 
-export interface HostComposerCdpDialogContentProps extends HostComposerCdpSharedActionProps {
-  isDark?: boolean;
-}
-
 /**
  * 纯受控配置弹窗正文（可在 SSR 与浏览器弹窗中共用）：
  * 自动连接优先，其次为实时客户端状态与手动操作，模型偏好置后。
  */
-export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContentProps> = ({
+export const HostComposerCdpDialogContent: React.FC<HostComposerCdpSharedActionProps> = ({
   statuses,
   statusesLoaded = true,
   configLoaded = true,
@@ -260,15 +238,10 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
   );
 };
 
-/**
- * 纯受控配置弹窗（包裹 `StudioDialogScaffold`，支持右上角关闭、Esc 与点击遮罩关闭）。
- */
-export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps> = ({
-  isDark = false,
-  onDismiss,
-  ...contentProps
-}) => {
+/** 中枢页的宿主界面增强弹窗。 */
+export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({ onDismiss }) => {
   const { s } = useTranslation();
+  const controller = useHostCdpController();
 
   return (
     <StudioDialogScaffold
@@ -280,47 +253,13 @@ export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps>
       contentClassName="pb-6 scroll-pb-4"
       onDismiss={onDismiss}
     >
-      <HostComposerCdpDialogContent isDark={isDark} {...contentProps} />
+      <HostComposerCdpDialogContent {...controller} />
     </StudioDialogScaffold>
   );
 };
 
-/**
- * 中枢页弹出的「宿主界面增强」配置与状态对话框，直连 `useHostCdpStore`。
- */
-export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({
-  isDark = false,
-  onDismiss,
-  onConfigSaved,
-}) => {
-  const controller = useHostCdpController(onConfigSaved);
-
-  return (
-    <HostComposerCdpDialogView
-      {...hostCdpSharedActionProps(controller)}
-      isDark={isDark}
-      onDismiss={onDismiss}
-    />
-  );
-};
-
-/**
- * 纯受控视图：渲染三端宿主 CDP 调试状态与 Composer HUD 控制卡片（供「设置 -> 常规偏好」及单测使用）。
- */
-export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> = (props) => {
-  const { s } = useTranslation();
-  if (props.variant === 'modal') {
-    return (
-      <section aria-label={s.composerHudTitle} className={props.className}>
-        <HostComposerCdpDialogContent {...props} />
-      </section>
-    );
-  }
-  return <HostSettingsPanel {...props} />;
-};
-
-const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
-
+/** 宿主设置页的 Composer HUD 控制卡片。 */
+export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps> = ({
   configLoaded = true,
   statuses,
   statusesLoaded = true,
@@ -336,7 +275,6 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
   onInject,
   onStop,
   onSaveConfigPatch,
-  className,
 }) => {
   const { s } = useTranslation();
   const reducedMotion = useReducedMotion();
@@ -344,14 +282,10 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
   const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
   const summaryBadge = useSummaryBadgeMeta(summary);
 
-
   return (
     <section
       aria-label={s.composerHudTitle}
-      className={clsx(
-        'w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs',
-        className,
-      )}
+      className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs"
     >
       <div className="flex flex-col gap-3 px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -431,45 +365,7 @@ const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
   );
 };
 
-/**
- * 宿主 Composer 增强设置卡片，直连 `useHostCdpStore` 与后台状态事件流。
- */
-function hostCdpSharedActionProps(
-  controller: ReturnType<typeof useHostCdpController>,
-): HostComposerCdpSharedActionProps {
-  return {
-    statuses: controller.statuses,
-    statusesLoaded: controller.statusesLoaded,
-    config: controller.config,
-    configLoaded: controller.configLoaded,
-    optimizeModelOptions: controller.optimizeModelOptions,
-    isProbing: controller.isProbing,
-    pendingActionHost: controller.pendingActionHost,
-    pendingActionKind: controller.pendingActionKind,
-    isSavingConfig: controller.isSavingConfig,
-    restartNoticeHosts: controller.restartNoticeHosts,
-    onRefresh: controller.handleRefresh,
-    onEnableDebug: controller.handleEnableDebug,
-    onInject: controller.handleInject,
-    onStop: controller.handleStop,
-    onSaveConfigPatch: controller.handleSaveConfigPatch,
-  };
-}
-
-export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({
-  variant = 'settings',
-  isDark = false,
-  onConfigSaved,
-  className,
-}) => {
+export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({ onConfigSaved }) => {
   const controller = useHostCdpController(onConfigSaved);
-
-  return (
-    <HostComposerCdpPanelView
-      {...hostCdpSharedActionProps(controller)}
-      variant={variant}
-      isDark={isDark}
-      className={className}
-    />
-  );
+  return <HostComposerCdpPanelView {...controller} />;
 };

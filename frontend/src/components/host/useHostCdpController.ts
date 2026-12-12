@@ -120,10 +120,10 @@ export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig)
     pendingActionKind,
     isSavingConfig,
     restartNoticeHosts,
-    handleRefresh,
-    handleEnableDebug,
-    handleInject,
-    handleStop,
-    handleSaveConfigPatch,
+    onRefresh: handleRefresh,
+    onEnableDebug: handleEnableDebug,
+    onInject: handleInject,
+    onStop: handleStop,
+    onSaveConfigPatch: handleSaveConfigPatch,
   };
 }
