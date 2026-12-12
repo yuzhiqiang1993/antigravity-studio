@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { afterAll, mock, test } from 'bun:test';
+import { afterAll, spyOn, test } from 'bun:test';
+import { StudioService } from '../src/mygo.ts';
+import { StudioApi } from '../src/ipc/bindings.ts';
 import { parseRefreshTokenInput } from '../src/screens/Accounts/lib/refreshTokenParser.ts';
 
 const credentials = JSON.stringify([{
@@ -10,16 +12,13 @@ const credentials = JSON.stringify([{
   name: 'Backup Account',
   custom_note: '迁移账号',
 }]);
-const getAccountToken = mock(async () => '1//fake-export-token');
-const exportAccounts = mock(async () => credentials);
-const exportAccountsForFormat = mock(async () => credentials);
-const exportAccountsToFile = mock(async () => '/tmp/accounts.json');
-mock.module('../src/mygo.ts', () => ({
-  StudioService: { getAccountToken, exportAccounts, exportAccountsForFormat, exportAccountsToFile },
-  events: {},
-}));
-afterAll(() => mock.restore());
-const { StudioApi } = await import('../src/ipc/bindings.ts');
+const getAccountToken = spyOn(StudioService, 'getAccountToken').mockResolvedValue('1//fake-export-token');
+const exportAccounts = spyOn(StudioService, 'exportAccounts').mockResolvedValue(credentials);
+const exportAccountsForFormat = spyOn(StudioService, 'exportAccountsForFormat').mockResolvedValue(credentials);
+const exportAccountsToFile = spyOn(StudioService, 'exportAccountsToFile').mockResolvedValue('/tmp/accounts.json');
+afterAll(() => {
+  for (const method of [getAccountToken, exportAccounts, exportAccountsForFormat, exportAccountsToFile]) method.mockRestore();
+});
 
 test('single-account copy reads credentials on demand without relying on redacted list tokens', async () => {
   assert.equal(getAccountToken.mock.calls.length, 0);
