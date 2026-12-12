@@ -4,7 +4,6 @@ import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../../../
 import { normalizeExcludedAccountIDs, normalizeRelayConfig } from '../../../../domain/quota/accountPoolRelayLogic';
 
 export interface AccountPoolRelayConfigDialogProps {
-  open: boolean;
   onClose: () => void;
   config: AccountPoolRelayConfig;
   configRevision: number | null;

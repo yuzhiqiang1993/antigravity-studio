@@ -1178,7 +1178,7 @@ async function main() {
       };
       const Dialog = loadRelayDialog({ ...React, useState, useReducer, useRef, useMemo: (factory) => factory() }, () => ({ t }));
       let closes = 0;
-      const props = { open: true, config: { ...initial, rate_limit_cooldown_seconds: undefined }, configRevision,
+      const props = { config: { ...initial, rate_limit_cooldown_seconds: undefined }, configRevision,
         onRefreshConfig: async () => ({ config: published, revision: configRevision }),
         previewGroup: 'gemini', onPreviewGroupChange: () => {},
         accounts: [], quotas: {}, topRelayAccounts: [], isPrivacyMode: false, isDark: false,

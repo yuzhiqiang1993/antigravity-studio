@@ -234,20 +234,17 @@ function AccountTagDialogs({
 
       {dialogs.showManageTagsModal && (
         <ManageAccountTagsDialog
-          open={dialogs.showManageTagsModal}
           onClose={() => dialogs.setShowManageTagsModal(false)}
           tags={storeCtx.allAvailableTags}
           tagCounts={storeCtx.tagCounts}
           onCreateTag={mutations.createCustomTag}
           onRenameTag={mutations.renameCustomTag}
           onDeleteTag={mutations.deleteCustomTag}
-          isDark={storeCtx.isDark}
         />
       )}
 
       {dialogs.showQuickLinksModal && (
         <AccountQuickLinksDialog
-          open={dialogs.showQuickLinksModal}
           onClose={() => dialogs.setShowQuickLinksModal(false)}
           onOpenExternalUrl={mutations.openExternalUrl}
         />
@@ -273,10 +270,7 @@ function AccountPoolDialogs({
     <>
       {dialogs.showRelayConfigModal && (
         <AccountPoolRelayConfigDialog
-          open={dialogs.showRelayConfigModal}
-          onClose={() => {
-            dialogs.setShowRelayConfigModal(false);
-          }}
+          onClose={() => dialogs.setShowRelayConfigModal(false)}
           config={relay.relayConfig}
           configRevision={relay.configRevision}
           onRefreshConfig={relay.refreshRelayConfig}
@@ -294,7 +288,6 @@ function AccountPoolDialogs({
 
       {dialogs.showQuotaRefreshModal && (
         <QuotaRefreshConfigDialog
-          open={dialogs.showQuotaRefreshModal}
           onClose={() => dialogs.setShowQuotaRefreshModal(false)}
           enabled={storeCtx.quotaAutoRefreshEnabled}
           activeIntervalSeconds={storeCtx.quotaActiveIntervalSeconds}
