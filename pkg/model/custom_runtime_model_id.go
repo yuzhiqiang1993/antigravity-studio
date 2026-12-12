@@ -64,6 +64,11 @@ type CustomRuntimeModelAllocator struct {
 
 // NewCustomRuntimeModelAllocator 复制历史归属，并从存量变体回填可识别的槽位。
 func NewCustomRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) *CustomRuntimeModelAllocator {
+	a, _ := newRuntimeModelAllocator(cfg, officialOccupiedOpt...)
+	return a
+}
+
+func newRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) (*CustomRuntimeModelAllocator, runtimeBindingIndex) {
 	now := time.Now().Unix()
 	official := NormalizeModelIDSet(officialOccupiedOpt...)
 	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
@@ -119,7 +124,7 @@ func NewCustomRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[s
 			retire := official[id] || lowRange && hasAvailableHighSlot(a.occupied)
 			owner := CustomRuntimeModelSlot{}
 			if placeholder {
-				owner = runtimeSlotOwner(bindings[variantBindingID(variant)], variant)
+				owner = runtimeSlotOwner(bindings.forVariant(variant), variant)
 			}
 			if owner.ProviderConfigID != "" {
 				key := owner.ownerKey()
@@ -139,7 +144,7 @@ func NewCustomRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[s
 			}
 		}
 	}
-	return a
+	return a, bindings
 }
 
 // Assign 优先恢复同一逻辑变体的可用槽位，新变体只能使用未发放的槽位。
@@ -205,7 +210,7 @@ func collectActiveProviderIDs(cfg *AppConfig) map[string]bool {
 
 func collectActiveVariantSlots(
 	variants []ModelRouteVariant,
-	bindings map[string]ProviderModelBinding,
+	bindings runtimeBindingIndex,
 	official map[string]bool,
 ) (map[string]bool, map[runtimeSlotOwnerKey]bool) {
 	slotIDs := make(map[string]bool, len(variants))
@@ -217,7 +222,7 @@ func collectActiveVariantSlots(
 		if id := NormalizeModelID(v.RuntimeModelID); id != "" && !official[id] {
 			slotIDs[id] = true
 		}
-		if owner := runtimeSlotOwner(bindings[variantBindingID(v)], v); owner.ProviderConfigID != "" {
+		if owner := runtimeSlotOwner(bindings.forVariant(v), v); owner.ProviderConfigID != "" {
 			owners[owner.ownerKey()] = true
 		}
 	}
@@ -245,14 +250,13 @@ func MigrateCustomRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[str
 	if cfg == nil || len(cfg.ModelRouteVariants) == 0 && len(cfg.CustomRuntimeModelSlots) == 0 {
 		return false, nil
 	}
-	a := NewCustomRuntimeModelAllocator(cfg, officialOccupiedOpt...)
-	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
+	a, bindings := newRuntimeModelAllocator(cfg, officialOccupiedOpt...)
 	var updated []ModelRouteVariant
 	for i, variant := range cfg.ModelRouteVariants {
 		if variant.Kind == ModelVariantTiered {
 			continue
 		}
-		id, err := a.Assign(bindings[variantBindingID(variant)], variant, variantRuntimeSeed(variant))
+		id, err := a.Assign(bindings.forVariant(variant), variant, variantRuntimeSeed(variant))
 		if err != nil {
 			return false, fmt.Errorf("分配自定义模型 %q 的运行期槽位: %w", variant.VariantID, err)
 		}
@@ -287,7 +291,7 @@ func ResolveEffectiveRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[
 	out := make(map[string]string, len(cfg.ModelRouteVariants))
 	official := NormalizeModelIDSet(officialOccupiedOpt...)
 	seen := make(map[string]bool)
-	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
+	var bindings runtimeBindingIndex
 	for _, v := range cfg.ModelRouteVariants {
 		id := NormalizeModelID(v.RuntimeModelID)
 		if id == "" || seen[id] || official[id] || v.Kind == ModelVariantTiered {
@@ -296,9 +300,16 @@ func ResolveEffectiveRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[
 		if slot, placeholder := parsePlaceholderSlot(id); placeholder && !isValidPlaceholderSlot(slot) {
 			continue
 		}
-		owner := runtimeSlotOwner(bindings[variantBindingID(v)], v)
-		if slot, ok := cfg.CustomRuntimeModelSlots[id]; ok && (slot.Retired || !slot.SameOwner(owner)) {
-			continue
+		if slot, ok := cfg.CustomRuntimeModelSlots[id]; ok {
+			if slot.Retired {
+				continue
+			}
+			if bindings == nil {
+				bindings = runtimeSlotBindings(cfg.ProviderModelBindings)
+			}
+			if !slot.SameOwner(runtimeSlotOwner(bindings.forVariant(v), v)) {
+				continue
+			}
 		}
 		out[v.VariantID] = id
 		seen[id] = true
@@ -326,19 +337,26 @@ func runtimeSlotOwner(binding ProviderModelBinding, variant ModelRouteVariant) C
 	}
 }
 
-func variantBindingID(v ModelRouteVariant) string {
-	if v.BindingID == nil {
-		return ""
-	}
-	return *v.BindingID
-}
+// 只在一次迁移或解析期间借用配置中的绑定，重复 ID 仍以最后一条为准。
+type runtimeBindingIndex map[string]*ProviderModelBinding
 
-func runtimeSlotBindings(bindings []ProviderModelBinding) map[string]ProviderModelBinding {
-	byID := make(map[string]ProviderModelBinding, len(bindings))
-	for _, b := range bindings {
-		byID[b.BindingID] = b
+func runtimeSlotBindings(bindings []ProviderModelBinding) runtimeBindingIndex {
+	byID := make(runtimeBindingIndex, len(bindings))
+	for i := range bindings {
+		byID[bindings[i].BindingID] = &bindings[i]
 	}
 	return byID
+}
+
+func (byID runtimeBindingIndex) forVariant(v ModelRouteVariant) ProviderModelBinding {
+	id := ""
+	if v.BindingID != nil {
+		id = *v.BindingID
+	}
+	if binding := byID[id]; binding != nil {
+		return *binding
+	}
+	return ProviderModelBinding{}
 }
 
 func variantRuntimeSeed(v ModelRouteVariant) string {
