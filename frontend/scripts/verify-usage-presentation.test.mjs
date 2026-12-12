@@ -7,7 +7,7 @@ import {
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
 } from '../src/domain/usage/usageStatsController.ts';
-import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/domain/usage/usageNumberFormatter.ts';
+import { usageCostCoverage, modelCostCoverage, usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/domain/usage/usageNumberFormatter.ts';
 import { downsampleBuckets, prepareUsageTrendBuckets } from '../src/domain/usage/chartGeometry.ts';
 import {
   derivePricingSearchHint,
@@ -17,6 +17,17 @@ import {
 } from '../src/domain/usage/pricingOverrideUtils.ts';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 import { enUS } from '../src/i18n/locales/en-US/index.ts';
+
+test('汇总与模型计价区分缺价、明确零价和部分命中', () => {
+  for (const [status, matched, incomplete] of [['unpriced', false, true], ['partial', true, true], ['complete', true, false]]) {
+    const bucket = { pricing_status: status, pricing_matched: matched, cost_lower_bound: incomplete, cost_usd: 0 };
+    const expected = { pricingMatched: matched, incomplete };
+    assert.deepEqual(modelCostCoverage(bucket), expected);
+    assert.deepEqual(usageCostCoverage({
+      total_calls: 1, unpriced_calls: incomplete ? 1 : 0, estimated_cost_usd: 0, model_buckets: [bucket],
+    }), expected);
+  }
+});
 
 for (const [locale, dict, known] of [
   ['zh-CN', zhCN, '已知费用'],

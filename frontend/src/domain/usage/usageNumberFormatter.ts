@@ -1,3 +1,6 @@
+import type { UsageModelBucket, UsageStats } from '../../types/ipc';
+import { fillTemplate } from '../../i18n/interpolate.ts';
+
 /**
  * 用量页面唯一的数值展示入口。
  *
@@ -64,6 +67,21 @@ export function formatUsdAmount(value: number): string {
   return formatCount(Math.round(safe));
 }
 
+/** 单次调用可能只匹配部分价格。未匹配的部分不能视为免费。 */
+export function usageCostCoverage(stats: UsageStats) {
+  const unpriced = stats.unpriced_calls ?? 0;
+  const incomplete = Boolean(stats.cost_lower_bound || unpriced > 0 || stats.unpriced_tokens > 0 || stats.uncertain_calls > 0);
+  const pricingMatched = !incomplete || stats.estimated_cost_usd > 0 || stats.total_calls > unpriced ||
+    (stats.model_buckets ?? []).some((bucket) => bucket.pricing_matched);
+  return { pricingMatched, incomplete };
+}
+
+export function modelCostCoverage(bucket: UsageModelBucket) {
+  const pricingMatched = bucket.pricing_status !== 'unpriced' &&
+    (bucket.pricing_matched === true || (bucket.cost_usd ?? 0) > 0);
+  return { pricingMatched, incomplete: bucket.pricing_status === 'partial' || Boolean(bucket.cost_lower_bound) };
+}
+
 export function usageCostLabel(
   costUsd: number,
   pricingMatched: boolean,
@@ -71,8 +89,7 @@ export function usageCostLabel(
   dict: { usageCostUnavailable: string; usageCostLowerBound: string; usageCostValue: string },
 ): string {
   if (!pricingMatched && costUsd <= 0) return dict.usageCostUnavailable;
-  return (incomplete ? dict.usageCostLowerBound : dict.usageCostValue)
-    .replace('$cost', formatUsdAmount(costUsd));
+  return fillTemplate(incomplete ? dict.usageCostLowerBound : dict.usageCostValue, { cost: formatUsdAmount(costUsd) });
 }
 
 /** 整数千位分组（不使用 Token 缩写）。 */

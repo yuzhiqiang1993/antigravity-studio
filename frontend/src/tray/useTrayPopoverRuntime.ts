@@ -81,12 +81,14 @@ function useUsageData(activeTab: TrayMainTab) {
   }, [activeTab, timeRange, controller, refreshUsage, clearTimer]);
 
   // 不在切换区间或读取失败后把上个范围的统计标成当前范围。
-  const usageStats = useMemo(() => {
-    if (activeTab !== 'usage') return null;
+  const display = useMemo(() => {
+    if (activeTab !== 'usage') return { usageStats: null, loadFailed: false };
     const key = usageQueryKey({ timeRange, custom: null, filter: null });
-    return key === view.key ? view.stats : controller.peek(key);
+    return key === view.key
+      ? { usageStats: view.stats, loadFailed: view.error !== null }
+      : { usageStats: controller.peek(key), loadFailed: false };
   }, [activeTab, timeRange, controller, view]);
-  return { timeRange, setTimeRange, usageStats, usageLoading: view.loading, refreshUsage, scheduleUsageRefresh };
+  return { timeRange, setTimeRange, ...display, refreshUsage, scheduleUsageRefresh };
 }
 
 function useSyncPopover({ applySummaryBase, fetchLatestConfig }: ReturnType<typeof useTrayCoreState>) {

@@ -40,6 +40,8 @@ export interface TrayCopy {
     cacheCreateRead: (write: string, read: string) => string;
     trendTitle: (rangeLabel: string) => string;
     loadingTrend: string;
+    refreshFailed: string;
+    unpriced: string;
     emptyTrend: string;
     hoverCalls: (val: string) => string;
   };
@@ -159,6 +161,8 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
       cacheCreateRead: (write, read) => t('trayUsageCacheCreateRead', { write, read }),
       trendTitle: (rangeLabel) => t('trayUsageTrendTitle', { rangeLabel }),
       loadingTrend: t('trayUsageLoadingTrend'),
+      refreshFailed: t('usageRefreshFailedNotice'),
+      unpriced: t('usageCostUnavailable'),
       emptyTrend: t('trayUsageEmptyTrend'),
       hoverCalls: (val) => t('trayUsageHoverCalls', { val }),
     },
