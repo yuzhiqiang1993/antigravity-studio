@@ -96,39 +96,41 @@ func (cb *AccountCircuitBreaker) acquireLease(accountID, family string, dryRun b
 	defer entry.mu.Unlock()
 
 	now := time.Now()
-
-	switch entry.state {
-	case model.CircuitBreakerClosed:
-		return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
-
-	case model.CircuitBreakerOpen:
-		if now.Before(entry.nextRetryTime) {
-			return nil, false
-		}
-		// 退避时间已到，自动转移至 HALF_OPEN
-		entry.state = model.CircuitBreakerHalfOpen
-		entry.halfOpenProbeLeased = false
-		fallthrough
-
-	case model.CircuitBreakerHalfOpen:
-		// 检查之前的探针是否超时
-		if entry.halfOpenProbeLeased && now.Sub(entry.probeLeaseTime) > time.Duration(ProbeTimeoutSecs)*time.Second {
-			entry.halfOpenProbeLeased = false
-		}
-
-		if !entry.halfOpenProbeLeased {
-			if !dryRun {
-				entry.halfOpenProbeLeased = true
-				entry.probeLeaseTime = now
-				entry.generation = cb.nextGeneration.Add(1)
-			}
-			return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
-		}
+	if entry.blockedLocked(now) {
 		return nil, false
-
-	default:
-		return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
 	}
+	if entry.state == model.CircuitBreakerOpen {
+		entry.state = model.CircuitBreakerHalfOpen
+	}
+	if entry.state == model.CircuitBreakerHalfOpen {
+		// 旧租约已过期或尚未分配，试算不占用探针。
+		entry.halfOpenProbeLeased = !dryRun
+		if !dryRun {
+			entry.probeLeaseTime = now
+			entry.generation = cb.nextGeneration.Add(1)
+		}
+	}
+	return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
+}
+
+func (entry *breakerEntry) hasLiveProbeLocked(now time.Time) bool {
+	return entry.state == model.CircuitBreakerHalfOpen && entry.halfOpenProbeLeased &&
+		now.Sub(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second
+}
+
+func (entry *breakerEntry) blockedLocked(now time.Time) bool {
+	return (entry.state == model.CircuitBreakerOpen && now.Before(entry.nextRetryTime)) || entry.hasLiveProbeLocked(now)
+}
+
+// 成功路径的代次校验和更新由各调用方在同一把锁内完成。
+func (entry *breakerEntry) closeAfterSuccessLocked() {
+	entry.state = model.CircuitBreakerClosed
+	entry.consecutiveFailures = 0
+	entry.tripCount = 0
+	entry.lastFailureCode = 0
+	entry.lastFailureKind = ""
+	entry.lastFailureTime = time.Time{}
+	entry.halfOpenProbeLeased = false
 }
 
 // RecordSuccess 记录请求成功 (200 OK)。
@@ -145,13 +147,7 @@ func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generat
 		entry.generation = cb.nextGeneration.Add(1)
 	}
 
-	entry.state = model.CircuitBreakerClosed
-	entry.consecutiveFailures = 0
-	entry.tripCount = 0
-	entry.lastFailureCode = 0
-	entry.lastFailureKind = ""
-	entry.lastFailureTime = time.Time{}
-	entry.halfOpenProbeLeased = false
+	entry.closeAfterSuccessLocked()
 }
 
 // ConfirmHalfOpenStream 在半开探针收到 HTTP 200 及首个有效流分片时立即将断路器转正为 CLOSED，
@@ -165,13 +161,7 @@ func (cb *AccountCircuitBreaker) ConfirmHalfOpenStream(accountID, family string,
 		return entry.generation, false
 	}
 	entry.generation = cb.nextGeneration.Add(1)
-	entry.state = model.CircuitBreakerClosed
-	entry.consecutiveFailures = 0
-	entry.tripCount = 0
-	entry.lastFailureCode = 0
-	entry.lastFailureKind = ""
-	entry.lastFailureTime = time.Time{}
-	entry.halfOpenProbeLeased = false
+	entry.closeAfterSuccessLocked()
 	return entry.generation, true
 }
 
@@ -185,18 +175,11 @@ func (cb *AccountCircuitBreaker) RecordSoftBypassSuccess(accountID, family strin
 	if !startedAt.IsZero() && !entry.lastFailureTime.IsZero() && startedAt.Before(entry.lastFailureTime) {
 		return
 	}
-	if entry.state == model.CircuitBreakerHalfOpen && entry.halfOpenProbeLeased &&
-		time.Since(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second {
+	if entry.hasLiveProbeLocked(time.Now()) {
 		return
 	}
 	entry.generation = cb.nextGeneration.Add(1)
-	entry.state = model.CircuitBreakerClosed
-	entry.consecutiveFailures = 0
-	entry.tripCount = 0
-	entry.lastFailureCode = 0
-	entry.lastFailureKind = ""
-	entry.lastFailureTime = time.Time{}
-	entry.halfOpenProbeLeased = false
+	entry.closeAfterSuccessLocked()
 }
 
 // IsNonAccountFailureKind 判断失败归因是否属于非账号原因（上下文超限、客户端取消、下游错误、服务端全局算力过载）。
@@ -342,21 +325,8 @@ func (cb *AccountCircuitBreaker) IsBlockedByTransportFailure(accountID, family s
 	entry := cb.getEntry(accountID, family)
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
-	now := time.Now()
-	switch entry.state {
-	case model.CircuitBreakerOpen:
-		if now.Before(entry.nextRetryTime) {
-			return true, entry.lastFailureKind == "upstream_transport"
-		}
-		return false, false
-	case model.CircuitBreakerHalfOpen:
-		if entry.halfOpenProbeLeased && now.Sub(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second {
-			return true, entry.lastFailureKind == "upstream_transport"
-		}
-		return false, false
-	default:
-		return false, false
-	}
+	blocked = entry.blockedLocked(time.Now())
+	return blocked, blocked && entry.lastFailureKind == "upstream_transport"
 }
 
 // RemainingOpenWait 返回断路器从 OPEN 转入 HALF_OPEN 所需的剩余等待时间。
@@ -367,20 +337,10 @@ func (cb *AccountCircuitBreaker) RemainingOpenWait(accountID, family string) (ti
 	defer entry.mu.Unlock()
 
 	now := time.Now()
-	switch entry.state {
-	case model.CircuitBreakerOpen:
-		if now.Before(entry.nextRetryTime) {
-			return entry.nextRetryTime.Sub(now), true
-		}
-		return 0, true
-	case model.CircuitBreakerHalfOpen:
-		if entry.halfOpenProbeLeased && now.Sub(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second {
-			return 0, false
-		}
-		return 0, true
-	default:
-		return 0, true
+	if entry.state == model.CircuitBreakerOpen && now.Before(entry.nextRetryTime) {
+		return entry.nextRetryTime.Sub(now), true
 	}
+	return 0, !entry.hasLiveProbeLocked(now)
 }
 
 // Reset 清除指定账号断路器记录
@@ -440,12 +400,10 @@ func (cb *AccountCircuitBreaker) BlockedFamiliesByAccount(now time.Time) map[str
 	}
 	cb.mu.RUnlock()
 
-	probeWindow := time.Duration(ProbeTimeoutSecs) * time.Second
 	for _, it := range items {
 		accountID, family := splitAccountScopeKey(it.key)
 		it.entry.mu.Lock()
-		blocked := (it.entry.state == model.CircuitBreakerOpen && now.Before(it.entry.nextRetryTime)) ||
-			(it.entry.state == model.CircuitBreakerHalfOpen && it.entry.halfOpenProbeLeased && now.Sub(it.entry.probeLeaseTime) <= probeWindow)
+		blocked := it.entry.blockedLocked(now)
 		it.entry.mu.Unlock()
 		if blocked {
 			appendUniqueScope(out, accountID, family)
