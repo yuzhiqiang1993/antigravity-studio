@@ -55,6 +55,7 @@ func (s CustomRuntimeModelSlot) SameOwner(other CustomRuntimeModelSlot) bool {
 
 // CustomRuntimeModelAllocator 使用同一份槽位归属执行旧配置迁移和服务商模型同步。
 type CustomRuntimeModelAllocator struct {
+	search    [3]runtimeSlotRange
 	Slots     map[string]CustomRuntimeModelSlot
 	occupied  map[string]bool
 	available map[runtimeSlotOwnerKey]string
@@ -76,6 +77,11 @@ func newRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[string]
 	activeSlotIDs, activeOwners := collectActiveVariantSlots(cfg.ModelRouteVariants, bindings, official)
 
 	a := &CustomRuntimeModelAllocator{
+		search: [3]runtimeSlotRange{
+			{customRuntimeIDPreferredEnd - 1, customRuntimeIDPreferredStart},
+			{customRuntimeIDMaxSlot, customRuntimeIDPreferredEnd},
+			{customRuntimeIDPreferredStart - 1, customRuntimeIDMinSlot},
+		},
 		Slots:     maps.Clone(cfg.CustomRuntimeModelSlots),
 		occupied:  maps.Clone(official),
 		available: make(map[runtimeSlotOwnerKey]string),
@@ -121,7 +127,11 @@ func newRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[string]
 			if a.occupied[id] && !official[id] {
 				continue
 			}
-			retire := official[id] || lowRange && hasAvailableHighSlot(a.occupied)
+			retire := official[id]
+			if lowRange && !retire {
+				// 只有前两段都已占满，才继续使用历史低位槽。
+				_, retire = firstUnoccupiedSlot(a.occupied, a.search[:2])
+			}
 			owner := CustomRuntimeModelSlot{}
 			if placeholder {
 				owner = runtimeSlotOwner(bindings.forVariant(variant), variant)
@@ -180,11 +190,7 @@ func (a *CustomRuntimeModelAllocator) allocateFresh(seed string) (string, error)
 			return candidate, nil
 		}
 	}
-	if candidate, ok := firstUnoccupiedSlot(a.occupied, [][2]int{
-		{customRuntimeIDPreferredEnd - 1, customRuntimeIDPreferredStart},
-		{customRuntimeIDMaxSlot, customRuntimeIDPreferredEnd},
-		{customRuntimeIDPreferredStart - 1, customRuntimeIDMinSlot},
-	}); ok {
+	if candidate, ok := firstUnoccupiedSlot(a.occupied, a.search[:]); ok {
 		return candidate, nil
 	}
 	return "", fmt.Errorf("自定义模型运行期槽位已耗尽。请减少本次新增的模型或推理档位。为保护旧会话，删除已有模型不会释放槽位")
@@ -403,31 +409,23 @@ func isValidPlaceholderSlot(slot int) bool {
 	return slot >= customRuntimeIDMinSlot && slot <= customRuntimeIDMaxSlot
 }
 
-func hasAvailableHighSlot(occupied map[string]bool) bool {
-	for slot := customRuntimeIDPreferredEnd - 1; slot >= customRuntimeIDPreferredStart; slot-- {
-		if !occupied[fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)] {
-			return true
-		}
-	}
-	for slot := customRuntimeIDMaxSlot; slot >= customRuntimeIDPreferredEnd; slot-- {
-		if !occupied[fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)] {
-			return true
-		}
-	}
-	return false
-}
-
 // hashedRuntimeModelID 基于 FNV-1a 在首选高位段 [800, 1000) 内计算槽位。
 func hashedRuntimeModelID(seed string) string {
 	slotCount := uint32(customRuntimeIDPreferredEnd - customRuntimeIDPreferredStart)
 	slot := customRuntimeIDPreferredStart + int(FNV1a32(seed)%slotCount)
-	return fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)
+	return customRuntimeIDPrefix + strconv.Itoa(slot)
 }
 
-func firstUnoccupiedSlot(occupied map[string]bool, ranges [][2]int) (string, bool) {
-	for _, r := range ranges {
-		for slot := r[0]; slot >= r[1]; slot-- {
-			candidate := fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)
+type runtimeSlotRange struct {
+	next, minSlot int
+}
+
+// 同一分配器中已占用的槽位不会释放。只跳过已占用前缀，探测可用性时不消耗空槽。
+func firstUnoccupiedSlot(occupied map[string]bool, ranges []runtimeSlotRange) (string, bool) {
+	for i := range ranges {
+		r := &ranges[i]
+		for ; r.next >= r.minSlot; r.next-- {
+			candidate := customRuntimeIDPrefix + strconv.Itoa(r.next)
 			if !occupied[candidate] {
 				return candidate, true
 			}
