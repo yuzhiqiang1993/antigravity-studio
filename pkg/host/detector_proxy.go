@@ -195,11 +195,6 @@ func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType mod
 	return false, nil
 }
 
-func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) error {
-	_, err := m.applyEndpointWithDeliveryIfTarget(ctx, hostType, port, hasTarget)
-	return err
-}
-
 func (m *HostManager) applyEndpointWithDeliveryIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) (bool, error) {
 	if !hasTarget {
 		var err error
@@ -299,11 +294,6 @@ func (m *HostManager) RestoreProxyWithDeliveryContext(ctx context.Context, hostT
 	// 接管状态已变化，丢弃探测缓存让界面立即回显。
 	m.InvalidateDetectCache()
 	return delivered, nil
-}
-
-func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType model.HostType, proxyPort int) error {
-	_, err := m.restoreProxyByTypeWithDeliveryContext(ctx, hostType, proxyPort)
-	return err
 }
 
 func (m *HostManager) restoreProxyByTypeWithDeliveryContext(ctx context.Context, hostType model.HostType, proxyPort int) (bool, error) {

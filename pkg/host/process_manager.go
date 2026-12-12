@@ -84,13 +84,13 @@ func checkPidAlive(pid int) bool {
 
 // ProcessManager 提供跨平台的宿主进程启动、终止与重启控制
 type ProcessManager struct {
-	probe               *ProcessProbe
-	controller          HostProcessController
-	ownershipStore      *ownership.HostOwnershipStore
-	customPathsMu       sync.RWMutex
-	customPaths         map[string]string
-	customLaunchArgsMu  sync.RWMutex
-	customLaunchArgs    map[string]string
+	probe                  *ProcessProbe
+	controller             HostProcessController
+	ownershipStore         *ownership.HostOwnershipStore
+	customPathsMu          sync.RWMutex
+	customPaths            map[string]string
+	customLaunchArgsMu     sync.RWMutex
+	customLaunchArgs       map[string]string
 	remoteDebugLaunchMu    sync.RWMutex
 	remoteDebugLaunch      map[model.HostType]bool
 	excludedInjectionsMu   sync.RWMutex
@@ -98,9 +98,9 @@ type ProcessManager struct {
 	launchProxyEnvMu       sync.RWMutex
 	launchProxyEnvResolver func(context.Context) (httpProxyURL string, httpsProxyURL string)
 	scanProcesses          func(context.Context) ([]ProcessSnapshot, error)
-	verifyProcess       func(int) (processIdentity, error)
-	resolveInstallation func(context.Context, model.HostType, string) (hostInstallation, error)
-	launchHostHook      func(context.Context, model.HostType) error
+	verifyProcess          func(int) (processIdentity, error)
+	resolveInstallation    func(context.Context, model.HostType, string) (hostInstallation, error)
+	launchHostHook         func(context.Context, model.HostType) error
 }
 
 var DefaultProcessManager = &ProcessManager{
@@ -406,18 +406,6 @@ func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostTy
 	return p.findControlHostProcessesContext(parent, hostType, false)
 }
 
-func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType model.HostType) ([]int, error) {
-	processes, err := p.findHostProcessesContext(parent, hostType)
-	if err != nil {
-		return nil, err
-	}
-	pids := make([]int, 0, len(processes))
-	for _, process := range processes {
-		pids = append(pids, process.PID)
-	}
-	return pids, nil
-}
-
 func (p *ProcessManager) findSwitchHostProcessesContext(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
 	return p.findControlHostProcessesContext(parent, hostType, true)
 }
@@ -462,10 +450,6 @@ func launchEnvBlocked(key string) bool {
 
 func sanitizedHostLaunchEnv(inherited []string, endpoint string) []string {
 	return sanitizedHostLaunchEnvWithExtra(inherited, endpoint, nil)
-}
-
-func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, extraArgs ...string) *exec.Cmd {
-	return hostLaunchCommandWithEnv(executable, endpoint, inherited, nil, extraArgs...)
 }
 
 // hostProcessUnavailable 在上下文已取消时返回错误；进程已退出时返回 true。

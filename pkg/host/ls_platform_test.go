@@ -73,7 +73,7 @@ func TestLSPlatformOwnership(t *testing.T) {
 			}
 			for _, target := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI, "unsupported"} {
 				want := tt.want != "" && target == tt.want
-				if matchesCandidateHost(target, tt.command) != want {
+				if matchesLanguageServerHost(target, ProcessSnapshot{CommandLine: tt.command}) != want {
 					t.Errorf("nonexclusive RPC/email ownership for %s", target)
 				}
 			}
@@ -289,7 +289,7 @@ func TestLSPlatformConfirmedDeliveryDoesNotRetryOrReprobeProtocol(t *testing.T) 
 	})}
 	manager := &HostManager{connectRPCHandler: h}
 	for _, port := range []int{8321, 8321, 0, 0} {
-		if err := manager.applyEndpointIfTarget(context.Background(), model.HostTypeApp, port, true); err != nil {
+		if delivered, err := manager.applyEndpointWithDeliveryIfTarget(t.Context(), model.HostTypeApp, port, true); err != nil || !delivered {
 			t.Fatalf("same-target confirmation was treated as a missing delivery: %v", err)
 		}
 	}
@@ -618,25 +618,25 @@ func TestLSPlatformEmailFailurePropagation(t *testing.T) {
 			if scenario == "fallback" {
 				candidates = append(candidates, lsCandidate{PID: 22, Ports: []int{10022}})
 			}
-			email, err := probeLanguageServerCandidateEmails(ctx, candidates, nil, func(ctx context.Context, c lsCandidate, port int) (string, error) {
-				return requestLanguageServerUserStatusWithClient(ctx, c, port, client)
+			info, err := probeLanguageServerCandidateUserStatus(ctx, candidates, nil, func(ctx context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
+				return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, client)
 			})
 			switch scenario {
 			case "success", "fallback":
-				if err != nil || email == nil || *email != "live@example.com" {
-					t.Fatalf("successful candidate lost: %v %v", email, err)
+				if err != nil || info == nil || info.Email != "live@example.com" {
+					t.Fatalf("successful candidate lost: %v %v", info, err)
 				}
 			case "empty":
-				if email != nil || err != nil {
-					t.Fatalf("confirmed signed-out account became failure: %v %v", email, err)
+				if info != nil || err != nil {
+					t.Fatalf("confirmed signed-out account became failure: %v %v", info, err)
 				}
 			case "canceled":
 				if !errors.Is(err, context.Canceled) || requests != 0 {
 					t.Fatalf("cancellation lost: %d %v", requests, err)
 				}
 			default:
-				if email != nil || err == nil {
-					t.Fatalf("unknown account became successful empty evidence: %v %v", email, err)
+				if info != nil || err == nil {
+					t.Fatalf("unknown account became successful empty evidence: %v %v", info, err)
 				}
 			}
 		})

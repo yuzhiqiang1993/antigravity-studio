@@ -210,11 +210,7 @@ func (c *ConnectRPCHandler) shouldSkipInjection(pid int, proxyPort int, now time
 	return now.Sub(lastInj) < ReinjectThrottleInterval
 }
 
-// matchesCandidateHost 判断 language_server 命令行是否归属于指定宿主类型。
-func matchesCandidateHost(targetHost model.HostType, command string) bool {
-	return matchesLanguageServerHost(targetHost, ProcessSnapshot{CommandLine: command})
-}
-
+// matchesLanguageServerHost 判断 language_server 是否归属于指定宿主类型。
 func matchesLanguageServerHost(targetHost model.HostType, snapshot ProcessSnapshot) bool {
 	if targetHost == model.HostTypeVSCode {
 		targetHost = model.HostTypeExtension

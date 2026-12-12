@@ -79,18 +79,6 @@ func probeLanguageServerUserStatusFromSnapshotContext(ctx context.Context, hostT
 	return probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, requestLanguageServerUserStatusInfoContext)
 }
 
-func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCandidate, discoveryErr error, request func(context.Context, lsCandidate, int) (string, error)) (*string, error) {
-	info, err := probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, func(ctx context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
-		email, err := request(ctx, c, port)
-		return lsUserStatusInfo{Email: email}, err
-	})
-	if err != nil || info == nil || info.Email == "" {
-		return nil, err
-	}
-	email := info.Email
-	return &email, nil
-}
-
 func probeLanguageServerCandidateUserStatus(
 	ctx context.Context,
 	candidates []lsCandidate,
@@ -287,11 +275,6 @@ func requestLanguageServerUserStatusInfoContext(parent context.Context, c lsCand
 	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)
 	defer cancel()
 	return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, sharedLoopbackLSClient)
-}
-
-func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (string, error) {
-	info, err := requestLanguageServerUserStatusInfoWithClient(ctx, c, port, client)
-	return info.Email, err
 }
 
 func requestLanguageServerUserStatusInfoWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (lsUserStatusInfo, error) {

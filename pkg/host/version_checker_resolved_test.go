@@ -77,7 +77,7 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 			}
 		}
 		writeCli("1.4.11")
-		if got := readCliVersion(cliPath); got != "1.4.11" {
+		if got := readCliVersionContext(t.Context(), cliPath); got != "1.4.11" {
 			t.Fatalf("initial CLI version = %q, want 1.4.11", got)
 		}
 		writeCli("1.4.12")
@@ -85,7 +85,7 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 		if err := os.Chtimes(cliPath, future, future); err != nil {
 			t.Fatal(err)
 		}
-		if got := readCliVersion(cliPath); got != "1.4.12" {
+		if got := readCliVersionContext(t.Context(), cliPath); got != "1.4.12" {
 			t.Fatalf("upgraded CLI version = %q, want 1.4.12", got)
 		}
 	}

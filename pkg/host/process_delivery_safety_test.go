@@ -116,7 +116,7 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 					t.Fatalf("takeover: %v", err)
 				}
 				assertDelivery("http://127.0.0.1:8321")
-				if err := manager.restoreProxyByTypeContext(ctx, target, 8321); err != nil {
+				if _, err := manager.restoreProxyByTypeWithDeliveryContext(ctx, target, 8321); err != nil {
 					t.Fatalf("disconnect: %v", err)
 				}
 				assertDelivery(DefaultCloudCodeEndpoint)
