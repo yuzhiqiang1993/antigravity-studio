@@ -1,5 +1,36 @@
+import type { SessionContextBreakdownSnapshot } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
 import { fromEffectiveContextProfile, type ContextLimitKind, type ModelContextProfile } from './contextWindow';
+
+// 总量不变时，分类占比和工作窗口仍可能更新。兼容旧事件的三种窗口字段。
+export function sameContextBreakdown(
+  a?: SessionContextBreakdownSnapshot | null,
+  b?: SessionContextBreakdownSnapshot | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return !a && !b;
+  return (
+    a.total_tokens === b.total_tokens &&
+    a.context_limit === b.context_limit &&
+    a.physical_context_limit === b.physical_context_limit &&
+    a.compression_threshold === b.compression_threshold &&
+    a.limit_kind === b.limit_kind &&
+    a.system_prompt_tokens === b.system_prompt_tokens &&
+    a.tools_tokens === b.tools_tokens &&
+    a.messages_tokens === b.messages_tokens &&
+    a.mcp_tokens === b.mcp_tokens &&
+    a.skills_tokens === b.skills_tokens &&
+    a.system_prompt_pct === b.system_prompt_pct &&
+    a.tools_pct === b.tools_pct &&
+    a.messages_pct === b.messages_pct &&
+    a.mcp_pct === b.mcp_pct &&
+    a.skills_pct === b.skills_pct &&
+    a.total_pct === b.total_pct &&
+    a.context_tokens === b.context_tokens &&
+    a.working_limit === b.working_limit &&
+    a.physical_limit === b.physical_limit
+  );
+}
 
 export interface ContextCategoryItem {
   key: 'system_prompt' | 'tools' | 'messages' | 'mcp' | 'skills';

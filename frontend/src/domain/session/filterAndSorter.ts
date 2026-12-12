@@ -17,6 +17,7 @@ import {
   sanitizeWorkspacePath,
   workspaceFileName,
 } from '../../utils/path';
+import { sameContextBreakdown } from '../model/contextBreakdown';
 import { sameStringList } from '../../utils/sameStringList';
 
 export { normalizeWorkspaceKey, sanitizeWorkspacePath, workspaceFileName };
@@ -505,7 +506,7 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     (previous.modelCallCount ?? 0) === (next.modelCallCount ?? 0) &&
     (previous.totalTokens ?? 0) === (next.totalTokens ?? 0) &&
     (previous.contextTokens ?? 0) === (next.contextTokens ?? 0) &&
-    (previous.contextBreakdown?.total_tokens ?? 0) === (next.contextBreakdown?.total_tokens ?? 0) &&
+    sameContextBreakdown(previous.contextBreakdown, next.contextBreakdown) &&
     (previous.lastModelId ?? '') === (next.lastModelId ?? '') &&
     previous.sizeBytes === next.sizeBytes &&
     previous.updatedAtEpochMillis === next.updatedAtEpochMillis &&

@@ -507,12 +507,27 @@ test('attribution-only events are not suppressed by the in-flight progress compa
     requested_model_id: 'requested', runtime_model_id: 'gemini-4-argon-high',
     upstream_model_id: 'upstream', response_model_id: 'response', routing_strategy: 'ROUND_ROBIN',
     decision_reason: 'FALLBACK', host_account_email: 'host@example.invalid',
+    decision_reason_code: 'FALLBACK', client_source_name: 'Antigravity CLI',
+    subagent_type_name: 'worker', subagent_role: 'research', subagent_role_bucket: 'search',
+    subagent_policy_match: 'role',
     provider_name: 'provider', status_code: 429, scheduling_group: 'claude',
   })) {
     inFlight.setActiveSessions([base]);
     inFlight.setActiveSessions([{ ...base, [field]: value }]);
     assert.equal(useInFlightSessionStore.getState().activeSessions[0][field], value, field);
   }
+});
+
+test('context-only changes invalidate live tracks, equal snapshots retain their reference', () => {
+  const { setActiveSessions } = useInFlightSessionStore.getState();
+  const current = () => useInFlightSessionStore.getState().activeSessions;
+  const base = { ...session('account'), context_breakdown: { total_tokens: 400, context_limit: 8000 } };
+  setActiveSessions([base]);
+  const first = current();
+  setActiveSessions([structuredClone(base)]);
+  assert.equal(current(), first);
+  setActiveSessions([{ ...base, context_breakdown: { ...base.context_breakdown, context_limit: 16000 } }]);
+  assert.equal(current()[0].context_breakdown.context_limit, 16000);
 });
 
 test('in-flight session host resolution skips empty or whitespace source_host', () => {
