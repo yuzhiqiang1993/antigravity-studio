@@ -67,6 +67,26 @@ func (w *guardResponseRecorder) WriteHeader(status int) {
 	w.ResponseRecorder.WriteHeader(status)
 }
 
+func TestNonStreamRestrictedToolNeverContinues(t *testing.T) {
+	for _, reason := range []string{"max_output_tokens", "content_filter"} {
+		for _, name := range []string{"allowed", "blocked"} {
+			t.Run(reason+"/"+name, func(t *testing.T) {
+				w := httptest.NewRecorder()
+				p := byokPipeline{server: &Server{}, in: byokForwardInput{w: w, r: httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil)},
+					offeredTools: map[string]struct{}{"allowed": {}}, neutralReq: &codec.NeutralRequest{Tools: []codec.NeutralToolDefinition{{Name: "allowed"}}},
+					route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIResponses}}, downstream: codec.DownstreamGemini,
+				}
+				body := `{"status":"incomplete","incomplete_details":{"reason":"` + reason + `"},"output":[{"type":"function_call","status":"completed","call_id":"c","name":"` + name + `","arguments":"{}"}]}`
+				status, _ := p.deliverConvertedNonStreamWithToolGuard(http.StatusOK, []byte(body), true)
+				want := map[string]string{"max_output_tokens": "MAX_TOKENS", "content_filter": "SAFETY"}[reason]
+				if status != 200 || !strings.Contains(w.Body.String(), `"finishReason":"`+want+`"`) || strings.Contains(w.Body.String(), `"functionCall"`) != (name == "allowed") {
+					t.Fatalf("受限响应错误: %d %s", status, w.Body.String())
+				}
+			})
+		}
+	}
+}
+
 func TestToolGuardContinuationDelivery(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		for _, mode := range []string{"success", "transport", "cancel", "upstream"} {
@@ -128,6 +148,9 @@ func TestToolGuardContinuationDelivery(t *testing.T) {
 				wantStatus := map[string]int{"cancel": 499, "transport": http.StatusBadGateway, "upstream": http.StatusTooManyRequests}[mode]
 				if p.result.errorSource == nil || *p.result.errorSource != wantSource || !m.ResponseError || m.UsageComplete || m.TotalTokens != 13 || status != wantStatus || observedStatus != wantStatus {
 					t.Fatalf("source=%v status=%d(want %d) observed=%d metrics=%+v body=%s", p.result.errorSource, status, wantStatus, observedStatus, m, w.Body.String())
+				}
+				if mode != "cancel" && (!json.Valid(w.Body.Bytes()) || w.Header().Get("Content-Type") != "application/json") {
+					t.Fatalf("首包前的守卫失败应返回协议 JSON: %s", w.Body.String())
 				}
 				if stream && mode != "cancel" {
 					body := w.Body.String()

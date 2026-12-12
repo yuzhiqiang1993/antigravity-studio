@@ -124,6 +124,11 @@ func (o *ResponsesReasoningObserver) flushPending() {
 
 // Bundles 返回本轮响应提取出的所有加密推理束。
 func (o *ResponsesReasoningObserver) Bundles() []ResponsesReasoningBundle {
+	return o.BundlesForTools(nil)
+}
+
+// BundlesForTools 按实际允许的工具筛选已关联的回放，防止被拒工具的前缀挂到下一项。
+func (o *ResponsesReasoningObserver) BundlesForTools(offered map[string]struct{}) []ResponsesReasoningBundle {
 	if o == nil || o.disabled {
 		return nil
 	}
@@ -131,10 +136,13 @@ func (o *ResponsesReasoningObserver) Bundles() []ResponsesReasoningBundle {
 	if len(o.bundles) == 0 {
 		return nil
 	}
-	out := make([]ResponsesReasoningBundle, len(o.bundles))
-	for i, b := range o.bundles {
-		out[i] = b
-		out[i].PrefixItems = cloneJSONObjectSlice(b.PrefixItems)
+	var out []ResponsesReasoningBundle
+	for _, b := range o.bundles {
+		if _, ok := offered[b.ToolName]; offered != nil && !ok {
+			continue
+		}
+		b.PrefixItems = cloneJSONObjectSlice(b.PrefixItems)
+		out = append(out, b)
 	}
 	return out
 }
