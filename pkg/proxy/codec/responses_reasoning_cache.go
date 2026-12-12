@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -67,8 +68,15 @@ func (o *ResponsesReasoningObserver) Observe(chunk NeutralChunk) {
 		}
 		o.pendingPrefix = append(o.pendingPrefix, chunk.RawItem)
 
-	case NeutralChunkToolCall:
+	case NeutralChunkToolCall, neutralChunkReplayTool:
+		if chunk.Kind == neutralChunkReplayTool && chunk.ToolID == "" {
+			o.pendingPrefix = nil
+			return
+		}
 		if len(o.pendingPrefix) == 0 && o.firstTool == nil {
+			return
+		}
+		if len(chunk.replayOrder) > 0 && o.completeTerminalPrefix(chunk) {
 			return
 		}
 		if o.firstTool == nil {
@@ -99,6 +107,35 @@ func (o *ResponsesReasoningObserver) Observe(chunk NeutralChunk) {
 	case NeutralChunkCompleted:
 		o.flushPending()
 	}
+}
+
+// 同一调用的密文可能分两次到齐。按终帧顺序合并，保留终帧省略的既有前缀。
+func (o *ResponsesReasoningObserver) completeTerminalPrefix(chunk NeutralChunk) bool {
+	var previous *ResponsesReasoningBundle
+	if chunk.Kind == neutralChunkReplayTool {
+		for i := range o.bundles {
+			b := &o.bundles[i]
+			if b.CallID == chunk.ToolID && b.ToolName == chunk.ToolName && b.CanonicalArgs == CanonicalJSONString(chunk.ArgsText) {
+				previous = b
+				break
+			}
+		}
+	}
+	if previous != nil {
+		if len(previous.PrefixItems)+len(o.pendingPrefix) > maxResponsesPendingPrefix {
+			*o = ResponsesReasoningObserver{disabled: true}
+			return true
+		}
+		o.pendingPrefix = append(previous.PrefixItems, o.pendingPrefix...)
+	}
+	slices.SortStableFunc(o.pendingPrefix, func(a, b map[string]any) int {
+		return slices.Index(chunk.replayOrder, stringValue(a, "encrypted_content")) - slices.Index(chunk.replayOrder, stringValue(b, "encrypted_content"))
+	})
+	if previous == nil {
+		return false
+	}
+	previous.PrefixItems, o.pendingPrefix = o.pendingPrefix, nil
+	return true
 }
 
 func (o *ResponsesReasoningObserver) reserve(size int) bool {

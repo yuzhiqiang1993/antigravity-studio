@@ -248,8 +248,13 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 			args := CanonicalJSONString(block.Arguments)
 			if replay := block.responsesReplay; message.Role == NeutralRoleAssistant && replay != nil &&
 				replay.CallID == block.ToolCallID && replay.ToolName == block.ToolName && replay.CanonicalArgs == args {
+				// 首个调用的推理在助手正文之前，后续调用各自保留紧邻的前缀。
 				for _, item := range replay.PrefixItems {
-					prefixItems = append(prefixItems, item)
+					if len(toolCalls) == 0 {
+						prefixItems = append(prefixItems, item)
+					} else {
+						toolCalls = append(toolCalls, item)
+					}
 				}
 			}
 			toolCalls = append(toolCalls, map[string]any{

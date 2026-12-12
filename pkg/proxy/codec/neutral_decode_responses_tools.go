@@ -169,19 +169,24 @@ func (d *ResponsesStreamDecoder) finishTool(tool *responsesStreamTool, item map[
 	if tool.completed {
 		return nil, nil
 	}
+	chunk := tool.chunk(NeutralChunkToolCall)
+	if chunk.ToolID == "" || strings.TrimSpace(tool.name) == "" {
+		return nil, fmt.Errorf("Responses 工具调用缺少 ID 或名称")
+	}
+	tool.completed = true
+	return []NeutralChunk{chunk}, nil
+}
+
+func (tool *responsesStreamTool) chunk(kind NeutralChunkKind) NeutralChunk {
 	callID := tool.keys[1].value
 	if callID == "" {
 		callID = tool.keys[0].value
-	}
-	if callID == "" || strings.TrimSpace(tool.name) == "" {
-		return nil, fmt.Errorf("Responses 工具调用缺少 ID 或名称")
 	}
 	args := tool.args.String()
 	if args == "" {
 		args = "{}"
 	}
-	tool.completed = true
-	return []NeutralChunk{{Kind: NeutralChunkToolCall, ToolIndex: tool.index, ToolID: callID, ToolName: tool.name, ArgsText: args, IsComplete: true}}, nil
+	return NeutralChunk{Kind: kind, ToolIndex: tool.index, ToolID: callID, ToolName: tool.name, ArgsText: args, IsComplete: true}
 }
 
 func responsesJSONArgsEquivalent(a, b string) bool {

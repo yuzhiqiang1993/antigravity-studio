@@ -200,6 +200,24 @@ func TestResponsesReplayStaysWithCallAfterHistoryPruning(t *testing.T) {
 	}
 }
 
+func TestResponsesReplayKeepsEachPrefixNextToItsCall(t *testing.T) {
+	var cache ResponsesReasoningCache
+	var scope [32]byte
+	req := &NeutralRequest{Messages: []NeutralMessage{{Role: NeutralRoleAssistant}}}
+	for _, id := range []string{"a", "b"} {
+		cache.Store("session", scope, []ResponsesReasoningBundle{{CallID: id, ToolName: "lookup", CanonicalArgs: "{}",
+			PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "for-" + id}},
+		}}, 0)
+		req.Messages[0].Contents = append(req.Messages[0].Contents, NeutralContent{Kind: NeutralContentToolCall, ToolCallID: id, ToolName: "lookup", Arguments: "{}"})
+	}
+	cache.Attach(req, "session", scope, 0)
+	body, err := BuildOpenAIResponsesRequestBody(req, nil, nil)
+	var wire struct{ Input []map[string]any }
+	if err != nil || json.Unmarshal(body, &wire) != nil || len(wire.Input) != 4 || wire.Input[0]["encrypted_content"] != "for-a" || wire.Input[1]["call_id"] != "a" || wire.Input[2]["encrypted_content"] != "for-b" || wire.Input[3]["call_id"] != "b" {
+		t.Fatalf("回放顺序被改变: %v %s", err, body)
+	}
+}
+
 func TestResponsesObserverDropsOversizedTurn(t *testing.T) {
 	obs := NewResponsesReasoningObserver()
 	obs.Observe(NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: map[string]any{"encrypted_content": "short"}})
