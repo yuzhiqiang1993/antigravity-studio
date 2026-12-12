@@ -1,13 +1,13 @@
 import React from 'react';
-import type { OutboundProxyInspection, OutboundProxyTestResult } from '../../../types/ipc';
-import { validateManualProxy, type OutboundProxyDraft, type OutboundProxyProtocol } from '../lib/outboundProxy';
+import type { NetworkProxyEndpoint, OutboundProxyInspection, OutboundProxyTestResult } from '../../../types/ipc';
+import { validateManualProxy, type OutboundProxyDraft } from '../lib/outboundProxy';
 import { useTranslation } from '../../../i18n';
 import { Loader2, ArrowRight } from 'lucide-react';
 import { formatEgressCountryDisplay } from '../../../domain/quota/egressRegions';
 
 /** 端点格式化。 */
-const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): string =>
-  `${protocol === 'http' ? 'HTTP' : 'SOCKS5'} ${address}`;
+const formatEndpoint = ({ protocol, host, port }: NetworkProxyEndpoint): string =>
+  `${protocol === 'http' ? 'HTTP' : 'SOCKS5'} ${host}:${port}`;
 
 /**
  * 出站代理状态与连通性测试条。
@@ -71,7 +71,7 @@ export const OutboundProxyStatusBar: React.FC<{
     testResult?.endpoint_label ??
     (testResult?.direct
       ? s.settingsOutboundDirectRoute
-      : formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`));
+      : formatEndpoint(draft));
 
   const egressDisplay = formatEgressCountryDisplay(testResult, isEn);
   const egressSuffix = egressDisplay
@@ -134,33 +134,28 @@ function useProxyModeDescription(
   inspection: OutboundProxyInspection | null,
   invalid: boolean,
 ) {
-  const environment = inspection?.environment_proxy;
   const { t, s } = useTranslation();
-  /** 未测试时的默认说明。 */
-  let defaultDescription: string;
+  const system = inspection?.system_proxies[0];
+  const suffix = draft.fallbackToDirect ? s.settingsOutboundFallbackEnabledSuffix : s.settingsOutboundStrictSuffix;
   switch (draft.mode) {
     case 'direct':
-      defaultDescription = s.settingsOutboundDirectActiveDesc;
-      break;
-    case 'auto':
-      defaultDescription = inspection?.system_proxies.length
-        ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: formatEndpoint(inspection.system_proxies[0].protocol as OutboundProxyProtocol, `${inspection.system_proxies[0].host}:${inspection.system_proxies[0].port}`) })
-        : environment
-          ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: `${environment.host}:${environment.port}` })
-          : s.settingsOutboundAutoActiveNoProxyDesc;
-      break;
+      return s.settingsOutboundDirectActiveDesc;
+    case 'auto': {
+      // 后端已排除被 NO_PROXY 绕过的环境代理，原始检测结果仅用于手动模式预填。
+      const effective = inspection?.effective_proxies[0];
+      if (!effective) return s.settingsOutboundAutoActiveNoProxyDesc;
+      return t('settingsOutboundAutoActiveWithProxyDesc', {
+        proxy: system ? formatEndpoint(effective) : `${effective.host}:${effective.port}`,
+      });
+    }
     case 'system':
-      defaultDescription = inspection?.system_proxies.length
-        ? `${s.settingsOutboundSystemActivePrefix}${formatEndpoint(inspection.system_proxies[0].protocol as OutboundProxyProtocol, `${inspection.system_proxies[0].host}:${inspection.system_proxies[0].port}`)}${draft.fallbackToDirect ? s.settingsOutboundFallbackEnabledSuffix : s.settingsOutboundStrictSuffix}`
-        : s.settingsOutboundSystemMissingPrefix + (draft.fallbackToDirect ? s.settingsOutboundSystemMissingFallbackSuffix : s.settingsOutboundSystemMissingBlockedSuffix);
-      break;
+      return system
+        ? `${s.settingsOutboundSystemActivePrefix}${formatEndpoint(system)}${suffix}`
+        : s.settingsOutboundSystemMissingPrefix +
+          (draft.fallbackToDirect ? s.settingsOutboundSystemMissingFallbackSuffix : s.settingsOutboundSystemMissingBlockedSuffix);
     case 'manual':
-      defaultDescription =
-        !invalid
-          ? `${s.settingsOutboundManualActivePrefix}${formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`)}${draft.fallbackToDirect ? s.settingsOutboundFallbackEnabledSuffix : s.settingsOutboundStrictSuffix}`
-          : s.settingsOutboundManualInvalidDesc;
-      break;
+      return invalid
+        ? s.settingsOutboundManualInvalidDesc
+        : `${s.settingsOutboundManualActivePrefix}${formatEndpoint(draft)}${suffix}`;
   }
-
-  return defaultDescription;
 }

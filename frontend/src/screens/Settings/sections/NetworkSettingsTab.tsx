@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGatewayPort, MIN_GATEWAY_PORT, MAX_GATEWAY_PORT } from '../hooks/useGatewayPort';
-import type { useOutboundProxySettings } from '../hooks/useOutboundProxySettings';
+import { useOutboundProxySettings } from '../hooks/useOutboundProxySettings';
 import { Globe, Loader2, Network, RefreshCw, ShieldCheck } from "lucide-react";
 import type { AppConfig } from "../../../types";
 import type { HostLaunchVerificationResult } from "../../../types/ipc";
@@ -73,11 +73,12 @@ interface NetworkSettingsTabProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
   gateway: ReturnType<typeof useGatewayPort>;
-  outbound: ReturnType<typeof useOutboundProxySettings>;
+  onRefresh: () => void;
 }
 
-export function NetworkSettingsTab({ config, onUpdateConfig, gateway, outbound }: NetworkSettingsTabProps) {
+export function NetworkSettingsTab({ config, onUpdateConfig, gateway, onRefresh }: NetworkSettingsTabProps) {
   const { s } = useTranslation();
+  const outbound = useOutboundProxySettings({ activeConfig: config, onRefresh });
   const { outboundInspection, outboundTestResult } = outbound;
   const hostLaunchProxyEnvEnabled = config?.host_launch_proxy_env_enabled !== false;
 
@@ -99,7 +100,7 @@ export function NetworkSettingsTab({ config, onUpdateConfig, gateway, outbound }
         testResult={outboundTestResult}
         onSave={outbound.handleSaveOutboundProxy}
         onTest={outbound.handleTestOutboundProxy}
-        onClearTestResult={() => outbound.setOutboundTestResult(null)}
+        onClearTestResult={outbound.clearOutboundTest}
         footer={
           <HostLaunchProxyFooter
             enabled={hostLaunchProxyEnvEnabled}
@@ -144,14 +145,14 @@ function HostLaunchProxyFooter({ enabled, outboundTestResult, onToggle }: HostLa
 
   // 与上方「测试连接」打通：出站代理测试完成后，若开启了宿主透传，自动顺带验证宿主透传代理与 OAuth 认证通道。
   useEffect(() => {
-    if (!outboundTestResult) {
+    if (outboundTestResult && enabled) {
+      void runVerify();
+    } else {
+      setVerifying(false);
       setResult(null);
       setError(null);
-      return;
     }
-    if (enabled) {
-      void runVerify();
-    }
+    return () => { seqRef.current++; };
   }, [outboundTestResult, enabled, runVerify]);
 
   return (
@@ -181,6 +182,8 @@ function HostLaunchProxyFooter({ enabled, outboundTestResult, onToggle }: HostLa
             <StudioSwitch
               checked={enabled}
               onChange={(checked) => {
+                seqRef.current++;
+                setVerifying(false);
                 setResult(null);
                 setError(null);
                 onToggle(checked);

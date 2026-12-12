@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import type { AppConfig } from "../../../types";
+import { useShallow } from "zustand/react/shallow";
+import { createLatestRequestGuard } from "../../../utils/latestRequestGuard";
 import { useTranslation } from "../../../i18n";
 import { readErrorMessage } from "../../../utils/errorMessage";
 import { StudioApi } from "../../../ipc/bindings";
@@ -7,23 +8,20 @@ import { useConfigStore } from "../../../stores/useConfigStore";
 import { useEgressRegionStore } from "../../../stores/useEgressRegionStore";
 import { notify } from "../../../stores/useNotificationStore";
 import { configSaveErrorMessage, runConfigSave } from "../../../utils/configSave";
-import type { OutboundProxyInspection, OutboundProxyTestResult } from "../../../types/ipc";
+import type { AppConfig, OutboundProxyInspection, OutboundProxyTestResult } from "../../../types/ipc";
 import {
   outboundProxyConfig,
   outboundProxyRoute,
   readOutboundProxy,
   type OutboundProxyDraft,
 } from "../lib/outboundProxy";
-import { type SettingsSectionId } from "../components/SettingsSection";
 
 interface UseOutboundProxySettingsProps {
-  activeTab: SettingsSectionId;
   activeConfig: AppConfig | null;
   onRefresh: () => void;
 }
 
 export function useOutboundProxySettings({
-  activeTab,
   activeConfig,
   onRefresh,
 }: UseOutboundProxySettingsProps) {
@@ -34,33 +32,41 @@ export function useOutboundProxySettings({
   const [outboundInspection, setOutboundInspection] = useState<OutboundProxyInspection | null>(null);
   const [rollbackNonce, setRollbackNonce] = useState(0);
 
-  const savedOutboundConfig = useMemo(
-    () => readOutboundProxy(activeConfig?.outbound_proxy),
-    [activeConfig, rollbackNonce],
-  );
+  const [testRequests] = useState(createLatestRequestGuard);
 
-  const inspectOutbound = useCallback(async (draft: OutboundProxyDraft) => {
-    try {
-      const inspection = await StudioApi.inspectOutboundProxy(outboundProxyRoute(draft));
-      setOutboundInspection(inspection);
-      return inspection;
-    } catch {
-      setOutboundInspection(null);
-      return null;
-    }
-  }, []);
+  // 全量配置快照可能只改了外观等无关字段，保持正在编辑的代理草稿。
+  const hasConfig = activeConfig !== null;
+  const proxy = useShallow(readOutboundProxy)(activeConfig?.outbound_proxy);
+  const savedOutboundConfig = useMemo(() => ({ ...proxy }), [proxy, rollbackNonce]);
+
+  const clearOutboundTest = useCallback(() => {
+    testRequests.invalidate();
+    setIsTestingOutbound(false);
+    setOutboundTestResult(null);
+  }, [testRequests]);
 
   useEffect(() => {
-    if (activeTab === "network" && activeConfig) {
-      void inspectOutbound(readOutboundProxy(activeConfig?.outbound_proxy));
+    let active = true;
+    clearOutboundTest();
+    setOutboundInspection(null);
+    if (hasConfig) {
+      void StudioApi.inspectOutboundProxy(outboundProxyRoute(proxy))
+        .then((inspection) => { if (active) setOutboundInspection(inspection); })
+        .catch(() => { if (active) setOutboundInspection(null); });
     }
-  }, [activeTab, activeConfig, inspectOutbound]);
+    return () => {
+      active = false;
+      testRequests.invalidate();
+    };
+  }, [hasConfig, proxy, clearOutboundTest, testRequests]);
 
   const handleTestOutboundProxy = async (draft: OutboundProxyDraft) => {
+    const token = testRequests.next();
     setIsTestingOutbound(true);
     setOutboundTestResult(null);
     try {
       const res = await StudioApi.testOutboundProxy(outboundProxyConfig(draft));
+      if (!testRequests.isCurrent(token)) return;
       setOutboundTestResult(res);
       if (res?.success) {
         // 链路可达但会话未验证（未登录、凭据被拒）：给黄色提示，避免误报为完全成功。
@@ -75,17 +81,19 @@ export function useOutboundProxySettings({
         notify.error(t('settingsOutboundTestFailed', { error: res?.error || s.commonUnknown }));
       }
     } catch (err: unknown) {
+      if (!testRequests.isCurrent(token)) return;
+      const error = readErrorMessage(err) || s.commonUnknown;
       setOutboundTestResult({
         success: false,
         latency_ms: 0,
         direct: false,
         fell_back_to_direct: false,
         session_verified: false,
-        error: readErrorMessage(err) || "网络探测异常",
+        error,
       });
-      notify.error(t('settingsOutboundTestFailed', { error: readErrorMessage(err) || s.commonUnknown }));
+      notify.error(t('settingsOutboundTestFailed', { error }));
     } finally {
-      setIsTestingOutbound(false);
+      if (testRequests.isCurrent(token)) setIsTestingOutbound(false);
     }
   };
 
@@ -108,6 +116,6 @@ export function useOutboundProxySettings({
 
   return {
     outboundInspection, isTestingOutbound, outboundTestResult, savedOutboundConfig,
-    handleSaveOutboundProxy, handleTestOutboundProxy, setOutboundTestResult,
+    handleSaveOutboundProxy, handleTestOutboundProxy, clearOutboundTest,
   };
 }
