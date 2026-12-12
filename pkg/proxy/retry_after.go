@@ -9,14 +9,23 @@ import (
 
 // 官方透传原地重试与退避策略常量
 const (
+	// 仅在有多个账号时允许跨号，单账号仍须经过准入。
+	minAccountsForFailover = 2
 	// maxOfficialRetries 单次请求最多允许的上游重试次数
 	maxOfficialRetries = 6
 	// maxOfficialFailoverSwitches 单次请求最多允许跨账号切换的次数，防止异常脉冲扫穿账号池
 	maxOfficialFailoverSwitches = 2
+	// project 解析与生成请求共享同一个账号不可用切换计数。
+	maxAccountUnavailableFailovers = 1
 	// retryBaseDelayMs 指数退避基准间隔
 	retryBaseDelayMs = 500
 	// maxInPlaceBackoffMs 原地退避上限，避免长时间占住客户端连接
 	maxInPlaceBackoffMs = 3000
+	// 过载和暂时限流超过此建议等待时长时，交由客户端处理。
+	maxRetryAfterForLocalRetryMs = 10 * maxInPlaceBackoffMs
+	// 可恢复的预检拒绝向客户端返回秒级 Retry-After。
+	minPreflightRetryAfterSec = 5
+	maxPreflightRetryAfterSec = 30
 )
 
 // ParseRetryAfterMs 解析上游 Retry-After 系列响应头，返回建议等待毫秒数。
