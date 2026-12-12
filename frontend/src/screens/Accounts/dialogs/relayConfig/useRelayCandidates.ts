@@ -78,6 +78,7 @@ function useCandidateFilter(props: AccountPoolRelayConfigDialogProps) {
 
   const filteredCandidates = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
+    if (!selectedTag && !query) return candidates;
     return candidates.filter((account) => {
       if (selectedTag && !(account.tags || []).includes(selectedTag)) return false;
       return query === '' || relayCandidateSearchText(account).includes(query);
@@ -91,7 +92,7 @@ export function useRelayCandidates(props: AccountPoolRelayConfigDialogProps, dra
   dispatchDraft: Dispatch<RelayDialogDraftAction>,
 ) {
   const { accounts, quotas, topRelayAccounts, previewGroup, onPreviewGroupChange, isDark, isPrivacyMode } = props;
-  const { excludedIDs, candidateMinPercent, enabled } = draft;
+  const { excludedIDs, enabled } = draft;
   const filter = useCandidateFilter(props);
   const { candidates, filteredCandidates } = filter;
   const { hostAccountIDs, relayDisableHostIDs } = useRelayHosts(props);
@@ -106,13 +107,14 @@ export function useRelayCandidates(props: AccountPoolRelayConfigDialogProps, dra
     excludedIDs,
     servingIDs: hostAccountIDs,
     topRelayAccountIDs: topRelayAccounts.map((account) => account.id),
-    candidateMinPercent,
   };
   const orderedCandidateIDs = relayCandidateIDsInPriority(candidates, relayContext);
   const primaryStandbyID = orderedCandidateIDs[0] || null;
 
-  const { selectedCount: selectedCandidateCount } = relayCandidateSelectionState(candidates, quotas, excludedIDs);
-  const visibleSelection = relayCandidateSelectionState(filteredCandidates, quotas, excludedIDs);
+  const selection = relayCandidateSelectionState(candidates, quotas, excludedIDs);
+  const visibleSelection = filteredCandidates === candidates
+    ? selection
+    : relayCandidateSelectionState(filteredCandidates, quotas, excludedIDs);
 
   const setCandidateSelected = (accountID: string, selected: boolean) => {
     dispatchDraft({
@@ -144,8 +146,8 @@ export function useRelayCandidates(props: AccountPoolRelayConfigDialogProps, dra
   const relayDisableReason = resolveRelayPoolDisableReason(accounts, quotas, excludedIDs, relayDisableHostIDs);
   return {
     relayDisableReason,
-    pool: { ...filter, quotas, excludedIDs, relayContext, primaryStandbyID, hasClaudeAccounts, visibleSelection,
-      selectedCandidateCount, enabled, previewGroup, previewMatchesDraft, isPrivacyMode, isDark, onPreviewGroupChange,
+    pool: { ...filter, relayContext, primaryStandbyID, hasClaudeAccounts, visibleSelection,
+      selectedCandidateCount: selection.selectedCount, enabled, previewGroup, previewMatchesDraft, isPrivacyMode, isDark, onPreviewGroupChange,
       onSetCandidateSelected: setCandidateSelected, onSetVisibleCandidatesSelected: setVisibleCandidatesSelected },
   };
 }

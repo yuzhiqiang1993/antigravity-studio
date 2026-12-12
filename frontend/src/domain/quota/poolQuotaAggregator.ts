@@ -241,9 +241,9 @@ export function calculatePoolQuotaSummaries(
 export function isAccountPoolMember(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | null | undefined,
-  excludedAccountIds: Set<string>,
+  excludedAccountIds?: ReadonlySet<string>,
 ): boolean {
-  if (excludedAccountIds.has(account.id)) return false;
+  if (excludedAccountIds?.has(account.id)) return false;
   const status = String(account.status || '').toUpperCase();
   if (status === 'EXPIRED' || status === 'ERROR') return false;
   if (!snapshot) return true;
