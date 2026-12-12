@@ -12,6 +12,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+const (
+	defaultBridgeCallTimeout = 60 * time.Second
+	bridgeReplyTimeout       = 3 * time.Second
+)
+
 func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, payloadJSON string) {
 	s.targetsMu.Lock()
 	target := s.targetsBySess[sessionID]
@@ -61,34 +66,7 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 		if !install.ok || reqCtx.Err() != nil {
 			return
 		}
-		s.manager.mu.RLock()
-		handler := s.manager.bridgeHandler
-		s.manager.mu.RUnlock()
-
-		var resJSON string
-		if handler == nil {
-			if model.IsEnglishLanguage(s.manager.hudLanguage()) {
-				resJSON = encodeBridgeErrorJSON(errors.New("Studio Bridge handler is not ready"))
-			} else {
-				resJSON = encodeBridgeErrorJSON(errors.New("Studio Bridge 处理器未就绪"))
-			}
-		} else {
-			callTimeout := 60 * time.Second
-			if action == "optimize_prompt" {
-				callTimeout = model.PromptOptimizeTimeout
-			}
-			callCtx, cancel := context.WithTimeout(reqCtx, callTimeout)
-			res, err := handler(callCtx, s.hostType, target.targetID, payloadJSON)
-			cancel()
-			if err != nil {
-				resJSON = encodeBridgeErrorJSON(err)
-			} else if strings.TrimSpace(res) == "" {
-				resJSON = "{}"
-			} else {
-				resJSON = res
-			}
-		}
-
+		resJSON := s.invokeBridge(reqCtx, target.targetID, action, payloadJSON)
 		if reqCtx.Err() != nil || envelope.ReqID == "" {
 			return
 		}
@@ -100,12 +78,37 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 		}
 		expr := fmt.Sprintf("typeof window.__studioOnBridgeReply === 'function' && window.__studioOnBridgeReply(%s, %s)", reqLit, resLit)
 
-		replyCtx, cancelReply := context.WithTimeout(reqCtx, 3*time.Second)
+		replyCtx, cancelReply := context.WithTimeout(reqCtx, bridgeReplyTimeout)
 		defer cancelReply()
 		if err := s.evalInHUDWorld(replyCtx, target, world, expr, nil); err != nil && reqCtx.Err() == nil {
 			log.Printf("[CDP] 回传 __studioOnBridgeReply 失败 (%s/%s): %v", s.hostType, target.targetID, err)
 		}
 	}()
+}
+
+func (s *cdpHostSession) invokeBridge(ctx context.Context, targetID, action, payloadJSON string) string {
+	s.manager.mu.RLock()
+	handler := s.manager.bridgeHandler
+	s.manager.mu.RUnlock()
+	if handler == nil {
+		return encodeBridgeErrorJSON(errors.New(model.LocalizedText(s.manager.hudLanguage(),
+			"Studio Bridge 处理器未就绪", "Studio Bridge handler is not ready")))
+	}
+
+	timeout := defaultBridgeCallTimeout
+	if action == "optimize_prompt" {
+		timeout = model.PromptOptimizeTimeout
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	res, err := handler(callCtx, s.hostType, targetID, payloadJSON)
+	cancel()
+	if err != nil {
+		return encodeBridgeErrorJSON(err)
+	}
+	if strings.TrimSpace(res) == "" {
+		return "{}"
+	}
+	return res
 }
 
 func encodeBridgeErrorJSON(err error) string {
