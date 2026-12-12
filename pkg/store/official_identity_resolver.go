@@ -4,7 +4,6 @@ import (
 	"math"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -100,79 +99,98 @@ func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []str
 	if cleaned == "" || r == nil {
 		return nil
 	}
+	// 明确的衍生后缀和唯一的展示名匹配优先，按发现顺序计价。
+	var out []string
+	if base, ok := strings.CutSuffix(cleaned, "-sonar"); ok && base != "" {
+		out = append(out, base)
+	}
 	r.mu.RLock()
 	disp := strings.TrimSpace(r.canonicalDisplayNames[cleaned])
-	var out []string
-	// 1. 剥离官方内部衍生功能后缀（如 -sonar 安全护栏变体沿用底层模型单价）。
-	if base, ok := strings.CutSuffix(cleaned, "-sonar"); ok && base != "" {
-		out = appendUniqueString(out, base)
-	}
-	// 2. 匹配「模型名 (Orchestrator/Worker)」尾部角色格式。
 	if disp != "" {
-		baseDisp := strings.TrimSpace(displayRoleSuffixRegex.ReplaceAllString(disp, ""))
-		if baseDisp != "" && !strings.EqualFold(baseDisp, disp) {
-			var matched string
-			unique := true
-			for otherID, otherDisp := range r.canonicalDisplayNames {
-				if otherID != cleaned && strings.EqualFold(strings.TrimSpace(otherDisp), baseDisp) {
-					if matched != "" && matched != otherID {
-						unique = false
-						break
-					}
-					matched = otherID
-				}
-			}
-			if unique && matched != "" {
-				out = appendUniqueString(out, matched)
-			}
-		}
+		out = appendUniqueString(out, r.pricingBaseByDisplayLocked(cleaned, disp))
 	}
-	// 3. 泛化匹配「Orchestrator/Worker (<Series>)」前置角色格式（如 Orchestrator (Neon) / Orchestrator (Argon)）
-	// 或形如 gemini-pro-orchestrator-<series> 的编排 ID，自动关联同系列基础模型。
-	if len(out) == 0 && (strings.Contains(strings.ToLower(cleaned+" "+disp), "orchestrator") || strings.Contains(strings.ToLower(cleaned+" "+disp), "worker")) {
-		seriesHint := ""
-		if m := displayRolePrefixRegex.FindStringSubmatch(disp); len(m) == 2 {
-			seriesHint = strings.ToLower(strings.TrimSpace(m[1]))
-		}
-		if seriesHint == "" {
-			if idx := strings.LastIndex(cleaned, "-"); idx >= 0 && idx+1 < len(cleaned) {
-				tail := cleaned[idx+1:]
-				switch tail {
-				case "pro", "flash", "lite", "ultra", "mini", "nano", "agy", "g1", "orchestrator", "worker":
-				default:
-					seriesHint = tail
-				}
-			}
-		}
-		if seriesHint != "" {
-			var seriesBases []string
-			suffixID := "-" + seriesHint
-			suffixDisp := " " + seriesHint
-			for otherID, otherDisp := range r.canonicalDisplayNames {
-				if otherID == cleaned || strings.Contains(otherID, "orchestrator") || strings.Contains(otherID, "worker") || isQuotaSummaryBucketID(otherID) {
-					continue
-				}
-				lowerDisp := strings.ToLower(strings.TrimSpace(otherDisp))
-				if strings.HasSuffix(otherID, suffixID) || strings.HasSuffix(lowerDisp, suffixDisp) || lowerDisp == seriesHint {
-					seriesBases = appendUniqueString(seriesBases, otherID)
-				}
-			}
-			for otherID := range r.aliases {
-				if otherID == cleaned || strings.Contains(otherID, "orchestrator") || strings.Contains(otherID, "worker") || isQuotaSummaryBucketID(otherID) {
-					continue
-				}
-				if strings.HasSuffix(otherID, suffixID) && r.aliases[otherID] == otherID {
-					seriesBases = appendUniqueString(seriesBases, otherID)
-				}
-			}
-			sort.Strings(seriesBases)
-			for _, candidate := range seriesBases {
-				out = appendUniqueString(out, candidate)
-			}
-		}
+	if len(out) > 0 {
+		r.mu.RUnlock()
+		return out
+	}
+	if series := pricingSeriesHint(cleaned, disp); series != "" {
+		out = r.pricingSeriesBasesLocked(cleaned, series)
 	}
 	r.mu.RUnlock()
+	slices.Sort(out)
 	return out
+}
+
+// 「模型名 (Orchestrator/Worker)」仅在基础展示名唯一时采用。
+func (r *OfficialIdentityRegistry) pricingBaseByDisplayLocked(cleaned, disp string) string {
+	base := strings.TrimSpace(displayRoleSuffixRegex.ReplaceAllString(disp, ""))
+	if base == "" || strings.EqualFold(base, disp) {
+		return ""
+	}
+	var matched string
+	for id, name := range r.canonicalDisplayNames {
+		if id == cleaned || !strings.EqualFold(strings.TrimSpace(name), base) {
+			continue
+		}
+		if matched != "" {
+			return ""
+		}
+		matched = id
+	}
+	return matched
+}
+
+func containsPricingRole(s string) bool {
+	return strings.Contains(s, "orchestrator") || strings.Contains(s, "worker")
+}
+
+// 先取「Orchestrator/Worker (<Series>)」中的系列名，再尝试编排 ID 的末段。
+func pricingSeriesHint(cleaned, disp string) string {
+	if !containsPricingRole(cleaned) && !containsPricingRole(strings.ToLower(disp)) {
+		return ""
+	}
+	if m := displayRolePrefixRegex.FindStringSubmatch(disp); len(m) == 2 {
+		if hint := strings.ToLower(strings.TrimSpace(m[1])); hint != "" {
+			return hint
+		}
+	}
+	idx := strings.LastIndexByte(cleaned, '-')
+	if idx < 0 {
+		return ""
+	}
+	tail := cleaned[idx+1:]
+	switch tail {
+	case "pro", "flash", "lite", "ultra", "mini", "nano", "agy", "g1", "orchestrator", "worker":
+		return ""
+	}
+	return tail
+}
+
+func (r *OfficialIdentityRegistry) pricingSeriesBasesLocked(cleaned, series string) []string {
+	eligible := func(id string) bool {
+		return id != "" && id != cleaned && !containsPricingRole(id) && !isQuotaSummaryBucketID(id)
+	}
+	var bases []string
+	suffixID, suffixDisp := "-"+series, " "+series
+	for id, name := range r.canonicalDisplayNames {
+		if !eligible(id) {
+			continue
+		}
+		if !strings.HasSuffix(id, suffixID) {
+			display := strings.ToLower(strings.TrimSpace(name))
+			if display != series && !strings.HasSuffix(display, suffixDisp) {
+				continue
+			}
+		}
+		bases = append(bases, id)
+	}
+	// 同后缀且已有展示名的 ID 已由上面的遍历覆盖，只补充其余规范 ID。
+	for id, canonical := range r.aliases {
+		if _, seen := r.canonicalDisplayNames[id]; !seen && id == canonical && strings.HasSuffix(id, suffixID) && eligible(id) {
+			bases = append(bases, id)
+		}
+	}
+	return bases
 }
 
 // ResolveModelContextWindow 查询真实上下文窗口；未收录且无容量后缀时返回 0。
