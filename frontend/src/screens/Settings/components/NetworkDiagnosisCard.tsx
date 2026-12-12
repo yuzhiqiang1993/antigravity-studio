@@ -14,6 +14,7 @@ import type { NetworkCheck, NetworkDiagnosis } from '../../../types/ipc';
 import { useTranslation, type I18nDictionary, type I18nKey } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
+import { copyTextToClipboard } from '../../../utils/clipboard';
 import { SettingsCard } from '../../../components/ui/SettingRow';
 
 /**
@@ -190,15 +191,6 @@ interface DiagnosisConclusionProps {
 }
 
 function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps) {
-  const copyCommand = async (command: string) => {
-    try {
-      await navigator.clipboard.writeText(command);
-      notify.success(str.settingsNetworkDiagCopied || '已复制');
-    } catch {
-      notify.error(str.settingsNetworkDiagCopyFailed || '复制失败');
-    }
-  };
-
   const issue = result?.issue || '';
   const prefix = ISSUE_KEY[issue];
   const tone = toneOf(result?.status || 'ok');
@@ -240,7 +232,7 @@ function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps
               </code>
               <button
                 type="button"
-                onClick={() => copyCommand(command)}
+                onClick={() => void copyTextToClipboard(command, str.settingsNetworkDiagCopied)}
                 title={str.settingsNetworkDiagCopyCommand || '复制命令'}
                 className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-70"
                 style={{ color: style.fg }}

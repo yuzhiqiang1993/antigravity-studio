@@ -45,7 +45,6 @@ export interface CustomProviderViewProps {
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
   onOpenReasoningDetail: (name: string, levels: string[]) => void;
   onOpenInfoDetail: (meta: ModelMetaInfo) => void;
-  onCopyNotice: (message: string) => void;
   className?: string;
 }
 
