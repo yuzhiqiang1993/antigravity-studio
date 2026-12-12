@@ -2,6 +2,18 @@ package model
 
 import "strings"
 
+// ActivityLog.ErrorSource 使用的来源标识，同时用于转换错误和前端诊断。
+const (
+	ErrorSourceStudioProxy         = "STUDIO_PROXY"
+	ErrorSourceStudioAdapter       = "STUDIO_ADAPTER"
+	ErrorSourceUpstreamTransport   = "UPSTREAM_TRANSPORT"
+	ErrorSourceUpstreamResponse    = "UPSTREAM_RESPONSE"
+	ErrorSourceUpstreamProtocol    = "UPSTREAM_PROTOCOL"
+	ErrorSourceDownstreamTransport = "DOWNSTREAM_TRANSPORT"
+	ErrorSourceRequestCancelled    = "REQUEST_CANCELLED"
+	ErrorSourceUpstreamTimeout     = "UPSTREAM_TIMEOUT"
+)
+
 // ActivityLog 映射 activity_logs SQLite 表。
 //
 // first_text_ms（首个正文文本交付耗时，不含思考与工具参数）与 first_token_ms 同族，

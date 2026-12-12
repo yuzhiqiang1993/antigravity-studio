@@ -19,7 +19,7 @@ import (
 func (p *officialPipeline) writeNoUpstreamResponse() {
 	msg := "上游服务不可达"
 	statusCode := http.StatusBadGateway
-	errorSource := "UPSTREAM_TRANSPORT"
+	errorSource := model.ErrorSourceUpstreamTransport
 	if p.lastErr != nil {
 		var diag pool.PreflightDiagnosis
 		if p.isAiChat && !p.relayDisabled && p.server.accountPool != nil {
@@ -29,7 +29,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	}
 	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
 	if p.lastErr == nil {
-		errorSource = "STUDIO_PROXY"
+		errorSource = model.ErrorSourceStudioProxy
 	} else if p.r.Context().Err() == nil && network.UsesGlobalOutboundRoute(p.finalAccount) {
 		if kind, ok := network.ClassifyUpstreamError(p.lastErr); ok {
 			p.server.emitUpstreamHealthSignal(UpstreamHealthSignal{
@@ -46,7 +46,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 
 func (p *officialPipeline) abortBeforeDelivery(statusCode int, msg, errorSource string) {
 	if p.r.Context().Err() != nil {
-		statusCode, msg, errorSource = model.StatusClientClosedRequest, "客户端取消了请求", "REQUEST_CANCELLED"
+		statusCode, msg, errorSource = model.StatusClientClosedRequest, "客户端取消了请求", model.ErrorSourceRequestCancelled
 	}
 	p.attribution.StatusCode = statusCode
 	http.Error(p.w, msg, statusCode)
@@ -146,7 +146,7 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 		p.terminalPhase = model.PhaseCancelled
 		terminalFailureKind = model.RelayFailureClientCancelled
 	} else if p.responseErr != nil {
-		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
+		if responseBody.errorSource(p.responseErr) == model.ErrorSourceUpstreamTransport {
 			terminalFailureKind = model.RelayFailureUpstreamTransport
 			if p.isAiChat {
 				evictClientIdleConnections(s.generationHTTPClient(p.finalAccount))
@@ -165,11 +165,11 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 		if p.responseErr != nil {
 			responseErrorSource = responseBody.errorSource(p.responseErr)
 			responseErrorMessage = p.responseErr.Error()
-			if responseErrorSource == "UPSTREAM_TRANSPORT" && p.r.Context().Err() == nil {
+			if responseErrorSource == model.ErrorSourceUpstreamTransport && p.r.Context().Err() == nil {
 				responseErrorMessage = formatOfficialStreamTransportError(p.responseErr)
 			}
 		} else if p.responseFailed {
-			responseErrorSource = "UPSTREAM_RESPONSE"
+			responseErrorSource = model.ErrorSourceUpstreamResponse
 			responseErrorMessage = "上游响应包含错误"
 			if isStreaming {
 				responseErrorMessage = "上游流返回错误事件"
@@ -230,7 +230,7 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 
 func (p *officialPipeline) deliveryError(statusCode int, errorCapture *officialErrorCapture) (string, string) {
 	if p.r.Context().Err() != nil {
-		return "客户端取消了请求", "REQUEST_CANCELLED"
+		return "客户端取消了请求", model.ErrorSourceRequestCancelled
 	}
 	errMsg, errSrc := "", ""
 	if statusCode >= 400 {
@@ -254,7 +254,7 @@ func (p *officialPipeline) deliveryError(statusCode int, errorCapture *officialE
 				errMsg = "当前账号暂不支持所选模型或思考档位 (model_unsupported)"
 			}
 		}
-		errSrc = "UPSTREAM_RESPONSE"
+		errSrc = model.ErrorSourceUpstreamResponse
 	}
 	return errMsg, errSrc
 }

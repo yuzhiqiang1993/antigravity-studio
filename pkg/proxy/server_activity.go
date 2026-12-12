@@ -352,7 +352,7 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 // 取消优先标识为 REQUEST_CANCELLED，仍保留已捕获的错误原文。
 func applyTerminalActivityError(log *model.ActivityLog, requestErr error, source, message string) {
 	if errors.Is(requestErr, context.Canceled) {
-		source = "REQUEST_CANCELLED"
+		source = model.ErrorSourceRequestCancelled
 		log.ErrorSource = &source
 		if message == "" {
 			message = "客户端取消了请求"

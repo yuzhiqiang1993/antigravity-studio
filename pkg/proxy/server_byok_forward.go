@@ -194,32 +194,32 @@ func (p *byokPipeline) prepareExecution() bool {
 	cfg, route, wantsImageOutput := p.in.prepared.cfg, p.in.prepared.route, p.in.prepared.wantsImageOutput
 	if route == nil {
 		msg := fmt.Sprintf("模型未配置可用的 Provider 路由: %s", p.in.requestedModelID)
-		return p.abortWithHTTP(http.StatusNotFound, "STUDIO_PROXY", errors.New(msg), msg)
+		return p.abortWithHTTP(http.StatusNotFound, model.ErrorSourceStudioProxy, errors.New(msg), msg)
 	}
 	p.route = route
 
 	upstreamURL, err := byok.BuildUpstreamURL(route.Provider, route.ProviderModelID, p.in.stream)
 	if err != nil {
 		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogValue(p.in.r, err))
-		return p.abortWithHTTP(http.StatusBadGateway, "STUDIO_PROXY", err, "上游地址组装失败: "+err.Error())
+		return p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceStudioProxy, err, "上游地址组装失败: "+err.Error())
 	}
 	p.upstreamURL = upstreamURL
 
 	if route.Variant == nil || route.Binding == nil {
 		msg := "路由上下文不完整，无法解析执行参数"
-		return p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", errors.New(msg), msg)
+		return p.abortWithHTTP(http.StatusInternalServerError, model.ErrorSourceStudioProxy, errors.New(msg), msg)
 	}
 
 	controlRoot := decodeJSONControlRoot(p.in.bodyBytes)
 	if route.Variant.Fast {
 		if err := validateFastRequest(controlRoot, p.in.r.Header, route.Provider, wantsImageOutput); err != nil {
-			return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, err.Error())
+			return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, err, err.Error())
 		}
 	}
 	exec, err := codec.ResolveExecution(cfg, route.Variant, byok.ExtractParameterOverridesFromRoot(controlRoot, wantsImageOutput))
 	if err != nil {
 		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
-		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "执行参数解析失败: "+err.Error())
+		return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, err, "执行参数解析失败: "+err.Error())
 	}
 	p.exec = exec
 	p.onResolved(route, exec, "")
@@ -229,7 +229,7 @@ func (p *byokPipeline) prepareExecution() bool {
 		fullRoot := decodeJSONObject(p.in.bodyBytes)
 		if budgetErr := requestctx.ValidateInputTokenBudget(route.Provider, *route.Binding, fullRoot, exec.ExtraBody); budgetErr != nil {
 			log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(p.in.r, budgetErr))
-			return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", budgetErr, budgetErr.Error())
+			return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, budgetErr, budgetErr.Error())
 		}
 	}
 
@@ -242,13 +242,13 @@ func (p *byokPipeline) prepareExecution() bool {
 	}
 	p.replayScope, err = byokReplayScope(p.in.r, route, upstreamURL, exec)
 	if err != nil {
-		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "无法解析请求的推理映射")
+		return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, err, "无法解析请求的推理映射")
 	}
 	releaseReplay, replayGeneration, replayErr := p.server.historyReplay.Acquire(p.in.r.Context(), p.replaySessionID)
 	if replayErr != nil {
-		status, source := http.StatusServiceUnavailable, "STUDIO_PROXY"
+		status, source := http.StatusServiceUnavailable, model.ErrorSourceStudioProxy
 		if p.in.r.Context().Err() != nil {
-			status, source = 499, "REQUEST_CANCELLED"
+			status, source = model.StatusClientClosedRequest, model.ErrorSourceRequestCancelled
 		}
 		return p.abortWithHTTP(status, source, replayErr, replayErr.Error())
 	}
@@ -319,7 +319,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 				p.diag.RecordError(model.DiagnosticUnsupportedInputContent, parseErr.Error(), route.Provider.Protocol)
 				emitDiagnostics(p.in.w, p.diag)
 			}
-			return p.abortWithHTTP(status, "STUDIO_ADAPTER", parseErr, "请求格式无法转换为上游协议: "+parseErr.Error())
+			return p.abortWithHTTP(status, model.ErrorSourceStudioAdapter, parseErr, "请求格式无法转换为上游协议: "+parseErr.Error())
 		}
 		neutralReq.TargetModelID = exec.TargetUpstreamModelID
 		if neutralReq.TargetModelID == "" {
@@ -328,7 +328,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		neutralReq.Stream = p.in.stream
 		if err := codec.ValidateToolChoice(neutralReq); err != nil {
 			p.result.statusCode = http.StatusUnprocessableEntity
-			p.markFailure("STUDIO_ADAPTER", err)
+			p.markFailure(model.ErrorSourceStudioAdapter, err)
 			_ = p.writeBYOKStreamHTTPError(p.result.statusCode, err)
 			return false
 		}
@@ -357,7 +357,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		}
 		if err != nil {
 			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
-			return p.abortWithHTTP(http.StatusBadGateway, "STUDIO_ADAPTER", err, "上游请求体构造失败: "+err.Error())
+			return p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceStudioAdapter, err, "上游请求体构造失败: "+err.Error())
 		}
 	} else {
 		p.server.historyReplay.Store(p.replaySessionID, p.replayScope, nil, p.replayGeneration)
@@ -367,7 +367,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 	if policyErr := p.diag.CheckLossPolicy(model.ParseToolLossPolicy(
 		p.in.r.Header.Get("X-Antigravity-Tool-Loss-Policy"))); policyErr != nil {
 		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, policyErr))
-		return p.abortWithHTTP(http.StatusUnprocessableEntity, "STUDIO_ADAPTER", policyErr, policyErr.Error())
+		return p.abortWithHTTP(http.StatusUnprocessableEntity, model.ErrorSourceStudioAdapter, policyErr, policyErr.Error())
 	}
 
 	p.upstreamBody = p.server.stripCachedUnsupportedBYOKParams(route.Provider, exec.TargetUpstreamModelID, p.upstreamBody)
@@ -475,14 +475,14 @@ func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, b
 	}
 	switch sendErr.kind {
 	case upstreamErrDecompress:
-		return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_PROTOCOL", sendErr.err, sendErr.Error())
+		return nil, p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceUpstreamProtocol, sendErr.err, sendErr.Error())
 	case upstreamErrRequestBuild:
-		return nil, p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", sendErr.err, "无法创建上游请求: "+sendErr.Error())
+		return nil, p.abortWithHTTP(http.StatusInternalServerError, model.ErrorSourceStudioProxy, sendErr.err, "无法创建上游请求: "+sendErr.Error())
 	default:
 		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, sendErr.err))
-		source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
+		source, statusCode, message := model.ErrorSourceUpstreamTransport, http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
 		if errors.Is(p.in.r.Context().Err(), context.Canceled) {
-			source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
+			source, statusCode, message = model.ErrorSourceRequestCancelled, model.StatusClientClosedRequest, "客户端取消了请求"
 		}
 		return nil, p.abortWithHTTP(statusCode, source, errors.New(message), message)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"slices"
 	"strings"
 	"time"
@@ -31,11 +32,11 @@ func ConvertNonStreamRaw(
 ) (*NonStreamResult, error) {
 	adapter, ok := protocolAdapters[providerProtocol]
 	if !ok {
-		return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol))
+		return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol))
 	}
 	chunks, err := adapter.DecodeResponse(body)
 	if err != nil {
-		return nil, NewConversionFailure("UPSTREAM_PROTOCOL", err)
+		return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, err)
 	}
 	replayObserver := NewHistoryReplayObserver()
 	responsesObserver := NewResponsesReasoningObserver()
@@ -44,7 +45,7 @@ func ConvertNonStreamRaw(
 		replayObserver.Observe(chunk)
 		responsesObserver.Observe(chunk)
 		if chunk.Kind == NeutralChunkError {
-			return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("上游响应异常: %s", chunk.ErrMessage))
+			return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("上游响应异常: %s", chunk.ErrMessage))
 		}
 		normalized, keep := NormalizeChunkForDownstream(chunk, providerProtocol, downstream)
 		if !keep {
@@ -67,7 +68,7 @@ func ConvertNonStreamRaw(
 		if errors.As(err, &convErr) {
 			return nil, err
 		}
-		return nil, NewConversionFailure("STUDIO_ADAPTER", err)
+		return nil, NewConversionFailure(model.ErrorSourceStudioAdapter, err)
 	}
 	result.ResponseModelID = responseModelID
 	result.HistoryReplay = replayObserver.Receipt()
@@ -240,12 +241,12 @@ func validateAggregatedNeutral(agg *aggregatedNeutral) error {
 				continue
 			}
 			if _, err := ParseToolArgumentsObject(tool.arguments); err != nil {
-				return NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
+				return NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
 			}
 			validTools++
 		}
 		if !restricted && NeutralFinishReason(cand.finishReason) == "TOOL_CALL" && validTools == 0 {
-			return NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("上游声称返回工具调用，但未提供有效工具"))
+			return NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("上游声称返回工具调用，但未提供有效工具"))
 		}
 	}
 	return nil
@@ -269,7 +270,7 @@ func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, erro
 			}
 			args, err := ParseToolArgumentsObject(tool.arguments)
 			if err != nil {
-				return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
+				return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
 			}
 			functionCall := map[string]any{"name": tool.name, "args": args}
 			if tool.id != "" {
@@ -381,7 +382,7 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		}
 		input, err := ParseToolArgumentsObject(tool.arguments)
 		if err != nil {
-			return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
+			return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
 		}
 		content = append(content, map[string]any{
 			"type":  "tool_use",

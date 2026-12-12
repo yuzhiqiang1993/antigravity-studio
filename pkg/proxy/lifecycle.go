@@ -414,7 +414,7 @@ func buildTerminalActivityLog(p terminalActivityParams, metaMap map[string]any) 
 			msg = "上游返回错误"
 		}
 		if src == "" {
-			src = "UPSTREAM_RESPONSE"
+			src = model.ErrorSourceUpstreamResponse
 		}
 		finalLog.ErrorMessage = &msg
 		finalLog.ErrorSource = &src
