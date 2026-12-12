@@ -1637,7 +1637,7 @@ func TestUsageBrainTranscriptDiscoveryAndMultiRangeSwitch(t *testing.T) {
 	repo.conversationRoots = []conversationScanRoot{{dir: convDir, appSource: "standalone"}}
 
 	now := time.Now()
-	todayTs := now.Add(-10 * time.Minute).UTC().Format(time.RFC3339Nano)
+	todayTs := now.UTC().Format(time.RFC3339Nano)
 	threeDaysAgoTs := now.AddDate(0, 0, -3).UTC().Format(time.RFC3339Nano)
 	tenDaysAgoTs := now.AddDate(0, 0, -10).UTC().Format(time.RFC3339Nano)
 	twentyDaysAgoTs := now.AddDate(0, 0, -20).UTC().Format(time.RFC3339Nano)
