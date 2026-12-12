@@ -731,7 +731,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(doneLogRow.phaseLabel, '会话回复');
 });
 
-test('groupActivityStreamRows merges concurrent session rows across interruptions and resolves completed baseline signature', () => {
+test('groupActivityStreamRows merges concurrent session rows across interruptions and prefers the completed primary row', () => {
   const row = (id, patch = {}) => ({
     key: id,
     item: {
@@ -773,14 +773,14 @@ test('groupActivityStreamRows merges concurrent session rows across interruption
   assert.equal(groups[0].headerItem.isSubagent, false);
   assert.equal(groups[0].entries.length, 6);
   assert.deepEqual(
-    groups[0].entries.map((e) => [e.entry.key, e.accountChanged, e.modelChanged]),
+    groups[0].entries.map(({ key, item }) => [key, item.routedAccount, item.displayModel]),
     [
-      ['0', false, false],
-      ['1', false, false],
-      ['2', false, false],
-      ['3', true, true],
-      ['6', false, false],
-      ['7', false, false],
+      ['0', 'a@example.test', 'group/auto'],
+      ['1', 'a@example.test', 'gemini-4-argon'],
+      ['2', 'a@example.test', 'gemini-4-argon'],
+      ['3', 'b@example.test', 'claude-4.5'],
+      ['6', 'a@example.test', 'gemini-4-argon'],
+      ['7', 'a@example.test', 'gemini-4-argon'],
     ],
   );
   assert.equal(groups[1].kind, 'standalone');

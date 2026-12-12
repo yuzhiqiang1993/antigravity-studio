@@ -70,8 +70,6 @@ export interface ActivityStreamRowProps {
   hasTimelineSpine?: boolean;
   isFirstInCluster?: boolean;
   isLastInCluster?: boolean;
-  accountChanged?: boolean;
-  modelChanged?: boolean;
   onClick?: () => void;
   selectKey?: string;
   onSelect?: (key: string) => void;

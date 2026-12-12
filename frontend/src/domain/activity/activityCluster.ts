@@ -3,147 +3,60 @@ import { resolveClusterSessionId, type ActivityStreamRowItem } from './streamRow
 export type ActivityListMode = 'cluster' | 'timeline';
 export type ActivityListDensity = 'detailed' | 'compact';
 
-export interface RouteSignature {
-  account: string | null;
-  displayModel: string;
-  upstreamModel: string | null;
-}
+type Row = { item: ActivityStreamRowItem };
 
-export interface ActivityClusterEntry<T extends { item: ActivityStreamRowItem }> {
-  entry: T;
-  accountChanged: boolean;
-  modelChanged: boolean;
-}
-
-export interface ActivityClusterGroup<T extends { item: ActivityStreamRowItem }> {
+export interface ActivityClusterGroup<T extends Row> {
   kind: 'session' | 'standalone';
   key: string;
   headerItem: ActivityStreamRowItem;
-  headerSignature: RouteSignature;
-  entries: ActivityClusterEntry<T>[];
+  entries: T[];
 }
 
-function normalizeModel(value?: string | null): string {
-  return (value || '').replace(/^models\//i, '').trim().toLowerCase();
+function resolveSessionHeader(entries: Row[]): ActivityStreamRowItem {
+  // 优先使用已解析路由的主会话行。即使主会话仍在等待，也不要让子代理或辅助任务代表整组。
+  const isPrimary = ({ item }: Row) =>
+    !item.isSubagent && item.visualCategory !== 'prompt_optimize' && item.visualCategory !== 'title_generation';
+  const isResolved = ({ item }: Row) =>
+    item.statusTone !== 'pending' && Boolean(item.upstreamModel || item.routedAccount || item.providerName);
+  const header = (
+    entries.find((row) => isPrimary(row) && isResolved(row)) ??
+    entries.find(isPrimary) ?? entries.find(isResolved) ?? entries[0]
+  ).item;
+  const sessionTitle = header.sessionTitle || entries.find(({ item }) => item.sessionTitle)?.item.sessionTitle;
+  const workspace = header.workspaceName ? header : entries.find(({ item }) => item.workspaceName)?.item;
+  if (header.sessionTitle === sessionTitle && header.workspaceName === workspace?.workspaceName) return header;
+  return { ...header, sessionTitle, workspaceName: workspace?.workspaceName, workspacePath: workspace?.workspacePath };
 }
 
-export function extractRouteSignature(item: ActivityStreamRowItem): RouteSignature {
-  const account = item.isOfficial
-    ? (item.routedAccount || item.hostAccount || null)
-    : (item.providerName || null);
-  return {
-    account: account ? account.trim() : null,
-    displayModel: item.displayModel.trim(),
-    upstreamModel: item.upstreamModel ? item.upstreamModel.trim() : null,
-  };
-}
-
-function sessionBucketKey(item: ActivityStreamRowItem): string {
-  const clientKey = item.clientKind && item.clientKind !== 'other' ? item.clientKind : item.clientLabel;
-  return `${resolveClusterSessionId(item)}::${clientKey}`;
-}
-
-/**
- * 将同会话（含同父会话下的子代理）并发/交错请求在当前列表窗口内聚合成一个时间线聚落（不被后台辅助任务或其它会话打断）；
- * 无 sessionId 的系统/后台请求保持单行独立展示；mode === 'timeline' 时保持严格时间顺序平铺。
- */
-export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem }>(
+/** 按根会话和客户端合并交错请求，保留首次出现的顺序。无会话的请求单独展示。 */
+export function groupActivityStreamRows<T extends Row>(
   items: T[],
   mode: ActivityListMode = 'cluster',
 ): ActivityClusterGroup<T>[] {
   const groups: ActivityClusterGroup<T>[] = [];
-  const sessionGroupMap = new Map<string, ActivityClusterGroup<T>>();
+  const sessions = new Map<string, ActivityClusterGroup<T>>();
 
   for (const entry of items) {
     const { item } = entry;
-    const clusterSessionId = resolveClusterSessionId(item);
-    if (mode === 'cluster' && clusterSessionId) {
-      const bucketKey = sessionBucketKey(item);
-      const existing = sessionGroupMap.get(bucketKey);
-      if (existing) {
-        existing.entries.push({ entry, accountChanged: false, modelChanged: false });
-        continue;
-      }
-
-      const group: ActivityClusterGroup<T> = {
-        kind: 'session',
-        key: `session:${bucketKey}`,
-        headerItem: item,
-        headerSignature: extractRouteSignature(item),
-        entries: [{ entry, accountChanged: false, modelChanged: false }],
-      };
-      sessionGroupMap.set(bucketKey, group);
-      groups.push(group);
+    const sessionId = mode === 'cluster' ? resolveClusterSessionId(item) : '';
+    if (!sessionId) {
+      groups.push({ kind: 'standalone', key: `standalone:${item.id}`, headerItem: item, entries: [entry] });
       continue;
     }
 
-    groups.push({
-      kind: 'standalone',
-      key: `standalone:${item.id}`,
-      headerItem: item,
-      headerSignature: extractRouteSignature(item),
-      entries: [{ entry, accountChanged: false, modelChanged: false }],
-    });
-  }
-
-  // 修正差量基线与聚落头元数据：
-  // 1) 差量签名优先选取组内第一条已完成且解析出真实路由/模型的条目（优先主会话），
-  //    防止最新一条处于 pending 时因仅有路由组名导致下面历史行全部误报 modelChanged；
-  // 2) 聚落头只要组内存在主会话请求，就优先以主会话条目为代表，避免子代理状态误标整张父卡片。
-  for (const group of groups) {
-    if (group.kind !== 'session') continue;
-    const isResolvedRoute = ({ entry }: ActivityClusterEntry<T>) =>
-      entry.item.statusTone !== 'pending' &&
-      Boolean(entry.item.upstreamModel || entry.item.routedAccount || entry.item.providerName);
-
-    const isPrimary = ({ entry }: ActivityClusterEntry<T>) =>
-      !entry.item.isSubagent &&
-      entry.item.visualCategory !== 'prompt_optimize' &&
-      entry.item.visualCategory !== 'title_generation';
-    const resolvedPrimary = group.entries.find((item) => isPrimary(item) && isResolvedRoute(item));
-    const resolvedAny = resolvedPrimary ?? group.entries.find(isResolvedRoute);
-    const firstPrimary = resolvedPrimary ?? group.entries.find(isPrimary);
-    const baseItem = resolvedAny ? resolvedAny.entry.item : (firstPrimary ?? group.entries[0]).entry.item;
-    const headerSource = (firstPrimary ?? resolvedAny ?? group.entries[0]).entry.item;
-    const fallbackTitle = headerSource.sessionTitle || group.entries.find(({ entry }) => entry.item.sessionTitle)?.entry.item.sessionTitle;
-    const fallbackWs = headerSource.workspaceName
-      ? { name: headerSource.workspaceName, path: headerSource.workspacePath }
-      : (() => {
-          const found = group.entries.find(({ entry }) => entry.item.workspaceName)?.entry.item;
-          return found ? { name: found.workspaceName, path: found.workspacePath } : null;
-        })();
-
-    const headerItem =
-      headerSource.sessionTitle === fallbackTitle && headerSource.workspaceName === fallbackWs?.name
-        ? headerSource
-        : {
-            ...headerSource,
-            sessionTitle: fallbackTitle,
-            workspaceName: fallbackWs?.name,
-            workspacePath: fallbackWs?.path,
-          };
-
-    const baseSig = extractRouteSignature(baseItem);
-    const baseModel = normalizeModel(baseSig.displayModel || baseSig.upstreamModel);
-
-    group.headerItem = headerItem;
-    group.headerSignature = baseSig;
-
-    for (const itemEntry of group.entries) {
-      const child = itemEntry.entry.item;
-      const sig = extractRouteSignature(child);
-      itemEntry.accountChanged = Boolean(
-        sig.account && baseSig.account && sig.account !== baseSig.account,
-      );
-      const childModel = normalizeModel(sig.displayModel || sig.upstreamModel);
-      itemEntry.modelChanged = Boolean(
-        !(child.statusTone === 'pending' && !sig.upstreamModel) &&
-          childModel &&
-          baseModel &&
-          childModel !== baseModel,
-      );
+    const client = item.clientKind && item.clientKind !== 'other' ? item.clientKind : item.clientLabel;
+    const key = `session:${sessionId}::${client}`;
+    let group = sessions.get(key);
+    if (!group) {
+      group = { kind: 'session', key, headerItem: item, entries: [] };
+      sessions.set(key, group);
+      groups.push(group);
     }
+    group.entries.push(entry);
   }
 
+  for (const group of sessions.values()) {
+    group.headerItem = resolveSessionHeader(group.entries);
+  }
   return groups;
 }

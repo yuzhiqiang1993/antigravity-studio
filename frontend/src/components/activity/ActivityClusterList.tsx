@@ -12,13 +12,17 @@ import {
   resolveParentSessionId,
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
+  type ActivityStreamRowProps,
   type CompactActionWidthTier,
   type CompactRouteLayout,
 } from './ActivityStreamRow';
-import { groupActivityStreamRows, type ActivityListDensity, type ActivityListMode } from '../../domain/activity/activityCluster';
+import {
+  groupActivityStreamRows,
+  type ActivityClusterGroup,
+  type ActivityListDensity,
+  type ActivityListMode,
+} from '../../domain/activity/activityCluster';
 import { ActivitySessionCopyButton } from './ActivityRowCells';
-import { type ActivityClusterGroup } from '../../domain/activity/activityCluster';
-import { type ActivityStreamRowProps } from './ActivityStreamRow';
 
 export interface ActivityClusterEntryInput {
   key: string;
@@ -52,7 +56,7 @@ function EntryRow({ entry, options, ...layout }: {
   entry: ActivityClusterEntryInput;
   options: RowOptions;
 } & Pick<ActivityStreamRowProps, 'variant' | 'embedded' | 'compactActionTier' | 'compactRouteProfile' | 'compactAccountTier' |
-  'hasTimelineSpine' | 'isFirstInCluster' | 'isLastInCluster' | 'accountChanged' | 'modelChanged'>) {
+  'hasTimelineSpine' | 'isFirstInCluster' | 'isLastInCluster'>) {
   const { onSelectEntry, ...shared } = options;
   return (
     <ActivityStreamRow
@@ -235,24 +239,24 @@ function ClusterRows({ group, options, clusterIdentity }: { group: Group; option
   const { en } = options;
   const expanded = useActivityViewStore((st) => Boolean(st.expandedClusterKeys[clusterIdentity]));
   const toggleExpandMore = useActivityViewStore((st) => st.toggleClusterExpanded);
-  const hasHiddenInteresting = group.entries
-    .slice(DEFAULT_VISIBLE_CLUSTER_ITEMS)
-    .some((e) => e.entry.isSelected || e.entry.item.statusTone === 'pending');
   const isOverflow = group.entries.length > DEFAULT_VISIBLE_CLUSTER_ITEMS;
+  const hasHiddenInteresting = isOverflow && group.entries.some(
+    (entry, index) => index >= DEFAULT_VISIBLE_CLUSTER_ITEMS && (entry.isSelected || entry.item.statusTone === 'pending'),
+  );
   const isExpandedMore = expanded || hasHiddenInteresting;
   const visibleEntries =
     isOverflow && !isExpandedMore
       ? group.entries.slice(0, DEFAULT_VISIBLE_CLUSTER_ITEMS)
       : group.entries;
   const hiddenCount = group.entries.length - visibleEntries.length;
-  const visibleItems = visibleEntries.map((v) => v.entry.item);
+  const visibleItems = visibleEntries.map((entry) => entry.item);
   const groupActionTier = resolveCompactActionTier(visibleItems, true);
   const groupRouteLayout = resolveCompactRouteLayout(visibleItems);
 
   return (
     <div className="flex flex-col">
       <CompactHeader options={options} isClusterHead actionTier={groupActionTier} routeLayout={groupRouteLayout} />
-      {visibleEntries.map(({ entry, accountChanged, modelChanged }, idx) => (
+      {visibleEntries.map((entry, idx) => (
         <EntryRow
           key={entry.key}
           entry={entry}
@@ -264,8 +268,6 @@ function ClusterRows({ group, options, clusterIdentity }: { group: Group; option
           hasTimelineSpine={visibleEntries.length > 1}
           isFirstInCluster={idx === 0}
           isLastInCluster={idx === visibleEntries.length - 1}
-          accountChanged={accountChanged}
-          modelChanged={modelChanged}
         />
       ))}
       {isOverflow && !hasHiddenInteresting && (
@@ -298,8 +300,8 @@ function ClusterCard({ group, options, embedded }: { group: Group; options: RowO
   const collapsed = useActivityViewStore((st) => Boolean(st.collapsedClusterKeys[clusterIdentity]));
   const toggleCollapse = useActivityViewStore((st) => st.toggleClusterCollapsed);
   const isCollapsed = group.entries.length > 1 && collapsed;
-  const hasSelectedChild = group.entries.some((e) => e.entry.isSelected);
-  const hasPendingChild = group.entries.some((e) => e.entry.item.statusTone === 'pending');
+  const hasSelectedChild = group.entries.some((entry) => entry.isSelected);
+  const hasPendingChild = group.entries.some((entry) => entry.item.statusTone === 'pending');
   return (
     <section
       className={`@container rounded-xl border bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden transition-colors ${
@@ -333,19 +335,14 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   onSelectEntry,
   onCopySessionId,
 }) => {
-  const groups = useMemo(() => groupActivityStreamRows(entries, mode), [entries, mode]);
+  const view = useMemo(() => {
+    if (mode !== 'timeline') return { mode, groups: groupActivityStreamRows(entries, mode) };
+    const items = entries.map((entry) => entry.item);
+    return { mode, actionTier: resolveCompactActionTier(items, false), routeLayout: resolveCompactRouteLayout(items) };
+  }, [entries, mode]);
   const hasDatePrefix = useMemo(() => entries.some((e) => e.item.mainTime.includes(' ')), [entries]);
-  const timelineItems = useMemo(() => entries.map((e) => e.item), [entries]);
-  const timelineActionTier = useMemo(
-    () => (mode === 'timeline' ? resolveCompactActionTier(timelineItems, false) : 'status'),
-    [timelineItems, mode],
-  );
-  const timelineRouteLayout = useMemo(
-    () => resolveCompactRouteLayout(timelineItems),
-    [timelineItems],
-  );
   const options = { density, en, labels, searchTerm, copiedSessionId, onCopySessionId, onSelectEntry, hasDatePrefix };
-  if (mode === 'timeline') {
+  if (view.mode === 'timeline') {
     return (
       <div
         className={
@@ -357,26 +354,23 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
         <CompactHeader
           options={options}
           isClusterHead={false}
-          actionTier={timelineActionTier}
-          routeLayout={timelineRouteLayout}
+          actionTier={view.actionTier}
+          routeLayout={view.routeLayout}
           embedded={embedded}
         />
         <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
-          {groups.map((group) => {
-            const { entry } = group.entries[0];
-            return (
-              <EntryRow
-                key={entry.key}
-                entry={entry}
-                options={options}
-                variant="timeline"
-                compactActionTier={timelineActionTier}
-                compactRouteProfile={timelineRouteLayout.profile}
-                compactAccountTier={timelineRouteLayout.accountTier}
-                embedded={embedded}
-              />
-            );
-          })}
+          {entries.map((entry) => (
+            <EntryRow
+              key={entry.key}
+              entry={entry}
+              options={options}
+              variant="timeline"
+              compactActionTier={view.actionTier}
+              compactRouteProfile={view.routeLayout.profile}
+              compactAccountTier={view.routeLayout.accountTier}
+              embedded={embedded}
+            />
+          ))}
         </div>
       </div>
     );
@@ -384,9 +378,9 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
 
   return (
     <div className="flex flex-col gap-2.5">
-      {groups.map((group) => {
+      {view.groups.map((group) => {
         if (group.kind === 'standalone') {
-          const { entry } = group.entries[0];
+          const entry = group.entries[0];
           const soloRouteLayout = resolveCompactRouteLayout([entry.item]);
           return (
             <EntryRow
