@@ -142,10 +142,18 @@ func TestAccountProxyAuthenticationIsolation(t *testing.T) {
 				if got := registry.ActiveScopedTransportCount(); got != 5 {
 					t.Fatalf("distinct proxy transports = %d, want 5", got)
 				}
-				registry.unregisterProxyClient(configs["alice nil password"])
-				unconfigured := configs["no credentials"]
-				if got := registry.GetAPIClient(&model.AccountInfo{ProxyConfig: &unconfigured}); got != clients["no credentials"] || registry.ActiveScopedTransportCount() != 4 {
-					t.Fatal("unregistering one credential must not evict a different proxy client")
+				keep := []string{"no credentials", "alice space password", "alice secret", "bob nil password"}
+				active := make([]model.AccountInfo, len(keep))
+				for i, name := range keep {
+					active[i].ProxyConfig = new(configs[name])
+				}
+				if removed := registry.PruneUnusedProxyClients(active); removed != 1 || registry.ActiveScopedTransportCount() != len(keep) {
+					t.Fatalf("pruned %d transports, want only the unused alice credential", removed)
+				}
+				for i, name := range keep {
+					if registry.GetAPIClient(&active[i]) != clients[name] {
+						t.Fatalf("pruning evicted a retained client: %s", name)
+					}
 				}
 			})
 		}
