@@ -7,9 +7,9 @@ import {
   resolveThresholdSliderBounds,
 } from '../src/domain/model/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/lib/configMapper.ts';
-import { resolveModelContextProfile, resolveModelContextWindow } from '../src/domain/model/contextWindow.ts';
+import { resolveModelContextProfile } from '../src/domain/model/contextWindow.ts';
 import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/domain/model/contextBreakdown.ts';
-import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';
+import { resolveGroupCatalogPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';
 
 test('official context uses the catalog window instead of smaller maxTokens', () => {
   assert.equal(resolveOfficialContextLimit({ contextWindow: 10000, maxTokens: 2000, inputTokenLimit: 10000 }), 10000);
@@ -146,43 +146,43 @@ test('dynamic priority resolution resolves official and BYOK model context windo
 
   // 1. 官方目录模型：解析真实 1048576，禁止退回 300K
   assert.equal(
-    resolveModelContextWindow('gemini-3.8-flash-high', config, officialCatalog),
+    resolveModelContextProfile('gemini-3.8-flash-high', config, officialCatalog).workingLimit,
     1048576,
   );
   assert.equal(
-    resolveModelContextWindow('claude-opus-5-5-thinking', config, officialCatalog),
+    resolveModelContextProfile('claude-opus-5-5-thinking', config, officialCatalog).workingLimit,
     1000000,
   );
 
   // 2. BYOK 配置模型：优先使用 configured token_limits
   assert.equal(
-    resolveModelContextWindow('byok-group-auto-deepseek', config, officialCatalog),
+    resolveModelContextProfile('byok-group-auto-deepseek', config, officialCatalog).workingLimit,
     131072,
   );
   assert.equal(
-    resolveModelContextWindow('deepseek-chat', config, officialCatalog),
+    resolveModelContextProfile('deepseek-chat', config, officialCatalog).workingLimit,
     131072,
   );
 
   // 3. BYOK 独占性：未配置上限的 BYOK 模型返回 null，绝不误穿帮套用同名官方上限
   assert.equal(
-    resolveModelContextWindow('byok-shared-unset', config, officialCatalog),
+    resolveModelContextProfile('byok-shared-unset', config, officialCatalog).workingLimit,
     null,
   );
 
   // 4. 显式容量标签支持
   assert.equal(
-    resolveModelContextWindow('custom-model[1m]', null, null),
+    resolveModelContextProfile('custom-model[1m]', null, null).workingLimit,
     1000000,
   );
   assert.equal(
-    resolveModelContextWindow('custom-model[256k]', null, null),
+    resolveModelContextProfile('custom-model[256k]', null, null).workingLimit,
     256000,
   );
 
   // 5. 完全未知模型：诚实返回 null，绝不返回伪造的 300K / 200K / 128K
   assert.equal(
-    resolveModelContextWindow('completely-unknown-model', config, officialCatalog),
+    resolveModelContextProfile('completely-unknown-model', config, officialCatalog).workingLimit,
     null,
   );
 });
@@ -289,7 +289,7 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
     compressionThreshold: 50000,
     limitKind: 'official_compression',
   });
-  assert.equal(resolveModelContextWindow('gemini-4-argon-medium', null, officialCatalog), 256000);
+  assert.equal(resolveModelContextProfile('gemini-4-argon-medium', null, officialCatalog).workingLimit, 256000);
 
   // 2. 直接消费后端 ResolveModelContextProfiles 返回的权威 4-Pass 结果（含 1B 家族自定义压缩与 BYOK 压缩）
   const backendResolved = {
@@ -369,9 +369,12 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
   };
   const groupPolicy = resolveGroupPolicy(fakeGroup, customCfg.compression_policy_assignments);
   assert.equal(groupPolicy?.max_token_limit, 500000);
-  const groupDefault = resolveGroupDefaultPolicy(fakeGroup);
+  const groupDefault = resolveGroupCatalogPolicy(fakeGroup);
   assert.equal(groupDefault.max_token_limit, 256000);
   assert.equal(groupDefault.token_threshold, 50000);
+  const noBasePolicy = { ...fakeGroup, baseItem: { ...fakeGroup.baseItem, compressionPolicy: null } };
+  assert.equal(resolveGroupCatalogPolicy(noBasePolicy), groupDefault);
+  assert.equal(resolveGroupCatalogPolicy({ ...noBasePolicy, variants: [] }), null);
 
   // 5. resolveContextUsage 支持 Plan A 画像与 >100% 超过工作上限统计
   const overflowUsage = resolveContextUsage(280000, officialProfile, null);

@@ -1,5 +1,4 @@
 import type { GroupedOfficialModel, ModelCompressionPolicy, OfficialCatalogModel, OfficialModelVariant } from './types';
-import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils.ts';
 
 /**
  * 官方模型分组逻辑。
@@ -241,16 +240,9 @@ export function resolveGroupPolicy(
   return findOfficialCompressionAssignment(ids, assignments)?.policy ?? null;
 }
 
-/** 取分组默认压缩策略（优先采用官方目录真实 checkpointer 策略，其次按容量兜底）。 */
-export function resolveGroupDefaultPolicy(group: GroupedOfficialModel): ModelCompressionPolicy {
-  const model = group.baseItem;
-  const catalogPolicy =
-    model.compressionPolicy ??
-    group.variants.find((variant) => variant.model.compressionPolicy)?.model.compressionPolicy ??
+/** 只返回官方目录下发的策略。编辑器按所选模型的容量单独计算缺省值。 */
+export function resolveGroupCatalogPolicy(group: GroupedOfficialModel | undefined): ModelCompressionPolicy | null {
+  return group?.baseItem.compressionPolicy ??
+    group?.variants.find((variant) => variant.model.compressionPolicy)?.model.compressionPolicy ??
     null;
-  if (catalogPolicy) {
-    return catalogPolicy;
-  }
-  const contextLimit = resolveOfficialContextLimit(model);
-  return defaultForCustomModel(contextLimit, model.outputTokenLimit ?? null);
 }

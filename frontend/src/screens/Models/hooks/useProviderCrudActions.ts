@@ -5,7 +5,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
-import { findOfficialCompressionAssignment } from '../../../domain/model/grouping';
+import { findOfficialCompressionAssignment, resolveGroupCatalogPolicy } from '../../../domain/model/grouping';
 import {
   defaultForCustomModel,
   hasCompressionPolicyChanged,
@@ -198,11 +198,7 @@ function usePolicyTargetMeta(params: ProviderActionsParams) {
         compressionPolicyAssignments,
       );
       const currentPolicy = currentAssignment?.policy;
-      const officialCatalogPolicy =
-        model?.compressionPolicy ??
-        match?.baseItem.compressionPolicy ??
-        match?.variants.find((v) => v.model.compressionPolicy)?.model.compressionPolicy ??
-        null;
+      const officialCatalogPolicy = model?.compressionPolicy ?? resolveGroupCatalogPolicy(match);
 
       const contextWindow = model ? resolveOfficialContextLimit(model) : null;
       const outputLimit = model?.outputTokenLimit ?? null;
