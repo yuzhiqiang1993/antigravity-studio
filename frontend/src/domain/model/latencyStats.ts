@@ -84,79 +84,86 @@ function pickString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-/** 是否为进行中的请求（未落状态码）。 */
-function isPending(log: LatencyLogLike): boolean {
-  return !log.status_code || log.status_code <= 0;
-}
-
-function isStudioSessionTitle(log: LatencyLogLike): boolean {
-  if (log.compression_state?.trim().toLowerCase() !== 'title_generation') return false;
-  if (log.path?.trim().toLowerCase() === '/studio/session-title') return true;
-  return Boolean(log.extra_metadata_json?.includes('"studio_session_title"'));
-}
-
-/** 成功请求（2xx / 3xx）；Studio 辅助调用（提示词优化、会话标题生成）不参与主对话耗时与速率统计。 */
+/** 成功请求（2xx / 3xx），排除 Studio 自身的提示词优化和会话标题生成。 */
 function isSuccess(log: LatencyLogLike): boolean {
-  return !isPending(log) && log.status_code >= 200 && log.status_code < 400 &&
-    log.compression_state?.trim().toLowerCase() !== 'prompt_optimize' &&
-    !isStudioSessionTitle(log);
+  if (!(log.status_code >= 200 && log.status_code < 400)) return false;
+  const state = log.compression_state?.trim().toLowerCase();
+  if (state === 'prompt_optimize') return false;
+  return state !== 'title_generation' ||
+    (log.path?.trim().toLowerCase() !== '/studio/session-title' && !log.extra_metadata_json?.includes('"studio_session_title"'));
 }
 
-/** 首字样本：仅统计已完成的成功请求；0ms 是有效样本。 */
+/** 首字样本允许 0ms，完成耗时必须为正。 */
+function hasFirstToken(value: number | null | undefined): value is number {
+  return typeof value === 'number' && value >= 0;
+}
+
+function throughput(log: LatencyLogLike): number | null {
+  const value = log.tokens_per_second;
+  return log.speed_metrics_version === 5 && !log.speed_unmeasurable_reason && typeof value === 'number' && value > 0
+    ? value : null;
+}
+
 export function firstTokenSamples(logs: LatencyLogLike[]): number[] {
-  return logs
-    .filter((log) => isSuccess(log))
-    .map((log) => log.first_token_ms)
-    .filter((value): value is number => typeof value === 'number' && value >= 0);
+  const samples: number[] = [];
+  for (const log of logs) {
+    if (isSuccess(log) && hasFirstToken(log.first_token_ms)) samples.push(log.first_token_ms);
+  }
+  return samples;
 }
 
-/** 生成速率样本：仅取 Version 5 且无不可测原因的有效值。 */
 export function throughputSamples(logs: LatencyLogLike[]): number[] {
-  return logs
-    .filter((log) => isSuccess(log))
-    .filter((log) => log.speed_metrics_version === 5 && !log.speed_unmeasurable_reason)
-    .map((log) => log.tokens_per_second)
-    .filter((value): value is number => typeof value === 'number' && value > 0);
+  const samples: number[] = [];
+  for (const log of logs) {
+    if (!isSuccess(log)) continue;
+    const value = throughput(log);
+    if (value !== null) samples.push(value);
+  }
+  return samples;
 }
 
-/** 平均生成速率：逐条已校验样本的算术平均。 */
+function mean(values: number[]): number | null {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
 export function averageGenerationTokensPerSecond(logs: LatencyLogLike[]): number | null {
-  const samples = throughputSamples(logs);
-  if (samples.length === 0) return null;
-  return samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  return mean(throughputSamples(logs));
 }
 
-/** 整数百分位。 */
-export function calculatePercentile(values: number[], percentile: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(
-    Math.max(Math.ceil((percentile / 100) * sorted.length) - 1, 0),
-    sorted.length - 1,
-  );
+function percentileFromSorted(sorted: number[], percentile: number): number {
+  if (!sorted.length) return 0;
+  const index = Math.min(Math.max(Math.ceil((percentile / 100) * sorted.length) - 1, 0), sorted.length - 1);
   return sorted[index];
 }
 
-/** 浮点中位数（P50）。 */
-function calculateDoubleMedian(values: number[]): number | null {
-  return medianOfNumbers(values);
+export function calculatePercentile(values: number[], percentile: number): number {
+  return percentileFromSorted([...values].sort((a, b) => a - b), percentile);
 }
 
-function splitThroughputSamples(logs: LatencyLogLike[]): { exact: number[]; estimated: number[] } {
+// 仅排序函数内收集的临时数组。均值按原始样本顺序累加，P50 和 P95 共用一次排序。
+function timingStats(samples: number[]) {
+  const average = Math.trunc(mean(samples) ?? 0);
+  samples.sort((a, b) => a - b);
+  return {
+    average,
+    min: samples[0] ?? 0,
+    max: samples[samples.length - 1] ?? 0,
+    p50: percentileFromSorted(samples, 50),
+    p95: percentileFromSorted(samples, 95),
+  };
+}
+
+function splitThroughputSamples(logs: LatencyLogLike[]) {
+  const all: number[] = [];
   const exact: number[] = [];
   const estimated: number[] = [];
   for (const log of logs) {
-    if (!isSuccess(log)) continue;
-    if (log.speed_metrics_version !== 5 || log.speed_unmeasurable_reason) continue;
-    const tps = log.tokens_per_second;
-    if (typeof tps !== 'number' || !Number.isFinite(tps) || tps <= 0) continue;
-    if (isActivitySpeedEstimated(log)) {
-      estimated.push(tps);
-    } else {
-      exact.push(tps);
-    }
+    const tps = throughput(log);
+    if (tps === null) continue;
+    all.push(tps);
+    if (Number.isFinite(tps)) (isActivitySpeedEstimated(log) ? estimated : exact).push(tps);
   }
-  return { exact, estimated };
+  return { all, exact, estimated };
 }
 
 /**
@@ -182,48 +189,47 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
   const stats: ModelLatencyStat[] = [];
 
   grouped.forEach(({ identity, logs: modelLogs }, modelId) => {
-    const successfulLogs = modelLogs.filter((log) => isSuccess(log));
-    const firstTokenList = firstTokenSamples(modelLogs);
-
-    const averageFirstTokenMs = firstTokenList.length > 0 ? average(firstTokenList) : 0;
-    const minFirstTokenMs = firstTokenList.length > 0 ? Math.min(...firstTokenList) : 0;
-    const maxFirstTokenMs = firstTokenList.length > 0 ? Math.max(...firstTokenList) : 0;
-
-    const completedLogs = successfulLogs.filter((log) => log.duration_ms > 0);
-    const durationList = completedLogs.map((log) => log.duration_ms);
-
-    const tpsList = throughputSamples(successfulLogs);
-    const { exact: exactTpsList, estimated: estTpsList } = splitThroughputSamples(successfulLogs);
-    const gapList = successfulLogs
-      .map((log) => log.max_chunk_gap_ms)
-      .filter((value): value is number => typeof value === 'number' && value > 0);
+    const successfulLogs = modelLogs.filter(isSuccess);
+    const firstTokenList: number[] = [];
+    const durationList: number[] = [];
+    const gapList: number[] = [];
+    let totalStallCount = 0;
+    for (const log of successfulLogs) {
+      if (hasFirstToken(log.first_token_ms)) firstTokenList.push(log.first_token_ms);
+      if (log.duration_ms > 0) durationList.push(log.duration_ms);
+      if (typeof log.max_chunk_gap_ms === 'number' && log.max_chunk_gap_ms > 0) gapList.push(log.max_chunk_gap_ms);
+      totalStallCount += log.stall_count ?? 0;
+    }
+    const first = timingStats(firstTokenList);
+    const duration = timingStats(durationList);
+    const { all: tpsList, exact, estimated } = splitThroughputSamples(successfulLogs);
 
     stats.push({
       modelId,
       displayName: identity.displayName ?? null,
       sampleCount: firstTokenList.length,
-      averageFirstTokenMs,
-      minFirstTokenMs,
-      maxFirstTokenMs,
-      p50FirstTokenMs: calculatePercentile(firstTokenList, 50),
-      p95FirstTokenMs: calculatePercentile(firstTokenList, 95),
-      averageDurationMs: durationList.length > 0 ? average(durationList) : 0,
-      minDurationMs: durationList.length > 0 ? Math.min(...durationList) : 0,
-      maxDurationMs: durationList.length > 0 ? Math.max(...durationList) : 0,
-      p50DurationMs: calculatePercentile(durationList, 50),
-      p95DurationMs: calculatePercentile(durationList, 95),
-      averageTps: averageGenerationTokensPerSecond(successfulLogs),
+      averageFirstTokenMs: first.average,
+      minFirstTokenMs: first.min,
+      maxFirstTokenMs: first.max,
+      p50FirstTokenMs: first.p50,
+      p95FirstTokenMs: first.p95,
+      averageDurationMs: duration.average,
+      minDurationMs: duration.min,
+      maxDurationMs: duration.max,
+      p50DurationMs: duration.p50,
+      p95DurationMs: duration.p95,
+      averageTps: mean(tpsList),
       minTps: tpsList.length > 0 ? Math.min(...tpsList) : null,
       maxTps: tpsList.length > 0 ? Math.max(...tpsList) : null,
-      p50Tps: calculateDoubleMedian(tpsList),
+      p50Tps: medianOfNumbers(tpsList),
       throughputSampleCount: tpsList.length,
-      exactP50Tps: calculateDoubleMedian(exactTpsList),
-      exactSampleCount: exactTpsList.length,
-      estimatedP50Tps: calculateDoubleMedian(estTpsList),
-      estimatedSampleCount: estTpsList.length,
+      exactP50Tps: medianOfNumbers(exact),
+      exactSampleCount: exact.length,
+      estimatedP50Tps: medianOfNumbers(estimated),
+      estimatedSampleCount: estimated.length,
       p95MaxChunkGapMs: calculatePercentile(gapList, 95),
-      totalStallCount: successfulLogs.reduce((sum, log) => sum + (log.stall_count ?? 0), 0),
-      completedCount: completedLogs.length,
+      totalStallCount,
+      completedCount: durationList.length,
       totalRequests: modelLogs.length,
     });
   });
@@ -237,10 +243,6 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
     const bMetric = b.sampleCount > 0 ? b.averageFirstTokenMs : b.averageDurationMs;
     return aMetric - bMetric;
   });
-}
-
-function average(values: number[]): number {
-  return Math.trunc(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
 /** 汇总指标。 */
@@ -288,7 +290,7 @@ export function summarizeModelLatencyStats(overview: ModelLatencyOverview | null
       ttftSamples.length > 0 ? Math.trunc(ttftSamples.reduce((a, b) => a + b, 0) / ttftSamples.length) : null;
 
     const successfulLogs = modelLatencyLogs.filter(isSuccess);
-    const overallAvgTps = averageGenerationTokensPerSecond(successfulLogs);
+    const overallAvgTps = averageGenerationTokensPerSecond(modelLatencyLogs);
 
     const totalDurationMs = successfulLogs
       .filter((log) => log.duration_ms > 0)
@@ -394,7 +396,7 @@ export function resolveSplitTpsSummary(
   }
 
   if (!isFiltered && !overview && logs && logs.length > 0) {
-    const { exact, estimated } = splitThroughputSamples(logs.filter(hasLatencyIdentity));
+    const { exact, estimated } = splitThroughputSamples(logs.filter((log) => hasLatencyIdentity(log) && isSuccess(log)));
     const exactP50 = medianOfNumbers(exact);
     const estimatedP50 = medianOfNumbers(estimated);
     return {
