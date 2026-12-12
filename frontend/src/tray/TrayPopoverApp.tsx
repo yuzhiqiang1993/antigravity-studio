@@ -9,10 +9,7 @@ import {
 import { StudioBrandMark } from '../components/ui/StudioBrandMark';
 import { StudioSegmented } from '../components/ui/StudioSegmented';
 import { StudioApi } from '../ipc/bindings';
-import type {
-  UpdateCheckResult,
-  UpdateDownloadState,
-} from '../types/ipc';
+import { useUpdateStore } from '../stores/useUpdateStore';
 import {
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
@@ -36,7 +33,9 @@ import { useTrayPopoverRuntime } from './useTrayPopoverRuntime';
 const TRAY_POPOVER_BASE_WIDTH = 368;
 const TRAY_POPOVER_BASE_HEIGHT = 600;
 
-function useUpdatePill(copy: TrayCopy, inFlightCount: number, updateRelease: UpdateCheckResult | null, updateDownloadState: UpdateDownloadState) {
+function useUpdatePill(copy: TrayCopy, inFlightCount: number) {
+  const updateRelease = useUpdateStore((state) => state.activeRelease);
+  const updateDownloadState = useUpdateStore((state) => state.downloadState);
   return useMemo(() => {
     if (!updateRelease?.has_update) return null;
     const version = updateRelease.latest_version;
@@ -119,7 +118,7 @@ function PopoverHeader({ copy, isOnline, proxyPort, inFlightCount, activeTab, ha
 }
 
 export const TrayPopoverApp: React.FC = () => {
-  const { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage, update } = useTrayPopoverRuntime();
+  const { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage } = useTrayPopoverRuntime();
   const { isOnline, proxyPort, inFlightCount, relayConfig, appConfig } = core;
   const { accounts, quotas, hostActiveEmails, activeSessions, recentLogs } = dispatch;
   const { timeRange, setTimeRange, usageStats, usageLoading } = usage;
@@ -134,7 +133,7 @@ export const TrayPopoverApp: React.FC = () => {
     });
   }, []);
 
-  const updatePill = useUpdatePill(copy, inFlightCount, update.updateRelease, update.updateDownloadState);
+  const updatePill = useUpdatePill(copy, inFlightCount);
   const measurePopoverSize = useCallback(
     () => ({ width: TRAY_POPOVER_BASE_WIDTH, height: TRAY_POPOVER_BASE_HEIGHT }),
     []

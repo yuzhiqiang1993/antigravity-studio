@@ -207,6 +207,23 @@ test('late update snapshots cannot replace a newer version or restore a cleared 
   assert.equal(useUpdateStore.getState().hasNewVersionBadge, false);
 });
 
+test('overlapping reads keep the most recently requested version and download progress', async () => {
+  const store = useUpdateStore.getState;
+  const previous = release();
+  const next = { ...previous, latest_version: '1.3.0' };
+  StudioApi.getUpdateSnapshot = async () => ({ release: previous, download_state: idle });
+  const first = store().syncFromSnapshot();
+  StudioApi.getUpdateSnapshot = async () => ({ release: next, download_state: idle });
+  await Promise.all([first, store().syncFromSnapshot()]);
+  assert.equal(store().activeRelease.latest_version, '1.3.0');
+
+  StudioApi.getUpdateDownloadState = async () => idle;
+  const stale = store().refreshDownloadState();
+  StudioApi.getUpdateDownloadState = async () => ({ ...idle, status: 'downloading', bytes_downloaded: 512 });
+  await Promise.all([stale, store().refreshDownloadState()]);
+  assert.equal(store().downloadState.bytes_downloaded, 512);
+});
+
 test('ignoring a release does not clear a newer release that arrived while saving', async () => {
   useUpdateStore.getState().applyEvent(release());
   StudioApi.ignoreUpdateVersion = async () => {};
