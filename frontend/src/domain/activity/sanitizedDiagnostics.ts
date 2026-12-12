@@ -1,5 +1,6 @@
 import type { ActivityLog } from '../../types';
 import { parseModelIdentity, type ParsedGenerationUsage } from '../topology/modelIdentity.ts';
+import { parseActivityExtraMetadata } from './activityMetadata.ts';
 
 const SAFE_RESPONSE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const SAFE_ENUM_RE = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -94,16 +95,6 @@ export function sanitizeErrorSummary(raw: string | null | undefined): string | u
   return text.length > 240 ? `${text.slice(0, 240)}…` : text;
 }
 
-function parseExtraObject(raw?: string | null): Record<string, unknown> | null {
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 function sanitizeGenerations(generations: ParsedGenerationUsage[] | undefined): Record<string, unknown>[] | undefined {
   if (!Array.isArray(generations) || generations.length === 0) return undefined;
   const rows: Record<string, unknown>[] = [];
@@ -179,7 +170,7 @@ function sanitizedCacheHitRatePct(log: ActivityLog, generations: ParsedGeneratio
  */
 export function buildSanitizedActivityDiagnostics(log: ActivityLog): string {
   const identity = parseModelIdentity(log.model_identity_json);
-  const extra = parseExtraObject(log.extra_metadata_json);
+  const extra = parseActivityExtraMetadata(log.extra_metadata_json);
   const rawSource = String(log.client_source ?? '').trim().toLowerCase();
   const clientSource = KNOWN_CLIENT_SOURCES.has(rawSource) ? rawSource : (rawSource ? 'other' : 'unknown');
   const rawRespID = typeof extra?.response_id === 'string' ? extra.response_id.trim() : '';
