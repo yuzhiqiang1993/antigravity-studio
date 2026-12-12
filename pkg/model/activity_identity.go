@@ -69,6 +69,12 @@ func (i *ActivityModelIdentity) GenerationCacheCoverage() (reportedRead, reporte
 	return reportedRead, reportedInput, unreportedInput, hasReported, true
 }
 
+// BYOK 服务档同时用于计价键、用量分组和延迟分组。
+const (
+	BYOKFastSuffix            = "#fast"
+	BYOKUnconfirmedFastSuffix = "#fast-unconfirmed"
+)
+
 // BYOKPriceSuffix 区分服务商报价。同一轮工具调用未确认或出现多档时，不套用普通或 Fast 单价。
 func (i *ActivityModelIdentity) BYOKPriceSuffix() string {
 	if i == nil {
@@ -76,14 +82,14 @@ func (i *ActivityModelIdentity) BYOKPriceSuffix() string {
 	}
 	switch i.ResponseServiceTier {
 	case "priority", "fast":
-		return "#fast"
+		return BYOKFastSuffix
 	case "mixed":
-		return "#fast-unconfirmed"
+		return BYOKUnconfirmedFastSuffix
 	case "default":
 		return ""
 	}
 	if i.RequestedServiceTier != "" {
-		return "#fast-unconfirmed"
+		return BYOKUnconfirmedFastSuffix
 	}
 	return ""
 }
