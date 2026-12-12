@@ -174,7 +174,7 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
       try {
         const res = await StudioApi.testProviderModelInline(buildDraftProvider('generate'), modelId);
         const elapsed = Math.round(performance.now() - startTime);
-        const success = res?.status !== 'error';
+        const success = res?.status === 'success';
         return {
           success,
           latencyMs: res?.latency_ms || elapsed,
