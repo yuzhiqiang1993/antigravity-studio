@@ -3,14 +3,10 @@ package byok
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 )
 
@@ -448,112 +444,4 @@ func buildBYOKRoute(
 		Variant:          variant,
 		Binding:          &binding,
 	}, true
-}
-
-// BuildUpstreamURL 按 Provider 协议与配置拼装真实上游请求地址。
-func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bool) (string, error) {
-	providerModelID = model.StripContextWindowSuffix(strings.TrimSpace(providerModelID))
-	base := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
-	if base == "" {
-		if provider.GenerateEndpoint != nil {
-			base = strings.TrimRight(strings.TrimSpace(*provider.GenerateEndpoint), "/")
-		}
-	}
-	if base == "" {
-		return "", fmt.Errorf("provider %s 未配置 base_url", provider.ID)
-	}
-
-	// 显式 generate_endpoint 优先，支持 {model} 占位符
-	if provider.GenerateEndpoint != nil {
-		raw := strings.TrimSpace(*provider.GenerateEndpoint)
-		if raw != "" {
-			if strings.Contains(raw, "{model}") {
-				target := strings.ReplaceAll(raw, "{model}", url.PathEscape(providerModelID))
-				if provider.Protocol == model.ProtocolGeminiGenerateContent {
-					return normalizeGeminiUpstreamURL(target, stream)
-				}
-				return target, nil
-			}
-			// 未带占位符但已包含完整路径时直接使用
-			if strings.Contains(raw, "://") && strings.Contains(raw, "/") &&
-				!strings.HasSuffix(raw, "/v1") && !strings.HasSuffix(raw, "/v1beta") {
-				if provider.Protocol == model.ProtocolGeminiGenerateContent {
-					return normalizeGeminiUpstreamURL(raw, stream)
-				}
-				return raw, nil
-			}
-		}
-	}
-
-	switch provider.Protocol {
-	case model.ProtocolOpenAIChatCompletions:
-		if strings.HasSuffix(base, "/chat/completions") {
-			return base, nil
-		}
-		return base + "/chat/completions", nil
-	case model.ProtocolOpenAIResponses:
-		if strings.HasSuffix(base, "/responses") {
-			return base, nil
-		}
-		return base + "/responses", nil
-	case model.ProtocolAnthropicMessages:
-		if strings.HasSuffix(base, "/messages") {
-			return base, nil
-		}
-		return base + "/messages", nil
-	case model.ProtocolGeminiGenerateContent:
-		method := "generateContent"
-		if stream {
-			method = "streamGenerateContent"
-		}
-		prefix := base
-		// Vertex AI 等地址的版本段位于路径中部（/v1/publishers/google），已含版本时不再追加
-		if !network.HasAPIVersionSegment(prefix) {
-			prefix += "/v1beta"
-		}
-		target := prefix + "/models/" + url.PathEscape(providerModelID) + ":" + method
-		if stream {
-			target += "?alt=sse"
-		}
-		return target, nil
-	default:
-		return "", fmt.Errorf("不支持的 Provider 协议: %s", provider.Protocol)
-	}
-}
-
-// normalizeGeminiUpstreamURL 精确改写 Gemini 自定义端点路径后缀与 alt=sse 参数，保留原有 query 参数与路径转义。
-func normalizeGeminiUpstreamURL(endpoint string, stream bool) (string, error) {
-	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		return "", fmt.Errorf("Gemini 生成端点无效: %w", err)
-	}
-	from, to := ":streamGenerateContent", ":generateContent"
-	if stream {
-		from, to = to, from
-	}
-	path, converted := strings.CutSuffix(parsed.Path, from)
-	if converted {
-		rawPath, _ := strings.CutSuffix(parsed.EscapedPath(), from)
-		parsed.Path = path + to
-		if rawPath != "" {
-			parsed.RawPath = rawPath + to
-		} else {
-			parsed.RawPath = ""
-		}
-	}
-	query := parsed.Query()
-	if stream && (converted || strings.HasSuffix(parsed.Path, ":streamGenerateContent")) && query.Get("alt") != "sse" {
-		query.Set("alt", "sse")
-		parsed.RawQuery = query.Encode()
-	} else if !stream && query.Get("alt") == "sse" && (converted || strings.HasSuffix(parsed.Path, ":generateContent")) {
-		query.Del("alt")
-		parsed.RawQuery = query.Encode()
-	}
-	return parsed.String(), nil
-}
-
-// ApplyProviderAuth 按协议写入真实鉴权头，并叠加用户自定义 headers / header_overrides。
-// 应用顺序：协议鉴权 -> headers -> headerOverrides（统一委托 pkg/network.ApplyProviderHeaders）。
-func ApplyProviderAuth(header http.Header, provider model.Provider) {
-	network.ApplyProviderHeaders(header, provider)
 }

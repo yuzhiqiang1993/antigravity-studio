@@ -13,7 +13,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -68,15 +67,9 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	if modelID == "" {
 		return 0, fmt.Errorf("请选择要测试工具调用的模型")
 	}
-	endpoint, err := byok.BuildUpstreamURL(provider, modelID, stream)
+	endpoint, err := byok.BuildToolProbeURL(provider, modelID, stream)
 	if err != nil {
 		return 0, err
-	}
-	if provider.Protocol == model.ProtocolGeminiGenerateContent {
-		endpoint, err = toolProbeGeminiEndpoint(endpoint, stream)
-		if err != nil {
-			return 0, err
-		}
 	}
 	client, closeIdle := network.NewProviderModelProbeClient(baseClient, provider)
 	defer closeIdle()
@@ -178,38 +171,6 @@ func executeToolProbeFirstTurn(
 		return sendToolProbeTurn(ctx, client, provider, endpoint, bearer, retryBody, stream, "")
 	}
 	return first, status, err
-}
-
-func toolProbeGeminiEndpoint(endpoint string, stream bool) (string, error) {
-	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		return "", fmt.Errorf("Gemini 工具探测的生成端点无效")
-	}
-	from, to := ":streamGenerateContent", ":generateContent"
-	if stream {
-		from, to = to, from
-	}
-	path, converted := strings.CutSuffix(parsed.Path, from)
-	if converted {
-		rawPath, _ := strings.CutSuffix(parsed.EscapedPath(), from)
-		parsed.Path = path + to
-		if rawPath != "" {
-			parsed.RawPath = rawPath + to
-		} else {
-			parsed.RawPath = ""
-		}
-	}
-	query := parsed.Query()
-	if stream {
-		if strings.Contains(parsed.Path, ":streamGenerateContent") && query.Get("alt") != "sse" {
-			query.Set("alt", "sse")
-			parsed.RawQuery = query.Encode()
-		}
-	} else if query.Get("alt") == "sse" {
-		query.Del("alt")
-		parsed.RawQuery = query.Encode()
-	}
-	return parsed.String(), nil
 }
 
 func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.Provider, endpoint, bearer string, body []byte, stream bool, sample string) ([]byte, int, error) {
