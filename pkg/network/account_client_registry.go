@@ -430,25 +430,6 @@ func (r *Registry) ActiveScopedTransportCount() int {
 	return len(r.transports)
 }
 
-// unregisterProxyClient 注销指定代理配置对应的客户端与底层连接池。
-func (r *Registry) unregisterProxyClient(cfg model.AccountProxyConfig) {
-	suffix := "|" + CacheKey(cfg)
-	r.mu.Lock()
-	var stale []*http.Transport
-	for key, tr := range r.transports {
-		if key == CacheKey(cfg) || strings.HasSuffix(key, suffix) {
-			delete(r.apiClients, key)
-			delete(r.gatewayClients, key)
-			delete(r.transports, key)
-			if tr != nil {
-				stale = append(stale, tr)
-			}
-		}
-	}
-	r.mu.Unlock()
-	closeIdleTransports(stale)
-}
-
 // PruneUnusedProxyClients 清理不再被任何现存账号引用的客户端与底层连接池。
 func (r *Registry) PruneUnusedProxyClients(accounts []model.AccountInfo) int {
 	if r == nil {
