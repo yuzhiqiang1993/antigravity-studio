@@ -1,7 +1,6 @@
 import React from 'react';
 import { Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import {
   type AccountCardActions,
@@ -9,6 +8,7 @@ import {
 } from '../../../domain/quota/types';
 import {
   AccountAnomalyBadge,
+  AccountTierBadge,
   AccountEmailCopyButton,
 } from './AccountCardBadges';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
@@ -45,10 +45,8 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
 };
 
 function renderCardIdentity({ vm }: AccountFullCardBodyProps) {
-  const { t, displayEmail, isAnyActive, hostTooltip, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap } = vm;
-  const hasRightBadges =
-    isAnyActive ||
-    (!isAuthFailed && tier != null && tierStyle != null);
+  const { t, displayEmail, isAnyActive, hostTooltip, isAuthFailed, tierBadge } = vm;
+  const showTier = !isAuthFailed && tierBadge != null;
 
   return (
     <div className="flex h-6 w-full items-center justify-between gap-2">
@@ -59,7 +57,7 @@ function renderCardIdentity({ vm }: AccountFullCardBodyProps) {
         />
       </div>
 
-      {hasRightBadges && (
+      {(isAnyActive || showTier) && (
         <div className="flex shrink-0 items-center gap-1.5">
           {isAnyActive && (
             <StudioTooltip text={hostTooltip} position="below">
@@ -75,15 +73,7 @@ function renderCardIdentity({ vm }: AccountFullCardBodyProps) {
               </span>
             </StudioTooltip>
           )}
-          {!isAuthFailed && tier != null && tierStyle && (
-            tierTooltip ? (
-              <StudioTooltip text={tierTooltip} position="below">
-                <StudioTierBadge tier={tier} label={tierLabelMap[tier]} style={tierStyle} size="md" />
-              </StudioTooltip>
-            ) : (
-              <StudioTierBadge tier={tier} label={tierLabelMap[tier]} style={tierStyle} size="md" />
-            )
-          )}
+          {showTier && <AccountTierBadge badge={tierBadge} s={vm.s} />}
         </div>
       )}
     </div>

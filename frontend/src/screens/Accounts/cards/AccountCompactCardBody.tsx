@@ -1,9 +1,8 @@
 import React from 'react';
 import { TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import type { AccountAnomaly } from '../../../domain/quota/types';
-import { AccountEmailCopyButton } from './AccountCardBadges';
+import { AccountEmailCopyButton, AccountTierBadge } from './AccountCardBadges';
 import { CompactQuotaBar } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
@@ -35,7 +34,7 @@ function renderCompactAnomalyIcon(anomaly: AccountAnomaly, anomalyTone: 'error' 
 function renderCompactIdentity({ vm }: AccountCompactCardBodyProps) {
   const {
     dotTooltip, isAnyActive, isServingNow, primaryColor, isAnomaly, anomalyTone,
-    displayEmail, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap,
+    displayEmail, isAuthFailed, tierBadge,
   } = vm;
   return (
     <div className="flex h-6 w-full items-center justify-between gap-1.5">
@@ -69,26 +68,9 @@ function renderCompactIdentity({ vm }: AccountCompactCardBodyProps) {
         />
       </div>
 
-      {!isAuthFailed && tier != null && tierStyle && (
+      {!isAuthFailed && tierBadge && (
         <div className="flex shrink-0 items-center">
-          {tierTooltip ? (
-            <StudioTooltip text={tierTooltip} position="below">
-              <StudioTierBadge
-                tier={tier}
-                label={tierLabelMap[tier]}
-                style={tierStyle}
-                size="sm"
-                title={tierTooltip}
-              />
-            </StudioTooltip>
-          ) : (
-            <StudioTierBadge
-              tier={tier}
-              label={tierLabelMap[tier]}
-              style={tierStyle}
-              size="sm"
-            />
-          )}
+          <AccountTierBadge badge={tierBadge} s={vm.s} compact />
         </div>
       )}
     </div>

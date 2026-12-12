@@ -12,19 +12,16 @@ import {
   type AccountOperationFeedback,
   effectiveClaudeActive,
   effectiveGeminiActive,
-  effectiveProChannelTier,
   formatAccountCardDate,
   isServingInCurrentTab,
   isSnapshotCredentialExpired,
   maskEmail,
   modelTabFamilyKey,
   normalizedDisplayGroups,
-  resolveAccountTier,
 } from '../../../domain/quota/types';
 import { representativeQuotaWindows } from '../../../domain/quota/quotaBuckets';
 import { countAvailableBankedResets } from '../../../domain/quota/bankedResetUtils';
 import {
-  accountCapabilities,
   extractFeatureCapabilities,
   runtimeSchedulingGroup,
   type FeatureModelCapability,
@@ -33,12 +30,11 @@ import {
 import { accountSessionStrategy, isWorkingAccountSession } from '../../../domain/quota/accountActivity';
 import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from '../../../domain/quota/displaySorter';
 import { resolveAccountModelAvailability, type AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
-import { hasProAdvancedCohortBadge, resolveAccountTierStyle } from '../../../domain/quota/tierBadgeStyle';
+import { resolveAccountTierBadge, type AccountTierBadgeMeta } from '../../../domain/quota/tierBadgeStyle';
 import {
   SessionBoundBadge,
   StrategyServingBadge,
   SuspendedBadge,
-  type BadgeStyle,
 } from './AccountCardBadges';
 
 export interface AccountCardViewModel {
@@ -62,10 +58,7 @@ export interface AccountCardViewModel {
   isAnomaly: boolean;
   anomalyTone: 'error' | 'warning';
   showAnomalyPanel: boolean;
-  tier: string | null;
-  tierStyle: BadgeStyle | null;
-  tierTooltip: string | null;
-  tierLabelMap: Record<string, string>;
+  tierBadge: AccountTierBadgeMeta | null;
   hasQuotaGroup: boolean;
   fiveHour: ModelQuotaInfo | null;
   weekly: ModelQuotaInfo | null;
@@ -123,12 +116,15 @@ export function useAccountCardViewModel(params: {
   const activeStatusLabel = isFamilyActive
     ? t('accountsServingGroupTooltip', { group: currentFamily === 'gemini' ? 'Gemini' : 'Claude' })
     : undefined;
-  const { capabilities, primaryColor, groups, fiveHour, weekly, availability, features, diagnosis } =
+  const { primaryColor, groups, fiveHour, weekly, availability, features, diagnosis } =
     useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily, isFamilyActive);
   const currentRuntimeBadges = buildCardRuntimeBadges(state, isDark, actions, currentFamily, isFamilyActive);
   const bankedResetSummary = useMemo(() => countAvailableBankedResets(quotaSnapshot), [quotaSnapshot]);
 
-  const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
+  const tierBadge = useMemo(
+    () => quotaSnapshot ? resolveAccountTierBadge(quotaSnapshot, null, isDark) : null,
+    [quotaSnapshot, isDark],
+  );
   const proxy = account.proxyConfig;
   const hasRuntimeBadges = Boolean(currentRuntimeBadges || anomaly != null);
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
@@ -139,8 +135,6 @@ export function useAccountCardViewModel(params: {
     anomaly,
     groups,
   );
-
-  const { tierStyle, tierTooltip, tierLabelMap } = buildCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities);
 
   const { isRefreshingNow, operationFeedback, feedbackColor, feedbackIcon, timeStr } = buildCardFeedback(switchFeedback, refreshFeedback, isRefreshing, quotaSnapshot, account);
 
@@ -171,10 +165,7 @@ export function useAccountCardViewModel(params: {
     isAnomaly,
     anomalyTone,
     showAnomalyPanel,
-    tier,
-    tierStyle,
-    tierTooltip,
-    tierLabelMap,
+    tierBadge,
     hasQuotaGroup: groups.some((group) => group.family?.toLowerCase() === currentFamily),
     fiveHour,
     weekly,
@@ -277,7 +268,6 @@ function useCardQuotaPresentation(
   active: boolean,
 ) {
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
-  const capabilities = useMemo(() => accountCapabilities(quotaSnapshot), [quotaSnapshot]);
 
   const result = resolveAccountModelAvailability(account, quotaSnapshot, currentFamily, active, state.availabilityNowSeconds);
   const availability: AccountModelAvailability = state.quotaRefreshFailed && result.state !== 'active' && result.state !== 'error'
@@ -295,41 +285,7 @@ function useCardQuotaPresentation(
   const primaryColor = currentFamily === 'claude'
     ? 'var(--studio-model-claude)'
     : 'var(--studio-model-gemini)';
-  return { capabilities, primaryColor, groups, fiveHour, weekly, availability, features, diagnosis };
-}
-
-function buildCardTierPresentation(
-  quotaSnapshot: AccountQuotaSnapshot | null | undefined,
-  account: AccountCardUiModel,
-  t: TranslationContext['t'],
-  tier: string | null,
-  isDark: boolean,
-  capabilities: ReturnType<typeof accountCapabilities>,
-) {
-  const channelTier = effectiveProChannelTier(quotaSnapshot) ?? account.proChannelTier;
-  const tierLabelMap: Record<string, string> = {
-    ULTRA: t('accountsTierUltra'),
-    PRO: t('accountsTierPro'),
-    ENTERPRISE: t('accountsTierEnterprise'),
-    FREE: t('accountsTierFree'),
-  };
-  const liveCohortEnabled = tier === 'PRO' && capabilities.cohort === 'enabled';
-  const proAdvancedBadge = tier === 'PRO' && hasProAdvancedCohortBadge(quotaSnapshot, capabilities);
-  const tierStyle = tier == null
-    ? null
-    : resolveAccountTierStyle(tier, isDark, {
-      cohortEnabled: proAdvancedBadge,
-      proChannelTier: channelTier,
-    });
-
-  const tierTooltip = liveCohortEnabled
-    ? t('accountsNewModelsHint')
-    : proAdvancedBadge
-      ? t('accountsNewModelsHistoricalHint')
-      : tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
-        ? t('accountsTierProGeminiOnlyTooltip')
-        : null;
-  return { tierStyle, tierTooltip, tierLabelMap };
+  return { primaryColor, groups, fiveHour, weekly, availability, features, diagnosis };
 }
 
 function buildCardFeedback(switchFeedback: AccountOperationFeedback | null, refreshFeedback: AccountOperationFeedback | null, isRefreshing: boolean, quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel) {
