@@ -10,20 +10,16 @@ import (
 
 // ResponsesStreamDecoder Responses SSE 有状态解码器。
 type ResponsesStreamDecoder struct {
-	tools         []*responsesStreamTool
-	toolItems     map[responsesToolKey]*responsesStreamTool
-	toolBytes     int
-	responseID    string
-	sawModel      bool
+	ResponsesTextTracker
+	tools          []*responsesStreamTool
+	toolItems      map[responsesToolKey]*responsesStreamTool
+	toolBytes      int
+	responseID     string
+	sawModel       bool
 	reasoningSeen  map[string]bool
 	reasoningParts []*responsesTextPart
-	textParts      map[string]*responsesTextPart
-	textPartList   []*responsesTextPart
-	anonymousText map[string]*responsesTextPart
-	stateSeen     map[string]bool
-	itemToIndex   map[string]int
-	indexToItem   map[int]string
-	usage         *NeutralUsage
+	stateSeen      map[string]bool
+	usage          *NeutralUsage
 }
 
 // NewResponsesStreamDecoder 创建解码器。
@@ -31,11 +27,7 @@ func NewResponsesStreamDecoder() *ResponsesStreamDecoder {
 	return &ResponsesStreamDecoder{
 		toolItems:     make(map[responsesToolKey]*responsesStreamTool),
 		reasoningSeen: make(map[string]bool),
-		textParts:     make(map[string]*responsesTextPart),
-		anonymousText: make(map[string]*responsesTextPart),
 		stateSeen:     make(map[string]bool),
-		itemToIndex:   make(map[string]int),
-		indexToItem:   make(map[int]string),
 	}
 }
 
@@ -45,8 +37,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(d.reasoningSeen) > 2048 || len(d.reasoningParts) > 1024 || len(d.textParts) > 2048 || len(d.anonymousText) > 1024 ||
-		len(d.stateSeen) > 2048 || len(d.itemToIndex) > 1024 {
+	if d.exceededPartLimit() {
 		return nil, fmt.Errorf("Responses 流中的文本或思考分段过多")
 	}
 	if _, ok := root["choices"].([]any); ok {
@@ -79,6 +70,9 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		if stringValue(item, "type") == "function_call" {
 			return d.decodeToolEvent(root, item, eventType)
 		}
+		if stringValue(item, "type") == "message" {
+			return d.ObserveText(root), nil
+		}
 		outIdx, ok := intValue(root, "output_index")
 		if !ok {
 			outIdx = -1
@@ -89,27 +83,11 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		}
 		itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
 		if eventType == "response.output_item.done" {
-			if stringValue(item, "type") == "message" {
-				return d.appendMessageText(chunks, item, itemID, outIdx, false), nil
-			}
 			chunks = d.appendReasoningItem(chunks, item, itemID, outIdx, false)
 		}
 
 	case "response.output_text.delta", "response.refusal.delta", "response.output_text.done", "response.refusal.done":
-		kind := strings.Split(eventType, ".")[1]
-		delta := strings.HasSuffix(eventType, ".delta")
-		field := "text"
-		if delta {
-			field = "delta"
-		} else if kind == "refusal" {
-			field = "refusal"
-		}
-		outIdx, ok := intValue(root, "output_index")
-		if !ok {
-			outIdx = -1
-		}
-		partIdx, _ := intValue(root, "content_index")
-		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, stringValue(root, field), delta, false)
+		return d.ObserveText(root), nil
 
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
 		"response.reasoning_text.done", "response.reasoning_summary_text.done":
@@ -126,6 +104,10 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	}
 
 	return chunks, nil
+}
+
+func (d *ResponsesStreamDecoder) exceededPartLimit() bool {
+	return d.full() || len(d.reasoningSeen) > 2048 || len(d.reasoningParts) > 1024 || len(d.stateSeen) > 2048
 }
 
 func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType string) ([]NeutralChunk, error) {
@@ -149,6 +131,9 @@ func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType s
 	chunks, err := d.appendTerminalOutput(chunks, response, finish == "")
 	if err != nil {
 		return nil, err
+	}
+	if d.exceededPartLimit() {
+		return nil, fmt.Errorf("Responses 流中的文本或思考分段过多")
 	}
 	if finish == "" {
 		chunks, err = d.finishRemainingTools(chunks, response["output"] != nil)
@@ -175,32 +160,6 @@ func (d *ResponsesStreamDecoder) checkResponseID(id string) error {
 	}
 	d.responseID = id
 	return nil
-}
-
-func (d *ResponsesStreamDecoder) linkItemIndex(itemID string, outIdx int) {
-	if itemID == "" || outIdx < 0 {
-		return
-	}
-	if _, exists := d.itemToIndex[itemID]; !exists {
-		d.itemToIndex[itemID] = outIdx
-	}
-	if _, exists := d.indexToItem[outIdx]; !exists {
-		d.indexToItem[outIdx] = itemID
-	}
-}
-
-func (d *ResponsesStreamDecoder) resolveItemIndex(itemID string, outIdx int) (string, int) {
-	if itemID != "" && outIdx < 0 {
-		if idx, ok := d.itemToIndex[itemID]; ok {
-			outIdx = idx
-		}
-	} else if itemID == "" && outIdx >= 0 {
-		if id, ok := d.indexToItem[outIdx]; ok {
-			itemID = id
-		}
-	}
-	d.linkItemIndex(itemID, outIdx)
-	return itemID, outIdx
 }
 
 func (d *ResponsesStreamDecoder) decodeReasoningEvent(chunks []NeutralChunk, root map[string]any, eventType string) []NeutralChunk {

@@ -39,6 +39,14 @@ func TestResponsesStreamRecoversMessageTextFromSnapshots(t *testing.T) {
 	}
 }
 
+func TestResponsesTerminalRejectsExcessTextParts(t *testing.T) {
+	parts := strings.Repeat(`{"type":"output_text","text":"a"},`, 2050)
+	event := `{"type":"response.completed","response":{"output":[{"type":"message","content":[` + strings.TrimSuffix(parts, ",") + `]}]}}`
+	if chunks, err := NewResponsesStreamDecoder().Decode([]byte(event)); err == nil || len(chunks) != 0 {
+		t.Fatal("终帧超过分段限制应报错，不能将部分正文标记为完整响应")
+	}
+}
+
 func TestResponsesIncompleteConvertsAsGeminiFinish(t *testing.T) {
 	for _, tc := range []struct{ reason, finish string }{
 		{"max_output_tokens", "MAX_TOKENS"},

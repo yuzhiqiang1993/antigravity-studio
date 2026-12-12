@@ -1,11 +1,9 @@
 package codec
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"hash"
 	"strconv"
 	"strings"
 )
@@ -320,61 +318,6 @@ func (d *ResponsesStreamDecoder) finishRemainingTools(chunks []NeutralChunk, has
 	return chunks, nil
 }
 
-func (d *ResponsesStreamDecoder) appendMessageText(chunks []NeutralChunk, item map[string]any, itemID string, outIdx int, terminal bool) []NeutralChunk {
-	if id := stringValue(item, "id"); id != "" {
-		itemID = id
-	}
-	for partIdx, partVal := range arrayValue(item, "content") {
-		if part, ok := partVal.(map[string]any); ok {
-			kind := stringValue(part, "type")
-			if kind == "" {
-				kind = "output_text"
-			}
-			chunks = d.appendTextPart(chunks, itemID, outIdx, partIdx, kind, responsesMessagePartText(part), false, terminal)
-		}
-	}
-	return chunks
-}
-
-// 只保留已下发字节数与滚动摘要，快照前缀一致时补发缺失的后缀。
-type responsesTextPart struct {
-	partKey string
-	itemID  string
-	outIdx  int
-	bytes   int
-	hash    hash.Hash
-}
-
-func (p *responsesTextPart) matchesPrefix(text string) bool {
-	if p.bytes > len(text) {
-		return false
-	}
-	digest := sha256.Sum256([]byte(text[:p.bytes]))
-	return bytes.Equal(p.hash.Sum(nil), digest[:])
-}
-
-func matchUnboundPart(parts []*responsesTextPart, partKey, itemID string, outIdx int, text string, terminal bool) *responsesTextPart {
-	var best *responsesTextPart
-	for _, cand := range parts {
-		if cand.partKey != partKey || !cand.matchesPrefix(text) {
-			continue
-		}
-		if itemID != "" && cand.itemID != "" && cand.itemID != itemID {
-			continue
-		}
-		if !terminal && outIdx >= 0 && cand.outIdx >= 0 && cand.outIdx != outIdx {
-			continue
-		}
-		if (itemID != "" && cand.itemID == "" && cand.outIdx >= 0) ||
-			(outIdx >= 0 && cand.outIdx < 0 && cand.itemID != "") {
-			if best == nil || cand.bytes > best.bytes {
-				best = cand
-			}
-		}
-	}
-	return best
-}
-
 func (d *ResponsesStreamDecoder) appendReasoningText(chunks []NeutralChunk, itemID string, outIdx int, kind string, partIdx int, text string, delta, terminal bool) []NeutralChunk {
 	if text == "" {
 		return chunks
@@ -425,63 +368,4 @@ func (d *ResponsesStreamDecoder) appendReasoningText(chunks []NeutralChunk, item
 	_, _ = part.hash.Write([]byte(text))
 	part.bytes += len(text)
 	return append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text})
-}
-
-func (d *ResponsesStreamDecoder) appendTextPart(chunks []NeutralChunk, itemID string, outIdx, partIdx int, kind, text string, delta, terminal bool) []NeutralChunk {
-	if text == "" {
-		return chunks
-	}
-	if !terminal {
-		itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
-	}
-	partKey := fmt.Sprintf("%d:%s", partIdx, kind)
-	indexKey, idKey := fmt.Sprintf("idx:%d:%s", outIdx, partKey), "id:"+itemID+":"+partKey
-	anonymous := itemID == "" && outIdx < 0
-	var part *responsesTextPart
-	if itemID != "" {
-		part = d.textParts[idKey]
-	}
-	if part == nil && outIdx >= 0 && (!terminal || itemID == "") {
-		part = d.textParts[indexKey]
-	}
-	if pending := d.anonymousText[partKey]; part == nil && pending != nil {
-		if (anonymous && delta) || (!delta && pending.matchesPrefix(text)) {
-			part = pending
-			if !anonymous {
-				delete(d.anonymousText, partKey)
-			}
-		}
-	}
-	if part == nil && !delta && !anonymous {
-		part = matchUnboundPart(d.textPartList, partKey, itemID, outIdx, text, terminal)
-	}
-	if part == nil {
-		part = &responsesTextPart{partKey: partKey, outIdx: -1, hash: sha256.New()}
-		d.textPartList = append(d.textPartList, part)
-	} else if !delta {
-		if !part.matchesPrefix(text) {
-			return chunks
-		}
-		text = text[part.bytes:]
-	}
-	if outIdx >= 0 && (!terminal || part.outIdx < 0) {
-		part.outIdx = outIdx
-		d.textParts[indexKey] = part
-	}
-	if itemID != "" {
-		part.itemID = itemID
-		d.textParts[idKey] = part
-	}
-	if !terminal && part.itemID != "" && part.outIdx >= 0 {
-		d.linkItemIndex(part.itemID, part.outIdx)
-	}
-	if anonymous {
-		d.anonymousText[partKey] = part
-	}
-	if text == "" {
-		return chunks
-	}
-	_, _ = part.hash.Write([]byte(text))
-	part.bytes += len(text)
-	return append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
 }
