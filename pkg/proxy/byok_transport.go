@@ -278,10 +278,6 @@ func anonOpenCodeSessionToken(r *http.Request, provider model.Provider, targetUR
 	return generated
 }
 
-func applyVendorCacheAffinityHeaders(header http.Header, provider model.Provider, sessionID string, isAuxTask bool) {
-	applyVendorCacheAffinityHeadersForTarget(header, provider, effectiveProviderEndpointURL(provider), sessionID, nil, isAuxTask)
-}
-
 func applyVendorCacheAffinityHeadersForRequest(r, req *http.Request, provider model.Provider, sessionID string, isAuxTask bool) {
 	if req == nil {
 		return
