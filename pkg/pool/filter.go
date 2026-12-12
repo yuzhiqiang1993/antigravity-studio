@@ -181,19 +181,15 @@ func filterEligibleCandidates(
 	allowRelaxed bool,
 	excludeActiveHosts bool,
 ) []model.AccountInfo {
-	// Request failures must not occupy the healthy tier and suppress usable relaxed candidates.
-	accounts = excludeFailedAccounts(accounts, dCtx)
-	if len(accounts) == 0 {
-		return nil
-	}
-
-	routingID, valid := routingModelID(accounts, quotas, dCtx.ModelID)
+	remaining, opts, valid := prepareCandidateAdmission(accounts, quotas, dCtx, cfg, tracker, breaker, allowRelaxed, excludeActiveHosts)
 	if !valid {
 		return nil
 	}
-	quotaFamily := ResolveQuotaFamily(routingID)
-	opts := selectionAdmissionOptions(dCtx, cfg, quotas, routingID, tracker, breaker, allowRelaxed, excludeActiveHosts)
+	return admittedCandidates(remaining, opts)
+}
 
+func admittedCandidates(accounts []model.AccountInfo, opts AdmissionOptions) []model.AccountInfo {
+	allowRelaxed := !opts.StrictWeeklySelection
 	// 记录各阶段存活账号
 	var stage3Pass []model.AccountInfo
 	var stage4Pass []model.AccountInfo
@@ -227,7 +223,7 @@ func filterEligibleCandidates(
 		if opts.ExcludedMap[acc.ID] {
 			continue
 		}
-		if HasFiveHourQuotaRemaining(snapshotForAccount(quotas, acc.ID), quotaFamily, false) {
+		if HasFiveHourQuotaRemaining(snapshotForAccount(opts.PoolQuotas, acc.ID), opts.QuotaFamily, false) {
 			if opts.HostAccountID != "" && acc.ID == opts.HostAccountID {
 				relaxedHost = append(relaxedHost, acc)
 			} else {
@@ -327,12 +323,18 @@ func passStage3CooldownAndBreaker(acc model.AccountInfo, family string, tracker 
 	return true
 }
 
-func selectionAdmissionOptions(dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig, quotas map[string]model.AccountQuotaSnapshot,
-	routingID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker, allowRelaxed, excludeActiveHosts bool,
-) AdmissionOptions {
-	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-
-	return AdmissionOptions{
+// 先剔除本次请求的失败账号，再解析模型映射，确保准入、策略选举和探针使用同一模型族。
+func prepareCandidateAdmission(
+	accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
+	dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig,
+	tracker *CooldownTracker, breaker *AccountCircuitBreaker, allowRelaxed, excludeActiveHosts bool,
+) ([]model.AccountInfo, AdmissionOptions, bool) {
+	remaining := excludeFailedAccounts(accounts, dCtx)
+	routingID, valid := routingModelID(remaining, quotas, dCtx.ModelID)
+	if !valid {
+		return nil, AdmissionOptions{}, false
+	}
+	return remaining, AdmissionOptions{
 		ModelID:               dCtx.ModelID,
 		RoutingModelID:        routingID,
 		QuotaFamily:           ResolveQuotaFamily(routingID),
@@ -342,11 +344,11 @@ func selectionAdmissionOptions(dCtx model.AccountDecisionContext, cfg model.Acco
 		PoolQuotas:            quotas,
 		Tracker:               tracker,
 		Breaker:               breaker,
-		MinPercent:            minPercent,
+		MinPercent:            effectiveCandidateMinPercent(cfg.CandidateMinPercent),
 		NowSec:                time.Now().Unix(),
 		ExcludeActiveHosts:    excludeActiveHosts,
 		StrictWeeklySelection: !allowRelaxed,
-	}
+	}, true
 }
 
 func accountsWithoutID(accounts []model.AccountInfo, id string) []model.AccountInfo {

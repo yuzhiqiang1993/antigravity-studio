@@ -39,7 +39,10 @@ func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) [
 	if len(accounts) == 0 {
 		return []model.AccountInfo{}
 	}
-	candidates, _ := p.rankedRelayCandidates(hostID, modelID, accounts, p.getQuotas(), cfg, false)
+	candidates, family := p.rankedRelayCandidates(hostID, modelID, accounts, p.getQuotas(), cfg, false)
+	if family != "" && len(candidates) == 0 {
+		return []model.AccountInfo{}
+	}
 	return cloneAccountInfoSlice(candidates)
 }
 
@@ -49,12 +52,11 @@ func (p *AccountPool) rankedRelayCandidates(
 	hostID, modelID string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
 	cfg model.AccountPoolRelayConfig, includeHostAccounts bool,
 ) ([]model.AccountInfo, string) {
-	routingID, valid := routingModelID(accounts, quotas, modelID)
+	dCtx := model.AccountDecisionContext{HostAccountID: hostID, ModelID: modelID}
+	remaining, opts, valid := prepareCandidateAdmission(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, false, false)
 	if !valid {
 		return nil, ""
 	}
-	dCtx := model.AccountDecisionContext{HostAccountID: hostID, ModelID: modelID}
-	opts := selectionAdmissionOptions(dCtx, cfg, quotas, routingID, p.cooldownTracker, p.circuitBreaker, false, false)
 	if !includeHostAccounts {
 		opts.RequireSnapshot = true
 		opts.ExcludedMap[hostID] = true
@@ -68,12 +70,7 @@ func (p *AccountPool) rankedRelayCandidates(
 		}
 	}
 
-	eligible := make([]model.AccountInfo, 0, len(accounts))
-	for _, account := range accounts {
-		if EvaluateAccountAdmission(account, opts).Eligible {
-			eligible = append(eligible, account)
-		}
-	}
+	eligible := admittedCandidates(remaining, opts)
 	return SortAccountsByResetPriority(eligible, quotas, opts.QuotaFamily), opts.QuotaFamily
 }
 

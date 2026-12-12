@@ -71,25 +71,31 @@ func (p *AccountPool) prepareSelectionPipeline(
 		return p.selectSingleAccount(allAccounts, quotas, *dCtx, activeStrategy, host, isRetry)
 	}
 
-	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, *dCtx), quotas, dCtx.ModelID)
+	relaxed := strategyAllowsRelaxed(activeStrategy)
+	remaining, opts, valid := prepareCandidateAdmission(
+		allAccounts, quotas, *dCtx, relayCfg, p.cooldownTracker, p.circuitBreaker, relaxed, activeStrategy != model.StrategyResetFirst,
+	)
 	if !valid {
 		return selectionPipelineResult{err: ErrRoutingDenied}
 	}
-	family := ResolveQuotaFamily(routingID)
-	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
-	p.cooldownTracker.CleanRecovered(quotas, minPercent)
-
-	candidates, fallback := p.baseSelectionCandidates(allAccounts, quotas, *dCtx, relayCfg, activeStrategy, host, family)
+	p.cooldownTracker.CleanRecovered(quotas, opts.MinPercent)
+	candidates := admittedCandidates(remaining, opts)
+	if relaxed {
+		candidates = prioritizeHostCandidate(filterCandidatesWithKnownQuota(candidates, quotas), dCtx.HostAccountID)
+	}
 	if len(candidates) == 0 {
-		return selectionPipelineResult{decision: fallback}
+		if !relaxed {
+			return selectionPipelineResult{}
+		}
+		return selectionPipelineResult{decision: p.selectLastGaspFallback(host, remaining, opts, activeStrategy, *dCtx)}
 	}
 
 	return selectionPipelineResult{
 		candidates:     candidates,
 		host:           host,
-		routingID:      routingID,
-		family:         family,
-		minPercent:     minPercent,
+		routingID:      opts.RoutingModelID,
+		family:         opts.QuotaFamily,
+		minPercent:     opts.MinPercent,
 		activeStrategy: activeStrategy,
 		relayCfg:       relayCfg,
 	}
@@ -118,20 +124,6 @@ func (p *AccountPool) selectSingleAccount(accounts []model.AccountInfo, quotas m
 		return selectionPipelineResult{err: ErrRoutingDenied}
 	}
 	return selectionPipelineResult{decision: decision}
-}
-
-func (p *AccountPool) baseSelectionCandidates(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
-	dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig, strategy model.AccountSelectionStrategy, host *model.AccountInfo, family string,
-) ([]model.AccountInfo, *model.AccountSelectionDecision) {
-	relaxed := strategyAllowsRelaxed(strategy)
-	candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, relaxed, strategy != model.StrategyResetFirst)
-	if relaxed {
-		candidates = prioritizeHostCandidate(filterCandidatesWithKnownQuota(candidates, quotas), dCtx.HostAccountID)
-		if len(candidates) == 0 {
-			return nil, p.selectLastGaspFallback(host, accounts, quotas, family, cfg, dCtx)
-		}
-	}
-	return candidates, nil
 }
 
 // isAccountStickyEligibleExceptModel 判断现有粘性绑定账号是否仍在池中且仅因当前模型权限（或单模型冷却）

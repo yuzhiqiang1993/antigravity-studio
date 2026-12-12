@@ -139,6 +139,17 @@ func TestHealthyPoolUsesRealFiveHourThreshold(t *testing.T) {
 	}
 }
 
+func (p *AccountPool) lastGaspForTest(
+	host *model.AccountInfo, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
+	cfg model.AccountPoolRelayConfig, dCtx model.AccountDecisionContext,
+) *model.AccountSelectionDecision {
+	remaining, opts, valid := prepareCandidateAdmission(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
+	if !valid {
+		return nil
+	}
+	return p.selectLastGaspFallback(host, remaining, opts, effectivePoolStrategy(cfg, p.GetStrategy()), dCtx)
+}
+
 func TestLastGaspPreservesRoutingGuards(t *testing.T) {
 	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyStickySession, model.StrategyRoundRobin} {
 		for _, guard := range []string{"claude restricted", "jio", "gemini promo", "no claude group", "error status", "standby status", "expired", "no credential", "forbidden snapshot", "error snapshot", "other host", "excluded", "cooldown", "breaker"} {
@@ -197,7 +208,7 @@ func TestLastGaspPreservesRoutingGuards(t *testing.T) {
 				if candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true); len(candidates) != 0 {
 					t.Fatalf("fixture must have no eligible candidates: %+v", candidates)
 				}
-				if got := p.selectLastGaspFallback(&host, accounts, quotas, "claude", cfg, dCtx); got != nil {
+				if got := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx); got != nil {
 					t.Fatalf("fallback bypassed %s: %+v", guard, got)
 				}
 				if got, err := p.SelectAccountWithContext(context.Background(), dCtx); err != nil || got != nil {
@@ -218,18 +229,18 @@ func TestLastGaspPreservesHostAndQuotaRelaxation(t *testing.T) {
 	p := NewAccountPool(nil)
 	cfg := p.getRelayConfig()
 	dCtx := model.AccountDecisionContext{HostAccountID: host.ID, ModelID: "gemini", ActiveHostIDs: []string{host.ID}}
-	got := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
+	got := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx)
 	if got == nil || got.SelectedAccount.ID != backup.ID || !got.IsRelayed {
 		t.Fatalf("eligible low-quota backup must be preferred before host: %+v", got)
 	}
 	backup.Tokens.RefreshToken = ""
 	accounts[1] = backup
-	got = p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
+	got = p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx)
 	if got == nil || got.SelectedAccount.ID != host.ID || got.IsRelayed {
 		t.Fatalf("low-quota access-only host must remain a valid fallback when no backup qualifies: %+v", got)
 	}
 	p.MarkCooldown(host.ID, time.Hour, "gemini")
-	if got := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx); got != nil {
+	if got := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx); got != nil {
 		t.Fatalf("backup fallback must retain refresh-token requirement: %+v", got)
 	}
 }
@@ -1052,7 +1063,7 @@ func TestRequestFailuresAreExcludedBeforeQuotaTiersAndProbeAdmission(t *testing.
 					t.Fatal("failed account acquired a probe")
 				}
 				if relaxed {
-					fallback := p.selectLastGaspFallback(&accounts[0], accounts, quotas, group, p.getRelayConfig(), dCtx)
+					fallback := p.lastGaspForTest(&accounts[0], accounts, quotas, p.getRelayConfig(), dCtx)
 					if fallback == nil || fallback.SelectedAccount.ID != "b" {
 						t.Fatal("fallback ignored request failure set")
 					}
@@ -1131,7 +1142,7 @@ func TestLastGaspFallbackTriesNextCandidateOnProbeConflict(t *testing.T) {
 		Strategy: model.StrategyStickySession,
 	}
 
-	decision := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
+	decision := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx)
 	if decision == nil {
 		t.Fatal("expected last gasp fallback to succeed by trying second candidate")
 	}
@@ -1252,7 +1263,7 @@ func TestLastGaspFallbackNilWeeklyQuotaSafe(t *testing.T) {
 	}
 
 	// 必须安全返回 nil，绝不能解引用 nil WeeklyQuota 发生 panic
-	decision := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
+	decision := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx)
 	if decision != nil {
 		t.Fatalf("expected nil decision for completely empty snapshot, got %+v", decision)
 	}

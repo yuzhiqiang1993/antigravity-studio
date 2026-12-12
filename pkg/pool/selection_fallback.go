@@ -13,39 +13,17 @@ import (
 //  3. 全池余额为零/全部限流时返回 nil，绝不强行使用耗尽账号。
 func (p *AccountPool) selectLastGaspFallback(
 	host *model.AccountInfo,
-	allAccounts []model.AccountInfo,
-	quotas map[string]model.AccountQuotaSnapshot,
-	family string,
-	cfg model.AccountPoolRelayConfig,
+	remaining []model.AccountInfo,
+	opts AdmissionOptions,
+	activeStrategy model.AccountSelectionStrategy,
 	dCtx model.AccountDecisionContext,
 ) *model.AccountSelectionDecision {
-	// Exclude before any fallback candidate can acquire a half-open reservation.
-	allAccounts = excludeFailedAccounts(allAccounts, dCtx)
-	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
-	if !valid {
-		return nil
-	}
-	quotaFamily := ResolveQuotaFamily(routingID)
-	hostID := ""
+	// 仅放宽额度门槛，复用本轮筛选后的账号与模型映射。未识别宿主时不豁免任何活跃账号。
+	opts.HostAccountID = ""
 	if host != nil {
-		hostID = host.ID
+		opts.HostAccountID = host.ID
 	}
-	// 绝境保底沿用统一准入的 Stage 1–3 与排除名单，额度门槛放宽为「仍有正余额」。
-	opts := AdmissionOptions{
-		ModelID:            dCtx.ModelID,
-		RoutingModelID:     routingID,
-		QuotaFamily:        quotaFamily,
-		HostAccountID:      hostID,
-		ActiveHostMap:      buildActiveHostAccountMap(dCtx.ActiveHostIDs, true),
-		ExcludedMap:        buildExcludedAccountMap(cfg.ExcludedAccountIDs),
-		PoolQuotas:         quotas,
-		Tracker:            p.cooldownTracker,
-		Breaker:            p.circuitBreaker,
-		ExcludeActiveHosts: true,
-	}
-	activeStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
-
-	candidates := rankLastGaspBackupCandidates(allAccounts, hostID, opts, dCtx)
+	candidates := rankLastGaspBackupCandidates(remaining, opts, dCtx)
 	for i := range candidates {
 		cand := &candidates[i]
 		decision := &model.AccountSelectionDecision{
@@ -55,7 +33,7 @@ func (p *AccountPool) selectLastGaspFallback(
 			ReasonCode:      model.ReasonLastGaspBackup,
 			Reason:          "Last-gasp fallback to backup with largest remaining quota",
 		}
-		if p.reserveDecision(decision, quotaFamily) {
+		if p.reserveDecision(decision, opts.QuotaFamily) {
 			return decision
 		}
 	}
@@ -69,7 +47,7 @@ func (p *AccountPool) selectLastGaspFallback(
 				ReasonCode:      model.ReasonLastGaspHost,
 				Reason:          "Last-gasp fallback to host account with remaining quota",
 			}
-			if p.reserveDecision(decision, quotaFamily) {
+			if p.reserveDecision(decision, opts.QuotaFamily) {
 				return decision
 			}
 		}
@@ -98,7 +76,6 @@ func lastGaspUsableSnapshot(
 
 func rankLastGaspBackupCandidates(
 	allAccounts []model.AccountInfo,
-	hostID string,
 	opts AdmissionOptions,
 	dCtx model.AccountDecisionContext,
 ) []model.AccountInfo {
@@ -109,7 +86,7 @@ func rankLastGaspBackupCandidates(
 	var fallbackCandidates []fallbackCandidate
 	for i := range allAccounts {
 		acc := &allAccounts[i]
-		if hostID != "" && acc.ID == hostID {
+		if opts.HostAccountID != "" && acc.ID == opts.HostAccountID {
 			continue
 		}
 		snap, ok := lastGaspUsableSnapshot(*acc, opts, dCtx, true)
