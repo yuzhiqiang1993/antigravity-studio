@@ -58,7 +58,7 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 	}
 
 	officialIcons := extractOfficialIconsByProvider(container)
-	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, officialIcons, false, officialOccupied)
+	entries, groups := buildLocalCatalogEntriesForContainer(cfg, container, officialIcons, false, officialOccupied)
 	if len(entries) == 0 {
 		return
 	}
@@ -126,7 +126,7 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, cliGat
 		hasResponse = true
 	}
 
-	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, extractOfficialIconsByProvider(container), cliGateway, officialOccupiedOpt...)
+	entries, groups := buildLocalCatalogEntriesForContainer(cfg, container, extractOfficialIconsByProvider(container), cliGateway, officialOccupiedOpt...)
 	if len(entries) == 0 {
 		return marshalIndent(root)
 	}
@@ -142,13 +142,25 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, cliGat
 }
 
 type byokVariantRecord struct {
-	variant model.ModelRouteVariant
-	binding model.ProviderModelBinding
-	entry   map[string]any
+	variant          model.ModelRouteVariant
+	binding          model.ProviderModelBinding
+	provider         model.Provider
+	entry            map[string]any
+	groupDisplayName string
 }
 
 func buildLocalCatalogEntriesWithGroups(
 	cfg *model.AppConfig,
+	officialIcons map[string]catalogIconDetails,
+	cliGateway bool,
+	officialOccupiedOpt ...map[string]bool,
+) ([]map[string]any, []byokModelGroup) {
+	return buildLocalCatalogEntriesForContainer(cfg, nil, officialIcons, cliGateway, officialOccupiedOpt...)
+}
+
+func buildLocalCatalogEntriesForContainer(
+	cfg *model.AppConfig,
+	container map[string]any,
 	officialIcons map[string]catalogIconDetails,
 	cliGateway bool,
 	officialOccupiedOpt ...map[string]bool,
@@ -188,9 +200,10 @@ func buildLocalCatalogEntriesWithGroups(
 			}
 		}
 		entries = append(entries, entry)
-		records = append(records, byokVariantRecord{variant: variant, binding: binding, entry: entry})
+		records = append(records, byokVariantRecord{variant: variant, binding: binding, provider: provider, entry: entry})
 	}
 
+	disambiguateBYOKCatalogDisplayNames(records, container, customCatalogKeys(cfg))
 	return entries, buildBYOKGroupedModels(records)
 }
 
