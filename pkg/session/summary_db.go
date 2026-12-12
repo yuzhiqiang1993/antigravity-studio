@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-var errSkipSummaryTx = errors.New("skip summary transaction")
+const summaryDBName = "conversation_summaries.db"
 
 // SummaryRow 表示宿主 conversation_summaries.db 的目录行投影。
 type SummaryRow struct {
@@ -33,19 +33,10 @@ type SummaryTitleWorkspace struct {
 // OpenReadOnlySQLite 以只读且 query_only 打开 SQLite，busy_timeout 为 2 秒。
 // 先规范为绝对路径再转成正斜杠并补前导斜杠，避免 Windows 盘符被当成 URI authority。
 func OpenReadOnlySQLite(dbPath string) (*sql.DB, error) {
-	absPath, err := filepath.Abs(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	uri := url.URL{
-		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
-		RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)",
-	}
-	return sql.Open("sqlite", uri.String())
+	return openSessionSQLite(dbPath, "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)")
 }
 
-func openSummaryDBReadWrite(dbPath string) (*sql.DB, error) {
+func openSessionSQLite(dbPath, options string) (*sql.DB, error) {
 	absPath, err := filepath.Abs(dbPath)
 	if err != nil {
 		return nil, err
@@ -53,13 +44,13 @@ func openSummaryDBReadWrite(dbPath string) (*sql.DB, error) {
 	uri := url.URL{
 		Scheme:   "file",
 		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
-		RawQuery: "_pragma=busy_timeout(5000)",
+		RawQuery: options,
 	}
 	return sql.Open("sqlite", uri.String())
 }
 
 func openSessionSummaryWrite(rootDir string) (*sql.DB, error) {
-	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
+	dbPath := filepath.Join(rootDir, summaryDBName)
 	if err := CheckSessionWritePath(rootDir, dbPath); err != nil {
 		return nil, err
 	}
@@ -68,7 +59,7 @@ func openSessionSummaryWrite(rootDir string) (*sql.DB, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	return openSummaryDBReadWrite(dbPath)
+	return openSessionSQLite(dbPath, "_pragma=busy_timeout(5000)")
 }
 
 func querySummaryDBColumnsWithErr(db *sql.DB) (map[string]bool, error) {
@@ -94,7 +85,7 @@ func querySummaryDBColumnsWithErr(db *sql.DB) (map[string]bool, error) {
 
 // HasSummaryRow 判断指定根目录下 conversation_summaries 表是否包含给定会话。
 func HasSummaryRow(rootDir, sessionID string) bool {
-	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
+	dbPath := filepath.Join(rootDir, summaryDBName)
 	if !FileExists(dbPath) {
 		return false
 	}
@@ -236,7 +227,7 @@ func QuerySummaryTitle(dbPath, sessionID string) (string, int64) {
 
 // QuerySummaryFallbackPrompt 查询汇总库中会话的兜底预览或标题文本。
 func QuerySummaryFallbackPrompt(rootDir, sessionID string) string {
-	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
+	dbPath := filepath.Join(rootDir, summaryDBName)
 	if !FileExists(dbPath) {
 		return ""
 	}
@@ -317,145 +308,6 @@ func querySingleSummaryTitleWorkspace(
 		state.WorkspaceURIs[i] = toFileURI(dir)
 	}
 	return state, true, nil
-}
-
-func withSessionSummaryTx(
-	rootDir string,
-	requiredCols []string,
-	missingColErr string,
-	fn func(tx *sql.Tx, columns map[string]bool) error,
-) error {
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
-		if err := CheckSessionWritePath(rootDir, filepath.Join(rootDir, "conversation_summaries.db"+suffix)); err != nil {
-			return err
-		}
-	}
-	db, err := openSessionSummaryWrite(rootDir)
-	if err != nil || db == nil {
-		return err
-	}
-	defer db.Close()
-	columns, err := querySummaryDBColumnsWithErr(db)
-	if err != nil {
-		return err
-	}
-	for _, col := range requiredCols {
-		if !columns[col] {
-			return errors.New(missingColErr)
-		}
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := fn(tx, columns); err != nil {
-		if errors.Is(err, errSkipSummaryTx) {
-			return nil
-		}
-		return err
-	}
-	return tx.Commit()
-}
-
-// UpdateSummaryTitle 在同一事务中更新汇总库标题及原生 raw_summary。
-func UpdateSummaryTitle(
-	rootDir, id, title string,
-	rewriteRaw func([]byte, string) ([]byte, error),
-) error {
-	return withSessionSummaryTx(rootDir, []string{"title", "conversation_id"}, "宿主会话汇总表缺少标题字段", func(tx *sql.Tx, columns map[string]bool) error {
-		sets, args := []string{"title = ?"}, []any{title}
-		if columns["raw_summary"] {
-			var size sql.NullInt64
-			var raw []byte
-			err := tx.QueryRow("SELECT length(raw_summary), CASE WHEN length(raw_summary) <= ? THEN raw_summary END FROM conversation_summaries WHERE conversation_id = ?", 16<<20, id).Scan(&size, &raw)
-			if errors.Is(err, sql.ErrNoRows) {
-				return errSkipSummaryTx
-			}
-			if err != nil {
-				return err
-			}
-			if size.Valid && size.Int64 > 16<<20 {
-				return fmt.Errorf("宿主会话摘要超过大小上限")
-			}
-			if len(raw) > 0 && rewriteRaw != nil {
-				updated, err := rewriteRaw(raw, title)
-				if err != nil {
-					return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
-				}
-				sets = append(sets, "raw_summary = ?")
-				args = append(args, updated)
-			}
-		}
-		args = append(args, id)
-		_, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...)
-		return err
-	})
-}
-
-// UpdateSummaryWorkspace 在同一事务中更新汇总库 workspace_uris、project_id 及 raw_summary。
-func UpdateSummaryWorkspace(
-	rootDir, sessionID, workspaceURIsJSON, projectID string,
-	rewriteRaw func([]byte) ([]byte, error),
-) ([]byte, error) {
-	var updatedRaw []byte
-	err := withSessionSummaryTx(rootDir, []string{"workspace_uris", "conversation_id"}, "宿主会话汇总表缺少工作区字段", func(tx *sql.Tx, columns map[string]bool) error {
-		sets := []string{"workspace_uris = ?"}
-		args := []any{workspaceURIsJSON}
-		if columns["project_id"] {
-			sets = append(sets, "project_id = ?")
-			args = append(args, projectID)
-		}
-		if columns["raw_summary"] {
-			var raw []byte
-			if err := tx.QueryRow("SELECT raw_summary FROM conversation_summaries WHERE conversation_id = ?", sessionID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
-				return errSkipSummaryTx
-			} else if err != nil {
-				return err
-			}
-			if len(raw) > 0 && rewriteRaw != nil {
-				updated, err := rewriteRaw(raw)
-				if err != nil {
-					return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
-				}
-				updatedRaw = updated
-				sets = append(sets, "raw_summary = ?")
-				args = append(args, updated)
-			}
-		}
-		args = append(args, sessionID)
-		_, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return updatedRaw, nil
-}
-
-func deleteSummaryRows(rootDir string, ids []string) map[string]bool {
-	deleted := make(map[string]bool)
-	if len(ids) == 0 {
-		return deleted
-	}
-	db, err := openSessionSummaryWrite(rootDir)
-	if err != nil || db == nil {
-		return deleted
-	}
-	defer db.Close()
-	tx, err := db.Begin()
-	if err != nil {
-		return deleted
-	}
-	for _, id := range ids {
-		if result, execErr := tx.Exec("DELETE FROM conversation_summaries WHERE conversation_id = ?", id); execErr == nil {
-			if rows, rowsErr := result.RowsAffected(); rowsErr == nil && rows > 0 {
-				deleted[id] = true
-			}
-		}
-	}
-	_ = tx.Commit()
-	return deleted
 }
 
 // ResolveProjectFromSummaryDB 从同根 conversation_summaries.db 反查工作区对应的 project_id。
