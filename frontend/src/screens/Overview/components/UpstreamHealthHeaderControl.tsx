@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../../i18n';
+import { formatErrorMessage } from '../../../utils/errorMessage';
 import { noDragStyle } from '../../../utils/windowControls';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { ResolvedAccountTierBadge } from '../../../components/shared/ResolvedAccountTierBadge';
@@ -148,12 +149,16 @@ function useCatalogHeaderState(
   );
 
   const handleRefresh = async () => {
-    const hadIssue = summary.hasNodeIssue;
-    const next = await retrySync();
-    if (next && !isUpstreamHealthIssue(next)) {
-      notify.success(hadIssue ? s.upstreamHealthRecoveredNotice : s.catalogHeaderSyncedNotice);
-    } else if (next && isUpstreamHealthIssue(next)) {
-      notify.warning(s.upstreamHealthStillIssueNotice);
+    try {
+      const next = await retrySync();
+      if (!next) return;
+      if (isUpstreamHealthIssue(next)) {
+        notify.warning(s.upstreamHealthStillIssueNotice);
+      } else {
+        notify.success(summary.hasNodeIssue ? s.upstreamHealthRecoveredNotice : s.catalogHeaderSyncedNotice);
+      }
+    } catch (error) {
+      notify.error(formatErrorMessage(error, s.commonError));
     }
   };
 

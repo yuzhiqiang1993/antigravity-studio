@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useUpstreamHealthStore } from '../src/stores/useUpstreamHealthStore.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
@@ -19,7 +20,7 @@ import { useOfficialCatalogSource } from '../src/screens/Models/hooks/useOfficia
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
-const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore];
+const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore, useUpstreamHealthStore];
 const initialStates = stores.map((store) => store.getState());
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
@@ -47,6 +48,57 @@ const config = (config_revision, excluded_account_ids = []) => ({
 });
 
 const catalog = (id) => ({ models: [{ catalog_model_id: id }] });
+
+test('上游健康事件和新读取不被晚返回的旧快照覆盖', async () => {
+  const store = useUpstreamHealthStore.getState;
+  const old = deferred();
+  StudioApi.getUpstreamHealth = () => old.promise;
+  const read = store().fetchStatus();
+  const current = { status: 'healthy', kind: 'healthy', catalog_account_id: 'new' };
+  store().applyStatus(current);
+  old.resolve({ ...current, catalog_account_id: 'stale' });
+  await read;
+  assert.equal(store().status, current);
+
+  const earlier = deferred();
+  StudioApi.getUpstreamHealth = () => earlier.promise;
+  const pending = store().fetchStatus();
+  const issue = { status: 'unhealthy', kind: 'network_unreachable', last_checked_at: 20 };
+  StudioApi.getUpstreamHealth = async () => issue;
+  await store().fetchStatus();
+  earlier.resolve(current);
+  await pending;
+  store().applyStatus({ ...current, last_checked_at: 10 });
+  assert.equal(store().status, issue);
+});
+
+test('过期或失败的节点重试不报告恢复，也不触发目录刷新', async () => {
+  const store = useUpstreamHealthStore.getState;
+  let catalogReads = 0;
+  useModelStore.setState({ fetchOfficialCatalog: async () => { catalogReads++; } });
+  const retry = deferred();
+  StudioApi.retryUpstreamSync = () => retry.promise;
+  const pending = store().retrySync();
+  const issue = { status: 'unhealthy', kind: 'network_unreachable', last_checked_at: 20 };
+  store().applyStatus(issue);
+  const healthy = { status: 'healthy', kind: 'healthy', last_checked_at: 10 };
+  retry.resolve(healthy);
+  assert.equal(await pending, null);
+  assert.equal(store().status, issue);
+  assert.equal(catalogReads, 0);
+
+  StudioApi.retryUpstreamSync = async () => ({ ...healthy, last_checked_at: 30 });
+  assert.equal((await store().retrySync()).status, 'healthy');
+  assert.equal(catalogReads, 1);
+  StudioApi.retryUpstreamSync = originalApi.retryUpstreamSync;
+  StudioService.retryUpstreamSync = async () => null;
+  await assert.rejects(store().retrySync(), /invalid response/);
+  StudioService.retryUpstreamSync = async () => { throw new Error('disconnected'); };
+  await assert.rejects(store().retrySync(), /disconnected/);
+  assert.equal(store().isRetrying, false);
+  assert.equal(store().status.last_checked_at, 30);
+  assert.equal(catalogReads, 1);
+});
 
 test('catalog source selection clears snapshots and isolates pending reads through suspend/resume', async () => {
   const store = useModelStore.getState;

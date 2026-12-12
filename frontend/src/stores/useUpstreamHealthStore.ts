@@ -1,9 +1,15 @@
 import { create } from 'zustand';
 import { StudioApi } from '../ipc/bindings';
 import type { UpstreamHealthStatus } from '../types/ipc';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useModelStore } from './useModelStore';
 
 const AUTO_FOCUS_RETRY_COOLDOWN_MS = 10_000;
+const healthReads = createLatestRequestGuard();
+
+function checkedAt(status: UpstreamHealthStatus | null): number {
+  return status?.last_checked_at ?? 0;
+}
 
 interface UpstreamHealthState {
   status: UpstreamHealthStatus | null;
@@ -25,29 +31,33 @@ export const useUpstreamHealthStore = create<UpstreamHealthState>()((set, get) =
   lastAutoRetryAt: 0,
 
   fetchStatus: async () => {
+    const request = healthReads.next();
     const next = await StudioApi.getUpstreamHealth();
-    set({ status: next });
-    return next;
+    if (healthReads.isCurrent(request)) get().applyStatus(next);
+    return get().status ?? next;
   },
 
   applyStatus: (next) => {
-    if (!next || typeof next.status !== 'string') return;
+    if (!next || !next.status || typeof next.status !== 'string' || checkedAt(next) < checkedAt(get().status)) return;
+    // 切换目录账号时健康检查时间可能不变，事件仍须使之前的读取失效。
+    healthReads.invalidate();
     set({ status: next });
   },
 
   retrySync: async () => {
-    if (get().isRetrying) return get().status;
+    if (get().isRetrying) return null;
+    const previous = get().status;
     set({ isRetrying: true });
     try {
       const next = await StudioApi.retryUpstreamSync();
-      set({ status: next });
-      if (!isUpstreamHealthIssue(next)) {
+      const current = get().status;
+      if (checkedAt(next) < checkedAt(current)) return null;
+      if (current === previous || checkedAt(next) > checkedAt(current)) get().applyStatus(next);
+      const status = get().status;
+      if (status && !isUpstreamHealthIssue(status)) {
         void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
       }
-      return next;
-    } catch (err) {
-      console.warn('[UpstreamHealth] retrySync failed:', err);
-      return get().status;
+      return status;
     } finally {
       set({ isRetrying: false });
     }

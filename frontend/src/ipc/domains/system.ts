@@ -16,6 +16,13 @@ import type {
 } from "../../types/ipc";
 import type { SystemSummary } from "../../types";
 
+function requireUpstreamHealth(status: UpstreamHealthStatus, method: string): UpstreamHealthStatus {
+  if (!status || typeof status.status !== 'string' || !status.status) {
+    throw new Error(`StudioService.${method}: invalid response`);
+  }
+  return status;
+}
+
 export const systemApi = {
   // System summary & running status
   getSummary: async (): Promise<SystemSummary> => {
@@ -86,16 +93,12 @@ export const systemApi = {
 
   /** 获取当前上游代理节点与官方模型目录健康状态快照。 */
   getUpstreamHealth: async (): Promise<UpstreamHealthStatus> => {
-    const status = await StudioService.getUpstreamHealth();
-    if (!status || typeof status.status !== 'string') {
-      throw new Error('StudioService.GetUpstreamHealth: invalid response');
-    }
-    return status;
+    return requireUpstreamHealth(await StudioService.getUpstreamHealth(), 'GetUpstreamHealth');
   },
 
   /** 清理系统代理缓存与空闲连接后重新同步官方目录，返回最新节点健康态。 */
   retryUpstreamSync: async (): Promise<UpstreamHealthStatus> => {
-    return await StudioService.retryUpstreamSync();
+    return requireUpstreamHealth(await StudioService.retryUpstreamSync(), 'RetryUpstreamSync');
   },
 
   // App Configuration
