@@ -12,7 +12,7 @@ import type { AccountPoolRelayConfigDialogProps } from './relayConfig/relayDraft
 
 export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialogProps) {
   const { t } = useTranslation();
-  const { open, configRevision, isDark } = props;
+  const { configRevision, isDark } = props;
   const session = useRelayDraft(props);
   const { draft, dispatchDraft } = session;
   const patch = (values: Partial<typeof draft>) => dispatchDraft({ type: 'PATCH', patch: values });
@@ -21,7 +21,6 @@ export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialog
   const effectiveEnabled = relayDisableReason === null && draft.enabled;
   const actions = useRelayDraftSave(props, session, effectiveEnabled);
 
-  if (!open) return null;
   return (
     <StudioDialogScaffold
       title={t('accountsRelayConfigTitle') || '账号池调度配置'}

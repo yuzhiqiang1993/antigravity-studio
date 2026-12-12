@@ -9,7 +9,6 @@ import { notify } from '../../../stores/useNotificationStore';
 import { QuotaIntervalField, type IntervalPreset } from './QuotaIntervalField';
 
 export interface QuotaRefreshConfigDialogProps {
-  open: boolean;
   onClose: () => void;
   enabled: boolean;
   activeIntervalSeconds: number;
@@ -39,7 +38,6 @@ const getBackgroundPresets = (t: (key: string) => string): IntervalPreset[] => [
 ];
 
 export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> = ({
-  open,
   onClose,
   enabled: initialEnabled,
   activeIntervalSeconds: initialActive,
@@ -58,13 +56,11 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   const backgroundPresets = getBackgroundPresets(t as (key: string) => string);
 
   useEffect(() => {
-    if (!open || savingRef.current) return;
+    if (savingRef.current) return;
     setEnabled(initialEnabled);
     setActiveSeconds(initialActive || 60);
     setBgSeconds(initialBg > 0 ? initialBg : 1800);
-  }, [open, initialEnabled, initialActive, initialBg]);
-
-  if (!open) return null;
+  }, [initialEnabled, initialActive, initialBg]);
 
   const dismiss = () => {
     if (!savingRef.current) onClose();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch } from 'react';
+import { useMemo, useState, type Dispatch } from 'react';
 import {
   isRelayTokenInvalid,
   relayCandidateIDsInPriority,
@@ -45,14 +45,9 @@ function useRelayHosts({ accounts, activeHostEmails, ideActiveEmail, appCliActiv
 }
 
 function useCandidateFilter(props: AccountPoolRelayConfigDialogProps) {
-  const { accounts, quotas, open } = props;
+  const { accounts, quotas } = props;
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    setSearchQuery('');
-    setSelectedTag(null);
-  }, [open]);
   const candidates = useMemo(() => {
     const tierSorted = sortAccountsByTier(accounts, quotas);
     return tierSorted.sort((a, b) => {

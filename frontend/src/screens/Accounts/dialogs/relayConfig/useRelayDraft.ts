@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useReducer, useRef, useState } from 'react';
 import { useTranslation } from '../../../../i18n';
 import { configSaveErrorMessage, runConfigSave } from '../../../../utils/configSave';
 import {
@@ -8,16 +8,10 @@ import {
 } from './relayDraft';
 
 export function useRelayDraft(props: AccountPoolRelayConfigDialogProps) {
-  const { config, configRevision, accounts, open } = props;
+  const { config, configRevision, accounts } = props;
+  // 弹窗按需挂载。仅首次打开及手动刷新时读取快照，保留编辑期间的草稿。
   const [draft, dispatchDraft] = useReducer(relayDialogDraftReducer, undefined, () =>
     createInitialRelayDialogDraft(config, configRevision, accounts));
-
-  useEffect(() => {
-    if (!open) return;
-    dispatchDraft({ type: 'RESET', config, revision: configRevision, accounts });
-    // Reopen from the authoritative snapshot; a background refresh must not replace unsaved edits.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
   return { draft, dispatchDraft };
 }
 

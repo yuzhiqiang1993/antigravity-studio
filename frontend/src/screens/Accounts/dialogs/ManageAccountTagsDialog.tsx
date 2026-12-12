@@ -7,18 +7,15 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 
 export interface ManageAccountTagsDialogProps {
-  open: boolean;
   onClose: () => void;
   tags: string[];
   tagCounts: Record<string, number>;
   onCreateTag: (tag: string) => Promise<void>;
   onRenameTag: (oldTag: string, newTag: string) => Promise<void>;
   onDeleteTag: (tag: string) => Promise<void>;
-  isDark: boolean;
 }
 
 export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = ({
-  open,
   onClose,
   tags,
   tagCounts,
@@ -34,8 +31,6 @@ export const ManageAccountTagsDialog: React.FC<ManageAccountTagsDialogProps> = (
   const [editingNewName, setEditingNewName] = useState('');
   const [deletingTag, setDeletingTag] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  if (!open) return null;
 
   const { handleCreateSubmit, handleRenameSubmit, handleDeleteConfirm } = createTagMutations(newTagName, tags, t, setBusy, onCreateTag, setNewTagName, setIsCreating, editingTag, editingNewName, setEditingTag, onRenameTag, deletingTag, onDeleteTag, setDeletingTag);
 

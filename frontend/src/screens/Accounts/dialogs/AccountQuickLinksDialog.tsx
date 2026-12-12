@@ -196,7 +196,6 @@ export const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
 ] as const;
 
 export interface AccountQuickLinksDialogProps {
-  open: boolean;
   onClose: () => void;
   onOpenExternalUrl: (url: string) => void;
 }
@@ -321,7 +320,6 @@ function QuickLinkCard({
 }
 
 export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = ({
-  open,
   onClose,
   onOpenExternalUrl,
 }) => {
@@ -333,8 +331,6 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
     () => filterQuickLinkGroups(searchQuery, t),
     [searchQuery, t],
   );
-
-  if (!open) return null;
 
   const handleCopyLink = (item: AccountQuickLinkItem) => {
     void triggerCopy(item.id, item.url, t('accountsQuickLinksCopied', { label: t(item.labelKey) }));
