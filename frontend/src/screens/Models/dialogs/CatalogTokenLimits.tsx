@@ -10,7 +10,7 @@ import {
   StudioMenuDivider,
 } from '../../../components/ui/StudioMenu';
 import { fillTemplate } from '../../../i18n/interpolate';
-import { formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
+import { formatTokenDisplay, isMissingTokenLimit, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
 import type { CatalogModelConfig, ProviderProtocol } from '../../../domain/model/types';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
 
@@ -34,8 +34,8 @@ export function useCatalogTokenInputs(props: CatalogModelRowCardProps) {
   const [outputMenuOpen, setOutputMenuOpen] = useState(false);
   const [tokenDialogTarget, setTokenDialogTarget] = useState<'input' | 'output' | null>(null);
   const [customValue, setCustomValue] = useState('');
-  const isInputMissing = isChecked && (!config.inputTokenLimit || config.inputTokenLimit <= 0);
-  const isOutputMissing = isChecked && (!config.outputTokenLimit || config.outputTokenLimit <= 0);
+  const isInputMissing = isChecked && isMissingTokenLimit(config.inputTokenLimit);
+  const isOutputMissing = isChecked && isMissingTokenLimit(config.outputTokenLimit);
 
   return {
     s, inputMenuOpen, setInputMenuOpen, outputMenuOpen, setOutputMenuOpen, tokenDialogTarget,

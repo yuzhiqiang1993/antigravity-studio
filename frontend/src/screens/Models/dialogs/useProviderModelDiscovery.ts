@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { isMissingTokenLimit, MAX_AUTO_SELECTED_MODELS } from '../../../domain/model/providerUtils';
 import { StudioApi } from '../../../ipc/bindings';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
@@ -44,14 +45,11 @@ function useCatalogSelectionDraft(params: DiscoveryParams) {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isDebugFetching, setIsDebugFetching] = useState<boolean>(false);
 
-  const hasIncompleteSelected = fetchedModelConfigs.some(
-    (config) =>
-      selectedModelIds.includes(config.id) &&
-      (!config.inputTokenLimit ||
-        config.inputTokenLimit <= 0 ||
-        !config.outputTokenLimit ||
-        config.outputTokenLimit <= 0),
-  );
+  const hasIncompleteSelected = useMemo(() => {
+    const selected = new Set(selectedModelIds);
+    return fetchedModelConfigs.some((config) => selected.has(config.id) &&
+      (isMissingTokenLimit(config.inputTokenLimit) || isMissingTokenLimit(config.outputTokenLimit)));
+  }, [fetchedModelConfigs, selectedModelIds]);
 
   return {
     fetchedModelConfigs, setFetchedModelConfigs, selectedModelIds, setSelectedModelIds,
@@ -110,13 +108,14 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
       );
       setFetchedModelConfigs(models);
       const hasExistingSelection = selectedModelIds.length > 0;
-      const nextSelectedIds = hasExistingSelection
-        ? selectedModelIds.filter((id) => models.some((m) => m.id === id))
-        : discovered.length <= 8
-          ? discovered.map((item) => item.id)
-          : [];
-      setSelectedModelIds(nextSelectedIds);
-      if (!hasExistingSelection && discovered.length > 8) {
+      const needsManualSelection = !hasExistingSelection && discovered.length > MAX_AUTO_SELECTED_MODELS;
+      if (hasExistingSelection) {
+        const available = new Set(models.map((model) => model.id));
+        setSelectedModelIds(selectedModelIds.filter((id) => available.has(id)));
+      } else {
+        setSelectedModelIds(needsManualSelection ? [] : discovered.map((item) => item.id));
+      }
+      if (needsManualSelection) {
         notify.info(
           fillTemplate(selectionHintTemplate, { total: discovered.length })
         );

@@ -50,51 +50,21 @@ function useModelSelectionFilter(props: ProviderModelSelectionStepProps) {
   const [filterTab, setFilterTab] = useState<ModelSelectionFilter>('ALL');
   const selectedSet = useMemo(() => new Set(selectedModelIds), [selectedModelIds]);
   const incompleteModels = useMemo(
-    () =>
-      fetchedModelConfigs.filter(
-        (model) =>
-          selectedSet.has(model.id) &&
-          (model.inputTokenLimit === null ||
-            model.inputTokenLimit === undefined ||
-            model.inputTokenLimit <= 0 ||
-            model.outputTokenLimit === null ||
-            model.outputTokenLimit === undefined ||
-            model.outputTokenLimit <= 0),
-      ),
+    () => fetchedModelConfigs.filter((model) => selectedSet.has(model.id) &&
+      ((model.inputTokenLimit ?? 0) <= 0 || (model.outputTokenLimit ?? 0) <= 0)),
     [fetchedModelConfigs, selectedSet],
   );
+  const incompleteCount = incompleteModels.length;
 
   const filteredModels = useMemo(() => {
     const lower = query.trim().toLowerCase();
-    return fetchedModelConfigs.filter((model) => {
-      const matchSearch =
-        lower === '' || model.name.toLowerCase().includes(lower) || model.id.toLowerCase().includes(lower);
-      const isSelected = selectedSet.has(model.id);
-      const isIncomplete =
-        isSelected &&
-        (model.inputTokenLimit === null ||
-          model.inputTokenLimit === undefined ||
-          model.inputTokenLimit <= 0 ||
-          model.outputTokenLimit === null ||
-          model.outputTokenLimit === undefined ||
-          model.outputTokenLimit <= 0);
-
-      const matchFilter = (() => {
-        switch (filterTab) {
-          case 'SELECTED':
-            return isSelected;
-          case 'UNSELECTED':
-            return !isSelected;
-          case 'INCOMPLETE':
-            return isIncomplete;
-          default:
-            return true;
-        }
-      })();
-
-      return matchSearch && matchFilter;
+    const candidates = filterTab === 'INCOMPLETE' ? incompleteModels : fetchedModelConfigs;
+    return candidates.filter((model) => {
+      if (filterTab === 'SELECTED' && !selectedSet.has(model.id)) return false;
+      if (filterTab === 'UNSELECTED' && selectedSet.has(model.id)) return false;
+      return lower === '' || model.name.toLowerCase().includes(lower) || model.id.toLowerCase().includes(lower);
     });
-  }, [fetchedModelConfigs, query, filterTab, selectedSet]);
+  }, [fetchedModelConfigs, incompleteModels, query, filterTab, selectedSet]);
 
   const visibleIds = filteredModels.map((model) => model.id);
   const isAllVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id));
@@ -106,16 +76,16 @@ function useModelSelectionFilter(props: ProviderModelSelectionStepProps) {
       label: fillTemplate(s.providerFilterUnselected, { count: fetchedModelConfigs.length - selectedModelIds.length }),
     },
   ];
-  if (incompleteModels.length > 0) {
+  if (incompleteCount > 0) {
     filterTabs.push({
       filter: 'INCOMPLETE',
-      label: fillTemplate(s.providerFilterIncomplete, { count: incompleteModels.length }),
+      label: fillTemplate(s.providerFilterIncomplete, { count: incompleteCount }),
       isWarning: true,
     });
   }
 
   return {
-    s, query, setQuery, filterTab, setFilterTab, selectedSet, incompleteModels,
+    s, query, setQuery, filterTab, setFilterTab, selectedSet, incompleteCount,
     filteredModels, visibleIds, isAllVisibleSelected, filterTabs,
   };
 }
