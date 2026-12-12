@@ -37,19 +37,6 @@ func hudContextModelName(id string, cfg *model.AppConfig) string {
 	return ""
 }
 
-func buildGatewayContextMetrics(
-	cfgStore *store.ConfigStore,
-	catalogProbe *catalog.Probe,
-	modelID string,
-	sourceLabel string,
-	usedTokens int64,
-	cb *model.ContextBreakdown,
-	stepsCount int,
-	domLimit int64,
-) *model.ComposerHUDContextMetrics {
-	return buildGatewayContextMetricsWithCandidates(cfgStore, catalogProbe, modelID, nil, sourceLabel, usedTokens, cb, stepsCount, domLimit)
-}
-
 func buildGatewayContextMetricsWithCandidates(
 	cfgStore *store.ConfigStore,
 	catalogProbe *catalog.Probe,

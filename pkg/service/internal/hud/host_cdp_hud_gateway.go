@@ -165,22 +165,22 @@ func buildHUDPerfFromGatewayAnchor(
 		EndToEndTokensPerSecond: e2eTpsPtr,
 		DurationMs:              durPtr,
 		InputTokens:             anchor.InputTokens,
-		OutputTokens:       anchor.OutputTokens,
-		CacheReadTokens:    anchor.CacheReadTokens,
-		CacheWriteTokens:   anchor.CacheWriteTokens,
-		ReasoningTokens:    anchor.ReasoningTokens,
-		EstimatedCostUsd:   costUSD,
-		SessionCostUsd:     sessionCostUSD,
-		SessionTotalTokens: sessionTotalTokens,
-		QuotaBadge:         quotaBadge,
-		ModelID:            strings.TrimSpace(modelID),
-		Status:             status,
-		ErrorHint:          errorHint,
-		Timestamp:          anchor.Timestamp,
-		LogID:              anchor.ID,
-		Scope:              "conversation",
-		SourceKind:         "gateway",
-		SourceLabel:        srcLabel,
+		OutputTokens:            anchor.OutputTokens,
+		CacheReadTokens:         anchor.CacheReadTokens,
+		CacheWriteTokens:        anchor.CacheWriteTokens,
+		ReasoningTokens:         anchor.ReasoningTokens,
+		EstimatedCostUsd:        costUSD,
+		SessionCostUsd:          sessionCostUSD,
+		SessionTotalTokens:      sessionTotalTokens,
+		QuotaBadge:              quotaBadge,
+		ModelID:                 strings.TrimSpace(modelID),
+		Status:                  status,
+		ErrorHint:               errorHint,
+		Timestamp:               anchor.Timestamp,
+		LogID:                   anchor.ID,
+		Scope:                   "conversation",
+		SourceKind:              "gateway",
+		SourceLabel:             srcLabel,
 	}
 	applySessionPerfFallback(perf, *agg, true)
 	applySessionAggregatesToPerf(perf, *agg, 0)
@@ -245,15 +245,6 @@ func hudActivityTiming(anchor model.ActivityLog) (durPtr, ttftPtr, genDurPtr *in
 		e2eTpsPtr = &rounded
 	}
 	return durPtr, ttftPtr, genDurPtr, tpsPtr, tpsEstimated, e2eTpsPtr
-}
-
-func queryConversationSessionAggregates(activityStore *store.ActivityStore, pricing PricingProvider, ctx context.Context, conversationID string) hudSessionAggregates {
-	var snap *store.PricingCatalog
-	if pricing != nil {
-		snap = pricing.CurrentSnapshot()
-	}
-	agg, _ := queryConversationSessionAggregatesWithPricing(activityStore, ctx, conversationID, snap)
-	return agg
 }
 
 func queryConversationSessionAggregatesWithPricing(activityStore *store.ActivityStore, ctx context.Context, conversationID string, pricingSnap *store.PricingCatalog) (hudSessionAggregates, bool) {
