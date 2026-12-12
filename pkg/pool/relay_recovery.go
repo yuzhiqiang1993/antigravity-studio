@@ -28,7 +28,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 	}
 	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	p.syncBindingStrategy(effectiveStrategy)
-	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	minPercent := model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	// 1. 检查并清理 429 冷却与版本锁
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)

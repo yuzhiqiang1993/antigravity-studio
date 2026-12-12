@@ -320,13 +320,9 @@ func (p *AccountPool) getRelayConfig() model.AccountPoolRelayConfig {
 	if cs != nil {
 		return cs.GetRelayConfig()
 	}
-	return model.AccountPoolRelayConfig{
-		Enabled:                  true,
-		Strategy:                 currStrat,
-		ExcludedAccountIDs:       []string{},
-		CandidateMinPercent:      5,
-		RateLimitCooldownSeconds: 60,
-	}
+	cfg := model.DefaultAccountPoolRelayConfig()
+	cfg.Strategy = currStrat
+	return cfg
 }
 
 func (p *AccountPool) getRelayConfigForAccounts(accounts []model.AccountInfo) model.AccountPoolRelayConfig {

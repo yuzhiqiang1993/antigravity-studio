@@ -71,7 +71,7 @@ func (p *AccountPool) GetCooldownScopesByAccount() map[string][]string {
 	quotas := p.getQuotas()
 	cfg := p.getRelayConfigForAccounts(accounts)
 	if cooldown != nil {
-		cooldown.CleanRecovered(quotas, effectiveCandidateMinPercent(cfg.CandidateMinPercent))
+		cooldown.CleanRecovered(quotas, model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent))
 	}
 
 	now := time.Now()
@@ -105,7 +105,7 @@ func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingA
 		return assignments
 	}
 	quotas := p.getQuotas()
-	threshold := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	threshold := model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	annotated := make([]model.RelayServingAssignment, 0, len(assignments))
 	for _, a := range assignments {
 		switch {

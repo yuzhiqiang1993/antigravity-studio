@@ -147,7 +147,7 @@ func hasPositiveQuotaBalance(q model.ModelQuotaInfo) bool {
 
 // QuotaIsLow 判定槽位是否低于阈值（含禁用或耗尽），统一使用真实 RemainingFraction。
 func QuotaIsLow(q model.ModelQuotaInfo, thresholdPercent int) bool {
-	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
+	thresholdFraction := float64(model.EffectiveCandidateMinPercent(thresholdPercent)) / 100.0
 	return q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction
 }
 
@@ -240,13 +240,6 @@ func HasUsableCredential(acc model.AccountInfo) bool {
 	return acc.Tokens.HasUsableAccessToken(time.Now()) || strings.TrimSpace(acc.Tokens.RefreshToken) != ""
 }
 
-func effectiveCandidateMinPercent(percent int) int {
-	if percent < 1 {
-		return 5
-	}
-	return percent
-}
-
 // hasHealthyOrdinaryQuota 判定普通模型族（Gemini / Claude）是否存在健康的可用配额：
 //   - 至少存在周桶或 5h 桶之一，不因缺失某一窗口或上游未下发/刚过期的 resetTime 拒之门外；
 //   - 周桶与 5h 桶只要存在，均须未禁用、未耗尽且真实余量严格高于配置阈值。
@@ -263,7 +256,7 @@ func hasHealthyOrdinaryQuota(
 	if weekly == nil && len(fiveHours) == 0 {
 		return false
 	}
-	thresholdFraction := float64(effectiveCandidateMinPercent(thresholdPercent)) / 100.0
+	thresholdFraction := float64(model.EffectiveCandidateMinPercent(thresholdPercent)) / 100.0
 	if weekly != nil {
 		if weekly.Disabled || weekly.IsExhausted ||
 			!isFiniteFraction(weekly.RemainingFraction) || weekly.RemainingFraction <= thresholdFraction {

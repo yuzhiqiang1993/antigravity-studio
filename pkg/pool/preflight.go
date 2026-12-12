@@ -73,7 +73,7 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 		return diag
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
-	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	minPercent := model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
 
@@ -243,7 +243,7 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 		return 0
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
-	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
+	minPercent := model.EffectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
 	effectiveStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
@@ -364,7 +364,7 @@ func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDec
 	}
 	effectiveStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
 	host := resolveSelectionHost(rawAccounts, dCtx)
-	p.cooldownTracker.CleanRecovered(quotas, effectiveCandidateMinPercent(relayCfg.CandidateMinPercent))
+	p.cooldownTracker.CleanRecovered(quotas, model.EffectiveCandidateMinPercent(relayCfg.CandidateMinPercent))
 
 	if len(rawAccounts) < 2 {
 		return p.selectSingleSoftBypassAccount(allAccounts[0], quotas, dCtx, effectiveStrategy, host)
@@ -417,7 +417,7 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 		ModelID: dCtx.ModelID, RoutingModelID: routingID, QuotaFamily: quotaFamily,
 		HostAccountID: dCtx.HostAccountID, ActiveHostMap: buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
 		ExcludedMap: buildExcludedAccountMap(relayCfg.ExcludedAccountIDs), PoolQuotas: quotas,
-		MinPercent: effectiveCandidateMinPercent(relayCfg.CandidateMinPercent),
+		MinPercent:         model.EffectiveCandidateMinPercent(relayCfg.CandidateMinPercent),
 		ExcludeActiveHosts: excludeActiveHosts, StrictWeeklySelection: !allowRelaxed, SkipScopedRouting: true,
 	}
 

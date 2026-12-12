@@ -328,7 +328,7 @@ func prepareCandidateAdmission(
 		PoolQuotas:            quotas,
 		Tracker:               tracker,
 		Breaker:               breaker,
-		MinPercent:            effectiveCandidateMinPercent(cfg.CandidateMinPercent),
+		MinPercent:            model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent),
 		NowSec:                time.Now().Unix(),
 		ExcludeActiveHosts:    excludeActiveHosts,
 		StrictWeeklySelection: !allowRelaxed,
