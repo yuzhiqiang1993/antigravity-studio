@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { readErrorMessage } from '../../../utils/errorMessage';
+import { formatErrorMessage } from '../../../utils/errorMessage';
 import { StudioApi } from '../../../ipc/bindings';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
@@ -113,15 +113,34 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
 type HostProcessRunner = (
   hostKey: HostKey,
   action: string,
-  noticeOverride?: { kind: 'success' | 'warning'; message: string },
+  warning?: string,
 ) => Promise<void>;
+
+async function checkHostLaunch(hostKey: HostKey, action: string): Promise<HostLaunchPreflightPrompt | null> {
+  const result = await StudioApi.prepareHostLaunch(hostKey);
+  void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+  if (result.status === 'failed' || result.status === 'warning') {
+    return { hostKey, hostTitle: HOST_DISPLAY_NAME[hostKey], action, result };
+  }
+  if (result.status === 'ok' && !result.reused_recent_sync) {
+    void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+  }
+  return null;
+}
+
+function notifyHostActionError(t: TranslationContext['t'], hostKey: HostKey, error: unknown) {
+  notify.error(t('hostActionFailed', {
+    host: HOST_DISPLAY_NAME[hostKey],
+    error: formatErrorMessage(error, t('commonUnknownError')),
+  }));
+}
 
 async function clearAndRefreshLocalApiKey(hostKey: HostKey, { t }: Pick<TranslationContext, 't'>) {
   const hostName = HOST_DISPLAY_NAME[hostKey];
   try {
     await StudioApi.clearHostLocalGeminiApiKey(hostKey);
   } catch (err) {
-    notify.error(t('hostLocalApiKeyClearFailedNotice', { error: readErrorMessage(err) || t('commonUnknownError') }));
+    notify.error(t('hostLocalApiKeyClearFailedNotice', { error: formatErrorMessage(err, t('commonUnknownError')) }));
     await useOverviewStore.getState().fetchHosts(true);
     return false;
   }
@@ -146,149 +165,79 @@ function useHostLaunchPreflightActions(
   runHostProcessControl: HostProcessRunner,
 ) {
   const [preflightPrompt, setPreflightPrompt] = useState<HostLaunchPreflightPrompt | null>(null);
-  const [isRetryingPreflight, setIsRetryingPreflight] = useState(false);
-  const [isClearingLocalApiKey, setIsClearingLocalApiKey] = useState(false);
+  const [pending, setPending] = useState<'retry' | 'clear' | null>(null);
 
-  const handleClearPreflightLocalApiKey = useCallback(async (launchAfterClear: boolean) => {
-    if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
-    const { hostKey, hostTitle, action } = preflightPrompt;
-    setIsClearingLocalApiKey(true);
+  async function runPreflightAction(choice: 'retry' | 'clear' | 'clearAndLaunch' | 'force') {
+    if (!preflightPrompt || pending || hostOperationInFlight.current) return;
+    const { hostKey, hostTitle, action, result } = preflightPrompt;
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
     try {
-      if (!await clearAndRefreshLocalApiKey(hostKey, i18nRef.current)) return;
-      const next = await StudioApi.prepareHostLaunch(hostKey);
-      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-      if (next.status === 'failed' || next.status === 'warning') {
-        setPreflightPrompt({ hostKey, hostTitle, action, result: next });
+      if (choice === 'force') {
+        setPreflightPrompt(null);
+        const keptOnlyLocalKey = result.status === 'warning' && result.local_gemini_api_key_active;
+        const warning = i18nRef.current.t(keptOnlyLocalKey
+          ? 'hostLaunchPreflightKeptLocalKeyNotice'
+          : 'hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle });
+        await runHostProcessControl(hostKey, action, warning);
         return;
       }
-      setPreflightPrompt(null);
-      if (next.status === 'ok' && !next.reused_recent_sync) {
-        void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
-      }
-      if (launchAfterClear) await runHostProcessControl(hostKey, action);
-    } catch (err) {
-      notify.error(i18nRef.current.t('hostActionFailed', {
-        host: hostTitle, error: readErrorMessage(err) || i18nRef.current.s.commonUnknownError,
-      }));
-    } finally {
-      setIsClearingLocalApiKey(false);
-      hostOperationInFlight.current = false;
-      setOperatingHost(null);
-    }
-  }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
 
-  const handleRetryPreflightAndLaunch = useCallback(async () => {
-    if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
-    const { hostKey, hostTitle, action } = preflightPrompt;
-    setIsRetryingPreflight(true);
-    hostOperationInFlight.current = true;
-    setOperatingHost(hostKey);
-    try {
-      const next = await StudioApi.prepareHostLaunch(hostKey);
-      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-      if (next.status === 'failed' || next.status === 'warning') {
-        setPreflightPrompt({ hostKey, hostTitle, action, result: next });
-        if (next.status === 'failed') {
+      const clearKey = choice === 'clear' || choice === 'clearAndLaunch';
+      setPending(clearKey ? 'clear' : 'retry');
+      if (clearKey && !await clearAndRefreshLocalApiKey(hostKey, i18nRef.current)) return;
+      const next = await checkHostLaunch(hostKey, action);
+      setPreflightPrompt(next);
+      if (next) {
+        if (choice === 'retry' && next.result.status === 'failed') {
           notify.warning(i18nRef.current.s.upstreamHealthStillIssueNotice);
         }
         return;
       }
-      setPreflightPrompt(null);
-      if (next.status === 'ok' && !next.reused_recent_sync) {
-        void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
-      }
-      await runHostProcessControl(hostKey, action);
+      if (choice !== 'clear') await runHostProcessControl(hostKey, action);
     } catch (err) {
-      const curS = i18nRef.current.s;
-      notify.error(
-        curS.hostActionFailed
-          .replace("$host", hostTitle)
-          .replace("$error", readErrorMessage(err) || curS.commonUnknownError),
-      );
+      notifyHostActionError(i18nRef.current.t, hostKey, err);
     } finally {
-      setIsRetryingPreflight(false);
+      setPending(null);
       hostOperationInFlight.current = false;
       setOperatingHost(null);
     }
-  }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
-
-  const handleForceLaunchFromPreflight = useCallback(async () => {
-    if (!preflightPrompt || isRetryingPreflight || isClearingLocalApiKey || hostOperationInFlight.current) return;
-    const { hostKey, hostTitle, action } = preflightPrompt;
-    setPreflightPrompt(null);
-    hostOperationInFlight.current = true;
-    setOperatingHost(hostKey);
-    try {
-      const keptOnlyLocalKey =
-        preflightPrompt.result.status === 'warning' &&
-        Boolean(preflightPrompt.result.local_gemini_api_key_active);
-      await runHostProcessControl(hostKey, action, {
-        kind: 'warning',
-        message: i18nRef.current.t(keptOnlyLocalKey
-          ? 'hostLaunchPreflightKeptLocalKeyNotice'
-          : 'hostLaunchPreflightForceLaunchedNotice', { hostName: hostTitle }),
-      });
-    } catch (err) {
-      const curS = i18nRef.current.s;
-      notify.error(
-        curS.hostActionFailed
-          .replace("$host", hostTitle)
-          .replace("$error", readErrorMessage(err) || curS.commonUnknownError),
-      );
-    } finally {
-      hostOperationInFlight.current = false;
-      setOperatingHost(null);
-    }
-  }, [preflightPrompt, isRetryingPreflight, isClearingLocalApiKey, hostOperationInFlight, setOperatingHost, runHostProcessControl, i18nRef]);
-
-  const dismissPreflightPrompt = useCallback(() => {
-    if (!isRetryingPreflight && !isClearingLocalApiKey) setPreflightPrompt(null);
-  }, [isRetryingPreflight, isClearingLocalApiKey]);
+  }
 
   return {
     preflightPrompt,
     setPreflightPrompt,
-    isRetryingPreflight,
-    isClearingLocalApiKey,
-    handleRetryPreflightAndLaunch,
-    handleClearPreflightLocalApiKey,
-    handleForceLaunchFromPreflight,
-    dismissPreflightPrompt,
+    isRetryingPreflight: pending === 'retry',
+    isClearingLocalApiKey: pending === 'clear',
+    handleRetryPreflightAndLaunch: () => runPreflightAction('retry'),
+    handleClearPreflightLocalApiKey: (launch: boolean) => runPreflightAction(launch ? 'clearAndLaunch' : 'clear'),
+    handleForceLaunchFromPreflight: () => runPreflightAction('force'),
+    dismissPreflightPrompt: () => {
+      if (!pending && !hostOperationInFlight.current) setPreflightPrompt(null);
+    },
   };
 }
 
 function confirmHostControlAction(
   hostKey: HostKey,
   action: string,
-  curS: TranslationContext['s'],
-  execute: (hostKey: HostKey, action: string, skipPreflight?: boolean) => Promise<void>,
+  { s, t }: Pick<TranslationContext, 's' | 't'>,
+  execute: (hostKey: HostKey, action: string) => Promise<void>,
 ) {
-  const hostTitle = HOST_DISPLAY_NAME[hostKey];
-  if (action === "terminate" || action === "stop") {
-    notify.confirm({
-      title: (curS.hostKillConfirmTitle || "确认终止 $hostName 进程").replace("$hostName", hostTitle),
-      message: (curS.hostKillConfirmMessage || "确定要强制终止 $hostName 进程吗？未保存的工作可能会丢失。是否继续？").replace("$hostName", hostTitle),
-      confirmLabel: curS.hostKill || "强制关闭",
-      cancelLabel: curS.commonCancel || "取消",
-      isDestructive: true,
-      onConfirm: () => execute(hostKey, action, true),
-    });
+  const stop = action === 'terminate' || action === 'stop';
+  if (!stop && action !== 'restart') {
+    void execute(hostKey, action);
     return;
   }
-  if (action === "restart") {
-    notify.confirm({
-      title: (curS.hostRestartConfirmTitle || "确认重启 $hostName").replace("$hostName", hostTitle),
-      message: (curS.hostRestartConfirmMessage || "确定要重启 $hostName 吗？将关闭当前实例并重新打开。是否继续？").replace("$hostName", hostTitle),
-      confirmLabel: curS.hostRestart || "重启",
-      cancelLabel: curS.commonCancel || "取消",
-      isDestructive: false,
-      onConfirm: () => execute(hostKey, action),
-    });
-    return;
-  }
-  void execute(hostKey, action);
+  const hostName = HOST_DISPLAY_NAME[hostKey];
+  notify.confirm({
+    title: t(stop ? 'hostKillConfirmTitle' : 'hostRestartConfirmTitle', { hostName }),
+    message: t(stop ? 'hostKillConfirmMessage' : 'hostRestartConfirmMessage', { hostName }),
+    confirmLabel: stop ? s.hostKill : s.hostRestart,
+    cancelLabel: s.commonCancel,
+    isDestructive: stop,
+    onConfirm: () => execute(hostKey, action),
+  });
 }
 
 function confirmClearLocalApiKeyAction(
@@ -297,13 +246,12 @@ function confirmClearLocalApiKeyAction(
   setOperatingHost: React.Dispatch<React.SetStateAction<string | null>>,
   i18nRef: React.MutableRefObject<Pick<TranslationContext, 's' | 't'>>,
 ) {
-  const curS = i18nRef.current.s;
-  const hostTitle = HOST_DISPLAY_NAME[hostKey];
+  const { s, t } = i18nRef.current;
   notify.confirm({
-    title: curS.hostLocalApiKeyConfirmTitle,
-    message: curS.hostLocalApiKeyConfirmMessage.replace(/\$hostName/g, hostTitle),
-    confirmLabel: curS.hostLocalApiKeyClearBtn,
-    cancelLabel: curS.commonCancel || '取消',
+    title: s.hostLocalApiKeyConfirmTitle,
+    message: t('hostLocalApiKeyConfirmMessage', { hostName: HOST_DISPLAY_NAME[hostKey] }),
+    confirmLabel: s.hostLocalApiKeyClearBtn,
+    cancelLabel: s.commonCancel,
     isDestructive: true,
     onConfirm: async () => {
       if (hostOperationInFlight.current) return;
@@ -397,29 +345,18 @@ export function useHostOperations({ s, t }: TranslationContext) {
   const i18nRef = useRef({ s, t });
   i18nRef.current = { s, t };
 
-  const runHostProcessControl = useCallback<HostProcessRunner>(async (hostKey, action, noticeOverride) => {
-    const hostTitle = HOST_DISPLAY_NAME[hostKey];
+  const runHostProcessControl = useCallback<HostProcessRunner>(async (hostKey, action, warning) => {
     const res = await StudioApi.controlHostProcess(hostKey, action);
-    const curS = i18nRef.current.s;
-    if (res?.success) {
-      if (noticeOverride) {
-        if (noticeOverride.kind === 'warning') notify.warning(noticeOverride.message);
-        else notify.success(noticeOverride.message);
-      } else {
-        const template =
-          action === "restart"
-            ? curS.hostRestartSuccess
-            : action === "terminate" || action === "stop"
-              ? curS.hostStopSuccess
-              : curS.hostLaunchSuccess;
-        notify.success(template.replace("$hostName", hostTitle));
-      }
-    } else if (res) {
-      notify.error(
-        curS.hostActionFailed
-          .replace("$host", hostTitle)
-          .replace("$error", res.message || curS.commonUnknownError),
-      );
+    const { t } = i18nRef.current;
+    if (!res.success) {
+      notifyHostActionError(t, hostKey, res.message);
+    } else if (warning) {
+      notify.warning(warning);
+    } else {
+      const key = action === 'restart'
+        ? 'hostRestartSuccess'
+        : action === 'terminate' || action === 'stop' ? 'hostStopSuccess' : 'hostLaunchSuccess';
+      notify.success(t(key, { hostName: HOST_DISPLAY_NAME[hostKey] }));
     }
     await useOverviewStore.getState().fetchHosts();
   }, []);
@@ -436,28 +373,18 @@ export function useHostOperations({ s, t }: TranslationContext) {
     if (hostOperationInFlight.current) return;
     hostOperationInFlight.current = true;
     setOperatingHost(hostKey);
-    const hostTitle = HOST_DISPLAY_NAME[hostKey];
-    const isLaunchAction = action === "start" || action === "launch" || action === "restart";
     try {
-      if (isLaunchAction && !skipPreflight) {
-        const check = await StudioApi.prepareHostLaunch(hostKey);
-        void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-        if (check.status === 'failed' || check.status === 'warning') {
-          setPreflightPrompt({ hostKey, hostTitle, action, result: check });
+      const launch = action === 'start' || action === 'launch' || action === 'restart';
+      if (launch && !skipPreflight) {
+        const prompt = await checkHostLaunch(hostKey, action);
+        if (prompt) {
+          setPreflightPrompt(prompt);
           return;
-        }
-        if (check.status === 'ok' && !check.reused_recent_sync) {
-          void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
         }
       }
       await runHostProcessControl(hostKey, action);
     } catch (err) {
-      const curS = i18nRef.current.s;
-      notify.error(
-        curS.hostActionFailed
-          .replace("$host", hostTitle)
-          .replace("$error", readErrorMessage(err) || curS.commonUnknownError),
-      );
+      notifyHostActionError(i18nRef.current.t, hostKey, err);
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
@@ -477,7 +404,7 @@ export function useHostOperations({ s, t }: TranslationContext) {
       notifyHostToggleResult(hostKey, targetEnabled, result, i18nRef.current, setRestartGuidePrompt);
     } catch (err) {
       const cur = i18nRef.current;
-      notify.error(cur.t('overviewProxyToggleFailed', { error: readErrorMessage(err) || cur.s.commonUnknownError || "未知错误" }));
+      notify.error(cur.t('overviewProxyToggleFailed', { error: formatErrorMessage(err, cur.s.commonUnknownError) }));
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
@@ -486,7 +413,7 @@ export function useHostOperations({ s, t }: TranslationContext) {
 
   const handleControlHost = useCallback((hostKey: HostKey, action: string) => {
     if (hostOperationInFlight.current) return;
-    confirmHostControlAction(hostKey, action, i18nRef.current.s, executeControlHost);
+    confirmHostControlAction(hostKey, action, i18nRef.current, executeControlHost);
   }, [executeControlHost]);
 
   const handleClearLocalApiKey = useCallback((hostKey: HostKey) => {

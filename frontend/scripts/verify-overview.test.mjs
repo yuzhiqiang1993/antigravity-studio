@@ -1942,6 +1942,14 @@ test('清理和重试遵守启动选择，预检不可用时保留错误', async
     await actions.handleRetryPreflightAndLaunch();
     assert.equal(launches, 0);
     assert.equal(notice().notice?.message, ZH_DICT.upstreamHealthStillIssueNotice);
+    const pending = deferred();
+    StudioService.prepareHostLaunch = () => pending.promise;
+    const retry = actions.handleRetryPreflightAndLaunch();
+    await actions.handleForceLaunchFromPreflight();
+    assert.equal(launches, 0);
+    pending.reject(new Error('bridge $& disconnected'));
+    await retry;
+    assert.equal(notice().notice?.message, t('hostActionFailed', { host: hostName, error: 'bridge $& disconnected' }));
     StudioService.prepareHostLaunch = async () => { throw new Error('bridge disconnected'); };
     await actions.handleClearPreflightLocalApiKey(true);
     assert.equal(launches, 0);
