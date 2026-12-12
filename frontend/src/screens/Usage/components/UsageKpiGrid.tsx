@@ -44,9 +44,9 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
       style={{
         padding: CardPadding + 4,
         background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
         backdropFilter: 'blur(8px)',
       }}
     >
@@ -126,7 +126,7 @@ function UsageCostSummary({ stats, isEnglish }: UsageCostSummaryProps) {
 
   return (
     <div>
-      <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+      <div className="text-xs font-medium text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
         <StudioTooltip text={costTooltip}>
           <span tabIndex={costTooltip ? 0 : undefined}>{s.usageKpiCostTitle}</span>
         </StudioTooltip>
@@ -137,15 +137,15 @@ function UsageCostSummary({ stats, isEnglish }: UsageCostSummaryProps) {
           style={{
             color:
               (stats.estimated_cost_usd ?? 0) > 0
-                ? 'var(--studio-text-accent, #075985)'
-                : 'var(--studio-text-primary, #0F172A)',
+                ? 'var(--studio-text-accent)'
+                : 'var(--studio-text-primary)',
           }}
           title={costValue}
         >
           {costValue}
         </span>
         {isEnglish === false && (stats.estimated_cost_usd ?? 0) > 0 && (
-          <span className="text-xs text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-mono">
+          <span className="text-xs text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] font-mono">
             {incomplete ? '≥' : '≈'} ¥{formatCnyAmount((stats.estimated_cost_usd ?? 0) * cnyRate)}
           </span>
         )}
@@ -171,23 +171,23 @@ function UsageHeroMetrics({ totalTokens, isEnglish, isDark, stats }: UsageHeroMe
         <div
           className="w-[46px] h-[46px] rounded-[14px] flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-105 cursor-pointer"
           style={{
-            background: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 12%, transparent)',
+            background: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
           }}
         >
-          <Zap size={24} style={{ color: 'var(--md-sys-color-primary, #0284c7)' }} />
+          <Zap size={24} style={{ color: 'var(--md-sys-color-primary)' }} />
         </div>
         <div>
-          <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <div className="text-xs font-medium text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {t('usageKpiTotalTokensTitle')}
           </div>
           <div className="flex items-end gap-2">
             <StudioAnimatedCounter
               value={totalTokens}
               format={formatCount}
-              className="text-[32px] font-bold leading-10 tracking-tight text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]"
+              className="text-[32px] font-bold leading-10 tracking-tight text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]"
             />
             {totalTokens >= 10_000 && (
-              <span className="text-sm font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] pb-1">
+              <span className="text-sm font-medium text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] pb-1">
                 ≈ {formatTokens(totalTokens, isEnglish)}
               </span>
             )}
@@ -200,22 +200,22 @@ function UsageHeroMetrics({ totalTokens, isEnglish, isDark, stats }: UsageHeroMe
         className="flex items-center gap-4 px-4 py-2.5 rounded-xl border transition-all duration-200"
         style={{
           background: isDark
-            ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 80%, transparent)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 92%, transparent)',
+          borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
         {/* 请求数 */}
         <div>
-          <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <div className="text-xs font-medium text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {t('usageKpiCallsTitle')}
           </div>
           <div className="flex items-center gap-1.5 mt-0.5">
-            <TrendingUp size={18} style={{ color: 'var(--md-sys-color-primary, #0284c7)' }} />
+            <TrendingUp size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
             <StudioAnimatedCounter
               value={stats.total_calls ?? 0}
               format={formatCount}
-              className="text-xl font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]"
+              className="text-xl font-bold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]"
             />
           </div>
         </div>
@@ -260,15 +260,15 @@ function UsageMetricCard({
       className="group rounded-xl border p-4 space-y-2 transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-md hover:-translate-y-0.5 cursor-pointer"
       style={{
         background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 92%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 80%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 92%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
       }}
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           {icon}
-          <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
+          <span className="text-xs font-bold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]">
             {title}
           </span>
         </div>
@@ -279,7 +279,7 @@ function UsageMetricCard({
       <StudioAnimatedCounter
         value={value}
         format={(v: number) => formatTokens(v, isEnglish)}
-        className="text-[22px] font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] block"
+        className="text-[22px] font-bold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)] block"
       />
       {children}
     </div>
@@ -319,13 +319,13 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
       value={cacheReadTokens}
       isEnglish={isEnglish}
     >
-      <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+      <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
           <span>{t('usageCacheHitLabel')}: {formatTokens(cacheReadTokens, isEnglish)}</span>
         </div>
         {(stats.estimated_savings_usd ?? 0) > 0 && (
-          <div className="flex items-center gap-1 text-[var(--studio-text-success,#064E3B)] font-semibold">
+          <div className="flex items-center gap-1 text-[var(--studio-text-success)] font-semibold">
             <span>{s.usageSavedAmountLabel} ${formatUsdAmount(stats.estimated_savings_usd ?? 0)}</span>
           </div>
         )}
@@ -368,7 +368,7 @@ function UsageOutputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Us
       value={totalOutputTokens}
       isEnglish={isEnglish}
     >
-      <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+      <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.output }} />
           <span>{t('usageGenerationLabel')}: {formatTokens(rawOutputTokens, isEnglish)}</span>
@@ -411,7 +411,7 @@ function UsageInputMetric({ stats, totalTokens, isDark, colors, isEnglish }: Usa
       value={totalInputTokens}
       isEnglish={isEnglish}
     >
-      <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+      <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
         <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.input }} />
         <span>{t('usageUncachedInputLabel')}: {formatTokens(rawInputTokens, isEnglish)}</span>
       </div>

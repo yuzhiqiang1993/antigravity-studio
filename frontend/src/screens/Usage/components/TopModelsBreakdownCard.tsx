@@ -48,23 +48,23 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
       style={{
         padding: CardPadding + 4,
         background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 95%, transparent)',
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface) 95%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
         backdropFilter: 'blur(8px)',
       }}
     >
       <div className="flex items-center justify-between mb-4">
-        <h4 style={{ fontSize: TypographyTokens.cardTitle }} className="font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
+        <h4 style={{ fontSize: TypographyTokens.cardTitle }} className="font-semibold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]">
           {t('usageTopModelsTitle')}
         </h4>
-        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
           {t('usageModelCount', { count: validBuckets.length })}
         </span>
       </div>
 
       {rows.length === 0 ? (
-        <div className="py-10 text-center text-xs text-[var(--studio-text-muted,#64748B)]">
+        <div className="py-10 text-center text-xs text-[var(--studio-text-muted)]">
           {t('usageTopModelsEmpty')}
         </div>
       ) : (

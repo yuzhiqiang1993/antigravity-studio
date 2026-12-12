@@ -31,7 +31,7 @@ const Bone: React.FC<BoneProps> = ({ className = '', width = '100%', height = 12
         width,
         height,
         borderRadius: radius,
-        background: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+        background: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
       }}
     >
       <div

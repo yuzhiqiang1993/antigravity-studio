@@ -31,8 +31,8 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
     <>
       <defs>
         <linearGradient id="usage-area-gradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--md-sys-color-primary, #0284c7)" stopOpacity={isDark ? 0.32 : 0.22} />
-          <stop offset="95%" stopColor="var(--md-sys-color-primary, #0284c7)" stopOpacity={0.01} />
+          <stop offset="0%" stopColor="var(--md-sys-color-primary)" stopOpacity={isDark ? 0.32 : 0.22} />
+          <stop offset="95%" stopColor="var(--md-sys-color-primary)" stopOpacity={0.01} />
         </linearGradient>
       </defs>
 
@@ -56,7 +56,7 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
       <text
         x={PLOT_LEFT + 4}
         y={yLine23 - 3}
-        fill="var(--studio-text-muted, #4B5B70)"
+        fill="var(--studio-text-muted)"
         fontSize="10"
         fontFamily="monospace"
       >
@@ -74,7 +74,7 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
       <text
         x={PLOT_LEFT + 4}
         y={yLine13 - 3}
-        fill="var(--studio-text-muted, #4B5B70)"
+        fill="var(--studio-text-muted)"
         fontSize="10"
         fontFamily="monospace"
       >
@@ -123,7 +123,7 @@ function TrendCurve({
             y={PLOT_TOP}
             width={32}
             height={PLOT_BOTTOM - PLOT_TOP}
-            fill="var(--md-sys-color-primary, #0284c7)"
+            fill="var(--md-sys-color-primary)"
             fillOpacity={isDark ? 0.08 : 0.05}
             rx="4"
           />
@@ -132,7 +132,7 @@ function TrendCurve({
             y1={PLOT_TOP}
             x2={selectedPoint.x}
             y2={PLOT_BOTTOM}
-            stroke="var(--md-sys-color-primary, #0284c7)"
+            stroke="var(--md-sys-color-primary)"
             strokeOpacity="0.50"
             strokeDasharray="4 4"
             strokeWidth="1.2"
@@ -146,7 +146,7 @@ function TrendCurve({
         <path
           d={pathD}
           fill="none"
-          stroke="var(--md-sys-color-primary, #0284c7)"
+          stroke="var(--md-sys-color-primary)"
           strokeWidth={2}
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -166,7 +166,7 @@ function TrendCurve({
                 cx={pt.x}
                 cy={pt.y}
                 r={6}
-                fill="var(--md-sys-color-primary, #0284c7)"
+                fill="var(--md-sys-color-primary)"
                 fillOpacity={0.25}
               />
               <circle cx={pt.x} cy={pt.y} r={4} fill="#ffffff" />
@@ -175,7 +175,7 @@ function TrendCurve({
                 cy={pt.y}
                 r={4}
                 fill="none"
-                stroke="var(--md-sys-color-primary, #0284c7)"
+                stroke="var(--md-sys-color-primary)"
                 strokeWidth={2}
               />
             </g>
@@ -190,7 +190,7 @@ function TrendCurve({
               cy={pt.y}
               r={2.5}
               fill="none"
-              stroke="var(--md-sys-color-primary, #0284c7)"
+              stroke="var(--md-sys-color-primary)"
               strokeWidth={1.5}
             />
           </g>
@@ -225,7 +225,7 @@ function TrendBadges({ badges, isDark }: TrendBadgesProps) {
             width={b.width}
             height={b.height}
             rx={b.isPeak ? 6 : 4}
-            fill="var(--md-sys-color-primary, #0284c7)"
+            fill="var(--md-sys-color-primary)"
             fillOpacity={b.isPeak ? 0.18 : 0.10}
           />
           <rect
@@ -235,7 +235,7 @@ function TrendBadges({ badges, isDark }: TrendBadgesProps) {
             height={b.height}
             rx={b.isPeak ? 6 : 4}
             fill="none"
-            stroke="var(--md-sys-color-primary, #0284c7)"
+            stroke="var(--md-sys-color-primary)"
             strokeWidth={b.isPeak ? 2 : 1}
             strokeOpacity={b.isPeak ? 0.65 : 0.40}
           />
@@ -243,7 +243,7 @@ function TrendBadges({ badges, isDark }: TrendBadgesProps) {
             x={b.left + b.width / 2}
             y={b.top + b.height / 2 + 3.5}
             textAnchor="middle"
-            fill="var(--studio-text-accent, #075985)"
+            fill="var(--studio-text-accent)"
             fontSize="11"
             fontFamily="system-ui, sans-serif"
             fontWeight={b.isPeak ? '700' : '600'}
@@ -293,7 +293,7 @@ export function TrendAxisLabels({
               className={`text-[11px] font-mono leading-tight transition-colors ${
                 isHighlighted ? 'font-bold' : 'font-medium text-[var(--studio-text-muted)]'
               }`}
-              style={isHighlighted ? { color: 'var(--studio-text-accent, #075985)' } : undefined}
+              style={isHighlighted ? { color: 'var(--studio-text-accent)' } : undefined}
               title={b.date}
             >
               {label}
@@ -307,7 +307,7 @@ export function TrendAxisLabels({
                     ? 'font-semibold text-[var(--studio-text-primary)]'
                     : 'text-[var(--studio-text-muted)]'
               }`}
-              style={isHighlighted ? { color: 'var(--studio-text-accent, #075985)' } : undefined}
+              style={isHighlighted ? { color: 'var(--studio-text-accent)' } : undefined}
             >
               {formatTokens(tokenVal, isEnglish)}
             </span>
