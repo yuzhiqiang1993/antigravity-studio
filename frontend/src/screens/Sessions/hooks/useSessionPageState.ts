@@ -1,7 +1,7 @@
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import type { SessionItem } from '../../../types/ipc';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { usePageVisibility } from '../../../hooks/usePageVisibility';
@@ -76,28 +76,46 @@ function useSessionStoreSync({
     }
   }, [sessionAutoRefreshSeconds]);
 
+  // 只跟踪已应用的原始列表引用。旧记录缺时间戳时，映射仍需按当前时间补齐。
+  const snapshot = useMemo(() => (
+    isPageVisible && sessions.every((item) => item.updated_at_epoch_millis)
+      ? { sessions, uncategorizedLabel }
+      : null
+  ), [sessions, uncategorizedLabel, isPageVisible]);
+  const applied = useRef(snapshot);
   // 原始列表留在 store 跨切页复用；隐藏时仅释放页面派生数据，恢复不触发请求。
   useEffect(() => {
     if (!isPageVisible) {
+      applied.current = null;
       if (!renameTargetSession && !moveTargetSessions?.length && !showCleanupRuleDialog) {
         setUiState((prev) => updateWithSessions(prev, [], uncategorizedLabel));
       }
       return;
     }
-    const summaries = mapSessionItems(sessions);
+    const summaries = snapshot && snapshot === applied.current ? null : mapSessionItems(sessions);
+    applied.current = snapshot;
+
     setUiState((prev) => {
-      // 刷新时复用字段未变的旧对象，让 React.memo 生效，避免整表重渲染。
-      const previousById = new Map(prev.sessions.map((session) => [session.id, session]));
-      const reconciled = summaries.map((summary) => {
-        const previous = previousById.get(summary.id);
-        return previous && isSameSessionSummary(previous, summary) ? previous : summary;
-      });
-      const updated = updateWithSessions(prev, reconciled, uncategorizedLabel);
-      if (loading || lastFinishedAt === null || sessionsError || sourceDetectionIncomplete) return updated;
-      const existingIds = new Set(summaries.map((session) => session.id));
-      return { ...updated, selectedSessionIds: new Set([...prev.selectedSessionIds].filter((id) => existingIds.has(id))) };
+      let updated = prev;
+      if (summaries) {
+        // 刷新时复用字段未变的旧对象，让 React.memo 跳过未变的卡片。
+        const previousById = new Map(prev.sessions.map((session) => [session.id, session]));
+        const reconciled = summaries.map((summary) => {
+          const previous = previousById.get(summary.id);
+          return previous && isSameSessionSummary(previous, summary) ? previous : summary;
+        });
+        updated = updateWithSessions(prev, reconciled, uncategorizedLabel);
+      } else if (prev.currentFilter.cleanupRule.isCustomActive && prev.currentFilter.cleanupRule.inactiveDaysEnabled) {
+        updated = updateFilter(prev, prev.currentFilter, prev.activeSourceTab, false, uncategorizedLabel);
+      }
+      if (!prev.selectedSessionIds.size || loading || lastFinishedAt === null || sessionsError || sourceDetectionIncomplete) {
+        return updated;
+      }
+      const existingIds = new Set(sessions.map((session) => session.id));
+      const selectedSessionIds = new Set([...prev.selectedSessionIds].filter((id) => existingIds.has(id)));
+      return selectedSessionIds.size === prev.selectedSessionIds.size ? updated : { ...updated, selectedSessionIds };
     });
-  }, [sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
+  }, [snapshot, sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
 
   // 等配置就绪后再调度，避免切页时默认周期覆盖“关闭”或更长的已保存周期。
   // 手动刷新也更新完成时间并重排定时器；在途期间不计时，成功/失败结束后再等待一周期。
