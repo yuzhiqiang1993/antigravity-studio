@@ -269,7 +269,6 @@ export const ZH_SETTINGS = {
   nodeCheckComponentIssue: "检测组件异常",
   nodeCheckNotTestedHelp: "这些线路尚未完成检测，未计入实测失败。",
   nodeCheckPending: "待确认 / 待复测",
-  nodeCheckFailed: "未通过",
   nodeCheckPassed: "复测通过",
   nodeCheckCandidate: "初筛通过，尚未深测",
   nodeCheckUnknownRegion: "Google 地区尚未确认",

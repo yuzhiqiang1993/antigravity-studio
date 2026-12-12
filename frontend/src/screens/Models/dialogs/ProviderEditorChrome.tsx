@@ -7,7 +7,7 @@ import type { Provider } from '../../../domain/model/types';
 
 export type ProviderEditStep = 'SELECT_PRESET' | 'CONFIG_CONNECTION' | 'SELECT_MODELS';
 
-export interface ProviderStepIndicatorProps {
+interface ProviderStepIndicatorProps {
   hasInitialProvider: boolean;
   currentStep: ProviderEditStep;
   isFetching: boolean;
@@ -15,7 +15,7 @@ export interface ProviderStepIndicatorProps {
 }
 
 /** 步骤指示器：编辑现有服务商仅展示「连接 — 模型」两步，已完成步骤显示对勾。 */
-export const ProviderStepIndicator: React.FC<ProviderStepIndicatorProps> = ({
+const ProviderStepIndicator: React.FC<ProviderStepIndicatorProps> = ({
   hasInitialProvider,
   currentStep,
   isFetching,
@@ -92,7 +92,7 @@ export const ProviderStepIndicator: React.FC<ProviderStepIndicatorProps> = ({
   );
 };
 
-export interface ProviderEditorHeaderProps {
+interface ProviderEditorHeaderProps {
   initialProvider?: Provider | null;
   isSingleModelMode: boolean;
   currentStep: ProviderEditStep;
@@ -103,7 +103,7 @@ export interface ProviderEditorHeaderProps {
 }
 
 /** 顶部标题栏 + 步骤指示器。 */
-export const ProviderEditorHeader: React.FC<ProviderEditorHeaderProps> = ({
+const ProviderEditorHeader: React.FC<ProviderEditorHeaderProps> = ({
   initialProvider = null,
   isSingleModelMode,
   currentStep,
@@ -141,7 +141,7 @@ export const ProviderEditorHeader: React.FC<ProviderEditorHeaderProps> = ({
   </div>
 );
 
-export interface ProviderEditorFooterProps {
+interface ProviderEditorFooterProps {
   currentStep: ProviderEditStep;
   isSingleModelMode: boolean;
   hasInitialProvider: boolean;
@@ -216,7 +216,7 @@ function ProviderFooterNavigation(props: ProviderEditorFooterProps) {
   );
 }
 
-export const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = (props) => {
+const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = (props) => {
   const {
     currentStep, isSingleModelMode, initialModelsCount, selectedModelsCount,
     hasIncompleteSelected, canProceedConnection, isFetching, isSaving, onSkipFetch, onDismiss,

@@ -98,7 +98,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
   );
 };
 
-export function useAccountDialogActions(
+function useAccountDialogActions(
   { isDebugMode, t }: ReturnType<typeof useAccountsView>
 ) {
   const dialogState = useAccountsDialogState({ isDebugMode });

@@ -5,7 +5,7 @@ import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 
-export function nodeResultStatus(status: string, s: I18nDictionary): string {
+function nodeResultStatus(status: string, s: I18nDictionary): string {
   const labels: Record<string, string> = {
     passed: s.nodeCheckPassed, candidate: s.nodeCheckCandidate,
     region_unknown: s.nodeCheckUnknownRegion, unsupported: s.nodeCheckUnsupported,

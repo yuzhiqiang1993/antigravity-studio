@@ -9,7 +9,7 @@ import { HostComposerCdpPanel } from '../../../components/host/HostComposerCdpPa
 import { HostDeveloperModeCard } from './HostDeveloperModeCard';
 
 /** 宿主路径键。 */
-export const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
+const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
 
 export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
 

@@ -41,7 +41,7 @@ function anthropicBudget(level: ReasoningLevel): number {
 }
 
 /** 档位 key → 枚举。 */
-export function levelFromKey(key: string): ReasoningLevel | null {
+function levelFromKey(key: string): ReasoningLevel | null {
   const hit = (Object.keys(LEVEL_KEYS) as ReasoningLevel[]).find((level) => LEVEL_KEYS[level] === key);
   return hit ?? null;
 }
@@ -134,7 +134,7 @@ export function defaultLevels(protocol: string): ReasoningLevel[] {
 }
 
 /** 协议默认档位映射。 */
-export function defaultMapping(
+function defaultMapping(
   protocol: string,
   level: ReasoningLevel,
 ): { kind: string; value?: unknown } | null {
@@ -155,7 +155,7 @@ export function defaultMapping(
 }
 
 /** 映射取值转字符串。 */
-export function mappingValueAsString(mapping?: { value?: unknown } | null): string | null {
+function mappingValueAsString(mapping?: { value?: unknown } | null): string | null {
   if (!mapping) return null;
   const value = mapping.value;
   if (typeof value === 'string' && value.trim() !== '') return value;
@@ -164,7 +164,7 @@ export function mappingValueAsString(mapping?: { value?: unknown } | null): stri
 }
 
 /** 映射取值转整数。 */
-export function mappingValueAsInt(mapping?: { value?: unknown } | null): number | null {
+function mappingValueAsInt(mapping?: { value?: unknown } | null): number | null {
   if (!mapping) return null;
   const value = mapping.value;
   if (typeof value === 'number' && Number.isInteger(value)) return value;

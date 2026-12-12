@@ -36,7 +36,7 @@ export {
  */
 
 /** 从绑定推导草稿。 */
-export function draftFromCapabilities(model: ProviderModelBinding): ReasoningConfigDraft {
+function draftFromCapabilities(model: ProviderModelBinding): ReasoningConfigDraft {
   const reasoning = model.capabilities?.reasoning ?? {};
   const mappings = parseReasoningLevels(reasoning.levels);
   const levels = (Object.keys(mappings) as ReasoningLevel[])
@@ -122,7 +122,7 @@ export function createManualCatalogConfigs(initialModels: ProviderModelBinding[]
 }
 
 /** 草稿 → 后端 capabilities.reasoning。 */
-export function draftToReasoningCapability(
+function draftToReasoningCapability(
   draft: ReasoningConfigDraft,
   protocol: ProviderProtocol,
   outputTokenLimit: number | null,
@@ -173,7 +173,7 @@ export function draftToReasoningCapability(
 }
 
 /** 输入 MIME 与模态对齐。 */
-export function normalizeAlignedInputMimeTypes(
+function normalizeAlignedInputMimeTypes(
   declaredMimeTypes: string[],
   inputModalities: string[],
 ): string[] {

@@ -3,7 +3,7 @@ import { packetTravel, type CableTrack } from './TopologyFlightPackets';
 import { withAlpha } from './canvasColorUtils';
 
 /** 6 级渐层彗星拖尾规格 */
-export const COMET_TAIL_SPECS: Array<{ offsetDp: number; radiusDp: number; alphaRatio: number }> = [
+const COMET_TAIL_SPECS: Array<{ offsetDp: number; radiusDp: number; alphaRatio: number }> = [
   { offsetDp: 5.0, radiusDp: 2.8, alphaRatio: 0.6 },
   { offsetDp: 11.0, radiusDp: 2.3, alphaRatio: 0.46 },
   { offsetDp: 18.0, radiusDp: 1.9, alphaRatio: 0.34 },
@@ -61,7 +61,7 @@ export interface CubicPath {
 const SAMPLE_COUNT = 64;
 
 /** 自适应计算 S 阶贝塞尔曲线控制点的横向外推量 */
-export function calculateBezierControlDx(from: Point, to: Point): number {
+function calculateBezierControlDx(from: Point, to: Point): number {
   const spanX = Math.max(0, to.x - from.x);
   const spanY = Math.abs(to.y - from.y);
   const maxSafeDx = Math.max(16, spanX * 0.45);
@@ -69,7 +69,7 @@ export function calculateBezierControlDx(from: Point, to: Point): number {
   return Math.max(24, Math.min(baseDx, maxSafeDx, 116));
 }
 
-export function buildCubicPath(from: Point, to: Point): CubicPath {
+function buildCubicPath(from: Point, to: Point): CubicPath {
   const dx = calculateBezierControlDx(from, to);
   const points: [Point, Point, Point, Point] = [
     from,
@@ -92,7 +92,7 @@ export function buildCubicPath(from: Point, to: Point): CubicPath {
   return { points, length: total, lut };
 }
 
-export function cubicAt(points: [Point, Point, Point, Point], t: number): Point {
+function cubicAt(points: [Point, Point, Point, Point], t: number): Point {
   const u = 1 - t;
   const tt = t * t;
   const uu = u * u;
@@ -105,7 +105,7 @@ export function cubicAt(points: [Point, Point, Point, Point], t: number): Point 
   };
 }
 
-export function positionAtDistance(path: CubicPath, distance: number): Point {
+function positionAtDistance(path: CubicPath, distance: number): Point {
   const total = path.length;
   if (total <= 0) return path.points[0];
   const clamped = Math.max(0, Math.min(total, distance));
@@ -135,7 +135,7 @@ export interface CablePath {
   length: number;
 }
 
-export const cablePathCache = new Map<string, CablePath>();
+const cablePathCache = new Map<string, CablePath>();
 
 export function buildCablePath(track: Pick<CableTrack, 'from' | 'hubLeft' | 'hubRight' | 'to'>): CablePath {
   const key = `${track.from.x},${track.from.y}|${track.hubLeft.x},${track.hubLeft.y}|${track.hubRight.x},${track.hubRight.y}|${track.to.x},${track.to.y}`;
@@ -159,7 +159,7 @@ export function positionOnCable(path: CablePath, distance: number): Point {
   return positionAtDistance(path[travel.side], travel.distance);
 }
 
-export function traceCubic(ctx: CanvasRenderingContext2D | Path2D, from: Point, to: Point): void {
+function traceCubic(ctx: CanvasRenderingContext2D | Path2D, from: Point, to: Point): void {
   const dx = calculateBezierControlDx(from, to);
   ctx.moveTo(from.x, from.y);
   ctx.bezierCurveTo(from.x + dx, from.y, to.x - dx, to.y, to.x, to.y);

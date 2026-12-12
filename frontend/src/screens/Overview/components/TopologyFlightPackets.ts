@@ -10,9 +10,9 @@ import { ZERO_POINT, hasDeliveredReply, isPhaseInFlight } from '../../../domain/
 import { TOPOLOGY_FADE_OUT_MS } from './TopologyMotionLifecycle';
 
 /** 去程飞行时长（ms，调快至 1500ms 呈现轻盈流畅的数据流穿梭） */
-export const FORWARD_DURATION_MS = 1500;
+const FORWARD_DURATION_MS = 1500;
 /** 回传飞行时长（ms，调快至 1600ms） */
-export const RETURN_DURATION_MS = 1600;
+const RETURN_DURATION_MS = 1600;
 
 export interface FlightPacket {
   requestId: string;
@@ -27,7 +27,7 @@ export interface FlightPacket {
 }
 
 /** 请求光球由左向右运行，回复光球由右向左运行，各自持有独立时钟 */
-export function packetDurationMs(isForward: boolean): number {
+function packetDurationMs(isForward: boolean): number {
   return isForward ? FORWARD_DURATION_MS : RETURN_DURATION_MS;
 }
 

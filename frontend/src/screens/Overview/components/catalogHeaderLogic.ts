@@ -63,7 +63,7 @@ export interface CatalogHeaderSummary {
   outboundEndpoint: string;
 }
 
-export function resolveOfficialHostLabels(
+function resolveOfficialHostLabels(
   hostType: CanonicalOfficialHost,
   s: I18nDictionary,
 ): { shortName: string; fullName: string } {

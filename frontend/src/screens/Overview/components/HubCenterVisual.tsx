@@ -25,7 +25,7 @@ export interface HubCenterVisualProps {
   contentDescription: string;
 }
 
-export const HUB_TENTACLES = [
+const HUB_TENTACLES = [
   { points: '540,0 1024,0 1024,350 700,350 540,455', period: 2200, phase: 0, angle: 8 },
   { points: '540,455 700,350 1024,350 1024,520 540,520', period: 1900, phase: 1.4, angle: 6 },
   { points: '540,580 1024,580 1024,720 650,720 540,660', period: 2400, phase: 2.8, angle: 7 },

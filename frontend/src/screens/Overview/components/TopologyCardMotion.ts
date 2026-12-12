@@ -20,7 +20,7 @@ const ALPHA_STEP_MS = 160;
 export type TopologyMotionScheduler = (durationMs: number) => void;
 
 /** 兼容拓扑调用方，统一合并应用设置与系统偏好。 */
-export const useTopologyReducedMotion = useReducedMotion;
+const useTopologyReducedMotion = useReducedMotion;
 
 /** Retire by key, not array identity: polling updates data without extending exits. */
 export function useTopologyPresence<T>(items: T[], keyOf: (item: T) => string) {

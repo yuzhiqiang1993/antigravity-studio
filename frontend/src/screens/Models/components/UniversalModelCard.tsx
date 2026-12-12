@@ -92,7 +92,7 @@ function getAllocationBarStyle(ratio: number, isCustom: boolean): React.CSSPrope
 
 /** 通用模型卡片：模型与操作 → 能力和规格 → 推理档位 → 上下文配置。 */
 
-export function useModelCardState(props: UniversalModelCardProps) {
+function useModelCardState(props: UniversalModelCardProps) {
   const { state, testStatus } = props;
 
   const { s } = useTranslation();

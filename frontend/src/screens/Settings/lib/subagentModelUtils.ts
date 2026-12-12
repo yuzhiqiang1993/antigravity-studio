@@ -9,7 +9,7 @@ export const SUBAGENT_ROLE_BUCKETS = ['research', 'coder', 'auditor', 'browser',
 export type SubagentRoleBucket = (typeof SUBAGENT_ROLE_BUCKETS)[number];
 
 /** Antigravity 客户端读取的三个子代理档位键。 */
-export const SUBAGENT_TIER_KEYS = ['flash', 'pro', 'flashLite'] as const;
+const SUBAGENT_TIER_KEYS = ['flash', 'pro', 'flashLite'] as const;
 
 export function normalizeSubagentMode(raw?: string | null): SubagentModelMode {
   if (raw === 'custom' || raw === 'inherit' || raw === 'official_default') return raw;
@@ -31,7 +31,7 @@ export function normalizeSubagentRuleMatch(raw: string): string {
   return `type:${trimmed}`;
 }
 
-export function upsertSubagentRoleRule(
+function upsertSubagentRoleRule(
   rules: SubagentRoleRule[] | undefined,
   nextRule: SubagentRoleRule,
 ): SubagentRoleRule[] {

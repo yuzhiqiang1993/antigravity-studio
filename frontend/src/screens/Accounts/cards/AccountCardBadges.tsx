@@ -45,7 +45,7 @@ export function proxyBadgeStyle(isDark: boolean): BadgeStyle {
   };
 }
 
-export function suspendedBadgeStyle(isDark: boolean): BadgeStyle {
+function suspendedBadgeStyle(isDark: boolean): BadgeStyle {
   return {
     bg: `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${
       isDark ? 55 : 85
@@ -76,7 +76,7 @@ const ACTIVE_SERVING_BADGE_STYLE: BadgeStyle = {
 };
 
 /** 通用 18px 全圆角柔光胶囊 */
-export const PillBadge: React.FC<{
+const PillBadge: React.FC<{
   style: BadgeStyle;
   icon?: React.ReactNode;
   dot?: boolean;
