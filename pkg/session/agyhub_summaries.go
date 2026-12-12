@@ -342,63 +342,63 @@ func hasSummaryAgentName(sumFields []model.ProtoField, readFields func([]byte) [
 
 func decodeSummaryWorkspaces(sumFields []model.ProtoField, readFields func([]byte) []model.ProtoField) []string {
 	var workspaces []string
+	addURI := func(raw []byte) {
+		if uri := strings.TrimSpace(string(raw)); isValidWorkspaceURI(uri) {
+			workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+		}
+	}
+	// 顶层 .9 与元数据 .17.1 共用工作区结构，均按原始字段顺序读取路径。
+	addWorkspace := func(raw []byte) {
+		for _, field := range readFields(raw) {
+			if field.WireType == model.WireLengthDelim && (field.Number == 1 || field.Number == 2) {
+				addURI(field.Bytes)
+			}
+		}
+	}
 	for _, sf := range sumFields {
 		if sf.WireType != model.WireLengthDelim || sf.Bytes == nil {
 			continue
 		}
 		switch sf.Number {
 		case 9:
-			for _, sub := range readFields(sf.Bytes) {
-				if sub.WireType != model.WireLengthDelim || (sub.Number != 1 && sub.Number != 2) {
-					continue
-				}
-				if uri := strings.TrimSpace(string(sub.Bytes)); isValidWorkspaceURI(uri) {
-					workspaces = append(workspaces, SanitizeWorkspacePath(uri))
-				}
-			}
+			addWorkspace(sf.Bytes)
 		case 17:
-			for _, f17 := range readFields(sf.Bytes) {
-				if f17.WireType != model.WireLengthDelim || f17.Bytes == nil {
+			for _, meta := range readFields(sf.Bytes) {
+				if meta.WireType != model.WireLengthDelim || meta.Bytes == nil {
 					continue
 				}
-				switch f17.Number {
+				switch meta.Number {
 				case 7:
-					if uri := strings.TrimSpace(string(f17.Bytes)); isValidWorkspaceURI(uri) {
-						workspaces = append(workspaces, SanitizeWorkspacePath(uri))
-					}
+					addURI(meta.Bytes)
 				case 1:
-					for _, sub := range readFields(f17.Bytes) {
-						if sub.WireType != model.WireLengthDelim || (sub.Number != 1 && sub.Number != 2) {
-							continue
-						}
-						if uri := strings.TrimSpace(string(sub.Bytes)); isValidWorkspaceURI(uri) {
-							workspaces = append(workspaces, SanitizeWorkspacePath(uri))
-						}
-					}
+					addWorkspace(meta.Bytes)
 				}
 			}
 		}
 	}
-
-	// 兜底：规范字段未命中时，从其它字节字段里正则捞取合规 URI（跳过标题/快照/子代理标记）。
-	if len(workspaces) == 0 {
-		for _, sf := range sumFields {
-			if sf.WireType != model.WireLengthDelim || sf.Bytes == nil {
-				continue
-			}
-			if sf.Number == 1 || sf.Number == 15 || sf.Number == agyHubSubagentField {
-				continue
-			}
-			text := strings.TrimSpace(string(sf.Bytes))
-			if match := workspaceURIRegex.FindString(text); match != "" {
-				workspaces = append(workspaces, SanitizeWorkspacePath(match))
-			} else if isValidWorkspaceURI(text) && (strings.HasPrefix(text, "file://") || strings.HasPrefix(text, "/")) {
-				workspaces = append(workspaces, SanitizeWorkspacePath(text))
-			}
-		}
+	if len(workspaces) > 0 {
+		return UniqueNonEmptyPaths(workspaces)
 	}
 
-	return dedupePaths(workspaces)
+	// 仅在规范字段未命中时扫描其余字节字段，跳过标题、快照和子代理标记。
+	for _, sf := range sumFields {
+		if sf.WireType != model.WireLengthDelim || sf.Bytes == nil {
+			continue
+		}
+		if sf.Number == 1 || sf.Number == 15 || sf.Number == agyHubSubagentField {
+			continue
+		}
+		text := strings.TrimSpace(string(sf.Bytes))
+		if match := workspaceURIRegex.FindString(text); match != "" {
+			workspaces = append(workspaces, SanitizeWorkspacePath(match))
+		} else if isValidWorkspaceURI(text) && (strings.HasPrefix(text, "file://") || strings.HasPrefix(text, "/")) {
+			workspaces = append(workspaces, SanitizeWorkspacePath(text))
+		}
+	}
+	if len(workspaces) == 0 {
+		return nil
+	}
+	return UniqueNonEmptyPaths(workspaces)
 }
 
 // SanitizeUTF8 丢弃非法 UTF-8 字节。
@@ -447,13 +447,6 @@ func UniqueNonEmptyPaths(paths []string) []string {
 		out = append(out, path)
 	}
 	return out
-}
-
-func dedupePaths(paths []string) []string {
-	if len(paths) == 0 {
-		return nil
-	}
-	return UniqueNonEmptyPaths(paths)
 }
 
 func readProtoFields(buffer []byte) []model.ProtoField {
