@@ -6,7 +6,7 @@
  * - `./accountAnomaly.ts`                            —— 卡片基础枚举与异常诊断（重导出保持兼容）
  */
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
-import { familyQuotaBuckets, representativeQuotaWindows } from './quotaBuckets.ts';
+import { representativeQuotaWindows } from './quotaBuckets.ts';
 import {
   clampQuotaPercent2,
   isQuotaTrulyExhausted,
@@ -17,7 +17,6 @@ import {
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
-  ModelQuotaInfo,
   QuotaGroup,
 } from '../../types';
 import {
@@ -64,6 +63,8 @@ export function effectiveProChannelTier(
   return 'COMMERCIAL_PAID';
 }
 
+const DISPLAY_FAMILIES = [['gemini', 'Gemini'], ['claude', 'Claude']] as const;
+
 /**
  * 卡片与评分共用的模型族分组来源，不合成或改写额度窗口。
  * gemini / claude 按窗口优先使用 groups；缺失时仅从 models 补真实窗口。
@@ -77,40 +78,28 @@ export function normalizedDisplayGroups(snapshot?: AccountQuotaSnapshot | null):
       buckets: (group.buckets || []).filter((bucket) => !bucket.disabled),
     }))
     .filter((group) => group.buckets.length > 0);
-  const models = (snapshot.models || []).filter((model) => !model.disabled);
-  const matchesFamily = (m: ModelQuotaInfo, family: string) =>
-    (m.family || '').toLowerCase() === family ||
-    (!m.family && (m.id || '').toLowerCase().includes(family));
+  const models = snapshot.models;
+  if (!models?.length) return result;
 
-  const fallbackModels = (family: string) =>
-    models.filter(
-      (model) =>
-        matchesFamily(model, family) &&
-        (groups.length === 0 ||
-          ((model.window === '5h' || model.window === 'weekly') &&
-            familyQuotaBuckets(result, family, model.window).length === 0)),
-    );
-
-  const geminiModels = fallbackModels('gemini');
-  if (geminiModels.length > 0) {
-    result.push({
-      family: 'gemini',
-      label: 'Gemini',
-      displayName: 'Gemini',
-      buckets: geminiModels,
-    } as QuotaGroup);
+  for (const [family, label] of DISPLAY_FAMILIES) {
+    // 每个模型族只检查一次已有窗口，避免为每条模型记录重新扫描、去重整个分组。
+    const windows = new Set<string>();
+    for (const group of result) {
+      if ((group.family || '').toLowerCase() !== family) continue;
+      for (const bucket of group.buckets) windows.add(bucket.window);
+    }
+    if (windows.has('5h') && windows.has('weekly')) continue;
+    const buckets = models.filter((model) => {
+      if (model.disabled) return false;
+      if (groups.length > 0 && (windows.has(model.window) || (model.window !== '5h' && model.window !== 'weekly'))) {
+        return false;
+      }
+      return model.family
+        ? model.family.toLowerCase() === family
+        : (model.id || '').toLowerCase().includes(family);
+    });
+    if (buckets.length > 0) result.push({ family, label, displayName: label, buckets });
   }
-
-  const claudeModels = fallbackModels('claude');
-  if (claudeModels.length > 0) {
-    result.push({
-      family: 'claude',
-      label: 'Claude',
-      displayName: 'Claude',
-      buckets: claudeModels,
-    } as QuotaGroup);
-  }
-
   return result;
 }
 
@@ -241,10 +230,10 @@ export function calculatePoolQuotaSummaries(
     .filter((acc) => isAccountPoolMember(acc, quotas[acc.id], excludedAccountIds))
     .map((acc) => normalizedDisplayGroups(quotas[acc.id]));
   const result: PoolFamilyQuotaSummary[] = [];
-  const gemini = aggregateFamilyQuota('gemini', 'Gemini', memberGroups);
-  if (gemini) result.push(gemini);
-  const claude = aggregateFamilyQuota('claude', 'Claude', memberGroups);
-  if (claude) result.push(claude);
+  for (const [family, label] of DISPLAY_FAMILIES) {
+    const summary = aggregateFamilyQuota(family, label, memberGroups);
+    if (summary) result.push(summary);
+  }
   return result;
 }
 

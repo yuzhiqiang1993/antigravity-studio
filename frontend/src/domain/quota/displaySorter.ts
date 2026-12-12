@@ -1,6 +1,6 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import { resolveTierGroup } from './tierResolver.ts';
-import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
+import { familyQuotaBuckets, lowestQuota, representativeQuotaWindows } from './quotaBuckets.ts';
 import { normalizedDisplayGroups } from './types.ts';
 import type { SchedulingGroup } from './modelCapabilities';
 import type {
@@ -80,21 +80,21 @@ function slotRemainingValue(slot: ModelQuotaInfo | null | undefined): number {
 
 function quotaUrgencyScores(
   snapshot: AccountQuotaSnapshot | null | undefined,
-  family: SchedulingGroup,
+  weeklyQuota: ModelQuotaInfo | null,
+  fiveHourQuota: ModelQuotaInfo | null,
   nowEpochSeconds: number
 ): QuotaUrgencyScores {
-  const score = (window: 'weekly' | '5h'): number | null => {
+  const score = (quota: ModelQuotaInfo | null, baselineSeconds: number): number | null => {
     if (!snapshot || snapshot.isForbidden || snapshot.isError) return null;
-    const quota = lowestQuota(quotaSlotsForFamily(snapshot, family, window));
     const seconds = (quota?.resetTimeEpochSeconds ?? 0) - nowEpochSeconds;
     if (!quota || !Number.isFinite(seconds) || seconds <= 0) return null;
     const fraction = quota.remainingFraction;
     if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return null;
     if (quota.isExhausted || fraction === 0 || quota.percentage <= 0) return 0;
-    return fraction * 100 * (window === 'weekly' ? 86400 : 3600) / Math.max(seconds, 60);
+    return fraction * 100 * baselineSeconds / Math.max(seconds, 60);
   };
-  const weekly = score('weekly');
-  const fiveHour = score('5h');
+  const weekly = score(weeklyQuota, 86400);
+  const fiveHour = score(fiveHourQuota, 3600);
   return {
     weekly,
     fiveHour,
@@ -108,7 +108,8 @@ export function calculateAccountDiagnosis(
   family: SchedulingGroup,
   nowEpochSeconds: number = Math.floor(Date.now() / 1000)
 ): AccountUrgencyDiagnosis {
-  const scores = quotaUrgencyScores(snapshot, family, nowEpochSeconds);
+  const { weekly, fiveHour } = representativeQuotaWindows(normalizedDisplayGroups(snapshot), family);
+  const scores = quotaUrgencyScores(snapshot, weekly, fiveHour, nowEpochSeconds);
   return {
     weeklyScore: scores.weekly,
     fiveHourScore: scores.fiveHour,
@@ -200,8 +201,7 @@ function buildAccountSortEntry(
   nowEpochSeconds: number,
   isHostAccount: (acc: AccountInfo) => boolean
 ): AccountSortEntry {
-  const weeklySlots = quotaSlotsForFamily(snapshot, targetFamily, 'weekly');
-  const fiveHourSlots = quotaSlotsForFamily(snapshot, targetFamily, '5h');
+  const { weeklySlots, fiveHourSlots } = quotaSlotsForFamily(snapshot, targetFamily);
   const weeklyLowest = lowestQuota(weeklySlots);
   const fiveHourLowest = lowestQuota(fiveHourSlots);
 
@@ -273,7 +273,7 @@ function buildAccountSortEntry(
     isUnavailable,
     hasKnownField,
     urgencyCombined: isPriorityMode
-      ? quotaUrgencyScores(snapshot, targetFamily, nowEpochSeconds).combined
+      ? quotaUrgencyScores(snapshot, weeklyLowest, fiveHourLowest, nowEpochSeconds).combined
       : null,
     weeklyExhausted,
     weeklyPriorityReset,
@@ -447,8 +447,7 @@ export function applyActivePromotionOrder(
     }
 
     const snapshot = quotas[account.id];
-    const weeklySlots = quotaSlotsForFamily(snapshot, targetFamily, 'weekly');
-    const fiveHourSlots = quotaSlotsForFamily(snapshot, targetFamily, '5h');
+    const { weeklySlots, fiveHourSlots } = quotaSlotsForFamily(snapshot, targetFamily);
     const unavailable = isAccountDisplayUnavailable(
       account,
       snapshot,
@@ -483,13 +482,12 @@ export function applyActivePromotionOrder(
   return next;
 }
 
-function quotaSlotsForFamily(
-  snapshot: AccountQuotaSnapshot | null | undefined,
-  family: string,
-  window: '5h' | 'weekly'
-): ModelQuotaInfo[] {
-  if (!snapshot) return [];
-  return familyQuotaBuckets(normalizedDisplayGroups(snapshot), family, window);
+function quotaSlotsForFamily(snapshot: AccountQuotaSnapshot | undefined, family: string) {
+  const groups = normalizedDisplayGroups(snapshot);
+  return {
+    weeklySlots: familyQuotaBuckets(groups, family, 'weekly'),
+    fiveHourSlots: familyQuotaBuckets(groups, family, '5h'),
+  };
 }
 
 function isEligibleForDisplayPriority(
