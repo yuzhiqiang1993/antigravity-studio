@@ -107,8 +107,10 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	if !hasLocalGeminiAPIKeyCredential(ctx) || !hasLocalGeminiAPIKeyCredential(ctx) {
-		t.Fatal("expected cached credential check to return true")
+	for range 2 {
+		if !hasLocalGeminiAPIKeyCredential(ctx) {
+			t.Fatal("expected cached credential check to return true")
+		}
 	}
 	if got := existsCalls.Load(); got != 1 {
 		t.Fatalf("exists hook called %d times within cache TTL, want 1", got)
