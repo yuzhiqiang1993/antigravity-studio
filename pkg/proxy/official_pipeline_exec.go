@@ -92,11 +92,35 @@ func (p *officialPipeline) completeProjectResolveAttempt(code int, kind string) 
 	p.finalAttempt = nil
 }
 
-func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err error) (retry bool, aborted bool) {
+type officialAttemptAction uint8
+
+const (
+	attemptReady officialAttemptAction = iota
+	attemptRetry
+	attemptStop    // 交回上层处理无上游响应或请求取消。
+	attemptAborted // 已向客户端写入错误，不再重复响应。
+)
+
+func (p *officialPipeline) abortPoolPolicyChange() {
+	p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
+}
+
+func (p *officialPipeline) checkAttemptState() officialAttemptAction {
+	if p.r.Context().Err() != nil {
+		return attemptStop
+	}
+	if p.poolPolicyChanged() {
+		p.abortPoolPolicyChange()
+		return attemptAborted
+	}
+	return attemptReady
+}
+
+func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err error) officialAttemptAction {
 	var resolveErr *relayedProjectResolveError
-	abort := func() (bool, bool) {
+	abort := func() officialAttemptAction {
 		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), model.ErrorSourceStudioProxy)
-		return false, true
+		return attemptAborted
 	}
 	if p.r.Context().Err() != nil || !errors.As(err, &resolveErr) || !p.isAiChat || !p.relayEnabled || p.finalAccount == nil {
 		return abort()
@@ -137,25 +161,17 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 		}
 	}
 	p.lastErr = err
-	if p.r.Context().Err() != nil {
-		return false, false
-	}
-	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
-		return false, true
+	if action := p.checkAttemptState(); action != attemptReady {
+		return action
 	}
 	if attempt < maxOfficialRetries && p.tryFailoverNextAccount() {
 		if isSuspended {
 			p.accountUnavailableFailovers++
 		}
-		return true, false
+		return attemptRetry
 	}
-	if p.r.Context().Err() != nil {
-		return false, false
-	}
-	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
-		return false, true
+	if action := p.checkAttemptState(); action != attemptReady {
+		return action
 	}
 	return abort()
 }
@@ -165,15 +181,14 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 	fullURL := officialUpstreamURL(p.r, p.cleanPath)
 
 	for attempt := 0; attempt <= maxOfficialRetries; attempt++ {
-		upstreamReq, retry, shouldStop, didAbort := p.prepareRetryAttempt(attempt, fullURL)
-		if didAbort {
+		upstreamReq, action := p.prepareRetryAttempt(attempt, fullURL)
+		switch action {
+		case attemptAborted:
 			return nil, true
-		}
-		if retry {
+		case attemptRetry:
 			continue
-		}
-		if shouldStop {
-			break
+		case attemptStop:
+			return nil, false
 		}
 
 		client := s.apiHTTPClient(p.finalAccount)
@@ -232,17 +247,17 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 	return upstreamResp, false
 }
 
-func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (req *http.Request, retry, stop, abort bool) {
+func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (*http.Request, officialAttemptAction) {
 	s := p.server
 	if p.r.Context().Err() != nil {
-		return nil, false, true, false
+		return nil, attemptStop
 	}
 	if attempt > 0 && p.isAiChat && p.failoverSwitches > 0 && !waitOfficialFailoverJitter(p.r.Context()) {
-		return nil, false, true, false
+		return nil, attemptStop
 	}
 	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
-		return nil, false, false, true
+		p.abortPoolPolicyChange()
+		return nil, attemptAborted
 	}
 	p.attemptStart = time.Now()
 	p.finalAttempt = nil
@@ -255,25 +270,14 @@ func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (req
 	upstreamReq, buildErr := p.buildUpstreamRequest(fullURL)
 	if buildErr != nil {
 		if errors.Is(buildErr, errAbortedBeforeDelivery) {
-			return nil, false, false, true
+			return nil, attemptAborted
 		}
-		doRetry, didAbort := p.handleRelayedProjectResolveFailure(attempt, buildErr)
-		if didAbort {
-			return nil, false, false, true
-		}
-		if doRetry {
-			return nil, true, false, false
-		}
-		return nil, false, true, false
+		return nil, p.handleRelayedProjectResolveFailure(attempt, buildErr)
 	}
-	if p.r.Context().Err() != nil {
-		return nil, false, true, false
+	if action := p.checkAttemptState(); action != attemptReady {
+		return nil, action
 	}
-	if p.poolPolicyChanged() {
-		p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
-		return nil, false, false, true
-	}
-	return upstreamReq, false, false, false
+	return upstreamReq, attemptReady
 }
 
 func (p *officialPipeline) tryFailoverNextAccount(modelScoped ...bool) bool {
