@@ -2240,7 +2240,6 @@ async function main() {
     servingIDs: new Set(['primary']),
     topRelayAccountIDs: ['rank2', 'rank1'],
     schedulingGroup: 'gemini',
-    candidateMinPercent: 5,
   };
   check(
     'relay standby priority still excludes displayed host accounts',

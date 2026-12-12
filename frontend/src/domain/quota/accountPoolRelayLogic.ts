@@ -28,9 +28,7 @@ export function normalizeExcludedAccountIDs(
 
 export type RelayStandbyRank =
   | 'PRIMARY'
-  | 'SECONDARY'
   | 'STANDBY'
-  | 'LOW_QUOTA'
   | 'INVALID_TOKEN'
   | 'EXCLUDED'
   | 'SERVING';
@@ -41,7 +39,6 @@ export interface RelayCandidateContext {
   servingIDs: Set<string>;
   topRelayAccountIDs: string[];
   schedulingGroup?: SchedulingGroup;
-  candidateMinPercent: number;
 }
 
 export function relayAccountPercents(snapshot: AccountQuotaSnapshot | undefined) {
@@ -62,8 +59,7 @@ export function isRelayTokenInvalid(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined
 ): boolean {
-  if (account.has_usable_credential !== true) return true;
-  return !isAccountPoolMember(account, snapshot, new Set());
+  return account.has_usable_credential !== true || !isAccountPoolMember(account, snapshot);
 }
 
 export function isConfiguredPoolAccount(
@@ -101,13 +97,18 @@ export function relayCandidateSelectionState(
   quotas: Record<string, AccountQuotaSnapshot>,
   excludedIDs: Set<string>
 ) {
-  const selectable = candidates.filter((account) => !isRelayTokenInvalid(account, quotas[account.id]));
-  const selectedCount = selectable.filter((account) => !excludedIDs.has(account.id)).length;
+  let selectableCount = 0;
+  let selectedCount = 0;
+  for (const account of candidates) {
+    if (isRelayTokenInvalid(account, quotas[account.id])) continue;
+    selectableCount++;
+    if (!excludedIDs.has(account.id)) selectedCount++;
+  }
   return {
     selectedCount,
-    selectableCount: selectable.length,
-    allSelected: selectable.length > 0 && selectedCount === selectable.length,
-    noneSelected: selectable.length > 0 && selectedCount === 0,
+    selectableCount,
+    allSelected: selectableCount > 0 && selectedCount === selectableCount,
+    noneSelected: selectableCount > 0 && selectedCount === 0,
   };
 }
 
@@ -118,7 +119,7 @@ export function relayCandidateRank(
 ): RelayStandbyRank {
   const snapshot = context.quotas[account.id];
   if (isRelayTokenInvalid(account, snapshot)) return 'INVALID_TOKEN';
-  if (!isAccountPoolMember(account, snapshot, context.excludedIDs)) return 'EXCLUDED';
+  if (context.excludedIDs.has(account.id)) return 'EXCLUDED';
   if (context.servingIDs.has(account.id)) return 'SERVING';
   if (context.schedulingGroup && account.id === primaryStandbyID && context.topRelayAccountIDs.includes(account.id)) return 'PRIMARY';
   return 'STANDBY';
@@ -129,11 +130,13 @@ export function relayCandidateIDsInPriority(
   context: RelayCandidateContext
 ): string[] {
   if (!context.schedulingGroup) return [];
-  const selectableIDs = new Set(candidates.filter((account) =>
-    !context.servingIDs.has(account.id) &&
-    !isRelayTokenInvalid(account, context.quotas[account.id]) &&
-    isAccountPoolMember(account, context.quotas[account.id], context.excludedIDs)
-  ).map((account) => account.id));
+  const selectableIDs = new Set<string>();
+  for (const account of candidates) {
+    if (!context.servingIDs.has(account.id) &&
+        isConfiguredPoolAccount(account, context.quotas[account.id], context.excludedIDs)) {
+      selectableIDs.add(account.id);
+    }
+  }
   // The RPC already applied group-specific admission and ordering. Absence is not quota exhaustion.
   return context.topRelayAccountIDs.filter((id) => selectableIDs.has(id));
 }

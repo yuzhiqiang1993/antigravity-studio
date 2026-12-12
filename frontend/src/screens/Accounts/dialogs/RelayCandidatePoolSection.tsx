@@ -1,14 +1,15 @@
 import React from 'react';
 import { Check, Search, TriangleAlert } from 'lucide-react';
 import { StudioSelect } from '../../../components/ui/StudioMenu';
-import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import { type I18nKey, type TranslationContext, useTranslation } from '../../../i18n';
+import type { AccountInfo } from '../../../types';
 import { formatQuotaPercent, maskEmail } from '../../../domain/quota/types';
 import {
-  isRelayTokenInvalid,
   relayAccountPercents,
   relayCandidateRank,
+  type relayCandidateSelectionState,
   type RelayCandidateContext,
+  type RelayStandbyRank,
 } from '../../../domain/quota/accountPoolRelayLogic';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
 import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
@@ -17,8 +18,6 @@ import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 export interface RelayCandidatePoolSectionProps {
   candidates: AccountInfo[];
   filteredCandidates: AccountInfo[];
-  quotas: Record<string, AccountQuotaSnapshot>;
-  excludedIDs: Set<string>;
   relayContext: RelayCandidateContext;
   primaryStandbyID: string | null;
   hasClaudeAccounts: boolean;
@@ -26,12 +25,7 @@ export interface RelayCandidatePoolSectionProps {
   candidateTagCounts: Map<string, number>;
   searchQuery: string;
   selectedTag: string | null;
-  visibleSelection: {
-    selectedCount: number;
-    selectableCount: number;
-    allSelected: boolean;
-    noneSelected: boolean;
-  };
+  visibleSelection: ReturnType<typeof relayCandidateSelectionState>;
   selectedCandidateCount: number;
   enabled: boolean;
   previewGroup: SchedulingGroup;
@@ -45,31 +39,12 @@ export interface RelayCandidatePoolSectionProps {
   onSetVisibleCandidatesSelected: (selected: boolean) => void;
 }
 
-export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps> = ({
-  candidates,
-  filteredCandidates,
-  quotas,
-  excludedIDs,
-  relayContext,
-  primaryStandbyID,
-  hasClaudeAccounts,
-  candidateTags,
-  candidateTagCounts,
-  searchQuery,
-  selectedTag,
-  visibleSelection,
-  selectedCandidateCount,
-  enabled,
-  previewGroup,
-  previewMatchesDraft,
-  isPrivacyMode,
-  isDark,
-  onSearchQueryChange,
-  onSelectedTagChange,
-  onPreviewGroupChange,
-  onSetCandidateSelected,
-  onSetVisibleCandidatesSelected,
-}) => {
+export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps> = (props) => {
+  const {
+    candidates, hasClaudeAccounts, candidateTags, candidateTagCounts, selectedTag,
+    selectedCandidateCount, enabled, previewGroup, previewMatchesDraft,
+    onSelectedTagChange, onPreviewGroupChange,
+  } = props;
   const { t } = useTranslation();
 
   return (
@@ -77,7 +52,7 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
       className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none"
       aria-label={t('relayDialogCandidateSectionTitle')}
     >
-      {renderCandidateSearch(searchQuery, onSearchQueryChange, t, visibleSelection, onSetVisibleCandidatesSelected)}
+      {renderCandidateSearch(props, t)}
 
       {candidateTags.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
@@ -138,12 +113,12 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
         </div>
       )}
 
-      {renderPoolMembers(t, candidates, filteredCandidates, selectedTag, searchQuery, quotas, excludedIDs, isDark, relayContext, primaryStandbyID, isPrivacyMode, onSetCandidateSelected, hasClaudeAccounts)}
+      {renderPoolMembers(props, t)}
     </section>
   );
 };
 
-export const FilterChip: React.FC<{
+const FilterChip: React.FC<{
   label: string;
   selected: boolean;
   onClick: () => void;
@@ -176,13 +151,13 @@ export const FilterChip: React.FC<{
   </button>
 );
 
-export const EmptyCandidate: React.FC<{ text: string }> = ({ text }) => (
+const EmptyCandidate: React.FC<{ text: string }> = ({ text }) => (
   <div className="flex min-h-[72px] items-center justify-center px-4 text-center text-[11px] text-[var(--studio-text-muted,#64748B)]">
     {text}
   </div>
 );
 
-export const QuotaPill: React.FC<{ label: string; percent: number | null }> = ({ label, percent }) => {
+const QuotaPill: React.FC<{ label: string; percent: number | null }> = ({ label, percent }) => {
   const badgeClass =
     percent == null
       ? 'studio-badge-neutral'
@@ -200,35 +175,32 @@ export const QuotaPill: React.FC<{ label: string; percent: number | null }> = ({
   );
 };
 
-export const RankBadge: React.FC<{ rank: ReturnType<typeof relayCandidateRank> }> = ({ rank }) => {
+const RANK_LABELS = {
+  PRIMARY: 'relayDialogStandbyPrimary',
+  STANDBY: 'relayDialogStandbyNormal',
+  INVALID_TOKEN: 'relayDialogStandbyInvalidToken',
+  EXCLUDED: 'relayDialogStandbyExcluded',
+  SERVING: 'relayDialogHostAccount',
+} satisfies Record<RelayStandbyRank, I18nKey>;
+
+const RankBadge: React.FC<{ rank: RelayStandbyRank }> = ({ rank }) => {
   const { t } = useTranslation();
-  const labels: Record<string, string> = {
-    PRIMARY: t('relayDialogStandbyPrimary'),
-    SECONDARY: t('relayDialogStandbySecondary'),
-    STANDBY: t('relayDialogStandbyNormal'),
-    LOW_QUOTA: t('relayDialogStandbyLowQuota'),
-    INVALID_TOKEN: t('relayDialogStandbyInvalidToken'),
-    EXCLUDED: t('relayDialogStandbyExcluded'),
-    SERVING: t('relayDialogHostAccount'),
-  };
-  const badgeClass =
-    rank === 'PRIMARY'
-      ? 'studio-badge-success'
-      : rank === 'LOW_QUOTA'
-        ? 'studio-badge-warning'
-        : rank === 'INVALID_TOKEN'
-          ? 'studio-badge-error'
-          : 'studio-badge-neutral';
+  const badgeClass = rank === 'PRIMARY'
+    ? 'studio-badge-success'
+    : rank === 'INVALID_TOKEN' ? 'studio-badge-error' : 'studio-badge-neutral';
   return (
     <span
       className={`shrink-0 rounded border px-1.5 py-px text-[10px] font-semibold ${badgeClass}`}
     >
-      {labels[rank] || labels.STANDBY}
+      {t(RANK_LABELS[rank])}
     </span>
   );
 };
 
-function renderCandidateSearch(searchQuery: string, onSearchQueryChange: (query: string) => void, t: (key: I18nKey, params?: TranslationParams) => string, visibleSelection: { selectedCount: number; selectableCount: number; allSelected: boolean; noneSelected: boolean; }, onSetVisibleCandidatesSelected: (selected: boolean) => void) {
+function renderCandidateSearch(
+  { searchQuery, onSearchQueryChange, visibleSelection, onSetVisibleCandidatesSelected }: RelayCandidatePoolSectionProps,
+  t: TranslationContext['t'],
+) {
   return <div className="flex shrink-0 flex-wrap items-center gap-1.5">
     <label
       className="flex h-7 min-w-[180px] flex-1 items-center gap-1.5 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
@@ -261,7 +233,11 @@ function renderCandidateSearch(searchQuery: string, onSearchQueryChange: (query:
   </div>;
 }
 
-function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => string, candidates: AccountInfo[], filteredCandidates: AccountInfo[], selectedTag: string | null, searchQuery: string, quotas: Record<string, AccountQuotaSnapshot>, excludedIDs: Set<string>, isDark: boolean, relayContext: RelayCandidateContext, primaryStandbyID: string | null, isPrivacyMode: boolean, onSetCandidateSelected: (accountId: string, selected: boolean) => void, hasClaudeAccounts: boolean) {
+function renderPoolMembers(props: RelayCandidatePoolSectionProps, t: TranslationContext['t']) {
+  const {
+    candidates, filteredCandidates, selectedTag, searchQuery, isDark, relayContext,
+    primaryStandbyID, isPrivacyMode, onSetCandidateSelected, hasClaudeAccounts,
+  } = props;
   return <div
     className="min-h-0 flex-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_28%,transparent)] overflow-y-auto overscroll-contain rounded-xl border p-1 max-md:h-[320px] max-md:flex-none"
     tabIndex={0}
@@ -281,11 +257,14 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
           : t('relayDialogCandidateEmptySearch')} />
     ) : (
       filteredCandidates.map((account) => {
-        const snapshot = quotas[account.id];
-        const invalidToken = isRelayTokenInvalid(account, snapshot);
-        const included = !invalidToken && !excludedIDs.has(account.id);
-        const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+        const snapshot = relayContext.quotas[account.id];
         const rank = relayCandidateRank(account, relayContext, primaryStandbyID);
+        const invalidToken = rank === 'INVALID_TOKEN';
+        const included = !invalidToken && rank !== 'EXCLUDED';
+        const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+        const displayEmail = isPrivacyMode
+          ? maskEmail(account.profile?.email || '')
+          : account.profile?.email || account.id;
         const { gemini, claude } = relayAccountPercents(snapshot);
         return (
           <div
@@ -297,22 +276,16 @@ function renderPoolMembers(t: (key: I18nKey, params?: TranslationParams) => stri
               type="checkbox"
               checked={included}
               disabled={invalidToken}
-              aria-label={isPrivacyMode
-                ? maskEmail(account.profile?.email || '')
-                : account.profile?.email || account.id}
+              aria-label={displayEmail}
               onChange={(event) => onSetCandidateSelected(account.id, event.target.checked)}
               className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed" />
             <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
               <div className="flex min-w-0 items-center gap-2">
                 <span
                   className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
-                  title={isPrivacyMode
-                    ? maskEmail(account.profile?.email || '')
-                    : account.profile?.email || account.id}
+                  title={displayEmail}
                 >
-                  {isPrivacyMode
-                    ? maskEmail(account.profile?.email || '')
-                    : account.profile?.email || account.id}
+                  {displayEmail}
                 </span>
                 {account.custom_note && (
                   <span
