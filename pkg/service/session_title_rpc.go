@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -297,21 +296,6 @@ func learnStoredAccountQuotas(accountStore *store.AccountStore) {
 	for _, k := range keys {
 		reg.LearnFromQuotaSnapshot(quotas[k])
 	}
-}
-
-func effectiveOfficialCatalogSnapshot(s *StudioService) model.OfficialCatalogSnapshot {
-	if s == nil {
-		return model.OfficialCatalogSnapshot{}
-	}
-	if s.catalogProbe != nil && s.catalogProbe.HasData() {
-		return s.catalogProbe.Snapshot()
-	}
-	if cached, ok := readOfficialCatalogCache(s); ok {
-		if snap, err := catalog.ParseCatalogSnapshot(cached.Body); err == nil && cached.Source == officialCatalogSource(s) {
-			return snap
-		}
-	}
-	return model.OfficialCatalogSnapshot{}
 }
 
 // resolvePreferredAdviceModelID 动态选取网络诊断 AI 建议使用的模型（复用共享辅助模型目录），无可用模型时返回空串。

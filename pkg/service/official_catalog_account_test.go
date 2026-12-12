@@ -93,8 +93,8 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	// 新进程代次回到零，磁盘缓存只以宿主/账号匹配，再绑定新代次。
 	restarted := &StudioService{configStore: cfg, accountStore: accounts, paths: paths, catalogProbe: catalog.NewProbe()}
 	restarted.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(restarted) })
-	if snap := effectiveOfficialCatalogSnapshot(restarted); len(snap.Models) != 1 || snap.Models[0].CatalogModelID != "selected-model" {
-		t.Fatalf("title fallback did not unwrap matching cache after restart: %+v", snap)
+	if options := restarted.GetAiTitleModelOptions(); len(options) != 1 || options[0].ID != "selected-model" {
+		t.Fatalf("title fallback did not unwrap matching cache after restart: %+v", options)
 	}
 	loadOfficialCatalogCache(restarted)
 	if raw := restarted.catalogProbe.RawBodyForSource(officialCatalogSource(restarted)); raw == "" {
@@ -103,7 +103,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	if err := restarted.SetOfficialCatalogHost("cli"); err != nil {
 		t.Fatal(err)
 	}
-	if snap := effectiveOfficialCatalogSnapshot(restarted); len(snap.Models) != 0 {
+	if len(restarted.GetAiTitleModelOptions()) != 0 {
 		t.Fatal("title fallback borrowed another host cache")
 	}
 	loadOfficialCatalogCache(restarted)
@@ -120,7 +120,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 		t.Fatal("previous account cache remained visible")
 	}
 	loadOfficialCatalogCache(s)
-	if snap := effectiveOfficialCatalogSnapshot(s); len(snap.Models) != 0 {
+	if len(s.GetAiTitleModelOptions()) != 0 {
 		t.Fatal("title fallback borrowed another account cache")
 	}
 	if s.catalogProbe.HasData() {
