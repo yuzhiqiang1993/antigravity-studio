@@ -29,27 +29,15 @@ func (p *officialPipeline) recordFailure(statusCode int, message, source string)
 	if s.activityStore == nil || (!p.isAiChat && !s.collectNonChatLogsEnabled()) {
 		return
 	}
-	s.activityRecorder().RecordFailure(terminalActivityParams{
-		ReqID:            p.reqID,
-		Request:          p.r,
-		Path:             p.cleanPath,
-		BodyBytes:        p.bodyBytes,
-		Start:            p.start,
-		DurationMs:       time.Since(p.start).Milliseconds(),
-		Session:          p.sess,
-		ModelID:          p.modelID,
-		AccountID:        p.accountID,
-		AccountEmail:     p.accountEmail,
-		HostAccountEmail: p.dCtx.HostAccountEmail,
-		IsOfficial:       true,
-		IsRelayed:        p.isRelayed,
-		RoutingStrategy:  p.routingStrategy,
-		Attribution:      p.attribution,
-		StatusCode:       statusCode,
-		RetryCount:       max(0, p.upstreamAttempts-1),
-		ErrorMessage:     message,
-		ErrorSource:      source,
-	})
+	params := p.terminalActivity(p.reqID, statusCode, time.Since(p.start).Milliseconds())
+	params.AccountID = p.accountID
+	params.AccountEmail = p.accountEmail
+	params.IsRelayed = p.isRelayed
+	params.RoutingStrategy = p.routingStrategy
+	params.RetryCount = max(0, p.upstreamAttempts-1)
+	params.ErrorMessage = message
+	params.ErrorSource = source
+	s.activityRecorder().RecordFailure(params)
 }
 
 func (p *officialPipeline) isCrossAccountRelay() bool {
