@@ -16,7 +16,6 @@ import type {
   AccountInfo,
   AccountQuotaSnapshot,
   ActivityLog,
-  AppConfig,
   UsageStats,
 } from '../types';
 import {
@@ -189,7 +188,7 @@ function useSyncPopover({ core, dispatch, usage, update }: PopoverSources) {
 }
 
 function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mountedRef: RefObject<boolean>, activeTabRef: RefObject<TrayMainTab>) {
-  const { applyAppConfig, configSyncSeqRef, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
+  const { applyAppConfig, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
   const { setActiveSessions, toNormalizedSessions, setAccounts, setQuotas, setHostActiveEmails, setRecentLogs } = dispatch;
   const { fetchUsageForRange, timeRangeRef, clearLogUsageDebounce, logUsageDebounceRef } = usage;
   const { setUpdateRelease, setUpdateDownloadState } = update;
@@ -198,7 +197,7 @@ function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mou
     const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
-        applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
+        applyAppConfig(nextCfg);
       }),
       StudioEvents.onAccountListUpdated((nextAccounts) => {
         if (isHidden()) return;
@@ -259,7 +258,6 @@ function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mou
     applyAppConfig,
     applyProxyStatusEvent,
     clearLogUsageDebounce,
-    configSyncSeqRef,
     fetchLatestConfig,
     fetchUsageForRange,
     mountedRef,
