@@ -1,4 +1,5 @@
 import React from 'react';
+import { clsx } from 'clsx';
 import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, Settings } from 'lucide-react';
 import type { Animation } from 'react-useanimations';
 import grid from 'react-useanimations/lib/grid';
@@ -16,6 +17,15 @@ import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { UpdateBeacon } from '../update/UpdateBeacon';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
+
+const collapseTransition = '280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)';
+
+interface SidebarItem {
+  tab: NavTab;
+  label: string;
+  animation: Animation;
+  icon: React.ReactNode;
+}
 
 interface SidebarProps {
   currentTab: NavTab;
@@ -42,6 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { t } = useTranslation();
   const isSettingsActive = currentTab === 'settings';
   const gutter = isCollapsed ? 8 : 12;
+  const toggleLabel = isCollapsed ? t('sidebarExpand') : t('sidebarCollapse');
 
   return (
     <aside
@@ -52,8 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         paddingTop: '0px',
         paddingBottom: '16px',
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
-        transition:
-          'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), padding 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
+        transition: `width ${collapseTransition}, padding ${collapseTransition}`,
       }}
     >
       {/* 统一贴边折叠/展开把手 */}
@@ -61,11 +71,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className="absolute top-9 right-0 z-30 pointer-events-auto"
         style={{
           transform: isCollapsed ? 'translateX(20px)' : 'translateX(0px)',
-          transition: 'transform 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
+          transition: `transform ${collapseTransition}`,
         }}
       >
         <StudioTooltip
-          text={isCollapsed ? t('sidebarExpand') : t('sidebarCollapse')}
+          text={toggleLabel}
           position={isCollapsed ? 'right' : 'left'}
         >
           <button
@@ -78,14 +88,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ? 'rounded-r-[6px] rounded-l-none border-l-0'
                 : 'rounded-l-[6px] rounded-r-none border-r-0'
             } bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_90%,transparent)] hover:bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)] shadow-2xs hover:shadow-xs`}
-            aria-label={isCollapsed ? t('sidebarExpand') : t('sidebarCollapse')}
+            aria-label={toggleLabel}
           >
             <ChevronLeft
               size={16}
               style={{
                 transform: isCollapsed ? 'rotate(180deg)' : 'rotate(0deg)',
-                transition:
-                  'transform 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), color 150ms ease-out',
+                transition: `transform ${collapseTransition}, color 150ms ease-out`,
               }}
               className="text-[var(--md-sys-color-on-surface-variant)] group-hover:text-[var(--md-sys-color-on-primary-container)]"
             />
@@ -98,7 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-hidden="true"
         data-app-region="drag"
         className="h-10 shrink-0"
-        style={{ marginLeft: -gutter, marginRight: -gutter - 1, transition: 'margin 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)' }}
+        style={{ marginLeft: -gutter, marginRight: -gutter - 1, transition: `margin ${collapseTransition}` }}
       />
 
       {/* 顶部 Brand 与主导航 */}
@@ -144,8 +153,7 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
           ...noDragStyle,
           width: isCollapsed ? '44px' : '64px',
           height: isCollapsed ? '44px' : '64px',
-          transition:
-            'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 150ms ease-out',
+          transition: `width ${collapseTransition}, height ${collapseTransition}, transform 150ms ease-out`,
         }}
       >
         <StudioBrandMark
@@ -162,8 +170,7 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
           marginTop: isCollapsed ? '0px' : '8px',
           opacity: isCollapsed ? 0 : 1,
           transform: isCollapsed ? 'scale(0.85)' : 'scale(1)',
-          transition:
-            'height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), margin-top 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), opacity 180ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
+          transition: `height ${collapseTransition}, margin-top ${collapseTransition}, opacity 180ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform ${collapseTransition}`,
         }}
       >
         <h1
@@ -194,79 +201,79 @@ function SidebarFooter({isCollapsed, onSelectTab, isSettingsActive}: {
       <UpdateBeacon isCollapsed={isCollapsed} />
       {/* 设置项上方分割线 (间距 8px) */}
       <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
-      {isCollapsed ? (
-        <StudioTooltip text={t('navSettings')} position="right" className="w-full">
-          <StudioAnimatedIcon
-            animation={settings}
-            fallback={<Settings size={22} />}
-            render={(events, icon) => (
-              <button
-                {...events}
-                type="button"
-                onClick={() => onSelectTab('settings')}
-                data-app-region="no-drag"
-                style={noDragStyle}
-                className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
-                  isSettingsActive
-                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-                    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
-                }`}
-                aria-label={t('navSettings')}
-              >
-                <span
-                  className={`flex items-center justify-center shrink-0 transition-colors ${
-                    isSettingsActive
-                      ? 'text-[var(--md-sys-color-on-primary-container)]'
-                      : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'
-                  }`}
-                >
-                  {icon}
-                </span>
-              </button>
-            )}
-          />
-        </StudioTooltip>
-      ) : (
-        <StudioAnimatedIcon
-          animation={settings}
-          fallback={<Settings size={22} />}
-          render={(events, icon) => (
-            <button
-              {...events}
-              type="button"
-              onClick={() => onSelectTab('settings')}
-              data-app-region="no-drag"
-              style={noDragStyle}
-              className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
-                isSettingsActive
-                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-                  : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
-              }`}
-            >
-              <span
-                className={`flex items-center justify-center shrink-0 transition-colors ${
-                  isSettingsActive
-                    ? 'text-[var(--md-sys-color-on-primary-container)]'
-                    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'
-                }`}
-              >
-                {icon}
-              </span>
-              <span className="text-sm font-medium tracking-tight truncate leading-none">{t('navSettings')}</span>
-            </button>
-          )}
-        />
-      )}
+      <SidebarButton
+        item={{ tab: 'settings', label: t('navSettings'), animation: settings, icon: <Settings size={22} /> }}
+        isActive={isSettingsActive}
+        isCollapsed={isCollapsed}
+        onSelectTab={onSelectTab}
+      />
     </div>
   );
 }
 
+interface SidebarButtonProps {
+  item: SidebarItem;
+  isActive: boolean;
+  isCollapsed: boolean;
+  onSelectTab: (tab: NavTab) => void;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}
+
+function SidebarButton({ item, isActive, isCollapsed, onSelectTab, buttonRef }: SidebarButtonProps) {
+  const isSettings = item.tab === 'settings';
+  // 主导航的选中背景由滑动指示器绘制，设置入口独立高亮。
+  const color = isActive
+    ? 'text-[var(--md-sys-color-on-primary-container)]'
+    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]';
+  const hover = isSettings
+    ? 'hover:bg-[var(--md-sys-color-surface-container)]'
+    : 'hover:bg-[var(--md-sys-color-surface-container)]/50';
+  const button = (
+    <StudioAnimatedIcon
+      animation={item.animation}
+      fallback={item.icon}
+      render={(events, icon) => (
+        <button
+          {...events}
+          type="button"
+          ref={buttonRef}
+          onClick={() => onSelectTab(item.tab)}
+          data-app-region="no-drag"
+          style={noDragStyle}
+          className={clsx(
+            'flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150',
+            !isSettings && 'relative z-10',
+            isCollapsed ? 'justify-center' : 'px-3 space-x-3',
+            isCollapsed && !isSettings && 'px-0',
+            color,
+            isActive ? 'font-semibold' : 'font-medium',
+            isActive && isSettings && 'bg-[var(--md-sys-color-primary-container)] shadow-xs',
+            !isActive && hover,
+          )}
+          aria-label={isSettings && !isCollapsed ? undefined : item.label}
+          aria-current={!isSettings && isActive ? 'page' : undefined}
+        >
+          <span className={`flex items-center justify-center shrink-0 transition-colors ${color}`}>{icon}</span>
+          {!isCollapsed && (
+            <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
+          )}
+        </button>
+      )}
+    />
+  );
+
+  return isCollapsed ? (
+    <StudioTooltip text={item.label} position="right" className="w-full">
+      {button}
+    </StudioTooltip>
+  ) : button;
+}
 
 function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Omit<SidebarProps, "onToggleCollapse">) {
   const { t } = useTranslation();
   const isDark = useIsDarkTheme();
 
-  const mainNavItems: { tab: NavTab; label: string; animation: Animation; icon: React.ReactNode }[] = [
+  const mainNavItems: SidebarItem[] = [
     { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
     { tab: 'accounts', label: t('navAccounts'), animation: users, icon: <Users size={22} /> },
     { tab: 'models', label: t('navModels'), animation: layers, icon: <Layers size={22} /> },
@@ -311,60 +318,19 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Omit<Sideba
         }}
       />
 
-      {mainNavItems.map((item) => {
-        const isActive = currentTab === item.tab;
-        const buttonElement = (
-          <StudioAnimatedIcon
-            key={item.tab}
-            animation={item.animation}
-            fallback={item.icon}
-            render={(events, icon) => (
-              <button
-                {...events}
-                type="button"
-                ref={(node) => {
-                  if (node) itemRefs.current.set(item.tab, node);
-                  else itemRefs.current.delete(item.tab);
-                }}
-                onClick={() => onSelectTab(item.tab)}
-                data-app-region="no-drag"
-                style={noDragStyle}
-                className={`relative z-10 flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150 ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
-                } ${
-                  isActive
-                    ? 'text-[var(--md-sys-color-on-primary-container)] font-semibold'
-                    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
-                }`}
-                aria-label={item.label}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                <span
-                  className={`flex items-center justify-center shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-[var(--md-sys-color-on-primary-container)]'
-                      : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'
-                  }`}
-                >
-                  {icon}
-                </span>
-                {!isCollapsed && (
-                  <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
-                )}
-              </button>
-            )}
-          />
-        );
-
-        if (isCollapsed) {
-          return (
-            <StudioTooltip key={item.tab} text={item.label} position="right" className="w-full">
-              {buttonElement}
-            </StudioTooltip>
-          );
-        }
-        return buttonElement;
-      })}
+      {mainNavItems.map((item) => (
+        <SidebarButton
+          key={item.tab}
+          item={item}
+          isActive={currentTab === item.tab}
+          isCollapsed={isCollapsed}
+          onSelectTab={onSelectTab}
+          buttonRef={(node) => {
+            if (node) itemRefs.current.set(item.tab, node);
+            else itemRefs.current.delete(item.tab);
+          }}
+        />
+      ))}
     </nav>
   );
 }
