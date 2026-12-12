@@ -21,6 +21,7 @@ export const EN_OVERVIEW = {
   hostCheckAction: "Check",
   hostCheckingBadge: "Checking",
   hostIdleReady: "Standing by",
+  overviewIdleListening: "Listening",
   hostOtherTools: "Connect more tools",
   hostOtherToolsHint: "Connect another development tool",
   hostOtherToolsUpdate: "Update available",

@@ -1,5 +1,7 @@
 export const EN_MODELS = {
   modelsTitle: "Models",
+  modelsProviderNotFound: "Provider configuration not found",
+  modelsUnknownName: "Unknown model",
   modelsAddProvider: "Add Upstream Provider",
   modelsDeleteProvider: "Delete Provider",
   modelsTestConnection: "Test Model Connectivity",

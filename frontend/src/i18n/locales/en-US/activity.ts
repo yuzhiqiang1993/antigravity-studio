@@ -43,7 +43,6 @@ export const EN_ACTIVITY = {
   activityFilterPendingDesc: "In progress",
   activityFilterRetriedDesc: "Retried with another account",
   activityFilterOfficialChannel: "Official",
-  activityFilterUnknownModel: "Unknown model",
   activityFilterUntitledSession: "Session",
   activityFilterLoading: "Loading filter facets...",
   activityFilterCoreChat: "Only AI Chat",

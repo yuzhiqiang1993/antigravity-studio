@@ -43,7 +43,6 @@ export const ZH_ACTIVITY = {
   activityFilterPendingDesc: "正在处理中",
   activityFilterRetriedDesc: "触发过换号重试",
   activityFilterOfficialChannel: "官方通道",
-  activityFilterUnknownModel: "未知模型",
   activityFilterUntitledSession: "未命名会话",
   activityFilterLoading: "正在加载筛选项...",
   activityFilterCoreChat: "仅看核心会话",

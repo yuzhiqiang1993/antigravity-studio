@@ -1,6 +1,7 @@
 import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import { HOST_DISPLAY_NAME } from '../topology/topologyTypes';
+import { unknownModelName } from '../model/modelDisplayName';
 import { resolveLogModelLabel } from '../topology/modelIdentity';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseContextBreakdownFromMetadata, recordedContextProfile } from '../model/contextBreakdown';
@@ -136,7 +137,7 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
   } = params;
   const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
   const { isZero, ...status } = resolveLogStatus(params);
-  const modelDisplay = resolveLogModelLabel(log, modelConfig) || (en ? 'Unknown model' : '未知模型');
+  const modelDisplay = resolveLogModelLabel(log, modelConfig) || unknownModelName(en);
   const modelRoute = activityModelRoute(log, modelConfig);
   const tokenTotal = activityTotalTokens(log);
   const contextBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
