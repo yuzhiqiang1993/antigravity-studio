@@ -11,6 +11,7 @@ import {
   type AgentActionType,
   type ContextCompressionState,
 } from '../../utils/actionLabels.ts';
+import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata.ts';
 
 export type { AgentActionType, ContextCompressionState };
 
@@ -243,23 +244,13 @@ export type ActivityEndpointVisualCategory =
 /** 识别编辑器 Tab 自动补全模型（如 tab_flash_lite_preview）。 */
 export function isTabAutocompleteModel(
   modelId?: string | null,
-  extraMetadataJson?: string | null,
+  metadata?: string | ActivityMetadata,
 ): boolean {
   const normalize = (value: unknown) =>
     typeof value === 'string' ? value.trim().replace(/^models\//i, '') : '';
   if (/^tab_/i.test(normalize(modelId))) return true;
-  if (!extraMetadataJson) return false;
-  try {
-    const extra = typeof extraMetadataJson === 'string'
-      ? JSON.parse(extraMetadataJson)
-      : extraMetadataJson;
-    if (extra && typeof extra === 'object') {
-      return /^tab_/i.test(normalize((extra as Record<string, unknown>).requested_model_id));
-    }
-  } catch {
-    // ignore invalid metadata
-  }
-  return false;
+  const extra = typeof metadata === 'string' ? parseActivityExtraMetadata(metadata) : metadata;
+  return /^tab_/i.test(normalize(extra?.requested_model_id));
 }
 
 /**
@@ -272,14 +263,14 @@ export function resolveEndpointVisualCategory(log: {
   compression_state?: string | null;
   tool_call_name?: string | null;
   extra_metadata_json?: string | null;
-}): ActivityEndpointVisualCategory {
+}, extra = parseActivityExtraMetadata(log.extra_metadata_json)): ActivityEndpointVisualCategory {
   const state = parseCompressionState(log.compression_state);
   if (state !== 'none' && state !== 'compressed') return state;
 
   const action = classifyAgentAction(log.tool_call_name);
   if (action !== 'chat_response') return action;
 
-  if (isTabAutocompleteModel(log.model_id, log.extra_metadata_json)) {
+  if (isTabAutocompleteModel(log.model_id, extra)) {
     return 'code_edit';
   }
 
@@ -302,17 +293,11 @@ export function resolveEndpointPhaseLabel(
     tool_call_name?: string | null;
     extra_metadata_json?: string | null;
   },
-  isEnglish = false
+  isEnglish = false,
+  extra = parseActivityExtraMetadata(log.extra_metadata_json),
 ): string {
   const state = parseCompressionState(log.compression_state);
-  let isSecondReview = false;
-  if (state === 'agent_monitoring' && log.extra_metadata_json) {
-    try {
-      isSecondReview = JSON.parse(log.extra_metadata_json)?.is_second_review === true;
-    } catch {
-      // ignore invalid metadata
-    }
-  }
+  const isSecondReview = state === 'agent_monitoring' && extra?.is_second_review === true;
   const auxLabel = resolveAuxiliaryActionLabel(state, isEnglish, isSecondReview);
   if (auxLabel) return auxLabel;
 
@@ -320,7 +305,7 @@ export function resolveEndpointPhaseLabel(
     return resolveToolActionLabel(log.tool_call_name, isEnglish);
   }
 
-  if (isTabAutocompleteModel(log.model_id, log.extra_metadata_json)) {
+  if (isTabAutocompleteModel(log.model_id, extra)) {
     return isEnglish ? 'Tab Autocomplete' : 'Tab 补全';
   }
 

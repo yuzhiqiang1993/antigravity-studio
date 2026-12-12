@@ -3,6 +3,7 @@ import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { TickerAttribution } from '../topology/tickerAttribution';
 import { resolveModelContextProfile } from '../model/contextWindow';
+import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail } from './displayPrivacy';
 import {
@@ -65,7 +66,7 @@ interface TickerRowParams {
   labels?: ActivityStreamLabels;
 }
 
-function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: TickerRowParams) {
+function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: TickerRowParams, extra: ActivityMetadata) {
   const statusCode = rawLog?.status_code ?? 0;
   const isCancelled = !dispatch.isPending && (
     rawLog?.error_source === 'REQUEST_CANCELLED'
@@ -98,19 +99,12 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
   const rawAuxKind = rawAuxState !== 'none' && rawAuxState !== 'compressed' ? rawAuxState : undefined;
   const isTabAutocomplete = isTabAutocompleteModel(
     rawLog?.model_id || dispatch.requestedModel || dispatch.upstreamModel,
-    rawLog?.extra_metadata_json,
+    extra,
   );
   const hasExplicitAction = Boolean(
     rawAuxKind || dispatch.actionKind || dispatch.toolCallName || rawLog?.tool_call_name || dispatch.actionLabel,
   );
-  let isSecondReview = false;
-  if (rawAuxKind === 'agent_monitoring' && rawLog?.extra_metadata_json) {
-    try {
-      isSecondReview = JSON.parse(rawLog.extra_metadata_json)?.is_second_review === true;
-    } catch {
-      // ignore invalid metadata
-    }
-  }
+  const isSecondReview = rawAuxKind === 'agent_monitoring' && extra?.is_second_review === true;
   const phaseLabel = dispatch.isPending
     ? (isTabAutocomplete && !hasExplicitAction
         ? (en ? 'Tab Autocomplete' : 'Tab 补全')
@@ -138,7 +132,7 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
     path: '/v1/generateContent',
     model_id: rawLog?.model_id || dispatch.requestedModel || dispatch.upstreamModel,
     tool_call_name: toolCallName,
-  });
+  }, extra);
   return { statusCode, statusTone, statusText, mainTime, millisPart, phaseLabel, visualCategory };
 }
 
@@ -193,9 +187,10 @@ function resolveTickerMetrics(
   { dispatch, rawLog, en, modelConfig, officialCatalog }: TickerRowParams,
   upstreamModel: string,
   purpose: ActivityPurposeDetail | null,
+  extra: ActivityMetadata,
 ) {
   const compressionMetrics = rawLog ? activityCompressionMetrics(rawLog, en, purpose) : null;
-  const cost = rawLog ? activityCost(rawLog, en) : null;
+  const cost = rawLog ? activityCost(rawLog, en, extra) : null;
 
   const tokenTooltip = [
     dispatch.inputTokens != null && dispatch.inputTokens > 0
@@ -240,7 +235,7 @@ function resolveTickerMetrics(
       dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0
         ? dispatch.isPending || !rawLog
           ? true
-          : isActivitySpeedEstimated(rawLog)
+          : isActivitySpeedEstimated(rawLog, extra)
         : false,
     speedUnmeasurableReason: rawLog?.speed_unmeasurable_reason?.trim() || null,
     generationDurationMs:
@@ -248,7 +243,7 @@ function resolveTickerMetrics(
         ? rawLog.generation_duration_ms
         : null,
     firstChunkTokens: rawLog?.first_chunk_performance_tokens ?? null,
-    endToEndTps: rawLog ? activityThroughputTps(rawLog) : null,
+    endToEndTps: rawLog ? activityThroughputTps(rawLog, extra) : null,
     costLabel: cost?.label || null,
     costTooltip: cost?.tooltip,
   };
@@ -260,12 +255,13 @@ export function buildStreamRowFromTickerDispatch(params: TickerRowParams): Activ
     return buildStreamRowFromActivityLog({ ...params, log: rawLog, isPrivacyMode: params.isPrivacyMode ?? false });
   }
 
-  const purpose = rawLog ? parseActivityPurposeDetail(rawLog) : null;
+  const extra = parseActivityExtraMetadata(rawLog?.extra_metadata_json);
+  const purpose = rawLog ? parseActivityPurposeDetail(rawLog, extra) : null;
   const upstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '').replace(/^models\//i, '').trim();
   return {
     id: dispatch.id,
-    ...resolveTickerStatus(params),
-    actionTarget: extractActionTarget(rawLog) || dispatch.actionTarget || null,
+    ...resolveTickerStatus(params, extra),
+    actionTarget: extractActionTarget(rawLog, extra) || dispatch.actionTarget || null,
     retryCount: rawLog?.retry_count || 0,
     checkpointIndex: rawLog?.checkpoint_index,
     isCompressionTask: (rawLog?.compression_state || '').trim().toLowerCase() === 'compression_task',
@@ -280,7 +276,7 @@ export function buildStreamRowFromTickerDispatch(params: TickerRowParams): Activ
     },
     upstreamModel: upstreamModel || undefined,
     ...resolveTickerRoute(params),
-    ...resolveTickerMetrics(params, upstreamModel, purpose),
+    ...resolveTickerMetrics(params, upstreamModel, purpose, extra),
 
     errorMessage: rawLog?.error_message,
   };
