@@ -1,9 +1,8 @@
 import type { useTrendGeometry } from './useTrendGeometry';
-import type { BadgeLayout } from './useAnimatedPlotPoints';
 import React from 'react';
 import type { DailyUsageBucket } from '../../../types/ipc';
 import { formatTokens, formatUsageAxisLabel } from '../../../domain/usage/usageNumberFormatter';
-import { type PlotPoint } from '../../../domain/usage/chartGeometry';
+import type { BadgeLayout, PlotPoint } from '../../../domain/usage/chartGeometry';
 import {
   VIEW_H,
   PLOT_LEFT,
