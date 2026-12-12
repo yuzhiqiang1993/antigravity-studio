@@ -68,50 +68,19 @@ func discoverListeningPorts(ctx context.Context, goos string, pid int, run probe
 	type ownership struct{ target, other bool }
 	owners := make(map[int]ownership)
 	var order []int
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		var address, owner, family string
-		if goos == "windows" {
-			if len(fields) != 5 || !strings.EqualFold(fields[0], "TCP") || !strings.EqualFold(fields[3], "LISTENING") {
-				continue
-			}
-			address, owner = fields[1], fields[4]
-		} else {
-			if len(fields) < 9 || fields[len(fields)-3] != "TCP" || fields[len(fields)-1] != "(LISTEN)" {
-				continue
-			}
-			address, owner, family = fields[len(fields)-2], fields[1], fields[4]
-		}
-		if _, err := strconv.Atoi(owner); err != nil || owner == "0" {
+	for line := range strings.Lines(string(out)) {
+		listener, ok := parseListeningSocket(goos, line)
+		if !ok {
 			continue
 		}
-		host, portString, err := net.SplitHostPort(address)
-		if err != nil {
-			continue
-		}
-		port, err := strconv.Atoi(portString)
-		if err != nil || port <= 0 || port > 65535 {
-			continue
-		}
-		ipv4 := (goos == "windows" || family == "IPv4") && (host == "127.0.0.1" || host == "0.0.0.0" || (goos != "windows" && host == "*"))
-		// An IPv6 wildcard may also accept IPv4; its v6-only setting is not
-		// reported here. It is never positive evidence, but can be a conflict.
-		ip := net.ParseIP(host)
-		mappedIPv4 := strings.Contains(host, ":") && ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv4zero))
-		ipv6Wildcard := (goos == "windows" || family == "IPv6") && (host == "::" || mappedIPv4 || (goos != "windows" && host == "*" && family == "IPv6"))
-		if !ipv4 && !ipv6Wildcard {
-			continue
-		}
-		entry := owners[port]
-		if owner == pidStr && ipv4 {
-			if !entry.target {
-				order = append(order, port)
-			}
-			entry.target = true
-		} else if owner != pidStr {
+		entry := owners[listener.port]
+		if listener.owner != pidStr {
 			entry.other = true
+		} else if listener.ipv4 && !entry.target {
+			order = append(order, listener.port)
+			entry.target = true
 		}
-		owners[port] = entry
+		owners[listener.port] = entry
 	}
 	var ports []int
 	for _, port := range order {
@@ -120,6 +89,53 @@ func discoverListeningPorts(ctx context.Context, goos string, pid int, run probe
 		}
 	}
 	return ports, nil
+}
+
+type listeningSocket struct {
+	port  int
+	owner string
+	ipv4  bool
+}
+
+// 仅接纳能覆盖 IPv4 回环的监听或可能与其冲突的 IPv6 监听。
+func parseListeningSocket(goos, line string) (listeningSocket, bool) {
+	fields := strings.Fields(line)
+	windows := goos == "windows"
+	var address, owner, family string
+	if windows {
+		if len(fields) != 5 || !strings.EqualFold(fields[0], "TCP") || !strings.EqualFold(fields[3], "LISTENING") {
+			return listeningSocket{}, false
+		}
+		address, owner = fields[1], fields[4]
+	} else {
+		if len(fields) < 9 || fields[len(fields)-3] != "TCP" || fields[len(fields)-1] != "(LISTEN)" {
+			return listeningSocket{}, false
+		}
+		address, owner, family = fields[len(fields)-2], fields[1], fields[4]
+	}
+	if _, err := strconv.Atoi(owner); err != nil || owner == "0" {
+		return listeningSocket{}, false
+	}
+	host, portString, err := net.SplitHostPort(address)
+	if err != nil {
+		return listeningSocket{}, false
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil || port <= 0 || port > 65535 {
+		return listeningSocket{}, false
+	}
+	wildcard := !windows && host == "*"
+	if (windows || family == "IPv4") && (host == "127.0.0.1" || host == "0.0.0.0" || wildcard) {
+		return listeningSocket{port: port, owner: owner, ipv4: true}, true
+	}
+
+	// 无法从输出确认 v6-only，通配或映射地址只作冲突证据。
+	if !windows && family != "IPv6" {
+		return listeningSocket{}, false
+	}
+	ip := net.ParseIP(host)
+	mappedIPv4 := strings.Contains(host, ":") && ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv4zero))
+	return listeningSocket{port: port, owner: owner}, host == "::" || wildcard || mappedIPv4
 }
 
 func portDiscoveryTool(goos string) string {
