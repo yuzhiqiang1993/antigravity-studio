@@ -21,7 +21,7 @@ import {
   normalizedDisplayGroups,
   resolveAccountTier,
 } from '../../../domain/quota/types';
-import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
+import { representativeQuotaWindows } from '../../../domain/quota/quotaBuckets';
 import { countAvailableBankedResets } from '../../../domain/quota/bankedResetUtils';
 import {
   accountCapabilities,
@@ -286,8 +286,7 @@ function useCardQuotaPresentation(
   const allFeatures = useMemo(() => extractFeatureCapabilities(quotaSnapshot), [quotaSnapshot]);
   const features = useMemo(() => allFeatures.filter((f) => f.family === currentFamily), [allFeatures, currentFamily]);
 
-  const fiveHour = lowestQuota(familyQuotaBuckets(groups, currentFamily, '5h'));
-  const weekly = lowestQuota(familyQuotaBuckets(groups, currentFamily, 'weekly'));
+  const { fiveHour, weekly } = representativeQuotaWindows(groups, currentFamily);
 
   const diagnosis = state.isDebugMode
     ? calculateAccountDiagnosis(state.quotaRefreshFailed ? null : quotaSnapshot, currentFamily, Math.floor(Date.now() / 1000))

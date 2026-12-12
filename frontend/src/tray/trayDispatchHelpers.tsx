@@ -1,6 +1,6 @@
 import React from 'react';
-import { familyQuotaBuckets, lowestQuota } from '../domain/quota/quotaBuckets';
-import { quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
+import { representativeQuotaWindows } from '../domain/quota/quotaBuckets';
+import { normalizedDisplayGroups, quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
@@ -69,9 +69,7 @@ export function buildAccountQuotaDisplay(
     return { text: copy.dispatch.pendingFetch, tone: 'muted' };
   }
 
-  const groups = quotaSnap.groups ?? [];
-  const fiveHour = lowestQuota(familyQuotaBuckets(groups, repFamily, '5h'));
-  const weekly = lowestQuota(familyQuotaBuckets(groups, repFamily, 'weekly'));
+  const { fiveHour, weekly } = representativeQuotaWindows(normalizedDisplayGroups(quotaSnap), repFamily);
 
   const parts: string[] = [];
   let minPct = 100;

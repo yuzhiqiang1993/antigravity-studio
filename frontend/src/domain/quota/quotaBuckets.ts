@@ -14,16 +14,23 @@ export function lowestQuota(slots: ModelQuotaInfo[]): ModelQuotaInfo | null {
 
 /** 同族可能有多个分组；卡片与评分必须查看全部真实窗口。 */
 export function familyQuotaBuckets(groups: QuotaGroup[], family: string, window: '5h' | 'weekly'): ModelQuotaInfo[] {
-  const buckets = groups
-    .filter((group) => (group.family || '').toLowerCase() === family)
-    .flatMap((group) => group.buckets || [])
-    .filter((bucket) => !bucket.disabled && bucket.window === window);
-  if (window !== '5h') return buckets;
+  const buckets: ModelQuotaInfo[] = [];
   // 与 Go FamilyFiveHourQuotas 一致，同 ID 保留首项；weekly 不去重。
-  const seen = new Set<string>();
-  return buckets.filter((bucket) => {
-    if (seen.has(bucket.id)) return false;
-    seen.add(bucket.id);
-    return true;
-  });
+  const seen = window === '5h' ? new Set<string>() : null;
+  for (const group of groups) {
+    if ((group.family || '').toLowerCase() !== family) continue;
+    for (const bucket of group.buckets || []) {
+      if (bucket.disabled || bucket.window !== window || seen?.has(bucket.id)) continue;
+      seen?.add(bucket.id);
+      buckets.push(bucket);
+    }
+  }
+  return buckets;
+}
+
+export function representativeQuotaWindows(groups: QuotaGroup[], family: string) {
+  return {
+    fiveHour: lowestQuota(familyQuotaBuckets(groups, family, '5h')),
+    weekly: lowestQuota(familyQuotaBuckets(groups, family, 'weekly')),
+  };
 }
