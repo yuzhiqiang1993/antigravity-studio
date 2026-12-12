@@ -167,7 +167,7 @@ func (s *ResetFirstAccountSelector) SelectAccount(
 	}
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
-	sorted := SortAccountsByResetPriority(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID))
+	sorted := SortAccountsByResetPriority(accounts, quotas, family)
 
 	chosen := sorted[0]
 	host := ResolveHostAccount(accounts, dCtx)

@@ -190,6 +190,39 @@ func TestOfficialRuntimeIdentityUsesCanonicalRouting(t *testing.T) {
 	}
 }
 
+func TestBackupPreviewUsesCanonicalRuntimeFamily(t *testing.T) {
+	const runtimeID = "opaque-runtime-id"
+	host, early, late := relayTestAccount("host", true), relayTestAccount("z-early", false), relayTestAccount("a-late", false)
+	accounts := []model.AccountInfo{host, early, late}
+	quotas := make(map[string]model.AccountQuotaSnapshot)
+	for _, account := range accounts {
+		snap := relayTestQuota(account.ID, "claude", .8, .8)
+		snap.Models = []model.ModelQuotaInfo{{ID: "claude-future-high", RuntimeModelID: runtimeID}}
+		if account.ID == host.ID {
+			snap.Groups[0].Buckets[0].RemainingFraction = 0
+		}
+		if account.ID == early.ID {
+			snap.Groups[0].Buckets[0].ResetTimeEpochSeconds = new(time.Now().Add(time.Hour).Unix())
+		}
+		quotas[account.ID] = snap
+	}
+	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyResetFirst, model.StrategyFailoverRelay} {
+		t.Run(string(strategy), func(t *testing.T) {
+			p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(strategy))
+			if got := p.GetTopRelayBackupAccounts(host.ID, runtimeID); len(got) != 1 || got[0].ID != early.ID {
+				t.Errorf("preview did not prefer the earliest Claude reset: %v", accountIDs(got))
+			}
+			decision, err := p.SelectAccountWithContext(t.Context(), model.AccountDecisionContext{HostAccountID: host.ID, ModelID: runtimeID})
+			if err != nil || decision == nil || decision.SelectedAccount.ID != early.ID {
+				t.Fatalf("Claude selection did not use earliest reset: %v", err)
+			}
+			if got := p.GetTopRelayBackupAccounts(host.ID, runtimeID); len(got) != 1 || got[0].ID != late.ID {
+				t.Fatalf("preview did not exclude the serving Claude account: %v", accountIDs(got))
+			}
+		})
+	}
+}
+
 func TestRuntimeIdentityConflictIgnoresUnavailableAccounts(t *testing.T) {
 	a, b := relayTestAccount("a", true), relayTestAccount("b", false)
 	accounts := []model.AccountInfo{a, b}

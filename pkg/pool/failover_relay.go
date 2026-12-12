@@ -248,7 +248,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 	}
 
 	// 3. 主号冷却、熔断或受限时，按周重置优先级挑选备用号接力。
-	sorted := SortAccountsByResetPriority(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID))
+	sorted := SortAccountsByResetPriority(accounts, quotas, family)
 	backup := &sorted[0]
 	if hostID != "" && !dCtx.IsAuxiliaryTask {
 		s.setServingAccountLocked(hostID, family, backup.ID)
@@ -313,7 +313,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 		backups = append(backups, acc)
 	}
 	if len(backups) > 0 {
-		sorted := SortAccountsByResetPriority(backups, quotas, ResolveQuotaFamily(dCtx.ModelID))
+		sorted := SortAccountsByResetPriority(backups, quotas, family)
 		next := &sorted[0]
 		if hostID != "" && !preserveMapping && !dCtx.IsAuxiliaryTask {
 			s.setServingAccountLocked(hostID, family, next.ID)
