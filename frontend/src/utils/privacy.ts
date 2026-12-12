@@ -27,6 +27,11 @@ export function maskOverviewEmail(account: string): string {
   return maskEmail(value);
 }
 
+/** 中枢播报还会收到单段域名和已脱敏的邮箱，同一条播报可多次经过展示层。 */
+export function maskOverviewTextEmails(text: string, enabled: boolean): string {
+  return enabled ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail) : text;
+}
+
 /**
  * 根据隐私模式开关决定是否展示脱敏邮箱
  */

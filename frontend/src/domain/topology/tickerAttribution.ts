@@ -3,6 +3,7 @@ import type { ActivityLog } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
 import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy';
 import { resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
+import { maskOverviewTextEmails } from '../../utils/privacy';
 import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../activity/activityPresentation';
 import { parseActivityExtraMetadata } from '../activity/activityMetadata';
 import { activityCacheHitPercent } from '../activity/activityRow';
@@ -14,7 +15,6 @@ import {
   parseModelIdentity,
   composeModelLabel,
   isPhaseInFlight,
-  maskOverviewEmail,
   type TickerQueueItem,
   type TopologySession,
 } from './types';
@@ -209,10 +209,7 @@ export function buildTickerAttributions(
   config: ModelDisplayNameConfig | null = null,
 ): TickerAttribution[] {
   const en = language === 'en-US';
-  const mask = (text: string): string => privacy
-    ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi,
-      (email) => maskOverviewEmail(email))
-    : text;
+  const mask = (text: string) => maskOverviewTextEmails(text, privacy);
   const live = new Map<string, TopologySession>();
   for (const session of sessions) {
     if (!session.requestId) continue;
