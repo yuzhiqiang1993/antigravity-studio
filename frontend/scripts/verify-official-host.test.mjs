@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'bun:test';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { StudioApi } from '../src/ipc/bindings.ts';

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 前端验证总控脚本：
- * 自动发现 frontend/scripts/verify-*.mjs，并统一执行类型、i18n 与架构门禁，
+ * 自动发现 frontend/scripts/verify-*.mjs，并统一执行显式 any、i18n 与架构门禁，
  * 避免 package.json 手工维护超长命令链导致新增测试文件漏跑。
  */
 import fs from 'node:fs';
@@ -23,47 +23,21 @@ function run(cmd, args, label) {
   }
 }
 
-// 由 verify-pure-logic.mjs 内部显式子进程调用的脚本，跳过避免重复执行。
-const EMBEDDED_IN_PURE_LOGIC = new Set([
-  'verify-store-snapshots.test.mjs',
-  'verify-usage-presentation.test.mjs',
-]);
-
-// 直接通过 node --experimental-strip-types 执行的独立入口脚本。
-const NODE_DIRECT_SCRIPTS = new Set([
-  'verify-pure-logic.mjs',
-  'verify-account-tier.mjs',
-  'verify-account-api-debug.mjs',
-]);
-
-// 通过 node --experimental-strip-types --test 执行的纯 Node ESM 测试（兼容 node:test 原生 API）。
-const NODE_TEST_SCRIPTS = new Set([
-  'verify-refresh-token-parser.test.mjs',
-  'verify-shared-controls.test.mjs',
-  'verify-model-capabilities.test.mjs',
-  'verify-account-model-availability.test.mjs',
-  'verify-flip-grid.test.mjs',
-  'verify-topology-flight.test.mjs',
-]);
-
-const entries = fs
-  .readdirSync(__dirname)
-  .filter((fn) => fn.startsWith('verify-') && fn.endsWith('.mjs') && !EMBEDDED_IN_PURE_LOGIC.has(fn))
+const entries = fs.readdirSync(__dirname)
+  .filter((fn) => fn.startsWith('verify-') && fn.endsWith('.mjs'))
   .sort();
 
 const nodeDirect = [];
 const nodeTest = [];
 const bunTest = [];
 
+// 测试文件按自身导入的运行器分组，避免在这里再维护一份文件名清单。
 for (const fn of entries) {
   const rel = path.join('scripts', fn);
-  if (NODE_DIRECT_SCRIPTS.has(fn)) {
-    nodeDirect.push(rel);
-  } else if (NODE_TEST_SCRIPTS.has(fn)) {
-    nodeTest.push(rel);
-  } else {
-    bunTest.push(rel);
-  }
+  const source = fs.readFileSync(path.join(__dirname, fn), 'utf8');
+  if (/\bfrom\s*['"]bun:test['"]/.test(source)) bunTest.push(rel);
+  else if (/\bfrom\s*['"]node:test['"]/.test(source)) nodeTest.push(rel);
+  else nodeDirect.push(rel);
 }
 
 console.log(
@@ -80,8 +54,8 @@ if (nodeTest.length > 0) {
   run('node', ['--experimental-strip-types', '--test', ...nodeTest], 'node:test suite');
 }
 
-for (const file of bunTest) {
-  run('bun', ['test', file], file);
+if (bunTest.length > 0) {
+  run('bun', ['test', '--isolate', ...bunTest], 'bun:test suite');
 }
 
 run('node', ['--experimental-strip-types', 'scripts/check-i18n.mjs'], 'check-i18n');
