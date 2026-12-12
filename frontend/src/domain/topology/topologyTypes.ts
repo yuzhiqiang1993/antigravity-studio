@@ -62,6 +62,7 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
     .trim()
     .toLowerCase();
   if (!value) return null;
+  if (value === 'app' || value === 'extension' || value === 'cli' || value === 'ide') return value;
 
   const words = value.split(/[^a-z0-9]+/).filter(Boolean);
   const wordSet = new Set(words);
@@ -76,7 +77,6 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
 
   // App：Antigravity App 桌面端
   if (
-    value === 'app' ||
     value === 'antigravity' ||
     value === 'standalone_app' ||
     value.includes('antigravity app') ||
@@ -87,7 +87,6 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
   }
   // Extension：VS Code 插件（含 Cockpit）
   if (
-    value === 'extension' ||
     value.includes('vscode') ||
     value.includes('vs code') ||
     value.includes('vs-code') ||
@@ -99,10 +98,9 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
   }
 
   // CLI
-  if (value === 'cli' || hasWord('cli') || value.startsWith('agy')) return 'cli';
+  if (hasWord('cli') || value.startsWith('agy')) return 'cli';
   // IDE：Antigravity IDE（含 codeium UA 特征）
   if (
-    value === 'ide' ||
     value === 'antigravity_ide' ||
     hasWord('ide') ||
     value.includes('codeium')
