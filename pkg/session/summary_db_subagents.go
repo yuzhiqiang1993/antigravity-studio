@@ -190,7 +190,7 @@ func LoadMergedSummaryStatesWithCapabilities(rootDirs []string) (map[string]Summ
 		if rootDir == "" {
 			continue
 		}
-		rows, colPresent, ok := readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, "conversation_summaries.db"))
+		rows, colPresent, ok := readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, summaryDBName))
 		if !ok {
 			continue
 		}
