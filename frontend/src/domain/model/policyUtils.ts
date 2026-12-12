@@ -104,13 +104,13 @@ export function defaultForCustomModel(
   };
 
   if (contextWindow === undefined || contextWindow === null) return base;
-  return resolveEffectivePolicy(base, contextWindow, boundedOutput) ?? base;
+  return resolveEffectivePolicy(base, contextWindow, outputTokenLimit ?? boundedOutput) ?? base;
 }
 
 /**
  * 收敛压缩策略至物理上下文边界。
  *
- * 依次把容量上限压到「上下文 - 预留」，把输出预留压到容量内，把预备线压到「容量 - 预留」。
+ * 主模型输出从物理窗口扣除，摘要预留只限制压缩预备线。
  * 任一步无法收敛时返回 null，由调用方回落默认策略。
  */
 export function resolveEffectivePolicy(
@@ -120,13 +120,11 @@ export function resolveEffectivePolicy(
 ): ModelCompressionPolicy | null {
   if (!Number.isFinite(contextWindow) || contextWindow <= 0) return null;
 
-  const resolvedLimit = Math.min(policy.max_token_limit, Math.max(contextWindow - effectiveOutput, 1));
+  if (!Number.isFinite(effectiveOutput) || effectiveOutput <= 0) return null;
+  const resolvedLimit = Math.min(policy.max_token_limit, contextWindow - effectiveOutput);
   if (resolvedLimit < 2) return null;
 
-  const resolvedOutput = Math.max(
-    Math.min(Math.min(policy.max_output_tokens, effectiveOutput), resolvedLimit - 1),
-    0,
-  );
+  const resolvedOutput = Math.min(policy.max_output_tokens, effectiveOutput, resolvedLimit - 1);
   if (resolvedOutput <= 0) return null;
 
   const resolvedThreshold = Math.min(policy.token_threshold, resolvedLimit - resolvedOutput);

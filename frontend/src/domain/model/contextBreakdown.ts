@@ -1,5 +1,5 @@
 import type { ContextBreakdown } from '../../types/ipc';
-import type { ContextLimitKind, ModelContextProfile } from './contextWindow';
+import { fromEffectiveContextProfile, type ContextLimitKind, type ModelContextProfile } from './contextWindow';
 
 export interface ContextCategoryItem {
   key: 'system_prompt' | 'tools' | 'messages' | 'mcp' | 'skills';
@@ -55,6 +55,17 @@ export function parseContextBreakdownFromMetadata(
     // 忽略解析异常
   }
   return null;
+}
+
+/** 已完成请求使用当时的工作窗口，缺少快照的旧日志才按当前模型回退。 */
+export function recordedContextProfile(breakdown: ContextBreakdown | null) {
+  if (!breakdown || !(breakdown.context_limit > 0)) return null;
+  return fromEffectiveContextProfile({
+    working_limit: breakdown.context_limit,
+    physical_limit: breakdown.physical_context_limit,
+    compression_threshold: breakdown.compression_threshold,
+    limit_kind: breakdown.limit_kind,
+  });
 }
 
 function resolveUsageLimits(

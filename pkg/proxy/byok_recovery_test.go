@@ -79,28 +79,41 @@ func TestBYOKAdaptiveStripUnsupportedOptionalParameters(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	cfgStore, _, _, server := newSandboxServer(t)
+	cfgStore, _, activities, server := newSandboxServer(t)
 	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
 	port := startProxy(t, server)
 
 	reqPayload := `{"model":"studio-custom-model","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`
+	headers := map[string]string{"X-Antigravity-Session-Id": "direct"}
 
 	// 第 1 次请求：触发上游 400 -> 自动剥离 reasoning_effort 并重试成功（共消耗 2 次上游调用）
-	resp1, raw1 := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, nil)
+	resp1, raw1 := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, headers)
 	if resp1.StatusCode != http.StatusOK || !strings.Contains(string(raw1), "ok-call-2") {
 		t.Fatalf("first request status=%d body=%s", resp1.StatusCode, raw1)
 	}
 	if got := upstreamCalls.Load(); got != 2 {
 		t.Fatalf("upstream calls after first request = %d, want 2", got)
 	}
+	first := waitActivity(t, activities, func(item model.ActivityLog) bool { return item.StatusCode == 200 })
+	if first.RetryCount != 1 || first.ExtraMetadataJSON == nil || !strings.Contains(*first.ExtraMetadataJSON, `"retry_reasons":["unsupported_parameters"]`) {
+		t.Fatalf("missing BYOK retry: count=%d metadata=%v", first.RetryCount, first.ExtraMetadataJSON)
+	}
+	if first.CacheReadTokens != nil || first.TotalTokens == nil || *first.TotalTokens != 8 {
+		t.Fatalf("unreported cache reads or duplicated usage: %+v", first)
+	}
 
 	// 第 2 次请求：命中内存缓存，预先剥离 reasoning_effort，仅消耗 1 次上游调用直接成功
-	resp2, raw2 := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, nil)
+	resp2, raw2 := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, headers)
 	if resp2.StatusCode != http.StatusOK || !strings.Contains(string(raw2), "ok-call-3") {
 		t.Fatalf("second request status=%d body=%s", resp2.StatusCode, raw2)
 	}
 	if got := upstreamCalls.Load(); got != 3 {
 		t.Fatalf("upstream calls after second request = %d, want 3", got)
+	}
+	second := waitActivity(t, activities, func(item model.ActivityLog) bool { return item.StatusCode == 200 && item.ID != first.ID })
+	if second.RetryCount != 0 || second.ExtraMetadataJSON == nil || strings.Contains(*second.ExtraMetadataJSON, "retry_reasons") ||
+		!strings.Contains(*second.ExtraMetadataJSON, `"matched":1`) {
+		t.Fatalf("cached parameter removal should preserve the direct prefix without retry: %+v", second)
 	}
 }
 

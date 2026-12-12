@@ -348,7 +348,7 @@ func TestBYOKUnofferedToolLocalGuardStreamAndNonStream(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	cfgStore, _, _, server := newSandboxServer(t)
+	cfgStore, _, activities, server := newSandboxServer(t)
 	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "deepseek-chat")
 	port := startProxy(t, server)
 
@@ -420,6 +420,27 @@ func TestBYOKUnofferedToolLocalGuardStreamAndNonStream(t *testing.T) {
 	if !strings.Contains(string(rawLoop), "已停止自动纠偏") || upstreamCalls.Load()-before != 3 {
 		t.Fatalf("expected stop after 3 attempts, calls=%d body=%s", upstreamCalls.Load()-before, rawLoop)
 	}
+	for session, retries := range map[string]int{"guard-sess": 1, "guard-sess-ns": 1, "guard-sess-loop": 2} {
+		row := waitActivity(t, activities, func(log model.ActivityLog) bool {
+			return log.SessionID != nil && *log.SessionID == session && log.StatusCode != 0 && log.RetryCount > 0
+		})
+		var meta struct {
+			Byok struct {
+				Posts       int             `json:"post_attempts"`
+				Generations int             `json:"generations"`
+				Reasons     []string        `json:"retry_reasons"`
+				Prefix      json.RawMessage `json:"prefix"`
+			} `json:"byok_diagnostics"`
+		}
+		if row.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*row.ExtraMetadataJSON), &meta) != nil {
+			t.Fatal("missing tool correction metadata")
+		}
+		d := meta.Byok
+		if row.RetryCount != retries || d.Posts != retries+1 || d.Generations != d.Posts || len(d.Reasons) != retries ||
+			d.Reasons[0] != "tool_correction" || len(d.Prefix) == 0 || strings.Contains(string(d.Prefix), "read_file") {
+			t.Fatalf("unexpected guard diagnostics: %+v", d)
+		}
+	}
 }
 
 func TestBYOKToolCatalogCommitsOnlySuccessfulSessionTurns(t *testing.T) {
@@ -489,7 +510,7 @@ func TestBYOKAnthropicKeepsCurrentSystemAndTools(t *testing.T) {
 		_, _ = io.WriteString(w, `{"type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`)
 	}))
 	defer upstream.Close()
-	cfg, _, _, server := newSandboxServer(t)
+	cfg, _, activities, server := newSandboxServer(t)
 	configureProvider(t, cfg, model.ProtocolAnthropicMessages, upstream.URL, "claude")
 	url := proxyURL(startProxy(t, server), "/v1internal:generateContent")
 	for _, tool := range []string{"enter_plan_mode", "read_file"} {
@@ -507,5 +528,11 @@ func TestBYOKAnthropicKeepsCurrentSystemAndTools(t *testing.T) {
 		default:
 			t.Fatal("missing upstream request")
 		}
+	}
+	row := waitActivity(t, activities, func(l model.ActivityLog) bool {
+		return l.ExtraMetadataJSON != nil && strings.Contains(*l.ExtraMetadataJSON, `"system_changed":true`)
+	})
+	if !strings.Contains(*row.ExtraMetadataJSON, `"tools_changed":true`) || !strings.Contains(*row.ExtraMetadataJSON, `"matched":1`) {
+		t.Fatalf("unexpected Anthropic diagnostics: %s", *row.ExtraMetadataJSON)
 	}
 }

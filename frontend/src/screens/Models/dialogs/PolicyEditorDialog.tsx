@@ -9,7 +9,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, Gauge, RotateCw } from 'lucide-react';
 import { type I18nDictionary } from '../../../i18n';
 import { fillTemplate } from '../../../i18n/interpolate';
-import { formatTokenDisplay } from '../../../domain/model/providerUtils';
+import { formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
 import {
   cleanModelDisplayName, hasCompressionPolicyChanged, PRESET_TABS,
 } from '../../../domain/model/policyUtils';
@@ -116,7 +116,7 @@ function renderPolicyActions(
           <div className="flex items-center gap-1.5">
             <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
             <span
-              className="truncate text-[12px]"
+              className="text-[12px] leading-relaxed"
               style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
               title={validationError}
             >
@@ -279,9 +279,11 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = (props) => 
         </div>
       }
       subtitle={
-        contextWindow !== undefined && contextWindow !== null
+        contextWindow != null && inputs.safeLimit !== null
           ? fillTemplate(s.policyModelContext, {
-              context: formatTokenDisplay(contextWindow, s.commonNotSet),
+              context: formatCommaNumber(contextWindow),
+              output: formatCommaNumber(inputs.plannerOutput),
+              available: formatCommaNumber(inputs.safeLimit),
             })
           : undefined
       }
@@ -320,6 +322,12 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = (props) => 
       </div>
 
       {renderPolicyFields(props, inputs, values, validation, changes)}
+
+      {isCustomModel && (
+        <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          {s.policyCliGatewayHelp}
+        </p>
+      )}
 
       <CapacityBarCard
         threshold={displayThreshold}

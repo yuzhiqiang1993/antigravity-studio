@@ -1,7 +1,7 @@
 import type { I18nDictionary } from '../../../i18n';
 import { resolveModelBrand } from '../components/ModelBrand';
 import { resolveGroupCatalogPolicy, resolveGroupPolicy, isGroupDisabled } from '../../../domain/model/grouping';
-import { defaultForCustomModel, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
+import { defaultForCustomModel, resolveEffectivePolicy, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
@@ -139,8 +139,10 @@ export function createCustomCardState(
   const reasoningLevels = resolveCustomReasoningLevels(model);
 
   const contextLimit = model.token_limits?.context_window ?? model.token_limits?.input_token_limit ?? null;
-  const effectivePolicy =
-    params.policy ?? defaultForCustomModel(contextLimit, model.token_limits?.output_token_limit ?? null);
+  const output = model.token_limits?.output_token_limit;
+  const policy = params.policy ?? defaultForCustomModel(contextLimit, output);
+  const effectivePolicy = contextLimit && policy.enabled
+    ? resolveEffectivePolicy(policy, contextLimit, output ?? policy.max_output_tokens) : policy;
 
   return {
     title: modelTitle,
@@ -158,7 +160,7 @@ export function createCustomCardState(
     onDelete: params.onDeleteModel,
     contextLimitText: formatTokenDisplay(contextLimit, s.commonNotSet),
     contextTokens: contextLimit ?? null,
-    effectiveContextTokens: effectivePolicy.max_token_limit ?? null,
+    effectiveContextTokens: effectivePolicy?.max_token_limit ?? null,
     outputLimitText: model.token_limits?.output_token_limit
       ? formatTokenDisplay(model.token_limits.output_token_limit, s.commonNotSet)
       : null,
@@ -167,7 +169,7 @@ export function createCustomCardState(
     supportsReasoning:
       (model.capabilities?.reasoning?.supported ?? false) || reasoningLevels.length > 0,
     reasoningVariants: reasoningLevels,
-    compressionLabel: formatTokenDisplay(effectivePolicy.max_token_limit, s.commonNotSet),
+    compressionLabel: formatTokenDisplay(effectivePolicy?.max_token_limit, s.commonNotSet),
     isCompressionCustom: params.hasPolicy,
     onEditCompressionPolicy: params.onEditPolicy,
     onOpenVisionDetail: params.onOpenVisionDetail,

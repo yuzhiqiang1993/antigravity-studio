@@ -246,17 +246,20 @@ func resolvePolicyBounds(policy *model.ModelCompressionPolicy, physicalLimit int
 		}
 		return ModelContextProfile{}
 	}
+	var capacity *int64
 	if physicalLimit > 0 {
-		capLimit := physicalLimit
-		if eff := model.ResolveEffectiveCompressionPolicy(policy, &capLimit, outputLimit); eff != nil && eff.MaxTokenLimit > 0 {
-			return ModelContextProfile{
-				WorkingLimitConfirmed: true,
-				WorkingLimit:          eff.MaxTokenLimit,
-				PhysicalLimit:         physicalLimit,
-				CompressionThreshold:  eff.TokenThreshold,
-				LimitKind:             kind,
-			}
+		capacity = &physicalLimit
+	}
+	if eff := model.ResolveEffectiveCompressionPolicy(policy, capacity, outputLimit); eff != nil {
+		return ModelContextProfile{
+			WorkingLimitConfirmed: true,
+			WorkingLimit:          eff.MaxTokenLimit,
+			PhysicalLimit:         physicalLimit,
+			CompressionThreshold:  eff.TokenThreshold,
+			LimitKind:             kind,
 		}
+	}
+	if physicalLimit > 0 {
 		return ModelContextProfile{
 			WorkingLimit:  physicalLimit,
 			PhysicalLimit: physicalLimit,

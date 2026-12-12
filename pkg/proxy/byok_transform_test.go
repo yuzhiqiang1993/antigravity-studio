@@ -254,7 +254,7 @@ func TestBYOKStripCacheAfterRetry(t *testing.T) {
 	for _, status := range []int{0, 400, 429, 500, 200} {
 		original := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(rejection))}
 		calls := 0
-		resp, _ := s.executeBYOKWithRetries(httptest.NewRequest(http.MethodPost, "/", nil), original, body, &byok.BYOKRoute{Provider: provider}, "m", "", "", func(next []byte) (*http.Response, *byokSendError) {
+		resp, _ := s.executeBYOKWithRetries(httptest.NewRequest(http.MethodPost, "/", nil), original, body, &byok.BYOKRoute{Provider: provider}, "m", "", "", func(next []byte, _ string) (*http.Response, *byokSendError) {
 			calls++
 			checkUnchanged(provider, body)
 			if string(next) != `{"store":false,"temperature":0.7}` {

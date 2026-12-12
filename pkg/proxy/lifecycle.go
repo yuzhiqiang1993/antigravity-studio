@@ -80,6 +80,9 @@ func (s *Server) resolveRequestSessionContext(
 	}
 	if !purposeOverridden {
 		purpose = requestctx.DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
+		if isCLIGeminiGateway(r) && isGatewayCheckpoint(bodyBytes) {
+			purpose = requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressionTask, PurposeSubtype: gatewayCheckpointSubtype}
+		}
 	}
 	compressionState := purpose.CompressionState
 	isAuxTask := requestctx.IsAuxiliaryTask(compressionState) || requestctx.IsBackgroundNonAgentRequest(bodyBytes)
@@ -176,6 +179,7 @@ type terminalActivityParams struct {
 	Identity            *model.ActivityModelIdentity
 	ByokProviderName    string
 	ByokRelayCategory   string
+	ByokDiagnostics     *byokDiagnostics
 	StatusCode          int
 	Metrics             *sse.SSEMetrics
 	UsageComplete       bool
@@ -380,6 +384,10 @@ func buildTerminalActivityLog(p terminalActivityParams, metaMap map[string]any) 
 	state := string(p.Session.CompressionState)
 	finalLog.CompressionState = &state
 	applyActivityMetrics(finalLog, p.Metrics)
+	// BYOK 未返回缓存用量时保留未知，避免把缺报计入命中率分母。
+	if p.ByokDiagnostics != nil && p.Metrics != nil && (p.Metrics.UpstreamUsage == nil || p.Metrics.UpstreamUsage.CacheReadTokens == nil) {
+		finalLog.CacheReadTokens = nil
+	}
 	if p.RecordedTTFT > 0 && finalLog.FirstTokenMs == nil {
 		ttft := p.RecordedTTFT
 		finalLog.FirstTokenMs = &ttft
@@ -514,13 +522,16 @@ func (s *Server) terminalActivityMetadata(p terminalActivityParams) map[string]a
 		if p.Metrics.OutputText != "" {
 			requestctx.ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
 		}
-		if ctxTokens := int64(p.Metrics.InputTokens) + int64(p.Metrics.CacheReadTokens) + int64(p.Metrics.CacheWriteTokens); ctxTokens > 0 {
+		if ctxTokens := p.Metrics.ContextTokens(); ctxTokens > 0 {
 			if cb := requestctx.BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
 				metaMap["context_breakdown"] = cb
 			}
 		}
 	}
 	if !p.IsOfficial {
+		if d := p.ByokDiagnostics; d != nil && d.PostAttempts > 0 {
+			metaMap["byok_diagnostics"] = d
+		}
 		if p.ByokProviderName != "" {
 			metaMap["relay_category"] = p.ByokRelayCategory
 		}

@@ -47,6 +47,8 @@ func safeResponseID(id string) string {
 
 // GeminiStreamEncoder 把中立分片编码为 Gemini 协议 SSE 帧。
 type GeminiStreamEncoder struct {
+	// JSONOnly 用于按 Gemini JSON 逐帧解码的宿主，额外的 [DONE] 会令已完成的调用报错。
+	JSONOnly bool
 	// cloudCode 为 true 时（/v1internal 路径）输出 {"response": {...}} 信封。
 	cloudCode    bool
 	modelVersion string
@@ -195,7 +197,7 @@ func (e *GeminiStreamEncoder) Finish() []string {
 		payload["usageMetadata"] = geminiUsageMetadata(e.usage)
 	}
 	frames = append(frames, e.sse(payload))
-	if !e.cloudCode {
+	if !e.cloudCode && !e.JSONOnly {
 		frames = append(frames, "data: [DONE]\n\n")
 	}
 	e.finished = true

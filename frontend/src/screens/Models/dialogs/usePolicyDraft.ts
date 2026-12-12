@@ -7,6 +7,7 @@ import {
   detectPresetTab, MAX_TOKEN_VALUE,
   parseTokenOrSuffix,
   PRESET_TABS,
+  resolveEffectivePolicy,
   resolveThresholdSliderBounds,
 } from '../../../domain/model/policyUtils';
 import type {
@@ -32,13 +33,16 @@ export function usePolicyInputs(props: PolicyEditorDialogProps) {
   const { initialPolicy, defaultPolicy, contextWindow, outputTokenLimit } = props;
 
   const { s } = useTranslation();
-  const resolvedDefault = useMemo(
-    () =>
-      defaultPolicy ??
-      defaultForCustomModel(contextWindow ?? null, Math.min(16_384, outputTokenLimit ?? 16_384)),
+  const base = useMemo(
+    () => defaultPolicy ?? defaultForCustomModel(contextWindow, outputTokenLimit),
     [defaultPolicy, contextWindow, outputTokenLimit],
   );
-
+  const plannerOutput = outputTokenLimit ?? base.max_output_tokens;
+  const safeLimit = contextWindow == null ? null : Math.max(0, contextWindow - plannerOutput);
+  const resolvedDefault = useMemo(
+    () => contextWindow && base.enabled ? resolveEffectivePolicy(base, contextWindow, plannerOutput) ?? base : base,
+    [base, contextWindow, plannerOutput],
+  );
   const safeOutputReserve = resolvedDefault.max_output_tokens;
 
   const [selectedTab, setSelectedTab] = useState<PolicyPresetTab>(() =>
@@ -61,7 +65,7 @@ export function usePolicyInputs(props: PolicyEditorDialogProps) {
   const isCustomMode = selectedTab === 'CUSTOM';
 
   return {
-    s, resolvedDefault, safeOutputReserve, selectedTab, setSelectedTab, limitMode,
+    s, resolvedDefault, safeOutputReserve, plannerOutput, safeLimit, selectedTab, setSelectedTab, limitMode,
     setLimitMode, thresholdMode, setThresholdMode, maxLimitText, setMaxLimitText,
     thresholdText, setThresholdText, isDefaultMode, isCustomMode,
   };
@@ -135,27 +139,24 @@ export function usePolicyValidation(
   values: ReturnType<typeof usePolicyValues>,
 ) {
   const { contextWindow } = props;
-  const { s, safeOutputReserve, limitMode, thresholdMode, isDefaultMode } = inputs;
+  const { s, safeOutputReserve, plannerOutput, safeLimit, limitMode, thresholdMode, isDefaultMode } = inputs;
   const { displayLimit, displayThreshold, thresholdPercent, isExactDefault } = values;
 
   const validationError = useMemo(() => {
+    if (safeLimit !== null && safeLimit < 4) return s.policyNoWorkingWindow;
     if (isDefaultMode && isExactDefault) return null;
     const limit = displayLimit;
     const threshold = displayThreshold;
-    const safeLimit =
-      contextWindow !== undefined && contextWindow !== null
-        ? contextWindow - safeOutputReserve
-        : null;
 
     if (limit <= 0) return s.policyLimitMustPositive;
     if (threshold <= 0) return s.policyThresholdMustPositive;
     if (limit > MAX_TOKEN_VALUE || threshold > MAX_TOKEN_VALUE) return s.policyTokenValueTooLarge;
     if (safeLimit !== null && limit > safeLimit) {
       return fillTemplate(s.policyLimitExceedsSafeLimit, {
-        limit: formatTokenDisplay(limit, s.commonNotSet),
-        safeLimit: formatTokenDisplay(Math.max(safeLimit, 0), s.commonNotSet),
-        context: formatTokenDisplay(contextWindow ?? 0, s.commonNotSet),
-        reserve: formatTokenDisplay(safeOutputReserve, s.commonNotSet),
+        limit: formatCommaNumber(limit),
+        safeLimit: formatCommaNumber(safeLimit),
+        context: formatCommaNumber(contextWindow ?? 0),
+        reserve: formatCommaNumber(plannerOutput),
       });
     }
     if (contextWindow !== undefined && contextWindow !== null && limit > contextWindow) {
@@ -172,14 +173,14 @@ export function usePolicyValidation(
     }
     if (threshold > limit - safeOutputReserve) {
       return fillTemplate(s.policySumExceedsLimit, {
-        sum: formatTokenDisplay(threshold + safeOutputReserve, s.commonNotSet),
-        limit: formatTokenDisplay(limit, s.commonNotSet),
+        sum: formatCommaNumber(threshold + safeOutputReserve),
+        limit: formatCommaNumber(limit),
       });
     }
     return null;
-  }, [isDefaultMode, isExactDefault, displayLimit, displayThreshold, contextWindow, safeOutputReserve, s]);
+  }, [isDefaultMode, isExactDefault, displayLimit, displayThreshold, contextWindow, safeOutputReserve, plannerOutput, safeLimit, s]);
 
-  const isValid = (isDefaultMode && isExactDefault) || validationError === null;
+  const isValid = validationError === null;
 
   const limitHelperText = useMemo(() => {
     if (contextWindow !== undefined && contextWindow !== null && contextWindow > 0) {
@@ -209,7 +210,7 @@ export function usePolicyInputChanges(
 ) {
   const { contextWindow } = props;
   const {
-    resolvedDefault, safeOutputReserve, setSelectedTab, limitMode, setLimitMode,
+    resolvedDefault, safeLimit, setSelectedTab, limitMode, setLimitMode,
     thresholdMode, setThresholdMode, setMaxLimitText, setThresholdText,
   } = inputs;
   const { displayLimit, displayThreshold } = values;
@@ -234,10 +235,9 @@ export function usePolicyInputChanges(
     (tab: PolicyPresetTab): boolean => {
       const definition = PRESET_TABS.find((item) => item.tab === tab);
       if (!definition || definition.limitTokens === null) return true;
-      if (contextWindow === undefined || contextWindow === null) return true;
-      return definition.limitTokens <= contextWindow - safeOutputReserve;
+      return safeLimit === null || definition.limitTokens <= safeLimit;
     },
-    [contextWindow, safeOutputReserve],
+    [safeLimit],
   );
 
   const handleLimitModeChange = useCallback(

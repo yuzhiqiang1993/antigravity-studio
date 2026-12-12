@@ -130,13 +130,13 @@ func sendBYOKUpstreamRequest(
 func (s *Server) executeBYOKWithRetries(
 	r *http.Request, upstreamResp *http.Response, upstreamBody []byte, route *byok.BYOKRoute,
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
-	sendUpstream func([]byte) (*http.Response, *byokSendError),
+	sendUpstream func([]byte, string) (*http.Response, *byokSendError),
 ) (*http.Response, []byte) {
-	attemptRetry := func(nextBody []byte) bool {
+	attemptRetry := func(nextBody []byte, reason string) bool {
 		// 有界保存错误正文供失败回退；必须先释放旧连接，再发送重试请求。
 		restoreBody, readErr := readLimitedBody(upstreamResp.Body, maxOfficialErrorBodyBytes)
 		_ = upstreamResp.Body.Close()
-		retryResp, retryErr := sendUpstream(nextBody)
+		retryResp, retryErr := sendUpstream(nextBody, reason)
 		if retryErr == nil && retryResp != nil {
 			upstreamResp = retryResp
 			upstreamBody = nextBody
@@ -165,7 +165,7 @@ func (s *Server) executeBYOKWithRetries(
 		if strippedBody, strippedCount := requestctx.TryStripHistoricalInlineMedia(upstreamBody); strippedCount > 0 {
 			log.Printf("[ProxyServer] BYOK 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并重试 provider=%s model=%s",
 				upstreamResp.StatusCode, strippedCount, len(upstreamBody), len(strippedBody), route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(strippedBody)
+			attemptRetry(strippedBody, "historical_media")
 		}
 	}
 
@@ -174,7 +174,7 @@ func (s *Server) executeBYOKWithRetries(
 		if sanitizedBody, sanitizedTurns := s.thoughtSignatures.SanitizeOnError(sessionID, thoughtScopeKey, upstreamBody); sanitizedTurns > 0 {
 			log.Printf("[ProxyServer] BYOK 上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并重试 provider=%s model=%s",
 				sanitizedTurns, route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(sanitizedBody)
+			attemptRetry(sanitizedBody, "thought_signature")
 		}
 	}
 
@@ -188,7 +188,7 @@ func (s *Server) executeBYOKWithRetries(
 		if strippedBody, strippedKeys, rules := tryStripUnsupportedBYOKParams(upstreamBody, snippet); len(strippedKeys) > 0 {
 			log.Printf("[ProxyServer] BYOK 上游拒绝可选参数 %v，自动剥离并重试 provider=%s model=%s",
 				requestLogValue(r, strippedKeys), route.Provider.Name, targetUpstreamModelID)
-			if attemptRetry(strippedBody) {
+			if attemptRetry(strippedBody, "unsupported_parameters") {
 				s.cacheUnsupportedBYOKParams(route.Provider, targetUpstreamModelID, rules)
 			}
 		}

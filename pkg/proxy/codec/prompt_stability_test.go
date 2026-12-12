@@ -140,6 +140,9 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	res2.Commit()
+	if d := res2.Diagnostics; d == nil || d.First || !d.SystemChanged || !d.ToolsChanged || d.Matched != 1 || d.Compared != 1 || d.ResetReason != "" {
+		t.Fatalf("expected instruction and permission changes with one matching message: %+v", d)
+	}
 	if !res2.Applied || len(res2.OfferedTools) != 1 || len(req2.Tools) != 2 || req2.Tools[0].Name != "enter_plan_mode" || req2.Tools[1].Name != "read_file" {
 		t.Fatalf("stable tools order or offeredTools lost: res=%+v tools=%+v", res2, req2.Tools)
 	}
@@ -157,9 +160,12 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		Messages:     []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "hi"}}}},
 		Tools:        []codec.NeutralToolDefinition{{Name: "enter_plan_mode"}, {Name: "read_file"}},
 	}
-	cache.Apply(reqRewind, codec.PromptStabilityOptions{
+	rewind := cache.Apply(reqRewind, codec.PromptStabilityOptions{
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
+	if d := rewind.Diagnostics; d == nil || !d.Shortened || d.ResetReason != "rewind" || d.Matched != 1 {
+		t.Fatalf("rewind diagnostics: %+v", d)
+	}
 	if len(reqRewind.HistoryUpdates) != 0 {
 		t.Fatalf("expected rewound history updates to be empty, got %+v", reqRewind.HistoryUpdates)
 	}
@@ -181,7 +187,9 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		},
 		Tools: []codec.NeutralToolDefinition{{Name: "read_file"}},
 	}
-	cache.Apply(reqTools2, opts)
+	if d := cache.Apply(reqTools2, opts).Diagnostics; d == nil || d.ResetReason != "system_shift" {
+		t.Fatalf("missing system reset: %+v", d)
+	}
 	if reqTools2.SystemPrompt != "q1\n\nq2\n\nq3" || len(reqTools2.HistoryUpdates) != 0 {
 		t.Fatalf("expected >50%% shift to reset opening prompt, got sys=%q updates=%+v", reqTools2.SystemPrompt, reqTools2.HistoryUpdates)
 	}
@@ -202,7 +210,9 @@ func TestPromptStabilityPublishesOnlySuccessfulSessionDrafts(t *testing.T) {
 	failedDraft.Commit() // 同一旧快照的迟到提交不能覆盖成功轮次。
 	work := request("run")
 	work.SystemPrompt = "work opening"
-	cache.Apply(work, opts)
+	if d := cache.Apply(work, opts).Diagnostics; d == nil || !d.ModeChanged || !d.ToolsChanged {
+		t.Fatalf("expected mode and tool changes since last committed turn: %+v", d)
+	}
 	if len(work.Tools) != 2 || work.Tools[0].Name != "enter_plan_mode" || work.Tools[1].Name != "run" || work.SingleToolCall || work.SystemPrompt != "work opening" {
 		t.Fatalf("同会话跨轨道的工具、提示或降级标记错误: %+v", work)
 	}

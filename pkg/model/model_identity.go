@@ -107,33 +107,31 @@ func StripDisplayLevelSuffix(displayName string) string {
 
 // ResolveEffectiveCompressionPolicy 按真实容量约束校正压缩策略。
 //
-// 容量 < 2、输出上限 <= 0，或校正后的 maxTokenLimit < 2、maxOutputTokens <= 0、tokenThreshold <= 0 时均返回 nil。
+// 主模型最大输出从物理窗口扣除，摘要输出从工作上限内预留。未知物理窗口时不重复扣减工作上限。
 func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity *int64, outputTokenLimit *int64) *ModelCompressionPolicy {
 	if policy == nil {
 		return nil
 	}
-	effectiveCapacity := policy.MaxTokenLimit
-	if capacity != nil {
-		effectiveCapacity = *capacity
-	}
-	effectiveOutput := policy.MaxOutputTokens
+	plannerOutput := policy.MaxOutputTokens
 	if outputTokenLimit != nil {
-		effectiveOutput = *outputTokenLimit
+		plannerOutput = *outputTokenLimit
 	}
-	if effectiveCapacity < 2 || effectiveOutput <= 0 {
+	if plannerOutput <= 0 || policy.MaxOutputTokens <= 0 {
 		return nil
 	}
 
-	maxAllowedLimit := max(effectiveCapacity-effectiveOutput, 1)
-	resolvedLimit := min(policy.MaxTokenLimit, maxAllowedLimit, effectiveCapacity)
+	resolvedLimit := policy.MaxTokenLimit
+	if capacity != nil {
+		if *capacity <= plannerOutput {
+			return nil
+		}
+		resolvedLimit = min(resolvedLimit, *capacity-plannerOutput)
+	}
 	if resolvedLimit < 2 {
 		return nil
 	}
 
-	resolvedOutput := min(policy.MaxOutputTokens, effectiveOutput, resolvedLimit-1)
-	if resolvedOutput <= 0 {
-		return nil
-	}
+	resolvedOutput := min(policy.MaxOutputTokens, plannerOutput, resolvedLimit-1)
 
 	resolvedThreshold := min(policy.TokenThreshold, resolvedLimit-resolvedOutput)
 	if resolvedThreshold <= 0 {
@@ -145,6 +143,32 @@ func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity 
 	resolved.MaxTokenLimit = resolvedLimit
 	resolved.MaxOutputTokens = resolvedOutput
 	return &resolved
+}
+
+// CLIGatewayWindow 仅用于 agy 的 Gemini REST 目录。CLI 1.5.30 不读取该目录里的
+// Checkpointer 实验，而从 inputTokenLimit 扣除输出预留，工作窗口最多 256K。
+// 只缩小宿主看到的输入预算，不扩大物理窗口，也不改变生成输出上限。
+func (limits ModelTokenLimits) CLIGatewayWindow(configured int64) (input, working int64) {
+	if limits.InputTokenLimit != nil {
+		input = *limits.InputTokenLimit
+	}
+	if cap := limits.ContextWindow; cap != nil && *cap > 0 && (input <= 0 || *cap < input) {
+		input = *cap
+	}
+	if limits.OutputTokenLimit == nil || *limits.OutputTokenLimit <= 0 || input <= *limits.OutputTokenLimit {
+		return 0, 0
+	}
+	reserve := *limits.OutputTokenLimit
+	// CLI 对超过 40K 的窗口至少预留 40K，小窗口回退为实际最大输出。
+	if input > 40_000 {
+		reserve = max(reserve, 40_000)
+	}
+	working = min(input-reserve, 256_000)
+	if configured > 0 && configured < working {
+		working = configured
+		input = working + reserve
+	}
+	return input, working
 }
 
 // EffectiveDisplayName 返回绑定的有效展示名。

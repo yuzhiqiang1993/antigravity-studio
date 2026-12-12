@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+func TestCLIGatewayWindow(t *testing.T) {
+	for _, tc := range []struct {
+		window, output, requested, input, working int64
+	}{
+		{256000, 128000, 224000, 256000, 128000},
+		{256000, 128000, 90000, 218000, 90000},
+		{256000, 16000, 96000, 136000, 96000},
+		{256000, 16000, 230000, 256000, 216000},
+		{512000, 128000, 380000, 512000, 256000},
+		{32000, 8000, 26000, 32000, 24000},
+	} {
+		limits := ModelTokenLimits{ContextWindow: &tc.window, OutputTokenLimit: &tc.output}
+		if input, work := limits.CLIGatewayWindow(tc.requested); input != tc.input || work != tc.working {
+			t.Errorf("%+v: got input=%d working=%d", tc, input, work)
+		}
+	}
+}
+
 func TestAcceptedIDsPreserveAllModelIdentities(t *testing.T) {
 	variant := ModelRouteVariant{
 		VariantID:      "route",

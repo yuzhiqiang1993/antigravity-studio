@@ -13,7 +13,12 @@ import (
 
 // BuildLocalCatalogResponse 生成 `/v1/models` 的本地目录响应报文。
 func BuildLocalCatalogResponse(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
-	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, officialOccupiedOpt...)
+	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, false, officialOccupiedOpt...)
+}
+
+// BuildCLIGatewayCatalog 只为 agy Gateway 的 /v1beta/models 适配输入预算。
+func BuildCLIGatewayCatalog(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
+	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, true, officialOccupiedOpt...)
 }
 
 // BuildFallbackCatalog 生成「上游目录不可用」时的兜底目录。
@@ -25,7 +30,7 @@ func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool, officialOccupied
 	if cloudCode {
 		return buildLocalCatalogFromRoot(map[string]any{
 			"response": map[string]any{"models": map[string]any{}},
-		}, cfg, officialOccupiedOpt...)
+		}, cfg, false, officialOccupiedOpt...)
 	}
 	return BuildLocalCatalogResponse(cfg, officialOccupiedOpt...)
 }
@@ -53,7 +58,7 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 	}
 
 	officialIcons := extractOfficialIconsByProvider(container)
-	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, officialIcons, officialOccupied)
+	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, officialIcons, false, officialOccupied)
 	if len(entries) == 0 {
 		return
 	}
@@ -110,7 +115,7 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 	return false
 }
 
-func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
+func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, cliGateway bool, officialOccupiedOpt ...map[string]bool) (string, error) {
 	// 先按官方目录口径应用压缩策略指派。
 	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
 
@@ -121,7 +126,7 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, offici
 		hasResponse = true
 	}
 
-	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, extractOfficialIconsByProvider(container), officialOccupiedOpt...)
+	entries, groups := buildLocalCatalogEntriesWithGroups(cfg, extractOfficialIconsByProvider(container), cliGateway, officialOccupiedOpt...)
 	if len(entries) == 0 {
 		return marshalIndent(root)
 	}
@@ -145,6 +150,7 @@ type byokVariantRecord struct {
 func buildLocalCatalogEntriesWithGroups(
 	cfg *model.AppConfig,
 	officialIcons map[string]catalogIconDetails,
+	cliGateway bool,
 	officialOccupiedOpt ...map[string]bool,
 ) ([]map[string]any, []byokModelGroup) {
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg, officialOccupiedOpt...)
@@ -174,7 +180,13 @@ func buildLocalCatalogEntriesWithGroups(
 		if variant.RuntimeModelID == "" {
 			continue
 		}
-		entry := buildCatalogEntry(variant, binding, provider, policyForVariant(cfg, variant, binding), officialIcons)
+		policy := policyForVariant(cfg, variant, binding)
+		entry := buildCatalogEntry(variant, binding, provider, policy, officialIcons)
+		if cliGateway && policy != nil && entry["modelExperiments"] != nil {
+			if input, _ := binding.TokenLimits.CLIGatewayWindow(policy.MaxTokenLimit); input > 0 {
+				entry["inputTokenLimit"] = input
+			}
+		}
 		entries = append(entries, entry)
 		records = append(records, byokVariantRecord{variant: variant, binding: binding, entry: entry})
 	}
