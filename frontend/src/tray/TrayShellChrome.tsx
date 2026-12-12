@@ -189,16 +189,20 @@ export const TrayFooterBar: React.FC<TrayFooterBarProps> = ({
 
 /** 托盘里的内联分段按钮，选中项使用表面底色和强调字色。 */
 export function TrayInlineSegment<T extends string>({
+  ariaLabel,
   options,
   value,
   onChange,
 }: {
+  ariaLabel: string;
   options: readonly { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   return (
     <div
+      role="group"
+      aria-label={ariaLabel}
       className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
       style={{
         background:
@@ -213,6 +217,7 @@ export function TrayInlineSegment<T extends string>({
           <button
             key={opt.value}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
               active

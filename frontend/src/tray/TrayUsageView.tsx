@@ -28,24 +28,13 @@ interface TrayUsageViewProps {
   onTimeRangeChange: (next: TrayTimeRange) => void;
 }
 
-const COMPACT_TIME_LABELS_ZH: Record<TrayTimeRange, string> = {
-  today: '当天',
-  '7d': '7天',
-  '30d': '30天',
-};
-
-const COMPACT_TIME_LABELS_EN: Record<TrayTimeRange, string> = {
-  today: '1D',
-  '7d': '7D',
-  '30d': '30D',
-};
-
-function UsageRangeHeader({ isEn, timeRange, onTimeRangeChange, totalConversations }: {
-  isEn: boolean;
+function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversations }: {
+  copy: TrayCopy;
   timeRange: TrayTimeRange;
   onTimeRangeChange: TrayUsageViewProps['onTimeRangeChange'];
   totalConversations?: number;
 }) {
+  const { isEn } = copy;
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5 min-w-0">
@@ -66,10 +55,8 @@ function UsageRangeHeader({ isEn, timeRange, onTimeRangeChange, totalConversatio
       </div>
 
       <TrayInlineSegment
-        options={(['today', '7d', '30d'] as const).map((rng) => ({
-          value: rng,
-          label: isEn ? COMPACT_TIME_LABELS_EN[rng] : COMPACT_TIME_LABELS_ZH[rng],
-        }))}
+        ariaLabel={copy.usage.timeRangeAria}
+        options={copy.timeRanges}
         value={timeRange}
         onChange={onTimeRangeChange}
       />
@@ -286,7 +273,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
   if (!stats) {
     return (
       <div className="px-3.5 flex-1 flex flex-col gap-2">
-        <UsageRangeHeader {...{ isEn, timeRange, onTimeRangeChange }} />
+        <UsageRangeHeader {...{ copy, timeRange, onTimeRangeChange }} />
         <p role="status" className="m-auto text-xs text-[var(--studio-text-secondary)]">
           {loadFailed ? copy.usage.refreshFailed : copy.usage.loadingTrend}
         </p>
@@ -303,7 +290,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
         style={bentoStyle}
       >
         {/* 第 1 行：标题 + 会话数 | 紧凑时间范围胶囊 */}
-        <UsageRangeHeader {...{ isEn, timeRange, onTimeRangeChange, totalConversations }} />
+        <UsageRangeHeader {...{ copy, timeRange, onTimeRangeChange, totalConversations }} />
 
         {/* 第 2 行：视觉主角大字总成本 | 请求次数 & 缓存命中率 */}
         <UsageBilling {...{ stats, cnyRate, copy, coverage }} />
@@ -324,7 +311,6 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
         bentoStyle={bentoStyle}
         cnyRate={cnyRate}
         timeRange={timeRange}
-        tokenColors={tokenColors}
       />
 
       {/* 3. 下部常驻热门模型消耗栏头 + 单一账本列表 */}

@@ -14,7 +14,6 @@ import {
   formatUsageAxisLabel,
   type usageCostCoverage,
 } from '../domain/usage/usageNumberFormatter';
-import type { usageTokenColors } from '../domain/usage/usageTokens';
 import { TrayInlineSegment } from './TrayShellChrome';
 import {
   type TrayCopy,
@@ -47,7 +46,6 @@ export interface TrayUsageTrendTabProps {
   bentoStyle: React.CSSProperties;
   cnyRate: number;
   timeRange: TrayTimeRange;
-  tokenColors: ReturnType<typeof usageTokenColors>;
 }
 
 function useTrendChartSize() {
@@ -347,6 +345,7 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
 
       {/* 内联维度切换微胶囊 */}
       <TrayInlineSegment
+        ariaLabel={copy.usage.trendMetricAria}
         options={copy.trendMetrics}
         value={metric}
         onChange={setMetric}

@@ -14,90 +14,7 @@ export type TrayLanguage = 'zh-CN' | 'en-US';
 
 export const TRAY_ACTIVE_TAB_STORAGE_KEY = 'studio.tray.activeTab';
 
-export interface TrayCopy {
-  isEn: boolean;
-  mainTabs: Array<{ value: TrayMainTab; label: string }>;
-  timeRanges: Array<{ value: TrayTimeRange; label: string }>;
-  trendMetrics: Array<{ value: TrayTrendMetric; label: string }>;
-  header: {
-    inFlight: (n: number) => string;
-    offline: string;
-    gatewayTooltip: (port: number, inFlight: number) => string;
-    refreshTitle: string;
-    openSettingsTitle: string;
-    mainViewSwitchAria: string;
-  };
-  usage: {
-    timeRangeAria: string;
-    trendMetricAria: string;
-    totalCost: string;
-    approxUsd: (val: string) => string;
-    totalCalls: string;
-    conversations: (val: string) => string;
-    realTokens: string;
-    inputOutput: (inp: string, out: string) => string;
-    cacheHitRate: string;
-    cacheCreateRead: (write: string, read: string) => string;
-    trendTitle: (rangeLabel: string) => string;
-    loadingTrend: string;
-    refreshFailed: string;
-    unpriced: string;
-    emptyTrend: string;
-    hoverCalls: (val: string) => string;
-  };
-  dispatch: {
-    schedulingTitle: string;
-    poolCountLabel: (count: number) => string;
-    thresholdBadge: (pct: number) => string;
-    disabledBadge: string;
-    disabledSummary: string;
-    hostAccountLabel: string;
-    noHostAccount: string;
-    noPoolQuota: string;
-    fiveHourPrefix: string;
-    weeklyPrefix: string;
-    strategyNoteToggle: string;
-    recentLogsTitle: string;
-    filterAll: (n: number) => string;
-    filterErrors: (n: number) => string;
-    subagentBadge: string;
-    thirdPartyService: string;
-    strategyUnrecorded: string;
-    inFlightStatus: string;
-    cacheBadge: (pct: number) => string;
-    emptyLogs: string;
-    emptyErrorLogs: string;
-    credentialExpired: string;
-    forbidden403: string;
-    pendingFetch: string;
-    fetchError: string;
-    detailHost: string;
-    detailServing: string;
-    detailResponse: string;
-    detailTokens: string;
-    detailDuration: string;
-  };
-  footer: {
-    lightweightMode: string;
-    lightweightHint: string;
-    openMainWindow: string;
-    quit: string;
-    updateReady: string;
-    updateDownloading: string;
-    updateAvailableTooltip: (version: string) => string;
-    updateReadyTooltip: (version: string) => string;
-    updateDownloadingTooltip: (version: string, pct: number | null) => string;
-  };
-  contextMenu: {
-    schedulingTitle: string;
-    primaryOnly: string;
-    needMoreAccountsTooltip: (count: number, reason?: string | null) => string;
-    openTrayPanel: string;
-    openMainWindow: string;
-    hideMainWindow: string;
-    quitApp: string;
-  };
-}
+export type TrayCopy = ReturnType<typeof getTrayCopy>;
 
 const STRATEGY_SUMMARY_KEYS: Record<AccountPoolRelayStrategy, I18nKey> = {
   FAILOVER_RELAY: 'trayStrategySummaryFailoverRelay',
@@ -118,7 +35,7 @@ export function resolvePoolStrategyDisplay(
   };
 }
 
-export function getTrayCopy(language: TrayLanguage): TrayCopy {
+export function getTrayCopy(language: TrayLanguage) {
   const t = (key: I18nKey, params?: Record<string, string | number>) =>
     translateMessage(language, key, params);
   return {
@@ -126,66 +43,52 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
     mainTabs: [
       { value: 'dispatch', label: t('trayTabDispatch') },
       { value: 'usage', label: t('trayTabUsage') },
-    ],
+    ] satisfies Array<{ value: TrayMainTab; label: string }>,
     timeRanges: [
       { value: 'today', label: t('trayRangeToday') },
       { value: '7d', label: t('trayRange7d') },
       { value: '30d', label: t('trayRange30d') },
-    ],
+    ] satisfies Array<{ value: TrayTimeRange; label: string }>,
     trendMetrics: [
       { value: 'tokens', label: t('trayMetricTokens') },
       { value: 'calls', label: t('trayMetricCalls') },
       { value: 'cost', label: t('trayMetricCost') },
-    ],
+    ] satisfies Array<{ value: TrayTrendMetric; label: string }>,
     header: {
-      inFlight: (n) => t('trayHeaderInFlight', { count: n }),
       offline: t('trayHeaderOffline'),
-      gatewayTooltip: (port, inFlight) =>
+      gatewayTooltip: (port: number, inFlight: number) =>
         inFlight > 0
           ? t('trayHeaderGatewayActiveTooltip', { port, inFlight })
           : t('trayHeaderGatewayOnlineTooltip', { port }),
-      refreshTitle: t('trayHeaderRefreshTitle'),
-      openSettingsTitle: t('trayHeaderOpenSettingsTitle'),
       mainViewSwitchAria: t('trayHeaderMainViewSwitchAria'),
     },
     usage: {
       timeRangeAria: t('trayUsageTimeRangeAria'),
       trendMetricAria: t('trayUsageTrendMetricAria'),
-      totalCost: t('trayUsageTotalCost'),
-      approxUsd: (val) => t('trayUsageApproxUsd', { val }),
-      totalCalls: t('trayUsageTotalCalls'),
-      conversations: (val) => t('trayUsageConversations', { val }),
-      realTokens: t('trayUsageRealTokens'),
-      inputOutput: (inp, out) => t('trayUsageInputOutput', { inp, out }),
-      cacheHitRate: t('trayUsageCacheHitRate'),
-      cacheCreateRead: (write, read) => t('trayUsageCacheCreateRead', { write, read }),
-      trendTitle: (rangeLabel) => t('trayUsageTrendTitle', { rangeLabel }),
       loadingTrend: t('trayUsageLoadingTrend'),
       refreshFailed: t('usageRefreshFailedNotice'),
       unpriced: t('usageCostUnavailable'),
       emptyTrend: t('trayUsageEmptyTrend'),
-      hoverCalls: (val) => t('trayUsageHoverCalls', { val }),
+      hoverCalls: (val: string) => t('trayUsageHoverCalls', { val }),
     },
     dispatch: {
       schedulingTitle: t('trayDispatchSchedulingTitle'),
-      poolCountLabel: (count) => t('trayDispatchPoolCountLabel', { count }),
-      thresholdBadge: (pct) => t('trayDispatchThresholdBadge', { pct }),
+      poolCountLabel: (count: number) => t('trayDispatchPoolCountLabel', { count }),
+      thresholdBadge: (pct: number) => t('trayDispatchThresholdBadge', { pct }),
       disabledBadge: t('trayDispatchDisabledBadge'),
       disabledSummary: t('trayDispatchDisabledSummary'),
-      hostAccountLabel: t('trayDispatchHostAccountLabel'),
       noHostAccount: t('trayDispatchNoHostAccount'),
-      noPoolQuota: t('trayDispatchNoPoolQuota'),
       fiveHourPrefix: t('trayDispatchFiveHourPrefix'),
       weeklyPrefix: t('trayDispatchWeeklyPrefix'),
       strategyNoteToggle: t('trayDispatchStrategyNoteToggle'),
       recentLogsTitle: t('trayDispatchRecentLogsTitle'),
-      filterAll: (n) => t('trayDispatchFilterAll', { count: n }),
-      filterErrors: (n) => t('trayDispatchFilterErrors', { count: n }),
+      filterAll: (n: number) => t('trayDispatchFilterAll', { count: n }),
+      filterErrors: (n: number) => t('trayDispatchFilterErrors', { count: n }),
       subagentBadge: t('trayDispatchSubagentBadge'),
       thirdPartyService: t('trayDispatchThirdPartyService'),
       strategyUnrecorded: t('trayDispatchStrategyUnrecorded'),
       inFlightStatus: t('trayDispatchInFlightStatus'),
-      cacheBadge: (pct) => t('trayDispatchCacheBadge', { pct }),
+      cacheBadge: (pct: number) => t('trayDispatchCacheBadge', { pct }),
       emptyLogs: t('trayDispatchEmptyLogs'),
       emptyErrorLogs: t('trayDispatchEmptyErrorLogs'),
       credentialExpired: t('trayDispatchCredentialExpired'),
@@ -194,20 +97,16 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
       fetchError: t('trayDispatchFetchError'),
       detailHost: t('trayDispatchDetailHost'),
       detailServing: t('trayDispatchDetailServing'),
-      detailResponse: t('trayDispatchDetailResponse'),
-      detailTokens: t('trayDispatchDetailTokens'),
-      detailDuration: t('trayDispatchDetailDuration'),
     },
     footer: {
       lightweightMode: t('trayFooterLightweightMode'),
       lightweightHint: t('trayFooterLightweightHint'),
-      openMainWindow: t('trayFooterOpenMainWindow'),
       quit: t('trayFooterQuit'),
       updateReady: t('trayFooterUpdateReady'),
       updateDownloading: t('trayFooterUpdateDownloading'),
-      updateAvailableTooltip: (version) => t('trayFooterUpdateAvailableTooltip', { version }),
-      updateReadyTooltip: (version) => t('trayFooterUpdateReadyTooltip', { version }),
-      updateDownloadingTooltip: (version, pct) =>
+      updateAvailableTooltip: (version: string) => t('trayFooterUpdateAvailableTooltip', { version }),
+      updateReadyTooltip: (version: string) => t('trayFooterUpdateReadyTooltip', { version }),
+      updateDownloadingTooltip: (version: string, pct: number | null) =>
         pct !== null
           ? t('trayFooterUpdateDownloadingPctTooltip', { version, pct })
           : t('trayFooterUpdateDownloadingTooltip', { version }),
@@ -215,7 +114,7 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
     contextMenu: {
       schedulingTitle: t('trayMenuSchedulingTitle'),
       primaryOnly: t('trayMenuPrimaryOnly'),
-      needMoreAccountsTooltip: (count, reason) => {
+      needMoreAccountsTooltip: (count: number, reason?: string | null) => {
         if (reason === 'empty_pool') return t('trayMenuNeedMoreEmptyPool');
         if (reason === 'host_only_pool') return t('trayMenuNeedMoreHostOnlyPool');
         return count === 1
