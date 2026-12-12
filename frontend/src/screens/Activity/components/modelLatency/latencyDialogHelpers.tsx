@@ -5,6 +5,7 @@ import {
   cleanModelId,
   formatLatencyDuration,
   formatLatencyTps,
+  formatTpsNumber,
   getDurationLatencyTier,
   getFirstTokenLatencyTier,
   latencyTierColor,
@@ -89,8 +90,8 @@ export function tpsFootnoteText(
     const esText = estimatedTemplate
       ? fillTemplate(estimatedTemplate, { count: estSamples })
       : `≈n=${estSamples}`;
-    const exVal = stat.exactP50Tps ? `${Math.round(stat.exactP50Tps * 10) / 10}` : '';
-    const esVal = stat.estimatedP50Tps ? `≈${Math.round(stat.estimatedP50Tps * 10) / 10}` : '';
+    const exVal = stat.exactP50Tps ? formatTpsNumber(stat.exactP50Tps) : '';
+    const esVal = stat.estimatedP50Tps ? `≈${formatTpsNumber(stat.estimatedP50Tps)}` : '';
     if (exVal && esVal) {
       return `${exText} (${exVal}) · ${esText} (${esVal})`;
     }
@@ -120,8 +121,8 @@ export function tpsFootnoteText(
   ) {
     const isEst = estSamples > 0 && exactSamples === 0;
     const prefix = isEst ? '≈' : '';
-    const minStr = `${Math.round(minTps * 10) / 10}`;
-    const maxStr = `${Math.round(maxTps * 10) / 10}`;
+    const minStr = formatTpsNumber(minTps);
+    const maxStr = formatTpsNumber(maxTps);
     const range = `${prefix}${minStr} ~ ${maxStr} t/s`;
     return sampleBadge ? `${sampleBadge} · ${range}` : range;
   }
