@@ -8,73 +8,12 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
 const (
 	MaxSSELineBytes  = 8 << 20
 	MaxSSEEventBytes = 16 << 20
 )
-
-// SSEMetrics 流式性能指标结构体
-type SSEMetrics struct {
-	UpstreamUsage               *codec.NeutralUsage
-	UsageReports                int // 有实际用量回报的上游轮数，同一轮的流式快照只计一次。
-	lastTurnContext             *int64
-	HistoryReplay               *codec.HistoryReplayReceipt
-	ResponsesReasoning          []codec.ResponsesReasoningBundle
-	ResponseError               bool
-	ResponseID                  string
-	ServiceTier                 string
-	ResponseModelID             string
-	Generations                 []model.GenerationUsage
-	UsageComplete               bool
-	FirstTokenMs                int64
-	FirstTextMs                 int64
-	LastTokenMs                 int64
-	TotalTokens                 int
-	TokensPerSecond             float64
-	GenerationDurationMs        int64
-	TimePerOutputTokenMs        *float64
-	PerformanceOutputTokens     int
-	FirstChunkPerformanceTokens int
-	SpeedMetricsVersion         int
-	SpeedPrecision              string
-	SpeedUnmeasurableReason     *string
-	MaxChunkGapMs               int64
-	StallCount                  int
-	StallDurationMs             int64
-	InputTokens                 int
-	OutputTokens                int
-	CacheReadTokens             int
-	CacheWriteTokens            int
-	ReasoningTokens             int
-	ToolCallName                string
-	ToolCalls                   []model.ActivityToolCall
-	ThoughtSignatures           []string
-	OutputText                  string
-}
-
-// turnUsage 保存单个上游请求的累计快照。
-type turnUsage struct {
-	responsesText            codec.ResponsesTextTracker
-	inputTokens              int
-	outputTokens             int
-	cacheReadTokens          int
-	reasoningTokens          int
-	totalTokens              int
-	hasUpstreamUsage         bool
-	responseID               string
-	serviceTier              string
-	usage                    *codec.NeutralUsage
-	usageProtocol            string
-	usageInvalid             bool
-	usageInconsistent        bool
-	streamCompleted          bool
-	finalUsageObserved       bool
-	responseStatusIncomplete bool
-	cacheWriteTokens         int
-}
 
 // DefaultStreamObserver 遵循 RFC 双换行状态机的 SSE 字节流观测器
 type DefaultStreamObserver struct {
@@ -468,87 +407,5 @@ func (o *DefaultStreamObserver) finishEvents() {
 			o.usageInvalid = true
 		}
 		o.processEvent(time.Now())
-	}
-}
-
-// Finalize 最终计算流式指标，生成 model.StreamMetrics
-func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *model.StreamMetrics {
-	o.finishEvents()
-
-	hasTrustedUsage := o.hasUpstreamUsage && !o.usageInvalid && !o.usageInconsistent &&
-		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses"))
-	outputTokens, reasoningTokens := o.outputTokens, o.reasoningTokens
-	if prev := o.previousTurns; prev != nil {
-		hasTrustedUsage = hasTrustedUsage && prev.UsageComplete
-		outputTokens += prev.OutputTokens
-		reasoningTokens += prev.ReasoningTokens
-	}
-	speedInputs := ResolveStreamSpeedInputs(
-		hasTrustedUsage,
-		outputTokens,
-		reasoningTokens,
-		o.performanceTokens,
-		o.firstChunkTokens,
-		o.meaningfulChunkCount,
-		o.sawThinkingChunk,
-		o.sawBatchedToolChunk,
-	)
-
-	metrics := CalculateSpeedMetrics(
-		speedInputs.OutTokens,
-		speedInputs.FirstChunkTokens,
-		o.firstTokenMs,
-		o.lastTokenMs,
-		durationMs,
-		true,
-		o.meaningfulChunkCount,
-		speedInputs.Precision,
-	)
-
-	total := o.totalTokens
-	if total == 0 {
-		total = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
-	}
-
-	inputTokens := o.inputTokens
-	if prev := o.previousTurns; prev != nil {
-		inputTokens += prev.InputTokens
-		total += prev.TotalTokens
-	}
-	firstMs := int64(0)
-	if o.firstTokenMs != nil {
-		firstMs = *o.firstTokenMs
-	}
-	firstTextMs := int64(0)
-	if o.firstTextMs != nil {
-		firstTextMs = *o.firstTextMs
-	}
-	lastMs := int64(0)
-	if o.lastTokenMs != nil {
-		lastMs = *o.lastTokenMs
-	}
-	genDuration := int64(0)
-	if metrics.GenerationDurationMs != nil {
-		genDuration = *metrics.GenerationDurationMs
-	}
-
-	return &model.StreamMetrics{
-		FirstTokenMs:                firstMs,
-		FirstTextMs:                 firstTextMs,
-		LastTokenMs:                 lastMs,
-		GenerationDurationMs:        genDuration,
-		TokensPerSecond:             metrics.TokensPerSecond,
-		TimePerOutputTokenMs:        metrics.TimePerOutputTokenMs,
-		PerformanceOutputTokens:     speedInputs.OutTokens,
-		FirstChunkPerformanceTokens: speedInputs.FirstChunkTokens,
-		SpeedMetricsVersion:         metrics.SpeedMetricsVersion,
-		SpeedPrecision:              metrics.SpeedPrecision,
-		SpeedUnmeasurableReason:     metrics.UnmeasurableReason,
-		MaxChunkGapMs:               o.maxChunkGapMs,
-		StallCount:                  o.stallCount,
-		StallDurationMs:             o.stallDurationMs,
-		InputTokens:                 inputTokens,
-		OutputTokens:                outputTokens,
-		TotalTokens:                 total,
 	}
 }
