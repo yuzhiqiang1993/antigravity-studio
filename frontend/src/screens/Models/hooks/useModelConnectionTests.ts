@@ -246,103 +246,37 @@ function useSingleModelTest(probes: ProbeState) {
   return { handleTestSingleModel, handleOpenTestFailure };
 }
 
-function useToolCallTest(
-  s: Pick<I18nDictionary, 'modelsToolTestNoResult'> & Partial<Pick<I18nDictionary, 'modelsToolTestFailed'>>,
-  probes: ProbeState,
-) {
-  const { inputs, currentInputsRef, toolStatusesRef, setToolTestStatuses, failureDetailRef, setFailureDetail } = probes;
+type CapabilityTestLabels = Pick<I18nDictionary, 'modelsToolTestNoResult'>
+  & Partial<Pick<I18nDictionary, 'modelsToolTestFailed' | 'modelsFastTestFailed' | 'modelsFastTestNoResult'>>;
 
-  const handleTestTools = useCallback(async (model: ProviderModelBinding) => {
+function useCapabilityTest(kind: 'tools' | 'fast', s: CapabilityTestLabels, probes: ProbeState) {
+  const { inputs, currentInputsRef, failureDetailRef, setFailureDetail } = probes;
+  const fast = kind === 'fast';
+  const statuses = fast ? probes.fastStatusesRef : probes.toolStatusesRef;
+  const update = fast ? probes.setFastTestStatuses : probes.setToolTestStatuses;
+  const isValid = fast ? sameFastProbeInput : sameProbeInput;
+  const failureFlag = fast ? 'isFastTest' : 'isToolTest';
+  const fallbackError = fast ? s.modelsFastTestNoResult || 'Fast 档位测试未返回明确结果。' : s.modelsToolTestNoResult;
+  const failedLabel = fast ? s.modelsFastTestFailed || 'Fast 测试失败' : s.modelsToolTestFailed || '工具调用失败';
+
+  const run = useCallback(async (model: ProviderModelBinding) => {
     const bindingId = model.binding_id;
-    if (
-      !sameProbeInput(inputs, currentInputsRef.current, bindingId) ||
-      toolStatusesRef.current[bindingId]?.status === 'PENDING'
-    ) {
+    if (!isValid(inputs, currentInputsRef.current, bindingId) || statuses.current[bindingId]?.status === 'PENDING') {
       return;
     }
-    if (failureDetailRef.current?.bindingId === bindingId && failureDetailRef.current.isToolTest) {
-      setFailureDetail(null);
-    }
+    const detail = failureDetailRef.current;
+    if (detail?.bindingId === bindingId && detail[failureFlag]) setFailureDetail(null);
     const pending: ModelTestStatus = { bindingId, status: 'PENDING' };
-    setToolTestStatuses((prev) => ({ ...prev, [bindingId]: pending }));
+    update((prev) => ({ ...prev, [bindingId]: pending }));
 
     const startTime = performance.now();
     let status: ModelTestStatus;
     try {
-      const result = await StudioApi.testModelConnection({
-        binding_id: bindingId,
-        check_tools: true,
-        tool_probe_stream: true,
-      });
+      const result = await StudioApi.testModelConnection(fast
+        ? { binding_id: bindingId, check_fast: true }
+        : { binding_id: bindingId, check_tools: true, tool_probe_stream: true });
       const elapsed = Math.round(performance.now() - startTime);
-      status = toModelTestStatus(bindingId, result, elapsed, result?.message || s.modelsToolTestNoResult);
-    } catch (err: unknown) {
-      status = {
-        bindingId,
-        status: 'ERROR',
-        latencyMs: Math.round(performance.now() - startTime),
-        error: readErrorMessage(err) || s.modelsToolTestNoResult,
-      };
-    }
-
-    if (toolStatusesRef.current[bindingId] !== pending) return;
-    setToolTestStatuses((prev) => ({ ...prev, [bindingId]: status }));
-    if (status.status === 'ERROR') {
-      const modelLabel = model.display_name || model.provider_model_id;
-      const failedLabel = s.modelsToolTestFailed || '工具调用失败';
-      notify.error(maskTestNotice(`${modelLabel} · ${failedLabel}：${status.error || s.modelsToolTestNoResult}`));
-    }
-  }, [currentInputsRef, failureDetailRef, inputs, s.modelsToolTestFailed, s.modelsToolTestNoResult, setFailureDetail, setToolTestStatuses, toolStatusesRef]);
-
-  const handleOpenToolTestFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
-    const bindingId = model.binding_id;
-    if (status.status !== 'ERROR' || toolStatusesRef.current[bindingId] !== status) return;
-    setFailureDetail({
-      bindingId,
-      modelName: model.display_name || model.provider_model_id,
-      errorMessage: status.error || s.modelsToolTestNoResult,
-      statusCode: status.statusCode ?? undefined,
-      latencyMs: status.latencyMs ?? undefined,
-      isToolTest: true,
-      onRetry: () => {
-        if (toolStatusesRef.current[bindingId] === status) return handleTestTools(model);
-      },
-    });
-  }, [handleTestTools, s.modelsToolTestNoResult, setFailureDetail, toolStatusesRef]);
-
-  return { handleTestTools, handleOpenToolTestFailure };
-}
-
-function useFastModelTest(
-  s: Partial<Pick<I18nDictionary, 'modelsFastTestFailed' | 'modelsFastTestNoResult'>>,
-  probes: ProbeState,
-) {
-  const { inputs, currentInputsRef, fastStatusesRef, setFastTestStatuses, failureDetailRef, setFailureDetail } = probes;
-
-  const handleTestFast = useCallback(async (model: ProviderModelBinding) => {
-    const bindingId = model.binding_id;
-    if (
-      !sameFastProbeInput(inputs, currentInputsRef.current, bindingId) ||
-      fastStatusesRef.current[bindingId]?.status === 'PENDING'
-    ) {
-      return;
-    }
-    if (failureDetailRef.current?.bindingId === bindingId && failureDetailRef.current.isFastTest) {
-      setFailureDetail(null);
-    }
-    const pending: ModelTestStatus = { bindingId, status: 'PENDING' };
-    setFastTestStatuses((prev) => ({ ...prev, [bindingId]: pending }));
-
-    const fallbackError = s.modelsFastTestNoResult || 'Fast 档位测试未返回明确结果。';
-    const startTime = performance.now();
-    let status: ModelTestStatus;
-    try {
-      const res = await StudioApi.testModelConnection({
-        binding_id: bindingId,
-        check_fast: true,
-      });
-      const elapsed = Math.round(performance.now() - startTime);
-      status = toModelTestStatus(bindingId, res, elapsed, res?.message || fallbackError);
+      status = toModelTestStatus(bindingId, result, elapsed, result?.message || fallbackError);
     } catch (err: unknown) {
       status = {
         bindingId,
@@ -352,49 +286,35 @@ function useFastModelTest(
       };
     }
 
-    if (fastStatusesRef.current[bindingId] !== pending) return;
-    setFastTestStatuses((prev) => ({ ...prev, [bindingId]: status }));
-    const modelLabel = model.display_name || model.provider_model_id;
-    if (status.status === 'SUCCESS') {
-      const summary = status.message || 'Fast 已确认';
-      if (status.serviceTierStatus === 'confirmed') {
-        notify.success(maskTestNotice(`${modelLabel} · ${summary}`));
-      } else {
-        notify.warning(maskTestNotice(`${modelLabel} · ${summary}`));
-      }
-      return;
+    if (statuses.current[bindingId] !== pending) return;
+    update((prev) => ({ ...prev, [bindingId]: status }));
+    const label = model.display_name || model.provider_model_id;
+    if (status.status === 'ERROR') {
+      notify.error(maskTestNotice(`${label} · ${failedLabel}：${status.error || fallbackError}`));
+    } else if (fast) {
+      const message = maskTestNotice(`${label} · ${status.message || 'Fast 已确认'}`);
+      if (status.serviceTierStatus === 'confirmed') notify.success(message);
+      else notify.warning(message);
     }
-    const failedLabel = s.modelsFastTestFailed || 'Fast 测试失败';
-    notify.error(maskTestNotice(`${modelLabel} · ${failedLabel}：${status.error || fallbackError}`));
-  }, [
-    currentInputsRef,
-    failureDetailRef,
-    inputs,
-    fastStatusesRef,
-    s.modelsFastTestFailed,
-    s.modelsFastTestNoResult,
-    setFailureDetail,
-    setFastTestStatuses,
-  ]);
+  }, [currentInputsRef, failedLabel, failureDetailRef, failureFlag, fallbackError, fast, inputs, isValid, setFailureDetail, statuses, update]);
 
-  const handleOpenFastTestFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
+  const openFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
     const bindingId = model.binding_id;
-    if (status.status !== 'ERROR' || fastStatusesRef.current[bindingId] !== status) return;
-    const fallbackError = s.modelsFastTestNoResult || 'Fast 档位测试未返回明确结果。';
+    if (status.status !== 'ERROR' || statuses.current[bindingId] !== status) return;
     setFailureDetail({
       bindingId,
       modelName: model.display_name || model.provider_model_id,
       errorMessage: status.error || fallbackError,
       statusCode: status.statusCode ?? undefined,
       latencyMs: status.latencyMs ?? undefined,
-      isFastTest: true,
+      [failureFlag]: true,
       onRetry: () => {
-        if (fastStatusesRef.current[bindingId] === status) return handleTestFast(model);
+        if (statuses.current[bindingId] === status) return run(model);
       },
     });
-  }, [fastStatusesRef, handleTestFast, s.modelsFastTestNoResult, setFailureDetail]);
+  }, [failureFlag, fallbackError, run, setFailureDetail, statuses]);
 
-  return { handleTestFast, handleOpenFastTestFailure };
+  return { run, openFailure };
 }
 
 function useFailedModelRetry(probes: ProbeState) {
@@ -484,16 +404,15 @@ function useFailedModelRetry(probes: ProbeState) {
 }
 
 export function useModelConnectionTests(
-  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed' | 'modelsToolTestNoResult'>
-    & Partial<Pick<I18nDictionary, 'modelsToolTestFailed' | 'modelsFastTestFailed' | 'modelsFastTestNoResult'>>,
+  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'> & CapabilityTestLabels,
   config: ProbeConfig | null,
 ) {
   const probes = useProviderProbeState(config);
   const official = useOfficialConnectionTest(s);
   const testProvider = useProviderBatchTest(probes);
   const single = useSingleModelTest(probes);
-  const toolCall = useToolCallTest(s, probes);
-  const fastTest = useFastModelTest(s, probes);
+  const toolCall = useCapabilityTest('tools', s, probes);
+  const fastTest = useCapabilityTest('fast', s, probes);
   const retryFailedModels = useFailedModelRetry(probes);
 
   return {
@@ -506,8 +425,10 @@ export function useModelConnectionTests(
     setFailureDetail: probes.setFailureDetail,
     ...official,
     ...single,
-    ...toolCall,
-    ...fastTest,
+    handleTestTools: toolCall.run,
+    handleOpenToolTestFailure: toolCall.openFailure,
+    handleTestFast: fastTest.run,
+    handleOpenFastTestFailure: fastTest.openFailure,
     handleTestProvider: testProvider,
     handleRetryFailedModels: retryFailedModels,
   };
