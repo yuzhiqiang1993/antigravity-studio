@@ -257,4 +257,3 @@ export function buildStreamRowFromActivityLog(params: LogRowParams): ActivityStr
 }
 
 export type { ActivityStreamLabels, ActivityStreamRowItem } from './streamRowTypes';
-export { extractActionTarget } from './streamRowActionTarget';

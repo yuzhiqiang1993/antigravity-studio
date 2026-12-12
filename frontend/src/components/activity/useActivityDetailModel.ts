@@ -9,7 +9,8 @@ import {
   isActivitySpeedEstimated,
 } from '../../domain/activity/activityRow';
 import { useTranslation } from '../../i18n';
-import { resolveEndpointPhaseLabel } from '../../domain/activity/endpointClassifier';
+import { extractToolCalls, resolveEndpointPhaseLabel } from '../../domain/activity/endpointClassifier';
+import { extractActionTarget } from '../../domain/activity/streamRowActionTarget';
 import {
   buildActivityTimingSegments,
   parseActivityExtraMetadata,
@@ -45,12 +46,12 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const firstTextMs = log.first_text_ms != null && log.first_text_ms > 0 ? log.first_text_ms : null;
     const generationMs = log.generation_duration_ms != null ? Number(log.generation_duration_ms) : null;
     const generationTps = activityGenerationTps(log);
-    const isSpeedEstimated = generationTps != null ? isActivitySpeedEstimated(log) : false;
-    const throughputTps = activityThroughputTps(log);
+    const isSpeedEstimated = generationTps != null ? isActivitySpeedEstimated(log, extraMetadata) : false;
+    const throughputTps = activityThroughputTps(log, extraMetadata);
     const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
     const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
-    const phaseLabel = resolveEndpointPhaseLabel(log, en);
-    const purposeMeta = resolveActivityPurposeMeta(log, storeSessions, en, label);
+    const phaseLabel = resolveEndpointPhaseLabel(log, en, extraMetadata);
+    const purposeMeta = resolveActivityPurposeMeta(log, storeSessions, en, label, extraMetadata);
     const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, appConfig);
 
     return {
@@ -68,6 +69,8 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       phaseLabel,
       purposeMeta,
       routeMeta,
+      toolCalls: extractToolCalls(extraMetadata),
+      actionTarget: extractActionTarget(log, extraMetadata),
     };
   }, [log, appConfig, officialCatalog, storeSessions, en, s]);
 

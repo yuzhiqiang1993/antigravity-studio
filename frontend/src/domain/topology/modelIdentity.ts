@@ -133,8 +133,9 @@ interface LogModelFields {
 export function resolveLogModelIdentity(
   log: LogModelFields | null,
   extra: unknown = log?.extra_metadata_json,
+  snapshot = parseModelIdentity(log?.model_identity_json),
 ): ParsedModelIdentity {
-  return { ...parseModelIdentity(extra), ...parseModelIdentity(log?.model_identity_json) };
+  return { ...parseModelIdentity(extra), ...snapshot };
 }
 
 /** 活动日志优先使用请求当时记录的展示名和实际推理档位。 */
