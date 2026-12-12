@@ -1155,6 +1155,66 @@ export interface NetworkProxyEndpoint {
   port: number;
 }
 
+export interface NodeCheckKernel {
+  id: string;
+  path: string;
+  automatic: boolean;
+}
+
+/** NodeCheckRequest 配置和内核仅接受后端已发现或原生选择器返回的引用。 */
+export interface NodeCheckRequest {
+  direct: boolean;
+  source_ids: string[];
+  kernel_id: string;
+  ports: string;
+}
+
+/** NodeCheckResult 推荐只引用机场和节点显示名，不包含节点连接参数或原始公网 IP。 */
+export interface NodeCheckResult {
+  provider: string;
+  name: string;
+  protocol: string;
+  compatibility: boolean;
+  region: string;
+  exit_group: string;
+  exit_changed: boolean;
+  status: string;
+  rank: number;
+  latency_ms: number;
+  success: number;
+  worst_ms: number;
+  mean_ms: number;
+  bytes_per_sec: number;
+  transfers: number;
+}
+
+/** NodeCheckSnapshot 进度按阶段计数，结束后才携带结果。版本用于丢弃晚到事件。 */
+export interface NodeCheckSnapshot {
+  run_id: number;
+  revision: number;
+  stage: string;
+  total: number;
+  completed: number;
+  skipped: number;
+  notices: number;
+  qualified: number;
+  error: string;
+  results: NodeCheckResult[];
+}
+
+/** NodeCheckSource 只暴露本机配置的显示名和引用，不传递原文、路径或订阅地址。 */
+export interface NodeCheckSource {
+  id: string;
+  label: string;
+  client: string;
+}
+
+export interface NodeCheckSources {
+  direct_allowed: boolean;
+  profiles: NodeCheckSource[];
+  kernels: NodeCheckKernel[];
+}
+
 /** OAuthCompletedEvent Google OAuth 授权完成事件 */
 export interface OAuthCompletedEvent {
   success: boolean;
@@ -1903,6 +1963,10 @@ export const StudioService = {
   autoInstallUpdate(): Promise<void> {
     return call("StudioService.AutoInstallUpdate");
   },
+  /** CancelNodeCheck 只取消指定任务，待临时进程回收后发布终态。 */
+  cancelNodeCheck(runID: number): Promise<NodeCheckSnapshot> {
+    return call("StudioService.CancelNodeCheck", runID);
+  },
   /** CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程 */
   cancelOAuthFlow(): Promise<void> {
     return call("StudioService.CancelOAuthFlow");
@@ -2008,6 +2072,10 @@ export const StudioService = {
    */
   diagnoseNetwork(): Promise<NetworkDiagnosis> {
     return call("StudioService.DiagnoseNetwork");
+  },
+  /** DiscoverNodeSources 只查找本机配置和内核，不执行内核或更新订阅。 */
+  discoverNodeSources(): Promise<NodeCheckSources> {
+    return call("StudioService.DiscoverNodeSources");
   },
   /** EnableHostCDPDebug 为 IDE / VS Code 宿主安全写入 argv.json 远程调试配置。 */
   enableHostCDPDebug(hostType: string): Promise<void> {
@@ -2158,6 +2226,10 @@ export const StudioService = {
   /** GetModelLatencyStats 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。 */
   getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
     return call("StudioService.GetModelLatencyStats", query);
+  },
+  /** GetNodeCheckSnapshot 恢复当前任务或最近一次脱敏结果，不触发探测。 */
+  getNodeCheckSnapshot(): Promise<NodeCheckSnapshot> {
+    return call("StudioService.GetNodeCheckSnapshot");
   },
   /** GetOfficialCatalog 返回解析后的官方模型目录完整快照，并附带后端权威方案 A 上下文画像。 */
   getOfficialCatalog(): Promise<OfficialCatalogSnapshot> {
@@ -2458,6 +2530,14 @@ export const StudioService = {
   selectGoogleCredentialsFile(title: string): Promise<GoogleCredentialsFileInfo | null> {
     return call("StudioService.SelectGoogleCredentialsFile", title);
   },
+  /** SelectNodeConfig 通过系统选择器追加一个本地 YAML 配置。 */
+  selectNodeConfig(): Promise<NodeCheckSource | null> {
+    return call("StudioService.SelectNodeConfig");
+  },
+  /** SelectNodeKernel 手选独立内核，直到用户开始体检才执行。 */
+  selectNodeKernel(): Promise<NodeCheckKernel | null> {
+    return call("StudioService.SelectNodeKernel");
+  },
   /** SetAccountWakeSelection 设置唤醒账号的选中态；传空 accountIDs 表示全选或全不选。 */
   setAccountWakeSelection(accountIDs: string[], selected: boolean): Promise<AccountWakeProgress> {
     return call("StudioService.SetAccountWakeSelection", accountIDs, selected);
@@ -2520,6 +2600,10 @@ export const StudioService = {
   /** StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL */
   startGoogleOAuth(openBrowser: boolean): Promise<OAuthURLResponse | null> {
     return call("StudioService.StartGoogleOAuth", openBrowser);
+  },
+  /** StartNodeCheck 从直连、本地配置或本机端口中选择一种检查，失败不切换出站方式。 */
+  startNodeCheck(req: NodeCheckRequest): Promise<NodeCheckSnapshot> {
+    return call("StudioService.StartNodeCheck", req);
   },
   /**
    * StartUpdateDownload 下载当前 release 的当前平台安装包。
@@ -2703,6 +2787,7 @@ export const events = {
   oauthCompletedEvent: event<OAuthCompletedEvent>("oauth_completed_event"),
   claudeScreeningProgress: event<ClaudeScreeningProgress>("claude_screening_progress"),
   accountWakeProgress: event<AccountWakeProgress>("account_wake_progress"),
+  nodeCheckProgress: event<NodeCheckSnapshot>("node_check_progress"),
   accountPoolServingChanged: event<boolean>("account_pool_serving_changed"),
   openUpdateDialog: event<boolean>("open_update_dialog"),
   hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),

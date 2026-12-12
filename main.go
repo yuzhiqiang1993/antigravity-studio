@@ -123,6 +123,10 @@ func main() {
 		return
 	}
 
+	if service.RunNodeCheckSupervisor() {
+		return
+	}
+
 	// 0. 桌面级单实例锁（先于存储目录与文件锁探测，转发唤醒命令）
 	if !mygo.App.RequestSingleInstanceLock() {
 		log.Println("⚠️ 已有 Antigravity Studio 实例正在运行，已请求唤醒现有窗口")

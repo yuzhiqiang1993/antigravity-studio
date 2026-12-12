@@ -62,6 +62,7 @@ type StudioService struct {
 
 	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
 	lifecycle      serviceLifecycle
+	nodeChecks     nodeCheckCoordinator
 	pricing        pricingCoordinator
 	catalogState   officialCatalogCoordinator
 	upstreamHealth upstreamHealthMonitor

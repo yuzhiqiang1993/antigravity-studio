@@ -25,6 +25,19 @@ type AntigravityRegionCache struct {
 	snapshot    model.AntigravityRegions
 }
 
+// CountriesForCheck 体检可复用官方名单。陌生候选线路的返回值及失败冷却均不写回全局缓存。
+func (c *AntigravityRegionCache) CountriesForCheck(ctx context.Context, client *http.Client) []string {
+	if c.mu.TryLock() {
+		snapshot := c.snapshot
+		c.mu.Unlock()
+		if len(snapshot.Countries) > 0 && time.Since(time.UnixMilli(snapshot.CheckedAt)) < 24*time.Hour {
+			return snapshot.Countries
+		}
+	}
+	countries, _ := fetchAntigravityRegions(ctx, client)
+	return countries
+}
+
 func (c *AntigravityRegionCache) Get(ctx context.Context, client *http.Client, force bool) model.AntigravityRegions {
 	c.mu.Lock()
 	defer c.mu.Unlock()

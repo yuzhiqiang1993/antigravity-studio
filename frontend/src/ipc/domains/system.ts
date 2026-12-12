@@ -7,6 +7,7 @@ import type {
   AntigravityRegions,
   EgressRegionResult,
   NetworkDiagnosis,
+  NodeCheckRequest,
   OutboundProxyConfig,
   OutboundProxyInspection,
   OutboundProxyTestResult,
@@ -24,6 +25,13 @@ function requireUpstreamHealth(status: UpstreamHealthStatus, method: string): Up
 }
 
 export const systemApi = {
+  discoverNodeSources: () => StudioService.discoverNodeSources(),
+  selectNodeConfig: () => StudioService.selectNodeConfig(),
+  selectNodeKernel: () => StudioService.selectNodeKernel(),
+  startNodeCheck: (req: NodeCheckRequest) => StudioService.startNodeCheck(req),
+  getNodeCheckSnapshot: () => StudioService.getNodeCheckSnapshot(),
+  cancelNodeCheck: (runID: number) => StudioService.cancelNodeCheck(runID),
+
   // System summary & running status
   getSummary: async (): Promise<SystemSummary> => {
     return await StudioService.getSummary();

@@ -36,6 +36,7 @@ var (
 	MyGoEventOAuthCompleted            = mygo.NewEvent[model.OAuthCompletedEvent]("oauth_completed_event")
 	MyGoEventClaudeScreeningProgress   = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
 	MyGoEventAccountWakeProgress       = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
+	MyGoEventNodeCheckProgress         = mygo.NewEvent[model.NodeCheckSnapshot]("node_check_progress")
 	MyGoEventAccountPoolServingChanged = mygo.NewEvent[bool]("account_pool_serving_changed")
 	MyGoEventOpenUpdateDialog          = mygo.NewEvent[bool]("open_update_dialog")
 	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")

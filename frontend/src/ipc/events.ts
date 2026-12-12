@@ -9,6 +9,7 @@ import type {
   ClaudeScreeningProgress,
   HostCDPStatus,
   HostStatusEvent,
+  NodeCheckSnapshot,
   OAuthCompletedEvent,
   ProxyStatusEvent,
   QuotaRefreshState,
@@ -57,6 +58,7 @@ export const StudioEvents = {
   onUpdateDownloadProgress: (cb: EventCallback<UpdateDownloadState>) => bindEvent(events?.updateDownloadProgress, cb),
   onClaudeScreeningProgress: (cb: EventCallback<ClaudeScreeningProgress>) => bindEvent(events?.claudeScreeningProgress, cb),
   onAccountWakeProgress: (cb: EventCallback<AccountWakeProgress>) => bindEvent(events?.accountWakeProgress, cb),
+  onNodeCheckProgress: (cb: EventCallback<NodeCheckSnapshot>) => bindEvent(events?.nodeCheckProgress, cb),
   onAccountPoolServingChanged: (cb: EventCallback<boolean>) => bindEvent(events?.accountPoolServingChanged, cb),
   onOAuthCompleted: (cb: EventCallback<OAuthCompletedEvent>) => bindEvent(events?.oauthCompletedEvent, cb),
   onOpenUpdateDialog: (cb: EventCallback<boolean>) =>
