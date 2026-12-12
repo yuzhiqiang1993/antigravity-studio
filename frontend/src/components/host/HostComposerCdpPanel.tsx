@@ -18,17 +18,18 @@ import {
   type CdpHostKey,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
+  summarizeOrderedHostCdpStatuses,
 } from '../../domain/host/cdpLogic';
+import { HostCdpEndpointList } from './HostCdpEndpointList';
 import {
   HostCdpAutoInjectControl,
-  HostCdpEndpointList,
   HostCdpPreferenceRows,
   HostGlobalCtaButtons,
   useHeaderControlVisualState,
   useSummaryBadgeMeta,
 } from './HostComposerCdpSections';
 
-export interface HostComposerCdpSharedActionProps {
+interface HostComposerCdpSharedActionProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
   config: ComposerHUDConfig;
@@ -46,7 +47,7 @@ export interface HostComposerCdpSharedActionProps {
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
 }
 
-export interface HostComposerCdpHeaderControlViewProps {
+interface HostComposerCdpHeaderControlViewProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
   pendingActionHost?: string | null;
@@ -54,12 +55,12 @@ export interface HostComposerCdpHeaderControlViewProps {
   className?: string;
 }
 
-export interface HostComposerCdpHeaderControlProps {
+interface HostComposerCdpHeaderControlProps {
   onOpenDialog: () => void;
   className?: string;
 }
 
-export interface HostComposerCdpDialogProps {
+interface HostComposerCdpDialogProps {
   onDismiss: () => void;
 }
 
@@ -128,107 +129,101 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
   );
 };
 
+function useHostCdpSections({
+  statuses, statusesLoaded = true, configLoaded = true, config, optimizeModelOptions = [],
+  isProbing = false, pendingActionHost = null, pendingActionKind = null, isSavingConfig = false,
+  restartNoticeHosts = {}, onRefresh, onEnableDebug, onInject, onStop, onSaveConfigPatch,
+}: HostComposerCdpSharedActionProps) {
+  const { s } = useTranslation();
+  const reducedMotion = useReducedMotion();
+  const orderedHosts = useMemo(() => resolveOrderedHostCdpStatuses(statuses), [statuses]);
+  const summary = useMemo(() => summarizeOrderedHostCdpStatuses(orderedHosts), [orderedHosts]);
+  const summaryBadge = useSummaryBadgeMeta(summary);
+
+  return {
+    s,
+    endpointProps: {
+      orderedHosts, pendingActionHost, pendingActionKind, restartNoticeHosts,
+      reducedMotion, onEnableDebug, onInject, onStop,
+    },
+    preferences: configLoaded ? { config, optimizeModelOptions, isSavingConfig, onSaveConfigPatch } : null,
+    configNotReady: !configLoaded && (
+      <p role="status" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{s.composerHudConfigNotReady}</p>
+    ),
+    badge: statusesLoaded && (
+      <StatusBadge
+        size="sm"
+        variant={summaryBadge.variant}
+        label={summaryBadge.text}
+        ping={Boolean(summary.hasInjected && !reducedMotion)}
+      />
+    ),
+    buttons: (
+      <HostGlobalCtaButtons
+        summary={summary}
+        isProbing={isProbing}
+        pendingActionHost={pendingActionHost}
+        pendingActionKind={pendingActionKind}
+        onRefresh={onRefresh}
+        onInject={onInject}
+        onStop={onStop}
+      />
+    ),
+    manualStopHint: configLoaded && config.auto_inject && (
+      <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+        {s.composerHudManualStopHint}
+      </p>
+    ),
+  };
+}
+
 /**
  * 纯受控配置弹窗正文（可在 SSR 与浏览器弹窗中共用）：
  * 自动连接优先，其次为实时客户端状态与手动操作，模型偏好置后。
  */
-export const HostComposerCdpDialogContent: React.FC<HostComposerCdpSharedActionProps> = ({
-  statuses,
-  statusesLoaded = true,
-  configLoaded = true,
-  config,
-  optimizeModelOptions = [],
-  isProbing = false,
-  pendingActionHost = null,
-  pendingActionKind = null,
-  isSavingConfig = false,
-  restartNoticeHosts = {},
-  onRefresh,
-  onEnableDebug,
-  onInject,
-  onStop,
-  onSaveConfigPatch,
-}) => {
-  const { s } = useTranslation();
-  const reducedMotion = useReducedMotion();
-  const orderedHosts = useMemo(() => resolveOrderedHostCdpStatuses(statuses), [statuses]);
-  const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
-  const summaryBadge = useSummaryBadgeMeta(summary);
-
+export const HostComposerCdpDialogContent: React.FC<HostComposerCdpSharedActionProps> = (props) => {
+  const { s, endpointProps, preferences, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
   return (
     <div className="space-y-3.5">
-      {configLoaded ? (
-        <HostCdpAutoInjectControl config={config} isSavingConfig={isSavingConfig} onSaveConfigPatch={onSaveConfigPatch} />
-      ) : (
-        <p role="status" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{s.composerHudConfigNotReady}</p>
-      )}
+      {preferences ? (
+        <HostCdpAutoInjectControl
+          config={preferences.config}
+          isSavingConfig={preferences.isSavingConfig}
+          onSaveConfigPatch={preferences.onSaveConfigPatch}
+        />
+      ) : configNotReady}
+
       <section aria-label={s.composerHudDialogHostsSection}>
         <HostCdpEndpointList
-          orderedHosts={orderedHosts}
-          pendingActionHost={pendingActionHost}
-          pendingActionKind={pendingActionKind}
-          restartNoticeHosts={restartNoticeHosts}
-          reducedMotion={reducedMotion}
+          {...endpointProps}
           headerBar={
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 items-center gap-2">
                 <h4 className="text-[12.5px] font-bold tracking-tight text-[var(--md-sys-color-on-surface)]">
                   {s.composerHudDialogHostsSection}
                 </h4>
-                {statusesLoaded && (
-                  <StatusBadge
-                    size="sm"
-                    variant={summaryBadge.variant}
-                    label={summaryBadge.text}
-                    ping={Boolean(summary.hasInjected && !reducedMotion)}
-                  />
-                )}
+                {badge}
               </div>
-              <HostGlobalCtaButtons
-                summary={summary}
-                isProbing={isProbing}
-                pendingActionHost={pendingActionHost}
-                pendingActionKind={pendingActionKind}
-                size="xs"
-                showRefresh={Boolean(onRefresh)}
-                onRefresh={onRefresh}
-                onInject={onInject}
-                onStop={onStop}
-              />
+              {buttons}
             </div>
           }
-          onEnableDebug={onEnableDebug}
-          onInject={onInject}
-          onStop={onStop}
         />
       </section>
 
-      {configLoaded && config.auto_inject && (
-        <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-          {s.composerHudManualStopHint}
-        </p>
-      )}
+      {manualStopHint}
       <section aria-label={s.composerHudDialogPrefsSection}>
         <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
           <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.composerHudDialogPrefsSection}
           </h4>
-          {isSavingConfig && (
+          {props.isSavingConfig && (
             <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]">
               <Loader2 size={12} className="shrink-0 animate-spin" />
               <span>{s.composerHudDialogSavingHint}</span>
             </div>
           )}
         </div>
-        {configLoaded && (
-          <HostCdpPreferenceRows
-            config={config}
-            optimizeModelOptions={optimizeModelOptions}
-            isSavingConfig={isSavingConfig}
-            layout="grid"
-            onSaveConfigPatch={onSaveConfigPatch}
-          />
-        )}
+        {preferences && <HostCdpPreferenceRows {...preferences} layout="grid" />}
       </section>
     </div>
   );
@@ -255,29 +250,8 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({ on
 };
 
 /** 宿主设置页的 Composer HUD 控制卡片。 */
-export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps> = ({
-  configLoaded = true,
-  statuses,
-  statusesLoaded = true,
-  config,
-  optimizeModelOptions = [],
-  isProbing = false,
-  pendingActionHost = null,
-  pendingActionKind = null,
-  isSavingConfig = false,
-  restartNoticeHosts = {},
-  onRefresh,
-  onEnableDebug,
-  onInject,
-  onStop,
-  onSaveConfigPatch,
-}) => {
-  const { s } = useTranslation();
-  const reducedMotion = useReducedMotion();
-  const orderedHosts = useMemo(() => resolveOrderedHostCdpStatuses(statuses), [statuses]);
-  const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
-  const summaryBadge = useSummaryBadgeMeta(summary);
-
+export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps> = (props) => {
+  const { s, endpointProps, preferences, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
   return (
     <section
       aria-label={s.composerHudTitle}
@@ -295,29 +269,13 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
             <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
               {s.composerHudTitle}
             </span>
-            {statusesLoaded && (
-              <StatusBadge
-                size="sm"
-                variant={summaryBadge.variant}
-                label={summaryBadge.text}
-                ping={Boolean(summary.hasInjected && !reducedMotion)}
-              />
-            )}
+            {badge}
             <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
               {s.composerHudConcisePolicyBadge}
             </span>
           </div>
 
-          <HostGlobalCtaButtons
-            summary={summary}
-            isProbing={isProbing}
-            pendingActionHost={pendingActionHost}
-            pendingActionKind={pendingActionKind}
-            size="xs"
-            onRefresh={onRefresh}
-            onInject={onInject}
-            onStop={onStop}
-          />
+          {buttons}
         </div>
 
         <div
@@ -328,34 +286,14 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
           }}
         />
 
-        {configLoaded ? (
-          <HostCdpPreferenceRows
-            config={config}
-            optimizeModelOptions={optimizeModelOptions}
-            isSavingConfig={isSavingConfig}
-            onSaveConfigPatch={onSaveConfigPatch}
-          />
-        ) : (
-          <p role="status" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{s.composerHudConfigNotReady}</p>
-        )}
+        {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
 
         <HostCdpEndpointList
-          orderedHosts={orderedHosts}
-          pendingActionHost={pendingActionHost}
-          pendingActionKind={pendingActionKind}
-          restartNoticeHosts={restartNoticeHosts}
-          reducedMotion={reducedMotion}
+          {...endpointProps}
           surfaceClassName="bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)]"
-          onEnableDebug={onEnableDebug}
-          onInject={onInject}
-          onStop={onStop}
         />
 
-        {configLoaded && config.auto_inject && (
-          <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-            {s.composerHudManualStopHint}
-          </p>
-        )}
+        {manualStopHint}
       </div>
     </section>
   );

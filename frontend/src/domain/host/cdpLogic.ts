@@ -98,12 +98,14 @@ function createPlaceholderHostStatus(hostKey: CdpHostKey): HostCDPStatus {
   };
 }
 
+export type OrderedHostItem = HostCDPStatus & { hostKey: CdpHostKey; resolvedState: CdpHostState };
+
 /**
  * 按固定三端顺序（App -> IDE -> VS Code）规范输出宿主 CDP 状态列表。
  */
 export function resolveOrderedHostCdpStatuses(
   rawStatuses: readonly HostCDPStatus[] | null | undefined,
-): Array<HostCDPStatus & { hostKey: CdpHostKey; resolvedState: CdpHostState }> {
+): OrderedHostItem[] {
   const byKey = new Map<CdpHostKey, HostCDPStatus>();
   for (const item of rawStatuses ?? []) {
     if (!item) continue;
@@ -144,7 +146,10 @@ export interface HostCdpOverviewSummary {
 export function summarizeHostCdpOverview(
   statuses: readonly HostCDPStatus[] | null | undefined,
 ): HostCdpOverviewSummary {
-  const ordered = resolveOrderedHostCdpStatuses(statuses);
+  return summarizeOrderedHostCdpStatuses(resolveOrderedHostCdpStatuses(statuses));
+}
+
+export function summarizeOrderedHostCdpStatuses(ordered: readonly OrderedHostItem[]): HostCdpOverviewSummary {
   let installedCount = 0;
   let runningCount = 0;
   let readyCount = 0;
