@@ -37,7 +37,6 @@ export interface HostChannelBayItemProps {
   host?: HostDetailedStatus;
   missingHostStatus: string;
   actualPort: number;
-  isDark: boolean;
   isLoading?: boolean;
   actionsDisabled: boolean;
   isRefreshing: boolean;

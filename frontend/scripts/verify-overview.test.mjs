@@ -270,8 +270,9 @@ test('topology keeps managed hosts on standby and routes only attributed traffic
   assert.deepEqual(resolveHostTraffic(aliased, []).activeHostKeys, [], 'links follow the same last host record as the card');
 
   const html = renderToStaticMarkup(React.createElement(OverviewTopologySection, {
-    hosts, activeSessions: rawSessions, summary: {},
+    hosts, activeSessions: rawSessions, summary: {}, actualPort: 9842,
   }));
+  assert.match(html, /127\.0\.0\.1:9842/, 'gateway card uses the resolved port even before summary arrives');
   const rack = [];
   new HTMLRewriter().on('[data-topo-host]', {
     element(card) { rack.push(card.getAttribute('data-topo-host')); },
