@@ -74,36 +74,10 @@
 
   function tryPasteLexicalNodesOnce(inputEl, lexicalEditor, paragraphNodes, plainText) {
     var ns = lexicalEditor && lexicalEditor._config && lexicalEditor._config.namespace;
-    if (!ns || typeof ClipboardEvent !== "function" || typeof DataTransfer !== "function") {
+    if (!ns) {
       return false;
     }
-    try {
-      var payload = JSON.stringify({ namespace: ns, nodes: paragraphNodes });
-      var dt = new DataTransfer();
-      dt.setData("application/x-lexical-editor", payload);
-      dt.setData("text/plain", plainText);
-      var localEvt = new ClipboardEvent("paste", {
-        bubbles: false,
-        cancelable: true,
-        clipboardData: dt
-      });
-      inputEl.dispatchEvent(localEvt);
-      if (localEvt.defaultPrevented) {
-        return true;
-      }
-      var dtBubble = new DataTransfer();
-      dtBubble.setData("application/x-lexical-editor", payload);
-      dtBubble.setData("text/plain", plainText);
-      var bubbleEvt = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dtBubble
-      });
-      inputEl.dispatchEvent(bubbleEvt);
-      return Boolean(bubbleEvt.defaultPrevented);
-    } catch (_) {
-      return false;
-    }
+    return tryPasteFallbackOnce(inputEl, plainText, { namespace: ns, nodes: paragraphNodes });
   }
 
   function indexLiveLexicalNodes(lexicalEditor, activeState, oldTopNodes, mediaKeySet, chips) {

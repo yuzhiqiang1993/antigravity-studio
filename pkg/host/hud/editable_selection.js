@@ -195,32 +195,28 @@
     return ok;
   }
 
-  function tryPasteFallbackOnce(inputEl, text) {
+  function tryPasteFallbackOnce(inputEl, text, lexicalData) {
     if (typeof ClipboardEvent !== "function" || typeof DataTransfer !== "function") {
       return false;
     }
     try {
-      var dt = new DataTransfer();
-      dt.setData("text/plain", text);
-      // 先仅向目标编辑器派发非冒泡 paste，避免同时命中外层 React/宿主的第二个 paste 监听器造成重复粘贴
-      var localEvt = new ClipboardEvent("paste", {
-        bubbles: false,
-        cancelable: true,
-        clipboardData: dt
-      });
-      inputEl.dispatchEvent(localEvt);
-      if (localEvt.defaultPrevented) {
-        return true;
+      var payload = lexicalData ? JSON.stringify(lexicalData) : null;
+      function dispatchPaste(bubbles) {
+        var dt = new DataTransfer();
+        if (lexicalData) {
+          dt.setData("application/x-lexical-editor", payload);
+        }
+        dt.setData("text/plain", text);
+        var evt = new ClipboardEvent("paste", {
+          bubbles: bubbles,
+          cancelable: true,
+          clipboardData: dt
+        });
+        inputEl.dispatchEvent(evt);
+        return Boolean(evt.defaultPrevented);
       }
-      var dtBubble = new DataTransfer();
-      dtBubble.setData("text/plain", text);
-      var bubbleEvt = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dtBubble
-      });
-      inputEl.dispatchEvent(bubbleEvt);
-      return Boolean(bubbleEvt.defaultPrevented);
+      // 先仅向目标编辑器派发非冒泡 paste，避免同时命中外层 React/宿主的第二个 paste 监听器造成重复粘贴
+      return dispatchPaste(false) || dispatchPaste(true);
     } catch (_) {
       return false;
     }

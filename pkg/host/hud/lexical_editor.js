@@ -313,6 +313,14 @@
     return out;
   }
 
+  function cleanChipLabel(text) {
+    return text.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function chipToken(idx, label) {
+    return label ? ("[[CHIP_" + idx + ":" + label + "]]") : ("[[CHIP_" + idx + "]]");
+  }
+
   function extractLexicalChipLabel(nodeJSON, fallbackLabel, liveTextContent) {
     var nodeType = nodeJSON && nodeJSON.type ? String(nodeJSON.type) : "";
     if (fallbackLabel) {
@@ -333,12 +341,12 @@
       for (var i = 0; i < keys.length; i++) {
         var v = obj[keys[i]];
         if (typeof v === "string" && v.trim() !== "" && v.trim() !== nodeType) {
-          return v.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+          return cleanChipLabel(v);
         }
       }
     }
     if (typeof liveTextContent === "string") {
-      var cleanLive = liveTextContent.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+      var cleanLive = cleanChipLabel(liveTextContent);
       if (cleanLive && cleanLive !== nodeType && cleanLive !== "@contextScopeItemMention") {
         return cleanLive;
       }
@@ -349,10 +357,10 @@
   function appendLexicalChipToken(lineParts, chips, key, nodeJSON, domChips, liveTextContent) {
     var idx = chips.length;
     var fallback = domChips && domChips[idx]
-      ? String(domChips[idx].textContent || "").replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim()
+      ? cleanChipLabel(String(domChips[idx].textContent || ""))
       : "";
     var label = extractLexicalChipLabel(nodeJSON, fallback, liveTextContent);
-    var token = label ? ("[[CHIP_" + idx + ":" + label + "]]") : ("[[CHIP_" + idx + "]]");
+    var token = chipToken(idx, label);
     var prev = lineParts.length > 0 ? lineParts[lineParts.length - 1] : "";
     if (prev && !/[\s\n]$/.test(prev)) {
       lineParts.push(" ");
