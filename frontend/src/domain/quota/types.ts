@@ -8,7 +8,7 @@
  * - `presentation/ModelQuotaUiExt.kt`      —— 配额倒计时文案
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
-import type { I18nDictionary } from '../../i18n/types.ts';
+import type { I18nDictionary, TranslationContext } from '../../i18n/types.ts';
 import type { AccountProxyConfig, EgressRegionResult, QuotaRefreshState } from '../../types/ipc';
 export type { AccountProxyConfig };
 import type { SchedulingGroup } from './modelCapabilities.ts';
@@ -254,7 +254,7 @@ export function formatQuotaResetTime(resetEpochSeconds?: number | null): string 
 /** 紧凑倒计时：天/小时/分钟（1:1 对齐 formattedCountdown） */
 export function formattedCountdown(
   item: ModelQuotaInfo,
-  s: Record<string, string>,
+  t: TranslationContext['t'],
   nowEpochSeconds: number = Math.floor(Date.now() / 1000)
 ): string | null {
   const reset = item.resetTimeEpochSeconds;
@@ -265,17 +265,6 @@ export function formattedCountdown(
   const minutes = totalMinutes % 60;
   const days = Math.floor(hours / 24);
   const remHours = hours % 24;
-
-  const t = (key: string, params?: Record<string, string | number>): string => {
-    let str = s[key] || key;
-    if (params) {
-      Object.entries(params).forEach(([k, v]) => {
-        str = str.split(`{{${k}}}`).join(String(v));
-        str = str.split(`$${k}`).join(String(v));
-      });
-    }
-    return str;
-  };
 
   if (days > 0) {
     return remHours > 0
@@ -297,22 +286,19 @@ export function formattedCountdown(
  */
 export function resetDisplayText(
   item: ModelQuotaInfo,
-  s: Record<string, string>,
+  t: TranslationContext['t'],
   nowEpochSeconds: number = Math.floor(Date.now() / 1000)
 ): [string, string | null] {
   const full = isQuotaTrulyFull(item);
   const reset = item.resetTimeEpochSeconds;
-  if (!reset || (full && reset <= nowEpochSeconds)) {
-    return [full ? s.accountsQuotaFull : s.accountsQuotaResetSoon, null];
-  }
   const date = formatQuotaResetTime(reset);
-  if (!date) {
-    return [full ? s.accountsQuotaFull : s.accountsQuotaResetSoon, null];
+  if (!date || (full && reset != null && reset <= nowEpochSeconds)) {
+    return [t(full ? 'accountsQuotaFull' : 'accountsQuotaResetSoon'), null];
   }
-  const countdown = formattedCountdown(item, s, nowEpochSeconds);
+  const countdown = formattedCountdown(item, t, nowEpochSeconds);
   const description = countdown
-    ? `${countdown}${s.accountsQuotaResetInSuffix}`
-    : s.accountsQuotaResetSoon;
+    ? `${countdown}${t('accountsQuotaResetInSuffix')}`
+    : t('accountsQuotaResetSoon');
   return [description, date];
 }
 

@@ -4,6 +4,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from '../components/StudioCircularGauge';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import {
+  formattedCountdown,
   formatQuotaPercent,
   isQuotaTrulyExhausted,
   resolveQuotaPercent,
@@ -42,7 +43,7 @@ export const RingQuotaRow: React.FC<{
   descriptionOverride,
   isDark,
 }) => {
-    const { t, s } = useTranslation();
+    const { t } = useTranslation();
     const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
     const barColor = unavailable || isBlockedByWeekly
       ? 'var(--studio-text-muted, #4B5B70)'
@@ -62,12 +63,14 @@ export const RingQuotaRow: React.FC<{
             isExhausted,
             resetTimeEpochSeconds,
           },
-          s as unknown as Record<string, string>,
+          t,
         );
 
     const descText =
       isBlockedByWeekly && !formattedDate
-        ? t('accountsQuotaWaitWeeklyReset', { countdown: weeklyResetCountdown ?? '' })
+        ? weeklyResetCountdown
+          ? t('accountsQuotaWaitWeeklyReset', { countdown: weeklyResetCountdown })
+          : t('accountsQuotaResetSoon')
         : description;
 
     const animatedPct = useAnimatedQuotaPercentage(pct, 400);
@@ -100,7 +103,7 @@ export const RingQuotaRow: React.FC<{
                   color: 'var(--studio-text-muted, #4B5B70)',
                 }}
               >
-                {s.accountsQuotaWeeklyExhaustedBadge}
+                {t('accountsQuotaWeeklyExhaustedBadge')}
               </span>
             )}
           </div>
@@ -243,7 +246,7 @@ export const RingQuotaMatrixBlock: React.FC<{
             resetTimeEpochSeconds={fiveHour.resetTimeEpochSeconds}
             isExhausted={isQuotaTrulyExhausted(fiveHour)}
             isBlockedByWeekly={isWeeklyExhausted}
-            weeklyResetCountdown={weekly ? String(weekly.resetTimeEpochSeconds ?? '') : null}
+            weeklyResetCountdown={isWeeklyExhausted && weekly ? formattedCountdown(weekly, t) : null}
             isDark={isDark}
           />
         ) : (
@@ -294,7 +297,7 @@ export const CompactQuotaBar: React.FC<{
   activeColor,
   activeStatusLabel,
 }) => {
-    const { t, s } = useTranslation();
+    const { t } = useTranslation();
     const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
     const barColor = unavailable || isBlockedByWeekly
       ? 'var(--studio-text-muted, #4B5B70)'
@@ -314,7 +317,7 @@ export const CompactQuotaBar: React.FC<{
             isExhausted,
             resetTimeEpochSeconds,
           },
-          s as unknown as Record<string, string>,
+          t,
         );
 
     const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${unavailable ? '--%' : `${formatQuotaPercent(pct)}%`
