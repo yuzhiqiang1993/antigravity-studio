@@ -68,32 +68,6 @@ func (s *AccountStore) loadAccounts() error {
 	return nil
 }
 
-func (s *AccountStore) loadQuotas() error {
-	s.quotaWriteMu.Lock()
-	defer s.quotaWriteMu.Unlock()
-
-	if _, err := os.Lstat(s.quotaPath); os.IsNotExist(err) {
-		return nil
-	}
-
-	data, err := os.ReadFile(s.quotaPath)
-	if err != nil {
-		return err
-	}
-	var qData model.QuotasData
-	if err := json.Unmarshal(data, &qData); err != nil {
-		return fmt.Errorf("failed to parse quotas.v1.json: %w", err)
-	}
-	if qData.Snapshots == nil {
-		qData.Snapshots = make(map[string]model.AccountQuotaSnapshot)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.quotaVersion = qData.Version
-	s.quotas = qData.Snapshots
-	return nil
-}
-
 // writeAccountsFileOnlyLocked 仅完成容灾备份、序列化与原子写盘，不向内存发布状态。
 // 调用方必须持有 s.accountWriteMu；I/O 期间不持有 s.mu，避免阻塞 GetAccounts() 等并发只读调用。
 func (s *AccountStore) writeAccountsFileOnlyLocked(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, error) {

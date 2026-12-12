@@ -234,32 +234,9 @@ func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) 
 	})
 }
 
-// GetQuotas 获取配额映射副本
-func (s *AccountStore) GetQuotas() map[string]model.AccountQuotaSnapshot {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return cloneNonNilMap(s.quotas)
-}
-
-// QuotasSnapshotReadOnly 返回内部只读配额快照映射引用（零拷贝）。
-// 仅限只读查询使用；AccountStore 每次更新配额都会原子替换整张映射引用，调用方严禁写入或修改返回的 map。
-func (s *AccountStore) QuotasSnapshotReadOnly() map[string]model.AccountQuotaSnapshot {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.quotas
-}
-
 // SnapshotAccount 返回单个账号的深拷贝，供需要修改令牌或局部字段的调用方使用。
 func SnapshotAccount(account model.AccountInfo) model.AccountInfo {
 	return snapshotAccount(account)
-}
-
-// GetQuotaSnapshot 获取单个配额快照的浅值副本；嵌套切片与指针与 GetQuotas 一致，仅供只读。
-func (s *AccountStore) GetQuotaSnapshot(accountID string) (model.AccountQuotaSnapshot, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	snapshot, ok := s.quotas[accountID]
-	return snapshot, ok
 }
 
 // GetSuppressedHostSyncEmails 返回被用户主动删除、暂停宿主自动同步的邮箱列表。

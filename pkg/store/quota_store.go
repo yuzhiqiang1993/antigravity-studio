@@ -33,13 +33,8 @@ func (s *accountQuotaStore) Load(ctx context.Context) (*model.QuotaSnapshotStore
 		return nil, fmt.Errorf("account store is nil")
 	}
 
-	s.accountStore.mu.RLock()
-	defer s.accountStore.mu.RUnlock()
-	result := &model.QuotaSnapshotStoreFile{
-		Version:   s.accountStore.quotaVersion,
-		Snapshots: cloneNonNilMap(s.accountStore.quotas),
-	}
-	return result, nil
+	version, snapshots := s.accountStore.quotaStateReadOnly()
+	return &model.QuotaSnapshotStoreFile{Version: version, Snapshots: cloneNonNilMap(snapshots)}, nil
 }
 
 func (s *accountQuotaStore) Save(ctx context.Context, quotaFile *model.QuotaSnapshotStoreFile) error {
