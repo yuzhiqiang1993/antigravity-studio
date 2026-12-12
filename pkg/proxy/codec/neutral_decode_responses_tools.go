@@ -1,7 +1,6 @@
 package codec
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -16,11 +15,6 @@ const (
 type responsesToolKey struct {
 	kind  string
 	value string
-}
-
-type stagedReasoningState struct {
-	keys []string
-	item map[string]any
 }
 
 // 完成后保留标识与参数，在终帧核对后再统一交付。
@@ -203,8 +197,7 @@ func (d *ResponsesStreamDecoder) deliverTool(chunks []NeutralChunk, tool *respon
 		return chunks, nil
 	}
 	for _, state := range tool.prefixStates {
-		if !d.hasEmittedState(state.keys) {
-			d.markEmittedState(state.keys)
+		if d.claimReplayState(state.keys) {
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: state.item})
 		}
 	}
@@ -220,131 +213,6 @@ func (d *ResponsesStreamDecoder) hasEmittedTool() bool {
 		}
 	}
 	return false
-}
-
-func (d *ResponsesStreamDecoder) stageReasoningState(item map[string]any, keys []string) {
-	if d.hasSeenState(keys) {
-		return
-	}
-	d.markSeenState(keys)
-	encrypted := stringValue(item, "encrypted_content")
-	if len(encrypted) > maxResponsesEncryptedBytes || len(d.pendingStates) >= maxResponsesPendingPrefix {
-		return
-	}
-	cloned, size := cloneJSONObjectWithSize(item)
-	if size <= 0 || size > maxResponsesEncryptedBytes || size > maxResponsesObservationBytes-d.stagedStateBytes {
-		return
-	}
-	d.stagedStateBytes += size
-	d.pendingStates = append(d.pendingStates, stagedReasoningState{keys: keys, item: cloned})
-}
-
-// responsesCommentaryReplayItem 为工具调用前的 assistant commentary 消息构造可安全回放的 Responses message 项。
-// 仅保留显式 phase="commentary" 且含非空 output_text 的消息，排除 final_answer 与拒答。
-func responsesCommentaryReplayItem(item map[string]any) map[string]any {
-	if stringValue(item, "type") != "message" || stringValue(item, "phase") != "commentary" {
-		return nil
-	}
-	phase := "commentary"
-	rawContent := arrayValue(item, "content")
-	if len(rawContent) == 0 {
-		return nil
-	}
-	parts := make([]any, 0, len(rawContent))
-	totalTextBytes := 0
-	for _, contentVal := range rawContent {
-		part, ok := contentVal.(map[string]any)
-		if !ok {
-			continue
-		}
-		kind := stringValue(part, "type")
-		if kind == "refusal" {
-			return nil
-		}
-		if kind != "" && kind != "output_text" {
-			continue
-		}
-		text := stringValue(part, "text")
-		if text == "" {
-			continue
-		}
-		totalTextBytes += len(text)
-		if totalTextBytes > maxResponsesEncryptedBytes {
-			return nil
-		}
-		parts = append(parts, map[string]any{"type": "output_text", "text": text})
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-	replay := map[string]any{
-		"type":    "message",
-		"role":    "assistant",
-		"content": parts,
-	}
-	if phase != "" {
-		replay["phase"] = phase
-	}
-	if id := stringValue(item, "id"); id != "" {
-		replay["id"] = id
-	}
-	if status := stringValue(item, "status"); status != "" {
-		replay["status"] = status
-	}
-	return replay
-}
-
-func (d *ResponsesStreamDecoder) stageCommentaryItem(item, root map[string]any) {
-	replay := responsesCommentaryReplayItem(item)
-	if replay == nil {
-		return
-	}
-	outIdx := intValueOr(root, -1, "output_index")
-	itemID := stringValue(item, "id")
-	if itemID == "" {
-		itemID = stringValue(root, "item_id")
-	}
-	itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
-	d.stageReasoningState(replay, responsesStateKeys(itemID, outIdx))
-}
-
-func (d *ResponsesStreamDecoder) appendCommentaryItem(chunks []NeutralChunk, item map[string]any, outIdx int) []NeutralChunk {
-	replay := responsesCommentaryReplayItem(item)
-	if replay == nil {
-		return chunks
-	}
-	itemID := stringValue(item, "id")
-	if itemID != "" {
-		if idx, ok := d.itemToIndex[itemID]; ok {
-			outIdx = idx
-		} else if owner := d.indexToItem[outIdx]; owner != "" && owner != itemID {
-			outIdx = -1
-		}
-	}
-	stateKeys := responsesStateKeys(itemID, outIdx)
-	if !d.hasEmittedState(stateKeys) {
-		d.markEmittedState(stateKeys)
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: replay})
-	}
-	return chunks
-}
-
-func (d *ResponsesStreamDecoder) hasEmittedState(keys []string) bool {
-	for _, key := range keys {
-		if d.emittedStates[key] {
-			return true
-		}
-	}
-	return false
-}
-
-func (d *ResponsesStreamDecoder) markEmittedState(keys []string) {
-	if d.emittedStates == nil {
-		d.emittedStates = make(map[string]bool)
-	}
-	for _, key := range keys {
-		d.emittedStates[key] = true
-	}
 }
 
 func (tool *responsesStreamTool) chunk(kind NeutralChunkKind) NeutralChunk {
@@ -485,16 +353,8 @@ func (d *ResponsesStreamDecoder) finishRemainingTools(chunks []NeutralChunk, has
 			tool.prefixStates = nil
 			continue
 		}
-		if tool.completed {
-			var err error
-			chunks, err = d.deliverTool(chunks, tool, nil)
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
 		// 兼容省略 output 的终帧，但仍需验证此前收到的完整参数或已显式结束的无参调用。
-		if hasOutput || tool.unfinished || (!tool.argumentsDone && tool.args.Len() == 0) {
+		if !tool.completed && (hasOutput || tool.unfinished || (!tool.argumentsDone && tool.args.Len() == 0)) {
 			return nil, fmt.Errorf("Responses 终帧缺少未完成的工具调用")
 		}
 		var err error
@@ -504,56 +364,4 @@ func (d *ResponsesStreamDecoder) finishRemainingTools(chunks []NeutralChunk, has
 		}
 	}
 	return chunks, nil
-}
-
-func (d *ResponsesStreamDecoder) appendReasoningText(chunks []NeutralChunk, itemID string, outIdx int, kind string, partIdx int, text string, delta, terminal bool) []NeutralChunk {
-	if text == "" {
-		return chunks
-	}
-	keys := responsesReasoningKeys(itemID, outIdx, kind, partIdx)
-	partKey := kind + ":" + strconv.Itoa(partIdx)
-	if !delta && d.hasSeenReasoning(keys) {
-		d.markSeenReasoning(keys)
-		return chunks
-	}
-	var part *responsesTextPart
-	for _, cand := range d.reasoningParts {
-		if cand.partKey != partKey {
-			continue
-		}
-		if (itemID != "" && cand.itemID == itemID) || (outIdx >= 0 && cand.outIdx == outIdx && (!terminal || itemID == "")) {
-			part = cand
-			break
-		}
-	}
-	if part == nil && !delta {
-		part = matchUnboundPart(d.reasoningParts, partKey, itemID, outIdx, text, terminal)
-	}
-	if part == nil {
-		part = &responsesTextPart{partKey: partKey, outIdx: -1, hash: sha256.New()}
-		d.reasoningParts = append(d.reasoningParts, part)
-	} else if !delta {
-		if part.matchesPrefix(text) {
-			text = text[part.bytes:]
-		} else {
-			text = ""
-		}
-	}
-	if itemID != "" {
-		part.itemID = itemID
-	}
-	if outIdx >= 0 && (!terminal || part.outIdx < 0) {
-		part.outIdx = outIdx
-	}
-	if !terminal && part.itemID != "" && part.outIdx >= 0 {
-		d.linkItemIndex(part.itemID, part.outIdx)
-	}
-	d.markSeenReasoning(keys)
-	d.markSeenReasoning(responsesReasoningKeys(part.itemID, part.outIdx, kind, partIdx))
-	if text == "" {
-		return chunks
-	}
-	_, _ = part.hash.Write([]byte(text))
-	part.bytes += len(text)
-	return append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text})
 }
