@@ -81,7 +81,7 @@ func (p *AccountPool) restoreFailoverTarget(target relayTarget, servingID string
 	servingEligible := servingAccount != nil && EvaluateAccountAdmission(*servingAccount, admissionOpts).Eligible
 
 	if !servingEligible {
-		backups := p.rankedBackupCandidates(hostID, family, accounts, quotas, cfg)
+		backups, _ := p.rankedRelayCandidates(hostID, family, accounts, quotas, cfg, false)
 		var nextServingID string
 		for _, b := range backups {
 			if b.ID != hostID && b.ID != servingID {
@@ -96,7 +96,7 @@ func (p *AccountPool) restoreFailoverTarget(target relayTarget, servingID string
 func (p *AccountPool) restoreResetFirstTarget(target relayTarget, servingID string, servingState selectorServingEditor, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) {
 	hostID := target.hostID
 	family := target.family
-	candidates := p.rankedResetFirstCandidates(hostID, family, accounts, quotas, cfg)
+	candidates, _ := p.rankedRelayCandidates(hostID, family, accounts, quotas, cfg, true)
 	if len(candidates) > 0 {
 		optimal := candidates[0]
 		if optimal.ID == hostID {
