@@ -135,23 +135,23 @@ type ActivityFilterFacets struct {
 // 首字/耗时/速率只统计成功请求（2xx–3xx）；
 // 缓存命中率统计所有具备输入与缓存字段的日志，分母包含缓存写入。
 type ActivityStatistics struct {
-	TotalCount           int     `json:"total_count"`
-	FailedCount          int     `json:"failed_count"`
-	AverageFirstTokenMs  float64 `json:"average_first_token_ms"`
-	FirstTokenSamples    int     `json:"first_token_samples"`
-	AverageTps           float64 `json:"average_tps"`
-	TpsSamples           int     `json:"tps_samples"`
-	ExactP50Tps          float64 `json:"exact_p50_tps"`
-	ExactTpsSamples      int     `json:"exact_tps_samples"`
-	EstimatedP50Tps      float64 `json:"estimated_p50_tps"`
-	EstimatedTpsSamples  int     `json:"estimated_tps_samples"`
-	AverageE2eTps        float64 `json:"average_e2e_tps"`
-	P50E2eTps            float64 `json:"p50_e2e_tps"`
-	E2eTpsSamples        int     `json:"e2e_tps_samples"`
-	AverageDuration      float64 `json:"average_duration"`
-	DurationSamples      int     `json:"duration_samples"`
-	CacheHitRate         float64 `json:"cache_hit_rate"`
-	CacheSamples         int     `json:"cache_samples"`
+	TotalCount          int     `json:"total_count"`
+	FailedCount         int     `json:"failed_count"`
+	AverageFirstTokenMs float64 `json:"average_first_token_ms"`
+	FirstTokenSamples   int     `json:"first_token_samples"`
+	AverageTps          float64 `json:"average_tps"`
+	TpsSamples          int     `json:"tps_samples"`
+	ExactP50Tps         float64 `json:"exact_p50_tps"`
+	ExactTpsSamples     int     `json:"exact_tps_samples"`
+	EstimatedP50Tps     float64 `json:"estimated_p50_tps"`
+	EstimatedTpsSamples int     `json:"estimated_tps_samples"`
+	AverageE2eTps       float64 `json:"average_e2e_tps"`
+	P50E2eTps           float64 `json:"p50_e2e_tps"`
+	E2eTpsSamples       int     `json:"e2e_tps_samples"`
+	AverageDuration     float64 `json:"average_duration"`
+	DurationSamples     int     `json:"duration_samples"`
+	CacheHitRate        float64 `json:"cache_hit_rate"`
+	CacheSamples        int     `json:"cache_samples"`
 }
 
 // ActivityLogPage 分页返回结构体
@@ -282,10 +282,10 @@ type UsageStats struct {
 	// CostLowerBound 表示价格、用量或身份不完整；金额仅为已知部分，不是完整账单。
 	CostLowerBound bool `json:"cost_lower_bound"`
 	// PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据。
-	PromptCacheHitRatio *float64 `json:"prompt_cache_hit_ratio"`
-	CacheReportedInput int64 `json:"cache_reported_input"`
-	CacheUnreportedInput int64 `json:"cache_unreported_input"`
-	CacheCoverageRatio *float64 `json:"cache_coverage_ratio"`
+	PromptCacheHitRatio  *float64 `json:"prompt_cache_hit_ratio"`
+	CacheReportedInput   int64    `json:"cache_reported_input"`
+	CacheUnreportedInput int64    `json:"cache_unreported_input"`
+	CacheCoverageRatio   *float64 `json:"cache_coverage_ratio"`
 	// CacheHitRateIncomplete 为真表示命中率因缺少输入侧数据而不完整。
 	CacheHitRateIncomplete bool `json:"cache_hit_rate_incomplete"`
 	// CnyRate 美元兑人民币汇率，用于成本的人民币折算展示。
