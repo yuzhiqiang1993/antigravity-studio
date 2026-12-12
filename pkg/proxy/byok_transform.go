@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
@@ -256,118 +260,278 @@ var optionalBYOKStripCandidates = []string{
 	"parallel_tool_calls",
 }
 
-var unsupportedParamErrorHints = []string{
-	"unsupported",
-	"unknown",
-	"unrecognized",
-	"not support",
-	"not permitted",
-	"not allowed",
-	"extra_forbidden",
-	"extra inputs are not permitted",
-	"additional properties",
-}
+// 只匹配拒绝语句直接指向的参数，不扫描请求回显、建议值或其他诊断字段。
+const byokFieldEnd = `([\w.-]+)(?:$|[.,;:](?: |$))`
 
-func byokUnsupportedCacheKey(providerID, modelID string) string {
-	return providerID + "\x00" + modelID
-}
+var (
+	byokParamQuotes   = strings.NewReplacer("'", "", `"`, "", "`", "")
+	byokUnknownField  = regexp.MustCompile(`\b(?:unknown|unrecognized|unsupported|unexpected) (?:request )?(?:parameter|field|argument|name)(?: supplied)?[: ]+` + byokFieldEnd)
+	byokModelRejects  = regexp.MustCompile(`\bmodel does not support (?:the )?(?:parameter |field )?` + byokFieldEnd)
+	byokRejectedField = regexp.MustCompile(`(?:^|[;:] )(?:the )?(?:parameter |field )?([\w.-]+):? (?:is )?` +
+		`(?:not supported|unsupported|not permitted|not allowed|extra inputs are not permitted)(?: (?:for|by|with|on|in) (?:this |the )?model)?(?:$|[.,;:])`)
+	byokRejectedValue = regexp.MustCompile(`\bunsupported value(?: for |: \S+ (?:is not supported )?for )([^ ,:;]+)`)
+	byokValueTarget   = regexp.MustCompile(`\bunsupported value: ([\w.-]+) (?:does not support|only supports|must be)\b`)
+	byokExtraFields   = regexp.MustCompile(`\badditional properties (?:are )?not allowed(?:: | \()([\w.-]+(?:(?:, | and )[\w.-]+)*)(?:$|[.;]| (?:was|were) unexpected\))`)
+)
 
-func isASCIIIdentifierByte(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
-}
-
-// containsIdentifierToken 按独立标识符边界匹配参数名，避免 "restore" 命中 "store" 或 "reasoning_tokens" 误伤 "reasoning"。
-func containsIdentifierToken(text, token string) bool {
-	if token == "" || len(token) > len(text) {
-		return false
+func byokMessageParams(message, param string) (paths []string, valueOnly bool) {
+	text := strings.ToLower(strings.Join(strings.Fields(byokParamQuotes.Replace(message)), " "))
+	for _, pattern := range []*regexp.Regexp{byokRejectedValue, byokValueTarget} {
+		if m := pattern.FindStringSubmatch(text); m != nil {
+			return []string{strings.TrimSuffix(m[1], ".")}, true
+		}
 	}
-	for offset := 0; offset <= len(text)-len(token); {
-		idx := strings.Index(text[offset:], token)
-		if idx < 0 {
-			return false
+	if param != "" {
+		switch strings.TrimSuffix(text, ".") {
+		case "unsupported parameter", "unknown parameter", "unknown field", "extra inputs are not permitted":
+			return []string{param}, false
 		}
-		start := offset + idx
-		end := start + len(token)
-		leftOK := start == 0 || !isASCIIIdentifierByte(text[start-1])
-		rightOK := end == len(text) || !isASCIIIdentifierByte(text[end])
-		if leftOK && rightOK {
-			return true
+	}
+	if strings.Contains(text, "unsupported value") {
+		if param != "" && (text == "unsupported value" || strings.HasPrefix(text, "unsupported value: ")) {
+			return []string{param}, true
 		}
-		offset = start + 1
+		return nil, false
+	}
+	if m := byokExtraFields.FindStringSubmatch(text); m != nil {
+		return strings.Split(strings.ReplaceAll(strings.TrimSuffix(m[1], "."), " and ", ", "), ", "), false
+	}
+	for _, pattern := range []*regexp.Regexp{byokUnknownField, byokModelRejects, byokRejectedField} {
+		if m := pattern.FindStringSubmatch(text); m != nil {
+			return []string{strings.TrimSuffix(m[1], ".")}, false
+		}
+	}
+	return nil, false
+}
+
+type byokParamError struct {
+	Error   json.RawMessage `json:"error"`
+	Code    json.RawMessage `json:"code"`
+	Type    string          `json:"type"`
+	Param   string          `json:"param"`
+	Message string          `json:"message"`
+	Detail  json.RawMessage `json:"detail"`
+}
+
+func rejectedBYOKParams(snippet []byte) (paths []string, valueOnly bool) {
+	snippet = bytes.TrimSpace(snippet)
+	if len(snippet) == 0 || snippet[0] == '[' {
+		return nil, false
+	}
+	if snippet[0] != '{' {
+		return byokMessageParams(string(snippet), "")
+	}
+	var problem byokParamError
+	if json.Unmarshal(snippet, &problem) != nil {
+		return nil, false // 截断的 JSON 不能按纯文本猜测参数。
+	}
+	if raw := problem.Error; len(raw) != 0 {
+		if raw[0] == '"' {
+			_ = json.Unmarshal(raw, &problem.Message)
+		} else {
+			problem = byokParamError{}
+			if json.Unmarshal(raw, &problem) != nil {
+				return nil, false
+			}
+		}
+	}
+	param := strings.ToLower(strings.TrimSpace(problem.Param))
+	code := strings.ToLower(strings.Trim(string(problem.Code), `"`))
+	if code == "" || code == "null" {
+		code = strings.ToLower(problem.Type)
+	}
+	switch code {
+	case "unsupported_value", "unsupported_parameter", "unknown_parameter", "unrecognized_parameter", "unknown_field", "unsupported_field", "extra_forbidden":
+		if param != "" {
+			return []string{param}, code == "unsupported_value" || strings.HasPrefix(strings.ToLower(problem.Message), "unsupported value")
+		}
+	case "", "400", "422", "invalid_request_error", "invalid_argument", "invalid_request", "bad_request_error", "invalid_argument_error":
+	default:
+		return nil, false
+	}
+	if param == "" && len(problem.Detail) != 0 && problem.Detail[0] == '[' {
+		var items []struct {
+			Type string   `json:"type"`
+			Loc  []string `json:"loc"`
+		}
+		if json.Unmarshal(problem.Detail, &items) != nil {
+			return nil, false
+		}
+		for _, item := range items {
+			if item.Type == "extra_forbidden" && len(item.Loc) == 2 && item.Loc[0] == "body" {
+				paths = append(paths, item.Loc[1])
+			}
+		}
+		return paths, code == "unsupported_value"
+	}
+	if len(problem.Detail) != 0 && problem.Detail[0] == '"' && problem.Message == "" {
+		_ = json.Unmarshal(problem.Detail, &problem.Message)
+	}
+	paths, valueOnly = byokMessageParams(problem.Message, param)
+	if param != "" {
+		// 通用错误码没有证明参数不受支持，必须有与 param 一致的明确拒绝语句。
+		if !slices.Contains(paths, param) {
+			return nil, false
+		}
+		return []string{param}, valueOnly
+	}
+	return paths, valueOnly || code == "unsupported_value"
+}
+
+// value 为空仅表示上游明确拒绝字段。值级拒绝只记录实际出站值的摘要。
+type byokParamRule struct {
+	path  string
+	value string
+}
+
+// 首次重试按上游指明的路径删除。复用缓存时还需匹配字段或实际出站值。
+func stripBYOKParam(root map[string]json.RawMessage, path string, rules []byokParamRule) json.RawMessage {
+	obj, key := root, path
+	if path == "reasoning.effort" {
+		obj, key = nil, "effort"
+		if json.Unmarshal(root["reasoning"], &obj) != nil {
+			return nil
+		}
+	} else if !slices.Contains(optionalBYOKStripCandidates, path) {
+		return nil
+	}
+	raw := obj[key]
+	if len(raw) == 0 || (rules != nil && !slices.Contains(rules, byokParamRule{path: path}) &&
+		!slices.Contains(rules, byokParamRule{path: path, value: codec.DigestShortHex(string(raw))})) {
+		return nil
+	}
+	delete(obj, key)
+	if path == "reasoning.effort" {
+		if len(obj) == 0 {
+			delete(root, "reasoning")
+		} else {
+			root["reasoning"], _ = json.Marshal(obj)
+		}
+	}
+	return raw
+}
+
+func tryStripUnsupportedBYOKParams(body, snippet []byte) ([]byte, []string, []byokParamRule) {
+	paths, valueOnly := rejectedBYOKParams(snippet)
+	var root map[string]json.RawMessage
+	if len(paths) == 0 || json.Unmarshal(body, &root) != nil {
+		return nil, nil, nil
+	}
+	var stripped []string
+	var rules []byokParamRule
+	for _, path := range paths {
+		raw := stripBYOKParam(root, path, nil)
+		if len(raw) == 0 {
+			continue
+		}
+		rule := byokParamRule{path: path}
+		if valueOnly {
+			rule.value = codec.DigestShortHex(string(raw))
+		}
+		stripped = append(stripped, path)
+		rules = append(rules, rule)
+	}
+	if len(stripped) == 0 {
+		return nil, nil, nil
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return nil, nil, nil
+	}
+	return rewritten, stripped, rules
+}
+
+type byokParamCache struct {
+	mu    sync.Mutex
+	scope string
+	rules []byokParamRule
+}
+
+func byokParamScope(provider model.Provider) string {
+	var endpoint string
+	if provider.GenerateEndpoint != nil {
+		endpoint = *provider.GenerateEndpoint
+	}
+	return codec.DigestShortHex(provider.Protocol, provider.BaseURL, endpoint)
+}
+
+// 写入前核对已提交的端点，避免旧请求晚返回覆盖新规则。读取使用请求自身的路由快照。
+func (s *Server) matchesBYOKParamScope(providerID, scope string) bool {
+	cfg := s.configStore.ReadOnlySnapshot()
+	if cfg == nil {
+		return true
+	}
+	for i := range cfg.Providers {
+		if cfg.Providers[i].ID == providerID {
+			return byokParamScope(cfg.Providers[i]) == scope
+		}
 	}
 	return false
 }
 
-func isReasoningNoneRaw(param string, raw json.RawMessage) bool {
-	switch param {
-	case "reasoning_effort":
-		var effort string
-		return json.Unmarshal(raw, &effort) == nil && strings.EqualFold(strings.TrimSpace(effort), "none")
-	case "reasoning":
-		var obj struct {
-			Effort string `json:"effort"`
-		}
-		return json.Unmarshal(raw, &obj) == nil && strings.EqualFold(strings.TrimSpace(obj.Effort), "none")
-	default:
-		return false
+func (s *Server) cacheUnsupportedBYOKParams(provider model.Provider, modelID string, rules []byokParamRule) {
+	if s == nil || provider.ID == "" || modelID == "" || len(rules) == 0 {
+		return
 	}
-}
-
-func unsupportedBYOKParamCacheEntry(param string, raw json.RawMessage) string {
-	if isReasoningNoneRaw(param, raw) {
-		return param + ":none"
+	actual, _ := s.unsupportedBYOKParams.LoadOrStore([2]string{provider.ID, modelID}, &byokParamCache{})
+	cache := actual.(*byokParamCache)
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	scope := byokParamScope(provider)
+	if !s.matchesBYOKParamScope(provider.ID, scope) {
+		return
 	}
-	return param
-}
-
-func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, body []byte) []byte {
-	if s == nil || providerID == "" || modelID == "" || len(body) == 0 {
-		return body
+	if scope != cache.scope {
+		cache.scope, cache.rules = scope, nil
 	}
-	val, ok := s.unsupportedBYOKParams.Load(byokUnsupportedCacheKey(providerID, modelID))
-	if !ok {
-		return body
-	}
-	paramSet, ok := val.(*sync.Map)
-	if !ok {
-		return body
-	}
-	hasAny := false
-	paramSet.Range(func(k, _ any) bool {
-		if entry, ok := k.(string); ok {
-			paramName, _, _ := strings.Cut(entry, ":")
-			if paramName != "" && bytes.Contains(body, []byte(paramName)) {
-				hasAny = true
-				return false
+	for _, rule := range rules {
+		if !slices.Contains(cache.rules, rule) {
+			// 参数值可由客户端任意指定，限制每个模型的记录数。
+			if len(cache.rules) == 32 {
+				cache.rules = cache.rules[1:]
 			}
+			cache.rules = append(cache.rules, rule)
 		}
-		return true
-	})
-	if !hasAny {
+	}
+}
+
+func (s *Server) stripCachedUnsupportedBYOKParams(provider model.Provider, modelID string, body []byte) []byte {
+	if s == nil || provider.ID == "" || modelID == "" || len(body) == 0 {
+		return body
+	}
+	actual, ok := s.unsupportedBYOKParams.Load([2]string{provider.ID, modelID})
+	if !ok {
+		return body
+	}
+	cache := actual.(*byokParamCache)
+	cache.mu.Lock()
+	scope, rules := cache.scope, slices.Clone(cache.rules)
+	cache.mu.Unlock()
+	if len(rules) == 0 || byokParamScope(provider) != scope {
 		return body
 	}
 	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil || root == nil {
-		return body
-	}
+	checked := make(map[string]bool)
 	changed := false
-	paramSet.Range(func(k, _ any) bool {
-		entry, ok := k.(string)
-		if !ok {
-			return true
+	for _, rule := range rules {
+		// 同一字段可能已拒绝多个值，只解析和计算一次当前值的摘要。
+		if checked[rule.path] {
+			continue
 		}
-		paramName, cond, hasCond := strings.Cut(entry, ":")
-		raw, exists := root[paramName]
-		if !exists {
-			return true
+		checked[rule.path] = true
+		name, _, _ := strings.Cut(rule.path, ".")
+		if root == nil {
+			if !bytes.Contains(body, []byte(name)) {
+				continue
+			}
+			if json.Unmarshal(body, &root) != nil {
+				return body
+			}
 		}
-		if hasCond && cond == "none" && !isReasoningNoneRaw(paramName, raw) {
-			return true
+		if stripBYOKParam(root, rule.path, rules) != nil {
+			changed = true
 		}
-		delete(root, paramName)
-		changed = true
-		return true
-	})
+	}
 	if !changed {
 		return body
 	}
@@ -376,54 +540,4 @@ func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, bo
 		return body
 	}
 	return rewritten
-}
-
-func (s *Server) tryStripUnsupportedBYOKParams(providerID, modelID string, body, errorSnippet []byte) ([]byte, []string) {
-	if len(body) == 0 || len(errorSnippet) == 0 {
-		return nil, nil
-	}
-	errLower := strings.ToLower(string(errorSnippet))
-	hasRejectionHint := false
-	for _, hint := range unsupportedParamErrorHints {
-		if strings.Contains(errLower, hint) {
-			hasRejectionHint = true
-			break
-		}
-	}
-	if !hasRejectionHint {
-		return nil, nil
-	}
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil || root == nil {
-		return nil, nil
-	}
-	var stripped []string
-	var cacheEntries []string
-	for _, candidate := range optionalBYOKStripCandidates {
-		rawVal, exists := root[candidate]
-		if !exists {
-			continue
-		}
-		if containsIdentifierToken(errLower, strings.ToLower(candidate)) {
-			cacheEntries = append(cacheEntries, unsupportedBYOKParamCacheEntry(candidate, rawVal))
-			delete(root, candidate)
-			stripped = append(stripped, candidate)
-		}
-	}
-	if len(stripped) == 0 {
-		return nil, nil
-	}
-	rewritten, err := json.Marshal(root)
-	if err != nil {
-		return nil, nil
-	}
-	if s != nil && providerID != "" && modelID != "" {
-		actual, _ := s.unsupportedBYOKParams.LoadOrStore(byokUnsupportedCacheKey(providerID, modelID), &sync.Map{})
-		if paramSet, ok := actual.(*sync.Map); ok {
-			for _, entry := range cacheEntries {
-				paramSet.Store(entry, true)
-			}
-		}
-	}
-	return rewritten, stripped
 }

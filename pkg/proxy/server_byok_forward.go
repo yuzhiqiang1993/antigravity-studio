@@ -320,7 +320,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		return p.abortWithHTTP(http.StatusUnprocessableEntity, "STUDIO_ADAPTER", policyErr, policyErr.Error())
 	}
 
-	p.upstreamBody = p.server.stripCachedUnsupportedBYOKParams(route.Provider.ID, exec.TargetUpstreamModelID, p.upstreamBody)
+	p.upstreamBody = p.server.stripCachedUnsupportedBYOKParams(route.Provider, exec.TargetUpstreamModelID, p.upstreamBody)
 	return true
 }
 

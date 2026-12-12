@@ -132,7 +132,7 @@ func (s *Server) executeBYOKWithRetries(
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
 	sendUpstream func([]byte) (*http.Response, *byokSendError),
 ) (*http.Response, []byte) {
-	attemptRetry := func(nextBody []byte) {
+	attemptRetry := func(nextBody []byte) bool {
 		// 有界保存错误正文供失败回退；必须先释放旧连接，再发送重试请求。
 		restoreBody, readErr := readLimitedBody(upstreamResp.Body, maxOfficialErrorBodyBytes)
 		_ = upstreamResp.Body.Close()
@@ -140,7 +140,7 @@ func (s *Server) executeBYOKWithRetries(
 		if retryErr == nil && retryResp != nil {
 			upstreamResp = retryResp
 			upstreamBody = nextBody
-			return
+			return retryResp.StatusCode >= 200 && retryResp.StatusCode < 300
 		}
 		if retryResp != nil {
 			_ = retryResp.Body.Close()
@@ -157,6 +157,7 @@ func (s *Server) executeBYOKWithRetries(
 			}
 		}
 		upstreamResp.Body = io.NopCloser(bytes.NewReader(restoreBody))
+		return false
 	}
 
 	// 当上游返回 413（或 400 请求体体积超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
@@ -177,15 +178,19 @@ func (s *Server) executeBYOKWithRetries(
 		}
 	}
 
-	// 当上游返回 400 / 422 且明确指认拒绝了某个可选参数（如 reasoning_effort / temperature 等）时，
-	// 记录到缓存、自动剥离该参数并原地重试一次。
+	// 明确拒绝可选参数时只重试一次，上游接受新请求后才发布缓存。
 	if upstreamResp.StatusCode == http.StatusBadRequest || upstreamResp.StatusCode == http.StatusUnprocessableEntity {
-		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
+		snippet, err := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
 		prependResponseBody(upstreamResp, snippet)
-		if strippedBody, strippedKeys := s.tryStripUnsupportedBYOKParams(route.Provider.ID, targetUpstreamModelID, upstreamBody, snippet); len(strippedKeys) > 0 {
+		if err != nil {
+			return upstreamResp, upstreamBody
+		}
+		if strippedBody, strippedKeys, rules := tryStripUnsupportedBYOKParams(upstreamBody, snippet); len(strippedKeys) > 0 {
 			log.Printf("[ProxyServer] BYOK 上游拒绝可选参数 %v，自动剥离并重试 provider=%s model=%s",
 				requestLogValue(r, strippedKeys), route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(strippedBody)
+			if attemptRetry(strippedBody) {
+				s.cacheUnsupportedBYOKParams(route.Provider, targetUpstreamModelID, rules)
+			}
 		}
 	}
 	return upstreamResp, upstreamBody
