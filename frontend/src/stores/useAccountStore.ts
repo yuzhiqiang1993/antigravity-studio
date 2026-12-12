@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AccountInfo, AccountQuotaSnapshot } from '../types';
+import type { AccountInfo } from '../types';
 import { StudioApi } from '../ipc/bindings';
 import type { ActionSlice } from './actionSlice';
 import { isSameAccountRecord, reconcileAccountsList } from './accountRecordEquality';
@@ -92,51 +92,61 @@ const createAccountActions = (
   },
 });
 
+function mergeQuotaSnapshots(
+  state: AccountState,
+  incoming: AccountState['quotas'],
+  quotasAtRead?: AccountState['quotas'],
+) {
+  let { quotas, quotaRefreshFailures } = state;
+  for (const [id, snapshot] of Object.entries(incoming)) {
+    if (!snapshot) continue;
+    const current = quotas[id];
+    // 毫秒时间戳可能相同。读取期间已更新的快照只接受严格更新的结果。
+    if (current) {
+      const changedDuringRead = quotasAtRead && current !== quotasAtRead[id];
+      const fresh = changedDuringRead ? snapshot.fetchedAt > current.fetchedAt : snapshot.fetchedAt >= current.fetchedAt;
+      if (!fresh) continue;
+    }
+    if (current !== snapshot) {
+      if (quotas === state.quotas) quotas = { ...quotas };
+      quotas[id] = snapshot;
+    }
+    const failedVersion = quotaRefreshFailures[id];
+    if (failedVersion !== undefined && !snapshot.isError && !snapshot.isForbidden && snapshot.fetchedAt > failedVersion) {
+      if (quotaRefreshFailures === state.quotaRefreshFailures) quotaRefreshFailures = { ...quotaRefreshFailures };
+      delete quotaRefreshFailures[id];
+    }
+  }
+  if (quotas === state.quotas && quotaRefreshFailures === state.quotaRefreshFailures) return state;
+  return { quotas, quotaRefreshFailures };
+}
+
+function releaseBatchIndicator(state: AccountState, accountId: string) {
+  const baseline = releaseBatchBaselineEntry(state._batchBaselineAttemptAt, accountId);
+  if (!baseline) return null;
+  return {
+    _batchBaselineAttemptAt: baseline,
+    refreshingAccountIds: computeRefreshingIds(
+      state.singleRefreshingAccountIds,
+      state.checkingAvailabilityAccountIds,
+      baseline,
+    ),
+  };
+}
+
 const createQuotaSnapshotActions = (
   runtime: AccountStoreRuntime,
   ...[set, get]: Parameters<ActionSlice<AccountState, 'fetchQuotas'>>
 ): Pick<AccountState,
   'fetchQuotas' | 'fetchQuotaRefreshStates' | 'applyQuotaRefreshState' | 'applyQuotaSnapshot'
 > => {
-  const mergeQuotas = (
-    incoming: Record<string, AccountQuotaSnapshot>,
-    quotasAtRead?: Record<string, AccountQuotaSnapshot>,
-  ) => {
-    set((state) => {
-      let quotas: Record<string, AccountQuotaSnapshot> | null = null;
-      let quotaRefreshFailures: Record<string, number> | null = null;
-      for (const [id, snapshot] of Object.entries(incoming)) {
-        const current = (quotas ?? state.quotas)[id];
-        if (!snapshot) continue;
-        // Millisecond timestamps can tie: a snapshot changed during this read wins ties.
-        if (quotasAtRead && current && current !== quotasAtRead[id] && snapshot.fetchedAt <= current.fetchedAt) continue;
-        if (!current || snapshot.fetchedAt >= current.fetchedAt) {
-          if (current !== snapshot) {
-            if (!quotas) quotas = { ...state.quotas };
-            quotas[id] = snapshot;
-          }
-          const failedVersion = (quotaRefreshFailures ?? state.quotaRefreshFailures)[id];
-          if (failedVersion !== undefined && !snapshot.isError && !snapshot.isForbidden && snapshot.fetchedAt > failedVersion) {
-            if (!quotaRefreshFailures) quotaRefreshFailures = { ...state.quotaRefreshFailures };
-            delete quotaRefreshFailures[id];
-          }
-        }
-      }
-      if (!quotas && !quotaRefreshFailures) return state;
-      return {
-        ...(quotas ? { quotas } : null),
-        ...(quotaRefreshFailures ? { quotaRefreshFailures } : null),
-      };
-    });
-  };
-
   return {
     fetchQuotas: () => {
       if (runtime.quotaReadTask) return runtime.quotaReadTask;
       const startEpoch = runtime.epoch;
       const quotasAtRead = get().quotas;
       runtime.quotaReadTask = Promise.resolve().then(() => StudioApi.getQuotas()).then((quotas) => {
-        if (runtime.epoch === startEpoch) mergeQuotas(quotas, quotasAtRead);
+        if (runtime.epoch === startEpoch) set((state) => mergeQuotaSnapshots(state, quotas, quotasAtRead));
       }).catch((error) => {
         // Cache reads are best-effort; transport failure must never erase the last snapshot.
         console.error('[useAccountStore] fetchQuotas error:', error);
@@ -169,42 +179,18 @@ const createQuotaSnapshotActions = (
       if (!next?.accountId) return;
       set((state) => {
         const baseline = state._batchBaselineAttemptAt[next.accountId];
-        const nextBaseline =
-          !next.isRefreshing && baseline !== undefined && (next.lastAttemptAt ?? 0) > baseline
-            ? releaseBatchBaselineEntry(state._batchBaselineAttemptAt, next.accountId)
-            : null;
+        const completed = !next.isRefreshing && baseline !== undefined && (next.lastAttemptAt ?? 0) > baseline;
         return {
           quotaRefreshStates: { ...state.quotaRefreshStates, [next.accountId]: next },
-          ...(nextBaseline
-            ? {
-                _batchBaselineAttemptAt: nextBaseline,
-                refreshingAccountIds: computeRefreshingIds(
-                  state.singleRefreshingAccountIds,
-                  state.checkingAvailabilityAccountIds,
-                  nextBaseline,
-                ),
-              }
-            : null),
+          ...(completed ? releaseBatchIndicator(state, next.accountId) : null),
         };
       });
     },
 
     applyQuotaSnapshot: (accountId, snapshot) => {
-      if (typeof accountId === 'string' && accountId.trim() && snapshot?.accountId === accountId) {
-        mergeQuotas({ [accountId]: snapshot });
-        set((state) => {
-          const nextBaseline = releaseBatchBaselineEntry(state._batchBaselineAttemptAt, accountId);
-          if (!nextBaseline) return state;
-          return {
-            _batchBaselineAttemptAt: nextBaseline,
-            refreshingAccountIds: computeRefreshingIds(
-              state.singleRefreshingAccountIds,
-              state.checkingAvailabilityAccountIds,
-              nextBaseline,
-            ),
-          };
-        });
-      }
+      if (typeof accountId !== 'string' || !accountId.trim() || snapshot?.accountId !== accountId) return;
+      set((state) => mergeQuotaSnapshots(state, { [accountId]: snapshot }));
+      set((state) => releaseBatchIndicator(state, accountId) ?? state);
     },
   };
 };
