@@ -186,6 +186,7 @@ export const ZH_COMMON = {
   sessionsDeleteConfirmTitle: "确认删除所选会话？",
   sessionsRenameDialogTitle: "修改会话标题",
   sessionsAutoRefreshOff: "关闭自动刷新",
+  sessionsAutoRefreshSaveFailed: "保存自动刷新周期失败",
   sessionsOpenWorkspace: "打开工作区目录",
   sessionsExpandAll: "全部展开",
   sessionsCollapseAll: "全部折叠",

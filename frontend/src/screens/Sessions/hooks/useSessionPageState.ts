@@ -1,8 +1,7 @@
-import { resolveAutoRefreshAfterSaveFailure } from '../../../domain/session/autoRefresh';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import type { SessionItem } from '../../../types/ipc';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { usePageVisibility } from '../../../hooks/usePageVisibility';
@@ -10,7 +9,7 @@ import { useSessionStore } from '../../../stores/useSessionStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { DEFAULT_SESSION_FILTER, type SessionSummary, type SessionUiState } from '../../../domain/session/types';
 import { emptySourceCounts, updateWithSessions, updateFilter, isSameSessionSummary } from '../../../domain/session/filterAndSorter';
-import { getSessionRefreshDelay } from '../../../domain/session/autoRefresh';
+import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from '../../../domain/session/autoRefresh';
 import { mapSessionItems } from '../../../domain/session/sessionMapping';
 
 interface UseSessionStoreSyncProps {
@@ -161,24 +160,28 @@ export function useSessionPageState({
     configLoaded, uiState, loadSessions
   });
 
-  // 切换自动刷新周期
+  const latestSave = useRef(0);
+  const confirmedInterval = useRef(uiState.autoRefreshIntervalSeconds);
   const handleAutoRefreshIntervalChange = async (seconds: number) => {
-    const previousSeconds = uiState.autoRefreshIntervalSeconds;
+    const request = ++latestSave.current;
     setUiState((prev) => ({ ...prev, autoRefreshIntervalSeconds: seconds }));
     let saveSucceeded = false;
     try {
       await StudioApi.updateSessionAutoRefresh(seconds);
       saveSucceeded = true;
     } catch (err: unknown) {
-      setUiState((prev) => ({
-        ...prev,
-        autoRefreshIntervalSeconds: resolveAutoRefreshAfterSaveFailure(
-          previousSeconds,
-          seconds,
-          saveSucceeded
-        ),
-      }));
-      notify.error(readErrorMessage(err) || '保存自动刷新周期失败');
+      notify.error(readErrorMessage(err) || t('sessionsAutoRefreshSaveFailed'));
+    }
+
+    // 失败只能退回已提交的配置，不能用上一次点击时仍在保存的乐观值。
+    const saved = useConfigStore.getState().config?.session_auto_refresh_seconds;
+    const previous = typeof saved === 'number' && saved >= 0 ? saved : confirmedInterval.current;
+    const confirmed = resolveAutoRefreshAfterSaveFailure(previous, seconds, saveSucceeded);
+    confirmedInterval.current = confirmed;
+    if (!saveSucceeded && request === latestSave.current) {
+      setUiState((prev) => prev.autoRefreshIntervalSeconds === seconds
+        ? { ...prev, autoRefreshIntervalSeconds: confirmed }
+        : prev);
     }
   };
 
