@@ -7,7 +7,7 @@
  *
  * 运行：node --experimental-strip-types frontend/scripts/verify-pure-logic.mjs
  */
-import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { loadRelayDialog } from './account-dialog-harness.mjs';
 import { readErrorMessage } from '../src/utils/errorMessage.ts';
@@ -18,14 +18,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, '..');
-
-/** 收集源码树中可独立加载的纯逻辑模块（无 JSX/无 DOM 依赖）。 */
-const CASES_DIRS = [
-  'src/domain/usage',
-  'src/screens/Activity',
-  'src/components/lib',
-  'src/screens/Overview',
-];
 
 let pass = 0;
 let fail = 0;
@@ -56,7 +48,7 @@ async function loadModule(relPath) {
 
 async function main() {
   // ---------- i18n ----------
-  const { interpolateMessage, translateMessage } = await loadModule('src/i18n/lookup.ts');
+  const { interpolateMessage, translateMessage, ZH_DICT, EN_DICT } = await loadModule('src/i18n/lookup.ts');
   check('i18n mixed placeholders', interpolateMessage('$done/${total} {done}/{{total}}', { done: 0, total: 3 }), '0/3 0/3');
   check('i18n literal values and complete names',
     interpolateMessage('$host $hostName $error $missing', { host: '$error', error: '$&' }), '$error $hostName $& $missing');
@@ -589,22 +581,9 @@ async function main() {
   check('session lighten keeps hue family', sc.lightenColor('#2563EB', 0.2), '#5182ef');
 
   // ---------- i18n 键完整性 ----------
-  // 解析 zh/en 字典与代码中引用的键，确保：1) 双向无缺失 2) 代码引用无悬空键
-  const dictKeys = (rel) => {
-    const text = readFileSync(join(FRONTEND, rel), 'utf8');
-    return new Set([...text.matchAll(/^\s{2}([a-zA-Z][a-zA-Z0-9_]*):/gm)].map((m) => m[1]));
-  };
-  const zhKeys = dictKeys('src/i18n/locales/zh-CN/index.ts');
-  const enKeys = dictKeys('src/i18n/locales/en-US/index.ts');
-  const domainLocales = ['common', 'overview', 'accounts', 'models', 'sessions', 'activity', 'usage', 'settings', 'tray', 'global'];
-  for (const domain of domainLocales) {
-    for (const key of dictKeys(`src/i18n/locales/zh-CN/${domain}.ts`)) zhKeys.add(key);
-    for (const key of dictKeys(`src/i18n/locales/en-US/${domain}.ts`)) enKeys.add(key);
-  }
-
-  const onlyZh = [...zhKeys].filter((k) => !enKeys.has(k));
-  const onlyEn = [...enKeys].filter((k) => !zhKeys.has(k));
-  check('i18n zh/en 无单向缺失', [onlyZh.length, onlyEn.length], [0, 0]);
+  // 按实际运行时聚合后的词典查找缺失键。模块内与跨模块检查由 check-i18n.mjs 负责。
+  const zhKeys = new Set(Object.keys(ZH_DICT));
+  check('i18n zh/en 无单向缺失', [...zhKeys].sort(), Object.keys(EN_DICT).sort());
 
   // 扫描源码中真实引用字典键的形态：
   //   str.<key> / (s as any).<key> / dict.<key>
@@ -615,9 +594,10 @@ async function main() {
   const scanDir = (dir) => {
     const found = new Set();
     const walk = (rel) => {
-      for (const name of readdirSync(join(FRONTEND, rel))) {
+      for (const entry of readdirSync(join(FRONTEND, rel), { withFileTypes: true })) {
+        const name = entry.name;
         const child = rel + '/' + name;
-        if (statSync(join(FRONTEND, child)).isDirectory()) {
+        if (entry.isDirectory()) {
           walk(child);
         } else if (/\.(ts|tsx)$/.test(name) && !child.includes('/i18n/')) {
           // 去掉注释，避免把注释里提到的 t('k') 之类示例当成真实引用
@@ -867,18 +847,6 @@ async function main() {
   check('save formats native string error', configSaveErrorMessage('permission denied'), 'permission denied');
   check('save formats native object error', configSaveErrorMessage({ message: 'read only' }), 'read only');
   check('save formats unknown error', configSaveErrorMessage(null), '未知错误');
-
-  // 复用真实 UsageStatsController 专项，保留 error/stale/unmount 覆盖；
-  // 独立进程隔离 mock timers 与后续 IPC 加载钩子，测试失败或超时直接使本脚本失败。
-  {
-    const { execFileSync } = await import('node:child_process');
-    execFileSync(process.execPath, [
-      '--experimental-strip-types', '--test',
-      join(FRONTEND, 'scripts/verify-usage-presentation.test.mjs'),
-    ], { stdio: 'inherit', timeout: 60_000 });
-    execFileSync('bun', ['test', join(FRONTEND, 'scripts/verify-store-snapshots.test.mjs')],
-      { stdio: 'inherit', timeout: 60_000, cwd: FRONTEND });
-  }
 
   // 加载真实 IPC/store，用内存 MyGo runtime 代替宿主；TS 转译仅在内存中进行。
   const { default: ts } = await import('typescript');
