@@ -136,12 +136,6 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, offici
 	return marshalIndent(final)
 }
 
-// buildLocalCatalogEntries 产出已启用的直接与推理变体条目。
-func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) []map[string]any {
-	entries, _ := buildLocalCatalogEntriesWithGroups(cfg, nil, officialOccupiedOpt...)
-	return entries
-}
-
 type byokVariantRecord struct {
 	variant model.ModelRouteVariant
 	binding model.ProviderModelBinding

@@ -97,8 +97,3 @@ export const ModelBrandChip: React.FC<ModelBrandChipProps> = ({ brand, size = 36
     </div>
   );
 };
-
-/** 品牌展示名（用于卡片副标题兜底）。 */
-export function brandName(brand: ModelBrandId): string {
-  return (MODEL_BRANDS[brand] ?? MODEL_BRANDS.CUSTOM).brandName;
-}

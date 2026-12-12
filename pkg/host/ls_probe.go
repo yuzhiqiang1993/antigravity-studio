@@ -289,11 +289,6 @@ func requestLanguageServerUserStatusInfoContext(parent context.Context, c lsCand
 	return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, sharedLoopbackLSClient)
 }
 
-func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
-	info, err := requestLanguageServerUserStatusInfoContext(parent, c, port)
-	return info.Email, err
-}
-
 func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (string, error) {
 	info, err := requestLanguageServerUserStatusInfoWithClient(ctx, c, port, client)
 	return info.Email, err
@@ -329,11 +324,6 @@ func requestLanguageServerUserStatusInfoWithClient(ctx context.Context, c lsCand
 		failures = append(failures, parseErr)
 	}
 	return lsUserStatusInfo{}, errors.Join(append(failures, ctx.Err())...)
-}
-
-func parseLanguageServerUserStatusChecked(body []byte) (string, error) {
-	info, err := parseLanguageServerUserStatusInfo(body)
-	return info.Email, err
 }
 
 func parseLanguageServerUserStatusInfo(body []byte) (lsUserStatusInfo, error) {
