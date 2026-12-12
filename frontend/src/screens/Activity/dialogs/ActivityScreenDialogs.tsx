@@ -21,13 +21,12 @@ interface ScreenDialogsProps {
   setShowFilterDialog: (open: boolean) => void;
   showLatencyStats: boolean;
   setShowLatencyStats: (open: boolean) => void;
-  collectNonChatLogs: boolean;
 }
 
 export function ActivityScreenDialogs({
   data, selectedLog, isPrivacyMode, onOpenNetworkSettings, closeDetail, changeTimeRange,
   showDatePicker, setShowDatePicker, showFilterDialog, setShowFilterDialog,
-  showLatencyStats, setShowLatencyStats, collectNonChatLogs,
+  showLatencyStats, setShowLatencyStats,
 }: ScreenDialogsProps) {
   const { customRange, filter, query, pageData, setFilter, setCurrentPage } = data;
   const developerMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
@@ -54,7 +53,6 @@ export function ActivityScreenDialogs({
         query={query}
         totalCount={pageData?.statistics?.total_count ?? pageData?.total ?? 0}
         matchingCount={pageData?.total ?? 0}
-        showEndpointsFilter={collectNonChatLogs}
         onChange={(next) => {
           setFilter(next);
           setCurrentPage(1);

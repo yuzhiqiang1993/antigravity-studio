@@ -1,12 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { StudioApi } from '../../ipc/bindings';
-import { readErrorMessage } from '../../utils/errorMessage';
+import { formatErrorMessage, readErrorMessage } from '../../utils/errorMessage';
 import { ActivityPaginationBar, ActivityTopHeader } from './components/ActivitySummaryStrip';
 import type { CustomDateRange } from '../../types/ipc';
 import { isFilterActive } from '../../domain/activity/activityFilters';
 import type { ActivityLog } from '../../types';
-import { useTranslation } from '../../i18n';
+import { type TranslationContext, useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useConfigStore } from '../../stores/useConfigStore';
@@ -17,37 +16,32 @@ import { ActivityResults } from './components/ActivityResults';
 import { ActivityScreenDialogs } from './dialogs/ActivityScreenDialogs';
 
 interface ActivityScreenProps {
-  onRefresh: () => void;
   onOpenNetworkSettings?: () => void;
 }
 
-function useActivityPreferences() {
-  const [retentionDays, setRetentionDays] = useState<number | null>(null);
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
-  const { hasConfig, activityAutoScroll, collectNonChat, activityRetentionDays } = useConfigStore(
-    useShallow((state) => ({
-      hasConfig: Boolean(state.config),
-      activityAutoScroll: state.config?.activity_auto_scroll,
-      collectNonChat: state.config?.collect_non_chat_logs === true,
-      activityRetentionDays: state.config?.activity_retention_days ?? 0,
-    }))
-  );
-  useEffect(() => {
-    if (!hasConfig) return;
-    if (typeof activityAutoScroll === 'boolean') {
-      setAutoScroll(activityAutoScroll);
+function useActivityPreferences(t: TranslationContext['t']) {
+  const autoScroll = useConfigStore((state) => state.config?.activity_auto_scroll ?? true);
+  const retentionDays = useConfigStore(({ config }) => {
+    if (!config) return null;
+    const days = config.activity_retention_days;
+    return days > 0 ? Math.min(days, 30) : 30;
+  });
+  const saving = useRef(false);
+  const handleToggleAutoScroll = useCallback(async (next: boolean) => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      await StudioApi.setActivityAutoScroll(next);
+      const { config, fetchConfig } = useConfigStore.getState();
+      if (config?.activity_auto_scroll !== next) await fetchConfig();
+    } catch (error) {
+      notify.error(t('settingsConfigSaveFailed', { error: formatErrorMessage(error, t('commonUnknownError')) }));
+    } finally {
+      saving.current = false;
     }
-    setCollectNonChatLogs(collectNonChat);
-    setRetentionDays(activityRetentionDays > 0 ? Math.min(activityRetentionDays, 30) : 30);
-  }, [hasConfig, activityAutoScroll, collectNonChat, activityRetentionDays]);
+  }, [t]);
 
-  const handleToggleAutoScroll = useCallback((next: boolean) => {
-    setAutoScroll(next);
-    void StudioApi.setActivityAutoScroll(next);
-  }, []);
-
-  return { autoScroll, retentionDays, collectNonChatLogs, handleToggleAutoScroll };
+  return { autoScroll, retentionDays, handleToggleAutoScroll };
 }
 
 function useLogSelection({ logs, changeTimeRange: rawChangeTimeRange, resetAfterClear }: ActivityLogsQuery) {
@@ -105,7 +99,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   } = data;
   const { t, s } = useTranslation();
   const { selectedLog, setSelectedLog, changeTimeRange, handleClearLogs } = useLogSelection(data);
-  const { autoScroll, retentionDays, collectNonChatLogs, handleToggleAutoScroll } = useActivityPreferences();
+  const { autoScroll, retentionDays, handleToggleAutoScroll } = useActivityPreferences(t);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [showLatencyStats, setShowLatencyStats] = useState(false);
@@ -173,7 +167,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         closeDetail={() => setSelectedLog(null)}
         changeTimeRange={changeTimeRange}
         isPrivacyMode={isPrivacyMode}
-        collectNonChatLogs={collectNonChatLogs}
         onOpenNetworkSettings={onOpenNetworkSettings}
         showDatePicker={showDatePicker}
         setShowDatePicker={setShowDatePicker}

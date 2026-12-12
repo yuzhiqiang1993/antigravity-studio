@@ -52,6 +52,12 @@ const config = (config_revision, excluded_account_ids = []) => ({
 
 const catalog = (id) => ({ models: [{ catalog_model_id: id }] });
 
+test('活动日志自动滚动写入失败时将原始错误交给界面', async () => {
+  const failure = new Error('write failed');
+  StudioService.setActivityAutoScroll = async () => { throw failure; };
+  await assert.rejects(StudioApi.setActivityAutoScroll(false), (error) => error === failure);
+});
+
 test('重复确认只切号一次，后续刷新失败不会把已提交的切号改报失败', async () => {
   const gate = deferred();
   const results = [];

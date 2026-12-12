@@ -44,11 +44,5 @@ export const activityApi = {
   },
 
   // 日志页自动滚动开关持久化
-  setActivityAutoScroll: async (enabled: boolean): Promise<void> => {
-    try {
-      await StudioService.setActivityAutoScroll(enabled);
-    } catch (err) {
-      console.warn('[IPC] setActivityAutoScroll failed:', err);
-    }
-  },
+  setActivityAutoScroll: (enabled: boolean) => StudioService.setActivityAutoScroll(enabled),
 };

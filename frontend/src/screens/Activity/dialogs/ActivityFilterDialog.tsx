@@ -20,7 +20,6 @@ interface ActivityFilterDialogProps {
   query: ActivityLogFilter;
   totalCount: number;
   matchingCount: number;
-  showEndpointsFilter?: boolean;
   onChange: (next: ActivityFilterState) => void;
   onResetAll: () => void;
   onDismiss: () => void;
