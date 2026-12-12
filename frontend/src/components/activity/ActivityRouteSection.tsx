@@ -146,7 +146,7 @@ export const ActivityRouteSection: React.FC<{
         <DetailRow
           name={label('activityDetailRouteStatus', '路由状态')}
           value={label(routeStatusKey, routeStatusKey)}
-          tone="var(--studio-text-accent, #075985)"
+          tone="var(--studio-text-accent)"
         />
       )}
       {isDifferentAccount && log.host_account_email && (

@@ -52,7 +52,7 @@ function CompressionRows({ purposeMeta, en, label }: PurposeProps) {
         <DetailRow
           name={label('activityDetailCompressionReleased', '释放 / 压缩率')}
           value={`${compressionMetrics.savedTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.savedTokens)})${compressionMetrics.reductionPercent != null ? ` · -${compressionMetrics.reductionPercent}%` : ''}`}
-          tone="var(--studio-text-success, #064E3B)"
+          tone="var(--studio-text-success)"
           mono
         />
       )}
@@ -86,7 +86,7 @@ function InspectionResult({ purposeMeta, en, label, isPrivacyMode, copiedField, 
               <span
                 className="rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
                   borderColor: OUTLINE,
                   color: TEXT_SECONDARY,
                 }}

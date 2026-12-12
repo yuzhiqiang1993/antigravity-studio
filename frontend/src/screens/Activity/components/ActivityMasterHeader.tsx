@@ -320,8 +320,8 @@ function FilterButton({ filter, onOpenFilterDialog, s }: ActivityMasterHeaderPro
       size={14}
       strokeColor={
         hasModalFilter
-          ? "var(--studio-text-accent, #075985)"
-          : "var(--studio-text-secondary, #334155)"
+          ? "var(--studio-text-accent)"
+          : "var(--studio-text-secondary)"
       }
       render={(events, animatedIcon) => (
         <button
@@ -435,7 +435,7 @@ function ViewControls({ filter, stats, setFilter, density, onDensityChange, list
                 stats.failed_count === 0 && !isFailedSelected
                   ? (s.activityNoErrorsHint || '当前筛选范围暂无异常记录')
                   : undefined,
-              activeColor: stats.failed_count > 0 ? "var(--studio-text-error, #7F1D1D)" : undefined,
+              activeColor: stats.failed_count > 0 ? "var(--studio-text-error)" : undefined,
               badge:
                 stats.failed_count > 0 ? (
                   <span className="inline-block size-1.5 rounded-full bg-[var(--studio-badge-error-dot)]" />

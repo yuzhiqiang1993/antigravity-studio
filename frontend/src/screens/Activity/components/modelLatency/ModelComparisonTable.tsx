@@ -124,7 +124,7 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
                   >
                     <span
                       className="line-clamp-2 break-words text-[12px] font-bold leading-[1.3]"
-                      style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                      style={{ color: 'var(--md-sys-color-on-surface)' }}
                       title={name}
                     >
                       {name}
@@ -213,13 +213,13 @@ function useComparisonScroll(columnCount: number) {
 }
 
 
-const stickyBackground = 'var(--md-sys-color-surface-container-high, #FFFFFF)';
-const headerBackground = `color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 32%, ${stickyBackground})`;
-const headerHoverBackground = `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, ${stickyBackground})`;
-const columnHoverBackground = 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)';
-const dividerColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)';
-const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
-const trackColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)';
+const stickyBackground = 'var(--md-sys-color-surface-container-high)';
+const headerBackground = `color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, ${stickyBackground})`;
+const headerHoverBackground = `color-mix(in srgb, var(--md-sys-color-primary) 9%, ${stickyBackground})`;
+const columnHoverBackground = 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)';
+const dividerColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)';
+const mutedColor = 'var(--md-sys-color-on-surface-variant)';
+const trackColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)';
 const cellDivider = `1px solid ${dividerColor}`;
 
 
@@ -300,7 +300,7 @@ function useComparisonRows({ stats, maxAvgTtft, maxAvgTps, maxAvgDuration, bestM
         }),
         ratio: progressRatio(stat.totalRequests, totalCalls),
         color: mutedColor,
-        barColor: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)',
+        barColor: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 45%, transparent)',
         isBest: false,
       })),
     },
@@ -377,7 +377,7 @@ function ComparisonBody({ rows, hoveredModelId, stickyShadow }: {
                   <span
                     className="mt-1 block truncate text-[11px] tabular-nums"
                     style={{
-                      color: 'var(--studio-text-muted, #4B5B70)',
+                      color: 'var(--studio-text-muted)',
                     }}
                     title={cell.footnote}
                   >

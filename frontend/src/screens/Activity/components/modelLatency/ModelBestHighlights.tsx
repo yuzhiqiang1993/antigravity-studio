@@ -55,8 +55,8 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
 }) => {
   const { s } = useTranslation();
 
-  const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
-  const subtleColor = 'var(--studio-text-muted, #4B5B70)';
+  const mutedColor = 'var(--md-sys-color-on-surface-variant)';
+  const subtleColor = 'var(--studio-text-muted)';
 
   const rows = useHighlightRows(stats);
 
@@ -81,10 +81,10 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
             onMouseLeave={() => onHoverModel?.(null)}
             className="flex flex-col justify-between gap-3 rounded-xl border p-4 transition-[border-color,box-shadow] duration-200 hover:shadow-sm"
             style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+              backgroundColor: 'var(--md-sys-color-surface)',
               borderColor: isHovered
-                ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+                ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
             }}
           >
             <div className="flex items-center justify-between gap-2">
@@ -117,7 +117,7 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
               </div>
               <div
                 className="truncate text-[13px] font-semibold"
-                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                style={{ color: 'var(--md-sys-color-on-surface)' }}
                 title={row.modelName}
               >
                 {row.modelName}
@@ -128,7 +128,7 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
               className="space-y-0.5 border-t pt-2.5 text-[11px]"
               style={{
                 color: subtleColor,
-                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 42%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
               }}
             >
               <div className="truncate font-medium" title={row.footnote}>

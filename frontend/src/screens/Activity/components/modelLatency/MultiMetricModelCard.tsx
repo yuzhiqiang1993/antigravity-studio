@@ -59,17 +59,17 @@ export const MultiMetricModelCardList: React.FC<ModelRankingListProps> = ({
     <div
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border"
       style={{
-        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
+        backgroundColor: 'var(--md-sys-color-surface)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
       }}
     >
       {/* 固定表头（点击列头切换排序） */}
       <div
         className={`grid shrink-0 items-center gap-3 border-b px-3.5 py-2 text-[11px] font-semibold select-none ${GRID_COLS}`}
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 34%, var(--md-sys-color-surface, #FFFFFF))',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          color: 'var(--studio-text-tertiary, #475569)',
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 34%, var(--md-sys-color-surface))',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+          color: 'var(--studio-text-tertiary)',
         }}
       >
         <div className="truncate">{s.activityModelLatencyColModel}</div>
@@ -100,7 +100,7 @@ export const MultiMetricModelCardList: React.FC<ModelRankingListProps> = ({
       </div>
 
       {/* 模型排行行列表 */}
-      <div className="min-h-0 flex-1 divide-y overflow-y-auto" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)' }}>
+      <div className="min-h-0 flex-1 divide-y overflow-y-auto" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)' }}>
         {stats.map((stat, idx) => (
           <ModelRankingRow
             key={stat.modelId}
@@ -138,7 +138,7 @@ function SortHeaderCell({
       onClick={onClick}
       className="flex w-full cursor-pointer items-center justify-end gap-1 text-right transition-colors hover:text-[var(--studio-text-primary)]"
       style={{
-        color: active ? 'var(--studio-text-accent, #0369A1)' : 'inherit',
+        color: active ? 'var(--studio-text-accent)' : 'inherit',
       }}
     >
       <span className="truncate">{label}</span>
@@ -168,9 +168,9 @@ function ModelIdentityCell({ rank, displayName }: { rank: number; displayName: s
         style={{
           backgroundColor:
             rank <= 3
-              ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 75%, transparent)',
-          color: rank <= 3 ? 'var(--studio-text-accent, #0369A1)' : 'var(--studio-text-muted, #64748B)',
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 75%, transparent)',
+          color: rank <= 3 ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)',
         }}
       >
         {rank}
@@ -178,7 +178,7 @@ function ModelIdentityCell({ rank, displayName }: { rank: number; displayName: s
       <div className="flex min-w-0 flex-col">
         <span
           className="truncate text-[13px] font-semibold leading-snug"
-          style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+          style={{ color: 'var(--studio-text-primary)' }}
           title={displayName}
         >
           {displayName}
@@ -194,16 +194,16 @@ function CallsMetricCell({ stat, tooltip }: { stat: ModelLatencyStat; tooltip: s
       <div className="flex flex-col items-end font-mono tabular-nums">
         <span
           className="text-[12.5px] font-semibold leading-snug"
-          style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+          style={{ color: 'var(--studio-text-primary)' }}
         >
           {stat.completedCount}
           {stat.completedCount !== stat.totalRequests && (
-            <span className="text-[11px] font-normal" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+            <span className="text-[11px] font-normal" style={{ color: 'var(--studio-text-muted)' }}>
               /{stat.totalRequests}
             </span>
           )}
         </span>
-        <span className="text-[11px] leading-tight" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+        <span className="text-[11px] leading-tight" style={{ color: 'var(--studio-text-muted)' }}>
           {stat.totalRequests > 0 ? `${Math.round((stat.completedCount / stat.totalRequests) * 100)}%` : '--'}
         </span>
       </div>
@@ -262,9 +262,9 @@ function ModelRankingRow({
       className={`grid items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 ${GRID_COLS}`}
       style={{
         backgroundColor: highlighted
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)'
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)'
           : 'transparent',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 38%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
       }}
     >
       <ModelIdentityCell rank={rank} displayName={displayName} />
@@ -335,7 +335,7 @@ function MetricBarCell({
         </div>
         <div
           className="h-[3px] w-full overflow-hidden rounded-full"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 38%, transparent)' }}
+          style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)' }}
         >
           {ratio > 0 && (
             <div
@@ -347,7 +347,7 @@ function MetricBarCell({
         {subText && (
           <span
             className="max-w-full truncate font-mono text-[11px] leading-tight tabular-nums"
-            style={{ color: 'var(--studio-text-muted, #64748B)' }}
+            style={{ color: 'var(--studio-text-muted)' }}
           >
             {subText}
           </span>

@@ -182,7 +182,7 @@ export const CategoryHeader: React.FC<CategoryHeaderProps> = ({
           <button
             type="button"
             onClick={onClear}
-            className="text-[11px] text-[var(--studio-status-destructive,#B91C1C)] hover:underline cursor-pointer font-medium"
+            className="text-[11px] text-[var(--studio-status-destructive)] hover:underline cursor-pointer font-medium"
           >
             清空本类 ({selectedCount})
           </button>

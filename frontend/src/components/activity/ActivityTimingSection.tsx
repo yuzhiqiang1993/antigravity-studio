@@ -83,9 +83,9 @@ function TimingStallAlert({ log, label }: Pick<TimingProps, 'log' | 'label'>) {
     <div
       className="flex items-start gap-2 rounded-lg border p-2.5 text-xs"
       style={{
-        backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+        backgroundColor: 'var(--studio-badge-warning-bg)',
         borderColor: 'var(--studio-badge-warning-border)',
-        color: 'var(--studio-badge-warning-fg, #78350F)',
+        color: 'var(--studio-badge-warning-fg)',
       }}
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -127,17 +127,17 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
         <MetricTile
           label={label('activityDetailDuration', '总耗时')}
           value={isPending ? label('activityProcessing', '处理中...') : formatDuration(log.duration_ms)}
-          tone="var(--studio-text-info, #075985)"
+          tone="var(--studio-text-info)"
         />
         <MetricTile
           label={label('activityDetailFirstToken', '首字耗时 (TTFT)')}
           value={firstTokenMs != null ? formatDuration(firstTokenMs) : '—'}
-          tone="var(--studio-text-accent, #075985)"
+          tone="var(--studio-text-accent)"
         />
         <MetricTile
           label={label('activityDetailGenerationDuration', '内容生成耗时')}
           value={generationMs != null ? formatDuration(generationMs) : '—'}
-          tone="var(--studio-text-secondary, #334155)"
+          tone="var(--studio-text-secondary)"
         />
         <MetricTile
           label={label('activityDetailTps', '输出速率 (TPS)')}
@@ -150,7 +150,7 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
                   ? `-- (${speedReasonText})`
                   : '--'
           }
-          tone="var(--studio-text-accent, #075985)"
+          tone="var(--studio-text-accent)"
         />
         <MetricTile
           label={label('activityDetailThroughput', '端到端有效速率')}

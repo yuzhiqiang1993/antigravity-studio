@@ -89,7 +89,7 @@ export const ActivityTokenSection: React.FC<{
             <MetricTile
               label={label('activityDetailCacheHitRate', '缓存命中率')}
               value={`${cacheHitRate.toFixed(1)}%`}
-              tone="var(--studio-text-accent, #075985)"
+              tone="var(--studio-text-accent)"
             />
           )}
         </div>
@@ -112,13 +112,13 @@ export const ActivityCostSection: React.FC<{
         <MetricTile
           label={label('activityCostLabel', '估算费用')}
           value={cost.label}
-          tone="var(--studio-text-warning, #78350F)"
+          tone="var(--studio-text-warning)"
         />
         {savingsUsd != null && savingsUsd > 0 && (
           <MetricTile
             label={label('activityDetailSavings', '缓存节省')}
             value={savingsUsd < 0.001 ? '<$0.001' : `≈$${savingsUsd.toFixed(3)}`}
-            tone="var(--studio-text-success, #064E3B)"
+            tone="var(--studio-text-success)"
           />
         )}
         {cacheHitRate != null && (

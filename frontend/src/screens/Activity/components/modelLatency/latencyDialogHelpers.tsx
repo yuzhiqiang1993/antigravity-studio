@@ -38,24 +38,24 @@ export function progressRatio(value: number, max: number): number {
 export function ttftValueColor(stat: ModelLatencyStat): string {
   return stat.sampleCount > 0
     ? latencyTierColor(getFirstTokenLatencyTier(stat.averageFirstTokenMs)) ??
-        'var(--studio-text-accent, #075985)'
-    : 'var(--studio-text-secondary, #334155)';
+        'var(--studio-text-accent)'
+    : 'var(--studio-text-secondary)';
 }
 
 /** 生成速率数值颜色。 */
 export function tpsValueColor(stat: ModelLatencyStat): string {
   const primary = resolveModelPrimaryTps(stat);
   return primary && primary.value > 0
-    ? 'var(--studio-text-info, #075985)'
-    : 'var(--studio-text-secondary, #334155)';
+    ? 'var(--studio-text-info)'
+    : 'var(--studio-text-secondary)';
 }
 
 /** 会话总耗时数值颜色（按耗时等级）。 */
 export function durationValueColor(stat: ModelLatencyStat): string {
   return stat.averageDurationMs > 0
     ? latencyTierColor(getDurationLatencyTier(stat.averageDurationMs)) ??
-        'var(--studio-text-accent, #075985)'
-    : 'var(--studio-text-secondary, #334155)';
+        'var(--studio-text-accent)'
+    : 'var(--studio-text-secondary)';
 }
 
 /** 耗时类指标脚注：优先展示区间，单值时回落到中位数。 */
