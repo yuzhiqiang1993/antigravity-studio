@@ -87,11 +87,29 @@ function resolveTabFamily(m: ModelQuotaInfo, snapshot: AccountQuotaSnapshot): 'g
   if (fam === 'claude' || fam === 'gpt' || fam === '3p' || lowerID.includes('claude') || lowerName.includes('claude')) {
     return 'claude';
   }
-  const geminiBuckets = (snapshot.groups || []).filter((g) => (g.family || '').toLowerCase() === 'gemini').flatMap((g) => g.buckets || []);
-  if (geminiBuckets.some((b) => bucketMatchesModel(m, b))) return 'gemini';
-  const claudeBuckets = (snapshot.groups || []).filter((g) => (g.family || '').toLowerCase() === 'claude').flatMap((g) => g.buckets || []);
-  if (claudeBuckets.some((b) => bucketMatchesModel(m, b))) return 'claude';
-  return null;
+  const matches = (family: SchedulingGroup) => snapshot.groups?.some((group) =>
+    (group.family || '').toLowerCase() === family && (group.buckets || []).some((bucket) => bucketMatchesModel(m, bucket)),
+  );
+  if (matches('gemini')) return 'gemini';
+  return matches('claude') ? 'claude' : null;
+}
+
+/** 没有 agentSortOrder 的旧快照仍展示高阶、带标签或被停用的模型。 */
+function showLegacyFeature(model: ModelQuotaInfo, family: SchedulingGroup): boolean {
+  if (model.tagTitle || model.disabled) return true;
+  const lowerID = String(model.id || '').toLowerCase();
+  if (family === 'claude') return /claude-(?:opus|sonnet|haiku)-\d+/i.test(lowerID);
+  return extractGeminiFeatureCode(model.id) !== null ||
+    /gemini-3\.8\b|orchestrator/i.test(`${lowerID} ${model.displayName || ''}`);
+}
+
+interface FeatureGroup {
+  family: SchedulingGroup;
+  displayName: string;
+  minSortOrder: number;
+  first: ModelQuotaInfo;
+  active?: ModelQuotaInfo;
+  notice?: ModelQuotaInfo;
 }
 
 /**
@@ -108,76 +126,43 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
   const hasAgentSorts = candidateModels.some((m) => m.agentSortOrder != null);
 
   // 按（页签族 + 去除档位后的模型显示名）归并同一模型的 Low/Med/High/XHigh 变体
-  const grouped = new Map<string, {
-    family: 'gemini' | 'claude';
-    displayName: string;
-    items: ModelQuotaInfo[];
-    minSortOrder: number;
-  }>();
+  const grouped = new Map<string, FeatureGroup>();
+  for (const model of candidateModels) {
+    if (hasAgentSorts && model.agentSortOrder == null) continue;
+    const family = resolveTabFamily(model, snapshot);
+    if (!family || (!hasAgentSorts && !showLegacyFeature(model, family))) continue;
 
-  for (const m of candidateModels) {
-    if (hasAgentSorts && m.agentSortOrder == null) {
-      continue;
-    }
-    const family = resolveTabFamily(m, snapshot);
-    if (!family) continue;
-
-    if (!hasAgentSorts) {
-      // 无 agentSortOrder 的旧缓存或单测快照兼容回退
-      const lowerID = String(m.id || '').toLowerCase();
-      if (family === 'gemini') {
-        const isKeep = Boolean(m.tagTitle) || Boolean(m.disabled) || extractGeminiFeatureCode(m.id) !== null ||
-          /gemini-3\.8\b|orchestrator/i.test(`${lowerID} ${m.displayName || ''}`);
-        if (!isKeep) continue;
-      } else {
-        const isKeep = Boolean(m.tagTitle) || Boolean(m.disabled) || /claude-(?:opus|sonnet|haiku)-\d+/i.test(lowerID);
-        if (!isKeep) continue;
-      }
-    }
-
-    const displayName = formatAgentDisplayName(m);
+    const displayName = formatAgentDisplayName(model);
     if (!displayName) continue;
     const groupKey = `${family}:${displayName.toLowerCase()}`;
-    const sortOrder = m.agentSortOrder ?? Number.MAX_SAFE_INTEGER;
-    const existing = grouped.get(groupKey);
-    if (existing) {
-      existing.items.push(m);
-      if (sortOrder < existing.minSortOrder) existing.minSortOrder = sortOrder;
-    } else {
-      grouped.set(groupKey, { family, displayName, items: [m], minSortOrder: sortOrder });
+    const sortOrder = model.agentSortOrder ?? Number.MAX_SAFE_INTEGER;
+    let group = grouped.get(groupKey);
+    if (!group) {
+      group = { family, displayName, minSortOrder: sortOrder, first: model };
+      grouped.set(groupKey, group);
+    } else if (sortOrder < group.minSortOrder) {
+      group.minSortOrder = sortOrder;
     }
+
+    // 停用变体参与排序，但不能覆盖可用变体的状态和通知。
+    if (model.disabled || /-disabled$/i.test(model.id)) continue;
+    group.active ??= model;
+    if (!group.notice && isNoticeTagTitle(model.tagTitle)) group.notice = model;
   }
 
   const entries: FeatureModelCapability[] = [];
   for (const group of grouped.values()) {
-    const activeItems = group.items.filter((m) => !m.disabled && !/-disabled$/i.test(m.id));
-    const disabledItem = group.items.find((m) => m.disabled || /-disabled$/i.test(m.id));
-    const sample = activeItems[0] || disabledItem || group.items[0];
-    const key = group.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || sample.id;
-
-    if (activeItems.length > 0) {
-      const noticeItem = activeItems.find((m) => isNoticeTagTitle(m.tagTitle));
-      const status: FeatureModelCapability['status'] = noticeItem ? 'notice' : 'supported';
-      entries.push({
-        key,
-        displayName: group.displayName,
-        family: group.family,
-        status,
-        tagTitle: (noticeItem || sample).tagTitle || undefined,
-        tagDescription: (noticeItem || sample).tagDescription || undefined,
-        sortOrder: group.minSortOrder,
-      });
-    } else if (disabledItem) {
-      entries.push({
-        key,
-        displayName: group.displayName,
-        family: group.family,
-        status: 'disabled',
-        tagTitle: disabledItem.tagTitle || undefined,
-        tagDescription: disabledItem.tagDescription || undefined,
-        sortOrder: group.minSortOrder,
-      });
-    }
+    const sample = group.active ?? group.first;
+    const tag = group.notice ?? sample;
+    entries.push({
+      key: group.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || sample.id,
+      displayName: group.displayName,
+      family: group.family,
+      status: group.notice ? 'notice' : group.active ? 'supported' : 'disabled',
+      tagTitle: tag.tagTitle || undefined,
+      tagDescription: tag.tagDescription || undefined,
+      sortOrder: group.minSortOrder,
+    });
   }
 
   if (hasAgentSorts) {
