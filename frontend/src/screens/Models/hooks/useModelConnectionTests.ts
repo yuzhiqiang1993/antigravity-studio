@@ -28,7 +28,7 @@ function toModelTestStatus(
   bindingId: string,
   result: ModelTestResult | null | undefined,
   elapsed?: number,
-  fallbackError = '测试未返回明确成功结果',
+  fallbackError?: string,
 ): ModelTestStatus {
   const isSuccess = result?.status === 'success';
   // 批量测试保留上游字段，单模型测试与重试才补本地耗时和失败说明。
@@ -47,7 +47,7 @@ function toModelTestStatus(
   };
 }
 
-function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>) {
+function useOfficialConnectionTest(s: I18nDictionary) {
   const [isTestingOfficial, setIsTestingOfficial] = useState(false);
   const [officialTestSummaryText, setOfficialTestSummaryText] = useState<string | null>(null);
   const [isOfficialTestSuccess, setIsOfficialTestSuccess] = useState(true);
@@ -62,20 +62,20 @@ function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' |
       if (source !== useModelStore.getState().catalogSource) return;
       const elapsed = Math.round(performance.now() - startTime);
       const duration = `${elapsed}ms`;
-      const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `连通正常 (${duration})`;
+      const summary = fillTemplate(s.modelsTestSuccess, { latency: duration });
       setOfficialTestSummaryText(summary);
       setIsOfficialTestSuccess(true);
       notify.success(summary);
     } catch (err: unknown) {
       if (source !== useModelStore.getState().catalogSource) return;
-      const failedText = s.modelsTestFailed || '连通失败';
+      const failedText = s.modelsTestFailed;
       setOfficialTestSummaryText(failedText);
       setIsOfficialTestSuccess(false);
-      notify.error(maskTestNotice(`${failedText}: ${readErrorMessage(err) || '未知异常'}`));
+      notify.error(maskTestNotice(`${failedText}: ${readErrorMessage(err) || s.modelsOfficialTestUnknown}`));
     } finally {
       setIsTestingOfficial(false);
     }
-  }, [s.modelsTestSuccess, s.modelsTestFailed]);
+  }, [s]);
 
   return {
     isTestingOfficial, officialTestSummaryText, setOfficialTestSummaryText,
@@ -99,7 +99,7 @@ function beginProviderTest(providerId: string, update: ProbeState['setProviderTe
   });
 }
 
-function useProviderBatchTest(probes: ProbeState) {
+function useProviderBatchTest(s: I18nDictionary, probes: ProbeState) {
   const { setModelTestStatuses, setProviderTestingIds } = probes;
 
   const handleTestProvider = useCallback(async (providerId: string, pendingBindingIds: string[] = []) => {
@@ -120,12 +120,12 @@ function useProviderBatchTest(probes: ProbeState) {
         return next;
       });
     }
-    notify.info('正在测试该服务商下的模型连通性…');
+    notify.info(s.modelsTestingProvider);
     const returnedIds = new Set<string>();
     try {
       const results = await StudioApi.testProviderModels(providerId);
       if (!results?.length) {
-        notify.info('无可测试模型');
+        notify.info(s.modelsNoTestableModels);
         return;
       }
       let successCount = 0;
@@ -147,13 +147,13 @@ function useProviderBatchTest(probes: ProbeState) {
       });
       if (appliedCount > 0) {
         if (successCount === appliedCount) {
-          notify.success(`服务商全部 ${appliedCount} 款模型连通测试通过`);
+          notify.success(fillTemplate(s.modelsBatchPassed, { count: appliedCount }));
         } else {
-          notify.warning(`测试完成：${successCount} 款成功，${appliedCount - successCount} 款异常`);
+          notify.warning(fillTemplate(s.modelsBatchSummary, { passed: successCount, failed: appliedCount - successCount }));
         }
       }
     } catch (err: unknown) {
-      notify.error(maskTestNotice(`批量测试失败：${readErrorMessage(err) || '未知错误'}`));
+      notify.error(maskTestNotice(fillTemplate(s.modelsBatchError, { error: readErrorMessage(err) || s.commonUnknownError })));
     } finally {
       if (pendingMarkers.size > 0) {
         setModelTestStatuses((prev) => {
@@ -171,13 +171,13 @@ function useProviderBatchTest(probes: ProbeState) {
       }
       finish();
     }
-  }, [setModelTestStatuses, setProviderTestingIds]);
+  }, [s, setModelTestStatuses, setProviderTestingIds]);
 
   return handleTestProvider;
 }
 
 // 手动测试与失败重试共用同一请求和耗时回退。批量 API 的原始结果单独保留。
-async function testModelBinding(model: ProviderModelBinding): Promise<ModelTestStatus> {
+async function testModelBinding(s: I18nDictionary, model: ProviderModelBinding): Promise<ModelTestStatus> {
   const bindingId = model.binding_id;
   const startTime = performance.now();
   try {
@@ -185,18 +185,18 @@ async function testModelBinding(model: ProviderModelBinding): Promise<ModelTestS
       binding_id: bindingId,
       model_id: model.provider_model_id,
     });
-    return toModelTestStatus(bindingId, result, Math.round(performance.now() - startTime));
+    return toModelTestStatus(bindingId, result, Math.round(performance.now() - startTime), s.modelsTestNoResult);
   } catch (err: unknown) {
     return {
       bindingId,
       status: 'ERROR',
       latencyMs: Math.round(performance.now() - startTime),
-      error: readErrorMessage(err) || '网络连接中断',
+      error: readErrorMessage(err) || s.modelsTestInterrupted,
     };
   }
 }
 
-function useSingleModelTest(probes: ProbeState) {
+function useSingleModelTest(s: I18nDictionary, probes: ProbeState) {
   const { modelStatusesRef, setModelTestStatuses, setFailureDetail } = probes;
 
   const handleTestSingleModel = useCallback(async (model: ProviderModelBinding) => {
@@ -211,7 +211,7 @@ function useSingleModelTest(probes: ProbeState) {
 
     const modelLabel = model.display_name || model.provider_model_id;
     setFailureDetail(null);
-    const status = await testModelBinding(model);
+    const status = await testModelBinding(s, model);
 
     let applied = false;
     setModelTestStatuses((prev) => {
@@ -224,9 +224,9 @@ function useSingleModelTest(probes: ProbeState) {
     if (status.status === 'SUCCESS') {
       const latencyMs = status.latencyMs ?? 0;
       const latencyLabel = latencyMs < 1000 ? `${latencyMs}ms` : `${(latencyMs / 1000).toFixed(2)}s`;
-      notify.success(maskTestNotice(`模型「${modelLabel}」连通正常 (${latencyLabel})`));
+      notify.success(maskTestNotice(fillTemplate(s.modelsConnectionPassed, { model: modelLabel, latency: latencyLabel })));
     } else {
-      const errorMessage = status.error || '测试未返回明确结果';
+      const errorMessage = status.error || s.modelsTestNoResult;
       setFailureDetail({
         bindingId,
         modelName: modelLabel,
@@ -235,9 +235,9 @@ function useSingleModelTest(probes: ProbeState) {
         latencyMs: status.latencyMs ?? undefined,
         onRetry: () => handleTestSingleModel(model),
       });
-      notify.error(maskTestNotice(`模型「${modelLabel}」连通失败：${errorMessage}`));
+      notify.error(maskTestNotice(fillTemplate(s.modelsConnectionError, { model: modelLabel, error: errorMessage })));
     }
-  }, [setFailureDetail, setModelTestStatuses]);
+  }, [s, setFailureDetail, setModelTestStatuses]);
 
   const handleOpenTestFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
     const bindingId = model.binding_id;
@@ -245,30 +245,27 @@ function useSingleModelTest(probes: ProbeState) {
     setFailureDetail({
       bindingId,
       modelName: model.display_name || model.provider_model_id,
-      errorMessage: status.error ?? '测试未返回明确成功结果',
+      errorMessage: status.error ?? s.modelsTestNoResult,
       statusCode: status.statusCode ?? undefined,
       latencyMs: status.latencyMs ?? undefined,
       onRetry: () => {
         if (modelStatusesRef.current[bindingId] === status) return handleTestSingleModel(model);
       },
     });
-  }, [handleTestSingleModel, modelStatusesRef, setFailureDetail]);
+  }, [handleTestSingleModel, modelStatusesRef, s.modelsTestNoResult, setFailureDetail]);
 
   return { handleTestSingleModel, handleOpenTestFailure };
 }
 
-type CapabilityTestLabels = Pick<I18nDictionary, 'modelsToolTestNoResult'>
-  & Partial<Pick<I18nDictionary, 'modelsToolTestFailed' | 'modelsFastTestFailed' | 'modelsFastTestNoResult'>>;
-
-function useCapabilityTest(kind: 'tools' | 'fast', s: CapabilityTestLabels, probes: ProbeState) {
+function useCapabilityTest(kind: 'tools' | 'fast', s: I18nDictionary, probes: ProbeState) {
   const { inputs, currentInputsRef, failureDetailRef, setFailureDetail } = probes;
   const fast = kind === 'fast';
   const statuses = fast ? probes.fastStatusesRef : probes.toolStatusesRef;
   const update = fast ? probes.setFastTestStatuses : probes.setToolTestStatuses;
   const isValid = fast ? sameFastProbeInput : sameProbeInput;
   const failureFlag = fast ? 'isFastTest' : 'isToolTest';
-  const fallbackError = fast ? s.modelsFastTestNoResult || 'Fast 档位测试未返回明确结果。' : s.modelsToolTestNoResult;
-  const failedLabel = fast ? s.modelsFastTestFailed || 'Fast 测试失败' : s.modelsToolTestFailed || '工具调用失败';
+  const fallbackError = fast ? s.modelsFastTestNoResult : s.modelsToolTestNoResult;
+  const failedLabel = fast ? s.modelsFastTestFailed : s.modelsToolTestFailed;
 
   const run = useCallback(async (model: ProviderModelBinding) => {
     const bindingId = model.binding_id;
@@ -301,13 +298,15 @@ function useCapabilityTest(kind: 'tools' | 'fast', s: CapabilityTestLabels, prob
     update((prev) => ({ ...prev, [bindingId]: status }));
     const label = model.display_name || model.provider_model_id;
     if (status.status === 'ERROR') {
-      notify.error(maskTestNotice(`${label} · ${failedLabel}：${status.error || fallbackError}`));
+      notify.error(maskTestNotice(fillTemplate(s.modelsCapabilityTestError, {
+        model: label, test: failedLabel, error: status.error || fallbackError,
+      })));
     } else if (fast) {
-      const message = maskTestNotice(`${label} · ${status.message || 'Fast 已确认'}`);
+      const message = maskTestNotice(`${label} · ${status.message || s.modelsFastTestConfirmed}`);
       if (status.serviceTierStatus === 'confirmed') notify.success(message);
       else notify.warning(message);
     }
-  }, [currentInputsRef, failedLabel, failureDetailRef, failureFlag, fallbackError, fast, inputs, isValid, setFailureDetail, statuses, update]);
+  }, [currentInputsRef, failedLabel, failureDetailRef, failureFlag, fallbackError, fast, inputs, isValid, s, setFailureDetail, statuses, update]);
 
   const openFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
     const bindingId = model.binding_id;
@@ -328,7 +327,7 @@ function useCapabilityTest(kind: 'tools' | 'fast', s: CapabilityTestLabels, prob
   return { run, openFailure };
 }
 
-function useFailedModelRetry(probes: ProbeState) {
+function useFailedModelRetry(s: I18nDictionary, probes: ProbeState) {
   const { modelStatusesRef, setModelTestStatuses, setProviderTestingIds, setProviderRetryProgress } = probes;
 
   const handleRetryFailedModels = useCallback(async (providerId: string, failedModels: ProviderModelBinding[]) => {
@@ -353,7 +352,7 @@ function useFailedModelRetry(probes: ProbeState) {
       const results = await Promise.allSettled(failedModels.map(async (model) => {
         let status: ModelTestStatus;
         try {
-          status = await testModelBinding(model);
+          status = await testModelBinding(s, model);
         } finally {
           setProviderRetryProgress((prev) => {
             const cur = prev[providerId];
@@ -375,9 +374,9 @@ function useFailedModelRetry(probes: ProbeState) {
         if (result.value.status === 'SUCCESS') recoveredCount++;
       }
       if (recoveredCount === total) {
-        notify.success(`全部 ${total} 款异常模型已恢复连通`);
+        notify.success(fillTemplate(s.modelsRetryRecovered, { count: total }));
       } else {
-        notify.warning(`重试完成：${recoveredCount} 款恢复，${total - recoveredCount} 款仍异常`);
+        notify.warning(fillTemplate(s.modelsRetrySummary, { passed: recoveredCount, failed: total - recoveredCount }));
       }
     } finally {
       setProviderRetryProgress((prev) => {
@@ -387,22 +386,22 @@ function useFailedModelRetry(probes: ProbeState) {
       });
       finish();
     }
-  }, [modelStatusesRef, setModelTestStatuses, setProviderRetryProgress, setProviderTestingIds]);
+  }, [modelStatusesRef, s, setModelTestStatuses, setProviderRetryProgress, setProviderTestingIds]);
 
   return handleRetryFailedModels;
 }
 
 export function useModelConnectionTests(
-  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'> & CapabilityTestLabels,
+  s: I18nDictionary,
   config: ProbeConfig | null,
 ) {
   const probes = useProviderProbeState(config);
   const official = useOfficialConnectionTest(s);
-  const testProvider = useProviderBatchTest(probes);
-  const single = useSingleModelTest(probes);
+  const testProvider = useProviderBatchTest(s, probes);
+  const single = useSingleModelTest(s, probes);
   const toolCall = useCapabilityTest('tools', s, probes);
   const fastTest = useCapabilityTest('fast', s, probes);
-  const retryFailedModels = useFailedModelRetry(probes);
+  const retryFailedModels = useFailedModelRetry(s, probes);
 
   return {
     modelTestStatuses: probes.modelTestStatuses,

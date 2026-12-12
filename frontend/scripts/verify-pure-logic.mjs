@@ -1346,7 +1346,8 @@ async function main() {
       const code = ts.transpileModule(`${testHelpers}\nconst ${name} = ${initializer};`, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
       }).outputText;
-      return new Function('readErrorMessage', ...Object.keys(context), code + `\nreturn ${name};`)(readErrorMessage, ...Object.values(context));
+      const environment = { readErrorMessage, s: ZH_DICT, fillTemplate: interpolateMessage, ...context };
+      return new Function(...Object.keys(environment), code + `\nreturn ${name};`)(...Object.values(environment));
     };
     const runModelTest = async (batch, result, reject = false, pendingBindingIds = []) => {
       const notices = [];
