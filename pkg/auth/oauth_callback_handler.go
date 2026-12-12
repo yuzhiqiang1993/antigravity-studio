@@ -70,7 +70,8 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 			return
 		}
 
-		acc, err := m.ExchangeTokenAndFetchProfile(code)
+		// 监听器可能已被下一轮授权取代，换票必须沿用校验 state 的同一流程。
+		acc, err := m.exchangeTokenAndFetchProfile(flow, code)
 		if err != nil {
 			writeOAuthCallbackPage(w, http.StatusBadGateway, false,
 				"授权未完成",

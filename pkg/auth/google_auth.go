@@ -383,21 +383,27 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	m.mu.Lock()
 	flow := m.activeFlow
 	m.mu.Unlock()
+	return m.exchangeTokenAndFetchProfile(flow, code)
+}
 
+func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, code string) (*model.AccountInfo, error) {
 	verifier := ""
 	redirectURI := "http://localhost/auth/callback"
 	ctx := context.Background()
 	if flow != nil {
 		flow.exchangeMu.Lock()
 		defer flow.exchangeMu.Unlock()
+		if flow.ctx != nil {
+			ctx = flow.ctx
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		if flow.lastAccount != nil && flow.lastCode == code {
 			return flow.lastAccount, nil
 		}
 		verifier = flow.codeVerifier
 		redirectURI = flow.redirectURI
-		if flow.ctx != nil && flow.ctx.Err() == nil {
-			ctx = flow.ctx
-		}
 	}
 
 	// 1. 发起 Token 兑换
