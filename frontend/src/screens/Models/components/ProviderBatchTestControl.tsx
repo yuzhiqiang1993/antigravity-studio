@@ -15,6 +15,7 @@ import { maskTextEmails } from '../../../utils/privacy';
 import { fillTemplate } from '../../../i18n/interpolate';
 import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
+  FastTestStatuses,
   ModelMetaInfo,
   ModelTestStatus,
   Provider,
@@ -27,6 +28,7 @@ export interface CustomProviderViewProps {
   models: ProviderModelBinding[];
   modelTestStatuses: Record<string, ModelTestStatus>;
   toolTestStatuses: ToolTestStatuses;
+  fastTestStatuses?: FastTestStatuses;
   isProviderTesting: boolean;
   retryProgress?: { done: number; total: number } | null;
   compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
@@ -40,6 +42,8 @@ export interface CustomProviderViewProps {
   onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
   onTestTools: (model: ProviderModelBinding) => void;
   onOpenToolTestFailure: (model: ProviderModelBinding, status: ModelTestStatus) => void;
+  onTestFast?: (model: ProviderModelBinding) => void;
+  onOpenFastTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
   onToggleModelEnabled: (model: ProviderModelBinding) => void;
   onEditPolicy: (bindingId: string) => void;
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
@@ -49,7 +53,7 @@ export interface CustomProviderViewProps {
 }
 
 function useProviderTestSummary(props: CustomProviderViewProps) {
-  const { models, modelTestStatuses, toolTestStatuses, isProviderTesting } = props;
+  const { models, modelTestStatuses, toolTestStatuses, fastTestStatuses, isProviderTesting } = props;
 
   const { s } = useTranslation();
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -62,7 +66,8 @@ function useProviderTestSummary(props: CustomProviderViewProps) {
   const pendingCount = models.filter(
     (model) =>
       modelTestStatuses[model.binding_id]?.status === 'PENDING' ||
-      toolTestStatuses[model.binding_id]?.status === 'PENDING',
+      toolTestStatuses[model.binding_id]?.status === 'PENDING' ||
+      fastTestStatuses?.[model.binding_id]?.status === 'PENDING',
   ).length;
   const passedCount = passedModels.length;
   const failedCount = failedModels.length;

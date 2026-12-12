@@ -55,12 +55,20 @@ function useProviderUrlCopy(props: CustomProviderViewProps) {
   return { s, urlCopied: copiedKey === 'url', baseUrl, handleCopyUrl };
 }
 
+function supportsFastTierTest(providerProtocol: string, model: ProviderModelBinding): boolean {
+  return Boolean(
+    model.show_fast &&
+      (providerProtocol === 'openai_chat_completions' || providerProtocol === 'openai_responses'),
+  );
+}
+
 function useProviderModelCards(props: CustomProviderViewProps) {
   const {
-    models, modelTestStatuses, compressionPolicyAssignments, onEditSingleModel,
+    provider, models, modelTestStatuses, compressionPolicyAssignments, onEditSingleModel,
     onDeleteSingleModel, onTestSingleModel, onOpenTestFailure, onToggleModelEnabled,
     onEditPolicy, onOpenVisionDetail, onOpenReasoningDetail, onOpenInfoDetail,
     toolTestStatuses, onTestTools, onOpenToolTestFailure,
+    fastTestStatuses, onTestFast, onOpenFastTestFailure,
   } = props;
   const { s } = useTranslation();
 
@@ -75,6 +83,7 @@ function useProviderModelCards(props: CustomProviderViewProps) {
         const defaultPolicy = defaultForCustomModel(contextWindow, model.token_limits?.output_token_limit ?? null);
         const testStatus = modelTestStatuses[model.binding_id] ?? null;
         const toolStatus = toolTestStatuses[model.binding_id] ?? null;
+        const fastStatus = fastTestStatuses?.[model.binding_id] ?? null;
         return {
           key: model.binding_id,
           testStatus,
@@ -85,6 +94,16 @@ function useProviderModelCards(props: CustomProviderViewProps) {
                 onOpenFailure:
                   toolStatus?.status === 'ERROR'
                     ? () => onOpenToolTestFailure(model, toolStatus)
+                    : undefined,
+              }
+            : null,
+          fastTest: onTestFast && supportsFastTierTest(provider.protocol, model)
+            ? {
+                status: fastStatus,
+                onTest: () => onTestFast(model),
+                onOpenFailure:
+                  onOpenFastTestFailure && fastStatus?.status === 'ERROR'
+                    ? () => onOpenFastTestFailure(model, fastStatus)
                     : undefined,
               }
             : null,
@@ -135,6 +154,10 @@ function useProviderModelCards(props: CustomProviderViewProps) {
       toolTestStatuses,
       onTestTools,
       onOpenToolTestFailure,
+      fastTestStatuses,
+      onTestFast,
+      onOpenFastTestFailure,
+      provider.protocol,
       s,
     ],
   );
@@ -273,6 +296,7 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
               state={card.state}
               testStatus={card.testStatus}
               toolTest={card.toolTest}
+              fastTest={card.fastTest}
             />
           ))}
         </ModelCardGrid>

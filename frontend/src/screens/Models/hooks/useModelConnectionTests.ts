@@ -10,6 +10,7 @@ import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
 import { stripContextWindowSuffix } from '../../../domain/model/grouping';
 import { fillTemplate } from '../../../i18n/interpolate';
+import { useFastModelTest } from './useFastModelTest';
 import type {
   AppConfig,
   ModelTestFailureDetail,
@@ -37,6 +38,10 @@ function toModelTestStatus(
     status: isSuccess ? 'SUCCESS' : 'ERROR',
     latencyMs: elapsed === undefined ? result?.latency_ms : result?.latency_ms || elapsed,
     statusCode: result?.status_code,
+    message: result?.message,
+    requestedServiceTier: result?.requested_service_tier,
+    responseServiceTier: result?.response_service_tier,
+    serviceTierStatus: result?.service_tier_status,
     error: elapsed === undefined
       ? result?.error
       : isSuccess ? undefined : result?.error || fallbackError,
@@ -73,6 +78,7 @@ function buildProbeInputs(config: ProbeConfig | null) {
     return provider ? [[binding.binding_id, {
       providerId: binding.provider_config_id,
       modelId: stripContextWindowSuffix(binding.provider_model_id),
+      showFast: Boolean(binding.show_fast),
       provider,
     }] as const] : [];
   }));
@@ -93,6 +99,11 @@ function sameProbeInput(before: ProbeInputs, after: ProbeInputs, bindingId: stri
     shallow(prev.provider.headers, next.provider.headers) &&
     shallow(prev.provider.headerOverrides, next.provider.headerOverrides),
   );
+}
+
+function sameFastProbeInput(before: ProbeInputs, after: ProbeInputs, bindingId: string): boolean {
+  const next = after.byBinding.get(bindingId);
+  return Boolean(next?.showFast && sameProbeInput(before, after, bindingId));
 }
 
 function filterValidStatuses(
@@ -544,7 +555,8 @@ function useFailedModelRetry(probes: ProbeState) {
 }
 
 export function useModelConnectionTests(
-  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed' | 'modelsToolTestNoResult'> & Partial<Pick<I18nDictionary, 'modelsToolTestFailed'>>,
+  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed' | 'modelsToolTestNoResult'>
+    & Partial<Pick<I18nDictionary, 'modelsToolTestFailed' | 'modelsFastTestFailed' | 'modelsFastTestNoResult'>>,
   config: ProbeConfig | null,
 ) {
   const probes = useProviderProbeState(config);
@@ -552,11 +564,20 @@ export function useModelConnectionTests(
   const testProvider = useProviderBatchTest(probes);
   const single = useSingleModelTest(probes);
   const toolCall = useToolCallTest(s, probes);
+  const fastTest = useFastModelTest(s, {
+    inputs: probes.inputs,
+    currentInputsRef: probes.currentInputsRef,
+    isFastInputValid: sameFastProbeInput,
+    toStatus: toModelTestStatus,
+    failureDetailRef: probes.failureDetailRef,
+    setFailureDetail: probes.setFailureDetail,
+  });
   const retryFailedModels = useFailedModelRetry(probes);
 
   return {
     modelTestStatuses: probes.modelTestStatuses,
     toolTestStatuses: probes.toolTestStatuses,
+    fastTestStatuses: fastTest.fastTestStatuses,
     providerTestingIds: probes.providerTestingIds,
     providerRetryProgress: probes.providerRetryProgress,
     failureDetail: probes.failureDetail,
@@ -564,6 +585,8 @@ export function useModelConnectionTests(
     ...official,
     ...single,
     ...toolCall,
+    handleTestFast: fastTest.handleTestFast,
+    handleOpenFastTestFailure: fastTest.handleOpenFastTestFailure,
     handleTestProvider: testProvider,
     handleRetryFailedModels: retryFailedModels,
   };

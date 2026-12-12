@@ -166,6 +166,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
           statusCode={failureDetail.statusCode}
           latencyMs={failureDetail.latencyMs}
           isToolTest={failureDetail.isToolTest}
+          isFastTest={failureDetail.isFastTest}
           onDismiss={() => setFailureDetail(null)}
           onRetryTest={failureDetail.onRetry}
         />
