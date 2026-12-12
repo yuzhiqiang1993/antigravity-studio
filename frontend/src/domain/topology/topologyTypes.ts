@@ -11,7 +11,7 @@ import { HOST_DISPLAY_NAME, normalizeHostKey } from '../host/hostIdentity.ts';
 export * from '../host/hostIdentity.ts';
 
 // =============================================================================
-// 2. 会话流转阶段（1:1 对齐 SessionFlowPhase）
+// 会话流转阶段（1:1 对齐 SessionFlowPhase）
 // =============================================================================
 
 export type SessionFlowPhase =
@@ -72,7 +72,7 @@ function normalizePhase(raw: unknown): SessionFlowPhase {
 }
 
 // =============================================================================
-// 3. 拓扑在途会话节点（1:1 对齐 ActiveSessionNodeState）
+// 拓扑在途会话节点（1:1 对齐 ActiveSessionNodeState）
 // =============================================================================
 
 export interface TopologySession {
@@ -148,7 +148,7 @@ export function targetCardKey(session: TopologySession): string {
 }
 
 // =============================================================================
-// 4. 右侧目标节点卡片（1:1 对齐 TargetAccountModelNodeState）
+// 右侧目标节点卡片（1:1 对齐 TargetAccountModelNodeState）
 // =============================================================================
 
 export interface TargetCardNode {
@@ -185,7 +185,7 @@ export interface TargetCardNode {
 }
 
 // =============================================================================
-// 5. 后端载荷归一化（同时兼容 ActiveSessionNodeState 与 SessionItem 两种形状）
+// 后端载荷归一化（同时兼容 ActiveSessionNodeState 与 SessionItem 两种形状）
 // =============================================================================
 
 export function firstNonEmpty(...values: unknown[]): string {
@@ -237,20 +237,35 @@ function resolveSessionQuota(raw: Record<string, unknown>, quotaBadgeText: strin
   return { fiveHourQuotaPercent, quotaPercent, quotaWindow };
 }
 
-/** 将后端任意形状的在途会话载荷归一化为 TopologySession */
-function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: number, config: ModelDisplayNameConfig | null): TopologySession | null {
-  if (!raw || typeof raw !== 'object') return null;
+type SessionStartResolver = (requestId: string, elapsedSeconds: number) => number;
 
+function isOfficialSession(raw: Record<string, unknown>, quotaBadgeText: string, providerName: string): boolean {
+  if (raw.is_official !== undefined) return Boolean(raw.is_official);
+  if (raw.isOfficial !== undefined) return Boolean(raw.isOfficial);
+  if (quotaBadgeText === 'BYOK' || raw.quota_badge_text === 'BYOK' || raw.quotaBadgeText === 'BYOK') return false;
+  return !providerName;
+}
+
+/** 将后端任意形状的在途会话载荷归一化为 TopologySession */
+function normalizeTopologySession(
+  raw: Record<string, unknown>,
+  startedAt: SessionStartResolver,
+  config: ModelDisplayNameConfig | null,
+): TopologySession | null {
   const sessionId = firstNonEmpty(raw.session_id, raw.sessionId, raw.id, raw.request_id, raw.requestId);
+  const requestId = firstNonEmpty(raw.request_id, raw.requestId, sessionId);
+  const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
+  const startedAtMs = startedAt(requestId, elapsedSeconds);
   if (!sessionId) return null;
 
-  const requestId = firstNonEmpty(raw.request_id, raw.requestId, sessionId);
   const names = [raw.model_name, raw.modelName, raw.title];
   const requestIds = [raw.requested_model_id, raw.requestModelId, raw.runtime_model_id, raw.runtimeModelId,
     raw.model_id, raw.modelId];
   const requestedModelLabel = resolveCapturedModelName(names, requestIds, config);
-  const modelName = resolveCapturedModelName(names, [...requestIds, raw.upstream_model_id, raw.upstreamModelId,
-    raw.response_model_id, raw.responseModelId], config);
+  const modelName = raw.upstream_model_id || raw.upstreamModelId || raw.response_model_id || raw.responseModelId
+    ? resolveCapturedModelName(names, [...requestIds, raw.upstream_model_id, raw.upstreamModelId,
+      raw.response_model_id, raw.responseModelId], config)
+    : requestedModelLabel;
   const account = firstNonEmpty(
     raw.account_email,
     raw.accountEmail,
@@ -265,7 +280,6 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
   const quotaBadgeText = firstNonEmpty(raw.quota_badge_text, raw.quotaBadgeText, raw.quota_badge);
   const { fiveHourQuotaPercent, quotaPercent, quotaWindow } = resolveSessionQuota(raw, quotaBadgeText);
 
-  const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
   const phase = normalizePhase(raw.flow_phase ?? raw.flowPhase ?? raw.phase);
 
   // 宿主判定优先级：后端权威字段 `source_host` / `source_type` 优先，
@@ -274,14 +288,7 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
     firstNonEmpty(raw.source_host, raw.source_type, raw.sourceType, raw.sourceHost, raw.client),
   );
 
-  const isOfficial =
-    raw.is_official !== undefined
-      ? Boolean(raw.is_official)
-      : raw.isOfficial !== undefined
-        ? Boolean(raw.isOfficial)
-        : quotaBadgeText === 'BYOK' || raw.quota_badge_text === 'BYOK' || raw.quotaBadgeText === 'BYOK'
-          ? false
-          : !providerName;
+  const isOfficial = isOfficialSession(raw, quotaBadgeText, providerName);
 
   return {
     sessionId,
@@ -346,21 +353,17 @@ function normalizeTopologySession(raw: Record<string, unknown>, startedAtMs: num
  */
 export function normalizeTopologySessions(
   payload: unknown,
-  startedAt: (requestId: string, elapsedSeconds: number) => number,
+  startedAt: SessionStartResolver,
   config: ModelDisplayNameConfig | null = null,
 ): TopologySession[] {
-  const list: unknown[] = Array.isArray(payload)
-    ? payload
-    : payload && typeof payload === 'object' && Array.isArray((payload as { sessions?: unknown[] }).sessions)
-      ? ((payload as { sessions: unknown[] }).sessions)
-      : [];
+  const list = payload && typeof payload === 'object' && !Array.isArray(payload) && 'sessions' in payload
+    ? payload.sessions
+    : payload;
+  if (!Array.isArray(list)) return [];
   const result: TopologySession[] = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
-    const raw = item as Record<string, unknown>;
-    const requestId = firstNonEmpty(raw.request_id, raw.requestId, raw.session_id, raw.sessionId, raw.id);
-    const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
-    const session = normalizeTopologySession(raw, startedAt(requestId, elapsedSeconds), config);
+    const session = normalizeTopologySession(item, startedAt, config);
     if (session) result.push(session);
   }
   return result;
@@ -392,7 +395,7 @@ export function normalizeTopologySessionsWithCache(
 }
 
 // =============================================================================
-// 6. 通用小工具
+// 通用小工具
 // =============================================================================
 
 export { maskEmail, maskOverviewEmail } from '../../utils/privacy.ts';
