@@ -182,6 +182,23 @@ type usageErrorReader struct{}
 
 func (usageErrorReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
+func TestObserverMultilinePayloadPreservesForwardedBytes(t *testing.T) {
+	const wire = "data: {\"choices\":\r\n: keepalive\r\ndata: [{\"delta\":\r\ndata: {\"content\":\"中文\"}}]}\r\n\r\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"!\"}}]}\n\ndata: [DONE]\n\n"
+	for _, step := range []int{1, 17, len(wire)} {
+		o := NewStreamObserver(nil)
+		input := []byte(wire)
+		for i := 0; i < len(input); i += step {
+			if err := o.FeedBytes(input[i:min(i+step, len(input))]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := o.ApplyUsage(nil, true).OutputText; got != "中文!" || !o.streamCompleted || string(input) != wire {
+			t.Fatalf("step %d: output=%q done=%v input changed=%v", step, got, o.streamCompleted, string(input) != wire)
+		}
+	}
+}
+
 func TestResponsesObserverTracksEachOutputPart(t *testing.T) {
 	o := NewStreamObserver(nil)
 	for _, event := range []string{
