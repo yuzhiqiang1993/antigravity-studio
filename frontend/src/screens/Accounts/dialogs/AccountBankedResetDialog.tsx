@@ -6,7 +6,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { maskEmail } from '../../../domain/quota/types';
 import {
   describeBankedResetCoverage,

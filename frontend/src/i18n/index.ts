@@ -1,7 +1,7 @@
-import { useMemo, useCallback } from 'react';
+import { useCallback } from 'react';
 import { useThemeStore } from '../stores/useThemeStore';
-import { ZH_DICT, EN_DICT, interpolateMessage } from './lookup.ts';
-import type { I18nDictionary, I18nKey, TranslationParams, TranslationContext } from './types.ts';
+import { dictionaryFor, translateMessage } from './lookup.ts';
+import type { I18nKey, TranslationParams, TranslationContext } from './types.ts';
 
 export * from './types.ts';
 export { ZH_DICT, EN_DICT, translateMessage, interpolateMessage } from './lookup.ts';
@@ -17,17 +17,10 @@ export { EN_TRAY } from './locales/en-US/tray.ts';
 export function useTranslation(): TranslationContext {
   const language = useThemeStore((state) => state.language);
 
-  const dict: I18nDictionary = useMemo(() => {
-    return language === 'en-US' ? EN_DICT : ZH_DICT;
-  }, [language]);
-
   const t = useCallback(
-    (key: I18nKey, params?: TranslationParams): string => {
-      const str = dict[key] ?? ZH_DICT[key] ?? String(key);
-      return interpolateMessage(str, params);
-    },
-    [dict]
+    (key: I18nKey, params?: TranslationParams) => translateMessage(language, key, params),
+    [language]
   );
 
-  return { t, s: dict, language };
+  return { t, s: dictionaryFor(language), language };
 }

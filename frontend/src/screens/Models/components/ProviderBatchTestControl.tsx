@@ -12,7 +12,7 @@ import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
   ModelMetaInfo,

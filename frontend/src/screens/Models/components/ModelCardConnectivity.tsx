@@ -11,7 +11,7 @@ import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
 import { maskTextEmails } from '../../../utils/privacy';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 
 interface ConnectivityCardProps {
   state: UniversalModelCardUiState;

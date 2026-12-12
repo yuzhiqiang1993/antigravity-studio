@@ -216,17 +216,3 @@ export function formatCommaNumber(value: number): string {
   const rounded = Math.trunc(value);
   return rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
-
-/**
- * 填充 i18n 模板占位符。
- *
- * 词典同时存在 `$name` 与 `${name}` 两种写法，这里统一替换，避免占位符原样漏出。
- */
-export function fillTemplate(template: string, params: Record<string, string | number>): string {
-  if (!template) return '';
-  return Object.entries(params).reduce(
-    (text, [key, value]) =>
-      text.replace(new RegExp(`\\$\\{${key}\\}|\\$${key}|\\{${key}\\}`, 'g'), () => String(value)),
-    template,
-  );
-}

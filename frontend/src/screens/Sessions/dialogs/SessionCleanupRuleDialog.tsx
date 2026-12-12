@@ -33,7 +33,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
   onApplyAndBatchSelect,
   onResetRule,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   const {
     draftRule, matchedSessionIds, ruleCounts, protectedCount,
@@ -109,7 +109,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
           onCheckedChange={setAbnormalEnabled}
           icon={<AlertTriangle size={14} style={{ color: 'var(--studio-status-warning)' }} />}
           label={s.sessionsCleanupRuleAbnormalTitle}
-          trailing={s.sessionsCleanupCountUnit.replace('$count', String(ruleCounts.abnormal))}
+          trailing={t('sessionsCleanupCountUnit', { count: ruleCounts.abnormal })}
         />
 
         {/* 规则 4：空壳会话（无对话内容） */}
@@ -118,7 +118,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
           onCheckedChange={setEmptySessionsEnabled}
           icon={<Ban size={14} style={{ color: 'var(--studio-text-muted)' }} />}
           label={s.sessionsCleanupEmptyTitle}
-          trailing={s.sessionsCleanupCountUnit.replace('$count', String(ruleCounts.empty))}
+          trailing={t('sessionsCleanupCountUnit', { count: ruleCounts.empty })}
         />
 
         {/* 全局保护：默认跳过已置顶与运行中的会话 */}
@@ -127,7 +127,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
           onCheckedChange={setExcludeProtected}
           icon={<ShieldCheck size={14} className="text-[var(--studio-text-accent)]" />}
           label={s.sessionsCleanupExcludeProtectedTitle}
-          trailing={s.sessionsCleanupProtectedCountUnit.replace('$count', String(protectedCount))}
+          trailing={t('sessionsCleanupProtectedCountUnit', { count: protectedCount })}
           trailingAccent={excludeProtected && protectedCount > 0}
           variant="subtle"
         />
@@ -245,7 +245,7 @@ function InactiveDaysRule({
   setInactiveDays,
   matchCount,
 }: InactiveDaysRuleProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
@@ -260,10 +260,10 @@ function InactiveDaysRule({
         </label>
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[11px] tabular-nums text-[var(--studio-text-muted)]">
-            {s.sessionsCleanupCountUnit.replace('$count', String(matchCount))}
+            {t('sessionsCleanupCountUnit', { count: matchCount })}
           </span>
           <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
-            {s.sessionsCleanupInactiveDaysUnit.replace('$days', String(inactiveDays))}
+            {t('sessionsCleanupInactiveDaysUnit', { days: inactiveDays })}
           </span>
         </div>
       </div>
@@ -290,7 +290,7 @@ function InactiveDaysRule({
                     : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                {s.sessionsCleanupDaysShort.replace('$days', String(d))}
+                {t('sessionsCleanupDaysShort', { days: d })}
               </button>
             ))}
           </div>
@@ -315,7 +315,7 @@ function InteractionCountRule({
   setMaxInteractions,
   matchCount,
 }: InteractionCountRuleProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
@@ -330,10 +330,10 @@ function InteractionCountRule({
         </label>
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[11px] tabular-nums text-[var(--studio-text-muted)]">
-            {s.sessionsCleanupCountUnit.replace('$count', String(matchCount))}
+            {t('sessionsCleanupCountUnit', { count: matchCount })}
           </span>
           <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
-            {s.sessionsCleanupMaxCallsUnit.replace('$calls', String(maxInteractions))}
+            {t('sessionsCleanupMaxCallsUnit', { calls: maxInteractions })}
           </span>
         </div>
       </div>
@@ -361,7 +361,7 @@ function InteractionCountRule({
                       : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  {s.sessionsCleanupCallsShort.replace('$calls', String(calls))}
+                  {t('sessionsCleanupCallsShort', { calls })}
                 </button>
               ))}
             </div>
@@ -483,7 +483,7 @@ function CleanupDialogActions({
   handleApplyAndSelect,
   handleApply,
 }: CleanupDialogActionsProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <div className="flex w-full items-center justify-between">
@@ -509,7 +509,7 @@ function CleanupDialogActions({
           disabled={matchedSessionIds.size === 0}
           onClick={handleApplyAndSelect}
         >
-          {s.sessionsCleanupSelectMatched.replace('$count', String(matchedSessionIds.size))}
+          {t('sessionsCleanupSelectMatched', { count: matchedSessionIds.size })}
         </StudioButton>
         <StudioButton size="sm" onClick={handleApply}>
           {s.commonApply}

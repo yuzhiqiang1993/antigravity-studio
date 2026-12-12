@@ -55,6 +55,14 @@ async function loadModule(relPath) {
 }
 
 async function main() {
+  // ---------- i18n ----------
+  const { interpolateMessage, translateMessage } = await loadModule('src/i18n/lookup.ts');
+  check('i18n mixed placeholders', interpolateMessage('$done/${total} {done}/{{total}}', { done: 0, total: 3 }), '0/3 0/3');
+  check('i18n literal values and complete names',
+    interpolateMessage('$host $hostName $error $missing', { host: '$error', error: '$&' }), '$error $hostName $& $missing');
+  check('i18n currency', translateMessage('en-US', 'usageCostValue', { cost: '0.50' }), '$0.50');
+  check('i18n day suffix', translateMessage('en-US', 'sessionsCleanupDaysShort', { days: 30 }), '30d');
+
   // ---------- usageNumberFormatter ----------
   const fmt = await loadModule('src/domain/usage/usageNumberFormatter.ts');
 

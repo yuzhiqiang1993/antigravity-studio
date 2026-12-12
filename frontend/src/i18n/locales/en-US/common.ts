@@ -468,7 +468,7 @@ export const EN_COMMON = {
   sessionsCleanupInactiveDaysUnit: "$days+ days",
   sessionsCleanupRuleInactiveTitle: "Inactive Sessions",
   sessionsCleanupInactiveSliderLabel: "Inactive days",
-  sessionsCleanupDaysShort: "$daysd",
+  sessionsCleanupDaysShort: "${days}d",
   sessionsCleanupRuleLowInteractionTitle: "Shallow Test Sessions",
   sessionsCleanupMaxCallsUnit: "≤ $calls model calls",
   sessionsCleanupMaxCallsSliderLabel: "Max model calls",
