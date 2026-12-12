@@ -51,7 +51,6 @@ type tokenRefreshCall struct {
 	err         error
 	cancel      context.CancelFunc
 	waiters     int
-	finished    bool
 }
 
 // OAuthFlowManager 管理前台触发的 Google OAuth 流程
@@ -68,18 +67,18 @@ type OAuthFlowManager struct {
 }
 
 type activeOAuthFlow struct {
-	state          string
-	codeVerifier   string
-	redirectURI    string
-	server         *http.Server
-	listeners      []net.Listener
-	errChan        chan error
-	accountChan    chan *model.AccountInfo
-	ctx            context.Context
-	cancel         context.CancelFunc
-	exchangeMu     sync.Mutex
-	lastCode       string
-	lastAccount    *model.AccountInfo
+	state        string
+	codeVerifier string
+	redirectURI  string
+	server       *http.Server
+	listeners    []net.Listener
+	errChan      chan error
+	accountChan  chan *model.AccountInfo
+	ctx          context.Context
+	cancel       context.CancelFunc
+	exchangeMu   sync.Mutex
+	lastCode     string
+	lastAccount  *model.AccountInfo
 }
 
 var (
@@ -262,14 +261,14 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	flow := &activeOAuthFlow{
-		state:          state,
-		codeVerifier:   codeVerifier,
-		redirectURI:    redirectURI,
-		listeners:      listeners,
-		errChan:        make(chan error, 1),
-		accountChan:    make(chan *model.AccountInfo, 1),
-		ctx:            ctx,
-		cancel:         cancel,
+		state:        state,
+		codeVerifier: codeVerifier,
+		redirectURI:  redirectURI,
+		listeners:    listeners,
+		errChan:      make(chan error, 1),
+		accountChan:  make(chan *model.AccountInfo, 1),
+		ctx:          ctx,
+		cancel:       cancel,
 	}
 
 	server := &http.Server{Handler: m.callbackHandler(flow)}

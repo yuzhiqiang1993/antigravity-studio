@@ -49,7 +49,7 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 		m.inFlightRefreshes = make(map[refreshFlightKey]*tokenRefreshCall)
 	}
 	call, joined := m.inFlightRefreshes[key]
-	if joined && !call.finished {
+	if joined {
 		call.waiters++
 		m.mu.Unlock()
 	} else {
@@ -66,8 +66,10 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 			tok, exp, err := m.doRefreshAccessToken(sharedCtx, trimmed, client)
 			m.mu.Lock()
 			call.accessToken, call.expiresAt, call.err = tok, exp, err
-			call.finished = true
-			delete(m.inFlightRefreshes, key)
+			// 旧请求退出时，同一凭据可能已有新的续期请求。
+			if m.inFlightRefreshes[key] == call {
+				delete(m.inFlightRefreshes, key)
+			}
 			m.mu.Unlock()
 			cancel()
 			close(call.done)
@@ -83,7 +85,11 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 	case <-ctx.Done():
 		m.mu.Lock()
 		call.waiters--
-		shouldCancel := call.waiters <= 0 && !call.finished
+		shouldCancel := call.waiters == 0 && m.inFlightRefreshes[key] == call
+		if shouldCancel {
+			// 先在锁内停止接收新等待者，再取消上游请求。
+			delete(m.inFlightRefreshes, key)
+		}
 		m.mu.Unlock()
 		if shouldCancel {
 			call.cancel()
