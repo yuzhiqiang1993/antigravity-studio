@@ -15,13 +15,31 @@ const WeeklyWeightMultiplier = 1.5
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
 // 优先 Groups，其次 Models；多槽位取剩余最少者。
 func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
-	return pickLowestQuota(familyWindowQuotas(snap, family, model.QuotaWindowWeekly))
+	var best *model.ModelQuotaInfo
+	visitFamilyWindow(snap, family, model.QuotaWindowWeekly, func(bucket *model.ModelQuotaInfo) {
+		if best == nil || quotaLess(*bucket, *best) {
+			best = bucket
+		}
+	})
+	if best == nil {
+		return nil
+	}
+	out := *best
+	return &out
 }
 
 // FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
 // 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。
 func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
-	return dedupeQuota(familyWindowQuotas(snap, family, model.QuotaWindowFiveHour))
+	var buckets []model.ModelQuotaInfo
+	seen := make(map[string]bool)
+	visitFamilyWindow(snap, family, model.QuotaWindowFiveHour, func(bucket *model.ModelQuotaInfo) {
+		if !seen[bucket.ID] {
+			seen[bucket.ID] = true
+			buckets = append(buckets, *bucket)
+		}
+	})
+	return buckets
 }
 
 func familyWeeklyQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
@@ -44,33 +62,39 @@ func quotaGroupMatchesFamily(g model.QuotaGroup, target string) bool {
 }
 
 func familyWindowQuotas(snap *model.AccountQuotaSnapshot, family string, window model.QuotaWindow) []model.ModelQuotaInfo {
+	var candidates []model.ModelQuotaInfo
+	visitFamilyWindow(snap, family, window, func(bucket *model.ModelQuotaInfo) {
+		candidates = append(candidates, *bucket)
+	})
+	return candidates
+}
+
+// 按窗口独立回退。回调只读快照，保留原顺序供周桶取最小值和 5h 桶按 ID 保留首项。
+func visitFamilyWindow(snap *model.AccountQuotaSnapshot, family string, window model.QuotaWindow, visit func(*model.ModelQuotaInfo)) {
 	if snap == nil {
-		return nil
+		return
 	}
 	target := strings.ToLower(family)
-
-	var candidates []model.ModelQuotaInfo
+	found := false
 	for _, g := range snap.Groups {
 		if !quotaGroupMatchesFamily(g, target) {
 			continue
 		}
-		for _, b := range g.Buckets {
-			if b.Window == window {
-				candidates = append(candidates, b)
+		for i := range g.Buckets {
+			if b := &g.Buckets[i]; b.Window == window {
+				visit(b)
+				found = true
 			}
 		}
 	}
-	if len(candidates) == 0 {
-		for _, m := range snap.Models {
-			if m.Window != window {
-				continue
-			}
-			if modelFamilyMatches(m, target) {
-				candidates = append(candidates, m)
-			}
+	if found {
+		return
+	}
+	for i := range snap.Models {
+		if b := &snap.Models[i]; b.Window == window && modelFamilyMatches(*b, target) {
+			visit(b)
 		}
 	}
-	return candidates
 }
 
 func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {
@@ -82,22 +106,6 @@ func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {
 		return fam == target || strings.HasPrefix(fam, target+"-")
 	}
 	return strings.Contains(strings.ToLower(q.ID), target)
-}
-
-func dedupeQuota(items []model.ModelQuotaInfo) []model.ModelQuotaInfo {
-	if len(items) <= 1 {
-		return items
-	}
-	seen := make(map[string]bool, len(items))
-	out := make([]model.ModelQuotaInfo, 0, len(items))
-	for _, q := range items {
-		if seen[q.ID] {
-			continue
-		}
-		seen[q.ID] = true
-		out = append(out, q)
-	}
-	return out
 }
 
 // pickLowestQuota 选取剩余比例最低的槽位（耗尽优先）。
