@@ -306,6 +306,38 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 	}
 }
 
+func TestReplacedOAuthCallbackCannotExchangeOnNewFlow(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer upstream.Close()
+	manager := &OAuthFlowManager{
+		tokenURL:          upstream.URL,
+		userAgentProvider: func() string { return "test" },
+	}
+	defer manager.CancelAuthorization()
+	first, err := manager.StartOAuthFlow(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := manager.activeFlow
+	if _, err := manager.StartOAuthFlow(false); err != nil {
+		t.Fatal(err)
+	}
+	// 已进入旧监听器的回调，直到下一轮授权开始后才处理。
+	req := httptest.NewRequest(http.MethodGet, first.RedirectURI+"?state="+url.QueryEscape(first.State)+"&code=fixture", nil)
+	w := httptest.NewRecorder()
+	old.server.Handler.ServeHTTP(w, req)
+	if calls.Load() != 0 || w.Code == http.StatusOK {
+		t.Fatalf("stale callback attempted an exchange: calls=%d status=%d", calls.Load(), w.Code)
+	}
+	if current := manager.activeFlow; current == nil || current == old || current.ctx.Err() != nil {
+		t.Fatal("new authorization was interrupted")
+	}
+}
+
 func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) {
 	var failToken atomic.Bool
 	failToken.Store(true)
