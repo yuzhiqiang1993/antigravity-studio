@@ -30,7 +30,6 @@ import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';
 
 export interface AccountQuickLinkItem {
@@ -328,7 +327,7 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
 }) => {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
-  const { copiedKey, markCopied } = useCopyFeedback<string>(1600);
+  const { copiedKey, triggerCopy } = useCopyFeedback<string>(1600);
 
   const filteredGroups = useMemo(
     () => filterQuickLinkGroups(searchQuery, t),
@@ -337,15 +336,8 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
 
   if (!open) return null;
 
-  const handleCopyLink = async (item: AccountQuickLinkItem) => {
-    const label = t(item.labelKey);
-    const ok = await copyTextToClipboard(
-      item.url,
-      t('accountsQuickLinksCopied', { label }),
-    );
-    if (ok) {
-      markCopied(item.id);
-    }
+  const handleCopyLink = (item: AccountQuickLinkItem) => {
+    void triggerCopy(item.id, item.url, t('accountsQuickLinksCopied', { label: t(item.labelKey) }));
   };
 
   return (
@@ -406,7 +398,7 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
                       copied={copiedKey === item.id}
                       copyTooltip={t('accountsQuickLinksCopyTooltip')}
                       openTooltip={t('accountsQuickLinksOpenTooltip')}
-                      onCopy={() => void handleCopyLink(item)}
+                      onCopy={() => handleCopyLink(item)}
                       onOpen={() => onOpenExternalUrl(item.url)}
                     />
                   ))}

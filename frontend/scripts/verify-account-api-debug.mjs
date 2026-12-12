@@ -128,22 +128,22 @@ test('actual unmount cleanup invalidates late replies; reopening has independent
   assert.deepEqual(reopened.calls, []);
 });
 
-test('late clipboard completion cannot set feedback for another request', async () => {
-  const clipboard = deferred();
-  const sequence = { current: 1 };
-  const feedback = [];
-  let copiedText;
+test('debug copies the selected payload and starting a new request clears prior feedback', async () => {
+  const h = harness();
+  const copies = {};
   const copy = compile(initializer('copyResult'), {
-    result: response(), detailBody: '{"ok":true}', requestSequence: sequence,
-    copyTextToClipboard: (text) => { copiedText = text; return clipboard.promise; },
-    markCopied: (value) => feedback.push(value),
+    result: response(), detailBody: '{"ok":true}',
+    triggerCopy: (kind, text) => { copies[kind] = text; h.state.copied = kind; },
   });
-  const run = copy('trace');
-  sequence.current += 1;
-  clipboard.resolve(true);
+  copy('body');
+  copy('trace');
+  assert.equal(copies.body, '{"ok":true}');
+  assert.deepEqual(JSON.parse(copies.trace), response());
+  assert.equal(h.state.copied, 'trace');
+  const run = h.send();
+  assert.equal(h.state.copied, null);
+  h.pending.resolve(response());
   await run;
-  assert.deepEqual(JSON.parse(copiedText), response());
-  assert.deepEqual(feedback, []);
 });
 
 test('formatting indents JSON and preserves non-JSON, partial and empty bodies', () => {
