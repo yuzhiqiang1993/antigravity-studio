@@ -72,7 +72,7 @@ function buildSplitSummaryTexts(
 const SummaryDivider: React.FC = () => (
   <span
     className="hidden h-7 w-px shrink-0 sm:block"
-    style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)' }}
+    style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)' }}
   />
 );
 
@@ -82,12 +82,12 @@ const SummaryInlineMetric: React.FC<{ label: string; value: string; valueColor?:
   valueColor,
 }) => (
   <div className="flex flex-col gap-0.5">
-    <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
+    <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-tertiary)' }}>
       {label}
     </span>
     <span
       className="font-mono text-[18px] font-bold leading-none tabular-nums"
-      style={{ color: valueColor ?? 'var(--studio-text-primary, #0F172A)' }}
+      style={{ color: valueColor ?? 'var(--studio-text-primary)' }}
     >
       {value}
     </span>
@@ -126,18 +126,18 @@ export function ComparisonSummary({
     <div
       className="mb-3 flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border px-4 py-2.5"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 28%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 28%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
       }}
     >
       <StudioTooltip position="below" text={tps.tpsTooltip} className="min-w-0">
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
+            <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-tertiary)' }}>
               {s.activityModelLatencyOverallAvgTps}
             </span>
             {!summaryHidden && tps.tpsSampleCount > 0 && (
-              <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+              <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
                 ({tps.tpsSampleCount})
               </span>
             )}
@@ -147,8 +147,8 @@ export function ComparisonSummary({
               className="font-mono text-[20px] font-bold leading-none tabular-nums"
               style={{
                 color: tps.hasTps
-                  ? 'var(--studio-text-accent, #0369A1)'
-                  : 'var(--studio-text-primary, #0F172A)',
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-text-primary)',
               }}
             >
               {tps.tpsValue}
@@ -156,7 +156,7 @@ export function ComparisonSummary({
             {tps.splitDetail && (
               <span
                 className="whitespace-nowrap font-mono text-[11px] tabular-nums"
-                style={{ color: 'var(--studio-text-muted, #64748B)' }}
+                style={{ color: 'var(--studio-text-muted)' }}
               >
                 {tps.splitDetail}
               </span>
@@ -186,9 +186,9 @@ export function ComparisonSummary({
         <span
           className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 82%, transparent)',
-            border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
-            color: 'var(--studio-text-secondary, #334155)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
+            color: 'var(--studio-text-secondary)',
           }}
         >
           {modelsBadge}
@@ -239,7 +239,7 @@ export function ComparisonFilters({
         height={30}
         fontSize={12}
         className="min-w-[168px] max-w-[240px] flex-1"
-        leadingIcon={<Search size={13} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+        leadingIcon={<Search size={13} style={{ color: 'var(--studio-text-muted)' }} />}
         placeholder={s.activityModelLatencyFilterSearch}
         ariaLabel={s.activityModelLatencyFilterSearch}
         clearable
@@ -319,11 +319,11 @@ function ModelSelectOptionRow({
       className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors"
       style={{
         backgroundColor: highlighted
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)'
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
           : selected
-            ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)'
+            ? 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)'
             : 'transparent',
-        color: selected ? 'var(--studio-text-primary, #0F172A)' : 'var(--studio-text-muted, #64748B)',
+        color: selected ? 'var(--studio-text-primary)' : 'var(--studio-text-muted)',
         fontWeight: selected ? 600 : 500,
       }}
     >
@@ -332,10 +332,10 @@ function ModelSelectOptionRow({
           aria-hidden="true"
           className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px]"
           style={{
-            backgroundColor: selected ? 'var(--md-sys-color-primary, #0284C7)' : 'transparent',
+            backgroundColor: selected ? 'var(--md-sys-color-primary)' : 'transparent',
             border: selected
-              ? '1px solid var(--md-sys-color-primary, #0284C7)'
-              : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 95%, transparent)',
+              ? '1px solid var(--md-sys-color-primary)'
+              : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 95%, transparent)',
           }}
         >
           {selected && <Check size={9.5} strokeWidth={3.2} color="#FFFFFF" />}
@@ -344,7 +344,7 @@ function ModelSelectOptionRow({
           {label}
         </span>
       </span>
-      <span className="shrink-0 font-mono text-[11px] tabular-nums" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+      <span className="shrink-0 font-mono text-[11px] tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
         {stat.completedCount}
       </span>
     </button>
@@ -376,36 +376,36 @@ function ModelSelectMenuHeader({
   return (
     <div
       className="shrink-0 space-y-1.5 border-b p-2"
-      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)' }}
+      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)' }}
     >
       {showSearch && (
         <div
           className="flex items-center gap-1.5 rounded-lg border px-2 py-1"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 75%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 85%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
           }}
         >
-          <Search size={12} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
+          <Search size={12} style={{ color: 'var(--studio-text-muted)' }} />
           <input
             ref={inputRef}
             type="text"
             value={innerQuery}
             onChange={(e) => setInnerQuery(e.target.value)}
             placeholder={s.activityModelLatencyFilterSearch}
-            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
+            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted)]"
           />
         </div>
       )}
       <div className="flex items-center justify-between px-1 text-[11px]">
-        <span style={{ color: 'var(--studio-text-muted, #64748B)' }}>{triggerLabel}</span>
+        <span style={{ color: 'var(--studio-text-muted)' }}>{triggerLabel}</span>
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             disabled={!isFiltered}
             onClick={onSelectAll}
             className="cursor-pointer font-semibold disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ color: 'var(--studio-text-accent, #075985)' }}
+            style={{ color: 'var(--studio-text-accent)' }}
           >
             {s.activityModelLatencyFilterSelectAll}
           </button>
@@ -414,7 +414,7 @@ function ModelSelectMenuHeader({
             disabled={visibleEmpty}
             onClick={onClearAll}
             className="cursor-pointer font-medium disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+            style={{ color: 'var(--studio-text-tertiary)' }}
           >
             {s.activityModelLatencyFilterClear}
           </button>
@@ -507,7 +507,7 @@ function ModelSelectDropdown({
 
         <div className="max-h-[240px] space-y-0.5 overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
-            <div className="py-4 text-center text-xs" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+            <div className="py-4 text-center text-xs" style={{ color: 'var(--studio-text-muted)' }}>
               {s.activityModelLatencyFilterNoMatch}
             </div>
           ) : (

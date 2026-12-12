@@ -11,7 +11,7 @@ export const SectionCard: React.FC<{
   <section
     className="rounded-xl border"
     style={{
-      backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)`,
+      backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)`,
       borderColor: `color-mix(in srgb, ${OUTLINE} 60%, transparent)`,
     }}
   >
@@ -56,7 +56,7 @@ export const MetricTile: React.FC<{
     className="rounded-lg border px-2 py-1.5"
     style={{
       backgroundColor: emphasis
-        ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #DBEAFE) 50%, transparent)'
+        ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 50%, transparent)'
         : SURFACE_CARD,
       borderColor: `color-mix(in srgb, ${OUTLINE} 50%, transparent)`,
     }}
@@ -66,7 +66,7 @@ export const MetricTile: React.FC<{
     </div>
     <div
       className="mt-0.5 font-mono text-sm font-bold"
-      style={{ color: tone ?? (emphasis ? 'var(--md-sys-color-on-primary-container, #075985)' : TEXT_PRIMARY) }}
+      style={{ color: tone ?? (emphasis ? 'var(--md-sys-color-on-primary-container)' : TEXT_PRIMARY) }}
     >
       {value}
     </div>
@@ -90,7 +90,7 @@ export function CopyableTarget({ text, prefix, copyTitle, buttonLabel, copied, o
         style={{
           backgroundColor: SURFACE_SUNKEN,
           borderColor: OUTLINE,
-          color: 'var(--md-sys-color-on-surface, #0F172A)',
+          color: 'var(--md-sys-color-on-surface)',
         }}
       >
         {prefix}{text}

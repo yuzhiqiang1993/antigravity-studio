@@ -41,7 +41,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
     title={s.activityPageTitle}
     badge={
       <div className="flex items-center gap-2.5 shrink-0">
-        <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
+        <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
           {hasPageData ? totalCount : isLoading || loadError ? '—' : 0}
         </span>
         <StudioTooltip position="below" text={s.activityRetentionHint}>

@@ -97,7 +97,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
         <>
           <span
             className="min-w-0 truncate text-[11px]"
-            style={{ color: 'var(--studio-text-muted, #64748B)' }}
+            style={{ color: 'var(--studio-text-muted)' }}
           >
             {s.activityModelLatencyFooterLegend}
           </span>
@@ -178,21 +178,21 @@ function ComparisonResults({
           </div>
         ) : allStats.length === 0 ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 py-12">
-            <TimerOff size={40} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)' }} />
-            <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            <TimerOff size={40} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 45%, transparent)' }} />
+            <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
               {s.activityModelLatencyEmpty}
             </span>
-            <span className="max-w-[420px] text-center text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            <span className="max-w-[420px] text-center text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
               {s.activityModelLatencyEmptyDesc}
             </span>
           </div>
         ) : visibleStats.length === 0 ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 py-12">
-            <ListFilter size={40} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 45%, transparent)' }} />
-            <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            <ListFilter size={40} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 45%, transparent)' }} />
+            <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
               {s.activityModelLatencyFilterEmpty}
             </span>
-            <span className="max-w-[420px] text-center text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            <span className="max-w-[420px] text-center text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
               {s.activityModelLatencyFilterEmptyDesc}
             </span>
             <StudioButton

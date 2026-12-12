@@ -86,7 +86,7 @@ export const PayloadBodyBlock: React.FC<{
         <button
           onClick={() => setShowFull(true)}
           className="mt-1 cursor-pointer text-[10px]"
-          style={{ color: 'var(--studio-text-accent, #075985)' }}
+          style={{ color: 'var(--studio-text-accent)' }}
         >
           显示全文（{rendered.length} 字符）
         </button>
