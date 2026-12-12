@@ -24,6 +24,15 @@ function requireUpstreamHealth(status: UpstreamHealthStatus, method: string): Up
   return status;
 }
 
+// 窗口和托盘操作由 UI 直接触发，沿用记录警告后结束的约定。
+async function runWindowAction(name: string, invoke: () => Promise<void> | undefined): Promise<void> {
+  try {
+    await invoke();
+  } catch (err) {
+    console.warn(`[IPC] ${name} fallback:`, err);
+  }
+}
+
 export const systemApi = {
   discoverNodeSources: () => StudioService.discoverNodeSources(),
   selectNodeConfig: () => StudioService.selectNodeConfig(),
@@ -128,62 +137,30 @@ export const systemApi = {
     cfg.config_revision = revision + 1;
   },
 
-  showWindow: async (): Promise<void> => {
-    try {
-      await StudioService.showWindow();
-    } catch (err) {
-      console.warn('[IPC] showWindow fallback:', err);
-    }
-  },
-
-  hideWindow: async (): Promise<void> => {
-    try {
-      await StudioService.hideWindow();
-    } catch (err) {
-      console.warn('[IPC] hideWindow fallback:', err);
-    }
-  },
-
-  quitApp: async (): Promise<void> => {
-    try {
-      await StudioService.quitApp();
-    } catch (err) {
-      console.warn('[IPC] quitApp fallback:', err);
-    }
-  },
+  showWindow: () => runWindowAction('showWindow', () => StudioService.showWindow()),
+  hideWindow: () => runWindowAction('hideWindow', () => StudioService.hideWindow()),
+  quitApp: () => runWindowAction('quitApp', () => StudioService.quitApp()),
 
   setLightweightMode: async (enabled: boolean): Promise<void> => {
     await StudioService.setLightweightMode(enabled);
   },
 
-  openTrayPanel: async (): Promise<void> => {
-    try {
-      await StudioService.openTrayPanel();
-    } catch (err) {
-      console.warn('[IPC] openTrayPanel fallback:', err);
-    }
-  },
+  openTrayPanel: () => runWindowAction('openTrayPanel', () => StudioService.openTrayPanel()),
 
-  syncTrayFlyoutSize: async (
+  syncTrayFlyoutSize: (
     kind: 'panel' | 'menu',
     contentWidth: number,
     contentHeight: number,
     viewportWidth: number,
   ): Promise<void> => {
-    if (!isMyGo()) return;
-    try {
-      await StudioService.syncTrayFlyoutSize(kind, contentWidth, contentHeight, viewportWidth);
-    } catch (err) {
-      console.warn('[IPC] syncTrayFlyoutSize fallback:', err);
-    }
+    if (!isMyGo()) return Promise.resolve();
+    return runWindowAction('syncTrayFlyoutSize', () =>
+      StudioService.syncTrayFlyoutSize(kind, contentWidth, contentHeight, viewportWidth)
+    );
   },
 
-  closeTrayPopup: async (): Promise<void> => {
-    if (!isMyGo()) return;
-    try {
-      await currentWindow?.close?.();
-    } catch (err) {
-      console.warn('[IPC] closeTrayPopup fallback:', err);
-    }
+  closeTrayPopup: (): Promise<void> => {
+    if (!isMyGo()) return Promise.resolve();
+    return runWindowAction('closeTrayPopup', () => currentWindow?.close?.());
   },
 };
