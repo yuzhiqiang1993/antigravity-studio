@@ -119,7 +119,7 @@ func TestRelaxedTierPrefersBackupAndUsesRealFractions(t *testing.T) {
 	opts := AdmissionOptions{
 		ModelID: "gemini", RoutingModelID: "gemini", QuotaFamily: "gemini",
 		PoolQuotas: map[string]model.AccountQuotaSnapshot{host.ID: roundedSnap},
-		Tracker: p.cooldownTracker, Breaker: p.circuitBreaker, MinPercent: 3, StrictWeeklySelection: true,
+		Tracker:    p.cooldownTracker, Breaker: p.circuitBreaker, MinPercent: 3, StrictWeeklySelection: true,
 	}
 	res := EvaluateAccountAdmission(host, opts)
 	if reason := p.classifyPreflightRejections([]model.AccountInfo{host}, []AdmissionResult{res}, opts); reason != model.PreflightNoAccountReasonAllRateLimited {
@@ -331,18 +331,26 @@ func TestRankedBackupCandidatesExcludeActiveHosts(t *testing.T) {
 	}
 }
 
-// 备用预览与真实选号同口径：其它宿主正在登录的账号不作为候选。
-func TestTopRelayPreviewExcludesActiveHosts(t *testing.T) {
+// 重置优先采用全池选举，其他策略预览时排除已登录其他宿主的账号。
+func TestTopRelayPreviewActiveHostsByStrategy(t *testing.T) {
 	host, active, backup := relayTestAccount("host", true), relayTestAccount("active-host", false), relayTestAccount("backup", false)
 	quotas := map[string]model.AccountQuotaSnapshot{
 		host.ID:   geminiModelTestQuota(host.ID, .8, time.Hour),
 		active.ID: geminiModelTestQuota(active.ID, .8, 2*time.Hour),
 		backup.ID: geminiModelTestQuota(backup.ID, .8, 3*time.Hour),
 	}
-	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, active, backup}, quotas), WithStrategy(model.StrategyStickySession))
-	p.SetActiveHostIDsProvider(func() []string { return []string{active.ID} })
-	if got := p.GetTopRelayBackupAccounts(host.ID, testGeminiModel); len(got) != 1 || got[0].ID != backup.ID {
-		t.Fatalf("preview=%+v, want only %s", got, backup.ID)
+	for _, strategy := range []model.AccountSelectionStrategy{
+		model.StrategyStickySession, model.StrategyRoundRobin, model.StrategyFailoverRelay, model.StrategyResetFirst,
+	} {
+		p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, active, backup}, quotas), WithStrategy(strategy))
+		p.SetActiveHostIDsProvider(func() []string { return []string{active.ID} })
+		want := backup.ID
+		if strategy == model.StrategyResetFirst {
+			want = active.ID
+		}
+		if got := p.GetTopRelayBackupAccounts(host.ID, testGeminiModel); len(got) != 1 || got[0].ID != want {
+			t.Fatalf("%s preview=%+v, want only %s", strategy, got, want)
+		}
 	}
 }
 

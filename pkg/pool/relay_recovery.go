@@ -81,15 +81,7 @@ func (p *AccountPool) restoreFailoverTarget(target relayTarget, servingID string
 	servingEligible := servingAccount != nil && EvaluateAccountAdmission(*servingAccount, admissionOpts).Eligible
 
 	if !servingEligible {
-		// 后台恢复必须与真实选号同口径：其它宿主正在登录的账号不会被选作备用号。
-		p.mu.RLock()
-		provider := p.activeHostIDsProvider
-		p.mu.RUnlock()
-		var activeHostIDs []string
-		if provider != nil {
-			activeHostIDs = provider()
-		}
-		backups := p.rankedBackupCandidates(hostID, family, activeHostIDs, accounts, quotas, cfg)
+		backups := p.rankedBackupCandidates(hostID, family, accounts, quotas, cfg)
 		var nextServingID string
 		for _, b := range backups {
 			if b.ID != hostID && b.ID != servingID {
@@ -104,23 +96,9 @@ func (p *AccountPool) restoreFailoverTarget(target relayTarget, servingID string
 func (p *AccountPool) restoreResetFirstTarget(target relayTarget, servingID string, servingState selectorServingEditor, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) {
 	hostID := target.hostID
 	family := target.family
-	dCtx := model.AccountDecisionContext{
-		HostAccountID: hostID,
-		ModelID:       family,
-	}
-	candidates := filterEligibleCandidates(
-		accounts,
-		quotas,
-		dCtx,
-		cfg,
-		p.cooldownTracker,
-		p.circuitBreaker,
-		false,
-		false,
-	)
+	candidates := p.rankedResetFirstCandidates(hostID, family, accounts, quotas, cfg)
 	if len(candidates) > 0 {
-		sorted := SortAccountsByResetPriority(candidates, quotas, family)
-		optimal := sorted[0]
+		optimal := candidates[0]
 		if optimal.ID == hostID {
 			servingState.SetServingAccount(hostID, family, "")
 		} else if optimal.ID != servingID {

@@ -18,36 +18,35 @@ func cloneAccountInfoSlice(in []model.AccountInfo) []model.AccountInfo {
 	return out
 }
 
-// GetRankedBackupCandidates 返回指定模型族的备用候选预览，不改变当前服务账号与策略绑定。
-//
-// 预览必须与真实选号口径一致：注入 activeHostIDsProvider 后，这里同样排除其它宿主
-// 正在登录的账号（Reset First 例外由 rankedBackupCandidates 的调用方策略决定）。
-func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) []model.AccountInfo {
-	p.mu.RLock()
-	accountStore := p.accountStore
-	provider := p.activeHostIDsProvider
-	p.mu.RUnlock()
-	if accountStore == nil {
-		return []model.AccountInfo{}
-	}
-
-	accounts := accountStore.AccountsSnapshotReadOnly()
+// backupPreviewInputs 仅为预览补齐缺失或已失效的宿主，不改变请求身份。
+func (p *AccountPool) backupPreviewInputs(hostAccountID string) ([]model.AccountInfo, model.AccountPoolRelayConfig, string) {
+	accounts := p.getAccountsReadOnly()
 	if len(accounts) == 0 {
-		return []model.AccountInfo{}
+		return nil, model.AccountPoolRelayConfig{}, ""
 	}
 	cfg := p.getRelayConfigForAccounts(accounts)
 	if !cfg.Enabled {
-		return []model.AccountInfo{}
+		return nil, cfg, ""
 	}
-	var activeHostIDs []string
-	if provider != nil {
-		activeHostIDs = provider()
+	host := ResolveHostAccount(accounts, model.AccountDecisionContext{HostAccountID: hostAccountID})
+	if host == nil {
+		host = InferHostAccount(accounts)
 	}
-	quotas := p.getQuotas()
-	return cloneAccountInfoSlice(p.rankedBackupCandidates(hostAccountID, modelID, activeHostIDs, accounts, quotas, cfg))
+	return accounts, cfg, host.ID
 }
 
-func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, activeHostIDs []string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig) []model.AccountInfo {
+// GetRankedBackupCandidates 返回备用候选预览，排除主号和其他宿主登录账号，不改变当前服务账号与策略绑定。
+func (p *AccountPool) GetRankedBackupCandidates(hostAccountID, modelID string) []model.AccountInfo {
+	accounts, cfg, hostID := p.backupPreviewInputs(hostAccountID)
+	if len(accounts) == 0 {
+		return []model.AccountInfo{}
+	}
+	return cloneAccountInfoSlice(p.rankedBackupCandidates(hostID, modelID, accounts, p.getQuotas(), cfg))
+}
+
+func (p *AccountPool) rankedBackupCandidates(
+	hostID, modelID string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig,
+) []model.AccountInfo {
 	routingID, valid := routingModelID(accounts, quotas, modelID)
 	if !valid {
 		return nil
@@ -55,23 +54,15 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
-	effectiveHost := ResolveHostAccount(accounts, model.AccountDecisionContext{
-		HostAccountID: hostAccountID,
-		ModelID:       modelID,
-	})
-	if effectiveHost == nil {
-		effectiveHost = InferHostAccount(accounts)
-	}
-
+	// 预览和后台恢复都不能把其他宿主正在登录的账号当作备用。
 	excluded := buildExcludedAccountMap(cfg.ExcludedAccountIDs)
-	if effectiveHost != nil {
-		excluded[effectiveHost.ID] = true
-	}
-	// 其它宿主正在登录的账号不会被真实选号当作备用；预览也必须排除，
-	// 否则界面会显示一个实际用不上的候选。当前主号自身不在排除之列。
-	for _, accountID := range activeHostIDs {
-		if effectiveHost == nil || accountID != effectiveHost.ID {
-			excluded[accountID] = true
+	excluded[hostID] = true
+	p.mu.RLock()
+	provider := p.activeHostIDsProvider
+	p.mu.RUnlock()
+	if provider != nil {
+		for _, id := range provider() {
+			excluded[id] = true
 		}
 	}
 
@@ -99,98 +90,44 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 	return SortAccountsByResetPriority(eligible, quotas, quotaFamily)
 }
 
-// GetTopRelayBackupAccounts 返回指定模型的备用候选预览
+// rankedResetFirstCandidates 预览和恢复共用严格准入与全池排序，允许其他宿主账号参与。
+func (p *AccountPool) rankedResetFirstCandidates(
+	hostID, modelID string, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg model.AccountPoolRelayConfig,
+) []model.AccountInfo {
+	dCtx := model.AccountDecisionContext{HostAccountID: hostID, ModelID: modelID}
+	candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, false, false)
+	return SortAccountsByResetPriority(candidates, quotas, ResolveQuotaFamily(modelID))
+}
+
+// GetTopRelayBackupAccounts 返回指定模型的备用候选预览。
 func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) []model.AccountInfo {
-	p.mu.RLock()
-	accountStore := p.accountStore
-	provider := p.activeHostIDsProvider
-	p.mu.RUnlock()
-	if accountStore == nil {
-		return nil
-	}
-	accounts := accountStore.AccountsSnapshotReadOnly()
+	accounts, cfg, hostID := p.backupPreviewInputs(hostAccountID)
 	if len(accounts) == 0 {
 		return nil
 	}
-	cfg := p.getRelayConfigForAccounts(accounts)
-	if !cfg.Enabled {
-		return nil
-	}
-	var activeHostIDs []string
-	if provider != nil {
-		activeHostIDs = provider()
-	}
-
-	family := ResolveQuotaFamily(modelID)
-	effectiveHost := ResolveHostAccount(accounts, model.AccountDecisionContext{
-		HostAccountID: hostAccountID,
-		ModelID:       modelID,
-	})
-	if effectiveHost == nil {
-		effectiveHost = InferHostAccount(accounts)
-	}
-	var effectiveHostID string
-	if effectiveHost != nil {
-		effectiveHostID = effectiveHost.ID
-	}
-
-	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
-
-	servingID := p.selectors.FindServingAccount(effectiveStrategy, effectiveHostID, family)
-	switch effectiveStrategy {
-	case model.StrategyResetFirst:
-		return p.selectResetFirstTopRelayBackup(accounts, cfg, effectiveHostID, modelID, servingID)
-	case model.StrategyStickySession, model.StrategyRoundRobin:
-		fallthrough
-	default:
-		candidates := p.rankedBackupCandidates(effectiveHostID, modelID, activeHostIDs, accounts, p.getQuotas(), cfg)
-		for _, c := range candidates {
-			if c.ID != servingID {
-				return []model.AccountInfo{store.SnapshotAccount(c)}
-			}
-		}
-		return nil
-	}
-}
-
-func (p *AccountPool) selectResetFirstTopRelayBackup(
-	accounts []model.AccountInfo,
-	cfg model.AccountPoolRelayConfig,
-	effectiveHostID, modelID, servingID string,
-) []model.AccountInfo {
+	strategy := effectivePoolStrategy(cfg, p.GetStrategy())
+	servingID := p.selectors.FindServingAccount(strategy, hostID, ResolveQuotaFamily(modelID))
 	quotas := p.getQuotas()
-	dCtx := model.AccountDecisionContext{
-		HostAccountID: effectiveHostID,
-		ModelID:       modelID,
+	var candidates []model.AccountInfo
+	if strategy == model.StrategyResetFirst {
+		candidates = p.rankedResetFirstCandidates(hostID, modelID, accounts, quotas, cfg)
+	} else {
+		candidates = p.rankedBackupCandidates(hostID, modelID, accounts, quotas, cfg)
 	}
-	candidates := filterEligibleCandidates(
-		accounts,
-		quotas,
-		dCtx,
-		cfg,
-		p.cooldownTracker,
-		p.circuitBreaker,
-		false,
-		false,
-	)
-	sorted := SortAccountsByResetPriority(candidates, quotas, ResolveQuotaFamily(modelID))
+
+	// 重置优先在没有其他备用号时可回退到合格的宿主主号。
 	var standby *model.AccountInfo
-	for i := range sorted {
-		if sorted[i].ID != servingID && sorted[i].ID != effectiveHostID {
-			standby = &sorted[i]
+	for i := range candidates {
+		if candidates[i].ID == servingID {
+			continue
+		}
+		standby = &candidates[i]
+		if standby.ID != hostID {
 			break
 		}
 	}
 	if standby == nil {
-		for i := range sorted {
-			if sorted[i].ID != servingID {
-				standby = &sorted[i]
-				break
-			}
-		}
+		return nil
 	}
-	if standby != nil {
-		return []model.AccountInfo{store.SnapshotAccount(*standby)}
-	}
-	return nil
+	return []model.AccountInfo{store.SnapshotAccount(*standby)}
 }
