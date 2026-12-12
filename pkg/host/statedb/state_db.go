@@ -301,11 +301,6 @@ func stateDbCredentialEntries(oauthTopic, userStatusTopic string) map[string]str
 	}
 }
 
-type stateDbCredentialSnapshot struct {
-	path   string
-	values map[string]any // 缺失键不在 map 内；nil 是 SQL NULL，不是缺失。
-}
-
 func openExistingStateDb(path, mode string) (*sql.DB, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -325,79 +320,6 @@ func openExistingStateDb(path, mode string) (*sql.DB, error) {
 	}
 	uri.RawQuery = rawQuery
 	return sql.Open("sqlite", uri.String())
-}
-
-func captureStateDbCredentials(ctx context.Context, path string) (*stateDbCredentialSnapshot, error) {
-	db, err := openExistingStateDb(path, "ro")
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	snapshot := &stateDbCredentialSnapshot{path: path, values: make(map[string]any)}
-	var tables int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'ItemTable'").Scan(&tables); err != nil {
-		return nil, err
-	}
-	if tables != 0 {
-		for key := range stateDbCredentialEntries("", "") {
-			var value any
-			err := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", key).Scan(&value)
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			snapshot.values[key] = value
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return snapshot, nil
-}
-
-func (s *stateDbCredentialSnapshot) restore(ctx context.Context) error {
-	// 用 SQL 读取 WAL 并定向恢复；禁止替换主文件或删除 WAL/SHM。
-	db, err := openExistingStateDb(s.path, "rw")
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if len(s.values) == 0 {
-		var tables int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'ItemTable'").Scan(&tables); err != nil {
-			return err
-		}
-		// 注入在建表前失败时，没有字段需要撤销，也不能凭空创建表。
-		if tables == 0 {
-			return tx.Commit()
-		}
-	}
-	for key := range stateDbCredentialEntries("", "") {
-		if value, existed := s.values[key]; existed {
-			_, err = tx.ExecContext(ctx, "INSERT INTO ItemTable (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
-		} else {
-			_, err = tx.ExecContext(ctx, "DELETE FROM ItemTable WHERE key = ?", key)
-		}
-		if err != nil {
-			return fmt.Errorf("restore state.vscdb key %s: %w", key, err)
-		}
-	}
-	return tx.Commit()
 }
 
 // ReadProfile 实现读取并反序列化 state.vscdb 中的用户信息；账号记录不存在时返回 nil, nil。
