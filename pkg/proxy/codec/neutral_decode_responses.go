@@ -1,10 +1,6 @@
 package codec
 
-import (
-	"fmt"
-	"strconv"
-	"strings"
-)
+import "fmt"
 
 // OpenAI Responses 上游响应解码。
 
@@ -16,10 +12,10 @@ type ResponsesStreamDecoder struct {
 	toolBytes        int
 	responseID       string
 	sawModel         bool
-	reasoningSeen    map[string]bool
+	reasoningSeen    responsesKeySet
 	reasoningParts   []*responsesTextPart
-	stateSeen        map[string]bool
-	emittedStates    map[string]bool
+	stateSeen        responsesKeySet
+	emittedStates    responsesKeySet
 	pendingStates    []stagedReasoningState
 	stagedStateBytes int
 	usage            *NeutralUsage
@@ -29,9 +25,9 @@ type ResponsesStreamDecoder struct {
 func NewResponsesStreamDecoder() *ResponsesStreamDecoder {
 	return &ResponsesStreamDecoder{
 		toolItems:     make(map[responsesToolKey]*responsesStreamTool),
-		reasoningSeen: make(map[string]bool),
-		stateSeen:     make(map[string]bool),
-		emittedStates: make(map[string]bool),
+		reasoningSeen: make(responsesKeySet),
+		stateSeen:     make(responsesKeySet),
+		emittedStates: make(responsesKeySet),
 	}
 }
 
@@ -185,96 +181,6 @@ func (d *ResponsesStreamDecoder) checkResponseID(id string) error {
 	return nil
 }
 
-func (d *ResponsesStreamDecoder) decodeReasoningEvent(chunks []NeutralChunk, root map[string]any, eventType string) []NeutralChunk {
-	outIdx, ok := intValue(root, "output_index")
-	if !ok {
-		outIdx = -1
-	}
-	itemID, outIdx := d.resolveItemIndex(stringValue(root, "item_id"), outIdx)
-	kind, indexField := "reasoning_text", "content_index"
-	if strings.Contains(eventType, "reasoning_summary_text") {
-		kind, indexField = "summary_text", "summary_index"
-	}
-	partIdx, _ := intValue(root, indexField)
-	switch eventType {
-	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
-		if text := stringValue(root, "delta"); text != "" {
-			chunks = d.appendReasoningText(chunks, itemID, outIdx, kind, partIdx, text, true, false)
-		}
-	case "response.reasoning_text.done", "response.reasoning_summary_text.done":
-		if text := stringValue(root, "text"); text != "" {
-			chunks = d.appendReasoningText(chunks, itemID, outIdx, kind, partIdx, text, false, false)
-		}
-	}
-	return chunks
-}
-
-func responsesReasoningKeys(itemID string, outIdx int, kind string, partIdx int) []string {
-	suffix := ":" + kind + ":" + strconv.Itoa(partIdx)
-	keys := make([]string, 0, 2)
-	if itemID != "" {
-		keys = append(keys, "id:"+itemID+suffix)
-	}
-	if outIdx >= 0 {
-		keys = append(keys, "index:"+strconv.Itoa(outIdx)+suffix)
-	}
-	if len(keys) == 0 {
-		keys = append(keys, "anon"+suffix)
-	}
-	return keys
-}
-
-func (d *ResponsesStreamDecoder) hasSeenReasoning(keys []string) bool {
-	for _, key := range keys {
-		if d.reasoningSeen[key] {
-			return true
-		}
-	}
-	return false
-}
-
-func (d *ResponsesStreamDecoder) markSeenReasoning(keys []string) {
-	for _, key := range keys {
-		d.reasoningSeen[key] = true
-	}
-}
-
-type responsesReasoningPart struct {
-	kind  string
-	index int
-	text  string
-}
-
-func responsesReasoningParts(item map[string]any) []responsesReasoningPart {
-	for _, field := range []string{"content", "summary"} {
-		var parts []responsesReasoningPart
-		for index, value := range arrayValue(item, field) {
-			part, ok := value.(map[string]any)
-			if !ok {
-				continue
-			}
-			kind := stringValue(part, "type")
-			if kind == "summary_text" || kind == "reasoning_text" {
-				if text := stringValue(part, "text"); text != "" {
-					parts = append(parts, responsesReasoningPart{kind: kind, index: index, text: text})
-				}
-			}
-		}
-		if len(parts) > 0 {
-			return parts
-		}
-	}
-	return nil
-}
-
-func responsesReasoningTexts(item map[string]any) []string {
-	var texts []string
-	for _, part := range responsesReasoningParts(item) {
-		texts = append(texts, part.text)
-	}
-	return texts
-}
-
 // DecodeResponsesResponse 解析 Responses 非流式响应体。
 func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 	root, err := unmarshalJSONObject(data, "Responses 响应不是合法 JSON")
@@ -322,8 +228,8 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 				pendingReasoning = true
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
 			}
-			for _, text := range responsesReasoningTexts(item) {
-				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text})
+			for _, part := range responsesReasoningParts(item) {
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: part.text})
 			}
 		case "function_call":
 			chunk, keep, err := decodeNonStreamResponsesToolCall(item, toolCount, finish == "stop")
@@ -375,37 +281,6 @@ func responsesUsage(usage map[string]any) *NeutralUsage {
 	return result
 }
 
-func (d *ResponsesStreamDecoder) appendReasoningItem(chunks []NeutralChunk, item map[string]any, itemID string, outIdx int, terminal bool) []NeutralChunk {
-	if stringValue(item, "type") != "reasoning" {
-		return chunks
-	}
-	if id := stringValue(item, "id"); id != "" {
-		itemID = id
-	}
-	if !terminal {
-		itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
-	} else if itemID != "" {
-		if idx, ok := d.itemToIndex[itemID]; ok {
-			outIdx = idx
-		} else if owner := d.indexToItem[outIdx]; owner != "" && owner != itemID {
-			outIdx = -1
-		}
-	}
-	if stringValue(item, "encrypted_content") != "" {
-		stateKeys := responsesStateKeys(itemID, outIdx)
-		if !terminal {
-			d.stageReasoningState(item, stateKeys)
-		} else if !d.hasEmittedState(stateKeys) {
-			d.markEmittedState(stateKeys)
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
-		}
-	}
-	for _, part := range responsesReasoningParts(item) {
-		chunks = d.appendReasoningText(chunks, itemID, outIdx, part.kind, part.index, part.text, false, terminal)
-	}
-	return chunks
-}
-
 func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, response map[string]any, normal bool) ([]NeutralChunk, error) {
 	output, ok := response["output"].([]any)
 	if !ok && response["output"] != nil {
@@ -441,35 +316,6 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 		}
 	}
 	return chunks, nil
-}
-
-func responsesStateKeys(itemID string, outIdx int) []string {
-	keys := make([]string, 0, 2)
-	if itemID != "" {
-		keys = append(keys, "id:"+itemID)
-	}
-	if outIdx >= 0 {
-		keys = append(keys, "idx:"+strconv.Itoa(outIdx))
-	}
-	if len(keys) == 0 {
-		keys = append(keys, "anon")
-	}
-	return keys
-}
-
-func (d *ResponsesStreamDecoder) hasSeenState(keys []string) bool {
-	for _, key := range keys {
-		if d.stateSeen[key] {
-			return true
-		}
-	}
-	return false
-}
-
-func (d *ResponsesStreamDecoder) markSeenState(keys []string) {
-	for _, key := range keys {
-		d.stateSeen[key] = true
-	}
 }
 
 func responsesMessagePartText(part map[string]any) string {
