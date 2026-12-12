@@ -27,7 +27,7 @@ func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool, officialOccupied
 			"response": map[string]any{"models": map[string]any{}},
 		}, cfg, officialOccupiedOpt...)
 	}
-	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, officialOccupiedOpt...)
+	return BuildLocalCatalogResponse(cfg, officialOccupiedOpt...)
 }
 
 // InjectCustomModels 把本地 BYOK 路由变体注入目录根。

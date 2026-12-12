@@ -81,8 +81,9 @@ func TestProbeUserAgentFallbackAndSanitization(t *testing.T) {
 			if _, _, err := probe.postJSON(context.Background(), "https://example.invalid", "token", `{}`); err != nil {
 				t.Fatal(err)
 			}
-			if got := NewProbe(tt.provider...).userAgent(); got != tt.want {
-				t.Fatalf("default-client constructor UA = %q, want %q", got, tt.want)
+			got, err := network.ResolveCloudCodeUserAgentStrict(NewProbe(tt.provider...).userAgentProvider)
+			if err != nil || got != tt.want {
+				t.Fatalf("default-client constructor UA = %q, want %q, err=%v", got, tt.want, err)
 			}
 		})
 	}

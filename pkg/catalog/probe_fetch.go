@@ -26,15 +26,6 @@ type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-// userAgent is resolved per request via strict host profile lookup.
-func (p *Probe) userAgent() string {
-	ua, err := network.ResolveCloudCodeUserAgentStrict(p.userAgentProvider)
-	if err != nil {
-		return ""
-	}
-	return ua
-}
-
 func evictDoerIdleConnections(doer HTTPDoer) {
 	if closer, ok := doer.(interface{ CloseIdleConnections() }); ok {
 		closer.CloseIdleConnections()
