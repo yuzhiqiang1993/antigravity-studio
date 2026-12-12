@@ -202,7 +202,7 @@ function ModelRow(props: ModelRowProps) {
             {cachePct !== null && cachePct > 0 && (
               <span
                 className="font-sans font-semibold"
-                style={{ color: 'var(--studio-text-success, #064E3B)' }}
+                style={{ color: 'var(--studio-text-success)' }}
               >
                 {copy.dispatch.cacheBadge(cachePct)}
               </span>

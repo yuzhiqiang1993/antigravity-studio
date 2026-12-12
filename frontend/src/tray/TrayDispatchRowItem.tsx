@@ -83,11 +83,11 @@ function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchR
   );
 
   const dotColor = dispatch.isPending
-    ? 'var(--studio-badge-active-dot, #075985)'
+    ? 'var(--studio-badge-active-dot)'
     : dispatch.statusTone === 'error'
-      ? 'var(--studio-badge-error-dot, #B91C1C)'
+      ? 'var(--studio-badge-error-dot)'
       : dispatch.statusTone === 'success'
-        ? 'var(--studio-badge-success-dot, #065F46)'
+        ? 'var(--studio-badge-success-dot)'
         : 'var(--studio-text-muted)';
 
   const baseReason = compactDispatchReason(dispatch.reason, accountDisplay);
@@ -284,7 +284,7 @@ function DispatchMetrics({
           {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
             <span
               className="font-sans font-semibold"
-              style={{ color: 'var(--studio-text-success, #064E3B)' }}
+              style={{ color: 'var(--studio-text-success)' }}
             >
               {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
             </span>

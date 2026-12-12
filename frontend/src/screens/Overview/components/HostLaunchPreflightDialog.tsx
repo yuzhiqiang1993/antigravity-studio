@@ -192,7 +192,7 @@ export const HostLaunchPreflightDialog: React.FC<HostLaunchPreflightDialogProps>
       title={title}
       onDismiss={onDismiss}
       maxWidth={480}
-      icon={<AlertTriangle size={18} style={{ color: detail.variant === 'warning' ? 'var(--studio-status-warning, #B45309)' : 'var(--studio-status-error, #B91C1C)' }} />}
+      icon={<AlertTriangle size={18} style={{ color: detail.variant === 'warning' ? 'var(--studio-status-warning)' : 'var(--studio-status-error)' }} />}
       actions={
         <PreflightDialogActions
           isBusy={isBusy}

@@ -63,7 +63,7 @@ export const HostRestartGuideDialog: React.FC<HostRestartGuideDialogProps> = ({
           size={18}
           style={{
             color: isRequired
-              ? 'var(--studio-status-warning, #D97706)'
+              ? 'var(--studio-status-warning)'
               : 'var(--studio-text-accent)',
           }}
         />

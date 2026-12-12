@@ -272,7 +272,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       style={{
         backgroundColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
         borderColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-outline) 65%, transparent)'
           : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',

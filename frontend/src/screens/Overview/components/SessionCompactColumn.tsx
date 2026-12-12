@@ -131,7 +131,7 @@ const IdleSessionCard: React.FC<{
       style={{
         backgroundColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 60%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
         borderColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent)'
           : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
@@ -396,7 +396,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             boxSizing: 'border-box',
             backgroundColor: isDark
               ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent)'
-              : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
+              : 'var(--md-sys-color-surface-container-low)',
             borderColor,
             borderWidth: 1.2,
             transition: 'border-color 300ms linear',

@@ -251,8 +251,8 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
         height: 268,
         borderRadius: 20,
         backgroundColor: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 96%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 96%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 96%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 96%, transparent)',
         border: `1.2px solid ${cardBorderColor}`,
         boxShadow: isDark
           ? '0 12px 28px -10px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05)'

@@ -233,7 +233,7 @@ function TrendBars({ bars, plotHeight, peakIndex, hoverIndex }: TrendGeometry & 
           : isHovered
             ? 'var(--md-sys-color-primary)'
             : isPeak
-              ? 'var(--studio-status-success, #065F46)'
+              ? 'var(--studio-status-success)'
               : 'color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent)';
 
         return (
@@ -323,7 +323,7 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
           <>
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
+              style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
             />
             <span className="text-[var(--studio-text-secondary)] shrink-0">
               {isEn ? 'Peak' : '峰值'}
