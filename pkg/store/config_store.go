@@ -62,7 +62,7 @@ func NewConfigStore(paths ...*AppDataPaths) (*ConfigStore, error) {
 func DefaultAppConfig() model.AppConfig {
 	return model.AppConfig{
 		SchemaVersion: 2,
-		ProxyPort:     8321,
+		ProxyPort:     model.DefaultGoProxyPort,
 		GoProxyPort:   model.DefaultGoProxyPort,
 		OutboundProxy: model.OutboundProxyConfig{
 			Mode:             model.OutboundProxyModeAuto,
@@ -79,13 +79,8 @@ func DefaultAppConfig() model.AppConfig {
 		DisabledOfficialCatalogModelIDs: []string{},
 		OfficialCatalogHost:             model.OfficialCatalogHostAuto,
 		CustomHostPaths:                 make(map[string]string),
-		AccountPoolRelayConfig: model.AccountPoolRelayConfig{
-			Enabled:                  true,
-			Strategy:                 model.StrategyFailoverRelay,
-			ExcludedAccountIDs:       []string{},
-			CandidateMinPercent:      5,
-			RateLimitCooldownSeconds: 60,
-		},
+		AccountPoolRelayConfig:          model.DefaultAccountPoolRelayConfig(),
+
 		DefaultSwitchTarget:            "all",
 		Language:                       "zh-CN",
 		ThemeMode:                      "dark",
@@ -98,8 +93,8 @@ func DefaultAppConfig() model.AppConfig {
 		ActivityPersistenceEnabled:     true,
 		ActivityRetentionDays:          7,
 		QuotaAutoRefreshEnabled:        true,
-		QuotaActiveIntervalSeconds:     60,
-		QuotaBackgroundIntervalSeconds: 1800,
+		QuotaActiveIntervalSeconds:     model.DefaultQuotaActiveIntervalSeconds,
+		QuotaBackgroundIntervalSeconds: model.DefaultQuotaBackgroundIntervalSeconds,
 		AITitleModel:                   "",
 		HasCompletedOnboarding:         true,
 		SessionAutoRefreshSeconds:      60,
@@ -153,7 +148,7 @@ func (s *ConfigStore) load() error {
 		migrated = true
 	}
 	if cfg.QuotaBackgroundIntervalSeconds <= 0 {
-		cfg.QuotaBackgroundIntervalSeconds = 1800
+		cfg.QuotaBackgroundIntervalSeconds = model.DefaultQuotaBackgroundIntervalSeconds
 		migrated = true
 	}
 	normalizedTray := model.NormalizeTrayTitleConfig(cfg.TrayConfig)
