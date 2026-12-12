@@ -35,17 +35,17 @@ const FilterCheckboxGlyph: React.FC<{ checked: boolean }> = ({ checked }) => (
       width: 14,
       height: 14,
       borderRadius: 4,
-      backgroundColor: checked ? 'var(--md-sys-color-primary, #0284C7)' : 'transparent',
+      backgroundColor: checked ? 'var(--md-sys-color-primary)' : 'transparent',
       border: checked
-        ? '1px solid var(--md-sys-color-primary, #0284C7)'
-        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 95%, transparent)',
+        ? '1px solid var(--md-sys-color-primary)'
+        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 95%, transparent)',
     }}
   >
     {checked && (
       <Check
         size={10}
         strokeWidth={3.2}
-        style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }}
+        style={{ color: 'var(--md-sys-color-on-primary)' }}
       />
     )}
   </span>
@@ -159,15 +159,15 @@ function FilterSearchField({
       className="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5"
       style={{
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-surface-container) 85%, transparent)',
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
       }}
     >
       <Search
         size={13}
         className="shrink-0"
-        style={{ color: 'var(--studio-text-muted, #64748B)' }}
+        style={{ color: 'var(--studio-text-muted)' }}
       />
       <input
         ref={searchInputRef}
@@ -181,8 +181,8 @@ function FilterSearchField({
           }
         }}
         placeholder={searchPlaceholder || s.usageModelSearchPlaceholder}
-        className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
-        style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+        className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted)]"
+        style={{ color: 'var(--studio-text-primary)' }}
       />
       {searchQuery && (
         <button
@@ -193,7 +193,7 @@ function FilterSearchField({
             searchInputRef.current?.focus({ preventScroll: true });
           }}
           className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10"
-          style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          style={{ color: 'var(--studio-text-muted)' }}
         >
           <X size={11} />
         </button>
@@ -242,7 +242,7 @@ function FilterMenuHeader({
       className="shrink-0 space-y-1 border-b p-1.5"
       style={{
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
       {showSearch && (
@@ -256,7 +256,7 @@ function FilterMenuHeader({
 
       {trimmedQuery && onToggleBatch ? (
         <div className="flex items-center justify-between px-2 py-1 text-xs">
-          <span style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+          <span style={{ color: 'var(--studio-text-muted)' }}>
             {t('usageFilterMatchCount', { count: filteredOptions.length })}
           </span>
           {filteredOptions.length > 0 && (
@@ -264,7 +264,7 @@ function FilterMenuHeader({
               type="button"
               onClick={() => onToggleBatch(filteredOptions.map((o) => o.id))}
               className="cursor-pointer font-semibold hover:underline"
-              style={{ color: 'var(--studio-text-accent, #075985)' }}
+              style={{ color: 'var(--studio-text-accent)' }}
             >
               {allMatchedSelected ? s.usageFilterDeselectMatched : s.usageFilterSelectMatched}
             </button>
@@ -278,13 +278,13 @@ function FilterMenuHeader({
           onClick={onReset}
           className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
             !isFiltered
-              ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)]'
-              : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]'
+              ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)]'
+              : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]'
           }`}
           style={{
             color: !isFiltered
-              ? 'var(--studio-text-accent, #075985)'
-              : 'var(--studio-text-primary, #0F172A)',
+              ? 'var(--studio-text-accent)'
+              : 'var(--studio-text-primary)',
             fontWeight: !isFiltered ? 600 : 500,
           }}
         >
@@ -295,7 +295,7 @@ function FilterMenuHeader({
           {isFiltered ? (
             <span
               className="shrink-0 text-[11px] font-medium"
-              style={{ color: 'var(--studio-text-accent, #075985)' }}
+              style={{ color: 'var(--studio-text-accent)' }}
             >
               {t('usageFilterSelectedReset', { count: activeIds.length })}
             </span>
@@ -304,7 +304,7 @@ function FilterMenuHeader({
             allTrailingText !== '' && (
               <span
                 className="shrink-0 font-mono text-[11px]"
-                style={{ color: 'var(--studio-text-muted, #64748B)' }}
+                style={{ color: 'var(--studio-text-muted)' }}
               >
                 {allTrailingText}
               </span>
@@ -376,8 +376,8 @@ function FilterMenuTrigger({
           <span
             className="rounded px-1 py-px font-mono text-[11px] leading-tight font-semibold"
             style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+              backgroundColor: 'var(--md-sys-color-primary)',
+              color: 'var(--md-sys-color-on-primary)',
             }}
           >
             +{extraCount}
@@ -432,7 +432,7 @@ function FilterOptionList({
       {filteredOptions.length === 0 ? (
         <div
           className="py-5 text-center text-xs"
-          style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          style={{ color: 'var(--studio-text-muted)' }}
         >
           {noMatchLabel || s.usageFilterNoMatch}
         </div>
@@ -448,13 +448,13 @@ function FilterOptionList({
               onClick={() => onToggle(opt.id)}
               className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
                 isChecked
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)]'
-                  : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]'
+                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)]'
+                  : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]'
               }`}
               style={{
                 color: isChecked
-                  ? 'var(--studio-text-accent, #075985)'
-                  : 'var(--studio-text-primary, #0F172A)',
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-text-primary)',
                 fontWeight: isChecked ? 600 : 500,
               }}
             >
@@ -465,7 +465,7 @@ function FilterOptionList({
               {opt.trailingText != null && opt.trailingText !== '' && (
                 <span
                   className="shrink-0 font-mono text-[11px]"
-                  style={{ color: 'var(--studio-text-muted, #64748B)' }}
+                  style={{ color: 'var(--studio-text-muted)' }}
                 >
                   {opt.trailingText}
                 </span>

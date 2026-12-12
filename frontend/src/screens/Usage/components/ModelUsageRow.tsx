@@ -46,9 +46,9 @@ function ModelCost({ b, isEnglish, onConfigurePricing, cnyRate }: ModelCostProps
             }}
             className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-semibold transition-all hover:brightness-95 cursor-pointer"
             style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 35%, transparent)',
-              background: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 10%, transparent)',
-              color: 'var(--studio-text-accent, #0369a1)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)',
+              background: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
+              color: 'var(--studio-text-accent)',
             }}
           >
             <span>{s.usageCostUnavailable}</span>
@@ -64,7 +64,7 @@ function ModelCost({ b, isEnglish, onConfigurePricing, cnyRate }: ModelCostProps
               style={{
                 color:
                   pricingMatched && (b.cost_usd ?? 0) > 0
-                    ? 'var(--studio-text-accent, #075985)'
+                    ? 'var(--studio-text-accent)'
                     : 'var(--studio-text-secondary)',
               }}
               title={b.pricing_matched_key || costText}
@@ -206,7 +206,7 @@ function ModelTokenLegend({
       {inputTokens > 0 && (
         <span className="flex items-center gap-1.5" title={s.usagePromptIncludesCacheWrite}>
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.input }} />
-          <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <span className="text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.usageTokenPromptInput}:
           </span>
           <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
@@ -217,7 +217,7 @@ function ModelTokenLegend({
       {cacheReadTokens > 0 && (
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
-          <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <span className="text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.usageTokenCacheRead}:
           </span>
           <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
@@ -228,7 +228,7 @@ function ModelTokenLegend({
       {outputTokens > 0 && (
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.output }} />
-          <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <span className="text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.usageTokenModelOutput}:
           </span>
           <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
@@ -239,7 +239,7 @@ function ModelTokenLegend({
       {reasoningTokens > 0 && (
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.reasoning }} />
-          <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <span className="text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.usageTokenThinking}:
           </span>
           <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
@@ -250,7 +250,7 @@ function ModelTokenLegend({
       {unattributedTokens > 0 && (
         <span className="flex items-center gap-1.5" title={s.usageUnattributedHint}>
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.unattributed }} />
-          <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+          <span className="text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.usageTokenUnattributed}:
           </span>
           <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
@@ -317,9 +317,9 @@ export function ModelUsageRow({
       }`}
       style={{
         background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 76%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 90%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 76%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 90%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
       {/* 头部：排名徽章 + 模型名 + 消耗与成本 */}
@@ -350,8 +350,8 @@ export function ModelUsageRow({
             <span
               className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
               style={{
-                background: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 10%, transparent)',
-                color: 'var(--studio-text-accent, #0369a1)',
+                background: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
+                color: 'var(--studio-text-accent)',
               }}
             >
               {overrideBadgeLabel}

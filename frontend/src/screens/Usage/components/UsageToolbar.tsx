@@ -263,7 +263,7 @@ function UsageRefreshMenu({
             {autoRefreshInterval > 0 && (
               <RefreshCw
                 size={12}
-                className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : ''}`}
+                className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary)]' : ''}`}
               />
             )}
             <span>
@@ -318,23 +318,23 @@ function UsageRefreshButton({ isLoading, fetchStats }: UsageRefreshButtonProps) 
       }}
       strokeColor={
         isLoading
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : 'var(--studio-icon-base, #334155)'
+          ? 'var(--md-sys-color-primary)'
+          : 'var(--studio-icon-base)'
       }
       icon={
         <RefreshCw
           size={14}
-          className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : ''}`}
+          className={`shrink-0 ${isLoading ? 'animate-spin text-[var(--md-sys-color-primary)]' : ''}`}
         />
       }
-      className="rounded-lg transition-all duration-150 hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--md-sys-color-primary,#0284C7)]"
+      className="rounded-lg transition-all duration-150 hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-primary)]"
       style={{
         height: 32,
         width: 32,
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)',
         borderColor: isLoading
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          ? 'var(--md-sys-color-primary)'
+          : 'var(--md-sys-color-outline-variant)',
       }}
     />
   );
@@ -383,7 +383,7 @@ export function UsageToolbar({
       >
         <h1
           className="text-2xl font-bold tracking-tight"
-          style={{ color: 'var(--studio-text-accent, #075985)' }}
+          style={{ color: 'var(--studio-text-accent)' }}
         >
           {s.navUsage || '用量'}
         </h1>

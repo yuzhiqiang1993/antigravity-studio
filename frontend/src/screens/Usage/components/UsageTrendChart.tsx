@@ -46,9 +46,9 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
         className="w-full rounded-2xl border p-5 select-none"
         style={{
           background: isDark
-            ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
+          borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
         <div className="text-xs text-[var(--studio-text-muted)] text-center py-12">
@@ -64,9 +64,9 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       className="relative w-full rounded-2xl border p-5 select-none shadow-sm transition-all"
       style={{
         background: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 80%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 88%, transparent)',
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
         backdropFilter: 'blur(8px)',
       }}
       onPointerEnter={handlePointerEnter}
@@ -85,7 +85,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
         <div
           className="flex items-center gap-2 text-xs font-semibold"
-          style={{ color: 'var(--studio-text-accent, #075985)' }}
+          style={{ color: 'var(--studio-text-accent)' }}
         >
           <span>
             {s.usageTokensCount
