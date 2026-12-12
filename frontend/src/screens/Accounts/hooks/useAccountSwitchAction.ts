@@ -8,21 +8,6 @@ export function useAccountSwitchAction(switchingText: string) {
     () => useOverviewStore.getState().fetchHosts(true),
     [],
   );
-  const {
-    switchingAccountId,
-    setSwitchingAccountId,
-    switchFeedbackByAccountId,
-    beginSwitchFeedback,
-    finishSwitchFeedback,
-  } = useAccountSwitchFeedback(switchingText);
-
-  return {
-    hosts,
-    refreshSwitchHosts,
-    switchingAccountId,
-    setSwitchingAccountId,
-    switchFeedbackByAccountId,
-    beginSwitchFeedback,
-    finishSwitchFeedback,
-  };
+  const feedback = useAccountSwitchFeedback(switchingText);
+  return { hosts, refreshSwitchHosts, ...feedback };
 }

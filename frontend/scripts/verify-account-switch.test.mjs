@@ -35,14 +35,28 @@ test('result messages are brief and explain activation without referring to remo
   }
 });
 
-test('buildSwitchConfirmPayload respects per-host restart selection and running status', () => {
+test('buildSwitchPlan respects per-host restart selection and running status', () => {
+  const selection = { ide: true, app: true, extension: true };
+  const conflicting = [{ type: 'vscode', is_running: false }, { type: 'extension', is_running: true }];
+  for (const records of [conflicting, [...conflicting].reverse()]) {
+    const plan = dialogs.buildSwitchPlan(records, selection);
+    assert.equal(plan.conflict, true);
+    assert.deepEqual(plan.runningHosts, []);
+    assert.equal(plan.payload.restartVsCode, false);
+  }
+  const confirmed = dialogs.buildSwitchPlan([
+    { type: 'vscode', is_running: true }, { type: 'extension', is_running: true }, { type: 'cli', is_running: true },
+  ], selection);
+  assert.deepEqual(confirmed.runningHosts.map((host) => host.key), ['extension']);
+  assert.equal(confirmed.cliRunning, true);
+  assert.equal(confirmed.payload.restartVsCode, true);
   const hosts = [
     { type: 'ide', is_running: true },
     { type: 'app', is_running: true },
     { type: 'vscode', is_running: false },
   ];
   assert.deepEqual(
-    dialogs.buildSwitchConfirmPayload(hosts, { ide: true, app: false, extension: true }),
+    dialogs.buildSwitchPlan(hosts, { ide: true, app: false, extension: true }).payload,
     {
       applyToIde: true,
       applyToAppCli: true,
@@ -52,10 +66,10 @@ test('buildSwitchConfirmPayload respects per-host restart selection and running 
     },
   );
   assert.deepEqual(
-    dialogs.buildSwitchConfirmPayload(
+    dialogs.buildSwitchPlan(
       [{ type: 'extension', is_running: true }],
       { ide: true, app: true, extension: false },
-    ),
+    ).payload,
     {
       applyToIde: true,
       applyToAppCli: true,

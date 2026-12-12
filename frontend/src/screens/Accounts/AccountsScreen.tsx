@@ -39,8 +39,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
   } = commands;
   const {
     exportMode, setExportMode, debugAccount, setDebugAccount,
-    switchingAccountId, setSwitchingAccountId, switchFeedbackByAccountId,
-    beginSwitchFeedback, finishSwitchFeedback,
+    switchingAccountId, switchFeedbackByAccountId,
   } = dialogActions;
 
   return (
@@ -85,12 +84,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
         )}
         <AccountsDialogsHost
           dialogs={dialogActions}
-          switchBridge={{
-            switchingAccountId,
-            setSwitchingAccountId,
-            beginSwitchFeedback,
-            finishSwitchFeedback,
-          }}
           relay={relay}
           commands={{
             onRefresh: props.onRefresh ?? (() => {}),

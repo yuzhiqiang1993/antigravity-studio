@@ -8,10 +8,8 @@ import { useAccountStore } from '../../../stores/useAccountStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { maskEmail, type AccountProxyConfig } from '../../../domain/quota/types';
-import type { buildSwitchConfirmPayload } from '../dialogs/AccountSwitchDialog';
+import type { AccountSwitchConfirmPayload } from '../dialogs/AccountSwitchDialog';
 import type { AccountSwitchBridge } from './useAccountSwitchFeedback';
-
-type AccountSwitchConfirmPayload = ReturnType<typeof buildSwitchConfirmPayload>;
 
 export interface AccountDialogMutationsParams extends AccountSwitchBridge {
   onRefresh: () => void;
@@ -92,14 +90,7 @@ function useSwitchConfirmMutation(
         }),
       );
       try {
-        const report = await StudioApi.switchAccount({
-          targetAccountId: acc.id,
-          applyToIde: payload.applyToIde,
-          applyToAppCli: payload.applyToAppCli,
-          restartIde: payload.restartIde,
-          restartApp: payload.restartApp,
-          restartVsCode: payload.restartVsCode,
-        });
+        const report = await StudioApi.switchAccount({ ...payload, targetAccountId: acc.id });
         const hasFailedTarget = Object.values(report?.targets ?? {}).some(
           (target) => target.status === 'FAILED',
         );

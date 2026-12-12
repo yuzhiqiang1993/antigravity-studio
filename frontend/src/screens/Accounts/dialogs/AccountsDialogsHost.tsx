@@ -1,10 +1,9 @@
-import React, { useCallback, useMemo } from 'react';
-import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
+import React, { useMemo } from 'react';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
-import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
 import { computeAccountTagStats } from '../../../domain/quota/accountTagStats';
@@ -12,7 +11,6 @@ import {
   AccountPoolRelayConfig,
   isClaudeEligibleAccount,
   resolveAccountAnomaly,
-  resolveAccountTier,
   toUiModel,
 } from '../../../domain/quota/types';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
@@ -21,7 +19,7 @@ import {
   useAccountDialogMutations,
   type AccountDialogMutations,
 } from '../hooks/useAccountDialogMutations';
-import type { AccountSwitchBridge } from '../hooks/useAccountSwitchFeedback';
+import type { useAccountSwitchAction } from '../hooks/useAccountSwitchAction';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./AddAccountModal').then(m => ({ default: m.AddAccountModal })));
@@ -40,8 +38,7 @@ const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDi
 const AccountNotePopover = React.lazy(() => import('./AccountNotePopover').then(m => ({ default: m.AccountNotePopover })));
 
 export interface AccountsDialogsHostProps {
-  dialogs: ReturnType<typeof useAccountsDialogState>;
-  switchBridge: AccountSwitchBridge;
+  dialogs: ReturnType<typeof useAccountsDialogState> & ReturnType<typeof useAccountSwitchAction>;
   relay: {
     relayConfig: AccountPoolRelayConfig;
     configRevision: number | null;
@@ -66,7 +63,6 @@ export interface AccountsDialogsHostProps {
 interface DialogHostStoreContext {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
-  hosts: HostDetailedStatus[];
   isPrivacyMode: boolean;
   isDark: boolean;
   allAvailableTags: string[];
@@ -75,12 +71,10 @@ interface DialogHostStoreContext {
   quotaAutoRefreshEnabled: boolean;
   quotaActiveIntervalSeconds: number;
   quotaBackgroundIntervalSeconds: number;
-  refreshSwitchHosts: () => Promise<string | null>;
 }
 
 export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   dialogs,
-  switchBridge,
   relay,
   commands,
 }) => {
@@ -90,7 +84,6 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   const quotas = useAccountStore((st) => st.quotas);
   const customTags = useAccountStore((st) => st.customTags);
   const isPrivacyMode = usePrivacyStore((st) => st.isPrivacyMode);
-  const hosts = useOverviewStore((st) => st.hosts);
   const selectedTag = useAccountViewStore((st) => st.selectedTag);
   const setSelectedTag = useAccountViewStore((st) => st.setSelectedTag);
   const modelTab = useAccountViewStore((st) => st.modelTab);
@@ -106,17 +99,16 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
     () => (modelTab === 'CLAUDE' ? accounts.filter((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])) : accounts),
     [accounts, quotas, modelTab],
   );
-  const refreshSwitchHosts = useCallback(() => useOverviewStore.getState().fetchHosts(true), []);
 
   const mutations = useAccountDialogMutations({
     onRefresh: commands.onRefresh,
     accountToSwitch: dialogs.accountToSwitch,
     setAccountToSwitch: dialogs.setAccountToSwitch,
     setShowSwitchModal: dialogs.setShowSwitchModal,
-    switchingAccountId: switchBridge.switchingAccountId,
-    setSwitchingAccountId: switchBridge.setSwitchingAccountId,
-    beginSwitchFeedback: switchBridge.beginSwitchFeedback,
-    finishSwitchFeedback: switchBridge.finishSwitchFeedback,
+    switchingAccountId: dialogs.switchingAccountId,
+    setSwitchingAccountId: dialogs.setSwitchingAccountId,
+    beginSwitchFeedback: dialogs.beginSwitchFeedback,
+    finishSwitchFeedback: dialogs.finishSwitchFeedback,
     refreshHostActiveEmails: relay.refreshHostActiveEmails,
     refreshServingState: relay.refreshServingState,
     isPrivacyMode,
@@ -131,9 +123,9 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   });
 
   const storeCtx: DialogHostStoreContext = {
-    accounts, quotas, hosts, isPrivacyMode, isDark, allAvailableTags, tagCounts,
+    accounts, quotas, isPrivacyMode, isDark, allAvailableTags, tagCounts,
     targetScopeAccounts, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
-    quotaBackgroundIntervalSeconds, refreshSwitchHosts,
+    quotaBackgroundIntervalSeconds,
   };
 
   return (
@@ -174,11 +166,10 @@ function AccountCoreDialogs({
         <AccountSwitchDialog
           targetAccount={dialogs.accountToSwitch}
           snapshot={storeCtx.quotas[dialogs.accountToSwitch.id]}
-          tier={resolveAccountTier(storeCtx.quotas[dialogs.accountToSwitch.id])}
-          hosts={storeCtx.hosts}
-          onRefreshHosts={storeCtx.refreshSwitchHosts}
+          hosts={dialogs.hosts}
+          onRefreshHosts={dialogs.refreshSwitchHosts}
           isPrivacyMode={storeCtx.isPrivacyMode}
-          isSwitching={false}
+          isSwitching={dialogs.switchingAccountId !== null}
           isDark={storeCtx.isDark}
           onConfirm={mutations.confirmAccountSwitch}
           onDismiss={() => {

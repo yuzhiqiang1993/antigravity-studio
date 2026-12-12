@@ -1,59 +1,60 @@
 import React, { useEffect, useState } from 'react';
 import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
-import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus } from '../../../types';
+import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus, HostKey } from '../../../types';
+import type { AccountSwitchRequest } from '../../../types/ipc';
 
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
-import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
+import { type TranslationContext, useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
-import { maskEmail, type AccountTier } from '../../../domain/quota/types';
+import { maskEmail } from '../../../domain/quota/types';
 import { normalizeHostKey } from '../../../domain/topology/types';
-import { TierBadgeStyle, resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
+import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
 
-export type RestartHostKey = 'ide' | 'app' | 'extension';
+const RESTART_HOSTS = [
+  { key: 'ide', title: 'Antigravity IDE' },
+  { key: 'app', title: 'Antigravity App' },
+  { key: 'extension', title: 'VS Code' },
+] as const;
 
-export function buildSwitchConfirmPayload(
+type RestartHostKey = (typeof RESTART_HOSTS)[number]['key'];
+export type AccountSwitchConfirmPayload = Omit<AccountSwitchRequest, 'targetAccountId'>;
+
+export function buildSwitchPlan(
   hosts: HostDetailedStatus[],
-  restartSelection: Record<RestartHostKey, boolean>,
+  selection: Record<RestartHostKey, boolean>,
 ) {
-  const ideRunning = hosts.some((host) => normalizeHostKey(host.type) === 'ide' && host.is_running === true);
-  const appRunning = hosts.some((host) => normalizeHostKey(host.type) === 'app' && host.is_running === true);
-  const vsCodeRunning = hosts.some((host) => normalizeHostKey(host.type) === 'extension' && host.is_running === true);
-  return {
+  const running = new Set<HostKey>();
+  const stopped = new Set<HostKey>();
+  for (const host of hosts) {
+    const key = normalizeHostKey(host.type);
+    if (key) (host.is_running === true ? running : stopped).add(key);
+  }
+
+  // 同一宿主的别名状态冲突时，不展示或提交未经确认的重启选项。
+  const conflict = [...running].some((key) => stopped.has(key));
+  const runningHosts = RESTART_HOSTS.filter(({ key }) => running.has(key) && !stopped.has(key));
+  const restart = (key: RestartHostKey) => selection[key] && runningHosts.some((host) => host.key === key);
+  const payload: AccountSwitchConfirmPayload = {
     applyToIde: true,
     applyToAppCli: true,
-    restartIde: ideRunning && restartSelection.ide,
-    restartApp: appRunning && restartSelection.app,
-    restartVsCode: vsCodeRunning && restartSelection.extension,
+    restartIde: restart('ide'),
+    restartApp: restart('app'),
+    restartVsCode: restart('extension'),
   };
-}
-
-function tierLabel(tier: AccountTier): string {
-  switch (tier) {
-    case 'ULTRA': return 'Ultra';
-    case 'PRO': return 'Pro';
-    case 'ENTERPRISE': return 'Enterprise';
-    default: return 'Free';
-  }
+  return { runningHosts, cliRunning: running.has('cli'), conflict, payload };
 }
 
 export interface AccountSwitchDialogProps {
   targetAccount: AccountInfo;
   snapshot?: AccountQuotaSnapshot;
-  tier?: AccountTier | null;
   hosts: HostDetailedStatus[];
   onRefreshHosts: () => Promise<string | null>;
   isPrivacyMode: boolean;
   isSwitching: boolean;
-  onConfirm: (payload: {
-    applyToIde: boolean;
-    applyToAppCli: boolean;
-    restartIde: boolean;
-    restartApp: boolean;
-    restartVsCode: boolean;
-  }) => void;
+  onConfirm: (payload: AccountSwitchConfirmPayload) => void;
   onDismiss: () => void;
   isDark: boolean;
 }
@@ -61,7 +62,6 @@ export interface AccountSwitchDialogProps {
 export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   targetAccount,
   snapshot,
-  tier = null,
   hosts,
   onRefreshHosts,
   isPrivacyMode,
@@ -71,13 +71,6 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   isDark,
 }) => {
   const { t } = useTranslation();
-  const ide = hosts.find((host) => normalizeHostKey(host.type) === 'ide');
-  const app = hosts.find((host) => normalizeHostKey(host.type) === 'app');
-  const extension = hosts.find((host) => normalizeHostKey(host.type) === 'extension');
-  const cli = hosts.find((host) => normalizeHostKey(host.type) === 'cli');
-
-  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(2000);
-  const emailCopied = copiedKey === 'email';
   const [isCheckingHosts, setIsCheckingHosts] = useState(true);
   const [hostCheckFailed, setHostCheckFailed] = useState(false);
   const [hostCheckAttempt, setHostCheckAttempt] = useState(0);
@@ -98,22 +91,18 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
     return () => { disposed = true; };
   }, [onRefreshHosts, hostCheckAttempt]);
 
-  const runningHosts = [
-    { key: 'ide' as const, title: 'Antigravity IDE', running: ide?.is_running === true },
-    { key: 'app' as const, title: 'Antigravity App', running: app?.is_running === true },
-    { key: 'extension' as const, title: 'VS Code', running: extension?.is_running === true },
-  ].filter((host) => host.running);
-  const hasRunningClients = runningHosts.length > 0;
-  const hasSelectedRestart = runningHosts.some((host) => restartSelection[host.key]);
+  const plan = buildSwitchPlan(hostCheckFailed ? [] : hosts, restartSelection);
+  const { payload } = plan;
+  const hasSelectedRestart = payload.restartIde || payload.restartApp || payload.restartVsCode;
   const setRestartHostSelected = (key: RestartHostKey, next: boolean) => {
     if (isSwitching) return;
     setRestartSelection((prev) => ({ ...prev, [key]: next }));
   };
   const canConfirm = !isSwitching && !isCheckingHosts;
-  const displayEmail = isPrivacyMode ? maskEmail(targetAccount.profile?.email || '') : targetAccount.profile?.email || '';
-  const tierStyle = (snapshot || tier)
-    ? resolveAccountTierBadge(snapshot, tier ?? targetAccount.profile?.tier, isDark).style
-    : null;
+  const refreshHosts = () => {
+    setIsCheckingHosts(true);
+    setHostCheckAttempt((attempt) => attempt + 1);
+  };
 
   return (
     <StudioDialogScaffold
@@ -140,7 +129,7 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
             <button
               type="button"
               disabled={!canConfirm}
-              onClick={() => onConfirm(buildSwitchConfirmPayload(hosts, restartSelection))}
+              onClick={() => onConfirm(payload)}
               className="flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }}
             >
@@ -151,14 +140,22 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
         </>
       }
     >
-      {renderSwitchTarget(isDark, t, displayEmail, () => void triggerCopy('email', targetAccount.profile?.email || ''), emailCopied, tier, tierStyle)}
-
-      {renderHostRestartOptions(t, isCheckingHosts, hostCheckFailed, hasRunningClients, isSwitching, setIsCheckingHosts, setHostCheckAttempt, runningHosts, restartSelection, setRestartHostSelected, extension, cli)}
+      <SwitchTarget {...{ targetAccount, snapshot, isDark, isPrivacyMode }} />
+      {renderHostRestartOptions(t, plan, {
+        isCheckingHosts, hostCheckFailed: hostCheckFailed || plan.conflict, isSwitching,
+        refreshHosts, restartSelection, setRestartHostSelected,
+      })}
     </StudioDialogScaffold>
   );
 };
 
-function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: TranslationParams) => string, displayEmail: string, onCopyEmail: () => void, emailCopied: boolean, tier: AccountTier | null, tierStyle: TierBadgeStyle | null) {
+function SwitchTarget({ targetAccount, snapshot, isDark, isPrivacyMode }:
+  Pick<AccountSwitchDialogProps, 'targetAccount' | 'snapshot' | 'isDark' | 'isPrivacyMode'>) {
+  const { t } = useTranslation();
+  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(2000);
+  const email = targetAccount.profile?.email || '';
+  const displayEmail = isPrivacyMode ? maskEmail(email) : email;
+  const badge = snapshot ? resolveAccountTierBadge(snapshot, targetAccount.profile?.tier, isDark) : null;
   return <div
     className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
     style={{
@@ -173,32 +170,41 @@ function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: Translat
       <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })}>
         <button
           type="button"
-          onClick={onCopyEmail}
+          onClick={() => void triggerCopy('email', email)}
           className="flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
         >
           <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{displayEmail}</span>
-          {emailCopied && <Check size={12} style={{ color: 'var(--studio-status-success)' }} />}
+          {copiedKey === 'email' && <Check size={12} style={{ color: 'var(--studio-status-success)' }} />}
           <Copy size={12} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
         </button>
       </StudioTooltip>
     </div>
-    {tier != null && tierStyle && (
-      <StudioTierBadge tier={tier} label={tierLabel(tier)} style={tierStyle} size="md" />
+    {badge && (
+      <StudioTierBadge tier={badge.tier} label={t(badge.labelKey)} style={badge.style} size="md" />
     )}
   </div>;
 }
 
-function renderHostRestartOptions(t: (key: I18nKey, params?: TranslationParams) => string, isCheckingHosts: boolean, hostCheckFailed: boolean, hasRunningClients: boolean, isSwitching: boolean, setIsCheckingHosts: React.Dispatch<React.SetStateAction<boolean>>, setHostCheckAttempt: React.Dispatch<React.SetStateAction<number>>, runningHosts: ({ key: "ide"; title: string; running: boolean; } | { key: "app"; title: string; running: boolean; } | { key: "extension"; title: string; running: boolean; })[], restartSelection: Record<RestartHostKey, boolean>, setRestartHostSelected: (key: RestartHostKey, next: boolean) => void, extension: HostDetailedStatus | undefined, cli: HostDetailedStatus | undefined) {
+function renderHostRestartOptions(
+  t: TranslationContext['t'],
+  { runningHosts, cliRunning, payload }: ReturnType<typeof buildSwitchPlan>,
+  { isCheckingHosts, hostCheckFailed, isSwitching, refreshHosts, restartSelection, setRestartHostSelected }: {
+    isCheckingHosts: boolean;
+    hostCheckFailed: boolean;
+    isSwitching: boolean;
+    refreshHosts: () => void;
+    restartSelection: Record<RestartHostKey, boolean>;
+    setRestartHostSelected: (key: RestartHostKey, next: boolean) => void;
+  },
+) {
+  const hasRunningClients = runningHosts.length > 0;
   return <div className="flex flex-col gap-2">
     <div className="flex items-center justify-between gap-3">
       <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{t(!isCheckingHosts && !hostCheckFailed && hasRunningClients ? 'accountsSwitchRestartTitle' : 'accountsSwitchHostStatusTitle')}</span>
       <button
         type="button"
         disabled={isSwitching || isCheckingHosts}
-        onClick={() => {
-          setIsCheckingHosts(true);
-          setHostCheckAttempt((attempt) => attempt + 1);
-        }}
+        onClick={refreshHosts}
         className="rounded px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
         style={{ color: 'var(--studio-text-accent)' }}
       >
@@ -267,14 +273,14 @@ function renderHostRestartOptions(t: (key: I18nKey, params?: TranslationParams) 
                 );
               })}
             </ul>
-            {extension?.is_running && restartSelection.extension && (
+            {payload.restartVsCode && (
               <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchVsCodeRestartNotice')}</p>
             )}
           </>
-        ) : !hostCheckFailed && !cli?.is_running && (
+        ) : !hostCheckFailed && !cliRunning && (
           <p className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchNoRunningApps')}</p>
         )}
-        {cli?.is_running && (
+        {cliRunning && (
           <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>
             {t('accountsSwitchCliManualRestart')}
           </p>
