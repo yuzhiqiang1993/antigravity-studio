@@ -30,6 +30,43 @@ type ActivityModelIdentity struct {
 	ReasoningProfile     *ActivityReasoningProfile `json:"reasoning_profile,omitempty"`
 	RequestedServiceTier string                    `json:"requested_service_tier,omitempty"`
 	ResponseServiceTier  string                    `json:"response_service_tier,omitempty"`
+	Generations          []GenerationUsage         `json:"generations,omitempty"`
+}
+
+// GenerationUsage 记录一次生成的互斥计费分量，仅在同一调用发生工具纠偏时保存。
+type GenerationUsage struct {
+	ModelID       string `json:"model_id,omitempty"`
+	ServiceTier   string `json:"service_tier,omitempty"`
+	Input         int64  `json:"input"`
+	Output        int64  `json:"output"`
+	CacheRead     int64  `json:"cache_read"`
+	CacheWrite    int64  `json:"cache_write"`
+	Reasoning     int64  `json:"reasoning"`
+	CacheReported bool   `json:"cache_reported"`
+	Reported      bool   `json:"reported"`
+	Complete      bool   `json:"complete"`
+}
+
+// GenerationCacheCoverage 汇总多轮工具纠偏记录中已回报与未回报缓存的输入分量。
+// 仅当记录包含多轮 generations 时返回 ok=true；调用方据此把未回报轮次排除出缓存命中率分母。
+func (i *ActivityModelIdentity) GenerationCacheCoverage() (reportedRead, reportedInput, unreportedInput int64, hasReported, ok bool) {
+	if i == nil || len(i.Generations) == 0 {
+		return 0, 0, 0, false, false
+	}
+	for _, g := range i.Generations {
+		if g.Input < 0 || g.CacheRead < 0 || g.CacheWrite < 0 {
+			continue
+		}
+		turnInput := g.Input + g.CacheRead + g.CacheWrite
+		if g.CacheReported {
+			reportedRead += g.CacheRead
+			reportedInput += turnInput
+			hasReported = true
+		} else {
+			unreportedInput += turnInput
+		}
+	}
+	return reportedRead, reportedInput, unreportedInput, hasReported, true
 }
 
 // BYOKPriceSuffix 区分服务商报价。同一轮工具调用未确认或出现多档时，不套用普通或 Fast 单价。

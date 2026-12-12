@@ -26,6 +26,8 @@ type SSEMetrics struct {
 	ResponseError               bool
 	ResponseID                  string
 	ServiceTier                 string
+	ResponseModelID             string
+	Generations                 []model.GenerationUsage
 	UsageComplete               bool
 	FirstTokenMs                int64
 	FirstTextMs                 int64

@@ -380,6 +380,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	candidates := map[string]*model.UsageModelFilterOption{}
 	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
 	conversations := map[usageConvKey]bool{}
+	var reportedCacheRead int64
 	lookupPriceKeys := usagePriceLookup(pricing)
 	lookupOverrideKeys := usageOverrideLookup(pricing)
 	calendar := newUsageCalendar(kind, start, loc)
@@ -427,6 +428,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		costUncertain := (entry.IdentityUncertain && !estimate.FromOverride) || entry.UsageIncomplete || entry.TimeEstimated
 		unpriced := !estimate.Complete || entry.Unattributed > 0
 		addUsageTotals(stats, entry, estimate, uncertain, costUncertain, unpriced)
+		addUsageCacheCoverage(stats, &reportedCacheRead, entry)
 		if key, ok := makeUsageConvKey(entry); ok {
 			conversations[key] = true
 		}
@@ -436,11 +438,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	}
 	stats.TotalConversations = int64(len(conversations))
 	stats.CostLowerBound = stats.CostLowerBound || stats.ExcludedCalls > 0
-	stats.CacheHitRateIncomplete = stats.UncertainCalls > 0 || stats.TotalUnattributed > 0 || stats.ExcludedCalls > 0
-	if denominator := stats.TotalInput + stats.TotalCacheRead + stats.TotalCacheWrite; denominator > 0 {
-		ratio := float64(stats.TotalCacheRead) / float64(denominator)
-		stats.PromptCacheHitRatio = &ratio
-	}
+	finalizeUsageCacheCoverage(stats, reportedCacheRead)
 	for _, mb := range models {
 		if mb.TotalTokens <= 0 {
 			continue

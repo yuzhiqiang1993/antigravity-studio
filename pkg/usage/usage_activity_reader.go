@@ -173,9 +173,27 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 			entry.PricingKeys = append(entry.PricingKeys, store.OfficialUsagePriceKeysReadOnly(entry.ModelID)...)
 		}
 		normalizeUsageCounts(&entry)
+		applyActivityCacheCoverage(&entry, identity, input, cacheRead, cacheWrite)
 		entries = append(entries, entry)
 	}
 	return entries, rows.Err()
+}
+
+func applyActivityCacheCoverage(entry *ParsedEntry, identity model.ActivityModelIdentity, input, cacheRead, cacheWrite sql.NullInt64) {
+	entry.CacheCoverageTracked = true
+	if reportedRead, reportedInput, unreportedInput, _, ok := identity.GenerationCacheCoverage(); ok {
+		entry.CacheReportedRead = reportedRead
+		entry.CacheReportedInput = reportedInput
+		entry.CacheUnreportedInput = unreportedInput
+		return
+	}
+	entryInput := entry.Input + entry.CacheRead + entry.CacheWrite
+	if input.Valid && cacheRead.Valid && input.Int64 >= 0 && cacheRead.Int64 >= 0 && (!cacheWrite.Valid || cacheWrite.Int64 >= 0) {
+		entry.CacheReportedRead = entry.CacheRead
+		entry.CacheReportedInput = entryInput
+	} else {
+		entry.CacheUnreportedInput = entryInput
+	}
 }
 
 func addUsageDimension(sum, value *int64, incomplete *bool) {

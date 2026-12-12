@@ -81,6 +81,9 @@ type ParsedEntry struct {
 	Timestamp                                                                  string
 	Input, Output, CacheRead, CacheWrite, Reasoning, Unattributed, TotalTokens int64
 	FirstTokenMs, StreamDurationMs                                             int64
+	// 活动日志按上报语义拆分缓存覆盖输入，防止缺报记录把命中率稀释为 0。
+	CacheCoverageTracked                                        bool
+	CacheReportedRead, CacheReportedInput, CacheUnreportedInput int64
 	// Proven conflicts survive replacement; missing/uncertain observations may be corrected.
 	UsageConflict, IdentityConflict bool
 	ObservedModelID                 string // First certain canonical identity, not necessarily the winner's model.

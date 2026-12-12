@@ -235,7 +235,17 @@ export function resolveByokDiagnostics(raw: unknown, label: ActivityLabelLookup)
     if (p.first === true) changes.push(label('activityPrefixFirst', '暂无上一轮记录'));
     if (p.mode_changed === true) changes.push(label('activityPrefixMode', '模式切换'));
     if (p.system_changed === true) changes.push(label('activityPrefixSystem', '系统指令变化'));
-    if (p.tools_changed === true) changes.push(label('activityPrefixTools', '工具声明或权限变化'));
+    const declChanged = p.tool_declarations_changed === true;
+    const permChanged = p.tool_permissions_changed === true;
+    if (declChanged && permChanged) {
+      changes.push(label('activityPrefixTools', '工具声明或权限变化'));
+    } else if (declChanged) {
+      changes.push(label('activityPrefixToolDecls', '工具声明变化'));
+    } else if (permChanged) {
+      changes.push(label('activityPrefixToolPerms', '工具权限变化'));
+    } else if (p.tools_changed === true) {
+      changes.push(label('activityPrefixTools', '工具声明或权限变化'));
+    }
     if (p.shortened === true) changes.push(label('activityPrefixShorter', '历史缩短'));
     const reset = typeof p.reset_reason === 'string' && resetLabels.get(p.reset_reason);
     if (reset) changes.push(label(reset, ''));
@@ -247,8 +257,23 @@ export function resolveByokDiagnostics(raw: unknown, label: ActivityLabelLookup)
   return { attempts, reasons: reasons.join(' → '), prefix: changes.join(' · ') };
 }
 
-/** 计算缓存命中率：分母含缓存写入。 */
+/** 计算缓存命中率：分母含缓存写入；多轮工具纠偏仅统计已回报缓存的轮次。 */
 export function calculateActivityCacheHitRate(log: ActivityLog): number | null {
+  const generations = parseModelIdentity(log.model_identity_json)?.generations;
+  if (Array.isArray(generations) && generations.length > 0) {
+    let reportedRead = 0;
+    let reportedDenom = 0;
+    for (const g of generations) {
+      if (!g || g.cache_reported !== true) continue;
+      const input = typeof g.input === 'number' ? g.input : -1;
+      const read = typeof g.cache_read === 'number' ? g.cache_read : -1;
+      const write = typeof g.cache_write === 'number' ? g.cache_write : 0;
+      if (input < 0 || read < 0 || write < 0) continue;
+      reportedRead += read;
+      reportedDenom += input + read + write;
+    }
+    return reportedDenom > 0 ? (reportedRead / reportedDenom) * 100 : null;
+  }
   const inputTokens = log.input_tokens;
   const cacheRead = log.cache_read_tokens;
   const cacheWrite = log.cache_write_tokens;
