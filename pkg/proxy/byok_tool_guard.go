@@ -60,8 +60,7 @@ func (p *byokPipeline) failNonStreamGuard(metrics *sse.SSEMetrics, status int, s
 	}
 	p.onStatusCode(status)
 	p.markFailure(source, err)
-	emitDiagnostics(p.in.w, p.diag)
-	http.Error(p.in.w, err.Error(), status)
+	_ = p.writeBYOKStreamHTTPError(status, err)
 	metrics.ResponseError, metrics.UsageComplete = true, false
 	return status, metrics
 }
@@ -83,35 +82,33 @@ func (p *byokPipeline) screenNonStreamBody(body []byte) (*nonStreamScreenResult,
 	res := &nonStreamScreenResult{portable: make([]codec.NeutralChunk, 0, len(chunks))}
 	replayObs := codec.NewHistoryReplayObserver()
 	responsesObs := codec.NewResponsesReasoningObserver()
-	var pendingReasoning []codec.NeutralChunk
+	restricted := make(map[int]bool)
+	for _, chunk := range chunks {
+		if chunk.Kind == codec.NeutralChunkCompleted && codec.IsRestrictedFinishReason(chunk.FinishReason) {
+			restricted[chunk.Index] = true
+		}
+	}
 	nextToolIdx := make(map[int]int)
 	var turnText strings.Builder
 	for _, chunk := range chunks {
 		if chunk.Kind == codec.NeutralChunkError {
 			return nil, fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)
 		}
-		if chunk.Kind == codec.NeutralChunkReasoningState {
-			if len(pendingReasoning) <= 8 {
-				pendingReasoning = append(pendingReasoning, chunk)
-			}
-			continue
-		}
+		responsesObs.Observe(chunk)
 		if chunk.Kind == codec.NeutralChunkToolCall {
 			if strings.TrimSpace(chunk.ToolName) == "" {
-				pendingReasoning = nil
 				continue
 			}
-			if _, offered := p.offeredTools[chunk.ToolName]; p.offeredTools != nil && !offered {
+			_, offered := p.offeredTools[chunk.ToolName]
+			if (restricted[chunk.Index] && !chunk.IsComplete) || (len(restricted) > 0 && !offered) {
+				continue
+			}
+			if p.offeredTools != nil && !offered {
 				res.rejectedCalls = append(res.rejectedCalls, sse.ScreenedToolCall{
 					ID: chunk.ToolID, Name: chunk.ToolName, Arguments: chunk.ArgsText, Index: chunk.ToolIndex,
 				})
-				pendingReasoning = nil
 				continue
 			}
-			for _, reasoning := range pendingReasoning {
-				responsesObs.Observe(reasoning)
-			}
-			pendingReasoning = nil
 			res.hasAllowedCall = true
 			reindexed := nextToolIdx[chunk.Index]
 			nextToolIdx[chunk.Index] = reindexed + 1
@@ -119,7 +116,6 @@ func (p *byokPipeline) screenNonStreamBody(body []byte) (*nonStreamScreenResult,
 		}
 		// 先对未裁剪的合法分片执行回放与推理观测，再按下游协议裁剪，避免 Anthropic 下游丢失 HistoryReplay。
 		replayObs.Observe(chunk)
-		responsesObs.Observe(chunk)
 		normalized, keep := codec.NormalizeChunkForDownstream(chunk, p.route.Provider.Protocol, p.downstream)
 		if !keep {
 			continue
@@ -131,7 +127,7 @@ func (p *byokPipeline) screenNonStreamBody(body []byte) (*nonStreamScreenResult,
 	}
 	res.turnText = turnText.String()
 	res.historyReplay = replayObs.Receipt()
-	res.responsesReasoning = responsesObs.Bundles()
+	res.responsesReasoning = responsesObs.BundlesForTools(p.offeredTools)
 	return res, nil
 }
 

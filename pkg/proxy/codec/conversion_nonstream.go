@@ -445,7 +445,7 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 }
 
 func geminiFinishReasonFor(agg *aggregatedNeutral) string {
-	if len(agg.toolCalls) > 0 {
+	if len(agg.toolCalls) > 0 && IsNormalNeutralFinishReason(agg.finishReason) {
 		return "TOOL_CALL"
 	}
 	return NeutralFinishReason(agg.finishReason)

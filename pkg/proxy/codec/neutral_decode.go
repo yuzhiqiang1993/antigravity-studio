@@ -152,6 +152,11 @@ func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
 				}
 			}
 			chunks = appendTextDelta(chunks, message["content"], choiceIndex)
+			// Chat 没有单项完成标记，受限结束时无法确认工具及参数完整。
+			if reason := stringValue(choice, "finish_reason"); IsRestrictedFinishReason(&reason) {
+				chunks, _ = appendOpenAIFinishReason(chunks, choice, choiceIndex, usage)
+				continue
+			}
 			for toolPos, toolItem := range arrayValue(message, "tool_calls", "toolCalls") {
 				tool, ok := toolItem.(map[string]any)
 				if !ok {

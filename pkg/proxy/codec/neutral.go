@@ -282,6 +282,15 @@ func NeutralFinishReason(value *string) string {
 	}
 }
 
+// IsRestrictedFinishReason 标识应保留原结束原因、禁止纠偏续发的受限响应。
+func IsRestrictedFinishReason(reason *string) bool {
+	switch NeutralFinishReason(reason) {
+	case "MAX_TOKENS", "SAFETY":
+		return true
+	}
+	return false
+}
+
 // IsNormalNeutralFinishReason 判定是否为正常终止（STOP / TOOL_CALL）。
 func IsNormalNeutralFinishReason(reason *string) bool {
 	normalized := NeutralFinishReason(reason)
