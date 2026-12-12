@@ -2,6 +2,7 @@ import type { useTrendGeometry } from './useTrendGeometry';
 import React from 'react';
 import type { DailyUsageBucket } from '../../../types/ipc';
 import { formatTokens, formatUsageAxisLabel } from '../../../domain/usage/usageNumberFormatter';
+import { TrendColors } from '../../../domain/usage/usageTokens';
 import type { BadgeLayout, PlotPoint } from '../../../domain/usage/chartGeometry';
 import {
   VIEW_H,
@@ -21,6 +22,7 @@ interface TrendGridProps {
 }
 
 function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight }: TrendGridProps) {
+  const colors = isDark ? TrendColors.dark : TrendColors.light;
   const labelText23 = totalTokensInTrend > 0 ? formatTokens(Math.round(maxValue * (2.0 / 3.0)), isEnglish) : '';
   const labelText13 = totalTokensInTrend > 0 ? formatTokens(Math.round(maxValue * (1.0 / 3.0)), isEnglish) : '';
 
@@ -41,7 +43,7 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
         y1={CHART_TOP}
         x2={plotRight}
         y2={CHART_TOP}
-        stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)'}
+        stroke={colors.grid}
         strokeDasharray="4 4"
       />
 
@@ -50,7 +52,7 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
         y1={yLine23}
         x2={plotRight}
         y2={yLine23}
-        stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)'}
+        stroke={colors.grid}
         strokeDasharray="4 4"
       />
       <text
@@ -68,7 +70,7 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
         y1={yLine13}
         x2={plotRight}
         y2={yLine13}
-        stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)'}
+        stroke={colors.grid}
         strokeDasharray="4 4"
       />
       <text
@@ -86,7 +88,7 @@ function TrendGrid({ totalTokensInTrend, maxValue, isEnglish, isDark, plotRight 
         y1={PLOT_BOTTOM}
         x2={plotRight}
         y2={PLOT_BOTTOM}
-        stroke={isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.14)'}
+        stroke={colors.axis}
         strokeWidth="1"
       />
     </>
@@ -169,7 +171,7 @@ function TrendCurve({
                 fill="var(--md-sys-color-primary)"
                 fillOpacity={0.25}
               />
-              <circle cx={pt.x} cy={pt.y} r={4} fill="#ffffff" />
+              <circle cx={pt.x} cy={pt.y} r={4} fill={TrendColors.point} />
               <circle
                 cx={pt.x}
                 cy={pt.y}
@@ -184,7 +186,7 @@ function TrendCurve({
 
         return (
           <g key={`pt-${idx}`}>
-            <circle cx={pt.x} cy={pt.y} r={2.5} fill="#ffffff" />
+            <circle cx={pt.x} cy={pt.y} r={2.5} fill={TrendColors.point} />
             <circle
               cx={pt.x}
               cy={pt.y}
@@ -216,7 +218,7 @@ function TrendBadges({ badges, isDark }: TrendBadgesProps) {
             width={b.width}
             height={b.height}
             rx={b.isPeak ? 6 : 4}
-            fill={isDark ? '#1e293b' : '#ffffff'}
+            fill={isDark ? TrendColors.dark.badge : TrendColors.light.badge}
             fillOpacity={0.96}
           />
           <rect

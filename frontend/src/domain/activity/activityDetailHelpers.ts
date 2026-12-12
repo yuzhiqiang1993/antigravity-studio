@@ -109,12 +109,12 @@ export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | nu
   return parts.join(' \\\n  ');
 }
 
-export const SURFACE_CARD = 'var(--md-sys-color-surface, #FFFFFF)';
-export const SURFACE_SUNKEN = 'var(--md-sys-color-surface-container-lowest, #F8FAFC)';
-export const OUTLINE = 'var(--md-sys-color-outline-variant, #CBD5E1)';
-export const TEXT_PRIMARY = 'var(--studio-text-primary, #0F172A)';
-export const TEXT_SECONDARY = 'var(--studio-text-secondary, #334155)';
-export const TEXT_TERTIARY = 'var(--studio-text-tertiary, #475569)';
+export const SURFACE_CARD = 'var(--md-sys-color-surface)';
+export const SURFACE_SUNKEN = 'var(--md-sys-color-surface-container-lowest)';
+export const OUTLINE = 'var(--md-sys-color-outline-variant)';
+export const TEXT_PRIMARY = 'var(--studio-text-primary)';
+export const TEXT_SECONDARY = 'var(--studio-text-secondary)';
+export const TEXT_TERTIARY = 'var(--studio-text-tertiary)';
 
 import { formatTokensExact } from '../../utils/format';
 
@@ -165,8 +165,8 @@ export function resolveActivityStatusMeta(
     log.error_message ||
     (statusCode >= 400 ? `${label('activityDetailStatusPrefix', '上游返回状态码')} ${statusCode}` : '');
   const errorTone = isCancelled
-    ? 'var(--studio-text-secondary, #334155)'
-    : 'var(--studio-text-error, #7F1D1D)';
+    ? TEXT_SECONDARY
+    : 'var(--studio-text-error)';
   const errorSurface = isCancelled
     ? 'var(--studio-badge-neutral-bg)'
     : 'var(--studio-badge-error-bg)';
@@ -397,18 +397,18 @@ export function buildActivityTimingSegments(
     segments.push({
       label: label('activityTimingWait', '首批内容前'),
       ms: firstTokenMs,
-      color: 'var(--md-sys-color-tertiary, #0284C7)',
+      color: 'var(--md-sys-color-tertiary)',
     });
     segments.push({
       label: label('activityTimingDelivery', '内容交付'),
       ms: generationMs,
-      color: 'var(--md-sys-color-primary, #4F46E5)',
+      color: 'var(--md-sys-color-primary)',
     });
     if (rest > 0) {
       segments.push({
         label: label('activityTimingFinish', '收尾'),
         ms: rest,
-        color: 'var(--md-sys-color-secondary, #64748B)',
+        color: 'var(--md-sys-color-secondary)',
       });
     }
     return segments;
@@ -418,12 +418,12 @@ export function buildActivityTimingSegments(
     segments.push({
       label: label('activityTimingWait', '首批内容前'),
       ms: firstTokenMs,
-      color: 'var(--md-sys-color-tertiary, #0284C7)',
+      color: 'var(--md-sys-color-tertiary)',
     });
     segments.push({
       label: label('activityTimingDelivery', '内容交付'),
       ms: durationMs - firstTokenMs,
-      color: 'var(--md-sys-color-primary, #4F46E5)',
+      color: 'var(--md-sys-color-primary)',
     });
     return segments;
   }
@@ -431,7 +431,7 @@ export function buildActivityTimingSegments(
   segments.push({
     label: en ? 'End to end' : '端到端',
     ms: durationMs,
-    color: 'var(--md-sys-color-tertiary, #0284C7)',
+    color: 'var(--md-sys-color-tertiary)',
   });
   return segments;
 }
