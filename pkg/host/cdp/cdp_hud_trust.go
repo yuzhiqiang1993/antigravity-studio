@@ -41,9 +41,8 @@ func (t *cdpAttachedTarget) revokeWorldLocked() {
 }
 
 // App 和内嵌 extensionView 共用宿主的回环服务；URL 仅作初筛，不能单独授予 Bridge。
-func composerLoopbackPort(raw string) int {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() != "127.0.0.1" || u.User != nil {
+func composerLoopbackPort(u *url.URL) int {
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() != "127.0.0.1" || u.User != nil {
 		return 0
 	}
 	port, err := strconv.ParseUint(u.Port(), 10, 16)
@@ -61,7 +60,7 @@ func (s *cdpHostSession) trustedHUDFrame(ctx context.Context, frame cdpRootFrame
 	if err != nil || frame.SecurityOrigin != u.Scheme+"://"+u.Host {
 		return false
 	}
-	if port := composerLoopbackPort(frame.URL); port != 0 {
+	if port := composerLoopbackPort(u); port != 0 {
 		return s.manager != nil && s.manager.ownsHUDPort != nil && s.manager.ownsHUDPort(ctx, s.hostType, port)
 	}
 	packaged := u.Scheme == "file" && u.Host == "" || u.Scheme == "vscode-file" && u.Host == "vscode-app"
@@ -79,28 +78,32 @@ func (s *cdpHostSession) trustedHUDFrame(ctx context.Context, frame cdpRootFrame
 			if !ok {
 				continue
 			}
-			local, err := filepath.Localize(rel)
-			if err != nil || strings.Contains(rel, ":") {
-				return false
-			}
-			for part := range strings.SplitSeq(rel, "/") {
-				if strings.TrimRight(part, " .") != part {
-					return false
-				}
-			}
-			physical := filepath.Join(s.installRoot, layout, pkg)
-			if pkg == "app" {
-				physical = filepath.Join(physical, local)
-			}
-			canonical, err := filepath.EvalSymlinks(physical)
-			if err != nil || canonical != physical {
-				return false
-			}
-			st, err := os.Stat(physical)
-			return err == nil && st.Mode().IsRegular()
+			return trustedHUDResource(s.installRoot, layout, pkg, rel)
 		}
 	}
 	return false
+}
+
+func trustedHUDResource(installRoot, layout, pkg, rel string) bool {
+	local, err := filepath.Localize(rel)
+	if err != nil || strings.Contains(rel, ":") {
+		return false
+	}
+	for part := range strings.SplitSeq(rel, "/") {
+		if strings.TrimRight(part, " .") != part {
+			return false
+		}
+	}
+	physical := filepath.Join(installRoot, layout, pkg)
+	if pkg == "app" {
+		physical = filepath.Join(physical, local)
+	}
+	canonical, err := filepath.EvalSymlinks(physical)
+	if err != nil || canonical != physical {
+		return false
+	}
+	st, err := os.Stat(physical)
+	return err == nil && st.Mode().IsRegular()
 }
 
 func isCDPUnsupportedMethodError(err error) bool {
