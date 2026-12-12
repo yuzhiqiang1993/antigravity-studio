@@ -51,7 +51,7 @@ func disambiguateBYOKCatalogDisplayNames(records []byokVariantRecord, container 
 		p := &names[i]
 		p.candidate = p.base
 		if p.conflict {
-			if label := safeCatalogSourceLabel(records[i].provider); label != "" {
+			if label := safeCatalogSourceLabel(records[i].provider.Name); label != "" {
 				p.candidate += " · " + label
 			}
 		}
@@ -193,8 +193,8 @@ func byokDisplaySourceKey(rec byokVariantRecord) string {
 	return strings.TrimSpace(rec.provider.ID) + "\x00" + strings.TrimSpace(rec.binding.ProviderModelID)
 }
 
-func safeCatalogSourceLabel(provider model.Provider) string {
-	raw := strings.TrimSpace(provider.Name)
+func safeCatalogSourceLabel(name string) string {
+	raw := strings.TrimSpace(name)
 	if raw == "" {
 		return ""
 	}
