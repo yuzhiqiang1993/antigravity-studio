@@ -95,10 +95,7 @@ export default function App() {
                 )}
 
                 {currentTab === 'activity' && (
-                  <ActivityScreen
-                    onRefresh={loadData}
-                    onOpenNetworkSettings={openNetworkSettings}
-                  />
+                  <ActivityScreen onOpenNetworkSettings={openNetworkSettings} />
                 )}
 
                 {currentTab === 'settings' && (
